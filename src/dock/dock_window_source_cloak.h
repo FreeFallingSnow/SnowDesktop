@@ -253,7 +253,8 @@ inline void HandleCommand(HWND source, const dock_minimize::CloakRequest& reques
         SetPropW(source, AckProperty, ULongToHandle(static_cast<ULONG>(request.requestId)));
 }
 
-inline HRESULT ApplyCloak(HWND source, Owner owner, std::uint32_t operation, bool& confirmed) noexcept
+inline HRESULT ApplyCloak(HWND source, Owner owner, std::uint32_t operation, bool& confirmed,
+    ULONGLONG restoreAckDeadline = 0) noexcept
 {
     confirmed = true;
     DWORD process = 0;
@@ -287,23 +288,43 @@ inline HRESULT ApplyCloak(HWND source, Owner owner, std::uint32_t operation, boo
     if (process == GetCurrentProcessId()) HandleCommand(source, request);
     else sent = dock_minimize::SendCloakDispatchRequest(dispatcher, request, timeout, ignored);
     const DWORD error = GetLastError();
-    const std::lock_guard lock(LocalLeaseMutex());
-    if (SameOwner(source, owner) && GetPropW(source, AckProperty) == acknowledgement)
-    {
+    HRESULT acknowledgedResult = E_ABORT;
+    const auto consumeAcknowledgement = [&]() noexcept {
+        const std::lock_guard lock(LocalLeaseMutex());
+        if (!SameOwner(source, owner) || GetPropW(source, AckProperty) != acknowledgement) return false;
         const HRESULT hr = static_cast<HRESULT>(HandleToULong(GetPropW(source, ResultProperty)));
-        if (GetPropW(source, AckProperty) == acknowledgement && SameOwner(source, owner))
+        if (GetPropW(source, AckProperty) != acknowledgement || !SameOwner(source, owner)) return false;
+        RemovePropW(source, AckProperty);
+        RemovePropW(source, ResultProperty);
+        acknowledgedResult = hr;
+        return true;
+    };
+    if (consumeAcknowledgement()) return acknowledgedResult;
+    const auto timeoutResult = HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+    const auto dispatchResult = static_cast<HRESULT>(ignored);
+    if (dispatcher && sent && FAILED(dispatchResult) && dispatchResult != timeoutResult)
+        return dispatchResult;
+
+    confirmed = false;
+    // The dispatcher can time out while the source thread is inside ShowWindow.
+    // Its worker may still observe the same request's acknowledgement within
+    // the restore preparation budget. Keep the lease and never resend it.
+    if (operation == dock_minimize::kPrepareRestoreCloak && (sent || !error || error == ERROR_TIMEOUT))
+    {
+        while (GetTickCount64() < restoreAckDeadline)
         {
-            RemovePropW(source, AckProperty);
-            RemovePropW(source, ResultProperty);
-            return hr;
+            if (!SameOwner(source, owner) || !IsLiveOwner(owner) ||
+                GetPropW(source, RecoveryProperty) == owner.token) return E_ABORT;
+            if (consumeAcknowledgement())
+            {
+                confirmed = true;
+                return acknowledgedResult;
+            }
+            Sleep(8);
         }
     }
-    if (dispatcher && sent && FAILED(static_cast<HRESULT>(ignored)) &&
-        static_cast<HRESULT>(ignored) != HRESULT_FROM_WIN32(ERROR_TIMEOUT))
-        return static_cast<HRESULT>(ignored);
-    // A timed-out sent message may still complete. Retain the lease so cleanup
-    // can release a late cloak instead of abandoning an invisible application.
-    confirmed = false;
+    // Retain the lease so cleanup can release a cloak that arrives after expiry.
+    if (dispatcher && sent && dispatchResult == timeoutResult) return timeoutResult;
     return sent ? E_NOTIMPL : HRESULT_FROM_WIN32(error ? error : ERROR_TIMEOUT);
 }
 

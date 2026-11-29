@@ -1207,7 +1207,7 @@ void CALLBACK DockWindowTransition::RunRestoreCloak(PTP_CALLBACK_INSTANCE instan
     {
         bool confirmed = false;
         state.result = snowdesktop::dock_source_cloak::ApplyCloak(state.source, state.owner,
-            snowdesktop::dock_minimize::kPrepareRestoreCloak, confirmed);
+            snowdesktop::dock_minimize::kPrepareRestoreCloak, confirmed, state.deadline);
     }
     state.completed.store(true, std::memory_order_release);
     restoreCloakJobs.fetch_sub(1, std::memory_order_relaxed);
