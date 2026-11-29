@@ -2030,7 +2030,9 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
             const auto other = layout.ZoneOf(wide);
             if (other == zone || other == MagnificationZone::None) continue;
             const LONG gap = std::max(leading(baseRect) - trailing(wide), leading(wide) - trailing(baseRect));
-            if (gap < 0 || gap > pitch) continue;
+            // A partially visible scroll cell can overlap the opposite band
+            // in logical coordinates. Its visible part is still a neighbour.
+            if (gap > pitch) continue;
             if (std::max(leading(wide) - axis, axis - trailing(wide)) > 2.f * pitch) continue;
             const RECT wideVisual = MagnifyElementRect(wide, focusRect, pointer, layout, false);
             const float distance = std::max({0.f, leading(wideVisual) - axis, axis - trailing(wideVisual)});

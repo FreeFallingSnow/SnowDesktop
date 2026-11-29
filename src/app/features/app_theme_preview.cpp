@@ -182,12 +182,24 @@ snowdesktop::native_component_preview::Result DesktopApp::ExportThemeSurfacePrev
                 dockEntries_[3].type = DockEntryType::Collection;
                 dockEntries_[3].reference = widgets_.front().id;
                 const bool vertical = request.canvasHeight > request.canvasWidth;
-                const bool sharedScrollPreview = (vertical ? request.canvasHeight : request.canvasWidth) < 580;
-                if (sharedScrollPreview)
+                const int axisExtent = vertical ? request.canvasHeight : request.canvasWidth;
+                const bool sharedScrollPreview = axisExtent < 580;
+                const bool fixedFilesPreview = vertical && axisExtent >= 680 && axisExtent <= 720;
+                if (sharedScrollPreview || fixedFilesPreview)
                 {
                     dockSettings_.freeItemOrder = true;
-                    for (size_t i = 2; i < dockEntries_.size(); ++i)
-                        dockEntries_[i].freeOrderSection = DockEntrySection::Files;
+                    if (fixedFilesPreview)
+                    {
+                        // Keep only the smaller title capsule in the fixed
+                        // file area, with an overflowing application group.
+                        std::rotate(dockEntries_.begin() + 2, dockEntries_.begin() + 3, dockEntries_.end());
+                        dockEntries_.back().freeOrderSection = DockEntrySection::Files;
+                    }
+                    else
+                    {
+                        for (size_t i = 2; i < dockEntries_.size(); ++i)
+                            dockEntries_[i].freeOrderSection = DockEntrySection::Files;
+                    }
                     DockEntry search;
                     search.type = DockEntryType::QuickSearch;
                     dockEntries_.push_back(std::move(search));
@@ -220,6 +232,16 @@ snowdesktop::native_component_preview::Result DesktopApp::ExportThemeSurfacePrev
                 const LONG cross = vertical ? (resting.left + resting.right) / 2 : (resting.top + resting.bottom) / 2;
                 const LONG scrollAxis = center(dock.GetBounds());
                 const POINT scrollPoint = vertical ? POINT{cross, scrollAxis} : POINT{scrollAxis, cross};
+                LONG fileTitleAxis = 0;
+                if (fixedFilesPreview)
+                {
+                    const auto targets = dock.KeyboardTargets();
+                    const auto title = std::ranges::find_if(targets, [](const auto& target) {
+                        return target.kind == DockContainer::KeyboardTarget::Kind::WindowTitle && target.index == 3;
+                    });
+                    if (title == targets.end()) throw std::runtime_error("missing fixed Files title in Dock motion preview");
+                    fileTitleAxis = center(title->bounds);
+                }
                 const LONG leadingInset = kDockSpacing / 2;
                 const LONG trailingInset = (kDockSpacing + 1) / 2;
                 const std::pair<int, LONG> route[]{
@@ -257,8 +279,9 @@ snowdesktop::native_component_preview::Result DesktopApp::ExportThemeSurfacePrev
                     const auto [fromFrame, from] = route[leg - 1];
                     const auto [toFrame, to] = route[leg];
                     const float progress = static_cast<float>(index - fromFrame) / (toFrame - fromFrame);
-                    const LONG axis = sharedScrollPreview ? scrollAxis :
-                        std::lround(std::lerp(static_cast<float>(from), static_cast<float>(to), progress));
+                    LONG axis = std::lround(std::lerp(static_cast<float>(from), static_cast<float>(to), progress));
+                    if (sharedScrollPreview) axis = scrollAxis;
+                    if (fixedFilesPreview && index >= 110) axis = fileTitleAxis;
                     lastMousePoint_ = vertical ? POINT{cross, axis} : POINT{axis, cross};
                     if (sharedScrollPreview)
                     {
