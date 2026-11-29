@@ -9,6 +9,7 @@
 #include "app/lifecycle/startup_diagnostics.h"
 #include "dock_platform_helpers.h"
 #include "ui/menu/menu_fluent_glyphs.h"
+#include "ui/render/icon_backdrop_clip.h"
 #include "icons/icon_render_rules.h"
 #include "widgets/single_cell_widget_rules.h"
 #include "app/dock/persistent_dock_host.h"
@@ -577,9 +578,11 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
                 // icon and backdrop APIs, then place the art at the exact
                 // shared scale of the four-tile layout.
                 const float cellScale = precise.size / (cell.right - cell.left);
-                drawing->SetTransform(D2D1::Matrix3x2F::Scale(cellScale, cellScale,
+                const auto placement = D2D1::Matrix3x2F::Scale(cellScale, cellScale,
                     D2D1::Point2F(static_cast<float>(cell.left), static_cast<float>(cell.top))) *
-                    D2D1::Matrix3x2F::Translation(precise.left - cell.left, precise.top - cell.top) * transform);
+                    D2D1::Matrix3x2F::Translation(precise.left - cell.left, precise.top - cell.top);
+                const snowdesktop::ScopedIconBackdropPlacement glassPlacement(drawing, placement);
+                drawing->SetTransform(placement * transform);
                 if (item)
                     drawDesktopItem(drawing, *item, cell, preview.owner, false);
                 else if (auto previewIcon = preview.folder ? GetSmallCustomIcon(drawing, preview.folder->fullPath, cell.right - cell.left) : nullptr)

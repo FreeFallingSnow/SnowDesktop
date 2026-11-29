@@ -182,6 +182,16 @@ snowdesktop::native_component_preview::Result DesktopApp::ExportThemeSurfacePrev
                 dockEntries_[3].type = DockEntryType::Collection;
                 dockEntries_[3].reference = widgets_.front().id;
                 const bool vertical = request.canvasHeight > request.canvasWidth;
+                const bool sharedScrollPreview = (vertical ? request.canvasHeight : request.canvasWidth) < 580;
+                if (sharedScrollPreview)
+                {
+                    dockSettings_.freeItemOrder = true;
+                    for (size_t i = 2; i < dockEntries_.size(); ++i)
+                        dockEntries_[i].freeOrderSection = DockEntrySection::Files;
+                    DockEntry search;
+                    search.type = DockEntryType::QuickSearch;
+                    dockEntries_.push_back(std::move(search));
+                }
                 if (vertical)
                 {
                     dockSettings_.position = DockPosition::Right;
@@ -192,21 +202,24 @@ snowdesktop::native_component_preview::Result DesktopApp::ExportThemeSurfacePrev
                 const auto& slots = dock.GetSlots();
                 const RECT resting = slots.front()->GetBounds();
                 const RECT adjacent = slots[1]->GetBounds();
-                const RECT end = slots.back()->GetBounds();
+                const RECT end = dock.GetSearchRect();
                 const RECT start = dock.GetWindowsButtonRect();
-                std::vector<std::pair<std::string, RECT>> subjects{{"start", start}};
+                const size_t startIndex = slots.size();
+                std::vector<std::pair<std::string, size_t>> subjects{{"start", startIndex}};
                 for (size_t index = 0; index < slots.size(); ++index)
                 {
                     const RECT cell = slots[index]->GetBounds();
                     if (IsRectEmpty(&cell)) continue;
                     const auto name = index == 0 ? "wide" : index == 1 ? "adjacent" :
-                        index + 1 == slots.size() ? "end" : "slot-" + std::to_string(index);
-                    subjects.emplace_back(name, cell);
+                        EqualRect(&cell, &end) ? "end" : "slot-" + std::to_string(index);
+                    subjects.emplace_back(name, index);
                 }
                 const auto leading = [vertical](RECT rect) { return vertical ? rect.top : rect.left; };
                 const auto trailing = [vertical](RECT rect) { return vertical ? rect.bottom : rect.right; };
                 const auto center = [&](RECT rect) { return leading(rect) + (trailing(rect) - leading(rect)) / 2; };
                 const LONG cross = vertical ? (resting.left + resting.right) / 2 : (resting.top + resting.bottom) / 2;
+                const LONG scrollAxis = center(dock.GetBounds());
+                const POINT scrollPoint = vertical ? POINT{cross, scrollAxis} : POINT{scrollAxis, cross};
                 const LONG leadingInset = kDockSpacing / 2;
                 const LONG trailingInset = (kDockSpacing + 1) / 2;
                 const std::pair<int, LONG> route[]{
@@ -244,8 +257,15 @@ snowdesktop::native_component_preview::Result DesktopApp::ExportThemeSurfacePrev
                     const auto [fromFrame, from] = route[leg - 1];
                     const auto [toFrame, to] = route[leg];
                     const float progress = static_cast<float>(index - fromFrame) / (toFrame - fromFrame);
-                    const LONG axis = std::lround(std::lerp(static_cast<float>(from), static_cast<float>(to), progress));
+                    const LONG axis = sharedScrollPreview ? scrollAxis :
+                        std::lround(std::lerp(static_cast<float>(from), static_cast<float>(to), progress));
                     lastMousePoint_ = vertical ? POINT{cross, axis} : POINT{axis, cross};
+                    if (sharedScrollPreview)
+                    {
+                        if (index == 60) dock.ScrollByWheelDelta(scrollPoint, -120);
+                        if (index == 120) dock.ScrollByWheelDelta(scrollPoint, -12000);
+                        if (index == 180) dock.ScrollByWheelDelta(scrollPoint, 12000);
+                    }
                     dock.GetVisualPanelBounds(lastMousePoint_);
                     dock.AdvanceMagnificationAnimation(UiAnimationScheduler::MonotonicMilliseconds());
 
@@ -255,8 +275,10 @@ snowdesktop::native_component_preview::Result DesktopApp::ExportThemeSurfacePrev
                     dock.DrawContents(context.Get());
                     const auto milliseconds = std::chrono::duration<double, std::milli>(
                         std::chrono::steady_clock::now() - started).count();
-                    for (const auto& [name, cell] : subjects)
+                    const auto& frameSlots = dock.GetSlots();
+                    for (const auto& [name, slotIndex] : subjects)
                     {
+                        const RECT cell = slotIndex == startIndex ? dock.GetWindowsButtonRect() : frameSlots[slotIndex]->GetBounds();
                         const RECT painted = dock.GetElementVisualRect(cell, lastMousePoint_);
                         trace << index << '\t' << milliseconds << '\t' << axis << '\t' << name << '\t' <<
                             leading(cell) + leadingInset << '\t' << trailing(cell) - trailingInset << '\t' <<

@@ -307,7 +307,7 @@ private:
     snowdesktop::dock_magnification::SingleFocusGeometry GetSingleMagnificationGeometry(
         const RECT& baseRect, const MagnificationLayout& layout) const;
     RECT MagnifyElementRect(const RECT& baseRect, const RECT& focusRect,
-        POINT pointer, const MagnificationLayout& layout) const;
+        POINT pointer, const MagnificationLayout& layout, bool limitAcrossDivider = true) const;
     RECT GetVisualPanelBounds(POINT pointer, const MagnificationLayout& layout, const RECT& focus) const;
     RECT GetHoveredTitleBounds(POINT pointer) const;
     float TitleTooltipScale() const;
@@ -323,13 +323,17 @@ private:
     bool IsFocusedElementRect(const RECT& baseRect, POINT pointer) const;
     bool IsFocusedElementRect(const RECT& baseRect, POINT pointer,
         const MagnificationLayout& layout, const RECT& focus) const;
+    struct ScrollLayout
+    {
+        RECT viewport{};
+        int maxOffset = 0;
+        bool includesFiles = false;
+    };
+    ScrollLayout ResolveScrollLayout(const RECT& bounds, float runningUnits) const;
     RECT GetScrollViewport(const RECT& bounds) const;
-    RECT GetScrollViewport(const RECT& bounds, float runningUnits) const;
     RECT GetVisualScrollViewport(POINT pointer) const;
     RECT GetVisualScrollViewport(POINT pointer, const MagnificationLayout& layout, const RECT& focus) const;
-    // Grouped files and utility controls keep their trailing layout.
     int GetMaxScrollOffset(const RECT& bounds) const;
-    int GetMaxScrollOffset(const RECT& bounds, float runningUnits) const;
     bool IsPointInScrollViewport(POINT point) const;
     bool IsPointInScrollViewport(POINT point, RECT viewport) const;
     size_t InsertIndexFor(Slot* slot, HitRegion region) const;

@@ -213,8 +213,12 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
         }
     }
     const float farShift = iconPeak / (2.f * profile(.5f / radiusInItems));
-    const float minimum = options.scrolls ? -farShift : std::min(0.f, options.safeStart - cells.front().start);
-    const float maximum = options.scrolls ? farShift : std::max(0.f, options.safeEnd - cells.back().end);
+    const float startRoom = options.safeStart - cells.front().start;
+    const float endRoom = options.safeEnd - cells.back().end;
+    const float minimum = options.scrolls
+        ? (options.atScrollStart ? std::clamp(startRoom, -farShift, farShift) : -farShift) : std::min(0.f, startRoom);
+    const float maximum = options.scrolls
+        ? (options.atScrollEnd ? std::clamp(endRoom, -farShift, farShift) : farShift) : std::max(0.f, endRoom);
     const auto displacement = [&](float boundary) {
         const float distance = boundary - waveAxis;
         const float shift = std::copysign(farShift * profile(std::abs(distance) / waveRadius), distance);

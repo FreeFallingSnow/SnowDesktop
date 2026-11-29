@@ -152,6 +152,7 @@ struct VariableTrackOptions
     float safeStart = 0.f, safeEnd = 0.f;
     bool single = false;
     bool scrolls = false;
+    bool atScrollStart = false, atScrollEnd = false;
 };
 
 // Returns painted cells in input order. Width and placement stay fractional
