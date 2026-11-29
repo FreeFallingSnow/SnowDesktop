@@ -138,7 +138,8 @@ struct TrackCell
 {
     float start, end, visibleStart, visibleEnd;
     size_t index;
-    LONG crossGrowth = 0;
+    float crossGrowth = 0.f;
+    float iconRelease = 1.f;
 };
 }
 
@@ -185,8 +186,8 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     // and all edge shifts are monotone as the pointer sweeps the track.
     float startGrowth = displacement(cells.front().start);
     const auto isWide = [&](const TrackCell& cell) { return cell.end - cell.start > options.pitch + 1.f; };
-    const float maxCrossGrowth = 2.f * farShift + 1.f;
-    float iconCrossLimit = maxCrossGrowth;
+    size_t firstLimiter = cells.size();
+    size_t endLimiter = cells.size();
     for (size_t i = 0; i < cells.size(); ++i)
     {
         auto& cell = cells[i];
@@ -199,8 +200,7 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
         const float extent = std::max(static_cast<float>(options.iconSize), cell.visibleEnd - cell.visibleStart);
         // Grow both axes by the same fraction of their resting size. Adding
         // the same pixel count to both axes would distort a wide capsule.
-        const float crossGrowth = (endGrowth - startGrowth) * options.iconSize / extent;
-        cell.crossGrowth = std::lround(crossGrowth);
+        cell.crossGrowth = (endGrowth - startGrowth) * options.iconSize / extent;
         if (vertical) { rect.top = start; rect.bottom = end; }
         else { rect.left = start; rect.right = end; }
         if (isWide(cell))
@@ -209,20 +209,32 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
                 options.pointer - (cell.end + endGrowth)});
             // Ease out over a full item pitch so a short icon between two
             // wide items does not jump up as the cursor clears either edge.
-            const float release = SmoothStep(distance / options.pitch);
-            iconCrossLimit = std::min(iconCrossLimit,
-                std::lerp(crossGrowth, maxCrossGrowth, release));
+            cell.iconRelease = SmoothStep(distance / options.pitch);
+            if (cell.iconRelease < 1.f)
+            {
+                firstLimiter = std::min(firstLimiter, i);
+                endLimiter = i + 1;
+            }
         }
         startGrowth = endGrowth;
     }
 
     // The slot's along-track position carries the wave. Its square icon can
     // use less of that slot near a wide item, whose art keeps its own ratio.
-    const LONG iconLimit = std::lround(iconCrossLimit);
+    const auto limiters = std::span(cells).subspan(firstLimiter, endLimiter - firstLimiter);
     for (const auto& cell : cells)
     {
         auto& rect = output[cell.index];
-        const LONG cross = isWide(cell) ? cell.crossGrowth : std::min(cell.crossGrowth, iconLimit);
+        float crossGrowth = cell.crossGrowth;
+        if (!isWide(cell))
+        {
+            // Release toward this icon's own growth. A higher shared ceiling
+            // would clear small icons too quickly, especially at large scales.
+            for (const auto& limiter : limiters)
+                crossGrowth = std::min(crossGrowth,
+                    std::lerp(limiter.crossGrowth, cell.crossGrowth, limiter.iconRelease));
+        }
+        const LONG cross = std::lround(crossGrowth);
         if (options.single)
         {
             if (vertical) { rect.left -= cross / 2; rect.right += cross - cross / 2; }
