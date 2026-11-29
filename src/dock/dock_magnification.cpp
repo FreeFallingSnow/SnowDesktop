@@ -171,22 +171,30 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     // and (1-f) * growth(f) is nonincreasing for every cell's own peak.
     constexpr float kEdgeFraction = .82f;
     const float tail = options.single ? 0.f : .32f * iconPeak;
-    const float radius = 2.f * options.pitch;
+    const float farShift = kEdgeFraction * std::ranges::max_element(cells, {}, &TrackCell::peak)->peak + tail;
+    const float radius = kInfluenceRadiusInItems * options.pitch;
+    const auto settle = [&](float edgeGrowth, float distance) {
+        // Every boundary reaches the same displacement outside the wave.
+        // Keeping distinct plateaus would stretch a distant wide cell even
+        // when both its edges have finished moving.
+        return std::lerp(edgeGrowth, farShift, SmoothStep(distance / radius));
+    };
     const auto pastCell = [&](float distanceToEnd, const TrackCell& cell) {
         const float length = cell.visibleEnd - cell.visibleStart;
         const float edgeGrowth = kEdgeFraction * cell.peak;
         if (distanceToEnd >= length)
-            return edgeGrowth + tail * SmoothStep((distanceToEnd - length) / radius);
+            return settle(edgeGrowth, distanceToEnd - length);
         const float fraction = distanceToEnd / length;
         return fraction * (edgeGrowth + (cell.peak - edgeGrowth) * 4.f * fraction * (1.f - fraction));
     };
     const auto outsideTrack = [&](float distance) {
-        return kEdgeFraction * iconPeak * SmoothStep(distance / options.pitch) +
-            tail * SmoothStep((distance - options.pitch) / radius);
+        const float edgeGrowth = kEdgeFraction * iconPeak;
+        if (distance < options.pitch)
+            return edgeGrowth * SmoothStep(distance / options.pitch);
+        return settle(edgeGrowth, distance - options.pitch);
     };
-    const float maximumShift = kEdgeFraction * kMaximumPeakMultiplier * iconPeak + tail;
-    const float minimum = options.scrolls ? -maximumShift : std::min(0.f, options.safeStart - cells.front().start);
-    const float maximum = options.scrolls ? maximumShift : std::max(0.f, options.safeEnd - cells.back().end);
+    const float minimum = options.scrolls ? -farShift : std::min(0.f, options.safeStart - cells.front().start);
+    const float maximum = options.scrolls ? farShift : std::max(0.f, options.safeEnd - cells.back().end);
     const auto boundary = [&](size_t i) {
         const auto* previous = i > 0 ? &cells[i - 1] : nullptr;
         const auto* next = i < cells.size() ? &cells[i] : nullptr;
