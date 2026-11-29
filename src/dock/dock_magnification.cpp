@@ -136,7 +136,7 @@ namespace
 {
 struct TrackCell
 {
-    float start, end, visibleStart, visibleEnd, peak;
+    float start, end, visibleStart, visibleEnd;
     size_t index;
 };
 }
@@ -148,7 +148,6 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     const bool vertical = options.position == DockPosition::Left || options.position == DockPosition::Right;
     const int spacing = std::max(0, options.pitch - options.iconSize);
     const float iconPeak = options.iconSize * (options.scale - 1.f);
-    constexpr float kMaximumPeakMultiplier = 3.5f;
     std::vector<TrackCell> cells;
     cells.reserve(input.size());
     for (size_t i = 0; i < input.size(); ++i)
@@ -159,81 +158,43 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
         const float insetScale = std::clamp((end - start - 1.f) / std::max(1, spacing), 0.f, 1.f);
         const float visibleStart = start + (spacing / 2) * insetScale;
         const float visibleEnd = end - ((spacing + 1) / 2) * insetScale;
-        // Let longer cells grow more without letting their length determine
-        // how far the rest of the Dock has to travel.
-        const float extentRatio = std::max(1.f, (visibleEnd - visibleStart) / options.iconSize);
-        const float peak = iconPeak * std::min(kMaximumPeakMultiplier, std::pow(extentRatio, .65f));
-        cells.push_back({start, end, visibleStart, visibleEnd, peak, i});
+        cells.push_back({start, end, visibleStart, visibleEnd, i});
     }
     if (cells.empty()) return output;
     std::ranges::stable_sort(cells, {}, &TrackCell::start);
-    // With edgeGrowth >= 4 * centerBonus, f * growth(f) is nondecreasing
-    // and (1-f) * growth(f) is nonincreasing for every cell's own peak.
-    constexpr float kEdgeFraction = .82f;
-    const float tail = options.single ? 0.f : .32f * iconPeak;
-    const float farShift = kEdgeFraction * std::ranges::max_element(cells, {}, &TrackCell::peak)->peak + tail;
-    const float radius = kInfluenceRadiusInItems * options.pitch;
-    const auto settle = [&](float edgeGrowth, float distance) {
-        // Every boundary reaches the same displacement outside the wave.
-        // Keeping distinct plateaus would stretch a distant wide cell even
-        // when both its edges have finished moving.
-        return std::lerp(edgeGrowth, farShift, SmoothStep(distance / radius));
+    // A single signed displacement field keeps its peak at the pointer. Its
+    // slope decreases to zero at the radius, so equal-width cells farther out
+    // always grow less. Wide cells sample more of the same field rather than
+    // introducing new peaks around their edges.
+    const auto profile = [](float distance) {
+        const float t = std::clamp(distance, 0.f, 1.f);
+        return t * (1.8f - t * (.6f + .2f * t));
     };
-    const auto pastCell = [&](float distanceToEnd, const TrackCell& cell) {
-        const float length = cell.visibleEnd - cell.visibleStart;
-        const float edgeGrowth = kEdgeFraction * cell.peak;
-        if (distanceToEnd >= length)
-            return settle(edgeGrowth, distanceToEnd - length);
-        const float fraction = distanceToEnd / length;
-        return fraction * (edgeGrowth + (cell.peak - edgeGrowth) * 4.f * fraction * (1.f - fraction));
-    };
-    const auto outsideTrack = [&](float distance) {
-        const float edgeGrowth = kEdgeFraction * iconPeak;
-        if (distance < options.pitch)
-            return edgeGrowth * SmoothStep(distance / options.pitch);
-        return settle(edgeGrowth, distance - options.pitch);
-    };
+    const float radiusInItems = options.single ? 1.5f : kInfluenceRadiusInItems;
+    const float radius = radiusInItems * options.pitch;
+    const float farShift = iconPeak / (2.f * profile(.5f / radiusInItems));
     const float minimum = options.scrolls ? -farShift : std::min(0.f, options.safeStart - cells.front().start);
     const float maximum = options.scrolls ? farShift : std::max(0.f, options.safeEnd - cells.back().end);
-    const auto boundary = [&](size_t i) {
-        const auto* previous = i > 0 ? &cells[i - 1] : nullptr;
-        const auto* next = i < cells.size() ? &cells[i] : nullptr;
-        const float afterPrevious = previous ? options.pointer - previous->visibleEnd : 0.f;
-        const float beforeNext = next ? next->visibleStart - options.pointer : 0.f;
-        const float trailing = previous
-            ? pastCell(std::max(0.f, -afterPrevious), *previous) : outsideTrack(beforeNext);
-        const float leading = next
-            ? pastCell(std::max(0.f, -beforeNext), *next) : outsideTrack(afterPrevious);
-        return trailing - leading;
+    const auto displacement = [&](float boundary) {
+        const float distance = boundary - options.pointer;
+        const float shift = std::copysign(farShift * profile(std::abs(distance) / radius), distance);
+        return std::lround(std::clamp(shift, minimum, maximum));
     };
-
-    // Carry displacement outward so a wide cell cannot squeeze a narrower
-    // neighbor. Running extrema of nonincreasing functions are themselves
-    // nonincreasing, and both sides of each gap still share one displacement.
-    std::vector<float> requested(cells.size() + 1), shifts(requested.size());
-    float trailing = 0.f;
-    for (size_t i = 0; i < requested.size(); ++i)
-    {
-        requested[i] = boundary(i);
-        trailing = std::max(trailing, requested[i]);
-        shifts[i] = trailing;
-    }
-    float leading = 0.f;
-    for (size_t i = shifts.size(); i > 0; --i)
-    {
-        leading = std::min(leading, requested[i - 1]);
-        shifts[i - 1] = std::clamp(shifts[i - 1] + leading, minimum, maximum);
-    }
+    // Both sides of each gap share the same sample, so spacing is preserved
+    // and all edge shifts are monotone as the pointer sweeps the track.
+    LONG startGrowth = displacement(cells.front().start);
     for (size_t i = 0; i < cells.size(); ++i)
     {
         const auto& cell = cells[i];
         auto& rect = output[cells[i].index];
-        const LONG startGrowth = std::lround(shifts[i]);
-        const LONG endGrowth = std::lround(shifts[i + 1]);
+        const float boundary = i + 1 < cells.size()
+            ? std::lerp(cell.visibleEnd, cells[i + 1].visibleStart, .5f) : cell.end;
+        const LONG endGrowth = displacement(boundary);
         const LONG start = static_cast<LONG>(cell.start) + startGrowth;
         const LONG end = static_cast<LONG>(cell.end) + endGrowth;
         const float extent = std::max(static_cast<float>(options.iconSize), cell.visibleEnd - cell.visibleStart);
         const float growth = static_cast<float>(endGrowth - startGrowth);
+        startGrowth = endGrowth;
         // Grow both axes by the same fraction of their resting size. Adding
         // the same pixel count to both axes would distort a wide capsule.
         const LONG cross = std::lround(growth * options.iconSize / extent);
