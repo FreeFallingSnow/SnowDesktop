@@ -884,7 +884,8 @@ RECT DockContainer::DrawWindowTitleGroup(ID2D1DeviceContext* context, RECT base,
 
     const POINT pointer = app_->lastMousePoint_;
     const auto segments = WindowTitleSegments(geometry, group);
-    const int textPadding = static_cast<int>(std::lround(WindowTitlePadding() * geometry.zoom));
+    const float zoom = geometry.zoom;
+    const float textPadding = WindowTitlePadding() * zoom;
     const int baseIconSize = ItemIconSize();
     D2D1_MATRIX_3X2_F transform{};
     context->GetTransform(&transform);
@@ -895,31 +896,27 @@ RECT DockContainer::DrawWindowTitleGroup(ID2D1DeviceContext* context, RECT base,
             continue;
         auto* text = MeasureWindowTitle(window, baseIconSize);
         if (!text) continue;
-        RECT bounds = segments[index];
+        const RECT bounds = segments[index];
         if (IsRectEmpty(&bounds)) continue;
         if (index > 0)
         {
             brush->SetColor(D2D1::ColorF(ink, ink, ink, .23f * opacity));
-            if (vertical && bounds.right - bounds.left > 10)
-                context->DrawLine(D2D1::Point2F(static_cast<float>(bounds.left + 5), static_cast<float>(bounds.top)),
-                    D2D1::Point2F(static_cast<float>(bounds.right - 5), static_cast<float>(bounds.top)), brush.Get());
-            if (!vertical && bounds.bottom - bounds.top > 12)
-                context->DrawLine(D2D1::Point2F(static_cast<float>(bounds.left), static_cast<float>(bounds.top + 6)),
-                    D2D1::Point2F(static_cast<float>(bounds.left), static_cast<float>(bounds.bottom - 6)), brush.Get());
+            const float inset = (vertical ? 5.f : 6.f) * zoom;
+            if (vertical && bounds.right - bounds.left > 2.f * inset)
+                context->DrawLine(D2D1::Point2F(bounds.left + inset, static_cast<float>(bounds.top)),
+                    D2D1::Point2F(bounds.right - inset, static_cast<float>(bounds.top)), brush.Get(), zoom);
+            if (!vertical && bounds.bottom - bounds.top > 2.f * inset)
+                context->DrawLine(D2D1::Point2F(static_cast<float>(bounds.left), bounds.top + inset),
+                    D2D1::Point2F(static_cast<float>(bounds.left), bounds.bottom - inset), brush.Get(), zoom);
         }
         const bool hovered = group.interactive && group.amount >= .98f &&
             PtInRect(&bounds, pointer) && IsPointInScrollViewport(pointer);
-        bounds.left += textPadding;
-        bounds.right -= textPadding;
-        const float width = std::min(static_cast<float>(bounds.right - bounds.left),
-            WindowTitleWidthLimit() * geometry.zoom);
+        const float width = std::min(bounds.right - bounds.left - 2.f * textPadding,
+            WindowTitleWidthLimit() * zoom);
         const float height = static_cast<float>(bounds.bottom - bounds.top);
         if (width < 4.f || height < 8.f) continue;
 
-        const float zoom = geometry.zoom;
-        const float unscaledHeight = height / zoom;
         auto* layout = text->full.Get();
-        if (layout->GetMaxHeight() != unscaledHeight) layout->SetMaxHeight(unscaledHeight);
         const float fullWidth = text->fullWidth * zoom;
         const float overflow = fullWidth - width;
         const float cycle = fullWidth + std::max(16.f, 2.f * text->fontSize) * zoom;
@@ -946,12 +943,13 @@ RECT DockContainer::DrawWindowTitleGroup(ID2D1DeviceContext* context, RECT base,
         }
         const float offset = std::fmod(travel, cycle);
         brush->SetColor(color);
-        const float left = static_cast<float>(bounds.left);
+        const float left = bounds.left + textPadding;
         const float top = static_cast<float>(bounds.top);
+        const float originY = top + (height - layout->GetMaxHeight() * zoom) * .5f;
         const float centerOffset = vertical ? std::max(0.f, width - fullWidth) * .5f : 0.f;
         const float origin = left + centerOffset - offset;
         ComPtr<ID2D1LinearGradientBrush> fade;
-        if (overflow > 1.f)
+        if (overflow > 0.f)
         {
             const float ramp = std::min(12.f * zoom, width * .25f) / width;
             auto leading = color;
@@ -967,11 +965,13 @@ RECT DockContainer::DrawWindowTitleGroup(ID2D1DeviceContext* context, RECT base,
                     D2D1::Point2F((left + width - origin) / zoom, 0.f)), collection.Get(), &fade);
         }
         context->PushAxisAlignedClip(D2D1::RectF(left, top, left + width, top + height), D2D1_ANTIALIAS_MODE_ALIASED);
-        context->SetTransform(D2D1::Matrix3x2F::Scale(zoom, zoom) * D2D1::Matrix3x2F::Translation(origin, top) * transform);
+        // Keep the measured line layout stable and let Direct2D position the
+        // glyphs between pixels as the capsule grows.
+        context->SetTransform(D2D1::Matrix3x2F::Scale(zoom, zoom) * D2D1::Matrix3x2F::Translation(origin, originY) * transform);
         ID2D1Brush* inkBrush = fade ? static_cast<ID2D1Brush*>(fade.Get()) : brush.Get();
-        context->DrawTextLayout(D2D1::Point2F(0.f, 0.f), layout, inkBrush);
+        context->DrawTextLayout(D2D1::Point2F(0.f, 0.f), layout, inkBrush, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
         if (offset + width > cycle)
-            context->DrawTextLayout(D2D1::Point2F(cycle / zoom, 0.f), layout, inkBrush);
+            context->DrawTextLayout(D2D1::Point2F(cycle / zoom, 0.f), layout, inkBrush, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
         context->SetTransform(transform);
         context->PopAxisAlignedClip();
     }

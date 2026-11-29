@@ -7,8 +7,6 @@
 namespace snowdesktop::dock_collection_icon_rules
 {
 
-inline constexpr int kContentPercent = 70;
-
 struct Layout
 {
     RECT background{};
@@ -31,25 +29,13 @@ constexpr Layout CalculateLayout(
             iconRect.bottom - iconRect.top));
     const int outerSide =
         std::min(width, height);
-    if (outerSide <= 0)
+    if (outerSide < 2)
         return result;
 
-    const int contentSide = std::max(
-        1,
-        (outerSide * kContentPercent + 50) /
-            100);
-    const int preferredGap = std::clamp(
-        (contentSide * 4 + 50) / 100,
-        2, 4);
-    result.gap = std::min(
-        preferredGap,
-        std::max(0, contentSide - 2));
-    result.cellSize = std::max(
-        1, (contentSide - result.gap) / 2);
-    // Retain thumbnail sizes as the Dock grows. Adjust only the gap's
-    // parity so two equal cells can have equal integer outer margins.
-    if (outerSide > 1 && (outerSide - result.gap) % 2 != 0)
-        result.gap += result.gap >= 3 ? -1 : 1;
+    // Round the thumbnail and gap independently. Enforcing equal integer
+    // margins at every size would make the gap fluctuate as the plate grows.
+    result.cellSize = std::max(1, (outerSide * 33 + 50) / 100);
+    result.gap = (outerSide * 5 + 50) / 100;
     result.groupSize =
         result.cellSize * 2 + result.gap;
     // Center the actual group once, rather than truncating both an inner

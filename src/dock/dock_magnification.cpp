@@ -179,11 +179,11 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     const auto displacement = [&](float boundary) {
         const float distance = boundary - options.pointer;
         const float shift = std::copysign(farShift * profile(std::abs(distance) / radius), distance);
-        return std::lround(std::clamp(shift, minimum, maximum));
+        return std::clamp(shift, minimum, maximum);
     };
     // Both sides of each gap share the same sample, so spacing is preserved
     // and all edge shifts are monotone as the pointer sweeps the track.
-    LONG startGrowth = displacement(cells.front().start);
+    float startGrowth = displacement(cells.front().start);
     const auto isWide = [&](const TrackCell& cell) { return cell.end - cell.start > options.pitch + 1.f; };
     const float maxCrossGrowth = 2.f * farShift + 1.f;
     float iconCrossLimit = maxCrossGrowth;
@@ -193,25 +193,27 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
         auto& rect = output[cells[i].index];
         const float boundary = i + 1 < cells.size()
             ? std::lerp(cell.visibleEnd, cells[i + 1].visibleStart, .5f) : cell.end;
-        const LONG endGrowth = displacement(boundary);
-        const LONG start = static_cast<LONG>(cell.start) + startGrowth;
-        const LONG end = static_cast<LONG>(cell.end) + endGrowth;
+        const float endGrowth = displacement(boundary);
+        const LONG start = static_cast<LONG>(cell.start) + std::lround(startGrowth);
+        const LONG end = static_cast<LONG>(cell.end) + std::lround(endGrowth);
         const float extent = std::max(static_cast<float>(options.iconSize), cell.visibleEnd - cell.visibleStart);
-        const float growth = static_cast<float>(endGrowth - startGrowth);
-        startGrowth = endGrowth;
         // Grow both axes by the same fraction of their resting size. Adding
         // the same pixel count to both axes would distort a wide capsule.
-        cell.crossGrowth = std::lround(growth * options.iconSize / extent);
+        const float crossGrowth = (endGrowth - startGrowth) * options.iconSize / extent;
+        cell.crossGrowth = std::lround(crossGrowth);
         if (vertical) { rect.top = start; rect.bottom = end; }
         else { rect.left = start; rect.right = end; }
         if (isWide(cell))
         {
-            const float distance = std::max({0.f, static_cast<float>(start) - options.pointer,
-                options.pointer - static_cast<float>(end)});
-            const float release = SmoothStep(distance / (options.pitch * .5f));
+            const float distance = std::max({0.f, cell.start + startGrowth - options.pointer,
+                options.pointer - (cell.end + endGrowth)});
+            // Ease out over a full item pitch so a short icon between two
+            // wide items does not jump up as the cursor clears either edge.
+            const float release = SmoothStep(distance / options.pitch);
             iconCrossLimit = std::min(iconCrossLimit,
-                std::lerp(static_cast<float>(cell.crossGrowth), maxCrossGrowth, release));
+                std::lerp(crossGrowth, maxCrossGrowth, release));
         }
+        startGrowth = endGrowth;
     }
 
     // The slot's along-track position carries the wave. Its square icon can
