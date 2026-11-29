@@ -318,7 +318,7 @@ void DesktopApp::OnMouseLeave()
     if (dockWindowPreview_ && dockWindowPreview_->IsVisible())
     {
         if (dockWindowPreviewHover_.TimerArmed() &&
-            dockWindowPreviewHover_.UpdateTarget({}, true, false).cancelTimer)
+            dockWindowPreviewHover_.UpdateTarget({}, true, false, {}).cancelTimer)
             KillTimer(hwnd_, kDockWindowPreviewHoverTimerId);
         dockWindowPreview_->ScheduleHide();
     }

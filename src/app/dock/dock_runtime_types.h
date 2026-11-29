@@ -44,6 +44,7 @@ struct DockWindowPreviewTarget
     RECT anchorScreen{};
     RECT actionAnchorScreen{};
     bool floatingLayer = false;
+    bool windowTitleCapsule = false;
     // Borrowed from the running snapshot for synchronous toolbar prefetch.
     std::span<const HWND> trackedWindows;
 };

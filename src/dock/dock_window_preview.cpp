@@ -644,32 +644,42 @@ bool IsPointInDockPreviewTransitionRegion(
 DockPreviewHoverTransition DockPreviewHoverController::UpdateTarget(
     const std::wstring& targetToken,
     bool previewVisible,
-    bool previewMatchesTarget)
+    bool previewMatchesTarget,
+    POINT pointer)
 {
     DockPreviewHoverTransition transition;
     const bool targetChanged = targetToken != currentTarget_;
+    transition.keepPreviewVisible = !targetToken.empty() && targetToken != suppressedTarget_ &&
+        previewVisible && previewMatchesTarget;
+    transition.restartForTravel = !targetChanged && !transition.keepPreviewVisible && PointerLeftTimerBounds(pointer);
     if (!previewVisible) shownTarget_.clear();
-    if (targetChanged)
+    if (targetChanged || transition.restartForTravel)
     {
         transition.cancelTimer = TimerArmed();
         timerDueTick_ = 0;
-        if (!suppressedTarget_.empty() &&
-            targetToken != suppressedTarget_)
-            suppressedTarget_.clear();
+    }
+    if (targetChanged)
+    {
+        if (targetToken != suppressedTarget_) suppressedTarget_.clear();
         currentTarget_ = targetToken;
     }
 
     if (targetToken.empty() || targetToken == suppressedTarget_)
         return transition;
-    transition.keepPreviewVisible = previewVisible && previewMatchesTarget;
     transition.armTimer = !transition.keepPreviewVisible && !TimerArmed() &&
-        (!previewVisible || targetChanged);
+        (!previewVisible || targetChanged || transition.restartForTravel);
     return transition;
 }
 
-void DockPreviewHoverController::TrackTimer(ULONGLONG dueTick)
+void DockPreviewHoverController::TrackTimer(ULONGLONG dueTick, RECT dwellBounds)
 {
     timerDueTick_ = dueTick;
+    timerDwellBounds_ = dwellBounds;
+}
+
+bool DockPreviewHoverController::PointerLeftTimerBounds(POINT pointer) const
+{
+    return TimerArmed() && !IsRectEmpty(&timerDwellBounds_) && !PtInRect(&timerDwellBounds_, pointer);
 }
 
 UINT DockPreviewHoverController::TimerDelayRemaining(ULONGLONG now) const
@@ -709,6 +719,7 @@ void DockPreviewHoverController::Reset()
     shownTarget_.clear();
     suppressedTarget_.clear();
     timerDueTick_ = 0;
+    timerDwellBounds_ = {};
 }
 
 bool IsPointInDockPreviewEntryRegion(POINT point, POINT origin, const RECT& preview, int tolerance)

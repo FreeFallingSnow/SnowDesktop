@@ -11,9 +11,31 @@
 #include "diagnostics/performance_trace.h"
 #include "ui/input/private_pointer.h"
 
+#include <shellscalingapi.h>
+
 namespace
 {
 constexpr UINT kDockPreviewSwitchDelayMs = 200;
+
+RECT DockPreviewDwellBounds(POINT point, const DockWindowPreviewTarget& target)
+{
+    if (!target.windowTitleCapsule) return {};
+    UINT dpiX = USER_DEFAULT_SCREEN_DPI, dpiY = USER_DEFAULT_SCREEN_DPI;
+    if (FAILED(GetDpiForMonitor(MonitorFromRect(&target.anchorScreen, MONITOR_DEFAULTTONEAREST),
+        MDT_EFFECTIVE_DPI, &dpiX, &dpiY)))
+        dpiX = dpiY = USER_DEFAULT_SCREEN_DPI;
+    UINT width = 0, height = 0;
+    SystemParametersInfoW(SPI_GETMOUSEHOVERWIDTH, 0, &width, 0);
+    SystemParametersInfoW(SPI_GETMOUSEHOVERHEIGHT, 0, &height, 0);
+    // Allow small pointing jitter on a scaled Dock even when system hover
+    // settings use a very tight rectangle.
+    constexpr int kMinimumDwellTravelDip = 8;
+    const LONG x = std::max<LONG>(static_cast<LONG>(width / 2),
+        MulDiv(kMinimumDwellTravelDip, static_cast<int>(dpiX), USER_DEFAULT_SCREEN_DPI));
+    const LONG y = std::max<LONG>(static_cast<LONG>(height / 2),
+        MulDiv(kMinimumDwellTravelDip, static_cast<int>(dpiY), USER_DEFAULT_SCREEN_DPI));
+    return {point.x - x, point.y - y, point.x + x + 1, point.y + y + 1};
+}
 
 const char* TaskbarDirtyEventMetric(DWORD event) noexcept
 {
@@ -292,6 +314,7 @@ bool DesktopApp::ResolveDockWindowPreviewTarget(
         return false;
     if (titleGroup.Visible())
     {
+        target.windowTitleCapsule = true;
         const RECT painted = dock->GetElementVisualRect(anchor, lastMousePoint_);
         const RECT icon = dock->WindowTitleIconRect(anchor, anchor, titleGroup);
         anchor = dock->WindowTitlePreviewAnchor(anchor, titleGroup);
@@ -356,7 +379,7 @@ void DesktopApp::UpdateDockWindowPreview(POINT clientPoint)
     const DockPreviewHoverTransition transition =
         dockWindowPreviewHover_.UpdateTarget(
             hasTarget ? target.targetToken : std::wstring{},
-            previewVisible, previewMatchesTarget);
+            previewVisible, previewMatchesTarget, clientPoint);
 
     if (transition.cancelTimer && hwnd_)
         KillTimer(hwnd_, kDockWindowPreviewHoverTimerId);
@@ -381,7 +404,7 @@ void DesktopApp::UpdateDockWindowPreview(POINT clientPoint)
     }
     if (dockSettings_.showWindowPreviews && transition.armTimer && hwnd_)
     {
-        if (!previewVisible)
+        if (!previewVisible && !transition.restartForTravel)
         {
             // Warm up the first preview's toolbars during the hover delay.
             // An open preview still needs its own toolbar targets.
@@ -396,7 +419,7 @@ void DesktopApp::UpdateDockWindowPreview(POINT clientPoint)
         const ULONGLONG dueTick = GetTickCount64() + delay;
         if (SetTimer(hwnd_, kDockWindowPreviewHoverTimerId, delay, nullptr))
         {
-            dockWindowPreviewHover_.TrackTimer(dueTick);
+            dockWindowPreviewHover_.TrackTimer(dueTick, DockPreviewDwellBounds(clientPoint, target));
             if (previewVisible && !dockWindowPreview_->IsClosing())
                 dockWindowPreview_->KeepVisible();
         }
@@ -439,7 +462,13 @@ void DesktopApp::OnDockWindowPreviewHoverTimer()
         PtInRect(&previewBounds, cursorClient) ||
         !ScreenToClient(hwnd_, &cursorClient))
     {
-        dockWindowPreviewHover_.UpdateTarget({}, previewVisible, false);
+        dockWindowPreviewHover_.UpdateTarget({}, previewVisible, false, {});
+        return;
+    }
+    if (dockWindowPreviewHover_.PointerLeftTimerBounds(cursorClient))
+    {
+        // A move may still be queued when WM_TIMER becomes due.
+        UpdateDockWindowPreview(cursorClient);
         return;
     }
 
