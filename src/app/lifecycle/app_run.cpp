@@ -820,7 +820,12 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
             snowdesktop::window_support::Provider::Helper)
         {
             if (dockWindowPreview_) dockWindowPreview_->ObserveForwardedPointer(event.message, event.time);
-            UpdateFloatingDockEdgeSwipe();
+            // The full view can move the point of the handled fan press outside
+            // the popup. Apply the popup's generation cutoff to Dock dismissal too.
+            const bool staleFanPress = event.message == WM_LBUTTONDOWN && popupFanShowAll_ &&
+                popupAnchoredToDock_ && IsCollectionPopupHostedByFloatingWindow() &&
+                static_cast<LONG>(event.time - floatingPopupPointerGenerationStartedAt_) <= 0;
+            if (!staleFanPress) UpdateFloatingDockEdgeSwipe();
         }
         const bool down = event.message == WM_LBUTTONDOWN || event.message == WM_RBUTTONDOWN ||
             event.message == WM_MBUTTONDOWN || event.message == WM_XBUTTONDOWN;
