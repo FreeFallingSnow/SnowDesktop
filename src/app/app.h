@@ -1039,8 +1039,7 @@ private:
         std::optional<snowdesktop::dock_window_rules::DockClickAction>
             pressedAction = std::nullopt,
         HWND pressedTarget = nullptr,
-        std::optional<RECT> pressedAnchorScreen = std::nullopt,
-        HWND documentProxy = nullptr);
+        std::optional<RECT> pressedAnchorScreen = std::nullopt);
     void CancelDockDocumentSelection();
     void QueueDockDocumentSelection(HWND proxy, HWND frame);
     std::optional<RECT> ResolveDockThumbnailTransitionAnchor(HWND window,

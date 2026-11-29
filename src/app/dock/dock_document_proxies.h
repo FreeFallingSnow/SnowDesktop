@@ -5,6 +5,7 @@
 #include "dock/dock_window_rules.h"
 
 #include <algorithm>
+#include <cwchar>
 #include <iterator>
 #include <span>
 #include <string>
@@ -96,38 +97,89 @@ inline bool SharesProcess(HWND first, HWND second)
     return firstPid && firstPid == secondPid;
 }
 
-inline HWND ResolveFrame(HWND proxy)
+inline bool MatchesDocumentCaption(const std::wstring& caption, std::wstring document)
 {
-    if (!IsDockTaskbarDocumentProxyCandidate(proxy)) return nullptr;
-    const HWND owner = GetAncestor(proxy, GA_ROOTOWNER);
-    if (owner != proxy && IsDockTaskWindow(owner) && SharesProcess(proxy, owner)) return owner;
-    struct Search { HWND proxy; HWND frame = nullptr; bool ambiguous = false; };
-    Search search{proxy};
-    EnumWindows([](HWND window, LPARAM parameter) -> BOOL {
-        auto& state = *reinterpret_cast<Search*>(parameter);
-        if (window == state.proxy || !SharesProcess(state.proxy, window) || !IsDockTaskWindow(window)) return TRUE;
-        if (!state.frame)
+    const auto last = document.find_last_not_of(L" \t*");
+    if (last == std::wstring::npos) return false;
+    document.resize(last + 1);
+    const auto contains = [&] {
+        const auto* start = caption.c_str();
+        for (auto* match = StrStrIW(start, document.c_str()); match;
+            match = StrStrIW(match + 1, document.c_str()))
         {
-            state.frame = window;
-            return TRUE;
+            const wchar_t after = match[document.size()];
+            if ((match == start || std::wcschr(L" \t[({\"\\/:", match[-1])) &&
+                (after == L'\0' || std::wcschr(L" \t])}\"*", after))) return true;
         }
-        state.ambiguous = true;
-        return FALSE;
-    }, reinterpret_cast<LPARAM>(&search));
-    return search.ambiguous ? nullptr : search.frame;
+        return false;
+    };
+    if (contains()) return true;
+    const auto dot = document.find_last_of(L'.');
+    if (dot == std::wstring::npos || dot == 0) return false;
+    const auto* extension = document.c_str() + dot;
+    if (_wcsicmp(extension, L".sldprt") != 0 && _wcsicmp(extension, L".sldasm") != 0 &&
+        _wcsicmp(extension, L".slddrw") != 0) return false;
+    // SolidWorks can omit the document's extension from the frame caption.
+    document.resize(dot);
+    return contains();
+}
+
+inline HWND ResolveFrame(HWND proxy, std::span<const HWND> trackedFrames)
+{
+    DWORD process = 0;
+    const DWORD thread = GetWindowThreadProcessId(proxy, &process);
+    if (!thread || !process || !IsDockTaskbarDocumentProxyCandidate(proxy)) return nullptr;
+    struct Search
+    {
+        DWORD process;
+        std::vector<HWND> frames;
+
+        void Add(HWND window)
+        {
+            DWORD candidate = 0;
+            if (GetWindowThreadProcessId(window, &candidate) && candidate == process &&
+                IsDockTaskWindow(window) && std::ranges::find(frames, window) == frames.end())
+                frames.push_back(window);
+        }
+    } search{process, {}};
+    for (const HWND frame : trackedFrames) search.Add(frame);
+    if (search.frames.empty())
+        EnumWindows([](HWND window, LPARAM parameter) -> BOOL {
+            reinterpret_cast<Search*>(parameter)->Add(window);
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&search));
+    if (search.frames.empty()) return nullptr;
+    if (search.frames.size() == 1) return search.frames.front();
+
+    const auto unique = [&](auto predicate) -> HWND {
+        HWND match = nullptr;
+        for (const HWND frame : search.frames)
+        {
+            if (!predicate(frame)) continue;
+            if (match) return nullptr;
+            match = frame;
+        }
+        return match;
+    };
+    const auto document = ReadCaption(proxy);
+    if (const HWND titled = unique([&](HWND frame) { return MatchesDocumentCaption(ReadCaption(frame), document); }))
+        return titled;
+    if (const HWND sameThread = unique([&](HWND frame) { return GetWindowThreadProcessId(frame, nullptr) == thread; }))
+        return sameThread;
+    return unique([](HWND frame) { return (GetWindowLongPtrW(frame, GWL_STYLE) & WS_MINIMIZEBOX) != 0; });
 }
 
 inline bool IsActiveDocument(HWND frame, HWND proxy)
 {
-    const auto document = ReadCaption(proxy);
-    const auto active = ReadCaption(frame);
-    return !document.empty() && StrStrIW(active.c_str(), document.c_str()) != nullptr;
+    return MatchesDocumentCaption(ReadCaption(frame), ReadCaption(proxy));
 }
 
 inline void SelectDocument(HWND proxy, HWND frame)
 {
-    if (proxy && IsDockTaskbarDocumentProxyCandidate(proxy) && SharesProcess(proxy, frame))
-        SetForegroundWindow(proxy);
+    if (!IsDockTaskbarDocumentProxyCandidate(proxy) || !SharesProcess(proxy, frame)) return;
+    if (!SetForegroundWindow(proxy))
+        // A hidden tab proxy can route activation to its own frame.
+        PostMessageW(proxy, WM_ACTIVATE, WA_ACTIVE, reinterpret_cast<LPARAM>(frame));
 }
 
 } // namespace snowdesktop::dock_document_proxies

@@ -285,6 +285,7 @@ private:
     snowdesktop::dock_folder_rules::InsertRange GetDragInsertRange(POINT point) const;
     void DrawPartitionInsertionPreview(ID2D1DeviceContext* context, size_t insertIndex,
         snowdesktop::dock_folder_rules::InsertRange range, bool folderSource) const;
+    RECT InsertionBodyBounds(const Slot& slot, RECT visual) const;
     int ItemIconSize() const;
     int ItemPitch() const;
     size_t PendingFileCount(bool folders) const;

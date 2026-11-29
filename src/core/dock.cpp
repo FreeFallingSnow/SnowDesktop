@@ -168,6 +168,14 @@ float DockPreviewScale(const RECT& base, const RECT& visual, int iconSize)
         IconSizeForVisualRect(base, visual, iconSize)) / static_cast<float>(std::max(1, iconSize));
 }
 
+float DockInsertionAxis(const RECT& before, const RECT& after, bool vertical, float padding, float fallback)
+{
+    const float end = static_cast<float>(vertical ? before.bottom : before.right);
+    const float start = static_cast<float>(vertical ? after.top : after.left);
+    if (!IsRectEmpty(&before)) return IsRectEmpty(&after) ? end + padding : (end + start) * .5f;
+    return IsRectEmpty(&after) ? fallback : start - padding;
+}
+
 void DrawDockInsertionIndicator(ID2D1DeviceContext* context,
     const RECT& base, const RECT& visual, float axis, bool vertical, int iconSize)
 {
@@ -1432,6 +1440,7 @@ struct DockContainer::MagnificationLayout
     bool edgeAnchored = false;
     std::vector<RECT> candidates;
     std::vector<RECT> wideItems;
+    std::vector<std::pair<RECT, MagnificationZone>> separators;
     size_t leadingCount = 0;
 
     struct TrackFrame
@@ -1456,6 +1465,13 @@ struct DockContainer::MagnificationLayout
                 }))
                 return zone;
         return MagnificationZone::None;
+    }
+
+    MagnificationZone SeparatorZoneOf(const RECT& rect) const
+    {
+        const auto match = std::ranges::find_if(separators,
+            [&](const auto& separator) { return EqualRect(&separator.first, &rect) != FALSE; });
+        return match == separators.end() ? MagnificationZone::None : match->second;
     }
 };
 
@@ -1490,9 +1506,17 @@ DockContainer::MagnificationLayout DockContainer::GetMagnificationLayout() const
         RECT visible{};
         if (layout.maxScrollOffset <= 0 || IntersectRect(&visible, &cell, &layout.viewport)) include(cell);
     };
+    const auto includeSlot = [&](size_t index, MagnificationZone zone) {
+        if (!slots[index]) return;
+        const RECT cell = slots[index]->GetBounds();
+        if (IsRectEmpty(&cell)) return;
+        if (entries_ && index < entries_->size() && (*entries_)[index].type == DockEntryType::Separator)
+            layout.separators.emplace_back(cell, zone);
+        else if (zone == MagnificationZone::Leading) includeVisible(cell);
+        else include(cell);
+    };
     for (size_t index = 0; index < fixedCount && index < slots.size(); ++index)
-        if (slots[index])
-            includeVisible(slots[index]->GetBounds());
+        includeSlot(index, MagnificationZone::Leading);
     for (const auto& item : runningItems_)
         if (item && app_ && item->GetRunningIndex() < app_->dockUnpinnedRunningApps_.size() &&
             app_->dockUnpinnedRunningApps_[item->GetRunningIndex()].presence.Interactive())
@@ -1503,10 +1527,7 @@ DockContainer::MagnificationLayout DockContainer::GetMagnificationLayout() const
 
     layout.leadingCount = candidates.size();
     for (size_t index = folderBegin; index < folderEnd && index < slots.size(); ++index)
-    {
-        if (!slots[index]) continue;
-        include(slots[index]->GetBounds());
-    }
+        includeSlot(index, MagnificationZone::Trailing);
     if (HasImplicitSearchSlot() && !slots.empty())
         include(slots.back()->GetBounds());
     return layout;
@@ -1872,6 +1893,29 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
         !EqualRect(&baseRect, &layout.windowsButton);
     const auto& motion = presentationMotion_->hover;
     const RECT& waveFocus = IsRectEmpty(&focusRect) && magnificationEntry_.IsAnimating() ? motion.focus : focusRect;
+
+    const auto separatorZone = layout.SeparatorZoneOf(baseRect);
+    if (separatorZone != MagnificationZone::None)
+    {
+        const auto start = [vertical](const RECT& rect) { return vertical ? rect.top : rect.left; };
+        const auto end = [vertical](const RECT& rect) { return vertical ? rect.bottom : rect.right; };
+        const auto cells = layout.edgeAnchored ? layout.ForZone(separatorZone) : std::span<const RECT>(layout.candidates);
+        const RECT* before = nullptr;
+        const RECT* after = nullptr;
+        for (const RECT& cell : cells)
+        {
+            if (end(cell) <= start(baseRect) && (!before || end(cell) > end(*before))) before = &cell;
+            if (start(cell) >= end(baseRect) && (!after || start(cell) < start(*after))) after = &cell;
+        }
+        const LONG beforeShift = before ? end(MagnifyElementRect(*before, focusRect, pointer, layout)) - end(*before) : 0;
+        const LONG afterShift = after ? start(MagnifyElementRect(*after, focusRect, pointer, layout)) - start(*after) : 0;
+        // Like the automatic divider, follow the midpoint of the gap. A run
+        // of manual dividers keeps the offsets between its strokes.
+        const LONG shift = before && after ? std::lround((beforeShift + afterShift) * .5f) : beforeShift + afterShift;
+        RECT painted = baseRect;
+        OffsetRect(&painted, vertical ? 0 : shift, vertical ? shift : 0);
+        return painted;
+    }
 
     if (!layout.wideItems.empty())
     {
@@ -2356,6 +2400,11 @@ bool DockContainer::IsFocusedElementRect(
 bool DockContainer::IsFocusedElementRect(const RECT& baseRect, POINT pointer,
     const MagnificationLayout& layout, const RECT& focus) const
 {
+    if (layout.SeparatorZoneOf(baseRect) != MagnificationZone::None)
+    {
+        const RECT painted = MagnifyElementRect(baseRect, focus, pointer, layout);
+        return PtInRect(&painted, pointer) != FALSE;
+    }
     if (IsRectEmpty(&focus))
         return PtInRect(&baseRect, pointer) != FALSE;
     if (EqualRect(&baseRect, &focus) == FALSE)
@@ -2986,6 +3035,35 @@ size_t DockContainer::InsertIndexFor(Slot* slot, HitRegion region) const
         range, slot->GetIndex(), region == HitRegion::SortAfter);
 }
 
+RECT DockContainer::InsertionBodyBounds(const Slot& slot, RECT visual) const
+{
+    if (IsRectEmpty(&visual)) return visual;
+    const auto base = slot.GetBounds();
+    const bool vertical = IsVertical();
+    const int icon = GetElementIconSize(base, visual);
+    LONG length = icon;
+    WindowTitleGroup titles;
+    if (const auto* entry = dynamic_cast<const DockEntryItem*>(slot.GetItem()))
+    {
+        if (entry->GetEntryType() == DockEntryType::Separator) length = 2;
+        else titles = EntryTitleGroup(entry->GetEntryIndex());
+    }
+    else if (const auto* running = dynamic_cast<const DockRunningItem*>(slot.GetItem()))
+    {
+        const size_t index = running->GetRunningIndex();
+        if (app_ && index < app_->dockUnpinnedRunningApps_.size() && app_->dockUnpinnedRunningApps_[index].minimizedThumbnail)
+            return snowdesktop::dock_window_thumbnail::CardAnchor(visual, icon, vertical);
+        titles = RunningTitleGroup(index);
+    }
+    if (titles.Visible()) return LayoutWindowTitleGroup(base, visual, titles).plate;
+    LONG& start = vertical ? visual.top : visual.left;
+    LONG& end = vertical ? visual.bottom : visual.right;
+    length = std::min(length, end - start);
+    start += (end - start - length) / 2;
+    end = start + length;
+    return visual;
+}
+
 size_t DockContainer::GetInsertIndexAtPoint(POINT pt) const
 {
     const auto range = GetDragInsertRange(pt);
@@ -2998,7 +3076,7 @@ size_t DockContainer::GetInsertIndexAtPoint(POINT pt) const
     {
         const auto base = slots[index]->GetBounds();
         if (IsRectEmpty(&base)) continue;
-        const RECT bounds = GetElementVisualRect(base, pt);
+        const RECT bounds = InsertionBodyBounds(*slots[index], GetElementVisualRect(base, pt));
         const long center = vertical ? (bounds.top + bounds.bottom) / 2 : (bounds.left + bounds.right) / 2;
         if (axis < center) return index;
     }
@@ -3080,12 +3158,10 @@ std::optional<size_t> DockContainer::GetSeparatorInsertIndex(POINT point) const
         const RECT rect = GetElementVisualRect(base, point);
         firstStart = std::min(firstStart, start(rect));
         lastEnd = std::max(lastEnd, end(rect));
-        const long center = (start(rect) + end(rect)) / 2;
-        const int iconSize = GetElementIconSize(base, rect);
         const bool separator = (*entries_)[i].type == DockEntryType::Separator;
-        const long begin = separator ? start(rect) : center - iconSize / 2;
-        const long finish = separator ? end(rect) : begin + iconSize;
-        if (axis >= begin && axis < finish) return std::nullopt;
+        const RECT body = separator ? rect : InsertionBodyBounds(*slots[i], rect);
+        const long center = (start(body) + end(body)) / 2;
+        if (axis >= start(body) && axis < end(body)) return std::nullopt;
         if (boundary == range.end && axis < center) boundary = i;
     }
     if (firstStart == LONG_MAX || (axis >= firstStart - ScaledSpacing() && axis < lastEnd + ScaledSpacing()))
@@ -3104,6 +3180,7 @@ snowdesktop::dock_running_drag::Target DockContainer::GetRunningDragTarget(POINT
     const auto visualBounds = [&](size_t index) {
         return GetElementVisualRect(slots[index]->GetBounds(), pt);
     };
+    const auto bodyBounds = [&](size_t index) { return InsertionBodyBounds(*slots[index], visualBounds(index)); };
     const RECT panel = GetVisualPanelBounds(pt);
     if (!PtInRect(&panel, pt) && std::none_of(slots.begin(), slots.end(), [&](const auto& slot) {
         const RECT visual = GetElementVisualRect(slot->GetBounds(), pt);
@@ -3156,13 +3233,18 @@ snowdesktop::dock_running_drag::Target DockContainer::GetRunningDragTarget(POINT
     else if (mainEnd && !IsPointInScrollViewport(pt)) return {};
     const size_t boundary = snowdesktop::dock_drop_rules::ResolveRedirectedInsertionIndex(
         axis, begin, limit, [&](size_t i) {
-            const RECT rect = visualBounds(i);
+            const RECT rect = bodyBounds(i);
             return (start(rect) + end(rect)) / 2;
         });
     result.index = result.area == running::Area::Running ? boundary - count : boundary;
-    if (boundary < limit) result.axis = start(visualBounds(boundary));
-    else if (limit > begin) result.axis = end(visualBounds(limit - 1));
-    else result.axis = result.area == running::Area::Files ? filesBegin : runningBegin;
+    result.axis = std::lround(DockInsertionAxis(boundary > begin ? bodyBounds(boundary - 1) : RECT{},
+        boundary < limit ? bodyBounds(boundary) : RECT{}, IsVertical(), ScaledSpacing() * .5f,
+        static_cast<float>(result.area == running::Area::Files ? filesBegin : runningBegin)));
+    if (result.area != running::Area::Files && GetMaxScrollOffset(GetBounds()) > 0)
+    {
+        const RECT viewport = GetVisualScrollViewport(pt);
+        result.axis = std::clamp(result.axis, start(viewport), end(viewport));
+    }
     if (result.section) result.area = running::Area::Fixed;
     return result;
 }
@@ -3363,8 +3445,7 @@ void DockContainer::DrawPartitionInsertionPreview(ID2D1DeviceContext* context, s
     const bool vertical = IsVertical();
     struct Neighbor
     {
-        RECT base, visual;
-        float leading, trailing;
+        RECT base, visual, body;
     };
     const auto neighborAt = [&](size_t index) -> std::optional<Neighbor> {
         RECT cell = slots[index]->GetBounds();
@@ -3374,33 +3455,24 @@ void DockContainer::DrawPartitionInsertionPreview(ID2D1DeviceContext* context, s
         if (divider && dragged && entry.reference == dragged->dockReference) return std::nullopt;
         RECT painted = GetElementVisualRect(cell, pointer);
         if (dividerMove) dividerMove->Shift(painted, index, vertical);
-        const float center = (vertical ? painted.top + painted.bottom : painted.left + painted.right) * 0.5f;
-        const float halfWidth = divider ? 1.0f : GetElementIconSize(cell, painted) * 0.5f;
-        return Neighbor{cell, painted, center - halfWidth, center + halfWidth};
+        return Neighbor{cell, painted, InsertionBodyBounds(*slots[index], painted)};
     };
     const bool validRange = entries_ && end <= entries_->size() && end <= slots.size();
-    const bool dividerBoundary = validRange && (dragged ||
-        (insertIndex > begin && (*entries_)[insertIndex - 1].type == DockEntryType::Separator) ||
-        (insertIndex < end && (*entries_)[insertIndex].type == DockEntryType::Separator));
     std::optional<Neighbor> preceding, following;
-    if (dividerBoundary)
+    if (validRange)
     {
         for (size_t index = insertIndex; index > begin && !preceding;)
             preceding = neighborAt(--index);
         for (size_t index = insertIndex; index < end && !following; ++index)
             following = neighborAt(index);
     }
-    if (dividerBoundary)
+    const float padding = (ScaledSpacing() + (dividerMove ? dividerMove->width : 0)) * 0.5f;
+    axis = DockInsertionAxis(preceding ? preceding->body : RECT{}, following ? following->body : RECT{},
+        vertical, padding, axis);
+    if (!preceding && !following && dividerMove)
     {
-        const float padding = (ScaledSpacing() + (dividerMove ? dividerMove->width : 0)) * 0.5f;
-        if (preceding && following) axis = (preceding->trailing + following->leading) * 0.5f;
-        else if (preceding) axis = preceding->trailing + padding;
-        else if (following) axis = following->leading - padding;
-        else if (dividerMove)
-        {
-            const auto sourceRect = GetElementVisualRect(slots[dividerMove->source]->GetBounds(), pointer);
-            axis = (vertical ? sourceRect.top + sourceRect.bottom : sourceRect.left + sourceRect.right) * 0.5f;
-        }
+        const auto sourceRect = GetElementVisualRect(slots[dividerMove->source]->GetBounds(), pointer);
+        axis = (vertical ? sourceRect.top + sourceRect.bottom : sourceRect.left + sourceRect.right) * 0.5f;
     }
     // Match DrawContents: animated cells may extend beyond their base lane
     // while it fits. Only an actually scrolling lane owns a viewport clip;
@@ -3420,16 +3492,6 @@ void DockContainer::DrawPartitionInsertionPreview(ID2D1DeviceContext* context, s
     {
         base = preceding->base;
         visual = preceding->visual;
-    }
-    else if (!dividerBoundary && insertIndex > begin && insertIndex - 1 < slots.size())
-    {
-        const RECT previousBase = slots[insertIndex - 1]->GetBounds();
-        const RECT previousVisual = GetElementVisualRect(previousBase, pointer);
-        if (DockPreviewScale(previousBase, previousVisual, ItemIconSize()) > DockPreviewScale(base, visual, ItemIconSize()))
-        {
-            base = previousBase;
-            visual = previousVisual;
-        }
     }
     DrawDockInsertionIndicator(context, base, visual, axis, IsVertical(), ItemIconSize());
 }
@@ -4197,10 +4259,11 @@ HitRegion DockContainer::HitTestDrag(POINT pt, Slot*& outSlot)
         {
             resetDwell();
         }
+        const RECT body = InsertionBodyBounds(*slot, bounds);
         if (IsVertical())
-            return pt.y < (bounds.top + bounds.bottom) / 2
+            return pt.y < (body.top + body.bottom) / 2
                 ? HitRegion::SortBefore : HitRegion::SortAfter;
-        return pt.x < (bounds.left + bounds.right) / 2
+        return pt.x < (body.left + body.right) / 2
             ? HitRegion::SortBefore : HitRegion::SortAfter;
     }
     resetDwell();

@@ -1392,6 +1392,7 @@ bool DesktopApp::ActivateOrToggleDockItem(
     HWND pressedTarget,
     std::optional<RECT> pressedAnchorScreen)
 {
+    CancelDockDocumentSelection();
     DismissDockWindowPreviewUntilLeave();
     if (itemIndex >= items_.size()) return false;
     const DockAppIdentity requestedIdentity =
@@ -1575,8 +1576,7 @@ bool DesktopApp::ActivateOrToggleDockWindow(
     std::optional<snowdesktop::dock_window_rules::DockClickAction>
         pressedAction,
     HWND pressedTarget,
-    std::optional<RECT> pressedAnchorScreen,
-    HWND documentProxy)
+    std::optional<RECT> pressedAnchorScreen)
 {
     CancelDockDocumentSelection();
     DismissDockWindowPreviewUntilLeave();
@@ -1692,10 +1692,8 @@ bool DesktopApp::ActivateOrToggleDockWindow(
             animateRestore &&
             dockWindowTransition_->StartRestore(
                 target, *pressedAnchorScreen,
-                [this, documentProxy](HWND restoreTarget, DockWindowRestoreTransitionPhase phase) {
+                [this](HWND restoreTarget, DockWindowRestoreTransitionPhase phase) {
                     HandleDockWindowRestoreTransition(restoreTarget, phase);
-                    if (phase != DockWindowRestoreTransitionPhase::RequestRestore)
-                        QueueDockDocumentSelection(documentProxy, restoreTarget);
                 },
                 transitionKeepBelowWindow))
         {
@@ -1706,7 +1704,6 @@ bool DesktopApp::ActivateOrToggleDockWindow(
         }
         const DockWindowActivationOutcome outcome =
             RequestDockWindowActivation(target, minimized);
-        QueueDockDocumentSelection(documentProxy, target);
         nowMinimized = !outcome.restored;
         nowForeground = outcome.foreground;
     }
@@ -1734,28 +1731,39 @@ void DesktopApp::CancelDockDocumentSelection()
 
 void DesktopApp::QueueDockDocumentSelection(HWND proxy, HWND frame)
 {
-    if (!proxy) return;
     CancelDockDocumentSelection();
     using namespace snowdesktop::dock_document_proxies;
-    const ULONGLONG deadline = GetTickCount64() + 1000;
+    using snowdesktop::dock_window_thumbnail::WindowIdentity;
+    const auto document = WindowIdentity::Capture(proxy);
+    const auto host = WindowIdentity::Capture(frame);
+    if (!document.IsCurrent() || !host.IsCurrent() || document.process != host.process) return;
     dockDocumentSelectionToken_ = uiAnimationScheduler_.StartAnimation(snowdesktop::UiAnimationSurface::FloatingDock,
-        [this, proxy, frame, deadline](double) {
-            if (GetTickCount64() >= deadline || !IsWindow(frame) ||
-                !IsDockTaskbarDocumentProxyCandidate(proxy) || !SharesProcess(proxy, frame) ||
-                IsDockWindowClosePending(proxy) || IsDockWindowClosePending(frame))
+        [this, document, host, deadline = ULONGLONG{0}](double) mutable {
+            const HWND documentWindow = document.window;
+            const HWND frameWindow = host.window;
+            if (!document.IsCurrent() || !host.IsCurrent() || !IsDockTaskbarDocumentProxyCandidate(documentWindow) ||
+                IsDockWindowClosePending(documentWindow) || IsDockWindowClosePending(frameWindow))
+            {
+                dockDocumentSelectionToken_ = 0;
+                return false;
+            }
+            if (dockWindowTransition_ && dockWindowTransition_->IsActiveFor(frameWindow)) return true;
+            const auto now = GetTickCount64();
+            if (!deadline) deadline = now + 1000;
+            if (now >= deadline)
             {
                 dockDocumentSelectionToken_ = 0;
                 return false;
             }
             const HWND foreground = ResolveDockSemanticForegroundWindow();
-            if (IsIconic(frame) || (dockWindowTransition_ && dockWindowTransition_->IsActiveFor(frame)) ||
-                !DockWindowsShareActivationGroup(frame, foreground))
+            if (IsIconic(frameWindow) || !IsWindowVisible(frameWindow) ||
+                !DockWindowsShareActivationGroup(frameWindow, foreground))
                 return true;
 
             // Restoration can already reopen the requested document. Let the
             // application settle its foreground frame before requesting a tab switch.
             dockDocumentSelectionToken_ = 0;
-            if (!IsActiveDocument(frame, proxy)) SelectDocument(proxy, frame);
+            if (!IsActiveDocument(frameWindow, documentWindow)) SelectDocument(documentWindow, frameWindow);
             return false;
         });
 }
@@ -1773,19 +1781,42 @@ void DesktopApp::ActivateOrToggleDockTaskWindow(HWND window, RECT anchorScreen)
     {
         using namespace snowdesktop::dock_document_proxies;
         using snowdesktop::dock_window_rules::DockClickAction;
-        const HWND frame = ResolveFrame(window);
+        std::vector<HWND> trackedFrames;
+        const auto collectFrames = [&](const auto& state) {
+            if (std::ranges::find(state.documentWindows, window) != state.documentWindows.end())
+                trackedFrames.insert(trackedFrames.end(), state.trackedWindows.begin(), state.trackedWindows.end());
+        };
+        for (const auto& pinned : dockRunningWindows_) collectFrames(pinned.second);
+        for (const auto& running : dockUnpinnedRunningApps_) collectFrames(running);
+        const HWND frame = ResolveFrame(window, trackedFrames);
+        if (!frame)
+        {
+            ActivateDockWindowFromPreview(window);
+            return;
+        }
         const auto anchor = IsRectEmpty(&anchorScreen) ? std::nullopt : std::optional{anchorScreen};
-        if (frame && (IsIconic(frame) ||
-            (dockWindowTransition_ && dockWindowTransition_->IsActiveFor(frame) &&
-             dockWindowTransition_->GetDirection() == DockWindowTransitionDirection::Minimize)))
+        const bool transitioning = dockWindowTransition_ && dockWindowTransition_->IsActiveFor(frame);
+        if (transitioning && dockWindowTransition_->GetDirection() == DockWindowTransitionDirection::Restore)
         {
-            if (ActivateOrToggleDockWindow(frame, DockClickAction::Restore, nullptr, anchor, window)) return;
+            // A second document click while the frame is restoring replaces only the pending tab.
+            QueueDockDocumentSelection(window, frame);
+            return;
         }
-        else if (frame && ResolveDockSemanticForegroundWindow() == frame && IsActiveDocument(frame, window))
+        if (IsIconic(frame) || transitioning)
         {
-            if (ActivateOrToggleDockWindow(frame, DockClickAction::Minimize, nullptr, anchor)) return;
+            if (ActivateOrToggleDockWindow(frame, DockClickAction::Restore, nullptr, anchor))
+                QueueDockDocumentSelection(window, frame);
+            return;
         }
-        ActivateDockWindowFromPreview(window);
+        if (ResolveDockSemanticForegroundWindow() == frame)
+        {
+            if (IsActiveDocument(frame, window))
+                ActivateOrToggleDockWindow(frame, DockClickAction::Minimize, nullptr, anchor);
+            else QueueDockDocumentSelection(window, frame);
+            return;
+        }
+        if (ActivateOrToggleDockWindow(frame, DockClickAction::Activate, nullptr, anchor))
+            QueueDockDocumentSelection(window, frame);
         return;
     }
     // Window titles and preview cards resolve foreground state per window.
@@ -1845,7 +1876,11 @@ void DesktopApp::HandleDockWindowRestoreTransition(
     if (phase == DockWindowRestoreTransitionPhase::
             FallbackWithoutAnimation)
     {
-        ActivateDockWindowFromPreview(target);
+        if (!IsDockWindowClosePending(target))
+        {
+            const auto outcome = RequestDockWindowActivation(target, IsIconic(target) != FALSE);
+            UpdateDockWindowActivationState(target, outcome.restored, outcome.foreground);
+        }
         return;
     }
     if (phase == DockWindowRestoreTransitionPhase::RequestRestore)
