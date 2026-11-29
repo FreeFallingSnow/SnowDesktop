@@ -138,6 +138,7 @@ struct TrackCell
 {
     float start, end, visibleStart, visibleEnd;
     size_t index;
+    LONG crossGrowth = 0;
 };
 }
 
@@ -183,9 +184,12 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     // Both sides of each gap share the same sample, so spacing is preserved
     // and all edge shifts are monotone as the pointer sweeps the track.
     LONG startGrowth = displacement(cells.front().start);
+    const auto isWide = [&](const TrackCell& cell) { return cell.end - cell.start > options.pitch + 1.f; };
+    const float maxCrossGrowth = 2.f * farShift + 1.f;
+    float iconCrossLimit = maxCrossGrowth;
     for (size_t i = 0; i < cells.size(); ++i)
     {
-        const auto& cell = cells[i];
+        auto& cell = cells[i];
         auto& rect = output[cells[i].index];
         const float boundary = i + 1 < cells.size()
             ? std::lerp(cell.visibleEnd, cells[i + 1].visibleStart, .5f) : cell.end;
@@ -197,9 +201,26 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
         startGrowth = endGrowth;
         // Grow both axes by the same fraction of their resting size. Adding
         // the same pixel count to both axes would distort a wide capsule.
-        const LONG cross = std::lround(growth * options.iconSize / extent);
+        cell.crossGrowth = std::lround(growth * options.iconSize / extent);
         if (vertical) { rect.top = start; rect.bottom = end; }
         else { rect.left = start; rect.right = end; }
+        if (isWide(cell))
+        {
+            const float distance = std::max({0.f, static_cast<float>(start) - options.pointer,
+                options.pointer - static_cast<float>(end)});
+            const float release = SmoothStep(distance / (options.pitch * .5f));
+            iconCrossLimit = std::min(iconCrossLimit,
+                std::lerp(static_cast<float>(cell.crossGrowth), maxCrossGrowth, release));
+        }
+    }
+
+    // The slot's along-track position carries the wave. Its square icon can
+    // use less of that slot near a wide item, whose art keeps its own ratio.
+    const LONG iconLimit = std::lround(iconCrossLimit);
+    for (const auto& cell : cells)
+    {
+        auto& rect = output[cell.index];
+        const LONG cross = isWide(cell) ? cell.crossGrowth : std::min(cell.crossGrowth, iconLimit);
         if (options.single)
         {
             if (vertical) { rect.left -= cross / 2; rect.right += cross - cross / 2; }
