@@ -183,12 +183,41 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     };
     const float radiusInItems = options.single ? 1.5f : kInfluenceRadiusInItems;
     const float radius = radiusInItems * options.pitch;
+    float waveAxis = options.pointer;
+    float waveRadius = radius;
+    if (!options.single)
+    {
+        const auto anchor = std::ranges::find_if(cells, [&](const TrackCell& cell) {
+            return cell.end - cell.start > options.pitch + 1.f &&
+                options.pointer >= cell.start && options.pointer <= cell.end;
+        });
+        if (anchor != cells.end())
+        {
+            const float width = anchor->end - anchor->start;
+            const float half = width * .5f;
+            const float center = anchor->start + half;
+            const float offset = options.pointer - center;
+            const float t = std::max(0.f, 2.f * std::abs(offset) / half - 1.f);
+            // Hold the wave at the element's center through its middle half.
+            // At the outer edges match the position and slope of raw input.
+            const float anchored = std::copysign(half * t * t * (2.5f - 1.5f * t), offset);
+            const float weight = SmoothStep((width - options.pitch) / options.pitch);
+            waveAxis = center + std::lerp(offset, anchored, weight);
+
+            // A long element can consume most of the ordinary wave radius.
+            // Give its closest neighbors some reach. The radius changes by
+            // less than one pixel per wave-axis pixel, so every normalized
+            // boundary distance still moves in a single direction.
+            const float reach = std::clamp(half + .75f * options.pitch - radius, 0.f, .55f * half);
+            waveRadius += reach * SmoothStep(1.f - std::abs(waveAxis - center) / std::max(1.f, 1.75f * reach));
+        }
+    }
     const float farShift = iconPeak / (2.f * profile(.5f / radiusInItems));
     const float minimum = options.scrolls ? -farShift : std::min(0.f, options.safeStart - cells.front().start);
     const float maximum = options.scrolls ? farShift : std::max(0.f, options.safeEnd - cells.back().end);
     const auto displacement = [&](float boundary) {
-        const float distance = boundary - options.pointer;
-        const float shift = std::copysign(farShift * profile(std::abs(distance) / radius), distance);
+        const float distance = boundary - waveAxis;
+        const float shift = std::copysign(farShift * profile(std::abs(distance) / waveRadius), distance);
         return std::clamp(shift, minimum, maximum);
     };
     // Both sides of each gap share the same sample, so spacing is preserved
