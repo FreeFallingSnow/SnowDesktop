@@ -112,6 +112,7 @@ class DockContainer final : public Container
 
 public:
     DockContainer(DesktopApp* app, std::vector<DockEntry>* entries, RECT area);
+    ~DockContainer() override;
 
     std::wstring GetTitle() const override { return L"Dock"; }
     snowdesktop::slot_contract::SlotSurfaceKind
@@ -300,7 +301,7 @@ private:
     float EntryRemovalUnits(bool folder) const;
     void DrawEntryRemovals(ID2D1DeviceContext* context, bool fixedFolders) const;
     int EdgeMargin() const;
-    MagnificationLayout GetMagnificationLayout() const;
+    const MagnificationLayout& GetMagnificationLayout() const;
     RECT GetWindowsButtonRect(const RECT& bounds) const;
     RECT ResolveMagnificationFocusRect(POINT pointer, const MagnificationLayout& layout) const;
     snowdesktop::dock_magnification::SingleFocusGeometry GetSingleMagnificationGeometry(
@@ -373,6 +374,7 @@ private:
     };
     mutable std::unordered_map<HWND, WindowTitleLayout> windowTitleLayouts_;
     std::shared_ptr<PresentationMotion> presentationMotion_;
+    mutable std::unique_ptr<MagnificationLayout> magnificationLayout_;
     // Magnification is a continuous pointer-distance field, but the semantic
     // hover owner needs spatial hysteresis at item and Dock boundaries.
     mutable RECT magnificationFocusRect_{};

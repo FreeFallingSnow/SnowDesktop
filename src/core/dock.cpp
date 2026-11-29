@@ -559,9 +559,55 @@ struct DockContainer::PresentationMotion
     bool primed = false;
 };
 
+struct DockContainer::MagnificationLayout
+{
+    std::uint64_t slotGeneration = 0;
+    RECT bounds{}, viewport{}, windowsButton{};
+    int maxScrollOffset = 0;
+    bool edgeAnchored = false;
+    std::vector<RECT> candidates;
+    std::vector<RECT> wideItems;
+    std::vector<std::pair<RECT, MagnificationZone>> separators;
+    size_t leadingCount = 0;
+
+    struct TrackFrame
+    {
+        std::vector<RECT> cells, painted;
+        float pointer = 0.f, scale = 0.f;
+        bool single = false;
+    };
+    mutable std::array<TrackFrame, 3> tracks;
+
+    std::span<const RECT> ForZone(MagnificationZone zone) const
+    {
+        const std::span<const RECT> rects = candidates;
+        return zone == MagnificationZone::Leading
+            ? rects.first(leadingCount) : rects.subspan(leadingCount);
+    }
+
+    MagnificationZone ZoneOf(const RECT& rect) const
+    {
+        for (const auto zone : {MagnificationZone::Leading, MagnificationZone::Trailing})
+            if (std::ranges::any_of(ForZone(zone), [&](const RECT& candidate) {
+                    return EqualRect(&candidate, &rect) != FALSE;
+                }))
+                return zone;
+        return MagnificationZone::None;
+    }
+
+    MagnificationZone SeparatorZoneOf(const RECT& rect) const
+    {
+        const auto match = std::ranges::find_if(separators,
+            [&](const auto& separator) { return EqualRect(&separator.first, &rect) != FALSE; });
+        return match == separators.end() ? MagnificationZone::None : match->second;
+    }
+};
+
 DockContainer::DockContainer(DesktopApp* app, std::vector<DockEntry>* entries, RECT area)
     : app_(app), entries_(entries), area_(area),
       presentationMotion_(std::make_shared<PresentationMotion>()) {}
+
+DockContainer::~DockContainer() = default;
 
 HMONITOR DockContainer::GetMonitor() const
 {
@@ -618,7 +664,8 @@ DockContainer::WindowTitleGroup DockContainer::EntryTitleGroup(size_t index) con
 {
     if (!app_ || !ShowsRunningArea() ||
         (!app_->dockSettings_.showWindowTitles && presentationMotion_->groups.empty()) ||
-        !entries_ || index >= SortableEntryCount() || (*entries_)[index].type != DockEntryType::DesktopItem)
+        !entries_ || index >= entries_->size() || (*entries_)[index].type != DockEntryType::DesktopItem ||
+        (!app_->dockSettings_.freeItemOrder && index >= SortableEntryCount()))
         return {};
     const auto item = app_->FindItemIndexByKey((*entries_)[index].reference);
     if (item >= app_->items_.size()) return {};
@@ -751,12 +798,10 @@ RECT DockContainer::WindowTitlePreviewAnchor(RECT base, WindowTitleGroup group) 
     // Anchor the shared preview to its resting center, or to the visible part
     // of that resting capsule in the scroll lane.
     const RECT plate = LayoutWindowTitleGroup(base, base, group).plate;
-    const float units = RunningSlotUnits();
-    const RECT bounds = BoundsForRunningUnits(units);
-    if (GetMaxScrollOffset(bounds, units) <= 0) return plate;
-    const RECT viewport = GetScrollViewport(bounds, units);
+    const auto& layout = GetMagnificationLayout();
+    if (layout.maxScrollOffset <= 0 || layout.ZoneOf(base) == MagnificationZone::Trailing) return plate;
     RECT visible{};
-    IntersectRect(&visible, &plate, &viewport);
+    IntersectRect(&visible, &plate, &layout.viewport);
     return visible;
 }
 
@@ -792,8 +837,7 @@ std::vector<RECT> DockContainer::WindowTitleSegments(
 
 HWND DockContainer::WindowTitleAtPoint(POINT point, RECT* titleRect) const
 {
-    if (!app_ || !app_->dockSettings_.showWindowTitles || !ShowsRunningArea() ||
-        !IsPointInScrollViewport(point)) return nullptr;
+    if (!app_ || !app_->dockSettings_.showWindowTitles || !ShowsRunningArea()) return nullptr;
     const auto hit = [&](RECT base, WindowTitleGroup group) -> HWND {
         if (!group.interactive) return nullptr;
         const RECT visual = GetElementVisualRect(base, point);
@@ -956,6 +1000,7 @@ bool DockContainer::RestorePresentationState(const PresentationState& state)
     if (state.motion) presentationMotion_ = state.motion;
     keyboardFocusKey_ = state.keyboardFocusKey;
     ReconcileEntryRemovals();
+    InvalidateSlots();
     return true;
 }
 
@@ -1074,8 +1119,12 @@ float DockContainer::FolderEntryUnits() const
     RefreshEntryGroupCounts();
     const bool hiddenSearch = app_ && !app_->dockSettings_.showQuickSearchButton &&
         quickSearchEntryIndex_ < mainEntryCount_ + folderEntryCount_;
-    const float units = static_cast<float>(folderEntryCount_ - static_cast<size_t>(hiddenSearch)) -
+    float units = static_cast<float>(folderEntryCount_ - static_cast<size_t>(hiddenSearch)) -
         static_cast<float>(folderSeparatorCount_) * (1.0f - SeparatorSlotUnits());
+    if (app_ && app_->dockSettings_.freeItemOrder && ShowsRunningArea() &&
+        (app_->dockSettings_.showWindowTitles || !presentationMotion_->groups.empty()))
+        for (size_t index = mainEntryCount_; index < mainEntryCount_ + folderEntryCount_; ++index)
+            units += WindowTitleSlotUnits(EntryTitleGroup(index));
     const float extent = units + static_cast<float>(HasImplicitSearchSlot()) +
         static_cast<float>(EmptyRunningDragFileSlots()) + AdditionalSlotUnits(true);
     return extent <= 0.0f && app_ ? 0.5f : extent;
@@ -1431,56 +1480,29 @@ RECT DockContainer::BoundsForRunningUnits(float runningUnits) const
     return RECT{ left, top, left + length, top + thickness };
 }
 
-// Keep the slot geometry local to this query. Hit testing and drawing can
-// inspect every element without re-enumerating the model for each one.
-struct DockContainer::MagnificationLayout
-{
-    RECT bounds{}, viewport{}, windowsButton{};
-    int maxScrollOffset = 0;
-    bool edgeAnchored = false;
-    std::vector<RECT> candidates;
-    std::vector<RECT> wideItems;
-    std::vector<std::pair<RECT, MagnificationZone>> separators;
-    size_t leadingCount = 0;
-
-    struct TrackFrame
-    {
-        std::vector<RECT> cells, painted;
-        float pointer = 0.f, scale = 0.f;
-    };
-    mutable std::array<TrackFrame, 3> tracks;
-
-    std::span<const RECT> ForZone(MagnificationZone zone) const
-    {
-        const std::span<const RECT> rects = candidates;
-        return zone == MagnificationZone::Leading
-            ? rects.first(leadingCount) : rects.subspan(leadingCount);
-    }
-
-    MagnificationZone ZoneOf(const RECT& rect) const
-    {
-        for (const auto zone : {MagnificationZone::Leading, MagnificationZone::Trailing})
-            if (std::ranges::any_of(ForZone(zone), [&](const RECT& candidate) {
-                    return EqualRect(&candidate, &rect) != FALSE;
-                }))
-                return zone;
-        return MagnificationZone::None;
-    }
-
-    MagnificationZone SeparatorZoneOf(const RECT& rect) const
-    {
-        const auto match = std::ranges::find_if(separators,
-            [&](const auto& separator) { return EqualRect(&separator.first, &rect) != FALSE; });
-        return match == separators.end() ? MagnificationZone::None : match->second;
-    }
-};
-
-DockContainer::MagnificationLayout DockContainer::GetMagnificationLayout() const
+const DockContainer::MagnificationLayout& DockContainer::GetMagnificationLayout() const
 {
     const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
-    MagnificationLayout layout;
-    layout.bounds = GetBounds();
+    if (!magnificationLayout_) magnificationLayout_ = std::make_unique<MagnificationLayout>();
+    auto& layout = *magnificationLayout_;
+    if (layout.slotGeneration == GetSlotGeneration()) return layout;
+
+    // Hit testing, preview positioning and painting can inspect the same
+    // slots several times for one pointer sample. Reuse their geometry until
+    // the model, scroll offset or title animation rebuilds the slots.
+    layout.slotGeneration = GetSlotGeneration();
+    layout.candidates.clear();
+    layout.wideItems.clear();
+    layout.separators.clear();
+    for (auto& track : layout.tracks)
+    {
+        track.scale = 0.f;
+        track.cells.clear();
+        track.painted.clear();
+    }
+    ReconcileEntryRemovals();
     const float runningUnits = RunningSlotUnits();
+    layout.bounds = BoundsForRunningUnits(runningUnits);
     layout.viewport = GetScrollViewport(layout.bounds, runningUnits);
     layout.maxScrollOffset = GetMaxScrollOffset(layout.bounds, runningUnits);
     layout.windowsButton = GetWindowsButtonRect(layout.bounds);
@@ -1930,15 +1952,18 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
         const float axis = static_cast<float>(IsRectEmpty(&focusRect) && !IsRectEmpty(&motion.focus)
             ? motion.axis : (vertical ? pointer.y : pointer.x));
         auto& track = layout.tracks[start ? 0 : trailingBand ? 2 : 1];
-        if (track.scale != scale || track.pointer != axis)
+        if (track.scale != scale || track.pointer != axis || track.single != single)
         {
             track.scale = scale;
             track.pointer = axis;
-            track.cells.clear();
-            const auto cells = layout.edgeAnchored ? layout.ForZone(zone) : std::span<const RECT>(layout.candidates);
-            for (const auto& cell : cells)
-                if (!hasOverflow || (EqualRect(&cell, &layout.windowsButton) != FALSE) == start)
-                    track.cells.push_back(cell);
+            track.single = single;
+            if (track.cells.empty())
+            {
+                const auto cells = layout.edgeAnchored ? layout.ForZone(zone) : std::span<const RECT>(layout.candidates);
+                for (const auto& cell : cells)
+                    if (!hasOverflow || (EqualRect(&cell, &layout.windowsButton) != FALSE) == start)
+                        track.cells.push_back(cell);
+            }
 
             const auto leading = [vertical](const RECT& cell) { return vertical ? cell.top : cell.left; };
             const auto trailing = [vertical](const RECT& cell) { return vertical ? cell.bottom : cell.right; };
@@ -2037,7 +2062,7 @@ RECT DockContainer::GetElementVisualRect(
     // Hidden controls retain a zero-sized logical insertion boundary. They
     // must not acquire growth, displacement or an invisible drag hit area.
     if (IsRectEmpty(&baseRect)) return baseRect;
-    const auto layout = GetMagnificationLayout();
+    const auto& layout = GetMagnificationLayout();
     return MagnifyElementRect(baseRect, ResolveMagnificationFocusRect(pointer, layout), pointer, layout);
 }
 
@@ -2067,7 +2092,7 @@ RECT DockContainer::GetVisualPanelBounds(POINT pointer) const
 {
     if (IsMagnificationSuppressed())
         return EdgeChromeBounds(GetBounds());
-    const auto layout = GetMagnificationLayout();
+    const auto& layout = GetMagnificationLayout();
     return GetVisualPanelBounds(pointer, layout, ResolveMagnificationFocusRect(pointer, layout));
 }
 
@@ -2222,9 +2247,9 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
 
     std::wstring title;
     RECT baseBounds{};
-    WindowTitleGroup titleGroup;
     if (DockEntryItem* entry = EntryAtPoint(pointer))
     {
+        if (EntryTitleGroup(entry->GetEntryIndex()).Visible()) return {};
         const bool popupVisible = app_->popupAnimation_.IsInteractive() ||
             !app_->popupAnimation_.IsHidden();
         bool sameDock = app_->collectionPopupDockHost_ == host;
@@ -2261,14 +2286,13 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
         }
         title = entry->GetTitle();
         baseBounds = entry->GetBounds();
-        titleGroup = EntryTitleGroup(entry->GetEntryIndex());
     }
     else if (DockRunningItem* running =
         RunningItemAtPoint(pointer))
     {
+        if (RunningTitleGroup(running->GetRunningIndex()).Visible()) return {};
         title = running->GetTitle();
         baseBounds = running->GetBounds();
-        titleGroup = RunningTitleGroup(running->GetRunningIndex());
     }
     else if (DockFrequentItem* frequent =
         FrequentItemAtPoint(pointer))
@@ -2298,31 +2322,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
             return RECT{};
     }
 
-    RECT visualBounds{};
-    if (titleGroup.Visible())
-    {
-        // Use the pointer sample and geometry used to paint the whole capsule.
-        const POINT paintedPointer = app_->lastMousePoint_;
-        const auto layout = GetMagnificationLayout();
-        const RECT focus = ResolveMagnificationFocusRect(paintedPointer, layout);
-        const RECT painted = MagnifyElementRect(baseBounds, focus, paintedPointer, layout);
-        visualBounds = LayoutWindowTitleGroup(baseBounds, painted, titleGroup).plate;
-        if (layout.maxScrollOffset > 0)
-        {
-            const RECT viewport = GetVisualScrollViewport(paintedPointer, layout, focus);
-            if (IsVertical())
-            {
-                visualBounds.top = std::max(visualBounds.top, viewport.top);
-                visualBounds.bottom = std::min(visualBounds.bottom, viewport.bottom);
-            }
-            else
-            {
-                visualBounds.left = std::max(visualBounds.left, viewport.left);
-                visualBounds.right = std::min(visualBounds.right, viewport.right);
-            }
-        }
-    }
-    else visualBounds = GetElementVisualRect(baseBounds, pointer);
+    const RECT visualBounds = GetElementVisualRect(baseBounds, pointer);
     if (IsRectEmpty(&visualBounds)) return {};
 
     const int position = static_cast<int>(
@@ -2393,7 +2393,7 @@ void DockContainer::ShowHoveredTitle(POINT pointer, HWND owner, snowdesktop::Nat
 bool DockContainer::IsFocusedElementRect(
     const RECT& baseRect, POINT pointer) const
 {
-    const auto layout = GetMagnificationLayout();
+    const auto& layout = GetMagnificationLayout();
     return IsFocusedElementRect(baseRect, pointer, layout, ResolveMagnificationFocusRect(pointer, layout));
 }
 
@@ -2453,7 +2453,7 @@ std::vector<RECT> DockContainer::GetOcclusionRects(POINT pointer) const
     std::vector<RECT> result;
     if (!app_ || !app_->IsDockContainerInteractionVisible(this))
         return result;
-    const auto layout = GetMagnificationLayout();
+    const auto& layout = GetMagnificationLayout();
     const RECT focus = ResolveMagnificationFocusRect(pointer, layout);
     const RECT panel = GetVisualPanelBounds(pointer, layout, focus);
     if (IsRectEmpty(&panel))
@@ -2539,7 +2539,7 @@ std::vector<RECT> DockContainer::GetOcclusionRects(POINT pointer) const
 
 RECT DockContainer::GetVisualScrollViewport(POINT pointer) const
 {
-    const auto layout = GetMagnificationLayout();
+    const auto& layout = GetMagnificationLayout();
     if (layout.maxScrollOffset <= 0)
         return layout.viewport;
     return GetVisualScrollViewport(pointer, layout, ResolveMagnificationFocusRect(pointer, layout));
@@ -2736,7 +2736,7 @@ bool DockContainer::IsPointInScrollViewport(POINT point, RECT viewport) const
 
 bool DockContainer::ScrollByWheelDelta(POINT pointer, int wheelDelta)
 {
-    const auto layout = GetMagnificationLayout();
+    const auto& layout = GetMagnificationLayout();
     const int maxOffset = layout.maxScrollOffset;
     const RECT viewport = maxOffset > 0
         ? GetVisualScrollViewport(pointer, layout, ResolveMagnificationFocusRect(pointer, layout))
@@ -2776,14 +2776,14 @@ std::vector<DockContainer::KeyboardTarget> DockContainer::KeyboardTargets(bool a
         const bool focused = key == keyboardFocusKey_;
         targets.push_back({kind, index, std::move(key), bounds, focused, scrollable});
     };
-    const auto addTitles = [&](RECT bounds, WindowTitleGroup group) {
+    const auto addTitles = [&](RECT bounds, WindowTitleGroup group, bool scrollable) {
         if (!group.interactive) return;
         const auto segments = WindowTitleSegments(LayoutWindowTitleGroup(bounds, bounds, group), group);
         for (size_t index = 0; index < segments.size(); ++index)
         {
             const auto handle = reinterpret_cast<std::uintptr_t>(group.windows[index]);
             add(Kind::WindowTitle, handle, L"title:" + std::to_wstring(handle),
-                segments[index], true);
+                segments[index], scrollable);
         }
     };
     add(Kind::Start, 0, L"start", GetWindowsButtonRect(), false);
@@ -2801,7 +2801,7 @@ std::vector<DockContainer::KeyboardTarget> DockContainer::KeyboardTargets(bool a
             add(Kind::Entry, index, L"entry:" + std::to_wstring(static_cast<int>(entry->GetEntryType())) +
                 L":" + ToUpperInvariant(entry->GetReference()),
                 WindowTitleIconRect(bounds, bounds, windows), index < fixedCount);
-            addTitles(bounds, windows);
+            addTitles(bounds, windows, index < fixedCount);
         }
         else if (const auto* running = dynamic_cast<const DockRunningItem*>(slot->GetItem()))
         {
@@ -2812,7 +2812,7 @@ std::vector<DockContainer::KeyboardTarget> DockContainer::KeyboardTargets(bool a
                 const auto windows = RunningTitleGroup(index);
                 add(Kind::Running, index, L"running:" + running->GetIdentityKey(),
                     WindowTitleIconRect(bounds, bounds, windows), true);
-                addTitles(bounds, windows);
+                addTitles(bounds, windows, true);
             }
         }
         else if (const auto* frequent = dynamic_cast<const DockFrequentItem*>(slot->GetItem()))
@@ -2866,6 +2866,7 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
     namespace removal = snowdesktop::dock_entry_removal;
     namespace motion = snowdesktop::dock_running_animation;
     std::vector<std::unique_ptr<Slot>> slots;
+    if (magnificationLayout_) magnificationLayout_->slotGeneration = 0;
     runningItems_.clear();
     frequentItems_.clear();
     entryRemovalCells_.clear();
@@ -2944,7 +2945,7 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
                 const auto type = (*entries_)[cell.modelIndex].type;
                 if (type == DockEntryType::Separator) amount = SeparatorSlotUnits();
                 else if (type == DockEntryType::QuickSearch && !app_->dockSettings_.showQuickSearchButton) amount = 0.0f;
-                else if (!folder) amount += WindowTitleSlotUnits(EntryTitleGroup(cell.modelIndex));
+                else if (type == DockEntryType::DesktopItem) amount += WindowTitleSlotUnits(EntryTitleGroup(cell.modelIndex));
             }
             while (cell.modelIndex != removal::kNoIndex && inserted < incoming.size() && incoming[inserted].first <= cell.modelIndex)
             {
@@ -3632,7 +3633,7 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
     }
     const auto monitor = GetMonitor();
     const bool lt = app_->CurrentDockAppearance(monitor).contentTheme == 1;
-    const auto layout = GetMagnificationLayout();
+    const auto& layout = GetMagnificationLayout();
     const POINT pointer = app_->lastMousePoint_;
     const RECT magnificationFocus = ResolveMagnificationFocusRect(pointer, layout);
     auto isFocused = [&](const RECT& rect) {
@@ -4375,7 +4376,7 @@ DockEntryItem* DockContainer::EntryAtPoint(POINT pt) const
 {
     const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
     const size_t fixedCount = SortableEntryCount();
-    const auto layout = GetMagnificationLayout();
+    const auto& layout = GetMagnificationLayout();
     const RECT focus = ResolveMagnificationFocusRect(pt, layout);
     if (IsPointInScrollViewport(pt, GetVisualScrollViewport(pt, layout, focus)))
     {
@@ -4401,7 +4402,7 @@ DockEntryItem* DockContainer::EntryAtPoint(POINT pt) const
 
 DockRunningItem* DockContainer::RunningItemAtPoint(POINT pt) const
 {
-    const auto layout = GetMagnificationLayout();
+    const auto& layout = GetMagnificationLayout();
     const RECT focus = ResolveMagnificationFocusRect(pt, layout);
     if (!IsPointInScrollViewport(pt, GetVisualScrollViewport(pt, layout, focus))) return nullptr;
     for (const auto& item : runningItems_)
@@ -4417,7 +4418,7 @@ DockRunningItem* DockContainer::RunningItemAtPoint(POINT pt) const
 
 DockFrequentItem* DockContainer::FrequentItemAtPoint(POINT pt) const
 {
-    const auto layout = GetMagnificationLayout();
+    const auto& layout = GetMagnificationLayout();
     const RECT focus = ResolveMagnificationFocusRect(pt, layout);
     if (!IsPointInScrollViewport(pt, GetVisualScrollViewport(pt, layout, focus))) return nullptr;
     for (const auto& item : frequentItems_)

@@ -250,8 +250,7 @@ bool DesktopApp::ResolveDockWindowPreviewTarget(
     target = {};
 
     DockContainer* dock = GetDockContainerAtPoint(clientPoint);
-    if (!dock || !dock->ContainsInteractivePoint(clientPoint))
-        return false;
+    if (!dock) return false;
     target.floatingLayer =
         IsDockContainerEffectivelyFloating(dock);
 
