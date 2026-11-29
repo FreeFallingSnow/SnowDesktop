@@ -7,6 +7,26 @@
 namespace snowdesktop::dock_collection_icon_rules
 {
 
+inline constexpr float kCellRatio = .33f;
+inline constexpr float kGapRatio = .05f;
+
+struct CellGeometry
+{
+    float left, top, size;
+};
+
+constexpr CellGeometry PreciseCellRect(const RECT& iconRect, int column, int row) noexcept
+{
+    const float width = static_cast<float>(iconRect.right - iconRect.left);
+    const float height = static_cast<float>(iconRect.bottom - iconRect.top);
+    const float side = std::max(0.f, std::min(width, height));
+    const float cell = side * kCellRatio;
+    const float gap = side * kGapRatio;
+    const float group = 2.f * cell + gap;
+    return {iconRect.left + (width - group) * .5f + std::clamp(column, 0, 1) * (cell + gap),
+        iconRect.top + (height - group) * .5f + std::clamp(row, 0, 1) * (cell + gap), cell};
+}
+
 struct Layout
 {
     RECT background{};
@@ -34,8 +54,8 @@ constexpr Layout CalculateLayout(
 
     // Round the thumbnail and gap independently. Enforcing equal integer
     // margins at every size would make the gap fluctuate as the plate grows.
-    result.cellSize = std::max(1, (outerSide * 33 + 50) / 100);
-    result.gap = (outerSide * 5 + 50) / 100;
+    result.cellSize = std::max(1, static_cast<int>(outerSide * kCellRatio + .5f));
+    result.gap = static_cast<int>(outerSide * kGapRatio + .5f);
     result.groupSize =
         result.cellSize * 2 + result.gap;
     // Center the actual group once, rather than truncating both an inner

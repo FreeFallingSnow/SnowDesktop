@@ -152,6 +152,7 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     const float iconPeak = options.iconSize * (options.scale - 1.f);
     std::vector<TrackCell> cells;
     cells.reserve(input.size());
+    float widest = static_cast<float>(options.pitch);
     for (size_t i = 0; i < input.size(); ++i)
     {
         if (IsRectEmpty(&input[i])) continue;
@@ -161,6 +162,7 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
         const float visibleStart = start + (spacing / 2) * insetScale;
         const float visibleEnd = end - ((spacing + 1) / 2) * insetScale;
         cells.push_back({start, end, visibleStart, visibleEnd, i});
+        widest = std::max(widest, end - start);
     }
     if (cells.empty()) return output;
     std::ranges::stable_sort(cells, {}, &TrackCell::start);
@@ -168,9 +170,16 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     // slope decreases to zero at the radius, so equal-width cells farther out
     // always grow less. Wide cells sample more of the same field rather than
     // introducing new peaks around their edges.
-    const auto profile = [](float distance) {
+    const float shoulder = SmoothStep((widest - options.pitch) / (2.f * options.pitch));
+    const auto profile = [shoulder](float distance) {
         const float t = std::clamp(distance, 0.f, 1.f);
-        return t * (1.8f - t * (.6f + .2f * t));
+        const float square = t * t;
+        const float regular = t * (1.8f - t * (.6f + .2f * t));
+        // Keep more of the wave's slope across a long capsule, which samples
+        // both edges farther from the pointer. Both profiles flatten at the
+        // same radius and use the same normal-icon peak below.
+        const float extended = t * (7.f - square * square * square) / 6.f;
+        return std::lerp(regular, extended, shoulder);
     };
     const float radiusInItems = options.single ? 1.5f : kInfluenceRadiusInItems;
     const float radius = radiusInItems * options.pitch;

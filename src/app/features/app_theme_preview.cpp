@@ -176,6 +176,9 @@ snowdesktop::native_component_preview::Result DesktopApp::ExportThemeSurfacePrev
             const LONG left = (request.canvasWidth - width) / 2;
             if (motionPreview)
             {
+                // Exercise a real four-tile preview alongside the title capsules.
+                dockEntries_[3].type = DockEntryType::Collection;
+                dockEntries_[3].reference = widgets_.front().id;
                 const bool vertical = request.canvasHeight > request.canvasWidth;
                 if (vertical)
                 {

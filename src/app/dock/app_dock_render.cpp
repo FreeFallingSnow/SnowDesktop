@@ -558,6 +558,8 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
                     if (previewItems.size() == 4) break;
                 }
             else appendPreview(widget);
+            D2D1_MATRIX_3X2_F transform{};
+            drawing->GetTransform(&transform);
             for (size_t i = 0; i < previewItems.size(); ++i)
             {
                 const auto& preview = previewItems[i];
@@ -569,6 +571,15 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
                         CellRect(
                             collectionLayout,
                             col, row);
+                if (IsRectEmpty(&cell)) continue;
+                const auto precise = snowdesktop::dock_collection_icon_rules::PreciseCellRect(iconRect, col, row);
+                // Keep the integer source near its device position for the
+                // icon and backdrop APIs, then place the art at the exact
+                // shared scale of the four-tile layout.
+                const float cellScale = precise.size / (cell.right - cell.left);
+                drawing->SetTransform(D2D1::Matrix3x2F::Scale(cellScale, cellScale,
+                    D2D1::Point2F(static_cast<float>(cell.left), static_cast<float>(cell.top))) *
+                    D2D1::Matrix3x2F::Translation(precise.left - cell.left, precise.top - cell.top) * transform);
                 if (item)
                     drawDesktopItem(drawing, *item, cell, preview.owner, false);
                 else if (auto previewIcon = preview.folder ? GetSmallCustomIcon(drawing, preview.folder->fullPath, cell.right - cell.left) : nullptr)
@@ -583,6 +594,7 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
                 else if (initialShellReadPending_)
                     DrawPlaceholderIcon(drawing, -1, cell, 1.0f);
             }
+            drawing->SetTransform(transform);
         }
         if (IsGroupDockEntryType(entry.type) && !custom && !drawingIconAppearanceSource_) DrawDockGroupBadge(drawing, iconRect);
     };
