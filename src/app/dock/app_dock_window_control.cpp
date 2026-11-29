@@ -292,10 +292,27 @@ bool DesktopApp::ResolveDockWindowPreviewTarget(
         return false;
     if (titleGroup.Visible())
     {
+        const RECT painted = dock->GetElementVisualRect(anchor, lastMousePoint_);
         const RECT icon = dock->WindowTitleIconRect(anchor, anchor, titleGroup);
         anchor = dock->WindowTitlePreviewAnchor(anchor, titleGroup);
         if (!IntersectRect(&target.actionAnchorScreen, &icon, &anchor))
             target.actionAnchorScreen = anchor;
+        if (!IsRectEmpty(&anchor))
+        {
+            // Keep the group's center along the bar while leaving the same
+            // clearance from its painted slot as the ordinary preview uses.
+            const auto side = dock->Position();
+            if (side == DockPosition::Left || side == DockPosition::Right)
+            {
+                anchor.left = std::min(anchor.left, painted.left);
+                anchor.right = std::max(anchor.right, painted.right);
+            }
+            else
+            {
+                anchor.top = std::min(anchor.top, painted.top);
+                anchor.bottom = std::max(anchor.bottom, painted.bottom);
+            }
+        }
         if (titleGroup.interactive) target.trackedWindows = titleGroup.windows;
     }
     else
