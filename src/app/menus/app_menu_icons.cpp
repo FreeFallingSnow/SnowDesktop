@@ -818,23 +818,50 @@ UINT DesktopApp::ShowModernMenu(
     }
     if (powerUserMenu)
     {
-        RECT start = menuDockHost && generalSettings_.dockEnabled
-            ? menuDockHost->container->GetWindowsButtonRect() : RECT{};
+        using snowdesktop::modern_menu::RootPlacement;
+        const DockContainer* startDock = menuDockHost ? menuDockHost->container : nullptr;
+        if (!startDock && generalSettings_.dockEnabled && hwnd_)
+        {
+            POINT clientPoint = screenPoint;
+            if (ScreenToClient(hwnd_, &clientPoint))
+                startDock = GetDockContainerAtPoint(clientPoint);
+        }
+        RECT start = startDock && generalSettings_.dockEnabled
+            ? startDock->GetWindowsButtonRect() : RECT{};
         const int gap = std::max(1, MulDiv(6, static_cast<int>(options.dpi), 96));
         if (!IsRectEmpty(&start) && hwnd_ && IsWindow(hwnd_))
         {
             MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&start), 2);
-            OffsetRect(&start, 0, -gap);
+            switch (startDock->Position())
+            {
+            case DockPosition::Top:
+                OffsetRect(&start, 0, gap);
+                options.rootPlacement = RootPlacement::BelowAnchorRect;
+                options.centerOnAnchorRect = true;
+                break;
+            case DockPosition::Left:
+                OffsetRect(&start, gap, 0);
+                options.rootPlacement = RootPlacement::RightOfAnchorRect;
+                break;
+            case DockPosition::Right:
+                OffsetRect(&start, -gap, 0);
+                options.rootPlacement = RootPlacement::LeftOfAnchorRect;
+                break;
+            case DockPosition::Bottom:
+            default:
+                OffsetRect(&start, 0, -gap);
+                options.rootPlacement = RootPlacement::AboveCenteredAnchorRect;
+                break;
+            }
             options.anchorRect = start;
             options.anchor = {(start.left + start.right) / 2, start.top};
-            options.rootPlacement = snowdesktop::modern_menu::RootPlacement::AboveCenteredAnchorRect;
         }
         else
         {
             MONITORINFO monitor{sizeof(monitor)};
             if (GetMonitorInfoW(sourceMonitor, &monitor))
                 options.anchor = {monitor.rcWork.right - gap, monitor.rcWork.bottom - gap};
-            options.rootPlacement = snowdesktop::modern_menu::RootPlacement::Default;
+            options.rootPlacement = RootPlacement::Default;
         }
     }
     if (configure) configure(options);
