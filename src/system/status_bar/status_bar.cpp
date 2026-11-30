@@ -2217,15 +2217,14 @@ struct StatusBar::Impl
                     POINT screen{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}; ClientToScreen(window, &screen);
                     bool dropped = false;
                     self->UpdateInteraction([&] {
-                        self->EndDragFeedback(); ReleaseCapture(); self->interaction.CancelPointer();
-                        // Present the indicator removal and local reorder together.
                         if (dragging) dropped = self->owner.Drop(key, screen);
+                        // A cross-surface drop must see the tray's add card
+                        // before ending the drag removes it.
+                        if (dragging && !dropped && self->owner.dropOutside)
+                            self->owner.dropOutside(key, screen);
+                        self->EndDragFeedback(); ReleaseCapture(); self->interaction.CancelPointer();
                     });
-                    if (dragging)
-                    {
-                        if (!dropped && self->owner.dropOutside) self->owner.dropOutside(key, screen);
-                    }
-                    else if (self->owner.tray && std::any_of(self->items.begin(), self->items.end(), [&](const auto& item) {
+                    if (!dragging && self->owner.tray && std::any_of(self->items.begin(), self->items.end(), [&](const auto& item) {
                         return item.icon && item.icon->key == key && PtInRect(&item.bounds, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
                     }))
                     {
@@ -2628,6 +2627,8 @@ struct StatusBar::Impl
     {
         settings.pinnedTrayItems = next.pinnedTrayItems;
         settings.trayOrder = next.trayOrder;
+        settings.trayHorizontalScroll = next.trayHorizontalScroll;
+        settings.trayPanels = next.trayPanels;
         settings.metricOrder = next.metricOrder;
         for (const auto& [id, window] : windows)
             if (window) window->Paint(false, true);
@@ -3181,6 +3182,7 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         self.composition.Get() == composition && self.text.Get() == text &&
         self.globalAppearance == global && self.tooltipAppearance == nextTooltip &&
         (settings.pinnedTrayItems != self.settings.pinnedTrayItems || settings.trayOrder != self.settings.trayOrder ||
+            settings.trayHorizontalScroll != self.settings.trayHorizontalScroll || settings.trayPanels != self.settings.trayPanels ||
             settings.metricOrder != self.settings.metricOrder) &&
         self.windows.size() == monitors.size() &&
         std::all_of(monitors.begin(), monitors.end(), [&](const auto& monitor) {
@@ -3197,6 +3199,8 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         auto comparable = self.settings;
         comparable.pinnedTrayItems = settings.pinnedTrayItems;
         comparable.trayOrder = settings.trayOrder;
+        comparable.trayHorizontalScroll = settings.trayHorizontalScroll;
+        comparable.trayPanels = settings.trayPanels;
         comparable.metricOrder = settings.metricOrder;
         if (comparable == settings)
         {

@@ -1,6 +1,7 @@
 #pragma once
 #include "dock/dock_layout_settings.h"
 #include "theme/surface_theme_types.h"
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,17 @@ struct StatusBarMonitorLayout
     bool operator==(const StatusBarMonitorLayout&) const = default;
 };
 
+inline constexpr int kMaxTrayPanelId = 512;
+inline constexpr std::size_t kMaxGroupedTrayItems = 512;
+
+struct TrayPanelSettings
+{
+    int id = 0;
+    bool horizontalScroll = false;
+    std::vector<std::string> items;
+    friend bool operator==(const TrayPanelSettings&, const TrayPanelSettings&) = default;
+};
+
 struct StatusBarSettings
 {
     bool enabled = false;
@@ -79,6 +91,8 @@ struct StatusBarSettings
     bool bluetoothControls = true, mediaControls = true, powerControls = true;
     std::vector<std::string> pinnedTrayItems;
     std::vector<std::string> trayOrder;
+    bool trayHorizontalScroll = false;
+    std::vector<TrayPanelSettings> trayPanels;
     // Only the controls the user has opted into. Controls missing from this
     // list stay hidden; the control-center visibility editor appends them.
     std::vector<std::string> quickControlOrder = {"projection", "hotspot", "airplane", "microphone", "awake", "power"};

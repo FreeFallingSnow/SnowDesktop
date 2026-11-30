@@ -88,6 +88,7 @@ struct SystemPanel::Impl
     std::function<void(HMONITOR,bool)> trayStateChanged;HMONITOR expandedTrayMonitor=nullptr;
     std::function<UINT(POINT,HWND,CalendarMenuKind)> calendarMenuHandler;
     std::function<UINT(POINT,HWND,const std::vector<std::wstring>&,std::size_t)> calendarChoiceMenuHandler;
+    std::function<UINT(POINT, HWND, bool)> trayPanelMenuHandler;
     UiAnimationScheduler* scheduler=nullptr;UiScheduleToken animationToken=0;quick_navigation_animation_rules::State slide;
     struct ComposedSlide
     {
@@ -120,7 +121,7 @@ struct SystemPanel::Impl
     std::optional<PersonalizationSettings> updatedAppearance;
     std::unique_ptr<WidgetAccessibilityProviderHost> accessibility;
     std::unique_ptr<SystemCalendarInputs> calendarInputs;
-    bool calendarMenu=false;
+    bool menuOpen=false;
     std::shared_ptr<SystemPanelModel> model;ui::Input input;std::string hovered;std::function<void()> afterClose;HWND afterCloseOwner=nullptr;
     std::shared_ptr<PanelLifetime> lifetime=std::make_shared<PanelLifetime>();
     bool paintDirty=true;
@@ -133,14 +134,18 @@ struct SystemPanel::Impl
     tray::HoverPopup trayHoverPopup;
     HWND activatingTrayPreview = nullptr;
     bool scrollbarDragging=false;int scrollbarPointerStart=0,scrollbarOffsetStart=0;
+    std::optional<int> trayScrollbarPanel;
     std::optional<tray::Identity> middleTrayPress,lastMiddleTray;
-    bool trayPreview=false;std::optional<D2D1_RECT_F> dropIndicator;
+    bool trayPreview=false, committingTrayDrop=false;
+    std::optional<int> trayPanelPress;
+    std::optional<D2D1_RECT_F> dropIndicator;
     DWORD trayLayerTraceStarted=0,trayLayerTraceLast=0;unsigned trayLayerTraceCount=0;
     std::vector<RECT> cards;float scale=1;int width=0,height=0;bool showing=false,closing=false,modal=false,destroying=false;tray::MenuRetentionSession context;WPARAM closeGeneration=0;
     touch_input::Contact touchContact;
     float touchStartScroll = 0;
     touch_input::GestureAction touchAction = touch_input::GestureAction::Pending;
-    bool touchDraggable = false;
+    bool touchDraggable = false, touchPanHorizontal = false;
+    LONG touchPanLastX = 0;
     Impl(SettingsChanged c,SystemCalendarActions dates,std::function<bool(std::string_view,POINT)> drop,UiAnimationScheduler* timing,IDCompositionDesktopDevice* graphics,IDWriteFactory* fonts,Background draw)
         :changed(std::move(c)),calendar(std::move(dates)),dropOutside(std::move(drop)),background(std::move(draw)),scheduler(timing),composition(graphics),text(fonts){}
     ~Impl(){lifetime->alive=false;destroying=true;HideNow();calendarInputs.reset();tooltip.Close();if(accessibility)accessibility->DetachWindow(window);backdrop.Reset();surface.Reset();visual.Reset();target.Reset();if(window)DestroyWindow(window);}
@@ -216,10 +221,14 @@ struct SystemPanel::Impl
     {
         if(!current||!model||!input.Dragging()||!input.Pressed().starts_with("tray:"))return;
         const auto key=input.Pressed().substr(5);
-        if(!trayPreview&&current->tray&&dragFeedback.begin)
+        if(!trayPreview&&current->tray)
             for(const auto& icon:current->tray->Current().icons)if(icon.key==key)
-            {trayPreview=true;dragFeedback.begin(window,icon,screen,static_cast<UINT>(std::lround(28*scale)));break;}
-        if(dragFeedback.move)dragFeedback.move(key,screen);
+            {
+                trayPreview=true;
+                if (dragFeedback.begin) dragFeedback.begin(window,icon,screen,static_cast<UINT>(std::lround(28*scale)));
+                break;
+            }
+        if(trayPreview&&dragFeedback.move)dragFeedback.move(key,screen);
     }
     RECT ScreenBounds(const ui::Node& node) const
     {
@@ -461,11 +470,21 @@ struct SystemPanel::Impl
             return true;
         }
         MONITORINFO info{sizeof(info)};if(!GetMonitorInfoW(monitor,&info))return false;
-        const auto previousScene=model->View();model->Refresh((info.rcWork.bottom-info.rcWork.top)/scale-12,(info.rcWork.right-info.rcWork.left)/scale-12);
+        float availableHeight = (info.rcWork.bottom - info.rcWork.top) / scale - 12.f;
+        if (current->action == StatusBarAction::Tray)
+        {
+            const LONG awayFromBar = current->settings.position == DockPosition::Bottom
+                ? (std::min)(info.rcWork.bottom, current->anchor.top) - info.rcWork.top
+                : info.rcWork.bottom - (std::max)(info.rcWork.top, current->anchor.bottom);
+            availableHeight = static_cast<float>(awayFromBar) / scale - 6.f - 2.f * kSurfacePadding / scale;
+        }
+        const auto previousScene=model->View();model->Refresh(availableHeight,(info.rcWork.right-info.rcWork.left)/scale-12);
         // A completed standalone confirmation closes over its existing surface.
         // Do not publish the model's return page before the close animation.
         if(ApplyDismissRequest())return false;const auto& scene=model->View();
-        const bool contentChanged=!previousScene.SameContent(scene);paintDirty|=contentChanged;input.Sync(scene);if(scrollbarDragging&&!model->ScrollbarGeometry().CanDrag())scrollbarDragging=false;if(input.Pressed().empty()&&!scrollbarDragging&&GetCapture()==window)ReleaseCapture();
+        const bool contentChanged=!previousScene.SameContent(scene);paintDirty|=contentChanged;input.Sync(scene);if(scrollbarDragging&&!model->ScrollbarGeometry().CanDrag())scrollbarDragging=false;
+        if(input.Pressed().empty()&&!scrollbarDragging&&!trayScrollbarPanel&&!trayPanelPress&&
+            !committingTrayDrop&&GetCapture()==window)ReleaseCapture();
         // The surface and HWND must both include the rim's exterior pixels.
         // Merely enlarging the GDI region still clips straight edges at the
         // render target while retaining the outside half around the corners.
@@ -524,8 +543,11 @@ struct SystemPanel::Impl
     }
     void PublishGeometry()
     {
-        if(!current||!current->tray||!model)return;POINT origin{};ClientToScreen(window,&origin);origin.x+=kSurfacePadding;origin.y+=kSurfacePadding;
-        for(const auto& n:model->View().nodes)if(n.id.starts_with("tray:")){const auto& r=n.bounds;RECT box{origin.x+static_cast<LONG>(r.left*scale),origin.y+static_cast<LONG>(r.top*scale),origin.x+static_cast<LONG>(r.right*scale),origin.y+static_cast<LONG>(r.bottom*scale)};current->tray->SetGeometry(n.id.substr(5),box);}
+        if (!current || !current->tray || !model) return;
+        std::vector<tray::GeometryUpdate> updates;
+        for (const auto& node : model->View().nodes)
+            if (node.id.starts_with("tray:")) updates.push_back({node.id.substr(5), ScreenBounds(node)});
+        if (!updates.empty()) current->tray->SetGeometries(updates);
     }
     void Paint()
     {
@@ -705,7 +727,7 @@ struct SystemPanel::Impl
         if(!opening){closing=true;ClearTrayPreviewFocus();ClearPointerHover();}
         if(!opening)ReportTrayState(nullptr);
         if(!opening&&model){model->CancelControlInput();if(calendarInputs)calendarInputs->Sync(InputFields(),current->appearance,static_cast<UINT>(std::lround(scale*96)));}
-        if(!opening){KillTimer(window,kTrayMenuTimer);EndDragFeedback();dropIndicator.reset();middleTrayPress.reset();lastMiddleTray.reset();if(GetCapture()==window)ReleaseCapture();}
+        if(!opening){KillTimer(window,kTrayMenuTimer);EndDragFeedback();dropIndicator.reset();trayPanelPress.reset();middleTrayPress.reset();lastMiddleTray.reset();if(GetCapture()==window)ReleaseCapture();}
         if(!opening&&modal){if(model)model->Close();CancelPrompt();}
         if(scheduler)scheduler->Cancel(animationToken);animationToken=0;
         if(!scheduler||animation::RuntimePopupEffect()==animation::NoEffect){if(opening){slide.ShowImmediately();StopComposedSlide();Pose();}else FinishClose();return;}
@@ -725,7 +747,7 @@ struct SystemPanel::Impl
         afterCloseOwner = current ? current->owner : nullptr;
         Animate(false);
     }
-    void CancelPrompt(){if(calendarMenu)modern_menu::DismissActive();}
+    void CancelPrompt(){if(menuOpen)modern_menu::DismissActive();}
     void PostPendingOpen()
     {
         if(!destroying&&!showing&&!modal&&!transition.Releasing()&&(transition.Pending()||afterClose))
@@ -744,6 +766,7 @@ struct SystemPanel::Impl
         if(oldRequest&&oldRequest->tray&&oldRequest->action==StatusBarAction::Tray)oldRequest->tray->UnsubscribeChanges(window);
         ReportTrayState(nullptr);
         EndDragFeedback();dropIndicator.reset();
+        trayPanelPress.reset();trayScrollbarPanel.reset();committingTrayDrop=false;
         middleTrayPress.reset();lastMiddleTray.reset();
         if(scheduler)scheduler->Cancel(animationToken);animationToken=0;input.Cancel();scrollbarDragging=false;if(GetCapture()==window)ReleaseCapture();
         if(calendarInputs)calendarInputs->Clear();if(oldModel)oldModel->Close();CancelPrompt();
@@ -912,10 +935,10 @@ struct SystemPanel::Impl
         options.appearance=static_cast<modern_menu::Appearance>(std::clamp(current->appearance.contextMenuStyle,0,modern_menu::kMaximumAppearance));
         options.lightTheme=modern_menu::appearance_rules::IsLightThemeForCurrentWindows(options.appearance);
         options.anchor={anchor.left,anchor.top};options.anchorRect=anchor;options.rootPlacement=modern_menu::RootPlacement::AboveAnchorRect;
-        const auto life=lifetime;auto active=model;StopPointerHover();input.Cancel();modal=calendarMenu=true;
+        const auto life=lifetime;auto active=model;StopPointerHover();input.Cancel();modal=menuOpen=true;
         modern_menu::Result result;
-        try{result=modern_menu::Show(items,options);}catch(...){if(life->alive)modal=calendarMenu=false;throw;}
-        if(!life->alive)return;modal=calendarMenu=false;PostPendingOpen();
+        try{result=modern_menu::Show(items,options);}catch(...){if(life->alive)modal=menuOpen=false;throw;}
+        if(!life->alive)return;modal=menuOpen=false;PostPendingOpen();
         if(!current||!model||model!=active||!showing||closing)return;
         if(result.reason==modern_menu::ExitReason::ExternalActivation){Animate(false);return;}
         if(result.command<1||result.command>SystemPowerActions.size())return;
@@ -934,12 +957,12 @@ struct SystemPanel::Impl
         const auto kind=subscription?(model->CalendarSubscriptionManagementUrl(id).empty()?
             CalendarMenuKind::Subscription:CalendarMenuKind::ManagedSubscription):
             model->CalendarEventIsSeries(id)?CalendarMenuKind::Series:CalendarMenuKind::Local;
-        StopPointerHover();input.Cancel();modal=calendarMenu=true;
+        StopPointerHover();input.Cancel();modal=menuOpen=true;
         UINT command=0;
         try{command=calendarMenuHandler(anchor,window,kind);}
-        catch(...){if(life->alive)modal=calendarMenu=false;throw;}
+        catch(...){if(life->alive)modal=menuOpen=false;throw;}
         if(!life->alive)return;
-        modal=calendarMenu=false;
+        modal=menuOpen=false;
         PostPendingOpen();
         if(!current||!model)return;
         if(!command&&GetForegroundWindow()!=window&&GetForegroundWindow()!=current->owner)
@@ -981,12 +1004,12 @@ struct SystemPanel::Impl
             if(choices[index].selected)selected=index;
         }
         const auto life=lifetime;auto active=model;
-        StopPointerHover();input.Cancel();modal=calendarMenu=true;
+        StopPointerHover();input.Cancel();modal=menuOpen=true;
         UINT command=0;
         try{command=calendarChoiceMenuHandler(anchor,window,labels,selected);}
-        catch(...){if(life->alive)modal=calendarMenu=false;throw;}
+        catch(...){if(life->alive)modal=menuOpen=false;throw;}
         if(!life->alive)return;
-        modal=calendarMenu=false;
+        modal=menuOpen=false;
         PostPendingOpen();
         if(!current||!model)return;
         if(!command&&GetForegroundWindow()!=window&&GetForegroundWindow()!=current->owner)
@@ -1011,6 +1034,31 @@ struct SystemPanel::Impl
         if(!model->View().Find(id)){if(!model->CalendarEditing())return;id="picker.confirm";}
         if(model->Reveal(id)&&!Arrange())return;input.Focus(id,keyboard);
         if(!calendarInputs||!calendarInputs->Focus(id,keyboard))SetFocus(window);
+    }
+    void TrayPanelContext(int panelId, POINT screen)
+    {
+        const auto horizontal = model->TrayPanelHorizontal(panelId);
+        if (!horizontal || !trayPanelMenuHandler) return;
+        const auto life = lifetime;
+        const auto active = model;
+        StopPointerHover();
+        input.Cancel();
+        modal = menuOpen = true;
+        UINT command = 0;
+        try { command = trayPanelMenuHandler(screen, window, *horizontal); }
+        catch (...) { if (life->alive) modal = menuOpen = false; throw; }
+        if (!life->alive) return;
+        modal = menuOpen = false;
+        PostPendingOpen();
+        if (!current || model != active || !showing || closing) return;
+        if (!command && GetForegroundWindow() != window && GetForegroundWindow() != current->owner)
+        {
+            transition.Cancel(); afterClose = {}; Animate(false);
+            return;
+        }
+        if ((command == 1 || command == 2) && active->SetTrayPanelHorizontal(panelId, command == 2) &&
+            life->alive && model == active && Arrange())
+            Paint();
     }
     void TrayMiddleMouse(UINT message,POINT point)
     {
@@ -1193,9 +1241,10 @@ struct SystemPanel::Impl
                     const auto viewport = self->model->ScrollViewport();
                     const auto* node = self->model->View().Hit(point);
                     const bool draggable = node && node->id.starts_with("tray:");
-                    const bool scrollable = self->model->MaximumScroll() > 0;
-                    const bool onScrollbar = self->model->ScrollbarGeometry().CanDrag() &&
-                        point.x >= self->model->View().width - 12;
+                    const bool scrollable = self->model->MaximumScroll() > 0 ||
+                        self->model->CanScrollTrayHorizontally(point);
+                    const bool onScrollbar = (self->model->ScrollbarGeometry().CanDrag() &&
+                        point.x >= self->model->View().width - 12) || self->model->TrayScrollbarAt(point);
                     if ((scrollable || draggable) && !onScrollbar && point.x >= viewport.left &&
                         point.x < viewport.right && point.y >= viewport.top &&
                         point.y < viewport.bottom && (!node || node->role != ui::Role::Slider))
@@ -1204,6 +1253,8 @@ struct SystemPanel::Impl
                         self->touchStartScroll = self->model->ScrollOffset();
                         self->touchAction = TouchAction::Pending;
                         self->touchDraggable = draggable;
+                        self->touchPanHorizontal = false;
+                        self->touchPanLastX = screen.x;
                         return 0;
                     }
                 }
@@ -1221,8 +1272,12 @@ struct SystemPanel::Impl
                         const int delta = screen.y - contact.start.y;
                         if (self->touchAction == TouchAction::Pending && contact.Moved(screen, slop))
                         {
-                            const bool scroll = self->model->MaximumScroll() > 0 &&
-                                std::abs(delta) >= std::abs(screen.x - contact.start.x);
+                            POINT start = contact.start;
+                            ScreenToClient(w, &start);
+                            const bool horizontal = std::abs(screen.x - contact.start.x) > std::abs(delta);
+                            const bool scroll = horizontal
+                                ? self->model->CanScrollTrayHorizontally(self->ModelPoint(start.x, start.y))
+                                : self->model->MaximumScroll() > 0;
                             if (self->touchDraggable && (contact.Held() || !scroll))
                             {
                                 self->touchAction = TouchAction::Drag;
@@ -1230,12 +1285,24 @@ struct SystemPanel::Impl
                                 if (!life->alive) return 0;
                             }
                             else if (scroll)
+                            {
                                 self->touchAction = TouchAction::Pan;
+                                self->touchPanHorizontal = horizontal;
+                            }
                             else self->touchAction = TouchAction::Consumed;
                         }
                         if (self->touchAction == TouchAction::Pan)
                         {
-                            self->model->Scroll(self->touchStartScroll - delta / self->scale - self->model->ScrollOffset());
+                            if (self->touchPanHorizontal)
+                            {
+                                POINT start = contact.start;
+                                ScreenToClient(w, &start);
+                                const LONG dx = self->touchPanLastX - screen.x;
+                                self->touchPanLastX = screen.x;
+                                self->model->ScrollTrayHorizontally(self->ModelPoint(start.x, start.y),
+                                    static_cast<float>(dx) / self->scale);
+                            }
+                            else self->model->Scroll(self->touchStartScroll - delta / self->scale - self->model->ScrollOffset());
                             self->Arrange();
                             self->Paint();
                         }
@@ -1263,11 +1330,35 @@ struct SystemPanel::Impl
             {self->TrayMiddleMouse(m,{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});return 0;}
             if(m==WM_LBUTTONDOWN||m==WM_RBUTTONDOWN)
             {
+                self->trayPanelPress.reset();
                 if(std::exchange(self->middleTrayPress,{})&&GetCapture()==w)ReleaseCapture();
                 self->lastMiddleTray.reset();
                 self->pointerHover.Resume();
                 const bool focusChanged=self->input.PointerInput();
                 self->context.Reset();KillTimer(w,kTrayMenuTimer);self->SyncTrayMenuLayer();self->ClearPointerHover();const auto p=self->ModelPoint(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));
+                if (m == WM_LBUTTONDOWN)
+                {
+                    if (const auto horizontal = self->model->TrayScrollbarAt(p))
+                    {
+                        self->input.Cancel();
+                        SetFocus(w);
+                        if (p.x >= horizontal->axis.thumbStart && p.x < horizontal->axis.thumbEnd)
+                        {
+                            self->trayScrollbarPanel = horizontal->panelId;
+                            self->scrollbarPointerStart = static_cast<int>(std::lround(p.x));
+                            self->scrollbarOffsetStart = horizontal->offset;
+                            SetCapture(w);
+                        }
+                        else
+                        {
+                            const float direction = p.x < horizontal->axis.thumbStart ? -1.f : 1.f;
+                            self->model->ScrollTrayHorizontally(p, direction * static_cast<float>(horizontal->axis.TrackExtent()));
+                            self->Arrange();
+                        }
+                        self->Paint();
+                        return 0;
+                    }
+                }
                 const auto axis=self->model->ScrollbarGeometry();const auto viewport=self->model->ScrollViewport();
                 if(m==WM_LBUTTONDOWN&&axis.CanDrag()&&p.x>=self->model->View().width-12&&p.x<self->model->View().width&&p.y>=viewport.top&&p.y<viewport.bottom)
                 {
@@ -1277,21 +1368,85 @@ struct SystemPanel::Impl
                     else{self->model->Scroll((p.y<axis.thumbStart?-1.f:1.f)*(viewport.bottom-viewport.top));self->Arrange();self->Paint();}
                     if(focusChanged)self->Paint();return 0;
                 }
-                if(self->input.Press(self->model->View(),p,m==WM_RBUTTONDOWN)){SetCapture(w);SetFocus(w);self->Paint();}
-                else if(focusChanged)self->Paint();return 0;
+                if(self->input.Press(self->model->View(),p,m==WM_RBUTTONDOWN))
+                {SetCapture(w);SetFocus(w);self->Paint();}
+                else
+                {
+                    if (m == WM_RBUTTONDOWN)
+                    {
+                        self->trayPanelPress = self->model->TrayPanelAt(p);
+                        if (self->trayPanelPress) { SetCapture(w); SetFocus(w); }
+                    }
+                    if (focusChanged) self->Paint();
+                }
+                return 0;
             }
             if(m==WM_MOUSEMOVE)
             {
                 const auto p=self->ModelPoint(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));POINT screen{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ClientToScreen(w,&screen);
+                if (self->trayScrollbarPanel)
+                {
+                    self->model->DragTrayScrollbar(*self->trayScrollbarPanel, self->scrollbarOffsetStart,
+                        static_cast<int>(std::lround(p.x)) - self->scrollbarPointerStart);
+                    if (self->Arrange()) self->Paint();
+                    return 0;
+                }
                 if(self->scrollbarDragging){self->model->DragScrollbar(self->scrollbarOffsetStart,static_cast<int>(std::lround(p.y))-self->scrollbarPointerStart);self->Arrange();self->Paint();return 0;}
-                if(!self->input.Pressed().empty()){self->Result(self->input.Move(self->model->View(),p),screen);if(life->alive&&self->input.Dragging()){self->MoveDragFeedback(screen);self->Tip(nullptr);SetCursor(LoadCursorW(nullptr,IDC_SIZEALL));self->Paint();}return 0;}
+                if(!self->input.Pressed().empty())
+                {
+                    self->Result(self->input.Move(self->model->View(),p),screen);
+                    if(life->alive&&self->input.Dragging())
+                    {
+                        self->MoveDragFeedback(screen);
+                        if(life->alive){self->Tip(nullptr);SetCursor(LoadCursorW(nullptr,IDC_SIZEALL));self->Paint();}
+                    }
+                    return 0;
+                }
                 self->RefreshPointer();TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);return 0;
             }
             if(m==WM_MOUSELEAVE){self->QueuePointerRefresh();return 0;}
             if(m==WM_LBUTTONUP||m==WM_RBUTTONUP)
             {
+                if (self->trayScrollbarPanel)
+                {
+                    if (m == WM_LBUTTONUP)
+                    {
+                        const auto p = self->ModelPoint(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+                        const int id = *std::exchange(self->trayScrollbarPanel, {});
+                        self->model->DragTrayScrollbar(id, self->scrollbarOffsetStart,
+                            static_cast<int>(std::lround(p.x)) - self->scrollbarPointerStart);
+                        if (GetCapture() == w) ReleaseCapture();
+                        if (life->alive && self->Arrange()) self->Paint();
+                    }
+                    return 0;
+                }
                 if(self->scrollbarDragging){if(m==WM_LBUTTONUP){self->model->DragScrollbar(self->scrollbarOffsetStart,static_cast<int>(std::lround(self->ModelPoint(GET_X_LPARAM(lp),GET_Y_LPARAM(lp)).y))-self->scrollbarPointerStart);self->scrollbarDragging=false;ReleaseCapture();self->Arrange();self->Paint();}return 0;}
-                const auto result=self->input.Release(self->model->View(),self->ModelPoint(GET_X_LPARAM(lp),GET_Y_LPARAM(lp)),m==WM_RBUTTONUP);self->EndDragFeedback();ReleaseCapture();POINT screen{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ClientToScreen(w,&screen);self->Result(result,screen);if(life->alive)self->Paint();return 0;
+                POINT screen{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                const auto point = self->ModelPoint(screen.x, screen.y);
+                ClientToScreen(w, &screen);
+                if (const auto panelId = std::exchange(self->trayPanelPress, {}))
+                {
+                    if (GetCapture() == w) ReleaseCapture();
+                    if (life->alive && self->model && m == WM_RBUTTONUP &&
+                        self->model->TrayPanelAt(point) == panelId)
+                        self->TrayPanelContext(*panelId, screen);
+                    return 0;
+                }
+                const auto result = self->input.Release(self->model->View(), point, m == WM_RBUTTONUP);
+                const bool dragging = result.kind == ui::InputResult::Kind::Drag;
+                if (dragging)
+                {
+                    self->committingTrayDrop = true;
+                    self->Result(result, screen);
+                    if (!life->alive) return 0;
+                    self->committingTrayDrop = false;
+                }
+                self->EndDragFeedback();
+                if (GetCapture() == w) ReleaseCapture();
+                if (!life->alive) return 0;
+                if (!dragging) self->Result(result, screen);
+                if (life->alive) self->Paint();
+                return 0;
             }
             if(m==WM_LBUTTONDBLCLK)
             {
@@ -1312,12 +1467,37 @@ struct SystemPanel::Impl
                 self->touchContact.Reset();
                 self->ClearPointerHover();
                 self->middleTrayPress.reset();self->lastMiddleTray.reset();
+                self->trayPanelPress.reset();
+                self->trayScrollbarPanel.reset();
                 const bool wasPressed=!self->input.Pressed().empty();
                 self->EndDragFeedback();self->input.Cancel();self->scrollbarDragging=false;
                 if(m==WM_CANCELMODE&&GetCapture()==w)ReleaseCapture();
                 if(life->alive&&wasPressed)self->Paint();return 0;
             }
-            if(m==WM_MOUSEWHEEL){if(self->scrollbarDragging||!self->input.Pressed().empty())return 0;self->pointerHover.Resume();self->input.PointerInput();POINT point{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(w,&point);auto activeModel=self->model;activeModel->Wheel(self->ModelPoint(point.x,point.y),static_cast<float>(GET_WHEEL_DELTA_WPARAM(wp))/WHEEL_DELTA);if(life->alive){self->Arrange();self->Paint();}return 0;}
+            if (m == WM_MOUSEWHEEL || (m == WM_MOUSEHWHEEL && self->current->action == StatusBarAction::Tray))
+            {
+                const bool dragging = self->input.Dragging();
+                if (self->scrollbarDragging || self->trayScrollbarPanel ||
+                    (!dragging && !self->input.Pressed().empty())) return 0;
+                self->pointerHover.Resume();
+                self->input.PointerInput();
+                const POINT screen{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                POINT client = screen;
+                ScreenToClient(w, &client);
+                const auto point = self->ModelPoint(client.x, client.y);
+                const float notches = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;
+                const auto active = self->model;
+                if (m == WM_MOUSEHWHEEL) active->ScrollTrayHorizontally(point, notches * 38.f);
+                else if ((GET_KEYSTATE_WPARAM(wp) & MK_SHIFT) ||
+                    !active->ScrollTrayHorizontally(point, -notches * 38.f))
+                    active->Wheel(point, notches);
+                if (life->alive && self->model == active && self->Arrange())
+                {
+                    if (dragging) self->MoveDragFeedback(screen);
+                    if (life->alive) self->Paint();
+                }
+                return 0;
+            }
             if(m==WM_SETFOCUS||m==WM_KILLFOCUS){self->Paint();if(self->accessibility)self->accessibility->RefreshEvents();}
             if(m==WM_KEYDOWN)
             {
@@ -1398,7 +1578,7 @@ bool SystemPanel::ContainsPoint(POINT screen)const
 {
     if(!IsOpen())return false;
     const HWND menu=modern_menu::ActiveRootWindow();
-    if(impl_->calendarMenu&&menu&&GetWindow(menu,GW_OWNER)==impl_->window)
+    if(impl_->menuOpen&&menu&&GetWindow(menu,GW_OWNER)==impl_->window)
     {
         HWND target=GetAncestor(WindowFromPoint(screen),GA_ROOT);
         for(unsigned depth=0;target&&depth<16;++depth,target=GetWindow(target,GW_OWNER))
@@ -1467,15 +1647,29 @@ bool SystemPanel::PreTranslateMessage(MSG* message)
 bool SystemPanel::DropTrayIcon(std::string_view key,POINT p){if(!impl_->showing||impl_->closing||impl_->modal||impl_->slide.IsAnimating()||!impl_->model)return false;ScreenToClient(impl_->window,&p);const bool ok=impl_->model->Drop(key,impl_->ModelPoint(p.x,p.y));if(ok){impl_->Arrange();impl_->Paint();}return ok;}
 bool SystemPanel::PreviewTrayDrop(std::string_view key,POINT p)
 {
+    auto& panel = *impl_;
+    if (!panel.showing || panel.closing || panel.modal || panel.destroying ||
+        panel.slide.IsAnimating() || !panel.model) return false;
+    const auto life = panel.lifetime;
+    const auto model = panel.model;
+    const bool shapeChanged = model->SetTrayDropPreview(!key.empty());
+    if (shapeChanged && (!panel.Arrange() || !life->alive || panel.model != model)) return false;
     std::optional<D2D1_RECT_F> next;
-    if(!key.empty()&&impl_->showing&&!impl_->closing&&!impl_->modal&&!impl_->slide.IsAnimating()&&impl_->model)
-    {ScreenToClient(impl_->window,&p);next=impl_->model->TrayDropIndicator(key,impl_->ModelPoint(p.x,p.y));}
-    const auto& old=impl_->dropIndicator;
-    if(next.has_value()!=old.has_value()||(next&&(next->left!=old->left||next->top!=old->top||next->right!=old->right||next->bottom!=old->bottom)))
-    {impl_->dropIndicator=next;impl_->paintDirty=true;if(impl_->showing&&!impl_->destroying)impl_->Paint();}
+    if (!key.empty() && ScreenToClient(panel.window, &p))
+        next = model->TrayDropIndicator(key, panel.ModelPoint(p.x, p.y));
+    const auto& old = panel.dropIndicator;
+    if (shapeChanged || next.has_value() != old.has_value() ||
+        (next && (next->left != old->left || next->top != old->top || next->right != old->right || next->bottom != old->bottom)))
+    {
+        panel.dropIndicator = next;
+        panel.paintDirty = true;
+        panel.Paint();
+    }
     return next.has_value();
 }
 void SystemPanel::SetTrayDragFeedback(TrayDragFeedback feedback){impl_->dragFeedback=std::move(feedback);}
+void SystemPanel::SetTrayPanelMenuHandler(std::function<UINT(POINT, HWND, bool)> callback)
+{impl_->trayPanelMenuHandler=std::move(callback);}
 void SystemPanel::SetTrayStateChanged(std::function<void(HMONITOR,bool)> callback){impl_->trayStateChanged=std::move(callback);}
 void SystemPanel::SetNativeControlsHandler(std::function<void(HWND,RECT)> callback){impl_->nativeControls=std::move(callback);}
 void SystemPanel::SetShortcutHandler(std::function<void(SystemPanelShortcut,HWND)> callback){impl_->launchShortcut=std::move(callback);}

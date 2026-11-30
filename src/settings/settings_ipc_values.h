@@ -75,6 +75,7 @@ SD_IPC_FIELDS(shell_extensions::HiddenItem, v.id, v.context);
 SD_IPC_FIELDS(shell_extensions::Rule, v.id, v.category, v.shown);
 SD_IPC_FIELDS(shell_extensions::LocationOverride, v.id, v.context, v.visibility);
 SD_IPC_FIELDS(shell_extensions::Preferences, v.enabled, v.selections, v.hidden, v.shown, v.rulesVersion, v.rules, v.overrides, v.showAll);
+SD_IPC_FIELDS(TrayPanelSettings, v.id, v.horizontalScroll, v.items);
 SD_IPC_FIELDS(StatusBarSettings,
     v.enabled, v.position, v.monitorScope, v.scale, v.theme,
     v.clock, v.tray, v.network, v.volume, v.battery, v.controlCenter,
@@ -86,7 +87,7 @@ SD_IPC_FIELDS(StatusBarSettings,
     v.quickControlOrder, v.hiddenQuickControls, v.clockShowSeconds, v.timeNotificationRightAligned, v.batteryPercentage, v.showDesktop,
     v.controlCenterSingleIcon, v.notifications, v.showOnlyWhenSummoned, v.edgeRevealGesture,
     v.foregroundAppName, v.foregroundAppNameCentered, v.appWindow, v.metricOrder,
-    v.lastMonitorOverride, v.otherMonitorOverride);
+    v.lastMonitorOverride, v.otherMonitorOverride, v.trayHorizontalScroll, v.trayPanels);
 SD_IPC_FIELDS(app_fonts::Selection, v.package, v.family);
 SD_IPC_FIELDS(PopupAppearanceRule, v.enabled, v.theme);
 SD_IPC_FIELDS(runtime_modules::Target, v.process, v.name, v.explorer, v.access, v.hook32);

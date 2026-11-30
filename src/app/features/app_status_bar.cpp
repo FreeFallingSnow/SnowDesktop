@@ -249,6 +249,8 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 // a concurrent settings-page edit with its old snapshot.
                 settings.statusBar.pinnedTrayItems = changed.pinnedTrayItems;
                 settings.statusBar.trayOrder = changed.trayOrder;
+                settings.statusBar.trayHorizontalScroll = changed.trayHorizontalScroll;
+                settings.statusBar.trayPanels = changed.trayPanels;
                 settings.statusBar.quickControlOrder = changed.quickControlOrder;
                 settings.statusBar.hiddenQuickControls = changed.hiddenQuickControls;
                 settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
@@ -385,6 +387,34 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             return command;
         });
         systemPanel_->SetTrayDragFeedback(MakeStatusBarTrayDragFeedback());
+        systemPanel_->SetTrayPanelMenuHandler([this](POINT screen, HWND owner, bool horizontal) -> UINT {
+            if (exitRequested_) return 0;
+            HMENU menu = CreatePopupMenu();
+            if (!menu) return 0;
+            UINT command = 0;
+            try
+            {
+                PrepareMenuIconsForPoint(screen);
+                const auto append = [&](UINT id, const char* key, const wchar_t* glyph, bool selected) {
+                    std::wstring label = _LW(key);
+                    if (selected)
+                    {
+                        label += L'\t';
+                        label += _LW("statusBar.menu.current");
+                    }
+                    if (AppendMenuW(menu, MF_STRING, id, label.c_str()))
+                        SetMenuItemIcon(menu, id, glyph, MenuIconFont::FluentRegular);
+                };
+                append(1, "statusBar.trayPanelTiled", L"\uF462", !horizontal);
+                append(2, "statusBar.trayPanelHorizontal", L"\uF2AF", horizontal);
+                command = ShowModernMenu(menu, screen, owner, false, false, nullptr,
+                    {}, {}, {}, nullptr, {}, true);
+            }
+            catch (...) { DestroyMenu(menu); ClearMenuIcons(); throw; }
+            DestroyMenu(menu);
+            ClearMenuIcons();
+            return command;
+        });
         systemPanel_->SetShortcutHandler([this](snowdesktop::SystemPanelShortcut shortcut, HWND source) {
             if(exitRequested_||!systemPanel_)return;
             const HWND launchOwner=ShellLaunchOwnerHwnd(source);
@@ -1323,6 +1353,7 @@ void DesktopApp::SyncStatusBar()
             auto settings = settingsController_->Snapshot()->values.general;
             settings.statusBar.pinnedTrayItems = changed.pinnedTrayItems;
             settings.statusBar.trayOrder = changed.trayOrder;
+            settings.statusBar.trayPanels = changed.trayPanels;
             settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
             uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
                 if (settingsController_) (void)settingsController_->FlushPending();

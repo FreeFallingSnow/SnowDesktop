@@ -96,6 +96,19 @@ public:
     bool Invoke(std::string_view id, std::optional<float> value = {});
     bool Drop(std::string_view key, D2D1_POINT_2F);
     std::optional<D2D1_RECT_F> TrayDropIndicator(std::string_view key, D2D1_POINT_2F) const;
+    bool SetTrayDropPreview(bool dragging);
+    std::optional<int> TrayPanelAt(D2D1_POINT_2F) const;
+    std::optional<bool> TrayPanelHorizontal(int panelId) const;
+    bool SetTrayPanelHorizontal(int panelId, bool horizontal);
+    bool CanScrollTrayHorizontally(D2D1_POINT_2F) const;
+    bool ScrollTrayHorizontally(D2D1_POINT_2F, float delta);
+    struct TrayScrollbar
+    {
+        int panelId = 0, offset = 0;
+        widget_scroll_rules::ScrollbarAxisGeometry axis;
+    };
+    std::optional<TrayScrollbar> TrayScrollbarAt(D2D1_POINT_2F) const;
+    void DragTrayScrollbar(int panelId, int startOffset, int pointerDelta);
     void Scroll(float delta);
     bool Reveal(std::string_view id);
     native_ui::InputResult HandleKey(native_ui::Input&, unsigned key, bool shift);
@@ -246,6 +259,20 @@ private:
     void Resources();
     void Tray();
     void InputMethod();
+    struct TrayPanelLayout
+    {
+        int id = 0;
+        D2D1_RECT_F bounds{}, visible{}, iconViewport{};
+        float maximumHorizontalScroll = 0;
+    };
+    std::vector<TrayPanelLayout> trayPanelLayout_;
+    std::map<int, float> trayHorizontalOffsets_;
+    D2D1_RECT_F trayAddBounds_{};
+    bool trayDropPreview_ = false;
+    const TrayPanelLayout* TrayLayoutAt(D2D1_POINT_2F) const;
+    TrayScrollbar HorizontalTrayScrollbar(const TrayPanelLayout&) const;
+    bool RevealTrayIcon(const native_ui::Node&);
+    void SaveTraySettings(StatusBarSettings);
     struct TrayDropTarget { StatusBarSettings settings; D2D1_RECT_F indicator{}; };
     std::optional<TrayDropTarget> ResolveTrayDrop(std::string_view, D2D1_POINT_2F) const;
     void Radio(std::string_view, D2D1_RECT_F, bool compact);

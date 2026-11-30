@@ -465,6 +465,13 @@ inline constexpr auto Fields<calendar::DisplayPreferences> = std::to_array<Descr
 
 
 template<>
+inline constexpr auto Fields<TrayPanelSettings> = std::to_array<Description>({
+    {"id", "Identifies the additional tray panel across settings updates."},
+    {"horizontalScroll", "Shows this panel as one horizontally scrolling row. When disabled, icons wrap in a tiled grid."},
+    {"items", "Associates persistent tray IDs with this panel. The first group claiming an ID wins unless it is pinned to the bar. Use trayOrder to order the icons."},
+});
+
+template<>
 inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"enabled", "Shows the SnowDesktop status bar on the selected monitor scope. Its merged layout depends on the active desktop style and Dock."},
     {"position", "Places the standalone status bar at the bottom with 0 or top with 1. Merged positioning follows the combined bar."},
@@ -518,6 +525,8 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"metricOrder", "Orders the CPU, memory, GPU and traffic counters. Only enabled counters appear."},
     {"lastMonitorOverride", "Overrides selected status bar fields for the last monitor. Null fields follow the first monitor's settings. Editing requires Advanced Features."},
     {"otherMonitorOverride", "Overrides selected status bar fields for all monitors between the first and last. Null fields follow the first monitor's settings. Editing requires Advanced Features."},
+    {"trayHorizontalScroll", "Shows the default overflow panel as a single horizontally scrolling row when enabled, or as a tiled grid when disabled."},
+    {"trayPanels", "Lists additional overflow panels in display order, starting at the status bar. Each entry has a unique integer id from 1 to 512, a horizontalScroll flag, and items containing persistent tray IDs. Pinned IDs stay on the status bar. Unassigned IDs appear in the default panel. Empty groups are removed, while an offline item's assignment is retained."},
 });
 
 template<>

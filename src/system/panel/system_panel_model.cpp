@@ -7,7 +7,6 @@
 #include "widget/data/widget_gpu_presentation.h"
 #include "system/status_bar/status_bar_presentation.h"
 #include "system/calendar/system_calendar_editor.h"
-#include "system/tray/tray_order.h"
 #include "common/l10n.h"
 #include <shellapi.h>
 #include <algorithm>
@@ -462,6 +461,8 @@ void SystemPanelModel::Scroll(float delta)
 bool SystemPanelModel::Reveal(std::string_view id)
 {
     const auto* node=scene_.Find(id);
+    if (!closed_ && node && action_ == StatusBarAction::Tray && id.starts_with("tray:"))
+        return RevealTrayIcon(*node);
     if(closed_||!node||node->clip.bottom<=node->clip.top||maxScroll_<=0)return false;
     const auto& clip=node->clip;
     const float delta=node->bounds.top<clip.top?node->bounds.top-clip.top:
@@ -537,9 +538,11 @@ void SystemPanelModel::DragScrollbar(int startOffset,int pointerDelta)
 void SystemPanelModel::UpdateSettings(const StatusBarSettings& settings)
 {
     if(closed_||(settings_.position==settings.position&&settings_.trayOrder==settings.trayOrder&&settings_.pinnedTrayItems==settings.pinnedTrayItems&&
+        settings_.trayHorizontalScroll==settings.trayHorizontalScroll&&settings_.trayPanels==settings.trayPanels&&
         settings_.quickControlOrder==settings.quickControlOrder&&settings_.hiddenQuickControls==settings.hiddenQuickControls))return;
     settings_.position=settings.position;
     settings_.trayOrder=settings.trayOrder;settings_.pinnedTrayItems=settings.pinnedTrayItems;
+    settings_.trayHorizontalScroll=settings.trayHorizontalScroll;settings_.trayPanels=settings.trayPanels;
     settings_.quickControlOrder=settings.quickControlOrder;settings_.hiddenQuickControls=settings.hiddenQuickControls;
     NormalizeStatusBarSettings(settings_);
     Refresh(available_);
@@ -1323,62 +1326,6 @@ void SystemPanelModel::InputMethod()
     button("input.languageSettings","statusBar.inputLanguageSettings",L"\uE774",[this]{OpenSettings(L"ms-settings:regionlanguage");});
     button("input.keyboardSettings","statusBar.inputKeyboardSettings",L"\uE765",[this]{OpenSettings(L"ms-settings:typing");});
     scene_.height=y+4;scene_.cards.front().bottom=scene_.height;
-}
-void SystemPanelModel::Tray()
-{
-    scene_.width=208;bodyStart_=10;const auto snapshot=source_.tray?source_.tray():tray::Snapshot{};auto icons=snapshot.icons;
-    std::erase_if(icons,[this](const auto& i){return(i.state&NIS_HIDDEN)||tray::DuplicatesControlCenter(i)||std::find(settings_.pinnedTrayItems.begin(),settings_.pinnedTrayItems.end(),i.persistentKey)!=settings_.pinnedTrayItems.end();});
-    const auto rank=[this](const auto& i){return std::find(settings_.trayOrder.begin(),settings_.trayOrder.end(),i.persistentKey)-settings_.trayOrder.begin();};std::stable_sort(icons.begin(),icons.end(),[&](const auto& a,const auto& b){return rank(a)<rank(b);});
-    int index=0;for(const auto& icon:icons){auto& n=Add("tray:"+icon.key,ui::Role::Icon,Rect(10+(index%5)*38.f,10+(index/5)*38.f,36,36),L"",L"\uE8A5");n.tooltip=icon.tip.empty()?icon.application:icon.tip;if(icon.width&&icon.height&&icon.pixels.size()==static_cast<std::size_t>(icon.width)*icon.height){auto bitmap=std::make_shared<ui::Image>();bitmap->width=icon.width;bitmap->height=icon.height;bitmap->stride=icon.width*4;bitmap->pixels=icon.pixels;n.image=std::move(bitmap);}++index;}
-    float end=10+static_cast<float>((index+4)/5)*38;
-    if(icons.empty()||snapshot.degraded||!snapshot.connected){Add("tray.notice",ui::Role::Text,Rect(10,end,188,40),_LW(snapshot.degraded?"statusBar.trayUnavailable":!snapshot.connected?"statusBar.trayConnecting":"statusBar.trayEmpty")).fontSize=12;end+=44;}
-    Finish(end,false);
-}
-std::optional<SystemPanelModel::TrayDropTarget> SystemPanelModel::ResolveTrayDrop(std::string_view key,D2D1_POINT_2F p) const
-{
-    if(closed_||action_!=StatusBarAction::Tray||!std::isfinite(p.x)||!std::isfinite(p.y)||!source_.tray)return {};
-    if(std::none_of(scene_.cards.begin(),scene_.cards.end(),[p](const auto& r){return p.x>=r.left&&p.x<r.right&&p.y>=r.top&&p.y<r.bottom;}))return {};
-    const auto readTray=source_.tray;const auto snapshot=readTray();
-    if(closed_)return {};
-    const auto currentTarget=[&](std::string_view identity) {
-        return std::any_of(snapshot.icons.begin(),snapshot.icons.end(),[&](const auto& icon) {
-            return icon.key==identity&&!(icon.state&NIS_HIDDEN)&&!icon.persistentKey.empty()&&!tray::DuplicatesControlCenter(icon)&&
-                std::find(settings_.pinnedTrayItems.begin(),settings_.pinnedTrayItems.end(),icon.persistentKey)==settings_.pinnedTrayItems.end();
-        });
-    };
-    std::string before;D2D1_RECT_F indicator{};const ui::Node* last=nullptr;
-    for(const auto& n:scene_.nodes)if(n.id.starts_with("tray:"))
-    {
-        const auto identity=std::string_view(n.id).substr(5);
-        if(!currentTarget(identity))continue;
-        auto visible=n.bounds;
-        if(n.clip.bottom>n.clip.top){visible.top=(std::max)(visible.top,n.clip.top);visible.bottom=(std::min)(visible.bottom,n.clip.bottom);}
-        if(visible.bottom<=visible.top)continue;
-        if(p.y<n.bounds.top||(p.y<n.bounds.bottom&&p.x<(n.bounds.left+n.bounds.right)/2))
-        {before=n.id.substr(5);indicator={n.bounds.left-2,visible.top,n.bounds.left,visible.bottom};break;}
-        last=&n;
-    }
-    if(before.empty()&&last)
-    {
-        indicator={last->bounds.right,last->bounds.top,last->bounds.right+2,last->bounds.bottom};
-        if(last->clip.bottom>last->clip.top){indicator.top=(std::max)(indicator.top,last->clip.top);indicator.bottom=(std::min)(indicator.bottom,last->clip.bottom);}
-        // At the bottom of a scrolled grid append after the last visible item,
-        // before the next offscreen item instead of silently appending globally.
-        bool passed=false;for(const auto& n:scene_.nodes){if(&n==last){passed=true;continue;}if(passed&&n.id.starts_with("tray:")&&currentTarget(std::string_view(n.id).substr(5))){before=n.id.substr(5);break;}}
-    }
-    if(!last&&before.empty())indicator=Rect(10,10,scene_.width-20,(std::max)(2.f,scene_.height-20));
-    TrayDropTarget target{settings_,indicator};
-    if(!tray::PlaceIcon(target.settings,snapshot,key,false,before))return {};
-    return target;
-}
-std::optional<D2D1_RECT_F> SystemPanelModel::TrayDropIndicator(std::string_view key,D2D1_POINT_2F p) const
-{const auto target=ResolveTrayDrop(key,p);return target?std::optional<D2D1_RECT_F>(target->indicator):std::nullopt;}
-bool SystemPanelModel::Drop(std::string_view key,D2D1_POINT_2F p)
-{
-    const auto target=ResolveTrayDrop(key,p);if(!target)return false;settings_=target->settings;
-    const auto changed=source_.trayChanged;if(changed)changed(settings_);
-    if(closed_)return true;
-    Refresh(available_);return true;
 }
 void SystemPanelModel::Calendar()
 {

@@ -144,6 +144,15 @@ void Enrich(Value& schema, const std::string& path)
         ReadOnly(schema, "noWindow", "Retired scene retained for persistence");
         ReadOnly(schema, "legacyShellUi", "Retired scene retained for persistence"); ReadOnly(schema, "legacyVisibleWindow", "Retired scene retained for persistence");
     }
+    if (path == "general.statusBar.trayPanels")
+        schema.object["maxItems"] = Number(kMaxTrayPanelId);
+    if (path == "general.statusBar.trayPanels[]")
+    {
+        Range(schema, "id", 1, kMaxTrayPanelId);
+        if (auto* items = Child(schema, "items")) items->object["maxItems"] = Number(512);
+    }
+    if (path == "general.statusBar.trayPanels[].items[]")
+        schema.object["maxLength"] = Number(4096);
     if (path == "desktop")
     {
         ReadOnly(schema, "dockEnabled", "Shared enable switch; edit general.dockEnabled");

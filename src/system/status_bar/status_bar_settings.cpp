@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <locale>
+#include <set>
 #include <sstream>
 #include <utility>
 
@@ -66,6 +67,23 @@ void NormalizeStatusBarSettings(StatusBarSettings& value)
                 normalized.push_back(item);
         *items = std::move(normalized);
     }
+    std::set<std::string> assigned(value.pinnedTrayItems.begin(), value.pinnedTrayItems.end());
+    std::set<int> panelIds;
+    std::size_t assignedCount = 0;
+    std::vector<TrayPanelSettings> panels;
+    for (auto& panel : value.trayPanels)
+    {
+        if (panel.id <= 0 || panel.id > kMaxTrayPanelId || !panelIds.insert(panel.id).second) continue;
+        std::erase_if(panel.items, [&](const std::string& item) {
+            if (item.empty() || item.size() > 4096 || assignedCount >= kMaxGroupedTrayItems ||
+                !assigned.insert(item).second)
+                return true;
+            ++assignedCount;
+            return false;
+        });
+        if (!panel.items.empty()) panels.push_back(std::move(panel));
+    }
+    value.trayPanels = std::move(panels);
 }
 
 bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
@@ -142,8 +160,8 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
         value.appWindow = {true, value.theme};
         value.theme = value.noWindow.theme;
     }
-    const auto readList = [&](const char* key, auto& list) {
-        if (const auto* field = input.Find(key))
+    const auto readList = [&](const JsonValue& object, const char* key, auto& list) {
+        if (const auto* field = object.Find(key))
         {
             if (!field->IsArray() || field->array.size() > 512) { valid = false; return; }
             list.clear();
@@ -152,19 +170,41 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
                 else list.push_back(item.string);
         }
     };
-    readList("pinnedTrayItems", value.pinnedTrayItems);
-    readList("trayOrder", value.trayOrder);
-    readList("quickControlOrder", value.quickControlOrder);
+    readList(input, "pinnedTrayItems", value.pinnedTrayItems);
+    readList(input, "trayOrder", value.trayOrder);
+    if (const auto* horizontal = input.Find("trayHorizontalScroll"))
+    {
+        if (!horizontal->IsBoolean()) return false;
+        value.trayHorizontalScroll = horizontal->boolean;
+    }
+    if (const auto* panels = input.Find("trayPanels"))
+    {
+        if (!panels->IsArray() || panels->array.size() > kMaxTrayPanelId) return false;
+        for (const auto& entry : panels->array)
+        {
+            if (!entry.IsObject()) return false;
+            const auto* id = entry.Find("id");
+            const auto* horizontal = entry.Find("horizontalScroll");
+            const auto* items = entry.Find("items");
+            if (!id || !id->IsNumber() || id->number < 1 || id->number > kMaxTrayPanelId ||
+                std::floor(id->number) != id->number || !horizontal || !horizontal->IsBoolean() || !items)
+                return false;
+            TrayPanelSettings panel{static_cast<int>(id->number), horizontal->boolean, {}};
+            readList(entry, "items", panel.items);
+            value.trayPanels.push_back(std::move(panel));
+        }
+    }
+    readList(input, "quickControlOrder", value.quickControlOrder);
     // The intermediate VPN try build appended "vpn" to every saved quick-control
     // order automatically and never let the management page add it, while the
     // current schema stops writing "vpnControls". Migrate such legacy files back
     // to the default-hidden state; an order from a current-schema file (no
     // "vpnControls" key) lists "vpn" only after the user added it there.
     if (input.Find("vpnControls")) std::erase(value.quickControlOrder, std::string("vpn"));
-    readList("hiddenQuickControls", value.hiddenQuickControls);
-    readList("leftOrder", value.leftOrder);
-    readList("rightOrder", value.rightOrder);
-    readList("metricOrder", value.metricOrder);
+    readList(input, "hiddenQuickControls", value.hiddenQuickControls);
+    readList(input, "leftOrder", value.leftOrder);
+    readList(input, "rightOrder", value.rightOrder);
+    readList(input, "metricOrder", value.metricOrder);
     NormalizeStatusBarSettings(value);
     if (valid) output = std::move(value);
     return valid;
@@ -223,6 +263,19 @@ std::string EncodeStatusBarSettings(StatusBarSettings value)
     };
     writeList("pinnedTrayItems", value.pinnedTrayItems);
     writeList("trayOrder", value.trayOrder);
+    text << ",\"trayHorizontalScroll\":" << (value.trayHorizontalScroll ? "true" : "false")
+         << ",\"trayPanels\":[";
+    bool firstPanel = true;
+    for (const auto& panel : value.trayPanels)
+    {
+        if (!firstPanel) text << ',';
+        firstPanel = false;
+        text << "{\"id\":" << panel.id << ",\"horizontalScroll\":"
+             << (panel.horizontalScroll ? "true" : "false");
+        writeList("items", panel.items);
+        text << '}';
+    }
+    text << ']';
     writeList("quickControlOrder", value.quickControlOrder);
     writeList("hiddenQuickControls", value.hiddenQuickControls);
     writeList("leftOrder", value.leftOrder);
