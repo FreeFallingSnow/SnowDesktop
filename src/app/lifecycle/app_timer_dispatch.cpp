@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "platform/application_version.h"
 #include "app/app.h"
+#include "app/tray/desktop_icon_visibility_menu.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_transition.h"
 #include "dock/dock_settings.h"
@@ -620,17 +621,24 @@ void DesktopApp::OnTimer(WPARAM timerId)
             snowdesktop::drag_input_rules::ShouldDeferModelReload(
                 dragSession_.HasContext(),
                 dragDropController_.IsTransportActive());
+        const bool contextMenuActive = HasActiveContextMenuSession();
+        const bool trayIconRefresh = contextMenuActive && !layoutReload_.Pending() &&
+            pendingRenames_.empty() && !nativeMenuSession_ && shellPopupMenuLayerDepth_ == 0 &&
+            snowdesktop::tray_context_menu::AllowsDesktopIconRefresh(snowdesktop::modern_menu::ActiveRootWindow());
         if (mouseDown_ || reloading_ || deferForDrag ||
-            renameController_.IsActive() || HasActiveContextMenuSession() ||
+            renameController_.IsActive() || (contextMenuActive && !trayIconRefresh) ||
             (dockWindowTransition_ && dockWindowTransition_->IsActive()))
         {
             SetTimer(hwnd_, kShellChangeTimerId,
                 kShellChangeDebounceMs, nullptr);
             return;
         }
-        ApplyPendingRenames();
-        if (shellDockFolderPopupRefreshPending_)
-            RefreshDockFolderPopup();
+        if (!contextMenuActive)
+        {
+            ApplyPendingRenames();
+            if (shellDockFolderPopupRefreshPending_)
+                RefreshDockFolderPopup();
+        }
         if (shellReloadPending_)
             RefreshShellItemsAsync();
     }

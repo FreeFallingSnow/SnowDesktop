@@ -19,7 +19,10 @@ public:
     void Initialize(std::function<void(int)> edit)
     {
         presenter_controls::muxc::StackPanel panel;
-        row.Initialize(panel);
+        panel.Orientation(presenter_controls::muxc::Orientation::Horizontal);
+        panel.Spacing(14);
+        panel.HorizontalAlignment(presenter_controls::mux::HorizontalAlignment::Right);
+        row.Initialize(panel, 400);
         row.SetControlAlignment(presenter_controls::mux::HorizontalAlignment::Right);
         for (std::size_t index = 0; index < checks_.size(); ++index)
         {

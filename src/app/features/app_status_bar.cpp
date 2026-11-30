@@ -28,9 +28,18 @@
 #include "platform/taskbar_monitor.h"
 #include "taskbar_hook/taskbar_native.h"
 #include <shellscalingapi.h>
+#include <utility>
 
 namespace
 {
+thread_local HWND applyingStatusBarMenu = nullptr;
+
+struct StatusBarMenuUpdate
+{
+    HWND previous = std::exchange(applyingStatusBarMenu, snowdesktop::modern_menu::ActiveRootWindow());
+    ~StatusBarMenuUpdate() { applyingStatusBarMenu = previous; }
+};
+
 void TraceStatusBarShellActivation(snowdesktop::StatusBarAction action,
     std::uint64_t generation, const wchar_t* phase, double started,
     const wchar_t* result = L"-", double callMilliseconds = 0,
@@ -112,15 +121,16 @@ snowdesktop::TrayDragFeedback DesktopApp::MakeStatusBarTrayDragFeedback()
 void DesktopApp::CancelStatusBarActivation(HMONITOR monitor, bool immediate)
 {
     if (statusBar_) statusBar_->CancelTrayMenuSession(monitor);
-    if (!monitor || monitor == statusBarActivationMonitor_)
+    const HWND menu = snowdesktop::modern_menu::ActiveRootWindow();
+    const bool applyingMenuChange = menu && menu == applyingStatusBarMenu;
+    if (!applyingMenuChange && (!monitor || monitor == statusBarActivationMonitor_))
     {
         ++*statusBarActivationGeneration_;
         uiAnimationScheduler_.Cancel(statusBarActivationToken_);
         statusBarActivationToken_ = 0;
         statusBarActivationMonitor_ = nullptr;
     }
-    const HWND menu = snowdesktop::modern_menu::ActiveRootWindow();
-    if ((!monitor || monitor == statusBarMenuMonitor_) && statusBarMenuOwner_ &&
+    if (!applyingMenuChange && (!monitor || monitor == statusBarMenuMonitor_) && statusBarMenuOwner_ &&
         menu && GetWindow(menu, GW_OWNER) == statusBarMenuOwner_)
         snowdesktop::modern_menu::DismissActive();
     if ((!monitor || monitor == statusBarQuickNavigationMonitor_) &&
@@ -801,8 +811,7 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             SetMenuItemIcon(menu,1,L"\uF6A9",MenuIconFont::FluentRegular);
             SetMenuItemIcon(menu,2,snowdesktop::system_menu_icon::taskManager,MenuIconFont::FluentRegular);
         }
-        // Use the clicked item's identity for direct quick settings. All changes
-        // go through the same controller as the settings window, after dismissal.
+        // Use the clicked item's identity for direct quick settings.
         using Settings = snowdesktop::StatusBarSettings;
         struct Flag { const char* key; bool Settings::* member; Action context; const wchar_t* glyph; };
         // Official Fluent Regular 20 glyphs from the embedded font's pinned upstream commit.
@@ -831,7 +840,6 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             controlDisplayBase = 42240, summonOnlyCommand = 42250, revealGestureBase = 42260, appNamePositionBase = 42270;
         constexpr std::size_t controlFlagsBegin = 13;
         const Settings currentSettings = generalSettings_.statusBar;
-        auto editedFlags = currentSettings;
         snowdesktop::BarMonitorVisibilityMenu statusVisibility(snowdesktop::kStatusBarMonitorVisibilityFirst,
             currentSettings.enabled, currentSettings.monitorScope, currentSettings.monitorVisibility);
         snowdesktop::BarMonitorVisibilityMenu dockVisibility(snowdesktop::kDockMonitorVisibilityFirst,
@@ -855,15 +863,15 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             else if (command == timePositionBase + 1) glyph = L"\uE039"; // align_right_20
             SetMenuItemIcon(target, command, glyph, MenuIconFont::FluentRegular);
         };
-        const auto flagLabel = [&](std::size_t index) {
+        const auto flagLabel = [&](std::size_t index, bool visible) {
             std::wstring label = _LW(flags[index].key);
             label += L"\t";
-            label += _LW(editedFlags.*(flags[index].member) ? "app.interact.shown" : "app.interact.hidden");
+            label += _LW(visible ? "app.interact.shown" : "app.interact.hidden");
             return label;
         };
         const auto addFlag = [&](HMENU target, std::size_t index) {
             const auto command = flagBase + static_cast<UINT>(index);
-            const auto label = flagLabel(index);
+            const auto label = flagLabel(index, currentSettings.*(flags[index].member));
             AppendMenuW(target, MF_STRING, command, label.c_str());
             SetMenuItemIcon(target, command, flags[index].glyph, MenuIconFont::FluentRegular);
         };
@@ -1055,42 +1063,42 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
         auto reason = snowdesktop::modern_menu::ExitReason::None;
         const UINT command = ShowModernMenu(menu, {anchor.left, anchor.bottom}, owner,
             false, false, nullptr, [&](UINT choice, auto& items) {
-                if (statusVisibility.Toggle(choice, items) || dockVisibility.Toggle(choice, items))
+                const StatusBarMenuUpdate updateScope;
+                if (statusVisibility.Toggle(choice, items, settingsController_.get()) ||
+                    dockVisibility.Toggle(choice, items, settingsController_.get()))
                     return true;
                 if (choice < flagBase || choice - flagBase >= std::size(flags)) return false;
+                if (!settingsController_) return true;
                 const auto index = choice - flagBase;
                 const auto member = flags[index].member;
-                editedFlags.*member = !(editedFlags.*member);
+                auto settings = settingsController_->Snapshot()->values.general;
+                const bool visible = !(settings.statusBar.*member);
+                settings.statusBar.*member = visible;
+                settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::Commit);
+                if (!settingsController_->FlushPending().Succeeded())
+                {
+                    MessageBeep(MB_ICONWARNING);
+                    return true;
+                }
                 snowdesktop::modern_menu::VisitItems(items, [&](auto& item) {
-                    if (item.command == choice) item.label = flagLabel(index);
+                    if (item.command == choice) item.label = flagLabel(index, visible);
                 });
                 return true;
-            }, {}, {}, nullptr, {}, false, 0, 0, {}, false, &reason);
+            }, {}, {}, nullptr, {}, false, 0, 0, {}, false, &reason, [this, owner](auto& options) {
+                if (controlHwnd_)
+                {
+                    // A visibility toggle can destroy the source status bar.
+                    options.zOrderOwner = controlHwnd_;
+                    options.topmost = options.topmost || (GetWindowLongPtrW(owner, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+                    statusBarMenuOwner_ = controlHwnd_;
+                }
+            });
         statusBarMenuMonitor_ = nullptr;
         statusBarMenuOwner_ = nullptr;
         statusBarMenuAction_ = Action::None;
         DestroyMenu(menu);
         ClearMenuIcons();
         if (!current()) return;
-        if (settingsController_)
-        {
-            bool changed = dockVisibility.Queue(*settingsController_, hwnd_);
-            changed = statusVisibility.Queue(*settingsController_, hwnd_) || changed;
-            auto settings = settingsController_->Snapshot()->values.general;
-            bool flagsChanged = false;
-            for (const auto& flag : flags)
-                if (editedFlags.*(flag.member) != currentSettings.*(flag.member))
-                {
-                    settings.statusBar.*(flag.member) = editedFlags.*(flag.member);
-                    flagsChanged = true;
-                }
-            if (flagsChanged)
-                settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::Commit);
-            if (changed || flagsChanged)
-                uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
-                    if (settingsController_) (void)settingsController_->FlushPending();
-                });
-        }
         if (reason == snowdesktop::modern_menu::ExitReason::Escape && hold->keyboardFocusReturn)
         {
             hold->keyboardFocusReturn();

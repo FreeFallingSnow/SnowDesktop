@@ -17,7 +17,7 @@ class BarMonitorVisibilityMenu
 {
 public:
     BarMonitorVisibilityMenu(UINT firstCommand, bool enabled, DockMonitorScope scope, int mask)
-        : firstCommand_(firstCommand), original_(enabled ? BarMonitorVisibility(scope, mask) : 0), selected_(original_)
+        : firstCommand_(firstCommand), selected_(enabled ? BarMonitorVisibility(scope, mask) : 0)
     {
     }
 
@@ -28,21 +28,12 @@ public:
                 firstCommand_ + index, _LW(kBarMonitorRoleLabels[index]));
     }
 
-    bool Toggle(UINT command, std::vector<modern_menu::Item>& items)
+    bool Handles(UINT command) const
     {
-        if (command < firstCommand_ || command - firstCommand_ >= std::size(kBarMonitorRoleLabels))
-            return false;
-        const auto index = command - firstCommand_;
-        selected_ ^= BarMonitorRoleBit(static_cast<BarMonitorRole>(index));
-        modern_menu::VisitItems(items, [&](auto& item) {
-            if (item.command == command) item.checked = IsChecked(index);
-        });
-        return true;
+        return command >= firstCommand_ && command - firstCommand_ < std::size(kBarMonitorRoleLabels);
     }
 
-    // Changing the source screen can destroy the window that owns the menu.
-    // Apply the edited roles after the menu loop has returned.
-    bool Queue(SettingsController& controller, HWND dialogOwner) const;
+    bool Toggle(UINT command, std::vector<modern_menu::Item>& items, SettingsController* controller);
 
 private:
     bool IsChecked(UINT index) const
@@ -51,7 +42,7 @@ private:
     }
 
     UINT firstCommand_;
-    int original_, selected_;
+    int selected_;
 };
 
 } // namespace snowdesktop

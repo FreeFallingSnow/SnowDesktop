@@ -109,12 +109,12 @@ bool ConfirmBarMenuAction(HWND owner, const wchar_t* title, const wchar_t* messa
 }
 }
 
-bool snowdesktop::BarMonitorVisibilityMenu::Queue(SettingsController& controller, HWND dialogOwner) const
+bool snowdesktop::BarMonitorVisibilityMenu::Toggle(
+    UINT command, std::vector<modern_menu::Item>& items, SettingsController* controller)
 {
-    const int edited = original_ ^ selected_;
-    if (!edited) return false;
-    const auto snapshot = controller.Snapshot();
-    if (!snapshot) return false;
+    if (!Handles(command)) return false;
+    const auto snapshot = controller ? controller->Snapshot() : nullptr;
+    if (!snapshot) return true;
     const auto& values = snapshot->values;
     const bool dock = firstCommand_ == kDockMonitorVisibilityFirst;
     const auto& bar = values.general.statusBar;
@@ -122,23 +122,24 @@ bool snowdesktop::BarMonitorVisibilityMenu::Queue(SettingsController& controller
     const int current = !enabled ? 0 : dock
         ? BarMonitorVisibility(values.dock.monitorScope, values.dock.monitorVisibility)
         : BarMonitorVisibility(bar.monitorScope, bar.monitorVisibility);
-    const int selected = (current & ~edited) | (selected_ & edited);
-    if (selected == current) return false;
     SettingsHostActions::Request request;
     using Action = SettingsHostActions::Action;
     request.action = dock ? Action::SetDockMonitorVisibility : Action::SetStatusBarMonitorVisibility;
-    request.barMonitorVisibility = selected;
-    if (dock && selected == 0)
-    {
-        if (!ConfirmBarMenuAction(dialogOwner, _LW("settings.dock.disableConfirm.title"),
-            _LW("settings.dock.disableConfirm.description"), _LW("settings.dialog.confirm"),
-            _LW("settings.dialog.cancel"))) return false;
-        request.boolValue = true;
-    }
-    const auto result = controller.InvokeHostAction(request);
+    request.barMonitorVisibility = current ^ BarMonitorRoleBit(static_cast<BarMonitorRole>(command - firstCommand_));
+    // Clearing the last checkbox explicitly turns off the Dock.
+    request.boolValue = dock && request.barMonitorVisibility == 0;
+    auto result = controller->InvokeHostAction(request);
+    if (result.Succeeded()) result = controller->FlushPending();
     if (!result.Succeeded())
-        operation_feedback::ShowMessageBox(dialogOwner, result.message.c_str(), L"SnowDesktop", MB_OK | MB_ICONERROR);
-    return result.Succeeded();
+    {
+        MessageBeep(MB_ICONWARNING);
+        return true;
+    }
+    selected_ = request.barMonitorVisibility;
+    modern_menu::VisitItems(items, [&](auto& item) {
+        if (Handles(item.command)) item.checked = IsChecked(item.command - firstCommand_);
+    });
+    return true;
 }
 
 bool DesktopApp::BarMonitorOverrideAvailable() const
@@ -530,18 +531,16 @@ void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
     snowdesktop::BarMonitorVisibilityMenu visibility(snowdesktop::kDockMonitorVisibilityFirst,
         generalSettings_.dockEnabled, dockSettings_.monitorScope, dockSettings_.monitorVisibility);
     const UINT command = ShowModernMenu(menu, screenPoint, hwnd_, true, false, nullptr,
-        [&](UINT choice, auto& items) { return visibility.Toggle(choice, items); });
+        [&](UINT choice, auto& items) { return visibility.Toggle(choice, items, settingsController_.get()); },
+        {}, {}, nullptr, {}, false, 0, 0, {}, false, nullptr, [this](auto& options) {
+            // Scope changes can remove the Dock window over which the menu opened.
+            if (controlHwnd_) options.zOrderOwner = controlHwnd_;
+        });
     DestroyMenu(menu);
     ClearMenuIcons();
     if (!merged) RestoreDesktopWindowLayer();
     if (command != kContextDockDetailedSettings)
         RestoreInteractionInputFocus();
-    if (settingsController_ && visibility.Queue(*settingsController_, hwnd_))
-    {
-        const auto result = settingsController_->FlushPending();
-        if (!result.Succeeded())
-            snowdesktop::operation_feedback::ShowMessageBox(hwnd_, result.message.c_str(), L"SnowDesktop", MB_OK | MB_ICONERROR);
-    }
     if (command == kDockAddSeparator || command == kDockRemoveSeparator)
     {
         if (!generalSettings_.dockEnabled || dragSession_.HasContext() || dragDropController_.IsTransportActive()) return;

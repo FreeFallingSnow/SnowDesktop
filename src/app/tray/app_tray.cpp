@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/menus/tray_context_menu_placement.h"
+#include "desktop_icon_visibility_menu.h"
 #include "desktop/desktop_icon_settings.h"
 #include "common/l10n.h"
 #include "common/utils.h"
@@ -17,6 +18,14 @@
 namespace
 {
 
+thread_local HWND desktopIconRefreshMenu = nullptr;
+
+struct DesktopIconRefreshMenuScope
+{
+    HWND previous = desktopIconRefreshMenu;
+    ~DesktopIconRefreshMenuScope() { desktopIconRefreshMenu = previous; }
+};
+
 bool CaptureTraySurfaceAtPoint(POINT screenPoint, RECT& surfaceRect)
 {
     HWND window = WindowFromPoint(screenPoint);
@@ -30,6 +39,11 @@ bool CaptureTraySurfaceAtPoint(POINT screenPoint, RECT& surfaceRect)
 }
 
 } // namespace
+
+bool snowdesktop::tray_context_menu::AllowsDesktopIconRefresh(HWND activeMenu) noexcept
+{
+    return activeMenu && activeMenu == desktopIconRefreshMenu;
+}
 
 /**
  * @brief 添加系统托盘图标
@@ -225,7 +239,7 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     SetMenuItemIcon(menu, kTrayExitCommand, L"");
     HWND menuOwner = controlHwnd_ ? controlHwnd_ : hwnd_;
     SetForegroundWindow(menuOwner);
-    bool visibilityChanged = false;
+    const DesktopIconRefreshMenuScope refreshMenuScope;
     const auto toggleVisibility = [&](UINT choice, auto& items) {
         const auto found = visibilityRows.find(choice);
         if (found == visibilityRows.end()) return false;
@@ -237,11 +251,12 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
             MessageBeep(MB_ICONWARNING);
             return true;
         }
-        visibilityChanged = true;
         row.visible = !visible;
         snowdesktop::modern_menu::VisitItems(items, [&](auto& item) {
             if (item.command == choice) item.label = visibilityLabel(row);
         });
+        desktopIconRefreshMenu = snowdesktop::modern_menu::ActiveRootWindow();
+        RequestShellRefresh();
         return true;
     };
     const UINT command = trayRow
@@ -255,7 +270,6 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     DestroyMenu(menu);
     ClearMenuIcons();
     RestoreDesktopWindowLayer();
-    if (visibilityChanged) ReloadItems();
 
     switch (command)
     {

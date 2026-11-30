@@ -199,6 +199,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/menus/background_menu_order.h
     src/app/menus/bar_monitor_visibility_menu.h
     src/app/menus/tray_context_menu_placement.h
+    src/app/tray/desktop_icon_visibility_menu.h
     src/app/lifecycle/app_message_dispatch.cpp
     src/shell/shell_context_menu_site.cpp
     src/shell/shell_new_menu.h
