@@ -67,20 +67,19 @@ snowdesktop::dock_genie::Rect DeformationRect(RECT rect) noexcept
 snowdesktop::dock_genie::Rect GenieDockTarget(RECT anchor, snowdesktop::dock_genie::Edge edge) noexcept
 {
     auto target = DeformationRect(anchor);
-    // Keep the mouth centered in the icon along the direction of travel.
-    // A one-pixel span keeps the strip transforms valid at full collapse.
-    if (snowdesktop::dock_genie::Vertical(edge))
-    {
-        const double center = (target.top + target.bottom) * 0.5;
-        target.top = center - 0.5;
-        target.bottom = center + 0.5;
-    }
-    else
-    {
-        const double center = (target.left + target.right) * 0.5;
-        target.left = center - 0.5;
-        target.right = center + 0.5;
-    }
+    using snowdesktop::dock_genie::Edge;
+    const bool vertical = snowdesktop::dock_genie::Vertical(edge);
+    const bool inwardIncreases = edge == Edge::Left || edge == Edge::Top;
+    double& axisStart = vertical ? target.top : target.left;
+    double& axisEnd = vertical ? target.bottom : target.right;
+
+    // Keep the narrow mouth inside the icon, shifted toward the screen interior.
+    // Usable anchors span at least two pixels, leaving room for a one-pixel mouth.
+    constexpr double inwardFraction = 0.65;
+    const double landing = std::lerp(axisStart, axisEnd,
+        inwardIncreases ? inwardFraction : 1.0 - inwardFraction);
+    axisStart = landing - 0.5;
+    axisEnd = landing + 0.5;
     return target;
 }
 
