@@ -3282,13 +3282,15 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         if (self.tray && (createdWindow || trayChanged)) self.tray->SubscribeChanges(window->hwnd);
         if (self.settings.inputMethod) SetTimer(window->hwnd, kInputMethodTimer, 200, nullptr);
         else KillTimer(window->hwnd, kInputMethodTimer);
-        if(window->monitor!=monitor.monitor)
+        const bool monitorChanged = window->monitor != monitor.monitor;
+        if (monitorChanged)
         {window->Hide();window->fullscreenState={};window->revealState.Reset();window->dockFullscreenProcess=0;
          window->surface.Reset();window->backgroundSurface.Reset();window->appearanceDirty=window->backgroundDirty=window->paintDirty=true;}
         window->monitor = monitor.monitor;
         window->tooltip.Configure(window->hwnd, composition, text, self.tooltipAppearance, self.drawTooltipBackground);
         const auto layout = self.settings.MonitorLayout(monitor.role);
-        const bool revealChanged = layout.position != window->monitorLayout.position ||
+        const bool edgeChanged = layout.position != window->monitorLayout.position;
+        const bool revealChanged = edgeChanged ||
             layout.showOnlyWhenSummoned != window->monitorLayout.showOnlyWhenSummoned ||
             layout.edgeRevealGesture != window->monitorLayout.edgeRevealGesture;
         const bool layoutChanged = layout != window->monitorLayout;
@@ -3297,6 +3299,11 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
             monitor.reserveSpace, layout.showOnlyWhenSummoned);
         const bool mergedChanged = window->mergedDockHeight != monitor.mergedDockHeight || window->reserveSpace != reserveSpace;
         const bool mergedModeChanged = (window->mergedDockHeight > 0) != (monitor.mergedDockHeight > 0);
+        const bool placeBeforeDockLayout = mergedModeChanged ||
+            (monitor.mergedDockHeight && (edgeChanged || monitorChanged));
+        // Appearance and visibility callbacks can read MergedDockArea during
+        // configuration. Clear the old placement before publishing the mode.
+        if (placeBeforeDockLayout) window->positioned = false;
         if (mergedChanged || changed || layoutChanged)
         {
             window->EndDragFeedback(); window->ClearHover(); window->interaction.CancelPointer();
@@ -3330,11 +3337,9 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         window->appearanceDirty = window->appearanceDirty || changed || mergedChanged;
         window->paintDirty = window->paintDirty || changed || mergedChanged;
         if (mergedChanged && self.dockChanged) self.dockChanged(true);
-        // The first desktop/Dock layout immediately consumes this geometry.
-        // Do not defer the first registration until Run enters its message
-        // loop: that would expose a frame using the pre-AppBar work area.
-        // Keep runtime changes coalesced through the existing placement queue.
-        if (!self.presentationEnabled && !window->positioned) window->Place();
+        // The next Dock layout needs the approved AppBar bounds in this turn.
+        // Keep continuous appearance and size changes on the placement queue.
+        if (placeBeforeDockLayout || (!self.presentationEnabled && !window->positioned)) window->Place();
         else window->QueuePlace(changed || mergedChanged);
     }
 }

@@ -1329,24 +1329,21 @@ public:
             app_.RefreshSystemTaskbarAppearance(false);
             app_.InvalidateAllWidgetSlots();
         }
-        if (dockCommitted)
+        // A combined commit rebuilds and presents Dock hosts from the
+        // new geometry in the General layout pass below.
+        if (dockCommitted && !generalCommitted)
         {
             app_.ApplyPersistentDockHostAppearance();
-            // A combined commit runs these shared effects in General below,
-            // including Dock entry restoration before the single layout pass.
-            if (!generalCommitted)
-            {
-                app_.SyncStatusBar();
-                app_.ApplyAnimationPreferences();
-                if (app_.widgetEngine_)
-                    app_.widgetEngine_->SetCalendarDisplayPreferences(app_.generalSettings_.calendarDisplay);
-                app_.ApplyFloatingDockHotkey();
-                app_.UpdateLayoutWorkArea();
-                app_.LayoutItems();
-                app_.SaveLayoutSlots();
-                app_.InvalidateDragStaticScene();
-                app_.RefreshSystemTaskbarAppearance(true);
-            }
+            app_.SyncStatusBar();
+            app_.ApplyAnimationPreferences();
+            if (app_.widgetEngine_)
+                app_.widgetEngine_->SetCalendarDisplayPreferences(app_.generalSettings_.calendarDisplay);
+            app_.ApplyFloatingDockHotkey();
+            app_.UpdateLayoutWorkArea();
+            app_.LayoutItems();
+            app_.SaveLayoutSlots();
+            app_.InvalidateDragStaticScene();
+            app_.RefreshSystemTaskbarAppearance(true);
         }
         if (HasSettingsDomain(domains, SettingsDomain::Navigation))
         {
