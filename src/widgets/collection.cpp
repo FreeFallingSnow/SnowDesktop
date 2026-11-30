@@ -23,6 +23,7 @@
 #include "widget/preview/widget_preview_scene.h"
 #include "layout/item_render_layer_rules.h"
 #include "layout/collection_titleless_rules.h"
+#include "ui/render/d2d_drawing.h"
 #include "widget/runtime/widget_item_layout.h"
 #include "storage_title_bar_layout.h"
 #include "single_cell_widget_rules.h"
@@ -632,6 +633,7 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
             for (size_t j = 0; j < icons.size(); ++j)
             {
                 RECT tile = GetCollectionCompactSlotRect(this, j, mosaicRect, 0);
+                if (IsRectEmptyRect(tile)) continue;
 
                 if (const auto* gap = gaps[j])
                 {
@@ -648,7 +650,13 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
                 else if (const auto* item = icons[j])
                 {
                     if (privacyActive)
+                    {
+                        // Keep each privacy thumbnail inside its tile in the recorded scene.
+                        context->PushAxisAlignedClip(
+                            snowdesktop::ToD2DRect(tile), D2D1_ANTIALIAS_MODE_ALIASED);
                         DrawPrivacyPlaceholder(context, tile, item->name, false, false);
+                        context->PopAxisAlignedClip();
+                    }
                     else
                         DrawThumbnail(context, *item, tile, item->selected);
                 }
