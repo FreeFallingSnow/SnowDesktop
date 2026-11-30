@@ -61,6 +61,7 @@
 | [CF-035](#cf-035-共同-run-的验收入口未提示按批次绑定) | P2 | 共同 Run 的参与者无法直接从 Run 入口绑定验收 | 已解析成员检查点或提示原批次 |
 | [CF-036](#cf-036-codex-跨对话等待返回通用错误) | P2 | 统筹对话无法通过 Codex 应用等待多个已登记对话 | 当前即时复测成功；原间歇错误根因未定 |
 | [CF-037](#cf-037-旧需求修订随续修继承后阻塞冻结) | P1 | 续修继承其他成员过期的需求修订，冻结错误缺少成员信息 | 原批次已恢复，诊断改进待处理 |
+| [CF-038](#cf-038-同批其他测试失败阻止登记实机反馈) | P2 | 本任务的构建、定向测试与实机均有证据，其他成员的测试失败使验收入口无法记录 | 已用独立 `verify` 归档，验收入口待调整 |
 
 ### 2026-11-21 处理与证据
 
@@ -638,3 +639,9 @@
 
 - **实测（2026-11-30）**：Task `multi-tray-panels` 首轮 Run `8386033695ca423fb42fac8c09f8f672` 编译失败后进入续修批次 `68e91bbf67e84181a47c67cd73ddd4c3`。编辑修订 2 的 `ready-and-wait` 通过成员检查，冻结返回 `Requirements changed after planning; reopen and update the declared plan before execution.`。`status -FullResult` 显示本任务计划和当前需求均为 1，继承成员 `dock-monitor-edge-animation` 的 `repair-carried` 计划为 0，当前需求为 1。
 - **处理与下一步**：错误缺少成员和修订信息，需额外查询才能识别责任方，交接记于 `df7e1478f89c4cf3acce288137e67e56`。责任成员重报修订 1 后，同一续修批次生成 Run `665a9293f0c249f8a54cc70e1acedeaf` 并通过。应在继承或冻结时列出受影响成员、计划和当前版本，保留原计划义务。
+
+### CF-038 同批其他测试失败阻止登记实机反馈
+
+- **证据（2026-12-01）**。`popup-occlusion-followup` 在批次 `5ebfe21922dc475c999ac3edc53242c0` 修订 3 的 Run `e100bff6b85f49288ddd383c8ab89e6e` 完成标准 Release、激活及本任务三项定向测试。`monitor-scope-checkboxes` 的 `localization_contract` 失败。用户回复「没问题了」，本地 `SnowDesktop.exe` 的 SHA-256 与该 Run 的激活回执一致。
+- **源码与影响**。`Start-TaskAcceptance` 要求批次整体 `outcome=passed`，`Get-RunAcceptanceArtifact` 同样要求 Run 通过。本次由后继 Task `task-4b3aef2ccb8e48408ed7631663b85c9f` 用 `verify` 提交和 `.codex-probes/popup-occlusion-followup/manual-acceptance.json` 保存观察并绑定原候选，复用原构建及定向结果。
+- **下一步**。评估已有稳定产物且成员计划通过时，能否独立登记该成员的人工观察。保留整批失败、逐项证据及发布门禁。
