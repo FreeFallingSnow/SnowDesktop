@@ -728,12 +728,16 @@ void DrawQuickLayeredGlyph(HDC dc, MenuQuickIcon icon,
         // north-east arrow uses the system accent color.
         drawAccent(48, 0, 100, 56);
         return;
+    case MenuQuickIcon::FontGlyph:
+        // The clipboard outline stays neutral beside the accented arrow badge.
+        if (glyph && std::wstring_view(glyph) == menu_fluent_glyphs::kPasteAsFile)
+            drawAccent(50, 48, 100, 100);
+        return;
     case MenuQuickIcon::Paste:
     case MenuQuickIcon::Refresh:
     case MenuQuickIcon::Delete:
     case MenuQuickIcon::Edit:
     case MenuQuickIcon::Settings:
-    case MenuQuickIcon::FontGlyph:
     default:
         return;
     }

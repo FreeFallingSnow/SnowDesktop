@@ -114,11 +114,11 @@ inline int QuickOrder(UINT command)
     switch (command)
     {
     case kContextPasteCommand: return 0;
+    case kContextPasteAsFileCommand: return 5;
     case kContextRefreshCommand: return 10;
     case kContextWidgetEdit: return 20;
     case kContextWidgetRename: return 30;
     case kContextWidgetDelete: return 40;
-    case kContextPasteAsFileCommand: return 60;
     default: return 50;
     }
 }

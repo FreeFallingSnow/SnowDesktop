@@ -1660,10 +1660,10 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         HasPasteableFileClipboardData(&canPasteContentAsFile)
             ? MF_STRING : MF_STRING | MF_GRAYED,
         kContextPasteCommand, _LW("app.menu.paste"));
-    AppendMenuW(menu, MF_STRING, kContextRefreshCommand, _LW("app.menu.refresh"));
-    AppendFileHistoryMenu(menu);
     AppendMenuW(menu, canPasteContentAsFile ? MF_STRING : MF_STRING | MF_GRAYED,
         kContextPasteAsFileCommand, _LW("app.menu.paste_as_file"));
+    AppendMenuW(menu, MF_STRING, kContextRefreshCommand, _LW("app.menu.refresh"));
+    AppendFileHistoryMenu(menu);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kContextMoreCommand, _LW("app.menu.more_options"));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -2123,10 +2123,20 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
             BuildAddWidgetMenuItems(allLuaWidgets, luaWidgets,
                 luaPage, luaSearch, luaFilter, workshopAvailable));
     };
-    snowdesktop::NativeTooltip historyTooltip;
-    historyTooltip.SetMenuFeedback(true);
-    auto previewWidgetMenuItem = [&](const snowdesktop::modern_menu::HoverInfo& hover) {
-        if (hover.command == kFileUndoCommand || hover.command == kFileRedoCommand)
+    snowdesktop::NativeTooltip actionTooltip;
+    actionTooltip.SetMenuFeedback(true);
+    auto showActionTooltip = [&](const char* key, std::wstring body, RECT anchor) {
+        actionTooltip.Configure(snowdesktop::modern_menu::ActiveRootWindow(), dcompDevice_.Get(),
+            dwriteFactory_.Get(), snowdesktop::NativeTooltipAppearance());
+        actionTooltip.SetTarget(key, std::move(body), anchor, snowdesktop::NativeTooltipPlacement::Below);
+    };
+    auto onMenuHover = [&](const snowdesktop::modern_menu::HoverInfo& hover) {
+        if (hover.command == kContextPasteAsFileCommand)
+        {
+            showActionTooltip("clipboard.paste_as_file", _LW("app.menu.paste_as_file_hint"),
+                hover.itemScreenRect);
+        }
+        else if (hover.command == kFileUndoCommand || hover.command == kFileRedoCommand)
         {
             const bool redo = hover.command == kFileRedoCommand;
             const auto description = shellFileOperationWorker_.DescribeHistory(redo);
@@ -2155,14 +2165,12 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
                     body = redo ? _LFW("app.fileHistory.redoDelete", paths) :
                         _LFW("app.fileHistory.undoDelete", paths);
                 }
-                historyTooltip.Configure(snowdesktop::modern_menu::ActiveRootWindow(), dcompDevice_.Get(),
-                    dwriteFactory_.Get(), snowdesktop::NativeTooltipAppearance());
-                historyTooltip.SetTarget(redo ? "file_history.redo" : "file_history.undo", std::move(body),
-                    hover.itemScreenRect, snowdesktop::NativeTooltipPlacement::Below);
+                showActionTooltip(redo ? "file_history.redo" : "file_history.undo",
+                    std::move(body), hover.itemScreenRect);
             }
-            else historyTooltip.Hide();
+            else actionTooltip.Hide();
         }
-        else historyTooltip.Hide();
+        else actionTooltip.Hide();
         if (!wallpaperPrefetchStarted &&
             IsAddWidgetMenuCommand(hover.command))
         {
@@ -2257,15 +2265,15 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     snowdesktop::background_menu_order::Mark(menu);
     UINT command = ShowModernMenu(menu, screenPoint, hwnd_,
         false, false, nullptr, changeDisplaySetting,
-        previewWidgetMenuItem, searchLuaWidgets, &shellRequest,
+        onMenuHover, searchLuaWidgets, &shellRequest,
         [&]() {
             const HWND window = preview.window.Handle();
-            return IsWindowVisible(window) || !historyTooltip.Visible()
-                ? window : historyTooltip.Window();
+            return IsWindowVisible(window) || !actionTooltip.Visible()
+                ? window : actionTooltip.Window();
         }, false,
         kContextPageRename, kContextPageRenameCancel,
         prepareWidgetSubmenu);
-    historyTooltip.Close();
+    actionTooltip.Close();
     preview.window.Close();
 
     if (sortMenu) DestroyMenu(sortMenu);
