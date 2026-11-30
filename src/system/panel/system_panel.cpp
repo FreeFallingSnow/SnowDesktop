@@ -55,6 +55,12 @@ struct DeleteRegion
 };
 using OwnedRegion = std::unique_ptr<std::remove_pointer_t<HRGN>, DeleteRegion>;
 
+RECT TrayPanelGap(const RECT& upper, const RECT& lower)
+{
+    return {(std::max)(upper.left, lower.left), upper.bottom,
+        (std::min)(upper.right, lower.right), lower.top};
+}
+
 bool ApplyWindowFence(HWND window, OwnedRegion region, HRGN viewport)
 {
     if (!region || !viewport || CombineRgn(region.get(), region.get(), viewport, RGN_AND) == ERROR ||
@@ -210,6 +216,11 @@ struct SystemPanel::Impl
         RECT client{};GetClientRect(window,&client);if(!PtInRect(&client,point))return false;
         const D2D1_POINT_2F local{static_cast<float>(point.x),static_cast<float>(point.y)};
         const float offset=SlideOffset();
+        if (current->action == StatusBarAction::Tray &&
+            std::adjacent_find(cards.begin(), cards.end(), [&](const RECT& upper, const RECT& lower) {
+                return popup_round_geometry::Contains(
+                    popup_round_geometry::Resolve(TrayPanelGap(upper, lower), 0.f, offset), local);
+            }) != cards.end()) return true;
         return std::any_of(cards.begin(),cards.end(),[&](const auto& card){
             return popup_round_geometry::Contains(popup_round_geometry::Resolve(card,current->appearance.cornerRadius*scale,offset),local);
         });
@@ -607,6 +618,19 @@ struct SystemPanel::Impl
             OwnedRegion part(popup_round_geometry::CreateWindowFence(card,
                 current->appearance.cornerRadius * scale, y, static_cast<float>(flat_glass_rim::kPanelOverdraw)));
             if (!part || CombineRgn(result.get(), result.get(), part.get(), RGN_OR) == ERROR) return {};
+        }
+        if (current->action == StatusBarAction::Tray)
+        {
+            // Windows must route the gap to this HWND before client hit-testing can consume it.
+            for (std::size_t i = 1; i < cards.size(); ++i)
+            {
+                const auto gap = TrayPanelGap(cards[i - 1], cards[i]);
+                if (IsRectEmpty(&gap)) continue;
+                const OwnedRegion part(CreateRectRgn(gap.left,
+                    static_cast<int>(std::floor(static_cast<float>(gap.top) + y)), gap.right,
+                    static_cast<int>(std::ceil(static_cast<float>(gap.bottom) + y))));
+                if (!part || CombineRgn(result.get(), result.get(), part.get(), RGN_OR) == ERROR) return {};
+            }
         }
         return result;
     }
@@ -1055,9 +1079,9 @@ struct SystemPanel::Impl
             transition.Cancel(); afterClose = {}; Animate(false);
             return;
         }
-        const bool changed = command == 3 ? active->RemoveTrayPanel(panelId) :
+        const bool panelUpdated = command == 3 ? active->RemoveTrayPanel(panelId) :
             (command == 1 || command == 2) && active->SetTrayPanelHorizontal(panelId, command == 2);
-        if (changed && life->alive && model == active && Arrange())
+        if (panelUpdated && life->alive && model == active && Arrange())
             Paint();
     }
     void TrayMiddleMouse(UINT message,POINT point)
