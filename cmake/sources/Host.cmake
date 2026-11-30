@@ -130,6 +130,8 @@ set(SNOWDESKTOP_SOURCES
     src/drag_drop/drop_image_data.cpp
     src/drag_drop/drop_image_data.h
     src/drag_drop/drop_text_rules.cpp
+    src/drag_drop/clipboard_text_file.cpp
+    src/platform/image_ocr.cpp
     src/drag_drop/drop_text_rules.h
     src/app/drag_drop/app_drop_data_extraction.cpp
     src/drag_drop/external_drop_content.cpp

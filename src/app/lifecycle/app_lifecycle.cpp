@@ -55,6 +55,7 @@ DesktopApp::DesktopApp()
 
 DesktopApp::~DesktopApp()
 {
+    clipboardOcrLifetime_.reset();
     snowdesktop::touch_simulation::Stop();
     snowdesktop::StopWinKeyStartTap();
     UnregisterScreenTimeNotifications();

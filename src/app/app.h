@@ -109,7 +109,10 @@ namespace snowdesktop::component_preview { struct Model; struct ApplySettings; s
 namespace snowdesktop::native_component_preview { struct Request; struct Result; }
 namespace snowdesktop::control_settings { struct NativeWidgetSettingsState; struct NativeWidgetSettingsPatch; }
 namespace snowdesktop::dock_drop_model { struct Services; }
-namespace snowdesktop::external_drop_content { struct ApplicationSource; enum class ClipboardContentFile; }
+namespace snowdesktop::external_drop_content { struct ApplicationSource; struct ClipboardContentFormats; }
+namespace snowdesktop::clipboard_text_file { enum class Format; }
+namespace snowdesktop::clipboard_menu_actions { struct SaveAction; }
+namespace winrt { struct fire_and_forget; }
 namespace snowdesktop::dock_desktop_return { struct Services; struct Landing; }
 namespace snowdesktop::large_icon_renderer { struct CardResources; }
 namespace snowdesktop::widget_runtime { struct PackageImageSource; class WidgetSystemDataProvider; }
@@ -1694,7 +1697,7 @@ private:
     bool PasteClipboardToDesktop();
     /** @brief 查询普通文件粘贴，以及可选的内容另存为文件。 */
     bool HasPasteableFileClipboardData(
-        snowdesktop::external_drop_content::ClipboardContentFile* contentFile = nullptr) const;
+        snowdesktop::external_drop_content::ClipboardContentFormats* contentFormats = nullptr) const;
     /** @brief 根据方向键在桌面网格上进行 2D 空间导航。 @param arrowKey 方向键的虚拟键码 */
     void NavigateDesktopGrid(WPARAM arrowKey);
     bool ClearDesktopSurfaceKeyboardFocus();
@@ -4534,7 +4537,9 @@ private:
         bool volumeDefault = false;
         std::optional<snowdesktop::widget_runtime::WidgetFileDropTarget> fileDropTarget;
     };
-    void PasteClipboardContentAsFile(const ExternalSlotDestination& destination);
+    winrt::fire_and_forget PasteClipboardContentAsFile(ExternalSlotDestination destination,
+        snowdesktop::clipboard_menu_actions::SaveAction action);
+    std::shared_ptr<int> clipboardOcrLifetime_ = std::make_shared<int>(0);
     std::optional<ExternalSlotDestination> CaptureWidgetPasteDestination(
         const DesktopWidget& widget, bool folderPopup = false) const;
     bool HandleClipboardMenuCommand(UINT command, const ExternalSlotDestination& destination);
@@ -4752,6 +4757,8 @@ private:
         bool* allEntriesMaterialized);
     static std::vector<std::wstring> TryExtractTextFromDataObject(
         const DropReferenceSnapshot& snapshot);
+    static std::vector<std::wstring> StageClipboardTextFile(std::wstring_view text,
+        std::string_view html, snowdesktop::clipboard_text_file::Format format);
     static std::wstring ExtractDropUrl(
         const DropReferenceSnapshot& snapshot);
     static std::vector<std::wstring> ExtractDropUrls(

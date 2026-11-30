@@ -33,6 +33,12 @@ snowdesktop_add_runtime_module(SnowDesktopUtf8
     SOURCES src/common/utf8.cpp)
 snowdesktop_add_runtime_module(SnowDesktopJson
     SOURCES src/common/json_value.cpp)
+snowdesktop_add_runtime_module(SnowDesktopClipboardText
+    SOURCES src/drag_drop/clipboard_text_file.cpp
+        third_party/html2md/src/html2md.cpp
+        third_party/html2md/src/table.cpp
+    LINK_LIBRARIES SnowDesktopJson)
+target_include_directories(SnowDesktopClipboardText PRIVATE "${CMAKE_SOURCE_DIR}/third_party/html2md/include")
 snowdesktop_add_runtime_module(SnowDesktopWidgetPermissions
     SOURCES src/widget/permissions/widget_permission_broker.cpp
         src/widget/permissions/widget_permission_state.cpp

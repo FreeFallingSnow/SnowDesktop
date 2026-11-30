@@ -4,9 +4,11 @@
 #include "diagnostics/diagnostic_log.h"
 #include "drag_drop/external_drop_content.h"
 #include "layout/floating_popup_rules.h"
+#include "platform/image_ocr.h"
 #include "app/dock/persistent_dock_host.h"
 #include "sort_menu.h"
 #include "background_menu_order.h"
+#include "clipboard_menu_actions.h"
 #include "tray_context_menu_placement.h"
 #include "desktop/desktop_input_activation.h"
 #include "shell/shell_extension_menu_presentation.h"
@@ -544,18 +546,42 @@ std::vector<snowdesktop::modern_menu::Item> DesktopApp::BuildModernMenuItems(HME
 
 void DesktopApp::AppendClipboardMenuActions(HMENU menu)
 {
-    using snowdesktop::external_drop_content::ClipboardContentFile;
+    namespace actions = snowdesktop::clipboard_menu_actions;
+    snowdesktop::external_drop_content::ClipboardContentFormats content;
     using snowdesktop::menu_icon::BuiltinIcon;
-    auto content = ClipboardContentFile::None;
     if (HasPasteableFileClipboardData(&content))
     {
         AppendMenuW(menu, MF_STRING, kContextPasteCommand, _LW("app.menu.paste"));
         SetMenuItemIcon(menu, kContextPasteCommand, L"\uF2D5", MenuIconFont::FluentRegular, BuiltinIcon::Paste);
         SetMenuItemQuickAction(menu, kContextPasteCommand);
     }
-    else if (content != ClipboardContentFile::None)
+    if (content.image || content.text || content.html)
     {
-        AppendMenuW(menu, MF_STRING, kContextPasteAsFileCommand, _LW("app.menu.paste_as_file"));
+        const HMENU formats = CreatePopupMenu();
+        if (!formats) return;
+        for (const auto& action : actions::kSaveActions)
+        {
+            if (!actions::AcceptsContent(action, content) ||
+                (action.recognizeImage && !snowdesktop::image_ocr::IsAvailable())) continue;
+            const auto label = action.recognizeImage
+                ? std::wstring(_LW("app.menu.recognize_clipboard_image"))
+                : _LFW("app.menu.save_clipboard_format", std::wstring(action.Extension()));
+            if (AppendMenuW(formats, MF_STRING, action.command, label.c_str()))
+                SetMenuItemIcon(formats, action.command, action.glyph, MenuIconFont::FluentRegular);
+        }
+        auto label = std::wstring(_LW("app.menu.paste_as_file"));
+        MENUITEMINFOW item{sizeof(item)};
+        item.fMask = MIIM_ID | MIIM_SUBMENU | MIIM_STRING;
+        item.wID = kContextPasteAsFileCommand;
+        item.hSubMenu = formats;
+        item.dwTypeData = label.data();
+        const int position = GetMenuItemCount(menu);
+        if (GetMenuItemCount(formats) <= 0 || position < 0 ||
+            !InsertMenuItemW(menu, static_cast<UINT>(position), TRUE, &item))
+        {
+            DestroyMenu(formats);
+            return;
+        }
         SetMenuItemIcon(menu, kContextPasteAsFileCommand, snowdesktop::menu_fluent_glyphs::kPasteAsFile,
             MenuIconFont::FluentRegular, BuiltinIcon::PasteContent);
         SetMenuItemQuickAction(menu, kContextPasteAsFileCommand);
@@ -816,19 +842,26 @@ UINT DesktopApp::ShowModernMenu(
         clipboardTooltip->SetMenuFeedback(true);
         options.onHover = [this, &tooltip = *clipboardTooltip, hover = std::move(options.onHover)](
             const snowdesktop::modern_menu::HoverInfo& hit) {
-            using snowdesktop::external_drop_content::ClipboardContentFile;
-            auto content = ClipboardContentFile::None;
-            if (hit.command == kContextPasteAsFileCommand)
-                HasPasteableFileClipboardData(&content);
-            if (content == ClipboardContentFile::None)
+            namespace actions = snowdesktop::clipboard_menu_actions;
+            const auto* action = actions::Find(hit.command);
+            snowdesktop::external_drop_content::ClipboardContentFormats content;
+            if (action) HasPasteableFileClipboardData(&content);
+            if (!action || !actions::AcceptsContent(*action, content))
                 tooltip.Hide();
             else
             {
-                const wchar_t* hint = content == ClipboardContentFile::Image
-                    ? _LW("app.menu.paste_image_as_file_hint") : _LW("app.menu.paste_text_as_file_hint");
+                std::wstring hint;
+                if (action->recognizeImage)
+                    hint = _LW("app.menu.recognize_clipboard_image_hint");
+                else if (!action->textFormat)
+                    hint = _LW("app.menu.paste_image_as_file_hint");
+                else if (content.html && snowdesktop::clipboard_text_file::SupportsRichText(*action->textFormat))
+                    hint = _LFW("app.menu.paste_rich_text_as_file_hint", std::wstring(action->Extension()));
+                else
+                    hint = _LFW("app.menu.paste_text_as_file_hint", std::wstring(action->Extension()));
                 tooltip.Configure(snowdesktop::modern_menu::ActiveRootWindow(), dcompDevice_.Get(),
                     dwriteFactory_.Get(), snowdesktop::NativeTooltipAppearance());
-                tooltip.SetTarget("clipboard.paste_as_file", hint, hit.itemScreenRect,
+                tooltip.SetTarget("clipboard.paste_as_file." + std::to_string(action->command), std::move(hint), hit.itemScreenRect,
                     snowdesktop::NativeTooltipPlacement::Below);
             }
             if (hover) hover(hit);

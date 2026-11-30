@@ -1550,10 +1550,6 @@ void DesktopApp::ShowWidgetContextMenu(
         InvalidateRect(hwnd_, nullptr, TRUE);
         break;
     }
-    case kContextPasteCommand:
-    case kContextPasteAsFileCommand:
-        if (clipboardTarget) HandleClipboardMenuCommand(command, *clipboardTarget);
-        break;
     case kContextNewMenu:
         if (!newItemDirectory.empty())
         {
@@ -1630,6 +1626,7 @@ void DesktopApp::ShowWidgetContextMenu(
         (void)applyNativeSettings(snowdesktop::control::Object({{"scrollContainerMode", snowdesktop::control::Boolean(!widgets_[widgetIndex].scrollContainerMode)}}));
         break;
     default:
+        if (clipboardTarget) HandleClipboardMenuCommand(command, *clipboardTarget);
         break;
     }
     RestoreDesktopWindowLayer();

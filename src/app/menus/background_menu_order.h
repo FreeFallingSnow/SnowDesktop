@@ -54,7 +54,8 @@ inline Position Resolve(const modern_menu::Item& item)
     // Ordinary parent IDs can originate from opaque HMENU values. Only the
     // explicitly identified New cascade owns a host command in this branch.
     const bool hostCommand = item.children.empty() ||
-        (item.command == kContextNewMenu && item.builtinIcon == menu_icon::BuiltinIcon::NewItem);
+        (item.command == kContextNewMenu && item.builtinIcon == menu_icon::BuiltinIcon::NewItem) ||
+        (item.command == kContextPasteAsFileCommand && item.builtinIcon == menu_icon::BuiltinIcon::PasteContent);
     switch (hostCommand ? item.command : 0)
     {
     case kContextWidgetOpenFolder: return {Group::Actions, 0};

@@ -1328,15 +1328,12 @@ ShowDockFolderPopupContextMenu(
             screenPoint);
         RequestShellRefresh();
         break;
-    case kContextPasteCommand:
-    case kContextPasteAsFileCommand:
-        if (clipboardTarget) HandleClipboardMenuCommand(command, *clipboardTarget);
-        break;
     case kContextNewMenu:
         ShowNewMenuAndInvoke(screenPoint, newItemDirectory, false, newItemTarget);
         RequestFolderRefresh({newItemDirectory});
         break;
     default:
+        if (clipboardTarget) HandleClipboardMenuCommand(command, *clipboardTarget);
         break;
     }
     RestoreDesktopWindowLayer();

@@ -56,9 +56,15 @@ enum class ClipboardFileSource { None, FilePaths, ShellObjects };
 // Shell keeps ownership of namespace IDs and virtual-file folder hierarchies.
 ClipboardFileSource ProbeClipboardFileSource(IDataObject* source);
 
-enum class ClipboardContentFile { None, Image, Text };
-// Identify the preferred content format without rendering the clipboard data.
-ClipboardContentFile ProbeClipboardContentFile(IDataObject* source);
+struct ClipboardContentFormats
+{
+    bool image = false;
+    bool text = false;
+    bool html = false;
+};
+// Identify available content formats without rendering the clipboard data.
+ClipboardContentFormats ProbeClipboardContentFormats(IDataObject* source);
+std::string ReadClipboardHtmlFragment(IDataObject* source);
 // Resolved only after Drop: real Shell files retain their provider instead of
 // being read through the bounded browser/private-stream content decoder.
 struct ShellFileSource

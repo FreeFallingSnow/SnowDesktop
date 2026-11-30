@@ -1,5 +1,7 @@
 #include "external_drop_content.h"
 #include "drop_image_data.h"
+#include "common/utf8.h"
+#include "platform/clipboard_html.h"
 
 #include <shellapi.h>
 #include <shlobj.h>
@@ -8,6 +10,7 @@
 #include <cstring>
 #include <iterator>
 #include <memory>
+#include <string_view>
 #include <type_traits>
 
 namespace snowdesktop::external_drop_content
@@ -15,6 +18,12 @@ namespace snowdesktop::external_drop_content
 namespace
 {
 using ShellId = std::unique_ptr<std::remove_pointer_t<PIDLIST_ABSOLUTE>, decltype(&ILFree)>;
+
+CLIPFORMAT ClipboardHtmlFormat()
+{
+    static const auto format = static_cast<CLIPFORMAT>(RegisterClipboardFormatW(L"HTML Format"));
+    return format;
+}
 
 template<typename Visitor>
 bool VisitSelectionIds(IDataObject* source, UINT maximum, const Visitor& visit)
@@ -156,12 +165,39 @@ ClipboardFileSource ProbeClipboardFileSource(IDataObject* source)
     return ClipboardFileSource::None;
 }
 
-ClipboardContentFile ProbeClipboardContentFile(IDataObject* source)
+ClipboardContentFormats ProbeClipboardContentFormats(IDataObject* source)
 {
-    if (!source) return ClipboardContentFile::None;
-    if (drop_image_data::OffersImageData(source)) return ClipboardContentFile::Image;
+    if (!source) return {};
     FORMATETC text{CF_UNICODETEXT, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
-    return source->QueryGetData(&text) == S_OK ? ClipboardContentFile::Text : ClipboardContentFile::None;
+    FORMATETC html{ClipboardHtmlFormat(), nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    return {drop_image_data::OffersImageData(source), source->QueryGetData(&text) == S_OK,
+        html.cfFormat != 0 && source->QueryGetData(&html) == S_OK};
+}
+
+std::string ReadClipboardHtmlFragment(IDataObject* source)
+{
+    FORMATETC format{ClipboardHtmlFormat(), nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    struct ClipboardMedium
+    {
+        STGMEDIUM value{};
+        ~ClipboardMedium() { if (value.tymed != TYMED_NULL) ReleaseStgMedium(&value); }
+    } medium;
+    if (!source || !format.cfFormat || FAILED(source->GetData(&format, &medium.value)) ||
+        medium.value.tymed != TYMED_HGLOBAL || !medium.value.hGlobal) return {};
+    const auto size = GlobalSize(medium.value.hGlobal);
+    constexpr SIZE_T maximumBytes = 16ull * 1024ull * 1024ull;
+    if (size == 0 || size > maximumBytes) return {};
+    const auto* bytes = static_cast<const char*>(GlobalLock(medium.value.hGlobal));
+    if (!bytes) return {};
+    struct UnlockOnExit
+    {
+        HGLOBAL handle;
+        ~UnlockOnExit() { GlobalUnlock(handle); }
+    } unlock{medium.value.hGlobal};
+    std::string_view data(bytes, size);
+    data = data.substr(0, data.find('\0'));
+    const auto fragment = clipboard_html::ExtractFragment(data);
+    return fragment && utf8::IsValid(*fragment) ? std::string(*fragment) : std::string{};
 }
 
 std::optional<ShellFileSource> ReadShellFileSource(IDataObject* source, bool allowIdListOnly)

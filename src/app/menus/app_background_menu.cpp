@@ -2354,15 +2354,6 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         case kContextPasteCommand:
             PasteClipboardToDesktop();
             break;
-        case kContextPasteAsFileCommand:
-        {
-            ExternalSlotDestination destination;
-            destination.preview.targetKind = DropTargetKind::Desktop;
-            destination.preview.anchorCell = newItemTarget.cell;
-            destination.preview.action = DropAction::Copy;
-            PasteClipboardContentAsFile(destination);
-            break;
-        }
         case kContextMoreCommand:
             needsDesktopFocus = false;
             ShowDesktopBackgroundContextMenu(screenPoint);
@@ -2393,7 +2384,15 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
             if (CapturePageLayoutSnapshot().revision == pageSnapshot.revision)
                 ConfirmPageRemoval(clickedPageId, screenPoint);
             break;
-        default: break;
+        default:
+        {
+            ExternalSlotDestination destination;
+            destination.preview.targetKind = DropTargetKind::Desktop;
+            destination.preview.anchorCell = newItemTarget.cell;
+            destination.preview.action = DropAction::Copy;
+            HandleClipboardMenuCommand(command, destination);
+            break;
+        }
         }
     }
     RestoreDesktopWindowLayer();

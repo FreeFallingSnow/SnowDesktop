@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "common/l10n.h"
 #include "drag_drop/external_drop_content.h"
+#include "drag_drop/clipboard_text_file.h"
 #include "drag_drop/drop_staging.h"
 #include "drag_drop/drop_data_url.h"
 #include "drag_drop/drop_image_data.h"
@@ -304,7 +305,7 @@ std::wstring WriteUniqueDropContentFile(
     return {};
 }
 
-std::vector<std::byte> EncodeUtf8WithBom(std::wstring_view text)
+std::string EncodeUtf8(std::wstring_view text)
 {
     if (text.empty() || text.size() >
             static_cast<std::size_t>(std::numeric_limits<int>::max()))
@@ -317,14 +318,10 @@ std::vector<std::byte> EncodeUtf8WithBom(std::wstring_view text)
     if (encodedLength <= 0)
         return {};
 
-    std::vector<std::byte> bytes(
-        static_cast<std::size_t>(encodedLength) + 3);
-    bytes[0] = std::byte{0xef};
-    bytes[1] = std::byte{0xbb};
-    bytes[2] = std::byte{0xbf};
+    std::string bytes(static_cast<std::size_t>(encodedLength), '\0');
     if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
             text.data(), sourceLength,
-            reinterpret_cast<char*>(bytes.data() + 3),
+            bytes.data(),
             encodedLength, nullptr, nullptr) != encodedLength)
         return {};
     return bytes;
@@ -623,20 +620,20 @@ std::vector<std::wstring> DesktopApp::TryExtractImageFromDataObject(
 std::vector<std::wstring> DesktopApp::TryExtractTextFromDataObject(
     const DropReferenceSnapshot& snapshot)
 {
-    std::vector<std::wstring> paths;
-
     using snowdesktop::drop_text_rules::Kind;
-    const auto& advertisedReference = snapshot.reference;
-    if (advertisedReference.kind != Kind::PlainText)
-        return paths;
-
     const auto& unicodeText = snapshot.candidates.back();
-    if (unicodeText.kind != Kind::PlainText)
-        return paths;
-    const std::wstring& text = unicodeText.value;
+    if (snapshot.reference.kind != Kind::PlainText || unicodeText.kind != Kind::PlainText) return {};
+    return StageClipboardTextFile(unicodeText.value, {}, snowdesktop::clipboard_text_file::Format::Text);
+}
+
+std::vector<std::wstring> DesktopApp::StageClipboardTextFile(std::wstring_view text,
+    std::string_view html, snowdesktop::clipboard_text_file::Format format)
+{
+    const auto encodedText = snowdesktop::clipboard_text_file::Serialize(format, EncodeUtf8(text), html);
+    if (encodedText.empty()) return {};
 
     const size_t prefix = std::min<size_t>(30, text.find_first_of(L"\r\n"));
-    std::wstring firstLine = text.substr(0, snowdesktop::text_input::SnapBoundary(text, prefix));
+    std::wstring firstLine(text.substr(0, snowdesktop::text_input::SnapBoundary(text, prefix)));
 
     for (auto& ch : firstLine)
         if (ch == L'\\' || ch == L'/' || ch == L':' || ch == L'*' || ch == L'?' || ch == L'"' || ch == L'<' || ch == L'>' || ch == L'|')
@@ -650,16 +647,11 @@ std::vector<std::wstring> DesktopApp::TryExtractTextFromDataObject(
     swprintf_s(timePart, L"_%04d%02d%02d_%02d%02d%02d",
         st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
 
-    std::wstring name = baseName + timePart + L".txt";
-    const auto encodedText = EncodeUtf8WithBom(text);
-    if (encodedText.empty()) return paths;
-    const std::wstring textPath = WriteUniqueDropContentFile(
-        std::move(name), L"snow_text.txt", encodedText.data(),
-        encodedText.size());
-    if (!textPath.empty())
-        paths.push_back(textPath);
-
-    return paths;
+    const auto extension = snowdesktop::clipboard_text_file::Extension(format);
+    auto name = (baseName + timePart).append(extension);
+    const auto fallback = std::wstring(L"snow_text").append(extension);
+    auto path = WriteUniqueDropContentFile(std::move(name), fallback, encodedText.data(), encodedText.size());
+    return path.empty() ? std::vector<std::wstring>{} : std::vector<std::wstring>{std::move(path)};
 }
 
 /**

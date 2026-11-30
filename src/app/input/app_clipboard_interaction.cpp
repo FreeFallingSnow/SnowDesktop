@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/menus/clipboard_menu_actions.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
 #include "common/utils.h"
@@ -10,6 +11,7 @@
 #include "drag_drop/clipboard_file_operation.h"
 #include "drag_drop/file_backed_drop_request.h"
 #include "drag_drop/pending_drop_completion.h"
+#include "platform/image_ocr.h"
 
 #include <atomic>
 #include <chrono>
@@ -18,17 +20,16 @@
 // Desktop and folder-entry clipboard, delete and paste operations.
 
 bool DesktopApp::HasPasteableFileClipboardData(
-    snowdesktop::external_drop_content::ClipboardContentFile* contentFile) const
+    snowdesktop::external_drop_content::ClipboardContentFormats* contentFormats) const
 {
     namespace content = snowdesktop::external_drop_content;
-    if (contentFile)
-        *contentFile = content::ClipboardContentFile::None;
+    if (contentFormats) *contentFormats = {};
     ComPtr<IDataObject> clipboard;
     if (FAILED(OleGetClipboard(&clipboard)) || !clipboard)
         return false;
     const bool hasFiles = content::ProbeClipboardFileSource(clipboard.Get()) != content::ClipboardFileSource::None;
-    if (contentFile && !hasFiles)
-        *contentFile = content::ProbeClipboardContentFile(clipboard.Get());
+    if (contentFormats)
+        *contentFormats = content::ProbeClipboardContentFormats(clipboard.Get());
     return hasFiles;
 }
 
@@ -716,9 +717,9 @@ DesktopApp::CaptureWidgetPasteDestination(const DesktopWidget& widget, bool fold
 
 bool DesktopApp::HandleClipboardMenuCommand(UINT command, const ExternalSlotDestination& destination)
 {
-    if (command == kContextPasteAsFileCommand)
+    if (const auto* action = snowdesktop::clipboard_menu_actions::Find(command))
     {
-        PasteClipboardContentAsFile(destination);
+        PasteClipboardContentAsFile(destination, *action);
         return true;
     }
     if (command != kContextPasteCommand) return false;
@@ -743,41 +744,62 @@ bool DesktopApp::HandleClipboardMenuCommand(UINT command, const ExternalSlotDest
     return true;
 }
 
-void DesktopApp::PasteClipboardContentAsFile(const ExternalSlotDestination& destination)
+winrt::fire_and_forget DesktopApp::PasteClipboardContentAsFile(ExternalSlotDestination destination,
+    snowdesktop::clipboard_menu_actions::SaveAction action)
 {
-    namespace content = snowdesktop::external_drop_content;
-    const auto result = std::make_shared<snowdesktop::ShellFileOperationResult>();
-    const auto staged = content::MakeContent(result);
-    staged->owned = true;
+    const std::weak_ptr<int> lifetime = clipboardOcrLifetime_;
+    try
     {
-        snowdesktop::UiAnimationScheduler::MessagePumpScope pump(
-            uiAnimationScheduler_, [this] {
-                FlushPendingCompositionCommit();
-                FlushPendingQuickNavigationCompositionCommit();
-            });
-        ComPtr<IDataObject> clipboard;
-        if (SUCCEEDED(OleGetClipboard(&clipboard)) && clipboard &&
-            content::ProbeClipboardFileSource(clipboard.Get()) == content::ClipboardFileSource::None)
+        namespace content = snowdesktop::external_drop_content;
+        const auto result = std::make_shared<snowdesktop::ShellFileOperationResult>();
+        auto staged = content::MakeContent(result);
+        staged->owned = true;
         {
-            const auto format = content::ProbeClipboardContentFile(clipboard.Get());
-            if (format == content::ClipboardContentFile::Image)
-                staged->paths = TryExtractImageFromDataObject(clipboard.Get(), true);
-            if (format != content::ClipboardContentFile::None && staged->paths.empty())
-                staged->paths = TryExtractTextFromDataObject(
-                    ReadDropReferenceSnapshot(clipboard.Get(), /*literalText=*/true));
+            snowdesktop::UiAnimationScheduler::MessagePumpScope pump(
+                uiAnimationScheduler_, [this] {
+                    FlushPendingCompositionCommit();
+                    FlushPendingQuickNavigationCompositionCommit();
+                });
+            ComPtr<IDataObject> clipboard;
+            if (SUCCEEDED(OleGetClipboard(&clipboard)) && clipboard)
+            {
+                const auto available = content::ProbeClipboardContentFormats(clipboard.Get());
+                if (snowdesktop::clipboard_menu_actions::AcceptsContent(action, available))
+                {
+                    if (action.recognizeImage || !action.textFormat)
+                        staged->paths = TryExtractImageFromDataObject(clipboard.Get(), true);
+                    else
+                    {
+                        const auto text = available.text ? ReadDroppedUnicodeText(clipboard.Get()) : std::wstring{};
+                        const auto html = available.html && snowdesktop::clipboard_text_file::SupportsRichText(*action.textFormat)
+                            ? content::ReadClipboardHtmlFragment(clipboard.Get()) : std::string{};
+                        staged->paths = StageClipboardTextFile(text, html, *action.textFormat);
+                    }
+                }
+            }
         }
-    }
 
-    if (staged->paths.empty())
+        if (action.recognizeImage && !staged->paths.empty())
+        {
+            // The clipboard is already snapshotted. Keep the generated PNG only
+            // for decoding and resume on the UI apartment to place the text file.
+            const auto text = co_await snowdesktop::image_ocr::RecognizeFileAsync(
+                winrt::hstring{staged->paths.front()});
+            if (lifetime.expired() || exitRequested_) co_return;
+            staged = content::MakeContent(result);
+            staged->owned = true;
+            staged->paths = StageClipboardTextFile(text, {}, *action.textFormat);
+        }
+
+        // Keep the staged file until the asynchronous destination copy completes.
+        if (staged->paths.empty() || !CommitExternalSlotPaths(destination, staged->paths, staged->owned, true,
+            [staged](bool) {}, false, result))
+            MessageBeep(MB_ICONWARNING);
+    }
+    catch (...)
     {
-        MessageBeep(MB_ICONWARNING);
-        return;
+        if (!lifetime.expired()) MessageBeep(MB_ICONWARNING);
     }
-
-    // Keep the staged file until the asynchronous destination copy completes.
-    if (!CommitExternalSlotPaths(destination, staged->paths, staged->owned, true,
-        [staged](bool) {}, false, result))
-        MessageBeep(MB_ICONWARNING);
 }
 
 /**

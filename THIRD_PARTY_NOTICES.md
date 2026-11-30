@@ -10,6 +10,31 @@ SnowDesktop uses or redistributes the third-party software and assets listed bel
 
 The corresponding source, including third-party modifications and build scripts, is available free of charge from the [official repository](https://github.com/FreeFallingSnow/SnowDesktop). Build instructions and pinned dependencies are documented in `README.md`, `README.en.md`, `CMakeLists.txt`, `CMakePresets.json`, and `scripts/README.md`. Upstream links identify origins; project adaptations are included in the corresponding source.
 
+<a id="html2md"></a>
+
+## html2md
+
+将剪贴板 HTML 转换为 Markdown 文件中的文档结构。
+
+Converts clipboard HTML into structural Markdown markup.
+
+| 项目 / Field | 内容 / Value |
+| --- | --- |
+| 上游 / Upstream | [tim-gromeyer/html2md](https://github.com/tim-gromeyer/html2md/tree/b07e348ccea18fd9231b30ebd575047363d37301) |
+| 版本或提交 / Version or revision | `b07e348ccea18fd9231b30ebd575047363d37301` |
+| 版权 / Copyright | Copyright (c) 2022 Tim Gromeyer |
+| 许可证 / License | MIT |
+
+**分发 / Distribution**
+
+宿主静态链接转换器，仓库保留所用源码和上游许可，发行包包含 `licenses/html2md-LICENSE.txt`。
+
+The host statically links the converter. The repository retains the sources and upstream license, and release packages include `licenses/html2md-LICENSE.txt`.
+
+项目版修正了 UTF-8 字节分类、整数容量计算和转换器实例间的解析状态共享。
+
+This integration corrects UTF-8 byte classification and integer capacity arithmetic, and keeps parser state local to each converter.
+
 <a id="libical"></a>
 
 ## libical
