@@ -18,7 +18,6 @@ constexpr float Cell = 36.f;
 constexpr float Step = 38.f;
 constexpr int Columns = 5;
 constexpr float AddHeight = 42.f;
-constexpr float ScrollbarTop = 51.f;
 
 bool Contains(D2D1_RECT_F r, D2D1_POINT_2F p)
 {
@@ -121,6 +120,7 @@ void SystemPanelModel::Tray()
         trayPanelLayout_.push_back({group.id, bounds, visibleBounds, iconViewport, horizontalMax});
         if (Visible(visibleBounds)) scene_.cards.push_back(visibleBounds);
 
+        const auto firstIcon = scene_.nodes.size();
         int index = 0;
         for (const auto* icon : group.icons)
         {
@@ -140,13 +140,12 @@ void SystemPanelModel::Tray()
             }
             ++index;
         }
-        if (horizontalMax > 0.f)
+        if (horizontalMax > 0.f && Visible(visibleBounds))
         {
-            const auto axis = HorizontalTrayScrollbar(trayPanelLayout_.back()).axis;
-            auto& thumb = Add("tray.horizontal." + std::to_string(group.id), ui::Role::Scrollbar,
-                {static_cast<float>(axis.thumbStart), top + ScrollbarTop,
-                    static_cast<float>(axis.thumbEnd), top + ScrollbarTop + 2.f});
-            thumb.clip = iconViewport;
+            const auto row = Intersect(iconViewport, {iconViewport.left, top + PanelPadding,
+                iconViewport.right, top + PanelPadding + Cell});
+            if (Visible(row))
+                scene_.horizontalScrollClips.push_back({firstIcon, scene_.nodes.size(), row, offset, horizontalMax});
         }
         if (group.id == 0 && notice)
         {
@@ -245,42 +244,6 @@ bool SystemPanelModel::ScrollTrayHorizontally(D2D1_POINT_2F point, float delta)
         Refresh(available_);
     }
     return true;
-}
-
-SystemPanelModel::TrayScrollbar SystemPanelModel::HorizontalTrayScrollbar(const TrayPanelLayout& panel) const
-{
-    const int left = static_cast<int>(panel.iconViewport.left);
-    const int right = static_cast<int>(panel.iconViewport.right);
-    const int visible = right - left;
-    const int offset = static_cast<int>(std::lround(trayHorizontalOffsets_.at(panel.id)));
-    const int width = visible + static_cast<int>(std::lround(panel.maximumHorizontalScroll));
-    return {panel.id, offset, widget_scroll_rules::ResolveScrollbarAxisGeometry(left, right, width, visible, offset)};
-}
-
-std::optional<SystemPanelModel::TrayScrollbar> SystemPanelModel::TrayScrollbarAt(D2D1_POINT_2F point) const
-{
-    const auto* panel = TrayLayoutAt(point);
-    if (!panel || panel->maximumHorizontalScroll <= 0 || point.y < panel->bounds.top + PanelPadding + Cell ||
-        point.y >= panel->bounds.top + ScrollbarTop + 5.f)
-        return std::nullopt;
-    const auto scrollbar = HorizontalTrayScrollbar(*panel);
-    if (!scrollbar.axis.CanDrag() || point.x < scrollbar.axis.trackStart || point.x >= scrollbar.axis.trackEnd)
-        return std::nullopt;
-    return scrollbar;
-}
-
-void SystemPanelModel::DragTrayScrollbar(int panelId, int startOffset, int pointerDelta)
-{
-    const auto panel = std::ranges::find(trayPanelLayout_, panelId, &TrayPanelLayout::id);
-    if (closed_ || panel == trayPanelLayout_.end() || panel->maximumHorizontalScroll <= 0) return;
-    const auto scrollbar = HorizontalTrayScrollbar(*panel);
-    const auto next = widget_scroll_rules::ApplyScrollbarThumbDrag(startOffset, pointerDelta, scrollbar.axis);
-    auto& offset = trayHorizontalOffsets_[panelId];
-    if (offset != static_cast<float>(next))
-    {
-        offset = static_cast<float>(next);
-        Refresh(available_);
-    }
 }
 
 bool SystemPanelModel::RevealTrayIcon(const ui::Node& node)

@@ -601,6 +601,9 @@ bool DesktopApp::BeginTrayDragPreview(HWND captureOwner, const snowdesktop::tray
 void DesktopApp::UpdateTrayDragPreview(POINT screen, bool accepted)
 {
     if (!trayDragPreview_) return;
+    if (!trayDragPreview_->dirty && trayDragPreview_->accepted == accepted &&
+        trayDragPreview_->screen.x == screen.x && trayDragPreview_->screen.y == screen.y &&
+        IsWindowVisible(dragPreviewHwnd_)) return;
     trayDragPreview_->screen = screen;
     if (trayDragPreview_->accepted != accepted)
     { trayDragPreview_->accepted = accepted; trayDragPreview_->dirty = true; }
@@ -700,12 +703,14 @@ void DesktopApp::SyncTrayDragPreviewWindow()
     if (snowdesktop::drag_visual_rules::ShouldApplyPreviewWindowPlacement(
         visible, dragPreviewWindowBoundsValid_, dragPreviewWindowBounds_, bounds))
     {
+        const bool sameSize = dragPreviewWindowBoundsValid_ &&
+            dragPreviewWindowBounds_.right - dragPreviewWindowBounds_.left == extent &&
+            dragPreviewWindowBounds_.bottom - dragPreviewWindowBounds_.top == extent;
         if (!SetWindowPos(dragPreviewHwnd_, policy.insertAfter, left, top, extent, extent,
-            policy.flags | SWP_NOOWNERZORDER))
+            policy.flags | (sameSize ? SWP_NOSIZE : 0u)))
         { dragPreviewWindowBoundsValid_ = false; HideDragPreviewWindow(); return; }
         dragPreviewWindowBounds_ = bounds; dragPreviewWindowBoundsValid_ = true;
     }
-    ApplyDragPreviewLayerPolicy();
     if ((!dragPreviewDcompSurface_ || preview.dirty) && !RenderTrayDragPreviewFrame())
     { HideDragPreviewWindow(); return; }
     if (!visible) SetWindowPos(dragPreviewHwnd_, policy.insertAfter, 0, 0, 0, 0,

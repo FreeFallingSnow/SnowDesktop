@@ -2020,6 +2020,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 IsMarqueePointerGesturePendingOrActive();
             const bool widgetActionActive =
                 widgetAction_ != WidgetAction::None;
+            const bool trayDragMove = msg.message == WM_MOUSEMOVE && trayDragPreview_ &&
+                msg.hwnd == trayDragPreview_->captureOwner && (msg.wParam & MK_LBUTTON) != 0;
             const bool latencySensitivePointerActive =
                 snowdesktop::drag_input_rules::
                     IsLatencySensitivePointerGesture(
@@ -2050,9 +2052,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 const std::size_t coalesced = snowdesktop::drag_input_rules::
                     CoalesceQueuedMouseMoves(
                         snowdesktop::desktop_hover_rules::ShouldProbeMouseMoveQueue(
-                            latencySensitivePointerActive, passivePointerMove,
+                            latencySensitivePointerActive || trayDragMove, passivePointerMove,
                             (HIWORD(GetQueueStatus(QS_ALLPOSTMESSAGE)) & QS_ALLPOSTMESSAGE) != 0),
-                        pointerMessageSurface,
+                        pointerMessageSurface || trayDragMove,
                         msg,
                         [](MSG& next) {
                             return PeekMessageW(
@@ -2064,9 +2066,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                                 &next, nullptr, 0, 0,
                                 PM_REMOVE) != FALSE;
                         },
-                        [passivePointerMove](const MSG& left, const MSG& right) {
+                        [passivePointerMove, trayDragMove](const MSG& left, const MSG& right) {
                             return left.hwnd == right.hwnd &&
-                                (!passivePointerMove || left.wParam == right.wParam);
+                                ((!passivePointerMove && !trayDragMove) || left.wParam == right.wParam);
                         },
                         [](const MSG& message) {
                             return message.message == WM_MOUSEMOVE;

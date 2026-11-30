@@ -102,13 +102,6 @@ public:
     bool SetTrayPanelHorizontal(int panelId, bool horizontal);
     bool CanScrollTrayHorizontally(D2D1_POINT_2F) const;
     bool ScrollTrayHorizontally(D2D1_POINT_2F, float delta);
-    struct TrayScrollbar
-    {
-        int panelId = 0, offset = 0;
-        widget_scroll_rules::ScrollbarAxisGeometry axis;
-    };
-    std::optional<TrayScrollbar> TrayScrollbarAt(D2D1_POINT_2F) const;
-    void DragTrayScrollbar(int panelId, int startOffset, int pointerDelta);
     void Scroll(float delta);
     bool Reveal(std::string_view id);
     native_ui::InputResult HandleKey(native_ui::Input&, unsigned key, bool shift);
@@ -270,7 +263,6 @@ private:
     D2D1_RECT_F trayAddBounds_{};
     bool trayDropPreview_ = false;
     const TrayPanelLayout* TrayLayoutAt(D2D1_POINT_2F) const;
-    TrayScrollbar HorizontalTrayScrollbar(const TrayPanelLayout&) const;
     bool RevealTrayIcon(const native_ui::Node&);
     void SaveTraySettings(StatusBarSettings);
     struct TrayDropTarget { StatusBarSettings settings; D2D1_RECT_F indicator{}; };

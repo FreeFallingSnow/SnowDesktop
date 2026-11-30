@@ -9,6 +9,7 @@
 #include <tuple>
 #include "native_control_geometry.h"
 #include "smooth_corner_geometry.h"
+#include "scroll_content_clip.h"
 #include "system/status_bar/status_bar_battery.h"
 #include "layout/logical_slot_keyboard_rules.h"
 
@@ -77,6 +78,14 @@ bool Scene::SameContent(const Scene& other)const
 {
     if(width!=other.width||height!=other.height||cards.size()!=other.cards.size()||nodes.size()!=other.nodes.size())return false;
     for(std::size_t i=0;i<cards.size();++i)if(!SameRect(cards[i],other.cards[i]))return false;
+    if (horizontalScrollClips.size() != other.horizontalScrollClips.size()) return false;
+    for (std::size_t index = 0; index < horizontalScrollClips.size(); ++index)
+    {
+        const auto& a = horizontalScrollClips[index];
+        const auto& b = other.horizontalScrollClips[index];
+        if (a.firstNode != b.firstNode || a.endNode != b.endNode || !SameRect(a.bounds, b.bounds) ||
+            a.offset != b.offset || a.maximum != b.maximum) return false;
+    }
     for(std::size_t i=0;i<nodes.size();++i)
     {
         const auto& a=nodes[i];const auto& b=other.nodes[i];
@@ -158,7 +167,11 @@ void Input::Sync(const Scene& scene)
     if(!pressed||!(right_?pressed->CanOpenContextMenu():pressed->Interactive()))Cancel();
 }
 std::string Input::Pressed()const
-{const auto it=identities_.find(regions_.PressedKey());return it==identities_.end()?std::string{}:it->second;}
+{
+    if (Dragging()) return draggedTray_;
+    const auto it = identities_.find(regions_.PressedKey());
+    return it == identities_.end() ? std::string{} : it->second;
+}
 std::string Input::Identity(std::string_view key)const
 {const auto it=identities_.find(std::string(key));return it==identities_.end()?std::string{}:it->second;}
 bool Input::Focus(std::string_view id,bool visible)
@@ -185,16 +198,17 @@ InputResult Input::Move(const Scene& scene,D2D1_POINT_2F p)
     Sync(scene);const auto id=Pressed();const auto* n=scene.Find(id);
     if(!n||!(right_?n->CanOpenContextMenu():n->Interactive())){Cancel();return {};}
     if(!right_&&n->role==Role::Slider)return Resolve(regions_.ResolveAction(RegionKey(id),"change",p.x,p.y,0));
-    if(!right_&&id.starts_with("tray:")&&(std::abs(p.x-origin_.x)>=8||std::abs(p.y-origin_.y)>=8))dragging_=true;
+    if (!right_ && id.starts_with("tray:") && regions_.HasPointerCapture() &&
+        (std::abs(p.x - origin_.x) >= 8 || std::abs(p.y - origin_.y) >= 8))
+        draggedTray_ = id;
     return {};
 }
 InputResult Input::Release(const Scene& scene,D2D1_POINT_2F p,bool right)
 {
-    Sync(scene);const auto id=Pressed();const auto* n=scene.Find(id);const bool dragged=dragging_,matching=right==right_;
-    const bool valid=regions_.HasPointerCapture();
-    const auto result=regions_.PointerUp(p.x,p.y,right?2:1);dragging_=right_=false;
+    Sync(scene);const auto id=Pressed();const auto* n=scene.Find(id);const bool dragged=Dragging(),matching=right==right_;
+    const auto result=regions_.PointerUp(p.x,p.y,right?2:1);draggedTray_.clear();right_=false;
     if(!n||!(right?n->CanOpenContextMenu():n->Interactive())||!matching)return {};
-    if(dragged)return valid?InputResult{InputResult::Kind::Drag,id}:InputResult{};
+    if(dragged)return {InputResult::Kind::Drag,id};
     if(!right&&n->role==Role::Slider)return Resolve(regions_.ResolveAction(RegionKey(id),"change",p.x,p.y,0));
     if(result.clickTargetKey!=RegionKey(id))return {};
     return {right?InputResult::Kind::Context:InputResult::Kind::Invoke,id};
@@ -253,7 +267,7 @@ InputResult Input::Key(const Scene& scene,unsigned key,bool shift)
     if(key==VK_APPS||(key==VK_F10&&shift))return {InputResult::Kind::Context,focused_};
     return {};
 }
-void Input::Cancel(){regions_.CancelPointerPress();dragging_=right_=false;}
+void Input::Cancel(){regions_.CancelPointerPress();draggedTray_.clear();right_=false;}
 
 HRESULT Draw(ID2D1DeviceContext* dc, IDWriteFactory* factory, const Scene& scene, const Palette& p,
     std::string_view hovered, std::string_view focused, std::string_view pressed)
@@ -287,8 +301,29 @@ HRESULT Draw(ID2D1DeviceContext* dc, IDWriteFactory* factory, const Scene& scene
     };
     const auto* hoverNode=scene.Find(hovered);
     const auto* pressedNode=scene.Find(pressed);
-    for (const auto& n : scene.nodes)
+    ScrollContentFadeCache scrollFadeCache;
+    std::optional<ScopedContentOpacityLayer> scrollOpacity;
+    std::size_t scrollClipIndex = 0;
+    for (std::size_t index = 0; index < scene.nodes.size(); ++index)
     {
+        if (scrollClipIndex < scene.horizontalScrollClips.size() &&
+            scene.horizontalScrollClips[scrollClipIndex].endNode == index)
+        {
+            scrollOpacity.reset();
+            ++scrollClipIndex;
+        }
+        if (scrollClipIndex < scene.horizontalScrollClips.size())
+        {
+            const auto& clip = scene.horizontalScrollClips[scrollClipIndex];
+            if (clip.firstNode == index)
+            {
+                const auto fade = ResolveScrollContentFade(clip.bounds.right - clip.bounds.left,
+                    clip.offset, clip.maximum, 16.f, ScrollContentAxis::Horizontal);
+                if (auto* brush = scrollFadeCache.Resolve(dc, clip.bounds, fade.leading, fade.trailing, fade.axis))
+                    scrollOpacity.emplace(dc, clip.bounds, 1.f, brush, fade);
+            }
+        }
+        const auto& n = scene.nodes[index];
         if (HasClip(n.clip)) dc->PushAxisAlignedClip(n.clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         const auto r = n.bounds;
         const bool groupedCard=n.role==Role::Card&&!n.hoverGroup.empty();

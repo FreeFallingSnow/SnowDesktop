@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <d2d1_1.h>
 #include <dwrite.h>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -49,11 +50,18 @@ struct Palette
     float cornerRadius = 10;
     bool highContrast = false;
 };
+struct HorizontalScrollClip
+{
+    std::size_t firstNode = 0, endNode = 0;
+    D2D1_RECT_F bounds{};
+    float offset = 0, maximum = 0;
+};
 struct Scene
 {
     float width = 440, height = 300;
     std::vector<D2D1_RECT_F> cards;
     std::vector<Node> nodes;
+    std::vector<HorizontalScrollClip> horizontalScrollClips;
     const Node* Find(std::string_view id) const;
     const Node* Hit(D2D1_POINT_2F point, bool interactiveOnly = true) const;
     D2D1_RECT_F VisibleBounds(const Node&) const;
@@ -85,15 +93,16 @@ public:
     std::string Pressed() const;
     const std::string& Focused() const { return focused_; }
     std::string_view VisibleFocus() const { return focusVisible_ ? std::string_view(focused_) : std::string_view{}; }
-    bool Dragging() const { return dragging_; }
+    bool Dragging() const { return !draggedTray_.empty(); }
 private:
     widget_runtime::WidgetInteractionRegions regions_;
     std::vector<widget_runtime::InteractionRegion> semanticRegions_;
     std::vector<std::string> focusable_;
     std::map<std::string, std::string> identities_;
     std::string focused_;
+    std::string draggedTray_;
     D2D1_POINT_2F origin_{};
-    bool right_ = false, dragging_ = false;
+    bool right_ = false;
     bool focusVisible_ = false;
     InputResult Resolve(const std::optional<widget_runtime::InteractionResolvedAction>&) const;
 };

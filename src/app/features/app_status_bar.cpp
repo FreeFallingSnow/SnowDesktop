@@ -96,6 +96,7 @@ snowdesktop::TrayDragFeedback DesktopApp::MakeStatusBarTrayDragFeedback()
             return BeginTrayDragPreview(owner, icon, screen, size);
         },
         [this](std::string_view key, POINT screen) {
+            if (trayDragPreview_) UpdateTrayDragPreview(screen, trayDragPreview_->accepted);
             const bool bar = statusBar_ && statusBar_->PreviewTrayDrop(key, screen);
             const bool panel = systemPanel_ && systemPanel_->PreviewTrayDrop(key, screen);
             UpdateTrayDragPreview(screen, bar || panel);
@@ -406,7 +407,7 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                         SetMenuItemIcon(menu, id, glyph, MenuIconFont::FluentRegular);
                 };
                 append(1, "statusBar.trayPanelTiled", L"\uF462", !horizontal);
-                append(2, "statusBar.trayPanelHorizontal", L"\uF2AF", horizontal);
+                append(2, "statusBar.trayPanelHorizontal", L"\U000F02A1", horizontal);
                 command = ShowModernMenu(menu, screen, owner, false, false, nullptr,
                     {}, {}, {}, nullptr, {}, true);
             }
