@@ -3033,5 +3033,8 @@
   "app.menu.recognize_clipboard_image_hint": "クリップボード内の画像から文字を認識し、.txt ファイルとして保存します",
   "app.menu.recognize_clipboard_image": "画像の文字を .txt に保存",
   "app.menu.copy_recognized_clipboard_text": "画像の文字を抽出してコピー",
-  "app.menu.copy_recognized_clipboard_text_hint": "クリップボード内の画像から文字を認識し、結果をクリップボードにコピーします"
+  "app.menu.copy_recognized_clipboard_text_hint": "クリップボード内の画像から文字を認識し、結果をクリップボードにコピーします",
+  "statusBar.trayPanelAdd": "ここにドロップしてトレイパネルを作成",
+  "statusBar.trayPanelTiled": "タイル表示",
+  "statusBar.trayPanelHorizontal": "横スクロール"
 }

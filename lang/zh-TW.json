@@ -3033,5 +3033,8 @@
   "app.menu.recognize_clipboard_image_hint": "辨識剪貼簿圖片中的文字並儲存為 .txt 檔案",
   "app.menu.recognize_clipboard_image": "圖片轉文字並儲存為 .txt",
   "app.menu.copy_recognized_clipboard_text": "圖片轉文字並複製",
-  "app.menu.copy_recognized_clipboard_text_hint": "辨識剪貼簿圖片中的文字並將結果複製到剪貼簿"
+  "app.menu.copy_recognized_clipboard_text_hint": "辨識剪貼簿圖片中的文字並將結果複製到剪貼簿",
+  "statusBar.trayPanelAdd": "拖曳到此處建立系統匣面板",
+  "statusBar.trayPanelTiled": "平鋪",
+  "statusBar.trayPanelHorizontal": "水平捲動"
 }

@@ -3033,5 +3033,8 @@
   "app.menu.recognize_clipboard_image_hint": "Text im Bild aus der Zwischenablage erkennen und als .txt-Datei speichern",
   "app.menu.recognize_clipboard_image": "Bildtext als .txt speichern",
   "app.menu.copy_recognized_clipboard_text": "Bildtext erkennen und kopieren",
-  "app.menu.copy_recognized_clipboard_text_hint": "Text im Bild aus der Zwischenablage erkennen und das Ergebnis in die Zwischenablage kopieren"
+  "app.menu.copy_recognized_clipboard_text_hint": "Text im Bild aus der Zwischenablage erkennen und das Ergebnis in die Zwischenablage kopieren",
+  "statusBar.trayPanelAdd": "Hier ablegen, um einen Infobereich zu erstellen",
+  "statusBar.trayPanelTiled": "Kachelansicht",
+  "statusBar.trayPanelHorizontal": "Horizontal scrollen"
 }

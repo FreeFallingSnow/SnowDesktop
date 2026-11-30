@@ -3033,5 +3033,8 @@
   "app.menu.recognize_clipboard_image_hint": "Reconnaître le texte de l’image du Presse-papiers et l’enregistrer dans un fichier .txt",
   "app.menu.recognize_clipboard_image": "Enregistrer le texte de l’image en .txt",
   "app.menu.copy_recognized_clipboard_text": "Extraire et copier le texte de l’image",
-  "app.menu.copy_recognized_clipboard_text_hint": "Reconnaître le texte de l’image du Presse-papiers et copier le résultat dans le Presse-papiers"
+  "app.menu.copy_recognized_clipboard_text_hint": "Reconnaître le texte de l’image du Presse-papiers et copier le résultat dans le Presse-papiers",
+  "statusBar.trayPanelAdd": "Déposer ici pour créer un panneau de la zone de notification",
+  "statusBar.trayPanelTiled": "Mosaïque",
+  "statusBar.trayPanelHorizontal": "Défilement horizontal"
 }

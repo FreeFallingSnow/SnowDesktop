@@ -3033,5 +3033,8 @@
   "app.menu.recognize_clipboard_image_hint": "Reconheça o texto da imagem da área de transferência e salve-o como um arquivo .txt",
   "app.menu.recognize_clipboard_image": "Salvar texto da imagem em .txt",
   "app.menu.copy_recognized_clipboard_text": "Extrair e copiar texto da imagem",
-  "app.menu.copy_recognized_clipboard_text_hint": "Reconheça o texto da imagem da área de transferência e copie o resultado para a área de transferência"
+  "app.menu.copy_recognized_clipboard_text_hint": "Reconheça o texto da imagem da área de transferência e copie o resultado para a área de transferência",
+  "statusBar.trayPanelAdd": "Solte aqui para criar um painel da bandeja",
+  "statusBar.trayPanelTiled": "Em mosaico",
+  "statusBar.trayPanelHorizontal": "Rolagem horizontal"
 }

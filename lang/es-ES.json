@@ -3033,5 +3033,8 @@
   "app.menu.recognize_clipboard_image_hint": "Reconoce el texto de la imagen del portapapeles y guárdalo como archivo .txt",
   "app.menu.recognize_clipboard_image": "Guardar texto de la imagen en .txt",
   "app.menu.copy_recognized_clipboard_text": "Extraer y copiar texto de la imagen",
-  "app.menu.copy_recognized_clipboard_text_hint": "Reconoce el texto de la imagen del portapapeles y copia el resultado al portapapeles"
+  "app.menu.copy_recognized_clipboard_text_hint": "Reconoce el texto de la imagen del portapapeles y copia el resultado al portapapeles",
+  "statusBar.trayPanelAdd": "Suelta aquí para crear un panel de la bandeja",
+  "statusBar.trayPanelTiled": "Mosaico",
+  "statusBar.trayPanelHorizontal": "Desplazamiento horizontal"
 }

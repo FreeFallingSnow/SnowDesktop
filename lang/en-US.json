@@ -3033,5 +3033,8 @@
   "app.menu.recognize_clipboard_image_hint": "Recognize text in the clipboard image and save it as a .txt file",
   "app.menu.recognize_clipboard_image": "Extract text to a .txt file",
   "app.menu.copy_recognized_clipboard_text": "Extract text and copy",
-  "app.menu.copy_recognized_clipboard_text_hint": "Recognize text in the clipboard image and copy the result to the clipboard"
+  "app.menu.copy_recognized_clipboard_text_hint": "Recognize text in the clipboard image and copy the result to the clipboard",
+  "statusBar.trayPanelAdd": "Drop here to create a tray panel",
+  "statusBar.trayPanelTiled": "Tiled",
+  "statusBar.trayPanelHorizontal": "Horizontal scrolling"
 }
