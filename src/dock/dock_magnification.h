@@ -3,6 +3,7 @@
 #include "dock_layout_settings.h"
 
 #include <cstddef>
+#include <span>
 #include <vector>
 #include <windows.h>
 
@@ -73,14 +74,13 @@ float SmoothStep(float progress);
 float InterpolateScale(
     float from, float to, float progress);
 
-// Only the entry amplitude is animated. The wave center continues to follow
-// each pointer sample immediately, including while the entry is in progress.
+// Track the wave amplitude independently of its moving center.
 class HoverEntryAnimation
 {
 public:
     static constexpr double kDurationMilliseconds = 160.0;
 
-    void SetHovered(bool hovered, double now, double durationScale);
+    void SetHovered(bool hovered, double now, double durationScale, bool easeOut = false);
 
     bool IsAnimating() const;
 
@@ -92,7 +92,7 @@ private:
     bool hovered_ = false;
     double started_ = 0.0;
     double duration_ = kDurationMilliseconds;
-    float progress_ = 0.0f;
+    float progress_ = 0.0f, from_ = 0.0f;
 };
 
 // Animate only entry/exit amplitude. Pointer movement transfers that amplitude
@@ -141,7 +141,23 @@ struct SingleFocusGeometry
 
 SingleFocusGeometry ResolveSingleFocusGeometry(
     const std::vector<RECT>& candidates, bool vertical,
-    int pointerAxis, int baseIconSize, float focusScale);
+    int pointerAxis, int baseIconSize, float focusScale,
+    std::span<const RECT> wideItems = {});
+
+struct VariableTrackOptions
+{
+    DockPosition position = DockPosition::Bottom;
+    int iconSize = 0, pitch = 0;
+    float scale = 1.f, pointer = 0.f;
+    float safeStart = 0.f, safeEnd = 0.f;
+    bool single = false;
+    bool scrolls = false;
+    bool atScrollStart = false, atScrollEnd = false;
+};
+
+// Returns painted cells in input order. Width and placement stay fractional
+// until the final screen rectangles are produced.
+std::vector<RECT> ResolveVariableTrack(std::span<const RECT> cells, const VariableTrackOptions& options);
 
 float ScaleForAxisDistance(
     float centerDistance, int itemPitch, float focusScale = kFocusScale);
@@ -171,9 +187,11 @@ int PackedAxisShift(
     const std::vector<float>& scales, size_t index,
     int baseIconSize, bool towardPositiveAxis);
 
+int PackedAxisShift(std::span<const int> growth, size_t index, bool towardPositiveAxis);
+
 RECT MagnifyRect(
     RECT base, DockPosition position, float scale, int baseIconSize,
-    int axisShift = 0, bool centered = false);
+    int axisShift = 0, bool centered = false, int axisGrowth = -1);
 
 // The cell can be shorter than icon+spacing in a compact fused bar. Preserve
 // its logical icon size and apply only the growth of the actual visual frame;

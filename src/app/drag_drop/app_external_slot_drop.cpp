@@ -102,6 +102,7 @@ DesktopApp::CaptureExternalSlotDestination(POINT point, DWORD keyState)
         result.preview.fileBacked = true;
         result.preview.pinMaterializedItemsToDock = true;
         result.preview.dockInsertIndex = dock->GetExternalDropInsertIndex(slot, region);
+        if (dockSettings_.freeItemOrder) result.preview.dockSection = dock->GetSectionAtPoint(point);
         result.preview.dockMonitor = dock->GetMonitor();
     }
     else
@@ -115,6 +116,9 @@ DesktopApp::CaptureExternalSlotDestination(POINT point, DWORD keyState)
         result.widgetType = widget.type;
         result.folderPath = widget.sourceFolderPath;
         result.dockFolderPopup = target == dockFolderPopupContainer_.get();
+        if (result.dockFolderPopup && folderPreview_)
+            result.folderPreviewSort = PendingFolderPlacement::PreviewSort{
+                widget.folderSortMode, widget.folderSortAscending};
         result.volumeDefault = (keyState & (MK_CONTROL | MK_SHIFT | MK_ALT)) == 0;
     }
     // The read/download may outlive a popup, page, container tree or vector
@@ -249,11 +253,27 @@ bool DesktopApp::CommitExternalSlotPaths(const ExternalSlotDestination& destinat
         return false;
     }
 
+    // A preview is transient. When the live window has switched directories,
+    // file operations and pending placements still use the directory at release.
+    DesktopWidget capturedPreview;
+    if (destination.folderPreviewSort)
+    {
+        capturedPreview.id = destination.widgetId;
+        capturedPreview.type = destination.widgetType;
+        capturedPreview.sourceFolderPath = destination.folderPath;
+        capturedPreview.folderSortMode = destination.folderPreviewSort->mode;
+        capturedPreview.folderSortAscending = destination.folderPreviewSort->ascending;
+    }
     snowdesktop::external_file_destination::Services services;
-    services.resolveTarget = [this](const std::wstring& id, bool popup) -> DesktopWidget* {
+    services.resolveTarget = [this, &capturedPreview](const std::wstring& id, bool popup) -> DesktopWidget* {
         if (popup)
-            return dockFolderPopupOpen_ && dockFolderPopupWidget_.id == id
-                ? &dockFolderPopupWidget_ : nullptr;
+        {
+            if (dockFolderPopupOpen_ && dockFolderPopupWidget_.id == id &&
+                (capturedPreview.id.empty() || (folderPreview_ &&
+                    PathsEqualInsensitive(dockFolderPopupWidget_.sourceFolderPath, capturedPreview.sourceFolderPath))))
+                return &dockFolderPopupWidget_;
+            return capturedPreview.id.empty() ? nullptr : &capturedPreview;
+        }
         const size_t index = FindWidgetIndexById(id);
         return index < widgets_.size() ? &widgets_[index] : nullptr;
     };
@@ -261,8 +281,9 @@ bool DesktopApp::CommitExternalSlotPaths(const ExternalSlotDestination& destinat
         return BuildExternalDesktopPreviewList(anchor, count);
     };
     services.canPinExisting = [this](const auto& files) { return CanPinExistingDesktopPaths(files); };
-    services.pinExisting = [this](const auto& files, size_t index) {
-        return AddMaterializedItemsToDock(files, index, true);
+    const auto selectionRevision = paths.size() > 1 ? destination.selectionRevision : std::nullopt;
+    services.pinExisting = [this, section = destination.preview.dockSection, selectionRevision](const auto& files, size_t index) {
+        return AddMaterializedItemsToDock(files, index, true, section, selectionRevision);
     };
     services.dockHasCapacity = [this](size_t count) {
         const auto* dock = GetDockContainer();
@@ -270,19 +291,22 @@ bool DesktopApp::CommitExternalSlotPaths(const ExternalSlotDestination& destinat
     };
     services.afterPin = [this] { RequestLayoutSave(); RequestShellRefresh(); };
     services.fileName = FileNameFromPath;
-    services.execute = [this](const DragSourceList& sources, const DropPreviewList& preview,
+    services.execute = [this, selectionRevision](const DragSourceList& sources, const DropPreviewList& preview,
         FileOperationCompletion done, bool sync, auto outputs) {
-        return ExecuteDropPipeline(sources, preview, std::move(done), sync, std::move(outputs));
+        auto capturedSources = sources;
+        capturedSources.dropSelectionRevision = selectionRevision;
+        return ExecuteDropPipeline(capturedSources, preview, std::move(done), sync, std::move(outputs));
     };
     return snowdesktop::external_file_destination::Commit(destination, paths, owned, copyOnly,
         std::move(completion), synchronously, std::move(result), services);
 }
 
 DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
-    const ExternalSlotDestination& destination, DWORD allowedEffects,
+    ExternalSlotDestination destination, DWORD allowedEffects,
     bool asynchronousSource, const std::vector<std::wstring>& knownPaths)
 {
     if (!dataObject) return DROPEFFECT_NONE;
+    destination.selectionRevision = selectionController_.InteractionRevision();
     const bool volumeDefault = destination.volumeDefault &&
         (allowedEffects & (DROPEFFECT_MOVE | DROPEFFECT_COPY)) == (DROPEFFECT_MOVE | DROPEFFECT_COPY) &&
         (!knownPaths.empty() || content::ProbeFileSource(dataObject).available);

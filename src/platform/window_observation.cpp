@@ -21,7 +21,7 @@ WindowPlacement Placement(HMONITOR monitor, bool maximized, const RECT& frame,
     const MONITORINFO* geometry) noexcept
 {
     return {monitor, maximized, geometry &&
-        fullscreen::ClientCoversMonitor(frame, geometry->rcMonitor, 2)};
+        fullscreen::ClientCoversMonitor(frame, geometry->rcMonitor, 2), frame};
 }
 
 RECT DesktopCoverage(const fullscreen::WindowSample& window, const MONITORINFO& monitor)
@@ -118,9 +118,11 @@ Snapshot Observe(std::span<const RECT> pages, HWND desktopRoot, HWND coverageRoo
         IVirtualDesktopManager* virtualDesktop;
         HWND desktopRoot;
         HWND coverageRoot;
+        DWORD ownProcess;
         bool reachedDesktop = false;
         std::vector<fullscreen::WindowSample> samples;
-    } scanContext{geometry, result, virtualDesktop.Get(), desktopRoot, coverageRoot, false, {}};
+    } scanContext{geometry, result, virtualDesktop.Get(), desktopRoot, coverageRoot,
+        GetCurrentProcessId(), false, {}};
     if (!EnumWindows([](HWND window, LPARAM value) -> BOOL {
         auto& scan = *reinterpret_cast<Scan*>(value);
         if (window == scan.coverageRoot) scan.reachedDesktop = true;
@@ -141,6 +143,9 @@ Snapshot Observe(std::span<const RECT> pages, HWND desktopRoot, HWND coverageRoo
         if (scan.virtualDesktop && SUCCEEDED(scan.virtualDesktop->IsWindowOnCurrentVirtualDesktop(
                 window, &currentDesktop)) && !currentDesktop)
             return TRUE;
+        if (scan.coverageRoot && !scan.reachedDesktop && sample->process != scan.ownProcess &&
+            !IsRectEmpty(&sample->frame))
+            scan.result.desktopOccluders.emplace(window, sample->frame);
         scan.samples.push_back(*sample);
         if (!IsAppWindow(window, sample->extended)) return TRUE;
         const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONULL);
@@ -163,6 +168,7 @@ Snapshot Observe(std::span<const RECT> pages, HWND desktopRoot, HWND coverageRoo
             }
         return TRUE;
     }, reinterpret_cast<LPARAM>(&scanContext))) return {};
+    result.desktopOccludersKnown = scanContext.reachedDesktop;
 
     // Fullscreen keeps its own Z-order policy while using the same sample of
     // top-level windows as maximization and desktop coverage.

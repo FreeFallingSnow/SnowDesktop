@@ -5,7 +5,6 @@
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
 #include "ui/input/text_input_window.h"
-#include "app/dock/dock_tray_popup_state.h"
 #include "settings/settings_window.h"
 #include "app/dock/persistent_dock_host.h"
 #include "app_control_runtime.h"
@@ -121,7 +120,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
     // Popup content is painted with a separate projection of the native
     // storage model. Desktop member slots retain their desktop geometry and
     // cannot stand in for these hit targets.
-    if (const auto* popup = GetOpenPopupWidget(); popup && !dockTrayPopup_ &&
+    if (const auto* popup = GetOpenPopupWidget(); popup &&
         IsCollectionPopupInteractive() && !popupAnimation_.IsAnimating() && IsWindow(floatingPopupHwnd_) && !UsesCollectionPopupFan(*popup))
     {
         const auto root = "popup/" + Key(popup->id);

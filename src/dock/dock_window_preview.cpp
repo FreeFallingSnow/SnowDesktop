@@ -1,6 +1,8 @@
 #include "ui/render/app_font.h"
 #include "dock_window_preview.h"
+#include "ui/input/touch_input.h"
 #include "dock_window_preview_layout.h"
+#include "dock_window_shared_thumbnail.h"
 
 #include "ui/menu/menu_fluent_glyphs.h"
 #include "ui/render/ui_animation_scheduler.h"
@@ -155,6 +157,17 @@ DockWindowPreviewMonitorContext ResolveDockWindowPreviewMonitorContext(
     context.dpi = std::max<UINT>(96, dpiX);
     context.workArea = monitorInfo.rcWork;
     return context;
+}
+
+size_t DockWindowPreviewTouchPageSize(const DockWindowPreviewMonitorContext& monitor)
+{
+    const int cardWidth = ScaleForDpi(200, monitor.dpi);
+    const int cardHeight = ScaleForDpi(155, monitor.dpi);
+    const LONG width = monitor.workArea.right - monitor.workArea.left;
+    const LONG height = monitor.workArea.bottom - monitor.workArea.top;
+    const int columns = std::clamp(static_cast<int>(width * 0.90) / cardWidth, 1, 4);
+    const int rows = std::clamp(static_cast<int>(height * 0.78) / cardHeight, 1, 2);
+    return static_cast<size_t>(columns * rows);
 }
 
 RECT ResolveDockWindowPreviewPanelPlacement(
@@ -631,32 +644,42 @@ bool IsPointInDockPreviewTransitionRegion(
 DockPreviewHoverTransition DockPreviewHoverController::UpdateTarget(
     const std::wstring& targetToken,
     bool previewVisible,
-    bool previewMatchesTarget)
+    bool previewMatchesTarget,
+    POINT pointer)
 {
     DockPreviewHoverTransition transition;
     const bool targetChanged = targetToken != currentTarget_;
+    transition.keepPreviewVisible = !targetToken.empty() && targetToken != suppressedTarget_ &&
+        previewVisible && previewMatchesTarget;
+    transition.restartForTravel = !targetChanged && !transition.keepPreviewVisible && PointerLeftTimerBounds(pointer);
     if (!previewVisible) shownTarget_.clear();
-    if (targetChanged)
+    if (targetChanged || transition.restartForTravel)
     {
         transition.cancelTimer = TimerArmed();
         timerDueTick_ = 0;
-        if (!suppressedTarget_.empty() &&
-            targetToken != suppressedTarget_)
-            suppressedTarget_.clear();
+    }
+    if (targetChanged)
+    {
+        if (targetToken != suppressedTarget_) suppressedTarget_.clear();
         currentTarget_ = targetToken;
     }
 
     if (targetToken.empty() || targetToken == suppressedTarget_)
         return transition;
-    transition.keepPreviewVisible = previewVisible && previewMatchesTarget;
     transition.armTimer = !transition.keepPreviewVisible && !TimerArmed() &&
-        (!previewVisible || targetChanged);
+        (!previewVisible || targetChanged || transition.restartForTravel);
     return transition;
 }
 
-void DockPreviewHoverController::TrackTimer(ULONGLONG dueTick)
+void DockPreviewHoverController::TrackTimer(ULONGLONG dueTick, RECT dwellBounds)
 {
     timerDueTick_ = dueTick;
+    timerDwellBounds_ = dwellBounds;
+}
+
+bool DockPreviewHoverController::PointerLeftTimerBounds(POINT pointer) const
+{
+    return TimerArmed() && !IsRectEmpty(&timerDwellBounds_) && !PtInRect(&timerDwellBounds_, pointer);
 }
 
 UINT DockPreviewHoverController::TimerDelayRemaining(ULONGLONG now) const
@@ -696,6 +719,7 @@ void DockPreviewHoverController::Reset()
     shownTarget_.clear();
     suppressedTarget_.clear();
     timerDueTick_ = 0;
+    timerDwellBounds_ = {};
 }
 
 bool IsPointInDockPreviewEntryRegion(POINT point, POINT origin, const RECT& preview, int tolerance)
@@ -804,12 +828,17 @@ bool DockWindowPreview::EnsureWindows(size_t count)
 void DockWindowPreview::Show(
     const std::vector<DockWindowPreviewItem>& items,
     RECT anchorScreen, DockPosition dockPosition, bool lightTheme,
-    HWND dockLayerOwner)
+    HWND dockLayerOwner, bool touchOpened)
 {
     snowdesktop::performance::Scope trace("dock.preview", "show");
     const bool wasVisible = IsVisible();
     const bool newAnchor = dockPosition_ != dockPosition ||
         !EqualRect(&anchorScreen_, &anchorScreen);
+    const bool takeFocus = touchOpened && (!wasVisible || !touchOpened_ || newAnchor);
+    const bool keepTouchPage = touchOpened && touchOpened_ && wasVisible && !newAnchor;
+    touchOpened_ = touchOpened;
+    touchContact_.Reset();
+    touchMoved_ = false;
     const bool startSlide = !wasVisible || newAnchor || slideClosing_;
     const bool slideWithinMonitor = wasVisible && startSlide && dockPosition_ == dockPosition &&
         MonitorFromRect(&anchorScreen_, MONITOR_DEFAULTTONEAREST) ==
@@ -865,6 +894,21 @@ void DockWindowPreview::Show(
     const DockWindowPreviewMonitorContext context =
         ResolveDockWindowPreviewMonitorContext(anchorCenter);
     dpi_ = context.dpi;
+    if (touchOpened_)
+    {
+        touchItems_ = std::move(items_);
+        touchPageSize_ = DockWindowPreviewTouchPageSize(context);
+        touchPage_ = keepTouchPage && sameGroup ?
+            std::min(touchPage_, (touchItems_.size() - 1) / touchPageSize_) : 0;
+        const size_t start = touchPage_ * touchPageSize_;
+        const size_t end = std::min(touchItems_.size(), start + touchPageSize_);
+        items_.assign(touchItems_.begin() + start, touchItems_.begin() + end);
+    }
+    else
+    {
+        touchItems_.clear();
+        touchPage_ = 0;
+    }
     if (!EnsureWindows(items_.size()))
     {
         Hide();
@@ -953,7 +997,9 @@ void DockWindowPreview::Show(
     if (startSlide) StartSlide();
     if (!wasVisible && IsVisible() && visibilityChanged_) visibilityChanged_();
     UpdateToolbarTooltips();
-    RefreshPointerTracking(true);
+    if (takeFocus && hwnd_ && IsWindowVisible(hwnd_))
+        SetForegroundWindow(hwnd_);
+    else if (!touchOpened_) RefreshPointerTracking(true);
 }
 
 void DockWindowPreview::UpdateItems(const std::vector<DockWindowPreviewItem>& items)
@@ -968,11 +1014,25 @@ void DockWindowPreview::UpdateItems(const std::vector<DockWindowPreviewItem>& it
         Dismiss();
         return;
     }
-    if (current.size() == items_.size() && std::equal(current.begin(), current.end(), items_.begin(),
+    const auto& previous = touchOpened_ ? touchItems_ : items_;
+    if (current.size() == previous.size() && std::equal(current.begin(), current.end(), previous.begin(),
             [](const auto& left, const auto& right) { return left.window == right.window && left.title == right.title; }))
         return;
     const HWND owner = peekOwner_;
-    Show(current, anchorScreen_, dockPosition_, lightTheme_, owner);
+    Show(current, anchorScreen_, dockPosition_, lightTheme_, owner, touchOpened_);
+}
+
+void DockWindowPreview::StepTouchPage(int direction)
+{
+    if (!TouchOpened() || touchItems_.size() <= touchPageSize_) return;
+    const size_t last = (touchItems_.size() - 1) / touchPageSize_;
+    const size_t next = direction > 0 ? std::min(touchPage_ + 1, last) :
+        touchPage_ - (touchPage_ > 0);
+    if (next == touchPage_) return;
+    touchPage_ = next;
+    // Show rebuilds the visible card windows and retains the current page.
+    const auto all = touchItems_;
+    Show(all, anchorScreen_, dockPosition_, lightTheme_, peekOwner_, true);
 }
 
 void DockWindowPreview::Layout(RECT monitorWorkArea, UINT dpi, bool reuseThumbnails)
@@ -1068,25 +1128,9 @@ void DockWindowPreview::RegisterThumbnails()
         DwmQueryThumbnailSourceSize(thumbnail, &sourceSize);
         RECT destination = FitThumbnailRect(
             thumbnailRects_[index], sourceSize);
-        RECT source{0, 0, sourceSize.cx, sourceSize.cy};
         OffsetRect(&destination, -cardRects_[index].left, -cardRects_[index].top);
-        DWM_THUMBNAIL_PROPERTIES properties{};
-        properties.dwFlags =
-            DWM_TNP_RECTDESTINATION |
-            DWM_TNP_VISIBLE |
-            DWM_TNP_OPACITY |
-            DWM_TNP_SOURCECLIENTAREAONLY;
-        properties.rcDestination = destination;
-        if (sourceSize.cx > 0 && sourceSize.cy > 0)
-        {
-            properties.dwFlags |= DWM_TNP_RECTSOURCE;
-            properties.rcSource = source;
-        }
-        properties.opacity = 255;
-        properties.fVisible = TRUE;
-        properties.fSourceClientAreaOnly = FALSE;
-        if (FAILED(DwmUpdateThumbnailProperties(
-                thumbnail, &properties)))
+        if (FAILED(snowdesktop::dock_thumbnail::UpdateWholeWindowThumbnail(
+                thumbnail, destination, sourceSize)))
         {
             DwmUnregisterThumbnail(thumbnail);
             thumbnails_[index] = nullptr;
@@ -1249,6 +1293,15 @@ void DockWindowPreview::MoveSlideCards()
 
 void DockWindowPreview::RemoveWindow(HWND window)
 {
+    if (TouchOpened())
+    {
+        auto remaining = touchItems_;
+        const auto removed = std::erase_if(remaining, [window](const auto& item) { return item.window == window; });
+        if (!removed) return;
+        if (remaining.empty()) Dismiss();
+        else Show(remaining, anchorScreen_, dockPosition_, lightTheme_, peekOwner_, true);
+        return;
+    }
     const auto found = std::find_if(items_.begin(), items_.end(),
         [window](const auto& item) { return item.window == window; });
     if (found == items_.end()) return;
@@ -1305,6 +1358,9 @@ void DockWindowPreview::RemoveWindow(HWND window)
 void DockWindowPreview::Hide()
 {
     StopSlide();
+    touchContact_.Reset();
+    touchItems_.clear();
+    touchPage_ = 0;
     dockHideDue_ = 0;
     if (toolbarClient_) toolbarClient_->SetTargets({});
     ClearToolbarTooltips();
@@ -1760,8 +1816,8 @@ void DockWindowPreview::OnPeekTimer()
         CancelPeek();
         return;
     }
-    POINT pointer{};
-    if (GetCursorPos(&pointer))
+    POINT pointer = touchContact_.last;
+    if (touchContact_.Active() || GetCursorPos(&pointer))
         if (const HWND card = PointerWindowAt(pointer); card && ScreenToClient(card, &pointer) &&
             ToolbarRegionAtPoint(ToLayoutPoint(card, pointer)) >= 0)
         {
@@ -2107,7 +2163,7 @@ void DockWindowPreview::ArmHideTimer(UINT delay)
 
 void DockWindowPreview::HideIfPointerOutside(bool fromTimer)
 {
-    if (slideClosing_ || !IsVisible()) return;
+    if (TouchOpened() || slideClosing_ || !IsVisible()) return;
     POINT pointer{};
     if (!GetCursorPos(&pointer))
     {
@@ -2225,8 +2281,97 @@ LRESULT CALLBACK DockWindowPreview::WindowProc(
         return 1;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
+    case WM_ACTIVATE:
+        if (LOWORD(wParam) == WA_INACTIVE && window == preview->hwnd_ && preview->TouchOpened())
+            PostMessageW(window, WM_APP + 0x33D, 0, 0);
+        break;
+    case WM_APP + 0x33D:
+    {
+        const HWND foreground = GetForegroundWindow();
+        DWORD process = 0;
+        if (foreground && foreground != window && GetWindowThreadProcessId(foreground, &process) &&
+            process != GetCurrentProcessId() && preview->TouchOpened() &&
+            !preview->RetainsCloseForeground(foreground))
+            preview->Dismiss();
+        return 0;
+    }
+    case WM_POINTERACTIVATE:
+        return PA_NOACTIVATE;
+    case WM_POINTERDOWN:
+    case WM_POINTERUPDATE:
+    case WM_POINTERUP:
+    case WM_POINTERCAPTURECHANGED:
+    case WM_POINTERENTER:
+    case WM_POINTERLEAVE:
+    {
+        namespace touch = snowdesktop::touch_input;
+        const bool touched = touch::Observe(message, wParam);
+        auto& contact = preview->touchContact_;
+        const POINT screen = touch::ScreenPoint(lParam);
+        POINT client = screen;
+        ScreenToClient(window, &client);
+        const POINT point = preview->ToLayoutPoint(window, client);
+        if (message == WM_POINTERDOWN && touched && IS_POINTER_PRIMARY_WPARAM(wParam))
+        {
+            const int index = preview->CardIndexAtPoint(point);
+            if (index < 0 || preview->CloseButtonIndexAtPoint(point) >= 0 ||
+                preview->PinButtonIndexAtPoint(point) >= 0 || preview->ToolbarRegionAtPoint(point) >= 0)
+                break;
+            contact.Begin(wParam, screen);
+            preview->touchMoved_ = false;
+            preview->CancelPeek();
+            preview->UpdatePeekTarget(preview->items_[index].window);
+            return 0;
+        }
+        if (!contact.Owns(wParam)) break;
+        if (message == WM_POINTERCAPTURECHANGED || touch::IsCanceled(wParam))
+        {
+            contact.Reset();
+            preview->CancelPeek(true);
+            return 0;
+        }
+        if (message == WM_POINTERUPDATE || message == WM_POINTERUP)
+        {
+            contact.last = screen;
+            preview->touchMoved_ |= contact.Moved(screen, touch::Dips(8, GetDpiForWindow(window)));
+            if (preview->touchMoved_ && (preview->peekCandidate_.window || preview->windowPeek_.Active()))
+                preview->CancelPeek(true);
+            if (message == WM_POINTERUP)
+            {
+                const int dx = screen.x - contact.start.x;
+                const int dy = screen.y - contact.start.y;
+                const int travel = std::abs(dx) >= std::abs(dy) ? dx : dy;
+                const bool held = contact.Held() || preview->windowPeek_.Active();
+                const bool moved = preview->touchMoved_;
+                contact.Reset();
+                preview->CancelPeek(true);
+                if (moved && std::abs(travel) >= touch::Dips(28, GetDpiForWindow(window)))
+                    preview->StepTouchPage(travel < 0 ? 1 : -1);
+                else if (!moved && !held)
+                {
+                    preview->RecordPointerInteraction(WM_LBUTTONUP);
+                    preview->OnLeftButtonUp(point);
+                }
+            }
+        }
+        return 0;
+    }
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL:
+        if (!preview->TouchOpened()) break;
+        preview->StepTouchPage(GET_WHEEL_DELTA_WPARAM(wParam) < 0 ? 1 : -1);
+        return 0;
     case WM_MOUSEMOVE:
     {
+        if (snowdesktop::touch_input::Observe(message) || !snowdesktop::touch_input::CanHover()) return 0;
+        if (preview->TouchOpened() && preview->touchItems_.size() > preview->items_.size())
+        {
+            const auto all = preview->touchItems_;
+            preview->Show(all, preview->anchorScreen_, preview->dockPosition_,
+                preview->lightTheme_, preview->peekOwner_);
+            return 0;
+        }
+        preview->touchOpened_ = false;
         preview->pointerReconcilePending_ = false;
         // Reflow can leave queued client coordinates from the old geometry.
         // Only a live hit may complete the new generation's initial entry.
@@ -2241,6 +2386,7 @@ LRESULT CALLBACK DockWindowPreview::WindowProc(
         return 0;
     case WM_LBUTTONDOWN:
     {
+        if (snowdesktop::touch_input::Observe(message)) preview->CancelPeek(true);
         preview->RecordPointerInteraction(message);
         const POINT point = preview->ToLayoutPoint(window, {
             GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
@@ -2269,6 +2415,7 @@ LRESULT CALLBACK DockWindowPreview::WindowProc(
         preview->CancelPeek(true);
         return 0;
     case WM_LBUTTONUP:
+        snowdesktop::touch_input::Observe(message);
         preview->RecordPointerInteraction(message);
         preview->OnLeftButtonUp(preview->ToLayoutPoint(window, {
             GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)

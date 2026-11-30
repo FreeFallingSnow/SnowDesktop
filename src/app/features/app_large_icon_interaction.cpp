@@ -51,7 +51,10 @@ void DesktopApp::BeginLargeIconPlacement(size_t index, snowdesktop::LargeIconCon
 
 void DesktopApp::CancelLargeIconGesture()
 {
-    if (!largeIconGesture_) return;
+    if (!HasLargeIconInteraction()) return;
+    if (!largeIconSettingsPickKeys_.empty()) HideDragHintWindow();
+    largeIconSettingsPickKeys_.clear();
+    largeIconSettingsPickSource_.clear();
     largeIconGesture_.reset();
     if (snowdesktop::private_pointer::Capture() == hwnd_) snowdesktop::private_pointer::ReleasePointerCapture();
     mouseDown_ = false;
@@ -61,8 +64,37 @@ void DesktopApp::CancelLargeIconGesture()
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
+void DesktopApp::BeginLargeIconSettingsPick(std::vector<std::wstring> keys)
+{
+    if (!CanEditLargeIcons() || keys.empty()) return;
+    CancelLargeIconGesture();
+    largeIconSettingsPickKeys_ = std::move(keys);
+    HandleLargeIconPointerMove(lastMousePoint_);
+}
+
+const DesktopItem* DesktopApp::HitTestLargeIconSettingsSource(POINT point) const
+{
+    if (IsPointOccludedByOpenPopup(point) || IsPointOverWidgetChrome(point)) return nullptr;
+    const auto* icon = HitTestIcon(point);
+    const auto* item = icon ? icon->GetDesktopItem() : nullptr;
+    if (!item || !item->largeIcon || !CanApplyLargeIconSettingsTo(*item)) return nullptr;
+    if (largeIconSettingsPickKeys_.size() == 1 && item->layoutKey == largeIconSettingsPickKeys_.front()) return nullptr;
+    return item;
+}
+
 bool DesktopApp::HandleLargeIconPointerDown(POINT point)
 {
+    if (!largeIconSettingsPickKeys_.empty())
+    {
+        if (!CanEditLargeIcons()) { CancelLargeIconGesture(); return true; }
+        largeIconSettingsPickSource_.clear();
+        if (const auto* source = HitTestLargeIconSettingsSource(point))
+        {
+            largeIconSettingsPickSource_ = source->layoutKey;
+            snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+        }
+        return true;
+    }
     if (largeIconGesture_)
     {
         if (!CanEditLargeIcons()) { CancelLargeIconGesture(); return true; }
@@ -95,6 +127,13 @@ bool DesktopApp::HandleLargeIconPointerDown(POINT point)
 
 bool DesktopApp::HandleLargeIconPointerMove(POINT point)
 {
+    if (!largeIconSettingsPickKeys_.empty())
+    {
+        if (!CanEditLargeIcons()) { CancelLargeIconGesture(); return true; }
+        snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, HitTestLargeIconSettingsSource(point) ? IDC_CROSS : IDC_NO));
+        ShowDragHintWindow(point, _LW("largeIcon.pickSettingsSource"));
+        return true;
+    }
     if (!largeIconGesture_) return false;
     if (!CanEditLargeIcons()) { CancelLargeIconGesture(); return true; }
     auto& gesture = *largeIconGesture_;
@@ -124,8 +163,31 @@ bool DesktopApp::HandleLargeIconPointerMove(POINT point)
     return true;
 }
 
-bool DesktopApp::HandleLargeIconPointerUp()
+bool DesktopApp::HandleLargeIconPointerUp(POINT point)
 {
+    if (!largeIconSettingsPickKeys_.empty())
+    {
+        const auto* source = HitTestLargeIconSettingsSource(point);
+        const auto pressed = std::exchange(largeIconSettingsPickSource_, {});
+        if (source && source->layoutKey == pressed)
+        {
+            std::vector<size_t> targets;
+            for (const auto& key : largeIconSettingsPickKeys_)
+            {
+                const auto index = FindItemIndexByKey(key);
+                if (index >= items_.size() || !items_[index].largeIcon) break;
+                targets.push_back(index);
+            }
+            const bool haveTargets = targets.size() == largeIconSettingsPickKeys_.size();
+            const auto sourceIndex = FindItemIndexByKey(pressed);
+            CancelLargeIconGesture();
+            if (!haveTargets || sourceIndex >= items_.size() || !ApplyLargeIconSettings(items_[sourceIndex], targets))
+                snowdesktop::operation_feedback::ShowMessageBox(hwnd_, _LW("largeIcon.saveFailed"), _LW("largeIcon.settings"), MB_OK | MB_ICONWARNING);
+        }
+        else if (snowdesktop::private_pointer::Capture() == hwnd_)
+            ReleaseCapturePreservingPointerState();
+        return true;
+    }
     if (!largeIconGesture_) return false;
     if (largeIconGesture_->creating) return true;
     const auto gesture = *largeIconGesture_;
@@ -210,6 +272,7 @@ void DesktopApp::UpdateLargeIconHover()
     }
     const double now = snowdesktop::UiAnimationScheduler::MonotonicMilliseconds();
     bool moving = false;
+    bool visibilityChanged = false;
     for (auto it = largeIconRuntime_.begin(); it != largeIconRuntime_.end();)
     {
         const auto index = FindItemIndexByKey(it->first);
@@ -228,12 +291,16 @@ void DesktopApp::UpdateLargeIconHover()
         const int previousEffect = state.motion.activeEffect;
         const auto frame = GetLargeIconFrameRect(item);
         const bool visible = IsLargeIconVisible(item, lastMousePoint_, desktopIconsHidden_);
-        if (state.visible != visible)
+        const bool changedVisibility = state.visible != visible;
+        if (changedVisibility)
         {
+            visibilityChanged = true;
             state.visible = visible;
-            if (!visible) { desktopBackdropCompositor_.RemovePanel(state.backdropFrame); state.backdropFrame = {}; }
-            InvalidateDragStaticScene();
-            InvalidateRect(hwnd_, nullptr, FALSE);
+            if (!visible)
+            {
+                desktopBackdropCompositor_.RemovePanel(state.backdropFrame, reinterpret_cast<std::uintptr_t>(&state));
+                state.backdropFrame = {};
+            }
         }
         const bool menuOpen = !largeIconMenuKey_.empty() || HasActiveContextMenuSession();
         const bool menuTitle = !largeIconMenuKey_.empty() && largeIconMenuKey_ == item.layoutKey &&
@@ -251,20 +318,20 @@ void DesktopApp::UpdateLargeIconHover()
             2 * (lastMousePoint_.y - frame.top) / height - 1, PtInRect(&frame, lastMousePoint_) != FALSE,
             visible && interactive && pointerInteractive, snowdesktop::animation::RuntimeAnimationsEnabled(),
             snowdesktop::animation::RuntimeDurationScale(), config) || moving;
-        if (!compositionPaintInProgress_ && (previousHover != state.motion.hover || previousShine != state.motion.shine ||
-            previousTiltX != state.motion.tiltX || previousTiltY != state.motion.tiltY))
+        const bool changedPose = previousHover != state.motion.hover || previousShine != state.motion.shine ||
+            previousTiltX != state.motion.tiltX || previousTiltY != state.motion.tiltY ||
+            previousEffect != state.motion.activeEffect;
+        if (changedVisibility || (visible && !compositionPaintInProgress_ && changedPose))
         {
-            // Dynamic titles stay clipped inside the fixed card. Keep the
-            // existing full path for effects with transformed extents.
-            if (config.effect == 2 && previousEffect == 2)
-            {
-                RECT dirty = frame; InflateRect(&dirty, 8, 8);
+            const RECT oldBounds = snowdesktop::large_icon_renderer::PaintBounds(frame, config, previousTiltX, previousTiltY);
+            const RECT newBounds = snowdesktop::large_icon_renderer::PaintBounds(frame, config, state.motion.tiltX, state.motion.tiltY);
+            RECT dirty{};
+            if (UnionRect(&dirty, &oldBounds, &newBounds))
                 InvalidateRect(hwnd_, &dirty, FALSE);
-            }
-            else InvalidateRect(hwnd_, nullptr, FALSE);
         }
         ++it;
     }
+    if (visibilityChanged) InvalidateDragStaticScene(false);
     if (!moving && largeIconAnimationToken_)
     {
         uiAnimationScheduler_.Cancel(largeIconAnimationToken_);

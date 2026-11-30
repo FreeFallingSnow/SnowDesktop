@@ -4,15 +4,16 @@
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "app/dock/persistent_dock_host.h"
-#include "app/dock/dock_tray_popup_state.h"
 #include "app/dock/dock_running_drag_state.h"
 #include "common/constants.h"
 #include "common/utils.h"
 #include "dock/dock_folder_rules.h"
+#include "dock/dock_drop_model.h"
 #include "dock/dock_launch_animation.h"
 #include "dock/dock_magnification.h"
 #include "dock/dock_settings.h"
 #include "dock/dock_window_preview.h"
+#include "dock/dock_window_thumbnail.h"
 #include "dock/merged_dock_presentation.h"
 #include "drag_drop/drag_hint_rules.h"
 #include "system/status_bar/status_bar_appearance.h"
@@ -31,11 +32,107 @@
 #include <limits>
 #include <optional>
 #include <shlwapi.h>
+#include <span>
+#include <utility>
 
 namespace
 {
+float ThumbnailSlotUnits(float iconFraction)
+{
+    return 1.0f + iconFraction *
+        (snowdesktop::dock_window_thumbnail::kHorizontalCardAspectRatio - 1.0f);
+}
+
+int FitMergedTitlePlateInset(int wanted, int cellHeight, int iconSize, int spacing)
+{
+    const int outerGap = std::max(1, spacing / 4);
+    return std::clamp((cellHeight - iconSize) / 2 - outerGap, 0, wanted);
+}
+
+float RunningItemSlotUnits(const DockRunningAppInfo& running, float iconFraction)
+{
+    const float units = running.minimizedThumbnail ? ThumbnailSlotUnits(iconFraction) : 1.0f;
+    return units * running.presence.Amount();
+}
+
+RECT DockAxisCell(const RECT& bounds, bool vertical, int pitch, int spacing,
+    int separatorGap, int scrollOffset, const snowdesktop::dock_entry_removal::AxisGroup& offset,
+    float begin, float amount)
+{
+    using snowdesktop::dock_running_animation::AxisLength;
+    const int start = spacing / 2 + AxisLength(offset.begin + begin, pitch) +
+        AxisLength(offset.gaps, separatorGap) - scrollOffset;
+    const int length = AxisLength(begin + amount, pitch) - AxisLength(begin, pitch);
+    if (vertical)
+        return {bounds.left, bounds.top + start, bounds.right, bounds.top + start + length};
+    return {bounds.left + start, bounds.top, bounds.left + start + length, bounds.bottom};
+}
+
+float RunningDividerAmount(const std::vector<DockRunningAppInfo>& runningApps)
+{
+    float icons = 0.0f, thumbnails = 0.0f;
+    for (const auto& app : runningApps)
+        (app.minimizedThumbnail ? thumbnails : icons) += app.presence.Amount();
+    return std::min({1.0f, icons, thumbnails});
+}
+
+size_t SortableFileEnd(const std::vector<DockEntry>* entries, bool freeOrder)
+{
+    namespace model = snowdesktop::dock_drop_model;
+    return entries ? model::SortableEnd(*entries, freeOrder, model::IsRecycleBinEntry) : 0;
+}
+
+bool IsDockFrequentDrag(const std::vector<Item*>& items)
+{
+    return !items.empty() && dynamic_cast<const DockFrequentItem*>(items.front()) != nullptr;
+}
+
+const DragSourceEntry* DraggedSeparator(const DragSourceList& sources)
+{
+    if (sources.entries.size() != 1) return nullptr;
+    const auto& source = sources.entries.front();
+    return source.fromDock && source.dockEntryType == DockEntryType::Separator ? &source : nullptr;
+}
+
+struct DockSeparatorMove
+{
+    size_t source;
+    size_t boundary;
+    LONG width;
+
+    void Shift(RECT& rect, size_t index, bool vertical) const
+    {
+        LONG offset = 0;
+        if (index > source && index < boundary) offset = -width;
+        if (index >= boundary && index < source) offset = width;
+        if (offset) OffsetRect(&rect, vertical ? 0 : offset, vertical ? offset : 0);
+    }
+};
+
+std::optional<DockSeparatorMove> PreviewSeparatorMove(const DragSourceEntry* drag,
+    const std::vector<DockEntry>& entries, snowdesktop::dock_folder_rules::InsertRange range,
+    size_t boundary, LONG width)
+{
+    if (!drag) return std::nullopt;
+    for (size_t i = range.begin; i < range.end && i < entries.size(); ++i)
+        if (entries[i].type == DockEntryType::Separator && entries[i].reference == drag->dockReference)
+            return DockSeparatorMove{i, boundary, width};
+    return std::nullopt;
+}
+
+void DrawDockSeparator(ID2D1DeviceContext* context, float x, float y, bool vertical, bool light, float opacity)
+{
+    ComPtr<ID2D1SolidColorBrush> brush;
+    context->CreateSolidColorBrush(light ? D2D1::ColorF(0, 0, 0, 0.18f * opacity) :
+        D2D1::ColorF(1, 1, 1, 0.28f * opacity), &brush);
+    if (!brush) return;
+    const float dx = vertical ? 14.0f : 0.0f;
+    const float dy = vertical ? 0.0f : 14.0f;
+    context->DrawLine(D2D1::Point2F(x - dx, y - dy), D2D1::Point2F(x + dx, y + dy), brush.Get(), 1.0f);
+}
+
 int ClampPointerAxisToCenters(
-    int pointerAxis, const std::vector<RECT>& rects, bool vertical)
+    int pointerAxis, std::span<const RECT> rects, bool vertical)
 {
     if (rects.empty()) return pointerAxis;
     int first = std::numeric_limits<int>::max();
@@ -50,10 +147,32 @@ int ClampPointerAxisToCenters(
     return std::clamp(pointerAxis, first, last);
 }
 
+int FitScrollMagnificationShift(int leadingGrowth, int trailingGrowth,
+    int offset, int maximum)
+{
+    // Use the hidden distance to absorb growth while there is room to scroll.
+    // At an endpoint, grow inward so the end item remains inside the clip.
+    const int leading = std::max(0, leadingGrowth - offset);
+    const int trailing = std::max(0, trailingGrowth - (maximum - offset));
+    if (leading == 0 || trailing == 0) return leading - trailing;
+    // A lane with only a few pixels of overflow can need room at both ends.
+    const float progress = static_cast<float>(offset) / static_cast<float>(maximum);
+    return static_cast<int>(std::lround(std::lerp(
+        static_cast<float>(leading), -static_cast<float>(trailing), progress)));
+}
+
 float DockPreviewScale(const RECT& base, const RECT& visual, int iconSize)
 {
     return static_cast<float>(snowdesktop::dock_magnification::
         IconSizeForVisualRect(base, visual, iconSize)) / static_cast<float>(std::max(1, iconSize));
+}
+
+float DockInsertionAxis(const RECT& before, const RECT& after, bool vertical, float padding, float fallback)
+{
+    const float end = static_cast<float>(vertical ? before.bottom : before.right);
+    const float start = static_cast<float>(vertical ? after.top : after.left);
+    if (!IsRectEmpty(&before)) return IsRectEmpty(&after) ? end + padding : (end + start) * .5f;
+    return IsRectEmpty(&after) ? fallback : start - padding;
 }
 
 void DrawDockInsertionIndicator(ID2D1DeviceContext* context,
@@ -151,9 +270,12 @@ void DockRunningItem::Draw(ID2D1DeviceContext* context, RECT rect, int state)
     if (app_ && index < app_->dockUnpinnedRunningApps_.size())
     {
         const auto* dock = dynamic_cast<const DockContainer*>(container_);
-        app_->DrawDockRunningApp(
-            context, app_->dockUnpinnedRunningApps_[index], rect, state,
-            dock ? dock->GetElementIconSize(bounds_, rect) : 0, dock ? dock->GetMonitor() : nullptr);
+        const auto& running = app_->dockUnpinnedRunningApps_[index];
+        const auto titles = dock ? dock->RunningTitleGroup(index) : DockContainer::WindowTitleGroup{};
+        const RECT icon = titles.Visible() ? dock->DrawWindowTitleGroup(context, bounds_, rect, titles) : rect;
+        const int iconSize = dock ? dock->GetElementIconSize(bounds_, rect) : 0;
+        app_->DrawDockRunningApp(context, running, icon, state,
+            iconSize, dock ? dock->GetMonitor() : nullptr);
     }
 }
 
@@ -234,6 +356,13 @@ ComPtr<IDataObject> DockFrequentItem::CreateDataObject()
 DockEntryItem::DockEntryItem(DesktopApp* app, Container* container, size_t entryIndex)
     : app_(app), container_(container), entryIndex_(entryIndex) {}
 
+bool DockEntryItem::CanStartDrag() const
+{
+    namespace model = snowdesktop::dock_drop_model;
+    const auto* entry = Entry();
+    return entry && !model::IsTrailingControl(*entry, app_->dockSettings_.freeItemOrder, model::IsRecycleBinEntry);
+}
+
 const DockEntry* DockEntryItem::Entry() const
 {
     return app_ && entryIndex_ < app_->dockEntries_.size()
@@ -256,6 +385,8 @@ std::wstring DockEntryItem::GetTitle() const
 {
     const DockEntry* entry = Entry();
     if (!entry || !app_) return L"";
+    if (entry->type == DockEntryType::Separator) return L"";
+    if (entry->type == DockEntryType::QuickSearch) return _LW("app.dock.quick_search");
     if (entry->type == DockEntryType::DesktopItem)
     {
         size_t index = app_->FindItemIndexByKey(entry->reference);
@@ -350,6 +481,22 @@ void DockEntryItem::Draw(ID2D1DeviceContext* context, RECT rect, int state)
     if (entry && app_)
     {
         const auto* dock = dynamic_cast<const DockContainer*>(container_);
+        if (entry->type == DockEntryType::QuickSearch) return;
+        if (entry->type == DockEntryType::Separator)
+        {
+            if (!dock) return;
+            const auto& session = app_->dragSession_;
+            const auto* dragged = session.IsActive() ? DraggedSeparator(session.SourceList()) : nullptr;
+            if (dragged && dragged->dockReference == entry->reference &&
+                dynamic_cast<DockContainer*>(session.TargetContainer())) return;
+            const bool vertical = dock->GetInsertionStyle() == BarStyle::HBar;
+            const bool light = app_->CurrentDockAppearance(dock->GetMonitor()).contentTheme == 1;
+            // The stroke stays centered in the Dock and uses the same artwork as an automatic divider.
+            const RECT xBounds = vertical ? bounds_ : rect;
+            const RECT yBounds = vertical ? rect : bounds_;
+            DrawDockSeparator(context, (xBounds.left + xBounds.right) * 0.5f, (yBounds.top + yBounds.bottom) * 0.5f, vertical, light, 1.0f);
+            return;
+        }
         if (dock && entry->type == DockEntryType::DesktopItem &&
             app_->FindItemIndexByKey(entry->reference) >= app_->items_.size())
         {
@@ -371,8 +518,12 @@ void DockEntryItem::Draw(ID2D1DeviceContext* context, RECT rect, int state)
                 return;
             }
         }
-        app_->DrawDockEntry(context, *entry, rect, state,
-            dock ? dock->GetElementIconSize(bounds_, rect) : 0, nullptr, nullptr, dock ? dock->GetMonitor() : nullptr);
+        const auto titles = dock ? dock->EntryTitleGroup(entryIndex_) : DockContainer::WindowTitleGroup{};
+        const RECT icon = titles.Visible() ? dock->DrawWindowTitleGroup(context, bounds_, rect, titles) : rect;
+        const int iconSize = dock ? dock->GetElementIconSize(bounds_, rect) : 0;
+        app_->DrawDockEntry(context, *entry, icon, state,
+            iconSize,
+            nullptr, nullptr, dock ? dock->GetMonitor() : nullptr);
     }
 }
 
@@ -386,8 +537,77 @@ ComPtr<IDataObject> DockEntryItem::CreateDataObject()
     return icon.CreateDataObject();
 }
 
+struct DockContainer::PresentationMotion
+{
+    struct HoverMotion
+    {
+        RECT focus{};
+        int axis = 0;
+    };
+
+    struct Group
+    {
+        std::vector<HWND> windows;
+        snowdesktop::dock_running_animation::Presence presence;
+        std::uint64_t layoutRevision = 0;
+    };
+    std::unordered_map<std::wstring, Group> groups;
+    std::uint64_t layoutRevision = 0;
+    LONG widestItemExtra = 0;
+    HoverMotion hover;
+    bool primed = false;
+};
+
+struct DockContainer::MagnificationLayout
+{
+    std::uint64_t slotGeneration = 0;
+    RECT bounds{}, viewport{}, windowsButton{};
+    int maxScrollOffset = 0;
+    bool edgeAnchored = false;
+    bool scrollsFiles = false;
+    std::vector<RECT> candidates;
+    std::vector<RECT> wideItems;
+    std::vector<std::pair<RECT, MagnificationZone>> separators;
+    size_t leadingCount = 0;
+
+    struct TrackFrame
+    {
+        std::vector<RECT> cells, painted;
+        float pointer = 0.f, scale = 0.f;
+        bool single = false;
+    };
+    mutable std::array<TrackFrame, 3> tracks;
+
+    std::span<const RECT> ForZone(MagnificationZone zone) const
+    {
+        const std::span<const RECT> rects = candidates;
+        return zone == MagnificationZone::Leading
+            ? rects.first(leadingCount) : rects.subspan(leadingCount);
+    }
+
+    MagnificationZone ZoneOf(const RECT& rect) const
+    {
+        for (const auto zone : {MagnificationZone::Leading, MagnificationZone::Trailing})
+            if (std::ranges::any_of(ForZone(zone), [&](const RECT& candidate) {
+                    return EqualRect(&candidate, &rect) != FALSE;
+                }))
+                return zone;
+        return MagnificationZone::None;
+    }
+
+    MagnificationZone SeparatorZoneOf(const RECT& rect) const
+    {
+        const auto match = std::ranges::find_if(separators,
+            [&](const auto& separator) { return EqualRect(&separator.first, &rect) != FALSE; });
+        return match == separators.end() ? MagnificationZone::None : match->second;
+    }
+};
+
 DockContainer::DockContainer(DesktopApp* app, std::vector<DockEntry>* entries, RECT area)
-    : app_(app), entries_(entries), area_(area) {}
+    : app_(app), entries_(entries), area_(area),
+      presentationMotion_(std::make_shared<PresentationMotion>()) {}
+
+DockContainer::~DockContainer() = default;
 
 HMONITOR DockContainer::GetMonitor() const
 {
@@ -397,10 +617,374 @@ HMONITOR DockContainer::GetMonitor() const
     return MonitorFromRect(&screen, MONITOR_DEFAULTTONEAREST);
 }
 
+DockMonitorLayout DockContainer::MonitorLayout() const
+{
+    return app_ ? app_->DockLayoutForMonitor(GetMonitor()) : DockMonitorLayout{};
+}
+
+DockPosition DockContainer::Position() const
+{
+    return MonitorLayout().position;
+}
+
+bool DockContainer::ShowsRunningArea() const
+{
+    return MonitorLayout().showRunningArea;
+}
+
+DockContainer::WindowTitleGroup DockContainer::ResolveTitleGroup(const std::wstring& key,
+    std::span<const HWND> windows, float itemPresence) const
+{
+    auto& transitions = *presentationMotion_;
+    const bool visible = !windows.empty();
+    auto found = transitions.groups.find(key);
+    if (found == transitions.groups.end())
+    {
+        if (!visible) return {};
+        found = transitions.groups.try_emplace(key).first;
+    }
+    auto& state = found->second;
+    state.layoutRevision = transitions.layoutRevision;
+    if (visible && !std::ranges::equal(state.windows, windows))
+        state.windows.assign(windows.begin(), windows.end());
+
+    const bool animate = transitions.primed && snowdesktop::animation::RuntimeAnimationsEnabled() &&
+        app_->IsDockContainerInteractionVisible(this);
+    if (state.presence.Visible() != visible || (!animate && state.presence.IsAnimating()))
+    {
+        state.presence.SetVisible(visible, snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(),
+            animate, snowdesktop::animation::RuntimeDurationScale());
+        if (state.presence.IsAnimating()) app_->EnsureUiAnimationFrame();
+    }
+    if (state.presence.IsHidden()) return {};
+    return {state.windows, state.presence.Amount(), itemPresence, state.presence.Interactive()};
+}
+
+DockContainer::WindowTitleGroup DockContainer::EntryTitleGroup(size_t index) const
+{
+    if (!app_ || !ShowsRunningArea() ||
+        (!app_->dockSettings_.showWindowTitles && presentationMotion_->groups.empty()) ||
+        !entries_ || index >= entries_->size() || (*entries_)[index].type != DockEntryType::DesktopItem ||
+        (!app_->dockSettings_.freeItemOrder && index >= SortableEntryCount()))
+        return {};
+    const auto item = app_->FindItemIndexByKey((*entries_)[index].reference);
+    if (item >= app_->items_.size()) return {};
+    const auto key = DockItemWindowKey(app_->items_[item]);
+    const auto state = app_->dockRunningWindows_.find(key);
+    std::span<const HWND> windows;
+    if (state != app_->dockRunningWindows_.end() && !app_->dockTaskWindowTitles_.empty())
+    {
+        const auto& candidates = state->second.documentWindows.empty() ?
+            state->second.trackedWindows : state->second.documentWindows;
+        if (app_->dockSettings_.ShowsWindowTitles(candidates.size())) windows = candidates;
+    }
+    return ResolveTitleGroup(key, windows);
+}
+
+DockContainer::WindowTitleGroup DockContainer::RunningTitleGroup(size_t index) const
+{
+    if (!app_ || !ShowsRunningArea() ||
+        (!app_->dockSettings_.showWindowTitles && presentationMotion_->groups.empty()) ||
+        index >= app_->dockUnpinnedRunningApps_.size()) return {};
+    const auto& running = app_->dockUnpinnedRunningApps_[index];
+    if (running.minimizedThumbnail) return {};
+    std::span<const HWND> windows;
+    const auto& candidates = running.documentWindows.empty() ? running.trackedWindows : running.documentWindows;
+    if (!app_->dockTaskWindowTitles_.empty() && app_->dockSettings_.ShowsWindowTitles(candidates.size()))
+        windows = candidates;
+    return ResolveTitleGroup(running.identityKey, windows, running.presence.Amount());
+}
+
+DockContainer::WindowTitleLayout* DockContainer::MeasureWindowTitle(HWND window, int icon) const
+{
+    if (!app_ || !app_->dwriteFactory_) return nullptr;
+    const auto found = app_->dockTaskWindowTitles_.find(window);
+    if (found == app_->dockTaskWindowTitles_.end() || found->second.empty())
+    {
+        const auto cached = windowTitleLayouts_.find(window);
+        return cached != windowTitleLayouts_.end() && cached->second.full ? &cached->second : nullptr;
+    }
+    const float fontSize = std::clamp(icon * .29f, 10.f, 20.f);
+    const auto revision = snowdesktop::app_fonts::revision.load();
+    auto& text = windowTitleLayouts_[window];
+    if (text.title == found->second && text.fontSize == fontSize && text.fontRevision == revision)
+        return text.full ? &text : nullptr;
+    text = {};
+    text.title = found->second;
+    text.fontSize = fontSize;
+    text.fontRevision = revision;
+    const auto language = Locale::Instance().GetEffectiveLanguage();
+    const std::wstring locale(language.begin(), language.end());
+    auto* factory = app_->dwriteFactory_.Get();
+    ComPtr<IDWriteTextFormat> format;
+    if (FAILED(snowdesktop::app_fonts::CreateTextFormat(factory, L"Segoe UI",
+        DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+        fontSize, locale.empty() ? L"en-US" : locale.c_str(), &format))) return nullptr;
+    format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    if (FAILED(factory->CreateTextLayout(text.title.c_str(), static_cast<UINT32>(text.title.size()),
+        format.Get(), 65536.f, 100.f, &text.full))) return nullptr;
+    DWRITE_TEXT_METRICS metrics{};
+    if (SUCCEEDED(text.full->GetMetrics(&metrics))) text.fullWidth = metrics.width;
+    return &text;
+}
+
+int DockContainer::WindowTitlePadding() const
+{
+    const int spacing = ScaledSpacing();
+    const int inset = std::clamp(spacing / 2, 3, 6);
+    return IsMergedWithStatusBar()
+        ? FitMergedTitlePlateInset(inset, area_.bottom - area_.top, ItemIconSize(), spacing) : inset;
+}
+
+float DockContainer::WindowTitleWidthLimit() const
+{
+    return static_cast<float>(std::clamp(ItemIconSize() * 5 / 2, 84, 158) - 2 * WindowTitlePadding());
+}
+
+float DockContainer::WindowTitleExtent(HWND window) const
+{
+    const int icon = ItemIconSize();
+    if (IsVertical()) return static_cast<float>(std::max(18, icon / 2 + ScaledSpacing()));
+    const auto* text = MeasureWindowTitle(window, icon);
+    const float width = text ? std::ceil(text->fullWidth) : 0.f;
+    return std::min(width, WindowTitleWidthLimit()) + 2 * WindowTitlePadding();
+}
+
+float DockContainer::WindowTitleSlotUnits(WindowTitleGroup group) const
+{
+    if (!group.Visible()) return 0.f;
+    float extent = static_cast<float>(2 * WindowTitlePadding());
+    for (const auto window : group.windows) extent += WindowTitleExtent(window);
+    return extent * group.amount / ItemPitch();
+}
+
+DockContainer::WindowTitleGeometry DockContainer::LayoutWindowTitleGroup(
+    RECT base, RECT visual, WindowTitleGroup group) const
+{
+    if (!group.Visible() || IsRectEmpty(&visual)) return {{}, visual, {}, 1.f};
+    const int magnifiedIcon = GetElementIconSize(base, visual);
+    const float zoom = static_cast<float>(magnifiedIcon) / ItemIconSize();
+    const int size = std::max(1, static_cast<int>(std::lround(magnifiedIcon * group.itemPresence)));
+    const int spacing = static_cast<int>(std::lround((ItemPitch() - ItemIconSize()) * group.itemPresence));
+    int padding = static_cast<int>(std::lround(WindowTitlePadding() * zoom * group.amount * group.itemPresence));
+    if (IsMergedWithStatusBar())
+        padding = FitMergedTitlePlateInset(padding, visual.bottom - visual.top, size, ScaledSpacing());
+    // The slot supplies the same external gap as every icon-only item.
+    // The capsule then owns the icon's internal inset on all three exposed edges.
+    if (IsVertical())
+    {
+        const LONG left = visual.left + (visual.right - visual.left - size) / 2;
+        const LONG top = visual.top + spacing / 2;
+        const RECT plate{left - padding, top, left + size + padding, visual.bottom - (spacing + 1) / 2};
+        const RECT icon{left, top + padding, left + size, top + padding + size};
+        return {plate, icon, {plate.left, icon.bottom, plate.right, plate.bottom - padding}, zoom};
+    }
+    const LONG top = visual.top + (visual.bottom - visual.top - size) / 2;
+    const LONG left = visual.left + spacing / 2;
+    const RECT plate{left, top - padding, visual.right - (spacing + 1) / 2, top + size + padding};
+    const RECT icon{left + padding, top, left + padding + size, top + size};
+    return {plate, icon, {icon.right, plate.top, plate.right - padding, plate.bottom}, zoom};
+}
+
+RECT DockContainer::WindowTitleIconRect(RECT base, RECT visual, WindowTitleGroup group) const
+{
+    return LayoutWindowTitleGroup(base, visual, group).icon;
+}
+
+RECT DockContainer::WindowTitlePreviewAnchor(RECT base, WindowTitleGroup group) const
+{
+    // Hovering a different title can move the painted capsule by a few pixels.
+    // Anchor the shared preview to its resting center, or to the visible part
+    // of that resting capsule in the scroll lane.
+    const RECT plate = LayoutWindowTitleGroup(base, base, group).plate;
+    const auto& layout = GetMagnificationLayout();
+    if (layout.maxScrollOffset <= 0 || layout.ZoneOf(base) == MagnificationZone::Trailing) return plate;
+    RECT visible{};
+    IntersectRect(&visible, &plate, &layout.viewport);
+    return visible;
+}
+
+std::vector<RECT> DockContainer::WindowTitleSegments(
+    const WindowTitleGeometry& geometry, WindowTitleGroup group) const
+{
+    if (!group.Visible() || IsRectEmpty(&geometry.titles)) return {};
+    const auto& area = geometry.titles;
+    const bool vertical = IsVertical();
+    std::vector<float> lengths;
+    lengths.reserve(group.windows.size());
+    float total = 0.f;
+    for (const auto window : group.windows)
+    {
+        lengths.push_back(WindowTitleExtent(window));
+        total += lengths.back();
+    }
+    const LONG leading = vertical ? area.top : area.left;
+    const float scale = (vertical ? area.bottom - leading : area.right - leading) / total;
+    float position = 0.f;
+    std::vector<RECT> segments;
+    segments.reserve(group.windows.size());
+    for (const float length : lengths)
+    {
+        const LONG begin = leading + std::lround(position * scale);
+        position += length;
+        const LONG end = leading + std::lround(position * scale);
+        if (vertical) segments.push_back({area.left, begin, area.right, end});
+        else segments.push_back({begin, area.top, end, area.bottom});
+    }
+    return segments;
+}
+
+HWND DockContainer::WindowTitleAtPoint(POINT point, RECT* titleRect) const
+{
+    if (!app_ || !app_->dockSettings_.showWindowTitles || !ShowsRunningArea()) return nullptr;
+    const auto hit = [&](RECT base, WindowTitleGroup group) -> HWND {
+        if (!group.interactive) return nullptr;
+        const RECT visual = GetElementVisualRect(base, point);
+        const auto segments = WindowTitleSegments(LayoutWindowTitleGroup(base, visual, group), group);
+        for (size_t index = 0; index < segments.size(); ++index)
+        {
+            const RECT segment = segments[index];
+            if (PtInRect(&segment, point))
+            {
+                if (titleRect) *titleRect = segment;
+                return group.windows[index];
+            }
+        }
+        return nullptr;
+    };
+    if (const auto* entry = EntryAtPoint(point))
+        return hit(entry->GetBounds(), EntryTitleGroup(entry->GetEntryIndex()));
+    if (const auto* running = RunningItemAtPoint(point))
+        return hit(running->GetBounds(), RunningTitleGroup(running->GetRunningIndex()));
+    return nullptr;
+}
+
+RECT DockContainer::DrawWindowTitleGroup(ID2D1DeviceContext* context, RECT base, RECT visual,
+    WindowTitleGroup group) const
+{
+    if (!context || !app_ || !app_->dwriteFactory_ || !group.Visible() || IsRectEmpty(&visual)) return visual;
+    const auto geometry = LayoutWindowTitleGroup(base, visual, group);
+    const bool vertical = IsVertical();
+    const auto monitor = GetMonitor();
+    const auto appearance = app_->CurrentDockAppearance(monitor);
+    const bool light = appearance.contentTheme == 1;
+    const auto& beauty = app_->iconBeautifySettings_;
+    const float opacity = group.itemPresence * group.amount;
+    const float surface = light ? .9f : .13f;
+    const float material = beauty.backgroundStartR * .2126f + beauty.backgroundStartG * .7152f +
+        beauty.backgroundStartB * .0722f;
+    const bool lightPlate = beauty.enabled ? std::lerp(surface, material, beauty.backgroundOpacity * opacity) > .52f : light;
+    const float ink = lightPlate ? .07f : .98f;
+    app_->DrawDockControlBackground(context, geometry.plate, 0, !light,
+        reinterpret_cast<std::uintptr_t>(group.windows.front()), monitor, true, opacity);
+    ComPtr<ID2D1SolidColorBrush> brush;
+    const auto color = D2D1::ColorF(ink, ink, ink, opacity);
+    if (FAILED(context->CreateSolidColorBrush(color, &brush))) return geometry.icon;
+
+    const POINT pointer = app_->lastMousePoint_;
+    const auto& scroll = GetMagnificationLayout();
+    const bool pointerCanReachTitle = scroll.maxScrollOffset <= 0 ||
+        scroll.ZoneOf(base) == MagnificationZone::Trailing || IsPointInScrollViewport(pointer);
+    const auto segments = WindowTitleSegments(geometry, group);
+    const float zoom = geometry.zoom;
+    const float textPadding = WindowTitlePadding() * zoom;
+    const int baseIconSize = ItemIconSize();
+    D2D1_MATRIX_3X2_F transform{};
+    context->GetTransform(&transform);
+    for (size_t index = 0; index < segments.size(); ++index)
+    {
+        const HWND window = group.windows[index];
+        if (!group.interactive && app_->dockSettings_.showWindowTitles && !app_->dockTaskWindowTitles_.contains(window))
+            continue;
+        auto* text = MeasureWindowTitle(window, baseIconSize);
+        if (!text) continue;
+        const RECT bounds = segments[index];
+        if (IsRectEmpty(&bounds)) continue;
+        if (index > 0)
+        {
+            brush->SetColor(D2D1::ColorF(ink, ink, ink, .23f * opacity));
+            const float inset = (vertical ? 5.f : 6.f) * zoom;
+            if (vertical && bounds.right - bounds.left > 2.f * inset)
+                context->DrawLine(D2D1::Point2F(bounds.left + inset, static_cast<float>(bounds.top)),
+                    D2D1::Point2F(bounds.right - inset, static_cast<float>(bounds.top)), brush.Get(), zoom);
+            if (!vertical && bounds.bottom - bounds.top > 2.f * inset)
+                context->DrawLine(D2D1::Point2F(static_cast<float>(bounds.left), bounds.top + inset),
+                    D2D1::Point2F(static_cast<float>(bounds.left), bounds.bottom - inset), brush.Get(), zoom);
+        }
+        const bool hovered = group.interactive && group.amount >= .98f &&
+            PtInRect(&bounds, pointer) && pointerCanReachTitle;
+        const float width = std::min(bounds.right - bounds.left - 2.f * textPadding,
+            WindowTitleWidthLimit() * zoom);
+        const float height = static_cast<float>(bounds.bottom - bounds.top);
+        if (width < 4.f || height < 8.f) continue;
+
+        auto* layout = text->full.Get();
+        const float fullWidth = text->fullWidth * zoom;
+        const float overflow = fullWidth - width;
+        const float cycle = fullWidth + std::max(16.f, 2.f * text->fontSize) * zoom;
+        float travel = 0.f;
+        if (hovered && overflow > 1.f)
+        {
+            const auto now = GetTickCount64();
+            if (titleMarqueeWindow_ != window)
+            {
+                titleMarqueeWindow_ = window;
+                titleMarqueeStart_ = now;
+            }
+            constexpr float delayMs = 500.f;
+            constexpr float speed = .045f; // Pixels per millisecond at the normal size.
+            const float elapsed = static_cast<float>(now - titleMarqueeStart_);
+            travel = std::max(0.f, elapsed - delayMs) * speed * zoom;
+            titleMarqueeAnimating_ = true;
+            app_->EnsureUiAnimationFrame();
+        }
+        else if (titleMarqueeWindow_ == window)
+        {
+            titleMarqueeWindow_ = nullptr;
+            titleMarqueeAnimating_ = false;
+        }
+        const float offset = std::fmod(travel, cycle);
+        brush->SetColor(color);
+        const float left = bounds.left + textPadding;
+        const float top = static_cast<float>(bounds.top);
+        const float originY = top + (height - layout->GetMaxHeight() * zoom) * .5f;
+        const float centerOffset = vertical ? std::max(0.f, width - fullWidth) * .5f : 0.f;
+        const float origin = left + centerOffset - offset;
+        ComPtr<ID2D1LinearGradientBrush> fade;
+        if (overflow > 0.f)
+        {
+            const float ramp = std::min(12.f * zoom, width * .25f) / width;
+            auto leading = color;
+            auto trailing = color;
+            leading.a *= 1.f - std::min(1.f, travel / (3.f * zoom));
+            trailing.a *= 1.f - std::min(1.f, (overflow + travel) / (3.f * zoom));
+            const D2D1_GRADIENT_STOP stops[]{{0.f, leading}, {ramp, color},
+                {1.f - ramp, color}, {1.f, trailing}};
+            ComPtr<ID2D1GradientStopCollection> collection;
+            if (SUCCEEDED(context->CreateGradientStopCollection(stops, ARRAYSIZE(stops), &collection)))
+                context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(
+                    D2D1::Point2F((left - origin) / zoom, 0.f),
+                    D2D1::Point2F((left + width - origin) / zoom, 0.f)), collection.Get(), &fade);
+        }
+        context->PushAxisAlignedClip(D2D1::RectF(left, top, left + width, top + height), D2D1_ANTIALIAS_MODE_ALIASED);
+        // Keep the measured line layout stable and let Direct2D position the
+        // glyphs between pixels as the capsule grows.
+        context->SetTransform(D2D1::Matrix3x2F::Scale(zoom, zoom) * D2D1::Matrix3x2F::Translation(origin, originY) * transform);
+        ID2D1Brush* inkBrush = fade ? static_cast<ID2D1Brush*>(fade.Get()) : brush.Get();
+        context->DrawTextLayout(D2D1::Point2F(0.f, 0.f), layout, inkBrush, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
+        if (offset + width > cycle)
+            context->DrawTextLayout(D2D1::Point2F(cycle / zoom, 0.f), layout, inkBrush, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
+        context->SetTransform(transform);
+        context->PopAxisAlignedClip();
+    }
+    return geometry.icon;
+}
+
 DockContainer::PresentationState DockContainer::CapturePresentationState() const
 {
     return {area_, magnificationFocusRect_, scrollOffset_,
-        magnificationEntry_, singleMagnification_, entryRemovals_, keyboardFocusKey_};
+        magnificationEntry_, singleMagnification_, entryRemovals_, presentationMotion_, keyboardFocusKey_};
 }
 
 bool DockContainer::RestorePresentationState(const PresentationState& state)
@@ -416,8 +1000,10 @@ bool DockContainer::RestorePresentationState(const PresentationState& state)
     magnificationEntry_ = state.entry;
     singleMagnification_ = state.single;
     if (state.removals) entryRemovals_ = state.removals;
+    if (state.motion) presentationMotion_ = state.motion;
     keyboardFocusKey_ = state.keyboardFocusKey;
     ReconcileEntryRemovals();
+    InvalidateSlots();
     return true;
 }
 
@@ -436,6 +1022,7 @@ void DockContainer::SetReservedArea(RECT area)
     magnificationFocusRect_ = {};
     magnificationEntry_ = {};
     singleMagnification_ = {};
+    presentationMotion_->hover = {};
 }
 
 RECT DockContainer::GetDesktopItemVisualRect(
@@ -461,13 +1048,19 @@ RECT DockContainer::GetDesktopItemVisualRect(
 
 bool DockContainer::IsVertical() const
 {
-    return app_ && (app_->dockSettings_.position == DockPosition::Left ||
-        app_->dockSettings_.position == DockPosition::Right);
+    return app_ && (Position() == DockPosition::Left ||
+        Position() == DockPosition::Right);
 }
 
 bool DockContainer::IsEdgeAttached() const
 {
-    return app_ && app_->dockSettings_.edgeAttached;
+    return app_ && MonitorLayout().edgeAttached;
+}
+
+bool DockContainer::UsesSpreadEdge() const
+{
+    const auto layout = MonitorLayout();
+    return layout.edgeAttached && !layout.edgeCentered;
 }
 
 bool DockContainer::IsMergedWithStatusBar() const
@@ -500,7 +1093,60 @@ void DockContainer::RefreshEntryGroupCounts() const
         app_ ? app_->DockMainEntryCount() : 0;
     folderEntryCount_ =
         app_ ? app_->DockFolderEntryCount() : 0;
+    separatorEntryCount_ = 0;
+    folderSeparatorCount_ = 0;
+    quickSearchEntryIndex_ = static_cast<size_t>(-1);
+    if (entries_)
+        for (size_t i = 0; i < entries_->size(); ++i)
+        {
+            const auto type = (*entries_)[i].type;
+            if (type == DockEntryType::Separator) ++(i < mainEntryCount_ ? separatorEntryCount_ : folderSeparatorCount_);
+            if (type == DockEntryType::QuickSearch) quickSearchEntryIndex_ = i;
+        }
     entryGroupCountGeneration_ = generation;
+}
+
+float DockContainer::FixedEntryUnits() const
+{
+    RefreshEntryGroupCounts();
+    float units = static_cast<float>(mainEntryCount_) - static_cast<float>(separatorEntryCount_) * (1.0f - SeparatorSlotUnits());
+    if (app_ && ShowsRunningArea() &&
+        (app_->dockSettings_.showWindowTitles || !presentationMotion_->groups.empty()))
+        for (size_t index = 0; index < mainEntryCount_; ++index)
+            units += WindowTitleSlotUnits(EntryTitleGroup(index));
+    return units;
+}
+
+float DockContainer::FolderEntryUnits() const
+{
+    RefreshEntryGroupCounts();
+    const bool hiddenSearch = app_ && !app_->dockSettings_.showQuickSearchButton &&
+        quickSearchEntryIndex_ < mainEntryCount_ + folderEntryCount_;
+    float units = static_cast<float>(folderEntryCount_ - static_cast<size_t>(hiddenSearch)) -
+        static_cast<float>(folderSeparatorCount_) * (1.0f - SeparatorSlotUnits());
+    if (app_ && app_->dockSettings_.freeItemOrder && ShowsRunningArea() &&
+        (app_->dockSettings_.showWindowTitles || !presentationMotion_->groups.empty()))
+        for (size_t index = mainEntryCount_; index < mainEntryCount_ + folderEntryCount_; ++index)
+            units += WindowTitleSlotUnits(EntryTitleGroup(index));
+    const float extent = units + static_cast<float>(HasImplicitSearchSlot()) +
+        static_cast<float>(EmptyRunningDragFileSlots()) + AdditionalSlotUnits(true);
+    return extent <= 0.0f && app_ ? 0.5f : extent;
+}
+
+float DockContainer::SeparatorSlotUnits() const
+{
+    return static_cast<float>(ScaledSeparatorGap()) / static_cast<float>(ItemPitch());
+}
+
+size_t DockContainer::ModelEntryCount() const
+{
+    return entries_ ? entries_->size() : 0;
+}
+
+bool DockContainer::HasImplicitSearchSlot() const
+{
+    RefreshEntryGroupCounts();
+    return app_ && app_->dockSettings_.showQuickSearchButton && quickSearchEntryIndex_ >= ModelEntryCount();
 }
 
 size_t DockContainer::SortableEntryCount() const
@@ -520,44 +1166,20 @@ size_t DockContainer::FolderEntryBegin() const
     return SortableEntryCount();
 }
 
-bool DockContainer::HasOnlyRecycleBinDragSource() const
-{
-    if (!app_)
-        return false;
-
-    const auto& sourceItems = app_->dragSession_.Items();
-    if (sourceItems.empty())
-        return false;
-
-    return std::all_of(sourceItems.begin(), sourceItems.end(),
-        [&](Item* source) {
-            if (auto* icon = dynamic_cast<DesktopIcon*>(source))
-            {
-                const DesktopItem* item = icon->GetDesktopItem();
-                return item &&
-                    _wcsicmp(item->desktopIconClsid.c_str(),
-                        kDesktopIconClsidRecycleBin) == 0;
-            }
-
-            if (auto* dockItem = dynamic_cast<DockEntryItem*>(source))
-            {
-                const size_t index = dockItem->GetEntryIndex();
-                return index < app_->dockEntries_.size() &&
-                    app_->IsRecycleBinDockEntry(
-                        app_->dockEntries_[index]);
-            }
-            return false;
-        });
-}
-
 bool DockContainer::IsFolderDragSource(Item* source) const
 {
     if (!app_) return false;
     if (auto* dockItem = dynamic_cast<DockEntryItem*>(source))
     {
         const size_t index = dockItem->GetEntryIndex();
-        return index < app_->dockEntries_.size() &&
-            app_->IsFolderDockEntry(app_->dockEntries_[index]);
+        if (index >= app_->dockEntries_.size()) return false;
+        const auto& entry = app_->dockEntries_[index];
+        if (app_->IsRecycleBinDockEntry(entry))
+            return !app_->dockSettings_.freeItemOrder ||
+                entry.freeOrderSection.value_or(DockEntrySection::Files) == DockEntrySection::Files;
+        return entry.type == DockEntryType::QuickSearch ||
+            (entry.type == DockEntryType::Separator && entry.freeOrderSection == DockEntrySection::Files) ||
+            app_->IsFolderDockEntry(entry);
     }
     if (auto* widget = dynamic_cast<Widget*>(source))
     {
@@ -579,10 +1201,14 @@ bool DockContainer::IsFolderDragSource(Item* source) const
             (app_->widgets_[widgetIndex].type == DesktopWidgetType::FolderMapping ||
              app_->widgets_[widgetIndex].type == DesktopWidgetType::FileCategories);
     }
-    if (auto* icon = dynamic_cast<DesktopIcon*>(source))
+    const DesktopItem* item = nullptr;
+    if (const auto* icon = dynamic_cast<const DesktopIcon*>(source))
+        item = icon->GetDesktopItem();
+    else if (const auto* frequent = dynamic_cast<const DockFrequentItem*>(source);
+        frequent && frequent->GetItemIndex() < app_->items_.size())
+        item = &app_->items_[frequent->GetItemIndex()];
+    if (item)
     {
-        const DesktopItem* item = icon->GetDesktopItem();
-        if (!item) return false;
         const std::wstring& reference =
             item->layoutKey.empty()
             ? item->parsingName
@@ -592,7 +1218,7 @@ bool DockContainer::IsFolderDragSource(Item* source) const
             reference,
             true,
         };
-        return app_->ResolveDockFolderTarget(
+        return app_->IsRecycleBinDockEntry(probe) || app_->ResolveDockFolderTarget(
             probe).kind !=
                 snowdesktop::item_location::FolderTargetKind::None;
     }
@@ -632,7 +1258,7 @@ bool DockContainer::HasOnlyFolderDragSource() const
 
 bool DockContainer::HasMixedFolderDragSource() const
 {
-    if (!app_) return false;
+    if (!app_ || app_->dockSettings_.freeItemOrder) return false;
     bool folders = false, main = false;
     if (app_->dragDropController_.IsExternalDragActive())
         for (const auto& path : app_->externalFileDropPaths_)
@@ -646,10 +1272,20 @@ bool DockContainer::HasMixedFolderDragSource() const
     return folders && main;
 }
 
-snowdesktop::dock_folder_rules::InsertRange DockContainer::GetDragInsertRange() const
+snowdesktop::dock_folder_rules::InsertRange DockContainer::GetDragInsertRange(POINT point) const
 {
-    const auto main = SortableEntryCount(), folders = FolderEntryCount();
-    if (HasMixedFolderDragSource()) return {0, main + folders};
+    const auto main = SortableEntryCount();
+    const bool freeOrder = app_ && app_->dockSettings_.freeItemOrder;
+    const auto end = SortableFileEnd(entries_, freeOrder);
+    const auto folders = end - main;
+    if (freeOrder)
+    {
+        const auto& sources = app_->dragSession_.SourceList().entries;
+        const bool searchDrag = std::any_of(sources.begin(), sources.end(),
+            [](const auto& source) { return source.fromDock && source.dockEntryType == DockEntryType::QuickSearch; });
+        return snowdesktop::dock_folder_rules::GroupInsertRange(searchDrag || GetSectionAtPoint(point) == DockEntrySection::Files, main, folders);
+    }
+    if (HasMixedFolderDragSource()) return {0, end};
     return snowdesktop::dock_folder_rules::GroupInsertRange(HasOnlyFolderDragSource(), main, folders);
 }
 
@@ -661,7 +1297,7 @@ int DockContainer::ItemIconSize() const
         const int height = static_cast<int>(area_.bottom - area_.top);
         const int padding = snowdesktop::MergedDockVerticalPadding(height, ScaledSpacing());
         const int available = std::max(1, height - 2 * padding);
-        return std::max(1, static_cast<int>(std::round(available * ClampMergedDockIconScale(app_->dockSettings_.mergedIconScale))));
+        return std::max(1, static_cast<int>(std::round(available * ClampMergedDockIconScale(MonitorLayout().mergedIconScale))));
     }
     const POINT center{
         (area_.left + area_.right) / 2,
@@ -670,7 +1306,7 @@ int DockContainer::ItemIconSize() const
     const GridPage* page = app_->GridPageFromPoint(center);
     const int baseIconSize = page ? app_->GetDockPageItemIconSize(*page) : kIconSize;
     return std::max(1, static_cast<int>(std::round(
-        baseIconSize * ClampDockScale(app_->dockSettings_.thicknessScale))));
+        baseIconSize * ClampDockScale(MonitorLayout().thicknessScale))));
 }
 
 int DockContainer::ItemPitch() const
@@ -681,24 +1317,30 @@ int DockContainer::ItemPitch() const
 int DockContainer::ScaledSpacing() const
 {
     const float scale = app_
-        ? ResolveDockScale(app_->dockSettings_, IsMergedWithStatusBar()) : 1.0f;
+        ? ResolveDockScale(MonitorLayout(), IsMergedWithStatusBar()) : 1.0f;
     return std::max(1, static_cast<int>(std::round(kDockSpacing * scale)));
 }
 
 int DockContainer::ScaledSeparatorGap() const
 {
     const float scale = app_
-        ? ResolveDockScale(app_->dockSettings_, IsMergedWithStatusBar()) : 1.0f;
+        ? ResolveDockScale(MonitorLayout(), IsMergedWithStatusBar()) : 1.0f;
     return std::max(1, static_cast<int>(std::round(kDockSeparatorGap * scale)));
 }
 
 float DockContainer::RunningSlotUnits() const
 {
+    if (!app_ || !ShowsRunningArea()) return 0.0f;
+    const int pitch = ItemPitch();
+    const float iconFraction = IsVertical() ? 0.0f : static_cast<float>(ItemIconSize()) / pitch;
     float units = 0.0f;
-    if (app_)
-        for (const auto& running : app_->dockUnpinnedRunningApps_)
-            units += running.presence.Amount();
-    return units;
+    for (size_t index = 0; index < app_->dockUnpinnedRunningApps_.size(); ++index)
+    {
+        const auto& running = app_->dockUnpinnedRunningApps_[index];
+        units += RunningItemSlotUnits(running, iconFraction) +
+            WindowTitleSlotUnits(RunningTitleGroup(index)) * running.presence.Amount();
+    }
+    return units + RunningDividerAmount(app_->dockUnpinnedRunningApps_) * ScaledSeparatorGap() / pitch;
 }
 
 int DockContainer::EdgeMargin() const
@@ -714,7 +1356,7 @@ int DockContainer::EdgeMargin() const
             return app_->GetDockPageEdgeMargin(*page, IsVertical());
     }
     return ScaleDockEdgeDistance(IsVertical() ? kGridMarginX : kGridMarginY,
-        app_ ? app_->dockSettings_.edgeDistanceScale : 1.0f);
+        app_ ? MonitorLayout().edgeDistanceScale : 1.0f);
 }
 
 BarStyle DockContainer::GetInsertionStyle() const
@@ -740,9 +1382,10 @@ size_t DockContainer::PendingFileCount(bool folders) const
     for (const auto& request : app_->pendingLandingCaches_)
         if (request.dockMonitor && request.dockMonitor == monitor && request.waitingForFiles)
         {
-            if (request.files.empty() && !folders) ++count;
+            if (request.files.empty() && (request.dockSection == DockEntrySection::Files) == folders) ++count;
             for (const auto& file : request.files)
-                if (file.appearance->isDirectory == folders) ++count;
+                if ((request.dockSection ? *request.dockSection == DockEntrySection::Files : file.appearance->isDirectory) == folders)
+                    ++count;
         }
     return count;
 }
@@ -759,25 +1402,29 @@ size_t DockContainer::EmptyRunningDragFixedSlots() const
 
 size_t DockContainer::EmptyRunningDragFileSlots() const
 {
-    return app_ && app_->IsDockRunningDragExplorer() && FolderEntryCount() == 0 ? 1 : 0;
+    if (!app_ || !entries_ || app_->dockSettings_.freeItemOrder || !app_->IsDockRunningDragExplorer())
+        return 0;
+    const auto begin = entries_->begin() + static_cast<std::ptrdiff_t>(FolderEntryBegin());
+    return std::none_of(begin, entries_->end(), [&](const DockEntry& entry) {
+        return entry.type != DockEntryType::QuickSearch && !app_->IsRecycleBinDockEntry(entry);
+    }) ? 1 : 0;
 }
 
 RECT DockContainer::GetBounds() const
 {
     ReconcileEntryRemovals();
-    const size_t count = entries_ ? entries_->size() : 0;
-    const float runningUnits = RunningSlotUnits();
+    return BoundsForRunningUnits(RunningSlotUnits());
+}
+
+RECT DockContainer::BoundsForRunningUnits(float runningUnits) const
+{
     const size_t frequentCount = app_
-        ? app_->GetFrequentDockItemIndices().size() : 0;
-    const size_t fixedCount = SortableEntryCount() + EmptyRunningDragFixedSlots();
+        ? app_->GetFrequentDockItemIndices(MonitorLayout()).size() : 0;
     const bool showWindowsButton = app_ && ShowDockWindowsButton(app_->dockSettings_);
-    const bool showSearchButton = app_ && app_->dockSettings_.showQuickSearchButton;
-    const bool hasRecycleBin = count > 0 && app_ && app_->IsRecycleBinDockEntry(entries_->back());
     const auto axis = snowdesktop::dock_entry_removal::LayoutDockAxis(
-        showWindowsButton, static_cast<float>(fixedCount) + AdditionalSlotUnits(false),
+        showWindowsButton, FixedEntryUnits() + static_cast<float>(EmptyRunningDragFixedSlots()) + AdditionalSlotUnits(false),
         runningUnits, static_cast<float>(frequentCount),
-        static_cast<float>(FolderEntryCount() + EmptyRunningDragFileSlots()) + AdditionalSlotUnits(true) +
-            static_cast<float>(showSearchButton) + static_cast<float>(hasRecycleBin));
+        FolderEntryUnits());
     const bool vertical = IsVertical();
     const int iconSize = ItemIconSize();
     const int slotLength = ItemPitch();
@@ -801,136 +1448,122 @@ RECT DockContainer::GetBounds() const
     }
     if (IsEdgeAttached())
     {
-        switch (app_->dockSettings_.position)
+        const int leading = vertical ? area_.top : area_.left;
+        const int trailing = vertical ? area_.bottom : area_.right;
+        const int centered = leading + (trailing - leading - length) / 2;
+        const int start = UsesSpreadEdge() ? leading : centered;
+        const int end = UsesSpreadEdge() ? trailing : centered + length;
+        switch (Position())
         {
         case DockPosition::Top:
-            return RECT{ area_.left, area_.top, area_.right, area_.top + thickness };
+            return RECT{ start, area_.top, end, area_.top + thickness };
         case DockPosition::Left:
-            return RECT{ area_.left, area_.top, area_.left + thickness, area_.bottom };
+            return RECT{ area_.left, start, area_.left + thickness, end };
         case DockPosition::Right:
-            return RECT{ area_.right - thickness, area_.top, area_.right, area_.bottom };
+            return RECT{ area_.right - thickness, start, area_.right, end };
         case DockPosition::Bottom:
         default:
-            return RECT{ area_.left, area_.bottom - thickness, area_.right, area_.bottom };
+            return RECT{ start, area_.bottom - thickness, end, area_.bottom };
         }
     }
     const int edgeDistance = EdgeMargin();
     const int innerGap = 0;
     if (vertical)
     {
-        const int left = app_ && app_->dockSettings_.position == DockPosition::Left
+        const int left = app_ && Position() == DockPosition::Left
             ? area_.left + edgeDistance
             : area_.left + innerGap;
         const int top = area_.top + (areaHeight - length) / 2;
         return RECT{ left, top, left + thickness, top + length };
     }
     const int left = area_.left + (areaWidth - length) / 2;
-    const int top = app_ && app_->dockSettings_.position == DockPosition::Top
+    const int top = app_ && Position() == DockPosition::Top
         ? area_.top + edgeDistance
         : area_.top + innerGap;
     return RECT{ left, top, left + length, top + thickness };
 }
 
-std::vector<RECT> DockContainer::GetLeadingMagnificationRects() const
+const DockContainer::MagnificationLayout& DockContainer::GetMagnificationLayout() const
 {
-    std::vector<RECT> candidates;
-    const RECT windowsButton = GetWindowsButtonRect();
-    if (!IsRectEmpty(&windowsButton))
-        candidates.push_back(windowsButton);
-
     const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
+    if (!magnificationLayout_) magnificationLayout_ = std::make_unique<MagnificationLayout>();
+    auto& layout = *magnificationLayout_;
+    if (layout.slotGeneration == GetSlotGeneration()) return layout;
+
+    // Hit testing, preview positioning and painting can inspect the same
+    // slots several times for one pointer sample. Reuse their geometry until
+    // the model, scroll offset or title animation rebuilds the slots.
+    layout.slotGeneration = GetSlotGeneration();
+    layout.candidates.clear();
+    layout.wideItems.clear();
+    layout.separators.clear();
+    for (auto& track : layout.tracks)
+    {
+        track.scale = 0.f;
+        track.cells.clear();
+        track.painted.clear();
+    }
+    ReconcileEntryRemovals();
+    const float runningUnits = RunningSlotUnits();
+    layout.bounds = BoundsForRunningUnits(runningUnits);
+    const auto scroll = ResolveScrollLayout(layout.bounds, runningUnits);
+    layout.viewport = scroll.viewport;
+    layout.maxScrollOffset = scroll.maxOffset;
+    layout.scrollsFiles = scroll.includesFiles;
+    layout.windowsButton = GetWindowsButtonRect(layout.bounds);
+    layout.edgeAnchored = layout.maxScrollOffset > 0 ||
+        snowdesktop::dock_magnification::UsesEdgeAnchoredMagnification(
+            UsesSpreadEdge(), IsMergedWithStatusBar());
+
+    auto& candidates = layout.candidates;
     const size_t fixedCount = SortableEntryCount();
-    candidates.reserve(candidates.size() + fixedCount +
-        runningItems_.size() + frequentItems_.size());
-    const RECT viewport = GetScrollViewport(GetBounds());
-    const bool hasOverflow = GetMaxScrollOffset(GetBounds()) > 0;
-    const auto includeVisible = [&](const RECT& bounds) {
-        RECT visible{};
-        if (!IsRectEmpty(&bounds) &&
-            (!hasOverflow || IntersectRect(&visible, &bounds, &viewport)))
-            candidates.push_back(bounds);
-    };
-    for (size_t index = 0;
-        index < fixedCount && index < slots.size(); ++index)
-    {
-        if (!slots[index]) continue;
-        const RECT bounds = slots[index]->GetBounds();
-        includeVisible(bounds);
-    }
-    for (const auto& item : runningItems_)
-    {
-        if (!item) continue;
-        if (!app_ || item->GetRunningIndex() >= app_->dockUnpinnedRunningApps_.size() ||
-            !app_->dockUnpinnedRunningApps_[item->GetRunningIndex()].presence.Interactive()) continue;
-        const RECT bounds = item->GetBounds();
-        includeVisible(bounds);
-    }
-    for (const auto& item : frequentItems_)
-    {
-        if (!item) continue;
-        const RECT bounds = item->GetBounds();
-        includeVisible(bounds);
-    }
-    return candidates;
-}
-
-std::vector<RECT> DockContainer::GetTrailingMagnificationRects() const
-{
-    std::vector<RECT> candidates;
-    const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
     const size_t folderBegin = FolderEntryBegin();
     const size_t folderEnd = folderBegin + FolderEntryCount();
-    candidates.reserve(FolderEntryCount() + 2);
-    for (size_t index = folderBegin;
-         index < folderEnd && index < slots.size(); ++index)
-    {
-        if (!slots[index]) continue;
-        const RECT bounds = slots[index]->GetBounds();
-        if (!IsRectEmpty(&bounds))
-            candidates.push_back(bounds);
-    }
+    const bool vertical = IsVertical();
+    const int pitch = ItemPitch();
+    candidates.reserve(slots.size() + 1);
+    const auto include = [&](const RECT& cell) {
+        if (IsRectEmpty(&cell)) return;
+        candidates.push_back(cell);
+        const LONG length = vertical ? cell.bottom - cell.top : cell.right - cell.left;
+        if (length > pitch + 1) layout.wideItems.push_back(cell);
+    };
+    include(layout.windowsButton);
+    const auto includeVisible = [&](const RECT& cell) {
+        RECT visible{};
+        if (layout.maxScrollOffset <= 0 || IntersectRect(&visible, &cell, &layout.viewport)) include(cell);
+    };
+    const auto includeSlot = [&](size_t index, MagnificationZone zone) {
+        if (!slots[index]) return;
+        const RECT cell = slots[index]->GetBounds();
+        if (IsRectEmpty(&cell)) return;
+        if (entries_ && index < entries_->size() && (*entries_)[index].type == DockEntryType::Separator)
+            layout.separators.emplace_back(cell, zone);
+        else if (zone == MagnificationZone::Leading) includeVisible(cell);
+        else include(cell);
+    };
+    for (size_t index = 0; index < fixedCount && index < slots.size(); ++index)
+        includeSlot(index, MagnificationZone::Leading);
+    for (const auto& item : runningItems_)
+        if (item && app_ && item->GetRunningIndex() < app_->dockUnpinnedRunningApps_.size() &&
+            app_->dockUnpinnedRunningApps_[item->GetRunningIndex()].presence.Interactive())
+            includeVisible(item->GetBounds());
+    for (const auto& item : frequentItems_)
+        if (item)
+            includeVisible(item->GetBounds());
 
-    const RECT search = GetSearchRect();
-    if (!IsRectEmpty(&search))
-        candidates.push_back(search);
-
-    const size_t count = entries_ ? entries_->size() : 0;
-    if (count > 0 && app_ &&
-        app_->IsRecycleBinDockEntry(entries_->back()) &&
-        count - 1 < slots.size() && slots[count - 1])
+    const auto filesZone = layout.scrollsFiles ? MagnificationZone::Leading : MagnificationZone::Trailing;
+    layout.leadingCount = candidates.size();
+    for (size_t index = folderBegin; index < folderEnd && index < slots.size(); ++index)
+        includeSlot(index, filesZone);
+    if (HasImplicitSearchSlot() && !slots.empty())
     {
-        const RECT recycleBin = slots[count - 1]->GetBounds();
-        if (!IsRectEmpty(&recycleBin))
-            candidates.push_back(recycleBin);
+        const RECT search = slots.back()->GetBounds();
+        if (layout.scrollsFiles) includeVisible(search);
+        else include(search);
     }
-    return candidates;
-}
-
-DockContainer::MagnificationZone
-DockContainer::GetMagnificationZone(const RECT& baseRect) const
-{
-    for (const RECT& candidate : GetLeadingMagnificationRects())
-    {
-        if (EqualRect(&candidate, &baseRect))
-            return MagnificationZone::Leading;
-    }
-    for (const RECT& candidate : GetTrailingMagnificationRects())
-    {
-        if (EqualRect(&candidate, &baseRect))
-            return MagnificationZone::Trailing;
-    }
-    return MagnificationZone::None;
-}
-
-std::vector<RECT> DockContainer::GetElementBaseRects() const
-{
-    std::vector<RECT> candidates =
-        GetLeadingMagnificationRects();
-    std::vector<RECT> trailing =
-        GetTrailingMagnificationRects();
-    candidates.insert(candidates.end(),
-        trailing.begin(), trailing.end());
-    return candidates;
+    if (layout.scrollsFiles) layout.leadingCount = candidates.size();
+    return layout;
 }
 
 bool DockContainer::IsMagnificationSuppressed() const
@@ -944,34 +1577,34 @@ bool DockContainer::IsMagnificationSuppressed() const
             app_->IsDockContainerInteractionVisible(this));
 }
 
-bool DockContainer::UsesEdgeAnchoredMagnification() const
-{
-    // Overflow has fixed controls at both ends even inside shared bar chrome.
-    return GetMaxScrollOffset(GetBounds()) > 0 ||
-        snowdesktop::dock_magnification::UsesEdgeAnchoredMagnification(
-            IsEdgeAttached(), IsMergedWithStatusBar());
-}
-
 float DockContainer::GetMaximumMagnificationScale() const
 {
     if (!app_ || IsMagnificationSuppressed())
         return 1.0f;
     return snowdesktop::dock_magnification::ResolveFocusScale(
-        app_->dockSettings_.hoverEffect,
-        app_->dockSettings_.hoverScale,
+        MonitorLayout().hoverEffect,
+        MonitorLayout().hoverScale,
         snowdesktop::animation::RuntimeAnimationsEnabled());
 }
 
 float DockContainer::GetCurrentMagnificationScale() const
 {
     const float maximum = GetMaximumMagnificationScale();
-    return app_ && app_->dockSettings_.hoverEffect == 2
+    return app_ && MonitorLayout().hoverEffect == 2
         ? magnificationEntry_.FocusScale(maximum) : maximum;
+}
+
+bool DockContainer::IsTitleTransitioning() const
+{
+    return std::ranges::any_of(presentationMotion_->groups, [](const auto& entry) {
+        return entry.second.presence.IsAnimating();
+    });
 }
 
 bool DockContainer::IsMagnificationAnimating() const
 {
-    return magnificationEntry_.IsAnimating() || singleMagnification_.IsAnimating();
+    return magnificationEntry_.IsAnimating() || singleMagnification_.IsAnimating() ||
+        titleMarqueeAnimating_ || IsTitleTransitioning();
 }
 
 bool DockContainer::AdvanceMagnificationAnimation(double nowMilliseconds)
@@ -982,13 +1615,28 @@ bool DockContainer::AdvanceMagnificationAnimation(double nowMilliseconds)
     // frame, even if the pointer stopped moving after entering the Dock.
     if (!app_ || !app_->IsDockContainerInteractionVisible(this))
     {
+        titleMarqueeAnimating_ = false;
+        titleMarqueeWindow_ = nullptr;
         magnificationFocusRect_ = {};
         magnificationEntry_ = {};
         singleMagnification_ = {};
+        presentationMotion_->hover = {};
+        if (IsTitleTransitioning())
+        {
+            for (auto& entry : presentationMotion_->groups)
+                entry.second.presence.SetVisible(entry.second.presence.Visible(), nowMilliseconds, false);
+            InvalidateSlots();
+        }
     }
     else
     {
-        ResolveMagnificationFocusRect(app_->lastMousePoint_);
+        if (IsTitleTransitioning())
+        {
+            for (auto& entry : presentationMotion_->groups)
+                entry.second.presence.Advance(nowMilliseconds);
+            InvalidateSlots();
+        }
+        ResolveMagnificationFocusRect(app_->lastMousePoint_, GetMagnificationLayout());
         magnificationEntry_.Advance(nowMilliseconds);
         singleMagnification_.Advance(nowMilliseconds);
     }
@@ -1002,48 +1650,33 @@ int DockContainer::GetLaunchAnimationPadding(bool reserveForLaunch) const
     const int iconSize = static_cast<int>(std::ceil(
         ItemIconSize() * GetMaximumMagnificationScale()));
     return snowdesktop::dock_launch_animation::PaddingPixels(
-        iconSize, app_->dockSettings_.launchEffect == 1 &&
+        iconSize, MonitorLayout().launchEffect == 1 &&
             snowdesktop::animation::RuntimeAnimationsEnabled(),
         !app_->dockLaunchBounces_.empty(), reserveForLaunch);
 }
 
-RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer) const
+RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer, const MagnificationLayout& layout) const
 {
     if (IsMagnificationSuppressed())
     {
         magnificationFocusRect_ = {};
         magnificationEntry_ = {};
         singleMagnification_ = {};
+        presentationMotion_->hover = {};
         return RECT{};
     }
 
-    const std::vector<RECT> candidates = GetElementBaseRects();
-    RECT viewport = GetScrollViewport(GetBounds());
-    const RECT windowsButton = GetWindowsButtonRect();
-    const bool hasOverflow = GetMaxScrollOffset(GetBounds()) > 0;
-    if (hasOverflow)
-    {
-        // Use the current painted fixed controls as occluders. Querying the
-        // public visual accessor here would recursively resolve hover.
-        const RECT leadingVisual = IsRectEmpty(&windowsButton) ? RECT{} :
-            MagnifyElementRect(windowsButton, magnificationFocusRect_, pointer);
-        const auto trailing = GetTrailingMagnificationRects();
-        const RECT trailingVisual = trailing.empty() ? RECT{} :
-            MagnifyElementRect(trailing.front(), magnificationFocusRect_, pointer);
-        viewport = snowdesktop::dock_magnification::FitOverflowViewportToFixedVisuals(
-            viewport, app_->dockSettings_.position, leadingVisual, trailingVisual, ScaledSeparatorGap());
-        if (!IsRectEmpty(&leadingVisual))
-        {
-            if (IsVertical()) viewport.top = std::min(viewport.bottom, leadingVisual.bottom + ScaledSeparatorGap() / 2);
-            else viewport.left = std::min(viewport.right, leadingVisual.right + ScaledSeparatorGap() / 2);
-        }
-    }
+    const auto& candidates = layout.candidates;
+    const auto& windowsButton = layout.windowsButton;
+    const bool hasOverflow = layout.maxScrollOffset > 0;
+    // The currently painted fixed controls can occlude the scrolling lane.
+    const RECT viewport = GetVisualScrollViewport(pointer, layout, magnificationFocusRect_);
+    const bool pointerInViewport = IsVertical()
+        ? pointer.y >= viewport.top && pointer.y < viewport.bottom
+        : pointer.x >= viewport.left && pointer.x < viewport.right;
     const auto pointerVisibleFor = [&](const RECT& candidate) {
-        if (!hasOverflow || EqualRect(&candidate, &windowsButton) ||
-            GetMagnificationZone(candidate) == MagnificationZone::Trailing)
-            return true;
-        return IsVertical() ? pointer.y >= viewport.top && pointer.y < viewport.bottom
-            : pointer.x >= viewport.left && pointer.x < viewport.right;
+        return !hasOverflow || pointerInViewport || EqualRect(&candidate, &windowsButton) ||
+            layout.ZoneOf(candidate) == MagnificationZone::Trailing;
     };
     const auto previous = std::find_if(
         candidates.begin(), candidates.end(),
@@ -1065,8 +1698,18 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer) const
     };
     const auto resolveRawFocus = [&]() {
         RECT best{};
-        long long bestDistance =
-            std::numeric_limits<long long>::max();
+        long long bestDistance = std::numeric_limits<long long>::max();
+        if (!layout.wideItems.empty() && previous != candidates.end())
+        {
+            // The current item can extend over its resting neighbors.
+            // Match the painted cells while the pointer is inside the Dock.
+            for (const RECT& candidate : candidates)
+            {
+                if (!pointerVisibleFor(candidate)) continue;
+                const RECT painted = MagnifyElementRect(candidate, *previous, pointer, layout);
+                if (PtInRect(&painted, pointer)) return candidate;
+            }
+        }
         for (const RECT& candidate : candidates)
         {
             if (!pointerVisibleFor(candidate) || !PtInRect(&candidate, pointer))
@@ -1085,8 +1728,8 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer) const
         const RECT separatorHoverBounds =
             snowdesktop::dock_magnification::
                 ResolveFocusInteractionBounds(
-                    GetBounds(),
-                    app_->dockSettings_.position,
+                    layout.bounds,
+                    Position(),
                     ItemIconSize(),
                     magnificationActive,
                     GetMaximumMagnificationScale());
@@ -1097,22 +1740,23 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer) const
                 std::numeric_limits<long long>::max();
             int nearestAxisDistance =
                 std::numeric_limits<int>::max();
+            const bool vertical = IsVertical();
+            const int axis = vertical ? pointer.y : pointer.x;
+            const bool mixedWidths = !layout.wideItems.empty();
             for (const RECT& candidate : candidates)
             {
                 if (!pointerVisibleFor(candidate)) continue;
-                const int candidateAxisCenter =
-                    IsVertical()
-                        ? (candidate.top +
-                            candidate.bottom) / 2
-                        : (candidate.left +
-                            candidate.right) / 2;
-                const int axisDistance = std::abs(
-                    candidateAxisCenter -
-                    (IsVertical()
-                        ? pointer.y : pointer.x));
+                const int start = vertical ? candidate.top : candidate.left;
+                const int end = vertical ? candidate.bottom : candidate.right;
+                const int axisDistance = mixedWidths
+                    ? std::max({0, start - axis, axis - end})
+                    : std::abs(start + (end - start) / 2 - axis);
                 const long long distance =
                     centerDistanceSquared(candidate);
-                if (distance < nearestDistance)
+                const bool nearer = mixedWidths
+                    ? std::pair{axisDistance, distance} < std::pair{nearestAxisDistance, nearestDistance}
+                    : distance < nearestDistance;
+                if (nearer)
                 {
                     nearest = candidate;
                     nearestDistance = distance;
@@ -1124,7 +1768,7 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer) const
                 ItemPitch() / 2 +
                 ScaledSeparatorGap();
             if (!IsRectEmpty(&nearest) &&
-                (!UsesEdgeAnchoredMagnification() ||
+                (!layout.edgeAnchored ||
                     nearestAxisDistance <=
                         separatorReach))
             {
@@ -1141,17 +1785,17 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer) const
         const RECT interactive =
             snowdesktop::dock_magnification::
                 ExpandInteractionBounds(
-                    GetBounds(),
-                    app_->dockSettings_.position,
+                    layout.bounds,
+                    Position(),
                     ItemIconSize(),
-                    GetMaximumMagnificationScale(), app_->dockSettings_.hoverEffect == 1);
+                    GetMaximumMagnificationScale(), MonitorLayout().hoverEffect == 1);
         if (!PtInRect(&interactive, pointer))
             return RECT{};
 
         for (const RECT& candidate : candidates)
         {
             if (!pointerVisibleFor(candidate)) continue;
-            const RECT magnified = MagnifyElementRect(candidate, candidate, pointer);
+            const RECT magnified = MagnifyElementRect(candidate, candidate, pointer, layout);
             if (!PtInRect(&magnified, pointer))
                 continue;
             const long long distance =
@@ -1171,7 +1815,7 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer) const
     {
         if (IsRectEmpty(&nextFocus))
         {
-            const RECT previousVisual = MagnifyElementRect(*previous, *previous, pointer);
+            const RECT previousVisual = MagnifyElementRect(*previous, *previous, pointer, layout);
             const RECT retention =
                 snowdesktop::dock_magnification::
                     ExpandFocusRetentionBounds(
@@ -1179,7 +1823,7 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer) const
             if (PtInRect(&retention, pointer))
                 nextFocus = *previous;
         }
-        else if (GetMagnificationZone(*previous) == GetMagnificationZone(nextFocus) &&
+        else if (layout.wideItems.empty() && layout.ZoneOf(*previous) == layout.ZoneOf(nextFocus) &&
             (!hasOverflow || (EqualRect(&*previous, &windowsButton) != FALSE) ==
                 (EqualRect(&nextFocus, &windowsButton) != FALSE)))
         {
@@ -1202,19 +1846,26 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer) const
         }
     }
 
-    magnificationFocusRect_ = nextFocus;
-    // Hit testing also queries the previous mouse point to find dirty bounds.
-    // Those historical queries must not restart or cancel the entry timeline.
+    // Dirty-bound probes for an earlier sample must leave the live owner alone.
     if (app_ && pointer.x == app_->lastMousePoint_.x &&
         pointer.y == app_->lastMousePoint_.y)
     {
-        magnificationEntry_.SetHovered(
-            !IsRectEmpty(&nextFocus) &&
-                app_->dockSettings_.hoverEffect == 2 &&
-                GetMaximumMagnificationScale() > 1.0f,
-            snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(),
-            snowdesktop::animation::RuntimeDurationScale());
-        if (app_->dockSettings_.hoverEffect == 1 && GetMaximumMagnificationScale() > 1.0f)
+        magnificationFocusRect_ = nextFocus;
+        const auto settings = MonitorLayout();
+        const bool enabled = GetMaximumMagnificationScale() > 1.f;
+        const bool wideItemMotion = enabled && !layout.wideItems.empty();
+        const double now = snowdesktop::UiAnimationScheduler::MonotonicMilliseconds();
+        const double duration = snowdesktop::animation::RuntimeDurationScale();
+        const int pointerAxis = IsVertical() ? pointer.y : pointer.x;
+        auto& motion = presentationMotion_->hover;
+        if (wideItemMotion)
+        {
+            if (!IsRectEmpty(&nextFocus)) motion = {nextFocus, pointerAxis};
+        }
+        else motion = {};
+        magnificationEntry_.SetHovered(!IsRectEmpty(&nextFocus) && settings.hoverEffect == 2 && enabled,
+            now, duration, wideItemMotion);
+        if (settings.hoverEffect == 1 && enabled)
         {
             // Retarget a relaid-out live hover through SetTarget, preserving
             // its amplitude/deadline. Only an absent replacement drops an
@@ -1223,10 +1874,7 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer) const
             if (IsRectEmpty(&nextFocus) && !IsRectEmpty(&visualOwner) && std::none_of(candidates.begin(), candidates.end(),
                 [&](const RECT& candidate) { return EqualRect(&candidate, &visualOwner) != FALSE; }))
                 singleMagnification_ = {};
-            singleMagnification_.SetTarget(nextFocus,
-                snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(),
-                snowdesktop::animation::RuntimeDurationScale(),
-                IsVertical() ? pointer.y : pointer.x);
+            singleMagnification_.SetTarget(nextFocus, now, duration, pointerAxis);
         }
         else singleMagnification_ = {};
         if (IsMagnificationAnimating())
@@ -1236,22 +1884,22 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer) const
 }
 
 snowdesktop::dock_magnification::SingleFocusGeometry
-DockContainer::GetSingleMagnificationGeometry(const RECT& baseRect) const
+DockContainer::GetSingleMagnificationGeometry(
+    const RECT& baseRect, const MagnificationLayout& layout) const
 {
     const RECT visualOwner = singleMagnification_.CurrentRect();
     if (IsRectEmpty(&visualOwner) || GetMaximumMagnificationScale() <= 1.0f) return {};
-    std::vector<RECT> candidates;
-    if (UsesEdgeAnchoredMagnification())
+    std::span<const RECT> zoneRects = layout.candidates;
+    if (layout.edgeAnchored)
     {
-        const auto zone = GetMagnificationZone(baseRect);
-        if (zone == MagnificationZone::None || zone != GetMagnificationZone(visualOwner)) return {};
-        candidates = zone == MagnificationZone::Leading
-            ? GetLeadingMagnificationRects() : GetTrailingMagnificationRects();
+        const auto zone = layout.ZoneOf(baseRect);
+        if (zone == MagnificationZone::None || zone != layout.ZoneOf(visualOwner)) return {};
+        zoneRects = layout.ForZone(zone);
     }
-    else candidates = GetElementBaseRects();
-    if (GetMaxScrollOffset(GetBounds()) > 0)
+    std::vector<RECT> candidates(zoneRects.begin(), zoneRects.end());
+    if (layout.maxScrollOffset > 0)
     {
-        const RECT start = GetWindowsButtonRect();
+        const RECT start = layout.windowsButton;
         const bool startOwner = EqualRect(&visualOwner, &start) != FALSE;
         if ((EqualRect(&baseRect, &start) != FALSE) != startOwner) return {};
         std::erase_if(candidates, [&](const RECT& candidate) {
@@ -1259,144 +1907,209 @@ DockContainer::GetSingleMagnificationGeometry(const RECT& baseRect) const
         });
     }
     return snowdesktop::dock_magnification::ResolveSingleFocusGeometry(
-        candidates, IsVertical(), singleMagnification_.PointerAxis(),
-        ItemIconSize(), singleMagnification_.Scale());
+        candidates, IsVertical(), singleMagnification_.PointerAxis(), ItemIconSize(), singleMagnification_.Scale());
 }
 
-float DockContainer::GetMagnificationScale(
-    const RECT& baseRect, const RECT& focusRect,
-    POINT pointer) const
-{
-    if (!app_)
-        return 1.0f;
-    if (app_->dockSettings_.hoverEffect == 1)
-        return GetSingleMagnificationGeometry(baseRect).ScaleFor(baseRect, ItemIconSize());
-    if (IsRectEmpty(&focusRect))
-        return 1.0f;
-    int pointerAxis = IsVertical() ? pointer.y : pointer.x;
-    if (GetMaxScrollOffset(GetBounds()) > 0)
-    {
-        const RECT start = GetWindowsButtonRect();
-        if ((EqualRect(&baseRect, &start) != FALSE) !=
-            (EqualRect(&focusRect, &start) != FALSE)) return 1.0f;
-    }
-    if (UsesEdgeAnchoredMagnification())
-    {
-        const MagnificationZone baseZone =
-            GetMagnificationZone(baseRect);
-        const MagnificationZone focusZone =
-            GetMagnificationZone(focusRect);
-        if (baseZone == MagnificationZone::None ||
-            baseZone != focusZone)
-            return 1.0f;
-        // Keep the fixed file lane expanded while the pointer crosses its
-        // painted leading edge, rather than exposing applications beneath it.
-        if (baseZone == MagnificationZone::Trailing &&
-            GetMaxScrollOffset(GetBounds()) > 0)
-            pointerAxis = ClampPointerAxisToCenters(
-                pointerAxis, GetTrailingMagnificationRects(), IsVertical());
-    }
-    const int baseCenter = IsVertical()
-        ? (baseRect.top + baseRect.bottom) / 2
-        : (baseRect.left + baseRect.right) / 2;
-    return snowdesktop::dock_magnification::ScaleForEffect(
-        app_->dockSettings_.hoverEffect,
-        EqualRect(&baseRect, &focusRect) != FALSE,
-        static_cast<float>(
-            baseCenter - pointerAxis),
-        ItemPitch(), GetCurrentMagnificationScale());
-}
-
-int DockContainer::GetMagnificationAxisShift(
-    const RECT& baseRect, const RECT& focusRect,
-    POINT pointer) const
-{
-    if (!app_) return 0;
-    if (app_->dockSettings_.hoverEffect == 1)
-        return GetSingleMagnificationGeometry(baseRect).AxisShiftFor(baseRect);
-    if (IsRectEmpty(&focusRect) ||
-        GetCurrentMagnificationScale() <= 1.0f)
-        return 0;
-    if (UsesEdgeAnchoredMagnification())
-    {
-        const MagnificationZone baseZone =
-            GetMagnificationZone(baseRect);
-        const MagnificationZone focusZone =
-            GetMagnificationZone(focusRect);
-        if (baseZone == MagnificationZone::None ||
-            baseZone != focusZone)
-            return 0;
-
-        std::vector<RECT> zoneRects =
-            baseZone == MagnificationZone::Leading
-            ? GetLeadingMagnificationRects()
-            : GetTrailingMagnificationRects();
-        if (GetMaxScrollOffset(GetBounds()) > 0)
-        {
-            const RECT start = GetWindowsButtonRect();
-            const bool startOwner = EqualRect(&focusRect, &start) != FALSE;
-            if ((EqualRect(&baseRect, &start) != FALSE) != startOwner) return 0;
-            std::erase_if(zoneRects, [&](const RECT& candidate) {
-                return (EqualRect(&candidate, &start) != FALSE) != startOwner;
-            });
-        }
-        const auto baseIt = std::find_if(
-            zoneRects.begin(), zoneRects.end(),
-            [&](const RECT& candidate) {
-                return EqualRect(&candidate, &baseRect) != FALSE;
-            });
-        if (baseIt == zoneRects.end())
-            return 0;
-
-        int pointerAxis =
-            IsVertical() ? pointer.y : pointer.x;
-        if (baseZone == MagnificationZone::Trailing &&
-            GetMaxScrollOffset(GetBounds()) > 0)
-            pointerAxis = ClampPointerAxisToCenters(
-                pointerAxis, zoneRects, IsVertical());
-        std::vector<float> scales;
-        scales.reserve(zoneRects.size());
-        for (const RECT& candidate : zoneRects)
-        {
-            const int candidateCenter = IsVertical()
-                ? (candidate.top + candidate.bottom) / 2
-                : (candidate.left + candidate.right) / 2;
-            scales.push_back(
-                snowdesktop::dock_magnification::
-                    ScaleForEffect(
-                        app_->dockSettings_.hoverEffect,
-                        EqualRect(&candidate, &focusRect) != FALSE,
-                        static_cast<float>(
-                            candidateCenter -
-                            pointerAxis),
-                        ItemPitch(), GetCurrentMagnificationScale()));
-        }
-        return snowdesktop::dock_magnification::PackedAxisShift(
-            scales,
-            static_cast<size_t>(
-                std::distance(zoneRects.begin(), baseIt)),
-            ItemIconSize(),
-            baseZone == MagnificationZone::Leading);
-    }
-    const int baseCenter = IsVertical()
-        ? (baseRect.top + baseRect.bottom) / 2
-        : (baseRect.left + baseRect.right) / 2;
-    const int focusCenter = IsVertical()
-        ? (focusRect.top + focusRect.bottom) / 2
-        : (focusRect.left + focusRect.right) / 2;
-    return snowdesktop::dock_magnification::IslandAxisShift(
-        app_->dockSettings_.hoverEffect, baseCenter, focusCenter,
-        IsVertical() ? pointer.y : pointer.x, ItemPitch(), ItemIconSize(),
-        GetCurrentMagnificationScale());
-}
-
-RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRect, POINT pointer) const
+RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRect,
+    POINT pointer, const MagnificationLayout& layout, bool limitAcrossDivider) const
 {
     if (!app_) return baseRect;
-    return snowdesktop::dock_magnification::MagnifyRect(
-        baseRect, app_->dockSettings_.position,
-        GetMagnificationScale(baseRect, focusRect, pointer), ItemIconSize(),
-        GetMagnificationAxisShift(baseRect, focusRect, pointer), app_->dockSettings_.hoverEffect == 1);
+    const auto settings = MonitorLayout();
+    if (settings.hoverEffect == 0) return baseRect;
+    namespace magnification = snowdesktop::dock_magnification;
+    const int iconSize = ItemIconSize();
+    const bool vertical = IsVertical();
+    const bool single = settings.hoverEffect == 1;
+    const bool hasOverflow = layout.maxScrollOffset > 0;
+    const auto zone = layout.edgeAnchored ? layout.ZoneOf(baseRect) : MagnificationZone::None;
+    const bool inScrollLane = hasOverflow && zone == MagnificationZone::Leading &&
+        !EqualRect(&baseRect, &layout.windowsButton);
+    const auto& motion = presentationMotion_->hover;
+    const RECT& waveFocus = IsRectEmpty(&focusRect) && magnificationEntry_.IsAnimating() ? motion.focus : focusRect;
+
+    const auto separatorZone = layout.SeparatorZoneOf(baseRect);
+    if (separatorZone != MagnificationZone::None)
+    {
+        const auto start = [vertical](const RECT& rect) { return vertical ? rect.top : rect.left; };
+        const auto end = [vertical](const RECT& rect) { return vertical ? rect.bottom : rect.right; };
+        const auto cells = layout.edgeAnchored ? layout.ForZone(separatorZone) : std::span<const RECT>(layout.candidates);
+        const RECT* before = nullptr;
+        const RECT* after = nullptr;
+        for (const RECT& cell : cells)
+        {
+            if (end(cell) <= start(baseRect) && (!before || end(cell) > end(*before))) before = &cell;
+            if (start(cell) >= end(baseRect) && (!after || start(cell) < start(*after))) after = &cell;
+        }
+        const LONG beforeShift = before ? end(MagnifyElementRect(*before, focusRect, pointer, layout)) - end(*before) : 0;
+        const LONG afterShift = after ? start(MagnifyElementRect(*after, focusRect, pointer, layout)) - start(*after) : 0;
+        // Like the automatic divider, follow the midpoint of the gap. A run
+        // of manual dividers keeps the offsets between its strokes.
+        const LONG shift = before && after ? std::lround((beforeShift + afterShift) * .5f) : beforeShift + afterShift;
+        RECT painted = baseRect;
+        OffsetRect(&painted, vertical ? 0 : shift, vertical ? shift : 0);
+        return painted;
+    }
+
+    if (!layout.wideItems.empty())
+    {
+        const RECT& owner = single ? singleMagnification_.CurrentRect() : waveFocus;
+        const float scale = single ? singleMagnification_.Scale() : GetCurrentMagnificationScale();
+        if (IsRectEmpty(&owner) || scale <= 1.f || (layout.edgeAnchored && zone == MagnificationZone::None))
+            return baseRect;
+        const bool start = hasOverflow && EqualRect(&baseRect, &layout.windowsButton);
+        const bool trailingBand = zone == MagnificationZone::Trailing;
+        const auto leading = [vertical](const RECT& cell) { return vertical ? cell.top : cell.left; };
+        const auto trailing = [vertical](const RECT& cell) { return vertical ? cell.bottom : cell.right; };
+        const int pitch = ItemPitch();
+        // Only the exit keeps its last pointer. During a sweep, placement and
+        // gain must use the same sample, including the first frame over a gap.
+        const float axis = static_cast<float>(IsRectEmpty(&focusRect) && !IsRectEmpty(&motion.focus)
+            ? motion.axis : (vertical ? pointer.y : pointer.x));
+        auto& track = layout.tracks[start ? 0 : trailingBand ? 2 : 1];
+        if (track.scale != scale || track.pointer != axis || track.single != single)
+        {
+            track.scale = scale;
+            track.pointer = axis;
+            track.single = single;
+            if (track.cells.empty())
+            {
+                const auto cells = layout.edgeAnchored ? layout.ForZone(zone) : std::span<const RECT>(layout.candidates);
+                for (const auto& cell : cells)
+                    if (!hasOverflow || (EqualRect(&cell, &layout.windowsButton) != FALSE) == start)
+                        track.cells.push_back(cell);
+            }
+
+            const int spacing = ScaledSpacing();
+            magnification::VariableTrackOptions options;
+            options.position = settings.position;
+            options.iconSize = iconSize;
+            options.pitch = pitch;
+            options.scale = scale;
+            options.pointer = axis;
+            options.safeStart = static_cast<float>(leading(area_) + spacing / 2);
+            options.safeEnd = static_cast<float>(trailing(area_) - (spacing + 1) / 2);
+            options.single = single;
+            if (layout.edgeAnchored && !hasOverflow)
+            {
+                const auto firstBand = layout.ForZone(MagnificationZone::Leading);
+                const auto lastBand = layout.ForZone(MagnificationZone::Trailing);
+                if (!firstBand.empty() && !lastBand.empty())
+                {
+                    const float boundary = std::lerp(
+                        static_cast<float>(trailing(*std::ranges::max_element(firstBand, {}, trailing))),
+                        static_cast<float>(leading(*std::ranges::min_element(lastBand, {}, leading))), .5f);
+                    if (trailingBand)
+                        options.safeStart = std::max(options.safeStart, boundary + spacing * .5f);
+                    else
+                        options.safeEnd = std::min(options.safeEnd, boundary - spacing * .5f);
+                }
+            }
+            options.scrolls = inScrollLane;
+            options.atScrollStart = inScrollLane && scrollOffset_ == 0;
+            options.atScrollEnd = inScrollLane && scrollOffset_ == layout.maxScrollOffset;
+            if (options.atScrollStart || options.atScrollEnd)
+            {
+                const RECT viewport = GetVisualScrollViewport(pointer, layout, focusRect);
+                options.safeStart = static_cast<float>(leading(viewport));
+                options.safeEnd = static_cast<float>(trailing(viewport));
+            }
+            track.painted = magnification::ResolveVariableTrack(track.cells, options);
+        }
+        const auto cell = std::ranges::find_if(track.cells, [&](const RECT& rect) { return EqualRect(&rect, &baseRect); });
+        if (cell == track.cells.end()) return baseRect;
+        RECT painted = track.painted[static_cast<size_t>(cell - track.cells.begin())];
+        if (!limitAcrossDivider || start || !layout.edgeAnchored || layout.scrollsFiles ||
+            trailing(baseRect) - leading(baseRect) > pitch + 1) return painted;
+
+        const int growth = GetElementIconSize(baseRect, painted) - iconSize;
+        if (growth <= 0) return painted;
+        float limit = static_cast<float>(growth);
+        for (const RECT& wide : layout.wideItems)
+        {
+            const auto other = layout.ZoneOf(wide);
+            if (other == zone || other == MagnificationZone::None) continue;
+            const LONG gap = std::max(leading(baseRect) - trailing(wide), leading(wide) - trailing(baseRect));
+            // A partially visible scroll cell can overlap the opposite band
+            // in logical coordinates. Its visible part is still a neighbour.
+            if (gap > pitch) continue;
+            if (std::max(leading(wide) - axis, axis - trailing(wide)) > 2.f * pitch) continue;
+            const RECT wideVisual = MagnifyElementRect(wide, focusRect, pointer, layout, false);
+            const float distance = std::max({0.f, leading(wideVisual) - axis, axis - trailing(wideVisual)});
+            const float wideGrowth = static_cast<float>(GetElementIconSize(wide, wideVisual) - iconSize);
+            limit = std::min(limit, std::lerp(wideGrowth, static_cast<float>(growth),
+                magnification::SmoothStep(distance / pitch)));
+        }
+        // The divider still separates the two displacement tracks. Only the
+        // visible height of short neighbours follows the opposite capsule.
+        const LONG cross = std::lround(limit);
+        if (cross >= growth) return painted;
+        if (vertical)
+        {
+            if (single || settings.position == DockPosition::Right) painted.left = baseRect.left - (single ? cross / 2 : cross);
+            if (single || settings.position == DockPosition::Left) painted.right = baseRect.right + (single ? cross - cross / 2 : cross);
+        }
+        else
+        {
+            if (single || settings.position == DockPosition::Bottom) painted.top = baseRect.top - (single ? cross / 2 : cross);
+            if (single || settings.position == DockPosition::Top) painted.bottom = baseRect.bottom + (single ? cross - cross / 2 : cross);
+        }
+        return painted;
+    }
+
+    if (single)
+    {
+        const auto geometry = GetSingleMagnificationGeometry(baseRect, layout);
+        int shift = geometry.AxisShiftFor(baseRect);
+        if (inScrollLane)
+        {
+            const int total = geometry.leadingGrowth + geometry.trailingGrowth;
+            shift += FitScrollMagnificationShift(total / 2, total - total / 2, scrollOffset_, layout.maxScrollOffset);
+        }
+        return magnification::MagnifyRect(baseRect, settings.position, geometry.ScaleFor(baseRect, iconSize), iconSize, shift, true);
+    }
+
+    if (IsRectEmpty(&waveFocus)) return baseRect;
+    const float focusScale = GetCurrentMagnificationScale();
+    if (focusScale <= 1.0f) return baseRect;
+    const auto center = [vertical](const RECT& rect) {
+        return vertical ? (rect.top + rect.bottom) / 2 : (rect.left + rect.right) / 2;
+    };
+    const int pitch = ItemPitch();
+    int pointerAxis = vertical ? pointer.y : pointer.x;
+    const auto scaleFor = [&](const RECT& candidate) {
+        return magnification::ScaleForAxisDistance(static_cast<float>(center(candidate) - pointerAxis), pitch, focusScale);
+    };
+    if (!layout.edgeAnchored)
+    {
+        const int shift = magnification::IslandAxisShift(settings.hoverEffect,
+            center(baseRect), center(waveFocus), pointerAxis, pitch, iconSize, focusScale);
+        return magnification::MagnifyRect(baseRect, settings.position, scaleFor(baseRect), iconSize, shift);
+    }
+
+    if (zone == MagnificationZone::None || zone != layout.ZoneOf(waveFocus)) return baseRect;
+    const bool startFocused = EqualRect(&waveFocus, &layout.windowsButton) != FALSE;
+    const auto inFocusLane = [&](const RECT& candidate) {
+        return !hasOverflow || (EqualRect(&candidate, &layout.windowsButton) != FALSE) == startFocused;
+    };
+    if (!inFocusLane(baseRect)) return baseRect;
+    const auto candidates = layout.ForZone(zone);
+    if (hasOverflow && zone == MagnificationZone::Trailing)
+        pointerAxis = ClampPointerAxisToCenters(pointerAxis, candidates, vertical);
+    std::vector<float> scales;
+    scales.reserve(candidates.size());
+    size_t baseIndex = candidates.size();
+    int totalGrowth = 0;
+    for (const RECT& candidate : candidates)
+    {
+        if (!inFocusLane(candidate)) continue;
+        if (EqualRect(&candidate, &baseRect)) baseIndex = scales.size();
+        scales.push_back(scaleFor(candidate));
+        totalGrowth += magnification::GrowthForScale(scales.back(), iconSize);
+    }
+    if (baseIndex >= scales.size()) return baseRect;
+    int shift = magnification::PackedAxisShift(scales, baseIndex, iconSize, zone == MagnificationZone::Leading);
+    if (inScrollLane) shift += FitScrollMagnificationShift(0, totalGrowth, scrollOffset_, layout.maxScrollOffset);
+    return magnification::MagnifyRect(baseRect, settings.position, scales[baseIndex], iconSize, shift);
 }
 
 RECT DockContainer::GetElementVisualRect(
@@ -1405,7 +2118,8 @@ RECT DockContainer::GetElementVisualRect(
     // Hidden controls retain a zero-sized logical insertion boundary. They
     // must not acquire growth, displacement or an invisible drag hit area.
     if (IsRectEmpty(&baseRect)) return baseRect;
-    return MagnifyElementRect(baseRect, ResolveMagnificationFocusRect(pointer), pointer);
+    const auto& layout = GetMagnificationLayout();
+    return MagnifyElementRect(baseRect, ResolveMagnificationFocusRect(pointer, layout), pointer, layout);
 }
 
 int DockContainer::GetElementIconSize(const RECT& baseRect, const RECT& visualRect) const
@@ -1414,24 +2128,45 @@ int DockContainer::GetElementIconSize(const RECT& baseRect, const RECT& visualRe
         baseRect, visualRect, ItemIconSize());
 }
 
+RECT DockContainer::EdgeChromeBounds(RECT bounds) const
+{
+    if (!IsEdgeAttached() || IsMergedWithStatusBar()) return bounds;
+    if (IsVertical())
+    {
+        bounds.top = area_.top;
+        bounds.bottom = area_.bottom;
+    }
+    else
+    {
+        bounds.left = area_.left;
+        bounds.right = area_.right;
+    }
+    return bounds;
+}
+
 RECT DockContainer::GetVisualPanelBounds(POINT pointer) const
 {
-    RECT panel = GetBounds();
     if (IsMagnificationSuppressed())
+        return EdgeChromeBounds(GetBounds());
+    const auto& layout = GetMagnificationLayout();
+    return GetVisualPanelBounds(pointer, layout, ResolveMagnificationFocusRect(pointer, layout));
+}
+
+RECT DockContainer::GetVisualPanelBounds(POINT pointer, const MagnificationLayout& layout, const RECT& focus) const
+{
+    RECT panel = EdgeChromeBounds(layout.bounds);
+    if (IsRectEmpty(&focus) && IsRectEmpty(&singleMagnification_.CurrentRect()) &&
+        !magnificationEntry_.IsAnimating())
         return panel;
 
-    const RECT focus = ResolveMagnificationFocusRect(pointer);
-    if (IsRectEmpty(&focus) && IsRectEmpty(&singleMagnification_.CurrentRect()))
-        return panel;
-
-    const bool hasOverflow = GetMaxScrollOffset(panel) > 0;
-    const RECT viewport = GetScrollViewport(panel);
-    const RECT windowsButton = GetWindowsButtonRect();
-    for (const RECT& candidate : GetElementBaseRects())
+    const bool hasOverflow = layout.maxScrollOffset > 0;
+    const RECT& viewport = layout.viewport;
+    const RECT& windowsButton = layout.windowsButton;
+    for (const RECT& candidate : layout.candidates)
     {
-        RECT visual = MagnifyElementRect(candidate, focus, pointer);
+        RECT visual = MagnifyElementRect(candidate, focus, pointer, layout);
         if (hasOverflow && !EqualRect(&candidate, &windowsButton) &&
-            GetMagnificationZone(candidate) == MagnificationZone::Leading)
+            layout.ZoneOf(candidate) == MagnificationZone::Leading)
         {
             // The panel encloses painted content, not the hidden part of a
             // scrolled cell. Fixed controls can still grow at either end.
@@ -1449,7 +2184,7 @@ RECT DockContainer::GetVisualPanelBounds(POINT pointer) const
         }
         panel = snowdesktop::dock_magnification::
             ExtendPanelAlongDockAxis(
-                panel, visual, app_->dockSettings_.position,
+                panel, visual, Position(),
                 ScaledSpacing() / 2);
     }
     if (!IsMergedWithStatusBar())
@@ -1509,7 +2244,7 @@ RECT DockContainer::PositionTitleTooltipBounds(
     RECT tooltip = snowdesktop::dock_magnification::
         AnchorTooltipBounds(
             hoveredBounds,
-            app_->dockSettings_.position,
+            Position(),
             tooltipWidth,
             tooltipHeight,
             tooltipGap);
@@ -1557,7 +2292,6 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
     if (!app_ || IsMagnificationSuppressed() || app_->IsPointOccludedByOpenPopup(pointer) ||
         app_->dragSession_.IsActive() || app_->dragDropController_.IsTransportActive() ||
         app_->widgetAction_ == DesktopApp::WidgetAction::Move ||
-        (app_->dockTrayPopup_ && !app_->popupAnimation_.IsHidden()) ||
         !app_->quickNavigation_->animation.IsHidden() || app_->quickNavigation_->open ||
         app_->HasActiveContextMenuSession())
         return RECT{};
@@ -1570,6 +2304,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
     RECT baseBounds{};
     if (DockEntryItem* entry = EntryAtPoint(pointer))
     {
+        if (EntryTitleGroup(entry->GetEntryIndex()).Visible()) return {};
         const bool popupVisible = app_->popupAnimation_.IsInteractive() ||
             !app_->popupAnimation_.IsHidden();
         bool sameDock = app_->collectionPopupDockHost_ == host;
@@ -1610,6 +2345,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
     else if (DockRunningItem* running =
         RunningItemAtPoint(pointer))
     {
+        if (RunningTitleGroup(running->GetRunningIndex()).Visible()) return {};
         title = running->GetTitle();
         baseBounds = running->GetBounds();
     }
@@ -1641,11 +2377,11 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
             return RECT{};
     }
 
-    const RECT visualBounds =
-        GetElementVisualRect(baseBounds, pointer);
+    const RECT visualBounds = GetElementVisualRect(baseBounds, pointer);
+    if (IsRectEmpty(&visualBounds)) return {};
 
     const int position = static_cast<int>(
-        app_->dockSettings_.position);
+        Position());
     const bool lightTheme =
         (app_->CurrentDockAppearance(GetMonitor()).contentTheme == 1);
     const float tooltipFontSize = snowdesktop::NativeTooltipFontSize() * TitleTooltipScale();
@@ -1712,12 +2448,23 @@ void DockContainer::ShowHoveredTitle(POINT pointer, HWND owner, snowdesktop::Nat
 bool DockContainer::IsFocusedElementRect(
     const RECT& baseRect, POINT pointer) const
 {
-    const RECT focus = ResolveMagnificationFocusRect(pointer);
+    const auto& layout = GetMagnificationLayout();
+    return IsFocusedElementRect(baseRect, pointer, layout, ResolveMagnificationFocusRect(pointer, layout));
+}
+
+bool DockContainer::IsFocusedElementRect(const RECT& baseRect, POINT pointer,
+    const MagnificationLayout& layout, const RECT& focus) const
+{
+    if (layout.SeparatorZoneOf(baseRect) != MagnificationZone::None)
+    {
+        const RECT painted = MagnifyElementRect(baseRect, focus, pointer, layout);
+        return PtInRect(&painted, pointer) != FALSE;
+    }
     if (IsRectEmpty(&focus))
         return PtInRect(&baseRect, pointer) != FALSE;
     if (EqualRect(&baseRect, &focus) == FALSE)
         return false;
-    const RECT visualRect = GetElementVisualRect(baseRect, pointer);
+    const RECT visualRect = MagnifyElementRect(baseRect, focus, pointer, layout);
     return PtInRect(&visualRect, pointer) != FALSE;
 }
 
@@ -1734,12 +2481,16 @@ bool DockContainer::ContainsInteractivePoint(POINT pt) const
 
 RECT DockContainer::GetInteractiveBounds() const
 {
-    const RECT bounds = GetBounds();
+    const RECT bounds = EdgeChromeBounds(GetBounds());
     if (IsMagnificationSuppressed())
         return bounds;
-    return snowdesktop::dock_magnification::ExpandInteractionBounds(
-        bounds, app_->dockSettings_.position, ItemIconSize(),
-        GetMaximumMagnificationScale(), app_->dockSettings_.hoverEffect == 1);
+    const float scale = GetMaximumMagnificationScale();
+    RECT expanded = snowdesktop::dock_magnification::ExpandInteractionBounds(
+        bounds, Position(), ItemIconSize(), scale, MonitorLayout().hoverEffect == 1);
+    const int itemReach = static_cast<int>(std::ceil(presentationMotion_->widestItemExtra * (scale - 1.f)));
+    if (!IsEdgeAttached() && itemReach > 0)
+        InflateRect(&expanded, IsVertical() ? 0 : itemReach, IsVertical() ? itemReach : 0);
+    return expanded;
 }
 
 RECT DockContainer::GetAnimationVisualBounds(bool reserveForLaunch) const
@@ -1749,7 +2500,7 @@ RECT DockContainer::GetAnimationVisualBounds(bool reserveForLaunch) const
     if (padding <= 0)
         return bounds;
     return snowdesktop::dock_magnification::ExpandPerpendicularBounds(
-        bounds, app_->dockSettings_.position, padding, 2.0f);
+        bounds, Position(), padding, 2.0f);
 }
 
 std::vector<RECT> DockContainer::GetOcclusionRects(POINT pointer) const
@@ -1757,38 +2508,31 @@ std::vector<RECT> DockContainer::GetOcclusionRects(POINT pointer) const
     std::vector<RECT> result;
     if (!app_ || !app_->IsDockContainerInteractionVisible(this))
         return result;
-    const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
-    const RECT panel = GetVisualPanelBounds(pointer);
+    const auto& layout = GetMagnificationLayout();
+    const RECT focus = ResolveMagnificationFocusRect(pointer, layout);
+    const RECT panel = GetVisualPanelBounds(pointer, layout, focus);
     if (IsRectEmpty(&panel))
         return result;
     result.push_back(panel);
-    const RECT focus = ResolveMagnificationFocusRect(pointer);
-    const RECT viewport = GetVisualScrollViewport(pointer);
-    const bool hasOverflow = GetMaxScrollOffset(GetBounds()) > 0;
+    const RECT viewport = GetVisualScrollViewport(pointer, layout, focus);
+    const bool hasOverflow = layout.maxScrollOffset > 0;
     RECT visualViewport = snowdesktop::dock_magnification::
-        ExpandPerpendicularBounds(viewport, app_->dockSettings_.position,
-            ItemIconSize(), GetMaximumMagnificationScale(), app_->dockSettings_.hoverEffect == 1);
+        ExpandPerpendicularBounds(viewport, Position(),
+            ItemIconSize(), GetMaximumMagnificationScale(), MonitorLayout().hoverEffect == 1);
     if (const int launchPadding = GetLaunchAnimationPadding(); launchPadding > 0)
         visualViewport = snowdesktop::dock_magnification::ExpandPerpendicularBounds(
-            visualViewport, app_->dockSettings_.position, launchPadding, 2.0f);
-    const RECT windowsButton = GetWindowsButtonRect();
+            visualViewport, Position(), launchPadding, 2.0f);
+    const RECT windowsButton = layout.windowsButton;
     const RECT search = GetSearchRect();
-    RECT recycleBin{};
-    if (entries_ && !entries_->empty() &&
-        app_->IsRecycleBinDockEntry(entries_->back()) &&
-        entries_->size() <= slots.size() && slots[entries_->size() - 1])
-        recycleBin = slots[entries_->size() - 1]->GetBounds();
-
-    for (const RECT& base : GetElementBaseRects())
+    for (const RECT& base : layout.candidates)
     {
         const bool control = EqualRect(&base, &windowsButton) ||
-            EqualRect(&base, &search);
-        const bool fixed = control || EqualRect(&base, &recycleBin) ||
-            GetMagnificationZone(base) == MagnificationZone::Trailing;
+            (!layout.scrollsFiles && EqualRect(&base, &search));
+        const bool fixed = control || layout.ZoneOf(base) == MagnificationZone::Trailing;
         RECT intersection{};
         if (!fixed && !IntersectRect(&intersection, &base, &viewport))
             continue;
-        const RECT visual = MagnifyElementRect(base, focus, pointer);
+        const RECT visual = MagnifyElementRect(base, focus, pointer, layout);
         const int iconSize = GetElementIconSize(base, visual);
         RECT icon{
             visual.left + (visual.right - visual.left - iconSize) / 2,
@@ -1822,14 +2566,14 @@ std::vector<RECT> DockContainer::GetOcclusionRects(POINT pointer) const
         }
         if (launchIndex != static_cast<size_t>(-1))
         {
-            const float pulse = app_->GetDockLaunchPulseScale(launchIndex);
+            const float pulse = app_->GetDockLaunchPulseScale(launchIndex, GetMonitor());
             const float centerX = (icon.left + icon.right) * 0.5f;
             const float centerY = (icon.top + icon.bottom) * 0.5f;
-            const float offset = app_->GetDockLaunchBounceOffset(launchIndex, iconSize);
-            const float offsetX = app_->dockSettings_.position == DockPosition::Left
-                ? offset : app_->dockSettings_.position == DockPosition::Right ? -offset : 0.0f;
-            const float offsetY = app_->dockSettings_.position == DockPosition::Top
-                ? offset : app_->dockSettings_.position == DockPosition::Bottom ? -offset : 0.0f;
+            const float offset = app_->GetDockLaunchBounceOffset(launchIndex, iconSize, GetMonitor());
+            const float offsetX = Position() == DockPosition::Left
+                ? offset : Position() == DockPosition::Right ? -offset : 0.0f;
+            const float offsetY = Position() == DockPosition::Top
+                ? offset : Position() == DockPosition::Bottom ? -offset : 0.0f;
             icon = RECT{
                 static_cast<LONG>(std::floor(centerX + (icon.left - centerX) * pulse + offsetX)),
                 static_cast<LONG>(std::floor(centerY + (icon.top - centerY) * pulse + offsetY)),
@@ -1850,25 +2594,25 @@ std::vector<RECT> DockContainer::GetOcclusionRects(POINT pointer) const
 
 RECT DockContainer::GetVisualScrollViewport(POINT pointer) const
 {
-    RECT viewport = GetScrollViewport(GetBounds());
-    if (GetMaxScrollOffset(GetBounds()) <= 0)
+    const auto& layout = GetMagnificationLayout();
+    if (layout.maxScrollOffset <= 0)
+        return layout.viewport;
+    return GetVisualScrollViewport(pointer, layout, ResolveMagnificationFocusRect(pointer, layout));
+}
+
+RECT DockContainer::GetVisualScrollViewport(
+    POINT pointer, const MagnificationLayout& layout, const RECT& focus) const
+{
+    RECT viewport = layout.viewport;
+    if (layout.maxScrollOffset <= 0)
         return viewport;
-    const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
-    const size_t folderBegin = FolderEntryBegin();
-    const size_t folderCount = FolderEntryCount();
-    const RECT windowsButton = GetWindowsButtonRect();
-    const RECT leadingVisual = IsRectEmpty(&windowsButton)
-        ? RECT{} : GetElementVisualRect(windowsButton, pointer);
-    RECT trailingFixed = GetSearchRect();
-    if (IsRectEmpty(&trailingFixed) && entries_ && !entries_->empty() &&
-        app_->IsRecycleBinDockEntry(entries_->back()) && entries_->size() <= slots.size())
-        trailingFixed = slots[entries_->size() - 1]->GetBounds();
-    if (folderCount > 0 &&
-        folderBegin < slots.size() && slots[folderBegin])
-        trailingFixed = slots[folderBegin]->GetBounds();
+    const RECT leadingVisual = IsRectEmpty(&layout.windowsButton)
+        ? RECT{} : MagnifyElementRect(layout.windowsButton, focus, pointer, layout, false);
+    const auto trailing = layout.ForZone(MagnificationZone::Trailing);
+    const RECT trailingVisual = trailing.empty() || IsRectEmpty(&trailing.front())
+        ? RECT{} : MagnifyElementRect(trailing.front(), focus, pointer, layout, false);
     viewport = snowdesktop::dock_magnification::FitOverflowViewportToFixedVisuals(
-        viewport, app_->dockSettings_.position, leadingVisual,
-        GetElementVisualRect(trailingFixed, pointer), ScaledSeparatorGap());
+        viewport, Position(), leadingVisual, trailingVisual, ScaledSeparatorGap());
 
     // Begin the fade at the Start separator, rather than after the entire
     // separator gap. Its fixed boundary must not follow an off-screen item.
@@ -1887,82 +2631,161 @@ RECT DockContainer::GetVisualScrollViewport(POINT pointer) const
 
 RECT DockContainer::GetScrollViewport(const RECT& bounds) const
 {
-    RECT viewport = bounds;
-    const int halfGap = ScaledSpacing() / 2;
+    return ResolveScrollLayout(bounds, RunningSlotUnits()).viewport;
+}
+
+DockContainer::ScrollLayout DockContainer::ResolveScrollLayout(const RECT& bounds, float runningUnits) const
+{
+    namespace removal = snowdesktop::dock_entry_removal;
+    using snowdesktop::dock_running_animation::AxisLength;
+    const bool vertical = IsVertical();
+    const int pitch = ItemPitch();
+    const int spacing = ScaledSpacing();
+    const int separator = ScaledSeparatorGap();
     const bool showWindows = app_ && ShowDockWindowsButton(app_->dockSettings_);
-    const size_t count = entries_ ? entries_->size() : 0;
-    const bool hasRecycleBin = count > 0 && app_ &&
-        app_->IsRecycleBinDockEntry(entries_->back());
-    const float runningUnits = RunningSlotUnits();
-    const size_t frequentCount = app_
-        ? app_->GetFrequentDockItemIndices().size() : 0;
-    const float fixedUnits = static_cast<float>(SortableEntryCount() + EmptyRunningDragFixedSlots()) + AdditionalSlotUnits(false);
-    const float folderUnits = static_cast<float>(FolderEntryCount() + EmptyRunningDragFileSlots()) + AdditionalSlotUnits(true);
-    const size_t searchSlots = app_ && app_->dockSettings_.showQuickSearchButton ? 1 : 0;
-    const float controls = static_cast<float>(searchSlots) + static_cast<float>(hasRecycleBin);
+    const float frequentUnits = app_
+        ? static_cast<float>(app_->GetFrequentDockItemIndices(MonitorLayout()).size()) : 0.f;
+    const float fixedUnits = FixedEntryUnits() + static_cast<float>(EmptyRunningDragFixedSlots()) + AdditionalSlotUnits(false);
+    const float folderUnits = FolderEntryUnits();
     const float firstUnits = fixedUnits > 0 ? fixedUnits : runningUnits > 0 ? runningUnits :
-        frequentCount > 0 ? static_cast<float>(frequentCount) : folderUnits + controls;
+        frequentUnits > 0 ? frequentUnits : folderUnits;
     const float leadingGap = fixedUnits <= 0.0f && runningUnits > 0.0f ? 1.0f :
         snowdesktop::dock_running_animation::GroupAmount(firstUnits);
-    const int leadingLength = showWindows ? ItemPitch() + snowdesktop::dock_running_animation::AxisLength(
-        leadingGap, ScaledSeparatorGap()) : 0;
-    const float previousUnits = std::max({static_cast<float>(frequentCount), runningUnits, fixedUnits});
-    const int mainGap = snowdesktop::dock_running_animation::AxisLength(
-        snowdesktop::dock_entry_removal::GapUnits(previousUnits, folderUnits + controls), ScaledSeparatorGap());
-    const int trailingLength = snowdesktop::dock_running_animation::AxisLength(
-        folderUnits + controls, ItemPitch()) + mainGap;
-    if (IsVertical())
-    {
-        viewport.top += halfGap + leadingLength;
-        viewport.bottom -= halfGap + trailingLength;
-        viewport.bottom = std::max(viewport.top, viewport.bottom);
-    }
-    else
-    {
-        viewport.left += halfGap + leadingLength;
-        viewport.right -= halfGap + trailingLength;
-        viewport.right = std::max(viewport.left, viewport.right);
-    }
-    return viewport;
+    const int leadingLength = showWindows ? pitch + AxisLength(leadingGap, separator) : 0;
+    const int folderLength = AxisLength(folderUnits, pitch);
+    const LONG areaLength = vertical ? area_.bottom - area_.top : area_.right - area_.left;
+    const LONG available = std::max(1L, areaLength - (UsesSpreadEdge() ? 0 : 2 * spacing));
+    // Use the monitor's available Dock length, including for compact bars
+    // whose current bounds are derived from the very same entries.
+    const bool includesFiles = folderUnits > .5f && 5LL * folderLength > 2LL * available;
+    const float previousUnits = std::max({frequentUnits, runningUnits, fixedUnits});
+    const int trailingLength = includesFiles ? 0 : folderLength +
+        AxisLength(removal::GapUnits(previousUnits, folderUnits), separator);
+    RECT viewport = bounds;
+    auto& start = vertical ? viewport.top : viewport.left;
+    auto& end = vertical ? viewport.bottom : viewport.right;
+    start += spacing / 2 + leadingLength;
+    end = std::max(start, end - spacing / 2 - trailingLength);
+    const auto axis = removal::LayoutAxis({fixedUnits, runningUnits, frequentUnits, includesFiles ? folderUnits : 0.f});
+    const long long content = static_cast<long long>(AxisLength(axis.units, pitch)) + AxisLength(axis.gaps, separator);
+    const auto maxOffset = static_cast<int>(std::clamp<long long>(content - (end - start), 0, std::numeric_limits<int>::max()));
+    return {viewport, maxOffset, includesFiles};
 }
 
 int DockContainer::GetMaxScrollOffset(const RECT& bounds) const
 {
-    const size_t fixedCount = SortableEntryCount() + EmptyRunningDragFixedSlots();
-    const size_t frequentCount = app_
-        ? app_->GetFrequentDockItemIndices().size() : 0;
-    const auto axis = snowdesktop::dock_entry_removal::LayoutAxis({static_cast<float>(fixedCount) + AdditionalSlotUnits(false),
-        RunningSlotUnits(), static_cast<float>(frequentCount), 0.0f});
-    const long long contentExtent = snowdesktop::dock_running_animation::AxisLength(axis.units, ItemPitch()) +
-        snowdesktop::dock_running_animation::AxisLength(axis.gaps, ScaledSeparatorGap());
-    const RECT viewport = GetScrollViewport(bounds);
-    const int viewportExtent = std::max(0, IsVertical()
-        ? static_cast<int>(viewport.bottom - viewport.top)
-        : static_cast<int>(viewport.right - viewport.left));
-    return static_cast<int>(std::clamp<long long>(
-        contentExtent - viewportExtent, 0, std::numeric_limits<int>::max()));
+    return ResolveScrollLayout(bounds, RunningSlotUnits()).maxOffset;
+}
+
+RECT DockContainer::GetMinimizedThumbnailAnchor(HWND window, POINT pointer, bool restoring) const
+{
+    if (!app_ || !window || !ShowsRunningArea()) return {};
+    const bool vertical = IsVertical();
+    const int pitch = ItemPitch();
+    const int spacing = ScaledSpacing();
+    const int separatorGap = ScaledSeparatorGap();
+    const int iconSize = ItemIconSize();
+    const float cardUnits = ThumbnailSlotUnits(vertical ? 0.0f : static_cast<float>(iconSize) / pitch);
+    namespace thumbnails = snowdesktop::dock_window_thumbnail;
+    if (restoring)
+    {
+        for (const auto& slot : const_cast<DockContainer*>(this)->GetSlots())
+        {
+            if (!slot) continue;
+            const auto* item = dynamic_cast<const DockRunningItem*>(slot->GetItem());
+            if (!item || item->GetRunningIndex() >= app_->dockUnpinnedRunningApps_.size()) continue;
+            const auto& app = app_->dockUnpinnedRunningApps_[item->GetRunningIndex()];
+            if (!app.minimizedThumbnail || app.window != window || !app.presence.Interactive()) continue;
+            const RECT base = item->GetBounds();
+            const RECT visual = GetElementVisualRect(base, pointer);
+            const int edge = std::max(1, static_cast<int>(std::lround(
+                GetElementIconSize(base, visual) * app.presence.Amount())));
+            const RECT card = thumbnails::CardAnchor(visual, edge, vertical);
+            const RECT viewport = GetVisualScrollViewport(pointer);
+            RECT clipped{};
+            if (IntersectRect(&clipped, &card, &viewport)) return clipped;
+            break;
+        }
+        return {};
+    }
+
+    float icons = 0.0f;
+    float cards = 0.0f;
+    std::optional<float> beforeCard;
+    for (size_t index = 0; index < app_->dockUnpinnedRunningApps_.size(); ++index)
+    {
+        const auto& app = app_->dockUnpinnedRunningApps_[index];
+        if (app.minimizedThumbnail && app.window == window)
+        {
+            beforeCard = cards;
+            cards += cardUnits;
+        }
+        else if (app.presence.Visible())
+        {
+            if (app.minimizedThumbnail) cards += cardUnits;
+            else icons += 1.0f + WindowTitleSlotUnits(RunningTitleGroup(index));
+        }
+    }
+    // New cards append after existing cards. Project the settled layout
+    // without inserting a task or changing the live Dock's scroll position.
+    if (!beforeCard)
+    {
+        beforeCard = cards;
+        cards += cardUnits;
+    }
+    const float divider = icons > 0.0f ? static_cast<float>(separatorGap) / pitch : 0.0f;
+    const float runningUnits = icons + divider + cards;
+    const RECT bounds = BoundsForRunningUnits(runningUnits);
+    const auto scroll = ResolveScrollLayout(bounds, runningUnits);
+    const auto axis = snowdesktop::dock_entry_removal::LayoutDockAxis(
+        ShowDockWindowsButton(app_->dockSettings_),
+        FixedEntryUnits() + static_cast<float>(EmptyRunningDragFixedSlots()) + AdditionalSlotUnits(false),
+        runningUnits, static_cast<float>(app_->GetFrequentDockItemIndices(MonitorLayout()).size()), FolderEntryUnits());
+    const RECT cell = DockAxisCell(bounds, vertical, pitch, spacing, separatorGap,
+        std::clamp(scrollOffset_, 0, scroll.maxOffset), axis.groups[2], icons + divider + *beforeCard, cardUnits);
+    const RECT card = thumbnails::CardAnchor(cell, iconSize, vertical);
+    const RECT viewport = scroll.viewport;
+    RECT clipped{};
+    if (IntersectRect(&clipped, &card, &viewport) &&
+        clipped.right - clipped.left > 1 && clipped.bottom - clipped.top > 1) return clipped;
+    if (viewport.right - viewport.left < 2 || viewport.bottom - viewport.top < 2) return {};
+    // A scrolled-out card enters at the edge of the scrollable section.
+    if (vertical)
+    {
+        const LONG edge = cell.top < viewport.top ? viewport.top : viewport.bottom - 2;
+        return {card.left, edge, card.right, edge + 2};
+    }
+    const LONG edge = cell.left < viewport.left ? viewport.left : viewport.right - 2;
+    return {edge, card.top, edge + 2, card.bottom};
 }
 
 bool DockContainer::IsPointInScrollViewport(POINT point) const
 {
-    RECT viewport = GetVisualScrollViewport(point);
+    return IsPointInScrollViewport(point, GetVisualScrollViewport(point));
+}
+
+bool DockContainer::IsPointInScrollViewport(POINT point, RECT viewport) const
+{
     if (!IsMagnificationSuppressed())
     {
         viewport = snowdesktop::dock_magnification::
             ExpandPerpendicularBounds(viewport,
-                app_->dockSettings_.position, ItemIconSize(),
-                GetMaximumMagnificationScale(), app_->dockSettings_.hoverEffect == 1);
+                Position(), ItemIconSize(),
+                GetMaximumMagnificationScale(), MonitorLayout().hoverEffect == 1);
     }
     return PtInRect(&viewport, point) != FALSE;
 }
 
 bool DockContainer::ScrollByWheelDelta(POINT pointer, int wheelDelta)
 {
-    const RECT bounds = GetBounds();
-    if (!IsPointInScrollViewport(pointer))
+    const auto& layout = GetMagnificationLayout();
+    const int maxOffset = layout.maxScrollOffset;
+    const RECT viewport = maxOffset > 0
+        ? GetVisualScrollViewport(pointer, layout, ResolveMagnificationFocusRect(pointer, layout))
+        : layout.viewport;
+    if (!IsPointInScrollViewport(pointer, viewport))
         return false;
 
-    const int maxOffset = GetMaxScrollOffset(bounds);
     if (maxOffset <= 0)
     {
         if (scrollOffset_ != 0)
@@ -1986,7 +2809,8 @@ std::vector<DockContainer::KeyboardTarget> DockContainer::KeyboardTargets(bool a
     std::vector<KeyboardTarget> targets;
     if (!app_ || !app_->IsDockContainerInteractionVisible(this)) return targets;
     const auto& slots = GetSlots();
-    const RECT viewport = GetScrollViewport(GetBounds());
+    const auto& layout = GetMagnificationLayout();
+    const RECT viewport = layout.viewport;
     const bool includeOverflow = alongDock && !keyboardFocusKey_.empty();
     const auto add = [&](Kind kind, size_t index, std::wstring key, RECT bounds, bool scrollable) {
         if (IsRectEmpty(&bounds)) return;
@@ -1995,8 +2819,18 @@ std::vector<DockContainer::KeyboardTarget> DockContainer::KeyboardTargets(bool a
         const bool focused = key == keyboardFocusKey_;
         targets.push_back({kind, index, std::move(key), bounds, focused, scrollable});
     };
+    const auto addTitles = [&](RECT bounds, WindowTitleGroup group, bool scrollable) {
+        if (!group.interactive) return;
+        const auto segments = WindowTitleSegments(LayoutWindowTitleGroup(bounds, bounds, group), group);
+        for (size_t index = 0; index < segments.size(); ++index)
+        {
+            const auto handle = reinterpret_cast<std::uintptr_t>(group.windows[index]);
+            add(Kind::WindowTitle, handle, L"title:" + std::to_wstring(handle),
+                segments[index], scrollable);
+        }
+    };
     add(Kind::Start, 0, L"start", GetWindowsButtonRect(), false);
-    add(Kind::Search, 0, L"search", GetSearchRect(), false);
+    add(Kind::Search, 0, L"search", GetSearchRect(), layout.scrollsFiles);
     const size_t fixedCount = SortableEntryCount();
     for (const auto& slot : slots)
     {
@@ -2004,16 +2838,25 @@ std::vector<DockContainer::KeyboardTarget> DockContainer::KeyboardTargets(bool a
         const RECT bounds = slot->GetBounds();
         if (const auto* entry = dynamic_cast<const DockEntryItem*>(slot->GetItem()))
         {
+            if (IsDockLayoutEntry(entry->GetEntryType())) continue;
             const size_t index = entry->GetEntryIndex();
+            const auto windows = EntryTitleGroup(index);
             add(Kind::Entry, index, L"entry:" + std::to_wstring(static_cast<int>(entry->GetEntryType())) +
-                L":" + ToUpperInvariant(entry->GetReference()), bounds, index < fixedCount);
+                L":" + ToUpperInvariant(entry->GetReference()),
+                WindowTitleIconRect(bounds, bounds, windows), layout.scrollsFiles || index < fixedCount);
+            addTitles(bounds, windows, layout.scrollsFiles || index < fixedCount);
         }
         else if (const auto* running = dynamic_cast<const DockRunningItem*>(slot->GetItem()))
         {
             const size_t index = running->GetRunningIndex();
             if (index < app_->dockUnpinnedRunningApps_.size() &&
                 app_->dockUnpinnedRunningApps_[index].presence.Interactive())
-                add(Kind::Running, index, L"running:" + running->GetIdentityKey(), bounds, true);
+            {
+                const auto windows = RunningTitleGroup(index);
+                add(Kind::Running, index, L"running:" + running->GetIdentityKey(),
+                    WindowTitleIconRect(bounds, bounds, windows), true);
+                addTitles(bounds, windows, true);
+            }
         }
         else if (const auto* frequent = dynamic_cast<const DockFrequentItem*>(slot->GetItem()))
         {
@@ -2066,39 +2909,40 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
     namespace removal = snowdesktop::dock_entry_removal;
     namespace motion = snowdesktop::dock_running_animation;
     std::vector<std::unique_ptr<Slot>> slots;
+    if (magnificationLayout_) magnificationLayout_->slotGeneration = 0;
     runningItems_.clear();
     frequentItems_.clear();
     entryRemovalCells_.clear();
+    auto& transitions = *presentationMotion_;
+    ++transitions.layoutRevision;
+    transitions.widestItemExtra = 0;
     const RECT bounds = GetBounds();
-    scrollOffset_ = std::clamp(scrollOffset_, 0, GetMaxScrollOffset(bounds));
-    const size_t count = entries_ ? entries_->size() : 0;
+    const float runningUnits = RunningSlotUnits();
+    const auto scroll = ResolveScrollLayout(bounds, runningUnits);
+    scrollOffset_ = std::clamp(scrollOffset_, 0, scroll.maxOffset);
+    const size_t count = ModelEntryCount();
     // Press/drag sessions can still own these wrappers while scrolling.
     entryItems_.resize(count);
     const size_t fixedCount = SortableEntryCount();
     const size_t folderCount = FolderEntryCount();
     const size_t folderBegin = FolderEntryBegin();
-    const bool hasRecycleBin = count > 0 && app_ && app_->IsRecycleBinDockEntry(entries_->back());
-    const size_t runningCount = app_ ? app_->dockUnpinnedRunningApps_.size() : 0;
-    const auto frequentIndices = app_ ? app_->GetFrequentDockItemIndices() : std::vector<size_t>{};
+    const size_t runningCount = app_ && ShowsRunningArea() ? app_->dockUnpinnedRunningApps_.size() : 0;
+    const auto frequentIndices = app_ ? app_->GetFrequentDockItemIndices(MonitorLayout()) : std::vector<size_t>{};
     const size_t frequentCount = frequentIndices.size();
     const bool showWindowsButton = app_ && ShowDockWindowsButton(app_->dockSettings_);
-    const bool showSearchButton = app_ && app_->dockSettings_.showQuickSearchButton;
-    const size_t trailingControls = static_cast<size_t>(showSearchButton) + static_cast<size_t>(hasRecycleBin);
-    const float fixedUnits = static_cast<float>(fixedCount + EmptyRunningDragFixedSlots()) + AdditionalSlotUnits(false);
-    const float folderUnits = static_cast<float>(folderCount + EmptyRunningDragFileSlots()) + AdditionalSlotUnits(true);
+    const float fixedUnits = FixedEntryUnits() + static_cast<float>(EmptyRunningDragFixedSlots()) + AdditionalSlotUnits(false);
+    const float folderUnits = FolderEntryUnits();
+    const float implicitSearchUnits = HasImplicitSearchSlot() ? 1.0f : 0.0f;
     const auto axis = removal::LayoutDockAxis(showWindowsButton,
-        fixedUnits, RunningSlotUnits(), static_cast<float>(frequentCount),
-        folderUnits + static_cast<float>(trailingControls));
+        fixedUnits, runningUnits, static_cast<float>(frequentCount),
+        folderUnits);
     const int pitch = ItemPitch();
-    const int halfGap = ScaledSpacing() / 2;
+    const int spacing = ScaledSpacing();
+    const int halfGap = spacing / 2;
+    const float runningIconFraction = IsVertical() ? 0.0f : static_cast<float>(pitch - spacing) / pitch;
     const auto makeCell = [&](size_t group, float begin, float amount = 1.0f) {
-        const auto& offset = axis.groups[group];
-        const int start = motion::AxisLength(offset.begin + begin, pitch) +
-            motion::AxisLength(offset.gaps, ScaledSeparatorGap()) - scrollOffset_;
-        const int length = motion::AxisLength(begin + amount, pitch) - motion::AxisLength(begin, pitch);
-        if (IsVertical())
-            return RECT{bounds.left, bounds.top + halfGap + start, bounds.right, bounds.top + halfGap + start + length};
-        return RECT{bounds.left + halfGap + start, bounds.top, bounds.left + halfGap + start + length, bounds.bottom};
+        return DockAxisCell(bounds, IsVertical(), pitch, spacing, ScaledSeparatorGap(),
+            scrollOffset_, axis.groups[group], begin, amount);
     };
     const auto trailingCell = [&](float before, float amount = 1.0f) {
         const int start = motion::AxisLength(before, pitch);
@@ -2123,33 +2967,46 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
                 if (request.waitingForFiles && request.dockMonitor && request.dockMonitor == GetMonitor())
                 {
                     const auto boundary = std::clamp(request.dockInsertIndex, first, end);
-                    if (request.files.empty() && !folder) incoming.emplace_back(boundary, nullptr);
+                    if (request.files.empty() && (request.dockSection == DockEntrySection::Files) == folder)
+                        incoming.emplace_back(boundary, nullptr);
                     for (const auto& file : request.files)
-                        if (file.appearance->isDirectory == folder) incoming.emplace_back(boundary, file.appearance);
+                        if ((request.dockSection ? *request.dockSection == DockEntrySection::Files : file.appearance->isDirectory) == folder)
+                            incoming.emplace_back(boundary, file.appearance);
                 }
         std::stable_sort(incoming.begin(), incoming.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
         const auto cellAt = [&](float begin, float amount) {
-            return folder ? trailingCell(folderUnits + static_cast<float>(trailingControls) - begin, amount)
-                          : makeCell(1, begin, amount);
+            if (!folder) return makeCell(1, begin, amount);
+            return scroll.includesFiles ? makeCell(4, begin, amount) : trailingCell(folderUnits - begin, amount);
         };
         size_t inserted = 0;
-        float tail = 0;
+        float tail = 0.0f;
+        float slotReduction = 0.0f;
         for (const auto& cell : cells)
         {
+            const float begin = cell.begin - slotReduction;
+            float amount = cell.amount;
+            if (cell.modelIndex != removal::kNoIndex)
+            {
+                const auto type = (*entries_)[cell.modelIndex].type;
+                if (type == DockEntryType::Separator) amount = SeparatorSlotUnits();
+                else if (type == DockEntryType::QuickSearch && !app_->dockSettings_.showQuickSearchButton) amount = 0.0f;
+                else if (type == DockEntryType::DesktopItem) amount += WindowTitleSlotUnits(EntryTitleGroup(cell.modelIndex));
+            }
             while (cell.modelIndex != removal::kNoIndex && inserted < incoming.size() && incoming[inserted].first <= cell.modelIndex)
             {
-                pendingFileCells_.emplace_back(cellAt(cell.begin + static_cast<float>(inserted), 1.f), incoming[inserted].second);
+                pendingFileCells_.emplace_back(cellAt(begin + static_cast<float>(inserted), 1.f), incoming[inserted].second);
                 ++inserted;
             }
-            tail = cell.begin + cell.amount;
-            const RECT rect = cellAt(cell.begin + static_cast<float>(inserted), cell.amount);
+            tail = begin + amount;
+            slotReduction += cell.amount - amount;
+            const RECT rect = cellAt(begin + static_cast<float>(inserted), amount);
             if (cell.modelIndex != removal::kNoIndex) entryCells[cell.modelIndex] = rect;
             else entryRemovalCells_.emplace_back(cell.removalIndex, rect);
         }
         for (; inserted < incoming.size(); ++inserted)
             pendingFileCells_.emplace_back(cellAt(tail + static_cast<float>(inserted), 1.f), incoming[inserted].second);
     }
-    if (hasRecycleBin) entryCells.back() = trailingCell(1.0f);
+
     slots.reserve(count + runningCount + frequentCount + 1);
     for (size_t i = 0; i < count; ++i)
     {
@@ -2160,9 +3017,14 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
         slots.push_back(std::move(slot));
     }
     float runningBegin = 0.0f;
+    float runningDivider = app_ ? RunningDividerAmount(app_->dockUnpinnedRunningApps_) * ScaledSeparatorGap() / pitch : 0.0f;
     for (size_t i = 0; i < runningCount; ++i)
     {
-        const float amount = app_->dockUnpinnedRunningApps_[i].presence.Amount();
+        const auto& running = app_->dockUnpinnedRunningApps_[i];
+        if (running.minimizedThumbnail)
+            runningBegin += std::exchange(runningDivider, 0.0f);
+        const float amount = RunningItemSlotUnits(running, runningIconFraction) +
+            WindowTitleSlotUnits(RunningTitleGroup(i)) * running.presence.Amount();
         const RECT cell = makeCell(2, runningBegin, amount);
         runningBegin += amount;
         auto slot = std::make_unique<Slot>(this, cell, count + i);
@@ -2182,49 +3044,179 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
         frequentItems_.push_back(std::move(item));
         slots.push_back(std::move(slot));
     }
-    RECT searchCell = trailingCell(static_cast<float>(trailingControls));
-    // The synthetic empty insertion boundary is retained for drag routing.
-    if (!showSearchButton)
+    // Isolated renderers can omit the layout entry. Their fallback slot
+    // shares the empty insertion anchor used by the hosted Dock.
+    const RECT implicitSearch = scroll.includesFiles
+        ? makeCell(4, folderUnits - implicitSearchUnits, implicitSearchUnits)
+        : trailingCell(implicitSearchUnits, implicitSearchUnits);
+    slots.push_back(std::make_unique<Slot>(this, implicitSearch,
+        count + runningCount + frequentCount));
+    const bool vertical = IsVertical();
+    for (const auto& slot : slots)
     {
-        if (IsVertical()) searchCell.bottom = searchCell.top;
-        else searchCell.right = searchCell.left;
+        const RECT cell = slot->GetBounds();
+        const LONG extent = vertical ? cell.bottom - cell.top : cell.right - cell.left;
+        transitions.widestItemExtra = std::max(transitions.widestItemExtra, extent - pitch);
     }
-    slots.push_back(std::make_unique<Slot>(this, searchCell, count + runningCount + frequentCount));
+    transitions.primed = true;
+    std::erase_if(transitions.groups, [&](const auto& entry) {
+        return entry.second.layoutRevision != transitions.layoutRevision || entry.second.presence.IsHidden();
+    });
     return slots;
 }
 
 size_t DockContainer::GetExternalDropInsertIndex(Slot* slot, HitRegion region) const
 {
-    const snowdesktop::dock_folder_rules::InsertRange range{0, SortableEntryCount() + FolderEntryCount()};
+    if (app_ && app_->dockSettings_.freeItemOrder)
+        return GetInsertIndexAtPoint(app_->dragSession_.CurrentPoint());
+    const snowdesktop::dock_folder_rules::InsertRange range{0, SortableFileEnd(entries_, false)};
     if (!slot) return range.end;
     return snowdesktop::dock_folder_rules::SlotInsertionIndex(range, slot->GetIndex(), region == HitRegion::SortAfter);
 }
 
 size_t DockContainer::InsertIndexFor(Slot* slot, HitRegion region) const
 {
-    const auto range = GetDragInsertRange();
+    const auto point = app_ && app_->dragSession_.HasContext() ? app_->dragSession_.CurrentPoint() : app_ ? app_->lastMousePoint_ : POINT{};
+    if (app_ && app_->dockSettings_.freeItemOrder) return GetInsertIndexAtPoint(point);
+    const auto range = GetDragInsertRange(point);
     if (!slot) return range.end;
     return snowdesktop::dock_folder_rules::SlotInsertionIndex(
         range, slot->GetIndex(), region == HitRegion::SortAfter);
 }
 
+RECT DockContainer::InsertionBodyBounds(const Slot& slot, RECT visual) const
+{
+    if (IsRectEmpty(&visual)) return visual;
+    const auto base = slot.GetBounds();
+    const bool vertical = IsVertical();
+    const int icon = GetElementIconSize(base, visual);
+    LONG length = icon;
+    WindowTitleGroup titles;
+    if (const auto* entry = dynamic_cast<const DockEntryItem*>(slot.GetItem()))
+    {
+        if (entry->GetEntryType() == DockEntryType::Separator) length = 2;
+        else titles = EntryTitleGroup(entry->GetEntryIndex());
+    }
+    else if (const auto* running = dynamic_cast<const DockRunningItem*>(slot.GetItem()))
+    {
+        const size_t index = running->GetRunningIndex();
+        if (app_ && index < app_->dockUnpinnedRunningApps_.size() && app_->dockUnpinnedRunningApps_[index].minimizedThumbnail)
+            return snowdesktop::dock_window_thumbnail::CardAnchor(visual, icon, vertical);
+        titles = RunningTitleGroup(index);
+    }
+    if (titles.Visible()) return LayoutWindowTitleGroup(base, visual, titles).plate;
+    LONG& start = vertical ? visual.top : visual.left;
+    LONG& end = vertical ? visual.bottom : visual.right;
+    length = std::min(length, end - start);
+    start += (end - start - length) / 2;
+    end = start + length;
+    return visual;
+}
+
 size_t DockContainer::GetInsertIndexAtPoint(POINT pt) const
 {
-    const auto range = GetDragInsertRange();
+    const auto range = GetDragInsertRange(pt);
     const size_t begin = range.begin;
     const size_t end = range.end;
     const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
-    return snowdesktop::dock_drop_rules::
-        ResolveRedirectedInsertionIndex(
-            IsVertical() ? pt.y : pt.x,
-            begin, end,
-            [&](size_t index) {
-                const RECT bounds =
-                    GetElementVisualRect(slots[index]->GetBounds(), pt);
-                return IsVertical()
-                    ? (bounds.top + bounds.bottom) / 2
-                    : (bounds.left + bounds.right) / 2;
-            });
+    const bool vertical = IsVertical();
+    const long axis = vertical ? pt.y : pt.x;
+    for (size_t index = begin; index < end && index < slots.size(); ++index)
+    {
+        const auto base = slots[index]->GetBounds();
+        if (IsRectEmpty(&base)) continue;
+        const RECT bounds = InsertionBodyBounds(*slots[index], GetElementVisualRect(base, pt));
+        const long center = vertical ? (bounds.top + bounds.bottom) / 2 : (bounds.left + bounds.right) / 2;
+        if (axis < center) return index;
+    }
+    return end;
+}
+
+RECT DockContainer::FirstVisibleFileSlot() const
+{
+    const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
+    const auto begin = FolderEntryBegin();
+    const auto end = begin + FolderEntryCount();
+    for (size_t i = begin; i < end && i < slots.size(); ++i)
+    {
+        const RECT bounds = slots[i]->GetBounds();
+        if (!IsRectEmpty(&bounds)) return bounds;
+    }
+    return HasImplicitSearchSlot() && !slots.empty() ? slots.back()->GetBounds() : RECT{};
+}
+
+DockEntrySection DockContainer::GetSectionAtPoint(POINT point) const
+{
+    const bool vertical = IsVertical();
+    const long axis = vertical ? point.y : point.x;
+    const RECT base = FirstVisibleFileSlot();
+    if (!IsRectEmpty(&base))
+    {
+        const RECT visual = GetElementVisualRect(base, point);
+        const auto start = vertical ? visual.top : visual.left;
+        return axis >= start - ScaledSeparatorGap() / 2 ? DockEntrySection::Files : DockEntrySection::Fixed;
+    }
+    const RECT panel = GetVisualPanelBounds(point);
+    const auto end = vertical ? panel.bottom : panel.right;
+    const int reserved = snowdesktop::dock_running_animation::AxisLength(FolderEntryUnits(), ItemPitch());
+    return axis >= end - ScaledSpacing() / 2 - reserved
+        ? DockEntrySection::Files : DockEntrySection::Fixed;
+}
+
+std::optional<size_t> DockContainer::GetSeparatorInsertIndex(POINT point) const
+{
+    const RECT panel = GetVisualPanelBounds(point);
+    const bool freeOrder = app_ && app_->dockSettings_.freeItemOrder;
+    if (!PtInRect(&panel, point) || IsWindowsButtonPoint(point) || (!freeOrder && IsSearchPoint(point)) ||
+        RunningItemAtPoint(point) || FrequentItemAtPoint(point)) return std::nullopt;
+
+    const bool files = GetSectionAtPoint(point) == DockEntrySection::Files;
+    const auto main = SortableEntryCount();
+    const auto range = snowdesktop::dock_folder_rules::GroupInsertRange(
+        files, main, SortableFileEnd(entries_, freeOrder) - main);
+    if (const auto* hit = EntryAtPoint(point); hit &&
+        (hit->GetEntryIndex() < range.begin || hit->GetEntryIndex() >= range.end || hit->GetEntryType() == DockEntryType::Separator))
+        return std::nullopt;
+
+    const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
+    const bool vertical = IsVertical();
+    const long axis = vertical ? point.y : point.x;
+    const auto start = [vertical](const RECT& rect) { return vertical ? rect.top : rect.left; };
+    const auto end = [vertical](const RECT& rect) { return vertical ? rect.bottom : rect.right; };
+    if (files && !freeOrder)
+    {
+        for (size_t i = range.end; i < ModelEntryCount() && i < slots.size(); ++i)
+        {
+            const RECT base = slots[i]->GetBounds();
+            if (IsRectEmpty(&base)) continue;
+            const RECT visual = GetElementVisualRect(base, point);
+            if (axis >= (start(visual) + end(visual)) / 2) return std::nullopt;
+            break;
+        }
+    }
+    if (range.begin == range.end) return range.end;
+    const auto& layout = GetMagnificationLayout();
+    if (layout.maxScrollOffset > 0 && (!files || layout.scrollsFiles) && !IsPointInScrollViewport(point)) return std::nullopt;
+
+    long firstStart = LONG_MAX;
+    long lastEnd = LONG_MIN;
+    size_t boundary = range.end;
+    for (size_t i = range.begin; i < range.end; ++i)
+    {
+        const RECT base = slots[i]->GetBounds();
+        if (IsRectEmpty(&base)) continue;
+        const RECT rect = GetElementVisualRect(base, point);
+        firstStart = std::min(firstStart, start(rect));
+        lastEnd = std::max(lastEnd, end(rect));
+        const bool separator = (*entries_)[i].type == DockEntryType::Separator;
+        const RECT body = separator ? rect : InsertionBodyBounds(*slots[i], rect);
+        const long center = (start(body) + end(body)) / 2;
+        if (axis >= start(body) && axis < end(body)) return std::nullopt;
+        if (boundary == range.end && axis < center) boundary = i;
+    }
+    if (firstStart == LONG_MAX || (axis >= firstStart - ScaledSpacing() && axis < lastEnd + ScaledSpacing()))
+        return boundary;
+    return std::nullopt;
 }
 
 snowdesktop::dock_running_drag::Target DockContainer::GetRunningDragTarget(POINT pt) const
@@ -2232,34 +3224,44 @@ snowdesktop::dock_running_drag::Target DockContainer::GetRunningDragTarget(POINT
     namespace running = snowdesktop::dock_running_drag;
     const RECT bounds = GetInteractiveBounds();
     if (!app_ || !app_->IsDockContainerInteractionVisible(this) ||
-        !PtInRect(&bounds, pt) || IsSearchPoint(pt) || IsWindowsButtonPoint(pt))
+        !PtInRect(&bounds, pt) || (!app_->dockSettings_.freeItemOrder && IsSearchPoint(pt)) || IsWindowsButtonPoint(pt))
         return {};
     const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
     const auto visualBounds = [&](size_t index) {
         return GetElementVisualRect(slots[index]->GetBounds(), pt);
     };
+    const auto bodyBounds = [&](size_t index) { return InsertionBodyBounds(*slots[index], visualBounds(index)); };
     const RECT panel = GetVisualPanelBounds(pt);
     if (!PtInRect(&panel, pt) && std::none_of(slots.begin(), slots.end(), [&](const auto& slot) {
         const RECT visual = GetElementVisualRect(slot->GetBounds(), pt);
         return PtInRect(&visual, pt) != FALSE;
     })) return {};
-    const size_t count = entries_ ? entries_->size() : 0;
-    const size_t runningCount = app_->dockUnpinnedRunningApps_.size();
+    const size_t count = ModelEntryCount();
+    const size_t runningCount = ShowsRunningArea() ? app_->dockUnpinnedRunningApps_.size() : 0;
     if (!runningCount || count + runningCount > slots.size()) return {};
     const auto start = [&](const RECT& rect) { return IsVertical() ? rect.top : rect.left; };
     const auto end = [&](const RECT& rect) { return IsVertical() ? rect.bottom : rect.right; };
     const long axis = IsVertical() ? pt.y : pt.x;
     const size_t mainEnd = SortableEntryCount();
-    const size_t filesEnd = mainEnd + FolderEntryCount();
-    const RECT recycleBounds = count > filesEnd ? visualBounds(count - 1) : RECT{};
-    if (count > filesEnd && PtInRect(&recycleBounds, pt)) return {};
+    const size_t filesEnd = SortableFileEnd(entries_, app_->dockSettings_.freeItemOrder);
+    if (!app_->dockSettings_.freeItemOrder)
+    {
+        if (const auto* entry = EntryAtPoint(pt); entry && entry->GetEntryIndex() < count &&
+            app_->IsRecycleBinDockEntry((*entries_)[entry->GetEntryIndex()])) return {};
+    }
     const long runningBegin = start(visualBounds(count));
     const long lastRunningEnd = end(visualBounds(count + runningCount - 1));
-    const long filesBegin = FolderEntryCount() > 0
-        ? std::max(lastRunningEnd, start(visualBounds(mainEnd)) - ScaledSeparatorGap() / 2)
+    const RECT firstFile = FirstVisibleFileSlot();
+    const long filesBegin = !IsRectEmpty(&firstFile)
+        ? std::max(lastRunningEnd, start(GetElementVisualRect(firstFile, pt)) - ScaledSeparatorGap() / 2)
         : std::max(lastRunningEnd, start(visualBounds(slots.size() - 1)) - ScaledSeparatorGap() -
             static_cast<long>(EmptyRunningDragFileSlots()) * ItemPitch());
     running::Target result{ running::AreaAt(axis, runningBegin, filesBegin), 0, 0 };
+    if (app_->dockSettings_.freeItemOrder && result.area != running::Area::Running)
+    {
+        result.section = GetSectionAtPoint(pt);
+        result.area = *result.section == DockEntrySection::Files ? running::Area::Files : running::Area::Fixed;
+    }
     size_t begin = 0;
     size_t limit = mainEnd;
     if (result.area == running::Area::Running)
@@ -2268,23 +3270,34 @@ snowdesktop::dock_running_drag::Target DockContainer::GetRunningDragTarget(POINT
         // running application and must not become part of its sort order.
         if (!IsPointInScrollViewport(pt)) return {};
         begin = count;
-        limit = count + runningCount;
+        const auto& apps = app_->dockUnpinnedRunningApps_;
+        const auto firstThumbnail = std::find_if(apps.begin(), apps.end(),
+            [](const auto& app) { return app.minimizedThumbnail != nullptr; });
+        limit = count + static_cast<size_t>(firstThumbnail - apps.begin());
     }
     else if (result.area == running::Area::Files)
     {
+        if (GetMagnificationLayout().scrollsFiles && !IsPointInScrollViewport(pt)) return {};
         begin = mainEnd;
         limit = filesEnd;
     }
     else if (mainEnd && !IsPointInScrollViewport(pt)) return {};
     const size_t boundary = snowdesktop::dock_drop_rules::ResolveRedirectedInsertionIndex(
         axis, begin, limit, [&](size_t i) {
-            const RECT rect = visualBounds(i);
+            const RECT rect = bodyBounds(i);
             return (start(rect) + end(rect)) / 2;
         });
     result.index = result.area == running::Area::Running ? boundary - count : boundary;
-    if (boundary < limit) result.axis = start(visualBounds(boundary));
-    else if (limit > begin) result.axis = end(visualBounds(limit - 1));
-    else result.axis = result.area == running::Area::Files ? filesBegin : runningBegin;
+    result.axis = std::lround(DockInsertionAxis(boundary > begin ? bodyBounds(boundary - 1) : RECT{},
+        boundary < limit ? bodyBounds(boundary) : RECT{}, IsVertical(), ScaledSpacing() * .5f,
+        static_cast<float>(result.area == running::Area::Files ? filesBegin : runningBegin)));
+    const auto& layout = GetMagnificationLayout();
+    if (layout.maxScrollOffset > 0 && (result.area != running::Area::Files || layout.scrollsFiles))
+    {
+        const RECT viewport = GetVisualScrollViewport(pt);
+        result.axis = std::clamp(result.axis, start(viewport), end(viewport));
+    }
+    if (result.section) result.area = running::Area::Fixed;
     return result;
 }
 
@@ -2292,7 +3305,7 @@ HitRegion DockContainer::RedirectDragToNearestInsertion(
     POINT point, Slot*& outSlot)
 {
     outSlot = nullptr;
-    const auto range = GetDragInsertRange();
+    const auto range = GetDragInsertRange(point);
     const size_t insertIndex = GetInsertIndexAtPoint(point);
     const auto& slots = GetSlots();
 
@@ -2322,7 +3335,7 @@ HitRegion DockContainer::RedirectDragToNearestInsertion(
 
 void DockContainer::DrawInsertionPreview(ID2D1DeviceContext* context, size_t insertIndex) const
 {
-    if (!context) return;
+    if (!context || !app_) return;
     if (app_ && app_->dockRunningDrag_)
     {
         namespace running = snowdesktop::dock_running_drag;
@@ -2330,16 +3343,17 @@ void DockContainer::DrawInsertionPreview(ID2D1DeviceContext* context, size_t ins
         const auto target = GetRunningDragTarget(pointer);
         if (target.area == running::Area::None) return;
         const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
-        const size_t count = entries_ ? entries_->size() : 0;
+        const size_t count = ModelEntryCount();
         const size_t main = SortableEntryCount();
-        const size_t runningEnd = count + app_->dockUnpinnedRunningApps_.size();
+        const size_t runningEnd = count + (ShowsRunningArea() ? app_->dockUnpinnedRunningApps_.size() : 0);
+        const bool files = target.section == DockEntrySection::Files || target.area == running::Area::Files;
         const size_t begin = target.area == running::Area::Running ? count :
-            target.area == running::Area::Files ? main : 0;
+            files ? main : 0;
         const size_t end = target.area == running::Area::Running ? runningEnd :
-            target.area == running::Area::Files ? main + FolderEntryCount() : main;
+            files ? SortableFileEnd(entries_, app_->dockSettings_.freeItemOrder) : main;
         const size_t boundary = target.area == running::Area::Running ? count + target.index : target.index;
         const size_t anchor = boundary < end ? boundary : end > begin ? end - 1 :
-            target.area == running::Area::Files && runningEnd > count ? runningEnd - 1 : count;
+            files && runningEnd > count ? runningEnd - 1 : count;
         RECT base = anchor < slots.size() ? slots[anchor]->GetBounds() : GetBounds();
         RECT visual = GetElementVisualRect(base, pointer);
         if (boundary > begin && boundary - 1 < slots.size())
@@ -2355,12 +3369,18 @@ void DockContainer::DrawInsertionPreview(ID2D1DeviceContext* context, size_t ins
     }
     if (HasMixedFolderDragSource())
     {
-        const auto main = SortableEntryCount(), folders = FolderEntryCount();
+        const auto main = SortableEntryCount();
+        const auto end = SortableFileEnd(entries_, false);
         DrawPartitionInsertionPreview(context, std::min(insertIndex, main), {0, main}, false);
-        DrawPartitionInsertionPreview(context, std::clamp(insertIndex, main, main + folders), {main, main + folders}, true);
+        DrawPartitionInsertionPreview(context, std::clamp(insertIndex, main, end), {main, end}, true);
         return;
     }
-    DrawPartitionInsertionPreview(context, insertIndex, GetDragInsertRange(), HasOnlyFolderDragSource());
+    const POINT pointer = app_->dragSession_.HasContext() ? app_->dragSession_.CurrentPoint() : app_->lastMousePoint_;
+    const auto range = GetDragInsertRange(pointer);
+    const bool files = app_->dockSettings_.freeItemOrder ?
+        range.begin >= FolderEntryBegin() && (range.end > SortableEntryCount() || GetSectionAtPoint(pointer) == DockEntrySection::Files) :
+        HasOnlyFolderDragSource();
+    DrawPartitionInsertionPreview(context, insertIndex, range, files);
 }
 
 void DockContainer::DrawPartitionInsertionPreview(ID2D1DeviceContext* context, size_t insertIndex,
@@ -2371,49 +3391,31 @@ void DockContainer::DrawPartitionInsertionPreview(ID2D1DeviceContext* context, s
     const size_t end = range.end;
     insertIndex = std::clamp(insertIndex, begin, end);
     RECT bounds = GetBounds();
-    if (HasOnlyRecycleBinDragSource())
-    {
-        const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
-        if (slots.empty()) return;
-        const RECT indicator = snowdesktop::dock_drop_rules::
-            RecycleBinInsertionIndicatorBounds(
-                bounds, GetElementVisualRect(slots.back()->GetBounds(), app_->lastMousePoint_), IsVertical());
-        RECT base = slots.back()->GetBounds();
-        if (IsRectEmpty(&base))
-            base = entries_ && !entries_->empty() ? slots[entries_->size() - 1]->GetBounds() : bounds;
-        const float axis = IsVertical() ? static_cast<float>(indicator.top + indicator.bottom) / 2.0f :
-            static_cast<float>(indicator.left + indicator.right) / 2.0f;
-        DrawDockInsertionIndicator(context, base, GetElementVisualRect(base, app_->lastMousePoint_),
-            axis, IsVertical(), ItemIconSize());
-        return;
-    }
     // The insertion line follows the same animated slot edges as hit testing.
     // Fixed pitch arithmetic would leave it behind the magnified icons.
     const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
-    const POINT pointer = app_->lastMousePoint_;
-    RECT boundary = slots.empty() ? bounds : slots.back()->GetBounds();
+    const auto& session = app_->dragSession_;
+    const POINT pointer = session.HasContext() ? session.CurrentPoint() : app_->lastMousePoint_;
+    RECT boundary{};
     bool after = false;
-    if (insertIndex < end && insertIndex < slots.size() && slots[insertIndex])
-        boundary = slots[insertIndex]->GetBounds();
-    else if (end > begin && end - 1 < slots.size() && slots[end - 1])
+    for (size_t i = insertIndex; i < end && i < slots.size() && IsRectEmpty(&boundary); ++i)
+        boundary = slots[i]->GetBounds();
+    for (size_t i = std::min(insertIndex, slots.size()); i > begin && IsRectEmpty(&boundary);)
     {
-        boundary = slots[end - 1]->GetBounds();
+        boundary = slots[--i]->GetBounds();
         after = true;
     }
-    else if (folderSource && begin == end)
+    if (IsRectEmpty(&boundary) && folderSource)
     {
-        // Files occupy the trailing lane. Its first component belongs before
-        // Search/Trash, whose real paint is outside the scrolling clip.
-        const size_t count = entries_ ? entries_->size() : 0;
-        if (IsRectEmpty(&boundary) && count > 0 && app_->IsRecycleBinDockEntry(entries_->back()))
-            boundary = slots[count - 1]->GetBounds();
-        if (!IsRectEmpty(&boundary))
+        const RECT firstFile = FirstVisibleFileSlot();
+        if (!IsRectEmpty(&firstFile))
         {
-            const RECT visual = GetElementVisualRect(boundary, pointer);
-            DrawDockInsertionIndicator(context, boundary, visual,
+            const RECT visual = GetElementVisualRect(firstFile, pointer);
+            DrawDockInsertionIndicator(context, firstFile, visual,
                 static_cast<float>(IsVertical() ? visual.top : visual.left), IsVertical(), ItemIconSize());
             return;
         }
+        const size_t count = ModelEntryCount();
         if (IsEdgeAttached() || GetMaxScrollOffset(bounds) > 0)
         {
             // An empty attached file lane remains at the opposite end even
@@ -2441,31 +3443,22 @@ void DockContainer::DrawPartitionInsertionPreview(ID2D1DeviceContext* context, s
         }
         after = true;
     }
-    else if (!folderSource && begin == end)
+    else if (IsRectEmpty(&boundary))
     {
         // An empty fixed group belongs before generated running/frequent
         // entries, not at the trailing Search control. Use that leading
         // neighbour's real animated edge, just as a nonempty group does.
-        const size_t count = entries_ ? entries_->size() : 0;
+        const size_t count = ModelEntryCount();
         const size_t generated = runningItems_.size() + frequentItems_.size();
         if (generated > 0 && count < slots.size() && slots[count])
             boundary = slots[count]->GetBounds();
         else if (!IsEdgeAttached())
         {
-            if (FolderEntryCount() > 0 && begin < slots.size() && slots[begin])
-                boundary = slots[begin]->GetBounds();
-            else
+            boundary = FirstVisibleFileSlot();
+            if (IsRectEmpty(&boundary))
             {
-                // With only utility controls, the scrollable group has zero
-                // length. Its base viewport must not clamp away the real
-                // Search/Trash/Start animation of the adjacent boundary.
-                if (IsRectEmpty(&boundary) && count > 0 && app_->IsRecycleBinDockEntry(entries_->back()))
-                    boundary = slots[count - 1]->GetBounds();
-                if (IsRectEmpty(&boundary))
-                {
-                    const RECT start = GetWindowsButtonRect();
-                    if (!IsRectEmpty(&start)) { boundary = start; after = true; }
-                }
+                const RECT start = GetWindowsButtonRect();
+                if (!IsRectEmpty(&start)) { boundary = start; after = true; }
                 const RECT base = IsRectEmpty(&boundary) ? bounds : boundary;
                 const RECT visual = GetElementVisualRect(base, pointer);
                 const RECT edge = IsRectEmpty(&boundary) ? boundary : visual;
@@ -2499,10 +3492,43 @@ void DockContainer::DrawPartitionInsertionPreview(ID2D1DeviceContext* context, s
     float axis = static_cast<float>(IsVertical()
         ? (after ? boundary.bottom : boundary.top)
         : (after ? boundary.right : boundary.left));
-    // Match DrawContents: animated cells may extend beyond their base lane
-    // while it fits. Only an actually scrolling lane owns a viewport clip;
-    // file items are fixed outside that clip in either layout.
-    if (GetMaxScrollOffset(bounds) > 0 && !folderSource)
+    const auto* dragged = session.IsActive() ? DraggedSeparator(session.SourceList()) : nullptr;
+    const auto dividerMove = entries_ ? PreviewSeparatorMove(dragged, *entries_, range, insertIndex, ScaledSeparatorGap()) : std::nullopt;
+    const bool vertical = IsVertical();
+    struct Neighbor
+    {
+        RECT base, visual, body;
+    };
+    const auto neighborAt = [&](size_t index) -> std::optional<Neighbor> {
+        RECT cell = slots[index]->GetBounds();
+        if (IsRectEmpty(&cell)) return std::nullopt;
+        const auto& entry = (*entries_)[index];
+        const bool divider = entry.type == DockEntryType::Separator;
+        if (divider && dragged && entry.reference == dragged->dockReference) return std::nullopt;
+        RECT painted = GetElementVisualRect(cell, pointer);
+        if (dividerMove) dividerMove->Shift(painted, index, vertical);
+        return Neighbor{cell, painted, InsertionBodyBounds(*slots[index], painted)};
+    };
+    const bool validRange = entries_ && end <= entries_->size() && end <= slots.size();
+    std::optional<Neighbor> preceding, following;
+    if (validRange)
+    {
+        for (size_t index = insertIndex; index > begin && !preceding;)
+            preceding = neighborAt(--index);
+        for (size_t index = insertIndex; index < end && !following; ++index)
+            following = neighborAt(index);
+    }
+    const float padding = (ScaledSpacing() + (dividerMove ? dividerMove->width : 0)) * 0.5f;
+    axis = DockInsertionAxis(preceding ? preceding->body : RECT{}, following ? following->body : RECT{},
+        vertical, padding, axis);
+    if (!preceding && !following && dividerMove)
+    {
+        const auto sourceRect = GetElementVisualRect(slots[dividerMove->source]->GetBounds(), pointer);
+        axis = (vertical ? sourceRect.top + sourceRect.bottom : sourceRect.left + sourceRect.right) * 0.5f;
+    }
+    // Keep the insertion indicator inside the same clip as the entries.
+    const auto& layout = GetMagnificationLayout();
+    if (layout.maxScrollOffset > 0 && (!folderSource || layout.scrollsFiles))
     {
         const RECT viewport = GetVisualScrollViewport(pointer);
         axis = IsVertical()
@@ -2511,12 +3537,12 @@ void DockContainer::DrawPartitionInsertionPreview(ID2D1DeviceContext* context, s
     }
     // Either adjacent icon can own the hover; use the larger growth budget so
     // a line after the focused icon also extends in single-icon hover mode.
-    if (insertIndex > begin && insertIndex - 1 < slots.size())
+    if (following) { base = following->base; visual = following->visual; }
+    if (preceding && DockPreviewScale(preceding->base, preceding->visual, ItemIconSize()) >
+            DockPreviewScale(base, visual, ItemIconSize()))
     {
-        const RECT previousBase = slots[insertIndex - 1]->GetBounds();
-        const RECT previousVisual = GetElementVisualRect(previousBase, pointer);
-        if (DockPreviewScale(previousBase, previousVisual, ItemIconSize()) > DockPreviewScale(base, visual, ItemIconSize()))
-        { base = previousBase; visual = previousVisual; }
+        base = preceding->base;
+        visual = preceding->visual;
     }
     DrawDockInsertionIndicator(context, base, visual, axis, IsVertical(), ItemIconSize());
 }
@@ -2531,6 +3557,7 @@ DropPreviewList DockContainer::FilePinPreview(const DragSourceList& sources, siz
     preview.pinMaterializedItemsToDock = true;
     preview.dockMonitor = GetMonitor();
     preview.dockInsertIndex = insertIndex;
+    if (app_->dockSettings_.freeItemOrder) preview.dockSection = GetSectionAtPoint(point);
     return preview;
 }
 
@@ -2544,7 +3571,8 @@ DropReceipt DockContainer::OnItemsDropped(const ItemDrop& drop)
         return DropReceipt::Submitted(app_->ExecuteDropPipeline(drop.sources, drop.preview), DropAction::Link);
     }
     return app_->CommitDockDrop(drop.items, drop.sources.origin, this,
-        drop.preview.dockInsertIndex, drop.modifiers, drop.allowedEffects);
+        drop.preview.dockInsertIndex, drop.modifiers, drop.allowedEffects, drop.preview.dockSection,
+        drop.sources.dropSelectionRevision);
 }
 
 void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
@@ -2577,7 +3605,7 @@ void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
             {
                 D2D1_POINT_2F start{};
                 D2D1_POINT_2F end{};
-                switch (app_->dockSettings_.position)
+                switch (Position())
                 {
                 case DockPosition::Top:
                     start = D2D1::Point2F(static_cast<float>(bounds.left),
@@ -2626,30 +3654,47 @@ void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
 
 void DockContainer::DrawContents(ID2D1DeviceContext* context)
 {
+    if (titleMarqueeWindow_ && (!app_ || WindowTitleAtPoint(app_->lastMousePoint_) != titleMarqueeWindow_))
+    {
+        titleMarqueeWindow_ = nullptr;
+        titleMarqueeAnimating_ = false;
+    }
+    if (app_ && !windowTitleLayouts_.empty() && !IsTitleTransitioning())
+        std::erase_if(windowTitleLayouts_, [this](const auto& entry) {
+            return !app_->dockTaskWindowTitles_.contains(entry.first);
+        });
     if (!context || !app_) return;
     snowdesktop::SystemIconPlaceholderDemand::Paint placeholderPaint(app_->systemIconDemand_,
         snowdesktop::SystemIconPlaceholderDemand::Host::Dock, this);
     const auto& slots = GetSlots();
-    const size_t count = entries_ ? entries_->size() : 0;
     const size_t fixedCount = SortableEntryCount();
     const size_t folderBegin = FolderEntryBegin();
     const size_t folderCount = FolderEntryCount();
     const size_t folderEnd = folderBegin + folderCount;
-    const bool hasRecycleBin = count > 0 && app_ &&
-        app_->IsRecycleBinDockEntry(entries_->back());
+    const auto& session = app_->dragSession_;
+    const auto* dragged = session.IsActive() && session.TargetContainer() == this
+        ? DraggedSeparator(session.SourceList()) : nullptr;
+    std::optional<DockSeparatorMove> separatorMove;
+    if (dragged && entries_)
+    {
+        const auto point = session.CurrentPoint();
+        separatorMove = PreviewSeparatorMove(dragged, *entries_, GetDragInsertRange(point),
+            GetDropInsertIndex(session.TargetSlot(), session.TargetRegion()), ScaledSeparatorGap());
+    }
     const auto monitor = GetMonitor();
     const bool lt = app_->CurrentDockAppearance(monitor).contentTheme == 1;
-    const RECT magnificationFocus =
-        ResolveMagnificationFocusRect(app_->lastMousePoint_);
+    const auto& layout = GetMagnificationLayout();
+    const POINT pointer = app_->lastMousePoint_;
+    const RECT magnificationFocus = ResolveMagnificationFocusRect(pointer, layout);
     auto isFocused = [&](const RECT& rect) {
         return !IsRectEmpty(&magnificationFocus) &&
             EqualRect(&rect, &magnificationFocus) != FALSE;
     };
     auto visualRectFor = [&](const RECT& rect) {
-        return MagnifyElementRect(rect, magnificationFocus, app_->lastMousePoint_);
+        return MagnifyElementRect(rect, magnificationFocus, pointer, layout);
     };
 
-    const RECT windowsButton = GetWindowsButtonRect();
+    const RECT windowsButton = layout.windowsButton;
     if (!IsRectEmpty(&windowsButton))
     {
         const RECT windowsVisual = visualRectFor(windowsButton);
@@ -2672,8 +3717,12 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
                 app_->DrawIconBitmap(drawing, custom, background);
                 return;
             }
-            app_->DrawDockControlBackground(drawing, background, 0, !lt, 0, monitor);
-            const float logoSize = std::max(1.0f, backgroundSize * 0.58f);
+            const bool withBorder = app_->dockSettings_.startIconBorder ||
+                app_->iconOverrides_.contains(L"control:start") ||
+                app_->ResolveIconAppearance(L"control:start").enabled;
+            if (withBorder)
+                app_->DrawDockControlBackground(drawing, background, 0, !lt, 0, monitor);
+            const float logoSize = std::max(1.0f, backgroundSize * (withBorder ? 0.58f : 1.0f));
             const float paneGap = std::max(1.5f, logoSize * 0.09f);
             const float paneSize = (logoSize - paneGap) * 0.5f;
             const float logoLeft = (background.left + background.right - logoSize) * 0.5f;
@@ -2701,15 +3750,88 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
     }
 
     const RECT search = GetSearchRect();
-    const int maxScrollOffset = GetMaxScrollOffset(GetBounds());
+    const auto drawSearch = [&] {
+        if (IsRectEmpty(&search)) return;
+        RECT searchVisual = visualRectFor(search);
+        if (separatorMove) separatorMove->Shift(searchVisual, quickSearchEntryIndex_, IsVertical());
+        const int backgroundSize = GetElementIconSize(search, searchVisual);
+        RECT searchBackground{
+            searchVisual.left +
+                (searchVisual.right - searchVisual.left - backgroundSize) / 2,
+            searchVisual.top +
+                (searchVisual.bottom - searchVisual.top - backgroundSize) / 2,
+            searchVisual.left +
+                (searchVisual.right - searchVisual.left + backgroundSize) / 2,
+            searchVisual.top +
+                (searchVisual.bottom - searchVisual.top + backgroundSize) / 2
+        };
+        auto* custom = app_->GetSmallCustomIcon(context, L"control:search", backgroundSize);
+        const float iconScale = app_->GetItemLayoutScale(searchBackground);
+        const auto drawIcon = [&](ID2D1DeviceContext* drawing) {
+            if (custom)
+            {
+                app_->DrawIconBitmap(drawing, custom, searchBackground);
+                return;
+            }
+            const bool withBorder = app_->dockSettings_.quickSearchIconBorder ||
+                app_->iconOverrides_.contains(L"control:search") ||
+                app_->ResolveIconAppearance(L"control:search").enabled;
+            if (withBorder)
+                app_->DrawDockControlBackground(drawing, searchBackground, 0, !lt, 0, monitor);
+            constexpr float ringRadius = 9.2f;
+            constexpr float handleEnd = 13.5f;
+            constexpr float stroke = 2.35f;
+            const float searchScale = static_cast<float>(backgroundSize) /
+                (withBorder ? 52.0f : ringRadius + handleEnd + stroke);
+            const float centerOffset = (withBorder ? 2.7f : (handleEnd - ringRadius) * 0.5f) * searchScale;
+            const auto drawSubject = [&](ID2D1DeviceContext* subject) {
+                ComPtr<ID2D1SolidColorBrush> brush;
+                if (FAILED(subject->CreateSolidColorBrush(
+                        lt ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.72f)
+                           : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.92f), &brush)))
+                    return;
+                ComPtr<ID2D1Factory> factory;
+                ComPtr<ID2D1StrokeStyle> roundedStroke;
+                subject->GetFactory(&factory);
+                if (factory)
+                {
+                    const D2D1_STROKE_STYLE_PROPERTIES properties = D2D1::StrokeStyleProperties(
+                        D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
+                        D2D1_LINE_JOIN_ROUND, 10.0f, D2D1_DASH_STYLE_SOLID, 0.0f);
+                    factory->CreateStrokeStyle(properties, nullptr, 0, &roundedStroke);
+                }
+                const float centerX = (searchBackground.left + searchBackground.right) / 2.0f -
+                    centerOffset;
+                const float centerY = (searchBackground.top + searchBackground.bottom) / 2.0f -
+                    centerOffset;
+                const float searchStroke = std::max(1.5f, stroke * searchScale);
+                subject->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(centerX, centerY),
+                    ringRadius * searchScale, ringRadius * searchScale),
+                    brush.Get(), searchStroke, roundedStroke.Get());
+                subject->DrawLine(D2D1::Point2F(centerX + 6.6f * searchScale,
+                        centerY + 6.6f * searchScale),
+                    D2D1::Point2F(centerX + handleEnd * searchScale,
+                        centerY + handleEnd * searchScale),
+                    brush.Get(), searchStroke, roundedStroke.Get());
+            };
+            app_->DrawDockControlSubjectShadow(drawing, searchBackground, iconScale, drawSubject);
+            drawSubject(drawing);
+        };
+        app_->DrawIconWithShadows(context, searchBackground, iconScale,
+            app_->iconShadows_.DockStrength(), drawIcon);
+    };
+    const int maxScrollOffset = layout.maxScrollOffset;
     const bool hasOverflow = maxScrollOffset > 0;
-    const RECT scrollViewport = GetVisualScrollViewport(app_->lastMousePoint_);
+    // Keep the image in the Dock surface when its scroll opacity mask applies.
+    if (auto* host = app_->renderingPersistentDockHost_; host && host->container == this)
+        host->drawLiveThumbnails = !hasOverflow;
+    const RECT scrollViewport = GetVisualScrollViewport(pointer, layout, magnificationFocus);
     RECT scrollVisualViewport = snowdesktop::dock_magnification::
-        ExpandPerpendicularBounds(scrollViewport, app_->dockSettings_.position,
-            ItemIconSize(), GetMaximumMagnificationScale(), app_->dockSettings_.hoverEffect == 1);
+        ExpandPerpendicularBounds(scrollViewport, Position(),
+            ItemIconSize(), GetMaximumMagnificationScale(), MonitorLayout().hoverEffect == 1);
     if (const int launchPadding = GetLaunchAnimationPadding(); launchPadding > 0)
         scrollVisualViewport = snowdesktop::dock_magnification::ExpandPerpendicularBounds(
-            scrollVisualViewport, app_->dockSettings_.position, launchPadding, 2.0f);
+            scrollVisualViewport, Position(), launchPadding, 2.0f);
     const D2D1_RECT_F scrollVisualViewportF = D2D1::RectF(
         static_cast<float>(scrollVisualViewport.left),
         static_cast<float>(scrollVisualViewport.top),
@@ -2726,10 +3848,30 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
         scrollGlassClip.emplace(context, scrollVisualViewport);
     }
 
-    const bool hasLeadingOverflow =
+    bool hasLeadingOverflow =
         hasOverflow && scrollOffset_ > 0;
-    const bool hasTrailingOverflow =
+    bool hasTrailingOverflow =
         hasOverflow && scrollOffset_ < maxScrollOffset;
+    if (hasOverflow && (!hasLeadingOverflow || !hasTrailingOverflow))
+    {
+        const bool vertical = IsVertical();
+        const auto begin = [vertical](const RECT& rect) { return vertical ? rect.top : rect.left; };
+        const auto end = [vertical](const RECT& rect) { return vertical ? rect.bottom : rect.right; };
+        const RECT* first = nullptr;
+        const RECT* last = nullptr;
+        for (const RECT& candidate : layout.ForZone(MagnificationZone::Leading))
+        {
+            if (EqualRect(&candidate, &windowsButton)) continue;
+            if (!first || begin(candidate) < begin(*first)) first = &candidate;
+            if (!last || end(candidate) > end(*last)) last = &candidate;
+        }
+        // The fixed controls can reduce the painted viewport during hover,
+        // even at a logical scroll endpoint.
+        if (!hasLeadingOverflow && first)
+            hasLeadingOverflow = begin(visualRectFor(*first)) < begin(scrollViewport);
+        if (!hasTrailingOverflow && last)
+            hasTrailingOverflow = end(visualRectFor(*last)) > end(scrollViewport);
+    }
     ComPtr<ID2D1LinearGradientBrush> overflowMask;
     std::optional<snowdesktop::ScopedContentOpacityLayer> overflowMaskLayer;
     if (hasLeadingOverflow || hasTrailingOverflow)
@@ -2814,8 +3956,16 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
         const bool hovered = isFocused(itemBounds);
         if (hovered != focusedPass)
             return;
-        const RECT visualBounds = visualRectFor(itemBounds);
+        RECT visualBounds = visualRectFor(itemBounds);
+        if (separatorMove)
+            if (const auto* entry = dynamic_cast<const DockEntryItem*>(item))
+                separatorMove->Shift(visualBounds, entry->GetEntryIndex(), IsVertical());
         item->Draw(context, visualBounds, item->IsSelected() ? 2 : 0);
+    };
+    const auto drawPendingFiles = [&] {
+        for (const auto& [cell, file] : pendingFileCells_)
+            if (!layout.scrollsFiles || isVisibleInViewport(cell))
+                app_->DrawPendingFile(context, visualRectFor(cell), file.get(), nullptr, false, lt);
     };
     auto drawScrollablePass = [&](bool focusedPass) {
         for (size_t i = 0; i < fixedCount && i < slots.size(); ++i)
@@ -2829,10 +3979,19 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
             if (item)
                 drawScrollableItem(
                     item.get(), item->GetBounds(), focusedPass);
+        if (layout.scrollsFiles)
+            for (size_t i = folderBegin; i < folderEnd && i < slots.size(); ++i)
+                drawScrollableItem(slots[i]->GetItem(), slots[i]->GetBounds(), focusedPass);
     };
     drawScrollablePass(false);
     drawScrollablePass(true);
     DrawEntryRemovals(context, false);
+    if (layout.scrollsFiles)
+    {
+        DrawEntryRemovals(context, true);
+        if (isVisibleInViewport(search)) drawSearch();
+        drawPendingFiles();
+    }
 
     auto drawSeparatorBetween = [&](
         const RECT& precedingBounds,
@@ -2856,8 +4015,7 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
             IsVertical() ? precedingVisual.bottom : precedingVisual.right);
         const float followingStart = static_cast<float>(
             IsVertical() ? followingVisual.top : followingVisual.left);
-        // The file boundary follows the file group's hover geometry while
-        // remaining independent of application scrolling.
+        // A fixed file group keeps its divider attached to its leading edge.
         const float position = anchorToFollowing
             ? followingStart - static_cast<float>(ScaledSeparatorGap()) * 0.5f
             : (precedingEnd + followingStart) * 0.5f;
@@ -2867,25 +4025,9 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
             const float end = static_cast<float>(IsVertical() ? scrollViewport.bottom : scrollViewport.right);
             if (position < begin || position >= end) return;
         }
-        ComPtr<ID2D1SolidColorBrush> separatorBrush;
-        context->CreateSolidColorBrush(
-            lt ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.18f * opacity) :
-                D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.28f * opacity), &separatorBrush);
-        if (!separatorBrush) return;
-        if (IsVertical())
-        {
-            const float centerX =
-                (followingBounds.left + followingBounds.right) / 2.0f;
-            context->DrawLine(D2D1::Point2F(centerX - 14.0f, position),
-                D2D1::Point2F(centerX + 14.0f, position), separatorBrush.Get(), 1.0f);
-        }
-        else
-        {
-            const float centerY =
-                (followingBounds.top + followingBounds.bottom) / 2.0f;
-            context->DrawLine(D2D1::Point2F(position, centerY - 14.0f),
-                D2D1::Point2F(position, centerY + 14.0f), separatorBrush.Get(), 1.0f);
-        }
+        const bool vertical = IsVertical();
+        DrawDockSeparator(context, vertical ? (followingBounds.left + followingBounds.right) * 0.5f : position,
+            vertical ? position : (followingBounds.top + followingBounds.bottom) * 0.5f, vertical, lt, opacity);
     };
 
     struct Boundary
@@ -2903,28 +4045,31 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
     };
     include(groups[0], windowsButton);
     groups[0].units = IsRectEmpty(&windowsButton) ? 0.0f : 1.0f;
-    groups[1].units = static_cast<float>(fixedCount) + AdditionalSlotUnits(false);
+    groups[1].units = FixedEntryUnits() + AdditionalSlotUnits(false);
     groups[2].units = RunningSlotUnits();
     groups[3].units = static_cast<float>(frequentItems_.size());
-    groups[4].units = static_cast<float>(folderCount) + AdditionalSlotUnits(true) +
-        static_cast<float>(!IsRectEmpty(&search)) + static_cast<float>(hasRecycleBin);
+    groups[4].units = FolderEntryUnits();
     for (size_t i = 0; i < fixedCount && i < slots.size(); ++i)
         if (slots[i]) include(groups[1], slots[i]->GetBounds());
-    for (const auto& item : runningItems_) if (item) include(groups[2], item->GetBounds());
+    Boundary runningIcons, minimizedThumbnails;
+    for (const auto& item : runningItems_)
+    {
+        if (!item) continue;
+        const RECT bounds = item->GetBounds();
+        include(groups[2], bounds);
+        const auto index = item->GetRunningIndex();
+        if (index >= app_->dockUnpinnedRunningApps_.size()) continue;
+        include(app_->dockUnpinnedRunningApps_[index].minimizedThumbnail
+            ? minimizedThumbnails : runningIcons, bounds);
+    }
     for (const auto& item : frequentItems_) if (item) include(groups[3], item->GetBounds());
     for (size_t i = folderBegin; i < folderEnd && i < slots.size(); ++i)
         if (slots[i]) include(groups[4], slots[i]->GetBounds());
+    if (HasImplicitSearchSlot()) include(groups[4], search);
     const auto& removals = entryRemovals_->Entries();
     for (const auto& [index, rect] : entryRemovalCells_)
         if (index < removals.size())
             include(groups[removals[index].group == snowdesktop::dock_entry_removal::Group::Folder ? 4 : 1], rect);
-    // Folder entries and the trailing controls form one group. In overflow,
-    // the first folder remains its semantic start even behind the fixed end.
-    if (IsRectEmpty(&groups[4].first))
-    {
-        include(groups[4], search);
-        if (hasRecycleBin && count <= slots.size()) include(groups[4], slots[count - 1]->GetBounds());
-    }
     const auto drawBoundaries = [&](bool clipped) {
         size_t previous = groups.size();
         float precedingUnits = 0.0f;
@@ -2933,22 +4078,26 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
             if (IsRectEmpty(&groups[i].first)) continue;
             if (previous != groups.size())
             {
-                const bool withinScroll = previous != 0 && i != 4;
+                const bool withinScroll = previous != 0 && (i != 4 || layout.scrollsFiles);
                 if (withinScroll == clipped)
                     drawSeparatorBetween(groups[previous].last, groups[i].first,
                         previous == 0 ? (i == 2 ? 1.0f : snowdesktop::dock_running_animation::GroupAmount(groups[i].units)) :
                         snowdesktop::dock_entry_removal::GapUnits(precedingUnits, groups[i].units),
-                        i == 4, withinScroll);
+                        i == 4 && !layout.scrollsFiles, withinScroll);
             }
             previous = i;
             if (i != 0) precedingUnits = std::max(precedingUnits, groups[i].units);
         }
     };
+    const float runningDivider = ShowsRunningArea() ? RunningDividerAmount(app_->dockUnpinnedRunningApps_) : 0.f;
+    if (runningDivider > 0.0f)
+        drawSeparatorBetween(runningIcons.last, minimizedThumbnails.first, runningDivider, false, true);
     drawBoundaries(true);
     overflowMaskLayer.reset();
     if (scrollClipPushed) context->PopAxisAlignedClip();
     scrollGlassClip.reset();
 
+    if (!layout.scrollsFiles)
     {
         auto drawFixedFolderPass = [&](bool focusedPass) {
             for (size_t i = folderBegin; i < folderEnd && i < slots.size(); ++i)
@@ -2959,7 +4108,9 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
                 const RECT itemBounds = slots[i]->GetBounds();
                 const bool hovered = isFocused(itemBounds);
                 if (hovered != focusedPass) continue;
-                item->Draw(context, visualRectFor(itemBounds), item->IsSelected() ? 2 : 0);
+                RECT visual = visualRectFor(itemBounds);
+                if (separatorMove) separatorMove->Shift(visual, i, IsVertical());
+                item->Draw(context, visual, item->IsSelected() ? 2 : 0);
             }
         };
         drawFixedFolderPass(false);
@@ -2968,80 +4119,11 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
     }
     drawBoundaries(false);
 
-    if (hasRecycleBin && count - 1 < slots.size())
+    if (!layout.scrollsFiles)
     {
-        Item* recycleBin = slots[count - 1]->GetItem();
-        if (recycleBin)
-        {
-            const RECT recycleBounds = slots[count - 1]->GetBounds();
-            const RECT recycleVisual = visualRectFor(recycleBounds);
-            recycleBin->Draw(context, recycleVisual,
-                recycleBin->IsSelected() ? 2 : 0);
-        }
+        drawSearch();
+        drawPendingFiles();
     }
-
-    if (!IsRectEmpty(&search))
-    {
-        const RECT searchVisual = visualRectFor(search);
-        const int backgroundSize = GetElementIconSize(search, searchVisual);
-        const float searchScale = static_cast<float>(backgroundSize) / 52.0f;
-        RECT searchBackground{
-            searchVisual.left +
-                (searchVisual.right - searchVisual.left - backgroundSize) / 2,
-            searchVisual.top +
-                (searchVisual.bottom - searchVisual.top - backgroundSize) / 2,
-            searchVisual.left +
-                (searchVisual.right - searchVisual.left + backgroundSize) / 2,
-            searchVisual.top +
-                (searchVisual.bottom - searchVisual.top + backgroundSize) / 2
-        };
-        auto* custom = app_->GetSmallCustomIcon(context, L"control:search", backgroundSize);
-        const float iconScale = app_->GetItemLayoutScale(searchBackground);
-        const auto drawIcon = [&](ID2D1DeviceContext* drawing) {
-            if (custom)
-            {
-                app_->DrawIconBitmap(drawing, custom, searchBackground);
-                return;
-            }
-            app_->DrawDockControlBackground(drawing, searchBackground, 0, !lt, 0, monitor);
-            const auto drawSubject = [&](ID2D1DeviceContext* subject) {
-                ComPtr<ID2D1SolidColorBrush> brush;
-                if (FAILED(subject->CreateSolidColorBrush(
-                        lt ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.72f)
-                           : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.92f), &brush)))
-                    return;
-                ComPtr<ID2D1Factory> factory;
-                ComPtr<ID2D1StrokeStyle> roundedStroke;
-                subject->GetFactory(&factory);
-                if (factory)
-                {
-                    const D2D1_STROKE_STYLE_PROPERTIES properties = D2D1::StrokeStyleProperties(
-                        D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
-                        D2D1_LINE_JOIN_ROUND, 10.0f, D2D1_DASH_STYLE_SOLID, 0.0f);
-                    factory->CreateStrokeStyle(properties, nullptr, 0, &roundedStroke);
-                }
-                const float centerX = (searchBackground.left + searchBackground.right) / 2.0f -
-                    2.7f * searchScale;
-                const float centerY = (searchBackground.top + searchBackground.bottom) / 2.0f -
-                    2.7f * searchScale;
-                const float searchStroke = std::max(1.5f, 2.35f * searchScale);
-                subject->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(centerX, centerY),
-                    9.2f * searchScale, 9.2f * searchScale),
-                    brush.Get(), searchStroke, roundedStroke.Get());
-                subject->DrawLine(D2D1::Point2F(centerX + 6.6f * searchScale,
-                        centerY + 6.6f * searchScale),
-                    D2D1::Point2F(centerX + 13.5f * searchScale,
-                        centerY + 13.5f * searchScale),
-                    brush.Get(), searchStroke, roundedStroke.Get());
-            };
-            app_->DrawDockControlSubjectShadow(drawing, searchBackground, iconScale, drawSubject);
-            drawSubject(drawing);
-        };
-        app_->DrawIconWithShadows(context, searchBackground, iconScale,
-            app_->iconShadows_.DockStrength(), drawIcon);
-    }
-    for (const auto& [cell, file] : pendingFileCells_)
-        app_->DrawPendingFile(context, visualRectFor(cell), file.get(), nullptr, false, lt);
     if (const auto focused = FocusedKeyboardTarget())
     {
         RECT outline = visualRectFor(focused->bounds);
@@ -3087,34 +4169,32 @@ HitRegion DockContainer::HitTestDrag(POINT pt, Slot*& outSlot)
         return RedirectDragToNearestInsertion(pt, outSlot);
     }
     const bool pointInScrollViewport = IsPointInScrollViewport(pt);
+    const bool scrollsFiles = GetMagnificationLayout().scrollsFiles;
+    const bool freeOrder = app_->dockSettings_.freeItemOrder;
+    const auto& sources = app_->dragSession_.SourceList().entries;
+    const bool insertionOnly = IsDockFrequentDrag(app_->dragSession_.Items()) ||
+        std::any_of(sources.begin(), sources.end(),
+            [](const auto& source) { return source.fromDock && IsDockLayoutEntry(source.dockEntryType); });
     const auto& slots = GetSlots();
     for (const auto& slot : slots)
     {
         RECT bounds = GetElementVisualRect(slot->GetBounds(), pt);
         if (!PtInRect(&bounds, pt)) continue;
         Item* targetItem = slot->GetItem();
-        const bool searchSlot = !targetItem && slot.get() == slots.back().get();
         const auto* dockEntry = dynamic_cast<DockEntryItem*>(targetItem);
         const bool recycleBinSlot = dockEntry && app_ &&
             dockEntry->GetEntryIndex() < app_->dockEntries_.size() &&
             app_->IsRecycleBinDockEntry(
                 app_->dockEntries_[dockEntry->GetEntryIndex()]);
-        const bool folderSlot = dockEntry && app_ &&
-            dockEntry->GetEntryIndex() < app_->dockEntries_.size() &&
-            app_->IsFolderDockEntry(
-                app_->dockEntries_[dockEntry->GetEntryIndex()]);
-        const bool fixedTrailingSlot =
-            searchSlot || recycleBinSlot || folderSlot;
+        const bool fixedTrailingSlot = !scrollsFiles &&
+            (!targetItem || (dockEntry && dockEntry->GetEntryIndex() >= FolderEntryBegin()));
         if (!pointInScrollViewport && !fixedTrailingSlot)
             continue;
         outSlot = slot.get();
         if (!targetItem)
         {
-            // The only item-less Dock slot is Search. Dropping here inserts at
-            // the end of the fixed entries; its preview is translated to that
-            // real insertion boundary by DrawDropPreview.
             resetDwell();
-            return HitRegion::SortAfter;
+            return RedirectDragToNearestInsertion(pt, outSlot);
         }
         if (dynamic_cast<DockFrequentItem*>(targetItem) ||
             dynamic_cast<DockRunningItem*>(targetItem))
@@ -3128,7 +4208,8 @@ HitRegion DockContainer::HitTestDrag(POINT pt, Slot*& outSlot)
 
         RECT handoffRect = bounds;
         InflateRect(&handoffRect, -16, -10);
-        if (recycleBinSlot)
+        if (recycleBinSlot && !insertionOnly &&
+            (!freeOrder || (!dynamic_cast<DockContainer*>(app_->dragSession_.Source()) && PtInRect(&handoffRect, pt))))
         {
             resetDwell();
             const auto& sourceItems = app_->dragSession_.Items();
@@ -3165,7 +4246,8 @@ HitRegion DockContainer::HitTestDrag(POINT pt, Slot*& outSlot)
         const bool collectionTarget =
             folderDockItem &&
             IsLogicalDockEntryType(folderDockItem->GetEntryType());
-        const bool canHandoff = !dockMetadataReorder &&
+        const bool canHandoff = !insertionOnly && !dockMetadataReorder &&
+            !(freeOrder && dynamic_cast<DockContainer*>(app_->dragSession_.Source())) &&
             targetItem && !targetItem->IsSelected() &&
             (groupAcceptsSource || (!groupTarget && snowdesktop::dock_drop_rules::
                 SupportsHandoffTarget(
@@ -3247,10 +4329,11 @@ HitRegion DockContainer::HitTestDrag(POINT pt, Slot*& outSlot)
         {
             resetDwell();
         }
+        const RECT body = InsertionBodyBounds(*slot, bounds);
         if (IsVertical())
-            return pt.y < (bounds.top + bounds.bottom) / 2
+            return pt.y < (body.top + body.bottom) / 2
                 ? HitRegion::SortBefore : HitRegion::SortAfter;
-        return pt.x < (bounds.left + bounds.right) / 2
+        return pt.x < (body.left + body.right) / 2
             ? HitRegion::SortBefore : HitRegion::SortAfter;
     }
     resetDwell();
@@ -3270,12 +4353,21 @@ std::wstring DockContainer::GetDragHint(Slot* slot, HitRegion region,
         return _LW("core.drag.dock_full");
     const DragSourceList source = app_
         ? app_->BuildDragSourceList(sourceItems, origin) : DragSourceList{};
-    return _LW(snowdesktop::drag_hint_rules::DockInsertionHintKey(
-        origin == this,
+    const bool pinFrequent = IsDockFrequentDrag(sourceItems);
+    const auto hint = _LW(snowdesktop::drag_hint_rules::DockInsertionHintKey(
+        origin == this && !pinFrequent,
         app_ && app_->dragDropController_.IsExternalDragActive(),
         source.hasWidgets || source.hasCollectionGroupEntries ||
             source.hasFileGroupSourceLabels,
         (mods & MK_CONTROL) != 0));
+    if (app_ && !app_->dockSettings_.freeItemOrder && app_->dragSession_.HasContext())
+    {
+        const bool belongsToFiles = HasOnlyFolderDragSource();
+        const bool overFiles = GetSectionAtPoint(app_->dragSession_.CurrentPoint()) == DockEntrySection::Files;
+        if (overFiles != belongsToFiles || HasMixedFolderDragSource())
+            return _LFW("core.drag.dock_section_redirect", hint);
+    }
+    return hint;
 }
 
 void DockContainer::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion region)
@@ -3286,20 +4378,12 @@ void DockContainer::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegi
         return;
     }
     if (!slot || !ctx || region == HitRegion::Blocked) return;
-    if (region != HitRegion::Handoff &&
-        !snowdesktop::dock_drop_rules::
-            ShouldDrawSortableInsertionIndicator(
-                HasOnlyRecycleBinDragSource()))
-    {
-        DrawInsertionPreview(ctx, 0);
-        return;
-    }
     const auto& slots = GetSlots();
     if (!slots.empty() && slot == slots.back().get())
     {
         DrawInsertionPreview(
             ctx,
-            GetDragInsertRange().end);
+            GetDragInsertRange(app_->dragSession_.CurrentPoint()).end);
         return;
     }
     if (region == HitRegion::Handoff)
@@ -3320,6 +4404,8 @@ RECT DockContainer::GetSearchRect() const
 {
     if (!app_ || !app_->dockSettings_.showQuickSearchButton) return RECT{};
     const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
+    if (quickSearchEntryIndex_ < ModelEntryCount() && quickSearchEntryIndex_ < slots.size())
+        return slots[quickSearchEntryIndex_]->GetBounds();
     return slots.empty() ? RECT{} : slots.back()->GetBounds();
 }
 
@@ -3327,7 +4413,13 @@ RECT DockContainer::GetWindowsButtonRect() const
 {
     if (!app_ || !ShowDockWindowsButton(app_->dockSettings_))
         return RECT{};
-    const RECT bounds = GetBounds();
+    return GetWindowsButtonRect(GetBounds());
+}
+
+RECT DockContainer::GetWindowsButtonRect(const RECT& bounds) const
+{
+    if (!app_ || !ShowDockWindowsButton(app_->dockSettings_))
+        return RECT{};
     const int halfGap = ScaledSpacing() / 2;
     const int slotLength = ItemPitch();
     if (IsVertical())
@@ -3345,70 +4437,71 @@ bool DockContainer::IsWindowsButtonPoint(POINT pt) const
 
 bool DockContainer::IsSearchPoint(POINT pt) const
 {
-    RECT rect = GetSearchRect();
-    return !IsRectEmpty(&rect) && IsFocusedElementRect(rect, pt);
+    const RECT rect = GetSearchRect();
+    if (IsRectEmpty(&rect)) return false;
+    const auto& layout = GetMagnificationLayout();
+    const RECT focus = ResolveMagnificationFocusRect(pt, layout);
+    if (layout.scrollsFiles && layout.maxScrollOffset > 0 &&
+        !IsPointInScrollViewport(pt, GetVisualScrollViewport(pt, layout, focus))) return false;
+    return IsFocusedElementRect(rect, pt, layout, focus);
 }
 
 DockEntryItem* DockContainer::EntryAtPoint(POINT pt) const
 {
     const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
-    const size_t count = entries_ ? entries_->size() : 0;
     const size_t fixedCount = SortableEntryCount();
-    if (IsPointInScrollViewport(pt))
+    const auto& layout = GetMagnificationLayout();
+    const RECT focus = ResolveMagnificationFocusRect(pt, layout);
+    const bool inViewport = IsPointInScrollViewport(pt, GetVisualScrollViewport(pt, layout, focus));
+    if (inViewport)
     {
         for (size_t i = 0; i < fixedCount && i < slots.size(); ++i)
         {
             RECT bounds = slots[i]->GetBounds();
-            if (IsFocusedElementRect(bounds, pt))
+            if (IsFocusedElementRect(bounds, pt, layout, focus))
                 return dynamic_cast<DockEntryItem*>(slots[i]->GetItem());
         }
     }
+    if (inViewport || !layout.scrollsFiles)
     {
         const size_t end = FolderEntryBegin() + FolderEntryCount();
         for (size_t i = FolderEntryBegin();
              i < end && i < slots.size(); ++i)
         {
             RECT bounds = slots[i]->GetBounds();
-            if (IsFocusedElementRect(bounds, pt))
+            if (IsFocusedElementRect(bounds, pt, layout, focus))
                 return dynamic_cast<DockEntryItem*>(slots[i]->GetItem());
         }
-    }
-    if (count > 0 && app_ &&
-        app_->IsRecycleBinDockEntry(entries_->back()) &&
-        count - 1 < slots.size())
-    {
-        RECT bounds = slots[count - 1]->GetBounds();
-        if (IsFocusedElementRect(bounds, pt))
-            return dynamic_cast<DockEntryItem*>(
-                slots[count - 1]->GetItem());
     }
     return nullptr;
 }
 
 DockRunningItem* DockContainer::RunningItemAtPoint(POINT pt) const
 {
-    if (!IsPointInScrollViewport(pt)) return nullptr;
-    const_cast<DockContainer*>(this)->GetSlots();
+    const auto& layout = GetMagnificationLayout();
+    const RECT focus = ResolveMagnificationFocusRect(pt, layout);
+    if (!IsPointInScrollViewport(pt, GetVisualScrollViewport(pt, layout, focus))) return nullptr;
     for (const auto& item : runningItems_)
     {
         if (!item) continue;
         if (!app_ || item->GetRunningIndex() >= app_->dockUnpinnedRunningApps_.size() ||
             !app_->dockUnpinnedRunningApps_[item->GetRunningIndex()].presence.Interactive()) continue;
         RECT bounds = item->GetBounds();
-        if (IsFocusedElementRect(bounds, pt)) return item.get();
+        if (IsFocusedElementRect(bounds, pt, layout, focus)) return item.get();
     }
     return nullptr;
 }
 
 DockFrequentItem* DockContainer::FrequentItemAtPoint(POINT pt) const
 {
-    if (!IsPointInScrollViewport(pt)) return nullptr;
-    const_cast<DockContainer*>(this)->GetSlots();
+    const auto& layout = GetMagnificationLayout();
+    const RECT focus = ResolveMagnificationFocusRect(pt, layout);
+    if (!IsPointInScrollViewport(pt, GetVisualScrollViewport(pt, layout, focus))) return nullptr;
     for (const auto& item : frequentItems_)
     {
         if (!item) continue;
         RECT bounds = item->GetBounds();
-        if (IsFocusedElementRect(bounds, pt)) return item.get();
+        if (IsFocusedElementRect(bounds, pt, layout, focus)) return item.get();
     }
     return nullptr;
 }

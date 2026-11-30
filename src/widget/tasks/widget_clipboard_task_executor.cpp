@@ -1,6 +1,7 @@
 #include "widget_clipboard_task_executor.h"
 #include "diagnostics/performance_trace.h"
 #include "drag_drop/drop_image_data.h"
+#include "platform/clipboard_html.h"
 #include "widget/data/widget_clipboard_observer.h"
 #include "widget_filesystem_task_executor.h"
 
@@ -11,7 +12,6 @@
 #include <wrl/client.h>
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -139,38 +139,6 @@ WidgetClipboardTaskRunResult ReadText()
     return ReadTextLocked();
 }
 
-std::optional<std::string_view> ExtractHtmlFragment(std::string_view data)
-{
-    std::optional<std::size_t> start;
-    std::optional<std::size_t> end;
-    std::size_t cursor = 0;
-    while (cursor < data.size() && (!start || !end))
-    {
-        const auto lineEnd = data.find_first_of("\r\n", cursor);
-        if (lineEnd == std::string_view::npos || data[cursor] == '<') break;
-        const auto line = data.substr(cursor, lineEnd - cursor);
-        cursor = data.find_first_not_of("\r\n", lineEnd);
-        if (cursor == std::string_view::npos) cursor = data.size();
-
-        constexpr std::string_view startKey = "StartFragment:";
-        constexpr std::string_view endKey = "EndFragment:";
-        const bool isStart = line.starts_with(startKey);
-        if (!isStart && !line.starts_with(endKey)) continue;
-        const auto digits = line.substr(isStart ? startKey.size() : endKey.size());
-        const auto first = digits.find_first_not_of(" \t");
-        const auto last = digits.find_last_not_of(" \t");
-        if (first == std::string_view::npos) return std::nullopt;
-        const auto* limit = digits.data() + last + 1;
-        std::size_t offset = 0;
-        const auto parsed = std::from_chars(digits.data() + first, limit, offset);
-        if (parsed.ec != std::errc{} || parsed.ptr != limit) return std::nullopt;
-        (isStart ? start : end) = offset;
-    }
-    if (!start || !end || *start < cursor || *end < *start || *end > data.size())
-        return std::nullopt;
-    return data.substr(*start, *end - *start);
-}
-
 WidgetClipboardTaskRunResult ReadHtml()
 {
     const UINT format = RegisterClipboardFormatW(L"HTML Format");
@@ -191,7 +159,7 @@ WidgetClipboardTaskRunResult ReadHtml()
     GlobalUnlock(memory);
     if (const auto nul = data.find('\0'); nul != std::string::npos)
         data.resize(nul);
-    const auto html = ExtractHtmlFragment(data);
+    const auto html = clipboard_html::ExtractFragment(data);
     if (!html) return { false, {}, {}, "clipboardReadFailed" };
     if (html->size() > Executor::MaximumTextBytes)
         return { false, {}, {}, "clipboardTooLarge" };

@@ -30,6 +30,7 @@ struct DockPreviewHoverTransition
     bool armTimer = false;
     bool cancelTimer = false;
     bool keepPreviewVisible = false;
+    bool restartForTravel = false;
 };
 
 class DockPreviewHoverController
@@ -38,8 +39,10 @@ public:
     DockPreviewHoverTransition UpdateTarget(
         const std::wstring& targetToken,
         bool previewVisible,
-        bool previewMatchesTarget);
-    void TrackTimer(ULONGLONG dueTick);
+        bool previewMatchesTarget,
+        POINT pointer);
+    void TrackTimer(ULONGLONG dueTick, RECT dwellBounds);
+    bool PointerLeftTimerBounds(POINT pointer) const;
     UINT TimerDelayRemaining(ULONGLONG now) const;
     bool ConsumeTimer(const std::wstring& observedTargetToken);
     bool SuppressForActivation();
@@ -56,4 +59,5 @@ private:
     std::wstring shownTarget_;
     std::wstring suppressedTarget_;
     ULONGLONG timerDueTick_ = 0;
+    RECT timerDwellBounds_{};
 };

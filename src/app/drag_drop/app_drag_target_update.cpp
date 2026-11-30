@@ -15,7 +15,7 @@
 
 // Drag-target resolution, popup hit testing and page-navigation dwell.
 
-void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint)
+void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
 {
     if (dockRunningDrag_ && dragSession_.IsActive())
     {
@@ -33,13 +33,24 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint)
 
     const bool external = dragDropController_.IsExternalDragActive();
     const auto& sources = dragSession_.SourceList();
+    const bool dockLayoutDrag = std::any_of(sources.entries.begin(), sources.entries.end(),
+        [](const auto& source) { return source.fromDock && IsDockLayoutEntry(source.dockEntryType); });
+    if (dockLayoutDrag)
+    {
+        auto* dock = GetDockContainerAtPoint(clientPoint);
+        Slot* slot = nullptr;
+        auto region = dock ? dock->HitTestDrag(clientPoint, slot) : HitRegion::None;
+        if (dock) region = dock->ResolveFreeOrderPreviewTarget(clientPoint, slot, region);
+        dragSession_.UpdateTarget(region == HitRegion::None ? nullptr : dock, slot, region);
+        return;
+    }
     const bool suppressDesktopWidgetTargets = !external && SuppressDesktopWidgetDragTargets();
     bool popupHit = false;
     const auto resolve = [&]() -> DragTargetResolution {
         DragTargetResolution target;
         popupHit = !suppressDesktopWidgetTargets &&
             (external || !(sources.hasCollectionGroupEntries || sources.hasFileGroupEntries) || GetGroupPopupView()) &&
-            HitTestPopupForDrag(clientPoint, target.container, target.slot, target.region);
+            HitTestPopupForDrag(clientPoint, target.container, target.slot, target.region, committing);
         if (popupHit) return target;
 
         const auto visible = [&](const Container& candidate) {
@@ -131,6 +142,8 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint)
             dragSession_.KeepPlacementAfterViewChange(target.container, target.slot->GetBounds());
     }
 
+    if (auto* dock = dynamic_cast<DockContainer*>(target.container))
+        target.region = dock->ResolveFreeOrderPreviewTarget(clientPoint, target.slot, target.region);
     if (target.region == HitRegion::Handoff && target.slot &&
         dragSession_.KeepsPlacementAfterViewChange(target.container))
     {
@@ -168,7 +181,8 @@ std::wstring DesktopApp::GetCurrentDragTargetHint(
     if (region == HitRegion::Handoff)
     {
         const auto* item = slot ? slot->GetItem() : nullptr;
-        if (!item && dynamic_cast<const DesktopGrid*>(target))
+        const bool desktopTarget = dynamic_cast<const DesktopGrid*>(target) != nullptr;
+        if (!item && desktopTarget)
             item = HitTestIcon(dragSession_.CurrentPoint());
         const DesktopItem* desktop = nullptr;
         bool directory = false;
@@ -193,6 +207,15 @@ std::wstring DesktopApp::GetCurrentDragTargetHint(
         else if (folderPreview_ && slot == popupDragTarget_.Get())
             directory = dynamic_cast<const ExternalFileItem*>(item) != nullptr;
 
+        const bool canCopyLargeIconSettings = desktopTarget && desktop && !rightButtonItemDrag_ &&
+            (mods & (MK_SHIFT | MK_ALT)) == 0 &&
+            FindLargeIconSettingsDragSource(dragSession_.SourceList(), *desktop);
+        if (canCopyLargeIconSettings && (mods & MK_CONTROL))
+            return _LFW("core.drag.release_copy_large_icon_settings", desktop->name);
+        const auto withSettingsHint = [canCopyLargeIconSettings](std::wstring hint) {
+            return canCopyLargeIconSettings && !hint.empty()
+                ? _LFW("core.drag.with_large_icon_settings_hint", hint) : hint;
+        };
         if (desktop && desktop->desktopIconClsid.empty())
         {
             // Filesystem enumeration records a timestamp for both types and
@@ -216,12 +239,13 @@ std::wstring DesktopApp::GetCurrentDragTargetHint(
             if (name.empty()) name = item->GetPath();
             switch (effect)
             {
-            case DROPEFFECT_MOVE: return _LFW("core.drag.move_into_folder", name);
-            case DROPEFFECT_COPY: return _LFW("core.drag.copy_into_folder", name);
-            case DROPEFFECT_LINK: return _LFW("core.drag.link_in_folder", name);
+            case DROPEFFECT_MOVE: return withSettingsHint(_LFW("core.drag.move_into_folder", name));
+            case DROPEFFECT_COPY: return withSettingsHint(_LFW("core.drag.copy_into_folder", name));
+            case DROPEFFECT_LINK: return withSettingsHint(_LFW("core.drag.link_in_folder", name));
             default: return {};
             }
         }
+        return withSettingsHint(target->GetDragHint(slot, region, dragSession_.Items(), dragSession_.Source(), mods));
     }
     return target->GetDragHint(slot, region, dragSession_.Items(), dragSession_.Source(), mods);
 }
@@ -494,16 +518,28 @@ void DesktopApp::RebindDragSourceAfterRebuild()
  * @return 命中弹窗返回 true，否则 false
  */
 bool DesktopApp::HitTestPopupForDrag(POINT client,
-    Container*& targetContainer, Slot*& targetSlot, HitRegion& targetRegion)
+    Container*& targetContainer, Slot*& targetSlot, HitRegion& targetRegion, bool committing)
 {
     if (!inactiveInlineFolderPreviews_.empty() && !IsPointOccludedByOpenPopup(client) &&
         FindInactiveInlineFolderPreviewHostAtPoint(client))
     {
+        const bool external = dragDropController_.IsExternalDragActive();
+        const bool fileDrag = external ? externalLuaFileDropAvailable_ || externalOwnedContent_
+            : std::any_of(dragSession_.SourceList().entries.begin(), dragSession_.SourceList().entries.end(),
+                [](const auto& entry) { return !entry.filePath.empty(); });
+        if (fileDrag && IsCollectionPopupHostedByFloatingWindow())
+        {
+            pendingCollectionPopupOpen_.reset();
+            BeginCollectionPopupClose(false);
+            // Resolve a native release and the OLE acceptance effect against
+            // the inline view even when the closing animation still owns it.
+            if ((committing || external) && IsCollectionPopupHostedByFloatingWindow())
+                FinalizeCloseCollectionPopup();
+        }
         ActivateInlineFolderPreviewAtPoint(client, true);
         if (!IsPointOccludedByOpenPopup(client))
         {
-            // An inactive preview must not hand a drop to the hidden homepage
-            // beneath it when a separate popup owns the active interaction.
+            // The inline preview's homepage is not a visible drop target.
             targetRegion = HitRegion::Blocked;
             return true;
         }
@@ -553,7 +589,15 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
                 if (!external && sourcePaths.empty()) return true;
                 for (const auto& crumb : GetFolderPreviewBreadcrumbs(panel))
                 {
-                    if (crumb.path.empty() || !PtInRect(&crumb.bounds, client)) continue;
+                    if (!PtInRect(&crumb.bounds, client)) continue;
+                    if (crumb.path.empty())
+                    {
+                        if (crumb.hiddenParents.empty()) return true;
+                        targetSlot = popupDragTarget_.BindPlacement(
+                            targetContainer, crumb.bounds, 0, SlotFeedbackRole::Popup);
+                        targetRegion = HitRegion::Handoff;
+                        return true;
+                    }
                     if (IsSelfContainedFolderDrop(sourcePaths, crumb.path)) return true;
 
                     // Each ancestor has a distinct path length within this
@@ -594,8 +638,8 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
         if (client.y < content.top || client.y >= content.bottom)
             return true;
 
-        if (dockFolderPopupWidget_.
-                folderEntries.empty())
+        const size_t visibleCount = GetPopupItemCount(dockFolderPopupWidget_);
+        if (visibleCount == 0)
         {
             RECT virtualItem =
                 GetCollectionPopupItemRect(
@@ -614,8 +658,7 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
             return true;
         }
 
-        for (size_t i = 0;
-             i < GetPopupItemCount(dockFolderPopupWidget_); ++i)
+        for (size_t i = 0; i < visibleCount; ++i)
         {
             RECT itemRect =
                 GetCollectionPopupItemRect(popup, i);

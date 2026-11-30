@@ -5,6 +5,11 @@ local settings = {
             id = "transparent",
             label = l10n.tr("lua_widget.analog_clock.preset_transparent"),
             default = true,
+            showWhen = widget.hasFeature("settings.presets.showWhen") and {
+                key = "faceTheme",
+                operator = "notEquals",
+                value = "theme",
+            } or nil,
             values = {
                 bg = 0x000000,
                 border = 0x000000,
@@ -17,14 +22,15 @@ local settings = {
     fields = {
         {
             key = "faceTheme",
-            agentDescription = "Chooses the analog clock face, ring and hand palette. It changes the artwork drawn inside the panel.",
+            agentDescription = "Light and Dark draw a solid clock face and share one widget appearance. Use Widget Appearance draws the dial using a separate saved widget appearance and matches its foreground colors. Returning to Light or Dark restores the appearance from before entering this mode. The appearance preset list hides Transparent Face in Use Widget Appearance. The first activation from Transparent Face starts with Follow Global.",
             label = l10n.tr("lua_widget.analog_clock.face_theme"),
             type = "select",
             default = "light",
-            options = { "light", "dark" },
+            options = { "light", "dark", "theme" },
             optionLabels = {
                 l10n.tr("lua_widget.analog_clock.theme_light"),
                 l10n.tr("lua_widget.analog_clock.theme_dark"),
+                l10n.tr("lua_widget.analog_clock.theme_host"),
             },
         },
         { key = "showSecondHand",
@@ -67,18 +73,102 @@ local palettes = {
     },
 }
 
-local function palette()
-    local faceTheme = storage.get("faceTheme")
-    return faceTheme == "dark" and palettes.dark or palettes.light
+local function palette(faceTheme)
+    if faceTheme == "theme" then
+        return widget.theme().contentTheme == 1 and palettes.light or palettes.dark
+    end
+    return palettes[faceTheme] or palettes.light
+end
+
+local appearanceKeys = {
+    followPersonalization = true,
+    __preset = true,
+    bg = true,
+    alpha = true,
+    gradientEndA = true,
+    border = true,
+    borderAlpha = true,
+    borderStyle = true,
+    borderWidth = true,
+    edgeHighlightEnabled = true,
+    edgeHighlightWidth = true,
+    edgeHighlightStrength = true,
+    glassEnabled = true,
+    acrylicEnabled = true,
+    __contentTheme = true,
+    __panelGradient = true,
+    __edgeLight = true,
+}
+
+local function applyAppearance(tx, appearance)
+    for key in pairs(appearanceKeys) do
+        local value = appearance[key]
+        if value == nil then
+            tx:remove(key)
+        else
+            tx:set(key, value)
+        end
+    end
+end
+
+local function syncFaceAppearance()
+    storage.transaction(function(tx)
+        local classic = tx:get("classicFaceAppearance")
+        if tx:get("faceTheme") ~= "theme" then
+            if classic then
+                applyAppearance(tx, classic)
+                tx:remove("classicFaceAppearance")
+            end
+            return
+        end
+
+        local appearance = {}
+        for key in pairs(appearanceKeys) do
+            appearance[key] = tx:get(key)
+        end
+
+        local remembered = tx:get("themedFaceAppearance")
+        if not classic then
+            tx:set("classicFaceAppearance", appearance)
+            appearance = remembered or appearance
+        end
+
+        local preset = appearance.__preset
+        if preset == nil or preset == "" or preset == "transparent" then
+            -- Keep an eligible preset ready when Follow Global is turned off.
+            appearance = remembered or {
+                followPersonalization = "1",
+                __preset = "__global_light",
+            }
+        end
+
+        applyAppearance(tx, appearance)
+        tx:set("themedFaceAppearance", appearance)
+    end)
 end
 
 local function setup()
+    syncFaceAppearance()
     schedule.every("clock", 1000, { whenHidden = "pause" })
+end
+
+local function event(_context, _model, change)
+    if change.kind ~= "settings.changed" or change.preview then
+        return
+    end
+    for _, key in ipairs(change.keys) do
+        if key == "faceTheme" or appearanceKeys[key] then
+            syncFaceAppearance()
+            return
+        end
+    end
 end
 
 local function render()
     local t = time.parts(time.now())
-    local colors = palette()
+    local faceTheme = storage.get("faceTheme")
+    local themedDial = faceTheme == "theme"
+    local colors = palette(faceTheme)
     local showSecondHand = storage.get("showSecondHand") ~= "0"
     local showNumbers = storage.get("showNumbers") ~= "0"
     local w = layout.width()
@@ -87,7 +177,7 @@ local function render()
     local cy = h / 2
     local size = math.min(w, h)
     local unit = size / 96
-    local r = size / 2 - unit * 10
+    local r = size / 2 - unit * (themedDial and 7 or 10)
     if r <= 0 then return end
 
     local function su(value)
@@ -114,11 +204,12 @@ local function render()
         draw.line(x1, y1, x2, y2, width, color, alpha or 1.0)
     end
 
-    -- 多层表盘，用填充圆模拟描边，避免依赖额外 stroke API。
-    draw.circle(cx, cy + su(1.5), r + outerStroke + su(1.2),
-        colors.shadow, 0.10)
-    draw.circle(cx, cy, r + outerStroke, colors.outer, 0.95)
-    draw.circle(cx, cy, r, colors.face, 1.0)
+    if not themedDial then
+        draw.circle(cx, cy + su(1.5), r + outerStroke + su(1.2),
+            colors.shadow, 0.10)
+        draw.circle(cx, cy, r + outerStroke, colors.outer, 0.95)
+        draw.circle(cx, cy, r, colors.face, 1.0)
+    end
 
     -- 刻度：主刻度更稳，副刻度更轻。
     for i = 0, 59 do
@@ -175,13 +266,34 @@ local function render()
     end
 end
 
+local function circularOutline()
+    local center, radius = 0.5, 0.46
+    local low, high = center - radius, center + radius
+    local arm = radius * 0.5522847498
+    local near, far = center - arm, center + arm
+    return {
+        fit = "contain",
+        when = { setting = "faceTheme", value = "theme" },
+        path = {
+            { op = "move", x = center, y = low },
+            { op = "cubic", x1 = far, y1 = low, x2 = high, y2 = near, x = high, y = center },
+            { op = "cubic", x1 = high, y1 = far, x2 = far, y2 = high, x = center, y = high },
+            { op = "cubic", x1 = near, y1 = high, x2 = low, y2 = far, x = low, y = center },
+            { op = "cubic", x1 = low, y1 = near, x2 = near, y2 = low, x = center, y = low },
+            { op = "close" },
+        },
+    }
+end
+
 return widget.define({
     useCustomStyle = true,
+    outline = widget.hasFeature("widget.outline.condition") and circularOutline() or nil,
     bg = 0x000000,
     border = 0x000000,
     alpha = 0,
     gradientEndA = 0,
     settings = settings,
     setup = setup,
+    event = event,
     render = render,
 })

@@ -16,6 +16,7 @@ namespace snowdesktop::background_menu_order
 // Only explicitly marked host background menus participate. Item menus,
 // author-defined element menus and every nested cascade keep their own order.
 inline constexpr ULONG_PTR kRootTag = 0x53444247;
+inline constexpr UINT kLuaStackSwitchFirst = 50000;
 
 inline bool Mark(HMENU menu)
 {
@@ -50,14 +51,16 @@ inline Position Resolve(const modern_menu::Item& item)
 {
     // Author actions keep their order even when they use a host-like glyph.
     if (ContainsAuthorAction(item)) return {};
-    // Ordinary parent IDs can originate from opaque HMENU values. Only the
-    // explicitly identified New cascade owns a host command in this branch.
+    // Only recognize an app cascade by its command and icon, since other
+    // parent IDs can originate from opaque HMENU values.
     const bool hostCommand = item.children.empty() ||
-        (item.command == kContextNewMenu && item.builtinIcon == menu_icon::BuiltinIcon::NewItem);
+        (item.command == kContextNewMenu && item.builtinIcon == menu_icon::BuiltinIcon::NewItem) ||
+        (item.command == kContextPasteAsFileCommand && item.builtinIcon == menu_icon::BuiltinIcon::PasteContent);
     switch (hostCommand ? item.command : 0)
     {
     case kContextWidgetOpenFolder: return {Group::Actions, 0};
     case kContextWidgetOpen: return {Group::Actions, 10};
+    case kContextPasteAsFileCommand: return {Group::Actions, 15};
     case kContextNewMenu: return {Group::Actions, 20};
     case kContextPasteCommand: return {Group::Actions, 30};
     case kContextWidgetManualCollect: return {Group::Actions, 40};
@@ -95,6 +98,7 @@ inline Position Resolve(const modern_menu::Item& item)
         HasChild(item, kContextWidgetSortByName)) return {Group::Content, 40};
     if (HasChild(item, kContextWidgetListColumnsFirst)) return {Group::Content, 50};
     if (HasChild(item, kContextWidgetDetailName)) return {Group::Content, 60};
+    if (HasChild(item, kLuaStackSwitchFirst)) return {Group::Behavior, 40};
     if (item.builtinIcon == menu_icon::BuiltinIcon::Display) return {Group::Content, 30};
     if (item.glyph == menu_fluent_glyphs::kIconPersonalization) return {Group::Appearance, 0};
     if (HasChild(item, kContextWidgetDemoCategoryFirst)) return {Group::Appearance, 10};

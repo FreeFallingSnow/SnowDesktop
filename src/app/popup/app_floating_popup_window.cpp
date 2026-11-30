@@ -1,17 +1,20 @@
 #include "floating_popup_composition.h"
 
 #include "ui/input/private_pointer.h"
+#include "ui/input/touch_input.h"
 #include "app/app.h"
 #include "popup_resize_transition.h"
 #include "diagnostics/diagnostic_log.h"
 #include "common/utils.h"
 #include "layout/floating_popup_rules.h"
 #include "app/dock/persistent_dock_host.h"
+#include "dock/dock_window_preview.h"
 #include "ui/render/ui_presentation_scope.h"
 #include "drag_drop/drag_input_rules.h"
 #include "popup_window_pair_z_order.h"
 #include "layout/popup_round_geometry.h"
 #include "ui/render/d2d_drawing.h"
+#include "ui/render/blur_sampling_bounds.h"
 #include "theme/flat_glass_rim.h"
 #include "platform/shell_overlay_window.h"
 #include "diagnostics/performance_trace.h"
@@ -33,6 +36,8 @@ constexpr UINT_PTR kPopupPresentationRetryTimerId = 2;
 constexpr UINT kPopupPresentationRetryIntervalMs = 100;
 constexpr unsigned kPopupPresentationRetryLimit = 5;
 constexpr UINT kRefreshPopupBoundsMessage = WM_APP + 0x477;
+constexpr UINT kTouchPopupDeactivatedMessage = WM_APP + 0x478;
+constexpr wchar_t kTouchPopupActivation[] = L"SnowDesktop.TouchPopupActivation";
 
 RECT UnionRects(const RECT& first, const RECT& second)
 {
@@ -43,6 +48,41 @@ RECT UnionRects(const RECT& first, const RECT& second)
     RECT result{};
     UnionRect(&result, &first, &second);
     return result;
+}
+
+bool ContainsRect(const RECT& outer, const RECT& inner)
+{
+    return outer.left <= inner.left && outer.top <= inner.top &&
+        outer.right >= inner.right && outer.bottom >= inner.bottom;
+}
+
+RECT ContainingOutputBounds(const RECT& screenContent)
+{
+    if (IsRectEmpty(&screenContent)) return {};
+    MONITORINFO monitor{sizeof(monitor)};
+    const HMONITOR output = MonitorFromRect(&screenContent, MONITOR_DEFAULTTONULL);
+    if (!output || !GetMonitorInfoW(output, &monitor) ||
+        !ContainsRect(monitor.rcMonitor, screenContent))
+        return {};
+    return monitor.rcMonitor;
+}
+
+RECT ResolveFloatingPopupWindowFrame(const RECT& desktop, RECT content)
+{
+    OffsetRect(&content, desktop.left, desktop.top);
+    const RECT output = ContainingOutputBounds(content);
+    if (IsRectEmpty(&output))
+        return desktop;
+
+    // The glass helper adds a sampling halo to the HWND. When the content
+    // fits, reserve that halo inside this display along the interior edges.
+    RECT frame = output;
+    constexpr LONG halo = snowdesktop::blur_sampling::kMaximumBackdropMargin;
+    if (frame.left > desktop.left) frame.left += halo;
+    if (frame.top > desktop.top) frame.top += halo;
+    if (frame.right < desktop.right) frame.right -= halo;
+    if (frame.bottom < desktop.bottom) frame.bottom -= halo;
+    return ContainsRect(frame, content) ? frame : output;
 }
 
 struct MenuHostZOrderSnapshot
@@ -327,13 +367,17 @@ void DesktopApp::HandleFloatingPopupExternalPointerDown(
     const HMONITOR hitMonitor = MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONULL);
     const bool statusBarOutsideCollection = !pointOnHostedPopup && targetWindow &&
         statusBar_ && hitMonitor && targetWindow == statusBar_->InteractionWindow(hitMonitor);
-    if (folderPreview_ && !pointOnHostedPopup && !targetBelongsToInternalSurface)
+    const bool hostedCollection = IsCollectionPopupHostedByFloatingWindow();
+    const bool previewingCollectionFile = hostedCollection &&
+        !targetBelongsToInternalSurface && filePreview_.IsPreviewWindow(targetWindow);
+    if (folderPreview_ && !pointOnHostedPopup &&
+        !targetBelongsToInternalSurface && !previewingCollectionFile)
         folderPreview_->keyboardFocused = false;
     const bool dismissCollection =
         snowdesktop::floating_popup_rules::
             ShouldDismissForExternalPointerDown(
-                IsCollectionPopupHostedByFloatingWindow(),
-                targetBelongsToInternalSurface && !statusBarOutsideCollection,
+                hostedCollection,
+                (targetBelongsToInternalSurface || previewingCollectionFile) && !statusBarOutsideCollection,
                 dragActive);
     const bool dismissLuaPanel =
         snowdesktop::floating_popup_rules::
@@ -369,6 +413,30 @@ void DesktopApp::HandleFloatingPopupExternalPointerDown(
             luaWidgetPanelRequest_.widgetId,
             "external-pointer");
     }
+}
+
+void DesktopApp::DismissTouchPopupsOnExternalActivation(HWND foreground, DWORD tick)
+{
+    if (!foreground || foreground != GetForegroundWindow() ||
+        snowdesktop::private_pointer::Active() || HasActiveContextMenuSession() ||
+        dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
+        IsFolderPreviewSearchImeWindow(foreground)) return;
+    DWORD process = 0;
+    if (!GetWindowThreadProcessId(foreground, &process) || !process ||
+        (process == GetCurrentProcessId() && !IsSettingsApplicationWindow(foreground))) return;
+
+    if (dockWindowPreview_ && dockWindowPreview_->TouchOpened() &&
+        !dockWindowPreview_->RetainsCloseForeground(foreground))
+        HideDockWindowPreview();
+    if (!floatingPopupHwnd_ || !IsWindowVisible(floatingPopupHwnd_) ||
+        static_cast<LONG>(tick - floatingPopupPointerGenerationStartedAt_) <= 0) return;
+    if (IsCollectionPopupHostedByFloatingWindow() && !filePreview_.IsPreviewWindow(foreground))
+    {
+        pendingCollectionPopupOpen_.reset();
+        CloseCollectionPopup();
+    }
+    if (IsLuaPanelHostedByFloatingWindow() && luaWidgetPanelRequest_.dismissOnOutside)
+        CloseLuaWidgetPanel(luaWidgetPanelRequest_.widgetId, "external-activation");
 }
 
 RECT DesktopApp::GetFloatingCollectionPopupRegion() const
@@ -699,9 +767,14 @@ HRESULT DesktopApp::EnsureFloatingPopupCompositionRoot()
     }
     if (!floatingPopupDcompVisual_)
     {
+        RECT windowFrame{};
+        if (!GetWindowRect(floatingPopupHwnd_, &windowFrame))
+            return E_FAIL;
         ComPtr<IDCompositionVisual2> root, live;
         HRESULT hr = dcompDevice_->CreateVisual(&root);
         if (SUCCEEDED(hr)) hr = dcompDevice_->CreateVisual(&live);
+        if (SUCCEEDED(hr)) hr = root->SetOffsetX(static_cast<float>(virtualLeft_ - windowFrame.left));
+        if (SUCCEEDED(hr)) hr = root->SetOffsetY(static_cast<float>(virtualTop_ - windowFrame.top));
         if (SUCCEEDED(hr)) hr = root->AddVisual(live.Get(), TRUE, nullptr);
         if (SUCCEEDED(hr)) hr = floatingPopupDcompTarget_->SetRoot(root.Get());
         if (FAILED(hr))
@@ -1198,6 +1271,23 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
         collectionPopupBackdropCompositor_.Reattach(
             floatingPopupHwnd_);
     }
+    RECT samplingOutput{};
+    if (collectionPanel && popup->type == DesktopWidgetType::Collection &&
+        !popupAnchoredToDock_ && !dockFolderPopupOpen_ &&
+        !IsLuaPanelHostedByFloatingWindow() && !IsLuaStackIndicatorVisible())
+    {
+        // The reserved body includes both poses of a resize. Limit only the
+        // helper's filter input when the entire desktop popup fits one output.
+        RECT screenContent = floatingPopupContentBounds_;
+        OffsetRect(&screenContent, virtualLeft_, virtualTop_);
+        samplingOutput = ContainingOutputBounds(screenContent);
+    }
+    if (!collectionPopupBackdropCompositor_.SetPopupWindowPadding({}, samplingOutput) &&
+        !collectionPopupBackdropCompositor_.SetPopupWindowPadding({}, {}))
+    {
+        RecoverFloatingPopupCompositionFailure(L"Position popup backdrop", E_FAIL);
+        return;
+    }
     TraceMenuHostZOrderTransition(
         zOrderStage, menuZOrderBefore,
         CaptureMenuHostZOrder(floatingPopupHwnd_));
@@ -1311,7 +1401,27 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
         stackRegionChanged ||
         nextModalRegion != floatingPopupModalRegion_;
 
-    if (floatingPopupCompositionPaintInProgress_ && (boundsChanged || regionChanged))
+    const RECT desktopFrame{
+        virtualLeft_, virtualTop_, virtualLeft_ + std::max(1, virtualWidth_), virtualTop_ + std::max(1, virtualHeight_)};
+    RECT coverage = nextBounds;
+    if (!IsRectEmpty(&nextStackRegion))
+        coverage = UnionRects(coverage, InflateCopy(nextStackRegion, 6));
+    RECT windowFrame = ResolveFloatingPopupWindowFrame(desktopFrame, coverage);
+    RECT currentWindow{};
+    const bool windowKnown = GetWindowRect(floatingPopupHwnd_, &currentWindow) != FALSE;
+    // A monitor-local allocation can stay stable; a desktop-wide host must
+    // shrink once the reserved popups and stack indicator fit on one output.
+    if (wasVisible && windowKnown && !EqualRect(&currentWindow, &desktopFrame) &&
+        ContainsRect(desktopFrame, currentWindow) &&
+        ContainsRect(currentWindow, windowFrame))
+        windowFrame = currentWindow;
+    const bool windowChanged = !windowKnown || !EqualRect(&currentWindow, &windowFrame);
+    const POINT sceneOffset{virtualLeft_ - windowFrame.left, virtualTop_ - windowFrame.top};
+    const POINT previousOffset = collectionPopupBackdropCompositor_.PopupSceneOffset();
+    const bool viewportChanged = windowChanged ||
+        previousOffset.x != sceneOffset.x || previousOffset.y != sceneOffset.y;
+
+    if (floatingPopupCompositionPaintInProgress_ && (boundsChanged || regionChanged || viewportChanged))
     {
         // A Lua draw callback can replace the popup while BeginDraw owns the
         // surface. Leave its geometry intact until that frame has ended.
@@ -1328,21 +1438,32 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
     const bool topmost =
         snowdesktop::floating_popup_rules::ShouldBeTopmost(
             true, shellPopupMenuLayerDepth_);
-    // The HWND and its glass helper use desktop coordinates. Only a display
-    // topology change can move them. The input region and compact paint
-    // surface still track the actual popup rectangles.
-    const int desktopWidth = std::max(1, virtualWidth_);
-    const int desktopHeight = std::max(1, virtualHeight_);
-    const RECT desktopBounds{
-        virtualLeft_, virtualTop_, virtualLeft_ + desktopWidth, virtualTop_ + desktopHeight};
-    RECT currentWindow{};
-    if (!GetWindowRect(floatingPopupHwnd_, &currentWindow) || !EqualRect(&currentWindow, &desktopBounds))
+    const LONG windowWidth = windowFrame.right - windowFrame.left;
+    const LONG windowHeight = windowFrame.bottom - windowFrame.top;
+    if (viewportChanged)
     {
-        if (wasVisible)
+        if (wasVisible && (!windowKnown || !ContainsRect(desktopFrame, currentWindow)))
+        {
+            // Retire the old presentation when its display has moved or
+            // disappeared. Ordinary reallocations keep native focus and capture.
             SuspendFloatingPopupPresentation();
-        wasVisible = false;
-        if (!SetWindowPos(floatingPopupHwnd_, nullptr, virtualLeft_, virtualTop_,
-                desktopWidth, desktopHeight, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER))
+            wasVisible = false;
+        }
+        HRESULT placed = S_OK;
+        if (floatingPopupDcompVisual_)
+        {
+            placed = floatingPopupDcompVisual_->SetOffsetX(static_cast<float>(sceneOffset.x));
+            if (SUCCEEDED(placed))
+                placed = floatingPopupDcompVisual_->SetOffsetY(static_cast<float>(sceneOffset.y));
+        }
+        if (FAILED(placed))
+        {
+            RecoverFloatingPopupCompositionFailure(L"Position popup composition root", placed);
+            return;
+        }
+        if (!collectionPopupBackdropCompositor_.SetPopupSceneOffset(sceneOffset) ||
+            (windowChanged && !SetWindowPos(floatingPopupHwnd_, nullptr, windowFrame.left, windowFrame.top,
+                windowWidth, windowHeight, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER)))
         {
             floatingPopupContentBounds_ = {};
             SuspendFloatingPopupPresentation();
@@ -1358,7 +1479,7 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
             (collectionPopupGlassTheme_ &&
                 (IsLuaPanelHostedByFloatingWindow() || !IsRectEmpty(&nextStackRegion))));
     const bool refreshContent = refreshStableContent || !wasVisible ||
-        boundsChanged || regionChanged || backdropRecovery ||
+        boundsChanged || regionChanged || viewportChanged || backdropRecovery ||
         !floatingPopupSurfaces_.Content() || !floatingPopupDcompVisual_ ||
         graphicsDeviceRecovery_.Pending();
     if (refreshContent)
@@ -1371,15 +1492,16 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
             UpdateCollectionPopupBackdrop();
     }
 
-    if (!wasVisible || boundsChanged || regionChanged)
+    if (!wasVisible || boundsChanged || regionChanged || viewportChanged)
     {
         HRGN windowRegion = CreateRectRgn(0, 0, 0, 0);
         bool regionReady = windowRegion != nullptr;
-        auto appendRegion = [&](const RECT& desktopRect, float radius) {
-            if (!windowRegion || IsRectEmpty(&desktopRect))
+        auto appendRegion = [&](RECT rect, float radius) {
+            if (!windowRegion || IsRectEmpty(&rect))
                 return;
+            OffsetRect(&rect, sceneOffset.x, sceneOffset.y);
             HRGN added = snowdesktop::popup_round_geometry::CreateWindowFence(
-                desktopRect, radius, 0, static_cast<float>(snowdesktop::flat_glass_rim::kPanelOverdraw));
+                rect, radius, 0, static_cast<float>(snowdesktop::flat_glass_rim::kPanelOverdraw));
             if (added)
             {
                 if (CombineRgn(
@@ -1414,13 +1536,14 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
         }
     }
 
-    const bool rendered = immediatePresent
+    const bool presentNow = immediatePresent || (wasVisible && viewportChanged);
+    const bool rendered = presentNow
         ? PresentFloatingPopupComposition()
         : false;
     if (!rendered && refreshContent)
     {
         InvalidateRect(floatingPopupHwnd_, nullptr, FALSE);
-        if (immediatePresent)
+        if (presentNow)
         {
             // A nested provider callback can ask for presentation while the
             // outer frame owns BeginDraw. It is deferred, not failed: preserve
@@ -1456,6 +1579,8 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
             return;
         }
         ApplyCollectionPopupBackdropAnimationFrame();
+        snowdesktop::performance::Value("popup", "host.width", {}, windowWidth);
+        snowdesktop::performance::Value("popup", "host.height", {}, windowHeight);
         wchar_t message[224]{};
         wsprintfW(
             message,
@@ -1477,6 +1602,22 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
         ApplyFloatingPopupLayerPolicy();
     }
     ApplyDragPreviewLayerPolicy();
+    if (!snowdesktop::private_pointer::Active() && snowdesktop::touch_input::RecentlyPressed() &&
+        IsWindowVisible(floatingPopupHwnd_) && !HasActiveContextMenuSession() &&
+        !dragSession_.HasContext() && !dragDropController_.IsTransportActive() &&
+        (IsCollectionPopupHostedByFloatingWindow() ||
+            (IsLuaPanelHostedByFloatingWindow() && luaWidgetPanelRequest_.dismissOnOutside)))
+    {
+        const auto generation = reinterpret_cast<HANDLE>(
+            static_cast<ULONG_PTR>(floatingPopupMouseHookGeneration_));
+        if (generation && GetPropW(floatingPopupHwnd_, kTouchPopupActivation) != generation &&
+            SetPropW(floatingPopupHwnd_, kTouchPopupActivation, generation))
+        {
+            // A touch-opened popup can now receive native deactivation when the
+            // previous foreground app handles touch without mouse promotion.
+            SetForegroundWindow(floatingPopupHwnd_);
+        }
+    }
     SyncPopupMouseLeaveTimer();
 }
 
@@ -1535,7 +1676,9 @@ void DesktopApp::SyncPopupMouseLeaveTimer()
 
 void DesktopApp::UpdatePopupCloseOnMouseLeave(POINT point)
 {
-    if (folderPreview_ || !personalizationSettings_.popupCloseOnMouseLeave ||
+    if ((!snowdesktop::touch_input::CanHover() && !snowdesktop::private_pointer::Active() &&
+            !dragSession_.HasContext() && !dragDropController_.IsTransportActive()) ||
+        folderPreview_ || !personalizationSettings_.popupCloseOnMouseLeave ||
         !IsCollectionPopupInteractive())
     {
         popupMouseLeaveController_.Reset();
@@ -1610,6 +1753,7 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
     HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (!snowdesktop::private_pointer::MessageAllowed(hwnd, msg, wp, lp)) return 0;
+    ObserveDesktopTouch(hwnd, msg, wp, lp);
     const snowdesktop::UiImmediatePresentationScope immediatePresentation;
     struct NativeMenuPresentationScope final
     {
@@ -1619,6 +1763,8 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
             app.FlushNativeMenuPresentation();
         }
     } nativeMenuPresentationScope{ *this };
+
+    if (HandleTouchScroll(hwnd, msg, wp, lp)) return 0;
 
     auto desktopPoint = [&]() {
         return FloatingPopupClientToDesktop(
@@ -1656,6 +1802,16 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
         break;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
+    case WM_ACTIVATE:
+        if (LOWORD(wp) == WA_INACTIVE && GetPropW(hwnd, kTouchPopupActivation))
+            PostMessageW(hwnd, kTouchPopupDeactivatedMessage, floatingPopupMouseHookGeneration_, 0);
+        break;
+    case kTouchPopupDeactivatedMessage:
+        if (wp == floatingPopupMouseHookGeneration_ && GetForegroundWindow() != hwnd)
+            DismissTouchPopupsOnExternalActivation(GetForegroundWindow(), GetTickCount());
+        return 0;
+    case WM_POINTERACTIVATE:
+        return PA_NOACTIVATE;
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
     {
@@ -1668,7 +1824,7 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
         const bool popupNavigation = wp == VK_UP || wp == VK_DOWN || wp == VK_LEFT ||
             wp == VK_RIGHT || wp == VK_HOME || wp == VK_END || wp == VK_TAB ||
             wp == VK_RETURN || wp == VK_ESCAPE;
-        if (((!dockTrayPopup_ && (wp == VK_DELETE || historyShortcut || previewFind)) ||
+        if ((wp == VK_DELETE || historyShortcut || previewFind ||
                 (popupNavigation && IsCollectionPopupKeyboardTarget())) &&
             IsCollectionPopupInteractive() &&
             (static_cast<ULONG_PTR>(lp) & (ULONG_PTR{1} << 29)) == 0)
@@ -1709,6 +1865,8 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
         return 0;
     case WM_MOUSEMOVE:
     {
+        if (!snowdesktop::touch_input::CanHover() && !snowdesktop::private_pointer::Active() &&
+            !(wp & (MK_LBUTTON | MK_RBUTTON))) return 0;
         TRACKMOUSEEVENT tracking{ sizeof(tracking) };
         tracking.dwFlags = TME_LEAVE;
         tracking.hwndTrack = hwnd;
@@ -1748,12 +1906,16 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
         if (wp == kPopupMouseLeaveTimerId)
         {
             SyncPopupMouseLeaveTimer();
+            const bool trackStackHover = snowdesktop::touch_input::CanHover() ||
+                snowdesktop::private_pointer::Active();
+            if (!trackStackHover && !luaStackIndicator_.stackId.empty())
+                UpdateLuaStackIndicator({});
             POINT point{};
             if (popupMouseLeaveTimerArmed_ && hwnd_ && IsWindow(hwnd_) &&
                 snowdesktop::private_pointer::CursorPosition(&point) && ScreenToClient(hwnd_, &point))
             {
                 UpdatePopupCloseOnMouseLeave(point);
-                if (!luaStackIndicator_.stackId.empty())
+                if (trackStackHover && !luaStackIndicator_.stackId.empty())
                 {
                     POINT screen = point;
                     ClientToScreen(hwnd_, &screen);
@@ -1779,7 +1941,7 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
                     }
                 }
             }
-            else if (!luaStackIndicator_.stackId.empty()) HideLuaStackIndicator();
+            else if (trackStackHover && !luaStackIndicator_.stackId.empty()) HideLuaStackIndicator();
             return 0;
         }
         break;
@@ -1851,6 +2013,15 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
     case WM_RBUTTONDBLCLK:
         OnRightButtonDown(nullptr, desktopPoint());
         return 0;
+    case WM_CONTEXTMENU:
+        if (!snowdesktop::touch_input::CanHover() && lp != -1 && !HasActiveContextMenuSession())
+        {
+            POINT point = snowdesktop::touch_input::ScreenPoint(lp);
+            if (hwnd_ && ScreenToClient(hwnd_, &point))
+                OnRightButtonUp(MAKELPARAM(point.x, point.y));
+            return 0;
+        }
+        break;
     case WM_RBUTTONUP:
         OnRightButtonUp(desktopLParam());
         UpdateFloatingPopupWindowBounds();
@@ -1861,8 +2032,7 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
         handlingFloatingPopupInput_ = false;
         return 0;
     case WM_DPICHANGED:
-        // The host covers the virtual desktop in physical pixels. Keep the
-        // desktop-coordinate regions instead of applying a DPI-scaled HWND.
+        // Placement and regions use physical pixels from display topology.
         InvalidateFloatingPopupWindow(false);
         return 0;
     case WM_DISPLAYCHANGE:

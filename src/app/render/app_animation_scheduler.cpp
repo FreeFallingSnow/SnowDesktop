@@ -92,7 +92,7 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
         widgetEngine_->ApplyHostAnimationPreferences();
     if (windowChanged && dockWindowTransition_)
         dockWindowTransition_->CompleteImmediately();
-    if (!motion::RuntimeAnimationsEnabled() || dockSettings_.launchEffect == 0)
+    if (!motion::RuntimeAnimationsEnabled() || !HasDockLaunchAnimation())
     {
         dockLaunchBounces_.clear();
         if (dockBounceAnimationFrameToken_)
@@ -291,9 +291,11 @@ void DesktopApp::EnsureUiAnimationFrame()
                 for (const auto& container : containers_)
                 {
                     auto* dock = dynamic_cast<DockContainer*>(container.get());
-                    if (!dock || !dock->AdvanceMagnificationAnimation(nowMilliseconds))
-                        continue;
-                    if (FindPersistentDockHost(dock))
+                    if (!dock || !dock->IsMagnificationAnimating()) continue;
+                    const bool hosted = FindPersistentDockHost(dock) != nullptr;
+                    const RECT previous = !hosted && dock->IsTitleTransitioning() ? dock->GetInteractiveBounds() : RECT{};
+                    if (!dock->AdvanceMagnificationAnimation(nowMilliseconds)) continue;
+                    if (hosted)
                     {
                         // Refresh the title/input region and backdrop together
                         // with the changing icon and panel geometry.
@@ -301,9 +303,10 @@ void DesktopApp::EnsureUiAnimationFrame()
                     }
                     else
                     {
+                        RECT bounds = dock->GetInteractiveBounds();
+                        UnionRect(&bounds, &bounds, &previous);
                         RECT dirty = snowdesktop::floating_dock_rules::
-                            ExpandHostForTitleLayer(dock->GetInteractiveBounds(),
-                                dockSettings_.position);
+                            ExpandHostForTitleLayer(bounds, dock->Position());
                         InflateRect(&dirty, 4, 4);
                         UnionRect(&desktopDirty, &desktopDirty, &dirty);
                     }
@@ -332,7 +335,9 @@ void DesktopApp::EnsureUiAnimationFrame()
     }
 
     if (!dockRunningAnimationFrameToken_ &&
-        (std::any_of(dockUnpinnedRunningApps_.begin(), dockUnpinnedRunningApps_.end(),
+        ((!dockSettings_.minimizeWindowsIntoApplicationIcon && dockWindowTransition_ &&
+             dockWindowTransition_->GetThumbnailMotion(snowdesktop::UiAnimationScheduler::MonotonicMilliseconds())) ||
+         std::any_of(dockUnpinnedRunningApps_.begin(), dockUnpinnedRunningApps_.end(),
             [](const auto& app) { return app.presence.IsAnimating(); }) ||
          std::any_of(containers_.begin(), containers_.end(), [](const auto& container) {
             const auto* dock = dynamic_cast<const DockContainer*>(container.get());

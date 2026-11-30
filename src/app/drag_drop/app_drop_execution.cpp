@@ -142,11 +142,63 @@ bool DesktopApp::ExecuteDropPipeline(const DragSourceList& sourceList,
     services.files = [this](const auto& sources, const auto& preview, auto done, bool sync, auto outputs) {
         return ExecuteFileBackedDropPlan(sources, preview, std::move(done), sync, std::move(outputs));
     };
-    services.internal = [this](const auto& sources, const auto& preview) { return ExecuteInternalDropPlan(sources, preview); };
+    services.internal = [this](const DragSourceList& sources, const DropPreviewList& preview) {
+        const auto widgetId = sources.dropSelectionRevision && preview.targetWidget
+            ? preview.targetWidget->id : std::wstring{};
+        if (!ExecuteInternalDropPlan(sources, preview)) return false;
+        if (sources.dropSelectionRevision) SelectInternalDropResults(sources, preview, widgetId);
+        return true;
+    };
     services.collectionTitle = _LW("widget.collection");
     services.filesTitle = _LW("widget.desktop_files");
     return snowdesktop::drop_pipeline::Execute(sourceList, requestedPreview, widgets_, dockEntries_, services,
         std::move(completion), executeSynchronously, std::move(result));
+}
+
+void DesktopApp::SelectInternalDropResults(const DragSourceList& sources,
+    const DropPreviewList& preview, const std::wstring& widgetId)
+{
+    DesktopWidget* target = nullptr;
+    if (widgetId == kDockFolderPopupWidgetId && dockFolderPopupOpen_)
+        target = &dockFolderPopupWidget_;
+    else if (!widgetId.empty())
+    {
+        const auto index = FindWidgetIndexById(widgetId);
+        if (index < widgets_.size()) target = &widgets_[index];
+    }
+    std::vector<bool*> results;
+    for (const auto& landing : preview.landings)
+    {
+        const auto source = std::ranges::find(sources.entries, landing.sourceIndex, &DragSourceEntry::sourceIndex);
+        if (source == sources.entries.end()) continue;
+        if (preview.targetKind == DropTargetKind::FolderMapping)
+        {
+            if (!target || source->filePath.empty()) continue;
+            const auto entry = std::ranges::find_if(target->folderEntries, [&](const FolderEntry& entry) {
+                return PathsEqualInsensitive(entry.fullPath, source->filePath);
+            });
+            if (entry != target->folderEntries.end()) results.push_back(&entry->selected);
+        }
+        else if (!source->desktopKey.empty())
+        {
+            const auto index = FindItemIndexByKey(source->desktopKey);
+            if (index >= items_.size()) continue;
+            if (preview.targetKind == DropTargetKind::Desktop ||
+                (target && std::ranges::any_of(target->itemKeys, [&](const auto& key) {
+                    return PathsEqualInsensitive(key, source->desktopKey);
+                })))
+                results.push_back(&items_[index].selected);
+        }
+        else if (!source->widgetId.empty() && (preview.targetKind == DropTargetKind::Desktop ||
+            (target && std::ranges::find(target->childWidgetIds, source->widgetId) != target->childWidgetIds.end())))
+        {
+            const auto index = FindWidgetIndexById(source->widgetId);
+            if (index < widgets_.size()) results.push_back(&widgets_[index].selected);
+        }
+    }
+    if (results.empty() || !BeginDropResultSelection(sources.dropSelectionRevision)) return;
+    for (bool* selected : results) *selected = true;
+    SyncKeyboardNavFromSelection();
 }
 
 /**
@@ -570,17 +622,18 @@ bool DesktopApp::MaterializeFilesToDesktop(const DragSourceList& sourceList,
     services.isStaging = snowdesktop::drop_staging::Contains;
     services.pathsEqual = PathsEqualInsensitive;
     services.normalize = ToUpperInvariant;
-    services.copyName = [](const std::wstring& stem, const std::wstring& ext, int index) {
-        return stem + (index <= 1 ? std::wstring(_LW("app.grid.copy_suffix")) :
-            index == 1000 ? std::wstring(_LW("app.grid.copy_suffix_1000")) :
-                _LFW("app.grid.copy_suffix_num", std::to_wstring(index))) + ext;
-    };
+    if (duplicateDesktopCopyNames)
+        services.duplicateCopySuffixes = std::make_shared<const snowdesktop::ShellDuplicateCopySuffixes>(
+            snowdesktop::ShellDuplicateCopySuffixes{
+                _LW("app.grid.copy_suffix"),
+                _LW("app.grid.copy_suffix_num"),
+                _LW("app.grid.copy_suffix_1000")});
     services.shortcutName = _LW("widget.shortcut");
     services.dispatch = [this](auto request, auto done, bool sync) {
         return DispatchMaterializedFileOperation(std::move(request), std::move(done), sync);
     };
     return snowdesktop::desktop_file_materialization::Materialize(sourceList, action,
-        duplicateDesktopCopyNames, TrimTrailingPathSeparators(desktopPath),
+        TrimTrailingPathSeparators(desktopPath),
         pendingDesktopMaterializedPaths_, services, createdPathsBySource,
         std::move(completion), executeSynchronously, std::move(result));
 }
@@ -621,15 +674,55 @@ PendingLandingCache DesktopApp::BuildPendingLandingCache(const DragSourceList& s
         GetTickCount(), FileNameFromPath, createdPathsBySource);
 }
 
+void DesktopApp::CaptureDesktopLargeIconCopies(PendingLandingCache& cache, const DragSourceList& sources) const
+{
+    if (!CanEditLargeIcons()) return;
+    for (const auto& source : sources.entries)
+    {
+        if (source.filePath.empty() || source.fromDock) continue;
+        const auto index = FindItemIndexByKey(source.desktopKey.empty() ? source.filePath : source.desktopKey);
+        if (index >= items_.size()) continue;
+        const auto& item = items_[index];
+        if (!item.largeIcon || !PathsEqualInsensitive(item.parsingName, source.filePath)) continue;
+
+        const auto entry = std::find_if(cache.entries.begin(), cache.entries.end(), [&](const auto& landing) {
+            return landing.kind == DropLandingKind::DesktopCell && landing.sourceIndex == source.sourceIndex;
+        });
+        if (entry != cache.entries.end())
+        {
+            entry->copiedLargeIcon = item.largeIcon;
+            continue;
+        }
+        // Clipboard copies and drops without a preview cell use the new file's
+        // initial desktop cell as the starting point when it is enumerated.
+        PendingLandingEntry landing;
+        landing.kind = DropLandingKind::DesktopCell;
+        landing.action = DropAction::Copy;
+        landing.sourceIndex = source.sourceIndex;
+        landing.sourcePath = source.filePath;
+        landing.span = item.gridSpan;
+        landing.copiedLargeIcon = item.largeIcon;
+        cache.entries.push_back(std::move(landing));
+    }
+}
+
 void DesktopApp::StorePendingLandingCache(const DragSourceList& sourceList,
     const DropPreviewList& preview, const std::unordered_set<std::wstring>& existingKeys,
     const std::unordered_map<size_t, std::wstring>* createdPathsBySource)
 {
     auto cache = BuildPendingLandingCache(sourceList, preview, existingKeys, createdPathsBySource);
+    if (createdPathsBySource) cache.dropSelectionRevision = sourceList.dropSelectionRevision;
     cache.visualId = ++nextFileDropVisual_;
     CaptureFileDropAppearance(cache, sourceList);
     fileDropLayouts_.clear();
     snowdesktop::pending_drop::Publish(pendingLandingCaches_, std::move(cache));
+}
+
+std::wstring DesktopApp::PendingFolderPopupId() const
+{
+    return folderPreview_
+        ? L"folder-preview:" + snowdesktop::shell_refresh::FolderKey(dockFolderPopupWidget_.sourceFolderPath)
+        : dockFolderPopupSourceId_;
 }
 
 PendingFolderPlacement DesktopApp::BuildPendingFolderPlacement(
@@ -638,10 +731,14 @@ PendingFolderPlacement DesktopApp::BuildPendingFolderPlacement(
     const DragSourceList* sourceList) const
 {
     const bool popup = targetWidget.id == kDockFolderPopupWidgetId;
+    const bool capturedPreview = popup && &targetWidget != &dockFolderPopupWidget_;
+    const bool directoryPreview = popup && (capturedPreview || folderPreview_);
     auto placement = snowdesktop::pending_drop::BuildFolder(targetWidget, insertIndex, sourceList,
-        popup ? dockFolderPopupMappingWidgetId_ : targetWidget.id,
-        popup ? dockFolderPopupSourceId_ : std::wstring{}, ToUpperInvariant, FileNameFromPath);
-    if (popup && folderPreview_)
+        directoryPreview ? std::wstring{} : popup ? dockFolderPopupMappingWidgetId_ : targetWidget.id,
+        directoryPreview ? L"folder-preview:" + snowdesktop::shell_refresh::FolderKey(targetWidget.sourceFolderPath)
+                        : popup ? PendingFolderPopupId() : std::wstring{},
+        ToUpperInvariant, FileNameFromPath);
+    if (directoryPreview)
         placement.previewSortAtDrop = PendingFolderPlacement::PreviewSort{
             targetWidget.folderSortMode, targetWidget.folderSortAscending};
     return placement;
@@ -669,15 +766,20 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
     std::shared_ptr<snowdesktop::ShellFileOperationResult> result)
 {
     snowdesktop::file_drop_execution::Services services;
-    services.beginPlacement = [this, dockTarget = preview.pinMaterializedItemsToDock,
-        monitor = preview.dockMonitor, index = preview.dockInsertIndex](PendingLandingCache cache,
+    services.beginPlacement = [this, revision = sourceList.dropSelectionRevision, dockTarget = preview.pinMaterializedItemsToDock,
+        desktopTarget = preview.targetKind == DropTargetKind::Desktop,
+        monitor = preview.dockMonitor, index = preview.dockInsertIndex, section = preview.dockSection](PendingLandingCache cache,
             const DragSourceList& sources, DropAction action) {
+        cache.dropSelectionRevision = revision;
         if (dockTarget)
         {
             auto* dock = GetDockContainer();
             cache.dockMonitor = monitor ? monitor : (dock ? dock->GetMonitor() : nullptr);
             cache.dockInsertIndex = index;
+            cache.dockSection = section;
         }
+        else if (desktopTarget && action == DropAction::Copy)
+            CaptureDesktopLargeIconCopies(cache, sources);
         return BeginFileDropVisual(std::move(cache), true, &sources, action);
     };
     services.takePlacement = [this](std::uint64_t id) { return TakeFileDropVisual(id); };
@@ -695,11 +797,14 @@ bool DesktopApp::ExecuteFileBackedDropPlan(const DragSourceList& sourceList,
         auto done, bool sync, auto outputs) {
         return MaterializeFilesToFolder(sources, path, action, std::move(done), sync, std::move(outputs));
     };
-    services.pin = [this](const auto& paths, size_t index) { return AddMaterializedItemsToDock(paths, index); };
+    services.pin = [this, section = preview.dockSection, revision = sourceList.dropSelectionRevision](const auto& paths, size_t index) {
+        return AddMaterializedItemsToDock(paths, index, false, section, revision);
+    };
     services.savePins = [this] { RequestLayoutSave(); };
     services.forgetMovedKeys = [this](const auto& keys) { RemoveDesktopKeysFromWidgets(keys); };
-    const auto previewDirectory = folderPreview_ && preview.targetWidget == &dockFolderPopupWidget_
-        ? dockFolderPopupWidget_.sourceFolderPath : std::wstring{};
+    const auto previewDirectory = preview.targetWidget && preview.targetWidget->id == kDockFolderPopupWidgetId &&
+        (folderPreview_ || preview.targetWidget != &dockFolderPopupWidget_)
+        ? preview.targetWidget->sourceFolderPath : std::wstring{};
     services.refresh = [this, previewDirectory] {
         fileDropLayouts_.clear();
         if (!previewDirectory.empty()) RequestFolderRefresh({previewDirectory});

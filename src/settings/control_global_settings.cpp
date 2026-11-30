@@ -10,6 +10,7 @@
 #include "navigation/navigation_settings.h"
 #include "theme/personalization.h"
 #include "settings_controller_interface.h"
+#include "ui/input/touch_simulator.h"
 #include "settings_snapshot.h"
 #include "control_global_settings.h"
 #include "control_settings_search.h"
@@ -102,6 +103,20 @@ void Enrich(Value& schema, const std::string& path)
         Choices(schema, "systemTaskbarAlignment", {0, 1}); Choices(schema, "systemTaskbarContentTheme", {-1, 0, 1});
         Choices(schema, "classicTaskbarSystemTheme", {-1, 0, 1});
         ReadOnly(schema, "showRunningApps", "Always enabled by the current product");
+    }
+    if (path == "dock.lastMonitorOverride" || path == "dock.otherMonitorOverride")
+    {
+        Range(schema, "thicknessScale", .5, 2);
+        Range(schema, "hoverScale", 1, 2);
+        Choices(schema, "hoverEffect", {0, 1, 2});
+        Choices(schema, "launchEffect", {0, 1, 2});
+        Choices(schema, "windowEffect", {0, 1, 2, 3, 4});
+    }
+    if (path == "general.statusBar.lastMonitorOverride" || path == "general.statusBar.otherMonitorOverride")
+    {
+        Range(schema, "scale", .75, 3);
+        Choices(schema, "position", {0, 1});
+        Choices(schema, "edgeRevealGesture", {0, 1});
     }
     if (path == "general")
     {
@@ -237,6 +252,10 @@ void CheckCorrelatedValues(const SettingsValues& values, const Value& changes, c
             throw Error("invalid_params", "The requested font is not installed", -32602);
         if (general->Find("diagnosticLogModules") && values.general.diagnosticLogModules != diagnostics::NormalizeLogModules(values.general.diagnosticLogModules))
             throw Error("invalid_params", "Unknown diagnostic log module flags", -32602);
+        if ((general->Find("touchSimulationEnabled") || general->Find("touchSimulationModifiers") || general->Find("touchSimulationKey")) &&
+            (!touch_simulation::ValidBinding(values.general.touchSimulationModifiers, values.general.touchSimulationKey) ||
+                (values.general.touchSimulationEnabled && !values.general.touchSimulationKey)))
+            throw Error("invalid_params", "Invalid mouse-to-touch binding or missing key while enabled", -32602);
     }
     const auto checkAppearance = [](const PersonalizationSettings& value) {
         if (!ValidatePanelGradient(value.panelGradient) || !ValidateEdgeLight(value.edgeLight))
@@ -379,6 +398,25 @@ Value HandleGlobalSettings(std::string_view method, const Value& params, const T
     ValidatePatch(changes, schema, target.kind == "global" ? "" : target.kind);
     Value allChanges = target.kind == "global" ? changes : Object({{target.kind, changes}});
     auto candidate = current->values; PatchValue(candidate, allChanges);
+    if (const auto* dock = allChanges.Find("dock"); dock && dock->Find("monitorScope"))
+        candidate.dock.monitorVisibility = kDefaultBarMonitorVisibility;
+    if (const auto* general = allChanges.Find("general"))
+        if (const auto* bar = general->Find("statusBar"); bar && bar->Find("monitorScope"))
+            candidate.general.statusBar.monitorVisibility = kDefaultBarMonitorVisibility;
+    if (!context.canEditBarMonitorOverrides || !context.canEditBarMonitorOverrides())
+    {
+        const auto addingOverride = [](const Value* domain) {
+            if (!domain) return false;
+            for (const auto* name : {"lastMonitorOverride", "otherMonitorOverride"})
+                if (const auto* row = domain->Find(name); row && row->IsObject())
+                    for (const auto& [key, field] : row->object)
+                        if (!field.IsNull()) return true;
+            return false;
+        };
+        const auto* general = allChanges.Find("general");
+        if (addingOverride(allChanges.Find("dock")) || addingOverride(general ? general->Find("statusBar") : nullptr))
+            throw Error("feature_locked", "Unlock advanced features to configure bars per monitor");
+    }
     if (const auto* general = allChanges.Find("general"); general && general->Find("dockEnabled"))
         candidate.desktop.dockEnabled = candidate.general.dockEnabled;
     CheckCorrelatedValues(candidate, allChanges, context);

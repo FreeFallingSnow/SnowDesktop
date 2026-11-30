@@ -88,6 +88,18 @@
       "pngSha256": "8a196424379be0736514b65434ce861917a03ed510aa47f69d51b8eddeea3e29"
     },
     {
+      "file": "paste-content-native-light",
+      "metadata": "Microsoft Fluent System Icons Clipboard 24 Filled + Regular and Arrow Right 16 Filled at 21d5d02f724be2aaf586564775fff73a18a76eb6. Clipboard board and clip share the ordinary Paste palette. The complete arrow path is scaled uniformly and centered inside the clipboard. Context-menu artwork.",
+      "svgSha256": "b729242d48ba3d308704b67698543db4e6095e703fac89b025d7668ebc6c4018",
+      "pngSha256": "f62bdc0a7725429faa5a6be010d83c086f35f93660323764cec3eadb1c7dd072"
+    },
+    {
+      "file": "paste-content-native-dark",
+      "metadata": "Microsoft Fluent System Icons Clipboard 24 Filled + Regular and Arrow Right 16 Filled at 21d5d02f724be2aaf586564775fff73a18a76eb6. Clipboard board and clip share the ordinary Paste palette. The complete arrow path is scaled uniformly and centered inside the clipboard. Context-menu artwork.",
+      "svgSha256": "3cee28be01b276e37d7dc853f519876cb462ec97431d89e596797443a258b439",
+      "pngSha256": "da34908a79a90840185ea32e619673a93fc81e9a1e98d6e7bc68d65764b013ad"
+    },
+    {
       "file": "new-item-native-light",
       "metadata": "Microsoft Fluent System Icons Add Circle 24 Regular at 21d5d02f724be2aaf586564775fff73a18a76eb6; complete original closed inner subpaths provide white circle interior surface with neutral circle outline and blue plus. Original geometry and subpath coordinates preserved verbatim. Context-menu artwork.",
       "svgSha256": "131d1a3f36658355dbf94b993f61be7c40ddb5c0217578997fbc80fcad7588d6",

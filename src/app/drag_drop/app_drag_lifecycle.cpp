@@ -1,5 +1,6 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
+#include "app/drag_drop/desktop_drop_feedback.h"
 #include "dock/dock_window_rules.h"
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
@@ -95,7 +96,18 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
                 add(target, 8);
             }
         }
-        else add(GetGridRect(gridPages_, widgetPreviewCell_, widgetPreviewSpan_));
+        else
+        {
+            const RECT grid = GetGridRect(gridPages_, widgetPreviewCell_, widgetPreviewSpan_);
+            if (!IsRectEmpty(&grid) && IsLuaDesktopSurface(widgets_[mouseDownWidgetIndex_]))
+            {
+                DesktopWidget destination;
+                destination.gridCell = widgetPreviewCell_;
+                destination.bounds = grid;
+                add(UnionCopy(grid, GetExpandedWidgetFrameRect(destination)));
+            }
+            else add(grid);
+        }
     }
     else if (marqueeActive_)
     {
@@ -147,8 +159,8 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
     }
     else if (dragSession_.IsActive())
     {
-        auto* desktop = dynamic_cast<DesktopGrid*>(dragSession_.TargetContainer());
-        if (!desktop || !dynamic_cast<DesktopGrid*>(dragSession_.Source())) return false;
+        auto* desktop = snowdesktop::desktop_drop_feedback::Target(dragSession_);
+        if (!desktop) return false;
         if (widgetPairAction_ != snowdesktop::widget_pair_drop::Action::None)
             return false;
         const auto region = dragSession_.TargetRegion();
@@ -419,9 +431,10 @@ void DesktopApp::PresentPointerInteractionFrame(
             !widgetLayerChanged && startupInitializationComplete_ &&
             !compositionPaintInProgress_ && !desktopPointerPresentPending_ &&
             !graphicsDeviceRecovery_.Pending() && !compositionRenderRecoveryPending_ &&
-            !desktopBackdropFullCollectionPending_ && desktopForegroundCompositionSurface_ &&
-            desktopForegroundCompositionWidth_ == static_cast<UINT>(client.right - client.left) &&
-            desktopForegroundCompositionHeight_ == static_cast<UINT>(client.bottom - client.top);
+            !desktopBackdropFullCollectionPending_ && !desktopOutputCompositions_.empty() &&
+            EqualRect(&desktopOutputClientBounds_, &client) &&
+            std::all_of(desktopOutputCompositions_.begin(), desktopOutputCompositions_.end(),
+                [](const auto& output) { return output.foreground.initialized; });
         if (canNarrow)
         {
             dirty = {};
@@ -445,8 +458,7 @@ void DesktopApp::PresentPointerInteractionFrame(
     if (itemDragFeedbackChanged && !firstItemDragFeedback &&
         !desktopBackdropFullCollectionPending_ && !desktopIconsHidden_ &&
         !widgetPreviewActive && !marqueeActive_ && navHoverSide_ == 0 &&
-        dynamic_cast<DesktopGrid*>(dragSession_.Source()) &&
-        dynamic_cast<DesktopGrid*>(dragSession_.TargetContainer()) &&
+        snowdesktop::desktop_drop_feedback::Target(dragSession_) &&
         !GetOpenPopupWidget() && !ShouldShowFloatingPopupWindow() &&
         hwnd_ && IsWindow(hwnd_))
     {
@@ -804,6 +816,8 @@ void DesktopApp::EndDragSession(bool publishDragResult)
     ResetCompactCollectionHandoffDwell();
     CancelCollectionPopupDwell();
     CancelCollectionGroupTabDwell();
+    CancelFolderPreviewDragDwell();
+    DockContainer::FinishFreeOrderForDrag(*this, false);
     dragSession_.End();
     if (!releasingFileSources_.empty())
         FinishFileRemovalVisibility(std::exchange(releasingFileSources_, {}), {});
@@ -843,6 +857,7 @@ void DesktopApp::ClearDockPressedState()
     dockPressedWindowAction_ =
         snowdesktop::dock_window_rules::DockClickAction::None;
     dockPressedTargetWindow_ = nullptr;
+    dockPressedTitleWindow_ = nullptr;
     dockPressedContainer_ = nullptr;
     dockPressedClosedCollectionPopup_ = false;
 }
@@ -891,6 +906,7 @@ bool DesktopApp::CanCancelPointerPressAfterCaptureLoss() const
 
 void DesktopApp::CancelPointerPressWithoutCaptureRelease()
 {
+    desktopCollectionOpenPressHandled_ = false;
     const bool inlinePreviewMarquee = folderPreview_ && folderPreview_->inlineBounds &&
         marqueeActive_ && marqueeDockFolderPopup_;
     luaPanelOutsidePressGeneration_ = 0;

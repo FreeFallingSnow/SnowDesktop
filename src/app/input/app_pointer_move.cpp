@@ -1,5 +1,7 @@
 #include "ui/input/private_pointer.h"
+#include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/drag_drop/desktop_drop_feedback.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "layout/collection_popup_layout.h"
@@ -9,7 +11,9 @@
 #include "common/utils.h"
 #include "desktop/desktop_hover_rules.h"
 #include "layout/collection_titleless_rules.h"
+#include "app/dock/persistent_dock_host.h"
 #include "dock/dock_magnification.h"
+#include "dock/dock_window_thumbnail.h"
 #include "widget/view/widget_composition_layer_rules.h"
 #include "widget/runtime/widget_visibility_rules.h"
 #include "widget/view/widget_scroll_rules.h"
@@ -23,6 +27,20 @@
 
 // Middle-button behavior and pointer-move drag updates.
 
+namespace
+{
+const DockRunningAppInfo* MinimizedDockThumbnailAtPoint(const DockContainer& dock, POINT point,
+    const std::vector<DockRunningAppInfo>& apps)
+{
+    const auto* item = dock.RunningItemAtPoint(point);
+    if (!item || item->GetRunningIndex() >= apps.size()) return nullptr;
+    const auto& app = apps[item->GetRunningIndex()];
+    if (!app.minimizedThumbnail || !IsIconic(app.window)) return nullptr;
+    const auto identity = snowdesktop::dock_window_thumbnail::WindowIdentity::Capture(app.window);
+    return identity.IsCurrent() && identity.Key() == app.identityKey ? &app : nullptr;
+}
+}
+
 void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
 {
     ClearDesktopSurfaceKeyboardFocus();
@@ -31,21 +49,42 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
         (HasActiveContextMenuSession() && dragSession_.HasContext())) return;
     CancelPopupHover(true);
     CancelRenameClick();
-    (void)wp;
     if (renameController_.IsActive())
         CommitRename(false);
     if (!luaWidgetPanelRequest_.widgetId.empty() &&
         luaWidgetPanelRequest_.modal)
         return;
-    if (mouseDown_ || dragSession_.IsActive() ||
+    if (mouseDown_ || middleButtonWidgetMove_ || dragSession_.IsActive() ||
         widgetAction_ != WidgetAction::None || largeIconGesture_)
         return;
 
     POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
     if (quickNavigation_->open) return;
-    if (GetDockContainerAtPoint(pt)) return;
+    if (auto* dock = GetDockContainerAtPoint(pt))
+    {
+        if (dockSettings_.minimizeWindowsIntoApplicationIcon || HasActiveContextMenuSession() ||
+            dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
+            snowdesktop::touch_input::routingTouch || (wp & (MK_LBUTTON | MK_RBUTTON)))
+            return;
+        const auto* card = MinimizedDockThumbnailAtPoint(*dock, pt, dockUnpinnedRunningApps_);
+        if (!card || IsDockWindowClosePending(card->window)) return;
+        const HWND target = card->window;
+        auto identity = card->identityKey;
+        const auto* host = FindPersistentDockHost(dock);
+        const HWND capture = host && IsDockHostedByPersistentHost(dock) ? host->hwnd : hwnd_;
+        snowdesktop::private_pointer::SetPointerCapture(capture);
+        if (snowdesktop::private_pointer::Capture() != capture) return;
+        // Use the existing middle-button capture and its cancellation path.
+        // Record window identity so a moving Dock cannot retarget this press.
+        middleButtonWidgetMove_ = true;
+        dockPressedContainer_ = dock;
+        dockPressedRunningAppKey_ = std::move(identity);
+        dockPressedTargetWindow_ = target;
+        return;
+    }
     if (IsCollectionPopupInteractive() &&
-        popupWidgetIndex_ < widgets_.size())
+        popupWidgetIndex_ < widgets_.size() &&
+        !(folderPreview_ && folderPreview_->inlineBounds && PtInRect(&*folderPreview_->inlineBounds, pt)))
     {
         RECT popup = GetCollectionPopupRect(widgets_[popupWidgetIndex_]);
         if (PtInRect(&popup, pt)) return;
@@ -135,6 +174,24 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
 void DesktopApp::OnMiddleButtonUpAt(WPARAM wp, POINT point)
 {
     if (!middleButtonWidgetMove_) return;
+    if (dockPressedContainer_ && dockPressedTargetWindow_)
+    {
+        const bool hasCapture = IsOwnedPointerCaptureWindow(snowdesktop::private_pointer::Capture());
+        const auto* dock = hasCapture ? GetDockContainerAtPoint(point) : nullptr;
+        const auto* card = dock && dock == dockPressedContainer_ &&
+            !dockSettings_.minimizeWindowsIntoApplicationIcon && !(wp & (MK_LBUTTON | MK_RBUTTON))
+            ? MinimizedDockThumbnailAtPoint(*dock, point, dockUnpinnedRunningApps_) : nullptr;
+        const auto target = card && card->window == dockPressedTargetWindow_ &&
+            card->identityKey == dockPressedRunningAppKey_
+            ? snowdesktop::dock_window_thumbnail::WindowIdentity::Capture(card->window)
+            : snowdesktop::dock_window_thumbnail::WindowIdentity{};
+        middleButtonWidgetMove_ = false;
+        ClearDockPressedState();
+        if (hasCapture) ReleaseCapturePreservingPointerState();
+        if (target.IsCurrent() && IsIconic(target.window) && !IsDockWindowClosePending(target.window))
+            CloseDockWindowFromPreview(target.window);
+        return;
+    }
     if (!dragSession_.IsActive() && widgetAction_ == WidgetAction::None)
     {
         // A middle click selects the large icon without entering any launch,
@@ -270,6 +327,11 @@ void DesktopApp::OnMouseMoveAt(
 {
     if (dragPreviewSynced)
         *dragPreviewSynced = false;
+    if (dockPressedTitleWindow_)
+    {
+        lastMousePoint_ = current;
+        return;
+    }
     // This updater is also called after button-up was dequeued and by keyboard,
     // dwell and OLE resampling. Only the native move entry above can infer a
     // missing release; doing so here discards the gesture before its commit.
@@ -311,7 +373,6 @@ void DesktopApp::OnMouseMoveAt(
     renameClickController_.Move(current, GetSystemMetrics(SM_CXDRAG),
         GetSystemMetrics(SM_CYDRAG));
     const POINT tracePoint = current;
-    if (DockTrayPopupPointerMove(current)) return;
     if (TryStartWidgetContentDrag(current, wp)) return;
     if (auto* view = GetCategorizedPopupView(); view &&
         (view->HasCategoryTabPress() || view->IsSearchPointerSelecting()))
@@ -357,10 +418,15 @@ void DesktopApp::OnMouseMoveAt(
         snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
         return;
     }
-    UpdateListTitleHover();
-    UpdatePopupHover(current);
-    // Let the pointer batch finish before painting the new widget frame.
-    UpdateWidgetHoverExpansion(current);
+    const bool canHover = snowdesktop::touch_input::CanHover() ||
+        snowdesktop::private_pointer::Active();
+    if (canHover)
+    {
+        UpdateListTitleHover();
+        UpdatePopupHover(current);
+        // Let the pointer batch finish before painting the new widget frame.
+        UpdateWidgetHoverExpansion(current);
+    }
     if (HandleUsageGuidePointerMove(current)) return;
     if (IsUsageGuideVisible())
         for (const auto bounds : {usageGuidePauseRect_, usageGuideSettingsRect_,
@@ -370,7 +436,7 @@ void DesktopApp::OnMouseMoveAt(
     if (IsPointInUsageGuide(current) && !mouseDown_ && widgetAction_ == WidgetAction::None &&
         !dragSession_.HasContext() && !dragDropController_.IsTransportActive()) return;
     if (HandleLargeIconPointerMove(current)) return;
-    UpdateLargeIconHover();
+    if (canHover) UpdateLargeIconHover();
     const bool activeWidgetGesture =
         (widgetAction_ == WidgetAction::Move ||
          widgetAction_ == WidgetAction::Resize) &&
@@ -383,9 +449,9 @@ void DesktopApp::OnMouseMoveAt(
         // hover routing and popup dwell state cannot consume this sample.
         // Keep them out of the per-pixel component drag path; the transition
         // into Move/Resize clears their last visible state once below.
-        UpdateDockWindowPreview(current);
+        if (canHover) UpdateDockWindowPreview(current);
 
-        if (widgetEngine_)
+        if (widgetEngine_ && canHover)
         {
             bool interactionHoverRouted = false;
             const bool luaPanelInteractive = !luaWidgetPanelRequest_.widgetId.empty() &&
@@ -663,29 +729,34 @@ void DesktopApp::OnMouseMoveAt(
         (void)BeginDockRunningDrag(current);
     }
 
-    const bool pressedDockEntryWithoutSelection =
-        mouseDownHit_ &&
-        dynamic_cast<DockEntryItem*>(mouseDownHit_) &&
-        dockPressedEntry_ < dockEntries_.size();
+    const bool pressedDockItemWithoutSelection =
+        (dynamic_cast<DockEntryItem*>(mouseDownHit_) && dockPressedEntry_ < dockEntries_.size()) ||
+        (dynamic_cast<DockFrequentItem*>(mouseDownHit_) && dockPressedFrequentItem_ < items_.size());
+    // Touch selects the group so a hover-only widget stays visible. The
+    // pressed tab still supplies the drag source independently of selection.
+    const bool pressedTouchGroupTab = mouseDown_ &&
+        (dynamic_cast<CollectionGroupEntryItem*>(mouseDownHit_) ||
+         dynamic_cast<FileGroupEntryItem*>(mouseDownHit_)) &&
+        !snowdesktop::private_pointer::Active() && snowdesktop::touch_input::IsCurrentTouchInput();
     if (!dragSession_.IsActive() && mouseDown_ && mouseDownHit_ &&
-        (mouseDownHit_->IsSelected() ||
-            pressedDockEntryWithoutSelection))
+        (mouseDownHit_->IsSelected() || pressedDockItemWithoutSelection || pressedTouchGroupTab))
     {
         if (!snowdesktop::native_item_drag_source::CanStart(mouseDownHit_))
             return;
         const bool dockItem = dynamic_cast<DockContainer*>(
             mouseDownHit_->GetContainer()) != nullptr;
         const int thresholdX = dockItem
-            ? std::max(8, GetSystemMetrics(SM_CXDRAG)) : 3;
+            ? std::max(8, GetSystemMetrics(SM_CXDRAG)) : snowdesktop::drag_input_rules::kDesktopItemDragThreshold;
         const int thresholdY = dockItem
-            ? std::max(8, GetSystemMetrics(SM_CYDRAG)) : 3;
+            ? std::max(8, GetSystemMetrics(SM_CYDRAG)) : snowdesktop::drag_input_rules::kDesktopItemDragThreshold;
         if (std::abs(current.x - mouseDownPoint_.x) > thresholdX ||
             std::abs(current.y - mouseDownPoint_.y) > thresholdY)
         {
             if (pendingWidgetButtonAction_ == WidgetHit::CollectionOpenBtn)
                 pendingWidgetButtonAction_ = WidgetHit::None;
             auto capturedSource = snowdesktop::native_item_drag_source::Capture(mouseDownHit_,
-                pressedDockEntryWithoutSelection, [this](Container* source) {
+                pressedDockItemWithoutSelection, [this, pressedTouchGroupTab](Container* source) {
+                    if (pressedTouchGroupTab) return std::vector<Item*>{mouseDownHit_};
                     return source == dockFolderPopupContainer_.get() ? GetDockFolderPopupSelectedItems()
                         : source ? source->GetSelectedItems() : std::vector<Item*>{};
                 });
@@ -781,6 +852,7 @@ void DesktopApp::OnMouseMoveAt(
             // From this point the drag session owns the logical interaction.
             // Do not retain the original wrapper pointer across object rebuilds.
             mouseDownHit_ = nullptr;
+            pendingPlainSelectionScope_.clear();
             ClearDockPressedState();
             pendingCtrlToggleDesktopIndex_ = static_cast<size_t>(-1);
             pendingCtrlToggleWidgetItem_ = nullptr;
@@ -1171,7 +1243,10 @@ void DesktopApp::OnMouseMoveAt(
             SyncDragPreviewWindow();
             if (dragPreviewSynced) *dragPreviewSynced = true;
         }
-        bool overExternal = IsExternalDropWindowAt(current);
+        // OLE uses the native mouse stream. The desktop gesture dispatcher
+        // keeps ownership of touch contacts it handles directly.
+        const bool overExternal = !snowdesktop::touch_input::routingTouch &&
+            IsExternalDropWindowAt(current);
 
         if (overExternal)
         {
@@ -1387,7 +1462,6 @@ void DesktopApp::OnMouseMoveAt(
                 else
                 {
                     RequestLayoutSave();
-                    ClearSelection();
                     CancelActiveItemDrag();
                     InvalidateRect(hwnd_, nullptr, FALSE);
                 }
@@ -1412,10 +1486,7 @@ void DesktopApp::OnMouseMoveAt(
             return;
 
         ResolveCurrentDragTargetAt(current);
-        auto* targetContainer = dragSession_.TargetContainer();
-
-        if (dynamic_cast<DesktopGrid*>(dragSession_.Source()) &&
-            dynamic_cast<DesktopGrid*>(targetContainer))
+        if (snowdesktop::desktop_drop_feedback::Target(dragSession_))
         {
             // Drop feedback lives on the foreground surface, but icon hover
             // pixels still belong to the background. Retire both hover states
@@ -1772,10 +1843,15 @@ void DesktopApp::OnMouseMoveAt(
                     collectedKeysCache_.count(ToUpperInvariant(item->layoutKey)))
                     continue;
                 if (PtInRect(&item->bounds, point))
+                {
+                    RECT paintBounds = item->bounds;
+                    // The centered hover stroke reaches one pixel outside the cell.
+                    InflateRect(&paintBounds, 1, 1);
                     return {
-                        item, item, 7, 0, false, nullptr, item->bounds,
+                        item, item, 7, 0, false, nullptr, paintBounds,
                         snowdesktop::widget_composition_layer_rules::
                             PointerVisualLayer::Background };
+                }
             }
 
             return {};
@@ -1884,7 +1960,7 @@ void DesktopApp::OnMouseMoveAt(
                         snowdesktop::floating_dock_rules::
                             ExpandHostForTitleLayer(
                                 dock->GetInteractiveBounds(),
-                                dockSettings_.position);
+                                dock->Position());
                     if (IsRectEmptyRect(foregroundDirty))
                         foregroundDirty = hoverEnvelope;
                     else

@@ -6,7 +6,6 @@
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
-#include "app/dock/dock_tray_popup_state.h"
 #include "app/dock/persistent_dock_host.h"
 #include "widget_search_context_menu.h"
 #include "ui/input/text_input_window.h"
@@ -150,6 +149,8 @@ bool DesktopApp::ShowHostInputContextMenu(
 void DesktopApp::OnRightButtonDown(
     PersistentDockHost* dockHost, POINT point)
 {
+    selectionController_.BeginInteraction();
+    pendingPlainSelectionScope_.clear();
     ClearDesktopSurfaceKeyboardFocus();
     if (folderPreview_ && point.x != LONG_MIN && point.y != LONG_MIN)
     {
@@ -162,11 +163,6 @@ void DesktopApp::OnRightButtonDown(
     // lookup: its delivery is fenced while a menu is active, and otherwise
     // captures the old menu HWND as a foreground that cannot survive teardown.
     DismissActiveContextMenuForPopupTransition();
-    if (DockTrayPopupPointerDown(point, true))
-    {
-        snowdesktop::private_pointer::SetPointerCapture(handlingFloatingPopupInput_ && floatingPopupHwnd_ ? floatingPopupHwnd_ : hwnd_);
-        return;
-    }
     POINT cursor{};
     if (quickNavigation_->open && snowdesktop::private_pointer::CursorPosition(&cursor))
     {
@@ -185,7 +181,7 @@ void DesktopApp::OnRightButtonDown(
     // Tray and quick-navigation menus also use this preparation hook, without
     // a native item press. Only routed pointer coordinates may start a drag.
     if (point.x == LONG_MIN || point.y == LONG_MIN) return;
-    if (largeIconGesture_ || mouseDown_ || dragSession_.HasContext() ||
+    if (HasLargeIconInteraction() || mouseDown_ || dragSession_.HasContext() ||
         dragDropController_.IsTransportActive() || middleButtonWidgetMove_ ||
         widgetAction_ != WidgetAction::None ||
         IsPointInUsageGuide(point))
@@ -575,8 +571,6 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
  */
 void DesktopApp::OnRightButtonUp(LPARAM lp)
 {
-    if (DockTrayPopupPointerUp({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return;
-    if (dockTrayPopup_ && IsPointOccludedByOpenPopup({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return;
     PersistentDockHost* const rightButtonPressDockHost =
         std::exchange(rightButtonDownDockHost_, nullptr);
     const bool consumeRelease = std::exchange(suppressRightButtonUp_, false);
@@ -594,7 +588,7 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
     if (consumeRelease) return;
     // A right click cancels placement as one complete press/release gesture.
     // Preserve surface ownership on press, then consume release without a menu.
-    if (largeIconGesture_) { CancelLargeIconGesture(); return; }
+    if (HasLargeIconInteraction()) { CancelLargeIconGesture(); return; }
     if (renameController_.IsActive()) return;
     if (std::exchange(keyboardNavVisualFocus_, false) && !keyboardNavInsideWidget_)
         InvalidateRect(hwnd_, nullptr, FALSE);
@@ -668,12 +662,24 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
         EnsureFloatingDockVisibleForAssociatedSurface(
             screenPt);
 
+        if (dock->GetSeparatorInsertIndex(pt))
+        {
+            ClearSelection();
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            ShowDockContextMenu(screenPt);
+            return;
+        }
         if (DockEntryItem* dockItem = dock->EntryAtPoint(pt))
         {
             const size_t entryIndex = dockItem->GetEntryIndex();
             if (entryIndex < dockEntries_.size())
             {
                 ClearSelection();
+                if (IsDockLayoutEntry(dockItem->GetEntryType()))
+                {
+                    ShowDockContextMenu(screenPt);
+                    return;
+                }
                 dockItem->SetSelected(true);
                 const RECT dockItemBounds = dock->GetElementVisualRect(
                     dockItem->GetBounds(), pt);
@@ -746,12 +752,12 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
             if (runningIndex <
                 dockUnpinnedRunningApps_.size())
             {
+                if (dockUnpinnedRunningApps_[runningIndex].minimizedThumbnail) return;
                 ClearSelection();
                 DismissDockWindowPreviewUntilLeave();
                 InvalidateRect(
                     hwnd_, nullptr, FALSE);
-                ShowDockRunningAppContextMenu(
-                    screenPt, runningIndex);
+                ShowDockRunningAppContextMenu(screenPt, runningIndex);
                 return;
             }
         }

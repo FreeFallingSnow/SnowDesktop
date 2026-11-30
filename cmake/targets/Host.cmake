@@ -72,7 +72,7 @@ function(snowdesktop_configure_host target)
         SnowDesktopLua SnowDesktopEverything SnowDesktopPinyinData
         SnowDesktopSearchVisibility
         comctl32 d2d1 d3d11 dbghelp dcomp dwmapi dwrite dxgi dxguid gdi32 msimg32
-        advapi32 bcrypt crypt32 delayimp imm32 iphlpapi mfuuid ole32 oleacc oleaut32 pdh propsys runtimeobject shcore shell32 shlwapi uiautomationcore urlmon user32 windowsapp windowscodecs uuid winhttp ws2_32 xmllite
+        advapi32 bcrypt crypt32 delayimp hid imm32 iphlpapi mfuuid ole32 oleacc oleaut32 pdh propsys runtimeobject shcore shell32 shlwapi uiautomationcore urlmon user32 windowsapp windowscodecs uuid winhttp ws2_32 xmllite
         version wbemuuid taskschd wtsapi32
     )
 
@@ -99,5 +99,7 @@ function(snowdesktop_configure_host target)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/libical/LICENSES/MPL-2.0.txt" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/libical-LICENSE.txt"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_SOURCE_DIR}/third_party/puff/puff.h" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/puff-LICENSE.txt")
+            "${CMAKE_SOURCE_DIR}/third_party/puff/puff.h" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/puff-LICENSE.txt"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/third_party/html2md/COPYING" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/html2md-LICENSE.txt")
 endfunction()

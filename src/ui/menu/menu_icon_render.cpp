@@ -72,6 +72,19 @@ int ItemTextInset(const Metrics& metrics)
         ? metrics.iconColumnWidth + metrics.textGap : 0);
 }
 
+constexpr UINT kWrappedLabelFlags = DT_LEFT | DT_NOPREFIX | DT_WORDBREAK | DT_EDITCONTROL;
+
+int WrappedLabelHeight(HDC dc, std::wstring_view text, int width, int maxLines)
+{
+    if (text.empty() || width <= 0) return 0;
+    RECT bounds{0, 0, width, 0};
+    const int height = DrawTextW(dc, text.data(), static_cast<int>(text.size()),
+        &bounds, kWrappedLabelFlags | DT_CALCRECT);
+    TEXTMETRICW font{};
+    return GetTextMetricsW(dc, &font)
+        ? std::min(height, static_cast<int>(font.tmHeight) * maxLines) : height;
+}
+
 void FillSolidRect(HDC dc, const RECT& bounds, COLORREF color)
 {
     HBRUSH brush = CreateSolidBrush(color);
@@ -885,6 +898,20 @@ SIZE MeasureItem(HDC dc, HFONT textFont, const ItemView& item,
     };
 }
 
+int MeasureItemHeight(HDC dc, HFONT textFont, const ItemView& item,
+    const Metrics& metrics, int rowWidth)
+{
+    if (item.separator) return metrics.separatorHeight;
+    if (!dc || metrics.maximumLabelLines <= 1) return metrics.rowHeight;
+    const auto oldFont = textFont ? SelectObject(dc, textFont) : nullptr;
+    const int width = rowWidth - ItemTextInset(metrics) - metrics.rightPadding -
+        (item.hasSubmenu ? metrics.arrowColumnWidth : 0);
+    const int height = WrappedLabelHeight(dc, item.label ? item.label : L"",
+        width, metrics.maximumLabelLines);
+    if (oldFont) SelectObject(dc, oldFont);
+    return std::max(metrics.rowHeight, height + metrics.outerInset * 2);
+}
+
 bool DrawItem(HDC dc, HFONT textFont, HFONT iconFont,
     const ItemView& item, const RECT& bounds, UINT itemState,
     const Palette& palette, const Metrics& metrics, HFONT submenuArrowFont)
@@ -926,13 +953,16 @@ bool DrawItem(HDC dc, HFONT textFont, HFONT iconFont,
     const int oldBackgroundMode = SetBkMode(dc, TRANSPARENT);
     const COLORREF oldTextColor = SetTextColor(dc, foreground);
 
+    RECT iconRow = bounds;
+    if (metrics.maximumLabelLines > 1)
+        iconRow.bottom = std::min(iconRow.bottom, iconRow.top + metrics.rowHeight);
     if (item.checked || (itemState & ODS_CHECKED) != 0)
     {
-        DrawCheckmark(dc, bounds, metrics, foreground);
+        DrawCheckmark(dc, iconRow, metrics, foreground);
     }
     else if (image)
     {
-        RECT iconBounds = bounds;
+        RECT iconBounds = iconRow;
         iconBounds.left += metrics.leftPadding;
         iconBounds.right = iconBounds.left + metrics.iconColumnWidth;
         iconBounds.top += metrics.outerInset;
@@ -945,7 +975,7 @@ bool DrawItem(HDC dc, HFONT textFont, HFONT iconFont,
         HGDIOBJ oldFont = SelectObject(dc,
             iconFont ? static_cast<HGDIOBJ>(iconFont)
                      : GetStockObject(DEFAULT_GUI_FONT));
-        RECT iconBounds = bounds;
+        RECT iconBounds = iconRow;
         iconBounds.left += metrics.leftPadding;
         iconBounds.right = iconBounds.left + metrics.iconColumnWidth;
         if (item.semanticIcon == MenuQuickIcon::FontGlyph)
@@ -972,26 +1002,38 @@ bool DrawItem(HDC dc, HFONT textFont, HFONT iconFont,
     textBounds.right -= metrics.rightPadding +
         (item.hasSubmenu ? metrics.arrowColumnWidth : 0);
 
-    std::wstring_view label = item.label ? item.label : L"";
-    const size_t tab = label.find(L'\t');
-    std::wstring primary(label.substr(0, tab));
-    std::wstring shortcut = tab == std::wstring_view::npos
-        ? std::wstring{} : std::wstring(label.substr(tab + 1));
-    std::wstring alignmentSample = primary;
-    if (!shortcut.empty())
+    const std::wstring_view label = item.label ? item.label : L"";
+    if (metrics.maximumLabelLines > 1)
     {
-        alignmentSample += L' ';
-        alignmentSample += shortcut;
+        const int height = WrappedLabelHeight(dc, label, textBounds.right - textBounds.left,
+            metrics.maximumLabelLines);
+        textBounds.top += (textBounds.bottom - textBounds.top - height) / 2;
+        textBounds.bottom = textBounds.top + height;
+        DrawTextW(dc, label.data(), static_cast<int>(label.size()),
+            &textBounds, kWrappedLabelFlags | DT_END_ELLIPSIS);
     }
-    OpticallyCenterTextBounds(dc, alignmentSample, textBounds);
-    DrawTextW(dc, primary.c_str(), static_cast<int>(primary.size()),
-        &textBounds, DT_LEFT | DT_VCENTER | DT_SINGLELINE |
-            DT_END_ELLIPSIS | DT_NOPREFIX);
-    if (!shortcut.empty())
+    else
     {
-        DrawTextW(dc, shortcut.c_str(), static_cast<int>(shortcut.size()),
-            &textBounds, DT_RIGHT | DT_VCENTER | DT_SINGLELINE |
+        const size_t tab = label.find(L'\t');
+        const std::wstring_view primary = label.substr(0, tab);
+        const std::wstring_view shortcut = tab == std::wstring_view::npos
+            ? std::wstring_view{} : label.substr(tab + 1);
+        std::wstring alignmentSample(primary);
+        if (!shortcut.empty())
+        {
+            alignmentSample += L' ';
+            alignmentSample += shortcut;
+        }
+        OpticallyCenterTextBounds(dc, alignmentSample, textBounds);
+        DrawTextW(dc, primary.data(), static_cast<int>(primary.size()),
+            &textBounds, DT_LEFT | DT_VCENTER | DT_SINGLELINE |
                 DT_END_ELLIPSIS | DT_NOPREFIX);
+        if (!shortcut.empty())
+        {
+            DrawTextW(dc, shortcut.data(), static_cast<int>(shortcut.size()),
+                &textBounds, DT_RIGHT | DT_VCENTER | DT_SINGLELINE |
+                    DT_END_ELLIPSIS | DT_NOPREFIX);
+        }
     }
     if (oldFont)
         SelectObject(dc, oldFont);

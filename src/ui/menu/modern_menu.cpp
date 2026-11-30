@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/input/touch_input.h"
 #include "ui/render/app_font.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "modern_menu.h"
@@ -125,6 +126,11 @@ struct Popup
     int hoveredItem = -1;
     int keyboardItem = -1;
     int scrollOffset = 0;
+    snowdesktop::touch_input::Contact touchContact;
+    int touchStartScroll = 0;
+    int touchStartHorizontalScroll = 0;
+    snowdesktop::touch_input::GestureAction touchAction = snowdesktop::touch_input::GestureAction::Pending;
+    bool touchInHorizontalLane = false;
     int scrollBand = 0;
     int scrollTopBand = 0, scrollBottomBand = 0;
     int scrollHover = 0;
@@ -144,7 +150,6 @@ struct Popup
     std::vector<int> navigationOrder;
     RECT quickSeparatorRect{};
     int quickActionRight = 0;
-    int quickActionCellWidth = 0;
     std::wstring initialInputText;
 };
 
@@ -368,7 +373,8 @@ public:
                     ApplyPolledItems(std::move(*pendingItems));
                     pendingItems.reset();
                     const int activeDepth = activeDepth_;
-                    RefreshPopup(*popups_.front(), true, true);
+                    const bool canReflow = options_.wrappedRootLabels && !hoveringRoot;
+                    RefreshPopup(*popups_.front(), !canReflow, true);
                     if (hoveredCommand)
                         for (size_t i = 0; i < rootItems_.size(); ++i)
                             if (rootItems_[i].command == hoveredCommand)
@@ -424,6 +430,8 @@ public:
                     break;
                 }
                 const bool pointerPress =
+                    (message.message == WM_POINTERDOWN &&
+                        snowdesktop::touch_input::IsTouchPointer(message.wParam)) ||
                     message.message == WM_LBUTTONDOWN ||
                     message.message == WM_RBUTTONDOWN ||
                     message.message == WM_MBUTTONDOWN ||
@@ -525,10 +533,75 @@ public:
         UINT message, WPARAM wParam, LPARAM lParam)
     {
         if (!snowdesktop::private_pointer::MessageAllowed(hwnd, message, wParam, lParam)) return 0;
+        namespace touch = snowdesktop::touch_input;
+        using TouchAction = touch::GestureAction;
+        const bool touched = touch::Observe(message, wParam);
+        if (touch::IsPointerMessage(message))
+        {
+            const POINT screen = touch::ScreenPoint(lParam);
+            POINT point = screen;
+            ScreenToClient(hwnd, &point);
+            auto& contact = popup.touchContact;
+            if (message == WM_POINTERDOWN && touched && IS_POINTER_PRIMARY_WPARAM(wParam))
+            {
+                const int index = HitTest(popup, point);
+                if (index >= 0 && (*popup.items)[index].textInput)
+                    return DefWindowProcW(hwnd, message, wParam, lParam);
+                contact.Begin(wParam, screen);
+                popup.touchStartScroll = popup.scrollOffset;
+                popup.touchStartHorizontalScroll = popup.horizontalScrollOffset;
+                popup.touchAction = TouchAction::Pending;
+                popup.touchInHorizontalLane = MaxHorizontalScroll(popup) > 0 &&
+                    PtInRect(&popup.horizontalScrollRect, point);
+                popup.scrollHover = 0;
+                SetHoveredItem(popup, -1, false, false);
+                KillTimer(hwnd, kSubmenuOpenTimer);
+                KillTimer(hwnd, kSubmenuCloseTimer);
+                return 0;
+            }
+            if (contact.Owns(wParam))
+            {
+                if (message == WM_POINTERCAPTURECHANGED || touch::IsCanceled(wParam))
+                {
+                    contact.Reset();
+                    pointerPressed_ = false;
+                    return 0;
+                }
+                if (message == WM_POINTERUPDATE || message == WM_POINTERUP)
+                {
+                    const int slop = touch::Dips(8, options_.dpi);
+                    const int dx = screen.x - contact.start.x;
+                    const int dy = screen.y - contact.start.y;
+                    if (popup.touchAction == TouchAction::Pending && contact.Moved(screen, slop))
+                    {
+                        if (std::abs(dy) >= std::abs(dx)) popup.touchAction = TouchAction::Pan;
+                        else if (popup.touchInHorizontalLane) popup.touchAction = TouchAction::Swipe;
+                        else popup.touchAction = TouchAction::Consumed;
+                    }
+                    if (popup.touchAction == TouchAction::Pan)
+                        ScrollTo(popup, popup.touchStartScroll - dy, false);
+                    else if (popup.touchAction == TouchAction::Swipe)
+                        ScrollHorizontalTo(popup, popup.touchStartHorizontalScroll - dx, false);
+                    if (message == WM_POINTERUP)
+                    {
+                        const bool tap = popup.touchAction == TouchAction::Pending;
+                        contact.Reset();
+                        pointerPressed_ = false;
+                        if (tap)
+                        {
+                            if (const int direction = ScrollHintDirection(popup, point)) Scroll(popup, direction);
+                            else ActivateItem(popup, HitTest(popup, point), false);
+                        }
+                    }
+                }
+                return 0;
+            }
+        }
         switch (message)
         {
         case WM_MOUSEMOVE:
         {
+            if (touched) return 0;
             TRACKMOUSEEVENT tracking{ sizeof(tracking), TME_LEAVE, hwnd, 0 };
             snowdesktop::private_pointer::TrackLeave(&tracking);
             const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
@@ -561,7 +634,7 @@ public:
         }
         case WM_LBUTTONUP:
         {
-            pointerPressed_ = false;
+            if (!std::exchange(pointerPressed_, false) && options_.requirePrimaryPress) return 0;
             const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             const int direction = ScrollHintDirection(popup, point);
             if (direction) { Scroll(popup, direction); return 0; }
@@ -571,6 +644,19 @@ public:
                 FocusTextInputFromPoint(popup, index, point);
             else
                 ActivateItem(popup, index, false);
+            return 0;
+        }
+        case WM_RBUTTONDOWN:
+            if (!options_.secondaryCommand) break;
+            secondaryPressedItem_ = HitTest(popup,
+                {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+            return 0;
+        case WM_RBUTTONUP:
+        {
+            if (!options_.secondaryCommand) break;
+            const int index = HitTest(popup, {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+            if (index == std::exchange(secondaryPressedItem_, -1))
+                ActivateSecondaryItem(popup, index);
             return 0;
         }
         case WM_MOUSEWHEEL:
@@ -1154,6 +1240,9 @@ private:
     {
         const int editorInset = IsTextInputEditor(popup) ? panelPadding_ : 0;
         popup.rowMetrics = metrics_;
+        const auto* wrappedLabels = popup.depth == 0 && options_.wrappedRootLabels
+            ? &*options_.wrappedRootLabels : nullptr;
+        if (wrappedLabels) popup.rowMetrics.maximumLabelLines = wrappedLabels->maximumLines;
         // Each cascade owns its gutter; icons in descendants or separators
         // do not reserve space here. Search and inline controls keep their metrics.
         const bool compactTextRoot = popup.depth == 0 && options_.compactTextRoot;
@@ -1254,70 +1343,67 @@ private:
             }
             width = std::max(width, groupWidth);
         }
+        std::vector<int> quickWidths(quickIndices.size(), metrics_.quickActionMinimumWidth);
         if (!quickIndices.empty())
         {
-            int quickCellWidth = metrics_.quickActionMinimumWidth;
+            int uniformWidth = metrics_.quickActionMinimumWidth;
             if (screenDc)
             {
                 HGDIOBJ oldFont = SelectObject(screenDc, quickTextFont_);
-                for (int index : quickIndices)
+                for (size_t column = 0; column < quickIndices.size(); ++column)
                 {
                     std::wstring_view label =
-                        (*popup.items)[index].label;
+                        (*popup.items)[quickIndices[column]].label;
                     const size_t tab = label.find(L'\t');
                     label = label.substr(0, tab);
                     SIZE labelSize{};
                     GetTextExtentPoint32W(screenDc, label.data(),
                         static_cast<int>(label.size()), &labelSize);
-                    quickCellWidth = std::max(quickCellWidth,
-                        static_cast<int>(labelSize.cx) +
-                            metrics_.outerInset * 4);
+                    quickWidths[column] = static_cast<int>(labelSize.cx) +
+                        metrics_.outerInset * 4;
+                    uniformWidth = std::max(uniformWidth, quickWidths[column]);
                 }
                 if (oldFont)
                     SelectObject(screenDc, oldFont);
             }
-            quickCellWidth = std::min(quickCellWidth,
-                metrics_.quickActionMaximumWidth);
-            width = std::max(width,
-                quickCellWidth *
-                    static_cast<int>(quickIndices.size()) +
-                    metrics_.outerInset * 2);
-            popup.quickActionCellWidth = quickCellWidth;
+            // Keep ordinary buttons uniform and let long labels widen their own cells.
+            uniformWidth = std::min(uniformWidth, metrics_.quickActionUniformWidthLimit);
+            int actionWidth = 0;
+            for (int& cellWidth : quickWidths)
+            {
+                cellWidth = std::max(cellWidth, uniformWidth);
+                actionWidth += cellWidth;
+            }
+            width = std::max(width, actionWidth + metrics_.outerInset * 2);
         }
-        if (screenDc)
-            ReleaseDC(nullptr, screenDc);
-
         if (preserveWidth)
             width = popup.panelWidth;
+        else if (wrappedLabels)
+            width = std::min({width, Scale(wrappedLabels->maximumWidthDip, options_.dpi),
+                std::max(1, static_cast<int>(popup.workArea.right - popup.workArea.left))});
         popup.itemRects.assign(popup.items->size(), RECT{});
         popup.navigationOrder.clear();
         popup.quickSeparatorRect = {};
         popup.horizontalScrollRect = {};
         popup.horizontalScrollContentWidth = 0;
         popup.quickActionRight = 0;
-        if (quickIndices.empty())
-            popup.quickActionCellWidth = 0;
         popup.scrollBand = 0;
         popup.scrollTopBand = popup.scrollBottomBand = 0;
         int contentTop = shadowSize_ + panelPadding_;
         if (!quickIndices.empty())
         {
-            const int actionLeft = shadowSize_ + metrics_.outerInset;
-            const int actionWidth = popup.quickActionCellWidth *
-                static_cast<int>(quickIndices.size());
-            popup.quickActionRight = actionLeft + actionWidth;
-            const int count = static_cast<int>(quickIndices.size());
-            for (int column = 0; column < count; ++column)
+            int left = shadowSize_ + metrics_.outerInset;
+            for (size_t column = 0; column < quickIndices.size(); ++column)
             {
-                const int left = actionLeft +
-                    popup.quickActionCellWidth * column;
-                const int right = left + popup.quickActionCellWidth;
+                const int right = left + quickWidths[column];
                 popup.itemRects[quickIndices[column]] = {
                     left, contentTop, right,
                     contentTop + metrics_.quickActionHeight,
                 };
                 popup.navigationOrder.push_back(quickIndices[column]);
+                left = right;
             }
+            popup.quickActionRight = left;
             contentTop += metrics_.quickActionHeight;
             if (!regularIndices.empty())
             {
@@ -1423,10 +1509,16 @@ private:
                 position = runEnd;
                 continue;
             }
-            const int height = item.separator
-                ? metrics_.separatorHeight : metrics_.rowHeight;
             const int horizontalPadding = item.textInput || editorInset > 0
                 ? panelPadding_ : 0;
+            const menu_icon::ItemView view{
+                item.label.c_str(), item.glyph.c_str(),
+                item.separator, !item.children.empty(), item.checked,
+                MenuQuickIcon::FontGlyph, item.image, item.builtinIcon,
+            };
+            const int height = item.textInput ? metrics_.rowHeight :
+                menu_icon::MeasureItemHeight(screenDc, textFont_, view,
+                    popup.rowMetrics, width - horizontalPadding * 2);
             popup.itemRects[index] = {
                 shadowSize_ + horizontalPadding, contentTop,
                 shadowSize_ + width - horizontalPadding,
@@ -1436,6 +1528,7 @@ private:
             if (!item.separator && !item.textInput)
                 popup.navigationOrder.push_back(index);
         }
+        if (screenDc) ReleaseDC(nullptr, screenDc);
         popup.panelWidth = width;
         popup.horizontalScrollOffset = std::clamp(
             popup.horizontalScrollOffset, 0,
@@ -1518,6 +1611,13 @@ private:
         }
         else
         {
+            if (options_.centerOnAnchorRect)
+            {
+                left = options_.anchorRect.left +
+                    (options_.anchorRect.right - options_.anchorRect.left - popup.panelWidth) / 2;
+                top = options_.anchorRect.top +
+                    (options_.anchorRect.bottom - options_.anchorRect.top - popup.panelHeight) / 2;
+            }
             switch (options_.rootPlacement)
             {
             case RootPlacement::AboveCenteredAnchorRect:
@@ -1742,6 +1842,20 @@ private:
         done_ = true;
     }
 
+    void ActivateSecondaryItem(Popup& popup, int index)
+    {
+        if (!options_.secondaryCommand || index < 0 || static_cast<size_t>(index) >= popup.items->size())
+            return;
+        const Item& item = (*popup.items)[index];
+        if (!IsSelectable(item) || !item.children.empty()) return;
+        const RECT rect = ItemScreenRect(popup, index);
+        const UINT command = options_.secondaryCommand(item.command, rect);
+        if (!command) return;
+        result_.command = command;
+        result_.itemScreenRect = rect;
+        done_ = true;
+    }
+
     void OpenSubmenu(Popup& popup, int index, bool keyboard)
     {
         KillTimer(popup.hwnd, kSubmenuCloseTimer);
@@ -1842,6 +1956,11 @@ private:
             break;
         case VK_RETURN:
             ActivateItem(*popup, CurrentItem(*popup), true);
+            break;
+        case VK_APPS:
+        case VK_F10:
+            if (key == VK_APPS || (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000))
+                ActivateSecondaryItem(*popup, CurrentItem(*popup));
             break;
         case VK_SPACE:
             if (std::ranges::none_of(*popup->items,
@@ -2588,6 +2707,12 @@ private:
                 std::clamp(previousOffset, 0, MaxScroll(popup));
             SetScrollViewport(popup);
         }
+        else if (popup.depth == 0 && options_.wrappedRootLabels)
+        {
+            PlacePopup(popup, options_.anchor, nullptr);
+            popup.scrollOffset = std::clamp(previousOffset, 0, MaxScroll(popup));
+            SetScrollViewport(popup);
+        }
         if (popup.hwnd && IsWindow(popup.hwnd))
         {
             SetWindowPos(popup.hwnd, nullptr,
@@ -2693,16 +2818,21 @@ private:
 
     void Scroll(Popup& popup, int direction)
     {
+        ScrollTo(popup, popup.scrollOffset + direction * metrics_.rowHeight * 2,
+            snowdesktop::touch_input::CanHover());
+    }
+
+    void ScrollTo(Popup& popup, int offset, bool restoreHover)
+    {
         const int oldOffset = popup.scrollOffset;
-        popup.scrollOffset = std::clamp(
-            popup.scrollOffset + direction * metrics_.rowHeight * 2,
-            0, MaxScroll(popup));
+        popup.scrollOffset = std::clamp(offset, 0, MaxScroll(popup));
         if (popup.scrollOffset != oldOffset)
         {
             SetScrollViewport(popup);
             CloseFromDepth(popup.depth + 1);
             popup.hoveredItem = popup.keyboardItem = -1;
-            ReportHoverAfterScroll(popup);
+            if (restoreHover) ReportHoverAfterScroll(popup);
+            else ReportHoveredItem(popup, -1, false);
             Render(popup);
         }
     }
@@ -2714,17 +2844,21 @@ private:
 
     void ScrollHorizontal(Popup& popup, int direction)
     {
+        ScrollHorizontalTo(popup, popup.horizontalScrollOffset + direction * metrics_.rowHeight * 2,
+            snowdesktop::touch_input::CanHover());
+    }
+
+    void ScrollHorizontalTo(Popup& popup, int offset, bool restoreHover)
+    {
         const int oldOffset = popup.horizontalScrollOffset;
-        popup.horizontalScrollOffset = std::clamp(
-            popup.horizontalScrollOffset +
-                direction * metrics_.rowHeight * 2,
-            0, MaxHorizontalScroll(popup));
+        popup.horizontalScrollOffset = std::clamp(offset, 0, MaxHorizontalScroll(popup));
         if (popup.horizontalScrollOffset != oldOffset)
         {
             CloseFromDepth(popup.depth + 1);
             popup.hoveredItem = -1;
             popup.keyboardItem = -1;
-            ReportHoverAfterScroll(popup);
+            if (restoreHover) ReportHoverAfterScroll(popup);
+            else ReportHoveredItem(popup, -1, false);
             Render(popup);
         }
     }
@@ -3282,6 +3416,7 @@ private:
     MenuController* previousOutsideClickController_ = nullptr;
     inline static thread_local MenuController* outsideClickController_ = nullptr;
     bool pointerPressed_ = false;
+    int secondaryPressedItem_ = -1;
     bool closing_ = false;
     bool superseded_ = false;
     bool externalActivation_ = false;

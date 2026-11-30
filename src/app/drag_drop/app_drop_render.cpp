@@ -19,12 +19,13 @@ std::uint64_t DesktopApp::BeginFileDropRead(const DropPreviewList& preview, bool
     {
         cache.dockMonitor = preview.dockMonitor;
         cache.dockInsertIndex = preview.dockInsertIndex;
+        cache.dockSection = preview.dockSection;
     }
     else if (preview.targetKind == DropTargetKind::FolderMapping)
     {
         PendingFolderPlacement folder;
         folder.widgetId = popup ? dockFolderPopupMappingWidgetId_ : widgetId;
-        folder.popupSourceId = popup ? dockFolderPopupSourceId_ : std::wstring{};
+        folder.popupSourceId = popup ? PendingFolderPopupId() : std::wstring{};
         folder.sourceFolderPath = folderPath;
         folder.insertIndex = preview.insertIndex;
         folder.sourcePaths = knownPaths;
@@ -74,7 +75,8 @@ std::uint64_t DesktopApp::BeginFileDropRead(const DropPreviewList& preview, bool
 std::uint64_t DesktopApp::BeginFileDropVisual(PendingLandingCache cache, bool present,
     const DragSourceList* sources, DropAction action)
 {
-    if (cache.entries.empty() && cache.folderPlacements.empty() && !cache.dockMonitor) return 0;
+    if (cache.entries.empty() && cache.folderPlacements.empty() && !cache.dockMonitor &&
+        !cache.dropSelectionRevision) return 0;
     const auto id = ++nextFileDropVisual_;
     const bool dock = cache.dockMonitor != nullptr;
     cache.visualId = id;
@@ -150,10 +152,11 @@ void DesktopApp::InvalidateFileDropVisual(const PendingLandingCache& cache, bool
         }
         else owners.insert(entry.widgetId);
     }
+    const auto popupId = cache.folderPlacements.empty() ? std::wstring{} : PendingFolderPopupId();
     for (const auto& folder : cache.folderPlacements)
     {
         owners.insert(folder.widgetId);
-        popup |= !folder.popupSourceId.empty() && folder.popupSourceId == dockFolderPopupSourceId_;
+        popup |= !folder.popupSourceId.empty() && folder.popupSourceId == popupId;
     }
     if (const auto* open = GetOpenPopupWidget()) popup |= owners.contains(open->id);
     if (popup && folderPreview_ && folderPreview_->inlineBounds) owners.insert(folderPreview_->hostWidgetId);
@@ -246,8 +249,28 @@ bool DesktopApp::ApplyPendingFolderPlacements(
     const std::wstring& widgetId,
     const std::wstring& popupSourceId)
 {
+    const bool livePopup = &targetWidget == &dockFolderPopupWidget_;
+    // A pinned mapping and its popup share an ordering model. Apply a drop
+    // made into the popup to that view first so its icons get the selection.
+    if (cache.dropSelectionRevision && !livePopup && !widgetId.empty() && dockFolderPopupOpen_ &&
+        std::ranges::any_of(cache.folderPlacements, [&](const auto& placement) {
+            return !placement.popupSourceId.empty() && placement.popupSourceId == PendingFolderPopupId() &&
+                PathsEqualInsensitive(placement.sourceFolderPath, dockFolderPopupWidget_.sourceFolderPath);
+        })) return false;
     return snowdesktop::pending_drop::ApplyFolder(cache, targetWidget, widgetId, popupSourceId,
-        MatchPendingName, ToUpperInvariant, PathsEqualInsensitive);
+        MatchPendingName, ToUpperInvariant, PathsEqualInsensitive, [&](const auto& paths) {
+            if (!cache.dropSelectionRevision || (!livePopup && widgetId.empty())) return;
+            std::unordered_set<std::wstring> outputPaths;
+            for (const auto& path : paths) outputPaths.insert(ToUpperInvariant(path));
+            std::vector<FolderEntry*> selected;
+            for (auto& entry : targetWidget.folderEntries)
+                if (outputPaths.contains(ToUpperInvariant(entry.fullPath))) selected.push_back(&entry);
+            if (selected.empty() || !BeginDropResultSelection(cache.dropSelectionRevision)) return;
+            for (auto* entry : selected) entry->selected = true;
+            // Clearing the source selection can also change pixels outside
+            // the target directory's normal refresh bounds.
+            if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
+        });
 }
 
 void DesktopApp::ApplyPendingFolderPreviewPlacements(
@@ -282,6 +305,10 @@ void DesktopApp::ApplyPendingFolderPreviewPlacements(
         }
         std::erase_if(pendingLandingCaches_, [](const auto& cache) { return !cache.active; });
     }
+    // The active directory preview uses the same reconciliation on its live
+    // model. Inactive previews only need the stored order.
+    if (folderPreview_ && dockFolderPopupOpen_ &&
+        PathsEqualInsensitive(dockFolderPopupWidget_.sourceFolderPath, snapshot.path)) return;
 
     DesktopWidget target;
     target.sourceFolderPath = snapshot.path;
@@ -357,32 +384,48 @@ const DropPreviewList& DesktopApp::GetCachedDesktopDropPreview(
 }
 
 /**
- * @brief 应用缓存的放置结果，将新创建的文件分配到正确的网格位置或组件中。
+ * @brief 将新创建的文件分配到网格位置或组件中。
  */
-void DesktopApp::ApplyPendingPlacement()
+bool DesktopApp::ApplyPendingPlacement(bool desktopOnly, std::vector<std::wstring>& largeIconCopies)
 {
+    if (desktopOnly && std::any_of(pendingLandingCaches_.begin(), pendingLandingCaches_.end(),
+        [](const auto& cache) {
+            return cache.active && !cache.waitingForFiles && !cache.entries.empty() &&
+                (cache.dockMonitor || std::any_of(cache.entries.begin(), cache.entries.end(),
+                    [](const auto& entry) {
+                        return entry.kind != DropLandingKind::DesktopCell && entry.kind != DropLandingKind::None;
+                    }));
+        })) return false;
+
     fileDropLayouts_.clear();
     bool changed = false;
     std::unordered_set<std::wstring> claimed;
     for (auto& cache : pendingLandingCaches_)
-        changed = ApplyPendingPlacement(cache, claimed) || changed;
+        changed = ApplyPendingPlacement(cache, claimed, largeIconCopies) || changed;
     std::erase_if(pendingLandingCaches_, [](const auto& cache) { return !cache.active; });
-    if (changed)
-    {
-        LayoutItems();
-        RequestLayoutSave();
-        InvalidateRect(hwnd_, nullptr, TRUE);
-    }
+    return changed;
 }
 
 bool DesktopApp::ApplyPendingPlacement(PendingLandingCache& cache,
-    std::unordered_set<std::wstring>& claimed)
+    std::unordered_set<std::wstring>& claimed, std::vector<std::wstring>& largeIconCopies)
 {
     if (!cache.active || cache.waitingForFiles || cache.entries.empty()) return false;
     auto usedSlots = snowdesktop::desktop_output_placement::Used(widgets_, items_, claimed, cache.existingDesktopKeys,
         ToUpperInvariant, [this](const auto& widget) { return IsGroupedWidget(widget); },
         [this](const auto& item) { return IsItemInAnyWidget(item); });
-
+    const bool hasLargeIconCopies = std::any_of(cache.entries.begin(), cache.entries.end(),
+        [](const auto& landing) { return landing.copiedLargeIcon.has_value(); });
+    if (hasLargeIconCopies)
+    {
+        // Files enumerated alongside the copies can already occupy a cell
+        // even if they have no landing to reconcile in this operation.
+        std::unordered_set<std::wstring> outputPaths;
+        for (const auto& landing : cache.entries)
+            if (!landing.createdPath.empty()) outputPaths.insert(ToUpperInvariant(landing.createdPath));
+        for (const auto& item : items_)
+            if (!item.name.empty() && !IsItemInAnyWidget(item) && !outputPaths.contains(ToUpperInvariant(item.parsingName)))
+                MarkGridArea(usedSlots, item.gridCell, item.gridSpan);
+    }
     auto findWidgetContainer = [&](const std::wstring& widgetId) -> WidgetContainer* {
         for (auto& container : containers_)
         {
@@ -411,7 +454,8 @@ bool DesktopApp::ApplyPendingPlacement(PendingLandingCache& cache,
     // Only their fresh enumeration can reconcile folder placements. Using
     // the current widget entries here could consume a batch before its files
     // appear in that old directory list.
-    const bool entriesChanged = snowdesktop::pending_drop::ApplyEntries(cache, widgets_, items_, claimed,
+    std::optional<bool> selectResults;
+    return snowdesktop::pending_drop::ApplyEntries(cache, widgets_, items_, claimed,
         ToUpperInvariant,
         [](const DesktopItem& item, const std::wstring& sourceName) {
             return MatchPendingName(item.name, sourceName) ||
@@ -432,14 +476,37 @@ bool DesktopApp::ApplyPendingPlacement(PendingLandingCache& cache,
                 return TryFindFreeCell(span, used, found, page, slot);
             };
             services.slot = [this](const auto& cell) { return SlotFromCell(gridPages_, cell); };
-            return snowdesktop::desktop_output_placement::Place(
-                {savedPageIds_, savedPageColumns_, savedPageRows_, gridPages_}, item, landing, usedSlots, services);
+            const snowdesktop::desktop_output_placement::State state{
+                savedPageIds_, savedPageColumns_, savedPageRows_, gridPages_};
+            if (!landing.copiedLargeIcon || landing.createdPath.empty() || !CanEditLargeIcons())
+                return snowdesktop::desktop_output_placement::Place(state, item, landing, usedSlots, services);
+
+            auto placement = landing;
+            if (placement.cell.pageId.empty()) placement.cell = item.gridCell;
+            const auto initialSpan = item.gridSpan;
+            item.gridSpan = placement.span;
+            if (!snowdesktop::desktop_output_placement::Place(state, item, placement, usedSlots, services))
+            {
+                // Retain the configured size even if the desktop has shrunk
+                // or the planned cells were taken while the copy was running.
+                item.gridSpan = initialSpan;
+                if (!snowdesktop::desktop_output_placement::Place(state, item, placement, usedSlots, services))
+                    MarkGridArea(usedSlots, item.gridCell, item.gridSpan);
+            }
+            item.largeIcon = landing.copiedLargeIcon;
+            largeIconCopies.push_back(item.layoutKey);
+            return true;
         },
         [&](const std::wstring& id) {
             RefreshCollectedKeysCache();
             if (auto* widget = findWidgetContainer(id)) widget->InvalidateSlots();
+        },
+        [&](DesktopItem& item, const PendingLandingEntry& landing, bool wasSelected) {
+            if (!cache.dropSelectionRevision || landing.createdPath.empty()) return;
+            if (!selectResults)
+                selectResults = BeginDropResultSelection(cache.dropSelectionRevision);
+            item.selected = *selectResults || wasSelected;
         });
-    return entriesChanged;
 }
 
 // ── 网格全局函数 ──────────────────────────────────────────

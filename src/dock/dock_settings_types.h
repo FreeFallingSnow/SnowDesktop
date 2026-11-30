@@ -8,6 +8,7 @@
 #include "theme/personalization_types.h"
 
 #include <windows.h>
+#include <cstddef>
 #include <vector>
 
 enum class SystemTaskbarThemeMode
@@ -46,11 +47,31 @@ struct DockAppearanceRule
 
 struct DockSettings : DockLayoutSettings
 {
+    DockMonitorOverride lastMonitorOverride, otherMonitorOverride;
+    int monitorVisibility = kDefaultBarMonitorVisibility;
+    bool showWindowTitles = false;
+    bool windowTitlesOnlyMultiple = true;
+
+    [[nodiscard]] bool ShowsWindowTitles(std::size_t windowCount) const noexcept
+    {
+        return showWindowTitles && windowCount > (windowTitlesOnlyMultiple ? 1u : 0u);
+    }
+
+    DockMonitorLayout MonitorLayout(BarMonitorRole role) const
+    {
+        if (role == BarMonitorRole::First)
+            return {*this, hoverEffect, hoverScale, launchEffect, windowEffect};
+        const auto& value = role == BarMonitorRole::Last ? lastMonitorOverride : otherMonitorOverride;
+        return {ApplyDockMonitorOverride(*this, value), value.hoverEffect.value_or(hoverEffect),
+            value.hoverScale.value_or(hoverScale), value.launchEffect.value_or(launchEffect),
+            value.windowEffect.value_or(windowEffect)};
+    }
     bool operator==(const DockSettings&) const = default;
 
-    [[nodiscard]] bool UsesReservedSpaceBackdrop() const noexcept
+    [[nodiscard]] bool UsesReservedSpaceBackdrop(BarMonitorRole role = BarMonitorRole::First) const noexcept
     {
-        return blurReservedSpace && reserveScreenSpace && !edgeAttached && !showOnlyWhenSummoned;
+        const auto layout = MonitorLayout(role);
+        return blurReservedSpace && layout.reserveScreenSpace && !layout.edgeAttached && !layout.showOnlyWhenSummoned;
     }
 
     bool blurReservedSpace = false;
@@ -70,9 +91,14 @@ struct DockSettings : DockLayoutSettings
     // Keep the persisted names for compatibility with existing preferences.
     bool showRunningApps = true;
     bool showWindowPreviews = true;
+    bool minimizeWindowsIntoApplicationIcon = true;
     bool singleClickLaunchItems = false;
+    bool freeItemOrder = false;
     bool startMenuKeepTaskbarHidden = false;
     bool startMenuKeepTaskbarHiddenOnWinKey = false;
+    bool startIconBorder = true;
+    bool quickSearchIconBorder = true;
+    bool recycleBinIconBorder = true;
     bool followComponentAppearance = true;
     bool followComponentCornerRadius = true;
     float cornerRadius = 12.0f;

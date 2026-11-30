@@ -1,4 +1,5 @@
 #include "platform/force_restart_hotkey.h"
+#include "ui/input/touch_simulator.h"
 #include "platform/application_version.h"
 #include "dock/dock_fullscreen_applications.h"
 #include "dock/dock_fullscreen_policy.h"
@@ -587,6 +588,7 @@ snowdesktop::settings::HomeAboutStatusPatch DesktopApp::BuildHomeAboutStatus(std
     patch.packaged = snowdesktop::deployment::IsPackaged();
     patch.animationDiagnosticsEnabled =
         uiAnimationScheduler_.DiagnosticsEnabled();
+    patch.touchSimulationActive = snowdesktop::touch_simulation::Enabled();
     patch.temporaryInitializationEnabled = !initializationExperimentDirectory_.empty();
     const auto& profile = snowdesktop::debug_profile::Current();
     snowdesktop::debug_profile::Configuration configuration;
@@ -1088,7 +1090,10 @@ public:
                 app_.dockSettings_.systemTaskbarAlignment;
             const bool committedTaskbarSuppression = app_.dockSettings_.suppressSystemTaskbar;
             const bool committedTaskbarSuppressionAllMonitors = app_.dockSettings_.suppressSystemTaskbarAllMonitors;
+            const bool committedFreeItemOrder = app_.dockSettings_.freeItemOrder;
+            RefreshDockMinimizedWindowMode(snapshot.values.dock.minimizeWindowsIntoApplicationIcon);
             app_.dockSettings_ = snapshot.values.dock;
+            app_.dockSettings_.freeItemOrder = committedFreeItemOrder;
             app_.dockSettings_.systemTaskbarAutoHide = committedTaskbarAutoHide;
             app_.dockSettings_.systemTaskbarAlignment = committedTaskbarAlignment;
             app_.dockSettings_.suppressSystemTaskbar = committedTaskbarSuppression;
@@ -1149,6 +1154,18 @@ public:
         using snowdesktop::HasSettingsDomain;
         using snowdesktop::SettingsDomain;
 
+        const auto updateTouchSimulation = [&](const GeneralSettings& requested) {
+            const auto& current = app_.generalSettings_;
+            if (current.touchSimulationEnabled == requested.touchSimulationEnabled &&
+                current.touchSimulationModifiers == requested.touchSimulationModifiers &&
+                current.touchSimulationKey == requested.touchSimulationKey) return;
+            if (!snowdesktop::touch_simulation::Configure(requested.touchSimulationEnabled,
+                    requested.touchSimulationModifiers, requested.touchSimulationKey))
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input,
+                    L"Mouse-to-touch simulation could not start", DiagnosticLogLevel::Warning);
+            app_.PublishHomeAboutStatus();
+        };
+
         // Shortcut edits only need to update the in-memory mirror and the
         // relevant registration. Running the full domain pipeline here would
         // rebuild desktop layout and erase the desktop host even though no
@@ -1186,6 +1203,7 @@ public:
             snowdesktop::settings_update_rules::IsGeneralShortcutOnlyCommit(
                 app_.generalSettings_, snapshot.values.general))
         {
+            updateTouchSimulation(snapshot.values.general);
             app_.generalSettings_ = snapshot.values.general;
             snowdesktop::EmergencyRestartHotkey().Apply(app_.generalSettings_.forceRestartHotkeyEnabled,
                 app_.generalSettings_.forceRestartHotkeyModifiers, app_.generalSettings_.forceRestartHotkeyVirtualKey);
@@ -1265,11 +1283,34 @@ public:
         // Publish both domain mirrors before any layout, surface or hotkey
         // observes a desktop-style preset. Shell request rejection above must
         // still leave both mirrors untouched.
-        if (dockCommitted) app_.dockSettings_ = requestedDockSettings;
+        if (dockCommitted)
+        {
+            const bool dockOrderChanged = app_.dockSettings_.freeItemOrder != requestedDockSettings.freeItemOrder;
+            const bool windowTitlesChanged = requestedDockSettings.showWindowTitles != app_.dockSettings_.showWindowTitles ||
+                (requestedDockSettings.showWindowTitles &&
+                 requestedDockSettings.windowTitlesOnlyMultiple != app_.dockSettings_.windowTitlesOnlyMultiple);
+            if (windowTitlesChanged || (requestedDockSettings.showWindowTitles && app_.dockTaskWindowTitles_.empty()))
+                app_.dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);
+            RefreshDockMinimizedWindowMode(requestedDockSettings.minimizeWindowsIntoApplicationIcon);
+            app_.dockSettings_ = requestedDockSettings;
+            if (windowTitlesChanged)
+            {
+                app_.HideDockWindowPreview();
+                app_.InvalidateDockContainers();
+            }
+            if (dockOrderChanged)
+            {
+                app_.EndDragSession();
+                app_.ClearDockPressedState();
+                app_.NormalizeDockRecycleBinPosition();
+                app_.InvalidateDockContainers();
+            }
+        }
         if (generalCommitted)
         {
             const bool revokeAgentAccess = app_.generalSettings_.agentOperationsEnabled &&
                 !snapshot.values.general.agentOperationsEnabled;
+            updateTouchSimulation(snapshot.values.general);
             app_.generalSettings_ = snapshot.values.general;
             if (revokeAgentAccess && app_.applicationControlRuntime_)
                 app_.applicationControlRuntime_->RevokeAccess();
@@ -1340,6 +1381,9 @@ public:
             app_.ApplyFloatingDockHotkey();
             if (dockEnabledChanged)
             {
+                if (!app_.generalSettings_.dockEnabled)
+                    app_.dockWindowThumbnails_.Clear();
+                app_.dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);
                 if (app_.settingsController_)
                 {
                     auto desktop = snapshot.values.desktop;
@@ -1921,6 +1965,14 @@ private:
 
         UnregisterHotKey(probeWindow, kSettingsHotkeyProbeId);
         return { true, HotkeyTarget::None };
+    }
+
+    void RefreshDockMinimizedWindowMode(bool groupMinimizedWindows)
+    {
+        if (app_.dockSettings_.minimizeWindowsIntoApplicationIcon == groupMinimizedWindows) return;
+        app_.dockWindowThumbnails_.Clear();
+        app_.HideDockWindowPreview();
+        app_.dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);
     }
 
     DesktopApp& app_;
@@ -2595,12 +2647,10 @@ void DesktopApp::ToggleDesktopIconsVisibility(bool automatic)
 bool DesktopApp::HasRetainedElements() const
 {
     for (const auto& item : items_) if (IsRetainedLargeIcon(item)) return true;
-    if (dockSettings_.keepWhenDesktopHidden)
-    {
-        for (const auto& container : containers_)
-            if (dynamic_cast<DockContainer*>(container.get()))
-                return true;
-    }
+    for (const auto& container : containers_)
+        if (const auto* dock = dynamic_cast<const DockContainer*>(container.get());
+            dock && dock->MonitorLayout().keepWhenDesktopHidden)
+            return true;
     for (const auto& widgetData : widgets_)
         if (widgetData.keepWhenDesktopHidden &&
             !IsRectEmptyRect(widgetData.bounds))
@@ -2622,10 +2672,13 @@ bool DesktopApp::IsOpenPopupRetained() const
         return host < widgets_.size() && widgets_[host].keepWhenDesktopHidden;
     }
     if (dockFolderPopupOpen_ || popupAnchoredToDock_)
-        return dockSettings_.keepWhenDesktopHidden ||
-            (collectionPopupDockHost_ &&
-                IsPersistentDockHostEffectivelyFloating(
-                    *collectionPopupDockHost_));
+    {
+        if (collectionPopupDockHost_)
+            return DockLayoutForMonitor(collectionPopupDockHost_->monitor).keepWhenDesktopHidden ||
+                IsPersistentDockHostEffectivelyFloating(*collectionPopupDockHost_);
+        const POINT screen{popupAnchorPoint_.x + virtualLeft_, popupAnchorPoint_.y + virtualTop_};
+        return DockLayoutForMonitor(MonitorFromPoint(screen, MONITOR_DEFAULTTONEAREST)).keepWhenDesktopHidden;
+    }
     return popupWidgetIndex_ < widgets_.size() &&
         widgets_[popupWidgetIndex_].keepWhenDesktopHidden;
 }
@@ -2653,20 +2706,17 @@ bool DesktopApp::IsRetainedContainer(
                 IsRetainedLargeIcon(*icon->GetDesktopItem());
         });
     }
-    if (dynamic_cast<const DockContainer*>(container))
-        return dockSettings_.keepWhenDesktopHidden ||
-            IsDockContainerEffectivelyFloating(
-                static_cast<const DockContainer*>(container));
+    if (const auto* dock = dynamic_cast<const DockContainer*>(container))
+        return dock->MonitorLayout().keepWhenDesktopHidden || IsDockContainerEffectivelyFloating(dock);
     if (container == dockFolderPopupContainer_.get())
-        return dockSettings_.keepWhenDesktopHidden;
+        return IsOpenPopupRetained();
     const auto* widget =
         dynamic_cast<const WidgetContainer*>(container);
     const DesktopWidget* widgetData = widget
         ? widget->GetWidgetData()
         : nullptr;
     if (widgetData && popupAnchoredToDock_ &&
-        dockSettings_.keepWhenDesktopHidden &&
-        GetOpenPopupWidget() == widgetData)
+        GetOpenPopupWidget() == widgetData && IsOpenPopupRetained())
         return true;
     return widgetData && widgetData->keepWhenDesktopHidden;
 }
@@ -2685,7 +2735,7 @@ bool DesktopApp::IsPointOnRetainedElement(POINT pt) const
     if (const DockContainer* dock =
             GetDockContainerAtPoint(pt);
         dock &&
-        (dockSettings_.keepWhenDesktopHidden ||
+        (dock->MonitorLayout().keepWhenDesktopHidden ||
             IsDockContainerEffectivelyFloating(dock)))
         return true;
     for (const auto& widgetData : widgets_)

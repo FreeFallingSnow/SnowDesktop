@@ -91,6 +91,7 @@ JsonValue EncodeDockLayout(const DockLayoutSettings& settings)
     encoded.object = {
         {"position", NumberValue(static_cast<int>(settings.position))},
         {"edgeAttached", BooleanValue(settings.edgeAttached)},
+        {"edgeCentered", BooleanValue(settings.edgeCentered)},
         {"edgeDistanceScale", NumberValue(settings.edgeDistanceScale)},
         {"monitorScope", NumberValue(static_cast<int>(settings.monitorScope))},
         {"showWindowsButton", BooleanValue(settings.showWindowsButton)},
@@ -589,6 +590,8 @@ bool DecodeDockEntries(const JsonValue& root, Document& document,
                 record.type, error) ||
             !ReadRequiredString(object, "ref", path + ".ref",
                 record.reference, error) ||
+            !ReadOptionalInteger(object, "freeOrderSection", path + ".freeOrderSection",
+                record.freeOrderSection, error) ||
             !ReadBoolean(object, "keepOnDesktop",
                 path + ".keepOnDesktop", record.keepOnDesktop, error) ||
             !ReadInteger(object, "folderSortMode",
@@ -654,6 +657,7 @@ bool DecodeDockLayout(const JsonValue& root, Document& document,
         !ReadOptionalFloat(*value, "edgeDistanceScale", "dockLayout.edgeDistanceScale", edgeDistanceScale, error) ||
         !ReadOptionalFloat(*value, "mergedIconScale", "dockLayout.mergedIconScale", mergedIconScale, error) ||
         !ReadBoolean(*value, "edgeAttached", "dockLayout.edgeAttached", decoded.edgeAttached, error) ||
+        !ReadBoolean(*value, "edgeCentered", "dockLayout.edgeCentered", decoded.edgeCentered, error) ||
         !ReadBoolean(*value, "showWindowsButton", "dockLayout.showWindowsButton", decoded.showWindowsButton, error) ||
         !ReadBoolean(*value, "showQuickSearchButton", "dockLayout.showQuickSearchButton", decoded.showQuickSearchButton, error) ||
         !ReadBoolean(*value, "showFrequentItems", "dockLayout.showFrequentItems", decoded.showFrequentItems, error) ||
@@ -806,6 +810,7 @@ bool DecodeDocument(const JsonValue& root, Document& document,
             decoded.beautifyFileThumbnails, error) ||
         !ReadOptionalRootBoolean(root, "iconShadowFan", decoded.iconShadowFan, error) ||
         !ReadOptionalRootBoolean(root, "iconShadowDock", decoded.iconShadowDock, error) ||
+        !ReadOptionalRootBoolean(root, "iconShadowDockThumbnailBadge", decoded.iconShadowDockThumbnailBadge, error) ||
         !ReadOptionalRootBoolean(root, "iconShadowExposedWidget", decoded.iconShadowExposedWidget, error) ||
         !ReadOptionalRootBoolean(root, "iconShadowDesktop", decoded.iconShadowDesktop, error) ||
         !ReadOptionalRootBoolean(root, "iconShadowPopup", decoded.iconShadowPopup, error) ||
@@ -816,6 +821,8 @@ bool DecodeDocument(const JsonValue& root, Document& document,
             decoded.iconShadowFanStrength, error) ||
         !ReadOptionalInteger(root, "iconShadowDockStrength", "iconShadowDockStrength",
             decoded.iconShadowDockStrength, error) ||
+        !ReadOptionalInteger(root, "iconShadowDockThumbnailBadgeStrength", "iconShadowDockThumbnailBadgeStrength",
+            decoded.iconShadowDockThumbnailBadgeStrength, error) ||
         !ReadOptionalInteger(root, "iconShadowExposedWidgetStrength", "iconShadowExposedWidgetStrength",
             decoded.iconShadowExposedWidgetStrength, error) ||
         !ReadOptionalInteger(root, "iconShadowDesktopStrength", "iconShadowDesktopStrength",

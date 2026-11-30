@@ -312,6 +312,9 @@ bindings of documented types at compile time. Native field catalogs own
 descriptions for specialized targets. First-party components maintain English
 descriptions in the same Lua declaration as the field.
 
+Keep agent-settable product properties tied to controls available in the app.
+Keep internal native presentation flags in the layout model and rendering path.
+
 When `api.describe` advertises `settingsSearch:1`, call `settings.search` with
 an English keyword query such as `{"query":"above the first row","limit":5}`.
 Each whitespace-separated term must appear in the field path, target kind,
@@ -431,7 +434,9 @@ completed. Font changes and some environment operations report restart effects.
 Lua instance `settings.update` accepts one declared key at a time in `changes`,
 as advertised by `updateLimit:1`; it does not promise a multi-setting atomic
 transaction that the existing service cannot provide. Use the native atomic
-preset operation for declared presets. Ordinary values are natural JSON;
+preset operation for declared presets. The catalog lists presets currently
+available to the instance. A Lua preset omitted by its visibility condition
+also returns `presetNotFound` when applied. Ordinary values are natural JSON;
 integers outside JSON's exact range use `{integer:"<decimal>"}`. Whole-instance
 reset restores ordinary settings only. Secret text is never included in get or
 catalog results; secret write/clear, filesystem handles, references, searches,
@@ -456,6 +461,9 @@ folder source paths are read-only here; use the existing placement operation
 for layout changes. Native configuration applies through the shared host
 transaction and reports a persistence failure instead of successful application
 when the previous model must be restored.
+Legacy callers must omit `showTitle` and `bottomBarHover` when changing or
+resetting a `native-widget` target. Collection bottom-bar behavior comes from
+the saved layout and the native creation defaults.
 `set-search` takes `{query}`; `reorder-tabs` takes `{order:[existing-child-id,...]}`
 containing each current child exactly once; `collect-now` takes `{confirmed:true}`.
 
@@ -534,6 +542,9 @@ is independent of the Lua component `apiVersion`.
 | `api.describe` | `{}` | Protocol and method discovery |
 | `app.getState` | `{}` | Host PID, locale, desktop visibility, popup/navigation state and animation flags |
 | `desktop.getLayout` | `{}` | Desktop grid page geometry, widget instances and `layoutRevision` |
+| `desktop.inspect` | `{}` | Editable layout revision, current desktop items and collection membership, and creatable component types |
+| `desktop.previewEdits` | `{ifLayoutRevision,addWidgets?,moveWidgets?,setCollections?,moveIcons?}` | Validate all requested changes and return placements and collection capacity |
+| `desktop.applyEdits` | Same as `desktop.previewEdits` | Revalidate and apply the plan on the desktop thread, then queue layout persistence |
 | `widgets.list` | `{}` | Same layout snapshot, including widget IDs and placement |
 | `widgets.get` | `{id}` | One widget and the current layout revision |
 | `widgets.agentActions` | `{id}` | English descriptions and argument types of actions declared by the loaded Lua instance |
@@ -557,9 +568,8 @@ in effect.
 
 Layout widget `memberCount` is the length of `memberIds`, the list of child
 widget instances. Count rows with `type: "lua"` for Lua instances, including
-those belonging to a stack. Collection contents such as files and shortcuts
-have no total count in the layout response. Visible UI item rows can cover
-only a portion of a collection.
+those belonging to a stack. Use `desktop.inspect` for ordered collection
+shortcut and file keys, including members outside the visible viewport.
 
 Settings `page` values are `general`, `desktop`, `widgets`, `backup-and-data`,
 `about`, `dock`, `taskbar`, `quick-navigation`, `theme-manager`, `status-bar`,
@@ -589,6 +599,46 @@ children cannot be placed independently. Live drags and context menus reject
 UI changes with `busy`.
 Close storage popups and Quick Navigation before changing widget placement.
 
+`desktopBatchEdits:1` adds the batch workflow described in
+[Desktop editing](../../../widgets/snowdesktop-control/references/desktop-editing.md).
+Legacy callers must omit `showTitle` and `titleOnHover` from `addWidgets` and
+`setCollections` entries. The desktop inventory omits both flags.
+Use the revision returned by `desktop.inspect` for both batch methods. Preview
+and apply share the same request schema and occupancy rules. All validation is
+completed before the host replaces the layout model. The response lists
+positions, new widget IDs, and collection visibility. Layout persistence stays
+asynchronous. The existing `desktop.getLayout` and `widgets.place` contracts and
+protocol version remain compatible.
+
+`desktopNativeComponents:1` extends the same batch request with
+`setGroups`, allowing desktop collection and file groups to receive ordered
+tabs, transfer existing children, and include new children in the same
+transaction. Use `moveWidgets` to release a child to a desktop cell. A new
+folder mapping can use `folderPath` for an absolute directory selected by the
+user. Preview and apply return group references and their children, and
+`desktop.inspect` includes the active child and mapping source when present.
+
+`desktopComponentCatalog:1` adds `desktop.inspect.componentCatalog` for native
+storage types. Each entry describes the purpose, supported presentations,
+minimum expanded and compact spans, and applicable controls. Read concrete
+`native-widget` catalogs for live actions and category IDs. Batch `addWidgets`
+accepts `singleCellIconMode` on a standalone 1×1 native component,
+`showSearchBox` on searchable native component types and `showFileCategories`
+on a Desktop Files or Folder Mapping source. `desktop.inspect.widgets`
+reports the applicable presentation and visibility flags. A collection icon's
+preview reports its items behind the entrance under `hidden`.
+
+Use `settings.search` to discover the `runtime-services` desktop style and
+recommended Dock motion actions. Its catalog describes preset effects on the
+Dock, status bar, Windows taskbar and reserved space. `dock.windowEffect`
+offers the separate Dock minimize and restore transition.
+
+The data cleanup worker retains finished `Automation/Captures` and
+`Automation/Demos` outputs for 30 days and incomplete runs for 7 days after the
+most recent write. Collection is confined to recognized UUID runs with known
+output files. Full application-data backups omit Automation output. Export
+captures and demos to a separate location for long-term retention.
+
 ## Execution and lifetime
 
 Pipe I/O runs on a worker; all host operations execute on the owning UI thread.
@@ -598,8 +648,8 @@ Failure to acquire the endpoint is logged without disabling the desktop.
 
 The endpoint provides live discovery/operations plus isolated native render
 exports. Fixture data and virtual clocks belong to the private renderer; they
-do not replace the live user profile. Creating/removing live widgets, external
-application control and package publication remain outside this endpoint's
+do not replace the live user profile. Component removal, external application control and package publication remain
+outside this endpoint's
 current contract.
 
 ### Lua widget stacks

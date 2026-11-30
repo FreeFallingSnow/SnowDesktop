@@ -232,6 +232,20 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   `panel`。探测 `view.surface.panel` 后，回调可返回一棵声明式视图；返回 `nil`
   则保留即时绘制。面板中的声明式输入与 `control.textInput/textArea` 均复用宿主
   输入代理和 storage-bound 契约。
+  桌面外框可声明 `outline={path=...,fillRule?,fit?,when?}`（feature `widget.outline`）。
+  路径沿用 `draw.path` 的 `move`、`line`、`quadratic`、`cubic`、`close` 命令，每段轮廓都以 `close` 闭合。
+  最多 256 条命令，坐标和控制点均为有限的 0–1 数值。
+  默认 `fit="fill"` 将横纵轴各自缩放到组件外接矩形。`fit="contain"` 等比缩放并居中，适合圆形等需要保持比例的轮廓。
+  `fillRule="alternate"`（默认）使用奇偶填充，可用内轮廓镂空。`"winding"` 使用非零环绕，反向轮廓可以镂空。
+  可在同一个 path 里声明多个分离的轮廓。宿主材质、背景层、内容、描边、选中态、主体指针命中和作者预览使用同一填充轮廓。
+  桌面网格及移动、缩放手柄按矩形分配。`outline` 在实例加载时读取，重载时重新读取；未声明时使用现有圆角面板。
+  格式错误会阻止加载；没有可绘制填充的路径使用默认面板。
+  支持 `widget.outline.condition` 时可用 `when={setting="faceTheme",value="theme"}`。
+  当前的字符串设置值与 `value` 完全相等时使用异形外框，其余值使用默认面板。
+  设置预览与实际显示都读取当前有效值。设置键与预期值分别为最多 128 与 1024 字节的非空字符串。
+  旧宿主可使用 `system.capabilities("widget.outline")` 检查支持。将异形作为必需行为的包在 manifest 的
+  `requiredFeatures` 声明 `widget.outline`，待支持宿主发布后再上架。
+
   `dialog` 由 `widget.openDialog` 打开并收到 `context.surface="dialog"`；它复用同一套
   声明式/即时渲染、滚动、输入和 action 管线，但由宿主居中显示、绘制遮罩并隔离桌面输入。
   `popover` 由可信桌面手势调用 `widget.openPopover`，并锚定上一棵成功桌面 scene 中的
@@ -3368,6 +3382,12 @@ settings = {
 
 使用前分别探测 `settings.dependencies`（`dependsOn/enabledWhen`）和 `settings.showWhen`。
 
+Lua 声明的 `settings.presets` 也可以用相同的 `showWhen` 条件语法，能力名为
+`settings.presets.showWhen`。条件读取已声明字段的当前值。条件不满足时，设置页的预设列表和
+应用控制目录省略该预设，显式应用该预设的请求也会被拒绝。可选列表的变化不写入已存值，
+带 `default=true` 的预设仍用于初始化默认值。兼容旧宿主时，用
+`widget.hasFeature("settings.presets.showWhen")` 检测能力后再声明条件。
+
 `appSearch` 设置使用 `key` 保存用户选中的应用显示名，使用 `searchKey` 保存搜索文字；
 宿主复用应用索引并在后台完成匹配，在设置页直接显示候选项。`emptyLabel` 和
 `noResultsLabel` 必须使用组件清单中的本地化文本。该控件只负责设置交互；组件运行时仍应
@@ -3508,8 +3528,11 @@ view.text({ key = "title", text = "SnowDesktop", font = display })
 重建。尺寸增大时准备更高档位，缩小或隐藏后等待约两秒稳定期再降档或回收；同一档内的尺寸
 变化不重复解码。原始宽高比、`fit="none"` 的固有尺寸和裁剪语义保持不变，最近邻绘制保留
 原始像素采样。升级期间继续使用旧位图，结果完成后刷新引用该图片的视图。像素回收不会让
-已验证资源重新变成 `pending`，压缩快照保留到最后一个句柄释放。原始尺寸的图片配额仍在
-创建句柄时预留，不能通过小尺寸绘制或懒解码绕过。
+已验证资源重新变成 `pending`，压缩快照保留到最后一个引用实例卸载或重载。默认和懒解码
+都在创建句柄时按原图尺寸预留额度。宿主按实例分别计量，单张图片最多 64 MiB 解码像素，
+每个实例最多 128 MiB 解码像素和 128 MiB 压缩快照。同一实例引用相同内容只计一份。
+超过额度会暂停该实例，桌面显示具体原因。用户可在暂停卡片选择「始终忽略」并重新加载；
+此选择仅适用于该实例，宿主重启后仍然有效。
 
 需要懒解码时，先探测 `resource.image.lazy`，在入口加载期显式选择：
 
@@ -3542,11 +3565,11 @@ local sky = lazy and resource.image("sky", {lazy=true}) or resource.image("sky")
 从当前包版本读取图片元数据，再按绘制分辨率异步读取和解码。等待期间图片为空，
 结果就绪后宿主请求重绘。独立预览在该次绘制内完成读取和解码。菜单图标仍使用默认图片句柄。
 
-引用创建时不保留压缩图片或预留像素额度。图片解码后按当前像素尺寸占用共享额度。
-最后一个绘制面停止请求该图片约两秒后，宿主释放解码像素、缓存位图和对应额度。
-下一次绘制会重新读取磁盘。静态缓存绘制面在继续展示期间保留图片需求。
+引用创建时不保留压缩图片或预留像素额度。解码时按当前像素尺寸检查该实例的额度，
+超过额度会暂停实例。最后一个绘制面停止请求该图片约两秒后，宿主释放解码像素、
+缓存位图和对应额度。下一次绘制会重新读取磁盘。静态缓存绘制面在继续展示期间保留图片需求。
 
-`resource.status(handle)` 在尚未绘制、等待额度、读取中或回收后返回
+`resource.status(handle)` 在尚未绘制、等待解码、读取中或回收后返回
 `state="pending", resident=false`。读取或解码失败返回 `state="error"`。
 查询状态本身不会触发读取。开发目录中的素材变化应通过组件热重载重新绑定。
 同一资源名在一个组件实例内须使用同一种读取模式。两个选项都为 true 时返回 `invalidOptions`。

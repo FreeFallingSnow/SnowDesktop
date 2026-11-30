@@ -4,12 +4,88 @@
 #include "desktop/desktop_source.h"
 #include "dock/dock_drop_model.h"
 #include "dock/dock_desktop_return.h"
+#include "settings/settings_controller.h"
+#include "settings/settings_snapshot.h"
 
 // Dock insertion, collection drops and restoration to the desktop.
+
+bool DockContainer::PreviewFreeOrderForDrag(DesktopApp& app)
+{
+    auto& session = app.dragSession_;
+    if (!session.IsActive() || app.dockSettings_.freeItemOrder || !app.settingsController_ ||
+        app.dockRunningDrag_) return false;
+
+    const auto* dock = dynamic_cast<const DockContainer*>(session.TargetContainer());
+    const HitRegion region = session.TargetRegion();
+    if (!dock || (region != HitRegion::SortBefore && region != HitRegion::SortAfter && region != HitRegion::Empty) ||
+        (session.Source() != dock && !dock->HasCapacity(std::max<size_t>(1, session.Items().size()))))
+        return false;
+    if (app.dragDropController_.IsExternalDragActive() &&
+        app.dragDropController_.ExternalSummary().applicationShortcut) return false;
+
+    const POINT point = session.CurrentPoint();
+    const bool overFiles = dock->GetSectionAtPoint(point) == DockEntrySection::Files;
+    const bool belongsToFiles = dock->HasOnlyFolderDragSource();
+    if (overFiles == belongsToFiles && !dock->HasMixedFolderDragSource()) return false;
+
+    const bool hadQuickSearch = std::any_of(app.dockEntries_.begin(), app.dockEntries_.end(),
+        [](const auto& entry) { return entry.type == DockEntryType::QuickSearch; });
+    session.SetDockOrderPreview(hadQuickSearch ? DragSession::DockFreeOrderPreview::ExistingQuickSearch
+                                              : DragSession::DockFreeOrderPreview::AddedQuickSearch);
+    // Preview the same layout as the switch, while leaving its persisted
+    // value untouched until a Dock insertion actually accepts the drop.
+    app.dockSettings_.freeItemOrder = true;
+    app.ResetDockHandoffDwell();
+    app.NormalizeDockRecycleBinPosition();
+    app.RebuildContainersAndItems();
+    if (session.IsActive())
+    {
+        app.ResolveCurrentDragTargetAt(point);
+        app.ShowDragHintWindow(point, app.GetCurrentDragTargetHint(DropActionToMods(session.Action())));
+        if (app.dragDropController_.IsTransportActive()) app.PresentOleDragInteractionFrame();
+        else app.PresentPointerInteractionFrame();
+    }
+    return true;
+}
+
+void DockContainer::FinishFreeOrderForDrag(DesktopApp& app, bool dropped)
+{
+    auto& session = app.dragSession_;
+    const auto preview = session.DockOrderPreview();
+    if (preview == DragSession::DockFreeOrderPreview::None) return;
+    session.SetDockOrderPreview(DragSession::DockFreeOrderPreview::None);
+
+    if (app.settingsController_)
+    {
+        auto settings = app.settingsController_->Snapshot()->values.dock;
+        if (dropped && !settings.freeItemOrder)
+        {
+            settings.freeItemOrder = true;
+            app.settingsController_->UpdateDock(std::move(settings), snowdesktop::SettingsUpdateMode::Commit);
+        }
+        if (app.settingsController_->Snapshot()->values.dock.freeItemOrder) return;
+    }
+
+    app.dockSettings_.freeItemOrder = false;
+    if (preview == DragSession::DockFreeOrderPreview::AddedQuickSearch)
+        std::erase_if(app.dockEntries_, [](const auto& entry) { return entry.type == DockEntryType::QuickSearch; });
+    app.NormalizeDockRecycleBinPosition();
+    app.InvalidateDockContainers();
+    app.InvalidateDragStaticScene();
+}
+
+HitRegion DockContainer::ResolveFreeOrderPreviewTarget(POINT point, Slot*& slot, HitRegion region)
+{
+    if (region != HitRegion::Handoff || app_->dragSession_.DockOrderPreview() == DragSession::DockFreeOrderPreview::None)
+        return region;
+    app_->ResetDockHandoffDwell();
+    return RedirectDragToNearestInsertion(point, slot);
+}
 
 snowdesktop::dock_drop_model::Services DesktopApp::DockDropServices()
 {
     snowdesktop::dock_drop_model::Services services;
+    services.freeItemOrder = dockSettings_.freeItemOrder;
     services.normalize = ToUpperInvariant;
     services.recycle = [this](const auto& entry) { return IsRecycleBinDockEntry(entry); };
     services.folder = [this](const auto& entry) { return IsFolderDockEntry(entry); };
@@ -33,9 +109,12 @@ snowdesktop::dock_drop_model::Services DesktopApp::DockDropServices()
 
 
 DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
-    Container* origin, DockContainer* targetDock, size_t insertIndex, int mods, DWORD allowed)
+    Container* origin, DockContainer* targetDock, size_t insertIndex, int mods, DWORD allowed,
+    std::optional<DockEntrySection> section, std::optional<std::uint64_t> selectionRevision)
 {
     if (!targetDock || sourceItems.empty()) return {};
+    auto services = DockDropServices();
+    if (dockSettings_.freeItemOrder) services.dropSection = section.value_or(targetDock->GetSectionAtPoint(lastMousePoint_));
     if ((mods & (MK_CONTROL | MK_ALT)) != 0)
     {
         std::vector<Item*> files;
@@ -47,29 +126,36 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
         }
         if (files.size() != sourceItems.size())
         {
-            if (!files.empty()) return CommitDockDrop(files, origin, targetDock, insertIndex, mods, allowed);
+            if (!files.empty()) return CommitDockDrop(files, origin, targetDock, insertIndex, mods, allowed, section, selectionRevision);
             return {};
         }
     }
 
-    if (dynamic_cast<DockContainer*>(origin))
+    const bool fromDock = dynamic_cast<DockContainer*>(origin) != nullptr;
+    const bool pinFrequent = fromDock && std::all_of(sourceItems.begin(), sourceItems.end(),
+        [](const Item* item) { return dynamic_cast<const DockFrequentItem*>(item) != nullptr; });
+    if (fromDock && !pinFrequent)
     {
         if (!(allowed & DROPEFFECT_MOVE)) return {};
         std::vector<size_t> indices;
+        std::vector<DockEntry> destinations;
         for (Item* item : sourceItems)
             if (auto* dockItem = dynamic_cast<DockEntryItem*>(item))
             {
                 const size_t index = dockItem->GetEntryIndex();
-                if (index < dockEntries_.size() &&
-                    !IsRecycleBinDockEntry(dockEntries_[index]))
+                if (index < dockEntries_.size())
+                {
                     indices.push_back(index);
+                    if (selectionRevision) destinations.push_back(dockEntries_[index]);
+                }
             }
-        const auto result = snowdesktop::dock_drop_model::Reorder(dockEntries_, std::move(indices), insertIndex, DockDropServices(), true);
+        const auto result = snowdesktop::dock_drop_model::Reorder(dockEntries_, std::move(indices), insertIndex, services, true);
         if (result != snowdesktop::dock_drop_model::ReorderResult::Changed)
         {
             if (result == snowdesktop::dock_drop_model::ReorderResult::MixedSections) MessageBeep(MB_ICONWARNING);
             return {};
         }
+        SelectDockDropResults(destinations, selectionRevision);
         InvalidateDockContainers();
         return {DropAction::Move};
     }
@@ -91,6 +177,7 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
         }
         DragSourceList sourceList =
             BuildDragSourceList(sourceItems, origin);
+        sourceList.dropSelectionRevision = selectionRevision;
         const auto preview = targetDock->FilePinPreview(sourceList, insertIndex, dragSession_.CurrentPoint());
         return DropReceipt::Submitted(ExecuteDropPipeline(sourceList, preview), DropAction::Link);
     }
@@ -99,6 +186,17 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
     std::vector<DockEntry> additions;
     for (Item* source : sourceItems)
     {
+        if (pinFrequent)
+        {
+            const size_t index = static_cast<const DockFrequentItem*>(source)->GetItemIndex();
+            if (index >= items_.size() || items_[index].layoutKey.empty()) return {};
+            const auto key = ToUpperInvariant(items_[index].layoutKey);
+            if (std::none_of(dockEntries_.begin(), dockEntries_.end(), [&](const auto& entry) {
+                return entry.type == DockEntryType::DesktopItem && PathsEqualInsensitive(entry.reference, key);
+            }))
+                additions.push_back({DockEntryType::DesktopItem, key, keepSource});
+            continue;
+        }
         if (auto* icon = dynamic_cast<DesktopIcon*>(source))
         {
             DesktopItem* item = icon->GetDesktopItem();
@@ -141,13 +239,13 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
         [](const auto& entry) { return entry.keepOnDesktop; }) ? DropAction::Copy : DropAction::Move;
     if (additions.empty() || !(allowed & DropEffectFromAction(action))) return {};
 
-    auto services = DockDropServices();
     services.capacity = [targetDock](size_t count) { return targetDock->HasCapacity(count); };
     if (!snowdesktop::dock_drop_model::Pin({dockEntries_, widgets_}, additions, insertIndex, services))
     {
         MessageBeep(MB_ICONWARNING);
         return {};
     }
+    SelectDockDropResults(additions, selectionRevision);
     RefreshCollectedKeysCache();
     InvalidateDockContainers();
     InvalidateDragStaticScene();
@@ -156,14 +254,35 @@ DropReceipt DesktopApp::CommitDockDrop(const std::vector<Item*>& sourceItems,
 
 bool DesktopApp::AddMaterializedItemsToDock(
     const std::vector<std::wstring>& createdPaths,
-    size_t insertIndex, bool keepOnDesktop)
+    size_t insertIndex, bool keepOnDesktop, std::optional<DockEntrySection> section,
+    std::optional<std::uint64_t> selectionRevision)
 {
+    auto services = DockDropServices();
+    services.dropSection = section;
     if (!snowdesktop::dock_drop_model::AddMaterialized({dockEntries_, widgets_}, createdPaths,
-            insertIndex, keepOnDesktop, DockDropServices())) return false;
+            insertIndex, keepOnDesktop, services)) return false;
+    if (selectionRevision)
+    {
+        std::vector<DockEntry> destinations;
+        for (const auto& path : createdPaths)
+            destinations.push_back({DockEntryType::DesktopItem, path});
+        SelectDockDropResults(destinations, selectionRevision);
+    }
     RefreshCollectedKeysCache();
     InvalidateDockContainers();
     InvalidateDragStaticScene();
     return true;
+}
+
+void DesktopApp::SelectDockDropResults(const std::vector<DockEntry>& destinations,
+    std::optional<std::uint64_t> selectionRevision)
+{
+    if (destinations.empty() || !BeginDropResultSelection(selectionRevision)) return;
+    for (auto& entry : dockEntries_)
+        if (std::ranges::any_of(destinations, [&](const DockEntry& destination) {
+                return entry.type == destination.type && PathsEqualInsensitive(entry.reference, destination.reference);
+            }))
+            entry.selected = true;
 }
 
 bool DesktopApp::CanPinExistingDesktopPaths(const std::vector<std::wstring>& paths) const
@@ -241,7 +360,8 @@ DropReceipt DesktopApp::DropItemsIntoDockCollection(const ItemDrop& drop, DockEn
             sources.SlotPayloadKind() == snowdesktop::slot_contract::DragPayloadKind::CollectionWidget ||
             sources.hasCollectionGroupEntries))
             return DropReceipt::Submitted((allowed & DROPEFFECT_MOVE) &&
-                MoveWidgetSourcesToGroup(sourceItems, index, model.childWidgetIds.size()), DropAction::Move);
+                MoveWidgetSourcesToGroup(sourceItems, index, model.childWidgetIds.size(),
+                    sources.dropSelectionRevision), DropAction::Move);
         for (const auto& container : containers_)
             if (auto* group = dynamic_cast<WidgetContainer*>(container.get()); group && group->GetWidgetData() == &model)
                 return commit(*group);
@@ -278,7 +398,8 @@ std::vector<snowdesktop::dock_desktop_return::Landing> DesktopApp::PlanDockDeskt
 }
 
 bool DesktopApp::MoveDockItemsToDesktop(
-    const std::vector<Item*>& sourceItems, GridCell targetCell)
+    const std::vector<Item*>& sourceItems, GridCell targetCell,
+    std::optional<std::uint64_t> selectionRevision)
 {
     const auto landings = PlanDockDesktopReturn(sourceItems, std::move(targetCell));
     // Delete-key/menu returns may animate. A drag already supplies its own
@@ -289,6 +410,23 @@ bool DesktopApp::MoveDockItemsToDesktop(
                 if (auto* dock = dynamic_cast<DockContainer*>(container.get()))
                     dock->PrepareEntryRemoval(landing.entryIndex);
     if (!snowdesktop::dock_desktop_return::Apply(dockEntries_, widgets_, items_, landings, DockDesktopReturnServices())) return false;
+    if (BeginDropResultSelection(selectionRevision))
+    {
+        for (const auto& landing : landings)
+        {
+            if (!landing.accepted) continue;
+            if (landing.type == DockEntryType::DesktopItem)
+            {
+                const auto index = FindItemIndexByKey(landing.reference);
+                if (index < items_.size()) items_[index].selected = true;
+            }
+            else
+            {
+                const auto index = FindWidgetIndexById(landing.reference);
+                if (index < widgets_.size()) widgets_[index].selected = true;
+            }
+        }
+    }
     NormalizeDockRecycleBinPosition();
     LayoutItems();
     return true;
@@ -296,7 +434,8 @@ bool DesktopApp::MoveDockItemsToDesktop(
 
 void DesktopApp::RestoreDockEntriesToDesktop()
 {
-    if (dockEntries_.empty()) return;
+    const auto isSearch = [](const DockEntry& entry) { return entry.type == DockEntryType::QuickSearch; };
+    if (std::all_of(dockEntries_.begin(), dockEntries_.end(), isSearch)) return;
     const GridPage* first = GetFirstPageGridPage();
     const std::wstring preferredPage = first ? first->id : L"";
     std::unordered_set<std::wstring> usedSlots;
@@ -311,7 +450,7 @@ void DesktopApp::RestoreDockEntriesToDesktop()
     int startSlot = 0;
     for (const DockEntry& entry : dockEntries_)
     {
-        if (entry.keepOnDesktop) continue;
+        if (entry.keepOnDesktop || IsDockLayoutEntry(entry.type)) continue;
         GridSpan span{ 1, 1 };
         if (IsWidgetDockEntryType(entry.type))
         {
@@ -333,6 +472,6 @@ void DesktopApp::RestoreDockEntriesToDesktop()
             if (widgetIndex < widgets_.size()) widgets_[widgetIndex].gridCell = cell;
         }
     }
-    dockEntries_.clear();
+    std::erase_if(dockEntries_, [&](const DockEntry& entry) { return !isSearch(entry); });
     RefreshCollectedKeysCache();
 }

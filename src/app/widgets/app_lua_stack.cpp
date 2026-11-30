@@ -5,6 +5,7 @@
 #include "common/utils.h"
 #include "common/l10n.h"
 #include "ui/input/private_pointer.h"
+#include "ui/input/touch_input.h"
 #include "app/layout/grid_geometry.h"
 #include "layout/grid_occupancy.h"
 #include "layout/widget_displacement.h"
@@ -159,10 +160,14 @@ bool DesktopApp::SelectLuaStackMember(std::wstring stackId, std::wstring memberI
 
 bool DesktopApp::ScrollLuaWidgetStack(const std::wstring& stackId, int delta)
 {
+    return StepLuaWidgetStack(stackId, luaStackWheel_.Consume(stackId, delta, GetTickCount64()));
+}
+
+bool DesktopApp::StepLuaWidgetStack(const std::wstring& stackId, int step)
+{
     const std::wstring stableId(stackId);
     const size_t index = FindWidgetIndexById(stableId);
     if (index >= widgets_.size() || widgets_[index].type != DesktopWidgetType::LuaStack) return false;
-    const int step = luaStackWheel_.Consume(stableId, delta, GetTickCount64());
     if (!step) return true;
     const auto members = widgets_[index].childWidgetIds;
     if (members.empty()) return true;
@@ -170,8 +175,8 @@ bool DesktopApp::ScrollLuaWidgetStack(const std::wstring& stackId, int delta)
     const auto count = static_cast<std::int64_t>(members.size());
     const auto position = active == members.end() ? 0 : static_cast<std::int64_t>(active - members.begin());
     const size_t next = static_cast<size_t>(((position + step) % count + count) % count);
-    (void)SelectLuaStackMember(stableId, members[next]);
-    UpdateLuaStackIndicator(lastMousePoint_);
+    if (!SelectLuaStackMember(stableId, members[next])) return false;
+    UpdateLuaStackIndicator(lastMousePoint_, stableId);
     return true;
 }
 
@@ -293,13 +298,14 @@ void DesktopApp::HideLuaStackIndicator()
     // Its hover-only owner still needs a desktop paint to start fading out.
     if (shown) InvalidateLuaStackHoverVisibility(luaStackIndicator_.stackId);
     const bool pressed = !luaStackIndicator_.pressedMember.empty();
+    uiAnimationScheduler_.Cancel(luaStackIndicator_.pageFeedbackTimer);
     luaStackIndicator_ = {};
     if (pressed && snowdesktop::private_pointer::Capture() == floatingPopupHwnd_)
         snowdesktop::private_pointer::ReleasePointerCapture();
     if (shown) UpdateFloatingPopupWindowBounds();
 }
 
-void DesktopApp::UpdateLuaStackIndicator(POINT point)
+void DesktopApp::UpdateLuaStackIndicator(POINT point, std::wstring_view changedStack)
 {
     if (widgetAction_ != WidgetAction::None || dragSession_.HasContext() ||
         dragDropController_.IsTransportActive() || !customDesktopVisible_ ||
@@ -314,16 +320,29 @@ void DesktopApp::UpdateLuaStackIndicator(POINT point)
         if (!IsLuaStackIndicatorVisible()) HideLuaStackIndicator();
         return;
     }
+    if (changedStack.empty() && !snowdesktop::touch_input::CanHover() &&
+        !snowdesktop::private_pointer::Active())
+    {
+        // A touch page change owns its feedback window. A passive update
+        // cannot replace it with a stack under the resting mouse cursor.
+        if (!luaStackIndicator_.stackId.empty() &&
+            (!luaStackIndicator_.pageFeedbackTimer || !IsLuaStackIndicatorVisible()))
+            HideLuaStackIndicator();
+        return;
+    }
     // The indicator and its bridge own hover before components underneath.
     const bool indicatorHover = IsLuaStackIndicatorVisible() &&
         (PtInRect(&luaStackIndicator_.bounds, point) || PtInRect(&luaStackIndicator_.bridge, point));
     const RECT pointer{point.x, point.y, point.x + 1, point.y + 1};
     size_t target = static_cast<size_t>(-1);
-    if (!IsLuaStackIndicatorOccluded(pointer))
+    if (!changedStack.empty())
+        target = FindWidgetIndexById(std::wstring(changedStack));
+    else if (!IsLuaStackIndicatorOccluded(pointer))
         target = indicatorHover ? FindWidgetIndexById(luaStackIndicator_.stackId)
             : HitTestStandaloneWidgetIndex(point);
     if (target >= widgets_.size() || widgets_[target].type != DesktopWidgetType::LuaStack)
     {
+        if (luaStackIndicator_.pageFeedbackTimer && IsLuaStackIndicatorVisible()) return;
         if (!luaStackIndicator_.stackId.empty())
         {
             const ULONGLONG now = GetTickCount64();
@@ -370,6 +389,7 @@ void DesktopApp::UpdateLuaStackIndicator(POINT point)
     if (newTarget)
     {
         InvalidateLuaStackHoverVisibility(luaStackIndicator_.stackId);
+        uiAnimationScheduler_.Cancel(luaStackIndicator_.pageFeedbackTimer);
         luaStackIndicator_ = {};
     }
     luaStackIndicator_.stackId = stack.id;
@@ -387,6 +407,29 @@ void DesktopApp::UpdateLuaStackIndicator(POINT point)
     luaStackIndicator_.padding = padding;
     luaStackIndicator_.visibleCount = visible;
     luaStackIndicator_.first = first;
+    if (!changedStack.empty())
+    {
+        uiAnimationScheduler_.Cancel(luaStackIndicator_.pageFeedbackTimer);
+        luaStackIndicator_.pageFeedbackTimer = uiAnimationScheduler_.ScheduleOnce(
+            1500, [this](snowdesktop::UiScheduleToken timer) {
+                if (luaStackIndicator_.pageFeedbackTimer != timer) return;
+                luaStackIndicator_.pageFeedbackTimer = {};
+                const auto index = FindWidgetIndexById(luaStackIndicator_.stackId);
+                if ((snowdesktop::touch_input::CanHover() || snowdesktop::private_pointer::Active()) &&
+                    index < widgets_.size())
+                {
+                    const RECT currentFrame = GetStandaloneWidgetFrameRect(widgets_[index]);
+                    if (PtInRect(&currentFrame, lastMousePoint_) ||
+                        PtInRect(&luaStackIndicator_.bounds, lastMousePoint_) ||
+                        PtInRect(&luaStackIndicator_.bridge, lastMousePoint_))
+                    {
+                        UpdateLuaStackIndicator(lastMousePoint_);
+                        return;
+                    }
+                }
+                HideLuaStackIndicator();
+            });
+    }
     if (newTarget) InvalidateLuaStackHoverVisibility(stack.id);
     if (newTarget || !EqualRect(&oldBounds, &luaStackIndicator_.bounds)) UpdateFloatingPopupWindowBounds(true);
     else if (rowsChanged && floatingPopupHwnd_ && IsWindowVisible(floatingPopupHwnd_))
@@ -425,8 +468,14 @@ bool DesktopApp::HandleLuaStackIndicatorPointer(POINT point, bool pressed)
         luaStackIndicator_.pressedMember.clear();
         snowdesktop::private_pointer::ReleasePointerCapture();
         luaStackWheel_.Hold(luaStackIndicator_.stackId, GetTickCount64());
-        if (activate) (void)SelectLuaStackMember(luaStackIndicator_.stackId, id);
-        UpdateLuaStackIndicator(point);
+        const auto stackId = luaStackIndicator_.stackId;
+        const bool touch = !snowdesktop::private_pointer::Active() && snowdesktop::touch_input::IsCurrentTouchInput();
+        if (activate && SelectLuaStackMember(stackId, id))
+        {
+            if (touch) SelectWidgetInteractionOwner(stackId);
+            UpdateLuaStackIndicator(point, stackId);
+        }
+        else UpdateLuaStackIndicator(point);
     }
     return true;
 }

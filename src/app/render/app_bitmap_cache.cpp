@@ -645,6 +645,8 @@ void DesktopApp::RegisterIconBackdrop(ID2D1RenderTarget* target, RECT frame,
 {
     if (drawingIconAppearanceSource_ || dragPreviewCompositionPaintInProgress_ ||
         target == iconShadowRecorder_.Get()) return;
+    frame = snowdesktop::ScopedIconBackdropPlacement::MapBounds(frame,
+        snowdesktop::ScopedIconBackdropPlacement::Current(target));
     const auto& appearance = style ? *style : iconBeautifySettings_;
     if (snowdesktop::CollectionPopupIconMaterials::DrawScope::Collect(target, frame, opacity, appearance)) return;
     // Popup/quick-navigation backdrops are collected by their own animation

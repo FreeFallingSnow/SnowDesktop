@@ -1,24 +1,37 @@
 #include "app/app.h"
 #include "member_drop_layout.h"
+#include "ui/input/private_pointer.h"
+#include "ui/input/touch_input.h"
 
 DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allowed)
 {
     const int mods = keys & (MK_CONTROL | MK_SHIFT | MK_ALT);
     dragSession_.UpdateActionFromMods(mods);
-    ResolveCurrentDragTargetAt(point);
+    ResolveCurrentDragTargetAt(point, true);
+    ResolveFolderPreviewOverflowDrop(point);
     auto* target = dragSession_.TargetContainer();
     auto* slot = dragSession_.TargetSlot();
     const auto region = dragSession_.TargetRegion();
     const bool removeDockPin = !GetDockDragOutRemovalHint(point).empty();
     const bool canDrop = target && region != HitRegion::None && region != HitRegion::Blocked;
+    const bool touch = !snowdesktop::private_pointer::Active() &&
+        snowdesktop::touch_input::IsCurrentTouchInput();
+    // A commit can rebuild the containers, so carry the destination by its stable ID.
+    const auto dropWidgetId = touch && canDrop && !removeDockPin ? GetContainerWidgetId(target) : std::wstring{};
     const bool handoff = canDrop && region == HitRegion::Handoff;
-    const auto sources = dragSession_.SourceList();
+    const bool dockInsertion = canDrop && !handoff && dynamic_cast<DockContainer*>(target);
+    auto sources = dragSession_.SourceList();
+    const bool retainDropSelection = sources.entries.size() > 1 && canDrop && !removeDockPin;
     const auto items = dragSession_.Items();
+    const auto* targetIcon = handoff && target == GetDesktopGrid() ? HitTestIcon(point) : nullptr;
+    const auto* targetDesktopItem = targetIcon ? targetIcon->GetDesktopItem() : nullptr;
+    const auto* settingsSource = targetDesktopItem && !rightButtonItemDrag_ && mods == MK_CONTROL
+        ? FindLargeIconSettingsDragSource(sources, *targetDesktopItem) : nullptr;
     DropPreviewList preview;
     if (canDrop && !removeDockPin && !handoff)
         preview = GetCachedDesktopDropPreview(true, sources, target, slot, region, mods, point);
 
-    const bool submitVisualEnd = !removeDockPin && (handoff || preview.fileBacked);
+    const bool submitVisualEnd = !removeDockPin && !settingsSource && (handoff || preview.fileBacked);
     if (submitVisualEnd)
         HoldReleasingFileSources(handoff ? DropActionFromClipboardEffect(ChooseDropEffect(keys, allowed)) : preview.action);
     dragSession_.DeactivateForDrop();
@@ -32,6 +45,7 @@ DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allow
     bool layout = false;
     bool save = true;
     bool refreshPopup = false;
+    bool selectResults = false;
     if (removeDockPin && (allowed & DROPEFFECT_MOVE))
     {
         layout = RemoveDockDragOutItems(items);
@@ -42,21 +56,37 @@ DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allow
     {
         auto* item = slot ? slot->GetItem() : nullptr;
         if (!item && handoff && target == GetDesktopGrid()) item = HitTestIcon(point);
+        const bool logical = target->GetSlotSurfaceKind() == snowdesktop::slot_contract::SlotSurfaceKind::LuaLogicalSlot;
+        if (retainDropSelection && !logical && !settingsSource)
+            sources.dropSelectionRevision = selectionController_.InteractionRevision();
+        selectResults = sources.dropSelectionRevision.has_value() && !handoff;
         refreshPopup = IsOpenDockFolderPopupDropTarget(target, item) ||
             (dockFolderPopupOpen_ && sources.origin == dockFolderPopupContainer_.get());
         const ItemDrop drop{items, sources, preview, slot, region, mods, point, allowed};
-        if (handoff)
+        if (settingsSource)
         {
-            effect = CommitItemHandoff(item, drop, keys, refreshPopup);
+            const auto index = FindItemIndexByKey(targetDesktopItem->layoutKey);
+            if ((allowed & DROPEFFECT_COPY) && ApplyLargeIconSettings(*settingsSource, {index}))
+                effect = DROPEFFECT_COPY;
+            save = false; // The large-icon settings commit owns persistence.
+            refreshPopup = false;
+        }
+        else if (handoff)
+        {
+            effect = CommitItemHandoff(item, drop, keys, refreshPopup, selectResults);
             // The asynchronous file callback refreshes the popup when its contents change.
             refreshPopup = false;
         }
         else
         {
-            const bool logical = target->GetSlotSurfaceKind() == snowdesktop::slot_contract::SlotSurfaceKind::LuaLogicalSlot;
             save = !logical;
-            reload = target->NeedsShellReloadAfterDrop();
-            const bool dockReorder = dynamic_cast<DockContainer*>(target) && dynamic_cast<DockContainer*>(sources.origin);
+            // File completion refreshes the actual outputs. Rebuilding here
+            // would invalidate live slots and icons against the old directory.
+            reload = !preview.fileBacked && target->NeedsShellReloadAfterDrop();
+            const bool dockReorder = dynamic_cast<DockContainer*>(target) && dynamic_cast<DockContainer*>(sources.origin) &&
+                std::none_of(items.begin(), items.end(), [](const Item* source) {
+                    return dynamic_cast<const DockFrequentItem*>(source) != nullptr;
+                });
             const bool desktop = target == GetDesktopGrid();
             const bool handlesLayout = preview.fileBacked || (snowdesktop::member_drop_layout::OnlyReordersMembers(
                 sources, preview) && !GetOpenPopupWidget() && !IsGroupedWidget(*preview.targetWidget));
@@ -66,8 +96,14 @@ DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allow
         }
     }
 
+    if (effect && dockInsertion) DockContainer::FinishFreeOrderForDrag(*this, true);
     if (effect && save) RequestLayoutSave();
-    if (canDrop || removeDockPin) ClearSelection();
+    if (!selectResults)
+    {
+        const bool selectedDestination = effect && !dropWidgetId.empty() && SelectWidgetInteractionOwner(dropWidgetId);
+        if (!selectedDestination && (canDrop || removeDockPin) && (effect || !touch))
+            ClearSelection();
+    }
     if (dragSession_.HasContext()) EndDragSession();
     if (effect && refreshPopup && dockFolderPopupOpen_) RefreshDockFolderPopup();
     if (effect && reload)
@@ -80,11 +116,33 @@ DWORD DesktopApp::CommitInternalDragRelease(POINT point, DWORD keys, DWORD allow
         if (!removeDockPin) ApplyPageMapping();
         LayoutItems();
     }
+    if (effect && selectResults)
+    {
+        if (folderPreview_ && folderPreview_->inlineBounds)
+            (void)QueueDesktopWidgetComposition(folderPreview_->hostWidgetId);
+        if (ShouldShowFloatingPopupWindow()) InvalidateFloatingPopupWindow(false);
+    }
     InvalidateRect(hwnd_, nullptr, FALSE);
     return effect;
 }
 
-DWORD DesktopApp::CommitItemHandoff(Item* item, const ItemDrop& drop, DWORD keys, bool refreshPopup)
+DesktopWidget* DesktopApp::FindFolderDropSelectionTarget(const std::wstring& path)
+{
+    if (dockFolderPopupOpen_ && PathsEqualInsensitive(dockFolderPopupWidget_.sourceFolderPath, path))
+        return &dockFolderPopupWidget_;
+    DesktopWidget* result = nullptr;
+    for (auto& widget : widgets_)
+    {
+        if (widget.type != DesktopWidgetType::FolderMapping || widget.gridCell.pageId == kDockPageId ||
+            !PathsEqualInsensitive(widget.sourceFolderPath, path)) continue;
+        if (result) return nullptr;
+        result = &widget;
+    }
+    return result;
+}
+
+DWORD DesktopApp::CommitItemHandoff(Item* item, const ItemDrop& drop, DWORD keys,
+    bool refreshPopup, bool& selectResults)
 {
     if (!item) return DROPEFFECT_NONE;
     const auto& items = drop.items;
@@ -106,6 +164,7 @@ DWORD DesktopApp::CommitItemHandoff(Item* item, const ItemDrop& drop, DWORD keys
         }
         if (IsLogicalDockEntryType(dock->GetEntryType()))
         {
+            selectResults = sources.dropSelectionRevision.has_value();
             const auto receipt = DropItemsIntoDockCollection(drop, dock);
             if (receipt.action)
             {
@@ -135,9 +194,25 @@ DWORD DesktopApp::CommitItemHandoff(Item* item, const ItemDrop& drop, DWORD keys
         refreshFolder(succeeded);
     };
     const DWORD attributes = targetPath->empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(targetPath->c_str());
-    if (!paths.empty() && attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) &&
-        MaterializeFilesToFolder(sources, *targetPath, DropActionFromClipboardEffect(selected), finished))
-        return selected;
+    if (!paths.empty() && attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY))
+    {
+        const auto action = DropActionFromClipboardEffect(selected);
+        if (auto* view = sources.dropSelectionRevision ? FindFolderDropSelectionTarget(*targetPath) : nullptr)
+        {
+            DropPreviewList preview;
+            preview.targetKind = DropTargetKind::FolderMapping;
+            preview.targetWidget = view;
+            preview.fileBacked = true;
+            preview.action = action;
+            preview.insertIndex = view->folderEntries.size();
+            if (ExecuteFileBackedDropPlan(sources, preview))
+            {
+                selectResults = true;
+                return selected;
+            }
+        }
+        else if (MaterializeFilesToFolder(sources, *targetPath, action, finished)) return selected;
+    }
 
     ClientToScreen(hwnd_, &point);
     const POINTL screen{point.x, point.y};

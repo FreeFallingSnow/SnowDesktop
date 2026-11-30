@@ -7,7 +7,25 @@
 namespace snowdesktop::dock_collection_icon_rules
 {
 
-inline constexpr int kContentPercent = 70;
+inline constexpr float kCellRatio = .33f;
+inline constexpr float kGapRatio = .05f;
+
+struct CellGeometry
+{
+    float left, top, size;
+};
+
+constexpr CellGeometry PreciseCellRect(const RECT& iconRect, int column, int row) noexcept
+{
+    const float width = static_cast<float>(iconRect.right - iconRect.left);
+    const float height = static_cast<float>(iconRect.bottom - iconRect.top);
+    const float side = std::max(0.f, std::min(width, height));
+    const float cell = side * kCellRatio;
+    const float gap = side * kGapRatio;
+    const float group = 2.f * cell + gap;
+    return {iconRect.left + (width - group) * .5f + std::clamp(column, 0, 1) * (cell + gap),
+        iconRect.top + (height - group) * .5f + std::clamp(row, 0, 1) * (cell + gap), cell};
+}
 
 struct Layout
 {
@@ -31,25 +49,13 @@ constexpr Layout CalculateLayout(
             iconRect.bottom - iconRect.top));
     const int outerSide =
         std::min(width, height);
-    if (outerSide <= 0)
+    if (outerSide < 2)
         return result;
 
-    const int contentSide = std::max(
-        1,
-        (outerSide * kContentPercent + 50) /
-            100);
-    const int preferredGap = std::clamp(
-        (contentSide * 4 + 50) / 100,
-        2, 4);
-    result.gap = std::min(
-        preferredGap,
-        std::max(0, contentSide - 2));
-    result.cellSize = std::max(
-        1, (contentSide - result.gap) / 2);
-    // Retain thumbnail sizes as the Dock grows. Adjust only the gap's
-    // parity so two equal cells can have equal integer outer margins.
-    if (outerSide > 1 && (outerSide - result.gap) % 2 != 0)
-        result.gap += result.gap >= 3 ? -1 : 1;
+    // Round the thumbnail and gap independently. Enforcing equal integer
+    // margins at every size would make the gap fluctuate as the plate grows.
+    result.cellSize = std::max(1, static_cast<int>(outerSide * kCellRatio + .5f));
+    result.gap = static_cast<int>(outerSide * kGapRatio + .5f);
     result.groupSize =
         result.cellSize * 2 + result.gap;
     // Center the actual group once, rather than truncating both an inner

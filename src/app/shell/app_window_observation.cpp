@@ -5,6 +5,7 @@
 #include "dock/dock_appbar.h"
 #include "platform/window_observation.h"
 #include <dwmapi.h>
+#include <utility>
 
 void DesktopApp::RefreshWindowObservations()
 {
@@ -42,7 +43,7 @@ void DesktopApp::RefreshWindowObservations()
         });
     if (sceneChanged) ++monitorSceneRevision_;
     if (sceneChanged && desktop && generalSettings_.dockEnabled &&
-        dockSettings_.UsesReservedSpaceBackdrop() && dockAppBars_)
+        dockSettings_.blurReservedSpace && dockAppBars_)
     {
         const auto maximized = [](const auto& monitors, HMONITOR monitor) {
             const auto found = monitors.find(monitor);
@@ -51,8 +52,8 @@ void DesktopApp::RefreshWindowObservations()
         for (const auto& page : pages)
         {
             const auto monitor = MonitorFromRect(&page, MONITOR_DEFAULTTONULL);
-            if (!monitor || maximized(observedMonitorWindows_, monitor) ==
-                maximized(snapshot.monitors, monitor))
+            if (!monitor || !dockSettings_.UsesReservedSpaceBackdrop(BarRoleForMonitor(monitor)) ||
+                maximized(observedMonitorWindows_, monitor) == maximized(snapshot.monitors, monitor))
                 continue;
             if (auto area = dockAppBars_->ApprovedArea(monitor))
             {
@@ -121,6 +122,8 @@ void DesktopApp::RefreshWindowObservations()
     for (auto& bounds : snapshot.desktopCoverage)
         OffsetRect(&bounds, -left, -top);
     UpdateDesktopWidgetCoverage(std::move(snapshot.desktopCoverage));
+    if (snapshot.desktopOccludersKnown)
+        RefreshExposedDesktopBackdrop(desktop, std::move(snapshot.desktopOccluders));
     if (statusBar_ && fullscreenChanged) statusBar_->NotifyWindowObservations();
     if (sceneChanged && generalSettings_.dockEnabled &&
         (dockSettings_.appWindow.enabled || dockSettings_.maximizedWindow.enabled))
@@ -130,6 +133,70 @@ void DesktopApp::RefreshWindowObservations()
         ApplyPersistentDockHostAppearance();
         InvalidateDockRects();
     }
+}
+
+void DesktopApp::RefreshExposedDesktopBackdrop(HWND desktop,
+    std::unordered_map<HWND, RECT> occluders)
+{
+    if (desktop != hwnd_ || !customDesktopVisible_ || desktopStartupPresentationPending_ ||
+        !IsWindowVisible(desktop) || compositionPaintInProgress_ || compositionCommitPending_ ||
+        floatingPopupCompositionPaintInProgress_ || IsAnyPersistentDockHostPainting() ||
+        graphicsDeviceRecovery_.Pending())
+        return;
+
+    POINT clientOrigin{};
+    if (!ScreenToClient(desktop, &clientOrigin))
+        return;
+    if (desktopOcclusionWindow_ != desktop)
+    {
+        desktopOcclusionWindow_ = desktop;
+        desktopOccluders_ = std::move(occluders);
+        return;
+    }
+
+    const auto previous = std::exchange(desktopOccluders_, std::move(occluders));
+    std::vector<DesktopBackdropCompositor::BackdropExposure> exposure;
+    for (const auto& [window, oldBounds] : previous)
+    {
+        const auto current = desktopOccluders_.find(window);
+        if (current != desktopOccluders_.end() && EqualRect(&oldBounds, &current->second))
+            continue;
+        auto& changed = exposure.emplace_back(window, oldBounds, RECT{});
+        OffsetRect(&changed.previous, clientOrigin.x, clientOrigin.y);
+        if (current != desktopOccluders_.end())
+        {
+            changed.current = current->second;
+            OffsetRect(&changed.current, clientOrigin.x, clientOrigin.y);
+        }
+    }
+    if (exposure.empty())
+        return;
+
+    const auto result = desktopBackdropCompositor_.RefreshExposedSrgbBackdrop(exposure);
+    const bool failed = FAILED(result.brushError) || !result.committed;
+    if (failed && desktop == hwnd_)
+        InvalidateRect(desktop, &result.failedBounds, FALSE);
+    if ((!result.rebound && !failed) ||
+        !snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Rendering))
+        return;
+
+    const auto& sample = exposure[result.firstExposure];
+    const RECT& from = sample.previous;
+    const RECT& to = sample.current;
+    wchar_t message[768]{};
+    swprintf_s(message, L"DesktopBackdropExposure tick=%llu source=%p reason=%ls "
+        L"from=%ld,%ld,%ld,%ld to=%ld,%ld,%ld,%ld changed=%zu rebound=%zu "
+        L"render=%p parent=%p defView=%p prev=%p next=%p foreground=%p "
+        L"brushHr=0x%08X commit=%ls detail=%.128ls",
+        GetTickCount64(), sample.window, IsRectEmpty(&to) ? L"left-desktop-front" : L"moved-or-resized",
+        from.left, from.top, from.right, from.bottom, to.left, to.top, to.right, to.bottom,
+        exposure.size(), result.rebound, desktop, GetParent(desktop), desktopWindows_.defView,
+        GetWindow(desktop, GW_HWNDPREV), GetWindow(desktop, GW_HWNDNEXT), GetForegroundWindow(),
+        static_cast<unsigned>(result.brushError),
+        result.rebound == 0 ? L"none" : result.committed ? L"accepted" : L"failed",
+        result.committed ? L"" : desktopBackdropCompositor_.LastError().c_str());
+    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Rendering, message,
+        failed ? DiagnosticLogLevel::Warning : DiagnosticLogLevel::Debug);
 }
 
 std::optional<HWND> DesktopApp::ObservedFullscreenSource(HMONITOR monitor) const

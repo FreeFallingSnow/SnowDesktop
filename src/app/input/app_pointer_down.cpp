@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/input/touch_input.h"
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_rules.h"
@@ -8,7 +9,6 @@
 #include "common/utils.h"
 #include "layout/folder_sort_types.h"
 #include "layout/list_detail_rules.h"
-#include "app/dock/dock_tray_popup_state.h"
 #include "app/dock/persistent_dock_host.h"
 #include "app/dock/dock_taskbar_diagnostics.h"
 #include "navigation/quick_navigation_rules.h"
@@ -47,6 +47,10 @@ bool NextDetailsSortAscending(
 
 void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
 {
+    selectionController_.BeginInteraction();
+    pendingPlainSelectionScope_.clear();
+    const bool touchPress = !snowdesktop::private_pointer::Active() && snowdesktop::touch_input::IsCurrentTouchInput();
+    desktopCollectionOpenPressHandled_ = false;
     ClearDesktopSurfaceKeyboardFocus();
     luaPanelOutsidePressGeneration_ = 0;
     if (nativeMenuSession_)
@@ -73,30 +77,6 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
     pendingWidgetButtonClosedPopup_ = false;
     POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
     folderReadWork_.Cancel(snowdesktop::folder_preview::kResolveWorkKey);
-    if (DockTrayPopupPointerDown(pt))
-    {
-        mouseDown_ = true;
-        mouseDownPoint_ = pt;
-        mouseDownHit_ = nullptr;
-        HWND capture = handlingFloatingPopupInput_ && floatingPopupHwnd_ ? floatingPopupHwnd_ : hwnd_;
-        snowdesktop::private_pointer::SetPointerCapture(capture);
-        return;
-    }
-    // The normal collection popup's outside-click branch uses a saved widget
-    // index. Transient tray content has no saved index, but closes identically.
-    if (dockTrayPopup_ && IsCollectionPopupInteractive())
-    {
-        size_t sourceItem = static_cast<size_t>(-1);
-        if (auto* dock = GetDockContainerAtPoint(pt))
-        {
-            if (auto* frequent = dock->FrequentItemAtPoint(pt)) sourceItem = frequent->GetItemIndex();
-            else if (auto* entry = dock->EntryAtPoint(pt); entry && entry->GetEntryIndex() < dockEntries_.size() &&
-                dockEntries_[entry->GetEntryIndex()].type == DockEntryType::DesktopItem)
-                sourceItem = FindItemIndexByKey(dockEntries_[entry->GetEntryIndex()].reference);
-        }
-        if (sourceItem >= items_.size() || dockTrayPopup_->itemKey != DockItemWindowKey(items_[sourceItem]))
-            CloseCollectionPopup(false);
-    }
     if (HandleUsageGuidePointerDown(pt)) return;
     {
         snowdesktop::InteractiveLayoutSave save(this);
@@ -221,6 +201,41 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
     const bool popupOwnedByPointDock =
         collectionPopupDockHost_ == pointDockHost;
     const bool pointInDock = pointDock != nullptr;
+    if (touchPress && !IsPointOccludedByOpenPopup(pt) && !quickNavigation_->open)
+    {
+        size_t hit = widgets_.size();
+        if (!pointInDock)
+        {
+            for (size_t index = widgets_.size(); index > 0; --index)
+            {
+                const auto& widget = widgets_[index - 1];
+                if (IsGroupedWidget(widget) || IsRectEmpty(&widget.bounds) ||
+                    (desktopIconsHidden_ && !widget.keepWhenDesktopHidden)) continue;
+                const RECT visible = GetStandaloneWidgetFrameRect(widget);
+                const RECT frame = widget.showOnHoverOnly && !widget.selected
+                    ? GetDesktopWidgetHoverFrameRect(widget, visible) : visible;
+                if (PtInRect(&frame, pt))
+                {
+                    hit = index - 1;
+                    break;
+                }
+            }
+        }
+        if (hit < widgets_.size() && widgets_[hit].showOnHoverOnly && !widgets_[hit].selected &&
+            !HasSelectedFilesInWidget(hit))
+        {
+            RestoreInteractionInputFocus(true);
+            SelectWidgetOnly(hit);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            PresentDesktopPointerUpdate();
+            return;
+        }
+        const bool clearHiddenSelection = std::ranges::any_of(widgets_, [&](const auto& widget) {
+            return widget.showOnHoverOnly && widget.selected &&
+                (hit >= widgets_.size() || &widget != &widgets_[hit]);
+        });
+        if (clearHiddenSelection && ClearSelection()) InvalidateRect(hwnd_, nullptr, FALSE);
+    }
     size_t pressedDockCollectionWidgetIndex =
         static_cast<size_t>(-1);
     bool pressedOpenPopupFolderToggle = false;
@@ -346,6 +361,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
             }
             if (view->BeginCategoryTabDrag(pt))
             {
+                if (touchPress) SelectWidgetInteractionOwner(GetContainerWidgetId(view), true);
                 view->SetSearchFocused(false);
                 view->GetWidgetData()->activeCategoryId = view->CategoryIdAtPoint(pt);
                 popupScrollOffset_ = 0;
@@ -373,7 +389,10 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                     PtInRect(&popup, pt) != FALSE,
                     popupOwnedByPointDock))
         {
-            CloseCollectionPopup();
+            const RECT ownerFrame = GetStandaloneWidgetFrameRect(widgets_[popupWidgetIndex_]);
+            const bool touchingOwner = touchPress && widgets_[popupWidgetIndex_].showOnHoverOnly &&
+                widgets_[popupWidgetIndex_].selected && PtInRect(&ownerFrame, pt);
+            CloseCollectionPopup(!touchingOwner);
             collectionPopupClosedByPointerDown = true;
         }
     }
@@ -404,6 +423,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
 
     bool ctrl = (wp & MK_CONTROL) != 0;
     const bool shift = (wp & MK_SHIFT) != 0;
+    const bool alt = (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) != 0;
 
     if (IsCollectionPopupInteractive() && !inlinePreviewChromePress)
     {
@@ -555,6 +575,12 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                 const std::wstring selectionKey = L"folder:" +
                     dockFolderPopupWidget_.id + L":" +
                     ToUpperInvariant(entries[entryIndex].fullPath);
+                const auto clearPreviewFileSelection = [this] {
+                    if (const auto* component = GetFolderPreviewComponent(); component && component->selected)
+                        SelectWidgetOnly(FindWidgetIndexById(component->id));
+                    else ClearSelection();
+                };
+                bool deferCtrlToggle = false;
                 if (shift)
                 {
                     if (ctrl) ClearSelectionOutsideWidget(static_cast<size_t>(-1));
@@ -563,19 +589,22 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                 }
                 else if (ctrl)
                 {
-                    ClearSelection();
-                    entries[entryIndex].selected =
-                        !entries[entryIndex].selected;
+                    clearPreviewFileSelection();
+                    deferCtrlToggle = entries[entryIndex].selected;
+                    entries[entryIndex].selected = true;
                 }
                 else if (!entries[entryIndex].selected)
                 {
-                    ClearSelection();
+                    clearPreviewFileSelection();
                     for (auto& entry : entries)
                         entry.selected = false;
                     entries[entryIndex].selected = true;
                 }
                 else
-                    ClearSelection();
+                {
+                    clearPreviewFileSelection();
+                    if (!alt) pendingPlainSelectionScope_ = selectionScope;
+                }
                 if (!shift)
                     selectionController_.RememberAnchor(selectionScope, selectionKey);
                 popupMouseDownItem_ =
@@ -586,6 +615,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                 popupMouseDownItem_->SetBounds(itemRect);
                 mouseDownHit_ =
                     popupMouseDownItem_.get();
+                if (deferCtrlToggle) pendingCtrlToggleWidgetItem_ = mouseDownHit_;
                 clickedPopupItem = true;
                 break;
             }
@@ -690,6 +720,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                 const std::wstring selectionScope = GetPopupSelectionScope();
                 const std::wstring selectionKey =
                     L"item:" + ToUpperInvariant(items_[itemIndex].layoutKey);
+                bool deferCtrlToggle = false;
                 if (shift)
                 {
                     if (ctrl) ClearSelectionOutsideWidget(popupWidgetIndex_);
@@ -699,7 +730,8 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                 else if (ctrl)
                 {
                     ClearSelectionOutsideWidget(popupWidgetIndex_);
-                    ToggleSelection(static_cast<int>(itemIndex));
+                    deferCtrlToggle = items_[itemIndex].selected;
+                    if (!deferCtrlToggle) ToggleSelection(static_cast<int>(itemIndex));
                 }
                 else if (!items_[itemIndex].selected)
                 {
@@ -708,6 +740,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                 else
                 {
                     ClearSelectionOutsideWidget(popupWidgetIndex_);
+                    if (!alt) pendingPlainSelectionScope_ = selectionScope;
                 }
                 if (!shift)
                     selectionController_.RememberAnchor(selectionScope, selectionKey);
@@ -721,6 +754,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                 popupMouseDownItem_ = std::make_unique<DesktopIcon>(&items_[itemIndex], wc, this);
                 popupMouseDownItem_->SetBounds(itemRect);
                 mouseDownHit_ = popupMouseDownItem_.get();
+                if (deferCtrlToggle) pendingCtrlToggleWidgetItem_ = mouseDownHit_;
                 clickedPopupItem = true;
             }
             break;
@@ -746,6 +780,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
     dockPressedWindowAction_ =
         snowdesktop::dock_window_rules::DockClickAction::None;
     dockPressedTargetWindow_ = nullptr;
+    dockPressedTitleWindow_ = nullptr;
     const RECT popupGroupFrame = popupGroup ? popupGroup->GetFrameRect() : RECT{};
     if (popupGroup && !PtInRect(&popupGroupFrame, pt))
     {
@@ -757,6 +792,14 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
     {
         if (dock->ContainsInteractivePoint(pt))
         {
+            if (const HWND title = dock->WindowTitleAtPoint(pt))
+            {
+                dockPressedTitleWindow_ = title;
+                mouseDownHit_ = nullptr;
+                mouseDownWidgetIndex_ = static_cast<size_t>(-1);
+                snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
+                return;
+            }
             if (dock->IsWindowsButtonPoint(pt))
             {
                 mouseDown_ = false;
@@ -769,7 +812,8 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                 InvalidateRect(hwnd_, nullptr, FALSE);
                 return;
             }
-            if (dock->IsSearchPoint(pt))
+            if (dock->IsSearchPoint(pt) &&
+                (!dockSettings_.freeItemOrder || quickNavigationDismissedByThisPress))
             {
                 mouseDown_ = false;
                 if (IsOwnedPointerCaptureWindow(snowdesktop::private_pointer::Capture()))
@@ -785,7 +829,10 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
             }
             if (DockEntryItem* dockItem = dock->EntryAtPoint(pt))
             {
-                const bool selectionCleared = !ctrl && ClearSelection();
+                const bool keepDockGroup = dockItem->IsSelected() &&
+                    std::ranges::count(dockEntries_, true, &DockEntry::selected) > 1;
+                const bool selectionCleared = !ctrl && !keepDockGroup && ClearSelection();
+                if (keepDockGroup && !ctrl && !shift && !alt) pendingPlainSelectionScope_ = L"dock";
                 bool popupEntryOnDockHost = false;
                 dockPressedEntry_ = dockItem->GetEntryIndex();
                 // Popup toggles and single-click launches are actions, so do
@@ -813,8 +860,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                         dockEntries_[dockPressedEntry_].reference);
                     if (itemIndex < items_.size())
                     {
-                        const DockWindowVisualState state =
-                            GetDockWindowVisualState(itemIndex);
+                        const DockWindowVisualState state = GetDockWindowVisualState(itemIndex);
                         dockPressedWindowAction_ =
                             snowdesktop::dock_window_rules::
                                 ResolveDockClickAction(
@@ -860,11 +906,11 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                         hasLiveWindow
                         ? IsIconic(running->window) != FALSE
                         : running->minimized;
-                    dockPressedWindowAction_ =
-                        snowdesktop::dock_window_rules::
-                            ResolveDockClickAction(
-                                true, minimized,
-                                running->foreground);
+                    using snowdesktop::dock_window_rules::DockClickAction;
+                    dockPressedWindowAction_ = running->minimizedThumbnail
+                        ? (minimized ? DockClickAction::Restore : DockClickAction::Activate)
+                        : snowdesktop::dock_window_rules::ResolveDockClickAction(
+                            true, minimized, running->foreground);
                     if (hasLiveWindow)
                         dockPressedTargetWindow_ =
                             running->window;
@@ -882,9 +928,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                 dockPressedFrequentItem_ = frequentItem->GetItemIndex();
                 if (dockPressedFrequentItem_ < items_.size())
                 {
-                    const DockWindowVisualState state =
-                        GetDockWindowVisualState(
-                            dockPressedFrequentItem_);
+                    const DockWindowVisualState state = GetDockWindowVisualState(dockPressedFrequentItem_);
                     dockPressedWindowAction_ =
                         snowdesktop::dock_window_rules::
                             ResolveDockClickAction(
@@ -1004,7 +1048,8 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
         }
 
         // An input field owns its pointer interaction and editing focus.
-        const bool otherSelectionChanged = hostInputArea
+        const bool touch = !snowdesktop::touch_input::CanHover() && !snowdesktop::private_pointer::Active();
+        const bool otherSelectionChanged = hostInputArea && !touch
             ? ClearSelection(&ResolveLuaWidgetFrameOwner(widgets_[wi]))
             : SelectWidgetOnly(wi);
         mouseDownWidgetIndex_ = wi;
@@ -1016,6 +1061,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                 luaFrame = GetStandaloneWidgetFrameRect(widgets_[wi]);
             int localX = pt.x - luaFrame.left;
             int localY = pt.y - luaFrame.top;
+            if (touch) widgetEngine_->SetDesktopTouchHover(luaContent->id, localX, localY);
             if (!widgetEngine_->HandleHostUiPointer(
                     luaContent->id, localX, localY, 0, false))
                 widgetEngine_->InvokeMouseEvent(luaContent->id, "onMouseDown",
@@ -1074,7 +1120,11 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                 ClearSelection();
                 widget.selected = true;
             }
-            else ClearSelectionOutsideDesktop();
+            else
+            {
+                ClearSelectionOutsideDesktop();
+                if (!alt) pendingPlainSelectionScope_ = scope;
+            }
             if (!shift) selectionController_.RememberAnchor(scope, key);
             pendingWidgetButtonAction_ = wh == WidgetHit::CollectionOpenBtn &&
                 !ctrl && !shift
@@ -1104,6 +1154,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                     geometry, pt.y, pt.x, viewport.right,
                     wc->GetCellScale()))
             {
+                if (touchPress) SelectWidgetInteractionOwner(widgets_[wi].id, true);
                 widgetScrollbarDragging_ = true;
                 widgetScrollbarDragContainer_ = wc;
                 widgetScrollbarDragStartY_ = pt.y;
@@ -1229,6 +1280,16 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
 
             if (memberItem)
             {
+                if (popupGroup == wc && widgets_[wi].type == DesktopWidgetType::CollectionGroup)
+                {
+                    // The popup can rebuild the group's slots during this press.
+                    // Keep the icon binding alive until the popup press is cleared.
+                    if (auto* icon = dynamic_cast<DesktopIcon*>(memberItem))
+                    {
+                        popupMouseDownItem_ = std::make_unique<DesktopIcon>(*icon);
+                        memberItem = popupMouseDownItem_.get();
+                    }
+                }
                 const std::wstring selectionScope = GetWidgetSelectionScope(wi);
                 const std::wstring selectionKey = GetItemSelectionKey(memberItem);
                 if (shift)
@@ -1253,6 +1314,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                 else
                 {
                     ClearSelectionOutsideWidget(wi);
+                    if (!alt) pendingPlainSelectionScope_ = selectionScope;
                 }
                 if (!shift)
                     selectionController_.RememberAnchor(selectionScope, selectionKey);
@@ -1277,14 +1339,24 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
         }
         else if (wh == WidgetHit::CollectionOpenBtn)
         {
-            SelectWidgetOnly(wi);
+            const bool desktopCollection = !handlingFloatingPopupInput_ && !handlingFloatingDockInput_ &&
+                widgets_[wi].type == DesktopWidgetType::Collection && !IsGroupedWidget(widgets_[wi]) &&
+                !dragSession_.HasContext() && !dragDropController_.IsTransportActive() &&
+                widgetAction_ == WidgetAction::None && !marqueeActive_;
+            if (desktopCollection)
+                UpdateWidgetControlSelection(&widgets_[wi], [&] { SelectWidgetOnly(wi); });
+            else
+                SelectWidgetOnly(wi);
             OpenCollectionPopupAt(
                 wi, pt, L"",
                 collectionPopupClosedByPointerDown);
             mouseDown_ = false;
             mouseDownWidgetIndex_ = static_cast<size_t>(-1);
             mouseDownHit_ = nullptr;
-            InvalidateRect(hwnd_, nullptr, FALSE);
+            desktopCollectionOpenPressHandled_ =
+                desktopCollection && popupWidgetIndex_ == wi && IsCollectionPopupInteractive();
+            if (!desktopCollection)
+                InvalidateRect(hwnd_, nullptr, FALSE);
             return;
         }
         else if (wh == WidgetHit::ListToggleBtn)
@@ -1365,8 +1437,12 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                 const size_t childIndex =
                     FindWidgetIndexById(id);
                 UpdateWidgetControlSelection(&widgets_[wi], [&] {
-                    ClearSelection();
-                    if (childIndex < widgets_.size()) widgets_[childIndex].selected = true;
+                    if (touchPress) SelectWidgetOnly(wi);
+                    else
+                    {
+                        ClearSelection();
+                        if (childIndex < widgets_.size()) widgets_[childIndex].selected = true;
+                    }
                 });
                 mouseDownWidgetIndex_ = wi;
                 mouseDownHit_ =
@@ -1421,8 +1497,12 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                         const size_t childIndex =
                             FindWidgetIndexById(id);
                         UpdateWidgetControlSelection(&widgets_[wi], [&] {
-                            ClearSelection();
-                            if (childIndex < widgets_.size()) widgets_[childIndex].selected = true;
+                            if (touchPress) SelectWidgetOnly(wi);
+                            else
+                            {
+                                ClearSelection();
+                                if (childIndex < widgets_.size()) widgets_[childIndex].selected = true;
+                            }
                         });
                         mouseDownWidgetIndex_ = wi;
                         mouseDownHit_ =
@@ -1435,6 +1515,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                     }
                     else
                     {
+                        if (touchPress) SelectWidgetInteractionOwner(widgets_[wi].id, true);
                         if (auto* fileGroup =
                                 dynamic_cast<FileGroup*>(wc))
                             fileGroup->
@@ -1524,6 +1605,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
         else
         {
             ClearSelectionOutsideDesktop();
+            if (!alt) pendingPlainSelectionScope_ = selectionScope;
         }
         if (!shift)
             selectionController_.RememberAnchor(selectionScope, selectionKey);

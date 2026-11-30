@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/input/touch_simulator.h"
 #include "platform/force_restart_hotkey.h"
 #include "platform/window_support/window_support_runtime.h"
 #include "app/app.h"
@@ -54,6 +55,8 @@ DesktopApp::DesktopApp()
 
 DesktopApp::~DesktopApp()
 {
+    clipboardOcrLifetime_.reset();
+    snowdesktop::touch_simulation::Stop();
     snowdesktop::StopWinKeyStartTap();
     UnregisterScreenTimeNotifications();
     // Closed draw lists retain images and fonts. Join before releasing any
@@ -74,13 +77,13 @@ DesktopApp::~DesktopApp()
     CancelStatusBarActivation();
     dockAppBars_.reset();
     statusBar_.reset();
-    ResetDockTrayPopup();
     dockTrayService_.reset();
     // The shared service is constructed before the caches its asynchronous
     // scans use. Stop it before CRT static destruction reverses that order.
     snowdesktop::shell_extensions::SharedMenuService().Shutdown();
     if (largeIconAssets_) largeIconAssets_->Stop();
     uiAnimationScheduler_.CancelAll();
+    DestroyTouchEdgeWindows();
     widgetHoverExpansionFrameToken_ = 0;
     widgetHoverExpansion_.clear();
     floatingDockPromotionInputToken_ = 0;
@@ -346,12 +349,9 @@ void DesktopApp::ResetDesktopWindowResources()
     placeholderIconCache_.clear();
     dockFolderBitmapCache_.Retain([](const auto&) { return false; });
     ResetDesktopWidgetComposition();
-    ResetDesktopForegroundComposition();
-    dcompSurface_.Reset();
+    ResetDesktopOutputComposition();
     dcompVisual_.Reset();
     dcompTarget_.Reset();
-    compositionWidth_ = 0;
-    compositionHeight_ = 0;
     hwnd_ = nullptr;
 }
 

@@ -25,6 +25,7 @@ enum class BuiltinIcon
     FolderMapping,
     Search,
     Workshop,
+    PasteContent,
 };
 
 // Loads embedded, SVG-derived PNG art at the requested physical pixel size.

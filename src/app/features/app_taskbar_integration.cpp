@@ -5,6 +5,7 @@
 #include "shell/native_start_menu.h"
 #include "theme/taskbar_appearance.h"
 #include "dock/dock_external_minimize.h"
+#include "dock/dock_minimize_target_policy.h"
 #include "taskbar_dynamic/search_visibility_detector.h"
 #include "dock/dock_settings.h"
 #include "app/dock/dock_taskbar_diagnostics.h"
@@ -17,6 +18,9 @@
 
 void DesktopApp::PrepareDockWindowMinimize(HWND window, const wchar_t* origin, DWORD deadline)
 {
+    if (generalSettings_.dockEnabled && !dockSettings_.minimizeWindowsIntoApplicationIcon)
+        dockWindowThumbnails_.PrepareMinimize(window, hwnd_, kBackgroundShellReadyMessage);
+    if (snowdesktop::dock_minimize::UsesNativeTransition(window)) return;
     snowdesktop::performance::Scope trace("dock.transition", "minimize.taskbar");
     snowdesktop::dock_taskbar_diagnostics::Begin(window, origin);
     if ((snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::Taskbar) && snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::WindowMinimize)) && ShouldProtectAutoHideTaskbar(dockSettings_, generalSettings_.dockEnabled,
@@ -70,6 +74,7 @@ void DesktopApp::StartDockForegroundMonitor()
     addHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND);
     addHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE);
     addHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE);
+    addHook(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE);
 #ifdef EVENT_OBJECT_CLOAKED
     addHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED);
 #endif
@@ -160,6 +165,7 @@ bool DesktopApp::IsShellDesktopForegroundWindow(HWND window) const
 
 void DesktopApp::HandleDockForegroundInteractionChanged(HWND window, DWORD eventTime)
 {
+    DismissTouchPopupsOnExternalActivation(window, eventTime);
     if (window && statusBar_) statusBar_->ObserveForeground(window, eventTime);
     ClearSelectionForExternalWindow(GetForegroundWindow());
     ReconcileDesktopHoverState();

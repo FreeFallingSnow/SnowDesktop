@@ -15,6 +15,7 @@
 #include <atomic>
 #include <new>
 #include <shldisp.h>
+#include <shlobj.h>
 #include <utility>
 #include <filesystem>
 
@@ -29,6 +30,8 @@ struct ShellRemovalSources
 {
     std::vector<std::wstring> paths;
     std::vector<std::wstring> departed;
+    // UI-thread state for sources hidden after the Shell starts recycling.
+    std::unordered_set<std::wstring> hiddenAfterConfirmation;
 
     void ReadDepartures()
     {
@@ -127,9 +130,10 @@ bool DesktopApp::QueueFileDeletion(std::vector<std::wstring> paths, bool permane
 {
     if (paths.empty()) return false;
 
+    // Let the Shell apply the user's Recycle Bin confirmation setting.
     const auto flags = static_cast<FILEOP_FLAGS>(permanentDelete
         ? FOF_WANTNUKEWARNING
-        : (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | extraRecycleFlags));
+        : (FOF_ALLOWUNDO | extraRecycleFlags));
     std::vector<snowdesktop::ShellFileOperationStep> steps;
     steps.push_back({FO_DELETE, std::move(paths), {}, flags});
     return QueueShellFileOperation(std::move(steps),
@@ -195,6 +199,20 @@ bool DesktopApp::QueueShellFileOperation(
         return false;
     }
 
+    const bool hasDeletion = std::ranges::any_of(request.steps, [](const auto& step) {
+        return step.function == FO_DELETE;
+    });
+    bool deferRemoval = false;
+    if (hasDeletion)
+    {
+        SHELLSTATE shellState{};
+        SHGetSetSettings(&shellState, SSF_NOCONFIRMRECYCLE, FALSE);
+        deferRemoval = std::ranges::any_of(request.steps, [&](const auto& step) {
+            return step.function == FO_DELETE &&
+                (!(step.flags & FOF_ALLOWUNDO) ||
+                    (!(step.flags & FOF_NOCONFIRMATION) && !shellState.fNoConfirmRecycle));
+        });
+    }
     std::vector<std::wstring> removedPaths;
     std::vector<DockEntry> removalPins;
     std::shared_ptr<ShellRemovalSources> removal;
@@ -205,28 +223,55 @@ bool DesktopApp::QueueShellFileOperation(
     {
         removal = std::make_shared<ShellRemovalSources>();
         removal->paths = std::move(removedPaths);
-        for (size_t i = 0; i < dockEntries_.size(); ++i)
+        if (deferRemoval)
         {
-            const auto& entry = dockEntries_[i];
-            if (entry.type != DockEntryType::DesktopItem || IsRecycleBinDockEntry(entry)) continue;
-            const auto itemIndex = FindItemIndexByKey(entry.reference);
-            const auto& path = itemIndex < items_.size() ? items_[itemIndex].parsingName : entry.reference;
-            if (std::none_of(removal->paths.begin(), removal->paths.end(), [&](const auto& removed) {
-                    return _wcsicmp(path.c_str(), removed.c_str()) == 0;
-                })) continue;
-            removalPins.push_back(entry);
-            for (const auto& container : containers_)
-                if (auto* dock = dynamic_cast<DockContainer*>(container.get()))
-                    dock->PrepareEntryRemoval(i);
+            request.recycleStarted = [this, completionWindow, removal](const std::wstring& path) {
+                auto started = std::make_unique<ShellFileOperationUiCompletion>();
+                started->fileOperation = false;
+                started->callback = [this, removal, path](bool) {
+                    if (removal->hiddenAfterConfirmation.insert(ToUpperInvariant(path)).second)
+                        BeginFileRemovalVisibility({path});
+                };
+                snowdesktop::PostShellFileOperationCompletion(completionWindow,
+                    kShellFileOperationCompletedMessage, std::move(started), true);
+            };
+        }
+        else
+        {
+            for (size_t i = 0; i < dockEntries_.size(); ++i)
+            {
+                const auto& entry = dockEntries_[i];
+                if (entry.type != DockEntryType::DesktopItem || IsRecycleBinDockEntry(entry)) continue;
+                const auto itemIndex = FindItemIndexByKey(entry.reference);
+                const auto& path = itemIndex < items_.size() ? items_[itemIndex].parsingName : entry.reference;
+                if (std::none_of(removal->paths.begin(), removal->paths.end(), [&](const auto& removed) {
+                        return _wcsicmp(path.c_str(), removed.c_str()) == 0;
+                    })) continue;
+                removalPins.push_back(entry);
+                for (const auto& container : containers_)
+                    if (auto* dock = dynamic_cast<DockContainer*>(container.get()))
+                        dock->PrepareEntryRemoval(i);
+            }
         }
         auto callback = std::move(result->callback);
-        result->callback = [this, removal, removalPins,
+        result->callback = [this, removal, removalPins, deferRemoval, hasDeletion,
             callback = std::move(callback)](bool succeeded) {
-            FinishFileRemovalVisibility(removal->paths, removal->departed);
-            // A cancelled/failed operation must retain its original ownership.
-            // Successful user deletions/moves must not become recoverable gaps.
-            if (succeeded) RemoveDesktopKeysFromWidgets(removal->departed);
-            else
+            std::vector<std::wstring> confirmedPaths;
+            if (deferRemoval)
+            {
+                // Permanent deletes and any missed start notification still
+                // reconcile on completion using observed source departures.
+                std::vector<std::wstring> newlyDeparted;
+                for (const auto& path : removal->departed)
+                    if (removal->hiddenAfterConfirmation.insert(ToUpperInvariant(path)).second)
+                        newlyDeparted.push_back(path);
+                BeginFileRemovalVisibility(newlyDeparted);
+                confirmedPaths.assign(removal->hiddenAfterConfirmation.begin(),
+                    removal->hiddenAfterConfirmation.end());
+            }
+            FinishFileRemovalVisibility(deferRemoval ? confirmedPaths : removal->paths, removal->departed);
+            if (succeeded || hasDeletion) RemoveDesktopKeysFromWidgets(removal->departed);
+            if (!succeeded)
                 for (const auto& container : containers_)
                     if (auto* dock = dynamic_cast<DockContainer*>(container.get()))
                         for (const auto& pin : removalPins) dock->CancelEntryRemoval(pin);
@@ -257,7 +302,7 @@ bool DesktopApp::QueueShellFileOperation(
     ++shellFileOperationInFlight_;
     shellRefreshRevision_.Invalidate();
     readyShellRefresh_.reset();
-    if (removal) BeginFileRemovalVisibility(removal->paths);
+    if (removal && !deferRemoval) BeginFileRemovalVisibility(removal->paths);
     ApplyFloatingDockLayerPolicy();
     return true;
 }
@@ -346,7 +391,8 @@ bool DesktopApp::QueueAsyncShellDrop(
     DWORD allowedEffects,
     FileOperationCompletion completion,
     std::function<bool(IDataObject*)> dataObjectPreflight,
-    bool allowSynchronousClipboardSource)
+    bool allowSynchronousClipboardSource,
+    snowdesktop::ShellDropRequest::ClipboardTracking clipboardTracking)
 {
     HWND completionWindow = controlHwnd_ && IsWindow(controlHwnd_)
         ? controlHwnd_ : hwnd_;
@@ -428,6 +474,7 @@ bool DesktopApp::QueueAsyncShellDrop(
     request.screenPoint = screenPoint;
     request.allowedEffects = effects;
     request.clipboardPaste = allowSynchronousClipboardSource;
+    request.clipboardTracking = std::move(clipboardTracking);
     request.dataObjectPreflight = std::move(dataObjectPreflight);
     const bool queued = shellFileOperationWorker_.Enqueue(
         std::move(request),
@@ -599,24 +646,26 @@ bool DesktopApp::QueueFolderRead(const std::wstring& path)
     }, [this, key, path, version](auto snapshot) {
         folderReadsPending_.erase(key);
         if (folderReadVersions_[key] != version) { QueueFolderRead(path); return; }
-        const bool deferModel = dragSession_.HasContext() ||
+        const bool pointerInteraction = dragSession_.HasContext() ||
             dragDropController_.IsTransportActive() || mouseDown_;
+        const bool deferModel = pointerInteraction || shellFileOperationInFlight_ > 0;
         folderReadDelivery_.Deliver(key, version, std::move(snapshot), deferModel,
-            [this](auto& ready) {
-                // Only first-loading destination content may change mid-drag.
-                // A populated/source popup and a drop already committing keep
-                // their item pointers until the normal model fence is released.
-                if (!dockFolderPopupOpen_ || !dockFolderPopupLoading_ ||
-                    dragSession_.Source() == dockFolderPopupContainer_.get() ||
-                    !(dragSession_.IsActive() || dragDropController_.IsExternalDragActive()) ||
-                    !((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON)) & 0x8000))
+            [this, pointerInteraction](auto& ready) {
+                // First content can populate the transient popup. Keep the
+                // shared folder model and pending drop placements deferred.
+                if (!dockFolderPopupOpen_ || !dockFolderPopupLoading_)
+                    return;
+                if (pointerInteraction &&
+                    (dragSession_.Source() == dockFolderPopupContainer_.get() ||
+                     !(dragSession_.IsActive() || dragDropController_.IsExternalDragActive()) ||
+                     !((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON)) & 0x8000)))
                     return;
                 const auto folder = ready.folders.find(
                     snowdesktop::shell_refresh::FolderKey(dockFolderPopupWidget_.sourceFolderPath));
                 if (folder == ready.folders.end()) return;
                 RefreshDockFolderPopup(&folder->second);
                 POINT point{};
-                if (GetCursorPos(&point) && ScreenToClient(hwnd_, &point))
+                if (pointerInteraction && GetCursorPos(&point) && ScreenToClient(hwnd_, &point))
                     RefreshDwellDragTarget(point);
             },
             [this](auto& ready) { ApplyFolderRefresh(ready); });
@@ -780,7 +829,11 @@ void DesktopApp::RefreshShellItemsAsync()
         const size_t metadataHits = snapshot->metadata.hits;
         const size_t metadataQueries = snapshot->metadata.queries;
         shellMetadataCache_ = std::move(snapshot->metadata);
+        const bool pendingDesktopSelection = std::ranges::any_of(pendingLandingCaches_, [](const auto& cache) {
+            return cache.dropSelectionRevision && !cache.waitingForFiles && !cache.entries.empty();
+        });
         const bool contentOnly = desktopItemsReady_ && !layoutReload_.Pending() && !HasPendingDesktopNewItems() &&
+            !pendingDesktopSelection &&
             snowdesktop::shell_refresh::ApplyDesktopContentRefresh(items_, *snapshot,
                 [this](const DesktopItem& item) {
                     IconLoadTask task;

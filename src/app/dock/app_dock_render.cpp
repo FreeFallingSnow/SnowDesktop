@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "dock/dock_window_rules.h"
+#include "dock/dock_window_thumbnail.h"
 #include "diagnostics/diagnostic_log.h"
 #include "common/utils.h"
 #include "icons/shell_icon_bitmap.h"
@@ -8,8 +9,10 @@
 #include "app/lifecycle/startup_diagnostics.h"
 #include "dock_platform_helpers.h"
 #include "ui/menu/menu_fluent_glyphs.h"
+#include "ui/render/icon_backdrop_clip.h"
 #include "icons/icon_render_rules.h"
 #include "widgets/single_cell_widget_rules.h"
+#include "app/dock/persistent_dock_host.h"
 
 // Dock controls, entries and running-application rendering.
 
@@ -78,7 +81,7 @@ void DesktopApp::OnDockFolderIconLoaded(const std::wstring& iconCacheKey,
 
 bool DesktopApp::DrawDockControlBackground(
     ID2D1DeviceContext* ctx, RECT rect, int state, bool forceWhiteStyle, std::uintptr_t ownerKey,
-    HMONITOR dockMonitor)
+    HMONITOR dockMonitor, bool titleGroup, float opacity)
 {
     if (!ctx || IsRectEmptyRect(rect) || drawingIconAppearanceSource_) return false;
     const PersonalizationSettings appearance = CurrentDockAppearance(dockMonitor);
@@ -106,7 +109,7 @@ bool DesktopApp::DrawDockControlBackground(
     const int height = std::max(1, static_cast<int>(rect.bottom - rect.top));
     const float scale = static_cast<float>(std::min(width, height)) / 52.0f;
     float strokeWidth = (active ? 1.6f : 1.0f) * std::max(0.75f, scale);
-    if (!active && iconBeautifySettings_.enabled && iconBeautifySettings_.glassEnabled)
+    if (!active && iconBeautifySettings_.enabled && (iconBeautifySettings_.glassEnabled || titleGroup))
     {
         // Controls share the icon material; their former fixed 11% fill and
         // 20% outline made search/folder tiles heavier than neighboring icons.
@@ -120,12 +123,12 @@ bool DesktopApp::DrawDockControlBackground(
         strokeWidth = iconBeautifySettings_.outlineWidth * scale;
     }
     DrawBeautifiedIconPlate(ctx, rect, fill, border,
-        strokeWidth, ownerKey);
+        strokeWidth, ownerKey, titleGroup, opacity);
     return lightSurface;
 }
 
 void DesktopApp::DrawDockSelectionIndicator(
-    ID2D1DeviceContext* ctx, RECT iconRect, bool lightTheme)
+    ID2D1DeviceContext* ctx, RECT iconRect, bool lightTheme, HMONITOR monitor)
 {
     if (!ctx || IsRectEmptyRect(iconRect))
         return;
@@ -140,7 +143,7 @@ void DesktopApp::DrawDockSelectionIndicator(
     D2D1_POINT_2F tip{};
     D2D1_POINT_2F baseA{};
     D2D1_POINT_2F baseB{};
-    switch (dockSettings_.position)
+    switch (DockLayoutForMonitor(monitor).position)
     {
     case DockPosition::Top:
     {
@@ -229,8 +232,9 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
     const DesktopWidget* widgetSource, snowdesktop::WidgetPreviewScene* previewScene, HMONITOR dockMonitor)
 {
     if (!ctx) return;
+    const auto layout = DockLayoutForMonitor(dockMonitor);
     const int scaledSpacing = std::max(1, static_cast<int>(std::round(
-        kDockSpacing * ClampDockScale(dockSettings_.thicknessScale))));
+        kDockSpacing * ClampDockScale(layout.thicknessScale))));
     const int iconSize = requestedIconSize > 0 ? requestedIconSize :
         std::max(1, static_cast<int>(std::min(
             rect.right - rect.left, rect.bottom - rect.top)) - scaledSpacing);
@@ -255,7 +259,11 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
         const bool recycleBin = _wcsicmp(item.desktopIconClsid.c_str(),
             kDesktopIconClsidRecycleBin) == 0;
         auto* bitmap = GetSmallCustomIcon(destination, item.layoutKey, target.right - target.left);
-        const bool separateRecyclePlate = recycleBin && !bitmap && !drawingIconAppearanceSource_ && !ResolveIconAppearance(item.layoutKey).enabled;
+        const bool defaultRecycleIcon = recycleBin && !bitmap && !drawingIconAppearanceSource_ &&
+            !ResolveIconAppearance(item.layoutKey).enabled;
+        const bool separateRecyclePlate = defaultRecycleIcon &&
+            (entry.type != DockEntryType::DesktopItem || dockSettings_.recycleBinIconBorder ||
+                iconOverrides_.contains(ResolveIconTarget(item.layoutKey)));
         if (separateRecyclePlate)
         {
             const int shortSide = std::max(1, static_cast<int>(std::min(
@@ -289,7 +297,7 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
             else if (bitmap)
                 DrawIconBitmap(drawing, bitmap, bitmapTarget, alpha, reinterpret_cast<std::uintptr_t>(&item));
             else
-                DrawPlaceholderIcon(drawing, item.sysIconIndex, bitmapTarget, alpha, !separateRecyclePlate);
+                DrawPlaceholderIcon(drawing, item.sysIconIndex, bitmapTarget, alpha, !defaultRecycleIcon);
             if (shortcut)
                 DrawShortcutArrowOverlay(drawing, bitmapTarget, alpha);
         };
@@ -313,11 +321,11 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
             return;
         }
         const float launchOffset =
-            GetDockLaunchBounceOffset(index, iconSize);
-        const float launchScale = GetDockLaunchPulseScale(index);
+            GetDockLaunchBounceOffset(index, iconSize, dockMonitor);
+        const float launchScale = GetDockLaunchPulseScale(index, dockMonitor);
         float launchOffsetX = 0.0f;
         float launchOffsetY = 0.0f;
-        switch (dockSettings_.position)
+        switch (layout.position)
         {
         case DockPosition::Top:
             launchOffsetY = launchOffset;
@@ -354,11 +362,12 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
         }
         drawDesktopItem(ctx, items_[index], iconRect, nullptr, true);
         const auto running = dockRunningWindows_.find(DockItemWindowKey(items_[index]));
-        if (running != dockRunningWindows_.end() && dockWindowAttention_.HasAny(
+        if (running != dockRunningWindows_.end() &&
+            dockWindowAttention_.HasAny(
                 running->second.window, running->second.trackedWindows))
             DrawDockAttentionDot(ctx, iconRect);
         if (state == 2)
-            DrawDockSelectionIndicator(ctx, iconRect, lt);
+            DrawDockSelectionIndicator(ctx, iconRect, lt, dockMonitor);
         if (launchTransformApplied)
             ctx->SetTransform(previousTransform);
 
@@ -367,12 +376,12 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
         {
             const bool minimized = windowState == DockWindowVisualState::Minimized;
             const bool foreground = windowState == DockWindowVisualState::Foreground;
-            const bool verticalDock = dockSettings_.position == DockPosition::Left ||
-                dockSettings_.position == DockPosition::Right;
+            const bool verticalDock = layout.position == DockPosition::Left ||
+                layout.position == DockPosition::Right;
             const float dotRadius = std::max(1.7f, iconSize * 0.038f);
             const float indicatorGap = std::max(3.0f, iconSize * 0.06f);
             D2D1_POINT_2F center{};
-            switch (dockSettings_.position)
+            switch (layout.position)
             {
             case DockPosition::Top:
                 center = D2D1::Point2F((rect.left + rect.right) * 0.5f,
@@ -448,7 +457,7 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
             drawDockIcon(iconRect, [&](auto* drawing) {
                 DrawIconBitmap(drawing, custom, iconRect, 1.f, reinterpret_cast<std::uintptr_t>(&widget));
             });
-            if (state == 2) DrawDockSelectionIndicator(ctx, iconRect, lt);
+            if (state == 2) DrawDockSelectionIndicator(ctx, iconRect, lt, dockMonitor);
             return;
         }
         if (previewScene)
@@ -501,7 +510,7 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
         drawDockIcon(iconRect, drawFolderIcon);
         if (state == 2)
             DrawDockSelectionIndicator(
-                ctx, iconRect, lt);
+                ctx, iconRect, lt, dockMonitor);
         return;
     }
     auto* custom = widget.dockIconAssetId.empty() ? nullptr : GetDockCustomIcon(ctx, widget.dockIconAssetId, iconSize, L"widget:" + widget.id);
@@ -550,6 +559,8 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
                     if (previewItems.size() == 4) break;
                 }
             else appendPreview(widget);
+            D2D1_MATRIX_3X2_F transform{};
+            drawing->GetTransform(&transform);
             for (size_t i = 0; i < previewItems.size(); ++i)
             {
                 const auto& preview = previewItems[i];
@@ -561,6 +572,17 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
                         CellRect(
                             collectionLayout,
                             col, row);
+                if (IsRectEmpty(&cell)) continue;
+                const auto precise = snowdesktop::dock_collection_icon_rules::PreciseCellRect(iconRect, col, row);
+                // Keep the integer source near its device position for the
+                // icon and backdrop APIs, then place the art at the exact
+                // shared scale of the four-tile layout.
+                const float cellScale = precise.size / (cell.right - cell.left);
+                const auto placement = D2D1::Matrix3x2F::Scale(cellScale, cellScale,
+                    D2D1::Point2F(static_cast<float>(cell.left), static_cast<float>(cell.top))) *
+                    D2D1::Matrix3x2F::Translation(precise.left - cell.left, precise.top - cell.top);
+                const snowdesktop::ScopedIconBackdropPlacement glassPlacement(drawing, placement);
+                drawing->SetTransform(placement * transform);
                 if (item)
                     drawDesktopItem(drawing, *item, cell, preview.owner, false);
                 else if (auto previewIcon = preview.folder ? GetSmallCustomIcon(drawing, preview.folder->fullPath, cell.right - cell.left) : nullptr)
@@ -575,22 +597,24 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
                 else if (initialShellReadPending_)
                     DrawPlaceholderIcon(drawing, -1, cell, 1.0f);
             }
+            drawing->SetTransform(transform);
         }
         if (IsGroupDockEntryType(entry.type) && !custom && !drawingIconAppearanceSource_) DrawDockGroupBadge(drawing, iconRect);
     };
     drawDockIcon(iconRect, drawCollectionIcon);
     if (state == 2)
-        DrawDockSelectionIndicator(ctx, iconRect, lt);
+        DrawDockSelectionIndicator(ctx, iconRect, lt, dockMonitor);
 }
 
 void DesktopApp::DrawDockRunningApp(ID2D1DeviceContext* ctx,
     const DockRunningAppInfo& app, RECT rect, int state, int requestedIconSize, HMONITOR dockMonitor)
 {
     if (!ctx) return;
+    const auto layout = DockLayoutForMonitor(dockMonitor);
     const float presence = app.presence.Amount();
     if (presence <= 0.0f) return;
     const int scaledSpacing = std::max(1, static_cast<int>(std::round(
-        kDockSpacing * ClampDockScale(dockSettings_.thicknessScale))));
+        kDockSpacing * ClampDockScale(layout.thicknessScale))));
     const int baseIconSize = requestedIconSize > 0 ? requestedIconSize :
         std::max(1, static_cast<int>(std::min(
             rect.right - rect.left, rect.bottom - rect.top)) - scaledSpacing);
@@ -601,7 +625,86 @@ void DesktopApp::DrawDockRunningApp(ID2D1DeviceContext* ctx,
         rect.left + (rect.right - rect.left + iconSize) / 2,
         rect.top + (rect.bottom - rect.top + iconSize) / 2
     };
-    const bool lt = (CurrentDockAppearance(dockMonitor).contentTheme == 1);
+    const bool darkText = CurrentDockAppearance(dockMonitor).contentTheme == 1;
+    const bool verticalDock = layout.position == DockPosition::Left ||
+        layout.position == DockPosition::Right;
+    if (app.minimizedThumbnail)
+    {
+        const float edge = static_cast<float>(iconSize);
+        const auto frame = snowdesktop::dock_window_thumbnail::CardFrame(rect, iconSize, verticalDock);
+        ComPtr<ID2D1SolidColorBrush> fill;
+        const bool haveBrush = SUCCEEDED(ctx->CreateSolidColorBrush(D2D1::ColorF(0, 0.f), &fill));
+        std::optional<D2D1_RECT_F> liveImage;
+        if (auto* host = renderingPersistentDockHost_; host &&
+            host->collectingPanelIcons && host->drawLiveThumbnails && dcompDevice_ &&
+            haveBrush && presence >= 1.0f && !app.thumbnailMotion && app.minimizedThumbnail->HasLiveDwmFrame())
+        {
+            liveImage = host->liveThumbnails.Place(host->hwnd, *dcompDevice_.Get(),
+                app.minimizedThumbnail->Source(), frame, {host->sourceRect.left, host->sourceRect.top});
+        }
+        auto* thumbnail = liveImage ? nullptr : app.minimizedThumbnail->Bitmap(*ctx);
+        // The slot grows beneath the moving window. Until we have a real
+        // image, show the moving window on its own, without an empty face.
+        if (!thumbnail && app.thumbnailMotion) return;
+        const float imageOpacity = app.thumbnailMotion ? 1.0f : presence;
+        const float width = frame.right - frame.left;
+        const float height = frame.bottom - frame.top;
+
+        const float placeholder = darkText ? 0.88f : 0.20f;
+        const auto backdrop = thumbnail || liveImage
+            ? D2D1::ColorF(darkText ? D2D1::ColorF::White : D2D1::ColorF::Black, 0.24f * presence)
+            : D2D1::ColorF(placeholder, placeholder, placeholder, 0.84f * presence);
+        if (haveBrush)
+        {
+            const float radius = edge * 0.07f;
+            fill->SetColor(backdrop);
+            ctx->FillRoundedRectangle(D2D1::RoundedRect(frame, radius, radius), fill.Get());
+        }
+        if (liveImage)
+        {
+            // The DWM visual is below this surface. Clear its fitted rectangle
+            // before drawing the badge, which stays in the precomposed scene.
+            fill->SetColor(D2D1::ColorF(0, 0.f));
+            const auto blend = ctx->GetPrimitiveBlend();
+            ctx->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+            ctx->FillRectangle(*liveImage, fill.Get());
+            ctx->SetPrimitiveBlend(blend);
+        }
+        else if (thumbnail)
+        {
+            const auto source = thumbnail->GetSize();
+            const float scale = std::min(width / source.width, height / source.height);
+            const float xMargin = (width - source.width * scale) * 0.5f;
+            const float yMargin = (height - source.height * scale) * 0.5f;
+            const auto image = D2D1::RectF(frame.left + xMargin, frame.top + yMargin,
+                frame.right - xMargin, frame.bottom - yMargin);
+            ctx->DrawBitmap(thumbnail, &image, imageOpacity, D2D1_INTERPOLATION_MODE_LINEAR, nullptr, nullptr);
+        }
+        else if (fill)
+        {
+            const float detail = darkText ? 0.47f : 0.68f;
+            fill->SetColor(D2D1::ColorF(detail, detail, detail, 0.7f * imageOpacity));
+            ctx->DrawLine(D2D1::Point2F(frame.left + width * 0.16f, frame.top + height * 0.22f),
+                D2D1::Point2F(frame.left + width * 0.84f, frame.top + height * 0.22f), fill.Get());
+        }
+        const long badgeSize = std::max(1L, std::lround(edge * 0.40f));
+        const long badgeRight = std::min(verticalDock ? iconRect.right : rect.right,
+            std::lround(frame.right) + badgeSize / 5);
+        const long badgeBottom = std::min(iconRect.bottom, std::lround(frame.bottom) + badgeSize / 5);
+        const RECT badge{badgeRight - badgeSize, badgeBottom - badgeSize, badgeRight, badgeBottom};
+        auto* appIcon = GetOrCreateD2DBitmap(app.iconBitmap);
+        const auto drawBadge = [&](ID2D1DeviceContext* drawing) {
+            if (appIcon)
+                DrawIconBitmap(drawing, appIcon, badge, presence, reinterpret_cast<std::uintptr_t>(&app));
+            else
+                DrawPlaceholderIcon(drawing, -1, badge, presence, true);
+        };
+        DrawIconShadow(ctx, badge, GetItemLayoutScale(badge),
+            iconShadows_.DockThumbnailBadgeStrength(), 0, drawBadge, {appIcon, presence});
+        drawBadge(ctx);
+        return;
+    }
+
     const bool useDemoIdentity = generalSettings_.demoModeEnabled && demoIdentityAssetsAvailable_;
     auto* bitmap = useDemoIdentity ? nullptr : GetOrCreateD2DBitmap(app.iconBitmap);
     const auto drawIcon = [&](ID2D1DeviceContext* drawing) {
@@ -624,16 +727,14 @@ void DesktopApp::DrawDockRunningApp(ID2D1DeviceContext* ctx,
         DrawDockAttentionDot(ctx, iconRect, presence);
     if (state == 2)
     {
-        DrawDockSelectionIndicator(ctx, iconRect, lt);
+        DrawDockSelectionIndicator(ctx, iconRect, darkText, dockMonitor);
         return;
     }
 
-    const bool verticalDock = dockSettings_.position == DockPosition::Left ||
-        dockSettings_.position == DockPosition::Right;
     const float dotRadius = std::max(1.7f, iconSize * 0.038f);
     const float indicatorGap = std::max(3.0f, iconSize * 0.06f);
     D2D1_POINT_2F center{};
-    switch (dockSettings_.position)
+    switch (layout.position)
     {
     case DockPosition::Top:
         center = D2D1::Point2F((rect.left + rect.right) * 0.5f,
@@ -658,7 +759,7 @@ void DesktopApp::DrawDockRunningApp(ID2D1DeviceContext* ctx,
     const auto indicator =
         snowdesktop::dock_window_rules::
             ResolveDockRunningIndicatorColor(
-                lt, app.foreground, app.minimized);
+                darkText, app.foreground, app.minimized);
     const D2D1_COLOR_F color =
         D2D1::ColorF(
             indicator.red,

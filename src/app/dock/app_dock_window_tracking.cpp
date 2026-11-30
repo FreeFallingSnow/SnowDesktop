@@ -1,5 +1,7 @@
 #include "app/app.h"
 #include "dock/dock_window_rules.h"
+#include "dock/dock_minimize_target_policy.h"
+#include "dock/dock_window_thumbnail.h"
 #include "dock/dock_window_preview.h"
 #include "dock/dock_window_transition.h"
 #include "platform/runtime_module_policy.h"
@@ -12,6 +14,7 @@
 #include "dock/dock_window_order.h"
 #include "dock/dock_window_source_cloak.h"
 #include "dock_platform_helpers.h"
+#include "dock_document_proxies.h"
 #include "dock_taskbar_diagnostics.h"
 #include "app/shell/initial_icon_bitmap.h"
 #include "drag_drop/drag_input_rules.h"
@@ -445,6 +448,8 @@ void DesktopApp::HandleDockShellHook(WPARAM event, HWND window)
     // ordinary discovery pass so an already visible task is reclassified too.
     if (event == HSHELL_WINDOWCREATED || event == HSHELL_WINDOWDESTROYED)
         dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);
+    if (event == HSHELL_WINDOWDESTROYED)
+        RetireDockWindowTitle(window);
 
     if (event == HSHELL_FLASH)
     {
@@ -520,10 +525,65 @@ void DesktopApp::RefreshDockForegroundState()
         InvalidateDockRects();
 }
 
+void DesktopApp::RefreshDockTaskThumbnails()
+{
+    if (exitRequested_ || !generalSettings_.dockEnabled || dockSettings_.minimizeWindowsIntoApplicationIcon) return;
+    if (dockWindowThumbnails_.Refresh(ResolveDockSemanticForegroundWindow(), hwnd_, kBackgroundShellReadyMessage))
+        dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);
+    if (!dockRunningAnimationFrameToken_ && dockWindowTransition_ &&
+        dockWindowTransition_->GetThumbnailMotion(snowdesktop::UiAnimationScheduler::MonotonicMilliseconds()))
+        EnsureUiAnimationFrame();
+}
+
+void DesktopApp::UpdateDockWindowTitleGeometry()
+{
+    InvalidateDockContainers();
+    InvalidateDragStaticScene(false);
+    UpdateFloatingDockWindowBounds(false);
+    InvalidateDockRects();
+}
+
+void DesktopApp::RetireDockWindowTitle(HWND window)
+{
+    if (!dockSettings_.showWindowTitles || !dockTaskWindowTitles_.erase(window)) return;
+    for (auto& [key, state] : dockRunningWindows_)
+    {
+        std::erase(state.trackedWindows, window);
+        std::erase(state.documentWindows, window);
+    }
+    for (auto& state : dockUnpinnedRunningApps_)
+    {
+        std::erase(state.trackedWindows, window);
+        std::erase(state.documentWindows, window);
+    }
+    UpdateDockWindowTitleGeometry();
+}
+
 void DesktopApp::HandleDockWindowListChanged(HWND window, DWORD event)
 {
     snowdesktop::performance::Scope performanceScope("dock", "running.notification");
     if (!window) return;
+    if (event == EVENT_OBJECT_NAMECHANGE)
+    {
+        if (!dockSettings_.showWindowTitles) return;
+        const auto found = dockTaskWindowTitles_.find(window);
+        if (found == dockTaskWindowTitles_.end())
+        {
+            if (IsDockTaskbarDocumentProxyCandidate(window))
+                dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        const int length = std::clamp(GetWindowTextLengthW(window), 0, 4096);
+        if (length <= 0) { dockRunningWindowsRefreshTick_ = 0; return; }
+        std::wstring updated(static_cast<size_t>(length) + 1, L'\0');
+        updated.resize(static_cast<size_t>(GetWindowTextW(window, updated.data(), length + 1)));
+        if (!updated.empty() && updated != found->second)
+        {
+            found->second = std::move(updated);
+            UpdateDockWindowTitleGeometry();
+        }
+        return;
+    }
     // A create notification begins a new HWND lifetime, including a recycled
     // handle whose previous window had an accepted close request.
     if (event == EVENT_OBJECT_CREATE) dockPendingCloseWindows_.erase(window);
@@ -532,11 +592,18 @@ void DesktopApp::HandleDockWindowListChanged(HWND window, DWORD event)
     // must not repeat global discovery before the remaining cards get input.
     const bool closePending = dockPendingCloseWindows_.contains(window);
     const bool windowRemoved = event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY;
+    if (event == EVENT_OBJECT_DESTROY ||
+        (event == EVENT_OBJECT_HIDE && !IsWindowVisible(window) && !IsIconic(window)))
+    {
+        if (dockTaskWindowTitles_.contains(window))
+            dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);
+        RetireDockWindowTitle(window);
+    }
     // Fallback for programmatic minimization and applications which have not
     // yet acquired a synchronous CBT hook. Existing requests are deduplicated.
     if (event == EVENT_SYSTEM_MINIMIZESTART && IsDockTaskWindow(window) &&
         (snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::Taskbar) && snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::WindowMinimize)) && ShouldProtectAutoHideTaskbar(dockSettings_, generalSettings_.dockEnabled,
-            IsSystemTaskbarAutoHideEnabled()))
+            IsSystemTaskbarAutoHideEnabled()) && !snowdesktop::dock_minimize::UsesNativeTransition(window))
     {
         snowdesktop::dock_taskbar_diagnostics::Begin(window, L"system-minimize");
         RefreshSystemTaskbarAppearance(false);
@@ -584,6 +651,11 @@ void DesktopApp::HandleDockWindowListChanged(HWND window, DWORD event)
         event == EVENT_SYSTEM_MINIMIZESTART || event == EVENT_SYSTEM_MINIMIZEEND;
     if (tracked && stateOnly)
     {
+        if (!dockSettings_.minimizeWindowsIntoApplicationIcon && event != EVENT_SYSTEM_FOREGROUND)
+        {
+            dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);
+            EnsureUiAnimationFrame();
+        }
         return;
     }
     if (!tracked && !IsDockTaskWindow(window)) return;
@@ -707,7 +779,7 @@ void DesktopApp::RefreshDockRunningWindows(
     const auto visualBounds = [this](DockContainer& dock) {
         const RECT content = dock.GetAnimationVisualBounds();
         RECT bounds = snowdesktop::floating_dock_rules::ExpandHostForTitleLayer(
-            content, dockSettings_.position);
+            content, dock.Position());
         // A constrained reserved area can be thinner than its actual icons.
         // Include their paint and the largest running/selection indicator,
         // while excluding scroll slots far outside the displayed Dock.
@@ -766,6 +838,8 @@ void DesktopApp::RefreshDockRunningWindows(
         bool foreground = false;
         int score = -1;
         std::vector<HWND> trackedWindows;
+        bool thumbnail = false;
+        std::vector<HWND> documentWindows;
     };
 
     std::unordered_set<size_t> itemIndices;
@@ -810,6 +884,7 @@ void DesktopApp::RefreshDockRunningWindows(
         ? GetAncestor(preferredWindow, GA_ROOT) : nullptr;
     const HWND actualForeground =
         ResolveDockSemanticForegroundWindow();
+    const bool separateMinimizedWindows = !dockSettings_.minimizeWindowsIntoApplicationIcon;
     const HWND scoringForeground = preferredRoot ? preferredRoot : actualForeground;
     struct EnumContext
     {
@@ -829,6 +904,10 @@ void DesktopApp::RefreshDockRunningWindows(
         bool fixedIdentityPending = false;
         bool hasApplicationPins = false;
         std::unordered_map<DWORD, std::wstring> processAppIds;
+        bool separateMinimizedWindows = false;
+        std::vector<snowdesktop::dock_window_thumbnail::ThumbnailCache::TrackedWindow> thumbnailSources;
+        std::unordered_map<HWND, std::wstring> titles;
+        snowdesktop::dock_document_proxies::Cohorts documentProxies;
     };
     DockProcessParentMap processParents;
     if (useBackgroundSnapshot && preparedProcessSnapshot)
@@ -840,16 +919,19 @@ void DesktopApp::RefreshDockRunningWindows(
         &dockPendingCloseWindows_, &processParents };
     context.fixedIdentityPending = fixedIdentityPending;
     context.hasApplicationPins = hasApplicationPins;
+    context.separateMinimizedWindows = separateMinimizedWindows;
 
     if (generalSettings_.dockEnabled)
     {
         EnumWindows([](HWND window, LPARAM parameter) -> BOOL {
             auto* context = reinterpret_cast<EnumContext*>(parameter);
             snowdesktop::dock_source_cloak::RecoverStale(window);
-            if (!IsDockTaskWindow(window) ||
-                (context->pendingCloseWindows &&
-                 context->pendingCloseWindows->contains(window)))
+            if (context->pendingCloseWindows && context->pendingCloseWindows->contains(window))
                 return TRUE;
+            const bool taskWindow = IsDockTaskWindow(window);
+            const bool documentProxy = !taskWindow && context->owner->dockSettings_.showWindowTitles &&
+                snowdesktop::dock_document_proxies::IsUncloakedProxy(window);
+            if (!taskWindow && !documentProxy) return TRUE;
 
             DWORD processId = 0;
             const DWORD threadId = GetWindowThreadProcessId(window, &processId);
@@ -866,8 +948,13 @@ void DesktopApp::RefreshDockRunningWindows(
             {
                 return TRUE;
             }
-            auto [pathIt, inserted] = context->processPaths.try_emplace(processId);
             snowdesktop::dock_window_order::Current().Observe(window);
+            if (documentProxy)
+            {
+                context->documentProxies.Add(window, processId, snowdesktop::dock_document_proxies::ReadCaption(window));
+                return TRUE;
+            }
+            auto [pathIt, inserted] = context->processPaths.try_emplace(processId);
             if (inserted)
                 pathIt->second = QueryDockWindowExecutablePath(window);
             auto [ancestorIt, ancestorsInserted] =
@@ -894,8 +981,9 @@ void DesktopApp::RefreshDockRunningWindows(
 
             int score = DockWindowsShareActivationGroup(
                 window, context->scoringForeground) ? 1000 : 0;
+            const bool minimized = IsIconic(window) != FALSE;
             score += 100;
-            if (!IsIconic(window)) score += 20;
+            if (!minimized) score += 20;
             if (!GetWindow(window, GW_OWNER)) score += 10;
 
             for (DockWindowTarget& target : *context->targets)
@@ -915,72 +1003,81 @@ void DesktopApp::RefreshDockRunningWindows(
                 target.trackedWindows.push_back(window);
                 if (score <= target.score)
                     continue;
-                target.best = { window, IsIconic(window) != FALSE, true,
+                target.best = { window, minimized, true,
                     DockWindowsShareActivationGroup(window, context->actualForeground) };
                 target.score = score;
             }
 
-            bool fixed = false;
-            for (const DockAppIdentity& identity : *context->fixedIdentities)
-            {
-                fixed = snowdesktop::
-                    dock_app_identity_rules::
-                        MatchesRunningApp(
-                            identity.kind,
-                            identity.executablePath,
-                            identity.appUserModelId,
-                            identity.steamInstallDirectory,
-                            pathIt->second,
-                            appUserModelId,
-                            ancestorIt->second, identity.validatedPayloadPaths);
-                if (fixed) break;
-            }
-            if (fixed) return TRUE;
-
-            // The first running presentation must not wait for a Shell query.
-            // Executable identity is usable now; refine its ID/artwork later
-            // without restarting the same window's entrance animation.
-            const std::wstring identityKey = snowdesktop::dock_app_identity_rules::RunningWindowIdentity(
-                pathIt->second, appUserModelId, reinterpret_cast<UINT_PTR>(window), processId, threadId);
-            if (identityKey.empty()) return TRUE;
-            wchar_t titleBuffer[512]{};
-            GetWindowTextW(window, titleBuffer, static_cast<int>(std::size(titleBuffer)));
-            std::wstring title = titleBuffer;
+            const snowdesktop::dock_window_thumbnail::WindowIdentity source{window, processId, threadId};
+            if (context->separateMinimizedWindows) context->thumbnailSources.push_back({source, minimized});
+            const bool showThumbnail = context->separateMinimizedWindows && minimized;
+            const bool pinned = std::ranges::any_of(*context->fixedIdentities, [&](const auto& identity) {
+                return snowdesktop::dock_app_identity_rules::MatchesRunningApp(
+                    identity.kind, identity.executablePath, identity.appUserModelId,
+                    identity.steamInstallDirectory, pathIt->second, appUserModelId,
+                    ancestorIt->second, identity.validatedPayloadPaths);
+            });
+            if (pinned && !showThumbnail && !context->owner->dockSettings_.showWindowTitles) return TRUE;
+            const int maximumTitle = context->owner->dockSettings_.showWindowTitles
+                ? std::clamp(GetWindowTextLengthW(window), 511, 4096) : 511;
+            std::wstring title(static_cast<size_t>(maximumTitle) + 1, L'\0');
+            title.resize(static_cast<size_t>(GetWindowTextW(window, title.data(), maximumTitle + 1)));
             if (title.empty())
                 title = PathFindFileNameW(pathIt->second.c_str());
+            if (context->owner->dockSettings_.showWindowTitles)
+                context->titles.emplace(window, title);
+            if (pinned && !showThumbnail) return TRUE;
 
-            auto [candidateIt, candidateInserted] =
-                context->runningCandidateIndices->try_emplace(
+            const bool foreground = !minimized && DockWindowsShareActivationGroup(window, context->actualForeground);
+            const auto addCandidate = [&](std::wstring identityKey, bool thumbnail) {
+                if (identityKey.empty()) return;
+                auto [candidateIt, candidateInserted] = context->runningCandidateIndices->try_emplace(
                     identityKey, context->runningCandidates->size());
-            if (candidateInserted)
-            {
-                context->runningCandidates->push_back({ identityKey, std::move(title),
-                    pathIt->second, appUserModelId,
-                    ancestorIt->second,
-                    window, IsIconic(window) != FALSE,
-                    DockWindowsShareActivationGroup(window, context->actualForeground), score,
-                    { window } });
-            }
-            else
-            {
+                if (candidateInserted)
+                {
+                    context->runningCandidates->push_back({std::move(identityKey), title, pathIt->second,
+                        appUserModelId, ancestorIt->second, window, minimized, foreground, score,
+                        {window}, thumbnail, {}});
+                    return;
+                }
                 RunningWindowCandidate& candidate =
                     (*context->runningCandidates)[candidateIt->second];
                 candidate.trackedWindows.push_back(window);
                 if (score > candidate.score)
                 {
-                    candidate.title = std::move(title);
-                    candidate.ancestorExecutablePaths =
-                        ancestorIt->second;
+                    candidate.title = title;
+                    candidate.ancestorExecutablePaths = ancestorIt->second;
                     candidate.window = window;
-                    candidate.minimized = IsIconic(window) != FALSE;
-                    candidate.foreground = DockWindowsShareActivationGroup(
-                        window, context->actualForeground);
+                    candidate.minimized = minimized;
+                    candidate.foreground = foreground;
                     candidate.score = score;
                 }
-            }
+            };
+            if (!pinned)
+                addCandidate(snowdesktop::dock_app_identity_rules::RunningWindowIdentity(
+                    pathIt->second, appUserModelId, reinterpret_cast<UINT_PTR>(window), processId, threadId), false);
+            if (showThumbnail) addCandidate(source.Key(), true);
             return TRUE;
         }, reinterpret_cast<LPARAM>(&context));
     }
+    dockWindowThumbnails_.SetTrackedWindows(context.thumbnailSources);
+    if (dockSettings_.showWindowTitles)
+    {
+        const auto collectDocuments = [&](std::span<const HWND> hosts, std::vector<HWND>& documents) {
+            if (hosts.empty()) return;
+            for (const auto& document : context.documentProxies.Preferred(hosts))
+            {
+                documents.push_back(document.window);
+                context.titles.emplace(document.window, document.title);
+            }
+            snowdesktop::dock_window_order::Current().SortWindows(documents);
+        };
+        for (auto& target : targets) collectDocuments(target.trackedWindows, target.best.documentWindows);
+        for (auto& candidate : runningCandidates)
+            if (!candidate.thumbnail) collectDocuments(candidate.trackedWindows, candidate.documentWindows);
+    }
+    const bool titleChanged = dockTaskWindowTitles_ != context.titles;
+    dockTaskWindowTitles_ = std::move(context.titles);
 
     std::unordered_map<std::wstring, DockWindowInfo> updated;
     for (DockWindowTarget& target : targets)
@@ -990,23 +1087,33 @@ void DesktopApp::RefreshDockRunningWindows(
         // indicator follows a matched window only.
         if (!target.best.window)
             continue;
+        if (dockSettings_.showWindowTitles)
+            snowdesktop::dock_window_order::Current().SortWindows(target.trackedWindows);
         target.best.trackedWindows = std::move(target.trackedWindows);
         updated[target.key] = std::move(target.best);
     }
 
-    bool changed = updated.size() != dockRunningWindows_.size();
-    if (!changed)
+    bool pinnedMembershipChanged = updated.size() != dockRunningWindows_.size();
+    bool changed = pinnedMembershipChanged;
+    if (!pinnedMembershipChanged)
     {
         for (const auto& [key, state] : updated)
         {
             const auto old = dockRunningWindows_.find(key);
-            if (old == dockRunningWindows_.end() || old->second.window != state.window ||
+            if (old == dockRunningWindows_.end())
+            {
+                pinnedMembershipChanged = changed = true;
+                continue;
+            }
+            if (dockSettings_.showWindowTitles && (old->second.trackedWindows != state.trackedWindows ||
+                old->second.documentWindows != state.documentWindows))
+                pinnedMembershipChanged = true;
+            if (old->second.window != state.window ||
                 old->second.minimized != state.minimized ||
                 old->second.running != state.running ||
                 old->second.foreground != state.foreground)
             {
                 changed = true;
-                break;
             }
         }
     }
@@ -1023,11 +1130,11 @@ void DesktopApp::RefreshDockRunningWindows(
         {
             const auto found = runningCandidateIndices.find(existing.identityKey);
             size_t index = found != runningCandidateIndices.end() ? found->second : runningCandidates.size();
-            if (index == runningCandidates.size())
+            if (!existing.minimizedThumbnail && index == runningCandidates.size())
                 for (size_t candidateIndex = 0; candidateIndex < runningCandidates.size(); ++candidateIndex)
                 {
                     const auto& candidate = runningCandidates[candidateIndex];
-                    if (!consumed[candidateIndex] && candidate.executablePath == existing.executablePath &&
+                    if (!candidate.thumbnail && !consumed[candidateIndex] && candidate.executablePath == existing.executablePath &&
                         std::find(existing.trackedWindows.begin(), existing.trackedWindows.end(), candidate.window) !=
                             existing.trackedWindows.end())
                     {
@@ -1066,17 +1173,24 @@ void DesktopApp::RefreshDockRunningWindows(
         info.window = candidate.window;
         info.minimized = candidate.minimized;
         info.foreground = candidate.foreground;
+        if (dockSettings_.showWindowTitles && !candidate.thumbnail)
+            snowdesktop::dock_window_order::Current().SortWindows(candidate.trackedWindows);
         info.trackedWindows = std::move(candidate.trackedWindows);
+        info.documentWindows = std::move(candidate.documentWindows);
+        if (candidate.thumbnail)
+            info.minimizedThumbnail = dockWindowThumbnails_.Find(info.window);
         bool refineIdentityArtwork = false;
         for (size_t i = 0; i < dockUnpinnedRunningApps_.size(); ++i)
         {
             DockRunningAppInfo& old = dockUnpinnedRunningApps_[i];
-            const bool sameWindow = (old.executablePath == info.executablePath ||
+            const bool sameWindow = !candidate.thumbnail && !old.minimizedThumbnail &&
+                (old.executablePath == info.executablePath ||
                 old.executablePath.empty() || info.executablePath.empty()) &&
                 std::find(old.trackedWindows.begin(), old.trackedWindows.end(), info.window) !=
                     old.trackedWindows.end();
             if (reused[i] || (old.identityKey != info.identityKey && !sameWindow)) continue;
             info.presence = old.presence;
+            info.thumbnailMotion = old.thumbnailMotion;
             refineIdentityArtwork = (old.appUserModelId != info.appUserModelId &&
                 !info.appUserModelId.empty()) ||
                 (old.executablePath.empty() && !info.executablePath.empty());
@@ -1098,8 +1212,9 @@ void DesktopApp::RefreshDockRunningWindows(
             reused[i] = true;
             break;
         }
-        info.presence.SetVisible(true, animationNow, animatePresence,
-            snowdesktop::animation::RuntimeDurationScale());
+        if (!info.thumbnailMotion)
+            info.presence.SetVisible(true, animationNow, animatePresence,
+                snowdesktop::animation::RuntimeDurationScale());
         if (!info.iconBitmap || refineIdentityArtwork)
         {
             const int requestSize = std::max(requiredIconSize, info.iconRequestedSize);
@@ -1179,8 +1294,11 @@ void DesktopApp::RefreshDockRunningWindows(
         runningApps.insert(runningApps.begin() + static_cast<std::ptrdiff_t>(
             std::min(i, runningApps.size())), std::move(exiting));
     }
+    std::stable_partition(runningApps.begin(), runningApps.end(),
+        [](const auto& app) { return !app.minimizedThumbnail; });
 
-    bool runningLayoutChanged = runningApps.size() != dockUnpinnedRunningApps_.size();
+    bool runningLayoutChanged = titleChanged || runningApps.size() != dockUnpinnedRunningApps_.size() ||
+        (dockSettings_.showWindowTitles && pinnedMembershipChanged);
     bool runningVisualChanged = runningLayoutChanged;
     if (!runningLayoutChanged)
     {
@@ -1188,7 +1306,9 @@ void DesktopApp::RefreshDockRunningWindows(
         {
             const DockRunningAppInfo& old = dockUnpinnedRunningApps_[i];
             const DockRunningAppInfo& current = runningApps[i];
-            if (old.identityKey != current.identityKey)
+            if (old.identityKey != current.identityKey ||
+                (dockSettings_.showWindowTitles && (old.trackedWindows != current.trackedWindows ||
+                    old.documentWindows != current.documentWindows)))
                 runningLayoutChanged = true;
             if (old.presence.Amount() != current.presence.Amount())
                 runningLayoutChanged = true;
@@ -1205,6 +1325,7 @@ void DesktopApp::RefreshDockRunningWindows(
         old.iconBitmap = nullptr;
     }
     dockUnpinnedRunningApps_ = std::move(runningApps);
+    RefreshDockTaskThumbnails();
     dockRunningAppsInitialized_ = true;
     EnsureUiAnimationFrame();
 
@@ -1240,6 +1361,30 @@ void DesktopApp::RefreshDockRunningWindows(
     RefreshDockWindowPreviewItems();
 }
 
+std::optional<RECT> DesktopApp::ResolveDockThumbnailTransitionAnchor(HWND window,
+    std::optional<RECT> requestedAnchor, bool restoring) const
+{
+    if (dockSettings_.minimizeWindowsIntoApplicationIcon || !dockWindowThumbnails_.Find(window))
+        return std::nullopt;
+    const HMONITOR preferredMonitor = requestedAnchor
+        ? MonitorFromRect(&*requestedAnchor, MONITOR_DEFAULTTONEAREST)
+        : MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+    std::optional<RECT> fallback;
+    for (const auto& container : containers_)
+    {
+        const auto* dock = dynamic_cast<const DockContainer*>(container.get());
+        if (!dock) continue;
+        const auto* host = FindPersistentDockHost(dock);
+        if ((!host || !host->active) && (!customDesktopVisible_ || desktopIconsHidden_)) continue;
+        RECT anchor = dock->GetMinimizedThumbnailAnchor(window, lastMousePoint_, restoring);
+        if (IsRectEmpty(&anchor)) continue;
+        MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&anchor), 2);
+        if (dock->GetMonitor() == preferredMonitor) return anchor;
+        if (!fallback) fallback = anchor;
+    }
+    return fallback;
+}
+
 bool DesktopApp::ActivateOrToggleDockItem(
     size_t itemIndex,
     std::optional<snowdesktop::dock_window_rules::DockClickAction>
@@ -1247,6 +1392,7 @@ bool DesktopApp::ActivateOrToggleDockItem(
     HWND pressedTarget,
     std::optional<RECT> pressedAnchorScreen)
 {
+    CancelDockDocumentSelection();
     DismissDockWindowPreviewUntilLeave();
     if (itemIndex >= items_.size()) return false;
     const DockAppIdentity requestedIdentity =
@@ -1257,7 +1403,7 @@ bool DesktopApp::ActivateOrToggleDockItem(
         return true;
 
     using snowdesktop::dock_window_rules::DockClickAction;
-    if (TryActivateDockTray(requestedIdentity.executablePath, itemIndex, pressedAnchorScreen)) return true;
+    if (TryActivateDockTray(requestedIdentity, itemIndex, pressedAnchorScreen)) return true;
     DockClickAction action =
         pressedAction.value_or(DockClickAction::None);
     if (action == DockClickAction::Launch)
@@ -1347,6 +1493,10 @@ bool DesktopApp::ActivateOrToggleDockItem(
         (action == DockClickAction::Restore ||
          (action == DockClickAction::Minimize && dockSettings_.summonOnAppMinimize)))
         KeepDockTopmostForAction(*pressedAnchorScreen);
+    if (pressedAnchorScreen && (action == DockClickAction::Minimize || action == DockClickAction::Restore))
+        if (const auto card = ResolveDockThumbnailTransitionAnchor(
+                target, pressedAnchorScreen, action == DockClickAction::Restore))
+            pressedAnchorScreen = card;
     const HWND transitionKeepBelowWindow =
         floatingDockHost_ &&
             IsPersistentDockHostEffectivelyFloating(
@@ -1378,6 +1528,8 @@ bool DesktopApp::ActivateOrToggleDockItem(
             transitionStarted = dockWindowTransition_->StartMinimize(
                 target, *pressedAnchorScreen,
                 transitionKeepBelowWindow, IssueDockNativeMinimize);
+            if (transitionStarted && !dockSettings_.minimizeWindowsIntoApplicationIcon)
+                EnsureUiAnimationFrame();
             if (transitionStarted && !dockSettings_.summonOnAppMinimize)
                 KeepDockTopmostForAction(*pressedAnchorScreen, false);
         }
@@ -1399,14 +1551,13 @@ bool DesktopApp::ActivateOrToggleDockItem(
             pressedAnchorScreen &&
             dockWindowTransition_->StartRestore(
                 target, *pressedAnchorScreen,
-                [this](
-                    HWND restoreTarget,
-                    DockWindowRestoreTransitionPhase phase) {
-                    HandleDockWindowRestoreTransition(
-                        restoreTarget, phase);
+                [this](HWND restoreTarget, DockWindowRestoreTransitionPhase phase) {
+                    HandleDockWindowRestoreTransition(restoreTarget, phase);
                 },
                 transitionKeepBelowWindow))
         {
+            if (!dockSettings_.minimizeWindowsIntoApplicationIcon)
+                EnsureUiAnimationFrame();
             InvalidateDockRects();
             return true;
         }
@@ -1427,6 +1578,7 @@ bool DesktopApp::ActivateOrToggleDockWindow(
     HWND pressedTarget,
     std::optional<RECT> pressedAnchorScreen)
 {
+    CancelDockDocumentSelection();
     DismissDockWindowPreviewUntilLeave();
     HWND requestedTarget =
         pressedTarget && IsWindow(pressedTarget)
@@ -1481,6 +1633,10 @@ bool DesktopApp::ActivateOrToggleDockWindow(
         (action == DockClickAction::Restore ||
          (action == DockClickAction::Minimize && dockSettings_.summonOnAppMinimize)))
         KeepDockTopmostForAction(*pressedAnchorScreen);
+    if (pressedAnchorScreen && (action == DockClickAction::Minimize || action == DockClickAction::Restore))
+        if (const auto card = ResolveDockThumbnailTransitionAnchor(
+                target, pressedAnchorScreen, action == DockClickAction::Restore))
+            pressedAnchorScreen = card;
     const HWND transitionKeepBelowWindow =
         floatingDockHost_ &&
             IsPersistentDockHostEffectivelyFloating(
@@ -1511,6 +1667,8 @@ bool DesktopApp::ActivateOrToggleDockWindow(
             transitionStarted = dockWindowTransition_->StartMinimize(
                 target, *pressedAnchorScreen,
                 transitionKeepBelowWindow, IssueDockNativeMinimize);
+            if (transitionStarted && !dockSettings_.minimizeWindowsIntoApplicationIcon)
+                EnsureUiAnimationFrame();
             if (transitionStarted && !dockSettings_.summonOnAppMinimize)
                 KeepDockTopmostForAction(*pressedAnchorScreen, false);
         }
@@ -1534,14 +1692,13 @@ bool DesktopApp::ActivateOrToggleDockWindow(
             animateRestore &&
             dockWindowTransition_->StartRestore(
                 target, *pressedAnchorScreen,
-                [this](
-                    HWND restoreTarget,
-                    DockWindowRestoreTransitionPhase phase) {
-                    HandleDockWindowRestoreTransition(
-                        restoreTarget, phase);
+                [this](HWND restoreTarget, DockWindowRestoreTransitionPhase phase) {
+                    HandleDockWindowRestoreTransition(restoreTarget, phase);
                 },
                 transitionKeepBelowWindow))
         {
+            if (!dockSettings_.minimizeWindowsIntoApplicationIcon)
+                EnsureUiAnimationFrame();
             InvalidateDockRects();
             return true;
         }
@@ -1553,9 +1710,8 @@ bool DesktopApp::ActivateOrToggleDockWindow(
 
     for (DockRunningAppInfo& app : dockUnpinnedRunningApps_)
     {
-        const bool matchesTarget =
-            DockWindowsShareApplicationIdentity(
-                app.window, target);
+        const bool matchesTarget = app.minimizedThumbnail ? app.window == target :
+            DockWindowsShareApplicationIdentity(app.window, target);
         if (nowForeground) app.foreground = matchesTarget;
         if (matchesTarget)
         {
@@ -1567,29 +1723,103 @@ bool DesktopApp::ActivateOrToggleDockWindow(
     return true;
 }
 
+void DesktopApp::CancelDockDocumentSelection()
+{
+    if (dockDocumentSelectionToken_)
+        uiAnimationScheduler_.Cancel(std::exchange(dockDocumentSelectionToken_, 0));
+}
+
+void DesktopApp::QueueDockDocumentSelection(HWND proxy, HWND frame)
+{
+    CancelDockDocumentSelection();
+    using namespace snowdesktop::dock_document_proxies;
+    using snowdesktop::dock_window_thumbnail::WindowIdentity;
+    const auto document = WindowIdentity::Capture(proxy);
+    const auto host = WindowIdentity::Capture(frame);
+    if (!document.IsCurrent() || !host.IsCurrent() || document.process != host.process) return;
+    dockDocumentSelectionToken_ = uiAnimationScheduler_.StartAnimation(snowdesktop::UiAnimationSurface::FloatingDock,
+        [this, document, host, deadline = ULONGLONG{0}](double) mutable {
+            const HWND documentWindow = document.window;
+            const HWND frameWindow = host.window;
+            if (!document.IsCurrent() || !host.IsCurrent() || !IsDockTaskbarDocumentProxyCandidate(documentWindow) ||
+                IsDockWindowClosePending(documentWindow) || IsDockWindowClosePending(frameWindow))
+            {
+                dockDocumentSelectionToken_ = 0;
+                return false;
+            }
+            if (dockWindowTransition_ && dockWindowTransition_->IsActiveFor(frameWindow)) return true;
+            const auto now = GetTickCount64();
+            if (!deadline) deadline = now + 1000;
+            if (now >= deadline)
+            {
+                dockDocumentSelectionToken_ = 0;
+                return false;
+            }
+            const HWND foreground = ResolveDockSemanticForegroundWindow();
+            if (IsIconic(frameWindow) || !IsWindowVisible(frameWindow) ||
+                !DockWindowsShareActivationGroup(frameWindow, foreground))
+                return true;
+
+            // Restoration can already reopen the requested document. Let the
+            // application settle its foreground frame before requesting a tab switch.
+            dockDocumentSelectionToken_ = 0;
+            if (!IsActiveDocument(frameWindow, documentWindow)) SelectDocument(documentWindow, frameWindow);
+            return false;
+        });
+}
+
 void DesktopApp::ActivateDockWindowFromPreviewAnimated(HWND window)
+{
+    ActivateOrToggleDockTaskWindow(window, dockWindowPreviewActionAnchorScreen_);
+}
+
+void DesktopApp::ActivateOrToggleDockTaskWindow(HWND window, RECT anchorScreen)
 {
     if (!window || !IsWindow(window))
         return;
     if (IsDockTaskbarDocumentProxyCandidate(window))
     {
-        // Registered MDI/TDI tab proxies are hidden by design. Activating the
-        // proxy asks its owner application to select and reveal the matching
-        // document; the ordinary path would incorrectly show the 0x0 helper
-        // window before trying to foreground it.
-        ActivateDockWindowFromPreview(window);
+        using namespace snowdesktop::dock_document_proxies;
+        using snowdesktop::dock_window_rules::DockClickAction;
+        std::vector<HWND> trackedFrames;
+        const auto collectFrames = [&](const auto& state) {
+            if (std::ranges::find(state.documentWindows, window) != state.documentWindows.end())
+                trackedFrames.insert(trackedFrames.end(), state.trackedWindows.begin(), state.trackedWindows.end());
+        };
+        for (const auto& pinned : dockRunningWindows_) collectFrames(pinned.second);
+        for (const auto& running : dockUnpinnedRunningApps_) collectFrames(running);
+        const HWND frame = ResolveFrame(window, trackedFrames);
+        if (!frame)
+        {
+            ActivateDockWindowFromPreview(window);
+            return;
+        }
+        const auto anchor = IsRectEmpty(&anchorScreen) ? std::nullopt : std::optional{anchorScreen};
+        const bool transitioning = dockWindowTransition_ && dockWindowTransition_->IsActiveFor(frame);
+        if (transitioning && dockWindowTransition_->GetDirection() == DockWindowTransitionDirection::Restore)
+        {
+            // A second document click while the frame is restoring replaces only the pending tab.
+            QueueDockDocumentSelection(window, frame);
+            return;
+        }
+        if (IsIconic(frame) || transitioning)
+        {
+            if (ActivateOrToggleDockWindow(frame, DockClickAction::Restore, nullptr, anchor))
+                QueueDockDocumentSelection(window, frame);
+            return;
+        }
+        if (ResolveDockSemanticForegroundWindow() == frame)
+        {
+            if (IsActiveDocument(frame, window))
+                ActivateOrToggleDockWindow(frame, DockClickAction::Minimize, nullptr, anchor);
+            else QueueDockDocumentSelection(window, frame);
+            return;
+        }
+        if (ActivateOrToggleDockWindow(frame, DockClickAction::Activate, nullptr, anchor))
+            QueueDockDocumentSelection(window, frame);
         return;
     }
-    // Reuse the exact Dock-icon command path: restoring plays the icon-to-
-    // window transition, activating moves the window to the foreground and
-    // clicking a foreground window minimizes it back into the Dock. The
-    // preview keeps the icon anchor fresh while visible; read it before the
-    // dismissal inside the command path clears it.
-    //
-    // Unlike a Dock icon, a preview card targets one concrete window, so the
-    // action must be resolved per-window: a background card of a multi-window
-    // app must activate its window instead of being read as app-foreground
-    // and minimized.
+    // Window titles and preview cards resolve foreground state per window.
     HWND target = GetAncestor(window, GA_ROOT);
     if (!target)
         target = window;
@@ -1600,15 +1830,14 @@ void DesktopApp::ActivateDockWindowFromPreviewAnimated(HWND window)
             ResolveDockWindowPreviewClickAction(
                 IsIconic(target) != FALSE,
                 windowForeground);
-    const RECT anchor = dockWindowPreviewAnchorScreen_;
-    if (!IsRectEmpty(&anchor) &&
-        ActivateOrToggleDockWindow(window, action, nullptr, anchor))
-        return;
-    ActivateDockWindowFromPreview(window);
+    const auto anchor = IsRectEmpty(&anchorScreen) ? std::nullopt : std::optional{anchorScreen};
+    if (!ActivateOrToggleDockWindow(window, action, nullptr, anchor))
+        ActivateDockWindowFromPreview(window);
 }
 
 void DesktopApp::ActivateDockWindowFromPreview(HWND window)
 {
+    CancelDockDocumentSelection();
     if (!window || !IsWindow(window))
         return;
     HWND target = GetAncestor(window, GA_ROOT);
@@ -1647,7 +1876,11 @@ void DesktopApp::HandleDockWindowRestoreTransition(
     if (phase == DockWindowRestoreTransitionPhase::
             FallbackWithoutAnimation)
     {
-        ActivateDockWindowFromPreview(target);
+        if (!IsDockWindowClosePending(target))
+        {
+            const auto outcome = RequestDockWindowActivation(target, IsIconic(target) != FALSE);
+            UpdateDockWindowActivationState(target, outcome.restored, outcome.foreground);
+        }
         return;
     }
     if (phase == DockWindowRestoreTransitionPhase::RequestRestore)
@@ -1713,9 +1946,9 @@ void DesktopApp::UpdateDockWindowActivationState(
         if (!app.window || !IsWindow(app.window))
             continue;
         const bool matchesTarget =
-            app.window == target ||
+            app.window == target || (!app.minimizedThumbnail &&
             DockWindowsShareApplicationIdentity(
-                app.window, target);
+                app.window, target));
         if (foreground)
             app.foreground = matchesTarget;
         else if (matchesTarget)
@@ -1780,20 +2013,120 @@ bool DesktopApp::AdvanceDockRunningAnimations(double nowMilliseconds)
         {
             hasDesktopDock = true;
             RECT bounds = snowdesktop::floating_dock_rules::ExpandHostForTitleLayer(
-                dock->GetAnimationVisualBounds(), dockSettings_.position);
+                dock->GetAnimationVisualBounds(), dock->Position());
             UnionRect(&desktopDirty, &desktopDirty, &bounds);
         }
-    bool keep = false;
+    const auto windowMotion = generalSettings_.dockEnabled &&
+        !dockSettings_.minimizeWindowsIntoApplicationIcon && dockWindowTransition_
+        ? dockWindowTransition_->GetThumbnailMotion(nowMilliseconds) : std::nullopt;
+    const bool restoring = windowMotion && windowMotion->direction == DockWindowTransitionDirection::Restore;
+    const HWND movingWindow = windowMotion ? windowMotion->window : nullptr;
+    const auto tracksWindow = [movingWindow](const auto& state) {
+        return state.window == movingWindow || std::ranges::find(state.trackedWindows, movingWindow) !=
+            state.trackedWindows.end();
+    };
+    bool changed = false;
+    if (movingWindow && !restoring &&
+        std::ranges::none_of(dockUnpinnedRunningApps_, [movingWindow](const auto& app) {
+            return app.minimizedThumbnail && app.window == movingWindow;
+        }))
+    {
+        // Full Shell discovery is deferred until after the window animation.
+        // Start only this tracked card, using its existing thumbnail and icon.
+        if (auto thumbnail = dockWindowThumbnails_.Find(movingWindow))
+        {
+            DockRunningAppInfo card;
+            card.minimizedThumbnail = std::move(thumbnail);
+            card.window = movingWindow;
+            card.minimized = true;
+            card.identityKey = snowdesktop::dock_window_thumbnail::WindowIdentity::Capture(movingWindow).Key();
+            card.trackedWindows.push_back(movingWindow);
+            wchar_t title[512]{};
+            GetWindowTextW(movingWindow, title, static_cast<int>(std::size(title)));
+            card.title = title;
+            const auto group = std::ranges::find_if(dockUnpinnedRunningApps_, [&](const auto& app) {
+                return !app.minimizedThumbnail && tracksWindow(app);
+            });
+            HBITMAP icon = nullptr;
+            if (group != dockUnpinnedRunningApps_.end())
+            {
+                card.executablePath = group->executablePath;
+                card.appUserModelId = group->appUserModelId;
+                card.ancestorExecutablePaths = group->ancestorExecutablePaths;
+                card.iconBitmapSize = group->iconBitmapSize;
+                icon = group->iconBitmap;
+            }
+            else
+            {
+                for (const auto& entry : dockEntries_)
+                {
+                    if (entry.type != DockEntryType::DesktopItem) continue;
+                    const size_t index = FindItemIndexByKey(entry.reference);
+                    if (index >= items_.size()) continue;
+                    const auto state = dockRunningWindows_.find(DockItemWindowKey(items_[index]));
+                    if (state == dockRunningWindows_.end() || !tracksWindow(state->second)) continue;
+                    icon = items_[index].iconBitmap;
+                    if (icon)
+                    {
+                        BITMAP bitmap{};
+                        if (GetObjectW(icon, sizeof(bitmap), &bitmap))
+                            card.iconBitmapSize = {bitmap.bmWidth, bitmap.bmHeight};
+                    }
+                    break;
+                }
+            }
+            if (icon) card.iconBitmap = static_cast<HBITMAP>(CopyImage(icon, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION));
+            dockUnpinnedRunningApps_.push_back(std::move(card));
+            changed = true;
+        }
+    }
+
+    bool keep = windowMotion.has_value();
     for (const auto& container : containers_)
         if (auto* dock = dynamic_cast<DockContainer*>(container.get()))
+        {
+            changed |= dock->IsEntryRemovalAnimating();
             keep |= dock->AdvanceEntryRemovalAnimation(nowMilliseconds);
+        }
+    const bool animationsEnabled = snowdesktop::animation::RuntimeAnimationsEnabled();
     for (auto& app : dockUnpinnedRunningApps_)
     {
-        if (snowdesktop::animation::RuntimeAnimationsEnabled())
+        const float previousAmount = app.presence.Amount();
+        if (movingWindow && app.minimizedThumbnail && app.window == movingWindow)
+        {
+            if (!app.thumbnailMotion || app.thumbnailMotion->restoring != restoring)
+                app.thumbnailMotion = DockRunningAppInfo::ThumbnailMotion{
+                    restoring, app.presence.Amount()};
+            const auto smooth = [](double progress) {
+                const auto t = static_cast<float>(std::clamp(progress, 0.0, 1.0));
+                return t * t * (3.0f - 2.0f * t);
+            };
+            const float target = restoring ? 0.0f : 1.0f;
+            const double progress = windowMotion->progress;
+            // Make room before landing and collapse as the window expands.
+            // The thumbnail picture and card scale together.
+            const float amount = std::lerp(app.thumbnailMotion->fromAmount, target,
+                smooth(progress / (restoring ? 0.70 : 0.82)));
+            // The helper can clear its clock before the host receives its
+            // inactive status. Keep the already displayed size on that tick.
+            app.presence.SetTransitionAmount(restoring ? std::min(previousAmount, amount)
+                                                       : std::max(previousAmount, amount));
+        }
+        else if (app.thumbnailMotion)
+        {
+            const bool minimized = generalSettings_.dockEnabled &&
+                !dockSettings_.minimizeWindowsIntoApplicationIcon && IsIconic(app.window);
+            app.presence.SetVisible(minimized, nowMilliseconds, false);
+            app.thumbnailMotion.reset();
+            changed = true;
+            dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);
+        }
+        else if (animationsEnabled)
             app.presence.Advance(nowMilliseconds);
         else
             app.presence.SetVisible(app.presence.Visible(), nowMilliseconds, false);
         keep |= app.presence.IsAnimating();
+        changed |= previousAmount != app.presence.Amount() || app.presence.IsHidden();
         if (app.presence.IsHidden() && app.iconBitmap)
         {
             EraseD2DIconCacheForBitmap(app.iconBitmap);
@@ -1802,6 +2135,7 @@ bool DesktopApp::AdvanceDockRunningAnimations(double nowMilliseconds)
         }
     }
     std::erase_if(dockUnpinnedRunningApps_, [](const auto& app) { return app.presence.IsHidden(); });
+    if (!changed) return keep;
     InvalidateDockContainers();
     // Persistent hosts reconcile their own glass. Only a desktop-owned Dock
     // can change the desktop backdrop geometry during the running animation.
@@ -1814,7 +2148,7 @@ bool DesktopApp::AdvanceDockRunningAnimations(double nowMilliseconds)
             else
             {
                 RECT bounds = snowdesktop::floating_dock_rules::ExpandHostForTitleLayer(
-                    dock->GetAnimationVisualBounds(), dockSettings_.position);
+                    dock->GetAnimationVisualBounds(), dock->Position());
                 UnionRect(&desktopDirty, &desktopDirty, &bounds);
             }
         }

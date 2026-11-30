@@ -1,4 +1,6 @@
 #include "ui/input/private_pointer.h"
+#include "ui/input/touch_input.h"
+#include "ui/input/touch_simulator.h"
 #include "app/app.h"
 #include "app/input/grid_preview_shortcut.h"
 #include "widget/view/widget_surface_renderer.h"
@@ -11,7 +13,6 @@
 #include "shell/native_start_menu.h"
 #include "common/utils.h"
 #include "widget/view/widget_accessibility_provider.h"
-#include "app/dock/dock_tray_popup_state.h"
 #include "settings/settings_window.h"
 #include "widgets/widget_folder_search.h"
 #include "platform/window_support/window_support_runtime.h"
@@ -96,10 +97,21 @@ bool DesktopApp::HandleShellContextMenuMessage(
 LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (!snowdesktop::private_pointer::MessageAllowed(hwnd, msg, wp, lp)) return 0;
+    ObserveDesktopTouch(hwnd, msg, wp, lp);
     // The runtime maintenance timer delivers background widget changes. A
     // nested pointer or keyboard message still takes its own immediate scope.
     const snowdesktop::UiImmediatePresentationScope immediatePresentation(
         msg != WM_TIMER || wp != kWidgetRefreshTimerId);
+    if (HandleDockTouch(hwnd, msg, wp, lp) || HandleDesktopTouchEdge(hwnd, msg, wp, lp) ||
+        HandleTouchScroll(hwnd, msg, wp, lp)) return 0;
+    std::optional<snowdesktop::touch_input::RoutedTouch> promotedContact;
+    if ((msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) &&
+        !snowdesktop::touch_input::routingTouch && !snowdesktop::private_pointer::Active() &&
+        snowdesktop::touch_input::IsPromotedTouch())
+    {
+        POINT screen{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        if (ClientToScreen(hwnd, &screen)) promotedContact.emplace(screen, wp);
+    }
     if (msg >= 0xC000 &&
         msg == snowdesktop::widget_runtime::WidgetSurfaceRenderer::ReadyMessage())
     {
@@ -110,11 +122,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         hwnd == dockShellHookWindow_)
     {
         HandleDockShellHook(wp, reinterpret_cast<HWND>(lp));
-        return 0;
-    }
-    if (msg >= 0xC000 && msg == snowdesktop::tray::ChangeMessage())
-    {
-        if (dockTrayService_ && dockTrayService_->AcknowledgeChange(hwnd, wp)) RefreshDockTrayPopup();
         return 0;
     }
     if (msg >= 0xC000 && msg == snowdesktop::window_support::BeforeNativeMinimizeMessage())
@@ -201,6 +208,11 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
     switch (msg)
     {
+    case snowdesktop::touch_simulation::EdgeSwipeMessage:
+        if (snowdesktop::touch_simulation::Enabled() && !snowdesktop::private_pointer::Active())
+            return HandleSimulatedTouchEdge(snowdesktop::touch_input::ScreenPoint(static_cast<LPARAM>(wp)),
+                snowdesktop::touch_input::ScreenPoint(lp));
+        return 1;
     case WM_COMMAND:
         if (renameInputWindow_ && reinterpret_cast<HWND>(lp) == renameInputWindow_ &&
             HIWORD(wp) == EN_UPDATE)
@@ -241,6 +253,14 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return TRUE;
         }
         if (LOWORD(lp) != HTCLIENT) break;
+        if (!largeIconSettingsPickKeys_.empty())
+        {
+            POINT point{};
+            const bool canPick = snowdesktop::private_pointer::CursorPosition(&point) &&
+                ScreenToClient(hwnd_, &point) && HitTestLargeIconSettingsSource(point);
+            snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, canPick ? IDC_CROSS : IDC_NO));
+            return TRUE;
+        }
         POINT guidePoint{};
         if (snowdesktop::private_pointer::CursorPosition(&guidePoint) && ScreenToClient(hwnd_, &guidePoint) && IsPointInUsageGuide(guidePoint))
         {
@@ -342,13 +362,12 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             const size_t widgetIndex =
                 HitTestStandaloneWidgetIndex(point);
-            if (widgetIndex < widgets_.size() &&
+            const auto* content = widgetIndex < widgets_.size() &&
                 IsLuaDesktopSurface(widgets_[widgetIndex]) &&
-                HitTestStandaloneWidget(widgetIndex, point) ==
-                    WidgetHit::Content)
+                HitTestStandaloneWidget(widgetIndex, point) == WidgetHit::Content
+                ? ResolveLuaWidgetContent(&widgets_[widgetIndex]) : nullptr;
+            if (content)
             {
-                const auto* content = ResolveLuaWidgetContent(&widgets_[widgetIndex]);
-                if (!content) break;
                 const RECT frame = GetStandaloneWidgetFrameRect(
                     widgets_[widgetIndex]);
                 const std::string cursor =
@@ -366,6 +385,13 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     return TRUE;
                 }
             }
+        }
+        if (hwnd == hwnd_ && reinterpret_cast<HWND>(wp) == hwnd)
+        {
+            // DefWindowProc sends WM_SETCURSOR synchronously to our Explorer
+            // parent. Use the desktop class's arrow for its own client area.
+            snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
+            return TRUE;
         }
         break;
     }
@@ -404,7 +430,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         // Explorer can resize its child before monitor/window geometry agrees.
         // Let the topology path synchronize the window and rebuild page grids.
         ResetDesktopWidgetComposition();
-        dcompSurface_.Reset();
+        ResetDesktopOutputComposition();
         ScheduleDisplayTopologyRefresh();
         InvalidateRect(hwnd_, nullptr, TRUE);
         return 0;
@@ -452,6 +478,10 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         snowdesktop::performance::Scope pointerScope("desktop.input", "mouse.move");
         POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        const bool touchWidgetMove = snowdesktop::touch_input::routingTouch &&
+            middleButtonWidgetMove_ && (wp & MK_MBUTTON);
+        if (!snowdesktop::touch_input::CanHover() && !snowdesktop::private_pointer::Active() &&
+            !(wp & (MK_LBUTTON | MK_RBUTTON)) && !touchWidgetMove) return 0;
         // The guide owns its captured gesture, including moves outside its
         // bounds. Handle it before passive-hover filtering can discard them.
         if (HandleUsageGuidePointerMove(pt)) return 0;
@@ -678,6 +708,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             !luaWidgetPanelMouseDown_)
             return 0;
         OnLeftButtonUpAt(wp, pt);
+        if (!snowdesktop::touch_input::CanHover()) OnMouseLeave();
         InvalidateFloatingDockWindow(true);
         return 0;
     }
@@ -711,6 +742,14 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (IsPointInUsageGuide({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return 0;
         OnRightButtonDown(nullptr, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
         return 0;
+    case WM_CONTEXTMENU:
+        if (!snowdesktop::touch_input::CanHover() && lp != -1 && !HasActiveContextMenuSession())
+        {
+            POINT point = snowdesktop::touch_input::ScreenPoint(lp);
+            if (ScreenToClient(hwnd, &point)) OnRightButtonUp(MAKELPARAM(point.x, point.y));
+            return 0;
+        }
+        break;
     case WM_RBUTTONUP:
     {
         const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
@@ -749,8 +788,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 return 0;
             }
         }
-        if (dockTrayPopup_ && IsPointOccludedByOpenPopup(pt))
-        { OnLeftButtonDown(wp, lp); return 0; }
         if (HandleUsageGuidePointerDown(pt)) return 0;
         const auto clearSelectionAfterAcceptedOpen =
             [this](bool accepted) {
@@ -838,7 +875,8 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                             if (const auto* item = desktopIcon->GetDesktopItem())
                             {
                                 const size_t itemIndex = FindItemIndexByKey(item->layoutKey);
-                                if (itemIndex < items_.size()) finishPopupOpen(LaunchDesktopItem(itemIndex));
+                                if (itemIndex < items_.size() && !TryActivateDockCollectionTray(itemIndex, pt, true))
+                                    finishPopupOpen(LaunchDesktopItem(itemIndex));
                             }
                         }
                         else if (auto* folderIcon = dynamic_cast<FolderEntryIcon*>(slot->GetItem()))
@@ -922,8 +960,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                         {
                             const size_t itemIndex =
                                 FindItemIndexByKey(dockEntries_[entryIndex].reference);
-                            if (itemIndex < items_.size() && DockTrayTargetCount(itemIndex) <= 1 &&
-                                (!dockTrayPopup_ || dockTrayPopup_->itemKey != DockItemWindowKey(items_[itemIndex])))
+                            if (itemIndex < items_.size() && DockTrayTargetCount(itemIndex) <= 1)
                                 clearSelectionAfterAcceptedOpen(
                                     LaunchDesktopItem(
                                         itemIndex, true));
@@ -958,7 +995,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                         dockPendingDoubleClickFrequentItem_ = static_cast<size_t>(-1);
                         dockPendingDoubleClickTick_ = 0;
                         if (itemIndex < items_.size() && DockTrayTargetCount(itemIndex) <= 1 &&
-                            (!dockTrayPopup_ || dockTrayPopup_->itemKey != DockItemWindowKey(items_[itemIndex])) &&
                             snowdesktop::dock_window_rules::ShouldWaitForDockLaunchDoubleClick(
                                 dockSettings_.singleClickLaunchItems,
                                 snowdesktop::dock_window_rules::DockClickAction::Launch))
@@ -1075,7 +1111,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     size_t itemIndex = FindItemIndexByKey(popupKeys[i]);
                     if (itemIndex != static_cast<size_t>(-1))
                     {
-                        if (LaunchDesktopItem(itemIndex))
+                        if (!TryActivateDockCollectionTray(itemIndex, pt, true) && LaunchDesktopItem(itemIndex))
                             CloseCollectionPopup();
                         return 0;
                     }
@@ -1341,6 +1377,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             DispatchLuaWidgetViewKeyEvent(wp, false, false);
         break;
     case WM_KILLFOCUS:
+        if (!largeIconSettingsPickKeys_.empty()) CancelLargeIconGesture();
         ClearSelectionForExternalWindow(
             wp ? reinterpret_cast<HWND>(wp) : snowdesktop::private_pointer::ForegroundWindow());
         typeToSelectSession_.Reset();
@@ -1363,7 +1400,8 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             usageGuidePlacement_.EndDrag();
             if (msg == WM_CANCELMODE && snowdesktop::private_pointer::Capture() == hwnd_) snowdesktop::private_pointer::ReleasePointerCapture();
         }
-        if (largeIconGesture_ && (msg == WM_CANCELMODE || reinterpret_cast<HWND>(lp) != hwnd_))
+        if (HasLargeIconInteraction() && (msg == WM_CANCELMODE ||
+            (reinterpret_cast<HWND>(lp) != hwnd_ && (largeIconGesture_ || !expectedCaptureReleaseDepth_))))
             CancelLargeIconGesture();
         ForgetLuaWidgetPanelCapture(hwnd);
         if (msg == WM_CANCELMODE ||

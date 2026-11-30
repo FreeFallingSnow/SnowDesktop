@@ -26,6 +26,39 @@ namespace
 
 using Microsoft::WRL::ComPtr;
 
+std::wstring ResolveDuplicateCopyName(const ShellFileOperationStep& step, DWORD attributes)
+{
+    const auto& source = step.sources.front();
+    const auto& suffixes = *step.duplicateCopySuffixes;
+    const auto* filename = PathFindFileNameW(source.c_str());
+    const bool directory = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
+    const auto* extension = directory ? filename + wcslen(filename) : PathFindExtensionW(filename);
+    const std::wstring stem(filename, extension);
+    const auto folder = std::filesystem::path(step.destination);
+    const auto numberPosition = suffixes.numbered.find(L"{0}");
+    for (int index = 1; index < 1000; ++index)
+    {
+        auto suffix = index == 1 ? suffixes.first : suffixes.numbered;
+        if (index != 1 && numberPosition != std::wstring::npos)
+            suffix.replace(numberPosition, 3, std::to_wstring(index));
+        auto name = stem + suffix + extension;
+        if (GetFileAttributesW((folder / name).c_str()) == INVALID_FILE_ATTRIBUTES)
+            return name;
+    }
+    return stem + suffixes.last + extension;
+}
+
+DWORD CopyExactFile(const std::wstring& source, const std::wstring& destination,
+    const std::shared_ptr<ShellFileOperationResult>& result)
+{
+    // The caller owns name selection. Commit only to a free destination.
+    if (!CopyFileW(source.c_str(), destination.c_str(), TRUE))
+        return GetLastError();
+    if (result)
+        result->outputs.push_back({source, destination, false});
+    return ERROR_SUCCESS;
+}
+
 class FileDropDataObject final : public IDataObject
 {
 public:
@@ -878,20 +911,52 @@ bool ShellFileOperationWorker::Execute(
 
         if (recycled && step.function == FO_DELETE && (step.flags & FOF_ALLOWUNDO))
         {
-            const HRESULT status = file_history::Recycle(step.sources, step.flags, *recycled);
+            const HRESULT status = file_history::Recycle(
+                step.sources, step.flags, *recycled, false, request.recycleStarted);
             if (FAILED(status))
             {
                 allSucceeded = false;
-                record(incompleteStep(step), static_cast<DWORD>(status));
+                // The confirmation can be dismissed or time out before the
+                // Shell deletes anything. Completion still reconciles any
+                // sources that left before a multi-item request was stopped.
+                const auto code = static_cast<DWORD>(status);
+                if (!isCancellation(code) && status != COPYENGINE_E_CANCELLED &&
+                    status != HRESULT_FROM_WIN32(ERROR_TIMEOUT) &&
+                    status != HRESULT_FROM_WIN32(WAIT_TIMEOUT))
+                    record(incompleteStep(step), code);
             }
             continue;
         }
 
-        if (request.result && (step.function == FO_COPY || step.function == FO_MOVE))
+        const bool namedCopy = step.function == FO_COPY && step.duplicateCopySuffixes;
+        if (namedCopy || (request.result && (step.function == FO_COPY || step.function == FO_MOVE)))
         {
+            const auto result = request.result ? request.result : std::make_shared<ShellFileOperationResult>();
+            const auto& source = step.sources.front();
+            const DWORD attributes = namedCopy ? GetFileAttributesW(source.c_str()) : INVALID_FILE_ATTRIBUTES;
+            const auto name = namedCopy ? ResolveDuplicateCopyName(step, attributes) : std::wstring{};
+            constexpr DWORD shellCopyAttributes = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT |
+                FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_DEVICE;
+            if (namedCopy && step.sources.size() == 1 && !name.empty() &&
+                attributes != INVALID_FILE_ATTRIBUTES && !(attributes & shellCopyAttributes))
+            {
+                // Copy ordinary duplicates on the worker without opening a
+                // separate Shell operation for each requested filename.
+                const auto destination = (std::filesystem::path(step.destination) / name).wstring();
+                const DWORD error = CopyExactFile(source, destination, result);
+                if (error == ERROR_SUCCESS) continue;
+                // Another writer may claim the name after resolution. Preserve
+                // the Shell's collision naming without replacing its file.
+                if (error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS)
+                {
+                    allSucceeded = false;
+                    record(source + L"\n" + destination, error);
+                    continue;
+                }
+            }
             HRESULT status = S_OK;
             bool shellHandledErrors = false;
-            if (!ExecuteTrackedDropStep(step, request.result, status, shellHandledErrors))
+            if (!ExecuteTrackedDropStep(step, result, status, shellHandledErrors, name))
             {
                 allSucceeded = false;
                 if (!shellHandledErrors || isCancellation(static_cast<DWORD>(status)))
@@ -918,7 +983,9 @@ bool ShellFileOperationWorker::Execute(
             // SHFileOperation has its own legacy error values. Keep their raw
             // number instead of incorrectly translating them as Win32 codes.
             if (operation.fAnyOperationsAborted || result == 0x75 || result == ERROR_CANCELLED)
-                record(incompleteStep(step), ERROR_CANCELLED);
+            {
+                if (step.function != FO_DELETE) record(incompleteStep(step), ERROR_CANCELLED);
+            }
             else if (result != 0 &&
                 (step.flags & FOF_NOERRORUI))
                 record(step.sources.front() + L"\n" + step.destination +
@@ -935,16 +1002,12 @@ bool ShellFileOperationWorker::Execute(
         if (copy.source.empty() || copy.destination.empty())
             continue;
         attempted = true;
-        // The destination was selected before the request was queued. Never
-        // let Shell collision renaming make the completion path inaccurate.
-        if (!CopyFileW(
-                copy.source.c_str(), copy.destination.c_str(), TRUE))
+        const DWORD error = CopyExactFile(copy.source, copy.destination, request.result);
+        if (error != ERROR_SUCCESS)
         {
-            record(copy.source + L"\n" + copy.destination, GetLastError());
+            record(copy.source + L"\n" + copy.destination, error);
             allSucceeded = false;
         }
-        else if (request.result)
-            request.result->outputs.push_back({copy.source, copy.destination, false});
     }
     for (const auto& shortcut : request.shortcuts)
     {
@@ -1117,7 +1180,7 @@ bool ShellFileOperationWorker::Execute(
             dataObject.Get(), request.targetParsingName, allowedEffects,
             [](const ShellFileOperationRequest& operation) {
                 return ShellFileOperationWorker::Execute(operation);
-            });
+            }, request.clipboardTracking.result);
         if (copied.has_value())
         {
             const DWORD performed = allowedEffects == DROPEFFECT_MOVE
@@ -1125,6 +1188,27 @@ bool ShellFileOperationWorker::Execute(
             if (*copied)
                 ReportClipboardFileOperationEffect(dataObject.Get(), performed);
             return finish(*copied ? S_OK : E_FAIL, performed);
+        }
+        if (request.clipboardTracking.result)
+        {
+            // A component paste needs exact destinations before it can assign
+            // membership. Use the tracked namespace operation for Shell items.
+            HRESULT status = DV_E_FORMATETC;
+            try
+            {
+                if (const auto source = external_drop_content::ReadShellFileSource(dataObject.Get(), true))
+                    status = ExecuteNamespaceFiles(*source, request.targetParsingName,
+                        allowedEffects, request.clipboardTracking.result);
+                else if (allowedEffects == DROPEFFECT_COPY && request.clipboardTracking.copyVirtualFiles)
+                    status = request.clipboardTracking.copyVirtualFiles(dataObject.Get());
+            }
+            catch (const std::bad_alloc&) { status = E_OUTOFMEMORY; }
+            catch (...) { status = E_FAIL; }
+            const DWORD performed = allowedEffects == DROPEFFECT_MOVE ? DROPEFFECT_NONE : allowedEffects;
+            if (SUCCEEDED(status)) ReportClipboardFileOperationEffect(dataObject.Get(), performed);
+            else operation_feedback::Report({"app.operation.fileFailed", request.targetParsingName,
+                static_cast<DWORD>(status)});
+            return finish(status, performed);
         }
     }
 

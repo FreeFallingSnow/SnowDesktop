@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/input/touch_input.h"
 #include "app/app.h"
 #include "dock/dock_window_transition.h"
 #include "diagnostics/diagnostic_log.h"
@@ -13,6 +14,7 @@
 #include "desktop/desktop_hover_rules.h"
 #include "app/popup/popup_window_pair_z_order.h"
 
+#include <optional>
 #include <utility>
 
 // Floating-Dock paint and window-message dispatch.
@@ -150,6 +152,8 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
         D2D1::ColorF(0, 0, 0, 0));
     DesktopBackdropCompositor::SrgbSceneRecording scene(context.Get());
 
+    host.liveThumbnails.BeginFrame();
+    host.drawLiveThumbnails = false;
     drawing_.Reset();
     renderingFloatingDock_ = true;
     try
@@ -237,11 +241,13 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     // frame. The following composition commit then publishes the pixels and
     // the content switch atomically instead of exposing an empty surface.
     hr = host.backdrop.SetDirectContentForSrgb(srgbKey, srgbPresented, dcompDevice_.Get(),
-        host.dcompVisual.Get(), frameSurface.Get());
+        host.dcompContentVisual.Get(), frameSurface.Get());
+    if (SUCCEEDED(hr))
+        hr = host.liveThumbnails.Publish(*host.dcompVisual.Get(), *host.dcompContentVisual.Get());
     if (FAILED(hr))
     {
         RecoverFloatingDockCompositionFailure(
-            host, L"SetContent", hr,
+            host, L"SetContent or live thumbnails", hr,
             preserveExistingFrame && replacingSurface);
         return false;
     }
@@ -289,6 +295,7 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
         RecoverFloatingDockCompositionFailure(host, L"Precomposed content", E_FAIL, true);
         return false;
     }
+    host.liveThumbnails.RetireAfterCommit(*dcompDevice_.Get());
     if (host.collectingMergedGlass && statusBar_)
         statusBar_->ApplyMergedDockIconGlass(host.monitor, d2dDevice_.Get(), host.mergedGlassIcons);
     if (recoveringBackdrop && host.backdrop.IsAvailable())
@@ -302,8 +309,8 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
         {
             const RECT base = host.container->GetBounds();
             const RECT visual = host.container->GetVisualPanelBounds(lastMousePoint_);
-            const bool vertical = dockSettings_.position == DockPosition::Left ||
-                dockSettings_.position == DockPosition::Right;
+            const bool vertical = host.container->Position() == DockPosition::Left ||
+                host.container->Position() == DockPosition::Right;
             snowdesktop::performance::Value("dock", "floating.panel_axis_scale", diagnosticOwner,
                 vertical ? static_cast<double>(visual.bottom - visual.top) / std::max<LONG>(1, base.bottom - base.top)
                     : static_cast<double>(visual.right - visual.left) / std::max<LONG>(1, base.right - base.left), revision);
@@ -364,6 +371,8 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (!snowdesktop::private_pointer::MessageAllowed(hwnd, msg, wp, lp)) return 0;
+    ObserveDesktopTouch(hwnd, msg, wp, lp);
+    if (HandleDockTouch(hwnd, msg, wp, lp) || HandleDesktopTouchEdge(hwnd, msg, wp, lp)) return 0;
     const snowdesktop::UiImmediatePresentationScope immediatePresentation;
     if (host.active && host.explicitDismissAvailable && !IsRectEmpty(&host.explicitDismissRect) &&
         (msg == WM_NCHITTEST || msg == WM_MOUSEACTIVATE || msg == WM_LBUTTONDOWN) &&
@@ -448,6 +457,8 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
             PreserveModernMenuHostZOrder(
                 hwnd, *reinterpret_cast<WINDOWPOS*>(lp));
         break;
+    case WM_POINTERACTIVATE:
+        return PA_NOACTIVATE;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_NCHITTEST:
@@ -480,6 +491,8 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
         return 0;
     case WM_MOUSEMOVE:
     {
+        if (!snowdesktop::touch_input::CanHover() && !snowdesktop::private_pointer::Active() &&
+            !(wp & (MK_LBUTTON | MK_RBUTTON))) return 0;
         snowdesktop::performance::Scope pointerScope("dock.input", "mouse.move");
         POINT livePointer{};
         const bool cursorKnown = snowdesktop::private_pointer::CursorPosition(&livePointer) != FALSE;
@@ -617,13 +630,35 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     {
         snowdesktop::performance::Scope clickScope("dock.input", "button.up");
         SelectPersistentDockHost(&host);
-        handlingFloatingDockInput_ = true;
-        handlingPersistentDockHost_ = &host;
-        OnLeftButtonUpAt(
-            wp, desktopPoint());
-        handlingFloatingDockInput_ = false;
-        handlingPersistentDockHost_ = nullptr;
-        UpdateFloatingDockWindowBounds(host);
+        const POINT point = desktopPoint();
+        bool promotionPresented = false;
+        {
+            std::optional<PersistentDockHost::PopupReleasePresentation> presentation;
+            if (host.active && host.frameReady && IsWindowVisible(hwnd) &&
+                host.container && dockPressedContainer_ == host.container &&
+                dockPressedEntry_ < dockEntries_.size() &&
+                !GetOpenPopupWidget() && !HasActiveContextMenuSession() &&
+                !dragSession_.HasContext() && !dragDropController_.IsTransportActive())
+            {
+                const auto* releasedEntry = host.container->EntryAtPoint(point);
+                const auto& pressed = dockEntries_[dockPressedEntry_];
+                if (releasedEntry && releasedEntry->GetEntryIndex() == dockPressedEntry_ &&
+                    (IsLogicalDockEntryType(pressed.type) || IsFolderDockEntry(pressed)))
+                {
+                    // Gather the popup's Dock damage until the promotion frame
+                    // or the release-tail layout presents it.
+                    presentation.emplace(host);
+                }
+            }
+            handlingFloatingDockInput_ = true;
+            handlingPersistentDockHost_ = &host;
+            OnLeftButtonUpAt(wp, point);
+            if (!snowdesktop::touch_input::CanHover()) OnMouseLeave();
+            handlingFloatingDockInput_ = false;
+            handlingPersistentDockHost_ = nullptr;
+            promotionPresented = presentation && presentation->promotionPresented;
+        }
+        UpdateFloatingDockWindowBounds(host, true, false, !promotionPresented);
         return 0;
     }
     case WM_CANCELMODE:
@@ -678,6 +713,18 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
         handlingPersistentDockHost_ = nullptr;
         InvalidateFloatingDockWindow(host, true);
         return 0;
+    case WM_CONTEXTMENU:
+        if (!snowdesktop::touch_input::CanHover() && lp != -1 && !HasActiveContextMenuSession())
+        {
+            POINT point = snowdesktop::touch_input::ScreenPoint(lp);
+            if (hwnd_ && ScreenToClient(hwnd_, &point))
+            {
+                SelectPersistentDockHost(&host);
+                OnRightButtonUp(MAKELPARAM(point.x, point.y));
+            }
+            return 0;
+        }
+        break;
     case WM_MOUSEWHEEL:
         SelectPersistentDockHost(&host);
         handlingFloatingDockInput_ = true;

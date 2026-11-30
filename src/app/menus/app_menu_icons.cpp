@@ -2,21 +2,28 @@
 #include "app/app.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
+#include "drag_drop/external_drop_content.h"
 #include "layout/floating_popup_rules.h"
+#include "platform/image_ocr.h"
 #include "app/dock/persistent_dock_host.h"
 #include "sort_menu.h"
 #include "background_menu_order.h"
+#include "clipboard_menu_actions.h"
 #include "tray_context_menu_placement.h"
 #include "desktop/desktop_input_activation.h"
 #include "shell/shell_extension_menu_presentation.h"
 #include "ui/menu/menu_icon_render.h"
+#include "ui/menu/menu_fluent_glyphs.h"
 #include "ui/menu/menu_label.h"
 #include "ui/menu/modern_menu.h"
 #include "ui/menu/modern_menu_appearance_rules.h"
+#include "ui/render/native_tooltip_preferences.h"
 #include "shell/power_user_menu.h"
 #include "widget/packages/widget_package_image_cache.h"
 #include "app/popup/popup_window_pair_z_order.h"
 
+#include <algorithm>
+#include <optional>
 #include <sstream>
 
 // Converts the existing HMENU command model into fully custom popup windows.
@@ -537,6 +544,61 @@ std::vector<snowdesktop::modern_menu::Item> DesktopApp::BuildModernMenuItems(HME
     return result;
 }
 
+void DesktopApp::AppendClipboardMenuActions(HMENU menu)
+{
+    namespace actions = snowdesktop::clipboard_menu_actions;
+    snowdesktop::external_drop_content::ClipboardContentFormats content;
+    using snowdesktop::menu_icon::BuiltinIcon;
+    const bool canPasteFiles = HasPasteableFileClipboardData(&content);
+    AppendMenuW(menu, MF_STRING | (canPasteFiles ? MF_ENABLED : MF_GRAYED),
+        kContextPasteCommand, _LW("app.menu.paste"));
+    SetMenuItemIcon(menu, kContextPasteCommand, L"\uF2D5", MenuIconFont::FluentRegular, BuiltinIcon::Paste);
+    SetMenuItemQuickAction(menu, kContextPasteCommand);
+    if (content.image || content.text || content.html)
+    {
+        const HMENU formats = CreatePopupMenu();
+        if (!formats) return;
+        const bool ocrAvailable = content.image && snowdesktop::image_ocr::IsAvailable();
+        for (const auto& action : actions::kActions)
+        {
+            if (!actions::AcceptsContent(action, content) ||
+                (action.UsesOcr() && !ocrAvailable)) continue;
+            std::wstring label;
+            if (action.ocrOutput == actions::OcrOutput::Clipboard)
+                label = _LW("app.menu.copy_recognized_clipboard_text");
+            else if (action.ocrOutput == actions::OcrOutput::TextFile)
+                label = _LW("app.menu.recognize_clipboard_image");
+            else
+                label = _LFW("app.menu.save_clipboard_format", std::wstring(action.Extension()));
+            if (AppendMenuW(formats, MF_STRING, action.command, label.c_str()))
+                SetMenuItemIcon(formats, action.command, action.glyph, MenuIconFont::FluentRegular);
+        }
+        auto label = std::wstring(_LW("app.menu.paste_as_file"));
+        MENUITEMINFOW item{sizeof(item)};
+        item.fMask = MIIM_ID | MIIM_SUBMENU | MIIM_STRING;
+        item.wID = kContextPasteAsFileCommand;
+        item.hSubMenu = formats;
+        item.dwTypeData = label.data();
+        const int position = GetMenuItemCount(menu);
+        if (GetMenuItemCount(formats) <= 0 || position < 0 ||
+            !InsertMenuItemW(menu, static_cast<UINT>(position), TRUE, &item))
+        {
+            DestroyMenu(formats);
+            return;
+        }
+        SetMenuItemIcon(menu, kContextPasteAsFileCommand, snowdesktop::menu_fluent_glyphs::kPasteAsFile,
+            MenuIconFont::FluentRegular, BuiltinIcon::PasteContent);
+    }
+}
+
+UINT DesktopApp::ShowModernMenu(
+    HMENU rootMenu, POINT screenPoint, HWND owner,
+    const std::function<void(snowdesktop::modern_menu::Options&)>& configure)
+{
+    return ShowModernMenu(rootMenu, screenPoint, owner, false, false, nullptr,
+        {}, {}, {}, nullptr, {}, false, 0, 0, {}, false, nullptr, configure);
+}
+
 UINT DesktopApp::ShowModernMenu(
     HMENU rootMenu, POINT screenPoint, HWND owner,
     bool placeOutsideDock, bool placeAwayFromTaskbar,
@@ -554,7 +616,8 @@ UINT DesktopApp::ShowModernMenu(
     std::function<void(UINT,
         std::vector<snowdesktop::modern_menu::Item>&)> onPrepareSubmenu,
     bool compactTextRoot,
-    snowdesktop::modern_menu::ExitReason* exitReason)
+    snowdesktop::modern_menu::ExitReason* exitReason,
+    const std::function<void(snowdesktop::modern_menu::Options&)>& configure)
 {
     if (exitReason) *exitReason = snowdesktop::modern_menu::ExitReason::None;
     if (!rootMenu)
@@ -598,14 +661,16 @@ UINT DesktopApp::ShowModernMenu(
     options.onHover = std::move(onHover);
     options.zOrderCompanion = std::move(zOrderCompanion);
     ConfigureModernMenuEventPump(options);
-    RECT popupSourceBounds{};
+    // A desktop-routed menu retains the popup layer relationship even when its
+    // anchor is outside the popup's compact native window.
+    const RECT popupSourceBounds{
+        virtualLeft_, virtualTop_, virtualLeft_ + std::max(1, virtualWidth_), virtualTop_ + std::max(1, virtualHeight_)};
     const bool floatingPopupHostVisible =
         ShouldShowFloatingPopupWindow() &&
         floatingPopupHwnd_ &&
         IsWindow(floatingPopupHwnd_) &&
         IsWindowVisible(floatingPopupHwnd_) &&
-        (owner == floatingPopupHwnd_ ||
-            (GetWindowRect(floatingPopupHwnd_, &popupSourceBounds) && PtInRect(&popupSourceBounds, screenPoint)));
+        (owner == floatingPopupHwnd_ || PtInRect(&popupSourceBounds, screenPoint));
     // A pointer can select another monitor while a menu is being prepared.
     // Bind Z-order ownership to the actual source surface, not the last
     // globally selected Dock. The menu keeps this HWND for its whole session.
@@ -683,7 +748,7 @@ UINT DesktopApp::ShowModernMenu(
                 corners[0].x, corners[0].y,
                 corners[1].x, corners[1].y,
             };
-            switch (dockSettings_.position)
+            switch (dock->Position())
             {
             case DockPosition::Top:
                 options.rootPlacement = snowdesktop::modern_menu::
@@ -745,7 +810,7 @@ UINT DesktopApp::ShowModernMenu(
             // placement clamps at the work-area edge without flipping a whole
             // menu width to the left of the clicked status-bar control.
             options.anchorRect = {screenPoint.x, barBounds.top, screenPoint.x, barBounds.bottom};
-            options.rootPlacement = generalSettings_.statusBar.position == DockPosition::Bottom
+            options.rootPlacement = generalSettings_.statusBar.MonitorLayout(BarRoleForMonitor(statusBarMenuMonitor_)).position == DockPosition::Bottom
                 ? snowdesktop::modern_menu::RootPlacement::AboveAnchorRect
                 : snowdesktop::modern_menu::RootPlacement::BelowAnchorRect;
         }
@@ -772,8 +837,48 @@ UINT DesktopApp::ShowModernMenu(
             options.rootPlacement = snowdesktop::modern_menu::RootPlacement::Default;
         }
     }
+    if (configure) configure(options);
+    std::optional<snowdesktop::NativeTooltip> clipboardTooltip;
+    if (std::ranges::any_of(items, [](const auto& item) { return item.command == kContextPasteAsFileCommand; }))
+    {
+        clipboardTooltip.emplace();
+        clipboardTooltip->SetMenuFeedback(true);
+        options.onHover = [this, &tooltip = *clipboardTooltip, hover = std::move(options.onHover)](
+            const snowdesktop::modern_menu::HoverInfo& hit) {
+            namespace actions = snowdesktop::clipboard_menu_actions;
+            const auto* action = actions::Find(hit.command);
+            snowdesktop::external_drop_content::ClipboardContentFormats content;
+            if (action) HasPasteableFileClipboardData(&content);
+            if (!action || !actions::AcceptsContent(*action, content))
+                tooltip.Hide();
+            else
+            {
+                std::wstring hint;
+                if (action->ocrOutput == actions::OcrOutput::Clipboard)
+                    hint = _LW("app.menu.copy_recognized_clipboard_text_hint");
+                else if (action->ocrOutput == actions::OcrOutput::TextFile)
+                    hint = _LW("app.menu.recognize_clipboard_image_hint");
+                else if (!action->textFormat)
+                    hint = _LW("app.menu.paste_image_as_file_hint");
+                else if (content.html && snowdesktop::clipboard_text_file::SupportsRichText(*action->textFormat))
+                    hint = _LFW("app.menu.paste_rich_text_as_file_hint", std::wstring(action->Extension()));
+                else
+                    hint = _LFW("app.menu.paste_text_as_file_hint", std::wstring(action->Extension()));
+                tooltip.Configure(snowdesktop::modern_menu::ActiveRootWindow(), dcompDevice_.Get(),
+                    dwriteFactory_.Get(), snowdesktop::NativeTooltipAppearance());
+                tooltip.SetTarget("clipboard.paste_as_file." + std::to_string(action->command), std::move(hint), hit.itemScreenRect,
+                    snowdesktop::NativeTooltipPlacement::Below);
+            }
+            if (hover) hover(hit);
+        };
+        options.zOrderCompanion = [&tooltip = *clipboardTooltip, other = std::move(options.zOrderCompanion)] {
+            const HWND window = other ? other() : nullptr;
+            return IsWindowVisible(window) || !tooltip.Visible() ? window : tooltip.Window();
+        };
+    }
     const snowdesktop::modern_menu::Result result =
         snowdesktop::modern_menu::Show(items, options);
+    if (clipboardTooltip) clipboardTooltip->Close();
     if (exitReason) *exitReason = result.reason;
     if (result.command == kContextManageMenuCommand)
     {

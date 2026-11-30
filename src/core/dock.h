@@ -4,6 +4,7 @@
 #include "item.h"
 #include "common/types.h"
 #include "dock/dock_magnification.h"
+#include "dock/dock_layout_settings.h"
 #include "dock/dock_running_drag_rules.h"
 #include "dock/dock_folder_rules.h"
 #include "dock/dock_entry_removal.h"
@@ -11,6 +12,8 @@
 
 #include <memory>
 #include <optional>
+#include <span>
+#include <unordered_map>
 #include <vector>
 
 struct DragSourceList;
@@ -91,6 +94,7 @@ public:
     size_t GetEntryIndex() const { return entryIndex_; }
     DockEntryType GetEntryType() const;
     std::wstring GetReference() const;
+    bool CanStartDrag() const;
 
 private:
     const DockEntry* Entry() const;
@@ -104,8 +108,11 @@ private:
 /** 单台显示器边缘的 Dock 容器；多个实例共享同一份 Dock 数据。 */
 class DockContainer final : public Container
 {
+    struct PresentationMotion;
+
 public:
     DockContainer(DesktopApp* app, std::vector<DockEntry>* entries, RECT area);
+    ~DockContainer() override;
 
     std::wstring GetTitle() const override { return L"Dock"; }
     snowdesktop::slot_contract::SlotSurfaceKind
@@ -126,12 +133,20 @@ public:
         const std::vector<Item*>& sourceItems, Container* origin, int mods) const override;
     void DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion region) override;
 
+    static bool PreviewFreeOrderForDrag(DesktopApp& app);
+    static void FinishFreeOrderForDrag(DesktopApp& app, bool dropped);
+    HitRegion ResolveFreeOrderPreviewTarget(POINT point, Slot*& slot, HitRegion region);
+
     size_t Capacity() const;
     bool HasCapacity(size_t additional) const;
     bool ScrollByWheelDelta(POINT pointer, int wheelDelta);
+    bool CanScrollAt(POINT pointer) const
+    {
+        return IsPointInScrollViewport(pointer) && GetMaxScrollOffset(GetBounds()) > 0;
+    }
     struct KeyboardTarget
     {
-        enum class Kind { Start, Search, Entry, Running, Frequent };
+        enum class Kind { Start, Search, Entry, Running, Frequent, WindowTitle };
         Kind kind;
         size_t index;
         std::wstring key;
@@ -151,6 +166,7 @@ public:
     RECT GetWindowsButtonRect() const;
     RECT GetSearchRect() const;
     RECT GetInteractiveBounds() const;
+    RECT GetMinimizedThumbnailAnchor(HWND window, POINT pointer, bool restoring) const;
     HMONITOR GetMonitor() const;
     RECT GetAnimationVisualBounds(bool reserveForLaunch = false) const;
     std::vector<RECT> GetOcclusionRects(POINT pointer) const;
@@ -162,11 +178,29 @@ public:
     RECT GetDesktopItemVisualRect(
         size_t itemIndex, POINT pointer) const;
     void SetReservedArea(RECT area);
+    DockMonitorLayout MonitorLayout() const;
+    DockPosition Position() const;
+    bool ShowsRunningArea() const;
+    struct WindowTitleGroup
+    {
+        std::span<const HWND> windows;
+        float amount = 0.f;
+        float itemPresence = 1.f;
+        bool interactive = false;
+        bool Visible() const { return !windows.empty() && amount > 0.f; }
+    };
+    WindowTitleGroup EntryTitleGroup(size_t index) const;
+    WindowTitleGroup RunningTitleGroup(size_t index) const;
+    RECT DrawWindowTitleGroup(ID2D1DeviceContext* context, RECT base, RECT visual, WindowTitleGroup group) const;
+    RECT WindowTitleIconRect(RECT base, RECT visual, WindowTitleGroup group) const;
+    RECT WindowTitlePreviewAnchor(RECT base, WindowTitleGroup group) const;
+    HWND WindowTitleAtPoint(POINT point, RECT* titleRect = nullptr) const;
     // Stable layout relationship, including while the bar is fullscreen-hidden.
     bool IsMergedWithStatusBar() const;
     // Shared chrome is a layout relationship, independent of animation/input.
     bool SharesStatusBarAppearance() const;
     bool IsMagnificationAnimating() const;
+    bool IsTitleTransitioning() const;
     bool AdvanceMagnificationAnimation(double nowMilliseconds);
     void PrepareEntryRemoval(size_t entryIndex);
     void CancelEntryRemoval(const DockEntry& entry);
@@ -184,6 +218,7 @@ public:
         snowdesktop::dock_magnification::HoverEntryAnimation entry;
         snowdesktop::dock_magnification::SingleFocusAnimation single;
         std::shared_ptr<EntryRemovalTimeline> removals;
+        std::shared_ptr<PresentationMotion> motion;
         std::wstring keyboardFocusKey;
     };
     PresentationState CapturePresentationState() const;
@@ -195,6 +230,8 @@ public:
     // the hit boundary until materialization can split the actual batch.
     size_t GetExternalDropInsertIndex(Slot* slot, HitRegion region) const;
     size_t GetInsertIndexAtPoint(POINT pt) const;
+    std::optional<size_t> GetSeparatorInsertIndex(POINT point) const;
+    DockEntrySection GetSectionAtPoint(POINT point) const;
     snowdesktop::dock_running_drag::Target GetRunningDragTarget(POINT pt) const;
     void DrawInsertionPreview(ID2D1DeviceContext* context, size_t insertIndex) const;
 
@@ -206,26 +243,50 @@ private:
         Trailing,
     };
 
+    struct MagnificationLayout;
+
     bool IsMagnificationSuppressed() const;
-    bool UsesEdgeAnchoredMagnification() const;
+    bool UsesSpreadEdge() const;
+    struct WindowTitleLayout;
+    WindowTitleLayout* MeasureWindowTitle(HWND window, int icon) const;
+    WindowTitleGroup ResolveTitleGroup(const std::wstring& key, std::span<const HWND> windows,
+        float itemPresence = 1.f) const;
+    int WindowTitlePadding() const;
+    float WindowTitleWidthLimit() const;
+    float WindowTitleExtent(HWND window) const;
+    float WindowTitleSlotUnits(WindowTitleGroup group) const;
+    struct WindowTitleGeometry
+    {
+        RECT plate{}, icon{}, titles{};
+        float zoom = 1.f;
+    };
+    WindowTitleGeometry LayoutWindowTitleGroup(RECT base, RECT visual, WindowTitleGroup group) const;
+    std::vector<RECT> WindowTitleSegments(const WindowTitleGeometry& geometry, WindowTitleGroup group) const;
+    RECT EdgeChromeBounds(RECT bounds) const;
     float GetMaximumMagnificationScale() const;
     float GetCurrentMagnificationScale() const;
     int GetLaunchAnimationPadding(bool reserveForLaunch = false) const;
     bool IsVertical() const;
     bool IsEdgeAttached() const;
     void RefreshEntryGroupCounts() const;
+    float FixedEntryUnits() const;
+    float FolderEntryUnits() const;
+    float SeparatorSlotUnits() const;
+    size_t ModelEntryCount() const;
+    bool HasImplicitSearchSlot() const;
+    RECT FirstVisibleFileSlot() const;
     size_t SortableEntryCount() const;
     size_t FolderEntryCount() const;
     size_t FolderEntryBegin() const;
     size_t EmptyRunningDragFixedSlots() const;
     size_t EmptyRunningDragFileSlots() const;
-    bool HasOnlyRecycleBinDragSource() const;
     bool HasOnlyFolderDragSource() const;
     bool IsFolderDragSource(Item* source) const;
     bool HasMixedFolderDragSource() const;
-    snowdesktop::dock_folder_rules::InsertRange GetDragInsertRange() const;
+    snowdesktop::dock_folder_rules::InsertRange GetDragInsertRange(POINT point) const;
     void DrawPartitionInsertionPreview(ID2D1DeviceContext* context, size_t insertIndex,
         snowdesktop::dock_folder_rules::InsertRange range, bool folderSource) const;
+    RECT InsertionBodyBounds(const Slot& slot, RECT visual) const;
     int ItemIconSize() const;
     int ItemPitch() const;
     size_t PendingFileCount(bool folders) const;
@@ -234,26 +295,20 @@ private:
     int ScaledSpacing() const;
     int ScaledSeparatorGap() const;
     float RunningSlotUnits() const;
+    RECT BoundsForRunningUnits(float runningUnits) const;
     std::vector<std::wstring> EntryRemovalKeys() const;
     void ReconcileEntryRemovals() const;
     float EntryRemovalUnits(bool folder) const;
     void DrawEntryRemovals(ID2D1DeviceContext* context, bool fixedFolders) const;
     int EdgeMargin() const;
-    std::vector<RECT> GetLeadingMagnificationRects() const;
-    std::vector<RECT> GetTrailingMagnificationRects() const;
-    MagnificationZone GetMagnificationZone(
-        const RECT& baseRect) const;
-    std::vector<RECT> GetElementBaseRects() const;
-    RECT ResolveMagnificationFocusRect(POINT pointer) const;
-    snowdesktop::dock_magnification::SingleFocusGeometry
-        GetSingleMagnificationGeometry(const RECT& baseRect) const;
-    float GetMagnificationScale(
-        const RECT& baseRect, const RECT& focusRect,
-        POINT pointer) const;
-    int GetMagnificationAxisShift(
-        const RECT& baseRect, const RECT& focusRect,
-        POINT pointer) const;
-    RECT MagnifyElementRect(const RECT& baseRect, const RECT& focusRect, POINT pointer) const;
+    const MagnificationLayout& GetMagnificationLayout() const;
+    RECT GetWindowsButtonRect(const RECT& bounds) const;
+    RECT ResolveMagnificationFocusRect(POINT pointer, const MagnificationLayout& layout) const;
+    snowdesktop::dock_magnification::SingleFocusGeometry GetSingleMagnificationGeometry(
+        const RECT& baseRect, const MagnificationLayout& layout) const;
+    RECT MagnifyElementRect(const RECT& baseRect, const RECT& focusRect,
+        POINT pointer, const MagnificationLayout& layout, bool limitAcrossDivider = true) const;
+    RECT GetVisualPanelBounds(POINT pointer, const MagnificationLayout& layout, const RECT& focus) const;
     RECT GetHoveredTitleBounds(POINT pointer) const;
     float TitleTooltipScale() const;
     RECT CalculateTitleTooltipBounds(
@@ -266,12 +321,21 @@ private:
         int tooltipWidth,
         int tooltipHeight) const;
     bool IsFocusedElementRect(const RECT& baseRect, POINT pointer) const;
+    bool IsFocusedElementRect(const RECT& baseRect, POINT pointer,
+        const MagnificationLayout& layout, const RECT& focus) const;
+    struct ScrollLayout
+    {
+        RECT viewport{};
+        int maxOffset = 0;
+        bool includesFiles = false;
+    };
+    ScrollLayout ResolveScrollLayout(const RECT& bounds, float runningUnits) const;
     RECT GetScrollViewport(const RECT& bounds) const;
     RECT GetVisualScrollViewport(POINT pointer) const;
-    // Only fixed, running and frequent applications scroll. Files and utility
-    // controls keep their trailing layout in every Dock mode.
+    RECT GetVisualScrollViewport(POINT pointer, const MagnificationLayout& layout, const RECT& focus) const;
     int GetMaxScrollOffset(const RECT& bounds) const;
     bool IsPointInScrollViewport(POINT point) const;
+    bool IsPointInScrollViewport(POINT point, RECT viewport) const;
     size_t InsertIndexFor(Slot* slot, HitRegion region) const;
     HitRegion RedirectDragToNearestInsertion(
         POINT point, Slot*& outSlot);
@@ -287,6 +351,9 @@ private:
     mutable std::uint64_t entryGroupCountGeneration_ = 0;
     mutable size_t mainEntryCount_ = 0;
     mutable size_t folderEntryCount_ = 0;
+    mutable size_t separatorEntryCount_ = 0;
+    mutable size_t folderSeparatorCount_ = 0;
+    mutable size_t quickSearchEntryIndex_ = static_cast<size_t>(-1);
     mutable int scrollOffset_ = 0;
     std::wstring keyboardFocusKey_;
     // Cache the measured tooltip size separately from its visual anchor so
@@ -299,6 +366,19 @@ private:
     mutable bool hoveredTitleBoundsCacheLightTheme_ = false;
     mutable float hoveredTitleBoundsCacheFontSize_ = 0;
     mutable snowdesktop::NativeTooltipTextLayout hoveredTitleLayout_;
+    mutable HWND titleMarqueeWindow_ = nullptr;
+    mutable ULONGLONG titleMarqueeStart_ = 0;
+    mutable bool titleMarqueeAnimating_ = false;
+    struct WindowTitleLayout
+    {
+        std::wstring title;
+        std::uint64_t fontRevision = 0;
+        float fontSize = 0, fullWidth = 0;
+        Microsoft::WRL::ComPtr<IDWriteTextLayout> full;
+    };
+    mutable std::unordered_map<HWND, WindowTitleLayout> windowTitleLayouts_;
+    std::shared_ptr<PresentationMotion> presentationMotion_;
+    mutable std::unique_ptr<MagnificationLayout> magnificationLayout_;
     // Magnification is a continuous pointer-distance field, but the semantic
     // hover owner needs spatial hysteresis at item and Dock boundaries.
     mutable RECT magnificationFocusRect_{};

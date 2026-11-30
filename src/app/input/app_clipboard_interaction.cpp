@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/menus/clipboard_menu_actions.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
 #include "common/utils.h"
@@ -6,22 +7,30 @@
 #include "desktop/desktop_source.h"
 #include "widgets/widget_folder_search.h"
 #include "drag_drop/external_drop_content.h"
+#include "drag_drop/external_drop_resources.h"
 #include "drag_drop/clipboard_file_operation.h"
+#include "drag_drop/file_backed_drop_request.h"
+#include "drag_drop/pending_drop_completion.h"
+#include "platform/image_ocr.h"
 
 #include <atomic>
 #include <chrono>
 #include <cwchar>
 
-// Folder-entry clipboard, delete and paste operations.
+// Desktop and folder-entry clipboard, delete and paste operations.
 
-bool DesktopApp::HasPasteableFileClipboardData() const
+bool DesktopApp::HasPasteableFileClipboardData(
+    snowdesktop::external_drop_content::ClipboardContentFormats* contentFormats) const
 {
+    namespace content = snowdesktop::external_drop_content;
+    if (contentFormats) *contentFormats = {};
     ComPtr<IDataObject> clipboard;
     if (FAILED(OleGetClipboard(&clipboard)) || !clipboard)
         return false;
-    return snowdesktop::external_drop_content::ProbeClipboardFileSource(
-        clipboard.Get()) !=
-        snowdesktop::external_drop_content::ClipboardFileSource::None;
+    const bool hasFiles = content::ProbeClipboardFileSource(clipboard.Get()) != content::ClipboardFileSource::None;
+    if (contentFormats)
+        *contentFormats = content::ProbeClipboardContentFormats(clipboard.Get());
+    return hasFiles;
 }
 
 bool DesktopApp::SuppressDesktopWidgetDragTargets() const
@@ -242,7 +251,10 @@ size_t DesktopApp::FindFolderMappingShortcutTarget() const
     return static_cast<size_t>(-1);
 }
 
-bool DesktopApp::WriteClipboardText(HWND owner, const std::wstring& text)
+namespace
+{
+bool WriteClipboardUnicodeText(HWND owner, const std::wstring& text,
+    std::optional<DWORD> expectedSequence = std::nullopt)
 {
     if (text.empty()) return false;
 
@@ -262,11 +274,18 @@ bool DesktopApp::WriteClipboardText(HWND owner, const std::wstring& text)
     bool written = false;
     if (OpenClipboard(owner))
     {
-        written = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, storage) != nullptr;
+        if (!expectedSequence || GetClipboardSequenceNumber() == *expectedSequence)
+            written = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, storage) != nullptr;
         CloseClipboard();
     }
     if (!written) GlobalFree(storage);
     return written;
+}
+}
+
+bool DesktopApp::WriteClipboardText(HWND owner, const std::wstring& text)
+{
+    return WriteClipboardUnicodeText(owner, text);
 }
 
 void DesktopApp::CopyPathsToClipboard(const std::vector<std::wstring>& paths)
@@ -440,7 +459,7 @@ bool DesktopApp::PasteClipboardToFolderMapping(size_t widgetIndex)
 }
 
 bool DesktopApp::PasteClipboardToFolderPath(
-    const std::wstring& targetFolderPath)
+    const std::wstring& targetFolderPath, bool pasteToDesktop, std::wstring keyedWidgetId)
 {
     if (targetFolderPath.empty())
         return false;
@@ -491,16 +510,54 @@ bool DesktopApp::PasteClipboardToFolderPath(
     }
 
     const bool asynchronous = snowdesktop::virtual_file_drop::UsesAsyncMode(clipObj.Get());
+    std::shared_ptr<snowdesktop::ShellFileOperationResult> keyedOutputs;
+    size_t insertIndex = 0;
+    auto keyedType = DesktopWidgetType::Collection;
+    if (!keyedWidgetId.empty())
+    {
+        const size_t index = FindWidgetIndexById(keyedWidgetId);
+        if (index >= widgets_.size() ||
+            (widgets_[index].type != DesktopWidgetType::Collection &&
+             widgets_[index].type != DesktopWidgetType::FileCategories)) return false;
+        keyedOutputs = std::make_shared<snowdesktop::ShellFileOperationResult>();
+        insertIndex = widgets_[index].itemKeys.size();
+        keyedType = widgets_[index].type;
+    }
     const ULONGLONG pasteStarted = GetTickCount64();
     wchar_t pasteMessage[224]{};
     swprintf_s(pasteMessage, L"Clipboard paste begin: sequence=%lu source=%d async=%d action=%d",
         clipboardSequence, static_cast<int>(source), asynchronous, static_cast<int>(action));
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input, pasteMessage);
-    auto operationCompletion = [this, action, clipboardSequence, pasteStarted](bool succeeded) {
+    auto operationCompletion = [this, action, clipboardSequence, pasteStarted, keyedOutputs,
+        widgetId = std::move(keyedWidgetId), keyedType, insertIndex](bool succeeded) mutable {
         wchar_t completionMessage[224]{};
         swprintf_s(completionMessage, L"Clipboard paste completed: sequence=%lu success=%d elapsed_ms=%llu",
             clipboardSequence, succeeded, GetTickCount64() - pasteStarted);
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input, completionMessage, succeeded ? DiagnosticLogLevel::Info : DiagnosticLogLevel::Warning);
+        if (keyedOutputs && !keyedOutputs->outputs.empty())
+        {
+            // Bind the actual filenames, including Shell collision renames and
+            // cut files already on the desktop. Never infer new paths from a directory diff.
+            const size_t target = FindWidgetIndexById(widgetId);
+            if (target < widgets_.size() && widgets_[target].type == keyedType)
+            {
+                PendingLandingCache cache;
+                cache.tick = GetTickCount();
+                for (const auto& output : keyedOutputs->outputs)
+                {
+                    if (output.destination.empty()) continue;
+                    PendingLandingEntry landing;
+                    landing.kind = DropLandingKind::WidgetIndex;
+                    landing.widgetId = widgetId;
+                    landing.createdPath = output.destination;
+                    landing.insertIndex = insertIndex++;
+                    landing.action = action;
+                    cache.entries.push_back(std::move(landing));
+                }
+                snowdesktop::pending_drop::Publish(pendingLandingCaches_, std::move(cache));
+            }
+            if (!succeeded) RequestShellRefresh();
+        }
         if (!succeeded)
             return;
         if (action == DropAction::Move &&
@@ -519,8 +576,10 @@ bool DesktopApp::PasteClipboardToFolderPath(
         RequestShellRefresh();
     };
 
-    if (source == snowdesktop::external_drop_content::ClipboardFileSource::ShellObjects ||
-        asynchronous)
+    const bool createLocalLinks = keyedOutputs && action == DropAction::Link &&
+        source == snowdesktop::external_drop_content::ClipboardFileSource::FilePaths;
+    if (!createLocalLinks && (keyedOutputs ||
+            source == snowdesktop::external_drop_content::ClipboardFileSource::ShellObjects || asynchronous))
     {
         // Keep namespace IDs and FileContents intact; a phone item cannot be
         // reduced to a local path. Shell also owns virtual folder recursion.
@@ -528,9 +587,29 @@ bool DesktopApp::PasteClipboardToFolderPath(
         const bool link = action == DropAction::Link;
         const DWORD effect = move ? DROPEFFECT_MOVE :
             link ? DROPEFFECT_LINK : DROPEFFECT_COPY;
+        snowdesktop::ShellDropRequest::ClipboardTracking tracking;
+        if (keyedOutputs)
+        {
+            tracking.result = keyedOutputs;
+            if (action == DropAction::Copy && source == snowdesktop::external_drop_content::ClipboardFileSource::ShellObjects)
+            {
+                tracking.copyVirtualFiles = [destinationPath, keyedOutputs](IDataObject* clipboard) -> HRESULT {
+                    namespace content = snowdesktop::external_drop_content;
+                    const auto staged = content::MakeContent(keyedOutputs);
+                    staged->owned = true;
+                    bool complete = false;
+                    staged->paths = TryMaterializeVirtualFilesFromDataObject(clipboard,
+                        snowdesktop::virtual_file_drop::ReadDescriptors(clipboard), &complete);
+                    if (!complete) return DV_E_FORMATETC;
+                    const auto request = snowdesktop::file_backed_drop::BuildRequest(
+                        staged->paths, destinationPath, DROPEFFECT_COPY, keyedOutputs);
+                    return request && snowdesktop::ShellFileOperationWorker::Execute(*request) ? S_OK : E_FAIL;
+                };
+            }
+        }
         return QueueAsyncShellDrop(clipObj.Get(), destinationPath,
             snowdesktop::ClipboardShellDropKeyState(effect), {}, effect,
-            std::move(operationCompletion), {}, true);
+            std::move(operationCompletion), {}, true, std::move(tracking));
     }
     auto paths = snowdesktop::external_drop_content::ReadFilePaths(clipObj.Get());
     if (paths.empty()) return false;
@@ -557,6 +636,29 @@ bool DesktopApp::PasteClipboardToFolderPath(
         sourceList.entries.push_back(std::move(entry));
     }
 
+    if (createLocalLinks)
+        return MaterializeFilesToDesktop(sourceList, action, false, nullptr,
+            std::move(operationCompletion), false, std::move(keyedOutputs));
+
+    if (pasteToDesktop && action == DropAction::Copy)
+    {
+        PendingLandingCache cache;
+        CaptureDesktopLargeIconCopies(cache, sourceList);
+        if (!cache.entries.empty())
+        {
+            cache.existingDesktopKeys = SnapshotDesktopKeys();
+            const auto result = std::make_shared<snowdesktop::ShellFileOperationResult>();
+            return MaterializeFilesToFolder(sourceList, destinationPath, action,
+                [this, cache = std::move(cache), result, done = std::move(operationCompletion)](bool succeeded) mutable {
+                    if (!result->outputs.empty())
+                    {
+                        snowdesktop::pending_drop::Complete(pendingLandingCaches_, std::move(cache), *result);
+                        if (!succeeded) RequestShellRefresh();
+                    }
+                    done(succeeded);
+                }, false, result);
+        }
+    }
     return MaterializeFilesToFolder(
         sourceList, destinationPath,
         action, std::move(operationCompletion));
@@ -566,7 +668,7 @@ bool DesktopApp::PasteClipboardToDesktop()
 {
     wchar_t desktopPath[MAX_PATH]{};
     if (snowdesktop::desktop_source::CopyDirectory(desktopPath) &&
-        PasteClipboardToFolderPath(desktopPath))
+        PasteClipboardToFolderPath(desktopPath, true))
     {
         return true;
     }
@@ -594,6 +696,128 @@ bool DesktopApp::PasteClipboardToDesktop()
         RequestShellRefresh();
     }
     return true;
+}
+
+std::optional<DesktopApp::ExternalSlotDestination>
+DesktopApp::CaptureWidgetPasteDestination(const DesktopWidget& widget, bool folderPopup) const
+{
+    ExternalSlotDestination destination;
+    destination.widgetId = widget.id;
+    destination.widgetType = widget.type;
+    destination.folderPath = widget.sourceFolderPath;
+    destination.preview.action = DropAction::Copy;
+    if (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories)
+    {
+        destination.preview.targetKind = DropTargetKind::KeyedWidget;
+        destination.preview.insertIndex = widget.itemKeys.size();
+    }
+    else if (widget.type == DesktopWidgetType::FolderMapping && !widget.sourceFolderPath.empty())
+    {
+        if (folderPopup && !dockFolderPopupAvailable_) return std::nullopt;
+        destination.preview.targetKind = DropTargetKind::FolderMapping;
+        destination.preview.insertIndex = widget.folderEntries.size();
+        destination.dockFolderPopup = folderPopup;
+        if (folderPopup && folderPreview_)
+            destination.folderPreviewSort = PendingFolderPlacement::PreviewSort{
+                widget.folderSortMode, widget.folderSortAscending};
+    }
+    else return std::nullopt;
+    return destination;
+}
+
+bool DesktopApp::HandleClipboardMenuCommand(UINT command, const ExternalSlotDestination& destination)
+{
+    if (const auto* action = snowdesktop::clipboard_menu_actions::Find(command))
+    {
+        RunClipboardContentAction(destination, *action);
+        return true;
+    }
+    if (command != kContextPasteCommand) return false;
+
+    bool accepted = false;
+    if (destination.preview.targetKind == DropTargetKind::FolderMapping)
+    {
+        const size_t index = FindWidgetIndexById(destination.widgetId);
+        const auto* widget = destination.dockFolderPopup
+            ? dockFolderPopupOpen_ && dockFolderPopupAvailable_ ? &dockFolderPopupWidget_ : nullptr
+            : index < widgets_.size() ? &widgets_[index] : nullptr;
+        if (widget && widget->type == destination.widgetType &&
+            PathsEqualInsensitive(widget->sourceFolderPath, destination.folderPath))
+            accepted = PasteClipboardToFolderPath(destination.folderPath);
+    }
+    else if (destination.preview.targetKind == DropTargetKind::KeyedWidget)
+    {
+        accepted = PasteClipboardToFolderPath(snowdesktop::desktop_source::Directory(), false,
+            destination.widgetId);
+    }
+    if (!accepted) MessageBeep(MB_ICONWARNING);
+    return true;
+}
+
+winrt::fire_and_forget DesktopApp::RunClipboardContentAction(ExternalSlotDestination destination,
+    snowdesktop::clipboard_menu_actions::Action action)
+{
+    const std::weak_ptr<int> lifetime = clipboardOcrLifetime_;
+    try
+    {
+        namespace content = snowdesktop::external_drop_content;
+        const auto result = std::make_shared<snowdesktop::ShellFileOperationResult>();
+        auto staged = content::MakeContent(result);
+        staged->owned = true;
+        {
+            snowdesktop::UiAnimationScheduler::MessagePumpScope pump(
+                uiAnimationScheduler_, [this] {
+                    FlushPendingCompositionCommit();
+                    FlushPendingQuickNavigationCompositionCommit();
+                });
+            ComPtr<IDataObject> clipboard;
+            if (SUCCEEDED(OleGetClipboard(&clipboard)) && clipboard)
+            {
+                const auto available = content::ProbeClipboardContentFormats(clipboard.Get());
+                if (snowdesktop::clipboard_menu_actions::AcceptsContent(action, available))
+                {
+                    if (action.UsesOcr() || !action.textFormat)
+                        staged->paths = TryExtractImageFromDataObject(clipboard.Get(), true);
+                    else
+                    {
+                        const auto text = available.text ? ReadDroppedUnicodeText(clipboard.Get()) : std::wstring{};
+                        const auto html = available.html && snowdesktop::clipboard_text_file::SupportsRichText(*action.textFormat)
+                            ? content::ReadClipboardHtmlFragment(clipboard.Get()) : std::string{};
+                        staged->paths = StageClipboardTextFile(text, html, *action.textFormat);
+                    }
+                }
+            }
+        }
+
+        if (action.UsesOcr() && !staged->paths.empty())
+        {
+            // Decode the staged image off the UI thread. A copy made while OCR
+            // is running must survive the completion of this older request.
+            const DWORD clipboardSequence = GetClipboardSequenceNumber();
+            const auto text = co_await snowdesktop::image_ocr::RecognizeFileAsync(
+                winrt::hstring{staged->paths.front()});
+            if (lifetime.expired() || exitRequested_) co_return;
+            if (action.ocrOutput == snowdesktop::clipboard_menu_actions::OcrOutput::Clipboard)
+            {
+                if (!WriteClipboardUnicodeText(ShellDialogOwnerHwnd(),
+                    std::wstring(text.c_str(), text.size()), clipboardSequence))
+                    MessageBeep(MB_ICONWARNING);
+                co_return;
+            }
+            staged = content::MakeContent(result);
+            staged->owned = true;
+            staged->paths = StageClipboardTextFile(text, {}, *action.textFormat);
+        }
+
+        // Keep the staged file until the asynchronous destination copy completes.
+        if (staged->paths.empty() || !CommitExternalSlotPaths(destination, staged->paths, staged->owned, true,
+            [staged](bool) {}, false, result))
+            MessageBeep(MB_ICONWARNING);
+    }
+    catch (...)
+    {
+        if (!lifetime.expired()) MessageBeep(MB_ICONWARNING);
+    }
 }
 
 /**

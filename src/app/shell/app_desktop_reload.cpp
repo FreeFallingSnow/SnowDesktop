@@ -23,6 +23,10 @@
 #include "layout/popup_icon_load_rules.h"
 #include "dock/dock_minimize_protocol.h"
 #include "platform/window_support/window_support_pointer_metadata.h"
+#include "platform/window_support/window_support_runtime.h"
+#include "ui/input/touch_simulator.h"
+#include "ui/input/touchscreen_observer.h"
+#include "ui/input/private_pointer.h"
 #include "desktop/desktop_membership_recovery.h"
 #include "desktop/folder_mapping_visibility_rules.h"
 #include "icons/icon_render_rules.h"
@@ -109,27 +113,37 @@ static std::vector<std::wstring> EnumerateRecycleBinDirectories()
     return directories;
 }
 
-/**
- * @brief 轻量检测回收站是否非空。
- * @details 仅需空/满两种图标状态，用 FindFirstFile 查找任意 $R 数据文件，
- *          找到第一个即返回，不遍历全部条目；万级条目时耗时毫秒级，
- *          远快于必须全量统计的 SHQueryRecycleBinW。
- *          注意按 $R 而非 $I 判定：清空回收站时 $R 必被删除，
- *          而 $I 元数据可能作为孤儿残留，不能作为“有内容”信号。
- */
+static bool RecycleBinDirectoryContainsItems(const std::wstring& directory)
+{
+    const auto prefix = directory + L'\\';
+    WIN32_FIND_DATAW entry{};
+    const HANDLE find = FindFirstFileW((prefix + L"$R*").c_str(), &entry);
+    if (find == INVALID_HANDLE_VALUE)
+        return false;
+
+    // Either half can be left behind. Stop at the first data entry with
+    // its matching metadata file; the count and sizes are unnecessary.
+    bool hasItems = false;
+    do
+    {
+        const std::wstring_view name(entry.cFileName);
+        if (name.size() <= 2 || (!name.starts_with(L"$R") && !name.starts_with(L"$r")))
+            continue;
+        const auto metadata = prefix + L"$I" + (entry.cFileName + 2);
+        const DWORD attrs = GetFileAttributesW(metadata.c_str());
+        hasItems = attrs != INVALID_FILE_ATTRIBUTES &&
+            (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+    } while (!hasItems && FindNextFileW(find, &entry));
+
+    FindClose(find);
+    return hasItems;
+}
+
 static bool RecycleBinContainsItems()
 {
     for (const auto& dir : EnumerateRecycleBinDirectories())
-    {
-        WIN32_FIND_DATAW findData{};
-        HANDLE find = FindFirstFileW(
-            (dir + L"\\$R*").c_str(), &findData);
-        if (find != INVALID_HANDLE_VALUE)
-        {
-            FindClose(find);
+        if (RecycleBinDirectoryContainsItems(dir))
             return true;
-        }
-    }
     return false;
 }
 
@@ -540,6 +554,16 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     }
     switch (msg)
     {
+    case WM_INPUT:
+        if (!exitRequested_ && !snowdesktop::private_pointer::Active())
+        {
+            if (const auto point = snowdesktop::touch_input::ReadTouchscreenPress(reinterpret_cast<HRAWINPUT>(lp)))
+                snowdesktop::window_support::WindowSupport().QueueHardwareTouchPress(*point, static_cast<DWORD>(GetMessageTime()));
+        }
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    case WM_INPUT_DEVICE_CHANGE:
+        if (wp == GIDC_REMOVAL) snowdesktop::touch_input::ForgetTouchscreenDevice(reinterpret_cast<HANDLE>(lp));
+        return 0;
     case WM_POWERBROADCAST:
         HandleScreenTimePower(wp, lp);
         return TRUE;
@@ -561,6 +585,10 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     case kForegroundInteractionChangedMessage:
         HandleDockForegroundInteractionChanged(
             reinterpret_cast<HWND>(wp), static_cast<DWORD>(lp));
+        return 0;
+    case snowdesktop::touch_simulation::TouchPressMessage:
+        snowdesktop::window_support::WindowSupport().QueueSimulatedTouchPress(
+            {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}, static_cast<DWORD>(wp));
         return 0;
     case kDockWindowListChangedMessage:
         if (generalSettings_.dockEnabled && !reloading_)
@@ -798,6 +826,7 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
     }
     if (reloading_) return;
     const bool incremental = snapshot && snapshot->desktopIncremental;
+    const bool desktopWasReady = desktopItemsReady_ && !initialShellReadPending_;
     snowdesktop::startup_diagnostics::Scope startup(
         incremental ? L"ReloadItems.partial" : L"ReloadItems.complete",
         initialShellReadPending_, snapshot ? snapshot->desktopItems.size() : items_.size());
@@ -1071,17 +1100,36 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
     // this same reload pass instead of waiting for the next manual refresh.
     placement.Finish();
     snowdesktop::startup_diagnostics::Call(L"ApplyPageMapping", [&] { ApplyPageMapping(); });
+    std::vector<std::wstring> largeIconCopies;
+    const auto applyPlacements = [&](bool desktopOnly) {
+        return snowdesktop::startup_diagnostics::Call(L"ApplyPendingPlacement", [&] {
+            return ApplyPendingPlacement(desktopOnly, largeIconCopies);
+        });
+    };
+    // Desktop cells can be reconciled before building the runtime tree.
+    // A member placement needs the refreshed widget containers for acceptance.
+    const bool placedDesktopOutputs = desktopWasReady && !reloadLayoutFromDisk &&
+        !layoutReload_.Pending() && !pendingLandingCaches_.empty() && applyPlacements(true);
     LayoutItems();
-    snowdesktop::startup_diagnostics::Call(L"ApplyPendingPlacement", [&] { ApplyPendingPlacement(); });
+    if (!placedDesktopOutputs && applyPlacements(false))
+    {
+        LayoutItems();
+        RequestLayoutSave();
+    }
+    for (const auto& key : largeIconCopies)
+        RequestLargeIconAsset(FindItemIndexByKey(key));
     UpdateCutState();
 
     if (snapshot) snapshot->layoutMs = GetTickCount64() - stageStarted;
     stageStarted = GetTickCount64();
-    if (!layoutReload_.Pending())
+    if (placedDesktopOutputs)
+        RequestLayoutSave(); // Persist from the settled model using the existing background save.
+    else if (!layoutReload_.Pending())
         snowdesktop::startup_diagnostics::Call(L"SaveLayoutSlots", [&] { SaveLayoutSlots(); });
     if (snapshot) snapshot->saveMs = GetTickCount64() - stageStarted;
     stageStarted = GetTickCount64();
-    RebuildContainersAndItems();
+    if (!placedDesktopOutputs)
+        RebuildContainersAndItems();
     if (snapshot) snapshot->rebuildMs = GetTickCount64() - stageStarted;
     reloading_ = false;
     if (snapshot) ApplyFileRemovalRefresh(*snapshot);

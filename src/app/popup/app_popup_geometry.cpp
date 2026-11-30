@@ -13,7 +13,6 @@
 #include "common/utils.h"
 #include "layout/popup_drag_rules.h"
 #include "layout/popup_scrollbar_layout.h"
-#include "app/dock/dock_tray_popup_state.h"
 #include "app/dock/dock_folder_popup_read.h"
 #include "widget/runtime/widget_item_layout.h"
 #include "categorized_popup_scope.h"
@@ -193,7 +192,6 @@ DesktopWidget* DesktopApp::GetOpenPopupWidget()
 const DesktopWidget* DesktopApp::GetOpenPopupWidget() const
 {
     if (dockFolderPopupOpen_ && folderPreview_ && folderPreview_->inlineBounds) return &dockFolderPopupWidget_;
-    if (dockTrayPopup_) return &dockTrayPopup_->widget;
     if (dockFolderPopupOpen_)
         return &dockFolderPopupWidget_;
     return popupWidgetIndex_ < widgets_.size()
@@ -246,21 +244,17 @@ bool DesktopApp::UsesCollectionPopupFan(const DesktopWidget& widget) const
     if ((folderPreview_ && &widget == &dockFolderPopupWidget_) ||
         IsGroupWidgetType(widget.type)) return false;
     namespace layout = snowdesktop::collection_popup_layout;
+    if (!popupAnchoredToDock_ || !layout::SupportsFanOnDock(popupDockPosition_) ||
+        !widget.fanPopup || popupFanShowAll_)
+        return false;
     // The fan always previews the full source. Search/category preferences
     // apply to its Show all view and must not change the chosen presentation.
     const size_t sourceCount = widget.type == DesktopWidgetType::FolderMapping
         ? widget.folderEntries.size() : widget.itemKeys.size();
     // Loading/empty directories retain the chosen presentation. Entry arrivals
     // must not turn a rectangular opening snapshot into a fan at completion.
-    if (layout::ResolveView(popupAnchoredToDock_, widget.fanPopup,
-            widget.listMode, popupFanShowAll_) != layout::View::Fan ||
-        !snowdesktop::dock_folder_popup_read::HasFanContent(
+    if (!snowdesktop::dock_folder_popup_read::HasFanContent(
             widget.type == DesktopWidgetType::FolderMapping, sourceCount))
-        return false;
-    // A vertical side Dock has no native fan counterpart. Use the existing
-    // grid there, and when there is insufficient space for an anchored fan.
-    if (popupAnchoredToDock_ &&
-        (popupDockPosition_ == DockPosition::Left || popupDockPosition_ == DockPosition::Right))
         return false;
     const auto metrics = GetCollectionPopupLayoutMetrics(widget);
     const auto work = GetCollectionPopupFanWorkArea(widget);
@@ -273,9 +267,7 @@ bool DesktopApp::UsesCollectionPopupList(const DesktopWidget& widget) const
     if (folderPreview_ && &widget == &dockFolderPopupWidget_) return widget.listMode;
     if (IsGroupWidgetType(widget.type))
         return ResolveWidgetContentViewData(&widget)->listMode;
-    namespace layout = snowdesktop::collection_popup_layout;
-    return layout::ResolveView(popupAnchoredToDock_, widget.fanPopup,
-        widget.listMode, popupFanShowAll_) == layout::View::List;
+    return widget.listMode && !UsesCollectionPopupFan(widget);
 }
 
 size_t DesktopApp::GetCollectionPopupFanVisibleCount(const RECT& popup) const
@@ -377,6 +369,14 @@ bool DesktopApp::HitTestCollectionPopupItem(const RECT& popup, size_t index, POI
     return PtInRect(&item, point) && PtInRect(&content, point);
 }
 
+bool DesktopApp::HitTestCollectionPopupFanScroll(const RECT& popup, POINT point) const
+{
+    RECT viewport = GetCollectionPopupContentRect(popup);
+    if (const auto* motion = GetCollectionPopupResizeTransition())
+        viewport = motion->Content(viewport, popup);
+    return PtInRect(&viewport, point) != FALSE;
+}
+
 double DesktopApp::GetCollectionPopupFanScrollOffset(const RECT& popup) const
 {
     const auto* widget = GetOpenPopupWidget();
@@ -407,7 +407,9 @@ void DesktopApp::ScrollCollectionPopupFan(double amount)
     const auto* widget = GetOpenPopupWidget();
     if (!widget || !UsesCollectionPopupFan(*widget)) return;
     const auto maximum = snowdesktop::collection_popup_layout::FanMaximumScroll(
-        GetPopupItemCount(*widget), GetCollectionPopupFanVisibleCount(popupRect_));
+        FileDropMemberLayout(*widget, nullptr).Count(GetPopupItemCount(*widget)),
+        GetCollectionPopupFanVisibleCount(popupRect_));
+    if (maximum <= 0.0) return;
     popupFanScroll_.MoveTo(popupFanScroll_.target + amount, maximum,
         snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(),
         snowdesktop::animation::RuntimeAnimationsEnabled() ? 130.0 : 0.0);
@@ -547,10 +549,7 @@ RECT DesktopApp::GetCollectionPopupRect(const DesktopWidget& widget) const
     const int cellH = metrics.cellHeight;
     const int availableWidth = std::max(
         1, workWidth - metrics.edgeMargin * 2);
-    const int maxWidth = std::min(
-        dockTrayPopup_ && &widget == &dockTrayPopup_->widget
-            ? std::min(metrics.maximumWidth, static_cast<int>(380 * metrics.scale)) : metrics.maximumWidth,
-        availableWidth);
+    const int maxWidth = std::min(metrics.maximumWidth, availableWidth);
     const int popupContentWidth = std::max(
         1, maxWidth - metrics.paddingX * 2);
     const int maxColumns = snowdesktop::collection_popup_layout::
@@ -635,12 +634,6 @@ RECT DesktopApp::GetCollectionPopupRect(const DesktopWidget& widget) const
         if (preview)
             return metrics.headerHeight + controlsHeight + detailsHeader + metrics.bottomPadding +
                 previewRows * cellH + (previewRows - 1) * metrics.gapY;
-        if (dockTrayPopup_ && &widget == &dockTrayPopup_->widget)
-        {
-            int height = metrics.headerHeight + metrics.bottomPadding + dockTrayPopup_->footerHeight;
-            for (int rowHeight : dockTrayPopup_->rowHeights) height += rowHeight;
-            return height;
-        }
         if (groupView)
         {
             const auto sizing = measureGroupPopup(popupWidthForColumns(columnCount));
@@ -846,7 +839,7 @@ RECT DesktopApp::GetCollectionPopupContentRect(const RECT& popup) const
             ResolveDetailsHeaderHeight(metrics, GetCategorizedWidgetTabHeight());
     }
     content.top = std::min(top, content.bottom);
-    return dockTrayPopup_ ? snowdesktop::dock_tray::popup::Viewport(content, dockTrayPopup_->footerHeight) : content;
+    return content;
 }
 
 std::pair<RECT, int> DesktopApp::GetCollectionPopupScrollbarLayout(const RECT& popup) const
@@ -968,10 +961,6 @@ int DesktopApp::GetCollectionPopupMaxScrollOffset(const DesktopWidget& widget, c
 {
     if (auto* view = GetHostedFolderMappingPopupView(popup)) return view->GetMaxScrollOffset();
     const RECT content = GetCollectionPopupContentRect(popup);
-    if (dockTrayPopup_ && &widget == &dockTrayPopup_->widget)
-    {
-        return snowdesktop::dock_tray::popup::MaximumScroll(content, dockTrayPopup_->rowHeights);
-    }
     const int visibleHeight = std::max(1, static_cast<int>(content.bottom - content.top));
     return std::max(0, GetCollectionPopupContentHeight(widget, popup, content) - visibleHeight);
 }
@@ -1021,17 +1010,6 @@ RECT DesktopApp::FileDropPopupCell(const RECT& popup, size_t linearIndex) const
     if (auto* view = GetHostedFolderMappingPopupView(popup)) return view->GetMemberLayoutRect(linearIndex);
     const auto metrics = GetOpenCollectionPopupLayoutMetrics();
     const RECT content = GetCollectionPopupContentRect(popup);
-    if (dockTrayPopup_)
-    {
-        if (linearIndex == dockTrayPopup_->targets.size())
-        {
-            const RECT full{content.left, content.top, content.right, popup.bottom - metrics.bottomPadding};
-            return snowdesktop::dock_tray::popup::LaunchButton(full, dockTrayPopup_->footerHeight,
-                static_cast<int>(14 * metrics.scale));
-        }
-        return snowdesktop::dock_tray::popup::Row(content, dockTrayPopup_->rowHeights,
-            linearIndex, popupScrollOffset_, dockTrayPopup_->rowGap);
-    }
     const auto presentItem = [&](RECT item) {
         if (const auto* motion = GetCollectionPopupResizeTransition())
         {

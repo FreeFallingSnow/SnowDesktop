@@ -14,12 +14,16 @@ namespace snowdesktop
 // A cut selection may contain files from several directories. Moving an item
 // already in the destination is a no-op, not a reason to discard its peers.
 inline void RemoveClipboardMoveNoOps(
-    std::vector<std::wstring>& paths, const std::wstring& folder)
+    std::vector<std::wstring>& paths, const std::wstring& folder,
+    std::vector<ShellFileOperationOutput>* retained = nullptr)
 {
     const auto target = folder_self_drop_rules::NormalizeFolderPath(folder);
     paths.erase(std::remove_if(paths.begin(), paths.end(), [&](const auto& path) {
-        return folder_self_drop_rules::NormalizeFolderPath(
+        const bool sameParent = folder_self_drop_rules::NormalizeFolderPath(
             std::filesystem::path(path).parent_path().wstring()) == target;
+        if (retained && sameParent && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES)
+            retained->push_back({path, path, true});
+        return sameParent;
     }), paths.end());
 }
 
@@ -31,7 +35,7 @@ inline void RemoveClipboardMoveNoOps(
 template<class Execute>
 std::optional<bool> TryExecuteClipboardFileOperation(
     IDataObject* dataObject, const std::wstring& folder, DWORD effect,
-    Execute&& execute)
+    Execute&& execute, const std::shared_ptr<ShellFileOperationResult>& outputs = {})
 {
     if (!dataObject || (effect != DROPEFFECT_COPY && effect != DROPEFFECT_MOVE))
         return std::nullopt;
@@ -43,23 +47,32 @@ std::optional<bool> TryExecuteClipboardFileOperation(
     if (paths.empty() || folder.empty() ||
         folder_self_drop_rules::IsSelfContainedFolderDrop(paths, folder))
         return false;
+    std::vector<ShellFileOperationOutput> retained;
     if (effect == DROPEFFECT_MOVE)
     {
-        RemoveClipboardMoveNoOps(paths, folder);
-        if (paths.empty()) return true;
+        RemoveClipboardMoveNoOps(paths, folder, outputs ? &retained : nullptr);
+        if (paths.empty())
+        {
+            if (!outputs) return true;
+            outputs->outputs = std::move(retained);
+            return !outputs->outputs.empty();
+        }
     }
 
     std::wstring destination = folder;
     if (destination.back() != L'\\' && destination.back() != L'/')
         destination += L'\\';
     ShellFileOperationRequest request;
-    request.result = std::make_shared<ShellFileOperationResult>();
+    request.result = outputs ? outputs : std::make_shared<ShellFileOperationResult>();
     request.steps.push_back({
         static_cast<UINT>(effect == DROPEFFECT_MOVE ? FO_MOVE : FO_COPY),
         std::move(paths), std::move(destination),
         static_cast<FILEOP_FLAGS>(FOF_NOCONFIRMATION | FOF_NOERRORUI |
             FOF_RENAMEONCOLLISION)});
-    return std::forward<Execute>(execute)(request);
+    const bool succeeded = std::forward<Execute>(execute)(request);
+    if (outputs)
+        for (auto& output : retained) outputs->outputs.push_back(std::move(output));
+    return succeeded;
 }
 
 // A native move already removed the source. Match the optimized-move protocol

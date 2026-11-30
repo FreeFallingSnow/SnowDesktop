@@ -6,6 +6,7 @@
 #include "ui/preview/component_preview.h"
 #include "ui/render/native_tooltip_preferences.h"
 #include "widget/runtime/widget_engine.h"
+#include "widget/view/widget_outline.h"
 #include "common/utils.h"
 #include "desktop/desktop_source.h"
 #include "widget/packages/widget_package.h"
@@ -782,13 +783,18 @@ DesktopApp::RenderWidgetMenuPreview(
     {
         // Desktop icon entrances have no full-cell panel backdrop. Their
         // shared Dock renderer owns the icon material and its outline.
+        ComPtr<ID2D1Factory> outlineFactory;
+        context->GetFactory(&outlineFactory);
+        const auto widgetOutline = !iconMode && previewEngine ?
+            previewEngine->ResolveWidgetOutline(data->id, outlineFactory.Get(),
+                ToD2DRect(stageBounds)).positioned : nullptr;
         snowdesktop::widget_preview::DrawStage(context.Get(), stageBounds,
             { stage.lightTheme, !iconMode && stageAppearance.glassEnabled,
                 stageAppearance.glassBlurRadius,
                 static_cast<float>(ScaleWidgetCu(
                     globalAppearance.cornerRadius, data->cellScale)) },
             { stage.canvasWidth, stage.canvasHeight,
-                stage.offsetX, stage.offsetY }, stage.wallpaper);
+                stage.offsetX, stage.offsetY }, stage.wallpaper, widgetOutline.Get());
         if (iconMode && iconBeautifySettings_.enabled && iconBeautifySettings_.glassEnabled)
         {
             const auto& outline = snowdesktop::icon_beautify::ShapeOutline(iconBeautifySettings_.shape);
@@ -1649,10 +1655,7 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     PrepareMenuIconsForPoint(screenPoint);
 
     HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu,
-        HasPasteableFileClipboardData()
-            ? MF_STRING : MF_STRING | MF_GRAYED,
-        kContextPasteCommand, _LW("app.menu.paste"));
+    AppendClipboardMenuActions(menu);
     AppendMenuW(menu, MF_STRING, kContextRefreshCommand, _LW("app.menu.refresh"));
     AppendFileHistoryMenu(menu);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1980,9 +1983,6 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         MenuIconFont::FluentRegular, BuiltinIcon::NewItem);
     SetMenuItemIcon(menu, kContextRefreshCommand, L"",
         MenuIconFont::BuiltinFluentFromLegacy, BuiltinIcon::Refresh);
-    SetMenuItemIcon(menu, kContextPasteCommand, L"",
-        MenuIconFont::BuiltinFluentFromLegacy, BuiltinIcon::Paste);
-    SetMenuItemQuickAction(menu, kContextPasteCommand);
     SetMenuItemQuickAction(menu, kContextRefreshCommand);
     SetMenuItemIcon(menu, kContextMoreCommand,
         snowdesktop::menu_fluent_glyphs::kMoreOptions,
@@ -2111,9 +2111,14 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
             BuildAddWidgetMenuItems(allLuaWidgets, luaWidgets,
                 luaPage, luaSearch, luaFilter, workshopAvailable));
     };
-    snowdesktop::NativeTooltip historyTooltip;
-    historyTooltip.SetMenuFeedback(true);
-    auto previewWidgetMenuItem = [&](const snowdesktop::modern_menu::HoverInfo& hover) {
+    snowdesktop::NativeTooltip actionTooltip;
+    actionTooltip.SetMenuFeedback(true);
+    auto showActionTooltip = [&](const char* key, std::wstring body, RECT anchor) {
+        actionTooltip.Configure(snowdesktop::modern_menu::ActiveRootWindow(), dcompDevice_.Get(),
+            dwriteFactory_.Get(), snowdesktop::NativeTooltipAppearance());
+        actionTooltip.SetTarget(key, std::move(body), anchor, snowdesktop::NativeTooltipPlacement::Below);
+    };
+    auto onMenuHover = [&](const snowdesktop::modern_menu::HoverInfo& hover) {
         if (hover.command == kFileUndoCommand || hover.command == kFileRedoCommand)
         {
             const bool redo = hover.command == kFileRedoCommand;
@@ -2143,14 +2148,12 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
                     body = redo ? _LFW("app.fileHistory.redoDelete", paths) :
                         _LFW("app.fileHistory.undoDelete", paths);
                 }
-                historyTooltip.Configure(snowdesktop::modern_menu::ActiveRootWindow(), dcompDevice_.Get(),
-                    dwriteFactory_.Get(), snowdesktop::NativeTooltipAppearance());
-                historyTooltip.SetTarget(redo ? "file_history.redo" : "file_history.undo", std::move(body),
-                    hover.itemScreenRect, snowdesktop::NativeTooltipPlacement::Below);
+                showActionTooltip(redo ? "file_history.redo" : "file_history.undo",
+                    std::move(body), hover.itemScreenRect);
             }
-            else historyTooltip.Hide();
+            else actionTooltip.Hide();
         }
-        else historyTooltip.Hide();
+        else actionTooltip.Hide();
         if (!wallpaperPrefetchStarted &&
             IsAddWidgetMenuCommand(hover.command))
         {
@@ -2245,15 +2248,15 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     snowdesktop::background_menu_order::Mark(menu);
     UINT command = ShowModernMenu(menu, screenPoint, hwnd_,
         false, false, nullptr, changeDisplaySetting,
-        previewWidgetMenuItem, searchLuaWidgets, &shellRequest,
+        onMenuHover, searchLuaWidgets, &shellRequest,
         [&]() {
             const HWND window = preview.window.Handle();
-            return IsWindowVisible(window) || !historyTooltip.Visible()
-                ? window : historyTooltip.Window();
+            return IsWindowVisible(window) || !actionTooltip.Visible()
+                ? window : actionTooltip.Window();
         }, false,
         kContextPageRename, kContextPageRenameCancel,
         prepareWidgetSubmenu);
-    historyTooltip.Close();
+    actionTooltip.Close();
     preview.window.Close();
 
     if (sortMenu) DestroyMenu(sortMenu);
@@ -2381,7 +2384,15 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
             if (CapturePageLayoutSnapshot().revision == pageSnapshot.revision)
                 ConfirmPageRemoval(clickedPageId, screenPoint);
             break;
-        default: break;
+        default:
+        {
+            ExternalSlotDestination destination;
+            destination.preview.targetKind = DropTargetKind::Desktop;
+            destination.preview.anchorCell = newItemTarget.cell;
+            destination.preview.action = DropAction::Copy;
+            HandleClipboardMenuCommand(command, destination);
+            break;
+        }
         }
     }
     RestoreDesktopWindowLayer();

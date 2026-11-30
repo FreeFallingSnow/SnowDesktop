@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/input/touch_input.h"
 #include "dock/dock_tray_rules.h"
 #include "dock/floating_dock_rules.h"
 #include "app/app.h"
@@ -87,7 +88,7 @@ RECT DesktopApp::GetDesktopHoverDamage(POINT point, const DockContainer* dock) c
     }
     if (dock && !IsDockHostedByPersistentHost(dock))
         include(snowdesktop::floating_dock_rules::ExpandHostForTitleLayer(
-            dock->GetInteractiveBounds(), dockSettings_.position), 4);
+            dock->GetInteractiveBounds(), dock->Position()), 4);
     if (GetOpenPopupWidget() && !IsCollectionPopupHostedByFloatingWindow() && PtInRect(&popupRect_, point))
         include(popupRect_, 6);
     if (!luaWidgetPanelRequest_.widgetId.empty() && !ShouldShowFloatingPopupWindow() &&
@@ -245,15 +246,34 @@ bool DesktopApp::PresentCollectionPopupHoverChange(POINT previousHover, bool all
 void DesktopApp::OnMouseLeave()
 {
     snowdesktop::performance::Scope trace("input", "hover.mouse_leave");
+    if (!snowdesktop::touch_input::CanHover() && !snowdesktop::private_pointer::Active())
+    {
+        const POINT previous = lastMousePoint_;
+        lastMousePoint_ = {LONG_MIN, LONG_MIN};
+        CancelPopupHover();
+        ClearListTitleHover();
+        SetPageNavHotEdgeHover(0);
+        navAutoFlipDir_ = 0;
+        navAutoFlipTick_ = 0;
+        floatingDockHoverHandoffPending_ = false;
+        floatingDockHoverHandoffRect_ = {};
+        UpdateLuaStackIndicator(lastMousePoint_);
+        dockTitleTooltip_.Hide();
+        luaWidgetTooltip_.Hide();
+        if (widgetEngine_) widgetEngine_->ClearInteractionHover();
+        if (dockWindowPreview_ && !dockWindowPreview_->TouchOpened()) HideDockWindowPreview();
+        if (!PresentCollectionPopupHoverChange(previous)) PresentPassiveHoverVisualChange(previous);
+        UpdateLargeIconHover();
+        return;
+    }
+    if (!largeIconSettingsPickKeys_.empty()) HideDragHintWindow();
     UpdateLuaStackIndicator(POINT{LONG_MIN, LONG_MIN});
     POINT popupPoint{};
     if (hwnd_ && IsWindow(hwnd_) && snowdesktop::private_pointer::CursorPosition(&popupPoint) &&
         ScreenToClient(hwnd_, &popupPoint))
     {
-        DockTrayPopupPointerMove(popupPoint);
         UpdatePopupCloseOnMouseLeave(popupPoint);
     }
-    else DockTrayPopupPointerMove({LONG_MIN, LONG_MIN});
     POINT hoverPoint{};
     const bool hoverPointAvailable = TryGetDesktopHoverPointFromCursor(hoverPoint);
     if (hoverPointAvailable) UpdatePopupHover(hoverPoint);
@@ -295,7 +315,7 @@ void DesktopApp::OnMouseLeave()
     if (dockWindowPreview_ && dockWindowPreview_->IsVisible())
     {
         if (dockWindowPreviewHover_.TimerArmed() &&
-            dockWindowPreviewHover_.UpdateTarget({}, true, false).cancelTimer)
+            dockWindowPreviewHover_.UpdateTarget({}, true, false, {}).cancelTimer)
             KillTimer(hwnd_, kDockWindowPreviewHoverTimerId);
         dockWindowPreview_->ScheduleHide();
     }
@@ -914,6 +934,7 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
         pressedEntryIndex < dockEntries_.size() &&
         !IsLogicalDockEntryType(dockEntries_[pressedEntryIndex].type) &&
         IsFolderDockEntry(dockEntries_[pressedEntryIndex]);
+    const bool openQuickSearch = entryType == DockEntryType::QuickSearch && dock->IsSearchPoint(point);
 
     size_t appItemIndex = frequentItemIndex;
     if (appItemIndex >= items_.size() && entryType == DockEntryType::DesktopItem)
@@ -978,6 +999,11 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
     // second release for folders and closed items using double-click launch.
     // In single-click mode the first release already launched the item, so
     // consume the second release without launching it again.
+    if (entryType == DockEntryType::QuickSearch)
+    {
+        if (openQuickSearch) OpenQuickNavigation(QuickNavigationInvocationSource::DockSearch);
+        return true;
+    }
     const size_t trayTargetCount = appItemIndex < items_.size() && !folderEntry ? DockTrayTargetCount(appItemIndex) : 0;
     if (trayTargetCount)
     {
@@ -988,7 +1014,7 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
             dockPendingDoubleClickTick_ = 0;
             if (snowdesktop::dock_tray::ResolveClick(false, trayTargetCount, dockSettings_.singleClickLaunchItems, true) ==
                 snowdesktop::dock_tray::ClickAction::ActivateTray)
-                TryActivateDockTray(ResolveDockAppIdentity(appItemIndex).executablePath, appItemIndex, pressedAnchorScreen);
+                TryActivateDockTray(ResolveDockAppIdentity(appItemIndex), appItemIndex, pressedAnchorScreen);
             return true;
         }
         dockPendingDoubleClickEntry_ = pressedEntryIndex;
@@ -996,7 +1022,7 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
         dockPendingDoubleClickTick_ = GetTickCount();
         const auto trayClick = snowdesktop::dock_tray::ResolveClick(false, trayTargetCount, dockSettings_.singleClickLaunchItems, false);
         if (trayClick == snowdesktop::dock_tray::ClickAction::ActivateTray || trayClick == snowdesktop::dock_tray::ClickAction::OpenPicker)
-            TryActivateDockTray(ResolveDockAppIdentity(appItemIndex).executablePath, appItemIndex, pressedAnchorScreen);
+            TryActivateDockTray(ResolveDockAppIdentity(appItemIndex), appItemIndex, pressedAnchorScreen);
         return true;
     }
     if (matchingPendingDoubleClick &&
@@ -1048,6 +1074,11 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
             static_cast<size_t>(-1);
         return true;
     }
+
+    // A release within click slop can be outside the pressed icon.
+    if ((!runningAppKey.empty() || (appItemIndex < items_.size() && !folderEntry)) &&
+        TryOpenDockWindowPicker(mouseDownPoint_))
+        return true;
 
     if (dockSettings_.singleClickLaunchItems &&
         appItemIndex < items_.size() && !folderEntry &&
@@ -1137,11 +1168,32 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
 void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
     bool rightButtonRelease)
 {
+    const bool openedCollectionOnPress = !rightButtonRelease &&
+        std::exchange(desktopCollectionOpenPressHandled_, false);
     const auto outsidePanelGeneration = std::exchange(luaPanelOutsidePressGeneration_, 0);
     const bool rightDrop = rightButtonItemDrag_;
-    if (DockTrayPopupPointerUp(upPoint)) return;
     if (!snowdesktop::drag_input_rules::IsItemDragRelease(
             rightDrop, rightButtonRelease)) return;
+    if (!rightButtonRelease && dockPressedTitleWindow_)
+    {
+        const HWND title = dockPressedTitleWindow_;
+        auto* dock = GetDockContainerAtPoint(upPoint);
+        RECT anchor{};
+        const bool activate = dock && dock == dockPressedContainer_ &&
+            dock->WindowTitleAtPoint(upPoint, &anchor) == title && IsWindow(title);
+        mouseDown_ = false;
+        mouseDownHit_ = nullptr;
+        ClearDockPressedState();
+        if (IsOwnedPointerCaptureWindow(snowdesktop::private_pointer::Capture()))
+            ReleaseCapturePreservingPointerState();
+        if (activate)
+        {
+            MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&anchor), 2);
+            ActivateOrToggleDockTaskWindow(title, anchor);
+        }
+        return;
+    }
+    const bool collapsedSelection = !rightButtonRelease && CompleteItemSelectionClick(wp, upPoint);
     if (auto* view = GetCategorizedPopupView(); view &&
         (view->HasCategoryTabPress() || view->IsSearchPointerSelecting()))
     {
@@ -1190,7 +1242,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
     if (HandleUsageGuidePointerUp(upPoint)) return;
     {
         snowdesktop::InteractiveLayoutSave save(this);
-        if (HandleLargeIconPointerUp()) return;
+        if (HandleLargeIconPointerUp(upPoint)) return;
     }
     if (middleButtonWidgetMove_) return;
     if (dragSession_.IsActive())
@@ -1655,12 +1707,31 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
 
     if (!dragSession_.IsActive())
     {
-        if (HandleDockClickRelease(upPoint))
+        if (!collapsedSelection && HandleDockClickRelease(upPoint))
             return;
         const bool previewMarquee = folderPreview_ && marqueeActive_ && marqueeDockFolderPopup_;
         if (previewMarquee) UpdateMarqueeSelection(upPoint);
-        const bool otherSelectionDamage = marqueeActive_ || dockPressedContainer_ ||
+        bool inlinePreviewSelected = false;
+        if (!marqueeActive_ && marqueeDockFolderPopup_ && mouseDown_ && !mouseDownHit_ &&
+            folderPreview_ && folderPreview_->inlineBounds && !rightButtonRelease &&
+            !(wp & (MK_CONTROL | MK_SHIFT)))
+        {
+            const RECT viewport = GetMarqueeViewportRect();
+            const size_t host = FindWidgetIndexById(folderPreview_->hostWidgetId);
+            if (host < widgets_.size() && PtInRect(&viewport, upPoint))
+            {
+                SelectWidgetOnly(host);
+                (void)QueueDesktopWidgetComposition(widgets_[host].id);
+                inlinePreviewSelected = true;
+            }
+        }
+        const bool otherSelectionDamage = collapsedSelection || inlinePreviewSelected || marqueeActive_ || dockPressedContainer_ ||
             pendingCtrlToggleDesktopIndex_ < items_.size() || pendingCtrlToggleWidgetItem_;
+        // The opening press already updated the selection and published the
+        // popup. Its release may arrive through either HWND.
+        const bool collectionReleaseWithoutDamage = openedCollectionOnPress &&
+            !mouseDown_ && !mouseDownHit_ && mouseDownWidgetIndex_ >= widgets_.size() &&
+            !dragSession_.HasContext() && !dragDropController_.IsTransportActive() && !outsidePanelGeneration;
         ClearDockPressedState();
         RECT luaDamage{};
         if (mouseDownWidgetIndex_ < widgets_.size() &&
@@ -1709,6 +1780,13 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                 (void)widgetEngine_->RetryWidget(
                     luaContent->id,
                     luaContent->packageId);
+            }
+            else if (!loaded && hostActionClicked &&
+                hostAction == snowdesktop::widget_runtime::
+                    WidgetHostAction::IgnorePackageImageQuota)
+            {
+                (void)widgetEngine_->IgnorePackageImageQuotaAndRetry(
+                    luaContent->id, luaContent->packageId);
             }
             else if (loaded)
             {
@@ -1772,9 +1850,9 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             (void)QueueDesktopWidgetComposition(folderPreview_->hostWidgetId);
         else if (previewMarquee && ShouldShowFloatingPopupWindow())
             InvalidateFloatingPopupWindow(true);
-        else if (otherSelectionDamage || IsRectEmpty(&luaDamage))
+        else if (otherSelectionDamage || (IsRectEmpty(&luaDamage) && !collectionReleaseWithoutDamage))
             InvalidateRect(hwnd_, nullptr, FALSE);
-        else
+        else if (!IsRectEmpty(&luaDamage))
         {
             InflateRect(&luaDamage, 4, 4);
             InvalidateRect(hwnd_, &luaDamage, FALSE);
@@ -1790,7 +1868,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
 
     if (rightDrop)
     {
-        ResolveCurrentDragTargetAt(upPoint);
+        ResolveCurrentDragTargetAt(upPoint, true);
         DWORD releaseKeyState = MK_RBUTTON;
         if (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) releaseKeyState |= MK_CONTROL;
         if (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) releaseKeyState |= MK_ALT;
@@ -1839,7 +1917,10 @@ cleanup:
     dockFolderPopupMarqueeInitialSelection_.clear();
     pendingCtrlToggleDesktopIndex_ = static_cast<size_t>(-1);
     pendingCtrlToggleWidgetItem_ = nullptr;
-    RefreshPageNavHotEdgeHoverAt(upPoint);
+    if (snowdesktop::touch_input::CanHover() || snowdesktop::private_pointer::Active())
+        RefreshPageNavHotEdgeHoverAt(upPoint);
+    else
+        SetPageNavHotEdgeHover(0);
     navAutoFlipDir_ = 0;
     navAutoFlipTick_ = 0;
     mouseDown_ = false;

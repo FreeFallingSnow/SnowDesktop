@@ -3,9 +3,13 @@
 #include "dock/dock_app_identity_rules.h"
 #include "dock/dock_running_animation.h"
 #include <windows.h>
+#include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
+
+namespace snowdesktop::dock_window_thumbnail { class Thumbnail; }
 
 enum class DockWindowVisualState
 {
@@ -38,7 +42,9 @@ struct DockWindowPreviewTarget
     std::wstring identityKey;
     std::wstring targetToken;
     RECT anchorScreen{};
+    RECT actionAnchorScreen{};
     bool floatingLayer = false;
+    bool windowTitleCapsule = false;
     // Borrowed from the running snapshot for synchronous toolbar prefetch.
     std::span<const HWND> trackedWindows;
 };
@@ -51,6 +57,7 @@ struct DockWindowInfo
     bool foreground = false;
     // All identity-matched task windows, including non-representative siblings.
     std::vector<HWND> trackedWindows;
+    std::vector<HWND> documentWindows;
 };
 
 struct DockRunningAppInfo
@@ -69,5 +76,14 @@ struct DockRunningAppInfo
     bool minimized = false;
     bool foreground = false;
     bool selected = false;
+    // A per-window task retains this thumbnail across show-state changes.
+    std::shared_ptr<snowdesktop::dock_window_thumbnail::Thumbnail> minimizedThumbnail;
+    struct ThumbnailMotion
+    {
+        bool restoring;
+        float fromAmount;
+    };
+    std::optional<ThumbnailMotion> thumbnailMotion;
     std::vector<HWND> trackedWindows;
+    std::vector<HWND> documentWindows;
 };

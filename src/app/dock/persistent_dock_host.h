@@ -3,6 +3,7 @@
 #include "app/app.h"
 #include "desktop/desktop_hover_types.h"
 #include "dock/floating_dock_rules.h"
+#include "dock/dock_window_live_thumbnails.h"
 #include "navigation/quick_navigation_animation_rules.h"
 #include "system/status_bar/status_bar.h"
 #include "ui/render/ui_animation_scheduler.h"
@@ -69,9 +70,46 @@ struct DesktopApp::PersistentDockHost
     bool compositionRenderRecoveryPending = false;
     bool compositionPaintInProgress = false;
     bool collectingPanelIcons = false;
+    bool drawLiveThumbnails = false;
     bool collectingMergedGlass = false;
     std::vector<snowdesktop::PanelBackdropIcon> mergedGlassIcons;
     bool immediatePaintDeferred = false;
+    class ImmediatePaintDeferral final
+    {
+    public:
+        explicit ImmediatePaintDeferral(PersistentDockHost& host) noexcept
+            : deferred_(host.immediatePaintDeferred), previous_(deferred_)
+        {
+            deferred_ = true;
+        }
+        ~ImmediatePaintDeferral() { deferred_ = previous_; }
+        ImmediatePaintDeferral(const ImmediatePaintDeferral&) = delete;
+        ImmediatePaintDeferral& operator=(const ImmediatePaintDeferral&) = delete;
+
+    private:
+        bool& deferred_;
+        const bool previous_;
+    };
+    class PopupReleasePresentation final
+    {
+    public:
+        explicit PopupReleasePresentation(PersistentDockHost& host) noexcept
+            : host_(host), defer_(host), previous_(host.popupReleasePresentation)
+        {
+            host_.popupReleasePresentation = this;
+        }
+        ~PopupReleasePresentation() { host_.popupReleasePresentation = previous_; }
+        PopupReleasePresentation(const PopupReleasePresentation&) = delete;
+        PopupReleasePresentation& operator=(const PopupReleasePresentation&) = delete;
+
+        bool promotionPresented = false;
+
+    private:
+        PersistentDockHost& host_;
+        ImmediatePaintDeferral defer_;
+        PopupReleasePresentation* const previous_;
+    };
+    PopupReleasePresentation* popupReleasePresentation = nullptr;
     bool windowRegionPending = false;
     bool backdropRecoveryPending = false;
     bool desktopLayerRestorePending = false;
@@ -85,7 +123,9 @@ struct DesktopApp::PersistentDockHost
     DesktopBackdropCompositor backdrop;
     ComPtr<IDCompositionTarget> dcompTarget;
     ComPtr<IDCompositionVisual2> dcompVisual;
+    ComPtr<IDCompositionVisual2> dcompContentVisual;
     ComPtr<IDCompositionSurface> dcompSurface;
+    snowdesktop::dock_window_thumbnail::LiveThumbnailLayer liveThumbnails;
     UINT compWidth = 0;
     UINT compHeight = 0;
 };

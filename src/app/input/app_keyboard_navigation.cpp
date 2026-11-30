@@ -1,5 +1,6 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
+#include "dock/dock_window_rules.h"
 #include "common/utils.h"
 #include "diagnostics/crashlog.h"
 #include "widget/runtime/widget_item_layout.h"
@@ -173,12 +174,12 @@ void DesktopApp::NavigateDesktopGrid(WPARAM arrowKey)
     auto targets = gridTargets();
     struct DockTarget { DockContainer* dock; DockContainer::KeyboardTarget target; };
     std::vector<DockTarget> dockTargets;
-    const bool verticalDock = dockSettings_.position == DockPosition::Left ||
-        dockSettings_.position == DockPosition::Right;
     for (const auto& container : containers_)
     {
         auto* dock = dynamic_cast<DockContainer*>(container.get());
         if (!dock) continue;
+        const auto position = dock->Position();
+        const bool verticalDock = position == DockPosition::Left || position == DockPosition::Right;
         for (auto& target : dock->KeyboardTargets(horizontal != verticalDock))
         {
             targets.push_back({DesktopDirectionSurface::Dock, dockTargets.size(),
@@ -379,11 +380,20 @@ bool DesktopApp::ActivateDesktopSurfaceKeyboardFocus(bool repeated)
             break;
         case Kind::Running:
             if (focused->index < dockUnpinnedRunningApps_.size())
-                ActivateOrToggleDockWindow(dockUnpinnedRunningApps_[focused->index].window,
-                    std::nullopt, nullptr, anchor);
+            {
+                const auto& app = dockUnpinnedRunningApps_[focused->index];
+                std::optional<snowdesktop::dock_window_rules::DockClickAction> action;
+                if (app.minimizedThumbnail)
+                    action = snowdesktop::dock_window_rules::ResolveDockClickAction(
+                        true, IsIconic(app.window) != FALSE, app.foreground);
+                ActivateOrToggleDockWindow(app.window, action, nullptr, anchor);
+            }
             break;
         case Kind::Frequent:
             ActivateOrToggleDockItem(focused->index, std::nullopt, nullptr, anchor);
+            break;
+        case Kind::WindowTitle:
+            ActivateOrToggleDockTaskWindow(reinterpret_cast<HWND>(focused->index), anchor);
             break;
         case Kind::Entry:
             if (focused->index < dockEntries_.size())

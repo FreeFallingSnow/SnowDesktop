@@ -1,9 +1,9 @@
 #include "pch.h"
 #include "dock/dock_settings_rules.h"
 #include <algorithm>
+#include "settings/bar_settings_rules.h"
 #include "settings/settings_snapshot.h"
 #include "desktop_style_page_presenter.h"
-#include "merged_bar_height_editor.h"
 #include "settings_presenter_controls.h"
 #include "desktop/desktop_style_presets.h"
 #include "dock/dock_collection_icon_rules.h"
@@ -180,7 +180,6 @@ struct DesktopStylePagePresenter::Impl
     DockPageActions actions;
     muxc::StackPanel root;
     muxc::GridView presets;
-    std::unique_ptr<MergedBarHeightEditor> mergedHeight;
     muxc::StackPanel companionOptions;
     muxc::ComboBox companionPosition, companionForm;
     SettingRow companionPositionRow, companionFormRow;
@@ -448,38 +447,21 @@ struct DesktopStylePagePresenter::Impl
         const std::vector<std::string> monitorOptions{
             "app.dock.first_screen", "app.dock.last_screen", "app.dock.all_screens"};
         AddChoice(dockCard, "settings.dock.monitor", "", "desktopStyle.dock.monitor", monitorOptions,
-            [](const auto&, const auto& value) { return static_cast<int>(value.monitorScope); },
-            [this](int index) { EmitDock([index](auto& value) { value.monitorScope = static_cast<DockMonitorScope>(index); }); }, DockEnabled);
-        const auto barCard = AddSection(style, "settings.nav.statusBar");
-        AddToggle(barCard, "statusBar.enabled", "", "desktopStyle.statusBar.enable", BarEnabled,
-            [this](bool enabled) { EmitGeneral([enabled](auto& value) { value.statusBar.enabled = enabled; }); });
-        AddChoice(barCard, "statusBar.position", "", "desktopStyle.statusBar.position",
-            {"app.dock.bottom", "app.dock.top"},
-            [](const auto& value, const auto&) { return static_cast<int>(value.statusBar.position); },
-            [this](int index) { EmitGeneral([index](auto& value) { value.statusBar.position = static_cast<DockPosition>(index); }); }, BarEnabled);
-        AddChoice(barCard, "settings.dock.monitor", "", "desktopStyle.statusBar.monitor", monitorOptions,
-            [](const auto& value, const auto&) { return static_cast<int>(value.statusBar.monitorScope); },
-            [this](int index) { EmitGeneral([index](auto& value) { value.statusBar.monitorScope = static_cast<DockMonitorScope>(index); }); }, BarEnabled);
+            [](const auto&, const auto& value) {
+                return value.monitorVisibility == kDefaultBarMonitorVisibility ? static_cast<int>(value.monitorScope) : -1;
+            },
+            [this](int index) { EmitDock([index](auto& value) {
+                value.monitorScope = static_cast<DockMonitorScope>(index);
+                value.monitorVisibility = kDefaultBarMonitorVisibility;
+            }); }, DockEnabled);
 
-        const auto taskbarCard = AddSection(style, "settings.nav.taskbar");
-        AddChoice(taskbarCard, "settings.bars.taskbarMode", "", "desktopStyle.taskbar.displayMode",
-            {"settings.bars.taskbarVisible", "settings.taskbar.autoHide", "settings.dock.suppressTaskbar", "settings.taskbar.suppressAllTaskbars"},
-            [](const auto&, const auto& value) { return TaskbarDisplayMode(value); },
-            [this](int index) {
-                if (!CanSelectTaskbarDisplayMode(index, general.dockEnabled,
-                    general.runtimeModules.Allows(runtime_modules::Module::Taskbar)))
-                { Sync(); return; }
-                EmitDock([index](auto& value) { SetTaskbarDisplayMode(value, index); });
-            });
-
-        const auto spaceCard = AddSection(style, "settings.desktopStyle.spaceCoordination");
-        AddDockToggle(spaceCard, "settings.dock.reserveScreenSpace", "settings.dock.reserveScreenSpace.description",
+        AddDockToggle(dockCard, "settings.dock.reserveScreenSpace", "settings.dock.reserveScreenSpace.description",
             "desktopStyle.dock.reserveScreenSpace", &DockSettings::reserveScreenSpace,
             [](const auto& settings, const auto& value) {
                 const auto state = ResolveBarSettingsAvailability(settings.dockEnabled, value, settings.statusBar, GetSystemMetrics(SM_CMONITORS));
                 return settings.dockEnabled && !value.showOnlyWhenSummoned && !state.allDockMerged;
             });
-        AddToggle(spaceCard, "settings.dock.allowDesktopContentOverlap", "settings.dock.allowDesktopContentOverlap.description",
+        AddToggle(dockCard, "settings.dock.allowDesktopContentOverlap", "settings.dock.allowDesktopContentOverlap.description",
             "desktopStyle.dock.allowDesktopContentOverlap",
             [](const auto&, const auto& value) {
                 return dock_settings_rules::ShouldReserveDesktopWorkArea(value.showOnlyWhenSummoned, value.allowDesktopContentOverlap);
@@ -492,8 +474,34 @@ struct DesktopStylePagePresenter::Impl
                     settings.dockEnabled, value, settings.statusBar, GetSystemMetrics(SM_CMONITORS)).allDockMerged;
             });
 
-        mergedHeight = std::make_unique<MergedBarHeightEditor>(localize);
-        spaceCard.Children().Append(mergedHeight->Content());
+        const auto barCard = AddSection(style, "settings.nav.statusBar");
+        AddToggle(barCard, "statusBar.enabled", "", "desktopStyle.statusBar.enable", BarEnabled,
+            [this](bool enabled) { EmitGeneral([enabled](auto& value) { value.statusBar.enabled = enabled; }); });
+        AddChoice(barCard, "statusBar.position", "", "desktopStyle.statusBar.position",
+            {"app.dock.bottom", "app.dock.top"},
+            [](const auto& value, const auto&) { return static_cast<int>(value.statusBar.position); },
+            [this](int index) { EmitGeneral([index](auto& value) { value.statusBar.position = static_cast<DockPosition>(index); }); }, BarEnabled);
+        AddChoice(barCard, "settings.dock.monitor", "", "desktopStyle.statusBar.monitor", monitorOptions,
+            [](const auto& value, const auto&) {
+                const auto& bar = value.statusBar;
+                return bar.monitorVisibility == kDefaultBarMonitorVisibility ? static_cast<int>(bar.monitorScope) : -1;
+            },
+            [this](int index) { EmitGeneral([index](auto& value) {
+                value.statusBar.monitorScope = static_cast<DockMonitorScope>(index);
+                value.statusBar.monitorVisibility = kDefaultBarMonitorVisibility;
+            }); }, BarEnabled);
+
+        const auto taskbarCard = AddSection(style, "settings.nav.taskbar");
+        AddChoice(taskbarCard, "settings.bars.taskbarMode", "", "desktopStyle.taskbar.displayMode",
+            {"settings.bars.taskbarVisible", "settings.taskbar.autoHide", "settings.dock.suppressTaskbar", "settings.taskbar.suppressAllTaskbars"},
+            [](const auto&, const auto& value) { return TaskbarDisplayMode(value); },
+            [this](int index) {
+                if (!CanSelectTaskbarDisplayMode(index, general.dockEnabled,
+                    general.runtimeModules.Allows(runtime_modules::Module::Taskbar)))
+                { Sync(); return; }
+                EmitDock([index](auto& value) { SetTaskbarDisplayMode(value, index); });
+            });
+
         const auto related = AddSection(style, "settings.common.relatedSettings");
         AddRelatedLink(related, "settings.dock.visibilityAndSummon", "settings.related.dockVisibility",
             SettingsRoute::ForPage(SettingsPage::Dock, "dock.showOnlyWhenSummoned"),
@@ -928,6 +936,7 @@ struct DesktopStylePagePresenter::Impl
         }
         for (const auto& choice : choices)
         {
+            choice->control.PlaceholderText(L("app.settings.custom"));
             choice->control.SelectedIndex(choice->read(general, dock));
             if (choice->focus == "desktopStyle.taskbar.displayMode" && choice->control.Items().Size() == 4)
             {
@@ -958,7 +967,6 @@ struct DesktopStylePagePresenter::Impl
             muxc::ToolTipService::SetToolTip(card.item, winrt::box_value(card.title.Text()));
         }
         muxa::AutomationProperties::SetName(presets, L("settings.desktopStyle.presets"));
-        mergedHeight->RefreshLocalizedText();
         const auto localizeDraft = [this](const muxc::ComboBox& control, SettingRow& row,
             std::string_view label, std::initializer_list<std::string_view> options) {
             const int selectedIndex = control.SelectedIndex();
@@ -1003,7 +1011,6 @@ struct DesktopStylePagePresenter::Impl
     void Close() noexcept
     {
         if (closed) return;
-        mergedHeight->Flush(); mergedHeight->Close();
         closed = true;
         active = false;
         gate->alive = false;
@@ -1023,7 +1030,7 @@ DesktopStylePagePresenter::DesktopStylePagePresenter(LocalizeCallback localize,
     const mux::Style& cardStyle, ApplyPresetCallback applyPreset)
     : impl_(std::make_unique<Impl>(std::move(localize), cardStyle, std::move(applyPreset))) {}
 DesktopStylePagePresenter::~DesktopStylePagePresenter() { Close(); }
-void DesktopStylePagePresenter::SetActions(DockPageActions actions) { impl_->mergedHeight->SetActions(actions); impl_->actions = std::move(actions); }
+void DesktopStylePagePresenter::SetActions(DockPageActions actions) { impl_->actions = std::move(actions); }
 bool DesktopStylePagePresenter::NeedsRecommendedAnimations(std::string_view preset) const
 {
     return !impl_->closed && impl_->hasSnapshot &&
@@ -1050,7 +1057,6 @@ void DesktopStylePagePresenter::ApplySnapshot(const SettingsSnapshot& snapshot)
         if (presetNavigation) impl_->SelectPresetForFocus(snapshot.route.focusId);
         return;
     }
-    impl_->mergedHeight->Update(snapshot);
     impl_->monitorCount = monitorCount;
     impl_->generation = snapshot.generation;
     impl_->gate->generation = snapshot.generation;
@@ -1098,7 +1104,6 @@ void DesktopStylePagePresenter::Activate(std::string_view focusId)
 }
 void DesktopStylePagePresenter::Deactivate()
 {
-    impl_->mergedHeight->Flush();
     impl_->active = false;
     impl_->gate->active = false;
     impl_->gate->pending = false;
@@ -1109,8 +1114,6 @@ void DesktopStylePagePresenter::RegisterFocusTargets(const std::function<void(st
 {
     if (!target || impl_->closed) return;
     target("desktopStyle", impl_->presets);
-    target("desktopStyle.dock.mergedBarHeight", impl_->mergedHeight->Content().Visibility() == mux::Visibility::Visible
-        ? impl_->mergedHeight->FocusTarget().as<mux::FrameworkElement>() : impl_->adjustmentTitle);
     for (const auto preset : kPresets) target("desktopStyle." + std::string(preset), impl_->presets);
     for (const auto& toggle : impl_->toggles) target(toggle->focus, toggle->control);
     for (const auto& choice : impl_->choices) target(choice->focus, choice->control);

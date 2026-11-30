@@ -24,6 +24,7 @@
 
 namespace
 {
+constexpr int kListTextInsetDip = 8;
 constexpr const char* kScopeKeys[] = {"quickNav.type.all", "quickNav.type.app", "quickNav.type.file",
     "quickNav.type.web", "quickNav.type.settings", "quickNav.type.run", "quickNav.type.calculator"};
 constexpr const wchar_t* kScopeGlyphs[] = {L"\uF690", L"\uF123", L"\uF419", L"\uF45B", L"\uF6AA", L"\uF583", L"\uE233"};
@@ -473,6 +474,10 @@ std::vector<DesktopApp::QuickNavigationListRow> DesktopApp::BuildQuickNavigation
                     rows.push_back({Kind::Scope, static_cast<size_t>(type), ScopeLabel(type),
                         Utf8ToWide(navigationSettings_.prefixes[static_cast<size_t>(type) - 1]), {}, true});
         }
+        else if (quickNavigation_->collapsed)
+        {
+            rows.push_back({Kind::Notice, 0, _LW("quickNav.search.scopedHint"), {}, {}, false});
+        }
         return rows;
     }
     const auto header = [&](std::wstring title) { rows.push_back({Kind::Header, 0, std::move(title), {}, {}, false}); };
@@ -568,6 +573,8 @@ std::vector<DesktopApp::QuickNavigationListRow> DesktopApp::BuildQuickNavigation
 }
 int DesktopApp::QuickNavigationListRowHeight(const QuickNavigationListRow& row) const
 {
+    if (row.kind == QuickNavigationListRow::Kind::Notice)
+        return QuickNavScale(QuickNavigationHintHeightDip(navigationSettings_.layout.secondaryFontSize));
     return QuickNavScale(row.kind == QuickNavigationListRow::Kind::Header ? 28 :
         row.kind == QuickNavigationListRow::Kind::Scope ? 48 : navigationSettings_.layout.resultRowHeight);
 }
@@ -620,10 +627,13 @@ void DesktopApp::DrawQuickNavigationList(ID2D1DeviceContext* context)
             (quickNavigation_->listSelection < 0 && row.kind == Kind::Scope && i == 1);
         const bool hovered = row.enabled && PtInRect(&content, quickNavigation_->lastMousePoint) &&
             PtInRect(&bounds, quickNavigation_->lastMousePoint);
-        if (row.kind == Kind::Header)
+        if (row.kind == Kind::Header || row.kind == Kind::Notice)
         {
-            bounds.left += QuickNavScale(8);
-            DrawD2DTextEllipsis(context, row.title, bounds, quickNavigation_->pathTextFormat.Get(), ToD2DColor(theme.headerText));
+            const int inset = QuickNavScale(kListTextInsetDip);
+            bounds.left += inset;
+            bounds.right -= inset;
+            const auto& textColor = row.kind == Kind::Header ? theme.headerText : theme.appTypeText;
+            DrawD2DTextEllipsis(context, row.title, bounds, quickNavigation_->pathTextFormat.Get(), ToD2DColor(textColor));
             continue;
         }
         DrawD2DRoundedRectangle(context, bounds, static_cast<float>(QuickNavScale(navigationSettings_.layout.itemRadius)),
@@ -631,10 +641,9 @@ void DesktopApp::DrawQuickNavigationList(ID2D1DeviceContext* context)
             ToD2DColor(selected ? theme.selectedBorder : hovered ? theme.appRowHoverStroke : theme.resultBorder));
         const int size = QuickNavScale(36);
         RECT icon = MakeRect(bounds.left + QuickNavScale(8), (bounds.top + bounds.bottom - size) / 2, bounds.left + QuickNavScale(8) + size, (bounds.top + bounds.bottom + size) / 2);
-        if (row.kind != Kind::Notice)
-            DrawD2DRoundedRectangle(context, icon, static_cast<float>(QuickNavScale(navigationSettings_.layout.itemRadius)),
-                ToD2DColor(theme.iconPlateFill),
-                ToD2DColor(theme.iconPlateBorder));
+        DrawD2DRoundedRectangle(context, icon, static_cast<float>(QuickNavScale(navigationSettings_.layout.itemRadius)),
+            ToD2DColor(theme.iconPlateFill),
+            ToD2DColor(theme.iconPlateBorder));
         if (row.kind == Kind::App && row.index < quickNavigation_->appResultIndices.size())
             DrawQuickNavAppIcon(context, quickNavigation_->appEntries[quickNavigation_->appResultIndices[row.index]], icon);
         else if (row.kind == Kind::Everything && row.index < quickNavigation_->everythingResults.size())
@@ -678,10 +687,10 @@ void DesktopApp::DrawQuickNavigationList(ID2D1DeviceContext* context)
         }
         else if (row.kind == Kind::Scope)
             DrawQuickNavigationActionIcon(context, static_cast<QuickNavigationSearchType>(row.index), icon, 28);
-        else if (row.kind != Kind::Notice)
+        else
             DrawQuickNavigationActionIcon(context, quickNavigation_->searchType, icon, 28);
         RECT title = bounds;
-        title.left = row.kind == Kind::Notice ? bounds.left + QuickNavScale(8) : icon.right + QuickNavScale(8);
+        title.left = icon.right + QuickNavScale(8);
         title.right -= QuickNavScale(8);
         if (row.kind == Kind::Scope)
         {
@@ -692,7 +701,8 @@ void DesktopApp::DrawQuickNavigationList(ID2D1DeviceContext* context)
             DrawD2DRoundedRectangle(context, prefix, static_cast<float>(QuickNavScale(4)),
                 ToD2DColor(theme.searchBg, .3f), ToD2DColor(theme.searchBorder, .32f));
             RECT prefixText = prefix; prefixText.left += QuickNavScale(6); prefixText.right -= QuickNavScale(6);
-            DrawQuickNavigationCenteredText(context, row.detail, prefixText, quickNavigation_->pathTextFormat.Get(), ToD2DColor(theme.appTypeText));
+            DrawD2DTextEllipsis(context, row.detail, prefixText, quickNavigation_->pathTextFormat.Get(),
+                ToD2DColor(theme.appTypeText), DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             title.right = prefix.left - QuickNavScale(12);
             DrawQuickNavigationCenteredText(context, row.title, title, quickNavigation_->itemTextFormat.Get(), ToD2DColor(selected ? theme.selectedText : theme.appNameText));
             continue;
@@ -852,12 +862,16 @@ void DesktopApp::DrawQuickNavigationMenus(ID2D1DeviceContext* context)
     }
     if (quickNavigation_->menu == QuickNavigationMenu::None)
     {
-        if (quickNavigation_->collapsed && GetQuickNavigationEffectiveSearchText().empty())
+        if (quickNavigation_->collapsed && quickNavigation_->searchType == QuickNavigationSearchType::All &&
+            GetQuickNavigationEffectiveSearchText().empty())
         {
-            const int padding = QuickNavScale(std::max(4, navigationSettings_.layout.padding - 8));
-            RECT hint = MakeRect(quickNavigation_->rect.left + padding, quickNavigation_->rect.bottom - QuickNavScale(32),
-                quickNavigation_->rect.right - padding, quickNavigation_->rect.bottom - QuickNavScale(8));
-            DrawD2DTextEllipsis(context, _LW(quickNavigation_->searchType == QuickNavigationSearchType::All ? "quickNav.search.shortcutHint" : "quickNav.search.scopedHint"),
+            const RECT panel = quickNavigation_->rect;
+            const RECT search = GetQuickNavigationSearchRect(panel);
+            const RECT content = GetQuickNavigationContentRect(panel);
+            const int inset = QuickNavScale(kListTextInsetDip);
+            const LONG footerTop = std::max(search.bottom, content.bottom);
+            const RECT hint = MakeRect(content.left + inset, footerTop, content.right - inset, panel.bottom);
+            DrawD2DTextEllipsis(context, _LW("quickNav.search.shortcutHint"),
                 hint, quickNavigation_->pathTextFormat.Get(), ToD2DColor(theme.appTypeText));
         }
         return;

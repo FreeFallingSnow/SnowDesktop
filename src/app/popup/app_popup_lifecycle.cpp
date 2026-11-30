@@ -6,7 +6,6 @@
 #include "common/utils.h"
 #include "layout/folder_sort_rules.h"
 #include "layout/list_detail_rules.h"
-#include "app/dock/dock_tray_popup_state.h"
 #include "app/dock/persistent_dock_host.h"
 #include "diagnostics/performance_trace.h"
 
@@ -165,6 +164,7 @@ void DesktopApp::OpenDockFolderPopupAt(
     DismissActiveContextMenuForPopupTransition();
     SuspendInlineFolderPreview();
 
+    HMONITOR deferredDockPromotion = nullptr;
     if (DockContainer* dock =
             GetDockContainerAtPoint(anchorPoint))
     {
@@ -182,7 +182,7 @@ void DesktopApp::OpenDockFolderPopupAt(
                 anchorScreen.y += virtualTop_;
             }
             EnsureFloatingDockVisibleForAssociatedSurface(
-                anchorScreen);
+                anchorScreen, &deferredDockPromotion);
         }
     }
 
@@ -225,7 +225,6 @@ void DesktopApp::OpenDockFolderPopupAt(
         return;
     }
     pendingCollectionPopupOpen_.reset();
-    ResetDockTrayPopup();
     PreserveDockFolderPopupDragSourceForTransition();
     ClearPopupDragTarget();
     bool targetPending = false;
@@ -393,7 +392,7 @@ void DesktopApp::OpenDockFolderPopupAt(
             const RECT itemBounds =
                 dock->GetElementVisualRect(
                     dockItem->GetBounds(), anchorPoint);
-            popupDockPosition_ = dockSettings_.position;
+            popupDockPosition_ = dock->Position();
             popupAnchoredToDock_ = true;
             collectionPopupDockHost_ =
                 FindPersistentDockHost(dock);
@@ -436,30 +435,23 @@ void DesktopApp::OpenDockFolderPopupAt(
     if (!ResumeFolderPreviewForPopup({}, dockFolderPopupMappingWidgetId_))
         RefreshDockFolderPopup(nullptr, false);
     StartCollectionPopupAnimation(
-        reverseClosingAnimation);
-    if (popupAnchoredToDock_)
-    {
-        PersistentDockHost* host =
-            collectionPopupDockHost_;
-        if (host &&
-            IsPersistentDockHostEffectivelyFloating(*host))
-        {
-            SelectPersistentDockHost(host);
-            UpdateFloatingDockWindowBounds(*host);
-            InvalidateFloatingDockWindow(*host, true);
-        }
-    }
+        reverseClosingAnimation, false, deferredDockPromotion);
+    PresentDockForCollectionPopup();
     InvalidateCollectionPopupDesktopScene(previousBounds);
     UpdateFloatingPopupWindowBounds(true);
 }
 
 void DesktopApp::StartCollectionPopupAnimation(
-    bool reverseClosingAnimation, bool fromFan)
+    bool reverseClosingAnimation, bool fromFan, HMONITOR deferredDockPromotion)
 {
     snowdesktop::performance::Scope openingScope("popup", "animation.prepare");
     const auto refreshDockTitles = [&]() {
         SyncDockTitleTooltip();
         InvalidateDockRects();
+    };
+    const auto presentDeferredDock = [&] {
+        refreshDockTitles();
+        ShowFloatingDock(deferredDockPromotion, DockRevealSource::AssociatedSurface, true);
     };
     const DesktopWidget* widget = GetOpenPopupWidget();
     // Reversing an expanded panel keeps the effect chosen when it began closing.
@@ -482,9 +474,13 @@ void DesktopApp::StartCollectionPopupAnimation(
     {
         popupAnimation_.ShowImmediately();
         ResetCollectionPopupAnimationCache();
-        refreshDockTitles();
+        if (deferredDockPromotion) presentDeferredDock();
+        else refreshDockTitles();
         return;
     }
+    // Publish the Dock in its target band before the popup acquires its
+    // backdrop and snapshot. The popup model and anchor are already ready.
+    if (deferredDockPromotion) presentDeferredDock();
     // The snapshot visual belongs to the shared topmost popup host. Materialize
     // and size that host before preparing the animation cache so the snapshot
     // can be attached to the correct DComp tree instead of falling back to
@@ -507,7 +503,7 @@ void DesktopApp::StartCollectionPopupAnimation(
         UpdateCollectionPopupCompositionAnimation();
         EnsureUiAnimationFrame();
     }
-    refreshDockTitles();
+    if (!deferredDockPromotion) refreshDockTitles();
     wchar_t message[240]{};
     swprintf_s(message,
         L"Popup animation prepared: driver=%s cacheMs=%.2f folder=%d fan=%d items=%llu",
@@ -520,17 +516,34 @@ void DesktopApp::StartCollectionPopupAnimation(
 
 
 
-void DesktopApp::InvalidateCollectionPopupDesktopScene(RECT previousBounds)
+RECT DesktopApp::GetCollectionPopupDesktopFootprint(RECT previousBounds) const
 {
-    // A windowed popup owns its backdrop. The desktop only updates the
-    // popup footprint and any scene invalidation required by an active drag.
-    InvalidateDragStaticScene(!IsCollectionPopupHostedByFloatingWindow() ||
-        dragSession_.HasContext() || dragDropController_.IsExternalDragActive());
-    if (!hwnd_ || !IsWindow(hwnd_)) return;
+    const bool floatingSnapshot = IsCollectionPopupHostedByFloatingWindow() &&
+        popupAnimationOverlay_.active &&
+        popupAnimationOverlay_.host == UiCompositionAnimationHost::FloatingPopup;
+    // The independent host owns the snapshot and glass. Keep desktop damage
+    // when an older footprint, desktop interaction, or pointer occlusion may change.
+    if (floatingSnapshot && IsRectEmptyRect(previousBounds) &&
+        !desktopBackdropFullCollectionPending_ && !GetCollectionPopupResizeTransition() &&
+        !dragSession_.HasContext() && !dragDropController_.IsTransportActive() &&
+        widgetAction_ == WidgetAction::None && !marqueeActive_ &&
+        !PtInRect(&popupRect_, lastMousePoint_) &&
+        !PtInRect(&floatingPopupCollectionRegion_, lastMousePoint_))
+        return {};
 
     RECT dirty{};
     UnionRect(&dirty, &previousBounds, &popupRect_);
     UnionRect(&dirty, &dirty, &popupAnimationCacheRect_);
+    return dirty;
+}
+
+void DesktopApp::InvalidateCollectionPopupDesktopScene(RECT previousBounds)
+{
+    InvalidateDragStaticScene(!IsCollectionPopupHostedByFloatingWindow() ||
+        dragSession_.HasContext() || dragDropController_.IsExternalDragActive());
+    if (!hwnd_ || !IsWindow(hwnd_)) return;
+
+    RECT dirty = GetCollectionPopupDesktopFootprint(previousBounds);
     if (IsCollectionPopupHostedByFloatingWindow())
     {
         const size_t sourceIndex = dockFolderPopupOpen_
@@ -599,28 +612,17 @@ void DesktopApp::FinalizeCloseCollectionPopup()
     auto pendingOpen =
         std::move(pendingCollectionPopupOpen_);
     pendingCollectionPopupOpen_.reset();
-    RECT dirty{};
-    UnionRect(&dirty, &popupRect_, &previewBounds);
+    RECT dirty = GetCollectionPopupDesktopFootprint(previewBounds);
     UnionRect(&dirty, &dirty, &sourceFrame);
-    if (!IsRectEmptyRect(popupAnimationCacheRect_))
-    {
-        if (IsRectEmptyRect(dirty))
-            dirty = popupAnimationCacheRect_;
-        else
-            UnionRect(
-                &dirty, &dirty,
-                &popupAnimationCacheRect_);
-    }
     popupAnimation_.ResetHidden();
     ResetCollectionPopupAnimationCache();
     if (popupWidgetIndex_ == static_cast<size_t>(-1) &&
-        !dockFolderPopupOpen_ && !dockTrayPopup_ && !pendingOpen && !temporaryPreview)
+        !dockFolderPopupOpen_ && !pendingOpen && !temporaryPreview)
     {
         if (!IsRectEmptyRect(previewBounds)) InvalidateCollectionPopupDesktopScene(previewBounds);
         ResumeInlineFolderPreview();
         return;
     }
-    ResetDockTrayPopup();
     if (dockFolderPopupOpen_)
         CancelDockFolderPopupIconLoads();
     ClearPopupDragTarget();
@@ -686,7 +688,13 @@ void DesktopApp::FinalizeCloseCollectionPopup()
                 pendingOpen->categoryId);
         }
     }
-    else ResumeInlineFolderPreview();
+    else
+    {
+        ResumeInlineFolderPreview();
+        const POINT point = dragSession_.CurrentPoint();
+        if (dragSession_.IsActive() && FindInactiveInlineFolderPreviewHostAtPoint(point))
+            RefreshDragTargetAt(point, DropActionToMods(dragSession_.Action()));
+    }
 }
 
 void DesktopApp::ClearDockFolderPopupEntries()
@@ -747,8 +755,17 @@ void DesktopApp::BeginCollectionPopupClose(bool clearSelection)
     PreserveDockFolderPopupDragSourceForTransition();
     if (clearSelection && !dragSession_.HasContext())
     {
-        // Clearing desktop selection can change retained surfaces outside the popup.
-        if (ClearSelection())
+        const bool desktopCollection = !popupAnchoredToDock_ && !dockFolderPopupOpen_ &&
+            popupWidgetIndex_ < widgets_.size() && widgets_[popupWidgetIndex_].type == DesktopWidgetType::Collection &&
+            !folderPreview_ && !dragDropController_.IsTransportActive() &&
+            widgetAction_ == WidgetAction::None && !marqueeActive_ && !GetCollectionPopupResizeTransition();
+        if (desktopCollection)
+        {
+            // The closing snapshot captures the cleared popup. Invalidate the
+            // old selection's desktop and Dock projections before that handoff.
+            UpdateWidgetControlSelection(nullptr, [this] { ClearSelection(); }, false);
+        }
+        else if (ClearSelection())
             desktopBackdropFullCollectionPending_ = true;
         for (auto& entry :
              dockFolderPopupWidget_.folderEntries)
@@ -766,6 +783,10 @@ void DesktopApp::BeginCollectionPopupClose(bool clearSelection)
         FinalizeCloseCollectionPopup();
         return;
     }
+    const bool stableFloatingContent = popupAnimation_.IsInteractive() && !popupAnimation_.IsAnimating() &&
+        !GetCollectionPopupResizeTransition() && !(folderPreview_ && folderPreview_->inlineBounds) &&
+        !IsLuaPanelHostedByFloatingWindow() && !IsLuaStackIndicatorVisible() &&
+        !dragSession_.HasContext() && !dragDropController_.IsExternalDragActive();
     UpdateFloatingPopupWindowBounds(false);
     PrepareCollectionPopupAnimationCache();
     if (dockFolderPopupContainer_) dockFolderPopupContainer_->SetPopupResizeTransition({});
@@ -798,6 +819,15 @@ void DesktopApp::BeginCollectionPopupClose(bool clearSelection)
     {
         UpdateCollectionPopupCompositionAnimation();
         EnsureUiAnimationFrame();
+    }
+    else if (stableFloatingContent &&
+        popupAnimationOverlay_.host == UiCompositionAnimationHost::FloatingPopup)
+    {
+        // Starting the native track already paints and commits the floating
+        // surface. The source on the desktop still needs its own refresh.
+        InvalidateCollectionPopupDesktopScene();
+        SyncLuaWidgetTooltip();
+        return;
     }
     InvalidateCollectionPopupAnimation(true);
 }

@@ -12,7 +12,9 @@ namespace snowdesktop::native_item_drag_source
 // payload that the actual pointer-start route would refuse to capture.
 inline bool CanStart(const Item* pressed)
 {
-    return pressed && !dynamic_cast<const DockRunningItem*>(pressed);
+    if (!pressed || dynamic_cast<const DockRunningItem*>(pressed)) return false;
+    if (const auto* entry = dynamic_cast<const DockEntryItem*>(pressed)) return entry->CanStartDrag();
+    return true;
 }
 struct Captured
 {
@@ -20,13 +22,21 @@ struct Captured
     std::vector<Item*> items;
 };
 template<class ReadSelected>
-Captured Capture(Item* pressed, bool pressedDockEntryWithoutSelection, ReadSelected&& selected)
+Captured Capture(Item* pressed, bool allowUnselectedDockItem, ReadSelected&& selected)
 {
     Captured result;
     if (!CanStart(pressed)) return result;
     result.source = pressed->GetContainer();
     result.items = std::forward<ReadSelected>(selected)(result.source);
-    if (result.items.empty() && pressedDockEntryWithoutSelection) result.items.push_back(pressed);
+    if (dynamic_cast<const DockContainer*>(result.source))
+    {
+        // Pin generated launchers as a group. Saved entries use the reorder path.
+        const bool frequent = dynamic_cast<const DockFrequentItem*>(pressed) != nullptr;
+        std::erase_if(result.items, [frequent](const Item* item) {
+            return !CanStart(item) || (dynamic_cast<const DockFrequentItem*>(item) != nullptr) != frequent;
+        });
+    }
+    if (result.items.empty() && allowUnselectedDockItem) result.items.push_back(pressed);
     return result;
 }
 }

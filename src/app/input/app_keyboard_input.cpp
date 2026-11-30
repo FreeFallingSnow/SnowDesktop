@@ -160,7 +160,9 @@ bool DesktopApp::SelectDockFolderPopupKeyboardItem(size_t visibleIndex, bool pre
     const size_t index = GetPopupFolderEntryIndex(popup, visibleIndex);
     if (index >= popup.folderEntries.size()) return false;
     if (auto* view = GetCategorizedPopupView()) view->SetSearchFocused(false);
-    ClearSelection();
+    if (const auto* component = GetFolderPreviewComponent(); component && component->selected)
+        SelectWidgetOnly(FindWidgetIndexById(component->id));
+    else ClearSelection();
     for (auto& entry : popup.folderEntries) entry.selected = false;
     popup.folderEntries[index].selected = true;
     keyboardNavWidgetIndex_ = FindWidgetIndexById(dockFolderPopupMappingWidgetId_);
@@ -186,12 +188,18 @@ bool DesktopApp::SelectDockFolderPopupKeyboardItem(size_t visibleIndex, bool pre
 
 bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
 {
+    if (key != VK_SHIFT && key != VK_CONTROL && key != VK_MENU)
+        selectionController_.BeginInteraction();
     if (key == VK_ESCAPE && repeated) return true;
     if (key == VK_ESCAPE && nativeMenuSession_)
     {
         DismissActiveContextMenuForPopupTransition();
         return true;
     }
+    if (key == VK_SPACE && dragSession_.IsActive() &&
+        (dragSession_.DockOrderPreview() != DragSession::DockFreeOrderPreview::None ||
+            DockContainer::PreviewFreeOrderForDrag(*this)))
+        return true;
     if (TryHandleFilePreviewKey(key, repeated)) return true;
     // Text arrives as WM_CHAR. Commands, arrows and scope changes end the
     // previous query before subsequent text can reuse it.
@@ -202,13 +210,17 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
         (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) != 0 ||
         (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) != 0)
         typeToSelectSession_.Reset();
-    if (DockTrayPopupKeyDown(key)) return true;
     CancelRenameClick();
     if (key == VK_ESCAPE && (dragSession_.HasContext() ||
-            widgetAction_ != WidgetAction::None || largeIconGesture_))
+            widgetAction_ != WidgetAction::None || HasLargeIconInteraction()))
     {
         // Holding Esc after dismissing a popup must not cancel the same drag.
         if (repeated || TryDismissPopupForEscape()) return true;
+    }
+    if (!largeIconSettingsPickKeys_.empty())
+    {
+        if (key == VK_ESCAPE) CancelLargeIconGesture();
+        return true;
     }
     if (largeIconGesture_)
     {
@@ -310,6 +322,13 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
     if (key == VK_RETURN && !alt && !repeated && !quickNavigation_->open && luaWidgetPanelRequest_.widgetId.empty() &&
         TryFolderPreviewActivation({}, (ctrl ? MK_CONTROL : 0) | (shift ? MK_SHIFT : 0), {}, true))
         return true;
+    if (key == VK_RETURN && !alt && popupKeyboardTarget && !quickNavigation_->open &&
+        luaWidgetPanelRequest_.widgetId.empty() && IsDockCollectionPopup())
+    {
+        const auto target = FindFolderPreviewTarget({}, true);
+        if (target && TryActivateDockCollectionTray(
+                FindItemIndexByKey(target->desktopKey), target->anchor, false)) return true;
+    }
 
     // Keyboard selection follows the whole fan's order and scrolls its window
     // as needed; the final action still opens the complete grid.

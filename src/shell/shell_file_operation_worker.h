@@ -20,6 +20,14 @@ namespace snowdesktop
 namespace external_drop_content { struct ShellFileSource; }
 namespace file_history { class History; struct Result; struct Entry; struct Description; }
 
+/** @brief Localized suffixes captured when submitting a desktop duplicate. */
+struct ShellDuplicateCopySuffixes
+{
+    std::wstring first;
+    std::wstring numbered;
+    std::wstring last;
+};
+
 /** @brief One path-based Shell operation executed by the worker. */
 struct ShellFileOperationStep
 {
@@ -27,6 +35,9 @@ struct ShellFileOperationStep
     std::vector<std::wstring> sources;
     std::wstring destination;
     FILEOP_FLAGS flags = 0;
+    // A single-source copy into destination. The worker resolves the name
+    // after earlier queued requests have finished creating their files.
+    std::shared_ptr<const ShellDuplicateCopySuffixes> duplicateCopySuffixes{};
 };
 
 /** @brief One Shell-link creation executed by the worker STA. */
@@ -69,6 +80,8 @@ struct ShellFileOperationRequest
     std::vector<ShellExactFileCopyOperationStep> exactFileCopies;
     std::vector<ShellShortcutOperationStep> shortcuts;
     std::shared_ptr<ShellFileOperationResult> result;
+    // Runs on the file-operation STA when the Shell starts recycling a source.
+    std::function<void(const std::wstring&)> recycleStarted{};
 };
 
 /** A rename owns only copied paths/PIDL bytes, never UI-thread COM objects. */
@@ -122,6 +135,12 @@ inline DWORD ClipboardShellDropKeyState(DWORD effect) noexcept
 /** @brief Path-backed Shell IDropTarget handoff executed on the worker STA. */
 struct ShellDropRequest
 {
+    struct ClipboardTracking
+    {
+        std::shared_ptr<ShellFileOperationResult> result;
+        std::function<HRESULT(IDataObject*)> copyVirtualFiles;
+    };
+
     std::vector<std::wstring> sources;
     // External OLE sources that opt into asynchronous extraction are
     // marshaled instead of flattened to paths, preserving every Shell format
@@ -136,6 +155,7 @@ struct ShellDropRequest
     // Clipboard path copies/moves must finish their tracked file operation
     // before publishing completion. Live drags keep their Shell handoff.
     bool clipboardPaste = false;
+    ClipboardTracking clipboardTracking;
     // Optional bounded materialization performed on this worker after the
     // caller's StartOperation and before Shell/EndOperation. Returning true
     // means the preflight fully handled the data object and Shell is skipped.

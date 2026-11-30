@@ -6,6 +6,7 @@
 #include "settings/settings_snapshot.h"
 
 #include "dock_page_presenter.h"
+#include "bar_monitor_overrides_editor.h"
 #include "settings_presenter_controls.h"
 #include "appearance_sections.h"
 #include "panel_gradient_editor.h"
@@ -375,7 +376,9 @@ struct DockPagePresenter::Impl
     muxc::ToggleSwitch floatingEdgeSwipeToggle{nullptr};
     muxc::ComboBox edgeRevealGesture{nullptr};
     muxc::ToggleSwitch windowPreviews{nullptr};
+    muxc::ToggleSwitch minimizeWindowsIntoApplicationIcon{nullptr};
     muxc::ToggleSwitch singleClickLaunchItems{nullptr};
+    muxc::ToggleSwitch freeItemOrder{nullptr};
     muxc::ComboBox fullscreenPolicyCombo{nullptr};
     muxc::Button fullscreenExceptionAdd{nullptr};
     muxc::ComboBox fullscreenRunningApps{nullptr};
@@ -474,12 +477,20 @@ struct DockPagePresenter::Impl
     muxc::InfoBar taskbarAutoHideWarning{nullptr};
 
     SettingRow dockEnabledRow;
+    std::unique_ptr<BarMonitorOverridesEditor<DockMonitorOverride, DockMonitorLayout>> monitorOverrides;
+    muxc::ComboBox edgeAlignment{nullptr};
+    muxc::ToggleSwitch windowTitles{nullptr};
+    muxc::ComboBox windowTitleScope{nullptr};
+    SettingRow edgeAlignmentRow, windowTitlesRow, windowTitleScopeRow;
+    winrt::event_token edgeAlignmentToken{}, windowTitlesToken{}, windowTitleScopeToken{};
     SettingRow positionRow;
     SettingRow layoutRow;
     SettingRow monitorScopeRow;
     SettingRow floatingEdgeSwipeRow;
     SettingRow edgeRevealGestureRow, windowPreviewsRow;
+    SettingRow minimizeWindowsIntoApplicationIconRow;
     SettingRow singleClickLaunchItemsRow;
+    SettingRow freeItemOrderRow;
     SettingRow fullscreenPolicyRow;
     SettingRow showWindowsButtonRow;
     SettingRow startMenuKeepTaskbarHiddenRow;
@@ -545,7 +556,9 @@ struct DockPagePresenter::Impl
     winrt::event_token floatingShortcutToken{};
     winrt::event_token floatingEdgeSwipeToken{};
     winrt::event_token edgeRevealGestureToken{}, windowPreviewsToken{};
+    winrt::event_token minimizeWindowsIntoApplicationIconToken{};
     winrt::event_token singleClickLaunchItemsToken{};
+    winrt::event_token freeItemOrderToken{};
     winrt::event_token fullscreenPolicyToken{};
     winrt::event_token showWindowsButtonToken{};
     winrt::event_token startMenuKeepTaskbarHiddenToken{};
@@ -641,8 +654,11 @@ struct DockPagePresenter::Impl
 
         presenter_controls::UpdateSettingsSubrows(enableCard.content, 0);
         InitializeCard(edgeSwipeCard, cardStyle, dockRoot);
-        InitializeCard(layoutCard, cardStyle, dockRoot);
-        InitializeCard(mergedCard, cardStyle, dockRoot, true);
+        muxc::StackPanel layoutCards;
+        layoutCards.Spacing(8.0);
+        InitializeCard(layoutCard, cardStyle, layoutCards);
+        InitializeCard(mergedCard, cardStyle, layoutCards, true);
+        dockRoot.Children().Append(layoutCards);
         InitializeCard(behaviorCard, cardStyle, dockRoot);
         InitializeCard(itemsCard, cardStyle, dockRoot);
         InitializeCard(fullscreenCard, cardStyle, dockRoot);
@@ -658,12 +674,56 @@ struct DockPagePresenter::Impl
         layoutCard.content.Children().Append(positionRow.root);
         layoutCard.content.Children().Append(monitorScopeRow.root);
         layoutCard.content.Children().Append(layoutRow.root);
+        edgeAlignment = NewCombo();
+        edgeAlignmentRow.Initialize(edgeAlignment);
+        edgeAlignmentRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        layoutCard.content.Children().Append(edgeAlignmentRow.root);
+        edgeAlignmentToken = edgeAlignment.SelectionChanged([this](const auto&, const auto&) {
+            const int index = edgeAlignment.SelectedIndex();
+            if (index >= 0)
+                EmitDock(SettingsUpdateMode::PreviewAndCommit, [index](DockSettings& value) { value.edgeCentered = index == 1; });
+        });
         InitializeContinuousControl(edgeDistanceScale,
             ContinuousField::EdgeDistanceScale,
             kDockMinimumEdgeDistanceScale * 100.0f,
             kDockMaximumEdgeDistanceScale * 100.0, 1.0, nullptr, 100.0);
         layoutCard.content.Children().Append(edgeDistanceScale.root);
         layoutCard.content.Children().Append(thicknessScale.root);
+        monitorOverrides = std::make_unique<BarMonitorOverridesEditor<DockMonitorOverride, DockMonitorLayout>>(
+            localize, actions, [this](BarMonitorRole role, auto edit) {
+                EmitDock(SettingsUpdateMode::PreviewAndCommit, [role, edit = std::move(edit)](DockSettings& settings) {
+                    edit(role == BarMonitorRole::Last ? settings.lastMonitorOverride : settings.otherMonitorOverride);
+                });
+            });
+        using Override = DockMonitorOverride;
+        using Layout = DockMonitorLayout;
+        monitorOverrides->AddChoice<DockPosition>("app.settings.dock_position", &Override::position, &Layout::position,
+            {{DockPosition::Bottom, "app.dock.bottom"}, {DockPosition::Top, "app.dock.top"},
+             {DockPosition::Left, "app.dock.left"}, {DockPosition::Right, "app.dock.right"}});
+        monitorOverrides->AddChoice<bool>("app.dock.layout", &Override::edgeAttached, &Layout::edgeAttached,
+            {{false, "app.dock.island"}, {true, "app.dock.edge"}});
+        monitorOverrides->AddChoice<bool>("settings.dock.edgeAlignment", &Override::edgeCentered, &Layout::edgeCentered,
+            {{false, "settings.dock.edgeSpread"}, {true, "settings.dock.edgeCenter"}}, [](const Layout& layout) { return layout.edgeAttached; });
+        monitorOverrides->AddPercentage("app.settings.dock_thickness", &Override::thicknessScale, &Layout::thicknessScale, 50, 200, 1, 100);
+        monitorOverrides->AddToggle("settings.dock.showOnlyWhenSummoned", &Override::showOnlyWhenSummoned, &Layout::showOnlyWhenSummoned);
+        monitorOverrides->AddToggle("settings.dock.allowDesktopContentOverlap", &Override::allowDesktopContentOverlap,
+            &Layout::allowDesktopContentOverlap, true);
+        monitorOverrides->AddToggle("settings.dock.reserveScreenSpace", &Override::reserveScreenSpace, &Layout::reserveScreenSpace);
+        monitorOverrides->AddToggle("app.dock.show_frequent_items", &Override::showFrequentItems, &Layout::showFrequentItems);
+        monitorOverrides->AddToggle("app.dock.keep_when_hidden", &Override::keepWhenDesktopHidden, &Layout::keepWhenDesktopHidden);
+        monitorOverrides->AddToggle("settings.dock.showRunningArea", &Override::showRunningArea, &Layout::showRunningArea);
+        monitorOverrides->AddChoice<int>("settings.animation.hover", &Override::hoverEffect, &Layout::hoverEffect,
+            {{0, "settings.animation.option.noMagnification"}, {1, "settings.animation.option.singleIcon"},
+             {2, "settings.animation.option.wave"}}, {}, 2);
+        monitorOverrides->AddPercentage("settings.animation.hoverScale", &Override::hoverScale, &Layout::hoverScale,
+            100, 200, 1, 128, [](const Layout& layout) { return layout.hoverEffect == 2; });
+        monitorOverrides->AddChoice<int>("settings.animation.launch", &Override::launchEffect, &Layout::launchEffect,
+            {{0, "settings.animation.option.off"}, {1, "settings.animation.option.bounce"},
+             {2, "settings.animation.option.gentleScale"}}, {}, 1);
+        monitorOverrides->AddChoice<int>("settings.animation.window", &Override::windowEffect, &Layout::windowEffect,
+            {{0, "settings.animation.option.systemDefault"}, {1, "settings.animation.option.scale"},
+             {2, "settings.animation.option.fade"}, {3, "settings.animation.option.genie"},
+             {4, "settings.animation.option.attraction"}}, {}, 1);
         mergedHeight = std::make_unique<MergedBarHeightEditor>(localize);
         mergedCard.content.Children().Append(mergedHeight->Content());
         InitializeContinuousControl(mergedIconScale,
@@ -673,6 +733,7 @@ struct DockPagePresenter::Impl
         homeSizeRow.Initialize(homeSize);
         homeSizeRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         layoutCard.content.Children().Append(homeSizeRow.root);
+        layoutCard.content.Children().Append(monitorOverrides->Content());
         homeSizeToken = homeSize.Toggled([this](const auto&, const auto&) {
             const bool enabled = homeSize.IsOn();
             EmitDock(SettingsUpdateMode::PreviewAndCommit, [enabled](DockSettings& value) { value.lastMonitorUseHomeSize = enabled; });
@@ -682,7 +743,9 @@ struct DockPagePresenter::Impl
         floatingEdgeSwipeToggle = muxc::ToggleSwitch{};
         edgeRevealGesture = NewCombo();
         windowPreviews = muxc::ToggleSwitch{};
+        minimizeWindowsIntoApplicationIcon = muxc::ToggleSwitch{};
         singleClickLaunchItems = muxc::ToggleSwitch{};
+        freeItemOrder = muxc::ToggleSwitch{};
         fullscreenPolicyCombo = NewCombo();
         showWindowsButtonToggle = muxc::ToggleSwitch{};
         startMenuKeepTaskbarHiddenToggle = muxc::ToggleSwitch{};
@@ -715,8 +778,12 @@ struct DockPagePresenter::Impl
         edgeRevealGestureRow.Initialize(edgeRevealGesture);
         windowPreviewsRow.Initialize(windowPreviews);
         windowPreviewsRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        minimizeWindowsIntoApplicationIconRow.Initialize(minimizeWindowsIntoApplicationIcon);
+        minimizeWindowsIntoApplicationIconRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         singleClickLaunchItemsRow.Initialize(singleClickLaunchItems);
         singleClickLaunchItemsRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        freeItemOrderRow.Initialize(freeItemOrder);
+        freeItemOrderRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         fullscreenPolicyRow.Initialize(fullscreenPolicyCombo);
         fullscreenPolicyRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         muxc::Grid startActions, searchActions;
@@ -855,7 +922,28 @@ struct DockPagePresenter::Impl
         itemsCard.content.Children().Append(showFrequentItemsRow.root);
         itemsCard.content.Children().Append(frequentItemCount.root);
         itemsCard.content.Children().Append(windowPreviewsRow.root);
+        windowTitles = muxc::ToggleSwitch{};
+        windowTitlesRow.Initialize(windowTitles);
+        windowTitlesRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        itemsCard.content.Children().Append(windowTitlesRow.root);
+        windowTitlesToken = windowTitles.Toggled([this](const auto&, const auto&) {
+            const bool value = windowTitles.IsOn();
+            EmitDock(SettingsUpdateMode::PreviewAndCommit, [value](DockSettings& settings) { settings.showWindowTitles = value; });
+        });
+        windowTitleScope = NewCombo();
+        windowTitleScopeRow.Initialize(windowTitleScope);
+        windowTitleScopeRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        itemsCard.content.Children().Append(windowTitleScopeRow.root);
+        windowTitleScopeToken = windowTitleScope.SelectionChanged([this](const auto&, const auto&) {
+            const int index = windowTitleScope.SelectedIndex();
+            if (index >= 0)
+                EmitDock(SettingsUpdateMode::PreviewAndCommit, [index](DockSettings& settings) {
+                    settings.windowTitlesOnlyMultiple = index == 0;
+                });
+        });
+        itemsCard.content.Children().Append(minimizeWindowsIntoApplicationIconRow.root);
         itemsCard.content.Children().Append(singleClickLaunchItemsRow.root);
+        itemsCard.content.Children().Append(freeItemOrderRow.root);
         trayEditor = std::make_unique<DockTraySettingsEditor>(
             [this](std::string_view key, std::wstring_view fallback) { return L(key, fallback); },
             [this](auto edit) { EmitDock(SettingsUpdateMode::PreviewAndCommit, std::move(edit)); },
@@ -1401,6 +1489,7 @@ struct DockPagePresenter::Impl
                     [value](DockSettings& settings) {
                         settings.monitorScope = static_cast<DockMonitorScope>(
                             std::clamp(value, 0, 2));
+                        settings.monitorVisibility = kDefaultBarMonitorVisibility;
                     });
             });
         floatingShortcutToken = floatingShortcutToggle.Toggled(
@@ -1436,10 +1525,20 @@ struct DockPagePresenter::Impl
             EmitDock(SettingsUpdateMode::PreviewAndCommit,
                 [value](DockSettings& settings) { settings.showWindowPreviews = value; });
         });
+        minimizeWindowsIntoApplicationIconToken = minimizeWindowsIntoApplicationIcon.Toggled([this](const auto&, const auto&) {
+            const bool value = minimizeWindowsIntoApplicationIcon.IsOn();
+            EmitDock(SettingsUpdateMode::PreviewAndCommit,
+                [value](DockSettings& settings) { settings.minimizeWindowsIntoApplicationIcon = value; });
+        });
         singleClickLaunchItemsToken = singleClickLaunchItems.Toggled([this](const auto&, const auto&) {
             const bool value = singleClickLaunchItems.IsOn();
             EmitDock(SettingsUpdateMode::PreviewAndCommit,
                 [value](DockSettings& settings) { settings.singleClickLaunchItems = value; });
+        });
+        freeItemOrderToken = freeItemOrder.Toggled([this](const auto&, const auto&) {
+            const bool value = freeItemOrder.IsOn();
+            EmitDock(SettingsUpdateMode::Commit,
+                [value](DockSettings& settings) { settings.freeItemOrder = value; });
         });
         fullscreenPolicyToken = fullscreenPolicyCombo.SelectionChanged(
             [this](const auto&, const auto&) {
@@ -2029,11 +2128,19 @@ struct DockPagePresenter::Impl
         positionCombo.SelectedIndex(std::clamp(
             static_cast<int>(settings.position), 0, 3));
         layoutCombo.SelectedIndex(settings.edgeAttached ? 1 : 0);
-        monitorScopeCombo.SelectedIndex(std::clamp(
-            static_cast<int>(settings.monitorScope), 0, 2));
+        edgeAlignment.SelectedIndex(settings.edgeCentered ? 1 : 0);
+        windowTitles.IsOn(settings.showWindowTitles);
+        windowTitleScope.SelectedIndex(settings.windowTitlesOnlyMultiple ? 0 : 1);
+        monitorOverrides->Update(settings.lastMonitorOverride, settings.otherMonitorOverride, settings.MonitorLayout(BarMonitorRole::First),
+            settings.MonitorLayout(BarMonitorRole::Last), settings.MonitorLayout(BarMonitorRole::Other));
+        monitorScopeCombo.PlaceholderText(L("app.settings.custom", L"Custom"));
+        monitorScopeCombo.SelectedIndex(settings.monitorVisibility == kDefaultBarMonitorVisibility ?
+            static_cast<int>(settings.monitorScope) : -1);
         edgeRevealGesture.SelectedIndex(settings.edgeRevealGesture);
         windowPreviews.IsOn(settings.showWindowPreviews);
+        minimizeWindowsIntoApplicationIcon.IsOn(settings.minimizeWindowsIntoApplicationIcon);
         singleClickLaunchItems.IsOn(settings.singleClickLaunchItems);
+        freeItemOrder.IsOn(settings.freeItemOrder);
         floatingShortcutToggle.IsOn(settings.floatingShortcutMode);
         fullscreenPolicyCombo.SelectedIndex(static_cast<int>(settings.fullscreenPolicy));
         trayEditor->Update(settings);
@@ -2123,6 +2230,9 @@ struct DockPagePresenter::Impl
         positionRow.SetEnabled(dockEnabled);
         monitorScopeRow.SetEnabled(dockEnabled);
         layoutRow.SetEnabled(dockEnabled);
+        edgeAlignmentRow.root.Visibility(layoutCombo.SelectedIndex() == 1 ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        edgeAlignmentRow.SetEnabled(dockEnabled);
+        windowTitlesRow.SetEnabled(dockEnabled);
         thicknessScale.row.SetEnabled(dockEnabled);
         edgeDistanceScale.root.Visibility(layoutCombo.SelectedIndex() == 0
             ? mux::Visibility::Visible : mux::Visibility::Collapsed);
@@ -2156,7 +2266,9 @@ struct DockPagePresenter::Impl
             ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         edgeHoverDelayMs.row.SetEnabled(dockEnabled && floatingEdgeSwipeToggle.IsOn());
         windowPreviewsRow.SetEnabled(dockEnabled);
+        minimizeWindowsIntoApplicationIconRow.SetEnabled(dockEnabled);
         singleClickLaunchItemsRow.SetEnabled(dockEnabled);
+        freeItemOrderRow.SetEnabled(dockEnabled);
         frequentItemCount.root.Visibility(showFrequentItemsToggle.IsOn() ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         showOnlyWhenSummonedRow.SetEnabled(dockEnabled);
         summonOnAppMinimizeRow.SetEnabled(dockEnabled);
@@ -2873,6 +2985,22 @@ struct DockPagePresenter::Impl
             {"app.dock.right", L"Right"},
         });
         layoutRow.SetText(L("app.dock.layout", L"Dock Style"));
+        edgeAlignmentRow.SetText(L("settings.dock.edgeAlignment", L"Edge alignment"));
+        const int selectedAlignment = edgeAlignment.SelectedIndex();
+        edgeAlignment.Items().Clear();
+        edgeAlignment.Items().Append(winrt::box_value(L("settings.dock.edgeSpread", L"Spread")));
+        edgeAlignment.Items().Append(winrt::box_value(L("settings.dock.edgeCenter", L"Centered")));
+        edgeAlignment.SelectedIndex(std::max(0, selectedAlignment));
+        muxa::AutomationProperties::SetName(edgeAlignment, edgeAlignmentRow.label.Text());
+        windowTitlesRow.SetText(L("settings.dock.showWindowTitles", L"Show window titles"));
+        muxa::AutomationProperties::SetName(windowTitles, windowTitlesRow.label.Text());
+        windowTitleScopeRow.SetText(L("settings.dock.windowTitles.scope", L"Window title scope"));
+        muxa::AutomationProperties::SetName(windowTitleScope, windowTitleScopeRow.label.Text());
+        ReplaceComboItems(windowTitleScope, {
+            {"settings.dock.windowTitles.multiple", L"Multiple windows only"},
+            {"settings.dock.windowTitles.all", L"All"},
+        });
+        monitorOverrides->Refresh();
         muxa::AutomationProperties::SetName(
             layoutCombo, layoutRow.label.Text());
         ReplaceComboItems(layoutCombo, {
@@ -2908,9 +3036,14 @@ struct DockPagePresenter::Impl
         SetContinuousText(edgeHoverDelayMs,
             "settings.dock.edgeHoverDelay", L"Hover delay");
         windowPreviewsRow.SetText(L("settings.dock.windowPreviews", L"Task thumbnails"),
-            L("settings.dock.windowPreviews.description", L"Show open windows when hovering over an app."));
+            L("settings.dock.windowPreviews.description", L"Hover over an app icon or a task thumbnail, or swipe from it toward the screen content, to see a larger window preview."));
         muxa::AutomationProperties::SetName(edgeRevealGesture, edgeRevealGestureRow.label.Text());
         muxa::AutomationProperties::SetName(windowPreviews, windowPreviewsRow.label.Text());
+        minimizeWindowsIntoApplicationIconRow.SetText(
+            L("settings.dock.minimizeWindowsIntoApplicationIcon", L"Minimize windows into application icons"),
+            L("settings.dock.minimizeWindowsIntoApplicationIcon.description", L"When off, minimized windows appear as separate thumbnails in the Dock task area."));
+        muxa::AutomationProperties::SetName(minimizeWindowsIntoApplicationIcon,
+            minimizeWindowsIntoApplicationIconRow.label.Text());
         fullscreenPolicyRow.SetText(
             L("settings.dock.fullscreenDefaultPolicy", L"Default protection"),
             L("settings.dock.fullscreenPolicy.description",
@@ -3020,6 +3153,11 @@ struct DockPagePresenter::Impl
                 L"When off, double-click to launch. Folders and collections keep their current opening behavior."));
         muxa::AutomationProperties::SetName(
             singleClickLaunchItems, singleClickLaunchItemsRow.label.Text());
+        freeItemOrderRow.SetText(
+            L("settings.dock.freeItemOrder", L"Free item order"),
+            L("settings.dock.freeItemOrder.description",
+                L"Drag items between the pinned and file sections. Quick Search can be reordered in the file section."));
+        muxa::AutomationProperties::SetName(freeItemOrder, freeItemOrderRow.label.Text());
         showFrequentItemsRow.SetText(L(
             "app.dock.show_frequent_items", L"Show Frequent Items"));
         muxa::AutomationProperties::SetName(
@@ -3301,8 +3439,15 @@ struct DockPagePresenter::Impl
             }
             return dockTarget(edgeRevealGesture);
         }
+        if (id == "dock.showWindowTitles") return dockTarget(windowTitles);
+        if (id == "dock.windowTitlesOnlyMultiple") return dockTarget(windowTitleScope);
+        if (id == "dock.edgeCentered") return dockTarget(layoutCombo.SelectedIndex() == 1
+            ? edgeAlignment.as<mux::FrameworkElement>()
+            : prerequisiteTarget(layoutCombo, "choice", layoutRow.label.Text().c_str()));
         if (id == "dock.showWindowPreviews") return dockTarget(windowPreviews);
+        if (id == "dock.minimizeWindowsIntoApplicationIcon") return dockTarget(minimizeWindowsIntoApplicationIcon);
         if (id == "dock.singleClickLaunchItems") return dockTarget(singleClickLaunchItems);
+        if (id == "dock.freeItemOrder") return dockTarget(freeItemOrder);
         if (id == "dock.trayApplications") return dockTarget(trayEditor->FocusTarget());
         if (id == "dock.fullscreenPolicy" || id == "dock.floatingEdgeSwipeBlockFullscreen")
             return dockTarget(fullscreenPolicyCombo);
@@ -3489,12 +3634,17 @@ struct DockPagePresenter::Impl
             dockEnabledToggle.Toggled(dockEnabledToken);
             positionCombo.SelectionChanged(positionToken);
             layoutCombo.SelectionChanged(layoutToken);
+            edgeAlignment.SelectionChanged(edgeAlignmentToken);
+            windowTitles.Toggled(windowTitlesToken);
+            windowTitleScope.SelectionChanged(windowTitleScopeToken);
             monitorScopeCombo.SelectionChanged(monitorScopeToken);
             floatingShortcutToggle.Toggled(floatingShortcutToken);
             floatingEdgeSwipeToggle.Toggled(floatingEdgeSwipeToken);
             edgeRevealGesture.SelectionChanged(edgeRevealGestureToken);
             windowPreviews.Toggled(windowPreviewsToken);
+            minimizeWindowsIntoApplicationIcon.Toggled(minimizeWindowsIntoApplicationIconToken);
             singleClickLaunchItems.Toggled(singleClickLaunchItemsToken);
+            freeItemOrder.Toggled(freeItemOrderToken);
             fullscreenPolicyCombo.SelectionChanged(fullscreenPolicyToken);
             fullscreenExceptionAdd.Click(fullscreenExceptionAddToken);
             fullscreenRunningApps.DropDownOpened(fullscreenRunningOpenToken);
@@ -3681,7 +3831,7 @@ void DockPagePresenter::Activate() noexcept
     {
         impl_->active = true;
         impl_->confirmationGate->active = true;
-        try { impl_->runtimeTimer.Start(); impl_->RefreshTaskbarRuntimeState(); } catch (...) {}
+        try { impl_->runtimeTimer.Start(); impl_->RefreshTaskbarRuntimeState(); impl_->monitorOverrides->Refresh(); } catch (...) {}
     }
 }
 

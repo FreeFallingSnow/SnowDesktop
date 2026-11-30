@@ -85,6 +85,7 @@ namespace snowdesktop::widget_runtime
 {
 struct WidgetImageSpin;
 struct WidgetSurfacePaint;
+struct WidgetOutlineGeometry;
 struct PackageImageSource;
 class WidgetAudioOutputTaskExecutor;
 class WidgetAudioPlayback;
@@ -481,6 +482,8 @@ public:
         bool* deterministicFailure = nullptr);
     bool RetryWidget(const std::wstring& widgetId,
         const std::wstring& packageId);
+    bool IgnorePackageImageQuotaAndRetry(const std::wstring& widgetId,
+        const std::wstring& packageId);
     snowdesktop::widget_runtime::WidgetHostState GetWidgetHostState(
         const std::wstring& widgetId,
         const std::wstring& packageId) const;
@@ -627,6 +630,11 @@ public:
     /** Resolve the selected host material recipe while retaining custom values. */
     bool ReadCustomAppearance(const std::wstring& widgetId,
         PersonalizationSettings& appearance) const;
+
+    snowdesktop::widget_runtime::WidgetOutlineGeometry ResolveWidgetOutline(
+        const std::wstring& widgetId, ID2D1Factory* factory, D2D1_RECT_F frame);
+    bool WidgetOutlineContains(const std::wstring& widgetId,
+        ID2D1Factory* factory, const RECT& frame, POINT point);
 
     /** Reads stored/script material values for custom appearance resolution. */
     bool ReadCustomColors(const std::wstring& widgetId,
@@ -1034,6 +1042,8 @@ public:
     void UpdateInteractionHover(const std::wstring& widgetId, int x, int y,
         std::string_view surface = "desktop");
     void ClearInteractionHover(std::string_view surface = {});
+    void SetDesktopTouchHover(const std::wstring& widgetId, int x, int y);
+    bool ClearDesktopTouchHoverUnless(std::wstring_view widgetId = {});
     void EnableHostedInteractionTooltips() { hostedInteractionTooltips_ = true; }
     bool UsesHostedInteractionTooltips() const { return hostedInteractionTooltips_; }
     bool MeasureHoveredInteractionTooltip(const std::wstring& widgetId,
@@ -1280,9 +1290,13 @@ public:
         std::string_view alignment, int& offset, int& maximum,
         bool& changed, std::string& error,
         std::string_view surface = {});
-    bool OwnsDesktopWheel(const std::wstring& widgetId, int x, int y, int delta) const;
+    bool OwnsSurfaceWheel(const std::wstring& widgetId, int x, int y, int delta,
+        std::string_view surface = "desktop", std::optional<bool> horizontal = std::nullopt) const;
+    bool OwnsSurfaceDrag(const std::wstring& widgetId, int x, int y, std::string_view surface) const;
+    bool IsSurfaceSliderAt(const std::wstring& widgetId, int x, int y, std::string_view surface) const;
     bool HandleHostUiPointer(const std::wstring& widgetId, int x, int y,
-        int delta, bool wheel, std::string_view surface = "desktop");
+        int delta, bool wheel, std::string_view surface = "desktop",
+        std::optional<bool> horizontal = std::nullopt);
     std::vector<LuaWidget::HostControl> GetScrollControls(
         const std::wstring& widgetId,
         std::string_view surface = "desktop") const;
@@ -1394,7 +1408,16 @@ private:
      * @return 找到返回索引，否则返回 -1
      */
     bool hostedInteractionTooltips_ = false;
+    std::wstring desktopTouchHoverWidgetId_;
     int FindWidget(const std::wstring& widgetId) const;
+    bool PackageImageQuotaIgnored(const std::wstring& widgetId) const;
+    bool PersistPackageImageQuotaOverride(const std::wstring& widgetId);
+    void RetireWidgetRuntime(const std::wstring& widgetId,
+        bool removeSavedNotificationSchedules);
+    void PauseWidgetForPackageImageQuota(const std::wstring& widgetId,
+        snowdesktop::widget_runtime::PackageImageQuota reason);
+    void RecordPackageImageQuotaPause(const std::wstring& widgetId,
+        snowdesktop::widget_runtime::PackageImageQuota reason);
     void RecordWidgetHostFailure(const std::wstring& widgetId,
         const std::string& message, bool quotaExceeded = false,
         bool circuitOpen = false);

@@ -42,7 +42,7 @@ struct Metrics
     int submenuArrowFontHeight = 16;
     int quickActionHeight = 52;
     int quickActionMinimumWidth = 46;
-    int quickActionMaximumWidth = 64;
+    int quickActionUniformWidthLimit = 64;
     int quickActionIconHeight = 20;
     int quickActionLabelGap = 1;
     int textFontHeight = 13;
@@ -51,6 +51,7 @@ struct Metrics
     int quickActionFontHeight = 18;
     // Zero preserves the existing image bounds; compact menus cap package art.
     int maximumImageSize = 0;
+    int maximumLabelLines = 1;
     // Legacy menu bitmaps up to 16px use one DPI factor. Larger artwork
     // already has its own raster size and is only reduced when it cannot fit.
     UINT dpi = USER_DEFAULT_SCREEN_DPI;
@@ -185,6 +186,8 @@ inline HBITMAP CreateImageBitmap(const ImageSourceView& source, int pixelSize)
 /** @brief 测量完整 owner-draw 菜单项。 */
 SIZE MeasureItem(HDC dc, HFONT textFont, const ItemView& item,
     const Metrics& metrics);
+int MeasureItemHeight(HDC dc, HFONT textFont, const ItemView& item,
+    const Metrics& metrics, int rowWidth);
 
 /** @brief 绘制完整菜单项，包括背景、文字、图标、勾选和子菜单箭头。 */
 bool DrawItem(HDC dc, HFONT textFont, HFONT iconFont,

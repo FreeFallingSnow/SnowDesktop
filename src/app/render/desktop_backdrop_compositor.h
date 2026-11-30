@@ -138,6 +138,8 @@ public:
     void ClearGenieTransform();
     /** @brief 开始收集一帧的玻璃区域。完整帧会在 EndFrame 清理未再次出现的视觉。 */
     void BeginFrame(bool completeCollection, const RECT* desktopIconDamage = nullptr);
+    /** @brief 停止本次收集，跳过未重绘玻璃的清理和原生窗口裁剪。 */
+    void CancelFrame();
     void QueueIconPanelRecollection(const RECT& iconFrame, std::uintptr_t ownerKey);
     // Dock full redraws collect plain panel data until their content surface
     // is ready. No live visual, native region, or seen flag changes here, so
@@ -155,6 +157,9 @@ public:
         float configuredIconBlur = 0.0f, bool iconsOnly = false);
     // Extra popup allocation for shared Dock icons, with a fixed screen-space display clip.
     bool SetPopupWindowPadding(const RECT& padding, const RECT& displayBounds);
+    // Translate scene coordinates into the popup content HWND at presentation.
+    POINT PopupSceneOffset() const noexcept;
+    bool SetPopupSceneOffset(POINT offset);
     /**
      * @brief 注册或更新一个圆角玻璃面板。
      * @param ownerKey 非零时作为跨几何变化保持稳定的面板身份；零值保留
@@ -230,6 +235,22 @@ public:
     bool SetSrgbContentPose(std::uintptr_t key, POINT anchor, float scale, float opacity);
     void SetSrgbRootPose(float opacity, float offsetX, float offsetY);
     bool CommitSrgbContent();
+    struct BackdropExposure
+    {
+        HWND window = nullptr;
+        RECT previous{};
+        RECT current{};
+    };
+    struct BackdropRefreshResult
+    {
+        std::size_t rebound = 0;
+        std::size_t firstExposure = 0;
+        HRESULT brushError = S_OK;
+        bool committed = true;
+        RECT failedBounds{};
+    };
+    // Both footprints use content-window client coordinates.
+    BackdropRefreshResult RefreshExposedSrgbBackdrop(std::span<const BackdropExposure> exposures);
     // Host-private large-icon silhouettes use the same geometry as the card.
     bool AddLargeIconPanel(const RECT& frame, int shape, float cornerRadius,
         float blurRadius, std::uintptr_t ownerKey, int flagDirection = 0);

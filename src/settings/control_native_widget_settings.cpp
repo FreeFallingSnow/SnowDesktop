@@ -19,9 +19,7 @@ struct BooleanField
     const char* description;
 };
 constexpr BooleanField kBooleans[]{
-    {"showTitle", &NativeWidgetConfiguration::showTitle, "Shows the component title where its presentation uses the saved title visibility. Top title bar layouts may draw their own title chrome."},
-    {"bottomBarHover", &NativeWidgetConfiguration::bottomBarHover, "Shows the native bottom action bar on hover where the component uses that presentation."},
-    {"showOnHoverOnly", &NativeWidgetConfiguration::showOnHoverOnly, "Conceals the component until the pointer enters its hover area. Global hover visibility animation preferences affect the transition."},
+    {"showOnHoverOnly", &NativeWidgetConfiguration::showOnHoverOnly, "Conceals the component until the mouse enters its hover area. On a touchscreen, tap its area to select and reveal the component, or tap elsewhere to clear the selection. Global hover visibility animation preferences affect the transition."},
     {"keepWhenDesktopHidden", &NativeWidgetConfiguration::keepWhenDesktopHidden, "Keeps this component eligible for display when SnowDesktop hides desktop icons."},
     {"privacyMode", &NativeWidgetConfiguration::privacyMode, "Uses the component's privacy presentation to conceal its contents until revealed. Use normal membership operations to change what it contains."},
     {"singleCellIconMode", &NativeWidgetConfiguration::singleCellIconMode, "Uses the compact icon presentation for an eligible one-cell desktop component. Availability depends on the current span and page."},
@@ -36,7 +34,7 @@ constexpr BooleanField kBooleans[]{
     {"detailShowSize", &NativeWidgetConfiguration::detailShowSize, "Shows file size in the single-column detailed list. Enabling it uses one list column and may normalize saved metadata dividers."},
     {"dateHeaders", &NativeWidgetConfiguration::dateHeaders, "Groups visible entries under date headings in supported file views. Filtering by search can change how those headings appear."},
     {"showFileCategories", &NativeWidgetConfiguration::showFileCategories, "Shows the file category controls in a supported file view. In a group, the effective content settings apply to its active source."},
-    {"fanPopup", &NativeWidgetConfiguration::fanPopup, "Shows the contents as a fan when opening an eligible Dock collection or folder mapping. The owner must be on the Dock."},
+    {"fanPopup", &NativeWidgetConfiguration::fanPopup, "Prefers a fan for eligible collections and folder mappings on the top or bottom Dock when there is room. The left and right Dock use the saved grid or list view and retain this preference for horizontal Docks."},
     {"sortAscending", &NativeWidgetConfiguration::sortAscending, "Sorts the effective content owner in ascending order for the selected sortColumn. Folder mappings use their own folder sort state."},
     {"autoCollect", &NativeWidgetConfiguration::autoCollect, "Automatically collects eligible desktop items into the effective File Categories source. Category ownership is enforced across competing components, and applying this can change collection membership immediately."}};
 struct PositionField

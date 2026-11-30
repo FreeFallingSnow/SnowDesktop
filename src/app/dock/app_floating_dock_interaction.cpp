@@ -12,18 +12,6 @@
 
 #include <optional>
 
-namespace
-{
-struct ImmediateDockPaintDeferral
-{
-    bool& deferred;
-    bool previous;
-    explicit ImmediateDockPaintDeferral(bool& value) : deferred(value), previous(value)
-    { deferred = true; }
-    ~ImmediateDockPaintDeferral() { deferred = previous; }
-};
-}
-
 void DesktopApp::RefreshFloatingDockPromotionInput(PersistentDockHost& host, bool requestFocus,
     bool nativePointerInput)
 {
@@ -206,7 +194,7 @@ void DesktopApp::RefreshFloatingDockPromotionInputs(bool requestFocus)
 // Floating-Dock visibility, pointer mapping and interaction state.
 
 void DesktopApp::ShowFloatingDock(
-    HMONITOR preferredMonitor, DockRevealSource source)
+    HMONITOR preferredMonitor, DockRevealSource source, bool finishPopupRelease)
 {
     floatingDockOutsidePress_.Cancel();
     if (desktopPassthroughActive_)
@@ -258,6 +246,7 @@ void DesktopApp::ShowFloatingDock(
     // monitors untouched.
     bool revealFramePrepared = false;
     bool occludedReveal = false;
+    HWND popupReleasePaintWindow = nullptr;
     {
         // Layout, status-bar refresh and renderer callbacks can all revisit
         // visibility/layer policy. Keep the existing native band until the
@@ -270,7 +259,7 @@ void DesktopApp::ShowFloatingDock(
             { pending = true; }
             ~RevealPreparation() { pending = previous; }
         } preparation(floatingDockHost_->revealPending);
-        ImmediateDockPaintDeferral defer(floatingDockHost_->immediatePaintDeferred);
+        PersistentDockHost::ImmediatePaintDeferral defer(*floatingDockHost_);
         // Recognize the summon against the live desktop band: while a
         // covering window hides the Dock completely, mark the occluded
         // session here; the visibility pass retires that invisible pair and
@@ -305,9 +294,17 @@ void DesktopApp::ShowFloatingDock(
         // Geometry and pixels use the same pointer sample on hidden reveals.
         UpdateFloatingDockWindowBounds(*floatingDockHost_, false, true);
         floatingDockLastPointerPresentTick_ = 0;
+        auto& host = *floatingDockHost_;
+        if (finishPopupRelease && hostWasVisible && !occludedReveal &&
+            collectionPopupDockHost_ == &host && host.popupReleasePresentation &&
+            host.hwnd && ValidateRect(host.hwnd, nullptr))
+        {
+            // The full-surface draw below covers the existing damage.
+            // Validate first so invalidations raised during drawing survive.
+            popupReleasePaintWindow = host.hwnd;
+        }
         revealFramePrepared =
-            RenderFloatingDockCompositionFrame(*floatingDockHost_) &&
-            FlushPendingCompositionCommit();
+            RenderFloatingDockCompositionFrame(host) && FlushPendingCompositionCommit();
     }
     if (!revealFramePrepared)
     {
@@ -363,11 +360,15 @@ void DesktopApp::ShowFloatingDock(
     if (source == DockRevealSource::AssociatedSurface &&
         !snowdesktop::fullscreen::ObserveForeground())
         BeginFloatingDockKeyboardSession(false);
+    if (popupReleasePaintWindow)
+        if (auto* host = FindPersistentDockHost(popupReleasePaintWindow);
+            host && host->popupReleasePresentation && IsPersistentDockHostPromoted(*host))
+            host->popupReleasePresentation->promotionPresented = true;
 }
 
 bool DesktopApp::
 EnsureFloatingDockVisibleForAssociatedSurface(
-    POINT anchorScreen)
+    POINT anchorScreen, HMONITOR* deferredPopupPromotion)
 {
     if (desktopPassthroughActive_)
         return false;
@@ -389,10 +390,38 @@ EnsureFloatingDockVisibleForAssociatedSurface(
         return true;
     }
 
+    auto& host = *floatingDockHost_;
+    if (deferredPopupPromotion && host.popupReleasePresentation &&
+        handlingPersistentDockHost_ == &host && host.monitor == monitor &&
+        !GetOpenPopupWidget() && !IsWindowVisible(floatingPopupHwnd_) &&
+        host.frameReady && host.dcompSurface && host.dcompVisual && IsWindowVisible(host.hwnd) &&
+        !host.revealPending && !host.mergedPresentationActive && !host.occludedFloatingPresentation &&
+        !host.container->IsMergedWithStatusBar() && !DockLayoutForMonitor(host.monitor).showOnlyWhenSummoned &&
+        !host.compositionPaintInProgress && !host.compositionRenderRecoveryPending &&
+        !host.backdropRecoveryPending && !graphicsDeviceRecovery_.Pending() &&
+        !IsPersistentDockDesktopBandOccluded(host))
+    {
+        *deferredPopupPromotion = monitor;
+        return true;
+    }
+
     ShowFloatingDock(monitor);
     return floatingDockHost_ &&
         IsPersistentDockHostEffectivelyFloating(
             *floatingDockHost_);
+}
+
+void DesktopApp::PresentDockForCollectionPopup()
+{
+    auto* host = collectionPopupDockHost_;
+    if (!popupAnchoredToDock_ || !host || !IsPersistentDockHostEffectivelyFloating(*host))
+        return;
+
+    SelectPersistentDockHost(host);
+    if (host->popupReleasePresentation && host->popupReleasePresentation->promotionPresented)
+        return;
+    UpdateFloatingDockWindowBounds(*host);
+    InvalidateFloatingDockWindow(*host, true);
 }
 
 // Search, restore and opted-in minimization retain promotion. Other minimize
@@ -545,7 +574,7 @@ void DesktopApp::CloseFloatingDock(
     // immediate paint. Publish just once after the close state is complete,
     // still before restoring keyboard focus below.
     {
-        ImmediateDockPaintDeferral defer(host.immediatePaintDeferred);
+        PersistentDockHost::ImmediatePaintDeferral defer(host);
         if (statusBar_) statusBar_->RefreshDockState(host.monitor, true);
         UpdatePersistentDockHostVisibility(host);
     }
@@ -616,7 +645,7 @@ void DesktopApp::CloseAllFloatingDocks(
         if (!host)
             continue;
         {
-            ImmediateDockPaintDeferral defer(host->immediatePaintDeferred);
+            PersistentDockHost::ImmediatePaintDeferral defer(*host);
             if (statusBar_) statusBar_->RefreshDockState(host->monitor, true);
             UpdatePersistentDockHostVisibility(*host);
         }
@@ -693,7 +722,7 @@ void DesktopApp::ToggleFloatingDock()
     // Keep the anchor visible while its popup is open. Check the current
     // desktop band because a covering window can change after the summon.
     if (host.HasActiveAssociatedSurface() &&
-        (dockSettings_.showOnlyWhenSummoned ||
+        (DockLayoutForMonitor(host.monitor).showOnlyWhenSummoned ||
             (host.container && !host.container->IsMergedWithStatusBar() &&
                 IsPersistentDockDesktopBandOccluded(host))))
         return;
@@ -795,6 +824,14 @@ CreateOrResizeFloatingDockCompositionSurface(
             host.dcompVisual.Get());
         if (FAILED(hr))
             return hr;
+    }
+    if (!host.dcompContentVisual)
+    {
+        ComPtr<IDCompositionVisual2> content;
+        HRESULT hr = dcompDevice_->CreateVisual(&content);
+        if (SUCCEEDED(hr)) hr = host.dcompVisual->AddVisual(content.Get(), TRUE, nullptr);
+        if (FAILED(hr)) return hr;
+        host.dcompContentVisual = std::move(content);
     }
     if (host.dcompSurface &&
         host.compWidth == width &&

@@ -1,17 +1,41 @@
 #include "app/app.h"
 #include "dock/dock_window_rules.h"
 #include "dock/dock_window_preview.h"
+#include "ui/input/touch_input.h"
 #include "dock/dock_window_transition.h"
 #include "common/utils.h"
 #include "dock_platform_helpers.h"
+#include "dock_document_proxies.h"
 #include "dock_taskbar_diagnostics.h"
 #include "dock/dock_window_order.h"
 #include "diagnostics/performance_trace.h"
 #include "ui/input/private_pointer.h"
 
+#include <shellscalingapi.h>
+
 namespace
 {
 constexpr UINT kDockPreviewSwitchDelayMs = 200;
+
+RECT DockPreviewDwellBounds(POINT point, const DockWindowPreviewTarget& target)
+{
+    if (!target.windowTitleCapsule) return {};
+    UINT dpiX = USER_DEFAULT_SCREEN_DPI, dpiY = USER_DEFAULT_SCREEN_DPI;
+    if (FAILED(GetDpiForMonitor(MonitorFromRect(&target.anchorScreen, MONITOR_DEFAULTTONEAREST),
+        MDT_EFFECTIVE_DPI, &dpiX, &dpiY)))
+        dpiX = dpiY = USER_DEFAULT_SCREEN_DPI;
+    UINT width = 0, height = 0;
+    SystemParametersInfoW(SPI_GETMOUSEHOVERWIDTH, 0, &width, 0);
+    SystemParametersInfoW(SPI_GETMOUSEHOVERHEIGHT, 0, &height, 0);
+    // Allow small pointing jitter on a scaled Dock even when system hover
+    // settings use a very tight rectangle.
+    constexpr int kMinimumDwellTravelDip = 8;
+    const LONG x = std::max<LONG>(static_cast<LONG>(width / 2),
+        MulDiv(kMinimumDwellTravelDip, static_cast<int>(dpiX), USER_DEFAULT_SCREEN_DPI));
+    const LONG y = std::max<LONG>(static_cast<LONG>(height / 2),
+        MulDiv(kMinimumDwellTravelDip, static_cast<int>(dpiY), USER_DEFAULT_SCREEN_DPI));
+    return {point.x - x, point.y - y, point.x + x + 1, point.y + y + 1};
+}
 
 const char* TaskbarDirtyEventMetric(DWORD event) noexcept
 {
@@ -114,21 +138,12 @@ DesktopApp::CollectDockWindowPreviewItems(
 {
     snowdesktop::performance::Scope trace("dock.preview", "windows.collect");
     PruneDockPendingCloseWindows();
-    struct TaskbarDocumentProxyCohort
-    {
-        DWORD processId = 0;
-        std::wstring className;
-        LONG_PTR windowStyle = 0;
-        LONG_PTR extendedStyle = 0;
-        std::vector<DockWindowPreviewItem> items;
-        std::vector<std::wstring> distinctTitles;
-    };
     struct PreviewEnumerationContext
     {
         DesktopApp* owner = nullptr;
         const DockAppIdentity* identity = nullptr;
         std::vector<DockWindowPreviewItem>* regularItems = nullptr;
-        std::vector<TaskbarDocumentProxyCohort>* proxyCohorts = nullptr;
+        snowdesktop::dock_document_proxies::Cohorts* proxyCohorts = nullptr;
         const std::unordered_map<HWND, ULONGLONG>*
             pendingCloseWindows = nullptr;
         bool includeCloaked = false;
@@ -137,7 +152,7 @@ DesktopApp::CollectDockWindowPreviewItems(
     };
 
     std::vector<DockWindowPreviewItem> regularItems;
-    std::vector<TaskbarDocumentProxyCohort> proxyCohorts;
+    snowdesktop::dock_document_proxies::Cohorts proxyCohorts;
     PreviewEnumerationContext context{
         this, &identity, &regularItems, &proxyCohorts,
         &dockPendingCloseWindows_, includeCloaked,
@@ -156,7 +171,8 @@ DesktopApp::CollectDockWindowPreviewItems(
             window, context->includeCloaked);
         const bool taskbarDocumentProxyCandidate =
             !taskWindow && context->preferTaskbarDocumentProxies &&
-            IsDockTaskbarDocumentProxyCandidate(window);
+            (context->includeCloaked ? IsDockTaskbarDocumentProxyCandidate(window) :
+                snowdesktop::dock_document_proxies::IsUncloakedProxy(window));
         if (!taskWindow && !taskbarDocumentProxyCandidate)
             return TRUE;
 
@@ -174,24 +190,13 @@ DesktopApp::CollectDockWindowPreviewItems(
                     applicationLevelWindow))
             return TRUE;
 
-        // Document proxies bypass ordinary task-window presentation rules.
-        // They still need the cloak filter unless collecting all windows to close.
-        DWORD cloaked = 0;
-        if (taskbarDocumentProxyCandidate && !context->includeCloaked &&
-            SUCCEEDED(DwmGetWindowAttribute(
-                window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) &&
-            cloaked != 0)
-            return TRUE;
         if (!MatchesTrackedDockApp(window, *context->identity, &context->processParents,
                 [owner = context->owner](HWND candidate) {
                     return owner->GetDockWindowAppUserModelIdAsync(candidate);
                 }))
             return TRUE;
 
-        wchar_t titleBuffer[512]{};
-        GetWindowTextW(window, titleBuffer,
-            static_cast<int>(std::size(titleBuffer)));
-        std::wstring title = titleBuffer;
+        std::wstring title = snowdesktop::dock_document_proxies::ReadCaption(window);
         if (taskbarDocumentProxyCandidate && title.empty())
             return TRUE;
         if (title.empty())
@@ -201,80 +206,14 @@ DesktopApp::CollectDockWindowPreviewItems(
             title = PathFindFileNameW(executablePath.c_str());
         }
         if (taskbarDocumentProxyCandidate)
-        {
-            wchar_t classNameBuffer[256]{};
-            if (!GetClassNameW(
-                    window, classNameBuffer,
-                    static_cast<int>(std::size(classNameBuffer))))
-                return TRUE;
-            const std::wstring className = classNameBuffer;
-            const LONG_PTR windowStyle =
-                GetWindowLongPtrW(window, GWL_STYLE);
-            const LONG_PTR extendedStyle =
-                GetWindowLongPtrW(window, GWL_EXSTYLE);
-            auto cohort = std::find_if(
-                context->proxyCohorts->begin(),
-                context->proxyCohorts->end(),
-                [processId, &className,
-                 windowStyle, extendedStyle](const auto& item) {
-                    return item.processId == processId &&
-                        item.windowStyle == windowStyle &&
-                        item.extendedStyle == extendedStyle &&
-                        _wcsicmp(
-                            item.className.c_str(),
-                            className.c_str()) == 0;
-                });
-            if (cohort == context->proxyCohorts->end())
-            {
-                context->proxyCohorts->push_back({
-                    processId, className,
-                    windowStyle, extendedStyle
-                });
-                cohort = context->proxyCohorts->end() - 1;
-            }
-            const bool distinctTitle = std::none_of(
-                cohort->distinctTitles.begin(),
-                cohort->distinctTitles.end(),
-                [&title](const std::wstring& existing) {
-                    return _wcsicmp(
-                        existing.c_str(), title.c_str()) == 0;
-                });
-            if (distinctTitle)
-                cohort->distinctTitles.push_back(title);
-            cohort->items.push_back(
-                { window, std::move(title) });
-        }
+            context->proxyCohorts->Add(window, processId, std::move(title));
         else
-        {
-            context->regularItems->push_back(
-                { window, std::move(title) });
-        }
+            context->regularItems->push_back({window, std::move(title)});
         return TRUE;
     }, reinterpret_cast<LPARAM>(&context));
 
-    TaskbarDocumentProxyCohort* selectedCohort = nullptr;
-    std::size_t qualifyingCohortCount = 0;
-    for (TaskbarDocumentProxyCohort& cohort : proxyCohorts)
-    {
-        if (!snowdesktop::dock_window_rules::
-                IsTaskbarDocumentProxyCohortEligible(
-                    cohort.items.size(),
-                    cohort.distinctTitles.size()))
-        {
-            continue;
-        }
-        ++qualifyingCohortCount;
-        if (!selectedCohort)
-            selectedCohort = &cohort;
-    }
-    if (selectedCohort &&
-        snowdesktop::dock_window_rules::
-            ShouldPreferTaskbarDocumentProxyCohort(
-                qualifyingCohortCount))
-    {
-        snowdesktop::dock_window_order::Current().Sort(selectedCohort->items);
-        return std::move(selectedCohort->items);
-    }
+    if (const auto preferred = proxyCohorts.Preferred(); !preferred.empty())
+        regularItems.assign(preferred.begin(), preferred.end());
     snowdesktop::dock_window_order::Current().Sort(regularItems);
     return regularItems;
 }
@@ -311,12 +250,12 @@ bool DesktopApp::ResolveDockWindowPreviewTarget(
     target = {};
 
     DockContainer* dock = GetDockContainerAtPoint(clientPoint);
-    if (!dock || !dock->ContainsInteractivePoint(clientPoint))
-        return false;
+    if (!dock) return false;
     target.floatingLayer =
         IsDockContainerEffectivelyFloating(dock);
 
     RECT anchor{};
+    DockContainer::WindowTitleGroup titleGroup;
     bool found = false;
     const auto resolveDesktopItem = [&](size_t itemIndex, RECT bounds) {
         if (itemIndex >= items_.size() ||
@@ -338,6 +277,7 @@ bool DesktopApp::ResolveDockWindowPreviewTarget(
         {
             const DockRunningAppInfo& app =
                 dockUnpinnedRunningApps_[index];
+            if (app.minimizedThumbnail) return false;
             target.identity.executablePath = app.executablePath;
             target.identity.appUserModelId = app.appUserModelId;
             target.identity.kind =
@@ -346,6 +286,7 @@ bool DesktopApp::ResolveDockWindowPreviewTarget(
                 : DockAppIdentityKind::Executable;
             target.trackedWindows = app.trackedWindows;
             anchor = running->GetBounds();
+            titleGroup = dock->RunningTitleGroup(index);
             found = true;
         }
     }
@@ -359,6 +300,7 @@ bool DesktopApp::ResolveDockWindowPreviewTarget(
             const size_t itemIndex = FindItemIndexByKey(
                 dockEntries_[entryIndex].reference);
             found = resolveDesktopItem(itemIndex, entry->GetBounds());
+            titleGroup = dock->EntryTitleGroup(entryIndex);
         }
     }
     else if (DockFrequentItem* frequent =
@@ -369,20 +311,48 @@ bool DesktopApp::ResolveDockWindowPreviewTarget(
 
     if (!found)
         return false;
-    // Keep window previews anchored to the slot in single-icon mode, even
-    // while the icon grows or shifts during the hover animation.
-    if (dockSettings_.hoverEffect != 1)
-        anchor = dock->GetElementVisualRect(anchor, clientPoint);
-    target.identityKey =
-        DockWindowPreviewIdentityKey(target.identity);
-    if (target.identityKey.empty())
+    if (titleGroup.Visible())
+    {
+        target.windowTitleCapsule = true;
+        const RECT painted = dock->GetElementVisualRect(anchor, lastMousePoint_);
+        const RECT icon = dock->WindowTitleIconRect(anchor, anchor, titleGroup);
+        anchor = dock->WindowTitlePreviewAnchor(anchor, titleGroup);
+        if (!IntersectRect(&target.actionAnchorScreen, &icon, &anchor))
+            target.actionAnchorScreen = anchor;
+        if (!IsRectEmpty(&anchor))
+        {
+            // Keep the group's center along the bar while leaving the same
+            // clearance from its painted slot as the ordinary preview uses.
+            const auto side = dock->Position();
+            if (side == DockPosition::Left || side == DockPosition::Right)
+            {
+                anchor.left = std::min(anchor.left, painted.left);
+                anchor.right = std::max(anchor.right, painted.right);
+            }
+            else
+            {
+                anchor.top = std::min(anchor.top, painted.top);
+                anchor.bottom = std::max(anchor.bottom, painted.bottom);
+            }
+        }
+        if (titleGroup.interactive) target.trackedWindows = titleGroup.windows;
+    }
+    else
+    {
+        // Keep app previews anchored to the slot in single-icon mode.
+        if (dock->MonitorLayout().hoverEffect != 1) anchor = dock->GetElementVisualRect(anchor, clientPoint);
+        target.actionAnchorScreen = anchor;
+    }
+    target.identityKey = DockWindowPreviewIdentityKey(target.identity);
+    if (target.identityKey.empty() || IsRectEmpty(&anchor))
         return false;
 
     target.anchorScreen = anchor;
     MapWindowPoints(hwnd_, nullptr,
         reinterpret_cast<POINT*>(&target.anchorScreen), 2);
-    target.targetToken = DockWindowPreviewTargetToken(
-        target.identityKey);
+    MapWindowPoints(hwnd_, nullptr,
+        reinterpret_cast<POINT*>(&target.actionAnchorScreen), 2);
+    target.targetToken = DockWindowPreviewTargetToken(target.identityKey);
     return !target.targetToken.empty();
 }
 
@@ -390,7 +360,9 @@ void DesktopApp::UpdateDockWindowPreview(POINT clientPoint)
 {
     if (!dockWindowPreview_)
         return;
-    if (!generalSettings_.dockEnabled || !dockSettings_.showWindowPreviews || dragSession_.IsActive())
+    const bool previewVisible = dockWindowPreview_->IsVisible();
+    if (!generalSettings_.dockEnabled || dragSession_.IsActive() ||
+        (!dockSettings_.showWindowPreviews && !previewVisible))
     {
         HideDockWindowPreview();
         return;
@@ -399,8 +371,6 @@ void DesktopApp::UpdateDockWindowPreview(POINT clientPoint)
     DockWindowPreviewTarget target;
     const bool hasTarget =
         ResolveDockWindowPreviewTarget(clientPoint, target);
-    const bool previewVisible =
-        dockWindowPreview_->IsVisible();
     const bool previewMatchesTarget =
         hasTarget && dockWindowPreviewKey_ == target.targetToken;
     // The target token covers only the app identity. Update a moved anchor
@@ -408,13 +378,14 @@ void DesktopApp::UpdateDockWindowPreview(POINT clientPoint)
     const DockPreviewHoverTransition transition =
         dockWindowPreviewHover_.UpdateTarget(
             hasTarget ? target.targetToken : std::wstring{},
-            previewVisible, previewMatchesTarget);
+            previewVisible, previewMatchesTarget, clientPoint);
 
     if (transition.cancelTimer && hwnd_)
         KillTimer(hwnd_, kDockWindowPreviewHoverTimerId);
     if (transition.keepPreviewVisible)
     {
         dockWindowPreview_->KeepVisible();
+        dockWindowPreviewActionAnchorScreen_ = target.actionAnchorScreen;
         const bool anchorChanged =
             EqualRect(&dockWindowPreviewAnchorScreen_,
                 &target.anchorScreen) == FALSE;
@@ -424,15 +395,15 @@ void DesktopApp::UpdateDockWindowPreview(POINT clientPoint)
                     anchorChanged))
         {
             dockWindowPreview_->UpdateAnchor(
-                target.anchorScreen, dockSettings_.position);
+                target.anchorScreen, DockLayoutForMonitor(MonitorFromRect(&target.anchorScreen, MONITOR_DEFAULTTONEAREST)).position);
             dockWindowPreviewAnchorScreen_ =
                 target.anchorScreen;
         }
         return;
     }
-    if (transition.armTimer && hwnd_)
+    if (dockSettings_.showWindowPreviews && transition.armTimer && hwnd_)
     {
-        if (!previewVisible)
+        if (!previewVisible && !transition.restartForTravel)
         {
             // Warm up the first preview's toolbars during the hover delay.
             // An open preview still needs its own toolbar targets.
@@ -447,7 +418,7 @@ void DesktopApp::UpdateDockWindowPreview(POINT clientPoint)
         const ULONGLONG dueTick = GetTickCount64() + delay;
         if (SetTimer(hwnd_, kDockWindowPreviewHoverTimerId, delay, nullptr))
         {
-            dockWindowPreviewHover_.TrackTimer(dueTick);
+            dockWindowPreviewHover_.TrackTimer(dueTick, DockPreviewDwellBounds(clientPoint, target));
             if (previewVisible && !dockWindowPreview_->IsClosing())
                 dockWindowPreview_->KeepVisible();
         }
@@ -490,7 +461,13 @@ void DesktopApp::OnDockWindowPreviewHoverTimer()
         PtInRect(&previewBounds, cursorClient) ||
         !ScreenToClient(hwnd_, &cursorClient))
     {
-        dockWindowPreviewHover_.UpdateTarget({}, previewVisible, false);
+        dockWindowPreviewHover_.UpdateTarget({}, previewVisible, false, {});
+        return;
+    }
+    if (dockWindowPreviewHover_.PointerLeftTimerBounds(cursorClient))
+    {
+        // A move may still be queued when WM_TIMER becomes due.
+        UpdateDockWindowPreview(cursorClient);
         return;
     }
 
@@ -504,16 +481,33 @@ void DesktopApp::OnDockWindowPreviewHoverTimer()
         return;
     }
 
-    ShowDockWindowPreview(std::move(target), cursorClient);
+    const auto previewItems = CollectDockWindowPreviewItems(target.identity);
+    if (!previewItems.empty())
+        ShowDockWindowPreview(std::move(target), cursorClient, previewItems);
 }
 
-bool DesktopApp::ShowDockWindowPreview(DockWindowPreviewTarget target, POINT clientPoint)
+bool DesktopApp::TryOpenDockWindowPicker(POINT clientPoint, bool byTouch)
 {
-    const std::vector<DockWindowPreviewItem> previewItems =
-        CollectDockWindowPreviewItems(target.identity);
-    if (previewItems.empty())
+    DockWindowPreviewTarget target;
+    if (!dockWindowPreview_ || !ResolveDockWindowPreviewTarget(clientPoint, target))
+        return false;
+    const auto previewItems = CollectDockWindowPreviewItems(target.identity);
+    if (previewItems.size() < (byTouch ? 1u : 2u))
         return false;
 
+    // A click can reopen the same group after choosing a window suppressed its hover.
+    KillTimer(hwnd_, kDockWindowPreviewHoverTimerId);
+    dockWindowPreviewHover_.Reset();
+    ShowDockWindowPreview(std::move(target), clientPoint, previewItems,
+        byTouch || snowdesktop::touch_input::RecentlyPressed());
+    if (dockWindowPreview_->IsVisible()) dockWindowPreview_->KeepVisible();
+    return true;
+}
+
+void DesktopApp::ShowDockWindowPreview(
+    DockWindowPreviewTarget target, POINT clientPoint,
+    const std::vector<DockWindowPreviewItem>& previewItems, bool byTouch)
+{
     if (!target.floatingLayer)
     {
         const POINT anchorCenter{
@@ -537,15 +531,15 @@ bool DesktopApp::ShowDockWindowPreview(DockWindowPreviewTarget target, POINT cli
     dockWindowPreviewKey_ = target.targetToken;
     dockWindowPreviewIdentity_ = target.identity;
     dockWindowPreviewAnchorScreen_ = target.anchorScreen;
+    dockWindowPreviewActionAnchorScreen_ = target.actionAnchorScreen;
     dockWindowPreview_->Show(
-        previewItems, target.anchorScreen, dockSettings_.position,
+        previewItems, target.anchorScreen, DockLayoutForMonitor(MonitorFromRect(&target.anchorScreen, MONITOR_DEFAULTTONEAREST)).position,
         IsLightContentTheme(),
         target.floatingLayer
-            ? floatingDockHwnd_ : nullptr);
-    if (!dockWindowPreview_->IsVisible()) return false;
+            ? floatingDockHwnd_ : nullptr, byTouch);
+    if (!dockWindowPreview_->IsVisible()) return;
     dockTitleTooltip_.Hide();
     dockWindowPreviewHover_.MarkPreviewShown(target.targetToken);
-    return true;
 }
 
 void DesktopApp::RefreshDockWindowPreviewItems()
@@ -574,6 +568,7 @@ void DesktopApp::HideDockWindowPreview()
     dockWindowPreviewKey_.clear();
     dockWindowPreviewIdentity_ = {};
     dockWindowPreviewAnchorScreen_ = {};
+    dockWindowPreviewActionAnchorScreen_ = {};
 }
 
 void DesktopApp::DismissDockWindowPreviewUntilLeave()
@@ -586,6 +581,7 @@ void DesktopApp::DismissDockWindowPreviewUntilLeave()
     dockWindowPreviewKey_.clear();
     dockWindowPreviewIdentity_ = {};
     dockWindowPreviewAnchorScreen_ = {};
+    dockWindowPreviewActionAnchorScreen_ = {};
 }
 
 std::wstring DockItemWindowKey(const DesktopItem& item)
@@ -641,12 +637,31 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
     if (event >= EVENT_OBJECT_CREATE &&
         (objectId != OBJID_WINDOW || childId != CHILDID_SELF))
         return;
+    if (event == EVENT_OBJECT_NAMECHANGE)
+    {
+        if (const HWND target = dockForegroundNotificationWindow_.load())
+            PostMessageW(target, kDockWindowListChangedMessage, event, reinterpret_cast<LPARAM>(window));
+        return;
+    }
     if (event == EVENT_OBJECT_LOCATIONCHANGE)
     {
         const auto placement = snowdesktop::window_observation::ObservePlacement(window);
-        if (!placement) return;
+        if (!placement)
+        {
+            // Owned and tool windows can obscure the desktop even when excluded
+            // from taskbar placement tracking.
+            DWORD process = 0;
+            if (window && IsWindowVisible(window) && !IsIconic(window) &&
+                GetAncestor(window, GA_ROOT) == window &&
+                GetWindowThreadProcessId(window, &process) &&
+                process != GetCurrentProcessId() && !snowdesktop::fullscreen::IsShellWindow(window))
+                windowObservationRevision_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
         std::scoped_lock lock(windowPlacementMutex_);
         const auto found = observedWindowPlacements_.find(window);
+        // WindowPlacement also compares frame geometry to detect desktop
+        // exposure during an ordinary move within the same monitor.
         if (found != observedWindowPlacements_.end() && found->second == *placement &&
             !placement->maximized && !placement->fullscreenSized)
             return;
@@ -670,7 +685,8 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
     {
         DWORD ownerProcess = 0;
         if (window) GetWindowThreadProcessId(window, &ownerProcess);
-        if (ownerProcess == GetCurrentProcessId())
+        if (ownerProcess == GetCurrentProcessId() &&
+            event != EVENT_OBJECT_DESTROY && event != EVENT_OBJECT_HIDE)
         {
             snowdesktop::performance::Value("shared.taskbar", "dirty.dock_filtered_self", {}, 1);
             return;

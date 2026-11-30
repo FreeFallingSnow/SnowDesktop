@@ -334,6 +334,7 @@ void DesktopApp::OpenCollectionPopupAt(size_t widgetIndex,
     // content after its release handler returns.
     AdvanceFloatingPopupContentGeneration();
 
+    HMONITOR deferredDockPromotion = nullptr;
     if (DockContainer* dock =
             GetDockContainerAtPoint(anchorPoint))
     {
@@ -353,14 +354,13 @@ void DesktopApp::OpenCollectionPopupAt(size_t widgetIndex,
                 anchorScreen.y += virtualTop_;
             }
             EnsureFloatingDockVisibleForAssociatedSurface(
-                anchorScreen);
+                anchorScreen, &deferredDockPromotion);
         }
     }
 
     if (dockFolderPopupContainer_) dockFolderPopupContainer_->SetSearchFocused(false);
     if (dockFolderPopupOpen_)
         CancelDockFolderPopupIconLoads();
-    ResetDockTrayPopup();
     PreserveDockFolderPopupDragSourceForTransition();
     ClearPopupDragTarget();
     dockFolderPopupOpen_ = false;
@@ -418,7 +418,7 @@ void DesktopApp::OpenCollectionPopupAt(size_t widgetIndex,
             {
                 RECT itemBounds = dock->GetElementVisualRect(
                     dockItem->GetBounds(), anchorPoint);
-                popupDockPosition_ = dockSettings_.position;
+                popupDockPosition_ = dock->Position();
                 popupAnchoredToDock_ = true;
                 collectionPopupDockHost_ =
                     FindPersistentDockHost(dock);
@@ -450,19 +450,8 @@ void DesktopApp::OpenCollectionPopupAt(size_t widgetIndex,
     popupScrollOffset_ = std::clamp(popupScrollOffset_, 0,
         GetCollectionPopupMaxScrollOffset(widgets_[widgetIndex], popupRect_));
     (void)ResumeFolderPreviewForPopup(widgets_[widgetIndex].id, {});
-    StartCollectionPopupAnimation();
-    if (popupAnchoredToDock_)
-    {
-        PersistentDockHost* host =
-            collectionPopupDockHost_;
-        if (host &&
-            IsPersistentDockHostEffectivelyFloating(*host))
-        {
-            SelectPersistentDockHost(host);
-            UpdateFloatingDockWindowBounds(*host);
-            InvalidateFloatingDockWindow(*host, true);
-        }
-    }
+    StartCollectionPopupAnimation(false, false, deferredDockPromotion);
+    PresentDockForCollectionPopup();
     InvalidateCollectionPopupDesktopScene();
     UpdateFloatingPopupWindowBounds(true);
 }
@@ -562,12 +551,16 @@ bool DesktopApp::IsOpenDockFolderPopupDropTarget(
 void DesktopApp::RefreshDockFolderPopup(
     const snowdesktop::shell_refresh::FolderSnapshot* snapshot, bool present)
 {
-    if (shellFileOperationInFlight_ > 0)
+    const bool fileOperationActive = shellFileOperationInFlight_ > 0;
+    const bool preparingOpen = !snapshot && !present;
+    const bool loadingFirstListing = dockFolderPopupLoading_ && !dockFolderPopupAvailable_;
+    if (fileOperationActive && !preparingOpen && !loadingFirstListing)
     {
         shellDockFolderPopupRefreshPending_ = true;
         return;
     }
-    shellDockFolderPopupRefreshPending_ = false;
+    if (!fileOperationActive)
+        shellDockFolderPopupRefreshPending_ = false;
     if (!dockFolderPopupOpen_) return;
     const bool dockEntryOwnsBinding = !folderPreview_ && dockFolderPopupMappingWidgetId_.empty();
     if (snapshot && folderPreview_ &&
@@ -629,9 +622,6 @@ void DesktopApp::RefreshDockFolderPopup(
     ClearPopupDragTarget();
     dockFolderPopupDragItems_.clear();
     dockFolderPopupMarqueeInitialSelection_.clear();
-    if (!snapshot)
-        for (auto& entry : dockFolderPopupWidget_.folderEntries)
-            entry.selected = false;
     if (!dockFolderPopupMappingWidgetId_.empty())
     {
         const size_t widgetIndex =
@@ -712,11 +702,19 @@ void DesktopApp::RefreshDockFolderPopup(
         dockFolderPopupWidget_.sourceFolderPath, snapshot,
         dockFolderPopupAvailable_, dockFolderPopupLoading_,
         [this](const auto& path) { QueueFolderRead(path); },
-        [this](const auto& folder) {
+        [this, fileOperationActive](const auto& folder) {
             EnumerateFolderMappingEntries(dockFolderPopupWidget_, true, &folder);
-            if (!folderPreview_ && dockFolderPopupAvailable_ && !dragSession_.HasContext() &&
-                !dragDropController_.IsTransportActive() && ApplyPendingFolderPlacements(
-                    dockFolderPopupWidget_, dockFolderPopupMappingWidgetId_, dockFolderPopupSourceId_))
+            if (fileOperationActive || !folder.complete || !dockFolderPopupAvailable_ || dragSession_.HasContext() ||
+                dragDropController_.IsTransportActive()) return;
+            if (folderPreview_)
+            {
+                const auto key = snowdesktop::shell_refresh::FolderKey(folder.path);
+                if (ApplyPendingFolderPlacements(dockFolderPopupWidget_, {}, L"folder-preview:" + key) &&
+                    !folderPreviewSort_.Set(key, {dockFolderPopupWidget_.folderSortMode,
+                        dockFolderPopupWidget_.folderSortAscending, dockFolderPopupWidget_.itemKeys}))
+                    MessageBeep(MB_ICONWARNING);
+            }
+            else if (ApplyPendingFolderPlacements(dockFolderPopupWidget_, dockFolderPopupMappingWidgetId_, dockFolderPopupSourceId_))
                 CommitDockFolderPopupStateToSource();
         }, targetPending);
     if (!accepted) return;

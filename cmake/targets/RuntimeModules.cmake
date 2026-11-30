@@ -33,6 +33,12 @@ snowdesktop_add_runtime_module(SnowDesktopUtf8
     SOURCES src/common/utf8.cpp)
 snowdesktop_add_runtime_module(SnowDesktopJson
     SOURCES src/common/json_value.cpp)
+snowdesktop_add_runtime_module(SnowDesktopClipboardText
+    SOURCES src/drag_drop/clipboard_text_file.cpp
+        third_party/html2md/src/html2md.cpp
+        third_party/html2md/src/table.cpp
+    LINK_LIBRARIES SnowDesktopJson)
+target_include_directories(SnowDesktopClipboardText PRIVATE "${CMAKE_SOURCE_DIR}/third_party/html2md/include")
 snowdesktop_add_runtime_module(SnowDesktopWidgetPermissions
     SOURCES src/widget/permissions/widget_permission_broker.cpp
         src/widget/permissions/widget_permission_state.cpp
@@ -124,8 +130,8 @@ snowdesktop_add_runtime_module(SnowDesktopDockPolicy
         src/dock/dock_settings_rules.cpp src/dock/dock_tray_targets.cpp
         src/dock/floating_dock_rules.cpp src/dock/dock_magnification.cpp
         src/dock/dock_running_animation.cpp src/dock/dock_rename_layout.cpp
-        src/dock/dock_window_rules.cpp
-    LINK_LIBRARIES user32 gdi32)
+        src/dock/dock_window_rules.cpp src/dock/dock_minimize_target_policy.cpp
+    LINK_LIBRARIES SnowDesktopFullscreen user32 gdi32)
 snowdesktop_add_runtime_module(SnowDesktopFullscreen
     SOURCES src/platform/foreground_fullscreen.cpp
     LINK_LIBRARIES user32 dwmapi)

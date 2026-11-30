@@ -3,7 +3,6 @@
 #include "app/navigation/quick_navigation_state.h"
 #include "widget/runtime/widget_engine.h"
 #include "system/panel/system_panel.h"
-#include "app/dock/dock_tray_popup_state.h"
 
 std::wstring DesktopApp::GetSelectedFilePreviewPath()
 {
@@ -71,6 +70,18 @@ std::wstring DesktopApp::GetSelectedFilePreviewPath()
     return {};
 }
 
+bool DesktopApp::TryOpenFilePreview(const std::wstring& path)
+{
+    if (path.empty()) return false;
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) return false;
+    const auto available = filePreview_.Current();
+    if (available.providers.empty() ||
+        !filePreview_.Request(available.providers.front().shortcut, path, false)) return false;
+    CancelRenameClick();
+    return true;
+}
+
 bool DesktopApp::TryHandleFilePreviewKey(WPARAM key, bool repeated)
 {
     using namespace snowdesktop::file_preview;
@@ -85,7 +96,7 @@ bool DesktopApp::TryHandleFilePreviewKey(WPARAM key, bool repeated)
         if (auto* view = dynamic_cast<ScrollingItemWidget*>(container.get());
             view && view->IsSearchFocused()) context.textInput = true;
     context.overlay = quickNavigation_->open || !luaWidgetPanelRequest_.widgetId.empty() ||
-        dockTrayPopup_ || HasActiveContextMenuSession() || (systemPanel_ && systemPanel_->IsOpen()) ||
+        HasActiveContextMenuSession() || (systemPanel_ && systemPanel_->IsOpen()) ||
         (widgetEngine_ && widgetEngine_->HasHostViewKeyboardFocus());
     context.gesture = mouseDown_ || dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
         widgetAction_ != WidgetAction::None || largeIconGesture_ || middleButtonWidgetMove_ ||

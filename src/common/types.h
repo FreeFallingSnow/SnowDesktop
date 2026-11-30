@@ -577,7 +577,16 @@ enum class DockEntryType
     DesktopFiles,
     CollectionGroup,
     FileGroup,
+    Separator,
+    QuickSearch,
 };
+
+enum class DockEntrySection { Fixed, Files };
+
+constexpr bool IsDockLayoutEntry(DockEntryType type)
+{
+    return type == DockEntryType::Separator || type == DockEntryType::QuickSearch;
+}
 
 constexpr bool IsGroupWidgetType(DesktopWidgetType type)
 {
@@ -617,6 +626,7 @@ constexpr DockEntryType DockEntryTypeForWidget(DesktopWidgetType type)
  * @details DesktopItem 使用 layoutKey，Collection/FolderMapping/DesktopFiles 使用 widget id。
  *          DesktopItem 的 keepOnDesktop=true 表示 Ctrl“假复制”；
  *          组件始终是唯一实例，进入 Dock 后不会保留桌面入口。
+ *          Separator 使用独立的布局 ID。
  */
 struct DockEntry
 {
@@ -652,6 +662,8 @@ struct DockEntry
     // Runtime rank from the saved array or an explicit Dock edit. Shell
     // classification may regroup entries but must not overwrite this order.
     std::optional<size_t> userOrder;
+    // Custom separators have an explicit section in both modes.
+    std::optional<DockEntrySection> freeOrderSection;
 };
 
 struct DockUsageRecord

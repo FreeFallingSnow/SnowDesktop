@@ -35,6 +35,7 @@ set(SNOWDESKTOP_SOURCES
     src/icons/icon_appearance_rules.h
     src/icons/icon_customization_lifecycle.h
     src/icons/icon_control_source.h
+    src/icons/icon_loading_placeholder.cpp
     src/app/render/app_bitmap_cache.cpp
     src/app/render/desktop_composition_effect.h
     src/app/menus/app_background_menu.cpp
@@ -55,8 +56,6 @@ set(SNOWDESKTOP_SOURCES
     src/dock/dock_running_drag_rules.h
     src/app/dock/app_dock_launch.cpp
     src/app/dock/app_dock_tray.cpp
-    src/app/dock/dock_tray_popup_state.h
-    src/dock/dock_tray_popup_layout.h
     src/system/tray/tray_native_tooltip.h
     src/dock/dock_installed_application.h
     src/app/dock/app_dock_layout.cpp
@@ -131,6 +130,8 @@ set(SNOWDESKTOP_SOURCES
     src/drag_drop/drop_image_data.cpp
     src/drag_drop/drop_image_data.h
     src/drag_drop/drop_text_rules.cpp
+    src/drag_drop/clipboard_text_file.cpp
+    src/platform/image_ocr.cpp
     src/drag_drop/drop_text_rules.h
     src/app/drag_drop/app_drop_data_extraction.cpp
     src/drag_drop/external_drop_content.cpp
@@ -214,6 +215,8 @@ set(SNOWDESKTOP_SOURCES
     src/app/render/app_navigation_render.cpp
     src/app/drag_drop/app_ole_drop_routing.cpp
     src/app/drag_drop/app_ole_drop_session.cpp
+    src/drag_drop/touch_ole_drag.cpp
+    src/drag_drop/touch_ole_drag.h
     src/app/render/app_overlay_render.cpp
     src/app/layout/app_page_grid.cpp
     src/app/render/app_paint.cpp
@@ -221,6 +224,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/input/widget_search_context_menu.h
     src/app/input/app_pointer_down.cpp
     src/app/input/app_pointer_move.cpp
+    src/app/input/app_touch_input.cpp
     src/app/input/native_item_drag_source.h
     src/app/input/app_pointer_release.cpp
     src/app/popup/app_popup_geometry.cpp
@@ -236,6 +240,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/features/app_theme_preview.cpp
     src/app/features/app_animation_test.cpp
     src/app/features/app_control.cpp
+    src/app/features/app_control_desktop.cpp
     src/app/features/app_control_runtime.h
     src/app/features/app_control_elements.cpp
     src/app/features/app_control_settings.cpp
@@ -320,6 +325,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/render/app_text_render.cpp
     src/platform/runtime_module_policy.h
     src/platform/runtime_module_status.h
+    src/platform/runtime_module_status.cpp
     src/winui/runtime_modules_page_presenter.h
     src/app/features/app_runtime_modules.cpp
     src/app/features/app_taskbar_integration.cpp
@@ -350,6 +356,7 @@ set(SNOWDESKTOP_SOURCES
     src/data/atomic_file.cpp
     src/data/folder_preview_sort.cpp
     src/data/folder_preview_view_state.cpp
+    src/dock/dock_window_thumbnail.cpp
     src/dock/dock_window_preview.cpp
     src/dock/dock_window_preview_toolbar.cpp
     src/dock/dock_thumbnail_toolbar.cpp
@@ -390,6 +397,10 @@ set(SNOWDESKTOP_SOURCES
     src/platform/single_instance.cpp
     src/platform/force_restart_hotkey.cpp
     src/platform/force_restart_hotkey.h
+    src/ui/input/touch_simulator.cpp
+    src/ui/input/touch_simulator.h
+    src/ui/input/touchscreen_observer.cpp
+    src/ui/input/touchscreen_observer.h
     src/diagnostics/debug_profile.cpp
     src/platform/deployment_context.cpp
     src/platform/deployment_identity.cpp
@@ -672,6 +683,8 @@ set(SNOWDESKTOP_SOURCES
     src/widget/view/widget_surface_interaction.h
     src/widget/view/widget_surface_interaction.cpp
     src/widget/view/widget_appearance_host.cpp
+    src/widget/view/widget_outline.cpp
+    src/widget/view/widget_outline.h
     src/widget/view/widget_pointer_host.cpp
     src/widget/view/widget_resource_host.h
     src/widget/view/widget_resource_host.cpp

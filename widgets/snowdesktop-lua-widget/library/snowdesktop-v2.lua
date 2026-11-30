@@ -130,6 +130,7 @@
 ---@field id string
 ---@field label string
 ---@field default? boolean
+---@field showWhen? SnowSettingCondition Offer and apply this Lua preset only when the condition matches. Requires settings.presets.showWhen.
 ---@field values table<string, string|number|boolean|string[]> May include host-owned __contentTheme=0|1 so a component appearance preset keeps host chrome aligned with its foreground.
 
 ---@class SnowWidgetSettings
@@ -658,7 +659,18 @@
 ---@field opacity? number Composited opacity from 0..1; defaults to 1.
 ---@field blurRadius? number Explicit host-scaled blur radius from 0..48. Omit to inherit the glass material radius, or zero when glass is disabled.
 
+---@class SnowWidgetOutlineCondition
+---@field setting string String setting or storage key, up to 128 bytes.
+---@field value string Exact nonempty value, up to 1024 bytes.
+
+---@class SnowWidgetOutline
+---@field path SnowDrawPathCommand[] Closed contours with coordinates normalized to the desktop widget's allocation. Up to 256 commands.
+---@field fillRule? 'alternate'|'winding' Defaults to alternate (even-odd).
+---@field fit? 'fill'|'contain' Defaults to fill. Contain fits the unit square without stretching.
+---@field when? SnowWidgetOutlineCondition Other values use the default outline. Requires widget.outline.condition.
+
 ---@class SnowWidgetDefinition
+---@field outline? SnowWidgetOutline Desktop surface geometry. Requires widget.outline.
 ---@field name? string
 ---@field render? fun(context: SnowWidgetContext, model: any) Exactly one of render or view is required in API v2.
 ---@field view? fun(context: SnowWidgetContext, model: any): SnowViewNode Exactly one of view or render is required; requires view.tree.core for the current node subset.

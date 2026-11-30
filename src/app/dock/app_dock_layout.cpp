@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "dock/dock_settings_rules.h"
+#include "platform/runtime_module_policy.h"
 #include "common/utils.h"
 #include "dock/dock_appbar.h"
 #include "dock/dock_work_area_reservation.h"
@@ -8,6 +9,54 @@
 #include <numeric>
 
 // Dock container lookup, invalidation and work-area reservation.
+
+void DesktopApp::RefreshBarMonitorRoles()
+{
+    barMonitorRoles_.clear();
+    const auto order = BuildMonitorRenderOrder();
+    for (size_t index = 0; index < order.size(); ++index)
+    {
+        RECT screen = gridPages_[order[index]].bounds;
+        OffsetRect(&screen, virtualLeft_, virtualTop_);
+        if (auto monitor = MonitorFromRect(&screen, MONITOR_DEFAULTTONULL))
+            barMonitorRoles_.emplace(monitor, GetBarMonitorRole(index, order.size()));
+    }
+}
+
+BarMonitorRole DesktopApp::BarRoleForMonitor(HMONITOR monitor) const
+{
+    const auto found = barMonitorRoles_.find(monitor);
+    return found == barMonitorRoles_.end() ? BarMonitorRole::First : found->second;
+}
+
+DockMonitorLayout DesktopApp::DockLayoutForMonitor(HMONITOR monitor) const
+{
+    return dockSettings_.MonitorLayout(BarRoleForMonitor(monitor));
+}
+
+int DesktopApp::DockWindowEffectForMonitor(HMONITOR monitor) const
+{
+    return snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::WindowMinimize)
+        ? DockLayoutForMonitor(monitor).windowEffect : 0;
+}
+
+bool DesktopApp::HasDockWindowAnimation() const
+{
+    if (!snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::WindowMinimize))
+        return false;
+    return std::ranges::any_of(containers_, [](const auto& container) {
+        const auto* dock = dynamic_cast<const DockContainer*>(container.get());
+        return dock && dock->MonitorLayout().windowEffect != 0;
+    });
+}
+
+bool DesktopApp::HasDockLaunchAnimation() const
+{
+    return std::ranges::any_of(containers_, [](const auto& container) {
+        const auto* dock = dynamic_cast<const DockContainer*>(container.get());
+        return dock && dock->MonitorLayout().launchEffect != 0;
+    });
+}
 
 DockContainer* DesktopApp::GetDockContainer() const
 {
@@ -57,10 +106,10 @@ bool DesktopApp::SynchronizeDockContainerAreas()
     return true;
 }
 
-void DesktopApp::InvalidateDockRects(BOOL erase)
+void DesktopApp::InvalidateDockRects(BOOL erase, bool immediate)
 {
     if (floatingDockHostActive_)
-        InvalidatePersistentDockHosts(true);
+        InvalidatePersistentDockHosts(immediate);
     if (!hwnd_) return;
     for (const auto& container : containers_)
     {
@@ -121,10 +170,7 @@ void DesktopApp::ApplyDockWorkAreaReservation()
 {
     if (dockWorkAreaReservationApplied_)
     {
-        const UINT previousEdge = dockWorkAreaReservationPosition_ == DockPosition::Left ? ABE_LEFT :
-            dockWorkAreaReservationPosition_ == DockPosition::Right ? ABE_RIGHT :
-            dockWorkAreaReservationPosition_ == DockPosition::Top ? ABE_TOP : ABE_BOTTOM;
-        for (const RECT& reserved : dockReservedAreas_)
+        for (const auto& [reserved, previousEdge] : dockReservedAreas_)
             for (auto& page : gridPages_)
             {
                 RECT overlap{};
@@ -154,23 +200,7 @@ void DesktopApp::ApplyDockWorkAreaReservation()
         if (dockAppBars_) dockAppBars_->Configure({});
         return;
     }
-    const bool reserveSystemWorkArea = dockSettings_.reserveScreenSpace && !dockSettings_.showOnlyWhenSummoned;
-    if (reserveSystemWorkArea && !dockAppBars_)
-        dockAppBars_ = std::make_unique<snowdesktop::DockAppBars>([this] {
-            ScheduleDisplayTopologyRefresh();
-            if (hwnd_ && dockSettings_.UsesReservedSpaceBackdrop())
-                InvalidateRect(hwnd_, nullptr, FALSE);
-        });
     std::vector<snowdesktop::DockAppBarReservation> registrations;
-    const UINT edge = dockSettings_.position == DockPosition::Left ? ABE_LEFT :
-        dockSettings_.position == DockPosition::Right ? ABE_RIGHT :
-        dockSettings_.position == DockPosition::Top ? ABE_TOP : ABE_BOTTOM;
-
-    const bool reserveDesktopWorkArea =
-        snowdesktop::dock_settings_rules::
-            ShouldReserveDesktopWorkArea(
-                dockSettings_.showOnlyWhenSummoned,
-                dockSettings_.allowDesktopContentOverlap);
 
     std::vector<size_t> targetPages = BuildMonitorRenderOrder();
     if (targetPages.empty())
@@ -178,34 +208,25 @@ void DesktopApp::ApplyDockWorkAreaReservation()
         targetPages.resize(gridPages_.size());
         std::iota(targetPages.begin(), targetPages.end(), size_t{ 0 });
     }
-    if (targetPages.size() > 1)
+    for (size_t index = 0; index < targetPages.size(); ++index)
     {
-        switch (dockSettings_.monitorScope)
-        {
-        case DockMonitorScope::Last:
-            targetPages.erase(targetPages.begin(), targetPages.end() - 1);
-            break;
-        case DockMonitorScope::First:
-            targetPages.erase(targetPages.begin() + 1, targetPages.end());
-            break;
-        case DockMonitorScope::All:
-        default:
-            break;
-        }
-    }
-
-    const bool vertical = dockSettings_.position == DockPosition::Left ||
-        dockSettings_.position == DockPosition::Right;
-
-    for (size_t pageIndex : targetPages)
-    {
+        const auto role = GetBarMonitorRole(index, targetPages.size());
+        if (!BarMonitorVisible(dockSettings_.monitorScope, dockSettings_.monitorVisibility, role, targetPages.size()))
+            continue;
+        const auto pageIndex = targetPages[index];
         if (pageIndex >= gridPages_.size()) continue;
         GridPage& targetPage = gridPages_[pageIndex];
         RECT screen = targetPage.bounds;
         OffsetRect(&screen, virtualLeft_, virtualTop_);
+        const auto dockMonitor = MonitorFromRect(&screen, MONITOR_DEFAULTTONULL);
+        const auto layout = DockLayoutForMonitor(dockMonitor);
+        const UINT edge = layout.position == DockPosition::Left ? ABE_LEFT :
+            layout.position == DockPosition::Right ? ABE_RIGHT :
+            layout.position == DockPosition::Top ? ABE_TOP : ABE_BOTTOM;
+        const bool vertical = edge == ABE_LEFT || edge == ABE_RIGHT;
         if (statusBar_)
         {
-            if (auto merged = statusBar_->MergedDockArea(MonitorFromRect(&screen, MONITOR_DEFAULTTONULL)))
+            if (auto merged = statusBar_->MergedDockArea(dockMonitor))
             {
                 OffsetRect(&*merged, -virtualLeft_, -virtualTop_);
                 dockAreas_.push_back(*merged);
@@ -224,7 +245,7 @@ void DesktopApp::ApplyDockWorkAreaReservation()
         auto reserveEdge = [&](GridPage& page, int reserved, RECT* dockArea) {
             page.workArea = originalWorkArea;
             RECT area{};
-            switch (dockSettings_.position)
+            switch (layout.position)
             {
             case DockPosition::Top:
                 area = RECT{ originalWorkArea.left, originalWorkArea.top,
@@ -254,7 +275,7 @@ void DesktopApp::ApplyDockWorkAreaReservation()
         // Match each Dock copy to the icon grid of its own display. This also
         // keeps mixed-resolution monitors from inheriting another screen's size.
         const snowdesktop::dock_work_area_reservation::Inputs reservationInputs{
-            targetPage, ResolveDockSizingPage(targetPage), dockSettings_,
+            targetPage, ResolveDockSizingPage(targetPage), layout,
             iconSpacingScale_, itemFontSizeCu_, itemIconSizeScale_, edgeExtent};
         static thread_local snowdesktop::dock_work_area_reservation::Cache reservationCache;
         const int bestReserved = reservationCache.Resolve(reservationInputs, [&](int reserved) {
@@ -263,7 +284,7 @@ void DesktopApp::ApplyDockWorkAreaReservation()
             ApplyIconSpacingToPage(candidate);
             const int componentMargin = GetDockPageEdgeMargin(
                 candidate, vertical);
-            const float dockScale = ClampDockScale(dockSettings_.thicknessScale);
+            const float dockScale = ClampDockScale(layout.thicknessScale);
             const int scaledIconSize = std::max(1, static_cast<int>(std::round(
                 GetDockPageItemIconSize(candidate) * dockScale)));
             const int scaledSpacing = std::max(1, static_cast<int>(std::round(
@@ -271,7 +292,7 @@ void DesktopApp::ApplyDockWorkAreaReservation()
             const int edgeDistance = componentMargin;
             const int innerGap = 0;
             const int panelThickness = scaledIconSize + scaledSpacing * 2;
-            return dockSettings_.edgeAttached
+            return layout.edgeAttached
                 ? panelThickness + innerGap
                 : panelThickness + edgeDistance + innerGap;
         });
@@ -280,9 +301,15 @@ void DesktopApp::ApplyDockWorkAreaReservation()
         // and status-bar merging remain live and cannot restore a cached page.
         RECT dockArea{};
         reserveEdge(targetPage, bestReserved, &dockArea);
-        const auto dockMonitor = MonitorFromRect(&screen, MONITOR_DEFAULTTONULL);
-        if (reserveSystemWorkArea && !(statusBar_ && statusBar_->MergesDock(dockMonitor)))
+        if (layout.reserveScreenSpace && !layout.showOnlyWhenSummoned && dockMonitor &&
+            !(statusBar_ && statusBar_->MergesDock(dockMonitor)))
         {
+            if (!dockAppBars_)
+                dockAppBars_ = std::make_unique<snowdesktop::DockAppBars>([this] {
+                    ScheduleDisplayTopologyRefresh();
+                    if (hwnd_ && dockSettings_.blurReservedSpace)
+                        InvalidateRect(hwnd_, nullptr, FALSE);
+                });
             snowdesktop::DockAppBarReservation request{dockMonitor, screen, edge, bestReserved};
             registrations.push_back(request);
             if (auto approved = dockAppBars_->Approved(request))
@@ -294,16 +321,13 @@ void DesktopApp::ApplyDockWorkAreaReservation()
         }
         ApplyIconSpacingToPage(targetPage);
         if (!IsRectEmptyRect(dockArea)) dockAreas_.push_back(dockArea);
-        if (reserveDesktopWorkArea)
+        if (snowdesktop::dock_settings_rules::ShouldReserveDesktopWorkArea(
+            layout.showOnlyWhenSummoned, layout.allowDesktopContentOverlap))
         {
             const RECT removed = snowdesktop::AppBarReservedWorkArea(originalWorkArea, targetPage.workArea, edge);
-            if (!IsRectEmpty(&removed)) dockReservedAreas_.push_back(removed);
+            if (!IsRectEmpty(&removed)) dockReservedAreas_.emplace_back(removed, edge);
         }
-
-        // DockContainer geometry still comes from dockArea when overlap is
-        // allowed. Only restore the icon/widget work area so desktop content
-        // may occupy the same edge strip without removing the Dock itself.
-        if (!reserveDesktopWorkArea)
+        else
         {
             targetPage.workArea = originalWorkArea;
             ApplyIconSpacingToPage(targetPage);
@@ -311,8 +335,5 @@ void DesktopApp::ApplyDockWorkAreaReservation()
     }
     dockWorkAreaReservationApplied_ =
         !dockReservedAreas_.empty();
-    if (dockWorkAreaReservationApplied_)
-        dockWorkAreaReservationPosition_ =
-            dockSettings_.position;
     if (dockAppBars_) dockAppBars_->Configure(registrations);
 }

@@ -3,6 +3,7 @@
 #include "theme/surface_theme.h"
 #include "settings/settings_snapshot.h"
 #include "status_bar_page_presenter.h"
+#include "bar_monitor_overrides_editor.h"
 #include "settings_presenter_controls.h"
 #include "system/status_bar/status_bar_shell_shortcut.h"
 #include "panel_appearance_editor.h"
@@ -21,6 +22,7 @@ struct StatusBarPagePresenter::Impl
     DockPageActions actions;
     std::function<void(SettingsRoute)> navigate;
     std::unique_ptr<MergedBarHeightEditor> mergedHeight;
+    std::unique_ptr<BarMonitorOverridesEditor<StatusBarMonitorOverride, StatusBarMonitorLayout>> monitorOverrides;
     BarSettingsAvailability availability;
     int monitorCount = 0;
     muxc::TextBlock relatedTitle;
@@ -35,8 +37,8 @@ struct StatusBarPagePresenter::Impl
     muxc::StackPanel independentBody;
     muxc::StackPanel root, basic, leftItems, infoItems, appearanceRoot;
     bool centralizedAppearance = false;
-    muxc::Expander leftSection, infoSection, controlCenterSection, rulesSection;
-    muxc::TextBlock layoutTitle, clickTitle, visibilityTitle;
+    muxc::Expander mergedSection, leftSection, infoSection, controlCenterSection, rulesSection;
+    muxc::TextBlock layoutTitle, mergedTitle, clickTitle, visibilityTitle;
     muxc::ComboBox edge, monitors, clockPanel, controlPanel, inputPanel, timeNotificationPosition, controlDisplay, edgeRevealGesture;
     muxc::ComboBox foregroundAppNamePosition;
     SettingRow foregroundAppNamePositionRow;
@@ -228,8 +230,29 @@ struct StatusBarPagePresenter::Impl
         muxc::Grid::SetColumn(scaleReset, 3); editor.Children().Append(scaleReset);
         scaleRow.Initialize(editor);
         for (auto row : {edgeRow.root, monitorsRow.root, scaleRow.root}) layout.Children().Append(row);
+        monitorOverrides = std::make_unique<BarMonitorOverridesEditor<StatusBarMonitorOverride, StatusBarMonitorLayout>>(
+            localize, actions, [this](BarMonitorRole role, auto edit) {
+                Emit([role, edit = std::move(edit)](StatusBarSettings& settings) {
+                    edit(role == BarMonitorRole::Last ? settings.lastMonitorOverride : settings.otherMonitorOverride);
+                });
+            });
+        using Override = StatusBarMonitorOverride;
+        using Layout = StatusBarMonitorLayout;
+        monitorOverrides->AddChoice<DockPosition>("statusBar.position", &Override::position, &Layout::position,
+            {{DockPosition::Top, "app.dock.top"}, {DockPosition::Bottom, "app.dock.bottom"}});
+        monitorOverrides->AddPercentage("statusBar.scale", &Override::scale, &Layout::scale, 75, 300, 5, 100);
+        monitorOverrides->AddToggle("settings.dock.showOnlyWhenSummoned", &Override::showOnlyWhenSummoned, &Layout::showOnlyWhenSummoned);
+        monitorOverrides->AddChoice<int>("settings.dock.edgeRevealGesture", &Override::edgeRevealGesture, &Layout::edgeRevealGesture,
+            {{0, "settings.dock.gestureSwipe"}, {1, "settings.dock.gestureHover"}});
+        layout.Children().Append(monitorOverrides->Content());
         mergedHeight = std::make_unique<MergedBarHeightEditor>(localize);
-        layout.Children().Append(mergedHeight->Content());
+        muxc::StackPanel mergedContent;
+        mergedContent.Children().Append(mergedHeight->Content());
+        Title(mergedTitle);
+        mergedSection.Header(mergedTitle);
+        mergedSection.Content(mergedContent);
+        mergedSection.Visibility(mux::Visibility::Collapsed);
+        root.Children().Append(mergedSection);
         Title(visibilityTitle);
         auto visibility = Card(style, visibilityTitle);
         ToggleRow(visibility, "settings.dock.showOnlyWhenSummoned", "statusBar.showOnlyWhenSummoned",
@@ -243,7 +266,7 @@ struct StatusBarPagePresenter::Impl
             if (selected >= 0 && selected <= 1) Emit([selected](auto& settings) { settings.edgeRevealGesture = selected; });
         });
         revoke.push_back([control = edgeRevealGesture, revealSelection] { control.SelectionChanged(revealSelection); });
-        for (auto section : {leftSection, infoSection, controlCenterSection})
+        for (auto section : {mergedSection, leftSection, infoSection, controlCenterSection})
         {
             section.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
             section.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
@@ -389,7 +412,7 @@ struct StatusBarPagePresenter::Impl
             if (active && navigate) navigate(SettingsRoute::ForPage(SettingsPage::Calendar, "calendar.events"));
         });
         revoke.push_back([control = calendarLink, calendarToken] { control.Click(calendarToken); });
-        for (const auto panel : {basic, layout, visibility, leftItems, infoItems, controlCenter, clickBehavior})
+        for (const auto panel : {basic, layout, mergedContent, visibility, leftItems, infoItems, controlCenter, clickBehavior})
             presenter_controls::UpdateSettingsSubrows(panel, 0);
         auto token = edge.SelectionChanged([this](const auto&, const auto&) {
             const auto selected = edge.SelectedIndex();
@@ -398,7 +421,10 @@ struct StatusBarPagePresenter::Impl
         revoke.push_back([control = edge, token] { control.SelectionChanged(token); });
         token = monitors.SelectionChanged([this](const auto&, const auto&) {
             const auto selected = monitors.SelectedIndex();
-            if (selected >= 0) Emit([selected](auto& settings) { settings.monitorScope = static_cast<DockMonitorScope>(selected); });
+            if (selected >= 0) Emit([selected](auto& settings) {
+                settings.monitorScope = static_cast<DockMonitorScope>(selected);
+                settings.monitorVisibility = kDefaultBarMonitorVisibility;
+            });
         });
         revoke.push_back([control = monitors, token] { control.SelectionChanged(token); });
         scalePreview.Initialize([this](double percent) {
@@ -464,7 +490,9 @@ struct StatusBarPagePresenter::Impl
     {
         syncing = true;
         for (auto& toggle : toggles) toggle->control.IsOn(value.*(toggle->member));
-        edge.SelectedIndex(static_cast<int>(value.position)); monitors.SelectedIndex(static_cast<int>(value.monitorScope));
+        edge.SelectedIndex(static_cast<int>(value.position));
+        monitors.PlaceholderText(L("app.settings.custom"));
+        monitors.SelectedIndex(value.monitorVisibility == kDefaultBarMonitorVisibility ? static_cast<int>(value.monitorScope) : -1);
         edgeRevealGesture.SelectedIndex(value.edgeRevealGesture);
         clockPanel.SelectedIndex(value.clockSystemPanel ? 1 : 0);
         controlPanel.SelectedIndex(systemQuickSettings && value.controlCenterSystemPanel ? 1 : 0);
@@ -531,6 +559,8 @@ struct StatusBarPagePresenter::Impl
             mux::Automation::AutomationProperties::SetHelpText(toggle->control, toggle->row.help.Text());
         }
         layoutTitle.Text(L("statusBar.layout"));
+        mergedTitle.Text(L("settings.bars.mergedSettings"));
+        mux::Automation::AutomationProperties::SetName(mergedSection, mergedTitle.Text());
         visibilityTitle.Text(L("settings.dock.visibilityAndSummon"));
         edgeRevealGestureRow.SetText(L("settings.dock.edgeRevealGesture"));
         mux::Automation::AutomationProperties::SetName(edgeRevealGesture, edgeRevealGestureRow.label.Text());
@@ -674,10 +704,15 @@ void StatusBarPagePresenter::ApplySnapshot(const SettingsSnapshot& snapshot)
     impl_->defaultTheme.themes->SetGeneration(snapshot.generation);
     for (auto& rule : impl_->rules) rule->theme.themes->SetGeneration(snapshot.generation);
     impl_->value = snapshot.values.general.statusBar;
+    const auto& bar = impl_->value;
+    impl_->monitorOverrides->Update(bar.lastMonitorOverride, bar.otherMonitorOverride, bar.MonitorLayout(BarMonitorRole::First),
+        bar.MonitorLayout(BarMonitorRole::Last), bar.MonitorLayout(BarMonitorRole::Other));
     impl_->availability = ResolveBarSettingsAvailability(snapshot.values.general.dockEnabled, snapshot.values.dock,
         snapshot.values.general.statusBar, monitorCount);
     impl_->monitorCount = monitorCount;
     impl_->mergedHeight->Update(snapshot);
+    impl_->mergedSection.Visibility(impl_->availability.anyMerged
+        ? mux::Visibility::Visible : mux::Visibility::Collapsed);
     impl_->dockRevision = snapshot.domainRevisions.dock;
     impl_->globalAppearance = snapshot.values.personalization;
     impl_->Sync(replaceSession);
@@ -692,12 +727,13 @@ void StatusBarPagePresenter::ApplySnapshot(const SettingsSnapshot& snapshot)
 }
 void StatusBarPagePresenter::RefreshLocalizedText()
 {
-    impl_->Localize(); impl_->defaultTheme.themes->LocalizeText();
+    impl_->Localize(); impl_->monitorOverrides->Refresh(); impl_->defaultTheme.themes->LocalizeText();
     for (auto& rule : impl_->rules) rule->theme.themes->LocalizeText();
 }
 void StatusBarPagePresenter::Activate(std::string_view focusId)
 {
     impl_->active = true;
+    impl_->monitorOverrides->Refresh();
     impl_->defaultTheme.themes->Refresh();
     for (auto& rule : impl_->rules) rule->theme.themes->Refresh();
     (void)focusId;

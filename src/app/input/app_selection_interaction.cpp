@@ -7,6 +7,8 @@
 #include "shell/shell_extension_service.h"
 #include "drag_drop/drag_input_rules.h"
 #include "widgets/single_cell_widget_rules.h"
+#include "widgets/lua_logical_slot.h"
+#include "ui/input/private_pointer.h"
 
 // Selection projection, keyboard focus sync and marquee selection.
 
@@ -251,8 +253,20 @@ bool DesktopApp::IsMarqueePointerGesturePendingOrActive() const
 
 bool DesktopApp::ClearSelection(const DesktopWidget* localWidget)
 {
+    if (widgetEngine_)
+    {
+        const auto* retained = localWidget && IsLuaDesktopSurface(*localWidget)
+            ? ResolveLuaWidgetContent(localWidget) : nullptr;
+        widgetEngine_->ClearDesktopTouchHoverUnless(retained ? std::wstring_view(retained->id) : std::wstring_view{});
+    }
     bool changed = ClearDesktopSurfaceKeyboardFocus() || keyboardNavVisualFocus_;
     changed |= ClearFolderPreviewHeaderFocus();
+    return ClearSelectionModel(localWidget) || changed;
+}
+
+bool DesktopApp::ClearSelectionModel(const DesktopWidget* localWidget)
+{
+    bool changed = false;
     for (const auto& container : containers_)
         if (const auto* view = dynamic_cast<const ScrollingItemWidget*>(container.get()); view && view->folderSearch_)
             for (const auto& row : view->folderSearch_->rows)
@@ -273,6 +287,63 @@ bool DesktopApp::ClearSelection(const DesktopWidget* localWidget)
     keyboardNavCollectionGroupTabs_ = false;
     keyboardNavFileGroupCategoryTabs_ = false;
     return changed;
+}
+
+void DesktopApp::ClearItemSelection()
+{
+    ClearSelection();
+    if (dockFolderPopupOpen_)
+        for (auto& entry : dockFolderPopupWidget_.folderEntries)
+            entry.selected = false;
+}
+
+bool DesktopApp::BeginDropResultSelection(std::optional<std::uint64_t> revision)
+{
+    if (!revision) return false;
+    const auto first = selectionController_.BeginDropResult(*revision);
+    if (!first) return false;
+    if (*first)
+    {
+        // Result delivery can be inside model refresh. Clear selection flags
+        // without dispatching widget hover callbacks or presenting another frame.
+        ClearSelectionModel();
+        ClearFolderPreviewHeaderFocus();
+        for (auto& entry : dockFolderPopupWidget_.folderEntries)
+            entry.selected = false;
+    }
+    return true;
+}
+
+bool DesktopApp::CompleteItemSelectionClick(WPARAM keys, POINT point)
+{
+    const auto scope = std::exchange(pendingPlainSelectionScope_, {});
+    const bool dock = scope == L"dock";
+    constexpr int dragThreshold = snowdesktop::drag_input_rules::kDesktopItemDragThreshold;
+    const int thresholdX = dock ? std::max(8, GetSystemMetrics(SM_CXDRAG)) : dragThreshold;
+    const int thresholdY = dock ? std::max(8, GetSystemMetrics(SM_CYDRAG)) : dragThreshold;
+    if (scope.empty() || !mouseDown_ || !mouseDownHit_ ||
+        !mouseDownHit_->IsSelected() || dragSession_.HasContext() || marqueeActive_ ||
+        (keys & (MK_CONTROL | MK_SHIFT | MK_RBUTTON | MK_MBUTTON)) ||
+        (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) ||
+        std::abs(point.x - mouseDownPoint_.x) > thresholdX ||
+        std::abs(point.y - mouseDownPoint_.y) > thresholdY)
+        return false;
+    const auto key = GetItemSelectionKey(mouseDownHit_);
+    if (!dock && key.empty()) return false;
+    auto* item = mouseDownHit_;
+    ClearItemSelection();
+    item->SetSelected(true);
+    if (!dock) selectionController_.RememberAnchor(scope, key);
+    else InvalidateFloatingDockWindow(false);
+    SyncKeyboardNavFromSelection();
+    if (dockFolderPopupOpen_)
+    {
+        if (folderPreview_ && folderPreview_->inlineBounds)
+            (void)QueueDesktopWidgetComposition(folderPreview_->hostWidgetId);
+        else if (ShouldShowFloatingPopupWindow())
+            InvalidateFloatingPopupWindow(true);
+    }
+    return true;
 }
 
 void DesktopApp::ClearInlineFolderPreviewSelectionOutside(POINT point)
@@ -329,6 +400,8 @@ void DesktopApp::ClearSelectionForExternalWindow(HWND window)
     if (revision == selectionController_.Revision() &&
         !keyboardFocus && !popupSelection && !previewSearchBlurred && !previewHeaderBlurred)
         return;
+    if (shellFileOperationInFlight_ == 0)
+        selectionController_.BeginInteraction();
 
     // Expanded selected titles and keyboard frames can extend beyond their
     // ordinary bounds, including projections into a separate Dock or popup.
@@ -337,14 +410,15 @@ void DesktopApp::ClearSelectionForExternalWindow(HWND window)
     InvalidateFloatingPopupWindow();
 }
 
-void DesktopApp::UpdateWidgetControlSelection(const DesktopWidget* nextOwner, const std::function<void()>& update)
+void DesktopApp::UpdateWidgetControlSelection(const DesktopWidget* nextOwner, const std::function<void()>& update,
+    bool refreshPopup)
 {
     // Capture the old title extents and the visible projections before clearing selection.
     std::vector<RECT> desktopDamage;
     std::vector<HWND> dockDamage;
     std::unordered_set<std::wstring> selectedKeys;
     std::unordered_set<std::wstring> owners;
-    bool popupDamage = keyboardNavVisualFocus_ && IsCollectionPopupKeyboardTarget();
+    bool popupDamage = refreshPopup && keyboardNavVisualFocus_ && IsCollectionPopupKeyboardTarget();
     for (const auto& item : items_)
     {
         if (!item.selected) continue;
@@ -391,14 +465,15 @@ void DesktopApp::UpdateWidgetControlSelection(const DesktopWidget* nextOwner, co
         }
         else desktopDamage.push_back(dock->GetInteractiveBounds());
     }
-    const auto* popup = GetOpenPopupWidget();
+    const auto* popup = refreshPopup ? GetOpenPopupWidget() : nullptr;
     for (size_t i = 0; i < widgets_.size(); ++i)
     {
         const auto& widget = widgets_[i];
         if (!owners.contains(widget.id) && !std::ranges::any_of(widget.childWidgetIds, [&](const auto& id) {
                 return owners.contains(id);
             })) continue;
-        popupDamage |= popup == &widget || (dockFolderPopupOpen_ && dockFolderPopupMappingWidgetId_ == widget.id);
+        popupDamage |= popup == &widget ||
+            (refreshPopup && dockFolderPopupOpen_ && dockFolderPopupMappingWidgetId_ == widget.id);
         if (IsGroupedWidget(widget) || IsRectEmpty(&widget.bounds) ||
             (desktopIconsHidden_ && !widget.keepWhenDesktopHidden)) continue;
         RECT bounds = GetStandaloneWidgetFrameRect(widget);
@@ -1041,6 +1116,36 @@ bool DesktopApp::SelectWidgetOnly(size_t index)
     if (widgetEngine_ && content && widgetEngine_->EnsureWidgetLoaded(content->id, content->packageId))
         widgetEngine_->InvokeSelected(content->id);
     return otherSelectionChanged;
+}
+
+std::wstring DesktopApp::GetContainerWidgetId(const Container* target)
+{
+    if (!target) return {};
+    if (const auto* logical = dynamic_cast<const LuaLogicalSlotContainer*>(target))
+        return logical->WidgetId();
+    if (target == dockFolderPopupContainer_.get())
+    {
+        if (const auto* component = GetFolderPreviewComponent()) return component->id;
+        return dockFolderPopupMappingWidgetId_;
+    }
+    const auto* view = dynamic_cast<const WidgetContainer*>(target);
+    return view && view->GetWidgetData() ? view->GetWidgetData()->id : std::wstring{};
+}
+
+bool DesktopApp::SelectWidgetInteractionOwner(const std::wstring& widgetId, bool hoverOnly)
+{
+    if (widgetId.empty()) return false;
+    auto index = FindWidgetIndexById(widgetId);
+    if (index >= widgets_.size()) return false;
+    const auto collectionGroup = FindCollectionGroupIndexForChild(widgetId);
+    const auto fileGroup = FindFileGroupIndexForChild(widgetId);
+    if (collectionGroup < widgets_.size()) index = collectionGroup;
+    else if (fileGroup < widgets_.size()) index = fileGroup;
+    const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[index]);
+    if (hoverOnly && (!owner.showOnHoverOnly || owner.selected)) return false;
+    SelectWidgetOnly(index);
+    if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
+    return true;
 }
 
 /**

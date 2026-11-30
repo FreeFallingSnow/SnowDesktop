@@ -36,6 +36,8 @@
 #define IDR_MENU_FOLDER_MAPPING 42
 #define IDR_MENU_SEARCH 43
 #define IDR_MENU_WORKSHOP 44
+#define IDR_MENU_PASTE_CONTENT_NATIVE_LIGHT 45
+#define IDR_MENU_PASTE_CONTENT_NATIVE_DARK 46
 
 // Quick-navigation semantic artwork: pinned Fluent Filled + Regular paths.
 #define IDR_QUICK_NAV_ALL 48

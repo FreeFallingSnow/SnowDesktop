@@ -117,7 +117,8 @@ DesktopApp::ResolveDockFolderTarget(const DockEntry& entry, bool* targetPending,
         // Persistent Dock windows update their glass when they repaint below.
         owner->InvalidateDragStaticScene(hasDesktopDock);
         owner->UpdateFloatingDockWindowBounds(false);
-        owner->InvalidateDockRects();
+        // Coalesce asynchronous target results into the next Dock paint.
+        owner->InvalidateDockRects(FALSE, false);
         const auto sourceId = std::to_wstring(static_cast<int>(entry.type)) +
             L":" + ToUpperInvariant(entry.reference);
         if (!mapping && owner->dockFolderPopupOpen_ &&
@@ -238,44 +239,34 @@ bool DesktopApp::IsFolderDockEntry(const DockEntry& entry) const
 
 size_t DesktopApp::DockMainEntryCount() const
 {
+    const auto services = const_cast<DesktopApp*>(this)->DockDropServices();
     return static_cast<size_t>(std::count_if(
         dockEntries_.begin(), dockEntries_.end(),
-        [this](const DockEntry& entry) {
-            return !IsRecycleBinDockEntry(entry) &&
-                !IsFolderDockEntry(entry);
+        [&](const DockEntry& entry) {
+            return snowdesktop::dock_drop_model::GroupOf(entry, services) == snowdesktop::dock_folder_rules::EntryGroup::Main;
         }));
 }
 
 size_t DesktopApp::DockFolderEntryCount() const
 {
+    const auto services = const_cast<DesktopApp*>(this)->DockDropServices();
     return static_cast<size_t>(std::count_if(
         dockEntries_.begin(), dockEntries_.end(),
-        [this](const DockEntry& entry) {
-            return !IsRecycleBinDockEntry(entry) &&
-                IsFolderDockEntry(entry);
+        [&](const DockEntry& entry) {
+            return snowdesktop::dock_drop_model::GroupOf(entry, services) == snowdesktop::dock_folder_rules::EntryGroup::Folder;
         }));
 }
 
 bool DesktopApp::IsRecycleBinDockEntry(const DockEntry& entry) const
 {
-    return entry.type == DockEntryType::DesktopItem &&
-        _wcsicmp(entry.reference.c_str(), kDesktopIconClsidRecycleBin) == 0;
+    return snowdesktop::dock_drop_model::IsRecycleBinEntry(entry);
 }
 
 void DesktopApp::NormalizeDockRecycleBinPosition()
 {
-    snowdesktop::dock_folder_rules::NormalizeKeepingUserOrder(
-        dockEntries_,
-        [this](const DockEntry& entry) {
-            if (IsRecycleBinDockEntry(entry))
-                return snowdesktop::dock_folder_rules::
-                    EntryGroup::Recycle;
-            return IsFolderDockEntry(entry)
-                ? snowdesktop::dock_folder_rules::
-                    EntryGroup::Folder
-                : snowdesktop::dock_folder_rules::
-                    EntryGroup::Main;
-        });
+    const auto services = DockDropServices();
+    snowdesktop::dock_drop_model::Normalize(dockEntries_, services);
+    snowdesktop::dock_drop_model::EnsureQuickSearch(dockEntries_, services);
 }
 
 void DesktopApp::LoadDockUsageStats()
@@ -391,7 +382,9 @@ void DesktopApp::RecordDockItemUsage(size_t itemIndex)
         : record.lastUsed;
     SaveDockUsageStats();
 
-    if (dockSettings_.showFrequentItems)
+    if (dockSettings_.showFrequentItems ||
+        dockSettings_.lastMonitorOverride.showFrequentItems.value_or(false) ||
+        dockSettings_.otherMonitorOverride.showFrequentItems.value_or(false))
     {
         InvalidateDockContainers();
         InvalidateDragStaticScene();
@@ -401,8 +394,22 @@ void DesktopApp::RecordDockItemUsage(size_t itemIndex)
 
 std::vector<size_t> DesktopApp::GetFrequentDockItemIndices()
 {
+    bool hasDock = false;
+    for (const auto& container : containers_)
+    {
+        const auto* dock = dynamic_cast<const DockContainer*>(container.get());
+        if (!dock) continue;
+        hasDock = true;
+        const auto layout = dock->MonitorLayout();
+        if (layout.showFrequentItems) return GetFrequentDockItemIndices(layout);
+    }
+    return hasDock ? std::vector<size_t>{} : GetFrequentDockItemIndices(dockSettings_);
+}
+
+std::vector<size_t> DesktopApp::GetFrequentDockItemIndices(const DockLayoutSettings& layout)
+{
     std::vector<size_t> result;
-    if (!dockSettings_.showFrequentItems || dockSettings_.frequentItemCount <= 0)
+    if (!layout.showFrequentItems || layout.frequentItemCount <= 0)
         return result;
 
     std::unordered_set<std::wstring> fixedKeys;
@@ -439,11 +446,11 @@ std::vector<size_t> DesktopApp::GetFrequentDockItemIndices()
         });
 
     const size_t limit = static_cast<size_t>(
-        std::clamp(dockSettings_.frequentItemCount, 1, 8));
+        std::clamp(layout.frequentItemCount, 1, 8));
     for (const Candidate& candidate : candidates)
     {
         const DockAppIdentity identity = ResolveDockAppIdentity(candidate.itemIndex);
-        const bool isShownAsRunning =
+        const bool isShownAsRunning = layout.showRunningArea &&
             std::any_of(dockUnpinnedRunningApps_.begin(),
             dockUnpinnedRunningApps_.end(), [&](const DockRunningAppInfo& running) {
                 return snowdesktop::dock_app_identity_rules::
