@@ -290,13 +290,14 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         bool resizeCursor = detailColumnResizeActive_;
         bool cursorPointAvailable = false;
+        bool luaPanelOccludesPoint = false;
         bool desktopPointerOccluded = false;
         POINT point{};
         if (!resizeCursor && snowdesktop::private_pointer::CursorPosition(&point) &&
             ScreenToClient(hwnd_, &point))
         {
             cursorPointAvailable = true;
-            const bool luaPanelOccludesPoint = IsPointOccludedByLuaWidgetPanel(point);
+            luaPanelOccludesPoint = IsPointOccludedByLuaWidgetPanel(point);
             desktopPointerOccluded = luaPanelOccludesPoint || IsPointOccludedByOpenPopup(point);
             if (!luaPanelOccludesPoint && desktopPointerOccluded && IsCollectionPopupInteractive())
             {
@@ -338,8 +339,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (widgetEngine_ && cursorPointAvailable)
         {
-            if (!luaWidgetPanelRequest_.widgetId.empty() &&
-                luaWidgetPanelAnimation_.IsInteractive())
+            if (luaPanelOccludesPoint && luaWidgetPanelAnimation_.IsInteractive())
             {
                 const RECT content = GetLuaWidgetPanelContentRect();
                 if (PtInRect(&content, point))
@@ -386,10 +386,10 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 }
             }
         }
-        if (hwnd == hwnd_ && reinterpret_cast<HWND>(wp) == hwnd)
+        if (luaPanelOccludesPoint || (hwnd == hwnd_ && reinterpret_cast<HWND>(wp) == hwnd))
         {
-            // DefWindowProc sends WM_SETCURSOR synchronously to our Explorer
-            // parent. Use the desktop class's arrow for its own client area.
+            // A Lua panel also owns its background cursor when the floating
+            // popup forwards this message. Avoid forwarding to Explorer.
             snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
             return TRUE;
         }

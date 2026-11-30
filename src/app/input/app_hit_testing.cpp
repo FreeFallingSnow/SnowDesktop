@@ -20,6 +20,7 @@ bool DesktopApp::UpdateWidgetHandleCursor(POINT point)
     LPCWSTR cursor = nullptr;
     if (widgetAction_ == WidgetAction::Resize) cursor = resizeCursor;
     else if (widgetAction_ == WidgetAction::Move) cursor = moveCursor;
+    else if (IsPointOccludedByLuaWidgetPanel(point)) return false;
     else if (folderPreview_ && folderPreview_->inlineBounds &&
         !dragSession_.IsActive() && !HasActiveContextMenuSession() && IsCollectionPopupInteractive() &&
         (PtInRect(&folderPreview_->inlineResizeHandle, point) ||
@@ -33,7 +34,7 @@ bool DesktopApp::UpdateWidgetHandleCursor(POINT point)
         if (PtInRect(&folderPreview_->inlineTitle, point)) cursor = IDC_HAND;
     }
     if (!cursor && !dragSession_.IsActive() && !HasActiveContextMenuSession() &&
-        !IsPointOccludedByOpenPopup(point) && !IsPointOccludedByLuaWidgetPanel(point))
+        !IsPointOccludedByOpenPopup(point))
     {
         if (const auto* host = FindInactiveInlineFolderPreviewHostAtPoint(point))
         {

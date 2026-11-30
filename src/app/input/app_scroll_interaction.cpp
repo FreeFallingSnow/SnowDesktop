@@ -73,9 +73,9 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
 
     const bool overStackIndicator = IsLuaStackIndicatorVisible() &&
         PtInRect(&luaStackIndicator_.bounds, pt);
-    if (!overStackIndicator && !luaWidgetPanelRequest_.widgetId.empty() &&
-        luaWidgetPanelAnimation_.IsInteractive())
+    if (!overStackIndicator && IsPointOccludedByLuaWidgetPanel(pt))
     {
+        if (!luaWidgetPanelAnimation_.IsInteractive()) return;
         const RECT panel = GetLuaWidgetPanelRect();
         if (!PtInRect(&panel, pt)) return;
         const RECT content =
@@ -111,7 +111,6 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         (void)PresentDesktopForegroundComposition(GetLuaWidgetPanelRect());
         return;
     }
-    if (!overStackIndicator && IsPointOccludedByLuaWidgetPanel(pt)) return;
 
     if (quickNavigation_->open)
     {

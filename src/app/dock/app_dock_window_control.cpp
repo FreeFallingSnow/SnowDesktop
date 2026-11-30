@@ -362,7 +362,8 @@ void DesktopApp::UpdateDockWindowPreview(POINT clientPoint)
         return;
     const bool previewVisible = dockWindowPreview_->IsVisible();
     if (!generalSettings_.dockEnabled || dragSession_.IsActive() ||
-        (!dockSettings_.showWindowPreviews && !previewVisible))
+        (!dockSettings_.showWindowPreviews && !previewVisible) ||
+        IsPointOccludedByOpenPopup(clientPoint) || IsPointOccludedByLuaWidgetPanel(clientPoint))
     {
         HideDockWindowPreview();
         return;
@@ -462,6 +463,12 @@ void DesktopApp::OnDockWindowPreviewHoverTimer()
         !ScreenToClient(hwnd_, &cursorClient))
     {
         dockWindowPreviewHover_.UpdateTarget({}, previewVisible, false, {});
+        return;
+    }
+    // The popup can cover the original target without a new mouse-move sample.
+    if (IsPointOccludedByOpenPopup(cursorClient) || IsPointOccludedByLuaWidgetPanel(cursorClient))
+    {
+        HideDockWindowPreview();
         return;
     }
     if (dockWindowPreviewHover_.PointerLeftTimerBounds(cursorClient))
