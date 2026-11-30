@@ -152,7 +152,8 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     const float iconPeak = options.iconSize * (options.scale - 1.f);
     std::vector<TrackCell> cells;
     cells.reserve(input.size());
-    float shoulder = 0.f;
+    float widest = static_cast<float>(options.pitch);
+    float iconShoulder = 0.f;
     const auto isWide = [&](const TrackCell& cell) { return cell.end - cell.start > options.pitch + 1.f; };
     for (size_t i = 0; i < input.size(); ++i)
     {
@@ -163,23 +164,24 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
         const float visibleStart = start + (spacing / 2) * insetScale;
         const float visibleEnd = end - ((spacing + 1) / 2) * insetScale;
         cells.push_back({start, end, visibleStart, visibleEnd, i});
-        if (isWide(cells.back()))
+        widest = std::max(widest, end - start);
+        if (!options.single && isWide(cells.back()))
         {
             const float distance = std::max({0.f, start - options.pointer, options.pointer - end});
-            const float proximity = options.single ? 1.f : 1.f - SmoothStep(distance / options.pitch);
+            const float proximity = 1.f - SmoothStep(distance / options.pitch);
             const float widthWeight = SmoothStep((end - start - options.pitch) / (2.f * options.pitch));
-            shoulder = std::max(shoulder, widthWeight * proximity);
+            iconShoulder = std::max(iconShoulder, widthWeight * proximity);
         }
     }
     if (cells.empty()) return output;
     std::ranges::stable_sort(cells, {}, &TrackCell::start);
+    const float trackShoulder = SmoothStep((widest - options.pitch) / (2.f * options.pitch));
+    if (options.single) iconShoulder = trackShoulder;
     // A single signed displacement field keeps its peak at the pointer. Its
     // slope decreases to zero at the radius, so equal-width cells farther out
     // always grow less. Wide cells sample more of the same field rather than
     // introducing new peaks around their edges.
-    // Widen the wave only in the capsule's neighborhood, fading back to
-    // the ordinary profile across the adjacent pitch.
-    const auto profile = [shoulder](float distance) {
+    const auto profile = [](float distance, float shoulder) {
         const float t = std::clamp(distance, 0.f, 1.f);
         const float square = t * t;
         const float regular = t * (1.8f - t * (.6f + .2f * t));
@@ -220,21 +222,29 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
             waveRadius += reach * SmoothStep(1.f - std::abs(waveAxis - center) / std::max(1.f, 1.75f * reach));
         }
     }
-    const float farShift = iconPeak / (2.f * profile(.5f / radiusInItems));
     const float startRoom = options.safeStart - cells.front().start;
     const float endRoom = options.safeEnd - cells.back().end;
-    const float minimum = options.scrolls
-        ? (options.atScrollStart ? std::clamp(startRoom, -farShift, farShift) : -farShift) : std::min(0.f, startRoom);
-    const float maximum = options.scrolls
-        ? (options.atScrollEnd ? std::clamp(endRoom, -farShift, farShift) : farShift) : std::max(0.f, endRoom);
-    const auto displacement = [&](float boundary) {
-        const float distance = boundary - waveAxis;
-        const float shift = std::copysign(farShift * profile(std::abs(distance) / waveRadius), distance);
-        return std::clamp(shift, minimum, maximum);
+    const auto makeDisplacement = [&](float shoulder) {
+        const float farShift = iconPeak / (2.f * profile(.5f / radiusInItems, shoulder));
+        const float minimum = options.scrolls
+            ? (options.atScrollStart ? std::clamp(startRoom, -farShift, farShift) : -farShift) : std::min(0.f, startRoom);
+        const float maximum = options.scrolls
+            ? (options.atScrollEnd ? std::clamp(endRoom, -farShift, farShift) : farShift) : std::max(0.f, endRoom);
+        return [=](float boundary) {
+            const float distance = boundary - waveAxis;
+            const float shift = std::copysign(farShift * profile(std::abs(distance) / waveRadius, shoulder), distance);
+            return std::clamp(shift, minimum, maximum);
+        };
     };
     // Both sides of each gap share the same sample, so spacing is preserved
     // and all edge shifts are monotone as the pointer sweeps the track.
+    const auto displacement = makeDisplacement(trackShoulder);
+    // Fade the square icon's broader wave out across the pitch by a capsule.
+    // The track keeps its fixed profile so this fade cannot reverse slot motion.
+    const auto iconDisplacement = makeDisplacement(iconShoulder);
+    const bool sameProfile = iconShoulder == trackShoulder;
     float startGrowth = displacement(cells.front().start);
+    float iconStartGrowth = sameProfile ? startGrowth : iconDisplacement(cells.front().start);
     size_t firstLimiter = cells.size();
     size_t endLimiter = cells.size();
     for (size_t i = 0; i < cells.size(); ++i)
@@ -244,15 +254,19 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
         const float boundary = i + 1 < cells.size()
             ? std::lerp(cell.visibleEnd, cells[i + 1].visibleStart, .5f) : cell.end;
         const float endGrowth = displacement(boundary);
+        const float iconEndGrowth = sameProfile ? endGrowth : iconDisplacement(boundary);
         const LONG start = static_cast<LONG>(cell.start) + std::lround(startGrowth);
         const LONG end = static_cast<LONG>(cell.end) + std::lround(endGrowth);
         const float extent = std::max(static_cast<float>(options.iconSize), cell.visibleEnd - cell.visibleStart);
-        // Grow both axes by the same fraction of their resting size. Adding
-        // the same pixel count to both axes would distort a wide capsule.
-        cell.crossGrowth = (endGrowth - startGrowth) * options.iconSize / extent;
+        const bool wide = isWide(cell);
+        const float growth = endGrowth - startGrowth;
+        // Wide capsules keep the same scale on both axes. Square icons can
+        // use less than the slot's available growth.
+        const float iconGrowth = wide ? growth : std::min(growth, iconEndGrowth - iconStartGrowth);
+        cell.crossGrowth = iconGrowth * options.iconSize / extent;
         if (vertical) { rect.top = start; rect.bottom = end; }
         else { rect.left = start; rect.right = end; }
-        if (isWide(cell))
+        if (wide)
         {
             const float distance = std::max({0.f, cell.start + startGrowth - options.pointer,
                 options.pointer - (cell.end + endGrowth)});
@@ -266,6 +280,7 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
             }
         }
         startGrowth = endGrowth;
+        iconStartGrowth = iconEndGrowth;
     }
 
     // The slot's along-track position carries the wave. Its square icon can
