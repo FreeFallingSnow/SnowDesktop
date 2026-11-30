@@ -374,7 +374,8 @@ public:
                     ApplyPolledItems(std::move(*pendingItems));
                     pendingItems.reset();
                     const int activeDepth = activeDepth_;
-                    RefreshPopup(*popups_.front(), true, true);
+                    const bool canReflow = options_.wrappedRootLabels && !hoveringRoot;
+                    RefreshPopup(*popups_.front(), !canReflow, true);
                     if (hoveredCommand)
                         for (size_t i = 0; i < rootItems_.size(); ++i)
                             if (rootItems_[i].command == hoveredCommand)
@@ -1240,6 +1241,9 @@ private:
     {
         const int editorInset = IsTextInputEditor(popup) ? panelPadding_ : 0;
         popup.rowMetrics = metrics_;
+        const auto* wrappedLabels = popup.depth == 0 && options_.wrappedRootLabels
+            ? &*options_.wrappedRootLabels : nullptr;
+        if (wrappedLabels) popup.rowMetrics.maximumLabelLines = wrappedLabels->maximumLines;
         // Each cascade owns its gutter; icons in descendants or separators
         // do not reserve space here. Search and inline controls keep their metrics.
         const bool compactTextRoot = popup.depth == 0 && options_.compactTextRoot;
@@ -1370,11 +1374,11 @@ private:
                     metrics_.outerInset * 2);
             popup.quickActionCellWidth = quickCellWidth;
         }
-        if (screenDc)
-            ReleaseDC(nullptr, screenDc);
-
         if (preserveWidth)
             width = popup.panelWidth;
+        else if (wrappedLabels)
+            width = std::min({width, Scale(wrappedLabels->maximumWidthDip, options_.dpi),
+                std::max(1, static_cast<int>(popup.workArea.right - popup.workArea.left))});
         popup.itemRects.assign(popup.items->size(), RECT{});
         popup.navigationOrder.clear();
         popup.quickSeparatorRect = {};
@@ -1509,10 +1513,16 @@ private:
                 position = runEnd;
                 continue;
             }
-            const int height = item.separator
-                ? metrics_.separatorHeight : metrics_.rowHeight;
             const int horizontalPadding = item.textInput || editorInset > 0
                 ? panelPadding_ : 0;
+            const menu_icon::ItemView view{
+                item.label.c_str(), item.glyph.c_str(),
+                item.separator, !item.children.empty(), item.checked,
+                MenuQuickIcon::FontGlyph, item.image, item.builtinIcon,
+            };
+            const int height = item.textInput ? metrics_.rowHeight :
+                menu_icon::MeasureItemHeight(screenDc, textFont_, view,
+                    popup.rowMetrics, width - horizontalPadding * 2);
             popup.itemRects[index] = {
                 shadowSize_ + horizontalPadding, contentTop,
                 shadowSize_ + width - horizontalPadding,
@@ -1522,6 +1532,7 @@ private:
             if (!item.separator && !item.textInput)
                 popup.navigationOrder.push_back(index);
         }
+        if (screenDc) ReleaseDC(nullptr, screenDc);
         popup.panelWidth = width;
         popup.horizontalScrollOffset = std::clamp(
             popup.horizontalScrollOffset, 0,
@@ -2698,6 +2709,12 @@ private:
             popup.windowHeight = popup.panelHeight + shadowSize_ * 2;
             popup.scrollOffset =
                 std::clamp(previousOffset, 0, MaxScroll(popup));
+            SetScrollViewport(popup);
+        }
+        else if (popup.depth == 0 && options_.wrappedRootLabels)
+        {
+            PlacePopup(popup, options_.anchor, nullptr);
+            popup.scrollOffset = std::clamp(previousOffset, 0, MaxScroll(popup));
             SetScrollViewport(popup);
         }
         if (popup.hwnd && IsWindow(popup.hwnd))

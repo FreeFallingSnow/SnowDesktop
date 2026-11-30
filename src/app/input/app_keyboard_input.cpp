@@ -319,6 +319,9 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
 
     bool restoreFloatingDockLayer = false;
     if (key == VK_RETURN && repeated && popupKeyboardTarget) return true;
+    if (key == VK_RETURN && !alt && !repeated && !quickNavigation_->open && luaWidgetPanelRequest_.widgetId.empty() &&
+        TryFolderPreviewActivation({}, (ctrl ? MK_CONTROL : 0) | (shift ? MK_SHIFT : 0), {}, true))
+        return true;
     if (key == VK_RETURN && !alt && popupKeyboardTarget && !quickNavigation_->open &&
         luaWidgetPanelRequest_.widgetId.empty() && IsDockCollectionPopup())
     {
@@ -326,9 +329,6 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
         if (target && TryActivateDockCollectionTray(
                 FindItemIndexByKey(target->desktopKey), target->anchor, false)) return true;
     }
-    if (key == VK_RETURN && !alt && !repeated && !quickNavigation_->open && luaWidgetPanelRequest_.widgetId.empty() &&
-        TryFolderPreviewActivation({}, (ctrl ? MK_CONTROL : 0) | (shift ? MK_SHIFT : 0), {}, true))
-        return true;
 
     // Keyboard selection follows the whole fan's order and scrolls its window
     // as needed; the final action still opens the complete grid.

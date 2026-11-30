@@ -8,6 +8,7 @@
 #include "platform/runtime_module_policy.h"
 #include "system/tray/tray_service.h"
 #include "ui/input/private_pointer.h"
+#include "ui/input/text_input_state.h"
 #include "ui/menu/menu_fluent_glyphs.h"
 
 #include <algorithm>
@@ -23,6 +24,7 @@ namespace menu = snowdesktop::modern_menu;
 constexpr UINT kLaunchCommand = 1;
 constexpr UINT kFirstAccount = 2;
 constexpr UINT kAccountContext = 0x40000000;
+constexpr size_t kMaxAccountLabelLength = 160;
 
 struct DeleteBitmap
 {
@@ -50,7 +52,7 @@ TrayMenuBitmap TrayBitmap(const tray::Icon& icon)
 std::wstring AccountLabel(const tray::Icon& target, const std::wstring& fallback)
 {
     const auto& text = target.tip.empty() ? fallback : target.tip;
-    // The shared menu uses single-line rows and reserves tabs for shortcuts.
+    // Normalize source line endings and tabs before laying out the menu label.
     std::wstring label;
     for (wchar_t character : text)
     {
@@ -60,7 +62,13 @@ std::wstring AccountLabel(const tray::Icon& target, const std::wstring& fallback
         }
         else label += character;
     }
-    return label.empty() ? fallback : label;
+    if (label.empty()) label = fallback;
+    if (label.size() > kMaxAccountLabelLength)
+    {
+        label.resize(snowdesktop::text_input::SnapBoundary(label, kMaxAccountLabelLength - 1));
+        label += L'\u2026';
+    }
+    return label;
 }
 
 std::wstring NativeMenuLabel(std::wstring_view label)
@@ -291,6 +299,7 @@ bool DesktopApp::TryActivateDockTray(const DockAppIdentity& identity, size_t ite
         options.anchorRect = anchor;
         options.centerOnAnchorRect = hasDockAnchor;
         options.requirePrimaryPress = true;
+        options.wrappedRootLabels = menu::Options::WrappedLabels{360, 3};
         options.secondaryCommand = [&](UINT selected, RECT bounds) -> UINT {
             if (selected < kFirstAccount) return 0;
             contextAnchor = bounds;
@@ -311,7 +320,7 @@ bool DesktopApp::TryActivateDockTray(const DockAppIdentity& identity, size_t ite
             auto rows = items;
             for (auto& row : rows)
             {
-                if (row.command < kFirstAccount) continue;
+                if (row.command < kFirstAccount || row.command - kFirstAccount >= targets.size()) continue;
                 const auto& original = targets[row.command - kFirstAccount];
                 const auto current = std::ranges::find_if(currentTargets, [&](const auto& target) {
                     return target.key == original.key && tray::SameFocusIdentity(target.identity, original.identity);
