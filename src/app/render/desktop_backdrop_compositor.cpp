@@ -776,6 +776,7 @@ struct DesktopBackdropCompositor::Impl
         wuc::CompositionSurfaceBrush flattened{nullptr};
         bool retainsMarqueeLayers = false;
         bool sceneUsesLayers = false;
+        RECT activeFrame{};
         RECT stagedFrame{};
         bool staged = false;
         wuc::SpriteVisual visual{nullptr};
@@ -3937,6 +3938,7 @@ bool DesktopBackdropCompositor::PublishSrgbContent(std::uintptr_t key, float opa
         frame.marquees = std::move(marquees);
         frame.spin = std::move(spin);
         std::swap(frame.active, frame.candidate);
+        frame.activeFrame = frame.stagedFrame;
         frame.staged = false;
         frame.retirement.reset();
         impl_->srgbContentCommitPending = true;
@@ -4106,6 +4108,50 @@ bool DesktopBackdropCompositor::CommitSrgbContent()
         impl_->srgbPublicationFailed = true;
         return false;
     }
+}
+
+DesktopBackdropCompositor::BackdropRefreshResult
+DesktopBackdropCompositor::RefreshExposedSrgbBackdrop(std::span<const BackdropExposure> exposures)
+{
+    BackdropRefreshResult result;
+    RECT reboundBounds{};
+    for (auto& [key, frame] : impl_->srgbContent)
+    {
+        if (!frame.sceneEffect || frame.retirement || IsRectEmpty(&frame.activeFrame))
+            continue;
+        const auto exposed = std::find_if(exposures.begin(), exposures.end(), [&](const auto& exposure) {
+            RECT overlap{};
+            return IntersectRect(&overlap, &frame.activeFrame, &exposure.previous) &&
+                !snowdesktop::desktop_backdrop_update_rules::CoversClientArea(&exposure.current, overlap);
+        });
+        if (exposed == exposures.end())
+            continue;
+        if (result.rebound == 0 && SUCCEEDED(result.brushError))
+            result.firstExposure = static_cast<std::size_t>(exposed - exposures.begin());
+
+        try
+        {
+            // Rebind only the live input. The same visual retains the recorded
+            // scene, clipping, opacity, and its running animations.
+            frame.sceneEffect.SetSourceParameter(L"backdrop", impl_->compositor.CreateBackdropBrush());
+            impl_->srgbContentCommitPending = true;
+            ++result.rebound;
+            UnionRect(&reboundBounds, &reboundBounds, &frame.activeFrame);
+        }
+        catch (const winrt::hresult_error& error)
+        {
+            if (SUCCEEDED(result.brushError))
+                result.brushError = error.code();
+            UnionRect(&result.failedBounds, &result.failedBounds, &frame.activeFrame);
+        }
+    }
+    if (result.rebound != 0)
+    {
+        result.committed = CommitSrgbContent();
+        if (!result.committed)
+            UnionRect(&result.failedBounds, &result.failedBounds, &reboundBounds);
+    }
+    return result;
 }
 
 bool DesktopBackdropCompositor::SetSrgbContentPose(std::uintptr_t key, POINT anchor,

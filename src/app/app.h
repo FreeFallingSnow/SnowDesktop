@@ -1124,6 +1124,8 @@ private:
     PersonalizationSettings ResolveSystemTaskbarDynamicAppearance(
         const SystemTaskbarDynamicRule& rule) const;
     void RefreshWindowObservations();
+    void RefreshExposedDesktopBackdrop(HWND desktop,
+        std::unordered_map<HWND, RECT> occluders);
     bool RefreshSystemTaskbarShellUiState();
     std::optional<HWND> ObservedFullscreenSource(HMONITOR monitor) const;
     std::optional<snowdesktop::fullscreen::WindowSnapshot> RecheckFullscreenSource(HMONITOR monitor) const;
@@ -3968,6 +3970,8 @@ private:
         observedWindowPlacements_;
     DWORD observedWindowRevision_ = 0;
     bool windowObservationInProgress_ = false;
+    HWND desktopOcclusionWindow_ = nullptr;
+    std::unordered_map<HWND, RECT> desktopOccluders_;
     std::uint64_t monitorSceneRevision_ = 0;
     std::uint64_t taskbarAppliedMonitorSceneRevision_ = 0;
     DWORD taskbarObservedShellRevision_ = 0;

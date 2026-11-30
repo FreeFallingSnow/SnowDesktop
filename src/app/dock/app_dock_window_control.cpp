@@ -646,9 +646,22 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
     if (event == EVENT_OBJECT_LOCATIONCHANGE)
     {
         const auto placement = snowdesktop::window_observation::ObservePlacement(window);
-        if (!placement) return;
+        if (!placement)
+        {
+            // Owned and tool windows can obscure the desktop even when excluded
+            // from taskbar placement tracking.
+            DWORD process = 0;
+            if (window && IsWindowVisible(window) && !IsIconic(window) &&
+                GetAncestor(window, GA_ROOT) == window &&
+                GetWindowThreadProcessId(window, &process) &&
+                process != GetCurrentProcessId() && !snowdesktop::fullscreen::IsShellWindow(window))
+                windowObservationRevision_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
         std::scoped_lock lock(windowPlacementMutex_);
         const auto found = observedWindowPlacements_.find(window);
+        // WindowPlacement also compares frame geometry to detect desktop
+        // exposure during an ordinary move within the same monitor.
         if (found != observedWindowPlacements_.end() && found->second == *placement &&
             !placement->maximized && !placement->fullscreenSized)
             return;

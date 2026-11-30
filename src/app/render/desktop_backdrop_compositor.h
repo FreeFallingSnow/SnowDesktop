@@ -235,6 +235,22 @@ public:
     bool SetSrgbContentPose(std::uintptr_t key, POINT anchor, float scale, float opacity);
     void SetSrgbRootPose(float opacity, float offsetX, float offsetY);
     bool CommitSrgbContent();
+    struct BackdropExposure
+    {
+        HWND window = nullptr;
+        RECT previous{};
+        RECT current{};
+    };
+    struct BackdropRefreshResult
+    {
+        std::size_t rebound = 0;
+        std::size_t firstExposure = 0;
+        HRESULT brushError = S_OK;
+        bool committed = true;
+        RECT failedBounds{};
+    };
+    // Both footprints use content-window client coordinates.
+    BackdropRefreshResult RefreshExposedSrgbBackdrop(std::span<const BackdropExposure> exposures);
     // Host-private large-icon silhouettes use the same geometry as the card.
     bool AddLargeIconPanel(const RECT& frame, int shape, float cornerRadius,
         float blurRadius, std::uintptr_t ownerKey, int flagDirection = 0);

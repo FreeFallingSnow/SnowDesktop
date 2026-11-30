@@ -10,8 +10,13 @@ struct WindowPlacement
     HMONITOR monitor = nullptr;
     bool maximized = false;
     bool fullscreenSized = false;
+    RECT frame{};
 
-    bool operator==(const WindowPlacement&) const = default;
+    bool operator==(const WindowPlacement& other) const noexcept
+    {
+        return monitor == other.monitor && maximized == other.maximized &&
+            fullscreenSized == other.fullscreenSized && EqualRect(&frame, &other.frame);
+    }
 };
 
 struct MonitorState
@@ -30,6 +35,8 @@ struct Snapshot
     std::unordered_map<HMONITOR, MonitorState> monitors;
     std::unordered_map<HWND, WindowPlacement> placements;
     std::vector<RECT> desktopCoverage;
+    std::unordered_map<HWND, RECT> desktopOccluders;
+    bool desktopOccludersKnown = false;
 };
 
 // Page and window bounds use physical screen coordinates.
