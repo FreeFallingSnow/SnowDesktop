@@ -2410,7 +2410,7 @@
   "statusBar.showDesktop": "Cliquer sur le bord droit pour afficher le Bureau",
   "statusBar.showDesktopTip": "Afficher le Bureau (Win+D)",
   "settings.dock.trayApplications": "Applications à ouvrir via la zone de notification",
-  "settings.dock.trayApplications.description": "Afficher une liste de sélection si plusieurs icônes correspondent.",
+  "settings.dock.trayApplications.description": "S’applique aux éléments directs du Dock et aux applications de ses collections et groupes de collections. Si plusieurs icônes de la zone de notification correspondent, sélectionnez-en une dans le menu.",
   "settings.dock.trayAction": "Action sur l’icône",
   "settings.dock.trayMatch": "Correspondance",
   "settings.dock.trayMatchName": "Nom du fichier EXE",

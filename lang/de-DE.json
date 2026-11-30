@@ -2410,7 +2410,7 @@
   "statusBar.showDesktop": "Desktop durch Klicken auf den rechten Rand anzeigen",
   "statusBar.showDesktopTip": "Desktop anzeigen (Win+D)",
   "settings.dock.trayApplications": "Programme über den Infobereich öffnen",
-  "settings.dock.trayApplications.description": "Bei mehreren passenden Symbolen wird eine Auswahlliste angezeigt.",
+  "settings.dock.trayApplications.description": "Gilt für direkte Dock-Einträge und Apps in Sammlungen und Sammlungsgruppen im Dock. Passen mehrere Taskleistensymbole, wählen Sie eines im Menü aus.",
   "settings.dock.trayAction": "Aktion im Infobereich",
   "settings.dock.trayMatch": "Abgleichen nach",
   "settings.dock.trayMatchName": "EXE-Dateiname",

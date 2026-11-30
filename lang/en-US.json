@@ -2410,7 +2410,7 @@
   "statusBar.showDesktop": "Click the right edge to show the desktop",
   "statusBar.showDesktopTip": "Show desktop (Win+D)",
   "settings.dock.trayApplications": "Applications to open through the tray",
-  "settings.dock.trayApplications.description": "Show a selection list when multiple tray icons match.",
+  "settings.dock.trayApplications.description": "Applies to direct Dock items and apps in Dock collections and collection groups. When multiple tray icons match, choose one from the menu.",
   "settings.dock.trayAction": "Tray action",
   "settings.dock.trayMatch": "Match by",
   "settings.dock.trayMatchName": "Executable name",

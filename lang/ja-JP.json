@@ -2410,7 +2410,7 @@
   "statusBar.showDesktop": "右端をクリックしてデスクトップを表示",
   "statusBar.showDesktopTip": "デスクトップを表示（Win+D）",
   "settings.dock.trayApplications": "トレイから優先的に開くアプリ",
-  "settings.dock.trayApplications.description": "該当するトレイアイコンが複数ある場合は選択リストを表示します。",
+  "settings.dock.trayApplications.description": "Dock に直接置いた項目と、Dock のコレクションやコレクショングループ内のアプリに適用されます。該当するトレイアイコンが複数ある場合は、メニューから選択します。",
   "settings.dock.trayAction": "トレイ操作",
   "settings.dock.trayMatch": "照合方法",
   "settings.dock.trayMatchName": "実行ファイル名",

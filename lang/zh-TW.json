@@ -2410,7 +2410,7 @@
   "statusBar.showDesktop": "點擊右側邊緣顯示桌面",
   "statusBar.showDesktopTip": "顯示桌面（Win+D）",
   "settings.dock.trayApplications": "優先透過系統匣開啟的程式",
-  "settings.dock.trayApplications.description": "有多個系統匣圖示時顯示選擇清單。",
+  "settings.dock.trayApplications.description": "適用於 Dock 上的直接項目，以及 Dock 集合與集合群組內的程式。符合多個系統匣圖示時，可在選單中選擇。",
   "settings.dock.trayAction": "系統匣操作",
   "settings.dock.trayMatch": "比對方式",
   "settings.dock.trayMatchName": "程式名稱",

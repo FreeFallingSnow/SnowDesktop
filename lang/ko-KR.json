@@ -2410,7 +2410,7 @@
   "statusBar.showDesktop": "오른쪽 가장자리를 클릭하여 바탕 화면 표시",
   "statusBar.showDesktopTip": "바탕 화면 표시(Win+D)",
   "settings.dock.trayApplications": "트레이에서 우선 여는 앱",
-  "settings.dock.trayApplications.description": "일치하는 트레이 아이콘이 여러 개면 선택 목록을 표시합니다.",
+  "settings.dock.trayApplications.description": "Dock에 직접 배치한 항목과 Dock의 컬렉션 및 컬렉션 그룹에 있는 앱에 적용됩니다. 일치하는 트레이 아이콘이 여러 개면 메뉴에서 선택합니다.",
   "settings.dock.trayAction": "트레이 동작",
   "settings.dock.trayMatch": "일치 기준",
   "settings.dock.trayMatchName": "실행 파일 이름",

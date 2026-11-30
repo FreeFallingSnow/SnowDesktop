@@ -2410,7 +2410,7 @@
   "statusBar.showDesktop": "点击右侧边缘显示桌面",
   "statusBar.showDesktopTip": "显示桌面（Win+D）",
   "settings.dock.trayApplications": "优先通过托盘打开的程序",
-  "settings.dock.trayApplications.description": "多个托盘图标时显示选择列表。",
+  "settings.dock.trayApplications.description": "适用于 Dock 直接项目，以及 Dock 集合和集合组内的程序。匹配多个托盘图标时，可在菜单中选择。",
   "settings.dock.trayAction": "托盘操作",
   "settings.dock.trayMatch": "匹配方式",
   "settings.dock.trayMatchName": "程序名",

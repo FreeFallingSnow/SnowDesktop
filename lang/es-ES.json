@@ -2410,7 +2410,7 @@
   "statusBar.showDesktop": "Hacer clic en el borde derecho para mostrar el escritorio",
   "statusBar.showDesktopTip": "Mostrar escritorio (Win+D)",
   "settings.dock.trayApplications": "Aplicaciones que se abren desde la bandeja",
-  "settings.dock.trayApplications.description": "Mostrar una lista de selección si coinciden varios iconos de la bandeja.",
+  "settings.dock.trayApplications.description": "Se aplica a los elementos directos del Dock y a las aplicaciones de sus colecciones y grupos de colecciones. Si coinciden varios iconos de la bandeja, elige uno en el menú.",
   "settings.dock.trayAction": "Acción del icono",
   "settings.dock.trayMatch": "Coincidir por",
   "settings.dock.trayMatchName": "Nombre del ejecutable",

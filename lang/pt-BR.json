@@ -2410,7 +2410,7 @@
   "statusBar.showDesktop": "Clicar na borda direita para mostrar a área de trabalho",
   "statusBar.showDesktopTip": "Mostrar área de trabalho (Win+D)",
   "settings.dock.trayApplications": "Aplicativos abertos pela bandeja",
-  "settings.dock.trayApplications.description": "Mostrar uma lista de seleção quando vários ícones corresponderem.",
+  "settings.dock.trayApplications.description": "Aplica-se aos itens diretos do Dock e aos aplicativos de suas coleções e grupos de coleções. Quando houver mais de um ícone correspondente na bandeja, escolha um no menu.",
   "settings.dock.trayAction": "Ação do ícone",
   "settings.dock.trayMatch": "Correspondência por",
   "settings.dock.trayMatchName": "Nome do executável",
