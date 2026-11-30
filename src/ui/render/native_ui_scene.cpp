@@ -304,10 +304,10 @@ HRESULT Draw(ID2D1DeviceContext* dc, IDWriteFactory* factory, const Scene& scene
     ScrollContentFadeCache scrollFadeCache;
     std::optional<ScopedContentOpacityLayer> scrollOpacity;
     std::size_t scrollClipIndex = 0;
-    for (std::size_t index = 0; index < scene.nodes.size(); ++index)
+    for (std::size_t nodeIndex = 0; nodeIndex < scene.nodes.size(); ++nodeIndex)
     {
         if (scrollClipIndex < scene.horizontalScrollClips.size() &&
-            scene.horizontalScrollClips[scrollClipIndex].endNode == index)
+            scene.horizontalScrollClips[scrollClipIndex].endNode == nodeIndex)
         {
             scrollOpacity.reset();
             ++scrollClipIndex;
@@ -315,15 +315,15 @@ HRESULT Draw(ID2D1DeviceContext* dc, IDWriteFactory* factory, const Scene& scene
         if (scrollClipIndex < scene.horizontalScrollClips.size())
         {
             const auto& clip = scene.horizontalScrollClips[scrollClipIndex];
-            if (clip.firstNode == index)
+            if (clip.firstNode == nodeIndex)
             {
                 const auto fade = ResolveScrollContentFade(clip.bounds.right - clip.bounds.left,
                     clip.offset, clip.maximum, 16.f, ScrollContentAxis::Horizontal);
-                if (auto* brush = scrollFadeCache.Resolve(dc, clip.bounds, fade.leading, fade.trailing, fade.axis))
-                    scrollOpacity.emplace(dc, clip.bounds, 1.f, brush, fade);
+                if (auto* fadeBrush = scrollFadeCache.Resolve(dc, clip.bounds, fade.leading, fade.trailing, fade.axis))
+                    scrollOpacity.emplace(dc, clip.bounds, 1.f, fadeBrush, fade);
             }
         }
-        const auto& n = scene.nodes[index];
+        const auto& n = scene.nodes[nodeIndex];
         if (HasClip(n.clip)) dc->PushAxisAlignedClip(n.clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         const auto r = n.bounds;
         const bool groupedCard=n.role==Role::Card&&!n.hoverGroup.empty();
