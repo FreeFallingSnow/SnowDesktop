@@ -27,6 +27,11 @@ namespace
 
 using Microsoft::WRL::ComPtr;
 
+constexpr CLSID kShellLinkClsid{
+    0x00021401, 0x0000, 0x0000,
+    { 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 }
+};
+
 bool ExecutableManifestRequestsAdministrator(
     const std::wstring& executablePath)
 {
@@ -246,13 +251,14 @@ bool ExecuteOpenVerb(
     ULONG launchMask,
     decltype(&ShellExecuteExW) execute,
     HANDLE acceptedEvent,
-    const std::wstring& directory)
+    const std::wstring& directory,
+    PCWSTR verb = L"open")
 {
     SHELLEXECUTEINFOW executeInfo{};
     executeInfo.cbSize = sizeof(executeInfo);
     executeInfo.fMask = launchMask | SEE_MASK_FLAG_NO_UI;
     executeInfo.hwnd = owner && IsWindow(owner) ? owner : nullptr;
-    executeInfo.lpVerb = L"open";
+    executeInfo.lpVerb = verb;
     executeInfo.lpFile = path.empty() ? nullptr : path.c_str();
     executeInfo.lpDirectory = directory.empty() ? nullptr : directory.c_str();
     if (absolutePidl)
@@ -262,6 +268,28 @@ bool ExecuteOpenVerb(
     }
     executeInfo.nShow = showCommand;
     return AcknowledgeOpen(execute(&executeInfo) != FALSE, acceptedEvent);
+}
+
+bool UsesSystemShortcutDefaultVerb()
+{
+    HKEY association = nullptr;
+    if (FAILED(AssocQueryKeyW(ASSOCF_NONE, ASSOCKEY_CLASS, L".lnk", nullptr, &association)) ||
+        !association)
+        return false;
+
+    wchar_t classId[39]{};
+    DWORD classIdBytes = sizeof(classId);
+    const LSTATUS classStatus = RegGetValueW(association, L"CLSID", nullptr,
+        RRF_RT_REG_SZ, nullptr, classId, &classIdBytes);
+
+    HKEY verbs = nullptr;
+    const LSTATUS verbStatus = RegOpenKeyExW(association, L"shell", 0, KEY_QUERY_VALUE, &verbs);
+    if (verbs) RegCloseKey(verbs);
+    RegCloseKey(association);
+
+    CLSID shellClass{};
+    return verbStatus == ERROR_FILE_NOT_FOUND && classStatus == ERROR_SUCCESS &&
+        SUCCEEDED(CLSIDFromString(classId, &shellClass)) && IsEqualCLSID(shellClass, kShellLinkClsid);
 }
 
 bool ExecuteShellOpen(
@@ -605,9 +633,10 @@ bool shell_launch_process::ExecuteRequestWithApi(
         api.allow(ASFW_ANY);
         return AcknowledgeOpen(api.execute(&info) != FALSE, acceptedEvent);
     }
+    const bool applyShortcutPolicy = request.action == Action::OpenWithShortcutPolicy;
     const auto policy = request.action == Action::RunAs
         ? LaunchPolicy{true, false}
-        : InspectLaunchPolicy(path, request.action == Action::OpenWithShortcutPolicy);
+        : InspectLaunchPolicy(path, applyShortcutPolicy);
     if (!policy.runAs)
     {
         constexpr ULONG openMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_LOG_USAGE;
@@ -617,9 +646,13 @@ bool shell_launch_process::ExecuteRequestWithApi(
             // working directory, without our context-menu query. An extension
             // can fail even after its Open command starts the application.
             const auto directory = DesktopShellInvocationDirectory();
+            // Let the built-in shortcut handler take its default activation
+            // path. Keep an explicit Open for associations that register verbs.
+            PCWSTR verb = applyShortcutPolicy && UsesSystemShortcutDefaultVerb()
+                ? nullptr : L"open";
             api.allow(ASFW_ANY);
             return ExecuteOpenVerb(validOwner, path, nullptr, request.showCommand,
-                openMask, api.execute, acceptedEvent, directory);
+                openMask, api.execute, acceptedEvent, directory, verb);
         }
 
         const auto pidl = request.absolutePidl.empty() ? nullptr :
@@ -631,7 +664,7 @@ bool shell_launch_process::ExecuteRequestWithApi(
 
         // Mapped and preview entries pass a filesystem path. Desktop items
         // already carry their Shell identity and keep the desktop context.
-        const std::wstring directory = request.action == Action::OpenWithShortcutPolicy && !pidl
+        const std::wstring directory = applyShortcutPolicy && !pidl
             ? FileOpenWorkingDirectory(path) : std::wstring{};
         return ExecuteShellOpen(
             validOwner, path, pidl, request.showCommand, openMask, directory, acceptedEvent);
@@ -697,13 +730,9 @@ LaunchPolicy InspectLaunchPolicy(const std::wstring& path, bool checkAdministrat
     if (!extension || _wcsicmp(extension, L".lnk") != 0)
         return {};
 
-    constexpr CLSID shellLinkClsid{
-        0x00021401, 0x0000, 0x0000,
-        { 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 }
-    };
     ComPtr<IShellLinkW> shellLink;
     if (FAILED(CoCreateInstance(
-            shellLinkClsid, nullptr, CLSCTX_INPROC_SERVER,
+            kShellLinkClsid, nullptr, CLSCTX_INPROC_SERVER,
             IID_PPV_ARGS(shellLink.GetAddressOf()))) ||
         !shellLink)
     {
