@@ -558,13 +558,18 @@ void DesktopApp::AppendClipboardMenuActions(HMENU menu)
     {
         const HMENU formats = CreatePopupMenu();
         if (!formats) return;
-        for (const auto& action : actions::kSaveActions)
+        const bool ocrAvailable = content.image && snowdesktop::image_ocr::IsAvailable();
+        for (const auto& action : actions::kActions)
         {
             if (!actions::AcceptsContent(action, content) ||
-                (action.recognizeImage && !snowdesktop::image_ocr::IsAvailable())) continue;
-            const auto label = action.recognizeImage
-                ? std::wstring(_LW("app.menu.recognize_clipboard_image"))
-                : _LFW("app.menu.save_clipboard_format", std::wstring(action.Extension()));
+                (action.UsesOcr() && !ocrAvailable)) continue;
+            std::wstring label;
+            if (action.ocrOutput == actions::OcrOutput::Clipboard)
+                label = _LW("app.menu.copy_recognized_clipboard_text");
+            else if (action.ocrOutput == actions::OcrOutput::TextFile)
+                label = _LW("app.menu.recognize_clipboard_image");
+            else
+                label = _LFW("app.menu.save_clipboard_format", std::wstring(action.Extension()));
             if (AppendMenuW(formats, MF_STRING, action.command, label.c_str()))
                 SetMenuItemIcon(formats, action.command, action.glyph, MenuIconFont::FluentRegular);
         }
@@ -849,7 +854,9 @@ UINT DesktopApp::ShowModernMenu(
             else
             {
                 std::wstring hint;
-                if (action->recognizeImage)
+                if (action->ocrOutput == actions::OcrOutput::Clipboard)
+                    hint = _LW("app.menu.copy_recognized_clipboard_text_hint");
+                else if (action->ocrOutput == actions::OcrOutput::TextFile)
                     hint = _LW("app.menu.recognize_clipboard_image_hint");
                 else if (!action->textFormat)
                     hint = _LW("app.menu.paste_image_as_file_hint");

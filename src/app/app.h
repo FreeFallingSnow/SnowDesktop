@@ -111,7 +111,7 @@ namespace snowdesktop::control_settings { struct NativeWidgetSettingsState; stru
 namespace snowdesktop::dock_drop_model { struct Services; }
 namespace snowdesktop::external_drop_content { struct ApplicationSource; struct ClipboardContentFormats; }
 namespace snowdesktop::clipboard_text_file { enum class Format; }
-namespace snowdesktop::clipboard_menu_actions { struct SaveAction; }
+namespace snowdesktop::clipboard_menu_actions { struct Action; }
 namespace winrt { struct fire_and_forget; }
 namespace snowdesktop::dock_desktop_return { struct Services; struct Landing; }
 namespace snowdesktop::large_icon_renderer { struct CardResources; }
@@ -4537,8 +4537,8 @@ private:
         bool volumeDefault = false;
         std::optional<snowdesktop::widget_runtime::WidgetFileDropTarget> fileDropTarget;
     };
-    winrt::fire_and_forget PasteClipboardContentAsFile(ExternalSlotDestination destination,
-        snowdesktop::clipboard_menu_actions::SaveAction action);
+    winrt::fire_and_forget RunClipboardContentAction(ExternalSlotDestination destination,
+        snowdesktop::clipboard_menu_actions::Action action);
     std::shared_ptr<int> clipboardOcrLifetime_ = std::make_shared<int>(0);
     std::optional<ExternalSlotDestination> CaptureWidgetPasteDestination(
         const DesktopWidget& widget, bool folderPopup = false) const;

@@ -251,7 +251,10 @@ size_t DesktopApp::FindFolderMappingShortcutTarget() const
     return static_cast<size_t>(-1);
 }
 
-bool DesktopApp::WriteClipboardText(HWND owner, const std::wstring& text)
+namespace
+{
+bool WriteClipboardUnicodeText(HWND owner, const std::wstring& text,
+    std::optional<DWORD> expectedSequence = std::nullopt)
 {
     if (text.empty()) return false;
 
@@ -271,11 +274,18 @@ bool DesktopApp::WriteClipboardText(HWND owner, const std::wstring& text)
     bool written = false;
     if (OpenClipboard(owner))
     {
-        written = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, storage) != nullptr;
+        if (!expectedSequence || GetClipboardSequenceNumber() == *expectedSequence)
+            written = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, storage) != nullptr;
         CloseClipboard();
     }
     if (!written) GlobalFree(storage);
     return written;
+}
+}
+
+bool DesktopApp::WriteClipboardText(HWND owner, const std::wstring& text)
+{
+    return WriteClipboardUnicodeText(owner, text);
 }
 
 void DesktopApp::CopyPathsToClipboard(const std::vector<std::wstring>& paths)
@@ -719,7 +729,7 @@ bool DesktopApp::HandleClipboardMenuCommand(UINT command, const ExternalSlotDest
 {
     if (const auto* action = snowdesktop::clipboard_menu_actions::Find(command))
     {
-        PasteClipboardContentAsFile(destination, *action);
+        RunClipboardContentAction(destination, *action);
         return true;
     }
     if (command != kContextPasteCommand) return false;
@@ -744,8 +754,8 @@ bool DesktopApp::HandleClipboardMenuCommand(UINT command, const ExternalSlotDest
     return true;
 }
 
-winrt::fire_and_forget DesktopApp::PasteClipboardContentAsFile(ExternalSlotDestination destination,
-    snowdesktop::clipboard_menu_actions::SaveAction action)
+winrt::fire_and_forget DesktopApp::RunClipboardContentAction(ExternalSlotDestination destination,
+    snowdesktop::clipboard_menu_actions::Action action)
 {
     const std::weak_ptr<int> lifetime = clipboardOcrLifetime_;
     try
@@ -766,7 +776,7 @@ winrt::fire_and_forget DesktopApp::PasteClipboardContentAsFile(ExternalSlotDesti
                 const auto available = content::ProbeClipboardContentFormats(clipboard.Get());
                 if (snowdesktop::clipboard_menu_actions::AcceptsContent(action, available))
                 {
-                    if (action.recognizeImage || !action.textFormat)
+                    if (action.UsesOcr() || !action.textFormat)
                         staged->paths = TryExtractImageFromDataObject(clipboard.Get(), true);
                     else
                     {
@@ -779,13 +789,21 @@ winrt::fire_and_forget DesktopApp::PasteClipboardContentAsFile(ExternalSlotDesti
             }
         }
 
-        if (action.recognizeImage && !staged->paths.empty())
+        if (action.UsesOcr() && !staged->paths.empty())
         {
-            // The clipboard is already snapshotted. Keep the generated PNG only
-            // for decoding and resume on the UI apartment to place the text file.
+            // Decode the staged image off the UI thread. A copy made while OCR
+            // is running must survive the completion of this older request.
+            const DWORD clipboardSequence = GetClipboardSequenceNumber();
             const auto text = co_await snowdesktop::image_ocr::RecognizeFileAsync(
                 winrt::hstring{staged->paths.front()});
             if (lifetime.expired() || exitRequested_) co_return;
+            if (action.ocrOutput == snowdesktop::clipboard_menu_actions::OcrOutput::Clipboard)
+            {
+                if (!WriteClipboardUnicodeText(ShellDialogOwnerHwnd(),
+                    std::wstring(text.c_str(), text.size()), clipboardSequence))
+                    MessageBeep(MB_ICONWARNING);
+                co_return;
+            }
             staged = content::MakeContent(result);
             staged->owned = true;
             staged->paths = StageClipboardTextFile(text, {}, *action.textFormat);
