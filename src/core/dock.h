@@ -280,6 +280,7 @@ private:
     size_t FolderEntryBegin() const;
     size_t EmptyRunningDragFixedSlots() const;
     size_t EmptyRunningDragFileSlots() const;
+    bool IsRecycleBinDrag() const;
     bool HasOnlyFolderDragSource() const;
     bool IsFolderDragSource(Item* source) const;
     bool HasMixedFolderDragSource() const;

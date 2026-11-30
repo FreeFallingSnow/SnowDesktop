@@ -26,7 +26,7 @@ bool DockContainer::PreviewFreeOrderForDrag(DesktopApp& app)
     const POINT point = session.CurrentPoint();
     const bool overFiles = dock->GetSectionAtPoint(point) == DockEntrySection::Files;
     const bool belongsToFiles = dock->HasOnlyFolderDragSource();
-    if (overFiles == belongsToFiles && !dock->HasMixedFolderDragSource()) return false;
+    if (!dock->IsRecycleBinDrag() && overFiles == belongsToFiles && !dock->HasMixedFolderDragSource()) return false;
 
     const bool hadQuickSearch = std::any_of(app.dockEntries_.begin(), app.dockEntries_.end(),
         [](const auto& entry) { return entry.type == DockEntryType::QuickSearch; });

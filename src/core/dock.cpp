@@ -358,9 +358,9 @@ DockEntryItem::DockEntryItem(DesktopApp* app, Container* container, size_t entry
 
 bool DockEntryItem::CanStartDrag() const
 {
-    namespace model = snowdesktop::dock_drop_model;
     const auto* entry = Entry();
-    return entry && !model::IsTrailingControl(*entry, app_->dockSettings_.freeItemOrder, model::IsRecycleBinEntry);
+    // Recycle Bin can still be dragged back to the desktop in grouped order.
+    return entry && (entry->type != DockEntryType::QuickSearch || app_->dockSettings_.freeItemOrder);
 }
 
 const DockEntry* DockEntryItem::Entry() const
@@ -1166,6 +1166,14 @@ size_t DockContainer::FolderEntryBegin() const
     return SortableEntryCount();
 }
 
+bool DockContainer::IsRecycleBinDrag() const
+{
+    if (!app_) return false;
+    const auto& sources = app_->dragSession_.SourceList().entries;
+    return sources.size() == 1 && sources.front().kind == DropSourceKind::DesktopIcon &&
+        _wcsicmp(sources.front().desktopKey.c_str(), kDesktopIconClsidRecycleBin) == 0;
+}
+
 bool DockContainer::IsFolderDragSource(Item* source) const
 {
     if (!app_) return false;
@@ -1284,6 +1292,14 @@ snowdesktop::dock_folder_rules::InsertRange DockContainer::GetDragInsertRange(PO
         const bool searchDrag = std::any_of(sources.begin(), sources.end(),
             [](const auto& source) { return source.fromDock && source.dockEntryType == DockEntryType::QuickSearch; });
         return snowdesktop::dock_folder_rules::GroupInsertRange(searchDrag || GetSectionAtPoint(point) == DockEntrySection::Files, main, folders);
+    }
+    if (IsRecycleBinDrag())
+    {
+        // Grouped layout places Recycle Bin last, following Quick Search.
+        const size_t count = ModelEntryCount();
+        const bool alreadyInDock = count && snowdesktop::dock_drop_model::IsRecycleBinEntry(entries_->back());
+        const size_t index = alreadyInDock ? count - 1 : count;
+        return {index, index};
     }
     if (HasMixedFolderDragSource()) return {0, end};
     return snowdesktop::dock_folder_rules::GroupInsertRange(HasOnlyFolderDragSource(), main, folders);
@@ -3377,6 +3393,25 @@ void DockContainer::DrawInsertionPreview(ID2D1DeviceContext* context, size_t ins
     }
     const POINT pointer = app_->dragSession_.HasContext() ? app_->dragSession_.CurrentPoint() : app_->lastMousePoint_;
     const auto range = GetDragInsertRange(pointer);
+    if (!app_->dockSettings_.freeItemOrder && IsRecycleBinDrag())
+    {
+        const size_t index = range.begin;
+        const size_t count = ModelEntryCount();
+        if (index == count && HasImplicitSearchSlot())
+        {
+            const RECT base = GetSearchRect();
+            const RECT visual = GetElementVisualRect(base, pointer);
+            const float axis = DockInsertionAxis(visual, {}, IsVertical(), ScaledSpacing() * .5f, 0);
+            DrawDockInsertionIndicator(context, base, visual, axis, IsVertical(), ItemIconSize());
+        }
+        else
+        {
+            // Anchor an existing bin at its own slot, or a new bin after the file lane.
+            const size_t begin = index < count ? index : FolderEntryBegin();
+            DrawPartitionInsertionPreview(context, index, {begin, count}, true);
+        }
+        return;
+    }
     const bool files = app_->dockSettings_.freeItemOrder ?
         range.begin >= FolderEntryBegin() && (range.end > SortableEntryCount() || GetSectionAtPoint(pointer) == DockEntrySection::Files) :
         HasOnlyFolderDragSource();
@@ -4172,7 +4207,7 @@ HitRegion DockContainer::HitTestDrag(POINT pt, Slot*& outSlot)
     const bool scrollsFiles = GetMagnificationLayout().scrollsFiles;
     const bool freeOrder = app_->dockSettings_.freeItemOrder;
     const auto& sources = app_->dragSession_.SourceList().entries;
-    const bool insertionOnly = IsDockFrequentDrag(app_->dragSession_.Items()) ||
+    const bool insertionOnly = IsRecycleBinDrag() || IsDockFrequentDrag(app_->dragSession_.Items()) ||
         std::any_of(sources.begin(), sources.end(),
             [](const auto& source) { return source.fromDock && IsDockLayoutEntry(source.dockEntryType); });
     const auto& slots = GetSlots();
@@ -4364,7 +4399,7 @@ std::wstring DockContainer::GetDragHint(Slot* slot, HitRegion region,
     {
         const bool belongsToFiles = HasOnlyFolderDragSource();
         const bool overFiles = GetSectionAtPoint(app_->dragSession_.CurrentPoint()) == DockEntrySection::Files;
-        if (overFiles != belongsToFiles || HasMixedFolderDragSource())
+        if (IsRecycleBinDrag() || overFiles != belongsToFiles || HasMixedFolderDragSource())
             return _LFW("core.drag.dock_section_redirect", hint);
     }
     return hint;
