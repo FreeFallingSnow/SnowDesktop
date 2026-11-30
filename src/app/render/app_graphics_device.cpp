@@ -508,8 +508,8 @@ void DesktopApp::InitializeDockWindowTransition()
                         }
                     });
             });
-        dockWindowTransition_->SetOcclusionRectsProvider([this] {
-            return GetDockWindowTransitionOcclusionRects();
+        dockWindowTransition_->SetOcclusionRectsProvider([this](const RECT& dockAnchor) {
+            return GetDockWindowTransitionOcclusionRects(dockAnchor);
         });
         dockWindowTransition_->SetPresentationCallback([this](HWND presentation) {
             if (!presentation) ReleaseTemporaryDockActionPromotion();

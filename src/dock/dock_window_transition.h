@@ -151,7 +151,7 @@ public:
     {
         presentationCallback_ = std::move(callback);
     }
-    void SetOcclusionRectsProvider(std::function<std::vector<RECT>()> provider)
+    void SetOcclusionRectsProvider(std::function<std::vector<RECT>(const RECT&)> provider)
     {
         occlusionRectsProvider_ = std::move(provider);
     }
@@ -271,7 +271,7 @@ private:
     snowdesktop::dock_minimize_completion::Pending pendingMinimizes_;
     snowdesktop::UiScheduleToken minimizeObservationToken_ = 0;
     bool pollingMinimizeObservation_ = false;
-    std::function<std::vector<RECT>()> occlusionRectsProvider_;
+    std::function<std::vector<RECT>(const RECT&)> occlusionRectsProvider_;
     std::function<void(const wchar_t*)> diagnosticCallback_;
     RECT occlusionHostBounds_{};
     std::vector<RECT> occlusionRects_;

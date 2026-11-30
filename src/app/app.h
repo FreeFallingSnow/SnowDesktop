@@ -1023,7 +1023,7 @@ private:
         size_t itemIndex, int iconSize, HMONITOR monitor = nullptr) const;
     float GetDockLaunchPulseScale(size_t itemIndex, HMONITOR monitor = nullptr) const;
     void ApplyAnimationPreferences(bool systemChanged = false);
-    std::vector<RECT> GetDockWindowTransitionOcclusionRects() const;
+    std::vector<RECT> GetDockWindowTransitionOcclusionRects(const RECT& dockAnchor) const;
     void OnDockLaunchBounceTimer();
     void InvalidateDockLaunchBounceRects();
     bool ActivateOrToggleDockItem(size_t itemIndex,

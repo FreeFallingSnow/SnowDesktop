@@ -382,7 +382,7 @@ static HRGN CreateDockWindowTransitionOcclusionRegion(
 bool DockWindowTransition::ApplyOcclusion(const RECT& hostBounds)
 {
     const auto occluders = occlusionRectsProvider_
-        ? occlusionRectsProvider_() : std::vector<RECT>{};
+        ? occlusionRectsProvider_(dockRect_) : std::vector<RECT>{};
     if (hasOcclusionRegion_ &&
         EqualRect(&hostBounds, &occlusionHostBounds_) &&
         occluders.size() == occlusionRects_.size() &&

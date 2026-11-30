@@ -1093,7 +1093,7 @@ CalculateFloatingDockStableSourceRect(
         snowdesktop::floating_dock_rules::ExpandForBorderOverdraw(host.explicitDismissRect));
 }
 
-std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects() const
+std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects(const RECT& dockAnchor) const
 {
     std::vector<RECT> result;
     if (!generalSettings_.dockEnabled || !hwnd_ || !IsWindowVisible(hwnd_))
@@ -1104,10 +1104,13 @@ std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects() const
         MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&guide), 2);
         result.push_back(guide);
     }
+    const HMONITOR targetMonitor = MonitorFromRect(&dockAnchor, MONITOR_DEFAULTTONEAREST);
+    // Only the Dock at the icon or thumbnail endpoint needs a cutout.
+    // Other Docks keep their window order as the animation passes by.
     for (const auto& container : containers_)
     {
         const auto* dock = dynamic_cast<const DockContainer*>(container.get());
-        if (!dock)
+        if (!dock || dock->GetMonitor() != targetMonitor)
             continue;
         if (IsDockHostedByPersistentHost(dock))
         {
@@ -1126,7 +1129,7 @@ std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects() const
         }
         else if ((!customDesktopVisible_ || desktopIconsHidden_) && !dock->MonitorLayout().keepWhenDesktopHidden)
             continue;
-        const auto appearance = CurrentDockAppearance(dock->GetMonitor());
+        const auto appearance = CurrentDockAppearance(targetMonitor);
         const float borderWidth = appearance.widgetEdgeHighlightEnabled
             ? std::max(appearance.widgetBorderWidth, appearance.widgetEdgeHighlightWidth)
             : appearance.widgetBorderWidth;
