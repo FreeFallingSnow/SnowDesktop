@@ -7,11 +7,20 @@
 #include <dwmapi.h>
 #include <utility>
 
+namespace
+{
+struct ResetWindowObservation
+{
+    bool& active;
+    ~ResetWindowObservation() { active = false; }
+};
+}
+
 void DesktopApp::RefreshWindowObservations()
 {
     if (windowObservationInProgress_) return;
     windowObservationInProgress_ = true;
-    struct Reset { bool& active; ~Reset() { active = false; } } reset{windowObservationInProgress_};
+    const ResetWindowObservation reset{windowObservationInProgress_};
     const DWORD revision = windowObservationRevision_.load(std::memory_order_relaxed);
     const LONG left = virtualLeft_, top = virtualTop_;
     const HWND desktop = hwnd_;
@@ -135,22 +144,66 @@ void DesktopApp::RefreshWindowObservations()
     }
 }
 
+bool DesktopApp::CanRefreshDesktopBackdrop(HWND desktop) const
+{
+    return desktop && desktop == hwnd_ && customDesktopVisible_ && !desktopStartupPresentationPending_ &&
+        IsWindowVisible(desktop) && !compositionPaintInProgress_ && !compositionCommitPending_ &&
+        !floatingPopupCompositionPaintInProgress_ && !IsAnyPersistentDockHostPainting() &&
+        !graphicsDeviceRecovery_.Pending();
+}
+
+void DesktopApp::QueueDesktopBackdropMovement(HWND window, DWORD eventTime)
+{
+    if (!controlHwnd_ || !customDesktopVisible_ || desktopOcclusionWindow_ != hwnd_ ||
+        !desktopOccluders_.contains(window))
+        return;
+
+    pendingDesktopBackdropMoves_.insert_or_assign(window, eventTime);
+    if (!desktopBackdropMovementPosted_)
+        desktopBackdropMovementPosted_ = PostMessageW(controlHwnd_, kDesktopBackdropMovementMessage, 0, 0) != FALSE;
+}
+
+void DesktopApp::DispatchDesktopBackdropMovement()
+{
+    desktopBackdropMovementPosted_ = false;
+    const HWND desktop = hwnd_;
+    if (windowObservationInProgress_ || desktopOcclusionWindow_ != desktop ||
+        !CanRefreshDesktopBackdrop(desktop))
+        return; // The periodic observation still owns recovery when presentation is busy.
+
+    windowObservationInProgress_ = true;
+    const ResetWindowObservation reset{windowObservationInProgress_};
+    const auto moves = std::exchange(pendingDesktopBackdropMoves_, {});
+    const DWORD now = GetTickCount();
+    DWORD maxEventAgeMs = 0;
+    std::vector<DesktopBackdropCompositor::BackdropExposure> exposure;
+    exposure.reserve(moves.size());
+    for (const auto& [window, eventTime] : moves)
+    {
+        const auto previous = desktopOccluders_.find(window);
+        RECT current{};
+        if (previous == desktopOccluders_.end() || !IsWindowVisible(window) || IsIconic(window) ||
+            !GetWindowRect(window, &current) || IsRectEmpty(&current) || EqualRect(&previous->second, &current))
+            continue;
+
+        exposure.emplace_back(window, previous->second, current);
+        previous->second = current;
+        maxEventAgeMs = std::max(maxEventAgeMs, now - eventTime);
+    }
+    PresentDesktopBackdropExposure(desktop, exposure, maxEventAgeMs);
+}
+
 void DesktopApp::RefreshExposedDesktopBackdrop(HWND desktop,
     std::unordered_map<HWND, RECT> occluders)
 {
-    if (desktop != hwnd_ || !customDesktopVisible_ || desktopStartupPresentationPending_ ||
-        !IsWindowVisible(desktop) || compositionPaintInProgress_ || compositionCommitPending_ ||
-        floatingPopupCompositionPaintInProgress_ || IsAnyPersistentDockHostPainting() ||
-        graphicsDeviceRecovery_.Pending())
+    if (!CanRefreshDesktopBackdrop(desktop))
         return;
 
-    POINT clientOrigin{};
-    if (!ScreenToClient(desktop, &clientOrigin))
-        return;
     if (desktopOcclusionWindow_ != desktop)
     {
         desktopOcclusionWindow_ = desktop;
         desktopOccluders_ = std::move(occluders);
+        pendingDesktopBackdropMoves_.clear();
         return;
     }
 
@@ -159,36 +212,54 @@ void DesktopApp::RefreshExposedDesktopBackdrop(HWND desktop,
     for (const auto& [window, oldBounds] : previous)
     {
         const auto current = desktopOccluders_.find(window);
-        if (current != desktopOccluders_.end() && EqualRect(&oldBounds, &current->second))
-            continue;
-        auto& changed = exposure.emplace_back(window, oldBounds, RECT{});
-        OffsetRect(&changed.previous, clientOrigin.x, clientOrigin.y);
-        if (current != desktopOccluders_.end())
-        {
-            changed.current = current->second;
-            OffsetRect(&changed.current, clientOrigin.x, clientOrigin.y);
-        }
+        if (current == desktopOccluders_.end())
+            exposure.emplace_back(window, oldBounds, RECT{});
+        else if (!EqualRect(&oldBounds, &current->second))
+            exposure.emplace_back(window, oldBounds, current->second);
     }
+    PresentDesktopBackdropExposure(desktop, exposure);
+}
+
+void DesktopApp::PresentDesktopBackdropExposure(HWND desktop,
+    std::span<DesktopBackdropCompositor::BackdropExposure> exposure, std::optional<DWORD> eventAgeMs)
+{
     if (exposure.empty())
         return;
+    POINT clientOrigin{};
+    if (!ScreenToClient(desktop, &clientOrigin))
+        return;
+    for (auto& changed : exposure)
+    {
+        OffsetRect(&changed.previous, clientOrigin.x, clientOrigin.y);
+        if (!IsRectEmpty(&changed.current))
+            OffsetRect(&changed.current, clientOrigin.x, clientOrigin.y);
+    }
 
     const auto result = desktopBackdropCompositor_.RefreshExposedSrgbBackdrop(exposure);
     const bool failed = FAILED(result.brushError) || !result.committed;
     if (failed && desktop == hwnd_)
         InvalidateRect(desktop, &result.failedBounds, FALSE);
-    if ((!result.rebound && !failed) ||
-        !snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Rendering))
+    if (!failed && (!result.rebound ||
+        !snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Rendering)))
         return;
+    const ULONGLONG now = GetTickCount64();
+    // The diagnostic sink writes synchronously. Bound it independently of
+    // the number of window-move events delivered while a title bar is dragged.
+    if (lastDesktopBackdropTraceTick_ && now - lastDesktopBackdropTraceTick_ < 100)
+        return;
+    lastDesktopBackdropTraceTick_ = now;
 
     const auto& sample = exposure[result.firstExposure];
     const RECT& from = sample.previous;
     const RECT& to = sample.current;
     wchar_t message[768]{};
-    swprintf_s(message, L"DesktopBackdropExposure tick=%llu source=%p reason=%ls "
+    swprintf_s(message, L"DesktopBackdropExposure tick=%llu source=%p reason=%ls trigger=%ls eventAgeMaxMs=%ld "
         L"from=%ld,%ld,%ld,%ld to=%ld,%ld,%ld,%ld changed=%zu rebound=%zu "
         L"render=%p parent=%p defView=%p prev=%p next=%p foreground=%p "
         L"brushHr=0x%08X commit=%ls detail=%.128ls",
-        GetTickCount64(), sample.window, IsRectEmpty(&to) ? L"left-desktop-front" : L"moved-or-resized",
+        now, sample.window, IsRectEmpty(&to) ? L"left-desktop-front" : L"moved-or-resized",
+        eventAgeMs ? L"window-location" : L"window-scan",
+        eventAgeMs ? static_cast<LONG>(*eventAgeMs) : -1L,
         from.left, from.top, from.right, from.bottom, to.left, to.top, to.right, to.bottom,
         exposure.size(), result.rebound, desktop, GetParent(desktop), desktopWindows_.defView,
         GetWindow(desktop, GW_HWNDPREV), GetWindow(desktop, GW_HWNDNEXT), GetForegroundWindow(),

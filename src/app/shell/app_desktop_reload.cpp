@@ -586,6 +586,9 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         HandleDockForegroundInteractionChanged(
             reinterpret_cast<HWND>(wp), static_cast<DWORD>(lp));
         return 0;
+    case kDesktopBackdropMovementMessage:
+        DispatchDesktopBackdropMovement();
+        return 0;
     case snowdesktop::touch_simulation::TouchPressMessage:
         snowdesktop::window_support::WindowSupport().QueueSimulatedTouchPress(
             {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}, static_cast<DWORD>(wp));

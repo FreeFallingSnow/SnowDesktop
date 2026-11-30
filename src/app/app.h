@@ -1127,8 +1127,15 @@ private:
     PersonalizationSettings ResolveSystemTaskbarDynamicAppearance(
         const SystemTaskbarDynamicRule& rule) const;
     void RefreshWindowObservations();
+    static constexpr UINT kDesktopBackdropMovementMessage = WM_APP + 98;
+    void QueueDesktopBackdropMovement(HWND window, DWORD eventTime);
+    void DispatchDesktopBackdropMovement();
+    bool CanRefreshDesktopBackdrop(HWND desktop) const;
     void RefreshExposedDesktopBackdrop(HWND desktop,
         std::unordered_map<HWND, RECT> occluders);
+    void PresentDesktopBackdropExposure(HWND desktop,
+        std::span<DesktopBackdropCompositor::BackdropExposure> exposure,
+        std::optional<DWORD> eventAgeMs = std::nullopt);
     bool RefreshSystemTaskbarShellUiState();
     std::optional<HWND> ObservedFullscreenSource(HMONITOR monitor) const;
     std::optional<snowdesktop::fullscreen::WindowSnapshot> RecheckFullscreenSource(HMONITOR monitor) const;
@@ -3982,6 +3989,9 @@ private:
     bool windowObservationInProgress_ = false;
     HWND desktopOcclusionWindow_ = nullptr;
     std::unordered_map<HWND, RECT> desktopOccluders_;
+    std::unordered_map<HWND, DWORD> pendingDesktopBackdropMoves_;
+    bool desktopBackdropMovementPosted_ = false;
+    ULONGLONG lastDesktopBackdropTraceTick_ = 0;
     std::uint64_t monitorSceneRevision_ = 0;
     std::uint64_t taskbarAppliedMonitorSceneRevision_ = 0;
     DWORD taskbarObservedShellRevision_ = 0;

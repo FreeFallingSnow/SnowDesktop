@@ -652,6 +652,12 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
     }
     if (event == EVENT_OBJECT_LOCATIONCHANGE)
     {
+        // The out-of-context hook runs on the UI thread that registered it.
+        // Queue the desktop work before filtering for taskbar placement.
+        if (const HWND target = dockForegroundNotificationWindow_.load())
+            if (auto* app = reinterpret_cast<DesktopApp*>(GetWindowLongPtrW(target, GWLP_USERDATA)))
+                app->QueueDesktopBackdropMovement(window, eventTime);
+
         const auto placement = snowdesktop::window_observation::ObservePlacement(window);
         if (!placement)
         {
