@@ -62,7 +62,8 @@ namespace
 constexpr UINT kAppBar = WM_APP + 41, kPlace = WM_APP + 42, kFullscreen = WM_APP + 43, kForeground = WM_APP + 44,
     kActivate = WM_APP + 45, kEnsurePresentation = WM_APP + 46, kAppNameReady = WM_APP + 47;
 constexpr UINT_PTR kClockTimer = 1, kTrayMenuTimer = 2, kPlacementTimer = 3, kInputMethodTimer = 4, kTrayScrollTimer = 5,
-    kRevealTimer = 6, kIndependentSlideTimer = 7, kMetricDragTimer = 8;
+    kRevealTimer = 6, kIndependentSlideTimer = 7, kMetricDragTimer = 8, kTrayDragHoverTimer = 9;
+constexpr UINT kTrayDragHoverDelay = 350;
 const char* StatusBarTimerPhase(WPARAM timer) noexcept
 {
     switch (timer)
@@ -75,6 +76,7 @@ const char* StatusBarTimerPhase(WPARAM timer) noexcept
     case kRevealTimer: return "status_bar.reveal";
     case kIndependentSlideTimer: return "status_bar.independent_slide";
     case kMetricDragTimer: return "status_bar.metric_drag";
+    case kTrayDragHoverTimer: return "status_bar.tray_drag_hover";
     default: return "status_bar.other";
     }
 }
@@ -336,6 +338,8 @@ struct StatusBar::Impl
         bool trayDragging = false;
         bool trayExpanded = false;
         bool trayPreview = false;
+        HWND trayHoverCapture = nullptr;
+        ULONGLONG trayHoverDeadline = 0;
         std::optional<RECT> dropIndicator;
         StatusBarTrayScroll trayScroll;
         std::string scrollDragKey;
@@ -419,9 +423,52 @@ struct StatusBar::Impl
             if (!ScrollTray(direction * static_cast<LONG>(std::ceil(4 * TrayScale())), screen, key)) StopTrayScroll();
         }
         StatusBarActivationQueue activation;
+        std::optional<RECT> TrayOverflowAnchor(POINT screen) const
+        {
+            if (trayExpanded || !InputAvailable() || !ScreenToClient(hwnd, &screen)) return {};
+            const auto item = std::find_if(items.begin(), items.end(), [screen](const auto& candidate) {
+                return !candidate.icon && candidate.action == StatusBarAction::Tray &&
+                    PtInRect(&candidate.bounds, screen);
+            });
+            if (item == items.end()) return {};
+            RECT anchor = item->bounds;
+            if (mergedDockHeight) { anchor.top = 0; anchor.bottom = static_cast<LONG>(height); }
+            MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT*>(&anchor), 2);
+            return anchor;
+        }
+        void StopTrayDragHover()
+        {
+            if (trayHoverDeadline) KillTimer(hwnd, kTrayDragHoverTimer);
+            trayHoverCapture = nullptr;
+            trayHoverDeadline = 0;
+        }
+        void TrackTrayDragHover(HWND capture, POINT screen)
+        {
+            if (!capture || !TrayOverflowAnchor(screen)) { StopTrayDragHover(); return; }
+            if (trayHoverCapture == capture) return;
+            StopTrayDragHover();
+            const auto deadline = GetTickCount64() + kTrayDragHoverDelay;
+            if (SetTimer(hwnd, kTrayDragHoverTimer, kTrayDragHoverDelay, nullptr))
+            {
+                trayHoverCapture = capture;
+                trayHoverDeadline = deadline;
+            }
+        }
+        void TickTrayDragHover()
+        {
+            if (!trayHoverDeadline || GetTickCount64() < trayHoverDeadline) return;
+            KillTimer(hwnd, kTrayDragHoverTimer);
+            trayHoverDeadline = 0;
+            POINT screen{};
+            if (!owner.IsTrayDragCapture(trayHoverCapture) || !GetCursorPos(&screen)) return;
+            const auto anchor = TrayOverflowAnchor(screen);
+            const auto activate = owner.activate;
+            if (anchor && activate) activate(StatusBarAction::TrayDragHover, hwnd, *anchor);
+        }
         void EndDragFeedback()
         {
             StopTrayScroll();
+            StopTrayDragHover();
             if (std::exchange(trayPreview, false) && owner.dragFeedback.end) owner.dragFeedback.end();
         }
         explicit Window(Impl& value) : owner(value), identity(++value.nextWindowIdentity) {}
@@ -2099,6 +2146,7 @@ struct StatusBar::Impl
                 else if (wp == kRevealTimer) self->PollReveal();
                 else if (wp == kIndependentSlideTimer) self->TickIndependentSlide();
                 else if (wp == kMetricDragTimer) self->TickMetricDrag();
+                else if (wp == kTrayDragHoverTimer) self->TickTrayDragHover();
                 return 0;
             }
             case WM_DPICHANGED:
@@ -2585,15 +2633,26 @@ struct StatusBar::Impl
         }
         return {};
     }
+    bool IsTrayDragCapture(HWND capture) const
+    {
+        return capture && capture == GetCapture() && !removingWindows &&
+            std::any_of(windows.begin(), windows.end(), [capture](const auto& entry) {
+                const auto& window = entry.second;
+                return window && window->hwnd == capture && window->trayDragging && !window->pressedTray.empty();
+            });
+    }
     bool PreviewDrop(std::string_view key,POINT point,Window* deferred = nullptr)
     {
         if(removingWindows)return false;
         previewDragKey = key;
         const auto target=FindDrop(key,point);
+        const HWND capture = key.empty() ? nullptr : GetCapture();
+        const HWND trayCapture = IsTrayDragCapture(capture) ? capture : nullptr;
         for(const auto& [id,window]:windows)
         {
             if(!window)continue;
             window->UpdateTrayScrollDrag(key, point);
+            window->TrackTrayDragHover(trayCapture, point);
             const std::optional<RECT> next=target&&target->window==window.get()?std::optional(target->indicator):std::nullopt;
             if(next.has_value()!=window->dropIndicator.has_value() ||
                 (next&&!EqualRect(&*next,&*window->dropIndicator)))
@@ -2698,6 +2757,7 @@ void StatusBar::SetMetricOrderChanged(std::function<void(std::vector<std::string
 { impl_->metricOrderChanged = std::move(changed); }
 bool StatusBar::DropTrayIcon(std::string_view key, POINT screen) { return impl_->Drop(key, screen); }
 bool StatusBar::PreviewTrayDrop(std::string_view key, POINT screen) { return impl_->PreviewDrop(key,screen); }
+bool StatusBar::IsTrayDragCapture(HWND capture) const { return impl_->IsTrayDragCapture(capture); }
 void StatusBar::SetTrayDragFeedback(TrayDragFeedback feedback) { impl_->dragFeedback=std::move(feedback); }
 void StatusBar::SetTrayExpanded(HMONITOR monitor, bool expanded)
 {

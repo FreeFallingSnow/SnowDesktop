@@ -29,7 +29,7 @@ struct TrayDragFeedback
 };
 enum class StatusBarAction { Calendar, Tray, Network, Audio, Power, ControlCenter, Settings, Menu, QuickSearch, SystemMenu, None, Notifications, Cpu, Memory, Gpu, Traffic, Dismiss, SystemControlCenter, TaskView, SystemCalendar, InputMethod, InputMethodMenu, InputMethodPanel,
     MenuTime, MenuTray, MenuNetwork, MenuAudio, MenuPower, MenuControlCenter, MenuQuickSearch, MenuSystem, MenuTaskView, MenuCpu, MenuMemory, MenuGpu, MenuTraffic, SystemInputMethodPanel, ShowDesktop,
-    MenuInputMethod, MenuNotifications, MenuForegroundAppName };
+    MenuInputMethod, MenuNotifications, MenuForegroundAppName, TrayDragHover };
 inline bool IsStatusBarContextMenuAction(StatusBarAction action)
 {
     return action == StatusBarAction::Menu || action == StatusBarAction::MenuInputMethod ||
@@ -146,6 +146,7 @@ public:
     void SetMetricOrderChanged(std::function<void(std::vector<std::string>)> changed);
     bool DropTrayIcon(std::string_view key, POINT screen);
     bool PreviewTrayDrop(std::string_view key, POINT screen);
+    bool IsTrayDragCapture(HWND capture) const;
     void SetTrayDragFeedback(TrayDragFeedback feedback);
     // Actual panel visibility, not the last click; monitor-local and UI-thread only.
     void SetTrayExpanded(HMONITOR monitor, bool expanded);

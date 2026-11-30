@@ -90,6 +90,7 @@ struct DesktopApp::StatusBarActivationHold
     snowdesktop::StatusBarAction shortcutAction = snowdesktop::StatusBarAction::None;
     std::uint64_t shortcutGeneration = 0;
     bool shortcutFinished = false;
+    HWND trayDragCapture = nullptr;
     ~StatusBarActivationHold()
     {
         if (release) release();
@@ -148,6 +149,13 @@ void DesktopApp::CancelStatusBarActivation(HMONITOR monitor, bool immediate)
 void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND owner, RECT anchor)
 {
     using Action = snowdesktop::StatusBarAction;
+    HWND trayDragCapture = nullptr;
+    if (action == Action::TrayDragHover)
+    {
+        trayDragCapture = GetCapture();
+        if (!statusBar_ || !statusBar_->IsTrayDragCapture(trayDragCapture)) return;
+        action = Action::Tray;
+    }
     if (action == Action::Tray && !snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::Tray)) return;
     if (action == Action::SystemControlCenter && !snowdesktop::StatusBarSupportsSystemQuickSettings())
         action = Action::ControlCenter;
@@ -207,10 +215,11 @@ void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND own
     hold->shortcutStartedMilliseconds = shortcutStarted;
     hold->shortcutAction = action;
     hold->shortcutGeneration = generation;
+    hold->trayDragCapture = trayDragCapture;
     const auto keyboardTargets = statusBar_->KeyboardTargets(false);
     const auto keyboardSource = std::find_if(keyboardTargets.begin(), keyboardTargets.end(),
         [owner](const auto& target) { return target.window == owner && target.focused; });
-    if (keyboardSource != keyboardTargets.end())
+    if (!trayDragCapture && keyboardSource != keyboardTargets.end())
     {
         hold->keyboardFocusReturn = [this, lifetime, generation, source = *keyboardSource,
             monitor = statusBarActivationMonitor_] {
@@ -241,12 +250,13 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
     const std::weak_ptr<std::uint64_t> lifetime = statusBarActivationGeneration_;
     // Queued callbacks share the hold, including callbacks discarded by an
     // outside click. Open surfaces subsequently own their interaction lifetime.
-    const auto current = [this, lifetime, generation, action, owner, monitor] {
+    const auto current = [this, lifetime, generation, action, owner, monitor, trayDragCapture = hold->trayDragCapture] {
         const auto state = lifetime.lock();
         return state && *state == generation && !exitRequested_ &&
             generalSettings_.statusBar.enabled && (action != Action::ShowDesktop || generalSettings_.statusBar.showDesktop) &&
             (action != Action::MenuForegroundAppName || generalSettings_.statusBar.foregroundAppName) &&
             statusBar_ && IsWindow(owner) &&
+            (!trayDragCapture || statusBar_->IsTrayDragCapture(trayDragCapture)) &&
             IsWindowVisible(owner) && MonitorFromWindow(owner, MONITOR_DEFAULTTONULL) == monitor &&
             statusBar_->IsInteractionAvailable(monitor);
     };
@@ -448,6 +458,10 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
         });
         systemPanel_->SetTrayStateChanged([this](HMONITOR monitor,bool expanded) {
             if(statusBar_)statusBar_->SetTrayExpanded(monitor,expanded);
+            if (expanded && statusBar_ && trayDragPreview_ && IsWindowVisible(dragPreviewHwnd_) &&
+                statusBar_->IsTrayDragCapture(trayDragPreview_->captureOwner))
+                SetWindowPos(dragPreviewHwnd_, HWND_TOPMOST, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
         });
         if (snowdesktop::StatusBarSupportsSystemQuickSettings())
             systemPanel_->SetNativeControlsHandler([this](HWND source, RECT location) {
@@ -1232,7 +1246,7 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             snowdesktop::ResolvePopupRuleTheme(generalSettings_.barPanelAppearanceOverride, collectionPopupAppearance_), settings,
             settings.MonitorLayout(BarRoleForMonitor(monitor)),
             action == Action::Tray ? EnsureDockTrayService() : statusBar_->Tray(),
-            systemDataProvider_, clockAtRight, hold->keyboardFocusReturn);
+            systemDataProvider_, clockAtRight, hold->keyboardFocusReturn, hold->trayDragCapture);
     }
 }
 

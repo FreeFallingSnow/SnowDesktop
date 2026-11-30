@@ -20,7 +20,7 @@ public:
     ~SystemPanel();
     void Show(StatusBarAction,HWND,RECT,const PersonalizationSettings&,const StatusBarSettings&,StatusBarMonitorLayout,
         std::shared_ptr<tray::Service>,std::shared_ptr<widget_runtime::WidgetSystemDataProvider>, bool clockAtRight=false,
-        std::function<void()> keyboardFocusReturn = {});
+        std::function<void()> keyboardFocusReturn = {}, HWND trayDragCapture = nullptr);
     void ShowInputMethod(SystemPanelInputMethodActions,HWND,RECT,const PersonalizationSettings&,
         const StatusBarSettings&,StatusBarMonitorLayout,std::shared_ptr<widget_runtime::WidgetSystemDataProvider>,
         std::function<void()> keyboardFocusReturn = {});

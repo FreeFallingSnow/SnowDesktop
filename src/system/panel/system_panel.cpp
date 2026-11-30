@@ -44,6 +44,7 @@ constexpr UINT kOpenPending=WM_APP+211;
 constexpr UINT kFormInputChanged=WM_APP+212;
 constexpr UINT kPointerChanged=WM_APP+213;
 constexpr UINT kPowerMenu=WM_APP+214;
+constexpr UINT kTrayDropFinished=WM_APP+215;
 constexpr UINT_PTR kTrayMenuTimer=2;
 constexpr UINT_PTR kTrayPreviewFocusTimer=3;
 bool HighContrast(){HIGHCONTRASTW h{sizeof(h)};SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(h),&h,0);return(h.dwFlags&HCF_HIGHCONTRASTON)!=0;}
@@ -85,6 +86,7 @@ struct SystemPanel::Impl
         StatusBarMonitorLayout monitorLayout;std::shared_ptr<tray::Service> tray;std::shared_ptr<wr::WidgetSystemDataProvider> data;std::string confirmPower;bool clockAtRight=false;
         SystemPanelInputMethodActions inputMethod;
         std::function<void()> keyboardFocusReturn;
+        HWND trayDragCapture = nullptr;
         bool SameTarget(const Request& other) const
         {return action==other.action&&owner==other.owner&&confirmPower==other.confirmPower;}
         HMONITOR Monitor() const {return MonitorFromRect(&anchor,MONITOR_DEFAULTTONEAREST);}
@@ -430,6 +432,7 @@ struct SystemPanel::Impl
     }
     void Open(Request request)
     {
+        if (request.trayDragCapture && GetCapture() != request.trayDragCapture) return;
         if(modal||transition.Releasing()){transition.Defer(std::move(request));return;}
         if(updatedAppearance) request.appearance=*updatedAppearance;
         if(!Ensure())return;current=std::move(request);const auto& r=*current;monitor=r.Monitor();
@@ -447,11 +450,27 @@ struct SystemPanel::Impl
         tooltip.Configure(window,composition.Get(),text.Get(),NativeTooltipAppearance(),background);input={};pointerHover={};scrollbarDragging=false;middleTrayPress.reset();lastMiddleTray.reset();paintDirty=true;backdropDirty=true;
         auto settings = r.settings;
         settings.position = r.monitorLayout.position;
-        model=std::make_shared<SystemPanelModel>(std::move(source),std::move(settings),r.action,r.clockAtRight);if(!r.confirmPower.empty())model->BeginPowerConfirmation(r.confirmPower,true);showing=true;closing=false;if(!Arrange()){if(showing&&!closing)HideNow();return;}
+        model=std::make_shared<SystemPanelModel>(std::move(source),std::move(settings),r.action,r.clockAtRight);
+        if (r.trayDragCapture) model->SetTrayDropPreview(true);
+        if(!r.confirmPower.empty())model->BeginPowerConfirmation(r.confirmPower,true);showing=true;closing=false;if(!Arrange()){if(showing&&!closing)HideNow();return;}
         // HideNow clears these rectangles. Reopening the same layout need not
         // move or reshape the HWND, so Arrange alone may not publish them.
         PublishGeometry();
-        Paint();Animate(true);backdrop.SetPopupWindowPairZOrder(window,HWND_TOPMOST,true);if(Glass()||composedSlide)backdrop.ShowPopupWindowPair(window);ShowWindow(window,SW_SHOW);SetForegroundWindow(window);SetFocus(window);if(!r.confirmPower.empty())FocusControlPage(false);SetTimer(window,1,500,nullptr);
+        Paint();
+        // The captured status bar still owns the drag. Make the panel an
+        // immediate drop target without changing foreground or keyboard focus.
+        if (r.trayDragCapture) { slide.ShowImmediately(); Pose(); }
+        else Animate(true);
+        backdrop.SetPopupWindowPairZOrder(window,HWND_TOPMOST,true);
+        if(Glass()||composedSlide)backdrop.ShowPopupWindowPair(window);
+        ShowWindow(window, r.trayDragCapture ? SW_SHOWNOACTIVATE : SW_SHOW);
+        if (!r.trayDragCapture)
+        {
+            SetForegroundWindow(window);
+            SetFocus(window);
+            if(!r.confirmPower.empty())FocusControlPage(false);
+        }
+        SetTimer(window,1,500,nullptr);
         if(r.action==StatusBarAction::Tray&&r.tray)r.tray->SubscribeChanges(window);
         ReportTrayState(showing&&!closing&&current&&current->action==StatusBarAction::Tray&&IsWindowVisible(window)?monitor:nullptr);
     }
@@ -1183,6 +1202,17 @@ struct SystemPanel::Impl
                 return 0;
             }
             if(m==kPowerMenu){self->PowerMenu();return 0;}
+            if (m == kTrayDropFinished)
+            {
+                if (wp == self->closeGeneration && self->showing && !self->closing &&
+                    self->current && self->current->action == StatusBarAction::Tray)
+                {
+                    if (!GetCapture()) SetForegroundWindow(w);
+                    if (GetForegroundWindow() == w) SetFocus(w);
+                    else self->Animate(false);
+                }
+                return 0;
+            }
             if(m==kFormInputChanged)
             {
                 self->controlInputRefreshPending=false;
@@ -1248,6 +1278,8 @@ struct SystemPanel::Impl
                 }
                 else if(wp==kTrayMenuTimer)KillTimer(w,kTrayMenuTimer);
                 if(wp==kTrayMenuTimer)return 0;
+                if (self->current->trayDragCapture && GetCapture() != self->current->trayDragCapture)
+                { self->Animate(false); return 0; }
                 if(self->input.Pressed().empty()&&!self->scrollbarDragging&&!self->modal){self->Arrange();if(self->paintDirty)self->Paint();}
                 return 0;
             }
@@ -1523,8 +1555,8 @@ struct SystemPanel::Impl
 SystemPanel::SystemPanel(SettingsChanged c,SystemCalendarActions d,std::function<bool(std::string_view,POINT)> drop,UiAnimationScheduler* timer,IDCompositionDesktopDevice* graphics,IDWriteFactory* text,Background background)
     :impl_(std::make_unique<Impl>(std::move(c),std::move(d),std::move(drop),timer,graphics,text,std::move(background))){}
 SystemPanel::~SystemPanel()=default;
-void SystemPanel::Show(StatusBarAction a,HWND owner,RECT anchor,const PersonalizationSettings& appearance,const StatusBarSettings& settings,StatusBarMonitorLayout layout,std::shared_ptr<tray::Service> tray,std::shared_ptr<wr::WidgetSystemDataProvider> data,bool clockAtRight,std::function<void()> keyboardFocusReturn)
-{impl_->Queue({a,owner,anchor,appearance,settings,layout,std::move(tray),std::move(data),{},clockAtRight,{},std::move(keyboardFocusReturn)});}
+void SystemPanel::Show(StatusBarAction a,HWND owner,RECT anchor,const PersonalizationSettings& appearance,const StatusBarSettings& settings,StatusBarMonitorLayout layout,std::shared_ptr<tray::Service> tray,std::shared_ptr<wr::WidgetSystemDataProvider> data,bool clockAtRight,std::function<void()> keyboardFocusReturn,HWND trayDragCapture)
+{impl_->Queue({a,owner,anchor,appearance,settings,layout,std::move(tray),std::move(data),{},clockAtRight,{},std::move(keyboardFocusReturn),trayDragCapture});}
 void SystemPanel::ShowInputMethod(SystemPanelInputMethodActions actions,HWND owner,RECT anchor,const PersonalizationSettings& appearance,const StatusBarSettings& settings,StatusBarMonitorLayout layout,std::shared_ptr<wr::WidgetSystemDataProvider> data,std::function<void()> keyboardFocusReturn)
 {impl_->Queue({StatusBarAction::InputMethodPanel,owner,anchor,appearance,settings,layout,{},std::move(data),{},false,std::move(actions),std::move(keyboardFocusReturn)});}
 void SystemPanel::ShowPowerConfirmation(std::string task,HWND owner,RECT anchor,const PersonalizationSettings& appearance,const StatusBarSettings& settings,StatusBarMonitorLayout layout,std::shared_ptr<wr::WidgetSystemDataProvider> data)
@@ -1640,12 +1672,30 @@ bool SystemPanel::PreTranslateMessage(MSG* message)
     // Let the normal TranslateMessage/DispatchMessage path preserve text input.
     return false;
 }
-bool SystemPanel::DropTrayIcon(std::string_view key,POINT p){if(!impl_->showing||impl_->closing||impl_->modal||impl_->slide.IsAnimating()||!impl_->model)return false;ScreenToClient(impl_->window,&p);const bool ok=impl_->model->Drop(key,impl_->ModelPoint(p.x,p.y));if(ok){impl_->Arrange();impl_->Paint();}return ok;}
+bool SystemPanel::DropTrayIcon(std::string_view key, POINT p)
+{
+    auto& panel = *impl_;
+    if (!panel.showing || panel.closing || panel.modal || panel.slide.IsAnimating() || !panel.model ||
+        !ScreenToClient(panel.window, &p)) return false;
+    const auto life = panel.lifetime;
+    const auto model = panel.model;
+    if (!model->Drop(key, panel.ModelPoint(p.x, p.y))) return false;
+    if (!life->alive || panel.model != model || !panel.current) return true;
+    if (std::exchange(panel.current->trayDragCapture, nullptr))
+        PostMessageW(panel.window, kTrayDropFinished, panel.closeGeneration, 0);
+    if (panel.Arrange()) panel.Paint();
+    return true;
+}
 bool SystemPanel::PreviewTrayDrop(std::string_view key,POINT p)
 {
     auto& panel = *impl_;
     if (!panel.showing || panel.closing || panel.modal || panel.destroying ||
-        panel.slide.IsAnimating() || !panel.model) return false;
+        panel.slide.IsAnimating() || !panel.model || !panel.current) return false;
+    if (key.empty() && panel.current->trayDragCapture)
+    {
+        panel.Animate(false);
+        return false;
+    }
     const auto life = panel.lifetime;
     const auto model = panel.model;
     const bool shapeChanged = model->SetTrayDropPreview(!key.empty());

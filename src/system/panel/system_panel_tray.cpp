@@ -18,7 +18,11 @@ constexpr float Cell = 36.f;
 constexpr float Step = 38.f;
 constexpr float HorizontalStep = Cell;
 constexpr int Columns = 5;
-constexpr float AddHeight = 42.f;
+
+constexpr float PanelHeight(int rows)
+{
+    return PanelPadding + Step * static_cast<float>(rows) + 8.f;
+}
 
 bool Contains(D2D1_RECT_F r, D2D1_POINT_2F p)
 {
@@ -84,14 +88,15 @@ void SystemPanelModel::Tray()
         std::ranges::stable_sort(group.icons, {}, rank);
         const auto count = static_cast<int>(group.icons.size());
         const int rows = group.horizontal ? (count > 0 ? 1 : 0) : (count + Columns - 1) / Columns;
-        group.height = PanelPadding + Step * static_cast<float>(rows) + 8.f;
+        group.height = PanelHeight(rows);
         if (group.id == 0 && notice) group.height += 44.f;
         contentHeight += group.height + PanelGap;
     }
 
     const bool bottom = settings_.position == DockPosition::Bottom;
     if (bottom) std::ranges::reverse(groups);
-    const float extra = trayDropPreview_ && NextTrayPanelId(settings_) != 0 ? AddHeight + PanelGap : 0.f;
+    const float addHeight = PanelHeight(1);
+    const float extra = trayDropPreview_ && NextTrayPanelId(settings_) != 0 ? addHeight + PanelGap : 0.f;
     const float viewportHeight = std::min(contentHeight, available_ - extra);
     const bool followBottom = bottom && scroll_ >= maxScroll_;
     maxScroll_ = contentHeight - viewportHeight;
@@ -178,11 +183,10 @@ void SystemPanelModel::Tray()
     if (extra > 0)
     {
         const float addTop = bottom ? 0.f : viewportHeight + PanelGap;
-        trayAddBounds_ = {0, addTop, PanelWidth, addTop + AddHeight};
+        trayAddBounds_ = {0, addTop, PanelWidth, addTop + addHeight};
         scene_.cards.push_back(trayAddBounds_);
-        auto& add = Add("tray.addPanel", ui::Role::Text, trayAddBounds_, L"+");
-        add.centered = add.outlined = true;
-        add.fontSize = 26;
+        auto& add = Add("tray.addPanel", ui::Role::Text, trayAddBounds_, L"", L"\uF109");
+        add.fluentGlyph = add.outlined = true;
         add.tooltip = add.accessibilityLabel = _LW("statusBar.trayPanelAdd");
     }
 }
