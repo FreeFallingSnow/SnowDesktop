@@ -3024,5 +3024,6 @@
   "settings.general.advancedFeatures.monitorProfilesDescription": "Réglez séparément la position, la disposition et le comportement du Dock et de la barre d’état pour le dernier écran et les autres écrans.",
   "settings.dock.windowTitles.scope": "Fenêtres dont le titre s’affiche",
   "settings.dock.windowTitles.all": "Toutes",
-  "settings.dock.windowTitles.multiple": "Seulement avec plusieurs fenêtres"
+  "settings.dock.windowTitles.multiple": "Seulement avec plusieurs fenêtres",
+  "app.menu.paste_as_file": "Coller comme fichier"
 }

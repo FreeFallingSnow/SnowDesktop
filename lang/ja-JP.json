@@ -3024,5 +3024,6 @@
   "settings.general.advancedFeatures.monitorProfilesDescription": "Dock とステータスバーの位置、レイアウト、動作を、最後の画面とその他の画面で個別に設定できます。",
   "settings.dock.windowTitles.scope": "タイトルの表示対象",
   "settings.dock.windowTitles.all": "すべて",
-  "settings.dock.windowTitles.multiple": "複数ウィンドウのみ"
+  "settings.dock.windowTitles.multiple": "複数ウィンドウのみ",
+  "app.menu.paste_as_file": "ファイルとして貼り付け"
 }

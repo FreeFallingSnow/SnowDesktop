@@ -3024,5 +3024,6 @@
   "settings.general.advancedFeatures.monitorProfilesDescription": "마지막 화면과 나머지 화면에서 Dock 및 상태 표시줄의 위치, 배치, 동작을 각각 설정합니다.",
   "settings.dock.windowTitles.scope": "창 제목 표시 범위",
   "settings.dock.windowTitles.all": "모두",
-  "settings.dock.windowTitles.multiple": "창이 여러 개일 때만"
+  "settings.dock.windowTitles.multiple": "창이 여러 개일 때만",
+  "app.menu.paste_as_file": "파일로 붙여넣기"
 }

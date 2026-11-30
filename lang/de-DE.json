@@ -3024,5 +3024,6 @@
   "settings.general.advancedFeatures.monitorProfilesDescription": "Passe Position, Layout und Verhalten des Docks und der Statusleiste für den letzten und die übrigen Bildschirme getrennt an.",
   "settings.dock.windowTitles.scope": "Fenstertitel anzeigen für",
   "settings.dock.windowTitles.all": "Alle",
-  "settings.dock.windowTitles.multiple": "Nur mehrere Fenster"
+  "settings.dock.windowTitles.multiple": "Nur mehrere Fenster",
+  "app.menu.paste_as_file": "Als Datei einfügen"
 }

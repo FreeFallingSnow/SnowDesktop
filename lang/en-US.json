@@ -3024,5 +3024,6 @@
   "settings.general.advancedFeatures.monitorProfilesDescription": "Set the position, layout, and behavior of the Dock and status bar separately for the last and other monitors.",
   "settings.dock.windowTitles.scope": "Window title scope",
   "settings.dock.windowTitles.all": "All",
-  "settings.dock.windowTitles.multiple": "Multiple windows only"
+  "settings.dock.windowTitles.multiple": "Multiple windows only",
+  "app.menu.paste_as_file": "Paste as file"
 }
