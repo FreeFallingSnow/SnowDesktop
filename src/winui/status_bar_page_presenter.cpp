@@ -207,16 +207,17 @@ struct StatusBarPagePresenter::Impl
         appearanceRoot.Spacing(8);
         basic = Card(style);
         ToggleRow(basic, "statusBar.enabled", "statusBar.enable", &StatusBarSettings::enabled);
-        Title(layoutTitle);
-        auto layout = Card(style, layoutTitle);
-        edgeRow.Initialize(edge);
-        edge.Width(200);
-        edgeRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         monitors.Initialize([this](int selected) {
             if (syncing || closed || !active || !generation || !actions.invokeHost) return;
             actions.invokeHost(generation, {.action = SettingsHostActions::Action::SetStatusBarMonitorVisibility,
                 .barMonitorVisibility = selected});
         });
+        basic.Children().Append(monitors.row.root);
+        Title(layoutTitle);
+        auto layout = Card(style, layoutTitle);
+        edgeRow.Initialize(edge);
+        edge.Width(200);
+        edgeRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         muxc::Grid editor; editor.ColumnSpacing(8);
         for (int index = 0; index < 4; ++index)
         {
@@ -235,7 +236,7 @@ struct StatusBarPagePresenter::Impl
         muxc::Grid::SetColumn(unit, 2); editor.Children().Append(unit);
         muxc::Grid::SetColumn(scaleReset, 3); editor.Children().Append(scaleReset);
         scaleRow.Initialize(editor);
-        for (auto row : {edgeRow.root, monitors.row.root, scaleRow.root}) layout.Children().Append(row);
+        for (auto row : {edgeRow.root, scaleRow.root}) layout.Children().Append(row);
         monitorOverrides = std::make_unique<BarMonitorOverridesEditor<StatusBarMonitorOverride, StatusBarMonitorLayout>>(
             localize, actions, [this](BarMonitorRole role, auto edit) {
                 Emit([role, edit = std::move(edit)](StatusBarSettings& settings) {

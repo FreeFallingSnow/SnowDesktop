@@ -2430,7 +2430,7 @@ struct DockPagePresenter::Impl
             }
         }
         const std::wstring title = L(
-            "settings.taskbar.defaultAppearance", L"Default appearance");
+            "settings.taskbar.defaultAppearance", L"Taskbar appearance");
         taskbarRuntimeStatus.Title(title);
         taskbarRuntimeStatus.Message(text);
         taskbarRuntimeStatus.Severity(severity);
@@ -2934,7 +2934,7 @@ struct DockPagePresenter::Impl
         SetCardText(taskbarCard,
             "settings.taskbar.behavior", L"Behavior");
         SetCardText(taskbarAppearanceCard,
-            centralizedAppearance ? "settings.nav.taskbar" : "settings.taskbar.defaultAppearance", L"Default appearance");
+            centralizedAppearance ? "settings.nav.taskbar" : "settings.taskbar.defaultAppearance", L"Taskbar appearance");
         SetCardText(taskbarRulesCard,
             "settings.taskbar.scenarioOverrides", L"Scenario overrides");
         SetCardText(taskbarSystemPanelCard,
@@ -3790,7 +3790,7 @@ mux::UIElement DockPagePresenter::TaskbarContent() const
     if (impl_)
     {
         impl_->centralizedAppearance = false;
-        impl_->SetCardText(impl_->taskbarAppearanceCard, "settings.taskbar.defaultAppearance", L"Default appearance");
+        impl_->SetCardText(impl_->taskbarAppearanceCard, "settings.taskbar.defaultAppearance", L"Taskbar appearance");
         uint32_t index = 0;
         if (!impl_->taskbarRoot.Children().IndexOf(impl_->taskbarAppearanceCard.root, index))
             impl_->taskbarRoot.Children().InsertAt(2, impl_->taskbarAppearanceCard.root);
