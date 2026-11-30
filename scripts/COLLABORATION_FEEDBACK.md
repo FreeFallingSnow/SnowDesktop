@@ -60,6 +60,7 @@
 | [CF-034](#cf-034-首次激活时宿主控制窗口不可用) | P2 | 构建通过后，运行中的宿主暂时无法通过控制窗口正常退出 | 已加限时等待和同 Run 补切指令 |
 | [CF-035](#cf-035-共同-run-的验收入口未提示按批次绑定) | P2 | 共同 Run 的参与者无法直接从 Run 入口绑定验收 | 已解析成员检查点或提示原批次 |
 | [CF-036](#cf-036-codex-跨对话等待返回通用错误) | P2 | 统筹对话无法通过 Codex 应用等待多个已登记对话 | 当前即时复测成功；原间歇错误根因未定 |
+| [CF-037](#cf-037-旧需求修订随续修继承后阻塞冻结) | P1 | 续修继承其他成员过期的需求修订，冻结错误缺少成员信息 | 原批次已恢复，诊断改进待处理 |
 
 ### 2026-11-21 处理与证据
 
@@ -525,6 +526,8 @@
 
 - **Dock 冻结提交交接续证（2026-11-27）** Task `dock-free-order-separators` 的批次 `8e8003920f5245248c9d280f853ce467` 修订 0、Run `a6bce9f75b604da495762e80ea85dbb7` 构建、激活和 5 项检查均通过。随后设置说明文件在批次 `eb20c4c8701f45f2acc70d5259dae31e` 被另一任务认领，原批次 `commit` 返回 `Checkpoint scope was handed off after ready; commit through the current owner.`。本任务补录认领未变的 Dock 模型并保存为 `cb78817c0`，沿用原验证。共享说明按当前归属收尾。后续可评估将冻结提交的交接保护限定到本次选择的路径。
 
+- **托盘冻结提交交接续证（2026-11-30）**：Task `multi-tray-panels` 的批次 `68e91bbf67e84181a47c67cd73ddd4c3` 修订 3、Run `665a9293f0c249f8a54cc70e1acedeaf` 已通过。另一个成员接手本反馈文件后，只选择托盘源码的 `commit -Files` 仍返回 `Checkpoint scope was handed off after ready; commit through the current owner.`。同 Task 在批次 `f03958387df54025bc2a4bc4f452c733` 重新认领未变的源码并提交 `bc873e546`，沿用原证据。交接保护仍基于整个检查点范围。
+
 - **Dock 层级修复续证（2026-11-20）**：Task `dock-reserve-stay-awake` 的 `watch wait --condition files` 票据 `68703a138607be8614812c5feae02916` 对 `src/app/shell/app_shell_menu.cpp` 返回 `eligible`，Git 仍显示前序 DSH 任务的未提交修改，批次 `c425238ece434a098799197476e18115`、Run `8defbaff90b44d84a3f2aafef62cc329` 当时仍在构建。沿原 Run 等待结果，用户授权接手后复用原验证回执提交 `eb4e3fa5`，再认领本次续修路径。文件票据仍需反映未提交的前序改动。
 
 - **Dock 渐隐裁剪续证（2026-11-19）** Task `wgc-shadow-layering` 的票据 `e26ac202cc4a260223ea486d6bb06177` 对 `src/core/dock.cpp` 和状态栏视图返回 `eligible`。Git 仍显示前序阴影任务的 Dock 改动未提交。按实际归属先修改状态栏，待 `9ff48b4f2` 保存前序改动后认领 Dock，在批次 `cf0af9d5f44b4dc6b28381a62a4aa308` 合并验证。文件观察仍需区分窗口可用和路径可安全认领。
@@ -626,3 +629,8 @@
 
 - **实测**：2026-11-19，Task `architecture-first-six-coordination`，批次 `ae006c2d60d146e0b697fc0ab11f5eca` 修订 0。六个 `create_thread` 均返回本地主机和对话 ID，协调器确认六个实现任务入批。用这些 ID 调用 `codex_app/wait_threads` 获取即时快照（0 ms）和有界等待（50,000 ms），两次均返回 `Mcp error: -32000: Codex app tool request failed`。同批单个 `read_thread` 和定向发送成功。
 - **影响与处理**：统筹用工作区交接记录、协调器状态和原批次前台等待继续，增加了读取步骤。问题涉及 Codex 原生对话等待。本轮沿用一个共同候选，未为定位该错误新增构建。后续应由该入口返回失败阶段，便于区分不支持多目标、连接和单个对话身份问题。根因待核实。
+
+### CF-037 旧需求修订随续修继承后阻塞冻结
+
+- **实测（2026-11-30）**：Task `multi-tray-panels` 首轮 Run `8386033695ca423fb42fac8c09f8f672` 编译失败后进入续修批次 `68e91bbf67e84181a47c67cd73ddd4c3`。编辑修订 2 的 `ready-and-wait` 通过成员检查，冻结返回 `Requirements changed after planning; reopen and update the declared plan before execution.`。`status -FullResult` 显示本任务计划和当前需求均为 1，继承成员 `dock-monitor-edge-animation` 的 `repair-carried` 计划为 0，当前需求为 1。
+- **处理与下一步**：错误缺少成员和修订信息，需额外查询才能识别责任方，交接记于 `df7e1478f89c4cf3acce288137e67e56`。责任成员重报修订 1 后，同一续修批次生成 Run `665a9293f0c249f8a54cc70e1acedeaf` 并通过。应在继承或冻结时列出受影响成员、计划和当前版本，保留原计划义务。
