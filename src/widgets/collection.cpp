@@ -651,10 +651,17 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
                 {
                     if (privacyActive)
                     {
-                        // Keep each privacy thumbnail inside its tile in the recorded scene.
+                        // Paint the glyph at thumbnail size in the recorded scene.
+                        const RECT iconRect = GetThumbnailIconRect(tile);
                         context->PushAxisAlignedClip(
                             snowdesktop::ToD2DRect(tile), D2D1_ANTIALIAS_MODE_ALIASED);
-                        DrawPrivacyPlaceholder(context, tile, item->name, false, false);
+                        app_->DrawIconWithShadows(context, iconRect, app_->GetItemLayoutScale(tile),
+                            IsPopupHosted() ? app_->iconShadows_.PopupStrength()
+                                            : app_->iconShadows_.WidgetStrength(),
+                            [&](auto* drawing) {
+                                app_->DrawPrivacyFaIcon(drawing, iconRect,
+                                    /*directory=*/false, /*useBitmap=*/false);
+                            });
                         context->PopAxisAlignedClip();
                     }
                     else

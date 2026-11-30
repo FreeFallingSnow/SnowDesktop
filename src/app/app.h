@@ -2902,7 +2902,8 @@ private:
     void DrawBeautifiedIconPlate(ID2D1RenderTarget* ctx, RECT rect,
         D2D1_COLOR_F fill, D2D1_COLOR_F border, float strokeWidth, std::uintptr_t ownerKey = 0,
         bool roundedRectangle = false, float opacity = 1.0f);
-    void DrawPrivacyFaIcon(ID2D1DeviceContext* ctx, RECT rect, bool directory);
+    void DrawPrivacyFaIcon(ID2D1DeviceContext* ctx, RECT rect, bool directory,
+        bool useBitmap = true);
     bool DrawDockControlBackground(ID2D1DeviceContext* ctx, RECT rect, int state,
         bool forceWhiteStyle = false, std::uintptr_t ownerKey = 0, HMONITOR dockMonitor = nullptr,
         bool titleGroup = false, float opacity = 1.0f);

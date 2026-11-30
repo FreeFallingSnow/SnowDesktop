@@ -571,12 +571,12 @@ void DesktopApp::DrawBeautifiedIconPlate(ID2D1RenderTarget* ctx, RECT rect,
 }
 
 void DesktopApp::DrawPrivacyFaIcon(
-    ID2D1DeviceContext* ctx, RECT rect, bool directory)
+    ID2D1DeviceContext* ctx, RECT rect, bool directory, bool useBitmap)
 {
     if (!ctx || IsRectEmptyRect(rect)) return;
     ComPtr<ID2D1Bitmap1>& cached = directory
         ? privacyFolderIconBitmap_ : privacyFileIconBitmap_;
-    if (!cached)
+    if (useBitmap && !cached)
     {
         constexpr int bitmapSize = kIconBitmapSize;
         BITMAPINFO bitmapInfo{};
@@ -642,7 +642,7 @@ void DesktopApp::DrawPrivacyFaIcon(
         ReleaseDC(nullptr, screenDc);
     }
 
-    if (cached)
+    if (useBitmap && cached)
     {
         // Upload already applies the selected style and its content inset.
         DrawIconBitmap(ctx, cached.Get(), rect, 1.0f, 0, false);
