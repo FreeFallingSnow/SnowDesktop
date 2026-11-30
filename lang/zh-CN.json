@@ -3025,5 +3025,6 @@
   "settings.dock.windowTitles.scope": "窗口标题显示范围",
   "settings.dock.windowTitles.all": "全部",
   "settings.dock.windowTitles.multiple": "仅多窗口",
-  "app.menu.paste_as_file": "粘贴为文件"
+  "app.menu.paste_as_file": "粘贴内容",
+  "app.menu.paste_as_file_hint": "将当前剪贴板中的图片存为 .png，文本存为 .txt。"
 }

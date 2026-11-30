@@ -3025,5 +3025,6 @@
   "settings.dock.windowTitles.scope": "Escopo dos títulos das janelas",
   "settings.dock.windowTitles.all": "Todas",
   "settings.dock.windowTitles.multiple": "Somente com várias janelas",
-  "app.menu.paste_as_file": "Colar como arquivo"
+  "app.menu.paste_as_file": "Colar conteúdo",
+  "app.menu.paste_as_file_hint": "Salva as imagens da área de transferência como .png e o texto como .txt."
 }
