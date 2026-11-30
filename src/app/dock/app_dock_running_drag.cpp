@@ -180,7 +180,10 @@ bool DesktopApp::BeginDockRunningDrag(POINT point)
             state->desktopFolderKey = folderKey;
             // Presentation-only delivery is allowed while holding the pointer.
             if (dockRunningDrag_ == state && dragSession_.IsActive())
+            {
                 UpdateDockRunningDrag(dragSession_.CurrentPoint());
+                PresentPointerInteractionFrame();
+            }
         }, hwnd_, kBackgroundShellReadyMessage);
     if (!submitted) MessageBeep(MB_ICONWARNING);
     return true;
@@ -206,6 +209,7 @@ void DesktopApp::UpdateDockRunningDrag(POINT point)
 {
     if (!dockRunningDrag_ || !dragSession_.IsActive()) return;
     auto& state = *dockRunningDrag_;
+    auto* previousDock = dynamic_cast<DockContainer*>(dragSession_.TargetContainer());
     dragSession_.UpdatePoint(point);
     state.target = {};
     DockContainer* dock = nullptr;
@@ -232,10 +236,20 @@ void DesktopApp::UpdateDockRunningDrag(POINT point)
             if (!desktopAtTarget && !shellTarget) state.target = {};
         }
     }
-    dragSession_.UpdateTarget(state.target.area == drag::Area::None ? nullptr : dock,
+    DockContainer* targetDock = state.target.area == drag::Area::None ? nullptr : dock;
+    dragSession_.UpdateTarget(targetDock,
         nullptr, state.target.area == drag::Area::None ? HitRegion::None : HitRegion::Empty);
     ShowDragHintWindow(point, GetDockRunningDragHint());
-    InvalidateFloatingDockWindow(true);
+    // Queue the affected hosts; the pointer presenter moves the ghost before
+    // synchronously drawing Dock feedback.
+    if (previousDock && previousDock != targetDock)
+    {
+        if (auto* host = FindPersistentDockHost(previousDock)) InvalidateFloatingDockWindow(*host);
+    }
+    if (targetDock)
+    {
+        if (auto* host = FindPersistentDockHost(targetDock)) InvalidateFloatingDockWindow(*host);
+    }
 }
 
 std::wstring DesktopApp::GetDockRunningDragHint() const
