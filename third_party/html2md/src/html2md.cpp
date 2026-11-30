@@ -824,7 +824,7 @@ void Converter::TagBreak::OnHasLeftOpeningTag(Converter *c) {
     c->appendToMd("  \n");
 }
 
-void Converter::TagBreak::OnHasLeftClosingTag(Converter *c) {}
+void Converter::TagBreak::OnHasLeftClosingTag(Converter *) {}
 
 void Converter::TagDiv::OnHasLeftOpeningTag(Converter *c) {
   if (c->prev_ch_in_md_ != '\n')
@@ -834,7 +834,7 @@ void Converter::TagDiv::OnHasLeftOpeningTag(Converter *c) {
     c->appendToMd('\n');
 }
 
-void Converter::TagDiv::OnHasLeftClosingTag(Converter *c) {}
+void Converter::TagDiv::OnHasLeftClosingTag(Converter *) {}
 
 void Converter::TagHeader1::OnHasLeftOpeningTag(Converter *c) {
   c->appendToMd("\n# ");
@@ -914,7 +914,7 @@ void Converter::TagListItem::OnHasLeftClosingTag(Converter *c) {
     c->appendToMd('\n');
 }
 
-void Converter::TagOption::OnHasLeftOpeningTag(Converter *c) {}
+void Converter::TagOption::OnHasLeftOpeningTag(Converter *) {}
 
 void Converter::TagOption::OnHasLeftClosingTag(Converter *c) {
   if (c->md_.length() > 0)
@@ -1024,11 +1024,11 @@ void Converter::TagCode::OnHasLeftClosingTag(Converter *c) {
   c->appendToMd('`');
 }
 
-void Converter::TagSpan::OnHasLeftOpeningTag(Converter *c) {}
+void Converter::TagSpan::OnHasLeftOpeningTag(Converter *) {}
 
-void Converter::TagSpan::OnHasLeftClosingTag(Converter *c) {}
+void Converter::TagSpan::OnHasLeftClosingTag(Converter *) {}
 
-void Converter::TagTitle::OnHasLeftOpeningTag(Converter *c) {}
+void Converter::TagTitle::OnHasLeftOpeningTag(Converter *) {}
 
 void Converter::TagTitle::OnHasLeftClosingTag(Converter *c) {
   c->TurnLineIntoHeader1();
@@ -1086,7 +1086,7 @@ void Converter::TagSeperator::OnHasLeftOpeningTag(Converter *c) {
   c->appendToMd("\n---\n"); // NOTE: We can make this an option
 }
 
-void Converter::TagSeperator::OnHasLeftClosingTag(Converter *c) {}
+void Converter::TagSeperator::OnHasLeftClosingTag(Converter *) {}
 
 void Converter::TagTable::OnHasLeftOpeningTag(Converter *c) {
   c->is_in_table_ = true;
@@ -1107,7 +1107,7 @@ void Converter::TagTable::OnHasLeftClosingTag(Converter *c) {
   c->appendToMd(table);
 }
 
-void Converter::TagTableRow::OnHasLeftOpeningTag(Converter *c) {
+void Converter::TagTableRow::OnHasLeftOpeningTag(Converter *) {
   // Don't add newline here - it creates empty rows
   // The newline is added by the closing tag of the previous row
 }

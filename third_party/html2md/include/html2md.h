@@ -407,7 +407,7 @@ private:
 
   std::string html_;
 
-  uint16_t offset_lt_ = 0;
+  size_t offset_lt_ = 0;
   std::string current_tag_;
   std::string prev_tag_;
 
@@ -434,8 +434,8 @@ private:
 
   // tags that are not printed (nav, script, noscript, ...)
   struct TagIgnored : Tag {
-    void OnHasLeftOpeningTag(Converter *c) override {};
-    void OnHasLeftClosingTag(Converter *c) override {};
+    void OnHasLeftOpeningTag(Converter *) override {}
+    void OnHasLeftClosingTag(Converter *) override {}
   };
 
   struct TagAnchor : Tag {

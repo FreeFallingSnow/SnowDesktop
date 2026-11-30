@@ -31,9 +31,9 @@ Converts clipboard HTML into structural Markdown markup.
 
 The host statically links the converter. The repository retains the sources and upstream license, and release packages include `licenses/html2md-LICENSE.txt`.
 
-项目版修正了 UTF-8 字节分类、整数容量计算和转换器实例间的解析状态共享。
+项目版修正了 UTF-8 字节分类、整数偏移和容量计算，以及转换器实例间的解析状态共享。
 
-This integration corrects UTF-8 byte classification and integer capacity arithmetic, and keeps parser state local to each converter.
+This integration corrects UTF-8 byte classification and integer offsets and capacity arithmetic, and keeps parser state local to each converter.
 
 <a id="libical"></a>
 
