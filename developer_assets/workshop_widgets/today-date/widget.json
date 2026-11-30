@@ -10,7 +10,7 @@
   "license": "GPL-3.0-only",
   "name": "Today’s Date",
   "nameKey": "lua_widget.today_date.name",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Show the local date and weekday, with a ring marking the progress of the month.",
   "descriptionKey": "lua_widget.today_date.description",
   "locales": {
@@ -296,5 +296,10 @@
     "widget.outline.condition"
   ],
   "permissions": [],
-  "preview": "workshop-preview.png"
+  "preview": "workshop-preview.png",
+  "previewGallery": [
+    "previews/zh-CN.png",
+    "previews/en-shape-circle.png",
+    "previews/en-size-wide.png"
+  ]
 }
