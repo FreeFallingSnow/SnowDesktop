@@ -50,13 +50,13 @@ void DesktopApp::DrawStaticBackground(
     };
 
     const bool suppressDesktopWidgetTargets = SuppressDesktopWidgetDragTargets();
-    const bool popupOccludesPointer = IsPointOccludedByOpenPopup(lastMousePoint_) ||
-        IsPointOccludedByLuaWidgetPanel(lastMousePoint_);
     const POINT interactionMousePoint = lastMousePoint_;
-    if (suppressDesktopWidgetTargets)
-        lastMousePoint_ = { LONG_MIN, LONG_MIN };
+    const bool collectionOccludesPointer = IsPointOccludedByOpenPopup(interactionMousePoint);
+    const bool luaPanelOccludesPointer = IsPointOccludedByLuaWidgetPanel(interactionMousePoint);
+    const bool maskDesktopPointer = suppressDesktopWidgetTargets ||
+        collectionOccludesPointer || luaPanelOccludesPointer;
     // 弹窗内的指针位置留给弹窗绘制悬停反馈，桌面底层视为指针已移出。
-    if (popupOccludesPointer)
+    if (maskDesktopPointer)
         lastMousePoint_ = { LONG_MIN, LONG_MIN };
 
     // Desktop icons
@@ -173,6 +173,10 @@ void DesktopApp::DrawStaticBackground(
         const RECT hoverFrame = rollAnimating && fadeOnHover
             ? GetExpandedWidgetFrameRect(widgetData)
             : GetDesktopWidgetHoverFrameRect(widgetData, widgetFrame);
+        const bool pointerInHoverFrame = !suppressDesktopWidgetTargets && !luaPanelOccludesPointer &&
+            (!collectionOccludesPointer || GetInlineFolderPreviewData(widgetData)) &&
+            (snowdesktop::touch_input::CanHover() || snowdesktop::private_pointer::Active()) &&
+            PtInRect(&hoverFrame, interactionMousePoint) != FALSE;
         const bool interactionVisible =
             snowdesktop::widget_visibility_rules::ShouldRenderWidget(
                 widgetData.showOnHoverOnly,
@@ -182,8 +186,7 @@ void DesktopApp::DrawStaticBackground(
                 widgetData.selected,
                 HasSelectedFilesInWidget(widgetIndex),
                 interactionRetained,
-                (snowdesktop::touch_input::CanHover() || snowdesktop::private_pointer::Active()) &&
-                    PtInRect(&hoverFrame, lastMousePoint_) != FALSE);
+                pointerInHoverFrame);
         const bool surfaceAvailable =
             !desktopPassthroughActive_ &&
             snowdesktop::widget_visibility_rules::IsDesktopSurfaceVisible(
@@ -261,7 +264,7 @@ void DesktopApp::DrawStaticBackground(
         }
     }
 
-    if (suppressDesktopWidgetTargets || popupOccludesPointer)
+    if (maskDesktopPointer)
         lastMousePoint_ = interactionMousePoint;
 }
 

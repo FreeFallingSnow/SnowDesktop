@@ -2030,12 +2030,12 @@ void DesktopApp::OnMouseMoveAt(
                     continue;
                 const RECT frame = GetDesktopWidgetHoverFrameRect(
                     w, GetStandaloneWidgetFrameRect(w));
-                const bool pointerWasInside =
-                    PtInRect(&frame, oldMouse) != FALSE &&
-                    !IsPointOccludedByOpenPopup(oldMouse) && !IsPointOccludedByLuaWidgetPanel(oldMouse);
-                const bool pointerIsInside =
-                    PtInRect(&frame, current) != FALSE &&
-                    !IsPointOccludedByOpenPopup(current) && !IsPointOccludedByLuaWidgetPanel(current);
+                const bool ownsInlinePreview = GetInlineFolderPreviewData(w) != nullptr;
+                const auto pointerInFrame = [&](POINT point) {
+                    return PtInRect(&frame, point) != FALSE &&
+                        !IsPointOccludedByLuaWidgetPanel(point) &&
+                        (ownsInlinePreview || !IsPointOccludedByOpenPopup(point));
+                };
                 const bool interactionRetained =
                     popupWidgetIndex_ == widgetIndex ||
                     RetainsInlineFolderPreview(w) ||
@@ -2059,8 +2059,8 @@ void DesktopApp::OnMouseMoveAt(
                             interactionRetained,
                             pointerInside);
                 };
-                if (shouldRender(pointerWasInside) ==
-                    shouldRender(pointerIsInside))
+                if (shouldRender(pointerInFrame(oldMouse)) ==
+                    shouldRender(pointerInFrame(current)))
                     continue;
                 hoverOnlyVisibilityChanged = true;
                 break;
