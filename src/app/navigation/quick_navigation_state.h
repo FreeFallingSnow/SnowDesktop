@@ -108,6 +108,7 @@ struct State
     bool animationCompositorDriven = false;
     QuickNavigationInvocationSource invocationSource =
         QuickNavigationInvocationSource::Pointer;
+    bool dismissFloatingDocksOnClose = false;
     std::function<void()> postCloseAction;
     std::function<void()> keyboardFocusReturn;
     RECT renameItemRect{};

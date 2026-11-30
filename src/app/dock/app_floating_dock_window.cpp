@@ -1439,6 +1439,18 @@ bool DesktopApp::ApplyFloatingDockWindowRegion(PersistentDockHost& host)
         if (excluded) DeleteObject(excluded);
         if (!clipped) { DeleteObject(region); return false; }
     }
+    MONITORINFO monitor{sizeof(monitor)};
+    if (GetMonitorInfoW(host.monitor, &monitor))
+    {
+        // The animation moves inside the stable HWND. Its viewport stays at
+        // the physical screen edge even when another monitor touches it.
+        OffsetRect(&monitor.rcMonitor, -virtualLeft_ - host.sourceRect.left,
+            -virtualTop_ - host.sourceRect.top);
+        HRGN viewport = CreateRectRgnIndirect(&monitor.rcMonitor);
+        const bool clipped = viewport && CombineRgn(region, region, viewport, RGN_AND) != ERROR;
+        if (viewport) DeleteObject(viewport);
+        if (!clipped) { DeleteObject(region); return false; }
+    }
     if (!SetWindowRgn(host.hwnd, region, FALSE))
     {
         DeleteObject(region);

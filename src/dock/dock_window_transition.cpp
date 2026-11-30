@@ -64,6 +64,26 @@ snowdesktop::dock_genie::Rect DeformationRect(RECT rect) noexcept
             static_cast<double>(rect.bottom)};
 }
 
+snowdesktop::dock_genie::Rect GenieDockTarget(RECT anchor, snowdesktop::dock_genie::Edge edge) noexcept
+{
+    auto target = DeformationRect(anchor);
+    // Keep the mouth centered in the icon along the direction of travel.
+    // A one-pixel span keeps the strip transforms valid at full collapse.
+    if (snowdesktop::dock_genie::Vertical(edge))
+    {
+        const double center = (target.top + target.bottom) * 0.5;
+        target.top = center - 0.5;
+        target.bottom = center + 0.5;
+    }
+    else
+    {
+        const double center = (target.left + target.right) * 0.5;
+        target.left = center - 0.5;
+        target.right = center + 0.5;
+    }
+    return target;
+}
+
 struct GenieSourceBand
 {
     D2D1_RECT_F clip;
@@ -1817,11 +1837,8 @@ bool DockWindowTransition::ApplyGenieFrame(double collapsed, BYTE opacity)
     if (genieStrips_.size() != snowdesktop::dock_genie::StripCount ||
         !compositionDevice_ || !compositionEffect_)
         return false;
-    const auto rect = [](const RECT& value) {
-        return snowdesktop::dock_genie::Rect{
-            static_cast<double>(value.left), static_cast<double>(value.top),
-            static_cast<double>(value.right), static_cast<double>(value.bottom)};
-    };
+    const auto window = DeformationRect(windowRect_);
+    const auto target = GenieDockTarget(dockRect_, genieEdge_);
     HRESULT hr = S_OK;
     const bool geometryChanged = !hasLastFrame_ || lastGenieCollapse_ != collapsed;
     const bool opacityChanged = !hasLastFrame_ || lastFrameOpacity_ != opacity;
@@ -1831,7 +1848,7 @@ bool DockWindowTransition::ApplyGenieFrame(double collapsed, BYTE opacity)
         const RECT crop = ResolveGenieSourceBand(compositionImageSize_, genieEdge_, i).crop;
         const auto transform = snowdesktop::dock_genie::SourceLocalMatrix(
             snowdesktop::dock_genie::StripProjectiveMatrix(
-            rect(windowRect_), rect(dockRect_), genieEdge_, collapsed,
+            window, target, genieEdge_, collapsed,
             compositionImageSize_.cx, compositionImageSize_.cy,
             static_cast<double>(i) / static_cast<double>(genieStrips_.size()),
             static_cast<double>(i + 1) / static_cast<double>(genieStrips_.size()),
@@ -1855,10 +1872,8 @@ bool DockWindowTransition::StartGenieTimeline()
     snowdesktop::performance::Scope performanceScope("dock.transition", "genie.timeline.prepare");
     namespace genie = snowdesktop::dock_genie;
     if (genieStrips_.size() != genie::StripCount) return false;
-    const genie::Rect window{static_cast<double>(windowRect_.left), static_cast<double>(windowRect_.top),
-        static_cast<double>(windowRect_.right), static_cast<double>(windowRect_.bottom)};
-    const genie::Rect dock{static_cast<double>(dockRect_.left), static_cast<double>(dockRect_.top),
-        static_cast<double>(dockRect_.right), static_cast<double>(dockRect_.bottom)};
+    const auto window = DeformationRect(windowRect_);
+    const auto target = GenieDockTarget(dockRect_, genieEdge_);
     const bool vertical = genie::Vertical(genieEdge_);
     const std::array<std::array<int, 2>, 7> elements{{{0, 0},
         vertical ? std::array<int, 2>{1, 0} : std::array<int, 2>{0, 1}, {1, 1},
@@ -1879,7 +1894,7 @@ bool DockWindowTransition::StartGenieTimeline()
         const RECT crop = ResolveGenieSourceBand(compositionImageSize_, genieEdge_, strip).crop;
         std::array<genie::TimelineSample, genie::TimelineSteps + 1> samples{};
         for (std::size_t step = 0; step < samples.size(); ++step)
-            samples[step] = genie::SampleTimeline(window, dock, genieEdge_, collapseFrom_, collapseTo_,
+            samples[step] = genie::SampleTimeline(window, target, genieEdge_, collapseFrom_, collapseTo_,
                 static_cast<double>(step) / genie::TimelineSteps, compositionImageSize_.cx,
                 compositionImageSize_.cy, begin, end, imageHostRect_.left, imageHostRect_.top,
                 crop.left, crop.top);

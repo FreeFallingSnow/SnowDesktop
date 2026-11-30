@@ -72,6 +72,13 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     const bool preserveExistingFrame =
         host.frameReady && host.dcompSurface &&
         host.dcompVisual;
+    MONITORINFO monitor{sizeof(monitor)};
+    if (host.backdrop.IsAvailable() && GetMonitorInfoW(host.monitor, &monitor) &&
+        !host.backdrop.SetPopupWindowPadding({}, monitor.rcMonitor))
+    {
+        RecoverFloatingDockCompositionFailure(host, L"Backdrop display clip", E_FAIL, preserveExistingFrame);
+        return false;
+    }
     const bool stagedBackdrop = host.backdrop.BeginStagedFrame();
     struct BackdropCandidateScope
     {

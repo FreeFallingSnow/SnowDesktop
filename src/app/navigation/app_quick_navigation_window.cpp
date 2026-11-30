@@ -106,6 +106,7 @@ void DesktopApp::DestroyQuickNavigationWindow()
     if (quickNavigation_->idleReleaseToken)
         uiAnimationScheduler_.Cancel(std::exchange(quickNavigation_->idleReleaseToken, 0));
     quickNavigation_->externalDialogActive = false;
+    quickNavigation_->dismissFloatingDocksOnClose = false;
     if (quickNavigation_->hwnd) RemovePropW(quickNavigation_->hwnd, kQuickNavigationOutsidePress);
     CancelQuickNavigationTabHover();
     quickNavigation_->hasLastEditAnimationFrame = false;
@@ -1269,6 +1270,7 @@ void DesktopApp::OpenQuickNavigation(
         quickNavigation_->hwnd && IsWindow(quickNavigation_->hwnd);
     StopQuickNavigationAnimationTimeline();
     quickNavigation_->postCloseAction = {};
+    quickNavigation_->dismissFloatingDocksOnClose = false;
     quickNavigation_->hasLastEditAnimationFrame = false;
     quickNavigation_->invocationSource = source;
     quickNavigationDockHost_ =
@@ -1699,6 +1701,7 @@ void DesktopApp::ApplyQuickNavigationAnimationFrame()
 void DesktopApp::FinalizeCloseQuickNavigation()
 {
     quickNavigation_->keyboardFocusReturn = {};
+    const bool dismissFloatingDocks = std::exchange(quickNavigation_->dismissFloatingDocksOnClose, false);
     std::function<void()> postCloseAction =
         std::move(quickNavigation_->postCloseAction);
     quickNavigation_->postCloseAction = {};
@@ -1754,6 +1757,8 @@ void DesktopApp::FinalizeCloseQuickNavigation()
         ApplyFloatingDockLayerPolicy();
     else
         DestroyQuickNavigationWindow();
+    if (dismissFloatingDocks)
+        CloseAllFloatingDocks(FloatingDockCloseFocusPolicy::PreserveCurrent);
     if (postCloseAction)
         postCloseAction();
 }
