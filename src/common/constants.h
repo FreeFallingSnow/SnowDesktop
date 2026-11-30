@@ -103,6 +103,7 @@ constexpr UINT kContextRenameCommand = 41002;
 constexpr UINT kContextCutCommand = 41003;
 constexpr UINT kContextCopyCommand = 41004;
 constexpr UINT kContextPasteCommand = 41005;
+constexpr UINT kContextPasteAsFileCommand = 41075;
 constexpr UINT kContextDeleteCommand = 41006;
 constexpr UINT kContextRefreshCommand = 41007;
 constexpr UINT kContextSortByNameCommand = 41008;

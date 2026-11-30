@@ -1655,12 +1655,15 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     PrepareMenuIconsForPoint(screenPoint);
 
     HMENU menu = CreatePopupMenu();
+    bool canPasteContentAsFile = false;
     AppendMenuW(menu,
-        HasPasteableFileClipboardData()
+        HasPasteableFileClipboardData(&canPasteContentAsFile)
             ? MF_STRING : MF_STRING | MF_GRAYED,
         kContextPasteCommand, _LW("app.menu.paste"));
     AppendMenuW(menu, MF_STRING, kContextRefreshCommand, _LW("app.menu.refresh"));
     AppendFileHistoryMenu(menu);
+    AppendMenuW(menu, canPasteContentAsFile ? MF_STRING : MF_STRING | MF_GRAYED,
+        kContextPasteAsFileCommand, _LW("app.menu.paste_as_file"));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kContextMoreCommand, _LW("app.menu.more_options"));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1990,6 +1993,9 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         MenuIconFont::BuiltinFluentFromLegacy, BuiltinIcon::Paste);
     SetMenuItemQuickAction(menu, kContextPasteCommand);
     SetMenuItemQuickAction(menu, kContextRefreshCommand);
+    SetMenuItemIcon(menu, kContextPasteAsFileCommand,
+        snowdesktop::menu_fluent_glyphs::kPasteAsFile, MenuIconFont::FluentRegular);
+    SetMenuItemQuickAction(menu, kContextPasteAsFileCommand);
     SetMenuItemIcon(menu, kContextMoreCommand,
         snowdesktop::menu_fluent_glyphs::kMoreOptions,
         MenuIconFont::FluentRegular);
@@ -2356,6 +2362,9 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
             break;
         case kContextPasteCommand:
             PasteClipboardToDesktop();
+            break;
+        case kContextPasteAsFileCommand:
+            PasteClipboardContentAsFile(newItemTarget.cell);
             break;
         case kContextMoreCommand:
             needsDesktopFocus = false;

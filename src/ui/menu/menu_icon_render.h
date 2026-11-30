@@ -42,7 +42,7 @@ struct Metrics
     int submenuArrowFontHeight = 16;
     int quickActionHeight = 52;
     int quickActionMinimumWidth = 46;
-    int quickActionMaximumWidth = 64;
+    int quickActionUniformWidthLimit = 64;
     int quickActionIconHeight = 20;
     int quickActionLabelGap = 1;
     int textFontHeight = 13;

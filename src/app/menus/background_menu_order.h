@@ -61,6 +61,7 @@ inline Position Resolve(const modern_menu::Item& item)
     case kContextWidgetOpen: return {Group::Actions, 10};
     case kContextNewMenu: return {Group::Actions, 20};
     case kContextPasteCommand: return {Group::Actions, 30};
+    case kContextPasteAsFileCommand: return {Group::Actions, 35};
     case kContextWidgetManualCollect: return {Group::Actions, 40};
     case kContextRefreshCommand: return {Group::Actions, 60};
     case kContextWidgetToggleSingleCellMode: return {Group::Content, 0};
@@ -117,6 +118,7 @@ inline int QuickOrder(UINT command)
     case kContextWidgetEdit: return 20;
     case kContextWidgetRename: return 30;
     case kContextWidgetDelete: return 40;
+    case kContextPasteAsFileCommand: return 60;
     default: return 50;
     }
 }

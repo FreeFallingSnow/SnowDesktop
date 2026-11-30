@@ -1690,8 +1690,9 @@ private:
         const std::wstring& targetFolderPath, bool pasteToDesktop = false);
     /** @brief 将剪贴板文件粘贴到桌面目录。 */
     bool PasteClipboardToDesktop();
-    /** @brief 判断剪贴板当前是否包含可粘贴的文件数据。 */
-    bool HasPasteableFileClipboardData() const;
+    void PasteClipboardContentAsFile(GridCell anchor);
+    /** @brief 查询普通文件粘贴，以及可选的内容另存为文件。 */
+    bool HasPasteableFileClipboardData(bool* canPasteContentAsFile = nullptr) const;
     /** @brief 根据方向键在桌面网格上进行 2D 空间导航。 @param arrowKey 方向键的虚拟键码 */
     void NavigateDesktopGrid(WPARAM arrowKey);
     bool ClearDesktopSurfaceKeyboardFocus();

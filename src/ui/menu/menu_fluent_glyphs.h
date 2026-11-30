@@ -25,6 +25,7 @@ inline constexpr wchar_t kIconPersonalization[] = L"\uE5B2"; // edit_28_regular
 inline constexpr wchar_t kIconBorder[] = L"\uE1AA"; // square_20_regular
 inline constexpr wchar_t kChevronRight[] = L"\uF2AF"; // chevron_right_16_regular
 inline constexpr wchar_t kCopy[] = L"\uF32B";       // copy_20
+inline constexpr wchar_t kPasteAsFile[] = L"\uE345"; // clipboard_arrow_right_20_regular
 inline constexpr wchar_t kSelectAll[] = L"\uEA86";  // select_all_on_20
 inline constexpr wchar_t kShield[] = L"\uF6BE";     // shield_20
 inline constexpr wchar_t kInfo[] = L"\uF4A3";       // info_20

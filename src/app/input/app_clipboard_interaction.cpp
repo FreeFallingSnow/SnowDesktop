@@ -5,7 +5,9 @@
 #include "diagnostics/crashlog.h"
 #include "desktop/desktop_source.h"
 #include "widgets/widget_folder_search.h"
+#include "drag_drop/drop_image_data.h"
 #include "drag_drop/external_drop_content.h"
+#include "drag_drop/external_drop_resources.h"
 #include "drag_drop/clipboard_file_operation.h"
 #include "drag_drop/pending_drop_completion.h"
 
@@ -13,16 +15,25 @@
 #include <chrono>
 #include <cwchar>
 
-// Folder-entry clipboard, delete and paste operations.
+// Desktop and folder-entry clipboard, delete and paste operations.
 
-bool DesktopApp::HasPasteableFileClipboardData() const
+bool DesktopApp::HasPasteableFileClipboardData(bool* canPasteContentAsFile) const
 {
+    if (canPasteContentAsFile)
+        *canPasteContentAsFile = false;
     ComPtr<IDataObject> clipboard;
     if (FAILED(OleGetClipboard(&clipboard)) || !clipboard)
         return false;
-    return snowdesktop::external_drop_content::ProbeClipboardFileSource(
+    const bool hasFiles = snowdesktop::external_drop_content::ProbeClipboardFileSource(
         clipboard.Get()) !=
         snowdesktop::external_drop_content::ClipboardFileSource::None;
+    if (canPasteContentAsFile && !hasFiles)
+    {
+        FORMATETC text{CF_UNICODETEXT, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+        *canPasteContentAsFile = snowdesktop::drop_image_data::OffersImageData(clipboard.Get()) ||
+            clipboard->QueryGetData(&text) == S_OK;
+    }
+    return hasFiles;
 }
 
 bool DesktopApp::SuppressDesktopWidgetDragTargets() const
@@ -614,6 +625,45 @@ bool DesktopApp::PasteClipboardToDesktop()
         RequestShellRefresh();
     }
     return true;
+}
+
+void DesktopApp::PasteClipboardContentAsFile(GridCell anchor)
+{
+    namespace content = snowdesktop::external_drop_content;
+    const auto result = std::make_shared<snowdesktop::ShellFileOperationResult>();
+    const auto staged = content::MakeContent(result);
+    staged->owned = true;
+    {
+        snowdesktop::UiAnimationScheduler::MessagePumpScope pump(
+            uiAnimationScheduler_, [this] {
+                FlushPendingCompositionCommit();
+                FlushPendingQuickNavigationCompositionCommit();
+            });
+        ComPtr<IDataObject> clipboard;
+        if (SUCCEEDED(OleGetClipboard(&clipboard)) && clipboard &&
+            content::ProbeClipboardFileSource(clipboard.Get()) == content::ClipboardFileSource::None)
+        {
+            if (snowdesktop::drop_image_data::OffersImageData(clipboard.Get()))
+                staged->paths = TryExtractImageFromDataObject(clipboard.Get(), true);
+            if (staged->paths.empty())
+                staged->paths = TryExtractTextFromDataObject(
+                    ReadDropReferenceSnapshot(clipboard.Get(), /*literalText=*/true));
+        }
+    }
+
+    if (staged->paths.empty())
+    {
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+
+    ExternalSlotDestination destination;
+    destination.preview.targetKind = DropTargetKind::Desktop;
+    destination.preview.anchorCell = std::move(anchor);
+    destination.preview.action = DropAction::Copy;
+    // Keep the staged file until the asynchronous desktop copy completes.
+    CommitExternalSlotPaths(destination, staged->paths, staged->owned, true,
+        [staged](bool) {}, false, result);
 }
 
 /**

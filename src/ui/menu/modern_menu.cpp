@@ -150,7 +150,6 @@ struct Popup
     std::vector<int> navigationOrder;
     RECT quickSeparatorRect{};
     int quickActionRight = 0;
-    int quickActionCellWidth = 0;
     std::wstring initialInputText;
 };
 
@@ -1344,35 +1343,38 @@ private:
             }
             width = std::max(width, groupWidth);
         }
+        std::vector<int> quickWidths(quickIndices.size(), metrics_.quickActionMinimumWidth);
         if (!quickIndices.empty())
         {
-            int quickCellWidth = metrics_.quickActionMinimumWidth;
+            int uniformWidth = metrics_.quickActionMinimumWidth;
             if (screenDc)
             {
                 HGDIOBJ oldFont = SelectObject(screenDc, quickTextFont_);
-                for (int index : quickIndices)
+                for (size_t column = 0; column < quickIndices.size(); ++column)
                 {
                     std::wstring_view label =
-                        (*popup.items)[index].label;
+                        (*popup.items)[quickIndices[column]].label;
                     const size_t tab = label.find(L'\t');
                     label = label.substr(0, tab);
                     SIZE labelSize{};
                     GetTextExtentPoint32W(screenDc, label.data(),
                         static_cast<int>(label.size()), &labelSize);
-                    quickCellWidth = std::max(quickCellWidth,
-                        static_cast<int>(labelSize.cx) +
-                            metrics_.outerInset * 4);
+                    quickWidths[column] = static_cast<int>(labelSize.cx) +
+                        metrics_.outerInset * 4;
+                    uniformWidth = std::max(uniformWidth, quickWidths[column]);
                 }
                 if (oldFont)
                     SelectObject(screenDc, oldFont);
             }
-            quickCellWidth = std::min(quickCellWidth,
-                metrics_.quickActionMaximumWidth);
-            width = std::max(width,
-                quickCellWidth *
-                    static_cast<int>(quickIndices.size()) +
-                    metrics_.outerInset * 2);
-            popup.quickActionCellWidth = quickCellWidth;
+            // Keep ordinary buttons uniform and let long labels widen their own cells.
+            uniformWidth = std::min(uniformWidth, metrics_.quickActionUniformWidthLimit);
+            int actionWidth = 0;
+            for (int& cellWidth : quickWidths)
+            {
+                cellWidth = std::max(cellWidth, uniformWidth);
+                actionWidth += cellWidth;
+            }
+            width = std::max(width, actionWidth + metrics_.outerInset * 2);
         }
         if (preserveWidth)
             width = popup.panelWidth;
@@ -1385,29 +1387,23 @@ private:
         popup.horizontalScrollRect = {};
         popup.horizontalScrollContentWidth = 0;
         popup.quickActionRight = 0;
-        if (quickIndices.empty())
-            popup.quickActionCellWidth = 0;
         popup.scrollBand = 0;
         popup.scrollTopBand = popup.scrollBottomBand = 0;
         int contentTop = shadowSize_ + panelPadding_;
         if (!quickIndices.empty())
         {
-            const int actionLeft = shadowSize_ + metrics_.outerInset;
-            const int actionWidth = popup.quickActionCellWidth *
-                static_cast<int>(quickIndices.size());
-            popup.quickActionRight = actionLeft + actionWidth;
-            const int count = static_cast<int>(quickIndices.size());
-            for (int column = 0; column < count; ++column)
+            int left = shadowSize_ + metrics_.outerInset;
+            for (size_t column = 0; column < quickIndices.size(); ++column)
             {
-                const int left = actionLeft +
-                    popup.quickActionCellWidth * column;
-                const int right = left + popup.quickActionCellWidth;
+                const int right = left + quickWidths[column];
                 popup.itemRects[quickIndices[column]] = {
                     left, contentTop, right,
                     contentTop + metrics_.quickActionHeight,
                 };
                 popup.navigationOrder.push_back(quickIndices[column]);
+                left = right;
             }
+            popup.quickActionRight = left;
             contentTop += metrics_.quickActionHeight;
             if (!regularIndices.empty())
             {
