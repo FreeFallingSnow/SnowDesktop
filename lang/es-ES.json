@@ -3037,5 +3037,8 @@
   "statusBar.trayPanelAdd": "Suelta aquí para crear un panel de la bandeja",
   "statusBar.trayPanelTiled": "Mosaico",
   "statusBar.trayPanelHorizontal": "Desplazamiento horizontal",
-  "statusBar.trayPanelDelete": "Eliminar panel"
+  "statusBar.trayPanelDelete": "Eliminar panel",
+  "settings.bars.monitorScope.first": "Primera pantalla",
+  "settings.bars.monitorScope.last": "Última pantalla",
+  "settings.bars.monitorScope.other": "Resto de pantallas"
 }

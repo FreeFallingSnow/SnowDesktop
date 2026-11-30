@@ -3037,5 +3037,8 @@
   "statusBar.trayPanelAdd": "Déposer ici pour créer un panneau de la zone de notification",
   "statusBar.trayPanelTiled": "Mosaïque",
   "statusBar.trayPanelHorizontal": "Défilement horizontal",
-  "statusBar.trayPanelDelete": "Supprimer le panneau"
+  "statusBar.trayPanelDelete": "Supprimer le panneau",
+  "settings.bars.monitorScope.first": "Premier écran",
+  "settings.bars.monitorScope.last": "Dernier écran",
+  "settings.bars.monitorScope.other": "Autres écrans"
 }

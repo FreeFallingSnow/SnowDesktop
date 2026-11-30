@@ -3037,5 +3037,8 @@
   "statusBar.trayPanelAdd": "여기에 놓아 트레이 패널 만들기",
   "statusBar.trayPanelTiled": "타일 보기",
   "statusBar.trayPanelHorizontal": "가로 스크롤",
-  "statusBar.trayPanelDelete": "패널 삭제"
+  "statusBar.trayPanelDelete": "패널 삭제",
+  "settings.bars.monitorScope.first": "첫 번째 화면",
+  "settings.bars.monitorScope.last": "마지막 화면",
+  "settings.bars.monitorScope.other": "나머지 화면"
 }

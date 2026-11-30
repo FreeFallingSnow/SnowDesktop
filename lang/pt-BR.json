@@ -3037,5 +3037,8 @@
   "statusBar.trayPanelAdd": "Solte aqui para criar um painel da bandeja",
   "statusBar.trayPanelTiled": "Em mosaico",
   "statusBar.trayPanelHorizontal": "Rolagem horizontal",
-  "statusBar.trayPanelDelete": "Excluir painel"
+  "statusBar.trayPanelDelete": "Excluir painel",
+  "settings.bars.monitorScope.first": "Primeira tela",
+  "settings.bars.monitorScope.last": "Última tela",
+  "settings.bars.monitorScope.other": "Demais telas"
 }

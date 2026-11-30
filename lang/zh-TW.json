@@ -3037,5 +3037,8 @@
   "statusBar.trayPanelAdd": "拖曳到此處建立系統匣面板",
   "statusBar.trayPanelTiled": "平鋪",
   "statusBar.trayPanelHorizontal": "水平捲動",
-  "statusBar.trayPanelDelete": "刪除面板"
+  "statusBar.trayPanelDelete": "刪除面板",
+  "settings.bars.monitorScope.first": "首螢幕",
+  "settings.bars.monitorScope.last": "末螢幕",
+  "settings.bars.monitorScope.other": "其他螢幕"
 }

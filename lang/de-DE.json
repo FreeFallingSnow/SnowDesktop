@@ -3037,5 +3037,8 @@
   "statusBar.trayPanelAdd": "Hier ablegen, um einen Infobereich zu erstellen",
   "statusBar.trayPanelTiled": "Kachelansicht",
   "statusBar.trayPanelHorizontal": "Horizontal scrollen",
-  "statusBar.trayPanelDelete": "Bereich löschen"
+  "statusBar.trayPanelDelete": "Bereich löschen",
+  "settings.bars.monitorScope.first": "Erster Bildschirm",
+  "settings.bars.monitorScope.last": "Letzter Bildschirm",
+  "settings.bars.monitorScope.other": "Übrige Bildschirme"
 }

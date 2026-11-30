@@ -3037,5 +3037,8 @@
   "statusBar.trayPanelAdd": "Drop here to create a tray panel",
   "statusBar.trayPanelTiled": "Tiled",
   "statusBar.trayPanelHorizontal": "Horizontal scrolling",
-  "statusBar.trayPanelDelete": "Delete panel"
+  "statusBar.trayPanelDelete": "Delete panel",
+  "settings.bars.monitorScope.first": "First monitor",
+  "settings.bars.monitorScope.last": "Last monitor",
+  "settings.bars.monitorScope.other": "Other monitors"
 }

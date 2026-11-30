@@ -3037,5 +3037,8 @@
   "statusBar.trayPanelAdd": "ここにドロップしてトレイパネルを作成",
   "statusBar.trayPanelTiled": "タイル表示",
   "statusBar.trayPanelHorizontal": "横スクロール",
-  "statusBar.trayPanelDelete": "パネルを削除"
+  "statusBar.trayPanelDelete": "パネルを削除",
+  "settings.bars.monitorScope.first": "最初の画面",
+  "settings.bars.monitorScope.last": "最後の画面",
+  "settings.bars.monitorScope.other": "その他の画面"
 }
