@@ -135,6 +135,12 @@ inline DWORD ClipboardShellDropKeyState(DWORD effect) noexcept
 /** @brief Path-backed Shell IDropTarget handoff executed on the worker STA. */
 struct ShellDropRequest
 {
+    struct ClipboardTracking
+    {
+        std::shared_ptr<ShellFileOperationResult> result;
+        std::function<HRESULT(IDataObject*)> copyVirtualFiles;
+    };
+
     std::vector<std::wstring> sources;
     // External OLE sources that opt into asynchronous extraction are
     // marshaled instead of flattened to paths, preserving every Shell format
@@ -149,6 +155,7 @@ struct ShellDropRequest
     // Clipboard path copies/moves must finish their tracked file operation
     // before publishing completion. Live drags keep their Shell handoff.
     bool clipboardPaste = false;
+    ClipboardTracking clipboardTracking;
     // Optional bounded materialization performed on this worker after the
     // caller's StartOperation and before Shell/EndOperation. Returning true
     // means the preflight fully handled the data object and Shell is skipped.

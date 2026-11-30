@@ -19,6 +19,7 @@ attribution. No deprecated Color variants or Filled font are distributed.
 | add-page-native-* | Add Regular | Neutral plus |
 | settings-native-* | Settings Regular | Inner ring blue; hollow center and neutral outer gear |
 | paste-native-* | Clipboard Filled + Regular, Clipboard Paste Regular | Blue paper outline; rear board, paper and clip surfaces white in light menus, graphite in dark menus; neutral clipboard outline |
+| paste-content-native-* | Clipboard 24 Filled + Regular, Arrow Right 16 Filled | Same clipboard colors as Paste; blue arrow centered on the board with clear space around its strokes |
 | new-item-native-* | Add Circle Regular | Blue plus; white circle surface in light menus, graphite in dark menus; neutral circle outline |
 | refresh-native-* | Arrow Clockwise Regular | Neutral |
 | collection | App Folder Filled + Regular | Yellow/orange |

@@ -1655,13 +1655,7 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     PrepareMenuIconsForPoint(screenPoint);
 
     HMENU menu = CreatePopupMenu();
-    bool canPasteContentAsFile = false;
-    AppendMenuW(menu,
-        HasPasteableFileClipboardData(&canPasteContentAsFile)
-            ? MF_STRING : MF_STRING | MF_GRAYED,
-        kContextPasteCommand, _LW("app.menu.paste"));
-    AppendMenuW(menu, canPasteContentAsFile ? MF_STRING : MF_STRING | MF_GRAYED,
-        kContextPasteAsFileCommand, _LW("app.menu.paste_as_file"));
+    AppendClipboardMenuActions(menu);
     AppendMenuW(menu, MF_STRING, kContextRefreshCommand, _LW("app.menu.refresh"));
     AppendFileHistoryMenu(menu);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1989,13 +1983,7 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         MenuIconFont::FluentRegular, BuiltinIcon::NewItem);
     SetMenuItemIcon(menu, kContextRefreshCommand, L"",
         MenuIconFont::BuiltinFluentFromLegacy, BuiltinIcon::Refresh);
-    SetMenuItemIcon(menu, kContextPasteCommand, L"",
-        MenuIconFont::BuiltinFluentFromLegacy, BuiltinIcon::Paste);
-    SetMenuItemQuickAction(menu, kContextPasteCommand);
     SetMenuItemQuickAction(menu, kContextRefreshCommand);
-    SetMenuItemIcon(menu, kContextPasteAsFileCommand,
-        snowdesktop::menu_fluent_glyphs::kPasteAsFile, MenuIconFont::FluentRegular);
-    SetMenuItemQuickAction(menu, kContextPasteAsFileCommand);
     SetMenuItemIcon(menu, kContextMoreCommand,
         snowdesktop::menu_fluent_glyphs::kMoreOptions,
         MenuIconFont::FluentRegular);
@@ -2131,12 +2119,7 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         actionTooltip.SetTarget(key, std::move(body), anchor, snowdesktop::NativeTooltipPlacement::Below);
     };
     auto onMenuHover = [&](const snowdesktop::modern_menu::HoverInfo& hover) {
-        if (hover.command == kContextPasteAsFileCommand)
-        {
-            showActionTooltip("clipboard.paste_as_file", _LW("app.menu.paste_as_file_hint"),
-                hover.itemScreenRect);
-        }
-        else if (hover.command == kFileUndoCommand || hover.command == kFileRedoCommand)
+        if (hover.command == kFileUndoCommand || hover.command == kFileRedoCommand)
         {
             const bool redo = hover.command == kFileRedoCommand;
             const auto description = shellFileOperationWorker_.DescribeHistory(redo);
@@ -2372,8 +2355,14 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
             PasteClipboardToDesktop();
             break;
         case kContextPasteAsFileCommand:
-            PasteClipboardContentAsFile(newItemTarget.cell);
+        {
+            ExternalSlotDestination destination;
+            destination.preview.targetKind = DropTargetKind::Desktop;
+            destination.preview.anchorCell = newItemTarget.cell;
+            destination.preview.action = DropAction::Copy;
+            PasteClipboardContentAsFile(destination);
             break;
+        }
         case kContextMoreCommand:
             needsDesktopFocus = false;
             ShowDesktopBackgroundContextMenu(screenPoint);

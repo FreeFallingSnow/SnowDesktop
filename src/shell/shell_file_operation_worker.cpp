@@ -1180,7 +1180,7 @@ bool ShellFileOperationWorker::Execute(
             dataObject.Get(), request.targetParsingName, allowedEffects,
             [](const ShellFileOperationRequest& operation) {
                 return ShellFileOperationWorker::Execute(operation);
-            });
+            }, request.clipboardTracking.result);
         if (copied.has_value())
         {
             const DWORD performed = allowedEffects == DROPEFFECT_MOVE
@@ -1188,6 +1188,27 @@ bool ShellFileOperationWorker::Execute(
             if (*copied)
                 ReportClipboardFileOperationEffect(dataObject.Get(), performed);
             return finish(*copied ? S_OK : E_FAIL, performed);
+        }
+        if (request.clipboardTracking.result)
+        {
+            // A component paste needs exact destinations before it can assign
+            // membership. Use the tracked namespace operation for Shell items.
+            HRESULT status = DV_E_FORMATETC;
+            try
+            {
+                if (const auto source = external_drop_content::ReadShellFileSource(dataObject.Get(), true))
+                    status = ExecuteNamespaceFiles(*source, request.targetParsingName,
+                        allowedEffects, request.clipboardTracking.result);
+                else if (allowedEffects == DROPEFFECT_COPY && request.clipboardTracking.copyVirtualFiles)
+                    status = request.clipboardTracking.copyVirtualFiles(dataObject.Get());
+            }
+            catch (const std::bad_alloc&) { status = E_OUTOFMEMORY; }
+            catch (...) { status = E_FAIL; }
+            const DWORD performed = allowedEffects == DROPEFFECT_MOVE ? DROPEFFECT_NONE : allowedEffects;
+            if (SUCCEEDED(status)) ReportClipboardFileOperationEffect(dataObject.Get(), performed);
+            else operation_feedback::Report({"app.operation.fileFailed", request.targetParsingName,
+                static_cast<DWORD>(status)});
+            return finish(status, performed);
         }
     }
 

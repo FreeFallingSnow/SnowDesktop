@@ -29,6 +29,8 @@ IDR_MENU_SETTINGS_NATIVE_LIGHT RCDATA "../assets/menu/icons/settings-native-ligh
 IDR_MENU_SETTINGS_NATIVE_DARK RCDATA "../assets/menu/icons/settings-native-dark.png"
 IDR_MENU_PASTE_NATIVE_LIGHT RCDATA "../assets/menu/icons/paste-native-light.png"
 IDR_MENU_PASTE_NATIVE_DARK RCDATA "../assets/menu/icons/paste-native-dark.png"
+IDR_MENU_PASTE_CONTENT_NATIVE_LIGHT RCDATA "../assets/menu/icons/paste-content-native-light.png"
+IDR_MENU_PASTE_CONTENT_NATIVE_DARK RCDATA "../assets/menu/icons/paste-content-native-dark.png"
 IDR_MENU_NEW_ITEM_NATIVE_LIGHT RCDATA "../assets/menu/icons/new-item-native-light.png"
 IDR_MENU_NEW_ITEM_NATIVE_DARK RCDATA "../assets/menu/icons/new-item-native-dark.png"
 IDR_MENU_REFRESH_NATIVE_LIGHT RCDATA "../assets/menu/icons/refresh-native-light.png"

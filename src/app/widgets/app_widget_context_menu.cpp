@@ -160,6 +160,8 @@ void DesktopApp::ShowCollectionGroupTabContextMenu(
 
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
+    const auto clipboardTarget = CaptureWidgetPasteDestination(widgets_[childIndex]);
+    if (clipboardTarget) AppendClipboardMenuActions(menu);
     AppendMenuW(
         menu, MF_STRING,
         kContextWidgetRename,
@@ -173,6 +175,7 @@ void DesktopApp::ShowCollectionGroupTabContextMenu(
     ClearMenuIcons();
     RestoreDesktopWindowLayer();
 
+    if (clipboardTarget && HandleClipboardMenuCommand(command, *clipboardTarget)) return;
     if (command == kContextWidgetRename)
     {
         ClearSelection();
@@ -225,6 +228,8 @@ void DesktopApp::ShowFileGroupSourceTabContextMenu(
 
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
+    const auto clipboardTarget = CaptureWidgetPasteDestination(widgets_[childIndex]);
+    if (clipboardTarget) AppendClipboardMenuActions(menu);
     AppendMenuW(menu, MF_STRING,
         kContextWidgetRename,
         _LW("app.menu.rename"));
@@ -237,6 +242,7 @@ void DesktopApp::ShowFileGroupSourceTabContextMenu(
     ClearMenuIcons();
     RestoreDesktopWindowLayer();
 
+    if (clipboardTarget && HandleClipboardMenuCommand(command, *clipboardTarget)) return;
     if (command == kContextWidgetRename)
     {
         ClearSelection();
@@ -472,6 +478,9 @@ void DesktopApp::ShowWidgetContextMenu(
         }
     }
     const auto& contentView = *ResolveWidgetContentViewData(&widgets_[widgetIndex]);
+    const auto clipboardTarget = CaptureWidgetPasteDestination(
+        contentView.type == DesktopWidgetType::FileGroup ? effectiveSource : contentView);
+    if (clipboardTarget) AppendClipboardMenuActions(menu);
     const auto statusLabel = [](const wchar_t* title,
                                 const wchar_t* status) {
         std::wstring label = title;
@@ -753,10 +762,6 @@ void DesktopApp::ShowWidgetContextMenu(
         if (effectiveSource.type ==
             DesktopWidgetType::FileCategories)
         {
-            AppendMenuW(menu,
-                HasPasteableFileClipboardData()
-                    ? MF_STRING : MF_STRING | MF_GRAYED,
-                kContextPasteCommand, _LW("app.menu.paste"));
             AppendShellNewSubmenu(menu, newItemDirectory);
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(menu, MF_STRING,
@@ -770,10 +775,6 @@ void DesktopApp::ShowWidgetContextMenu(
             AppendMenuW(menu, MF_STRING,
                 kContextWidgetOpenFolder,
                 _LW("app.interact.open_folder"));
-            AppendMenuW(menu,
-                HasPasteableFileClipboardData()
-                    ? MF_STRING : MF_STRING | MF_GRAYED,
-                kContextPasteCommand, _LW("app.menu.paste"));
         }
         AppendMenuW(menu, MF_STRING,
             kContextWidgetToggleListMode,
@@ -799,10 +800,6 @@ void DesktopApp::ShowWidgetContextMenu(
     }
     else if (widget.type == DesktopWidgetType::FileCategories)
     {
-        AppendMenuW(menu,
-            HasPasteableFileClipboardData()
-                ? MF_STRING : MF_STRING | MF_GRAYED,
-            kContextPasteCommand, _LW("app.menu.paste"));
         AppendShellNewSubmenu(menu, newItemDirectory);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, kContextWidgetManualCollect, _LW("app.interact.collect_now"));
@@ -823,10 +820,6 @@ void DesktopApp::ShowWidgetContextMenu(
     {
         AppendMenuW(menu, MF_STRING, kContextWidgetOpenFolder, _LW("app.interact.open_folder"));
         appendFanToggle();
-        AppendMenuW(menu,
-            HasPasteableFileClipboardData()
-                ? MF_STRING : MF_STRING | MF_GRAYED,
-            kContextPasteCommand, _LW("app.menu.paste"));
         AppendMenuW(menu, MF_STRING, kContextWidgetToggleListMode,
             displayTypeLabel.c_str());
         appendDetailsMenu();
@@ -1043,7 +1036,6 @@ void DesktopApp::ShowWidgetContextMenu(
     setFluentIcon(menu, kContextWidgetToggleFileCategories,
         snowdesktop::menu_fluent_glyphs::kCategoryBar);
     setFluentIcon(menu, kContextWidgetToggleSearchBox, L"\uF68F");
-    SetMenuItemIcon(menu, kContextPasteCommand, L"");
     SetMenuItemIcon(menu, kContextNewMenu,
         snowdesktop::menu_fluent_glyphs::kNewItem,
         MenuIconFont::FluentRegular, snowdesktop::menu_icon::BuiltinIcon::NewItem);
@@ -1055,7 +1047,6 @@ void DesktopApp::ShowWidgetContextMenu(
     setFluentIcon(menu, kContextWidgetRename, L"\U000F0A39");
     setFluentIcon(menu, kContextWidgetDelete, L"\uF34C");
     SetMenuItemQuickAction(menu, kContextWidgetEdit);
-    SetMenuItemQuickAction(menu, kContextPasteCommand);
     SetMenuItemQuickAction(menu, kContextWidgetRename);
     SetMenuItemQuickAction(menu, kLuaStackRelease);
     SetMenuItemQuickAction(menu, kContextWidgetDelete);
@@ -1560,22 +1551,8 @@ void DesktopApp::ShowWidgetContextMenu(
         break;
     }
     case kContextPasteCommand:
-        if (effectiveSourceIndex < widgets_.size())
-        {
-            if (widgets_[effectiveSourceIndex].type ==
-                    DesktopWidgetType::FolderMapping &&
-                !widgets_[effectiveSourceIndex].
-                    sourceFolderPath.empty())
-            {
-                PasteClipboardToFolderMapping(
-                    effectiveSourceIndex);
-            }
-            else if (widgets_[effectiveSourceIndex].type ==
-                     DesktopWidgetType::FileCategories)
-            {
-                PasteClipboardToDesktop();
-            }
-        }
+    case kContextPasteAsFileCommand:
+        if (clipboardTarget) HandleClipboardMenuCommand(command, *clipboardTarget);
         break;
     case kContextNewMenu:
         if (!newItemDirectory.empty())

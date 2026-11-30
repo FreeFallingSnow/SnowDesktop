@@ -1021,6 +1021,7 @@ ShowDockFolderPopupContextMenu(
     const std::wstring newItemDirectory = dockFolderPopupWidget_.sourceFolderPath;
     const NewItemTarget newItemTarget{NewItemTarget::Surface::FolderPopup, {}, dockFolderPopupSourceId_};
     std::unique_ptr<snowdesktop::ShellNewMenu> shellNewMenu;
+    const auto clipboardTarget = itemMenu ? std::nullopt : CaptureWidgetPasteDestination(dockFolderPopupWidget_, true);
 
     if (itemMenu)
     {
@@ -1126,15 +1127,7 @@ ShowDockFolderPopupContextMenu(
         AppendDockFolderPopupDisplayMenu(menu);
         if (folderPreview_) AppendFileHistoryMenu(menu);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        const bool canPaste = dockFolderPopupAvailable_ &&
-            HasPasteableFileClipboardData();
-        AppendMenuW(
-            menu,
-            canPaste
-                ? MF_STRING
-                : MF_STRING | MF_GRAYED,
-            kContextPasteCommand,
-            _LW("app.menu.paste"));
+        if (clipboardTarget) AppendClipboardMenuActions(menu);
         AppendShellNewSubmenu(menu, newItemDirectory, dockFolderPopupAvailable_);
         AppendMenuW(
             menu,
@@ -1179,14 +1172,10 @@ ShowDockFolderPopupContextMenu(
     SetMenuItemQuickAction(menu, kContextCutCommand);
     SetMenuItemQuickAction(menu, kContextCopyCommand);
     SetMenuItemQuickAction(menu, kContextDeleteCommand);
-    SetMenuItemIcon(menu, kContextPasteCommand, L"\uF0EA",
-        MenuIconFont::BuiltinFluentFromLegacy,
-        snowdesktop::menu_icon::BuiltinIcon::Paste);
     SetMenuItemIcon(menu, kContextNewMenu,
         snowdesktop::menu_fluent_glyphs::kNewItem,
         MenuIconFont::FluentRegular,
         snowdesktop::menu_icon::BuiltinIcon::NewItem);
-    SetMenuItemQuickAction(menu, kContextPasteCommand);
     SetMenuItemIcon(menu, kContextMoreCommand,
         snowdesktop::menu_fluent_glyphs::kMoreOptions,
         MenuIconFont::FluentRegular);
@@ -1340,9 +1329,8 @@ ShowDockFolderPopupContextMenu(
         RequestShellRefresh();
         break;
     case kContextPasteCommand:
-        PasteClipboardToFolderPath(
-            dockFolderPopupWidget_.
-                sourceFolderPath);
+    case kContextPasteAsFileCommand:
+        if (clipboardTarget) HandleClipboardMenuCommand(command, *clipboardTarget);
         break;
     case kContextNewMenu:
         ShowNewMenuAndInvoke(screenPoint, newItemDirectory, false, newItemTarget);

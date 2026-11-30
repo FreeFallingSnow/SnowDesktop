@@ -1,4 +1,5 @@
 #include "external_drop_content.h"
+#include "drop_image_data.h"
 
 #include <shellapi.h>
 #include <shlobj.h>
@@ -155,7 +156,15 @@ ClipboardFileSource ProbeClipboardFileSource(IDataObject* source)
     return ClipboardFileSource::None;
 }
 
-std::optional<ShellFileSource> ReadShellFileSource(IDataObject* source)
+ClipboardContentFile ProbeClipboardContentFile(IDataObject* source)
+{
+    if (!source) return ClipboardContentFile::None;
+    if (drop_image_data::OffersImageData(source)) return ClipboardContentFile::Image;
+    FORMATETC text{CF_UNICODETEXT, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    return source->QueryGetData(&text) == S_OK ? ClipboardContentFile::Text : ClipboardContentFile::None;
+}
+
+std::optional<ShellFileSource> ReadShellFileSource(IDataObject* source, bool allowIdListOnly)
 {
     if (!source) return std::nullopt;
     const auto offers = [source](CLIPFORMAT id) {
@@ -164,7 +173,7 @@ std::optional<ShellFileSource> ReadShellFileSource(IDataObject* source)
     };
     if (offers(CF_HDROP) ||
         !offers(static_cast<CLIPFORMAT>(RegisterClipboardFormatW(CFSTR_SHELLIDLIST))) ||
-        (!offers(static_cast<CLIPFORMAT>(RegisterClipboardFormatW(CFSTR_FILEDESCRIPTORW))) &&
+        (!allowIdListOnly && !offers(static_cast<CLIPFORMAT>(RegisterClipboardFormatW(CFSTR_FILEDESCRIPTORW))) &&
          !offers(static_cast<CLIPFORMAT>(RegisterClipboardFormatW(L"FileGroupDescriptor")))))
         return std::nullopt;
     Microsoft::WRL::ComPtr<IShellItemArray> array;
@@ -174,15 +183,16 @@ std::optional<ShellFileSource> ReadShellFileSource(IDataObject* source)
     if (FAILED(array->GetCount(&count)) || !count || count > 4096)
         return std::nullopt;
     ShellFileSource result;
+    const SFGAOF requested = SFGAO_CANCOPY | SFGAO_CANMOVE | SFGAO_STREAM | SFGAO_FOLDER | SFGAO_STORAGE |
+        (allowIdListOnly ? SFGAO_FILESYSTEM : 0);
     for (DWORD index = 0; index < count; ++index)
     {
         Microsoft::WRL::ComPtr<IShellItem> item;
         SFGAOF attributes = 0;
         if (FAILED(array->GetItemAt(index, &item)) ||
-            FAILED(item->GetAttributes(SFGAO_CANCOPY | SFGAO_CANMOVE | SFGAO_STREAM |
-                SFGAO_FOLDER | SFGAO_STORAGE, &attributes)) ||
+            FAILED(item->GetAttributes(requested, &attributes)) ||
             !(attributes & SFGAO_CANCOPY) ||
-            (!(attributes & SFGAO_STREAM) &&
+            (!(attributes & SFGAO_STREAM) && !(allowIdListOnly && (attributes & SFGAO_FILESYSTEM)) &&
              (attributes & (SFGAO_FOLDER | SFGAO_STORAGE)) != (SFGAO_FOLDER | SFGAO_STORAGE)))
             return std::nullopt;
         PWSTR identity = nullptr, name = nullptr;

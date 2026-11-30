@@ -5,10 +5,10 @@
 #include "diagnostics/crashlog.h"
 #include "desktop/desktop_source.h"
 #include "widgets/widget_folder_search.h"
-#include "drag_drop/drop_image_data.h"
 #include "drag_drop/external_drop_content.h"
 #include "drag_drop/external_drop_resources.h"
 #include "drag_drop/clipboard_file_operation.h"
+#include "drag_drop/file_backed_drop_request.h"
 #include "drag_drop/pending_drop_completion.h"
 
 #include <atomic>
@@ -17,22 +17,18 @@
 
 // Desktop and folder-entry clipboard, delete and paste operations.
 
-bool DesktopApp::HasPasteableFileClipboardData(bool* canPasteContentAsFile) const
+bool DesktopApp::HasPasteableFileClipboardData(
+    snowdesktop::external_drop_content::ClipboardContentFile* contentFile) const
 {
-    if (canPasteContentAsFile)
-        *canPasteContentAsFile = false;
+    namespace content = snowdesktop::external_drop_content;
+    if (contentFile)
+        *contentFile = content::ClipboardContentFile::None;
     ComPtr<IDataObject> clipboard;
     if (FAILED(OleGetClipboard(&clipboard)) || !clipboard)
         return false;
-    const bool hasFiles = snowdesktop::external_drop_content::ProbeClipboardFileSource(
-        clipboard.Get()) !=
-        snowdesktop::external_drop_content::ClipboardFileSource::None;
-    if (canPasteContentAsFile && !hasFiles)
-    {
-        FORMATETC text{CF_UNICODETEXT, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
-        *canPasteContentAsFile = snowdesktop::drop_image_data::OffersImageData(clipboard.Get()) ||
-            clipboard->QueryGetData(&text) == S_OK;
-    }
+    const bool hasFiles = content::ProbeClipboardFileSource(clipboard.Get()) != content::ClipboardFileSource::None;
+    if (contentFile && !hasFiles)
+        *contentFile = content::ProbeClipboardContentFile(clipboard.Get());
     return hasFiles;
 }
 
@@ -452,7 +448,7 @@ bool DesktopApp::PasteClipboardToFolderMapping(size_t widgetIndex)
 }
 
 bool DesktopApp::PasteClipboardToFolderPath(
-    const std::wstring& targetFolderPath, bool pasteToDesktop)
+    const std::wstring& targetFolderPath, bool pasteToDesktop, std::wstring keyedWidgetId)
 {
     if (targetFolderPath.empty())
         return false;
@@ -503,16 +499,54 @@ bool DesktopApp::PasteClipboardToFolderPath(
     }
 
     const bool asynchronous = snowdesktop::virtual_file_drop::UsesAsyncMode(clipObj.Get());
+    std::shared_ptr<snowdesktop::ShellFileOperationResult> keyedOutputs;
+    size_t insertIndex = 0;
+    auto keyedType = DesktopWidgetType::Collection;
+    if (!keyedWidgetId.empty())
+    {
+        const size_t index = FindWidgetIndexById(keyedWidgetId);
+        if (index >= widgets_.size() ||
+            (widgets_[index].type != DesktopWidgetType::Collection &&
+             widgets_[index].type != DesktopWidgetType::FileCategories)) return false;
+        keyedOutputs = std::make_shared<snowdesktop::ShellFileOperationResult>();
+        insertIndex = widgets_[index].itemKeys.size();
+        keyedType = widgets_[index].type;
+    }
     const ULONGLONG pasteStarted = GetTickCount64();
     wchar_t pasteMessage[224]{};
     swprintf_s(pasteMessage, L"Clipboard paste begin: sequence=%lu source=%d async=%d action=%d",
         clipboardSequence, static_cast<int>(source), asynchronous, static_cast<int>(action));
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input, pasteMessage);
-    auto operationCompletion = [this, action, clipboardSequence, pasteStarted](bool succeeded) {
+    auto operationCompletion = [this, action, clipboardSequence, pasteStarted, keyedOutputs,
+        widgetId = std::move(keyedWidgetId), keyedType, insertIndex](bool succeeded) mutable {
         wchar_t completionMessage[224]{};
         swprintf_s(completionMessage, L"Clipboard paste completed: sequence=%lu success=%d elapsed_ms=%llu",
             clipboardSequence, succeeded, GetTickCount64() - pasteStarted);
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input, completionMessage, succeeded ? DiagnosticLogLevel::Info : DiagnosticLogLevel::Warning);
+        if (keyedOutputs && !keyedOutputs->outputs.empty())
+        {
+            // Bind the actual filenames, including Shell collision renames and
+            // cut files already on the desktop. Never infer new paths from a directory diff.
+            const size_t target = FindWidgetIndexById(widgetId);
+            if (target < widgets_.size() && widgets_[target].type == keyedType)
+            {
+                PendingLandingCache cache;
+                cache.tick = GetTickCount();
+                for (const auto& output : keyedOutputs->outputs)
+                {
+                    if (output.destination.empty()) continue;
+                    PendingLandingEntry landing;
+                    landing.kind = DropLandingKind::WidgetIndex;
+                    landing.widgetId = widgetId;
+                    landing.createdPath = output.destination;
+                    landing.insertIndex = insertIndex++;
+                    landing.action = action;
+                    cache.entries.push_back(std::move(landing));
+                }
+                snowdesktop::pending_drop::Publish(pendingLandingCaches_, std::move(cache));
+            }
+            if (!succeeded) RequestShellRefresh();
+        }
         if (!succeeded)
             return;
         if (action == DropAction::Move &&
@@ -531,8 +565,10 @@ bool DesktopApp::PasteClipboardToFolderPath(
         RequestShellRefresh();
     };
 
-    if (source == snowdesktop::external_drop_content::ClipboardFileSource::ShellObjects ||
-        asynchronous)
+    const bool createLocalLinks = keyedOutputs && action == DropAction::Link &&
+        source == snowdesktop::external_drop_content::ClipboardFileSource::FilePaths;
+    if (!createLocalLinks && (keyedOutputs ||
+            source == snowdesktop::external_drop_content::ClipboardFileSource::ShellObjects || asynchronous))
     {
         // Keep namespace IDs and FileContents intact; a phone item cannot be
         // reduced to a local path. Shell also owns virtual folder recursion.
@@ -540,9 +576,29 @@ bool DesktopApp::PasteClipboardToFolderPath(
         const bool link = action == DropAction::Link;
         const DWORD effect = move ? DROPEFFECT_MOVE :
             link ? DROPEFFECT_LINK : DROPEFFECT_COPY;
+        snowdesktop::ShellDropRequest::ClipboardTracking tracking;
+        if (keyedOutputs)
+        {
+            tracking.result = keyedOutputs;
+            if (action == DropAction::Copy && source == snowdesktop::external_drop_content::ClipboardFileSource::ShellObjects)
+            {
+                tracking.copyVirtualFiles = [destinationPath, keyedOutputs](IDataObject* clipboard) -> HRESULT {
+                    namespace content = snowdesktop::external_drop_content;
+                    const auto staged = content::MakeContent(keyedOutputs);
+                    staged->owned = true;
+                    bool complete = false;
+                    staged->paths = TryMaterializeVirtualFilesFromDataObject(clipboard,
+                        snowdesktop::virtual_file_drop::ReadDescriptors(clipboard), &complete);
+                    if (!complete) return DV_E_FORMATETC;
+                    const auto request = snowdesktop::file_backed_drop::BuildRequest(
+                        staged->paths, destinationPath, DROPEFFECT_COPY, keyedOutputs);
+                    return request && snowdesktop::ShellFileOperationWorker::Execute(*request) ? S_OK : E_FAIL;
+                };
+            }
+        }
         return QueueAsyncShellDrop(clipObj.Get(), destinationPath,
             snowdesktop::ClipboardShellDropKeyState(effect), {}, effect,
-            std::move(operationCompletion), {}, true);
+            std::move(operationCompletion), {}, true, std::move(tracking));
     }
     auto paths = snowdesktop::external_drop_content::ReadFilePaths(clipObj.Get());
     if (paths.empty()) return false;
@@ -568,6 +624,10 @@ bool DesktopApp::PasteClipboardToFolderPath(
         entry.displayName = FileNameFromPath(path);
         sourceList.entries.push_back(std::move(entry));
     }
+
+    if (createLocalLinks)
+        return MaterializeFilesToDesktop(sourceList, action, false, nullptr,
+            std::move(operationCompletion), false, std::move(keyedOutputs));
 
     if (pasteToDesktop && action == DropAction::Copy)
     {
@@ -627,7 +687,63 @@ bool DesktopApp::PasteClipboardToDesktop()
     return true;
 }
 
-void DesktopApp::PasteClipboardContentAsFile(GridCell anchor)
+std::optional<DesktopApp::ExternalSlotDestination>
+DesktopApp::CaptureWidgetPasteDestination(const DesktopWidget& widget, bool folderPopup) const
+{
+    ExternalSlotDestination destination;
+    destination.widgetId = widget.id;
+    destination.widgetType = widget.type;
+    destination.folderPath = widget.sourceFolderPath;
+    destination.preview.action = DropAction::Copy;
+    if (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories)
+    {
+        destination.preview.targetKind = DropTargetKind::KeyedWidget;
+        destination.preview.insertIndex = widget.itemKeys.size();
+    }
+    else if (widget.type == DesktopWidgetType::FolderMapping && !widget.sourceFolderPath.empty())
+    {
+        if (folderPopup && !dockFolderPopupAvailable_) return std::nullopt;
+        destination.preview.targetKind = DropTargetKind::FolderMapping;
+        destination.preview.insertIndex = widget.folderEntries.size();
+        destination.dockFolderPopup = folderPopup;
+        if (folderPopup && folderPreview_)
+            destination.folderPreviewSort = PendingFolderPlacement::PreviewSort{
+                widget.folderSortMode, widget.folderSortAscending};
+    }
+    else return std::nullopt;
+    return destination;
+}
+
+bool DesktopApp::HandleClipboardMenuCommand(UINT command, const ExternalSlotDestination& destination)
+{
+    if (command == kContextPasteAsFileCommand)
+    {
+        PasteClipboardContentAsFile(destination);
+        return true;
+    }
+    if (command != kContextPasteCommand) return false;
+
+    bool accepted = false;
+    if (destination.preview.targetKind == DropTargetKind::FolderMapping)
+    {
+        const size_t index = FindWidgetIndexById(destination.widgetId);
+        const auto* widget = destination.dockFolderPopup
+            ? dockFolderPopupOpen_ && dockFolderPopupAvailable_ ? &dockFolderPopupWidget_ : nullptr
+            : index < widgets_.size() ? &widgets_[index] : nullptr;
+        if (widget && widget->type == destination.widgetType &&
+            PathsEqualInsensitive(widget->sourceFolderPath, destination.folderPath))
+            accepted = PasteClipboardToFolderPath(destination.folderPath);
+    }
+    else if (destination.preview.targetKind == DropTargetKind::KeyedWidget)
+    {
+        accepted = PasteClipboardToFolderPath(snowdesktop::desktop_source::Directory(), false,
+            destination.widgetId);
+    }
+    if (!accepted) MessageBeep(MB_ICONWARNING);
+    return true;
+}
+
+void DesktopApp::PasteClipboardContentAsFile(const ExternalSlotDestination& destination)
 {
     namespace content = snowdesktop::external_drop_content;
     const auto result = std::make_shared<snowdesktop::ShellFileOperationResult>();
@@ -643,9 +759,10 @@ void DesktopApp::PasteClipboardContentAsFile(GridCell anchor)
         if (SUCCEEDED(OleGetClipboard(&clipboard)) && clipboard &&
             content::ProbeClipboardFileSource(clipboard.Get()) == content::ClipboardFileSource::None)
         {
-            if (snowdesktop::drop_image_data::OffersImageData(clipboard.Get()))
+            const auto format = content::ProbeClipboardContentFile(clipboard.Get());
+            if (format == content::ClipboardContentFile::Image)
                 staged->paths = TryExtractImageFromDataObject(clipboard.Get(), true);
-            if (staged->paths.empty())
+            if (format != content::ClipboardContentFile::None && staged->paths.empty())
                 staged->paths = TryExtractTextFromDataObject(
                     ReadDropReferenceSnapshot(clipboard.Get(), /*literalText=*/true));
         }
@@ -657,13 +774,10 @@ void DesktopApp::PasteClipboardContentAsFile(GridCell anchor)
         return;
     }
 
-    ExternalSlotDestination destination;
-    destination.preview.targetKind = DropTargetKind::Desktop;
-    destination.preview.anchorCell = std::move(anchor);
-    destination.preview.action = DropAction::Copy;
-    // Keep the staged file until the asynchronous desktop copy completes.
-    CommitExternalSlotPaths(destination, staged->paths, staged->owned, true,
-        [staged](bool) {}, false, result);
+    // Keep the staged file until the asynchronous destination copy completes.
+    if (!CommitExternalSlotPaths(destination, staged->paths, staged->owned, true,
+        [staged](bool) {}, false, result))
+        MessageBeep(MB_ICONWARNING);
 }
 
 /**

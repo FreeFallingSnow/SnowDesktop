@@ -2,6 +2,7 @@
 #include "app/app.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
+#include "drag_drop/external_drop_content.h"
 #include "layout/floating_popup_rules.h"
 #include "app/dock/persistent_dock_host.h"
 #include "sort_menu.h"
@@ -10,13 +11,17 @@
 #include "desktop/desktop_input_activation.h"
 #include "shell/shell_extension_menu_presentation.h"
 #include "ui/menu/menu_icon_render.h"
+#include "ui/menu/menu_fluent_glyphs.h"
 #include "ui/menu/menu_label.h"
 #include "ui/menu/modern_menu.h"
 #include "ui/menu/modern_menu_appearance_rules.h"
+#include "ui/render/native_tooltip_preferences.h"
 #include "shell/power_user_menu.h"
 #include "widget/packages/widget_package_image_cache.h"
 #include "app/popup/popup_window_pair_z_order.h"
 
+#include <algorithm>
+#include <optional>
 #include <sstream>
 
 // Converts the existing HMENU command model into fully custom popup windows.
@@ -537,6 +542,26 @@ std::vector<snowdesktop::modern_menu::Item> DesktopApp::BuildModernMenuItems(HME
     return result;
 }
 
+void DesktopApp::AppendClipboardMenuActions(HMENU menu)
+{
+    using snowdesktop::external_drop_content::ClipboardContentFile;
+    using snowdesktop::menu_icon::BuiltinIcon;
+    auto content = ClipboardContentFile::None;
+    if (HasPasteableFileClipboardData(&content))
+    {
+        AppendMenuW(menu, MF_STRING, kContextPasteCommand, _LW("app.menu.paste"));
+        SetMenuItemIcon(menu, kContextPasteCommand, L"\uF2D5", MenuIconFont::FluentRegular, BuiltinIcon::Paste);
+        SetMenuItemQuickAction(menu, kContextPasteCommand);
+    }
+    else if (content != ClipboardContentFile::None)
+    {
+        AppendMenuW(menu, MF_STRING, kContextPasteAsFileCommand, _LW("app.menu.paste_as_file"));
+        SetMenuItemIcon(menu, kContextPasteAsFileCommand, snowdesktop::menu_fluent_glyphs::kPasteAsFile,
+            MenuIconFont::FluentRegular, BuiltinIcon::PasteContent);
+        SetMenuItemQuickAction(menu, kContextPasteAsFileCommand);
+    }
+}
+
 UINT DesktopApp::ShowModernMenu(
     HMENU rootMenu, POINT screenPoint, HWND owner,
     const std::function<void(snowdesktop::modern_menu::Options&)>& configure)
@@ -784,8 +809,38 @@ UINT DesktopApp::ShowModernMenu(
         }
     }
     if (configure) configure(options);
+    std::optional<snowdesktop::NativeTooltip> clipboardTooltip;
+    if (std::ranges::any_of(items, [](const auto& item) { return item.command == kContextPasteAsFileCommand; }))
+    {
+        clipboardTooltip.emplace();
+        clipboardTooltip->SetMenuFeedback(true);
+        options.onHover = [this, &tooltip = *clipboardTooltip, hover = std::move(options.onHover)](
+            const snowdesktop::modern_menu::HoverInfo& hit) {
+            using snowdesktop::external_drop_content::ClipboardContentFile;
+            auto content = ClipboardContentFile::None;
+            if (hit.command == kContextPasteAsFileCommand)
+                HasPasteableFileClipboardData(&content);
+            if (content == ClipboardContentFile::None)
+                tooltip.Hide();
+            else
+            {
+                const wchar_t* hint = content == ClipboardContentFile::Image
+                    ? _LW("app.menu.paste_image_as_file_hint") : _LW("app.menu.paste_text_as_file_hint");
+                tooltip.Configure(snowdesktop::modern_menu::ActiveRootWindow(), dcompDevice_.Get(),
+                    dwriteFactory_.Get(), snowdesktop::NativeTooltipAppearance());
+                tooltip.SetTarget("clipboard.paste_as_file", hint, hit.itemScreenRect,
+                    snowdesktop::NativeTooltipPlacement::Below);
+            }
+            if (hover) hover(hit);
+        };
+        options.zOrderCompanion = [&tooltip = *clipboardTooltip, other = std::move(options.zOrderCompanion)] {
+            const HWND window = other ? other() : nullptr;
+            return IsWindowVisible(window) || !tooltip.Visible() ? window : tooltip.Window();
+        };
+    }
     const snowdesktop::modern_menu::Result result =
         snowdesktop::modern_menu::Show(items, options);
+    if (clipboardTooltip) clipboardTooltip->Close();
     if (exitReason) *exitReason = result.reason;
     if (result.command == kContextManageMenuCommand)
     {

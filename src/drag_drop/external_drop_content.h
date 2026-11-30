@@ -55,6 +55,10 @@ enum class ClipboardFileSource { None, FilePaths, ShellObjects };
 // Menu admission only: never render files/descriptors or start source IO.
 // Shell keeps ownership of namespace IDs and virtual-file folder hierarchies.
 ClipboardFileSource ProbeClipboardFileSource(IDataObject* source);
+
+enum class ClipboardContentFile { None, Image, Text };
+// Identify the preferred content format without rendering the clipboard data.
+ClipboardContentFile ProbeClipboardContentFile(IDataObject* source);
 // Resolved only after Drop: real Shell files retain their provider instead of
 // being read through the bounded browser/private-stream content decoder.
 struct ShellFileSource
@@ -64,7 +68,7 @@ struct ShellFileSource
     Paths names;
     bool canMove = true;
 };
-std::optional<ShellFileSource> ReadShellFileSource(IDataObject* source);
+std::optional<ShellFileSource> ReadShellFileSource(IDataObject* source, bool allowIdListOnly = false);
 struct FileSource
 {
     bool asynchronous = false;

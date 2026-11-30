@@ -391,7 +391,8 @@ bool DesktopApp::QueueAsyncShellDrop(
     DWORD allowedEffects,
     FileOperationCompletion completion,
     std::function<bool(IDataObject*)> dataObjectPreflight,
-    bool allowSynchronousClipboardSource)
+    bool allowSynchronousClipboardSource,
+    snowdesktop::ShellDropRequest::ClipboardTracking clipboardTracking)
 {
     HWND completionWindow = controlHwnd_ && IsWindow(controlHwnd_)
         ? controlHwnd_ : hwnd_;
@@ -473,6 +474,7 @@ bool DesktopApp::QueueAsyncShellDrop(
     request.screenPoint = screenPoint;
     request.allowedEffects = effects;
     request.clipboardPaste = allowSynchronousClipboardSource;
+    request.clipboardTracking = std::move(clipboardTracking);
     request.dataObjectPreflight = std::move(dataObjectPreflight);
     const bool queued = shellFileOperationWorker_.Enqueue(
         std::move(request),

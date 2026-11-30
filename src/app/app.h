@@ -109,7 +109,7 @@ namespace snowdesktop::component_preview { struct Model; struct ApplySettings; s
 namespace snowdesktop::native_component_preview { struct Request; struct Result; }
 namespace snowdesktop::control_settings { struct NativeWidgetSettingsState; struct NativeWidgetSettingsPatch; }
 namespace snowdesktop::dock_drop_model { struct Services; }
-namespace snowdesktop::external_drop_content { struct ApplicationSource; }
+namespace snowdesktop::external_drop_content { struct ApplicationSource; enum class ClipboardContentFile; }
 namespace snowdesktop::dock_desktop_return { struct Services; struct Landing; }
 namespace snowdesktop::large_icon_renderer { struct CardResources; }
 namespace snowdesktop::widget_runtime { struct PackageImageSource; class WidgetSystemDataProvider; }
@@ -1688,13 +1688,13 @@ private:
      * @return 操作是否成功
      */
     bool PasteClipboardToFolderMapping(size_t widgetIndex);
-    bool PasteClipboardToFolderPath(
-        const std::wstring& targetFolderPath, bool pasteToDesktop = false);
+    bool PasteClipboardToFolderPath(const std::wstring& targetFolderPath,
+        bool pasteToDesktop = false, std::wstring keyedWidgetId = {});
     /** @brief 将剪贴板文件粘贴到桌面目录。 */
     bool PasteClipboardToDesktop();
-    void PasteClipboardContentAsFile(GridCell anchor);
     /** @brief 查询普通文件粘贴，以及可选的内容另存为文件。 */
-    bool HasPasteableFileClipboardData(bool* canPasteContentAsFile = nullptr) const;
+    bool HasPasteableFileClipboardData(
+        snowdesktop::external_drop_content::ClipboardContentFile* contentFile = nullptr) const;
     /** @brief 根据方向键在桌面网格上进行 2D 空间导航。 @param arrowKey 方向键的虚拟键码 */
     void NavigateDesktopGrid(WPARAM arrowKey);
     bool ClearDesktopSurfaceKeyboardFocus();
@@ -1999,6 +1999,7 @@ private:
         const snowdesktop::widget_runtime::PackageImageSource& source);
     /** @brief 将根菜单项移到 Windows 11 风格的顶部快捷操作区。 */
     void SetMenuItemQuickAction(HMENU menu, UINT_PTR command);
+    void AppendClipboardMenuActions(HMENU menu);
     /** @brief 将连续菜单项标记为同一行的紧凑操作。 */
     void SetMenuItemInlineAction(HMENU menu, UINT_PTR command,
         UINT group = 0, bool compact = false,
@@ -2499,7 +2500,8 @@ private:
         DWORD allowedEffects,
         FileOperationCompletion completion,
         std::function<bool(IDataObject*)> dataObjectPreflight = {},
-        bool allowSynchronousClipboardSource = false);
+        bool allowSynchronousClipboardSource = false,
+        snowdesktop::ShellDropRequest::ClipboardTracking clipboardTracking = {});
     /** @brief 为路径型外部放置建立一次 OLE 异步完成通知。 */
     bool PrepareOleAsyncFileOperation(
         IDataObject* dataObject,
@@ -4532,6 +4534,10 @@ private:
         bool volumeDefault = false;
         std::optional<snowdesktop::widget_runtime::WidgetFileDropTarget> fileDropTarget;
     };
+    void PasteClipboardContentAsFile(const ExternalSlotDestination& destination);
+    std::optional<ExternalSlotDestination> CaptureWidgetPasteDestination(
+        const DesktopWidget& widget, bool folderPopup = false) const;
+    bool HandleClipboardMenuCommand(UINT command, const ExternalSlotDestination& destination);
     std::optional<ExternalSlotDestination> CaptureExternalSlotDestination(
         POINT point, DWORD keyState);
     DWORD DropExternalSlotContent(IDataObject* dataObject,
