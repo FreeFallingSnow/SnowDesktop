@@ -709,8 +709,11 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
         const RECT contentFrame{surfaceLeft, surfaceTop,
             surfaceLeft + static_cast<LONG>(width), surfaceTop + static_cast<LONG>(height)};
         const POINT interactionPoint = lastMousePoint_;
+        const bool ownsInlinePreview = folderPreview_ && folderPreview_->inlineBounds &&
+            folderPreview_->hostWidgetId == widgetData->id;
         const POINT paintPointer = SuppressDesktopWidgetDragTargets() ||
-            (IsCollectionPopupHostedByFloatingWindow() && IsPointOccludedByOpenPopup(interactionPoint))
+            IsPointOccludedByLuaWidgetPanel(interactionPoint) ||
+            (!ownsInlinePreview && IsPointOccludedByOpenPopup(interactionPoint))
             ? POINT{LONG_MIN, LONG_MIN} : interactionPoint;
         RECT dirty{};
         if (damage && luaWidget && widgetEngine_ && item.surface && item.contentVisible &&

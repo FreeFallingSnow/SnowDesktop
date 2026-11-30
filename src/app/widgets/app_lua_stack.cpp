@@ -337,7 +337,7 @@ void DesktopApp::UpdateLuaStackIndicator(POINT point, std::wstring_view changedS
     size_t target = static_cast<size_t>(-1);
     if (!changedStack.empty())
         target = FindWidgetIndexById(std::wstring(changedStack));
-    else if (!IsLuaStackIndicatorOccluded(pointer))
+    else if (!IsPointOccludedByOpenPopup(point) && !IsLuaStackIndicatorOccluded(pointer))
         target = indicatorHover ? FindWidgetIndexById(luaStackIndicator_.stackId)
             : HitTestStandaloneWidgetIndex(point);
     if (target >= widgets_.size() || widgets_[target].type != DesktopWidgetType::LuaStack)

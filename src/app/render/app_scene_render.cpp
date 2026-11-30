@@ -50,14 +50,12 @@ void DesktopApp::DrawStaticBackground(
     };
 
     const bool suppressDesktopWidgetTargets = SuppressDesktopWidgetDragTargets();
-    const bool popupOccludesPointer =
-        !(folderPreview_ && folderPreview_->inlineBounds) && IsPointOccludedByOpenPopup(lastMousePoint_);
+    const bool popupOccludesPointer = IsPointOccludedByOpenPopup(lastMousePoint_) ||
+        IsPointOccludedByLuaWidgetPanel(lastMousePoint_);
     const POINT interactionMousePoint = lastMousePoint_;
     if (suppressDesktopWidgetTargets)
         lastMousePoint_ = { LONG_MIN, LONG_MIN };
-    // 集合弹窗（含开/关动画期间）遮挡指针时，被遮挡元素不得渲染 hover
-    // 反馈（图标高亮、组件 chrome、Dock 放大），但弹窗自身在动态层仍可用
-    // lastMousePoint_ 绘制 item hover。
+    // 弹窗内的指针位置留给弹窗绘制悬停反馈，桌面底层视为指针已移出。
     if (popupOccludesPointer)
         lastMousePoint_ = { LONG_MIN, LONG_MIN };
 

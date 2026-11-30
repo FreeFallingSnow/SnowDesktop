@@ -32,7 +32,8 @@ bool DesktopApp::UpdateWidgetHandleCursor(POINT point)
     {
         if (PtInRect(&folderPreview_->inlineTitle, point)) cursor = IDC_HAND;
     }
-    if (!cursor && !dragSession_.IsActive() && !HasActiveContextMenuSession() && !IsPointOccludedByOpenPopup(point))
+    if (!cursor && !dragSession_.IsActive() && !HasActiveContextMenuSession() &&
+        !IsPointOccludedByOpenPopup(point) && !IsPointOccludedByLuaWidgetPanel(point))
     {
         if (const auto* host = FindInactiveInlineFolderPreviewHostAtPoint(point))
         {
@@ -215,8 +216,8 @@ bool DesktopApp::IsWidgetHoverExpansionAnimating(const DesktopWidget& widget) co
 void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
 {
     namespace motion = snowdesktop::animation;
-    const bool pointerAvailable = !HasActiveContextMenuSession() &&
-        !(IsCollectionPopupHostedByFloatingWindow() && IsPointOccludedByOpenPopup(point));
+    const bool pointerAvailable = !HasActiveContextMenuSession() && !IsPointOccludedByLuaWidgetPanel(point);
+    const bool collectionOccludesPoint = IsPointOccludedByOpenPopup(point);
     bool changed = false;
     bool suppressionStillInside = false;
     bool needsFullPaint = false;
@@ -275,7 +276,10 @@ void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
                 }
             }
         }
-        const bool pointerInFrame = pointerAvailable && inFrame;
+        const bool ownsInlinePreview = folderPreview_ && folderPreview_->inlineBounds &&
+            folderPreview_->hostWidgetId == widget.id;
+        const bool pointerInFrame = pointerAvailable && inFrame &&
+            (!collectionOccludesPoint || ownsInlinePreview);
         const bool selectedFilesRetain = wasExpanded && !suppressed && !pointerInFrame &&
             !widget.selected && !retained && HasSelectedFilesInWidget(index);
         const bool expand = snowdesktop::storage_title_bar::ExpandOnHover(eligible, wasExpanded,

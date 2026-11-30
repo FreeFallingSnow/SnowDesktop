@@ -459,6 +459,7 @@ void DesktopApp::UpdateListTitleHover()
     const auto* open = GetOpenPopupWidget();
     if (!PtInRect(&listTitleHoverRect_, lastMousePoint_) || dragSession_.IsActive() ||
         HasActiveContextMenuSession() || renameController_.IsActive() ||
+        IsPointOccludedByLuaWidgetPanel(lastMousePoint_) ||
         !snowdesktop::animation::RuntimeAnimationsEnabled() ||
         (listTitleHoverPopup_ ? (!IsCollectionPopupInteractive() || !open || open->id != listTitleHoverOwner_) :
             (FindWidgetIndexById(listTitleHoverOwner_) >= widgets_.size() ||
@@ -473,6 +474,7 @@ std::optional<float> DesktopApp::ResolveListTitleHover(const std::wstring& owner
     if (owner.empty() || !PtInRect(&viewport, lastMousePoint_)) return std::nullopt;
     if (textWidth <= width + 0.5f || dragSession_.IsActive() || HasActiveContextMenuSession() ||
         renameController_.IsActive() || !snowdesktop::animation::RuntimeAnimationsEnabled() ||
+        IsPointOccludedByLuaWidgetPanel(lastMousePoint_) ||
         (popup ? !IsCollectionPopupInteractive() : IsPointOccludedByOpenPopup(lastMousePoint_)))
     {
         if (listTitleHoverOwner_ == owner && listTitleHoverPopup_ == popup) ClearListTitleHover();

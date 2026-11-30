@@ -317,7 +317,8 @@ void DesktopApp::SyncLuaWidgetTooltip()
         widgetId = luaWidgetPanelRequest_.widgetId;
         surface = luaWidgetPanelRequest_.surface;
     }
-    else if (IsBaseDesktopHoverSurfaceWindow(hit) && !IsPointOccludedByOpenPopup(point))
+    else if (IsBaseDesktopHoverSurfaceWindow(hit) && !IsPointOccludedByOpenPopup(point) &&
+        !IsPointOccludedByLuaWidgetPanel(point))
     {
         const size_t index = HitTestStandaloneWidgetIndex(point);
         if (index < widgets_.size() && IsLuaDesktopSurface(widgets_[index]) &&

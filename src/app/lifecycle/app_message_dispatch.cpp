@@ -274,7 +274,8 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (CanEditLargeIcons() && !HasActiveContextMenuSession())
         {
             POINT pointer{};
-            if (snowdesktop::private_pointer::CursorPosition(&pointer) && ScreenToClient(hwnd_, &pointer) && !IsPointOccludedByOpenPopup(pointer))
+            if (snowdesktop::private_pointer::CursorPosition(&pointer) && ScreenToClient(hwnd_, &pointer) &&
+                !IsPointOccludedByOpenPopup(pointer) && !IsPointOccludedByLuaWidgetPanel(pointer))
             {
                 const auto index = HitTestItem(pointer);
                 if (index >= 0 && static_cast<size_t>(index) < items_.size() && items_[index].largeIcon)
@@ -289,21 +290,21 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         bool resizeCursor = detailColumnResizeActive_;
         bool cursorPointAvailable = false;
-        bool pointInsideCollectionPopup = false;
+        bool desktopPointerOccluded = false;
         POINT point{};
         if (!resizeCursor && snowdesktop::private_pointer::CursorPosition(&point) &&
             ScreenToClient(hwnd_, &point))
         {
             cursorPointAvailable = true;
-            if (IsCollectionPopupInteractive())
+            const bool luaPanelOccludesPoint = IsPointOccludedByLuaWidgetPanel(point);
+            desktopPointerOccluded = luaPanelOccludesPoint || IsPointOccludedByOpenPopup(point);
+            if (!luaPanelOccludesPoint && desktopPointerOccluded && IsCollectionPopupInteractive())
             {
                 if (const DesktopWidget* popupWidget =
                         GetOpenPopupWidget())
                 {
                     const RECT popup =
                         GetCollectionPopupRect(*popupWidget);
-                    pointInsideCollectionPopup =
-                        PtInRect(&popup, point) != FALSE;
                     resizeCursor =
                         HitTestCollectionPopupDetailsDivider(
                             point, popup) !=
@@ -313,7 +314,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             for (auto it = containers_.rbegin();
                  !resizeCursor &&
-                    !pointInsideCollectionPopup &&
+                    !desktopPointerOccluded &&
                     it != containers_.rend(); ++it)
             {
                 if (desktopIconsHidden_ &&
@@ -360,8 +361,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     }
                 }
             }
-            const size_t widgetIndex =
-                HitTestStandaloneWidgetIndex(point);
+            const size_t widgetIndex = desktopPointerOccluded ? widgets_.size() : HitTestStandaloneWidgetIndex(point);
             const auto* content = widgetIndex < widgets_.size() &&
                 IsLuaDesktopSurface(widgets_[widgetIndex]) &&
                 HitTestStandaloneWidget(widgetIndex, point) == WidgetHit::Content

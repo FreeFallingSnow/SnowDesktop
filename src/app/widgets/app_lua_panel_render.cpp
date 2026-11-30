@@ -173,6 +173,15 @@ RECT DesktopApp::GetLuaWidgetPanelRect() const
     return luaWidgetPanelResize_ ? luaWidgetPanelResize_->Panel(layout) : layout;
 }
 
+bool DesktopApp::IsPointOccludedByLuaWidgetPanel(POINT point) const
+{
+    if (luaWidgetPanelRequest_.widgetId.empty() || luaWidgetPanelAnimation_.IsHidden())
+        return false;
+    if (luaWidgetPanelRequest_.modal) return true;
+    const RECT panel = GetLuaWidgetPanelRect();
+    return PtInRect(&panel, point) != FALSE;
+}
+
 RECT DesktopApp::GetLuaWidgetPanelReservedRect() const
 {
     const RECT layout = GetLuaWidgetPanelLayoutRect();

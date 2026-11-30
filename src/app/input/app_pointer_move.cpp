@@ -456,9 +456,8 @@ void DesktopApp::OnMouseMoveAt(
             bool interactionHoverRouted = false;
             const bool luaPanelInteractive = !luaWidgetPanelRequest_.widgetId.empty() &&
                 luaWidgetPanelAnimation_.IsInteractive();
-            const RECT luaPanel = luaPanelInteractive ? GetLuaWidgetPanelRect() : RECT{};
-            if (luaPanelInteractive &&
-                (luaWidgetPanelRequest_.modal || PtInRect(&luaPanel, current)))
+            const bool luaPanelOccludesPoint = IsPointOccludedByLuaWidgetPanel(current);
+            if (luaPanelInteractive && luaPanelOccludesPoint)
             {
                 widgetEngine_->ClearInteractionHover("desktop");
                 const RECT content = GetLuaWidgetPanelContentRect();
@@ -475,7 +474,7 @@ void DesktopApp::OnMouseMoveAt(
                 else
                     widgetEngine_->ClearInteractionHover(surface);
             }
-            else
+            else if (!luaPanelOccludesPoint && !IsPointOccludedByOpenPopup(current))
             {
                 if (luaPanelInteractive)
                     widgetEngine_->ClearInteractionHover(luaWidgetPanelRequest_.surface);
@@ -1652,8 +1651,9 @@ void DesktopApp::OnMouseMoveAt(
                 a.index == b.index;
         };
         auto findHoverVisual = [&](POINT point) -> MouseHoverVisual {
-            const bool coveredByWindow = IsCollectionPopupHostedByFloatingWindow() && IsPointOccludedByOpenPopup(point);
-            const auto* inactiveHost = coveredByWindow ? nullptr : FindInactiveInlineFolderPreviewHostAtPoint(point);
+            if (IsPointOccludedByLuaWidgetPanel(point)) return {};
+            const bool collectionOccludesPoint = IsPointOccludedByOpenPopup(point);
+            const auto* inactiveHost = collectionOccludesPoint ? nullptr : FindInactiveInlineFolderPreviewHostAtPoint(point);
             const InlineFolderPreviewProjection projection(inactiveHost ? this : nullptr,
                 inactiveHost ? inactiveHost->id : std::wstring{});
             if (const DesktopWidget* popupWidget =
@@ -1699,6 +1699,8 @@ void DesktopApp::OnMouseMoveAt(
                 return {
                     hoverOwner, hoverOwner, 2, 0, true, previewHost, popupRect_, layer };
             }
+
+            if (collectionOccludesPoint) return {};
 
             if (DockContainer* dock = GetDockContainerAtPoint(point))
             {
@@ -2029,9 +2031,11 @@ void DesktopApp::OnMouseMoveAt(
                 const RECT frame = GetDesktopWidgetHoverFrameRect(
                     w, GetStandaloneWidgetFrameRect(w));
                 const bool pointerWasInside =
-                    PtInRect(&frame, oldMouse) != FALSE;
+                    PtInRect(&frame, oldMouse) != FALSE &&
+                    !IsPointOccludedByOpenPopup(oldMouse) && !IsPointOccludedByLuaWidgetPanel(oldMouse);
                 const bool pointerIsInside =
-                    PtInRect(&frame, current) != FALSE;
+                    PtInRect(&frame, current) != FALSE &&
+                    !IsPointOccludedByOpenPopup(current) && !IsPointOccludedByLuaWidgetPanel(current);
                 const bool interactionRetained =
                     popupWidgetIndex_ == widgetIndex ||
                     RetainsInlineFolderPreview(w) ||

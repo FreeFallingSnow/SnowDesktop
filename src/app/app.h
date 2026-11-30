@@ -2698,6 +2698,7 @@ private:
     void PublishCollectionPopupFanBackdrops();
     RECT GetLuaWidgetPanelLayoutRect() const;
     RECT GetLuaWidgetPanelRect() const;
+    bool IsPointOccludedByLuaWidgetPanel(POINT point) const;
     RECT GetLuaWidgetPanelReservedRect() const;
     static constexpr float kLuaWidgetPanelCornerRadius = 18.0f;
     POINT GetLuaWidgetPanelAnimationAnchor(const RECT& panel) const;
