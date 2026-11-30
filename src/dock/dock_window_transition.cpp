@@ -64,22 +64,33 @@ snowdesktop::dock_genie::Rect DeformationRect(RECT rect) noexcept
             static_cast<double>(rect.bottom)};
 }
 
-snowdesktop::dock_genie::Rect GenieDockTarget(RECT anchor, snowdesktop::dock_genie::Edge edge) noexcept
+snowdesktop::dock_genie::Rect GenieDockTarget(RECT anchor, const snowdesktop::dock_genie::Rect& window,
+    snowdesktop::dock_genie::Edge edge) noexcept
 {
-    auto target = DeformationRect(anchor);
     using snowdesktop::dock_genie::Edge;
+    auto target = DeformationRect(anchor);
     const bool vertical = snowdesktop::dock_genie::Vertical(edge);
-    const bool inwardIncreases = edge == Edge::Left || edge == Edge::Top;
     double& axisStart = vertical ? target.top : target.left;
     double& axisEnd = vertical ? target.bottom : target.right;
+    const double windowCenter = vertical ? (window.top + window.bottom) * 0.5
+                                         : (window.left + window.right) * 0.5;
+    const double anchorCenter = (axisStart + axisEnd) * 0.5;
+    const bool entersFromStart = windowCenter < anchorCenter ||
+        (windowCenter == anchorCenter && (edge == Edge::Bottom || edge == Edge::Right));
 
-    // Keep the narrow mouth inside the icon, shifted toward the screen interior.
-    // Usable anchors span at least two pixels, leaving room for a one-pixel mouth.
-    constexpr double inwardFraction = 0.65;
-    const double landing = std::lerp(axisStart, axisEnd,
-        inwardIncreases ? inwardFraction : 1.0 - inwardFraction);
-    axisStart = landing - 0.5;
-    axisEnd = landing + 0.5;
+    // Fold from the window's side of the icon and stop 5% short of the
+    // opposite edge. The one-pixel mouth fits inside every usable anchor.
+    const double farEdgeInset = (axisEnd - axisStart) * 0.05;
+    if (entersFromStart)
+    {
+        axisEnd -= farEdgeInset;
+        axisStart = axisEnd - 1.0;
+    }
+    else
+    {
+        axisStart += farEdgeInset;
+        axisEnd = axisStart + 1.0;
+    }
     return target;
 }
 
@@ -1837,7 +1848,7 @@ bool DockWindowTransition::ApplyGenieFrame(double collapsed, BYTE opacity)
         !compositionDevice_ || !compositionEffect_)
         return false;
     const auto window = DeformationRect(windowRect_);
-    const auto target = GenieDockTarget(dockRect_, genieEdge_);
+    const auto target = GenieDockTarget(dockRect_, window, genieEdge_);
     HRESULT hr = S_OK;
     const bool geometryChanged = !hasLastFrame_ || lastGenieCollapse_ != collapsed;
     const bool opacityChanged = !hasLastFrame_ || lastFrameOpacity_ != opacity;
@@ -1872,7 +1883,7 @@ bool DockWindowTransition::StartGenieTimeline()
     namespace genie = snowdesktop::dock_genie;
     if (genieStrips_.size() != genie::StripCount) return false;
     const auto window = DeformationRect(windowRect_);
-    const auto target = GenieDockTarget(dockRect_, genieEdge_);
+    const auto target = GenieDockTarget(dockRect_, window, genieEdge_);
     const bool vertical = genie::Vertical(genieEdge_);
     const std::array<std::array<int, 2>, 7> elements{{{0, 0},
         vertical ? std::array<int, 2>{1, 0} : std::array<int, 2>{0, 1}, {1, 1},
