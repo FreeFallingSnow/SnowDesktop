@@ -152,7 +152,8 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     const float iconPeak = options.iconSize * (options.scale - 1.f);
     std::vector<TrackCell> cells;
     cells.reserve(input.size());
-    float widest = static_cast<float>(options.pitch);
+    float shoulder = 0.f;
+    const auto isWide = [&](const TrackCell& cell) { return cell.end - cell.start > options.pitch + 1.f; };
     for (size_t i = 0; i < input.size(); ++i)
     {
         if (IsRectEmpty(&input[i])) continue;
@@ -162,7 +163,13 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
         const float visibleStart = start + (spacing / 2) * insetScale;
         const float visibleEnd = end - ((spacing + 1) / 2) * insetScale;
         cells.push_back({start, end, visibleStart, visibleEnd, i});
-        widest = std::max(widest, end - start);
+        if (isWide(cells.back()))
+        {
+            const float distance = std::max({0.f, start - options.pointer, options.pointer - end});
+            const float proximity = options.single ? 1.f : 1.f - SmoothStep(distance / options.pitch);
+            const float widthWeight = SmoothStep((end - start - options.pitch) / (2.f * options.pitch));
+            shoulder = std::max(shoulder, widthWeight * proximity);
+        }
     }
     if (cells.empty()) return output;
     std::ranges::stable_sort(cells, {}, &TrackCell::start);
@@ -170,7 +177,8 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     // slope decreases to zero at the radius, so equal-width cells farther out
     // always grow less. Wide cells sample more of the same field rather than
     // introducing new peaks around their edges.
-    const float shoulder = SmoothStep((widest - options.pitch) / (2.f * options.pitch));
+    // Widen the wave only in the capsule's neighborhood, fading back to
+    // the ordinary profile across the adjacent pitch.
     const auto profile = [shoulder](float distance) {
         const float t = std::clamp(distance, 0.f, 1.f);
         const float square = t * t;
@@ -188,7 +196,7 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     if (!options.single)
     {
         const auto anchor = std::ranges::find_if(cells, [&](const TrackCell& cell) {
-            return cell.end - cell.start > options.pitch + 1.f &&
+            return isWide(cell) &&
                 options.pointer >= cell.start && options.pointer <= cell.end;
         });
         if (anchor != cells.end())
@@ -227,7 +235,6 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     // Both sides of each gap share the same sample, so spacing is preserved
     // and all edge shifts are monotone as the pointer sweeps the track.
     float startGrowth = displacement(cells.front().start);
-    const auto isWide = [&](const TrackCell& cell) { return cell.end - cell.start > options.pitch + 1.f; };
     size_t firstLimiter = cells.size();
     size_t endLimiter = cells.size();
     for (size_t i = 0; i < cells.size(); ++i)
