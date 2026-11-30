@@ -3027,5 +3027,9 @@
   "settings.dock.windowTitles.multiple": "Multiple windows only",
   "app.menu.paste_as_file": "Paste content",
   "app.menu.paste_image_as_file_hint": "Save the current clipboard image as a .png file.",
-  "app.menu.paste_text_as_file_hint": "Save the current clipboard text as a .txt file."
+  "app.menu.paste_text_as_file_hint": "Save the current clipboard text as a {0} file.",
+  "app.menu.save_clipboard_format": "Save as {0} file",
+  "app.menu.paste_rich_text_as_file_hint": "Save the current formatted clipboard content as a {0} file.",
+  "app.menu.recognize_clipboard_image_hint": "Recognize text in the clipboard image and save it as a .txt file",
+  "app.menu.recognize_clipboard_image": "Extract text from image"
 }

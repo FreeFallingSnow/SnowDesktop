@@ -3027,5 +3027,9 @@
   "settings.dock.windowTitles.multiple": "僅多視窗",
   "app.menu.paste_as_file": "貼上內容",
   "app.menu.paste_image_as_file_hint": "將目前剪貼簿中的圖片儲存為 .png 檔案。",
-  "app.menu.paste_text_as_file_hint": "將目前剪貼簿中的文字儲存為 .txt 檔案。"
+  "app.menu.paste_text_as_file_hint": "將目前剪貼簿中的文字儲存為 {0} 檔案。",
+  "app.menu.save_clipboard_format": "儲存為 {0} 檔案",
+  "app.menu.paste_rich_text_as_file_hint": "將目前剪貼簿中的格式化文字儲存為 {0} 檔案。",
+  "app.menu.recognize_clipboard_image_hint": "辨識剪貼簿圖片中的文字並儲存為 .txt 檔案",
+  "app.menu.recognize_clipboard_image": "圖片轉文字"
 }

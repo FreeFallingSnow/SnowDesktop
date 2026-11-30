@@ -3027,5 +3027,9 @@
   "settings.dock.windowTitles.multiple": "Seulement avec plusieurs fenêtres",
   "app.menu.paste_as_file": "Coller le contenu",
   "app.menu.paste_image_as_file_hint": "Enregistre l'image du presse-papiers dans un fichier .png.",
-  "app.menu.paste_text_as_file_hint": "Enregistre le texte du presse-papiers dans un fichier .txt."
+  "app.menu.paste_text_as_file_hint": "Enregistre le texte du presse-papiers dans un fichier {0}.",
+  "app.menu.save_clipboard_format": "Enregistrer dans un fichier {0}",
+  "app.menu.paste_rich_text_as_file_hint": "Enregistre le contenu mis en forme du presse-papiers dans un fichier {0}.",
+  "app.menu.recognize_clipboard_image_hint": "Reconnaître le texte de l’image du Presse-papiers et l’enregistrer dans un fichier .txt",
+  "app.menu.recognize_clipboard_image": "Extraire le texte de l’image"
 }

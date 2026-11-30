@@ -3027,5 +3027,9 @@
   "settings.dock.windowTitles.multiple": "複数ウィンドウのみ",
   "app.menu.paste_as_file": "内容を貼り付け",
   "app.menu.paste_image_as_file_hint": "クリップボードの画像を .png ファイルとして保存します。",
-  "app.menu.paste_text_as_file_hint": "クリップボードのテキストを .txt ファイルとして保存します。"
+  "app.menu.paste_text_as_file_hint": "クリップボードのテキストを {0} ファイルとして保存します。",
+  "app.menu.save_clipboard_format": "{0} ファイルとして保存",
+  "app.menu.paste_rich_text_as_file_hint": "クリップボードの書式付きコンテンツを {0} ファイルとして保存します。",
+  "app.menu.recognize_clipboard_image_hint": "クリップボード内の画像から文字を認識し、.txt ファイルとして保存します",
+  "app.menu.recognize_clipboard_image": "画像からテキストを抽出"
 }

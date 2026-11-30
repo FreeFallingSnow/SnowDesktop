@@ -3027,5 +3027,9 @@
   "settings.dock.windowTitles.multiple": "Nur mehrere Fenster",
   "app.menu.paste_as_file": "Inhalt einfügen",
   "app.menu.paste_image_as_file_hint": "Das Bild in der Zwischenablage als .png-Datei speichern.",
-  "app.menu.paste_text_as_file_hint": "Den Text in der Zwischenablage als .txt-Datei speichern."
+  "app.menu.paste_text_as_file_hint": "Den Text in der Zwischenablage als {0}-Datei speichern.",
+  "app.menu.save_clipboard_format": "Als {0}-Datei speichern",
+  "app.menu.paste_rich_text_as_file_hint": "Den formatierten Inhalt der Zwischenablage als {0}-Datei speichern.",
+  "app.menu.recognize_clipboard_image_hint": "Text im Bild aus der Zwischenablage erkennen und als .txt-Datei speichern",
+  "app.menu.recognize_clipboard_image": "Text aus Bild extrahieren"
 }

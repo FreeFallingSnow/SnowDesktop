@@ -3027,5 +3027,9 @@
   "settings.dock.windowTitles.multiple": "Somente com várias janelas",
   "app.menu.paste_as_file": "Colar conteúdo",
   "app.menu.paste_image_as_file_hint": "Salva a imagem da área de transferência em um arquivo .png.",
-  "app.menu.paste_text_as_file_hint": "Salva o texto da área de transferência em um arquivo .txt."
+  "app.menu.paste_text_as_file_hint": "Salva o texto da área de transferência em um arquivo {0}.",
+  "app.menu.save_clipboard_format": "Salvar como arquivo {0}",
+  "app.menu.paste_rich_text_as_file_hint": "Salva o conteúdo formatado da área de transferência em um arquivo {0}.",
+  "app.menu.recognize_clipboard_image_hint": "Reconheça o texto da imagem da área de transferência e salve-o como um arquivo .txt",
+  "app.menu.recognize_clipboard_image": "Extrair texto da imagem"
 }

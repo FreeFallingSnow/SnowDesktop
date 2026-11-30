@@ -3027,5 +3027,9 @@
   "settings.dock.windowTitles.multiple": "창이 여러 개일 때만",
   "app.menu.paste_as_file": "내용 붙여넣기",
   "app.menu.paste_image_as_file_hint": "클립보드의 이미지를 .png 파일로 저장합니다.",
-  "app.menu.paste_text_as_file_hint": "클립보드의 텍스트를 .txt 파일로 저장합니다."
+  "app.menu.paste_text_as_file_hint": "클립보드의 텍스트를 {0} 파일로 저장합니다.",
+  "app.menu.save_clipboard_format": "{0} 파일로 저장",
+  "app.menu.paste_rich_text_as_file_hint": "클립보드의 서식 있는 콘텐츠를 {0} 파일로 저장합니다.",
+  "app.menu.recognize_clipboard_image_hint": "클립보드 이미지의 텍스트를 인식하고 .txt 파일로 저장합니다",
+  "app.menu.recognize_clipboard_image": "이미지에서 텍스트 추출"
 }
