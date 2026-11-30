@@ -3026,5 +3026,6 @@
   "settings.dock.windowTitles.all": "すべて",
   "settings.dock.windowTitles.multiple": "複数ウィンドウのみ",
   "app.menu.paste_as_file": "内容を貼り付け",
-  "app.menu.paste_as_file_hint": "クリップボードの画像は .png、テキストは .txt として保存します。"
+  "app.menu.paste_image_as_file_hint": "クリップボードの画像を .png ファイルとして保存します。",
+  "app.menu.paste_text_as_file_hint": "クリップボードのテキストを .txt ファイルとして保存します。"
 }

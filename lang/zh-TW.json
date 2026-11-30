@@ -3026,5 +3026,6 @@
   "settings.dock.windowTitles.all": "全部",
   "settings.dock.windowTitles.multiple": "僅多視窗",
   "app.menu.paste_as_file": "貼上內容",
-  "app.menu.paste_as_file_hint": "將目前剪貼簿中的圖片儲存為 .png，文字儲存為 .txt。"
+  "app.menu.paste_image_as_file_hint": "將目前剪貼簿中的圖片儲存為 .png 檔案。",
+  "app.menu.paste_text_as_file_hint": "將目前剪貼簿中的文字儲存為 .txt 檔案。"
 }

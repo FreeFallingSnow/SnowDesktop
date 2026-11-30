@@ -3026,5 +3026,6 @@
   "settings.dock.windowTitles.all": "Toutes",
   "settings.dock.windowTitles.multiple": "Seulement avec plusieurs fenêtres",
   "app.menu.paste_as_file": "Coller le contenu",
-  "app.menu.paste_as_file_hint": "Enregistre les images du presse-papiers en .png et le texte en .txt."
+  "app.menu.paste_image_as_file_hint": "Enregistre l'image du presse-papiers dans un fichier .png.",
+  "app.menu.paste_text_as_file_hint": "Enregistre le texte du presse-papiers dans un fichier .txt."
 }

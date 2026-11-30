@@ -3026,5 +3026,6 @@
   "settings.dock.windowTitles.all": "All",
   "settings.dock.windowTitles.multiple": "Multiple windows only",
   "app.menu.paste_as_file": "Paste content",
-  "app.menu.paste_as_file_hint": "Save the current clipboard image as .png or text as .txt."
+  "app.menu.paste_image_as_file_hint": "Save the current clipboard image as a .png file.",
+  "app.menu.paste_text_as_file_hint": "Save the current clipboard text as a .txt file."
 }

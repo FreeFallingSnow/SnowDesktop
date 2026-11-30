@@ -3026,5 +3026,6 @@
   "settings.dock.windowTitles.all": "Alle",
   "settings.dock.windowTitles.multiple": "Nur mehrere Fenster",
   "app.menu.paste_as_file": "Inhalt einfügen",
-  "app.menu.paste_as_file_hint": "Bilder aus der Zwischenablage als .png speichern, Text als .txt."
+  "app.menu.paste_image_as_file_hint": "Das Bild in der Zwischenablage als .png-Datei speichern.",
+  "app.menu.paste_text_as_file_hint": "Den Text in der Zwischenablage als .txt-Datei speichern."
 }

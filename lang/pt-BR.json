@@ -3026,5 +3026,6 @@
   "settings.dock.windowTitles.all": "Todas",
   "settings.dock.windowTitles.multiple": "Somente com várias janelas",
   "app.menu.paste_as_file": "Colar conteúdo",
-  "app.menu.paste_as_file_hint": "Salva as imagens da área de transferência como .png e o texto como .txt."
+  "app.menu.paste_image_as_file_hint": "Salva a imagem da área de transferência em um arquivo .png.",
+  "app.menu.paste_text_as_file_hint": "Salva o texto da área de transferência em um arquivo .txt."
 }
