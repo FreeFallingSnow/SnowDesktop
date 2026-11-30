@@ -88,7 +88,7 @@ struct SystemPanel::Impl
     std::function<void(HMONITOR,bool)> trayStateChanged;HMONITOR expandedTrayMonitor=nullptr;
     std::function<UINT(POINT,HWND,CalendarMenuKind)> calendarMenuHandler;
     std::function<UINT(POINT,HWND,const std::vector<std::wstring>&,std::size_t)> calendarChoiceMenuHandler;
-    std::function<UINT(POINT, HWND, bool)> trayPanelMenuHandler;
+    std::function<UINT(POINT, HWND, bool, bool)> trayPanelMenuHandler;
     UiAnimationScheduler* scheduler=nullptr;UiScheduleToken animationToken=0;quick_navigation_animation_rules::State slide;
     struct ComposedSlide
     {
@@ -1044,7 +1044,7 @@ struct SystemPanel::Impl
         input.Cancel();
         modal = menuOpen = true;
         UINT command = 0;
-        try { command = trayPanelMenuHandler(screen, window, *horizontal); }
+        try { command = trayPanelMenuHandler(screen, window, *horizontal, panelId != 0); }
         catch (...) { if (life->alive) modal = menuOpen = false; throw; }
         if (!life->alive) return;
         modal = menuOpen = false;
@@ -1055,8 +1055,9 @@ struct SystemPanel::Impl
             transition.Cancel(); afterClose = {}; Animate(false);
             return;
         }
-        if ((command == 1 || command == 2) && active->SetTrayPanelHorizontal(panelId, command == 2) &&
-            life->alive && model == active && Arrange())
+        const bool changed = command == 3 ? active->RemoveTrayPanel(panelId) :
+            (command == 1 || command == 2) && active->SetTrayPanelHorizontal(panelId, command == 2);
+        if (changed && life->alive && model == active && Arrange())
             Paint();
     }
     void TrayMiddleMouse(UINT message,POINT point)
@@ -1623,7 +1624,7 @@ bool SystemPanel::PreviewTrayDrop(std::string_view key,POINT p)
     return next.has_value();
 }
 void SystemPanel::SetTrayDragFeedback(TrayDragFeedback feedback){impl_->dragFeedback=std::move(feedback);}
-void SystemPanel::SetTrayPanelMenuHandler(std::function<UINT(POINT, HWND, bool)> callback)
+void SystemPanel::SetTrayPanelMenuHandler(std::function<UINT(POINT, HWND, bool, bool)> callback)
 {impl_->trayPanelMenuHandler=std::move(callback);}
 void SystemPanel::SetTrayStateChanged(std::function<void(HMONITOR,bool)> callback){impl_->trayStateChanged=std::move(callback);}
 void SystemPanel::SetNativeControlsHandler(std::function<void(HWND,RECT)> callback){impl_->nativeControls=std::move(callback);}

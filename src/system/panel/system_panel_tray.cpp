@@ -16,6 +16,7 @@ constexpr float PanelPadding = 10.f;
 constexpr float PanelGap = 8.f;
 constexpr float Cell = 36.f;
 constexpr float Step = 38.f;
+constexpr float HorizontalStep = Cell;
 constexpr int Columns = 5;
 constexpr float AddHeight = 42.f;
 
@@ -111,12 +112,16 @@ void SystemPanelModel::Tray()
     {
         const D2D1_RECT_F bounds{0, top, PanelWidth, top + group.height};
         const auto visibleBounds = Intersect(bounds, scrollViewport_);
-        const D2D1_RECT_F iconViewport{PanelPadding, scrollViewport_.top, PanelWidth - PanelPadding, scrollViewport_.bottom};
-        const float contentWidth = std::max(0.f, Step * static_cast<float>(group.icons.size()) - (Step - Cell));
+        const float contentWidth = HorizontalStep * static_cast<float>(group.icons.size());
         const float horizontalMax = group.horizontal ?
-            std::max(0.f, contentWidth - (iconViewport.right - iconViewport.left)) : 0.f;
+            std::max(0.f, contentWidth - (PanelWidth - 2 * PanelPadding)) : 0.f;
         auto& offset = trayHorizontalOffsets_[group.id];
         offset = std::clamp(offset, 0.f, horizontalMax);
+        // Preserve the inset at a content endpoint. A side with more items
+        // can show a partial icon all the way to the panel edge.
+        const D2D1_RECT_F iconViewport{offset > 0 ? 0.f : PanelPadding, scrollViewport_.top,
+            offset < horizontalMax ? PanelWidth : PanelWidth - PanelPadding, scrollViewport_.bottom};
+        const float contentLeft = PanelPadding - offset;
         trayPanelLayout_.push_back({group.id, bounds, visibleBounds, iconViewport, horizontalMax});
         if (Visible(visibleBounds)) scene_.cards.push_back(visibleBounds);
 
@@ -124,7 +129,9 @@ void SystemPanelModel::Tray()
         int index = 0;
         for (const auto* icon : group.icons)
         {
-            const float x = PanelPadding + Step * static_cast<float>(group.horizontal ? index : index % Columns) - offset;
+            const float x = group.horizontal
+                ? contentLeft + HorizontalStep * static_cast<float>(index)
+                : PanelPadding + Step * static_cast<float>(index % Columns);
             const float y = top + PanelPadding + Step * static_cast<float>(group.horizontal ? 0 : index / Columns);
             auto& node = Add("tray:" + icon->key, ui::Role::Icon, {x, y, x + Cell, y + Cell}, L"", L"\uE8A5");
             node.clip = iconViewport;
@@ -145,7 +152,12 @@ void SystemPanelModel::Tray()
             const auto row = Intersect(iconViewport, {iconViewport.left, top + PanelPadding,
                 iconViewport.right, top + PanelPadding + Cell});
             if (Visible(row))
-                scene_.horizontalScrollClips.push_back({firstIcon, scene_.nodes.size(), row, offset, horizontalMax});
+            {
+                const float hiddenLeft = std::max(0.f, row.left - contentLeft);
+                const float hiddenRight = std::max(0.f, contentLeft + contentWidth - row.right);
+                scene_.horizontalScrollClips.push_back({firstIcon, scene_.nodes.size(), row,
+                    hiddenLeft, hiddenLeft + hiddenRight});
+            }
         }
         if (group.id == 0 && notice)
         {
@@ -222,6 +234,18 @@ bool SystemPanelModel::SetTrayPanelHorizontal(int panelId, bool horizontal)
     auto next = settings_;
     if (panelId == 0) next.trayHorizontalScroll = horizontal;
     else std::ranges::find(next.trayPanels, panelId, &TrayPanelSettings::id)->horizontalScroll = horizontal;
+    SaveTraySettings(std::move(next));
+    return true;
+}
+
+bool SystemPanelModel::RemoveTrayPanel(int panelId)
+{
+    if (closed_ || action_ != StatusBarAction::Tray || panelId == 0) return false;
+    auto next = settings_;
+    if (!std::erase_if(next.trayPanels, [panelId](const auto& panel) { return panel.id == panelId; }))
+        return false;
+    // An unassigned identity belongs to the first panel, including identities
+    // whose applications are temporarily offline. Keep the shared order.
     SaveTraySettings(std::move(next));
     return true;
 }

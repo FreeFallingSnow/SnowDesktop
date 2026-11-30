@@ -388,7 +388,7 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             return command;
         });
         systemPanel_->SetTrayDragFeedback(MakeStatusBarTrayDragFeedback());
-        systemPanel_->SetTrayPanelMenuHandler([this](POINT screen, HWND owner, bool horizontal) -> UINT {
+        systemPanel_->SetTrayPanelMenuHandler([this](POINT screen, HWND owner, bool horizontal, bool canRemove) -> UINT {
             if (exitRequested_) return 0;
             HMENU menu = CreatePopupMenu();
             if (!menu) return 0;
@@ -408,6 +408,11 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 };
                 append(1, "statusBar.trayPanelTiled", L"\uF462", !horizontal);
                 append(2, "statusBar.trayPanelHorizontal", L"\U000F02A1", horizontal);
+                if (canRemove)
+                {
+                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+                    append(3, "statusBar.trayPanelDelete", L"\uF34C", false);
+                }
                 command = ShowModernMenu(menu, screen, owner, false, false, nullptr,
                     {}, {}, {}, nullptr, {}, true);
             }

@@ -100,6 +100,7 @@ public:
     std::optional<int> TrayPanelAt(D2D1_POINT_2F) const;
     std::optional<bool> TrayPanelHorizontal(int panelId) const;
     bool SetTrayPanelHorizontal(int panelId, bool horizontal);
+    bool RemoveTrayPanel(int panelId);
     bool CanScrollTrayHorizontally(D2D1_POINT_2F) const;
     bool ScrollTrayHorizontally(D2D1_POINT_2F, float delta);
     void Scroll(float delta);

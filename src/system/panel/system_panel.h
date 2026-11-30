@@ -44,7 +44,7 @@ public:
     bool DropTrayIcon(std::string_view,POINT);
     bool PreviewTrayDrop(std::string_view,POINT);
     void SetTrayDragFeedback(TrayDragFeedback);
-    void SetTrayPanelMenuHandler(std::function<UINT(POINT, HWND, bool)>);
+    void SetTrayPanelMenuHandler(std::function<UINT(POINT, HWND, bool, bool)>);
     void SetTrayStateChanged(std::function<void(HMONITOR,bool)>);
     void SetNativeControlsHandler(std::function<void(HWND,RECT)>);
     void SetShortcutHandler(std::function<void(SystemPanelShortcut,HWND)>);
