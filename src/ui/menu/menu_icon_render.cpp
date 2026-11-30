@@ -1079,9 +1079,7 @@ bool DrawQuickAction(HDC dc, HFONT textFont, HFONT iconFont,
         ? palette.disabledText : palette.text;
     const int oldBackgroundMode = SetBkMode(dc, TRANSPARENT);
     const COLORREF oldTextColor = SetTextColor(dc, foreground);
-    RECT contentBounds = bounds;
-    if (item.hasSubmenu) contentBounds.right -= metrics.arrowColumnWidth;
-    RECT iconBounds = contentBounds;
+    RECT iconBounds = bounds;
     iconBounds.left += metrics.outerInset;
     iconBounds.right -= metrics.outerInset;
     iconBounds.top += metrics.outerInset;
@@ -1103,19 +1101,11 @@ bool DrawQuickAction(HDC dc, HFONT textFont, HFONT iconFont,
             foreground, accent, disabled);
         if (oldFont) SelectObject(dc, oldFont);
     }
-    if (item.hasSubmenu && iconFont)
-    {
-        oldFont = SelectObject(dc, iconFont);
-        const RECT arrowBounds{contentBounds.right, iconBounds.top,
-            bounds.right - metrics.outerInset, iconBounds.bottom};
-        DrawGlyphLayer(dc, L"\uF2A2", arrowBounds, foreground, &bounds, false); // chevron_down_16_regular
-        if (oldFont) SelectObject(dc, oldFont);
-    }
 
     oldFont = SelectObject(dc,
         textFont ? static_cast<HGDIOBJ>(textFont)
                  : GetStockObject(DEFAULT_GUI_FONT));
-    RECT labelBounds = contentBounds;
+    RECT labelBounds = bounds;
     labelBounds.left += metrics.outerInset;
     labelBounds.right -= metrics.outerInset;
     labelBounds.top = iconBounds.bottom + metrics.quickActionLabelGap;

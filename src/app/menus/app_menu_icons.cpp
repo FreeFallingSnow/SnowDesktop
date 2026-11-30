@@ -549,12 +549,11 @@ void DesktopApp::AppendClipboardMenuActions(HMENU menu)
     namespace actions = snowdesktop::clipboard_menu_actions;
     snowdesktop::external_drop_content::ClipboardContentFormats content;
     using snowdesktop::menu_icon::BuiltinIcon;
-    if (HasPasteableFileClipboardData(&content))
-    {
-        AppendMenuW(menu, MF_STRING, kContextPasteCommand, _LW("app.menu.paste"));
-        SetMenuItemIcon(menu, kContextPasteCommand, L"\uF2D5", MenuIconFont::FluentRegular, BuiltinIcon::Paste);
-        SetMenuItemQuickAction(menu, kContextPasteCommand);
-    }
+    const bool canPasteFiles = HasPasteableFileClipboardData(&content);
+    AppendMenuW(menu, MF_STRING | (canPasteFiles ? MF_ENABLED : MF_GRAYED),
+        kContextPasteCommand, _LW("app.menu.paste"));
+    SetMenuItemIcon(menu, kContextPasteCommand, L"\uF2D5", MenuIconFont::FluentRegular, BuiltinIcon::Paste);
+    SetMenuItemQuickAction(menu, kContextPasteCommand);
     if (content.image || content.text || content.html)
     {
         const HMENU formats = CreatePopupMenu();
@@ -584,7 +583,6 @@ void DesktopApp::AppendClipboardMenuActions(HMENU menu)
         }
         SetMenuItemIcon(menu, kContextPasteAsFileCommand, snowdesktop::menu_fluent_glyphs::kPasteAsFile,
             MenuIconFont::FluentRegular, BuiltinIcon::PasteContent);
-        SetMenuItemQuickAction(menu, kContextPasteAsFileCommand);
     }
 }
 

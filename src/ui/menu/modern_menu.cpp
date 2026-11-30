@@ -1169,8 +1169,9 @@ private:
         popup->items = &items;
         popup->depth = depth;
         popup->parentItem = parentItem;
-        // An anchor on the parent's boundary can belong to the neighbouring
-        // display. Keep the child on the parent's work area.
+        // A submenu anchor is the parent's exclusive right edge. At a monitor
+        // seam that point belongs to the neighbouring display, not the menu.
+        // Keep layout, placement and subsequent refreshes on the same work area.
         popup->workArea = parent ? parent->workArea : ResolveRootWorkArea();
         CalculateLayout(*popup);
         PlacePopup(*popup, anchor, parent);
@@ -1368,12 +1369,9 @@ private:
             // Keep ordinary buttons uniform and let long labels widen their own cells.
             uniformWidth = std::min(uniformWidth, metrics_.quickActionUniformWidthLimit);
             int actionWidth = 0;
-            for (size_t column = 0; column < quickWidths.size(); ++column)
+            for (int& cellWidth : quickWidths)
             {
-                auto& cellWidth = quickWidths[column];
                 cellWidth = std::max(cellWidth, uniformWidth);
-                if (!(*popup.items)[quickIndices[column]].children.empty())
-                    cellWidth += metrics_.arrowColumnWidth;
                 actionWidth += cellWidth;
             }
             width = std::max(width, actionWidth + metrics_.outerInset * 2);
@@ -1603,23 +1601,12 @@ private:
         int top = anchor.y;
         if (parent)
         {
-            if (popup.parentItem >= 0 && static_cast<size_t>(popup.parentItem) < parent->items->size() &&
-                UsesQuickActionStrip(*parent, (*parent->items)[popup.parentItem]))
+            left = parent->panelScreenOrigin.x + parent->panelWidth -
+                Scale(kSubmenuOverlapDip, options_.dpi);
+            if (left + popup.panelWidth > popup.workArea.right)
             {
-                const RECT button = ItemScreenRect(*parent, popup.parentItem);
-                const LONG below = popup.workArea.bottom - button.bottom;
-                const LONG above = button.top - popup.workArea.top;
-                left = button.left;
-                top = below >= popup.panelHeight || below >= above
-                    ? button.bottom : button.top - popup.panelHeight;
-            }
-            else
-            {
-                left = parent->panelScreenOrigin.x + parent->panelWidth -
+                left = parent->panelScreenOrigin.x - popup.panelWidth +
                     Scale(kSubmenuOverlapDip, options_.dpi);
-                if (left + popup.panelWidth > popup.workArea.right)
-                    left = parent->panelScreenOrigin.x - popup.panelWidth +
-                        Scale(kSubmenuOverlapDip, options_.dpi);
             }
         }
         else

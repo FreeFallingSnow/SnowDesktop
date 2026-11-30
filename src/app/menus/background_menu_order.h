@@ -51,8 +51,8 @@ inline Position Resolve(const modern_menu::Item& item)
 {
     // Author actions keep their order even when they use a host-like glyph.
     if (ContainsAuthorAction(item)) return {};
-    // Ordinary parent IDs can originate from opaque HMENU values. Only the
-    // explicitly identified New cascade owns a host command in this branch.
+    // Only recognize an app cascade by its command and icon, since other
+    // parent IDs can originate from opaque HMENU values.
     const bool hostCommand = item.children.empty() ||
         (item.command == kContextNewMenu && item.builtinIcon == menu_icon::BuiltinIcon::NewItem) ||
         (item.command == kContextPasteAsFileCommand && item.builtinIcon == menu_icon::BuiltinIcon::PasteContent);
@@ -60,9 +60,9 @@ inline Position Resolve(const modern_menu::Item& item)
     {
     case kContextWidgetOpenFolder: return {Group::Actions, 0};
     case kContextWidgetOpen: return {Group::Actions, 10};
+    case kContextPasteAsFileCommand: return {Group::Actions, 15};
     case kContextNewMenu: return {Group::Actions, 20};
     case kContextPasteCommand: return {Group::Actions, 30};
-    case kContextPasteAsFileCommand: return {Group::Actions, 35};
     case kContextWidgetManualCollect: return {Group::Actions, 40};
     case kContextRefreshCommand: return {Group::Actions, 60};
     case kContextWidgetToggleSingleCellMode: return {Group::Content, 0};
@@ -115,7 +115,6 @@ inline int QuickOrder(UINT command)
     switch (command)
     {
     case kContextPasteCommand: return 0;
-    case kContextPasteAsFileCommand: return 5;
     case kContextRefreshCommand: return 10;
     case kContextWidgetEdit: return 20;
     case kContextWidgetRename: return 30;
