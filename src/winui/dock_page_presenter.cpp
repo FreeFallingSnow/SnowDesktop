@@ -7,6 +7,7 @@
 
 #include "dock_page_presenter.h"
 #include "bar_monitor_overrides_editor.h"
+#include "bar_monitor_visibility_editor.h"
 #include "settings_presenter_controls.h"
 #include "appearance_sections.h"
 #include "panel_gradient_editor.h"
@@ -371,7 +372,7 @@ struct DockPagePresenter::Impl
     muxc::ToggleSwitch dockEnabledToggle{nullptr};
     muxc::ComboBox positionCombo{nullptr};
     muxc::ComboBox layoutCombo{nullptr};
-    muxc::ComboBox monitorScopeCombo{nullptr};
+    BarMonitorVisibilityEditor monitorScope;
     muxc::ToggleSwitch floatingShortcutToggle{nullptr};
     muxc::ToggleSwitch floatingEdgeSwipeToggle{nullptr};
     muxc::ComboBox edgeRevealGesture{nullptr};
@@ -485,7 +486,6 @@ struct DockPagePresenter::Impl
     winrt::event_token edgeAlignmentToken{}, windowTitlesToken{}, windowTitleScopeToken{};
     SettingRow positionRow;
     SettingRow layoutRow;
-    SettingRow monitorScopeRow;
     SettingRow floatingEdgeSwipeRow;
     SettingRow edgeRevealGestureRow, windowPreviewsRow;
     SettingRow minimizeWindowsIntoApplicationIconRow;
@@ -552,7 +552,6 @@ struct DockPagePresenter::Impl
     winrt::event_token dockEnabledToken{};
     winrt::event_token positionToken{};
     winrt::event_token layoutToken{};
-    winrt::event_token monitorScopeToken{};
     winrt::event_token floatingShortcutToken{};
     winrt::event_token floatingEdgeSwipeToken{};
     winrt::event_token edgeRevealGestureToken{}, windowPreviewsToken{};
@@ -651,6 +650,15 @@ struct DockPagePresenter::Impl
         dockEnabledRow.Initialize(dockEnabledToggle);
         dockEnabledRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         enableCard.content.Children().Append(dockEnabledRow.root);
+        monitorScope.Initialize([this](int selected) {
+            if (!CanEmitGeneral() || !actions.invokeHost) return;
+            if (selected == 0)
+                ConfirmDisableDock();
+            else
+                actions.invokeHost(generation, {.action = SettingsHostActions::Action::SetDockMonitorVisibility,
+                    .barMonitorVisibility = selected});
+        });
+        enableCard.content.Children().Append(monitorScope.row.root);
 
         presenter_controls::UpdateSettingsSubrows(enableCard.content, 0);
         InitializeCard(edgeSwipeCard, cardStyle, dockRoot);
@@ -664,15 +672,12 @@ struct DockPagePresenter::Impl
         InitializeCard(fullscreenCard, cardStyle, dockRoot);
         positionCombo = NewCombo();
         layoutCombo = NewCombo();
-        monitorScopeCombo = NewCombo();
         positionRow.Initialize(positionCombo);
         layoutRow.Initialize(layoutCombo);
-        monitorScopeRow.Initialize(monitorScopeCombo);
         InitializeContinuousControl(thicknessScale,
             ContinuousField::ThicknessScale, 50.0, kDockMaximumScale * 100.0, 1.0,
             nullptr, 100.0);
         layoutCard.content.Children().Append(positionRow.root);
-        layoutCard.content.Children().Append(monitorScopeRow.root);
         layoutCard.content.Children().Append(layoutRow.root);
         edgeAlignment = NewCombo();
         edgeAlignmentRow.Initialize(edgeAlignment);
@@ -1481,17 +1486,6 @@ struct DockPagePresenter::Impl
                         settings.edgeAttached = value == 1;
                     });
             });
-        monitorScopeToken = monitorScopeCombo.SelectionChanged(
-            [this](const auto&, const auto&) {
-                const int value = monitorScopeCombo.SelectedIndex();
-                if (value < 0) return;
-                EmitDock(SettingsUpdateMode::PreviewAndCommit,
-                    [value](DockSettings& settings) {
-                        settings.monitorScope = static_cast<DockMonitorScope>(
-                            std::clamp(value, 0, 2));
-                        settings.monitorVisibility = kDefaultBarMonitorVisibility;
-                    });
-            });
         floatingShortcutToken = floatingShortcutToggle.Toggled(
             [this](const auto&, const auto&) {
                 const bool value = floatingShortcutToggle.IsOn();
@@ -2133,9 +2127,6 @@ struct DockPagePresenter::Impl
         windowTitleScope.SelectedIndex(settings.windowTitlesOnlyMultiple ? 0 : 1);
         monitorOverrides->Update(settings.lastMonitorOverride, settings.otherMonitorOverride, settings.MonitorLayout(BarMonitorRole::First),
             settings.MonitorLayout(BarMonitorRole::Last), settings.MonitorLayout(BarMonitorRole::Other));
-        monitorScopeCombo.PlaceholderText(L("app.settings.custom", L"Custom"));
-        monitorScopeCombo.SelectedIndex(settings.monitorVisibility == kDefaultBarMonitorVisibility ?
-            static_cast<int>(settings.monitorScope) : -1);
         edgeRevealGesture.SelectedIndex(settings.edgeRevealGesture);
         windowPreviews.IsOn(settings.showWindowPreviews);
         minimizeWindowsIntoApplicationIcon.IsOn(settings.minimizeWindowsIntoApplicationIcon);
@@ -2228,7 +2219,6 @@ struct DockPagePresenter::Impl
         fullscreenExceptionsRow.SetEnabled(dockEnabled);
         fullscreenExceptionsExpander.IsEnabled(dockEnabled);
         positionRow.SetEnabled(dockEnabled);
-        monitorScopeRow.SetEnabled(dockEnabled);
         layoutRow.SetEnabled(dockEnabled);
         edgeAlignmentRow.root.Visibility(layoutCombo.SelectedIndex() == 1 ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         edgeAlignmentRow.SetEnabled(dockEnabled);
@@ -3007,15 +2997,7 @@ struct DockPagePresenter::Impl
             {"app.dock.island", L"Island"},
             {"app.dock.edge", L"Edge"},
         });
-        monitorScopeRow.SetText(
-            L("app.settings.display_scope", L"Display Scope"));
-        muxa::AutomationProperties::SetName(
-            monitorScopeCombo, monitorScopeRow.label.Text());
-        ReplaceComboItems(monitorScopeCombo, {
-            {"app.dock.first_screen", L"Primary Display"},
-            {"app.dock.last_screen", L"Last Active Display"},
-            {"app.dock.all_screens", L"All Displays"},
-        });
+        monitorScope.RefreshLocalizedText(localize);
         SetContinuousText(thicknessScale,
             "app.settings.dock_thickness", L"Dock Scale",
             L("app.settings.dock_thickness_hint",
@@ -3361,6 +3343,8 @@ struct DockPagePresenter::Impl
                 control->binding.Cancel();
         }
         hasSnapshot = true;
+        monitorScope.SetSelection(snapshot.values.general.dockEnabled
+            ? BarMonitorVisibility(dock.monitorScope, dock.monitorVisibility) : 0);
         taskbarThemes->SyncSelection(MainTaskbarThemeMode(dock), snapshot.values);
         for (auto* control : dynamicRules)
             control->savedThemes->SyncSelection(static_cast<int>((dock.*control->member).themeMode), snapshot.values);
@@ -3399,8 +3383,8 @@ struct DockPagePresenter::Impl
             return dockTarget(layoutCombo.SelectedIndex() == 0
                 ? edgeDistanceScale.slider.as<mux::FrameworkElement>()
                 : prerequisiteTarget(layoutCombo, "choice", layoutRow.label.Text().c_str()));
-        if (id == "dock.monitor" || id == "dock.monitorScope")
-            return dockTarget(monitorScopeCombo);
+        if (id == "dock.monitor" || id == "dock.monitorScope" || id == "dock.monitorVisibility")
+            return monitorScope.FocusTarget();
         if (id == "dock.mergedBarHeight")
             return dockTarget(barAvailability.anyMerged ? mergedHeight->FocusTarget().as<mux::FrameworkElement>()
                 : prerequisiteTarget(positionCombo, "dependency", positionRow.label.Text().c_str()));
@@ -3410,7 +3394,8 @@ struct DockPagePresenter::Impl
         if (id == "dock.lastMonitorUseHomeSize")
         {
             if (!barAvailability.dockOnLastMonitor)
-                return dockTarget(prerequisiteTarget(monitorScopeCombo, "choice", monitorScopeRow.label.Text().c_str()));
+                return dockTarget(prerequisiteTarget(monitorScope.FocusTarget(BarMonitorRole::Last),
+                    "choice", monitorScope.row.label.Text().c_str()));
             if (barAvailability.allDockMerged)
                 return dockTarget(prerequisiteTarget(layoutCombo, "dependency", layoutRow.label.Text().c_str()));
             return dockTarget(homeSize);
@@ -3637,7 +3622,7 @@ struct DockPagePresenter::Impl
             edgeAlignment.SelectionChanged(edgeAlignmentToken);
             windowTitles.Toggled(windowTitlesToken);
             windowTitleScope.SelectionChanged(windowTitleScopeToken);
-            monitorScopeCombo.SelectionChanged(monitorScopeToken);
+            monitorScope.Close();
             floatingShortcutToggle.Toggled(floatingShortcutToken);
             floatingEdgeSwipeToggle.Toggled(floatingEdgeSwipeToken);
             edgeRevealGesture.SelectionChanged(edgeRevealGestureToken);

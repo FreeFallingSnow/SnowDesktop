@@ -197,6 +197,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/widgets/widget_reference_picker.h
     src/app/menus/app_menu_icons.cpp
     src/app/menus/background_menu_order.h
+    src/app/menus/bar_monitor_visibility_menu.h
     src/app/menus/tray_context_menu_placement.h
     src/app/lifecycle/app_message_dispatch.cpp
     src/shell/shell_context_menu_site.cpp
@@ -487,6 +488,7 @@ set(SNOWDESKTOP_SOURCES
     src/winui/animation_performance_page_presenter.h
     src/winui/dock_page_presenter.h
     src/winui/dock_tray_settings_editor.h
+    src/winui/bar_monitor_visibility_editor.h
     src/winui/SettingsShell.xaml
     src/winui/SettingsShell.xaml.cpp
     src/winui/SettingsShell.xaml.h

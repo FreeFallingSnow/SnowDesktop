@@ -92,6 +92,7 @@ void Enrich(Value& schema, const std::string& path)
         Choices(schema, "appearancePreset", {-1, 0, 1, 6, 7, 9, 10, 11, 13});
     if (path == "dock")
     {
+        ReadOnly(schema, "monitorVisibility", "Set a screen combination in the Dock display-scope checkboxes, or write monitorScope for a preset.");
         Range(schema, "edgeDistanceScale", kDockMinimumEdgeDistanceScale, kDockMaximumEdgeDistanceScale);
         Range(schema, "thicknessScale", .5, 2); Range(schema, "mergedIconScale", .5, 1);
         Range(schema, "hoverScale", 1, 2); Range(schema, "cornerRadius", 0, 28);
@@ -140,6 +141,7 @@ void Enrich(Value& schema, const std::string& path)
     }
     if (path == "general.statusBar")
     {
+        ReadOnly(schema, "monitorVisibility", "Set a screen combination in the status bar display-scope checkboxes, or write monitorScope for a preset.");
         Choices(schema, "position", {0, 1}); Choices(schema, "edgeRevealGesture", {0, 1}); Range(schema, "scale", .75, 3);
         ReadOnly(schema, "noWindow", "Retired scene retained for persistence");
         ReadOnly(schema, "legacyShellUi", "Retired scene retained for persistence"); ReadOnly(schema, "legacyVisibleWindow", "Retired scene retained for persistence");

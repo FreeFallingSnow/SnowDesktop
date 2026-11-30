@@ -144,7 +144,7 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"pageNavigationNextVirtualKey", "Sets the Windows virtual key for switching to the next desktop page."},
     {"quickNavTheme", "Sets the legacy Quick Navigation theme selection used by the surface resolver. 0 is dark, 1 light, 2 dark acrylic and 3 light acrylic."},
     {"collectionPopupTheme", "Sets the legacy collection popup theme selection used by the surface resolver. 0 is dark, 1 light, 2 dark acrylic and 3 light acrylic."},
-    {"dockEnabled", "Turns the SnowDesktop Dock on or off. This is the writable source for the desktop.dockEnabled projection."},
+    {"dockEnabled", "Turns the SnowDesktop Dock on or off. This is the writable source for the desktop.dockEnabled projection. Clearing all display-scope checkboxes turns Dock off after confirmation. Turning Dock back on with this switch restores the saved selection."},
     {"widgetDeveloperToolsEnabled", "Shows the Component Development Tools entry in Settings."},
     {"calendarDisplay", "Configures the calendar shown by built-in calendar displays and compatible Lua component data."},
     {"language", "Sets the UI language to an installed locale or system. The AI guidance remains in English."},
@@ -288,7 +288,8 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"edgeHoverDelayMs", "Sets the dwell time in milliseconds for the hover reveal gesture."},
     {"fullscreenPolicy", "Controls Dock behavior in fullscreen. 0 permits it, 1 blocks gesture invocation, and 2 applies full protection. Per-executable exceptions can override it."},
     {"fullscreenExceptions", "Overrides Dock fullscreen protection for individual executables."},
-    {"monitorScope", "Selects the eligible monitor scope. 0 is the first monitor, 1 the last, and 2 all eligible monitors. Writing this field replaces custom visibility created by a scoped layout preset."},
+    {"monitorScope", "Selects a display preset. 0 is the first monitor, 1 the last, and 2 all eligible monitors. Writing this field clears the explicit monitorVisibility selection and leaves general.dockEnabled as set."},
+    {"monitorVisibility", "Saved selection of monitor roles. Add 1 for first, 2 for last and 4 for other monitors. A single monitor is both first and last. -1 follows monitorScope, and 0 selects no monitors. general.dockEnabled governs whether Dock is active."},
     {"showWindowsButton", "Shows the Windows or Start button in the Dock."},
     {"showQuickSearchButton", "Shows the Quick Navigation button in the Dock."},
     {"startIconBorder", "Adds a border and insets the default Dock Start icon while icon beautification is off for it. Turn off to draw the default icon at the full Dock icon size. Defaults to on."},
@@ -473,9 +474,10 @@ inline constexpr auto Fields<TrayPanelSettings> = std::to_array<Description>({
 
 template<>
 inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
-    {"enabled", "Shows the SnowDesktop status bar on the selected monitor scope. Its merged layout depends on the active desktop style and Dock."},
+    {"enabled", "Shows the SnowDesktop status bar on the selected monitors. Clearing all display-scope checkboxes turns it off. Turning it back on with this switch restores the saved selection. It merges with Dock where both bars use the same attached edge."},
     {"position", "Places the standalone status bar at the bottom with 0 or top with 1. Merged positioning follows the combined bar. Built-in status bar panels open inward from the effective edge on their source monitor."},
-    {"monitorScope", "Chooses first, last or all eligible monitors with values 0, 1 or 2. Writing this field replaces custom visibility created by a scoped layout preset."},
+    {"monitorScope", "Selects a display preset. 0 is the first monitor, 1 the last, and 2 all eligible monitors. Writing this field clears the explicit monitorVisibility selection and leaves enabled as set."},
+    {"monitorVisibility", "Saved selection of monitor roles. Add 1 for first, 2 for last and 4 for other monitors. A single monitor is both first and last. -1 follows monitorScope, and 0 selects no monitors. enabled governs whether the status bar is active."},
     {"scale", "Scales the standalone status bar and newly opened built-in status bar panels on the source monitor. Panels shrink further if needed to fit its work area. The merged bar height comes from dock.mergedBarHeight."},
     {"theme", "Selects the base status bar appearance when no enabled scene override applies."},
     {"clock", "Shows the status bar clock and its click target."},

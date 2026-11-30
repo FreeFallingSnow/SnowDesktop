@@ -42,6 +42,7 @@ inline bool ApplyDesktopStylePreset(std::wstring_view key, GeneralSettings& gene
     general.statusBar.enabled = true;
     general.statusBar.position = key == L"merged" ? DockPosition::Bottom : DockPosition::Top;
     general.statusBar.monitorScope = dock.monitorScope;
+    general.statusBar.monitorVisibility = dock.monitorVisibility;
     dock.position = key == L"side" ? DockPosition::Left : DockPosition::Bottom;
     dock.edgeAttached = key != L"island";
     dock.showOnlyWhenSummoned = false;
@@ -91,14 +92,15 @@ void SetDesktopStyleMonitorField(BarMonitorRole role, T& shared, Override& last,
 inline void SetDesktopStyleMonitorVisibility(BarMonitorRole role, bool visible,
     DockMonitorScope scope, bool& enabled, int& visibility, std::size_t monitorCount)
 {
-    const bool legacyFallback = enabled && role == BarMonitorRole::First && monitorCount == 1 &&
-        scope == DockMonitorScope::Last && visibility == kDefaultBarMonitorVisibility;
     const int bit = BarMonitorRoleBit(role);
+    const int affected = monitorCount == 1 && role == BarMonitorRole::First
+        ? bit | BarMonitorRoleBit(BarMonitorRole::Last) : bit;
     const int before = enabled ? BarMonitorVisibility(scope, visibility) : 0;
-    const int after = visible ? before | bit : before & ~bit;
-    if (after == before && !legacyFallback) return;
+    const int after = visible ? before | bit : before & ~affected;
+    if (after == before) return;
     enabled = after != 0;
-    visibility = !legacyFallback && after == BarMonitorVisibility(scope, kDefaultBarMonitorVisibility)
+    if (!enabled) return;
+    visibility = after == BarMonitorVisibility(scope, kDefaultBarMonitorVisibility)
         ? kDefaultBarMonitorVisibility : after;
 }
 
@@ -136,8 +138,6 @@ inline bool ApplyScopedDesktopStylePreset(std::wstring_view key, GeneralSettings
     auto& bar = general.statusBar;
     SetDesktopStyleMonitorField(*role, bar.position, bar.lastMonitorOverride, bar.otherMonitorOverride,
         &StatusBarMonitorOverride::position, oldBar.position, presetGeneral.statusBar.position);
-    // Keep a single connected screen's legacy last-screen fallback until a
-    // preset explicitly changes that screen's visibility.
     if (DesktopStyleDockVisible(general, dock, role, monitorCount) != presetGeneral.dockEnabled)
         SetDesktopStyleMonitorVisibility(*role, presetGeneral.dockEnabled,
             dock.monitorScope, general.dockEnabled, dock.monitorVisibility, monitorCount);

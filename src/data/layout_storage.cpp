@@ -84,7 +84,7 @@ JsonValue NumberValue(double value)
     return encoded;
 }
 
-JsonValue EncodeDockLayout(const DockLayoutSettings& settings)
+JsonValue EncodeDockLayout(const DockLayoutSettings& settings, int monitorVisibility = kDefaultBarMonitorVisibility)
 {
     JsonValue encoded;
     encoded.type = JsonValue::Type::Object;
@@ -94,6 +94,7 @@ JsonValue EncodeDockLayout(const DockLayoutSettings& settings)
         {"edgeCentered", BooleanValue(settings.edgeCentered)},
         {"edgeDistanceScale", NumberValue(settings.edgeDistanceScale)},
         {"monitorScope", NumberValue(static_cast<int>(settings.monitorScope))},
+        {"monitorVisibility", NumberValue(monitorVisibility)},
         {"showWindowsButton", BooleanValue(settings.showWindowsButton)},
         {"showQuickSearchButton", BooleanValue(settings.showQuickSearchButton)},
         {"showFrequentItems", BooleanValue(settings.showFrequentItems)},
@@ -687,6 +688,15 @@ bool DecodeDockLayout(const JsonValue& root, Document& document,
         return Fail(error, "dockLayout.mergedIconScale", "is outside the supported range");
     decoded.position = static_cast<DockPosition>(position);
     decoded.monitorScope = static_cast<DockMonitorScope>(monitorScope);
+    if (value->Find("monitorVisibility"))
+    {
+        int mask = kDefaultBarMonitorVisibility;
+        if (!ReadInteger(*value, "monitorVisibility", "dockLayout.monitorVisibility", mask, error))
+            return false;
+        if (mask < kDefaultBarMonitorVisibility || mask > kAllBarMonitorRoles)
+            return Fail(error, "dockLayout.monitorVisibility", "must be between -1 and 7");
+        document.dockMonitorVisibility = mask;
+    }
     document.dockLayout = decoded;
     return true;
 }
@@ -1060,12 +1070,12 @@ bool NeedsGridInitialization(const Document& document) noexcept
         document.widgets.empty() && document.dockEntries.empty();
 }
 
-std::string SerializeDockLayout(const DockLayoutSettings& settings)
+std::string SerializeDockLayout(const DockLayoutSettings& settings, int monitorVisibility)
 {
     std::ostringstream output;
     output.imbue(std::locale::classic());
     output << std::setprecision(std::numeric_limits<float>::max_digits10);
-    WriteJsonValue(output, EncodeDockLayout(settings));
+    WriteJsonValue(output, EncodeDockLayout(settings, monitorVisibility));
     return output.str();
 }
 

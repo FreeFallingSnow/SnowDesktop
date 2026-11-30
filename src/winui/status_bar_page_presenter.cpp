@@ -4,6 +4,7 @@
 #include "settings/settings_snapshot.h"
 #include "status_bar_page_presenter.h"
 #include "bar_monitor_overrides_editor.h"
+#include "bar_monitor_visibility_editor.h"
 #include "settings_presenter_controls.h"
 #include "system/status_bar/status_bar_shell_shortcut.h"
 #include "panel_appearance_editor.h"
@@ -39,14 +40,15 @@ struct StatusBarPagePresenter::Impl
     bool centralizedAppearance = false;
     muxc::Expander mergedSection, leftSection, infoSection, controlCenterSection, rulesSection;
     muxc::TextBlock layoutTitle, mergedTitle, clickTitle, visibilityTitle;
-    muxc::ComboBox edge, monitors, clockPanel, controlPanel, inputPanel, timeNotificationPosition, controlDisplay, edgeRevealGesture;
+    muxc::ComboBox edge, clockPanel, controlPanel, inputPanel, timeNotificationPosition, controlDisplay, edgeRevealGesture;
+    BarMonitorVisibilityEditor monitors;
     muxc::ComboBox foregroundAppNamePosition;
     SettingRow foregroundAppNamePositionRow;
     SettingRow edgeRevealGestureRow;
     muxc::Slider scale;
     muxc::NumberBox scaleNumber;
     muxc::Button scaleReset;
-    SettingRow edgeRow, monitorsRow, scaleRow, clockPanelRow, controlPanelRow, inputPanelRow, timeNotificationPositionRow, controlDisplayRow;
+    SettingRow edgeRow, scaleRow, clockPanelRow, controlPanelRow, inputPanelRow, timeNotificationPositionRow, controlDisplayRow;
     muxc::TextBlock defaultThemeTitle, rulesTitle, rulesHint;
     const bool systemQuickSettings = StatusBarSupportsSystemQuickSettings();
     struct ThemeControl
@@ -207,10 +209,14 @@ struct StatusBarPagePresenter::Impl
         ToggleRow(basic, "statusBar.enabled", "statusBar.enable", &StatusBarSettings::enabled);
         Title(layoutTitle);
         auto layout = Card(style, layoutTitle);
-        edgeRow.Initialize(edge); monitorsRow.Initialize(monitors);
-        edge.Width(200); monitors.Width(200);
+        edgeRow.Initialize(edge);
+        edge.Width(200);
         edgeRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        monitorsRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        monitors.Initialize([this](int selected) {
+            if (syncing || closed || !active || !generation || !actions.invokeHost) return;
+            actions.invokeHost(generation, {.action = SettingsHostActions::Action::SetStatusBarMonitorVisibility,
+                .barMonitorVisibility = selected});
+        });
         muxc::Grid editor; editor.ColumnSpacing(8);
         for (int index = 0; index < 4; ++index)
         {
@@ -229,7 +235,7 @@ struct StatusBarPagePresenter::Impl
         muxc::Grid::SetColumn(unit, 2); editor.Children().Append(unit);
         muxc::Grid::SetColumn(scaleReset, 3); editor.Children().Append(scaleReset);
         scaleRow.Initialize(editor);
-        for (auto row : {edgeRow.root, monitorsRow.root, scaleRow.root}) layout.Children().Append(row);
+        for (auto row : {edgeRow.root, monitors.row.root, scaleRow.root}) layout.Children().Append(row);
         monitorOverrides = std::make_unique<BarMonitorOverridesEditor<StatusBarMonitorOverride, StatusBarMonitorLayout>>(
             localize, actions, [this](BarMonitorRole role, auto edit) {
                 Emit([role, edit = std::move(edit)](StatusBarSettings& settings) {
@@ -419,14 +425,6 @@ struct StatusBarPagePresenter::Impl
             if (selected >= 0) Emit([selected](auto& settings) { settings.position = static_cast<DockPosition>(selected); });
         });
         revoke.push_back([control = edge, token] { control.SelectionChanged(token); });
-        token = monitors.SelectionChanged([this](const auto&, const auto&) {
-            const auto selected = monitors.SelectedIndex();
-            if (selected >= 0) Emit([selected](auto& settings) {
-                settings.monitorScope = static_cast<DockMonitorScope>(selected);
-                settings.monitorVisibility = kDefaultBarMonitorVisibility;
-            });
-        });
-        revoke.push_back([control = monitors, token] { control.SelectionChanged(token); });
         scalePreview.Initialize([this](double percent) {
             Emit([percent](auto& settings) { settings.scale = static_cast<float>(percent / 100.); }, false);
         });
@@ -491,8 +489,7 @@ struct StatusBarPagePresenter::Impl
         syncing = true;
         for (auto& toggle : toggles) toggle->control.IsOn(value.*(toggle->member));
         edge.SelectedIndex(static_cast<int>(value.position));
-        monitors.PlaceholderText(L("app.settings.custom"));
-        monitors.SelectedIndex(value.monitorVisibility == kDefaultBarMonitorVisibility ? static_cast<int>(value.monitorScope) : -1);
+        monitors.SetSelection(value.enabled ? BarMonitorVisibility(value.monitorScope, value.monitorVisibility) : 0);
         edgeRevealGesture.SelectedIndex(value.edgeRevealGesture);
         clockPanel.SelectedIndex(value.clockSystemPanel ? 1 : 0);
         controlPanel.SelectedIndex(systemQuickSettings && value.controlCenterSystemPanel ? 1 : 0);
@@ -515,7 +512,7 @@ struct StatusBarPagePresenter::Impl
             rule->theme.root.Visibility(current.enabled ? mux::Visibility::Visible : mux::Visibility::Collapsed);
             SyncTheme(rule->theme, current.theme, force);
         }
-        edgeRow.SetEnabled(value.enabled); monitorsRow.SetEnabled(value.enabled);
+        edgeRow.SetEnabled(value.enabled);
         scaleRow.SetEnabled(value.enabled);
         edgeRevealGestureRow.SetEnabled(value.enabled);
         clockPanelRow.SetEnabled(value.enabled); controlPanelRow.SetEnabled(value.enabled);
@@ -603,7 +600,8 @@ struct StatusBarPagePresenter::Impl
         presenter_controls::ConfigureRestoreDefaultButton(scaleReset, L("app.settings.restore_default"));
         mux::Automation::AutomationProperties::SetName(scale, L("statusBar.scale"));
         mux::Automation::AutomationProperties::SetName(scaleNumber, L("statusBar.scale"));
-        edgeRow.SetText(L("statusBar.position")); monitorsRow.SetText(L("settings.dock.monitor"));
+        edgeRow.SetText(L("statusBar.position"));
+        monitors.RefreshLocalizedText(localize);
         scaleRow.SetText(L("statusBar.scale"));
         relatedTitle.Text(L("settings.common.relatedSettings"));
         calendarLinkRow.SetText(L("settings.calendar.page"), L("settings.related.calendar"));
@@ -626,9 +624,8 @@ struct StatusBarPagePresenter::Impl
             mux::Automation::AutomationProperties::SetName(rule->theme.combo,
                 L(rule->key) + L" / " + L("app.settings.taskbar_dynamic_theme"));
         }
-        edge.Items().Clear(); monitors.Items().Clear();
+        edge.Items().Clear();
         for (auto key : {"app.dock.bottom", "app.dock.top"}) edge.Items().Append(winrt::box_value(L(key)));
-        for (auto key : {"app.dock.first_screen", "app.dock.last_screen", "app.dock.all_screens"}) monitors.Items().Append(winrt::box_value(L(key)));
         syncing = false; Sync();
     }
     void Close()
@@ -636,6 +633,7 @@ struct StatusBarPagePresenter::Impl
         if (closed) return;
         mergedHeight->Flush(); mergedHeight->Close();
         Flush(); closed = true;
+        monitors.Close();
         scalePreview.Close();
         defaultTheme.themes->Close();
         for (auto& rule : rules) rule->theme.themes->Close();
@@ -767,7 +765,7 @@ mux::FrameworkElement StatusBarPagePresenter::FocusTarget(
     };
     // Sync disables these rows through their ContentControl hosts. Inspect the
     // same model prerequisites, rather than IsEnabled on the non-Control row.
-    if (focusId != "statusBar.enable" && !impl_->value.enabled)
+    if (focusId != "statusBar.enable" && focusId != "statusBar.monitor" && !impl_->value.enabled)
         return enablingTarget(&StatusBarSettings::enabled);
     if (focusId == "statusBar.inputMethodPanel" && !impl_->value.inputMethod)
         return enablingTarget(&StatusBarSettings::inputMethod);
@@ -785,7 +783,7 @@ mux::FrameworkElement StatusBarPagePresenter::FocusTarget(
 }
 void StatusBarPagePresenter::RegisterFocusTargets(const std::function<void(std::string, const mux::FrameworkElement&)>& target) const
 {
-    target("statusBar.position", impl_->edgeRow.root); target("statusBar.monitor", impl_->monitorsRow.root);
+    target("statusBar.position", impl_->edgeRow.root); target("statusBar.monitor", impl_->monitors.FocusTarget());
     target("statusBar.scale", impl_->scaleRow.root);
     target("statusBar.edgeRevealGesture", impl_->edgeRevealGestureRow.root);
     target("statusBar.mergedBarHeight", impl_->availability.anyMerged

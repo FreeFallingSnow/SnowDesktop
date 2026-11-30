@@ -1039,11 +1039,18 @@ public:
             // Preview animation and surface appearance only; other General fields
             // retain their commit side effects and old-value comparisons.
             const auto& general = snapshot.values.general;
-            const bool statusBarChanged = app_.generalSettings_.statusBar != general.statusBar;
+            auto& statusBar = app_.generalSettings_.statusBar;
+            auto barPreview = general.statusBar;
+            // Multi-monitor placement is discrete. Keep the currently applied
+            // visibility until commit can also rebuild the Dock layout.
+            barPreview.enabled = statusBar.enabled;
+            barPreview.monitorScope = statusBar.monitorScope;
+            barPreview.monitorVisibility = statusBar.monitorVisibility;
+            const bool statusBarChanged = statusBar != barPreview;
             app_.generalSettings_.tooltipFontSize = general.tooltipFontSize;
             app_.generalSettings_.animationMode = general.animationMode;
             if (statusBarChanged)
-                app_.generalSettings_.statusBar = general.statusBar;
+                statusBar = std::move(barPreview);
             app_.generalSettings_.popupAnimationEffect = general.popupAnimationEffect;
             app_.generalSettings_.widgetHoverExpandEffect = general.widgetHoverExpandEffect;
             app_.generalSettings_.widgetHoverVisibilityEffect = general.widgetHoverVisibilityEffect;
@@ -1278,6 +1285,12 @@ public:
 
         const bool dockEnabledChanged = generalCommitted &&
             app_.generalSettings_.dockEnabled != snapshot.values.general.dockEnabled;
+        const auto& oldBar = app_.generalSettings_.statusBar;
+        const auto& newBar = snapshot.values.general.statusBar;
+        const bool statusBarVisibilityChanged = generalCommitted &&
+            (oldBar.enabled != newBar.enabled || (newBar.enabled &&
+                BarMonitorVisibility(oldBar.monitorScope, oldBar.monitorVisibility) !=
+                BarMonitorVisibility(newBar.monitorScope, newBar.monitorVisibility)));
         const bool languageChanged = generalCommitted && std::strcmp(
             app_.generalSettings_.language, snapshot.values.general.language) != 0;
         // Publish both domain mirrors before any layout, surface or hotkey
@@ -1390,13 +1403,14 @@ public:
                         std::move(desktop));
                 }
             }
-            if (dockCommitted || dockEnabledChanged)
+            if (dockCommitted || dockEnabledChanged || statusBarVisibilityChanged)
             {
                 app_.UpdateLayoutWorkArea();
                 if (dockEnabledChanged && !app_.generalSettings_.dockEnabled)
                     app_.RestoreDockEntriesToDesktop();
                 app_.LayoutItems();
-                app_.SaveLayoutSlots();
+                if (dockCommitted || dockEnabledChanged)
+                    app_.SaveLayoutSlots();
                 app_.InvalidateDragStaticScene();
             }
             app_.ApplyQuickNavigationAppearance();

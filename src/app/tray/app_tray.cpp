@@ -6,9 +6,11 @@
 #include "dock/dock_settings.h"
 #include "shell/shell_item_visibility.h"
 #include "system/panel/system_panel.h"
+#include "ui/menu/modern_menu.h"
 
 #include "desktop/desktop_namespace_registry.h"
 #include <optional>
+#include <unordered_map>
 
 // ── Tray ────────────────────────────────────────────────────
 
@@ -96,6 +98,7 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     const bool hasTraySurface = !trayRow && CaptureTraySurfaceAtPoint(screenPoint, traySurface);
     PrepareMenuIconsForPoint(screenPoint);
     HMENU menu = CreatePopupMenu();
+    if (!menu) { ClearMenuIcons(); return; }
 
     const auto statusLabel = [](const wchar_t* title,
                                 const wchar_t* status) {
@@ -107,7 +110,21 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
 
     std::vector<snowdesktop::DesktopNamespaceRegistration>
         namespaceRegistrations;
-    std::vector<size_t> dynamicNamespaceIndexes;
+    struct VisibilityRow
+    {
+        std::wstring clsid;
+        std::wstring title;
+        bool visible;
+    };
+    std::unordered_map<UINT, VisibilityRow> visibilityRows;
+    const auto visibilityLabel = [&](const VisibilityRow& row) {
+        return statusLabel(row.title.c_str(), _LW(row.visible ? "app.interact.shown" : "app.interact.hidden"));
+    };
+    const auto addVisibility = [&](HMENU target, UINT command, std::wstring clsid, const std::wstring& title, bool visible) {
+        VisibilityRow row{std::move(clsid), title, visible};
+        if (AppendMenuW(target, MF_STRING, command, visibilityLabel(row).c_str()))
+            visibilityRows.emplace(command, std::move(row));
+    };
     HMENU iconMenu = CreatePopupMenu();
     HMENU nonSystemIconMenu = nullptr;
     if (iconMenu)
@@ -121,27 +138,8 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
             { kTrayDesktopIconRecycleBin, kDesktopIconClsidRecycleBin, _LW("app.interact.recycle_bin") },
         };
         for (const auto& s : items)
-        {
-            DWORD val = 0;
-            bool visible = false;
-            if (TryReadDesktopIconRegistryValueAnyRoot(s.clsid, val))
-                visible = val == 0;
-            else
-            {
-                static const std::unordered_map<std::wstring, bool> defVis = {
-                    { kDesktopIconClsidThisPC, false }, { kDesktopIconClsidUserFiles, false },
-                    { kDesktopIconClsidNetwork, false }, { kDesktopIconClsidControlPanel, false },
-                    { kDesktopIconClsidRecycleBin, true },
-                };
-                auto it = defVis.find(s.clsid);
-                if (it != defVis.end())
-                    visible = it->second;
-            }
-            const std::wstring label = statusLabel(s.label,
-                visible ? _LW("app.interact.shown")
-                        : _LW("app.interact.hidden"));
-            AppendMenuW(iconMenu, MF_STRING, s.cmd, label.c_str());
-        }
+            addVisibility(iconMenu, s.cmd, ToUpperInvariant(s.clsid), s.label,
+                IsVisibleByDesktopIconSettings(s.clsid, settingsIconVisibility_));
 
         // The menu only needs value metadata; PIDLs stay with the read cache.
         for (const auto& source : trayNamespaceRegistrations_)
@@ -155,58 +153,41 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
         }
         RefreshTrayNamespaceRegistrations();
         nonSystemIconMenu = CreatePopupMenu();
-        for (size_t index = 0;
-             nonSystemIconMenu &&
-             index < namespaceRegistrations.size() &&
-             dynamicNamespaceIndexes.size() <=
-                kTrayDesktopNamespaceLast -
-                    kTrayDesktopNamespaceFirst;
-             ++index)
+        UINT nextNamespaceCommand = kTrayDesktopNamespaceFirst;
+        for (const auto& registration : namespaceRegistrations)
         {
-            const auto& registration =
-                namespaceRegistrations[index];
-            if (snowdesktop::IsStandardDesktopIconClsid(
-                    registration.clsid))
-            {
-                continue;
-            }
-
+            if (!nonSystemIconMenu || nextNamespaceCommand > kTrayDesktopNamespaceLast) break;
+            if (snowdesktop::IsStandardDesktopIconClsid(registration.clsid)) continue;
             DWORD value = 0;
-            if (!TryReadDesktopIconRegistryValueAnyRoot(
-                    registration.clsid, value))
-            {
-                continue;
-            }
-            const UINT command =
-                kTrayDesktopNamespaceFirst +
-                static_cast<UINT>(
-                    dynamicNamespaceIndexes.size());
-            const std::wstring label = statusLabel(
-                registration.displayName.c_str(),
-                value == 0
-                    ? _LW("app.interact.shown")
-                    : _LW("app.interact.hidden"));
-            AppendMenuW(
-                nonSystemIconMenu, MF_STRING,
-                command, label.c_str());
-            dynamicNamespaceIndexes.push_back(index);
+            auto clsid = ToUpperInvariant(registration.clsid);
+            if (!TryReadDesktopIconRegistryValueAnyRoot(clsid, value)) continue;
+            const auto cached = settingsIconVisibility_.find(clsid);
+            addVisibility(nonSystemIconMenu, nextNamespaceCommand++, std::move(clsid), registration.displayName,
+                cached == settingsIconVisibility_.end() ? value == 0 : cached->second);
         }
-        if (nonSystemIconMenu &&
-            !dynamicNamespaceIndexes.empty())
+        if (nonSystemIconMenu && GetMenuItemCount(nonSystemIconMenu) > 0)
         {
             AppendMenuW(iconMenu, MF_SEPARATOR, 0, nullptr);
-            AppendMenuW(
+            if (!AppendMenuW(
                 iconMenu, MF_POPUP,
                 reinterpret_cast<UINT_PTR>(
                     nonSystemIconMenu),
-                _LW("app.interact.non_system_icons"));
+                _LW("app.interact.non_system_icons")))
+            {
+                DestroyMenu(nonSystemIconMenu);
+                nonSystemIconMenu = nullptr;
+            }
         }
         else if (nonSystemIconMenu)
         {
             DestroyMenu(nonSystemIconMenu);
             nonSystemIconMenu = nullptr;
         }
-        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(iconMenu), _LW("app.interact.desktop_icon_settings"));
+        if (!AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(iconMenu), _LW("app.interact.desktop_icon_settings")))
+        {
+            DestroyMenu(iconMenu);
+            iconMenu = nonSystemIconMenu = nullptr;
+        }
     }
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -244,17 +225,37 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     SetMenuItemIcon(menu, kTrayExitCommand, L"");
     HWND menuOwner = controlHwnd_ ? controlHwnd_ : hwnd_;
     SetForegroundWindow(menuOwner);
+    bool visibilityChanged = false;
+    const auto toggleVisibility = [&](UINT choice, auto& items) {
+        const auto found = visibilityRows.find(choice);
+        if (found == visibilityRows.end()) return false;
+        auto& row = found->second;
+        const bool visible = IsVisibleByDesktopIconSettings(row.clsid, settingsIconVisibility_);
+        if (!snowdesktop::shell_item_visibility::CommitDesktopIconVisibility(
+                row.clsid, !visible, settingsIconVisibility_, WriteDesktopIconRegistryValue))
+        {
+            MessageBeep(MB_ICONWARNING);
+            return true;
+        }
+        visibilityChanged = true;
+        row.visible = !visible;
+        snowdesktop::modern_menu::VisitItems(items, [&](auto& item) {
+            if (item.command == choice) item.label = visibilityLabel(row);
+        });
+        return true;
+    };
     const UINT command = trayRow
-        ? ShowModernMenu(menu, screenPoint, menuOwner, [screenPoint, row = *trayRow](auto& options) {
+        ? ShowModernMenu(menu, screenPoint, menuOwner, [&, row = *trayRow](auto& options) {
             snowdesktop::tray_context_menu::ConfigureTrayRowMenu(options, screenPoint, row);
+            options.onCommand = toggleVisibility;
         })
         : ShowModernMenu(menu, screenPoint, menuOwner, false, true,
-            hasTraySurface ? &traySurface : nullptr);
+            hasTraySurface ? &traySurface : nullptr, toggleVisibility);
 
-    if (iconMenu) DestroyMenu(iconMenu);
     DestroyMenu(menu);
     ClearMenuIcons();
     RestoreDesktopWindowLayer();
+    if (visibilityChanged) ReloadItems();
 
     switch (command)
     {
@@ -275,61 +276,6 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
         break;
     case kTrayExitCommand:
         ShowSettingsExitConfirmation();
-        break;
-    case kTrayDesktopIconThisPC:
-    case kTrayDesktopIconUserFiles:
-    case kTrayDesktopIconNetwork:
-    case kTrayDesktopIconControlPanel:
-    case kTrayDesktopIconRecycleBin:
-    {
-        struct TV { UINT cmd; const wchar_t* clsid; };
-        static const TV tv[] = {
-            { kTrayDesktopIconThisPC, kDesktopIconClsidThisPC },
-            { kTrayDesktopIconUserFiles, kDesktopIconClsidUserFiles },
-            { kTrayDesktopIconNetwork, kDesktopIconClsidNetwork },
-            { kTrayDesktopIconControlPanel, kDesktopIconClsidControlPanel },
-            { kTrayDesktopIconRecycleBin, kDesktopIconClsidRecycleBin },
-        };
-        for (const auto& t : tv)
-        {
-            if (t.cmd == command)
-            {
-                const std::wstring clsid = ToUpperInvariant(t.clsid);
-                const bool visible = IsVisibleByDesktopIconSettings(clsid, {});
-                if (snowdesktop::shell_item_visibility::CommitDesktopIconVisibility(
-                        clsid, !visible, settingsIconVisibility_, WriteDesktopIconRegistryValue))
-                    ReloadItems();
-                break;
-            }
-        }
-        break;
-    }
-    default:
-        if (command >= kTrayDesktopNamespaceFirst &&
-            command <= kTrayDesktopNamespaceLast)
-        {
-            const size_t commandIndex =
-                command - kTrayDesktopNamespaceFirst;
-            if (commandIndex <
-                dynamicNamespaceIndexes.size())
-            {
-                const auto& registration =
-                    namespaceRegistrations[
-                        dynamicNamespaceIndexes[
-                            commandIndex]];
-                DWORD value = 0;
-                const bool visible =
-                    !TryReadDesktopIconRegistryValueAnyRoot(
-                        registration.clsid, value) ||
-                    value == 0;
-                if (snowdesktop::shell_item_visibility::CommitDesktopIconVisibility(
-                        ToUpperInvariant(registration.clsid), !visible,
-                        settingsIconVisibility_, WriteDesktopIconRegistryValue))
-                {
-                    ReloadItems();
-                }
-            }
-        }
         break;
     }
 }

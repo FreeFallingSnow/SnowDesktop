@@ -189,6 +189,8 @@ void DesktopApp::LoadLayoutSlots()
         generalSettings_.dockEnabled = *document.dockEnabled;
     if (document.dockLayout)
         static_cast<DockLayoutSettings&>(dockSettings_) = *document.dockLayout;
+    if (document.dockMonitorVisibility)
+        dockSettings_.monitorVisibility = *document.dockMonitorVisibility;
 
     const std::optional<float> savedItemFontSizeCu =
         snowdesktop::font_cu_rules::ResolveStoredSize(
@@ -1116,7 +1118,7 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
          << ",\n  \"firstPageMonitor\": \"" << JsonEscapeUtf8(firstPageMonitorId_)
          << "\",\n  \"lastPageMonitor\": \""  << JsonEscapeUtf8(lastPageMonitorId_)
          << "\",\n  \"dockEnabled\": " << (generalSettings_.dockEnabled ? "true" : "false")
-         << ",\n  \"dockLayout\": " << snowdesktop::layout_storage::SerializeDockLayout(dockSettings_)
+         << ",\n  \"dockLayout\": " << snowdesktop::layout_storage::SerializeDockLayout(dockSettings_, dockSettings_.monitorVisibility)
          << ",\n  \"iconOverrides\": " << overrides.str()
          << ",\n  \"iconBeautifyOverrides\": " << appearances.str()
          << ",\n  \"missingIconTargets\": " << snowdesktop::layout_storage::SerializeMissingIconTargets(missingIcons)

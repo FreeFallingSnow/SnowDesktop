@@ -49,7 +49,7 @@ SD_IPC_FIELDS(DockMonitorOverride, v.position, v.edgeAttached, v.edgeCentered, v
 SD_IPC_FIELDS(StatusBarMonitorOverride, v.position, v.scale, v.showOnlyWhenSummoned, v.edgeRevealGesture);
 SD_IPC_FIELDS(DockSettings,
     v.position, v.edgeAttached, v.edgeDistanceScale, v.floatingShortcutMode, v.floatingHotkeyModifiers,
-    v.floatingHotkeyVirtualKey, v.floatingEdgeSwipeEnabled, v.summonOnAppMinimize, v.edgeRevealGesture, v.edgeHoverDelayMs, v.fullscreenPolicy, v.fullscreenExceptions, v.monitorScope, v.showWindowsButton,
+    v.floatingHotkeyVirtualKey, v.floatingEdgeSwipeEnabled, v.summonOnAppMinimize, v.edgeRevealGesture, v.edgeHoverDelayMs, v.fullscreenPolicy, v.fullscreenExceptions, v.monitorScope, v.monitorVisibility, v.showWindowsButton,
     v.showQuickSearchButton, v.startIconBorder, v.quickSearchIconBorder, v.recycleBinIconBorder,
     v.showRunningApps, v.showWindowPreviews, v.minimizeWindowsIntoApplicationIcon, v.singleClickLaunchItems, v.freeItemOrder, v.startMenuKeepTaskbarHidden, v.startMenuKeepTaskbarHiddenOnWinKey, v.showFrequentItems, v.keepWhenDesktopHidden,
     v.allowDesktopContentOverlap, v.showOnlyWhenSummoned, v.reserveScreenSpace, v.lastMonitorUseHomeSize, v.mergedBarHeight, v.frequentItemCount, v.thicknessScale, v.mergedIconScale,
@@ -77,7 +77,7 @@ SD_IPC_FIELDS(shell_extensions::LocationOverride, v.id, v.context, v.visibility)
 SD_IPC_FIELDS(shell_extensions::Preferences, v.enabled, v.selections, v.hidden, v.shown, v.rulesVersion, v.rules, v.overrides, v.showAll);
 SD_IPC_FIELDS(TrayPanelSettings, v.id, v.horizontalScroll, v.items);
 SD_IPC_FIELDS(StatusBarSettings,
-    v.enabled, v.position, v.monitorScope, v.scale, v.theme,
+    v.enabled, v.position, v.monitorScope, v.monitorVisibility, v.scale, v.theme,
     v.clock, v.tray, v.network, v.volume, v.battery, v.controlCenter,
     v.cpu, v.memory, v.gpu, v.traffic, v.audioControls, v.brightnessControls,
     v.wifiControls, v.bluetoothControls, v.mediaControls, v.powerControls,
@@ -172,7 +172,7 @@ SD_IPC_FIELDS(SettingsSnapshot,
 SD_IPC_FIELDS(SettingsHostActions::Request,
     v.action, v.widgetInstanceId, v.value, v.boolValue,
     v.hotkeyTarget, v.modifiers, v.virtualKey,
-    v.desktopStyleDockPosition, v.desktopStyleDockAttached);
+    v.desktopStyleDockPosition, v.desktopStyleDockAttached, v.barMonitorVisibility);
 SD_IPC_FIELDS(PageLayoutEntry,
     v.id, v.name, v.columns, v.rows, v.itemCount,
     v.widgetCount, v.guideCount, v.role, v.monitorOrdinal, v.visible,

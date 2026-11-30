@@ -6,6 +6,7 @@
 #include "category_settings.h"
 #include "settings_controller.h"
 #include "settings_snapshot.h"
+#include "bar_settings_rules.h"
 #include "settings_store.h"
 #include "dock/dock_settings.h"
 #include "desktop/desktop_style_presets.h"
@@ -576,6 +577,36 @@ SettingsActionResult SettingsController::InvokeHostAction(
         !IsTerminalHostAction(request.action))
     {
         return ExternalReplacementPendingResult();
+    }
+    using Action = SettingsHostActions::Action;
+    if (request.action == Action::SetDockMonitorVisibility || request.action == Action::SetStatusBarMonitorVisibility)
+    {
+        const int selected = request.barMonitorVisibility;
+        if (selected < 0 || selected > kAllBarMonitorRoles)
+            return SettingsActionResult::Failure(L"Invalid monitor selection.");
+        auto& general = state_->values_.general;
+        auto domains = SettingsDomain::General;
+        if (request.action == Action::SetDockMonitorVisibility)
+        {
+            if (selected == 0 && general.dockEnabled && !request.boolValue)
+                return SettingsActionResult::Busy(L"Confirm before disabling Dock.");
+            auto& dock = state_->values_.dock;
+            const bool wasEnabled = general.dockEnabled;
+            const auto previousScope = dock.monitorScope;
+            const int previousVisibility = dock.monitorVisibility;
+            SetBarMonitorVisibility(selected, dock.monitorScope, dock.monitorVisibility, general.dockEnabled);
+            domains = wasEnabled != general.dockEnabled ? SettingsDomain::General : SettingsDomain::None;
+            if (previousScope != dock.monitorScope || previousVisibility != dock.monitorVisibility)
+                domains |= SettingsDomain::Dock;
+        }
+        else
+        {
+            auto& bar = general.statusBar;
+            SetBarMonitorVisibility(selected, bar.monitorScope, bar.monitorVisibility, bar.enabled);
+        }
+        if (domains != SettingsDomain::None)
+            MarkChanged(domains, SettingsUpdateMode::Commit);
+        return SettingsActionResult::Success(domains);
     }
     if (request.action == SettingsHostActions::Action::ApplyDesktopStylePreset ||
         request.action == SettingsHostActions::Action::ApplyDesktopStyleAnimations)

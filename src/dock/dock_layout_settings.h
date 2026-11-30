@@ -34,6 +34,11 @@ enum class DockMonitorScope
 
 enum class BarMonitorRole { First, Last, Other };
 
+inline constexpr const char* kBarMonitorRoleLabels[]{
+    "settings.bars.monitorScope.first",
+    "settings.bars.monitorScope.last",
+    "settings.bars.monitorScope.other",
+};
 inline constexpr int kDefaultBarMonitorVisibility = -1;
 inline constexpr int kAllBarMonitorRoles = 7;
 
@@ -56,8 +61,10 @@ constexpr int BarMonitorVisibility(DockMonitorScope scope, int mask) noexcept
 constexpr bool BarMonitorVisible(DockMonitorScope scope, int mask, BarMonitorRole role,
     std::size_t monitorCount) noexcept
 {
-    return (mask == kDefaultBarMonitorVisibility && monitorCount == 1) ||
-        (BarMonitorVisibility(scope, mask) & BarMonitorRoleBit(role)) != 0;
+    const int roles = monitorCount == 1
+        ? BarMonitorRoleBit(BarMonitorRole::First) | BarMonitorRoleBit(BarMonitorRole::Last)
+        : BarMonitorRoleBit(role);
+    return (BarMonitorVisibility(scope, mask) & roles) != 0;
 }
 
 constexpr BarMonitorRole GetBarMonitorRole(std::size_t index, std::size_t count) noexcept

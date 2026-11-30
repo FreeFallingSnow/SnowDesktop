@@ -1,5 +1,6 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
+#include "app/menus/bar_monitor_visibility_menu.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "settings/settings_snapshot.h"
@@ -31,7 +32,6 @@ constexpr UINT kDockAddSeparator = 41896;
 constexpr UINT kDockRemoveSeparator = 41897;
 constexpr UINT kDockFreeItemOrder = 41898;
 constexpr UINT kDockMinimizeWindowsIntoApplicationIcon = 41899;
-constexpr UINT kDockMonitorScopeFirst = 41830;
 constexpr UINT kDockEdgeSpread = 41937, kDockEdgeCenter = 41938, kDockRunningArea = 41939;
 constexpr UINT kDockShowWindowTitles = 41940;
 constexpr UINT kDockWindowTitleScope = 41941;
@@ -107,6 +107,38 @@ bool ConfirmBarMenuAction(HWND owner, const wchar_t* title, const wchar_t* messa
 {
     return ChooseBarMenuAction(owner, title, message, accept, cancel) == IDYES;
 }
+}
+
+bool snowdesktop::BarMonitorVisibilityMenu::Queue(SettingsController& controller, HWND dialogOwner) const
+{
+    const int edited = original_ ^ selected_;
+    if (!edited) return false;
+    const auto snapshot = controller.Snapshot();
+    if (!snapshot) return false;
+    const auto& values = snapshot->values;
+    const bool dock = firstCommand_ == kDockMonitorVisibilityFirst;
+    const auto& bar = values.general.statusBar;
+    const bool enabled = dock ? values.general.dockEnabled : bar.enabled;
+    const int current = !enabled ? 0 : dock
+        ? BarMonitorVisibility(values.dock.monitorScope, values.dock.monitorVisibility)
+        : BarMonitorVisibility(bar.monitorScope, bar.monitorVisibility);
+    const int selected = (current & ~edited) | (selected_ & edited);
+    if (selected == current) return false;
+    SettingsHostActions::Request request;
+    using Action = SettingsHostActions::Action;
+    request.action = dock ? Action::SetDockMonitorVisibility : Action::SetStatusBarMonitorVisibility;
+    request.barMonitorVisibility = selected;
+    if (dock && selected == 0)
+    {
+        if (!ConfirmBarMenuAction(dialogOwner, _LW("settings.dock.disableConfirm.title"),
+            _LW("settings.dock.disableConfirm.description"), _LW("settings.dialog.confirm"),
+            _LW("settings.dialog.cancel"))) return false;
+        request.boolValue = true;
+    }
+    const auto result = controller.InvokeHostAction(request);
+    if (!result.Succeeded())
+        operation_feedback::ShowMessageBox(dialogOwner, result.message.c_str(), L"SnowDesktop", MB_OK | MB_ICONERROR);
+    return result.Succeeded();
 }
 
 bool DesktopApp::BarMonitorOverrideAvailable() const
@@ -223,14 +255,8 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor)
         dockSettings_.edgeRevealGesture == 0, L"\uF8E5");
     addChoice(revealMenu, kDockRevealGestureFirst + 1, _LW("settings.dock.gestureHover"),
         dockSettings_.edgeRevealGesture == 1, L"\uE5F2");
-    const char* monitorLabels[]{"app.dock.first_screen", "app.dock.last_screen", "app.dock.all_screens"};
-    for (UINT index = 0; index < std::size(monitorLabels); ++index)
-    {
-        addChoice(monitorMenu, kDockMonitorScopeFirst + index, _LW(monitorLabels[index]),
-            dockSettings_.monitorVisibility == kDefaultBarMonitorVisibility &&
-                static_cast<UINT>(dockSettings_.monitorScope) == index,
-            index == 2 ? L"\uEB96" : L"\uF359");
-    }
+    snowdesktop::BarMonitorVisibilityMenu(snowdesktop::kDockMonitorVisibilityFirst, generalSettings_.dockEnabled,
+        dockSettings_.monitorScope, dockSettings_.monitorVisibility).Append(monitorMenu);
     for (UINT index = 0; index < std::size(kDockScalePercent); ++index)
     {
         const auto label = std::to_wstring(kDockScalePercent[index]) + L"%";
@@ -501,12 +527,21 @@ void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
         menu = root;
     }
     RestoreInteractionInputFocus();
-    const UINT command = ShowModernMenu(menu, screenPoint, hwnd_, true);
+    snowdesktop::BarMonitorVisibilityMenu visibility(snowdesktop::kDockMonitorVisibilityFirst,
+        generalSettings_.dockEnabled, dockSettings_.monitorScope, dockSettings_.monitorVisibility);
+    const UINT command = ShowModernMenu(menu, screenPoint, hwnd_, true, false, nullptr,
+        [&](UINT choice, auto& items) { return visibility.Toggle(choice, items); });
     DestroyMenu(menu);
     ClearMenuIcons();
     if (!merged) RestoreDesktopWindowLayer();
     if (command != kContextDockDetailedSettings)
         RestoreInteractionInputFocus();
+    if (settingsController_ && visibility.Queue(*settingsController_, hwnd_))
+    {
+        const auto result = settingsController_->FlushPending();
+        if (!result.Succeeded())
+            snowdesktop::operation_feedback::ShowMessageBox(hwnd_, result.message.c_str(), L"SnowDesktop", MB_OK | MB_ICONERROR);
+    }
     if (command == kDockAddSeparator || command == kDockRemoveSeparator)
     {
         if (!generalSettings_.dockEnabled || dragSession_.HasContext() || dragDropController_.IsTransportActive()) return;
@@ -800,13 +835,6 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
         {
             updated.edgeRevealGesture = static_cast<int>(command - kDockRevealGestureFirst);
             layoutChanged = updated.edgeRevealGesture != dockSettings_.edgeRevealGesture;
-        }
-        else if (command >= kDockMonitorScopeFirst && command < kDockMonitorScopeFirst + 3)
-        {
-            updated.monitorScope = static_cast<DockMonitorScope>(command - kDockMonitorScopeFirst);
-            updated.monitorVisibility = kDefaultBarMonitorVisibility;
-            layoutChanged = updated.monitorScope != dockSettings_.monitorScope ||
-                updated.monitorVisibility != dockSettings_.monitorVisibility;
         }
         else if (command >= kDockScaleFirst && command < kDockScaleFirst + std::size(kDockScalePercent))
         {

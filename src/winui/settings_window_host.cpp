@@ -2437,7 +2437,9 @@ struct SettingsWindowHost::Impl
                 state->owner->controller->InvokeHostAction(request);
             // The optional animation dialog follows an accepted layout commit,
             // not merely a queued draft or a failed host action.
-            if (result.Succeeded() && request.action == SettingsHostActions::Action::ApplyDesktopStylePreset)
+            if (result.Succeeded() && (request.action == SettingsHostActions::Action::ApplyDesktopStylePreset ||
+                request.action == SettingsHostActions::Action::SetDockMonitorVisibility ||
+                request.action == SettingsHostActions::Action::SetStatusBarMonitorVisibility))
             {
                 result = state->owner->controller->FlushPending();
                 state->owner->ShowCommitFeedback(result);

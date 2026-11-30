@@ -74,6 +74,8 @@ public:
         RenameDebugEnvironment,
         ClearScreenTime,
         RetrySystemTaskbarAutoHide,
+        SetDockMonitorVisibility,
+        SetStatusBarMonitorVisibility,
     };
 
     struct Request
@@ -90,6 +92,7 @@ public:
         bool desktopStyleDockAttached = false;
         std::optional<BarMonitorRole> desktopStyleMonitorRole;
         std::size_t desktopStyleMonitorCount = 0;
+        int barMonitorVisibility = 0;
     };
 
     virtual ~SettingsHostActions() = default;

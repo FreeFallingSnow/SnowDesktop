@@ -146,6 +146,7 @@ struct Document
     std::optional<bool> dockEnabled;
     // Absent in older layouts: retain the current Dock preferences on restore.
     std::optional<DockLayoutSettings> dockLayout;
+    std::optional<int> dockMonitorVisibility;
     // cu-native font sizes. The fields without the Cu suffix are legacy point
     // values that are converted once when older layouts are loaded.
     std::optional<float> itemFontSizeCu;
@@ -264,7 +265,7 @@ LoadResult LoadDocument(const std::filesystem::path& layoutPath,
     Document& document);
 bool SaveDocument(const std::filesystem::path& layoutPath,
     std::string_view contents, std::string* error = nullptr);
-std::string SerializeDockLayout(const DockLayoutSettings& settings);
+std::string SerializeDockLayout(const DockLayoutSettings& settings, int monitorVisibility = kDefaultBarMonitorVisibility);
 std::string SerializeMissingItems(const std::vector<MissingItemRecord>& items);
 std::string SerializeMissingIconTargets(const std::vector<MissingIconTargetRecord>& targets);
 // Clear placement records and reset Dock layout while preserving appearance.
