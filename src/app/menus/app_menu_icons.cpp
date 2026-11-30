@@ -146,8 +146,7 @@ void ConfigureTrayMenuPlacement(
     if (!GetMonitorInfoW(monitor, &monitorInfo))
         return;
 
-    const int gap = std::max(1, MulDiv(
-        8, static_cast<int>(options.dpi), USER_DEFAULT_SCREEN_DPI));
+    const int gap = snowdesktop::tray_context_menu::TrayMenuGap(options.dpi);
     if (capturedTraySurface)
     {
         snowdesktop::tray_context_menu::PlaceMenuAwayFromTraySurface(

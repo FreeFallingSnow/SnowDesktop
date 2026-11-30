@@ -1,11 +1,14 @@
 #include "app/app.h"
+#include "app/menus/tray_context_menu_placement.h"
 #include "desktop/desktop_icon_settings.h"
 #include "common/l10n.h"
 #include "common/utils.h"
 #include "dock/dock_settings.h"
 #include "shell/shell_item_visibility.h"
+#include "system/panel/system_panel.h"
 
 #include "desktop/desktop_namespace_registry.h"
+#include <optional>
 
 // ── Tray ────────────────────────────────────────────────────
 
@@ -86,10 +89,11 @@ void DesktopApp::OnTrayCallback(LPARAM lParam)
  */
 void DesktopApp::ShowTrayMenu(POINT screenPoint)
 {
-    // Capture before SetForegroundWindow closes the hidden-icons flyout.
+    // Capture the anchor before SetForegroundWindow can close the flyout.
+    const auto trayRow = systemPanel_
+        ? systemPanel_->TrayRowAtPoint(screenPoint) : std::nullopt;
     RECT traySurface{};
-    const bool hasTraySurface =
-        CaptureTraySurfaceAtPoint(screenPoint, traySurface);
+    const bool hasTraySurface = !trayRow && CaptureTraySurfaceAtPoint(screenPoint, traySurface);
     PrepareMenuIconsForPoint(screenPoint);
     HMENU menu = CreatePopupMenu();
 
@@ -240,9 +244,12 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     SetMenuItemIcon(menu, kTrayExitCommand, L"");
     HWND menuOwner = controlHwnd_ ? controlHwnd_ : hwnd_;
     SetForegroundWindow(menuOwner);
-    UINT command = ShowModernMenu(
-        menu, screenPoint, menuOwner, false, true,
-        hasTraySurface ? &traySurface : nullptr);
+    const UINT command = trayRow
+        ? ShowModernMenu(menu, screenPoint, menuOwner, [screenPoint, row = *trayRow](auto& options) {
+            snowdesktop::tray_context_menu::ConfigureTrayRowMenu(options, screenPoint, row);
+        })
+        : ShowModernMenu(menu, screenPoint, menuOwner, false, true,
+            hasTraySurface ? &traySurface : nullptr);
 
     if (iconMenu) DestroyMenu(iconMenu);
     DestroyMenu(menu);

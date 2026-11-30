@@ -15,6 +15,18 @@ enum class TrayEdge
     Right,
 };
 
+inline int TrayMenuGap(UINT dpi)
+{
+    return std::max(1, MulDiv(8, static_cast<int>(dpi), USER_DEFAULT_SCREEN_DPI));
+}
+
+inline TrayEdge ResolveVerticalTrayEdge(const RECT& bounds, const RECT& work)
+{
+    const LONG aboveSpace = std::max(0L, std::min(bounds.top, work.bottom) - work.top);
+    const LONG belowSpace = std::max(0L, work.bottom - std::max(bounds.bottom, work.top));
+    return aboveSpace >= belowSpace ? TrayEdge::Bottom : TrayEdge::Top;
+}
+
 inline TrayEdge ResolveTrayEdge(
     const RECT& surface, const MONITORINFO& monitorInfo)
 {
@@ -55,26 +67,23 @@ inline TrayEdge ResolveTrayEdge(
             work.right - std::max(surface.right, work.left));
         return leftSpace >= rightSpace ? TrayEdge::Right : TrayEdge::Left;
     }
-    const LONG aboveSpace = std::max(0L,
-        std::min(surface.top, work.bottom) - work.top);
-    const LONG belowSpace = std::max(0L,
-        work.bottom - std::max(surface.bottom, work.top));
-    return aboveSpace >= belowSpace ? TrayEdge::Bottom : TrayEdge::Top;
+    return ResolveVerticalTrayEdge(surface, work);
 }
 
-inline void PlaceMenuAwayFromTraySurface(
+inline void PlaceMenuAwayFromTrayBounds(
     snowdesktop::modern_menu::Options& options,
     POINT screenPoint,
-    const RECT& surface,
-    const MONITORINFO& monitorInfo,
+    const RECT& bounds,
+    const RECT& work,
+    TrayEdge trayEdge,
     int gap)
 {
-    switch (ResolveTrayEdge(surface, monitorInfo))
+    switch (trayEdge)
     {
     case TrayEdge::Bottom:
     {
         const int edge = std::min(
-            surface.top, monitorInfo.rcWork.bottom) - gap;
+            bounds.top, work.bottom) - gap;
         options.rootPlacement =
             snowdesktop::modern_menu::RootPlacement::AboveAnchorRect;
         options.anchorRect = {
@@ -84,7 +93,7 @@ inline void PlaceMenuAwayFromTraySurface(
     case TrayEdge::Top:
     {
         const int edge = std::max(
-            surface.bottom, monitorInfo.rcWork.top) + gap;
+            bounds.bottom, work.top) + gap;
         options.rootPlacement =
             snowdesktop::modern_menu::RootPlacement::BelowAnchorRect;
         options.anchorRect = {
@@ -94,7 +103,7 @@ inline void PlaceMenuAwayFromTraySurface(
     case TrayEdge::Right:
     {
         const int edge = std::min(
-            surface.left, monitorInfo.rcWork.right) - gap;
+            bounds.left, work.right) - gap;
         options.rootPlacement =
             snowdesktop::modern_menu::RootPlacement::LeftOfAnchorRect;
         options.anchorRect = {
@@ -104,7 +113,7 @@ inline void PlaceMenuAwayFromTraySurface(
     case TrayEdge::Left:
     {
         const int edge = std::max(
-            surface.right, monitorInfo.rcWork.left) + gap;
+            bounds.right, work.left) + gap;
         options.rootPlacement =
             snowdesktop::modern_menu::RootPlacement::RightOfAnchorRect;
         options.anchorRect = {
@@ -112,6 +121,27 @@ inline void PlaceMenuAwayFromTraySurface(
         break;
     }
     }
+}
+
+inline void PlaceMenuAwayFromTraySurface(
+    snowdesktop::modern_menu::Options& options, POINT screenPoint,
+    const RECT& surface, const MONITORINFO& monitorInfo, int gap)
+{
+    PlaceMenuAwayFromTrayBounds(options, screenPoint, surface, monitorInfo.rcWork,
+        ResolveTrayEdge(surface, monitorInfo), gap);
+}
+
+inline void ConfigureTrayRowMenu(
+    snowdesktop::modern_menu::Options& options, POINT screenPoint, const RECT& row)
+{
+    options.topmost = true;
+    const HMONITOR monitor = MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO monitorInfo{ sizeof(monitorInfo) };
+    if (!GetMonitorInfoW(monitor, &monitorInfo)) return;
+
+    const RECT& work = monitorInfo.rcWork;
+    PlaceMenuAwayFromTrayBounds(options, screenPoint, row, work,
+        ResolveVerticalTrayEdge(row, work), TrayMenuGap(options.dpi));
 }
 
 } // namespace snowdesktop::tray_context_menu

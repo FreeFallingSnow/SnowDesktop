@@ -2,6 +2,7 @@
 #include "system/status_bar/status_bar.h"
 #include "ui/render/ui_animation_scheduler.h"
 #include <dcomp.h>
+#include <optional>
 
 namespace snowdesktop
 {
@@ -35,6 +36,7 @@ public:
     bool IsOpenForMonitor(HMONITOR monitor) const;
     // Includes visible cards and the active prompt/retained tray menu.
     bool ContainsPoint(POINT screen) const;
+    std::optional<RECT> TrayRowAtPoint(POINT screen) const;
     bool RetainsExternalTouch(HWND target, POINT screen) const;
     void UpdateSettings(const StatusBarSettings&);
     void SetAppearance(const PersonalizationSettings&);

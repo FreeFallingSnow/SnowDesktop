@@ -228,6 +228,16 @@ struct SystemPanel::Impl
         POINT origin{};ClientToScreen(window,&origin);origin.x+=kSurfacePadding;origin.y+=kSurfacePadding;
         return {origin.x+static_cast<LONG>(b.left*scale),origin.y+static_cast<LONG>(b.top*scale),origin.x+static_cast<LONG>(b.right*scale),origin.y+static_cast<LONG>(b.bottom*scale)};
     }
+    RECT TrayRowBounds(const ui::Node& node, RECT bounds) const
+    {
+        for (const auto& neighbor : model->View().nodes)
+        {
+            if (!neighbor.id.starts_with("tray:") || neighbor.bounds.top != node.bounds.top) continue;
+            const RECT neighborBounds = ScreenBounds(neighbor);
+            UnionRect(&bounds, &bounds, &neighborBounds);
+        }
+        return bounds;
+    }
     void Tip(const ui::Node* node)
     {
         if(!node||!current||!model||!showing||closing||modal||slide.IsAnimating()||context.process||!pointerHover.Enabled()||
@@ -253,13 +263,7 @@ struct SystemPanel::Impl
         if (node && hovered.starts_with("tray:"))
         {
             const RECT bounds = ScreenBounds(*node);
-            RECT row = bounds;
-            for (const auto& neighbor : model->View().nodes)
-            {
-                if (!neighbor.id.starts_with("tray:") || neighbor.bounds.top != node->bounds.top) continue;
-                const RECT neighborBounds = ScreenBounds(neighbor);
-                UnionRect(&row, &row, &neighborBounds);
-            }
+            const RECT row = TrayRowBounds(*node, bounds);
             service->BeginHover(hovered.substr(5), window, current->owner, bounds, row,
                 current->settings.position == DockPosition::Bottom, trayHoverPopup);
         }
@@ -1404,6 +1408,23 @@ bool SystemPanel::ContainsPoint(POINT screen)const
     if(!impl_->window||!IsWindowVisible(impl_->window))return false;
     POINT client=screen;if(!ScreenToClient(impl_->window,&client))return false;
     return impl_->ContainsClientPoint(client);
+}
+std::optional<RECT> SystemPanel::TrayRowAtPoint(POINT screen) const
+{
+    const auto& panel = *impl_;
+    if (!panel.showing || panel.closing || panel.modal || panel.slide.IsAnimating() ||
+        !panel.current || panel.current->action != StatusBarAction::Tray ||
+        !panel.model || !panel.window ||
+        GetAncestor(WindowFromPoint(screen), GA_ROOT) != panel.window)
+        return std::nullopt;
+
+    if (!ScreenToClient(panel.window, &screen)) return std::nullopt;
+    const auto* node = panel.model->View().Hit(panel.ModelPoint(screen.x, screen.y));
+    if (!node || !node->id.starts_with("tray:")) return std::nullopt;
+
+    const RECT row = panel.TrayRowBounds(*node, panel.ScreenBounds(*node));
+    if (IsRectEmpty(&row)) return std::nullopt;
+    return row;
 }
 void SystemPanel::UpdateSettings(const StatusBarSettings& settings)
 {if(impl_->current)impl_->current->settings=settings;if(impl_->model){impl_->model->UpdateSettings(settings);impl_->paintDirty=true;}}
