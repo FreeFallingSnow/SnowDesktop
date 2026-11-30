@@ -1329,8 +1329,7 @@ bool DesktopApp::RetainsInlineFolderPreview(const DesktopWidget& owner) const
 
 bool DesktopApp::IsFolderPreviewContentPrivate(const RECT& panel) const
 {
-    return folderPreview_ && dockFolderPopupWidget_.privacyMode && !PtInRect(&panel, lastMousePoint_) &&
-        !dragSession_.IsActive() && !dragDropController_.IsExternalDragActive();
+    return folderPreview_ && IsWidgetPrivacyActive(dockFolderPopupWidget_, panel, lastMousePoint_);
 }
 
 bool DesktopApp::HasFocusedFolderPreviewSearch() const

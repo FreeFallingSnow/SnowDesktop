@@ -1930,13 +1930,7 @@ void FileGroup::DrawContent(
             return;
         }
 
-        const bool privacyActive =
-            data_->privacyMode &&
-            !app_->dragSession_.IsActive() &&
-            !app_->dragDropController_.IsExternalDragActive() &&
-            !PtInRect(
-                &data_->bounds,
-                app_->lastMousePoint_);
+        const bool privacyActive = IsPrivacyActive();
         const snowdesktop::ScrollContentClip contentClip(
             context, scrollContentFadeCache_, content,
             GetScrollOffset(), GetTotalContentHeight(), static_cast<float>(Cu(16.0f)));

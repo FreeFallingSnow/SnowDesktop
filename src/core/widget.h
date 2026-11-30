@@ -229,6 +229,7 @@ public:
     bool IsSingleCellDesktopPoint(POINT point) const;
     bool IsSingleCellIconMode() const;
     bool IsLargeFolderMode() const;
+    bool IsPrivacyActive() const;
     // A large-folder Collection draws its name inside the final grid cell once
     // that cell becomes the Show all mosaic. Only then may the chrome bottom
     // bar omit the title; otherwise the bottom title remains the collection's

@@ -1603,6 +1603,9 @@ private:
     int HitTestItem(POINT pt) const;
     /** @brief 判断组件或其分组子组件中是否包含选中的文件。 */
     bool HasSelectedFilesInWidget(size_t widgetIndex) const;
+    bool ShouldRevealWidgetContents(const DesktopWidget& widget, size_t widgetIndex,
+        bool pointerInside, bool additionalRetention = false) const;
+    bool IsWidgetPrivacyActive(const DesktopWidget& widget, const RECT& frame, POINT pointer) const;
     /** @brief 判断可滚动组件是否承载当前组件键盘导航表面。 */
     bool OwnsWidgetKeyboardNavigation(
         const ScrollingItemWidget* widget) const;

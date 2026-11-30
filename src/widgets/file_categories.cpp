@@ -1190,10 +1190,7 @@ void FileCategories::DrawContent(ID2D1DeviceContext* context, RECT body)
     if (!data_ || !app_) return;
     (void)body;
     const bool preview = IsPreviewRendering();
-    bool privacyActive = data_->privacyMode &&
-        !app_->dragSession_.IsActive() &&
-        !app_->dragDropController_.IsExternalDragActive() &&
-        !PtInRect(&data_->bounds, GetRenderPointer());
+    const bool privacyActive = IsPrivacyActive();
     const bool lt = UsesLightContentTheme();
 
     const auto& categoryIds = CachedVisibleCategoryIds();

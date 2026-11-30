@@ -23,7 +23,51 @@
 #include "widgets/collection_group_rules.h"
 #include "drag_drop/desktop_widget_icon_drop_rules.h"
 
+#include <algorithm>
+
 // Desktop scene composition: static cache, dynamic overlays and frame orchestration.
+
+bool DesktopApp::ShouldRevealWidgetContents(const DesktopWidget& widget,
+    size_t widgetIndex, bool pointerInside, bool additionalRetention) const
+{
+    const bool popupOpen = (widgetIndex < widgets_.size() && widgetIndex == popupWidgetIndex_) ||
+        (dockFolderPopupOpen_ && !dockFolderPopupMappingWidgetId_.empty() &&
+            dockFolderPopupMappingWidgetId_ == widget.id && IsCollectionPopupHostedByFloatingWindow());
+    const bool interactionRetained = additionalRetention || popupOpen ||
+        (!interactionPinnedWidgetId_.empty() && interactionPinnedWidgetId_ == widget.id) ||
+        RetainsInlineFolderPreview(widget) ||
+        snowdesktop::widget_visibility_rules::ShouldRetainForKeyboardNavigation(
+            keyboardNavVisualFocus_, keyboardNavInsideWidget_, keyboardNavWidgetIndex_, widgetIndex);
+    return snowdesktop::widget_visibility_rules::ShouldRenderWidget(
+        true, dragSession_.HasContext(), dragDropController_.IsExternalDragActive(),
+        widgetAction_ == WidgetAction::Move, widget.selected, false, interactionRetained, pointerInside) ||
+        HasSelectedFilesInWidget(widgetIndex);
+}
+
+bool DesktopApp::IsWidgetPrivacyActive(
+    const DesktopWidget& widget, const RECT& frame, POINT pointer) const
+{
+    if (!widget.privacyMode) return false;
+    const bool pointerInside = (snowdesktop::touch_input::CanHover() || snowdesktop::private_pointer::Active()) &&
+        PtInRect(&frame, pointer) != FALSE;
+    if (&widget == &dockFolderPopupWidget_ && folderPreview_)
+    {
+        const auto& ownerId = folderPreview_->hostWidgetId.empty()
+            ? folderPreview_->sourceWidgetId : folderPreview_->hostWidgetId;
+        const auto ownerIndex = FindWidgetIndexById(ownerId);
+        const auto& owner = ownerIndex < widgets_.size() ? widgets_[ownerIndex] : widget;
+        const bool previewRetained = folderPreview_->keyboardFocused ||
+            std::ranges::any_of(widget.folderEntries, [](const auto& entry) { return entry.selected; });
+        return !ShouldRevealWidgetContents(owner, ownerIndex, pointerInside, previewRetained);
+    }
+    if (widget.type == DesktopWidgetType::FileCategories || widget.type == DesktopWidgetType::FolderMapping)
+    {
+        const auto groupIndex = FindFileGroupIndexForChild(widget.id);
+        if (groupIndex < widgets_.size())
+            return !ShouldRevealWidgetContents(widgets_[groupIndex], groupIndex, pointerInside);
+    }
+    return !ShouldRevealWidgetContents(widget, FindWidgetIndexById(widget.id), pointerInside);
+}
 
 void DesktopApp::DrawStaticBackground(
     ID2D1DeviceContext* ctx,
@@ -150,26 +194,10 @@ void DesktopApp::DrawStaticBackground(
         // artifact at the desktop origin.
         const RECT widgetFrame =
             GetStandaloneWidgetFrameRect(widgetData);
-        const bool popupOpen = widgetIndex == popupWidgetIndex_ ||
-            (dockFolderPopupOpen_ && !dockFolderPopupMappingWidgetId_.empty() &&
-                widgetData.id == dockFolderPopupMappingWidgetId_ &&
-                IsCollectionPopupHostedByFloatingWindow()) ||
-            &widgetData == luaPopupOwner;
-        const bool interactionPinned =
-            !interactionPinnedWidgetId_.empty() &&
-            widgetData.id == interactionPinnedWidgetId_;
         const bool rollAnimating = IsWidgetHoverExpansionAnimating(widgetData);
-        const bool interactionRetained =
-            popupOpen || interactionPinned ||
-            RetainsInlineFolderPreview(widgetData) ||
+        const bool additionalRetention = &widgetData == luaPopupOwner ||
             (stackIndicatorVisible && luaStackIndicator_.stackId == widgetData.id) ||
-            (rollAnimating && !fadeOnHover) ||
-            snowdesktop::widget_visibility_rules::
-                ShouldRetainForKeyboardNavigation(
-                    keyboardNavVisualFocus_,
-                    keyboardNavInsideWidget_,
-                    keyboardNavWidgetIndex_,
-                    widgetIndex);
+            (rollAnimating && !fadeOnHover);
         const RECT hoverFrame = rollAnimating && fadeOnHover
             ? GetExpandedWidgetFrameRect(widgetData)
             : GetDesktopWidgetHoverFrameRect(widgetData, widgetFrame);
@@ -177,16 +205,8 @@ void DesktopApp::DrawStaticBackground(
             (!collectionOccludesPointer || GetInlineFolderPreviewData(widgetData)) &&
             (snowdesktop::touch_input::CanHover() || snowdesktop::private_pointer::Active()) &&
             PtInRect(&hoverFrame, interactionMousePoint) != FALSE;
-        const bool interactionVisible =
-            snowdesktop::widget_visibility_rules::ShouldRenderWidget(
-                widgetData.showOnHoverOnly,
-                dragSession_.HasContext(),
-                dragDropController_.IsExternalDragActive(),
-                widgetAction_ == WidgetAction::Move,
-                widgetData.selected,
-                HasSelectedFilesInWidget(widgetIndex),
-                interactionRetained,
-                pointerInHoverFrame);
+        const bool interactionVisible = !widgetData.showOnHoverOnly ||
+            ShouldRevealWidgetContents(widgetData, widgetIndex, pointerInHoverFrame, additionalRetention);
         const bool surfaceAvailable =
             !desktopPassthroughActive_ &&
             snowdesktop::widget_visibility_rules::IsDesktopSurfaceVisible(

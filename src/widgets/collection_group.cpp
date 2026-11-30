@@ -1056,12 +1056,7 @@ void CollectionGroup::DrawContent(
     const auto* contentView = GetContentViewData();
     const bool light = UsesLightContentTheme();
     const RECT frame = GetFrameRect();
-    const bool privacyActive =
-        data_->privacyMode &&
-        !app_->dragSession_.IsActive() &&
-        !app_->dragDropController_.IsExternalDragActive() &&
-        !PtInRect(
-            &frame, app_->lastMousePoint_);
+    const bool privacyActive = IsPrivacyActive();
     DrawSearchBox(context);
 
     const auto& children = GetVisibleCollectionIds();

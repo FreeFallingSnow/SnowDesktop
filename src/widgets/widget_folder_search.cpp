@@ -617,8 +617,7 @@ void ScrollingItemWidget::DrawFolderSearch(ID2D1DeviceContext* context)
     DrawDetailsHeader(context, content);
     const bool light = UsesLightContentTheme();
     const auto subtle = light ? D2D1::ColorF(0, 0, 0, 0.72f) : D2D1::ColorF(1, 1, 1, 0.52f);
-    const bool privacy = data_->privacyMode && !app_->dragSession_.IsActive() &&
-        !app_->dragDropController_.IsExternalDragActive() && !PtInRect(&data_->bounds, app_->lastMousePoint_);
+    const bool privacy = IsPrivacyActive();
     const snowdesktop::ScrollContentClip clip(context, scrollContentFadeCache_, content,
         GetScrollOffset(), GetTotalContentHeight(), static_cast<float>(Cu(16.0f)));
     if (FolderSearchCount() == 0)

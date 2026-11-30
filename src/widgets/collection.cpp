@@ -454,10 +454,7 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
     };
     const bool lt = app_->IsLightContentTheme();
 
-    bool privacyActive = data_->privacyMode &&
-        !app_->dragSession_.IsActive() &&
-        !app_->dragDropController_.IsExternalDragActive() &&
-        !PtInRect(&data_->bounds, GetRenderPointer());
+    const bool privacyActive = IsPrivacyActive();
 
     // ── Scroll container mode (like FolderMapping) ───────────
     if (data_->scrollContainerMode)

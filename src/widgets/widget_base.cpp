@@ -552,6 +552,15 @@ bool WidgetContainer::IsCollapsed() const
         data_ && app_ && app_->IsWidgetCollapsed(*data_);
 }
 
+bool WidgetContainer::IsPrivacyActive() const
+{
+    if (!data_ || !app_ || !data_->privacyMode) return false;
+    const auto pointer = GetRenderPointer();
+    const RECT frame = GetFrameRect();
+    if (IsPreviewRendering()) return !PtInRect(&frame, pointer);
+    return app_->IsWidgetPrivacyActive(*data_, frame, pointer);
+}
+
 RECT WidgetContainer::PresentedSlotBounds(size_t index, RECT bounds) const
 {
     const auto& layout = PendingFileLayout();
@@ -634,9 +643,7 @@ void WidgetContainer::DrawSingleCellContents(ID2D1DeviceContext* context, RECT b
         }
     else append(*data_);
 
-    const POINT pointer = IsPreviewRendering() ? GetRenderPointer() : app_->lastMousePoint_;
-    const bool privateContents = data_->privacyMode && !PtInRect(&body, pointer) &&
-        !app_->dragSession_.IsActive() && !app_->dragDropController_.IsExternalDragActive();
+    const bool privateContents = IsPrivacyActive();
     for (size_t index = 0; index < entries.size(); ++index)
     {
         RECT tile = snowdesktop::single_cell_widget::ThumbnailCell(body, index, Cu(6.0f));

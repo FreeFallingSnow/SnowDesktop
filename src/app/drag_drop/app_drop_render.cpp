@@ -218,7 +218,8 @@ void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const Des
     const bool light = popup ? collectionPopupLightTheme_ : view->UsesLightContentTheme();
     const bool list = popup ? UsesCollectionPopupList(*widget) :
         view->GetContentViewData() && view->GetContentViewData()->listMode;
-    const bool privateView = widget->privacyMode && !PtInRect(&viewport, lastMousePoint_);
+    const bool privateView = popup ? IsWidgetPrivacyActive(*widget, *popup, lastMousePoint_) :
+        view->IsPrivacyActive();
     context->PushAxisAlignedClip(ToD2DRect(viewport), D2D1_ANTIALIAS_MODE_ALIASED);
     for (const auto& gap : layout.gaps)
     {
