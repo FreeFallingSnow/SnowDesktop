@@ -1240,7 +1240,7 @@
   "settings.taskbar.systemSettings.description": "Ajusta el comportamiento de la barra de tareas en la Configuración de Windows.",
   "settings.taskbar.systemSettings.open": "Abrir configuración",
   "settings.taskbar.behavior": "Comportamiento de la barra de tareas",
-  "settings.taskbar.defaultAppearance": "Apariencia predeterminada de la barra de tareas",
+  "settings.taskbar.defaultAppearance": "Apariencia de la barra de tareas",
   "settings.taskbar.scenarioOverrides": "Apariencia según el contexto (avanzado)",
   "settings.taskbar.scenarioOverrides.description": "Evalúa las reglas de arriba abajo; si ninguna coincide, usa la apariencia predeterminada.",
   "settings.taskbar.systemPanels": "Menú Inicio y paneles del sistema",

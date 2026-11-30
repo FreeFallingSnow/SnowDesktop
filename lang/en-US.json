@@ -1240,7 +1240,7 @@
     "settings.taskbar.systemSettings.description": "Manage taskbar behavior in Windows Settings.",
     "settings.taskbar.systemSettings.open": "Open settings",
     "settings.taskbar.behavior": "Taskbar behavior",
-    "settings.taskbar.defaultAppearance": "Default taskbar appearance",
+    "settings.taskbar.defaultAppearance": "Taskbar appearance",
     "settings.taskbar.scenarioOverrides": "Scenario overrides (advanced)",
     "settings.taskbar.scenarioOverrides.description": "Match rules from top to bottom; otherwise use the default appearance.",
     "settings.taskbar.systemPanels": "Start menu and system panels",

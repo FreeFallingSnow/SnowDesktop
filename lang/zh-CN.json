@@ -1240,7 +1240,7 @@
     "settings.taskbar.systemSettings.description": "在 Windows 设置中调整任务栏行为。",
     "settings.taskbar.systemSettings.open": "打开设置",
     "settings.taskbar.behavior": "任务栏行为",
-    "settings.taskbar.defaultAppearance": "默认任务栏外观",
+    "settings.taskbar.defaultAppearance": "任务栏外观",
     "settings.taskbar.scenarioOverrides": "按场景覆盖（高级）",
     "settings.taskbar.scenarioOverrides.description": "按从上到下的顺序匹配，无匹配时使用默认外观。",
     "settings.taskbar.systemPanels": "开始菜单与系统面板",

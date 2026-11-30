@@ -1240,7 +1240,7 @@
   "settings.taskbar.systemSettings.description": "Windows の設定でタスクバーの動作を変更します。",
   "settings.taskbar.systemSettings.open": "設定を開く",
   "settings.taskbar.behavior": "タスクバーの動作",
-  "settings.taskbar.defaultAppearance": "既定のタスクバーの外観",
+  "settings.taskbar.defaultAppearance": "タスクバーの外観",
   "settings.taskbar.scenarioOverrides": "シナリオ別の上書き（詳細設定）",
   "settings.taskbar.scenarioOverrides.description": "上から順にルールを確認し、一致しなければ既定の外観を使います。",
   "settings.taskbar.systemPanels": "スタート メニューとシステム パネル",

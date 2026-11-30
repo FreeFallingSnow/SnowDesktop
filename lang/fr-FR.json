@@ -1240,7 +1240,7 @@
   "settings.taskbar.systemSettings.description": "Réglez le comportement de la barre des tâches dans les paramètres Windows.",
   "settings.taskbar.systemSettings.open": "Ouvrir les paramètres",
   "settings.taskbar.behavior": "Comportement de la barre des tâches",
-  "settings.taskbar.defaultAppearance": "Apparence par défaut de la barre des tâches",
+  "settings.taskbar.defaultAppearance": "Apparence de la barre des tâches",
   "settings.taskbar.scenarioOverrides": "Apparence selon le contexte (avancé)",
   "settings.taskbar.scenarioOverrides.description": "Évalue les règles de haut en bas ; sinon, utilise l'apparence par défaut.",
   "settings.taskbar.systemPanels": "Menu Démarrer et panneaux système",

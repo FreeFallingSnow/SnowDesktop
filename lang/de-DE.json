@@ -1240,7 +1240,7 @@
   "settings.taskbar.systemSettings.description": "Verwalten Sie das Verhalten der Taskleiste in den Windows-Einstellungen.",
   "settings.taskbar.systemSettings.open": "Einstellungen öffnen",
   "settings.taskbar.behavior": "Taskleistenverhalten",
-  "settings.taskbar.defaultAppearance": "Standarddarstellung der Taskleiste",
+  "settings.taskbar.defaultAppearance": "Taskleistendarstellung",
   "settings.taskbar.scenarioOverrides": "Szenarioabhängige Darstellung (Erweitert)",
   "settings.taskbar.scenarioOverrides.description": "Regeln von oben nach unten prüfen; andernfalls gilt das Standarddesign.",
   "settings.taskbar.systemPanels": "Startmenü und Systembereiche",

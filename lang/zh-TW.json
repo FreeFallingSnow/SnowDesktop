@@ -1240,7 +1240,7 @@
   "settings.taskbar.systemSettings.description": "在 Windows 設定中調整工作列行為。",
   "settings.taskbar.systemSettings.open": "開啟設定",
   "settings.taskbar.behavior": "工作列行為",
-  "settings.taskbar.defaultAppearance": "預設工作列外觀",
+  "settings.taskbar.defaultAppearance": "工作列外觀",
   "settings.taskbar.scenarioOverrides": "依情境覆寫（進階）",
   "settings.taskbar.scenarioOverrides.description": "由上到下依序比對，無符合規則時使用預設外觀。",
   "settings.taskbar.systemPanels": "開始功能表與系統面板",
