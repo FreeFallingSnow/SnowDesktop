@@ -1072,7 +1072,8 @@ struct StatusBar::Impl
                     case ABE_BOTTOM: padding.top = thickness; break;
                     }
                 }
-                if (backdrop.SetPopupWindowPadding(padding, {})) glassPadding = padding;
+                // Extend the blur at the display edge using on-screen pixels.
+                if (backdrop.SetPopupWindowPadding(padding, info.rcMonitor)) glassPadding = padding;
                 const RECT panel{glassPadding.left, glassPadding.top,
                     rect.right - rect.left + glassPadding.left, rect.bottom - rect.top + glassPadding.top};
                 const bool staged = mergedDockHeight && backdrop.BeginStagedFrame();
