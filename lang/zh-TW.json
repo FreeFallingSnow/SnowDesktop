@@ -3031,5 +3031,7 @@
   "app.menu.save_clipboard_format": "儲存為 {0} 檔案",
   "app.menu.paste_rich_text_as_file_hint": "將目前剪貼簿中的格式化文字儲存為 {0} 檔案。",
   "app.menu.recognize_clipboard_image_hint": "辨識剪貼簿圖片中的文字並儲存為 .txt 檔案",
-  "app.menu.recognize_clipboard_image": "圖片轉文字"
+  "app.menu.recognize_clipboard_image": "圖片轉文字並儲存為 .txt",
+  "app.menu.copy_recognized_clipboard_text": "圖片轉文字並複製",
+  "app.menu.copy_recognized_clipboard_text_hint": "辨識剪貼簿圖片中的文字並將結果複製到剪貼簿"
 }

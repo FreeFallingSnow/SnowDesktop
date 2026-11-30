@@ -3031,5 +3031,7 @@
   "app.menu.save_clipboard_format": "{0} ファイルとして保存",
   "app.menu.paste_rich_text_as_file_hint": "クリップボードの書式付きコンテンツを {0} ファイルとして保存します。",
   "app.menu.recognize_clipboard_image_hint": "クリップボード内の画像から文字を認識し、.txt ファイルとして保存します",
-  "app.menu.recognize_clipboard_image": "画像からテキストを抽出"
+  "app.menu.recognize_clipboard_image": "画像の文字を .txt に保存",
+  "app.menu.copy_recognized_clipboard_text": "画像の文字を抽出してコピー",
+  "app.menu.copy_recognized_clipboard_text_hint": "クリップボード内の画像から文字を認識し、結果をクリップボードにコピーします"
 }

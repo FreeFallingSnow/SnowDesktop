@@ -3031,5 +3031,7 @@
   "app.menu.save_clipboard_format": "Salvar como arquivo {0}",
   "app.menu.paste_rich_text_as_file_hint": "Salva o conteúdo formatado da área de transferência em um arquivo {0}.",
   "app.menu.recognize_clipboard_image_hint": "Reconheça o texto da imagem da área de transferência e salve-o como um arquivo .txt",
-  "app.menu.recognize_clipboard_image": "Extrair texto da imagem"
+  "app.menu.recognize_clipboard_image": "Salvar texto da imagem em .txt",
+  "app.menu.copy_recognized_clipboard_text": "Extrair e copiar texto da imagem",
+  "app.menu.copy_recognized_clipboard_text_hint": "Reconheça o texto da imagem da área de transferência e copie o resultado para a área de transferência"
 }

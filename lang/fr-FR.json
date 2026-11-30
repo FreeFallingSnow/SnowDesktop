@@ -3031,5 +3031,7 @@
   "app.menu.save_clipboard_format": "Enregistrer dans un fichier {0}",
   "app.menu.paste_rich_text_as_file_hint": "Enregistre le contenu mis en forme du presse-papiers dans un fichier {0}.",
   "app.menu.recognize_clipboard_image_hint": "Reconnaître le texte de l’image du Presse-papiers et l’enregistrer dans un fichier .txt",
-  "app.menu.recognize_clipboard_image": "Extraire le texte de l’image"
+  "app.menu.recognize_clipboard_image": "Enregistrer le texte de l’image en .txt",
+  "app.menu.copy_recognized_clipboard_text": "Extraire et copier le texte de l’image",
+  "app.menu.copy_recognized_clipboard_text_hint": "Reconnaître le texte de l’image du Presse-papiers et copier le résultat dans le Presse-papiers"
 }

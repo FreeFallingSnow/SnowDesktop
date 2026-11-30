@@ -3031,5 +3031,7 @@
   "app.menu.save_clipboard_format": "Guardar como archivo {0}",
   "app.menu.paste_rich_text_as_file_hint": "Guarda el contenido con formato del portapapeles en un archivo {0}.",
   "app.menu.recognize_clipboard_image_hint": "Reconoce el texto de la imagen del portapapeles y guárdalo como archivo .txt",
-  "app.menu.recognize_clipboard_image": "Extraer texto de la imagen"
+  "app.menu.recognize_clipboard_image": "Guardar texto de la imagen en .txt",
+  "app.menu.copy_recognized_clipboard_text": "Extraer y copiar texto de la imagen",
+  "app.menu.copy_recognized_clipboard_text_hint": "Reconoce el texto de la imagen del portapapeles y copia el resultado al portapapeles"
 }
