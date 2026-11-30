@@ -3036,5 +3036,6 @@
   "app.menu.copy_recognized_clipboard_text_hint": "辨識剪貼簿圖片中的文字並將結果複製到剪貼簿",
   "statusBar.trayPanelAdd": "拖曳到此處建立系統匣面板",
   "statusBar.trayPanelTiled": "平鋪",
-  "statusBar.trayPanelHorizontal": "水平捲動"
+  "statusBar.trayPanelHorizontal": "水平捲動",
+  "statusBar.trayPanelDelete": "刪除面板"
 }

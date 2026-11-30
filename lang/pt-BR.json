@@ -3036,5 +3036,6 @@
   "app.menu.copy_recognized_clipboard_text_hint": "Reconheça o texto da imagem da área de transferência e copie o resultado para a área de transferência",
   "statusBar.trayPanelAdd": "Solte aqui para criar um painel da bandeja",
   "statusBar.trayPanelTiled": "Em mosaico",
-  "statusBar.trayPanelHorizontal": "Rolagem horizontal"
+  "statusBar.trayPanelHorizontal": "Rolagem horizontal",
+  "statusBar.trayPanelDelete": "Excluir painel"
 }

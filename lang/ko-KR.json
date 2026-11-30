@@ -3036,5 +3036,6 @@
   "app.menu.copy_recognized_clipboard_text_hint": "클립보드 이미지의 텍스트를 인식하고 결과를 클립보드에 복사합니다",
   "statusBar.trayPanelAdd": "여기에 놓아 트레이 패널 만들기",
   "statusBar.trayPanelTiled": "타일 보기",
-  "statusBar.trayPanelHorizontal": "가로 스크롤"
+  "statusBar.trayPanelHorizontal": "가로 스크롤",
+  "statusBar.trayPanelDelete": "패널 삭제"
 }

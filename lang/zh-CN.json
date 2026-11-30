@@ -3036,5 +3036,6 @@
   "app.menu.copy_recognized_clipboard_text_hint": "识别剪贴板图片中的文字并将结果复制到剪贴板",
   "statusBar.trayPanelAdd": "拖到此处创建托盘面板",
   "statusBar.trayPanelTiled": "平铺",
-  "statusBar.trayPanelHorizontal": "横向滚动"
+  "statusBar.trayPanelHorizontal": "横向滚动",
+  "statusBar.trayPanelDelete": "删除面板"
 }

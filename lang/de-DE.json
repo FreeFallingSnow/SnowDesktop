@@ -3036,5 +3036,6 @@
   "app.menu.copy_recognized_clipboard_text_hint": "Text im Bild aus der Zwischenablage erkennen und das Ergebnis in die Zwischenablage kopieren",
   "statusBar.trayPanelAdd": "Hier ablegen, um einen Infobereich zu erstellen",
   "statusBar.trayPanelTiled": "Kachelansicht",
-  "statusBar.trayPanelHorizontal": "Horizontal scrollen"
+  "statusBar.trayPanelHorizontal": "Horizontal scrollen",
+  "statusBar.trayPanelDelete": "Bereich löschen"
 }

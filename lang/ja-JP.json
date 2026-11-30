@@ -3036,5 +3036,6 @@
   "app.menu.copy_recognized_clipboard_text_hint": "クリップボード内の画像から文字を認識し、結果をクリップボードにコピーします",
   "statusBar.trayPanelAdd": "ここにドロップしてトレイパネルを作成",
   "statusBar.trayPanelTiled": "タイル表示",
-  "statusBar.trayPanelHorizontal": "横スクロール"
+  "statusBar.trayPanelHorizontal": "横スクロール",
+  "statusBar.trayPanelDelete": "パネルを削除"
 }
