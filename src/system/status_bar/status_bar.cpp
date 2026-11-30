@@ -462,8 +462,8 @@ struct StatusBar::Impl
             POINT screen{};
             if (!owner.IsTrayDragCapture(trayHoverCapture) || !GetCursorPos(&screen)) return;
             const auto anchor = TrayOverflowAnchor(screen);
-            const auto activate = owner.activate;
-            if (anchor && activate) activate(StatusBarAction::TrayDragHover, hwnd, *anchor);
+            const auto onActivated = owner.activate;
+            if (anchor && onActivated) onActivated(StatusBarAction::TrayDragHover, hwnd, *anchor);
         }
         void EndDragFeedback()
         {
