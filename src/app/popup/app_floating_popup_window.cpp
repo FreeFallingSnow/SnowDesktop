@@ -1273,7 +1273,7 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
     }
     RECT samplingOutput{};
     if (collectionPanel && popup->type == DesktopWidgetType::Collection &&
-        !popupAnchoredToDock_ && !dockFolderPopupOpen_ && !dockTrayPopup_ &&
+        !popupAnchoredToDock_ && !dockFolderPopupOpen_ &&
         !IsLuaPanelHostedByFloatingWindow() && !IsLuaStackIndicatorVisible())
     {
         // The reserved body includes both poses of a resize. Limit only the
@@ -1824,7 +1824,7 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
         const bool popupNavigation = wp == VK_UP || wp == VK_DOWN || wp == VK_LEFT ||
             wp == VK_RIGHT || wp == VK_HOME || wp == VK_END || wp == VK_TAB ||
             wp == VK_RETURN || wp == VK_ESCAPE;
-        if (((!dockTrayPopup_ && (wp == VK_DELETE || historyShortcut || previewFind)) ||
+        if ((wp == VK_DELETE || historyShortcut || previewFind ||
                 (popupNavigation && IsCollectionPopupKeyboardTarget())) &&
             IsCollectionPopupInteractive() &&
             (static_cast<ULONG_PTR>(lp) & (ULONG_PTR{1} << 29)) == 0)

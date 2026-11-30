@@ -13,7 +13,6 @@
 #include "common/utils.h"
 #include "layout/popup_drag_rules.h"
 #include "layout/popup_scrollbar_layout.h"
-#include "app/dock/dock_tray_popup_state.h"
 #include "app/dock/dock_folder_popup_read.h"
 #include "widget/runtime/widget_item_layout.h"
 #include "categorized_popup_scope.h"
@@ -193,7 +192,6 @@ DesktopWidget* DesktopApp::GetOpenPopupWidget()
 const DesktopWidget* DesktopApp::GetOpenPopupWidget() const
 {
     if (dockFolderPopupOpen_ && folderPreview_ && folderPreview_->inlineBounds) return &dockFolderPopupWidget_;
-    if (dockTrayPopup_) return &dockTrayPopup_->widget;
     if (dockFolderPopupOpen_)
         return &dockFolderPopupWidget_;
     return popupWidgetIndex_ < widgets_.size()
@@ -551,10 +549,7 @@ RECT DesktopApp::GetCollectionPopupRect(const DesktopWidget& widget) const
     const int cellH = metrics.cellHeight;
     const int availableWidth = std::max(
         1, workWidth - metrics.edgeMargin * 2);
-    const int maxWidth = std::min(
-        dockTrayPopup_ && &widget == &dockTrayPopup_->widget
-            ? std::min(metrics.maximumWidth, static_cast<int>(380 * metrics.scale)) : metrics.maximumWidth,
-        availableWidth);
+    const int maxWidth = std::min(metrics.maximumWidth, availableWidth);
     const int popupContentWidth = std::max(
         1, maxWidth - metrics.paddingX * 2);
     const int maxColumns = snowdesktop::collection_popup_layout::
@@ -639,12 +634,6 @@ RECT DesktopApp::GetCollectionPopupRect(const DesktopWidget& widget) const
         if (preview)
             return metrics.headerHeight + controlsHeight + detailsHeader + metrics.bottomPadding +
                 previewRows * cellH + (previewRows - 1) * metrics.gapY;
-        if (dockTrayPopup_ && &widget == &dockTrayPopup_->widget)
-        {
-            int height = metrics.headerHeight + metrics.bottomPadding + dockTrayPopup_->footerHeight;
-            for (int rowHeight : dockTrayPopup_->rowHeights) height += rowHeight;
-            return height;
-        }
         if (groupView)
         {
             const auto sizing = measureGroupPopup(popupWidthForColumns(columnCount));
@@ -850,7 +839,7 @@ RECT DesktopApp::GetCollectionPopupContentRect(const RECT& popup) const
             ResolveDetailsHeaderHeight(metrics, GetCategorizedWidgetTabHeight());
     }
     content.top = std::min(top, content.bottom);
-    return dockTrayPopup_ ? snowdesktop::dock_tray::popup::Viewport(content, dockTrayPopup_->footerHeight) : content;
+    return content;
 }
 
 std::pair<RECT, int> DesktopApp::GetCollectionPopupScrollbarLayout(const RECT& popup) const
@@ -972,10 +961,6 @@ int DesktopApp::GetCollectionPopupMaxScrollOffset(const DesktopWidget& widget, c
 {
     if (auto* view = GetHostedFolderMappingPopupView(popup)) return view->GetMaxScrollOffset();
     const RECT content = GetCollectionPopupContentRect(popup);
-    if (dockTrayPopup_ && &widget == &dockTrayPopup_->widget)
-    {
-        return snowdesktop::dock_tray::popup::MaximumScroll(content, dockTrayPopup_->rowHeights);
-    }
     const int visibleHeight = std::max(1, static_cast<int>(content.bottom - content.top));
     return std::max(0, GetCollectionPopupContentHeight(widget, popup, content) - visibleHeight);
 }
@@ -1025,17 +1010,6 @@ RECT DesktopApp::FileDropPopupCell(const RECT& popup, size_t linearIndex) const
     if (auto* view = GetHostedFolderMappingPopupView(popup)) return view->GetMemberLayoutRect(linearIndex);
     const auto metrics = GetOpenCollectionPopupLayoutMetrics();
     const RECT content = GetCollectionPopupContentRect(popup);
-    if (dockTrayPopup_)
-    {
-        if (linearIndex == dockTrayPopup_->targets.size())
-        {
-            const RECT full{content.left, content.top, content.right, popup.bottom - metrics.bottomPadding};
-            return snowdesktop::dock_tray::popup::LaunchButton(full, dockTrayPopup_->footerHeight,
-                static_cast<int>(14 * metrics.scale));
-        }
-        return snowdesktop::dock_tray::popup::Row(content, dockTrayPopup_->rowHeights,
-            linearIndex, popupScrollOffset_, dockTrayPopup_->rowGap);
-    }
     const auto presentItem = [&](RECT item) {
         if (const auto* motion = GetCollectionPopupResizeTransition())
         {

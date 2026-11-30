@@ -250,7 +250,7 @@ bool DesktopApp::LaunchDesktopItem(
     if (itemIndex >= items_.size() || items_[itemIndex].parsingName.empty())
         return false;
     if (animateDockLaunch && allowDockTray &&
-        TryActivateDockTray(ResolveDockAppIdentity(itemIndex).executablePath, itemIndex)) return true;
+        TryActivateDockTray(ResolveDockAppIdentity(itemIndex), itemIndex)) return true;
     if (animateDockLaunch)
     {
         const DockAppIdentity identity =

@@ -4,7 +4,6 @@
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "app/dock/persistent_dock_host.h"
-#include "app/dock/dock_tray_popup_state.h"
 #include "app/dock/dock_running_drag_state.h"
 #include "common/constants.h"
 #include "common/utils.h"
@@ -2293,7 +2292,6 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
     if (!app_ || IsMagnificationSuppressed() || app_->IsPointOccludedByOpenPopup(pointer) ||
         app_->dragSession_.IsActive() || app_->dragDropController_.IsTransportActive() ||
         app_->widgetAction_ == DesktopApp::WidgetAction::Move ||
-        (app_->dockTrayPopup_ && !app_->popupAnimation_.IsHidden()) ||
         !app_->quickNavigation_->animation.IsHidden() || app_->quickNavigation_->open ||
         app_->HasActiveContextMenuSession())
         return RECT{};

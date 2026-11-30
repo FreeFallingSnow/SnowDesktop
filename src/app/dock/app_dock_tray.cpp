@@ -1,36 +1,100 @@
-#include "ui/input/private_pointer.h"
-#include "dock/dock_tray_rules.h"
 #include "app/app.h"
+
+#include "app/shell/shell_icon_request.h"
+#include "common/constants.h"
 #include "common/l10n.h"
-#include "platform/runtime_module_policy.h"
-#include "app/dock/dock_tray_popup_state.h"
-#include "app/dock/persistent_dock_host.h"
+#include "dock/dock_tray_rules.h"
 #include "dock/dock_tray_targets.h"
-#include "app/navigation/quick_navigation_theme.h"
+#include "platform/runtime_module_policy.h"
+#include "system/tray/tray_service.h"
+#include "ui/input/private_pointer.h"
+#include "ui/menu/menu_fluent_glyphs.h"
+
+#include <algorithm>
+#include <shlwapi.h>
+#include <type_traits>
 
 namespace
 {
-HBITMAP TrayBitmap(const snowdesktop::tray::Icon& icon)
+namespace rules = snowdesktop::dock_tray;
+namespace tray = snowdesktop::tray;
+namespace menu = snowdesktop::modern_menu;
+
+constexpr UINT kLaunchCommand = 1;
+constexpr UINT kFirstAccount = 2;
+constexpr UINT kAccountContext = 0x40000000;
+
+struct DeleteBitmap
+{
+    void operator()(HBITMAP bitmap) const { DeleteObject(bitmap); }
+};
+using TrayMenuBitmap = std::unique_ptr<std::remove_pointer_t<HBITMAP>, DeleteBitmap>;
+
+TrayMenuBitmap TrayBitmap(const tray::Icon& icon)
 {
     if (!icon.width || !icon.height || icon.width > 64 || icon.height > 64 ||
-        icon.pixels.size() != static_cast<size_t>(icon.width) * icon.height) return nullptr;
+        icon.pixels.size() != static_cast<size_t>(icon.width) * icon.height) return {};
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     info.bmiHeader.biWidth = static_cast<LONG>(icon.width);
     info.bmiHeader.biHeight = -static_cast<LONG>(icon.height);
-    info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
     void* pixels = nullptr;
-    const auto bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
-    if (!bitmap || !pixels) { if (bitmap) DeleteObject(bitmap); return nullptr; }
+    TrayMenuBitmap bitmap(CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels, nullptr, 0));
+    if (!bitmap || !pixels) return {};
     std::copy(icon.pixels.begin(), icon.pixels.end(), static_cast<std::uint32_t*>(pixels));
     return bitmap;
 }
+
+std::wstring AccountLabel(const tray::Icon& target, const std::wstring& fallback)
+{
+    const auto& text = target.tip.empty() ? fallback : target.tip;
+    // The shared menu uses single-line rows and reserves tabs for shortcuts.
+    std::wstring label;
+    for (wchar_t character : text)
+    {
+        if (character == L'\r' || character == L'\n' || character == L'\t')
+        {
+            if (!label.empty() && label.back() != L' ') label += L' ';
+        }
+        else label += character;
+    }
+    return label.empty() ? fallback : label;
 }
 
-std::shared_ptr<snowdesktop::tray::Service> DesktopApp::EnsureDockTrayService()
+std::wstring NativeMenuLabel(std::wstring_view label)
+{
+    std::wstring escaped;
+    for (const auto character : label)
+    {
+        if (character == L'&') escaped += L'&';
+        escaped += character;
+    }
+    return escaped;
+}
+
+menu::RootPlacement PlacementBesideDock(DockPosition position)
+{
+    switch (position)
+    {
+    case DockPosition::Top: return menu::RootPlacement::BelowAnchorRect;
+    case DockPosition::Left: return menu::RootPlacement::RightOfAnchorRect;
+    case DockPosition::Right: return menu::RootPlacement::LeftOfAnchorRect;
+    default: return menu::RootPlacement::AboveAnchorRect;
+    }
+}
+
+POINT Center(const RECT& rect)
+{
+    return {rect.left + (rect.right - rect.left) / 2, rect.top + (rect.bottom - rect.top) / 2};
+}
+}
+
+std::shared_ptr<tray::Service> DesktopApp::EnsureDockTrayService()
 {
     if (!dockTrayService_ && statusBar_) dockTrayService_ = statusBar_->Tray();
-    if (!dockTrayService_) dockTrayService_ = std::make_shared<snowdesktop::tray::Service>();
+    if (!dockTrayService_) dockTrayService_ = std::make_shared<tray::Service>();
     if (statusBar_) statusBar_->SetSharedTray(dockTrayService_);
     return dockTrayService_;
 }
@@ -40,365 +104,249 @@ size_t DesktopApp::DockTrayTargetCount(size_t itemIndex)
     if (!dockTrayService_ || itemIndex >= items_.size() ||
         GetDockWindowVisualState(itemIndex) != DockWindowVisualState::Closed) return 0;
     const auto identity = ResolveDockAppIdentity(itemIndex);
-    return snowdesktop::dock_tray::CollectTargets(dockTrayService_->Current(),
-        dockSettings_.trayApplications, identity.executablePath, identity.validatedPayloadPaths).size();
+    return rules::CollectTargets(dockTrayService_->Current(), dockSettings_.trayApplications,
+        identity.executablePath, identity.validatedPayloadPaths).size();
 }
 
-bool DesktopApp::ActivateDockTrayTarget(const snowdesktop::tray::Icon& target,
-    const std::wstring& executable, size_t itemIndex, RECT anchor, bool context)
+bool DesktopApp::IsDockCollectionPopup() const
 {
-    namespace rules = snowdesktop::dock_tray;
-    if (exitRequested_ || !generalSettings_.dockEnabled || !dockTrayService_ ||
-        !rules::IsCurrentTarget(dockTrayService_->Current(), target)) return false;
-    const auto identity = itemIndex < items_.size() ? ResolveDockAppIdentity(itemIndex) : DockAppIdentity{};
-    const auto* current = rules::TargetRule(dockSettings_.trayApplications, executable, target.application, identity.validatedPayloadPaths);
-    if (!current || !current->enabled) return false;
-    const POINT point{(anchor.left + anchor.right) / 2, (anchor.top + anchor.bottom) / 2};
+    if (!popupAnchoredToDock_ || dockFolderPopupOpen_ || !IsCollectionPopupInteractive()) return false;
+    const auto type = GetOpenPopupWidget()->type;
+    return type == DesktopWidgetType::Collection || type == DesktopWidgetType::CollectionGroup;
+}
+
+bool DesktopApp::TryActivateDockCollectionTray(size_t itemIndex, POINT point, bool closeAfterLaunch)
+{
+    if (!IsDockCollectionPopup() || itemIndex >= items_.size() || !dockTrayService_ ||
+        !generalSettings_.dockEnabled || exitRequested_) return false;
+    const auto& item = items_[itemIndex];
+    const auto* extension = PathFindExtensionW(item.parsingName.c_str());
+    if (!item.desktopIconClsid.empty() || !extension ||
+        (_wcsicmp(extension, L".exe") != 0 && _wcsicmp(extension, L".lnk") != 0)) return false;
+
+    const auto key = DockItemWindowKey(item);
+    const auto path = item.parsingName;
+    const auto sourceKey = snowdesktop::dock_refresh_cache::SourceKey(key, path);
+    const auto stamp = snowdesktop::shell_icon_request::Stamp(item);
+    const POINT screenPoint{point.x + virtualLeft_, point.y + virtualTop_};
+    const auto lookup = dockAppIdentityCache_.Read(sourceKey, stamp);
+    if (lookup.value && lookup.sameSourceVersion)
+        return TryActivateDockTray(*lookup.value, itemIndex, {}, screenPoint, closeAfterLaunch);
+    const auto snapshot = dockTrayService_->Current();
+    // A path rule can name the launcher while the icon belongs to its payload.
+    const bool mayMatchPayload = std::ranges::any_of(dockSettings_.trayApplications, [](const auto& rule) {
+        return rule.enabled && rule.matchPath;
+    });
+    if (!snapshot.connected || std::ranges::none_of(snapshot.icons, [&](const auto& icon) {
+        const auto* rule = rules::FindRule(dockSettings_.trayApplications, icon.application);
+        return (mayMatchPayload || (rule && rule->enabled)) &&
+            !(icon.state & NIS_HIDDEN) && icon.callback && icon.identity.window && icon.identity.process;
+    })) return false;
+
+    const auto generation = floatingPopupMouseHookGeneration_;
+    const auto interaction = selectionController_.InteractionRevision();
+    return dockIdentityWork_.Submit(L"dock-tray-collection:" + std::to_wstring(generation) + L":" +
+        std::to_wstring(interaction) + L":" + sourceKey,
+        [path] { return ReadDockAppIdentity(path); },
+        [this, key, path, stamp, sourceKey, ticket = lookup.ticket, generation, interaction, screenPoint, closeAfterLaunch]
+        (DockAppIdentity identity) {
+            const size_t index = FindItemIndexByKey(key);
+            if (index >= items_.size() || items_[index].parsingName != path ||
+                snowdesktop::shell_icon_request::Stamp(items_[index]) != stamp) return;
+            if (!dockAppIdentityCache_.Publish(sourceKey, ticket, identity) ||
+                exitRequested_ || !IsDockCollectionPopup() ||
+                generation != floatingPopupMouseHookGeneration_ ||
+                interaction != selectionController_.InteractionRevision() || HasActiveContextMenuSession()) return;
+            if (!TryActivateDockTray(identity, index, {}, screenPoint, closeAfterLaunch) &&
+                LaunchDesktopItem(index) && closeAfterLaunch)
+            {
+                ClearSelection();
+                CloseCollectionPopup();
+            }
+        }, hwnd_, kBackgroundShellReadyMessage);
+}
+
+bool DesktopApp::ActivateDockTrayTarget(const tray::Icon& target, const DockAppIdentity& identity,
+    size_t itemIndex, RECT anchor, bool context, bool animateDockLaunch)
+{
     const auto service = dockTrayService_;
+    if (exitRequested_ || !generalSettings_.dockEnabled || !service ||
+        !rules::IsCurrentTarget(service->Current(), target)) return false;
+    const auto* current = rules::TargetRule(dockSettings_.trayApplications, identity.executablePath,
+        target.application, identity.validatedPayloadPaths);
+    if (!current || !current->enabled) return false;
+    const POINT point = Center(anchor);
     if (context)
     {
         const HWND owner = ShellLaunchOwnerHwnd();
-        return service->Activate(target.key, snowdesktop::tray::Activation::RightDown, point, {owner, owner}, anchor, target.identity) &&
-            service->Activate(target.key, snowdesktop::tray::Activation::RightUp, point, {owner, owner}, anchor, target.identity);
+        return service->Activate(target.key, tray::Activation::RightDown, point, {owner, owner}, anchor, target.identity) &&
+            service->Activate(target.key, tray::Activation::RightUp, point, {owner, owner}, anchor, target.identity);
     }
-    if (itemIndex < items_.size()) StartDockLaunchBounce(itemIndex);
+    if (animateDockLaunch) StartDockLaunchBounce(itemIndex);
     const bool accepted = service->ActivatePrimary(target.key, current->doubleClick, point, {}, anchor, target.identity);
-    if (accepted && itemIndex < items_.size()) RecordDockItemUsage(itemIndex);
+    if (accepted) RecordDockItemUsage(itemIndex);
     return accepted;
 }
 
-bool DesktopApp::TryActivateDockTray(const std::wstring& executable, size_t itemIndex,
-    std::optional<RECT> capturedAnchor)
+bool DesktopApp::TryActivateDockTray(const DockAppIdentity& identity, size_t itemIndex,
+    std::optional<RECT> dockAnchor, std::optional<POINT> collectionPoint, bool closeCollectionAfterLaunch)
 {
-    namespace rules = snowdesktop::dock_tray;
-    const auto* rule = rules::FindRule(dockSettings_.trayApplications, executable);
-    if (!snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::Tray) || !generalSettings_.dockEnabled || !rule || !rule->enabled || exitRequested_) return false;
-    // Existing task windows retain normal Dock activation/restoration/minimize.
-    if (itemIndex < items_.size() && GetDockWindowVisualState(itemIndex) != DockWindowVisualState::Closed)
-    { if (dockTrayPopup_) CloseCollectionPopup(false); return false; }
-    DockAppIdentity identity = itemIndex < items_.size() ? ResolveDockAppIdentity(itemIndex) : DockAppIdentity{};
-    identity.kind = DockAppIdentityKind::Executable; identity.executablePath = executable;
+    const bool directDockItem = !collectionPoint;
+    const auto* rule = rules::FindRule(dockSettings_.trayApplications, identity.executablePath);
+    if (itemIndex >= items_.size() || !generalSettings_.dockEnabled || exitRequested_ || !rule || !rule->enabled ||
+        !snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::Tray)) return false;
+    if (directDockItem && GetDockWindowVisualState(itemIndex) != DockWindowVisualState::Closed)
+        return false;
     if (IsDockAppClosePending(identity)) return true;
     const auto service = EnsureDockTrayService();
-    const auto targets = rules::CollectTargets(service->Current(), dockSettings_.trayApplications, executable, identity.validatedPayloadPaths);
+    const auto snapshot = service->Current();
+    const auto targets = rules::CollectTargets(snapshot, dockSettings_.trayApplications,
+        identity.executablePath, identity.validatedPayloadPaths);
     if (targets.empty()) return false;
-    DismissDockWindowPreviewUntilLeave();
-    POINT sourcePoint = lastMousePoint_;
-    if (capturedAnchor && !IsRectEmpty(&*capturedAnchor))
-        sourcePoint = {(capturedAnchor->left + capturedAnchor->right) / 2 - virtualLeft_,
-            (capturedAnchor->top + capturedAnchor->bottom) / 2 - virtualTop_};
-    DockContainer* dock = GetDockContainerAtPoint(sourcePoint);
-    RECT anchor = capturedAnchor.value_or(RECT{});
-    if (IsRectEmpty(&anchor) && dock)
+
+    RECT anchor = dockAnchor.value_or(RECT{});
+    DockContainer* dock = nullptr;
+    if (directDockItem)
     {
-        RECT bounds{};
-        if (auto* entry = dock->EntryAtPoint(lastMousePoint_)) bounds = entry->GetBounds();
-        else if (auto* frequent = dock->FrequentItemAtPoint(lastMousePoint_)) bounds = frequent->GetBounds();
-        else if (auto* running = dock->RunningItemAtPoint(lastMousePoint_)) bounds = running->GetBounds();
-        if (!IsRectEmpty(&bounds))
+        const POINT anchorCenter = Center(anchor);
+        const POINT sourcePoint = !IsRectEmpty(&anchor)
+            ? POINT{anchorCenter.x - virtualLeft_, anchorCenter.y - virtualTop_} : lastMousePoint_;
+        dock = GetDockContainerAtPoint(sourcePoint);
+        if (IsRectEmpty(&anchor) && dock)
         {
-            anchor = dock->GetElementVisualRect(bounds, lastMousePoint_);
-            MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&anchor), 2);
+            RECT bounds{};
+            if (auto* entry = dock->EntryAtPoint(sourcePoint)) bounds = entry->GetBounds();
+            else if (auto* frequent = dock->FrequentItemAtPoint(sourcePoint)) bounds = frequent->GetBounds();
+            if (!IsRectEmpty(&bounds))
+            {
+                anchor = dock->GetElementVisualRect(bounds, sourcePoint);
+                OffsetRect(&anchor, virtualLeft_, virtualTop_);
+            }
         }
+        DismissDockWindowPreviewUntilLeave();
     }
+    const bool hasDockAnchor = directDockItem && !IsRectEmpty(&anchor);
     if (IsRectEmpty(&anchor))
     {
-        POINT cursor{}; snowdesktop::private_pointer::CursorPosition(&cursor);
-        anchor = {cursor.x, cursor.y, cursor.x + 1, cursor.y + 1};
+        POINT point{};
+        if (collectionPoint) point = *collectionPoint;
+        else snowdesktop::private_pointer::CursorPosition(&point);
+        anchor = {point.x, point.y, point.x + 1, point.y + 1};
     }
-    if (targets.size() == 1)
-    { if (dockTrayPopup_) CloseCollectionPopup(false); ActivateDockTrayTarget(targets.front(), executable, itemIndex, anchor); return true; }
-    if (dockTrayPopup_ && dockTrayPopup_->executable == executable && IsCollectionPopupInteractive())
-    { CloseCollectionPopup(false); return true; }
-    CancelPopupHover(true);
-    pendingCollectionPopupOpen_.reset();
-    DismissActiveContextMenuForPopupTransition();
-    PreserveDockFolderPopupDragSourceForTransition();
-    FinalizeCloseCollectionPopup();
-    AdvanceFloatingPopupContentGeneration();
-    auto state = std::make_shared<DockTrayPopupState>();
-    ClearSelection();
-    state->executable = executable;
-    state->itemKey = itemIndex < items_.size() ? DockItemWindowKey(items_[itemIndex]) : L"";
-    state->launchTarget = itemIndex < items_.size() ? items_[itemIndex].parsingName : executable;
-    state->anchorScreen = anchor;
-    state->widget.type = DesktopWidgetType::Collection;
-    state->widget.id = L"__dock_tray_popup"; state->widget.listMode = true;
-    state->widget.title = itemIndex < items_.size() ? items_[itemIndex].name : rules::ExecutableName(executable);
-    dockTrayPopup_ = state;
-    popupWidgetIndex_ = static_cast<size_t>(-1); popupScrollOffset_ = 0;
-    popupHasAnchor_ = popupAnchoredToDock_ = true;
-    popupDockPosition_ = dock ? dock->Position() :
-        DockLayoutForMonitor(MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST)).position;
-    collectionPopupDockHost_ = FindPersistentDockHost(dock);
-    RECT desktopAnchor = anchor;
-    MapWindowPoints(nullptr, hwnd_, reinterpret_cast<POINT*>(&desktopAnchor), 2);
-    switch (popupDockPosition_)
-    {
-    case DockPosition::Top: popupAnchorPoint_ = {(desktopAnchor.left + desktopAnchor.right) / 2, desktopAnchor.bottom}; break;
-    case DockPosition::Left: popupAnchorPoint_ = {desktopAnchor.right, (desktopAnchor.top + desktopAnchor.bottom) / 2}; break;
-    case DockPosition::Right: popupAnchorPoint_ = {desktopAnchor.left, (desktopAnchor.top + desktopAnchor.bottom) / 2}; break;
-    default: popupAnchorPoint_ = {(desktopAnchor.left + desktopAnchor.right) / 2, desktopAnchor.top}; break;
-    }
-    popupPageId_.clear(); popupCategoryId_.clear();
-    for (const auto& page : gridPages_)
-        if (PtInRect(&page.bounds, popupAnchorPoint_)) { popupPageId_ = page.id; break; }
-    EnsureFloatingDockVisibleForAssociatedSurface({(anchor.left + anchor.right) / 2, (anchor.top + anchor.bottom) / 2});
-    service->SubscribeChanges(hwnd_);
-    service->RefreshNativeTooltips();
-    RefreshDockTrayPopup();
-    StartCollectionPopupAnimation();
-    UpdateFloatingPopupWindowBounds(true);
-    InvalidateCollectionPopupAnimation(true);
-    return true;
-}
-
-void DesktopApp::ResetDockTrayPopup()
-{
-    if (!dockTrayPopup_) return;
-    if (dockTrayService_) dockTrayService_->UnsubscribeChanges(hwnd_);
-    for (auto bitmap : dockTrayPopup_->images) EraseD2DIconCacheForBitmap(bitmap);
-    dockTrayPopup_.reset();
-}
-
-void DesktopApp::RefreshDockTrayPopup()
-{
-    if (!dockTrayPopup_ || !dockTrayService_ || popupAnimation_.IsClosing()) return;
-    const auto keepAlive = dockTrayPopup_;
-    auto& state = *keepAlive;
-    const auto snapshot = dockTrayService_->Current();
-    const auto focused = state.focused >= 0 && static_cast<size_t>(state.focused) < state.targets.size()
-        ? std::optional<snowdesktop::tray::Icon>(state.targets[state.focused]) : std::nullopt;
-    const bool launchFocused = state.focused >= 0 && static_cast<size_t>(state.focused) == state.targets.size();
-    for (auto bitmap : state.images) { EraseD2DIconCacheForBitmap(bitmap); if (bitmap) DeleteObject(bitmap); }
-    state.images.clear(); state.rowHeights.clear();
-    const auto identity = ResolveDockAppIdentity(FindItemIndexByKey(state.itemKey));
-    state.targets = snowdesktop::dock_tray::CollectTargets(snapshot, dockSettings_.trayApplications, state.executable, identity.validatedPayloadPaths);
-    const auto metrics = GetCollectionPopupLayoutMetrics(state.widget);
-    const float scale = metrics.scale;
-    const RECT geometry = GetCollectionPopupRect(state.widget);
-    state.footerHeight = static_cast<int>(std::ceil(52 * scale));
-    state.rowGap = static_cast<int>(std::ceil(8 * scale));
-    const float textWidth = std::max(1.0f, geometry.right - geometry.left - metrics.paddingX * 2.0f - 74.0f * scale);
-    auto* format = GetCollectionPopupTextFormat(scale, false);
-    for (const auto& icon : state.targets)
-    {
-        state.images.push_back(TrayBitmap(icon));
-        float textHeight = 0;
-        ComPtr<IDWriteTextLayout> layout;
-        const auto label = snowdesktop::dock_tray::popup::Label(icon.tip, state.widget.title);
-        if (dwriteFactory_ && format && SUCCEEDED(dwriteFactory_->CreateTextLayout(label.data(),
-                static_cast<UINT32>(label.size()), format, textWidth, 4096 * scale, &layout)))
+    const auto closeAfterLaunch = [&](bool accepted) {
+        if (accepted && closeCollectionAfterLaunch)
         {
-            layout->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
-            DWRITE_TEXT_METRICS measured{};
-            if (SUCCEEDED(layout->GetMetrics(&measured))) textHeight = measured.height;
+            ClearSelection();
+            CloseCollectionPopup();
         }
-        state.rowHeights.push_back(static_cast<int>(std::ceil(std::max(64 * scale, textHeight + 28 * scale))) + state.rowGap);
-    }
-    state.widget.itemKeys.resize(state.targets.size() + 1);
-    state.focused = launchFocused ? static_cast<int>(state.targets.size()) : -1;
-    if (focused)
-        for (size_t row = 0; row < state.targets.size(); ++row)
-            if (state.targets[row].key == focused->key && snowdesktop::tray::SameFocusIdentity(state.targets[row].identity, focused->identity))
-                state.focused = static_cast<int>(row);
-    const RECT popup = GetCollectionPopupRect(state.widget);
-    popupScrollOffset_ = std::clamp(popupScrollOffset_, 0, GetCollectionPopupMaxScrollOffset(state.widget, popup));
-    POINT pointer{};
-    if (snowdesktop::private_pointer::CursorPosition(&pointer) && ScreenToClient(hwnd_, &pointer))
-        state.hovered = DockTrayPopupHitTest(pointer);
-    else state.hovered = -1;
-    InvalidateCollectionPopupContent();
-    if (popupAnimation_.IsInteractive())
+    };
+    if (targets.size() == 1)
     {
-        UpdateFloatingPopupWindowBounds(true);
-        InvalidateCollectionPopupAnimation(true);
+        closeAfterLaunch(ActivateDockTrayTarget(targets.front(), identity, itemIndex, anchor, false, directDockItem));
+        return true;
     }
-}
 
-int DesktopApp::DockTrayPopupHitTest(POINT point) const
-{
-    if (!dockTrayPopup_ || !IsCollectionPopupInteractive()) return -1;
-    const RECT popup = GetCollectionPopupRect(dockTrayPopup_->widget);
-    const RECT content = GetCollectionPopupContentRect(popup);
-    const auto& state = *dockTrayPopup_;
-    const RECT launch = GetCollectionPopupItemRect(popup, state.targets.size());
-    return snowdesktop::dock_tray::popup::HitTest(point, content, launch,
-        state.rowHeights, popupScrollOffset_, state.rowGap);
-}
+    const auto itemKey = DockItemWindowKey(items_[itemIndex]);
+    const auto launchPath = items_[itemIndex].parsingName;
+    const auto stamp = snowdesktop::shell_icon_request::Stamp(items_[itemIndex]);
+    const auto generation = floatingPopupMouseHookGeneration_;
+    const auto fallback = items_[itemIndex].name.empty() ? rules::ExecutableName(identity.executablePath) : items_[itemIndex].name;
 
-bool DesktopApp::DockTrayPopupPointerDown(POINT point, bool context)
-{
-    if (!dockTrayPopup_ || !IsPointOccludedByOpenPopup(point)) return false;
-    auto& state = *dockTrayPopup_;
-    state.keyboardNavigation = false;
-    state.pointerDown = true; state.context = context;
-    state.pressedTarget.reset(); state.pressedLaunch = false;
-    const int row = DockTrayPopupHitTest(point);
-    state.hovered = row; state.pointer = point;
-    if (row >= 0 && static_cast<size_t>(row) < state.targets.size()) state.pressedTarget = state.targets[row];
-    else if (row >= 0 && !context) state.pressedLaunch = true;
-    InvalidateCollectionPopupContent();
-    InvalidateFloatingPopupWindow(false);
-    return true;
-}
-
-bool DesktopApp::DockTrayPopupPointerUp(POINT point)
-{
-    if (!dockTrayPopup_ || !dockTrayPopup_->pointerDown) return false;
-    const auto state = dockTrayPopup_;
-    state->pointerDown = false;
-    mouseDown_ = false; mouseDownHit_ = nullptr;
-    snowdesktop::private_pointer::ReleasePointerCapture();
-    const int row = DockTrayPopupHitTest(point);
-    if (row >= 0)
+    const POINT point = Center(anchor);
+    const HMENU accountMenu = CreatePopupMenu();
+    if (!accountMenu) return false;
+    DismissActiveContextMenuForPopupTransition();
+    CancelPopupHover(true);
+    PrepareMenuIconsForPoint(point);
+    std::vector<TrayMenuBitmap> bitmaps;
+    bitmaps.reserve(targets.size());
+    for (size_t index = 0; index < targets.size(); ++index)
     {
-        const auto index = static_cast<size_t>(row);
-        const bool launch = state->pressedLaunch && index == state->targets.size();
-        const bool target = index < state->targets.size() && state->pressedTarget &&
-            state->targets[index].key == state->pressedTarget->key &&
-            snowdesktop::tray::SameFocusIdentity(state->targets[index].identity, state->pressedTarget->identity);
-        if (launch || target) ActivateDockTrayPopupRow(index, state->context);
+        const auto& target = targets[index];
+        const UINT command = kFirstAccount + static_cast<UINT>(index);
+        const auto label = NativeMenuLabel(AccountLabel(target, fallback));
+        if (!AppendMenuW(accountMenu, MF_STRING, command, label.c_str())) continue;
+        bitmaps.push_back(TrayBitmap(target));
+        if (bitmaps.back())
+        {
+            MENUITEMINFOW image{sizeof(image)};
+            image.fMask = MIIM_BITMAP;
+            image.hbmpItem = bitmaps.back().get();
+            SetMenuItemInfoW(accountMenu, command, FALSE, &image);
+        }
     }
-    state->pressedTarget.reset(); state->pressedLaunch = false;
-    if (dockTrayPopup_ == state)
-    { InvalidateCollectionPopupContent(); InvalidateFloatingPopupWindow(false); }
-    return true;
-}
+    AppendMenuW(accountMenu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(accountMenu, MF_STRING, kLaunchCommand, _LW("settings.dock.trayLaunch"));
+    SetMenuItemIcon(accountMenu, kLaunchCommand, snowdesktop::menu_fluent_glyphs::kNewItem,
+        MenuIconFont::FluentRegular);
+    service->RefreshNativeTooltips();
 
-bool DesktopApp::DockTrayPopupPointerMove(POINT point)
-{
-    if (!dockTrayPopup_) return false;
-    const auto state = dockTrayPopup_;
-    bool presentationChanged = false;
-    if (state->pointer.x != point.x || state->pointer.y != point.y)
-    {
-        state->pointer = point;
-        presentationChanged = state->keyboardNavigation;
-        state->keyboardNavigation = false;
-    }
-    const int row = DockTrayPopupHitTest(point);
-    if (state->hovered != row || presentationChanged)
-    {
-        state->hovered = row;
-        InvalidateCollectionPopupContent();
-        InvalidateFloatingPopupWindow(false);
-    }
-    if (!IsPointOccludedByOpenPopup(point) && !state->pointerDown) return false;
-    lastMousePoint_ = point;
-    return true;
-}
+    const auto placement = hasDockAnchor
+        ? PlacementBesideDock(dock ? dock->Position() :
+            DockLayoutForMonitor(MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST)).position)
+        : menu::RootPlacement::Default;
+    RECT contextAnchor{};
+    const UINT command = ShowModernMenu(accountMenu, point, hwnd_, [&](menu::Options& options) {
+        options.rootPlacement = placement;
+        options.anchorRect = anchor;
+        options.centerOnAnchorRect = hasDockAnchor;
+        options.requirePrimaryPress = true;
+        options.secondaryCommand = [&](UINT selected, RECT bounds) -> UINT {
+            if (selected < kFirstAccount) return 0;
+            contextAnchor = bounds;
+            return selected | kAccountContext;
+        };
+        // Refresh the text in place, keeping each command tied to its original
+        // icon identity even if Explorer adds, removes or reorders tray icons.
+        options.pollItems = [&, revision = snapshot.revision, nextCheck = ULONGLONG{}]
+            (const std::vector<menu::Item>& items, bool canApply) mutable -> std::optional<std::vector<menu::Item>> {
+            const auto now = GetTickCount64();
+            if (!canApply || now < nextCheck) return {};
+            nextCheck = now + 120;
+            const auto updated = service->Current();
+            if (updated.revision == revision) return {};
+            revision = updated.revision;
+            const auto currentTargets = rules::CollectTargets(updated, dockSettings_.trayApplications,
+                identity.executablePath, identity.validatedPayloadPaths);
+            auto rows = items;
+            for (auto& row : rows)
+            {
+                if (row.command < kFirstAccount) continue;
+                const auto& original = targets[row.command - kFirstAccount];
+                const auto current = std::ranges::find_if(currentTargets, [&](const auto& target) {
+                    return target.key == original.key && tray::SameFocusIdentity(target.identity, original.identity);
+                });
+                row.enabled = current != currentTargets.end();
+                if (row.enabled) row.label = AccountLabel(*current, fallback);
+            }
+            if (rows == items) return {};
+            return rows;
+        };
+        options.pollItemsFinished = [] { return false; };
+    });
+    DestroyMenu(accountMenu);
+    ClearMenuIcons();
 
-void DesktopApp::ActivateDockTrayPopupRow(size_t row, bool context)
-{
-    const auto state = dockTrayPopup_;
-    if (!state || !IsCollectionPopupInteractive() || row > state->targets.size()) return;
-    const size_t itemIndex = FindItemIndexByKey(state->itemKey);
-    RECT invocation = state->anchorScreen;
-    if (context)
+    if (!command || exitRequested_ || (!directDockItem &&
+        (!IsDockCollectionPopup() || generation != floatingPopupMouseHookGeneration_))) return true;
+    const size_t currentItem = FindItemIndexByKey(itemKey);
+    if (currentItem >= items_.size() || items_[currentItem].parsingName != launchPath ||
+        snowdesktop::shell_icon_request::Stamp(items_[currentItem]) != stamp) return true;
+    if (command == kLaunchCommand)
     {
-        const RECT popup = GetCollectionPopupRect(state->widget);
-        const RECT bounds = GetCollectionPopupItemRect(popup, row);
-        const RECT viewport = GetCollectionPopupContentRect(popup);
-        IntersectRect(&invocation, &bounds, &viewport);
-        MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&invocation), 2);
+        closeAfterLaunch(LaunchDesktopItem(currentItem, directDockItem, false));
+        return true;
     }
-    CloseCollectionPopup(false);
-    if (row == state->targets.size())
-    {
-        if (context) return;
-        if (itemIndex < items_.size() && items_[itemIndex].parsingName == state->launchTarget)
-            LaunchDesktopItem(itemIndex, true, false);
-        else if (state->itemKey.empty()) LaunchPathWithShortcutPolicy(ShellLaunchOwnerHwnd(), state->launchTarget);
-        return;
-    }
-    if (!context && itemIndex < items_.size() && GetDockWindowVisualState(itemIndex) != DockWindowVisualState::Closed)
-    { ActivateOrToggleDockItem(itemIndex); return; }
-    ActivateDockTrayTarget(state->targets[row], state->executable, itemIndex, invocation, context);
-}
-
-bool DesktopApp::DockTrayPopupKeyDown(WPARAM key)
-{
-    if (!dockTrayPopup_ || !IsCollectionPopupInteractive()) return false;
-    auto& state = *dockTrayPopup_;
-    const int count = static_cast<int>(state.targets.size()) + 1;
-    if (key == VK_ESCAPE) { CloseCollectionPopup(false, true); return true; }
-    if (key == VK_RETURN) { if (state.focused >= 0) ActivateDockTrayPopupRow(state.focused); return true; }
-    if ((key == VK_APPS || (key == VK_F10 && (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000))) &&
-        state.focused >= 0) { ActivateDockTrayPopupRow(state.focused, true); return true; }
-    if (key != VK_UP && key != VK_DOWN && key != VK_HOME && key != VK_END && key != VK_TAB)
-        return key == VK_DELETE || key == VK_F2 || key == VK_BACK;
-    state.keyboardNavigation = true;
-    if (key == VK_HOME) state.focused = 0;
-    else if (key == VK_END) state.focused = count - 1;
+    const bool context = (command & kAccountContext) != 0;
+    const UINT selected = command & ~kAccountContext;
+    if (selected < kFirstAccount || selected - kFirstAccount >= targets.size()) return true;
+    if (!context && directDockItem && GetDockWindowVisualState(currentItem) != DockWindowVisualState::Closed)
+        ActivateOrToggleDockItem(currentItem);
     else
     {
-        const int direction = key == VK_UP || (key == VK_TAB && (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000)) ? -1 : 1;
-        state.focused = state.focused < 0 ? 0 : (state.focused + direction + count) % count;
+        const bool accepted = ActivateDockTrayTarget(targets[selected - kFirstAccount], identity,
+            currentItem, context ? contextAnchor : anchor, context, directDockItem);
+        if (!context) closeAfterLaunch(accepted);
     }
-    const RECT popup = GetCollectionPopupRect(state.widget);
-    const RECT content = GetCollectionPopupContentRect(popup);
-    const RECT row = GetCollectionPopupItemRect(popup, state.focused);
-    if (state.focused < static_cast<int>(state.targets.size()))
-    {
-        if (row.top < content.top || row.bottom - row.top > content.bottom - content.top)
-            popupScrollOffset_ = std::max(0, popupScrollOffset_ + static_cast<int>(row.top - content.top));
-        else if (row.bottom > content.bottom) popupScrollOffset_ += static_cast<int>(row.bottom - content.bottom);
-        popupScrollOffset_ = std::clamp(popupScrollOffset_, 0, GetCollectionPopupMaxScrollOffset(state.widget, popup));
-    }
-    InvalidateCollectionPopupContent();
-    InvalidateFloatingPopupWindow(false);
     return true;
-}
-
-void DesktopApp::DrawDockTrayPopup(ID2D1DeviceContext* context, const RECT& popup)
-{
-    if (!dockTrayPopup_) return;
-    const auto& state = *dockTrayPopup_;
-    const float scale = GetOpenCollectionPopupLayoutMetrics().scale;
-    const auto color = (collectionPopupLightTheme_ ? kQuickNavLight : kQuickNavDark).popupTitle;
-    const RECT content = GetCollectionPopupContentRect(popup);
-    context->PushAxisAlignedClip(D2D1::RectF(static_cast<float>(content.left), static_cast<float>(content.top),
-        static_cast<float>(content.right), static_cast<float>(content.bottom)), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    for (size_t index = 0; index < state.targets.size(); ++index)
-    {
-        const RECT row = GetCollectionPopupItemRect(popup, index);
-        if (row.bottom <= content.top || row.top >= content.bottom) continue;
-        const bool hovered = !state.keyboardNavigation && state.hovered == static_cast<int>(index);
-        const bool focused = state.keyboardNavigation && state.focused == static_cast<int>(index);
-        const bool pressed = state.pointerDown && hovered && state.pressedTarget &&
-            state.targets[index].key == state.pressedTarget->key &&
-            snowdesktop::tray::SameFocusIdentity(state.targets[index].identity, state.pressedTarget->identity);
-        const float shade = pressed ? 0.16f : hovered || focused ? 0.10f : 0.035f;
-        const auto fill = collectionPopupLightTheme_ ? D2D1::ColorF(0, 0, 0, shade) : D2D1::ColorF(1, 1, 1, shade);
-        auto border = color; border.a = focused ? 0.4f : 0.08f;
-        DrawD2DRoundedRectangle(context, row, 9 * scale, fill, border, scale);
-        RECT text = row;
-        const int padding = static_cast<int>(14 * scale);
-        text.left += padding; text.right -= padding;
-        text.top += padding; text.bottom -= padding;
-        const int iconSize = static_cast<int>(32 * scale);
-        const RECT icon{text.left, row.top + padding, text.left + iconSize, row.top + padding + iconSize};
-        if (auto* bitmap = GetOrCreateD2DBitmap(state.images[index], false)) DrawIconBitmap(context, bitmap, icon);
-        text.left = icon.right + padding;
-        DrawD2DText(context, std::wstring(snowdesktop::dock_tray::popup::Label(state.targets[index].tip, state.widget.title)),
-            text, GetCollectionPopupTextFormat(scale, false), color, DWRITE_WORD_WRAPPING_WRAP);
-    }
-    context->PopAxisAlignedClip();
-    const auto launchIndex = static_cast<int>(state.targets.size());
-    const RECT launch = GetCollectionPopupItemRect(popup, state.targets.size());
-    const bool launchFocused = state.keyboardNavigation && state.focused == launchIndex;
-    const bool launchHovered = !state.keyboardNavigation && state.hovered == launchIndex;
-    const float shade = state.pointerDown && state.pressedLaunch && launchHovered ? 0.18f :
-        launchHovered || launchFocused ? 0.13f : 0.065f;
-    auto border = color; border.a = launchFocused ? 0.4f : 0.16f;
-    DrawD2DRoundedRectangle(context, launch, 8 * scale,
-        collectionPopupLightTheme_ ? D2D1::ColorF(0, 0, 0, shade) : D2D1::ColorF(1, 1, 1, shade), border, scale);
-    if (auto* format = GetCollectionPopupTextFormat(scale, false))
-    {
-        const auto alignment = format->GetTextAlignment();
-        format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        DrawD2DText(context, _LW("settings.dock.trayLaunch"), launch, format, color);
-        format->SetTextAlignment(alignment);
-    }
 }

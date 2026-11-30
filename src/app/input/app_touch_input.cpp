@@ -435,7 +435,7 @@ bool DesktopApp::HandleTouchScroll(HWND window, UINT message, WPARAM pointer, LP
                         GetCollectionPopupFanVisibleCount(bounds)) > 0
                     : GetCollectionPopupMaxScrollOffset(*popup, bounds) > 0;
                 target.vertical |= popupScrolls;
-                if (!group && !target.draggable && !dockTrayPopup_)
+                if (!group && !target.draggable)
                 {
                     const size_t count = GetPopupItemCount(*popup);
                     for (size_t index = 0; index < count; ++index)

@@ -210,7 +210,6 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
         (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) != 0 ||
         (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) != 0)
         typeToSelectSession_.Reset();
-    if (DockTrayPopupKeyDown(key)) return true;
     CancelRenameClick();
     if (key == VK_ESCAPE && (dragSession_.HasContext() ||
             widgetAction_ != WidgetAction::None || HasLargeIconInteraction()))
@@ -320,6 +319,13 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
 
     bool restoreFloatingDockLayer = false;
     if (key == VK_RETURN && repeated && popupKeyboardTarget) return true;
+    if (key == VK_RETURN && !alt && popupKeyboardTarget && !quickNavigation_->open &&
+        luaWidgetPanelRequest_.widgetId.empty() && IsDockCollectionPopup())
+    {
+        const auto target = FindFolderPreviewTarget({}, true);
+        if (target && TryActivateDockCollectionTray(
+                FindItemIndexByKey(target->desktopKey), target->anchor, false)) return true;
+    }
     if (key == VK_RETURN && !alt && !repeated && !quickNavigation_->open && luaWidgetPanelRequest_.widgetId.empty() &&
         TryFolderPreviewActivation({}, (ctrl ? MK_CONTROL : 0) | (shift ? MK_SHIFT : 0), {}, true))
         return true;

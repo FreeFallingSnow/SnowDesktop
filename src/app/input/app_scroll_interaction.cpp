@@ -4,7 +4,6 @@
 #include "app/navigation/quick_navigation_state.h"
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
-#include "app/dock/dock_tray_popup_state.h"
 #include "app/popup/categorized_popup_scope.h"
 #include "navigation/quick_navigation_rules.h"
 #include "widgets/single_cell_widget_rules.h"
@@ -63,18 +62,6 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
     POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
     ScreenToClient(hwnd_, &pt);
     ActivateInlineFolderPreviewAtPoint(pt);
-    if (dockTrayPopup_ && IsPointOccludedByOpenPopup(pt))
-    {
-        const RECT popup = GetCollectionPopupRect(dockTrayPopup_->widget);
-        const int maximum = GetCollectionPopupMaxScrollOffset(dockTrayPopup_->widget, popup);
-        popupScrollOffset_ = std::clamp(popupScrollOffset_ - GET_WHEEL_DELTA_WPARAM(wp) / 2, 0, maximum);
-        dockTrayPopup_->keyboardNavigation = false;
-        if (snowdesktop::touch_input::CanHover()) DockTrayPopupPointerMove(pt);
-        else dockTrayPopup_->hovered = -1;
-        InvalidateCollectionPopupContent();
-        InvalidateFloatingPopupWindow(false);
-        return;
-    }
     int currentMods = 0;
     if (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) currentMods |= MK_CONTROL;
     if (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000)    currentMods |= MK_ALT;

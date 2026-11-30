@@ -986,6 +986,8 @@ void DesktopApp::ShowItemContextMenu(
     {
         if (!canOpen)
             break;
+        if (selectedFilePaths.size() == 1 && IsDockCollectionPopup() && IsPointOccludedByOpenPopup(clientPoint) &&
+            TryActivateDockCollectionTray(FindItemIndexByKey(menuItemKey), clientPoint, false)) break;
         for (size_t i = 0; i < items_.size(); ++i)
         {
             if (items_[i].selected)

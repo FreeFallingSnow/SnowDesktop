@@ -66,7 +66,6 @@ std::optional<DesktopApp::FolderPreviewTarget> DesktopApp::FindFolderPreviewTarg
     POINT point, bool keyboard, bool duringDrag)
 {
     using namespace snowdesktop::folder_preview;
-    if (dockTrayPopup_) return std::nullopt;
     const DesktopWidget* source = nullptr;
     const DesktopWidget* host = nullptr;
     FolderPreviewTarget target;
@@ -172,6 +171,7 @@ std::optional<DesktopApp::FolderPreviewTarget> DesktopApp::FindFolderPreviewTarg
                     if (index >= items_.size() || (keyboard && !items_[index].selected)) continue;
                     if (!target.path.empty()) return std::nullopt;
                     setDesktopItem(items_[index]);
+                    target.anchor = ItemCenter(GetCollectionPopupItemRect(bounds, i));
                 }
                 if (!keyboard) break;
             }
@@ -287,7 +287,7 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
     const auto expectedPopupPath = folderPreview_ ? dockFolderPopupWidget_.sourceFolderPath : std::wstring{};
     const auto dockFolderSourceId = dockFolderPopupOpen_ ? dockFolderPopupSourceId_ : std::wstring{};
     const auto popupGeneration = floatingPopupMouseHookGeneration_;
-    const auto finish = [this, target, expectedPopupPath, forcePreview, clearTriggerSelection, fromMenu, keyboard,
+    const auto finish = [this, target, point, expectedPopupPath, forcePreview, clearTriggerSelection, fromMenu, keyboard,
                             dockFolderSourceId, popupGeneration, duringDrag, dragRequest, touchActivation]
         (snowdesktop::item_location::FolderTarget resolved) {
         const auto& sourceId = target.sourceId;
@@ -341,6 +341,7 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
         {
             if (fromMenu || duringDrag) return;
             const size_t item = FindItemIndexByKey(desktopKey);
+            if (inPopup && TryActivateDockCollectionTray(item, keyboard ? target.anchor : point, true)) return;
             const bool accepted = !desktopKey.empty()
                 ? item < items_.size() && LaunchDesktopItem(item)
                 : LaunchPathWithShortcutPolicy(hwnd_, path);

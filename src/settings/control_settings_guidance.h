@@ -330,7 +330,7 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"customAppearance", "Stores independent Dock material used by the custom preset."},
     {"appearancePreset", "Selects the Dock material preset when independent appearance is active."},
     {"classicTaskbarSystemTheme", "Sets the shared Windows 10 shell theme for taskbar and panels. -1 matches appearance, 0 is light and 1 is dark."},
-    {"trayApplications", "Configures executable-specific rules for using eligible application tray actions from the Dock."},
+    {"trayApplications", "Configures executable-specific rules for using eligible application tray actions from direct Dock items and from apps opened within Dock collections and collection groups. Multiple matching tray icons appear in a menu with an option to start a new process."},
     {"followComponentCornerRadius", "Uses the component corner radius for the Dock instead of the independent Dock radius."},
     {"cornerRadius", "Sets the independent Dock corner radius when it does not follow the component radius."},
     {"attentionDotSizeScale", "Scales the visual size of the running or attention marker independently of the Dock icon."},

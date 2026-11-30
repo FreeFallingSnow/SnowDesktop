@@ -257,7 +257,6 @@ void DesktopApp::OnMouseLeave()
         navAutoFlipTick_ = 0;
         floatingDockHoverHandoffPending_ = false;
         floatingDockHoverHandoffRect_ = {};
-        DockTrayPopupPointerMove(lastMousePoint_);
         UpdateLuaStackIndicator(lastMousePoint_);
         dockTitleTooltip_.Hide();
         luaWidgetTooltip_.Hide();
@@ -273,10 +272,8 @@ void DesktopApp::OnMouseLeave()
     if (hwnd_ && IsWindow(hwnd_) && snowdesktop::private_pointer::CursorPosition(&popupPoint) &&
         ScreenToClient(hwnd_, &popupPoint))
     {
-        DockTrayPopupPointerMove(popupPoint);
         UpdatePopupCloseOnMouseLeave(popupPoint);
     }
-    else DockTrayPopupPointerMove({LONG_MIN, LONG_MIN});
     POINT hoverPoint{};
     const bool hoverPointAvailable = TryGetDesktopHoverPointFromCursor(hoverPoint);
     if (hoverPointAvailable) UpdatePopupHover(hoverPoint);
@@ -1017,7 +1014,7 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
             dockPendingDoubleClickTick_ = 0;
             if (snowdesktop::dock_tray::ResolveClick(false, trayTargetCount, dockSettings_.singleClickLaunchItems, true) ==
                 snowdesktop::dock_tray::ClickAction::ActivateTray)
-                TryActivateDockTray(ResolveDockAppIdentity(appItemIndex).executablePath, appItemIndex, pressedAnchorScreen);
+                TryActivateDockTray(ResolveDockAppIdentity(appItemIndex), appItemIndex, pressedAnchorScreen);
             return true;
         }
         dockPendingDoubleClickEntry_ = pressedEntryIndex;
@@ -1025,7 +1022,7 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
         dockPendingDoubleClickTick_ = GetTickCount();
         const auto trayClick = snowdesktop::dock_tray::ResolveClick(false, trayTargetCount, dockSettings_.singleClickLaunchItems, false);
         if (trayClick == snowdesktop::dock_tray::ClickAction::ActivateTray || trayClick == snowdesktop::dock_tray::ClickAction::OpenPicker)
-            TryActivateDockTray(ResolveDockAppIdentity(appItemIndex).executablePath, appItemIndex, pressedAnchorScreen);
+            TryActivateDockTray(ResolveDockAppIdentity(appItemIndex), appItemIndex, pressedAnchorScreen);
         return true;
     }
     if (matchingPendingDoubleClick &&
@@ -1175,7 +1172,6 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         std::exchange(desktopCollectionOpenPressHandled_, false);
     const auto outsidePanelGeneration = std::exchange(luaPanelOutsidePressGeneration_, 0);
     const bool rightDrop = rightButtonItemDrag_;
-    if (DockTrayPopupPointerUp(upPoint)) return;
     if (!snowdesktop::drag_input_rules::IsItemDragRelease(
             rightDrop, rightButtonRelease)) return;
     if (!rightButtonRelease && dockPressedTitleWindow_)

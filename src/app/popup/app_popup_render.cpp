@@ -7,7 +7,6 @@
 #include "common/utils.h"
 #include "layout/folder_sort_rules.h"
 #include "layout/list_detail_rules.h"
-#include "app/dock/dock_tray_popup_state.h"
 #include "popup_opacity_scope.h"
 #include "popup_resize_transition.h"
 #include "app/navigation/quick_navigation_theme.h"
@@ -374,13 +373,6 @@ void DesktopApp::DrawCollectionPopup(
             popupTextColor(1.0f),
             DWRITE_TEXT_ALIGNMENT_LEADING,
             DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-
-        if (dockTrayPopup_ && !inlinePreview)
-        {
-            DrawDockTrayPopup(ctx, popupRect_);
-            if (animationApplied) ctx->SetTransform(previousTransform);
-            return;
-        }
 
         if (dockFolderPopupOpen_ && !folderPreview_)
         {

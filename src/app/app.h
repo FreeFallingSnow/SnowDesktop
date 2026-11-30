@@ -82,7 +82,6 @@ class DockWindowTransition;
 class DockWindowPreview;
 enum class DockWindowRestoreTransitionPhase;
 class SearchVisibilityDetector;
-struct DockTrayPopupState;
 namespace snowdesktop
 {
 class SettingsController;
@@ -1005,19 +1004,14 @@ private:
         size_t itemIndex, bool animateDockLaunch = false, bool allowDockTray = true);
     std::shared_ptr<snowdesktop::tray::Service> EnsureDockTrayService();
     size_t DockTrayTargetCount(size_t itemIndex);
-    bool TryActivateDockTray(const std::wstring& executable, size_t itemIndex,
-        std::optional<RECT> anchor = {});
-    void ResetDockTrayPopup();
-    void RefreshDockTrayPopup();
-    bool DockTrayPopupPointerDown(POINT point, bool context = false);
-    bool DockTrayPopupPointerUp(POINT point);
-    bool DockTrayPopupPointerMove(POINT point);
-    bool DockTrayPopupKeyDown(WPARAM key);
-    int DockTrayPopupHitTest(POINT point) const;
-    void ActivateDockTrayPopupRow(size_t row, bool context = false);
+    bool IsDockCollectionPopup() const;
+    bool TryActivateDockCollectionTray(size_t itemIndex, POINT point, bool closeAfterLaunch);
+    bool TryActivateDockTray(const DockAppIdentity& identity, size_t itemIndex,
+        std::optional<RECT> dockAnchor = {}, std::optional<POINT> collectionPoint = {},
+        bool closeCollectionAfterLaunch = false);
     bool ActivateDockTrayTarget(const snowdesktop::tray::Icon& target,
-        const std::wstring& executable, size_t itemIndex, RECT anchor, bool context = false);
-    void DrawDockTrayPopup(ID2D1DeviceContext* context, const RECT& popup);
+        const DockAppIdentity& identity, size_t itemIndex, RECT anchor, bool context,
+        bool animateDockLaunch);
     /** @brief Open a path, honoring its shortcut, manifest and compatibility elevation marks. */
     bool LaunchPathWithShortcutPolicy(
         HWND owner, const std::wstring& path);
@@ -2012,6 +2006,8 @@ private:
     /** @brief 将 HMENU 数据模型显示为完全自绘的现代弹窗，并返回命令 ID。 */
     std::vector<snowdesktop::modern_menu::Item> BuildModernMenuItems(HMENU menu);
     UINT ShowModernMenu(HMENU menu, POINT screenPoint, HWND owner,
+        const std::function<void(snowdesktop::modern_menu::Options&)>& configure);
+    UINT ShowModernMenu(HMENU menu, POINT screenPoint, HWND owner,
         bool placeOutsideDock = false,
         bool placeAwayFromTaskbar = false,
         const RECT* capturedTraySurface = nullptr,
@@ -2030,7 +2026,8 @@ private:
         std::function<void(UINT,
             std::vector<snowdesktop::modern_menu::Item>&)> onPrepareSubmenu = {},
         bool compactTextRoot = false,
-        snowdesktop::modern_menu::ExitReason* exitReason = nullptr);
+        snowdesktop::modern_menu::ExitReason* exitReason = nullptr,
+        const std::function<void(snowdesktop::modern_menu::Options&)>& configure = {});
     void ConfigureModernMenuEventPump(
         snowdesktop::modern_menu::Options& options);
     BOOL InvokeShellMenuCommand(IContextMenu* menu,
@@ -4822,7 +4819,6 @@ private:
     std::shared_ptr<snowdesktop::popup_resize_transition::Transition> folderPreviewPopupResize_;
     snowdesktop::folder_preview::SortPreferences folderPreviewSort_;
     snowdesktop::folder_preview::ViewPreferences folderPreviewViews_;
-    std::shared_ptr<DockTrayPopupState> dockTrayPopup_;
     bool dockFolderPopupAvailable_ = false;
     bool dockFolderPopupLoading_ = false;
     size_t dockFolderPopupKnownItemCount_ = 0;

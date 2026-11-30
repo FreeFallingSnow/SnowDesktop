@@ -163,8 +163,12 @@ struct Options
     Appearance appearance = Appearance::FollowSystem;
     RootPlacement rootPlacement = RootPlacement::Default;
     RECT anchorRect{};
+    bool centerOnAnchorRect = false;
+    bool requirePrimaryPress = false;
     /** 返回 true 时应用命令并保持根菜单打开。 */
     std::function<bool(UINT, std::vector<Item>&)> onCommand;
+    /** Maps an optional right-click or context-key action to a command. */
+    std::function<UINT(UINT, RECT)> secondaryCommand;
     /** 菜单内文本变化；回调可重建 rootItems 中受筛选的条目。 */
     std::function<void(UINT, const std::wstring&, std::vector<Item>&)>
         onTextChanged;

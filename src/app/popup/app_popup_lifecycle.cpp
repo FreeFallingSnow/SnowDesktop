@@ -6,7 +6,6 @@
 #include "common/utils.h"
 #include "layout/folder_sort_rules.h"
 #include "layout/list_detail_rules.h"
-#include "app/dock/dock_tray_popup_state.h"
 #include "app/dock/persistent_dock_host.h"
 #include "diagnostics/performance_trace.h"
 
@@ -226,7 +225,6 @@ void DesktopApp::OpenDockFolderPopupAt(
         return;
     }
     pendingCollectionPopupOpen_.reset();
-    ResetDockTrayPopup();
     PreserveDockFolderPopupDragSourceForTransition();
     ClearPopupDragTarget();
     bool targetPending = false;
@@ -619,13 +617,12 @@ void DesktopApp::FinalizeCloseCollectionPopup()
     popupAnimation_.ResetHidden();
     ResetCollectionPopupAnimationCache();
     if (popupWidgetIndex_ == static_cast<size_t>(-1) &&
-        !dockFolderPopupOpen_ && !dockTrayPopup_ && !pendingOpen && !temporaryPreview)
+        !dockFolderPopupOpen_ && !pendingOpen && !temporaryPreview)
     {
         if (!IsRectEmptyRect(previewBounds)) InvalidateCollectionPopupDesktopScene(previewBounds);
         ResumeInlineFolderPreview();
         return;
     }
-    ResetDockTrayPopup();
     if (dockFolderPopupOpen_)
         CancelDockFolderPopupIconLoads();
     ClearPopupDragTarget();
@@ -758,7 +755,7 @@ void DesktopApp::BeginCollectionPopupClose(bool clearSelection)
     PreserveDockFolderPopupDragSourceForTransition();
     if (clearSelection && !dragSession_.HasContext())
     {
-        const bool desktopCollection = !popupAnchoredToDock_ && !dockFolderPopupOpen_ && !dockTrayPopup_ &&
+        const bool desktopCollection = !popupAnchoredToDock_ && !dockFolderPopupOpen_ &&
             popupWidgetIndex_ < widgets_.size() && widgets_[popupWidgetIndex_].type == DesktopWidgetType::Collection &&
             !folderPreview_ && !dragDropController_.IsTransportActive() &&
             widgetAction_ == WidgetAction::None && !marqueeActive_ && !GetCollectionPopupResizeTransition();

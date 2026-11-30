@@ -373,7 +373,6 @@ void DesktopApp::OnMouseMoveAt(
     renameClickController_.Move(current, GetSystemMetrics(SM_CXDRAG),
         GetSystemMetrics(SM_CYDRAG));
     const POINT tracePoint = current;
-    if (DockTrayPopupPointerMove(current)) return;
     if (TryStartWidgetContentDrag(current, wp)) return;
     if (auto* view = GetCategorizedPopupView(); view &&
         (view->HasCategoryTabPress() || view->IsSearchPointerSelecting()))

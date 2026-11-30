@@ -539,6 +539,14 @@ std::vector<snowdesktop::modern_menu::Item> DesktopApp::BuildModernMenuItems(HME
 
 UINT DesktopApp::ShowModernMenu(
     HMENU rootMenu, POINT screenPoint, HWND owner,
+    const std::function<void(snowdesktop::modern_menu::Options&)>& configure)
+{
+    return ShowModernMenu(rootMenu, screenPoint, owner, false, false, nullptr,
+        {}, {}, {}, nullptr, {}, false, 0, 0, {}, false, nullptr, configure);
+}
+
+UINT DesktopApp::ShowModernMenu(
+    HMENU rootMenu, POINT screenPoint, HWND owner,
     bool placeOutsideDock, bool placeAwayFromTaskbar,
     const RECT* capturedTraySurface,
     std::function<bool(UINT,
@@ -554,7 +562,8 @@ UINT DesktopApp::ShowModernMenu(
     std::function<void(UINT,
         std::vector<snowdesktop::modern_menu::Item>&)> onPrepareSubmenu,
     bool compactTextRoot,
-    snowdesktop::modern_menu::ExitReason* exitReason)
+    snowdesktop::modern_menu::ExitReason* exitReason,
+    const std::function<void(snowdesktop::modern_menu::Options&)>& configure)
 {
     if (exitReason) *exitReason = snowdesktop::modern_menu::ExitReason::None;
     if (!rootMenu)
@@ -774,6 +783,7 @@ UINT DesktopApp::ShowModernMenu(
             options.rootPlacement = snowdesktop::modern_menu::RootPlacement::Default;
         }
     }
+    if (configure) configure(options);
     const snowdesktop::modern_menu::Result result =
         snowdesktop::modern_menu::Show(items, options);
     if (exitReason) *exitReason = result.reason;

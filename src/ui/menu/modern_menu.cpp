@@ -634,7 +634,7 @@ public:
         }
         case WM_LBUTTONUP:
         {
-            pointerPressed_ = false;
+            if (!std::exchange(pointerPressed_, false) && options_.requirePrimaryPress) return 0;
             const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             const int direction = ScrollHintDirection(popup, point);
             if (direction) { Scroll(popup, direction); return 0; }
@@ -644,6 +644,19 @@ public:
                 FocusTextInputFromPoint(popup, index, point);
             else
                 ActivateItem(popup, index, false);
+            return 0;
+        }
+        case WM_RBUTTONDOWN:
+            if (!options_.secondaryCommand) break;
+            secondaryPressedItem_ = HitTest(popup,
+                {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+            return 0;
+        case WM_RBUTTONUP:
+        {
+            if (!options_.secondaryCommand) break;
+            const int index = HitTest(popup, {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+            if (index == std::exchange(secondaryPressedItem_, -1))
+                ActivateSecondaryItem(popup, index);
             return 0;
         }
         case WM_MOUSEWHEEL:
@@ -1591,6 +1604,13 @@ private:
         }
         else
         {
+            if (options_.centerOnAnchorRect)
+            {
+                left = options_.anchorRect.left +
+                    (options_.anchorRect.right - options_.anchorRect.left - popup.panelWidth) / 2;
+                top = options_.anchorRect.top +
+                    (options_.anchorRect.bottom - options_.anchorRect.top - popup.panelHeight) / 2;
+            }
             switch (options_.rootPlacement)
             {
             case RootPlacement::AboveCenteredAnchorRect:
@@ -1815,6 +1835,20 @@ private:
         done_ = true;
     }
 
+    void ActivateSecondaryItem(Popup& popup, int index)
+    {
+        if (!options_.secondaryCommand || index < 0 || static_cast<size_t>(index) >= popup.items->size())
+            return;
+        const Item& item = (*popup.items)[index];
+        if (!IsSelectable(item) || !item.children.empty()) return;
+        const RECT rect = ItemScreenRect(popup, index);
+        const UINT command = options_.secondaryCommand(item.command, rect);
+        if (!command) return;
+        result_.command = command;
+        result_.itemScreenRect = rect;
+        done_ = true;
+    }
+
     void OpenSubmenu(Popup& popup, int index, bool keyboard)
     {
         KillTimer(popup.hwnd, kSubmenuCloseTimer);
@@ -1915,6 +1949,11 @@ private:
             break;
         case VK_RETURN:
             ActivateItem(*popup, CurrentItem(*popup), true);
+            break;
+        case VK_APPS:
+        case VK_F10:
+            if (key == VK_APPS || (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000))
+                ActivateSecondaryItem(*popup, CurrentItem(*popup));
             break;
         case VK_SPACE:
             if (std::ranges::none_of(*popup->items,
@@ -3364,6 +3403,7 @@ private:
     MenuController* previousOutsideClickController_ = nullptr;
     inline static thread_local MenuController* outsideClickController_ = nullptr;
     bool pointerPressed_ = false;
+    int secondaryPressedItem_ = -1;
     bool closing_ = false;
     bool superseded_ = false;
     bool externalActivation_ = false;

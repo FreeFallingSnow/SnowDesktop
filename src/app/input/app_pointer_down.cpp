@@ -9,7 +9,6 @@
 #include "common/utils.h"
 #include "layout/folder_sort_types.h"
 #include "layout/list_detail_rules.h"
-#include "app/dock/dock_tray_popup_state.h"
 #include "app/dock/persistent_dock_host.h"
 #include "app/dock/dock_taskbar_diagnostics.h"
 #include "navigation/quick_navigation_rules.h"
@@ -78,30 +77,6 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
     pendingWidgetButtonClosedPopup_ = false;
     POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
     folderReadWork_.Cancel(snowdesktop::folder_preview::kResolveWorkKey);
-    if (DockTrayPopupPointerDown(pt))
-    {
-        mouseDown_ = true;
-        mouseDownPoint_ = pt;
-        mouseDownHit_ = nullptr;
-        HWND capture = handlingFloatingPopupInput_ && floatingPopupHwnd_ ? floatingPopupHwnd_ : hwnd_;
-        snowdesktop::private_pointer::SetPointerCapture(capture);
-        return;
-    }
-    // The normal collection popup's outside-click branch uses a saved widget
-    // index. Transient tray content has no saved index, but closes identically.
-    if (dockTrayPopup_ && IsCollectionPopupInteractive())
-    {
-        size_t sourceItem = static_cast<size_t>(-1);
-        if (auto* dock = GetDockContainerAtPoint(pt))
-        {
-            if (auto* frequent = dock->FrequentItemAtPoint(pt)) sourceItem = frequent->GetItemIndex();
-            else if (auto* entry = dock->EntryAtPoint(pt); entry && entry->GetEntryIndex() < dockEntries_.size() &&
-                dockEntries_[entry->GetEntryIndex()].type == DockEntryType::DesktopItem)
-                sourceItem = FindItemIndexByKey(dockEntries_[entry->GetEntryIndex()].reference);
-        }
-        if (sourceItem >= items_.size() || dockTrayPopup_->itemKey != DockItemWindowKey(items_[sourceItem]))
-            CloseCollectionPopup(false);
-    }
     if (HandleUsageGuidePointerDown(pt)) return;
     {
         snowdesktop::InteractiveLayoutSave save(this);

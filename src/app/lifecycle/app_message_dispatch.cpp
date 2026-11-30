@@ -13,7 +13,6 @@
 #include "shell/native_start_menu.h"
 #include "common/utils.h"
 #include "widget/view/widget_accessibility_provider.h"
-#include "app/dock/dock_tray_popup_state.h"
 #include "settings/settings_window.h"
 #include "widgets/widget_folder_search.h"
 #include "platform/window_support/window_support_runtime.h"
@@ -123,11 +122,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         hwnd == dockShellHookWindow_)
     {
         HandleDockShellHook(wp, reinterpret_cast<HWND>(lp));
-        return 0;
-    }
-    if (msg >= 0xC000 && msg == snowdesktop::tray::ChangeMessage())
-    {
-        if (dockTrayService_ && dockTrayService_->AcknowledgeChange(hwnd, wp)) RefreshDockTrayPopup();
         return 0;
     }
     if (msg >= 0xC000 && msg == snowdesktop::window_support::BeforeNativeMinimizeMessage())
@@ -794,8 +788,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 return 0;
             }
         }
-        if (dockTrayPopup_ && IsPointOccludedByOpenPopup(pt))
-        { OnLeftButtonDown(wp, lp); return 0; }
         if (HandleUsageGuidePointerDown(pt)) return 0;
         const auto clearSelectionAfterAcceptedOpen =
             [this](bool accepted) {
@@ -883,7 +875,8 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                             if (const auto* item = desktopIcon->GetDesktopItem())
                             {
                                 const size_t itemIndex = FindItemIndexByKey(item->layoutKey);
-                                if (itemIndex < items_.size()) finishPopupOpen(LaunchDesktopItem(itemIndex));
+                                if (itemIndex < items_.size() && !TryActivateDockCollectionTray(itemIndex, pt, true))
+                                    finishPopupOpen(LaunchDesktopItem(itemIndex));
                             }
                         }
                         else if (auto* folderIcon = dynamic_cast<FolderEntryIcon*>(slot->GetItem()))
@@ -967,8 +960,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                         {
                             const size_t itemIndex =
                                 FindItemIndexByKey(dockEntries_[entryIndex].reference);
-                            if (itemIndex < items_.size() && DockTrayTargetCount(itemIndex) <= 1 &&
-                                (!dockTrayPopup_ || dockTrayPopup_->itemKey != DockItemWindowKey(items_[itemIndex])))
+                            if (itemIndex < items_.size() && DockTrayTargetCount(itemIndex) <= 1)
                                 clearSelectionAfterAcceptedOpen(
                                     LaunchDesktopItem(
                                         itemIndex, true));
@@ -1003,7 +995,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                         dockPendingDoubleClickFrequentItem_ = static_cast<size_t>(-1);
                         dockPendingDoubleClickTick_ = 0;
                         if (itemIndex < items_.size() && DockTrayTargetCount(itemIndex) <= 1 &&
-                            (!dockTrayPopup_ || dockTrayPopup_->itemKey != DockItemWindowKey(items_[itemIndex])) &&
                             snowdesktop::dock_window_rules::ShouldWaitForDockLaunchDoubleClick(
                                 dockSettings_.singleClickLaunchItems,
                                 snowdesktop::dock_window_rules::DockClickAction::Launch))
@@ -1120,7 +1111,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     size_t itemIndex = FindItemIndexByKey(popupKeys[i]);
                     if (itemIndex != static_cast<size_t>(-1))
                     {
-                        if (LaunchDesktopItem(itemIndex))
+                        if (!TryActivateDockCollectionTray(itemIndex, pt, true) && LaunchDesktopItem(itemIndex))
                             CloseCollectionPopup();
                         return 0;
                     }
