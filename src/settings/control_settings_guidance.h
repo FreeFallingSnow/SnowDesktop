@@ -474,9 +474,9 @@ inline constexpr auto Fields<TrayPanelSettings> = std::to_array<Description>({
 template<>
 inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"enabled", "Shows the SnowDesktop status bar on the selected monitor scope. Its merged layout depends on the active desktop style and Dock."},
-    {"position", "Places the standalone status bar at the bottom with 0 or top with 1. Merged positioning follows the combined bar."},
+    {"position", "Places the standalone status bar at the bottom with 0 or top with 1. Merged positioning follows the combined bar. Built-in status bar panels open inward from the effective edge on their source monitor."},
     {"monitorScope", "Chooses first, last or all eligible monitors with values 0, 1 or 2. Writing this field replaces custom visibility created by a scoped layout preset."},
-    {"scale", "Scales standalone status bar presentation. The merged bar height comes from dock.mergedBarHeight."},
+    {"scale", "Scales the standalone status bar and newly opened built-in status bar panels on the source monitor. Panels shrink further if needed to fit its work area. The merged bar height comes from dock.mergedBarHeight."},
     {"theme", "Selects the base status bar appearance when no enabled scene override applies."},
     {"clock", "Shows the status bar clock and its click target."},
     {"tray", "Enables the status bar tray presentation. Which icons can be pinned depends on the tray runtime and visible shell entries."},
@@ -531,8 +531,8 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
 
 template<>
 inline constexpr auto Fields<StatusBarMonitorOverride> = std::to_array<Description>({
-    {"position", "Places this role's status bar at the bottom with 0 or at the top with 1. An attached Dock on the same edge merges with it. Null inherits the first monitor."},
-    {"scale", "Scales this role's standalone status bar from 0.75 through 3. A merged bar uses the common merged height. Null inherits the first monitor."},
+    {"position", "Places this role's status bar at the bottom with 0 or at the top with 1 and makes its built-in panels open inward from that edge. An attached Dock on the same edge merges with it. Null inherits the first monitor."},
+    {"scale", "Scales this role's standalone status bar and newly opened built-in status bar panels from 0.75 through 3. Panels can shrink to fit the work area. A merged bar uses the common merged height. Null inherits the first monitor."},
     {"showOnlyWhenSummoned", "Hides this role's standalone status bar until summoned. A merged status bar follows the Dock. Null inherits the first monitor."},
     {"edgeRevealGesture", "Chooses swipe with 0 or hover with 1 for the standalone status bar on this role. Null inherits the first monitor."},
 });

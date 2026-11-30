@@ -81,7 +81,8 @@ struct SystemPanel::Impl
 {
     struct Request
     {
-        StatusBarAction action;HWND owner;RECT anchor;PersonalizationSettings appearance;StatusBarSettings settings;std::shared_ptr<tray::Service> tray;std::shared_ptr<wr::WidgetSystemDataProvider> data;std::string confirmPower;bool clockAtRight=false;
+        StatusBarAction action;HWND owner;RECT anchor;PersonalizationSettings appearance;StatusBarSettings settings;
+        StatusBarMonitorLayout monitorLayout;std::shared_ptr<tray::Service> tray;std::shared_ptr<wr::WidgetSystemDataProvider> data;std::string confirmPower;bool clockAtRight=false;
         SystemPanelInputMethodActions inputMethod;
         std::function<void()> keyboardFocusReturn;
         bool SameTarget(const Request& other) const
@@ -145,7 +146,7 @@ struct SystemPanel::Impl
     std::optional<int> trayPanelPress;
     std::optional<D2D1_RECT_F> dropIndicator;
     DWORD trayLayerTraceStarted=0,trayLayerTraceLast=0;unsigned trayLayerTraceCount=0;
-    std::vector<RECT> cards;float scale=1;int width=0,height=0;bool showing=false,closing=false,modal=false,destroying=false;tray::MenuRetentionSession context;WPARAM closeGeneration=0;
+    std::vector<RECT> cards;float scale=1,preferredScale=1;int width=0,height=0;bool showing=false,closing=false,modal=false,destroying=false;tray::MenuRetentionSession context;WPARAM closeGeneration=0;
     touch_input::Contact touchContact;
     float touchStartScroll = 0;
     touch_input::GestureAction touchAction = touch_input::GestureAction::Pending;
@@ -193,7 +194,7 @@ struct SystemPanel::Impl
     }
     float HiddenSlideOffset() const
     {
-        return current && current->settings.position == DockPosition::Bottom
+        return current && current->monitorLayout.position == DockPosition::Bottom
             ? static_cast<float>(height) : -static_cast<float>(height);
     }
     float SlideOffset() const
@@ -262,7 +263,7 @@ struct SystemPanel::Impl
         if(!node||!current||!model||!showing||closing||modal||slide.IsAnimating()||context.process||!pointerHover.Enabled()||
             (node->id.starts_with("tray:") && (activatingTrayPreview || trayHoverPopup.Visible())))
         {tooltip.Hide();return;}
-        tooltip.SetTarget(node->id,node->tooltip,ScreenBounds(*node),current->settings.position==DockPosition::Bottom?NativeTooltipPlacement::Above:NativeTooltipPlacement::Below);
+        tooltip.SetTarget(node->id,node->tooltip,ScreenBounds(*node),current->monitorLayout.position==DockPosition::Bottom?NativeTooltipPlacement::Above:NativeTooltipPlacement::Below);
     }
     void QueuePointerRefresh()
     {
@@ -284,7 +285,7 @@ struct SystemPanel::Impl
             const RECT bounds = ScreenBounds(*node);
             const RECT row = TrayRowBounds(*node, bounds);
             service->BeginHover(hovered.substr(5), window, current->owner, bounds, row,
-                current->settings.position == DockPosition::Bottom, trayHoverPopup);
+                current->monitorLayout.position == DockPosition::Bottom, trayHoverPopup);
         }
     }
     void ClearPointerHover()
@@ -431,7 +432,9 @@ struct SystemPanel::Impl
     {
         if(modal||transition.Releasing()){transition.Defer(std::move(request));return;}
         if(updatedAppearance) request.appearance=*updatedAppearance;
-        if(!Ensure())return;current=std::move(request);const auto& r=*current;monitor=MonitorFromRect(&r.anchor,MONITOR_DEFAULTTONEAREST);scale=GetDpiForWindow(r.owner)/96.f;
+        if(!Ensure())return;current=std::move(request);const auto& r=*current;monitor=r.Monitor();
+        const UINT dpi = GetDpiForWindow(r.owner);
+        preferredScale = (dpi ? static_cast<float>(dpi) / 96.f : 1.f) * r.monitorLayout.scale;
         auto source=LiveSystemPanelSource(r.data);source.calendar=calendar;source.tray=[service=r.tray]{return service?service->Current():tray::Snapshot{};};
         if(launchShortcut)source.launchShortcut=[this](SystemPanelShortcut shortcut){
             if(current&&launchShortcut){const auto launch=launchShortcut;launch(shortcut,current->owner);}
@@ -440,9 +443,11 @@ struct SystemPanel::Impl
         if(r.inputMethod.settings)source.settings=r.inputMethod.settings;
         if(nativeControls)source.nativeControls=[this] {if(current&&nativeControls){const auto fn=nativeControls;fn(current->owner,current->anchor);}};
         source.powerMenu=[this]{if(window)PostMessageW(window,kPowerMenu,0,0);};
-        source.trayChanged=[this](const auto& value){if(current)current->settings=value;if(changed)changed(value);};
+        source.trayChanged=[this](const auto& value){if(changed)changed(value);};
         tooltip.Configure(window,composition.Get(),text.Get(),NativeTooltipAppearance(),background);input={};pointerHover={};scrollbarDragging=false;middleTrayPress.reset();lastMiddleTray.reset();paintDirty=true;backdropDirty=true;
-        model=std::make_shared<SystemPanelModel>(std::move(source),r.settings,r.action,r.clockAtRight);if(!r.confirmPower.empty())model->BeginPowerConfirmation(r.confirmPower,true);showing=true;closing=false;if(!Arrange()){if(showing&&!closing)HideNow();return;}
+        auto settings = r.settings;
+        settings.position = r.monitorLayout.position;
+        model=std::make_shared<SystemPanelModel>(std::move(source),std::move(settings),r.action,r.clockAtRight);if(!r.confirmPower.empty())model->BeginPowerConfirmation(r.confirmPower,true);showing=true;closing=false;if(!Arrange()){if(showing&&!closing)HideNow();return;}
         // HideNow clears these rectangles. Reopening the same layout need not
         // move or reshape the HWND, so Arrange alone may not publish them.
         PublishGeometry();
@@ -480,18 +485,22 @@ struct SystemPanel::Impl
             return true;
         }
         MONITORINFO info{sizeof(info)};if(!GetMonitorInfoW(monitor,&info))return false;
-        float availableHeight = (info.rcWork.bottom - info.rcWork.top) / scale - 12.f;
-        if (current->action == StatusBarAction::Tray)
-        {
-            const LONG awayFromBar = current->settings.position == DockPosition::Bottom
-                ? (std::min)(info.rcWork.bottom, current->anchor.top) - info.rcWork.top
-                : info.rcWork.bottom - (std::max)(info.rcWork.top, current->anchor.bottom);
-            availableHeight = static_cast<float>(awayFromBar) / scale - 6.f - 2.f * kSurfacePadding / scale;
-        }
-        const auto previousScene=model->View();model->Refresh(availableHeight,(info.rcWork.right-info.rcWork.left)/scale-12);
+        const auto edge = current->monitorLayout.position;
+        const float widthPixels = static_cast<float>(info.rcWork.right - info.rcWork.left - 2 * kSurfacePadding);
+        const float depthPixels = static_cast<float>(SystemPanelAvailableDepth(current->anchor, info.rcWork, edge) - 2 * kSurfacePadding);
+        if (widthPixels <= 1.f || depthPixels <= 1.f) return false;
+        const auto previousScene = model->View();
+        model->Refresh(depthPixels / preferredScale - kSystemPanelGap,
+            (std::max)(1.f, widthPixels / preferredScale - 2.f * kSystemPanelSideInset));
         // A completed standalone confirmation closes over its existing surface.
         // Do not publish the model's return page before the close animation.
         if(ApplyDismissRequest())return false;const auto& scene=model->View();
+        const float fittedScale = FitSystemPanelScale(preferredScale, widthPixels, depthPixels, scene.width, scene.height);
+        if (scale != fittedScale)
+        {
+            scale = fittedScale;
+            backdropDirty = paintDirty = true;
+        }
         const bool contentChanged=!previousScene.SameContent(scene);paintDirty|=contentChanged;input.Sync(scene);if(scrollbarDragging&&!model->ScrollbarGeometry().CanDrag())scrollbarDragging=false;
         if(input.Pressed().empty()&&!scrollbarDragging&&!trayPanelPress&&
             !committingTrayDrop&&GetCapture()==window)ReleaseCapture();
@@ -499,7 +508,7 @@ struct SystemPanel::Impl
         // Merely enlarging the GDI region still clips straight edges at the
         // render target while retaining the outside half around the corners.
         const int w=static_cast<int>(std::ceil(scene.width*scale))+kSurfacePadding*2,h=static_cast<int>(std::ceil(scene.height*scale))+kSurfacePadding*2;
-        const auto placement=PlaceSystemPanel(current->anchor,{w,h},info.rcWork,current->settings.position,scale,SystemPanelAlignment::IconCenter);
+        const auto placement=PlaceSystemPanel(current->anchor,{w,h},info.rcWork,edge,scale,SystemPanelAlignment::IconCenter);
         const int left=placement.left,top=placement.top;
         std::vector<RECT> next;for(const auto& c:scene.cards)next.push_back({static_cast<LONG>(std::lround(c.left*scale)),static_cast<LONG>(std::lround(c.top*scale)),static_cast<LONG>(std::lround(c.right*scale)),static_cast<LONG>(std::lround(c.bottom*scale))});
         for(auto& card:next)OffsetRect(&card,kSurfacePadding,kSurfacePadding);
@@ -1124,7 +1133,7 @@ struct SystemPanel::Impl
         const auto source=window,bar=current->owner;
         PublishGeometry();ArmContext(key);ClientToScreen(source,&point);
         const bool accepted=service->Activate(key,action,point,
-            {bar,source,current->settings.position==DockPosition::Bottom},{},identity);
+            {bar,source,current->monitorLayout.position==DockPosition::Bottom},{},identity);
         if(life->alive&&!accepted)context.Reset();
     }
     void Result(ui::InputResult result,POINT screen,bool keyboard=false)
@@ -1137,7 +1146,7 @@ struct SystemPanel::Impl
             PublishGeometry();
             ArmContext(key);
             bool accepted=false;
-            const tray::FocusOrigin origin{bar,source,current->settings.position==DockPosition::Bottom};
+            const tray::FocusOrigin origin{bar,source,current->monitorLayout.position==DockPosition::Bottom};
             if(keyboard)accepted=service->Activate(key,result.kind==ui::InputResult::Kind::Context?tray::Activation::ContextKeyboard:tray::Activation::Keyboard,screen,origin);
             else{const bool right=result.kind==ui::InputResult::Kind::Context;const bool down=service->Activate(key,right?tray::Activation::RightDown:tray::Activation::LeftDown,screen,origin);accepted=service->Activate(key,right?tray::Activation::RightUp:tray::Activation::LeftUp,screen,origin)||down;}
             if(life->alive&&!accepted)context.Reset();return;
@@ -1438,7 +1447,7 @@ struct SystemPanel::Impl
                 {
                     POINT screen{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ClientToScreen(w,&screen);
                     const auto key=node->id.substr(5);const auto service=self->current->tray;const auto owner=self->current->owner;
-                    const tray::FocusOrigin origin{owner,w,self->current->settings.position==DockPosition::Bottom};
+                    const tray::FocusOrigin origin{owner,w,self->current->monitorLayout.position==DockPosition::Bottom};
                     self->PublishGeometry();self->ArmContext(key);const bool accepted=service->Activate(key,tray::Activation::DoubleClick,screen,origin);
                     if(life->alive&&!accepted)self->context.Reset();
                 }
@@ -1514,14 +1523,14 @@ struct SystemPanel::Impl
 SystemPanel::SystemPanel(SettingsChanged c,SystemCalendarActions d,std::function<bool(std::string_view,POINT)> drop,UiAnimationScheduler* timer,IDCompositionDesktopDevice* graphics,IDWriteFactory* text,Background background)
     :impl_(std::make_unique<Impl>(std::move(c),std::move(d),std::move(drop),timer,graphics,text,std::move(background))){}
 SystemPanel::~SystemPanel()=default;
-void SystemPanel::Show(StatusBarAction a,HWND owner,RECT anchor,const PersonalizationSettings& appearance,const StatusBarSettings& settings,std::shared_ptr<tray::Service> tray,std::shared_ptr<wr::WidgetSystemDataProvider> data,bool clockAtRight,std::function<void()> keyboardFocusReturn)
-{impl_->Queue({a,owner,anchor,appearance,settings,std::move(tray),std::move(data),{},clockAtRight,{},std::move(keyboardFocusReturn)});}
-void SystemPanel::ShowInputMethod(SystemPanelInputMethodActions actions,HWND owner,RECT anchor,const PersonalizationSettings& appearance,const StatusBarSettings& settings,std::shared_ptr<wr::WidgetSystemDataProvider> data,std::function<void()> keyboardFocusReturn)
-{impl_->Queue({StatusBarAction::InputMethodPanel,owner,anchor,appearance,settings,{},std::move(data),{},false,std::move(actions),std::move(keyboardFocusReturn)});}
-void SystemPanel::ShowPowerConfirmation(std::string task,HWND owner,RECT anchor,const PersonalizationSettings& appearance,const StatusBarSettings& settings,std::shared_ptr<wr::WidgetSystemDataProvider> data)
+void SystemPanel::Show(StatusBarAction a,HWND owner,RECT anchor,const PersonalizationSettings& appearance,const StatusBarSettings& settings,StatusBarMonitorLayout layout,std::shared_ptr<tray::Service> tray,std::shared_ptr<wr::WidgetSystemDataProvider> data,bool clockAtRight,std::function<void()> keyboardFocusReturn)
+{impl_->Queue({a,owner,anchor,appearance,settings,layout,std::move(tray),std::move(data),{},clockAtRight,{},std::move(keyboardFocusReturn)});}
+void SystemPanel::ShowInputMethod(SystemPanelInputMethodActions actions,HWND owner,RECT anchor,const PersonalizationSettings& appearance,const StatusBarSettings& settings,StatusBarMonitorLayout layout,std::shared_ptr<wr::WidgetSystemDataProvider> data,std::function<void()> keyboardFocusReturn)
+{impl_->Queue({StatusBarAction::InputMethodPanel,owner,anchor,appearance,settings,layout,{},std::move(data),{},false,std::move(actions),std::move(keyboardFocusReturn)});}
+void SystemPanel::ShowPowerConfirmation(std::string task,HWND owner,RECT anchor,const PersonalizationSettings& appearance,const StatusBarSettings& settings,StatusBarMonitorLayout layout,std::shared_ptr<wr::WidgetSystemDataProvider> data)
 {
     if(task!="system.power.sleep"&&task!="host.power.hibernate"&&task!="system.power.restart"&&task!="system.power.shutdown")return;
-    impl_->Queue({StatusBarAction::ControlCenter,owner,anchor,appearance,settings,{},std::move(data),std::move(task)});
+    impl_->Queue({StatusBarAction::ControlCenter,owner,anchor,appearance,settings,layout,{},std::move(data),std::move(task)});
 }
 void SystemPanel::HideTray()
 {
@@ -1587,7 +1596,14 @@ std::optional<RECT> SystemPanel::TrayRowAtPoint(POINT screen) const
     return row;
 }
 void SystemPanel::UpdateSettings(const StatusBarSettings& settings)
-{if(impl_->current)impl_->current->settings=settings;if(impl_->model){impl_->model->UpdateSettings(settings);impl_->paintDirty=true;}}
+{
+    if (!impl_->current || !impl_->model) return;
+    auto effective = settings;
+    // The edge belongs to the current anchor, including during a settings write from the panel.
+    effective.position = impl_->current->monitorLayout.position;
+    impl_->model->UpdateSettings(effective);
+    impl_->paintDirty = true;
+}
 void SystemPanel::SetAppearance(const PersonalizationSettings& appearance)
 {
     impl_->updatedAppearance = appearance;

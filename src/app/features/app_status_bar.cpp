@@ -593,7 +593,8 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 };
                 systemPanel_->ShowInputMethod(std::move(actions), owner, anchor,
                     snowdesktop::ResolvePopupRuleTheme(generalSettings_.barPanelAppearanceOverride, collectionPopupAppearance_),
-                    generalSettings_.statusBar, systemDataProvider_, hold->keyboardFocusReturn);
+                    generalSettings_.statusBar, generalSettings_.statusBar.MonitorLayout(BarRoleForMonitor(monitor)),
+                    systemDataProvider_, hold->keyboardFocusReturn);
                 TraceStatusBarShellActivation(snowdesktop::StatusBarAction::InputMethodPanel, generation,
                     L"finished", hold->shortcutStartedMilliseconds, L"panel-requested");
                 statusBarActivationMonitor_ = nullptr;
@@ -1205,6 +1206,7 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 statusBar_->MergedStripBounds(monitor).has_value());
         systemPanel_->Show(action, owner, anchor,
             snowdesktop::ResolvePopupRuleTheme(generalSettings_.barPanelAppearanceOverride, collectionPopupAppearance_), settings,
+            settings.MonitorLayout(BarRoleForMonitor(monitor)),
             action == Action::Tray ? EnsureDockTrayService() : statusBar_->Tray(),
             systemDataProvider_, clockAtRight, hold->keyboardFocusReturn);
     }
