@@ -3065,5 +3065,6 @@
   "resourcePanel.diskRead": "読込",
   "resourcePanel.diskWrite": "書込",
   "resourcePanel.cpuPackagePower": "CPU パッケージ電力",
-  "resourcePanel.gpuDraw": "GPU 消費電力"
+  "resourcePanel.gpuDraw": "GPU 消費電力",
+  "settings.bar.monitorOverrides.useDefaultTheme": "この画面の既定のテーマを使用"
 }

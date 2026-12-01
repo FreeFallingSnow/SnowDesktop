@@ -3065,5 +3065,6 @@
   "resourcePanel.diskRead": "Lesen",
   "resourcePanel.diskWrite": "Schreiben",
   "resourcePanel.cpuPackagePower": "CPU-Package-Leistung",
-  "resourcePanel.gpuDraw": "GPU-Leistungsaufnahme"
+  "resourcePanel.gpuDraw": "GPU-Leistungsaufnahme",
+  "settings.bar.monitorOverrides.useDefaultTheme": "Standarddesign dieses Bildschirms verwenden"
 }

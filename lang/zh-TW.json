@@ -3065,5 +3065,6 @@
   "resourcePanel.diskRead": "讀",
   "resourcePanel.diskWrite": "寫",
   "resourcePanel.cpuPackagePower": "CPU 封裝功耗",
-  "resourcePanel.gpuDraw": "GPU 功耗"
+  "resourcePanel.gpuDraw": "GPU 功耗",
+  "settings.bar.monitorOverrides.useDefaultTheme": "使用此螢幕的預設主題"
 }

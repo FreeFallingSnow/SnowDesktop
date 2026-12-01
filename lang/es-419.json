@@ -3065,5 +3065,6 @@
   "resourcePanel.diskRead": "Lectura",
   "resourcePanel.diskWrite": "Escritura",
   "resourcePanel.cpuPackagePower": "Potencia del paquete de la CPU",
-  "resourcePanel.gpuDraw": "Consumo de la GPU"
+  "resourcePanel.gpuDraw": "Consumo de la GPU",
+  "settings.bar.monitorOverrides.useDefaultTheme": "Usar el tema predeterminado de esta pantalla"
 }

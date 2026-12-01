@@ -3065,5 +3065,6 @@
   "resourcePanel.diskRead": "Read",
   "resourcePanel.diskWrite": "Write",
   "resourcePanel.cpuPackagePower": "CPU package power",
-  "resourcePanel.gpuDraw": "GPU power draw"
+  "resourcePanel.gpuDraw": "GPU power draw",
+  "settings.bar.monitorOverrides.useDefaultTheme": "Use the default theme for this screen"
 }

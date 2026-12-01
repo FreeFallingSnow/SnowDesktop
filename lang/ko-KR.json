@@ -3065,5 +3065,6 @@
   "resourcePanel.diskRead": "읽기",
   "resourcePanel.diskWrite": "쓰기",
   "resourcePanel.cpuPackagePower": "CPU 패키지 전력",
-  "resourcePanel.gpuDraw": "GPU 소비 전력"
+  "resourcePanel.gpuDraw": "GPU 소비 전력",
+  "settings.bar.monitorOverrides.useDefaultTheme": "이 화면의 기본 테마 사용"
 }
