@@ -1332,7 +1332,7 @@ struct StatusBar::Impl
             if (!initialNoop)
             {
                 auto result = drawResources.PrepareText(owner.text.Get(), TrayScale());
-                if (SUCCEEDED(result)) result = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), drawResources.readoutDigitAdvance,
+                if (SUCCEEDED(result)) result = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), drawResources.readoutFontMetrics,
                     items, static_cast<UINT>(client.right), static_cast<UINT>(client.bottom), TrayScale(),
                     mergedDockHeight > 0, owner.settings.timeNotificationRightAligned, contentLayout, dockQuickSearch,
                     &frame.layoutReusable);
@@ -1401,7 +1401,7 @@ struct StatusBar::Impl
                 // The affected regions can still be redrawn on the same surface.
                 auto arrangedLayout = contentLayout;
                 bool arranged = false;
-                const auto result = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), drawResources.readoutDigitAdvance, items,
+                const auto result = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), drawResources.readoutFontMetrics, items,
                     w, h, TrayScale(), mergedDockHeight > 0, owner.settings.timeNotificationRightAligned,
                     arrangedLayout, dockQuickSearch, &arranged);
                 if (SUCCEEDED(result) && arranged)
@@ -1537,7 +1537,7 @@ struct StatusBar::Impl
             if (scrollFrame && !focusFrame)
             {
                 auto arranged = drawResources.PrepareText(owner.text.Get(), TrayScale());
-                if (SUCCEEDED(arranged)) arranged = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), drawResources.readoutDigitAdvance,
+                if (SUCCEEDED(arranged)) arranged = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), drawResources.readoutFontMetrics,
                     items, w, h, TrayScale(), mergedDockHeight > 0, owner.settings.timeNotificationRightAligned,
                     contentLayout, dockQuickSearch, &retainedFrameValid);
                 if (FAILED(arranged)) { paintError(arranged); return; }

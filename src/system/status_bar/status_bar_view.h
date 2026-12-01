@@ -18,6 +18,13 @@ struct IDCompositionSurface;
 
 namespace snowdesktop
 {
+enum class StatusBarReadingKind { Percentage, Temperature, Watts, Frequency, Download, Upload, Count };
+struct StatusBarReading
+{
+    StatusBarReadingKind kind;
+    std::wstring value;
+};
+
 struct StatusBarItem
 {
     std::wstring text;
@@ -36,9 +43,8 @@ struct StatusBarItem
     std::optional<status_bar_input_method::ProfileIcon> inputIcon;
     RECT contentBounds{}; // Full cell of a scrollable item; bounds is the visible hit target.
     std::wstring batteryPercentageText;
-    std::size_t metricLineBreak = std::wstring::npos;
     StatusBarReadoutMode readoutMode = StatusBarReadoutMode::Adaptive;
-    std::vector<std::wstring> alternateReadings;
+    std::vector<StatusBarReading> readings;
     std::size_t alternateReadingIndex = 0;
 };
 
@@ -93,6 +99,14 @@ inline std::optional<std::size_t> HitTestStatusBarItems(const std::vector<Status
         if (PtInRect(&items[index].bounds, point)) return index;
     return {};
 }
+struct StatusBarReadoutFontMetrics
+{
+    float digitAdvance = 0.f;
+    float cpu = 0.f, gpu = 0.f, memory = 0.f, arrow = 0.f, separator = 0.f;
+    std::array<float, static_cast<std::size_t>(StatusBarReadingKind::Count)> readingWidths{};
+    std::array<float, static_cast<std::size_t>(StatusBarReadingKind::Download)> processorNumberWidths{}, processorUnitWidths{};
+};
+
 // Owned by one status-bar window, on its drawing thread. A null resources
 // argument below retains the complete uncached reference/fallback path.
 struct StatusBarDrawResources
@@ -117,7 +131,7 @@ struct StatusBarDrawResources
     std::shared_ptr<const void> fontSelection;
     std::uint64_t fontRevision = 0;
     float scale = 0, dpiX = 0, dpiY = 0;
-    float readoutDigitAdvance = 0;
+    StatusBarReadoutFontMetrics readoutFontMetrics;
     Microsoft::WRL::ComPtr<ID2D1Device> device;
     std::vector<Entry> bitmaps;
     // Cumulative resource operations, also observable by offscreen regression.
@@ -152,7 +166,7 @@ std::wstring StatusBarDisplayText(const StatusBarItem&, UINT height, float scale
 // final before any window begins drawing. format is the prepared body format.
 // frameReusable is false after recoverable measurement/drawing fallbacks;
 // their existing pixels and success result remain unchanged.
-HRESULT ArrangeStatusBarContent(IDWriteFactory*, IDWriteTextFormat*, float readoutDigitAdvance, std::vector<StatusBarItem>&,
+HRESULT ArrangeStatusBarContent(IDWriteFactory*, IDWriteTextFormat*, const StatusBarReadoutFontMetrics&, std::vector<StatusBarItem>&,
     UINT width, UINT height, float scale, bool mergedDock, bool timeNotificationRightAligned,
     StatusBarContentLayout&, bool dockQuickSearch, bool* frameReusable = nullptr);
 // A successful retained-layout check updates only tray cells. Rejection leaves

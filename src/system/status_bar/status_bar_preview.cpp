@@ -229,7 +229,7 @@ void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, 
         const auto displayed = StatusBarDisplayText(item, static_cast<UINT>(height), scale, merged);
         Require(text->CreateTextLayout(displayed.c_str(), static_cast<UINT32>(displayed.size()), font.Get(), 4000, 400, &layout));
         if (IsStatusBarMetric(item.action))
-            Require(ApplyStatusBarReadoutDigitSpacing(layout.Get(), displayed, textResources.readoutDigitAdvance));
+            Require(ApplyStatusBarReadoutDigitSpacing(layout.Get(), displayed, textResources.readoutFontMetrics.digitAdvance));
         DWRITE_TEXT_METRICS metrics{}; Require(layout->GetMetrics(&metrics));
         if (merged && item.key == "clock")
             Require(metrics.lineCount == (twoLineClock ? 2u : 1u) && metrics.height <= r.bottom - r.top + 1,
@@ -249,10 +249,6 @@ void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, 
         const auto& cell = item.left && !IsRectEmpty(&item.contentBounds) ? item.contentBounds : r;
         Require(textWidth <= cell.right - cell.left - reserved + 1,
             "status bar item clips visible text");
-        if (item.metricLineBreak != std::wstring::npos && item.action != StatusBarAction::Memory &&
-            (twoLineMetric || item.alternateReadings.empty()))
-            Require(cell.right - cell.left <= std::ceil(textWidth + 8.f * scale),
-                "monitoring details must reserve only their measured text and padding");
     }
     Require(!HitTestStatusBarItems(items, {0, height / 2}), "blank bar padding must route to dismissal");
 }
@@ -329,7 +325,7 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                 {
                     settings.cpuReadoutMode = StatusBarReadoutMode::Alternating;
                     settings.memoryReadoutMode = StatusBarReadoutMode::SingleLine;
-                    settings.gpuReadoutMode = StatusBarReadoutMode::SingleLine;
+                    settings.gpuTemperature = false;
                     settings.trafficReadoutMode = StatusBarReadoutMode::Alternating;
                     data.readoutPhase = 1;
                 }
@@ -355,12 +351,12 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             if (preset == "updated")
             {
                 data.trayExpanded = true;
-                data.cpu->usagePercent = 1; data.memory->usedBytes = data.memory->totalBytes;
-                data.gpu->adapters[0].usagePercent = 2;
-                data.cpuTelemetry->metrics.temperatureCelsius = 12.0;
-                data.cpuTelemetry->metrics.packagePowerWatts = 22.1;
-                data.traffic->downloadBytesPerSecond = 1500;
-                data.traffic->uploadBytesPerSecond = 810;
+                data.cpu->usagePercent = 100; data.memory->usedBytes = data.memory->totalBytes / 2;
+                data.gpu->adapters[0].usagePercent = 100;
+                data.cpuTelemetry->metrics.temperatureCelsius = 102.0;
+                data.cpuTelemetry->metrics.packagePowerWatts = 222.1;
+                data.traffic->downloadBytesPerSecond = 125000000;
+                data.traffic->uploadBytesPerSecond = 10;
                 data.clock = L"2026/09/26   11:59";
             }
             if (preset == "full")
@@ -411,6 +407,14 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                     "the CPU readout omitted or reordered configured details");
                 Require(Item(items, "gpu").text == L"GPU 8% · 61 °C · 40.7 W · 2.17 GHz",
                     "the GPU readout omitted or reordered configured details");
+                const auto traffic = StatusBarDisplayText(Item(items, "traffic"), height, scale, merged);
+                Require(traffic.starts_with(L"↓ ") && traffic.find(L" ↑ ") != std::wstring::npos,
+                    "a compact adaptive network readout must show both rates on the same line");
+            }
+            if (preset == "percentage-merged")
+            {
+                Require(StatusBarDisplayText(Item(items, "gpu"), height, scale, merged) == L"GPU 8%\n40.7 W · 2.17 GHz",
+                    "the three GPU readings must be split as one plus two");
             }
             auto disabledEdge = settings; disabledEdge.showDesktop = false;
             const auto disabledItems = BuildStatusBarItems(disabledEdge, data);
@@ -830,7 +834,7 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                     if (!item.left)
                         Require(EqualRect(&before, &item.bounds) != FALSE, "left readout changes shifted a center or right item");
                     else if (IsStatusBarMetric(item.action))
-                        Require(EqualRect(&before, &item.bounds), "same-length monitoring values shifted a readout");
+                        Require(EqualRect(&before, &item.bounds), "changes in monitoring magnitude or unit shifted a readout");
                 }
             }
             ComPtr<ID2D1Bitmap1> readback;
