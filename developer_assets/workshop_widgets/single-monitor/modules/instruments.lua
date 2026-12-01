@@ -268,9 +268,14 @@ function M.render(mode, reading, values, now, c, format)
     local y=headerBottom
     local bh=h-pad-y
     local readings=detailRows(mode,reading.info,c,format)
-    local function percentage(px,py,pw,ph,size,align)
-        local fixed=font("100%",size,pw,ph,true)
-        text(px,py,pw,ph,format.percent(reading.percent),fixed,p.text,true,align)
+    local function percentage(px,py,pw,ph,size,align,larger)
+        local value=format.percent(reading.percent)
+        local full=format.percent(100)
+        -- Reserve a consistent width for ordinary readings and fit the extra
+        -- digit when the displayed usage rounds to 100%.
+        local reference=larger and value~=full and format.percent(88) or full
+        local fixed=font(reference,size,pw,ph,true)
+        text(px,py,pw,ph,value,fixed,p.text,true,align)
     end
     local function capacityLabel(px,py,pw,ph,align)
         local fixed=font(format.capacityReference(reading.total),t*0.065,pw,ph,false)
@@ -403,7 +408,8 @@ function M.render(mode, reading, values, now, c, format)
                 end
             end
         end
-        percentage(px,py,pw,ph,t*0.28)
+        local larger=curveMode and #readings>0
+        percentage(px,py,pw,ph,t*(larger and 0.34 or 0.28),nil,larger)
         if mode=="memory" or mode=="vram" then capacityLabel(px,detailY,pw,detailH) end
         if curveMode then
             local legendW=s*0.12
