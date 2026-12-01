@@ -299,6 +299,8 @@ try {
     if ($rootDlls.Count -ne 0) {
         throw "Build output still contains root-level DLLs: $($rootDlls.Name -join ', ')"
     }
+    Copy-Item -LiteralPath (Join-Path $repositoryRoot "THIRD_PARTY_NOTICES.md") `
+        -Destination (Join-Path $BuildOutput "THIRD_PARTY_NOTICES.md") -Force
     Write-Host "Build runtime arranged under $runtimeDirectory ($(@(Get-ChildItem -LiteralPath $runtimeRoot -File -Recurse).Count) files)."
 }
 finally {

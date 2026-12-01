@@ -83,4 +83,5 @@
 ## 第三方材料
 
 - 项目维护的第三方来源、版本或固定提交、用途、改编和分发说明统一写入根 `THIRD_PARTY_NOTICES.md`，中英文事实及条目格式一致。`third_party/<component>/` 放源码、资源、许可证和构建材料，不另建来源 README 或 `SNOWDESKTOP.md`；上游自带构建、API 文档与许可原文保留。
+- 新增、移除或变更第三方依赖、资源或参考项目时，在同一变更中核对并同步声明清单、[关于页条目](../../src/winui/home_about_page_presenter.cpp)及[链接](../../src/winui/home_about_page_model.h)。以声明清单为准核对项目名称、上游、许可、版权和用途分类，区分参考、改编与实际分发。出包前检查关于页可打开完整声明，并核对交付物中的声明和许可文件。
 - `steam_bridge/` 是独立项目，保留自身 `LICENSE` 和中英双语 `THIRD_PARTY_NOTICES.md`；主项目和桥各自维护声明，构建与打包复制对应文件。

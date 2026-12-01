@@ -1,8 +1,8 @@
 # 第三方声明 / Third-Party Notices
 
-SnowDesktop 使用或随附下列第三方软件和资源。各条目仅适用于所列组件；核心采用 GNU GPL v3.0。
+SnowDesktop 使用、随附或参考下列第三方项目和资源。各条目仅适用于所列项目；核心采用 GNU GPL v3.0。
 
-SnowDesktop uses or redistributes the third-party software and assets listed below. Each notice applies to its named component. The core is licensed under GNU GPL v3.0.
+SnowDesktop uses, redistributes, or references the third-party projects and assets listed below. Each notice applies to its named project. The core is licensed under GNU GPL v3.0.
 
 ## 对应源码 / Corresponding source
 
@@ -666,6 +666,21 @@ Adapts normalized shape control points and continuous corner geometry from `dm-i
 本文附有完整 MIT 许可原文。
 
 The complete original MIT license is reproduced below.
+
+<a id="litemonitor"></a>
+
+## LiteMonitor
+
+CPU、GPU 硬件指标及电池详情的功能设计参考。SnowDesktop 在宿主内通过 Windows 和设备厂商接口采集读数。
+
+Design reference for CPU and GPU hardware metrics and battery details. SnowDesktop samples readings in its host through Windows and device-vendor interfaces.
+
+| 项目 / Field | 内容 / Value |
+| --- | --- |
+| 上游 / Upstream | [Diorser/LiteMonitor](https://github.com/Diorser/LiteMonitor) |
+| 作者 / Author | Diorser |
+| 许可证 / License | [MIT（上游 README） / MIT (upstream README)](https://github.com/Diorser/LiteMonitor/blob/master/README.en.md#-license) |
+| 分发 / Distribution | 仅列致谢 / Attribution only |
 
 <a id="steam-bridge"></a>
 
