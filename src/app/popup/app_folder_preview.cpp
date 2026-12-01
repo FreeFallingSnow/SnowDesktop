@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "app/dock/dock_folder_popup_read.h"
 #include "app/navigation/quick_navigation_state.h"
+#include "app/shell/shell_icon_request.h"
 
 #include "common/l10n.h"
 #include "common/utils.h"
@@ -287,8 +288,15 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
     const auto expectedPopupPath = folderPreview_ ? dockFolderPopupWidget_.sourceFolderPath : std::wstring{};
     const auto dockFolderSourceId = dockFolderPopupOpen_ ? dockFolderPopupSourceId_ : std::wstring{};
     const auto popupGeneration = floatingPopupMouseHookGeneration_;
+    const auto dockItem = !fromMenu && !duringDrag && target.inPopup && IsDockCollectionPopup()
+        ? FindItemIndexByKey(target.desktopKey) : static_cast<size_t>(-1);
+    const bool dockCollectionActivation = dockItem < items_.size();
+    const auto dockItemStamp = dockCollectionActivation
+        ? snowdesktop::shell_icon_request::Stamp(items_[dockItem]) : std::wstring{};
+    const auto interaction = selectionController_.InteractionRevision();
     const auto finish = [this, target, point, expectedPopupPath, forcePreview, clearTriggerSelection, fromMenu, keyboard,
-                            dockFolderSourceId, popupGeneration, duringDrag, dragRequest, touchActivation]
+                            dockFolderSourceId, popupGeneration, duringDrag, dragRequest, touchActivation,
+                            dockCollectionActivation, dockItemStamp, interaction]
         (snowdesktop::item_location::FolderTarget resolved) {
         const auto& sourceId = target.sourceId;
         const auto& hostId = target.hostId;
@@ -314,6 +322,25 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
         const size_t index = FindWidgetIndexById(sourceId);
         if ((!sourceId.empty() && index >= widgets_.size()) ||
             (!forcePreview && !personalizationSettings_.folderDoubleClickPreview)) return;
+        const bool opensNormally = resolved.path.empty() || (!resolved.available && !target.knownDirectory);
+        if (dockCollectionActivation)
+        {
+            if (!IsDockCollectionLaunchSource(popupGeneration) ||
+                interaction != selectionController_.InteractionRevision()) return;
+            if (opensNormally)
+            {
+                const auto item = FindItemIndexByKey(desktopKey);
+                if (item >= items_.size() || items_[item].parsingName != path ||
+                    snowdesktop::shell_icon_request::Stamp(items_[item]) != dockItemStamp) return;
+                if (TryActivateDockCollectionTray(item, keyboard ? target.anchor : point, true, popupGeneration)) return;
+                if (LaunchDesktopItem(item) && IsDockCollectionPopup() && popupGeneration == floatingPopupMouseHookGeneration_)
+                {
+                    ClearSelection();
+                    CloseCollectionPopup();
+                }
+                return;
+            }
+        }
         const bool openingInline = !inPopup && inlineBounds.has_value();
         const bool openingStandalone = !inPopup && target.temporary;
         const bool existingInline = folderPreview_ && folderPreview_->inlineBounds;
@@ -336,8 +363,7 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
                                     : !dockFolderSourceId.empty() || !popup || popup->id != hostId)
                 return;
         }
-        if (resolved.path.empty() ||
-            (!resolved.available && !target.knownDirectory))
+        if (opensNormally)
         {
             if (fromMenu || duringDrag) return;
             const size_t item = FindItemIndexByKey(desktopKey);
@@ -445,7 +471,13 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
         finish({target.path, snowdesktop::item_location::FolderTargetKind::Directory, true});
         return true;
     }
-    return folderReadWork_.Submit(kResolveWorkKey, [path = target.path] {
+    // A Dock shortcut may resolve to an application after its popup has
+    // automatically closed. Keep this launch distinct from hover preview work.
+    const auto requestKey = dockCollectionActivation
+        ? L"dock-collection-open:" + std::to_wstring(popupGeneration) + L":" +
+            std::to_wstring(interaction) + L":" + target.desktopKey
+        : kResolveWorkKey;
+    return folderReadWork_.Submit(requestKey, [path = target.path] {
         return snowdesktop::item_location::ResolveFolderTarget(path);
     }, finish, hwnd_, kBackgroundShellReadyMessage);
 }

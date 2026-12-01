@@ -313,6 +313,11 @@ void DesktopApp::OnRightButtonDown(
                         break;
                     }
                 }
+                if (pressed && popupGroup == widget)
+                {
+                    popupMouseDownItem_ = ScrollingItemWidget::CopyMemberForPress(*pressed);
+                    pressed = popupMouseDownItem_.get();
+                }
             }
             if (widget->GetWidgetData())
                 mouseDownWidgetIndex_ = FindWidgetIndexById(widget->GetWidgetData()->id);

@@ -1013,16 +1013,18 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
             dockPendingDoubleClickFrequentItem_ = static_cast<size_t>(-1);
             dockPendingDoubleClickTick_ = 0;
             if (snowdesktop::dock_tray::ResolveClick(false, trayTargetCount, dockSettings_.singleClickLaunchItems, true) ==
-                snowdesktop::dock_tray::ClickAction::ActivateTray)
-                TryActivateDockTray(ResolveDockAppIdentity(appItemIndex), appItemIndex, pressedAnchorScreen);
+                    snowdesktop::dock_tray::ClickAction::ActivateTray &&
+                !TryActivateDockTray(ResolveDockAppIdentity(appItemIndex), appItemIndex, pressedAnchorScreen))
+                LaunchDesktopItem(appItemIndex, true, false);
             return true;
         }
         dockPendingDoubleClickEntry_ = pressedEntryIndex;
         dockPendingDoubleClickFrequentItem_ = pressedFrequentItemIndex;
         dockPendingDoubleClickTick_ = GetTickCount();
         const auto trayClick = snowdesktop::dock_tray::ResolveClick(false, trayTargetCount, dockSettings_.singleClickLaunchItems, false);
-        if (trayClick == snowdesktop::dock_tray::ClickAction::ActivateTray || trayClick == snowdesktop::dock_tray::ClickAction::OpenPicker)
-            TryActivateDockTray(ResolveDockAppIdentity(appItemIndex), appItemIndex, pressedAnchorScreen);
+        if ((trayClick == snowdesktop::dock_tray::ClickAction::ActivateTray || trayClick == snowdesktop::dock_tray::ClickAction::OpenPicker) &&
+            !TryActivateDockTray(ResolveDockAppIdentity(appItemIndex), appItemIndex, pressedAnchorScreen))
+            LaunchDesktopItem(appItemIndex, true, false);
         return true;
     }
     if (matchingPendingDoubleClick &&

@@ -150,7 +150,8 @@ void DesktopApp::InvalidateDockShellMetadata()
     dockFolderTargetCache_.Invalidate();
     dockFolderBitmapCache_.Invalidate();
     dockIconWork_.Cancel(L"dock-folder:");
-    dockIdentityWork_.Cancel();
+    // Metadata can be refreshed while an explicit collection launch is queued.
+    dockIdentityWork_.Cancel(L"dock-identity:");
     shellVisualWork_.Cancel(L"dock-target:");
 }
 

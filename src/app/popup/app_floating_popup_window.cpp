@@ -282,6 +282,7 @@ void DesktopApp::StopFloatingPopupOutsideClickMonitor()
 
 void DesktopApp::AdvanceFloatingPopupContentGeneration()
 {
+    dockCollectionMouseLeaveGeneration_.reset();
     floatingPopupPointerGenerationStartedAt_ = GetTickCount();
     floatingPopupPresentationRetryCount_ = 0;
     if (floatingPopupHwnd_)
@@ -1717,7 +1718,7 @@ void DesktopApp::UpdatePopupCloseOnMouseLeave(POINT point)
     // drag. The existing close transition snapshots a Dock-folder source and
     // detaches only the outgoing popup target; keep the drag selection intact.
     popupMouseLeaveController_.Reset();
-    CloseCollectionPopup(!dragging);
+    CloseCollectionPopup(!dragging, false, CollectionPopupCloseReason::MouseLeave);
 }
 
 void DesktopApp::PaintFloatingPopupWindow(HWND hwnd)

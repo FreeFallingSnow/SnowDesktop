@@ -772,15 +772,23 @@ void Service::BeginHover(const std::string& key, HWND receiver, HWND bar, RECT b
 bool Service::Activate(const std::string& key, Activation action, POINT anchor, FocusOrigin origin,
     std::optional<RECT> invocationBounds, std::optional<Identity> expectedIdentity)
 {
+    return DispatchActivation(key, action, anchor, origin, invocationBounds, expectedIdentity) ==
+        ActivationDelivery::Complete;
+}
+
+ActivationDelivery Service::DispatchActivation(const std::string& key, Activation action, POINT anchor,
+    FocusOrigin origin, std::optional<RECT> invocationBounds, std::optional<Identity> expectedIdentity)
+{
     // Leaving an existing hover is cleanup, including after policy revocation.
-    if (!runtime_modules::Allowed(runtime_modules::Module::Tray) && action != Activation::Leave) return false;
+    if (!runtime_modules::Allowed(runtime_modules::Module::Tray) && action != Activation::Leave)
+        return ActivationDelivery::None;
     Icon icon;
     RECT geometry{};
     {
         std::lock_guard guard(impl_->mutex);
         const auto found = std::find_if(impl_->snapshot.icons.begin(), impl_->snapshot.icons.end(), [&](const auto& item) { return item.key == key; });
-        if (found == impl_->snapshot.icons.end() || (found->state & NIS_HIDDEN)) return false;
-        if (expectedIdentity && !SameFocusIdentity(found->identity, *expectedIdentity)) return false;
+        if (found == impl_->snapshot.icons.end() || (found->state & NIS_HIDDEN)) return ActivationDelivery::None;
+        if (expectedIdentity && !SameFocusIdentity(found->identity, *expectedIdentity)) return ActivationDelivery::None;
         icon = *found;
         if (const auto* bounds = impl_->geometries.Find(key); bounds &&
             SameFocusIdentity(bounds->identity, icon.identity)) geometry = bounds->rect;
@@ -797,7 +805,7 @@ bool Service::Activate(const std::string& key, Activation action, POINT anchor, 
                 icon.identity.process, pid, icon.identity.id, target, icon.callback, static_cast<unsigned>(action));
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Tray, message, DiagnosticLogLevel::Warning);
         }
-        return false;
+        return ActivationDelivery::None;
     }
     const bool gesture = action != Activation::Hover && action != Activation::Leave;
     std::uint64_t serial = 0;
@@ -821,7 +829,7 @@ bool Service::Activate(const std::string& key, Activation action, POINT anchor, 
             ticket.keyboard = action == Activation::Keyboard || action == Activation::ContextKeyboard;
             impl_->focus.Arm(ticket, key);
             if (impl_->FocusIconExists()) impl_->PublishFocus();
-            else { impl_->CancelFocus(); return false; }
+            else { impl_->CancelFocus(); return ActivationDelivery::None; }
         }
     }
     if ((action == Activation::Keyboard || action == Activation::ContextKeyboard) && !IsRectEmpty(&geometry))
@@ -856,11 +864,17 @@ bool Service::Activate(const std::string& key, Activation action, POINT anchor, 
         }
     }
     bool accepted = true;
+    bool delivered = false;
     DWORD error = ERROR_SUCCESS;
     for (const auto callback : Callbacks(icon, action, anchor))
     {
-        if (!SendNotifyMessageW(target, icon.callback, callback.wp, callback.lp))
-        { accepted = false; error = GetLastError(); }
+        if (SendNotifyMessageW(target, icon.callback, callback.wp, callback.lp))
+            delivered = true;
+        else
+        {
+            accepted = false;
+            error = GetLastError();
+        }
     }
     if ((action == Activation::Hover || action == Activation::Leave) &&
         ShouldWriteDiagnosticLog(DiagnosticLogModule::Tray, DiagnosticLogLevel::Debug) &&
@@ -890,24 +904,31 @@ bool Service::Activate(const std::string& key, Activation action, POINT anchor, 
         if (impl_->focus.Current() && impl_->focus.Current()->ticket.serial == serial) impl_->CancelFocus();
     }
     if (!accepted) impl_->menuPlacement.Cancel();
-    return accepted;
+    if (accepted) return ActivationDelivery::Complete;
+    return delivered ? ActivationDelivery::Partial : ActivationDelivery::None;
 }
 
-bool Service::ActivatePrimary(const std::string& key, bool doubleClick, POINT anchor,
+ActivationDelivery Service::ActivatePrimary(const std::string& key, bool doubleClick, POINT anchor,
     FocusOrigin focus, std::optional<RECT> invocationBounds, std::optional<Identity> expectedIdentity)
 {
-    if (!runtime_modules::Allowed(runtime_modules::Module::Tray)) return false;
+    if (!runtime_modules::Allowed(runtime_modules::Module::Tray)) return ActivationDelivery::None;
     if (!expectedIdentity)
     {
         const auto snapshot = Current();
         const auto icon = std::find_if(snapshot.icons.begin(), snapshot.icons.end(), [&](const auto& item) { return item.key == key; });
-        if (icon == snapshot.icons.end()) return false;
+        if (icon == snapshot.icons.end()) return ActivationDelivery::None;
         expectedIdentity = icon->identity;
     }
-    if (!Activate(key, Activation::LeftDown, anchor, focus, invocationBounds, expectedIdentity) ||
-        !Activate(key, Activation::LeftUp, anchor, focus, invocationBounds, expectedIdentity)) return false;
-    return !doubleClick || (Activate(key, Activation::DoubleClick, anchor, focus, invocationBounds, expectedIdentity) &&
-        Activate(key, Activation::LeftUp, anchor, focus, invocationBounds, expectedIdentity));
+    const auto send = [&](Activation action) {
+        return DispatchActivation(key, action, anchor, focus, invocationBounds, expectedIdentity);
+    };
+    const auto first = send(Activation::LeftDown);
+    if (first != ActivationDelivery::Complete) return first;
+    if (send(Activation::LeftUp) != ActivationDelivery::Complete ||
+        (doubleClick && (send(Activation::DoubleClick) != ActivationDelivery::Complete ||
+            send(Activation::LeftUp) != ActivationDelivery::Complete)))
+        return ActivationDelivery::Partial;
+    return ActivationDelivery::Complete;
 }
 void Service::CancelFocusReturn(HWND origin)
 {

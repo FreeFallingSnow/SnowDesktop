@@ -36,6 +36,7 @@ enum class Activation
     LeftDown, LeftUp, DoubleClick, RightDown, RightUp, Keyboard, ContextKeyboard, Hover, Leave,
     MiddleDown, MiddleUp, MiddleDoubleClick
 };
+enum class ActivationDelivery { None, Partial, Complete };
 std::vector<Callback> Callbacks(const Icon& icon, Activation activation, POINT anchor);
 struct FocusOrigin { HWND target = nullptr, source = nullptr; std::optional<bool> barAtBottom{}; };
 // Host-private synchronous updates. Keys not present in this batch keep the
@@ -62,7 +63,7 @@ public:
         HoverPopup& popup);
     bool Activate(const std::string& key, Activation action, POINT anchor, FocusOrigin focus = {},
         std::optional<RECT> invocationBounds = {}, std::optional<Identity> expectedIdentity = {});
-    bool ActivatePrimary(const std::string& key, bool doubleClick, POINT anchor,
+    ActivationDelivery ActivatePrimary(const std::string& key, bool doubleClick, POINT anchor,
         FocusOrigin focus = {}, std::optional<RECT> invocationBounds = {}, std::optional<Identity> expectedIdentity = {});
     void CancelFocusReturn(HWND origin = nullptr);
     void ObserveForeground(HWND window, DWORD eventTime);
@@ -70,6 +71,8 @@ public:
     MenuPopupEvidence MenuPopups(HWND target) const;
     void OpenNativeTray();
 private:
+    ActivationDelivery DispatchActivation(const std::string& key, Activation action, POINT anchor,
+        FocusOrigin origin, std::optional<RECT> invocationBounds, std::optional<Identity> expectedIdentity);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

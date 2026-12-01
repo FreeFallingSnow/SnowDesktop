@@ -465,6 +465,19 @@ Item* ScrollingItemWidget::FolderSearchItem(size_t index, bool dragCache) const
     return raw;
 }
 
+std::unique_ptr<Item> ScrollingItemWidget::CopyMemberForPress(const Item& item)
+{
+    // A search hit also owns the backing entry. Preserve that ownership when
+    // the search replaces its rows and the popup rebuilds its slots.
+    if (const auto* search = dynamic_cast<const SearchFolderIcon*>(&item))
+        return std::make_unique<SearchFolderIcon>(*search);
+    if (const auto* desktop = dynamic_cast<const DesktopIcon*>(&item))
+        return std::make_unique<DesktopIcon>(*desktop);
+    if (const auto* folder = dynamic_cast<const FolderEntryIcon*>(&item))
+        return std::make_unique<FolderEntryIcon>(*folder);
+    return nullptr;
+}
+
 std::vector<std::unique_ptr<Slot>> ScrollingItemWidget::BuildFolderSearchSlots()
 {
     slotItemCache_.clear();

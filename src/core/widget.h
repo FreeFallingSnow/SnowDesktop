@@ -495,6 +495,7 @@ public:
     int FolderSearchContentHeight() const;
     int GetFolderSearchScrollOffset() const;
     bool SetFolderSearchScrollOffset(int offset);
+    static std::unique_ptr<Item> CopyMemberForPress(const Item& item);
     std::vector<std::unique_ptr<Slot>> BuildFolderSearchSlots();
     Item* FolderSearchItem(size_t index, bool dragCache) const;
     std::vector<size_t> FolderSearchSelectedIndices() const;

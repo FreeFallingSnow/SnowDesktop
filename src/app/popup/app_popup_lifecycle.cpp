@@ -710,8 +710,12 @@ void DesktopApp::ClearDockFolderPopupEntries()
 }
 
 void DesktopApp::CloseCollectionPopup(
-    bool clearSelection, bool returnKeyboardFocus)
+    bool clearSelection, bool returnKeyboardFocus, CollectionPopupCloseReason reason)
 {
+    if (reason == CollectionPopupCloseReason::MouseLeave && IsDockCollectionPopup())
+        dockCollectionMouseLeaveGeneration_ = floatingPopupMouseHookGeneration_;
+    else
+        dockCollectionMouseLeaveGeneration_.reset();
     auto restore = std::exchange(collectionPopupKeyboardReturn_, {});
     if (returnKeyboardFocus) pendingCollectionPopupOpen_.reset();
     CancelPopupHover(true);

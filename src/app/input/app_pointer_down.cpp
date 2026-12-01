@@ -1280,15 +1280,12 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
 
             if (memberItem)
             {
-                if (popupGroup == wc && widgets_[wi].type == DesktopWidgetType::CollectionGroup)
+                if (popupGroup == wc)
                 {
                     // The popup can rebuild the group's slots during this press.
-                    // Keep the icon binding alive until the popup press is cleared.
-                    if (auto* icon = dynamic_cast<DesktopIcon*>(memberItem))
-                    {
-                        popupMouseDownItem_ = std::make_unique<DesktopIcon>(*icon);
-                        memberItem = popupMouseDownItem_.get();
-                    }
+                    popupMouseDownItem_ = ScrollingItemWidget::CopyMemberForPress(*memberItem);
+                    if (!popupMouseDownItem_) return;
+                    memberItem = popupMouseDownItem_.get();
                 }
                 const std::wstring selectionScope = GetWidgetSelectionScope(wi);
                 const std::wstring selectionKey = GetItemSelectionKey(memberItem);

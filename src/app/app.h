@@ -116,7 +116,7 @@ namespace winrt { struct fire_and_forget; }
 namespace snowdesktop::dock_desktop_return { struct Services; struct Landing; }
 namespace snowdesktop::large_icon_renderer { struct CardResources; }
 namespace snowdesktop::widget_runtime { struct PackageImageSource; class WidgetSystemDataProvider; }
-namespace snowdesktop::tray { struct Icon; class Service; }
+namespace snowdesktop::tray { enum class ActivationDelivery; struct Icon; class Service; }
 #include "navigation/navigation_settings_types.h"
 #include "settings/general_settings_types.h"
 #include "theme/personalization_types.h"
@@ -1008,11 +1008,13 @@ private:
     std::shared_ptr<snowdesktop::tray::Service> EnsureDockTrayService();
     size_t DockTrayTargetCount(size_t itemIndex);
     bool IsDockCollectionPopup() const;
-    bool TryActivateDockCollectionTray(size_t itemIndex, POINT point, bool closeAfterLaunch);
+    bool IsDockCollectionLaunchSource(std::uint32_t generation) const;
+    bool TryActivateDockCollectionTray(size_t itemIndex, POINT point, bool closeAfterLaunch,
+        std::optional<std::uint32_t> collectionGeneration = {});
     bool TryActivateDockTray(const DockAppIdentity& identity, size_t itemIndex,
         std::optional<RECT> dockAnchor = {}, std::optional<POINT> collectionPoint = {},
-        bool closeCollectionAfterLaunch = false);
-    bool ActivateDockTrayTarget(const snowdesktop::tray::Icon& target,
+        bool closeCollectionAfterLaunch = false, std::optional<std::uint32_t> collectionGeneration = {});
+    snowdesktop::tray::ActivationDelivery ActivateDockTrayTarget(const snowdesktop::tray::Icon& target,
         const DockAppIdentity& identity, size_t itemIndex, RECT anchor, bool context,
         bool animateDockLaunch);
     /** @brief Open a path, honoring its shortcut, manifest and compatibility elevation marks. */
@@ -3341,8 +3343,10 @@ private:
         std::optional<size_t> memberIndex =
             std::nullopt);
     /** @brief 关闭集合弹出面板。 */
+    enum class CollectionPopupCloseReason { Dismiss, MouseLeave };
     void CloseCollectionPopup(
-        bool clearSelection = true, bool returnKeyboardFocus = false);
+        bool clearSelection = true, bool returnKeyboardFocus = false,
+        CollectionPopupCloseReason reason = CollectionPopupCloseReason::Dismiss);
     /** Start closing while retaining a passive hover request for revalidation. */
     void BeginCollectionPopupClose(bool clearSelection);
     void FinalizeCloseCollectionPopup();
@@ -4303,6 +4307,7 @@ private:
     bool floatingPopupDropTargetRegistered_ = false;
     snowdesktop::LowLevelMouseHook floatingPopupMouseHook_;
     std::uint32_t floatingPopupMouseHookGeneration_ = 0;
+    std::optional<std::uint32_t> dockCollectionMouseLeaveGeneration_;
     DWORD floatingPopupPointerGenerationStartedAt_ = 0;
     inline static std::atomic<HWND>
         floatingPopupMouseHookNotificationWindow_{ nullptr };
