@@ -4326,6 +4326,7 @@ private:
     // and its DirectComposition target after TaskbarCreated instead of
     // trusting a child HWND that Windows may have reparented automatically.
     bool explorerDesktopRecreatePending_ = false;
+    bool desktopHostRecoveryInProgress_ = false;
     DWORD desktopHostExplorerProcessId_ = 0;
     bool exitRequested_ = false;
     std::unique_ptr<snowdesktop::single_instance::PreparedRestart> preparedRestart_;

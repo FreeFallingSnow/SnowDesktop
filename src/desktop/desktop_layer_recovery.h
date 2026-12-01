@@ -21,6 +21,33 @@ struct Result
     DWORD error = ERROR_SUCCESS;
 };
 
+inline DWORD WindowProcessId(HWND window) noexcept
+{
+    DWORD processId = 0;
+    if (window)
+        GetWindowThreadProcessId(window, &processId);
+    return processId;
+}
+
+inline bool IsVisibleHost(HWND host, DWORD explorerProcessId) noexcept
+{
+    return explorerProcessId && WindowProcessId(host) == explorerProcessId &&
+        IsWindowVisible(host);
+}
+
+inline bool IsHostReady(HWND host, HWND desktopView, DWORD explorerProcessId) noexcept
+{
+    return IsVisibleHost(host, explorerProcessId) &&
+        (!desktopView || (GetAncestor(desktopView, GA_PARENT) == host &&
+            WindowProcessId(desktopView) == explorerProcessId));
+}
+
+inline bool IsOverlayVisibleOnHost(HWND render, HWND host) noexcept
+{
+    return render && host && GetAncestor(render, GA_PARENT) == host &&
+        IsWindowVisible(render);
+}
+
 inline bool IsAbove(HWND window, HWND sibling) noexcept
 {
     // Bound the walk because Explorer owns the sibling list and can change it.
