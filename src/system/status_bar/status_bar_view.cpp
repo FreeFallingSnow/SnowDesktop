@@ -1,4 +1,5 @@
 #include "ui/render/app_font.h"
+#include "ui/render/d2d_drawing.h"
 #include "ui/render/icon_backdrop_clip.h"
 #include "status_bar_view.h"
 #include "diagnostics/performance_trace.h"
@@ -1318,17 +1319,63 @@ PersonalizationSettings StatusBarFillAppearance(const PersonalizationSettings& a
     fill.widgetEdgeHighlightEnabled = false;
     return fill;
 }
+namespace
+{
+void DrawStatusBarGlassEdgeTint(ID2D1DeviceContext* context, RECT frame,
+    const PersonalizationSettings& appearance, float scale, widget_preview::HighlightEdge edge,
+    const std::vector<RECT>& segments)
+{
+    if (segments.empty() || appearance.panelGradient.enabled || appearance.glassBlurRadius <= 0.f) return;
+
+    // Fade in the existing dark tint where the neighboring window contributes
+    // most strongly. Bright tints would add to the light band.
+    const float tintLuminance = 0.2126f * appearance.widgetBgR + 0.7152f * appearance.widgetBgG +
+        0.0722f * appearance.widgetBgB;
+    const float opacity = std::min(appearance.widgetAlpha, 0.24f) *
+        (1.f - std::clamp(tintLuminance, 0.f, 1.f));
+    if (opacity <= 0.001f) return;
+
+    const D2D1_RECT_F bounds = ToD2DRect(frame);
+    using widget_preview::HighlightEdge;
+    const bool vertical = edge == HighlightEdge::Left || edge == HighlightEdge::Right;
+    const float thickness = vertical ? bounds.right - bounds.left : bounds.bottom - bounds.top;
+    const float depth = std::min(14.f * scale, thickness / 2.f);
+    if (depth <= 0.f) return;
+
+    D2D1_POINT_2F start{}, end{};
+    switch (edge)
+    {
+    case HighlightEdge::Top: start.y = bounds.top; end.y = bounds.top + depth; break;
+    case HighlightEdge::Right: start.x = bounds.right; end.x = bounds.right - depth; break;
+    case HighlightEdge::Left: start.x = bounds.left; end.x = bounds.left + depth; break;
+    default: start.y = bounds.bottom; end.y = bounds.bottom - depth; break;
+    }
+
+    const D2D1_GRADIENT_STOP colors[]{
+        {0.f, D2D1::ColorF(appearance.widgetBgR, appearance.widgetBgG, appearance.widgetBgB, opacity)},
+        {1.f, D2D1::ColorF(appearance.widgetBgR, appearance.widgetBgG, appearance.widgetBgB, 0.f)}};
+    ComPtr<ID2D1GradientStopCollection> stops;
+    if (FAILED(context->CreateGradientStopCollection(colors, 2, &stops))) return;
+    ComPtr<ID2D1LinearGradientBrush> tint;
+    if (FAILED(context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(start, end), stops.Get(), &tint))) return;
+    for (const auto& segment : segments)
+        context->FillRectangle(ToD2DRect(segment), tint.Get());
+}
+}
+
 void DrawStatusBarEdge(ID2D1DeviceContext* context, RECT frame, const PersonalizationSettings& appearance,
-    float scale, DockPosition position, RECT adjacentDock)
+    float scale, DockPosition position, RECT adjacentDock, bool softenGlassEdge)
 {
     if (!context || IsRectEmpty(&frame)) return;
     const auto segments = StatusBarEdgeSegments(frame, position, adjacentDock);
+    using widget_preview::HighlightEdge;
+    const auto edge = position == DockPosition::Bottom ? HighlightEdge::Top :
+        position == DockPosition::Left ? HighlightEdge::Right :
+        position == DockPosition::Right ? HighlightEdge::Left : HighlightEdge::Bottom;
+    if (softenGlassEdge)
+        DrawStatusBarGlassEdgeTint(context, frame, appearance, scale, edge, segments);
     if (appearance.widgetEdgeHighlightEnabled && appearance.widgetEdgeHighlightStrength > .0005f)
     {
-        using widget_preview::HighlightEdge;
-        const auto edge = position == DockPosition::Bottom ? HighlightEdge::Top :
-            position == DockPosition::Left ? HighlightEdge::Right :
-            position == DockPosition::Right ? HighlightEdge::Left : HighlightEdge::Bottom;
         for (const auto& segment : segments)
         {
             const ScopedIconBackdropClip highlightClip(context, segment);

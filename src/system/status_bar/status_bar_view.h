@@ -185,5 +185,6 @@ HRESULT DrawStatusBarHoverUpdate(IDCompositionSurface*, IDWriteFactory*, std::ve
     StatusBarDrawResources* resources = nullptr, bool* frameReusable = nullptr);
 PersonalizationSettings StatusBarFillAppearance(const PersonalizationSettings&);
 // The desktop-facing halo occupies space within the existing AppBar allocation.
-void DrawStatusBarEdge(ID2D1DeviceContext*, RECT, const PersonalizationSettings&, float scale, DockPosition, RECT adjacentDock = {});
+void DrawStatusBarEdge(ID2D1DeviceContext*, RECT, const PersonalizationSettings&, float scale, DockPosition,
+    RECT adjacentDock = {}, bool softenGlassEdge = false);
 }

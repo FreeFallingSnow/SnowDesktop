@@ -295,6 +295,7 @@ struct StatusBar::Impl
         DWORD dockFullscreenProcess = 0;
         bool appearanceDirty = true, paintDirty = true, painting = false;
         bool backgroundDirty = true;
+        bool softenGlassEdge = false;
         bool partialHoverUpdates = true;
         bool retainedFrameValid = false;
         std::optional<StatusBarPalette> retainedPalette;
@@ -529,7 +530,18 @@ struct StatusBar::Impl
             const auto next = mergedDockHeight && owner.mergedAppearanceProvider
                 ? owner.mergedAppearanceProvider(monitor)
                 : ResolveStatusBarAppearance(owner.settings, owner.globalAppearance, scene);
-            if (next == appearance) return false;
+            const bool soften = reserveSpace && !mergedDockHeight && next.glassEnabled && scene.maximizedOrFullscreen;
+            const bool edgeChanged = std::exchange(softenGlassEdge, soften) != soften;
+            if (next == appearance)
+            {
+                if (edgeChanged)
+                {
+                    backgroundDirty = paintDirty = true;
+                    // Submit the tint through the retained scene without repositioning the glass host.
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                return false;
+            }
             appearance = next;
             appearanceDirty = backgroundDirty = paintDirty = true;
             ClearHover();
@@ -1493,7 +1505,7 @@ struct StatusBar::Impl
                     GetWindowRect(hwnd, &screenFrame);
                     OffsetRect(&adjacentClient, -screenFrame.left, -screenFrame.top);
                     DrawStatusBarEdge(background.Get(), client, a, dpi / 96.f * (mergedDockHeight ? 1.f : monitorLayout.scale),
-                        monitorLayout.position, adjacentClient);
+                        monitorLayout.position, adjacentClient, softenGlassEdge);
                 }
                 const auto recorded = scene.Finish();
                 const bool prepared = SUCCEEDED(recorded) && backdrop.PublishSrgbScene(

@@ -1490,9 +1490,6 @@ void DesktopApp::SyncStatusBar()
         });
         statusBar_->SetSceneProvider([this](HMONITOR monitor) {
             snowdesktop::StatusBarSceneState scene;
-            const auto& settings = generalSettings_.statusBar;
-            if (!settings.appWindow.enabled && !settings.maximizedWindow.enabled)
-                return scene;
             // Empty entries are published only after successful window and
             // monitor observations. A missing entry remains unknown/default.
             if (const auto found = observedMonitorWindows_.find(monitor);
