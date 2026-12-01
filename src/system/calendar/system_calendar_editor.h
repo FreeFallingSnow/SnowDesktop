@@ -26,7 +26,7 @@ public:
     SystemCalendarInputs(const SystemCalendarInputs&)=delete;
     SystemCalendarInputs& operator=(const SystemCalendarInputs&)=delete;
     void Sync(const std::vector<SystemCalendarInputField>&,const PersonalizationSettings&,UINT dpi);
-    void Pose(float offsetYPixels,bool interactive);
+    void Pose(float offsetYPixels,bool interactive,LONG offsetXPixels=0);
     bool Focus(std::string_view id,bool keyboard=true);
     bool SetValue(std::string_view id,const std::wstring&);
     bool Contains(HWND) const;

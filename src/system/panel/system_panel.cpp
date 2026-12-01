@@ -9,7 +9,7 @@
 #include "layout/popup_round_geometry.h"
 #include "theme/flat_glass_rim.h"
 #include "app/render/desktop_backdrop_compositor.h"
-#include "dock/dock_running_animation.h"
+#include "layout/popup_motion_curve.h"
 #include "navigation/quick_navigation_animation_rules.h"
 #include "settings/animation_settings.h"
 #include "common/l10n.h"
@@ -48,6 +48,7 @@ constexpr UINT kPowerMenu=WM_APP+214;
 constexpr UINT kTrayDropFinished=WM_APP+215;
 constexpr UINT_PTR kTrayMenuTimer=2;
 constexpr UINT_PTR kTrayPreviewFocusTimer=3;
+constexpr double kPanelResizeDurationMs = 230.0;
 bool HighContrast(){HIGHCONTRASTW h{sizeof(h)};SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(h),&h,0);return(h.dwFlags&HCF_HIGHCONTRASTON)!=0;}
 D2D1_COLOR_F SystemColor(int index){const auto c=GetSysColor(index);return D2D1::ColorF(GetRValue(c)/255.f,GetGValue(c)/255.f,GetBValue(c)/255.f);}
 struct PanelLifetime { bool alive=true; };
@@ -73,12 +74,19 @@ struct PanelResize
 {
     PanelGeometry from, target;
     bool bottom;
-    dock_running_animation::Presence progress;
+    RECT viewport{};
+    popup_motion_curve::Timeline timeline;
+    std::optional<double> started;
 
-    PanelResize(PanelGeometry previous, PanelGeometry next, bool fromBottom, double now)
+    PanelResize(PanelGeometry previous, PanelGeometry next, bool fromBottom)
         : from(std::move(previous)), target(std::move(next)), bottom(fromBottom)
     {
-        progress.SetVisible(true, now, true, animation::RuntimeDurationScale());
+        // Leave both HWNDs stationary until the endpoint. The cards and the
+        // input region use local coordinates in this shared viewport.
+        UnionRect(&viewport, &from.window, &target.window);
+        const double duration = kPanelResizeDurationMs * animation::RuntimeDurationScale();
+        timeline = popup_motion_curve::Build({}, 1.0,
+            popup_motion_curve::ScaleFrequency(true, duration), duration);
     }
 
     bool Targets(const PanelGeometry& geometry) const
@@ -86,16 +94,16 @@ struct PanelResize
         return EqualRect(&geometry.window, &target.window) && SameCards(geometry.cards, target.cards);
     }
 
-    PanelGeometry Sample() const
+    PanelGeometry Sample(double elapsed) const
     {
-        const auto interpolate = [amount = progress.Amount()](const RECT& a, const RECT& b) {
+        const double amount = popup_motion_curve::Evaluate(timeline, elapsed / 1000.0).position;
+        const auto interpolate = [amount](const RECT& a, const RECT& b) {
             const auto edge = [amount](LONG start, LONG end) {
-                return static_cast<LONG>(std::lround(std::lerp(static_cast<double>(start),
-                    static_cast<double>(end), static_cast<double>(amount))));
+                return static_cast<LONG>(std::lround(std::lerp(static_cast<double>(start), static_cast<double>(end), amount)));
             };
             return RECT{edge(a.left, b.left), edge(a.top, b.top), edge(a.right, b.right), edge(a.bottom, b.bottom)};
         };
-        PanelGeometry frame{interpolate(from.window, target.window), {}};
+        PanelGeometry frame{viewport, {}};
         const std::size_t count = (std::max)(from.cards.size(), target.cards.size());
         frame.cards.resize(count);
         for (std::size_t index = 0; index < count; ++index)
@@ -112,14 +120,19 @@ struct PanelResize
 private:
     RECT Card(const PanelGeometry& geometry, std::size_t distance, const PanelGeometry& other) const
     {
+        RECT card{};
         if (distance < geometry.cards.size())
-            return bottom ? geometry.cards[geometry.cards.size() - 1 - distance] : geometry.cards[distance];
-        // Additional cards enter and leave at the end farthest from the bar.
-        RECT collapsed = bottom ? other.cards[other.cards.size() - 1 - distance] : other.cards[distance];
-        const LONG end = geometry.cards.empty() ? (geometry.window.bottom - geometry.window.top) / 2 :
-            bottom ? geometry.cards.front().top : geometry.cards.back().bottom;
-        collapsed.bottom = collapsed.top = end;
-        return collapsed;
+            card = bottom ? geometry.cards[geometry.cards.size() - 1 - distance] : geometry.cards[distance];
+        else
+        {
+            // Additional cards enter and leave at the end farthest from the bar.
+            card = bottom ? other.cards[other.cards.size() - 1 - distance] : other.cards[distance];
+            const LONG end = geometry.cards.empty() ? (geometry.window.bottom - geometry.window.top) / 2 :
+                bottom ? geometry.cards.front().top : geometry.cards.back().bottom;
+            card.bottom = card.top = end;
+        }
+        OffsetRect(&card, geometry.window.left - viewport.left, geometry.window.top - viewport.top);
+        return card;
     }
 };
 
@@ -195,6 +208,9 @@ struct SystemPanel::Impl
     std::optional<PanelResize> resize;
     UiScheduleToken resizeToken = 0;
     SIZE surfaceSize{};
+    ComPtr<ID2D1DeviceContext> resizeDrawContext;
+    ComPtr<ID2D1Bitmap1> resizeContent;
+    std::optional<std::size_t> inputCard;
     ComPtr<IDCompositionDesktopDevice> composition;ComPtr<IDWriteFactory> text;ComPtr<IDCompositionTarget> target;ComPtr<IDCompositionVisual2> visual;ComPtr<IDCompositionSurface> surface;
     DesktopBackdropCompositor backdrop;HWND window=nullptr;NativeTooltip tooltip;HMONITOR monitor=nullptr;std::optional<Request> current;
     SystemPanelTransition<Request> transition;
@@ -253,26 +269,20 @@ struct SystemPanel::Impl
         return SUCCEEDED(composition->CreateTargetForHwnd(window,FALSE,&target))&&SUCCEEDED(composition->CreateVisual(&visual))&&SUCCEEDED(target->SetRoot(visual.Get()));
     }
     static constexpr int kSurfacePadding = flat_glass_rim::kPanelOverdraw;
-    LONG ContentOffsetY() const
+    const RECT& PresentedCard(std::size_t index) const
     {
-        if (!resize || cards.empty() || resize->target.cards.empty()) return 0;
-        // The card closest to the status bar owns the scene's layout origin.
-        return resize->bottom ? cards.back().top - resize->target.cards.back().top :
-            cards.front().top - resize->target.cards.front().top;
+        return cards[index + resize->TargetCardOffset(cards.size())];
     }
 
-    RECT ContentClip(std::size_t index) const
+    POINT CardContentOffset(std::size_t index) const
     {
-        const auto& targetCards = resize->target.cards;
-        RECT target = targetCards[index];
-        OffsetRect(&target, 0, ContentOffsetY());
-        RECT clip{};
-        IntersectRect(&clip, &target, &cards[index + resize->TargetCardOffset(cards.size())]);
-        return clip;
+        const auto& targetCard = resize->target.cards[index];
+        const auto& presented = PresentedCard(index);
+        return {presented.left - targetCard.left, presented.top - targetCard.top};
     }
 
     D2D1_POINT_2F ModelPoint(LONG x,LONG y) const
-    {return {static_cast<float>(x-kSurfacePadding)/scale,static_cast<float>(y-kSurfacePadding-ContentOffsetY())/scale};}
+    {return {static_cast<float>(x-kSurfacePadding)/scale,static_cast<float>(y-kSurfacePadding)/scale};}
     bool Glass()const{return current&&current->appearance.glassEnabled&&!HighContrast();}
     void ReportBackdropFailure(const wchar_t* stage)
     {
@@ -336,17 +346,19 @@ struct SystemPanel::Impl
     {
         const auto b=model->View().VisibleBounds(node);
         if(b.right<=b.left||b.bottom<=b.top)return {};
-        const LONG top = kSurfacePadding + ContentOffsetY();
-        RECT bounds{kSurfacePadding+static_cast<LONG>(b.left*scale),top+static_cast<LONG>(b.top*scale),
-            kSurfacePadding+static_cast<LONG>(b.right*scale),top+static_cast<LONG>(b.bottom*scale)};
+        RECT bounds{kSurfacePadding+static_cast<LONG>(b.left*scale),kSurfacePadding+static_cast<LONG>(b.top*scale),
+            kSurfacePadding+static_cast<LONG>(b.right*scale),kSurfacePadding+static_cast<LONG>(b.bottom*scale)};
         if (resize)
         {
             RECT visible{};
             for (std::size_t i = 0; i < resize->target.cards.size(); ++i)
             {
                 RECT intersection{};
-                const auto clip = ContentClip(i);
-                if (IntersectRect(&intersection, &bounds, &clip)) UnionRect(&visible, &visible, &intersection);
+                if (!IntersectRect(&intersection, &bounds, &resize->target.cards[i])) continue;
+                const auto offset = CardContentOffset(i);
+                OffsetRect(&intersection, offset.x, offset.y);
+                if (IntersectRect(&intersection, &intersection, &PresentedCard(i)))
+                    UnionRect(&visible, &visible, &intersection);
             }
             if (IsRectEmpty(&visible)) return {};
             bounds = visible;
@@ -643,7 +655,7 @@ struct SystemPanel::Impl
         // A later overlay can split the pair without notifying our content.
         // The ordinary refresh repairs only the helper; intact pairs are no-ops.
         MaintainSystemPanelBackdropPlacement(backdrop,window,showing&&Glass());
-        if(calendarInputs){const bool hadInputFocus=calendarInputs->Contains(GetFocus());calendarInputs->Sync(InputFields(),current->appearance,static_cast<UINT>(std::lround(scale*96)));PoseInputs();if(hadInputFocus&&!GetFocus()&&showing&&!closing&&!modal)SetFocus(window);}
+        SyncInputs();
         // Layout/scrolling can put a different node under a stationary mouse.
         // Resolve it now, without painting recursively from inside Arrange.
         RefreshPointer(false);
@@ -662,18 +674,19 @@ struct SystemPanel::Impl
         if (animate)
         {
             if (resize && resize->Targets(next)) return ApplyGeometry({previous, cards});
-            if (next.window.right - next.window.left != width || next.window.bottom - next.window.top != height ||
+            if (resize || next.window.right - next.window.left != width || next.window.bottom - next.window.top != height ||
                 (current->action != StatusBarAction::Tray && !SameCards(cards, next.cards)))
             {
                 // Retarget from the last presented frame, including a partially visible extra card.
                 resize.emplace(PanelGeometry{previous, cards}, std::move(next),
-                    current->monitorLayout.position == DockPosition::Bottom, UiAnimationScheduler::MonotonicMilliseconds());
+                    current->monitorLayout.position == DockPosition::Bottom);
+                resizeContent.Reset();
                 if (!resizeToken)
                     resizeToken = scheduler->StartAnimation(UiAnimationSurface::Popup, [this](double now) { return AdvanceResize(now); });
                 if (resizeToken)
                 {
                     paintDirty = true;
-                    return ApplyGeometry(resize->Sample());
+                    return ApplyGeometry(resize->Sample(0.0));
                 }
                 next = std::move(resize->target);
             }
@@ -687,6 +700,9 @@ struct SystemPanel::Impl
     {
         if (resizeToken) scheduler->Cancel(std::exchange(resizeToken, 0));
         resize.reset();
+        resizeContent.Reset();
+        resizeDrawContext.Reset();
+        inputCard.reset();
     }
 
     void FinishResize()
@@ -705,16 +721,18 @@ struct SystemPanel::Impl
     bool AdvanceResize(double now)
     {
         if (!resize) return false;
-        resize->progress.Advance(now);
-        if (!resize->progress.IsAnimating() || animation::RuntimePopupEffect() == animation::NoEffect)
+        // Prepare the first composited frame before starting the easing clock.
+        if (!resize->started) resize->started = now;
+        const double elapsed = now - *resize->started;
+        if (elapsed >= resize->timeline.durationMilliseconds || animation::RuntimePopupEffect() == animation::NoEffect)
         {
             FinishResize();
             return false;
         }
-        if (ApplyGeometry(resize->Sample()))
+        if (ApplyGeometry(resize->Sample(elapsed)))
         {
             PublishGeometry();
-            Paint();
+            Paint(true);
         }
         return true;
     }
@@ -740,7 +758,8 @@ struct SystemPanel::Impl
         bool backdropUpdated = false;
         if(Glass()&&(moved||shape||backdropDirty||!backdrop.IsAvailable()))
         {
-            bool prepared=backdrop.IsAvailable()||backdrop.InitializePopup(window,true,false);
+            const bool hadBackdrop = backdrop.IsAvailable();
+            bool prepared=hadBackdrop||backdrop.InitializePopup(window,true,false);
             if(!prepared)ReportBackdropFailure(L"initialize");
             if(prepared)
             {
@@ -768,12 +787,31 @@ struct SystemPanel::Impl
             backdropDirty=!prepared;
             // A rebuilt helper starts hidden even when the content HWND is
             // already shown. Restore the pair without changing keyboard focus.
-            if(showing)SyncTrayMenuLayer();
+            if(showing&&(!resize||!hadBackdrop))SyncTrayMenuLayer();
             backdrop.SetVisible(showing&&prepared);
         }
         else if(!Glass()&&backdrop.PanelCount()!=0)backdrop.ResetBackdrop();
         if(moved||shape||appearanceChanged||backdropUpdated)Pose();
         return moved || shape;
+    }
+
+    void SyncInputs()
+    {
+        if (!calendarInputs) return;
+        const bool hadInputFocus = calendarInputs->Contains(GetFocus());
+        const auto fields = InputFields();
+        inputCard.reset();
+        if (resize && !fields.empty())
+        {
+            const auto& field = fields.front().clip;
+            const POINT center{static_cast<LONG>(std::lround((field.left + field.right) * scale / 2)),
+                static_cast<LONG>(std::lround((field.top + field.bottom) * scale / 2))};
+            for (std::size_t i = 0; i < resize->target.cards.size(); ++i)
+                if (PtInRect(&resize->target.cards[i], center)) { inputCard = i; break; }
+        }
+        calendarInputs->Sync(fields, current->appearance, static_cast<UINT>(std::lround(scale * 96)));
+        PoseInputs();
+        if (hadInputFocus && !GetFocus() && showing && !closing && !modal) SetFocus(window);
     }
     void PublishGeometry()
     {
@@ -783,18 +821,92 @@ struct SystemPanel::Impl
             if (node.id.starts_with("tray:")) updates.push_back({node.id.substr(5), ScreenBounds(node)});
         if (!updates.empty()) current->tray->SetGeometries(updates);
     }
-    void Paint()
+    HRESULT DrawContents(ID2D1DeviceContext* dc, POINT origin, const ui::Palette& palette)
+    {
+        const auto transform = D2D1::Matrix3x2F::Scale(scale, scale);
+        const auto contentTransform = transform * D2D1::Matrix3x2F::Translation(
+            static_cast<float>(origin.x + kSurfacePadding), static_cast<float>(origin.y + kSurfacePadding));
+        dc->SetTransform(contentTransform);
+        dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        const auto result = ui::Draw(dc, text.Get(), model->View(), palette, hovered,
+            GetFocus() == window ? input.VisibleFocus() : std::string_view{}, input.Pressed());
+        if (calendarInputs)
+        {
+            dc->SetTransform(transform * D2D1::Matrix3x2F::Translation(static_cast<float>(origin.x), static_cast<float>(origin.y)));
+            calendarInputs->Draw(dc);
+            dc->SetTransform(contentTransform);
+        }
+        return result;
+    }
+
+    void UpdateResizeContent(ID2D1DeviceContext* dc, const ui::Palette& palette)
+    {
+        if (!resizeDrawContext)
+        {
+            ComPtr<ID2D1Device> device;
+            dc->GetDevice(&device);
+            if (!device || FAILED(device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &resizeDrawContext))) return;
+            resizeDrawContext->SetDpi(96.f, 96.f);
+            resizeDrawContext->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        }
+        if (!resizeContent)
+        {
+            const auto& frame = resize->target.window;
+            const auto size = D2D1::SizeU(static_cast<UINT32>(frame.right - frame.left),
+                static_cast<UINT32>(frame.bottom - frame.top));
+            const auto properties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.f, 96.f);
+            if (FAILED(resizeDrawContext->CreateBitmap(size, nullptr, 0, properties, &resizeContent))) return;
+        }
+        resizeDrawContext->SetTarget(resizeContent.Get());
+        resizeDrawContext->BeginDraw();
+        resizeDrawContext->Clear(D2D1::ColorF(0, 0.f));
+        const auto result = DrawContents(resizeDrawContext.Get(), {}, palette);
+        const auto end = resizeDrawContext->EndDraw();
+        resizeDrawContext->SetTarget(nullptr);
+        if (FAILED(result) || FAILED(end))
+        {
+            resizeContent.Reset();
+            resizeDrawContext.Reset();
+        }
+    }
+
+    HRESULT DrawResizingContents(ID2D1DeviceContext* dc, POINT atlasOrigin, const ui::Palette& palette)
+    {
+        const auto rect = [](const RECT& pixels, LONG visibleWidth, LONG visibleHeight) {
+            return D2D1::RectF(static_cast<float>(pixels.left), static_cast<float>(pixels.top),
+                static_cast<float>(pixels.left + visibleWidth), static_cast<float>(pixels.top + visibleHeight));
+        };
+        for (std::size_t i = 0; i < resize->target.cards.size(); ++i)
+        {
+            const auto& layout = resize->target.cards[i];
+            const auto& presented = PresentedCard(i);
+            const LONG visibleWidth = (std::min)(layout.right - layout.left, presented.right - presented.left);
+            const LONG visibleHeight = (std::min)(layout.bottom - layout.top, presented.bottom - presented.top);
+            if (visibleWidth <= 0 || visibleHeight <= 0) continue;
+            // Translate each card and crop unused space without scaling its controls.
+            const auto destination = rect(presented, visibleWidth, visibleHeight);
+            dc->SetTransform(D2D1::Matrix3x2F::Translation(static_cast<float>(atlasOrigin.x), static_cast<float>(atlasOrigin.y)));
+            if (resizeContent)
+            {
+                const auto source = rect(layout, visibleWidth, visibleHeight);
+                dc->DrawBitmap(resizeContent.Get(), &destination, 1.f, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, &source, nullptr);
+                continue;
+            }
+            dc->PushAxisAlignedClip(destination, D2D1_ANTIALIAS_MODE_ALIASED);
+            const auto delta = CardContentOffset(i);
+            const auto result = DrawContents(dc, {atlasOrigin.x + delta.x, atlasOrigin.y + delta.y}, palette);
+            dc->PopAxisAlignedClip();
+            if (FAILED(result)) return result;
+        }
+        return S_OK;
+    }
+
+    void Paint(bool geometryOnly = false)
     {
         if(!model||!current||!visual||closing||width<=0||height<=0)return;
         if (composedSlide) { paintDirty = true; return; }
-        SIZE buffer{width, height};
-        if (resize)
-        {
-            // Keep the surfaces reusable while the actual HWND changes on each frame.
-            const auto& target = resize->target.window;
-            buffer.cx = (std::max)({buffer.cx, surfaceSize.cx, target.right - target.left});
-            buffer.cy = (std::max)({buffer.cy, surfaceSize.cy, target.bottom - target.top});
-        }
+        const SIZE buffer{width, height};
         if (!surface || buffer.cx != surfaceSize.cx || buffer.cy != surfaceSize.cy)
         {
             surface.Reset();
@@ -805,6 +917,8 @@ struct SystemPanel::Impl
         ComPtr<ID2D1DeviceContext> dc;POINT offset{};if(FAILED(surface->BeginDraw(nullptr,IID_PPV_ARGS(&dc),&offset)))return;
         const auto srgbKey = reinterpret_cast<std::uintptr_t>(this);
         const RECT client{0, 0, buffer.cx, buffer.cy};
+        const auto palette = Palette();
+        if (resize && (!geometryOnly || !resizeContent)) UpdateResizeContent(dc.Get(), palette);
         dc->SetDpi(96,96);dc->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);dc->SetTransform(D2D1::Matrix3x2F::Translation(static_cast<float>(offset.x),static_cast<float>(offset.y)));dc->Clear(D2D1::ColorF(0,0.f));
         DesktopBackdropCompositor::SrgbSceneRecording scene(dc.Get());
         for(const auto& card:cards)
@@ -813,40 +927,8 @@ struct SystemPanel::Impl
             if(HighContrast()){ComPtr<ID2D1SolidColorBrush> b;dc->CreateSolidColorBrush(SystemColor(COLOR_WINDOW),&b);const auto shape=popup_round_geometry::Resolve(card,current->appearance.cornerRadius*scale);smooth_corners::Fill(dc.Get(),shape.rect,shape.radiusX,b.Get());}
             else if(background)background(dc.Get(),card,current->appearance,scale);
         }
-        const auto palette = Palette();
-        const auto sceneOriginY = offset.y + ContentOffsetY();
-        const auto contentTransform = D2D1::Matrix3x2F::Scale(scale, scale) *
-            D2D1::Matrix3x2F::Translation(static_cast<float>(offset.x + kSurfacePadding),
-                static_cast<float>(sceneOriginY + kSurfacePadding));
-        dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        const auto drawContents = [&] {
-            dc->SetTransform(contentTransform);
-            const auto result=ui::Draw(dc.Get(),text.Get(),model->View(),palette,hovered,GetFocus()==window?input.VisibleFocus():std::string_view{},input.Pressed());
-            if(calendarInputs)
-            {
-                dc->SetTransform(D2D1::Matrix3x2F::Scale(scale,scale)*D2D1::Matrix3x2F::Translation(static_cast<float>(offset.x),static_cast<float>(sceneOriginY)));
-                calendarInputs->Draw(dc.Get());
-                dc->SetTransform(contentTransform);
-            }
-            return result;
-        };
-        HRESULT result = S_OK;
-        if (resize)
-        {
-            // Reveal the new layout inside the growing rectangles at normal text size.
-            for (std::size_t i = 0; i < resize->target.cards.size() && SUCCEEDED(result); ++i)
-            {
-                const auto clip = ContentClip(i);
-                if (IsRectEmpty(&clip)) continue;
-                dc->SetTransform(D2D1::Matrix3x2F::Translation(static_cast<float>(offset.x), static_cast<float>(offset.y)));
-                dc->PushAxisAlignedClip(D2D1::RectF(static_cast<float>(clip.left), static_cast<float>(clip.top),
-                    static_cast<float>(clip.right), static_cast<float>(clip.bottom)), D2D1_ANTIALIAS_MODE_ALIASED);
-                result = drawContents();
-                dc->PopAxisAlignedClip();
-            }
-        }
-        else result = drawContents();
-        if(dropIndicator)
+        const auto result = resize ? DrawResizingContents(dc.Get(), offset, palette) : DrawContents(dc.Get(), offset, palette);
+        if(dropIndicator&&!resize)
         {
             ComPtr<ID2D1SolidColorBrush> line;if(SUCCEEDED(dc->CreateSolidColorBrush(palette.accent,&line)))
             {
@@ -862,6 +944,8 @@ struct SystemPanel::Impl
         if (!srgbPresented || FAILED(end))
         {
             surface.Reset();
+            resizeContent.Reset();
+            resizeDrawContext.Reset();
             return;
         }
         backdrop.SetSrgbRootPose(1.f, 0.f, SlideOffset());
@@ -903,17 +987,20 @@ struct SystemPanel::Impl
 
     void PoseInputs()
     {
-        if (calendarInputs) calendarInputs->Pose(SlideOffset() + static_cast<float>(ContentOffsetY()),
-            showing && !closing && !modal && !slide.IsAnimating());
+        if (!calendarInputs) return;
+        POINT offset{};
+        if (resize && inputCard && *inputCard < resize->target.cards.size()) offset = CardContentOffset(*inputCard);
+        calendarInputs->Pose(SlideOffset() + static_cast<float>(offset.y),
+            showing && !closing && !modal && !slide.IsAnimating(), offset.x);
     }
 
     void Pose()
     {
         if (composedSlide) return;
         if(!visual||!current||!window)return;const float y=SlideOffset();
-        visual->SetOffsetY(y);
+        if (!resize) visual->SetOffsetY(y);
         const int dyTop = static_cast<int>(std::floor(y)), dyBottom = static_cast<int>(std::ceil(y));
-        if (Glass())
+        if (Glass() && !resize)
         {
             for (std::size_t i = 0; i < cards.size(); ++i)
             {
@@ -928,9 +1015,13 @@ struct SystemPanel::Impl
         const OwnedRegion clip(CreateRectRgn(0, 0, width, height));
         ApplyWindowFence(window, MakeWindowFence(y), clip.get());
         PoseInputs();
-        composition->Commit();if(Glass())backdrop.CommitVisualChanges();
-        backdrop.SetSrgbRootPose(1.f, 0.f, y);
-        (void)backdrop.CommitSrgbContent();
+        if (!resize) composition->Commit();
+        if (Glass()) backdrop.CommitVisualChanges();
+        if (!resize)
+        {
+            backdrop.SetSrgbRootPose(1.f, 0.f, y);
+            (void)backdrop.CommitSrgbContent();
+        }
     }
     void RestoreSlideOutput()
     {
@@ -1217,12 +1308,10 @@ struct SystemPanel::Impl
     void PowerMenu()
     {
         if(!model||!current||!showing||closing||modal)return;
+        FinishResize();
         const auto* node=model->View().Find("power.more");if(!node)return;
-        const auto bounds=model->View().VisibleBounds(*node);
-        const LONG top = kSurfacePadding + ContentOffsetY();
-        RECT anchor{static_cast<LONG>(bounds.left*scale)+kSurfacePadding,static_cast<LONG>(bounds.top*scale)+top,
-            static_cast<LONG>(bounds.right*scale)+kSurfacePadding,static_cast<LONG>(bounds.bottom*scale)+top};
-        MapWindowPoints(window,nullptr,reinterpret_cast<POINT*>(&anchor),2);
+        const auto anchor = ScreenBounds(*node);
+        if (IsRectEmpty(&anchor)) return;
         std::vector<modern_menu::Item> items;
         for(std::size_t index=0;index<SystemPowerActions.size();++index)
         {
@@ -1795,7 +1884,11 @@ struct SystemPanel::Impl
                 self->input.Cancel();self->scrollbarDragging=false;if(GetCapture()==w)ReleaseCapture();
                 const auto previousFocus=self->input.Focused();
                 const auto result=self->model->HandleKey(self->input,static_cast<unsigned>(wp),(GetKeyState(VK_SHIFT)&0x8000)!=0);if(!self->Arrange())return 0;POINT p{};
-                if(const auto* n=self->model->View().Find(result.id)){p={static_cast<LONG>(n->bounds.left*self->scale)+kSurfacePadding,static_cast<LONG>(n->bounds.bottom*self->scale)+kSurfacePadding};ClientToScreen(w,&p);}
+                if (const auto* node = self->model->View().Find(result.id))
+                {
+                    const auto bounds = self->ScreenBounds(*node);
+                    p = {bounds.left, bounds.bottom};
+                }
                 self->Result(result,p,true);if(life->alive){if((wp==VK_TAB||previousFocus!=self->input.Focused())&&self->calendarInputs)self->calendarInputs->Focus(self->input.Focused(),true);self->Paint();if(self->accessibility)self->accessibility->RefreshEvents();}return 0;
             }
         }

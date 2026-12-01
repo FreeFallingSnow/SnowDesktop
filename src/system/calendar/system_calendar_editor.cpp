@@ -20,9 +20,9 @@ using Microsoft::WRL::ComPtr;
 namespace
 {
 constexpr UINT_PTR kInputSubclass=0x43414c49;
-RECT Pixels(const D2D1_RECT_F& r,float scale,int dy=0)
-{return {static_cast<LONG>(std::floor(r.left*scale)),static_cast<LONG>(std::floor(r.top*scale))+dy,
-    static_cast<LONG>(std::ceil(r.right*scale)),static_cast<LONG>(std::ceil(r.bottom*scale))+dy};}
+RECT Pixels(const D2D1_RECT_F& r,float scale,POINT offset)
+{return {static_cast<LONG>(std::floor(r.left*scale))+offset.x,static_cast<LONG>(std::floor(r.top*scale))+offset.y,
+    static_cast<LONG>(std::ceil(r.right*scale))+offset.x,static_cast<LONG>(std::ceil(r.bottom*scale))+offset.y};}
 bool Finite(const D2D1_RECT_F& r)
 {return std::isfinite(r.left)&&std::isfinite(r.top)&&std::isfinite(r.right)&&std::isfinite(r.bottom);}
 std::wstring InputText(HWND window)
@@ -50,7 +50,7 @@ struct SystemCalendarInputs::Impl:std::enable_shared_from_this<Impl>
     UINT dpi=96,nextControl=0x6000;
     HFONT font=nullptr;
     native_form::Palette palette;
-    float offset=0;
+    POINT offset{};
     bool alive=true,interactive=true;
     std::map<std::string,std::shared_ptr<Entry>> entries;
     Impl(HWND p,Change c,Key k,PointerChanged pointer):parent(p),change(std::move(c)),key(std::move(k)),pointerChanged(std::move(pointer)){}
@@ -102,8 +102,8 @@ struct SystemCalendarInputs::Impl:std::enable_shared_from_this<Impl>
     void Place(const std::shared_ptr<Entry>& entry)
     {
         if(!entry->window||entry->removing)return;
-        const float scale=static_cast<float>(dpi)/96.f;const int dy=static_cast<int>(std::lround(offset));
-        const auto bounds=Pixels(entry->field.bounds,scale,dy),clip=Pixels(entry->field.clip,scale,dy);
+        const float scale=static_cast<float>(dpi)/96.f;
+        const auto bounds=Pixels(entry->field.bounds,scale,offset),clip=Pixels(entry->field.clip,scale,offset);
         RECT visible{};const bool shown=IntersectRect(&visible,&bounds,&clip)!=FALSE;
         text_input::SetEmbeddedPose(entry->window,bounds,clip,shown,interactive&&entry->field.enabled&&shown);
     }
@@ -214,10 +214,10 @@ SystemCalendarInputs::SystemCalendarInputs(HWND p,Change c,Key k,PointerChanged 
 SystemCalendarInputs::~SystemCalendarInputs(){impl_->Dispose();}
 void SystemCalendarInputs::Sync(const std::vector<SystemCalendarInputField>& f,const PersonalizationSettings& a,UINT dpi)
 {const auto impl=impl_;impl->Sync(f,a,dpi);}
-void SystemCalendarInputs::Pose(float offset,bool interactive)
+void SystemCalendarInputs::Pose(float offsetY,bool interactive,LONG offsetX)
 {
-    const auto impl=impl_;if(!impl->alive||!std::isfinite(offset))return;
-    impl->offset=offset;impl->interactive=interactive;
+    const auto impl=impl_;if(!impl->alive||!std::isfinite(offsetY))return;
+    impl->offset={offsetX,std::lround(offsetY)};impl->interactive=interactive;
     for(const auto& [id,entry]:impl->entries){(void)id;impl->Place(entry);}
 }
 bool SystemCalendarInputs::Focus(std::string_view id,bool keyboard)
