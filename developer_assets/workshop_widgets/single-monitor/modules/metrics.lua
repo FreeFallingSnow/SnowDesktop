@@ -2,6 +2,7 @@ local M = {}
 
 M.order = { "cpu", "gpu", "memory", "vram", "battery", "disk", "network", "disk_io" }
 M.rateFields = { network = { "download", "upload" }, disk_io = { "read", "write" } }
+M.sharedHistory = { cpu=true, gpu=true, memory=true, vram=true, battery=true, network=true, disk_io=true }
 M.sources = {
     cpu = { topic = "system.cpu", permission = "system.performance.read", age = 1000 },
     gpu = { topic = "system.gpu", permission = "system.performance.read", age = 1000 },
@@ -192,6 +193,12 @@ function M.append(history, now, reading)
 end
 
 function M.mergeHistory(history, now, mode, points)
+    if mode=="vram" then
+        local available=false
+        for _,point in ipairs(points) do available=available or M.number(point.secondary) end
+        if not available then return end
+    end
+    local fields=M.rateFields[mode]
     local byTimestamp={}
     for _,point in ipairs(history) do
         if point.time>=now-60000 then byTimestamp[math.floor(point.timestamp/1000)]=point end
@@ -199,10 +206,13 @@ function M.mergeHistory(history, now, mode, points)
     for _,point in ipairs(points) do
         if M.number(point.timestamp) and M.number(point.ageMs) and point.ageMs<=60000 then
             local entry={time=now-point.ageMs,timestamp=point.timestamp}
-            if mode=="cpu" or mode=="gpu" or mode=="memory" then entry.value=M.percent(point.value)
+            if fields then
+                entry[fields[1]]=M.number(point.value) and point.value or nil
+                entry[fields[2]]=M.number(point.secondary) and point.secondary or nil
             else
-                entry.download=M.number(point.value) and point.value or nil
-                entry.upload=M.number(point.secondary) and point.secondary or nil
+                local reading=point.value
+                if mode=="vram" then reading=point.secondary end
+                entry.value=M.percent(reading)
             end
             byTimestamp[math.floor(point.timestamp/1000)]=entry
         end

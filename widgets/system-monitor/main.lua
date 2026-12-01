@@ -598,7 +598,7 @@ local function drawCard(x, y, width, height, info, palette, columns, rows)
                     if number then
                         local px = x + inset + contentWidth * math.max(0, 1 - (finish - point.timestamp) / 60000)
                         local py = chartTop + chartHeight * (1 - math.min(1, math.max(0, number / maximum)))
-                        if prevX and point.timestamp - prevTime <= 2500 then
+                        if prevX and point.timestamp - prevTime <= (info.historyGap or 2500) then
                             draw.line(prevX, prevY, px, py, layout.cu(1.2), color)
                         end
                         prevX, prevY, prevTime = px, py, point.timestamp
@@ -659,9 +659,10 @@ local function drawCard(x, y, width, height, info, palette, columns, rows)
             -- Keep localized duration units intact instead of wrapping a
             -- final CJK character onto a line of its own.
             local count = math.min(2, #info.timeParts)
-            local lineHeight = bodyHeight / count
+            local lineHeight = math.min(bodyHeight / count, mainFont(15) * 1.4)
+            local top = bodyTop + (bodyHeight - lineHeight * count) / 2
             for index = 1, count do
-                centeredText(x + inset, bodyTop + (index - 1) * lineHeight,
+                centeredText(x + inset, top + (index - 1) * lineHeight,
                     contentWidth, lineHeight, info.timeParts[index].text,
                     mainFont(15), palette.cardText, true)
             end
@@ -778,15 +779,24 @@ local function setup()
 end
 
 local function cardHistory(key, feature, adapterId)
-    local handle = subscriptions[key]
+    local subscriptionKey = key == "vram" and "gpu" or key == "battery" and "power" or key == "disk_io" and "diskIo" or key
+    local handle = subscriptions[subscriptionKey]
     local size = storage.get("size_" .. key)
     if not handle or not size or size:sub(-1) ~= "2" or
         not widget.hasFeature("data.subscription.history") or
         (feature and not widget.hasFeature(feature)) then return nil end
-    if key == "gpu" then
-        return adapterId and handle:history({ adapterId = adapterId }) or nil
+    if subscriptionKey == "gpu" and not adapterId then return nil end
+    local points, reason = handle:history(adapterId and { adapterId = adapterId } or nil)
+    if reason then return nil end
+    if key == "vram" then
+        local available = false
+        for _, point in ipairs(points) do
+            point.value = point.secondary
+            available = available or point.value ~= nil
+        end
+        if not available then return nil end
     end
-    return handle:history()
+    return points
 end
 
 local function buildCards(model)
@@ -923,6 +933,7 @@ local function buildCards(model)
             progress = percent and percent / 100 or nil,
             color = usageColor(percent or 0, palette),
             metrics = metrics,
+            history = cardHistory("vram", "data.system.gpu.history", adapter and adapter.id),
             capacity = total > 0 and {
                 used = used and formatBytes(used) or "—", total = formatBytes(total),
             } or nil,
@@ -1039,6 +1050,8 @@ local function buildCards(model)
             progress = percent and percent / 100 or nil,
             color = usageColor(100 - (percent or 100), palette),
             metrics = batteryMetrics,
+            history = cardHistory("battery"),
+            historyGap = 5000,
             sub = detailsWithStatus(status, powerState),
             compactSub = remaining and detailsWithStatus(remaining, powerState),
         }
@@ -1063,6 +1076,8 @@ local function buildCards(model)
             value = percent and formatPercent(percent) or "—",
             progress = percent and percent / 100 or nil,
             color = usageColor(percent or 0, palette),
+            history = cardHistory("storage"),
+            historyGap = 12000,
             capacity = storageSummary and {
                 used = formatBytes(storageSummary.usedBytes), total = formatBytes(storageSummary.totalBytes),
             } or nil,
@@ -1085,6 +1100,7 @@ local function buildCards(model)
                 rateLine(l10n.tr("lua_widget.system_monitor.disk_read"), data and data.readBytesPerSecond, palette.netDown),
                 rateLine(l10n.tr("lua_widget.system_monitor.disk_write"), data and data.writeBytesPerSecond, palette.netUp),
             },
+            history = not model.diskId and cardHistory("disk_io") or nil,
             sub = detailsWithStatus(joinDetails(temperature(data and data.temperatureCelsius),
                 percent and formatPercent(percent), model.diskName),
                 diskIoState or (model.diskId and not disk and "notPresent")),

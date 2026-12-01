@@ -19,6 +19,7 @@ local function copy()
         device_missing=l10n.tr("monitor.device_missing"), no_vram=l10n.tr("monitor.no_vram"), stale=l10n.tr("monitor.stale"),
         cpu_source=l10n.tr("monitor.processor"), memory_source=l10n.tr("monitor.physical"),
         battery_source=l10n.tr("monitor.this_device"), network_source=l10n.tr("monitor.realtime_speed"),
+        disk_io_source=l10n.tr("monitor.realtime_io"),
         more_info=l10n.tr("monitor.more_info"), battery_details=l10n.tr("monitor.battery_details"),
         temperature=l10n.tr("monitor.temperature"), power=l10n.tr("monitor.power"), frequency=l10n.tr("monitor.frequency"),
         charge_rate=l10n.tr("monitor.charge_rate"), discharge_rate=l10n.tr("monitor.discharge_rate"),
@@ -111,13 +112,14 @@ local function sample(m)
     local identity=m.mode..":"..(m.current.deviceId or selected(m.mode))
     if m.identity~=identity then
         m.history=m.histories[identity] or {}
-        if m.mode=="cpu" or m.mode=="gpu" or metrics.rateFields[m.mode] then m.histories[identity]=m.history end
+        if metrics.sharedHistory[m.mode] then m.histories[identity]=m.history end
         m.identity=identity
     end
     metrics.append(m.history,m.now,m.current)
-    local gpuHistory=m.mode=="gpu" and m.current.deviceId and m.details and
+    local gpuMode=m.mode=="gpu" or m.mode=="vram"
+    local gpuHistory=gpuMode and m.current.deviceId and m.details and
         widget.hasFeature("data.system.gpu.history")
-    if m.handle and (m.mode=="cpu" or m.mode=="network" or gpuHistory) and
+    if m.handle and metrics.sharedHistory[m.mode] and (not gpuMode or gpuHistory) and
             widget.hasFeature("data.subscription.history") then
         local points,reason=m.handle:history(gpuHistory and {adapterId=m.current.deviceId} or nil)
         if not reason then metrics.mergeHistory(m.history,m.now,m.mode,points) end

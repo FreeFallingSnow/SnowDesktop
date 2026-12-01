@@ -2332,7 +2332,6 @@ void SystemPanelModel::Resources()
     const auto now=source_.now?source_.now():0;
     const auto fresh=[now](std::int64_t stamp){return stamp<=0||now<=0||static_cast<double>(now)-static_cast<double>(stamp)<=5000;};
     std::optional<double> temperature, power, frequency;
-    std::optional<wr::WidgetResourcePoint> pairedSample;
     if(action_==StatusBarAction::Gpu&&page_=="gpu-select")Header(title);
     float y=0;bool gpuSelector=false;
     if(action_==StatusBarAction::Cpu)
@@ -2376,12 +2375,9 @@ void SystemPanelModel::Resources()
                 {
                     available = true;
                     values[4] = Bytes(adapter->dedicatedUsedBytes);
-                    const double percent = 100. * adapter->dedicatedUsedBytes / adapter->dedicatedMemoryBytes;
-                    pairedSample = wr::WidgetResourcePoint{gpu->timestampMs, {}, percent};
                 }
             }
         }
-        pairedResourceHistory_.Retain(topic, {gpu_});
     }
     else if(action_==StatusBarAction::Gpu)
     {
@@ -2443,12 +2439,10 @@ void SystemPanelModel::Resources()
     else if (powerPanel)
     {
         labels[0] = "resourcePanel.cpuPackagePower"; labels[1] = "resourcePanel.gpuDraw";
-        std::int64_t timestamp = 0;
         std::optional<double> cpuWatts, gpuWatts;
         if (const auto v = source_.cpuTelemetry ? source_.cpuTelemetry() : std::nullopt; v && fresh(v->timestampMs))
         {
             cpuWatts = v->metrics.packagePowerWatts;
-            if (cpuWatts) timestamp = v->timestampMs;
         }
         const auto gpu = source_.gpu ? source_.gpu() : std::nullopt;
         const auto* adapter = gpu ? StatusBarPreferredGpu(gpu->adapters, settings_) : nullptr;
@@ -2457,17 +2451,11 @@ void SystemPanelModel::Resources()
         if (const auto v = source_.gpuTelemetry ? source_.gpuTelemetry() : std::nullopt; adapter && v && fresh(v->timestampMs))
         {
             const auto sample = std::find_if(v->adapters.begin(),v->adapters.end(),[&](const auto& reading) {return reading.id == gpu_;});
-            if (sample != v->adapters.end() && sample->powerWatts)
-            {
-                gpuWatts = sample->powerWatts;
-                timestamp = std::max(timestamp,v->timestampMs);
-            }
+            if (sample != v->adapters.end()) gpuWatts = sample->powerWatts;
         }
         available = cpuWatts.has_value() || gpuWatts.has_value();
         values[0] = StatusBarHardwareQuantity(cpuWatts,L"W",1);
         values[1] = StatusBarHardwareQuantity(gpuWatts,L"W",1);
-        pairedResourceHistory_.Retain(topic, {gpu_});
-        if (available) pairedSample = wr::WidgetResourcePoint{timestamp,cpuWatts,gpuWatts};
     }
     else if (diskPanel)
     {
@@ -2478,8 +2466,6 @@ void SystemPanelModel::Resources()
             available = true;
             values[0] = StatusBarRate(v->readBytesPerSecond);
             values[1] = StatusBarRate(v->writeBytesPerSecond);
-            pairedSample = wr::WidgetResourcePoint{v->timestampMs, static_cast<double>(v->readBytesPerSecond),
-                static_cast<double>(v->writeBytesPerSecond)};
         }
     }
     else
@@ -2488,11 +2474,16 @@ void SystemPanelModel::Resources()
         if(auto v=source_.traffic?source_.traffic():std::nullopt;v&&v->available&&!v->warmingUp&&fresh(v->timestampMs))
         {available=true;values={StatusBarRate(v->downloadBytesPerSecond),StatusBarRate(v->uploadBytesPerSecond),Bytes(v->receivedBytes),Bytes(v->sentBytes)};}
     }
-    if (pairedSample) pairedResourceHistory_.Append(topic,gpu_,*pairedSample);
-    const auto localPoints = pairedResourceHistory_.Read(topic,gpu_);
-    const auto points = powerPanel || diskPanel ? localPoints :
-        source_.history ? source_.history(topic,action_==StatusBarAction::Gpu?gpu_:std::string{}) : std::vector<wr::WidgetResourcePoint>{};
-    const auto& secondary = memoryPanel ? localPoints : points;
+    const auto readHistory = [&](std::string_view historyTopic, std::string_view adapter = {}) {
+        return source_.history ? source_.history(historyTopic, adapter) : std::vector<wr::WidgetResourcePoint>{};
+    };
+    const auto points = readHistory(topic, action_ == StatusBarAction::Gpu ? std::string_view(gpu_) : std::string_view{});
+    const auto separate = memoryPanel ? readHistory("system.gpu", gpu_) :
+        powerPanel ? readHistory("system.gpu.telemetry", gpu_) : std::vector<wr::WidgetResourcePoint>{};
+    const auto& secondary = memoryPanel || powerPanel ? separate : points;
+    const auto channelValue = [powerPanel](const wr::WidgetResourcePoint& point, int channel) -> const std::optional<double>& {
+        return channel && !powerPanel ? point.secondary : point.primary;
+    };
     const bool absolute = traffic || powerPanel || diskPanel;
     const auto valid=[absolute](const std::optional<double>& value){return value&&InRange(*value,absolute?(std::numeric_limits<double>::max)():100);};
     if(!memoryPanel&&!powerPanel&&!diskPanel&&(points.empty()||!fresh(points.back().timestampMs)||!valid(points.back().primary)))
@@ -2501,14 +2492,21 @@ void SystemPanelModel::Resources()
     bodyStart_=0;auto& chart=Add("resource.chart",ui::Role::Chart,Rect(0,0,scene_.width,152));chart.fillPaths=true;
     double maximum=traffic||diskPanel?1024:100;
     const auto end=std::max({now,points.empty()?now:points.back().timestampMs,secondary.empty()?now:secondary.back().timestampMs});
-    if(absolute)for(const auto& p:points)if(p.timestampMs>=end-60000&&p.timestampMs<=end)for(const auto& value:{p.primary,p.secondary})if(valid(value))maximum=(std::max)(maximum,*value);
+    if (absolute)
+        for (int channel = 0; channel < 2; ++channel)
+            for (const auto& point : channel ? secondary : points)
+            {
+                const auto& value = channelValue(point, channel);
+                if (point.timestampMs >= end - 60000 && point.timestampMs <= end && valid(value))
+                    maximum = std::max(maximum, *value);
+            }
     for(int channel=0;channel<(pairChart?2:1);++channel)
     {
         std::vector<D2D1_POINT_2F> path;std::int64_t previous=0;
         const auto flush=[&]{if(!path.empty()){chart.paths.push_back(std::move(path));chart.dashedPaths.push_back(channel==1);}path.clear();};
         for(const auto& p:channel?secondary:points)
         {
-            const auto value=channel?p.secondary:p.primary;const bool usable=valid(value)&&p.timestampMs>=end-60000&&p.timestampMs<=end;
+            const auto& value=channelValue(p, channel);const bool usable=valid(value)&&p.timestampMs>=end-60000&&p.timestampMs<=end;
             if(!usable||(!path.empty()&&(p.timestampMs<=previous||p.timestampMs-previous>2500)))
             {flush();}
             if(usable){path.push_back({scene_.width*static_cast<float>(1.-static_cast<double>(end-p.timestampMs)/60000),150-148.f*static_cast<float>(std::clamp(*value/maximum,0.,1.))});previous=p.timestampMs;}

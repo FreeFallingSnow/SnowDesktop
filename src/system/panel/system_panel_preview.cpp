@@ -167,45 +167,18 @@ void FillResourceFixture(PreviewState& state, std::string_view preset)
             i == 60 ? 128000. : 60000. + (i % 8) * 10000});
         for (int gpu = 0; gpu < 2; ++gpu)
             state.history.Append("system.gpu", "gpu-preview-" + std::to_string(gpu), {time,
-                preset == "gpu-partial" && gpu ? std::nullopt : std::optional<double>(gpu ? 61 : 23), {}});
+                preset == "gpu-partial" && gpu ? std::nullopt : std::optional<double>(gpu ? 61 : 23),
+                gpu ? std::nullopt : std::optional<double>(i == 60 ? 25. : 18. + i % 7)});
+        state.history.Append("system.cpu.telemetry", {}, {time, i == 60 ? 32.6 : 19. + i % 9 * 2.3, 58.});
+        state.history.Append("system.gpu.telemetry", "gpu-preview-0", {time, i == 60 ? 48.2 : 32. + i % 7 * 3.7, 2137.});
+        state.history.Append("system.storage.io", {}, {time,
+            i == 60 ? 4194304. : 524288. * (1 + i % 7), i == 60 ? 2097152. : 262144. * (1 + i % 5)});
     }
     if (preset == "warming" || preset == "unavailable")
     {
         state.cpu.available = false; state.cpu.warmingUp = preset == "warming";
         state.history.Clear("system.cpu"); state.history.Append("system.cpu", {}, {state.now, {}, {}});
     }
-}
-
-void SamplePairedResourcePreview(SystemPanelModel& model, PreviewState& state, float height, float width)
-{
-    const auto finish = state.now;
-    const auto gpu = state.gpu;
-    const auto cpuPower = state.cpuTelemetry;
-    const auto gpuPower = state.gpuTelemetry;
-    const auto disk = state.diskIo;
-    for (int sample = 0; sample < 30; ++sample)
-    {
-        state.now = finish - (30 - sample) * 2000;
-        state.gpu.timestampMs = state.now;
-        state.gpu.adapters.front().dedicatedUsedBytes =
-            gpu.adapters.front().dedicatedUsedBytes - (static_cast<std::uint64_t>(sample % 7) << 26);
-        if (state.cpuTelemetry)
-        {
-            state.cpuTelemetry->timestampMs = state.now;
-            state.cpuTelemetry->metrics.packagePowerWatts = 19. + (sample % 9) * 2.3;
-        }
-        state.gpuTelemetry.timestampMs = state.now;
-        state.gpuTelemetry.adapters.front().powerWatts = 32. + (sample % 7) * 3.7;
-        state.diskIo.timestampMs = state.now;
-        state.diskIo.readBytesPerSecond = static_cast<std::uint64_t>(1 + sample % 7) << 19;
-        state.diskIo.writeBytesPerSecond = static_cast<std::uint64_t>(1 + sample % 5) << 18;
-        model.Refresh(height, width);
-    }
-    state.now = finish;
-    state.gpu = gpu;
-    state.cpuTelemetry = cpuPower;
-    state.gpuTelemetry = gpuPower;
-    state.diskIo = disk;
 }
 
 SystemPanelSource FixtureSource(const std::shared_ptr<PreviewState>& state)
@@ -2728,8 +2701,6 @@ native_component_preview::Result ExportSystemPanelPreview(const native_component
                 preset == "processor-power" ? StatusBarAction::ProcessorPower : preset == "disk-io" ? StatusBarAction::DiskIo :
                 preset == "traffic" ? StatusBarAction::Traffic : StatusBarAction::Cpu;
             SystemPanelModel model(FixtureSource(state),settings,action);std::string renderedHover;
-            if (action == StatusBarAction::Memory || action == StatusBarAction::ProcessorPower || action == StatusBarAction::DiskIo)
-                SamplePairedResourcePreview(model, *state, available, availableWidth);
             model.Refresh(available,availableWidth);
             if(systemMenu)
             {
@@ -2823,7 +2794,8 @@ native_component_preview::Result ExportSystemPanelPreview(const native_component
                 if (paired)
                     Require(!chart.dashedPaths.front() && chart.dashedPaths.back() &&
                         Node(scene,"resource.legend:1").dashedPaths == std::vector<bool>{true} &&
-                        Node(scene,"resource.legend:1.label").bounds.top == Node(scene,"resource.title").bounds.top,
+                        Node(scene,"resource.legend:1.label").bounds.top == Node(scene,"resource.title").bounds.top &&
+                        chart.paths.front().size() > 1 && chart.paths.back().size() > 1,
                         "paired traces must use a same-row solid and dashed legend");
                 const auto value = Node(scene,"resource.card:0").text;
                 Require((!missing || value == L"—") && (preset != "idle" || value == L"0%"),

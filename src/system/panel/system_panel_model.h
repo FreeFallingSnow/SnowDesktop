@@ -203,7 +203,6 @@ private:
     std::uint64_t navigation_ = 0;
     std::optional<widget_runtime::WidgetMediaSessionsDataSnapshot> mediaState_;
     std::set<std::string> subscriptions_;
-    widget_runtime::WidgetResourceHistory pairedResourceHistory_;
     std::uint64_t lastStarted_ = 0;
     std::wstring error_;
     std::string errorControl_, errorGroup_, errorTarget_;

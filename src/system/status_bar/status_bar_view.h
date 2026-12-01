@@ -18,10 +18,8 @@ struct IDCompositionSurface;
 
 namespace snowdesktop
 {
-enum class StatusBarReadingKind { Percentage, Temperature, Watts, Rate, Count };
 struct StatusBarReading
 {
-    StatusBarReadingKind kind;
     std::wstring label;
     std::wstring value;
 };
@@ -101,12 +99,6 @@ inline std::optional<std::size_t> HitTestStatusBarItems(const std::vector<Status
         if (PtInRect(&items[index].bounds, point)) return index;
     return {};
 }
-struct StatusBarReadoutFontMetrics
-{
-    float digitAdvance = 0.f;
-    std::array<float, static_cast<std::size_t>(StatusBarReadingKind::Count)> readingWidths{};
-};
-
 // Owned by one status-bar window, on its drawing thread. A null resources
 // argument below retains the complete uncached reference/fallback path.
 struct StatusBarDrawResources
@@ -131,7 +123,7 @@ struct StatusBarDrawResources
     std::shared_ptr<const void> fontSelection;
     std::uint64_t fontRevision = 0;
     float scale = 0, dpiX = 0, dpiY = 0;
-    StatusBarReadoutFontMetrics readoutFontMetrics;
+    float readoutDigitAdvance = 0.f;
     Microsoft::WRL::ComPtr<ID2D1Device> device;
     std::vector<Entry> bitmaps;
     // Cumulative resource operations, also observable by offscreen regression.
@@ -166,7 +158,7 @@ std::wstring StatusBarDisplayText(const StatusBarItem&, UINT height, float scale
 // final before any window begins drawing. format is the prepared body format.
 // frameReusable is false after recoverable measurement/drawing fallbacks;
 // their existing pixels and success result remain unchanged.
-HRESULT ArrangeStatusBarContent(IDWriteFactory*, IDWriteTextFormat*, const StatusBarReadoutFontMetrics&, std::vector<StatusBarItem>&,
+HRESULT ArrangeStatusBarContent(IDWriteFactory*, IDWriteTextFormat*, float readoutDigitAdvance, std::vector<StatusBarItem>&,
     UINT width, UINT height, float scale, bool mergedDock, bool timeNotificationRightAligned,
     StatusBarContentLayout&, bool dockQuickSearch, bool* frameReusable = nullptr);
 // A successful retained-layout check updates only tray cells. Rejection leaves

@@ -1272,7 +1272,8 @@ struct StatusBar::Impl
         std::vector<StatusBarItem> PrepareItems(bool trayOnly, TrayScrollFrame* scrollFrame = nullptr)
         {
             const auto dockState = owner.dockStateProvider ? owner.dockStateProvider(monitor) : StatusBarDockState{};
-            contentLayout.dockContent = mergedDockHeight ? dockContentScreenBounds : RECT{};
+            contentLayout.dockContent = mergedDockHeight ?
+                (IsRectEmpty(&dockState.mergedDockBounds) ? dockContentScreenBounds : dockState.mergedDockBounds) : RECT{};
             if (!IsRectEmpty(&contentLayout.dockContent))
                 OffsetRect(&contentLayout.dockContent, -placedBounds.left, -placedBounds.top);
             const bool nextDockSearch = mergedDockHeight > 0 && dockState.quickSearch;
@@ -1333,7 +1334,7 @@ struct StatusBar::Impl
             if (!initialNoop)
             {
                 auto result = drawResources.PrepareText(owner.text.Get(), TrayScale());
-                if (SUCCEEDED(result)) result = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), drawResources.readoutFontMetrics,
+                if (SUCCEEDED(result)) result = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), drawResources.readoutDigitAdvance,
                     items, static_cast<UINT>(client.right), static_cast<UINT>(client.bottom), TrayScale(),
                     mergedDockHeight > 0, owner.settings.timeNotificationRightAligned, contentLayout, dockQuickSearch,
                     &frame.layoutReusable);
@@ -1402,7 +1403,7 @@ struct StatusBar::Impl
                 // The affected regions can still be redrawn on the same surface.
                 auto arrangedLayout = contentLayout;
                 bool arranged = false;
-                const auto result = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), drawResources.readoutFontMetrics, items,
+                const auto result = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), drawResources.readoutDigitAdvance, items,
                     w, h, TrayScale(), mergedDockHeight > 0, owner.settings.timeNotificationRightAligned,
                     arrangedLayout, dockQuickSearch, &arranged);
                 if (SUCCEEDED(result) && arranged)
@@ -1538,7 +1539,7 @@ struct StatusBar::Impl
             if (scrollFrame && !focusFrame)
             {
                 auto arranged = drawResources.PrepareText(owner.text.Get(), TrayScale());
-                if (SUCCEEDED(arranged)) arranged = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), drawResources.readoutFontMetrics,
+                if (SUCCEEDED(arranged)) arranged = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), drawResources.readoutDigitAdvance,
                     items, w, h, TrayScale(), mergedDockHeight > 0, owner.settings.timeNotificationRightAligned,
                     contentLayout, dockQuickSearch, &retainedFrameValid);
                 if (FAILED(arranged)) { paintError(arranged); return; }

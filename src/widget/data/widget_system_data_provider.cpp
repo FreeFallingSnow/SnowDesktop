@@ -2340,6 +2340,8 @@ void WidgetSystemDataProvider::PublishCpuTelemetry(WidgetCpuTelemetryDataSnapsho
 {
     std::scoped_lock lock(mutex_);
     if (!schedules_.contains(std::string(CpuTelemetryTopic))) return;
+    resourceHistory_.Append(CpuTelemetryTopic, {}, {snapshot.timestampMs,
+        snapshot.metrics.packagePowerWatts, snapshot.metrics.temperatureCelsius});
     cpuTelemetry_ = std::move(snapshot);
     changedTopics_.insert(std::string(CpuTelemetryTopic));
 }
@@ -2389,6 +2391,8 @@ void WidgetSystemDataProvider::PublishPower(
 {
     std::scoped_lock lock(mutex_);
     if (!schedules_.contains(std::string(PowerTopic))) return;
+    resourceHistory_.Append(PowerTopic, {}, {snapshot.timestampMs,
+        snapshot.available ? std::optional<double>(snapshot.batteryPercent) : std::nullopt, {}});
     snapshot = StabilizeWidgetDataEnvelope(std::move(snapshot), power_,
         semanticDebouncers_[std::string(PowerTopic)]);
     snapshot.revision = power_ ? power_->revision + 1 : 1;
@@ -2434,7 +2438,10 @@ void WidgetSystemDataProvider::PublishGpu(
     {
         identities.push_back(adapter.id);
         resourceHistory_.Append(GpuTopic, adapter.id, {snapshot.timestampMs,
-            adapter.usageAvailable && !snapshot.warmingUp ? std::optional<double>(adapter.usagePercent) : std::nullopt, {}});
+            adapter.usageAvailable && !snapshot.warmingUp ? std::optional<double>(adapter.usagePercent) : std::nullopt,
+            adapter.dedicatedUsageAvailable && !snapshot.warmingUp && adapter.dedicatedMemoryBytes &&
+                adapter.dedicatedUsedBytes <= adapter.dedicatedMemoryBytes
+                ? std::optional<double>(100. * adapter.dedicatedUsedBytes / adapter.dedicatedMemoryBytes) : std::nullopt});
     }
     resourceHistory_.Retain(GpuTopic, identities);
     // Detailed consumers must see this sample's validity, including the first
@@ -2452,6 +2459,14 @@ void WidgetSystemDataProvider::PublishGpuTelemetry(WidgetGpuTelemetryDataSnapsho
 {
     std::scoped_lock lock(mutex_);
     if (!schedules_.contains(std::string(GpuTelemetryTopic))) return;
+    std::vector<std::string> identities;
+    for (const auto& adapter : snapshot.adapters)
+    {
+        identities.push_back(adapter.id);
+        resourceHistory_.Append(GpuTelemetryTopic, adapter.id,
+            {snapshot.timestampMs, adapter.powerWatts, adapter.frequencyMHz});
+    }
+    if (!identities.empty()) resourceHistory_.Retain(GpuTelemetryTopic, identities);
     gpuTelemetry_ = std::move(snapshot);
     changedTopics_.insert(std::string(GpuTelemetryTopic));
 }
@@ -2461,6 +2476,16 @@ void WidgetSystemDataProvider::PublishStorageVolumes(
 {
     std::scoped_lock lock(mutex_);
     if (!schedules_.contains(std::string(StorageVolumesTopic))) return;
+    double capacity = 0., used = 0.;
+    for (const auto& volume : snapshot.volumes)
+    {
+        if (!snapshot.available || !volume.capacityAvailable || !volume.capacityBytes ||
+            volume.freeBytes > volume.capacityBytes) continue;
+        capacity += static_cast<double>(volume.capacityBytes);
+        used += static_cast<double>(volume.capacityBytes - volume.freeBytes);
+    }
+    resourceHistory_.Append(StorageVolumesTopic, {}, {snapshot.timestampMs,
+        capacity > 0. ? std::optional<double>(100. * used / capacity) : std::nullopt, {}});
     snapshot = StabilizeWidgetDataEnvelope(std::move(snapshot),
         storageVolumes_,
         semanticDebouncers_[std::string(StorageVolumesTopic)]);
@@ -2474,6 +2499,10 @@ void WidgetSystemDataProvider::PublishStorageIo(
 {
     std::scoped_lock lock(mutex_);
     if (!schedules_.contains(std::string(StorageIoTopic))) return;
+    const bool valid = snapshot.available && !snapshot.warmingUp;
+    resourceHistory_.Append(StorageIoTopic, {}, {snapshot.timestampMs,
+        valid ? std::optional<double>(static_cast<double>(snapshot.readBytesPerSecond)) : std::nullopt,
+        valid ? std::optional<double>(static_cast<double>(snapshot.writeBytesPerSecond)) : std::nullopt});
     snapshot = StabilizeWidgetDataEnvelope(std::move(snapshot), storageIo_,
         semanticDebouncers_[std::string(StorageIoTopic)]);
     snapshot.revision = storageIo_ ? storageIo_->revision + 1 : 1;

@@ -54,6 +54,7 @@ struct StatusBarDockState
     RECT inputBounds{}; // Screen pixels, only for a visible merged Dock.
     bool interacting = false; // This monitor's bar-owned activation/menu/panel.
     RECT adjacentDockBounds{}; // Visible separate edge Dock panel, in screen pixels.
+    RECT mergedDockBounds{}; // Resting content bounds of the merged Dock, in screen pixels.
 };
 struct StatusBarKeyboardTarget
 {

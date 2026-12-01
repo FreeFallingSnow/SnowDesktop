@@ -1498,6 +1498,8 @@ void DesktopApp::SyncStatusBar()
                     state.window = host->hwnd;
                     state.inputBounds = host->container->GetInteractiveBounds();
                     OffsetRect(&state.inputBounds, virtualLeft_, virtualTop_);
+                    state.mergedDockBounds = host->container->GetBounds();
+                    OffsetRect(&state.mergedDockBounds, virtualLeft_, virtualTop_);
                 }
                 break;
             }
