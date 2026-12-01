@@ -3042,5 +3042,11 @@
   "resourcePanel.power": "Potencia",
   "resourcePanel.frequency": "Frecuencia",
   "statusBar.chargingPower": "Cargando a {0}",
-  "statusBar.dischargingPower": "Descargando a {0}"
+  "statusBar.dischargingPower": "Descargando a {0}",
+  "statusBar.cpuTemperature": "Temperatura de la CPU",
+  "statusBar.cpuPower": "Consumo de la CPU",
+  "statusBar.cpuFrequency": "Frecuencia de la CPU",
+  "statusBar.gpuTemperature": "Temperatura de la GPU",
+  "statusBar.gpuPower": "Consumo de la GPU",
+  "statusBar.gpuFrequency": "Frecuencia de la GPU"
 }

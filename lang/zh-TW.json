@@ -3042,5 +3042,11 @@
   "resourcePanel.power": "功耗",
   "resourcePanel.frequency": "頻率",
   "statusBar.chargingPower": "充電功率 {0}",
-  "statusBar.dischargingPower": "放電功率 {0}"
+  "statusBar.dischargingPower": "放電功率 {0}",
+  "statusBar.cpuTemperature": "CPU 溫度",
+  "statusBar.cpuPower": "CPU 功耗",
+  "statusBar.cpuFrequency": "CPU 頻率",
+  "statusBar.gpuTemperature": "GPU 溫度",
+  "statusBar.gpuPower": "GPU 功耗",
+  "statusBar.gpuFrequency": "GPU 頻率"
 }

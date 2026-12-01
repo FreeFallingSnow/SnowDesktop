@@ -3042,5 +3042,11 @@
   "resourcePanel.power": "Leistung",
   "resourcePanel.frequency": "Takt",
   "statusBar.chargingPower": "Ladeleistung {0}",
-  "statusBar.dischargingPower": "Entladeleistung {0}"
+  "statusBar.dischargingPower": "Entladeleistung {0}",
+  "statusBar.cpuTemperature": "CPU-Temperatur",
+  "statusBar.cpuPower": "CPU-Leistung",
+  "statusBar.cpuFrequency": "CPU-Taktfrequenz",
+  "statusBar.gpuTemperature": "GPU-Temperatur",
+  "statusBar.gpuPower": "GPU-Leistung",
+  "statusBar.gpuFrequency": "GPU-Taktfrequenz"
 }

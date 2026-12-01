@@ -3042,5 +3042,11 @@
   "resourcePanel.power": "전력",
   "resourcePanel.frequency": "클럭",
   "statusBar.chargingPower": "충전 전력 {0}",
-  "statusBar.dischargingPower": "방전 전력 {0}"
+  "statusBar.dischargingPower": "방전 전력 {0}",
+  "statusBar.cpuTemperature": "CPU 온도",
+  "statusBar.cpuPower": "CPU 소비 전력",
+  "statusBar.cpuFrequency": "CPU 클럭",
+  "statusBar.gpuTemperature": "GPU 온도",
+  "statusBar.gpuPower": "GPU 소비 전력",
+  "statusBar.gpuFrequency": "GPU 클럭"
 }
