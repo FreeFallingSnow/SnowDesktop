@@ -8,6 +8,7 @@
 #include "system/status_bar/status_bar_presentation.h"
 #include "system/calendar/system_calendar_editor.h"
 #include "common/l10n.h"
+#include "ui/render/app_font.h"
 #include <shellapi.h>
 #include <algorithm>
 #include <array>
@@ -26,6 +27,29 @@ namespace ui = native_ui;
 namespace wr = widget_runtime;
 namespace
 {
+constexpr float kResourceHeadingDetailSize = 12.f;
+
+float ResourceHeadingDetailWidth(std::wstring_view text)
+{
+    using Microsoft::WRL::ComPtr;
+    static const auto factory = [] {
+        ComPtr<IDWriteFactory> result;
+        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+            reinterpret_cast<IUnknown**>(result.GetAddressOf()))))
+            result.Reset();
+        return result;
+    }();
+    ComPtr<IDWriteTextFormat> format;
+    ComPtr<IDWriteTextLayout> layout;
+    DWRITE_TEXT_METRICS metrics{};
+    if (!factory || FAILED(app_fonts::CreateTextFormat(factory, L"Segoe UI", DWRITE_FONT_WEIGHT_NORMAL,
+        DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, kResourceHeadingDetailSize, L"", &format)) ||
+        FAILED(factory->CreateTextLayout(text.data(), static_cast<UINT32>(text.size()), format.Get(), 4096.f, 64.f, &layout)) ||
+        FAILED(layout->GetMetrics(&metrics)))
+        return std::ceil(static_cast<float>(text.size()) * kResourceHeadingDetailSize);
+    return std::ceil(metrics.widthIncludingTrailingWhitespace);
+}
+
 std::wstring Wide(std::string_view s)
 {
     if(s.empty()) return {};
@@ -2525,24 +2549,38 @@ void SystemPanelModel::Resources()
         const auto legend = memoryPanel ? std::array<std::wstring,2>{L"RAM",L"VRAM"} :
             powerPanel ? std::array<std::wstring,2>{L"CPU",L"GPU"} :
             std::array<std::wstring,2>{_LW(labels[0]),_LW(labels[1])};
-        const float legendWidth = std::min(96.f,(headerWidth-titleWidth-12.f)/2.f);
+        constexpr float swatch = 18.f, labelGap = 5.f, legendGap = 12.f;
+        const float right = scene_.width - 16.f;
+        const float padding = 2.f * (swatch + labelGap) + legendGap;
+        const float availableLabels = std::max(2.f, headerWidth - titleWidth - 10.f - padding);
+        std::array<float, 2> widths{ResourceHeadingDetailWidth(legend[0]), ResourceHeadingDetailWidth(legend[1])};
+        const float total = widths[0] + widths[1];
+        if (total > availableLabels)
+            for (auto& width : widths) width *= availableLabels / total;
+        const float previousRight = right - widths[1] - swatch - labelGap - legendGap;
         for (int channel=0;channel<2;++channel)
         {
-            const float left=scene_.width-16.f-(2-channel)*legendWidth;
+            const float labelRight = channel == 0 ? previousRight : right;
+            const float labelLeft = labelRight - widths[channel];
+            const float left = labelLeft - labelGap - swatch;
             const auto id="resource.legend:"+std::to_string(channel);
-            auto& sample=Add(id,ui::Role::Chart,Rect(left,y,18.f,headingHeight));
+            auto& sample=Add(id,ui::Role::Chart,Rect(left,y,swatch,headingHeight));
             sample.chartGrid=false;
-            sample.paths={{{left,y+headingHeight/2.f},{left+18.f,y+headingHeight/2.f}}};
+            sample.paths={{{left,y+headingHeight/2.f},{left+swatch,y+headingHeight/2.f}}};
             sample.dashedPaths={channel==1};
-            Add(id+".label",ui::Role::Text,Rect(left+23.f,y,legendWidth-26.f,headingHeight),legend[channel]).fontSize=12;
+            auto& label = Add(id+".label",ui::Role::Text,Rect(labelLeft,y,widths[channel],headingHeight),legend[channel]);
+            label.fontSize = kResourceHeadingDetailSize;
+            label.trailing = true;
         }
     }
     else if (!subtitle.empty())
     {
-        const float left = 16.f + titleWidth + 10.f;
+        const float right = scene_.width - 16.f;
+        const float titleEdge = 16.f + titleWidth + 10.f;
+        const float left = gpuSelector ? std::max(titleEdge, right - std::max(44.f, ResourceHeadingDetailWidth(subtitle) + 24.f)) : titleEdge;
         auto& node = Add(gpuSelector?"gpu.select":"resource.subtitle",gpuSelector?ui::Role::Button:ui::Role::Text,
-            Rect(left,y,scene_.width-16.f-left,headingHeight),subtitle);
-        node.fontSize = 12;
+            Rect(left,y,right-left,headingHeight),subtitle);
+        node.fontSize = kResourceHeadingDetailSize;
         node.secondary = true;
         node.trailing = true;
         node.tooltip = subtitle;

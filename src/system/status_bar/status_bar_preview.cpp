@@ -289,21 +289,23 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
         { stage.width = request.canvasWidth; stage.height = request.canvasHeight; stage.pixels.resize(static_cast<std::size_t>(stage.width) * stage.height); }
         Require(!stage.pixels.empty(), "cannot create status bar preview background");
         for (const std::string preset : {"normal", "information", "updated", "hover", "full", "charging", "charging-low", "low-battery", "wifi-off", "offline", "unavailable", "bottom", "narrow", "scaled", "high-contrast", "repeat", "merged", "input-icon", "volume-low", "volume-zero", "volume-muted",
-            "percentage", "percentage-zero", "percentage-full", "percentage-charging", "percentage-unknown", "percentage-unavailable", "percentage-narrow", "percentage-scaled", "percentage-merged"})
+            "percentage", "percentage-zero", "percentage-full", "percentage-charging", "percentage-unknown", "percentage-unavailable", "percentage-narrow", "percentage-scaled", "percentage-merged",
+            "missing-readouts", "merged-missing-readouts"})
         {
             auto data = source; StatusBarSettings settings;
             settings.foregroundAppName = preset == "information" || preset == "updated" || preset == "scaled" || preset == "merged";
             if (settings.foregroundAppName) data.foregroundAppName = L"SnowDesktop Preview";
             settings.batteryPercentage = preset.starts_with("percentage");
-            const bool merged = preset == "merged" || preset == "percentage-merged";
+            const bool missingReadouts = preset.ends_with("missing-readouts");
+            const bool merged = preset == "merged" || preset == "percentage-merged" || preset == "merged-missing-readouts";
             settings.foregroundAppNameCentered = merged || preset == "scaled";
             const bool narrow = preset == "narrow" || preset == "percentage-narrow";
             if (preset == "volume-low") data.audio->volume = .45;
             if (preset == "volume-zero") data.audio->volume = 0;
             if (preset == "volume-muted") data.audio->muted = true;
             settings.cpu = settings.memory = settings.gpu = settings.traffic =
-                preset == "information" || preset == "updated" || narrow || merged;
-            settings.processorPower = settings.diskIo = preset == "information" || preset == "updated" || preset == "merged";
+                preset == "information" || preset == "updated" || narrow || merged || missingReadouts;
+            settings.processorPower = settings.diskIo = preset == "information" || preset == "updated" || preset == "merged" || missingReadouts;
             if (settings.gpu)
                 settings.gpuAdapterId = "physical-preview";
             if (preset == "percentage-merged")
@@ -312,6 +314,20 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                 settings.memoryReadoutMode = StatusBarReadoutMode::SingleLine;
                 settings.trafficReadoutMode = StatusBarReadoutMode::Alternating;
                 data.readoutPhase = 1;
+                data.cpu->usagePercent = 26;
+            }
+            if (missingReadouts)
+            {
+                data.gpu->adapters.front().dedicatedMemoryBytes = 0;
+                data.gpu->adapters.front().temperatureCelsius.reset();
+                data.cpuTelemetry->metrics.temperatureCelsius.reset();
+                data.traffic->available = data.diskIo->available = false;
+                data.readoutPhase = 1;
+                if (!merged)
+                {
+                    settings.gpuReadoutMode = StatusBarReadoutMode::Alternating;
+                    settings.memoryReadoutMode = StatusBarReadoutMode::SingleLine;
+                }
             }
             settings.pinnedTrayItems = {"bar-preview-0", "bar-preview-1"};
             if (preset == "scaled" || preset == "percentage-scaled") settings.scale = 1.5f;
@@ -368,6 +384,27 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             Require(height + 2 * request.padding <= request.canvasHeight, "status bar preview canvas is too short");
             const int left = (request.canvasWidth - width) / 2, top = (request.canvasHeight - height) / 2;
             auto items = BuildStatusBarItems(settings, data);
+            if (missingReadouts)
+            {
+                const auto display = [&](const char* key) {
+                    return StatusBarDisplayText(Item(items, key), height, scale, merged);
+                };
+                if (merged)
+                    Require(display("memory") == L"RAM 38%\nVRAM —" && display("cpu") == L"CPU 9%\nCPU —",
+                        "two-row readouts must identify unavailable channels");
+                else
+                {
+                    Require(display("memory") == L"RAM 38%" && display("cpu") == L"CPU 9%" && display("gpu") == L"GPU 8%" &&
+                        display("traffic").empty() && display("diskIo").empty(),
+                        "compact and alternating readouts must omit unavailable channels and empty items");
+                    auto otherPhase = data;
+                    otherPhase.readoutPhase = 0;
+                    settings.processorPower = false;
+                    Require(SameStatusBarContent(BuildStatusBarItems(settings, data), BuildStatusBarItems(settings, otherPhase),
+                        height, scale), "alternating a missing channel must leave the surviving reading in place");
+                    settings.processorPower = true;
+                }
+            }
             if (preset == "merged")
             {
                 struct ReadoutSample { const char* key; const wchar_t* rows; const wchar_t* first; const wchar_t* second; };
@@ -655,6 +692,23 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                 scale, appearance, palette, hover, false, 0, merged, settings.foregroundAppNameCentered, &contentLayout);
             const auto drawResult = context->EndDraw(); context->SetTarget(nullptr); Require(contentResult); Require(drawResult);
             CheckLayout(text, items, contentLayout, width, height, scale, merged, true, settings.foregroundAppNameCentered);
+            if (missingReadouts && !merged)
+                Require(IsRectEmpty(&Item(items, "diskIo").bounds) && IsRectEmpty(&Item(items, "traffic").bounds),
+                    "unavailable compact rates must leave no blank layout cells or hit targets");
+            if (preset == "percentage-merged")
+            {
+                auto percentItems = items;
+                for (auto& item : percentItems)
+                    if (item.key == "cpu") item.alternateReadingIndex = 0;
+                StatusBarDrawResources typography;
+                Require(typography.PrepareText(text, scale));
+                auto comparison = contentLayout;
+                Require(ArrangeStatusBarContent(text, typography.format.Get(), typography.readoutDigitAdvance,
+                    percentItems, static_cast<UINT>(width), static_cast<UINT>(height), scale, merged,
+                    settings.foregroundAppNameCentered, comparison, true));
+                Require(EqualRect(&Item(items, "cpu").contentBounds, &Item(percentItems, "cpu").contentBounds),
+                    "percentage and Celsius units must take the same space at equal digit counts");
+            }
             if(preset=="normal")
             {
                 // The production rendered rectangles feed the same resolver

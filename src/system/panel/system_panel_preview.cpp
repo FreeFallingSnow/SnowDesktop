@@ -148,8 +148,11 @@ void FillResourceFixture(PreviewState& state, std::string_view preset)
         adapter.persistentId = "physical-preview-" + std::to_string(i);
         adapter.name = i ? "Example integrated GPU" : "Example discrete GPU";
         adapter.usageAvailable = adapter.dedicatedUsageAvailable = adapter.sharedUsageAvailable = !(i && preset == "gpu-partial");
-        adapter.usagePercent = i ? 61 : 23; adapter.dedicatedMemoryBytes = i ? 0 : 8ull << 30;
-        adapter.dedicatedUsedBytes = i ? 0 : 2ull << 30; adapter.sharedUsedBytes = (i ? 512ull : 128ull) << 20;
+        adapter.usagePercent = i ? 61 : 23;
+        const bool dedicated = !i && preset != "memory-no-vram";
+        adapter.dedicatedMemoryBytes = dedicated ? 8ull << 30 : 0;
+        adapter.dedicatedUsedBytes = dedicated ? 2ull << 30 : 0;
+        adapter.sharedUsedBytes = (i ? 512ull : 128ull) << 20;
         adapter.temperatureCelsius = i ? 45. : 62.;
         state.gpu.adapters.push_back(std::move(adapter));
     }
@@ -168,7 +171,7 @@ void FillResourceFixture(PreviewState& state, std::string_view preset)
         for (int gpu = 0; gpu < 2; ++gpu)
             state.history.Append("system.gpu", "gpu-preview-" + std::to_string(gpu), {time,
                 preset == "gpu-partial" && gpu ? std::nullopt : std::optional<double>(gpu ? 61 : 23),
-                gpu ? std::nullopt : std::optional<double>(i == 60 ? 25. : 18. + i % 7)});
+                gpu || preset == "memory-no-vram" ? std::nullopt : std::optional<double>(i == 60 ? 25. : 18. + i % 7)});
         state.history.Append("system.cpu.telemetry", {}, {time, i == 60 ? 32.6 : 19. + i % 9 * 2.3, 58.});
         state.history.Append("system.gpu.telemetry", "gpu-preview-0", {time, i == 60 ? 48.2 : 32. + i % 7 * 3.7, 2137.});
         state.history.Append("system.storage.io", {}, {time,
@@ -2663,7 +2666,7 @@ native_component_preview::Result ExportSystemPanelPreview(const native_component
             std::vector<std::string>{"overview","bluetooth-off","audio","brightness","wifi","bluetooth","media","power","power-actions","unavailable","projection","hotspot","awake","vpn","quick-manage",
                 "audio-many","wifi-many","bluetooth-many","media-empty","overview-bottom","audio-many-bottom","system-menu","system-menu-confirmation"} :
             trayPanel ? std::vector<std::string>{"grid","updated","manage","empty","connecting","unavailable"} :
-            resources ? std::vector<std::string>{"cpu","memory","gpu","processor-power","traffic","disk-io","idle","warming","unavailable","gap","gpu-partial"} :
+            resources ? std::vector<std::string>{"cpu","memory","memory-no-vram","gpu","processor-power","traffic","disk-io","idle","warming","unavailable","gap","gpu-partial"} :
             std::vector<std::string>{"empty","agenda"};
         const auto trayFixture = trayPanel ? TrayFixture() : tray::Snapshot{};
         for (const auto& outputPreset : presets)
@@ -2696,7 +2699,7 @@ native_component_preview::Result ExportSystemPanelPreview(const native_component
                 }
             }
             const auto action = systemMenu ? StatusBarAction::SystemMenu : controls ? StatusBarAction::ControlCenter : trayPanel ? StatusBarAction::Tray :
-                calendarPanel ? StatusBarAction::Calendar : preset == "memory" ? StatusBarAction::Memory :
+                calendarPanel ? StatusBarAction::Calendar : preset.starts_with("memory") ? StatusBarAction::Memory :
                 preset == "gpu" || preset == "gpu-partial" ? StatusBarAction::Gpu :
                 preset == "processor-power" ? StatusBarAction::ProcessorPower : preset == "disk-io" ? StatusBarAction::DiskIo :
                 preset == "traffic" ? StatusBarAction::Traffic : StatusBarAction::Cpu;
@@ -2783,20 +2786,32 @@ native_component_preview::Result ExportSystemPanelPreview(const native_component
             if (resources)
             {
                 const bool missing = preset == "warming" || preset == "unavailable" || preset == "gpu-partial";
+                const bool noVram = preset == "memory-no-vram";
                 const auto& chart = Node(scene,"resource.chart");
                 const bool paired = action == StatusBarAction::Memory || action == StatusBarAction::ProcessorPower ||
                     action == StatusBarAction::Traffic || action == StatusBarAction::DiskIo;
-                Require(chart.paths.size() == (missing ? 0u : preset == "gap" ? 3u : paired ? 2u : 1u),
+                Require(chart.paths.size() == (missing ? 0u : preset == "gap" ? 3u : paired && !noVram ? 2u : 1u),
                     "resource graph bridged unavailable samples or omitted a valid trace");
                 Require(chart.bounds.left==0&&chart.bounds.top==0&&chart.bounds.right==scene.width&&chart.fillPaths&&
                     Node(scene,"resource.title").bounds.top>=chart.bounds.bottom&&chart.dashedPaths.size()==chart.paths.size(),
                     "resource chart lost its full-width top position, fill or per-segment channel style");
                 if (paired)
-                    Require(!chart.dashedPaths.front() && chart.dashedPaths.back() &&
+                    Require(!chart.dashedPaths.front() && (noVram || chart.dashedPaths.back()) &&
                         Node(scene,"resource.legend:1").dashedPaths == std::vector<bool>{true} &&
                         Node(scene,"resource.legend:1.label").bounds.top == Node(scene,"resource.title").bounds.top &&
+                        std::abs(Node(scene,"resource.legend:1.label").bounds.right - (scene.width - 16.f)) < .1f &&
                         chart.paths.front().size() > 1 && chart.paths.back().size() > 1,
-                        "paired traces must use a same-row solid and dashed legend");
+                        "paired traces must use a right-aligned same-row solid and dashed legend");
+                if (noVram)
+                    Require(Node(scene,"resource.card:4").text == L"—" && Node(scene,"resource.card:5").text == L"—",
+                        "an adapter without dedicated VRAM must not invent capacity or usage");
+                if (preset == "gpu")
+                {
+                    const auto& selector = Node(scene,"gpu.select");
+                    Require(selector.bounds.left > Node(scene,"resource.title").bounds.right + 10.f &&
+                        selector.bounds.right == scene.width - 16.f && selector.tooltip == selector.text,
+                        "the GPU selector frame must fit its short model name and stay right aligned");
+                }
                 const auto value = Node(scene,"resource.card:0").text;
                 Require((!missing || value == L"—") && (preset != "idle" || value == L"0%"),
                     "resource panel conflated a valid zero with unavailable data");
