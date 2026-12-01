@@ -165,7 +165,8 @@ public:
     RECT GetWindowsButtonRect() const;
     RECT GetSearchRect() const;
     RECT GetInteractiveBounds() const;
-    std::optional<snowdesktop::DockWidgetPlacementHit> WidgetDropTarget(POINT point) const;
+    std::optional<snowdesktop::DockWidgetPlacementHit> WidgetDropTarget(
+        POINT point, const std::wstring& incomingId = {}) const;
     std::optional<snowdesktop::DockWidgetItemHit> WidgetAtPoint(POINT point) const;
     bool IsWidgetIslandGap(POINT point) const;
     RECT GetMinimizedThumbnailAnchor(HWND window, POINT pointer, bool restoring) const;

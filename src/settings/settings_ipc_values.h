@@ -82,7 +82,8 @@ SD_IPC_FIELDS(shell_extensions::LocationOverride, v.id, v.context, v.visibility)
 SD_IPC_FIELDS(shell_extensions::Preferences, v.enabled, v.selections, v.hidden, v.shown, v.rulesVersion, v.rules, v.overrides, v.showAll);
 SD_IPC_FIELDS(TrayPanelSettings, v.id, v.horizontalScroll, v.items);
 SD_IPC_FIELDS(StatusBarItemMonitorVisibility,
-    v.menu, v.cpu, v.memory, v.gpu, v.processorPower, v.traffic, v.diskIo, v.tray, v.controlCenter);
+    v.menu, v.cpu, v.memory, v.gpu, v.processorPower, v.traffic, v.diskIo, v.tray, v.controlCenter,
+    v.clock, v.notifications);
 SD_IPC_FIELDS(StatusBarSettings,
     v.enabled, v.position, v.monitorScope, v.monitorVisibility, v.scale, v.theme,
     v.clock, v.tray, v.network, v.volume, v.battery, v.controlCenter,

@@ -3,10 +3,12 @@ local mediaCurrent
 local mediaArtwork
 local launcherBinding
 local hasBar = widget.hasFeature("widget.bar")
+local hasInkAlignment = widget.hasFeature("draw.text.inkAlignment")
 
 local fluent = {
     settings = utf8.char(0xF6A9),
     clear = utf8.char(0xF369), -- dismiss_20_regular
+    display = utf8.char(0xE5F2), -- eye_20_regular
 }
 
 local fontAwesome = {
@@ -537,66 +539,122 @@ local function drawBarArtwork(session, x, y, size, palette)
 end
 
 local function mediaTitle(session)
-    return session and session.title ~= "" and session.title or
+    local title = session and session.title ~= "" and session.title or
         l10n.tr("lua_widget.media_control.not_playing")
+    return (title:gsub("[\r\n\t]+", " "))
 end
 
-local function dockMetrics(thickness, vertical, count)
-    local padding = math.min(math.max(1, thickness * 0.12), 7)
-    local gap = math.min(math.max(1, thickness * 0.08), 5)
-    local usable = math.max(1, thickness - 2 * padding)
-    local hasArtwork = displays("showArtwork")
-    local hasTitle = displays("showTitle")
-    local twoRows = not vertical and thickness >= 48 and hasTitle and count > 0
-    local titleHeight = math.min(18, usable)
-    local titleWidth = hasTitle and math.min(170, math.max(98, thickness * 2.5)) or 0
-    local cover = hasArtwork and math.min(36, usable) or 0
-    local button = math.min(vertical and 28 or 26,
+local function barInsets(thickness, scale)
+    local padding = math.min(math.max(scale, thickness * 0.12), 7 * scale)
+    local gap = math.min(math.max(scale, thickness * 0.08), 5 * scale)
+    return padding, gap, math.max(1, thickness - 2 * padding)
+end
+
+local function textWidth(text, font, bold, maximum, scale)
+    local measured = draw.measureText(text, font, 0, bold)
+    return math.min(maximum, math.ceil(measured.width + 2 * scale))
+end
+
+local function drawCenteredLabel(centerX, centerY, text, font, color, width, bold)
+    if width < 1 then return end
+    if hasInkAlignment then
+        draw.text(centerX, centerY, text, font, color, width, bold, true,
+            nil, nil, nil, { x = "center", y = "center" })
+    else
+        local measured = draw.measureText(text, font, 0, bold)
+        local left = centerX - math.min(width, measured.width) / 2
+        draw.text(left, centerY - measured.height / 2, text, font, color, width, bold, true)
+    end
+end
+
+local function controlsLength(count, size, gap)
+    return count > 0 and (count * size + (count - 1) * gap) or 0
+end
+
+local function drawBarControls(model, buttons, x, y, size, gap, vertical, palette)
+    if size < 1 then return end
+    for index, button in ipairs(buttons) do
+        local offset = (index - 1) * (size + gap)
+        drawButton(model, button.id, button.id, button.glyph, button.label,
+            x + (vertical and 0 or offset), y + (vertical and offset or 0),
+            size, button.enabled, palette, button.pendingState)
+    end
+end
+
+local function mediaBarMetrics(thickness, scale, vertical, title, count)
+    local padding, gap, usable = barInsets(thickness, scale)
+    local twoRows = not vertical and thickness >= 48 * scale and title ~= nil and count > 0
+    local titleHeight = title and math.min(18 * scale, usable) or 0
+    local titleFont = math.min(13 * scale, titleHeight * 0.76)
+    local titleWidth = title and (vertical and usable or textWidth(title, titleFont, true, 180 * scale, scale)) or 0
+    local cover = displays("showArtwork") and math.min(36 * scale, usable) or 0
+    local button = math.min((vertical and 28 or 26) * scale,
         twoRows and math.max(1, usable - titleHeight - gap) or usable)
-    local controlLength = count > 0 and (count * button + (count - 1) * gap) or 0
-    local details, length
+    local controlLength = controlsLength(count, button, gap)
+    local detailsGap = title and count > 0 and gap or 0
+    local details
     if vertical then
-        details = controlLength + (hasTitle and titleHeight or 0) +
-            (hasTitle and count > 0 and gap or 0)
+        details = controlLength + titleHeight + detailsGap
     else
         details = twoRows and math.max(titleWidth, controlLength) or
-            titleWidth + controlLength + (hasTitle and count > 0 and gap or 0)
+            titleWidth + controlLength + detailsGap
     end
-    length = cover + details + (cover > 0 and details > 0 and gap or 0)
+    local length = cover + details + (cover > 0 and details > 0 and gap or 0)
     return {
-        padding = padding, gap = gap, cover = cover, title = hasTitle,
-        titleHeight = titleHeight, titleWidth = titleWidth, button = button,
-        controlLength = controlLength, twoRows = twoRows,
+        padding = padding, gap = gap, cover = cover, titleFont = titleFont,
+        titleHeight = titleHeight, titleWidth = titleWidth, button = button, twoRows = twoRows,
         length = math.max(length, usable) + 2 * padding,
     }
 end
 
-local function measureDock(context, _model)
-    local size = context.logicalSize
+local function useCompactStatusBar(context, thickness)
+    if context.surface ~= "statusBar" then return false end
+    local scale = context.dpi.scaleX
+    local _, _, usable = barInsets(thickness, scale)
+    return usable < 24 * scale
+end
+
+local function compactStatusFont(thickness, scale)
+    return math.min(11 * scale, thickness * 0.48)
+end
+
+local function measureBar(context, _model)
+    local size = context.pixelSize
     local vertical = context.orientation == "vertical"
+    local thickness = vertical and size.width or size.height
+    local scale = context.dpi.scaleX
+    local title = displays("showTitle") and mediaTitle(currentSession()) or nil
+    if useCompactStatusBar(context, thickness) then
+        if not title then return 28 end
+        local width = textWidth(title, compactStatusFont(thickness, scale), false, 180 * scale, scale)
+        return 33 + width / scale
+    end
     local count = (displays("showPrevious") and 1 or 0) +
         (displays("showPlayPause") and 1 or 0) +
         (displays("showNext") and 1 or 0)
-    return dockMetrics(vertical and size.width or size.height, vertical, count).length
+    return mediaBarMetrics(thickness, scale, vertical, title, count).length / scale
 end
 
-local function renderDock(context, model)
-    local width, height = layout.width(), layout.height()
+local function renderMediaBar(context, model, width, height)
     local vertical = context.orientation == "vertical"
-    local scale = math.max(0.01, context.dpi.scaleX)
+    local scale = context.dpi.scaleX
     local palette = getPalette()
     local session = currentSession()
+    local title = displays("showTitle") and mediaTitle(session) or nil
     local buttons = barButtons(model, session)
-    local metrics = dockMetrics((vertical and width or height) / scale, vertical, #buttons)
-    local padding, gap = metrics.padding * scale, metrics.gap * scale
-    local cover, size = metrics.cover * scale, metrics.button * scale
-    local titleHeight = metrics.titleHeight * scale
-    local titleWidth = metrics.titleWidth * scale
+    local count = #buttons
+    local metrics = mediaBarMetrics(vertical and width or height, scale, vertical, title, count)
+    local padding, gap, cover, size = metrics.padding, metrics.gap, metrics.cover, metrics.button
+    local titleHeight, titleFont = metrics.titleHeight, metrics.titleFont
 
     registerBarMenu(width, height)
-    if cover == 0 and not metrics.title and #buttons == 0 then
-        draw.glyph(fontAwesome.music, width / 2, height / 2,
-            math.min(width, height) * 0.45, palette.title, "fa")
+    if not title and count == 0 then
+        if cover > 0 then
+            drawBarArtwork(session, (width - cover) / 2, (height - cover) / 2, cover, palette)
+        else
+            draw.glyph(fontAwesome.music, width / 2, height / 2,
+                math.min(width, height) * 0.45, palette.title, "fa")
+        end
         return
     end
 
@@ -608,30 +666,41 @@ local function renderDock(context, model)
         cursor = cursor + cover + gap
     end
 
-    local controlX, controlY = cursor, (height - size) / 2
-    if metrics.title then
-        local x, y = cursor, (height - titleHeight) / 2
-        if vertical then
-            x, y, titleWidth = padding, cursor, math.max(1, width - padding * 2)
-            controlY = cursor + titleHeight + gap
-        elseif metrics.twoRows then
-            y = (height - titleHeight - size - gap) / 2
-            controlY = y + titleHeight + gap
-        else
-            controlX = cursor + titleWidth + gap
+    if vertical then
+        if title then
+            drawCenteredLabel(width / 2, cursor + titleHeight / 2, title, titleFont,
+                palette.title, width - 2 * padding, true)
+            cursor = cursor + titleHeight + gap
         end
-        draw.text(x, y, mediaTitle(session), math.min(13 * scale, titleHeight * 0.76),
-            palette.title, titleWidth, true, true)
-    elseif vertical then
-        controlY = cursor
+        drawBarControls(model, buttons, (width - size) / 2, cursor, size, gap, true, palette)
+        return
     end
-    if vertical then controlX = (width - size) / 2 end
-    for index, button in ipairs(buttons) do
-        local offset = (index - 1) * (size + gap)
-        drawButton(model, button.id, button.id, button.glyph, button.label,
-            controlX + (vertical and 0 or offset), controlY + (vertical and offset or 0),
-            size, button.enabled, palette, button.pendingState)
+
+    local available = math.max(0, width - cursor - padding)
+    if count > 0 then
+        gap = math.min(gap, available / (2 * count))
+        size = math.min(size, (available - (count - 1) * gap) / count)
     end
+    local controlsWidth = controlsLength(count, size, gap)
+    local center = cursor + available / 2
+    if metrics.twoRows then
+        local top = (height - titleHeight - gap - size) / 2
+        drawCenteredLabel(center, top + titleHeight / 2, title, titleFont,
+            palette.title, available, true)
+        drawBarControls(model, buttons, center - controlsWidth / 2,
+            top + titleHeight + gap, size, gap, false, palette)
+        return
+    end
+    local titleWidth = math.min(metrics.titleWidth,
+        math.max(0, available - controlsWidth - (count > 0 and gap or 0)))
+    local joinGap = titleWidth >= 1 and count > 0 and gap or 0
+    local left = center - (titleWidth + joinGap + controlsWidth) / 2
+    if title then
+        drawCenteredLabel(left + titleWidth / 2, height / 2, title, titleFont,
+            palette.title, titleWidth, true)
+    end
+    drawBarControls(model, buttons, left + titleWidth + joinGap,
+        (height - size) / 2, size, gap, false, palette)
 end
 
 local function renderStatusPanel(_context, model)
@@ -639,17 +708,19 @@ local function renderStatusPanel(_context, model)
     local session = currentSession()
     local palette = getPalette()
     local buttons = barButtons(model, session)
+    local showTitle = displays("showTitle")
     local inset = math.min(width * 0.05, height * 0.08)
     local contentX = inset
     registerBarMenu(width, height)
     if displays("showArtwork") then
         local cover = math.min(width * 0.29, height - 2 * inset)
-        drawBarArtwork(session, inset, (height - cover) / 2, cover, palette)
+        local coverX = not showTitle and #buttons == 0 and (width - cover) / 2 or inset
+        drawBarArtwork(session, coverX, (height - cover) / 2, cover, palette)
         contentX = contentX + cover + inset
     end
 
     local availableWidth = math.max(1, width - contentX - inset)
-    local showTitle = displays("showTitle")
+    local center = contentX + availableWidth / 2
     local font = math.min(19, height * 0.16)
     local subtitle = session and (session.artist ~= "" and session.artist or session.sourceName) or ""
     local lineHeight = font * 1.35
@@ -658,39 +729,38 @@ local function renderStatusPanel(_context, model)
     local gap = titleBlock > 0 and size > 0 and inset or 0
     local y = (height - titleBlock - gap - size) / 2
     if showTitle then
-        draw.text(contentX, y, mediaTitle(session), font, palette.title, availableWidth, true, true)
+        drawCenteredLabel(center, y + lineHeight / 2, mediaTitle(session), font,
+            palette.title, availableWidth, true)
         if subtitle ~= "" then
-            draw.text(contentX, y + lineHeight, subtitle, font * 0.76, palette.subtitle,
-                availableWidth, false, true)
+            drawCenteredLabel(center, y + lineHeight * 1.5, subtitle, font * 0.76, palette.subtitle,
+                availableWidth, false)
         end
     end
     if titleBlock == 0 and size == 0 and contentX == inset then
         draw.glyph(fontAwesome.music, width / 2, height / 2,
             math.min(width, height) * 0.28, palette.title, "fa")
     end
-    local controlY = y + titleBlock + gap
-    for index, button in ipairs(buttons) do
-        drawButton(model, button.id, button.id, button.glyph, button.label,
-            contentX + (index - 1) * size * 1.25, controlY,
-            size, button.enabled, palette, button.pendingState)
-    end
+    local controlGap = size * 0.25
+    local controlWidth = controlsLength(#buttons, size, controlGap)
+    drawBarControls(model, buttons, center - controlWidth / 2, y + titleBlock + gap,
+        size, controlGap, false, palette)
 end
 
-local function measureStatusBar(_context, _model)
-    return displays("showTitle") and 142 or 28
-end
-
-local function renderStatusBar(context, _model)
+local function renderBar(context, model)
     local width, height = layout.width(), layout.height()
+    if not useCompactStatusBar(context, height) then
+        renderMediaBar(context, model, width, height)
+        return
+    end
     local scale = context.dpi.scaleX
     local palette = getPalette()
     local iconWidth = math.min(width, 28 * scale)
     draw.glyph(statusGlyph, iconWidth / 2, height / 2,
         math.min(15 * scale, height * 0.7), palette.title, "fluent")
     if displays("showTitle") and width > iconWidth + 5 * scale then
-        local font = math.min(11 * scale, height * 0.48)
-        draw.text(iconWidth, (height - font * 1.35) / 2, mediaTitle(currentSession()),
-            font, palette.title, width - iconWidth - 5 * scale, false, true)
+        local available = width - iconWidth - 5 * scale
+        drawCenteredLabel(iconWidth + available / 2, height / 2, mediaTitle(currentSession()),
+            compactStatusFont(height, scale), palette.title, available, false)
     end
     registerBarMenu(width, height)
 end
@@ -786,6 +856,8 @@ local function menu(_context, _model, request)
         end
         items[#items + 1] = {
             label = l10n.tr("lua_widget.media_control.display"),
+            icon = fluent.display,
+            iconFont = "fluent",
             children = options,
         }
     end
@@ -815,13 +887,13 @@ return widget.define({
     statusBar = hasBar and {
         mode = "placement",
         glyph = statusGlyph,
-        size = measureStatusBar,
-        render = renderStatusBar,
+        size = measureBar,
+        render = renderBar,
         panelWidth = 370,
         panelHeight = 170,
         panel = renderStatusPanel,
     } or nil,
-    dock = hasBar and { size = measureDock, render = renderDock } or nil,
+    dock = hasBar and { size = measureBar, render = renderBar } or nil,
     event = event,
     menu = menu,
     migrateStorage = migrateStorage,

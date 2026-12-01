@@ -215,6 +215,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 - `widget.panel`、`widget.dialog`、`widget.popover`：对应宿主 surface 的打开和关闭能力；
   surface 内返回声明式树时还应分别探测 `view.surface.panel/dialog/popover`。
 - `widget.bar`：声明状态栏前景及面板，或在 Dock 两端呈现内容。桌面入口沿用 API v2。
+- `widget.menuItemVisibility`：作者可用 `ui.menu` 菜单项的 `visibleOn` 声明显示位置。
 
 ### `widget`
 
@@ -291,6 +292,12 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   `render(context, model)` 使用实际分配的 `layout.width()`、`layout.height()` 即时绘制。
   Dock 绘制和交互的 `context.surface` 为 `"dock"`。使用 `interaction.region` 提交点击和组件菜单区域。
   宿主将点击投递为现有的 `action` 事件，并使用现有的 `menu` 回调构建右键菜单。
+
+`statusBar` 和 `dock` 可以直接引用同一对 `size`、`render` 函数。两个回调的参数都是 `context, model`，
+测量时 `context.logicalSize` 和 `context.pixelSize` 分别提供逻辑像素和物理像素的栏厚，两轴均相等。
+`size` 返回主轴逻辑长度，`render` 使用实际分配的物理像素矩形。状态栏的 `context.orientation` 固定为
+`"horizontal"`。只有栏特有的行为才需要判断 `context.surface`，例如薄状态栏采用紧凑绘制。融合栏中的
+Dock 条目仍使用 `"dock"`。状态栏独立弹窗使用专用的 `statusBar.panel`。
 
 多块屏幕上的同一组件共享 `model` 和存储。排列顺序、显示范围和拖拽预览由宿主管理。
 
@@ -1704,6 +1711,13 @@ end
 移除入口合并。该 API 不要求 `ui.contextMenu` 权限；对应 feature 为
 `interaction.region`、`interaction.pointerActions` 和 `interaction.contextMenu`；嵌套菜单另需
 `interaction.contextMenu.submenu`，包内图片另需 `interaction.contextMenu.resourceImage`。
+
+作者可在普通菜单项、子菜单父项或分隔线上设置 `visibleOn`，例如
+`{ id = "item.pin", label = pinTitle, visibleOn = { "statusBar", "dock" } }`。
+列表可包含 `desktop`、`statusBar`、`dock`、`panel`、`dialog` 和 `popover`，每个名称最多出现一次。
+省略时在所有原有位置显示，空列表在所有位置隐藏。父项隐藏时其整组隐藏，宿主也会省略过滤后无选项的子菜单。
+该字段只作用于作者在 `ui.menu` 返回的项目。旧宿主忽略它，需要兼容时可用
+`widget.hasFeature("widget.menuItemVisibility")` 探测，或按回调的 `request.surface` 构造项目列表。
 
 探测 `interaction.contextMenu.keepOpen` 后，叶子项可设 `keepOpen = true`。
 宿主先同步投递这次动作，再用同一目标调用 `menu`，刷新文字、图标、启用和勾选状态。

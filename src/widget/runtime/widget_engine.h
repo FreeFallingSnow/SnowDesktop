@@ -532,20 +532,20 @@ public:
     std::optional<WidgetBarPresentation> GetBarPresentation(
         const std::wstring& widgetId) const;
     void SetWidgetBarVisible(const std::wstring& widgetId, bool visible);
-    bool OpenStatusBarWidgetPanel(const std::wstring& widgetId, RECT desktopClientAnchor,
+    bool OpenStatusBarWidgetPanel(const std::wstring& widgetId, const LuaWidgetBarPopupAnchor& anchor,
         HMONITOR monitor, UINT dpi);
     int MeasureWidgetStatusBar(const std::wstring& widgetId, HMONITOR monitor,
         UINT dpi, int thicknessPx);
     bool RenderWidgetStatusBar(const std::wstring& widgetId, ID2D1DeviceContext* context,
         RECT bounds, HMONITOR monitor, UINT dpi, int contentTheme = -1);
     bool InvokeWidgetStatusBarAction(const std::wstring& widgetId, HMONITOR monitor,
-        int localX, int localY);
+        int localX, int localY, const LuaWidgetBarPopupAnchor& popupAnchor);
     int MeasureWidgetDock(const std::wstring& widgetId, HMONITOR monitor,
         UINT dpi, int thicknessPx, bool vertical);
     bool RenderWidgetDock(const std::wstring& widgetId, ID2D1DeviceContext* context,
         RECT bounds, HMONITOR monitor, UINT dpi, bool vertical, int contentTheme = -1);
     bool InvokeWidgetDockAction(const std::wstring& widgetId, HMONITOR monitor,
-        int localX, int localY);
+        int localX, int localY, const LuaWidgetBarPopupAnchor& popupAnchor);
     void TickRuntime();
     /** @brief 在 UI 线程消费一次已合并的音频分析更新。 */
     void OnAudioAnalysisWake();
@@ -629,7 +629,7 @@ public:
         HMONITOR barMonitor = nullptr);
 
     bool InvokeMenu(const std::wstring& widgetId,
-        const LuaWidgetMenuItem& menuItem);
+        const LuaWidgetMenuItem& menuItem, const LuaWidgetBarPopupAnchor* popupAnchor = nullptr);
 
     /**
      * @brief 通知引擎桌面内容已变更
@@ -1062,6 +1062,8 @@ public:
     void UpdateInteractionHover(const std::wstring& widgetId, int x, int y,
         std::string_view surface = "desktop");
     void ClearInteractionHover(std::string_view surface = {});
+    void UpdateBarInteractionHover(HWND source, std::wstring_view widgetId = {},
+        HMONITOR monitor = nullptr, int x = 0, int y = 0, bool dock = false);
     void SetDesktopTouchHover(const std::wstring& widgetId, int x, int y);
     bool ClearDesktopTouchHoverUnless(std::wstring_view widgetId = {});
     void EnableHostedInteractionTooltips() { hostedInteractionTooltips_ = true; }
@@ -1332,7 +1334,7 @@ private:
     bool RenderWidgetBar(const std::wstring& widgetId, ID2D1DeviceContext* context,
         RECT bounds, HMONITOR monitor, UINT dpi, bool vertical, int contentTheme, bool dock);
     bool InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR monitor,
-        int localX, int localY, bool dock);
+        int localX, int localY, bool dock, const LuaWidgetBarPopupAnchor& popupAnchor);
     void ReconcileHostViewKeyboardFocus(LuaWidget& widget, std::string_view surface);
     void RevealHostViewKeyboardFocus(LuaWidget& widget, std::string_view surface);
     friend class snowdesktop::widget_runtime::WidgetEngineSettingsBackend;
@@ -1435,6 +1437,14 @@ private:
      */
     bool hostedInteractionTooltips_ = false;
     std::wstring desktopTouchHoverWidgetId_;
+    struct BarInteractionHover
+    {
+        HWND source = nullptr;
+        std::wstring widgetId;
+        HMONITOR monitor = nullptr;
+        bool dock = false;
+    };
+    BarInteractionHover barInteractionHover_;
     int FindWidget(const std::wstring& widgetId) const;
     static WidgetEngine* SharedWorkContext(lua_State* state, bool write,
         LuaWidget*& owner, const char*& error);

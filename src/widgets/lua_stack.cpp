@@ -239,7 +239,7 @@ void Normalize(std::vector<DesktopWidget>& widgets)
         if (wrapper.type != DesktopWidgetType::LuaStack) continue;
         std::erase_if(wrapper.childWidgetIds, [&](const auto& id) {
             const auto child = std::find_if(widgets.begin(), widgets.end(), [&](const auto& w) {
-                return w.id == id && w.type == DesktopWidgetType::LuaScript;
+                return w.id == id && w.type == DesktopWidgetType::LuaScript && !w.barPlacement.ReplacesDesktop();
             });
             return child == widgets.end() || !claimed.insert(id).second;
         });

@@ -12,9 +12,13 @@ inline constexpr float kSystemPanelSideInset = 8.f;
 
 inline LONG SystemPanelAvailableDepth(RECT anchor, RECT work, DockPosition edge)
 {
-    return edge == DockPosition::Bottom
-        ? (std::min)(work.bottom, anchor.top) - work.top
-        : work.bottom - (std::max)(work.top, anchor.bottom);
+    switch (edge)
+    {
+    case DockPosition::Left: return work.right - (std::max)(work.left, anchor.right);
+    case DockPosition::Right: return (std::min)(work.right, anchor.left) - work.left;
+    case DockPosition::Bottom: return (std::min)(work.bottom, anchor.top) - work.top;
+    default: return work.bottom - (std::max)(work.top, anchor.bottom);
+    }
 }
 
 inline float FitSystemPanelScale(float preferred, float widthPixels, float depthPixels,
@@ -28,6 +32,14 @@ inline float FitSystemPanelScale(float preferred, float widthPixels, float depth
 inline RECT PlaceSystemPanel(RECT anchor, SIZE size, RECT work, DockPosition edge,
     float scale, SystemPanelAlignment alignment)
 {
+    if (edge == DockPosition::Left || edge == DockPosition::Right)
+    {
+        const RECT placed = PlaceSystemPanel(
+            {anchor.top, anchor.left, anchor.bottom, anchor.right}, {size.cy, size.cx},
+            {work.top, work.left, work.bottom, work.right},
+            edge == DockPosition::Right ? DockPosition::Bottom : DockPosition::Top, scale, alignment);
+        return {placed.top, placed.left, placed.bottom, placed.right};
+    }
     const LONG gap = static_cast<LONG>(std::lround(kSystemPanelGap * scale));
     // Keep both screen edges inset, even when the panel follows an edge icon.
     const LONG inset = (std::min)(static_cast<LONG>(std::lround(kSystemPanelSideInset * scale)),

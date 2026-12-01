@@ -49,6 +49,8 @@ struct StatusBarItemMonitorVisibility
     int diskIo = kAllBarMonitorRoles;
     int tray = kAllBarMonitorRoles;
     int controlCenter = kAllBarMonitorRoles;
+    int clock = kAllBarMonitorRoles;
+    int notifications = kAllBarMonitorRoles;
 
     bool operator==(const StatusBarItemMonitorVisibility&) const = default;
 };
@@ -70,11 +72,14 @@ inline constexpr StatusBarItemMonitorVisibilityField kStatusBarItemMonitorVisibi
     {"diskIo", "statusBar.diskIo", &StatusBarItemMonitorVisibility::diskIo},
     {"tray", "statusBar.tray", &StatusBarItemMonitorVisibility::tray},
     {"controlCenter", "statusBar.controlCenter", &StatusBarItemMonitorVisibility::controlCenter},
+    {"clock", "statusBar.clock", &StatusBarItemMonitorVisibility::clock},
+    {"notifications", "statusBar.notifications", &StatusBarItemMonitorVisibility::notifications},
 };
 
 constexpr bool StatusBarItemMonitorVisible(const StatusBarItemMonitorVisibility& settings,
     std::string_view key, int monitorRoles, int availableRoles, bool firstAvailable) noexcept
 {
+    if (key == "inputMethod" || key == "inputMethodLayout") key = "controlCenter";
     for (const auto& field : kStatusBarItemMonitorVisibilityFields)
         if (key == field.key)
             return ResolveBarItemMonitorVisibility(settings.*(field.member), monitorRoles, availableRoles, firstAvailable);

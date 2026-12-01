@@ -88,28 +88,29 @@ bool ShowWidgetRemovalConfirmation(HWND owner, POINT anchor,
 }
 }
 
-bool DesktopApp::RemoveLuaStackMember(const std::wstring& stackId, POINT screenPoint)
+bool DesktopApp::RemoveLuaStackMember(const std::wstring& stackId, POINT screenPoint,
+    std::wstring_view expectedMemberId)
 {
     const size_t owner = FindWidgetIndexById(stackId);
     if (owner >= widgets_.size() || widgets_[owner].type != DesktopWidgetType::LuaStack) return false;
-    const auto* member = ResolveLuaWidgetContent(&widgets_[owner]);
-    if (!member) return false;
-    const std::wstring id = member->id;
-    const size_t index = FindWidgetIndexById(id);
-    const bool confirmation = !widgetEngine_ || widgetEngine_->RequiresRemovalConfirmation(id, member->packageId);
+    const size_t index = snowdesktop::lua_stack::Active(widgets_, owner);
+    if (index >= widgets_.size() || (!expectedMemberId.empty() && widgets_[index].id != expectedMemberId))
+        return false;
+    const std::wstring id = widgets_[index].id;
+    const bool confirmation = !widgetEngine_ || widgetEngine_->RequiresRemovalConfirmation(id, widgets_[index].packageId);
     const auto approved = snowdesktop::widget_runtime::ConfirmWidgetRemoval(widgets_, index, confirmation,
         [&](const std::wstring& title) { return ShowWidgetRemovalConfirmation(hwnd_, screenPoint, title); });
     if (!approved) return false;
     const size_t currentOwner = FindWidgetIndexById(stackId);
-    const size_t currentMember = FindWidgetIndexById(id);
-    if (currentOwner >= widgets_.size() || currentMember >= widgets_.size() ||
-        widgets_[currentOwner].activeCategoryId != id) return false;
+    if (currentOwner >= widgets_.size() || snowdesktop::lua_stack::Active(widgets_, currentOwner) != *approved)
+        return false;
     HideLuaStackIndicator();
     if (luaWidgetPanelRequest_.widgetId == id) CloseLuaWidgetPanel(id, "host");
     // Closing a surface can invoke Lua and rebuild model vectors.
     const size_t reboundOwner = FindWidgetIndexById(stackId);
     const size_t reboundMember = FindWidgetIndexById(id);
-    if (reboundOwner >= widgets_.size() || reboundMember >= widgets_.size()) return false;
+    if (reboundOwner >= widgets_.size() || reboundMember >= widgets_.size() ||
+        snowdesktop::lua_stack::Active(widgets_, reboundOwner) != reboundMember) return false;
     std::erase(widgets_[reboundOwner].childWidgetIds, id);
     widgets_.erase(widgets_.begin() + static_cast<std::ptrdiff_t>(reboundMember));
     snowdesktop::lua_stack::Normalize(widgets_);
@@ -362,6 +363,235 @@ void DesktopApp::ShowLuaLogicalSlotItemContextMenu(
     }
     if (handled) InvalidateRect(hwnd_, nullptr, FALSE);
     RestoreInteractionInputFocus();
+}
+
+void DesktopApp::SetLuaWidgetMenuItemIcon(HMENU menu, UINT_PTR command,
+    const std::wstring& widgetId, const LuaWidgetMenuItem& item)
+{
+    if (!item.imageResourceName.empty())
+    {
+        if (widgetEngine_)
+            if (const auto* image = widgetEngine_->RuntimeFindPackageImageSource(widgetId, item.imageResourceName))
+                SetMenuItemImage(menu, command, *image);
+        return;
+    }
+    if (item.icon.empty()) return;
+    const auto glyph = Utf8ToWide(item.icon);
+    const bool fluent = _stricmp(item.iconFont.c_str(), "fluent") == 0 ||
+        _stricmp(item.iconFont.c_str(), "fluent-regular") == 0;
+    SetMenuItemIcon(menu, command, glyph.c_str(),
+        fluent ? MenuIconFont::FluentRegular : MenuIconFont::FontAwesomeSolid);
+}
+
+void DesktopApp::AppendWidgetContextMenuQuickAction(HMENU menu, UINT command,
+    const wchar_t* label, const wchar_t* glyph)
+{
+    if (!AppendMenuW(menu, MF_STRING, command, label)) return;
+    SetMenuItemIcon(menu, command, glyph, MenuIconFont::FluentRegular);
+    SetMenuItemQuickAction(menu, command);
+}
+
+bool DesktopApp::AppendLuaWidgetContextMenuItems(HMENU menu, const std::wstring& widgetId,
+    const std::vector<LuaWidgetMenuItem>& items, std::vector<LuaWidgetMenuItem>& actions)
+{
+    UINT submenuCommand = kContextLuaWidgetMenuLast;
+    const auto append = [&](auto&& self, HMENU target,
+                            const std::vector<LuaWidgetMenuItem>& rows) -> bool {
+        for (const auto& row : rows)
+        {
+            if (row.separator)
+            {
+                if (!AppendMenuW(target, MF_SEPARATOR, 0, nullptr)) return false;
+                continue;
+            }
+            auto label = Utf8ToWide(row.label);
+            if (!row.children.empty())
+            {
+                const UINT command = submenuCommand--;
+                HMENU submenu = CreatePopupMenu();
+                if (!submenu) return false;
+                MENUITEMINFOW info{sizeof(info)};
+                info.fMask = MIIM_ID | MIIM_STATE | MIIM_STRING | MIIM_SUBMENU;
+                info.wID = command;
+                info.fState = (row.enabled ? MFS_ENABLED : MFS_DISABLED) |
+                    (row.checked ? MFS_CHECKED : MFS_UNCHECKED);
+                info.dwTypeData = label.data();
+                info.hSubMenu = submenu;
+                if (!InsertMenuItemW(target, GetMenuItemCount(target), TRUE, &info))
+                {
+                    DestroyMenu(submenu);
+                    return false;
+                }
+                SetLuaWidgetMenuItemIcon(target, command, widgetId, row);
+                if (!self(self, submenu, row.children)) return false;
+                continue;
+            }
+            const UINT command = kContextLuaWidgetMenuFirst + static_cast<UINT>(actions.size());
+            const UINT appendFlags = MF_STRING | (row.enabled ? 0 : MF_GRAYED) |
+                (row.checked ? MF_CHECKED : 0);
+            if (!AppendMenuW(target, appendFlags, command, label.c_str())) return false;
+            SetLuaWidgetMenuItemIcon(target, command, widgetId, row);
+            actions.push_back(row);
+        }
+        return true;
+    };
+    // The Lua parser caps the entire tree at 64 entries. Leaves count up
+    // and parents count down within the 200 reserved command IDs.
+    return append(append, menu, items);
+}
+
+bool DesktopApp::RefreshLuaWidgetContextMenuItems(const std::wstring& widgetId,
+    const std::vector<LuaWidgetMenuItem>& previous, const std::vector<LuaWidgetMenuItem>& updated,
+    std::vector<LuaWidgetMenuItem>& actions, std::vector<std::unique_ptr<MenuIconEntry>>& refreshIcons,
+    std::vector<snowdesktop::modern_menu::Item>& visibleItems)
+{
+    const auto sameStructure = [](auto&& self, const auto& before,
+                                  const auto& after) -> bool {
+        if (before.size() != after.size()) return false;
+        for (size_t i = 0; i < before.size(); ++i)
+        {
+            if (before[i].separator != after[i].separator ||
+                before[i].actionId != after[i].actionId ||
+                !self(self, before[i].children, after[i].children))
+                return false;
+        }
+        return true;
+    };
+    if (!sameStructure(sameStructure, previous, updated))
+        return false;
+
+    std::vector<LuaWidgetMenuItem> updatedActions;
+    const HMENU freshMenu = CreatePopupMenu();
+    if (!freshMenu) return false;
+    const size_t initialIcons = menuIconPool_.size();
+    const bool appended = AppendLuaWidgetContextMenuItems(freshMenu, widgetId, updated, updatedActions);
+    auto refreshedRows = appended ? BuildModernMenuItems(freshMenu)
+        : std::vector<snowdesktop::modern_menu::Item>{};
+    DestroyMenu(freshMenu);
+    std::vector<std::unique_ptr<MenuIconEntry>> refreshedIcons;
+    for (size_t i = initialIcons; i < menuIconPool_.size(); ++i)
+        refreshedIcons.push_back(std::move(menuIconPool_[i]));
+    menuIconPool_.resize(initialIcons);
+    if (!appended) return false;
+    snowdesktop::modern_menu::VisitItems(refreshedRows, [&](const auto& updatedRow) {
+        if (updatedRow.separator) return;
+        snowdesktop::modern_menu::VisitItems(visibleItems, [&](auto& row) {
+            if (row.command != updatedRow.command) return;
+            row.label = updatedRow.label;
+            row.accessKey = updatedRow.accessKey;
+            row.enabled = updatedRow.enabled;
+            row.checked = updatedRow.checked;
+            row.glyph = updatedRow.glyph;
+            row.iconFont = updatedRow.iconFont;
+            row.image = updatedRow.image;
+        });
+    });
+    refreshIcons = std::move(refreshedIcons);
+    actions = std::move(updatedActions);
+    return true;
+}
+
+void DesktopApp::DeleteWidgetFromContextMenu(const std::wstring& widgetId,
+    const std::wstring& packageId, DesktopWidgetType type, POINT screenPoint,
+    std::optional<snowdesktop::WidgetBarPosition> requiredBarPosition)
+{
+    const auto matches = [&](std::size_t index) {
+        return index < widgets_.size() && widgets_[index].type == type &&
+            widgets_[index].packageId == packageId &&
+            (!requiredBarPosition || widgets_[index].barPlacement.position == *requiredBarPosition);
+    };
+    auto widgetIndex = FindWidgetIndexById(widgetId);
+    if (!matches(widgetIndex)) return;
+    const bool requiresConfirmation =
+        widgets_[widgetIndex].type == DesktopWidgetType::LuaScript &&
+        (!widgetEngine_ || widgetEngine_->RequiresRemovalConfirmation(
+            widgets_[widgetIndex].id, widgets_[widgetIndex].packageId));
+    const auto removalIndex = snowdesktop::widget_runtime::ConfirmWidgetRemoval(
+        widgets_, widgetIndex, requiresConfirmation,
+        [&](const std::wstring& title) {
+            return ShowWidgetRemovalConfirmation(hwnd_, screenPoint, title);
+        });
+    if (!removalIndex || !matches(*removalIndex)) return;
+    // widgets_ 的下标会在删除后整体移动，不能让关闭动画继续引用
+    // 即将失效的弹窗数据源。
+    if (GetOpenPopupWidget())
+    {
+        CloseCollectionPopup();
+        FinalizeCloseCollectionPopup();
+    }
+    if (luaWidgetPanelRequest_.widgetId == widgetId)
+    {
+        CloseLuaWidgetPanel(widgetId, "host");
+        if (luaWidgetPanelRequest_.widgetId == widgetId) FinalizeCloseLuaWidgetPanel();
+    }
+    widgetIndex = FindWidgetIndexById(widgetId);
+    if (!matches(widgetIndex)) return;
+    for (size_t i = 0; i < dockEntries_.size(); ++i)
+        if (IsWidgetDockEntryType(dockEntries_[i].type) &&
+            dockEntries_[i].reference == widgetId)
+            for (const auto& container : containers_)
+                if (auto* dock = dynamic_cast<DockContainer*>(container.get()))
+                    dock->PrepareEntryRemoval(i);
+    const std::wstring deletedWidgetId = widgets_[widgetIndex].id;
+    const auto deletedBarPlacement = widgets_[widgetIndex].barPlacement;
+    const bool deletedLuaInstance =
+        widgets_[widgetIndex].type == DesktopWidgetType::LuaScript;
+    if (widgets_[widgetIndex].type == DesktopWidgetType::CollectionGroup)
+    {
+        if (popupWidgetIndex_ < widgets_.size() &&
+            std::find(
+                widgets_[widgetIndex].childWidgetIds.begin(),
+                widgets_[widgetIndex].childWidgetIds.end(),
+                widgets_[popupWidgetIndex_].id) !=
+                widgets_[widgetIndex].childWidgetIds.end())
+            CloseCollectionPopup();
+        ReleaseCollectionGroupChildren(widgetIndex);
+    }
+    else if (widgets_[widgetIndex].type ==
+             DesktopWidgetType::FileGroup)
+    {
+        ReleaseFileGroupChildren(widgetIndex);
+    }
+    ReleaseDesktopItemsFromWidget(widgetIndex);
+    for (auto& group : widgets_)
+    {
+        if (group.id == deletedWidgetId ||
+            (group.type !=
+                 DesktopWidgetType::CollectionGroup &&
+             group.type !=
+                 DesktopWidgetType::FileGroup))
+            continue;
+        std::erase(
+            group.childWidgetIds,
+            deletedWidgetId);
+        group.activeCategoryId =
+            snowdesktop::collection_group_rules::
+                ResolveActiveItem(
+                    group.childWidgetIds,
+                    group.activeCategoryId);
+    }
+    // 成员落点已在删除前逐个分配；移除组件后重新进入桌面容器。
+    widgets_.erase(widgets_.begin() + static_cast<std::ptrdiff_t>(widgetIndex));
+    std::erase_if(dockEntries_, [&](const DockEntry& entry) {
+        return (IsWidgetDockEntryType(entry.type)) &&
+            entry.reference == deletedWidgetId;
+    });
+    EnsureNavTabOrder();
+    // 删除组件可能使页面变空（溢出区空页后面有非空页时应立即清理顺延）
+    ApplyPageMapping();
+    LayoutItems();
+    RebuildContainersAndItems();
+    // Remove the model and rebuild its wrappers before retiring pixels.
+    // Runtime disposal can invalidate surfaces or pump paints; it must
+    // observe no owner and no retained content/backdrop to redraw.
+    RemoveDesktopWidgetComposition(deletedWidgetId);
+    if (deletedLuaInstance && widgetEngine_)
+        widgetEngine_->DeleteWidgetInstance(deletedWidgetId);
+    if (deletedBarPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed)
+        UpdateBarWidgetMixedOrder(deletedWidgetId, nullptr);
+    if (deletedBarPlacement.OnBar()) RefreshBarWidgetPresentation();
+    SaveLayoutSlots();
+    InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
 void DesktopApp::ShowWidgetContextMenu(
@@ -617,69 +847,6 @@ void DesktopApp::ShowWidgetContextMenu(
     std::vector<LuaWidgetMenuItem> luaMenuItems;
     std::vector<LuaWidgetMenuItem> luaMenuActions;
     std::vector<std::unique_ptr<MenuIconEntry>> luaRefreshIcons;
-    const auto appendLuaMenu = [&](HMENU root,
-                                   const std::vector<LuaWidgetMenuItem>& items,
-                                   std::vector<LuaWidgetMenuItem>& actions) {
-        UINT submenuCommand = kContextLuaWidgetMenuLast;
-        const auto setIcon = [&](HMENU target, UINT command, const LuaWidgetMenuItem& item) {
-            if (!item.imageResourceName.empty())
-            {
-                const auto* image = widgetEngine_->RuntimeFindPackageImageSource(
-                    menuWidgetId, item.imageResourceName);
-                if (image) SetMenuItemImage(target, command, *image);
-                return;
-            }
-            if (item.icon.empty()) return;
-            const auto glyph = Utf8ToWide(item.icon);
-            const bool fluent = _stricmp(item.iconFont.c_str(), "fluent") == 0 ||
-                _stricmp(item.iconFont.c_str(), "fluent-regular") == 0;
-            SetMenuItemIcon(target, command, glyph.c_str(),
-                fluent ? MenuIconFont::FluentRegular : MenuIconFont::FontAwesomeSolid);
-        };
-        const auto append = [&](auto&& self, HMENU target,
-                                const std::vector<LuaWidgetMenuItem>& rows) -> bool {
-            for (const auto& row : rows)
-            {
-                if (row.separator)
-                {
-                    if (!AppendMenuW(target, MF_SEPARATOR, 0, nullptr)) return false;
-                    continue;
-                }
-                auto label = Utf8ToWide(row.label);
-                if (!row.children.empty())
-                {
-                    const UINT command = submenuCommand--;
-                    HMENU submenu = CreatePopupMenu();
-                    if (!submenu) return false;
-                    MENUITEMINFOW info{sizeof(info)};
-                    info.fMask = MIIM_ID | MIIM_STATE | MIIM_STRING | MIIM_SUBMENU;
-                    info.wID = command;
-                    info.fState = (row.enabled ? MFS_ENABLED : MFS_DISABLED) |
-                        (row.checked ? MFS_CHECKED : MFS_UNCHECKED);
-                    info.dwTypeData = label.data();
-                    info.hSubMenu = submenu;
-                    if (!InsertMenuItemW(target, GetMenuItemCount(target), TRUE, &info))
-                    {
-                        DestroyMenu(submenu);
-                        return false;
-                    }
-                    setIcon(target, command, row);
-                    if (!self(self, submenu, row.children)) return false;
-                    continue;
-                }
-                const UINT command = kContextLuaWidgetMenuFirst + static_cast<UINT>(actions.size());
-                const UINT appendFlags = MF_STRING | (row.enabled ? 0 : MF_GRAYED) |
-                    (row.checked ? MF_CHECKED : 0);
-                if (!AppendMenuW(target, appendFlags, command, label.c_str())) return false;
-                setIcon(target, command, row);
-                actions.push_back(row);
-            }
-            return true;
-        };
-        // The Lua parser caps the entire tree at 64 entries. Leaves count up
-        // and parents count down within the 200 reserved command IDs.
-        return append(append, root, items);
-    };
     auto luaMenuScope = snowdesktop::right_click_contract::
         LuaWidgetMenuScope::Widget;
     bool luaElementMenu = false;
@@ -859,10 +1026,10 @@ void DesktopApp::ShowWidgetContextMenu(
                     LuaWidgetMenuScope::Element;
             if (!luaElementMenu)
             {
-                AppendMenuW(menu, MF_STRING, kContextWidgetEdit,
-                    _LW("app.interact.detailed_settings"));
+                AppendWidgetContextMenuQuickAction(menu, kContextWidgetEdit,
+                    _LW("app.interact.detailed_settings"), L"\uF6A9");
             }
-            if (!appendLuaMenu(menu, luaMenuItems, luaMenuActions))
+            if (!AppendLuaWidgetContextMenuItems(menu, menuWidgetId, luaMenuItems, luaMenuActions))
             {
                 DestroyMenu(menu);
                 ClearMenuIcons();
@@ -922,7 +1089,8 @@ void DesktopApp::ShowWidgetContextMenu(
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         if (CanRenameWidget(widget))
         {
-            AppendMenuW(menu, MF_STRING, kContextWidgetRename, _LW("app.menu.rename"));
+            AppendWidgetContextMenuQuickAction(menu, kContextWidgetRename,
+                _LW("app.menu.rename"), L"\U000F0A39");
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         }
         auto toggleLabel = [](const wchar_t* title, bool enabled) {
@@ -1014,11 +1182,11 @@ void DesktopApp::ShowWidgetContextMenu(
             }
             else
                 stackSwitchChoices.clear();
-            AppendMenuW(menu, MF_STRING, kLuaStackRelease, _LW("app.lua_stack.release"));
-            setFluentIcon(menu, kLuaStackRelease, L"\uF582");
+            AppendWidgetContextMenuQuickAction(menu, kLuaStackRelease,
+                _LW("app.lua_stack.release"), L"\uF582");
         }
-        AppendMenuW(menu, MF_STRING, kContextWidgetDelete,
-            _LW(stackMenuId.empty() ? "app.interact.delete_widget" : "app.lua_stack.remove_current"));
+        AppendWidgetContextMenuQuickAction(menu, kContextWidgetDelete,
+            _LW(stackMenuId.empty() ? "app.interact.delete_widget" : "app.lua_stack.remove_current"), L"\uF34C");
     }
 
     setFluentIcon(menu, kContextPopupFan, snowdesktop::menu_fluent_glyphs::kFanExpansion);
@@ -1041,15 +1209,8 @@ void DesktopApp::ShowWidgetContextMenu(
         MenuIconFont::FluentRegular, snowdesktop::menu_icon::BuiltinIcon::NewItem);
     setFluentIcon(menu, kContextMoreCommand,
         snowdesktop::menu_fluent_glyphs::kMoreOptions);
-    setFluentIcon(menu, kContextWidgetEdit, L"\uF6A9");
     setFluentIcon(menu, kContextWidgetOpenComponentPanel,
         snowdesktop::menu_fluent_glyphs::kChevronRight);
-    setFluentIcon(menu, kContextWidgetRename, L"\U000F0A39");
-    setFluentIcon(menu, kContextWidgetDelete, L"\uF34C");
-    SetMenuItemQuickAction(menu, kContextWidgetEdit);
-    SetMenuItemQuickAction(menu, kContextWidgetRename);
-    SetMenuItemQuickAction(menu, kLuaStackRelease);
-    SetMenuItemQuickAction(menu, kContextWidgetDelete);
     setFluentIcon(menu, hoverToggleCommand, snowdesktop::menu_fluent_glyphs::kWidgetHoverOnly);
     if (showExpandOnHoverOption)
         setFluentIcon(menu, kContextWidgetToggleExpandOnHover,
@@ -1221,49 +1382,8 @@ void DesktopApp::ShowWidgetContextMenu(
         const auto updated = widgetEngine_->GetContextMenu(menuWidgetId,
             resolvedLuaLocalPoint->x, resolvedLuaLocalPoint->y,
             luaSurface, forceComponentMenu, &selected);
-        const auto sameStructure = [](auto&& self, const auto& before,
-                                      const auto& after) -> bool {
-            if (before.size() != after.size()) return false;
-            for (size_t i = 0; i < before.size(); ++i)
-            {
-                if (before[i].separator != after[i].separator ||
-                    before[i].actionId != after[i].actionId ||
-                    !self(self, before[i].children, after[i].children))
-                    return false;
-            }
-            return true;
-        };
-        if (!sameStructure(sameStructure, luaMenuItems, updated))
-            return closeMenu();
-
-        std::vector<LuaWidgetMenuItem> updatedActions;
-        const HMENU freshMenu = CreatePopupMenu();
-        if (!freshMenu) return closeMenu();
-        const size_t initialIcons = menuIconPool_.size();
-        const bool appended = appendLuaMenu(freshMenu, updated, updatedActions);
-        auto refreshedRows = appended ? BuildModernMenuItems(freshMenu)
-            : std::vector<snowdesktop::modern_menu::Item>{};
-        DestroyMenu(freshMenu);
-        std::vector<std::unique_ptr<MenuIconEntry>> refreshedIcons;
-        for (size_t i = initialIcons; i < menuIconPool_.size(); ++i)
-            refreshedIcons.push_back(std::move(menuIconPool_[i]));
-        menuIconPool_.resize(initialIcons);
-        if (!appended) return closeMenu();
-        snowdesktop::modern_menu::VisitItems(refreshedRows, [&](const auto& updatedRow) {
-            if (updatedRow.separator) return;
-            snowdesktop::modern_menu::VisitItems(items, [&](auto& row) {
-                if (row.command != updatedRow.command) return;
-                row.label = updatedRow.label;
-                row.accessKey = updatedRow.accessKey;
-                row.enabled = updatedRow.enabled;
-                row.checked = updatedRow.checked;
-                row.glyph = updatedRow.glyph;
-                row.iconFont = updatedRow.iconFont;
-                row.image = updatedRow.image;
-            });
-        });
-        luaRefreshIcons = std::move(refreshedIcons);
-        luaMenuActions = std::move(updatedActions);
+        if (!RefreshLuaWidgetContextMenuItems(menuWidgetId, luaMenuItems, updated,
+                luaMenuActions, luaRefreshIcons, items)) return closeMenu();
         return true;
     };
     if (!luaElementMenu) snowdesktop::background_menu_order::Mark(menu);
@@ -1458,102 +1578,12 @@ void DesktopApp::ShowWidgetContextMenu(
         ShowWidgetEditorHost(widgetIndex);
         break;
     case kLuaStackRelease:
-        (void)ReleaseLuaStackMember(stackMenuId);
+        (void)ReleaseLuaStackMember(stackMenuId, menuWidgetId);
         break;
     case kContextWidgetDelete:
-    {
-        if (!stackMenuId.empty()) { (void)RemoveLuaStackMember(stackMenuId, screenPoint); break; }
-        widgetIndex = FindWidgetIndexById(menuWidgetId);
-        if (widgetIndex >= widgets_.size() ||
-            widgets_[widgetIndex].packageId != menuPackageId ||
-            widgets_[widgetIndex].type != menuWidgetType)
-            break;
-        const bool requiresConfirmation =
-            widgets_[widgetIndex].type == DesktopWidgetType::LuaScript &&
-            (!widgetEngine_ || widgetEngine_->RequiresRemovalConfirmation(
-                widgets_[widgetIndex].id, widgets_[widgetIndex].packageId));
-        const auto removalIndex = snowdesktop::widget_runtime::ConfirmWidgetRemoval(
-            widgets_, widgetIndex, requiresConfirmation,
-            [&](const std::wstring& title) {
-                return ShowWidgetRemovalConfirmation(hwnd_, screenPoint, title);
-            });
-        if (!removalIndex) break;
-        widgetIndex = *removalIndex;
-        for (size_t i = 0; i < dockEntries_.size(); ++i)
-            if (IsWidgetDockEntryType(dockEntries_[i].type) &&
-                dockEntries_[i].reference == widgets_[widgetIndex].id)
-                for (const auto& container : containers_)
-                    if (auto* dock = dynamic_cast<DockContainer*>(container.get()))
-                        dock->PrepareEntryRemoval(i);
-        // widgets_ 的下标会在删除后整体移动，不能让关闭动画继续引用
-        // 即将失效的弹窗数据源。
-        if (GetOpenPopupWidget())
-        {
-            CloseCollectionPopup();
-            FinalizeCloseCollectionPopup();
-        }
-        const std::wstring deletedWidgetId = widgets_[widgetIndex].id;
-        const auto deletedBarPlacement = widgets_[widgetIndex].barPlacement;
-        const bool deletedLuaInstance =
-            widgets_[widgetIndex].type == DesktopWidgetType::LuaScript;
-        if (widgets_[widgetIndex].type == DesktopWidgetType::CollectionGroup)
-        {
-            if (popupWidgetIndex_ < widgets_.size() &&
-                std::find(
-                    widgets_[widgetIndex].childWidgetIds.begin(),
-                    widgets_[widgetIndex].childWidgetIds.end(),
-                    widgets_[popupWidgetIndex_].id) !=
-                    widgets_[widgetIndex].childWidgetIds.end())
-                CloseCollectionPopup();
-            ReleaseCollectionGroupChildren(widgetIndex);
-        }
-        else if (widgets_[widgetIndex].type ==
-                 DesktopWidgetType::FileGroup)
-        {
-            ReleaseFileGroupChildren(widgetIndex);
-        }
-        ReleaseDesktopItemsFromWidget(widgetIndex);
-        for (auto& group : widgets_)
-        {
-            if (group.id == deletedWidgetId ||
-                (group.type !=
-                     DesktopWidgetType::CollectionGroup &&
-                 group.type !=
-                     DesktopWidgetType::FileGroup))
-                continue;
-            std::erase(
-                group.childWidgetIds,
-                deletedWidgetId);
-            group.activeCategoryId =
-                snowdesktop::collection_group_rules::
-                    ResolveActiveItem(
-                        group.childWidgetIds,
-                        group.activeCategoryId);
-        }
-        // 成员落点已在删除前逐个分配；移除组件后重新进入桌面容器。
-        widgets_.erase(widgets_.begin() + static_cast<std::ptrdiff_t>(widgetIndex));
-        std::erase_if(dockEntries_, [&](const DockEntry& entry) {
-            return (IsWidgetDockEntryType(entry.type)) &&
-                entry.reference == deletedWidgetId;
-        });
-        EnsureNavTabOrder();
-        // 删除组件可能使页面变空（溢出区空页后面有非空页时应立即清理顺延）
-        ApplyPageMapping();
-        LayoutItems();
-        RebuildContainersAndItems();
-        // Remove the model and rebuild its wrappers before retiring pixels.
-        // Runtime disposal can invalidate surfaces or pump paints; it must
-        // observe no owner and no retained content/backdrop to redraw.
-        RemoveDesktopWidgetComposition(deletedWidgetId);
-        if (deletedLuaInstance && widgetEngine_)
-            widgetEngine_->DeleteWidgetInstance(deletedWidgetId);
-        if (deletedBarPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed)
-            UpdateBarWidgetMixedOrder(deletedWidgetId, nullptr);
-        if (deletedBarPlacement.OnBar()) RefreshBarWidgetPresentation();
-        SaveLayoutSlots();
-        InvalidateRect(hwnd_, nullptr, TRUE);
+        if (!stackMenuId.empty()) (void)RemoveLuaStackMember(stackMenuId, screenPoint, menuWidgetId);
+        else DeleteWidgetFromContextMenu(menuWidgetId, menuPackageId, menuWidgetType, screenPoint);
         break;
-    }
     case kContextNewMenu:
         if (!newItemDirectory.empty())
         {

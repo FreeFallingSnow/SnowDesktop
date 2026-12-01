@@ -47,7 +47,7 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
     popupAnimation_.Configure(fade, durationScale *
         (popupWidget && UsesCollectionPopupFan(*popupWidget) ? 2.4 : 1.0),
         !(popupWidget && UsesCollectionPopupFan(*popupWidget)));
-    luaWidgetPanelAnimation_.Configure(fade, durationScale, true);
+    luaWidgetPanelAnimation_.Configure(fade && !luaWidgetPanelRequest_.barPopupEdge, durationScale, true);
 
     // Finish the old timeline when its duration/effect changes.
     // Closing finalizers also preserve queued actions and pending popup opens.
@@ -215,6 +215,8 @@ void DesktopApp::EnsureUiAnimationFrame()
                             InvalidateRect(hwnd_, &dirty, FALSE);
                             UpdateFloatingPopupWindowBounds(true);
                         }
+                        else if (luaWidgetPanelRequest_.barPopupEdge)
+                            UpdateFloatingPopupWindowBounds(true);
                         else if (
                             UpdateLuaWidgetPanelCompositionAnimation(false))
                         {

@@ -330,13 +330,15 @@ struct StatusBarInteractionVisualState
 {
     std::optional<std::size_t> hovered, focused;
     std::optional<RECT> indicator;
+    StatusBarDropIndicatorStyle indicatorStyle = StatusBarDropIndicatorStyle::Tray;
 };
 
 inline StatusBarInteractionVisualState StatusBarInteractionVisual(
     const StatusBarInteraction& interaction, bool keyboardVisible, bool hasFocus,
-    const std::optional<RECT>& indicator)
+    const std::optional<RECT>& indicator, StatusBarDropIndicatorStyle indicatorStyle = StatusBarDropIndicatorStyle::Tray)
 {
-    return {interaction.hovered, keyboardVisible && hasFocus ? interaction.focused : std::nullopt, indicator};
+    return {interaction.hovered, keyboardVisible && hasFocus ? interaction.focused : std::nullopt,
+        indicator, indicatorStyle};
 }
 
 inline void AddStatusBarInteractionDamage(std::vector<RECT>& regions, RECT bounds)
@@ -372,7 +374,8 @@ inline std::vector<RECT> StatusBarInteractionDamageRegions(const std::vector<Sta
     if (before.hovered != after.hovered) { item(before.hovered); item(after.hovered); }
     if (before.focused != after.focused) { item(before.focused); item(after.focused); }
     const bool sameIndicator = before.indicator.has_value() == after.indicator.has_value() &&
-        (!before.indicator || EqualRect(&*before.indicator, &*after.indicator));
+        (!before.indicator || (before.indicatorStyle == after.indicatorStyle &&
+            EqualRect(&*before.indicator, &*after.indicator)));
     if (!sameIndicator)
         for (const auto& indicator : {before.indicator, after.indicator}) if (indicator)
         {

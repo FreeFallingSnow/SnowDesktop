@@ -497,7 +497,9 @@ inline constexpr auto Fields<StatusBarItemMonitorVisibility> = std::to_array<Des
     {"traffic", "Selects the monitor roles for the network traffic readout."},
     {"diskIo", "Selects the monitor roles for the disk read and write readout."},
     {"tray", "Selects the monitor roles for the whole tray, including its icons and overflow button."},
-    {"controlCenter", "Selects the monitor roles for the whole control-center entry and its indicators."},
+    {"controlCenter", "Selects the monitor roles for the control-center entry, its system indicators, the input method indicator and the keyboard layout button. Their individual visibility settings still apply."},
+    {"clock", "Selects the monitor roles on which the date and time appear in the status bar."},
+    {"notifications", "Selects the monitor roles on which the notification center button appears."},
 });
 
 template<>

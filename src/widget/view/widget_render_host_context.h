@@ -20,6 +20,7 @@
 
 class WidgetEngine;
 struct lua_State;
+struct LuaWidgetBarPopupAnchor;
 namespace snowdesktop::widget_runtime { class WidgetInteractionRegions; }
 
 struct WidgetBarSurfaceContext
@@ -29,6 +30,7 @@ struct WidgetBarSurfaceContext
     bool vertical = false;
     snowdesktop::widget_runtime::WidgetInteractionRegions* regions = nullptr;
     int contentTheme = -1;
+    const LuaWidgetBarPopupAnchor* popupAnchor = nullptr;
 };
 
 class AsyncShellIconLoader

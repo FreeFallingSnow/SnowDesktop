@@ -531,7 +531,10 @@ void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
     snowdesktop::BarMonitorVisibilityMenu visibility(snowdesktop::kDockMonitorVisibilityFirst,
         generalSettings_.dockEnabled, dockSettings_.monitorScope, dockSettings_.monitorVisibility);
     const UINT command = ShowModernMenu(menu, screenPoint, hwnd_, true, false, nullptr,
-        [&](UINT choice, auto& items) { return visibility.Toggle(choice, items, settingsController_.get()); },
+        [&](UINT choice, auto& items) {
+            return visibility.Toggle(choice, items, settingsController_.get()) ||
+                ApplyDockVisibilityMenuCommand(choice, items, monitor);
+        },
         {}, {}, nullptr, {}, false, 0, 0, {}, false, nullptr, [this](auto& options) {
             // Scope changes can remove the Dock window over which the menu opened.
             if (controlHwnd_) options.zOrderOwner = controlHwnd_;
@@ -569,6 +572,68 @@ void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
     }
     if (!powerUserMenu || !snowdesktop::power_user_menu::Execute(command, ShellLaunchOwnerHwnd(hwnd_)))
         ExecuteDockContextMenuCommand(command, hwnd_, monitor);
+}
+
+bool DesktopApp::ApplyDockVisibilityMenuCommand(UINT command,
+    std::vector<snowdesktop::modern_menu::Item>& items, HMONITOR monitor)
+{
+    bool DockLayoutSettings::* layoutFlag = nullptr;
+    bool DockSettings::* sharedFlag = nullptr;
+    const char* enabledLabel = "app.interact.on";
+    const char* disabledLabel = "app.interact.off";
+    UINT action = command;
+    const auto role = BarRoleForMonitor(monitor);
+    switch (command)
+    {
+    case kDockStartButton:
+    case kDockQuickSearchButton:
+        layoutFlag = command == kDockStartButton ? &DockLayoutSettings::showWindowsButton :
+            &DockLayoutSettings::showQuickSearchButton;
+        enabledLabel = "app.interact.shown";
+        disabledLabel = "app.interact.hidden";
+        break;
+    case kDockShowWindowTitles:
+        sharedFlag = &DockSettings::showWindowTitles;
+        break;
+    case kDockWindowTitleScope:
+        sharedFlag = &DockSettings::windowTitlesOnlyMultiple;
+        enabledLabel = "settings.dock.windowTitles.multiple";
+        disabledLabel = "settings.dock.windowTitles.all";
+        break;
+    case kContextDockShowFrequentItems:
+    case kContextDockShowOnlyWhenSummoned:
+        if (role != BarMonitorRole::First) return false; // Existing monitor confirmation opens a dialog.
+        layoutFlag = command == kContextDockShowFrequentItems ? &DockLayoutSettings::showFrequentItems :
+            &DockLayoutSettings::showOnlyWhenSummoned;
+        break;
+    case kContextDockKeepWhenHiddenOn:
+    case kContextDockKeepWhenHiddenOff:
+        if (role != BarMonitorRole::First) return false;
+        layoutFlag = &DockLayoutSettings::keepWhenDesktopHidden;
+        // Use the live value for repeated toggles and keep the menu row's identity stable.
+        action = dockSettings_.keepWhenDesktopHidden ? kContextDockKeepWhenHiddenOff : kContextDockKeepWhenHiddenOn;
+        break;
+    case kDockRunningArea:
+        if (role == BarMonitorRole::First || DockLayoutForMonitor(monitor).showRunningArea) return false;
+        layoutFlag = &DockLayoutSettings::showRunningArea;
+        break;
+    default:
+        return false;
+    }
+
+    ExecuteDockContextMenuCommand(action, hwnd_, monitor);
+    const bool value = layoutFlag ? DockLayoutForMonitor(monitor).*layoutFlag : dockSettings_.*sharedFlag;
+    const auto* label = _LW(value ? enabledLabel : disabledLabel);
+    snowdesktop::modern_menu::VisitItems(items, [&](auto& item) {
+        if (item.command != command) return;
+        const auto tab = item.label.find(L'\t');
+        if (tab == std::wstring::npos) item.label = label;
+        else item.label.replace(tab + 1, std::wstring::npos, label);
+        if (command == kContextDockShowFrequentItems)
+            item.glyph = value ? snowdesktop::menu_fluent_glyphs::kShowFrequent :
+                snowdesktop::menu_fluent_glyphs::kHideFrequent;
+    });
+    return true;
 }
 
 void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITOR monitor)

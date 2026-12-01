@@ -12,7 +12,6 @@ template<class Decode>
 inline void RestorePlacement(const layout_storage::WidgetRecord& saved,
     DesktopWidget& widget, Decode decode)
 {
-    widget.gridCell = {decode(saved.page), saved.column, saved.row};
     widget.gridSpan = {std::max(1, saved.width), std::max(1, saved.height)};
     if (widget.type == DesktopWidgetType::LuaScript &&
         saved.barPosition > static_cast<int>(WidgetBarPosition::Desktop) &&
@@ -25,6 +24,8 @@ inline void RestorePlacement(const layout_storage::WidgetRecord& saved,
         widget.barPlacement.shortcut = saved.barShortcut &&
             !IsDockWidgetPosition(widget.barPlacement.position);
     }
+    widget.gridCell = widget.barPlacement.ReplacesDesktop()
+        ? GridCell{} : GridCell{decode(saved.page), saved.column, saved.row};
 }
 
 template<class Decode, class NormalizeKey>
@@ -102,6 +103,8 @@ template<class Escape, class Encode>
 inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Encode encode)
 {
     const bool hasCustomTitle = !w.customTitle.empty();
+    // An empty page denotes no desktop placement in the existing layout format.
+    const GridCell gridCell = w.barPlacement.ReplacesDesktop() ? GridCell{} : w.gridCell;
     file << "    { \"id\": \"" << escape(w.id)
          << "\", \"type\": \"" << escape(TypeName(w.type))
          << "\", \"title\": \"" << escape(w.title)
@@ -120,9 +123,9 @@ inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Enc
          << "\", \"packageSourceUrl\": \""
          << escape(w.packageSourceUrl)
          << "\", \"activeCategory\": \"" << escape(w.activeCategoryId)
-         << "\", \"page\": \"" << escape(w.gridCell.pageId)
-         << "\", \"x\": " << w.gridCell.column
-         << ", \"y\": " << w.gridCell.row
+         << "\", \"page\": \"" << escape(gridCell.pageId)
+         << "\", \"x\": " << gridCell.column
+         << ", \"y\": " << gridCell.row
          << ", \"w\": " << std::max(1, w.gridSpan.columns)
          << ", \"h\": " << std::max(1, w.gridSpan.rows);
     if (w.barPlacement.OnBar())

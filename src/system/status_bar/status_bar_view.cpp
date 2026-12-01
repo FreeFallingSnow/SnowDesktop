@@ -1,4 +1,5 @@
 #include "ui/render/app_font.h"
+#include "ui/render/bar_widget_placement_frame.h"
 #include "ui/render/d2d_drawing.h"
 #include "ui/render/icon_backdrop_clip.h"
 #include "status_bar_view.h"
@@ -564,10 +565,9 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
 }
 
 void AppendStatusBarWidgetItems(std::vector<StatusBarItem>& items,
-    std::vector<StatusBarWidgetItem> widgets, bool merged, bool showDropZones,
-    std::span<const std::string> metricOrder)
+    std::vector<StatusBarWidgetItem> widgets, bool merged, std::span<const std::string> metricOrder)
 {
-    if (widgets.empty() && !showDropZones) return;
+    if (widgets.empty()) return;
     const auto right = std::find_if(items.begin(), items.end(), [](const auto& item) {
         return item.key == "inputMethod" || item.key == "inputMethodLayout" ||
             item.key == "controlCenter" || item.action == StatusBarAction::ShowDesktop;
@@ -580,30 +580,21 @@ void AppendStatusBarWidgetItems(std::vector<StatusBarItem>& items,
         return IsStatusBarMetric(item.action);
     });
     std::vector<StatusBarItem> arranged;
-    const std::size_t dropZoneCount = showDropZones ? (merged ? 5u : 3u) : 0u;
-    arranged.reserve(items.size() + widgets.size() + dropZoneCount);
-    const auto append = [&](WidgetBarPosition position, bool reserveEmpty = true) {
-        const auto start = arranged.size();
-        const auto add = [&](StatusBarWidgetItem source) {
+    arranged.reserve(items.size() + widgets.size());
+    const auto append = [&](WidgetBarPosition position) {
+        for (auto& widget : widgets)
+        {
+            if (widget.position != position) continue;
             StatusBarItem item{};
             const std::string_view prefix = position == WidgetBarPosition::StatusMixed
                 ? "bar-widget:" : "widget:";
-            item.key = source.id.empty() ? "widget-drop:" + std::to_string(static_cast<int>(position)) :
-                std::string(prefix) + WideToUtf8(source.id);
-            item.action = source.id.empty() ? StatusBarAction::None : StatusBarAction::Widget;
+            item.key = std::string(prefix) + WideToUtf8(widget.id);
+            item.action = StatusBarAction::Widget;
             item.left = !IsTrailingWidgetPosition(position);
-            item.glyph = source.glyph;
-            item.tip = source.title;
-            item.widget = std::move(source);
+            item.glyph = widget.glyph;
+            item.tip = widget.title;
+            item.widget = std::move(widget);
             arranged.push_back(std::move(item));
-        };
-        for (auto& widget : widgets)
-            if (widget.position == position) add(std::move(widget));
-        if (showDropZones && reserveEmpty && arranged.size() == start)
-        {
-            StatusBarWidgetItem empty;
-            empty.position = position;
-            add(std::move(empty));
         }
     };
     for (auto at = items.begin();; ++at)
@@ -614,7 +605,7 @@ void AppendStatusBarWidgetItems(std::vector<StatusBarItem>& items,
             const auto firstReadout = arranged.size();
             for (; at != afterMetrics; ++at)
                 arranged.push_back(std::move(*at));
-            append(WidgetBarPosition::StatusMixed, firstReadout == arranged.size());
+            append(WidgetBarPosition::StatusMixed);
 
             const auto rank = [&](const auto& item) {
                 return std::find(metricOrder.begin(), metricOrder.end(), item.key);
@@ -635,34 +626,79 @@ void AppendStatusBarWidgetItems(std::vector<StatusBarItem>& items,
 }
 
 std::optional<BarWidgetDropTarget> ResolveStatusBarWidgetDropTarget(std::span<const StatusBarItem> items,
-    POINT point, bool allowStatusMixed)
+    POINT point, const StatusBarContentLayout& layout, bool allowStatus, bool allowDock, bool allowStatusMixed)
 {
-    const auto hit = std::find_if(items.begin(), items.end(), [&](const auto& item) {
-        if (!PtInRect(&item.bounds, point)) return false;
-        if (!item.widget) return allowStatusMixed && IsStatusBarMetric(item.action);
-        return allowStatusMixed || item.widget->position != WidgetBarPosition::StatusMixed;
-    });
-    if (hit == items.end()) return std::nullopt;
-    const auto position = hit->widget ? hit->widget->position : WidgetBarPosition::StatusMixed;
-    const bool mixed = position == WidgetBarPosition::StatusMixed;
-    auto index = static_cast<std::size_t>(std::count_if(items.begin(), hit, [&](const auto& item) {
-        if (mixed) return IsStatusBarMetricOrderItem(item);
-        return item.widget && item.widget->position == position && !item.widget->id.empty();
-    }));
-    const auto bounds = IsRectEmpty(&hit->contentBounds) ? hit->bounds : hit->contentBounds;
-    const LONG middle = bounds.left + (bounds.right - bounds.left) / 2;
-    const bool hasNeighbor = !hit->widget || !hit->widget->id.empty();
-    const bool afterNeighbor = hasNeighbor && point.x >= middle;
-    LONG marker = middle;
-    if (hasNeighbor)
+    using Position = WidgetBarPosition;
+    struct Lane
     {
-        marker = afterNeighbor ? bounds.right : bounds.left;
-        if (afterNeighbor) ++index;
+        Position position;
+        bool enabled;
+        LONG boundary;
+        std::size_t count = 0;
+        bool hasVisibleItem = false;
+    };
+    LONG firstMetric = layout.left.viewport.right;
+    LONG firstDock = firstMetric;
+    for (const auto& item : items)
+    {
+        if (IsRectEmpty(&item.bounds)) continue;
+        if (item.widget && item.widget->position == Position::DockLeading)
+            firstDock = std::min(firstDock, item.bounds.left);
+        else if (IsStatusBarMetricOrderItem(item))
+            firstMetric = std::min(firstMetric, item.bounds.left);
     }
-    marker = std::clamp(marker, hit->bounds.left, std::max(hit->bounds.left, hit->bounds.right - 2));
-    return BarWidgetDropTarget{position, index,
-        {marker, hit->bounds.top, std::min(marker + 2, hit->bounds.right), hit->bounds.bottom},
-        hit->widget ? hit->widget->id : std::wstring{}, afterNeighbor, mixed && hasNeighbor ? hit->key : std::string{}};
+    std::array lanes{
+        Lane{Position::StatusLeading, allowStatus, std::min(firstMetric, firstDock)},
+        Lane{Position::StatusMixed, allowStatusMixed, firstDock},
+        Lane{Position::DockLeading, allowDock, layout.left.viewport.right},
+        Lane{Position::StatusTrailing, allowStatus, layout.statusRight.viewport.left},
+        Lane{Position::DockTrailing, allowDock, layout.dockRight.viewport.left}};
+
+    std::optional<BarWidgetDropTarget> target;
+    LONG nearest = 0;
+    const auto setTarget = [&](LONG distance, BarWidgetDropTarget next) {
+        nearest = distance;
+        target = std::move(next);
+    };
+
+    // Keep real neighbors to preserve stored order even when other cells are clipped.
+    for (const auto& item : items)
+    {
+        const auto position = item.widget ? item.widget->position :
+            IsStatusBarMetric(item.action) ? Position::StatusMixed : Position::Desktop;
+        auto lane = std::find_if(lanes.begin(), lanes.end(),
+            [position](const auto& candidate) { return candidate.position == position && candidate.enabled; });
+        if (lane == lanes.end()) continue;
+        const auto index = lane->count++;
+        if (IsRectEmpty(&item.bounds)) continue;
+
+        lane->hasVisibleItem = true;
+        const LONG distance = std::max({0L, item.bounds.left - point.x, point.x - item.bounds.right + 1L});
+        if (target && nearest <= distance) continue;
+
+        const auto& bounds = IsRectEmpty(&item.contentBounds) ? item.bounds : item.contentBounds;
+        const bool after = point.x >= bounds.left + (bounds.right - bounds.left) / 2;
+        const LONG edge = std::clamp(after ? bounds.right : bounds.left, item.bounds.left, item.bounds.right);
+        setTarget(distance, {position, index + (after ? 1 : 0), {edge, 0, edge, 0},
+            item.widget ? item.widget->id : std::wstring{}, after,
+            position == Position::StatusMixed ? item.key : std::string{}});
+    }
+
+    for (const auto& lane : lanes)
+    {
+        if (!lane.enabled || lane.hasVisibleItem) continue;
+        const LONG distance = std::abs(point.x - lane.boundary);
+        // Empty adjacent lanes can share a boundary. Choose based on which
+        // side the pointer approaches so each placement remains reachable.
+        const bool approachFromDock = lane.position == Position::DockLeading ? point.x >= lane.boundary :
+            lane.position == Position::DockTrailing && point.x < lane.boundary;
+        const bool sharedEmptyBoundary = target && target->neighbor.empty() && target->mixedNeighbor.empty() &&
+            target->marker.left == lane.boundary;
+        if (target && (nearest < distance || (nearest == distance && !(sharedEmptyBoundary && approachFromDock))))
+            continue;
+        setTarget(distance, {lane.position, lane.count, {lane.boundary, 0, lane.boundary, 0}});
+    }
+    return target;
 }
 
 HRESULT ApplyStatusBarReadoutDigitSpacing(IDWriteTextLayout* layout, std::wstring_view reading, float digitAdvance)
@@ -1623,9 +1659,17 @@ RECT StatusBarTrayScrollDamage(const std::vector<StatusBarItem>& items,
 }
 
 void DrawStatusBarDropIndicator(ID2D1DeviceContext* context, const std::optional<RECT>& indicator,
-    const PersonalizationSettings& appearance, const StatusBarPalette& palette, UINT dpi)
+    const PersonalizationSettings& appearance, const StatusBarPalette& palette, UINT dpi,
+    StatusBarDropIndicatorStyle indicatorStyle)
 {
     if (!context || !indicator) return;
+    if (indicatorStyle != StatusBarDropIndicatorStyle::Tray)
+    {
+        DrawBarWidgetPlacementFrame(context, *indicator, dpi,
+            palette.highContrast ? palette.highlight : kBarWidgetPlacementStroke,
+            indicatorStyle == StatusBarDropIndicatorStyle::Widget);
+        return;
+    }
     ComPtr<ID2D1SolidColorBrush> brush;
     if (SUCCEEDED(context->CreateSolidColorBrush(palette.highContrast ? palette.highlight :
         D2D1::ColorF(appearance.contentTheme == 1 ? 0x202020 : 0xf4f4f4), &brush)))
@@ -1643,7 +1687,8 @@ HRESULT DrawStatusBarContentRegion(ID2D1DeviceContext* context, POINT offset, ID
     const PersonalizationSettings& appearance, const StatusBarPalette& palette,
     std::optional<std::size_t> hovered, bool keyboardFocusVisible, std::size_t focused,
     bool mergedDock, StatusBarContentLayout& contentLayout, const std::optional<RECT>& indicator, UINT dpi,
-    StatusBarDrawResources* resources, bool* frameReusable, bool keepPreparedText)
+    StatusBarDrawResources* resources, bool* frameReusable, bool keepPreparedText,
+    StatusBarDropIndicatorStyle indicatorStyle)
 {
     context->SetDpi(96, 96);
     context->SetTransform(D2D1::Matrix3x2F::Translation(
@@ -1655,7 +1700,7 @@ HRESULT DrawStatusBarContentRegion(ID2D1DeviceContext* context, POINT offset, ID
     context->Clear(D2D1::ColorF(0, 0.f));
     const auto result = DrawStatusBarContent(context, text, items, width, height, scale,
         appearance, palette, hovered, keyboardFocusVisible, focused, mergedDock, false, &contentLayout, true, &region, resources, keepPreparedText, frameReusable);
-    DrawStatusBarDropIndicator(context, indicator, appearance, palette, dpi);
+    DrawStatusBarDropIndicator(context, indicator, appearance, palette, dpi, indicatorStyle);
     context->PopAxisAlignedClip();
     return result;
 }

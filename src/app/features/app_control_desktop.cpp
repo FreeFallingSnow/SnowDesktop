@@ -492,6 +492,7 @@ snowdesktop::control::Value DesktopApp::HandleControlDesktopEdits(
         if (assignedChildren.contains(index))
             throw Error("duplicate_widget", "Component cannot be positioned and assigned to a group: " + id);
         if (original.type == DesktopWidgetType::Guide || original.gridCell.pageId == kDockPageId ||
+            original.barPlacement.ReplacesDesktop() ||
             (IsGroupedWidget(original) && (parent == originalParents.end() ||
                 !desktopGroupParticipant(widgets_[parent->second]) || !desktopGroupParticipant(original))))
             throw Error("invalid_target", "Component does not have a movable desktop placement: " + id);

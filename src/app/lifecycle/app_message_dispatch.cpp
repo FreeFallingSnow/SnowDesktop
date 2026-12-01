@@ -480,8 +480,9 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         const bool touchWidgetMove = snowdesktop::touch_input::routingTouch &&
             middleButtonWidgetMove_ && (wp & MK_MBUTTON);
+        const bool barPointerActive = barWidgetPointer_.window == hwnd;
         if (!snowdesktop::touch_input::CanHover() && !snowdesktop::private_pointer::Active() &&
-            !(wp & (MK_LBUTTON | MK_RBUTTON)) && !touchWidgetMove) return 0;
+            !(wp & (MK_LBUTTON | MK_RBUTTON)) && !touchWidgetMove && !barPointerActive) return 0;
         // The guide owns its captured gesture, including moves outside its
         // bounds. Handle it before passive-hover filtering can discard them.
         if (HandleUsageGuidePointerMove(pt)) return 0;
@@ -518,10 +519,11 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     middleButtonWidgetMove_,
                     primaryButtonDown,
                     middleButtonDown);
-        const bool sampleLivePointer =
+        const bool sampleLivePointer = barPointerActive ||
             snowdesktop::drag_input_rules::ShouldSampleLivePointer(
                 latencySensitivePointerActive, gestureButtonDown);
         const bool widgetInteractionActive =
+            barPointerActive ||
             middleButtonWidgetMove_ ||
             widgetActionActive ||
             detailColumnResizeActive_ ||
@@ -694,6 +696,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     return 0;
             }
         }
+        RouteBarWidgetPointer(hwnd_, WM_MOUSELEAVE, 0, {}, {}, {});
         OnMouseLeave();
         UpdateLargeIconHover();
         return 0;

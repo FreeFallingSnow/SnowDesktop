@@ -633,11 +633,13 @@
 ---@field placeholderWhenWhitespace? boolean Show the placeholder for unfocused whitespace-only values.
 ---@field maxBytes? integer UTF-8 limit from 1..65536; defaults to 65536.
 
+---@alias SnowMenuSurface 'desktop'|'statusBar'|'dock'|'panel'|'dialog'|'popover'
+
 ---@class SnowMenuRequest
 ---@field id string The region contextMenu binding ID.
 ---@field value? SnowStateValue The region contextMenu binding payload.
 ---@field targetKey string
----@field surface 'desktop'|'panel'|'dialog'|'popover'|'dock'|'statusBar'
+---@field surface SnowMenuSurface
 ---@field source 'pointer'
 ---@field scope 'element'|'component'
 
@@ -647,6 +649,7 @@
 ---@field type? 'separator'
 ---@field enabled? boolean
 ---@field checked? boolean
+---@field visibleOn? SnowMenuSurface[] Display this authored row only on the listed surfaces. Requires widget.menuItemVisibility. Omit for all surfaces.
 ---@field keepOpen? boolean Keep this action's menu open and refresh its rows after dispatch. Requires interaction.contextMenu.keepOpen and a stable menu structure.
 ---@field icon? string Optional host glyph.
 ---@field iconFont? 'fa'|'fluent'|'fluent-regular'

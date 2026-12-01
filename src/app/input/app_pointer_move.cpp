@@ -61,6 +61,7 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
 
     POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
     if (quickNavigation_->open) return;
+    if (RouteDockBarWidgetPointer(hwnd_, WM_MBUTTONDOWN, wp, pt)) return;
     if (auto* dock = GetDockContainerAtPoint(pt))
     {
         if (dockSettings_.minimizeWindowsIntoApplicationIcon || HasActiveContextMenuSession() ||
@@ -174,6 +175,7 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
 
 void DesktopApp::OnMiddleButtonUpAt(WPARAM wp, POINT point)
 {
+    if (barWidgetPointer_.window == hwnd_ && RouteDockBarWidgetPointer(hwnd_, WM_MBUTTONUP, wp, point)) return;
     if (!middleButtonWidgetMove_) return;
     if (dockPressedContainer_ && dockPressedTargetWindow_)
     {
@@ -460,6 +462,15 @@ void DesktopApp::OnMouseMoveAt(
             const bool luaPanelInteractive = !luaWidgetPanelRequest_.widgetId.empty() &&
                 luaWidgetPanelAnimation_.IsInteractive();
             const bool luaPanelOccludesPoint = IsPointOccludedByLuaWidgetPanel(current);
+            const bool popupOccludesPoint = luaPanelOccludesPoint || IsPointOccludedByOpenPopup(current);
+            if (!handlingFloatingPopupInput_ && passivePointerMove)
+            {
+                const HWND source = handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_;
+                if (popupOccludesPoint)
+                    widgetEngine_->UpdateBarInteractionHover(source);
+                else
+                    RouteDockBarWidgetPointer(source, WM_MOUSEMOVE, wp, current);
+            }
             if (luaPanelInteractive && luaPanelOccludesPoint)
             {
                 widgetEngine_->ClearInteractionHover("desktop");
@@ -477,7 +488,7 @@ void DesktopApp::OnMouseMoveAt(
                 else
                     widgetEngine_->ClearInteractionHover(surface);
             }
-            else if (!luaPanelOccludesPoint && !IsPointOccludedByOpenPopup(current))
+            else if (!popupOccludesPoint)
             {
                 if (luaPanelInteractive)
                     widgetEngine_->ClearInteractionHover(luaWidgetPanelRequest_.surface);
@@ -1001,19 +1012,16 @@ void DesktopApp::OnMouseMoveAt(
             widgets_[mouseDownWidgetIndex_].type;
         if (movingType == DesktopWidgetType::LuaScript && IsBarWidgetPlacementDrag())
         {
-            if (!barWidgetDesktopPreview_)
-            {
-                barWidgetDesktopPreview_ = true;
-                RefreshBarWidgetPresentation();
-            }
-            barWidgetDrop_ = IsPointOccludedByOpenPopup(current) ? std::nullopt :
-                FindBarWidgetDropTarget(widgets_[mouseDownWidgetIndex_].id, current);
-            if (statusBar_) statusBar_->SetWidgetDropMarker(barWidgetDrop_ ? barWidgetDrop_->marker : RECT{});
+            barWidgetDesktopPreview_ = true;
+            TrackBarWidgetReveal();
+            if (widgetAction_ != WidgetAction::Move || mouseDownWidgetIndex_ >= widgets_.size()) return;
+            SetBarWidgetDropTarget(IsPointOccludedByOpenPopup(current) ? std::nullopt :
+                FindBarWidgetDropTarget(widgets_[mouseDownWidgetIndex_].id, current));
             if (barWidgetDrop_)
             {
                 widgetDockTarget_ = false;
                 widgetDockTargetContainer_ = nullptr;
-                ShowDragHintWindow(current, _LW("core.drag.move_widget"));
+                ShowBarWidgetDropHint(current);
                 return;
             }
         }

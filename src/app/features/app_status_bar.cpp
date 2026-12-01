@@ -877,8 +877,11 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             case Action::MenuTraffic: return &ItemMonitorVisibility::traffic;
             case Action::MenuDiskIo: return &ItemMonitorVisibility::diskIo;
             case Action::MenuTray: return &ItemMonitorVisibility::tray;
+            case Action::MenuTime: return &ItemMonitorVisibility::clock;
+            case Action::MenuNotifications: return &ItemMonitorVisibility::notifications;
             case Action::MenuNetwork: case Action::MenuAudio: case Action::MenuPower:
-            case Action::MenuControlCenter: return &ItemMonitorVisibility::controlCenter;
+            case Action::MenuControlCenter: case Action::MenuInputMethod:
+                return &ItemMonitorVisibility::controlCenter;
             default: return nullptr;
             }
         }();
@@ -922,9 +925,13 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
         const bool independentPresentation = monitorRole != BarMonitorRole::First;
         const auto& presentationOverride = monitorRole == BarMonitorRole::Last
             ? currentSettings.lastMonitorOverride : currentSettings.otherMonitorOverride;
-        const auto addChoice = [&](HMENU target, UINT command, const wchar_t* label, bool selected, bool disabled = false) {
+        const auto choiceLabel = [](const wchar_t* label, bool selected) {
             std::wstring text = label;
             if (selected) { text += L"\t"; text += _LW("statusBar.menu.current"); }
+            return text;
+        };
+        const auto addChoice = [&](HMENU target, UINT command, const wchar_t* label, bool selected, bool disabled = false) {
+            const auto text = choiceLabel(label, selected);
             AppendMenuW(target, MF_STRING | (disabled ? MF_GRAYED : 0), command, text.c_str());
             const wchar_t* glyph = L"\uF587"; // options_20
             if (command == positionBase) glyph = L"\uF19B"; // arrow_up_20
@@ -974,6 +981,18 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             return snowdesktop::AvailableBarMonitorRoles(settings.monitorScope, settings.monitorVisibility,
                 BuildMonitorRenderOrder().size());
         };
+        const auto updateItemMonitorRows = [&](auto& items, const Settings& settings) {
+            if (!itemMonitorMember) return;
+            const int selection = settings.itemMonitorVisibility.*itemMonitorMember;
+            const int available = availableItemMonitorRoles(settings);
+            snowdesktop::modern_menu::VisitItems(items, [&](auto& item) {
+                if (item.command < itemMonitorBase || item.command - itemMonitorBase >= std::size(kBarMonitorRoleLabels))
+                    return;
+                const int bit = BarMonitorRoleBit(static_cast<BarMonitorRole>(item.command - itemMonitorBase));
+                item.checked = (selection & bit) != 0;
+                item.enabled = snowdesktop::CanChangeBarItemMonitorVisibility(selection, selection ^ bit, available);
+            });
+        };
         const auto addTimePositionChoices = [&](HMENU target) {
             if (currentSettings.foregroundAppName && currentSettings.foregroundAppNameCentered) return;
             if (const auto position = submenu(target, "statusBar.timeNotificationPosition"))
@@ -1006,6 +1025,7 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 addChoice(panel, inputPanelBase + 1, _LW("statusBar.panelSystemInput"), currentSettings.inputMethodSystemPanel);
             }
         };
+        constexpr const char* controlDisplayLabels[]{"app.interact.shown", "statusBar.controlCenterSingleIcon", "app.interact.hidden"};
         const auto addControlChoices = [&](HMENU target) {
             const bool inherited = !presentationOverride.controlCenterSingleIcon.has_value();
             if (canShowMonitorLayout || !inherited)
@@ -1013,10 +1033,9 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 {
                     const int selected = !independentPresentation && !currentSettings.controlCenter
                         ? 2 : barLayout.controlCenterSingleIcon ? 1 : 0;
-                    const char* labels[]{"app.interact.shown", "statusBar.controlCenterSingleIcon", "app.interact.hidden"};
                     if (canShowMonitorLayout)
                         for (UINT index = 0; index < (independentPresentation ? 2u : 3u); ++index)
-                            addChoice(display, controlDisplayBase + index, _LW(labels[index]), static_cast<UINT>(selected) == index);
+                            addChoice(display, controlDisplayBase + index, _LW(controlDisplayLabels[index]), static_cast<UINT>(selected) == index);
                     if (independentPresentation)
                         addChoice(display, controlDisplayFollow, _LW("settings.bar.monitorOverrides.follow"),
                             inherited, inherited);
@@ -1186,6 +1205,12 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 const StatusBarMenuUpdate updateScope;
                 if (statusVisibility.Toggle(choice, items, settingsController_.get()) ||
                     dockVisibility.Toggle(choice, items, settingsController_.get()))
+                {
+                    if (settingsController_)
+                        updateItemMonitorRows(items, settingsController_->Snapshot()->values.general.statusBar);
+                    return true;
+                }
+                if (merged && ApplyDockVisibilityMenuCommand(choice, items, monitor))
                     return true;
                 if (itemMonitorMember && choice >= itemMonitorBase && choice - itemMonitorBase < std::size(kBarMonitorRoleLabels))
                 {
@@ -1202,12 +1227,30 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                         MessageBeep(MB_ICONWARNING);
                         return true;
                     }
+                    updateItemMonitorRows(items, settingsController_->Snapshot()->values.general.statusBar);
+                    return true;
+                }
+                if (!independentPresentation && choice >= controlDisplayBase &&
+                    choice - controlDisplayBase < std::size(controlDisplayLabels))
+                {
+                    if (!settingsController_) return true;
+                    auto settings = settingsController_->Snapshot()->values.general;
+                    settings.statusBar.controlCenter = choice != controlDisplayBase + 2;
+                    settings.statusBar.controlCenterSingleIcon = choice == controlDisplayBase + 1;
+                    settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::Commit);
+                    if (!settingsController_->FlushPending().Succeeded())
+                    {
+                        MessageBeep(MB_ICONWARNING);
+                        return true;
+                    }
+                    const auto applied = settingsController_->Snapshot();
+                    const auto& status = applied->values.general.statusBar;
+                    const UINT selected = !status.controlCenter ? 2u : status.controlCenterSingleIcon ? 1u : 0u;
                     snowdesktop::modern_menu::VisitItems(items, [&](auto& item) {
-                        if (item.command < itemMonitorBase || item.command - itemMonitorBase >= std::size(kBarMonitorRoleLabels))
-                            return;
-                        const int bit = BarMonitorRoleBit(static_cast<BarMonitorRole>(item.command - itemMonitorBase));
-                        item.checked = (selection & bit) != 0;
-                        item.enabled = snowdesktop::CanChangeBarItemMonitorVisibility(selection, selection ^ bit, available);
+                        if (item.command >= controlDisplayBase &&
+                            item.command - controlDisplayBase < std::size(controlDisplayLabels))
+                            item.label = choiceLabel(_LW(controlDisplayLabels[item.command - controlDisplayBase]),
+                                item.command == controlDisplayBase + selected);
                     });
                     return true;
                 }
@@ -1362,11 +1405,6 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 bar.foregroundAppNameCentered = command == appNamePositionBase + 1;
             else if ((command == controlBase || command == controlBase + 1) && snowdesktop::StatusBarSupportsSystemQuickSettings())
                 bar.controlCenterSystemPanel = command == controlBase + 1;
-            else if (command >= controlDisplayBase && command < controlDisplayBase + 3)
-            {
-                bar.controlCenter = command != controlDisplayBase + 2;
-                bar.controlCenterSingleIcon = command == controlDisplayBase + 1;
-            }
             else changed = false;
             if (changed)
             {
@@ -1562,7 +1600,7 @@ void DesktopApp::SyncStatusBar()
             [this](HMONITOR monitor, bool merged, UINT dpi, int height) {
                 return GetStatusBarWidgetItems(monitor, merged, dpi, height);
             },
-            [this] { return IsBarWidgetPlacementDrag(); },
+            [this] { return barWidgetRevealHidden_; },
             [this](HWND window, UINT message, WPARAM keys, POINT point,
                 std::wstring_view hit, RECT bounds) {
                 return RouteBarWidgetPointer(window, message, keys, point, hit, bounds);

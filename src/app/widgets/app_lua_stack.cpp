@@ -180,20 +180,20 @@ bool DesktopApp::StepLuaWidgetStack(const std::wstring& stackId, int step)
     return true;
 }
 
-bool DesktopApp::ReleaseLuaStackMember(const std::wstring& stackId)
+bool DesktopApp::ReleaseLuaStackMember(const std::wstring& stackId, std::wstring_view expectedMemberId)
 {
     const size_t index = FindWidgetIndexById(stackId);
     if (index >= widgets_.size() || widgets_[index].type != DesktopWidgetType::LuaStack) return false;
     snowdesktop::lua_stack::MemberDrag release;
     if (!release.Begin(widgets_, index)) return false;
-    auto* child = ResolveLuaWidgetContent(&widgets_[index]);
-    if (!child) return false;
-    const std::wstring childId = child->id;
+    const size_t member = release.MemberIndex(widgets_);
+    if (member >= widgets_.size() || widgets_[member].id != expectedMemberId) return false;
     const GridSpan span = widgets_[index].gridSpan;
     const GridCell preferred = widgets_[index].gridCell;
     std::unordered_set<std::wstring> occupied;
     for (const auto& widget : widgets_)
-        if (!IsGroupedWidget(widget)) MarkGridArea(occupied, widget.gridCell, widget.gridSpan);
+        if (!IsGroupedWidget(widget) && !widget.barPlacement.ReplacesDesktop())
+            MarkGridArea(occupied, widget.gridCell, widget.gridSpan);
     for (const auto& item : items_)
         if (!item.name.empty() && !IsItemInAnyWidget(item)) MarkGridArea(occupied, item.gridCell, item.gridSpan);
     GridCell landing;
@@ -201,11 +201,16 @@ bool DesktopApp::ReleaseLuaStackMember(const std::wstring& stackId)
     if (!TryFindFreeCell(span, occupied, landing, preferred.pageId, start) &&
         !TryFindFreeCell(span, occupied, landing, L"", 0) &&
         !FindDockReturnCell(occupied, preferred.pageId, start, span, landing)) return false;
-    const size_t owner = FindWidgetIndexById(stackId);
-    const size_t member = FindWidgetIndexById(childId);
-    if (owner >= widgets_.size() || member >= widgets_.size() || release.MemberIndex(widgets_) != member) return false;
     HideLuaStackIndicator();
-    if (!release.Detach(widgets_, landing)) return false;
+    auto proposed = widgets_;
+    if (!release.Detach(proposed, std::move(landing))) return false;
+    // Layout reads retained containers before rebuilding them. Keep their
+    // model storage alive even if this release dissolves the stack wrapper.
+    widgets_.swap(proposed);
+    mouseDownWidgetIndex_ = static_cast<size_t>(-1);
+    keyboardNavInsideWidget_ = false;
+    keyboardNavWidgetIndex_ = static_cast<size_t>(-1);
+    ApplyPageMapping();
     LayoutItems();
     RequestLayoutSave();
     InvalidateRect(hwnd_, nullptr, FALSE);
@@ -236,6 +241,7 @@ bool DesktopApp::CommitLuaStackMemberDrag(GridCell targetCell)
     const auto order = BuildMonitorRenderOrder();
     snowdesktop::widget_displacement::Services services;
     services.grouped = [&](const DesktopWidget& widget) {
+        if (widget.barPlacement.ReplacesDesktop()) return true;
         return widget.type == DesktopWidgetType::LuaScript
             ? snowdesktop::lua_stack::Owner(proposed, widget.id) < proposed.size()
             : IsGroupedWidget(widget);

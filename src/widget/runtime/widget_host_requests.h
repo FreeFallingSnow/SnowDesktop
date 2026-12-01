@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -49,6 +50,14 @@ struct LuaInlineTextEditRequest
     float fontSize = 15.0f;  ///< 编辑框字号（像素，默认 15）
 };
 
+enum class DockPosition;
+
+struct LuaWidgetBarPopupAnchor
+{
+    RECT bounds{}; // Desktop client pixels.
+    DockPosition edge{};
+};
+
 struct LuaWidgetPanelRequest
 {
     std::wstring widgetId;
@@ -70,6 +79,7 @@ struct LuaWidgetPanelRequest
     bool statusBarPanel = false;
     HMONITOR statusBarMonitor = nullptr;
     UINT statusBarDpi = 0;
+    std::optional<DockPosition> barPopupEdge;
 };
 
 struct LogicalSlotPickerRequest

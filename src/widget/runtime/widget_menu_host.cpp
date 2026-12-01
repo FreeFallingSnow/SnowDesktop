@@ -15,6 +15,7 @@
 #include "widget/view/widget_interaction_lua_value.h"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 using snowdesktop::widget_runtime::TestResourceHandle;
@@ -58,6 +59,49 @@ static bool PushProtectedMenuField(lua_State* state, int tableIndex,
                 return lua_error(inner);
             return 1;
         }, &arguments, 1, error, tableIndex);
+}
+
+static bool ReadMenuItemVisibility(lua_State* state, std::string_view surface,
+    bool& visible, std::string& error)
+{
+    if (lua_isnil(state, -1)) return true;
+    constexpr std::array<std::string_view, 6> surfaces{
+        "desktop", "statusBar", "dock", "panel", "dialog", "popover"};
+    const auto invalid = [&] {
+        error = "Widget menu visibleOn must be a dense array of unique surface names";
+        return false;
+    };
+    if (!lua_istable(state, -1)) return invalid();
+    const int table = lua_absindex(state, -1);
+    const auto length = lua_rawlen(state, table);
+    if (length > surfaces.size()) return invalid();
+
+    snowdesktop::lua_runtime::StackGuard stackGuard(state);
+    std::size_t count = 0;
+    unsigned seen = 0;
+    visible = false;
+    lua_pushnil(state);
+    while (lua_next(state, table))
+    {
+        if (!lua_isinteger(state, -2) || lua_type(state, -1) != LUA_TSTRING)
+            return invalid();
+        const auto index = lua_tointeger(state, -2);
+        if (index < 1 || index > static_cast<lua_Integer>(length))
+            return invalid();
+        std::size_t nameLength = 0;
+        const char* name = lua_tolstring(state, -1, &nameLength);
+        const std::string_view value{name, nameLength};
+        const auto found = std::find(surfaces.begin(), surfaces.end(), value);
+        if (found == surfaces.end()) return invalid();
+        const unsigned bit = 1u << static_cast<unsigned>(found - surfaces.begin());
+        if (seen & bit) return invalid();
+        seen |= bit;
+        visible = visible || value == surface;
+        ++count;
+        lua_pop(state, 1);
+    }
+    if (count != length) return invalid();
+    return true;
 }
 
 std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
@@ -199,6 +243,12 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
                 }
                 ++descriptorCount;
 
+                bool visible = true;
+                if (!pushField(-1, "visibleOn") ||
+                    !ReadMenuItemVisibility(state, normalizedSurface, visible, menuError))
+                    return false;
+                lua_pop(state, 1);
+
                 LuaWidgetMenuItem item;
                 if (!pushField(-1, "type")) return false;
                 item.separator = lua_isstring(state, -1) &&
@@ -206,7 +256,8 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
                 lua_pop(state, 1);
                 if (item.separator)
                 {
-                    output.push_back(std::move(item));
+                    if (visible && !output.empty() && !output.back().separator)
+                        output.push_back(std::move(item));
                     lua_pop(state, 1);
                     continue;
                 }
@@ -324,9 +375,11 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
                     item.runtimeToken = w.runtimeToken;
                     item.barMonitor = barMonitor;
                 }
-                output.push_back(std::move(item));
+                if (visible && (!hasChildren || !item.children.empty()))
+                    output.push_back(std::move(item));
                 lua_pop(state, 1);
             }
+            if (!output.empty() && output.back().separator) output.pop_back();
             return true;
         };
         if (!parseMenuItems(-1, 0, result))
@@ -340,7 +393,7 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
 }
 
 bool WidgetEngine::InvokeMenu(const std::wstring& widgetId,
-    const LuaWidgetMenuItem& menuItem)
+    const LuaWidgetMenuItem& menuItem, const LuaWidgetBarPopupAnchor* popupAnchor)
 {
     const int index = FindWidget(widgetId);
     if (index < 0) return false;
@@ -376,7 +429,7 @@ bool WidgetEngine::InvokeMenu(const std::wstring& widgetId,
     WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
     const WidgetBarSurfaceContext bar = barFrame
         ? WidgetBarSurfaceContext{menuItem.barMonitor, barFrame->dpi, barFrame->vertical,
-            &barFrame->regions, barFrame->contentTheme}
+            &barFrame->regions, barFrame->contentTheme, popupAnchor}
         : WidgetBarSurfaceContext{};
     WidgetSurfaceScope surfaceScope(d2dState_, menuItem.surface.c_str(), false, {},
         barFrame ? &bar : nullptr);

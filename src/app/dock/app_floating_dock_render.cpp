@@ -501,7 +501,7 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     case WM_MOUSEMOVE:
     {
         if (!snowdesktop::touch_input::CanHover() && !snowdesktop::private_pointer::Active() &&
-            !(wp & (MK_LBUTTON | MK_RBUTTON))) return 0;
+            !(wp & (MK_LBUTTON | MK_RBUTTON)) && barWidgetPointer_.window != hwnd) return 0;
         snowdesktop::performance::Scope pointerScope("dock.input", "mouse.move");
         POINT livePointer{};
         const bool cursorKnown = snowdesktop::private_pointer::CursorPosition(&livePointer) != FALSE;
@@ -612,6 +612,7 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
         }
         if (rightButtonDownDockHost_ == &host)
             rightButtonDownDockHost_ = nullptr;
+        RouteBarWidgetPointer(hwnd, WM_MOUSELEAVE, 0, {}, {}, {});
         OnMouseLeave();
         return 0;
     }
@@ -705,10 +706,12 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     case WM_MBUTTONDOWN:
     case WM_MBUTTONDBLCLK:
         SelectPersistentDockHost(&host);
+        if (RouteDockBarWidgetPointer(hwnd, WM_MBUTTONDOWN, wp, desktopPoint())) return 0;
         OnMiddleButtonDown(wp, desktopLParam());
         return 0;
     case WM_MBUTTONUP:
         SelectPersistentDockHost(&host);
+        if (RouteDockBarWidgetPointer(hwnd, msg, wp, desktopPoint())) return 0;
         OnMiddleButtonUpAt(wp, desktopPoint());
         return 0;
     case WM_RBUTTONDOWN:

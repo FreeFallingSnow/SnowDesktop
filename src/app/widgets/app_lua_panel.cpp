@@ -141,6 +141,9 @@ void DesktopApp::OpenLuaWidgetPanel(
     luaWidgetPanelRect_ = GetLuaWidgetPanelRect();
     luaWidgetPanelMouseDown_ = false;
     luaWidgetPanelAnimation_.ResetHidden();
+    luaWidgetPanelAnimation_.Configure(!request.barPopupEdge &&
+        generalSettings_.popupAnimationEffect == snowdesktop::animation::Fade,
+        snowdesktop::animation::RuntimeDurationScale(), true);
     const bool animate = snowdesktop::animation::RuntimePopupEffect() != 0;
     if (animate)
     {

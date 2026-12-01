@@ -478,21 +478,26 @@ void DesktopApp::DrawDynamicOverlays(
     const bool pairActive = (widgetAction_ == WidgetAction::Move || dragSession_.IsActive()) &&
         widgetPairAction_ != snowdesktop::widget_pair_drop::Action::None &&
         widgetPairTargetIndex_ < widgets_.size();
+    const auto barSource = barWidgetDesktopDropCell_ ? FindWidgetIndexById(barWidgetPointer_.id) : widgets_.size();
+    const DesktopWidget* barFrameOwner = barSource < widgets_.size() ? &widgets_[barSource] : nullptr;
+    if (barFrameOwner && barFrameOwner->barPlacement.shortcut)
+        barFrameOwner = &ResolveLuaWidgetFrameOwner(*barFrameOwner);
+    const bool barDesktopDrop = barFrameOwner != nullptr;
     // Widget drag/resize preview
     if (!renderingFloatingPopup_ &&
-        (pairActive || ((widgetAction_ == WidgetAction::Move ||
+        (barDesktopDrop || pairActive || ((widgetAction_ == WidgetAction::Move ||
          widgetAction_ == WidgetAction::Resize) &&
         mouseDownWidgetIndex_ < widgets_.size())))
     {
         const size_t highlightedTarget = pairActive
             ? widgetPairTargetIndex_ : widgetCollectionGroupTargetIndex_;
-        if (pairActive || (widgetAction_ == WidgetAction::Move &&
+        if (!barDesktopDrop && (pairActive || (widgetAction_ == WidgetAction::Move &&
             widgetCollectionGroupTargetIndex_ <
                 widgets_.size() &&
             (widgets_[widgetCollectionGroupTargetIndex_].type ==
                  DesktopWidgetType::CollectionGroup ||
              widgets_[widgetCollectionGroupTargetIndex_].type ==
-                 DesktopWidgetType::FileGroup)))
+                 DesktopWidgetType::FileGroup))))
         {
             RECT target =
                 widgets_[highlightedTarget].bounds;
@@ -529,7 +534,7 @@ void DesktopApp::DrawDynamicOverlays(
                 static_cast<float>(
                     ScaleWidgetCu(2.5f, cellScale)));
         }
-        else if (widgetDockTarget_)
+        else if (!barDesktopDrop && widgetDockTarget_)
         {
             if (widgetDockTargetContainer_ &&
                 dockPreviewBelongsToCurrentSurface(widgetDockTargetContainer_))
@@ -538,18 +543,19 @@ void DesktopApp::DrawDynamicOverlays(
         }
         else if (!renderingFloatingDock_)
         {
-            const GridCell& cell = widgetPreviewCell_;
-            const GridSpan span = widgetPreviewSpan_;
+            const GridCell& cell = barDesktopDrop ? *barWidgetDesktopDropCell_ : widgetPreviewCell_;
+            const GridSpan span = barFrameOwner ? barFrameOwner->gridSpan : widgetPreviewSpan_;
             const RECT previewBounds = GetGridRect(gridPages_, cell, span);
 
             bool widgetConflict = false;
             for (size_t i = 0; i < widgets_.size(); ++i)
             {
-                if (i == mouseDownWidgetIndex_ && !luaStackMemberDrag_.Armed()) continue;
+                if (i == barSource || (i == mouseDownWidgetIndex_ && !luaStackMemberDrag_.Armed())) continue;
                 const auto& ow = widgets_[i];
+                if (&ow == barFrameOwner) continue;
                 if (!snowdesktop::collection_group_rules::
                         ShouldOccupyDesktopGrid(
-                            IsGroupedWidget(ow)))
+                            IsGroupedWidget(ow)) || ow.barPlacement.ReplacesDesktop())
                     continue;
                 if (ow.gridCell.pageId != cell.pageId) continue;
                 if (cell.column + span.columns <= ow.gridCell.column) continue;
@@ -563,8 +569,9 @@ void DesktopApp::DrawDynamicOverlays(
             const bool ok = !widgetConflict && !cell.pageId.empty();
             const size_t sourceIndex = luaStackMemberDrag_.Armed()
                 ? luaStackMemberDrag_.MemberIndex(widgets_) : mouseDownWidgetIndex_;
-            const auto* content = sourceIndex < widgets_.size()
-                ? ResolveLuaWidgetContent(&widgets_[sourceIndex]) : nullptr;
+            const auto* previewSource = barFrameOwner ? barFrameOwner :
+                sourceIndex < widgets_.size() ? &widgets_[sourceIndex] : nullptr;
+            const auto* content = ResolveLuaWidgetContent(previewSource);
             snowdesktop::widget_runtime::WidgetOutlineGeometry outline;
             RECT envelope = previewBounds;
             if (widgetEngine_ && content && !IsRectEmpty(&previewBounds))

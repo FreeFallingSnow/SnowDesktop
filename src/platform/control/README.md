@@ -543,13 +543,13 @@ is independent of the Lua component `apiVersion`.
 | `app.getState` | `{}` | Host PID, locale, desktop visibility, popup/navigation state and animation flags |
 | `desktop.getLayout` | `{}` | Desktop grid page geometry, widget instances and `layoutRevision` |
 | `desktop.inspect` | `{}` | Editable layout revision, current desktop items and collection membership, and creatable component types |
-| `desktop.previewEdits` | `{ifLayoutRevision,addWidgets?,moveWidgets?,setCollections?,moveIcons?}` | Validate all requested changes and return placements and collection capacity |
+| `desktop.previewEdits` | `{ifLayoutRevision,addWidgets?,moveWidgets?,setCollections?,moveIcons?}` | Validate all requested changes and return placements and collection capacity. `moveWidgets` requires a desktop placement, which includes widgets with a retained status bar shortcut. |
 | `desktop.applyEdits` | Same as `desktop.previewEdits` | Revalidate and apply the plan on the desktop thread, then queue layout persistence |
 | `widgets.list` | `{}` | Same layout snapshot, including widget IDs and placement |
 | `widgets.get` | `{id}` | One widget and the current layout revision |
 | `widgets.agentActions` | `{id}` | English descriptions and argument types of actions declared by the loaded Lua instance |
 | `widgets.invokeAgentAction` | `{id,action,arguments?}` | Validate the named action and arguments, then deliver an untrusted `agent.action` event to that instance |
-| `widgets.place` | `{id,pageId,column,row,columns,rows,ifLayoutRevision}` | Move/resize using the existing placement and displacement rules |
+| `widgets.place` | `{id,pageId,column,row,columns,rows,ifLayoutRevision}` | Move or resize a desktop component using the existing displacement rules. Bar-only components have no desktop placement. |
 | `widgets.open` | `{id}` | Request a standalone native storage widget's popup |
 | `widgets.close` | `{}` | Request closing the current storage popup |
 | `navigation.open` | `{}` | Open Quick Navigation |

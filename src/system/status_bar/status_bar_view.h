@@ -82,9 +82,10 @@ struct StatusBarPalette
 std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings&, const StatusBarSnapshot&,
     std::span<const std::string> previewMetricOrder = {}, const StatusBarMonitorLayout* monitorLayout = nullptr);
 void AppendStatusBarWidgetItems(std::vector<StatusBarItem>&, std::vector<StatusBarWidgetItem>,
-    bool merged, bool showDropZones, std::span<const std::string> metricOrder = {});
+    bool merged, std::span<const std::string> metricOrder = {});
 std::optional<BarWidgetDropTarget> ResolveStatusBarWidgetDropTarget(
-    std::span<const StatusBarItem>, POINT, bool allowStatusMixed = false);
+    std::span<const StatusBarItem>, POINT, const StatusBarContentLayout&,
+    bool allowStatus, bool allowDock, bool allowStatusMixed);
 bool SameStatusBarContent(const std::vector<StatusBarItem>&, const std::vector<StatusBarItem>&,
     UINT height = 0, float scale = 1.f);
 bool SameStatusBarPalette(const StatusBarPalette&, const StatusBarPalette&);
@@ -179,13 +180,19 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory*, IDWriteTextFormat*, float reado
 bool UpdateStatusBarTrayScrollLayout(std::vector<StatusBarItem>&, LONG previousOffset, const StatusBarTrayScroll&, bool frameReusable);
 RECT StatusBarTrayScrollDamage(const std::vector<StatusBarItem>&, std::optional<std::size_t> previousHover,
     RECT viewport, const std::optional<RECT>& before, const std::optional<RECT>& after, UINT width, UINT height);
+enum class StatusBarDropIndicatorStyle
+{
+    Tray,
+    Widget,
+    Metric,
+};
 void DrawStatusBarDropIndicator(ID2D1DeviceContext*, const std::optional<RECT>&,
-    const PersonalizationSettings&, const StatusBarPalette&, UINT dpi);
+    const PersonalizationSettings&, const StatusBarPalette&, UINT dpi, StatusBarDropIndicatorStyle indicatorStyle = StatusBarDropIndicatorStyle::Tray);
 HRESULT DrawStatusBarContentRegion(ID2D1DeviceContext*, POINT, IDWriteFactory*, std::vector<StatusBarItem>&,
     const RECT&, UINT width, UINT height, float scale, const PersonalizationSettings&, const StatusBarPalette&,
     std::optional<std::size_t> hovered, bool keyboardFocusVisible, std::size_t focused, bool mergedDock,
     StatusBarContentLayout&, const std::optional<RECT>& indicator, UINT dpi, StatusBarDrawResources*,
-    bool* frameReusable, bool keepPreparedText);
+    bool* frameReusable, bool keepPreparedText, StatusBarDropIndicatorStyle indicatorStyle = StatusBarDropIndicatorStyle::Tray);
 HRESULT DrawStatusBarContentUpdate(IDCompositionSurface*, IDWriteFactory*, std::vector<StatusBarItem>&,
     RECT damage, UINT width, UINT height, float scale, const PersonalizationSettings&, const StatusBarPalette&,
     std::optional<std::size_t> hovered, bool keyboardFocusVisible, std::size_t focused, bool mergedDock,

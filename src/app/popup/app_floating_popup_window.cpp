@@ -1193,11 +1193,27 @@ void DesktopApp::ApplyCollectionPopupBackdropAnimationFrame(bool submit)
         const auto visual = luaWidgetPanelAnimation_.GetVisual();
         const bool animatingNatively = luaWidgetPanelAnimationCompositorDriven_ &&
             luaWidgetPanelAnimation_.IsAnimating();
-        const POINT anchor = GetLuaWidgetPanelAnimationAnchor(GetLuaWidgetPanelRect());
-        collectionPopupBackdropCompositor_.SetPopupPanelTransform(
-            reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_),
-            visual.scale, visual.visible ? visual.opacity : 0.0f,
-            anchor, animatingNatively);
+        const RECT panel = GetLuaWidgetPanelRect();
+        const POINT anchor = GetLuaWidgetPanelAnimationAnchor(panel);
+        const auto key = reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_);
+        if (luaWidgetPanelRequest_.barPopupEdge)
+        {
+            const POINT offset = GetLuaWidgetPanelSlideOffset(panel);
+            const RECT projected = GetLuaWidgetPanelVisualRect();
+            const bool translatedVisible = visual.visible && !IsRectEmpty(&projected);
+            if (translatedVisible)
+            {
+                D2D1_MATRIX_4X4_F transform = D2D1::Matrix4x4F();
+                transform._41 = static_cast<float>(offset.x);
+                transform._42 = static_cast<float>(offset.y);
+                (void)collectionPopupBackdropCompositor_.SetPanelTransform(key, transform, projected);
+            }
+            collectionPopupBackdropCompositor_.SetPopupPanelTransform(
+                key, 1.0f, translatedVisible ? 1.0f : 0.0f, anchor, false);
+        }
+        else
+            collectionPopupBackdropCompositor_.SetPopupPanelTransform(
+                key, visual.scale, visual.visible ? visual.opacity : 0.0f, anchor, animatingNatively);
         visible = visible || animatingNatively || visual.visible;
     }
     collectionPopupBackdropCompositor_.SetVisible(
@@ -1390,7 +1406,7 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
     if (IsLuaPanelHostedByFloatingWindow())
     {
         nextLuaPanelRegion = nextModalRegion
-            ? nextBounds : GetLuaWidgetPanelRect();
+            ? nextBounds : GetLuaWidgetPanelVisualRect();
     }
     const bool regionChanged =
         !EqualRect(

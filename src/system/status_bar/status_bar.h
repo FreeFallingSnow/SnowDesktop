@@ -76,6 +76,7 @@ public:
         const PersonalizationSettings&, float)>;
     using WidgetItemsProvider = std::function<std::vector<StatusBarWidgetItem>(HMONITOR, bool, UINT, int)>;
     using WidgetPointerHandler = std::function<bool(HWND, UINT, WPARAM, POINT, std::wstring_view, RECT)>;
+    using WidgetDropMeasure = std::function<LONG(WidgetBarPosition, HMONITOR, UINT, int)>;
     StatusBar(std::shared_ptr<widget_runtime::WidgetSystemDataProvider> data,
         Activate activate, Hidden hidden, Error error, DrawBackground drawBackground,
         std::shared_ptr<tray::Service> sharedTray = {});
@@ -154,11 +155,11 @@ public:
     bool PreviewTrayDrop(std::string_view key, POINT screen);
     bool IsTrayDragCapture(HWND capture) const;
     void SetTrayDragFeedback(TrayDragFeedback feedback);
-    void SetWidgetCallbacks(WidgetItemsProvider items, std::function<bool()> dragging, WidgetPointerHandler pointer);
+    void SetWidgetCallbacks(WidgetItemsProvider items, std::function<bool()> revealActive, WidgetPointerHandler pointer);
     void RefreshWidgets();
-    bool IsMetricOrderDragActive() const;
+    bool IsMetricOrderRevealActive() const;
     std::optional<BarWidgetDropTarget> FindWidgetDropTarget(POINT screen,
-        bool allowStatus, bool allowDock, bool allowStatusMixed) const;
+        bool allowStatus, bool allowDock, bool allowStatusMixed, const WidgetDropMeasure& measure = {}) const;
     void SetWidgetDropMarker(RECT screen);
     // Actual panel visibility, not the last click; monitor-local and UI-thread only.
     void SetTrayExpanded(HMONITOR monitor, bool expanded);

@@ -67,21 +67,56 @@ to provide the desktop `render` or `view` for older hosts.
   instance preferences in storage and handle presentation-only measurements
   inside each callback. The host manages bar positions and screen scope.
 
-The built-in Media Controls draws a glyph and current track title in its
-status bar foreground, so it appears among the monitoring items. Its status
-panel has its own layout. On the Dock, a media component can put artwork beside
-two rows of details on a tall horizontal Dock, switch to a single row on a thin
-Dock, and stack its controls on a vertical Dock. Read the orientation first and
-check the usable thickness inside that branch. A measurement callback can
-choose these starting allocations.
+Assign the same `size` and `render` functions to both declarations when they
+share a layout. In both callbacks the host provides the surface, orientation,
+and DPI. A status bar is always horizontal. A Dock entry keeps `surface = "dock"`
+in the combined bar. The measurement context is square, with both sides equal
+to the bar thickness. Return a logical length along the main axis and use the
+allocated pixel bounds when drawing. Use `context.surface` for behavior specific
+to one surface, such as a compact label on a thin status bar.
+
+The built-in Media Controls uses a single pair of callbacks. It shows a glyph
+and track title in a thin status bar. A thicker status bar and a horizontal Dock
+use the same artwork, title, and controls layout, with room for two rows when
+especially tall. A vertical Dock stacks the controls. The status bar panel uses
+its own callback.
+
+This example uses the same functions for both bar declarations. The existing
+desktop definition's model supplies `shortLabel` and `label`, and the status
+panel displays its own detail text.
 
 ```lua
-local function dockSize(context)
+local function barPlan(context, model)
+    local vertical = context.orientation == "vertical"
     local size = context.logicalSize
-    if context.orientation == "vertical" then
-        return math.max(42, size.width * 2)
-    end
-    return size.height >= 48 and 164 or 208
+    local thickness = vertical and size.width or size.height
+    local compact = context.surface == "statusBar" and thickness < 32
+    local label = (compact or vertical) and model.shortLabel or model.label
+    local font = math.min(13, thickness * 0.46) * context.dpi.scaleX
+    return vertical, label, font, draw.measureText(label, font, 0, true)
+end
+
+local function barSize(context, model)
+    local vertical, _, _, text = barPlan(context, model)
+    local contentLength = vertical and text.height or text.width
+    return math.min(180, math.ceil(contentLength / context.dpi.scaleX) + 12)
+end
+
+local function renderBar(context, model)
+    local _, label, font, text = barPlan(context, model)
+    local width = math.max(1, math.min(text.width + 2, layout.width() - 6 * context.dpi.scaleX))
+    draw.text((layout.width() - width) / 2, (layout.height() - text.height) / 2,
+        label, font, context.theme.mode == "light" and 0x202020 or 0xFFFFFF, width, true, true)
+end
+
+local function renderStatusPanel(context, model)
+    draw.text(12, 12, model.label, 18,
+        context.theme.mode == "light" and 0x202020 or 0xFFFFFF, layout.width() - 24)
+end
+
+if widget.hasFeature("widget.bar") then
+    definition.statusBar = { size = barSize, render = renderBar, panel = renderStatusPanel }
+    definition.dock = { size = barSize, render = renderBar }
 end
 ```
 
@@ -91,6 +126,7 @@ Use the matching host and author tool to compare these allocations. The
 
 ```powershell
 & $SnowWidget preview $Widget $StatusPng --surface status-bar --bar-thickness 28
+& $SnowWidget preview $Widget $TallStatusPng --surface status-bar --bar-thickness 56
 & $SnowWidget preview $Widget $PanelPng --surface status-panel
 & $SnowWidget preview $Widget $ShortDockPng --surface dock-horizontal --bar-thickness 36
 & $SnowWidget preview $Widget $TallDockPng --surface dock-horizontal --bar-thickness 56

@@ -52,7 +52,7 @@ struct DockWidgetRegion
 };
 
 inline std::array<int, 2> DockWidgetRegionLengths(std::span<const DockWidgetItem> items,
-    int padding, int gap, int emptyLength, int limit)
+    int padding, int gap, int limit)
 {
     std::array<int, 2> lengths{};
     for (const auto& item : items)
@@ -63,8 +63,6 @@ inline std::array<int, 2> DockWidgetRegionLengths(std::span<const DockWidgetItem
             static_cast<long long>(length) + (length ? gap : padding * 2) + item.length,
             0, limit));
     }
-    for (auto& length : lengths)
-        if (!length) length = std::min(emptyLength, limit);
     return lengths;
 }
 

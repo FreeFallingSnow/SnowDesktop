@@ -248,6 +248,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "widget.panel",
     "widget.popover",
     "widget.bar",
+    "widget.menuItemVisibility",
     "view.actionControls",
     "view.accessibility.metadata",
     "view.checkbox.indeterminate",

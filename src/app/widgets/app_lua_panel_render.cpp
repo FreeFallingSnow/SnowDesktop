@@ -4,6 +4,7 @@
 #include "app/navigation/quick_navigation_theme.h"
 #include "app/popup/popup_opacity_scope.h"
 #include "app/popup/popup_resize_transition.h"
+#include "system/panel/system_panel_placement.h"
 
 // Lua-widget panel layout and rendering.
 
@@ -43,6 +44,24 @@ RECT DesktopApp::GetLuaWidgetPanelLayoutRect() const
 
     const int workWidth = work.right - work.left;
     const int workHeight = work.bottom - work.top;
+    if (luaWidgetPanelRequest_.barPopupEdge && luaWidgetPanelRequest_.hasAnchor)
+    {
+        using namespace snowdesktop;
+        const auto edge = *luaWidgetPanelRequest_.barPopupEdge;
+        const RECT anchor = luaWidgetPanelRequest_.anchorRect;
+        const float scale = static_cast<float>(luaWidgetPanelRequest_.statusBarDpi ?
+            luaWidgetPanelRequest_.statusBarDpi : USER_DEFAULT_SCREEN_DPI) /
+            static_cast<float>(USER_DEFAULT_SCREEN_DPI);
+        const LONG availableDepth = std::max(1L, SystemPanelAvailableDepth(anchor, work, edge) -
+            std::lround(kSystemPanelGap * scale));
+        const bool verticalDock = edge == DockPosition::Left || edge == DockPosition::Right;
+        const LONG maximumWidth = verticalDock ? availableDepth : workWidth;
+        const LONG maximumHeight = verticalDock ? workHeight : availableDepth;
+        return PlaceSystemPanel(anchor, {
+            std::clamp(static_cast<LONG>(luaWidgetPanelRequest_.width), 1L, maximumWidth),
+            std::clamp(static_cast<LONG>(luaWidgetPanelRequest_.height), 1L, maximumHeight)},
+            work, edge, scale, SystemPanelAlignment::IconCenter);
+    }
     const int marginX = std::min(12, (workWidth - 1) / 2);
     const int marginY = std::min(12, (workHeight - 1) / 2);
     const int availableWidth = workWidth - 2 * marginX;
@@ -178,7 +197,7 @@ bool DesktopApp::IsPointOccludedByLuaWidgetPanel(POINT point) const
     if (luaWidgetPanelRequest_.widgetId.empty() || luaWidgetPanelAnimation_.IsHidden())
         return false;
     if (luaWidgetPanelRequest_.modal) return true;
-    const RECT panel = GetLuaWidgetPanelRect();
+    const RECT panel = GetLuaWidgetPanelVisualRect();
     return PtInRect(&panel, point) != FALSE;
 }
 
@@ -194,6 +213,37 @@ POINT DesktopApp::GetLuaWidgetPanelAnimationAnchor(const RECT& panel) const
         return { (panel.left + panel.right) / 2, (panel.top + panel.bottom) / 2 };
     return { std::clamp(luaWidgetPanelAnchorPoint_.x, panel.left, panel.right),
         std::clamp(luaWidgetPanelAnchorPoint_.y, panel.top, panel.bottom) };
+}
+
+POINT DesktopApp::GetLuaWidgetPanelSlideOffset(const RECT& panel) const
+{
+    if (!luaWidgetPanelRequest_.barPopupEdge || !luaWidgetPanelAnimation_.IsAnimating())
+        return {};
+    // The spring unit position drives distance for bar panels and scale for
+    // ordinary panels. Use the same timeline as the native bar panel.
+    const auto animation = luaWidgetPanelAnimation_.GetVisual();
+    const float remaining = 1.0f - std::clamp(animation.scale, 0.0f, 1.0f);
+    const LONG x = std::lround(remaining * static_cast<float>(panel.right - panel.left));
+    const LONG y = std::lround(remaining * static_cast<float>(panel.bottom - panel.top));
+    switch (*luaWidgetPanelRequest_.barPopupEdge)
+    {
+    case DockPosition::Bottom: return {0, y};
+    case DockPosition::Left: return {-x, 0};
+    case DockPosition::Right: return {x, 0};
+    default: return {0, -y};
+    }
+}
+
+RECT DesktopApp::GetLuaWidgetPanelVisualRect() const
+{
+    const RECT panel = GetLuaWidgetPanelRect();
+    const POINT offset = GetLuaWidgetPanelSlideOffset(panel);
+    if (!offset.x && !offset.y) return panel;
+    RECT translated = panel;
+    OffsetRect(&translated, offset.x, offset.y);
+    RECT visible{};
+    IntersectRect(&visible, &panel, &translated);
+    return visible;
 }
 
 RECT DesktopApp::GetLuaWidgetPanelContentRect() const
@@ -271,7 +321,7 @@ void DesktopApp::PrepareLuaWidgetPanelAnimationCache()
             });
     if (!ready)
         luaWidgetPanelAnimationCacheRect_ = {};
-    else
+    else if (!luaWidgetPanelRequest_.barPopupEdge)
     {
         (void)PrepareCompositionAnimationOverlay(
             luaWidgetPanelAnimationOverlay_,
@@ -305,20 +355,27 @@ void DesktopApp::DrawLuaWidgetPanel(
         return;
     D2D1_MATRIX_3X2_F previousTransform{};
     PopupOpacityScope opacity(ctx, applyAnimation, animation.opacity);
-    const bool animationApplied =
-        applyAnimation && animation.progress < 1.0f;
+    const bool animationApplied = applyAnimation && (luaWidgetPanelRequest_.barPopupEdge
+        ? luaWidgetPanelAnimation_.IsAnimating() : animation.progress < 1.0f);
+    const bool animatedSlide = animationApplied && luaWidgetPanelRequest_.barPopupEdge.has_value();
     if (animationApplied)
     {
         ctx->GetTransform(&previousTransform);
-        const POINT anchor = GetLuaWidgetPanelAnimationAnchor(luaWidgetPanelRect_);
-        const auto origin = D2D1::Point2F(
-            static_cast<float>(anchor.x), static_cast<float>(anchor.y));
-        ctx->SetTransform(
-            D2D1::Matrix3x2F::Scale(
-                animation.scale,
-                animation.scale,
-                origin) *
-            previousTransform);
+        if (animatedSlide)
+        {
+            const POINT offset = GetLuaWidgetPanelSlideOffset(luaWidgetPanelRect_);
+            ctx->PushAxisAlignedClip(ToD2DRect(luaWidgetPanelRect_), D2D1_ANTIALIAS_MODE_ALIASED);
+            ctx->SetTransform(D2D1::Matrix3x2F::Translation(
+                static_cast<float>(offset.x), static_cast<float>(offset.y)) * previousTransform);
+        }
+        else
+        {
+            const POINT anchor = GetLuaWidgetPanelAnimationAnchor(luaWidgetPanelRect_);
+            const auto origin = D2D1::Point2F(
+                static_cast<float>(anchor.x), static_cast<float>(anchor.y));
+            ctx->SetTransform(D2D1::Matrix3x2F::Scale(
+                animation.scale, animation.scale, origin) * previousTransform);
+        }
         if (!IsRectEmptyRect(
                 luaWidgetPanelAnimationCacheRect_) &&
             luaWidgetPanelAnimationRenderCache_.DrawAt(
@@ -331,6 +388,7 @@ void DesktopApp::DrawLuaWidgetPanel(
                 D2D1_INTERPOLATION_MODE_LINEAR))
         {
             ctx->SetTransform(previousTransform);
+            if (animatedSlide) ctx->PopAxisAlignedClip();
             return;
         }
     }
@@ -396,6 +454,7 @@ void DesktopApp::DrawLuaWidgetPanel(
     {
         if (animationApplied)
             ctx->SetTransform(previousTransform);
+        if (animatedSlide) ctx->PopAxisAlignedClip();
         return;
     }
     widgetEngine_->EnsureWidgetLoaded(
@@ -415,6 +474,7 @@ void DesktopApp::DrawLuaWidgetPanel(
     ctx->PopAxisAlignedClip();
     if (animationApplied)
         ctx->SetTransform(previousTransform);
+    if (animatedSlide) ctx->PopAxisAlignedClip();
 }
 
 extern inline RECT GetGridRect(const std::vector<GridPage>& pages, const GridCell& cell, GridSpan span);

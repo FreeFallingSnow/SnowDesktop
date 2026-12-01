@@ -1695,9 +1695,9 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         widgetAction_ = WidgetAction::None;
         if (std::exchange(barWidgetDesktopPreview_, false))
         {
-            barWidgetDrop_.reset();
-            if (statusBar_) statusBar_->SetWidgetDropMarker({});
-            RefreshBarWidgetPresentation();
+            const bool revealed = StopBarWidgetRevealTracking();
+            SetBarWidgetDropTarget({});
+            if (revealed) RefreshBarWidgetPresentation();
         }
         rightButtonItemDrag_ = false;
         snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));

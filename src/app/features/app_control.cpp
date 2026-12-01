@@ -378,6 +378,8 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
             throw Error("stale_layout", "Query the current layout before applying this placement");
         const auto index = widgetIndex();
         if (IsGroupedWidget(widgets_[index])) throw Error("invalid_target", "Move the parent group instead");
+        if (widgets_[index].barPlacement.ReplacesDesktop())
+            throw Error("invalid_target", "This component does not have a desktop placement");
         GridCell cell{Utf8ToWide(Text(params, "pageId")), Integer(params, "column", 0, 65535), Integer(params, "row", 0, 65535)};
         GridSpan span{Integer(params, "columns", 1, 65535), Integer(params, "rows", 1, 65535)};
         const auto* page = snowdesktop::widget_displacement::FindPage(gridPages_, cell.pageId);

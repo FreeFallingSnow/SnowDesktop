@@ -967,13 +967,14 @@ bool DesktopApp::CanCancelPointerPressAfterCaptureLoss() const
 void DesktopApp::CancelPointerPressWithoutCaptureRelease()
 {
     const bool cancelBarWidgetDrag = barWidgetPointer_.dragging;
+    const bool revealedBarWidgets = StopBarWidgetRevealTracking();
+    SetBarWidgetDesktopDropCell({});
     barWidgetPointer_ = {};
     if (cancelBarWidgetDrag)
     {
-        barWidgetDrop_.reset();
+        SetBarWidgetDropTarget({});
         HideDragHintWindow();
-        if (statusBar_) statusBar_->SetWidgetDropMarker({});
-        RefreshBarWidgetPresentation();
+        if (revealedBarWidgets) RefreshBarWidgetPresentation();
     }
     desktopCollectionOpenPressHandled_ = false;
     const bool inlinePreviewMarquee = folderPreview_ && folderPreview_->inlineBounds &&
@@ -1038,9 +1039,8 @@ void DesktopApp::CancelPointerPressWithoutCaptureRelease()
     widgetAction_ = WidgetAction::None;
     if (std::exchange(barWidgetDesktopPreview_, false))
     {
-        barWidgetDrop_.reset();
-        if (statusBar_) statusBar_->SetWidgetDropMarker({});
-        RefreshBarWidgetPresentation();
+        SetBarWidgetDropTarget({});
+        if (revealedBarWidgets) RefreshBarWidgetPresentation();
     }
     luaStackMemberDrag_.Reset();
     snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));

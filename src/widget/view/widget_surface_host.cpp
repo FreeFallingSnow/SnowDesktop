@@ -2356,8 +2356,8 @@ bool WidgetEngine::RenderWidgetPanel(
     widget.panelBounds = bounds;
     widget.panelSurface = normalizedSurface;
     widget.panelActive = true;
-    widget.statusBarPanelMonitor = statusBarPanel ? statusBarMonitor : nullptr;
-    widget.statusBarPanelDpi = statusBarPanel ? statusBarDpi : 0;
+    widget.statusBarPanelMonitor = statusBarMonitor;
+    widget.statusBarPanelDpi = statusBarDpi;
     SetWidgetRectContext(d2dState_, bounds);
     ApplyWidgetHostVisibility(widget, true);
     const auto drawPanelView = [this, &normalizedSurface, &contentClip](LuaWidget& current) {

@@ -1442,10 +1442,10 @@ std::optional<WidgetBarPresentation> WidgetEngine::GetBarPresentation(
 }
 
 bool WidgetEngine::OpenStatusBarWidgetPanel(const std::wstring& widgetId,
-    RECT desktopClientAnchor, HMONITOR monitor, UINT dpi)
+    const LuaWidgetBarPopupAnchor& anchor, HMONITOR monitor, UINT dpi)
 {
     if (previewOnly_ || snowdesktop::widget_runtime::IsDryLoad() || !openWidgetPanelCallback_ ||
-        IsRectEmpty(&desktopClientAnchor))
+        IsRectEmpty(&anchor.bounds))
         return false;
     const auto presentation = GetBarPresentation(widgetId);
     if (!presentation || (presentation->statusGlyph.empty() && !presentation->statusContent))
@@ -1455,7 +1455,7 @@ bool WidgetEngine::OpenStatusBarWidgetPanel(const std::wstring& widgetId,
     request.title = presentation->title;
     request.surface = "popover";
     request.anchorKey = "__statusBarWidgetIcon";
-    request.anchorRect = desktopClientAnchor;
+    request.anchorRect = anchor.bounds;
     request.hasAnchor = true;
     request.showHeader = !request.title.empty();
     request.width = presentation->panelWidth;
@@ -1463,24 +1463,25 @@ bool WidgetEngine::OpenStatusBarWidgetPanel(const std::wstring& widgetId,
     request.statusBarPanel = true;
     request.statusBarMonitor = monitor;
     request.statusBarDpi = dpi;
+    request.barPopupEdge = anchor.edge;
     openWidgetPanelCallback_(request);
     return true;
 }
 
 bool WidgetEngine::InvokeWidgetDockAction(const std::wstring& widgetId, HMONITOR monitor,
-    int localX, int localY)
+    int localX, int localY, const LuaWidgetBarPopupAnchor& popupAnchor)
 {
-    return InvokeWidgetBarAction(widgetId, monitor, localX, localY, true);
+    return InvokeWidgetBarAction(widgetId, monitor, localX, localY, true, popupAnchor);
 }
 
 bool WidgetEngine::InvokeWidgetStatusBarAction(const std::wstring& widgetId, HMONITOR monitor,
-    int localX, int localY)
+    int localX, int localY, const LuaWidgetBarPopupAnchor& popupAnchor)
 {
-    return InvokeWidgetBarAction(widgetId, monitor, localX, localY, false);
+    return InvokeWidgetBarAction(widgetId, monitor, localX, localY, false, popupAnchor);
 }
 
 bool WidgetEngine::InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR monitor,
-    int localX, int localY, bool dock)
+    int localX, int localY, bool dock, const LuaWidgetBarPopupAnchor& popupAnchor)
 {
     const int index = FindWidget(widgetId);
     if (index < 0 || !d2dState_) return false;
@@ -1497,7 +1498,7 @@ bool WidgetEngine::InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR 
     const auto action = *hit;
     WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
     const WidgetBarSurfaceContext bar{monitor, frame.dpi, frame.vertical,
-        &frame.regions, frame.contentTheme};
+        &frame.regions, frame.contentTheme, &popupAnchor};
     const char* surface = dock ? "dock" : "statusBar";
     WidgetSurfaceScope surfaceScope(d2dState_, surface, false, {}, &bar);
     SetWidgetRectContext(d2dState_, frame.bounds);
@@ -1549,7 +1550,16 @@ void WidgetEngine::RuntimeOpenWidgetPanel(
     request.width = std::clamp(width, 320, 900);
     request.height = std::clamp(height, 280, 900);
     const int index = FindWidget(widgetId);
-    if (trustedGesture && IsPanelSurface(sourceSurface) && index >= 0)
+    const auto* bar = d2dState_ ? d2dState_->barSurface : nullptr;
+    if (bar && bar->popupAnchor)
+    {
+        request.anchorRect = bar->popupAnchor->bounds;
+        request.hasAnchor = true;
+        request.barPopupEdge = bar->popupAnchor->edge;
+        request.statusBarMonitor = bar->monitor;
+        request.statusBarDpi = bar->dpi;
+    }
+    else if (trustedGesture && IsPanelSurface(sourceSurface) && index >= 0)
     {
         const auto& widget = widgets_[index];
         float x = 0.0f, y = 0.0f;

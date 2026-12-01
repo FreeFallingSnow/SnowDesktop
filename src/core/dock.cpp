@@ -22,9 +22,11 @@
 #include "common/l10n.h"
 #include "layout/item_location.h"
 #include "ui/render/icon_backdrop_clip.h"
+#include "ui/render/bar_widget_placement_frame.h"
 #include "ui/render/scroll_content_clip.h"
 #include "ui/render/smooth_corner_geometry.h"
 #include "ui/render/ui_animation_scheduler.h"
+#include "widget/runtime/widget_engine.h"
 
 #include <algorithm>
 #include <array>
@@ -1489,14 +1491,12 @@ RECT DockContainer::BoundsForRunningUnits(float runningUnits) const
     if (app_ && !merged)
     {
         const auto widgets = GetWidgetItems(thickness, WidgetDpi(), vertical);
-        const bool preview = app_->IsBarWidgetPlacementDrag();
-        if (!widgets.empty() || preview)
+        if (!widgets.empty())
         {
             const int axisLength = vertical ? areaHeight : areaWidth;
             const int gap = WidgetGap();
             const int padding = WidgetPadding();
-            const auto desired = snowdesktop::DockWidgetRegionLengths(widgets, padding, padding,
-                preview ? slotLength : 0, axisLength);
+            const auto desired = snowdesktop::DockWidgetRegionLengths(widgets, padding, padding, axisLength);
             const int minimumMiddle = std::min(desiredLength, std::min(axisLength, slotLength + spacing));
             const int maximumEnd = std::max(0, (axisLength - minimumMiddle) / 2);
             const bool spread = UsesSpreadEdge();
@@ -2550,12 +2550,11 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
     const auto main = GetBounds();
     const int thickness = vertical ? main.right - main.left : main.bottom - main.top;
     auto widgets = GetWidgetItems(thickness, WidgetDpi(), vertical);
-    const bool preview = app_->IsBarWidgetPlacementDrag();
-    if (widgets.empty() && !preview) return regions;
+    if (widgets.empty()) return regions;
 
     const int padding = WidgetPadding();
     const int gap = WidgetGap();
-    const auto extent = DockWidgetRegionLengths(widgets, padding, padding, preview ? ItemPitch() : 0,
+    const auto extent = DockWidgetRegionLengths(widgets, padding, padding,
         std::numeric_limits<int>::max() / 4);
     const int areaStart = DockWidgetAxisStart(area_, vertical);
     const int areaEnd = DockWidgetAxisEnd(area_, vertical);
@@ -2596,33 +2595,55 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
     return regions;
 }
 
-std::optional<snowdesktop::DockWidgetPlacementHit> DockContainer::WidgetDropTarget(POINT point) const
+std::optional<snowdesktop::DockWidgetPlacementHit> DockContainer::WidgetDropTarget(
+    POINT point, const std::wstring& incomingId) const
 {
     using namespace snowdesktop;
+    if (!app_ || IsMergedWithStatusBar()) return {};
     const bool vertical = IsVertical();
+    const int axis = vertical ? point.y : point.x;
     const auto regions = LayoutWidgetRegions();
-    for (std::size_t side = 0; side < regions.size(); ++side)
+    const auto panel = GetVisualPanelBounds(app_->lastMousePoint_);
+    const int panelStart = DockWidgetAxisStart(panel, vertical);
+    const int panelEnd = DockWidgetAxisEnd(panel, vertical);
+    const RECT interactive = GetMainInteractiveBounds();
+    const bool leading = PtInRect(&regions[0].bounds, point) != FALSE;
+    const bool trailing = PtInRect(&regions[1].bounds, point) != FALSE;
+    if (!leading && !trailing && !PtInRect(&interactive, point)) return {};
+
+    const bool useTrailing = trailing || (!leading && axis >= panelStart + (panelEnd - panelStart) / 2);
+    const auto& region = regions[useTrailing ? 1 : 0];
+    const auto position = std::find_if(region.items.begin(), region.items.end(), [&](const auto& item) {
+        const int start = DockWidgetAxisStart(item.bounds, vertical);
+        return axis < start + (DockWidgetAxisEnd(item.bounds, vertical) - start) / 2;
+    });
+    const bool after = position == region.items.end();
+    const bool empty = region.items.empty();
+    RECT viewport = region.viewport;
+    if (empty)
     {
-        const auto& region = regions[side];
-        if (!PtInRect(&region.bounds, point)) continue;
-        const int axis = vertical ? point.y : point.x;
-        const auto position = std::find_if(region.items.begin(), region.items.end(), [&](const auto& item) {
-            const int start = DockWidgetAxisStart(item.bounds, vertical);
-            return axis < start + (DockWidgetAxisEnd(item.bounds, vertical) - start) / 2;
-        });
-        const int minimum = DockWidgetAxisStart(region.viewport, vertical);
-        const int maximum = DockWidgetAxisEnd(region.viewport, vertical);
-        const int boundary = region.items.empty() ? minimum + (maximum - minimum) / 2 :
-            position == region.items.end() ? DockWidgetAxisEnd(region.items.back().bounds, vertical) :
-            DockWidgetAxisStart(position->bounds, vertical);
-        const int mark = std::clamp(boundary, minimum, std::max(minimum, maximum - 2));
-        const bool after = position == region.items.end();
-        const std::wstring neighbor = region.items.empty() ? std::wstring{} :
-            after ? region.items.back().item.id : position->item.id;
-        return DockWidgetPlacementHit{side == 1, static_cast<std::size_t>(position - region.items.begin()),
-            DockWidgetAxisRect(region.viewport, vertical, mark, std::min(mark + 2, maximum)), neighbor, after};
+        viewport = panel;
+        const int crossExtent = vertical ? panel.right - panel.left : panel.bottom - panel.top;
+        const int padding = std::min(WidgetPadding(), std::max(0, (crossExtent - 1) / 2));
+        InflateRect(&viewport, vertical ? -padding : 0, vertical ? 0 : -padding);
     }
-    return std::nullopt;
+    if (IsRectEmpty(&viewport)) return {};
+
+    const int thickness = vertical ? viewport.right - viewport.left : viewport.bottom - viewport.top;
+    const int measured = app_->widgetEngine_ && !incomingId.empty()
+        ? app_->widgetEngine_->MeasureWidgetDock(incomingId, GetMonitor(), WidgetDpi(), thickness, vertical)
+        : 0;
+    const int itemExtent = measured > 0 ? measured : ItemPitch();
+    const int boundary = empty ? (useTrailing ? panelEnd : panelStart) :
+        after ? DockWidgetAxisEnd(region.items.back().bounds, vertical) :
+        DockWidgetAxisStart(position->bounds, vertical);
+    const bool growsBackward = empty ? useTrailing : IsEdgeAttached() == useTrailing;
+    const auto frame = BarWidgetPlacementFrame(viewport, vertical,
+        boundary - (growsBackward ? itemExtent : 0), itemExtent, false);
+    const std::wstring neighbor = empty ? std::wstring{} :
+        after ? region.items.back().item.id : position->item.id;
+    return DockWidgetPlacementHit{useTrailing, static_cast<std::size_t>(position - region.items.begin()),
+        frame, neighbor, after && !empty};
 }
 
 std::optional<snowdesktop::DockWidgetItemHit> DockContainer::WidgetAtPoint(POINT point) const
@@ -3932,17 +3953,18 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context)
     }
 
     const RECT marker = app_->BarWidgetDropMarker();
-    if (!IsRectEmpty(&marker))
+    if (IsRectEmpty(&marker) || IsMergedWithStatusBar()) return;
+    for (const auto& region : regions)
     {
-        for (const auto& region : regions)
-        {
-            RECT visible{};
-            if (!IntersectRect(&visible, &marker, &region.viewport)) continue;
-            DrawDockInsertionIndicator(context, region.viewport, region.viewport,
-                static_cast<float>(vertical ? visible.top : visible.left), vertical, ItemIconSize());
-            break;
-        }
+        RECT visible{};
+        if (!IntersectRect(&visible, &marker, &region.viewport)) continue;
+        DrawBarWidgetPlacementFrame(context, visible, dpi, kBarWidgetPlacementStroke, true);
+        return;
     }
+    const RECT panel = GetVisualPanelBounds(app_->lastMousePoint_);
+    RECT visible{};
+    if (IntersectRect(&visible, &marker, &panel))
+        DrawBarWidgetPlacementFrame(context, visible, dpi, kBarWidgetPlacementStroke, true);
 }
 
 void DockContainer::DrawContents(ID2D1DeviceContext* context)
