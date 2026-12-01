@@ -488,6 +488,75 @@ local function drawExpanded(x, y, width, height, info, palette, columns, rows)
     end
 end
 
+local function drawHardwareReadings(x, y, width, height, readings, palette)
+    local gap = layout.cu(8)
+    local labelHeight = math.min(layout.cu(15), height * 0.22)
+    local columnWidth = (width - gap) / 2
+    local function textAt(left, middle, text, textWidth, textHeight, font, bold, color, minimum)
+        local size = fitFontSize(text, font, minimum or layout.fontCu(8), textWidth, bold, textHeight)
+        draw.text(left, middle, text, size, color, textWidth, bold, true,
+            textHeight, nil, nil, { y = "center" })
+    end
+
+    local footerFits = columnWidth >= layout.cu(28)
+    if footerFits and columnWidth < layout.cu(52) then
+        for index = 2, #readings do
+            local item = readings[index]
+            if draw.measureText(item.label, layout.fontCu(8), 0, false).width + 1 > columnWidth then
+                footerFits = false
+            end
+        end
+    end
+    local temperature = readings[1]
+    if not footerFits or height < layout.cu(60) then
+        local compactLabelHeight = math.min(layout.cu(13), height * 0.2)
+        local lineHeight = math.min(layout.cu(21), (height - compactLabelHeight) / #readings)
+        local top = y + (height - compactLabelHeight - lineHeight * #readings) / 2
+        textAt(x, top + compactLabelHeight / 2, temperature.label, width, compactLabelHeight,
+            layout.fontCu(10), false, palette.cardSub)
+        local valuesTop = top + compactLabelHeight
+        textAt(x, valuesTop + lineHeight / 2, temperature.value, width, lineHeight,
+            math.min(mainFont(22), lineHeight * 0.82), true, palette.cardText)
+        for index = 2, #readings do
+            local reading = readings[index]
+            local middle = valuesTop + (index - 0.5) * lineHeight
+            local size, measured = fitFontSize(reading.value, mainFont(14),
+                layout.fontCu(8), width * 0.61, true, lineHeight)
+            local valueWidth = math.min(width, measured.width + layout.cu(1))
+            local labelWidth = math.max(1, width - valueWidth - gap / 4)
+            local labelFont = fitFontSize(reading.label, layout.fontCu(10), layout.fontCu(7),
+                labelWidth, false, lineHeight)
+            draw.text(x, middle, reading.label, labelFont, palette.cardSub, labelWidth,
+                false, true, lineHeight, nil, nil, { y = "center" })
+            draw.text(x + width, middle, reading.value, size, palette.cardText,
+                valueWidth, true, true, lineHeight, nil, nil, { x = "end", y = "center" })
+        end
+        return
+    end
+
+    local mainHeight = math.min(layout.cu(68), (height - gap) * 0.59)
+    local footerHeight = math.min(layout.cu(44), height - mainHeight - gap)
+    local top = y + (height - mainHeight - gap - footerHeight) / 2
+    textAt(x, top + labelHeight / 2, temperature.label, width, labelHeight,
+        layout.fontCu(11), false, palette.cardSub)
+    local valueHeight = mainHeight - labelHeight
+    textAt(x, top + labelHeight + valueHeight / 2, temperature.value, width,
+        valueHeight, math.min(mainFont(34), valueHeight * 0.84), true, palette.cardText)
+
+    local divider = top + mainHeight + gap / 2
+    draw.line(x, divider, x + width, divider, layout.cu(1), palette.cardBd, palette.cardBdA)
+    local footerTop = top + mainHeight + gap
+    for index = 2, #readings do
+        local reading = readings[index]
+        local left = x + (index - 2) * (columnWidth + gap)
+        textAt(left, footerTop + labelHeight / 2, reading.label, columnWidth, labelHeight,
+            layout.fontCu(10), false, palette.cardSub)
+        local secondaryHeight = footerHeight - labelHeight
+        textAt(left, footerTop + labelHeight + secondaryHeight / 2, reading.value, columnWidth,
+            secondaryHeight, math.min(mainFont(17), secondaryHeight * 0.82), true, palette.cardText, layout.fontCu(7))
+    end
+end
+
 local function drawCard(x, y, width, height, info, palette, columns, rows)
     draw.rect(x, y, width, height, palette.cardBg,
         layout.cu(10), palette.cardBgA)
@@ -497,31 +566,26 @@ local function drawCard(x, y, width, height, info, palette, columns, rows)
     local inset = layout.cu(8)
     local subFont = layout.fontCu(12)
     local contentWidth = math.max(1, width - inset * 2)
+    local title = info.title
+    if info.readings then
+        local font, measured = fitFontSize(title, subFont, layout.fontCu(8), contentWidth, true)
+        subFont = font
+        if measured.width > contentWidth then
+            title = info.id == "cpu_temperature" and "CPU" or "GPU"
+            subFont = layout.fontCu(12)
+        end
+    end
     local titleTop = y + layout.cu(6)
-    local titleHeight = draw.measureText(info.title, subFont, 0, true).height
+    local titleHeight = draw.measureText(title, subFont, 0, true).height
     draw.pushClip(x + inset, titleTop, contentWidth,
         math.max(1, height - layout.cu(12)))
-    draw.text(x + inset, titleTop, info.title, subFont,
+    draw.text(x + inset, titleTop, title, subFont,
         palette.cardSub, contentWidth, true, true)
 
     if info.readings then
         local top = titleTop + titleHeight + layout.cu(3)
-        local lineHeight = math.max(1, y + height - inset - top) / #info.readings
-        local right = x + width - inset
-        local gap = layout.cu(4)
-        for index, reading in ipairs(info.readings) do
-            local lineY = top + (index - 0.5) * lineHeight
-            local valueWidth = contentWidth * 0.66
-            local font, measured = fitFontSize(reading.value, math.min(mainFont(16), lineHeight * 0.72),
-                layout.fontCu(8), valueWidth, true, lineHeight)
-            local labelWidth = math.max(1, contentWidth - math.min(valueWidth, measured.width) - gap)
-            local labelFont = fitFontSize(reading.label, math.min(subFont, lineHeight * 0.64),
-                layout.fontCu(8), labelWidth, false, lineHeight)
-            draw.text(x + inset, lineY, reading.label, labelFont, palette.cardSub, labelWidth,
-                false, true, lineHeight, nil, nil, { y = "center" })
-            draw.text(right, lineY, reading.value, font, palette.cardText, valueWidth,
-                true, true, lineHeight, nil, nil, { x = "end", y = "center" })
-        end
+        drawHardwareReadings(x + inset, top, contentWidth, math.max(1, y + height - inset - top),
+            info.readings, palette)
         draw.popClip()
         return
     end

@@ -84,6 +84,7 @@ struct SystemPanelSource
     std::function<bool(std::uint64_t)> cancel;
     SystemPanelInputMethodActions inputMethod;
     std::function<void(SystemPanelShortcut)> launchShortcut;
+    std::function<void(std::string)> gpuSelectionChanged;
 };
 SystemPanelSource LiveSystemPanelSource(std::shared_ptr<widget_runtime::WidgetSystemDataProvider>);
 native_ui::Palette SystemPanelPalette(const PersonalizationSettings&, bool highContrast = false);

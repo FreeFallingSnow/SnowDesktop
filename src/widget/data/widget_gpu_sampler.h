@@ -33,6 +33,8 @@ struct WidgetGpuAdapterDataSnapshot
     // Proven logical-adapter aliases for selection migration, not PnP paths.
     std::vector<std::string> aliasIds;
     std::optional<double> temperatureCelsius;
+    // Host-only selection key derived from a proven physical PnP identity.
+    std::string persistentId;
 };
 struct WidgetGpuDataSnapshot
 {

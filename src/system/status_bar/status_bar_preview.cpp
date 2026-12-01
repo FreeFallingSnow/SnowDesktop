@@ -62,6 +62,11 @@ StatusBarSnapshot Fixture()
     data.memory.emplace(); data.memory->available = true; data.memory->totalBytes = 32ull << 30; data.memory->usedBytes = 12ull << 30;
     data.gpu.emplace(); data.gpu->available = true; data.gpu->warmingUp = false;
     widget_runtime::WidgetGpuAdapterDataSnapshot adapter; adapter.usagePercent = 8; adapter.usageAvailable = true;
+    adapter.id = "adapter-1";
+    adapter.persistentId = "physical-preview";
+    adapter.temperatureCelsius = 61.0;
+    data.cpuTelemetry = widget_runtime::WidgetCpuTelemetryDataSnapshot{{72.0, 2300.0, 51.7}, 0};
+    data.gpuTelemetry = widget_runtime::WidgetGpuTelemetryDataSnapshot{{{"adapter-1", 40.7, 2170.0}}, 0};
     data.gpu->adapters.push_back(adapter);
     data.traffic.emplace(); data.traffic->available = true; data.traffic->warmingUp = false;
     data.traffic->downloadBytesPerSecond = 2500; data.traffic->uploadBytesPerSecond = 800;
@@ -290,6 +295,12 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             if (preset == "volume-muted") data.audio->muted = true;
             settings.cpu = settings.memory = settings.gpu = settings.traffic =
                 preset == "information" || preset == "updated" || narrow || merged;
+            if (preset == "information" || preset == "updated")
+            {
+                settings.cpuTemperature = settings.cpuPower = settings.cpuFrequency = true;
+                settings.gpuTemperature = settings.gpuPower = settings.gpuFrequency = true;
+                settings.gpuAdapterId = "physical-preview";
+            }
             settings.pinnedTrayItems = {"bar-preview-0", "bar-preview-1"};
             if (preset == "scaled" || preset == "percentage-scaled") settings.scale = 1.5f;
             if (preset == "percentage-zero") data.power->batteryPercent = 0;
@@ -313,6 +324,8 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                 data.trayExpanded = true;
                 data.cpu->usagePercent = 100; data.memory->usedBytes = data.memory->totalBytes;
                 data.gpu->adapters[0].usagePercent = 100;
+                data.cpuTelemetry->metrics.temperatureCelsius = 103.0;
+                data.cpuTelemetry->metrics.packagePowerWatts = 102.5;
                 data.traffic->downloadBytesPerSecond = data.traffic->uploadBytesPerSecond = 999ull << 40;
                 data.clock = L"2026/09/26   11:59";
             }
@@ -336,6 +349,13 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             Require(height + 2 * request.padding <= request.canvasHeight, "status bar preview canvas is too short");
             const int left = (request.canvasWidth - width) / 2, top = (request.canvasHeight - height) / 2;
             auto items = BuildStatusBarItems(settings, data);
+            if (preset == "information")
+            {
+                Require(Item(items, "cpu").text == L"CPU 9% · 72 °C · 51.7 W · 2.30 GHz",
+                    "the CPU readout omitted or reordered configured details");
+                Require(Item(items, "gpu").text == L"GPU 8% · 61 °C · 40.7 W · 2.17 GHz",
+                    "the GPU readout omitted or reordered configured details");
+            }
             auto disabledEdge = settings; disabledEdge.showDesktop = false;
             const auto disabledItems = BuildStatusBarItems(disabledEdge, data);
             Require(std::none_of(disabledItems.begin(), disabledItems.end(), [](const auto& item) {

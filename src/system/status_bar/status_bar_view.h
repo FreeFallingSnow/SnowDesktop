@@ -37,6 +37,7 @@ struct StatusBarItem
     RECT contentBounds{}; // Full scrolled tray cell; bounds is its visible hit target.
     std::wstring batteryPercentageText;
     bool reserveTrafficWidth = false;
+    std::wstring reservedMetricText;
 };
 
 inline constexpr wchar_t kStatusBarDesktopAppName[] = L"SnowDesktop";
@@ -59,6 +60,8 @@ struct StatusBarSnapshot
     bool trayExpanded = false;
     status_bar_input_method::Snapshot inputMethod;
     std::wstring foregroundAppName = kStatusBarDesktopAppName;
+    std::optional<widget_runtime::WidgetCpuTelemetryDataSnapshot> cpuTelemetry;
+    std::optional<widget_runtime::WidgetGpuTelemetryDataSnapshot> gpuTelemetry;
 };
 struct StatusBarPalette
 {

@@ -92,6 +92,7 @@ struct SystemPanel::Impl
         HMONITOR Monitor() const {return MonitorFromRect(&anchor,MONITOR_DEFAULTTONEAREST);}
     };
     SettingsChanged changed;SystemCalendarActions calendar;std::function<bool(std::string_view,POINT)> dropOutside;Background background;
+    std::function<void(std::string)> gpuSelectionChanged;
     TrayDragFeedback dragFeedback;std::function<void(HWND,RECT)> nativeControls;
     std::function<void(SystemPanelShortcut,HWND)> launchShortcut;
     std::function<void(HMONITOR,bool)> trayStateChanged;HMONITOR expandedTrayMonitor=nullptr;
@@ -447,6 +448,7 @@ struct SystemPanel::Impl
         if(nativeControls)source.nativeControls=[this] {if(current&&nativeControls){const auto fn=nativeControls;fn(current->owner,current->anchor);}};
         source.powerMenu=[this]{if(window)PostMessageW(window,kPowerMenu,0,0);};
         source.trayChanged=[this](const auto& value){if(changed)changed(value);};
+        source.gpuSelectionChanged=gpuSelectionChanged;
         tooltip.Configure(window,composition.Get(),text.Get(),NativeTooltipAppearance(),background);input={};pointerHover={};scrollbarDragging=false;middleTrayPress.reset();lastMiddleTray.reset();paintDirty=true;backdropDirty=true;
         auto settings = r.settings;
         settings.position = r.monitorLayout.position;
@@ -1717,6 +1719,7 @@ void SystemPanel::SetTrayDragFeedback(TrayDragFeedback feedback){impl_->dragFeed
 void SystemPanel::SetTrayPanelMenuHandler(std::function<UINT(POINT, HWND, bool, bool)> callback)
 {impl_->trayPanelMenuHandler=std::move(callback);}
 void SystemPanel::SetTrayStateChanged(std::function<void(HMONITOR,bool)> callback){impl_->trayStateChanged=std::move(callback);}
+void SystemPanel::SetGpuSelectionChanged(std::function<void(std::string)> callback){impl_->gpuSelectionChanged=std::move(callback);}
 void SystemPanel::SetNativeControlsHandler(std::function<void(HWND,RECT)> callback){impl_->nativeControls=std::move(callback);}
 void SystemPanel::SetShortcutHandler(std::function<void(SystemPanelShortcut,HWND)> callback){impl_->launchShortcut=std::move(callback);}
 void SystemPanel::SetCalendarMenuHandler(std::function<UINT(POINT,HWND,CalendarMenuKind)> callback)

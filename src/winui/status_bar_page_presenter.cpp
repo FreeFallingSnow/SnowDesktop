@@ -75,6 +75,7 @@ struct StatusBarPagePresenter::Impl
     {
         std::string key, focus, item;
         bool StatusBarSettings::* member;
+        bool StatusBarSettings::* prerequisite = nullptr;
         muxc::ToggleSwitch control;
         SettingRow row;
     };
@@ -177,10 +178,12 @@ struct StatusBarPagePresenter::Impl
         revoke.push_back([control, token] { control.Toggled(token); });
         rules.push_back(std::move(rule));
     }
-    void ToggleRow(muxc::StackPanel panel, const char* key, const char* focus, bool StatusBarSettings::* member)
+    void ToggleRow(muxc::StackPanel panel, const char* key, const char* focus, bool StatusBarSettings::* member,
+        bool StatusBarSettings::* prerequisite = nullptr)
     {
         auto toggle = std::make_unique<Toggle>();
         toggle->key = key; toggle->focus = focus; toggle->member = member;
+        toggle->prerequisite = prerequisite;
         toggle->control.MinWidth(0);
         toggle->row.Initialize(toggle->control);
         toggle->row.SetControlAlignment(mux::HorizontalAlignment::Right);
@@ -312,8 +315,20 @@ struct StatusBarPagePresenter::Impl
             control.SelectionChanged(foregroundPositionSelection);
         });
         ToggleRow(infoItems, "statusBar.cpu", "statusBar.cpu", &StatusBarSettings::cpu);
+        ToggleRow(infoItems, "statusBar.cpuTemperature", "statusBar.cpuTemperature",
+            &StatusBarSettings::cpuTemperature, &StatusBarSettings::cpu);
+        ToggleRow(infoItems, "statusBar.cpuPower", "statusBar.cpuPower",
+            &StatusBarSettings::cpuPower, &StatusBarSettings::cpu);
+        ToggleRow(infoItems, "statusBar.cpuFrequency", "statusBar.cpuFrequency",
+            &StatusBarSettings::cpuFrequency, &StatusBarSettings::cpu);
         ToggleRow(infoItems, "statusBar.memory", "statusBar.memory", &StatusBarSettings::memory);
         ToggleRow(infoItems, "statusBar.gpu", "statusBar.gpu", &StatusBarSettings::gpu);
+        ToggleRow(infoItems, "statusBar.gpuTemperature", "statusBar.gpuTemperature",
+            &StatusBarSettings::gpuTemperature, &StatusBarSettings::gpu);
+        ToggleRow(infoItems, "statusBar.gpuPower", "statusBar.gpuPower",
+            &StatusBarSettings::gpuPower, &StatusBarSettings::gpu);
+        ToggleRow(infoItems, "statusBar.gpuFrequency", "statusBar.gpuFrequency",
+            &StatusBarSettings::gpuFrequency, &StatusBarSettings::gpu);
         ToggleRow(infoItems, "statusBar.traffic", "statusBar.traffic", &StatusBarSettings::traffic);
         auto timeNotification = leftItems;
         muxc::StackPanel controlCenter; controlCenter.Spacing(2);
@@ -523,7 +538,7 @@ struct StatusBarPagePresenter::Impl
         controlDisplayRow.SetEnabled(value.enabled);
         for (auto& toggle : toggles)
             toggle->row.SetEnabled(toggle->member == &StatusBarSettings::enabled ||
-                value.enabled);
+                (value.enabled && (!toggle->prerequisite || value.*(toggle->prerequisite))));
         independentHost.IsEnabled(value.enabled);
         independentHost.Opacity(value.enabled ? 1.0 : .62);
         SyncAppearanceContext();
@@ -735,7 +750,8 @@ void StatusBarPagePresenter::Activate(std::string_view focusId)
     impl_->monitorOverrides->Refresh();
     impl_->defaultTheme.themes->Refresh();
     for (auto& rule : impl_->rules) rule->theme.themes->Refresh();
-    (void)focusId;
+    for (const auto& toggle : impl_->toggles)
+        if (toggle->prerequisite && toggle->focus == focusId) impl_->infoSection.IsExpanded(true);
 }
 void StatusBarPagePresenter::Deactivate() { impl_->mergedHeight->Flush(); impl_->Flush(); impl_->active = false; }
 void StatusBarPagePresenter::Close() { impl_->Close(); }
@@ -772,6 +788,9 @@ mux::FrameworkElement StatusBarPagePresenter::FocusTarget(
         return enablingTarget(&StatusBarSettings::inputMethod);
     if (focusId == "statusBar.foregroundAppNamePosition" && !impl_->value.foregroundAppName)
         return enablingTarget(&StatusBarSettings::foregroundAppName);
+    for (const auto& toggle : impl_->toggles)
+        if (toggle->focus == focusId && toggle->prerequisite && !(impl_->value.*(toggle->prerequisite)))
+            return enablingTarget(toggle->prerequisite);
     if (result && focusId == "statusBar.mergedBarHeight" && !impl_->availability.anyMerged && prerequisite)
     {
         // A merged bar depends on both bars' current layout, not just an

@@ -1492,6 +1492,12 @@ void Export(const std::filesystem::path& output, std::string_view selected, bool
         snapshot.values.general.dockEnabled = !disabled;
         snapshot.values.general.statusBar.enabled = !disabled;
         snapshot.values.general.statusBar.batteryPercentage = expanded;
+        if (expanded && page == SettingsPage::StatusBar)
+        {
+            auto& status = snapshot.values.general.statusBar;
+            status.cpu = status.gpu = true;
+            status.cpuTemperature = status.gpuPower = true;
+        }
         snapshot.values.personalization.groupTabHoverSwitch = expanded;
         snapshot.values.personalization.categoryTabHoverSwitch = expanded;
         snapshot.values.personalization.popupHoverOpen = expanded;

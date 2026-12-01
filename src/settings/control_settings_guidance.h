@@ -488,7 +488,7 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"controlCenter", "Shows the control-center entry point and its configured indicators."},
     {"cpu", "Displays sampled CPU utilization when the counter is available."},
     {"memory", "Displays used physical memory as a share of total memory when memory data is available."},
-    {"gpu", "Displays the highest available utilization across sampled GPU adapters."},
+    {"gpu", "Displays the chosen adapter's utilization. Automatic mode displays the highest available GPU utilization, or uses one adapter with the most dedicated memory when inline hardware metrics are enabled."},
     {"traffic", "Displays sampled download and upload rates when available."},
     {"audioControls", "Includes audio controls in the built-in control-center panel."},
     {"brightnessControls", "Includes supported display brightness controls in the built-in control-center panel."},
@@ -529,6 +529,13 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"otherMonitorOverride", "Overrides selected status bar fields for all monitors between the first and last. Null fields follow the first monitor's settings. Editing requires Advanced Features."},
     {"trayHorizontalScroll", "Shows the default overflow panel as a single horizontally scrolling row when enabled, or as a tiled grid when disabled."},
     {"trayPanels", "Lists additional overflow panels in display order, starting at the status bar. Each entry has a unique integer id from 1 to 512, a horizontalScroll flag, and items containing persistent tray IDs. Pinned IDs stay on the status bar. Unassigned IDs appear in the default panel. Empty groups are removed, while an offline item's assignment is retained."},
+    {"cpuTemperature", "Adds CPU temperature in Celsius to the visible CPU counter when reported by a compatible Intel platform driver."},
+    {"cpuPower", "Adds CPU package power in watts to the visible CPU counter when Windows exposes package energy readings."},
+    {"cpuFrequency", "Adds the Windows-reported processor frequency in GHz to the visible CPU counter."},
+    {"gpuTemperature", "Adds temperature in Celsius to the visible GPU counter for the selected adapter, when supported by its display driver."},
+    {"gpuPower", "Adds GPU power draw in watts to the visible GPU counter for the selected adapter, when reported by a compatible NVIDIA driver."},
+    {"gpuFrequency", "Adds graphics core frequency in GHz to the visible GPU counter for the selected adapter, when reported by a compatible NVIDIA driver."},
+    {"gpuAdapterId", "Stores the opaque adapter selected in the native GPU panel. An empty string restores automatic selection. If the saved adapter is missing, the bar uses an available adapter and retains the preference."},
 });
 
 template<>

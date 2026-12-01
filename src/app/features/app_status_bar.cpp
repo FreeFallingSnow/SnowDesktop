@@ -409,6 +409,16 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             return command;
         });
         systemPanel_->SetTrayDragFeedback(MakeStatusBarTrayDragFeedback());
+        systemPanel_->SetGpuSelectionChanged([this](std::string adapterId) {
+            if (!settingsController_) return;
+            auto settings = settingsController_->Snapshot()->values.general;
+            if (settings.statusBar.gpuAdapterId == adapterId) return;
+            settings.statusBar.gpuAdapterId = std::move(adapterId);
+            settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+            uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
+                if (settingsController_) (void)settingsController_->FlushPending();
+            });
+        });
         systemPanel_->SetTrayPanelMenuHandler([this](POINT screen, HWND owner, bool horizontal, bool canRemove) -> UINT {
             if (exitRequested_) return 0;
             HMENU menu = CreatePopupMenu();
@@ -848,11 +858,18 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             {"statusBar.wifiControls", &Settings::wifiControls, Action::MenuControlCenter, L"\uF8AC"}, // wifi_1
             {"statusBar.bluetoothControls", &Settings::bluetoothControls, Action::MenuControlCenter, L"\uF1DE"}, // bluetooth
             {"statusBar.mediaControls", &Settings::mediaControls, Action::MenuControlCenter, L"\uF605"}, // play
-            {"statusBar.powerControls", &Settings::powerControls, Action::MenuControlCenter, L"\uF60E"}}; // power
+            {"statusBar.powerControls", &Settings::powerControls, Action::MenuControlCenter, L"\uF60E"}, // power
+            {"statusBar.cpuTemperature", &Settings::cpuTemperature, Action::MenuCpu, L"\uE4AC"},
+            {"statusBar.cpuPower", &Settings::cpuPower, Action::MenuCpu, L"\uF60E"},
+            {"statusBar.cpuFrequency", &Settings::cpuFrequency, Action::MenuCpu, L"\uF2DD"},
+            {"statusBar.gpuTemperature", &Settings::gpuTemperature, Action::MenuGpu, L"\uF359"},
+            {"statusBar.gpuPower", &Settings::gpuPower, Action::MenuGpu, L"\uF60E"},
+            {"statusBar.gpuFrequency", &Settings::gpuFrequency, Action::MenuGpu, L"\uF2DD"}};
         constexpr UINT positionBase = 42000, scaleBase = 42020;
         constexpr UINT flagBase = 42100, clockBase = 42200, timePositionBase = 42210, controlBase = 42220, inputPanelBase = 42230,
             controlDisplayBase = 42240, summonOnlyCommand = 42250, revealGestureBase = 42260, appNamePositionBase = 42270;
         constexpr std::size_t controlFlagsBegin = 13;
+        constexpr std::size_t hardwareFlagsBegin = 19;
         const Settings currentSettings = generalSettings_.statusBar;
         snowdesktop::BarMonitorVisibilityMenu statusVisibility(snowdesktop::kStatusBarMonitorVisibilityFirst,
             currentSettings.enabled, currentSettings.monitorScope, currentSettings.monitorVisibility);
@@ -964,13 +981,15 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             if (action == Action::MenuControlCenter) addControlChoices(menu);
             for (std::size_t index = 0; index < controlFlagsBegin; ++index)
                 if (flags[index].context == action) addFlag(menu, index);
+            for (std::size_t index = hardwareFlagsBegin; index < std::size(flags); ++index)
+                if (flags[index].context == action) addFlag(menu, index);
             if (action == Action::MenuForegroundAppName) addAppNamePositionChoices(menu);
             if (action == Action::MenuTime) addTimeChoices(menu);
             if (action == Action::MenuNotifications && !merged) addTimePositionChoices(menu);
             if (action == Action::MenuInputMethod) addInputChoices(menu);
             if (action == Action::MenuControlCenter)
                 if (const auto contents = submenu(menu, "statusBar.controlCenterContent"))
-                    for (std::size_t index = controlFlagsBegin; index < std::size(flags); ++index) addFlag(contents, index);
+                    for (std::size_t index = controlFlagsBegin; index < hardwareFlagsBegin; ++index) addFlag(contents, index);
         }
         HMENU settingsMenu = nullptr;
         HMENU independentDock = nullptr;
@@ -1025,7 +1044,7 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 }
             if (!merged) AppendMenuW(settingsMenu, MF_SEPARATOR, 0, nullptr);
             const char* labels[]{"statusBar.barItems", "statusBar.controlCenterContent"};
-            const std::size_t boundaries[]{0, controlFlagsBegin, std::size(flags)};
+            const std::size_t boundaries[]{0, controlFlagsBegin, hardwareFlagsBegin};
             for (std::size_t group = 0; group < std::size(labels); ++group)
                 if (const auto section = submenu(settingsMenu, labels[group]))
                 {

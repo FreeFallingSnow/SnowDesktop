@@ -27,6 +27,20 @@ namespace
 {
 constexpr float kTextInset = 4.f;
 
+void AppendHardwareReading(StatusBarItem& item, bool enabled, std::optional<double> value,
+    const wchar_t* unit, int precision, std::wstring_view reserved)
+{
+    if (!enabled) return;
+    if (item.reservedMetricText.empty())
+        item.reservedMetricText = item.key == "cpu" ? L"CPU 100%" : L"GPU 100%";
+    const auto reading = StatusBarHardwareQuantity(value, unit, precision);
+    item.text += L" · ";
+    item.text += reading;
+    if (reading == L"—") { item.text += L" "; item.text += unit; }
+    item.reservedMetricText += L" · ";
+    item.reservedMetricText += reserved;
+}
+
 // Microsoft Fluent System Icons: Alert 24 Filled, MIT.
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Unmodified contours from microsoft/fluentui-system-icons@
@@ -270,7 +284,14 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
         const auto value = snapshot.cpu;
         const auto usage = value && value->available && !value->warmingUp ? Percent(value->usagePercent) : L"—";
         add("cpu", L"CPU " + usage, StatusBarAction::Cpu, L"", true);
-        items.back().tip = std::wstring(_LW("statusBar.cpu")) + L"  " + usage;
+        auto& item = items.back();
+        item.tip = std::wstring(_LW("statusBar.cpu")) + L"  " + usage;
+        const auto metrics = snapshot.cpuTelemetry ? snapshot.cpuTelemetry->metrics : SystemCpuTelemetry{};
+        AppendHardwareReading(item, s.cpuTemperature, metrics.temperatureCelsius, L"°C", 0, L"888 °C");
+        AppendHardwareReading(item, s.cpuPower, metrics.packagePowerWatts, L"W", 1, L"888.8 W");
+        AppendHardwareReading(item, s.cpuFrequency,
+            metrics.frequencyMHz ? std::optional(*metrics.frequencyMHz / 1000.0) : std::nullopt,
+            L"GHz", 2, L"88.88 GHz");
     }
     if (s.memory)
     {
@@ -282,14 +303,34 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
     }
     if (s.gpu)
     {
-        const auto value = snapshot.gpu;
+        const auto& value = snapshot.gpu;
+        const auto* primary = value ? StatusBarPreferredGpu(value->adapters, s) : nullptr;
         std::optional<double> maximum;
         if (value && !value->warmingUp) for (const auto& adapter : value->adapters)
-            if (adapter.usageAvailable && std::isfinite(adapter.usagePercent) && adapter.usagePercent >= 0 && adapter.usagePercent <= 100)
+            if ((!primary || &adapter == primary) && adapter.usageAvailable && std::isfinite(adapter.usagePercent) &&
+                adapter.usagePercent >= 0 && adapter.usagePercent <= 100)
                 maximum = maximum ? std::max(*maximum, adapter.usagePercent) : adapter.usagePercent;
         const auto usage = maximum ? Percent(*maximum) : L"—";
         add("gpu", L"GPU " + usage, StatusBarAction::Gpu, L"", true);
-        items.back().tip = std::wstring(_LW("statusBar.gpu")) + L"  " + usage;
+        auto& item = items.back();
+        item.tip = std::wstring(_LW("statusBar.gpu")) + L"  " + usage;
+        std::optional<double> gpuPower, gpuFrequency;
+        if (primary && snapshot.gpuTelemetry)
+        {
+            const auto& adapters = snapshot.gpuTelemetry->adapters;
+            const auto reading = std::find_if(adapters.begin(), adapters.end(), [&](const auto& sample) {
+                return sample.id == primary->id;
+            });
+            if (reading != adapters.end())
+            {
+                gpuPower = reading->powerWatts;
+                if (reading->frequencyMHz) gpuFrequency = *reading->frequencyMHz / 1000.0;
+            }
+        }
+        AppendHardwareReading(item, s.gpuTemperature, primary ? primary->temperatureCelsius : std::nullopt,
+            L"°C", 0, L"888 °C");
+        AppendHardwareReading(item, s.gpuPower, gpuPower, L"W", 1, L"888.8 W");
+        AppendHardwareReading(item, s.gpuFrequency, gpuFrequency, L"GHz", 2, L"88.88 GHz");
     }
     if (s.traffic)
     {
@@ -392,6 +433,7 @@ bool SameStatusBarItemPixels(const StatusBarItem& a, const StatusBarItem& b)
 }
 std::wstring StatusBarReservedText(const StatusBarItem& item, bool mergedDock)
 {
+    if (!item.reservedMetricText.empty()) return item.reservedMetricText;
     if (item.key == "cpu") return L"CPU 100%";
     if (item.key == "memory") return L"RAM 100%";
     if (item.key == "gpu") return L"GPU 100%";

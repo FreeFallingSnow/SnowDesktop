@@ -43,6 +43,9 @@ void NormalizeStatusBarSettings(StatusBarSettings& value)
     normalizeOrder(value.leftOrder, defaults.leftOrder);
     normalizeOrder(value.rightOrder, defaults.rightOrder);
     normalizeOrder(value.metricOrder, defaults.metricOrder);
+    if (value.gpuAdapterId.size() > 64 || std::any_of(value.gpuAdapterId.begin(), value.gpuAdapterId.end(), [](char ch) {
+        return !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-');
+    })) value.gpuAdapterId.clear();
     // Quick controls are opted into through the control-center visibility
     // editor. Never append a supported-but-missing control: new controls stay
     // hidden instead of appearing in every existing layout.
@@ -108,6 +111,11 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
             else value.*member = field->boolean;
         }
     });
+    if (const auto* field = input.Find("gpuAdapterId"))
+    {
+        if (!field->IsString()) return false;
+        value.gpuAdapterId = field->string;
+    }
     if (const auto* field = input.Find("position"))
     {
         if (!field->IsNumber() || field->number < 0 || field->number > 3 ||
@@ -239,6 +247,7 @@ std::string EncodeStatusBarSettings(StatusBarSettings value)
     VisitStatusBarFlags([&](const char* key, auto member) {
         text << ",\"" << key << "\":" << (value.*member ? "true" : "false");
     });
+    if (!value.gpuAdapterId.empty()) text << ",\"gpuAdapterId\":\"" << value.gpuAdapterId << '"';
     const auto writeList = [&](const char* key, const auto& list) {
         text << ",\"" << key << "\":[";
         bool first = true;

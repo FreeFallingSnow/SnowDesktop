@@ -87,6 +87,9 @@ struct StatusBarSettings
     bool inputMethod = true;
     bool inputMethodSystemPanel = false;
     bool cpu = false, memory = false, gpu = false, traffic = false;
+    bool cpuTemperature = false, cpuPower = false, cpuFrequency = false;
+    bool gpuTemperature = false, gpuPower = false, gpuFrequency = false;
+    std::string gpuAdapterId;
     bool audioControls = true, brightnessControls = true, wifiControls = true;
     bool bluetoothControls = true, mediaControls = true, powerControls = true;
     std::vector<std::string> pinnedTrayItems;
@@ -101,6 +104,9 @@ struct StatusBarSettings
     std::vector<std::string> rightOrder = {"tray", "cpu", "memory", "gpu", "traffic", "network", "volume", "battery", "controlCenter"};
     std::vector<std::string> metricOrder = {"cpu", "memory", "gpu", "traffic"};
     friend bool operator==(const StatusBarSettings&, const StatusBarSettings&) = default;
+
+    bool ShowsCpuDetails() const { return cpu && (cpuTemperature || cpuPower || cpuFrequency); }
+    bool ShowsGpuDetails() const { return gpu && (gpuTemperature || gpuPower || gpuFrequency); }
 
     StatusBarMonitorLayout MonitorLayout(BarMonitorRole role) const
     {

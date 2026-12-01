@@ -10,7 +10,7 @@
   "license": "GPL-3.0-only",
   "name": "System Monitor",
   "nameKey": "lua_widget.system_monitor.name",
-  "version": "2.9.0",
+  "version": "2.9.1",
   "description": "Displays performance, storage, network, power, and uptime status.",
   "descriptionKey": "lua_widget.system_monitor.description",
   "preview": "preview.png",
@@ -102,7 +102,7 @@
     "en-US": {
       "lua_widget.system_monitor.metric_temperature": "Temperature",
       "lua_widget.system_monitor.metric_power": "Power",
-      "lua_widget.system_monitor.metric_frequency": "Frequency",
+      "lua_widget.system_monitor.metric_frequency": "Clock",
       "lua_widget.system_monitor.battery_full_state": "Fully charged",
       "lua_widget.system_monitor.battery_on_battery": "On battery",
       "menu.status.current": "Current",

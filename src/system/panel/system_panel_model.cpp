@@ -35,13 +35,6 @@ std::wstring Wide(std::string_view s)
 const std::vector<JsonValue>& Items(const JsonValue& v,const char* field)
 { static const std::vector<JsonValue> empty;const auto* p=v.Find(field);return p&&p->IsArray()?p->array:empty; }
 std::wstring Percent(double v) { return std::isfinite(v)&&v>=0&&v<=100?std::to_wstring(static_cast<int>(std::lround(v)))+L"%":L"—"; }
-std::wstring TelemetryQuantity(std::optional<double> value, const wchar_t* unit, int precision)
-{
-    if (!value || !std::isfinite(*value)) return L"—";
-    wchar_t text[48]{};
-    swprintf_s(text, L"%.*f %ls", precision, *value, unit);
-    return text;
-}
 double Number(const JsonValue& value, std::string_view field)
 { return j::Numeric(value,field,std::numeric_limits<double>::quiet_NaN()); }
 bool InRange(double value,double maximum=1)
@@ -551,13 +544,20 @@ void SystemPanelModel::DragScrollbar(int startOffset,int pointerDelta)
 }
 void SystemPanelModel::UpdateSettings(const StatusBarSettings& settings)
 {
+    const bool gpuChanged = action_ == StatusBarAction::Gpu &&
+        (settings_.gpuAdapterId != settings.gpuAdapterId || settings_.ShowsGpuDetails() != settings.ShowsGpuDetails());
     if(closed_||(settings_.position==settings.position&&settings_.trayOrder==settings.trayOrder&&settings_.pinnedTrayItems==settings.pinnedTrayItems&&
         settings_.trayHorizontalScroll==settings.trayHorizontalScroll&&settings_.trayPanels==settings.trayPanels&&
-        settings_.quickControlOrder==settings.quickControlOrder&&settings_.hiddenQuickControls==settings.hiddenQuickControls))return;
+        settings_.quickControlOrder==settings.quickControlOrder&&settings_.hiddenQuickControls==settings.hiddenQuickControls&&!gpuChanged))return;
     settings_.position=settings.position;
     settings_.trayOrder=settings.trayOrder;settings_.pinnedTrayItems=settings.pinnedTrayItems;
     settings_.trayHorizontalScroll=settings.trayHorizontalScroll;settings_.trayPanels=settings.trayPanels;
     settings_.quickControlOrder=settings.quickControlOrder;settings_.hiddenQuickControls=settings.hiddenQuickControls;
+    settings_.gpuAdapterId = settings.gpuAdapterId;
+    settings_.gpu = settings.gpu;
+    settings_.gpuTemperature = settings.gpuTemperature;
+    settings_.gpuPower = settings.gpuPower;
+    settings_.gpuFrequency = settings.gpuFrequency;
     NormalizeStatusBarSettings(settings_);
     Refresh(available_);
 }
@@ -2338,7 +2338,9 @@ void SystemPanelModel::Resources()
         const auto v=source_.gpu?source_.gpu():std::nullopt;
         auto list=v?wr::PresentGpuAdapters(v->adapters):std::vector<wr::WidgetGpuAdapterDataSnapshot>{};
         std::erase_if(list,[](const auto& a){return a.id.empty();});
-        if(std::none_of(list.begin(),list.end(),[this](const auto& a){return a.id==gpu_;}))gpu_=list.empty()?std::string{}:list.front().id;
+        const auto* preferred = StatusBarPreferredGpu(list, settings_);
+        if (!preferred && !list.empty()) preferred = &list.front();
+        gpu_ = preferred ? preferred->id : std::string{};
         for(const auto& a:list)if(a.id==gpu_)
         {
             subtitle=Wide(a.name);const bool sampled=v&&!v->warmingUp&&fresh(v->timestampMs);
@@ -2352,11 +2354,29 @@ void SystemPanelModel::Resources()
         if(page_=="gpu-select")
         {
             y=bodyStart_;
-            for(const auto& a:list){auto& n=Add("gpu:"+a.id,ui::Role::ListItem,Rect(16,y,scene_.width-32,48),Wide(a.name));n.selected=a.id==gpu_;Command(n.id,[this,id=a.id]{gpu_=id;Select("");});y+=52;}
+            const auto choose = [this](std::string id) {
+                settings_.gpuAdapterId = id;
+                auto changed = source_.gpuSelectionChanged;
+                Select("");
+                if (changed) changed(std::move(id));
+            };
+            auto& automatic = Add("gpu.auto", ui::Role::ListItem, Rect(16, y, scene_.width - 32, 48),
+                _LW("settings.animation.option.automatic"));
+            automatic.selected = settings_.gpuAdapterId.empty();
+            Command(automatic.id, [choose] { choose({}); });
+            y += 52;
+            for (const auto& adapter : list)
+            {
+                const std::string key(StatusBarGpuPreferenceKey(adapter));
+                auto& item = Add("gpu:" + adapter.id, ui::Role::ListItem, Rect(16, y, scene_.width - 32, 48), Wide(adapter.name));
+                item.selected = settings_.gpuAdapterId == key || settings_.gpuAdapterId == adapter.id;
+                Command(item.id, [choose, key] { choose(key); });
+                y += 52;
+            }
             if(list.empty()){Add("gpu.empty",ui::Role::Text,Rect(16,y,408,44),_LW("resourcePanel.unavailable"));y+=52;}
             Finish(y,false);return;
         }
-        gpuSelector=list.size()>1;
+        gpuSelector=list.size()>1 || (!list.empty() && !settings_.gpuAdapterId.empty());
         if (const auto telemetry = source_.gpuTelemetry ? source_.gpuTelemetry() : std::nullopt;
             telemetry && fresh(telemetry->timestampMs))
         {
@@ -2412,25 +2432,33 @@ void SystemPanelModel::Resources()
         y+=30;
     }
     if(!available){Add("resource.status",ui::Role::Text,Rect(16,y,408,28),_LW(points.empty()?"resourcePanel.waiting":"resourcePanel.unavailable")).fontSize=12;y+=34;}
-    const float cardWidth=(scene_.width-44)/2;const int count=action_==StatusBarAction::Cpu?2:4;for(int i=0;i<count;++i){auto& n=Add("resource.card:"+std::to_string(i),ui::Role::Card,Rect(16+(i%2)*(cardWidth+12),y+(i/2)*88.f,cardWidth,80),values[i]);n.fontSize=22;n.bold=true;n.detail=_LW(labels[i]);}y+=count==2?88:176;
+    constexpr float inset = 16.f, gap = 12.f, cardHeight = 80.f, rowHeight = cardHeight + 8.f;
+    const float cardArea = scene_.width - 2 * inset;
+    const auto addMetricCard = [&](std::string id, float left, float top, float width,
+        const std::wstring& value, const char* label) {
+        auto& card = Add(std::move(id), ui::Role::Card, Rect(left, top, width, cardHeight), value);
+        card.fontSize = 22;
+        card.bold = true;
+        card.detail = _LW(label);
+    };
+    const float cardWidth = (cardArea - gap) / 2;
+    const int count = action_ == StatusBarAction::Cpu ? 2 : 4;
+    for (int i = 0; i < count; ++i)
+        addMetricCard("resource.card:" + std::to_string(i), inset + (i % 2) * (cardWidth + gap),
+            y + (i / 2) * rowHeight, cardWidth, values[i], labels[i]);
+    y += (count / 2) * rowHeight;
     if (action_ == StatusBarAction::Cpu || action_ == StatusBarAction::Gpu)
     {
         const std::array<const char*, 3> telemetryLabels{
             "resourcePanel.temperature", "resourcePanel.power", "resourcePanel.frequency"};
         if (frequency) *frequency /= 1000.0;
-        const std::array readings{TelemetryQuantity(temperature, L"°C", 0),
-            TelemetryQuantity(power, L"W", 1), TelemetryQuantity(frequency, L"GHz", 2)};
-        const float columnWidth = (scene_.width - 32) / 3;
+        const std::array readings{StatusBarHardwareQuantity(temperature, L"°C", 0),
+            StatusBarHardwareQuantity(power, L"W", 1), StatusBarHardwareQuantity(frequency, L"GHz", 2)};
+        const float columnWidth = (cardArea - 2 * gap) / 3;
         for (std::size_t i = 0; i < readings.size(); ++i)
-        {
-            const float left = 16 + static_cast<float>(i) * columnWidth;
-            const auto id = "resource.telemetry:" + std::to_string(i);
-            Add(id + ".label", ui::Role::Text, Rect(left, y, columnWidth - 8, 20), _LW(telemetryLabels[i])).fontSize = 12;
-            auto& reading = Add(id, ui::Role::Text, Rect(left, y + 19, columnWidth - 8, 25), readings[i]);
-            reading.fontSize = 16;
-            reading.bold = true;
-        }
-        y += 48;
+            addMetricCard("resource.telemetry:" + std::to_string(i), inset + static_cast<float>(i) * (columnWidth + gap),
+                y, columnWidth, readings[i], telemetryLabels[i]);
+        y += rowHeight;
     }
     Finish(y,false);
 }

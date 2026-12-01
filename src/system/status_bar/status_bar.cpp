@@ -1167,6 +1167,9 @@ struct StatusBar::Impl
                 snapshot.clock = StatusBarClockText(localTime, owner.settings.clockShowSeconds);
                 snapshot.cpu = owner.data->Cpu(); snapshot.memory = owner.data->Memory();
                 snapshot.gpu = owner.data->Gpu(true); snapshot.traffic = owner.data->NetworkTraffic();
+                snapshot.cpuTelemetry = owner.settings.ShowsCpuDetails() ? owner.data->CpuTelemetry() : std::nullopt;
+                snapshot.gpuTelemetry = owner.settings.gpu && (owner.settings.gpuPower || owner.settings.gpuFrequency)
+                    ? owner.data->GpuTelemetry() : std::nullopt;
                 snapshot.network = owner.data->NetworkStatus(); snapshot.audio = owner.data->AudioOutputVolume();
                 snapshot.audioDevice = owner.data->AudioOutputDefault();
                 snapshot.wifi = owner.data->Controls()->Current("network.wifi");
@@ -3298,8 +3301,10 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         self.inputMethod = std::make_unique<status_bar_input_method::Service>();
     else if (!self.settings.inputMethod) self.inputMethod.reset();
     self.Demand("system.cpu", self.settings.cpu);
+    self.Demand("system.cpu.telemetry", self.settings.ShowsCpuDetails(), 2000);
     self.Demand("system.memory", self.settings.memory);
     self.Demand("system.gpu", self.settings.gpu);
+    self.Demand("system.gpu.telemetry", self.settings.gpu && (self.settings.gpuPower || self.settings.gpuFrequency), 2000);
     self.Demand("system.network.traffic", self.settings.traffic);
     self.Demand("system.network.status", true, 3000);
     self.Demand("network.wifi", true, 3000);

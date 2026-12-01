@@ -4,6 +4,7 @@
 #include "system_panel_model.h"
 #include "system/calendar/system_calendar_editor.h"
 #include "system/controls/system_control_prompt.h"
+#include "system/status_bar/status_bar_settings.h"
 #include "system/calendar/calendar_display.h"
 #include "common/l10n.h"
 #include "ui/preview/preview_png_writer.h"
@@ -83,6 +84,7 @@ struct PreviewState
     wr::WidgetMemoryDataSnapshot memory;
     wr::WidgetGpuDataSnapshot gpu;
     wr::WidgetGpuTelemetryDataSnapshot gpuTelemetry;
+    std::string gpuPreference;
     wr::WidgetNetworkTrafficDataSnapshot traffic;
     wr::WidgetResourceHistory history;
     std::int64_t now = 100000;
@@ -140,6 +142,7 @@ void FillResourceFixture(PreviewState& state, std::string_view preset)
     {
         wr::WidgetGpuAdapterDataSnapshot adapter;
         adapter.id = "gpu-preview-" + std::to_string(i);
+        adapter.persistentId = "physical-preview-" + std::to_string(i);
         adapter.name = i ? "Example integrated GPU" : "Example discrete GPU";
         adapter.usageAvailable = adapter.dedicatedUsageAvailable = adapter.sharedUsageAvailable = !(i && preset == "gpu-partial");
         adapter.usagePercent = i ? 61 : 23; adapter.dedicatedMemoryBytes = i ? 0 : 8ull << 30;
@@ -269,6 +272,7 @@ SystemPanelSource FixtureSource(const std::shared_ptr<PreviewState>& state)
     source.memory = [state] { ++state->reads; return state->memory; };
     source.gpu = [state] { ++state->reads; return state->gpu; };
     source.gpuTelemetry = [state] { ++state->reads; return state->gpuTelemetry; };
+    source.gpuSelectionChanged = [state](std::string id) { state->gpuPreference = std::move(id); };
     source.traffic = [state] { ++state->reads; return state->traffic; };
     source.history = [state](auto topic, auto identity) { ++state->reads; return state->history.Read(topic, identity); };
     source.now = [state] { return state->now; };
@@ -2835,8 +2839,28 @@ native_component_preview::Result ExportSystemPanelPreview(const native_component
             if (calendarPanel && preset == "agenda") CheckCalendarResponsive();
             if (calendarPanel && preset == "agenda") {CheckTimePickerInput();CheckCalendarManagement();CheckCalendarSeriesManagement();CheckCalendarPageVisuals(device,text,request,result,appearance,background,stage);}
             if (resources && preset == "gpu")
+            {
                 Require(model.Invoke("gpu.select") && model.Invoke("gpu:gpu-preview-1") &&
-                    Node(model.View(),"resource.card:0").text == L"61%", "GPU selection did not switch reading and history");
+                    Node(model.View(),"resource.card:0").text == L"61%" &&
+                    state->gpuPreference == "physical-preview-1", "GPU selection did not switch readings and save the device preference");
+                auto reopenedState = std::make_shared<PreviewState>();
+                FillResourceFixture(*reopenedState, preset);
+                auto& adapter = reopenedState->gpu.adapters[1];
+                adapter.id = "gpu-preview-reenumerated";
+                reopenedState->history.Append("system.gpu", adapter.id, {reopenedState->now, 61.0, {}});
+                auto restoredSettings = settings;
+                restoredSettings.gpuAdapterId = state->gpuPreference;
+                JsonValue stored;
+                StatusBarSettings decodedSettings;
+                Require(ParseJson(EncodeStatusBarSettings(restoredSettings), stored) &&
+                    DecodeStatusBarSettings(stored, decodedSettings) &&
+                    decodedSettings.gpuAdapterId == state->gpuPreference, "GPU selection did not round-trip through settings");
+                SystemPanelModel reopened(FixtureSource(reopenedState), decodedSettings, StatusBarAction::Gpu);
+                reopened.Refresh(available);
+                Require(Node(reopened.View(),"resource.card:0").text == L"61%" &&
+                    reopened.Invoke("gpu.select") && reopened.Invoke("gpu.auto") && reopenedState->gpuPreference.empty(),
+                    "the saved GPU preference did not survive re-enumeration or could not be cleared");
+            }
             if(resources&&preset=="cpu")CheckChartAndSwitchPixels(device,text,request,appearance,background);
             model.Close(); const auto reads = state->reads; model.Refresh(available); model.Close();
             Require(state->subscriptions.empty() && state->closes == 1 && state->reads == reads,

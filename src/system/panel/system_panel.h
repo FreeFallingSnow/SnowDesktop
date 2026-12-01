@@ -46,6 +46,7 @@ public:
     void SetTrayDragFeedback(TrayDragFeedback);
     void SetTrayPanelMenuHandler(std::function<UINT(POINT, HWND, bool, bool)>);
     void SetTrayStateChanged(std::function<void(HMONITOR,bool)>);
+    void SetGpuSelectionChanged(std::function<void(std::string)>);
     void SetNativeControlsHandler(std::function<void(HWND,RECT)>);
     void SetShortcutHandler(std::function<void(SystemPanelShortcut,HWND)>);
     void SetCalendarMenuHandler(std::function<UINT(POINT,HWND,CalendarMenuKind)>);
