@@ -10,6 +10,7 @@
 #include <winrt/Microsoft.UI.Xaml.h>
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.h>
+#include <winrt/Windows.UI.Text.h>
 
 #include <algorithm>
 #include <chrono>
@@ -217,6 +218,36 @@ inline muxc::Border InitializeSettingsGroup(const muxc::Border& root,
     return surface;
 }
 
+inline void StyleSettingsExpanderHeader(const muxc::Expander& expander, bool inlineSurface = false)
+{
+    expander.Loaded([inlineSurface](const auto& sender, const auto&) {
+        const auto disclosure = sender.template as<muxc::Expander>();
+        (void)disclosure.ApplyTemplate();
+        const auto normal = winrt::Windows::UI::Text::FontWeights::Normal();
+        const auto style = [inlineSurface, normal](const auto& self, const mux::DependencyObject& node, bool inHeader) -> void {
+            if (const auto border = node.try_as<muxc::Border>(); border && border.Name() == L"ExpanderContent")
+            {
+                if (inlineSurface)
+                {
+                    border.BorderThickness({0, 0, 0, 0});
+                    border.Background(nullptr);
+                }
+                return;
+            }
+            if (const auto header = node.try_as<muxc::Control>(); header && header.Name() == L"ExpanderHeader")
+            {
+                header.FontWeight(normal);
+                inHeader = true;
+            }
+            if (inHeader)
+                if (const auto text = node.try_as<muxc::TextBlock>()) text.FontWeight(normal);
+            for (int index = 0; index < muxm::VisualTreeHelper::GetChildrenCount(node); ++index)
+                self(self, muxm::VisualTreeHelper::GetChild(node, index), inHeader);
+        };
+        style(style, disclosure, false);
+    });
+}
+
 // A disclosure embedded in an existing settings surface keeps native keyboard
 // and automation behavior, without introducing another background or outline.
 inline void StyleInlineSettingsExpander(const muxc::Expander& expander)
@@ -232,17 +263,7 @@ inline void StyleInlineSettingsExpander(const muxc::Expander& expander)
         L"ExpanderHeaderBorderPointerOverBrush", L"ExpanderHeaderBorderPressedBrush",
         L"ExpanderHeaderDisabledBorderBrush"})
         expander.Resources().Insert(winrt::box_value(key), transparent);
-    expander.Loaded([](const auto& sender, const auto&) {
-        const auto disclosure = sender.template as<muxc::Expander>();
-        (void)disclosure.ApplyTemplate();
-        const auto flatten = [](const auto& self, const mux::DependencyObject& node) -> void {
-            if (const auto border = node.try_as<muxc::Border>(); border && border.Name() == L"ExpanderContent")
-            { border.BorderThickness({0, 0, 0, 0}); border.Background(nullptr); return; }
-            for (int index = 0; index < muxm::VisualTreeHelper::GetChildrenCount(node); ++index)
-                self(self, muxm::VisualTreeHelper::GetChild(node, index));
-        };
-        flatten(flatten, disclosure);
-    });
+    StyleSettingsExpanderHeader(expander, true);
 }
 
 // A straight divider belongs to the parent card, outside the native Expander

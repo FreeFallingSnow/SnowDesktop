@@ -2934,7 +2934,7 @@ struct SettingsWindowHost::Impl
                     detail = "writeFailed";
                     return false;
                 }
-                if (!themes::ApplyTarget(library, request.target, request.id, next, detail)) return false;
+                if (!themes::ApplyTarget(library, request.target, request.id, next, detail, request.activateScenario)) return false;
                 const auto theme = themes::Resolve(library.themes, request.id);
                 if (request.target == "global" && !themes::FullScope(theme->scopes))
                 {

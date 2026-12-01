@@ -126,16 +126,12 @@ struct TaskbarGradientControl
 struct DynamicRuleControl
 {
     muxc::StackPanel root{nullptr};
-    muxc::TextBlock detailTitle{nullptr};
-    muxc::TextBlock summary{nullptr};
-    muxc::ToggleSwitch enabled{nullptr};
     muxc::ComboBox theme{nullptr};
     muxc::ComboBox contentTheme{nullptr};
     muxc::StackPanel details{nullptr};
     muxc::StackPanel appearanceDetails{nullptr};
     muxc::StackPanel themeRows;
     muxc::StackPanel customAppearance{nullptr};
-    SettingRow enabledRow;
     SettingRow themeRow;
     SettingRow contentThemeRow;
     TaskbarGradientControl gradient;
@@ -151,7 +147,6 @@ struct DynamicRuleControl
     std::unique_ptr<ThemeLibraryControls> savedThemes;
     SystemTaskbarDynamicRule DockSettings::* member = nullptr;
 
-    winrt::event_token enabledToken{};
     winrt::event_token themeToken{};
     winrt::event_token contentThemeToken{};
     winrt::event_token glassToken{};
@@ -213,6 +208,11 @@ winrt::Windows::UI::Color ToColor(float red, float green, float blue) noexcept
 {
     return winrt::Windows::UI::Color{
         255, ToByte(red), ToByte(green), ToByte(blue)};
+}
+
+int TaskbarSceneIndex(const SystemTaskbarDynamicRule& rule) noexcept
+{
+    return rule.enabled ? 1 + std::clamp(static_cast<int>(rule.themeMode), 0, kSystemTaskbarThemeModeCount - 1) : 0;
 }
 
 int MainTaskbarThemeMode(const DockSettings& settings) noexcept
@@ -1072,7 +1072,7 @@ struct DockPagePresenter::Impl
         taskbarRulesHint = NewHint();
         InitializeDynamicRule(shellUiRule,
             &DockSettings::systemTaskbarShellUi);
-        shellUiRule.enabledRow.text.Children().Append(taskbarRulesHint);
+        shellUiRule.themeRow.text.Children().Append(taskbarRulesHint);
         InitializeDynamicRule(maximizedWindowRule,
             &DockSettings::systemTaskbarMaximizedWindow);
         InitializeDynamicRule(visibleWindowRule,
@@ -1301,39 +1301,24 @@ struct DockPagePresenter::Impl
     {
         control.root = muxc::StackPanel{};
         control.root.Spacing(6.0);
-        control.enabled = muxc::ToggleSwitch{};
-        control.enabled.HorizontalAlignment(mux::HorizontalAlignment::Right);
         control.theme = NewCombo();
         control.contentTheme = NewCombo();
         control.member = member;
-        control.enabledRow.Initialize(control.enabled);
-        control.enabledRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-
-        control.detailTitle = muxc::TextBlock{};
-        control.detailTitle.FontWeight(
-            winrt::Windows::UI::Text::FontWeights::SemiBold());
-        control.detailTitle.TextWrapping(mux::TextWrapping::Wrap);
-        control.summary = NewHint();
-
         control.details = muxc::StackPanel{};
         control.details.Spacing(0.0);
         control.details.HorizontalAlignment(
             mux::HorizontalAlignment::Stretch);
         control.contentThemeRow.Initialize(control.contentTheme);
-        // The always-visible scenario switch discloses its appearance editors.
-        control.details.Children().Append(control.enabledRow.root);
-        presenter_controls::StyleSettingsSubrow(control.enabledRow.root,
-            member == &DockSettings::systemTaskbarShellUi, 0.0);
         control.appearanceDetails = muxc::StackPanel{};
         control.appearanceDetails.Spacing(0.0);
-        control.appearanceDetails.Margin({16, 0, 0, 0});
         control.appearanceDetails.HorizontalAlignment(
             mux::HorizontalAlignment::Stretch);
         const std::string target = member == &DockSettings::systemTaskbarShellUi ? "taskbar/shellUi" :
             member == &DockSettings::systemTaskbarMaximizedWindow ? "taskbar/maximizedWindow" : "taskbar/visibleWindow";
         control.savedThemes = std::make_unique<ThemeLibraryControls>(localize, target, false, control.theme,
-            kSystemTaskbarThemeModeCount, static_cast<int>(SystemTaskbarThemeMode::Custom));
+            kSystemTaskbarThemeModeCount + 1, static_cast<int>(SystemTaskbarThemeMode::Custom) + 1);
         control.savedThemes->SetInlineSurface();
+        control.savedThemes->SetNoOverrideChoice(0);
         control.themeRow.Initialize(control.savedThemes->SelectionContent());
         control.themeRows.Children().Append(control.themeRow.root);
         control.themeRows.Children().Append(control.contentThemeRow.root);
@@ -1801,16 +1786,6 @@ struct DockPagePresenter::Impl
 
     void HookDynamicRule(DynamicRuleControl& control)
     {
-        control.enabledToken = control.enabled.Toggled(
-            [this, &control](const auto&, const auto&) {
-                UpdateDependentStates();
-                const bool value = control.enabled.IsOn();
-                const auto member = control.member;
-                EmitDock(SettingsUpdateMode::PreviewAndCommit,
-                    [member, value](DockSettings& settings) {
-                        (settings.*member).enabled = value;
-                    });
-            });
         control.themeToken = control.theme.SelectionChanged(
             [this, &control](const auto&, const auto&) {
                 UpdateDependentStates();
@@ -1823,9 +1798,11 @@ struct DockPagePresenter::Impl
                 const auto member = control.member;
                 EmitDock(SettingsUpdateMode::PreviewAndCommit,
                     [member, value, global = globalAppearance](DockSettings& settings) {
-                        SelectTaskbarRuleTheme(settings.*member,
-                            static_cast<SystemTaskbarThemeMode>(std::clamp(
-                                value, 0, kSystemTaskbarThemeModeCount - 1)), global);
+                        auto& rule = settings.*member;
+                        rule.enabled = value > 0;
+                        if (rule.enabled)
+                            SelectTaskbarRuleTheme(rule, static_cast<SystemTaskbarThemeMode>(
+                                std::clamp(value - 1, 0, kSystemTaskbarThemeModeCount - 1)), global);
                     });
             });
         control.contentThemeToken = control.contentTheme.SelectionChanged(
@@ -2108,9 +2085,7 @@ struct DockPagePresenter::Impl
         const auto& rule = settings.*control.member;
         PatchGradient(control.gradient, rule.appearance.panelGradient);
         control.gradient.borderEditor->SetValue(rule.appearance);
-        control.enabled.IsOn(rule.enabled);
-        control.theme.SelectedIndex(std::clamp(
-            static_cast<int>(rule.themeMode), 0, kSystemTaskbarThemeModeCount - 1));
+        control.theme.SelectedIndex(TaskbarSceneIndex(rule));
         control.contentTheme.SelectedIndex(
             std::clamp(rule.contentTheme, -1, 1) + 1);
         PatchColor(control.backgroundColor, settings);
@@ -2319,24 +2294,19 @@ struct DockPagePresenter::Impl
 
         for (DynamicRuleControl* control : dynamicRules)
         {
-            const bool enabled = taskbarAllowed && control->enabled.IsOn();
-            control->enabledRow.SetEnabled(taskbarAllowed);
-            const bool native = control->savedThemes->NativeSelection() ==
-                static_cast<int>(SystemTaskbarThemeMode::Native);
-            const bool custom = control->savedThemes->CustomSelected() && control->savedThemes->NativeSelection() ==
-                static_cast<int>(SystemTaskbarThemeMode::Custom);
-            control->appearanceDetails.Visibility(enabled
-                    ? mux::Visibility::Visible
-                    : mux::Visibility::Collapsed);
-            control->appearanceDetails.IsHitTestVisible(enabled);
-            control->contentThemeRow.root.Visibility(!control->savedThemes->HasSavedSelection() && !native && !IsClassicSystemTaskbar()
+            const int selection = control->savedThemes->NativeSelection();
+            const bool enabled = taskbarAllowed && selection > 0;
+            const bool native = selection == 1 + static_cast<int>(SystemTaskbarThemeMode::Native);
+            const bool custom = control->savedThemes->CustomSelected() &&
+                selection == 1 + static_cast<int>(SystemTaskbarThemeMode::Custom);
+            control->contentThemeRow.root.Visibility(enabled && !control->savedThemes->HasSavedSelection() && !native && !IsClassicSystemTaskbar()
                     ? mux::Visibility::Visible
                     : mux::Visibility::Collapsed);
             presenter_controls::UpdateSettingsSubrows(control->themeRows, 0);
             control->customAppearance.Visibility(custom
                     ? mux::Visibility::Visible
                     : mux::Visibility::Collapsed);
-            control->themeRow.SetEnabled(enabled);
+            control->themeRow.SetEnabled(taskbarAllowed);
             control->contentThemeRow.SetEnabled(enabled && !native);
             control->backgroundColor.root.Visibility(control->gradient.enabled ? mux::Visibility::Collapsed : mux::Visibility::Visible);
             control->backgroundAlpha.root.Visibility(control->gradient.enabled ? mux::Visibility::Collapsed : mux::Visibility::Visible);
@@ -2354,7 +2324,6 @@ struct DockPagePresenter::Impl
             control->acrylicRow.SetEnabled(
                 enabled && custom && control->glass.IsOn());
             control->gradient.sections.UpdateRows();
-            RefreshDynamicRuleSummary(*control);
         }
         taskbarGradient.sections.UpdateRows();
         presenter_controls::UpdateSettingsSubrows(itemsCard.content, 0);
@@ -2784,21 +2753,6 @@ struct DockPagePresenter::Impl
         return result;
     }
 
-    void RefreshDynamicRuleSummary(DynamicRuleControl& control)
-    {
-        const std::wstring summary = control.enabled.IsOn()
-            ? (control.theme.SelectedItem() ? std::wstring(winrt::unbox_value<winrt::hstring>(control.theme.SelectedItem()).c_str()) : L"")
-            : L("app.settings.hotkey_status_disabled", L"Disabled");
-        control.summary.Text(summary);
-
-        const winrt::hstring contextText = control.detailTitle.Text();
-        const std::wstring context{
-            contextText.c_str(), contextText.size()};
-        muxa::AutomationProperties::SetName(control.enabled, context);
-        muxa::AutomationProperties::SetHelpText(control.enabled,
-            ContextualText(context, summary));
-    }
-
     void SetDynamicRuleAutomation(
         DynamicRuleControl& control,
         std::wstring_view context)
@@ -2812,11 +2766,8 @@ struct DockPagePresenter::Impl
             muxa::AutomationProperties::SetHelpText(element, help);
         };
 
-        muxa::AutomationProperties::SetName(control.enabled,
-            ContextualText(context,
-                L("app.settings.widgets_enabled", L"Enabled")));
-        muxa::AutomationProperties::SetHelpText(control.enabled, help);
-        set(control.theme, control.themeRow.label.Text());
+        muxa::AutomationProperties::SetName(control.theme, context);
+        muxa::AutomationProperties::SetHelpText(control.theme, help);
         set(control.contentTheme, control.contentThemeRow.label.Text());
         set(control.backgroundColor.editor.button,
             control.backgroundColor.editor.row.label.Text());
@@ -2863,7 +2814,6 @@ struct DockPagePresenter::Impl
                     L"Override theme")));
         muxa::AutomationProperties::SetHelpText(
             control.appearanceDetails, help);
-        RefreshDynamicRuleSummary(control);
     }
 
     void ReplaceContentThemeItems(const muxc::ComboBox& combo)
@@ -3275,11 +3225,9 @@ struct DockPagePresenter::Impl
         std::wstring_view fallback)
     {
         const std::wstring context = L(titleKey, fallback);
-        control.detailTitle.Text(context);
-        control.enabledRow.SetText(context);
-        control.themeRow.SetText(L(
-            "app.settings.taskbar_dynamic_theme", L"Override theme"));
+        control.themeRow.SetText(context);
         ReplaceTaskbarThemeItems(control.theme);
+        control.theme.Items().InsertAt(0, winrt::box_value(L("appearance.scene.noOverride", L"No override")));
         control.contentThemeRow.SetText(L(
             "app.settings.taskbar_foreground_color",
             L"Taskbar Icon and Text Color"));
@@ -3357,7 +3305,7 @@ struct DockPagePresenter::Impl
             ? BarMonitorVisibility(dock.monitorScope, dock.monitorVisibility) : 0);
         taskbarThemes->SyncSelection(MainTaskbarThemeMode(dock), snapshot.values);
         for (auto* control : dynamicRules)
-            control->savedThemes->SyncSelection(static_cast<int>((dock.*control->member).themeMode), snapshot.values);
+            control->savedThemes->SyncSelection(TaskbarSceneIndex(dock.*control->member), snapshot.values);
         UpdateDependentStates();
         updatingControls = previousUpdating;
     }
@@ -3541,13 +3489,13 @@ struct DockPagePresenter::Impl
         if (id == "taskbar.restartExplorer") return restartExplorerButton;
         if (id == "taskbar.dynamic.visibleWindow" ||
             id == "taskbar.visibleWindow")
-            return visibleWindowRule.enabled;
+            return visibleWindowRule.theme;
         if (id == "taskbar.dynamic.maximizedWindow" ||
             id == "taskbar.maximizedWindow")
-            return maximizedWindowRule.enabled;
+            return maximizedWindowRule.theme;
         if (id == "taskbar.dynamic.shellUi" ||
             id == "taskbar.shellUi")
-            return shellUiRule.enabled;
+            return shellUiRule.theme;
         return nullptr;
     }
 
@@ -3593,7 +3541,6 @@ struct DockPagePresenter::Impl
     {
         try
         {
-            control.enabled.Toggled(control.enabledToken);
             control.theme.SelectionChanged(control.themeToken);
             control.contentTheme.SelectionChanged(control.contentThemeToken);
             control.glass.Toggled(control.glassToken);

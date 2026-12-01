@@ -77,7 +77,7 @@ bool PrepareGlobalThemeEdit(SettingsValues& values,
 void PrepareQuickPanelSelectionEdit(SettingsValues& values,
     const GeneralSettings& previous, const Library* library = nullptr);
 bool ApplyTarget(const Library& library, std::string_view target, std::string_view id,
-    SettingsValues& values, std::string& error);
+    SettingsValues& values, std::string& error, bool activateScenario = false);
 // Change only a currently followed child and its last-successful graph. This
 // graph is separate from the authored package and can select a different source.
 bool ApplyFollowedGlobalBinding(Reference& reference, const Theme& nextTheme,

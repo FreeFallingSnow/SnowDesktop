@@ -390,7 +390,7 @@ void PrepareQuickPanelSelectionEdit(SettingsValues& values,
 }
 
 bool ApplyTarget(const Library& library, std::string_view target, std::string_view id,
-    SettingsValues& values, std::string& error)
+    SettingsValues& values, std::string& error, bool activateScenario)
 {
     const auto theme = Resolve(library.themes, id);
     if (!theme || theme->kind != TargetKind(target) || (theme->kind == Kind::Global &&
@@ -423,7 +423,12 @@ bool ApplyTarget(const Library& library, std::string_view target, std::string_vi
     else if (target == "quickPanel")
     { values.general.quickNavigationAppearance = snapshot; ApplyQuickPanel(values.navigation, *theme); }
     else if (target == "popup") values.general.collectionPopupAppearance = snapshot;
-    else if (const auto popupMember = PopupRule(target)) (values.general.*popupMember).theme = snapshot;
+    else if (const auto popupMember = PopupRule(target))
+    {
+        auto& rule = values.general.*popupMember;
+        rule.theme = snapshot;
+        if (activateScenario) rule.enabled = true;
+    }
     else if (target == "statusBar") values.general.statusBar.theme = snapshot;
     else if (target == "dock")
     { ApplyAppearance(values.dock.customAppearance, theme->appearance); values.dock.appearancePreset = kAppearancePresetCustom; values.dock.followComponentAppearance = false; }
@@ -432,6 +437,7 @@ bool ApplyTarget(const Library& library, std::string_view target, std::string_vi
         auto& rule = values.dock.*dockMember;
         ApplyAppearance(rule.appearance, theme->appearance);
         rule.appearancePreset = kAppearancePresetCustom;
+        if (activateScenario) rule.enabled = true;
     }
     else if (const auto* monitor = FindBarMonitorThemeTarget(target))
     {
@@ -441,12 +447,18 @@ bool ApplyTarget(const Library& library, std::string_view target, std::string_vi
     }
     else if (target == "taskbar")
     { ApplyAppearance(values.dock.systemTaskbarAppearance, theme->appearance); values.dock.systemTaskbarFollowPersonalization = false; values.dock.systemTaskbarContentTheme = theme->appearance.contentTheme; }
-    else if (const auto statusMember = StatusRule(target)) (values.general.statusBar.*statusMember).theme = snapshot;
+    else if (const auto statusMember = StatusRule(target))
+    {
+        auto& rule = values.general.statusBar.*statusMember;
+        rule.theme = snapshot;
+        if (activateScenario) rule.enabled = true;
+    }
     else if (const auto taskbarMember = TaskbarRule(target))
     {
         auto& rule = values.dock.*taskbarMember;
         ApplyAppearance(rule.appearance, theme->appearance);
         rule.themeMode = SystemTaskbarThemeMode::Custom; rule.contentTheme = theme->appearance.contentTheme;
+        if (activateScenario) rule.enabled = true;
     }
     else { error = "invalidSelection"; return false; }
     return true;
