@@ -43,6 +43,11 @@ void NormalizeStatusBarSettings(StatusBarSettings& value)
     normalizeOrder(value.leftOrder, defaults.leftOrder);
     normalizeOrder(value.rightOrder, defaults.rightOrder);
     normalizeOrder(value.metricOrder, defaults.metricOrder);
+    VisitStatusBarReadoutModes([&](const char*, auto member, bool supportsAlternating) {
+        const int maximum = supportsAlternating ? 2 : 1;
+        const int mode = static_cast<int>(value.*member);
+        if (mode < 0 || mode > maximum) value.*member = StatusBarReadoutMode::Adaptive;
+    });
     if (value.gpuAdapterId.size() > 64 || std::any_of(value.gpuAdapterId.begin(), value.gpuAdapterId.end(), [](char ch) {
         return !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-');
     })) value.gpuAdapterId.clear();
@@ -109,6 +114,15 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
         {
             if (!field->IsBoolean()) valid = false;
             else value.*member = field->boolean;
+        }
+    });
+    VisitStatusBarReadoutModes([&](const char* key, auto member, bool supportsAlternating) {
+        if (const auto* field = input.Find(key))
+        {
+            const int maximum = supportsAlternating ? 2 : 1;
+            if (!field->IsNumber() || field->number < 0 || field->number > maximum ||
+                std::floor(field->number) != field->number) valid = false;
+            else value.*member = static_cast<StatusBarReadoutMode>(static_cast<int>(field->number));
         }
     });
     if (const auto* field = input.Find("gpuAdapterId"))
@@ -246,6 +260,9 @@ std::string EncodeStatusBarSettings(StatusBarSettings value)
     if (!valid) return {};
     VisitStatusBarFlags([&](const char* key, auto member) {
         text << ",\"" << key << "\":" << (value.*member ? "true" : "false");
+    });
+    VisitStatusBarReadoutModes([&](const char* key, auto member, bool) {
+        text << ",\"" << key << "\":" << static_cast<int>(value.*member);
     });
     if (!value.gpuAdapterId.empty()) text << ",\"gpuAdapterId\":\"" << value.gpuAdapterId << '"';
     const auto writeList = [&](const char* key, const auto& list) {

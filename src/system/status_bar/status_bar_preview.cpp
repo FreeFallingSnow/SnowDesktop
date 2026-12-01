@@ -156,10 +156,9 @@ void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, 
     const auto& control = Item(items, "controlCenter");
     const bool hasBattery = !control.controlGlyphs[2].empty();
     std::vector<RECT> rectangles;
-    ComPtr<IDWriteTextFormat> font;
-    Require(snowdesktop::app_fonts::CreateTextFormat(text, L"Segoe UI", DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
-        DWRITE_FONT_STRETCH_NORMAL, 12.f * scale, L"", &font));
-    font->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    StatusBarDrawResources textResources;
+    Require(textResources.PrepareText(text, scale));
+    const auto& font = textResources.format;
     float controlsWidth = (hasBattery ? 84.f : 56.f) * scale;
     if (!control.batteryPercentageText.empty())
     {
@@ -229,6 +228,8 @@ void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, 
         const bool twoLineClock = StatusBarUsesTwoLineClock(merged);
         const auto displayed = StatusBarDisplayText(item, static_cast<UINT>(height), scale, merged);
         Require(text->CreateTextLayout(displayed.c_str(), static_cast<UINT32>(displayed.size()), font.Get(), 4000, 400, &layout));
+        if (IsStatusBarMetric(item.action))
+            Require(ApplyStatusBarReadoutDigitSpacing(layout.Get(), displayed, textResources.readoutDigitAdvance));
         DWRITE_TEXT_METRICS metrics{}; Require(layout->GetMetrics(&metrics));
         if (merged && item.key == "clock")
             Require(metrics.lineCount == (twoLineClock ? 2u : 1u) && metrics.height <= r.bottom - r.top + 1,
@@ -240,7 +241,7 @@ void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, 
         const auto& cell = item.left && !IsRectEmpty(&item.contentBounds) ? item.contentBounds : r;
         Require(metrics.widthIncludingTrailingWhitespace <= cell.right - cell.left - reserved + 1,
             "status bar item clips visible text");
-        if (item.metricLineBreak != std::wstring::npos && item.action != StatusBarAction::Memory)
+        if (item.metricLineBreak != std::wstring::npos && item.action != StatusBarAction::Memory && item.alternateReadings.empty())
             Require(cell.right - cell.left <= std::ceil(metrics.widthIncludingTrailingWhitespace + 8.f * scale),
                 "monitoring details must reserve only their measured text and padding");
     }
@@ -305,11 +306,19 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                 settings.gpuTemperature = settings.gpuPower = settings.gpuFrequency = true;
                 settings.gpuAdapterId = "physical-preview";
             }
-            if (preset == "merged")
+            if (merged)
             {
-                settings.cpuTemperature = settings.cpuPower = true;
-                settings.gpuTemperature = settings.gpuPower = true;
+                settings.cpuTemperature = settings.cpuPower = settings.cpuFrequency = true;
+                settings.gpuTemperature = settings.gpuPower = settings.gpuFrequency = true;
                 settings.gpuAdapterId = "physical-preview";
+                if (preset == "percentage-merged")
+                {
+                    settings.cpuReadoutMode = StatusBarReadoutMode::Alternating;
+                    settings.memoryReadoutMode = StatusBarReadoutMode::SingleLine;
+                    settings.gpuReadoutMode = StatusBarReadoutMode::SingleLine;
+                    settings.trafficReadoutMode = StatusBarReadoutMode::Alternating;
+                    data.readoutPhase = 1;
+                }
             }
             settings.pinnedTrayItems = {"bar-preview-0", "bar-preview-1"};
             if (preset == "scaled" || preset == "percentage-scaled") settings.scale = 1.5f;
@@ -332,11 +341,12 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             if (preset == "updated")
             {
                 data.trayExpanded = true;
-                data.cpu->usagePercent = 100; data.memory->usedBytes = data.memory->totalBytes;
-                data.gpu->adapters[0].usagePercent = 100;
-                data.cpuTelemetry->metrics.temperatureCelsius = 103.0;
-                data.cpuTelemetry->metrics.packagePowerWatts = 102.5;
-                data.traffic->downloadBytesPerSecond = data.traffic->uploadBytesPerSecond = 999ull << 40;
+                data.cpu->usagePercent = 1; data.memory->usedBytes = data.memory->totalBytes;
+                data.gpu->adapters[0].usagePercent = 2;
+                data.cpuTelemetry->metrics.temperatureCelsius = 12.0;
+                data.cpuTelemetry->metrics.packagePowerWatts = 22.1;
+                data.traffic->downloadBytesPerSecond = 1500;
+                data.traffic->uploadBytesPerSecond = 810;
                 data.clock = L"2026/09/26   11:59";
             }
             if (preset == "full")
@@ -783,9 +793,8 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                     const auto& before = infoItems[i].bounds;
                     if (!item.left)
                         Require(EqualRect(&before, &item.bounds) != FALSE, "left readout changes shifted a center or right item");
-                    else if (item.key == "memory" && !IsRectEmpty(&before) && !IsRectEmpty(&item.bounds))
-                        Require(before.right - before.left == item.bounds.right - item.bounds.left,
-                            "resource readout width changed with its percentage");
+                    else if (IsStatusBarMetric(item.action))
+                        Require(EqualRect(&before, &item.bounds), "same-length monitoring values shifted a readout");
                 }
             }
             ComPtr<ID2D1Bitmap1> readback;

@@ -57,6 +57,8 @@ struct TrayPanelSettings
     friend bool operator==(const TrayPanelSettings&, const TrayPanelSettings&) = default;
 };
 
+enum class StatusBarReadoutMode { Adaptive = 0, SingleLine = 1, Alternating = 2 };
+
 struct StatusBarSettings
 {
     bool enabled = false;
@@ -87,6 +89,10 @@ struct StatusBarSettings
     bool inputMethod = true;
     bool inputMethodSystemPanel = false;
     bool cpu = false, memory = false, gpu = false, traffic = false;
+    StatusBarReadoutMode cpuReadoutMode = StatusBarReadoutMode::Adaptive;
+    StatusBarReadoutMode memoryReadoutMode = StatusBarReadoutMode::Adaptive;
+    StatusBarReadoutMode gpuReadoutMode = StatusBarReadoutMode::Adaptive;
+    StatusBarReadoutMode trafficReadoutMode = StatusBarReadoutMode::Adaptive;
     bool cpuTemperature = false, cpuPower = false, cpuFrequency = false;
     bool gpuTemperature = false, gpuPower = false, gpuFrequency = false;
     std::string gpuAdapterId;

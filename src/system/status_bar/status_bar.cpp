@@ -574,9 +574,9 @@ struct StatusBar::Impl
             auto body = item.icon ? (item.icon->tip.empty() ? item.icon->application : item.icon->tip) : item.tip;
             auto key = item.icon ? "tray/" + item.icon->key : "bar/" + item.key;
             RECT anchor = item.bounds;
-            // Compact hover targets must not pull the tooltip into the taller
-            // merged strip. Place owned surfaces beyond its outer edge.
-            if (mergedDockHeight) { anchor.top = 0; anchor.bottom = static_cast<LONG>(height); }
+            // Use the desktop-facing strip edge while keeping the hovered item's horizontal anchor.
+            anchor.top = 0;
+            anchor.bottom = static_cast<LONG>(height);
             if (item.key == "controlCenter" && item.glyph.empty() && tooltipControlPart)
             {
                 const auto part = *tooltipControlPart;
@@ -595,7 +595,7 @@ struct StatusBar::Impl
             MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT*>(&anchor), 2);
             tooltip.SetTarget(std::move(key), std::move(body), anchor,
                 monitorLayout.position == DockPosition::Bottom ? NativeTooltipPlacement::Above : NativeTooltipPlacement::Below,
-                immediate);
+                immediate, {}, 4);
         }
         bool PointerOverTrayPopup() const
         {
@@ -1178,6 +1178,7 @@ struct StatusBar::Impl
                 SYSTEMTIME localTime{};
                 GetLocalTime(&localTime);
                 snapshot.clock = StatusBarClockText(localTime, owner.settings.clockShowSeconds);
+                snapshot.readoutPhase = GetTickCount64() / 3000;
                 snapshot.cpu = owner.data->Cpu(); snapshot.memory = owner.data->Memory();
                 snapshot.gpu = owner.data->Gpu(true); snapshot.traffic = owner.data->NetworkTraffic();
                 snapshot.cpuTelemetry = owner.settings.ShowsCpuDetails() ? owner.data->CpuTelemetry() : std::nullopt;
@@ -1331,7 +1332,7 @@ struct StatusBar::Impl
             if (!initialNoop)
             {
                 auto result = drawResources.PrepareText(owner.text.Get(), TrayScale());
-                if (SUCCEEDED(result)) result = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(),
+                if (SUCCEEDED(result)) result = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), drawResources.readoutDigitAdvance,
                     items, static_cast<UINT>(client.right), static_cast<UINT>(client.bottom), TrayScale(),
                     mergedDockHeight > 0, owner.settings.timeNotificationRightAligned, contentLayout, dockQuickSearch,
                     &frame.layoutReusable);
@@ -1400,7 +1401,7 @@ struct StatusBar::Impl
                 // The affected regions can still be redrawn on the same surface.
                 auto arrangedLayout = contentLayout;
                 bool arranged = false;
-                const auto result = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), items,
+                const auto result = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), drawResources.readoutDigitAdvance, items,
                     w, h, TrayScale(), mergedDockHeight > 0, owner.settings.timeNotificationRightAligned,
                     arrangedLayout, dockQuickSearch, &arranged);
                 if (SUCCEEDED(result) && arranged)
@@ -1536,7 +1537,7 @@ struct StatusBar::Impl
             if (scrollFrame && !focusFrame)
             {
                 auto arranged = drawResources.PrepareText(owner.text.Get(), TrayScale());
-                if (SUCCEEDED(arranged)) arranged = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(),
+                if (SUCCEEDED(arranged)) arranged = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), drawResources.readoutDigitAdvance,
                     items, w, h, TrayScale(), mergedDockHeight > 0, owner.settings.timeNotificationRightAligned,
                     contentLayout, dockQuickSearch, &retainedFrameValid);
                 if (FAILED(arranged)) { paintError(arranged); return; }

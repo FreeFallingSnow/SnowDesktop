@@ -92,6 +92,21 @@ struct StatusBarPagePresenter::Impl
         bool StatusBarSettings::* parent;
         std::array<ProcessorMetric, 3> options;
     };
+    struct ReadoutModeRow
+    {
+        const char* key;
+        StatusBarReadoutMode StatusBarSettings::* member;
+        muxc::ComboBox combo;
+        SettingRow row;
+
+        int ChoiceCount() const { return member == &StatusBarSettings::memoryReadoutMode ? 2 : 3; }
+    };
+    std::array<ReadoutModeRow, 4> readoutModes{{
+        {"statusBar.cpuReadoutMode", &StatusBarSettings::cpuReadoutMode, {}, {}},
+        {"statusBar.memoryReadoutMode", &StatusBarSettings::memoryReadoutMode, {}, {}},
+        {"statusBar.gpuReadoutMode", &StatusBarSettings::gpuReadoutMode, {}, {}},
+        {"statusBar.trafficReadoutMode", &StatusBarSettings::trafficReadoutMode, {}, {}},
+    }};
     std::vector<std::unique_ptr<Toggle>> toggles;
     std::array<ProcessorMetrics, 2> processorMetrics{{
         {&StatusBarSettings::cpu, {{
@@ -252,6 +267,22 @@ struct StatusBarPagePresenter::Impl
             revoke.push_back([check, token] { check.Click(token); });
         }
     }
+    void AddReadoutModeRow(ReadoutModeRow& mode)
+    {
+        mode.combo.Width(200);
+        mode.row.Initialize(mode.combo);
+        mode.row.SetControlAlignment(mux::HorizontalAlignment::Right);
+        infoItems.Children().Append(mode.row.root);
+        const auto combo = mode.combo;
+        const auto member = mode.member;
+        const int count = mode.ChoiceCount();
+        const auto token = combo.SelectionChanged([this, combo, member, count](const auto&, const auto&) {
+            const int index = combo.SelectedIndex();
+            if (index >= 0 && index < count)
+                Emit([member, index](auto& settings) { settings.*member = static_cast<StatusBarReadoutMode>(index); });
+        });
+        revoke.push_back([combo, token] { combo.SelectionChanged(token); });
+    }
     void ScaleChanged(double percent)
     {
         if (syncing || closed || !active || !std::isfinite(percent)) return;
@@ -372,9 +403,13 @@ struct StatusBarPagePresenter::Impl
             control.SelectionChanged(foregroundPositionSelection);
         });
         ProcessorRow("statusBar.cpu", processorMetrics[0]);
+        AddReadoutModeRow(readoutModes[0]);
         ToggleRow(infoItems, "statusBar.memory", "statusBar.memory", &StatusBarSettings::memory);
+        AddReadoutModeRow(readoutModes[1]);
         ProcessorRow("statusBar.gpu", processorMetrics[1]);
+        AddReadoutModeRow(readoutModes[2]);
         ToggleRow(infoItems, "statusBar.traffic", "statusBar.traffic", &StatusBarSettings::traffic);
+        AddReadoutModeRow(readoutModes[3]);
         auto timeNotification = leftItems;
         muxc::StackPanel controlCenter; controlCenter.Spacing(2);
         controlCenterSection.Content(controlCenter);
@@ -550,6 +585,11 @@ struct StatusBarPagePresenter::Impl
         syncing = true;
         for (auto& toggle : toggles) toggle->control.IsOn(value.*(toggle->member));
         edge.SelectedIndex(static_cast<int>(value.position));
+        for (auto& mode : readoutModes)
+        {
+            mode.combo.SelectedIndex(static_cast<int>(value.*(mode.member)));
+            mode.row.SetEnabled(value.enabled);
+        }
         monitors.SetSelection(value.enabled ? BarMonitorVisibility(value.monitorScope, value.monitorVisibility) : 0);
         edgeRevealGesture.SelectedIndex(value.edgeRevealGesture);
         clockPanel.SelectedIndex(value.clockSystemPanel ? 1 : 0);
@@ -627,6 +667,16 @@ struct StatusBarPagePresenter::Impl
                 option.text.Text(L(option.label));
                 mux::Automation::AutomationProperties::SetName(option.check, L(option.focus));
             }
+        constexpr const char* readoutLabels[]{
+            "statusBar.readoutAdaptive", "statusBar.readoutSingleLine", "statusBar.readoutAlternating"};
+        for (auto& mode : readoutModes)
+        {
+            mode.row.SetText(L(mode.key));
+            mux::Automation::AutomationProperties::SetName(mode.combo, mode.row.label.Text());
+            mode.combo.Items().Clear();
+            for (int index = 0; index < mode.ChoiceCount(); ++index)
+                mode.combo.Items().Append(winrt::box_value(L(readoutLabels[index])));
+        }
         layoutTitle.Text(L("statusBar.layout"));
         mergedTitle.Text(L("settings.bars.mergedSettings"));
         mux::Automation::AutomationProperties::SetName(mergedSection, mergedTitle.Text());
@@ -806,8 +856,11 @@ void StatusBarPagePresenter::Activate(std::string_view focusId)
     impl_->monitorOverrides->Refresh();
     impl_->defaultTheme.themes->Refresh();
     for (auto& rule : impl_->rules) rule->theme.themes->Refresh();
-    if (focusId == "statusBar.cpu" || focusId == "statusBar.gpu")
+    if (focusId == "statusBar.cpu" || focusId == "statusBar.gpu" ||
+        focusId == "statusBar.memory" || focusId == "statusBar.traffic")
         impl_->infoSection.IsExpanded(true);
+    for (const auto& mode : impl_->readoutModes)
+        if (mode.key == focusId) impl_->infoSection.IsExpanded(true);
     for (const auto& metrics : impl_->processorMetrics)
         for (const auto& option : metrics.options)
             if (option.focus == focusId) impl_->infoSection.IsExpanded(true);
@@ -877,6 +930,7 @@ void StatusBarPagePresenter::RegisterFocusTargets(const std::function<void(std::
     target("statusBar.theme", impl_->defaultTheme.row.root);
     for (auto& rule : impl_->rules) target(rule->focus, rule->enabledRow.root);
     for (auto& toggle : impl_->toggles) target(toggle->focus, toggle->row.root);
+    for (auto& mode : impl_->readoutModes) target(mode.key, mode.row.root);
     for (const auto& metrics : impl_->processorMetrics)
         for (const auto& option : metrics.options) target(option.focus, option.check);
 }

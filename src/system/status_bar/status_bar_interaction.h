@@ -4,11 +4,6 @@
 
 namespace snowdesktop
 {
-inline bool IsStatusBarMetric(StatusBarAction action)
-{
-    using Action = StatusBarAction;
-    return action == Action::Cpu || action == Action::Memory || action == Action::Gpu || action == Action::Traffic;
-}
 struct StatusBarMetricSlot
 {
     std::string key;

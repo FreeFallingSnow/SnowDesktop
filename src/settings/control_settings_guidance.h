@@ -536,6 +536,10 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"gpuPower", "Adds GPU power draw in watts to the visible GPU counter for the selected adapter, when reported by a compatible NVIDIA driver."},
     {"gpuFrequency", "Adds graphics core frequency in GHz to the visible GPU counter for the selected adapter, when reported by a compatible NVIDIA driver."},
     {"gpuAdapterId", "Stores the opaque adapter selected in the native GPU panel. An empty string restores automatic selection. If the saved adapter is missing, the bar uses an available adapter and retains the preference."},
+    {"cpuReadoutMode", "Chooses the CPU counter's presentation while it is shown. 0 adapts to bar height, 1 shows all enabled readings on one line, and 2 keeps the CPU label and cycles through utilization and the enabled details every three seconds."},
+    {"memoryReadoutMode", "Chooses the memory counter's presentation while it is shown. 0 separates RAM from the percentage when the bar is tall enough, and 1 keeps them on one line."},
+    {"gpuReadoutMode", "Chooses the GPU counter's presentation while it is shown. 0 adapts to bar height, 1 shows all enabled readings on one line, and 2 keeps the GPU label and cycles through utilization and the enabled details every three seconds."},
+    {"trafficReadoutMode", "Chooses the network rate counter's presentation while it is shown. 0 adapts to bar height, 1 displays both rates on one line, and 2 alternates download and upload every three seconds."},
 });
 
 template<>

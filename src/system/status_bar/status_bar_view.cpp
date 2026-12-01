@@ -12,7 +12,7 @@
 #include "system/tray/tray_presentation.h"
 #include "common/l10n.h"
 #include "common/utils.h"
-#include <dwrite.h>
+#include <dwrite_1.h>
 #include <dcomp.h>
 #include <shellapi.h>
 #include <wrl/client.h>
@@ -27,6 +27,44 @@ using Microsoft::WRL::ComPtr;
 namespace
 {
 constexpr float kTextInset = 4.f;
+constexpr std::wstring_view kReadoutDigits = L"0123456789";
+
+bool IsReadoutDigit(wchar_t c)
+{
+    return c >= L'0' && c <= L'9';
+}
+
+bool SameReadoutShape(std::wstring_view a, std::wstring_view b)
+{
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](wchar_t left, wchar_t right) {
+        return left == right || (IsReadoutDigit(left) && IsReadoutDigit(right));
+    });
+}
+
+bool SameAlternateReadoutShapes(const StatusBarItem& a, const StatusBarItem& b)
+{
+    return std::equal(a.alternateReadings.begin(), a.alternateReadings.end(),
+        b.alternateReadings.begin(), b.alternateReadings.end(), SameReadoutShape);
+}
+
+float MeasureReadoutDigitAdvance(IDWriteFactory* factory, IDWriteTextFormat* format)
+{
+    constexpr std::wstring_view sample = L"0 1 2 3 4 5 6 7 8 9";
+    ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(factory->CreateTextLayout(sample.data(), static_cast<UINT32>(sample.size()),
+            format, 2000.f, 200.f, &layout))) return 0.f;
+    std::array<DWRITE_CLUSTER_METRICS, sample.size()> clusters{};
+    UINT32 count = 0;
+    if (FAILED(layout->GetClusterMetrics(clusters.data(), static_cast<UINT32>(clusters.size()), &count))) return 0.f;
+    float advance = 0.f;
+    std::size_t position = 0;
+    for (UINT32 i = 0; i < count && position < sample.size(); ++i)
+    {
+        if (IsReadoutDigit(sample[position])) advance = std::max(advance, clusters[i].width);
+        position += clusters[i].length;
+    }
+    return advance;
+}
 
 bool IsProcessorReadout(StatusBarAction action)
 {
@@ -34,14 +72,20 @@ bool IsProcessorReadout(StatusBarAction action)
 }
 
 void AppendHardwareReading(StatusBarItem& item, bool enabled, std::optional<double> value,
-    const wchar_t* unit, int precision)
+    const wchar_t* unit, int precision, bool keepOnFirstLine = false)
 {
     if (!enabled) return;
-    if (item.metricLineBreak == std::wstring::npos) item.metricLineBreak = item.text.size();
-    const auto reading = StatusBarHardwareQuantity(value, unit, precision);
+    auto reading = StatusBarHardwareQuantity(value, unit, precision);
+    if (reading == L"—") { reading += L" "; reading += unit; }
+    if (item.readoutMode == StatusBarReadoutMode::Alternating)
+    {
+        if (item.alternateReadings.empty()) item.alternateReadings.push_back(item.text);
+        item.alternateReadings.push_back((item.action == StatusBarAction::Cpu ? L"CPU " : L"GPU ") + reading);
+        return;
+    }
+    if (!keepOnFirstLine && item.metricLineBreak == std::wstring::npos) item.metricLineBreak = item.text.size();
     item.text += L" · ";
     item.text += reading;
-    if (reading == L"—") { item.text += L" "; item.text += unit; }
 }
 
 // Microsoft Fluent System Icons: Alert 24 Filled, MIT.
@@ -102,7 +146,7 @@ bool DrawNotificationBell(ID2D1RenderTarget* context, ID2D1SolidColorBrush* brus
 void DrawBarText(ID2D1RenderTarget* context, IDWriteFactory* factory, IDWriteTextFormat* format,
     std::wstring_view value, D2D1_RECT_F bounds, ID2D1Brush* brush, bool fixedInformationBaseline = false,
     DWRITE_TEXT_ALIGNMENT alignment = DWRITE_TEXT_ALIGNMENT_CENTER,
-    bool* frameReusable = nullptr, bool trim = false)
+    bool* frameReusable = nullptr, bool trim = false, float digitAdvance = 0.f)
 {
     ComPtr<IDWriteTextLayout> layout;
     if (FAILED(factory->CreateTextLayout(value.data(), static_cast<UINT32>(value.size()), format,
@@ -115,6 +159,8 @@ void DrawBarText(ID2D1RenderTarget* context, IDWriteFactory* factory, IDWriteTex
         if (SUCCEEDED(factory->CreateEllipsisTrimmingSign(format, &ellipsis)))
             layout->SetTrimming(&trimming, ellipsis.Get());
     }
+    if (FAILED(ApplyStatusBarReadoutDigitSpacing(layout.Get(), value, digitAdvance)) && frameReusable)
+        *frameReusable = false;
     if (alignment != DWRITE_TEXT_ALIGNMENT_CENTER) layout->SetTextAlignment(alignment);
     auto origin = D2D1::Point2F(bounds.left, bounds.top);
     if (fixedInformationBaseline)
@@ -289,9 +335,10 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
         const auto usage = value && value->available && !value->warmingUp ? Percent(value->usagePercent) : L"—";
         add("cpu", L"CPU " + usage, StatusBarAction::Cpu, L"", true);
         auto& item = items.back();
+        item.readoutMode = s.cpuReadoutMode;
         item.tip = std::wstring(_LW("statusBar.cpu")) + L"  " + usage;
         const auto metrics = snapshot.cpuTelemetry ? snapshot.cpuTelemetry->metrics : SystemCpuTelemetry{};
-        AppendHardwareReading(item, s.cpuTemperature, metrics.temperatureCelsius, L"°C", 0);
+        AppendHardwareReading(item, s.cpuTemperature, metrics.temperatureCelsius, L"°C", 0, s.cpuPower && s.cpuFrequency);
         AppendHardwareReading(item, s.cpuPower, metrics.packagePowerWatts, L"W", 1);
         AppendHardwareReading(item, s.cpuFrequency,
             metrics.frequencyMHz ? std::optional(*metrics.frequencyMHz / 1000.0) : std::nullopt,
@@ -304,6 +351,7 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
             Percent(100. * value->usedBytes / value->totalBytes) : L"—";
         add("memory", L"RAM " + usage, StatusBarAction::Memory, L"", true);
         items.back().metricLineBreak = std::wstring_view(L"RAM").size();
+        items.back().readoutMode = s.memoryReadoutMode;
         items.back().tip = std::wstring(_LW("statusBar.memory")) + L"  " + usage;
     }
     if (s.gpu)
@@ -318,6 +366,7 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
         const auto usage = maximum ? Percent(*maximum) : L"—";
         add("gpu", L"GPU " + usage, StatusBarAction::Gpu, L"", true);
         auto& item = items.back();
+        item.readoutMode = s.gpuReadoutMode;
         item.tip = std::wstring(_LW("statusBar.gpu")) + L"  " + usage;
         std::optional<double> gpuPower, gpuFrequency;
         if (primary && snapshot.gpuTelemetry)
@@ -333,7 +382,7 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
             }
         }
         AppendHardwareReading(item, s.gpuTemperature, primary ? primary->temperatureCelsius : std::nullopt,
-            L"°C", 0);
+            L"°C", 0, s.gpuPower && s.gpuFrequency);
         AppendHardwareReading(item, s.gpuPower, gpuPower, L"W", 1);
         AppendHardwareReading(item, s.gpuFrequency, gpuFrequency, L"GHz", 2);
     }
@@ -344,9 +393,16 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
         const auto download = available ? L"↓ " + StatusBarRate(value->downloadBytesPerSecond) : L"↓ —";
         const auto upload = available ? L"↑ " + StatusBarRate(value->uploadBytesPerSecond) : L"↑ —";
         add("traffic", download + L" " + upload, StatusBarAction::Traffic, L"", true);
-        items.back().metricLineBreak = download.size();
+        auto& item = items.back();
+        item.metricLineBreak = download.size();
+        item.readoutMode = s.trafficReadoutMode;
+        if (item.readoutMode == StatusBarReadoutMode::Alternating)
+            item.alternateReadings = {download, upload};
     }
     const auto firstMetric = items.begin() + static_cast<std::ptrdiff_t>(metricStart);
+    for (auto item = firstMetric; item != items.end(); ++item)
+        if (!item->alternateReadings.empty())
+            item->text = item->alternateReadings[snapshot.readoutPhase % item->alternateReadings.size()];
     const auto metricOrder = previewMetricOrder.empty() ? std::span<const std::string>(s.metricOrder) : previewMetricOrder;
     const auto metricRank = [&](const StatusBarItem& item) {
         return std::find(metricOrder.begin(), metricOrder.end(), item.key) - metricOrder.begin();
@@ -422,21 +478,35 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
     return items;
 }
 
+HRESULT ApplyStatusBarReadoutDigitSpacing(IDWriteTextLayout* layout, std::wstring_view reading, float digitAdvance)
+{
+    auto start = reading.find_first_of(kReadoutDigits);
+    if (digitAdvance <= 0.f || start == std::wstring_view::npos) return S_OK;
+    ComPtr<IDWriteTextLayout1> spacing;
+    auto result = layout->QueryInterface(IID_PPV_ARGS(&spacing));
+    if (FAILED(result)) return result;
+    result = spacing->SetPairKerning(FALSE, {0, static_cast<UINT32>(reading.size())});
+    for (; start != std::wstring_view::npos && SUCCEEDED(result);)
+    {
+        const auto end = std::min(reading.size(), reading.find_first_not_of(kReadoutDigits, start));
+        result = spacing->SetCharacterSpacing(0.f, 0.f, digitAdvance,
+            {static_cast<UINT32>(start), static_cast<UINT32>(end - start)});
+        start = reading.find_first_of(kReadoutDigits, end);
+    }
+    return result;
+}
+
 bool StatusBarMetricUsesTwoLines(const StatusBarItem& item, UINT height, float scale)
 {
-    return item.metricLineBreak != std::wstring::npos && height >= std::ceil(40.f * scale);
+    return item.readoutMode == StatusBarReadoutMode::Adaptive &&
+        item.metricLineBreak != std::wstring::npos && height >= std::ceil(40.f * scale);
 }
 std::wstring StatusBarDisplayText(const StatusBarItem& item, UINT height, float scale, bool mergedDock)
 {
     if (item.key == "clock") return StatusBarClockDisplay(item.text, StatusBarUsesTwoLineClock(mergedDock));
     if (!StatusBarMetricUsesTwoLines(item, height, scale)) return item.text;
     auto displayed = item.text;
-    if (IsProcessorReadout(item.action))
-    {
-        // Repeat the label so both values share a column at the same size.
-        displayed.replace(item.metricLineBreak, 3, item.action == StatusBarAction::Cpu ? L"\nCPU " : L"\nGPU ");
-    }
-    else displayed[item.metricLineBreak] = L'\n';
+    displayed.replace(item.metricLineBreak, IsProcessorReadout(item.action) ? 3 : 1, 1, L'\n');
     return displayed;
 }
 
@@ -452,7 +522,8 @@ bool SameStatusBarItemPixels(const StatusBarItem& a, const StatusBarItem& b)
     return a.text == b.text && a.glyph == b.glyph && a.controlGlyphs == b.controlGlyphs &&
         a.batteryTone == b.batteryTone && a.batteryLevel == b.batteryLevel && a.batteryPluggedIn == b.batteryPluggedIn &&
         a.flipGlyph == b.flipGlyph && a.inputIcon == b.inputIcon &&
-        a.batteryPercentageText == b.batteryPercentageText && a.metricLineBreak == b.metricLineBreak;
+        a.batteryPercentageText == b.batteryPercentageText && a.metricLineBreak == b.metricLineBreak &&
+        a.readoutMode == b.readoutMode && SameAlternateReadoutShapes(a, b);
 }
 std::wstring StatusBarMeasureText(const StatusBarItem& item, bool mergedDock, UINT height = 0, float scale = 1.f)
 {
@@ -466,7 +537,8 @@ std::wstring StatusBarMeasureText(const StatusBarItem& item, bool mergedDock, UI
         if (item.key == "gpu") return L"GPU 100%";
     }
     auto reserved = StatusBarDisplayText(item, height, scale, mergedDock);
-    if (item.key == "clock") for (auto& c : reserved) if (c >= L'0' && c <= L'9') c = L'8';
+    if (item.key == "clock" || IsStatusBarMetric(item.action))
+        std::replace_if(reserved.begin(), reserved.end(), IsReadoutDigit, L'8');
     return reserved;
 }
 bool SameStatusBarExtentInput(const StatusBarItem& a, const StatusBarItem& b, bool mergedDock)
@@ -480,6 +552,9 @@ bool SameStatusBarExtentInput(const StatusBarItem& a, const StatusBarItem& b, bo
     const bool shortA = a.icon || a.inputIcon || a.text.empty();
     const bool shortB = b.icon || b.inputIcon || b.text.empty();
     if (shortA || shortB) return shortA == shortB;
+    if (a.readoutMode != b.readoutMode || a.metricLineBreak != b.metricLineBreak) return false;
+    if (!a.alternateReadings.empty() || !b.alternateReadings.empty())
+        return SameAlternateReadoutShapes(a, b);
     return a.glyph.empty() == b.glyph.empty() &&
         StatusBarMeasureText(a, mergedDock) == StatusBarMeasureText(b, mergedDock);
 }
@@ -606,7 +681,7 @@ void StatusBarDrawResources::Reset()
 {
     factory.Reset(); format.Reset(); iconFormat.Reset(); batteryFormat.Reset(); iconFace.Reset();
     fontSelection.reset(); device.Reset(); bitmaps.clear();
-    scale = dpiX = dpiY = 0;
+    scale = dpiX = dpiY = readoutDigitAdvance = 0;
 }
 void StatusBarDrawResources::RetainIcons(const std::vector<StatusBarItem>& items)
 {
@@ -654,6 +729,7 @@ HRESULT StatusBarDrawResources::PrepareText(IDWriteFactory* text, float value)
         nextFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         nextFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         format = nextFormat; iconFormat = nextIconFormat; batteryFormat = nextBatteryFormat;
+        readoutDigitAdvance = MeasureReadoutDigitAdvance(text, nextFormat.Get());
         iconFace.Reset(); factory = text; scale = value;
         fontRevision = nextRevision; fontSelection = nextSelection;
         ++fontBuilds;
@@ -709,7 +785,7 @@ StatusBarDrawResources::Bitmap StatusBarDrawResources::BitmapFor(ID2D1DeviceCont
     return result;
 }
 
-HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
+HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format, float readoutDigitAdvance,
     std::vector<StatusBarItem>& items, UINT w, UINT h, float scale, bool mergedDock,
     bool timeNotificationRightAligned, StatusBarContentLayout& contentLayout, bool dockQuickSearch, bool* frameReusable)
 {
@@ -731,27 +807,39 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         { if (frameReusable) *frameReusable = false; return E_FAIL; }
         percentageWidth = percentageMetrics.widthIncludingTrailingWhitespace + 4.f * scale;
     }
+    const auto textWidth = [&](std::wstring_view reading, float digitAdvance) {
+        ComPtr<IDWriteTextLayout> layout;
+        DWRITE_TEXT_METRICS metrics{};
+        const auto created = text->CreateTextLayout(reading.data(), static_cast<UINT32>(reading.size()),
+            format, 2000.f, static_cast<float>(h), &layout);
+        if (SUCCEEDED(created))
+        {
+            const auto spaced = ApplyStatusBarReadoutDigitSpacing(layout.Get(), reading, digitAdvance);
+            if ((FAILED(layout->GetMetrics(&metrics)) || FAILED(spaced)) && frameReusable) *frameReusable = false;
+        }
+        else if (frameReusable) *frameReusable = false;
+        return metrics.widthIncludingTrailingWhitespace;
+    };
     const auto extentOf = [&](const StatusBarItem& item) {
         if (item.key == "controlCenter")
             return item.glyph.empty() ? (item.controlGlyphs[2].empty() ? 56.f : 84.f) * scale +
                 (item.batteryPercentageText.empty() ? 0.f : percentageWidth) : 28.f * scale;
         if (const float fixed = StatusBarFixedWidth(item.key); fixed > 0) return fixed * scale;
         if (item.icon || item.inputIcon || item.text.empty()) return 28.f * scale;
-        const auto reserved = StatusBarMeasureText(item, mergedDock, h, scale);
-        ComPtr<IDWriteTextLayout> layout;
-        DWRITE_TEXT_METRICS metrics{};
-        const auto created = text->CreateTextLayout(reserved.c_str(), static_cast<UINT32>(reserved.size()),
-            format, 2000.f, static_cast<float>(h), &layout);
-        if (SUCCEEDED(created))
+        // Keep the item's hit target in place while the displayed reading rotates.
+        float width = 0.f;
+        const float digitAdvance = IsStatusBarMetric(item.action) ? readoutDigitAdvance : 0.f;
+        if (item.alternateReadings.empty())
+            width = textWidth(StatusBarMeasureText(item, mergedDock, h, scale), digitAdvance);
+        else for (auto reading : item.alternateReadings)
         {
-            const auto measured = layout->GetMetrics(&metrics);
-            if (FAILED(measured) && frameReusable) *frameReusable = false;
+            std::replace_if(reading.begin(), reading.end(), IsReadoutDigit, L'8');
+            width = std::max(width, textWidth(reading, digitAdvance));
         }
-        else if (frameReusable) *frameReusable = false;
         const float paddingDip = item.key == "clock" && !mergedDock ? 0.f : item.glyph.empty() ? 2.f * kTextInset : 28.f;
         const bool leadingText = item.left || (mergedDock && item.key == "foregroundAppName");
         const float minimum = leadingText ? paddingDip : 28.f;
-        return std::clamp(metrics.widthIncludingTrailingWhitespace + paddingDip * scale, minimum * scale, 260.f * scale);
+        return std::clamp(width + paddingDip * scale, minimum * scale, 260.f * scale);
     };
     std::optional<std::size_t> clockIndex, notificationIndex, controlRightIndex, showDesktopIndex, appNameIndex;
     std::vector<std::size_t> leftIndices, rightIndices, trayIndices;
@@ -974,6 +1062,7 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
         }
     };
     format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    const float readoutDigitAdvance = resources ? resources->readoutDigitAdvance : MeasureReadoutDigitAdvance(text, format.Get());
     if (format && brush)
     {
         format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -982,7 +1071,7 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
         auto& layout = contentLayout ? *contentLayout : localLayout;
         if (!updateBounds)
         {
-            const auto arranged = ArrangeStatusBarContent(text, format.Get(), items, w, h, scale,
+            const auto arranged = ArrangeStatusBarContent(text, format.Get(), readoutDigitAdvance, items, w, h, scale,
                 mergedDock, timeNotificationRightAligned, layout, dockQuickSearch, frameReusable);
             if (FAILED(arranged)) return arranged;
         }
@@ -1189,11 +1278,13 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                     }
                     const auto displayed = StatusBarDisplayText(item, h, scale, mergedDock);
                     auto alignment = mergedClock ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_CENTER;
-                    if (IsProcessorReadout(item.action) && StatusBarMetricUsesTwoLines(item, h, scale))
+                    if (IsProcessorReadout(item.action) &&
+                        (item.readoutMode == StatusBarReadoutMode::Alternating || StatusBarMetricUsesTwoLines(item, h, scale)))
                         alignment = DWRITE_TEXT_ALIGNMENT_LEADING;
                     DrawBarText(context, text, format.Get(), displayed, textRect, brush.Get(),
                         appName || item.key == "clock" || item.key == "cpu" || item.key == "memory" ||
-                        item.key == "gpu" || item.key == "traffic", alignment, frameReusable, appName);
+                        item.key == "gpu" || item.key == "traffic", alignment, frameReusable, appName,
+                        IsStatusBarMetric(item.action) ? readoutDigitAdvance : 0.f);
                 }
             }
             if (keyboardFocusVisible && &item == &items[std::min(focused, items.size() - 1)])

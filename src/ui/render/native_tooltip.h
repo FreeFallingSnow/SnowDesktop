@@ -3,6 +3,7 @@
 #include "theme/personalization.h"
 #include <functional>
 #include <memory>
+#include <optional>
 
 struct IDCompositionDesktopDevice;
 struct IDWriteFactory;
@@ -28,9 +29,10 @@ public:
         DrawBackground drawBackground = {});
     // A repeated key only updates content/geometry: no Hide, ShowWindow, or
     // hover timer restart. Immediate promotes an existing delayed tooltip.
+    // A specified gap is measured to the visible panel, in DIPs.
     void SetTarget(std::string key, std::wstring body, RECT screenAnchor,
         NativeTooltipPlacement placement = NativeTooltipPlacement::Below,
-        bool immediate = false, std::wstring title = {});
+        bool immediate = false, std::wstring title = {}, std::optional<int> visibleGapDip = {});
     // Use the caller's screen-space panel bounds and measured text in pixels.
     void ShowAt(std::wstring body, RECT screenBounds,
         const NativeTooltipTextLayout& measured, bool allowCapture = false);

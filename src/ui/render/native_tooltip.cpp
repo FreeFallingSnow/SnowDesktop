@@ -125,6 +125,7 @@ struct NativeTooltip::Impl
     bool allowCapture = false;
     float opacity = 1.0f;
     NativeTooltipPlacement placement = NativeTooltipPlacement::Below;
+    std::optional<int> visibleGapDip;
     UINT dpi = 96;
     UINT width = 0, height = 0;
     float measuredWidth = 0, measuredHeight = 0;
@@ -351,10 +352,21 @@ struct NativeTooltip::Impl
                 measuredWidth = maximumWidth; measuredHeight = maximumHeight;
                 contentDirty = false; paintDirty = true;
             }
+            const LONG inset = SurfaceInset();
+            auto placementArea = work;
+            LONG gap = static_cast<LONG>(std::ceil(6.f * scale));
+            if (visibleGapDip)
+            {
+                gap = static_cast<LONG>(std::ceil(static_cast<float>(*visibleGapDip) * scale)) - inset;
+                // Allow the transparent border to extend to the AppBar, while
+                // keeping the measured panel in the work area and the HWND on this monitor.
+                InflateRect(&placementArea, inset, inset);
+                IntersectRect(&placementArea, &placementArea, &monitor.rcMonitor);
+            }
             next = PlaceNativeTooltip(anchor,
-                {static_cast<LONG>(std::ceil(measured.width * scale)) + 2 * SurfaceInset(),
-                    static_cast<LONG>(std::ceil(measured.height * scale)) + 2 * SurfaceInset()},
-                work, placement, static_cast<LONG>(std::ceil(6 * scale)), static_cast<LONG>(std::ceil(4 * scale)));
+                {static_cast<LONG>(std::ceil(measured.width * scale)) + 2 * inset,
+                    static_cast<LONG>(std::ceil(measured.height * scale)) + 2 * inset},
+                placementArea, placement, gap, static_cast<LONG>(std::ceil(4.f * scale)));
         }
         if (dragFeedback)
         {
@@ -490,7 +502,7 @@ void NativeTooltip::Configure(HWND owner, IDCompositionDesktopDevice* compositio
     if (self.visible && !self.fixedLayout.layout) self.Sync(true);
 }
 void NativeTooltip::SetTarget(std::string key, std::wstring body, RECT screenAnchor,
-    NativeTooltipPlacement placement, bool immediate, std::wstring title)
+    NativeTooltipPlacement placement, bool immediate, std::wstring title, std::optional<int> visibleGapDip)
 {
     auto& self = *impl_;
     if (key.empty() || body.empty() || IsRectEmpty(&screenAnchor)) { self.Hide(); return; }
@@ -499,7 +511,7 @@ void NativeTooltip::SetTarget(std::string key, std::wstring body, RECT screenAnc
     const bool targetChanged = self.state.Enter(std::move(key), std::move(body), std::move(title), GetTickCount64(), kHoverDelay);
     if (targetChanged) self.HideWindow();
     self.contentDirty = self.contentDirty || contentChanged;
-    self.anchor = screenAnchor; self.placement = placement;
+    self.anchor = screenAnchor; self.placement = placement; self.visibleGapDip = visibleGapDip;
     if (!self.window && !self.dragFeedback)
         if (const auto current = nativeTooltipAppearance.load()) self.appearance = *current;
     if (!self.EnsureWindow()) return;
