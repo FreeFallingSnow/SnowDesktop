@@ -1,4 +1,5 @@
 #include "pch.h"
+#include <array>
 #include <cmath>
 #include "theme/surface_theme.h"
 #include "settings/settings_snapshot.h"
@@ -73,13 +74,37 @@ struct StatusBarPagePresenter::Impl
     PersonalizationSettings globalAppearance;
     struct Toggle
     {
-        std::string key, focus, item;
+        std::string key, focus;
         bool StatusBarSettings::* member;
-        bool StatusBarSettings::* prerequisite = nullptr;
         muxc::ToggleSwitch control;
         SettingRow row;
     };
+    struct ProcessorMetric
+    {
+        const char* focus;
+        const char* label;
+        bool StatusBarSettings::* member;
+        muxc::CheckBox check;
+        muxc::TextBlock text;
+    };
+    struct ProcessorMetrics
+    {
+        bool StatusBarSettings::* parent;
+        std::array<ProcessorMetric, 3> options;
+    };
     std::vector<std::unique_ptr<Toggle>> toggles;
+    std::array<ProcessorMetrics, 2> processorMetrics{{
+        {&StatusBarSettings::cpu, {{
+            {"statusBar.cpuTemperature", "resourcePanel.temperature", &StatusBarSettings::cpuTemperature, {}, {}},
+            {"statusBar.cpuPower", "resourcePanel.power", &StatusBarSettings::cpuPower, {}, {}},
+            {"statusBar.cpuFrequency", "resourcePanel.frequency", &StatusBarSettings::cpuFrequency, {}, {}},
+        }}},
+        {&StatusBarSettings::gpu, {{
+            {"statusBar.gpuTemperature", "resourcePanel.temperature", &StatusBarSettings::gpuTemperature, {}, {}},
+            {"statusBar.gpuPower", "resourcePanel.power", &StatusBarSettings::gpuPower, {}, {}},
+            {"statusBar.gpuFrequency", "resourcePanel.frequency", &StatusBarSettings::gpuFrequency, {}, {}},
+        }}},
+    }};
     std::vector<std::function<void()>> revoke;
     StatusBarSettings value;
     std::uint64_t generation = 0, generalRevision = 0, personalizationRevision = 0, dockRevision = 0;
@@ -178,12 +203,10 @@ struct StatusBarPagePresenter::Impl
         revoke.push_back([control, token] { control.Toggled(token); });
         rules.push_back(std::move(rule));
     }
-    void ToggleRow(muxc::StackPanel panel, const char* key, const char* focus, bool StatusBarSettings::* member,
-        bool StatusBarSettings::* prerequisite = nullptr)
+    SettingRow& ToggleRow(muxc::StackPanel panel, const char* key, const char* focus, bool StatusBarSettings::* member)
     {
         auto toggle = std::make_unique<Toggle>();
         toggle->key = key; toggle->focus = focus; toggle->member = member;
-        toggle->prerequisite = prerequisite;
         toggle->control.MinWidth(0);
         toggle->row.Initialize(toggle->control);
         toggle->row.SetControlAlignment(mux::HorizontalAlignment::Right);
@@ -194,6 +217,40 @@ struct StatusBarPagePresenter::Impl
         });
         revoke.push_back([control, token] { control.Toggled(token); });
         toggles.push_back(std::move(toggle));
+        return toggles.back()->row;
+    }
+    void ProcessorRow(const char* key, ProcessorMetrics& metrics)
+    {
+        auto& row = ToggleRow(infoItems, key, key, metrics.parent);
+        // The existing auto-height row keeps the checkboxes beneath their
+        // switch and gives them the full card width on a narrow window.
+        muxc::Grid options;
+        options.HorizontalAlignment(mux::HorizontalAlignment::Right);
+        options.ColumnSpacing(12);
+        options.Margin({0, 3, 0, 0});
+        muxc::Grid::SetRow(options, 1);
+        muxc::Grid::SetColumnSpan(options, 2);
+        row.root.Children().Append(options);
+        for (std::size_t index = 0; index < metrics.options.size(); ++index)
+        {
+            auto& option = metrics.options[index];
+            option.check.MinWidth(0);
+            option.text.TextWrapping(mux::TextWrapping::Wrap);
+            option.check.Content(option.text);
+            muxc::ColumnDefinition column;
+            options.ColumnDefinitions().Append(column);
+            muxc::Grid::SetColumn(option.check, static_cast<int>(index));
+            options.Children().Append(option.check);
+            const auto check = option.check;
+            const auto member = option.member;
+            const auto parent = metrics.parent;
+            const auto token = check.Click([this, check, member, parent](const auto&, const auto&) {
+                if (!value.enabled || !(value.*parent)) return;
+                const bool checked = check.IsChecked().Value();
+                Emit([member, checked](auto& settings) { settings.*member = checked; });
+            });
+            revoke.push_back([check, token] { check.Click(token); });
+        }
     }
     void ScaleChanged(double percent)
     {
@@ -314,21 +371,9 @@ struct StatusBarPagePresenter::Impl
         revoke.push_back([control = foregroundAppNamePosition, foregroundPositionSelection] {
             control.SelectionChanged(foregroundPositionSelection);
         });
-        ToggleRow(infoItems, "statusBar.cpu", "statusBar.cpu", &StatusBarSettings::cpu);
-        ToggleRow(infoItems, "statusBar.cpuTemperature", "statusBar.cpuTemperature",
-            &StatusBarSettings::cpuTemperature, &StatusBarSettings::cpu);
-        ToggleRow(infoItems, "statusBar.cpuPower", "statusBar.cpuPower",
-            &StatusBarSettings::cpuPower, &StatusBarSettings::cpu);
-        ToggleRow(infoItems, "statusBar.cpuFrequency", "statusBar.cpuFrequency",
-            &StatusBarSettings::cpuFrequency, &StatusBarSettings::cpu);
+        ProcessorRow("statusBar.cpu", processorMetrics[0]);
         ToggleRow(infoItems, "statusBar.memory", "statusBar.memory", &StatusBarSettings::memory);
-        ToggleRow(infoItems, "statusBar.gpu", "statusBar.gpu", &StatusBarSettings::gpu);
-        ToggleRow(infoItems, "statusBar.gpuTemperature", "statusBar.gpuTemperature",
-            &StatusBarSettings::gpuTemperature, &StatusBarSettings::gpu);
-        ToggleRow(infoItems, "statusBar.gpuPower", "statusBar.gpuPower",
-            &StatusBarSettings::gpuPower, &StatusBarSettings::gpu);
-        ToggleRow(infoItems, "statusBar.gpuFrequency", "statusBar.gpuFrequency",
-            &StatusBarSettings::gpuFrequency, &StatusBarSettings::gpu);
+        ProcessorRow("statusBar.gpu", processorMetrics[1]);
         ToggleRow(infoItems, "statusBar.traffic", "statusBar.traffic", &StatusBarSettings::traffic);
         auto timeNotification = leftItems;
         muxc::StackPanel controlCenter; controlCenter.Spacing(2);
@@ -537,8 +582,13 @@ struct StatusBarPagePresenter::Impl
         timeNotificationPositionRow.SetEnabled(value.enabled && !centeredAppName);
         controlDisplayRow.SetEnabled(value.enabled);
         for (auto& toggle : toggles)
-            toggle->row.SetEnabled(toggle->member == &StatusBarSettings::enabled ||
-                (value.enabled && (!toggle->prerequisite || value.*(toggle->prerequisite))));
+            toggle->row.SetEnabled(toggle->member == &StatusBarSettings::enabled || value.enabled);
+        for (const auto& metrics : processorMetrics)
+            for (const auto& option : metrics.options)
+            {
+                option.check.IsChecked(value.*(option.member));
+                option.check.IsEnabled(value.enabled && value.*(metrics.parent));
+            }
         independentHost.IsEnabled(value.enabled);
         independentHost.Opacity(value.enabled ? 1.0 : .62);
         SyncAppearanceContext();
@@ -571,6 +621,12 @@ struct StatusBarPagePresenter::Impl
             mux::Automation::AutomationProperties::SetName(toggle->control, toggle->row.label.Text());
             mux::Automation::AutomationProperties::SetHelpText(toggle->control, toggle->row.help.Text());
         }
+        for (const auto& metrics : processorMetrics)
+            for (const auto& option : metrics.options)
+            {
+                option.text.Text(L(option.label));
+                mux::Automation::AutomationProperties::SetName(option.check, L(option.focus));
+            }
         layoutTitle.Text(L("statusBar.layout"));
         mergedTitle.Text(L("settings.bars.mergedSettings"));
         mux::Automation::AutomationProperties::SetName(mergedSection, mergedTitle.Text());
@@ -750,8 +806,11 @@ void StatusBarPagePresenter::Activate(std::string_view focusId)
     impl_->monitorOverrides->Refresh();
     impl_->defaultTheme.themes->Refresh();
     for (auto& rule : impl_->rules) rule->theme.themes->Refresh();
-    for (const auto& toggle : impl_->toggles)
-        if (toggle->prerequisite && toggle->focus == focusId) impl_->infoSection.IsExpanded(true);
+    if (focusId == "statusBar.cpu" || focusId == "statusBar.gpu")
+        impl_->infoSection.IsExpanded(true);
+    for (const auto& metrics : impl_->processorMetrics)
+        for (const auto& option : metrics.options)
+            if (option.focus == focusId) impl_->infoSection.IsExpanded(true);
 }
 void StatusBarPagePresenter::Deactivate() { impl_->mergedHeight->Flush(); impl_->Flush(); impl_->active = false; }
 void StatusBarPagePresenter::Close() { impl_->Close(); }
@@ -788,9 +847,10 @@ mux::FrameworkElement StatusBarPagePresenter::FocusTarget(
         return enablingTarget(&StatusBarSettings::inputMethod);
     if (focusId == "statusBar.foregroundAppNamePosition" && !impl_->value.foregroundAppName)
         return enablingTarget(&StatusBarSettings::foregroundAppName);
-    for (const auto& toggle : impl_->toggles)
-        if (toggle->focus == focusId && toggle->prerequisite && !(impl_->value.*(toggle->prerequisite)))
-            return enablingTarget(toggle->prerequisite);
+    for (const auto& metrics : impl_->processorMetrics)
+        for (const auto& option : metrics.options)
+            if (option.focus == focusId && !(impl_->value.*(metrics.parent)))
+                return enablingTarget(metrics.parent);
     if (result && focusId == "statusBar.mergedBarHeight" && !impl_->availability.anyMerged && prerequisite)
     {
         // A merged bar depends on both bars' current layout, not just an
@@ -817,5 +877,7 @@ void StatusBarPagePresenter::RegisterFocusTargets(const std::function<void(std::
     target("statusBar.theme", impl_->defaultTheme.row.root);
     for (auto& rule : impl_->rules) target(rule->focus, rule->enabledRow.root);
     for (auto& toggle : impl_->toggles) target(toggle->focus, toggle->row.root);
+    for (const auto& metrics : impl_->processorMetrics)
+        for (const auto& option : metrics.options) target(option.focus, option.check);
 }
 }
