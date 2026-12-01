@@ -62,6 +62,7 @@
 | [CF-036](#cf-036-codex-跨对话等待返回通用错误) | P2 | 统筹对话无法通过 Codex 应用等待多个已登记对话 | 当前即时复测成功；原间歇错误根因未定 |
 | [CF-037](#cf-037-旧需求修订随续修继承后阻塞冻结) | P1 | 续修继承其他成员过期的需求修订，冻结错误缺少成员信息 | 原批次已恢复，诊断改进待处理 |
 | [CF-038](#cf-038-同批其他测试失败阻止登记实机反馈) | P2 | 本任务的构建、定向测试与实机均有证据，其他成员的测试失败使验收入口无法记录 | 已用独立 `verify` 归档，验收入口待调整 |
+| [CF-039](#cf-039-续修成员缺少本轮计划时返回属性错误) | P2 | 已有编辑登记的成员再次调用关联过的续修时，缺少计划会返回属性错误 | 已复用登记和失败来源，CLI 提示待改进 |
 
 ### 2026-11-21 处理与证据
 
@@ -284,6 +285,8 @@
 - **证据与边界**：已核对本机DSH的 `dsh-tool-call-timeout-policy`：未声明工具 `timeoutMs` 时不设置该层截止。进程内持续观察不调用模型；传输yield续接同一session。测试内部故障兜底仍有界。默认/0、事件到达、显式超时、取消与编辑权不变已通过既有通用/适配器驱动，实际SDK也验证工具注册后没有外层截止。真实用户Host的长期连接及重载仍需安装环境回验。
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
+
+- **语言键锁续证（2026-12-01）**。Task `status-bar-two-readings` 的 Run `c169fba6c8b44fb2984617c55ca021cb` 通过本地化契约。在编译和结果归档附近经源批次及后继登记调用 `commit -ResourceRequests` 多次收到 `[Errno 32] Collaboration lease is occupied`，这次错误明确指出 `state.lock`。沿后继批次 `e4d77ab991514af598c44d891233a88d` 修订 0 按原请求有界重试，提交 `b936287a7` 保存十种语言的增删键。未启动额外构建；可在键级提交中区分或短时重试这段元数据事务。
 
 - **大图标使用路径译文续证（2026-11-20）**：Task `large-icon-help-path` 的批次 `c4a3cb381983459c9fdbff318af30b72` 修订 0、Run `95d055f943c04757b323f8426ce2450e` 通过后，首次 `commit -ResourceRequests` 退出码为 2，返回 `[Errno 32] Wait worker lease is occupied`（`0d19da`）。内置英文提示经路径提交保存为 `ff96b6f4` 后，原十个请求重试成功，保存为 `c8982e7a`。本轮沿用原构建结果，具体占用的租约仍未识别。
 
@@ -647,3 +650,9 @@
 - **证据（2026-12-01）**。`popup-occlusion-followup` 在批次 `5ebfe21922dc475c999ac3edc53242c0` 修订 3 的 Run `e100bff6b85f49288ddd383c8ab89e6e` 完成标准 Release、激活及本任务三项定向测试。`monitor-scope-checkboxes` 的 `localization_contract` 失败。用户回复「没问题了」，本地 `SnowDesktop.exe` 的 SHA-256 与该 Run 的激活回执一致。
 - **源码与影响**。`Start-TaskAcceptance` 要求批次整体 `outcome=passed`，`Get-RunAcceptanceArtifact` 同样要求 Run 通过。本次由后继 Task `task-4b3aef2ccb8e48408ed7631663b85c9f` 用 `verify` 提交和 `.codex-probes/popup-occlusion-followup/manual-acceptance.json` 保存观察并绑定原候选，复用原构建及定向结果。
 - **下一步**。评估已有稳定产物且成员计划通过时，能否独立登记该成员的人工观察。保留整批失败、逐项证据及发布门禁。
+
+### CF-039 续修成员缺少本轮计划时返回属性错误
+
+- **实测（2026-12-01）**。Task `status-bar-two-readings` 在首次 Run `ad7f2679ec004cca92dece8877b8f2c9` 冻结后，进入编辑批次 `d638c74cd1da4a93a80fd08b9a492eba` 修订 0 做预览夹具续修。同批另一成员已把失败批次 `347843e651154405889d6539d85f66ea` 关联到该编辑批次。本任务对失败批次修订 1 再调用 `repair`，返回 `The property 'editRevision' cannot be found on this object. Verify that the property exists and can be set.`。
+- **源码与影响**。`scripts/build_manager.ps1` 的 `repair` 分支重开尚未标为主动续修的成员后，直接写该成员的 `testPlan.editRevision`，当前编辑登记尚未有自己的测试计划。原失败映射和继承需求已经存在。本次用现有修订认领并重报计划，保留首轮证据和一份共同续修构建。
+- **下一步**。让已编辑且继承了同源失败的成员沿用当前修订，或在修改计划前明确提示该成员先声明计划。
