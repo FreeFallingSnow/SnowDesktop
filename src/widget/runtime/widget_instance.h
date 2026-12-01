@@ -264,6 +264,7 @@ struct LuaWidget
     bool panelFrameOpen = false;
     std::string backgroundLayerError;
     std::uint64_t runtimeToken = 0;
+    std::string sharedWorkScope;
     bool preview = false;
     std::unordered_map<std::string, std::string> previewStorage;
     snowdesktop::widget_runtime::WidgetLuaLifecycle lifecycle;

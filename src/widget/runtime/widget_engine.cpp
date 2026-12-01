@@ -41,6 +41,8 @@
 #include "widget_lua_binding_context.h"
 #include "widget_menu_catalogue.h"
 #include "widget_module_lua.h"
+#include "widget_shared_work.h"
+#include "widget_shared_work_host.h"
 #include "widget_multiplayer.h"
 #include "widget_timer_dispatch.h"
 #include "widgets/widget_chrome_rules.h"
@@ -206,6 +208,8 @@ void WidgetEngine::Shutdown()
     ResetFocusedHostInput();
     if (taskBroker_)
         taskBroker_->Shutdown();
+    if (sharedWork_) sharedWork_->Clear();
+    sharedWorkWakePending_ = false;
     if (notificationCenter_)
         notificationCenter_->Clear(notifyCallback_);
     if (d2dState_)
@@ -313,6 +317,7 @@ void WidgetEngine::RetireWidgetRuntime(const std::wstring& widgetId,
         InvokeSimpleCallback(widgets_[idx], "onHidden");
     ClearNativeMarqueeComposition(widgets_[idx]);
     DisposeWidgetLifecycle(widgets_[idx], "unload");
+    ReleaseSharedWork(widgets_[idx]);
     ReleaseWidgetDataSubscriptions(widgets_[idx]);
     ReleaseWidgetTasks(widgets_[idx],
         snowdesktop::widget_runtime::TaskBrokerCancelReason::InstanceDisposed);
@@ -839,6 +844,10 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
             pending.manifest.minHostVersion + " or newer");
         return false;
     }
+    std::string sharedPackageHash;
+    const bool trackSharedWork = !preview &&
+        !snowdesktop::widget_runtime::IsDryLoad() &&
+        snowdesktop::widget_runtime::DeclaresSharedWork(pending);
     auto grant = snowdesktop::widget::WidgetPermissionBroker::
         GrantForIsolatedExecution(
             pending.manifest.permissions,
@@ -849,6 +858,7 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
         if (const auto package =
             GetWidgetPackageManager().Resolve(pending.packageId))
         {
+            if (trackSharedWork) sharedPackageHash = package->sha256;
             grant = snowdesktop::widget::WidgetPermissionBroker::Evaluate(
                 package->permissionState,
                 pending.manifest.permissions,
@@ -1000,6 +1010,8 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     lua_setfield(state, LUA_REGISTRYINDEX, "__widget_default_rows");
     lua_pushboolean(state, 1);
     lua_setfield(state, LUA_REGISTRYINDEX, "__widget_loading");
+    if (trackSharedWork)
+        snowdesktop::widget_runtime::BindSharedWorkModuleTracking(state);
     if (d2dState_)
     {
         d2dState_->currentWidgetId = widgetId;
@@ -1178,6 +1190,10 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
         w.runtimeToken = ++nextWidgetRuntimeToken_;
     w.packageId = pending.packageId;
     w.packageRoot = pending.packageRoot;
+    if (trackSharedWork)
+        w.sharedWorkScope = snowdesktop::widget_runtime::CaptureSharedWorkScope(
+            state, pending, source, sharedPackageHash, grant.permissions,
+            grant.networkDomains);
     w.state = stateGuard.release();
     lua_pushinteger(w.state,
         static_cast<lua_Integer>(w.runtimeToken));
@@ -1238,6 +1254,7 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     if (!InitializeWidgetLifecycle(widgets_.back()))
     {
         LuaWidget& failed = widgets_.back();
+        ReleaseSharedWork(failed);
         ReleaseWidgetDataSubscriptions(failed);
         ReleaseWidgetTasks(failed,
             snowdesktop::widget_runtime::TaskBrokerCancelReason::InstanceDisposed);
@@ -1295,6 +1312,7 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
 
 void WidgetEngine::TickRuntime()
 {
+    DrainSharedWork();
     DrainPackageImageChanges();
     if (d2dState_ && d2dState_->shellIconLoader)
         d2dState_->shellIconLoader->Pump();
@@ -1335,6 +1353,11 @@ void WidgetEngine::ApplyWidgetHostVisibility(
         return;
 
     widget.hostVisible = visible;
+    if (sharedWork_ && !widget.sharedWorkScope.empty())
+    {
+        sharedWork_->SetVisible(widget.runtimeToken, visible);
+        WakeSharedWork();
+    }
     if (!visible && d2dState_)
     {
         d2dState_->backgroundCache.Erase(widget.widgetId);
@@ -1505,6 +1528,7 @@ bool WidgetEngine::ReloadWidget(const std::wstring& widgetId,
     if (old.hostVisible)
         InvokeSimpleCallback(old, "onHidden");
     DisposeWidgetLifecycle(old, "hotReload");
+    ReleaseSharedWork(old);
     ReleaseWidgetDataSubscriptions(old);
     ReleaseWidgetTasks(old,
         snowdesktop::widget_runtime::TaskBrokerCancelReason::InstanceDisposed);

@@ -2,6 +2,7 @@
 
 #include "common/utils.h"
 #include "lua_runtime.h"
+#include "widget_shared_work_host.h"
 #include "widget/packages/widget_package_limits.h"
 #include "widget/packages/widget_package_paths.h"
 
@@ -163,6 +164,7 @@ static __declspec(noinline) int LoadRequiredWidgetModule(lua_State* L,
     }
     lua_pushvalue(L, -1);
     lua_setfield(L, cache, cacheKey.c_str());
+    RecordSharedWorkModule(L, cacheKey, source);
     lua_remove(L, cache);
     return 1;
 }

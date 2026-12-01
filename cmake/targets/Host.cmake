@@ -1,5 +1,10 @@
 add_subdirectory(third_party/libical EXCLUDE_FROM_ALL)
 
+list(APPEND SNOWDESKTOP_SOURCES
+    src/widget/runtime/widget_shared_work.cpp
+    src/widget/runtime/widget_shared_work_host.cpp
+)
+
 add_executable(SnowDesktop WIN32
     ${SNOWDESKTOP_SOURCES}
     src/resources/resource.rc

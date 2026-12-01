@@ -20,7 +20,7 @@
  */
 #pragma once
 
-namespace snowdesktop::widget_runtime { struct WidgetMultiplayer; }
+namespace snowdesktop::widget_runtime { struct WidgetMultiplayer; class WidgetSharedWork; }
 #include "steam/steam_room_status.h"
 #include "ui/input/text_input_state.h"
 #include "widget_host_requests.h"
@@ -1410,6 +1410,16 @@ private:
     bool hostedInteractionTooltips_ = false;
     std::wstring desktopTouchHoverWidgetId_;
     int FindWidget(const std::wstring& widgetId) const;
+    static WidgetEngine* SharedWorkContext(lua_State* state, bool write,
+        LuaWidget*& owner, const char*& error);
+    static int LuaSharedSubscribe(lua_State* state);
+    static int LuaSharedValue(lua_State* state);
+    static int LuaSharedRequest(lua_State* state);
+    static int LuaSharedPublish(lua_State* state);
+    static int LuaSharedUnsubscribe(lua_State* state);
+    void WakeSharedWork();
+    void DrainSharedWork();
+    void ReleaseSharedWork(const LuaWidget& widget);
     bool PackageImageQuotaIgnored(const std::wstring& widgetId) const;
     bool PersistPackageImageQuotaOverride(const std::wstring& widgetId);
     void RetireWidgetRuntime(const std::wstring& widgetId,
@@ -1633,6 +1643,9 @@ private:
     const snowdesktop::widget_runtime::HostInputSubmitFocusScope*
         hostInputSubmitFocus_ = nullptr;
     std::uint64_t nextWidgetRuntimeToken_ = 0;
+    std::unique_ptr<snowdesktop::widget_runtime::WidgetSharedWork> sharedWork_;
+    bool sharedWorkWakePending_ = false;
+    bool dispatchingSharedWork_ = false;
     std::shared_ptr<snowdesktop::widget_runtime::WidgetSystemDataProvider>
         widgetSystemDataProvider_;
     std::unique_ptr<snowdesktop::widget_runtime::WidgetAudioAnalysisProvider>

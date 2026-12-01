@@ -176,6 +176,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "slots.hostHistory",
     "slots.hostPicker",
     "state.transient",
+    "shared.work",
     "storage.typed",
     "storage.transaction",
     "storage.writeBudget",
@@ -680,8 +681,8 @@ constexpr std::array<SystemTaskContract, 85> kSystemTaskContracts = {{
         true, 1, "SnowSystemSettingsArguments",
         "SnowSystemSettingsTaskValue" },
 }};
-constexpr std::array<std::string_view, 24> kV2SandboxLibraries = {
-    "string", "table", "math", "utf8", "draw", "layout", "storage",
+constexpr std::array<std::string_view, 25> kV2SandboxLibraries = {
+    "string", "table", "math", "utf8", "draw", "layout", "storage", "shared",
     "state", "schedule", "animation", "widget", "system", "time", "module",
     "resource", "data", "task", "interaction", "control", "calendar",
     "ui", "l10n", "view", "slots",

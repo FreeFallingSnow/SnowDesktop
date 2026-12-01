@@ -2958,6 +2958,7 @@ void WidgetEngine::SetTaskWakeCallback(TaskWakeCallback callback)
 
 void WidgetEngine::OnTaskWake()
 {
+    DrainSharedWork();
     DrainPackageImageChanges();
     TickWidgetDataBroker();
     ApplyWidgetTaskBrokerActions();

@@ -149,8 +149,8 @@ VM。
 
 event 覆盖宿主 surface 级事件：`visibility`、`resize`、`timer`、
 `schedule`、`action`、`selection`、`environment`、`settings.changed`、`panel`、`dialog`、`popover`、
-`data.change` 和
-`task.complete`。
+`data.change`、`task.complete`，以及共享流程的 `shared.run`、`shared.cancel` 和
+`shared.change`。
 使用 `render`/即时绘制的 surface 还会收到原始 `pointer` 生命周期事件，其中包含
 `action`、`surface`、`x/y`、`button`、`delta`，命中 region 时还包含 `targetKey`。
 声明式 `view` surface 不投递这条通用高频事件；作者应在节点 `events.pointer*` 中显式
@@ -3234,6 +3234,64 @@ storage 值，预览中该键始终未设置。
 值支持 nil、boolean、有限 number、string、连续数组和字符串键对象。循环表、
 metatable、混合数组/对象以及超出深度、节点、字符串或 256-key 实例配额的值会
 被拒绝。真实变化会合并成宿主失效信号；它不会写盘，热重载或卸载后丢失。
+
+### `shared` 同包实例共享
+
+`shared.work` 是 API v2 的可选 feature。可降级的组件在 `optionalFeatures` 中声明，并用
+`widget.hasFeature("shared.work")` 决定是否启用，缺少时沿用实例自己的缓存或流程。依赖共享
+才能运行的组件在 `requiredFeatures` 中声明。同版本的
+早期宿主可能没有此能力，依赖该接口的 Workshop 包应在支持它的宿主发布后分发。
+
+同一个已加载包中，有效权限和已授权网络域相同的实例用同一组 `topic` 和 `key` 共享最新
+内存快照，也可以请求执行一次更新。宿主按包标识、所在目录、版本、可用的包内容摘要及
+实际加载的入口和模块内容确定包身份。选择会改变结果的数据作为 `key` 的组成部分，例如天气服务商、
+地点和请求语言。实例仍各自维护显示样式、布局和其他个性化状态。快照存放在当前宿主
+会话的内存里。最后一个订阅离开后，新订阅可在 10 分钟内复用快照，宿主可为容量提前淘汰
+空闲快照。组件只应共享可复制的数据，密钥、文件或秘密引用、任务 ID 等凭据应留在当前实例。
+
+| 调用 | 行为 |
+| --- | --- |
+| `shared.subscribe(topic, key) -> id` 或 `nil, error` | 创建当前实例的订阅，返回正整数 ID，同一实例重复订阅同一组 `topic` 和 `key` 时返回原 ID。订阅后可主动读取已有快照，需要更新时另行调用 `shared.request`。`topic` 为 1–64 ASCII 字节，字符限 `A–Z`、`a–z`、`0–9`、`_`、`.`、`-`。`key` 为 1–512 个 UTF-8 字节，不能包含 NUL。 |
+| `shared.value(id) -> payload, revision, running` 或 `nil, error` | 读取最新字节串，没有快照时 `payload` 为 `nil`。`revision` 是条目的状态修订号，从 0 开始，执行状态和内容变化均可推进它。`running` 在请求等待分配或正在执行时为 `true`。 |
+| `shared.request(id, maxAgeMs?) -> true` 或 `nil, error` | 请求更新。默认 `maxAgeMs=0`，即便已有快照也要求刷新。正值允许复用最大年龄内的快照，上限为 600000 毫秒。同键已有等待执行或正在执行的请求时合并。 |
+| `shared.publish(id, runId, payload, complete?) -> true` 或 `nil, error` | 由持有本次执行的实例发布，数据为最多 1 MiB 的字节串。`complete` 默认 `true`，`false` 可在执行中发布阶段快照，此时必须传字节串。`payload=nil` 且 `complete=true` 时结束执行，保留最新快照及其原有时间。 |
+| `shared.unsubscribe(id) -> boolean` | 取消当前实例的订阅，成功返回 `true`，其余情况返回 `false`。宿主在实例退出时自动解除订阅。 |
+
+宿主异步投递以下事件，组件可以在 setup 中订阅，在事件回调中提交请求、启动任务和处理结果。
+
+这些事件由宿主异步派发，不携带可信用户手势。
+
+- `shared.run` 携带 `subscriptionId` 和 `runId`。每组 `topic` 和 `key` 同时由一个可见实例执行；
+  暂时没有可见订阅者时，请求可以等待分配。
+- `shared.cancel` 携带 `subscriptionId` 和 `runId`。执行实例隐藏或退出时，宿主可将工作交给
+  其他可见订阅者。收到取消的实例应停止本次工作，后续回调继续携带原 `runId`，以便宿主拒绝
+  已失效的发布。
+- `shared.change` 携带 `subscriptionId`，发布者也可能收到。收到通知后调用
+  `shared.value(subscriptionId)` 读取状态。快照、请求状态发生变化或新订阅加入已有条目时均可能
+  收到通知，多次变化可以合并成一次通知。
+
+成功刷新应以一次带字节串的完成发布收尾，只有完成发布才重置 `maxAgeMs` 使用的年龄。发布
+阶段快照后，下一轮请求仍需等待成功完成才能按年龄复用该快照。初始化或任务失败时，生产者应
+调用 `shared.publish(id, runId, nil)` 结束本次执行。作者可在快照中加入错误状态，供其他实例
+按需显示。
+
+例如，同地点的多个天气实例可在初始化时订阅同一查询。首次显示先读取现有快照，再调用
+`shared.request(id, maxAgeMs)` 按新鲜度请求刷新。收到 `shared.run` 的实例执行网络查询和解析，
+在任务完成时用该事件的 `runId` 发布结果。其他实例收到 `shared.change` 后读取结果并各自绘制。
+发起任务仍遵循现有的权限和生命周期规则。预览和试加载期间共享操作不可用，`snowwidget test`
+的纯 Lua 沙箱没有 `shared` 库。组件应在 `setup` 或事件处理等允许副作用的回调中更改订阅或执行状态。
+
+宿主当前限制每个实例 16 个订阅、每组 `topic` 和 `key` 32 个订阅、全局 1024 个订阅。
+同一已加载包和权限范围最多保留 64 个条目与 8 MiB 快照，全局最多保留 256 个条目与
+32 MiB 快照。额度紧张时先释放空闲条目，仍超额则拒绝新增订阅或发布。
+
+返回 `nil, error` 的接口使用稳定的错误码：
+
+- `invalidArguments` 表示实参类型、数量或范围无效。
+- `featureRequired` 表示清单缺少 `shared.work` 声明。`unavailable` 表示运行时未能建立共享作用域。
+- `previewUnavailable` 表示当前是预览、试加载或隔离存储覆盖环境。`renderReadOnly` 表示组件在渲染阶段尝试修改共享状态。
+- `quotaExceeded` 表示订阅、快照或读取快照所需的 Lua 内存超出额度。
+- `invalidSubscription` 表示订阅不存在或不属于当前实例。`staleRun` 表示本次发布的执行 ID 已失效或不属于当前订阅。
 
 ### `system` 与 `time`
 

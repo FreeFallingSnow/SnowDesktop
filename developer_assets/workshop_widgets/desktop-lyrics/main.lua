@@ -2,6 +2,7 @@ local clock=module.require("modules/media_clock.lua")
 local mediaSession=module.require("modules/media_session.lua")
 local client=module.require("modules/client.lua")
 local json=module.require("modules/json.lua")
+local sharedWork=module.require("modules/shared_work.lua")
 local V=module.require("modules/visual.lua")
 local strings=module.require("modules/strings.lua")
 local Text=module.require("modules/text_layout.lua")
@@ -27,17 +28,28 @@ local function frames(m)
     if run and not m.framePending then m.framePending=animation.requestFrame(FRAME)==true
     elseif not run and m.framePending then animation.cancelFrame(FRAME);m.framePending=false end
 end
+local function clientChanged(m,previous)
+    if previous~=m.client.lines then m.snap=true;m.focus=nil;m.textCache=nil end
+    if m.mediaValid and m.clock then m.status=m.client.state end
+end
 local function refresh(context,m)
     if m.preview then return end
     m.reducedMotion=context.accessibility and context.accessibility.reducedMotion==true
+    local previous=m.client.lines
     mediaSession.update(m,m.media:value(),widget.hasPermission("media.read"),time.monotonic(),time.now())
+    if m.client.sharedWork then m.client.sharedWork:refresh() end
+    clientChanged(m,previous)
     frames(m)
 end
 local function setup(context)
     local m={preview=context.preview==true,visible=context.visible~=false,status="waiting",reducedMotion=false}
-    m.client=client.new({permission=function()return widget.hasPermission("network.internet")end,
+    local function networkAllowed() return widget.hasPermission("network.internet") end
+    m.client=client.new({permission=networkAllowed,
         start=function(args)return task.start("network.request",args)end,cancel=task.cancel,monotonic=time.monotonic,
         decode=json.decode})
+    if not m.preview and widget.hasFeature("shared.work") then
+        m.client.sharedWork=sharedWork.new(shared,m.client,networkAllowed,time.monotonic,m.visible)
+    end
     if m.preview then
         local c=strings();local lines={};local values={c.preview_before,c.preview_previous,c.preview_current,c.preview_next,
             c.preview_after,c.preview_horizon,c.preview_song,c.preview_before,c.preview_previous,c.preview_current,c.preview_next,
@@ -63,21 +75,29 @@ local function setup(context)
     return m
 end
 local function event(context,m,e)
+    local sharing=m.client.sharedWork
     if e.kind=="frame" and e.id==FRAME then
         m.framePending=false
         if m.client.decodeJob then
             local previous=m.client.lines;m.client:advanceDecode()
-            if previous~=m.client.lines then m.snap=true;m.focus=nil;m.textCache=nil end
-            if m.mediaValid and m.clock then m.status=m.client.state end
+            if sharing then sharing:progress() end
+            clientChanged(m,previous)
         end
         frames(m);widget.invalidate();return
     end
     if e.kind=="task.complete" then
         refresh(context,m)
         local previous=m.client.lines;m.client:complete(e)
-        if previous~=m.client.lines then m.snap=true;m.focus=nil;m.textCache=nil end
-        if m.mediaValid and m.clock then m.status=m.client.state end;frames(m)
-    elseif e.kind=="visibility" then m.visible=e.visible;if e.visible then refresh(context,m) else frames(m) end
+        if sharing then sharing:progress() end
+        clientChanged(m,previous);frames(m)
+    elseif sharing and (e.kind=="shared.run" or e.kind=="shared.change" or e.kind=="shared.cancel") then
+        if e.kind~="shared.cancel" then refresh(context,m) end
+        local previous=m.client.lines
+        sharing:event(e);clientChanged(m,previous);frames(m)
+    elseif e.kind=="visibility" then
+        m.visible=e.visible
+        if sharing then sharing:setVisible(e.visible) end
+        if e.visible then refresh(context,m) else frames(m) end
     elseif e.kind=="data.change" or (e.kind=="schedule" and e.id=="lyrics.refresh") then refresh(context,m)
     elseif e.kind=="environment" then refresh(context,m)
     elseif e.kind=="settings.changed" then

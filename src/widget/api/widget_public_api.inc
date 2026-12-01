@@ -165,6 +165,12 @@ SNOW_WIDGET_PUBLIC_FUNCTION("storage", "remove", lua_StorageRemove, 1, nullptr, 
 SNOW_WIDGET_PUBLIC_FUNCTION("storage", "keys", lua_StorageKeys, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("storage", "transaction", lua_StorageTransaction, 2, nullptr, 0)
 
+SNOW_WIDGET_PUBLIC_FUNCTION("shared", "subscribe", LuaSharedSubscribe, 2, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("shared", "value", LuaSharedValue, 2, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("shared", "request", LuaSharedRequest, 2, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("shared", "publish", LuaSharedPublish, 2, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("shared", "unsubscribe", LuaSharedUnsubscribe, 2, nullptr, 0)
+
 SNOW_WIDGET_PUBLIC_FUNCTION("slots", "binding", lua_SlotsBinding, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("slots", "collection", lua_SlotsCollection, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("slots", "canUndo", lua_SlotsCanUndo, 2, nullptr, 0)

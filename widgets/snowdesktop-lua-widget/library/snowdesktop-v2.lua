@@ -697,7 +697,7 @@
 
 ---@class SnowWidgetEvent Lifecycle event. Raw pointer events are emitted only for immediate render surfaces; declarative views use explicit node pointer actions and host-owned visual state.
 ---@field items? SnowFilesystemPickerTaskValue[] fileDrop selections: opaque read handles, basenames and kinds; no absolute paths.
----@field kind 'visibility'|'resize'|'pointer'|'timer'|'schedule'|'frame'|'action'|'selection'|'environment'|'settings.changed'|'panel'|'dialog'|'popover'|'data.change'|'task.complete'|'native.event'|'audio.state'|'audio.command'|'slot.changed'|'notification.delivered'|'notification.action'
+---@field kind 'visibility'|'resize'|'pointer'|'timer'|'schedule'|'frame'|'action'|'selection'|'environment'|'settings.changed'|'panel'|'dialog'|'popover'|'data.change'|'task.complete'|'native.event'|'audio.state'|'audio.command'|'slot.changed'|'notification.delivered'|'notification.action'|'shared.run'|'shared.cancel'|'shared.change'
 ---@field action? 'click'|'change'|'selectionChange'|'focus'|'blur'|'submit'|'doubleClick'|'pointerDown'|'pointerMove'|'pointerUp'|'wheel'|'keyDown'|'keyUp'|'opened'|'closed'|string
 ---@field id? string
 ---@field name? string
@@ -750,6 +750,8 @@
 ---@field topic? string Updated data subscription topic for data.change.
 ---@field revision? integer Monotonic provider revision for data.change.
 ---@field clipboard? SnowClipboardChangeValue Content for the clipboard.changes topic.
+---@field subscriptionId? integer Instance-owned subscription for shared.run, shared.cancel, or shared.change.
+---@field runId? integer Execution identity carried by shared.run and shared.cancel.
 ---@field slotId? string Manifest logical-slot ID for slot.changed.
 ---@field slotKind? 'binding'|'collection' Logical slot model kind for slot.changed.
 ---@field operation? 'bound'|'replaced'|'added'|'removed'|'moved'|'transferred'|'cleared'|'availability'|'undone'|'redone' Logical slot transaction for slot.changed.
@@ -3017,6 +3019,43 @@ function state.keys() end
 
 ---@return boolean changed
 function state.clear() end
+
+---Share a bounded in-memory byte string and one active refresh by topic and key
+---among instances of the same loaded package and permission scope. Requires shared.work.
+---@class snow.shared
+shared = {}
+
+---@alias SnowSharedWorkError 'invalidArguments'|'unavailable'|'previewUnavailable'|'featureRequired'|'renderReadOnly'|'quotaExceeded'|'invalidSubscription'|'staleRun'
+
+---@param topic string 1–64 ASCII bytes using letters, digits, underscore, dot, or hyphen.
+---@param key string 1–512 valid UTF-8 bytes without NUL.
+---@return integer? id Positive instance-owned subscription ID. An identical subscription in this instance returns the same ID.
+---@return SnowSharedWorkError? error
+function shared.subscribe(topic, key) end
+
+---@param id integer
+---@return string? payload Latest byte string, or nil before the first publication.
+---@return integer|SnowSharedWorkError revisionOrError Entry state revision, initially zero, or the error code on failure.
+---@return boolean? running True while a refresh is pending or executing.
+function shared.value(id) end
+
+---@param id integer
+---@param maxAgeMs? integer Maximum age of a completed snapshot, 0–600000. Defaults to 0 to request a refresh.
+---@return true|nil accepted
+---@return SnowSharedWorkError? error
+function shared.request(id, maxAgeMs) end
+
+---@param id integer
+---@param runId integer Execution identity from shared.run.
+---@param payload string? Up to 1 MiB of bytes. Nil is only valid on completion and preserves the snapshot and its original age.
+---@param complete? boolean Defaults to true. Use false to publish an intermediate snapshot.
+---@return true|nil accepted
+---@return SnowSharedWorkError? error
+function shared.publish(id, runId, payload, complete) end
+
+---@param id integer
+---@return boolean removed
+function shared.unsubscribe(id) end
 
 ---@type string
 widgetId = ''

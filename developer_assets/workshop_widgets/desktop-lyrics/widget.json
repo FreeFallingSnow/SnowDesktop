@@ -12,7 +12,7 @@
   "nameKey": "lua_widget.desktop_lyrics.name",
   "description": "Read-only lyrics synchronized to Windows SMTC, on a transparent background.",
   "descriptionKey": "lua_widget.desktop_lyrics.description",
-  "version": "1.1.21",
+  "version": "1.1.22",
   "locales": {
     "en-US": {
       "menu.status.current": "Current",
@@ -410,7 +410,7 @@
     "view.transform.affine",
     "view.theme.tokens"
   ],
-  "optionalFeatures": ["interaction.contextMenu.keepOpen"],
+  "optionalFeatures": ["interaction.contextMenu.keepOpen", "shared.work"],
   "permissions": [
     "media.read",
     "network.internet"
