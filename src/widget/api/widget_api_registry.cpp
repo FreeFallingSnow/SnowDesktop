@@ -79,6 +79,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "data.media.timeline",
     "data.process.summary",
     "data.system.cpu",
+    "data.system.cpu.telemetry",
     "data.system.display.topology",
     "data.system.display.current",
     "data.system.gpu",
@@ -188,7 +189,6 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "task.network.largeResponse",
     "task.network.standardHttp",
     "task.network.retryDirect",
-    "task.network.sameOriginRedirectsOnly",
     "task.network.headers",
     "task.network.requestBody",
     "task.network.secretReference",
@@ -391,7 +391,7 @@ kSystemFunctionContracts = {{
         kFormatRelativeTimeParameters, "string" },
     { "l10n.formatList", "l10n.format", kFormatListParameters, "string" },
 }};
-constexpr std::array<SystemDataTopicContract, 33>
+constexpr std::array<SystemDataTopicContract, 34>
 kSystemDataTopicContracts = {{
     { "audio.devices", "data.audio.devices", "audio.devices.read",
         1000, 10000, 2000, false, false, "SnowDataSubscribeOptions",
@@ -414,6 +414,9 @@ kSystemDataTopicContracts = {{
     { "system.cpu", "data.system.cpu", "system.performance.read",
         500, 5000, 2000, false, false, "SnowDataSubscribeOptions",
         "SnowCpuDataValue" },
+    { "system.cpu.telemetry", "data.system.cpu.telemetry", "system.performance.read",
+        2000, 10000, 2000, false, false, "SnowDataSubscribeOptions",
+        "SnowCpuTelemetryDataValue" },
     { "system.memory", "data.system.memory", "system.performance.read",
         1000, 5000, 2000, false, false, "SnowDataSubscribeOptions",
         "SnowMemoryDataValue" },

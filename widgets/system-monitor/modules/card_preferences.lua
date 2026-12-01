@@ -1,6 +1,7 @@
 local M = {}
 
-M.defaults = { "cpu", "memory", "gpu", "vram", "network", "battery", "storage", "disk_io", "uptime" }
+M.defaults = { "cpu", "memory", "gpu", "vram", "network", "battery", "storage", "disk_io", "uptime",
+    "cpu_temperature", "gpu_temperature", "cpu_frequency", "cpu_package_power" }
 
 function M.order(saved)
     local order, known, seen = {}, {}, {}

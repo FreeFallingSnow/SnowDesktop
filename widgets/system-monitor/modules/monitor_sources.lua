@@ -4,6 +4,7 @@ M.defaults = {
     cpu = true, memory = true, gpu = true, vram = true,
     network = true, battery = true, storage = true,
     disk_io = false, uptime = false,
+    cpu_temperature = false, gpu_temperature = false, cpu_frequency = false, cpu_package_power = false,
 }
 
 function M.cardShown(name, value)
@@ -15,9 +16,12 @@ end
 local sources = {
     { key = "cpu", topic = "system.cpu", card = "cpu", age = 1000,
         permission = "system.performance.read" },
+    { key = "cpuTelemetry", topic = "system.cpu.telemetry", age = 2000,
+        cards = { "cpu_temperature", "cpu_frequency", "cpu_package_power" },
+        permission = "system.performance.read" },
     { key = "memory", topic = "system.memory", card = "memory", age = 1000,
         permission = "system.performance.read" },
-    { key = "gpu", topic = "system.gpu", card = "gpu", sharedCard = "vram",
+    { key = "gpu", topic = "system.gpu", cards = { "gpu", "vram", "gpu_temperature" },
         age = 1000, hidden = "pause", permission = "system.performance.read" },
     { key = "power", topic = "system.power", card = "battery", age = 2000,
         permission = "system.power.read" },
@@ -42,8 +46,9 @@ function M.reconcile(handles, cardShown, hasFeature, hasPermission, subscribe,
         handles.gpu = nil
     end
     for _, source in ipairs(sources) do
-        local wanted = (cardShown(source.card) or
-            (source.sharedCard and cardShown(source.sharedCard))) and
+        local shown = source.card and cardShown(source.card)
+        for _, card in ipairs(source.cards or {}) do shown = shown or cardShown(card) end
+        local wanted = shown and
             hasFeature("data." .. source.topic) and
             hasPermission(source.permission)
         if wanted and not handles[source.key] then

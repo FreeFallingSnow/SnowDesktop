@@ -325,6 +325,13 @@ static void PushDataSnapshotEnvelope(lua_State* state,
             snapshot->cpu.name.size());
         lua_setfield(state, -2, "name");
     }
+    else if (snapshot->topic == "system.cpu.telemetry")
+    {
+        const auto& telemetry = snapshot->cpuTelemetry;
+        optionalNumber("temperatureCelsius", telemetry.temperatureCelsius);
+        optionalNumber("frequencyMHz", telemetry.frequencyMHz);
+        optionalNumber("packagePowerWatts", telemetry.packagePowerWatts);
+    }
     else if (snapshot->topic == "system.memory")
     {
         lua_pushinteger(state,

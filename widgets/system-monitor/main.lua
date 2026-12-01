@@ -67,6 +67,22 @@ local settings = {
             agentDescription = "Includes the system uptime card in the packed card layout.",
             label = l10n.tr("lua_widget.system_monitor.show_uptime"), type = "bool", default = monitorSources.defaults.uptime
         },
+        { key = "show_cpu_temperature",
+            agentDescription = "Shows a standalone CPU temperature card in Celsius. The host reads processor domains exposed by a compatible Intel platform driver. Unsupported hardware shows an unavailable value.",
+            label = l10n.tr("lua_widget.system_monitor.cpu_temperature"), type = "bool", default = monitorSources.defaults.cpu_temperature
+        },
+        { key = "show_gpu_temperature",
+            agentDescription = "Shows a standalone temperature card in Celsius for the GPU selected in System Monitor. The graphics driver must report a temperature for that device.",
+            label = l10n.tr("lua_widget.system_monitor.gpu_temperature"), type = "bool", default = monitorSources.defaults.gpu_temperature
+        },
+        { key = "show_cpu_frequency",
+            agentDescription = "Shows a standalone card for the CPU frequency reported by the Windows processor performance counter.",
+            label = l10n.tr("lua_widget.system_monitor.cpu_frequency"), type = "bool", default = monitorSources.defaults.cpu_frequency
+        },
+        { key = "show_cpu_package_power",
+            agentDescription = "Shows a standalone card for CPU package power in watts when Windows exposes RAPL package energy meters.",
+            label = l10n.tr("lua_widget.system_monitor.cpu_package_power"), type = "bool", default = monitorSources.defaults.cpu_package_power
+        },
     },
 }
 
@@ -78,6 +94,10 @@ local cardTitles = {
     storage = l10n.tr("lua_widget.system_monitor.storage"),
     disk_io = l10n.tr("lua_widget.system_monitor.disk_io"),
     uptime = l10n.tr("lua_widget.system_monitor.uptime"),
+    cpu_temperature = l10n.tr("lua_widget.system_monitor.cpu_temperature"),
+    gpu_temperature = l10n.tr("lua_widget.system_monitor.gpu_temperature"),
+    cpu_frequency = l10n.tr("lua_widget.system_monitor.cpu_frequency"),
+    cpu_package_power = l10n.tr("lua_widget.system_monitor.cpu_package_power"),
 }
 local sizeFields = {}
 for _, field in ipairs(settings.fields) do
@@ -97,13 +117,6 @@ table.insert(settings.fields, 1, {
     label = l10n.tr("lua_widget.system_monitor.main_font_scale"),
     type = "int", default = 100, min = 70, max = 150,
 })
-settings.fields[#settings.fields + 1] = {
-    key = "litemonitor_port",
-    agentDescription = "Sets the port of LiteMonitor's local HTTP snapshot service for the CPU card. Zero disables requests. A valid port polls 127.0.0.1 only while the CPU card is enabled, with the component's network permission. This integration requires a snapshot endpoint that accepts requests without a password.",
-    label = l10n.tr("lua_widget.system_monitor.litemonitor_port"),
-    type = "int", default = 0, min = 0, max = 65535,
-}
-
 local mainScale = 1
 local function mainFont(size)
     return layout.fontCu(size) * mainScale
@@ -662,29 +675,6 @@ local function persistGpuSelection()
     gpuSelection.sourceId = choice.id
 end
 
-local function liteMonitorPort()
-    local port = tonumber(storage.get("litemonitor_port"))
-    if showCard("cpu") and port and port % 1 == 0 and port > 0 and port <= 65535 and
-        widget.hasFeature("task.network.standardHttp") and
-        widget.hasFeature("task.network.sameOriginRedirectsOnly") and
-        widget.hasPermission("network.internet") then return port end
-end
-
-local function pollCpu(model)
-    local port = model.visible ~= false and liteMonitorPort() or nil
-    if model.cpuPort ~= port then
-        if model.cpuTask then task.cancel(model.cpuTask) end
-        model.cpuPort, model.cpuTask, model.cpuReadings = port, nil, nil
-    end
-    if port and not model.cpuTask then
-        model.cpuTask = task.start("network.request", {
-            url = "http://127.0.0.1:" .. port .. "/api/snapshot",
-            timeoutMs = 1600, maxBytes = 131072, sameOriginRedirectsOnly = true,
-        })
-        if not model.cpuTask then model.cpuReadings = nil end
-    end
-end
-
 local function flushNetworkDaily(model)
     local daily = model.networkDaily
     if not daily.dirty then return end
@@ -704,18 +694,16 @@ local function recordNetworkDaily(model)
     if time.monotonic() - model.networkDaily.lastSaved >= 30000 then flushNetworkDaily(model) end
 end
 
-local function refreshHardwareTimer(model)
+local function refreshNetworkStatistics(model)
     if not widget.hasFeature("schedule.basic") then return end
-    local network = subscriptions.network and widget.hasFeature("time.calendar") and
+    local active = subscriptions.network ~= nil and widget.hasFeature("time.calendar") and
         widget.hasFeature("data.system.network.traffic.interfaces")
-    local active = liteMonitorPort() ~= nil or network ~= nil and network ~= false
-    if active ~= model.hardwareTimer then
-        model.hardwareTimer = active
-        if active then schedule.every("system.hardware", 2500, { whenHidden = "pause" })
-        else schedule.cancel("system.hardware") end
+    if active ~= model.networkTimer then
+        model.networkTimer = active
+        if active then schedule.every("system.networkDaily", 2500, { whenHidden = "pause" })
+        else schedule.cancel("system.networkDaily") end
     end
-    pollCpu(model)
-    if network then recordNetworkDaily(model) end
+    if active then recordNetworkDaily(model) end
 end
 
 local function setup()
@@ -727,7 +715,7 @@ local function setup()
         day = day, received = tonumber(received) or 0, sent = tonumber(sent) or 0,
         lastSaved = time.monotonic(),
     } }
-    refreshHardwareTimer(model)
+    refreshNetworkStatistics(model)
     return model
 end
 
@@ -746,6 +734,7 @@ end
 local function buildCards(model)
     local palette = getPalette()
     local cpu, cpuState = subscriptionValue(subscriptions.cpu)
+    local cpuTelemetry, cpuTelemetryState = subscriptionValue(subscriptions.cpuTelemetry)
     local memory, memoryState = subscriptionValue(subscriptions.memory)
     local gpuValue, gpuState = subscriptionValue(subscriptions.gpu)
     local gpuId, gpuIdentity = selectedGpu(gpuValue)
@@ -785,29 +774,18 @@ local function buildCards(model)
 
     if showCard("cpu") then
         local percent = cpu and clamp(cpu.usagePercent) or nil
-        local readings = model.cpuReadings or {}
-        local cpuTemperature = temperature(readings.temperature)
-        local metrics = {}
-        if next(readings) then
-            if cpuTemperature then appendMetric(metrics, "LiteMonitor", cpuTemperature) end
-            local frequency = hardware.quantity(readings.frequency, "GHz")
-            local watts = hardware.quantity(readings.power, "W")
-            if frequency then metrics[#metrics + 1] = frequency end
-            if watts then metrics[#metrics + 1] = watts end
-        end
         cards[#cards + 1] = {
             id = "cpu",
             title = "CPU",
             value = percent and formatPercent(percent) or "—",
             progress = percent and percent / 100 or nil,
             color = usageColor(percent or 0, palette),
-            metrics = metrics,
             history = cardHistory("cpu"),
-            sub = detailsWithStatus(joinDetails(cpuTemperature,
+            sub = detailsWithStatus(
                 cpu and cpu.name ~= "" and cpu.name or
                 (cpu and cpu.logicalProcessors and cpu.logicalProcessors > 0 and
                     l10n.tr("lua_widget.system_monitor.threads",
-                        cpu.logicalProcessors) or nil)), cpuState),
+                        cpu.logicalProcessors) or nil), cpuState),
         }
     end
 
@@ -865,7 +843,7 @@ local function buildCards(model)
             color = usageColor(percent or 0, palette),
             metrics = metrics,
             history = cardHistory("gpu", "data.system.gpu.history", adapter and adapter.id),
-            sub = detailsWithStatus(joinDetails(temperature(adapter and adapter.temperatureCelsius), gpuIdentity),
+            sub = detailsWithStatus(gpuIdentity,
                 gpuState or (gpu and gpuDetails and not percent and "unavailable")),
         }
     end
@@ -1059,6 +1037,20 @@ local function buildCards(model)
             color = palette.usageLow,
         }
     end
+    local function addReadingCard(id, reading, name, state)
+        if not showCard(id) then return end
+        cards[#cards + 1] = { id = id, title = cardTitles[id], value = reading or "—",
+            color = palette.usageLow, sub = detailsWithStatus(name, state or (not reading and "notPresent")) }
+    end
+    local processorName = cpu and cpu.name ~= "" and cpu.name or nil
+    local frequency = cpuTelemetry and cpuTelemetry.frequencyMHz
+    addReadingCard("cpu_temperature", temperature(cpuTelemetry and cpuTelemetry.temperatureCelsius),
+        processorName, cpuTelemetryState)
+    addReadingCard("gpu_temperature", temperature(adapter and adapter.temperatureCelsius), gpuIdentity, gpuState)
+    addReadingCard("cpu_frequency", hardware.quantity(frequency and frequency / 1000, "GHz", 2),
+        processorName, cpuTelemetryState)
+    addReadingCard("cpu_package_power", hardware.quantity(cpuTelemetry and cpuTelemetry.packagePowerWatts, "W"),
+        processorName, cpuTelemetryState)
     return cards, palette
 end
 
@@ -1299,30 +1291,18 @@ end
 
 local function event(_context, model, value)
     persistGpuSelection()
-    if value.kind == "visibility" then model.visible = value.visible end
     if value.kind == "resize" or
         (value.kind == "visibility" and not value.visible) then
         cancelDrag(model)
-        if value.kind == "visibility" then
-            if model.cpuTask then task.cancel(model.cpuTask) end
-            model.cpuTask, model.cpuReadings = nil, nil
-            flushNetworkDaily(model)
-        end
+        if value.kind == "visibility" then flushNetworkDaily(model) end
         return
     end
     if value.kind == "visibility" then
-        refreshHardwareTimer(model)
+        refreshNetworkStatistics(model)
         widget.invalidate()
         return
     end
-    if value.kind == "task.complete" and value.taskId == model.cpuTask then
-        model.cpuTask = nil
-        model.cpuReadings = value.ok and value.value and hardware.liteMonitorCpu(value.value.body) or nil
-        widget.invalidate()
-        return
-    end
-    if value.kind == "schedule" and value.id == "system.hardware" then
-        pollCpu(model)
+    if value.kind == "schedule" and value.id == "system.networkDaily" then
         recordNetworkDaily(model)
         widget.invalidate()
         return
@@ -1349,7 +1329,7 @@ local function event(_context, model, value)
     if value.kind == "settings.changed" or value.kind == "environment" then
         cancelDrag(model)
         reconcileSubscriptions()
-        refreshHardwareTimer(model)
+        refreshNetworkStatistics(model)
         widget.invalidate()
         return
     end
@@ -1401,7 +1381,7 @@ local function event(_context, model, value)
             widget.invalidate()
         end
     elseif value.id == "system.refresh" then
-        refreshHardwareTimer(model)
+        refreshNetworkStatistics(model)
         widget.invalidate()
     elseif value.id == "system.order.reset" then
         storage.remove("card_order")
@@ -1525,7 +1505,7 @@ local function menu(_context, model, request)
         icon = fluent.reset, iconFont = "fluent",
         enabled = cardPreferences.customOrder(storage.get("card_order")) }
     items[#items + 1] = { type = "separator" }
-    if showCard("gpu") or showCard("vram") then
+    if showCard("gpu") or showCard("vram") or showCard("gpu_temperature") then
         local gpuValue, gpuState = subscriptionValue(subscriptions.gpu)
         local selectedId, selectedName = selectedGpu(gpuValue)
         local choices = monitorData.gpuChoices(gpuValue)
@@ -1619,8 +1599,7 @@ end
 
 local function dispose(_context, model)
     if model then cancelDrag(model) end
-    if model and model.hardwareTimer then schedule.cancel("system.hardware") end
-    if model and model.cpuTask then task.cancel(model.cpuTask) end
+    if model and model.networkTimer then schedule.cancel("system.networkDaily") end
     if model then flushNetworkDaily(model) end
     persistGpuSelection()
     for _, handle in pairs(subscriptions) do

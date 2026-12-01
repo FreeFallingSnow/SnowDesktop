@@ -1830,7 +1830,7 @@ ID 必须是 1–128 字节有效 UTF-8；同名请求在同一帧内合并，�
 
 ### `data`
 
-按需数据源包括 `system.cpu`、`system.memory`、`process.summary`、`system.gpu`、`system.power`、`system.screenTime`、
+按需数据源包括 `system.cpu`、`system.cpu.telemetry`、`system.memory`、`process.summary`、`system.gpu`、`system.power`、`system.screenTime`、
 `system.network.status`、`system.network.traffic`、`system.storage.volumes`、
 `system.storage.io`、`system.display.topology`、`system.display.current`、
 `audio.output.default`、`audio.output.volume`、`audio.output.analysis`、
@@ -1883,6 +1883,13 @@ end
 差分采样可能暂时 `warmingUp=true`；无电池设备返回
 `available=false,error="notPresent"`。`handle:unsubscribe()` 主动释放；卸载、
 热重载和关闭也会自动释放。
+
+`system.cpu.telemetry` 对应功能标记 `data.system.cpu.telemetry`，沿用 `system.performance.read` 权限，
+最快每 2 秒采样一次。字段按设备支持情况分别返回。`temperatureCelsius` 读取已安装兼容 Intel 平台驱动公开的
+处理器域温度，多处理器域取有效读数的最高值。`frequencyMHz` 来自 Windows 处理器频率计数器。
+`packagePowerWatts` 为 Windows 所公开 RAPL CPU 封装计数器的瓦数之和。
+全部字段不可用时返回 `available=false,error="notPresent"`。普通 `system.cpu` 订阅继续提供使用率，
+无需启用此采样。预览返回固定的模拟读数。
 
 `data.system.power.details` 在 `system.power` 中追加按设备可用性返回的电池字段。
 `powerWatts` 是电池端充放电功率，充电为正，放电为负。`voltageVolts` 是电池端电压。
@@ -2985,10 +2992,7 @@ descriptor 的 prefix/suffix 只是原始拼接，不执行 JSON 或 URL 转义�
 `secretUnavailable`。对应 feature 为 `task.network.headers`、`task.network.requestBody` 和
 `task.network.secretReference`。
 
-重定向的每一跳都重新检查 HTTP/HTTPS URL 和可选的精确主机范围。含 secret 的请求只允许同源重定向。
-支持 `task.network.sameOriginRedirectsOnly` 时，可传 `sameOriginRedirectsOnly=true`，
-让普通请求也只跟随协议、主机和端口均与原请求相同的重定向，并跳过响应缓存。
-响应在
+重定向的每一跳都重新检查 HTTP/HTTPS URL 和可选的精确主机范围；含 secret 的请求仍只允许同源重定向。响应在
 worker 中读取，超限立即失败，不会把慢网络 I/O 放进 UI/render 线程。稳定完成错误包括
 `requestRejected`、`networkError`、`redirectRejected`、`responseTooLarge`、
 `httpStatus`、`permissionRevoked` 和 `canceled`。预览返回确定性的最小 RSS mock，不发起

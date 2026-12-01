@@ -795,6 +795,8 @@ set(SNOWDESKTOP_SOURCES
     src/steam/steam_workshop_source.cpp
     src/steam/steam_workshop_sync.cpp
     src/system/system_snapshot.cpp
+    src/system/system_cpu_telemetry.cpp
+    src/system/intel_cpu_temperature.cpp
     src/platform/http_runtime.cpp
     src/widgets/widget_drop_members.cpp
     src/widgets/widget_folder_search.cpp

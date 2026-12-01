@@ -193,17 +193,17 @@ void WidgetNetworkTaskDispatch::Start(const TaskBrokerAction& action,
     options.headers = Utf8ToWide(headersUtf8);
     options.body = std::move(body);
     options.timeoutMs = timeoutMs;
-    options.sameOriginRedirectsOnly = action.arguments.contains("usesSecret") ||
-        action.arguments.contains("sameOriginRedirectsOnly");
     options.cacheSeconds =
         method->second == "GET" && options.body.empty() &&
-            !options.sameOriginRedirectsOnly
+            !action.arguments.contains("usesSecret")
         ? cacheSeconds : 0;
     options.maximumResponseBytes =
         static_cast<std::uint32_t>(maximumBytes);
     options.allowedDomains = domains;
     options.allowAnyHttpOrHttpsUrl = false;
     options.allowHttpAndLocalTargets = true;
+    options.sameOriginRedirectsOnly =
+        action.arguments.contains("usesSecret");
     const auto retry = action.arguments.find("retryDirect");
     options.retryDirect = retry != action.arguments.end() &&
         retry->second == "true";

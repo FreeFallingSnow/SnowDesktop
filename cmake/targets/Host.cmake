@@ -101,5 +101,7 @@ function(snowdesktop_configure_host target)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/puff/puff.h" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/puff-LICENSE.txt"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/third_party/intel-dptf/LICENSE.txt" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/Intel-DPTF-LICENSE.txt"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/html2md/COPYING" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/html2md-LICENSE.txt")
 endfunction()

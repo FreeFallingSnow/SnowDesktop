@@ -1,6 +1,7 @@
 #pragma once
 #include "system/controls/system_controls.h"
 #include "system/controls/system_battery_details.h"
+#include "system/system_cpu_telemetry.h"
 
 #include "widget_data_semantic_debounce.h"
 #include "widget_network_traffic.h"
@@ -37,6 +38,12 @@ struct WidgetCpuDataSnapshot
     std::int64_t timestampMs = 0;
     std::uint64_t revision = 0;
     std::string error;
+};
+
+struct WidgetCpuTelemetryDataSnapshot
+{
+    SystemCpuTelemetry metrics;
+    std::int64_t timestampMs = 0;
 };
 
 struct WidgetMemoryDataSnapshot
@@ -420,6 +427,7 @@ public:
     std::shared_ptr<system_control::Service> Controls() const { return controls_; }
 
     std::optional<WidgetCpuDataSnapshot> Cpu() const;
+    std::optional<WidgetCpuTelemetryDataSnapshot> CpuTelemetry() const;
     std::optional<WidgetMemoryDataSnapshot> Memory() const;
     std::optional<WidgetProcessSummaryDataSnapshot> ProcessSummary() const;
     std::optional<WidgetPowerDataSnapshot> Power() const;
@@ -473,6 +481,7 @@ private:
     WidgetMediaSessionsDataSnapshot SampleMediaSessions(
         bool includeArtwork, std::stop_token stopToken);
     void PublishCpu(WidgetCpuDataSnapshot snapshot);
+    void PublishCpuTelemetry(WidgetCpuTelemetryDataSnapshot snapshot);
     void PublishMemory(WidgetMemoryDataSnapshot snapshot);
     void PublishProcessSummary(WidgetProcessSummaryDataSnapshot snapshot);
     void PublishPower(WidgetPowerDataSnapshot snapshot);
@@ -505,6 +514,7 @@ private:
     std::unordered_map<std::string, WidgetDataSemanticDebouncer>
         semanticDebouncers_;
     std::optional<WidgetCpuDataSnapshot> cpu_;
+    std::optional<WidgetCpuTelemetryDataSnapshot> cpuTelemetry_;
     std::optional<WidgetMemoryDataSnapshot> memory_;
     std::optional<WidgetProcessSummaryDataSnapshot> processSummary_;
     std::optional<WidgetPowerDataSnapshot> power_;
@@ -531,6 +541,7 @@ private:
     std::uint64_t configurationGeneration_ = 0;
     std::jthread worker_;
     std::atomic<bool> resetCpuBaseline_{ true };
+    std::atomic<bool> closeCpuTelemetryRequested_{ false };
     std::atomic<bool> resetProcessBaseline_{ true };
     std::atomic<bool> resetNetworkBaseline_{ true };
     std::atomic<bool> resetGpuBaseline_{ true };
@@ -543,6 +554,7 @@ private:
     std::uint64_t previousIdle_ = 0;
     std::uint64_t previousKernel_ = 0;
     std::uint64_t previousUser_ = 0;
+    SystemCpuTelemetrySampler cpuTelemetrySampler_;
     std::unordered_map<std::string, std::uint64_t> previousProcessCpuTimes_;
     Clock::time_point previousProcessSample_{};
     WidgetNetworkTrafficSampler networkTrafficSampler_;

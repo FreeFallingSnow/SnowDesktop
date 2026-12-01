@@ -46,6 +46,7 @@ namespace snowdesktop::widget_runtime
 namespace
 {
 constexpr std::string_view CpuTopic = "system.cpu";
+constexpr std::string_view CpuTelemetryTopic = "system.cpu.telemetry";
 constexpr std::string_view MemoryTopic = "system.memory";
 constexpr std::string_view ProcessSummaryTopic = "process.summary";
 constexpr std::string_view PowerTopic = "system.power";
@@ -747,7 +748,7 @@ WidgetSystemDataProvider::~WidgetSystemDataProvider()
 bool WidgetSystemDataProvider::SupportsTopic(
     std::string_view topic) noexcept
 {
-    return system_control::SupportsTopic(topic) || topic == CpuTopic || topic == MemoryTopic ||
+    return system_control::SupportsTopic(topic) || topic == CpuTopic || topic == CpuTelemetryTopic || topic == MemoryTopic ||
         topic == ProcessSummaryTopic ||
         topic == PowerTopic || topic == ScreenTimeTopic ||
         topic == NetworkStatusTopic ||
@@ -868,6 +869,11 @@ bool WidgetSystemDataProvider::StopTopic(
         if (topic == MediaArtworkTopic) mediaArtwork_.reset();
         if (topic == ProcessSummaryTopic) processSummary_.reset();
         if (topic == CpuTopic) resetCpuBaseline_.store(true);
+        if (topic == CpuTelemetryTopic)
+        {
+            cpuTelemetry_.reset();
+            closeCpuTelemetryRequested_.store(true);
+        }
         if (topic == ProcessSummaryTopic)
             resetProcessBaseline_.store(true);
         if (topic == NetworkTrafficTopic)
@@ -934,9 +940,11 @@ void WidgetSystemDataProvider::StopAll()
         mediaArtwork_.reset();
         processSummary_.reset();
         gpuDetails_.reset();
+        cpuTelemetry_.reset();
         ++configurationGeneration_;
     }
     resetCpuBaseline_.store(true);
+    closeCpuTelemetryRequested_.store(true);
     resetProcessBaseline_.store(true);
     resetNetworkBaseline_.store(true);
     resetGpuBaseline_.store(true);
@@ -952,6 +960,7 @@ void WidgetSystemDataProvider::StopAll()
     previousIdle_ = 0;
     previousKernel_ = 0;
     previousUser_ = 0;
+    cpuTelemetrySampler_.Reset();
     previousProcessCpuTimes_.clear();
     previousProcessSample_ = {};
     networkTrafficSampler_.Reset();
@@ -971,6 +980,12 @@ WidgetSystemDataProvider::Cpu() const
 {
     std::scoped_lock lock(mutex_);
     return cpu_;
+}
+
+std::optional<WidgetCpuTelemetryDataSnapshot> WidgetSystemDataProvider::CpuTelemetry() const
+{
+    std::scoped_lock lock(mutex_);
+    return cpuTelemetry_;
 }
 
 std::optional<WidgetMemoryDataSnapshot>
@@ -1187,6 +1202,8 @@ void WidgetSystemDataProvider::WorkerMain(std::stop_token stopToken)
     }
     while (!stopToken.stop_requested())
     {
+        if (closeCpuTelemetryRequested_.exchange(false))
+            cpuTelemetrySampler_.Reset();
         if (closeGpuRequested_.exchange(false))
             CloseGpuResources();
         if (closeStorageIoRequested_.exchange(false))
@@ -1240,6 +1257,8 @@ void WidgetSystemDataProvider::WorkerMain(std::stop_token stopToken)
             if (stopToken.stop_requested()) break;
             if (topic == CpuTopic)
                 PublishCpu(SampleCpu());
+            else if (topic == CpuTelemetryTopic)
+                PublishCpuTelemetry({cpuTelemetrySampler_.Sample(), TimestampMilliseconds()});
             else if (topic == MemoryTopic)
                 PublishMemory(SampleMemory());
             else if (topic == ProcessSummaryTopic)
@@ -1283,6 +1302,7 @@ void WidgetSystemDataProvider::WorkerMain(std::stop_token stopToken)
                 PublishMediaArtwork(snapshot);
         }
     }
+    cpuTelemetrySampler_.Reset();
     CloseGpuResources();
     CloseStorageIoQuery();
     networkStatusCache_.reset();
@@ -2296,6 +2316,14 @@ void WidgetSystemDataProvider::PublishCpu(
     snapshot.revision = cpu_ ? cpu_->revision + 1 : 1;
     cpu_ = std::move(snapshot);
     changedTopics_.insert(std::string(CpuTopic));
+}
+
+void WidgetSystemDataProvider::PublishCpuTelemetry(WidgetCpuTelemetryDataSnapshot snapshot)
+{
+    std::scoped_lock lock(mutex_);
+    if (!schedules_.contains(std::string(CpuTelemetryTopic))) return;
+    cpuTelemetry_ = std::move(snapshot);
+    changedTopics_.insert(std::string(CpuTelemetryTopic));
 }
 
 void WidgetSystemDataProvider::PublishMemory(

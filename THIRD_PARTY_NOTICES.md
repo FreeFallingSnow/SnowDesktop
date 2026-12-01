@@ -10,6 +10,21 @@ SnowDesktop uses or redistributes the third-party software and assets listed bel
 
 The corresponding source, including third-party modifications and build scripts, is available free of charge from the [official repository](https://github.com/FreeFallingSnow/SnowDesktop). Build instructions and pinned dependencies are documented in `README.md`, `README.en.md`, `CMakeLists.txt`, `CMakePresets.json`, and `scripts/README.md`. Upstream links identify origins; project adaptations are included in the corresponding source.
 
+<a id="intel-dptf"></a>
+
+## Intel Dynamic Platform and Thermal Framework
+
+`third_party/intel-dptf/ipf_cpu_interface.h` 根据 Intel 发布的用户态 IPC 接口定义改编，保留了只读 CPU 温度查询所需的 ABI。宿主从 Windows Driver Store 加载系统已安装的 Intel 驱动库。发行包包含 `licenses/Intel-DPTF-LICENSE.txt`。
+
+`third_party/intel-dptf/ipf_cpu_interface.h` adapts Intel's published user-mode IPC declarations and retains the ABI needed to read CPU temperature. The host loads the system's installed Intel driver library from the Windows Driver Store. Release packages include `licenses/Intel-DPTF-LICENSE.txt`.
+
+| 项目 / Field | 内容 / Value |
+| --- | --- |
+| 上游 / Upstream | [intel/dptf](https://github.com/intel/dptf/tree/468699545442788999071d0a8ccb71b35332cdf1) |
+| 版本或提交 / Version or revision | `468699545442788999071d0a8ccb71b35332cdf1` |
+| 版权 / Copyright | Copyright (c) 2013-2023 Intel Corporation |
+| 许可证 / License | Apache-2.0 |
+
 <a id="html2md"></a>
 
 ## html2md

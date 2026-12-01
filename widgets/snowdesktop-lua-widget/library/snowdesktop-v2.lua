@@ -1382,6 +1382,11 @@ function animation.cancelFrame(id) end
 ---@field logicalProcessors integer
 ---@field name string
 
+---@class SnowCpuTelemetryDataValue
+---@field temperatureCelsius? number Highest available processor-domain reading from a compatible Intel platform driver.
+---@field frequencyMHz? number CPU frequency reported by the Windows processor counter in megahertz.
+---@field packagePowerWatts? number Total power for the CPU package counters reported by Windows, in watts.
+
 ---@class SnowMemoryDataValue
 ---@field totalBytes integer
 ---@field usedBytes integer
@@ -1813,6 +1818,7 @@ data = {}
 
 ---Subscribe to a host-shared on-demand data topic.
 ---@overload fun(topic: 'system.cpu', options?: SnowDataSubscribeOptions): SnowDataSubscription<SnowCpuDataValue>
+---@overload fun(topic: 'system.cpu.telemetry', options?: SnowDataSubscribeOptions): SnowDataSubscription<SnowCpuTelemetryDataValue>
 ---@overload fun(topic: 'system.memory', options?: SnowDataSubscribeOptions): SnowDataSubscription<SnowMemoryDataValue>
 ---@overload fun(topic: 'process.summary', options?: SnowDataSubscribeOptions): SnowDataSubscription<SnowProcessSummaryDataValue>
 ---@overload fun(topic: 'system.gpu', options?: SnowGpuSubscribeOptions): SnowDataSubscription<SnowGpuDataValue>
@@ -2227,7 +2233,6 @@ function data.subscribe(topic, options) end
 
 ---@class SnowNetworkRequestArguments
 ---@field retryDirect? boolean Opt in to one direct retry after transport failure or HTTP 4xx/5xx; bodyless GET/HEAD only. Requires task.network.retryDirect; defaults to false.
----@field sameOriginRedirectsOnly? boolean Allow redirects only within the original scheme, host and port, and bypass response caching. Requires task.network.sameOriginRedirectsOnly; defaults to false.
 ---@field url string HTTP/HTTPS URL including local services; optional widget.json networkDomains narrows it to exact declared hostnames. Requires task.network.standardHttp for HTTP/local targets and system proxy support.
 ---@field method? 'GET'|'HEAD'|'POST'|'PUT'|'PATCH'|'DELETE' Defaults to GET.
 ---@field headers? table<string, string|SnowNetworkSecretDescriptor> Up to 32 single-line headers and 32 KiB after host injection.

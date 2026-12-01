@@ -1414,7 +1414,7 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
             if (key != "url" && key != "method" &&
                 key != "headers" && key != "body" &&
                 key != "timeoutMs" && key != "cacheSeconds" &&
-                key != "maxBytes" && key != "retryDirect" && key != "sameOriginRedirectsOnly")
+                key != "maxBytes" && key != "retryDirect")
             {
                 lua_pop(state, 2);
                 return PushTaskStartError(state,
@@ -1761,16 +1761,6 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
                 "task.start: network.request retryDirect requires a bodyless GET or HEAD");
         }
         arguments.emplace("retryDirect", retryDirect ? "true" : "false");
-
-        lua_getfield(state, 2, "sameOriginRedirectsOnly");
-        if (!lua_isnil(state, -1) && !lua_isboolean(state, -1))
-        {
-            lua_pop(state, 1);
-            return PushTaskStartError(state,
-                "task.start: network.request sameOriginRedirectsOnly must be a boolean");
-        }
-        if (lua_toboolean(state, -1)) arguments.emplace("sameOriginRedirectsOnly", "true");
-        lua_pop(state, 1);
 
         const auto readBoundedInteger = [&](const char* field,
             lua_Integer fallback, lua_Integer minimum,
