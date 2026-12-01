@@ -23,8 +23,10 @@ enum class SystemTaskbarThemeMode
     AcrylicDark = 6,
     AcrylicLight = 7,
     Custom = 8,
-    Transparent = 9
+    Transparent = 9,
+    GlassTransparent = 10
 };
+inline constexpr int kSystemTaskbarThemeModeCount = static_cast<int>(SystemTaskbarThemeMode::GlassTransparent) + 1;
 
 struct SystemTaskbarDynamicRule
 {

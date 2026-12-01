@@ -77,6 +77,7 @@ inline PersonalizationSettings ResolveTaskbarRuleAppearance(const SystemTaskbarD
     case SystemTaskbarThemeMode::Light: value = MakeAppearancePreset(kAppearancePresetLight); break;
     case SystemTaskbarThemeMode::GlassDark: value = MakeAppearancePreset(kAppearancePresetGlassDark); break;
     case SystemTaskbarThemeMode::GlassLight: value = MakeAppearancePreset(kAppearancePresetGlassLight); break;
+    case SystemTaskbarThemeMode::GlassTransparent: value = MakeAppearancePreset(kAppearancePresetGlassTransparent); break;
     case SystemTaskbarThemeMode::AcrylicDark: value = MakeAppearancePreset(kAppearancePresetAcrylicDark); break;
     case SystemTaskbarThemeMode::AcrylicLight: value = MakeAppearancePreset(kAppearancePresetAcrylicLight); break;
     case SystemTaskbarThemeMode::Transparent: value = MakeTransparentTaskbarAppearance(); break;

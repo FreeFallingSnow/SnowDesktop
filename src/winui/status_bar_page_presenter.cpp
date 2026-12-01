@@ -141,7 +141,8 @@ struct StatusBarPagePresenter::Impl
             }, false, true);
         const std::string target = member == &StatusBarSettings::appWindow ? "statusBar/appWindow" :
             member == &StatusBarSettings::maximizedWindow ? "statusBar/maximizedWindow" : "statusBar";
-        control.themes = std::make_unique<ThemeLibraryControls>(localize, target, false, control.combo, 10, 9);
+        control.themes = std::make_unique<ThemeLibraryControls>(localize, target, false, control.combo,
+            static_cast<int>(kStatusBarThemeChoices.size()), StatusBarThemeSelection(4));
         if (member) control.themes->SetInlineSurface();
         control.row.Initialize(control.themes->SelectionContent());
         presenter_controls::StyleSettingsSubrow(control.row.root, true, 0);
@@ -158,12 +159,12 @@ struct StatusBarPagePresenter::Impl
             if (syncing || closed || !active) return;
             if (themes->ApplySelection()) return;
             const int index = combo.SelectedIndex();
-            if (index < 0 || index >= static_cast<int>(StatusBarThemeModes.size())) return;
+            if (index < 0 || index >= static_cast<int>(kStatusBarThemeChoices.size())) return;
             editor->Flush();
             const auto global = globalAppearance;
             Emit([member, index, global](auto& settings) {
                 auto& theme = Theme(settings, member);
-                const int mode = StatusBarThemeModes[static_cast<std::size_t>(index)];
+                const int mode = kStatusBarThemeChoices[static_cast<std::size_t>(index)].mode;
                 SelectSurfaceThemeMode(theme, mode, ResolveStatusBarAppearance(theme, global));
             });
         });
@@ -598,10 +599,8 @@ struct StatusBarPagePresenter::Impl
         control.row.SetText(L(labelKey));
         mux::Automation::AutomationProperties::SetName(control.combo, control.row.label.Text());
         control.combo.Items().Clear();
-        for (const auto key : {"app.settings.taskbar_follow_global", "app.settings.dark", "app.settings.light",
-            "app.settings.dark_glass", "app.settings.light_glass", "app.settings.dark_acrylic",
-            "app.settings.light_acrylic", "statusBar.transparentDarkText", "statusBar.transparentLightText", "app.settings.custom"})
-            control.combo.Items().Append(winrt::box_value(L(key)));
+        for (const auto& theme : kStatusBarThemeChoices)
+            control.combo.Items().Append(winrt::box_value(L(theme.label)));
         control.editor->RefreshLocalizedText();
     }
     void Localize()

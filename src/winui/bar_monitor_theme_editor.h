@@ -178,8 +178,7 @@ private:
             {kBarThemeFollowGlobal, "app.settings.taskbar_follow_global"}, {kAppearancePresetDark, "app.settings.dark"},
             {kAppearancePresetLight, "app.settings.light"}, {kAppearancePresetGlassDark, "app.settings.dark_glass"},
             {kAppearancePresetGlassLight, "app.settings.light_glass"}});
-        if (!statusBar_)
-            row.options.emplace_back(kAppearancePresetGlassTransparent, "app.settings.transparent_glass");
+        row.options.emplace_back(kAppearancePresetGlassTransparent, "app.settings.transparent_glass");
         row.options.emplace_back(kAppearancePresetAcrylicDark, "app.settings.dark_acrylic");
         row.options.emplace_back(kAppearancePresetAcrylicLight, "app.settings.light_acrylic");
         if (statusBar_)

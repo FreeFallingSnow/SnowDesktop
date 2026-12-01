@@ -35,7 +35,6 @@ bool ValidBarMonitorPreset(int preset, BarThemeScene scene, bool statusBar)
     switch (preset)
     {
     case kBarThemeUseScreenDefault: return scene != BarThemeScene::Default;
-    case kAppearancePresetGlassTransparent: return !statusBar;
     case kBarThemeTransparentDarkText:
     case kBarThemeTransparentLightText: return statusBar;
     case kBarThemeFollowGlobal:
@@ -43,6 +42,7 @@ bool ValidBarMonitorPreset(int preset, BarThemeScene scene, bool statusBar)
     case kAppearancePresetLight:
     case kAppearancePresetGlassDark:
     case kAppearancePresetGlassLight:
+    case kAppearancePresetGlassTransparent:
     case kAppearancePresetAcrylicDark:
     case kAppearancePresetAcrylicLight:
     case kAppearancePresetCustom: return true;
@@ -246,7 +246,7 @@ bool DecodeSurfaceTheme(const JsonValue& input, SurfaceTheme& output, bool inclu
     SurfaceTheme value;
     if (const auto* mode = input.Find("mode"))
     {
-        if (!mode->IsNumber() || mode->number < -2 || mode->number > (includeStatusBarPresets ? 8 : 4) || std::floor(mode->number) != mode->number) return false;
+        if (!mode->IsNumber() || mode->number < -2 || mode->number > (includeStatusBarPresets ? kStatusBarThemeTransparentGlass : 4) || std::floor(mode->number) != mode->number) return false;
         value.mode = static_cast<int>(mode->number);
     }
     if (const auto* customized = input.Find("customized"))
@@ -263,7 +263,7 @@ bool DecodeSurfaceTheme(const JsonValue& input, SurfaceTheme& output, bool inclu
 std::string EncodeSurfaceTheme(const SurfaceTheme& value, bool includeStatusBarPresets)
 {
     const auto appearance = EncodePanelAppearance(value.appearance, true);
-    if (value.mode < -2 || value.mode > (includeStatusBarPresets ? 8 : 4) || appearance.empty()) return {};
+    if (value.mode < -2 || value.mode > (includeStatusBarPresets ? kStatusBarThemeTransparentGlass : 4) || appearance.empty()) return {};
     return "{\"mode\":" + std::to_string(value.mode) + ",\"customized\":" + (value.customized ? "true" : "false") + ",\"appearance\":" + appearance + '}';
 }
 }

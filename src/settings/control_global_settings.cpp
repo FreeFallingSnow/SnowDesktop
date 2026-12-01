@@ -83,7 +83,7 @@ void Enrich(Value& schema, const std::string& path)
         Choices(schema, "mode", path == "desktop.iconBeautify" ? std::initializer_list<int>{0, 1} : std::initializer_list<int>{0, 1, 2});
         Choices(schema, "gradientDirection", {0, 1, 2, 3}); Choices(schema, "backgroundSource", {0, 1, 2}); Choices(schema, "filterMode", {0, 1, 2});
     }
-    if (Child(schema, "appearance") && Child(schema, "mode")) Range(schema, "mode", -2, path.find("statusBar") != path.npos ? 8 : 4);
+    if (Child(schema, "appearance") && Child(schema, "mode")) Range(schema, "mode", -2, path.find("statusBar") != path.npos ? kStatusBarThemeTransparentGlass : 4);
     if (path == "general.tooltipAppearanceOverride.theme" || path == "general.barPanelAppearanceOverride.theme")
         Choices(schema, "mode", {-1, 0, 1, 2, 3, 4});
     if (Child(schema, "appearance") && Child(schema, "themeMode") && Child(schema, "contentTheme"))
@@ -117,8 +117,8 @@ void Enrich(Value& schema, const std::string& path)
     {
         const bool scene = !path.ends_with(".defaultTheme");
         if (path.starts_with("general.statusBar"))
-            Choices(schema, "preset", scene ? std::initializer_list<int>{-2, -1, 0, 1, 6, 7, 9, 10, 11, 14, 15} :
-                std::initializer_list<int>{-1, 0, 1, 6, 7, 9, 10, 11, 14, 15});
+            Choices(schema, "preset", scene ? std::initializer_list<int>{-2, -1, 0, 1, 6, 7, 9, 10, 11, 13, 14, 15} :
+                std::initializer_list<int>{-1, 0, 1, 6, 7, 9, 10, 11, 13, 14, 15});
         else
             Choices(schema, "preset", scene ? std::initializer_list<int>{-2, -1, 0, 1, 6, 7, 9, 10, 11, 13} :
                 std::initializer_list<int>{-1, 0, 1, 6, 7, 9, 10, 11, 13});

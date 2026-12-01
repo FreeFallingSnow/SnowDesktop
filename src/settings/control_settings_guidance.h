@@ -225,7 +225,7 @@ inline constexpr auto Fields<PersonalizationSettings> = std::to_array<Descriptio
 
 template<>
 inline constexpr auto Fields<snowdesktop::SurfaceTheme> = std::to_array<Description>({
-    {"mode", "Selects the surface resolver mode. -1 follows the global binding and 4 applies independent appearance. The status bar also accepts dedicated glass and transparent modes. Use the target's enum and surface-specific options."},
+    {"mode", "Selects the surface resolver mode. -1 follows the global binding and 4 applies independent appearance. The status bar also accepts dedicated glass modes, including 9 for transparent glass, and 7 and 8 for transparent backgrounds without glass blur. Use the target's surface-specific options."},
     {"customized", "Records whether this surface has its own appearance settings for the resolver."},
     {"appearance", "Stores independent material values used when the surface mode selects them."},
 });
@@ -238,7 +238,7 @@ inline constexpr auto Fields<PopupAppearanceRule> = std::to_array<Description>({
 
 template<>
 inline constexpr auto Fields<BarMonitorTheme> = std::to_array<Description>({
-    {"preset", "Selects the screen theme. -2 uses this screen's default and applies only to window scenes. -1 follows the global theme. 0 and 1 select dark and light, 6 and 7 dark and light glass, 9 custom, and 10 and 11 dark and light acrylic. Dock also supports 13 for transparent glass, and the standalone status bar supports 14 and 15 for a transparent background with dark or light text."},
+    {"preset", "Selects the screen theme. -2 uses this screen's default and applies only to window scenes. -1 follows the global theme. 0 and 1 select dark and light, 6 and 7 dark and light glass, 9 custom, and 10 and 11 dark and light acrylic. 13 selects transparent glass. The standalone status bar also supports 14 and 15 for a transparent background with dark or light text."},
     {"appearance", "Defines the material and text for custom preset 9. Dock corner radius follows the existing Dock corner-radius setting."},
 });
 
@@ -389,7 +389,7 @@ inline constexpr auto Fields<DockAppearanceRule> = std::to_array<Description>({
 template<>
 inline constexpr auto Fields<SystemTaskbarDynamicRule> = std::to_array<Description>({
     {"enabled", "Enables the taskbar backdrop override for this window or shell scene."},
-    {"themeMode", "Selects this scene's material. 0 native, 1 global, 2 dark, 3 light, 4 dark glass, 5 light glass, 6 dark acrylic, 7 light acrylic, 8 custom, and 9 transparent."},
+    {"themeMode", "Selects this scene's material. 0 native, 1 global, 2 dark, 3 light, 4 dark glass, 5 light glass, 6 dark acrylic, 7 light acrylic, 8 custom, 9 transparent without blur, and 10 transparent glass."},
     {"contentTheme", "Sets the foreground contrast for this override. -1 leaves the preset's foreground theme in effect."},
     {"appearance", "Supplies independent material values when this rule selects the custom theme."},
 });

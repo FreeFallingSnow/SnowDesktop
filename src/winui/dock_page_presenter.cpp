@@ -234,6 +234,8 @@ int MainTaskbarThemeMode(const DockSettings& settings) noexcept
         return static_cast<int>(SystemTaskbarThemeMode::GlassDark);
     case kAppearancePresetGlassLight:
         return static_cast<int>(SystemTaskbarThemeMode::GlassLight);
+    case kAppearancePresetGlassTransparent:
+        return static_cast<int>(SystemTaskbarThemeMode::GlassTransparent);
     case kAppearancePresetAcrylicDark:
         return static_cast<int>(SystemTaskbarThemeMode::AcrylicDark);
     case kAppearancePresetAcrylicLight:
@@ -258,6 +260,8 @@ int PresetForTaskbarMode(SystemTaskbarThemeMode mode) noexcept
         return kAppearancePresetGlassDark;
     case SystemTaskbarThemeMode::GlassLight:
         return kAppearancePresetGlassLight;
+    case SystemTaskbarThemeMode::GlassTransparent:
+        return kAppearancePresetGlassTransparent;
     case SystemTaskbarThemeMode::AcrylicDark:
         return kAppearancePresetAcrylicDark;
     case SystemTaskbarThemeMode::AcrylicLight:
@@ -272,7 +276,7 @@ void ApplyMainTaskbarTheme(DockSettings& settings, int selectedIndex, const Pers
     const auto mode = static_cast<SystemTaskbarThemeMode>(std::clamp(
         selectedIndex,
         static_cast<int>(SystemTaskbarThemeMode::Native),
-        static_cast<int>(SystemTaskbarThemeMode::Transparent)));
+        kSystemTaskbarThemeModeCount - 1));
     switch (mode)
     {
     case SystemTaskbarThemeMode::Native:
@@ -287,6 +291,7 @@ void ApplyMainTaskbarTheme(DockSettings& settings, int selectedIndex, const Pers
     case SystemTaskbarThemeMode::Light:
     case SystemTaskbarThemeMode::GlassDark:
     case SystemTaskbarThemeMode::GlassLight:
+    case SystemTaskbarThemeMode::GlassTransparent:
     case SystemTaskbarThemeMode::AcrylicDark:
     case SystemTaskbarThemeMode::AcrylicLight:
         settings.systemTaskbarBackdropEnabled = true;
@@ -1008,7 +1013,8 @@ struct DockPagePresenter::Impl
         InitializeCard(taskbarAppearanceCard, cardStyle, taskbarRoot);
         taskbarAppearanceCard.content.Spacing(0);
         taskbarThemeCombo = NewCombo();
-        taskbarThemes = std::make_unique<ThemeLibraryControls>(localize, "taskbar", false, taskbarThemeCombo, 10, 8);
+        taskbarThemes = std::make_unique<ThemeLibraryControls>(localize, "taskbar", false, taskbarThemeCombo,
+            kSystemTaskbarThemeModeCount, static_cast<int>(SystemTaskbarThemeMode::Custom));
         taskbarContentThemeCombo = NewCombo();
         taskbarThemeRow.Initialize(taskbarThemes->SelectionContent());
         taskbarContentThemeRow.Initialize(taskbarContentThemeCombo);
@@ -1325,7 +1331,8 @@ struct DockPagePresenter::Impl
             mux::HorizontalAlignment::Stretch);
         const std::string target = member == &DockSettings::systemTaskbarShellUi ? "taskbar/shellUi" :
             member == &DockSettings::systemTaskbarMaximizedWindow ? "taskbar/maximizedWindow" : "taskbar/visibleWindow";
-        control.savedThemes = std::make_unique<ThemeLibraryControls>(localize, target, false, control.theme, 10, 8);
+        control.savedThemes = std::make_unique<ThemeLibraryControls>(localize, target, false, control.theme,
+            kSystemTaskbarThemeModeCount, static_cast<int>(SystemTaskbarThemeMode::Custom));
         control.savedThemes->SetInlineSurface();
         control.themeRow.Initialize(control.savedThemes->SelectionContent());
         control.themeRows.Children().Append(control.themeRow.root);
@@ -1818,7 +1825,7 @@ struct DockPagePresenter::Impl
                     [member, value, global = globalAppearance](DockSettings& settings) {
                         SelectTaskbarRuleTheme(settings.*member,
                             static_cast<SystemTaskbarThemeMode>(std::clamp(
-                                value, 0, 9)), global);
+                                value, 0, kSystemTaskbarThemeModeCount - 1)), global);
                     });
             });
         control.contentThemeToken = control.contentTheme.SelectionChanged(
@@ -2103,7 +2110,7 @@ struct DockPagePresenter::Impl
         control.gradient.borderEditor->SetValue(rule.appearance);
         control.enabled.IsOn(rule.enabled);
         control.theme.SelectedIndex(std::clamp(
-            static_cast<int>(rule.themeMode), 0, 9));
+            static_cast<int>(rule.themeMode), 0, kSystemTaskbarThemeModeCount - 1));
         control.contentTheme.SelectedIndex(
             std::clamp(rule.contentTheme, -1, 1) + 1);
         PatchColor(control.backgroundColor, settings);
@@ -2725,6 +2732,7 @@ struct DockPagePresenter::Impl
             {"app.settings.light_acrylic", L"Light Acrylic"},
             {"app.settings.custom", L"Custom"},
             {"app.settings.taskbar_transparent", L"Transparent"},
+            {"app.settings.transparent_glass", L"Transparent Glass"},
         });
     }
 
@@ -2754,6 +2762,8 @@ struct DockPagePresenter::Impl
             return L("app.settings.custom", L"Custom");
         case 9:
             return L("app.settings.taskbar_transparent", L"Transparent");
+        case static_cast<int>(SystemTaskbarThemeMode::GlassTransparent):
+            return L("app.settings.transparent_glass", L"Transparent Glass");
         default:
             return L("app.settings.taskbar_dynamic_theme",
                 L"Override theme");

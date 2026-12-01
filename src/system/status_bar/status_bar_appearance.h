@@ -9,12 +9,29 @@ namespace snowdesktop
 // Keep every existing persisted mode stable when adding transparent choices.
 inline constexpr int kStatusBarThemeTransparentDarkText = 7;
 inline constexpr int kStatusBarThemeTransparentLightText = 8;
-inline constexpr std::array<int, 10> StatusBarThemeModes{-1, 0, 1, 5, 6, 2, 3,
-    kStatusBarThemeTransparentDarkText, kStatusBarThemeTransparentLightText, 4};
+struct StatusBarThemeChoice
+{
+    int mode;
+    const char* label;
+};
+
+inline constexpr std::array kStatusBarThemeChoices{
+    StatusBarThemeChoice{-1, "app.settings.taskbar_follow_global"},
+    StatusBarThemeChoice{0, "app.settings.dark"},
+    StatusBarThemeChoice{1, "app.settings.light"},
+    StatusBarThemeChoice{5, "app.settings.dark_glass"},
+    StatusBarThemeChoice{6, "app.settings.light_glass"},
+    StatusBarThemeChoice{kStatusBarThemeTransparentGlass, "app.settings.transparent_glass"},
+    StatusBarThemeChoice{2, "app.settings.dark_acrylic"},
+    StatusBarThemeChoice{3, "app.settings.light_acrylic"},
+    StatusBarThemeChoice{kStatusBarThemeTransparentDarkText, "statusBar.transparentDarkText"},
+    StatusBarThemeChoice{kStatusBarThemeTransparentLightText, "statusBar.transparentLightText"},
+    StatusBarThemeChoice{4, "app.settings.custom"}};
+
 inline int StatusBarThemeSelection(int mode)
 {
-    const auto found = std::find(StatusBarThemeModes.begin(), StatusBarThemeModes.end(), mode);
-    return found == StatusBarThemeModes.end() ? 0 : static_cast<int>(found - StatusBarThemeModes.begin());
+    const auto found = std::ranges::find(kStatusBarThemeChoices, mode, &StatusBarThemeChoice::mode);
+    return found == kStatusBarThemeChoices.end() ? 0 : static_cast<int>(found - kStatusBarThemeChoices.begin());
 }
 // A bar follows the actual desktop appearance. Popup presets deliberately use
 // different opacity/material defaults and must not be substituted here.
@@ -26,6 +43,8 @@ inline PersonalizationSettings ResolveStatusBarAppearance(const SurfaceTheme& th
     if (theme.mode == kStatusBarThemeTransparentDarkText || theme.mode == kStatusBarThemeTransparentLightText)
         return ResolveBarMonitorTheme({theme.mode == kStatusBarThemeTransparentDarkText ?
             kBarThemeTransparentDarkText : kBarThemeTransparentLightText, {}}, global);
+    if (theme.mode == kStatusBarThemeTransparentGlass)
+        return MakeAppearancePreset(kAppearancePresetGlassTransparent);
     if (theme.mode == 5 || theme.mode == 6)
         return MakeAppearancePreset(theme.mode == 5 ? kAppearancePresetGlassDark : kAppearancePresetGlassLight);
     return MakeAppearancePreset(AppearancePresetFromFourThemeSelection(theme.mode));

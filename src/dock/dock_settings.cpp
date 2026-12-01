@@ -234,7 +234,7 @@ void ReadDynamicRule(const std::string& text, const char* prefix,
     if (ReadDoubleField(text, key("Mode").c_str(), value))
     {
         rule.themeMode = static_cast<SystemTaskbarThemeMode>(
-            std::clamp(static_cast<int>(value), 0, 9));
+            std::clamp(static_cast<int>(value), 0, kSystemTaskbarThemeModeCount - 1));
     }
     if (ReadDoubleField(text, key("ContentTheme").c_str(), value))
         rule.contentTheme = std::clamp(static_cast<int>(value), -1, 1);
