@@ -94,7 +94,7 @@ bool Scene::SameContent(const Scene& other)const
             a.fontSize!=b.fontSize||a.value!=b.value||a.glyphSize!=b.glyphSize||a.fluentGlyph!=b.fluentGlyph||a.enabled!=b.enabled||a.selected!=b.selected||
             a.accent!=b.accent||a.centered!=b.centered||a.trailing!=b.trailing||a.bold!=b.bold||a.outlined!=b.outlined||
             a.secondary!=b.secondary||a.charging!=b.charging||a.pluggedIn!=b.pluggedIn||a.positiveGlyph!=b.positiveGlyph||a.marked!=b.marked||a.wrap!=b.wrap||a.joinLeft!=b.joinLeft||a.joinRight!=b.joinRight||
-            a.switchStyle!=b.switchStyle||a.busy!=b.busy||a.batteryStyle!=b.batteryStyle||a.dashedPaths!=b.dashedPaths||a.fillPaths!=b.fillPaths||a.chartGrid!=b.chartGrid||
+            a.switchStyle!=b.switchStyle||a.busy!=b.busy||a.batteryStyle!=b.batteryStyle||a.compactDetail!=b.compactDetail||a.dashedPaths!=b.dashedPaths||a.fillPaths!=b.fillPaths||a.chartGrid!=b.chartGrid||
             bool(a.image)!=bool(b.image)||a.paths.size()!=b.paths.size())return false;
         if(a.image&&a.image!=b.image&&(a.image->width!=b.image->width||a.image->height!=b.image->height||
             a.image->stride!=b.image->stride||a.image->pixels!=b.image->pixels))return false;
@@ -493,9 +493,15 @@ HRESULT Draw(ID2D1DeviceContext* dc, IDWriteFactory* factory, const Scene& scene
                 if (!n.detail.empty())
                 {
                     const float mid=(r.top+r.bottom)/2;
-                    text(n.text,{label.left,r.top+4,label.right,mid+3},n.fontSize,ink,n.bold,n.centered,false,false,n.trailing);
+                    const float valueHeight = n.fontSize + 5.f;
+                    const float top = mid - (valueHeight + 17.f) / 2.f;
+                    const auto primaryBounds = n.compactDetail ? D2D1::RectF(label.left,top,label.right,top+valueHeight)
+                        : D2D1::RectF(label.left,r.top+4,label.right,mid+3);
+                    const auto detailBounds = n.compactDetail ? D2D1::RectF(label.left,top+valueHeight+1,label.right,top+valueHeight+17)
+                        : D2D1::RectF(label.left,mid+1,label.right,r.bottom-4);
+                    text(n.text,primaryBounds,n.fontSize,ink,n.bold,n.centered,false,false,n.trailing);
                     auto secondary=n.accent||(n.role==Role::Toggle&&n.selected)?p.accentText:p.secondary; if(!n.enabled)secondary.a*=.4f;
-                    text(n.detail,{label.left,mid+1,label.right,r.bottom-4},12,secondary,false,n.centered,false,false,n.trailing);
+                    text(n.detail,detailBounds,12,secondary,false,n.centered,false,false,n.trailing);
                 }
                 else text(n.text,label,n.fontSize,ink,n.bold,n.centered,false,n.wrap,n.trailing);
             }

@@ -6,6 +6,7 @@ local function copy()
         name=l10n.tr("monitor.name"), cpu=l10n.tr("monitor.cpu"), gpu=l10n.tr("monitor.gpu"),
         memory=l10n.tr("monitor.memory"), vram=l10n.tr("monitor.vram"),
         battery=l10n.tr("monitor.battery"), disk=l10n.tr("monitor.disk"), network=l10n.tr("monitor.network"),
+        disk_io=l10n.tr("monitor.disk_io"), read=l10n.tr("monitor.read"), write=l10n.tr("monitor.write"),
         choose=l10n.tr("monitor.choose"), device=l10n.tr("monitor.device"), automatic=l10n.tr("monitor.automatic"),
         history=l10n.tr("monitor.history"),
         used=l10n.tr("monitor.used"), available=l10n.tr("monitor.available"),
@@ -62,7 +63,7 @@ local format = {
 }
 -- FluentSystemIcons-Regular.ttf: developer_board, desktop_pulse, ram,
 -- battery_9, hard_drive and globe, all at the semantic 20-unit size.
-local glyphs={cpu=0xE4AC,gpu=0xE49D,memory=0xE9F3,vram=0xE9F3,battery=0xF1CD,disk=0xE6E3,network=0xF45A}
+local glyphs={cpu=0xE4AC,gpu=0xE49D,memory=0xE9F3,vram=0xE9F3,battery=0xF1CD,disk=0xE6E3,network=0xF45A,disk_io=0xE6E3}
 local deviceGlyph=0xE4AA -- desktop_toolbox
 local function selected(mode)
     if mode=="gpu" or mode=="vram" then return storage.get("gpuId") or "" end
@@ -110,7 +111,7 @@ local function sample(m)
     local identity=m.mode..":"..(m.current.deviceId or selected(m.mode))
     if m.identity~=identity then
         m.history=m.histories[identity] or {}
-        if m.mode=="cpu" or m.mode=="gpu" or m.mode=="network" then m.histories[identity]=m.history end
+        if m.mode=="cpu" or m.mode=="gpu" or metrics.rateFields[m.mode] then m.histories[identity]=m.history end
         m.identity=identity
     end
     metrics.append(m.history,m.now,m.current)
@@ -146,17 +147,21 @@ end
 -- Only deterministic preview fixtures receive a representative past.
 -- Live instances use only real local samples and the host's shared history.
 local function previewHistory(m)
-    if m.current.status~="ready" or (m.mode~="cpu" and m.mode~="gpu" and m.mode~="network") then return end
+    local fields=metrics.rateFields[m.mode]
+    if m.current.status~="ready" or (m.mode~="cpu" and m.mode~="gpu" and not fields) then return end
     m.history={}
     local pattern={0.6,0.9,0.72,1.4,0.98,1.7,1.1,0.82,0.45,0.65,0.52,0.9,0.4,0.62,0.94,
         0.72,1.25,1.65,1.05,1.4,0.95,0.7,0.55,0.3,0.65,0.9,0.76,0.6,0.9,1}
     local latestTimestamp=m.current.timestamp or m.now
     for i,factor in ipairs(pattern) do
         local age=(#pattern-i)*2000
-        m.history[i]={time=m.now-age,timestamp=latestTimestamp-age,
-            value=m.current.percent and math.min(100,m.current.percent*factor),
-            download=m.current.download and m.current.download*factor,
-            upload=m.current.upload and m.current.upload*pattern[#pattern-i+1]}
+        local point={time=m.now-age,timestamp=latestTimestamp-age,
+            value=m.current.percent and math.min(100,m.current.percent*factor)}
+        if fields then
+            point[fields[1]]=m.current[fields[1]]*factor
+            point[fields[2]]=m.current[fields[2]]*pattern[#pattern-i+1]
+        end
+        m.history[i]=point
     end
 end
 
@@ -305,7 +310,8 @@ local function event(context,m,value)
 end
 
 local c=copy()
-local labels={c.cpu,c.gpu,c.memory,c.vram,c.battery,c.disk,c.network}
+local labels={}
+for i,mode in ipairs(metrics.order) do labels[i]=c[mode] end
 return widget.define({
     name=c.name,useCustomStyle=true,followPersonalizationDefault=true,showTitle=false,
     bg=0x142234,border=0xDFEBFF,alpha=0.34,borderAlpha=0.18,gradientEndA=0.28,

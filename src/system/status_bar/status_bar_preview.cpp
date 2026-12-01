@@ -65,11 +65,16 @@ StatusBarSnapshot Fixture()
     adapter.id = "adapter-1";
     adapter.persistentId = "physical-preview";
     adapter.temperatureCelsius = 61.0;
+    adapter.dedicatedUsageAvailable = true;
+    adapter.dedicatedMemoryBytes = 8ull << 30;
+    adapter.dedicatedUsedBytes = 2ull << 30;
     data.cpuTelemetry = widget_runtime::WidgetCpuTelemetryDataSnapshot{{72.0, 2300.0, 51.7}, 0};
     data.gpuTelemetry = widget_runtime::WidgetGpuTelemetryDataSnapshot{{{"adapter-1", 40.7, 2170.0}}, 0};
     data.gpu->adapters.push_back(adapter);
     data.traffic.emplace(); data.traffic->available = true; data.traffic->warmingUp = false;
     data.traffic->downloadBytesPerSecond = 2500; data.traffic->uploadBytesPerSecond = 800;
+    data.diskIo.emplace(); data.diskIo->available = true; data.diskIo->warmingUp = false;
+    data.diskIo->readBytesPerSecond = 4ull << 20; data.diskIo->writeBytesPerSecond = 2ull << 20;
     data.network.emplace(); data.network->available = true; data.network->connectivity = "internet"; data.network->transport = "wifi";
     data.wifi = WifiFixture(true, 86);
     data.notifications.quiet = false; data.notifications.unreadCount = 0;
@@ -237,14 +242,7 @@ void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, 
         if (twoLineMetric)
             Require(metrics.lineCount == 2 && metrics.height <= r.bottom - r.top + 1,
                 "the monitoring rows must fit the available height");
-        float textWidth = metrics.widthIncludingTrailingWhitespace;
-        if (const auto label = StatusBarReadoutSideLabel(item, static_cast<UINT>(height), scale); !label.empty())
-        {
-            Require(text->CreateTextLayout(label.data(), static_cast<UINT32>(label.size()), font.Get(), 4000, 400,
-                layout.ReleaseAndGetAddressOf()));
-            Require(layout->GetMetrics(&metrics));
-            textWidth += metrics.widthIncludingTrailingWhitespace + 4.f * scale;
-        }
+        const float textWidth = metrics.widthIncludingTrailingWhitespace;
         const float reserved = item.key == "controlCenter" ? 84.f * scale : 0.f;
         const auto& cell = item.left && !IsRectEmpty(&item.contentBounds) ? item.contentBounds : r;
         Require(textWidth <= cell.right - cell.left - reserved + 1,
@@ -305,30 +303,15 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             if (preset == "volume-muted") data.audio->muted = true;
             settings.cpu = settings.memory = settings.gpu = settings.traffic =
                 preset == "information" || preset == "updated" || narrow || merged;
-            if (preset == "information" || preset == "updated")
-            {
-                settings.cpuTemperature = settings.cpuPower = settings.cpuFrequency = true;
-                settings.gpuTemperature = settings.gpuPower = settings.gpuFrequency = true;
+            settings.processorPower = settings.diskIo = preset == "information" || preset == "updated" || preset == "merged";
+            if (settings.gpu)
                 settings.gpuAdapterId = "physical-preview";
-            }
-            if (merged)
+            if (preset == "percentage-merged")
             {
-                settings.cpuTemperature = settings.cpuPower = settings.cpuFrequency = true;
-                settings.gpuTemperature = settings.gpuPower = settings.gpuFrequency = true;
-                settings.gpuAdapterId = "physical-preview";
-                if (preset == "merged")
-                {
-                    settings.cpuPower = settings.cpuFrequency = false;
-                    settings.gpuPower = settings.gpuFrequency = false;
-                }
-                if (preset == "percentage-merged")
-                {
-                    settings.cpuReadoutMode = StatusBarReadoutMode::Alternating;
-                    settings.memoryReadoutMode = StatusBarReadoutMode::SingleLine;
-                    settings.gpuTemperature = false;
-                    settings.trafficReadoutMode = StatusBarReadoutMode::Alternating;
-                    data.readoutPhase = 1;
-                }
+                settings.cpuReadoutMode = StatusBarReadoutMode::Alternating;
+                settings.memoryReadoutMode = StatusBarReadoutMode::SingleLine;
+                settings.trafficReadoutMode = StatusBarReadoutMode::Alternating;
+                data.readoutPhase = 1;
             }
             settings.pinnedTrayItems = {"bar-preview-0", "bar-preview-1"};
             if (preset == "scaled" || preset == "percentage-scaled") settings.scale = 1.5f;
@@ -381,18 +364,18 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             auto items = BuildStatusBarItems(settings, data);
             if (preset == "merged")
             {
-                struct ReadoutSample { const char* key; const wchar_t* label; const wchar_t* rows; const wchar_t* first; const wchar_t* second; };
+                struct ReadoutSample { const char* key; const wchar_t* rows; const wchar_t* first; const wchar_t* second; };
                 const ReadoutSample readouts[]{
-                    {"cpu", L"CPU", L"9%\n72 °C", L"CPU 9%", L"CPU 72 °C"},
-                    {"gpu", L"GPU", L"8%\n61 °C", L"GPU 8%", L"GPU 61 °C"}};
-                for (const auto& [key, label, rows, first, second] : readouts)
+                    {"cpu", L"CPU 9%\nCPU 72 °C", L"CPU 9%", L"CPU 72 °C"},
+                    {"gpu", L"GPU 8%\nGPU 61 °C", L"GPU 8%", L"GPU 61 °C"},
+                    {"memory", L"RAM 38%\nVRAM 25%", L"RAM 38%", L"VRAM 25%"}};
+                for (const auto& [key, rows, first, second] : readouts)
                 {
                     const auto& item = Item(items, key);
                     const auto compactHeight = static_cast<UINT>(std::ceil(40.f * scale)) - 1;
-                    Require(StatusBarReadoutSideLabel(item, height, scale) == label &&
-                        StatusBarDisplayText(item, height, scale, merged) == rows &&
+                    Require(StatusBarDisplayText(item, height, scale, merged) == rows &&
                         StatusBarDisplayText(item, compactHeight, scale, merged) == first,
-                        "adaptive processor readouts must stack their values beside the label at tall heights");
+                        "adaptive processor and memory readouts must pair each value with its label");
                     auto following = item;
                     following.alternateReadingIndex = 1;
                     Require(StatusBarDisplayText(following, compactHeight, scale, merged) == second &&
@@ -403,18 +386,22 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             }
             if (preset == "information")
             {
-                Require(Item(items, "cpu").text == L"CPU 9% · 72 °C · 51.7 W · 2.30 GHz",
-                    "the CPU readout omitted or reordered configured details");
-                Require(Item(items, "gpu").text == L"GPU 8% · 61 °C · 40.7 W · 2.17 GHz",
-                    "the GPU readout omitted or reordered configured details");
+                const auto& power = Item(items, "processorPower").readings;
+                Require(power[0].value == L"51.7 W" && power[1].value == L"40.7 W",
+                    "the power readout must show CPU package and selected GPU power");
+                const auto& disk = Item(items, "diskIo");
+                Require(disk.readings[0].value == StatusBarRate(4ull << 20) &&
+                    disk.readings[1].value == StatusBarRate(2ull << 20) &&
+                    StatusBarDisplayText(disk, height, scale, merged).ends_with(disk.readings[1].value),
+                    "a compact adaptive disk readout must show both rates on one line");
                 const auto traffic = StatusBarDisplayText(Item(items, "traffic"), height, scale, merged);
                 Require(traffic.starts_with(L"↓ ") && traffic.find(L" ↑ ") != std::wstring::npos,
                     "a compact adaptive network readout must show both rates on the same line");
             }
             if (preset == "percentage-merged")
             {
-                Require(StatusBarDisplayText(Item(items, "gpu"), height, scale, merged) == L"GPU 8%\n40.7 W · 2.17 GHz",
-                    "the three GPU readings must be split as one plus two");
+                Require(StatusBarDisplayText(Item(items, "gpu"), height, scale, merged) == L"GPU 8%\nGPU 61 °C",
+                    "the GPU readout must stack usage and temperature");
             }
             auto disabledEdge = settings; disabledEdge.showDesktop = false;
             const auto disabledItems = BuildStatusBarItems(disabledEdge, data);
@@ -574,16 +561,16 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                     "unavailable sampling must not retain a stale full charging icon");
                 auto gpuSettings = settings; gpuSettings.gpu = true;
                 auto gpuData = data; gpuData.gpu->available = false;
-                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").text == L"GPU 8%",
+                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").readings.front().value == L"8%",
                     "a missing memory channel must not hide valid GPU utilization");
                 gpuData.gpu->adapters.front().usageAvailable = false;
-                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").text.find(L"—") != std::wstring::npos,
+                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").readings.front().value == L"—",
                     "missing GPU utilization must not manufacture zero percent");
                 gpuData.gpu->adapters.front().usageAvailable = true; gpuData.gpu->adapters.front().usagePercent = 0;
-                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").text == L"GPU 0%",
+                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").readings.front().value == L"0%",
                     "a measured idle GPU must remain distinguishable from a missing sample");
                 gpuData.gpu->adapters.front().usagePercent = std::numeric_limits<double>::quiet_NaN();
-                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").text.find(L"—") != std::wstring::npos,
+                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").readings.front().value == L"—",
                     "a nonfinite GPU sample must not be promoted to a valid zero");
                 auto changedNetwork = data; changedNetwork.wifi.reset();
                 Require(Item(BuildStatusBarItems(settings, changedNetwork), "controlCenter").controlGlyphs[0] == status_bar_glyphs::kUnknown,

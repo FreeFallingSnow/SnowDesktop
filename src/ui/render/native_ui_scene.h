@@ -36,6 +36,7 @@ struct Node
     bool enabled = true, selected = false, accent = false, centered = false, trailing = false, bold = false;
     bool outlined = false, secondary = false, charging = false, positiveGlyph = false, marked = false, pluggedIn = false;
     bool wrap = false, joinLeft = false, joinRight = false, switchStyle = false, busy = false, batteryStyle = false;
+    bool compactDetail = false;
     std::shared_ptr<const Image> image;
     std::vector<std::vector<D2D1_POINT_2F>> paths;
     // Style belongs to each continuous sample segment, including after gaps.

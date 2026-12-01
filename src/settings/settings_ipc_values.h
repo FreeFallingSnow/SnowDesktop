@@ -89,7 +89,8 @@ SD_IPC_FIELDS(StatusBarSettings,
     v.foregroundAppName, v.foregroundAppNameCentered, v.appWindow, v.metricOrder,
     v.lastMonitorOverride, v.otherMonitorOverride, v.trayHorizontalScroll, v.trayPanels,
     v.cpuTemperature, v.cpuPower, v.cpuFrequency, v.gpuTemperature, v.gpuPower, v.gpuFrequency, v.gpuAdapterId,
-    v.cpuReadoutMode, v.memoryReadoutMode, v.gpuReadoutMode, v.trafficReadoutMode);
+    v.cpuReadoutMode, v.memoryReadoutMode, v.gpuReadoutMode, v.trafficReadoutMode,
+    v.processorPower, v.diskIo, v.processorPowerReadoutMode, v.diskIoReadoutMode);
 SD_IPC_FIELDS(app_fonts::Selection, v.package, v.family);
 SD_IPC_FIELDS(PopupAppearanceRule, v.enabled, v.theme);
 SD_IPC_FIELDS(runtime_modules::Target, v.process, v.name, v.explorer, v.access, v.hook32);

@@ -28,10 +28,6 @@ namespace
 {
 constexpr float kTextInset = 4.f;
 constexpr std::wstring_view kReadoutDigits = L"0123456789";
-constexpr std::wstring_view kProcessorUnits[]{L"%", L"°C", L"W", L"GHz"};
-static_assert(std::size(kProcessorUnits) == static_cast<std::size_t>(StatusBarReadingKind::Download));
-constexpr float kRotationUnitGap = 2.f;
-
 bool IsReadoutDigit(wchar_t c)
 {
     return c >= L'0' && c <= L'9';
@@ -40,7 +36,7 @@ bool IsReadoutDigit(wchar_t c)
 bool SameReadoutFields(const StatusBarItem& a, const StatusBarItem& b)
 {
     return std::equal(a.readings.begin(), a.readings.end(), b.readings.begin(), b.readings.end(),
-        [](const auto& left, const auto& right) { return left.kind == right.kind; });
+        [](const auto& left, const auto& right) { return left.kind == right.kind && left.label == right.label; });
 }
 
 float MeasureReadoutDigitAdvance(IDWriteFactory* factory, IDWriteTextFormat* format)
@@ -62,48 +58,19 @@ float MeasureReadoutDigitAdvance(IDWriteFactory* factory, IDWriteTextFormat* for
     return advance;
 }
 
-bool IsProcessorReadout(StatusBarAction action)
-{
-    return action == StatusBarAction::Cpu || action == StatusBarAction::Gpu;
-}
-
-void AppendHardwareReading(StatusBarItem& item, bool enabled, std::optional<double> value,
-    StatusBarReadingKind kind, const wchar_t* unit, int precision)
-{
-    if (!enabled) return;
-    auto reading = StatusBarHardwareQuantity(value, unit, precision);
-    if (reading == L"—") { reading += L" "; reading += unit; }
-    item.text += L" · ";
-    item.text += reading;
-    item.tip += L" · ";
-    item.tip += reading;
-    item.readings.push_back({kind, std::move(reading)});
-}
-
 bool StatusBarAlternatesReadings(const StatusBarItem& item, UINT height, float scale)
 {
-    return item.readings.size() > 1 &&
-        (item.readoutMode == StatusBarReadoutMode::Alternating ||
-            (item.readoutMode == StatusBarReadoutMode::Adaptive && IsProcessorReadout(item.action) &&
-                !StatusBarMetricUsesTwoLines(item, height, scale)));
+    return item.readoutMode == StatusBarReadoutMode::Alternating ||
+        (item.readoutMode == StatusBarReadoutMode::Adaptive &&
+            item.action != StatusBarAction::Traffic && item.action != StatusBarAction::DiskIo &&
+            !StatusBarMetricUsesTwoLines(item, height, scale));
 }
 
-std::wstring_view StatusBarReadoutName(StatusBarAction action)
+std::span<const StatusBarReading> VisibleReadouts(const StatusBarItem& item, UINT height, float scale)
 {
-    switch (action)
-    {
-    case StatusBarAction::Cpu: return L"CPU";
-    case StatusBarAction::Gpu: return L"GPU";
-    case StatusBarAction::Memory: return L"RAM";
-    default: return {};
-    }
-}
-
-std::wstring_view StatusBarRateArrow(StatusBarReadingKind kind)
-{
-    if (kind == StatusBarReadingKind::Download) return L"↓";
-    if (kind == StatusBarReadingKind::Upload) return L"↑";
-    return {};
+    const auto readings = std::span<const StatusBarReading>(item.readings);
+    return readings.size() > 1 && StatusBarAlternatesReadings(item, height, scale)
+        ? readings.subspan(item.alternateReadingIndex, 1) : readings;
 }
 
 // Microsoft Fluent System Icons: Alert 24 Filled, MIT.
@@ -161,10 +128,35 @@ bool DrawNotificationBell(ID2D1RenderTarget* context, ID2D1SolidColorBrush* brus
     return true;
 }
 
+struct ReadoutCompensation
+{
+    std::size_t numericEnd = 0;
+    float digitGap = 0.f;
+    float unitGap = 0.f;
+};
+
+HRESULT ApplyReadoutCompensation(IDWriteTextLayout* layout, std::wstring_view value,
+    float digitAdvance, ReadoutCompensation adjustment)
+{
+    if (adjustment.digitGap == 0.f && adjustment.unitGap == 0.f) return S_OK;
+    ComPtr<IDWriteTextLayout1> spacing;
+    auto result = layout->QueryInterface(IID_PPV_ARGS(&spacing));
+    for (std::size_t i = 0; SUCCEEDED(result) && i < adjustment.numericEnd; ++i)
+    {
+        if (!IsReadoutDigit(value[i])) continue;
+        const float extra = i + 1 == adjustment.numericEnd ? adjustment.unitGap
+            : IsReadoutDigit(value[i + 1]) ? adjustment.digitGap : 0.f;
+        if (extra > 0.f)
+            result = spacing->SetCharacterSpacing(0.f, extra, digitAdvance + extra, {static_cast<UINT32>(i), 1});
+    }
+    return result;
+}
+
 void DrawBarText(ID2D1RenderTarget* context, IDWriteFactory* factory, IDWriteTextFormat* format,
     std::wstring_view value, D2D1_RECT_F bounds, ID2D1Brush* brush, bool fixedInformationBaseline = false,
     DWRITE_TEXT_ALIGNMENT alignment = DWRITE_TEXT_ALIGNMENT_CENTER,
-    bool* frameReusable = nullptr, bool trim = false, float digitAdvance = 0.f)
+    bool* frameReusable = nullptr, bool trim = false, float digitAdvance = 0.f,
+    ReadoutCompensation adjustment = {})
 {
     ComPtr<IDWriteTextLayout> layout;
     if (FAILED(factory->CreateTextLayout(value.data(), static_cast<UINT32>(value.size()), format,
@@ -178,6 +170,8 @@ void DrawBarText(ID2D1RenderTarget* context, IDWriteFactory* factory, IDWriteTex
             layout->SetTrimming(&trimming, ellipsis.Get());
     }
     if (FAILED(ApplyStatusBarReadoutDigitSpacing(layout.Get(), value, digitAdvance)) && frameReusable)
+        *frameReusable = false;
+    if (FAILED(ApplyReadoutCompensation(layout.Get(), value, digitAdvance, adjustment)) && frameReusable)
         *frameReusable = false;
     if (alignment != DWRITE_TEXT_ALIGNMENT_CENTER) layout->SetTextAlignment(alignment);
     auto origin = D2D1::Point2F(bounds.left, bounds.top);
@@ -227,171 +221,108 @@ StatusBarReadoutFontMetrics MeasureReadoutFont(IDWriteFactory* factory, IDWriteT
     const auto measure = [&](std::wstring_view sample) {
         return MeasureBarTextWidth(factory, format, sample, 200.f, fonts.digitAdvance, nullptr);
     };
-    fonts.cpu = measure(L"CPU");
-    fonts.gpu = measure(L"GPU");
-    fonts.memory = measure(L"RAM");
-    fonts.arrow = std::max(measure(L"↓"), measure(L"↑"));
-    fonts.separator = measure(L" · ");
-    auto& widths = fonts.readingWidths;
-    constexpr std::wstring_view samples[]{L"100", L"-888", L"8888.8", L"88.88"};
-    static_assert(std::size(samples) == std::size(kProcessorUnits));
-    for (std::size_t i = 0; i < std::size(kProcessorUnits); ++i)
-    {
-        fonts.processorNumberWidths[i] = measure(samples[i]);
-        fonts.processorUnitWidths[i] = measure(kProcessorUnits[i]);
-        std::wstring display(samples[i]);
-        if (i != static_cast<std::size_t>(StatusBarReadingKind::Percentage)) display += L' ';
-        display += kProcessorUnits[i];
-        widths[i] = measure(display);
-    }
-    float rateWidth = 0.f;
-    // Measure the formatter's largest displayed magnitude in each unit, up to TiB/s.
+    fonts.readingWidths[static_cast<std::size_t>(StatusBarReadingKind::Percentage)] = measure(L"100%");
+    fonts.readingWidths[static_cast<std::size_t>(StatusBarReadingKind::Temperature)] = measure(L"-888 °C");
+    fonts.readingWidths[static_cast<std::size_t>(StatusBarReadingKind::Watts)] = measure(L"8888.8 W");
+    auto& rate = fonts.readingWidths[static_cast<std::size_t>(StatusBarReadingKind::Rate)];
     for (std::uint64_t unit = 1; unit <= (std::uint64_t{1} << 40); unit *= 1024)
-        rateWidth = std::max(rateWidth, measure(StatusBarRate(1000 * unit)));
-    widths[static_cast<std::size_t>(StatusBarReadingKind::Download)] = rateWidth;
-    widths[static_cast<std::size_t>(StatusBarReadingKind::Upload)] = rateWidth;
+        rate = std::max(rate, measure(StatusBarRate(1000 * unit)));
     return fonts;
-}
-
-float StatusBarReadoutNameWidth(StatusBarAction action, const StatusBarReadoutFontMetrics& fonts)
-{
-    switch (action)
-    {
-    case StatusBarAction::Cpu: return fonts.cpu;
-    case StatusBarAction::Gpu: return fonts.gpu;
-    case StatusBarAction::Memory: return fonts.memory;
-    default: return 0.f;
-    }
-}
-
-struct ReadoutRow
-{
-    std::span<const StatusBarReading> values;
-    std::wstring_view label;
-};
-
-struct ReadoutRows
-{
-    ReadoutRow upper, lower;
-    std::wstring_view centeredLabel;
-};
-
-ReadoutRows StatusBarReadoutRows(const StatusBarItem& item, UINT height, float scale)
-{
-    const auto values = std::span<const StatusBarReading>(item.readings);
-    const auto label = StatusBarReadoutName(item.action);
-    if (!StatusBarMetricUsesTwoLines(item, height, scale))
-    {
-        const auto visible = StatusBarAlternatesReadings(item, height, scale)
-            ? values.subspan(item.alternateReadingIndex, 1) : values;
-        return {{visible, label}, {}, {}};
-    }
-    if (item.action == StatusBarAction::Memory)
-        return {{{}, label}, {values, {}}, {}};
-    if (const auto sideLabel = StatusBarReadoutSideLabel(item, height, scale); !sideLabel.empty())
-        return {{values.first(1), {}}, {values.subspan(1), {}}, sideLabel};
-    const std::size_t firstCount = values.size() == 4 ? 2 : 1;
-    return {{values.first(firstCount), label}, {values.subspan(firstCount), {}}, {}};
-}
-
-float StatusBarReadoutRowWidth(std::span<const StatusBarReading> values, bool traffic,
-    const StatusBarReadoutFontMetrics& fonts, float gap)
-{
-    float width = 0.f;
-    for (const auto& value : values)
-        width += fonts.readingWidths[static_cast<std::size_t>(value.kind)];
-    if (traffic)
-        width += static_cast<float>(values.size()) * (fonts.arrow + gap);
-    if (values.size() > 1)
-        width += static_cast<float>(values.size() - 1) * (traffic ? gap : fonts.separator);
-    return width;
-}
-
-struct ProcessorRotationColumns { float number = 0.f, unit = 0.f; };
-
-ProcessorRotationColumns MeasureProcessorRotation(const StatusBarItem& item, const StatusBarReadoutFontMetrics& fonts)
-{
-    ProcessorRotationColumns columns;
-    for (const auto& reading : item.readings)
-    {
-        const auto kind = static_cast<std::size_t>(reading.kind);
-        columns.number = std::max(columns.number, fonts.processorNumberWidths[kind]);
-        columns.unit = std::max(columns.unit, fonts.processorUnitWidths[kind]);
-    }
-    return columns;
 }
 
 void DrawStatusBarReadout(ID2D1RenderTarget* context, IDWriteFactory* text, IDWriteTextFormat* format,
     ID2D1Brush* brush, const StatusBarReadoutFontMetrics& fonts, const StatusBarItem& item,
-    D2D1_RECT_F bounds, UINT height, float scale, bool* frameReusable)
+    D2D1_RECT_F bounds, UINT height, float scale, bool highContrast, bool* frameReusable)
 {
-    const auto rows = StatusBarReadoutRows(item, height, scale);
-    const bool traffic = item.action == StatusBarAction::Traffic;
     const float gap = kTextInset * scale;
-    const auto draw = [&](std::wstring_view value, D2D1_RECT_F rect, DWRITE_TEXT_ALIGNMENT alignment,
-                          bool reading = false) {
-        DrawBarText(context, text, format, value, rect, brush, true, alignment, frameReusable, reading,
-            reading ? fonts.digitAdvance : 0.f);
-    };
-    if (IsProcessorReadout(item.action) && StatusBarAlternatesReadings(item, height, scale))
-    {
-        const auto columns = MeasureProcessorRotation(item, fonts);
-        const auto& reading = item.readings[item.alternateReadingIndex];
-        auto unit = kProcessorUnits[static_cast<std::size_t>(reading.kind)];
-        auto number = std::wstring_view(reading.value);
-        if (number.ends_with(unit))
+    const bool stacked = StatusBarMetricUsesTwoLines(item, height, scale);
+    const auto drawReading = [&](const StatusBarReading& reading, D2D1_RECT_F rect) {
+        const float labelWidth = MeasureBarTextWidth(text, format, reading.label, rect.bottom - rect.top, 0.f, frameReusable);
+        DrawBarText(context, text, format, reading.label, rect, brush, true, DWRITE_TEXT_ALIGNMENT_LEADING, frameReusable);
+        auto valueRect = rect;
+        valueRect.left += labelWidth + gap;
+        if (valueRect.right <= valueRect.left) return;
+        if (stacked)
         {
-            number.remove_suffix(unit.size());
-            if (number.ends_with(L' ')) number.remove_suffix(1);
+            DrawBarText(context, text, format, reading.value, valueRect, brush, true, DWRITE_TEXT_ALIGNMENT_TRAILING,
+                frameReusable, true, fonts.digitAdvance);
+            return;
         }
-        else unit = {};
-        const float unitLeft = bounds.right - columns.unit;
-        const float numberRight = unitLeft - kRotationUnitGap * scale;
-        draw(rows.upper.label, bounds, DWRITE_TEXT_ALIGNMENT_LEADING);
-        draw(number, D2D1::RectF(numberRight - columns.number, bounds.top, numberRight, bounds.bottom),
-            DWRITE_TEXT_ALIGNMENT_TRAILING, true);
-        if (!unit.empty())
-            draw(unit, D2D1::RectF(unitLeft, bounds.top, bounds.right, bounds.bottom),
-                DWRITE_TEXT_ALIGNMENT_LEADING);
+
+        const float numberInset = 2.f * scale;
+        if (!highContrast)
+        {
+            const float middle = (rect.top + rect.bottom) / 2.f;
+            const float half = std::min((rect.bottom - rect.top) / 2.f, format->GetFontSize() * .68f);
+            const auto opacity = brush->GetOpacity();
+            brush->SetOpacity(opacity * .075f);
+            context->FillRoundedRectangle(D2D1::RoundedRect(
+                D2D1::RectF(valueRect.left, middle - half, valueRect.right, middle + half), 3.f * scale, 3.f * scale), brush);
+            brush->SetOpacity(opacity);
+        }
+        valueRect.left += numberInset;
+        valueRect.right -= numberInset;
+        if (valueRect.right <= valueRect.left) return;
+        const auto value = std::wstring_view(reading.value);
+        const auto unit = value.find_first_not_of(L"-+0123456789.,");
+        const auto numericEnd = unit == std::wstring_view::npos ? value.size() : unit;
+        const float natural = MeasureBarTextWidth(text, format, value,
+            rect.bottom - rect.top, fonts.digitAdvance, frameReusable);
+        const float reserve = std::max(0.f, valueRect.right - valueRect.left - natural);
+        const float limit = .12f * (rect.right - rect.left);
+        ReadoutCompensation adjustment;
+        adjustment.numericEnd = numericEnd;
+        const float leading = gap + numberInset;
+        if (numericEnd > 0 && unit != std::wstring_view::npos && IsReadoutDigit(value[numericEnd - 1]))
+        {
+            const float digitCap = .7f * scale;
+            const float unitCap = (value[unit] == L'%' ? 1.5f : 2.75f) * scale;
+            float pairs = 0.f;
+            for (std::size_t i = 1; i < numericEnd; ++i)
+                if (IsReadoutDigit(value[i - 1]) && IsReadoutDigit(value[i])) pairs += 1.f;
+            const float capacity = pairs * digitCap + unitCap;
+            const float added = std::clamp(reserve + leading - limit, 0.f, std::min(reserve, capacity));
+            adjustment.digitGap = digitCap * added / capacity;
+            adjustment.unitGap = unitCap * added / capacity;
+        }
+        float remaining = reserve - adjustment.unitGap;
+        for (std::size_t i = 1; i < numericEnd; ++i)
+            if (IsReadoutDigit(value[i - 1]) && IsReadoutDigit(value[i])) remaining -= adjustment.digitGap;
+        remaining = std::max(0.f, remaining);
+        float offset = remaining;
+        if (leading + remaining > limit)
+        {
+            const float leadLimit = std::max(0.f, limit - leading);
+            const float trailLimit = std::max(0.f, limit - numberInset);
+            offset = remaining <= leadLimit + trailLimit ? leadLimit
+                : std::clamp((remaining + numberInset - leading) / 2.f, 0.f, remaining);
+        }
+        valueRect.left += offset;
+        DrawBarText(context, text, format, value, valueRect, brush, true, DWRITE_TEXT_ALIGNMENT_LEADING,
+            frameReusable, true, fonts.digitAdvance, adjustment);
+    };
+
+    const auto visible = VisibleReadouts(item, height, scale);
+    if (stacked)
+    {
+        const float lineHeight = format->GetFontSize() * 4.f / 3.f;
+        const float middle = (bounds.top + bounds.bottom) / 2.f;
+        drawReading(visible[0], D2D1::RectF(bounds.left, middle - lineHeight, bounds.right, middle));
+        drawReading(visible[1], D2D1::RectF(bounds.left, middle, bounds.right, middle + lineHeight));
         return;
     }
-    const auto drawRow = [&](const ReadoutRow& row, D2D1_RECT_F rect) {
-        if (!row.label.empty()) draw(row.label, rect, DWRITE_TEXT_ALIGNMENT_LEADING);
-        if (row.values.empty()) return;
-        const float rowWidth = StatusBarReadoutRowWidth(row.values, traffic, fonts, gap);
-        float left = rect.right - rowWidth;
-        for (std::size_t i = 0; i < row.values.size(); ++i)
-        {
-            const auto& value = row.values[i];
-            auto valueBounds = rect;
-            valueBounds.left = left;
-            valueBounds.right = left + fonts.readingWidths[static_cast<std::size_t>(value.kind)];
-            if (traffic)
-            {
-                valueBounds.right += fonts.arrow + gap;
-                draw(StatusBarRateArrow(value.kind), valueBounds, DWRITE_TEXT_ALIGNMENT_LEADING);
-                valueBounds.left += fonts.arrow + gap;
-            }
-            draw(value.value, valueBounds, DWRITE_TEXT_ALIGNMENT_TRAILING, true);
-            left = valueBounds.right;
-            if (i + 1 == row.values.size()) continue;
-            if (!traffic)
-                draw(L"·", D2D1::RectF(left, rect.top, left + fonts.separator, rect.bottom),
-                    DWRITE_TEXT_ALIGNMENT_CENTER);
-            left += traffic ? gap : fonts.separator;
-        }
-    };
-    if (!StatusBarMetricUsesTwoLines(item, height, scale))
+    if (visible.size() == 1)
     {
-        drawRow(rows.upper, bounds);
+        drawReading(visible.front(), bounds);
         return;
     }
-    if (!rows.centeredLabel.empty())
-        draw(rows.centeredLabel, bounds, DWRITE_TEXT_ALIGNMENT_LEADING);
-    const float lineHeight = format->GetFontSize() * 4.f / 3.f;
-    const float middle = (bounds.top + bounds.bottom) / 2.f;
-    drawRow(rows.upper, D2D1::RectF(bounds.left, middle - lineHeight, bounds.right, middle));
-    drawRow(rows.lower, D2D1::RectF(bounds.left, middle, bounds.right, middle + lineHeight));
+    auto left = bounds;
+    left.right = left.left + gap + MeasureBarTextWidth(text, format, visible.front().label,
+        bounds.bottom - bounds.top, 0.f, frameReusable) +
+        fonts.readingWidths[static_cast<std::size_t>(visible.front().kind)] + gap;
+    drawReading(visible.front(), left);
+    bounds.left = left.right + gap;
+    drawReading(visible.back(), bounds);
 }
 
 bool DrawCenteredBarGlyph(ID2D1RenderTarget* context, IDWriteFontFace* face, std::wstring_view value,
@@ -536,75 +467,74 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
         items.back().tip = _LW(notificationTip);
     }
     const auto metricStart = items.size();
+    using Kind = StatusBarReadingKind;
+    const auto addMetric = [&](const char* key, StatusBarAction action, StatusBarReadoutMode mode,
+        StatusBarReading first, StatusBarReading second) {
+        add(key, first.label + L" " + first.value + L"  " + second.label + L" " + second.value,
+            action, L"", true);
+        auto& item = items.back();
+        item.readoutMode = mode;
+        item.readings = {std::move(first), std::move(second)};
+        item.tip = item.text;
+    };
+    const auto* primary = snapshot.gpu ? StatusBarPreferredGpu(snapshot.gpu->adapters, s) : nullptr;
+    const bool gpuReady = snapshot.gpu && !snapshot.gpu->warmingUp && primary;
     if (s.cpu)
     {
-        const auto value = snapshot.cpu;
+        const auto& value = snapshot.cpu;
         const auto usage = value && value->available && !value->warmingUp ? Percent(value->usagePercent) : L"—";
-        add("cpu", L"CPU " + usage, StatusBarAction::Cpu, L"", true);
-        auto& item = items.back();
-        item.readoutMode = s.cpuReadoutMode;
-        item.readings.push_back({StatusBarReadingKind::Percentage, usage});
-        item.tip = std::wstring(_LW("statusBar.cpu")) + L"  " + usage;
-        const auto metrics = snapshot.cpuTelemetry ? snapshot.cpuTelemetry->metrics : SystemCpuTelemetry{};
-        AppendHardwareReading(item, s.cpuTemperature, metrics.temperatureCelsius, StatusBarReadingKind::Temperature, L"°C", 0);
-        AppendHardwareReading(item, s.cpuPower, metrics.packagePowerWatts, StatusBarReadingKind::Watts, L"W", 1);
-        AppendHardwareReading(item, s.cpuFrequency,
-            metrics.frequencyMHz ? std::optional(*metrics.frequencyMHz / 1000.0) : std::nullopt,
-            StatusBarReadingKind::Frequency, L"GHz", 2);
-    }
-    if (s.memory)
-    {
-        const auto value = snapshot.memory;
-        const auto usage = value && value->available && value->totalBytes ?
-            Percent(100. * value->usedBytes / value->totalBytes) : L"—";
-        add("memory", L"RAM " + usage, StatusBarAction::Memory, L"", true);
-        items.back().readings.push_back({StatusBarReadingKind::Percentage, usage});
-        items.back().readoutMode = s.memoryReadoutMode;
-        items.back().tip = std::wstring(_LW("statusBar.memory")) + L"  " + usage;
+        const auto temperature = snapshot.cpuTelemetry ? snapshot.cpuTelemetry->metrics.temperatureCelsius : std::nullopt;
+        addMetric("cpu", StatusBarAction::Cpu, s.cpuReadoutMode,
+            {Kind::Percentage, L"CPU", usage}, {Kind::Temperature, L"CPU", StatusBarHardwareQuantity(temperature, L"°C", 0)});
     }
     if (s.gpu)
     {
-        const auto& value = snapshot.gpu;
-        const auto* primary = value ? StatusBarPreferredGpu(value->adapters, s) : nullptr;
-        std::optional<double> maximum;
-        if (value && !value->warmingUp) for (const auto& adapter : value->adapters)
-            if ((!primary || &adapter == primary) && adapter.usageAvailable && std::isfinite(adapter.usagePercent) &&
-                adapter.usagePercent >= 0 && adapter.usagePercent <= 100)
-                maximum = maximum ? std::max(*maximum, adapter.usagePercent) : adapter.usagePercent;
-        const auto usage = maximum ? Percent(*maximum) : L"—";
-        add("gpu", L"GPU " + usage, StatusBarAction::Gpu, L"", true);
-        auto& item = items.back();
-        item.readoutMode = s.gpuReadoutMode;
-        item.readings.push_back({StatusBarReadingKind::Percentage, usage});
-        item.tip = std::wstring(_LW("statusBar.gpu")) + L"  " + usage;
-        std::optional<double> gpuPower, gpuFrequency;
-        if (primary && snapshot.gpuTelemetry)
+        const auto usage = gpuReady && primary->usageAvailable ? Percent(primary->usagePercent) : L"—";
+        const auto temperature = gpuReady ? primary->temperatureCelsius : std::nullopt;
+        addMetric("gpu", StatusBarAction::Gpu, s.gpuReadoutMode,
+            {Kind::Percentage, L"GPU", usage}, {Kind::Temperature, L"GPU", StatusBarHardwareQuantity(temperature, L"°C", 0)});
+    }
+    if (s.memory)
+    {
+        const auto& value = snapshot.memory;
+        const auto ram = value && value->available && value->totalBytes
+            ? Percent(100. * value->usedBytes / value->totalBytes) : L"—";
+        const auto vram = gpuReady && primary->dedicatedUsageAvailable && primary->dedicatedMemoryBytes
+            ? Percent(100. * primary->dedicatedUsedBytes / primary->dedicatedMemoryBytes) : L"—";
+        addMetric("memory", StatusBarAction::Memory, s.memoryReadoutMode,
+            {Kind::Percentage, L"RAM", ram}, {Kind::Percentage, L"VRAM", vram});
+    }
+    if (s.processorPower)
+    {
+        const auto cpu = snapshot.cpuTelemetry ? snapshot.cpuTelemetry->metrics.packagePowerWatts : std::nullopt;
+        std::optional<double> gpu;
+        if (gpuReady && snapshot.gpuTelemetry)
         {
-            const auto& adapters = snapshot.gpuTelemetry->adapters;
-            const auto reading = std::find_if(adapters.begin(), adapters.end(), [&](const auto& sample) {
+            const auto& samples = snapshot.gpuTelemetry->adapters;
+            const auto found = std::find_if(samples.begin(), samples.end(), [&](const auto& sample) {
                 return sample.id == primary->id;
             });
-            if (reading != adapters.end())
-            {
-                gpuPower = reading->powerWatts;
-                if (reading->frequencyMHz) gpuFrequency = *reading->frequencyMHz / 1000.0;
-            }
+            if (found != samples.end()) gpu = found->powerWatts;
         }
-        AppendHardwareReading(item, s.gpuTemperature, primary ? primary->temperatureCelsius : std::nullopt,
-            StatusBarReadingKind::Temperature, L"°C", 0);
-        AppendHardwareReading(item, s.gpuPower, gpuPower, StatusBarReadingKind::Watts, L"W", 1);
-        AppendHardwareReading(item, s.gpuFrequency, gpuFrequency, StatusBarReadingKind::Frequency, L"GHz", 2);
+        addMetric("processorPower", StatusBarAction::ProcessorPower, s.processorPowerReadoutMode,
+            {Kind::Watts, L"CPU", StatusBarHardwareQuantity(cpu, L"W", 1)},
+            {Kind::Watts, L"GPU", StatusBarHardwareQuantity(gpu, L"W", 1)});
     }
     if (s.traffic)
     {
-        const auto value = snapshot.traffic;
-        const bool available = value && value->available && !value->warmingUp;
-        auto download = available ? StatusBarRate(value->downloadBytesPerSecond) : L"—";
-        auto upload = available ? StatusBarRate(value->uploadBytesPerSecond) : L"—";
-        add("traffic", L"↓ " + download + L" ↑ " + upload, StatusBarAction::Traffic, L"", true);
-        auto& item = items.back();
-        item.readoutMode = s.trafficReadoutMode;
-        item.readings = {{StatusBarReadingKind::Download, std::move(download)}, {StatusBarReadingKind::Upload, std::move(upload)}};
+        const auto& value = snapshot.traffic;
+        const bool ready = value && value->available && !value->warmingUp;
+        addMetric("traffic", StatusBarAction::Traffic, s.trafficReadoutMode,
+            {Kind::Rate, L"↓", ready ? StatusBarRate(value->downloadBytesPerSecond) : L"—"},
+            {Kind::Rate, L"↑", ready ? StatusBarRate(value->uploadBytesPerSecond) : L"—"});
+    }
+    if (s.diskIo)
+    {
+        const auto& value = snapshot.diskIo;
+        const bool ready = value && value->available && !value->warmingUp;
+        addMetric("diskIo", StatusBarAction::DiskIo, s.diskIoReadoutMode,
+            {Kind::Rate, _LW("resourcePanel.diskRead"), ready ? StatusBarRate(value->readBytesPerSecond) : L"—"},
+            {Kind::Rate, _LW("resourcePanel.diskWrite"), ready ? StatusBarRate(value->writeBytesPerSecond) : L"—"});
     }
     const auto firstMetric = items.begin() + static_cast<std::ptrdiff_t>(metricStart);
     for (auto item = firstMetric; item != items.end(); ++item)
@@ -705,41 +635,20 @@ HRESULT ApplyStatusBarReadoutDigitSpacing(IDWriteTextLayout* layout, std::wstrin
 
 bool StatusBarMetricUsesTwoLines(const StatusBarItem& item, UINT height, float scale)
 {
-    return item.readoutMode == StatusBarReadoutMode::Adaptive &&
-        (item.action == StatusBarAction::Memory || item.readings.size() > 1) &&
+    return item.readoutMode == StatusBarReadoutMode::Adaptive && item.readings.size() == 2 &&
         height >= std::ceil(40.f * scale);
-}
-std::wstring_view StatusBarReadoutSideLabel(const StatusBarItem& item, UINT height, float scale)
-{
-    if (IsProcessorReadout(item.action) && item.readings.size() == 2 &&
-        StatusBarMetricUsesTwoLines(item, height, scale))
-        return StatusBarReadoutName(item.action);
-    return {};
 }
 
 std::wstring StatusBarDisplayText(const StatusBarItem& item, UINT height, float scale, bool mergedDock)
 {
     if (item.key == "clock") return StatusBarClockDisplay(item.text, StatusBarUsesTwoLineClock(mergedDock));
     if (item.readings.empty()) return item.text;
-    const auto rows = StatusBarReadoutRows(item, height, scale);
-    const auto append = [&](std::wstring& output, const ReadoutRow& row) {
-        output += row.label;
-        if (!row.label.empty() && !row.values.empty()) output += L' ';
-        for (std::size_t i = 0; i < row.values.size(); ++i)
-        {
-            const auto& reading = row.values[i];
-            const auto arrow = StatusBarRateArrow(reading.kind);
-            if (i > 0) output += arrow.empty() ? L" · " : L" ";
-            if (!arrow.empty()) { output += arrow; output += L' '; }
-            output += reading.value;
-        }
-    };
+    const auto visible = VisibleReadouts(item, height, scale);
     std::wstring displayed;
-    append(displayed, rows.upper);
-    if (StatusBarMetricUsesTwoLines(item, height, scale))
+    for (const auto& reading : visible)
     {
-        displayed += L'\n';
-        append(displayed, rows.lower);
+        if (!displayed.empty()) displayed += StatusBarMetricUsesTwoLines(item, height, scale) ? L"\n" : L"  ";
+        displayed += reading.label + L" " + reading.value;
     }
     return displayed;
 }
@@ -753,8 +662,8 @@ bool SameStatusBarItemPixels(const StatusBarItem& a, const StatusBarItem& b, UIN
     // Keep refreshing that metadata without invalidating the DComp surface.
     if (a.icon) return a.icon->key == b.icon->key && a.icon->width == b.icon->width &&
         a.icon->height == b.icon->height && a.icon->pixels == b.icon->pixels;
-    const bool leftAlternates = StatusBarAlternatesReadings(a, height, scale);
-    const bool rightAlternates = StatusBarAlternatesReadings(b, height, scale);
+    const bool leftAlternates = a.readings.size() > 1 && StatusBarAlternatesReadings(a, height, scale);
+    const bool rightAlternates = b.readings.size() > 1 && StatusBarAlternatesReadings(b, height, scale);
     const bool sameText = leftAlternates && rightAlternates
         ? a.alternateReadingIndex == b.alternateReadingIndex &&
             a.readings[a.alternateReadingIndex].value == b.readings[b.alternateReadingIndex].value
@@ -1050,24 +959,17 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         if (!item.readings.empty())
         {
             const float gap = kTextInset * scale;
-            const auto rows = StatusBarReadoutRows(item, h, scale);
-            const bool traffic = item.action == StatusBarAction::Traffic;
-            const float label = StatusBarReadoutNameWidth(item.action, readoutFonts);
+            const bool paired = !StatusBarMetricUsesTwoLines(item, h, scale) &&
+                !StatusBarAlternatesReadings(item, h, scale);
             float width = 0.f;
-            if (IsProcessorReadout(item.action) && StatusBarAlternatesReadings(item, h, scale))
+            for (const auto& reading : item.readings)
             {
-                const auto columns = MeasureProcessorRotation(item, readoutFonts);
-                width = label + gap + columns.number + kRotationUnitGap * scale + columns.unit;
+                const float label = MeasureBarTextWidth(text, format, reading.label,
+                    static_cast<float>(h), 0.f, frameReusable);
+                const float cell = label + 2.f * gap + readoutFonts.readingWidths[static_cast<std::size_t>(reading.kind)];
+                width = paired ? width + cell : std::max(width, cell);
             }
-            else
-            {
-                const float upper = StatusBarReadoutRowWidth(rows.upper.values, traffic, readoutFonts, gap);
-                const float lower = StatusBarReadoutRowWidth(rows.lower.values, traffic, readoutFonts, gap);
-                width = rows.centeredLabel.empty()
-                    ? std::max(upper + (rows.upper.label.empty() ? 0.f : label + (upper > 0.f ? gap : 0.f)), lower)
-                    : label + gap + std::max(upper, lower);
-            }
-            return width + 2.f * gap;
+            return width + (paired ? 3.f : 2.f) * gap;
         }
         const float width = MeasureBarTextWidth(text, format, StatusBarMeasureText(item, mergedDock),
             static_cast<float>(h), 0.f, frameReusable);
@@ -1513,7 +1415,7 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                     }
                     if (!item.readings.empty())
                         DrawStatusBarReadout(context, text, format.Get(), brush.Get(), readoutFonts, item,
-                            textRect, h, scale, frameReusable);
+                            textRect, h, scale, hc, frameReusable);
                     else
                         DrawBarText(context, text, format.Get(), StatusBarDisplayText(item, h, scale, mergedDock),
                             textRect, brush.Get(), appName || item.key == "clock",

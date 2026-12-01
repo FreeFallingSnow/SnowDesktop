@@ -1,4 +1,5 @@
 local M = {}
+local rateFields = module.require("modules/metrics.lua").rateFields
 local INK_TEXT = widget.hasFeature("draw.text.inkAlignment")
 local TEXT_ANCHORS = {
     start = { x = "start", y = "center" },
@@ -307,24 +308,26 @@ function M.render(mode, reading, values, now, c, format)
         -- bounds rather than the font's asymmetric line box.
         percentage(cx-inner*0.90,cy-inner*0.40,inner*1.80,inner*0.80,inner*0.95,"center")
         capacityLabel(fx,fy,fw,fh,"center")
-    elseif mode=="network" then
+    elseif rateFields[mode] then
+        local fields=rateFields[mode]
+        local headings=mode=="network" and {"↓ "..c.download,"↑ "..c.upload} or {c.read,c.write}
         local stacked=bw/bh<0.85
         local gap=stacked and s*0.12 or s*0.075
         local cellW=stacked and bw or (bw-gap)/2
         local cellH=stacked and (bh-gap)/2 or bh
         local top=y
         local maximum=1
-        for _,entry in ipairs(values) do maximum=math.max(maximum,entry.download or 0,entry.upload or 0) end
+        for _,entry in ipairs(values) do maximum=math.max(maximum,entry[fields[1]] or 0,entry[fields[2]] or 0) end
         local reference=format.rateReference()
         local valueFont=font(reference,t*0.18,cellW,cellH*0.25,true)
-        local nameFont=math.min(font("↓ "..c.download,t*0.052,cellW,cellH*0.13,false),
-            font("↑ "..c.upload,t*0.052,cellW,cellH*0.13,false))
+        local nameFont=math.min(font(headings[1],t*0.052,cellW,cellH*0.13,false),
+            font(headings[2],t*0.052,cellW,cellH*0.13,false))
         local unitFont=font("MiB/s",t*0.048,cellW,cellH*0.13,false)
-        for i,field in ipairs({"download","upload"}) do
+        for i,field in ipairs(fields) do
             local nx=x+(stacked and 0 or (i-1)*(cellW+gap))
             local ny=top+(stacked and (i-1)*(cellH+gap) or 0)
             local color=i==1 and p.network or p.upload
-            text(nx,ny,cellW,cellH*0.13,(i==1 and "↓ " or "↑ ")..c[field],nameFont,color)
+            text(nx,ny,cellW,cellH*0.13,headings[i],nameFont,color)
             local amount,unit=format.rateParts(reading[field])
             text(nx,ny+cellH*0.17,cellW,cellH*0.25,amount,valueFont,p.text,true)
             text(nx,ny+cellH*0.43,cellW,cellH*0.13,unit,unitFont,p.sub)
@@ -457,8 +460,9 @@ function M.render(mode, reading, values, now, c, format)
     if reading.stale then
         draw.circle(w-pad*0.62,pad*0.55,s*0.012,p.warning)
     end
-    local announced=c[mode]..": "..(reading.status=="ready" and (mode=="network" and
-        (c.download.." "..format.rate(reading.download)..", "..c.upload.." "..format.rate(reading.upload)) or
+    local flow=rateFields[mode]
+    local announced=c[mode]..": "..(reading.status=="ready" and (flow and
+        (c[flow[1]].." "..format.rate(reading[flow[1]])..", "..c[flow[2]].." "..format.rate(reading[flow[2]])) or
         format.percent(reading.percent)) or (c[reading.status] or c.unavailable))
     for _,item in ipairs(readings) do
         announced=announced..", "..item.label.." "..item.value

@@ -75,6 +75,7 @@ struct SystemPanelSource
     std::function<std::optional<widget_runtime::WidgetGpuDataSnapshot>()> gpu;
     std::function<std::optional<widget_runtime::WidgetGpuTelemetryDataSnapshot>()> gpuTelemetry;
     std::function<std::optional<widget_runtime::WidgetNetworkTrafficDataSnapshot>()> traffic;
+    std::function<std::optional<widget_runtime::WidgetStorageIoDataSnapshot>()> diskIo;
     std::function<std::vector<widget_runtime::WidgetResourcePoint>(std::string_view,std::string_view)> history;
     std::function<std::int64_t()> now;
     std::function<tray::Snapshot()> tray;
@@ -202,6 +203,7 @@ private:
     std::uint64_t navigation_ = 0;
     std::optional<widget_runtime::WidgetMediaSessionsDataSnapshot> mediaState_;
     std::set<std::string> subscriptions_;
+    widget_runtime::WidgetResourceHistory pairedResourceHistory_;
     std::uint64_t lastStarted_ = 0;
     std::wstring error_;
     std::string errorControl_, errorGroup_, errorTarget_;

@@ -48,6 +48,8 @@ template<class Visitor> void VisitStatusBarFlags(Visitor visit)
     visit("memory", &StatusBarSettings::memory);
     visit("gpu", &StatusBarSettings::gpu);
     visit("traffic", &StatusBarSettings::traffic);
+    visit("processorPower", &StatusBarSettings::processorPower);
+    visit("diskIo", &StatusBarSettings::diskIo);
     visit("cpuTemperature", &StatusBarSettings::cpuTemperature);
     visit("cpuPower", &StatusBarSettings::cpuPower);
     visit("cpuFrequency", &StatusBarSettings::cpuFrequency);
@@ -65,9 +67,11 @@ template<class Visitor> void VisitStatusBarFlags(Visitor visit)
 template<class Visitor> void VisitStatusBarReadoutModes(Visitor visit)
 {
     visit("cpuReadoutMode", &StatusBarSettings::cpuReadoutMode, true);
-    visit("memoryReadoutMode", &StatusBarSettings::memoryReadoutMode, false);
+    visit("memoryReadoutMode", &StatusBarSettings::memoryReadoutMode, true);
     visit("gpuReadoutMode", &StatusBarSettings::gpuReadoutMode, true);
     visit("trafficReadoutMode", &StatusBarSettings::trafficReadoutMode, true);
+    visit("processorPowerReadoutMode", &StatusBarSettings::processorPowerReadoutMode, true);
+    visit("diskIoReadoutMode", &StatusBarSettings::diskIoReadoutMode, true);
 }
 
 void NormalizeStatusBarSettings(StatusBarSettings& value);

@@ -1,6 +1,7 @@
 local M = {}
 
-M.order = { "cpu", "gpu", "memory", "vram", "battery", "disk", "network" }
+M.order = { "cpu", "gpu", "memory", "vram", "battery", "disk", "network", "disk_io" }
+M.rateFields = { network = { "download", "upload" }, disk_io = { "read", "write" } }
 M.sources = {
     cpu = { topic = "system.cpu", permission = "system.performance.read", age = 1000 },
     gpu = { topic = "system.gpu", permission = "system.performance.read", age = 1000 },
@@ -9,6 +10,7 @@ M.sources = {
     battery = { topic = "system.power", permission = "system.power.read", age = 2000 },
     disk = { topic = "system.storage.volumes", permission = "system.storage.read", age = 5000 },
     network = { topic = "system.network.traffic", permission = "system.network.read", age = 1000 },
+    disk_io = { topic = "system.storage.io", permission = "system.storage.read", age = 1000 },
 }
 M.detailTopics = { cpu = "system.cpu.telemetry", gpu = "system.gpu.telemetry" }
 
@@ -117,8 +119,13 @@ function M.read(mode, snapshot, selected, details)
         out.download, out.upload = value.downloadBytesPerSecond, value.uploadBytesPerSecond
         out.connected = value.connected
         if not M.number(out.download) or not M.number(out.upload) then out.status = "unavailable" end
+    elseif mode == "disk_io" then
+        out.read, out.write = value.readBytesPerSecond, value.writeBytesPerSecond
+        if not M.number(out.read) or not M.number(out.write) then
+            out.status = snapshot.warmingUp and "loading" or "unavailable"
+        end
     end
-    if mode ~= "network" and out.percent == nil then
+    if not M.rateFields[mode] and out.percent == nil then
         out.status = snapshot.warmingUp and "loading" or "unavailable"
     end
     return out
@@ -179,7 +186,8 @@ function M.append(history, now, reading)
     local last = history[#history]
     if last and last.timestamp == reading.timestamp then return end
     history[#history + 1] = { time = now, timestamp = reading.timestamp,
-        value = reading.percent, download = reading.download, upload = reading.upload }
+        value = reading.percent, download = reading.download, upload = reading.upload,
+        read = reading.read, write = reading.write }
     while #history > 61 do table.remove(history, 1) end
 end
 

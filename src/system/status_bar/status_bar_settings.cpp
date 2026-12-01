@@ -227,6 +227,8 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
     readList(input, "leftOrder", value.leftOrder);
     readList(input, "rightOrder", value.rightOrder);
     readList(input, "metricOrder", value.metricOrder);
+    if (!input.Find("processorPower"))
+        value.processorPower = (value.cpu && value.cpuPower) || (value.gpu && value.gpuPower);
     NormalizeStatusBarSettings(value);
     if (valid) output = std::move(value);
     return valid;

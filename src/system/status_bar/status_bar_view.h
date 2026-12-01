@@ -18,10 +18,11 @@ struct IDCompositionSurface;
 
 namespace snowdesktop
 {
-enum class StatusBarReadingKind { Percentage, Temperature, Watts, Frequency, Download, Upload, Count };
+enum class StatusBarReadingKind { Percentage, Temperature, Watts, Rate, Count };
 struct StatusBarReading
 {
     StatusBarReadingKind kind;
+    std::wstring label;
     std::wstring value;
 };
 
@@ -58,6 +59,7 @@ struct StatusBarSnapshot
     std::optional<widget_runtime::WidgetMemoryDataSnapshot> memory;
     std::optional<widget_runtime::WidgetGpuDataSnapshot> gpu;
     std::optional<widget_runtime::WidgetNetworkTrafficDataSnapshot> traffic;
+    std::optional<widget_runtime::WidgetStorageIoDataSnapshot> diskIo;
     std::optional<widget_runtime::WidgetNetworkStatusDataSnapshot> network;
     std::optional<system_control::Snapshot> wifi;
     status_bar_notification::Snapshot notifications;
@@ -102,9 +104,7 @@ inline std::optional<std::size_t> HitTestStatusBarItems(const std::vector<Status
 struct StatusBarReadoutFontMetrics
 {
     float digitAdvance = 0.f;
-    float cpu = 0.f, gpu = 0.f, memory = 0.f, arrow = 0.f, separator = 0.f;
     std::array<float, static_cast<std::size_t>(StatusBarReadingKind::Count)> readingWidths{};
-    std::array<float, static_cast<std::size_t>(StatusBarReadingKind::Download)> processorNumberWidths{}, processorUnitWidths{};
 };
 
 // Owned by one status-bar window, on its drawing thread. A null resources
@@ -154,12 +154,12 @@ struct StatusBarDrawResources
 inline bool IsStatusBarMetric(StatusBarAction action)
 {
     using Action = StatusBarAction;
-    return action == Action::Cpu || action == Action::Memory || action == Action::Gpu || action == Action::Traffic;
+    return action == Action::Cpu || action == Action::Memory || action == Action::Gpu ||
+        action == Action::Traffic || action == Action::ProcessorPower || action == Action::DiskIo;
 }
 
 HRESULT ApplyStatusBarReadoutDigitSpacing(IDWriteTextLayout*, std::wstring_view, float digitAdvance);
 bool StatusBarMetricUsesTwoLines(const StatusBarItem&, UINT height, float scale);
-std::wstring_view StatusBarReadoutSideLabel(const StatusBarItem&, UINT height, float scale);
 std::wstring StatusBarDisplayText(const StatusBarItem&, UINT height, float scale, bool mergedDock);
 
 // Arrange without starting a surface draw, so geometry and drop previews are

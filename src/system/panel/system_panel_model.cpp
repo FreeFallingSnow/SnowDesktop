@@ -42,7 +42,17 @@ bool InRange(double value,double maximum=1)
 std::wstring Bytes(std::uint64_t v)
 { constexpr const wchar_t* units[]{L"B",L"KiB",L"MiB",L"GiB",L"TiB"}; double d=static_cast<double>(v);int i=0;while(d>=1024&&i<4){d/=1024;++i;}wchar_t s[80]{};swprintf_s(s,L"%.1f %s",d,units[i]);return s; }
 const char* Topic(StatusBarAction a)
-{ return a==StatusBarAction::Cpu?"system.cpu":a==StatusBarAction::Memory?"system.memory":a==StatusBarAction::Gpu?"system.gpu":"system.network.traffic"; }
+{
+    switch (a)
+    {
+    case StatusBarAction::Cpu: return "system.cpu";
+    case StatusBarAction::Memory: return "system.memory";
+    case StatusBarAction::Gpu: return "system.gpu";
+    case StatusBarAction::ProcessorPower: return "system.cpu.telemetry";
+    case StatusBarAction::DiskIo: return "system.storage.io";
+    default: return "system.network.traffic";
+    }
+}
 D2D1_RECT_F Rect(float x,float y,float w,float h) { return {x,y,x+w,y+h}; }
 std::string Date(int year,int month,int day)
 { char s[16]{};sprintf_s(s,"%04d-%02d-%02d",year,month,day);return s; }
@@ -56,7 +66,8 @@ std::wstring CalendarButtonLabel(std::string_view calendarId,std::string_view la
 }
 }
 bool IsSystemResourceAction(StatusBarAction a)
-{ return a==StatusBarAction::Cpu||a==StatusBarAction::Memory||a==StatusBarAction::Gpu||a==StatusBarAction::Traffic; }
+{ return a==StatusBarAction::Cpu||a==StatusBarAction::Memory||a==StatusBarAction::Gpu||a==StatusBarAction::Traffic||
+    a==StatusBarAction::ProcessorPower||a==StatusBarAction::DiskIo; }
 ui::Palette SystemPanelPalette(const PersonalizationSettings& appearance, bool highContrast)
 {
     if(highContrast)
@@ -80,6 +91,7 @@ SystemPanelSource LiveSystemPanelSource(std::shared_ptr<wr::WidgetSystemDataProv
     s.settings=[](const wchar_t* uri){ShellExecuteW(nullptr,L"open",uri,nullptr,nullptr,SW_SHOWNORMAL);};
     s.media=[data]{return data->MediaSessions();};s.artwork=[data]{return data->MediaArtwork();};
     s.cpu=[data]{return data->Cpu();};s.memory=[data]{return data->Memory();};s.gpu=[data]{return data->Gpu(true);};s.traffic=[data]{return data->NetworkTraffic();};
+    s.diskIo=[data]{return data->StorageIo();};
     s.cpuTelemetry=[data]{return data->CpuTelemetry();};
     s.gpuTelemetry=[data]{return data->GpuTelemetry();};
     s.history=[data](auto topic,auto id){return data->ResourceHistory(topic,id);};
@@ -111,7 +123,10 @@ void SystemPanelModel::SyncSubscriptions()
     {
         needed.insert(Topic(action_));
         if (action_ == StatusBarAction::Cpu) needed.insert("system.cpu.telemetry");
-        if (action_ == StatusBarAction::Gpu) needed.insert("system.gpu.telemetry");
+        if (action_ == StatusBarAction::Gpu || action_ == StatusBarAction::ProcessorPower)
+            needed.insert("system.gpu.telemetry");
+        if (action_ == StatusBarAction::Memory || action_ == StatusBarAction::ProcessorPower)
+            needed.insert("system.gpu");
     }
     else if(action_==StatusBarAction::SystemMenu)needed.insert("host.power.actions");
     else if(action_!=StatusBarAction::Tray&&action_!=StatusBarAction::Calendar&&action_!=StatusBarAction::InputMethodPanel)
@@ -544,7 +559,8 @@ void SystemPanelModel::DragScrollbar(int startOffset,int pointerDelta)
 }
 void SystemPanelModel::UpdateSettings(const StatusBarSettings& settings)
 {
-    const bool gpuChanged = action_ == StatusBarAction::Gpu &&
+    const bool gpuChanged = (action_ == StatusBarAction::Gpu || action_ == StatusBarAction::Memory ||
+        action_ == StatusBarAction::ProcessorPower) &&
         (settings_.gpuAdapterId != settings.gpuAdapterId || settings_.ShowsGpuDetails() != settings.ShowsGpuDetails());
     if(closed_||(settings_.position==settings.position&&settings_.trayOrder==settings.trayOrder&&settings_.pinnedTrayItems==settings.pinnedTrayItems&&
         settings_.trayHorizontalScroll==settings.trayHorizontalScroll&&settings_.trayPanels==settings.trayPanels&&
@@ -555,6 +571,8 @@ void SystemPanelModel::UpdateSettings(const StatusBarSettings& settings)
     settings_.quickControlOrder=settings.quickControlOrder;settings_.hiddenQuickControls=settings.hiddenQuickControls;
     settings_.gpuAdapterId = settings.gpuAdapterId;
     settings_.gpu = settings.gpu;
+    settings_.memory = settings.memory;
+    settings_.processorPower = settings.processorPower;
     settings_.gpuTemperature = settings.gpuTemperature;
     settings_.gpuPower = settings.gpuPower;
     settings_.gpuFrequency = settings.gpuFrequency;
@@ -2298,11 +2316,23 @@ void SystemPanelModel::CalendarPickerCommand(std::string_view id)
 }
 void SystemPanelModel::Resources()
 {
-    const char* labels[4]{};std::array<std::wstring,4> values{L"—",L"—",L"—",L"—"};std::wstring subtitle;bool available=false;const std::string topic=Topic(action_);
-    const auto title=_LW(action_==StatusBarAction::Cpu?"statusBar.cpu":action_==StatusBarAction::Memory?"statusBar.memory":action_==StatusBarAction::Gpu?"statusBar.gpu":"statusBar.traffic");
+    const char* labels[6]{};
+    std::array<std::wstring,6> values{L"—",L"—",L"—",L"—",L"—",L"—"};
+    std::wstring subtitle;
+    bool available = false;
+    const std::string topic = Topic(action_);
+    const bool memoryPanel = action_ == StatusBarAction::Memory;
+    const bool powerPanel = action_ == StatusBarAction::ProcessorPower;
+    const bool diskPanel = action_ == StatusBarAction::DiskIo;
+    const bool traffic = action_ == StatusBarAction::Traffic;
+    const bool pairChart = traffic || memoryPanel || powerPanel || diskPanel;
+    const std::wstring title = memoryPanel ? L"RAM / VRAM" :
+        _LW(action_==StatusBarAction::Cpu?"statusBar.cpu":action_==StatusBarAction::Gpu?"statusBar.gpu":
+            powerPanel?"statusBar.processorPower":diskPanel?"statusBar.diskIo":"statusBar.traffic");
     const auto now=source_.now?source_.now():0;
     const auto fresh=[now](std::int64_t stamp){return stamp<=0||now<=0||static_cast<double>(now)-static_cast<double>(stamp)<=5000;};
     std::optional<double> temperature, power, frequency;
+    std::optional<wr::WidgetResourcePoint> pairedSample;
     if(action_==StatusBarAction::Gpu&&page_=="gpu-select")Header(title);
     float y=0;bool gpuSelector=false;
     if(action_==StatusBarAction::Cpu)
@@ -2323,7 +2353,8 @@ void SystemPanelModel::Resources()
     }
     else if(action_==StatusBarAction::Memory)
     {
-        labels[0]="resourcePanel.used";labels[1]="resourcePanel.available";labels[2]="resourcePanel.total";labels[3]="resourcePanel.committed";subtitle=_LW("resourcePanel.physical");
+        labels[0]="resourcePanel.used";labels[1]="resourcePanel.available";labels[2]="resourcePanel.total";labels[3]="resourcePanel.committed";
+        labels[4]="resourcePanel.dedicated";labels[5]="resourcePanel.capacity";
         if(auto v=source_.memory?source_.memory():std::nullopt;v&&v->available&&v->totalBytes)
         {
             values[2]=Bytes(v->totalBytes);
@@ -2331,6 +2362,26 @@ void SystemPanelModel::Resources()
             if(available){values[0]=Bytes(v->usedBytes);values[1]=Bytes(v->freeBytes);}
             if(fresh(v->timestampMs)&&v->commitLimitBytes&&v->commitUsedBytes<=v->commitLimitBytes)values[3]=Bytes(v->commitUsedBytes);
         }
+        gpu_.clear();
+        if (const auto gpu = source_.gpu ? source_.gpu() : std::nullopt)
+        {
+            const auto* adapter = StatusBarPreferredGpu(gpu->adapters, settings_);
+            if (!adapter) adapter = StatusBarPrimaryGpu(gpu->adapters);
+            if (adapter && adapter->dedicatedMemoryBytes)
+            {
+                gpu_ = adapter->id;
+                values[5] = Bytes(adapter->dedicatedMemoryBytes);
+                if (!gpu->warmingUp && fresh(gpu->timestampMs) && adapter->dedicatedUsageAvailable &&
+                    adapter->dedicatedUsedBytes <= adapter->dedicatedMemoryBytes)
+                {
+                    available = true;
+                    values[4] = Bytes(adapter->dedicatedUsedBytes);
+                    const double percent = 100. * adapter->dedicatedUsedBytes / adapter->dedicatedMemoryBytes;
+                    pairedSample = wr::WidgetResourcePoint{gpu->timestampMs, {}, percent};
+                }
+            }
+        }
+        pairedResourceHistory_.Retain(topic, {gpu_});
     }
     else if(action_==StatusBarAction::Gpu)
     {
@@ -2389,26 +2440,73 @@ void SystemPanelModel::Resources()
             }
         }
     }
+    else if (powerPanel)
+    {
+        labels[0] = "resourcePanel.cpuPackagePower"; labels[1] = "resourcePanel.gpuDraw";
+        std::int64_t timestamp = 0;
+        std::optional<double> cpuWatts, gpuWatts;
+        if (const auto v = source_.cpuTelemetry ? source_.cpuTelemetry() : std::nullopt; v && fresh(v->timestampMs))
+        {
+            cpuWatts = v->metrics.packagePowerWatts;
+            if (cpuWatts) timestamp = v->timestampMs;
+        }
+        const auto gpu = source_.gpu ? source_.gpu() : std::nullopt;
+        const auto* adapter = gpu ? StatusBarPreferredGpu(gpu->adapters, settings_) : nullptr;
+        if (!adapter && gpu) adapter = StatusBarPrimaryGpu(gpu->adapters);
+        gpu_ = adapter ? adapter->id : std::string{};
+        if (const auto v = source_.gpuTelemetry ? source_.gpuTelemetry() : std::nullopt; adapter && v && fresh(v->timestampMs))
+        {
+            const auto sample = std::find_if(v->adapters.begin(),v->adapters.end(),[&](const auto& reading) {return reading.id == gpu_;});
+            if (sample != v->adapters.end() && sample->powerWatts)
+            {
+                gpuWatts = sample->powerWatts;
+                timestamp = std::max(timestamp,v->timestampMs);
+            }
+        }
+        available = cpuWatts.has_value() || gpuWatts.has_value();
+        values[0] = StatusBarHardwareQuantity(cpuWatts,L"W",1);
+        values[1] = StatusBarHardwareQuantity(gpuWatts,L"W",1);
+        pairedResourceHistory_.Retain(topic, {gpu_});
+        if (available) pairedSample = wr::WidgetResourcePoint{timestamp,cpuWatts,gpuWatts};
+    }
+    else if (diskPanel)
+    {
+        labels[0] = "resourcePanel.diskRead"; labels[1] = "resourcePanel.diskWrite";
+        if (const auto v = source_.diskIo ? source_.diskIo() : std::nullopt;
+            v && v->available && !v->warmingUp && fresh(v->timestampMs))
+        {
+            available = true;
+            values[0] = StatusBarRate(v->readBytesPerSecond);
+            values[1] = StatusBarRate(v->writeBytesPerSecond);
+            pairedSample = wr::WidgetResourcePoint{v->timestampMs, static_cast<double>(v->readBytesPerSecond),
+                static_cast<double>(v->writeBytesPerSecond)};
+        }
+    }
     else
     {
         labels[0]="resourcePanel.download";labels[1]="resourcePanel.upload";labels[2]="resourcePanel.received";labels[3]="resourcePanel.sent";
         if(auto v=source_.traffic?source_.traffic():std::nullopt;v&&v->available&&!v->warmingUp&&fresh(v->timestampMs))
         {available=true;values={StatusBarRate(v->downloadBytesPerSecond),StatusBarRate(v->uploadBytesPerSecond),Bytes(v->receivedBytes),Bytes(v->sentBytes)};}
     }
-    const auto points=source_.history?source_.history(topic,gpu_):std::vector<wr::WidgetResourcePoint>{};
-    const bool traffic=action_==StatusBarAction::Traffic;
-    const auto valid=[traffic](const std::optional<double>& value){return value&&InRange(*value,traffic?(std::numeric_limits<double>::max)():100);};
-    if(action_!=StatusBarAction::Memory&&(points.empty()||!fresh(points.back().timestampMs)||!valid(points.back().primary)))
+    if (pairedSample) pairedResourceHistory_.Append(topic,gpu_,*pairedSample);
+    const auto localPoints = pairedResourceHistory_.Read(topic,gpu_);
+    const auto points = powerPanel || diskPanel ? localPoints :
+        source_.history ? source_.history(topic,action_==StatusBarAction::Gpu?gpu_:std::string{}) : std::vector<wr::WidgetResourcePoint>{};
+    const auto& secondary = memoryPanel ? localPoints : points;
+    const bool absolute = traffic || powerPanel || diskPanel;
+    const auto valid=[absolute](const std::optional<double>& value){return value&&InRange(*value,absolute?(std::numeric_limits<double>::max)():100);};
+    if(!memoryPanel&&!powerPanel&&!diskPanel&&(points.empty()||!fresh(points.back().timestampMs)||!valid(points.back().primary)))
     {available=false;values[0]=L"—";}
     if(traffic&&(points.empty()||!fresh(points.back().timestampMs)||!valid(points.back().secondary)))values[1]=L"—";
-    bodyStart_=0;auto& chart=Add("resource.chart",ui::Role::Chart,Rect(0,0,scene_.width,152));chart.fillPaths=true;double maximum=traffic?1024:100;
-    const auto end=points.empty()?now:(std::max)(now,points.back().timestampMs);
-    if(traffic)for(const auto& p:points)if(p.timestampMs>=end-60000&&p.timestampMs<=end)for(const auto& value:{p.primary,p.secondary})if(valid(value))maximum=(std::max)(maximum,*value);
-    for(int channel=0;channel<(traffic?2:1);++channel)
+    bodyStart_=0;auto& chart=Add("resource.chart",ui::Role::Chart,Rect(0,0,scene_.width,152));chart.fillPaths=true;
+    double maximum=traffic||diskPanel?1024:100;
+    const auto end=std::max({now,points.empty()?now:points.back().timestampMs,secondary.empty()?now:secondary.back().timestampMs});
+    if(absolute)for(const auto& p:points)if(p.timestampMs>=end-60000&&p.timestampMs<=end)for(const auto& value:{p.primary,p.secondary})if(valid(value))maximum=(std::max)(maximum,*value);
+    for(int channel=0;channel<(pairChart?2:1);++channel)
     {
         std::vector<D2D1_POINT_2F> path;std::int64_t previous=0;
         const auto flush=[&]{if(!path.empty()){chart.paths.push_back(std::move(path));chart.dashedPaths.push_back(channel==1);}path.clear();};
-        for(const auto& p:points)
+        for(const auto& p:channel?secondary:points)
         {
             const auto value=channel?p.secondary:p.primary;const bool usable=valid(value)&&p.timestampMs>=end-60000&&p.timestampMs<=end;
             if(!usable||(!path.empty()&&(p.timestampMs<=previous||p.timestampMs-previous>2500)))
@@ -2417,32 +2515,55 @@ void SystemPanelModel::Resources()
         }
         flush();
     }
-    y=164;auto& heading=Add("resource.title",ui::Role::Text,Rect(16,y,scene_.width-32,30),title);heading.bold=true;heading.fontSize=17;y+=36;
-    if(gpuSelector){Add("gpu.select",ui::Role::Button,Rect(16,y,scene_.width-32,38),subtitle,L"\uE7F4");Command("gpu.select",[this]{Select("gpu-select");});y+=46;}
-    else if(!subtitle.empty()){Add("resource.subtitle",ui::Role::Text,Rect(16,y,scene_.width-32,26),subtitle).fontSize=12;y+=30;}
-    if(traffic)
+    y = 161.f;
+    constexpr float headingHeight = 32.f;
+    const float headerWidth = scene_.width - 32.f;
+    const float titleWidth = (pairChart || !subtitle.empty())
+        ? std::min(headerWidth * .43f,std::max(102.f,static_cast<float>(title.size()) * 16.f + 8.f)) : headerWidth;
+    auto& heading=Add("resource.title",ui::Role::Text,Rect(16,y,titleWidth,headingHeight),title);
+    heading.bold=true;heading.fontSize=17;
+    if (pairChart)
     {
-        const float half=(scene_.width-32)/2;
-        for(int channel=0;channel<2;++channel)
+        const auto legend = memoryPanel ? std::array<std::wstring,2>{L"RAM",L"VRAM"} :
+            powerPanel ? std::array<std::wstring,2>{L"CPU",L"GPU"} :
+            std::array<std::wstring,2>{_LW(labels[0]),_LW(labels[1])};
+        const float legendWidth = std::min(96.f,(headerWidth-titleWidth-12.f)/2.f);
+        for (int channel=0;channel<2;++channel)
         {
-            const float left=16+channel*half;const auto id="resource.legend:"+std::to_string(channel);
-            auto& sample=Add(id,ui::Role::Chart,Rect(left,y,28,22));sample.chartGrid=false;sample.paths={{{left,y+11},{left+28,y+11}}};sample.dashedPaths={channel==1};
-            Add(id+".label",ui::Role::Text,Rect(left+36,y,half-36,22),_LW(labels[channel])).fontSize=12;
+            const float left=scene_.width-16.f-(2-channel)*legendWidth;
+            const auto id="resource.legend:"+std::to_string(channel);
+            auto& sample=Add(id,ui::Role::Chart,Rect(left,y,18.f,headingHeight));
+            sample.chartGrid=false;
+            sample.paths={{{left,y+headingHeight/2.f},{left+18.f,y+headingHeight/2.f}}};
+            sample.dashedPaths={channel==1};
+            Add(id+".label",ui::Role::Text,Rect(left+23.f,y,legendWidth-26.f,headingHeight),legend[channel]).fontSize=12;
         }
-        y+=30;
     }
+    else if (!subtitle.empty())
+    {
+        const float left = 16.f + titleWidth + 10.f;
+        auto& node = Add(gpuSelector?"gpu.select":"resource.subtitle",gpuSelector?ui::Role::Button:ui::Role::Text,
+            Rect(left,y,scene_.width-16.f-left,headingHeight),subtitle);
+        node.fontSize = 12;
+        node.secondary = true;
+        node.trailing = true;
+        node.tooltip = subtitle;
+        if (gpuSelector) Command("gpu.select",[this]{Select("gpu-select");});
+    }
+    y += headingHeight + 6.f;
     if(!available){Add("resource.status",ui::Role::Text,Rect(16,y,408,28),_LW(points.empty()?"resourcePanel.waiting":"resourcePanel.unavailable")).fontSize=12;y+=34;}
-    constexpr float inset = 16.f, gap = 12.f, cardHeight = 80.f, rowHeight = cardHeight + 8.f;
+    constexpr float inset = 16.f, gap = 12.f, cardHeight = 62.f, rowHeight = cardHeight + 8.f;
     const float cardArea = scene_.width - 2 * inset;
     const auto addMetricCard = [&](std::string id, float left, float top, float width,
         const std::wstring& value, const char* label) {
         auto& card = Add(std::move(id), ui::Role::Card, Rect(left, top, width, cardHeight), value);
         card.fontSize = 22;
         card.bold = true;
+        card.compactDetail = true;
         card.detail = _LW(label);
     };
     const float cardWidth = (cardArea - gap) / 2;
-    const int count = action_ == StatusBarAction::Cpu ? 2 : 4;
+    const int count = memoryPanel ? 6 : action_ == StatusBarAction::Cpu || powerPanel || diskPanel ? 2 : 4;
     for (int i = 0; i < count; ++i)
         addMetricCard("resource.card:" + std::to_string(i), inset + (i % 2) * (cardWidth + gap),
             y + (i / 2) * rowHeight, cardWidth, values[i], labels[i]);

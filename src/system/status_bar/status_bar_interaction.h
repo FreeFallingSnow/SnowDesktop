@@ -231,6 +231,8 @@ inline std::optional<StatusBarInvocation> ResolveStatusBarInvocation(
         case Action::Memory: action = Action::MenuMemory; break;
         case Action::Gpu: action = Action::MenuGpu; break;
         case Action::Traffic: action = Action::MenuTraffic; break;
+        case Action::ProcessorPower: action = Action::MenuProcessorPower; break;
+        case Action::DiskIo: action = Action::MenuDiskIo; break;
         default: action = Action::Menu; break;
         }
     }

@@ -845,9 +845,11 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             {"statusBar.taskView", &Settings::taskView, Action::MenuTaskView, L"\uE05D"}, // app_recent
             {"statusBar.foregroundAppName", &Settings::foregroundAppName, Action::MenuForegroundAppName, L"\uF133"}, // apps
             {"statusBar.cpu", &Settings::cpu, Action::MenuCpu, L"\uE4AC"}, // developer_board
-            {"statusBar.memory", &Settings::memory, Action::MenuMemory, L"\uE9F3"}, // ram
+            {"statusBar.memoryAndVram", &Settings::memory, Action::MenuMemory, L"\uE9F3"}, // ram
             {"statusBar.gpu", &Settings::gpu, Action::MenuGpu, L"\uF359"}, // desktop
             {"statusBar.traffic", &Settings::traffic, Action::MenuTraffic, L"\uE45F"}, // data_usage
+            {"statusBar.processorPower", &Settings::processorPower, Action::MenuProcessorPower, L"\uF60E"},
+            {"statusBar.diskIo", &Settings::diskIo, Action::MenuDiskIo, L"\uE6E3"},
             {"statusBar.clock", &Settings::clock, Action::MenuTime, L"\uE24E"}, // calendar_ltr
             {"statusBar.clockShowSeconds", &Settings::clockShowSeconds, Action::MenuTime, L"\uF2DD"}, // clock
             {"statusBar.notifications", &Settings::notifications, Action::MenuNotifications, L"\uF114"}, // alert
@@ -858,19 +860,12 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             {"statusBar.wifiControls", &Settings::wifiControls, Action::MenuControlCenter, L"\uF8AC"}, // wifi_1
             {"statusBar.bluetoothControls", &Settings::bluetoothControls, Action::MenuControlCenter, L"\uF1DE"}, // bluetooth
             {"statusBar.mediaControls", &Settings::mediaControls, Action::MenuControlCenter, L"\uF605"}, // play
-            {"statusBar.powerControls", &Settings::powerControls, Action::MenuControlCenter, L"\uF60E"}, // power
-            {"statusBar.cpuTemperature", &Settings::cpuTemperature, Action::MenuCpu, L"\uE4AC"},
-            {"statusBar.cpuPower", &Settings::cpuPower, Action::MenuCpu, L"\uF60E"},
-            {"statusBar.cpuFrequency", &Settings::cpuFrequency, Action::MenuCpu, L"\uF2DD"},
-            {"statusBar.gpuTemperature", &Settings::gpuTemperature, Action::MenuGpu, L"\uF359"},
-            {"statusBar.gpuPower", &Settings::gpuPower, Action::MenuGpu, L"\uF60E"},
-            {"statusBar.gpuFrequency", &Settings::gpuFrequency, Action::MenuGpu, L"\uF2DD"}};
+            {"statusBar.powerControls", &Settings::powerControls, Action::MenuControlCenter, L"\uF60E"}}; // power
         constexpr UINT positionBase = 42000, scaleBase = 42020;
         constexpr UINT flagBase = 42100, clockBase = 42200, timePositionBase = 42210, controlBase = 42220, inputPanelBase = 42230,
             controlDisplayBase = 42240, summonOnlyCommand = 42250, revealGestureBase = 42260, appNamePositionBase = 42270,
             readoutBase = 42280;
-        constexpr std::size_t controlFlagsBegin = 13;
-        constexpr std::size_t hardwareFlagsBegin = 19;
+        constexpr std::size_t controlFlagsBegin = 15;
         using ReadoutMode = snowdesktop::StatusBarReadoutMode;
         struct ReadoutChoice
         {
@@ -881,9 +876,11 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
         };
         constexpr ReadoutChoice readoutChoices[]{
             {Action::MenuCpu, "statusBar.cpuReadoutMode", &Settings::cpuReadoutMode, 3},
-            {Action::MenuMemory, "statusBar.memoryReadoutMode", &Settings::memoryReadoutMode, 2},
+            {Action::MenuMemory, "statusBar.memoryReadoutMode", &Settings::memoryReadoutMode, 3},
             {Action::MenuGpu, "statusBar.gpuReadoutMode", &Settings::gpuReadoutMode, 3},
             {Action::MenuTraffic, "statusBar.trafficReadoutMode", &Settings::trafficReadoutMode, 3},
+            {Action::MenuProcessorPower, "statusBar.processorPowerReadoutMode", &Settings::processorPowerReadoutMode, 3},
+            {Action::MenuDiskIo, "statusBar.diskIoReadoutMode", &Settings::diskIoReadoutMode, 3},
         };
         const auto readoutChoice = std::find_if(std::begin(readoutChoices), std::end(readoutChoices),
             [action](const auto& choice) { return choice.context == action; });
@@ -1006,15 +1003,13 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                         AppendMenuW(choices, MF_STRING | (selected ? MF_CHECKED : 0), readoutBase + index,
                             _LW(snowdesktop::kStatusBarReadoutModeLabels[index]));
                     }
-            for (std::size_t index = hardwareFlagsBegin; index < std::size(flags); ++index)
-                if (flags[index].context == action) addFlag(menu, index);
             if (action == Action::MenuForegroundAppName) addAppNamePositionChoices(menu);
             if (action == Action::MenuTime) addTimeChoices(menu);
             if (action == Action::MenuNotifications && !merged) addTimePositionChoices(menu);
             if (action == Action::MenuInputMethod) addInputChoices(menu);
             if (action == Action::MenuControlCenter)
                 if (const auto contents = submenu(menu, "statusBar.controlCenterContent"))
-                    for (std::size_t index = controlFlagsBegin; index < hardwareFlagsBegin; ++index) addFlag(contents, index);
+                    for (std::size_t index = controlFlagsBegin; index < std::size(flags); ++index) addFlag(contents, index);
         }
         HMENU settingsMenu = nullptr;
         HMENU independentDock = nullptr;
@@ -1069,7 +1064,7 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 }
             if (!merged) AppendMenuW(settingsMenu, MF_SEPARATOR, 0, nullptr);
             const char* labels[]{"statusBar.barItems", "statusBar.controlCenterContent"};
-            const std::size_t boundaries[]{0, controlFlagsBegin, hardwareFlagsBegin};
+            const std::size_t boundaries[]{0, controlFlagsBegin, std::size(flags)};
             for (std::size_t group = 0; group < std::size(labels); ++group)
                 if (const auto section = submenu(settingsMenu, labels[group]))
                 {

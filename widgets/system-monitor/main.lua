@@ -163,6 +163,15 @@ local function formatBytes(bytes)
     })
 end
 
+local function formatBytePair(used, total)
+    local usedText = used and formatBytes(used) or "—"
+    local totalText = formatBytes(total)
+    local separator = utf8.char(0x202F)
+    local amount, unit = usedText:match("^(.-)" .. separator .. "(.+)$")
+    local totalUnit = totalText:match(separator .. "(.+)$")
+    return (amount and unit == totalUnit and amount or usedText) .. " / " .. totalText
+end
+
 local function formatRate(bytes)
     return formatBytes(bytes) .. "/s"
 end
@@ -361,14 +370,18 @@ local function wrappedText(x, y, width, height, text, palette, key)
     if not text or text == "" or height <= 0 then return end
     local size = layout.fontCu(12)
     local metrics = draw.measureText(text, size, width, false)
+    local singleLine = false
     if metrics.height > height + 0.5 then
-        local lineHeight = draw.measureText(text, size, 0, false).height
-        drawMarqueeText(key .. ".detail", x, y + math.max(0, (height - lineHeight) / 2),
-            text, size, palette.cardSub, width)
-        return
+        size, metrics = fitFontSize(text, size, layout.fontCu(9), width, false, height)
+        singleLine = true
+        if metrics.width > width then
+            drawMarqueeText(key .. ".detail", x, y + math.max(0, (height - metrics.height) / 2),
+                text, size, palette.cardSub, width)
+            return
+        end
     end
     draw.text(x, y + height / 2, text, size, palette.cardSub,
-        width, false, false, height, nil, nil, { y = "center" })
+        width, false, singleLine, height, nil, nil, { y = "center" })
 end
 
 local function capacityText(x, y, width, height, info, palette, horizontal)
@@ -489,75 +502,37 @@ local function drawExpanded(x, y, width, height, info, palette, columns, rows)
 end
 
 local function drawHardwareReadings(x, y, width, height, readings, palette)
-    local gap = layout.cu(8)
-    local labelHeight = math.min(layout.cu(15), height * 0.22)
-    local columnWidth = (width - gap) / 2
-    local function textAt(left, middle, text, textWidth, textHeight, font, bold, color, minimum)
-        local size = fitFontSize(text, font, minimum or layout.fontCu(8), textWidth, bold, textHeight)
-        draw.text(left, middle, text, size, color, textWidth, bold, true,
-            textHeight, nil, nil, { y = "center" })
+    local gap = math.min(width * 0.06, layout.cu(6))
+    local rowHeight = math.min(layout.cu(30), height / #readings)
+    local rowGap = math.min(layout.cu(8), math.max(0, height - rowHeight * #readings) / #readings)
+    local labelFont = layout.fontCu(10)
+    local labelLimit = width * 0.44
+    for _, reading in ipairs(readings) do
+        labelFont = fitFontSize(reading.label, labelFont, layout.fontCu(7), labelLimit, false, rowHeight)
     end
-
-    -- Reserve enough room for the units even as readings gain digits.
-    local footerMinimum = layout.fontCu(7)
-    local footerFits = columnWidth >= layout.cu(28) and
-        draw.measureText("8.88 GHz", footerMinimum, 0, true).width + layout.cu(2) <= columnWidth and
-        draw.measureText("888.8 W", footerMinimum, 0, true).width + layout.cu(2) <= columnWidth
-    if footerFits and columnWidth < layout.cu(52) then
-        for index = 2, #readings do
-            local item = readings[index]
-            if draw.measureText(item.label, layout.fontCu(8), 0, false).width + 1 > columnWidth then
-                footerFits = false
-            end
-        end
+    local labelWidth = 0
+    for _, reading in ipairs(readings) do
+        labelWidth = math.max(labelWidth, draw.measureText(reading.label, labelFont, 0, false).width)
     end
-    local temperature = readings[1]
-    if not footerFits or height < layout.cu(60) then
-        local compactLabelHeight = math.min(layout.cu(13), height * 0.2)
-        local lineHeight = math.min(layout.cu(21), (height - compactLabelHeight) / #readings)
-        local top = y + (height - compactLabelHeight - lineHeight * #readings) / 2
-        textAt(x, top + compactLabelHeight / 2, temperature.label, width, compactLabelHeight,
-            layout.fontCu(10), false, palette.cardSub)
-        local valuesTop = top + compactLabelHeight
-        textAt(x, valuesTop + lineHeight / 2, temperature.value, width, lineHeight,
-            math.min(mainFont(22), lineHeight * 0.82), true, palette.cardText)
-        for index = 2, #readings do
-            local reading = readings[index]
-            local middle = valuesTop + (index - 0.5) * lineHeight
-            local size, measured = fitFontSize(reading.value, mainFont(14),
-                layout.fontCu(8), width * 0.61, true, lineHeight)
-            local valueWidth = math.min(width, measured.width + layout.cu(1))
-            local labelWidth = math.max(1, width - valueWidth - gap / 4)
-            local labelFont = fitFontSize(reading.label, layout.fontCu(10), layout.fontCu(7),
-                labelWidth, false, lineHeight)
-            draw.text(x, middle, reading.label, labelFont, palette.cardSub, labelWidth,
-                false, true, lineHeight, nil, nil, { y = "center" })
-            draw.text(x + width, middle, reading.value, size, palette.cardText,
-                valueWidth, true, true, lineHeight, nil, nil, { x = "end", y = "center" })
-        end
-        return
+    labelWidth = math.min(labelLimit, labelWidth + layout.cu(1))
+    local valueWidth = math.max(1, width - labelWidth - gap)
+    local valueFont = math.min(mainFont(17), rowHeight * 0.8)
+    -- Fit the three readings together so the label and value columns keep a
+    -- consistent type size when a temperature or wattage gains digits.
+    for _, sample in ipairs({ "-88 °C", "888.8 W", "8.88 GHz" }) do
+        valueFont = fitFontSize(sample, valueFont, layout.fontCu(8), valueWidth, true, rowHeight)
     end
-
-    local mainHeight = math.min(layout.cu(68), (height - gap) * 0.59)
-    local footerHeight = math.min(layout.cu(44), height - mainHeight - gap)
-    local top = y + (height - mainHeight - gap - footerHeight) / 2
-    textAt(x, top + labelHeight / 2, temperature.label, width, labelHeight,
-        layout.fontCu(11), false, palette.cardSub)
-    local valueHeight = mainHeight - labelHeight
-    textAt(x, top + labelHeight + valueHeight / 2, temperature.value, width,
-        valueHeight, math.min(mainFont(34), valueHeight * 0.84), true, palette.cardText)
-
-    local divider = top + mainHeight + gap / 2
-    draw.line(x, divider, x + width, divider, layout.cu(1), palette.cardBd, palette.cardBdA)
-    local footerTop = top + mainHeight + gap
-    for index = 2, #readings do
-        local reading = readings[index]
-        local left = x + (index - 2) * (columnWidth + gap)
-        textAt(left, footerTop + labelHeight / 2, reading.label, columnWidth, labelHeight,
-            layout.fontCu(10), false, palette.cardSub)
-        local secondaryHeight = footerHeight - labelHeight
-        textAt(left, footerTop + labelHeight + secondaryHeight / 2, reading.value, columnWidth,
-            secondaryHeight, math.min(mainFont(17), secondaryHeight * 0.82), true, palette.cardText, footerMinimum)
+    for _, reading in ipairs(readings) do
+        valueFont = fitFontSize(reading.value, valueFont, layout.fontCu(8), valueWidth, true, rowHeight)
+    end
+    local groupHeight = rowHeight * #readings + rowGap * (#readings - 1)
+    local top = y + (height - groupHeight) / 2
+    for index, reading in ipairs(readings) do
+        local middle = top + rowHeight / 2 + (index - 1) * (rowHeight + rowGap)
+        draw.text(x, middle, reading.label, labelFont, palette.cardSub, labelWidth,
+            false, true, rowHeight, nil, nil, { y = "center" })
+        draw.text(x + width, middle, reading.value, valueFont, palette.cardText,
+            valueWidth, true, true, rowHeight, nil, nil, { x = "end", y = "center" })
     end
 end
 
@@ -571,14 +546,6 @@ local function drawCard(x, y, width, height, info, palette, columns, rows)
     local subFont = layout.fontCu(12)
     local contentWidth = math.max(1, width - inset * 2)
     local title = info.title
-    if info.readings then
-        local font, measured = fitFontSize(title, subFont, layout.fontCu(8), contentWidth, true)
-        subFont = font
-        if measured.width > contentWidth then
-            title = info.id == "cpu_temperature" and "CPU" or "GPU"
-            subFont = layout.fontCu(12)
-        end
-    end
     local titleTop = y + layout.cu(6)
     local titleHeight = draw.measureText(title, subFont, 0, true).height
     draw.pushClip(x + inset, titleTop, contentWidth,
@@ -648,7 +615,11 @@ local function drawCard(x, y, width, height, info, palette, columns, rows)
     end
 
     local barY = info.progress ~= nil and (y + height - layout.cu(16)) or nil
-    local subMetrics = info.sub and draw.measureText(info.sub, subFont, 0, false)
+    local footer = info.compactSub or info.sub
+    local footerFont, subMetrics
+    if footer then
+        footerFont, subMetrics = fitFontSize(footer, subFont, layout.fontCu(9), contentWidth, false)
+    end
     local subBottom = barY and (barY - layout.cu(4)) or
         (y + height - layout.cu(6))
     local bodyTop = titleTop + titleHeight + layout.cu(4)
@@ -713,9 +684,9 @@ local function drawCard(x, y, width, height, info, palette, columns, rows)
             barHeight, info.color, layout.cu(2), 1.0)
     end
 
-    if info.sub then
+    if footer then
         drawMarqueeText(info.id, x + layout.cu(8),
-            subBottom - subMetrics.height, info.sub, subFont,
+            subBottom - subMetrics.height, footer, footerFont,
             palette.cardSub, contentWidth)
     end
     draw.popClip()
@@ -885,7 +856,7 @@ local function buildCards(model)
                 memory.freeBytes and formatBytes(memory.freeBytes))
             appendMetric(metrics, l10n.tr("lua_widget.system_monitor.committed"),
                 memory.commitLimitBytes and memory.commitLimitBytes > 0 and
-                formatBytes(memory.commitUsedBytes) .. " / " .. formatBytes(memory.commitLimitBytes))
+                formatBytePair(memory.commitUsedBytes, memory.commitLimitBytes))
         end
         cards[#cards + 1] = {
             id = "memory",
@@ -902,8 +873,7 @@ local function buildCards(model)
             expandedStatus = statusText(memoryState),
             sub = detailsWithStatus(memory and memory.totalBytes and
                 memory.totalBytes > 0 and
-                    (formatBytes(memory.usedBytes) .. " / " ..
-                        formatBytes(memory.totalBytes)) or nil,
+                    formatBytePair(memory.usedBytes, memory.totalBytes) or nil,
                 memoryState),
         }
     end
@@ -940,13 +910,11 @@ local function buildCards(model)
         local total = gpu and gpu.dedicatedMemoryBytes or 0
         local used = gpu and gpu.dedicatedUsedBytes or nil
         local percent = total > 0 and used and clamp(used / total * 100) or nil
-        local details = total > 0 and ((used and formatBytes(used) or "—") ..
-            " / " .. formatBytes(total)) or nil
+        local details = total > 0 and formatBytePair(used, total) or nil
         local metrics = {}
         if gpu and gpu.sharedMemoryBytes > 0 then
             appendMetric(metrics, l10n.tr("lua_widget.system_monitor.shared_memory"),
-                (gpu.sharedUsedBytes and formatBytes(gpu.sharedUsedBytes) or "—") ..
-                " / " .. formatBytes(gpu.sharedMemoryBytes))
+                formatBytePair(gpu.sharedUsedBytes, gpu.sharedMemoryBytes))
         end
         cards[#cards + 1] = {
             id = "vram",
@@ -1033,9 +1001,10 @@ local function buildCards(model)
                     or l10n.tr("lua_widget.system_monitor.charging_watts", reading)
             end
         end
+        local remaining
         if power and not power.acPower and
             (power.estimatedRemainingSeconds or 0) > 0 then
-            local remaining = l10n.tr(
+            remaining = l10n.tr(
                 "lua_widget.system_monitor.remaining",
                 l10n.formatDuration(
                     power.estimatedRemainingSeconds * 1000,
@@ -1071,6 +1040,7 @@ local function buildCards(model)
             color = usageColor(100 - (percent or 100), palette),
             metrics = batteryMetrics,
             sub = detailsWithStatus(status, powerState),
+            compactSub = remaining and detailsWithStatus(remaining, powerState),
         }
     end
 
@@ -1098,6 +1068,8 @@ local function buildCards(model)
             } or nil,
             expandedSub = detailsWithStatus(storageSummary and l10n.formatList(storageSummary.names), storageState),
             expandedStatus = statusText(storageState),
+            compactSub = storageSummary and detailsWithStatus(
+                formatBytePair(storageSummary.usedBytes, storageSummary.totalBytes), storageState),
             sub = detailsWithStatus(details, storageState),
         }
     end
@@ -1110,11 +1082,9 @@ local function buildCards(model)
             id = "disk_io",
             title = l10n.tr("lua_widget.system_monitor.disk_io"),
             lines = {
-                rateLine("↓", data and data.readBytesPerSecond, palette.netDown),
-                rateLine("↑", data and data.writeBytesPerSecond, palette.netUp),
+                rateLine(l10n.tr("lua_widget.system_monitor.disk_read"), data and data.readBytesPerSecond, palette.netDown),
+                rateLine(l10n.tr("lua_widget.system_monitor.disk_write"), data and data.writeBytesPerSecond, palette.netUp),
             },
-            progress = percent and percent / 100 or nil,
-            color = usageColor(percent or 0, palette),
             sub = detailsWithStatus(joinDetails(temperature(data and data.temperatureCelsius),
                 percent and formatPercent(percent), model.diskName),
                 diskIoState or (model.diskId and not disk and "notPresent")),
@@ -1132,19 +1102,19 @@ local function buildCards(model)
             color = palette.usageLow,
         }
     end
-    local function addReadingCard(id, temp, watts, frequency)
+    local function addReadingCard(id, title, temp, watts, frequency)
         if not showCard(id) then return end
-        cards[#cards + 1] = { id = id, title = cardTitles[id], readings = {
+        cards[#cards + 1] = { id = id, title = title, readings = {
             { label = l10n.tr("lua_widget.system_monitor.metric_temperature"), value = temperature(temp) or "—" },
             { label = l10n.tr("lua_widget.system_monitor.metric_power"), value = hardware.quantity(watts, "W") or "—" },
             { label = l10n.tr("lua_widget.system_monitor.metric_frequency"),
                 value = hardware.quantity(frequency and frequency / 1000, "GHz", 2) or "—" },
         } }
     end
-    addReadingCard("cpu_temperature", cpuTelemetry and cpuTelemetry.temperatureCelsius,
+    addReadingCard("cpu_temperature", "CPU", cpuTelemetry and cpuTelemetry.temperatureCelsius,
         cpuTelemetry and cpuTelemetry.packagePowerWatts, cpuTelemetry and cpuTelemetry.frequencyMHz)
     local selectedTelemetry = gpuTelemetry and hardware.device(gpuTelemetry.adapters, gpuId)
-    addReadingCard("gpu_temperature", adapter and adapter.temperatureCelsius,
+    addReadingCard("gpu_temperature", "GPU", adapter and adapter.temperatureCelsius,
         selectedTelemetry and selectedTelemetry.powerWatts, selectedTelemetry and selectedTelemetry.frequencyMHz)
     return cards, palette
 end
