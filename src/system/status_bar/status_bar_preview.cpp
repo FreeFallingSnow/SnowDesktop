@@ -698,16 +698,34 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             if (preset == "percentage-merged")
             {
                 auto percentItems = items;
-                for (auto& item : percentItems)
-                    if (item.key == "cpu") item.alternateReadingIndex = 0;
+                const auto cpu = static_cast<std::size_t>(&Item(items, "cpu") - items.data());
+                percentItems[cpu].alternateReadingIndex = 0;
                 StatusBarDrawResources typography;
                 Require(typography.PrepareText(text, scale));
-                auto comparison = contentLayout;
-                Require(ArrangeStatusBarContent(text, typography.format.Get(), typography.readoutDigitAdvance,
-                    percentItems, static_cast<UINT>(width), static_cast<UINT>(height), scale, merged,
-                    settings.foregroundAppNameCentered, comparison, true));
+                const auto arrange = [&](std::vector<StatusBarItem>& samples) {
+                    auto comparison = contentLayout;
+                    Require(ArrangeStatusBarContent(text, typography.format.Get(), typography.readoutDigitAdvance,
+                        samples, static_cast<UINT>(width), static_cast<UINT>(height), scale, merged,
+                        settings.foregroundAppNameCentered, comparison, true));
+                    const auto bounds = samples[cpu].contentBounds;
+                    return bounds.right - bounds.left;
+                };
+                arrange(percentItems);
                 Require(EqualRect(&Item(items, "cpu").contentBounds, &Item(percentItems, "cpu").contentBounds),
                     "percentage and Celsius units must take the same space at equal digit counts");
+                auto threeDigits = items;
+                threeDigits[cpu].readings.front().value = L"100%";
+                Require(!SameStatusBarContent(items, threeDigits, height, scale),
+                    "a change in the hidden reading's width must update the shared gap");
+                auto percentOnly = threeDigits, temperatureOnly = threeDigits;
+                percentOnly[cpu].readings.back().value = L"—";
+                temperatureOnly[cpu].readings.front().value = L"—";
+                const auto minimumWidth = std::max(arrange(percentOnly), arrange(temperatureOnly));
+                Require(arrange(threeDigits) == minimumWidth,
+                    "a longer percentage in alternating mode must consume compensation before growing the group");
+                threeDigits[cpu].alternateReadingIndex = 0;
+                Require(arrange(threeDigits) == minimumWidth,
+                    "the longer percentage may not move the next group when it becomes visible");
             }
             if(preset=="normal")
             {

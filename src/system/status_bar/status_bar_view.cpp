@@ -39,6 +39,23 @@ bool SameReadoutFields(const StatusBarItem& a, const StatusBarItem& b)
         [](const auto& left, const auto& right) { return left.label == right.label; });
 }
 
+bool SameReadoutWidths(const StatusBarItem& a, const StatusBarItem& b)
+{
+    return std::equal(a.readings.begin(), a.readings.end(), b.readings.begin(), b.readings.end(),
+        [](const auto& left, const auto& right) {
+            return left.label == right.label &&
+                std::equal(left.value.begin(), left.value.end(), right.value.begin(), right.value.end(),
+                    [](wchar_t x, wchar_t y) { return x == y || (IsReadoutDigit(x) && IsReadoutDigit(y)); });
+        });
+}
+
+bool HasBalancedReadoutUnits(const StatusBarItem& item)
+{
+    return (item.action == StatusBarAction::Cpu || item.action == StatusBarAction::Gpu) &&
+        item.readoutMode != StatusBarReadoutMode::SingleLine && item.readings.size() == 2 &&
+        item.readings.front().value.ends_with(L"%") && item.readings.back().value.ends_with(L" °C");
+}
+
 float MeasureReadoutDigitAdvance(IDWriteFactory* factory, IDWriteTextFormat* format)
 {
     constexpr std::wstring_view sample = L"0 1 2 3 4 5 6 7 8 9";
@@ -141,13 +158,13 @@ bool DrawNotificationBell(ID2D1RenderTarget* context, ID2D1SolidColorBrush* brus
 
 struct ReadoutSpacing
 {
-    float digits = 0.f, percentTail = 0.f, celsiusTail = 0.f;
+    float digits = 0.f, percentGap = 0.f, celsiusGap = 0.f;
 };
 
 HRESULT ApplyReadoutSpacing(IDWriteTextLayout* layout, std::wstring_view text, ReadoutSpacing spacing)
 {
     auto result = ApplyStatusBarReadoutDigitSpacing(layout, text, spacing.digits);
-    if (FAILED(result) || (spacing.percentTail <= 0.f && spacing.celsiusTail <= 0.f)) return result;
+    if (FAILED(result) || (spacing.percentGap <= 0.f && spacing.celsiusGap <= 0.f)) return result;
     ComPtr<IDWriteTextLayout1> fitted;
     result = layout->QueryInterface(IID_PPV_ARGS(&fitted));
     if (FAILED(result)) return result;
@@ -157,12 +174,11 @@ HRESULT ApplyReadoutSpacing(IDWriteTextLayout* layout, std::wstring_view text, R
             start = text.find(unit, start + unit.size()))
         {
             if (start == 0 || !IsReadoutDigit(text[start - 1])) continue;
-            const auto last = static_cast<UINT32>(start + unit.size() - 1);
-            result = fitted->SetCharacterSpacing(0.f, width, 0.f, {last, 1});
+            result = fitted->SetCharacterSpacing(width, 0.f, 0.f, {static_cast<UINT32>(start), 1});
         }
     };
-    pad(L"%", spacing.percentTail);
-    pad(L" °C", spacing.celsiusTail);
+    pad(L"%", spacing.percentGap);
+    pad(L" °C", spacing.celsiusGap);
     return result;
 }
 
@@ -226,10 +242,13 @@ float MeasureBarTextWidth(IDWriteFactory* factory, IDWriteTextFormat* format, st
 }
 
 ReadoutSpacing MeasureReadoutSpacing(IDWriteFactory* factory, IDWriteTextFormat* format,
-    float digits, bool* frameReusable)
+    const StatusBarItem& item, float digits, bool* frameReusable)
 {
-    const float percent = MeasureBarTextWidth(factory, format, L"0%", 200.f, {digits}, frameReusable);
-    const float celsius = MeasureBarTextWidth(factory, format, L"0 °C", 200.f, {digits}, frameReusable);
+    if (!HasBalancedReadoutUnits(item)) return {digits};
+    // Share the space needed by the longer actual reading. Extra digits
+    // use up the shorter row's gap before the group has to grow.
+    const float percent = MeasureBarTextWidth(factory, format, item.readings.front().value, 200.f, {digits}, frameReusable);
+    const float celsius = MeasureBarTextWidth(factory, format, item.readings.back().value, 200.f, {digits}, frameReusable);
     return {digits, std::max(0.f, celsius - percent), std::max(0.f, percent - celsius)};
 }
 
@@ -590,6 +609,7 @@ bool SameStatusBarItemPixels(const StatusBarItem& a, const StatusBarItem& b, UIN
     // Keep refreshing that metadata without invalidating the DComp surface.
     if (a.icon) return a.icon->key == b.icon->key && a.icon->width == b.icon->width &&
         a.icon->height == b.icon->height && a.icon->pixels == b.icon->pixels;
+    if ((HasBalancedReadoutUnits(a) || HasBalancedReadoutUnits(b)) && !SameReadoutWidths(a, b)) return false;
     const auto visibleA = VisibleReadouts(a, height, scale);
     const auto visibleB = VisibleReadouts(b, height, scale);
     const bool sameText = a.readings.empty() && b.readings.empty() ? a.text == b.text :
@@ -620,13 +640,7 @@ bool SameStatusBarExtentInput(const StatusBarItem& a, const StatusBarItem& b, bo
     const bool shortB = b.icon || b.inputIcon || b.text.empty();
     if (shortA || shortB) return shortA == shortB;
     if (!a.readings.empty() || !b.readings.empty())
-        return a.readoutMode == b.readoutMode && a.alternateReadingIndex == b.alternateReadingIndex &&
-            std::equal(a.readings.begin(), a.readings.end(), b.readings.begin(), b.readings.end(),
-                [](const auto& left, const auto& right) {
-                    return left.label == right.label &&
-                        std::equal(left.value.begin(), left.value.end(), right.value.begin(), right.value.end(),
-                            [](wchar_t x, wchar_t y) { return x == y || (IsReadoutDigit(x) && IsReadoutDigit(y)); });
-                });
+        return a.readoutMode == b.readoutMode && a.alternateReadingIndex == b.alternateReadingIndex && SameReadoutWidths(a, b);
     return a.glyph.empty() == b.glyph.empty() &&
         StatusBarMeasureText(a, mergedDock) == StatusBarMeasureText(b, mergedDock);
 }
@@ -883,8 +897,6 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         { if (frameReusable) *frameReusable = false; return E_FAIL; }
         percentageWidth = percentageMetrics.widthIncludingTrailingWhitespace + 4.f * scale;
     }
-    const auto readoutSpacing = std::any_of(items.begin(), items.end(), [](const auto& item) { return !item.readings.empty(); })
-        ? MeasureReadoutSpacing(text, format, readoutDigitAdvance, frameReusable) : ReadoutSpacing{};
     const auto extentOf = [&](const StatusBarItem& item) {
         if (item.key == "controlCenter")
             return item.glyph.empty() ? (item.controlGlyphs[2].empty() ? 56.f : 84.f) * scale +
@@ -901,13 +913,13 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
             if (StatusBarMetricUsesTwoLines(item, h, scale))
             {
                 for (const auto& reading : item.readings)
-                    width = std::max(width, measure(reading.label, {}) + gap + measure(reading.value, readoutSpacing));
+                    width = std::max(width, measure(reading.label, {}) + gap + measure(reading.value, {readoutDigitAdvance}));
             }
             else
             {
                 const auto displayed = StatusBarDisplayText(item, h, scale, mergedDock);
                 if (displayed.empty()) return 0.f;
-                width = measure(displayed, readoutSpacing);
+                width = measure(displayed, MeasureReadoutSpacing(text, format, item, readoutDigitAdvance, frameReusable));
             }
             return width + 2.f * gap + scale;
         }
@@ -1160,8 +1172,6 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                 mergedDock, timeNotificationRightAligned, layout, dockQuickSearch, frameReusable);
             if (FAILED(arranged)) return arranged;
         }
-        const auto readoutSpacing = std::any_of(items.begin(), items.end(), [](const auto& item) { return !item.readings.empty(); })
-            ? MeasureReadoutSpacing(text, format.Get(), readoutDigitAdvance, frameReusable) : ReadoutSpacing{};
         const RECT trayViewport = layout.tray.viewport;
         ComPtr<ID2D1SolidColorBrush> hoverBrush;
         context->CreateSolidColorBrush(hc ? palette.highlight :
@@ -1365,14 +1375,16 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                         textRect.right -= kTextInset * scale;
                     }
                     const bool metric = !item.readings.empty();
+                    const auto spacing = metric ? MeasureReadoutSpacing(text, format.Get(), item, readoutDigitAdvance, frameReusable)
+                        : ReadoutSpacing{};
                     if (StatusBarMetricUsesTwoLines(item, h, scale))
-                        DrawStatusBarReadoutRows(context, text, format.Get(), brush.Get(), readoutSpacing,
+                        DrawStatusBarReadoutRows(context, text, format.Get(), brush.Get(), spacing,
                             item, textRect, scale, frameReusable);
                     else
                         DrawBarText(context, text, format.Get(), StatusBarDisplayText(item, h, scale, mergedDock),
                             textRect, brush.Get(), metric || appName || item.key == "clock",
                             metric ? DWRITE_TEXT_ALIGNMENT_LEADING : mergedClock ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_CENTER,
-                            frameReusable, appName, metric ? readoutSpacing : ReadoutSpacing{});
+                            frameReusable, appName, spacing);
                 }
             }
             if (keyboardFocusVisible && &item == &items[std::min(focused, items.size() - 1)])
