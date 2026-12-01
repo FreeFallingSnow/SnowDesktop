@@ -498,7 +498,11 @@ local function drawHardwareReadings(x, y, width, height, readings, palette)
             textHeight, nil, nil, { y = "center" })
     end
 
-    local footerFits = columnWidth >= layout.cu(28)
+    -- Reserve enough room for the units even as readings gain digits.
+    local footerMinimum = layout.fontCu(7)
+    local footerFits = columnWidth >= layout.cu(28) and
+        draw.measureText("8.88 GHz", footerMinimum, 0, true).width + layout.cu(2) <= columnWidth and
+        draw.measureText("888.8 W", footerMinimum, 0, true).width + layout.cu(2) <= columnWidth
     if footerFits and columnWidth < layout.cu(52) then
         for index = 2, #readings do
             local item = readings[index]
@@ -553,7 +557,7 @@ local function drawHardwareReadings(x, y, width, height, readings, palette)
             layout.fontCu(10), false, palette.cardSub)
         local secondaryHeight = footerHeight - labelHeight
         textAt(left, footerTop + labelHeight + secondaryHeight / 2, reading.value, columnWidth,
-            secondaryHeight, math.min(mainFont(17), secondaryHeight * 0.82), true, palette.cardText, layout.fontCu(7))
+            secondaryHeight, math.min(mainFont(17), secondaryHeight * 0.82), true, palette.cardText, footerMinimum)
     end
 end
 
