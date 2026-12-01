@@ -6,6 +6,7 @@ local cardLayout = module.require("modules/card_layout.lua")
 local cardPreferences = module.require("modules/card_preferences.lua")
 local monitorData = module.require("modules/monitor_data.lua")
 local monitorSources = module.require("modules/monitor_sources.lua")
+local hardware = module.require("modules/hardware_details.lua")
 
 local fluent = {
     refresh = utf8.char(0xF13D),
@@ -96,6 +97,12 @@ table.insert(settings.fields, 1, {
     label = l10n.tr("lua_widget.system_monitor.main_font_scale"),
     type = "int", default = 100, min = 70, max = 150,
 })
+settings.fields[#settings.fields + 1] = {
+    key = "litemonitor_port",
+    agentDescription = "Sets the port of LiteMonitor's local HTTP snapshot service for the CPU card. Zero disables requests. A valid port polls 127.0.0.1 only while the CPU card is enabled, with the component's network permission. This integration requires a snapshot endpoint that accepts requests without a password.",
+    label = l10n.tr("lua_widget.system_monitor.litemonitor_port"),
+    type = "int", default = 0, min = 0, max = 65535,
+}
 
 local mainScale = 1
 local function mainFont(size)
@@ -168,6 +175,24 @@ local function formatPercent(value)
     return l10n.formatNumber(clamp(value), {
         maximumFractionDigits = 0,
     }) .. "%"
+end
+
+local function joinDetails(...)
+    local values = {}
+    local parts = table.pack(...)
+    for index = 1, parts.n do
+        local value = parts[index]
+        if value and value ~= "" then values[#values + 1] = value end
+    end
+    return #values > 0 and l10n.formatList(values) or nil
+end
+
+local function appendMetric(metrics, label, value)
+    if value then metrics[#metrics + 1] = label .. "  " .. value end
+end
+
+local function temperature(value)
+    return hardware.quantity(value, "°C", 0)
 end
 
 local function formatUptime(milliseconds)
@@ -478,8 +503,53 @@ local function drawCard(x, y, width, height, info, palette, columns, rows)
 
     if columns > 1 or rows > 1 then
         local top = titleTop + titleHeight + layout.cu(6)
-        drawExpanded(x + inset, top, contentWidth,
-            y + height - layout.cu(8) - top, info, palette, columns, rows)
+        local bodyHeight = y + height - layout.cu(8) - top
+        local metrics = info.metrics or {}
+        local metricColumns = columns > 1 and 2 or 1
+        local lineHeight = layout.cu(16)
+        local chartHeight = rows > 1 and info.history and #info.history > 1 and layout.cu(23) or 0
+        local metricRows = rows > 1 and math.min(math.ceil(#metrics / metricColumns),
+            math.max(0, math.floor((bodyHeight * 0.53 - chartHeight) / lineHeight))) or 0
+        local gap = (metricRows > 0 or chartHeight > 0) and layout.cu(5) or 0
+        local mainHeight = bodyHeight - metricRows * lineHeight - chartHeight - gap
+        drawExpanded(x + inset, top, contentWidth, mainHeight, info, palette, columns, rows)
+        local detailTop = top + mainHeight + gap
+        for index = 1, math.min(#metrics, metricRows * metricColumns) do
+            local column = (index - 1) % metricColumns
+            local row = math.floor((index - 1) / metricColumns)
+            local cellWidth = contentWidth / metricColumns
+            wrappedText(x + inset + column * cellWidth, detailTop + row * lineHeight,
+                cellWidth - layout.cu(3), lineHeight, metrics[index], palette, info.id .. index)
+        end
+        if chartHeight > 0 then
+            local points = info.history
+            local finish = points[#points].timestamp
+            local maximum = info.lines and 1024 or 100
+            if info.lines then
+                for _, point in ipairs(points) do
+                    maximum = math.max(maximum, point.value or 0, point.secondary or 0)
+                end
+            end
+            local chartTop = detailTop + metricRows * lineHeight
+            local function series(key, color)
+                local prevX, prevY, prevTime
+                for _, point in ipairs(points) do
+                    local number = point[key]
+                    if number then
+                        local px = x + inset + contentWidth * math.max(0, 1 - (finish - point.timestamp) / 60000)
+                        local py = chartTop + chartHeight * (1 - math.min(1, math.max(0, number / maximum)))
+                        if prevX and point.timestamp - prevTime <= 2500 then
+                            draw.line(prevX, prevY, px, py, layout.cu(1.2), color)
+                        end
+                        prevX, prevY, prevTime = px, py, point.timestamp
+                    else
+                        prevX = nil
+                    end
+                end
+            end
+            series("value", info.lines and palette.netDown or info.color)
+            if info.lines then series("secondary", palette.netUp) end
+        end
         draw.popClip()
         return
     end
@@ -592,13 +662,88 @@ local function persistGpuSelection()
     gpuSelection.sourceId = choice.id
 end
 
+local function liteMonitorPort()
+    local port = tonumber(storage.get("litemonitor_port"))
+    if showCard("cpu") and port and port % 1 == 0 and port > 0 and port <= 65535 and
+        widget.hasFeature("task.network.standardHttp") and
+        widget.hasFeature("task.network.sameOriginRedirectsOnly") and
+        widget.hasPermission("network.internet") then return port end
+end
+
+local function pollCpu(model)
+    local port = model.visible ~= false and liteMonitorPort() or nil
+    if model.cpuPort ~= port then
+        if model.cpuTask then task.cancel(model.cpuTask) end
+        model.cpuPort, model.cpuTask, model.cpuReadings = port, nil, nil
+    end
+    if port and not model.cpuTask then
+        model.cpuTask = task.start("network.request", {
+            url = "http://127.0.0.1:" .. port .. "/api/snapshot",
+            timeoutMs = 1600, maxBytes = 131072, sameOriginRedirectsOnly = true,
+        })
+        if not model.cpuTask then model.cpuReadings = nil end
+    end
+end
+
+local function flushNetworkDaily(model)
+    local daily = model.networkDaily
+    if not daily.dirty then return end
+    storage.set("network_daily", table.concat({daily.day, daily.received, daily.sent}, "|"))
+    daily.dirty = false
+    daily.lastSaved = time.monotonic()
+end
+
+local function recordNetworkDaily(model)
+    local traffic, status = subscriptionValue(subscriptions.network,
+        widget.hasPermission("system.network.read"))
+    if status or not traffic or traffic.observedReceivedBytes == nil then return end
+    local parts = time.parts(nil, "local")
+    if not parts then return end
+    local day = string.format("%04d-%02d-%02d", parts.year, parts.month, parts.day)
+    hardware.updateDaily(model.networkDaily, traffic.observedReceivedBytes, traffic.observedSentBytes, day)
+    if time.monotonic() - model.networkDaily.lastSaved >= 30000 then flushNetworkDaily(model) end
+end
+
+local function refreshHardwareTimer(model)
+    if not widget.hasFeature("schedule.basic") then return end
+    local network = subscriptions.network and widget.hasFeature("time.calendar") and
+        widget.hasFeature("data.system.network.traffic.interfaces")
+    local active = liteMonitorPort() ~= nil or network ~= nil and network ~= false
+    if active ~= model.hardwareTimer then
+        model.hardwareTimer = active
+        if active then schedule.every("system.hardware", 2500, { whenHidden = "pause" })
+        else schedule.cancel("system.hardware") end
+    end
+    pollCpu(model)
+    if network then recordNetworkDaily(model) end
+end
+
 local function setup()
     reconcileSubscriptions()
     persistGpuSelection()
-    return { previousLayout = "" }
+    local day, received, sent = (storage.get("network_daily") or ""):
+        match("^(%d%d%d%d%-%d%d%-%d%d)|(%d+)|(%d+)$")
+    local model = { previousLayout = "", networkDaily = {
+        day = day, received = tonumber(received) or 0, sent = tonumber(sent) or 0,
+        lastSaved = time.monotonic(),
+    } }
+    refreshHardwareTimer(model)
+    return model
 end
 
-local function buildCards()
+local function cardHistory(key, feature, adapterId)
+    local handle = subscriptions[key]
+    local size = storage.get("size_" .. key)
+    if not handle or not size or size:sub(-1) ~= "2" or
+        not widget.hasFeature("data.subscription.history") or
+        (feature and not widget.hasFeature(feature)) then return nil end
+    if key == "gpu" then
+        return adapterId and handle:history({ adapterId = adapterId }) or nil
+    end
+    return handle:history()
+end
+
+local function buildCards(model)
     local palette = getPalette()
     local cpu, cpuState = subscriptionValue(subscriptions.cpu)
     local memory, memoryState = subscriptionValue(subscriptions.memory)
@@ -606,6 +751,7 @@ local function buildCards()
     local gpuId, gpuIdentity = selectedGpu(gpuValue)
     local gpuDetails = widget.hasFeature("data.system.gpu.details")
     local gpu = monitorData.summarizeGpu(gpuValue, gpuId, gpuDetails)
+    local adapter = gpuValue and hardware.device(gpuValue.adapters, gpuId)
     if not gpu and not gpuState then gpuState = "notPresent" end
     if gpu then
         gpuIdentity = gpu.name
@@ -632,32 +778,57 @@ local function buildCards()
     end
     local diskIo, diskIoState = subscriptionValue(subscriptions.diskIo,
         storagePermission)
+    local disk = diskIo and hardware.device(diskIo.disks, model.diskId)
+    if disk and disk.name ~= model.diskName then disk = nil end
+    local networkInterface = network and hardware.device(network.interfaces, model.networkId)
     local cards = {}
 
     if showCard("cpu") then
         local percent = cpu and clamp(cpu.usagePercent) or nil
+        local readings = model.cpuReadings or {}
+        local cpuTemperature = temperature(readings.temperature)
+        local metrics = {}
+        if next(readings) then
+            if cpuTemperature then appendMetric(metrics, "LiteMonitor", cpuTemperature) end
+            local frequency = hardware.quantity(readings.frequency, "GHz")
+            local watts = hardware.quantity(readings.power, "W")
+            if frequency then metrics[#metrics + 1] = frequency end
+            if watts then metrics[#metrics + 1] = watts end
+        end
         cards[#cards + 1] = {
             id = "cpu",
             title = "CPU",
             value = percent and formatPercent(percent) or "—",
             progress = percent and percent / 100 or nil,
             color = usageColor(percent or 0, palette),
-            sub = detailsWithStatus(
+            metrics = metrics,
+            history = cardHistory("cpu"),
+            sub = detailsWithStatus(joinDetails(cpuTemperature,
                 cpu and cpu.name ~= "" and cpu.name or
                 (cpu and cpu.logicalProcessors and cpu.logicalProcessors > 0 and
                     l10n.tr("lua_widget.system_monitor.threads",
-                        cpu.logicalProcessors) or nil), cpuState),
+                        cpu.logicalProcessors) or nil)), cpuState),
         }
     end
 
     if showCard("memory") then
         local percent = memory and clamp(memory.usagePercent) or nil
+        local metrics = {}
+        if memory then
+            appendMetric(metrics, l10n.tr("lua_widget.system_monitor.available"),
+                memory.freeBytes and formatBytes(memory.freeBytes))
+            appendMetric(metrics, l10n.tr("lua_widget.system_monitor.committed"),
+                memory.commitLimitBytes and memory.commitLimitBytes > 0 and
+                formatBytes(memory.commitUsedBytes) .. " / " .. formatBytes(memory.commitLimitBytes))
+        end
         cards[#cards + 1] = {
             id = "memory",
             title = l10n.tr("lua_widget.system_monitor.memory"),
             value = percent and formatPercent(percent) or "—",
             progress = percent and percent / 100 or nil,
             color = usageColor(percent or 0, palette),
+            metrics = metrics,
+            history = cardHistory("memory", "data.system.memory.history"),
             capacity = memory and memory.totalBytes and memory.totalBytes > 0 and {
                 used = formatBytes(memory.usedBytes), total = formatBytes(memory.totalBytes),
             } or nil,
@@ -673,13 +844,28 @@ local function buildCards()
 
     if showCard("gpu") then
         local percent = gpu and gpu.usagePercent and clamp(gpu.usagePercent) or nil
+        local metrics = {}
+        local engines = {}
+        for _, engine in ipairs(adapter and adapter.engines or {}) do
+            local kind = engine.type and engine.type:lower() or ""
+            if kind == "3d" or kind == "videodecode" or kind == "videoencode" then
+                engines[kind] = math.max(engines[kind] or 0, engine.usagePercent)
+            end
+        end
+        appendMetric(metrics, "3D", engines["3d"] and formatPercent(engines["3d"]))
+        appendMetric(metrics, l10n.tr("lua_widget.system_monitor.video_decode"),
+            engines.videodecode and formatPercent(engines.videodecode))
+        appendMetric(metrics, l10n.tr("lua_widget.system_monitor.video_encode"),
+            engines.videoencode and formatPercent(engines.videoencode))
         cards[#cards + 1] = {
             id = "gpu",
             title = "GPU",
             value = percent and formatPercent(percent) or "—",
             progress = percent and percent / 100 or nil,
             color = usageColor(percent or 0, palette),
-            sub = detailsWithStatus(gpuIdentity,
+            metrics = metrics,
+            history = cardHistory("gpu", "data.system.gpu.history", adapter and adapter.id),
+            sub = detailsWithStatus(joinDetails(temperature(adapter and adapter.temperatureCelsius), gpuIdentity),
                 gpuState or (gpu and gpuDetails and not percent and "unavailable")),
         }
     end
@@ -690,12 +876,19 @@ local function buildCards()
         local percent = total > 0 and used and clamp(used / total * 100) or nil
         local details = total > 0 and ((used and formatBytes(used) or "—") ..
             " / " .. formatBytes(total)) or nil
+        local metrics = {}
+        if gpu and gpu.sharedMemoryBytes > 0 then
+            appendMetric(metrics, l10n.tr("lua_widget.system_monitor.shared_memory"),
+                (gpu.sharedUsedBytes and formatBytes(gpu.sharedUsedBytes) or "—") ..
+                " / " .. formatBytes(gpu.sharedMemoryBytes))
+        end
         cards[#cards + 1] = {
             id = "vram",
             title = l10n.tr("lua_widget.system_monitor.vram"),
             value = percent and formatPercent(percent) or "—",
             progress = percent and percent / 100 or nil,
             color = usageColor(percent or 0, palette),
+            metrics = metrics,
             capacity = total > 0 and {
                 used = used and formatBytes(used) or "—", total = formatBytes(total),
             } or nil,
@@ -726,14 +919,27 @@ local function buildCards()
             }) or l10n.tr("lua_widget.system_monitor.metered")
         end
         local effectiveNetworkState = networkState or networkStatusState
+        if model.networkId and not networkInterface then
+            effectiveNetworkState = networkState or "notPresent"
+        end
+        local traffic = model.networkId and networkInterface or nil
+        if not model.networkId and network and network.connected then traffic = network end
+        local metrics = {}
+        local daily = model.networkDaily
+        if networkPermission and daily.day and daily.lastReceived then
+            appendMetric(metrics, l10n.tr("lua_widget.system_monitor.today_traffic"),
+                "↓ " .. formatBytes(daily.received) .. "  ↑ " .. formatBytes(daily.sent))
+        end
         cards[#cards + 1] = {
             id = "network",
             title = l10n.tr("lua_widget.system_monitor.network"),
             lines = {
-                rateLine("↓", network and network.connected and network.downloadBytesPerSecond or nil, palette.netDown),
-                rateLine("↑", network and network.connected and network.uploadBytesPerSecond or nil, palette.netUp),
+                rateLine("↓", traffic and traffic.downloadBytesPerSecond, palette.netDown),
+                rateLine("↑", traffic and traffic.uploadBytesPerSecond, palette.netUp),
             },
-            sub = detailsWithStatus(networkDetails,
+            metrics = metrics,
+            history = not model.networkId and cardHistory("network") or nil,
+            sub = detailsWithStatus(joinDetails(model.networkName, networkDetails),
                 effectiveNetworkState),
         }
     end
@@ -758,13 +964,40 @@ local function buildCards()
             status = status and l10n.formatList({ status, remaining }) or
                 remaining
         end
+        local watts = power and power.powerWatts
+        local reading = hardware.quantity(watts and math.abs(watts), "W")
+        if reading and watts ~= 0 then
+            reading = watts < 0 and l10n.tr("lua_widget.system_monitor.discharging_watts", reading)
+                or l10n.tr("lua_widget.system_monitor.charging_watts", reading)
+        end
+        local batteryMetrics = {}
+        if power then
+            appendMetric(batteryMetrics, l10n.tr("lua_widget.system_monitor.voltage"),
+                hardware.quantity(power.voltageVolts, "V", 2))
+            appendMetric(batteryMetrics, l10n.tr("lua_widget.system_monitor.current"),
+                hardware.quantity(power.currentAmps, "A", 2))
+            appendMetric(batteryMetrics, l10n.tr("lua_widget.system_monitor.battery_temperature"),
+                temperature(power.temperatureCelsius))
+            appendMetric(batteryMetrics, l10n.tr("lua_widget.system_monitor.battery_capacity"),
+                power.remainingMilliwattHours and hardware.quantity(power.remainingMilliwattHours / 1000, "Wh"))
+            appendMetric(batteryMetrics, l10n.tr("lua_widget.system_monitor.battery_full"),
+                power.fullMilliwattHours and hardware.quantity(power.fullMilliwattHours / 1000, "Wh"))
+            appendMetric(batteryMetrics, l10n.tr("lua_widget.system_monitor.battery_design"),
+                power.designMilliwattHours and hardware.quantity(power.designMilliwattHours / 1000, "Wh"))
+            appendMetric(batteryMetrics, l10n.tr("lua_widget.system_monitor.battery_health"),
+                power.fullMilliwattHours and power.designMilliwattHours and power.designMilliwattHours > 0 and
+                hardware.quantity(power.fullMilliwattHours / power.designMilliwattHours * 100, "%", 0))
+            appendMetric(batteryMetrics, l10n.tr("lua_widget.system_monitor.battery_cycles"),
+                power.cycleCount and l10n.formatNumber(power.cycleCount, { maximumFractionDigits = 0 }))
+        end
         cards[#cards + 1] = {
             id = "battery",
             title = l10n.tr("lua_widget.system_monitor.battery"),
             value = percent and formatPercent(percent) or "—",
             progress = percent and percent / 100 or nil,
             color = usageColor(100 - (percent or 100), palette),
-            sub = detailsWithStatus(status, powerState),
+            metrics = batteryMetrics,
+            sub = detailsWithStatus(joinDetails(reading, status), powerState),
         }
     end
 
@@ -797,18 +1030,21 @@ local function buildCards()
     end
 
     if showCard("disk_io") then
-        local percent = diskIo and clamp(diskIo.busyPercent) or nil
+        local data = model.diskId and disk or nil
+        if not model.diskId then data = diskIo end
+        local percent = data and data.busyPercent and clamp(data.busyPercent) or nil
         cards[#cards + 1] = {
             id = "disk_io",
             title = l10n.tr("lua_widget.system_monitor.disk_io"),
             lines = {
-                rateLine("↓", diskIo and diskIo.readBytesPerSecond, palette.netDown),
-                rateLine("↑", diskIo and diskIo.writeBytesPerSecond, palette.netUp),
+                rateLine("↓", data and data.readBytesPerSecond, palette.netDown),
+                rateLine("↑", data and data.writeBytesPerSecond, palette.netUp),
             },
             progress = percent and percent / 100 or nil,
             color = usageColor(percent or 0, palette),
-            sub = detailsWithStatus(percent and formatPercent(percent) or
-                nil, diskIoState),
+            sub = detailsWithStatus(joinDetails(temperature(data and data.temperatureCelsius),
+                percent and formatPercent(percent), model.diskName),
+                diskIoState or (model.diskId and not disk and "notPresent")),
         }
     end
 
@@ -888,7 +1124,7 @@ local function render(_context, model)
     -- Use the same rounded viewport the scroll host will hit-test.
     local viewportWidth = cardLayout.hostExtent(width)
     local viewportHeight = cardLayout.hostExtent(height)
-    local cards, palette = buildCards()
+    local cards, palette = buildCards(model)
     local savedOrder = storage.get("card_order")
     cards = cardPreferences.arrange(cards, savedOrder)
     local columns = math.max(1, layout.columns())
@@ -1063,9 +1299,32 @@ end
 
 local function event(_context, model, value)
     persistGpuSelection()
+    if value.kind == "visibility" then model.visible = value.visible end
     if value.kind == "resize" or
         (value.kind == "visibility" and not value.visible) then
         cancelDrag(model)
+        if value.kind == "visibility" then
+            if model.cpuTask then task.cancel(model.cpuTask) end
+            model.cpuTask, model.cpuReadings = nil, nil
+            flushNetworkDaily(model)
+        end
+        return
+    end
+    if value.kind == "visibility" then
+        refreshHardwareTimer(model)
+        widget.invalidate()
+        return
+    end
+    if value.kind == "task.complete" and value.taskId == model.cpuTask then
+        model.cpuTask = nil
+        model.cpuReadings = value.ok and value.value and hardware.liteMonitorCpu(value.value.body) or nil
+        widget.invalidate()
+        return
+    end
+    if value.kind == "schedule" and value.id == "system.hardware" then
+        pollCpu(model)
+        recordNetworkDaily(model)
+        widget.invalidate()
         return
     end
     if value.kind == "schedule" and value.id == "system.dragScroll" then
@@ -1090,6 +1349,7 @@ local function event(_context, model, value)
     if value.kind == "settings.changed" or value.kind == "environment" then
         cancelDrag(model)
         reconcileSubscriptions()
+        refreshHardwareTimer(model)
         widget.invalidate()
         return
     end
@@ -1141,6 +1401,7 @@ local function event(_context, model, value)
             widget.invalidate()
         end
     elseif value.id == "system.refresh" then
+        refreshHardwareTimer(model)
         widget.invalidate()
     elseif value.id == "system.order.reset" then
         storage.remove("card_order")
@@ -1168,6 +1429,18 @@ local function event(_context, model, value)
             gpuSelection = { sourceId = choice.id, choice = choice }
             widget.invalidate()
         end
+    elseif value.id and value.id:match("^system%.device%.") then
+        local kind, id = value.id:match("^system%.device%.([a-z]+)%.([%w]+)$")
+        if kind == "network" or kind == "disk" then
+            local data = subscriptionValue(subscriptions[kind == "network" and "network" or "diskIo"])
+            local devices = data and (kind == "network" and data.interfaces or data.disks)
+            local item = hardware.device(devices, id)
+            if item or id == "all" then
+                model[kind .. "Id"] = item and item.id or nil
+                model[kind .. "Name"] = item and item.name or nil
+                widget.invalidate()
+            end
+        end
     elseif value.id == "system.resetStyle" then
         storage.set("bg", tostring(style.bg))
         storage.set("border", tostring(style.border))
@@ -1178,7 +1451,7 @@ local function event(_context, model, value)
     end
 end
 
-local function menu(_context, _model, request)
+local function menu(_context, model, request)
     if request.id ~= "system.menu" then return nil end
     persistGpuSelection()
     local keepOpen = widget.hasFeature("interaction.contextMenu.keepOpen")
@@ -1299,6 +1572,33 @@ local function menu(_context, _model, request)
         end
         items[#items + 1] = { type = "separator" }
     end
+    local function deviceChoices(kind, title, devices, chosen)
+        if type(devices) ~= "table" or #devices == 0 and not chosen then return end
+        local prefix = "system.device." .. kind .. "."
+        local choices = { { id = prefix .. "all", checked = not chosen, keepOpen = keepOpen,
+            label = l10n.tr("lua_widget.system_monitor.all_devices") } }
+        for _, device in ipairs(devices) do
+            choices[#choices + 1] = { id = prefix .. device.id, checked = device.id == chosen,
+                label = device.name ~= "" and device.name or device.id, keepOpen = keepOpen }
+        end
+        if widget.hasFeature("interaction.contextMenu.submenu") then
+            items[#items + 1] = { label = title, children = choices }
+        else
+            items[#items + 1] = { id = prefix .. "heading", label = title, enabled = false }
+            appendFlatChoices(choices)
+        end
+        items[#items + 1] = { type = "separator" }
+    end
+    if showCard("network") and (not cardId or cardId == "network") then
+        local traffic = subscriptionValue(subscriptions.network)
+        deviceChoices("network", l10n.tr("lua_widget.system_monitor.choose_network"),
+            traffic and traffic.interfaces or {}, model.networkId)
+    end
+    if showCard("disk_io") and (not cardId or cardId == "disk_io") then
+        local storageIo = subscriptionValue(subscriptions.diskIo)
+        deviceChoices("disk", l10n.tr("lua_widget.system_monitor.choose_disk"),
+            storageIo and storageIo.disks or {}, model.diskId)
+    end
     items[#items + 1] =
         {
             id = "system.refresh",
@@ -1319,6 +1619,9 @@ end
 
 local function dispose(_context, model)
     if model then cancelDrag(model) end
+    if model and model.hardwareTimer then schedule.cancel("system.hardware") end
+    if model and model.cpuTask then task.cancel(model.cpuTask) end
+    if model then flushNetworkDaily(model) end
     persistGpuSelection()
     for _, handle in pairs(subscriptions) do
         handle:unsubscribe()

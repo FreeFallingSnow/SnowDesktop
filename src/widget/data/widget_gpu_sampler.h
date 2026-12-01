@@ -32,6 +32,7 @@ struct WidgetGpuAdapterDataSnapshot
     std::vector<WidgetGpuEngineDataSnapshot> engines;
     // Proven logical-adapter aliases for selection migration, not PnP paths.
     std::vector<std::string> aliasIds;
+    std::optional<double> temperatureCelsius;
 };
 struct WidgetGpuDataSnapshot
 {
@@ -87,7 +88,8 @@ public:
     ~WidgetGpuSampler();
     WidgetGpuSampler(const WidgetGpuSampler&) = delete;
     WidgetGpuSampler& operator=(const WidgetGpuSampler&) = delete;
-    WidgetGpuDataSnapshot Sample(bool resetBaseline = false, bool captureRaw = false);
+    WidgetGpuDataSnapshot Sample(bool resetBaseline = false, bool captureRaw = false,
+        bool readTemperature = false);
     void Reset();
     bool Active() const noexcept;
     const std::optional<WidgetGpuDiagnosticSample>& Diagnostic() const;

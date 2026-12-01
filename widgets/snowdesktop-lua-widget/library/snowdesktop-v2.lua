@@ -1416,6 +1416,7 @@ function animation.cancelFrame(id) end
 ---@field sharedUsageAvailable? boolean With includeDetails: whether sharedUsedBytes is valid independently of dedicated memory.
 ---@field engines? SnowGpuEngineDataValue[] With includeDetails: valid engine intervals, empty when usage is unavailable or warming up.
 ---@field aliasIds? string[] With includeDetails and data.system.gpu.identity (host 1.0.8.0): other opaque IDs proven to represent this same single physical GPU during the current shared sampler lifetime. Excludes id; may be empty. Match id first, then aliasIds. No PnP path or persistent hardware ID is exposed.
+---@field temperatureCelsius? number With includeDetails and data.system.gpu.temperature: the display driver's main sensor for this physical GPU, when available.
 
 ---@class SnowGpuEngineDataValue
 ---@field physicalIndex integer Physical GPU index within this adapter.
@@ -1435,6 +1436,14 @@ function animation.cancelFrame(id) end
 ---@field saver boolean
 ---@field batteryPercent number
 ---@field estimatedRemainingSeconds? integer
+---@field powerWatts? number Battery-terminal charge rate in watts. Positive charges, negative discharges. Requires data.system.power.details and an absolute reading.
+---@field voltageVolts? number Battery-terminal voltage in volts.
+---@field currentAmps? number Signed current calculated from battery-terminal power and voltage.
+---@field temperatureCelsius? number Battery temperature when reported by the driver.
+---@field remainingMilliwattHours? integer Current charge in milliwatt-hours.
+---@field fullMilliwattHours? integer Current full-charge capacity in milliwatt-hours.
+---@field designMilliwattHours? integer Design capacity in milliwatt-hours.
+---@field cycleCount? integer Charge/discharge cycle count when known.
 
 ---@class SnowNetworkStatusDataValue
 ---@field connectivity 'none'|'local'|'internet'
@@ -1450,6 +1459,15 @@ function animation.cancelFrame(id) end
 ---@field sentBytes integer
 ---@field downloadBytesPerSecond integer Sum of per-interface rates; new or reset interfaces establish a baseline first.
 ---@field uploadBytesPerSecond integer Sum of per-interface rates; includes connected virtual interfaces.
+---@field observedReceivedBytes? integer Monotonic valid download increments since host start; resets when the host restarts. Requires data.system.network.traffic.interfaces.
+---@field observedSentBytes? integer Monotonic valid upload increments since host start.
+---@field interfaces? SnowNetworkInterfaceTraffic[] Connected interfaces used for the aggregate.
+
+---@class SnowNetworkInterfaceTraffic
+---@field id string Opaque identifier scoped to the Windows session.
+---@field name string Windows interface alias.
+---@field downloadBytesPerSecond? integer Omitted while the interface establishes a baseline.
+---@field uploadBytesPerSecond? integer Omitted while the interface establishes a baseline.
 
 ---@class SnowStorageVolumeDataValue
 ---@field id string Opaque volume identifier; never a filesystem path.
@@ -1469,6 +1487,15 @@ function animation.cancelFrame(id) end
 ---@field readBytesPerSecond integer Aggregate physical-disk read rate.
 ---@field writeBytesPerSecond integer Aggregate physical-disk write rate.
 ---@field busyPercent number Busiest physical disk's non-idle percentage (0-100); throughput fields remain totals across disks.
+---@field disks? SnowPhysicalDiskDataValue[] Physical disk readings where available. Requires data.system.storage.io.disks.
+
+---@class SnowPhysicalDiskDataValue
+---@field id string Windows disk index for the current topology. May be reassigned after removal or a restart.
+---@field name string Windows disk counter display name.
+---@field readBytesPerSecond? integer
+---@field writeBytesPerSecond? integer
+---@field busyPercent? number Percentage of non-idle time (0-100).
+---@field temperatureCelsius? number Device temperature in Celsius when reported by Windows.
 
 ---@class SnowDisplayRect
 ---@field x number
@@ -2200,6 +2227,7 @@ function data.subscribe(topic, options) end
 
 ---@class SnowNetworkRequestArguments
 ---@field retryDirect? boolean Opt in to one direct retry after transport failure or HTTP 4xx/5xx; bodyless GET/HEAD only. Requires task.network.retryDirect; defaults to false.
+---@field sameOriginRedirectsOnly? boolean Allow redirects only within the original scheme, host and port, and bypass response caching. Requires task.network.sameOriginRedirectsOnly; defaults to false.
 ---@field url string HTTP/HTTPS URL including local services; optional widget.json networkDomains narrows it to exact declared hostnames. Requires task.network.standardHttp for HTTP/local targets and system proxy support.
 ---@field method? 'GET'|'HEAD'|'POST'|'PUT'|'PATCH'|'DELETE' Defaults to GET.
 ---@field headers? table<string, string|SnowNetworkSecretDescriptor> Up to 32 single-line headers and 32 KiB after host injection.

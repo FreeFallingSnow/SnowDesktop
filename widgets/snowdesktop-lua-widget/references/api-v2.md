@@ -1884,6 +1884,25 @@ end
 `available=false,error="notPresent"`。`handle:unsubscribe()` 主动释放；卸载、
 热重载和关闭也会自动释放。
 
+`data.system.power.details` 在 `system.power` 中追加按设备可用性返回的电池字段。
+`powerWatts` 是电池端充放电功率，充电为正，放电为负。`voltageVolts` 是电池端电压。
+功率与电压均可用时，`currentAmps` 由两者相除得到，并保留方向。
+其余可选字段为 `temperatureCelsius`、`remainingMilliwattHours`、
+`fullMilliwattHours`、`designMilliwattHours` 和 `cycleCount`。
+这些详情来自 Windows 电池设备接口。宿主在识别出单个系统电池时提供逐设备字段，
+设备未上报字段时省略。相对容量或相对速率不换算为绝对单位。
+
+`data.system.network.traffic.interfaces` 在 `system.network.traffic` 中追加 `interfaces[]`。
+每项包含会话内标识 `id`、Windows 显示名称 `name`，以及可用时的
+`downloadBytesPerSecond` 和 `uploadBytesPerSecond`。新接入或计数重置的接口须先建立基线。
+`observedReceivedBytes` 和 `observedSentBytes` 是当前宿主进程实际采样到的有效增量之和，
+同一进程内单调递增。宿主重启会清零，暂停采样的时段可能缺失。原有总速率字段继续汇总已连接接口。
+
+`data.system.storage.io.disks` 在 `system.storage.io` 中追加 `disks[]`，每项含当前拓扑中的
+磁盘编号 `id`（字符串）、显示名称 `name`，以及可用时的 `readBytesPerSecond`、
+`writeBytesPerSecond`、`busyPercent` 和 `temperatureCelsius`。移除磁盘或重启后编号可能重新分配。
+温度来自 Windows 存储设备查询，设备未上报时省略。原有速率字段仍是总量，忙碌率仍取最忙物理磁盘。
+
 能力 `data.subscription.history` 为订阅句柄增加只读 `handle:history(options?)`，API 版本仍为 2。
 支持 `system.cpu`、`system.memory`、`system.gpu` 和 `system.network.traffic`，
 沿用该主题的读取权限，不启动额外采样。内存和 GPU 历史分别用新增能力
@@ -1972,6 +1991,9 @@ API v2、原有权限和采样频率不变，普通订阅保持上述整体有�
   GPU sampler 生命周期内已证明属于同一物理 GPU 的其他不透明 adapter ID，排除当前
   `id`，无别名时为空。拓扑刷新后仍保留已观察到的别名；最后一个 GPU 消费者释放采样器
   或宿主退出后清除，不承诺跨重启或未观察过的旧 ID 能被映射。预热不清除此身份信息。
+
+- `temperatureCelsius`：支持 `data.system.gpu.temperature` 且可读取当前单物理显卡的
+  WDDM 主温度传感器时返回，单位为摄氏度。
 
 这些新增字段只在 includeDetails=true 时出现。新组件设置 `minHostVersion="1.0.8.0"`，
 并将 feature 列入 optionalFeatures 后检测；缺少能力时使用旧订阅，不传新参数。
@@ -2963,7 +2985,10 @@ descriptor 的 prefix/suffix 只是原始拼接，不执行 JSON 或 URL 转义�
 `secretUnavailable`。对应 feature 为 `task.network.headers`、`task.network.requestBody` 和
 `task.network.secretReference`。
 
-重定向的每一跳都重新检查 HTTP/HTTPS URL 和可选的精确主机范围；含 secret 的请求仍只允许同源重定向。响应在
+重定向的每一跳都重新检查 HTTP/HTTPS URL 和可选的精确主机范围。含 secret 的请求只允许同源重定向。
+支持 `task.network.sameOriginRedirectsOnly` 时，可传 `sameOriginRedirectsOnly=true`，
+让普通请求也只跟随协议、主机和端口均与原请求相同的重定向，并跳过响应缓存。
+响应在
 worker 中读取，超限立即失败，不会把慢网络 I/O 放进 UI/render 线程。稳定完成错误包括
 `requestRejected`、`networkError`、`redirectRejected`、`responseTooLarge`、
 `httpStatus`、`permissionRevoked` 和 `canceled`。预览返回确定性的最小 RSS mock，不发起

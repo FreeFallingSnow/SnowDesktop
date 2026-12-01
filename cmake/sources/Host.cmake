@@ -6,6 +6,7 @@ set(SNOWDESKTOP_SYSTEM_CONTROL_SOURCES
     src/system/controls/system_control_windows.cpp
     src/system/controls/system_control_audio.cpp
     src/system/controls/system_control_power.cpp
+    src/system/controls/system_battery_details.cpp
     src/system/controls/system_control_brightness.cpp
     src/system/controls/system_control_wifi.cpp
     src/system/controls/system_control_bluetooth.cpp

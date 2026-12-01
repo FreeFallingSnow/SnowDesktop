@@ -25,6 +25,7 @@
 #include <ws2ipdef.h>
 #include <iphlpapi.h>
 #include <netioapi.h>
+#include <winioctl.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Media.Control.h>
@@ -36,6 +37,7 @@
 #include <cmath>
 #include <cwctype>
 #include <limits>
+#include <map>
 #include <unordered_map>
 #include <utility>
 
@@ -1518,6 +1520,7 @@ WidgetPowerDataSnapshot WidgetSystemDataProvider::SamplePower()
         snapshot.estimatedRemainingSeconds =
             static_cast<std::int64_t>(status.BatteryLifeTime);
     }
+    snapshot.battery = system_control::ReadSystemBatteryDetails();
     return snapshot;
 }
 
@@ -1662,11 +1665,11 @@ WidgetSystemDataProvider::SampleNetworkTraffic()
             row.MediaConnectState != MediaConnectStateConnected)
             continue;
         interfaces.push_back({ row.InterfaceLuid.Value,
-            row.InOctets, row.OutOctets });
+            row.InOctets, row.OutOctets, WideToUtf8(row.Alias) });
     }
     FreeMibTable(table);
 
-    const auto traffic = networkTrafficSampler_.Sample(interfaces, sampleTime);
+    auto traffic = networkTrafficSampler_.Sample(interfaces, sampleTime);
     snapshot.available = !traffic.warmingUp;
     snapshot.connected = traffic.connected;
     snapshot.warmingUp = traffic.warmingUp;
@@ -1674,6 +1677,9 @@ WidgetSystemDataProvider::SampleNetworkTraffic()
     snapshot.sentBytes = traffic.sentBytes;
     snapshot.downloadBytesPerSecond = traffic.downloadBytesPerSecond;
     snapshot.uploadBytesPerSecond = traffic.uploadBytesPerSecond;
+    snapshot.observedReceivedBytes = traffic.observedReceivedBytes;
+    snapshot.observedSentBytes = traffic.observedSentBytes;
+    snapshot.interfaces = std::move(traffic.interfaces);
     return snapshot;
 }
 
@@ -1687,7 +1693,7 @@ WidgetGpuDataSnapshot WidgetSystemDataProvider::SampleGpu()
 {
     performance::Scope performanceScope("shared.system", "SampleGpu");
     if (gpuSampleSource_) return gpuSampleSource_(resetGpuBaseline_.exchange(false));
-    auto snapshot = gpuSampler_.Sample(resetGpuBaseline_.exchange(false));
+    auto snapshot = gpuSampler_.Sample(resetGpuBaseline_.exchange(false), false, true);
     gpuResourcesActive_.store(gpuSampler_.Active());
     return snapshot;
 }
@@ -1765,6 +1771,64 @@ WidgetSystemDataProvider::SampleStorageVolumes()
     return snapshot;
 }
 
+namespace
+{
+void ReadDiskCounters(void* counter, const auto& consume)
+{
+    if (!counter) return;
+    DWORD bytes = 0, count = 0;
+    const auto handle = reinterpret_cast<HCOUNTER>(counter);
+    if (PdhGetFormattedCounterArrayW(handle, PDH_FMT_DOUBLE, &bytes, &count, nullptr) != PDH_MORE_DATA ||
+        bytes == 0 || bytes > 1024 * 1024)
+        return;
+    std::vector<std::byte> buffer(bytes);
+    auto* items = reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(buffer.data());
+    if (PdhGetFormattedCounterArrayW(handle, PDH_FMT_DOUBLE, &bytes, &count, items) != ERROR_SUCCESS)
+        return;
+    for (DWORD index = 0; index < count; ++index)
+    {
+        const auto& item = items[index];
+        if (item.szName && (item.FmtValue.CStatus == PDH_CSTATUS_VALID_DATA ||
+                item.FmtValue.CStatus == PDH_CSTATUS_NEW_DATA) &&
+            std::isfinite(item.FmtValue.doubleValue) && item.FmtValue.doubleValue >= 0.0)
+            consume(std::wstring_view(item.szName), item.FmtValue.doubleValue);
+    }
+}
+
+std::optional<double> ReadDiskTemperature(std::wstring_view instance)
+{
+    const auto end = instance.find_first_not_of(L"0123456789");
+    if (instance.empty() || end == 0 || (end != instance.npos && instance[end] != L' '))
+        return std::nullopt;
+    const std::wstring path = L"\\\\.\\PhysicalDrive" + std::wstring(instance.substr(0, end));
+    const auto device = CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (device == INVALID_HANDLE_VALUE) return std::nullopt;
+    STORAGE_PROPERTY_QUERY query{};
+    query.PropertyId = StorageDeviceTemperatureProperty;
+    query.QueryType = PropertyStandardQuery;
+    alignas(STORAGE_TEMPERATURE_DATA_DESCRIPTOR) std::array<std::byte, 4096> buffer{};
+    DWORD bytes = 0;
+    const bool read = DeviceIoControl(device, IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof(query),
+        buffer.data(), static_cast<DWORD>(buffer.size()), &bytes, nullptr) != FALSE;
+    CloseHandle(device);
+    constexpr auto headerBytes = offsetof(STORAGE_TEMPERATURE_DATA_DESCRIPTOR, TemperatureInfo);
+    if (!read || bytes < headerBytes) return std::nullopt;
+    const auto* result = reinterpret_cast<const STORAGE_TEMPERATURE_DATA_DESCRIPTOR*>(buffer.data());
+    const auto count = std::min<std::size_t>(result->InfoCount,
+        (bytes - headerBytes) / sizeof(STORAGE_TEMPERATURE_INFO));
+    std::optional<double> temperature;
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        const auto& sensor = result->TemperatureInfo[index];
+        if (sensor.Temperature < -50 || sensor.Temperature > 150) continue;
+        if (sensor.Index == 0) return sensor.Temperature;
+        if (!temperature) temperature = sensor.Temperature;
+    }
+    return temperature;
+}
+}
+
 bool WidgetSystemDataProvider::InitializeStorageIoQuery()
 {
     CloseStorageIoQuery();
@@ -1784,6 +1848,13 @@ bool WidgetSystemDataProvider::InitializeStorageIoQuery()
         PdhAddEnglishCounterW(query,
             L"\\PhysicalDisk(*)\\% Idle Time",
             0, &busyCounter) == ERROR_SUCCESS;
+    HCOUNTER diskReadCounter = nullptr;
+    HCOUNTER diskWriteCounter = nullptr;
+    if (countersAdded)
+    {
+        PdhAddEnglishCounterW(query, L"\\PhysicalDisk(*)\\Disk Read Bytes/sec", 0, &diskReadCounter);
+        PdhAddEnglishCounterW(query, L"\\PhysicalDisk(*)\\Disk Write Bytes/sec", 0, &diskWriteCounter);
+    }
     if (!countersAdded || PdhCollectQueryData(query) != ERROR_SUCCESS)
     {
         if (busyCounter) PdhRemoveCounter(busyCounter);
@@ -1796,6 +1867,8 @@ bool WidgetSystemDataProvider::InitializeStorageIoQuery()
     storageReadCounter_ = readCounter;
     storageWriteCounter_ = writeCounter;
     storageBusyCounter_ = busyCounter;
+    storagePerDiskReadCounter_ = diskReadCounter;
+    storagePerDiskWriteCounter_ = diskWriteCounter;
     storageIoResourcesActive_.store(true);
     return true;
 }
@@ -1822,6 +1895,10 @@ void WidgetSystemDataProvider::CloseStorageIoQuery()
         PdhCloseQuery(reinterpret_cast<HQUERY>(storageIoQuery_));
         storageIoQuery_ = nullptr;
     }
+    storagePerDiskReadCounter_ = nullptr;
+    storagePerDiskWriteCounter_ = nullptr;
+    storageTemperatures_.clear();
+    nextStorageTemperatureSample_ = {};
     storageIoResourcesActive_.store(false);
 }
 
@@ -1866,28 +1943,38 @@ WidgetStorageIoDataSnapshot WidgetSystemDataProvider::SampleStorageIo()
     double readBytes = 0.0;
     double writeBytes = 0.0;
     WidgetStorageBusyAccumulator busy;
-    DWORD bufferBytes = 0, itemCount = 0;
-    PDH_STATUS status = PdhGetFormattedCounterArrayW(
-        reinterpret_cast<HCOUNTER>(storageBusyCounter_),
-        PDH_FMT_DOUBLE, &bufferBytes, &itemCount, nullptr);
-    if (status == PDH_MORE_DATA && bufferBytes > 0)
+    std::map<std::wstring, WidgetPhysicalDiskDataSnapshot, std::less<>> disks;
+    const auto isDisk = [](std::wstring_view name) {
+        return !name.empty() && name.front() >= L'0' && name.front() <= L'9';
+    };
+    ReadDiskCounters(storageBusyCounter_, [&](std::wstring_view name, double value) {
+        busy.AddIdleSample(name, value);
+        if (isDisk(name)) disks[std::wstring(name)].busyPercent = 100.0 - std::min(value, 100.0);
+    });
+    ReadDiskCounters(storagePerDiskReadCounter_, [&](std::wstring_view name, double value) {
+        if (isDisk(name) && value < static_cast<double>((std::numeric_limits<std::int64_t>::max)()))
+            disks[std::wstring(name)].readBytesPerSecond = static_cast<std::uint64_t>(value);
+    });
+    ReadDiskCounters(storagePerDiskWriteCounter_, [&](std::wstring_view name, double value) {
+        if (isDisk(name) && value < static_cast<double>((std::numeric_limits<std::int64_t>::max)()))
+            disks[std::wstring(name)].writeBytesPerSecond = static_cast<std::uint64_t>(value);
+    });
+    const auto now = Clock::now();
+    if (now >= nextStorageTemperatureSample_)
     {
-        std::vector<std::byte> buffer(bufferBytes);
-        auto* items = reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(buffer.data());
-        status = PdhGetFormattedCounterArrayW(
-            reinterpret_cast<HCOUNTER>(storageBusyCounter_),
-            PDH_FMT_DOUBLE, &bufferBytes, &itemCount, items);
-        if (status == ERROR_SUCCESS)
-        {
-            for (DWORD index = 0; index < itemCount; ++index)
-            {
-                if (items[index].szName &&
-                    (items[index].FmtValue.CStatus == PDH_CSTATUS_VALID_DATA ||
-                        items[index].FmtValue.CStatus == PDH_CSTATUS_NEW_DATA))
-                    busy.AddIdleSample(items[index].szName,
-                        items[index].FmtValue.doubleValue);
-            }
-        }
+        storageTemperatures_.clear();
+        for (const auto& [name, disk] : disks)
+            storageTemperatures_.emplace(name, ReadDiskTemperature(name));
+        nextStorageTemperatureSample_ = now + std::chrono::seconds(10);
+    }
+    for (auto& [name, disk] : disks)
+    {
+        disk.name = WideToUtf8(name.c_str());
+        disk.id = disk.name.substr(0, disk.name.find_first_not_of("0123456789"));
+        if (const auto temperature = storageTemperatures_.find(name);
+            temperature != storageTemperatures_.end())
+            disk.temperatureCelsius = temperature->second;
+        snapshot.disks.push_back(std::move(disk));
     }
     const auto busyPercent = busy.BusyPercent();
     if (!readCounter(storageReadCounter_, readBytes) ||

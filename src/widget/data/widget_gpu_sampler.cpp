@@ -50,25 +50,58 @@ bool Valid(DWORD status) { return status == PDH_CSTATUS_VALID_DATA || status == 
 std::uint64_t FileTime(const FILETIME& value)
 { return static_cast<std::uint64_t>(value.dwHighDateTime) << 32 | value.dwLowDateTime; }
 
+class AdapterQuery
+{
+public:
+    explicit AdapterQuery(LUID luid)
+    {
+        D3DKMT_OPENADAPTERFROMLUID open{};
+        open.AdapterLuid = luid;
+        if (D3DKMTOpenAdapterFromLuid(&open) >= 0) handle_ = open.hAdapter;
+    }
+    ~AdapterQuery()
+    {
+        if (!handle_) return;
+        D3DKMT_CLOSEADAPTER close{handle_};
+        D3DKMTCloseAdapter(&close);
+    }
+    AdapterQuery(const AdapterQuery&) = delete;
+    AdapterQuery& operator=(const AdapterQuery&) = delete;
+
+    bool Query(KMTQUERYADAPTERINFOTYPE type, auto& data) const
+    {
+        if (!handle_) return false;
+        D3DKMT_QUERYADAPTERINFO info{};
+        info.hAdapter = handle_; info.Type = type;
+        info.pPrivateDriverData = &data; info.PrivateDriverDataSize = static_cast<UINT>(sizeof(data));
+        return D3DKMTQueryAdapterInfo(&info) >= 0;
+    }
+
+private:
+    D3DKMT_HANDLE handle_ = 0;
+};
+
+std::optional<double> QueryTemperature(std::uint64_t adapterLuid)
+{
+    const LUID luid{static_cast<DWORD>(adapterLuid), static_cast<LONG>(adapterLuid >> 32)};
+    const AdapterQuery adapter(luid);
+    D3DKMT_PHYSICAL_ADAPTER_COUNT count{};
+    if (!adapter.Query(KMTQAITYPE_PHYSICALADAPTERCOUNT, count) || count.Count != 1)
+        return std::nullopt;
+    D3DKMT_ADAPTER_PERFDATA data{};
+    // A zero reading is returned by some drivers with no temperature sensor.
+    if (!adapter.Query(KMTQAITYPE_ADAPTERPERFDATA, data) ||
+        data.Temperature == 0 || data.Temperature > 1500)
+        return std::nullopt;
+    return data.Temperature / 10.0;
+}
+
 WidgetGpuAdapterIdentity QueryIdentity(LUID luid)
 {
     WidgetGpuAdapterIdentity result;
-    D3DKMT_OPENADAPTERFROMLUID open{};
-    open.AdapterLuid = luid;
-    if (D3DKMTOpenAdapterFromLuid(&open) < 0) return result;
-    struct CloseAdapter
-    {
-        D3DKMT_HANDLE handle;
-        ~CloseAdapter() { D3DKMT_CLOSEADAPTER close{handle}; D3DKMTCloseAdapter(&close); }
-    } close{open.hAdapter};
-    const auto query = [&](KMTQUERYADAPTERINFOTYPE type, auto& data) {
-        D3DKMT_QUERYADAPTERINFO info{};
-        info.hAdapter = open.hAdapter; info.Type = type;
-        info.pPrivateDriverData = &data; info.PrivateDriverDataSize = static_cast<UINT>(sizeof(data));
-        return D3DKMTQueryAdapterInfo(&info) >= 0;
-    };
+    const AdapterQuery adapter(luid);
     D3DKMT_ADAPTERTYPE type{};
-    if (query(KMTQAITYPE_ADAPTERTYPE, type))
+    if (adapter.Query(KMTQAITYPE_ADAPTERTYPE, type))
     {
         result.typeKnown = true;
         result.renderSupported = type.RenderSupported != 0;
@@ -77,17 +110,17 @@ WidgetGpuAdapterIdentity QueryIdentity(LUID luid)
     D3DKMT_PHYSICAL_ADAPTER_COUNT count{};
     // A linked-adapter group may overlap a standalone physical device without
     // being its alias. Unknown or multi-GPU mappings remain separate records.
-    if (!query(KMTQAITYPE_PHYSICALADAPTERCOUNT, count) || count.Count != 1) return result;
+    if (!adapter.Query(KMTQAITYPE_PHYSICALADAPTERCOUNT, count) || count.Count != 1) return result;
     std::vector<wchar_t> key(512);
     UINT characters = static_cast<UINT>(key.size());
     D3DKMT_QUERY_PHYSICAL_ADAPTER_PNP_KEY pnp{};
     pnp.PnPKeyType = D3DKMT_PNP_KEY_HARDWARE;
     pnp.pDest = key.data(); pnp.pCchDest = &characters;
-    bool read = query(KMTQAITYPE_PHYSICALADAPTERPNPKEY, pnp);
+    bool read = adapter.Query(KMTQAITYPE_PHYSICALADAPTERPNPKEY, pnp);
     if (!read && characters > key.size() && characters <= 32768)
     {
         key.resize(characters); pnp.pDest = key.data();
-        read = query(KMTQAITYPE_PHYSICALADAPTERPNPKEY, pnp);
+        read = adapter.Query(KMTQAITYPE_PHYSICALADAPTERPNPKEY, pnp);
     }
     if (!read || characters < 2 || characters > key.size() || key[characters - 1] != L'\0') return result;
     const auto end = std::find(key.begin(), key.begin() + characters, L'\0');
@@ -119,7 +152,7 @@ struct WidgetGpuSampler::Impl
     HQUERY query = nullptr;
     std::array<Counter, 5> counters;
     bool primed = false;
-    Clock::time_point nextCounterAttempt{}, previousSample{};
+    Clock::time_point nextCounterAttempt{}, previousSample{}, nextTemperatureSample{};
     std::uint64_t wall = 0, awake = 0;
     std::uint64_t profileGeneration = 0;
     WidgetGpuSamplingStatistics statistics;
@@ -205,7 +238,7 @@ struct WidgetGpuSampler::Impl
         }
         if (!any) CloseQuery();
     }
-    WidgetGpuDataSnapshot Sample(bool resetBaseline, bool captureRaw)
+    WidgetGpuDataSnapshot Sample(bool resetBaseline, bool captureRaw, bool readTemperature)
     {
         const auto start = Clock::now();
         ++statistics.samples;
@@ -220,7 +253,13 @@ struct WidgetGpuSampler::Impl
         wall = haveAwake ? wallNow : 0; awake = awakeNow / 10000;
         const bool topologyChanged = RefreshTopology();
         if (resetBaseline || resumed || topologyChanged)
-        { CloseQuery(); nextCounterAttempt = {}; }
+        { CloseQuery(); nextCounterAttempt = {}; nextTemperatureSample = {}; }
+        if (readTemperature && start >= nextTemperatureSample)
+        {
+            for (auto& adapter : topology)
+                adapter.temperatureCelsius = QueryTemperature(adapter.luid);
+            nextTemperatureSample = start + std::chrono::seconds(3);
+        }
         result.adapters = topology;
         LONGLONG collectedAt = 0;
         PDH_STATUS collected = PDH_NO_DATA;
@@ -355,10 +394,10 @@ struct WidgetGpuSampler::Impl
 };
 WidgetGpuSampler::WidgetGpuSampler() = default;
 WidgetGpuSampler::~WidgetGpuSampler() = default;
-WidgetGpuDataSnapshot WidgetGpuSampler::Sample(bool resetBaseline, bool captureRaw)
+WidgetGpuDataSnapshot WidgetGpuSampler::Sample(bool resetBaseline, bool captureRaw, bool readTemperature)
 {
     if (!impl_) impl_ = std::make_unique<Impl>();
-    return impl_->Sample(resetBaseline, captureRaw);
+    return impl_->Sample(resetBaseline, captureRaw, readTemperature);
 }
 void WidgetGpuSampler::Reset() { impl_.reset(); }
 bool WidgetGpuSampler::Active() const noexcept { return impl_ && impl_->query != nullptr; }

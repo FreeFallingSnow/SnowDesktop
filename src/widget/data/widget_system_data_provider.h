@@ -1,5 +1,6 @@
 #pragma once
 #include "system/controls/system_controls.h"
+#include "system/controls/system_battery_details.h"
 
 #include "widget_data_semantic_debounce.h"
 #include "widget_network_traffic.h"
@@ -108,6 +109,7 @@ struct WidgetPowerDataSnapshot
     std::int64_t timestampMs = 0;
     std::uint64_t revision = 0;
     std::string error;
+    system_control::SystemBatteryDetails battery;
 };
 
 // Native hover metadata; the component network-status payload is unchanged.
@@ -165,6 +167,9 @@ struct WidgetNetworkTrafficDataSnapshot
     std::int64_t timestampMs = 0;
     std::uint64_t revision = 0;
     std::string error;
+    std::uint64_t observedReceivedBytes = 0;
+    std::uint64_t observedSentBytes = 0;
+    std::vector<WidgetNetworkInterfaceTraffic> interfaces;
 };
 
 struct WidgetStorageVolumeDataSnapshot
@@ -189,6 +194,16 @@ struct WidgetStorageVolumesDataSnapshot
     std::string error;
 };
 
+struct WidgetPhysicalDiskDataSnapshot
+{
+    std::string id;
+    std::string name;
+    std::optional<std::uint64_t> readBytesPerSecond;
+    std::optional<std::uint64_t> writeBytesPerSecond;
+    std::optional<double> busyPercent;
+    std::optional<double> temperatureCelsius;
+};
+
 struct WidgetStorageIoDataSnapshot
 {
     bool available = false;
@@ -199,6 +214,7 @@ struct WidgetStorageIoDataSnapshot
     std::int64_t timestampMs = 0;
     std::uint64_t revision = 0;
     std::string error;
+    std::vector<WidgetPhysicalDiskDataSnapshot> disks;
 };
 
 struct WidgetDisplayRectDataSnapshot
@@ -536,5 +552,9 @@ private:
     void* storageReadCounter_ = nullptr;
     void* storageWriteCounter_ = nullptr;
     void* storageBusyCounter_ = nullptr;
+    void* storagePerDiskReadCounter_ = nullptr;
+    void* storagePerDiskWriteCounter_ = nullptr;
+    Clock::time_point nextStorageTemperatureSample_{};
+    std::unordered_map<std::wstring, std::optional<double>> storageTemperatures_;
 };
 }
