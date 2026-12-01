@@ -824,7 +824,12 @@ void DesktopApp::RefreshShellItemsAsync()
         }
         for (const auto& [path, folder] : snapshot->folders)
             ApplyPendingFolderPreviewPlacements(folder);
+        const bool traceRefresh = snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Shell);
         const ULONGLONG started = GetTickCount64();
+        const auto refreshRevision = shellRefreshRevision_.Current();
+        const HWND renderBefore = hwnd_;
+        const HWND parentBefore = traceRefresh && renderBefore ? GetParent(renderBefore) : nullptr;
+        const HWND viewBefore = desktopWindows_.defView;
         const size_t count = snapshot->desktopItems.size();
         const size_t metadataHits = snapshot->metadata.hits;
         const size_t metadataQueries = snapshot->metadata.queries;
@@ -874,15 +879,24 @@ void DesktopApp::RefreshShellItemsAsync()
         }
         InvalidateFloatingPopupWindow(false);
         InvalidateQuickNavigationWindow();
-        wchar_t timing[512]{};
-        swprintf_s(timing, L"Shell refresh async: items=%zu readMs=%llu applyMs=%llu contentOnly=%d "
-            L"desktopMs=%llu foldersMs=%llu metadataHits=%zu metadataQueries=%zu "
-            L"modelMs=%llu layoutMs=%llu saveMs=%llu rebuildMs=%llu notifyMs=%llu",
-            count, snapshot->readMs, GetTickCount64() - started, contentOnly ? 1 : 0,
-            snapshot->desktopReadMs, snapshot->folderReadMs,
-            metadataHits, metadataQueries, snapshot->modelMs, snapshot->layoutMs,
-            snapshot->saveMs, snapshot->rebuildMs, snapshot->notifyMs);
-        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Shell, timing);
+        if (traceRefresh)
+        {
+            wchar_t timing[768]{};
+            swprintf_s(timing, L"Shell refresh async: items=%zu readMs=%llu applyMs=%llu contentOnly=%d "
+                L"desktopMs=%llu foldersMs=%llu metadataHits=%zu metadataQueries=%zu "
+                L"modelMs=%llu layoutMs=%llu saveMs=%llu rebuildMs=%llu notifyMs=%llu "
+                L"revision=%llu applyTick=%llu renderBefore=%p parentBefore=%p defViewBefore=%p "
+                L"render=%p parent=%p defView=%p customVisible=%d graphicsRecovery=%d",
+                count, snapshot->readMs, GetTickCount64() - started, contentOnly ? 1 : 0,
+                snapshot->desktopReadMs, snapshot->folderReadMs,
+                metadataHits, metadataQueries, snapshot->modelMs, snapshot->layoutMs,
+                snapshot->saveMs, snapshot->rebuildMs, snapshot->notifyMs,
+                static_cast<unsigned long long>(refreshRevision), started,
+                renderBefore, parentBefore, viewBefore, hwnd_, hwnd_ ? GetParent(hwnd_) : nullptr,
+                desktopWindows_.defView, customDesktopVisible_ ? 1 : 0,
+                graphicsDeviceRecovery_.Pending() ? 1 : 0);
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Shell, timing);
+        }
         return;
     }
 

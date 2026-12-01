@@ -211,12 +211,10 @@ void DesktopApp::CheckRecycleBinStatus()
             static_cast<DWORD>(GetTickCount64() - started));
         const int64_t previous =
             pollState->hasItems.exchange(hasItems ? 1 : 0);
-        if (previous >= 0 && previous != (hasItems ? 1 : 0))
-        {
-            ++pollState->iconRevision;
-            if (IsWindow(target))
-                PostMessageW(target, kShellChangeMessage, 0, kRecycleBinIconStateChanged);
-        }
+        if (previous >= 0 &&
+            previous != (hasItems ? 1 : 0) &&
+            IsWindow(target))
+            PostMessageW(target, kShellChangeMessage, 0, 0);
         pollState->queryInFlight = false;
     }).detach();
 }
@@ -1407,8 +1405,6 @@ bool DesktopApp::OnIconLoaded(WPARAM /*wParam*/, LPARAM lParam)
         !result->isDesktopItem &&
         result->widgetId == kDockFolderPopupWidgetId;
     if (result->serial != iconLoadSerial_ ||
-        (result->recycleBinStateRevision &&
-            result->recycleBinStateRevision != recycleBinPollState_->iconRevision.load()) ||
         snowdesktop::popup_icon_load_rules::ShouldRejectResult(
             dockFolderPopupResult,
             result->popupGeneration,

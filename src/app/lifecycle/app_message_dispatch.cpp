@@ -21,9 +21,7 @@
 #include "layout/layout_scroll_save_rules.h"
 #include "layout/page_navigation_rules.h"
 #include "desktop/desktop_hover_rules.h"
-#include "app/shell/icon_load_task.h"
 #include "app/shell/shell_change_notification.h"
-#include "app/features/recycle_bin_poll_state.h"
 #include "desktop/desktop_keyboard_rules.h"
 #include "desktop/desktop_source.h"
 #include "drag_drop/drag_input_rules.h"
@@ -1474,45 +1472,9 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case kShellChangeMessage:
     {
-        if (!wp && lp == kRecycleBinIconStateChanged)
-        {
-            const auto revision = recycleBinPollState_->iconRevision.load();
-            if (!revision || exitRequested_) return 0;
-            const auto item = std::find_if(items_.begin(), items_.end(), [](const DesktopItem& candidate) {
-                return _wcsicmp(candidate.desktopIconClsid.c_str(), kDesktopIconClsidRecycleBin) == 0;
-            });
-            if (item == items_.end()) return 0;
-
-            IconLoadTask task;
-            task.serial = iconLoadSerial_;
-            task.recycleBinStateRevision = revision;
-            task.layoutKey = item->layoutKey;
-            task.parsingName = item->parsingName;
-            task.absolutePidl.reset(ILCloneFull(item->absolutePidl.get()));
-            task.phase = IconLoadPhase::Phase2;
-            task.requestedSize = GetMaximumShellIconBitmapSize();
-            task.requestKey = std::to_wstring(task.serial) + L"\nD\n\n" +
-                ToUpperInvariant(task.layoutKey) + L"\nrecycle-bin\n" +
-                std::to_wstring(task.requestedSize) + L"\n" + std::to_wstring(revision);
-            EnqueueIconLoad(std::move(task));
-            if (snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Shell))
-            {
-                wchar_t line[192]{};
-                swprintf_s(line, L"RecycleBinIconRefresh revision=%llu hasItems=%lld render=%p parent=%p",
-                    static_cast<unsigned long long>(revision),
-                    static_cast<long long>(recycleBinPollState_->hasItems.load()), hwnd_, GetParent(hwnd_));
-                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Shell, line, DiagnosticLogLevel::Debug);
-            }
-            return 0;
-        }
         // Match our own rename by both paths; unrelated notifications must
         // still reach the normal debounce/reload path.
-        const auto change = ReadShellChangeNotification(wp, lp, recycleBinPidl_.get());
-        if (change && change->recycleBinOnly)
-        {
-            CheckRecycleBinStatus();
-            return 0;
-        }
+        const auto change = ReadShellChangeNotification(wp, lp);
         if (change)
         {
             const bool descendants = (change->event & (SHCNE_RENAMEFOLDER | SHCNE_RMDIR)) != 0;

@@ -1001,6 +1001,41 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
     if (compositionPaintInProgress_)
         return;
 
+    DesktopWindows current{};
+    const HWND previousRender = hwnd_;
+    const HWND previousParent = previousRender ? GetParent(previousRender) : nullptr;
+    if (customDesktopVisible_)
+    {
+        current = FindDesktopWindows();
+        // A missing DefView leaves Progman as a discovery fallback. Keep a
+        // working attachment while the same Explorer process rebuilds its view.
+        if (!explorerDesktopRecreatePending_ && !current.defView && current.host &&
+            current.host != previousParent && previousParent &&
+            previousParent == desktopWindows_.host && IsWindowVisible(previousParent) &&
+            IsWindow(inputHwnd_))
+        {
+            DWORD parentPid = 0;
+            DWORD fallbackPid = 0;
+            GetWindowThreadProcessId(previousParent, &parentPid);
+            GetWindowThreadProcessId(current.host, &fallbackPid);
+            if (parentPid && parentPid == desktopHostExplorerProcessId_ && parentPid == fallbackPid)
+            {
+                static ULONGLONG nextLogTick = 0;
+                const ULONGLONG now = GetTickCount64();
+                if (now >= nextLogTick && snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Rendering))
+                {
+                    nextLogTick = now + 30000;
+                    wchar_t message[256]{};
+                    swprintf_s(message, L"DesktopHostRecovery tick=%llu result=waiting-for-view "
+                        L"render=%p parent=%p fallback=%p explorerPid=%lu",
+                        now, previousRender, previousParent, current.host, parentPid);
+                    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Rendering, message, DiagnosticLogLevel::Debug);
+                }
+                return;
+            }
+        }
+    }
+
     EndDesktopPassthrough();
 
     // These resources belong to the Explorer shell rather than to the custom
@@ -1024,7 +1059,6 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
 
     // Reuse the new Explorer's own desktop host. Creating a wallpaper WorkerW
     // here would also disturb other desktop clients after a real Shell restart.
-    DesktopWindows current = FindDesktopWindows();
     if (!current.host || !IsWindow(current.host))
         return;
 
@@ -1056,6 +1090,18 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
     explorerDesktopRecreatePending_ = false;
     GetWindowThreadProcessId(desktopWindows_.host,
         &desktopHostExplorerProcessId_);
+
+    if (snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Rendering))
+    {
+        const HWND parent = GetParent(hwnd_);
+        wchar_t message[320]{};
+        swprintf_s(message, L"DesktopHostRecovery tick=%llu result=%ls previousRender=%p "
+            L"previousParent=%p render=%p parent=%p host=%p defView=%p explorerPid=%lu",
+            GetTickCount64(), parent == current.host ? L"attached" : L"parent-mismatch",
+            previousRender, previousParent, hwnd_, parent,
+            current.host, current.defView, desktopHostExplorerProcessId_);
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Rendering, message, DiagnosticLogLevel::Debug);
+    }
 
     HideExplorerIcons();
 
