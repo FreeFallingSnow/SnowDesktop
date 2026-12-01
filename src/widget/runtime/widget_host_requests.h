@@ -67,6 +67,9 @@ struct LuaWidgetPanelRequest
     bool modal = false;
     bool desktopGesture = false;
     bool panelGesture = false;
+    bool statusBarPanel = false;
+    HMONITOR statusBarMonitor = nullptr;
+    UINT statusBarDpi = 0;
 };
 
 struct LogicalSlotPickerRequest

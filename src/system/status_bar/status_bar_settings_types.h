@@ -1,13 +1,27 @@
 #pragma once
 #include "dock/dock_layout_settings.h"
+#include "status_bar_monitor_visibility.h"
 #include "theme/bar_monitor_themes.h"
 #include "theme/surface_theme_types.h"
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace snowdesktop
 {
+inline constexpr std::string_view kStatusBarMetricWidgetPrefix = "bar-widget:";
+inline constexpr std::size_t kMaxStatusBarMetricOrderEntries = 512;
+
+constexpr bool IsStatusBarMetricWidgetKey(std::string_view key) noexcept
+{
+    if (!key.starts_with(kStatusBarMetricWidgetPrefix) || key.size() <= kStatusBarMetricWidgetPrefix.size() ||
+        key.size() > 4096) return false;
+    for (const unsigned char ch : key.substr(kStatusBarMetricWidgetPrefix.size()))
+        if (ch < 0x20 || ch == 0x7f) return false;
+    return true;
+}
+
 struct StatusBarAppearanceRule
 {
     bool enabled = false;
@@ -20,6 +34,10 @@ struct StatusBarAppearanceRule
     friend bool operator==(const StatusBarAppearanceRule&, const StatusBarAppearanceRule&) = default;
 };
 
+enum class StatusBarReadoutMode { Adaptive = 0, SingleLine = 1, Alternating = 2 };
+inline constexpr const char* kStatusBarReadoutModeLabels[]{
+    "statusBar.readoutAdaptive", "statusBar.readoutSingleLine", "statusBar.readoutAlternating"};
+
 struct StatusBarMonitorOverride
 {
     bool operator==(const StatusBarMonitorOverride&) const = default;
@@ -27,6 +45,9 @@ struct StatusBarMonitorOverride
     std::optional<float> scale;
     std::optional<bool> showOnlyWhenSummoned;
     std::optional<int> edgeRevealGesture;
+    std::optional<bool> controlCenterSingleIcon;
+    std::optional<StatusBarReadoutMode> cpuReadoutMode, memoryReadoutMode, gpuReadoutMode;
+    std::optional<StatusBarReadoutMode> trafficReadoutMode, processorPowerReadoutMode, diskIoReadoutMode;
 
     template <typename Self, typename Visitor>
     static void Visit(Self& value, Visitor&& visit)
@@ -35,6 +56,13 @@ struct StatusBarMonitorOverride
         visit("scale", value.scale);
         visit("showOnlyWhenSummoned", value.showOnlyWhenSummoned);
         visit("edgeRevealGesture", value.edgeRevealGesture);
+        visit("controlCenterSingleIcon", value.controlCenterSingleIcon);
+        visit("cpuReadoutMode", value.cpuReadoutMode);
+        visit("memoryReadoutMode", value.memoryReadoutMode);
+        visit("gpuReadoutMode", value.gpuReadoutMode);
+        visit("trafficReadoutMode", value.trafficReadoutMode);
+        visit("processorPowerReadoutMode", value.processorPowerReadoutMode);
+        visit("diskIoReadoutMode", value.diskIoReadoutMode);
     }
 };
 
@@ -44,6 +72,13 @@ struct StatusBarMonitorLayout
     float scale = 1.f;
     bool showOnlyWhenSummoned = false;
     int edgeRevealGesture = 1;
+    bool controlCenterSingleIcon = false;
+    StatusBarReadoutMode cpuReadoutMode = StatusBarReadoutMode::Adaptive;
+    StatusBarReadoutMode memoryReadoutMode = StatusBarReadoutMode::Adaptive;
+    StatusBarReadoutMode gpuReadoutMode = StatusBarReadoutMode::Adaptive;
+    StatusBarReadoutMode trafficReadoutMode = StatusBarReadoutMode::Adaptive;
+    StatusBarReadoutMode processorPowerReadoutMode = StatusBarReadoutMode::Adaptive;
+    StatusBarReadoutMode diskIoReadoutMode = StatusBarReadoutMode::Adaptive;
     bool operator==(const StatusBarMonitorLayout&) const = default;
 };
 
@@ -57,10 +92,6 @@ struct TrayPanelSettings
     std::vector<std::string> items;
     friend bool operator==(const TrayPanelSettings&, const TrayPanelSettings&) = default;
 };
-
-enum class StatusBarReadoutMode { Adaptive = 0, SingleLine = 1, Alternating = 2 };
-inline constexpr const char* kStatusBarReadoutModeLabels[]{
-    "statusBar.readoutAdaptive", "statusBar.readoutSingleLine", "statusBar.readoutAlternating"};
 
 struct StatusBarSettings
 {
@@ -115,6 +146,7 @@ struct StatusBarSettings
     std::vector<std::string> leftOrder = {"menu", "quickSearch", "taskView"};
     std::vector<std::string> rightOrder = {"tray", "cpu", "memory", "gpu", "traffic", "network", "volume", "battery", "controlCenter"};
     std::vector<std::string> metricOrder = {"cpu", "gpu", "memory", "processorPower", "traffic", "diskIo"};
+    StatusBarItemMonitorVisibility itemMonitorVisibility;
     friend bool operator==(const StatusBarSettings&, const StatusBarSettings&) = default;
 
     bool ShowsCpuDetails() const { return cpu || processorPower; }
@@ -122,12 +154,21 @@ struct StatusBarSettings
 
     StatusBarMonitorLayout MonitorLayout(BarMonitorRole role) const
     {
-        const StatusBarMonitorLayout base{position, scale, showOnlyWhenSummoned, edgeRevealGesture};
+        const StatusBarMonitorLayout base{position, scale, showOnlyWhenSummoned, edgeRevealGesture,
+            controlCenterSingleIcon, cpuReadoutMode, memoryReadoutMode, gpuReadoutMode,
+            trafficReadoutMode, processorPowerReadoutMode, diskIoReadoutMode};
         if (role == BarMonitorRole::First) return base;
         const auto& value = role == BarMonitorRole::Last ? lastMonitorOverride : otherMonitorOverride;
         return {value.position.value_or(position), value.scale.value_or(scale),
             value.showOnlyWhenSummoned.value_or(showOnlyWhenSummoned),
-            value.edgeRevealGesture.value_or(edgeRevealGesture)};
+            value.edgeRevealGesture.value_or(edgeRevealGesture),
+            value.controlCenterSingleIcon.value_or(controlCenterSingleIcon),
+            value.cpuReadoutMode.value_or(cpuReadoutMode),
+            value.memoryReadoutMode.value_or(memoryReadoutMode),
+            value.gpuReadoutMode.value_or(gpuReadoutMode),
+            value.trafficReadoutMode.value_or(trafficReadoutMode),
+            value.processorPowerReadoutMode.value_or(processorPowerReadoutMode),
+            value.diskIoReadoutMode.value_or(diskIoReadoutMode)};
     }
 };
 

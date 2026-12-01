@@ -260,6 +260,8 @@ struct StatusBar::Impl
         const std::uint64_t identity;
         HWND hwnd = nullptr;
         HMONITOR monitor = nullptr;
+        int monitorRoles = 0;
+        bool firstAvailableMonitor = false;
         StatusBarAppBar appbar;
         StatusBarMonitorLayout monitorLayout;
         DesktopBackdropCompositor backdrop;
@@ -328,6 +330,7 @@ struct StatusBar::Impl
             bool dragging = false;
         };
         std::optional<MetricPress> metricPress;
+        bool widgetPress = false;
         std::string pressedTray;
         std::optional<tray::Identity> middleTrayPress, lastMiddleTray;
         touch_input::Contact trayTouch;
@@ -342,6 +345,7 @@ struct StatusBar::Impl
         HWND trayHoverCapture = nullptr;
         ULONGLONG trayHoverDeadline = 0;
         std::optional<RECT> dropIndicator;
+        std::optional<RECT> widgetDropIndicator;
         StatusBarContentLayout contentLayout;
         RECT dockContentScreenBounds{};
         std::string scrollDragKey;
@@ -407,6 +411,24 @@ struct StatusBar::Impl
                 if (!frame.previewKey.empty()) owner.PreviewDrop(frame.previewKey, frame.previewPoint);
             }
             return true;
+        }
+        int ScrollTrayWheel(int delta, LONG step, POINT screen)
+        {
+            auto& trayScroll = contentLayout.tray;
+            const int total = trayScroll.wheelRemainder + delta;
+            const LONG before = trayScroll.offset;
+            const LONG maximum = trayScroll.Maximum();
+            const LONG requested = -static_cast<LONG>(total / WHEEL_DELTA) * step;
+            const LONG position = std::clamp(before + requested, 0L, maximum);
+            const LONG applied = position - before;
+            const bool reachedEdge = (total > 0 && position == 0) || (total < 0 && position == maximum);
+            trayScroll.wheelRemainder = reachedEdge ? 0 : total % WHEEL_DELTA;
+            if (!ScrollTray(applied, screen))
+            {
+                const auto key = trayDragging ? pressedTray : owner.previewDragKey;
+                if (!key.empty()) owner.PreviewDrop(key, screen);
+            }
+            return reachedEdge ? total + MulDiv(applied, WHEEL_DELTA, step) : 0;
         }
         void TickTrayScroll()
         {
@@ -497,6 +519,7 @@ struct StatusBar::Impl
         ~Window()
         {
             closing = true;
+            CancelWidgetPress(WM_CANCELMODE);
             CancelMetricPress();
             StopTrayScroll();
             CancelTrayMenu();
@@ -617,7 +640,9 @@ struct StatusBar::Impl
             activation.Cancel();
             CancelTrayMenu();
             CancelMetricPress();
+            CancelWidgetPress(WM_CANCELMODE);
             EndDragFeedback(); dropIndicator.reset();
+            widgetDropIndicator.reset();
             pressedTray.clear(); trayDragging = false;
             middleTrayPress.reset(); lastMiddleTray.reset();
             if (GetCapture() == hwnd) ReleaseCapture();
@@ -1204,7 +1229,21 @@ struct StatusBar::Impl
             snapshot.foregroundAppName = owner.displayedApp.name;
             const auto preview = metricPress && metricPress->previewOrder ?
                 std::span<const std::string>(*metricPress->previewOrder) : std::span<const std::string>{};
-            items = BuildStatusBarItems(owner.settings, snapshot, preview);
+            items = BuildStatusBarItems(owner.settings, snapshot, preview, &monitorLayout);
+            const bool draggingWidgets = owner.widgetDragging && owner.widgetDragging();
+            if (!draggingWidgets && !owner.metricOrderDragging)
+                std::erase_if(items, [&](const auto& item) {
+                    return !StatusBarItemMonitorVisible(owner.settings.itemMonitorVisibility, item.key,
+                        monitorRoles, owner.availableMonitorRoles, firstAvailableMonitor);
+                });
+            if (owner.widgetItems)
+            {
+                RECT client{};
+                GetClientRect(hwnd, &client);
+                const auto order = preview.empty() ? std::span<const std::string>(owner.settings.metricOrder) : preview;
+                AppendStatusBarWidgetItems(items, owner.widgetItems(monitor, mergedDockHeight > 0, dpi,
+                    client.bottom - client.top), mergedDockHeight > 0, draggingWidgets, order);
+            }
         }
 
         bool ReplayTrayScrollPaint(bool prepareHidden, bool trayOnly, TrayScrollFrame* frame, TrayScrollPaintScope& scope)
@@ -1225,7 +1264,7 @@ struct StatusBar::Impl
         StatusBarInteractionVisualState InteractionVisual() const
         {
             return StatusBarInteractionVisual(interaction, keyboardFocusVisible,
-                desktopKeyboardFocus || GetFocus() == hwnd, dropIndicator);
+                desktopKeyboardFocus || GetFocus() == hwnd, widgetDropIndicator ? widgetDropIndicator : dropIndicator);
         }
         bool ReusableInteractionFrame(const RECT& client, const StatusBarPalette& palette) const
         {
@@ -1780,10 +1819,49 @@ struct StatusBar::Impl
             if (InputAvailable() && onActivated)
                 onActivated(StatusBarAction::Dismiss, hwnd, placedBounds);
         }
+        bool RouteWidgetPointer(UINT message, WPARAM keys, POINT point, std::optional<std::size_t> index)
+        {
+            const auto callback = owner.widgetPointer;
+            if (!callback) return false;
+            std::wstring id;
+            RECT anchor{};
+            if (index && *index < items.size())
+            {
+                const auto& item = items[*index];
+                if (item.widget)
+                {
+                    id = item.widget->id;
+                    anchor = IsRectEmpty(&item.contentBounds) ? item.bounds : item.contentBounds;
+                    MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT*>(&anchor), 2);
+                }
+            }
+            if (id.empty() && (message == WM_LBUTTONDOWN || message == WM_RBUTTONUP || message == WM_KEYDOWN))
+                return false;
+            ClientToScreen(hwnd, &point);
+            return callback(hwnd, message, keys, point, id, anchor);
+        }
+        bool CancelWidgetPress(UINT message)
+        {
+            if (!std::exchange(widgetPress, false)) return false;
+            interaction.CancelPointer();
+            POINT point{};
+            GetCursorPos(&point);
+            ScreenToClient(hwnd, &point);
+            return RouteWidgetPointer(message, 0, point, {});
+        }
         void ActivateItem(std::optional<std::size_t> index, bool context = false)
         {
+            if (!InputAvailable()) return;
+            if (index && *index < items.size() && items[*index].widget)
+            {
+                const auto bounds = items[*index].bounds;
+                if (!IsRectEmpty(&bounds))
+                    RouteWidgetPointer(context ? WM_RBUTTONUP : WM_KEYDOWN, context ? 0 : VK_RETURN,
+                        {(bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2}, index);
+                return;
+            }
             const auto invocation = ResolveStatusBarInvocation(items, index, context);
-            if (!InputAvailable() || !invocation || !owner.activate) return;
+            if (!invocation || !owner.activate) return;
             RECT anchor = invocation->bounds;
             if (mergedDockHeight && !invocation->isTray)
             { anchor.top = 0; anchor.bottom = static_cast<LONG>(height); }
@@ -1816,6 +1894,12 @@ struct StatusBar::Impl
                 {
                     const auto& item = items[*focused];
                     if (item.icon) contentLayout.tray.Reveal(item.contentBounds);
+                    else if (item.widget && IsTrailingWidgetPosition(item.widget->position))
+                    {
+                        auto& scroll = IsDockWidgetPosition(item.widget->position)
+                            ? contentLayout.dockRight : contentLayout.statusRight;
+                        leftMoved = scroll.Reveal(item.contentBounds);
+                    }
                     else leftMoved = contentLayout.left.Reveal(item.contentBounds);
                 }
                 const bool sameTray = focused && *focused < items.size() && items[*focused].icon &&
@@ -1844,7 +1928,13 @@ struct StatusBar::Impl
         {
             if (!metricPress) return;
             KillTimer(hwnd, kMetricDragTimer);
+            const bool dragging = metricPress->dragging;
             metricPress.reset();
+            if (dragging)
+            {
+                owner.SetMetricOrderDragging(false, this);
+                paintDirty = true;
+            }
         }
         bool StartMetricDrag(POINT point)
         {
@@ -1853,23 +1943,32 @@ struct StatusBar::Impl
             const LONG threshold = MulDiv(8, static_cast<int>(dpi), 96);
             if (std::abs(point.x - press.start.x) < threshold && std::abs(point.y - press.start.y) < threshold) return false;
             press.dragging = true;
-            for (const auto& item : items)
-                if (IsStatusBarMetric(item.action) && !IsRectEmpty(&item.bounds))
-                    press.slots.push_back({item.key, item.bounds.left + (item.bounds.right - item.bounds.left) / 2});
             ClearHover();
             interaction.CancelPointer();
             keyboardFocusVisible = false;
+            // Arrange the revealed row once before saving its drag anchors.
+            // Keep each anchor in content space so it remains valid while scrolling.
+            owner.SetMetricOrderDragging(true, this);
+            paintDirty = true;
+            Paint();
+            if (!metricPress) return false;
+            for (const auto& item : items)
+                if (IsStatusBarMetricOrderItem(item) && !IsRectEmpty(&item.contentBounds))
+                    metricPress->slots.push_back({item.key,
+                        item.contentBounds.left + (item.contentBounds.right - item.contentBounds.left) / 2 +
+                            contentLayout.left.offset});
             return true;
         }
         void MoveMetricPress(POINT point, bool showCursor)
         {
-            auto& press = *metricPress;
-            const bool starting = !press.dragging;
+            const bool starting = !metricPress->dragging;
             if (!StartMetricDrag(point)) return;
+            auto& press = *metricPress;
             if (showCursor) SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
-            if (!starting && press.lastPreviewX == point.x) return;
-            press.lastPreviewX = point.x;
-            auto preview = PreviewStatusBarMetricOrder(owner.settings.metricOrder, press.slots, press.key, point.x);
+            const LONG contentX = point.x + contentLayout.left.offset;
+            if (!starting && press.lastPreviewX == contentX) return;
+            press.lastPreviewX = contentX;
+            auto preview = PreviewStatusBarMetricOrder(owner.settings.metricOrder, press.slots, press.key, contentX);
             if (preview != press.previewOrder)
             {
                 press.previewOrder = std::move(preview);
@@ -1880,10 +1979,12 @@ struct StatusBar::Impl
         void FinishMetricPress(POINT point)
         {
             const bool dragging = StartMetricDrag(point);
+            if (!metricPress) return;
             const auto press = std::move(*metricPress);
+            const LONG contentX = point.x + contentLayout.left.offset;
             CancelMetricPress();
             auto order = dragging ? PreviewStatusBarMetricOrder(owner.settings.metricOrder,
-                press.slots, press.key, point.x) : std::nullopt;
+                press.slots, press.key, contentX) : std::nullopt;
             const bool clicked = !dragging && interaction.Release(items, point, false).accepted;
             UpdateInteraction([&] {
                 keyboardFocusVisible = false;
@@ -2275,6 +2376,17 @@ struct StatusBar::Impl
                     return 0;
                 }
                 const UINT trayMessage = message == WM_LBUTTONDBLCLK && !doubleClick ? WM_LBUTTONDOWN : message;
+                if (message != WM_RBUTTONDOWN)
+                    if (const auto hit = HitTestStatusBarItems(self->items, point); hit && self->items[*hit].widget)
+                    {
+                        self->widgetPress = true;
+                        if (self->RouteWidgetPointer(WM_LBUTTONDOWN, wp, point, hit))
+                        {
+                            if (GetCapture() != window) self->CancelWidgetPress(WM_CANCELMODE);
+                            return 0;
+                        }
+                        self->widgetPress = false;
+                    }
                 if (self->TrayMouse(trayMessage, point)) return 0;
                 if (message != WM_RBUTTONDOWN) self->BeginMetricPress(point);
                 if (self->CancelTrayMenu() && self->owner.dockChanged) self->owner.dockChanged(false);
@@ -2289,11 +2401,19 @@ struct StatusBar::Impl
             {
                 const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 if (!self->interaction.Release(self->items, point, true).accepted) return 0;
+                if (self->RouteWidgetPointer(message, wp, point, HitTestStatusBarItems(self->items, point))) return 0;
                 if (self->TrayMouse(message, point)) return 0;
                 break;
             }
             case WM_LBUTTONUP:
             {
+                if (std::exchange(self->widgetPress, false))
+                {
+                    const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                    self->interaction.CancelPointer();
+                    self->RouteWidgetPointer(message, wp, point, HitTestStatusBarItems(self->items, point));
+                    return 0;
+                }
                 if (self->metricPress)
                 {
                     self->FinishMetricPress({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
@@ -2348,6 +2468,13 @@ struct StatusBar::Impl
             case WM_MOUSEMOVE:
             {
                 const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                if (self->widgetPress)
+                {
+                    if (wp & MK_LBUTTON)
+                        self->RouteWidgetPointer(message, wp, point, HitTestStatusBarItems(self->items, point));
+                    else self->CancelWidgetPress(WM_CANCELMODE);
+                    return 0;
+                }
                 if (self->metricPress)
                 {
                     if (wp & MK_LBUTTON) self->MoveMetricPress(point, true);
@@ -2430,41 +2557,12 @@ struct StatusBar::Impl
             {
                 POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 ScreenToClient(window, &point);
-                auto& left = self->contentLayout.left;
-                if (PtInRect(&left.viewport, point) && left.Maximum() > 0)
-                {
-                    const int delta = GET_WHEEL_DELTA_WPARAM(wp);
-                    if (left.Wheel(message == WM_MOUSEHWHEEL ? -delta : delta,
-                        static_cast<LONG>(std::ceil(56 * self->TrayScale()))))
-                    {
-                        self->ClearHover();
-                        self->interaction.hovered.reset();
-                        self->paintDirty = true;
-                        self->Paint();
-                    }
-                    return 0;
-                }
-                if (PtInRect(&self->contentLayout.tray.viewport, point) && self->contentLayout.tray.Maximum() > 0)
-                {
-                    const auto previous = self->contentLayout.tray.offset;
-                    self->contentLayout.tray.Wheel(message == WM_MOUSEHWHEEL ? -GET_WHEEL_DELTA_WPARAM(wp) : GET_WHEEL_DELTA_WPARAM(wp),
-                        static_cast<LONG>(std::ceil(56 * self->TrayScale())));
-                    const LONG distance = self->contentLayout.tray.offset - previous;
-                    self->contentLayout.tray.offset = previous;
-                    POINT screen = point; ClientToScreen(window, &screen);
-                    if (!self->ScrollTray(distance, screen))
-                    {
-                        const auto dragKey = self->trayDragging ? self->pressedTray : self->owner.previewDragKey;
-                        if (!dragKey.empty()) self->owner.PreviewDrop(dragKey, screen);
-                    }
-                    return 0;
-                }
-                if (message == WM_MOUSEHWHEEL) break;
+                if (message == WM_MOUSEWHEEL)
                 for (const auto& item : self->items)
                     if (item.key == "controlCenter" && item.glyph.empty() && PtInRect(&item.bounds, point))
                     {
                         const float x = (point.x - item.bounds.left) / (self->dpi / 96.f * (self->mergedDockHeight ? 1.f : self->monitorLayout.scale));
-                        if (StatusBarControlPart(x, !item.controlGlyphs[2].empty()) != 1) return 0;
+                        if (StatusBarControlPart(x, !item.controlGlyphs[2].empty()) != 1) continue;
                         const bool canceledMenu = self->CancelTrayMenu();
                         const auto sample = self->owner.data->AudioOutputVolume();
                         if (!sample || !sample->available)
@@ -2489,11 +2587,42 @@ struct StatusBar::Impl
                         if (canceledMenu && self->owner.dockChanged) self->owner.dockChanged(false);
                         return 0;
                     }
+                auto& layout = self->contentLayout;
+                const int delta = message == WM_MOUSEHWHEEL ? -GET_WHEEL_DELTA_WPARAM(wp) : GET_WHEEL_DELTA_WPARAM(wp);
+                const LONG step = static_cast<LONG>(std::ceil(56 * self->TrayScale()));
+                const auto scrollBand = [&](StatusBarHorizontalScroll& band, int amount) {
+                    if (!band.Wheel(amount, step)) return;
+                    self->ClearHover();
+                    self->interaction.hovered.reset();
+                    self->paintDirty = true;
+                    self->Paint();
+                };
+                if (PtInRect(&layout.tray.viewport, point))
+                {
+                    POINT screen = point;
+                    ClientToScreen(window, &screen);
+                    const int remaining = layout.tray.Maximum() > 0
+                        ? self->ScrollTrayWheel(delta, step, screen) : delta;
+                    for (auto* band : {&layout.statusRight, &layout.dockRight})
+                        if ((remaining > 0 && band->offset > 0) ||
+                            (remaining < 0 && band->offset < band->Maximum()))
+                        {
+                            scrollBand(*band, remaining);
+                            return 0;
+                        }
+                    if (layout.tray.Maximum() > 0) return 0;
+                }
+                for (auto* band : {&layout.left, &layout.statusRight, &layout.dockRight})
+                    if (PtInRect(&band->viewport, point) && band->Maximum() > 0)
+                    {
+                        scrollBand(*band, delta);
+                        return 0;
+                    }
                 break;
             }
             case WM_MOUSELEAVE:
             {
-                if (self->metricPress || !self->pressedTray.empty()) return 0;
+                if (self->widgetPress || self->metricPress || !self->pressedTray.empty()) return 0;
                 if (self->PointerOverTrayPopup())
                 {
                     self->trayHoverCovered = true;
@@ -2511,6 +2640,7 @@ struct StatusBar::Impl
             }
             case WM_CANCELMODE:
             case WM_CAPTURECHANGED:
+                if (self->CancelWidgetPress(message)) return 0;
                 self->trayTouch.Reset();
                 self->UpdateInteraction([&] {
                     self->EndDragFeedback();
@@ -2538,6 +2668,11 @@ struct StatusBar::Impl
     std::function<void(const StatusBarSettings&)> trayChanged;
     std::function<bool(std::string_view, POINT)> dropOutside;
     TrayDragFeedback dragFeedback;
+    WidgetItemsProvider widgetItems;
+    std::function<bool()> widgetDragging;
+    WidgetPointerHandler widgetPointer;
+    int availableMonitorRoles = 0;
+    bool metricOrderDragging = false;
     std::string previewDragKey;
     std::function<void(bool)> dockChanged;
     std::function<void()> pointerPressed;
@@ -2632,6 +2767,19 @@ struct StatusBar::Impl
     // SetSystemShowDesktopActive.
     bool systemShowDesktopActive = false;
     UINT taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+    void SetMetricOrderDragging(bool dragging, const Window* source)
+    {
+        if (metricOrderDragging == dragging) return;
+        metricOrderDragging = dragging;
+        if (removingWindows) return;
+        for (const auto& [id, window] : windows)
+        {
+            (void)id;
+            if (!window || window.get() == source || window->closing) continue;
+            window->paintDirty = true;
+            InvalidateRect(window->hwnd, nullptr, FALSE);
+        }
+    }
     void CheckFullscreenWindows(bool updateAppearance = false)
     {
         if (removingWindows) return;
@@ -2813,6 +2961,71 @@ bool StatusBar::DropTrayIcon(std::string_view key, POINT screen) { return impl_-
 bool StatusBar::PreviewTrayDrop(std::string_view key, POINT screen) { return impl_->PreviewDrop(key,screen); }
 bool StatusBar::IsTrayDragCapture(HWND capture) const { return impl_->IsTrayDragCapture(capture); }
 void StatusBar::SetTrayDragFeedback(TrayDragFeedback feedback) { impl_->dragFeedback=std::move(feedback); }
+void StatusBar::SetWidgetCallbacks(WidgetItemsProvider items, std::function<bool()> dragging, WidgetPointerHandler pointer)
+{
+    impl_->widgetItems = std::move(items);
+    impl_->widgetDragging = std::move(dragging);
+    impl_->widgetPointer = std::move(pointer);
+}
+
+void StatusBar::RefreshWidgets()
+{
+    if (impl_->removingWindows) return;
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (!window || window->closing) continue;
+        window->paintDirty = true;
+        window->Paint();
+    }
+}
+
+bool StatusBar::IsMetricOrderDragActive() const { return impl_->metricOrderDragging; }
+
+std::optional<BarWidgetDropTarget> StatusBar::FindWidgetDropTarget(POINT screen,
+    bool allowStatus, bool allowDock, bool allowStatusMixed) const
+{
+    if (impl_->removingWindows || (!allowStatus && !allowDock && !allowStatusMixed)) return {};
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (!window || !window->InputAvailable()) continue;
+        RECT bounds{};
+        if (!GetWindowRect(window->hwnd, &bounds) || !PtInRect(&bounds, screen)) continue;
+        POINT point = screen;
+        ScreenToClient(window->hwnd, &point);
+        auto target = ResolveStatusBarWidgetDropTarget(window->items, point, allowStatusMixed);
+        if (!target) continue;
+        if (target->position == WidgetBarPosition::StatusMixed ? !allowStatusMixed :
+            IsDockWidgetPosition(target->position) ? !allowDock : !allowStatus) continue;
+        MapWindowPoints(window->hwnd, nullptr, reinterpret_cast<POINT*>(&target->marker), 2);
+        return target;
+    }
+    return {};
+}
+
+void StatusBar::SetWidgetDropMarker(RECT screen)
+{
+    if (impl_->removingWindows) return;
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (!window || window->closing) continue;
+        std::optional<RECT> next;
+        RECT bounds{}, marker{};
+        if (!IsRectEmpty(&screen) && window->InputAvailable() && GetWindowRect(window->hwnd, &bounds) &&
+            IntersectRect(&marker, &screen, &bounds))
+        {
+            MapWindowPoints(nullptr, window->hwnd, reinterpret_cast<POINT*>(&marker), 2);
+            next = marker;
+        }
+        if (next.has_value() == window->widgetDropIndicator.has_value() &&
+            (!next || EqualRect(&*next, &*window->widgetDropIndicator))) continue;
+        window->widgetDropIndicator = next;
+        window->PaintInteraction();
+    }
+}
+
 void StatusBar::SetTrayExpanded(HMONITOR monitor, bool expanded)
 {
     if (impl_->removingWindows) return;
@@ -3000,7 +3213,8 @@ std::vector<StatusBarKeyboardTarget> StatusBar::KeyboardTargets(bool horizontal)
         for (std::size_t i = 0; i < window->items.size(); ++i)
         {
             const auto& item = window->items[i];
-            if (item.action == StatusBarAction::None || item.action == StatusBarAction::ShowDesktop)
+            if (item.action == StatusBarAction::None || item.action == StatusBarAction::ShowDesktop ||
+                (item.widget && item.widget->id.empty()))
                 continue;
             RECT bounds = horizontal && focused && !IsRectEmpty(&item.contentBounds) ?
                 item.contentBounds : item.bounds;
@@ -3302,14 +3516,20 @@ bool StatusBar::PostActivation(HWND owner, std::function<void()> callback)
 void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSettings& global,
     const std::vector<StatusBarMonitor>& monitors,
     IDCompositionDesktopDevice* composition, IDWriteFactory* text,
-    const PersonalizationSettings* tooltipAppearance, DrawBackground drawTooltipBackground)
+    const PersonalizationSettings* tooltipAppearance, DrawBackground drawTooltipBackground, std::size_t physicalMonitorCount)
 {
     NormalizeStatusBarSettings(settings);
     auto& self = *impl_;
     const auto& nextTooltip = tooltipAppearance ? *tooltipAppearance : global;
+    const auto monitorCount = physicalMonitorCount ? physicalMonitorCount : monitors.size();
+    int availableRoles = 0;
+    for (const auto& monitor : monitors)
+        availableRoles |= MonitorRoleMask(monitor.role, monitorCount);
+    const bool availableRolesChanged = self.availableMonitorRoles != availableRoles;
     if (settings.enabled && !monitors.empty() && self.tray &&
         self.composition.Get() == composition && self.text.Get() == text &&
         self.globalAppearance == global && self.tooltipAppearance == nextTooltip &&
+        !availableRolesChanged &&
         (settings.pinnedTrayItems != self.settings.pinnedTrayItems || settings.trayOrder != self.settings.trayOrder ||
             settings.trayHorizontalScroll != self.settings.trayHorizontalScroll || settings.trayPanels != self.settings.trayPanels ||
             settings.metricOrder != self.settings.metricOrder) &&
@@ -3320,6 +3540,8 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
             const auto& window = *found->second;
             const auto layout = settings.MonitorLayout(monitor.role);
             return window.positioned && window.monitor == monitor.monitor && window.monitorLayout == layout &&
+                window.monitorRoles == MonitorRoleMask(monitor.role, monitorCount) &&
+                window.firstAvailableMonitor == (&monitor == &monitors.front()) &&
                 window.mergedDockHeight == monitor.mergedDockHeight &&
                 window.reserveSpace == ReserveIndependentStatusBarSpace(monitor.mergedDockHeight != 0,
                     monitor.reserveSpace, layout.showOnlyWhenSummoned);
@@ -3339,6 +3561,7 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         }
     }
     const bool changed = settings != self.settings || global != self.globalAppearance;
+    self.availableMonitorRoles = availableRoles;
     self.settings = std::move(settings);
     self.globalAppearance = global;
     self.tooltipAppearance = nextTooltip;
@@ -3423,6 +3646,12 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         {window->Hide();window->fullscreenState={};window->revealState.Reset();window->dockFullscreenProcess=0;
          window->surface.Reset();window->backgroundSurface.Reset();window->appearanceDirty=window->backgroundDirty=window->paintDirty=true;}
         window->monitor = monitor.monitor;
+        const int roles = MonitorRoleMask(monitor.role, monitorCount);
+        const bool firstAvailable = &monitor == &monitors.front();
+        const bool itemVisibilityChanged = availableRolesChanged || roles != window->monitorRoles ||
+            firstAvailable != window->firstAvailableMonitor;
+        window->monitorRoles = roles;
+        window->firstAvailableMonitor = firstAvailable;
         window->tooltip.Configure(window->hwnd, composition, text, self.tooltipAppearance, self.drawTooltipBackground);
         const auto layout = self.settings.MonitorLayout(monitor.role);
         const bool edgeChanged = layout.position != window->monitorLayout.position;
@@ -3475,12 +3704,12 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         }
         window->UpdateAppearance();
         window->appearanceDirty = window->appearanceDirty || changed || mergedChanged;
-        window->paintDirty = window->paintDirty || changed || mergedChanged;
+        window->paintDirty = window->paintDirty || changed || mergedChanged || itemVisibilityChanged;
         if (mergedChanged && self.dockChanged) self.dockChanged(true);
         // The next Dock layout needs the approved AppBar bounds in this turn.
         // Keep continuous appearance and size changes on the placement queue.
         if (placeBeforeDockLayout || (!self.presentationEnabled && !window->positioned)) window->Place();
-        else window->QueuePlace(changed || mergedChanged);
+        else window->QueuePlace(changed || mergedChanged || itemVisibilityChanged);
     }
 }
 

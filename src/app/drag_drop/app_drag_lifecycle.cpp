@@ -1,5 +1,6 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
+#include "system/status_bar/status_bar.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
 #include "dock/dock_window_rules.h"
 #include "widget/runtime/widget_engine.h"
@@ -960,11 +961,20 @@ bool DesktopApp::CanCancelPointerPressAfterCaptureLoss() const
     return expectedCaptureReleaseDepth_ == 0 &&
         !dragDropController_.IsTransportActive() &&
         !retainedDropCommit &&
-        HasCancelablePointerPressState();
+        (HasCancelablePointerPressState() || !barWidgetPointer_.id.empty());
 }
 
 void DesktopApp::CancelPointerPressWithoutCaptureRelease()
 {
+    const bool cancelBarWidgetDrag = barWidgetPointer_.dragging;
+    barWidgetPointer_ = {};
+    if (cancelBarWidgetDrag)
+    {
+        barWidgetDrop_.reset();
+        HideDragHintWindow();
+        if (statusBar_) statusBar_->SetWidgetDropMarker({});
+        RefreshBarWidgetPresentation();
+    }
     desktopCollectionOpenPressHandled_ = false;
     const bool inlinePreviewMarquee = folderPreview_ && folderPreview_->inlineBounds &&
         marqueeActive_ && marqueeDockFolderPopup_;
@@ -1026,6 +1036,12 @@ void DesktopApp::CancelPointerPressWithoutCaptureRelease()
         }
     }
     widgetAction_ = WidgetAction::None;
+    if (std::exchange(barWidgetDesktopPreview_, false))
+    {
+        barWidgetDrop_.reset();
+        if (statusBar_) statusBar_->SetWidgetDropMarker({});
+        RefreshBarWidgetPresentation();
+    }
     luaStackMemberDrag_.Reset();
     snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
     middleButtonWidgetMove_ = false;

@@ -494,6 +494,9 @@ std::string PreviewRenderResult::ToJson() const
         << ",\"background\":"
         << JsonString(WideToUtf8(backgroundImage.wstring()))
         << ",\"contentOnly\":" << (contentOnly ? "true" : "false");
+    if (surface != "desktop")
+        output << ",\"surface\":" << JsonString(surface)
+               << ",\"barThickness\":" << barThickness;
     if (performance) output << ",\"performance\":" << performance->ToJson();
     output << '}';
     return output.str();
@@ -515,6 +518,23 @@ PreviewRenderResult RenderWidgetPreview(
     result.canvasSize = request.canvasSize;
     result.padding = request.padding;
     result.contentOnly = request.contentOnly;
+    result.surface = request.surface;
+    const bool desktop = request.surface == "desktop";
+    const bool status = request.surface == "status-bar";
+    const bool panel = request.surface == "status-panel";
+    const bool vertical = request.surface == "dock-vertical";
+    const bool dock = vertical || request.surface == "dock-horizontal";
+    if ((!desktop && !status && !panel && !dock) ||
+        ((desktop || panel) && request.barThickness != 0) ||
+        (request.barThickness != 0 && (request.barThickness < 16 || request.barThickness > 192)) ||
+        (!desktop && (request.profile || request.hoverX >= 0 || request.hoverY >= 0)))
+    {
+        result.stage = "request.surface";
+        result.error = "invalid surface, bar thickness, or preview-only options";
+        return result;
+    }
+    if (status || dock)
+        result.barThickness = request.barThickness != 0 ? request.barThickness : (status ? 28 : 40);
 
     if (request.contentOnly && !request.backgroundImage.empty())
     {
@@ -588,11 +608,11 @@ PreviewRenderResult RenderWidgetPreview(
         result.error = FirstValidationError(validation);
         return result;
     }
-    if (request.columns < manifest.minColumns ||
+    if (desktop && (request.columns < manifest.minColumns ||
         request.rows < manifest.minRows ||
         (manifest.maxColumns > 0 &&
             request.columns > manifest.maxColumns) ||
-        (manifest.maxRows > 0 && request.rows > manifest.maxRows))
+        (manifest.maxRows > 0 && request.rows > manifest.maxRows)))
     {
         result.stage = "request.size";
         result.error = "preview size is outside the component manifest bounds";
@@ -612,13 +632,10 @@ PreviewRenderResult RenderWidgetPreview(
         (request.columns - 1) * gap;
     result.componentHeight = request.rows * cellHeight +
         (request.rows - 1) * gap;
-    if (result.componentWidth <= 0 || result.componentHeight <= 0 ||
-        result.componentWidth > 8192 || result.componentHeight > 8192)
-    {
-        result.stage = "request.pixels";
-        result.error = "preview pixel dimensions exceed the renderer limit";
-        return result;
-    }
+    const int thicknessPx = std::max(1, MulDiv(result.barThickness,
+        static_cast<int>(request.dpi), USER_DEFAULT_SCREEN_DPI));
+    if (status || dock)
+        result.componentWidth = result.componentHeight = thicknessPx;
     if (request.canvasSize < 0 || request.canvasSize > 8192 ||
         (request.canvasSize > 0 && request.canvasSize < 64) ||
         request.padding < 0 || request.padding > 4096 ||
@@ -630,31 +647,6 @@ PreviewRenderResult RenderWidgetPreview(
         result.error = "preview canvas size or padding is outside the supported range";
         return result;
     }
-    result.width = request.canvasSize > 0
-        ? request.canvasSize : result.componentWidth;
-    result.height = request.canvasSize > 0
-        ? request.canvasSize : result.componentHeight;
-    if (request.canvasSize > 0)
-    {
-        const int available = request.canvasSize - request.padding * 2;
-        const double scale = std::min(
-            static_cast<double>(available) / result.componentWidth,
-            static_cast<double>(available) / result.componentHeight);
-        result.placementWidth = std::max(1,
-            static_cast<int>(std::lround(result.componentWidth * scale)));
-        result.placementHeight = std::max(1,
-            static_cast<int>(std::lround(result.componentHeight * scale)));
-        result.placementWidth = std::min(available, result.placementWidth);
-        result.placementHeight = std::min(available, result.placementHeight);
-        result.placementX = (request.canvasSize - result.placementWidth) / 2;
-        result.placementY = (request.canvasSize - result.placementHeight) / 2;
-    }
-    else
-    {
-        result.placementWidth = result.componentWidth;
-        result.placementHeight = result.componentHeight;
-    }
-
     ScopedComInitialization com;
     if (!com.Ready())
     {
@@ -673,41 +665,78 @@ PreviewRenderResult RenderWidgetPreview(
         return result;
     }
 
-    const D2D1_SIZE_U bitmapSize = D2D1::SizeU(
-        static_cast<UINT32>(result.width),
-        static_cast<UINT32>(result.height));
+    D2D1_SIZE_U bitmapSize{};
     const auto pixelFormat = D2D1::PixelFormat(
         DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
-    const D2D1_BITMAP_PROPERTIES1 targetProperties =
-        D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
-            pixelFormat, 96.0f, 96.0f);
+    const auto targetProperties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
+        pixelFormat, 96.0f, 96.0f);
     ComPtr<ID2D1Bitmap1> target;
-    HRESULT graphicsResult = context->CreateBitmap(bitmapSize,
-        nullptr, 0, &targetProperties, &target);
-    if (FAILED(graphicsResult))
-    {
-        result.stage = "graphics.target";
-        result.error = "cannot create the preview render target: " +
-            HresultText(graphicsResult);
-        return result;
-    }
     ComPtr<ID2D1Bitmap1> componentTarget;
-    if (request.canvasSize > 0)
-    {
-        const D2D1_SIZE_U componentBitmapSize = D2D1::SizeU(
-            static_cast<UINT32>(result.componentWidth),
-            static_cast<UINT32>(result.componentHeight));
-        graphicsResult = context->CreateBitmap(componentBitmapSize,
-            nullptr, 0, &targetProperties, &componentTarget);
+    HRESULT graphicsResult = S_OK;
+    const auto prepareFrame = [&]() {
+        if (result.componentWidth <= 0 || result.componentHeight <= 0 ||
+            result.componentWidth > 8192 || result.componentHeight > 8192)
+        {
+            result.stage = "request.pixels";
+            result.error = "preview pixel dimensions exceed the renderer limit";
+            return false;
+        }
+        result.width = request.canvasSize > 0
+            ? request.canvasSize : result.componentWidth;
+        result.height = request.canvasSize > 0
+            ? request.canvasSize : result.componentHeight;
+        if (request.canvasSize > 0)
+        {
+            const int available = request.canvasSize - request.padding * 2;
+            const double scale = std::min(
+                static_cast<double>(available) / result.componentWidth,
+                static_cast<double>(available) / result.componentHeight);
+            result.placementWidth = std::max(1,
+                static_cast<int>(std::lround(result.componentWidth * scale)));
+            result.placementHeight = std::max(1,
+                static_cast<int>(std::lround(result.componentHeight * scale)));
+            result.placementWidth = std::min(available, result.placementWidth);
+            result.placementHeight = std::min(available, result.placementHeight);
+            result.placementX = (request.canvasSize - result.placementWidth) / 2;
+            result.placementY = (request.canvasSize - result.placementHeight) / 2;
+        }
+        else
+        {
+            result.placementWidth = result.componentWidth;
+            result.placementHeight = result.componentHeight;
+        }
+
+        bitmapSize = D2D1::SizeU(
+            static_cast<UINT32>(result.width), static_cast<UINT32>(result.height));
+        graphicsResult = context->CreateBitmap(bitmapSize,
+            nullptr, 0, &targetProperties, &target);
         if (FAILED(graphicsResult))
         {
-            result.stage = "graphics.componentTarget";
-            result.error = "cannot create the transparent component render target: " +
+            result.stage = "graphics.target";
+            result.error = "cannot create the preview render target: " +
                 HresultText(graphicsResult);
-            return result;
+            return false;
         }
-    }
-    context->SetTarget(componentTarget ? componentTarget.Get() : target.Get());
+        if (request.canvasSize > 0)
+        {
+            const D2D1_SIZE_U componentBitmapSize = D2D1::SizeU(
+                static_cast<UINT32>(result.componentWidth),
+                static_cast<UINT32>(result.componentHeight));
+            graphicsResult = context->CreateBitmap(componentBitmapSize,
+                nullptr, 0, &targetProperties, &componentTarget);
+            if (FAILED(graphicsResult))
+            {
+                result.stage = "graphics.componentTarget";
+                result.error = "cannot create the transparent component render target: " +
+                    HresultText(graphicsResult);
+                return false;
+            }
+        }
+        context->SetTarget(componentTarget ? componentTarget.Get() : target.Get());
+        return true;
+    };
+    if (desktop && !prepareFrame()) return result;
+
     context->SetDpi(static_cast<float>(request.dpi),
         static_cast<float>(request.dpi));
     context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
@@ -757,14 +786,54 @@ PreviewRenderResult RenderWidgetPreview(
         context->SetTarget(nullptr);
         return result;
     }
+    if (!desktop)
+    {
+        const auto presentation = engine.GetBarPresentation(kPreviewWidgetId);
+        if (!presentation || (dock ? !presentation->dock :
+            (!presentation->statusContent && presentation->statusGlyph.empty())))
+        {
+            result.stage = "request.surface";
+            result.error = "the component does not declare the requested bar surface";
+            engine.Shutdown();
+            return result;
+        }
+        if (panel)
+        {
+            result.componentWidth = presentation->panelWidth;
+            result.componentHeight = presentation->panelHeight;
+        }
+        else
+        {
+            const int length = status
+                ? engine.MeasureWidgetStatusBar(kPreviewWidgetId, nullptr, request.dpi, thicknessPx)
+                : engine.MeasureWidgetDock(kPreviewWidgetId, nullptr, request.dpi, thicknessPx, vertical);
+            result.componentWidth = vertical ? thicknessPx : length;
+            result.componentHeight = vertical ? length : thicknessPx;
+        }
+    }
+    if (!desktop && !prepareFrame())
+    {
+        engine.Shutdown();
+        return result;
+    }
     const RECT componentBounds{
         0, 0, result.componentWidth, result.componentHeight };
     ResolvedPreviewStyle resolvedStyle = ResolvePreviewStyle(engine, *appearance);
     ComPtr<ID2D1Factory> outlineFactory;
-    context->GetFactory(&outlineFactory);
-    const auto outline = engine.ResolveWidgetOutline(kPreviewWidgetId, outlineFactory.Get(),
-        D2D1::RectF(0.f, 0.f, static_cast<float>(result.componentWidth),
-            static_cast<float>(result.componentHeight))).positioned;
+    ComPtr<ID2D1Geometry> outline;
+    if (desktop)
+    {
+        context->GetFactory(&outlineFactory);
+        outline = engine.ResolveWidgetOutline(kPreviewWidgetId, outlineFactory.Get(),
+            D2D1::RectF(0.f, 0.f, static_cast<float>(result.componentWidth),
+                static_cast<float>(result.componentHeight))).positioned;
+    }
+    else
+    {
+        resolvedStyle.material = appearance->settings;
+        resolvedStyle.theme = ThemeFromAppearance(appearance->settings);
+        if (panel) engine.SetPanelTheme(appearance->settings);
+    }
     if (outline) resolvedStyle.theme.cornerRadius = 0.f;
     const float outputScale = request.canvasSize > 0
         ? std::min(
@@ -800,6 +869,25 @@ PreviewRenderResult RenderWidgetPreview(
                     std::max(0.0f,
                         resolvedStyle.theme.cornerRadius * dpiScale) }, {},
                 background.pixels.empty() ? nullptr : &background, outline.Get());
+        }
+        if (!desktop)
+        {
+            if (!request.contentOnly)
+                DrawHostBackground(context.Get(), resolvedStyle, componentBounds,
+                    dpiScale, true, true, nullptr);
+            bool rendered;
+            if (status)
+                rendered = engine.RenderWidgetStatusBar(kPreviewWidgetId, context.Get(),
+                    componentBounds, nullptr, request.dpi, result.contentTheme);
+            else if (panel)
+                rendered = engine.RenderWidgetPanel(kPreviewWidgetId, context.Get(),
+                    componentBounds, "popover", nullptr, true);
+            else
+                rendered = engine.RenderWidgetDock(kPreviewWidgetId, context.Get(),
+                    componentBounds, nullptr, request.dpi, vertical, result.contentTheme);
+            graphicsResult = context->EndDraw();
+            if (!rendered && SUCCEEDED(graphicsResult)) graphicsResult = E_FAIL;
+            return graphicsResult;
         }
         if (outline)
             context->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), outline.Get()), nullptr);
@@ -1139,6 +1227,24 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
                 return 2;
             }
             request.contentOnly = true;
+            continue;
+        }
+        if (pair.substr(0, equals) == L"@preview.surface")
+        {
+            request.surface = WideToUtf8(pair.substr(equals + 1));
+            continue;
+        }
+        if (pair.substr(0, equals) == L"@preview.barThickness")
+        {
+            if (!ParsePositiveInteger(pair.substr(equals + 1), 16, 192, request.barThickness))
+            {
+                result.stage = "request.surface";
+                result.error = "preview bar thickness must be between 16 and 192";
+                result.outputPng = request.outputPng;
+                WriteResultFile(resultPath, result);
+                releaseArguments();
+                return 2;
+            }
             continue;
         }
         request.storage[WideToUtf8(pair.substr(0, equals))] =

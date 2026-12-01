@@ -93,14 +93,17 @@ WidgetExecutionContextGuard::~WidgetExecutionContextGuard()
 }
 
 WidgetSurfaceScope::WidgetSurfaceScope(D2DState* state, const char* surfaceKind,
-    bool allowOpeningFocus, std::string_view desktopPopupOpenerKey)
+    bool allowOpeningFocus, std::string_view desktopPopupOpenerKey,
+    const WidgetBarSurfaceContext* barSurface)
     : state_(state)
 {
     if (!state_) return;
     previous_ = state_->surfaceKind;
+    previousBarSurface_ = state_->barSurface;
     previousPopupOpenerKey_ = state_->desktopPopupOpenerKey;
     previousOpeningFocus_ = state_->openingFocusAllowed;
     state_->surfaceKind = surfaceKind ? surfaceKind : "desktop";
+    state_->barSurface = barSurface;
     state_->desktopPopupOpenerKey = desktopPopupOpenerKey;
     state_->openingFocusAllowed = allowOpeningFocus;
 }
@@ -109,6 +112,7 @@ WidgetSurfaceScope::~WidgetSurfaceScope()
 {
     if (!state_) return;
     state_->surfaceKind = previous_;
+    state_->barSurface = previousBarSurface_;
     state_->desktopPopupOpenerKey = previousPopupOpenerKey_;
     state_->openingFocusAllowed = previousOpeningFocus_;
 }

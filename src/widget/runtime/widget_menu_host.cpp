@@ -63,7 +63,7 @@ static bool PushProtectedMenuField(lua_State* state, int tableIndex,
 std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
     const std::wstring& widgetId, int x, int y,
     std::string_view surface, bool componentScopeOnly,
-    const LuaWidgetMenuItem* refreshTarget)
+    const LuaWidgetMenuItem* refreshTarget, HMONITOR barMonitor)
 {
     std::vector<LuaWidgetMenuItem> result;
     int idx = FindWidget(widgetId);
@@ -73,9 +73,18 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
     if (!state) return result;
     const std::string normalizedSurface =
         NormalizeWidgetSurface(surface);
+    LuaWidget::BarFrame* barFrame = nullptr;
+    if (normalizedSurface == "dock" || normalizedSurface == "statusBar")
+    {
+        if (refreshTarget) barMonitor = refreshTarget->barMonitor;
+        auto& frames = normalizedSurface == "dock" ? w.dockFrames : w.statusBarFrames;
+        const auto frame = frames.find(barMonitor);
+        if (frame == frames.end()) return result;
+        barFrame = &frame->second;
+    }
 
         auto& interactionRegions =
-            InteractionRegionsForSurface(w, surface);
+            barFrame ? barFrame->regions : InteractionRegionsForSurface(w, surface);
         std::string targetKey;
         const snowdesktop::widget_runtime::InteractionAction* requestActionPointer;
         if (refreshTarget)
@@ -101,10 +110,14 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
         if (!requestActionPointer || targetKey.empty()) return result;
         const auto requestAction = *requestActionPointer;
         WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
+        const WidgetBarSurfaceContext bar = barFrame
+            ? WidgetBarSurfaceContext{barMonitor, barFrame->dpi, barFrame->vertical,
+                &barFrame->regions, barFrame->contentTheme}
+            : WidgetBarSurfaceContext{};
         WidgetSurfaceScope surfaceScope(d2dState_,
-            normalizedSurface.c_str());
+            normalizedSurface.c_str(), false, {}, barFrame ? &bar : nullptr);
         snowdesktop::lua_runtime::StackGuard stackGuard(state);
-        SetWidgetRectContext(d2dState_, BoundsForSurface(w, surface));
+        SetWidgetRectContext(d2dState_, barFrame ? barFrame->bounds : BoundsForSurface(w, surface));
         bool invoked = false;
         std::string error;
         struct MenuRequestArguments
@@ -309,6 +322,7 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
                     item.surface = normalizedSurface;
                     item.contextValue = requestAction.value;
                     item.runtimeToken = w.runtimeToken;
+                    item.barMonitor = barMonitor;
                 }
                 output.push_back(std::move(item));
                 lua_pop(state, 1);
@@ -331,8 +345,16 @@ bool WidgetEngine::InvokeMenu(const std::wstring& widgetId,
     const int index = FindWidget(widgetId);
     if (index < 0) return false;
     auto& widget = widgets_[index];
-    auto& interactionRegions = InteractionRegionsForSurface(
-        widget, menuItem.surface);
+    LuaWidget::BarFrame* barFrame = nullptr;
+    if (menuItem.surface == "dock" || menuItem.surface == "statusBar")
+    {
+        auto& frames = menuItem.surface == "dock" ? widget.dockFrames : widget.statusBarFrames;
+        const auto frame = frames.find(menuItem.barMonitor);
+        if (frame == frames.end()) return false;
+        barFrame = &frame->second;
+    }
+    auto& interactionRegions = barFrame
+        ? barFrame->regions : InteractionRegionsForSurface(widget, menuItem.surface);
     if (menuItem.actionId.empty() ||
         !snowdesktop::widget_runtime::IsWidgetMenuSelectionCurrent(
             interactionRegions, menuItem.targetKey,
@@ -351,7 +373,14 @@ bool WidgetEngine::InvokeMenu(const std::wstring& widgetId,
     }
     snowdesktop::widget_runtime::WidgetTrustedGestureScope gestureScope(
         trustedGestureState_, true);
-    WidgetSurfaceScope surfaceScope(d2dState_, menuItem.surface.c_str());
+    WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
+    const WidgetBarSurfaceContext bar = barFrame
+        ? WidgetBarSurfaceContext{menuItem.barMonitor, barFrame->dpi, barFrame->vertical,
+            &barFrame->regions, barFrame->contentTheme}
+        : WidgetBarSurfaceContext{};
+    WidgetSurfaceScope surfaceScope(d2dState_, menuItem.surface.c_str(), false, {},
+        barFrame ? &bar : nullptr);
+    if (barFrame) SetWidgetRectContext(d2dState_, barFrame->bounds);
     return InvokeLifecycleEvent(widget, "action",
         [&menuItem](lua_State* eventState) {
             lua_pushlstring(eventState, menuItem.actionId.data(),

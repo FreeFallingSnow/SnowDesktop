@@ -1,5 +1,6 @@
 #pragma once
 #include "status_bar_appearance.h"
+#include "status_bar_widgets.h"
 #include "dock/merged_dock_presentation.h"
 #include <windows.h>
 #include <functional>
@@ -30,7 +31,7 @@ struct TrayDragFeedback
 enum class StatusBarAction { Calendar, Tray, Network, Audio, Power, ControlCenter, Settings, Menu, QuickSearch, SystemMenu, None, Notifications, Cpu, Memory, Gpu, Traffic, Dismiss, SystemControlCenter, TaskView, SystemCalendar, InputMethod, InputMethodMenu, InputMethodPanel,
     MenuTime, MenuTray, MenuNetwork, MenuAudio, MenuPower, MenuControlCenter, MenuQuickSearch, MenuSystem, MenuTaskView, MenuCpu, MenuMemory, MenuGpu, MenuTraffic, SystemInputMethodPanel, ShowDesktop,
     MenuInputMethod, MenuNotifications, MenuForegroundAppName, TrayDragHover,
-    ProcessorPower, DiskIo, MenuProcessorPower, MenuDiskIo };
+    ProcessorPower, DiskIo, MenuProcessorPower, MenuDiskIo, Widget };
 inline bool IsStatusBarContextMenuAction(StatusBarAction action)
 {
     return action == StatusBarAction::Menu || action == StatusBarAction::MenuInputMethod ||
@@ -73,6 +74,8 @@ public:
     using Error = std::function<void(const std::wstring&)>;
     using DrawBackground = std::function<void(ID2D1DeviceContext*, RECT,
         const PersonalizationSettings&, float)>;
+    using WidgetItemsProvider = std::function<std::vector<StatusBarWidgetItem>(HMONITOR, bool, UINT, int)>;
+    using WidgetPointerHandler = std::function<bool(HWND, UINT, WPARAM, POINT, std::wstring_view, RECT)>;
     StatusBar(std::shared_ptr<widget_runtime::WidgetSystemDataProvider> data,
         Activate activate, Hidden hidden, Error error, DrawBackground drawBackground,
         std::shared_ptr<tray::Service> sharedTray = {});
@@ -84,7 +87,7 @@ public:
         const std::vector<StatusBarMonitor>& monitors,
         IDCompositionDesktopDevice* composition, IDWriteFactory* text,
         const PersonalizationSettings* tooltipAppearance = nullptr,
-        DrawBackground drawTooltipBackground = {});
+        DrawBackground drawTooltipBackground = {}, std::size_t physicalMonitorCount = 0);
     void Close();
     // Host startup gate: reserve and prepare geometry while the desktop's
     // first frame is hidden. Merged strips still follow Dock presentation.
@@ -151,6 +154,12 @@ public:
     bool PreviewTrayDrop(std::string_view key, POINT screen);
     bool IsTrayDragCapture(HWND capture) const;
     void SetTrayDragFeedback(TrayDragFeedback feedback);
+    void SetWidgetCallbacks(WidgetItemsProvider items, std::function<bool()> dragging, WidgetPointerHandler pointer);
+    void RefreshWidgets();
+    bool IsMetricOrderDragActive() const;
+    std::optional<BarWidgetDropTarget> FindWidgetDropTarget(POINT screen,
+        bool allowStatus, bool allowDock, bool allowStatusMixed) const;
+    void SetWidgetDropMarker(RECT screen);
     // Actual panel visibility, not the last click; monitor-local and UI-thread only.
     void SetTrayExpanded(HMONITOR monitor, bool expanded);
     std::optional<RECT> MergedDockArea(HMONITOR monitor) const;

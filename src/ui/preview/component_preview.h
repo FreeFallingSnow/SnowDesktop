@@ -2,6 +2,7 @@
 
 #include "ui/menu/modern_menu.h"
 #include "widget/preview/widget_preview_stage.h"
+#include "widget/runtime/widget_bar_placement.h"
 
 #include <windows.h>
 
@@ -80,6 +81,7 @@ struct ApplySettings
     std::string creationPresetId;
     /// Keeps the selected authored size so adding can resolve the current page again.
     std::string sizeVariantId;
+    WidgetBarPosition barPosition = WidgetBarPosition::Desktop;
 };
 
 enum class OptionSetting
@@ -90,6 +92,7 @@ enum class OptionSetting
     DateHeaders,
     ShowFileCategories,
     ShowSearchBox,
+    BarSide,
 };
 
 /** A same-size setting rendered as a two-choice control under the preview. */
@@ -136,6 +139,7 @@ struct Card
         const ApplySettings& settings, bool hovered)> render;
     ApplySettings applySettings;
     std::vector<Option> options;
+    std::wstring applyLabel;
 };
 
 struct Model

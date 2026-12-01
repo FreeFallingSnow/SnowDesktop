@@ -247,6 +247,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "widget.dialog",
     "widget.panel",
     "widget.popover",
+    "widget.bar",
     "view.actionControls",
     "view.accessibility.metadata",
     "view.checkbox.indeterminate",
@@ -1177,6 +1178,70 @@ int LuaDefineWidget(lua_State* state)
         return luaL_error(state,
             "widget.define: unsupported host feature 'view.tree'");
     }
+
+    lua_getfield(state, descriptor, "statusBar");
+    if (!lua_isnil(state, -1))
+    {
+        if (!lua_istable(state, -1))
+            return luaL_error(state, "widget.define: 'statusBar' must be a table");
+        const int statusBar = lua_absindex(state, -1);
+        lua_getfield(state, statusBar, "panel");
+        if (!lua_isfunction(state, -1))
+            return luaL_error(state, "widget.define: 'statusBar.panel' must be a function");
+        lua_pop(state, 1);
+        if (!FieldIsNilOrFunction(state, statusBar, "render") ||
+            !FieldIsNilOrFunction(state, statusBar, "size"))
+            return luaL_error(state, "widget.define: 'statusBar.render' and 'statusBar.size' must be functions");
+        const bool hasStatusRender = HasNonNilField(state, statusBar, "render");
+        lua_getfield(state, -1, "glyph");
+        std::size_t length = 0;
+        const char* glyph = lua_type(state, -1) == LUA_TSTRING
+            ? lua_tolstring(state, -1, &length) : nullptr;
+        const auto* bytes = reinterpret_cast<const unsigned char*>(glyph);
+        // The native bar uses the bundled Fluent face's private-use range.
+        const bool validGlyph = length == 3 && bytes[0] >= 0xee && bytes[0] <= 0xef &&
+            (bytes[0] != 0xef || bytes[1] <= 0xa3) &&
+            bytes[1] >= 0x80 && bytes[1] <= 0xbf &&
+            bytes[2] >= 0x80 && bytes[2] <= 0xbf;
+        if (!(validGlyph || (lua_isnil(state, -1) && hasStatusRender)))
+            return luaL_error(state, "widget.define: 'statusBar' requires one Fluent glyph or a render callback");
+        lua_pop(state, 1);
+        lua_getfield(state, -1, "mode");
+        if (!lua_isnil(state, -1))
+        {
+            std::size_t modeLength = 0;
+            const char* mode = lua_type(state, -1) == LUA_TSTRING
+                ? lua_tolstring(state, -1, &modeLength) : nullptr;
+            if (!mode || (std::string_view(mode, modeLength) != "placement" &&
+                std::string_view(mode, modeLength) != "shortcut"))
+                return luaL_error(state, "widget.define: 'statusBar.mode' must be 'placement' or 'shortcut'");
+        }
+        lua_pop(state, 1);
+        for (const char* field : {"panelWidth", "panelHeight"})
+        {
+            const int minimum = std::strcmp(field, "panelWidth") == 0 ? 200 : 120;
+            lua_getfield(state, -1, field);
+            if (!lua_isnil(state, -1) &&
+                (!lua_isinteger(state, -1) ||
+                    lua_tointeger(state, -1) < minimum || lua_tointeger(state, -1) > 720))
+                return luaL_error(state, "widget.define: 'statusBar.%s' must be an integer from %d to 720", field, minimum);
+            lua_pop(state, 1);
+        }
+    }
+    lua_pop(state, 1);
+
+    lua_getfield(state, descriptor, "dock");
+    if (!lua_isnil(state, -1))
+    {
+        if (!lua_istable(state, -1))
+            return luaL_error(state, "widget.define: 'dock' must be a table");
+        const int dock = lua_absindex(state, -1);
+        if (!HasNonNilField(state, dock, "render") ||
+            !FieldIsNilOrFunction(state, dock, "render") ||
+            !FieldIsNilOrFunction(state, dock, "size"))
+            return luaL_error(state, "widget.define: 'dock.render' and optional 'dock.size' must be functions");
+    }
+    lua_pop(state, 1);
 
     lua_getfield(state, descriptor, "backgroundLayer");
     if (!lua_isnil(state, -1))

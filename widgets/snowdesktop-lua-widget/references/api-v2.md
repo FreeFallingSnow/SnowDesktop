@@ -214,11 +214,12 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   当前可信用户动作；
 - `widget.panel`、`widget.dialog`、`widget.popover`：对应宿主 surface 的打开和关闭能力；
   surface 内返回声明式树时还应分别探测 `view.surface.panel/dialog/popover`。
+- `widget.bar`：声明状态栏前景及面板，或在 Dock 两端呈现内容。桌面入口沿用 API v2。
 
 ### `widget`
 
 - `widget.define(definition)`：校验并返回 v2 描述符。`render` 与 `view` 必须二选一，可选
-  `backgroundLayer`、`setup`、`panel`、`dialog`、`popover`、`event`、`menu` 和 `dispose`。
+  `backgroundLayer`、`setup`、`panel`、`dialog`、`popover`、`statusBar`、`dock`、`event`、`menu` 和 `dispose`。
   `backgroundLayer={render,opacity?,blurRadius?}` 要求 feature `widget.backgroundLayer`，只为
   desktop surface 绘制非交互装饰层。它复用现有 `draw.*` 图元和图片句柄，但不能注册
   `interaction.region` 或原生 marquee。宿主将其离屏录制并按圆角裁切，合成顺序为原生
@@ -265,6 +266,42 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   由宿主在左下角显示紧凑移动手柄、右下角显示缩放手柄，其余桌面 surface 均由组件内容和
   指针交互使用。
   `bottomBarHover` 只控制已启用底栏是否仅悬停显示。
+
+#### 状态栏和 Dock
+
+在清单的 `optionalFeatures` 添加 `widget.bar`，并用 `widget.hasFeature("widget.bar")` 判断
+是否传入 `statusBar`、`dock`。旧宿主继续使用描述符的桌面 `render` 或 `view`。
+
+- `statusBar={mode?, glyph?, size?, render?, panel, panelWidth?, panelHeight?}`。用 `glyph` 声明内置
+  Fluent 单字形作为栏上内容，条目可放到左侧或右侧的组件图标序列。声明 `render(context, model)`
+  后，条目可与监控项混合排序，`glyph` 可作为自定义绘制失败时的回退。`render` 绘制前景内容，宿主
+  绘制背景材质，并在分配的矩形内裁切前景。
+  前景 `context.surface` 为 `"statusBar"`，可用 `layout.width()` 和 `layout.height()` 获取实际尺寸。
+  可选的 `size(context, model)` 返回逻辑像素宽度，测量上下文的两个维度均为状态栏厚度，默认宽度为 28。
+  两种条目都支持 `mode="placement"`（默认）和 `mode="shortcut"`。前者将桌面实例移到状态栏，后者保留
+  桌面卡片并添加状态栏入口。点击图标或未绑定动作的自定义前景时，宿主以该条目为锚点打开独立面板，
+  并执行专用的 `panel(context, model)`。回调中的 `context.surface` 为 `"popover"`。可以即时绘制，
+  或探测 `view.surface.popover` 后返回视图树。
+  `panelWidth` 默认 360，允许 200–720。`panelHeight` 默认 200，允许 120–720。
+  右键点击单字形时，宿主向 `menu(context, model, request)` 投递组件菜单请求 `component.menu`。
+  自定义前景通过 `interaction.region` 声明自己的组件菜单请求。
+- `dock={size?, render}`。可选的 `size(context, model)` 返回主轴长度，单位为逻辑像素。
+  测量时 `context.logicalSize` 的两个维度均为栏厚，`context.orientation` 给出
+  `"horizontal"` 或 `"vertical"`。省略尺寸时宿主按栏厚分配主轴长度。
+  `render(context, model)` 使用实际分配的 `layout.width()`、`layout.height()` 即时绘制。
+  Dock 绘制和交互的 `context.surface` 为 `"dock"`。使用 `interaction.region` 提交点击和组件菜单区域。
+  宿主将点击投递为现有的 `action` 事件，并使用现有的 `menu` 回调构建右键菜单。
+
+多块屏幕上的同一组件共享 `model` 和存储。排列顺序、显示范围和拖拽预览由宿主管理。
+
+作者工具的 `preview --surface` 使用包的真实呈现方式。状态栏图标和自定义前景都用 `status-bar`，
+点击后打开的独立面板用 `status-panel`，横向和纵向 Dock 用 `dock-horizontal` 和 `dock-vertical`。
+`--bar-thickness` 适用于状态栏前景和 Dock，以逻辑像素指定栏厚。省略时，状态栏为 28，Dock 为 40。
+选择 `--content-only` 可查看真实前景的透明像素。有关尺寸和布局的示例见
+[栏组件开发](layout-system.md#status-bar-and-dock-widgets)。
+
+### 实例上下文与操作
+
 - `widget.apiInfo()`：返回当前 API 版本、支持版本和 feature ID。
 - `widget.hasFeature(id)`：探测 feature。
 - `widget.context()`：返回逻辑/像素尺寸、DPI、网格跨度、显示器范围、主题、

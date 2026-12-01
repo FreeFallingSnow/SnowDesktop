@@ -1251,13 +1251,15 @@ void WidgetEngine::CloseWidgetPanelSurface(
         : NormalizeWidgetSurface(widget.panelSurface);
     CloseHostInputPanel(widgetId);
     widget.panelActive = false;
+    widget.statusBarPanelMonitor = nullptr;
+    widget.statusBarPanelDpi = 0;
     if (d2dState_)
         for (const char* closing : {"panel", "dialog", "popover"})
             d2dState_->packageImageCache.ForgetOwner(
                 WideToUtf8(widgetId) + "|" + closing);
     if (d2dState_) d2dState_->textLayoutCache.Erase(widgetId, closingSurface);
     ApplyWidgetHostVisibility(
-        widget, widget.desktopVisible || widget.panelActive ||
+        widget, widget.desktopVisible || widget.panelActive || widget.barVisible ||
             widget.keepRuntimeActiveForHiddenPage);
     widget.panelSurface = "panel";
     widget.panelInitialKeyboardFocusPending = false;
@@ -1283,9 +1285,12 @@ void WidgetEngine::CloseWidgetPanelSurface(
 LuaWidgetTheme WidgetEngine::RuntimeGetWidgetTheme(const std::wstring& widgetId) const
 {
     int idx = FindWidget(widgetId);
-    const auto desktop = idx >= 0 ? widgets_[idx].theme : LuaWidgetTheme{};
+    auto desktop = idx >= 0 ? widgets_[idx].theme : LuaWidgetTheme{};
     const auto surface = d2dState_ && d2dState_->currentWidgetId == widgetId
         ? CurrentWidgetSurface(d2dState_) : std::string_view("desktop");
+    if (d2dState_ && d2dState_->currentWidgetId == widgetId && d2dState_->barSurface &&
+        d2dState_->barSurface->contentTheme >= 0)
+        desktop.contentTheme = d2dState_->barSurface->contentTheme;
     return snowdesktop::widget_runtime::ResolveSurfaceTheme(
         desktop, panelTheme_ ? &*panelTheme_ : nullptr, surface);
 }
@@ -1374,6 +1379,29 @@ LuaWidgetContextState WidgetEngine::RuntimeGetWidgetContextState(
     if (index < 0) return result;
     const LuaWidget& widget = widgets_[index];
     result.surface = widget.surfaceContext;
+    if (d2dState_ && d2dState_->currentWidgetId == widgetId)
+    {
+        const auto applyMonitor = [&result](HMONITOR source, UINT dpi) {
+            result.surface = {};
+            result.surface.dpiX = result.surface.dpiY = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
+            MONITORINFO monitor{};
+            monitor.cbSize = sizeof(monitor);
+            if (source && GetMonitorInfoW(source, &monitor))
+            {
+                result.surface.monitorAvailable = true;
+                result.surface.monitorBounds = monitor.rcMonitor;
+                result.surface.workArea = monitor.rcWork;
+                result.surface.primaryMonitor = (monitor.dwFlags & MONITORINFOF_PRIMARY) != 0;
+            }
+        };
+        if (const auto* bar = d2dState_->barSurface)
+        {
+            applyMonitor(bar->monitor, bar->dpi);
+        }
+        else if (widget.panelActive && widget.statusBarPanelMonitor &&
+            CurrentWidgetSurface(d2dState_) == widget.panelSurface)
+            applyMonitor(widget.statusBarPanelMonitor, widget.statusBarPanelDpi);
+    }
     result.visible = widget.hostVisible;
     result.preview = widget.preview;
     result.focused = !widget.viewKeyboardFocusKey.empty() ||
@@ -1399,6 +1427,107 @@ void WidgetEngine::PrepareWidgetPanelFocus(const std::wstring& widgetId)
         widgets_[index].panelViewKeyboardFocusKey.clear();
         widgets_[index].panelViewFocusCueVisible = false;
     }
+}
+
+std::optional<WidgetBarPresentation> WidgetEngine::GetBarPresentation(
+    const std::wstring& widgetId) const
+{
+    const int index = FindWidget(widgetId);
+    if (index < 0 || !widgets_[index].valid || (widgets_[index].preview && !previewOnly_))
+        return std::nullopt;
+    const auto& presentation = widgets_[index].barPresentation;
+    if (presentation.statusGlyph.empty() && !presentation.statusContent && !presentation.dock)
+        return std::nullopt;
+    return presentation;
+}
+
+bool WidgetEngine::OpenStatusBarWidgetPanel(const std::wstring& widgetId,
+    RECT desktopClientAnchor, HMONITOR monitor, UINT dpi)
+{
+    if (previewOnly_ || snowdesktop::widget_runtime::IsDryLoad() || !openWidgetPanelCallback_ ||
+        IsRectEmpty(&desktopClientAnchor))
+        return false;
+    const auto presentation = GetBarPresentation(widgetId);
+    if (!presentation || (presentation->statusGlyph.empty() && !presentation->statusContent))
+        return false;
+    LuaWidgetPanelRequest request;
+    request.widgetId = widgetId;
+    request.title = presentation->title;
+    request.surface = "popover";
+    request.anchorKey = "__statusBarWidgetIcon";
+    request.anchorRect = desktopClientAnchor;
+    request.hasAnchor = true;
+    request.showHeader = !request.title.empty();
+    request.width = presentation->panelWidth;
+    request.height = presentation->panelHeight;
+    request.statusBarPanel = true;
+    request.statusBarMonitor = monitor;
+    request.statusBarDpi = dpi;
+    openWidgetPanelCallback_(request);
+    return true;
+}
+
+bool WidgetEngine::InvokeWidgetDockAction(const std::wstring& widgetId, HMONITOR monitor,
+    int localX, int localY)
+{
+    return InvokeWidgetBarAction(widgetId, monitor, localX, localY, true);
+}
+
+bool WidgetEngine::InvokeWidgetStatusBarAction(const std::wstring& widgetId, HMONITOR monitor,
+    int localX, int localY)
+{
+    return InvokeWidgetBarAction(widgetId, monitor, localX, localY, false);
+}
+
+bool WidgetEngine::InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR monitor,
+    int localX, int localY, bool dock)
+{
+    const int index = FindWidget(widgetId);
+    if (index < 0 || !d2dState_) return false;
+    auto& widget = widgets_[index];
+    if (!widget.valid || widget.preview) return false;
+    auto& frames = dock ? widget.dockFrames : widget.statusBarFrames;
+    const auto found = frames.find(monitor);
+    if (found == frames.end()) return false;
+    auto& frame = found->second;
+    std::string targetKey;
+    const auto* hit = frame.regions.ActionAt(
+        static_cast<float>(localX), static_cast<float>(localY), "click", &targetKey);
+    if (!hit) return false;
+    const auto action = *hit;
+    WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
+    const WidgetBarSurfaceContext bar{monitor, frame.dpi, frame.vertical,
+        &frame.regions, frame.contentTheme};
+    const char* surface = dock ? "dock" : "statusBar";
+    WidgetSurfaceScope surfaceScope(d2dState_, surface, false, {}, &bar);
+    SetWidgetRectContext(d2dState_, frame.bounds);
+    snowdesktop::widget_runtime::WidgetTrustedGestureScope gestureScope(
+        trustedGestureState_, true);
+    return InvokeLifecycleEvent(widget, "action",
+        [&](lua_State* state) {
+            lua_pushlstring(state, action.id.data(), action.id.size());
+            lua_setfield(state, -2, "id");
+            PushInteractionValue(state, action.value);
+            lua_setfield(state, -2, "value");
+            lua_pushlstring(state, targetKey.data(), targetKey.size());
+            lua_setfield(state, -2, "targetKey");
+            lua_pushliteral(state, "click");
+            lua_setfield(state, -2, "action");
+            lua_pushliteral(state, "pointer");
+            lua_setfield(state, -2, "source");
+            lua_pushstring(state, surface);
+            lua_setfield(state, -2, "surface");
+            lua_pushboolean(state, 1);
+            lua_setfield(state, -2, "trustedGesture");
+            lua_pushinteger(state, localX);
+            lua_setfield(state, -2, "x");
+            lua_pushinteger(state, localY);
+            lua_setfield(state, -2, "y");
+            lua_pushinteger(state, 1);
+            lua_setfield(state, -2, "button");
+            lua_pushinteger(state, 1);
+            lua_setfield(state, -2, "clickCount");
+        });
 }
 
 void WidgetEngine::RuntimeOpenWidgetPanel(
@@ -1596,6 +1725,16 @@ bool WidgetEngine::RuntimeSubmitInteractionRegion(
         error = "interaction regions require API v2";
         return false;
     }
+    if (d2dState_ && d2dState_->barSurface)
+    {
+        const auto* bar = d2dState_->barSurface;
+        if (!bar->regions)
+        {
+            error = "interaction regions require a bar render frame";
+            return false;
+        }
+        return bar->regions->Submit(std::move(region), error);
+    }
     auto& regions = InteractionRegionsForSurface(
         widgets_[index], CurrentWidgetSurface(d2dState_));
     return regions.Submit(
@@ -1606,6 +1745,9 @@ bool WidgetEngine::RuntimeInteractionHovered(
     const std::wstring& widgetId, std::string_view key) const
 {
     const int index = FindWidget(widgetId);
+    if (d2dState_ && d2dState_->barSurface)
+        return index >= 0 && d2dState_->barSurface->regions &&
+            d2dState_->barSurface->regions->IsHovered(key);
     return index >= 0 &&
         InteractionRegionsForSurface(widgets_[index],
             CurrentWidgetSurface(d2dState_)).IsHovered(key);
@@ -1615,6 +1757,9 @@ bool WidgetEngine::RuntimeInteractionPressed(
     const std::wstring& widgetId, std::string_view key) const
 {
     const int index = FindWidget(widgetId);
+    if (d2dState_ && d2dState_->barSurface)
+        return index >= 0 && d2dState_->barSurface->regions &&
+            d2dState_->barSurface->regions->IsPressed(key);
     return index >= 0 &&
         InteractionRegionsForSurface(widgets_[index],
             CurrentWidgetSurface(d2dState_)).IsPressed(key);
@@ -1624,6 +1769,7 @@ bool WidgetEngine::RuntimeInteractionFocused(
     const std::wstring& widgetId, std::string_view key) const
 {
     const int index = FindWidget(widgetId);
+    if (d2dState_ && d2dState_->barSurface) return false;
     return index >= 0 && !key.empty() &&
         ViewFocusForSurface(widgets_[index],
             CurrentWidgetSurface(d2dState_)) == key;

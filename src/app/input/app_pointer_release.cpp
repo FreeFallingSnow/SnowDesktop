@@ -3,6 +3,7 @@
 #include "dock/dock_tray_rules.h"
 #include "dock/floating_dock_rules.h"
 #include "app/app.h"
+#include "system/status_bar/status_bar.h"
 #include "dock/dock_window_rules.h"
 #include "dock/dock_window_preview.h"
 #include "diagnostics/diagnostic_log.h"
@@ -1176,6 +1177,8 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
     const bool rightDrop = rightButtonItemDrag_;
     if (!snowdesktop::drag_input_rules::IsItemDragRelease(
             rightDrop, rightButtonRelease)) return;
+    if (!rightButtonRelease && !barWidgetPointer_.id.empty() &&
+        RouteDockBarWidgetPointer(barWidgetPointer_.window, WM_LBUTTONUP, wp, upPoint)) return;
     if (!rightButtonRelease && dockPressedTitleWindow_)
     {
         const HWND title = dockPressedTitleWindow_;
@@ -1559,7 +1562,12 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             const bool commitMove = !rightDrop || ChooseRightDragDropAction(upPoint,
                 menuKeyState, DROPEFFECT_MOVE | DROPEFFECT_COPY, false);
             const auto menuPairAction = widgetPairAction_;
-            if (commitMove && mouseDownWidgetIndex_ < widgets_.size() && luaStackMemberDrag_.Armed())
+            if (commitMove && mouseDownWidgetIndex_ < widgets_.size() && barWidgetDrop_)
+            {
+                const auto id = widgets_[mouseDownWidgetIndex_].id;
+                CommitBarWidgetDrop(id, *barWidgetDrop_);
+            }
+            else if (commitMove && mouseDownWidgetIndex_ < widgets_.size() && luaStackMemberDrag_.Armed())
             {
                 widgetAction_ = WidgetAction::None;
                 bool committed = false;
@@ -1685,6 +1693,12 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         // PendingMove/PendingResize: just cancel without displacement
         luaStackMemberDrag_.Reset();
         widgetAction_ = WidgetAction::None;
+        if (std::exchange(barWidgetDesktopPreview_, false))
+        {
+            barWidgetDrop_.reset();
+            if (statusBar_) statusBar_->SetWidgetDropMarker({});
+            RefreshBarWidgetPresentation();
+        }
         rightButtonItemDrag_ = false;
         snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
         UpdateWidgetHandleCursor(upPoint);

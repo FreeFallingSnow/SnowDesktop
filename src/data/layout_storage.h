@@ -68,6 +68,10 @@ struct WidgetRecord
     std::string packageSourceProvider;
     std::string packageSourceExternalItemId;
     std::string packageSourceUrl;
+    int barPosition = 0;
+    int barOrder = 0;
+    int barVisibility = kAllBarMonitorRoles;
+    bool barShortcut = false;
     std::string activeCategory;
     std::vector<std::string> categoryTabOrder;
     int scrollOffset = 0;

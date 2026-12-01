@@ -41,10 +41,11 @@ struct StatusBarPagePresenter::Impl
     muxc::StackPanel independentBody;
     muxc::StackPanel root, basic, leftItems, infoItems, appearanceRoot;
     bool centralizedAppearance = false;
-    muxc::Expander mergedSection, leftSection, infoSection, controlCenterSection, rulesSection;
+    muxc::Expander mergedSection, leftSection, infoSection, controlCenterSection, itemMonitorSection, rulesSection;
     muxc::TextBlock layoutTitle, mergedTitle, clickTitle, visibilityTitle;
     muxc::ComboBox edge, clockPanel, controlPanel, inputPanel, timeNotificationPosition, controlDisplay, edgeRevealGesture;
     BarMonitorVisibilityEditor monitors;
+    std::array<BarMonitorVisibilityEditor, std::size(kStatusBarItemMonitorVisibilityFields)> itemMonitors;
     muxc::ComboBox foregroundAppNamePosition;
     SettingRow foregroundAppNamePositionRow;
     SettingRow edgeRevealGestureRow;
@@ -86,17 +87,25 @@ struct StatusBarPagePresenter::Impl
     {
         const char* key;
         StatusBarReadoutMode StatusBarSettings::* member;
+        std::optional<StatusBarReadoutMode> StatusBarMonitorOverride::* overrideMember;
+        StatusBarReadoutMode StatusBarMonitorLayout::* layoutMember;
         muxc::ComboBox combo;
 
         int ChoiceCount() const { return 3; }
     };
     std::array<ReadoutModeControl, 6> readoutModes{{
-        {"statusBar.cpuReadoutMode", &StatusBarSettings::cpuReadoutMode, {}},
-        {"statusBar.memoryReadoutMode", &StatusBarSettings::memoryReadoutMode, {}},
-        {"statusBar.gpuReadoutMode", &StatusBarSettings::gpuReadoutMode, {}},
-        {"statusBar.trafficReadoutMode", &StatusBarSettings::trafficReadoutMode, {}},
-        {"statusBar.processorPowerReadoutMode", &StatusBarSettings::processorPowerReadoutMode, {}},
-        {"statusBar.diskIoReadoutMode", &StatusBarSettings::diskIoReadoutMode, {}},
+        {"statusBar.cpuReadoutMode", &StatusBarSettings::cpuReadoutMode, &StatusBarMonitorOverride::cpuReadoutMode,
+            &StatusBarMonitorLayout::cpuReadoutMode, {}},
+        {"statusBar.memoryReadoutMode", &StatusBarSettings::memoryReadoutMode, &StatusBarMonitorOverride::memoryReadoutMode,
+            &StatusBarMonitorLayout::memoryReadoutMode, {}},
+        {"statusBar.gpuReadoutMode", &StatusBarSettings::gpuReadoutMode, &StatusBarMonitorOverride::gpuReadoutMode,
+            &StatusBarMonitorLayout::gpuReadoutMode, {}},
+        {"statusBar.trafficReadoutMode", &StatusBarSettings::trafficReadoutMode, &StatusBarMonitorOverride::trafficReadoutMode,
+            &StatusBarMonitorLayout::trafficReadoutMode, {}},
+        {"statusBar.processorPowerReadoutMode", &StatusBarSettings::processorPowerReadoutMode,
+            &StatusBarMonitorOverride::processorPowerReadoutMode, &StatusBarMonitorLayout::processorPowerReadoutMode, {}},
+        {"statusBar.diskIoReadoutMode", &StatusBarSettings::diskIoReadoutMode, &StatusBarMonitorOverride::diskIoReadoutMode,
+            &StatusBarMonitorLayout::diskIoReadoutMode, {}},
     }};
     std::vector<std::unique_ptr<Toggle>> toggles;
     std::vector<std::function<void()>> revoke;
@@ -301,6 +310,17 @@ struct StatusBarPagePresenter::Impl
         monitorOverrides->AddToggle("settings.dock.showOnlyWhenSummoned", &Override::showOnlyWhenSummoned, &Layout::showOnlyWhenSummoned);
         monitorOverrides->AddChoice<int>("settings.dock.edgeRevealGesture", &Override::edgeRevealGesture, &Layout::edgeRevealGesture,
             {{0, "settings.dock.gestureSwipe"}, {1, "settings.dock.gestureHover"}});
+        monitorOverrides->AddChoice<bool>("statusBar.controlCenterDisplay",
+            &Override::controlCenterSingleIcon, &Layout::controlCenterSingleIcon,
+            {{false, "app.interact.shown"}, {true, "statusBar.controlCenterSingleIcon"}});
+        for (const auto& mode : readoutModes)
+        {
+            std::vector<std::pair<StatusBarReadoutMode, const char*>> choices;
+            for (int index = 0; index < mode.ChoiceCount(); ++index)
+                choices.emplace_back(static_cast<StatusBarReadoutMode>(index), kStatusBarReadoutModeLabels[index]);
+            monitorOverrides->AddChoice<StatusBarReadoutMode>(mode.key, mode.overrideMember,
+                mode.layoutMember, std::move(choices));
+        }
         layout.Children().Append(monitorOverrides->Content());
         mergedHeight = std::make_unique<MergedBarHeightEditor>(localize);
         muxc::StackPanel mergedContent;
@@ -323,7 +343,7 @@ struct StatusBarPagePresenter::Impl
             if (selected >= 0 && selected <= 1) Emit([selected](auto& settings) { settings.edgeRevealGesture = selected; });
         });
         revoke.push_back([control = edgeRevealGesture, revealSelection] { control.SelectionChanged(revealSelection); });
-        for (auto section : {mergedSection, leftSection, infoSection, controlCenterSection})
+        for (auto section : {mergedSection, leftSection, infoSection, controlCenterSection, itemMonitorSection})
         {
             section.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
             section.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
@@ -335,6 +355,23 @@ struct StatusBarPagePresenter::Impl
         auto clickBehavior = Card(style, clickTitle);
         root.Children().Append(controlCenterSection);
         root.Children().Append(infoSection);
+        muxc::StackPanel itemMonitorRows;
+        itemMonitorSection.Content(itemMonitorRows);
+        for (std::size_t index = 0; index < itemMonitors.size(); ++index)
+        {
+            auto& editor = itemMonitors[index];
+            const auto member = kStatusBarItemMonitorVisibilityFields[index].member;
+            editor.Initialize([this, member](int requested) {
+                const int current = value.itemMonitorVisibility.*member;
+                const int available = AvailableBarMonitorRoles(value.monitorScope, value.monitorVisibility,
+                    static_cast<std::size_t>(monitorCount));
+                if (CanChangeBarItemMonitorVisibility(current, requested, available))
+                    Emit([member, requested](auto& settings) { settings.itemMonitorVisibility.*member = requested; });
+            });
+            itemMonitorRows.Children().Append(editor.row.root);
+        }
+        presenter_controls::UpdateSettingsSubrows(itemMonitorRows, 0);
+        root.Children().Append(itemMonitorSection);
         root.Children().Append(appearanceRoot);
         Title(relatedTitle);
         presenter_controls::InitializeSettingsGroup(relatedAppearance, relatedTitle, relatedContent, style);
@@ -556,6 +593,12 @@ struct StatusBarPagePresenter::Impl
         for (auto& mode : readoutModes)
             mode.combo.SelectedIndex(static_cast<int>(value.*(mode.member)));
         monitors.SetSelection(value.enabled ? BarMonitorVisibility(value.monitorScope, value.monitorVisibility) : 0);
+        for (std::size_t index = 0; index < itemMonitors.size(); ++index)
+        {
+            auto& editor = itemMonitors[index];
+            editor.SetSelection(value.itemMonitorVisibility.*(kStatusBarItemMonitorVisibilityFields[index].member));
+            editor.row.SetEnabled(value.enabled);
+        }
         edgeRevealGesture.SelectedIndex(value.edgeRevealGesture);
         clockPanel.SelectedIndex(value.clockSystemPanel ? 1 : 0);
         controlPanel.SelectedIndex(systemQuickSettings && value.controlCenterSystemPanel ? 1 : 0);
@@ -675,6 +718,17 @@ struct StatusBarPagePresenter::Impl
         mux::Automation::AutomationProperties::SetName(scaleNumber, L("statusBar.scale"));
         edgeRow.SetText(L("statusBar.position"));
         monitors.RefreshLocalizedText(localize);
+        itemMonitorSection.Header(winrt::box_value(L("settings.dock.monitor")));
+        for (std::size_t index = 0; index < itemMonitors.size(); ++index)
+        {
+            auto& editor = itemMonitors[index];
+            const auto label = L(kStatusBarItemMonitorVisibilityFields[index].label);
+            editor.RefreshLocalizedText(localize);
+            editor.row.SetText(label);
+            for (std::size_t role = 0; role < std::size(kBarMonitorRoleLabels); ++role)
+                mux::Automation::AutomationProperties::SetName(editor.FocusTarget(static_cast<BarMonitorRole>(role)),
+                    label + L" / " + L(kBarMonitorRoleLabels[role]));
+        }
         scaleRow.SetText(L("statusBar.scale"));
         relatedTitle.Text(L("settings.common.relatedSettings"));
         calendarLinkRow.SetText(L("settings.calendar.page"), L("settings.related.calendar"));
@@ -709,6 +763,7 @@ struct StatusBarPagePresenter::Impl
         Flush(); closed = true;
         monitorThemes.reset();
         monitors.Close();
+        for (auto& editor : itemMonitors) editor.Close();
         scalePreview.Close();
         defaultTheme.themes->Close();
         for (auto& rule : rules) rule->theme.themes->Close();

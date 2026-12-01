@@ -409,7 +409,9 @@ void DesktopApp::DrawLuaWidgetPanel(
         D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     widgetEngine_->RenderWidgetPanel(
         source->id, ctx, content,
-        luaWidgetPanelRequest_.surface, &scrollbarBounds);
+        luaWidgetPanelRequest_.surface, &scrollbarBounds,
+        luaWidgetPanelRequest_.statusBarPanel,
+        luaWidgetPanelRequest_.statusBarMonitor, luaWidgetPanelRequest_.statusBarDpi);
     ctx->PopAxisAlignedClip();
     if (animationApplied)
         ctx->SetTransform(previousTransform);

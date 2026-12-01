@@ -443,6 +443,10 @@ bool DecodeWidgets(const JsonValue& root, Document& document,
                 path + ".demoIconCategory", record.demoIconCategory,
                 error) ||
             !ReadString(object, "dockIconAssetId", path + ".dockIconAssetId", record.dockIconAssetId, error) ||
+            !ReadInteger(object, "barPosition", path + ".barPosition", record.barPosition, error) ||
+            !ReadInteger(object, "barOrder", path + ".barOrder", record.barOrder, error) ||
+            !ReadInteger(object, "barVisibility", path + ".barVisibility", record.barVisibility, error) ||
+            !ReadBoolean(object, "barShortcut", path + ".barShortcut", record.barShortcut, error) ||
             !ReadString(object, "sourceFolderPath",
                 path + ".sourceFolderPath", record.sourceFolderPath,
                 error) ||

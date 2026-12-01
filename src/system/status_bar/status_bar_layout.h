@@ -72,7 +72,33 @@ struct StatusBarContentLayout
     StatusBarTrayScroll tray;
     RECT dockContent{}; // Resting Dock hit footprint, in strip coordinates.
     RECT dockCenter{}; // Center excluded from status-bar content after arrangement.
+    StatusBarHorizontalScroll statusRight;
+    StatusBarHorizontalScroll dockRight;
 };
+
+struct StatusBarRightBandWidths
+{
+    LONG tray = 0, status = 0, dock = 0;
+};
+
+inline StatusBarRightBandWidths AllocateStatusBarRightBands(LONG available, LONG iconWidth,
+    LONG tray, LONG status, LONG dock)
+{
+    auto remaining = std::max(0L, available);
+    const auto take = [&](LONG extent) {
+        const LONG amount = std::min(remaining, extent);
+        remaining -= amount;
+        return amount;
+    };
+    StatusBarRightBandWidths widths;
+    widths.tray = take(std::min(tray, 2 * iconWidth));
+    widths.status = take(std::min(status, iconWidth));
+    widths.dock = take(std::min(dock, iconWidth));
+    widths.status += take(status - widths.status);
+    widths.dock += take(dock - widths.dock);
+    widths.tray += take(tray - widths.tray);
+    return widths;
+}
 
 // Clip only the shared edge. Corners and panels separated by a gap keep it.
 inline std::vector<RECT> StatusBarEdgeSegments(RECT frame, DockPosition position, RECT dock)

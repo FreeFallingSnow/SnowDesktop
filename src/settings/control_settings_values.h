@@ -74,6 +74,7 @@ template<class T> std::vector<int> EnumChoices()
 {
     if constexpr (std::is_same_v<T, DockPosition> || std::is_same_v<T, QuickNavigationDesktopViewMode>) return {0, 1, 2, 3};
     else if constexpr (std::is_same_v<T, DockMonitorScope> || std::is_same_v<T, DockFullscreenPolicy> ||
+        std::is_same_v<T, StatusBarReadoutMode> ||
         std::is_same_v<T, shell_extensions::Placement> || std::is_same_v<T, shell_extensions::Visibility>) return {0, 1, 2};
     else if constexpr (std::is_same_v<T, SystemTaskbarThemeMode>) return {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
     else if constexpr (std::is_same_v<T, shell_extensions::Context>) return {-1, 0, 1, 2, 3};

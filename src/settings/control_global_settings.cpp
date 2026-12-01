@@ -128,6 +128,10 @@ void Enrich(Value& schema, const std::string& path)
         Range(schema, "scale", .75, 3);
         Choices(schema, "position", {0, 1});
         Choices(schema, "edgeRevealGesture", {0, 1});
+        VisitStatusBarReadoutModes([&](const char* key, auto, bool supportsAlternating) {
+            if (supportsAlternating) Choices(schema, key, {0, 1, 2});
+            else Choices(schema, key, {0, 1});
+        });
     }
     if (path == "general")
     {
@@ -163,6 +167,11 @@ void Enrich(Value& schema, const std::string& path)
     }
     if (path == "general.statusBar.trayPanels")
         schema.object["maxItems"] = Number(kMaxTrayPanelId);
+    if (path == "general.statusBar.itemMonitorVisibility")
+    {
+        for (const auto& field : kStatusBarItemMonitorVisibilityFields)
+            Range(schema, field.key, 1, kAllBarMonitorRoles);
+    }
     if (path == "general.statusBar.trayPanels[]")
     {
         Range(schema, "id", 1, kMaxTrayPanelId);
@@ -206,6 +215,8 @@ void ValidatePatch(const Value& patch, const Value& schema, const std::string& p
 {
     if (const auto* readOnly = schema.Find("readOnly"); readOnly && readOnly->boolean)
         throw Error("read_only", path + " is not directly writable");
+    if (const auto* nullable = schema.Find("nullable"); patch.IsNull() && nullable && nullable->boolean)
+        return;
     if (const auto* choices = schema.Find("enum"); choices && !choices->array.empty() &&
         std::none_of(choices->array.begin(), choices->array.end(), [&](const auto& item) { return Serialize(item) == Serialize(patch); }))
         throw Error("invalid_params", path + " has an unsupported value", -32602);

@@ -14,6 +14,17 @@ inline void RestorePlacement(const layout_storage::WidgetRecord& saved,
 {
     widget.gridCell = {decode(saved.page), saved.column, saved.row};
     widget.gridSpan = {std::max(1, saved.width), std::max(1, saved.height)};
+    if (widget.type == DesktopWidgetType::LuaScript &&
+        saved.barPosition > static_cast<int>(WidgetBarPosition::Desktop) &&
+        saved.barPosition <= static_cast<int>(WidgetBarPosition::StatusMixed))
+    {
+        widget.barPlacement.position = static_cast<WidgetBarPosition>(saved.barPosition);
+        widget.barPlacement.order = std::max(0, saved.barOrder);
+        if (saved.barVisibility >= 1 && saved.barVisibility <= kAllBarMonitorRoles)
+            widget.barPlacement.visibility = saved.barVisibility;
+        widget.barPlacement.shortcut = saved.barShortcut &&
+            !IsDockWidgetPosition(widget.barPlacement.position);
+    }
 }
 
 template<class Decode, class NormalizeKey>
@@ -113,8 +124,13 @@ inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Enc
          << "\", \"x\": " << w.gridCell.column
          << ", \"y\": " << w.gridCell.row
          << ", \"w\": " << std::max(1, w.gridSpan.columns)
-         << ", \"h\": " << std::max(1, w.gridSpan.rows)
-         << ", \"autoCollect\": " << (w.autoCollect ? "true" : "false")
+         << ", \"h\": " << std::max(1, w.gridSpan.rows);
+    if (w.barPlacement.OnBar())
+        file << ", \"barPosition\": " << static_cast<int>(w.barPlacement.position)
+             << ", \"barOrder\": " << w.barPlacement.order
+             << ", \"barVisibility\": " << w.barPlacement.visibility
+             << ", \"barShortcut\": " << (w.barPlacement.shortcut ? "true" : "false");
+    file << ", \"autoCollect\": " << (w.autoCollect ? "true" : "false")
          << ", \"dissolveWhenSingle\": " << (w.dissolveWhenSingle ? "true" : "false")
          << ", \"listMode\": " << (w.listMode ? "true" : "false")
          << ", \"listColumns\": " << snowdesktop::list_detail_rules::ListColumns(w)

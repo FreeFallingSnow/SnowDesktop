@@ -140,6 +140,7 @@ struct LuaWidgetMenuItem
     std::string surface = "desktop";
     snowdesktop::widget_runtime::InteractionValue contextValue;
     std::uint64_t runtimeToken = 0;
+    HMONITOR barMonitor = nullptr;
     std::vector<LuaWidgetMenuItem> children; ///< 子菜单；仅叶子项投递动作
 };
 
@@ -526,7 +527,25 @@ public:
     bool RenderWidgetPanel(const std::wstring& widgetId,
         ID2D1DeviceContext* context, RECT bounds,
         std::string_view surface = "panel",
-        const RECT* scrollbarBounds = nullptr);
+        const RECT* scrollbarBounds = nullptr, bool statusBarPanel = false,
+        HMONITOR statusBarMonitor = nullptr, UINT statusBarDpi = 0);
+    std::optional<WidgetBarPresentation> GetBarPresentation(
+        const std::wstring& widgetId) const;
+    void SetWidgetBarVisible(const std::wstring& widgetId, bool visible);
+    bool OpenStatusBarWidgetPanel(const std::wstring& widgetId, RECT desktopClientAnchor,
+        HMONITOR monitor, UINT dpi);
+    int MeasureWidgetStatusBar(const std::wstring& widgetId, HMONITOR monitor,
+        UINT dpi, int thicknessPx);
+    bool RenderWidgetStatusBar(const std::wstring& widgetId, ID2D1DeviceContext* context,
+        RECT bounds, HMONITOR monitor, UINT dpi, int contentTheme = -1);
+    bool InvokeWidgetStatusBarAction(const std::wstring& widgetId, HMONITOR monitor,
+        int localX, int localY);
+    int MeasureWidgetDock(const std::wstring& widgetId, HMONITOR monitor,
+        UINT dpi, int thicknessPx, bool vertical);
+    bool RenderWidgetDock(const std::wstring& widgetId, ID2D1DeviceContext* context,
+        RECT bounds, HMONITOR monitor, UINT dpi, bool vertical, int contentTheme = -1);
+    bool InvokeWidgetDockAction(const std::wstring& widgetId, HMONITOR monitor,
+        int localX, int localY);
     void TickRuntime();
     /** @brief 在 UI 线程消费一次已合并的音频分析更新。 */
     void OnAudioAnalysisWake();
@@ -606,7 +625,8 @@ public:
         const std::wstring& widgetId, int x = -1, int y = -1,
         std::string_view surface = "desktop",
         bool componentScopeOnly = false,
-        const LuaWidgetMenuItem* refreshTarget = nullptr);
+        const LuaWidgetMenuItem* refreshTarget = nullptr,
+        HMONITOR barMonitor = nullptr);
 
     bool InvokeMenu(const std::wstring& widgetId,
         const LuaWidgetMenuItem& menuItem);
@@ -1307,6 +1327,12 @@ public:
         std::string_view surface = {});
 
 private:
+    int MeasureWidgetBar(const std::wstring& widgetId, HMONITOR monitor, UINT dpi,
+        int thicknessPx, bool vertical, bool dock);
+    bool RenderWidgetBar(const std::wstring& widgetId, ID2D1DeviceContext* context,
+        RECT bounds, HMONITOR monitor, UINT dpi, bool vertical, int contentTheme, bool dock);
+    bool InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR monitor,
+        int localX, int localY, bool dock);
     void ReconcileHostViewKeyboardFocus(LuaWidget& widget, std::string_view surface);
     void RevealHostViewKeyboardFocus(LuaWidget& widget, std::string_view surface);
     friend class snowdesktop::widget_runtime::WidgetEngineSettingsBackend;

@@ -488,6 +488,19 @@ inline constexpr auto Fields<TrayPanelSettings> = std::to_array<Description>({
 });
 
 template<>
+inline constexpr auto Fields<StatusBarItemMonitorVisibility> = std::to_array<Description>({
+    {"menu", "Selects the monitor roles for the system menu button."},
+    {"cpu", "Selects the monitor roles for the CPU readout."},
+    {"memory", "Selects the monitor roles for the memory and VRAM readout."},
+    {"gpu", "Selects the monitor roles for the GPU readout."},
+    {"processorPower", "Selects the monitor roles for the processor power readout."},
+    {"traffic", "Selects the monitor roles for the network traffic readout."},
+    {"diskIo", "Selects the monitor roles for the disk read and write readout."},
+    {"tray", "Selects the monitor roles for the whole tray, including its icons and overflow button."},
+    {"controlCenter", "Selects the monitor roles for the whole control-center entry and its indicators."},
+});
+
+template<>
 inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"enabled", "Shows the SnowDesktop status bar on the selected monitors. Clearing all display-scope checkboxes turns it off. Turning it back on with this switch restores the saved selection. It merges with Dock where both bars use the same attached edge."},
     {"position", "Places the standalone status bar at the bottom with 0 or top with 1. Merged positioning follows the combined bar. Built-in status bar panels open inward from the effective edge on their source monitor."},
@@ -539,7 +552,7 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"foregroundAppName", "Displays the name of the active application when available."},
     {"foregroundAppNameCentered", "Centers the foreground application name. The clock and notification layout adjusts around it."},
     {"appWindow", "Overrides the bar appearance for the eligible non-maximized application-window scene when enabled."},
-    {"metricOrder", "Orders the six information groups by identifier: cpu, gpu, memory, processorPower, traffic and diskIo. Only enabled groups appear."},
+    {"metricOrder", "Orders enabled information groups and mixed status-bar components in one shared row. Native identifiers are cpu, gpu, memory, processorPower, traffic and diskIo. A component uses bar-widget: followed by its UTF-8 instance identifier. Each item's monitor scope determines where it appears."},
     {"lastMonitorOverride", "Overrides selected status bar fields for the last monitor. Null fields follow the first monitor's settings. Editing requires Advanced Features."},
     {"otherMonitorOverride", "Overrides selected status bar fields for all monitors between the first and last. Null fields follow the first monitor's settings. Editing requires Advanced Features."},
     {"lastMonitorThemes", "Overrides the standalone status bar's default and window-scene themes for the last screen. A merged bar follows its screen's Dock theme. Adding overrides requires Advanced Features."},
@@ -561,6 +574,7 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"diskIo", "Shows aggregate physical disk read and write throughput. Clicking opens the disk throughput panel."},
     {"processorPowerReadoutMode", "0 stacks CPU and GPU watts in tall bars and otherwise alternates every three seconds. 1 shows both on one line. 2 always alternates."},
     {"diskIoReadoutMode", "0 stacks read and write rates in tall bars and otherwise shows both on one line. 1 always shows both on one line. 2 alternates every three seconds."},
+    {"itemMonitorVisibility", "Sets the display scope of individual status-bar items. For each item, add 1 for first, 2 for last and 4 for other monitors. The default is 7. A sole monitor is both first and last. If the selection has no status bar, the item temporarily appears on the first available status bar. The item's own visibility and the status bar enable setting still apply."},
 });
 
 template<>
@@ -569,6 +583,13 @@ inline constexpr auto Fields<StatusBarMonitorOverride> = std::to_array<Descripti
     {"scale", "Scales this role's standalone status bar and newly opened built-in status bar panels from 0.75 through 3. Panels can shrink to fit the work area. A merged bar uses the common merged height. Null inherits the first monitor."},
     {"showOnlyWhenSummoned", "Hides this role's standalone status bar until summoned. A merged status bar follows the Dock. Null inherits the first monitor."},
     {"edgeRevealGesture", "Chooses swipe with 0 or hover with 1 for the standalone status bar on this role. Null inherits the first monitor."},
+    {"controlCenterSingleIcon", "Displays a single control-center icon when true and the group of indicators when false. Null inherits the first monitor. Global control-center visibility and the control center's item display scope still apply."},
+    {"cpuReadoutMode", "Selects adaptive, single-line or alternating CPU utilization and temperature with 0, 1 or 2. Null inherits the first monitor."},
+    {"memoryReadoutMode", "Selects adaptive, single-line or alternating RAM and dedicated VRAM utilization with 0, 1 or 2. Null inherits the first monitor."},
+    {"gpuReadoutMode", "Selects adaptive, single-line or alternating GPU utilization and temperature with 0, 1 or 2. Null inherits the first monitor."},
+    {"trafficReadoutMode", "Selects adaptive, single-line or alternating download and upload rates with 0, 1 or 2. Null inherits the first monitor."},
+    {"processorPowerReadoutMode", "Selects adaptive, single-line or alternating CPU and GPU power with 0, 1 or 2. Null inherits the first monitor."},
+    {"diskIoReadoutMode", "Selects adaptive, single-line or alternating disk read and write rates with 0, 1 or 2. Null inherits the first monitor."},
 });
 
 template<>

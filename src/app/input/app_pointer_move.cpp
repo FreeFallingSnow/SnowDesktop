@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "system/status_bar/status_bar.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
@@ -279,6 +280,8 @@ bool DesktopApp::OnNativeMouseMoveAt(
 {
     if (dragPreviewSynced)
         *dragPreviewSynced = false;
+    if (!barWidgetPointer_.id.empty() && (barWidgetPointer_.window == hwnd_ || handlingFloatingDockInput_) &&
+        RouteDockBarWidgetPointer(barWidgetPointer_.window, WM_MOUSEMOVE, wp, current)) return true;
     constexpr WPARAM mouseButtons = MK_LBUTTON | MK_RBUTTON | MK_MBUTTON |
         MK_XBUTTON1 | MK_XBUTTON2;
     const HWND captured = snowdesktop::private_pointer::Capture();
@@ -996,6 +999,24 @@ void DesktopApp::OnMouseMoveAt(
 
         const DesktopWidgetType movingType =
             widgets_[mouseDownWidgetIndex_].type;
+        if (movingType == DesktopWidgetType::LuaScript && IsBarWidgetPlacementDrag())
+        {
+            if (!barWidgetDesktopPreview_)
+            {
+                barWidgetDesktopPreview_ = true;
+                RefreshBarWidgetPresentation();
+            }
+            barWidgetDrop_ = IsPointOccludedByOpenPopup(current) ? std::nullopt :
+                FindBarWidgetDropTarget(widgets_[mouseDownWidgetIndex_].id, current);
+            if (statusBar_) statusBar_->SetWidgetDropMarker(barWidgetDrop_ ? barWidgetDrop_->marker : RECT{});
+            if (barWidgetDrop_)
+            {
+                widgetDockTarget_ = false;
+                widgetDockTargetContainer_ = nullptr;
+                ShowDragHintWindow(current, _LW("core.drag.move_widget"));
+                return;
+            }
+        }
         // Hovering a stack target must not resize the source preview, including
         // the next sample after leaving that target or changing modifiers.
         widgetPreviewSpan_ = widgetDragOriginalSpan_;

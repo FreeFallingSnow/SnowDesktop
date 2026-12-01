@@ -569,6 +569,7 @@
 - **续证（2026-11-18）**：Task `code-health-20261118` 在剪贴板批次 `565e44309195466e9b02ff255cbe2c40` 已冻结期间，以 `watch wait --condition files --files src/app/app.h` 获得票据 `307f0fccdea4ecc3790b442b43fdafbc` 和 `eligible`。`git status` 与 `task-list.sourceChanges` 显示该路径仍有前序任务的未提交改动。没有重新认领或启动验证，得到用户授权后由文件所有者补齐声明，两项任务合用续修 Run `672af510c8b6475a85ffb8ed27dfbe08`。文件可安全认领的等待条件仍待处理。
 
 - **视图树续证（2026-11-18）**：Task `code-health-03` 的文件票据 `e07811479072ae97f1ab95430430a2e4` 返回 `eligible` 后，Git 复核发现前序 Run `341657452b4841f2a3ee2a8a4359453b` 对 `cmake/sources/Host.cmake` 的修改仍待提交。本任务保留前序归属，以只读进程观察该路径与 HEAD 一致，再取得执行和编辑权。没有接手前序修改或为此重复构建。现有文件票据仍需补充等待待提交改动的条件。
+- **栏组件编辑窗口续证（2026-12-01）**：Task `task-f9da87b6692f4b58970f56063e80ff21` 在批次 `d638c74cd1da4a93a80fd08b9a492eba` 修订 0 可编辑独立路径，`claim -Add` 对 `src/app/app.h` 返回 `Newly claimed paths already have changes; review/adopt them explicitly with -AdoptExistingChanges. No claim was changed.`。该文件由已就绪的 Explorer 任务认领，状态栏模型与显示文件由同批状态栏任务认领。本任务把 33 个跟踪路径和 5 个新文件分别保存成可恢复补丁与校验副本，仅撤回自己的编辑成员，让前序候选先冻结、提交。等待票据 `49a6cdb2ee52be41dac3c8b8797ab471` 观察原有重叠路径。沿用既有归属和构建执行权，待评估能否让有待交接路径的新任务在捕获前暂停自身编辑并保留空闲路径上的未验证代码，减少手工保存和恢复。
 
 ### CF-026 打包脚本变更阻止复验已保存候选
 

@@ -267,6 +267,9 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
 {
     using snowdesktop::component_preview::ApplyKind;
     if (settings.kind == ApplyKind::None) return {};
+    const bool directBar = settings.barPosition != snowdesktop::WidgetBarPosition::Desktop;
+    if (directBar && (settings.kind != ApplyKind::LuaScript || settings.packageId.empty() ||
+        !widgetEngine_ || DeferBarWidgetPreviewApply(screenPoint, settings))) return {};
 
     lastContextMenuScreenPoint_ = screenPoint;
     GridSpan span{
@@ -382,7 +385,11 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
             // Ordinary adds retain permission/error placeholders without a Lua
             // runtime. Only a creation preset requires a live settings model.
             if (!widgetEngine_->EnsureWidgetLoaded(widget.id, settings.packageId) &&
-                !settings.creationPresetId.empty()) return {};
+                (directBar || !settings.creationPresetId.empty()))
+            {
+                if (directBar) widgetEngine_->DeleteWidgetInstance(widget.id);
+                return {};
+            }
             if (!settings.creationPresetId.empty())
             {
                 const auto manifest = WidgetEngine::GetWidgetManifest(settings.packageId);
@@ -429,6 +436,51 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
     const bool enumerateFolder =
         widget.type == DesktopWidgetType::FolderMapping;
     const std::wstring createdId = widget.id;
+    if (directBar)
+    {
+        const bool dock = snowdesktop::IsDockWidgetPosition(settings.barPosition);
+        const auto presentation = widgetEngine_->GetBarPresentation(createdId);
+        if (!presentation || (dock ? !presentation->dock :
+            (!presentation->statusContent && presentation->statusGlyph.empty())) ||
+            BarWidgetMonitors(dock).empty())
+        {
+            widgetEngine_->DeleteWidgetInstance(createdId);
+            return {};
+        }
+        if (!dock && presentation->statusShortcut)
+        {
+            AddWidgetToGrid(std::move(widget), span);
+        }
+        else
+        {
+            const GridPage* page = GridPageFromScreenPoint(screenPoint);
+            if (!page) page = GetFirstPageGridPage();
+            if (!page)
+            {
+                widgetEngine_->DeleteWidgetInstance(createdId);
+                return {};
+            }
+            POINT local = screenPoint;
+            ScreenToClient(hwnd_, &local);
+            ConfigureWidgetGridLimits(widget);
+            widget.gridSpan = ClampWidgetGridSpan(widget, span, page->columns, page->rows);
+            widget.gridCell = {page->id,
+                std::clamp(GetGridAxisIndexFromPoint(*page, local.x, true), 0,
+                    (std::max)(0, page->columns - widget.gridSpan.columns)),
+                std::clamp(GetGridAxisIndexFromPoint(*page, local.y, false), 0,
+                    (std::max)(0, page->rows - widget.gridSpan.rows))};
+            widgets_.push_back(std::move(widget));
+        }
+        if (CommitBarWidgetDrop(createdId, {settings.barPosition, widgets_.size(), {}}))
+            return createdId;
+        if (std::erase_if(widgets_, [&](const auto& entry) { return entry.id == createdId; }))
+        {
+            LayoutItems();
+            RequestLayoutSave();
+        }
+        widgetEngine_->DeleteWidgetInstance(createdId);
+        return {};
+    }
     AddWidgetToGrid(std::move(widget), span);
     // LayoutItems may remove an empty-page Guide during this insertion.
     // Confirm the created instance rather than comparing vector sizes.

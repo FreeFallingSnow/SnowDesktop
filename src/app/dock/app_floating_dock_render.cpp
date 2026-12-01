@@ -478,13 +478,15 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
         };
         if (hwnd_ && IsWindow(hwnd_) &&
             ScreenToClient(hwnd_, &hitDesktopPoint) &&
-            snowdesktop::floating_dock_rules::
+            (snowdesktop::floating_dock_rules::
                 IsVisualOnlyPoint(
                     hitDesktopPoint,
                     host.dockRect,
-                    host.popupRect))
+                    host.popupRect) ||
+             (host.container && !PtInRect(&host.popupRect, hitDesktopPoint) &&
+                host.container->IsWidgetIslandGap(hitDesktopPoint))))
         {
-            // Titles, launch overdraw and border padding are visual only.
+            // Titles, launch overdraw, border padding and island gaps are visual only.
             // Expanding the visible region must not enlarge the Dock's
             // hover, click or drag target.
             return HTTRANSPARENT;
@@ -670,6 +672,7 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     }
     case WM_CANCELMODE:
     case WM_CAPTURECHANGED:
+        if (RouteDockBarWidgetPointer(hwnd, msg, wp, desktopPoint())) return 0;
         if (msg == WM_CANCELMODE) CancelRenameClick();
         if (snowdesktop::floating_popup_rules::ShouldCancelPointerPressForHostMessage(
                 msg == WM_CANCELMODE, hwnd, snowdesktop::private_pointer::Capture(),

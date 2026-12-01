@@ -37,6 +37,17 @@ extern "C" {
 #include <utility>
 #include <vector>
 
+struct WidgetBarPresentation
+{
+    std::wstring statusGlyph;
+    std::wstring title;
+    bool statusShortcut = false;
+    bool statusContent = false;
+    bool dock = false;
+    int panelWidth = 360;
+    int panelHeight = 200;
+};
+
 /**
  * @struct LuaWidget
  * @brief 运行时小部件实例的完整状态描述
@@ -50,6 +61,15 @@ extern "C" {
  */
 struct LuaWidget
 {
+    struct BarFrame
+    {
+        RECT bounds{};
+        UINT dpi = USER_DEFAULT_SCREEN_DPI;
+        bool vertical = false;
+        snowdesktop::widget_runtime::WidgetInteractionRegions regions;
+        int contentTheme = -1;
+    };
+
     struct ApplicationReference
     {
         std::string catalogId;
@@ -189,11 +209,17 @@ struct LuaWidget
     bool customStyle = false;            ///< 是否启用了自定义主题样式
     bool followPersonalizationDefault = false; ///< 尚未保存外观状态时是否默认跟随全局
     bool hasBackgroundLayer = false;     ///< 是否声明桌面装饰背景层
+    WidgetBarPresentation barPresentation;
+    std::unordered_map<HMONITOR, BarFrame> dockFrames;
+    std::unordered_map<HMONITOR, BarFrame> statusBarFrames;
+    bool barVisible = false;
     snowdesktop::widget_runtime::WidgetOutline outline;
     LuaWidgetTheme theme;                ///< 自定义主题配置（当 customStyle 为 true 时生效）
     LuaWidgetPreviewDataState previewDataState =
         LuaWidgetPreviewDataState::Ready; ///< 作者预览的确定性数据状态
     LuaWidgetSurfaceContext surfaceContext; ///< 当前显示器、工作区与 DPI 摘要
+    HMONITOR statusBarPanelMonitor = nullptr;
+    UINT statusBarPanelDpi = 0;
     std::vector<LuaWidgetManifest::Setting> scriptSettings; ///< Lua 顶层声明式设置
     std::vector<LuaWidgetManifest::SettingGroup> scriptSettingGroups; ///< Lua 顶层设置分组
     std::vector<LuaWidgetManifest::SettingPreset> scriptPresets; ///< Lua 顶层声明式预设

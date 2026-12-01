@@ -544,6 +544,7 @@ bool OptionValue(const ApplySettings& settings, OptionSetting setting)
     case OptionSetting::ShowFileCategories:
         return settings.showFileCategories;
     case OptionSetting::ShowSearchBox: return settings.showSearchBox;
+    case OptionSetting::BarSide: return IsTrailingWidgetPosition(settings.barPosition);
     }
     return false;
 }
@@ -578,6 +579,11 @@ void SetOptionValue(ApplySettings& settings,
         settings.showFileCategories = value; break;
     case OptionSetting::ShowSearchBox:
         settings.showSearchBox = value; break;
+    case OptionSetting::BarSide:
+        settings.barPosition = IsDockWidgetPosition(settings.barPosition)
+            ? (value ? WidgetBarPosition::DockTrailing : WidgetBarPosition::DockLeading)
+            : (value ? WidgetBarPosition::StatusTrailing : WidgetBarPosition::StatusLeading);
+        break;
     }
 }
 
@@ -591,6 +597,7 @@ std::wstring SettingsCacheSuffix(
         (settings.dateHeaders ? L"1" : L"0") +
         (settings.showFileCategories ? L"1" : L"0") +
         (settings.showSearchBox ? L"1" : L"0") +
+        L":bar:" + std::to_wstring(static_cast<int>(settings.barPosition)) +
         (hovered ? L":hover" : L":idle");
 }
 
@@ -1209,7 +1216,8 @@ bool Window::RenderCurrent()
     const bool hasCardHeader = HasVisibleText(card.title) ||
         HasVisibleText(card.sizeLabel);
     const bool hasDescription = HasVisibleText(card.description);
-    const bool hasApplyButton = HasVisibleText(model_.applyLabel);
+    const auto& applyLabel = card.applyLabel.empty() ? model_.applyLabel : card.applyLabel;
+    const bool hasApplyButton = HasVisibleText(applyLabel);
     const int cardHeaderHeight = hasCardHeader ? Scale(21, dpi_) : 0;
     const int descriptionHeight = MeasureTextHeight(measureDc, bodyFont,
         card.description, textWidth,
@@ -1557,7 +1565,7 @@ bool Window::RenderCurrent()
         RoundedBox(pixels, width_, height_, applyRect_, Scale(8, dpi_),
             palette.accent, palette.accent, controlCoverage.data());
         DrawCenteredText(dc, cardTitleFont, RGB(255, 255, 255),
-            model_.applyLabel, applyRect_);
+            applyLabel, applyRect_);
     }
 
     if (titleFont) DeleteObject(titleFont);

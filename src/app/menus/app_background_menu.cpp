@@ -639,7 +639,8 @@ DesktopApp::RenderWidgetMenuPreview(
     const std::unordered_map<std::string, std::string>& previewStorage,
     int width, int height, UINT dpi,
     const snowdesktop::component_preview::StagePlacement& stage,
-    bool hovered, std::string_view creationPresetId)
+    bool hovered, std::string_view creationPresetId, snowdesktop::WidgetBarPosition barPosition,
+    bool dockVertical)
 {
     using snowdesktop::component_preview::Bitmap;
     Bitmap result;
@@ -679,12 +680,14 @@ DesktopApp::RenderWidgetMenuPreview(
     context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
 
     data->selected = false;
+    const bool barPreview = barPosition != snowdesktop::WidgetBarPosition::Desktop;
+    const bool dockPreview = snowdesktop::IsDockWidgetPosition(barPosition);
     const bool iconMode = data->singleCellIconMode && data->gridSpan.columns == 1 && data->gridSpan.rows == 1;
     const RECT desktopFrame = iconMode
         ? data->bounds : GetStandaloneWidgetFrameRect(*data);
-    if (IsRectEmptyRect(desktopFrame) ||
+    if (!barPreview && (IsRectEmptyRect(desktopFrame) ||
         desktopFrame.right - desktopFrame.left != width ||
-        desktopFrame.bottom - desktopFrame.top != height)
+        desktopFrame.bottom - desktopFrame.top != height))
         return {};
     std::unique_ptr<WidgetEngine> previewEngine;
     if (data->type == DesktopWidgetType::LuaScript)
@@ -720,13 +723,14 @@ DesktopApp::RenderWidgetMenuPreview(
                     data->id, data->packageId, effective)) return {};
         }
     }
-    std::unique_ptr<Widget> widget = CreateWidget(data, this);
-    if (!widget) return {};
+    std::unique_ptr<Widget> widget;
+    if (!barPreview) widget = CreateWidget(data, this);
+    if ((!barPreview && !widget) || (barPreview && !previewEngine)) return {};
 
     const PersonalizationSettings globalAppearance = CurrentPersonalization();
     PersonalizationSettings stageAppearance = globalAppearance;
     bool customStyle = false;
-    if (previewEngine)
+    if (previewEngine && !barPreview)
     {
         customStyle = previewEngine->HasCustomStyle(data->id);
         if (customStyle)
@@ -785,7 +789,7 @@ DesktopApp::RenderWidgetMenuPreview(
         // shared Dock renderer owns the icon material and its outline.
         ComPtr<ID2D1Factory> outlineFactory;
         context->GetFactory(&outlineFactory);
-        const auto widgetOutline = !iconMode && previewEngine ?
+        const auto widgetOutline = !iconMode && !barPreview && previewEngine ?
             previewEngine->ResolveWidgetOutline(data->id, outlineFactory.Get(),
                 ToD2DRect(stageBounds)).positioned : nullptr;
         snowdesktop::widget_preview::DrawStage(context.Get(), stageBounds,
@@ -825,24 +829,43 @@ DesktopApp::RenderWidgetMenuPreview(
             }
         }
     }
-    context->SetTransform(D2D1::Matrix3x2F::Translation(
-        static_cast<float>(-desktopFrame.left),
-        static_cast<float>(-desktopFrame.top)));
-    snowdesktop::WidgetRenderOptions options;
-    options.previewScene = scene.get();
-    options.luaEngine = previewEngine.get();
-    options.pointer = hovered
-        ? (iconMode ? POINT{ (desktopFrame.left + desktopFrame.right) / 2,
-            (desktopFrame.top + desktopFrame.bottom) / 2 }
-            : POINT{ desktopFrame.left + 1, desktopFrame.top + 1 })
-        : POINT{ -32000, -32000 };
-    options.frame = desktopFrame;
-    options.dpi = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
-    options.interactive = true;
-    options.registerBackdrop = false;
+    bool rendered = true;
+    if (barPreview)
     {
-        // An offscreen preview must never publish its icon glass to the live
-        // desktop compositor. Its wallpaper/material was drawn locally above.
+        const UINT previewDpi = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
+        const bool vertical = dockPreview && dockVertical;
+        const int barLength = vertical ? height : width;
+        const int thickness = vertical ? width : height;
+        const int padding = std::clamp(MulDiv(8, static_cast<int>(previewDpi), 96), 0, barLength / 4);
+        const int measured = dockPreview
+            ? previewEngine->MeasureWidgetDock(data->id, nullptr, previewDpi, thickness, vertical)
+            : previewEngine->MeasureWidgetStatusBar(data->id, nullptr, previewDpi, thickness);
+        const int length = std::clamp(measured, 0, barLength - 2 * padding);
+        const int start = snowdesktop::IsTrailingWidgetPosition(barPosition) ? barLength - padding - length : padding;
+        const RECT frame = vertical ? RECT{0, start, width, start + length} : RECT{start, 0, start + length, height};
+        const int contentTheme = stage.lightTheme ? 1 : 0;
+        rendered = length > 0 && (dockPreview
+            ? previewEngine->RenderWidgetDock(data->id, context.Get(), frame, nullptr, previewDpi, vertical, contentTheme)
+            : previewEngine->RenderWidgetStatusBar(data->id, context.Get(), frame, nullptr, previewDpi, contentTheme));
+    }
+    else
+    {
+        context->SetTransform(D2D1::Matrix3x2F::Translation(
+            static_cast<float>(-desktopFrame.left),
+            static_cast<float>(-desktopFrame.top)));
+        snowdesktop::WidgetRenderOptions options;
+        options.previewScene = scene.get();
+        options.luaEngine = previewEngine.get();
+        options.pointer = hovered
+            ? (iconMode ? POINT{ (desktopFrame.left + desktopFrame.right) / 2,
+                (desktopFrame.top + desktopFrame.bottom) / 2 }
+                : POINT{ desktopFrame.left + 1, desktopFrame.top + 1 })
+            : POINT{ -32000, -32000 };
+        options.frame = desktopFrame;
+        options.dpi = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
+        options.interactive = true;
+        options.registerBackdrop = false;
+        // The preview samples its own backdrop and draws offscreen.
         snowdesktop::WidgetIconBackdrops previewIconBackdrops;
         const auto previousIconBackdrops = desktopWidgetIconBackdropsDrawing_;
         desktopWidgetIconBackdropsDrawing_ = &previewIconBackdrops;
@@ -859,7 +882,7 @@ DesktopApp::RenderWidgetMenuPreview(
         if (FolderEntry* entry = scene->FindFolderEntry(sample.key))
             EraseD2DIconCacheForBitmap(entry->iconBitmap);
     }
-    if (FAILED(drawResult))
+    if (!rendered || FAILED(drawResult))
     {
         result = {};
         return result;
@@ -926,6 +949,8 @@ DesktopApp::BuildAddWidgetMenuPreview(
     }
 
     const PersonalizationSettings appearance = CurrentPersonalization();
+    const auto dockLayout = DockLayoutForMonitor(MonitorFromPoint(lastContextMenuScreenPoint_, MONITOR_DEFAULTTONEAREST));
+    const bool dockVertical = dockLayout.position == DockPosition::Left || dockLayout.position == DockPosition::Right;
     const std::wstring appearanceKey =
         std::to_wstring(menuIconDpi_) + L":" +
         std::to_wstring(menuLightTheme_) + L":" +
@@ -1115,7 +1140,7 @@ DesktopApp::BuildAddWidgetMenuPreview(
             std::to_wstring(card.previewWidth) + L"x" +
             std::to_wstring(card.previewHeight) + L":" +
             std::to_wstring(rootData ? rootData->cellScale : 1.0f);
-        card.render = [this, scene, rootId, storage](
+        card.render = [this, scene, rootId, storage, dockVertical](
                 int width, int height, UINT dpi,
                 const snowdesktop::component_preview::StagePlacement& stage,
                 const snowdesktop::component_preview::ApplySettings& settings,
@@ -1141,7 +1166,7 @@ DesktopApp::BuildAddWidgetMenuPreview(
             }
             return RenderWidgetMenuPreview(
                 scene, rootId, storage, width, height, dpi, stage, hovered,
-                settings.creationPresetId);
+                settings.creationPresetId, settings.barPosition, dockVertical);
         };
         if (rootData)
         {
@@ -1473,6 +1498,17 @@ DesktopApp::BuildAddWidgetMenuPreview(
     }
     auto presets = manifest.creationPresets;
     if (presets.empty()) presets.emplace_back();
+    const auto barPresentation = [&]() -> std::optional<WidgetBarPresentation> {
+        if (!d2dDevice_ || !dwriteFactory_) return {};
+        ComPtr<ID2D1DeviceContext> context;
+        if (FAILED(d2dDevice_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &context)) || !context)
+            return {};
+        WidgetEngine engine;
+        constexpr auto id = L"catalog-bar-preview";
+        if (!engine.InitPreview(context.Get(), dwriteFactory_.Get()) ||
+            !engine.EnsureWidgetPreviewLoaded(id, packageId, variants.front().storage)) return {};
+        return engine.GetBarPresentation(id);
+    }();
     for (const auto& variant : variants)
     {
         for (const auto& preset : presets)
@@ -1500,6 +1536,39 @@ DesktopApp::BuildAddWidgetMenuPreview(
             model.cards.back().description = Utf8ToWide(variant.description);
             model.cards.back().applySettings.creationPresetId = preset.id;
             model.cards.back().applySettings.sizeVariantId = variant.id;
+            if (&variant != &variants.front() || !barPresentation) continue;
+
+            const Card desktop = model.cards.back();
+            const auto appendBar = [&](snowdesktop::WidgetBarPosition position, const char* label) {
+                Card card = desktop;
+                const bool dock = snowdesktop::IsDockWidgetPosition(position);
+                const int dpi = menuIconDpi_ ? static_cast<int>(menuIconDpi_) : USER_DEFAULT_SCREEN_DPI;
+                const bool vertical = dock && dockVertical;
+                const int thickness = MulDiv(dock ? 44 : 32, dpi, 96);
+                const int length = MulDiv(320, dpi, 96);
+                card.previewWidth = vertical ? thickness : length;
+                card.previewHeight = vertical ? length : thickness;
+                card.title += L" · ";
+                card.title += _LW(label);
+                card.sizeLabel.clear();
+                card.cacheKey += dock ? L":dock" : L":status-bar";
+                card.applyLabel = _LW("app.menu.add_widget");
+                card.applySettings.barPosition = position;
+                if (position != snowdesktop::WidgetBarPosition::StatusMixed)
+                {
+                    card.options.push_back({OptionSetting::BarSide,
+                        _LW("app.settings.dock_position"),
+                        _LW(vertical ? "app.dock.top" : "app.dock.left"),
+                        _LW(vertical ? "app.dock.bottom" : "app.dock.right")});
+                }
+                model.cards.push_back(std::move(card));
+            };
+            if ((barPresentation->statusContent || !barPresentation->statusGlyph.empty()) &&
+                !BarWidgetMonitors(false).empty())
+                appendBar(barPresentation->statusContent ? snowdesktop::WidgetBarPosition::StatusMixed :
+                    snowdesktop::WidgetBarPosition::StatusLeading, "settings.nav.statusBar");
+            if (barPresentation->dock && !BarWidgetMonitors(true).empty())
+                appendBar(snowdesktop::WidgetBarPosition::DockLeading, "settings.nav.dock");
         }
     }
 

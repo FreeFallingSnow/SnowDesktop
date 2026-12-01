@@ -13,6 +13,7 @@
 #include "layout/category_collection_types.h"
 #include "layout/folder_sort_types.h"
 #include "layout/list_detail_types.h"
+#include "widget/runtime/widget_bar_placement.h"
 
 #include <cstdint>
 #include <optional>
@@ -509,6 +510,7 @@ struct DesktopWidget
     GridCell gridCell;
     GridSpan gridSpan;
     GridSpan minGridSpan{ 1, 1 };
+    snowdesktop::WidgetBarPlacement barPlacement;
     GridSpan maxGridSpan{ 0, 0 }; // 0 means unrestricted (up to the current grid page)
     RECT bounds{};
     float cellScale = 1.0f; // Runtime layout cache; recalculated by LayoutItems().

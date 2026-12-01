@@ -506,8 +506,9 @@ bool WidgetEngine::InvokeLifecycleEvent(LuaWidget& widget,
         widget.preview ? &widget.previewStorage : nullptr);
     WidgetExecutionContextGuard contextGuard(d2dState_, widget.widgetId);
     snowdesktop::lua_runtime::StackGuard stackGuard(widget.state);
-    SetWidgetRectContext(d2dState_, BoundsForSurface(
-        widget, CurrentWidgetSurface(d2dState_)));
+    if (!d2dState_ || !d2dState_->barSurface)
+        SetWidgetRectContext(d2dState_, BoundsForSurface(
+            widget, CurrentWidgetSurface(d2dState_)));
     bool invoked = false;
     std::string error;
     struct EventArguments
@@ -1135,6 +1136,46 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     const bool hasBackgroundLayer = lua_istable(state, -1);
     lua_pop(state, 1);
 
+    WidgetBarPresentation barPresentation;
+    barPresentation.title = Utf8ToWide(name);
+    const auto declaresBar = [](const auto& features) {
+        return std::find(features.begin(), features.end(), "widget.bar") != features.end();
+    };
+    if (declaresBar(pending.manifest.requiredFeatures) ||
+        declaresBar(pending.manifest.optionalFeatures))
+    {
+        lua_getfield(state, -1, "statusBar");
+        if (lua_istable(state, -1))
+        {
+            lua_getfield(state, -1, "glyph");
+            if (lua_type(state, -1) == LUA_TSTRING)
+                barPresentation.statusGlyph = Utf8ToWide(lua_tostring(state, -1));
+            lua_pop(state, 1);
+            lua_getfield(state, -1, "render");
+            barPresentation.statusContent = lua_isfunction(state, -1);
+            lua_pop(state, 1);
+            lua_getfield(state, -1, "mode");
+            if (lua_type(state, -1) == LUA_TSTRING)
+                barPresentation.statusShortcut = std::string_view(lua_tostring(state, -1)) == "shortcut";
+            lua_pop(state, 1);
+            lua_getfield(state, -1, "panelWidth");
+            if (lua_isinteger(state, -1))
+                barPresentation.panelWidth = static_cast<int>(
+                    std::clamp<lua_Integer>(lua_tointeger(state, -1), 200, 720));
+            lua_pop(state, 1);
+            lua_getfield(state, -1, "panelHeight");
+            if (lua_isinteger(state, -1))
+                barPresentation.panelHeight = static_cast<int>(
+                    std::clamp<lua_Integer>(lua_tointeger(state, -1), 120, 720));
+            lua_pop(state, 1);
+        }
+        lua_pop(state, 1);
+
+        lua_getfield(state, -1, "dock");
+        barPresentation.dock = lua_istable(state, -1);
+        lua_pop(state, 1);
+    }
+
     lua_getfield(state, -1, "showTitle");
     const bool showTitle = !lua_isnil(state, -1) &&
         lua_toboolean(state, -1) != 0;
@@ -1211,6 +1252,7 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     w.customStyle = customStyle;
     w.followPersonalizationDefault = followPersonalizationDefault;
     w.hasBackgroundLayer = hasBackgroundLayer;
+    w.barPresentation = std::move(barPresentation);
     w.outline = std::move(outline);
     if (preview && previewConfiguration)
     {
@@ -1407,8 +1449,27 @@ void WidgetEngine::SetWidgetDesktopVisible(
     if (!visible)
         ClearNativeMarqueeComposition(widget);
     ApplyWidgetHostVisibility(
-        widget, widget.desktopVisible || widget.panelActive ||
+        widget, widget.desktopVisible || widget.panelActive || widget.barVisible ||
             widget.keepRuntimeActiveForHiddenPage);
+}
+
+void WidgetEngine::SetWidgetBarVisible(const std::wstring& widgetId, bool visible)
+{
+    const int index = FindWidget(widgetId);
+    if (index < 0 || !widgets_[index].valid || widgets_[index].preview) return;
+    auto& widget = widgets_[index];
+    if (widget.barVisible == visible) return;
+    widget.barVisible = visible;
+    if (!visible)
+    {
+        widget.dockFrames.clear();
+        widget.statusBarFrames.clear();
+        if (d2dState_)
+            for (const char* surface : {"dock", "statusBar"})
+                d2dState_->packageImageCache.ForgetOwner(WideToUtf8(widgetId) + "|" + surface);
+    }
+    ApplyWidgetHostVisibility(widget, widget.desktopVisible || widget.panelActive ||
+        widget.barVisible || widget.keepRuntimeActiveForHiddenPage);
 }
 
 void WidgetEngine::SetAllWidgetDesktopVisible(bool visible)
@@ -1427,7 +1488,7 @@ void WidgetEngine::SetAllWidgetDesktopVisible(bool visible)
         if (!visible)
             ClearNativeMarqueeComposition(widget);
         ApplyWidgetHostVisibility(
-            widget, widget.desktopVisible || widget.panelActive);
+            widget, widget.desktopVisible || widget.panelActive || widget.barVisible);
     }
 }
 
@@ -1498,6 +1559,7 @@ bool WidgetEngine::ReloadWidget(const std::wstring& widgetId,
         }
     }
     const auto layoutMetrics = widgets_[idx].layoutMetrics;
+    const bool barVisible = widgets_[idx].barVisible;
     std::wstring path = ResolveWidgetPath(
         Utf8ToWide(packageId));
     if (path.empty())
@@ -1548,6 +1610,7 @@ bool WidgetEngine::ReloadWidget(const std::wstring& widgetId,
         old.state = nullptr;
     }
     widgets_.erase(widgets_.begin() + static_cast<std::ptrdiff_t>(oldIndex));
+    if (barVisible) SetWidgetBarVisible(widgetId, true);
     return true;
 }
 
@@ -1718,7 +1781,7 @@ void WidgetEngine::RuntimeInvalidateHost(const std::wstring& widgetId,
     {
         const std::string_view currentSurface =
             CurrentWidgetSurface(d2dState_);
-        if (IsPanelSurface(currentSurface))
+        if (IsPanelSurface(currentSurface) || (d2dState_ && d2dState_->barSurface))
             surface = currentSurface;
     }
     snowdesktop::performance::DrawLink(

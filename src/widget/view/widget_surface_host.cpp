@@ -183,6 +183,8 @@ std::string NormalizeWidgetSurface(std::string_view surface)
     if (surface == "dialog") return "dialog";
     if (surface == "popover") return "popover";
     if (surface == "panel") return "panel";
+    if (surface == "dock") return "dock";
+    if (surface == "statusBar") return "statusBar";
     return "desktop";
 }
 
@@ -778,9 +780,15 @@ static int LuaWidgetContextWithDeferredError(lua_State* caller)
             lua_pushboolean(L, state.preview); lua_setfield(L, -2, "preview");
             lua_pushboolean(L, state.focused); lua_setfield(L, -2, "focused");
             lua_pushboolean(L, state.selected); lua_setfield(L, -2, "selected");
-            lua_pushstring(L, state.preview ? "preview" :
-                (d2d && d2d->surfaceKind ? d2d->surfaceKind : "desktop"));
+            const char* surface = d2d && d2d->surfaceKind ? d2d->surfaceKind : "desktop";
+            lua_pushstring(L, state.preview && std::string_view(surface) == "desktop"
+                ? "preview" : surface);
             lua_setfield(L, -2, "surface");
+            if (d2d && d2d->barSurface)
+            {
+                lua_pushstring(L, d2d->barSurface->vertical ? "vertical" : "horizontal");
+                lua_setfield(L, -2, "orientation");
+            }
             return 1;
         }, &arguments, 1, error);
     return pushed ? 1 : DeferLuaError(caller, error);
@@ -2108,10 +2116,209 @@ void WidgetEngine::RenderWidget(const std::wstring& widgetId, const std::wstring
     lua_pop(state, 1);
 }
 
+namespace
+{
+// Resolve callbacks under the normal budget even when a component returns a
+// descriptor with Lua metatables.
+bool PushBarSurfaceCallback(lua_State* state, int descriptorRef, const char* surface,
+    const char* field,
+    std::string& error)
+{
+    struct Arguments { int ref; const char* surface; const char* field; };
+    Arguments input{descriptorRef, surface, field};
+    return snowdesktop::lua_runtime::ProtectedHostCall(state,
+        +[](lua_State* inner) {
+            const auto& arguments = *static_cast<Arguments*>(lua_touserdata(inner, 1));
+            lua_rawgeti(inner, LUA_REGISTRYINDEX, arguments.ref);
+            lua_getfield(inner, -1, arguments.surface);
+            if (lua_istable(inner, -1))
+                lua_getfield(inner, -1, arguments.field);
+            else
+                lua_pushnil(inner);
+            return 1;
+        }, &input, 1, error);
+}
+
+void PushBarCallbackContext(lua_State* state)
+{
+    (void)lua_WidgetContext(state);
+}
+}
+
+int WidgetEngine::MeasureWidgetStatusBar(const std::wstring& widgetId, HMONITOR monitor,
+    UINT dpi, int thicknessPx)
+{
+    return MeasureWidgetBar(widgetId, monitor, dpi, thicknessPx, false, false);
+}
+
+int WidgetEngine::MeasureWidgetDock(const std::wstring& widgetId, HMONITOR monitor,
+    UINT dpi, int thicknessPx, bool vertical)
+{
+    return MeasureWidgetBar(widgetId, monitor, dpi, thicknessPx, vertical, true);
+}
+
+int WidgetEngine::MeasureWidgetBar(const std::wstring& widgetId, HMONITOR monitor,
+    UINT dpi, int thicknessPx, bool vertical, bool dock)
+{
+    const int index = FindWidget(widgetId);
+    if (index < 0 || thicknessPx <= 0 || !d2dState_)
+        return 0;
+    auto& widget = widgets_[index];
+    if (!monitor && !widget.preview) return 0;
+    const auto& presentation = widget.barPresentation;
+    if (!widget.valid || !widget.state || (dock ? !presentation.dock :
+            !presentation.statusContent && presentation.statusGlyph.empty()))
+        return 0;
+
+    const UINT effectiveDpi = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
+    const int fallback = dock ? std::min(thicknessPx, 4096)
+        : MulDiv(28, static_cast<int>(effectiveDpi), USER_DEFAULT_SCREEN_DPI);
+    auto* state = widget.state;
+    PreviewExecutionScope previewScope(widget.preview ? &widget.previewStorage : nullptr);
+    snowdesktop::lua_runtime::StackGuard stackGuard(state);
+    WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
+    const char* surface = dock ? "dock" : "statusBar";
+    const WidgetBarSurfaceContext bar{monitor, effectiveDpi, vertical};
+    WidgetSurfaceScope surfaceScope(d2dState_, surface, false, {}, &bar);
+    d2dState_->ctx = nullptr;
+    SetWidgetRectContext(d2dState_, {0, 0, thicknessPx, thicknessPx});
+    std::string error;
+    if (!PushBarSurfaceCallback(state, widget.ref, surface, "size", error))
+    {
+        RuntimeRecordError(widgetId, error);
+        return fallback;
+    }
+    if (!lua_isfunction(state, -1))
+        return fallback;
+    if (!widget.lifecycle.PushRenderArguments(state, PushBarCallbackContext))
+        return fallback;
+    if (snowdesktop::lua_runtime::ProtectedCall(state, 2, 1) != LUA_OK)
+    {
+        const char* message = lua_tostring(state, -1);
+        RuntimeRecordError(widgetId, message ? message : std::string(surface) + ".size() failed");
+        return fallback;
+    }
+    const double extent = lua_type(state, -1) == LUA_TNUMBER
+        ? lua_tonumber(state, -1) : 0.0;
+    if (!std::isfinite(extent) || extent <= 0.0)
+        return fallback;
+    return static_cast<int>(std::ceil(std::clamp(extent, 1.0, 1024.0) *
+        effectiveDpi / USER_DEFAULT_SCREEN_DPI));
+}
+
+bool WidgetEngine::RenderWidgetDock(const std::wstring& widgetId,
+    ID2D1DeviceContext* context, RECT bounds, HMONITOR monitor, UINT dpi,
+    bool vertical, int contentTheme)
+{
+    return RenderWidgetBar(widgetId, context, bounds, monitor, dpi, vertical, contentTheme, true);
+}
+
+bool WidgetEngine::RenderWidgetStatusBar(const std::wstring& widgetId,
+    ID2D1DeviceContext* context, RECT bounds, HMONITOR monitor, UINT dpi, int contentTheme)
+{
+    if (RenderWidgetBar(widgetId, context, bounds, monitor, dpi, false, contentTheme, false))
+        return true;
+    const int index = FindWidget(widgetId);
+    if (index < 0 || !context || !d2dState_ || IsRectEmpty(&bounds)) return false;
+    auto& widget = widgets_[index];
+    const auto& glyph = widget.barPresentation.statusGlyph;
+    if (!widget.valid || (!monitor && !widget.preview) || glyph.size() != 1) return false;
+    if (!widget.barPresentation.statusContent && !widget.preview)
+    {
+        auto& frame = widget.statusBarFrames[monitor];
+        frame.bounds = bounds;
+        frame.dpi = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
+        frame.contentTheme = contentTheme;
+        snowdesktop::widget_runtime::InteractionRegion menuRegion;
+        menuRegion.key = "__statusBarGlyph";
+        menuRegion.shape.width = static_cast<float>(bounds.right - bounds.left);
+        menuRegion.shape.height = static_cast<float>(bounds.bottom - bounds.top);
+        snowdesktop::widget_runtime::InteractionAction menu;
+        menu.id = "component.menu";
+        menu.contextMenuScope = snowdesktop::widget_runtime::InteractionAction::ContextMenuScope::Component;
+        menuRegion.events.emplace("contextMenu", std::move(menu));
+        frame.regions.BeginFrame();
+        std::string error;
+        if (frame.regions.Submit(std::move(menuRegion), error))
+            (void)frame.regions.CommitFrame();
+        else
+            frame.regions.AbortFrame();
+    }
+    WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
+    d2dState_->ctx = context;
+    const int ink = (contentTheme < 0 ? widget.theme.contentTheme : contentTheme) == 1
+        ? 0x202020 : 0xffffff;
+    auto* brush = snowdesktop::widget_runtime::GetCachedBrush(d2dState_, ink);
+    if (!brush) return false;
+    WidgetPanelContentClip contentClip(context, bounds);
+    const float size = std::min({15.f * (dpi ? dpi : USER_DEFAULT_SCREEN_DPI) / USER_DEFAULT_SCREEN_DPI,
+        static_cast<float>(bounds.right - bounds.left),
+        static_cast<float>(bounds.bottom - bounds.top)});
+    return d2dState_->DrawCenteredGlyph(static_cast<std::uint32_t>(glyph.front()), true,
+        (bounds.left + bounds.right) * .5f, (bounds.top + bounds.bottom) * .5f, size, *brush);
+}
+
+bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
+    ID2D1DeviceContext* context, RECT bounds, HMONITOR monitor, UINT dpi,
+    bool vertical, int contentTheme, bool dock)
+{
+    const int index = FindWidget(widgetId);
+    if (index < 0 || !context || IsRectEmpty(&bounds) || !d2dState_)
+        return false;
+    auto& widget = widgets_[index];
+    if (!monitor && !widget.preview) return false;
+    if (!widget.valid || !widget.state ||
+        (dock ? !widget.barPresentation.dock : !widget.barPresentation.statusContent))
+        return false;
+
+    auto* state = widget.state;
+    PreviewExecutionScope previewScope(widget.preview ? &widget.previewStorage : nullptr);
+    snowdesktop::lua_runtime::StackGuard stackGuard(state);
+    WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
+    const UINT effectiveDpi = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
+    const char* surface = dock ? "dock" : "statusBar";
+    auto& frames = dock ? widget.dockFrames : widget.statusBarFrames;
+    auto& frame = frames[monitor];
+    const WidgetBarSurfaceContext bar{monitor, effectiveDpi, vertical,
+        &frame.regions, contentTheme};
+    WidgetSurfaceScope surfaceScope(d2dState_, surface, false, {}, &bar);
+    d2dState_->ctx = context;
+    BeginImageFrame(d2dState_);
+    SetWidgetRectContext(d2dState_, bounds);
+    WidgetPanelContentClip contentClip(context, bounds);
+    std::string error;
+    if (!PushBarSurfaceCallback(state, widget.ref, surface, "render", error) ||
+        !lua_isfunction(state, -1) ||
+        !widget.lifecycle.PushRenderArguments(state, PushBarCallbackContext))
+    {
+        frame.regions.Reset();
+        if (!error.empty()) RuntimeRecordError(widgetId, error);
+        return false;
+    }
+    frame.regions.BeginFrame();
+    d2dState_->widgetClipDepth = 0;
+    const bool accepted = snowdesktop::lua_runtime::ProtectedCall(state, 2, 0) == LUA_OK;
+    snowdesktop::widget_runtime::PopWidgetClips(*d2dState_);
+    if (!accepted)
+    {
+        frame.regions.Reset();
+        const char* message = lua_tostring(state, -1);
+        RuntimeRecordError(widgetId, message ? message : std::string(surface) + ".render() failed");
+        return false;
+    }
+    frame.bounds = bounds;
+    frame.dpi = effectiveDpi;
+    frame.vertical = vertical;
+    frame.contentTheme = contentTheme;
+    (void)frame.regions.CommitFrame();
+    return true;
+}
+
 bool WidgetEngine::RenderWidgetPanel(
     const std::wstring& widgetId,
     ID2D1DeviceContext* context, RECT bounds,
-    std::string_view surface, const RECT* scrollbarBounds)
+    std::string_view surface, const RECT* scrollbarBounds, bool statusBarPanel,
+    HMONITOR statusBarMonitor, UINT statusBarDpi)
 {
     snowdesktop::performance::Scope performanceScope("widget.render", surface, widgetId);
     snowdesktop::performance::DrawLink(surface, widgetId, true);
@@ -2128,11 +2335,12 @@ bool WidgetEngine::RenderWidgetPanel(
         NormalizeWidgetSurface(surface);
     if (!IsPanelSurface(normalizedSurface))
         return false;
-    const std::string callbackName =
+    const std::string callbackName = statusBarPanel ? "statusBar.panel" :
         normalizedSurface == "dialog" ? "dialog" :
         normalizedSurface == "popover" ? "popover" :
         "panel";
 
+    PreviewExecutionScope previewScope(widget.preview ? &widget.previewStorage : nullptr);
     WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
     WidgetSurfaceScope surfaceScope(
         d2dState_, normalizedSurface.c_str());
@@ -2148,6 +2356,8 @@ bool WidgetEngine::RenderWidgetPanel(
     widget.panelBounds = bounds;
     widget.panelSurface = normalizedSurface;
     widget.panelActive = true;
+    widget.statusBarPanelMonitor = statusBarPanel ? statusBarMonitor : nullptr;
+    widget.statusBarPanelDpi = statusBarPanel ? statusBarDpi : 0;
     SetWidgetRectContext(d2dState_, bounds);
     ApplyWidgetHostVisibility(widget, true);
     const auto drawPanelView = [this, &normalizedSurface, &contentClip](LuaWidget& current) {
@@ -2215,7 +2425,19 @@ bool WidgetEngine::RenderWidgetPanel(
         lua_pop(state, 1);
         return false;
     }
-    lua_getfield(state, -1, callbackName.c_str());
+    if (statusBarPanel)
+    {
+        std::string error;
+        if (!PushBarSurfaceCallback(state, widget.ref, "statusBar", "panel", error))
+        {
+            widget.panelInteractionRegions.AbortFrame();
+            restorePanelControls();
+            RuntimeRecordError(widgetId, error);
+            return false;
+        }
+    }
+    else
+        lua_getfield(state, -1, callbackName.c_str());
     if (!lua_isfunction(state, -1))
     {
         widget.panelInteractionRegions.AbortFrame();

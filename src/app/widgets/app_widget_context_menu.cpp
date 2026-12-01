@@ -1493,6 +1493,7 @@ void DesktopApp::ShowWidgetContextMenu(
             FinalizeCloseCollectionPopup();
         }
         const std::wstring deletedWidgetId = widgets_[widgetIndex].id;
+        const auto deletedBarPlacement = widgets_[widgetIndex].barPlacement;
         const bool deletedLuaInstance =
             widgets_[widgetIndex].type == DesktopWidgetType::LuaScript;
         if (widgets_[widgetIndex].type == DesktopWidgetType::CollectionGroup)
@@ -1546,6 +1547,9 @@ void DesktopApp::ShowWidgetContextMenu(
         RemoveDesktopWidgetComposition(deletedWidgetId);
         if (deletedLuaInstance && widgetEngine_)
             widgetEngine_->DeleteWidgetInstance(deletedWidgetId);
+        if (deletedBarPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed)
+            UpdateBarWidgetMixedOrder(deletedWidgetId, nullptr);
+        if (deletedBarPlacement.OnBar()) RefreshBarWidgetPresentation();
         SaveLayoutSlots();
         InvalidateRect(hwnd_, nullptr, TRUE);
         break;

@@ -55,6 +55,8 @@ void PrintUsage()
            " [--data-state ready|empty|loading|error|stale|permission-denied]"
            " [--background image-file]"
            " [--content-only]"
+           " [--surface desktop|status-bar|status-panel|dock-horizontal|dock-vertical]"
+           " [--bar-thickness 16..192]"
            " [--storage key=value] [--host SnowDesktop.exe]\n"
         << "  snowwidget preview-native <collection|collection-group|file-group|file-categories|folder-mapping|calendar-panel|control-panel|tray-panel|resource-panel|status-bar|all> <output-directory>"
            " [--dpi N] [--locale CODE]"
@@ -436,7 +438,7 @@ int RunPreviewHost(const std::filesystem::path& host,
     std::wstring_view dataState,
     const std::filesystem::path& backgroundImage,
     int canvasSize, int padding,
-    bool contentOnly,
+    bool contentOnly, std::wstring_view surface, int barThickness,
     const std::vector<std::wstring>& storage, bool profiling = false,
     const std::vector<std::string>& profileModules = {}, unsigned inputSampleEvery = 1)
 {
@@ -469,6 +471,14 @@ int RunPreviewHost(const std::filesystem::path& host,
     if (padding > 0)
         append(L"@preview.padding=" + std::to_wstring(padding));
     if (contentOnly) append(L"@preview.contentOnly=1");
+    if (surface != L"desktop")
+    {
+        std::wstring argument = L"@preview.surface=";
+        argument += surface;
+        append(argument);
+    }
+    if (barThickness > 0)
+        append(L"@preview.barThickness=" + std::to_wstring(barThickness));
     for (const auto& pair : storage) append(pair);
 
     STARTUPINFOW startup{};
@@ -522,6 +532,23 @@ int RunPreviewHost(const std::filesystem::path& host,
     const std::string json = ReadUtf8File(*resultPath);
     std::error_code removeError;
     std::filesystem::remove(*resultPath, removeError);
+    if (surface != L"desktop" && exitCode == 0)
+    {
+        JsonValue value;
+        std::string error;
+        const bool parsed = ParseJson(json, value, &error);
+        const auto* actualSurface = parsed ? value.Find("surface") : nullptr;
+        const auto* actualThickness = parsed ? value.Find("barThickness") : nullptr;
+        if (!actualSurface || !actualSurface->IsString() ||
+            actualSurface->string != WideToUtf8(std::wstring(surface)) ||
+            (barThickness > 0 && (!actualThickness || !actualThickness->IsNumber() ||
+                actualThickness->number != barThickness)))
+        {
+            std::cerr << "{\"ok\":false,\"stage\":\"preview.surfaceCapability\","
+                "\"error\":\"host did not confirm the requested preview surface or thickness\"}\n";
+            return 1;
+        }
+    }
     if (profiling && exitCode == 0)
     {
         JsonValue value; std::string error;
@@ -668,7 +695,7 @@ int wmain(int argc, wchar_t** argv)
                "\"executableApiVersions\":[2],"
                "\"gpuDiagnostics\":{\"schemaVersion\":1,\"format\":\"jsonl\"},"
                "\"performanceProfile\":{\"schemaVersion\":1,\"backend\":\"perfetto\",\"processRole\":\"widget-preview\",\"maxSeconds\":60,\"workloads\":[\"idle\",\"redraw\"],\"moduleFiltering\":true,\"inputSampling\":true,\"modules\":[\"resource\",\"lua\",\"task\",\"frame\",\"input\",\"dock\",\"popup\",\"layout\",\"render\",\"icon\",\"cache\"]},"
-               "\"preview\":{\"contentOnly\":true},"
+               "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\"],\"barThickness\":{\"min\":16,\"max\":192}},"
                "\"nativePreview\":{\"resultVersion\":2,"
                "\"contentOnly\":true,"
                "\"settings\":[\"listMode\",\"scrollContainerMode\","
@@ -1061,6 +1088,8 @@ int wmain(int argc, wchar_t** argv)
         int dpi = 96;
         int canvasSize = 0;
         int padding = 0;
+        int barThickness = 0;
+        std::wstring surface = L"desktop";
         std::wstring locale = L"en-US";
         std::wstring theme = L"dark";
         std::wstring appearance = L"dark";
@@ -1127,7 +1156,8 @@ int wmain(int argc, wchar_t** argv)
                     option == L"--host" || option == L"--locale" ||
                     option == L"--theme" || option == L"--appearance" ||
                     option == L"--data-state" ||
-                    option == L"--background") &&
+                    option == L"--background" || option == L"--surface" ||
+                    option == L"--bar-thickness") &&
                 index + 1 >= argc)
             {
                 std::cerr << "{\"ok\":false,\"error\":\"preview option is missing its value\"}\n";
@@ -1243,6 +1273,25 @@ int wmain(int argc, wchar_t** argv)
                     return 2;
                 }
             }
+            else if (option == L"--surface")
+            {
+                surface = argv[++index];
+                if (surface != L"desktop" && surface != L"status-bar" &&
+                    surface != L"status-panel" && surface != L"dock-horizontal" &&
+                    surface != L"dock-vertical")
+                {
+                    std::cerr << "{\"ok\":false,\"error\":\"unknown preview surface\"}\n";
+                    return 2;
+                }
+            }
+            else if (option == L"--bar-thickness")
+            {
+                if (!ParseInteger(argv[++index], 16, 192, barThickness))
+                {
+                    std::cerr << "{\"ok\":false,\"error\":\"bar thickness must be an integer from 16 to 192\"}\n";
+                    return 2;
+                }
+            }
             else if (option == L"--host")
                 explicitHost = argv[++index];
             else if (option == L"--background")
@@ -1255,9 +1304,15 @@ int wmain(int argc, wchar_t** argv)
                 return 2;
             }
         }
-        if (columns < manifest.minColumns || rows < manifest.minRows ||
+        if ((profiling && surface != L"desktop") ||
+            (barThickness > 0 && (surface == L"desktop" || surface == L"status-panel")))
+        {
+            std::cerr << "{\"ok\":false,\"error\":\"bar thickness requires a status bar or Dock preview, and profile uses the desktop surface\"}\n";
+            return 2;
+        }
+        if (surface == L"desktop" && (columns < manifest.minColumns || rows < manifest.minRows ||
             (manifest.maxColumns > 0 && columns > manifest.maxColumns) ||
-            (manifest.maxRows > 0 && rows > manifest.maxRows))
+            (manifest.maxRows > 0 && rows > manifest.maxRows)))
         {
             std::cerr << "{\"ok\":false,\"stage\":\"request.size\",\"error\":\"preview size is outside the component manifest bounds\"}\n";
             return 2;
@@ -1306,7 +1361,8 @@ int wmain(int argc, wchar_t** argv)
         return RunPreviewHost(*host, source, output,
             columns, rows, dpi, locale, theme, appearance,
             dataState, backgroundImage, canvasSize, padding,
-            contentOnly, storage, profiling, profileModules, static_cast<unsigned>(profileInputSampleEvery));
+            contentOnly, surface, barThickness, storage, profiling, profileModules,
+            static_cast<unsigned>(profileInputSampleEvery));
     }
     if (command == L"pack")
     {

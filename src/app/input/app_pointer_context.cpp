@@ -591,6 +591,8 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
         ReleaseCapturePreservingPointerState();
     }
     if (consumeRelease) return;
+    if (!handlingFloatingPopupInput_ && RouteDockBarWidgetPointer(rightButtonPressDockHost ? rightButtonPressDockHost->hwnd : hwnd_,
+        WM_RBUTTONUP, 0, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return;
     // A right click cancels placement as one complete press/release gesture.
     // Preserve surface ownership on press, then consume release without a menu.
     if (HasLargeIconInteraction()) { CancelLargeIconGesture(); return; }

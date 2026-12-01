@@ -1497,7 +1497,8 @@ bool DesktopApp::PageHasContent(const std::wstring& pageId) const
         pageId, items_, widgets_,
         [this](const DesktopItem& item) { return IsItemInAnyWidget(item); },
         [this](const DesktopWidget& widget) {
-            return IsGroupedWidget(widget) || IsDockExclusiveWidgetId(widget.id);
+            return widget.barPlacement.ReplacesDesktop() ||
+                IsGroupedWidget(widget) || IsDockExclusiveWidgetId(widget.id);
         });
 }
 

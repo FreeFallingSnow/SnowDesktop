@@ -45,6 +45,58 @@ A visually composed desktop does not make its management form proportional
 artwork. An auxiliary artwork surface can still choose the visual model. Mix
 models only for an intentional overlay with explicit boundaries.
 
+### Status bar and Dock widgets
+
+Use `widget.hasFeature("widget.bar")` before declaring bar surfaces. Continue
+to provide the desktop `render` or `view` for older hosts.
+
+- **Status bar.** Use a `glyph` as the bar content for a compact icon in
+  either the left or the right icon sequence. Provide `render` to draw custom
+  foreground content. The host lets the user sort that entry among monitoring
+  items and draws the bar material. For either kind, choose `shortcut` to keep
+  the desktop card or `placement` to move the instance onto the bar. Give the
+  clicked panel its own `panel` callback and layout.
+- **Dock.** Use `context.orientation` to select the main axis. A horizontal
+  Dock has limited height and grows in width. A vertical Dock has limited
+  width and grows in height. In `dock.size`, measure in logical pixels. In
+  `dock.render`, use the given local `layout.width()` and `layout.height()`
+  for drawing and pointer hit regions. Use consistent size decisions in the
+  two callbacks. Fit controls and text to the cross-axis thickness and place
+  optional content along the main axis.
+- **Visibility.** Multiple screens show the same instance model. Persist
+  instance preferences in storage and handle presentation-only measurements
+  inside each callback. The host manages bar positions and screen scope.
+
+The built-in Media Controls draws a glyph and current track title in its
+status bar foreground, so it appears among the monitoring items. Its status
+panel has its own layout. On the Dock, a media component can put artwork beside
+two rows of details on a tall horizontal Dock, switch to a single row on a thin
+Dock, and stack its controls on a vertical Dock. Read the orientation first and
+check the usable thickness inside that branch. A measurement callback can
+choose these starting allocations.
+
+```lua
+local function dockSize(context)
+    local size = context.logicalSize
+    if context.orientation == "vertical" then
+        return math.max(42, size.width * 2)
+    end
+    return size.height >= 48 and 164 or 208
+end
+```
+
+Use the matching host and author tool to compare these allocations. The
+`status-bar` preview shows the package's glyph or custom foreground. Use
+`status-panel` for the independent panel.
+
+```powershell
+& $SnowWidget preview $Widget $StatusPng --surface status-bar --bar-thickness 28
+& $SnowWidget preview $Widget $PanelPng --surface status-panel
+& $SnowWidget preview $Widget $ShortDockPng --surface dock-horizontal --bar-thickness 36
+& $SnowWidget preview $Widget $TallDockPng --surface dock-horizontal --bar-thickness 56
+& $SnowWidget preview $Widget $VerticalDockPng --surface dock-vertical --bar-thickness 48
+```
+
 ### Proportional visual
 
 Read `layout.contentWidth()` and `layout.contentHeight()` in the current callback.

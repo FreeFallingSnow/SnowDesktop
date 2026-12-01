@@ -8,8 +8,10 @@
 #include "dock/dock_running_drag_rules.h"
 #include "dock/dock_folder_rules.h"
 #include "dock/dock_entry_removal.h"
+#include "dock/dock_widget_regions.h"
 #include "ui/render/native_tooltip_content.h"
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <span>
@@ -140,10 +142,7 @@ public:
     size_t Capacity() const;
     bool HasCapacity(size_t additional) const;
     bool ScrollByWheelDelta(POINT pointer, int wheelDelta);
-    bool CanScrollAt(POINT pointer) const
-    {
-        return IsPointInScrollViewport(pointer) && GetMaxScrollOffset(GetBounds()) > 0;
-    }
+    bool CanScrollAt(POINT pointer) const;
     struct KeyboardTarget
     {
         enum class Kind { Start, Search, Entry, Running, Frequent, WindowTitle };
@@ -166,6 +165,9 @@ public:
     RECT GetWindowsButtonRect() const;
     RECT GetSearchRect() const;
     RECT GetInteractiveBounds() const;
+    std::optional<snowdesktop::DockWidgetPlacementHit> WidgetDropTarget(POINT point) const;
+    std::optional<snowdesktop::DockWidgetItemHit> WidgetAtPoint(POINT point) const;
+    bool IsWidgetIslandGap(POINT point) const;
     RECT GetMinimizedThumbnailAnchor(HWND window, POINT pointer, bool restoring) const;
     HMONITOR GetMonitor() const;
     RECT GetAnimationVisualBounds(bool reserveForLaunch = false) const;
@@ -220,6 +222,7 @@ public:
         std::shared_ptr<EntryRemovalTimeline> removals;
         std::shared_ptr<PresentationMotion> motion;
         std::wstring keyboardFocusKey;
+        std::array<int, 2> widgetScrollOffsets{};
     };
     PresentationState CapturePresentationState() const;
     bool RestorePresentationState(const PresentationState& state);
@@ -236,6 +239,14 @@ public:
     void DrawInsertionPreview(ID2D1DeviceContext* context, size_t insertIndex) const;
 
 private:
+    RECT GetMainInteractiveBounds() const;
+    unsigned WidgetDpi() const;
+    int WidgetPadding() const;
+    int WidgetGap() const;
+    std::vector<snowdesktop::DockWidgetItem> GetWidgetItems(int thickness, unsigned dpi, bool vertical) const;
+    std::array<snowdesktop::DockWidgetRegion, 2> LayoutWidgetRegions() const;
+    void DrawWidgetRegions(ID2D1DeviceContext* context);
+
     enum class MagnificationZone
     {
         None,
@@ -356,6 +367,7 @@ private:
     mutable size_t folderSeparatorCount_ = 0;
     mutable size_t quickSearchEntryIndex_ = static_cast<size_t>(-1);
     mutable int scrollOffset_ = 0;
+    std::array<int, 2> widgetScrollOffsets_{};
     std::wstring keyboardFocusKey_;
     // Cache the measured tooltip size separately from its visual anchor so
     // pointer-driven magnification can move the chip without rebuilding a

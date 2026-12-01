@@ -9,6 +9,7 @@
 #include "layout/floating_popup_rules.h"
 
 #include <utility>
+#include "app_bar_widget_placement.inc"
 
 // Lua widget panel lifecycle.
 

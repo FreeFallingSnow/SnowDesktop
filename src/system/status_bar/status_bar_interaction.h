@@ -14,14 +14,18 @@ inline std::optional<std::vector<std::string>> PreviewStatusBarMetricOrder(
     const std::string& source, LONG x)
 {
     if (slots.size() < 2) return {};
-    // Use the initial cell midpoints for the whole gesture. With live
-    // bounds, a reorder or a wider traffic cell could move its own target.
+    // Use the initial content-space midpoints for the whole gesture. A
+    // viewport scroll can reveal new cells without moving the drag targets.
     const auto before = std::find_if(slots.begin(), slots.end(), [&](const auto& slot) { return x < slot.midpoint; });
     if ((before != slots.end() && before->key == source) ||
         (before != slots.begin() && std::prev(before)->key == source)) return {};
     const bool append = before == slots.end();
     const auto& targetKey = append ? slots.back().key : before->key;
     auto order = savedOrder;
+    // A placed widget can appear before its saved order has been recovered.
+    for (const auto& slot : slots)
+        if (IsStatusBarMetricWidgetKey(slot.key) && std::find(order.begin(), order.end(), slot.key) == order.end())
+            order.push_back(slot.key);
     if (!std::erase(order, source)) return {};
     const auto target = std::find(order.begin(), order.end(), targetKey);
     if (target == order.end()) return {};

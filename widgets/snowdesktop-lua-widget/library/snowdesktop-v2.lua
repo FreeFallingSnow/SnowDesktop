@@ -1,7 +1,7 @@
 ---@meta SnowDesktop API v2
 
 ---@alias SnowWidgetSizeClass 'small'|'medium'|'large'
----@alias SnowWidgetSurfaceKind 'desktop'|'panel'|'dialog'|'popover'|'preview'
+---@alias SnowWidgetSurfaceKind 'desktop'|'panel'|'dialog'|'popover'|'dock'|'statusBar'|'preview'
 ---@alias SnowResourceState 'pending'|'ready'|'error'
 ---@alias SnowResourceLoadError 'loadPhaseRequired'|'invalidName'|'notDeclared'|'typeMismatch'|'hostUnavailable'|'unavailable'|'quotaExceeded'|'decodeFailed'|'deviceUnavailable'|'fontLoadFailed'|'invalidHandle'
 ---@alias SnowDateStyle 'none'|'short'|'long'
@@ -70,6 +70,7 @@
 ---@field focused boolean Whether any host-managed input or declarative element on this surface owns focus.
 ---@field selected boolean
 ---@field surface SnowWidgetSurfaceKind
+---@field orientation? 'horizontal'|'vertical' Present in status bar and Dock callbacks.
 
 ---@class SnowWidgetInfo
 ---@field id string
@@ -636,7 +637,7 @@
 ---@field id string The region contextMenu binding ID.
 ---@field value? SnowStateValue The region contextMenu binding payload.
 ---@field targetKey string
----@field surface 'desktop'|'panel'|'dialog'|'popover'
+---@field surface 'desktop'|'panel'|'dialog'|'popover'|'dock'|'statusBar'
 ---@field source 'pointer'
 ---@field scope 'element'|'component'
 
@@ -659,6 +660,19 @@
 ---@field opacity? number Composited opacity from 0..1; defaults to 1.
 ---@field blurRadius? number Explicit host-scaled blur radius from 0..48. Omit to inherit the glass material radius, or zero when glass is disabled.
 
+---@class SnowWidgetStatusBar
+---@field mode? 'placement'|'shortcut' Placement moves the instance into the bar. Shortcut keeps its desktop card.
+---@field glyph? string One glyph from the bundled Fluent icon face. Required when there is no render callback.
+---@field size? fun(context: SnowWidgetContext, model: any): number Desired width of the status bar entry in logical pixels.
+---@field render? fun(context: SnowWidgetContext, model: any) Draws foreground content on the host's status bar material within the assigned slot.
+---@field panel fun(context: SnowWidgetContext, model: any): SnowViewNode? Draws the panel opened from the status icon.
+---@field panelWidth? integer 200–720. Defaults to 360.
+---@field panelHeight? integer 120–720. Defaults to 200.
+
+---@class SnowWidgetDock
+---@field size? fun(context: SnowWidgetContext, model: any): number Desired length in logical pixels along the Dock. The measurement context is square, with both dimensions equal to the bar thickness.
+---@field render fun(context: SnowWidgetContext, model: any) Draws immediately within the assigned Dock bounds and can register click and context menu regions.
+
 ---@class SnowWidgetOutlineCondition
 ---@field setting string String setting or storage key, up to 128 bytes.
 ---@field value string Exact nonempty value, up to 1024 bytes.
@@ -678,6 +692,8 @@
 ---@field panel? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the host-owned auxiliary panel surface opened with widget.openPanel. Return a declarative view after probing view.surface.panel, or nil for immediate drawing.
 ---@field dialog? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the non-blocking modal surface opened with widget.openDialog. Return a declarative view after probing view.surface.dialog, or nil for immediate drawing.
 ---@field popover? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the element-anchored surface opened with widget.openPopover. Return a declarative view after probing view.surface.popover, or nil for immediate drawing.
+---@field statusBar? SnowWidgetStatusBar Registers a status icon and its panel. Requires widget.bar.
+---@field dock? SnowWidgetDock Registers rendering at the leading or trailing Dock end. Requires widget.bar.
 ---@field setup? fun(context: SnowWidgetContext): any Runs once and returns the instance model passed to render and dispose.
 ---@field event? fun(context: SnowWidgetContext, model: any, event: SnowWidgetEvent) Receives host surface and declarative action events.
 ---@field menu? fun(context: SnowWidgetContext, model: any, request: SnowMenuRequest): SnowMenuModel? Builds an immediate-region context menu synchronously.

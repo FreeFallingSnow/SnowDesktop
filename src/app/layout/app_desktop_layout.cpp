@@ -56,7 +56,8 @@ void DesktopApp::LayoutItems()
                     if (&other != &item && !IsItemInAnyWidget(other))
                         MarkGridArea(occupied, other.gridCell, other.gridSpan);
                 for (const auto& widget : widgets_)
-                    if (!IsGroupedWidget(widget)) MarkGridArea(occupied, widget.gridCell, widget.gridSpan);
+                    if (!IsGroupedWidget(widget) && !widget.barPlacement.ReplacesDesktop())
+                        MarkGridArea(occupied, widget.gridCell, widget.gridSpan);
                 if (!AreGridSlotsMarked(occupied, anchor, desired))
                 {
                     item.gridSpan = desired;
@@ -80,7 +81,7 @@ void DesktopApp::LayoutItems()
     // Layout widgets
     for (auto& widget : widgets_)
     {
-        if (IsGroupedWidget(widget))
+        if (IsGroupedWidget(widget) || widget.barPlacement.ReplacesDesktop())
         {
             widget.bounds = {};
             widget.cellScale = 1.0f;
@@ -122,7 +123,9 @@ void DesktopApp::LayoutItems()
             std::unordered_set<std::wstring> occupied;
             for (const auto& other : items_)
                 if (&other != &item && !IsItemInAnyWidget(other)) MarkGridArea(occupied, other.gridCell, other.gridSpan);
-            for (const auto& widget : widgets_) if (!IsGroupedWidget(widget)) MarkGridArea(occupied, widget.gridCell, widget.gridSpan);
+            for (const auto& widget : widgets_)
+                if (!IsGroupedWidget(widget) && !widget.barPlacement.ReplacesDesktop())
+                    MarkGridArea(occupied, widget.gridCell, widget.gridSpan);
             if (AreGridSlotsMarked(occupied, item.gridCell, item.gridSpan)) { largeIconCollision = true; break; }
         }
     if (largeIconCollision)
@@ -134,7 +137,8 @@ void DesktopApp::LayoutItems()
             item.bounds = GetGridRect(gridPages_, item.gridCell, item.gridSpan);
         }
         for (auto& widget : widgets_)
-            widget.bounds = IsGroupedWidget(widget) ? RECT{} : GetGridRect(gridPages_, widget.gridCell, widget.gridSpan);
+            widget.bounds = IsGroupedWidget(widget) || widget.barPlacement.ReplacesDesktop() ?
+                RECT{} : GetGridRect(gridPages_, widget.gridCell, widget.gridSpan);
     }
     RebuildContainersAndItems();
 }
@@ -226,6 +230,17 @@ void DesktopApp::RebuildContainersAndItems()
     // Widgets
     for (auto& w : widgets_)
     {
+        if (w.barPlacement.OnBar() && widgetEngine_)
+        {
+            if (widgetEngine_->EnsureWidgetLoaded(w.id, w.packageId))
+                widgetEngine_->SetWidgetBarVisible(w.id, true);
+            if (w.barPlacement.ReplacesDesktop())
+            {
+                w.bounds = {};
+                widgetEngine_->SetWidgetDesktopVisible(w.id, false);
+                continue;
+            }
+        }
         // Collection popups need their WidgetContainer for selection, sorting
         // and drops. Keep grouped collections in the runtime tree at all
         // times; their empty model bounds keep them off the desktop. Other

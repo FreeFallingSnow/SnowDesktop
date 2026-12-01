@@ -1,6 +1,7 @@
 #pragma once
 #include "status_bar.h"
 #include "status_bar_layout.h"
+#include "status_bar_widgets.h"
 #include "system/tray/tray_service.h"
 #include "widget/data/widget_system_data_provider.h"
 #include "status_bar_battery.h"
@@ -45,6 +46,7 @@ struct StatusBarItem
     StatusBarReadoutMode readoutMode = StatusBarReadoutMode::Adaptive;
     std::vector<StatusBarReading> readings;
     std::size_t alternateReadingIndex = 0;
+    std::optional<StatusBarWidgetItem> widget;
 };
 
 inline constexpr wchar_t kStatusBarDesktopAppName[] = L"SnowDesktop";
@@ -78,7 +80,11 @@ struct StatusBarPalette
     D2D1_COLOR_F background{}, foreground{}, highlight{}, highlightText{};
 };
 std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings&, const StatusBarSnapshot&,
-    std::span<const std::string> previewMetricOrder = {});
+    std::span<const std::string> previewMetricOrder = {}, const StatusBarMonitorLayout* monitorLayout = nullptr);
+void AppendStatusBarWidgetItems(std::vector<StatusBarItem>&, std::vector<StatusBarWidgetItem>,
+    bool merged, bool showDropZones, std::span<const std::string> metricOrder = {});
+std::optional<BarWidgetDropTarget> ResolveStatusBarWidgetDropTarget(
+    std::span<const StatusBarItem>, POINT, bool allowStatusMixed = false);
 bool SameStatusBarContent(const std::vector<StatusBarItem>&, const std::vector<StatusBarItem>&,
     UINT height = 0, float scale = 1.f);
 bool SameStatusBarPalette(const StatusBarPalette&, const StatusBarPalette&);
@@ -96,7 +102,8 @@ inline std::size_t StatusBarControlPart(float localDip, bool hasBattery = true)
 inline std::optional<std::size_t> HitTestStatusBarItems(const std::vector<StatusBarItem>& items, POINT point)
 {
     for (std::size_t index = 0; index < items.size(); ++index)
-        if (PtInRect(&items[index].bounds, point)) return index;
+        if ((!items[index].widget || !items[index].widget->id.empty()) &&
+            PtInRect(&items[index].bounds, point)) return index;
     return {};
 }
 // Owned by one status-bar window, on its drawing thread. A null resources
@@ -148,6 +155,12 @@ inline bool IsStatusBarMetric(StatusBarAction action)
     using Action = StatusBarAction;
     return action == Action::Cpu || action == Action::Memory || action == Action::Gpu ||
         action == Action::Traffic || action == Action::ProcessorPower || action == Action::DiskIo;
+}
+
+inline bool IsStatusBarMetricOrderItem(const StatusBarItem& item)
+{
+    return IsStatusBarMetric(item.action) ||
+        (item.widget && item.widget->position == WidgetBarPosition::StatusMixed && !item.widget->id.empty());
 }
 
 HRESULT ApplyStatusBarReadoutDigitSpacing(IDWriteTextLayout*, std::wstring_view, float digitAdvance);

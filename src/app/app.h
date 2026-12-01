@@ -56,6 +56,7 @@
 #include "core/container.h"
 #include "core/desktop.h"
 #include "core/dock.h"
+#include "system/status_bar/status_bar_widgets.h"
 #include "core/widget.h"
 #include "widgets/widget_pair_drop.h"
 #include "widgets/lua_stack.h"
@@ -774,6 +775,27 @@ private:
     bool HasDockLaunchAnimation() const;
     DockContainer* GetDockContainerAtPoint(POINT point) const;
     void InvalidateDockContainers();
+    bool IsBarWidgetPlacementDrag() const;
+    std::vector<HMONITOR> BarWidgetMonitors(bool dock) const;
+    int BarWidgetAvailableRoles(const std::vector<HMONITOR>& monitors) const;
+    std::vector<const DesktopWidget*> GetBarWidgets(HMONITOR monitor, bool dock) const;
+    std::vector<snowdesktop::DockWidgetItem> GetDockWidgetItems(
+        HMONITOR monitor, int thickness, unsigned dpi, bool vertical) const;
+    void DrawDockWidgetItem(ID2D1DeviceContext* context, const snowdesktop::DockWidgetItem& item,
+        RECT bounds, HMONITOR monitor, unsigned dpi, bool vertical);
+    std::vector<snowdesktop::StatusBarWidgetItem> GetStatusBarWidgetItems(
+        HMONITOR monitor, bool merged, UINT dpi, int height) const;
+    void RefreshBarWidgetPresentation();
+    std::optional<snowdesktop::BarWidgetDropTarget> FindBarWidgetDropTarget(
+        const std::wstring& id, POINT desktopPoint) const;
+    bool CommitBarWidgetDrop(const std::wstring& id, const snowdesktop::BarWidgetDropTarget& target);
+    void UpdateBarWidgetMixedOrder(std::wstring_view id, const snowdesktop::BarWidgetDropTarget* target);
+    bool RemoveBarWidgetPlacement(const std::wstring& id, std::optional<POINT> desktopPoint);
+    void ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT screen, RECT bounds);
+    bool RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, POINT screen,
+        std::wstring_view hit, RECT bounds);
+    bool RouteDockBarWidgetPointer(HWND source, UINT message, WPARAM keys, POINT desktop);
+    RECT BarWidgetDropMarker() const;
     void InvalidateDockRects(BOOL erase = FALSE, bool immediate = true);
     /** @brief 在当前输入消息内同步呈现已失效的桌面指针反馈。 */
     void PresentDesktopPointerUpdate();
@@ -1876,13 +1898,17 @@ private:
         UINT command, const std::wstring& packageId = {});
     std::wstring ApplyWidgetPreviewSettings(POINT screenPoint,
         const snowdesktop::component_preview::ApplySettings& settings);
+    bool DeferBarWidgetPreviewApply(POINT screenPoint,
+        const snowdesktop::component_preview::ApplySettings& settings);
     snowdesktop::component_preview::Bitmap RenderWidgetMenuPreview(
         const std::shared_ptr<snowdesktop::WidgetPreviewScene>& scene,
         const std::wstring& rootWidgetId,
         const std::unordered_map<std::string, std::string>& previewStorage,
         int width, int height, UINT dpi,
         const snowdesktop::component_preview::StagePlacement& stage,
-        bool hovered, std::string_view creationPresetId = {});
+        bool hovered, std::string_view creationPresetId = {},
+        snowdesktop::WidgetBarPosition barPosition = snowdesktop::WidgetBarPosition::Desktop,
+        bool dockVertical = false);
     /** @brief 显示 Dock 栏体上下文菜单。 @param screenPoint 屏幕坐标 */
     void ShowDockContextMenu(POINT screenPoint, bool powerUserMenu = false);
     HMENU CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor);
@@ -3172,7 +3198,7 @@ private:
     snowdesktop::lua_stack::MemberDrag luaStackMemberDrag_;
     void BeginLuaWidgetConsent(POINT screenPoint,
         const std::wstring& packageId,
-        const std::wstring& targetWidgetId);
+        const std::wstring& targetWidgetId, std::function<void()> createOnGrant = {});
     void NotifyLuaWidgetConsentDialogOpened(
         WPARAM sessionId, LPARAM dialogWindow);
     void CompleteLuaWidgetConsent(WPARAM choice, LPARAM sessionId);
@@ -3183,7 +3209,7 @@ private:
      * @param targetSpan 目标跨度
      * @param isMove 是否为移动操作
      */
-    void PlaceWidgetWithDisplacement(size_t widgetIndex, GridCell targetCell, GridSpan targetSpan, bool isMove = false);
+    bool PlaceWidgetWithDisplacement(size_t widgetIndex, GridCell targetCell, GridSpan targetSpan, bool isMove = false);
     size_t HitTestWidgetPairTarget(POINT point, size_t sourceIndex,
         std::wstring_view sourceGroupId = {}) const;
     std::optional<GridSpan> GetWidgetPairGroupSpan(size_t sourceIndex, size_t targetIndex,
@@ -3878,6 +3904,7 @@ private:
         std::vector<std::string> requestedNetworkDomains;
         ULONGLONG startedAt = 0;
         HWND dialogWindow = nullptr;
+        std::function<void()> createOnGrant;
     };
     std::optional<PendingLuaWidgetConsent> pendingLuaWidgetConsent_;
     std::uint64_t nextLuaWidgetConsentSessionId_ = 0;
@@ -4404,6 +4431,17 @@ private:
 
     /** @name 拖拽状态 */
     /** @{ */
+    struct BarWidgetPointerPress
+    {
+        std::wstring id;
+        HWND window = nullptr;
+        POINT start{};
+        bool dragging = false;
+    };
+    BarWidgetPointerPress barWidgetPointer_;
+    std::optional<snowdesktop::BarWidgetDropTarget> barWidgetDrop_;
+    bool barWidgetDesktopPreview_ = false;
+    bool barWidgetRefreshPending_ = false;
     DragSession dragSession_;
     bool dragIconsOnly_ = false;
     DragDropController dragDropController_{dragSession_};

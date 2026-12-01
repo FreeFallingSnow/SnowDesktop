@@ -322,11 +322,27 @@ bool DesktopApp::AddLuaWidgetAt(POINT screenPoint, const std::wstring& packageId
     return !createWidget().empty();
 }
 
+bool DesktopApp::DeferBarWidgetPreviewApply(POINT screenPoint,
+    const snowdesktop::component_preview::ApplySettings& settings)
+{
+    const auto package = WidgetEngine::GetWidgetPackage(settings.packageId);
+    if (!package) return false;
+    const bool needsConsent = NeedsNativeHelperConsent(*package) ||
+        (package->permissionState != snowdesktop::widget::PermissionDecisionState::Granted &&
+            (!snowdesktop::widget::PermissionsRequiringConsent(package->manifest.permissions).empty() ||
+                !snowdesktop::widget::PermissionsRequiringConsent(package->manifest.optionalPermissions).empty()));
+    if (!needsConsent) return false;
+    BeginLuaWidgetConsent(screenPoint, settings.packageId, {}, [this, screenPoint, settings] {
+        ApplyWidgetPreviewSettings(screenPoint, settings);
+    });
+    return true;
+}
+
 void DesktopApp::BeginLuaWidgetConsent(POINT screenPoint,
     const std::wstring& packageId,
-    const std::wstring& targetWidgetId)
+    const std::wstring& targetWidgetId, std::function<void()> createOnGrant)
 {
-    if (targetWidgetId.empty()) return;
+    if (targetWidgetId.empty() && !createOnGrant) return;
     const auto package = WidgetEngine::GetWidgetPackage(packageId);
     if (package && NeedsNativeHelperConsent(*package))
     {
@@ -389,7 +405,7 @@ void DesktopApp::BeginLuaWidgetConsent(POINT screenPoint,
         sessionId, screenPoint, packageId, targetWidgetId,
         package->source, package->manifest.permissions,
         package->manifest.optionalPermissions,
-        package->manifest.networkDomains, GetTickCount64(), nullptr };
+        package->manifest.networkDomains, GetTickCount64(), nullptr, std::move(createOnGrant) };
     StartWidgetConsentDialog(
         hwnd_, sessionId, std::move(presentation), screenPoint);
 }
@@ -434,7 +450,7 @@ void DesktopApp::CompleteLuaWidgetConsent(
             pending.requestedNetworkDomains))
     {
         BeginLuaWidgetConsent(pending.screenPoint,
-            pending.packageId, pending.targetWidgetId);
+            pending.packageId, pending.targetWidgetId, std::move(pending.createOnGrant));
         return;
     }
 
@@ -485,7 +501,9 @@ void DesktopApp::CompleteLuaWidgetConsent(
                 Utf8ToWide(error)));
         return;
     }
-    if (grant && widgetEngine_)
+    if (grant && pending.createOnGrant)
+        pending.createOnGrant();
+    else if (grant && widgetEngine_)
     {
         (void)widgetEngine_->RetryWidget(
             pending.targetWidgetId, pending.packageId);

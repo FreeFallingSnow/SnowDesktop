@@ -20,6 +20,8 @@ struct PreviewRenderRequest
     std::string theme = "dark";
     std::string appearance = "dark";
     std::string dataState = "ready";
+    std::string surface = "desktop";
+    int barThickness = 0;
     std::filesystem::path backgroundImage;
     int canvasSize = 0;
     int padding = 0;
@@ -57,6 +59,8 @@ struct PreviewRenderResult
     int contentTheme = -1;
     std::string foregroundTheme;
     std::string dataState;
+    std::string surface = "desktop";
+    int barThickness = 0;
     std::filesystem::path backgroundImage;
     bool contentOnly = false;
 

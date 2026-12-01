@@ -8,10 +8,19 @@
 #include <locale>
 #include <set>
 #include <sstream>
+#include <type_traits>
 #include <utility>
 
 namespace snowdesktop
 {
+namespace
+{
+bool ValidStatusBarReadoutMode(StatusBarReadoutMode mode)
+{
+    return mode >= StatusBarReadoutMode::Adaptive && mode <= StatusBarReadoutMode::Alternating;
+}
+}
+
 void NormalizeStatusBarSettings(StatusBarSettings& value)
 {
     // Earlier development builds accepted side bars. Retain their other
@@ -29,20 +38,40 @@ void NormalizeStatusBarSettings(StatusBarSettings& value)
             monitor->scale = std::isfinite(*monitor->scale) ? std::clamp(*monitor->scale, .75f, 3.f) : 1.f;
         if (monitor->edgeRevealGesture)
             monitor->edgeRevealGesture = *monitor->edgeRevealGesture == 0 ? 0 : 1;
+        StatusBarMonitorOverride::Visit(*monitor, [](const char*, auto& field) {
+            using Mode = typename std::remove_reference_t<decltype(field)>::value_type;
+            if constexpr (std::is_same_v<Mode, StatusBarReadoutMode>)
+                if (field && !ValidStatusBarReadoutMode(*field)) field.reset();
+        });
     }
     const StatusBarSettings defaults;
-    const auto normalizeOrder = [](auto& items, const auto& supported) {
+    const auto normalizeOrder = [](auto& items, const auto& supported, bool allowWidgetKeys = false) {
         std::vector<std::string> result;
+        auto widgetSlots = kMaxStatusBarMetricOrderEntries - supported.size();
         for (const auto& item : items)
-            if (std::find(supported.begin(), supported.end(), item) != supported.end() &&
-                std::find(result.begin(), result.end(), item) == result.end()) result.push_back(item);
+        {
+            if (std::find(result.begin(), result.end(), item) != result.end()) continue;
+            if (std::find(supported.begin(), supported.end(), item) != supported.end())
+                result.push_back(item);
+            else if (allowWidgetKeys && widgetSlots && IsStatusBarMetricWidgetKey(item))
+            {
+                result.push_back(item);
+                --widgetSlots;
+            }
+        }
         for (const auto& item : supported)
             if (std::find(result.begin(), result.end(), item) == result.end()) result.push_back(item);
         items = std::move(result);
     };
     normalizeOrder(value.leftOrder, defaults.leftOrder);
     normalizeOrder(value.rightOrder, defaults.rightOrder);
-    normalizeOrder(value.metricOrder, defaults.metricOrder);
+    normalizeOrder(value.metricOrder, defaults.metricOrder, true);
+    for (const auto& field : kStatusBarItemMonitorVisibilityFields)
+    {
+        int& selection = value.itemMonitorVisibility.*(field.member);
+        if (selection <= 0 || selection > kAllBarMonitorRoles)
+            selection = kAllBarMonitorRoles;
+    }
     VisitStatusBarReadoutModes([&](const char*, auto member, bool supportsAlternating) {
         const int maximum = supportsAlternating ? 2 : 1;
         const int mode = static_cast<int>(value.*member);
@@ -104,6 +133,12 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
         !DecodeBarMonitorThemes(input, "otherMonitorThemes", value.otherMonitorThemes, true))
         return false;
     bool valid = true;
+    for (const auto* monitor : {&value.lastMonitorOverride, &value.otherMonitorOverride})
+        StatusBarMonitorOverride::Visit(*monitor, [&](const char*, const auto& field) {
+            using Mode = typename std::remove_cvref_t<decltype(field)>::value_type;
+            if constexpr (std::is_same_v<Mode, StatusBarReadoutMode>)
+                if (field && !ValidStatusBarReadoutMode(*field)) valid = false;
+        });
     int sceneVersion = 1;
     if (const auto* version = input.Find("sceneRulesVersion"))
     {
@@ -149,6 +184,18 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
         if (!field->IsNumber() || field->number < 0 || field->number > kAllBarMonitorRoles ||
             std::floor(field->number) != field->number) return false;
         value.monitorVisibility = static_cast<int>(field->number);
+    }
+    if (const auto* scopes = input.Find("itemMonitorVisibility"))
+    {
+        if (!scopes->IsObject()) return false;
+        for (const auto& field : kStatusBarItemMonitorVisibilityFields)
+        {
+            const auto* selection = scopes->Find(field.key);
+            if (!selection) continue;
+            if (!selection->IsNumber() || selection->number < 1 || selection->number > kAllBarMonitorRoles ||
+                std::floor(selection->number) != selection->number) return false;
+            value.itemMonitorVisibility.*(field.member) = static_cast<int>(selection->number);
+        }
     }
     if (const auto* field = input.Find("scale"))
     {
@@ -249,6 +296,13 @@ std::string EncodeStatusBarSettings(StatusBarSettings value)
          << ",\"scale\":" << value.scale << ",\"theme\":" << theme;
     if (value.monitorVisibility != kDefaultBarMonitorVisibility)
         text << ",\"monitorVisibility\":" << value.monitorVisibility;
+    text << ",\"itemMonitorVisibility\":{";
+    for (const auto& field : kStatusBarItemMonitorVisibilityFields)
+    {
+        if (&field != kStatusBarItemMonitorVisibilityFields) text << ',';
+        text << '"' << field.key << "\":" << value.itemMonitorVisibility.*(field.member);
+    }
+    text << '}';
     text << ",\"lastMonitorOverride\":";
     WriteBarMonitorOverride(text, value.lastMonitorOverride);
     text << ",\"otherMonitorOverride\":";

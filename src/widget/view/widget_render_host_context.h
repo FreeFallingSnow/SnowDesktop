@@ -20,6 +20,16 @@
 
 class WidgetEngine;
 struct lua_State;
+namespace snowdesktop::widget_runtime { class WidgetInteractionRegions; }
+
+struct WidgetBarSurfaceContext
+{
+    HMONITOR monitor = nullptr;
+    UINT dpi = USER_DEFAULT_SCREEN_DPI;
+    bool vertical = false;
+    snowdesktop::widget_runtime::WidgetInteractionRegions* regions = nullptr;
+    int contentTheme = -1;
+};
 
 class AsyncShellIconLoader
 {
@@ -40,6 +50,7 @@ private:
 struct D2DState : snowdesktop::widget_runtime::WidgetLayoutContext
 {
     WidgetEngine* engine = nullptr;
+    const WidgetBarSurfaceContext* barSurface = nullptr;
     std::string storagePrefix;
     std::string_view desktopPopupOpenerKey;
     bool openingFocusAllowed = false;
@@ -92,7 +103,8 @@ class WidgetSurfaceScope
 {
 public:
     WidgetSurfaceScope(D2DState* state, const char* surfaceKind,
-        bool allowOpeningFocus = false, std::string_view desktopPopupOpenerKey = {});
+        bool allowOpeningFocus = false, std::string_view desktopPopupOpenerKey = {},
+        const WidgetBarSurfaceContext* barSurface = nullptr);
     ~WidgetSurfaceScope();
 
     WidgetSurfaceScope(const WidgetSurfaceScope&) = delete;
@@ -101,6 +113,7 @@ public:
 private:
     D2DState* state_ = nullptr;
     const char* previous_ = "desktop";
+    const WidgetBarSurfaceContext* previousBarSurface_ = nullptr;
     std::string_view previousPopupOpenerKey_;
     bool previousOpeningFocus_ = false;
 };

@@ -48,7 +48,9 @@ SD_IPC_FIELDS(DockMonitorOverride, v.position, v.edgeAttached, v.edgeCentered, v
     v.showOnlyWhenSummoned, v.allowDesktopContentOverlap, v.reserveScreenSpace,
     v.showFrequentItems, v.keepWhenDesktopHidden, v.showRunningArea,
     v.hoverEffect, v.hoverScale, v.launchEffect, v.windowEffect);
-SD_IPC_FIELDS(StatusBarMonitorOverride, v.position, v.scale, v.showOnlyWhenSummoned, v.edgeRevealGesture);
+SD_IPC_FIELDS(StatusBarMonitorOverride, v.position, v.scale, v.showOnlyWhenSummoned, v.edgeRevealGesture,
+    v.controlCenterSingleIcon, v.cpuReadoutMode, v.memoryReadoutMode, v.gpuReadoutMode, v.trafficReadoutMode,
+    v.processorPowerReadoutMode, v.diskIoReadoutMode);
 SD_IPC_FIELDS(DockSettings,
     v.position, v.edgeAttached, v.edgeDistanceScale, v.floatingShortcutMode, v.floatingHotkeyModifiers,
     v.floatingHotkeyVirtualKey, v.floatingEdgeSwipeEnabled, v.summonOnAppMinimize, v.edgeRevealGesture, v.edgeHoverDelayMs, v.fullscreenPolicy, v.fullscreenExceptions, v.monitorScope, v.monitorVisibility, v.showWindowsButton,
@@ -79,6 +81,8 @@ SD_IPC_FIELDS(shell_extensions::Rule, v.id, v.category, v.shown);
 SD_IPC_FIELDS(shell_extensions::LocationOverride, v.id, v.context, v.visibility);
 SD_IPC_FIELDS(shell_extensions::Preferences, v.enabled, v.selections, v.hidden, v.shown, v.rulesVersion, v.rules, v.overrides, v.showAll);
 SD_IPC_FIELDS(TrayPanelSettings, v.id, v.horizontalScroll, v.items);
+SD_IPC_FIELDS(StatusBarItemMonitorVisibility,
+    v.menu, v.cpu, v.memory, v.gpu, v.processorPower, v.traffic, v.diskIo, v.tray, v.controlCenter);
 SD_IPC_FIELDS(StatusBarSettings,
     v.enabled, v.position, v.monitorScope, v.monitorVisibility, v.scale, v.theme,
     v.clock, v.tray, v.network, v.volume, v.battery, v.controlCenter,
@@ -94,7 +98,7 @@ SD_IPC_FIELDS(StatusBarSettings,
     v.trayHorizontalScroll, v.trayPanels,
     v.cpuTemperature, v.cpuPower, v.cpuFrequency, v.gpuTemperature, v.gpuPower, v.gpuFrequency, v.gpuAdapterId,
     v.cpuReadoutMode, v.memoryReadoutMode, v.gpuReadoutMode, v.trafficReadoutMode,
-    v.processorPower, v.diskIo, v.processorPowerReadoutMode, v.diskIoReadoutMode);
+    v.processorPower, v.diskIo, v.processorPowerReadoutMode, v.diskIoReadoutMode, v.itemMonitorVisibility);
 SD_IPC_FIELDS(app_fonts::Selection, v.package, v.family);
 SD_IPC_FIELDS(PopupAppearanceRule, v.enabled, v.theme);
 SD_IPC_FIELDS(runtime_modules::Target, v.process, v.name, v.explorer, v.access, v.hook32);
