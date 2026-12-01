@@ -2283,7 +2283,6 @@
   "statusBar.networkDisabled": "Deaktiviert",
   "app.dock.start_button": "Start-Schaltfläche",
   "settings.bars.mergedBar": "Zusammengeführte Leiste",
-  "settings.bars.positionAndAppearance": "Position und Erscheinungsbild",
   "statusBar.inputMethodPanel": "Tastaturlayout-Auswahl",
   "statusBar.panelSystemInput": "Systemauswahl für Tastaturlayouts",
   "settings.contextMenu.hideMoreManagement": "Zeile Weitere Optionen anzeigen / Verwalten ausblenden",
@@ -2841,7 +2840,7 @@
   "statusBar.foregroundAppName": "Namen der aktiven App anzeigen",
   "statusBar.foregroundAppNamePosition": "Position des App-Namens",
   "statusBar.foregroundAppNameHead": "Anfang",
-  "statusBar.foregroundAppNamePositionHint": "In kombinierten Leisten steht der Name am Anfang. In einer separaten Statusleiste verschiebt die Zentrierung des Namens die Uhr und die Benachrichtigungen nach rechts.",
+  "statusBar.foregroundAppNamePositionHint": "Kombinierte Leisten verwenden die Position „Anfang“. Dort lässt sich der App-Name durch Ziehen zwischen den Elementen auf der linken Seite verschieben. Wird der Name in einer separaten Statusleiste zentriert, erscheinen Uhr und Benachrichtigungen rechts.",
   "settings.calendar.subscriptions": "Kalenderabonnements",
   "settings.calendar.subscriptionAdd": "Abonnement hinzufügen",
   "settings.calendar.subscriptionRemove": "Abonnement entfernen",
@@ -3065,5 +3064,6 @@
   "resourcePanel.cpuPackagePower": "CPU-Package-Leistung",
   "resourcePanel.gpuDraw": "GPU-Leistungsaufnahme",
   "settings.bar.monitorOverrides.useDefaultTheme": "Standarddesign dieses Bildschirms verwenden",
-  "appearance.scene.noOverride": "Nicht überschreiben"
+  "appearance.scene.noOverride": "Nicht überschreiben",
+  "core.drag.bar_show_hidden_hint": "Leertaste gedrückt halten, um ausgeblendete Elemente vorübergehend anzuzeigen"
 }

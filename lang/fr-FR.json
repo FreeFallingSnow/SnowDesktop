@@ -2283,7 +2283,6 @@
   "statusBar.networkDisabled": "Désactivé",
   "app.dock.start_button": "Bouton Démarrer",
   "settings.bars.mergedBar": "Barre fusionnée",
-  "settings.bars.positionAndAppearance": "Position et apparence",
   "statusBar.inputMethodPanel": "Panneau des dispositions du clavier",
   "statusBar.panelSystemInput": "Panneau système des dispositions du clavier",
   "settings.contextMenu.hideMoreManagement": "Masquer la ligne Afficher plus d’options / Gérer",
@@ -2841,7 +2840,7 @@
   "statusBar.foregroundAppName": "Afficher le nom de l’application active",
   "statusBar.foregroundAppNamePosition": "Position du nom de l’application",
   "statusBar.foregroundAppNameHead": "Début",
-  "statusBar.foregroundAppNamePositionHint": "Les barres fusionnées affichent le nom au début. Dans une barre indépendante, centrer le nom déplace l’horloge et les notifications vers la droite.",
+  "statusBar.foregroundAppNamePositionHint": "Les barres fusionnées utilisent la position « Début ». Dans cette position, vous pouvez faire glisser le nom de l’application entre les éléments de gauche. Dans une barre indépendante, centrer le nom déplace l’horloge et les notifications vers la droite.",
   "settings.calendar.subscriptions": "Abonnements aux calendriers",
   "settings.calendar.subscriptionAdd": "Ajouter un abonnement",
   "settings.calendar.subscriptionRemove": "Supprimer l’abonnement",
@@ -3065,5 +3064,6 @@
   "resourcePanel.cpuPackagePower": "Puissance du boîtier CPU",
   "resourcePanel.gpuDraw": "Puissance du GPU",
   "settings.bar.monitorOverrides.useDefaultTheme": "Utiliser le thème par défaut de cet écran",
-  "appearance.scene.noOverride": "Ne pas remplacer"
+  "appearance.scene.noOverride": "Ne pas remplacer",
+  "core.drag.bar_show_hidden_hint": "Maintenez la barre d’espace enfoncée pour afficher temporairement les éléments masqués"
 }

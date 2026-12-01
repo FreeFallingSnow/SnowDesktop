@@ -2283,7 +2283,6 @@
   "statusBar.networkDisabled": "無効",
   "app.dock.start_button": "スタートボタン",
   "settings.bars.mergedBar": "統合バー",
-  "settings.bars.positionAndAppearance": "位置と外観",
   "statusBar.inputMethodPanel": "キーボードレイアウトパネル",
   "statusBar.panelSystemInput": "システムのキーボードレイアウトパネル",
   "settings.contextMenu.hideMoreManagement": "その他のオプションを表示 / 管理の行を非表示にする",
@@ -2841,7 +2840,7 @@
   "statusBar.foregroundAppName": "アクティブなアプリ名を表示",
   "statusBar.foregroundAppNamePosition": "アプリ名の表示位置",
   "statusBar.foregroundAppNameHead": "先頭",
-  "statusBar.foregroundAppNamePositionHint": "統合バーでは名前を先頭に表示します。独立したバーで名前を中央に表示すると、時計と通知は右側に移動します。",
+  "statusBar.foregroundAppNamePositionHint": "統合バーでは「先頭」を使用します。この位置では、アプリ名をドラッグして左側の項目の間で移動できます。独立したバーでアプリ名を中央に表示すると、時計と通知は右側に移動します。",
   "settings.calendar.subscriptions": "カレンダーの購読",
   "settings.calendar.subscriptionAdd": "購読を追加",
   "settings.calendar.subscriptionRemove": "購読を解除",
@@ -3065,5 +3064,6 @@
   "resourcePanel.cpuPackagePower": "CPU パッケージ電力",
   "resourcePanel.gpuDraw": "GPU 消費電力",
   "settings.bar.monitorOverrides.useDefaultTheme": "この画面の既定のテーマを使用",
-  "appearance.scene.noOverride": "上書きしない"
+  "appearance.scene.noOverride": "上書きしない",
+  "core.drag.bar_show_hidden_hint": "スペースキーを押している間だけ非表示の項目を表示"
 }

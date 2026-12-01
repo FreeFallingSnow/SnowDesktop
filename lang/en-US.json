@@ -2283,7 +2283,6 @@
   "statusBar.networkDisabled": "Disabled",
   "app.dock.start_button": "Start button",
   "settings.bars.mergedBar": "Merged bar",
-  "settings.bars.positionAndAppearance": "Position and appearance",
   "statusBar.inputMethodPanel": "Keyboard layout panel",
   "statusBar.panelSystemInput": "System keyboard layout panel",
   "settings.contextMenu.hideMoreManagement": "Hide the Show more options / Manage row",
@@ -2841,7 +2840,7 @@
   "statusBar.foregroundAppName": "Show active app name",
   "statusBar.foregroundAppNamePosition": "App name position",
   "statusBar.foregroundAppNameHead": "Start",
-  "statusBar.foregroundAppNamePositionHint": "Merged bars show the name at the start. Centering the name on a standalone bar moves the clock and notifications to the right.",
+  "statusBar.foregroundAppNamePositionHint": "Merged bars use the Start position. In this position, you can drag the app name between items on the left. Centering the name on a standalone status bar moves the clock and notifications to the right.",
   "settings.calendar.subscriptions": "Calendar subscriptions",
   "settings.calendar.subscriptionAdd": "Add subscription",
   "settings.calendar.subscriptionRemove": "Remove subscription",
@@ -3065,5 +3064,6 @@
   "resourcePanel.cpuPackagePower": "CPU package power",
   "resourcePanel.gpuDraw": "GPU power draw",
   "settings.bar.monitorOverrides.useDefaultTheme": "Use the default theme for this screen",
-  "appearance.scene.noOverride": "No override"
+  "appearance.scene.noOverride": "No override",
+  "core.drag.bar_show_hidden_hint": "Hold Space to temporarily show hidden items"
 }

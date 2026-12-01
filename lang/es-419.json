@@ -2283,7 +2283,6 @@
   "statusBar.networkDisabled": "Deshabilitado",
   "app.dock.start_button": "Botón Inicio",
   "settings.bars.mergedBar": "Barra combinada",
-  "settings.bars.positionAndAppearance": "Posición y apariencia",
   "statusBar.inputMethodPanel": "Panel de distribuciones del teclado",
   "statusBar.panelSystemInput": "Panel del sistema de distribuciones del teclado",
   "settings.contextMenu.hideMoreManagement": "Ocultar la fila Mostrar más opciones / Administrar",
@@ -2841,7 +2840,7 @@
   "statusBar.foregroundAppName": "Mostrar el nombre de la aplicación activa",
   "statusBar.foregroundAppNamePosition": "Posición del nombre de la aplicación",
   "statusBar.foregroundAppNameHead": "Inicio",
-  "statusBar.foregroundAppNamePositionHint": "Las barras combinadas muestran el nombre al inicio. Al centrar el nombre en una barra independiente, el reloj y las notificaciones pasan a la derecha.",
+  "statusBar.foregroundAppNamePositionHint": "Las barras combinadas usan la posición Inicio. En esa posición, puedes arrastrar el nombre de la aplicación entre los elementos de la izquierda. Al centrar el nombre en una barra independiente, el reloj y las notificaciones pasan a la derecha.",
   "settings.calendar.subscriptions": "Suscripciones a calendarios",
   "settings.calendar.subscriptionAdd": "Agregar suscripción",
   "settings.calendar.subscriptionRemove": "Eliminar suscripción",
@@ -3065,5 +3064,6 @@
   "resourcePanel.cpuPackagePower": "Potencia del paquete de la CPU",
   "resourcePanel.gpuDraw": "Consumo de la GPU",
   "settings.bar.monitorOverrides.useDefaultTheme": "Usar el tema predeterminado de esta pantalla",
-  "appearance.scene.noOverride": "No sobrescribir"
+  "appearance.scene.noOverride": "No sobrescribir",
+  "core.drag.bar_show_hidden_hint": "Mantén presionada la barra espaciadora para mostrar temporalmente los elementos ocultos"
 }

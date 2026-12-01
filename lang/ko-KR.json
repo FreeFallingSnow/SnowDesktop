@@ -2283,7 +2283,6 @@
   "statusBar.networkDisabled": "사용 안 함",
   "app.dock.start_button": "시작 버튼",
   "settings.bars.mergedBar": "통합 표시줄",
-  "settings.bars.positionAndAppearance": "위치 및 모양",
   "statusBar.inputMethodPanel": "키보드 레이아웃 패널",
   "statusBar.panelSystemInput": "시스템 키보드 레이아웃 패널",
   "settings.contextMenu.hideMoreManagement": "더 많은 옵션 표시 / 관리 행 숨기기",
@@ -2841,7 +2840,7 @@
   "statusBar.foregroundAppName": "활성 앱 이름 표시",
   "statusBar.foregroundAppNamePosition": "앱 이름 위치",
   "statusBar.foregroundAppNameHead": "맨 앞",
-  "statusBar.foregroundAppNamePositionHint": "통합된 표시줄에서는 이름을 맨 앞에 표시합니다. 독립 표시줄에서 이름을 가운데에 배치하면 시계와 알림이 오른쪽으로 이동합니다.",
+  "statusBar.foregroundAppNamePositionHint": "통합 표시줄에서는 ‘맨 앞’ 위치를 사용합니다. 이 위치에서는 앱 이름을 끌어 왼쪽 항목 사이로 옮길 수 있습니다. 독립 표시줄에서 앱 이름을 가운데에 배치하면 시계와 알림이 오른쪽으로 이동합니다.",
   "settings.calendar.subscriptions": "캘린더 구독",
   "settings.calendar.subscriptionAdd": "구독 추가",
   "settings.calendar.subscriptionRemove": "구독 삭제",
@@ -3065,5 +3064,6 @@
   "resourcePanel.cpuPackagePower": "CPU 패키지 전력",
   "resourcePanel.gpuDraw": "GPU 소비 전력",
   "settings.bar.monitorOverrides.useDefaultTheme": "이 화면의 기본 테마 사용",
-  "appearance.scene.noOverride": "재정의하지 않음"
+  "appearance.scene.noOverride": "재정의하지 않음",
+  "core.drag.bar_show_hidden_hint": "스페이스바를 누르고 있는 동안 숨겨진 항목을 표시합니다"
 }

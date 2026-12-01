@@ -2283,7 +2283,6 @@
   "statusBar.networkDisabled": "已禁用",
   "app.dock.start_button": "开始按钮",
   "settings.bars.mergedBar": "融合栏",
-  "settings.bars.positionAndAppearance": "位置与外观",
   "statusBar.inputMethodPanel": "键盘布局面板",
   "statusBar.panelSystemInput": "系统键盘布局面板",
   "settings.contextMenu.hideMoreManagement": "隐藏展开更多选项与管理行",
@@ -2841,7 +2840,7 @@
   "statusBar.foregroundAppName": "显示前台应用名称",
   "statusBar.foregroundAppNamePosition": "应用名称位置",
   "statusBar.foregroundAppNameHead": "头部",
-  "statusBar.foregroundAppNamePositionHint": "融合栏使用头部。非融合栏居中显示应用名称时，时钟和通知移至右侧。",
+  "statusBar.foregroundAppNamePositionHint": "融合栏使用「头部」位置。应用名称在头部时，可以拖到左侧项目之间。独立状态栏居中显示应用名称时，时钟和通知移至右侧。",
   "settings.calendar.subscriptions": "日历订阅",
   "settings.calendar.subscriptionAdd": "添加订阅",
   "settings.calendar.subscriptionRemove": "移除订阅",
@@ -3065,5 +3064,6 @@
   "resourcePanel.cpuPackagePower": "CPU 封装功耗",
   "resourcePanel.gpuDraw": "GPU 功耗",
   "settings.bar.monitorOverrides.useDefaultTheme": "使用本屏默认主题",
-  "appearance.scene.noOverride": "不覆盖"
+  "appearance.scene.noOverride": "不覆盖",
+  "core.drag.bar_show_hidden_hint": "按住空格键临时显示隐藏项目"
 }
