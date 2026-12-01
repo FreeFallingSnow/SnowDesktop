@@ -3056,7 +3056,7 @@
   "app.explorer_recovery.starting": "Starting File Explorer…",
   "app.explorer_recovery.start_failed": "Could not start File Explorer. Try again.",
   "app.explorer_recovery.start": "Try starting File Explorer",
-  "app.explorer_recovery.exit": "Exit SnowDesktop",
+  "app.explorer_recovery.exit": "Exit App",
   "statusBar.memoryAndVram": "Memory and VRAM",
   "statusBar.processorPower": "Power draw",
   "statusBar.diskIo": "Disk read/write",

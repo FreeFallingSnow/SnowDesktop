@@ -3056,7 +3056,7 @@
   "app.explorer_recovery.starting": "正在啟動檔案總管…",
   "app.explorer_recovery.start_failed": "無法啟動檔案總管，請再試一次。",
   "app.explorer_recovery.start": "嘗試啟動檔案總管",
-  "app.explorer_recovery.exit": "結束飄雪",
+  "app.explorer_recovery.exit": "結束飄雪桌面",
   "statusBar.memoryAndVram": "記憶體與顯示記憶體",
   "statusBar.processorPower": "功耗",
   "statusBar.diskIo": "磁碟讀寫",

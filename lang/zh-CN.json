@@ -3056,7 +3056,7 @@
   "app.explorer_recovery.starting": "正在启动文件资源管理器…",
   "app.explorer_recovery.start_failed": "无法启动文件资源管理器，请重试。",
   "app.explorer_recovery.start": "尝试启动文件资源管理器",
-  "app.explorer_recovery.exit": "退出飘雪",
+  "app.explorer_recovery.exit": "退出飘雪桌面",
   "statusBar.memoryAndVram": "内存与显存",
   "statusBar.processorPower": "功耗",
   "statusBar.diskIo": "磁盘读写",
