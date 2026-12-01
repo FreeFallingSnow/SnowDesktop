@@ -504,6 +504,22 @@ static void PushDataSnapshotEnvelope(lua_State* state,
         snowdesktop::widget_runtime::PushWidgetGpuAdapters(state, snapshot->gpu, includeGpuDetails);
         lua_setfield(state, -2, "adapters");
     }
+    else if (snapshot->topic == "system.gpu.telemetry")
+    {
+        const auto& readings = snapshot->gpuTelemetry.adapters;
+        lua_createtable(state, static_cast<int>(readings.size()), 0);
+        int index = 1;
+        for (const auto& reading : readings)
+        {
+            lua_createtable(state, 0, 3);
+            lua_pushlstring(state, reading.id.data(), reading.id.size());
+            lua_setfield(state, -2, "id");
+            optionalNumber("powerWatts", reading.powerWatts);
+            optionalNumber("frequencyMHz", reading.frequencyMHz);
+            lua_rawseti(state, -2, index++);
+        }
+        lua_setfield(state, -2, "adapters");
+    }
     else if (snapshot->topic == "system.storage.volumes")
     {
         lua_createtable(state,

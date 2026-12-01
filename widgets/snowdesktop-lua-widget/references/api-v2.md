@@ -2013,6 +2013,12 @@ API v2、原有权限和采样频率不变，普通订阅保持上述整体有�
 详情订阅不增加 PDH 查询或采样线程；物理身份只在既有拓扑刷新时查询，不随每个订阅或
 每次计数采样重复枚举。原始计数器和状态码使用独立 gpu-diagnostics CLI 导出。
 
+`system.gpu.telemetry` 需要 `system.performance.read` 和可选能力
+`data.system.gpu.telemetry`，最快每 2 秒采样一次。有订阅时读取已安装的兼容
+NVIDIA 驱动。返回的 `adapters` 通过 `id` 与 `system.gpu` 对应，提供各自可选的
+`powerWatts`（瓦）和 `frequencyMHz`（图形核心时钟，兆赫）。驱动未提供任何适用读数时，
+数组为空。温度仍通过 `system.gpu` 的详情读取。
+
 网络 status value 包含 `connectivity`（`none/local/internet`）、`transport`
 （`none/ethernet/wifi/cellular/other`）、`costKnown/metered/roaming/overLimit`。
 宿主会对 status 的语义变化做两次连续采样确认：首次状态立即发布，后续只有连续两次

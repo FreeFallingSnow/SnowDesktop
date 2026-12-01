@@ -150,6 +150,10 @@ LuaWidgetDataSnapshot BuildPreviewDataSnapshot(const DataSubscriptionSnapshot& b
         adapter.temperatureCelsius = 52.0;
         adapter.engines = { { 0, 0, "3D", 38.0, 38.0, 2 }, { 0, 1, "Copy", 4.0, 4.0, 1 } };
     }
+    else if (result.topic == "system.gpu.telemetry")
+    {
+        result.gpuTelemetry = { { {"adapter-1", 48.2, 2137.0} }, timestampNow };
+    }
     else if (result.topic == "system.storage.volumes")
     {
         result.storageVolumes.available = true;
@@ -538,6 +542,16 @@ bool PopulatePlatformDataSnapshot(LuaWidgetDataSnapshot& result,
         {
             result.warmingUp = true;
         }
+    }
+    else if (result.topic == "system.gpu.telemetry")
+    {
+        if (const auto snapshot = system.GpuTelemetry())
+        {
+            result.gpuTelemetry = *snapshot;
+            result.available = true;
+            setFreshness(snapshot->timestampMs);
+        }
+        else result.warmingUp = true;
     }
     else if (result.topic == "system.storage.volumes")
     {

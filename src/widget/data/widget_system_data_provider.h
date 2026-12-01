@@ -438,6 +438,7 @@ public:
     std::optional<WidgetNetworkStatusDataSnapshot> NetworkStatus() const;
     std::optional<WidgetNetworkTrafficDataSnapshot> NetworkTraffic() const;
     std::optional<WidgetGpuDataSnapshot> Gpu(bool includeDetails = false) const;
+    std::optional<WidgetGpuTelemetryDataSnapshot> GpuTelemetry() const;
     std::vector<WidgetResourcePoint> ResourceHistory(std::string_view topic, std::string_view adapterId = {}) const;
     std::optional<WidgetStorageVolumesDataSnapshot> StorageVolumes() const;
     std::optional<WidgetStorageIoDataSnapshot> StorageIo() const;
@@ -490,6 +491,7 @@ private:
     void PublishNetworkStatus(WidgetNetworkStatusDataSnapshot snapshot);
     void PublishNetworkTraffic(WidgetNetworkTrafficDataSnapshot snapshot);
     void PublishGpu(WidgetGpuDataSnapshot snapshot);
+    void PublishGpuTelemetry(WidgetGpuTelemetryDataSnapshot snapshot);
     void PublishStorageVolumes(WidgetStorageVolumesDataSnapshot snapshot);
     void PublishStorageIo(WidgetStorageIoDataSnapshot snapshot);
     void PublishDisplayTopology(WidgetDisplayTopologyDataSnapshot snapshot);
@@ -528,6 +530,7 @@ private:
     std::optional<WidgetNetworkTrafficDataSnapshot> networkTraffic_;
     std::optional<WidgetGpuDataSnapshot> gpu_;
     std::optional<WidgetGpuDataSnapshot> gpuDetails_;
+    std::optional<WidgetGpuTelemetryDataSnapshot> gpuTelemetry_;
     WidgetResourceHistory resourceHistory_;
     std::optional<WidgetStorageVolumesDataSnapshot> storageVolumes_;
     std::optional<WidgetStorageIoDataSnapshot> storageIo_;
@@ -542,6 +545,7 @@ private:
     std::jthread worker_;
     std::atomic<bool> resetCpuBaseline_{ true };
     std::atomic<bool> closeCpuTelemetryRequested_{ false };
+    std::atomic<bool> closeGpuTelemetryRequested_{ false };
     std::atomic<bool> resetProcessBaseline_{ true };
     std::atomic<bool> resetNetworkBaseline_{ true };
     std::atomic<bool> resetGpuBaseline_{ true };

@@ -70,8 +70,10 @@ struct SystemPanelSource
     std::function<std::optional<widget_runtime::WidgetMediaSessionsDataSnapshot>()> media;
     std::function<std::optional<widget_runtime::WidgetMediaArtworkDataSnapshot>()> artwork;
     std::function<std::optional<widget_runtime::WidgetCpuDataSnapshot>()> cpu;
+    std::function<std::optional<widget_runtime::WidgetCpuTelemetryDataSnapshot>()> cpuTelemetry;
     std::function<std::optional<widget_runtime::WidgetMemoryDataSnapshot>()> memory;
     std::function<std::optional<widget_runtime::WidgetGpuDataSnapshot>()> gpu;
+    std::function<std::optional<widget_runtime::WidgetGpuTelemetryDataSnapshot>()> gpuTelemetry;
     std::function<std::optional<widget_runtime::WidgetNetworkTrafficDataSnapshot>()> traffic;
     std::function<std::vector<widget_runtime::WidgetResourcePoint>(std::string_view,std::string_view)> history;
     std::function<std::int64_t()> now;

@@ -35,6 +35,13 @@ std::wstring Wide(std::string_view s)
 const std::vector<JsonValue>& Items(const JsonValue& v,const char* field)
 { static const std::vector<JsonValue> empty;const auto* p=v.Find(field);return p&&p->IsArray()?p->array:empty; }
 std::wstring Percent(double v) { return std::isfinite(v)&&v>=0&&v<=100?std::to_wstring(static_cast<int>(std::lround(v)))+L"%":L"—"; }
+std::wstring TelemetryQuantity(std::optional<double> value, const wchar_t* unit, int precision)
+{
+    if (!value || !std::isfinite(*value)) return L"—";
+    wchar_t text[48]{};
+    swprintf_s(text, L"%.*f %ls", precision, *value, unit);
+    return text;
+}
 double Number(const JsonValue& value, std::string_view field)
 { return j::Numeric(value,field,std::numeric_limits<double>::quiet_NaN()); }
 bool InRange(double value,double maximum=1)
@@ -80,6 +87,8 @@ SystemPanelSource LiveSystemPanelSource(std::shared_ptr<wr::WidgetSystemDataProv
     s.settings=[](const wchar_t* uri){ShellExecuteW(nullptr,L"open",uri,nullptr,nullptr,SW_SHOWNORMAL);};
     s.media=[data]{return data->MediaSessions();};s.artwork=[data]{return data->MediaArtwork();};
     s.cpu=[data]{return data->Cpu();};s.memory=[data]{return data->Memory();};s.gpu=[data]{return data->Gpu(true);};s.traffic=[data]{return data->NetworkTraffic();};
+    s.cpuTelemetry=[data]{return data->CpuTelemetry();};
+    s.gpuTelemetry=[data]{return data->GpuTelemetry();};
     s.history=[data](auto topic,auto id){return data->ResourceHistory(topic,id);};
     s.now=[]{return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();};return s;
 }
@@ -105,7 +114,12 @@ void SystemPanelModel::Close()
 void SystemPanelModel::SyncSubscriptions()
 {
     std::set<std::string> needed;
-    if(IsSystemResourceAction(action_))needed.insert(Topic(action_));
+    if(IsSystemResourceAction(action_))
+    {
+        needed.insert(Topic(action_));
+        if (action_ == StatusBarAction::Cpu) needed.insert("system.cpu.telemetry");
+        if (action_ == StatusBarAction::Gpu) needed.insert("system.gpu.telemetry");
+    }
     else if(action_==StatusBarAction::SystemMenu)needed.insert("host.power.actions");
     else if(action_!=StatusBarAction::Tray&&action_!=StatusBarAction::Calendar&&action_!=StatusBarAction::InputMethodPanel)
     {
@@ -123,7 +137,7 @@ void SystemPanelModel::SyncSubscriptions()
     }
     for(const auto& topic:subscriptions_)if(!needed.contains(topic)&&source_.unsubscribe)source_.unsubscribe(topic);
     for(const auto& topic:needed)if(!subscriptions_.contains(topic)&&source_.subscribe)
-        source_.subscribe(topic,std::chrono::milliseconds(1000));
+        source_.subscribe(topic,std::chrono::milliseconds(topic.ends_with(".telemetry") ? 2000 : 1000));
     subscriptions_=std::move(needed);
 }
 JsonValue SystemPanelModel::Current(const char* topic)const
@@ -2288,6 +2302,7 @@ void SystemPanelModel::Resources()
     const auto title=_LW(action_==StatusBarAction::Cpu?"statusBar.cpu":action_==StatusBarAction::Memory?"statusBar.memory":action_==StatusBarAction::Gpu?"statusBar.gpu":"statusBar.traffic");
     const auto now=source_.now?source_.now():0;
     const auto fresh=[now](std::int64_t stamp){return stamp<=0||now<=0||static_cast<double>(now)-static_cast<double>(stamp)<=5000;};
+    std::optional<double> temperature, power, frequency;
     if(action_==StatusBarAction::Gpu&&page_=="gpu-select")Header(title);
     float y=0;bool gpuSelector=false;
     if(action_==StatusBarAction::Cpu)
@@ -2297,6 +2312,13 @@ void SystemPanelModel::Resources()
         {
             available=v->available&&!v->warmingUp&&fresh(v->timestampMs)&&InRange(v->usagePercent,100);subtitle=Wide(v->name);
             if(available)values[0]=Percent(v->usagePercent);if(v->logicalProcessors)values[1]=std::to_wstring(v->logicalProcessors);
+        }
+        if (const auto telemetry = source_.cpuTelemetry ? source_.cpuTelemetry() : std::nullopt;
+            telemetry && fresh(telemetry->timestampMs))
+        {
+            temperature = telemetry->metrics.temperatureCelsius;
+            power = telemetry->metrics.packagePowerWatts;
+            frequency = telemetry->metrics.frequencyMHz;
         }
     }
     else if(action_==StatusBarAction::Memory)
@@ -2325,6 +2347,7 @@ void SystemPanelModel::Resources()
             if(sampled&&a.dedicatedUsageAvailable)values[1]=Bytes(a.dedicatedUsedBytes);
             if(sampled&&a.sharedUsageAvailable)values[2]=Bytes(a.sharedUsedBytes);
             if(a.dedicatedMemoryBytes)values[3]=Bytes(a.dedicatedMemoryBytes);
+            if (fresh(v->timestampMs)) temperature = a.temperatureCelsius;
         }
         if(page_=="gpu-select")
         {
@@ -2334,6 +2357,17 @@ void SystemPanelModel::Resources()
             Finish(y,false);return;
         }
         gpuSelector=list.size()>1;
+        if (const auto telemetry = source_.gpuTelemetry ? source_.gpuTelemetry() : std::nullopt;
+            telemetry && fresh(telemetry->timestampMs))
+        {
+            const auto reading = std::find_if(telemetry->adapters.begin(), telemetry->adapters.end(),
+                [this](const auto& adapter) { return adapter.id == gpu_; });
+            if (reading != telemetry->adapters.end())
+            {
+                power = reading->powerWatts;
+                frequency = reading->frequencyMHz;
+            }
+        }
     }
     else
     {
@@ -2378,6 +2412,26 @@ void SystemPanelModel::Resources()
         y+=30;
     }
     if(!available){Add("resource.status",ui::Role::Text,Rect(16,y,408,28),_LW(points.empty()?"resourcePanel.waiting":"resourcePanel.unavailable")).fontSize=12;y+=34;}
-    const float cardWidth=(scene_.width-44)/2;const int count=action_==StatusBarAction::Cpu?2:4;for(int i=0;i<count;++i){auto& n=Add("resource.card:"+std::to_string(i),ui::Role::Card,Rect(16+(i%2)*(cardWidth+12),y+(i/2)*88.f,cardWidth,80),values[i]);n.fontSize=22;n.bold=true;n.detail=_LW(labels[i]);}y+=count==2?88:176;Finish(y,false);
+    const float cardWidth=(scene_.width-44)/2;const int count=action_==StatusBarAction::Cpu?2:4;for(int i=0;i<count;++i){auto& n=Add("resource.card:"+std::to_string(i),ui::Role::Card,Rect(16+(i%2)*(cardWidth+12),y+(i/2)*88.f,cardWidth,80),values[i]);n.fontSize=22;n.bold=true;n.detail=_LW(labels[i]);}y+=count==2?88:176;
+    if (action_ == StatusBarAction::Cpu || action_ == StatusBarAction::Gpu)
+    {
+        const std::array<const char*, 3> telemetryLabels{
+            "resourcePanel.temperature", "resourcePanel.power", "resourcePanel.frequency"};
+        if (frequency) *frequency /= 1000.0;
+        const std::array readings{TelemetryQuantity(temperature, L"°C", 0),
+            TelemetryQuantity(power, L"W", 1), TelemetryQuantity(frequency, L"GHz", 2)};
+        const float columnWidth = (scene_.width - 32) / 3;
+        for (std::size_t i = 0; i < readings.size(); ++i)
+        {
+            const float left = 16 + static_cast<float>(i) * columnWidth;
+            const auto id = "resource.telemetry:" + std::to_string(i);
+            Add(id + ".label", ui::Role::Text, Rect(left, y, columnWidth - 8, 20), _LW(telemetryLabels[i])).fontSize = 12;
+            auto& reading = Add(id, ui::Role::Text, Rect(left, y + 19, columnWidth - 8, 25), readings[i]);
+            reading.fontSize = 16;
+            reading.bold = true;
+        }
+        y += 48;
+    }
+    Finish(y,false);
 }
 }

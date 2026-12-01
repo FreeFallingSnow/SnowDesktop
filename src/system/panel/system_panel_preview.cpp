@@ -79,8 +79,10 @@ struct PreviewState
     StatusBarSettings savedTraySettings;
     tray::Snapshot tray;
     wr::WidgetCpuDataSnapshot cpu;
+    std::optional<wr::WidgetCpuTelemetryDataSnapshot> cpuTelemetry;
     wr::WidgetMemoryDataSnapshot memory;
     wr::WidgetGpuDataSnapshot gpu;
+    wr::WidgetGpuTelemetryDataSnapshot gpuTelemetry;
     wr::WidgetNetworkTrafficDataSnapshot traffic;
     wr::WidgetResourceHistory history;
     std::int64_t now = 100000;
@@ -126,6 +128,8 @@ void FillResourceFixture(PreviewState& state, std::string_view preset)
 {
     state.cpu.available = true; state.cpu.warmingUp = false; state.cpu.usagePercent = preset == "idle" ? 0 : 13;
     state.cpu.logicalProcessors = 24; state.cpu.name = "Example 24-thread processor";
+    if (preset != "warming" && preset != "unavailable")
+        state.cpuTelemetry = wr::WidgetCpuTelemetryDataSnapshot{{58., 3750., 32.6}, state.now};
     state.memory.available = true; state.memory.totalBytes = 32ull << 30; state.memory.usedBytes = 12ull << 30;
     state.memory.freeBytes = 20ull << 30; state.memory.commitUsedBytes = 18ull << 30; state.memory.commitLimitBytes = 48ull << 30;
     state.traffic.available = true; state.traffic.warmingUp = false; state.traffic.connected = true;
@@ -140,8 +144,10 @@ void FillResourceFixture(PreviewState& state, std::string_view preset)
         adapter.usageAvailable = adapter.dedicatedUsageAvailable = adapter.sharedUsageAvailable = !(i && preset == "gpu-partial");
         adapter.usagePercent = i ? 61 : 23; adapter.dedicatedMemoryBytes = i ? 0 : 8ull << 30;
         adapter.dedicatedUsedBytes = i ? 0 : 2ull << 30; adapter.sharedUsedBytes = (i ? 512ull : 128ull) << 20;
+        adapter.temperatureCelsius = i ? 45. : 62.;
         state.gpu.adapters.push_back(std::move(adapter));
     }
+    state.gpuTelemetry = {{{"gpu-preview-0", 48.2, 2137.}}, state.now};
     for (int i = 0; i <= 60; ++i)
     {
         const auto time = state.now - 60000 + i * 1000;
@@ -259,8 +265,10 @@ SystemPanelSource FixtureSource(const std::shared_ptr<PreviewState>& state)
     };
     source.artwork = [] { return std::optional<wr::WidgetMediaArtworkDataSnapshot>{}; };
     source.cpu = [state] { ++state->reads; return state->cpu; };
+    source.cpuTelemetry = [state] { ++state->reads; return state->cpuTelemetry; };
     source.memory = [state] { ++state->reads; return state->memory; };
     source.gpu = [state] { ++state->reads; return state->gpu; };
+    source.gpuTelemetry = [state] { ++state->reads; return state->gpuTelemetry; };
     source.traffic = [state] { ++state->reads; return state->traffic; };
     source.history = [state](auto topic, auto identity) { ++state->reads; return state->history.Read(topic, identity); };
     source.now = [state] { return state->now; };
@@ -2772,7 +2780,11 @@ native_component_preview::Result ExportSystemPanelPreview(const native_component
                 const auto value = Node(scene,"resource.card:0").text;
                 Require((!missing || value == L"—") && (preset != "idle" || value == L"0%"),
                     "resource panel conflated a valid zero with unavailable data");
-                Require(state->subscriptions.size() == 1, "resource preview subscribed to unrelated sampling topics");
+                const auto telemetryTopic = action == StatusBarAction::Cpu ? "system.cpu.telemetry" :
+                    action == StatusBarAction::Gpu ? "system.gpu.telemetry" : nullptr;
+                Require(state->subscriptions.size() == (telemetryTopic ? 2u : 1u) &&
+                    (!telemetryTopic || state->subscriptions.contains(telemetryTopic)),
+                    "resource preview subscribed to unrelated sampling topics");
             }
             const int width = static_cast<int>(std::ceil(scene.width*scale));
             const int height = static_cast<int>(std::ceil(scene.height*scale));

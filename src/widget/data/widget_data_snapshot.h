@@ -42,6 +42,7 @@ struct LuaWidgetDataSnapshot
     snowdesktop::widget_runtime::WidgetNetworkTrafficDataSnapshot
         networkTraffic;
     snowdesktop::widget_runtime::WidgetGpuDataSnapshot gpu;
+    snowdesktop::widget_runtime::WidgetGpuTelemetryDataSnapshot gpuTelemetry;
     snowdesktop::widget_runtime::WidgetStorageVolumesDataSnapshot
         storageVolumes;
     snowdesktop::widget_runtime::WidgetStorageIoDataSnapshot storageIo;

@@ -1435,6 +1435,14 @@ function animation.cancelFrame(id) end
 ---@class SnowGpuDataValue
 ---@field adapters SnowGpuAdapterDataValue[] Logical aliases are merged only when the host proves the same single physical GPU. Same-model distinct devices and unknown/linked mappings remain separate. Older hosts can return duplicate physical devices; never deduplicate by name or unavailable counters.
 
+---@class SnowGpuTelemetryReading
+---@field id string Opaque adapter ID from system.gpu.
+---@field powerWatts? number Driver-reported GPU power draw in watts.
+---@field frequencyMHz? number Current graphics core clock in MHz.
+
+---@class SnowGpuTelemetryDataValue
+---@field adapters SnowGpuTelemetryReading[] Adapters with supported readings. Empty when no compatible driver reports readings.
+
 ---@class SnowPowerDataValue
 ---@field acPower boolean
 ---@field charging boolean
@@ -1819,6 +1827,7 @@ data = {}
 ---Subscribe to a host-shared on-demand data topic.
 ---@overload fun(topic: 'system.cpu', options?: SnowDataSubscribeOptions): SnowDataSubscription<SnowCpuDataValue>
 ---@overload fun(topic: 'system.cpu.telemetry', options?: SnowDataSubscribeOptions): SnowDataSubscription<SnowCpuTelemetryDataValue>
+---@overload fun(topic: 'system.gpu.telemetry', options?: SnowDataSubscribeOptions): SnowDataSubscription<SnowGpuTelemetryDataValue>
 ---@overload fun(topic: 'system.memory', options?: SnowDataSubscribeOptions): SnowDataSubscription<SnowMemoryDataValue>
 ---@overload fun(topic: 'process.summary', options?: SnowDataSubscribeOptions): SnowDataSubscription<SnowProcessSummaryDataValue>
 ---@overload fun(topic: 'system.gpu', options?: SnowGpuSubscribeOptions): SnowDataSubscription<SnowGpuDataValue>

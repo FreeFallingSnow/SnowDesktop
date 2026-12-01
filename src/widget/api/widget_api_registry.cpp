@@ -86,6 +86,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "data.system.gpu.details",
     "data.system.gpu.history",
     "data.system.gpu.identity",
+    "data.system.gpu.telemetry",
     "data.system.gpu.temperature",
     "data.system.memory",
     "data.system.memory.history",
@@ -391,7 +392,7 @@ kSystemFunctionContracts = {{
         kFormatRelativeTimeParameters, "string" },
     { "l10n.formatList", "l10n.format", kFormatListParameters, "string" },
 }};
-constexpr std::array<SystemDataTopicContract, 34>
+constexpr std::array<SystemDataTopicContract, 35>
 kSystemDataTopicContracts = {{
     { "audio.devices", "data.audio.devices", "audio.devices.read",
         1000, 10000, 2000, false, false, "SnowDataSubscribeOptions",
@@ -426,6 +427,9 @@ kSystemDataTopicContracts = {{
     { "system.gpu", "data.system.gpu", "system.performance.read",
         1000, 5000, 2000, false, false, "SnowGpuSubscribeOptions",
         "SnowGpuDataValue" },
+    { "system.gpu.telemetry", "data.system.gpu.telemetry", "system.performance.read",
+        2000, 10000, 2000, false, false, "SnowDataSubscribeOptions",
+        "SnowGpuTelemetryDataValue" },
     { "system.power", "data.system.power", "system.power.read",
         2000, 10000, 2000, false, false, "SnowDataSubscribeOptions",
         "SnowPowerDataValue" },

@@ -54,6 +54,7 @@ constexpr std::string_view ScreenTimeTopic = "system.screenTime";
 constexpr std::string_view NetworkStatusTopic = "system.network.status";
 constexpr std::string_view NetworkTrafficTopic = "system.network.traffic";
 constexpr std::string_view GpuTopic = "system.gpu";
+constexpr std::string_view GpuTelemetryTopic = "system.gpu.telemetry";
 constexpr std::string_view StorageVolumesTopic = "system.storage.volumes";
 constexpr std::string_view StorageIoTopic = "system.storage.io";
 constexpr std::string_view DisplayTopologyTopic = "system.display.topology";
@@ -752,7 +753,7 @@ bool WidgetSystemDataProvider::SupportsTopic(
         topic == ProcessSummaryTopic ||
         topic == PowerTopic || topic == ScreenTimeTopic ||
         topic == NetworkStatusTopic ||
-        topic == NetworkTrafficTopic || topic == GpuTopic ||
+        topic == NetworkTrafficTopic || topic == GpuTopic || topic == GpuTelemetryTopic ||
         topic == StorageVolumesTopic || topic == StorageIoTopic ||
         topic == DisplayTopologyTopic || topic == DisplayCurrentTopic ||
         topic == AudioOutputDefaultTopic || topic == AudioOutputVolumeTopic ||
@@ -888,6 +889,12 @@ bool WidgetSystemDataProvider::StopTopic(
             gpuDetails_.reset();
             closeGpuRequested_.store(true);
         }
+        if (topic == GpuTelemetryTopic)
+        {
+            gpuTelemetry_.reset();
+            closeGpuTelemetryRequested_.store(true);
+            if (!schedules_.contains(std::string(GpuTopic))) closeGpuRequested_.store(true);
+        }
         if (topic == StorageIoTopic)
             closeStorageIoRequested_.store(true);
         ++configurationGeneration_;
@@ -940,6 +947,7 @@ void WidgetSystemDataProvider::StopAll()
         mediaArtwork_.reset();
         processSummary_.reset();
         gpuDetails_.reset();
+        gpuTelemetry_.reset();
         cpuTelemetry_.reset();
         ++configurationGeneration_;
     }
@@ -1079,6 +1087,12 @@ WidgetSystemDataProvider::Gpu(bool includeDetails) const
     return includeDetails ? gpuDetails_ : gpu_;
 }
 
+std::optional<WidgetGpuTelemetryDataSnapshot> WidgetSystemDataProvider::GpuTelemetry() const
+{
+    std::scoped_lock lock(mutex_);
+    return gpuTelemetry_;
+}
+
 std::optional<WidgetStorageVolumesDataSnapshot>
 WidgetSystemDataProvider::StorageVolumes() const
 {
@@ -1206,6 +1220,8 @@ void WidgetSystemDataProvider::WorkerMain(std::stop_token stopToken)
             cpuTelemetrySampler_.Reset();
         if (closeGpuRequested_.exchange(false))
             CloseGpuResources();
+        if (closeGpuTelemetryRequested_.exchange(false))
+            gpuSampler_.ResetTelemetry();
         if (closeStorageIoRequested_.exchange(false))
             CloseStorageIoQuery();
         if (closeNetworkStatusRequested_.exchange(false))
@@ -1273,6 +1289,8 @@ void WidgetSystemDataProvider::WorkerMain(std::stop_token stopToken)
                 PublishNetworkTraffic(SampleNetworkTraffic());
             else if (topic == GpuTopic)
                 PublishGpu(SampleGpu());
+            else if (topic == GpuTelemetryTopic)
+                PublishGpuTelemetry(gpuSampler_.SampleTelemetry());
             else if (topic == StorageVolumesTopic)
                 PublishStorageVolumes(SampleStorageVolumes());
             else if (topic == StorageIoTopic)
@@ -2428,6 +2446,14 @@ void WidgetSystemDataProvider::PublishGpu(
     snapshot.revision = gpu_ ? gpu_->revision + 1 : 1;
     gpu_ = std::move(snapshot);
     changedTopics_.insert(std::string(GpuTopic));
+}
+
+void WidgetSystemDataProvider::PublishGpuTelemetry(WidgetGpuTelemetryDataSnapshot snapshot)
+{
+    std::scoped_lock lock(mutex_);
+    if (!schedules_.contains(std::string(GpuTelemetryTopic))) return;
+    gpuTelemetry_ = std::move(snapshot);
+    changedTopics_.insert(std::string(GpuTelemetryTopic));
 }
 
 void WidgetSystemDataProvider::PublishStorageVolumes(

@@ -4,7 +4,7 @@ M.defaults = {
     cpu = true, memory = true, gpu = true, vram = true,
     network = true, battery = true, storage = true,
     disk_io = false, uptime = false,
-    cpu_temperature = false, gpu_temperature = false, cpu_frequency = false, cpu_package_power = false,
+    cpu_temperature = false, gpu_temperature = false,
 }
 
 function M.cardShown(name, value)
@@ -16,13 +16,14 @@ end
 local sources = {
     { key = "cpu", topic = "system.cpu", card = "cpu", age = 1000,
         permission = "system.performance.read" },
-    { key = "cpuTelemetry", topic = "system.cpu.telemetry", age = 2000,
-        cards = { "cpu_temperature", "cpu_frequency", "cpu_package_power" },
-        permission = "system.performance.read" },
+    { key = "cpuTelemetry", topic = "system.cpu.telemetry", card = "cpu_temperature",
+        age = 2000, hidden = "pause", permission = "system.performance.read" },
     { key = "memory", topic = "system.memory", card = "memory", age = 1000,
         permission = "system.performance.read" },
     { key = "gpu", topic = "system.gpu", cards = { "gpu", "vram", "gpu_temperature" },
         age = 1000, hidden = "pause", permission = "system.performance.read" },
+    { key = "gpuTelemetry", topic = "system.gpu.telemetry", card = "gpu_temperature",
+        age = 2000, hidden = "pause", permission = "system.performance.read" },
     { key = "power", topic = "system.power", card = "battery", age = 2000,
         permission = "system.power.read" },
     { key = "network", topic = "system.network.traffic", card = "network",

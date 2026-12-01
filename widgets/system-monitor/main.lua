@@ -68,20 +68,12 @@ local settings = {
             label = l10n.tr("lua_widget.system_monitor.show_uptime"), type = "bool", default = monitorSources.defaults.uptime
         },
         { key = "show_cpu_temperature",
-            agentDescription = "Shows a standalone CPU temperature card in Celsius. The host reads processor domains exposed by a compatible Intel platform driver. Unsupported hardware shows an unavailable value.",
+            agentDescription = "Shows one CPU hardware card with temperature from a compatible Intel platform driver, CPU package power from a Windows RAPL energy meter, and the processor frequency reported by Windows. Each unavailable reading is shown as a dash.",
             label = l10n.tr("lua_widget.system_monitor.cpu_temperature"), type = "bool", default = monitorSources.defaults.cpu_temperature
         },
         { key = "show_gpu_temperature",
-            agentDescription = "Shows a standalone temperature card in Celsius for the GPU selected in System Monitor. The graphics driver must report a temperature for that device.",
+            agentDescription = "Shows one hardware card for the GPU selected in System Monitor, with driver temperature, power draw and graphics core frequency. Power and frequency require a compatible NVIDIA driver. Each unavailable reading is shown as a dash.",
             label = l10n.tr("lua_widget.system_monitor.gpu_temperature"), type = "bool", default = monitorSources.defaults.gpu_temperature
-        },
-        { key = "show_cpu_frequency",
-            agentDescription = "Shows a standalone card for the CPU frequency reported by the Windows processor performance counter.",
-            label = l10n.tr("lua_widget.system_monitor.cpu_frequency"), type = "bool", default = monitorSources.defaults.cpu_frequency
-        },
-        { key = "show_cpu_package_power",
-            agentDescription = "Shows a standalone card for CPU package power in watts when Windows exposes RAPL package energy meters.",
-            label = l10n.tr("lua_widget.system_monitor.cpu_package_power"), type = "bool", default = monitorSources.defaults.cpu_package_power
         },
     },
 }
@@ -96,8 +88,6 @@ local cardTitles = {
     uptime = l10n.tr("lua_widget.system_monitor.uptime"),
     cpu_temperature = l10n.tr("lua_widget.system_monitor.cpu_temperature"),
     gpu_temperature = l10n.tr("lua_widget.system_monitor.gpu_temperature"),
-    cpu_frequency = l10n.tr("lua_widget.system_monitor.cpu_frequency"),
-    cpu_package_power = l10n.tr("lua_widget.system_monitor.cpu_package_power"),
 }
 local sizeFields = {}
 for _, field in ipairs(settings.fields) do
@@ -514,6 +504,28 @@ local function drawCard(x, y, width, height, info, palette, columns, rows)
     draw.text(x + inset, titleTop, info.title, subFont,
         palette.cardSub, contentWidth, true, true)
 
+    if info.readings then
+        local top = titleTop + titleHeight + layout.cu(3)
+        local lineHeight = math.max(1, y + height - inset - top) / #info.readings
+        local right = x + width - inset
+        local gap = layout.cu(4)
+        for index, reading in ipairs(info.readings) do
+            local lineY = top + (index - 0.5) * lineHeight
+            local valueWidth = contentWidth * 0.66
+            local font, measured = fitFontSize(reading.value, math.min(mainFont(16), lineHeight * 0.72),
+                layout.fontCu(8), valueWidth, true, lineHeight)
+            local labelWidth = math.max(1, contentWidth - math.min(valueWidth, measured.width) - gap)
+            local labelFont = fitFontSize(reading.label, math.min(subFont, lineHeight * 0.64),
+                layout.fontCu(8), labelWidth, false, lineHeight)
+            draw.text(x + inset, lineY, reading.label, labelFont, palette.cardSub, labelWidth,
+                false, true, lineHeight, nil, nil, { y = "center" })
+            draw.text(right, lineY, reading.value, font, palette.cardText, valueWidth,
+                true, true, lineHeight, nil, nil, { x = "end", y = "center" })
+        end
+        draw.popClip()
+        return
+    end
+
     if columns > 1 or rows > 1 then
         local top = titleTop + titleHeight + layout.cu(6)
         local bodyHeight = y + height - layout.cu(8) - top
@@ -707,6 +719,13 @@ local function refreshNetworkStatistics(model)
 end
 
 local function setup()
+    if not storage.get("hardware_cards_migrated") then
+        if monitorSources.cardShown("cpu_frequency", storage.get("show_cpu_frequency")) or
+            monitorSources.cardShown("cpu_package_power", storage.get("show_cpu_package_power")) then
+            storage.set("show_cpu_temperature", "1")
+        end
+        storage.set("hardware_cards_migrated", "1")
+    end
     reconcileSubscriptions()
     persistGpuSelection()
     local day, received, sent = (storage.get("network_daily") or ""):
@@ -734,9 +753,10 @@ end
 local function buildCards(model)
     local palette = getPalette()
     local cpu, cpuState = subscriptionValue(subscriptions.cpu)
-    local cpuTelemetry, cpuTelemetryState = subscriptionValue(subscriptions.cpuTelemetry)
+    local cpuTelemetry = subscriptionValue(subscriptions.cpuTelemetry)
     local memory, memoryState = subscriptionValue(subscriptions.memory)
     local gpuValue, gpuState = subscriptionValue(subscriptions.gpu)
+    local gpuTelemetry = subscriptionValue(subscriptions.gpuTelemetry)
     local gpuId, gpuIdentity = selectedGpu(gpuValue)
     local gpuDetails = widget.hasFeature("data.system.gpu.details")
     local gpu = monitorData.summarizeGpu(gpuValue, gpuId, gpuDetails)
@@ -924,13 +944,26 @@ local function buildCards(model)
 
     if showCard("battery") then
         local percent = power and clamp(power.batteryPercent) or nil
-        local status = nil
+        local status
         if power and power.charging then
             status = l10n.tr("lua_widget.system_monitor.charging")
+        elseif power and power.acPower and percent == 100 then
+            status = l10n.tr("lua_widget.system_monitor.battery_full_state")
         elseif power and power.acPower then
             status = l10n.tr("lua_widget.system_monitor.plugged_in")
         elseif percent and percent <= 20 then
             status = l10n.tr("lua_widget.system_monitor.low_battery")
+        elseif power then
+            status = l10n.tr("lua_widget.system_monitor.battery_on_battery")
+        end
+        local watts = power and power.powerWatts
+        if watts and watts ~= 0 then
+            local magnitude = math.abs(watts)
+            local reading = magnitude < 0.05 and "<0.1 W" or hardware.quantity(magnitude, "W")
+            if reading then
+                status = watts < 0 and l10n.tr("lua_widget.system_monitor.discharging_watts", reading)
+                    or l10n.tr("lua_widget.system_monitor.charging_watts", reading)
+            end
         end
         if power and not power.acPower and
             (power.estimatedRemainingSeconds or 0) > 0 then
@@ -941,12 +974,6 @@ local function buildCards(model)
                     { style = "short" }))
             status = status and l10n.formatList({ status, remaining }) or
                 remaining
-        end
-        local watts = power and power.powerWatts
-        local reading = hardware.quantity(watts and math.abs(watts), "W")
-        if reading and watts ~= 0 then
-            reading = watts < 0 and l10n.tr("lua_widget.system_monitor.discharging_watts", reading)
-                or l10n.tr("lua_widget.system_monitor.charging_watts", reading)
         end
         local batteryMetrics = {}
         if power then
@@ -975,7 +1002,7 @@ local function buildCards(model)
             progress = percent and percent / 100 or nil,
             color = usageColor(100 - (percent or 100), palette),
             metrics = batteryMetrics,
-            sub = detailsWithStatus(joinDetails(reading, status), powerState),
+            sub = detailsWithStatus(status, powerState),
         }
     end
 
@@ -1037,20 +1064,20 @@ local function buildCards(model)
             color = palette.usageLow,
         }
     end
-    local function addReadingCard(id, reading, name, state)
+    local function addReadingCard(id, temp, watts, frequency)
         if not showCard(id) then return end
-        cards[#cards + 1] = { id = id, title = cardTitles[id], value = reading or "—",
-            color = palette.usageLow, sub = detailsWithStatus(name, state or (not reading and "notPresent")) }
+        cards[#cards + 1] = { id = id, title = cardTitles[id], readings = {
+            { label = l10n.tr("lua_widget.system_monitor.metric_temperature"), value = temperature(temp) or "—" },
+            { label = l10n.tr("lua_widget.system_monitor.metric_power"), value = hardware.quantity(watts, "W") or "—" },
+            { label = l10n.tr("lua_widget.system_monitor.metric_frequency"),
+                value = hardware.quantity(frequency and frequency / 1000, "GHz", 2) or "—" },
+        } }
     end
-    local processorName = cpu and cpu.name ~= "" and cpu.name or nil
-    local frequency = cpuTelemetry and cpuTelemetry.frequencyMHz
-    addReadingCard("cpu_temperature", temperature(cpuTelemetry and cpuTelemetry.temperatureCelsius),
-        processorName, cpuTelemetryState)
-    addReadingCard("gpu_temperature", temperature(adapter and adapter.temperatureCelsius), gpuIdentity, gpuState)
-    addReadingCard("cpu_frequency", hardware.quantity(frequency and frequency / 1000, "GHz", 2),
-        processorName, cpuTelemetryState)
-    addReadingCard("cpu_package_power", hardware.quantity(cpuTelemetry and cpuTelemetry.packagePowerWatts, "W"),
-        processorName, cpuTelemetryState)
+    addReadingCard("cpu_temperature", cpuTelemetry and cpuTelemetry.temperatureCelsius,
+        cpuTelemetry and cpuTelemetry.packagePowerWatts, cpuTelemetry and cpuTelemetry.frequencyMHz)
+    local selectedTelemetry = gpuTelemetry and hardware.device(gpuTelemetry.adapters, gpuId)
+    addReadingCard("gpu_temperature", adapter and adapter.temperatureCelsius,
+        selectedTelemetry and selectedTelemetry.powerWatts, selectedTelemetry and selectedTelemetry.frequencyMHz)
     return cards, palette
 end
 

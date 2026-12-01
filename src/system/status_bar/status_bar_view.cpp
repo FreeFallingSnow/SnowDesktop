@@ -364,7 +364,7 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
         control.controlTips[1] = StatusBarVolumeTooltip(snapshot.audioDevice, audio);
         if (hasBattery)
         {
-            control.controlTips[2] = std::wstring(_LW(battery.label)) + L"  " + Percent(power->batteryPercent);
+            control.controlTips[2] = StatusBarBatteryTooltip(*power, battery.label, Percent(power->batteryPercent));
             if (s.batteryPercentage) control.batteryPercentageText = Percent(power->batteryPercent);
         }
     }

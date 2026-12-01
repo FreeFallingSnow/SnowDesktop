@@ -43,6 +43,17 @@ struct WidgetGpuDataSnapshot
     std::uint64_t revision = 0;
     std::string error;
 };
+struct WidgetGpuTelemetryReading
+{
+    std::string id;
+    std::optional<double> powerWatts;
+    std::optional<double> frequencyMHz;
+};
+struct WidgetGpuTelemetryDataSnapshot
+{
+    std::vector<WidgetGpuTelemetryReading> adapters;
+    std::int64_t timestampMs = 0;
+};
 class WidgetGpuMemoryAccumulator;
 bool ApplyWidgetGpuMemory(std::vector<WidgetGpuAdapterDataSnapshot>& adapters,
     const WidgetGpuMemoryAccumulator& dedicated, const WidgetGpuMemoryAccumulator& shared);
@@ -90,6 +101,8 @@ public:
     WidgetGpuSampler& operator=(const WidgetGpuSampler&) = delete;
     WidgetGpuDataSnapshot Sample(bool resetBaseline = false, bool captureRaw = false,
         bool readTemperature = false);
+    WidgetGpuTelemetryDataSnapshot SampleTelemetry();
+    void ResetTelemetry();
     void Reset();
     bool Active() const noexcept;
     const std::optional<WidgetGpuDiagnosticSample>& Diagnostic() const;
