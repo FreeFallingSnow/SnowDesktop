@@ -9,6 +9,7 @@
 #include "layout/popup_round_geometry.h"
 #include "theme/flat_glass_rim.h"
 #include "app/render/desktop_backdrop_compositor.h"
+#include "dock/dock_running_animation.h"
 #include "navigation/quick_navigation_animation_rules.h"
 #include "settings/animation_settings.h"
 #include "common/l10n.h"
@@ -55,6 +56,72 @@ struct DeleteRegion
     void operator()(HRGN region) const { DeleteObject(region); }
 };
 using OwnedRegion = std::unique_ptr<std::remove_pointer_t<HRGN>, DeleteRegion>;
+
+bool SameCards(const std::vector<RECT>& a, const std::vector<RECT>& b)
+{
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(),
+        [](const RECT& left, const RECT& right) { return EqualRect(&left, &right) != FALSE; });
+}
+
+struct PanelGeometry
+{
+    RECT window;
+    std::vector<RECT> cards;
+};
+
+struct PanelResize
+{
+    PanelGeometry from, target;
+    bool bottom;
+    dock_running_animation::Presence progress;
+
+    PanelResize(PanelGeometry previous, PanelGeometry next, bool fromBottom, double now)
+        : from(std::move(previous)), target(std::move(next)), bottom(fromBottom)
+    {
+        progress.SetVisible(true, now, true, animation::RuntimeDurationScale());
+    }
+
+    bool Targets(const PanelGeometry& geometry) const
+    {
+        return EqualRect(&geometry.window, &target.window) && SameCards(geometry.cards, target.cards);
+    }
+
+    PanelGeometry Sample() const
+    {
+        const auto interpolate = [amount = progress.Amount()](const RECT& a, const RECT& b) {
+            const auto edge = [amount](LONG start, LONG end) {
+                return static_cast<LONG>(std::lround(std::lerp(static_cast<double>(start),
+                    static_cast<double>(end), static_cast<double>(amount))));
+            };
+            return RECT{edge(a.left, b.left), edge(a.top, b.top), edge(a.right, b.right), edge(a.bottom, b.bottom)};
+        };
+        PanelGeometry frame{interpolate(from.window, target.window), {}};
+        const std::size_t count = (std::max)(from.cards.size(), target.cards.size());
+        frame.cards.resize(count);
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const std::size_t distance = bottom ? count - 1 - index : index;
+            frame.cards[index] = interpolate(Card(from, distance, target), Card(target, distance, from));
+        }
+        return frame;
+    }
+
+    std::size_t TargetCardOffset(std::size_t count) const
+    { return bottom ? count - target.cards.size() : 0; }
+
+private:
+    RECT Card(const PanelGeometry& geometry, std::size_t distance, const PanelGeometry& other) const
+    {
+        if (distance < geometry.cards.size())
+            return bottom ? geometry.cards[geometry.cards.size() - 1 - distance] : geometry.cards[distance];
+        // Additional cards enter and leave at the end farthest from the bar.
+        RECT collapsed = bottom ? other.cards[other.cards.size() - 1 - distance] : other.cards[distance];
+        const LONG end = geometry.cards.empty() ? (geometry.window.bottom - geometry.window.top) / 2 :
+            bottom ? geometry.cards.front().top : geometry.cards.back().bottom;
+        collapsed.bottom = collapsed.top = end;
+        return collapsed;
+    }
+};
 
 RECT TrayPanelGap(const RECT& upper, const RECT& lower)
 {
@@ -125,6 +192,9 @@ struct SystemPanel::Impl
     };
     std::optional<ComposedSlide> composedSlide;
     bool arrangeAfterSlide = false;
+    std::optional<PanelResize> resize;
+    UiScheduleToken resizeToken = 0;
+    SIZE surfaceSize{};
     ComPtr<IDCompositionDesktopDevice> composition;ComPtr<IDWriteFactory> text;ComPtr<IDCompositionTarget> target;ComPtr<IDCompositionVisual2> visual;ComPtr<IDCompositionSurface> surface;
     DesktopBackdropCompositor backdrop;HWND window=nullptr;NativeTooltip tooltip;HMONITOR monitor=nullptr;std::optional<Request> current;
     SystemPanelTransition<Request> transition;
@@ -178,13 +248,31 @@ struct SystemPanel::Impl
             }
         },[this,life=lifetime](const auto& id,UINT key,bool shift,bool control){if(life->alive){if(id.starts_with("control."))ControlKey(id,key,shift);else CalendarKey(id,key,shift,control);}},
         [this,life=lifetime]{if(life->alive)QueuePointerRefresh();});
-        accessibility=std::make_unique<WidgetAccessibilityProviderHost>([this]{return Accessible();},[this](const auto&,const auto& id){if(!showing||closing||modal||slide.IsAnimating()||!model||!input.Focus(id))return false;StopPointerHover();if(model->Reveal(id)&&!Arrange())return false;if(!calendarInputs||!calendarInputs->Focus(id))SetFocus(window);Paint();if(accessibility)accessibility->RefreshEvents();return true;},[this](const auto& request){return AccessibleAction(request);});
+        accessibility=std::make_unique<WidgetAccessibilityProviderHost>([this]{return Accessible();},[this](const auto&,const auto& id){if(!showing||closing||modal||slide.IsAnimating()||resize||!model||!input.Focus(id))return false;StopPointerHover();if(model->Reveal(id)&&!Arrange())return false;if(!calendarInputs||!calendarInputs->Focus(id))SetFocus(window);Paint();if(accessibility)accessibility->RefreshEvents();return true;},[this](const auto& request){return AccessibleAction(request);});
         accessibility->AttachWindow(window);
         return SUCCEEDED(composition->CreateTargetForHwnd(window,FALSE,&target))&&SUCCEEDED(composition->CreateVisual(&visual))&&SUCCEEDED(target->SetRoot(visual.Get()));
     }
     static constexpr int kSurfacePadding = flat_glass_rim::kPanelOverdraw;
+    LONG ContentOffsetY() const
+    {
+        if (!resize || cards.empty() || resize->target.cards.empty()) return 0;
+        // The card closest to the status bar owns the scene's layout origin.
+        return resize->bottom ? cards.back().top - resize->target.cards.back().top :
+            cards.front().top - resize->target.cards.front().top;
+    }
+
+    RECT ContentClip(std::size_t index) const
+    {
+        const auto& targetCards = resize->target.cards;
+        RECT target = targetCards[index];
+        OffsetRect(&target, 0, ContentOffsetY());
+        RECT clip{};
+        IntersectRect(&clip, &target, &cards[index + resize->TargetCardOffset(cards.size())]);
+        return clip;
+    }
+
     D2D1_POINT_2F ModelPoint(LONG x,LONG y) const
-    {return {static_cast<float>(x-kSurfacePadding)/scale,static_cast<float>(y-kSurfacePadding)/scale};}
+    {return {static_cast<float>(x-kSurfacePadding)/scale,static_cast<float>(y-kSurfacePadding-ContentOffsetY())/scale};}
     bool Glass()const{return current&&current->appearance.glassEnabled&&!HighContrast();}
     void ReportBackdropFailure(const wchar_t* stage)
     {
@@ -222,11 +310,11 @@ struct SystemPanel::Impl
         const float offset=SlideOffset();
         if (current->action == StatusBarAction::Tray &&
             std::adjacent_find(cards.begin(), cards.end(), [&](const RECT& upper, const RECT& lower) {
-                return popup_round_geometry::Contains(
+                return !IsRectEmpty(&upper) && !IsRectEmpty(&lower) && popup_round_geometry::Contains(
                     popup_round_geometry::Resolve(TrayPanelGap(upper, lower), 0.f, offset), local);
             }) != cards.end()) return true;
         return std::any_of(cards.begin(),cards.end(),[&](const auto& card){
-            return popup_round_geometry::Contains(popup_round_geometry::Resolve(card,current->appearance.cornerRadius*scale,offset),local);
+            return !IsRectEmpty(&card) && popup_round_geometry::Contains(popup_round_geometry::Resolve(card,current->appearance.cornerRadius*scale,offset),local);
         });
     }
     void EndDragFeedback()
@@ -248,8 +336,25 @@ struct SystemPanel::Impl
     {
         const auto b=model->View().VisibleBounds(node);
         if(b.right<=b.left||b.bottom<=b.top)return {};
-        POINT origin{};ClientToScreen(window,&origin);origin.x+=kSurfacePadding;origin.y+=kSurfacePadding;
-        return {origin.x+static_cast<LONG>(b.left*scale),origin.y+static_cast<LONG>(b.top*scale),origin.x+static_cast<LONG>(b.right*scale),origin.y+static_cast<LONG>(b.bottom*scale)};
+        const LONG top = kSurfacePadding + ContentOffsetY();
+        RECT bounds{kSurfacePadding+static_cast<LONG>(b.left*scale),top+static_cast<LONG>(b.top*scale),
+            kSurfacePadding+static_cast<LONG>(b.right*scale),top+static_cast<LONG>(b.bottom*scale)};
+        if (resize)
+        {
+            RECT visible{};
+            for (std::size_t i = 0; i < resize->target.cards.size(); ++i)
+            {
+                RECT intersection{};
+                const auto clip = ContentClip(i);
+                if (IntersectRect(&intersection, &bounds, &clip)) UnionRect(&visible, &visible, &intersection);
+            }
+            if (IsRectEmpty(&visible)) return {};
+            bounds = visible;
+        }
+        POINT origin{};
+        ClientToScreen(window,&origin);
+        OffsetRect(&bounds,origin.x,origin.y);
+        return bounds;
     }
     RECT TrayRowBounds(const ui::Node& node, RECT bounds) const
     {
@@ -338,7 +443,7 @@ struct SystemPanel::Impl
         bool covered = false;
         const bool located=GetCursorPos(&screen)!=FALSE;
         if(located)pointerHover.Observe(screen);
-        if(showing&&!closing&&!modal&&!slide.IsAnimating()&&!context.process&&pointerHover.Enabled()&&
+        if(showing&&!closing&&!modal&&!slide.IsAnimating()&&!resize&&!context.process&&pointerHover.Enabled()&&
             touch_input::CanHover()&&model&&input.Pressed().empty()&&!scrollbarDragging&&located)
         {
             const auto pointerWindow=WindowFromPoint(screen);
@@ -371,7 +476,7 @@ struct SystemPanel::Impl
     }
     std::vector<LuaWidgetAccessibilitySnapshot> Accessible() const
     {
-        if(!showing||closing||modal||slide.IsAnimating()||!model)return {};
+        if(!showing||closing||modal||slide.IsAnimating()||resize||!model)return {};
         LuaWidgetAccessibilitySnapshot snapshot;snapshot.widgetId=L"system-panel";
         snapshot.name=_L(current->action==StatusBarAction::Calendar?"statusBar.clock":current->action==StatusBarAction::Tray?"statusBar.tray":current->action==StatusBarAction::SystemMenu?"statusBar.menu":"statusBar.controlCenter");snapshot.bounds={0,0,width,height};
         const auto regions=input.AccessibilityRegions();std::string focus;
@@ -410,7 +515,7 @@ struct SystemPanel::Impl
     }
     bool AccessibleAction(const LuaWidgetAccessibilityActionRequest& request)
     {
-        if(!showing||closing||modal||slide.IsAnimating()||!model||request.widgetId!=L"system-panel")return false;
+        if(!showing||closing||modal||slide.IsAnimating()||resize||!model||request.widgetId!=L"system-panel")return false;
         StopPointerHover();
         if(request.nodeKey=="panel.scroll"&&request.kind==LuaWidgetAccessibilityActionKind::SetScrollOffset)
         {if(!std::isfinite(request.numericValue))return false;model->Scroll(static_cast<float>(request.numericValue)-model->ScrollOffset());Arrange();Paint();if(accessibility)accessibility->RefreshEvents();return true;}
@@ -497,7 +602,7 @@ struct SystemPanel::Impl
         if(showing&&!closing)Animate(false);
         return true;
     }
-    bool Arrange()
+    bool Arrange(bool allowResize = true)
     {
         if(!model||!current||closing)return false;if(ApplyDismissRequest())return false;
         if (composedSlide)
@@ -529,14 +634,110 @@ struct SystemPanel::Impl
         // Merely enlarging the GDI region still clips straight edges at the
         // render target while retaining the outside half around the corners.
         const int w=static_cast<int>(std::ceil(scene.width*scale))+kSurfacePadding*2,h=static_cast<int>(std::ceil(scene.height*scale))+kSurfacePadding*2;
-        const auto placement=PlaceSystemPanel(current->anchor,{w,h},info.rcWork,edge,scale,SystemPanelAlignment::IconCenter);
-        const int left=placement.left,top=placement.top;
-        std::vector<RECT> next;for(const auto& c:scene.cards)next.push_back({static_cast<LONG>(std::lround(c.left*scale)),static_cast<LONG>(std::lround(c.top*scale)),static_cast<LONG>(std::lround(c.right*scale)),static_cast<LONG>(std::lround(c.bottom*scale))});
-        for(auto& card:next)OffsetRect(&card,kSurfacePadding,kSurfacePadding);
-        const bool shape=cards.size()!=next.size()||!std::equal(cards.begin(),cards.end(),next.begin(),[](const auto& x,const auto& y){return EqualRect(&x,&y);});cards=std::move(next);
-        if(w!=width||h!=height){width=w;height=h;surface.Reset();paintDirty=true;}RECT previous{};GetWindowRect(window,&previous);const bool moved=previous.left!=left||previous.top!=top||previous.right!=left+w||previous.bottom!=top+h;
-        if(moved){auto moving=transition.BeginPlacement();SetWindowPos(window,nullptr,left,top,w,h,SWP_NOACTIVATE|SWP_NOZORDER);}
+        PanelGeometry next{PlaceSystemPanel(current->anchor,{w,h},info.rcWork,edge,scale,SystemPanelAlignment::IconCenter), {}};
+        const auto pixel = [this](float value) { return static_cast<LONG>(std::lround(value * scale)) + kSurfacePadding; };
+        for (const auto& card : scene.cards)
+            next.cards.push_back({pixel(card.left), pixel(card.top), pixel(card.right), pixel(card.bottom)});
+        const bool geometryChanged = ArrangeGeometry(std::move(next), allowResize);
+        if(geometryChanged||contentChanged)PublishGeometry();
+        // A later overlay can split the pair without notifying our content.
+        // The ordinary refresh repairs only the helper; intact pairs are no-ops.
+        MaintainSystemPanelBackdropPlacement(backdrop,window,showing&&Glass());
+        if(calendarInputs){const bool hadInputFocus=calendarInputs->Contains(GetFocus());calendarInputs->Sync(InputFields(),current->appearance,static_cast<UINT>(std::lround(scale*96)));PoseInputs();if(hadInputFocus&&!GetFocus()&&showing&&!closing&&!modal)SetFocus(window);}
+        // Layout/scrolling can put a different node under a stationary mouse.
+        // Resolve it now, without painting recursively from inside Arrange.
+        RefreshPointer(false);
+        if(accessibility&&!resize&&(contentChanged||geometryChanged))accessibility->RefreshEvents();
+        return true;
+    }
+
+    bool ArrangeGeometry(PanelGeometry next, bool allowResize)
+    {
+        RECT previous{};
+        GetWindowRect(window, &previous);
+        // Preserve fixed hit targets while an existing gesture or tray menu owns them.
+        const bool animate = allowResize && scheduler && IsWindowVisible(window) && !slide.IsAnimating() &&
+            !current->trayDragCapture && !committingTrayDrop && !dropIndicator && !context.process &&
+            !touchContact.Active() && GetCapture() != window && animation::RuntimePopupEffect() != animation::NoEffect;
+        if (animate)
+        {
+            if (resize && resize->Targets(next)) return ApplyGeometry({previous, cards});
+            if (next.window.right - next.window.left != width || next.window.bottom - next.window.top != height ||
+                (current->action != StatusBarAction::Tray && !SameCards(cards, next.cards)))
+            {
+                // Retarget from the last presented frame, including a partially visible extra card.
+                resize.emplace(PanelGeometry{previous, cards}, std::move(next),
+                    current->monitorLayout.position == DockPosition::Bottom, UiAnimationScheduler::MonotonicMilliseconds());
+                if (!resizeToken)
+                    resizeToken = scheduler->StartAnimation(UiAnimationSurface::Popup, [this](double now) { return AdvanceResize(now); });
+                if (resizeToken)
+                {
+                    paintDirty = true;
+                    return ApplyGeometry(resize->Sample());
+                }
+                next = std::move(resize->target);
+            }
+        }
+        if (resize) paintDirty = true;
+        StopResize();
+        return ApplyGeometry(std::move(next));
+    }
+
+    void StopResize()
+    {
+        if (resizeToken) scheduler->Cancel(std::exchange(resizeToken, 0));
+        resize.reset();
+    }
+
+    void FinishResize()
+    {
+        if (!resize) return;
+        auto endpoint = std::move(resize->target);
+        StopResize();
+        ApplyGeometry(std::move(endpoint));
+        paintDirty = true;
+        PublishGeometry();
+        RefreshPointer(false);
+        Paint();
+        if (accessibility) accessibility->RefreshEvents();
+    }
+
+    bool AdvanceResize(double now)
+    {
+        if (!resize) return false;
+        resize->progress.Advance(now);
+        if (!resize->progress.IsAnimating() || animation::RuntimePopupEffect() == animation::NoEffect)
+        {
+            FinishResize();
+            return false;
+        }
+        if (ApplyGeometry(resize->Sample()))
+        {
+            PublishGeometry();
+            Paint();
+        }
+        return true;
+    }
+
+    bool ApplyGeometry(PanelGeometry geometry)
+    {
+        const auto& frame = geometry.window;
+        RECT previous{};
+        GetWindowRect(window, &previous);
+        const bool moved = !EqualRect(&previous, &frame);
+        const bool shape = !SameCards(cards, geometry.cards);
+        cards = std::move(geometry.cards);
+        const int w = frame.right - frame.left, h = frame.bottom - frame.top;
+        paintDirty |= w != width || h != height || shape;
+        width = w;
+        height = h;
+        if (moved)
+        {
+            auto moving = transition.BeginPlacement();
+            SetWindowPos(window, nullptr, frame.left, frame.top, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
+        }
         const bool appearanceChanged=std::exchange(appearanceDirty,false);
+        bool backdropUpdated = false;
         if(Glass()&&(moved||shape||backdropDirty||!backdrop.IsAvailable()))
         {
             bool prepared=backdrop.IsAvailable()||backdrop.InitializePopup(window,true,false);
@@ -556,8 +757,10 @@ struct SystemPanel::Impl
             if(prepared)
             {
                 backdrop.Reattach(window);backdrop.BeginFrame(true);
-                for(std::size_t i=0;i<cards.size();++i)prepared=backdrop.AddPanel(cards[i],current->appearance.cornerRadius*scale,current->appearance.glassBlurRadius*scale,reinterpret_cast<std::uintptr_t>(this)+i)&&prepared;
-                backdrop.EndFrame(false);Pose();
+                for(std::size_t i=0;i<cards.size();++i)
+                    if (!IsRectEmpty(&cards[i])) prepared=backdrop.AddPanel(cards[i],current->appearance.cornerRadius*scale,current->appearance.glassBlurRadius*scale,reinterpret_cast<std::uintptr_t>(this)+i)&&prepared;
+                backdrop.EndFrame(false);
+                backdropUpdated = true;
                 prepared=prepared&&backdrop.IsAvailable();
                 if(!prepared)ReportBackdropFailure(L"update");
                 else lastBackdropError.clear();
@@ -569,17 +772,8 @@ struct SystemPanel::Impl
             backdrop.SetVisible(showing&&prepared);
         }
         else if(!Glass()&&backdrop.PanelCount()!=0)backdrop.ResetBackdrop();
-        if(moved||shape||appearanceChanged)Pose();
-        if(moved||shape||contentChanged)PublishGeometry();
-        // A later overlay can split the pair without notifying our content.
-        // The ordinary refresh repairs only the helper; intact pairs are no-ops.
-        MaintainSystemPanelBackdropPlacement(backdrop,window,showing&&Glass());
-        if(calendarInputs){const bool hadInputFocus=calendarInputs->Contains(GetFocus());calendarInputs->Sync(InputFields(),current->appearance,static_cast<UINT>(std::lround(scale*96)));calendarInputs->Pose(SlideOffset(),showing&&!closing&&!modal&&!slide.IsAnimating());if(hadInputFocus&&!GetFocus()&&showing&&!closing&&!modal)SetFocus(window);}
-        // Layout/scrolling can put a different node under a stationary mouse.
-        // Resolve it now, without painting recursively from inside Arrange.
-        RefreshPointer(false);
-        if(accessibility&&(contentChanged||moved||shape))accessibility->RefreshEvents();
-        return true;
+        if(moved||shape||appearanceChanged||backdropUpdated)Pose();
+        return moved || shape;
     }
     void PublishGeometry()
     {
@@ -593,28 +787,68 @@ struct SystemPanel::Impl
     {
         if(!model||!current||!visual||closing||width<=0||height<=0)return;
         if (composedSlide) { paintDirty = true; return; }
-        if(!surface&&FAILED(composition->CreateSurface(width,height,DXGI_FORMAT_B8G8R8A8_UNORM,DXGI_ALPHA_MODE_PREMULTIPLIED,&surface)))return;
+        SIZE buffer{width, height};
+        if (resize)
+        {
+            // Keep the surfaces reusable while the actual HWND changes on each frame.
+            const auto& target = resize->target.window;
+            buffer.cx = (std::max)({buffer.cx, surfaceSize.cx, target.right - target.left});
+            buffer.cy = (std::max)({buffer.cy, surfaceSize.cy, target.bottom - target.top});
+        }
+        if (!surface || buffer.cx != surfaceSize.cx || buffer.cy != surfaceSize.cy)
+        {
+            surface.Reset();
+            if (FAILED(composition->CreateSurface(buffer.cx, buffer.cy, DXGI_FORMAT_B8G8R8A8_UNORM,
+                    DXGI_ALPHA_MODE_PREMULTIPLIED, &surface))) return;
+            surfaceSize = buffer;
+        }
         ComPtr<ID2D1DeviceContext> dc;POINT offset{};if(FAILED(surface->BeginDraw(nullptr,IID_PPV_ARGS(&dc),&offset)))return;
         const auto srgbKey = reinterpret_cast<std::uintptr_t>(this);
-        const RECT client{0, 0, width, height};
+        const RECT client{0, 0, buffer.cx, buffer.cy};
         dc->SetDpi(96,96);dc->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);dc->SetTransform(D2D1::Matrix3x2F::Translation(static_cast<float>(offset.x),static_cast<float>(offset.y)));dc->Clear(D2D1::ColorF(0,0.f));
         DesktopBackdropCompositor::SrgbSceneRecording scene(dc.Get());
         for(const auto& card:cards)
         {
+            if (IsRectEmpty(&card)) continue;
             if(HighContrast()){ComPtr<ID2D1SolidColorBrush> b;dc->CreateSolidColorBrush(SystemColor(COLOR_WINDOW),&b);const auto shape=popup_round_geometry::Resolve(card,current->appearance.cornerRadius*scale);smooth_corners::Fill(dc.Get(),shape.rect,shape.radiusX,b.Get());}
             else if(background)background(dc.Get(),card,current->appearance,scale);
         }
-        dc->SetTransform(D2D1::Matrix3x2F::Scale(scale,scale)*D2D1::Matrix3x2F::Translation(static_cast<float>(offset.x+kSurfacePadding),static_cast<float>(offset.y+kSurfacePadding)));dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        const auto result=ui::Draw(dc.Get(),text.Get(),model->View(),Palette(),hovered,GetFocus()==window?input.VisibleFocus():std::string_view{},input.Pressed());
-        if(calendarInputs)
+        const auto palette = Palette();
+        const auto sceneOriginY = offset.y + ContentOffsetY();
+        const auto contentTransform = D2D1::Matrix3x2F::Scale(scale, scale) *
+            D2D1::Matrix3x2F::Translation(static_cast<float>(offset.x + kSurfacePadding),
+                static_cast<float>(sceneOriginY + kSurfacePadding));
+        dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        const auto drawContents = [&] {
+            dc->SetTransform(contentTransform);
+            const auto result=ui::Draw(dc.Get(),text.Get(),model->View(),palette,hovered,GetFocus()==window?input.VisibleFocus():std::string_view{},input.Pressed());
+            if(calendarInputs)
+            {
+                dc->SetTransform(D2D1::Matrix3x2F::Scale(scale,scale)*D2D1::Matrix3x2F::Translation(static_cast<float>(offset.x),static_cast<float>(sceneOriginY)));
+                calendarInputs->Draw(dc.Get());
+                dc->SetTransform(contentTransform);
+            }
+            return result;
+        };
+        HRESULT result = S_OK;
+        if (resize)
         {
-            dc->SetTransform(D2D1::Matrix3x2F::Scale(scale,scale)*D2D1::Matrix3x2F::Translation(static_cast<float>(offset.x),static_cast<float>(offset.y)));
-            calendarInputs->Draw(dc.Get());
-            dc->SetTransform(D2D1::Matrix3x2F::Scale(scale,scale)*D2D1::Matrix3x2F::Translation(static_cast<float>(offset.x+kSurfacePadding),static_cast<float>(offset.y+kSurfacePadding)));
+            // Reveal the new layout inside the growing rectangles at normal text size.
+            for (std::size_t i = 0; i < resize->target.cards.size() && SUCCEEDED(result); ++i)
+            {
+                const auto clip = ContentClip(i);
+                if (IsRectEmpty(&clip)) continue;
+                dc->SetTransform(D2D1::Matrix3x2F::Translation(static_cast<float>(offset.x), static_cast<float>(offset.y)));
+                dc->PushAxisAlignedClip(D2D1::RectF(static_cast<float>(clip.left), static_cast<float>(clip.top),
+                    static_cast<float>(clip.right), static_cast<float>(clip.bottom)), D2D1_ANTIALIAS_MODE_ALIASED);
+                result = drawContents();
+                dc->PopAxisAlignedClip();
+            }
         }
+        else result = drawContents();
         if(dropIndicator)
         {
-            ComPtr<ID2D1SolidColorBrush> line;if(SUCCEEDED(dc->CreateSolidColorBrush(Palette().accent,&line)))
+            ComPtr<ID2D1SolidColorBrush> line;if(SUCCEEDED(dc->CreateSolidColorBrush(palette.accent,&line)))
             {
                 if(dropIndicator->right-dropIndicator->left<=3)dc->FillRectangle(*dropIndicator,line.Get());
                 else dc->DrawRoundedRectangle(D2D1::RoundedRect(*dropIndicator,4,4),line.Get(),2);
@@ -645,6 +879,7 @@ struct SystemPanel::Impl
         if (!result) return {};
         for (const auto& card : cards)
         {
+            if (IsRectEmpty(&card)) continue;
             OwnedRegion part(popup_round_geometry::CreateWindowFence(card,
                 current->appearance.cornerRadius * scale, y, static_cast<float>(flat_glass_rim::kPanelOverdraw)));
             if (!part || CombineRgn(result.get(), result.get(), part.get(), RGN_OR) == ERROR) return {};
@@ -654,6 +889,7 @@ struct SystemPanel::Impl
             // Windows must route the gap to this HWND before client hit-testing can consume it.
             for (std::size_t i = 1; i < cards.size(); ++i)
             {
+                if (IsRectEmpty(&cards[i - 1]) || IsRectEmpty(&cards[i])) continue;
                 const auto gap = TrayPanelGap(cards[i - 1], cards[i]);
                 if (IsRectEmpty(&gap)) continue;
                 const OwnedRegion part(CreateRectRgn(gap.left,
@@ -663,6 +899,12 @@ struct SystemPanel::Impl
             }
         }
         return result;
+    }
+
+    void PoseInputs()
+    {
+        if (calendarInputs) calendarInputs->Pose(SlideOffset() + static_cast<float>(ContentOffsetY()),
+            showing && !closing && !modal && !slide.IsAnimating());
     }
 
     void Pose()
@@ -676,6 +918,7 @@ struct SystemPanel::Impl
             for (std::size_t i = 0; i < cards.size(); ++i)
             {
                 RECT projected = cards[i];
+                if (IsRectEmpty(&projected)) continue;
                 projected.top += dyTop;
                 projected.bottom += dyBottom;
                 backdrop.SetPanelTransform(reinterpret_cast<std::uintptr_t>(this) + i,
@@ -684,7 +927,7 @@ struct SystemPanel::Impl
         }
         const OwnedRegion clip(CreateRectRgn(0, 0, width, height));
         ApplyWindowFence(window, MakeWindowFence(y), clip.get());
-        if(calendarInputs)calendarInputs->Pose(y,showing&&!closing&&!modal&&!slide.IsAnimating());
+        PoseInputs();
         composition->Commit();if(Glass())backdrop.CommitVisualChanges();
         backdrop.SetSrgbRootPose(1.f, 0.f, y);
         (void)backdrop.CommitSrgbContent();
@@ -729,7 +972,7 @@ struct SystemPanel::Impl
         if (glass)
         {
             for (std::size_t i = 0; i < cards.size(); ++i)
-                if (!backdrop.SetPanelTransform(reinterpret_cast<std::uintptr_t>(this) + i,
+                if (!IsRectEmpty(&cards[i]) && !backdrop.SetPanelTransform(reinterpret_cast<std::uintptr_t>(this) + i,
                         D2D1::Matrix4x4F(), cards[i]))
                     return false;
         }
@@ -777,7 +1020,7 @@ struct SystemPanel::Impl
         if(!opening&&(closing||transition.Releasing()))return;
         // Mark the close before notifications, capture release or menu
         // dismissal can dispatch another status-bar click.
-        if(!opening){closing=true;ClearTrayPreviewFocus();ClearPointerHover();}
+        if(!opening){closing=true;StopResize();ClearTrayPreviewFocus();ClearPointerHover();}
         if(!opening)ReportTrayState(nullptr);
         if(!opening&&model){model->CancelControlInput();if(calendarInputs)calendarInputs->Sync(InputFields(),current->appearance,static_cast<UINT>(std::lround(scale*96)));}
         if(!opening){KillTimer(window,kTrayMenuTimer);EndDragFeedback();dropIndicator.reset();trayPanelPress.reset();middleTrayPress.reset();lastMiddleTray.reset();if(GetCapture()==window)ReleaseCapture();}
@@ -811,6 +1054,7 @@ struct SystemPanel::Impl
     {
         auto release=transition.BeginRelease();if(!release)return;
         showing=false;closing=true;
+        StopResize();
         ClearTrayPreviewFocus();
         ClearPointerHover();
         // Detach the old model/request before callbacks. Reentrant requests
@@ -821,6 +1065,7 @@ struct SystemPanel::Impl
         EndDragFeedback();dropIndicator.reset();
         trayPanelPress.reset();committingTrayDrop=false;
         middleTrayPress.reset();lastMiddleTray.reset();
+        touchContact.Reset();
         if(scheduler)scheduler->Cancel(animationToken);animationToken=0;input.Cancel();scrollbarDragging=false;if(GetCapture()==window)ReleaseCapture();
         if(calendarInputs)calendarInputs->Clear();if(oldModel)oldModel->Close();CancelPrompt();
         if(window){KillTimer(window,1);KillTimer(window,kTrayMenuTimer);backdrop.HidePopupWindowPair(window);backdrop.SetPopupTopmost(false);ShowWindow(window,SW_HIDE);}
@@ -974,8 +1219,9 @@ struct SystemPanel::Impl
         if(!model||!current||!showing||closing||modal)return;
         const auto* node=model->View().Find("power.more");if(!node)return;
         const auto bounds=model->View().VisibleBounds(*node);
-        RECT anchor{static_cast<LONG>(bounds.left*scale)+kSurfacePadding,static_cast<LONG>(bounds.top*scale)+kSurfacePadding,
-            static_cast<LONG>(bounds.right*scale)+kSurfacePadding,static_cast<LONG>(bounds.bottom*scale)+kSurfacePadding};
+        const LONG top = kSurfacePadding + ContentOffsetY();
+        RECT anchor{static_cast<LONG>(bounds.left*scale)+kSurfacePadding,static_cast<LONG>(bounds.top*scale)+top,
+            static_cast<LONG>(bounds.right*scale)+kSurfacePadding,static_cast<LONG>(bounds.bottom*scale)+top};
         MapWindowPoints(window,nullptr,reinterpret_cast<POINT*>(&anchor),2);
         std::vector<modern_menu::Item> items;
         for(std::size_t index=0;index<SystemPowerActions.size();++index)
@@ -1295,6 +1541,9 @@ struct SystemPanel::Impl
                 self->Paint();
             }
             if(self->slide.IsAnimating()&&((m>=WM_MOUSEFIRST&&m<=WM_MOUSELAST)||m==WM_KEYDOWN))return 0;
+            // A press must begin on the committed layout. Keep keyboard input
+            // available so Escape, quick navigation and native editing can retarget it.
+            if (self->resize && ((m >= WM_MOUSEFIRST && m <= WM_MOUSELAST) || touch_input::IsPointerMessage(m))) return 0;
             if (touch_input::IsPointerMessage(m) && !self->slide.IsAnimating())
             {
                 using TouchAction = touch_input::GestureAction;
@@ -1615,7 +1864,7 @@ bool SystemPanel::ContainsPoint(POINT screen)const
 std::optional<RECT> SystemPanel::TrayRowAtPoint(POINT screen) const
 {
     const auto& panel = *impl_;
-    if (!panel.showing || panel.closing || panel.modal || panel.slide.IsAnimating() ||
+    if (!panel.showing || panel.closing || panel.modal || panel.slide.IsAnimating() || panel.resize ||
         !panel.current || panel.current->action != StatusBarAction::Tray ||
         !panel.model || !panel.window ||
         GetAncestor(WindowFromPoint(screen), GA_ROOT) != panel.window)
@@ -1677,10 +1926,11 @@ bool SystemPanel::PreTranslateMessage(MSG* message)
 bool SystemPanel::DropTrayIcon(std::string_view key, POINT p)
 {
     auto& panel = *impl_;
-    if (!panel.showing || panel.closing || panel.modal || panel.slide.IsAnimating() || !panel.model ||
-        !ScreenToClient(panel.window, &p)) return false;
+    if (!panel.showing || panel.closing || panel.modal || panel.slide.IsAnimating() || !panel.model) return false;
     const auto life = panel.lifetime;
     const auto model = panel.model;
+    if (panel.current && panel.current->action == StatusBarAction::Tray) panel.FinishResize();
+    if (!life->alive || panel.model != model || panel.closing || !ScreenToClient(panel.window, &p)) return false;
     if (!model->Drop(key, panel.ModelPoint(p.x, p.y))) return false;
     if (!life->alive || panel.model != model || !panel.current) return true;
     if (std::exchange(panel.current->trayDragCapture, nullptr))
@@ -1700,8 +1950,10 @@ bool SystemPanel::PreviewTrayDrop(std::string_view key,POINT p)
     }
     const auto life = panel.lifetime;
     const auto model = panel.model;
+    if (!key.empty() && panel.current->action == StatusBarAction::Tray) panel.FinishResize();
+    if (!life->alive || panel.model != model || panel.closing) return false;
     const bool shapeChanged = model->SetTrayDropPreview(!key.empty());
-    if (shapeChanged && (!panel.Arrange() || !life->alive || panel.model != model)) return false;
+    if (shapeChanged && (!panel.Arrange(false) || !life->alive || panel.model != model)) return false;
     std::optional<D2D1_RECT_F> next;
     if (!key.empty() && ScreenToClient(panel.window, &p))
         next = model->TrayDropIndicator(key, panel.ModelPoint(p.x, p.y));
