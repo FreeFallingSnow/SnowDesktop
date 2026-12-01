@@ -130,6 +130,7 @@ struct NativeTooltip::Impl
     UINT width = 0, height = 0;
     float measuredWidth = 0, measuredHeight = 0;
     bool contentDirty = true, paintDirty = true, highContrast = false, visible = false;
+    bool backdropDirty = true;
     bool dragFeedback = false, menuFeedback = false, hidingWindow = false;
     HRESULT lastError = S_OK;
     std::shared_ptr<AccessibleState> accessible = std::make_shared<AccessibleState>();
@@ -387,13 +388,13 @@ struct NativeTooltip::Impl
         }
         const bool glass = appearance.glassEnabled && !highContrast;
         if (!glass) backdrop.ResetBackdrop();
-        else if (moved || environmentChanged || paintDirty || !backdrop.IsAvailable())
+        else if (moved || environmentChanged || backdropDirty || !backdrop.IsAvailable())
         {
             if (!backdrop.IsAvailable()) backdrop.InitializePopup(window, true, false);
             backdrop.Reattach(window); backdrop.BeginFrame(true);
             const LONG inset = SurfaceInset();
             const RECT frame{inset, inset, bounds.right - bounds.left - inset, bounds.bottom - bounds.top - inset};
-            backdrop.AddPanel(frame, NativeTooltipCornerRadius(appearance,
+            backdropDirty = !backdrop.AddPanel(frame, NativeTooltipCornerRadius(appearance,
                 static_cast<float>(frame.right - frame.left), static_cast<float>(frame.bottom - frame.top), scale),
                 appearance.glassBlurRadius * scale, reinterpret_cast<std::uintptr_t>(this));
             backdrop.EndFrame(false);
@@ -473,13 +474,13 @@ struct NativeTooltip::Impl
         case WM_DISPLAYCHANGE:
         case WM_THEMECHANGED:
         case WM_SETTINGCHANGE:
-            self->paintDirty = true;
+            self->paintDirty = self->backdropDirty = true;
             if (self->visible) self->Sync(true);
             return 0;
         case kNativeTooltipPreferencesChanged:
             if (!self->dragFeedback) self->appearance = NativeTooltipAppearance();
             self->format.Reset(); self->measured = {};
-            self->contentDirty = self->paintDirty = true;
+            self->contentDirty = self->paintDirty = self->backdropDirty = true;
             if (self->visible) self->Sync(true);
             return 0;
         }
@@ -496,7 +497,7 @@ void NativeTooltip::Configure(HWND owner, IDCompositionDesktopDevice* compositio
     if (self.owner != owner) self.Close();
     if (self.composition.Get() != composition) self.ReleaseGraphics();
     if (self.text.Get() != text) { self.format.Reset(); self.measured = {}; self.contentDirty = true; }
-    if (self.appearance != appearance) self.paintDirty = true;
+    if (self.appearance != appearance) self.paintDirty = self.backdropDirty = true;
     self.owner = owner; self.composition = composition; self.text = text;
     self.appearance = appearance; self.drawBackground = std::move(drawBackground);
     if (self.visible && !self.fixedLayout.layout) self.Sync(true);

@@ -64,6 +64,14 @@ bool SameCards(const std::vector<RECT>& a, const std::vector<RECT>& b)
         [](const RECT& left, const RECT& right) { return EqualRect(&left, &right) != FALSE; });
 }
 
+bool SameCardSizes(const std::vector<RECT>& a, const std::vector<RECT>& b)
+{
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const RECT& left, const RECT& right) {
+        return left.right - left.left == right.right - right.left &&
+            left.bottom - left.top == right.bottom - right.top;
+    });
+}
+
 struct PanelGeometry
 {
     RECT window;
@@ -614,7 +622,7 @@ struct SystemPanel::Impl
         if(showing&&!closing)Animate(false);
         return true;
     }
-    bool Arrange(bool allowResize = true)
+    bool Arrange(bool allowResize = true, const ui::Scene* beforeWheel = nullptr)
     {
         if(!model||!current||closing)return false;if(ApplyDismissRequest())return false;
         if (composedSlide)
@@ -627,19 +635,32 @@ struct SystemPanel::Impl
         const float widthPixels = static_cast<float>(info.rcWork.right - info.rcWork.left - 2 * kSurfacePadding);
         const float depthPixels = static_cast<float>(SystemPanelAvailableDepth(current->anchor, info.rcWork, edge) - 2 * kSurfacePadding);
         if (widthPixels <= 1.f || depthPixels <= 1.f) return false;
-        const auto previousScene = model->View();
-        model->Refresh(depthPixels / preferredScale - kSystemPanelGap,
-            (std::max)(1.f, widthPixels / preferredScale - 2.f * kSystemPanelSideInset));
-        // A completed standalone confirmation closes over its existing surface.
-        // Do not publish the model's return page before the close animation.
-        if(ApplyDismissRequest())return false;const auto& scene=model->View();
+        bool contentChanged;
+        if (beforeWheel)
+        {
+            // Wheel handlers already refreshed the model after changing its
+            // value or scroll offset. Compare against the pre-input scene.
+            contentChanged = !beforeWheel->SameContent(model->View());
+        }
+        else
+        {
+            const auto previousScene = model->View();
+            model->Refresh(depthPixels / preferredScale - kSystemPanelGap,
+                (std::max)(1.f, widthPixels / preferredScale - 2.f * kSystemPanelSideInset));
+            // A completed standalone confirmation closes over its existing surface.
+            if (ApplyDismissRequest()) return false;
+            contentChanged = !previousScene.SameContent(model->View());
+        }
+        const auto& scene = model->View();
         const float fittedScale = FitSystemPanelScale(preferredScale, widthPixels, depthPixels, scene.width, scene.height);
         if (scale != fittedScale)
         {
             scale = fittedScale;
             backdropDirty = paintDirty = true;
         }
-        const bool contentChanged=!previousScene.SameContent(scene);paintDirty|=contentChanged;input.Sync(scene);if(scrollbarDragging&&!model->ScrollbarGeometry().CanDrag())scrollbarDragging=false;
+        paintDirty |= contentChanged;
+        if (!beforeWheel || contentChanged) input.Sync(scene);
+        if(scrollbarDragging&&!model->ScrollbarGeometry().CanDrag())scrollbarDragging=false;
         if(input.Pressed().empty()&&!scrollbarDragging&&!trayPanelPress&&
             !committingTrayDrop&&GetCapture()==window)ReleaseCapture();
         // The surface and HWND must both include the rim's exterior pixels.
@@ -675,7 +696,7 @@ struct SystemPanel::Impl
         {
             if (resize && resize->Targets(next)) return ApplyGeometry({previous, cards});
             if (resize || next.window.right - next.window.left != width || next.window.bottom - next.window.top != height ||
-                (current->action != StatusBarAction::Tray && !SameCards(cards, next.cards)))
+                (current->action != StatusBarAction::Tray && !SameCardSizes(cards, next.cards)))
             {
                 // Retarget from the last presented frame, including a partially visible extra card.
                 resize.emplace(PanelGeometry{previous, cards}, std::move(next),
@@ -1841,18 +1862,19 @@ struct SystemPanel::Impl
                 const bool dragging = self->input.Dragging();
                 if (self->scrollbarDragging || (!dragging && !self->input.Pressed().empty())) return 0;
                 self->pointerHover.Resume();
-                self->input.PointerInput();
+                self->paintDirty |= self->input.PointerInput();
                 const POINT screen{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 POINT client = screen;
                 ScreenToClient(w, &client);
                 const auto point = self->ModelPoint(client.x, client.y);
                 const float notches = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;
                 const auto active = self->model;
+                const auto beforeWheel = active->View();
                 if (m == WM_MOUSEHWHEEL) active->ScrollTrayHorizontally(point, notches * 38.f);
                 else if ((GET_KEYSTATE_WPARAM(wp) & MK_SHIFT) ||
                     !active->ScrollTrayHorizontally(point, -notches * 38.f))
                     active->Wheel(point, notches);
-                if (life->alive && self->model == active && self->Arrange())
+                if (life->alive && self->model == active && self->Arrange(true, &beforeWheel))
                 {
                     if (dragging) self->MoveDragFeedback(screen);
                     if (life->alive && self->paintDirty) self->Paint();
