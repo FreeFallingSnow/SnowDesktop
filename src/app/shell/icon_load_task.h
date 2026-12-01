@@ -22,6 +22,7 @@ struct IconLoadTask {
     std::wstring sourceStamp;
     uint64_t serial = 0;
     uint64_t popupGeneration = 0;
+    uint64_t recycleBinStateRevision = 0;
     std::wstring requestKey;
     std::wstring layoutKey;
     std::wstring widgetId;
@@ -40,6 +41,7 @@ struct IconLoadResult {
     std::wstring typeName;
     uint64_t serial = 0;
     uint64_t popupGeneration = 0;
+    uint64_t recycleBinStateRevision = 0;
     std::wstring requestKey;
     std::wstring layoutKey;
     std::wstring widgetId;

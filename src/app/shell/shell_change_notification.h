@@ -5,11 +5,15 @@
 #include <optional>
 #include <string>
 
+// The Recycle Bin watcher posts this as lParam with a null Shell delivery handle.
+inline constexpr LPARAM kRecycleBinIconStateChanged = 1;
+
 struct ShellChangeNotification
 {
     LONG event = 0;
     std::wstring source;
     std::wstring target;
+    bool recycleBinOnly = false;
 };
 
 inline ULONG RegisterDesktopShellNotifications(HWND window, UINT message,
@@ -29,7 +33,7 @@ inline ULONG RegisterDesktopShellNotifications(HWND window, UINT message,
 }
 
 inline std::optional<ShellChangeNotification> ReadShellChangeNotification(
-    WPARAM wp, LPARAM lp)
+    WPARAM wp, LPARAM lp, PCIDLIST_ABSOLUTE recycleBin = nullptr)
 {
     // SHCNRF_NewDelivery: wParam is the shared-memory handle, lParam is
     // the originating process ID. Unlock the HLOCK returned by Lock.
@@ -51,12 +55,20 @@ inline std::optional<ShellChangeNotification> ReadShellChangeNotification(
         SHCNE_UPDATEITEM | SHCNE_UPDATEDIR | SHCNE_ATTRIBUTES;
     if (pidls && (event & pathEvents) != 0)
     {
+        const auto isRecycleBinItem = [recycleBin](PCIDLIST_ABSOLUTE item) {
+            return recycleBin && item && (ILIsEqual(recycleBin, item) ||
+                ILIsParent(recycleBin, item, FALSE));
+        };
+        const bool rename = (event & (SHCNE_RENAMEITEM | SHCNE_RENAMEFOLDER)) != 0;
+        result.recycleBinOnly = (event & SHCNE_ASSOCCHANGED) == 0 &&
+            isRecycleBinItem(pidls[0]) && (!rename || isRecycleBinItem(pidls[1]));
+        if (result.recycleBinOnly)
+            return result;
         wchar_t source[MAX_PATH]{};
         wchar_t target[MAX_PATH]{};
         if (pidls[0] && SHGetPathFromIDListW(pidls[0], source))
             result.source = source;
-        if ((event & (SHCNE_RENAMEITEM | SHCNE_RENAMEFOLDER)) != 0 &&
-            pidls[1] && SHGetPathFromIDListW(pidls[1], target))
+        if (rename && pidls[1] && SHGetPathFromIDListW(pidls[1], target))
             result.target = target;
     }
     return result;

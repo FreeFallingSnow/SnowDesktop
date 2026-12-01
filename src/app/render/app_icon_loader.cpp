@@ -390,6 +390,7 @@ void DesktopApp::QueueIconTask(IconLoadTask value)
             });
         result->serial = input->serial;
         result->popupGeneration = input->popupGeneration;
+        result->recycleBinStateRevision = input->recycleBinStateRevision;
         result->requestKey = input->requestKey;
         result->layoutKey = input->layoutKey;
         result->widgetId = input->widgetId;
@@ -412,9 +413,11 @@ void DesktopApp::QueueIconTask(IconLoadTask value)
         {
             SHFILEINFOW info{};
             const auto& path = task.parsingName.empty() ? task.folderPath : task.parsingName;
+            const auto pidl = task.recycleBinStateRevision ? task.absolutePidl.get() : nullptr;
             if (shellCalls::Call(L"Metadata.SHGetFileInfo", [&] {
-                    return SHGetFileInfoW(path.c_str(), 0, &info, sizeof(info),
-                                          SHGFI_SYSICONINDEX | SHGFI_TYPENAME);
+                    return SHGetFileInfoW(pidl ? reinterpret_cast<LPCWSTR>(pidl) : path.c_str(),
+                        0, &info, sizeof(info),
+                        SHGFI_SYSICONINDEX | SHGFI_TYPENAME | (pidl ? SHGFI_PIDL : 0));
                 }))
             {
                 task.sysIconIndex = info.iIcon;
