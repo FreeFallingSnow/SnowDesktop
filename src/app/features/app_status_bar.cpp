@@ -867,9 +867,26 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             {"statusBar.gpuFrequency", &Settings::gpuFrequency, Action::MenuGpu, L"\uF2DD"}};
         constexpr UINT positionBase = 42000, scaleBase = 42020;
         constexpr UINT flagBase = 42100, clockBase = 42200, timePositionBase = 42210, controlBase = 42220, inputPanelBase = 42230,
-            controlDisplayBase = 42240, summonOnlyCommand = 42250, revealGestureBase = 42260, appNamePositionBase = 42270;
+            controlDisplayBase = 42240, summonOnlyCommand = 42250, revealGestureBase = 42260, appNamePositionBase = 42270,
+            readoutBase = 42280;
         constexpr std::size_t controlFlagsBegin = 13;
         constexpr std::size_t hardwareFlagsBegin = 19;
+        using ReadoutMode = snowdesktop::StatusBarReadoutMode;
+        struct ReadoutChoice
+        {
+            Action context;
+            const char* title;
+            ReadoutMode Settings::* member;
+            UINT count;
+        };
+        constexpr ReadoutChoice readoutChoices[]{
+            {Action::MenuCpu, "statusBar.cpuReadoutMode", &Settings::cpuReadoutMode, 3},
+            {Action::MenuMemory, "statusBar.memoryReadoutMode", &Settings::memoryReadoutMode, 2},
+            {Action::MenuGpu, "statusBar.gpuReadoutMode", &Settings::gpuReadoutMode, 3},
+            {Action::MenuTraffic, "statusBar.trafficReadoutMode", &Settings::trafficReadoutMode, 3},
+        };
+        const auto readoutChoice = std::find_if(std::begin(readoutChoices), std::end(readoutChoices),
+            [action](const auto& choice) { return choice.context == action; });
         const Settings currentSettings = generalSettings_.statusBar;
         snowdesktop::BarMonitorVisibilityMenu statusVisibility(snowdesktop::kStatusBarMonitorVisibilityFirst,
             currentSettings.enabled, currentSettings.monitorScope, currentSettings.monitorVisibility);
@@ -981,6 +998,14 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             if (action == Action::MenuControlCenter) addControlChoices(menu);
             for (std::size_t index = 0; index < controlFlagsBegin; ++index)
                 if (flags[index].context == action) addFlag(menu, index);
+            if (readoutChoice != std::end(readoutChoices))
+                if (const auto choices = submenu(menu, readoutChoice->title))
+                    for (UINT index = 0; index < readoutChoice->count; ++index)
+                    {
+                        const bool selected = currentSettings.*(readoutChoice->member) == static_cast<ReadoutMode>(index);
+                        AppendMenuW(choices, MF_STRING | (selected ? MF_CHECKED : 0), readoutBase + index,
+                            _LW(snowdesktop::kStatusBarReadoutModeLabels[index]));
+                    }
             for (std::size_t index = hardwareFlagsBegin; index < std::size(flags); ++index)
                 if (flags[index].context == action) addFlag(menu, index);
             if (action == Action::MenuForegroundAppName) addAppNamePositionChoices(menu);
@@ -1208,6 +1233,9 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 bar.edgeRevealGesture = static_cast<int>(command - revealGestureBase);
             else if (command == clockBase || command == clockBase + 1) bar.clockSystemPanel = command == clockBase + 1;
             else if (command == inputPanelBase || command == inputPanelBase + 1) bar.inputMethodSystemPanel = command == inputPanelBase + 1;
+            else if (readoutChoice != std::end(readoutChoices) && command >= readoutBase &&
+                command - readoutBase < readoutChoice->count)
+                bar.*(readoutChoice->member) = static_cast<ReadoutMode>(command - readoutBase);
             else if (command == timePositionBase || command == timePositionBase + 1)
                 bar.timeNotificationRightAligned = command == timePositionBase + 1;
             else if (!merged && bar.foregroundAppName && (command == appNamePositionBase || command == appNamePositionBase + 1))

@@ -39,6 +39,7 @@ struct StatusBarItem
     std::size_t metricLineBreak = std::wstring::npos;
     StatusBarReadoutMode readoutMode = StatusBarReadoutMode::Adaptive;
     std::vector<std::wstring> alternateReadings;
+    std::size_t alternateReadingIndex = 0;
 };
 
 inline constexpr wchar_t kStatusBarDesktopAppName[] = L"SnowDesktop";
@@ -72,7 +73,8 @@ struct StatusBarPalette
 };
 std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings&, const StatusBarSnapshot&,
     std::span<const std::string> previewMetricOrder = {});
-bool SameStatusBarContent(const std::vector<StatusBarItem>&, const std::vector<StatusBarItem>&);
+bool SameStatusBarContent(const std::vector<StatusBarItem>&, const std::vector<StatusBarItem>&,
+    UINT height = 0, float scale = 1.f);
 bool SameStatusBarPalette(const StatusBarPalette&, const StatusBarPalette&);
 // Reuse only a complete, reliable layout with identical extent inputs. A
 // rejection does not change any geometry; variable reservations arrange again.
@@ -143,6 +145,7 @@ inline bool IsStatusBarMetric(StatusBarAction action)
 
 HRESULT ApplyStatusBarReadoutDigitSpacing(IDWriteTextLayout*, std::wstring_view, float digitAdvance);
 bool StatusBarMetricUsesTwoLines(const StatusBarItem&, UINT height, float scale);
+std::wstring_view StatusBarReadoutSideLabel(const StatusBarItem&, UINT height, float scale);
 std::wstring StatusBarDisplayText(const StatusBarItem&, UINT height, float scale, bool mergedDock);
 
 // Arrange without starting a surface draw, so geometry and drop previews are

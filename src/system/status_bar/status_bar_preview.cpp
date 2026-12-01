@@ -237,12 +237,21 @@ void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, 
         if (twoLineMetric)
             Require(metrics.lineCount == 2 && metrics.height <= r.bottom - r.top + 1,
                 "the monitoring rows must fit the available height");
+        float textWidth = metrics.widthIncludingTrailingWhitespace;
+        if (const auto label = StatusBarReadoutSideLabel(item, static_cast<UINT>(height), scale); !label.empty())
+        {
+            Require(text->CreateTextLayout(label.data(), static_cast<UINT32>(label.size()), font.Get(), 4000, 400,
+                layout.ReleaseAndGetAddressOf()));
+            Require(layout->GetMetrics(&metrics));
+            textWidth += metrics.widthIncludingTrailingWhitespace + 4.f * scale;
+        }
         const float reserved = item.key == "controlCenter" ? 84.f * scale : 0.f;
         const auto& cell = item.left && !IsRectEmpty(&item.contentBounds) ? item.contentBounds : r;
-        Require(metrics.widthIncludingTrailingWhitespace <= cell.right - cell.left - reserved + 1,
+        Require(textWidth <= cell.right - cell.left - reserved + 1,
             "status bar item clips visible text");
-        if (item.metricLineBreak != std::wstring::npos && item.action != StatusBarAction::Memory && item.alternateReadings.empty())
-            Require(cell.right - cell.left <= std::ceil(metrics.widthIncludingTrailingWhitespace + 8.f * scale),
+        if (item.metricLineBreak != std::wstring::npos && item.action != StatusBarAction::Memory &&
+            (twoLineMetric || item.alternateReadings.empty()))
+            Require(cell.right - cell.left <= std::ceil(textWidth + 8.f * scale),
                 "monitoring details must reserve only their measured text and padding");
     }
     Require(!HitTestStatusBarItems(items, {0, height / 2}), "blank bar padding must route to dismissal");
@@ -311,6 +320,11 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                 settings.cpuTemperature = settings.cpuPower = settings.cpuFrequency = true;
                 settings.gpuTemperature = settings.gpuPower = settings.gpuFrequency = true;
                 settings.gpuAdapterId = "physical-preview";
+                if (preset == "merged")
+                {
+                    settings.cpuPower = settings.cpuFrequency = false;
+                    settings.gpuPower = settings.gpuFrequency = false;
+                }
                 if (preset == "percentage-merged")
                 {
                     settings.cpuReadoutMode = StatusBarReadoutMode::Alternating;
@@ -369,6 +383,28 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             Require(height + 2 * request.padding <= request.canvasHeight, "status bar preview canvas is too short");
             const int left = (request.canvasWidth - width) / 2, top = (request.canvasHeight - height) / 2;
             auto items = BuildStatusBarItems(settings, data);
+            if (preset == "merged")
+            {
+                struct ReadoutSample { const char* key; const wchar_t* label; const wchar_t* rows; const wchar_t* first; const wchar_t* second; };
+                const ReadoutSample readouts[]{
+                    {"cpu", L"CPU", L"9%\n72 °C", L"CPU 9%", L"CPU 72 °C"},
+                    {"gpu", L"GPU", L"8%\n61 °C", L"GPU 8%", L"GPU 61 °C"}};
+                for (const auto& [key, label, rows, first, second] : readouts)
+                {
+                    const auto& item = Item(items, key);
+                    const auto compactHeight = static_cast<UINT>(std::ceil(40.f * scale)) - 1;
+                    Require(StatusBarReadoutSideLabel(item, height, scale) == label &&
+                        StatusBarDisplayText(item, height, scale, merged) == rows &&
+                        StatusBarDisplayText(item, compactHeight, scale, merged) == first,
+                        "adaptive processor readouts must stack their values beside the label at tall heights");
+                    auto following = item;
+                    following.alternateReadingIndex = 1;
+                    Require(StatusBarDisplayText(following, compactHeight, scale, merged) == second &&
+                        SameStatusBarContent({item}, {following}, height, scale) &&
+                        !SameStatusBarContent({item}, {following}, compactHeight, scale),
+                        "adaptive processor readouts must rotate only at compact heights");
+                }
+            }
             if (preset == "information")
             {
                 Require(Item(items, "cpu").text == L"CPU 9% · 72 °C · 51.7 W · 2.30 GHz",

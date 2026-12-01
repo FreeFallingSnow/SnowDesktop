@@ -58,6 +58,8 @@ struct TrayPanelSettings
 };
 
 enum class StatusBarReadoutMode { Adaptive = 0, SingleLine = 1, Alternating = 2 };
+inline constexpr const char* kStatusBarReadoutModeLabels[]{
+    "statusBar.readoutAdaptive", "statusBar.readoutSingleLine", "statusBar.readoutAlternating"};
 
 struct StatusBarSettings
 {

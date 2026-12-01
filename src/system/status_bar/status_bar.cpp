@@ -1317,7 +1317,7 @@ struct StatusBar::Impl
             if (closing || painting || failed || fullscreen || !IsWindowVisible(hwnd) ||
                 !owner.composition || !owner.text) return;
             auto previous = PrepareItems(false);
-            const bool same = SameStatusBarContent(items, previous);
+            const bool same = SameStatusBarContent(items, previous, height, TrayScale());
             if (same)
                 for (std::size_t i = 0; i < items.size(); ++i)
                 { items[i].bounds = previous[i].bounds; items[i].contentBounds = previous[i].contentBounds; }
@@ -1360,7 +1360,7 @@ struct StatusBar::Impl
             const auto paintError = [&](HRESULT result) { presentation.Release(); this->PaintError(result); };
             auto previousItems = focusFrame ? focusFrame->before : PrepareItems(trayOnly, scrollFrame);
             if (ReplayTrayScrollPaint(prepareHidden, trayOnly, scrollFrame, presentation)) return;
-            const bool same = SameStatusBarContent(items, previousItems);
+            const bool same = SameStatusBarContent(items, previousItems, height, TrayScale());
             if (same && !focusFrame)
                 for (std::size_t i = 0; i < items.size(); ++i)
                 { items[i].bounds = previousItems[i].bounds; items[i].contentBounds = previousItems[i].contentBounds; }
