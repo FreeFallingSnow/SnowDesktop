@@ -286,6 +286,8 @@
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
 
+- **分屏主题语言键锁续证（2026-12-01）**。Task task-09e6c9a0a4214f89b01b92e4a5382189 在批次 217ede9e413d4a3084bbcf28c9284923、Run 259495484efd49dba5602c6e7edce41b 的 Release 与本地化契约通过后，从同一冻结修订执行 commit -ResourceRequests 多次返回 [Errno 32] Collaboration lease is occupied，路径为 .build/collaboration/state.lock。先保存源码 a473cbb15，原十份请求后续同批、同修订重试成功，提交 2d32a637f。未为语言提交另跑构建。源码核对 build_resource_commit.py 对登记复核使用一次 lease(state.lock)，常规协调器 Lock-State 会等短时元数据锁。下一步在键级提交保留锁顺序并验证有界退避。
+
 - **冻结检查点提交续证（2026-12-01）**。Task `task-ad047f6385d943b88fcf95935786ab24` 的批次 `217ede9e413d4a3084bbcf28c9284923` 修订 0、Run `259495484efd49dba5602c6e7edce41b` 已通过并激活。提交最终三种语言的退出按钮时，多次收到 `[Errno 32] Collaboration lease is occupied`，均指向 `state.lock`，期间另一共享 Run `718b1b3efd284410a69f5f67dd130a22` 在执行。该 Run 结束后，按同一冻结检查点和原请求提交成功（`dc1a4ba4`），无需重开编辑或构建。源码中 `build_resource_commit.py` 的 `assert_registration` 对状态锁只尝试一次，可以在不持有 Git 租约等待的前提下复用有界重试。
 
 - **语言键锁续证（2026-12-01）**。Task `status-bar-two-readings` 的 Run `c169fba6c8b44fb2984617c55ca021cb` 通过本地化契约。在编译和结果归档附近经源批次及后继登记调用 `commit -ResourceRequests` 多次收到 `[Errno 32] Collaboration lease is occupied`，这次错误明确指出 `state.lock`。沿后继批次 `e4d77ab991514af598c44d891233a88d` 修订 0 按原请求有界重试，提交 `b936287a7` 保存十种语言的增删键。未启动额外构建；可在键级提交中区分或短时重试这段元数据事务。
