@@ -240,7 +240,7 @@ void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, 
         const auto& cell = item.left && !IsRectEmpty(&item.contentBounds) ? item.contentBounds : r;
         Require(metrics.widthIncludingTrailingWhitespace <= cell.right - cell.left - reserved + 1,
             "status bar item clips visible text");
-        if (item.metricLineBreak != std::wstring::npos)
+        if (item.metricLineBreak != std::wstring::npos && item.action != StatusBarAction::Memory)
             Require(cell.right - cell.left <= std::ceil(metrics.widthIncludingTrailingWhitespace + 8.f * scale),
                 "monitoring details must reserve only their measured text and padding");
     }
@@ -303,6 +303,12 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             {
                 settings.cpuTemperature = settings.cpuPower = settings.cpuFrequency = true;
                 settings.gpuTemperature = settings.gpuPower = settings.gpuFrequency = true;
+                settings.gpuAdapterId = "physical-preview";
+            }
+            if (preset == "merged")
+            {
+                settings.cpuTemperature = settings.cpuPower = true;
+                settings.gpuTemperature = settings.gpuPower = true;
                 settings.gpuAdapterId = "physical-preview";
             }
             settings.pinnedTrayItems = {"bar-preview-0", "bar-preview-1"};

@@ -28,6 +28,11 @@ namespace
 {
 constexpr float kTextInset = 4.f;
 
+bool IsProcessorReadout(StatusBarAction action)
+{
+    return action == StatusBarAction::Cpu || action == StatusBarAction::Gpu;
+}
+
 void AppendHardwareReading(StatusBarItem& item, bool enabled, std::optional<double> value,
     const wchar_t* unit, int precision)
 {
@@ -94,9 +99,10 @@ bool DrawNotificationBell(ID2D1RenderTarget* context, ID2D1SolidColorBrush* brus
     return true;
 }
 
-void DrawCenteredBarText(ID2D1RenderTarget* context, IDWriteFactory* factory, IDWriteTextFormat* format,
+void DrawBarText(ID2D1RenderTarget* context, IDWriteFactory* factory, IDWriteTextFormat* format,
     std::wstring_view value, D2D1_RECT_F bounds, ID2D1Brush* brush, bool fixedInformationBaseline = false,
-    bool rightAligned = false, bool* frameReusable = nullptr, bool trim = false)
+    DWRITE_TEXT_ALIGNMENT alignment = DWRITE_TEXT_ALIGNMENT_CENTER,
+    bool* frameReusable = nullptr, bool trim = false)
 {
     ComPtr<IDWriteTextLayout> layout;
     if (FAILED(factory->CreateTextLayout(value.data(), static_cast<UINT32>(value.size()), format,
@@ -109,7 +115,7 @@ void DrawCenteredBarText(ID2D1RenderTarget* context, IDWriteFactory* factory, ID
         if (SUCCEEDED(factory->CreateEllipsisTrimmingSign(format, &ellipsis)))
             layout->SetTrimming(&trimming, ellipsis.Get());
     }
-    if (rightAligned) layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+    if (alignment != DWRITE_TEXT_ALIGNMENT_CENTER) layout->SetTextAlignment(alignment);
     auto origin = D2D1::Point2F(bounds.left, bounds.top);
     if (fixedInformationBaseline)
     {
@@ -297,6 +303,7 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
         const auto usage = value && value->available && value->totalBytes ?
             Percent(100. * value->usedBytes / value->totalBytes) : L"—";
         add("memory", L"RAM " + usage, StatusBarAction::Memory, L"", true);
+        items.back().metricLineBreak = std::wstring_view(L"RAM").size();
         items.back().tip = std::wstring(_LW("statusBar.memory")) + L"  " + usage;
     }
     if (s.gpu)
@@ -424,7 +431,12 @@ std::wstring StatusBarDisplayText(const StatusBarItem& item, UINT height, float 
     if (item.key == "clock") return StatusBarClockDisplay(item.text, StatusBarUsesTwoLineClock(mergedDock));
     if (!StatusBarMetricUsesTwoLines(item, height, scale)) return item.text;
     auto displayed = item.text;
-    displayed.replace(item.metricLineBreak, item.action == StatusBarAction::Traffic ? 1 : 3, 1, L'\n');
+    if (IsProcessorReadout(item.action))
+    {
+        // Repeat the label so both values share a column at the same size.
+        displayed.replace(item.metricLineBreak, 3, item.action == StatusBarAction::Cpu ? L"\nCPU " : L"\nGPU ");
+    }
+    else displayed[item.metricLineBreak] = L'\n';
     return displayed;
 }
 
@@ -446,10 +458,11 @@ std::wstring StatusBarMeasureText(const StatusBarItem& item, bool mergedDock, UI
 {
     // Percent-only readouts use a stable width. The optional hardware details
     // and throughput use their real text, including any explicit second row.
+    if (item.action == StatusBarAction::Memory)
+        return StatusBarMetricUsesTwoLines(item, height, scale) ? L"RAM\n100%" : L"RAM 100%";
     if (item.metricLineBreak == std::wstring::npos)
     {
         if (item.key == "cpu") return L"CPU 100%";
-        if (item.key == "memory") return L"RAM 100%";
         if (item.key == "gpu") return L"GPU 100%";
     }
     auto reserved = StatusBarDisplayText(item, height, scale, mergedDock);
@@ -962,7 +975,7 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
         std::wstring_view reference = {}) {
         if (!DrawCenteredBarGlyph(context, iconFace.Get(), glyph, glyphFormat->GetFontSize(), bounds, brush.Get(), reference, frameReusable))
         {
-            DrawCenteredBarText(context, text, glyphFormat, glyph, bounds, brush.Get(), false, false, frameReusable);
+            DrawBarText(context, text, glyphFormat, glyph, bounds, brush.Get(), false, DWRITE_TEXT_ALIGNMENT_CENTER, frameReusable);
         }
     };
     format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -1134,9 +1147,9 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                         brush->SetColor(color);
                     }
                     if (!item.batteryPercentageText.empty())
-                        DrawCenteredBarText(context, text, format.Get(), item.batteryPercentageText,
+                        DrawBarText(context, text, format.Get(), item.batteryPercentageText,
                             D2D1::RectF(rect.left + 84.f * scale, rect.top, rect.right - 4.f * scale, rect.bottom),
-                            brush.Get(), true, false, frameReusable);
+                            brush.Get(), true, DWRITE_TEXT_ALIGNMENT_CENTER, frameReusable);
                 }
                 else if (!item.glyph.empty() && iconFormat)
                 {
@@ -1180,9 +1193,12 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                         textRect.right -= kTextInset * scale;
                     }
                     const auto displayed = StatusBarDisplayText(item, h, scale, mergedDock);
-                    DrawCenteredBarText(context, text, format.Get(), displayed, textRect, brush.Get(),
+                    auto alignment = mergedClock ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_CENTER;
+                    if (IsProcessorReadout(item.action) && StatusBarMetricUsesTwoLines(item, h, scale))
+                        alignment = DWRITE_TEXT_ALIGNMENT_LEADING;
+                    DrawBarText(context, text, format.Get(), displayed, textRect, brush.Get(),
                         appName || item.key == "clock" || item.key == "cpu" || item.key == "memory" ||
-                        item.key == "gpu" || item.key == "traffic", mergedClock, frameReusable, appName);
+                        item.key == "gpu" || item.key == "traffic", alignment, frameReusable, appName);
                 }
             }
             if (keyboardFocusVisible && &item == &items[std::min(focused, items.size() - 1)])
