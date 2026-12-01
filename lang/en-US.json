@@ -3048,5 +3048,12 @@
   "statusBar.cpuFrequency": "CPU frequency",
   "statusBar.gpuTemperature": "GPU temperature",
   "statusBar.gpuPower": "GPU power draw",
-  "statusBar.gpuFrequency": "GPU frequency"
+  "statusBar.gpuFrequency": "GPU frequency",
+  "statusBar.cpuReadoutMode": "CPU display mode",
+  "statusBar.memoryReadoutMode": "Memory display mode",
+  "statusBar.gpuReadoutMode": "GPU display mode",
+  "statusBar.trafficReadoutMode": "Network speed display mode",
+  "statusBar.readoutAdaptive": "Adaptive",
+  "statusBar.readoutSingleLine": "Single line",
+  "statusBar.readoutAlternating": "Alternating"
 }

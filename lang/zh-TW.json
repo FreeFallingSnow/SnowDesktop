@@ -3048,5 +3048,12 @@
   "statusBar.cpuFrequency": "CPU 頻率",
   "statusBar.gpuTemperature": "GPU 溫度",
   "statusBar.gpuPower": "GPU 功耗",
-  "statusBar.gpuFrequency": "GPU 頻率"
+  "statusBar.gpuFrequency": "GPU 頻率",
+  "statusBar.cpuReadoutMode": "CPU 顯示方式",
+  "statusBar.memoryReadoutMode": "記憶體顯示方式",
+  "statusBar.gpuReadoutMode": "GPU 顯示方式",
+  "statusBar.trafficReadoutMode": "網路速度顯示方式",
+  "statusBar.readoutAdaptive": "自動調整",
+  "statusBar.readoutSingleLine": "單行",
+  "statusBar.readoutAlternating": "交替顯示"
 }

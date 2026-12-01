@@ -3048,5 +3048,12 @@
   "statusBar.cpuFrequency": "CPU 클럭",
   "statusBar.gpuTemperature": "GPU 온도",
   "statusBar.gpuPower": "GPU 소비 전력",
-  "statusBar.gpuFrequency": "GPU 클럭"
+  "statusBar.gpuFrequency": "GPU 클럭",
+  "statusBar.cpuReadoutMode": "CPU 표시 방식",
+  "statusBar.memoryReadoutMode": "메모리 표시 방식",
+  "statusBar.gpuReadoutMode": "GPU 표시 방식",
+  "statusBar.trafficReadoutMode": "네트워크 속도 표시 방식",
+  "statusBar.readoutAdaptive": "자동 조정",
+  "statusBar.readoutSingleLine": "한 줄",
+  "statusBar.readoutAlternating": "번갈아 표시"
 }
