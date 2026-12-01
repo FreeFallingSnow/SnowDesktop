@@ -3037,5 +3037,10 @@
   "statusBar.trayPanelDelete": "パネルを削除",
   "settings.bars.monitorScope.first": "最初の画面",
   "settings.bars.monitorScope.last": "最後の画面",
-  "settings.bars.monitorScope.other": "その他の画面"
+  "settings.bars.monitorScope.other": "その他の画面",
+  "resourcePanel.temperature": "温度",
+  "resourcePanel.power": "電力",
+  "resourcePanel.frequency": "周波数",
+  "statusBar.chargingPower": "充電電力 {0}",
+  "statusBar.dischargingPower": "放電電力 {0}"
 }

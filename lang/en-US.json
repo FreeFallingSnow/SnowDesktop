@@ -3037,5 +3037,10 @@
   "statusBar.trayPanelDelete": "Delete panel",
   "settings.bars.monitorScope.first": "First monitor",
   "settings.bars.monitorScope.last": "Last monitor",
-  "settings.bars.monitorScope.other": "Other monitors"
+  "settings.bars.monitorScope.other": "Other monitors",
+  "resourcePanel.temperature": "Temperature",
+  "resourcePanel.power": "Power",
+  "resourcePanel.frequency": "Frequency",
+  "statusBar.chargingPower": "Charging at {0}",
+  "statusBar.dischargingPower": "Discharging at {0}"
 }

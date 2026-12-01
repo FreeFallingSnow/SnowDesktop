@@ -3037,5 +3037,10 @@
   "statusBar.trayPanelDelete": "删除面板",
   "settings.bars.monitorScope.first": "首屏",
   "settings.bars.monitorScope.last": "末屏",
-  "settings.bars.monitorScope.other": "其他屏幕"
+  "settings.bars.monitorScope.other": "其他屏幕",
+  "resourcePanel.temperature": "温度",
+  "resourcePanel.power": "功耗",
+  "resourcePanel.frequency": "频率",
+  "statusBar.chargingPower": "充电功率 {0}",
+  "statusBar.dischargingPower": "放电功率 {0}"
 }

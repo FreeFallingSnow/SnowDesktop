@@ -3037,5 +3037,10 @@
   "statusBar.trayPanelDelete": "패널 삭제",
   "settings.bars.monitorScope.first": "첫 번째 화면",
   "settings.bars.monitorScope.last": "마지막 화면",
-  "settings.bars.monitorScope.other": "나머지 화면"
+  "settings.bars.monitorScope.other": "나머지 화면",
+  "resourcePanel.temperature": "온도",
+  "resourcePanel.power": "전력",
+  "resourcePanel.frequency": "클럭",
+  "statusBar.chargingPower": "충전 전력 {0}",
+  "statusBar.dischargingPower": "방전 전력 {0}"
 }

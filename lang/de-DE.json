@@ -3037,5 +3037,10 @@
   "statusBar.trayPanelDelete": "Bereich löschen",
   "settings.bars.monitorScope.first": "Erster Bildschirm",
   "settings.bars.monitorScope.last": "Letzter Bildschirm",
-  "settings.bars.monitorScope.other": "Übrige Bildschirme"
+  "settings.bars.monitorScope.other": "Übrige Bildschirme",
+  "resourcePanel.temperature": "Temperatur",
+  "resourcePanel.power": "Leistung",
+  "resourcePanel.frequency": "Takt",
+  "statusBar.chargingPower": "Ladeleistung {0}",
+  "statusBar.dischargingPower": "Entladeleistung {0}"
 }

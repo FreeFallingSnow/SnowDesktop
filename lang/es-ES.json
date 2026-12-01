@@ -3037,5 +3037,10 @@
   "statusBar.trayPanelDelete": "Eliminar panel",
   "settings.bars.monitorScope.first": "Primera pantalla",
   "settings.bars.monitorScope.last": "Última pantalla",
-  "settings.bars.monitorScope.other": "Resto de pantallas"
+  "settings.bars.monitorScope.other": "Resto de pantallas",
+  "resourcePanel.temperature": "Temperatura",
+  "resourcePanel.power": "Potencia",
+  "resourcePanel.frequency": "Frecuencia",
+  "statusBar.chargingPower": "Cargando a {0}",
+  "statusBar.dischargingPower": "Descargando a {0}"
 }
