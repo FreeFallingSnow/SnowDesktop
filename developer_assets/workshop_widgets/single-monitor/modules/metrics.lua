@@ -10,6 +10,7 @@ M.sources = {
     disk = { topic = "system.storage.volumes", permission = "system.storage.read", age = 5000 },
     network = { topic = "system.network.traffic", permission = "system.network.read", age = 1000 },
 }
+M.detailTopics = { cpu = "system.cpu.telemetry", gpu = "system.gpu.telemetry" }
 
 function M.mode(value)
     return M.sources[value] and value or "cpu"
@@ -121,6 +122,55 @@ function M.read(mode, snapshot, selected, details)
         out.status = snapshot.warmingUp and "loading" or "unavailable"
     end
     return out
+end
+
+local function fresh(snapshot)
+    return snapshot and snapshot.available and not snapshot.stale and snapshot.value or nil
+end
+
+local function finite(value)
+    if type(value) == "number" and value == value and math.abs(value) < math.huge then return value end
+end
+
+function M.details(mode, reading, primary, secondary)
+    if reading.status ~= "ready" or reading.stale then return nil end
+    local base, extra = fresh(primary), fresh(secondary)
+    if not base then return nil end
+
+    local info = {}
+    if mode == "cpu" and extra then
+        info.temperature = finite(extra.temperatureCelsius)
+        info.power = M.number(extra.packagePowerWatts) and extra.packagePowerWatts or nil
+        info.frequency = M.number(extra.frequencyMHz) and extra.frequencyMHz > 0 and extra.frequencyMHz / 1000 or nil
+    elseif mode == "gpu" then
+        for _, adapter in ipairs(base.adapters or {}) do
+            if adapter.id == reading.deviceId then
+                info.temperature = finite(adapter.temperatureCelsius)
+                break
+            end
+        end
+        for _, adapter in ipairs(extra and extra.adapters or {}) do
+            if adapter.id == reading.deviceId then
+                info.power = M.number(adapter.powerWatts) and adapter.powerWatts or nil
+                info.frequency = M.number(adapter.frequencyMHz) and adapter.frequencyMHz > 0 and adapter.frequencyMHz / 1000 or nil
+                break
+            end
+        end
+    elseif mode == "battery" then
+        local rate = finite(base.powerWatts)
+        info.power = rate ~= 0 and rate or nil
+        info.temperature = finite(base.temperatureCelsius)
+        info.remaining = not base.acPower and not base.charging and M.number(base.estimatedRemainingSeconds)
+            and base.estimatedRemainingSeconds > 0 and base.estimatedRemainingSeconds or nil
+        info.voltage = M.number(base.voltageVolts) and base.voltageVolts or nil
+        info.current = finite(base.currentAmps)
+        info.capacity = M.number(base.remainingMilliwattHours) and base.remainingMilliwattHours / 1000 or nil
+        info.full = M.number(base.fullMilliwattHours) and base.fullMilliwattHours / 1000 or nil
+        info.design = M.number(base.designMilliwattHours) and base.designMilliwattHours / 1000 or nil
+        info.health = info.full and info.design and info.design > 0 and finite(info.full / info.design * 100) or nil
+        info.cycles = M.number(base.cycleCount) and base.cycleCount or nil
+    end
+    return next(info) and info or nil
 end
 
 function M.append(history, now, reading)

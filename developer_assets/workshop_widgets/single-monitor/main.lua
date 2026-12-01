@@ -18,6 +18,12 @@ local function copy()
         device_missing=l10n.tr("monitor.device_missing"), no_vram=l10n.tr("monitor.no_vram"), stale=l10n.tr("monitor.stale"),
         cpu_source=l10n.tr("monitor.processor"), memory_source=l10n.tr("monitor.physical"),
         battery_source=l10n.tr("monitor.this_device"), network_source=l10n.tr("monitor.realtime_speed"),
+        more_info=l10n.tr("monitor.more_info"), battery_details=l10n.tr("monitor.battery_details"),
+        temperature=l10n.tr("monitor.temperature"), power=l10n.tr("monitor.power"), frequency=l10n.tr("monitor.frequency"),
+        charge_rate=l10n.tr("monitor.charge_rate"), discharge_rate=l10n.tr("monitor.discharge_rate"),
+        remaining=l10n.tr("monitor.remaining"), voltage=l10n.tr("monitor.voltage"), current=l10n.tr("monitor.current"),
+        capacity=l10n.tr("monitor.capacity"), full_capacity=l10n.tr("monitor.full_capacity"),
+        design_capacity=l10n.tr("monitor.design_capacity"), health=l10n.tr("monitor.health"), cycles=l10n.tr("monitor.cycles"),
     }
 end
 
@@ -38,6 +44,11 @@ local function capacity(used,total,reference)
 end
 local format = {
     percent=function(value) return l10n.formatNumber(value,{maximumFractionDigits=0}).."%" end,
+    quantity=function(value,unit,digits)
+        local separator=(unit=="%" or unit=="") and "" or " "
+        return l10n.formatNumber(value,{maximumFractionDigits=digits})..separator..unit
+    end,
+    duration=function(seconds) return l10n.formatDuration(seconds*1000,{style="short"}) end,
     capacity=function(used,total) return capacity(used,total,false) end,
     capacityReference=function(total) return capacity(total,total,true) end,
     rateParts=function(value)
@@ -76,12 +87,24 @@ local function reconcile(m)
         if source.topic=="system.gpu" and details then options.includeDetails=true end
         m.handle=data.subscribe(source.topic,options)
     end
+    local setting=storage.get("moreInfo")
+    m.showDetails=setting~=false and setting~="false" and setting~=0 and setting~="0"
+    local extra=m.showDetails and not m.blocked and metrics.detailTopics[mode] or nil
+    if extra and not widget.hasFeature("data."..extra) then extra=nil end
+    if m.detailTopic~=extra then
+        if m.detailHandle then m.detailHandle:unsubscribe();m.detailHandle=nil end
+        m.detailTopic=extra
+        if extra then m.detailHandle=data.subscribe(extra,{maxAgeMs=4000,whenHidden="pause"}) end
+    end
 end
 
 local function sample(m)
     m.now=time.monotonic()
     m.snapshot=m.handle and m.handle:value() or nil
     m.current=m.blocked and {status=m.blocked} or metrics.read(m.mode,m.snapshot,selected(m.mode),m.details)
+    if m.showDetails and (m.mode=="battery" or m.mode=="cpu" or m.mode=="gpu") then
+        m.current.info=metrics.details(m.mode,m.current,m.snapshot,m.detailHandle and m.detailHandle:value())
+    end
     -- Resolve automatic GPU selection to its actual adapter before choosing a
     -- history. Device changes and temporary gaps must not join different GPUs.
     local identity=m.mode..":"..(m.current.deviceId or selected(m.mode))
@@ -172,6 +195,11 @@ local function popover(_context,m)
                 textAlign="start",padding={left=r*0.95,right=r*0.38},fontSize=r*0.46,
                 style={foreground="textPrimary",cornerRadius=r*0.16},
                 action={id="device.open"},accessibility={label=c.device}})
+        elseif mode==m.mode and mode=="battery" and m.current.info then
+            children[#children+1]=view.button({key="battery.details",label=c.battery_details,height=r,width="fill",
+                textAlign="start",padding={left=r*0.95,right=r*0.38},fontSize=r*0.46,
+                style={foreground="textPrimary",cornerRadius=r*0.16},
+                action={id="battery.details"},accessibility={label=c.battery_details}})
         end
     end
     local initial=1
@@ -186,6 +214,22 @@ local function popover(_context,m)
 end
 local function panel(_context,m)
     local c,r,children=copy(),ui.metrics().layoutRowHeight,{}
+    if m.mode=="battery" then
+        for i,item in ipairs(instruments.batteryRows(m.current.info,c,format,true)) do
+            children[#children+1]=view.row({key="battery.detail."..i,width="fill",height=r,gap=r*0.25,children={
+                view.text({key="battery.label."..i,text=item.label,width="fill",height=r,fontSize=r*0.42,
+                    style={foreground="textSecondary"}}),
+                view.text({key="battery.value."..i,text=item.value,width="auto",height=r,fontSize=r*0.45,
+                    bold=true,style={foreground="textPrimary"}}),
+            }})
+        end
+        if #children==0 then
+            children[1]=view.text({key="battery.empty",text=c.unavailable,width="fill",height=r,
+                fontSize=r*0.42,style={foreground="textSecondary"}})
+        end
+        return view.scroll({key="battery.scroll",width="fill",height="fill",children={
+            view.column({key="battery.list",width="fill",padding=r*0.35,gap=r*0.13,children=children})}})
+    end
     if #m.choices==0 then
         children[1]=view.text({key="devices.empty",text=c[m.current.status] or c.unavailable,
             width="fill",height=r*2,textWrap="wrap",fontSize=r*0.46,style={foreground="textSecondary"}})
@@ -241,12 +285,15 @@ local function event(context,m,value)
             (value.kind=="visibility" and value.visible) then reconcile(m);sample(m)
     elseif value.kind=="action" then
         if value.id=="selector.open" then
-            local rows=(m.mode=="gpu" or m.mode=="vram" or m.mode=="disk") and 8 or 7
+            local extra=m.mode=="gpu" or m.mode=="vram" or m.mode=="disk" or (m.mode=="battery" and m.current.info)
+            local rows=extra and 8 or 7
             widget.openPopover({anchorKey="monitor.selector",width=320,
                 height=rows*32+40,placement="bottomEnd"})
         elseif value.id:sub(1,5)=="mode." then chooseMode(m,value.id:sub(6))
         elseif value.id=="device.open" then
             widget.closePopover();widget.openPanel({title=copy().device,width=440,height=360})
+        elseif value.id=="battery.details" and m.mode=="battery" and m.current.info then
+            widget.closePopover();widget.openPanel({title=copy().battery_details,width=440,height=360})
         elseif value.id=="device.choose" and type(value.value)=="table" and value.value.mode==m.mode then
             chooseDevice(m,value.value.id)
         elseif value.id:sub(1,12)=="device.menu." and m.menuTargets[value.id]~=nil then
@@ -262,11 +309,15 @@ local labels={c.cpu,c.gpu,c.memory,c.vram,c.battery,c.disk,c.network}
 return widget.define({
     name=c.name,useCustomStyle=true,followPersonalizationDefault=true,showTitle=false,
     bg=0x142234,border=0xDFEBFF,alpha=0.34,borderAlpha=0.18,gradientEndA=0.28,
-    settings={fields={{key="metric",label=c.choose,type="select",default="cpu",
-        options=metrics.order,optionLabels=labels}}},
+    settings={fields={
+        {key="metric",label=c.choose,type="select",default="cpu",options=metrics.order,optionLabels=labels},
+        {key="moreInfo",label=c.more_info,type="bool",default=true,
+            agentDescription="Shows available temperature, power and frequency in CPU or GPU mode, and battery readings and the Battery Details entry in battery mode. Disabling this restores the percentage layout and releases optional CPU and GPU telemetry subscriptions."},
+    }},
     setup=setup,render=render,popover=popover,panel=panel,menu=menu,event=event,
     dispose=function(_context,m)
         if m.handle then m.handle:unsubscribe() end
+        if m.detailHandle then m.detailHandle:unsubscribe() end
         schedule.cancel("monitor.sample")
     end,
 })

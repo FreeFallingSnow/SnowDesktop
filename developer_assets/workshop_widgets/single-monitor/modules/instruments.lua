@@ -157,6 +157,71 @@ local function capacityTrack(x, y, width, height, percent, color, palette, radiu
     draw.strokeRect(x, y, width, height, palette.track, radius, height * 0.025, 0.35)
 end
 
+function M.batteryRows(info,c,format,full)
+    local rows={}
+    if not info then return rows end
+    local function add(name,value,reference)
+        if value then rows[#rows+1]={label=name,value=value,reference=reference or value} end
+    end
+    local function quantity(name,amount,unit,digits,reference)
+        if amount then add(name,format.quantity(amount,unit,digits),reference) end
+    end
+    if info.power then
+        local rate=math.abs(info.power)
+        add(info.power>0 and c.charge_rate or c.discharge_rate,
+            rate<0.05 and "<"..format.quantity(0.1,"W",1) or format.quantity(rate,"W",1),"888.8 W")
+    end
+    if info.remaining then add(c.remaining,format.duration(info.remaining)) end
+    quantity(c.temperature,info.temperature,"°C",0,"188 °C")
+    if full then
+        quantity(c.voltage,info.voltage,"V",2)
+        quantity(c.current,info.current,"A",2)
+        quantity(c.capacity,info.capacity,"Wh",1)
+        quantity(c.full_capacity,info.full,"Wh",1)
+        quantity(c.design_capacity,info.design,"Wh",1)
+        quantity(c.health,info.health,"%",0)
+        quantity(c.cycles,info.cycles,"",0)
+    end
+    return rows
+end
+
+local function detailRows(mode,info,c,format)
+    if not info then return {} end
+    if mode=="battery" then return M.batteryRows(info,c,format,false) end
+    local function row(name,value,unit,digits,reference)
+        return {label=name,value=value and format.quantity(value,unit,digits) or "—",reference=reference}
+    end
+    return {row(c.temperature,info.temperature,"°C",0,"188 °C"),
+        row(c.power,info.power,"W",1,"888.8 W"),row(c.frequency,info.frequency,"GHz",2,"8.88 GHz")}
+end
+
+local function detailWidths(rows,scale)
+    local names,values=0,0
+    for _,row in ipairs(rows) do
+        names=math.max(names,measure(row.label,scale*0.046,false).width)
+        values=math.max(values,measure(row.reference,scale*0.059,true).width)
+    end
+    return names,values
+end
+
+local function drawDetails(rows,x,y,width,height,scale,p,names,values)
+    local rowH=math.min(height/#rows,scale*0.095)
+    local gap=math.min(width*0.08,scale*0.027)
+    local labelW=(width-gap)*names/(names+values)
+    local valueW=width-gap-labelW
+    local nameFont,valueFont=scale*0.046,scale*0.059
+    for _,row in ipairs(rows) do
+        nameFont=math.min(nameFont,font(row.label,nameFont,labelW,rowH,false))
+        valueFont=math.min(valueFont,font(row.reference,valueFont,valueW,rowH,true))
+    end
+    local top=y+(height-rowH*#rows)/2
+    for i,row in ipairs(rows) do
+        local rowY=top+(i-1)*rowH
+        text(x,rowY,labelW,rowH,row.label,nameFont,p.sub)
+        label(x+labelW+gap,rowY,valueW,rowH,row.value,valueFont,p.text,"end",true)
+    end
+end
+
 function M.render(mode, reading, values, now, c, format)
     local w,h=layout.contentWidth(),layout.contentHeight()
     local s=math.min(w,h*0.8)
@@ -199,6 +264,7 @@ function M.render(mode, reading, values, now, c, format)
     end
     local y=headerBottom
     local bh=h-pad-y
+    local readings=detailRows(mode,reading.info,c,format)
     local function percentage(px,py,pw,ph,size,align)
         local fixed=font("100%",size,pw,ph,true)
         text(px,py,pw,ph,format.percent(reading.percent),fixed,p.text,true,align)
@@ -312,6 +378,26 @@ function M.render(mode, reading, values, now, c, format)
                 end
             end
         end
+        if #readings>0 then
+            local names,amounts=detailWidths(readings,t)
+            local gap=t*0.045
+            local available=wide and bw*0.45 or bw
+            local sideWidth=available*0.49
+            if sideWidth>=0.86*(names+amounts+t*0.027) then
+                pw=available-sideWidth-gap
+                drawDetails(readings,px+pw+gap,py,sideWidth,ph,t,p,names,amounts)
+            else
+                ph=math.min(ph,bh*(wide and 0.43 or 0.25))
+                local rowsY=py+ph
+                local rowsH=math.min(bh*(wide and 0.46 or 0.30),#readings*t*0.095)
+                drawDetails(readings,px,rowsY,available,rowsH,t,p,names,amounts)
+                if not wide then
+                    local chartTop=math.max(gy,rowsY+rowsH+bh*0.035)
+                    gh=math.min(gh,captionY-chartTop-bh*0.06)
+                    gy=chartTop
+                end
+            end
+        end
         percentage(px,py,pw,ph,t*0.28)
         if mode=="memory" or mode=="vram" then capacityLabel(px,detailY,pw,detailH) end
         if curveMode then
@@ -335,7 +421,7 @@ function M.render(mode, reading, values, now, c, format)
                     {cx+gh*0.10,cy},{cx-gh*0.09,cy+gh*0.29}},p.text,s*0.009)
             end
             local status=reading.charging and c.charging or
-                (reading.acPower and (reading.percent>=99 and c.charged or c.plugged_in) or
+                (reading.acPower and (reading.percent>=100 and c.charged or c.plugged_in) or
                 (reading.saver and c.saver or c.on_battery))
             -- All power states share a fixed font as charge and AC state change.
             local fixed=t*0.052
@@ -360,12 +446,15 @@ function M.render(mode, reading, values, now, c, format)
     if reading.stale then
         draw.circle(w-pad*0.62,pad*0.55,s*0.012,p.warning)
     end
+    local announced=c[mode]..": "..(reading.status=="ready" and (mode=="network" and
+        (c.download.." "..format.rate(reading.download)..", "..c.upload.." "..format.rate(reading.upload)) or
+        format.percent(reading.percent)) or (c[reading.status] or c.unavailable))
+    for _,item in ipairs(readings) do
+        if item.value~="—" then announced=announced..", "..item.label.." "..item.value end
+    end
     interaction.region({key="monitor.body",shape={type="rect",x=0,y=0,width=w,height=h},
         events={contextMenu={id="monitor.menu",scope="component"}},
-        accessibility={role="group",label=c[mode]..": "..
-            (reading.status=="ready" and (mode=="network" and
-                (c.download.." "..format.rate(reading.download)..", "..c.upload.." "..format.rate(reading.upload)) or
-                format.percent(reading.percent)) or (c[reading.status] or c.unavailable))}})
+        accessibility={role="group",label=announced}})
     interaction.region({key="monitor.selector",shape={type="rect",x=selectorX,y=pad*0.5,
         width=selectorW,height=titleH+pad},cursor="hand",
         events={click={id="selector.open"},contextMenu={id="monitor.menu",scope="component"}},
