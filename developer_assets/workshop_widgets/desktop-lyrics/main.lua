@@ -48,7 +48,8 @@ local function setup(context)
         start=function(args)return task.start("network.request",args)end,cancel=task.cancel,monotonic=time.monotonic,
         decode=json.decode})
     if not m.preview and widget.hasFeature("shared.work") then
-        m.client.sharedWork=sharedWork.new(shared,m.client,networkAllowed,time.monotonic,m.visible)
+        m.client.sharedWork=sharedWork.new(shared,m.client,networkAllowed,time.monotonic,m.visible,
+            widget.hasFeature("shared.work.recentCache"))
     end
     if m.preview then
         local c=strings();local lines={};local values={c.preview_before,c.preview_previous,c.preview_current,c.preview_next,

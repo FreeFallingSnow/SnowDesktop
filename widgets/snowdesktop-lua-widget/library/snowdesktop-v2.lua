@@ -3025,18 +3025,20 @@ function state.clear() end
 ---@class snow.shared
 shared = {}
 
----@alias SnowSharedWorkError 'invalidArguments'|'unavailable'|'previewUnavailable'|'featureRequired'|'renderReadOnly'|'quotaExceeded'|'invalidSubscription'|'staleRun'
+---@alias SnowSharedWorkError 'invalidArguments'|'unavailable'|'previewUnavailable'|'featureRequired'|'renderReadOnly'|'quotaExceeded'|'invalidSubscription'|'staleRun'|'cachePolicyConflict'
 
 ---@param topic string 1–64 ASCII bytes using letters, digits, underscore, dot, or hyphen.
 ---@param key string 1–512 valid UTF-8 bytes without NUL.
+---@param recentEntries? integer Successful snapshots to retain for this topic and scope, 1–32. Requires shared.work.recentCache and must match the existing topic policy.
 ---@return integer? id Positive instance-owned subscription ID. An identical subscription in this instance returns the same ID.
 ---@return SnowSharedWorkError? error
-function shared.subscribe(topic, key) end
+function shared.subscribe(topic, key, recentEntries) end
 
 ---@param id integer
 ---@return string? payload Latest byte string, or nil before the first publication.
 ---@return integer|SnowSharedWorkError revisionOrError Entry state revision, initially zero, or the error code on failure.
 ---@return boolean? running True while a refresh is pending or executing.
+---@return boolean? retained Present for a recent-cache topic. True if the returned snapshot is a retained success for this key.
 function shared.value(id) end
 
 ---@param id integer
@@ -3049,9 +3051,10 @@ function shared.request(id, maxAgeMs) end
 ---@param runId integer Execution identity from shared.run.
 ---@param payload string? Up to 1 MiB of bytes. Nil is only valid on completion and preserves the snapshot and its original age.
 ---@param complete? boolean Defaults to true. Use false to publish an intermediate snapshot.
+---@param retain? boolean Defaults to false. Requires shared.work.recentCache. True preserves a successful completed byte string in the topic's recent cache.
 ---@return true|nil accepted
 ---@return SnowSharedWorkError? error
-function shared.publish(id, runId, payload, complete) end
+function shared.publish(id, runId, payload, complete, retain) end
 
 ---@param id integer
 ---@return boolean removed

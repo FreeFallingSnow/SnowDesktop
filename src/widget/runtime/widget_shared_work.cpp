@@ -29,9 +29,11 @@ WidgetSharedWork::Id WidgetSharedWork::NextId()
 }
 
 WidgetSharedWork::Id WidgetSharedWork::Subscribe(Id owner,
-    const std::string& scope, std::string topic, std::string key, bool visible)
+    const std::string& scope, std::string topic, std::string key, bool visible,
+    unsigned recentEntries)
 {
-    if (!owner || scope.empty() || !ValidName(topic, 128) || !ValidName(key, 512))
+    if (!owner || scope.empty() || !ValidName(topic, 128) || !ValidName(key, 512) ||
+        !CachePolicyMatches(scope, topic, recentEntries))
         return 0;
 
     Prune(Clock::now());
@@ -53,6 +55,7 @@ WidgetSharedWork::Id WidgetSharedWork::Subscribe(Id owner,
     {
         if (!MakeRoomForEntry(scope)) return 0;
         entry = entries_.try_emplace(std::move(address)).first;
+        entry->second.recentEntries = recentEntries;
     }
 
     const Id subscription = NextId();
@@ -66,6 +69,24 @@ WidgetSharedWork::Id WidgetSharedWork::Subscribe(Id owner,
     return subscription;
 }
 
+bool WidgetSharedWork::CachePolicyMatches(const std::string& scope,
+    std::string_view topic, unsigned recentEntries) const
+{
+    if (recentEntries > MaxRecentEntries) return false;
+    const auto now = Clock::now();
+    for (const auto& [address, entry] : entries_)
+        if (address.scope == scope && address.topic == topic && !DormantExpired(entry, now))
+            return entry.recentEntries == recentEntries;
+    return true;
+}
+
+bool WidgetSharedWork::UsesRecentCache(Id owner, Id subscription) const
+{
+    const auto member = members_.find(subscription);
+    return member != members_.end() && member->second.owner == owner &&
+        member->second.entry->second.recentEntries != 0;
+}
+
 bool WidgetSharedWork::Request(Id owner, Id subscription, unsigned maxAgeMs)
 {
     const auto member = members_.find(subscription);
@@ -76,7 +97,10 @@ bool WidgetSharedWork::Request(Id owner, Id subscription, unsigned maxAgeMs)
     if (entry.requested) return true;
     if (maxAgeMs && entry.completedAt &&
         Clock::now() - *entry.completedAt < std::chrono::milliseconds(maxAgeMs))
+    {
+        TouchRecent(entry);
         return true;
+    }
 
     entry.requested = true;
     MarkChanged(entry);
@@ -85,12 +109,13 @@ bool WidgetSharedWork::Request(Id owner, Id subscription, unsigned maxAgeMs)
 }
 
 std::optional<WidgetSharedWork::Value> WidgetSharedWork::Read(
-    Id owner, Id subscription) const
+    Id owner, Id subscription)
 {
     const auto member = members_.find(subscription);
     if (member == members_.end() || member->second.owner != owner) return std::nullopt;
-    const Entry& entry = member->second.entry->second;
-    return Value{ entry.payload, entry.revision, entry.requested };
+    Entry& entry = member->second.entry->second;
+    return Value{ entry.payload, entry.revision, entry.requested,
+        entry.recentEntries != 0, TouchRecent(entry) };
 }
 
 bool WidgetSharedWork::OwnsRun(Id owner, Id subscription, Id run) const
@@ -103,24 +128,28 @@ bool WidgetSharedWork::OwnsRun(Id owner, Id subscription, Id run) const
 }
 
 bool WidgetSharedWork::Publish(Id owner, Id subscription, Id run,
-    std::optional<std::string> payload, bool complete)
+    std::optional<std::string> payload, bool complete, bool retain)
 {
     const auto member = members_.find(subscription);
     if (member == members_.end() || member->second.owner != owner || !run ||
-        (!payload && !complete))
+        (!payload && !complete) || (retain && (!payload || !complete)))
         return false;
 
     const auto position = member->second.entry;
     Entry& entry = position->second;
-    if (entry.run != run || entry.producer != subscription) return false;
+    if (entry.run != run || entry.producer != subscription ||
+        (retain && !entry.recentEntries))
+        return false;
     if (payload)
     {
         if (payload->size() > MaxPayloadBytes ||
-            !MakeRoomForPayload(position, payload->size()))
+            !MakeRoomForPayload(position, payload->size(), retain))
             return false;
         entry.payload = std::make_shared<const std::string>(std::move(*payload));
         entry.completedAt.reset();
-        if (complete) entry.completedAt = Clock::now();
+        if (complete && (!entry.recentEntries || retain)) entry.completedAt = Clock::now();
+        if (retain)
+            entry.recent = Entry::Recent{ entry.payload, *entry.completedAt, ++recentAccess_ };
     }
     if (complete)
     {
@@ -212,12 +241,19 @@ void WidgetSharedWork::Drop(Id subscription, bool notify)
         Reconcile(entry);
         return;
     }
-    if (!entry.payload)
+    if (!entry.payload || (entry.recentEntries && !entry.recent))
     {
         entries_.erase(position);
         return;
     }
-    if (std::exchange(entry.requested, false)) ++entry.revision;
+    const bool wasRequested = std::exchange(entry.requested, false);
+    if (wasRequested || (entry.recent && entry.payload != entry.recent->payload))
+        ++entry.revision;
+    if (entry.recent)
+    {
+        entry.payload = entry.recent->payload;
+        entry.completedAt = entry.recent->completedAt;
+    }
     entry.dormantSince = Clock::now();
 }
 
@@ -265,13 +301,26 @@ void WidgetSharedWork::Clear()
     members_.clear();
     entries_.clear();
     clearedThroughId_ = nextId_;
+    recentAccess_ = 0;
+}
+
+bool WidgetSharedWork::TouchRecent(Entry& entry)
+{
+    if (!entry.recent || entry.payload != entry.recent->payload) return false;
+    entry.recent->lastAccess = ++recentAccess_;
+    return true;
+}
+
+bool WidgetSharedWork::DormantExpired(const Entry& entry, Clock::time_point now)
+{
+    return entry.members.empty() && !entry.recentEntries &&
+        now - entry.dormantSince >= DormantRetention;
 }
 
 void WidgetSharedWork::Prune(Clock::time_point now)
 {
     std::erase_if(entries_, [now](const auto& item) {
-        return item.second.members.empty() &&
-            now - item.second.dormantSince >= DormantRetention;
+        return DormantExpired(item.second, now);
     });
 }
 
@@ -309,17 +358,45 @@ bool WidgetSharedWork::MakeRoomForEntry(std::string_view scope)
     return true;
 }
 
-bool WidgetSharedWork::MakeRoomForPayload(Entries::iterator entry, std::size_t bytes)
+WidgetSharedWork::Entries::iterator WidgetSharedWork::RecentVictim(Entries::iterator entry)
 {
-    std::size_t scopeTotal = bytes;
-    std::size_t total = bytes;
-    std::size_t scopeActive = bytes;
-    std::size_t active = bytes;
+    auto oldest = entries_.end();
+    unsigned retainedCount = 0;
+    for (auto item = entries_.begin(); item != entries_.end(); ++item)
+    {
+        if (!item->second.recent || item->first.scope != entry->first.scope ||
+            item->first.topic != entry->first.topic)
+            continue;
+        ++retainedCount;
+        if (oldest == entries_.end() ||
+            item->second.recent->lastAccess < oldest->second.recent->lastAccess)
+            oldest = item;
+    }
+    return retainedCount >= entry->second.recentEntries ? oldest : entries_.end();
+}
+
+std::size_t WidgetSharedWork::SnapshotBytes(const Entry& entry, bool dropRecent)
+{
+    const std::size_t live = entry.payload ? entry.payload->size() : 0;
+    const std::size_t saved = !dropRecent && entry.recent && entry.recent->payload != entry.payload
+        ? entry.recent->payload->size() : 0;
+    return live + saved;
+}
+
+bool WidgetSharedWork::MakeRoomForPayload(Entries::iterator entry, std::size_t bytes,
+    bool retain)
+{
+    const auto victim = retain && !entry->second.recent ? RecentVictim(entry) : entries_.end();
+    const std::size_t saved = !retain && entry->second.recent ? entry->second.recent->payload->size() : 0;
+    std::size_t scopeTotal = bytes + saved;
+    std::size_t total = scopeTotal;
+    std::size_t scopeActive = scopeTotal;
+    std::size_t active = scopeTotal;
     const std::string& scope = entry->first.scope;
     for (auto item = entries_.begin(); item != entries_.end(); ++item)
     {
-        if (item == entry || !item->second.payload) continue;
-        const std::size_t size = item->second.payload->size();
+        if (item == entry || (item == victim && item->second.members.empty())) continue;
+        const std::size_t size = SnapshotBytes(item->second, item == victim);
         total += size;
         if (item->first.scope == scope) scopeTotal += size;
         if (item->second.members.empty()) continue;
@@ -328,10 +405,21 @@ bool WidgetSharedWork::MakeRoomForPayload(Entries::iterator entry, std::size_t b
     }
     if (scopeActive > MaxBytesPerScope || active > MaxBytes) return false;
 
+    if (victim != entries_.end())
+    {
+        if (victim->second.members.empty()) entries_.erase(victim);
+        else
+        {
+            Entry& old = victim->second;
+            const bool wasLive = old.payload == old.recent->payload;
+            old.recent.reset();
+            if (wasLive) MarkChanged(old);
+        }
+    }
     while (scopeTotal > MaxBytesPerScope)
     {
         const auto oldest = OldestDormant(scope);
-        const std::size_t size = oldest->second.payload->size();
+        const std::size_t size = SnapshotBytes(oldest->second);
         scopeTotal -= size;
         total -= size;
         entries_.erase(oldest);
@@ -339,7 +427,7 @@ bool WidgetSharedWork::MakeRoomForPayload(Entries::iterator entry, std::size_t b
     while (total > MaxBytes)
     {
         const auto oldest = OldestDormant();
-        total -= oldest->second.payload->size();
+        total -= SnapshotBytes(oldest->second);
         entries_.erase(oldest);
     }
     return true;

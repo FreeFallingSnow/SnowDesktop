@@ -20,6 +20,7 @@ class WidgetSharedWork
 public:
     using Id = std::uint64_t;
     static constexpr unsigned MaxAgeMs = 600'000;
+    static constexpr unsigned MaxRecentEntries = 32;
     static constexpr std::size_t MaxPayloadBytes = 1024 * 1024;
 
     WidgetSharedWork() = default;
@@ -41,15 +42,20 @@ public:
         std::shared_ptr<const std::string> payload;
         Id revision;
         bool running;
+        bool usesRecentCache;
+        bool retained;
     };
 
     Id Subscribe(Id owner, const std::string& scope, std::string topic,
-        std::string key, bool visible);
+        std::string key, bool visible, unsigned recentEntries = 0);
+    bool CachePolicyMatches(const std::string& scope, std::string_view topic,
+        unsigned recentEntries) const;
+    bool UsesRecentCache(Id owner, Id subscription) const;
     bool Request(Id owner, Id subscription, unsigned maxAgeMs);
-    std::optional<Value> Read(Id owner, Id subscription) const;
+    std::optional<Value> Read(Id owner, Id subscription);
     bool OwnsRun(Id owner, Id subscription, Id run) const;
     bool Publish(Id owner, Id subscription, Id run,
-        std::optional<std::string> payload, bool complete);
+        std::optional<std::string> payload, bool complete, bool retain = false);
     bool Unsubscribe(Id owner, Id subscription);
     void SetVisible(Id owner, bool visible);
     void RemoveOwner(Id owner);
@@ -71,10 +77,19 @@ private:
 
     struct Entry
     {
+        struct Recent
+        {
+            std::shared_ptr<const std::string> payload;
+            Clock::time_point completedAt;
+            Id lastAccess;
+        };
+
         std::vector<Id> members;
         std::shared_ptr<const std::string> payload;
         std::optional<Clock::time_point> completedAt;
+        std::optional<Recent> recent;
         Clock::time_point dormantSince;
+        unsigned recentEntries = 0;
         Id revision = 0;
         Id producer = 0;
         Id run = 0;
@@ -94,10 +109,14 @@ private:
     void Reconcile(Entry& entry);
     void Revoke(Entry& entry, bool notify);
     void Drop(Id subscription, bool notify);
+    bool TouchRecent(Entry& entry);
+    static bool DormantExpired(const Entry& entry, Clock::time_point now);
     void Prune(Clock::time_point now);
     Entries::iterator OldestDormant(std::string_view scope = {});
     bool MakeRoomForEntry(std::string_view scope);
-    bool MakeRoomForPayload(Entries::iterator entry, std::size_t bytes);
+    Entries::iterator RecentVictim(Entries::iterator entry);
+    static std::size_t SnapshotBytes(const Entry& entry, bool dropRecent = false);
+    bool MakeRoomForPayload(Entries::iterator entry, std::size_t bytes, bool retain);
     Id NextId();
 
     Entries entries_;
@@ -107,5 +126,6 @@ private:
     std::vector<Event> cancellations_;
     Id nextId_ = 0;
     Id clearedThroughId_ = 0;
+    Id recentAccess_ = 0;
 };
 }

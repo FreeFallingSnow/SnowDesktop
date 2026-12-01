@@ -27,6 +27,16 @@ using snowdesktop::widget_runtime::WidgetSharedWork;
 namespace
 {
 constexpr char SharedModuleDigests[] = "__widget_shared_module_digests";
+constexpr std::string_view SharedRecentCacheFeature = "shared.work.recentCache";
+
+bool ManifestDeclaresFeature(const LuaWidget& widget, std::string_view name)
+{
+    const auto declares = [name](const auto& features) {
+        return std::find(features.begin(), features.end(), name) != features.end();
+    };
+    return declares(widget.manifest.requiredFeatures) ||
+        declares(widget.manifest.optionalFeatures);
+}
 
 std::string SharedSourceHash(std::string_view bytes)
 {
@@ -99,12 +109,7 @@ namespace snowdesktop::widget_runtime
 {
 bool DeclaresSharedWork(const LuaWidget& widget)
 {
-    const auto declares = [](const auto& features) {
-        return std::find(features.begin(), features.end(), "shared.work") !=
-            features.end();
-    };
-    return declares(widget.manifest.requiredFeatures) ||
-        declares(widget.manifest.optionalFeatures);
+    return ManifestDeclaresFeature(widget, "shared.work");
 }
 
 void BindSharedWorkModuleTracking(lua_State* state)
@@ -243,7 +248,12 @@ int WidgetEngine::LuaSharedSubscribe(lua_State* state)
     if (!engine) return SharedError(state, error);
     const auto topic = ReadString(state, 1);
     const auto key = ReadString(state, 2);
-    if (lua_gettop(state) != 2 || topic.empty() || topic.size() > 64 ||
+    const bool hasRecentPolicy = !lua_isnoneornil(state, 3);
+    const auto recentEntries = hasRecentPolicy ? ReadId(state, 3) : 0;
+    if (lua_gettop(state) > 3 ||
+        (hasRecentPolicy && (!recentEntries ||
+            recentEntries > WidgetSharedWork::MaxRecentEntries)) ||
+        topic.empty() || topic.size() > 64 ||
         !std::all_of(topic.begin(), topic.end(), TopicCharacter) ||
         key.empty() || key.size() > 512 || key.find('\0') != std::string_view::npos ||
         !snowdesktop::utf8::IsValid(key))
@@ -251,11 +261,17 @@ int WidgetEngine::LuaSharedSubscribe(lua_State* state)
         return SharedError(state, "invalidArguments");
     }
 
+    if (hasRecentPolicy && !ManifestDeclaresFeature(*owner, SharedRecentCacheFeature))
+        return SharedError(state, "featureRequired");
     if (!engine->sharedWork_)
         engine->sharedWork_ = std::make_unique<WidgetSharedWork>();
+    const auto limit = static_cast<unsigned>(recentEntries);
+    if (!engine->sharedWork_->CachePolicyMatches(owner->sharedWorkScope, topic, limit))
+        return SharedError(state, "cachePolicyConflict");
+
     const auto id = engine->sharedWork_->Subscribe(owner->runtimeToken,
         owner->sharedWorkScope, std::string(topic), std::string(key),
-        owner->hostVisible);
+        owner->hostVisible, limit);
     if (!id) return SharedError(state, "quotaExceeded");
     engine->WakeSharedWork();
     lua_pushinteger(state, static_cast<lua_Integer>(id));
@@ -277,6 +293,7 @@ int WidgetEngine::LuaSharedValue(lua_State* state)
         if (value)
         {
             std::string pushError;
+            const int results = value->usesRecentCache ? 4 : 3;
             if (snowdesktop::lua_runtime::ProtectedHostCall(state,
                     +[](lua_State* inner) {
                         const auto& data = *static_cast<const WidgetSharedWork::Value*>(
@@ -287,9 +304,11 @@ int WidgetEngine::LuaSharedValue(lua_State* state)
                             lua_pushnil(inner);
                         lua_pushinteger(inner, static_cast<lua_Integer>(data.revision));
                         lua_pushboolean(inner, data.running);
-                        return 3;
-                    }, &*value, 3, pushError))
-                return 3;
+                        if (!data.usesRecentCache) return 3;
+                        lua_pushboolean(inner, data.retained);
+                        return 4;
+                    }, &*value, results, pushError))
+                return results;
             error = "quotaExceeded";
         }
         else error = "invalidSubscription";
@@ -331,23 +350,31 @@ int WidgetEngine::LuaSharedPublish(lua_State* state)
     const auto run = ReadId(state, 2);
     const bool complete = lua_isnoneornil(state, 4) || lua_toboolean(state, 4);
     const bool noPayload = lua_isnil(state, 3);
-    if (lua_gettop(state) < 3 || lua_gettop(state) > 4 || !id || !run ||
+    const bool hasRetain = !lua_isnoneornil(state, 5);
+    const bool retain = hasRetain && lua_toboolean(state, 5);
+    if (lua_gettop(state) < 3 || lua_gettop(state) > 5 || !id || !run ||
         (!lua_isnoneornil(state, 4) && !lua_isboolean(state, 4)) ||
-        (noPayload ? !complete : lua_type(state, 3) != LUA_TSTRING))
+        (hasRetain && !lua_isboolean(state, 5)) ||
+        (noPayload ? !complete : lua_type(state, 3) != LUA_TSTRING) ||
+        (retain && (noPayload || !complete)))
     {
         return SharedError(state, "invalidArguments");
     }
+    if (hasRetain && !ManifestDeclaresFeature(*owner, SharedRecentCacheFeature))
+        return SharedError(state, "featureRequired");
     if (!engine->sharedWork_ ||
         !engine->sharedWork_->OwnsRun(owner->runtimeToken, id, run))
     {
         return SharedError(state, "staleRun");
     }
+    if (retain && !engine->sharedWork_->UsesRecentCache(owner->runtimeToken, id))
+        return SharedError(state, "invalidArguments");
     const auto bytes = ReadString(state, 3);
     if (bytes.size() > WidgetSharedWork::MaxPayloadBytes)
         return SharedError(state, "quotaExceeded");
     if (!engine->sharedWork_->Publish(owner->runtimeToken, id, run,
             noPayload ? std::nullopt : std::optional<std::string>(bytes),
-            complete))
+            complete, retain))
     {
         return SharedError(state, "quotaExceeded");
     }

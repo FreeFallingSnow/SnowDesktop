@@ -177,6 +177,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "slots.hostPicker",
     "state.transient",
     "shared.work",
+    "shared.work.recentCache",
     "storage.typed",
     "storage.transaction",
     "storage.writeBudget",

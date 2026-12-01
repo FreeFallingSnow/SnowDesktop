@@ -27,8 +27,12 @@ local function encodeSnapshot(client,candidate)
     if ok and #payload<=1048576 then return payload end
 end
 
-function M.new(api,client,permission,monotonic,visible)
+function M.new(api,client,permission,monotonic,visible,recentCache)
     local self={visible=visible,revision=0}
+    local function publish(payload,complete,retain)
+        if recentCache then return api.publish(self.id,self.run,payload,complete,retain==true) end
+        return api.publish(self.id,self.run,payload,complete)
+    end
 
     function self:stopRun()
         if self.run then client:stopLookup() end
@@ -54,7 +58,7 @@ function M.new(api,client,permission,monotonic,visible)
     end
 
     function self:read()
-        local payload,revision,running=api.value(self.id)
+        local payload,revision,running,retained=api.value(self.id)
         if type(revision)~="number" then return false,revision end
         if not self.run and payload and revision~=self.revision then
             local ok,snapshot=pcall(json.decode,payload)
@@ -69,7 +73,7 @@ function M.new(api,client,permission,monotonic,visible)
         end
         self.revision=revision
         if running and client.state=="idle" then client.state="loading" end
-        return true,running
+        return true,running,retained
     end
 
     function self:request(force)
@@ -79,17 +83,18 @@ function M.new(api,client,permission,monotonic,visible)
         if not self.id then
             local key=songKey(client.song)
             local err
-            if key then self.id,err=api.subscribe("lyrics.lookup",key) end
+            if key and recentCache then self.id,err=api.subscribe("lyrics.lookup",key,10)
+            elseif key then self.id,err=api.subscribe("lyrics.lookup",key) end
             if err=="previewUnavailable" then return true end
             if not self.id then self:useLocal();return false end
         end
-        local ok,running=self:read()
+        local ok,running,retained=self:read()
         if not ok then
             if running=="previewUnavailable" then return true end
             self:useLocal();return false
         end
-        if running or (not force and monotonic()<client.nextTry) then return true end
-        local maxAge=not force and client.state=="ready" and 600000 or 0
+        if running or (not force and (retained or monotonic()<client.nextTry)) then return true end
+        local maxAge=not recentCache and not force and client.state=="ready" and 600000 or 0
         local requested,err=api.request(self.id,maxAge)
         if err=="previewUnavailable" then return true end
         if not requested then self:useLocal();return false end
@@ -107,7 +112,10 @@ function M.new(api,client,permission,monotonic,visible)
         elseif not complete then return end
         local payload=encodeSnapshot(client,self.candidate)
         local ok,err
-        if payload then ok,err=api.publish(self.id,self.run,payload,complete) end
+        if payload then
+            local retain=complete and client.state=="ready" and #client.lines>0
+            ok,err=publish(payload,complete,retain)
+        end
         if ok then
             self.publishedLines=client.lines
             if complete then self.run=nil;self.started=false end
@@ -115,8 +123,8 @@ function M.new(api,client,permission,monotonic,visible)
             self:stopRun()
         elseif err~="previewUnavailable" then
             -- Release waiters even when a result exceeds the share budget.
-            if not api.publish(self.id,self.run,'{"localOnly":true}',true) then
-                api.publish(self.id,self.run,nil,true)
+            if not publish('{"localOnly":true}',true) then
+                publish(nil,true)
             end
             self:useLocal(true)
         end
