@@ -188,17 +188,20 @@ end
 local function detailRows(mode,info,c,format)
     if not info then return {} end
     if mode=="battery" then return M.batteryRows(info,c,format,false) end
-    local function row(name,value,unit,digits,reference)
-        return {label=name,value=value and format.quantity(value,unit,digits) or "—",reference=reference}
+    local rows={}
+    local function add(name,value,unit,digits,reference)
+        if value then rows[#rows+1]={label=name,value=format.quantity(value,unit,digits),reference=reference} end
     end
-    return {row(c.temperature,info.temperature,"°C",0,"188 °C"),
-        row(c.power,info.power,"W",1,"888.8 W"),row(c.frequency,info.frequency,"GHz",2,"8.88 GHz")}
+    add(c.temperature,info.temperature,"°C",0,"188 °C")
+    add(c.power,info.power,"W",1,"888.8 W")
+    add(c.frequency,info.frequency,"GHz",2,"8.88 GHz")
+    return rows
 end
 
-local function detailWidths(rows,scale)
+local function detailWidths(rows,scale,showLabels)
     local names,values=0,0
     for _,row in ipairs(rows) do
-        names=math.max(names,measure(row.label,scale*0.046,false).width)
+        if showLabels then names=math.max(names,measure(row.label,scale*0.046,false).width) end
         values=math.max(values,measure(row.reference,scale*0.059,true).width)
     end
     return names,values
@@ -206,18 +209,18 @@ end
 
 local function drawDetails(rows,x,y,width,height,scale,p,names,values)
     local rowH=math.min(height/#rows,scale*0.095)
-    local gap=math.min(width*0.08,scale*0.027)
+    local gap=names>0 and math.min(width*0.08,scale*0.027) or 0
     local labelW=(width-gap)*names/(names+values)
     local valueW=width-gap-labelW
     local nameFont,valueFont=scale*0.046,scale*0.059
     for _,row in ipairs(rows) do
-        nameFont=math.min(nameFont,font(row.label,nameFont,labelW,rowH,false))
+        if names>0 then nameFont=math.min(nameFont,font(row.label,nameFont,labelW,rowH,false)) end
         valueFont=math.min(valueFont,font(row.reference,valueFont,valueW,rowH,true))
     end
     local top=y+(height-rowH*#rows)/2
     for i,row in ipairs(rows) do
         local rowY=top+(i-1)*rowH
-        text(x,rowY,labelW,rowH,row.label,nameFont,p.sub)
+        if names>0 then text(x,rowY,labelW,rowH,row.label,nameFont,p.sub) end
         label(x+labelW+gap,rowY,valueW,rowH,row.value,valueFont,p.text,"end",true)
     end
 end
@@ -379,15 +382,17 @@ function M.render(mode, reading, values, now, c, format)
             end
         end
         if #readings>0 then
-            local names,amounts=detailWidths(readings,t)
+            local names,amounts=detailWidths(readings,t,not curveMode)
             local gap=t*0.045
             local available=wide and bw*0.45 or bw
-            local sideWidth=available*0.49
-            if sideWidth>=0.86*(names+amounts+t*0.027) then
+            local sideWidth=curveMode and math.max(amounts/0.98,t*0.25) or available*0.49
+            local sideFits=(curveMode and sideWidth+gap<=available*0.40) or
+                (not curveMode and sideWidth>=0.86*(names+amounts+t*0.027))
+            if sideFits then
                 pw=available-sideWidth-gap
                 drawDetails(readings,px+pw+gap,py,sideWidth,ph,t,p,names,amounts)
             else
-                ph=math.min(ph,bh*(wide and 0.43 or 0.25))
+                ph=math.min(ph,bh*(wide and 0.43 or (curveMode and 0.35 or 0.25)))
                 local rowsY=py+ph
                 local rowsH=math.min(bh*(wide and 0.46 or 0.30),#readings*t*0.095)
                 drawDetails(readings,px,rowsY,available,rowsH,t,p,names,amounts)
@@ -450,7 +455,7 @@ function M.render(mode, reading, values, now, c, format)
         (c.download.." "..format.rate(reading.download)..", "..c.upload.." "..format.rate(reading.upload)) or
         format.percent(reading.percent)) or (c[reading.status] or c.unavailable))
     for _,item in ipairs(readings) do
-        if item.value~="—" then announced=announced..", "..item.label.." "..item.value end
+        announced=announced..", "..item.label.." "..item.value
     end
     interaction.region({key="monitor.body",shape={type="rect",x=0,y=0,width=w,height=h},
         events={contextMenu={id="monitor.menu",scope="component"}},
