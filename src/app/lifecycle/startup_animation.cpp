@@ -1,5 +1,10 @@
 #include "ui/render/app_font.h"
 #include "startup_animation.h"
+#include "explorer_recovery_overlay.h"
+#include "common/types.h"
+#include "common/utils.h"
+#include "dock/dock_settings.h"
+#include "platform/explorer_shell_launch.h"
 #include "platform/shell_overlay_window.h"
 #include "diagnostics/diagnostic_log.h"
 #include "resources/resource.h"
@@ -15,13 +20,28 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <iterator>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace snowdesktop
 {
+struct ExplorerRecoveryPresentation
+{
+    enum class Phase { Waiting, Restarting, Starting, RestartFailed, StartFailed };
+
+    HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::atomic<Phase> phase{Phase::Waiting};
+    std::atomic<ULONGLONG> retryAfter{0};
+    HWND exitTarget = nullptr;
+    ExplorerRecoveryText text;
+
+    ~ExplorerRecoveryPresentation() { if (stop) CloseHandle(stop); }
+};
+
 namespace
 {
 using Microsoft::WRL::ComPtr;
@@ -41,7 +61,7 @@ struct WindowOwner
     ~WindowOwner() { if (value && IsWindow(value)) DestroyWindow(value); }
 };
 
-LRESULT DrawCancelButton(const NMCUSTOMDRAW& draw) noexcept
+LRESULT DrawOverlayButton(const NMCUSTOMDRAW& draw) noexcept
 {
     // Customize the native control's paint only: Windows still supplies its
     // hover/pressed state, capture, click notification, and accessibility.
@@ -105,7 +125,7 @@ LRESULT CALLBACK ActionWindowProc(HWND window, UINT message, WPARAM wp, LPARAM l
         const auto* draw = reinterpret_cast<const NMCUSTOMDRAW*>(lp);
         if (draw->hdr.code == NM_CUSTOMDRAW &&
             draw->hdr.hwndFrom == GetDlgItem(window, kCancelButtonId))
-            return DrawCancelButton(*draw);
+            return DrawOverlayButton(*draw);
     }
     if (message == WM_COMMAND && LOWORD(wp) == kCancelButtonId &&
         HIWORD(wp) == BN_CLICKED &&
@@ -542,6 +562,263 @@ void RunAnimation(HINSTANCE instance, HWND desktopHost, bool animate,
     ShowWindow(window.value, SW_HIDE);
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"Startup animation retired");
 }
+
+using RecoveryPresentation = ExplorerRecoveryPresentation;
+using RecoveryPhase = RecoveryPresentation::Phase;
+constexpr wchar_t kRecoveryPanelClass[] = L"SnowDesktopExplorerRecovery";
+constexpr int kStartExplorerButtonId = 1;
+constexpr int kExitApplicationButtonId = 2;
+
+bool IsShellOperationPending(RecoveryPhase phase)
+{
+    return phase == RecoveryPhase::Restarting || phase == RecoveryPhase::Starting;
+}
+
+bool MayStartExplorer(const RecoveryPresentation& presentation)
+{
+    return !IsShellOperationPending(presentation.phase.load()) &&
+        GetTickCount64() >= presentation.retryAfter.load() &&
+        !ExplorerTaskbarWindow() && !GetShellWindow();
+}
+
+void RunRecoveryShellOperation(std::shared_ptr<RecoveryPresentation> presentation, DWORD restartProcessId)
+{
+    const auto failure = restartProcessId ? RecoveryPhase::RestartFailed : RecoveryPhase::StartFailed;
+    try
+    {
+        std::thread([presentation, restartProcessId, failure] {
+            const bool succeeded = restartProcessId ?
+                RestartWindowsExplorer(restartProcessId) : LaunchWindowsExplorerIfMissing();
+            if (succeeded) presentation->retryAfter = GetTickCount64() + 2500;
+            presentation->phase = succeeded ? RecoveryPhase::Waiting : failure;
+        }).detach();
+    }
+    catch (...) { presentation->phase = failure; }
+}
+
+struct RecoveryPanel
+{
+    std::shared_ptr<RecoveryPresentation> presentation;
+    HWND status = nullptr;
+    HWND start = nullptr;
+    HBRUSH background = nullptr;
+    HFONT font = nullptr;
+    WindowOwner window;
+
+    ~RecoveryPanel()
+    {
+        if (window.value) DestroyWindow(window.value);
+        window.value = nullptr;
+        if (font) DeleteObject(font);
+        if (background) DeleteObject(background);
+    }
+};
+
+LRESULT CALLBACK RecoveryPanelProc(HWND window, UINT message, WPARAM wp, LPARAM lp)
+{
+    if (message == WM_NCCREATE)
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(
+            reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
+    auto* panel = reinterpret_cast<RecoveryPanel*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (!panel) return DefWindowProcW(window, message, wp, lp);
+
+    auto& presentation = panel->presentation;
+    switch (message)
+    {
+    case WM_ERASEBKGND:
+    {
+        RECT bounds{};
+        GetClientRect(window, &bounds);
+        FillRect(reinterpret_cast<HDC>(wp), &bounds,
+            panel->background ? panel->background : GetSysColorBrush(COLOR_WINDOW));
+        return 1;
+    }
+    case WM_CTLCOLORSTATIC:
+        SetTextColor(reinterpret_cast<HDC>(wp),
+            panel->background ? RGB(240, 240, 240) : GetSysColor(COLOR_WINDOWTEXT));
+        SetBkMode(reinterpret_cast<HDC>(wp), TRANSPARENT);
+        return reinterpret_cast<LRESULT>(
+            panel->background ? panel->background : GetSysColorBrush(COLOR_WINDOW));
+    case WM_NOTIFY:
+        if (lp && reinterpret_cast<NMHDR*>(lp)->code == NM_CUSTOMDRAW)
+            return DrawOverlayButton(*reinterpret_cast<NMCUSTOMDRAW*>(lp));
+        break;
+    case WM_CLOSE:
+        if (WaitForSingleObject(presentation->stop, 0) == WAIT_TIMEOUT)
+            PostMessageW(presentation->exitTarget, WM_CLOSE, 0, 0);
+        return 0;
+    case WM_COMMAND:
+        if (HIWORD(wp) != BN_CLICKED || !lp ||
+            reinterpret_cast<HWND>(lp) != GetDlgItem(window, LOWORD(wp)) ||
+            WaitForSingleObject(presentation->stop, 0) != WAIT_TIMEOUT)
+            break;
+        if (LOWORD(wp) == kExitApplicationButtonId)
+            PostMessageW(presentation->exitTarget, WM_CLOSE, 0, 0);
+        else if (LOWORD(wp) == kStartExplorerButtonId && MayStartExplorer(*presentation))
+        {
+            presentation->phase = RecoveryPhase::Starting;
+            RunRecoveryShellOperation(presentation, 0);
+        }
+        return 0;
+    }
+    return DefWindowProcW(window, message, wp, lp);
+}
+
+std::unique_ptr<RecoveryPanel> CreateRecoveryPanel(HINSTANCE instance, HWND owner,
+    const Monitor& monitor, bool highContrast, const std::shared_ptr<RecoveryPresentation>& presentation)
+{
+    auto panel = std::make_unique<RecoveryPanel>();
+    panel->presentation = presentation;
+    if (!highContrast) panel->background = CreateSolidBrush(RGB(32, 32, 32));
+    const auto px = [scale = monitor.scale](int dip) {
+        return static_cast<int>(std::lround(dip * scale));
+    };
+    const auto& bounds = monitor.bounds;
+    const int width = std::min(px(352), static_cast<int>(bounds.right - bounds.left));
+    const int height = px(140);
+    const int left = static_cast<int>(bounds.left + (bounds.right - bounds.left - width) / 2);
+    const int top = std::max(static_cast<int>(bounds.top),
+        std::min(static_cast<int>((bounds.top + bounds.bottom) / 2) + px(110),
+            static_cast<int>(bounds.bottom) - height));
+    panel->window.value = CreateShellOverlayWindowEx(WS_EX_TOOLWINDOW, kRecoveryPanelClass,
+        presentation->text.title.c_str(), WS_POPUP, left, top, width, height,
+        owner, nullptr, instance, panel.get());
+    if (!panel->window.value) return nullptr;
+    if (!highContrast)
+    {
+        const int radius = px(18);
+        HRGN rounded = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);
+        if (rounded && !SetWindowRgn(panel->window.value, rounded, FALSE)) DeleteObject(rounded);
+    }
+
+    panel->font = CreateFontW(-px(14), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+    const auto createControl = [&](const wchar_t* cls, const wchar_t* text, DWORD style, int id,
+                                   int leftInset, int y, int controlHeight) {
+        HWND control = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style,
+            px(leftInset), px(y), width - px(2 * leftInset), px(controlHeight),
+            panel->window.value, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance, nullptr);
+        if (control && panel->font) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(panel->font), FALSE);
+        return control;
+    };
+    panel->status = createControl(L"STATIC", L"", SS_CENTER | SS_NOPREFIX, 0, 12, 10, 32);
+    panel->start = createControl(L"BUTTON", presentation->text.startAction.c_str(),
+        WS_TABSTOP | BS_PUSHBUTTON, kStartExplorerButtonId, 22, 47, 36);
+    const HWND exit = createControl(L"BUTTON", presentation->text.exitAction.c_str(),
+        WS_TABSTOP | BS_PUSHBUTTON, kExitApplicationButtonId, 22, 90, 36);
+    if (!panel->status || !panel->start || !exit) return nullptr;
+    return panel;
+}
+
+bool RunRecoveryOverlay(HINSTANCE instance, const std::shared_ptr<RecoveryPresentation>& presentation)
+{
+    HIGHCONTRASTW contrast{sizeof(contrast)};
+    const bool highContrast =
+        SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+        (contrast.dwFlags & HCF_HIGHCONTRASTON);
+    const RECT desktop{GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN),
+        GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN),
+        GetSystemMetrics(SM_YVIRTUALSCREEN) + GetSystemMetrics(SM_CYVIRTUALSCREEN)};
+    WNDCLASSEXW cls{sizeof(cls)};
+    cls.hInstance = instance;
+    cls.lpfnWndProc = WindowProc;
+    cls.lpszClassName = kWindowClass;
+    if (!RegisterClassExW(&cls) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
+    cls.lpfnWndProc = RecoveryPanelProc;
+    cls.lpszClassName = kRecoveryPanelClass;
+    cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    if (!RegisterClassExW(&cls) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
+
+    std::vector<Monitor> monitors;
+    EnumDisplayMonitors(nullptr, nullptr, CollectMonitor, reinterpret_cast<LPARAM>(&monitors));
+    if (monitors.empty()) monitors.push_back({desktop, 1.0f});
+    WindowOwner veil{CreateShellOverlayWindowEx(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
+        WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP, kWindowClass,
+        presentation->text.title.c_str(), WS_POPUP, desktop.left, desktop.top,
+        desktop.right - desktop.left, desktop.bottom - desktop.top, nullptr, nullptr, instance, nullptr)};
+    std::unique_ptr<Scene> scene;
+    if (veil.value)
+    {
+        try
+        {
+            std::vector<Layout> layouts;
+            for (const auto& monitor : monitors)
+                layouts.push_back({static_cast<float>((monitor.bounds.left + monitor.bounds.right) / 2 - desktop.left) -
+                    160 * monitor.scale, static_cast<float>((monitor.bounds.top + monitor.bounds.bottom) / 2 - desktop.top) -
+                    170 * monitor.scale, monitor.scale});
+            scene = std::make_unique<Scene>();
+            scene->Initialize(veil.value, instance, desktop, layouts, presentation->text.title,
+                !highContrast, 1.0, highContrast);
+        }
+        catch (...) { scene.reset(); }
+    }
+    std::vector<std::unique_ptr<RecoveryPanel>> panels;
+    for (const auto& monitor : monitors)
+        if (auto panel = CreateRecoveryPanel(instance, scene ? veil.value : nullptr, monitor, highContrast, presentation))
+            panels.push_back(std::move(panel));
+    if (panels.empty()) return false;
+
+    HWND lastDesktop = nullptr;
+    bool shown = false;
+    auto lastPhase = RecoveryPhase::Waiting;
+    while (WaitForSingleObject(presentation->stop, 0) == WAIT_TIMEOUT)
+    {
+        const auto phase = presentation->phase.load();
+        const auto& labels = presentation->text;
+        const auto& status = phase == RecoveryPhase::Restarting ? labels.restarting :
+            phase == RecoveryPhase::Starting ? labels.starting :
+            phase == RecoveryPhase::StartFailed ? labels.startFailed :
+            phase == RecoveryPhase::RestartFailed ? labels.restartFailed : labels.waiting;
+        const HWND host = ExplorerTaskbarWindow() || GetShellWindow() ? FindDesktopWindows().host : nullptr;
+        const HWND desktopRoot = host ? GetAncestor(host, GA_ROOT) : nullptr;
+        if (!shown || lastDesktop != desktopRoot)
+        {
+            HWND insertAfter = desktopRoot ? GetWindow(desktopRoot, GW_HWNDPREV) : HWND_BOTTOM;
+            while (desktopRoot && insertAfter && (insertAfter == veil.value ||
+                std::any_of(panels.begin(), panels.end(), [insertAfter](const auto& panel) {
+                    return insertAfter == panel->window.value;
+                })))
+                insertAfter = GetWindow(insertAfter, GW_HWNDPREV);
+            const auto show = [&](HWND window) {
+                SetWindowPos(window, insertAfter ? insertAfter : HWND_TOP, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            };
+            if (scene) show(veil.value);
+            for (const auto& panel : panels) show(panel->window.value);
+            lastDesktop = desktopRoot;
+        }
+        const bool canStart = MayStartExplorer(*presentation);
+        for (const auto& panel : panels)
+        {
+            if (!shown || phase != lastPhase) SetWindowTextW(panel->status, status.c_str());
+            if ((IsWindowEnabled(panel->start) != FALSE) != canStart)
+                EnableWindow(panel->start, canStart);
+        }
+        shown = true;
+        lastPhase = phase;
+
+        HANDLE stop = presentation->stop;
+        const DWORD ready = MsgWaitForMultipleObjectsEx(1, &stop, 250, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (ready == WAIT_OBJECT_0 || ready == WAIT_FAILED) return false;
+        MSG message{};
+        unsigned processed = 0;
+        while (processed++ < 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+        {
+            if (message.message == WM_QUIT) return true;
+            bool dialogMessage = false;
+            for (const auto& panel : panels)
+                if (GetActiveWindow() == panel->window.value && IsDialogMessageW(panel->window.value, &message))
+                {
+                    dialogMessage = true;
+                    break;
+                }
+            if (dialogMessage) continue;
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    return false;
+}
 }
 
 StartupAnimation::~StartupAnimation()
@@ -596,5 +873,53 @@ void StartupAnimation::Finish() noexcept
 {
     (void)BeginDesktopHandoff();
     if (finishEvent_) SetEvent(finishEvent_);
+}
+
+ExplorerRecoveryOverlay::~ExplorerRecoveryOverlay() { Finish(); }
+
+bool ExplorerRecoveryOverlay::Start(HINSTANCE instance, HWND exitTarget, ExplorerRecoveryText text, DWORD restartProcessId)
+{
+    if (presentation_) return true;
+    try
+    {
+        auto presentation = std::make_shared<RecoveryPresentation>();
+        if (!presentation->stop) return false;
+        presentation->exitTarget = exitTarget;
+        presentation->text = std::move(text);
+        if (restartProcessId) presentation->phase = RecoveryPhase::Restarting;
+        std::thread([instance, presentation] {
+            const HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            try
+            {
+                // A display change retires the wash and rebuilds its bounds.
+                while (WaitForSingleObject(presentation->stop, 0) == WAIT_TIMEOUT &&
+                    RunRecoveryOverlay(instance, presentation)) {}
+                if (WaitForSingleObject(presentation->stop, 0) == WAIT_TIMEOUT)
+                    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"Explorer recovery overlay retired before handoff",
+                        DiagnosticLogLevel::Warning);
+            }
+            catch (...)
+            {
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"Explorer recovery overlay unavailable",
+                    DiagnosticLogLevel::Warning);
+            }
+            if (SUCCEEDED(apartment)) CoUninitialize();
+        }).detach();
+        presentation_ = std::move(presentation);
+        if (restartProcessId) RunRecoveryShellOperation(presentation_, restartProcessId);
+        return true;
+    }
+    catch (...) { return false; }
+}
+
+void ExplorerRecoveryOverlay::Finish() noexcept
+{
+    if (presentation_) SetEvent(presentation_->stop);
+    presentation_.reset();
+}
+
+bool ExplorerRecoveryOverlay::ShellOperationPending() const noexcept
+{
+    return presentation_ && IsShellOperationPending(presentation_->phase.load());
 }
 }

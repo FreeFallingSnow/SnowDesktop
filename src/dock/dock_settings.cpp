@@ -8,6 +8,7 @@
 #include "dock_fullscreen_policy.h"
 #include "dock_tray_rules.h"
 #include "platform/runtime_module_policy.h"
+#include "platform/explorer_shell_launch.h"
 #include "settings/animation_settings.h"
 #include <cmath>
 #include "theme/personalization.h"
@@ -1349,13 +1350,15 @@ bool RequestWindowsSystemLightThemeEnabled(bool enabled)
     return GetWindowsShellSettingsController().RequestSystemTheme(enabled);
 }
 
-bool RestartWindowsExplorer()
+bool RestartWindowsExplorer(DWORD expectedExplorerProcessId)
 {
-    HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    HWND taskbar = snowdesktop::ExplorerTaskbarWindow();
     DWORD explorerProcessId = 0;
     if (!taskbar || !GetWindowThreadProcessId(taskbar, &explorerProcessId) ||
         explorerProcessId == 0)
-        return false;
+        return snowdesktop::LaunchWindowsExplorerIfMissing();
+    if (explorerProcessId != expectedExplorerProcessId)
+        return true;
 
     HANDLE explorerProcess = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE,
         FALSE, explorerProcessId);
@@ -1386,24 +1389,7 @@ bool RestartWindowsExplorer()
     if (waitResult != WAIT_OBJECT_0)
         return false;
 
-    wchar_t explorerPath[MAX_PATH]{};
-    const UINT windowsPathLength = GetWindowsDirectoryW(
-        explorerPath, static_cast<UINT>(std::size(explorerPath)));
-    if (!windowsPathLength || windowsPathLength >= std::size(explorerPath))
-        return false;
-    if (explorerPath[windowsPathLength - 1] != L'\\')
-        wcscat_s(explorerPath, L"\\");
-    wcscat_s(explorerPath, L"explorer.exe");
-
-    STARTUPINFOW startupInfo{};
-    startupInfo.cb = sizeof(startupInfo);
-    PROCESS_INFORMATION processInfo{};
-    if (!CreateProcessW(explorerPath, nullptr, nullptr, nullptr, FALSE, 0,
-        nullptr, nullptr, &startupInfo, &processInfo))
-        return false;
-    CloseHandle(processInfo.hThread);
-    CloseHandle(processInfo.hProcess);
-    return true;
+    return snowdesktop::LaunchWindowsExplorerIfMissing();
 }
 
 SystemTaskbarBackdropRuntimeState GetSystemTaskbarBackdropRuntimeState()

@@ -101,6 +101,7 @@ namespace snowdesktop::quick_navigation { struct State; }
 namespace snowdesktop::dock_process_discovery { struct Snapshot; }
 namespace snowdesktop::usage_guide { enum class Topic; }
 namespace snowdesktop { struct QuickNavigationEverythingSearchResult; }
+namespace snowdesktop { class ExplorerRecoveryOverlay; }
 namespace snowdesktop::page_management { struct RemovalPlan; }
 namespace snowdesktop::page_mapping { struct State; struct Services; }
 namespace snowdesktop::app_control { struct Runtime; }
@@ -512,6 +513,12 @@ private:
     void RecoverDesktopHostAfterExplorerRestart();
     /** @brief 监听桌面宿主窗口状态，检测 Explorer 重启事件。 */
     void WatchDesktopHost();
+    bool RestartExplorerWithRecovery();
+    bool BeginExplorerRecovery(DWORD restartProcessId);
+    void ObserveExplorerRecovery();
+    void TryFinishExplorerRecovery();
+    bool ExplorerRecoveryActive() const noexcept;
+    void SyncStatusBarWhenDesktopReady();
     /** @brief 捕获当前活动显示器拓扑的稳定签名。 */
     std::wstring CaptureDisplayTopologySignature() const;
     /** @brief 防抖调度一次显示器拓扑复查。 */
@@ -4328,6 +4335,8 @@ private:
     bool explorerDesktopRecreatePending_ = false;
     bool desktopHostRecoveryInProgress_ = false;
     DWORD desktopHostExplorerProcessId_ = 0;
+    DWORD observedExplorerProcessId_ = 0;
+    std::unique_ptr<snowdesktop::ExplorerRecoveryOverlay> explorerRecovery_;
     bool exitRequested_ = false;
     std::unique_ptr<snowdesktop::single_instance::PreparedRestart> preparedRestart_;
     bool startupInitializationComplete_ = false;

@@ -1066,7 +1066,7 @@ public:
             app_.generalSettings_.barPanelAppearanceOverride = general.barPanelAppearanceOverride;
             app_.ApplyQuickNavigationAppearance();
             app_.ApplyCollectionPopupAppearance();
-            if (statusBarChanged) app_.SyncStatusBar();
+            if (statusBarChanged) app_.SyncStatusBarWhenDesktopReady();
             app_.ApplyAnimationPreferences();
             if (app_.widgetEngine_)
                 app_.widgetEngine_->SetCalendarDisplayPreferences(app_.generalSettings_.calendarDisplay);
@@ -1079,7 +1079,7 @@ public:
             app_.ApplyQuickNavigationAppearance();
             app_.ApplyCollectionPopupAppearance();
             app_.ApplyPersistentDockHostAppearance();
-            app_.SyncStatusBar();
+            app_.SyncStatusBarWhenDesktopReady();
             if (app_.dockSettings_.systemTaskbarFollowPersonalization)
                 app_.RefreshSystemTaskbarAppearance(false);
             app_.InvalidateAllWidgetSlots();
@@ -1106,7 +1106,7 @@ public:
             app_.dockSettings_.suppressSystemTaskbar = committedTaskbarSuppression;
             app_.dockSettings_.suppressSystemTaskbarAllMonitors = committedTaskbarSuppressionAllMonitors;
             app_.ApplyPersistentDockHostAppearance();
-            app_.SyncStatusBar();
+            app_.SyncStatusBarWhenDesktopReady();
             NormalizeDockSettings(app_.dockSettings_);
             app_.ApplyAnimationPreferences();
             if (app_.widgetEngine_)
@@ -1215,7 +1215,7 @@ public:
             snowdesktop::EmergencyRestartHotkey().Apply(app_.generalSettings_.forceRestartHotkeyEnabled,
                 app_.generalSettings_.forceRestartHotkeyModifiers, app_.generalSettings_.forceRestartHotkeyVirtualKey);
             snowdesktop::SoftwareDesktopHotkey().Apply(app_.controlHwnd_, app_.generalSettings_);
-            app_.SyncStatusBar();
+            app_.SyncStatusBarWhenDesktopReady();
             snowdesktop::shell_extensions::SharedMenuService().Configure(app_.generalSettings_.shellExtensions);
             app_.ApplyDesktopPassthroughHotkey();
             return snowdesktop::SettingsActionResult::Success(domains);
@@ -1227,7 +1227,7 @@ public:
         {
             app_.dockSettings_ = snapshot.values.dock;
             app_.ApplyPersistentDockHostAppearance();
-            app_.SyncStatusBar();
+            app_.SyncStatusBarWhenDesktopReady();
             NormalizeDockSettings(app_.dockSettings_);
             app_.ApplyFloatingDockHotkey();
             return snowdesktop::SettingsActionResult::Success(domains);
@@ -1338,7 +1338,7 @@ public:
             app_.ApplyQuickNavigationAppearance();
             app_.ApplyCollectionPopupAppearance();
             app_.ApplyPersistentDockHostAppearance();
-            app_.SyncStatusBar();
+            app_.SyncStatusBarWhenDesktopReady();
             app_.RefreshSystemTaskbarAppearance(false);
             app_.InvalidateAllWidgetSlots();
         }
@@ -1347,7 +1347,7 @@ public:
         if (dockCommitted && !generalCommitted)
         {
             app_.ApplyPersistentDockHostAppearance();
-            app_.SyncStatusBar();
+            app_.SyncStatusBarWhenDesktopReady();
             app_.ApplyAnimationPreferences();
             if (app_.widgetEngine_)
                 app_.widgetEngine_->SetCalendarDisplayPreferences(app_.generalSettings_.calendarDisplay);
@@ -1375,7 +1375,7 @@ public:
         {
             app_.UpdateSteamPresence();
             app_.ApplyRuntimeModulePolicy();
-            app_.SyncStatusBar();
+            app_.SyncStatusBarWhenDesktopReady();
             snowdesktop::shell_extensions::SharedMenuService().Configure(app_.generalSettings_.shellExtensions);
             Locale::Instance().SetLanguage(app_.generalSettings_.language);
             app_.ApplyAnimationPreferences();
@@ -1627,7 +1627,7 @@ public:
             }
             break;
         case Action::RestartExplorer:
-            if (!RestartWindowsExplorer())
+            if (!app_.RestartExplorerWithRecovery())
             {
                 return snowdesktop::SettingsActionResult::Failure(
                     _LW("app.interact.restart_explorer_fail"));
@@ -2333,7 +2333,7 @@ void DesktopApp::LoadGeneralSettingsAndApply()
     ApplyRuntimeModulePolicy();
     snowdesktop::diagnostics::SetLogModules(settings.diagnosticLogModules);
     snowdesktop::app_fonts::Select(settings.font, std::filesystem::path(GetExecutableDirectoryPath()) / L"Assets", GetDataDirectoryPath());
-    SyncStatusBar();
+    SyncStatusBarWhenDesktopReady();
     snowdesktop::shell_extensions::SharedMenuService().Configure(generalSettings_.shellExtensions);
     if (widgetEngine_) widgetEngine_->SetCalendarDisplayPreferences(generalSettings_.calendarDisplay);
     ApplyAnimationPreferences();

@@ -127,7 +127,8 @@ bool DesktopApp::PersistentDockHost::ShouldKeepReservedFloatingLayer() const
 {
     const auto settings = owner->DockLayoutForMonitor(monitor);
     return settings.reserveScreenSpace && owner->generalSettings_.dockEnabled &&
-        !owner->desktopStartupPresentationPending_ && container && !container->IsMergedWithStatusBar() &&
+        !owner->desktopStartupPresentationPending_ && !owner->ExplorerRecoveryActive() &&
+        container && !container->IsMergedWithStatusBar() &&
         snowdesktop::floating_dock_rules::ShouldShowPersistentDockHost(
             active, false, settings.showOnlyWhenSummoned, owner->customDesktopVisible_,
             owner->desktopIconsHidden_, settings.keepWhenDesktopHidden, owner->desktopPassthroughActive_);
@@ -136,6 +137,8 @@ bool DesktopApp::PersistentDockHost::ShouldKeepReservedFloatingLayer() const
 bool DesktopApp::ShouldShowPersistentDockHost(
     const PersistentDockHost& host) const
 {
+    if (ExplorerRecoveryActive())
+        return false;
     if (host.container && host.container->IsMergedWithStatusBar())
         return statusBar_ && host.monitor && statusBar_->MergedDockArea(host.monitor) &&
             snowdesktop::floating_dock_rules::ShouldShowMergedStatusBarDockHost(
@@ -252,7 +255,7 @@ bool DesktopApp::EnterOccludedFloatingPresentation(
 bool DesktopApp::IsDockContainerInteractionVisible(
     const DockContainer* container) const
 {
-    if (desktopPassthroughActive_)
+    if (desktopPassthroughActive_ || ExplorerRecoveryActive())
         return false;
     const PersistentDockHost* host =
         FindPersistentDockHost(container);
@@ -593,7 +596,16 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
 {
     if (!host.hwnd || !IsWindow(host.hwnd))
         return;
-    if (host.updatingMergedPresentation || host.revealPending) return;
+    if (host.updatingMergedPresentation) return;
+    if (ExplorerRecoveryActive())
+    {
+        host.updatingMergedPresentation = true;
+        ResetMergedDockPresentation(host);
+        host.backdrop.HidePopupWindowPair(host.hwnd);
+        host.updatingMergedPresentation = false;
+        return;
+    }
+    if (host.revealPending) return;
     struct PromotionInputScope
     {
         DesktopApp& app; HWND window;

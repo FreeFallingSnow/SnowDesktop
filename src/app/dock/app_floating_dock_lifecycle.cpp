@@ -21,6 +21,7 @@
 
 bool DesktopApp::FullscreenBlocksDockReveal(DockRevealSource source, HMONITOR monitor) const
 {
+    if (ExplorerRecoveryActive()) return true;
     if (!monitor) return false;
     const auto fullscreen = RecheckFullscreenSource(monitor);
     auto policy = dockSettings_.fullscreenPolicy;
@@ -244,7 +245,7 @@ bool DesktopApp::PersistentDockHost::HasActiveAssociatedSurface() const
 bool DesktopApp::UpdatePassiveDragRevealHosts(
     POINT cursorScreen)
 {
-    if (desktopPassthroughActive_ || !generalSettings_.dockEnabled)
+    if (desktopPassthroughActive_ || ExplorerRecoveryActive() || !generalSettings_.dockEnabled)
     {
         return false;
     }
@@ -462,6 +463,7 @@ bool DesktopApp::DismissMergedDockBackground(PersistentDockHost& host, POINT des
 
 void DesktopApp::UpdateFloatingDockEdgeSwipe()
 {
+    if (ExplorerRecoveryActive()) return;
     namespace inputTrace = snowdesktop::dock_input_diagnostics;
     const auto observedPresses = snowdesktop::window_support::WindowSupport().PointerPresses();
     const bool externalTouchPress = (observedPresses & snowdesktop::window_support::PointerTouchPress) != 0;

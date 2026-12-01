@@ -690,7 +690,7 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
         // Bind the complete strip to the replacement HWND before the topology
         // signature is committed; an unchanged follow-up cannot repair it.
         LayoutItems();
-        SyncStatusBar();
+        SyncStatusBarWhenDesktopReady();
     }
     else if (hwnd_ && IsWindow(hwnd_))
     {

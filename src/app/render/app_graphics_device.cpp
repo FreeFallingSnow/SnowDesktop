@@ -670,7 +670,7 @@ void DesktopApp::ProcessGraphicsDeviceRecovery()
             ? L"Graphics recovery desktop HWND recreated"
             : L"Graphics recovery waiting for desktop host recreation");
     }
-    SyncStatusBar();
+    SyncStatusBarWhenDesktopReady();
     const auto repaint = [](HWND window) {
         if (window && IsWindow(window)) InvalidateRect(window, nullptr, FALSE);
     };

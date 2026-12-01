@@ -283,7 +283,7 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
         (void)RequestRestart();
         break;
     case kTrayRestartExplorerCommand:
-        if (!RestartWindowsExplorer())
+        if (!RestartExplorerWithRecovery())
             snowdesktop::operation_feedback::ShowMessageBox(controlHwnd_ ? controlHwnd_ : hwnd_,
                 _LW("app.interact.restart_explorer_fail"),
                 L"SnowDesktop", MB_OK | MB_ICONWARNING);

@@ -355,6 +355,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/widgets/widget_notification_presenter.cpp
     src/app/render/desktop_backdrop_compositor.cpp
     src/app/lifecycle/startup_animation.cpp
+    src/app/lifecycle/app_explorer_recovery.cpp
     src/app/features/wallpaper_engine_capture.cpp
     src/data/atomic_file.cpp
     src/data/folder_preview_sort.cpp

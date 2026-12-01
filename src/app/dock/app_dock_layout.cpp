@@ -183,7 +183,7 @@ void DesktopApp::ApplyDockWorkAreaReservation()
     dockAreas_.clear();
     dockReservedAreas_.clear();
     dockWorkAreaReservationApplied_ = false;
-    SyncStatusBar();
+    SyncStatusBarWhenDesktopReady();
     // Undoing a previous Dock reservation can expand a cached page past the
     // Shell AppBar edge. Reapply the registered strip before placing any
     // separate/island Dock, including the asynchronous merged-to-island turn.

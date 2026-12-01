@@ -549,7 +549,9 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         if (!currentExplorerProcessId ||
             currentExplorerProcessId != desktopHostExplorerProcessId_)
             explorerDesktopRecreatePending_ = true;
+        ObserveExplorerRecovery();
         RecoverDesktopHostAfterExplorerRestart();
+        TryFinishExplorerRecovery();
         return 0;
     }
     switch (msg)

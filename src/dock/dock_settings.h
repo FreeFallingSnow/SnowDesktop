@@ -65,7 +65,7 @@ bool IsSystemTaskbarAlignmentCentered();
 bool RequestSystemTaskbarAlignmentCentered(bool centered);
 bool IsWindowsSystemLightThemeEnabled();
 bool RequestWindowsSystemLightThemeEnabled(bool enabled);
-bool RestartWindowsExplorer();
+bool RestartWindowsExplorer(DWORD expectedExplorerProcessId);
 PersonalizationSettings MakeTransparentTaskbarAppearance();
 SystemTaskbarBackdropRuntimeState GetSystemTaskbarBackdropRuntimeState();
 SystemTaskbarBackdropRuntimeState GetSystemTaskbarSuppressionRuntimeState();

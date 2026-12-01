@@ -3,6 +3,7 @@
 #include "platform/force_restart_hotkey.h"
 #include "platform/window_support/window_support_runtime.h"
 #include "app/app.h"
+#include "explorer_recovery_overlay.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_preview.h"
 #include "dock/dock_window_transition.h"
@@ -1190,6 +1191,7 @@ void DesktopApp::WatchDesktopHost()
 {
     if (exitRequested_ || desktopStartupPresentationPending_ || desktopHostRecoveryInProgress_)
         return;
+    ObserveExplorerRecovery();
 
     // Low-cost fallback for display-driver paths that do not broadcast the
     // usual display messages. This also catches a desktop child window that
@@ -1200,6 +1202,7 @@ void DesktopApp::WatchDesktopHost()
     {
         if (explorerIconVisibility_.RestorePending())
             RestoreExplorerIcons();
+        TryFinishExplorerRecovery();
         return;
     }
 
@@ -1210,6 +1213,7 @@ void DesktopApp::WatchDesktopHost()
     if (explorerDesktopRecreatePending_ || !hwnd_ || !IsWindow(hwnd_))
     {
         RecoverDesktopHostAfterExplorerRestart();
+        TryFinishExplorerRecovery();
         return;
     }
 
@@ -1235,6 +1239,7 @@ void DesktopApp::WatchDesktopHost()
         hostChanged || parentDetached || inputMissing || overlayHidden || explorerChanged)
     {
         RecoverDesktopHostAfterExplorerRestart();
+        TryFinishExplorerRecovery();
         return;
     }
 
@@ -1277,6 +1282,7 @@ void DesktopApp::WatchDesktopHost()
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input, message,
             restored ? DiagnosticLogLevel::Info : DiagnosticLogLevel::Warning);
     }
+    TryFinishExplorerRecovery();
 }
 
 /**
@@ -1320,6 +1326,7 @@ void DesktopApp::CompleteExitRequest()
     if (exitRequested_) return;
     SaveFolderPreviewView();
     exitRequested_ = true;
+    explorerRecovery_.reset();
     steamPresenceService_.reset();
     if (steamEntitlementService_) steamEntitlementService_->Stop();
     dataCleanupWorker_.Stop();
