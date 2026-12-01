@@ -378,7 +378,6 @@
   "app.settings.hotkey_not_set": "Non défini",
   "app.settings.hotkey_not_set_warning": "Aucun raccourci clavier n'est configuré",
   "app.settings.hotkey_available": "Le raccourci clavier est disponible",
-  "app.settings.hotkey_status_disabled": "Désactivé",
   "app.settings.hotkey_status_recording": "Enregistrement",
   "app.settings.hotkey_status_conflict": "Conflit",
   "app.settings.hotkey_status_in_use": "En cours d'utilisation",
@@ -1309,7 +1308,6 @@
   "app.settings.widget.search": "Rechercher",
   "app.settings.widget.choose": "Choisir ou remplacer",
   "app.settings.widget.clear": "Effacer",
-  "app.settings.widgets_enabled": "Activé",
   "settings.about.version.unknown": "Version indisponible",
   "settings.backup.cancelling": "Annulation…",
   "settings.backup.cancelled": "L’opération a été annulée.",
@@ -3066,5 +3064,6 @@
   "resourcePanel.diskWrite": "Écriture",
   "resourcePanel.cpuPackagePower": "Puissance du boîtier CPU",
   "resourcePanel.gpuDraw": "Puissance du GPU",
-  "settings.bar.monitorOverrides.useDefaultTheme": "Utiliser le thème par défaut de cet écran"
+  "settings.bar.monitorOverrides.useDefaultTheme": "Utiliser le thème par défaut de cet écran",
+  "appearance.scene.noOverride": "Ne pas remplacer"
 }

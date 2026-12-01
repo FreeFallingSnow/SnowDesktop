@@ -378,7 +378,6 @@
   "app.settings.hotkey_not_set": "Não definido",
   "app.settings.hotkey_not_set_warning": "Nenhuma tecla de atalho está configurada",
   "app.settings.hotkey_available": "A tecla de atalho está disponível",
-  "app.settings.hotkey_status_disabled": "Desativado",
   "app.settings.hotkey_status_recording": "Gravação",
   "app.settings.hotkey_status_conflict": "Conflito",
   "app.settings.hotkey_status_in_use": "Em uso",
@@ -1309,7 +1308,6 @@
   "app.settings.widget.search": "Pesquisar",
   "app.settings.widget.choose": "Escolher ou substituir",
   "app.settings.widget.clear": "Limpar",
-  "app.settings.widgets_enabled": "Ativado",
   "settings.about.version.unknown": "Versão indisponível",
   "settings.backup.cancelling": "Cancelando…",
   "settings.backup.cancelled": "A operação foi cancelada.",
@@ -3066,5 +3064,6 @@
   "resourcePanel.diskWrite": "Gravação",
   "resourcePanel.cpuPackagePower": "Potência do pacote da CPU",
   "resourcePanel.gpuDraw": "Consumo da GPU",
-  "settings.bar.monitorOverrides.useDefaultTheme": "Usar o tema padrão desta tela"
+  "settings.bar.monitorOverrides.useDefaultTheme": "Usar o tema padrão desta tela",
+  "appearance.scene.noOverride": "Não substituir"
 }

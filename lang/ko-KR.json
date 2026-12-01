@@ -378,7 +378,6 @@
   "app.settings.hotkey_not_set": "설정되지 않음",
   "app.settings.hotkey_not_set_warning": "단축키가 구성되지 않았습니다.",
   "app.settings.hotkey_available": "단축키를 사용할 수 있습니다",
-  "app.settings.hotkey_status_disabled": "비활성화됨",
   "app.settings.hotkey_status_recording": "단축키 사용 가능 여부 확인 중",
   "app.settings.hotkey_status_conflict": "충돌",
   "app.settings.hotkey_status_in_use": "사용 중",
@@ -1309,7 +1308,6 @@
   "app.settings.widget.search": "검색",
   "app.settings.widget.choose": "선택 또는 바꾸기",
   "app.settings.widget.clear": "지우기",
-  "app.settings.widgets_enabled": "활성화됨",
   "settings.about.version.unknown": "버전을 확인할 수 없음",
   "settings.backup.cancelling": "취소하는 중…",
   "settings.backup.cancelled": "작업이 취소되었습니다.",
@@ -3066,5 +3064,6 @@
   "resourcePanel.diskWrite": "쓰기",
   "resourcePanel.cpuPackagePower": "CPU 패키지 전력",
   "resourcePanel.gpuDraw": "GPU 소비 전력",
-  "settings.bar.monitorOverrides.useDefaultTheme": "이 화면의 기본 테마 사용"
+  "settings.bar.monitorOverrides.useDefaultTheme": "이 화면의 기본 테마 사용",
+  "appearance.scene.noOverride": "재정의하지 않음"
 }

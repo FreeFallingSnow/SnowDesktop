@@ -378,7 +378,6 @@
   "app.settings.hotkey_not_set": "未設定",
   "app.settings.hotkey_not_set_warning": "ホットキーが設定されていません",
   "app.settings.hotkey_available": "ホットキーが利用可能です",
-  "app.settings.hotkey_status_disabled": "無効",
   "app.settings.hotkey_status_recording": "入力待ち",
   "app.settings.hotkey_status_conflict": "競合",
   "app.settings.hotkey_status_in_use": "使用中",
@@ -1309,7 +1308,6 @@
   "app.settings.widget.search": "検索",
   "app.settings.widget.choose": "選択または置換",
   "app.settings.widget.clear": "クリア",
-  "app.settings.widgets_enabled": "有効",
   "settings.about.version.unknown": "バージョンを取得できません",
   "settings.backup.cancelling": "キャンセルしています…",
   "settings.backup.cancelled": "操作はキャンセルされました。",
@@ -3066,5 +3064,6 @@
   "resourcePanel.diskWrite": "書込",
   "resourcePanel.cpuPackagePower": "CPU パッケージ電力",
   "resourcePanel.gpuDraw": "GPU 消費電力",
-  "settings.bar.monitorOverrides.useDefaultTheme": "この画面の既定のテーマを使用"
+  "settings.bar.monitorOverrides.useDefaultTheme": "この画面の既定のテーマを使用",
+  "appearance.scene.noOverride": "上書きしない"
 }

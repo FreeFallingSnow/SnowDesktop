@@ -378,7 +378,6 @@
     "app.settings.hotkey_not_set": "Not set",
     "app.settings.hotkey_not_set_warning": "No hotkey is configured",
     "app.settings.hotkey_available": "Hotkey is available",
-    "app.settings.hotkey_status_disabled": "Disabled",
     "app.settings.hotkey_status_recording": "Recording",
     "app.settings.hotkey_status_conflict": "Conflict",
     "app.settings.hotkey_status_in_use": "In use",
@@ -1309,7 +1308,6 @@
     "app.settings.widget.search": "Search",
     "app.settings.widget.choose": "Choose or replace",
     "app.settings.widget.clear": "Clear",
-    "app.settings.widgets_enabled": "Enabled",
     "settings.about.version.unknown": "Version unavailable",
     "settings.backup.cancelling": "Canceling…",
     "settings.backup.cancelled": "The operation was canceled.",
@@ -3066,5 +3064,6 @@
   "resourcePanel.diskWrite": "Write",
   "resourcePanel.cpuPackagePower": "CPU package power",
   "resourcePanel.gpuDraw": "GPU power draw",
-  "settings.bar.monitorOverrides.useDefaultTheme": "Use the default theme for this screen"
+  "settings.bar.monitorOverrides.useDefaultTheme": "Use the default theme for this screen",
+  "appearance.scene.noOverride": "No override"
 }

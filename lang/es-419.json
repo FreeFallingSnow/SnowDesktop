@@ -378,7 +378,6 @@
   "app.settings.hotkey_not_set": "No establecido",
   "app.settings.hotkey_not_set_warning": "No hay ninguna tecla de acceso rápido configurada",
   "app.settings.hotkey_available": "La tecla de acceso rápido está disponible",
-  "app.settings.hotkey_status_disabled": "Deshabilitado",
   "app.settings.hotkey_status_recording": "Grabación",
   "app.settings.hotkey_status_conflict": "Conflicto",
   "app.settings.hotkey_status_in_use": "En uso",
@@ -1309,7 +1308,6 @@
   "app.settings.widget.search": "Buscar",
   "app.settings.widget.choose": "Elegir o reemplazar",
   "app.settings.widget.clear": "Borrar",
-  "app.settings.widgets_enabled": "Activados",
   "settings.about.version.unknown": "Versión no disponible",
   "settings.backup.cancelling": "Cancelando…",
   "settings.backup.cancelled": "La operación se canceló.",
@@ -3066,5 +3064,6 @@
   "resourcePanel.diskWrite": "Escritura",
   "resourcePanel.cpuPackagePower": "Potencia del paquete de la CPU",
   "resourcePanel.gpuDraw": "Consumo de la GPU",
-  "settings.bar.monitorOverrides.useDefaultTheme": "Usar el tema predeterminado de esta pantalla"
+  "settings.bar.monitorOverrides.useDefaultTheme": "Usar el tema predeterminado de esta pantalla",
+  "appearance.scene.noOverride": "No sobrescribir"
 }

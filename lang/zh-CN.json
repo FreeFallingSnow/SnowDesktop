@@ -378,7 +378,6 @@
     "app.settings.hotkey_not_set": "未设置",
     "app.settings.hotkey_not_set_warning": "尚未设置快捷键",
     "app.settings.hotkey_available": "快捷键可用",
-    "app.settings.hotkey_status_disabled": "已关闭",
     "app.settings.hotkey_status_recording": "录制中",
     "app.settings.hotkey_status_conflict": "设置冲突",
     "app.settings.hotkey_status_in_use": "系统占用",
@@ -1309,7 +1308,6 @@
     "app.settings.widget.search": "搜索",
     "app.settings.widget.choose": "选择或替换",
     "app.settings.widget.clear": "清除",
-    "app.settings.widgets_enabled": "已启用",
     "settings.about.version.unknown": "无法获取版本",
     "settings.backup.cancelling": "正在取消…",
     "settings.backup.cancelled": "操作已取消。",
@@ -3066,5 +3064,6 @@
   "resourcePanel.diskWrite": "写",
   "resourcePanel.cpuPackagePower": "CPU 封装功耗",
   "resourcePanel.gpuDraw": "GPU 功耗",
-  "settings.bar.monitorOverrides.useDefaultTheme": "使用本屏默认主题"
+  "settings.bar.monitorOverrides.useDefaultTheme": "使用本屏默认主题",
+  "appearance.scene.noOverride": "不覆盖"
 }
