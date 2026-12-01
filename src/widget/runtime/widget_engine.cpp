@@ -1154,6 +1154,9 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
             lua_getfield(state, -1, "render");
             barPresentation.statusContent = lua_isfunction(state, -1);
             lua_pop(state, 1);
+            lua_getfield(state, -1, "panel");
+            barPresentation.statusPanel = lua_isfunction(state, -1);
+            lua_pop(state, 1);
             lua_getfield(state, -1, "mode");
             if (lua_type(state, -1) == LUA_TSTRING)
                 barPresentation.statusShortcut = std::string_view(lua_tostring(state, -1)) == "shortcut";

@@ -248,6 +248,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "widget.panel",
     "widget.popover",
     "widget.bar",
+    "widget.statusBar.optionalPanel",
     "widget.menuItemVisibility",
     "view.actionControls",
     "view.accessibility.metadata",
@@ -1186,10 +1187,8 @@ int LuaDefineWidget(lua_State* state)
         if (!lua_istable(state, -1))
             return luaL_error(state, "widget.define: 'statusBar' must be a table");
         const int statusBar = lua_absindex(state, -1);
-        lua_getfield(state, statusBar, "panel");
-        if (!lua_isfunction(state, -1))
-            return luaL_error(state, "widget.define: 'statusBar.panel' must be a function");
-        lua_pop(state, 1);
+        if (!FieldIsNilOrFunction(state, statusBar, "panel"))
+            return luaL_error(state, "widget.define: 'statusBar.panel' must be a function when present");
         if (!FieldIsNilOrFunction(state, statusBar, "render") ||
             !FieldIsNilOrFunction(state, statusBar, "size"))
             return luaL_error(state, "widget.define: 'statusBar.render' and 'statusBar.size' must be functions");

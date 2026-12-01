@@ -204,7 +204,8 @@ bool DesktopApp::IsPointOccludedByLuaWidgetPanel(POINT point) const
 RECT DesktopApp::GetLuaWidgetPanelReservedRect() const
 {
     const RECT layout = GetLuaWidgetPanelLayoutRect();
-    return luaWidgetPanelResize_ ? luaWidgetPanelResize_->ReservedPanel(layout) : layout;
+    return GetLuaWidgetPanelSlideViewport(
+        luaWidgetPanelResize_ ? luaWidgetPanelResize_->ReservedPanel(layout) : layout);
 }
 
 POINT DesktopApp::GetLuaWidgetPanelAnimationAnchor(const RECT& panel) const
@@ -215,6 +216,20 @@ POINT DesktopApp::GetLuaWidgetPanelAnimationAnchor(const RECT& panel) const
         std::clamp(luaWidgetPanelAnchorPoint_.y, panel.top, panel.bottom) };
 }
 
+RECT DesktopApp::GetLuaWidgetPanelSlideViewport(RECT panel) const
+{
+    if (!luaWidgetPanelRequest_.barPopupEdge || IsRectEmpty(&panel)) return panel;
+    const auto& anchor = luaWidgetPanelRequest_.anchorRect;
+    switch (*luaWidgetPanelRequest_.barPopupEdge)
+    {
+    case DockPosition::Bottom: panel.bottom = std::max(panel.bottom, anchor.top); break;
+    case DockPosition::Left: panel.left = std::min(panel.left, anchor.right); break;
+    case DockPosition::Right: panel.right = std::max(panel.right, anchor.left); break;
+    default: panel.top = std::min(panel.top, anchor.bottom); break;
+    }
+    return panel;
+}
+
 POINT DesktopApp::GetLuaWidgetPanelSlideOffset(const RECT& panel) const
 {
     if (!luaWidgetPanelRequest_.barPopupEdge || !luaWidgetPanelAnimation_.IsAnimating())
@@ -223,14 +238,16 @@ POINT DesktopApp::GetLuaWidgetPanelSlideOffset(const RECT& panel) const
     // ordinary panels. Use the same timeline as the native bar panel.
     const auto animation = luaWidgetPanelAnimation_.GetVisual();
     const float remaining = 1.0f - std::clamp(animation.scale, 0.0f, 1.0f);
-    const LONG x = std::lround(remaining * static_cast<float>(panel.right - panel.left));
-    const LONG y = std::lround(remaining * static_cast<float>(panel.bottom - panel.top));
+    const RECT viewport = GetLuaWidgetPanelSlideViewport(panel);
+    const auto travel = [remaining](LONG depth) {
+        return std::lround(remaining * static_cast<float>(depth));
+    };
     switch (*luaWidgetPanelRequest_.barPopupEdge)
     {
-    case DockPosition::Bottom: return {0, y};
-    case DockPosition::Left: return {-x, 0};
-    case DockPosition::Right: return {x, 0};
-    default: return {0, -y};
+    case DockPosition::Bottom: return {0, travel(viewport.bottom - panel.top)};
+    case DockPosition::Left: return {-travel(panel.right - viewport.left), 0};
+    case DockPosition::Right: return {travel(viewport.right - panel.left), 0};
+    default: return {0, -travel(panel.bottom - viewport.top)};
     }
 }
 
@@ -241,8 +258,9 @@ RECT DesktopApp::GetLuaWidgetPanelVisualRect() const
     if (!offset.x && !offset.y) return panel;
     RECT translated = panel;
     OffsetRect(&translated, offset.x, offset.y);
+    const RECT viewport = GetLuaWidgetPanelSlideViewport(panel);
     RECT visible{};
-    IntersectRect(&visible, &panel, &translated);
+    IntersectRect(&visible, &viewport, &translated);
     return visible;
 }
 
@@ -364,7 +382,8 @@ void DesktopApp::DrawLuaWidgetPanel(
         if (animatedSlide)
         {
             const POINT offset = GetLuaWidgetPanelSlideOffset(luaWidgetPanelRect_);
-            ctx->PushAxisAlignedClip(ToD2DRect(luaWidgetPanelRect_), D2D1_ANTIALIAS_MODE_ALIASED);
+            ctx->PushAxisAlignedClip(ToD2DRect(GetLuaWidgetPanelSlideViewport(luaWidgetPanelRect_)),
+                D2D1_ANTIALIAS_MODE_ALIASED);
             ctx->SetTransform(D2D1::Matrix3x2F::Translation(
                 static_cast<float>(offset.x), static_cast<float>(offset.y)) * previousTransform);
         }

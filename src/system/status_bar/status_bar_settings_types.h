@@ -112,6 +112,8 @@ struct StatusBarSettings
     bool menu = true, quickSearch = true, taskView = true;
     bool foregroundAppName = false;
     bool foregroundAppNameCentered = false;
+    std::string foregroundAppNameBefore;
+    std::string foregroundAppNameAfter;
     bool showDesktop = true;
     bool clockSystemPanel = false, controlCenterSystemPanel = false;
     bool clockShowSeconds = false;

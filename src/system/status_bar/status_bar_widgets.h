@@ -28,5 +28,11 @@ struct BarWidgetDropTarget
     std::wstring neighbor;
     bool afterNeighbor = false;
     std::string mixedNeighbor;
+    std::wstring stackTarget;
+    RECT stackFrame{}; // The visible slot in the same coordinates as marker.
+    HMONITOR statusMonitor = nullptr; // The status or fused bar owning this target.
+    LONG requestedExtent = 0;        // Measured insertion width before viewport clipping.
+    HMONITOR dockMonitor = nullptr;
+    std::wstring draggedId;
 };
 }

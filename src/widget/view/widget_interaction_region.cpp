@@ -781,6 +781,27 @@ const InteractionAction* WidgetInteractionRegions::ActionAt(
     return action == region->events.end() ? nullptr : &action->second;
 }
 
+const InteractionAction* WidgetInteractionRegions::FullFrameClickAction(
+    float width, float height, std::string* targetKey) const
+{
+    if (width <= 0.f || height <= 0.f) return nullptr;
+    const auto covers = [width, height](const auto& bounds) {
+        return bounds.x <= 0.f && bounds.y <= 0.f &&
+            bounds.x + bounds.width >= width && bounds.y + bounds.height >= height;
+    };
+    for (auto region = active_.rbegin(); region != active_.rend(); ++region)
+    {
+        if (!region->enabled || region->shape.type != InteractionShapeType::Rect ||
+            !region->hitFragments.empty() || region->hitTransform || !covers(region->shape) ||
+            (region->clip && !covers(*region->clip))) continue;
+        const auto action = region->events.find("click");
+        if (action == region->events.end()) continue;
+        if (targetKey) *targetKey = region->key;
+        return &action->second;
+    }
+    return nullptr;
+}
+
 const InteractionAction* WidgetInteractionRegions::FileDropActionAt(
     float x, float y, std::string* targetKey) const noexcept
 {

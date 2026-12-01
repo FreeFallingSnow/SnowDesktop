@@ -198,6 +198,15 @@ function M.display(values, count)
     return result
 end
 
+function M.dockValues(values, count, length, scale)
+    local requested = M.binCount(count)
+    -- Keep the full frequency range while leaving room for readable gaps.
+    local fitting = math.floor(length / (2 * scale * BIN_STEP)) * BIN_STEP
+    local visible = math.min(requested, math.max(MIN_BINS, fitting))
+    if visible < requested then values = M.normalize(values, 1, visible) end
+    return M.display(values, visible)
+end
+
 function M.negate(values)
     local source = type(values) == "table" and values or {}
     local result = {}

@@ -3,6 +3,7 @@
 #include "ui/render/d2d_drawing.h"
 #include "ui/render/icon_backdrop_clip.h"
 #include "status_bar_view.h"
+#include "dock/dock_widget_regions.h"
 #include "diagnostics/performance_trace.h"
 #include "status_bar_glyphs.h"
 #include "status_bar_battery.h"
@@ -378,7 +379,8 @@ std::pair<std::wstring, std::wstring> NetworkVisual(const StatusBarSnapshot& sna
 }
 }
 std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const StatusBarSnapshot& snapshot,
-    std::span<const std::string> previewMetricOrder, const StatusBarMonitorLayout* monitorLayout)
+    std::span<const std::string> previewMetricOrder, const StatusBarMonitorLayout* monitorLayout,
+    std::span<const std::string> previewLeftOrder)
 {
     const auto presentation = monitorLayout ? *monitorLayout : s.MonitorLayout(BarMonitorRole::First);
     std::vector<StatusBarItem> items;
@@ -393,6 +395,14 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
     if (s.menu) add("menu", L"", StatusBarAction::SystemMenu, kMenu, true);
     if (s.quickSearch) add("quickSearch", L"", StatusBarAction::QuickSearch, kSearch, true);
     if (s.taskView) add("taskView", L"", StatusBarAction::TaskView, kTaskView, true);
+    const auto leftOrder = previewLeftOrder.empty() ? std::span<const std::string>(s.leftOrder) : previewLeftOrder;
+    if (items.size() > 1 && !leftOrder.empty())
+    {
+        const auto buttonRank = [&](const auto& item) { return std::find(leftOrder.begin(), leftOrder.end(), item.key); };
+        std::stable_sort(items.begin(), items.end(), [&](const auto& left, const auto& right) {
+            return buttonRank(left) < buttonRank(right);
+        });
+    }
     if (s.foregroundAppName && !snapshot.foregroundAppName.empty())
         items.push_back({snapshot.foregroundAppName,
             StatusBarAction::MenuForegroundAppName, {}, {}, "foregroundAppName", {}, {}, !s.foregroundAppNameCentered});
@@ -564,6 +574,36 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
     return items;
 }
 
+void ApplyStatusBarAppNameOrder(std::vector<StatusBarItem>& items, std::string_view before, std::string_view after,
+    bool hideDuplicateQuickSearch)
+{
+    if (before.empty() && after.empty()) return;
+    const auto appName = std::find_if(items.begin(), items.end(), [](const auto& item) {
+        return item.left && item.action == StatusBarAction::MenuForegroundAppName;
+    });
+    if (appName == items.end()) return;
+    const auto findAnchor = [&](std::string_view key) {
+        if (key.empty()) return items.end();
+        return std::find_if(items.begin(), items.end(), [&](const auto& item) {
+            return item.key == key && IsStatusBarAppNameOrderAnchor(item) &&
+                (!hideDuplicateQuickSearch || item.action != StatusBarAction::QuickSearch);
+        });
+    };
+    auto target = findAnchor(before);
+    if (target == items.end())
+    {
+        const auto previous = findAnchor(after);
+        if (previous != items.end()) target = std::next(previous);
+        else
+        {
+            const auto button = std::find_if(items.rbegin(), items.rend(), IsStatusBarLeadingButton);
+            target = button == items.rend() ? items.begin() : button.base();
+        }
+    }
+    if (target < appName) std::rotate(target, appName, std::next(appName));
+    else if (target > appName) std::rotate(appName, std::next(appName), target);
+}
+
 void AppendStatusBarWidgetItems(std::vector<StatusBarItem>& items,
     std::vector<StatusBarWidgetItem> widgets, bool merged, std::span<const std::string> metricOrder)
 {
@@ -679,9 +719,16 @@ std::optional<BarWidgetDropTarget> ResolveStatusBarWidgetDropTarget(std::span<co
         const auto& bounds = IsRectEmpty(&item.contentBounds) ? item.bounds : item.contentBounds;
         const bool after = point.x >= bounds.left + (bounds.right - bounds.left) / 2;
         const LONG edge = std::clamp(after ? bounds.right : bounds.left, item.bounds.left, item.bounds.right);
-        setTarget(distance, {position, index + (after ? 1 : 0), {edge, 0, edge, 0},
+        BarWidgetDropTarget next{position, index + (after ? 1 : 0), {edge, 0, edge, 0},
             item.widget ? item.widget->id : std::wstring{}, after,
-            position == Position::StatusMixed ? item.key : std::string{}});
+            position == Position::StatusMixed ? item.key : std::string{}};
+        if (IsDockWidgetPosition(position) && item.widget && !item.widget->id.empty() &&
+            IsDockWidgetStackPoint(item.bounds, point, false))
+        {
+            next.stackTarget = item.widget->id;
+            next.stackFrame = item.bounds;
+        }
+        setTarget(distance, std::move(next));
     }
 
     for (const auto& lane : lanes)
@@ -699,6 +746,62 @@ std::optional<BarWidgetDropTarget> ResolveStatusBarWidgetDropTarget(std::span<co
         setTarget(distance, {lane.position, lane.count, {lane.boundary, 0, lane.boundary, 0}});
     }
     return target;
+}
+
+std::size_t InsertStatusBarWidgetDropPreview(std::vector<StatusBarItem>& items,
+    const BarWidgetDropTarget& target, std::wstring_view sourceId)
+{
+    using Position = WidgetBarPosition;
+    const auto position = target.position;
+    const auto inLane = [position](const StatusBarItem& item) {
+        return item.widget ? item.widget->position == position :
+            position == Position::StatusMixed && IsStatusBarMetric(item.action);
+    };
+    const auto neighbor = std::find_if(items.begin(), items.end(), [&](const auto& item) {
+        if (!inLane(item)) return false;
+        if (!target.mixedNeighbor.empty()) return item.key == target.mixedNeighbor;
+        return !target.neighbor.empty() && item.widget && item.widget->id == target.neighbor;
+    });
+    auto insertion = items.end();
+    if (neighbor != items.end())
+        insertion = neighbor + (target.afterNeighbor ? 1 : 0);
+    else
+    {
+        std::size_t rank = 0;
+        for (auto item = items.begin(); item != items.end(); ++item)
+        {
+            if (!inLane(*item)) continue;
+            if (rank++ == target.index) { insertion = item; break; }
+            insertion = item + 1;
+        }
+        if (rank == 0 && (position == Position::StatusLeading || position == Position::StatusMixed))
+            insertion = std::find_if(items.begin(), items.end(), [&](const auto& item) {
+                return (position == Position::StatusLeading && IsStatusBarMetricOrderItem(item)) ||
+                    (item.widget && item.widget->position == Position::DockLeading);
+            });
+    }
+
+    auto index = static_cast<std::size_t>(insertion - items.begin());
+    if (!sourceId.empty())
+    {
+        const auto source = std::find_if(items.begin(), items.end(), [&](const auto& item) {
+            return item.widget && item.widget->id == sourceId;
+        });
+        if (source != items.end())
+        {
+            if (static_cast<std::size_t>(source - items.begin()) < index) --index;
+            items.erase(source);
+        }
+    }
+    StatusBarItem gap{};
+    gap.key = "widget-drop-preview";
+    gap.action = StatusBarAction::None;
+    gap.left = !IsTrailingWidgetPosition(position);
+    gap.widget.emplace();
+    gap.widget->position = position;
+    gap.widget->length = static_cast<int>(target.requestedExtent);
+    items.insert(items.begin() + static_cast<std::ptrdiff_t>(index), std::move(gap));
+    return index;
 }
 
 HRESULT ApplyStatusBarReadoutDigitSpacing(IDWriteTextLayout* layout, std::wstring_view reading, float digitAdvance)
@@ -1044,7 +1147,12 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         { if (frameReusable) *frameReusable = false; return E_FAIL; }
         percentageWidth = percentageMetrics.widthIncludingTrailingWhitespace + 4.f * scale;
     }
+    const auto isWidgetIcon = [](const StatusBarItem& item) {
+        return item.widget && (item.widget->position == WidgetBarPosition::StatusLeading ||
+            item.widget->position == WidgetBarPosition::StatusTrailing);
+    };
     const auto extentOf = [&](const StatusBarItem& item) {
+        if (isWidgetIcon(item)) return 28.f * scale;
         if (item.widget) return item.widget->length > 0
             ? static_cast<float>(item.widget->length) : 28.f * scale;
         if (item.key == "controlCenter")
@@ -1215,7 +1323,7 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         auto& nameWidth = widths[*appNameIndex];
         const LONG minimum = std::min(nameWidth, minAppNameWidth);
         LONG available = leftLimit - leftWidth - edgePadding;
-        // Keep the shortcuts and name visible when the readouts need to overflow.
+        // Leave a readable minimum for the name when the leading row needs to scroll.
         if (available < minimum) available = leftLimit - shortcutWidth - edgePadding;
         nameWidth = available >= minimum ? std::min(nameWidth, available) : minimum;
     }
@@ -1232,7 +1340,7 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         if (!IsRectEmpty(&leftViewport))
         {
             item.contentBounds = {leftCursor, 0, leftCursor + widths[i], viewportHeight};
-            if (mergedDock && !item.widget)
+            if (mergedDock && (!item.widget || isWidgetIcon(item)))
                 item.contentBounds = StatusBarCompactTarget(item.contentBounds, scale, StatusBarMetricUsesTwoLines(item, h, scale));
             IntersectRect(&item.bounds, &item.contentBounds, &leftViewport);
         }
@@ -1281,6 +1389,8 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         {
             auto& item = items[i];
             item.contentBounds = {cursor, 0, cursor + widths[i], viewportHeight};
+            if (mergedDock && isWidgetIcon(item))
+                item.contentBounds = StatusBarCompactTarget(item.contentBounds, scale, false);
             IntersectRect(&item.bounds, &item.contentBounds, &viewport);
             cursor += widths[i];
         }

@@ -31,6 +31,8 @@ struct WidgetBarSurfaceContext
     snowdesktop::widget_runtime::WidgetInteractionRegions* regions = nullptr;
     int contentTheme = -1;
     const LuaWidgetBarPopupAnchor* popupAnchor = nullptr;
+    std::string_view popupOpenerKey{};
+    bool keyboardPopup = false;
 };
 
 class AsyncShellIconLoader

@@ -3,6 +3,7 @@ local audioAnalysis
 
 local DEFAULT_COLOR = 0xFFFFFF
 local CAPTURE_BINS = 128
+local hasDock = widget.hasFeature("widget.bar") and widget.hasFeature("draw.immediate")
 
 local settings = {
     presets = {
@@ -37,6 +38,8 @@ local settings = {
             label = l10n.tr("workshop.audio_spectrum.bar_color"),
             description = l10n.tr(
                 "workshop.audio_spectrum.bar_color_help"),
+            agentDescription = "Sets the frequency bar color. Without a saved color, " ..
+                "the desktop uses white and Dock uses its contrasting foreground.",
             type = "color",
             default = DEFAULT_COLOR,
             group = "appearance",
@@ -46,6 +49,8 @@ local settings = {
             label = l10n.tr("workshop.audio_spectrum.bar_count"),
             description = l10n.tr(
                 "workshop.audio_spectrum.bar_count_help"),
+            agentDescription = "Sets the frequency bar count from 16 to 128. Dock can " ..
+                "combine adjacent frequencies when the available length is too short to separate every bar.",
             type = "range",
             min = 16,
             max = 128,
@@ -115,7 +120,7 @@ local function applyConfig(model)
 end
 
 local function capture(model, force, reset)
-    local snapshot = audioAnalysis:value()
+    local snapshot = audioAnalysis:value() or {}
     local status = spectrum.status(snapshot)
     local timestamp = tonumber(snapshot.timestamp) or 0
     local changed = force or timestamp ~= model.lastTimestamp or
@@ -141,6 +146,13 @@ local function capture(model, force, reset)
     end
 end
 
+local function hasSavedColor()
+    for _, key in ipairs(storage.keys()) do
+        if key == "bar_color" then return true end
+    end
+    return false
+end
+
 local function setup(context)
     local config = readConfig()
     audioAnalysis = data.subscribe("audio.output.analysis", {
@@ -151,6 +163,7 @@ local function setup(context)
     })
     local model = {
         color = config.color,
+        defaultColor = hasDock and not hasSavedColor(),
         barCount = config.barCount,
         alignment = config.alignment,
         sensitivity = config.sensitivity,
@@ -266,19 +279,74 @@ local function statusNode(status)
     })
 end
 
-local function viewTree(_context, model)
+local function refreshSpectrum(model)
     local force, reset = applyConfig(model)
     capture(model, force, reset)
-    if model.status == "ready" or model.status == "silent" or
-        model.status == "warming" or model.status == "stale" then
-        return spectrumNode(model)
-    end
+    return model.status == "ready" or model.status == "silent" or
+        model.status == "warming" or model.status == "stale"
+end
+
+local function viewTree(_context, model)
+    if refreshSpectrum(model) then return spectrumNode(model) end
     return statusNode(model.status)
+end
+
+local function measureDock(context)
+    local size = context.logicalSize
+    local thickness = context.orientation == "vertical" and size.width or size.height
+    return math.max(72, math.min(240, 3 * thickness))
+end
+
+local function renderDock(context, model)
+    local width, height = layout.width(), layout.height()
+    local vertical = context.orientation == "vertical"
+    local length, depth = width, height
+    if vertical then length, depth = height, width end
+    local scale = context.dpi.scaleX
+    local padding = math.min(6 * scale, depth * 0.13)
+    local innerLength, innerDepth = length - 2 * padding, depth - 2 * padding
+    if innerLength <= 0 or innerDepth <= 0 then return end
+
+    local theme = widget.theme()
+    local foreground = theme and theme.contentTheme == 1 and 0x18222A or DEFAULT_COLOR
+    if not refreshSpectrum(model) then
+        local text = l10n.tr(statusKeys[model.status] or statusKeys.unavailable)
+        local font = math.min(12 * scale, innerDepth * 0.40)
+        local roomWidth, roomHeight = width - 2 * padding, height - 2 * padding
+        local metrics = draw.measureText(text, font, roomWidth)
+        draw.text(math.max(padding, (width - metrics.width) / 2),
+            math.max(padding, (height - metrics.height) / 2), text, font,
+            foreground, roomWidth, false, false, roomHeight)
+        return
+    end
+
+    local color = model.defaultColor and foreground or model.color
+    local values = spectrum.dockValues(model.values, model.barCount, innerLength, scale)
+    local slot = innerLength / #values
+    local gap = math.min(2 * scale, slot * 0.24)
+    local leading = model.alignment == (vertical and "bottom" or "top")
+    for index, value in ipairs(values) do
+        local along = padding + (index - 1) * slot + gap / 2
+        local barDepth = math.min(innerDepth, math.max(1, innerDepth * value))
+        local across = padding
+        if model.alignment == "center" then
+            across = across + (innerDepth - barDepth) / 2
+        elseif not leading then
+            across = across + innerDepth - barDepth
+        end
+        if vertical then
+            draw.rect(across, along, barDepth, slot - gap, color, 0, 0.94)
+        else
+            draw.rect(along, across, slot - gap, barDepth, color, 0, 0.94)
+        end
+    end
 end
 
 local function event(_context, model, value)
     if value.kind == "environment" then
         widget.setTitle(l10n.tr("workshop.audio_spectrum.name"))
+    elseif hasDock and value.kind == "settings.changed" then
+        model.defaultColor = not hasSavedColor()
     end
 end
 
@@ -302,6 +370,10 @@ return widget.define({
     settings = settings,
     setup = setup,
     view = viewTree,
+    dock = hasDock and {
+        size = measureDock,
+        render = renderDock,
+    } or nil,
     event = event,
     dispose = dispose,
 })

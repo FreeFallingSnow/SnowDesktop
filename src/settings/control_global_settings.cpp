@@ -158,6 +158,8 @@ void Enrich(Value& schema, const std::string& path)
         ReadOnly(schema, "monitorVisibility", "Set a screen combination in the status bar display-scope checkboxes, or write monitorScope for a preset.");
         Choices(schema, "position", {0, 1}); Choices(schema, "edgeRevealGesture", {0, 1}); Range(schema, "scale", .75, 3);
         if (auto* adapter = Child(schema, "gpuAdapterId")) adapter->object["maxLength"] = Number(64);
+        for (const auto* key : {"foregroundAppNameBefore", "foregroundAppNameAfter"})
+            if (auto* anchor = Child(schema, key)) anchor->object["maxLength"] = Number(4096);
         VisitStatusBarReadoutModes([&](const char* key, auto, bool supportsAlternating) {
             if (supportsAlternating) Choices(schema, key, {0, 1, 2});
             else Choices(schema, key, {0, 1});

@@ -5,6 +5,7 @@
 #include "common/json_value.h"
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
 #include <locale>
 #include <set>
 #include <sstream>
@@ -66,6 +67,19 @@ void NormalizeStatusBarSettings(StatusBarSettings& value)
     normalizeOrder(value.leftOrder, defaults.leftOrder);
     normalizeOrder(value.rightOrder, defaults.rightOrder);
     normalizeOrder(value.metricOrder, defaults.metricOrder, true);
+    const auto validAppNameAnchor = [&](std::string_view key) {
+        if (std::ranges::find(defaults.leftOrder, key) != defaults.leftOrder.end() ||
+            std::ranges::find(defaults.metricOrder, key) != defaults.metricOrder.end() ||
+            IsStatusBarMetricWidgetKey(key)) return true;
+        constexpr std::string_view iconPrefix = "widget:";
+        return key.starts_with(iconPrefix) && key.size() > iconPrefix.size() && key.size() <= 4096 &&
+            std::ranges::none_of(key.substr(iconPrefix.size()),
+                [](unsigned char ch) { return ch < 0x20 || ch == 0x7f; });
+    };
+    for (auto* anchor : {&value.foregroundAppNameBefore, &value.foregroundAppNameAfter})
+        if (!anchor->empty() && !validAppNameAnchor(*anchor)) anchor->clear();
+    if (value.foregroundAppNameAfter == value.foregroundAppNameBefore)
+        value.foregroundAppNameAfter.clear();
     for (const auto& field : kStatusBarItemMonitorVisibilityFields)
     {
         int& selection = value.itemMonitorVisibility.*(field.member);
@@ -166,6 +180,16 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
     {
         if (!field->IsString()) return false;
         value.gpuAdapterId = field->string;
+    }
+    if (const auto* field = input.Find("foregroundAppNameBefore"))
+    {
+        if (!field->IsString()) return false;
+        value.foregroundAppNameBefore = field->string;
+    }
+    if (const auto* field = input.Find("foregroundAppNameAfter"))
+    {
+        if (!field->IsString()) return false;
+        value.foregroundAppNameAfter = field->string;
     }
     if (const auto* field = input.Find("position"))
     {
@@ -327,6 +351,10 @@ std::string EncodeStatusBarSettings(StatusBarSettings value)
         text << ",\"" << key << "\":" << static_cast<int>(value.*member);
     });
     if (!value.gpuAdapterId.empty()) text << ",\"gpuAdapterId\":\"" << value.gpuAdapterId << '"';
+    if (!value.foregroundAppNameBefore.empty())
+        text << ",\"foregroundAppNameBefore\":" << std::quoted(value.foregroundAppNameBefore);
+    if (!value.foregroundAppNameAfter.empty())
+        text << ",\"foregroundAppNameAfter\":" << std::quoted(value.foregroundAppNameAfter);
     const auto writeList = [&](const char* key, const auto& list) {
         text << ",\"" << key << "\":[";
         bool first = true;

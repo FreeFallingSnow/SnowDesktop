@@ -410,7 +410,7 @@
     "view.transform.affine",
     "view.theme.tokens"
   ],
-  "optionalFeatures": ["interaction.contextMenu.keepOpen", "shared.work", "shared.work.recentCache"],
+  "optionalFeatures": ["interaction.contextMenu.keepOpen", "shared.work", "shared.work.recentCache", "widget.bar", "draw.text.inkAlignment"],
   "permissions": [
     "media.read",
     "network.internet"

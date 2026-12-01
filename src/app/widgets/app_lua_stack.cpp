@@ -103,7 +103,21 @@ bool DesktopApp::SelectLuaStackMember(std::wstring stackId, std::wstring memberI
     auto& stack = widgets_[index];
     if (std::find(stack.childWidgetIds.begin(), stack.childWidgetIds.end(), memberId) == stack.childWidgetIds.end()) return false;
     if (stack.activeCategoryId == memberId) return true;
-    const auto* old = ResolveLuaWidgetContent(&stack);
+    const auto originalPosition = stack.barPlacement.position;
+    const bool dock = snowdesktop::IsDockWidgetPosition(originalPosition);
+    if (dock)
+    {
+        const auto target = FindWidgetIndexById(memberId);
+        if (!widgetEngine_ || target >= widgets_.size()) return false;
+        const auto package = widgets_[target].packageId;
+        if (!widgetEngine_->EnsureWidgetLoaded(memberId, package)) return false;
+        const auto presentation = widgetEngine_->GetBarPresentation(memberId);
+        if (!presentation || !presentation->dock) return false;
+    }
+    const auto rebound = FindWidgetIndexById(stackId);
+    if (rebound >= widgets_.size() || widgets_[rebound].type != DesktopWidgetType::LuaStack ||
+        widgets_[rebound].barPlacement.position != originalPosition) return false;
+    const auto* old = ResolveLuaWidgetContent(&widgets_[rebound]);
     const std::wstring oldId = old ? old->id : L"";
     if (luaInlineEdit_ && luaInlineEditWidgetId_ == oldId)
         CommitLuaInlineTextEdit(false);
@@ -120,9 +134,22 @@ bool DesktopApp::SelectLuaStackMember(std::wstring stackId, std::wstring memberI
     const size_t incoming = FindWidgetIndexById(memberId);
     if (current >= widgets_.size() || incoming >= widgets_.size() ||
         widgets_[current].type != DesktopWidgetType::LuaStack ||
+        widgets_[current].barPlacement.position != originalPosition ||
         widgets_[incoming].type != DesktopWidgetType::LuaScript ||
         std::find(widgets_[current].childWidgetIds.begin(), widgets_[current].childWidgetIds.end(), memberId) ==
             widgets_[current].childWidgetIds.end()) return false;
+    if (dock)
+    {
+        widgets_[current].activeCategoryId = memberId;
+        if (widgetEngine_)
+        {
+            if (!oldId.empty()) widgetEngine_->SetWidgetBarVisible(oldId, false);
+            widgetEngine_->SetWidgetBarVisible(memberId, true);
+        }
+        RequestLayoutSave();
+        RefreshBarWidgetPresentation();
+        return true;
+    }
     const bool removesLogicalSlots = !oldId.empty() &&
         std::ranges::any_of(containers_, [&](const auto& container) {
             const auto* slot = dynamic_cast<const LuaLogicalSlotContainer*>(container.get());
@@ -175,8 +202,9 @@ bool DesktopApp::StepLuaWidgetStack(const std::wstring& stackId, int step)
     const auto count = static_cast<std::int64_t>(members.size());
     const auto position = active == members.end() ? 0 : static_cast<std::int64_t>(active - members.begin());
     const size_t next = static_cast<size_t>(((position + step) % count + count) % count);
+    const bool dock = snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
     if (!SelectLuaStackMember(stableId, members[next])) return false;
-    UpdateLuaStackIndicator(lastMousePoint_, stableId);
+    if (!dock) UpdateLuaStackIndicator(lastMousePoint_, stableId);
     return true;
 }
 
@@ -188,7 +216,8 @@ bool DesktopApp::ReleaseLuaStackMember(const std::wstring& stackId, std::wstring
     if (!release.Begin(widgets_, index)) return false;
     const size_t member = release.MemberIndex(widgets_);
     if (member >= widgets_.size() || widgets_[member].id != expectedMemberId) return false;
-    const GridSpan span = widgets_[index].gridSpan;
+    const bool dock = snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
+    const GridSpan span = dock ? widgets_[member].gridSpan : widgets_[index].gridSpan;
     const GridCell preferred = widgets_[index].gridCell;
     std::unordered_set<std::wstring> occupied;
     for (const auto& widget : widgets_)
@@ -213,6 +242,7 @@ bool DesktopApp::ReleaseLuaStackMember(const std::wstring& stackId, std::wstring
     ApplyPageMapping();
     LayoutItems();
     RequestLayoutSave();
+    if (dock) RefreshBarWidgetPresentation();
     InvalidateRect(hwnd_, nullptr, FALSE);
     return true;
 }

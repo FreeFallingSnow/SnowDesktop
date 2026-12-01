@@ -1564,8 +1564,11 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             const auto menuPairAction = widgetPairAction_;
             if (commitMove && mouseDownWidgetIndex_ < widgets_.size() && barWidgetDrop_)
             {
-                const auto id = widgets_[mouseDownWidgetIndex_].id;
-                CommitBarWidgetDrop(id, *barWidgetDrop_);
+                // The preview owns the stable source ID, which is the selected
+                // member for a Ctrl gesture and the wrapper for a whole stack.
+                const auto target = *barWidgetDrop_;
+                const auto* member = luaStackMemberDrag_.Armed() ? &luaStackMemberDrag_ : nullptr;
+                if (!CommitBarWidgetDrop(target.draggedId, target, member)) MessageBeep(MB_ICONWARNING);
             }
             else if (commitMove && mouseDownWidgetIndex_ < widgets_.size() && luaStackMemberDrag_.Armed())
             {

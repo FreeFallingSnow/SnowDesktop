@@ -31,12 +31,13 @@ struct TrayDragFeedback
 enum class StatusBarAction { Calendar, Tray, Network, Audio, Power, ControlCenter, Settings, Menu, QuickSearch, SystemMenu, None, Notifications, Cpu, Memory, Gpu, Traffic, Dismiss, SystemControlCenter, TaskView, SystemCalendar, InputMethod, InputMethodMenu, InputMethodPanel,
     MenuTime, MenuTray, MenuNetwork, MenuAudio, MenuPower, MenuControlCenter, MenuQuickSearch, MenuSystem, MenuTaskView, MenuCpu, MenuMemory, MenuGpu, MenuTraffic, SystemInputMethodPanel, ShowDesktop,
     MenuInputMethod, MenuNotifications, MenuForegroundAppName, TrayDragHover,
-    ProcessorPower, DiskIo, MenuProcessorPower, MenuDiskIo, Widget };
+    ProcessorPower, DiskIo, MenuProcessorPower, MenuDiskIo, Widget, MenuShowDesktop };
 inline bool IsStatusBarContextMenuAction(StatusBarAction action)
 {
     return action == StatusBarAction::Menu || action == StatusBarAction::MenuInputMethod ||
         action == StatusBarAction::MenuNotifications || action == StatusBarAction::MenuForegroundAppName ||
         action == StatusBarAction::MenuProcessorPower || action == StatusBarAction::MenuDiskIo ||
+        action == StatusBarAction::MenuShowDesktop ||
         (action >= StatusBarAction::MenuTime && action <= StatusBarAction::MenuTraffic);
 }
 struct StatusBarMonitor
@@ -151,6 +152,8 @@ public:
     void SetTrayDragHandlers(std::function<void(const StatusBarSettings&)> changed,
         std::function<bool(std::string_view, POINT)> dropOutside);
     void SetMetricOrderChanged(std::function<void(std::vector<std::string>)> changed);
+    void SetLeftOrderChanged(std::function<void(std::vector<std::string>)> changed);
+    void SetAppNameOrderChanged(std::function<void(std::string before, std::string after)> changed);
     bool DropTrayIcon(std::string_view key, POINT screen);
     bool PreviewTrayDrop(std::string_view key, POINT screen);
     bool IsTrayDragCapture(HWND capture) const;
@@ -160,7 +163,7 @@ public:
     bool IsMetricOrderRevealActive() const;
     std::optional<BarWidgetDropTarget> FindWidgetDropTarget(POINT screen,
         bool allowStatus, bool allowDock, bool allowStatusMixed, const WidgetDropMeasure& measure = {}) const;
-    void SetWidgetDropMarker(RECT screen);
+    void SetWidgetDropPreview(const BarWidgetDropTarget* target, std::wstring_view sourceId = {});
     // Actual panel visibility, not the last click; monitor-local and UI-thread only.
     void SetTrayExpanded(HMONITOR monitor, bool expanded);
     std::optional<RECT> MergedDockArea(HMONITOR monitor) const;

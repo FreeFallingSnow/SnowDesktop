@@ -240,12 +240,13 @@ public:
     void DrawInsertionPreview(ID2D1DeviceContext* context, size_t insertIndex) const;
 
 private:
-    RECT GetMainInteractiveBounds() const;
+    RECT GetMainInteractiveBounds(bool withInsertion = true) const;
     unsigned WidgetDpi() const;
     int WidgetPadding() const;
     int WidgetGap() const;
-    std::vector<snowdesktop::DockWidgetItem> GetWidgetItems(int thickness, unsigned dpi, bool vertical) const;
-    std::array<snowdesktop::DockWidgetRegion, 2> LayoutWidgetRegions() const;
+    std::vector<snowdesktop::DockWidgetItem> GetWidgetItems(int thickness, unsigned dpi, bool vertical,
+        bool withInsertion) const;
+    std::array<snowdesktop::DockWidgetRegion, 2> LayoutWidgetRegions(bool withInsertion = true) const;
     void DrawWidgetRegions(ID2D1DeviceContext* context);
 
     enum class MagnificationZone
@@ -308,7 +309,7 @@ private:
     int ScaledSpacing() const;
     int ScaledSeparatorGap() const;
     float RunningSlotUnits() const;
-    RECT BoundsForRunningUnits(float runningUnits) const;
+    RECT BoundsForRunningUnits(float runningUnits, bool withInsertion = true) const;
     std::vector<std::wstring> EntryRemovalKeys() const;
     void ReconcileEntryRemovals() const;
     float EntryRemovalUnits(bool folder) const;

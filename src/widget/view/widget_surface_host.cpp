@@ -2251,9 +2251,11 @@ bool WidgetEngine::RenderWidgetStatusBar(const std::wstring& widgetId,
     auto* brush = snowdesktop::widget_runtime::GetCachedBrush(d2dState_, ink);
     if (!brush) return false;
     WidgetPanelContentClip contentClip(context, bounds);
-    const float size = std::min({15.f * (dpi ? dpi : USER_DEFAULT_SCREEN_DPI) / USER_DEFAULT_SCREEN_DPI,
-        static_cast<float>(bounds.right - bounds.left),
-        static_cast<float>(bounds.bottom - bounds.top)});
+    const float width = static_cast<float>(bounds.right - bounds.left);
+    const float glyphSize = widget.barPresentation.statusContent
+        ? 15.f * (dpi ? dpi : USER_DEFAULT_SCREEN_DPI) / USER_DEFAULT_SCREEN_DPI
+        : 18.f * width / 28.f; // Native status-bar glyph size relative to its button width.
+    const float size = std::min({glyphSize, width, static_cast<float>(bounds.bottom - bounds.top)});
     return d2dState_->DrawCenteredGlyph(static_cast<std::uint32_t>(glyph.front()), true,
         (bounds.left + bounds.right) * .5f, (bounds.top + bounds.bottom) * .5f, size, *brush);
 }

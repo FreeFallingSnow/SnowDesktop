@@ -20,8 +20,10 @@ bool Supports(const DesktopWidget& widget, GridSpan span) noexcept;
 // When dragging a member, source is still its owning stack.
 bool CanCombine(const std::vector<DesktopWidget>& widgets, size_t source, size_t target,
     bool checkCachedSizes = true, const MemberDrag* memberDrag = nullptr);
+// The target provides the placement and remains active in the resulting stack.
 bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
-    std::wstring newId, const MemberDrag* memberDrag = nullptr);
+    std::wstring newId, const MemberDrag* memberDrag = nullptr, std::wstring* resultingOwnerId = nullptr);
+bool PlaceOnDock(std::vector<DesktopWidget>& widgets, size_t index, WidgetBarPlacement placement);
 void Normalize(std::vector<DesktopWidget>& widgets);
 // Dissolution inherits the wrapper's geometry; no member settings/storage are copied.
 void Dissolve(std::vector<DesktopWidget>& widgets);
@@ -38,8 +40,10 @@ public:
     size_t MemberIndex(const std::vector<DesktopWidget>& widgets) const;
     size_t PreviewMemberIndex(const std::vector<DesktopWidget>& widgets) const;
     bool Detach(std::vector<DesktopWidget>& widgets, GridCell landing) const;
+    bool DetachToDock(std::vector<DesktopWidget>& widgets, WidgetBarPlacement placement) const;
 
 private:
+    void RemoveFromOwner(std::vector<DesktopWidget>& widgets, size_t owner) const;
     std::wstring ownerId_;
     std::wstring memberId_;
 };

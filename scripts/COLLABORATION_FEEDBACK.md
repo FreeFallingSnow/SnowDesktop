@@ -255,6 +255,8 @@
 
 ### CF-012 观察等待默认超时导致模型轮询
 
+- **排队候选被新需求替代（2026-12-02）**。Task `task-f9da87b6692f4b58970f56063e80ff21` 的批次 `19a17673384c43138e37c7bbff9d7790` 修订 0、Run `61d16db747a24e2597decbb75294c98e` 报 `Candidate slot is busy; existing materialization/executor retains its files.`。同一观察进程等待期间收到新的排序与范围要求。核对该 Run 仍在排队且没有产品阶段后，按所属 Task 请求取消并等到终态，回执 `productBuild=null`、`completedCount=0`。后继批次 `fa80f7f819bd41819d194a0887dab488` 合并新需求，避免旧输入先占用一次产品构建。当前流程需要分别确认排队、取消并重新登记，可补充保持原证据的仅自有排队候选修订入口。
+
 - **大图标文案候选排队（2026-11-20）**：Task `large-icon-help-path` 的批次 `c4a3cb381983459c9fdbff318af30b72` 修订 0、Run `95d055f943c04757b323f8426ce2450e`。原 `ready-and-wait` 会话 38238 在同一排队阶段多次报告 `Candidate slot is busy; existing materialization/executor retains its files.` 和 `Waiting for the collaboration state transaction.`。继续原会话后进入执行，Release 和本地化契约测试通过。重复提示仍可按排队原因及阶段去重。
 
 - **组件局部刷新候选续证（2026-11-20）**：Task `task-edbf89c2988e40f28ac1cdb235b8c253`、批次 `b1a733fa04d6491280d13c55e4ec35e9` 修订 0、Run `dfc45d351d544a51814850d071891989`。原 `ready-and-wait` 会话 32512 入队报 `queued; waiting for resource reason not recorded`。继续原观察，Release 和四项定向检查通过。待核对队列原因字段的发布时点。
@@ -285,6 +287,8 @@
 - **证据与边界**：已核对本机DSH的 `dsh-tool-call-timeout-policy`：未声明工具 `timeoutMs` 时不设置该层截止。进程内持续观察不调用模型；传输yield续接同一session。测试内部故障兜底仍有界。默认/0、事件到达、显式超时、取消与编辑权不变已通过既有通用/适配器驱动，实际SDK也验证工具注册后没有外层截止。真实用户Host的长期连接及重载仍需安装环境回验。
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
+
+- **栏组件拖拽译文提交续证（2026-12-01）**。Task `task-f9da87b6692f4b58970f56063e80ff21` 的批次 `224badf22fa34a40919b2f7bffa754ab` 修订 6、Run `dcab90e603544f98a973b9e2783e8a1c` 已保存源码 `6d37ecd5a`。定向测试期间，两次键级提交返回 `[Errno 32] Collaboration lease is occupied`，路径为 `.build/collaboration/state.lock`。随后用户将提示键从 Ctrl 改为空格，下一编辑批次写入新的十种语言请求，未重复尝试提交过时的请求，也未为提交单独重跑构建。
 
 - **分屏主题语言键锁续证（2026-12-01）**。Task task-09e6c9a0a4214f89b01b92e4a5382189 在批次 217ede9e413d4a3084bbcf28c9284923、Run 259495484efd49dba5602c6e7edce41b 的 Release 与本地化契约通过后，从同一冻结修订执行 commit -ResourceRequests 多次返回 [Errno 32] Collaboration lease is occupied，路径为 .build/collaboration/state.lock。先保存源码 a473cbb15，原十份请求后续同批、同修订重试成功，提交 2d32a637f。未为语言提交另跑构建。源码核对 build_resource_commit.py 对登记复核使用一次 lease(state.lock)，常规协调器 Lock-State 会等短时元数据锁。下一步在键级提交保留锁顺序并验证有界退避。
 

@@ -533,19 +533,19 @@ public:
         const std::wstring& widgetId) const;
     void SetWidgetBarVisible(const std::wstring& widgetId, bool visible);
     bool OpenStatusBarWidgetPanel(const std::wstring& widgetId, const LuaWidgetBarPopupAnchor& anchor,
-        HMONITOR monitor, UINT dpi);
+        HMONITOR monitor, UINT dpi, bool keyboard);
     int MeasureWidgetStatusBar(const std::wstring& widgetId, HMONITOR monitor,
         UINT dpi, int thicknessPx);
     bool RenderWidgetStatusBar(const std::wstring& widgetId, ID2D1DeviceContext* context,
         RECT bounds, HMONITOR monitor, UINT dpi, int contentTheme = -1);
     bool InvokeWidgetStatusBarAction(const std::wstring& widgetId, HMONITOR monitor,
-        int localX, int localY, const LuaWidgetBarPopupAnchor& popupAnchor);
+        int localX, int localY, const LuaWidgetBarPopupAnchor& popupAnchor, bool keyboard = false);
     int MeasureWidgetDock(const std::wstring& widgetId, HMONITOR monitor,
         UINT dpi, int thicknessPx, bool vertical);
     bool RenderWidgetDock(const std::wstring& widgetId, ID2D1DeviceContext* context,
         RECT bounds, HMONITOR monitor, UINT dpi, bool vertical, int contentTheme = -1);
     bool InvokeWidgetDockAction(const std::wstring& widgetId, HMONITOR monitor,
-        int localX, int localY, const LuaWidgetBarPopupAnchor& popupAnchor);
+        int localX, int localY, const LuaWidgetBarPopupAnchor& popupAnchor, bool keyboard);
     void TickRuntime();
     /** @brief 在 UI 线程消费一次已合并的音频分析更新。 */
     void OnAudioAnalysisWake();
@@ -1163,7 +1163,7 @@ public:
         std::string placement, int width, int height,
         bool dismissOnOutside, bool dismissOnEscape);
     void RuntimeCloseWidgetPanel(const std::wstring& widgetId);
-    void PrepareWidgetPanelFocus(const std::wstring& widgetId);
+    void PrepareWidgetPanelFocus(const std::wstring& widgetId, bool focusOnOpen = true);
 
     /**
      * @brief 发送系统通知
@@ -1334,7 +1334,7 @@ private:
     bool RenderWidgetBar(const std::wstring& widgetId, ID2D1DeviceContext* context,
         RECT bounds, HMONITOR monitor, UINT dpi, bool vertical, int contentTheme, bool dock);
     bool InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR monitor,
-        int localX, int localY, bool dock, const LuaWidgetBarPopupAnchor& popupAnchor);
+        int localX, int localY, bool dock, const LuaWidgetBarPopupAnchor& popupAnchor, bool keyboard = false);
     void ReconcileHostViewKeyboardFocus(LuaWidget& widget, std::string_view surface);
     void RevealHostViewKeyboardFocus(LuaWidget& widget, std::string_view surface);
     friend class snowdesktop::widget_runtime::WidgetEngineSettingsBackend;

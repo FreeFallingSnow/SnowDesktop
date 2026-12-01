@@ -33,6 +33,25 @@ inline std::optional<std::vector<std::string>> PreviewStatusBarMetricOrder(
     return order;
 }
 
+struct StatusBarAppNameAnchors
+{
+    std::string before, after;
+    bool operator==(const StatusBarAppNameAnchors&) const = default;
+};
+inline std::optional<StatusBarAppNameAnchors> PreviewStatusBarAppNameOrder(
+    const std::vector<StatusBarMetricSlot>& slots, std::string_view source, LONG x)
+{
+    if (slots.size() < 2 || std::none_of(slots.begin(), slots.end(), [&](const auto& slot) {
+        return slot.key == source;
+    })) return {};
+    const auto before = std::find_if(slots.begin(), slots.end(), [&](const auto& slot) { return x < slot.midpoint; });
+    const auto after = before == slots.begin() ? slots.end() : std::prev(before);
+    if ((before != slots.end() && before->key == source) ||
+        (after != slots.end() && after->key == source)) return {};
+    return StatusBarAppNameAnchors{before == slots.end() ? std::string{} : before->key,
+        after == slots.end() ? std::string{} : after->key};
+}
+
 struct StatusBarTrayDrop
 {
     bool pinned = true;
@@ -222,6 +241,7 @@ inline std::optional<StatusBarInvocation> ResolveStatusBarInvocation(
         case Action::InputMethodPanel: case Action::SystemInputMethodPanel: action = Action::MenuInputMethod; break;
         case Action::Calendar: case Action::SystemCalendar: action = Action::MenuTime; break;
         case Action::Notifications: action = Action::MenuNotifications; break;
+        case Action::ShowDesktop: action = Action::MenuShowDesktop; break;
         case Action::Tray: action = Action::MenuTray; break;
         case Action::Network: action = Action::MenuNetwork; break;
         case Action::Audio: action = Action::MenuAudio; break;

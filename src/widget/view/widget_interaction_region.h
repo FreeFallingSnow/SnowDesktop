@@ -224,6 +224,8 @@ public:
     const InteractionAction* ActionAt(
         float x, float y, std::string_view eventName,
         std::string* targetKey = nullptr) const noexcept;
+    const InteractionAction* FullFrameClickAction(float width, float height,
+        std::string* targetKey = nullptr) const;
     const InteractionAction* ContextMenuActionAt(
         float x, float y, bool componentScopeOnly,
         std::string* targetKey = nullptr) const noexcept;

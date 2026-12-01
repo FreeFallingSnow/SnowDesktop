@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/dock/persistent_dock_host.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
@@ -249,6 +250,9 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
 
     // The visible popup owns this point even while it cannot scroll.
     if (IsPointOccludedByOpenPopup(pt)) return;
+
+    const HWND dockPointerOwner = handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_;
+    if (RouteDockBarWidgetPointer(dockPointerOwner, WM_MOUSEWHEEL, wp, pt)) return;
 
     if (overStackIndicator)
     {

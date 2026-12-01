@@ -13,16 +13,18 @@ inline void RestorePlacement(const layout_storage::WidgetRecord& saved,
     DesktopWidget& widget, Decode decode)
 {
     widget.gridSpan = {std::max(1, saved.width), std::max(1, saved.height)};
-    if (widget.type == DesktopWidgetType::LuaScript &&
-        saved.barPosition > static_cast<int>(WidgetBarPosition::Desktop) &&
-        saved.barPosition <= static_cast<int>(WidgetBarPosition::StatusMixed))
+    const auto barPosition = static_cast<WidgetBarPosition>(saved.barPosition);
+    const bool dock = IsDockWidgetPosition(barPosition);
+    if ((widget.type == DesktopWidgetType::LuaScript &&
+            saved.barPosition > static_cast<int>(WidgetBarPosition::Desktop) &&
+            saved.barPosition <= static_cast<int>(WidgetBarPosition::StatusMixed)) ||
+        (widget.type == DesktopWidgetType::LuaStack && dock))
     {
-        widget.barPlacement.position = static_cast<WidgetBarPosition>(saved.barPosition);
+        widget.barPlacement.position = barPosition;
         widget.barPlacement.order = std::max(0, saved.barOrder);
         if (saved.barVisibility >= 1 && saved.barVisibility <= kAllBarMonitorRoles)
             widget.barPlacement.visibility = saved.barVisibility;
-        widget.barPlacement.shortcut = saved.barShortcut &&
-            !IsDockWidgetPosition(widget.barPlacement.position);
+        widget.barPlacement.shortcut = saved.barShortcut && !dock;
     }
     widget.gridCell = widget.barPlacement.ReplacesDesktop()
         ? GridCell{} : GridCell{decode(saved.page), saved.column, saved.row};

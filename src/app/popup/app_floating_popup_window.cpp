@@ -1200,13 +1200,13 @@ void DesktopApp::ApplyCollectionPopupBackdropAnimationFrame(bool submit)
         {
             const POINT offset = GetLuaWidgetPanelSlideOffset(panel);
             const RECT projected = GetLuaWidgetPanelVisualRect();
-            const bool translatedVisible = visual.visible && !IsRectEmpty(&projected);
-            if (translatedVisible)
+            bool translatedVisible = false;
+            if (visual.visible && !IsRectEmpty(&projected))
             {
-                D2D1_MATRIX_4X4_F transform = D2D1::Matrix4x4F();
-                transform._41 = static_cast<float>(offset.x);
-                transform._42 = static_cast<float>(offset.y);
-                (void)collectionPopupBackdropCompositor_.SetPanelTransform(key, transform, projected);
+                const auto transform = D2D1::Matrix4x4F::Translation(
+                    static_cast<float>(offset.x), static_cast<float>(offset.y), 0.0f);
+                translatedVisible = collectionPopupBackdropCompositor_.SetPanelTransform(key, transform, projected) &&
+                    collectionPopupBackdropCompositor_.SetPopupPanelSlideClip(key, offset, projected);
             }
             collectionPopupBackdropCompositor_.SetPopupPanelTransform(
                 key, 1.0f, translatedVisible ? 1.0f : 0.0f, anchor, false);

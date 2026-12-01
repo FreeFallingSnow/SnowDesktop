@@ -594,6 +594,8 @@ struct DesktopBackdropCompositor::Impl
         int blurRadius = 0;
         wuc::SpriteVisual visual{nullptr};
         wuc::SpriteVisual sample{nullptr};
+        wuc::InsetClip slideClip{nullptr};
+        RECT slideInsets{};
         RECT sampleBounds{}, sampleLocal{};
         LONG sampleMargin = 0;
         wuc::CompositionEffectBrush baseBlur{nullptr};
@@ -4229,6 +4231,56 @@ bool DesktopBackdropCompositor::SetPanelTransform(std::uintptr_t ownerKey,
             impl_->transformedRegionDirty = true;
         found->regionCornerRadius = regionRadius;
         found->regionFrame = projectedFrame;
+        return true;
+    }
+    catch (const winrt::hresult_error& error)
+    {
+        impl_->SetError(_LW("backdrop.update_panel"), error.code());
+        return false;
+    }
+}
+
+bool DesktopBackdropCompositor::SetPopupPanelSlideClip(std::uintptr_t ownerKey,
+    POINT offset, const RECT& visible)
+{
+    if (!impl_->available || !impl_->popupMode || !ownerKey) return false;
+    const auto panel = impl_->FindPanel({}, ownerKey);
+    if (panel == impl_->panels.end()) return false;
+    try
+    {
+        if (!offset.x && !offset.y)
+        {
+            if (panel->slideClip)
+            {
+                panel->sample.Clip(nullptr);
+                panel->slideClip = nullptr;
+            }
+            return true;
+        }
+        // The blur sample has its own margin and follows the translated card.
+        // Express the fixed viewport in that child's local coordinates.
+        RECT sample = panel->sampleLocal;
+        OffsetRect(&sample, panel->frame.left + offset.x, panel->frame.top + offset.y);
+        RECT clipped{};
+        if (!IntersectRect(&clipped, &sample, &visible)) return false;
+        const RECT insets{clipped.left - sample.left, clipped.top - sample.top,
+            sample.right - clipped.right, sample.bottom - clipped.bottom};
+        if (!panel->slideClip)
+        {
+            auto clip = impl_->compositor.CreateInsetClip(
+                static_cast<float>(insets.left), static_cast<float>(insets.top),
+                static_cast<float>(insets.right), static_cast<float>(insets.bottom));
+            panel->sample.Clip(clip);
+            panel->slideClip = std::move(clip);
+        }
+        else if (!EqualRect(&panel->slideInsets, &insets))
+        {
+            panel->slideClip.LeftInset(static_cast<float>(insets.left));
+            panel->slideClip.TopInset(static_cast<float>(insets.top));
+            panel->slideClip.RightInset(static_cast<float>(insets.right));
+            panel->slideClip.BottomInset(static_cast<float>(insets.bottom));
+        }
+        panel->slideInsets = insets;
         return true;
     }
     catch (const winrt::hresult_error& error)

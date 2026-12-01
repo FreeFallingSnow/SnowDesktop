@@ -43,6 +43,7 @@ struct WidgetBarPresentation
     std::wstring title;
     bool statusShortcut = false;
     bool statusContent = false;
+    bool statusPanel = false;
     bool dock = false;
     int panelWidth = 360;
     int panelHeight = 200;

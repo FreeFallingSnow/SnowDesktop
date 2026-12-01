@@ -500,6 +500,10 @@ inline constexpr auto Fields<StatusBarItemMonitorVisibility> = std::to_array<Des
     {"controlCenter", "Selects the monitor roles for the control-center entry, its system indicators, the input method indicator and the keyboard layout button. Their individual visibility settings still apply."},
     {"clock", "Selects the monitor roles on which the date and time appear in the status bar."},
     {"notifications", "Selects the monitor roles on which the notification center button appears."},
+    {"quickSearch", "Selects the monitor roles for the status-bar Quick Search button."},
+    {"taskView", "Selects the monitor roles for the Task View button."},
+    {"foregroundAppName", "Selects the monitor roles for the foreground application name in either the leading or centered position."},
+    {"showDesktop", "Selects the monitor roles with a clickable Show Desktop target at the right edge of the status bar. The Show Desktop setting still controls whether the target is enabled. Windows keeps its own Win+D shortcut."},
 });
 
 template<>
@@ -534,7 +538,7 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"clockSystemPanel", "Uses the Windows panel for the clock click behavior instead of the built-in calendar panel."},
     {"controlCenterSystemPanel", "Uses the Windows panel for the control-center click behavior instead of the built-in panel."},
     {"inputMethodSystemPanel", "Uses the Windows panel for the input-method click behavior."},
-    {"leftOrder", "Stores the configured ordering of leading status bar items."},
+    {"leftOrder", "Orders the leading quick-action buttons using menu, quickSearch and taskView. Visibility and monitor scope are configured for each button."},
     {"rightOrder", "Stores the configured ordering for trailing status bar items."},
     {"legacyShellUi", "Retired scene retained to round-trip existing saved settings."},
     {"maximizedWindow", "Overrides the bar's appearance for an eligible maximized window when enabled."},
@@ -552,7 +556,7 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"showOnlyWhenSummoned", "Keeps an eligible independent status bar hidden without reserving screen space. A touch swipe inward from its screen edge can reveal it. A merged bar follows the Dock."},
     {"edgeRevealGesture", "Chooses swipe with 0 or hover with 1 for an eligible independent status bar reveal."},
     {"foregroundAppName", "Displays the name of the active application when available."},
-    {"foregroundAppNameCentered", "Centers the foreground application name. The clock and notification layout adjusts around it."},
+    {"foregroundAppNameCentered", "Centers the foreground application name on a standalone status bar, adjusting the clock and notification layout. Merged bars keep the name in the leading section."},
     {"appWindow", "Overrides the bar appearance for the eligible non-maximized application-window scene when enabled."},
     {"metricOrder", "Orders enabled information groups and mixed status-bar components in one shared row. Native identifiers are cpu, gpu, memory, processorPower, traffic and diskIo. A component uses bar-widget: followed by its UTF-8 instance identifier. Each item's monitor scope determines where it appears."},
     {"lastMonitorOverride", "Overrides selected status bar fields for the last monitor. Null fields follow the first monitor's settings. Editing requires Advanced Features."},
@@ -577,6 +581,8 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"processorPowerReadoutMode", "0 stacks CPU and GPU watts in tall bars and otherwise alternates every three seconds. 1 shows both on one line. 2 always alternates."},
     {"diskIoReadoutMode", "0 stacks read and write rates in tall bars and otherwise shows both on one line. 1 always shows both on one line. 2 alternates every three seconds."},
     {"itemMonitorVisibility", "Sets the display scope of individual status-bar items. For each item, add 1 for first, 2 for last and 4 for other monitors. The default is 7. A sole monitor is both first and last. If the selection has no status bar, the item temporarily appears on the first available status bar. The item's own visibility and the status bar enable setting still apply."},
+    {"foregroundAppNameBefore", "Places the leading foreground application name before a neighboring item key. When that item is absent, foregroundAppNameAfter can restore the position. A leading icon uses widget: followed by its UTF-8 instance identifier, while a mixed readout widget uses bar-widget: followed by its identifier."},
+    {"foregroundAppNameAfter", "Places the leading foreground application name after a neighboring item key when foregroundAppNameBefore is unavailable. Empty or unavailable anchors leave the name after the quick-action buttons. These anchors are saved while the name is centered."},
 });
 
 template<>

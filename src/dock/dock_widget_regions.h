@@ -16,6 +16,18 @@ struct DockWidgetItem
     std::wstring id;
     bool trailing = false;
     int length = 0;
+    bool insertionPreview = false;
+};
+
+struct DockWidgetInsertionPreview
+{
+    std::wstring source;
+    std::wstring neighbor;
+    bool trailing = false;
+    std::size_t index = 0;
+    bool afterNeighbor = false;
+    int length = 0;
+    bool operator==(const DockWidgetInsertionPreview&) const = default;
 };
 
 struct DockWidgetPlacementHit
@@ -25,6 +37,9 @@ struct DockWidgetPlacementHit
     RECT marker{};
     std::wstring neighbor;
     bool afterNeighbor = false;
+    std::wstring stackTarget;
+    RECT stackFrame{}; // The visible slot in the same coordinates as marker.
+    int insertionLength = 0;
 };
 
 struct DockWidgetItemHit
@@ -74,6 +89,16 @@ inline int DockWidgetAxisStart(RECT rect, bool vertical)
 inline int DockWidgetAxisEnd(RECT rect, bool vertical)
 {
     return vertical ? rect.bottom : rect.right;
+}
+
+inline bool IsDockWidgetStackPoint(RECT visible, POINT point, bool vertical)
+{
+    if (!PtInRect(&visible, point)) return false;
+    const int start = DockWidgetAxisStart(visible, vertical);
+    const int end = DockWidgetAxisEnd(visible, vertical);
+    const int inset = (end - start) / 4;
+    const int axis = vertical ? point.y : point.x;
+    return inset > 0 && axis >= start + inset && axis < end - inset;
 }
 
 inline RECT DockWidgetAxisRect(RECT crossAxis, bool vertical, int start, int end)

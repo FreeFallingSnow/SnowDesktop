@@ -514,11 +514,13 @@ local function barButtons(model, session)
     return buttons
 end
 
-local function registerBarMenu(width, height)
+local function registerBarMenu(width, height, inlineControls)
+    local events = { contextMenu = { id = "media.menu", scope = "component" } }
+    if inlineControls then events.click = { id = "media.inline" } end
     interaction.region({
         key = "media.bar",
         shape = { type = "rect", x = 0, y = 0, width = width, height = height },
-        events = { contextMenu = { id = "media.menu", scope = "component" } },
+        events = events,
         accessibility = { role = "group", label = l10n.tr("lua_widget.media_control.name") },
     })
 end
@@ -581,15 +583,17 @@ local function drawBarControls(model, buttons, x, y, size, gap, vertical, palett
     end
 end
 
-local function mediaBarMetrics(thickness, scale, vertical, title, count)
+local function mediaBarMetrics(thickness, scale, vertical, title, count, statusBar)
     local padding, gap, usable = barInsets(thickness, scale)
     local twoRows = not vertical and thickness >= 48 * scale and title ~= nil and count > 0
-    local titleHeight = title and math.min(18 * scale, usable) or 0
-    local titleFont = math.min(13 * scale, titleHeight * 0.76)
+    local singleStatusRow = statusBar and not twoRows
+    local contentHeight = singleStatusRow and usable * 0.86 or usable
+    local titleHeight = title and math.min((singleStatusRow and 16 or 18) * scale, contentHeight) or 0
+    local titleFont = math.min((singleStatusRow and 12 or 13) * scale, titleHeight * 0.76)
     local titleWidth = title and (vertical and usable or textWidth(title, titleFont, true, 180 * scale, scale)) or 0
-    local cover = displays("showArtwork") and math.min(36 * scale, usable) or 0
-    local button = math.min((vertical and 28 or 26) * scale,
-        twoRows and math.max(1, usable - titleHeight - gap) or usable)
+    local cover = displays("showArtwork") and math.min((singleStatusRow and 29 or 36) * scale, contentHeight) or 0
+    local button = math.min((vertical and 28 or singleStatusRow and 22 or 26) * scale,
+        twoRows and math.max(1, usable - titleHeight - gap) or contentHeight)
     local controlLength = controlsLength(count, button, gap)
     local detailsGap = title and count > 0 and gap or 0
     local details
@@ -599,9 +603,10 @@ local function mediaBarMetrics(thickness, scale, vertical, title, count)
         details = twoRows and math.max(titleWidth, controlLength) or
             titleWidth + controlLength + detailsGap
     end
-    local length = cover + details + (cover > 0 and details > 0 and gap or 0)
+    local artworkGap = vertical and gap or (2 * gap + scale)
+    local length = cover + details + (cover > 0 and details > 0 and artworkGap or 0)
     return {
-        padding = padding, gap = gap, cover = cover, titleFont = titleFont,
+        padding = padding, gap = gap, artworkGap = artworkGap, cover = cover, titleFont = titleFont,
         titleHeight = titleHeight, titleWidth = titleWidth, button = button, twoRows = twoRows,
         length = math.max(length, usable) + 2 * padding,
     }
@@ -632,7 +637,7 @@ local function measureBar(context, _model)
     local count = (displays("showPrevious") and 1 or 0) +
         (displays("showPlayPause") and 1 or 0) +
         (displays("showNext") and 1 or 0)
-    return mediaBarMetrics(thickness, scale, vertical, title, count).length / scale
+    return mediaBarMetrics(thickness, scale, vertical, title, count, context.surface == "statusBar").length / scale
 end
 
 local function renderMediaBar(context, model, width, height)
@@ -643,11 +648,12 @@ local function renderMediaBar(context, model, width, height)
     local title = displays("showTitle") and mediaTitle(session) or nil
     local buttons = barButtons(model, session)
     local count = #buttons
-    local metrics = mediaBarMetrics(vertical and width or height, scale, vertical, title, count)
+    local statusBar = context.surface == "statusBar"
+    local metrics = mediaBarMetrics(vertical and width or height, scale, vertical, title, count, statusBar)
     local padding, gap, cover, size = metrics.padding, metrics.gap, metrics.cover, metrics.button
     local titleHeight, titleFont = metrics.titleHeight, metrics.titleFont
 
-    registerBarMenu(width, height)
+    registerBarMenu(width, height, statusBar)
     if not title and count == 0 then
         if cover > 0 then
             drawBarArtwork(session, (width - cover) / 2, (height - cover) / 2, cover, palette)
@@ -663,7 +669,7 @@ local function renderMediaBar(context, model, width, height)
         local x, y = cursor, (height - cover) / 2
         if vertical then x, y = (width - cover) / 2, cursor end
         drawBarArtwork(session, x, y, cover, palette)
-        cursor = cursor + cover + gap
+        cursor = cursor + cover + metrics.artworkGap
     end
 
     if vertical then

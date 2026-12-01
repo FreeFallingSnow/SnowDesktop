@@ -51,6 +51,10 @@ struct StatusBarItemMonitorVisibility
     int controlCenter = kAllBarMonitorRoles;
     int clock = kAllBarMonitorRoles;
     int notifications = kAllBarMonitorRoles;
+    int quickSearch = kAllBarMonitorRoles;
+    int taskView = kAllBarMonitorRoles;
+    int foregroundAppName = kAllBarMonitorRoles;
+    int showDesktop = kAllBarMonitorRoles;
 
     bool operator==(const StatusBarItemMonitorVisibility&) const = default;
 };
@@ -64,6 +68,9 @@ struct StatusBarItemMonitorVisibilityField
 
 inline constexpr StatusBarItemMonitorVisibilityField kStatusBarItemMonitorVisibilityFields[]{
     {"menu", "statusBar.menu", &StatusBarItemMonitorVisibility::menu},
+    {"quickSearch", "statusBar.quickSearch", &StatusBarItemMonitorVisibility::quickSearch},
+    {"taskView", "statusBar.taskView", &StatusBarItemMonitorVisibility::taskView},
+    {"foregroundAppName", "statusBar.foregroundAppName", &StatusBarItemMonitorVisibility::foregroundAppName},
     {"cpu", "statusBar.cpu", &StatusBarItemMonitorVisibility::cpu},
     {"memory", "statusBar.memoryAndVram", &StatusBarItemMonitorVisibility::memory},
     {"gpu", "statusBar.gpu", &StatusBarItemMonitorVisibility::gpu},
@@ -74,6 +81,7 @@ inline constexpr StatusBarItemMonitorVisibilityField kStatusBarItemMonitorVisibi
     {"controlCenter", "statusBar.controlCenter", &StatusBarItemMonitorVisibility::controlCenter},
     {"clock", "statusBar.clock", &StatusBarItemMonitorVisibility::clock},
     {"notifications", "statusBar.notifications", &StatusBarItemMonitorVisibility::notifications},
+    {"showDesktop", "statusBar.showDesktopTip", &StatusBarItemMonitorVisibility::showDesktop},
 };
 
 constexpr bool StatusBarItemMonitorVisible(const StatusBarItemMonitorVisibility& settings,

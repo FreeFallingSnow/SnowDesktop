@@ -149,6 +149,22 @@ void DesktopApp::LayoutItems()
  * 根据 items_ 和 widgets_ 数据重建运行时的 Container 和 Item 对象，
  * 并重新绑定拖拽源。
  */
+void DesktopApp::SyncBarWidgetRuntime()
+{
+    if (!widgetEngine_) return;
+    for (const auto& widget : widgets_)
+    {
+        if (widget.type != DesktopWidgetType::LuaScript) continue;
+        const auto& owner = ResolveLuaWidgetFrameOwner(widget);
+        const bool dockMember = &owner != &widget && snowdesktop::IsDockWidgetPosition(owner.barPlacement.position);
+        const bool visible = dockMember ? ResolveLuaWidgetContent(&owner) == &widget : widget.barPlacement.OnBar();
+        if (!visible || widgetEngine_->EnsureWidgetLoaded(widget.id, widget.packageId))
+            widgetEngine_->SetWidgetBarVisible(widget.id, visible);
+        if (dockMember || widget.barPlacement.ReplacesDesktop())
+            widgetEngine_->SetWidgetDesktopVisible(widget.id, false);
+    }
+}
+
 void DesktopApp::RebuildContainersAndItems()
 {
     CancelRenameClick();
@@ -227,19 +243,14 @@ void DesktopApp::RebuildContainersAndItems()
         items_oo_.push_back(std::move(icon));
     }
 
+    SyncBarWidgetRuntime();
     // Widgets
     for (auto& w : widgets_)
     {
-        if (w.barPlacement.OnBar() && widgetEngine_)
+        if (w.barPlacement.ReplacesDesktop())
         {
-            if (widgetEngine_->EnsureWidgetLoaded(w.id, w.packageId))
-                widgetEngine_->SetWidgetBarVisible(w.id, true);
-            if (w.barPlacement.ReplacesDesktop())
-            {
-                w.bounds = {};
-                widgetEngine_->SetWidgetDesktopVisible(w.id, false);
-                continue;
-            }
+            w.bounds = {};
+            continue;
         }
         // Collection popups need their WidgetContainer for selection, sorting
         // and drops. Keep grouped collections in the runtime tree at all
@@ -250,6 +261,7 @@ void DesktopApp::RebuildContainersAndItems()
         if (stackedLua)
         {
             const size_t owner = snowdesktop::lua_stack::Owner(widgets_, w.id);
+            if (owner < widgets_.size() && widgets_[owner].barPlacement.ReplacesDesktop()) continue;
             if (snowdesktop::lua_stack::Active(widgets_, owner) != FindWidgetIndexById(w.id)) continue;
         }
         const bool dockExclusive = IsDockExclusiveWidgetId(w.id);

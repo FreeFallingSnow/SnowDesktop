@@ -26,6 +26,7 @@
 #include "widget/runtime/widget_menu_catalogue.h"
 #include "shell/shell_file_history.h"
 
+#include <cmath>
 #include <cstring>
 #include <functional>
 #include <unordered_map>
@@ -640,7 +641,7 @@ DesktopApp::RenderWidgetMenuPreview(
     int width, int height, UINT dpi,
     const snowdesktop::component_preview::StagePlacement& stage,
     bool hovered, std::string_view creationPresetId, snowdesktop::WidgetBarPosition barPosition,
-    bool dockVertical)
+    bool dockVertical, HMONITOR barMonitor, int dockPadding)
 {
     using snowdesktop::component_preview::Bitmap;
     Bitmap result;
@@ -835,18 +836,21 @@ DesktopApp::RenderWidgetMenuPreview(
         const UINT previewDpi = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
         const bool vertical = dockPreview && dockVertical;
         const int barLength = vertical ? height : width;
-        const int thickness = vertical ? width : height;
+        const int crossSize = vertical ? width : height;
+        const int crossPadding = dockPreview ? std::min(dockPadding, (crossSize - 1) / 2) : 0;
+        const int thickness = crossSize - 2 * crossPadding;
         const int padding = std::clamp(MulDiv(8, static_cast<int>(previewDpi), 96), 0, barLength / 4);
         const int measured = dockPreview
-            ? previewEngine->MeasureWidgetDock(data->id, nullptr, previewDpi, thickness, vertical)
-            : previewEngine->MeasureWidgetStatusBar(data->id, nullptr, previewDpi, thickness);
+            ? previewEngine->MeasureWidgetDock(data->id, barMonitor, previewDpi, thickness, vertical)
+            : previewEngine->MeasureWidgetStatusBar(data->id, barMonitor, previewDpi, thickness);
         const int length = std::clamp(measured, 0, barLength - 2 * padding);
         const int start = snowdesktop::IsTrailingWidgetPosition(barPosition) ? barLength - padding - length : padding;
-        const RECT frame = vertical ? RECT{0, start, width, start + length} : RECT{start, 0, start + length, height};
+        const RECT frame = vertical ? RECT{crossPadding, start, width - crossPadding, start + length}
+            : RECT{start, crossPadding, start + length, height - crossPadding};
         const int contentTheme = stage.lightTheme ? 1 : 0;
         rendered = length > 0 && (dockPreview
-            ? previewEngine->RenderWidgetDock(data->id, context.Get(), frame, nullptr, previewDpi, vertical, contentTheme)
-            : previewEngine->RenderWidgetStatusBar(data->id, context.Get(), frame, nullptr, previewDpi, contentTheme));
+            ? previewEngine->RenderWidgetDock(data->id, context.Get(), frame, barMonitor, previewDpi, vertical, contentTheme)
+            : previewEngine->RenderWidgetStatusBar(data->id, context.Get(), frame, barMonitor, previewDpi, contentTheme));
     }
     else
     {
@@ -949,8 +953,66 @@ DesktopApp::BuildAddWidgetMenuPreview(
     }
 
     const PersonalizationSettings appearance = CurrentPersonalization();
-    const auto dockLayout = DockLayoutForMonitor(MonitorFromPoint(lastContextMenuScreenPoint_, MONITOR_DEFAULTTONEAREST));
-    const bool dockVertical = dockLayout.position == DockPosition::Left || dockLayout.position == DockPosition::Right;
+    const HMONITOR previewMonitor = MonitorFromPoint(lastContextMenuScreenPoint_, MONITOR_DEFAULTTONEAREST);
+    const auto dockLayout = DockLayoutForMonitor(previewMonitor);
+    const auto statusLayout = generalSettings_.statusBar.MonitorLayout(BarRoleForMonitor(previewMonitor));
+    const int previewDpi = menuIconDpi_ ? static_cast<int>(menuIconDpi_) : USER_DEFAULT_SCREEN_DPI;
+    const int maximumBarLength = MulDiv(320, previewDpi, 96);
+    const auto statusMonitors = packageId.empty() ? std::vector<HMONITOR>{} : BarWidgetMonitors(false);
+    const auto dockMonitors = packageId.empty() ? std::vector<HMONITOR>{} : BarWidgetMonitors(true);
+    const bool mergedBySettings = dockLayout.edgeAttached && dockLayout.position == statusLayout.position &&
+        std::ranges::find(statusMonitors, previewMonitor) != statusMonitors.end() &&
+        std::ranges::find(dockMonitors, previewMonitor) != dockMonitors.end();
+    const auto mergedStrip = !packageId.empty() && statusBar_
+        ? statusBar_->MergedStripBounds(previewMonitor) : std::optional<RECT>{};
+    const bool merged = mergedStrip.has_value() || mergedBySettings;
+
+    MONITORINFO monitorInfo{sizeof(monitorInfo)};
+    GetMonitorInfoW(previewMonitor, &monitorInfo);
+    const int monitorWidth = monitorInfo.rcMonitor.right - monitorInfo.rcMonitor.left;
+    const int monitorHeight = monitorInfo.rcMonitor.bottom - monitorInfo.rcMonitor.top;
+    RECT statusBounds = mergedStrip.value_or(RECT{});
+    if (!packageId.empty() && statusBar_ && IsRectEmpty(&statusBounds))
+    {
+        for (const auto& rect : statusBar_->InputBounds())
+            if (MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) == previewMonitor)
+            {
+                statusBounds = rect;
+                break;
+            }
+    }
+    const int fallbackStatusHeight = merged
+        ? MulDiv(std::clamp(dockLayout.mergedBarHeight, 32, 96), previewDpi, 96)
+        : static_cast<int>(std::lround(32.f * statusLayout.scale * previewDpi / 96.f));
+    const int statusHeight = IsRectEmpty(&statusBounds) ? fallbackStatusHeight : statusBounds.bottom - statusBounds.top;
+    const int statusLength = IsRectEmpty(&statusBounds) ? monitorWidth : statusBounds.right - statusBounds.left;
+
+    DockPosition dockPosition = dockLayout.position;
+    RECT dockBounds{};
+    if (!packageId.empty() && !merged)
+    {
+        for (const auto& container : containers_)
+        {
+            const auto* dock = dynamic_cast<const DockContainer*>(container.get());
+            if (!dock || dock->GetMonitor() != previewMonitor) continue;
+            dockPosition = dock->Position();
+            dockBounds = dock->GetVisualPanelBounds(previewPoint);
+            break;
+        }
+    }
+    const bool dockVertical = !merged && (dockPosition == DockPosition::Left || dockPosition == DockPosition::Right);
+    const float dockScale = ResolveDockScale(dockLayout, false);
+    const int dockSpacing = std::max(1, static_cast<int>(std::lround(kDockSpacing * dockScale)));
+    const int dockPadding = merged ? 0 : std::max(1, dockSpacing / 2);
+    const int dockIcon = previewPage ? GetDockPageItemIconSize(*previewPage) : MulDiv(kIconSize, previewDpi, 96);
+    const int fallbackDockHeight = std::max(1, static_cast<int>(std::lround(dockIcon * dockScale))) + 2 * dockSpacing;
+    const int dockHeight = merged ? statusHeight : IsRectEmpty(&dockBounds) ? fallbackDockHeight
+        : dockVertical ? dockBounds.right - dockBounds.left : dockBounds.bottom - dockBounds.top;
+    const int dockLength = merged ? statusLength : IsRectEmpty(&dockBounds) ? (dockVertical ? monitorHeight : monitorWidth)
+        : dockVertical ? dockBounds.bottom - dockBounds.top : dockBounds.right - dockBounds.left;
+    const auto previewLength = [maximumBarLength](int length) {
+        return length > 0 ? std::min(length, maximumBarLength) : maximumBarLength;
+    };
     const std::wstring appearanceKey =
         std::to_wstring(menuIconDpi_) + L":" +
         std::to_wstring(menuLightTheme_) + L":" +
@@ -1140,7 +1202,7 @@ DesktopApp::BuildAddWidgetMenuPreview(
             std::to_wstring(card.previewWidth) + L"x" +
             std::to_wstring(card.previewHeight) + L":" +
             std::to_wstring(rootData ? rootData->cellScale : 1.0f);
-        card.render = [this, scene, rootId, storage, dockVertical](
+        card.render = [this, scene, rootId, storage, dockVertical, previewMonitor, dockPadding](
                 int width, int height, UINT dpi,
                 const snowdesktop::component_preview::StagePlacement& stage,
                 const snowdesktop::component_preview::ApplySettings& settings,
@@ -1166,7 +1228,7 @@ DesktopApp::BuildAddWidgetMenuPreview(
             }
             return RenderWidgetMenuPreview(
                 scene, rootId, storage, width, height, dpi, stage, hovered,
-                settings.creationPresetId, settings.barPosition, dockVertical);
+                settings.creationPresetId, settings.barPosition, dockVertical, previewMonitor, dockPadding);
         };
         if (rootData)
         {
@@ -1542,16 +1604,17 @@ DesktopApp::BuildAddWidgetMenuPreview(
             const auto appendBar = [&](snowdesktop::WidgetBarPosition position, const char* label) {
                 Card card = desktop;
                 const bool dock = snowdesktop::IsDockWidgetPosition(position);
-                const int dpi = menuIconDpi_ ? static_cast<int>(menuIconDpi_) : USER_DEFAULT_SCREEN_DPI;
                 const bool vertical = dock && dockVertical;
-                const int thickness = MulDiv(dock ? 44 : 32, dpi, 96);
-                const int length = MulDiv(320, dpi, 96);
+                const int thickness = std::max(1, dock ? dockHeight : statusHeight);
+                const int length = previewLength(dock ? dockLength : statusLength);
                 card.previewWidth = vertical ? thickness : length;
                 card.previewHeight = vertical ? length : thickness;
                 card.title += L" · ";
                 card.title += _LW(label);
                 card.sizeLabel.clear();
-                card.cacheKey += dock ? L":dock" : L":status-bar";
+                card.cacheKey += (dock ? L":dock:" : L":status-bar:") +
+                    std::to_wstring(card.previewWidth) + L"x" + std::to_wstring(card.previewHeight) +
+                    L":" + std::to_wstring(dock ? dockPadding : 0);
                 card.applyLabel = _LW("app.menu.add_widget");
                 card.applySettings.barPosition = position;
                 if (position != snowdesktop::WidgetBarPosition::StatusMixed)
@@ -1564,10 +1627,10 @@ DesktopApp::BuildAddWidgetMenuPreview(
                 model.cards.push_back(std::move(card));
             };
             if ((barPresentation->statusContent || !barPresentation->statusGlyph.empty()) &&
-                !BarWidgetMonitors(false).empty())
+                !statusMonitors.empty())
                 appendBar(barPresentation->statusContent ? snowdesktop::WidgetBarPosition::StatusMixed :
                     snowdesktop::WidgetBarPosition::StatusLeading, "settings.nav.statusBar");
-            if (barPresentation->dock && !BarWidgetMonitors(true).empty())
+            if (barPresentation->dock && !dockMonitors.empty())
                 appendBar(snowdesktop::WidgetBarPosition::DockLeading, "settings.nav.dock");
         }
     }

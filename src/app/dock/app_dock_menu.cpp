@@ -184,7 +184,7 @@ DesktopApp::BarMonitorEditTarget DesktopApp::ConfirmBarMonitorOverride(HMONITOR 
     return Target::Cancel;
 }
 
-HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor)
+HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor, MergedBarStatusMenu* statusMenus)
 {
     const auto role = BarRoleForMonitor(monitor);
     const auto layout = DockLayoutForMonitor(monitor);
@@ -413,34 +413,33 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor)
         AppendMenuW(root, MF_SEPARATOR, 0, nullptr);
         // Dock actions belong directly to the merged bar's settings level.
         const HMENU mergedMenu = menu;
-        const HMENU appearanceMenu = CreatePopupMenu();
-        if (!appearanceMenu)
-        {
-            DestroyMenu(menu); DestroyMenu(independentMenu); DestroyMenu(root); return nullptr;
-        }
         if (!AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(mergedMenu), _LW("settings.bars.mergedBar")))
-        { DestroyMenu(appearanceMenu); DestroyMenu(menu); DestroyMenu(independentMenu); DestroyMenu(root); return nullptr; }
+        { DestroyMenu(menu); DestroyMenu(independentMenu); DestroyMenu(root); return nullptr; }
         SetMenuItemIcon(root, kDockTaskManagerCommand, L"\uE49D", MenuIconFont::FluentRegular);
         SetMenuItemIcon(root, reinterpret_cast<UINT_PTR>(mergedMenu), L"\uF587", MenuIconFont::FluentRegular);
-        if (!InsertMenuW(mergedMenu, 0, MF_BYPOSITION | MF_POPUP,
-            reinterpret_cast<UINT_PTR>(appearanceMenu), _LW("settings.bars.positionAndAppearance")))
-        { DestroyMenu(appearanceMenu); DestroyMenu(independentMenu); DestroyMenu(root); return nullptr; }
-        if (edgeRevealEnabled)
-            InsertMenuW(mergedMenu, 1, MF_BYPOSITION | MF_SEPARATOR, 0, nullptr);
-        SetMenuItemIcon(mergedMenu, reinterpret_cast<UINT_PTR>(appearanceMenu), L"\uF592", MenuIconFont::FluentRegular);
         addDesktopStyles(root);
-        const HMENU heightMenu = CreatePopupMenu();
-        const HMENU iconMenu = CreatePopupMenu();
-        if (!heightMenu || !iconMenu)
-        {
-            if (heightMenu) DestroyMenu(heightMenu);
-            if (iconMenu) DestroyMenu(iconMenu);
-            DestroyMenu(independentMenu);
-            DestroyMenu(root);
-            return nullptr;
-        }
-        AppendMenuW(appearanceMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(heightMenu), _LW("settings.bars.height"));
-        AppendMenuW(appearanceMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(iconMenu), _LW("settings.bars.iconSize"));
+        UINT firstGroupCount = 0;
+        const auto insertMergedSubmenu = [&](const char* label, const wchar_t* glyph) -> HMENU {
+            const HMENU child = CreatePopupMenu();
+            if (!child) return nullptr;
+            if (!InsertMenuW(mergedMenu, firstGroupCount, MF_BYPOSITION | MF_POPUP,
+                reinterpret_cast<UINT_PTR>(child), _LW(label)))
+            { DestroyMenu(child); return nullptr; }
+            ++firstGroupCount;
+            SetMenuItemIcon(mergedMenu, reinterpret_cast<UINT_PTR>(child), glyph, MenuIconFont::FluentRegular);
+            return child;
+        };
+        const HMENU heightMenu = insertMergedSubmenu("settings.bars.height", L"\uF8C4");
+        const HMENU iconMenu = insertMergedSubmenu("settings.bars.iconSize", L"\uF133");
+        const HMENU edgeMenu = statusMenus && canShowLayout
+            ? insertMergedSubmenu("statusBar.position", L"\uF8E5") : nullptr;
+        const HMENU scopeMenu = statusMenus
+            ? insertMergedSubmenu("settings.dock.monitor", L"\uF359") : nullptr;
+        if (!heightMenu || !iconMenu || (statusMenus && (!scopeMenu || (canShowLayout && !edgeMenu))))
+        { DestroyMenu(independentMenu); DestroyMenu(root); return nullptr; }
+        // Without an edge-reveal row the original leading separator follows this group.
+        if (edgeRevealEnabled)
+            InsertMenuW(mergedMenu, firstGroupCount, MF_BYPOSITION | MF_SEPARATOR, 0, nullptr);
         for (UINT index = 0; index < std::size(kMergedBarHeights); ++index)
         {
             const auto label = std::to_wstring(kMergedBarHeights[index]);
@@ -457,13 +456,42 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor)
         if (!AppendMenuW(mergedMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(independentMenu), _LW("app.settings.dock_bar")))
         { DestroyMenu(independentMenu); DestroyMenu(root); return nullptr; }
         SetMenuItemIcon(mergedMenu, reinterpret_cast<UINT_PTR>(independentMenu), L"\uF133", MenuIconFont::FluentRegular);
-        SetMenuItemIcon(appearanceMenu, reinterpret_cast<UINT_PTR>(heightMenu), L"\uF8C4", MenuIconFont::FluentRegular);
-        SetMenuItemIcon(appearanceMenu, reinterpret_cast<UINT_PTR>(iconMenu), L"\uF133", MenuIconFont::FluentRegular);
         bindFinalDockPresentation();
+        if (statusMenus) *statusMenus = {edgeMenu, scopeMenu};
         return root;
     }
     bindFinalDockPresentation();
     return menu;
+}
+
+bool DesktopApp::AppendDockSettingsSubmenu(HMENU parent, HMONITOR monitor)
+{
+    const HMENU settings = CreateDockContextMenu(false, monitor);
+    if (!settings) return false;
+    const auto id = reinterpret_cast<UINT_PTR>(settings);
+    if (!AppendMenuW(parent, MF_POPUP, id, _LW("app.settings.dock_bar")))
+    {
+        DestroyMenu(settings);
+        return false;
+    }
+    SetMenuItemIcon(parent, id, L"\uF133", MenuIconFont::FluentRegular);
+    return true;
+}
+
+bool DesktopApp::KeepDockContextMenuCommand(UINT command,
+    std::vector<snowdesktop::modern_menu::Item>& items, HMONITOR monitor)
+{
+    snowdesktop::BarMonitorVisibilityMenu visibility(snowdesktop::kDockMonitorVisibilityFirst,
+        generalSettings_.dockEnabled, dockSettings_.monitorScope, dockSettings_.monitorVisibility);
+    return visibility.Toggle(command, items, settingsController_.get()) ||
+        ApplyDockVisibilityMenuCommand(command, items, monitor);
+}
+
+bool DesktopApp::ExecuteDockSettingsSubmenuCommand(UINT command, HWND owner, HMONITOR monitor)
+{
+    if (command < kContextDockPositionBottom || command > kDockWindowTitleScope) return false;
+    ExecuteDockContextMenuCommand(command, owner, monitor);
+    return true;
 }
 
 void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
@@ -528,13 +556,8 @@ void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
         menu = root;
     }
     RestoreInteractionInputFocus();
-    snowdesktop::BarMonitorVisibilityMenu visibility(snowdesktop::kDockMonitorVisibilityFirst,
-        generalSettings_.dockEnabled, dockSettings_.monitorScope, dockSettings_.monitorVisibility);
     const UINT command = ShowModernMenu(menu, screenPoint, hwnd_, true, false, nullptr,
-        [&](UINT choice, auto& items) {
-            return visibility.Toggle(choice, items, settingsController_.get()) ||
-                ApplyDockVisibilityMenuCommand(choice, items, monitor);
-        },
+        [&](UINT choice, auto& items) { return KeepDockContextMenuCommand(choice, items, monitor); },
         {}, {}, nullptr, {}, false, 0, 0, {}, false, nullptr, [this](auto& options) {
             // Scope changes can remove the Dock window over which the menu opened.
             if (controlHwnd_) options.zOrderOwner = controlHwnd_;

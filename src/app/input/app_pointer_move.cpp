@@ -42,6 +42,22 @@ const DockRunningAppInfo* MinimizedDockThumbnailAtPoint(const DockContainer& doc
 }
 }
 
+void DesktopApp::ShowBarWidgetDropHint(POINT point)
+{
+    if (!barWidgetDrop_) return;
+    const char* surface = snowdesktop::IsDockWidgetPosition(barWidgetDrop_->position)
+        ? "settings.nav.dock" : "settings.nav.statusBar";
+    std::wstring hint = _LW(surface);
+    if (!barWidgetDrop_->stackTarget.empty())
+    {
+        hint += L" · ";
+        hint += _LW("core.drag.create_lua_stack");
+    }
+    hint += L" · ";
+    hint += _LW("core.drag.bar_show_hidden_hint");
+    ShowDragHintWindow(point, hint, barWidgetRevealHidden_);
+}
+
 void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
 {
     ClearDesktopSurfaceKeyboardFocus();
@@ -1010,21 +1026,6 @@ void DesktopApp::OnMouseMoveAt(
 
         const DesktopWidgetType movingType =
             widgets_[mouseDownWidgetIndex_].type;
-        if (movingType == DesktopWidgetType::LuaScript && IsBarWidgetPlacementDrag())
-        {
-            barWidgetDesktopPreview_ = true;
-            TrackBarWidgetReveal();
-            if (widgetAction_ != WidgetAction::Move || mouseDownWidgetIndex_ >= widgets_.size()) return;
-            SetBarWidgetDropTarget(IsPointOccludedByOpenPopup(current) ? std::nullopt :
-                FindBarWidgetDropTarget(widgets_[mouseDownWidgetIndex_].id, current));
-            if (barWidgetDrop_)
-            {
-                widgetDockTarget_ = false;
-                widgetDockTargetContainer_ = nullptr;
-                ShowBarWidgetDropHint(current);
-                return;
-            }
-        }
         // Hovering a stack target must not resize the source preview, including
         // the next sample after leaving that target or changing modifiers.
         widgetPreviewSpan_ = widgetDragOriginalSpan_;
@@ -1047,7 +1048,8 @@ void DesktopApp::OnMouseMoveAt(
         if (luaStackMemberDrag_.Armed())
         {
             const size_t owner = luaStackMemberDrag_.OwnerIndex(widgets_);
-            if (owner >= widgets_.size() || luaStackMemberDrag_.MemberIndex(widgets_) >= widgets_.size())
+            const size_t member = luaStackMemberDrag_.MemberIndex(widgets_);
+            if (owner >= widgets_.size() || member >= widgets_.size())
             {
                 CancelPointerPressWithoutCaptureRelease();
                 snowdesktop::private_pointer::ReleasePointerCapture();
@@ -1059,6 +1061,7 @@ void DesktopApp::OnMouseMoveAt(
             widgetDockTarget_ = false;
             widgetDockTargetContainer_ = nullptr;
             widgetPreviewSpan_ = widgetDragOriginalSpan_;
+            if (PreviewDesktopBarWidgetDrop(widgets_[member].id, current, &luaStackMemberDrag_)) return;
             widgetPairTargetIndex_ = HitTestWidgetPairTarget(current, owner);
             const bool overStackTarget = widgetPairTargetIndex_ < widgets_.size();
             if (overStackTarget)
@@ -1079,6 +1082,15 @@ void DesktopApp::OnMouseMoveAt(
             }
             else HideDragHintWindow();
             return;
+        }
+        if (IsLuaDesktopSurface(widgets_[mouseDownWidgetIndex_]) && IsBarWidgetPlacementDrag())
+        {
+            if (PreviewDesktopBarWidgetDrop(widgets_[mouseDownWidgetIndex_].id, current)) return;
+        }
+        else if (std::exchange(barWidgetDesktopPreview_, false))
+        {
+            SetBarWidgetDropTarget({});
+            if (StopBarWidgetRevealTracking()) RefreshBarWidgetPresentation();
         }
         const auto movingPayload = snowdesktop::slot_contract::
             PayloadForWidgetType(movingType);

@@ -260,6 +260,8 @@ public:
     /** @brief Apply a local card matrix and its projected window region in this frame's transaction. */
     bool SetPanelTransform(std::uintptr_t ownerKey,
         const D2D1_MATRIX_4X4_F& matrix, const RECT& projectedFrame);
+    // Clip the translated glass output without changing its rounded shape or blur sampling.
+    bool SetPopupPanelSlideClip(std::uintptr_t ownerKey, POINT offset, const RECT& visible);
     // Reserve the full footprint of an animating desktop widget in the HWND
     // region. The panel's visual clip still owns the visible contour.
     // An empty frame restores the normal panel fence.

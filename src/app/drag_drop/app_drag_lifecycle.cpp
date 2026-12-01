@@ -968,6 +968,7 @@ void DesktopApp::CancelPointerPressWithoutCaptureRelease()
 {
     const bool cancelBarWidgetDrag = barWidgetPointer_.dragging;
     const bool revealedBarWidgets = StopBarWidgetRevealTracking();
+    SetBarWidgetDesktopStackTarget({});
     SetBarWidgetDesktopDropCell({});
     barWidgetPointer_ = {};
     if (cancelBarWidgetDrag)

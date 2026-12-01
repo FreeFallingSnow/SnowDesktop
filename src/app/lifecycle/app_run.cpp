@@ -1592,7 +1592,12 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
             {
                 if (widget.id != widgetId || widget.type != DesktopWidgetType::LuaScript)
                     continue;
-                if (widget.barPlacement.OnBar() && (surface.empty() || surface == "dock" || surface == "statusBar") &&
+                const auto& frameOwner = ResolveLuaWidgetFrameOwner(widget);
+                const bool activeDockMember = &frameOwner != &widget &&
+                    snowdesktop::IsDockWidgetPosition(frameOwner.barPlacement.position) &&
+                    ResolveLuaWidgetContent(&frameOwner) == &widget;
+                if ((widget.barPlacement.OnBar() || activeDockMember) &&
+                    (surface.empty() || surface == "dock" || surface == "statusBar") &&
                     !barWidgetRefreshPending_)
                 {
                     barWidgetRefreshPending_ = true;
@@ -1867,10 +1872,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
             return accepted;
         });
     widgetAccessibilityProvider_->AttachWindow(hwnd_);
-    if (widgetEngine_)
-        for (const auto& widget : widgets_)
-            if (widget.barPlacement.OnBar() && widgetEngine_->EnsureWidgetLoaded(widget.id, widget.packageId))
-                widgetEngine_->SetWidgetBarVisible(widget.id, true);
+    SyncBarWidgetRuntime();
     StartSteamWorkshopWatcher();
 
     // Expose the tray menu only after SettingsWindow and all of its callbacks

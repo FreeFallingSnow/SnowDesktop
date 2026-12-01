@@ -80,12 +80,17 @@ struct StatusBarPalette
     D2D1_COLOR_F background{}, foreground{}, highlight{}, highlightText{};
 };
 std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings&, const StatusBarSnapshot&,
-    std::span<const std::string> previewMetricOrder = {}, const StatusBarMonitorLayout* monitorLayout = nullptr);
+    std::span<const std::string> previewMetricOrder = {}, const StatusBarMonitorLayout* monitorLayout = nullptr,
+    std::span<const std::string> previewLeftOrder = {});
+void ApplyStatusBarAppNameOrder(std::vector<StatusBarItem>&, std::string_view before, std::string_view after,
+    bool hideDuplicateQuickSearch);
 void AppendStatusBarWidgetItems(std::vector<StatusBarItem>&, std::vector<StatusBarWidgetItem>,
     bool merged, std::span<const std::string> metricOrder = {});
 std::optional<BarWidgetDropTarget> ResolveStatusBarWidgetDropTarget(
     std::span<const StatusBarItem>, POINT, const StatusBarContentLayout&,
     bool allowStatus, bool allowDock, bool allowStatusMixed);
+std::size_t InsertStatusBarWidgetDropPreview(std::vector<StatusBarItem>&,
+    const BarWidgetDropTarget&, std::wstring_view sourceId);
 bool SameStatusBarContent(const std::vector<StatusBarItem>&, const std::vector<StatusBarItem>&,
     UINT height = 0, float scale = 1.f);
 bool SameStatusBarPalette(const StatusBarPalette&, const StatusBarPalette&);
@@ -162,6 +167,19 @@ inline bool IsStatusBarMetricOrderItem(const StatusBarItem& item)
 {
     return IsStatusBarMetric(item.action) ||
         (item.widget && item.widget->position == WidgetBarPosition::StatusMixed && !item.widget->id.empty());
+}
+
+inline bool IsStatusBarLeadingButton(const StatusBarItem& item)
+{
+    using Action = StatusBarAction;
+    return item.action == Action::SystemMenu || item.action == Action::QuickSearch ||
+        item.action == Action::TaskView;
+}
+
+inline bool IsStatusBarAppNameOrderAnchor(const StatusBarItem& item)
+{
+    return item.left && (IsStatusBarLeadingButton(item) || IsStatusBarMetricOrderItem(item) ||
+        (item.widget && item.widget->position == WidgetBarPosition::StatusLeading && !item.widget->id.empty()));
 }
 
 HRESULT ApplyStatusBarReadoutDigitSpacing(IDWriteTextLayout*, std::wstring_view, float digitAdvance);

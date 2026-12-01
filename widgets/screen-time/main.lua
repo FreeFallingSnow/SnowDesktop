@@ -258,7 +258,7 @@ local function render()
 end
 
 local function menu(_, _, request)
-    if request.id ~= "screenTime.menu" then return nil end
+    if request.id ~= "screenTime.menu" and request.id ~= "component.menu" then return nil end
     return ui.menu({
         {
             id = "screenTime.open",
@@ -289,6 +289,13 @@ return widget.define({
     gradientEndA = 0.28,
     setup = setup,
     render = render,
+    statusBar = widget.hasFeature("widget.bar") and {
+        mode = "placement",
+        glyph = utf8.char(0xF74B), -- tab_desktop_clock_20_regular
+        panel = render,
+        panelWidth = 380,
+        panelHeight = 260,
+    } or nil,
     event = event,
     menu = menu,
 })

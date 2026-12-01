@@ -1419,11 +1419,11 @@ void WidgetEngine::RuntimeOpenWidgetSettings(const std::wstring& widgetId)
         openWidgetSettingsCallback_(widgetId, L"");
 }
 
-void WidgetEngine::PrepareWidgetPanelFocus(const std::wstring& widgetId)
+void WidgetEngine::PrepareWidgetPanelFocus(const std::wstring& widgetId, bool focusOnOpen)
 {
     if (const int index = FindWidget(widgetId); index >= 0)
     {
-        widgets_[index].panelInitialKeyboardFocusPending = true;
+        widgets_[index].panelInitialKeyboardFocusPending = focusOnOpen;
         widgets_[index].panelViewKeyboardFocusKey.clear();
         widgets_[index].panelViewFocusCueVisible = false;
     }
@@ -1442,46 +1442,49 @@ std::optional<WidgetBarPresentation> WidgetEngine::GetBarPresentation(
 }
 
 bool WidgetEngine::OpenStatusBarWidgetPanel(const std::wstring& widgetId,
-    const LuaWidgetBarPopupAnchor& anchor, HMONITOR monitor, UINT dpi)
+    const LuaWidgetBarPopupAnchor& anchor, HMONITOR monitor, UINT dpi, bool keyboard)
 {
     if (previewOnly_ || snowdesktop::widget_runtime::IsDryLoad() || !openWidgetPanelCallback_ ||
         IsRectEmpty(&anchor.bounds))
         return false;
     const auto presentation = GetBarPresentation(widgetId);
-    if (!presentation || (presentation->statusGlyph.empty() && !presentation->statusContent))
+    if (!presentation || !presentation->statusPanel)
         return false;
     LuaWidgetPanelRequest request;
     request.widgetId = widgetId;
     request.title = presentation->title;
     request.surface = "popover";
     request.anchorKey = "__statusBarWidgetIcon";
+    request.barOpenerKey = request.anchorKey;
     request.anchorRect = anchor.bounds;
     request.hasAnchor = true;
     request.showHeader = !request.title.empty();
     request.width = presentation->panelWidth;
     request.height = presentation->panelHeight;
     request.statusBarPanel = true;
+    request.focusOnOpen = keyboard;
     request.statusBarMonitor = monitor;
     request.statusBarDpi = dpi;
     request.barPopupEdge = anchor.edge;
+    request.barPopupOwner = anchor.owner;
     openWidgetPanelCallback_(request);
     return true;
 }
 
 bool WidgetEngine::InvokeWidgetDockAction(const std::wstring& widgetId, HMONITOR monitor,
-    int localX, int localY, const LuaWidgetBarPopupAnchor& popupAnchor)
+    int localX, int localY, const LuaWidgetBarPopupAnchor& popupAnchor, bool keyboard)
 {
-    return InvokeWidgetBarAction(widgetId, monitor, localX, localY, true, popupAnchor);
+    return InvokeWidgetBarAction(widgetId, monitor, localX, localY, true, popupAnchor, keyboard);
 }
 
 bool WidgetEngine::InvokeWidgetStatusBarAction(const std::wstring& widgetId, HMONITOR monitor,
-    int localX, int localY, const LuaWidgetBarPopupAnchor& popupAnchor)
+    int localX, int localY, const LuaWidgetBarPopupAnchor& popupAnchor, bool keyboard)
 {
-    return InvokeWidgetBarAction(widgetId, monitor, localX, localY, false, popupAnchor);
+    return InvokeWidgetBarAction(widgetId, monitor, localX, localY, false, popupAnchor, keyboard);
 }
 
 bool WidgetEngine::InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR monitor,
-    int localX, int localY, bool dock, const LuaWidgetBarPopupAnchor& popupAnchor)
+    int localX, int localY, bool dock, const LuaWidgetBarPopupAnchor& popupAnchor, bool keyboard)
 {
     const int index = FindWidget(widgetId);
     if (index < 0 || !d2dState_) return false;
@@ -1492,13 +1495,15 @@ bool WidgetEngine::InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR 
     if (found == frames.end()) return false;
     auto& frame = found->second;
     std::string targetKey;
-    const auto* hit = frame.regions.ActionAt(
-        static_cast<float>(localX), static_cast<float>(localY), "click", &targetKey);
+    const auto* hit = keyboard && !dock
+        ? frame.regions.FullFrameClickAction(static_cast<float>(frame.bounds.right - frame.bounds.left),
+            static_cast<float>(frame.bounds.bottom - frame.bounds.top), &targetKey)
+        : frame.regions.ActionAt(static_cast<float>(localX), static_cast<float>(localY), "click", &targetKey);
     if (!hit) return false;
     const auto action = *hit;
     WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
     const WidgetBarSurfaceContext bar{monitor, frame.dpi, frame.vertical,
-        &frame.regions, frame.contentTheme, &popupAnchor};
+        &frame.regions, frame.contentTheme, &popupAnchor, targetKey, keyboard};
     const char* surface = dock ? "dock" : "statusBar";
     WidgetSurfaceScope surfaceScope(d2dState_, surface, false, {}, &bar);
     SetWidgetRectContext(d2dState_, frame.bounds);
@@ -1514,7 +1519,7 @@ bool WidgetEngine::InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR 
             lua_setfield(state, -2, "targetKey");
             lua_pushliteral(state, "click");
             lua_setfield(state, -2, "action");
-            lua_pushliteral(state, "pointer");
+            lua_pushstring(state, keyboard ? "keyboard" : "pointer");
             lua_setfield(state, -2, "source");
             lua_pushstring(state, surface);
             lua_setfield(state, -2, "surface");
@@ -1524,7 +1529,7 @@ bool WidgetEngine::InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR 
             lua_setfield(state, -2, "x");
             lua_pushinteger(state, localY);
             lua_setfield(state, -2, "y");
-            lua_pushinteger(state, 1);
+            lua_pushinteger(state, keyboard ? 0 : 1);
             lua_setfield(state, -2, "button");
             lua_pushinteger(state, 1);
             lua_setfield(state, -2, "clickCount");
@@ -1556,8 +1561,16 @@ void WidgetEngine::RuntimeOpenWidgetPanel(
         request.anchorRect = bar->popupAnchor->bounds;
         request.hasAnchor = true;
         request.barPopupEdge = bar->popupAnchor->edge;
+        request.barPopupOwner = bar->popupAnchor->owner;
         request.statusBarMonitor = bar->monitor;
         request.statusBarDpi = bar->dpi;
+        if (trustedGesture && !bar->popupOpenerKey.empty())
+        {
+            request.focusOnOpen = bar->keyboardPopup;
+            request.barOpenerKey = sourceSurface;
+            request.barOpenerKey += ':';
+            request.barOpenerKey += bar->popupOpenerKey;
+        }
     }
     else if (trustedGesture && IsPanelSurface(sourceSurface) && index >= 0)
     {

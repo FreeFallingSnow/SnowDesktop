@@ -747,7 +747,10 @@
   "optionalFeatures": [
     "draw.text.inkAlignment",
     "task.network.retryDirect",
-    "resource.image.lazy"
+    "resource.image.lazy",
+    "draw.glyph",
+    "widget.bar",
+    "widget.statusBar.optionalPanel"
   ],
   "resources": {
     "sky": {

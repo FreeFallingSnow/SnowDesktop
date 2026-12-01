@@ -483,24 +483,32 @@ void DesktopApp::DrawDynamicOverlays(
     if (barFrameOwner && barFrameOwner->barPlacement.shortcut)
         barFrameOwner = &ResolveLuaWidgetFrameOwner(*barFrameOwner);
     const bool barDesktopDrop = barFrameOwner != nullptr;
+    const auto barStackTargetIndex = barWidgetDesktopStackTarget_.empty()
+        ? widgets_.size() : FindWidgetIndexById(barWidgetDesktopStackTarget_);
+    const bool barStackTarget = barStackTargetIndex < widgets_.size();
     // Widget drag/resize preview
     if (!renderingFloatingPopup_ &&
-        (barDesktopDrop || pairActive || ((widgetAction_ == WidgetAction::Move ||
+        (barDesktopDrop || barStackTarget || pairActive || ((widgetAction_ == WidgetAction::Move ||
          widgetAction_ == WidgetAction::Resize) &&
         mouseDownWidgetIndex_ < widgets_.size())))
     {
-        const size_t highlightedTarget = pairActive
+        const size_t highlightedTarget = barStackTarget ? barStackTargetIndex : pairActive
             ? widgetPairTargetIndex_ : widgetCollectionGroupTargetIndex_;
-        if (!barDesktopDrop && (pairActive || (widgetAction_ == WidgetAction::Move &&
+        if (barStackTarget || (!barDesktopDrop && (pairActive || (widgetAction_ == WidgetAction::Move &&
             widgetCollectionGroupTargetIndex_ <
                 widgets_.size() &&
             (widgets_[widgetCollectionGroupTargetIndex_].type ==
                  DesktopWidgetType::CollectionGroup ||
              widgets_[widgetCollectionGroupTargetIndex_].type ==
-                 DesktopWidgetType::FileGroup))))
+                 DesktopWidgetType::FileGroup)))))
         {
             RECT target =
                 widgets_[highlightedTarget].bounds;
+            if (barStackTarget)
+            {
+                const auto frame = GetStandaloneWidgetFrameRect(widgets_[highlightedTarget]);
+                if (!IsRectEmpty(&frame)) target = frame;
+            }
             for (const auto& container : containers_)
             {
                 auto* group =
@@ -522,7 +530,7 @@ void DesktopApp::DrawDynamicOverlays(
             InflateRect(
                 &target, targetPadding, targetPadding);
             if (!renderingFloatingDock_ &&
-                (pairActive || widgetCollectionGroupInsertIndex_ == static_cast<size_t>(-1)) &&
+                (barStackTarget || pairActive || widgetCollectionGroupInsertIndex_ == static_cast<size_t>(-1)) &&
                 snowdesktop::foreground_paint_region::Intersects(
                     updateRect, target, ScaleWidgetCu(2.5f, cellScale) + 2))
                 DrawD2DRoundedRectangle(

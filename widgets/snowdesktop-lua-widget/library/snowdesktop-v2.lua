@@ -666,9 +666,9 @@
 ---@class SnowWidgetStatusBar
 ---@field mode? 'placement'|'shortcut' Placement moves the instance into the bar. Shortcut keeps its desktop card.
 ---@field glyph? string One glyph from the bundled Fluent icon face. Required when there is no render callback.
----@field size? fun(context: SnowWidgetContext, model: any): number Desired width of the status bar entry in logical pixels.
+---@field size? fun(context: SnowWidgetContext, model: any): number Desired width of the custom status bar foreground in logical pixels. Glyph-only entries use the native button width.
 ---@field render? fun(context: SnowWidgetContext, model: any) Draws foreground content on the host's status bar material within the assigned slot.
----@field panel fun(context: SnowWidgetContext, model: any): SnowViewNode? Draws the panel opened from the status icon.
+---@field panel? fun(context: SnowWidgetContext, model: any): SnowViewNode? Draws the panel opened from the status bar entry. Omission requires widget.statusBar.optionalPanel.
 ---@field panelWidth? integer 200–720. Defaults to 360.
 ---@field panelHeight? integer 120–720. Defaults to 200.
 
@@ -695,7 +695,7 @@
 ---@field panel? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the host-owned auxiliary panel surface opened with widget.openPanel. Return a declarative view after probing view.surface.panel, or nil for immediate drawing.
 ---@field dialog? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the non-blocking modal surface opened with widget.openDialog. Return a declarative view after probing view.surface.dialog, or nil for immediate drawing.
 ---@field popover? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the element-anchored surface opened with widget.openPopover. Return a declarative view after probing view.surface.popover, or nil for immediate drawing.
----@field statusBar? SnowWidgetStatusBar Registers a status icon and its panel. Requires widget.bar.
+---@field statusBar? SnowWidgetStatusBar Registers status bar foreground and an optional panel. Requires widget.bar.
 ---@field dock? SnowWidgetDock Registers rendering at the leading or trailing Dock end. Requires widget.bar.
 ---@field setup? fun(context: SnowWidgetContext): any Runs once and returns the instance model passed to render and dispose.
 ---@field event? fun(context: SnowWidgetContext, model: any, event: SnowWidgetEvent) Receives host surface and declarative action events.

@@ -7,6 +7,7 @@
 #include "widget/runtime/widget_engine.h"
 #include "settings/animation_settings.h"
 #include "layout/floating_popup_rules.h"
+#include "system/panel/system_panel.h"
 
 #include <utility>
 #include "app_bar_widget_placement.inc"
@@ -57,8 +58,18 @@ void DesktopApp::ForgetLuaWidgetPanelCapture(
 void DesktopApp::OpenLuaWidgetPanel(
     const LuaWidgetPanelRequest& request)
 {
-    if (request.widgetId.empty())
+    if (request.widgetId.empty() || exitRequested_)
         return;
+    if (request.barPopupEdge)
+    {
+        if (request.barPopupOwner && !IsWindow(request.barPopupOwner)) return;
+        // Both entry points share the newest request to open a bar panel.
+        ++*statusBarActivationGeneration_;
+        uiAnimationScheduler_.Cancel(statusBarActivationToken_);
+        statusBarActivationToken_ = 0;
+        statusBarActivationMonitor_ = nullptr;
+        pendingNativeBarPanelOpen_ = {};
+    }
     const auto resolveAnchor = [&]() {
         if (request.hasAnchor)
             return POINT{(request.anchorRect.left + request.anchorRect.right) / 2,
@@ -90,6 +101,39 @@ void DesktopApp::OpenLuaWidgetPanel(
         luaWidgetPanelRequest_.desktopOpenerKey == request.desktopOpenerKey;
     if (request.desktopGesture && samePanel)
         return;
+    const bool sameBarOpener = sameWidget && request.barPopupEdge &&
+        request.barPopupEdge == luaWidgetPanelRequest_.barPopupEdge &&
+        request.statusBarMonitor == luaWidgetPanelRequest_.statusBarMonitor &&
+        request.surface == luaWidgetPanelRequest_.surface &&
+        !request.barOpenerKey.empty() && request.barOpenerKey == luaWidgetPanelRequest_.barOpenerKey;
+    if (sameBarOpener && !luaWidgetPanelFinalizing_)
+    {
+        pendingLuaWidgetPanelOpen_.reset();
+        if (!luaWidgetPanelAnimation_.IsClosing())
+            CloseLuaWidgetPanel(request.widgetId, "bar-toggle");
+        else
+        {
+            if (request.focusOnOpen != luaWidgetPanelRequest_.focusOnOpen)
+            {
+                luaWidgetPanelRequest_.focusOnOpen = request.focusOnOpen;
+                if (widgetEngine_)
+                    widgetEngine_->PrepareWidgetPanelFocus(request.widgetId, request.focusOnOpen);
+            }
+            if (snowdesktop::animation::RuntimePopupEffect() != 0)
+            {
+                luaWidgetPanelAnimation_.Open(static_cast<std::uint64_t>(
+                    snowdesktop::UiAnimationScheduler::MonotonicMilliseconds()));
+                EnsureUiAnimationFrame();
+            }
+            else
+            {
+                luaWidgetPanelAnimation_.ShowImmediately();
+                ResetLuaWidgetPanelAnimationCache();
+            }
+            UpdateFloatingPopupWindowBounds(true);
+        }
+        return;
+    }
     if (widgetEngine_)
         widgetEngine_->SetPanelTheme(collectionPopupAppearance_);
     // An action inside the current panel inherits its original opener.
@@ -97,6 +141,17 @@ void DesktopApp::OpenLuaWidgetPanel(
         luaWidgetPanelAnimation_.IsInteractive())
     {
         RefreshLuaWidgetPanel(request);
+        return;
+    }
+    if (request.barPopupEdge && systemPanel_ && systemPanel_->IsOpen())
+    {
+        const std::weak_ptr<std::uint64_t> lifetime = statusBarActivationGeneration_;
+        const auto generation = *statusBarActivationGeneration_;
+        systemPanel_->CloseThen([this, lifetime, generation, request] {
+            const auto state = lifetime.lock();
+            if (state && *state == generation && FindWidgetIndexById(request.widgetId) < widgets_.size())
+                OpenLuaWidgetPanel(request);
+        }, request.barPopupOwner);
         return;
     }
     {
@@ -122,7 +177,8 @@ void DesktopApp::OpenLuaWidgetPanel(
             pendingLuaWidgetPanelOpen_->anchorRect = {anchor.x, anchor.y, anchor.x, anchor.y};
         }
         if (luaWidgetPanelFinalizing_) return;
-        if ((sameWidget && !samePanel) || luaWidgetPanelAnimation_.IsClosing())
+        if ((request.barPopupEdge && luaWidgetPanelRequest_.barPopupEdge) ||
+            (sameWidget && !samePanel) || luaWidgetPanelAnimation_.IsClosing())
         {
             // The close completion opens the latest queued request. An
             // existing close keeps running when another opener is pressed.
@@ -134,7 +190,7 @@ void DesktopApp::OpenLuaWidgetPanel(
     }
     snowdesktop::performance::Scope trace("popup", "lua-panel.open");
     if (widgetEngine_)
-        widgetEngine_->PrepareWidgetPanelFocus(request.widgetId);
+        widgetEngine_->PrepareWidgetPanelFocus(request.widgetId, request.focusOnOpen);
     AdvanceFloatingPopupContentGeneration();
     luaWidgetPanelRequest_ = request;
     luaWidgetPanelAnchorPoint_ = anchor;
@@ -296,12 +352,17 @@ void DesktopApp::FinalizeCloseLuaWidgetPanel(
     }
 
     if (!allowPendingOpen)
+    {
         pendingLuaWidgetPanelOpen_.reset();
+        pendingNativeBarPanelOpen_ = {};
+    }
     auto pending = std::move(
         pendingLuaWidgetPanelOpen_);
     pendingLuaWidgetPanelOpen_.reset();
     luaWidgetPanelFinalizing_ = false;
-    if (pending)
+    if (auto resume = std::exchange(pendingNativeBarPanelOpen_, {}))
+        resume();
+    else if (pending)
         OpenLuaWidgetPanel(*pending);
 }
 

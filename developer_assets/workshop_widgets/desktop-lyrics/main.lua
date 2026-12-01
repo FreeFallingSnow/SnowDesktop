@@ -7,6 +7,8 @@ local V=module.require("modules/visual.lua")
 local strings=module.require("modules/strings.lua")
 local Text=module.require("modules/text_layout.lua")
 local FRAME="lyrics.frame"
+local hasBar=widget.hasFeature("widget.bar")
+local hasInkAlignment=widget.hasFeature("draw.text.inkAlignment")
 local function previewPosition(lines)
     local position=tonumber(storage.get("previewPositionMs"))
     if position then return position end
@@ -132,8 +134,55 @@ local function settings()
         {key="translation",type="bool",label=c.translation,default=true},
         {key="romanization",type="bool",label=c.romanization,default=false}}}
 end
+local function dockSize(context)
+    local vertical=context.orientation=="vertical"
+    local size=context.logicalSize
+    local thickness=vertical and size.width or size.height
+    -- Reserve a stable length so the Dock does not reflow at every lyric change.
+    if vertical then return math.min(112,math.max(32,thickness*2.8)) end
+    return math.min(304,math.max(104,thickness*5.5))
+end
+local function dockLabel(m)
+    local lines=m.client.lines
+    if m.status=="ready" and m.clock and #lines>0 then
+        local position=clock.position(m.clock,time.monotonic())-(tonumber(storage.get("offset")) or 0)-(m.client.offset or 0)
+        local line=lines[clock.index(lines,position)]
+        if line then return (line.text:gsub("[%c]+"," ")),true end
+        return strings().instrumental,false
+    end
+    if V.enabled("hideIdlePlaceholder",false) and not m.playbackActive then return nil end
+    local c=strings()
+    return ((c[m.status] or c.waiting):gsub("[%c]+"," ")),false
+end
+local function renderDock(context,m)
+    local w,h=layout.width(),layout.height()
+    local label,active=dockLabel(m)
+    interaction.region({key="lyrics.dock",shape={type="rect",x=0,y=0,width=w,height=h},
+        events={contextMenu={id="lyrics.menu",scope="component"}},
+        accessibility={role="text",label=label or l10n.tr("lua_widget.desktop_lyrics.name")}})
+    if not label then return end
+
+    local vertical=context.orientation=="vertical"
+    local scale=context.dpi.scaleX
+    local thickness=vertical and w or h
+    local padding=math.min(6*scale,thickness*0.12)
+    local width,height=w-2*padding,h-2*padding
+    if width<1 or height<1 then return end
+    local preferred=14*scale*(tonumber(storage.get("textScale")) or 100)/100
+    local font=math.max(1,math.min(preferred,thickness*(vertical and 0.34 or 0.52),height*0.74))
+    local color=widget.theme().contentTheme==1 and 0x142235 or 0xFFFFFF
+    local alpha=active and 1 or 0.72
+    if hasInkAlignment then
+        draw.text(w/2,h/2,label,font,color,width,true,not vertical,height,alpha,nil,{x="center",y="center"})
+    else
+        local measure=draw.measureText(label,font,vertical and width or 0,true)
+        draw.text((w-math.min(width,measure.width))/2,(h-math.min(height,measure.height))/2,
+            label,font,color,width,true,not vertical,height,alpha)
+    end
+end
 return widget.define({name=strings().name,useCustomStyle=true,followPersonalizationDefault=false,showTitle=false,
     setup=setup,view=V.view,event=event,settings=settings(),
+    dock=hasBar and {size=dockSize,render=renderDock} or nil,
     menu=function()
         local c=strings();local mode=storage.get("lyricMode")=="dynamic" and "dynamic" or "scroll"
         local current="\t"..l10n.tr("menu.status.current")

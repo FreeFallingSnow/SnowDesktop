@@ -215,6 +215,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 - `widget.panel`、`widget.dialog`、`widget.popover`：对应宿主 surface 的打开和关闭能力；
   surface 内返回声明式树时还应分别探测 `view.surface.panel/dialog/popover`。
 - `widget.bar`：声明状态栏前景及面板，或在 Dock 两端呈现内容。桌面入口沿用 API v2。
+- `widget.statusBar.optionalPanel`：允许声明省略 `panel` 的状态栏条目。
 - `widget.menuItemVisibility`：作者可用 `ui.menu` 菜单项的 `visibleOn` 声明显示位置。
 
 ### `widget`
@@ -273,16 +274,19 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 在清单的 `optionalFeatures` 添加 `widget.bar`，并用 `widget.hasFeature("widget.bar")` 判断
 是否传入 `statusBar`、`dock`。旧宿主继续使用描述符的桌面 `render` 或 `view`。
 
-- `statusBar={mode?, glyph?, size?, render?, panel, panelWidth?, panelHeight?}`。用 `glyph` 声明内置
+- `statusBar={mode?, glyph?, size?, render?, panel?, panelWidth?, panelHeight?}`。用 `glyph` 声明内置
   Fluent 单字形作为栏上内容，条目可放到左侧或右侧的组件图标序列。声明 `render(context, model)`
   后，条目可与监控项混合排序，`glyph` 可作为自定义绘制失败时的回退。`render` 绘制前景内容，宿主
   绘制背景材质，并在分配的矩形内裁切前景。
   前景 `context.surface` 为 `"statusBar"`，可用 `layout.width()` 和 `layout.height()` 获取实际尺寸。
-  可选的 `size(context, model)` 返回逻辑像素宽度，测量上下文的两个维度均为状态栏厚度，默认宽度为 28。
+  自定义前景可用 `size(context, model)` 返回逻辑像素宽度，测量上下文的两个维度均为状态栏厚度，默认宽度为 28。
+  纯图标采用与原生状态栏按钮相同的尺寸。
   两种条目都支持 `mode="placement"`（默认）和 `mode="shortcut"`。前者将桌面实例移到状态栏，后者保留
-  桌面卡片并添加状态栏入口。点击图标或未绑定动作的自定义前景时，宿主以该条目为锚点打开独立面板，
+  桌面卡片并添加状态栏入口。声明 `panel` 时，点击图标或未绑定动作的自定义前景会以该条目为锚点打开独立面板，
   并执行专用的 `panel(context, model)`。回调中的 `context.surface` 为 `"popover"`。可以即时绘制，
   或探测 `view.surface.popover` 后返回视图树。
+  纯展示条目可以在 `optionalFeatures` 声明并通过 `widget.hasFeature("widget.statusBar.optionalPanel")`
+  探测省略面板的能力。省略 `panel` 时仍可声明自定义点击动作和右键菜单。
   `panelWidth` 默认 360，允许 200–720。`panelHeight` 默认 200，允许 120–720。
   右键点击单字形时，宿主向 `menu(context, model, request)` 投递组件菜单请求 `component.menu`。
   自定义前景通过 `interaction.region` 声明自己的组件菜单请求。

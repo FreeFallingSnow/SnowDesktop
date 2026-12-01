@@ -789,8 +789,8 @@ PreviewRenderResult RenderWidgetPreview(
     if (!desktop)
     {
         const auto presentation = engine.GetBarPresentation(kPreviewWidgetId);
-        if (!presentation || (dock ? !presentation->dock :
-            (!presentation->statusContent && presentation->statusGlyph.empty())))
+        if (!presentation || (dock && !presentation->dock) || (panel && !presentation->statusPanel) ||
+            (status && !presentation->statusContent && presentation->statusGlyph.empty()))
         {
             result.stage = "request.surface";
             result.error = "the component does not declare the requested bar surface";
@@ -804,7 +804,8 @@ PreviewRenderResult RenderWidgetPreview(
         }
         else
         {
-            const int length = status
+            const int length = status && !presentation->statusContent
+                ? static_cast<int>(std::ceil(28.f * dpiScale)) : status
                 ? engine.MeasureWidgetStatusBar(kPreviewWidgetId, nullptr, request.dpi, thicknessPx)
                 : engine.MeasureWidgetDock(kPreviewWidgetId, nullptr, request.dpi, thicknessPx, vertical);
             result.componentWidth = vertical ? thicknessPx : length;

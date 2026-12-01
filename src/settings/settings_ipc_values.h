@@ -83,7 +83,7 @@ SD_IPC_FIELDS(shell_extensions::Preferences, v.enabled, v.selections, v.hidden, 
 SD_IPC_FIELDS(TrayPanelSettings, v.id, v.horizontalScroll, v.items);
 SD_IPC_FIELDS(StatusBarItemMonitorVisibility,
     v.menu, v.cpu, v.memory, v.gpu, v.processorPower, v.traffic, v.diskIo, v.tray, v.controlCenter,
-    v.clock, v.notifications);
+    v.clock, v.notifications, v.quickSearch, v.taskView, v.foregroundAppName, v.showDesktop);
 SD_IPC_FIELDS(StatusBarSettings,
     v.enabled, v.position, v.monitorScope, v.monitorVisibility, v.scale, v.theme,
     v.clock, v.tray, v.network, v.volume, v.battery, v.controlCenter,
@@ -99,7 +99,8 @@ SD_IPC_FIELDS(StatusBarSettings,
     v.trayHorizontalScroll, v.trayPanels,
     v.cpuTemperature, v.cpuPower, v.cpuFrequency, v.gpuTemperature, v.gpuPower, v.gpuFrequency, v.gpuAdapterId,
     v.cpuReadoutMode, v.memoryReadoutMode, v.gpuReadoutMode, v.trafficReadoutMode,
-    v.processorPower, v.diskIo, v.processorPowerReadoutMode, v.diskIoReadoutMode, v.itemMonitorVisibility);
+    v.processorPower, v.diskIo, v.processorPowerReadoutMode, v.diskIoReadoutMode, v.itemMonitorVisibility,
+    v.foregroundAppNameBefore, v.foregroundAppNameAfter);
 SD_IPC_FIELDS(app_fonts::Selection, v.package, v.family);
 SD_IPC_FIELDS(PopupAppearanceRule, v.enabled, v.theme);
 SD_IPC_FIELDS(runtime_modules::Target, v.process, v.name, v.explorer, v.access, v.hook32);

@@ -54,8 +54,10 @@ to provide the desktop `render` or `view` for older hosts.
   either the left or the right icon sequence. Provide `render` to draw custom
   foreground content. The host lets the user sort that entry among monitoring
   items and draws the bar material. For either kind, choose `shortcut` to keep
-  the desktop card or `placement` to move the instance onto the bar. Give the
-  clicked panel its own `panel` callback and layout.
+  the desktop card or `placement` to move the instance onto the bar. Icons use
+  the host's native button size. Give a clicked panel its own `panel` callback
+  and layout. For a readout that needs no panel, probe `widget.statusBar.optionalPanel`
+  before registering an entry without `panel`.
 - **Dock.** Use `context.orientation` to select the main axis. A horizontal
   Dock has limited height and grows in width. A vertical Dock has limited
   width and grows in height. In `dock.size`, measure in logical pixels. In

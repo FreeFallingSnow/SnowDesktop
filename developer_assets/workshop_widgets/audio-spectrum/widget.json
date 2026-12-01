@@ -271,5 +271,9 @@
     "view.tree.core",
     "widget.size.aspectRatio"
   ],
-  "optionalFeatures": []
+  "optionalFeatures": [
+    "draw.immediate",
+    "settings.changeEvent",
+    "widget.bar"
+  ]
 }

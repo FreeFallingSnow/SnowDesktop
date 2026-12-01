@@ -56,6 +56,7 @@ struct LuaWidgetBarPopupAnchor
 {
     RECT bounds{}; // Desktop client pixels.
     DockPosition edge{};
+    HWND owner = nullptr;
 };
 
 struct LuaWidgetPanelRequest
@@ -66,6 +67,7 @@ struct LuaWidgetPanelRequest
     std::string placement = "auto";
     std::string anchorKey;
     std::string desktopOpenerKey;
+    std::string barOpenerKey;
     RECT anchorRect{};
     bool hasAnchor = false;
     bool showHeader = true;
@@ -76,10 +78,12 @@ struct LuaWidgetPanelRequest
     bool modal = false;
     bool desktopGesture = false;
     bool panelGesture = false;
+    bool focusOnOpen = true;
     bool statusBarPanel = false;
     HMONITOR statusBarMonitor = nullptr;
     UINT statusBarDpi = 0;
     std::optional<DockPosition> barPopupEdge;
+    HWND barPopupOwner = nullptr;
 };
 
 struct LogicalSlotPickerRequest

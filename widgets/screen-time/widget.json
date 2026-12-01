@@ -172,6 +172,7 @@
     "task.system.openSettings"
   ],
   "optionalFeatures": [
+    "widget.bar",
     "widget.context",
     "data.system.screenTime.appIcons",
     "interaction.accessibility.metadata",
