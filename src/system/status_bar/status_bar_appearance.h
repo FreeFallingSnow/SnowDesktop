@@ -24,19 +24,8 @@ inline PersonalizationSettings ResolveStatusBarAppearance(const SurfaceTheme& th
     if (theme.mode < 0) return global;
     if (theme.mode == 4) return theme.appearance;
     if (theme.mode == kStatusBarThemeTransparentDarkText || theme.mode == kStatusBarThemeTransparentLightText)
-    {
-        // Match the taskbar's transparent material while choosing text contrast
-        // explicitly; leave all glass, gradients and edge effects disabled.
-        auto appearance = MakeAppearancePreset(theme.mode == kStatusBarThemeTransparentDarkText ?
-            kAppearancePresetLight : kAppearancePresetDark);
-        appearance.backgroundPreset = kAppearancePresetTaskbarTransparent;
-        appearance.widgetBgR = appearance.widgetBgG = appearance.widgetBgB = appearance.widgetAlpha = 0;
-        appearance.widgetBorderR = appearance.widgetBorderG = appearance.widgetBorderB = appearance.widgetBorderAlpha = 0;
-        appearance.gradientEndA = 0;
-        appearance.glassEnabled = appearance.acrylicEnabled = appearance.widgetEdgeHighlightEnabled = false;
-        appearance.panelGradient.enabled = false;
-        return appearance;
-    }
+        return ResolveBarMonitorTheme({theme.mode == kStatusBarThemeTransparentDarkText ?
+            kBarThemeTransparentDarkText : kBarThemeTransparentLightText, {}}, global);
     if (theme.mode == 5 || theme.mode == 6)
         return MakeAppearancePreset(theme.mode == 5 ? kAppearancePresetGlassDark : kAppearancePresetGlassLight);
     return MakeAppearancePreset(AppearancePresetFromFourThemeSelection(theme.mode));
@@ -48,6 +37,7 @@ struct StatusBarSceneState
 {
     bool appWindow = false;
     bool maximizedOrFullscreen = false;
+    BarMonitorRole role = BarMonitorRole::First;
 };
 
 inline const SurfaceTheme& ResolveStatusBarSceneTheme(const StatusBarSettings& settings,
@@ -61,6 +51,16 @@ inline const SurfaceTheme& ResolveStatusBarSceneTheme(const StatusBarSettings& s
 inline PersonalizationSettings ResolveStatusBarAppearance(const StatusBarSettings& settings,
     const PersonalizationSettings& global, const StatusBarSceneState& state)
 {
-    return ResolveStatusBarAppearance(ResolveStatusBarSceneTheme(settings, state), global);
+    if (state.role == BarMonitorRole::First)
+        return ResolveStatusBarAppearance(ResolveStatusBarSceneTheme(settings, state), global);
+    const auto& themes = state.role == BarMonitorRole::Last ? settings.lastMonitorThemes : settings.otherMonitorThemes;
+    const auto scene = ActiveBarThemeScene(themes, state.appWindow, state.maximizedOrFullscreen,
+        settings.appWindow.enabled, settings.maximizedWindow.enabled);
+    const auto& selection = themes.At(scene);
+    if (!selection && scene != BarThemeScene::Default)
+        return ResolveStatusBarAppearance(scene == BarThemeScene::MaximizedWindow ?
+            settings.maximizedWindow.theme : settings.appWindow.theme, global);
+    const auto& theme = BarThemeUsesScreenDefault(selection) ? themes.defaultTheme : selection;
+    return theme ? ResolveBarMonitorTheme(*theme, global) : ResolveStatusBarAppearance(settings.theme, global);
 }
 }

@@ -237,6 +237,19 @@ inline constexpr auto Fields<PopupAppearanceRule> = std::to_array<Description>({
 });
 
 template<>
+inline constexpr auto Fields<BarMonitorTheme> = std::to_array<Description>({
+    {"preset", "Selects the screen theme. -2 uses this screen's default and applies only to window scenes. -1 follows the global theme. 0 and 1 select dark and light, 6 and 7 dark and light glass, 9 custom, and 10 and 11 dark and light acrylic. Dock also supports 13 for transparent glass, and the standalone status bar supports 14 and 15 for a transparent background with dark or light text."},
+    {"appearance", "Defines the material and text for custom preset 9. Dock corner radius follows the existing Dock corner-radius setting."},
+});
+
+template<>
+inline constexpr auto Fields<BarMonitorThemes> = std::to_array<Description>({
+    {"defaultTheme", "Applies when no window scene matches, or when the matching screen scene explicitly uses this screen's default. Null follows the first screen's default."},
+    {"appWindow", "Applies while an app window is visible on this screen. Null inherits whether the first screen's app-window rule is enabled and which theme it uses."},
+    {"maximizedWindow", "Applies ahead of the app-window rule while this screen has a maximized or fullscreen app window. Null inherits the first screen's maximized-window rule."},
+});
+
+template<>
 inline constexpr auto Fields<StatusBarAppearanceRule> = std::to_array<Description>({
     {"enabled", "Applies the configured status bar appearance when the corresponding window state is active."},
     {"theme", "Defines the material and foreground theme for this window-state override."},
@@ -344,6 +357,8 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"windowTitlesOnlyMultiple", "Limits Dock titles to applications with at least two eligible windows or taskbar documents when showWindowTitles is enabled. New settings default to true. False shows titles for single-window applications as well. The choice is saved even while titles are off and applies to every Dock with a running area."},
     {"lastMonitorOverride", "Overrides selected Dock fields for the last monitor in SnowDesktop's monitor order. Null fields follow the first monitor's settings. Editing requires Advanced Features."},
     {"otherMonitorOverride", "Overrides selected Dock fields for every monitor between the first and the last. Null fields follow the first monitor's settings. Editing requires Advanced Features."},
+    {"lastMonitorThemes", "Overrides the default and two window-scene themes for the last screen. A status bar merged with the Dock on this screen shares its appearance. Adding overrides requires Advanced Features."},
+    {"otherMonitorThemes", "Overrides the default and two window-scene themes for screens between the first and last. Each screen matches window scenes independently. Adding overrides requires Advanced Features."},
 });
 
 template<>
@@ -527,6 +542,8 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"metricOrder", "Orders the six information groups by identifier: cpu, gpu, memory, processorPower, traffic and diskIo. Only enabled groups appear."},
     {"lastMonitorOverride", "Overrides selected status bar fields for the last monitor. Null fields follow the first monitor's settings. Editing requires Advanced Features."},
     {"otherMonitorOverride", "Overrides selected status bar fields for all monitors between the first and last. Null fields follow the first monitor's settings. Editing requires Advanced Features."},
+    {"lastMonitorThemes", "Overrides the standalone status bar's default and window-scene themes for the last screen. A merged bar follows its screen's Dock theme. Adding overrides requires Advanced Features."},
+    {"otherMonitorThemes", "Overrides the standalone status bar's default and window-scene themes for screens between the first and last. Each screen matches window scenes independently. Adding overrides requires Advanced Features."},
     {"trayHorizontalScroll", "Shows the default overflow panel as a single horizontally scrolling row when enabled, or as a tiled grid when disabled."},
     {"trayPanels", "Lists additional overflow panels in display order, starting at the status bar. Each entry has a unique integer id from 1 to 512, a horizontalScroll flag, and items containing persistent tray IDs. Pinned IDs stay on the status bar. Unassigned IDs appear in the default panel. Empty groups are removed, while an offline item's assignment is retained."},
     {"cpuTemperature", "Retained for old configurations. The CPU group now shows temperature whenever it is available."},

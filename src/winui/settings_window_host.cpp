@@ -2246,7 +2246,18 @@ struct SettingsWindowHost::Impl
             return state->owner->options.iconLibrary(std::move(request));
         });
 
+        const auto barFeatureStatus = [weak] {
+            const auto state = weak.lock();
+            return state && state->alive.load() && state->owner && state->owner->options.advancedFeatureStatus
+                ? state->owner->options.advancedFeatureStatus() : GeneralAdvancedFeatureStatus{};
+        };
+        const auto openBarFeatureUnlock = [weak] {
+            if (const auto state = weak.lock(); state && state->alive.load() && state->owner)
+                state->owner->RequestRoute(SettingsRoute::ForPage(SettingsPage::General, "general.advancedFeatures.unlockRequired"));
+        };
         PersonalizationPageActions personalization;
+        personalization.advancedFeatureStatus = barFeatureStatus;
+        personalization.openAdvancedFeatureUnlock = openBarFeatureUnlock;
         personalization.themeLibrary = [weak](std::uint64_t generation, const ThemeLibraryRequest& request) {
             const auto state = weak.lock();
             if (!state || !state->alive.load() || !state->owner) return ThemeLibraryResult{};
@@ -2376,15 +2387,8 @@ struct SettingsWindowHost::Impl
         shell->SetDesktopPageActions(std::move(desktop));
 
         DockPageActions dock;
-        dock.advancedFeatureStatus = [weak] {
-            const auto state = weak.lock();
-            return state && state->alive.load() && state->owner && state->owner->options.advancedFeatureStatus
-                ? state->owner->options.advancedFeatureStatus() : GeneralAdvancedFeatureStatus{};
-        };
-        dock.openAdvancedFeatureUnlock = [weak] {
-            if (const auto state = weak.lock(); state && state->alive.load() && state->owner)
-                state->owner->RequestRoute(SettingsRoute::ForPage(SettingsPage::General, "general.advancedFeatures.unlockRequired"));
-        };
+        dock.advancedFeatureStatus = barFeatureStatus;
+        dock.openAdvancedFeatureUnlock = openBarFeatureUnlock;
         dock.themeLibrary = [weak](std::uint64_t generation, const ThemeLibraryRequest& request) {
             const auto state = weak.lock();
             return state && state->alive.load() && state->owner ? state->owner->ThemeOperation(generation, request) : ThemeLibraryResult{};

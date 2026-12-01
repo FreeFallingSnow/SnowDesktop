@@ -99,7 +99,9 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
     if (!input.IsObject()) return false;
     StatusBarSettings value;
     if (!ReadBarMonitorOverride(input, "lastMonitorOverride", value.lastMonitorOverride) ||
-        !ReadBarMonitorOverride(input, "otherMonitorOverride", value.otherMonitorOverride))
+        !ReadBarMonitorOverride(input, "otherMonitorOverride", value.otherMonitorOverride) ||
+        !DecodeBarMonitorThemes(input, "lastMonitorThemes", value.lastMonitorThemes, true) ||
+        !DecodeBarMonitorThemes(input, "otherMonitorThemes", value.otherMonitorThemes, true))
         return false;
     bool valid = true;
     int sceneVersion = 1;
@@ -251,6 +253,10 @@ std::string EncodeStatusBarSettings(StatusBarSettings value)
     WriteBarMonitorOverride(text, value.lastMonitorOverride);
     text << ",\"otherMonitorOverride\":";
     WriteBarMonitorOverride(text, value.otherMonitorOverride);
+    const auto lastMonitorThemes = EncodeBarMonitorThemes(value.lastMonitorThemes, true);
+    const auto otherMonitorThemes = EncodeBarMonitorThemes(value.otherMonitorThemes, true);
+    if (lastMonitorThemes.empty() || otherMonitorThemes.empty()) return {};
+    text << ",\"lastMonitorThemes\":" << lastMonitorThemes << ",\"otherMonitorThemes\":" << otherMonitorThemes;
     bool valid = true;
     VisitStatusBarStoredAppearanceRules([&](const char* key, auto member) {
         const auto& rule = value.*member;

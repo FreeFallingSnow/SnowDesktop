@@ -2428,19 +2428,10 @@ PersonalizationSettings DesktopApp::ResolveSystemTaskbarAppearance(
 
 PersonalizationSettings DesktopApp::CurrentDockAppearance(HMONITOR monitor) const
 {
-    const auto& global = CurrentPersonalization();
-    if (monitor)
-    {
-        const auto observed = observedMonitorWindows_.find(monitor);
-        if (observed != observedMonitorWindows_.end())
-        {
-            if (dockSettings_.maximizedWindow.enabled && observed->second.MaximizedOrFullscreen())
-                return ResolveDockRuleAppearance(dockSettings_, dockSettings_.maximizedWindow, global);
-            if (dockSettings_.appWindow.enabled && observed->second.visible)
-                return ResolveDockRuleAppearance(dockSettings_, dockSettings_.appWindow, global);
-        }
-    }
-    return ResolveDockAppearance(dockSettings_, global);
+    const auto observed = observedMonitorWindows_.find(monitor);
+    const bool known = monitor && observed != observedMonitorWindows_.end();
+    return ResolveDockMonitorAppearance(dockSettings_, CurrentPersonalization(), BarRoleForMonitor(monitor),
+        known && observed->second.visible, known && observed->second.MaximizedOrFullscreen());
 }
 
 void DesktopApp::LoadDockSettingsAndApply()

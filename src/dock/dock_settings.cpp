@@ -104,6 +104,26 @@ PersonalizationSettings ResolveDockRuleAppearance(const DockSettings& settings,
     return value;
 }
 
+PersonalizationSettings ResolveDockMonitorAppearance(const DockSettings& settings,
+    const PersonalizationSettings& global, BarMonitorRole role, bool appWindow, bool maximized)
+{
+    using namespace snowdesktop;
+    static const BarMonitorThemes first;
+    const auto& themes = role == BarMonitorRole::First ? first :
+        role == BarMonitorRole::Last ? settings.lastMonitorThemes : settings.otherMonitorThemes;
+    const auto scene = ActiveBarThemeScene(themes, appWindow, maximized,
+        settings.appWindow.enabled, settings.maximizedWindow.enabled);
+    const auto& selection = themes.At(scene);
+    if (!selection && scene != BarThemeScene::Default)
+        return ResolveDockRuleAppearance(settings,
+            scene == BarThemeScene::MaximizedWindow ? settings.maximizedWindow : settings.appWindow, global);
+    const auto& theme = BarThemeUsesScreenDefault(selection) ? themes.defaultTheme : selection;
+    if (!theme) return ResolveDockAppearance(settings, global);
+    auto appearance = ResolveBarMonitorTheme(*theme, global);
+    appearance.cornerRadius = settings.followComponentCornerRadius ? global.cornerRadius : settings.cornerRadius;
+    return appearance;
+}
+
 void SelectDockAppearance(DockSettings& settings, bool followGlobal,
     int preset, const PersonalizationSettings& global)
 {
@@ -1638,6 +1658,9 @@ bool LoadDockSettings(const wchar_t* path, DockSettings& settings)
     if (!snowdesktop::ReadBarMonitorOverride(gradientDocument, "lastMonitorOverride", settings.lastMonitorOverride) ||
         !snowdesktop::ReadBarMonitorOverride(gradientDocument, "otherMonitorOverride", settings.otherMonitorOverride))
         return false;
+    if (!snowdesktop::DecodeBarMonitorThemes(gradientDocument, "lastMonitorThemes", settings.lastMonitorThemes, false) ||
+        !snowdesktop::DecodeBarMonitorThemes(gradientDocument, "otherMonitorThemes", settings.otherMonitorThemes, false))
+        return false;
     if (!snowdesktop::ReadTaskbarMaterials(gradientDocument, settings)) return false;
     if (taskbarStyle.backgroundPreset == kAppearancePresetTaskbarTransparent)
         taskbarStyle = MakeTransparentTaskbarAppearance();
@@ -1727,7 +1750,11 @@ bool SaveDockSettings(const wchar_t* path, const DockSettings& settings)
     snowdesktop::WriteBarMonitorOverride(file, settings.lastMonitorOverride);
     file << ",\n  \"otherMonitorOverride\": ";
     snowdesktop::WriteBarMonitorOverride(file, settings.otherMonitorOverride);
-    file << ",\n";
+    const auto lastMonitorThemes = snowdesktop::EncodeBarMonitorThemes(settings.lastMonitorThemes, false);
+    const auto otherMonitorThemes = snowdesktop::EncodeBarMonitorThemes(settings.otherMonitorThemes, false);
+    if (lastMonitorThemes.empty() || otherMonitorThemes.empty()) return false;
+    file << ",\n  \"lastMonitorThemes\": " << lastMonitorThemes
+         << ",\n  \"otherMonitorThemes\": " << otherMonitorThemes << ",\n";
     file << "  \"floatingShortcutMode\": "
          << (settings.floatingShortcutMode ? "true" : "false") << ",\n";
     file << "  \"floatingHotkeyModifiers\": "

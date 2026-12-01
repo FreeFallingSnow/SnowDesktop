@@ -5,6 +5,7 @@
 #include "dock_fullscreen_types.h"
 #include "dock_tray_types.h"
 #include "dock_settings_defaults.h"
+#include "theme/bar_monitor_themes.h"
 #include "theme/personalization_types.h"
 
 #include <windows.h>
@@ -48,6 +49,7 @@ struct DockAppearanceRule
 struct DockSettings : DockLayoutSettings
 {
     DockMonitorOverride lastMonitorOverride, otherMonitorOverride;
+    snowdesktop::BarMonitorThemes lastMonitorThemes, otherMonitorThemes;
     int monitorVisibility = kDefaultBarMonitorVisibility;
     bool showWindowTitles = false;
     bool windowTitlesOnlyMultiple = true;
@@ -67,6 +69,12 @@ struct DockSettings : DockLayoutSettings
             value.windowEffect.value_or(windowEffect)};
     }
     bool operator==(const DockSettings&) const = default;
+
+    [[nodiscard]] bool HasAppearanceScenes() const noexcept
+    {
+        return appWindow.enabled || maximizedWindow.enabled || lastMonitorThemes.appWindow ||
+            lastMonitorThemes.maximizedWindow || otherMonitorThemes.appWindow || otherMonitorThemes.maximizedWindow;
+    }
 
     [[nodiscard]] bool UsesReservedSpaceBackdrop(BarMonitorRole role = BarMonitorRole::First) const noexcept
     {

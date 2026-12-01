@@ -44,6 +44,8 @@ PersonalizationSettings ResolveDockAppearance(const DockSettings& settings, cons
 PersonalizationSettings ResolveDockRuleAppearance(const DockSettings& settings,
     const DockAppearanceRule& rule, const PersonalizationSettings& global);
 
+PersonalizationSettings ResolveDockMonitorAppearance(const DockSettings& settings,
+    const PersonalizationSettings& global, BarMonitorRole role, bool appWindow, bool maximized);
 void SelectDockAppearance(DockSettings& settings, bool followGlobal,
     int preset, const PersonalizationSettings& global);
 

@@ -113,6 +113,16 @@ void Enrich(Value& schema, const std::string& path)
         Choices(schema, "launchEffect", {0, 1, 2});
         Choices(schema, "windowEffect", {0, 1, 2, 3, 4});
     }
+    if (path.find("MonitorThemes.") != std::string::npos)
+    {
+        const bool scene = !path.ends_with(".defaultTheme");
+        if (path.starts_with("general.statusBar"))
+            Choices(schema, "preset", scene ? std::initializer_list<int>{-2, -1, 0, 1, 6, 7, 9, 10, 11, 14, 15} :
+                std::initializer_list<int>{-1, 0, 1, 6, 7, 9, 10, 11, 14, 15});
+        else
+            Choices(schema, "preset", scene ? std::initializer_list<int>{-2, -1, 0, 1, 6, 7, 9, 10, 11, 13} :
+                std::initializer_list<int>{-1, 0, 1, 6, 7, 9, 10, 11, 13});
+    }
     if (path == "general.statusBar.lastMonitorOverride" || path == "general.statusBar.otherMonitorOverride")
     {
         Range(schema, "scale", .75, 3);
@@ -277,10 +287,17 @@ void CheckCorrelatedValues(const SettingsValues& values, const Value& changes, c
         if (!ValidatePanelGradient(value.panelGradient) || !ValidateEdgeLight(value.edgeLight))
             throw Error("invalid_params", "Invalid panel gradient or edge-light configuration", -32602);
     };
+    const auto checkMonitorThemes = [&](const auto& bar) {
+        for (const auto* profile : {&bar.lastMonitorThemes, &bar.otherMonitorThemes})
+            for (const auto scene : kBarThemeScenes)
+                if (const auto& theme = profile->At(scene); theme)
+                    checkAppearance(theme->appearance);
+    };
     if (changes.Find("personalization")) checkAppearance(values.personalization);
     if (changes.Find("general"))
     {
         const auto& general = values.general;
+        checkMonitorThemes(general.statusBar);
         for (const auto* surface : {&general.quickNavigationAppearance, &general.collectionPopupAppearance,
                 &general.globalQuickNavigationAppearance, &general.globalCollectionPopupAppearance,
                 &general.tooltipAppearanceOverride.theme, &general.barPanelAppearanceOverride.theme,
@@ -289,6 +306,7 @@ void CheckCorrelatedValues(const SettingsValues& values, const Value& changes, c
     }
     if (changes.Find("dock"))
     {
+        checkMonitorThemes(values.dock);
         checkAppearance(values.dock.customAppearance); checkAppearance(values.dock.systemTaskbarAppearance);
         checkAppearance(values.dock.maximizedWindow.appearance);
         checkAppearance(values.dock.appWindow.appearance);
@@ -423,7 +441,7 @@ Value HandleGlobalSettings(std::string_view method, const Value& params, const T
     {
         const auto addingOverride = [](const Value* domain) {
             if (!domain) return false;
-            for (const auto* name : {"lastMonitorOverride", "otherMonitorOverride"})
+            for (const auto* name : {"lastMonitorOverride", "otherMonitorOverride", "lastMonitorThemes", "otherMonitorThemes"})
                 if (const auto* row = domain->Find(name); row && row->IsObject())
                     for (const auto& [key, field] : row->object)
                         if (!field.IsNull()) return true;

@@ -35,6 +35,8 @@ SD_IPC_FIELDS(PersonalizationSettings,
     v.windowPinBorderEnabled, v.windowPinBorderR, v.windowPinBorderG, v.windowPinBorderB,
     v.windowPinBorderWidth, v.windowPinBorderOpacity, v.folderDoubleClickPreview);
 SD_IPC_FIELDS(SurfaceTheme, v.mode, v.customized, v.appearance);
+SD_IPC_FIELDS(BarMonitorTheme, v.preset, v.appearance);
+SD_IPC_FIELDS(BarMonitorThemes, v.defaultTheme, v.appWindow, v.maximizedWindow);
 SD_IPC_FIELDS(StatusBarAppearanceRule, v.enabled, v.theme);
 SD_IPC_FIELDS(SystemTaskbarDynamicRule,
     v.enabled, v.themeMode, v.contentTheme, v.appearance);
@@ -59,7 +61,8 @@ SD_IPC_FIELDS(DockSettings,
     v.followComponentAppearance, v.customAppearance, v.appearancePreset, v.classicTaskbarSystemTheme, v.trayApplications,
     v.followComponentCornerRadius, v.cornerRadius, v.attentionDotSizeScale, v.attentionDotOffset,
     v.blurReservedSpace, v.maximizedWindow, v.appWindow,
-    v.edgeCentered, v.showWindowTitles, v.windowTitlesOnlyMultiple, v.lastMonitorOverride, v.otherMonitorOverride);
+    v.edgeCentered, v.showWindowTitles, v.windowTitlesOnlyMultiple, v.lastMonitorOverride, v.otherMonitorOverride,
+    v.lastMonitorThemes, v.otherMonitorThemes);
 SD_IPC_FIELDS(NavigationSettings,
     v.enabled, v.modifiers, v.virtualKey, v.desktopViewMode, v.lastCollapsed, v.layout, v.prefixes, v.defaultEngine, v.engines, v.colors,
     v.mappingViewMode, v.widgetSortByInitial, v.appSuggestionsEnabled, v.favoritesEnabled, v.favorites);
@@ -87,7 +90,8 @@ SD_IPC_FIELDS(StatusBarSettings,
     v.quickControlOrder, v.hiddenQuickControls, v.clockShowSeconds, v.timeNotificationRightAligned, v.batteryPercentage, v.showDesktop,
     v.controlCenterSingleIcon, v.notifications, v.showOnlyWhenSummoned, v.edgeRevealGesture,
     v.foregroundAppName, v.foregroundAppNameCentered, v.appWindow, v.metricOrder,
-    v.lastMonitorOverride, v.otherMonitorOverride, v.trayHorizontalScroll, v.trayPanels,
+    v.lastMonitorOverride, v.otherMonitorOverride, v.lastMonitorThemes, v.otherMonitorThemes,
+    v.trayHorizontalScroll, v.trayPanels,
     v.cpuTemperature, v.cpuPower, v.cpuFrequency, v.gpuTemperature, v.gpuPower, v.gpuFrequency, v.gpuAdapterId,
     v.cpuReadoutMode, v.memoryReadoutMode, v.gpuReadoutMode, v.trafficReadoutMode,
     v.processorPower, v.diskIo, v.processorPowerReadoutMode, v.diskIoReadoutMode);

@@ -1,5 +1,6 @@
 #pragma once
 #include "dock/dock_layout_settings.h"
+#include "theme/bar_monitor_themes.h"
 #include "theme/surface_theme_types.h"
 #include <cstddef>
 #include <string>
@@ -70,6 +71,7 @@ struct StatusBarSettings
     int edgeRevealGesture = 1; // 0=swipe, 1=hover; independent bars default to hover.
     float scale = 1.0f;
     StatusBarMonitorOverride lastMonitorOverride, otherMonitorOverride;
+    BarMonitorThemes lastMonitorThemes, otherMonitorThemes;
     int monitorVisibility = kDefaultBarMonitorVisibility;
     SurfaceTheme theme;
     StatusBarAppearanceRule appWindow, maximizedWindow;

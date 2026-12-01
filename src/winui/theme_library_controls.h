@@ -299,6 +299,19 @@ public:
         current_ = themes::CaptureTarget(target_, values);
         Refresh();
     }
+    void SyncSelection(int nativeIndex, const SettingsValues& values, const ThemeLibraryResult& result)
+    {
+        nativeIndex_ = nativeIndex;
+        current_ = themes::CaptureTarget(target_, values);
+        if (result.succeeded)
+        {
+            library_ = result.library;
+            sharing_ = result.sharingAvailable;
+            workshop_ = result.workshopAvailable;
+            publishedUrls_ = result.publishedUrls;
+        }
+        RefreshChoices();
+    }
     bool ApplySelection()
     {
         if (Synchronizing()) return true;

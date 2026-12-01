@@ -18,6 +18,31 @@ inline constexpr std::array<std::string_view, 17> AppearanceTargets{
     "statusBar/noWindow", "statusBar/maximizedWindow", "statusBar/appWindow",
     "dock/maximizedWindow", "dock/appWindow", "taskbar/shellUi", "taskbar/maximizedWindow", "taskbar/visibleWindow",
     "popup/tooltip", "popup/barPanel"};
+struct BarMonitorThemeTarget
+{
+    std::string_view id;
+    bool statusBar;
+    BarMonitorRole role;
+    BarThemeScene scene;
+};
+
+inline constexpr std::array BarMonitorThemeTargets{
+    BarMonitorThemeTarget{"dock/last/defaultTheme", false, BarMonitorRole::Last, BarThemeScene::Default},
+    BarMonitorThemeTarget{"dock/last/appWindow", false, BarMonitorRole::Last, BarThemeScene::AppWindow},
+    BarMonitorThemeTarget{"dock/last/maximizedWindow", false, BarMonitorRole::Last, BarThemeScene::MaximizedWindow},
+    BarMonitorThemeTarget{"dock/other/defaultTheme", false, BarMonitorRole::Other, BarThemeScene::Default},
+    BarMonitorThemeTarget{"dock/other/appWindow", false, BarMonitorRole::Other, BarThemeScene::AppWindow},
+    BarMonitorThemeTarget{"dock/other/maximizedWindow", false, BarMonitorRole::Other, BarThemeScene::MaximizedWindow},
+    BarMonitorThemeTarget{"statusBar/last/defaultTheme", true, BarMonitorRole::Last, BarThemeScene::Default},
+    BarMonitorThemeTarget{"statusBar/last/appWindow", true, BarMonitorRole::Last, BarThemeScene::AppWindow},
+    BarMonitorThemeTarget{"statusBar/last/maximizedWindow", true, BarMonitorRole::Last, BarThemeScene::MaximizedWindow},
+    BarMonitorThemeTarget{"statusBar/other/defaultTheme", true, BarMonitorRole::Other, BarThemeScene::Default},
+    BarMonitorThemeTarget{"statusBar/other/appWindow", true, BarMonitorRole::Other, BarThemeScene::AppWindow},
+    BarMonitorThemeTarget{"statusBar/other/maximizedWindow", true, BarMonitorRole::Other, BarThemeScene::MaximizedWindow}};
+
+const BarMonitorThemeTarget* FindBarMonitorThemeTarget(std::string_view id);
+const std::optional<BarMonitorTheme>& BarMonitorThemeSelection(
+    const SettingsValues& values, const BarMonitorThemeTarget& target);
 StatusBarAppearanceRule StatusBarSettings::* StatusRule(std::string_view target);
 SystemTaskbarDynamicRule DockSettings::* TaskbarRule(std::string_view target);
 Theme CaptureTarget(std::string_view target, const SettingsValues& values);

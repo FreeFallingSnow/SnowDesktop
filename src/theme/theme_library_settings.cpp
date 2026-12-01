@@ -110,6 +110,37 @@ SystemTaskbarDynamicRule DockSettings::* TaskbarRule(std::string_view target)
         target == "taskbar/visibleWindow" ? &DockSettings::systemTaskbarVisibleWindow : nullptr;
 }
 
+const BarMonitorThemeTarget* FindBarMonitorThemeTarget(std::string_view id)
+{
+    const auto found = std::find_if(BarMonitorThemeTargets.begin(), BarMonitorThemeTargets.end(),
+        [id](const auto& target) { return target.id == id; });
+    return found == BarMonitorThemeTargets.end() ? nullptr : &*found;
+}
+
+static auto& MonitorThemeSelection(auto& values, const BarMonitorThemeTarget& target)
+{
+    const bool last = target.role == BarMonitorRole::Last;
+    auto& bar = values.general.statusBar;
+    auto& dock = values.dock;
+    auto& profile = target.statusBar ? (last ? bar.lastMonitorThemes : bar.otherMonitorThemes) :
+        (last ? dock.lastMonitorThemes : dock.otherMonitorThemes);
+    return profile.At(target.scene);
+}
+
+const std::optional<BarMonitorTheme>& BarMonitorThemeSelection(
+    const SettingsValues& values, const BarMonitorThemeTarget& target)
+{
+    return MonitorThemeSelection(values, target);
+}
+
+static constexpr auto LocalAppearanceTargets = [] {
+    std::array<std::string_view, AppearanceTargets.size() + BarMonitorThemeTargets.size()> result{};
+    std::copy(AppearanceTargets.begin(), AppearanceTargets.end(), result.begin());
+    auto output = result.begin() + AppearanceTargets.size();
+    for (const auto& target : BarMonitorThemeTargets) *output++ = target.id;
+    return result;
+}();
+
 Theme CaptureTarget(std::string_view target, const SettingsValues& values)
 {
     if (target == "icon")
@@ -127,6 +158,14 @@ Theme CaptureTarget(std::string_view target, const SettingsValues& values)
     if (const auto member = TaskbarRule(target)) appearance = ResolveTaskbarRuleAppearance(values.dock.*member, values.personalization);
     if (target == "quickPanel") appearance = ResolveSurfaceTheme(values.general.quickNavigationAppearance,
         values.personalization, values.general.quickNavTheme, true, &values.general.globalQuickNavigationAppearance);
+    if (const auto* monitor = FindBarMonitorThemeTarget(target))
+    {
+        const bool visible = monitor->scene != BarThemeScene::Default;
+        const bool maximized = monitor->scene == BarThemeScene::MaximizedWindow;
+        appearance = monitor->statusBar ?
+            ResolveStatusBarAppearance(values.general.statusBar, values.personalization, {visible, maximized, monitor->role}) :
+            ResolveDockMonitorAppearance(values.dock, values.personalization, monitor->role, visible, maximized);
+    }
     const auto popupRule = PopupRule(target);
     if (target == "popup" || popupRule)
     {
@@ -276,11 +315,21 @@ bool SaveDraft(Library& library, Theme theme, const std::array<BindingDraft, 2>&
 
 void ReconcileReferences(Library& library, const SettingsValues& values)
 {
-    for (const auto target : AppearanceTargets)
+    for (const auto target : LocalAppearanceTargets)
     {
         auto found = library.references.find(std::string(target));
         if (found == library.references.end() || found->second.id.empty()) continue;
         const auto saved = Resolve(found->second.snapshot, found->second.id);
+        const auto* monitor = FindBarMonitorThemeTarget(target);
+        if (monitor)
+        {
+            const auto& selection = BarMonitorThemeSelection(values, *monitor);
+            if (!selection || selection->preset != kAppearancePresetCustom)
+            {
+                Detach(library, target);
+                continue;
+            }
+        }
         auto current = CaptureTarget(target, values);
         if (!saved || (current.kind == Kind::Icon ? !SameIconTheme(saved->icon, current.icon) : !AppliedAppearanceMatches(saved->appearance, current.appearance)) ||
             (current.kind == Kind::QuickPanel && (saved->layout != current.layout || saved->colors != current.colors)))
@@ -384,6 +433,12 @@ bool ApplyTarget(const Library& library, std::string_view target, std::string_vi
         ApplyAppearance(rule.appearance, theme->appearance);
         rule.appearancePreset = kAppearancePresetCustom;
     }
+    else if (const auto* monitor = FindBarMonitorThemeTarget(target))
+    {
+        auto appearance = snapshot.appearance;
+        appearance.backgroundPreset = kAppearancePresetCustom;
+        MonitorThemeSelection(values, *monitor) = BarMonitorTheme{kAppearancePresetCustom, std::move(appearance)};
+    }
     else if (target == "taskbar")
     { ApplyAppearance(values.dock.systemTaskbarAppearance, theme->appearance); values.dock.systemTaskbarFollowPersonalization = false; values.dock.systemTaskbarContentTheme = theme->appearance.contentTheme; }
     else if (const auto statusMember = StatusRule(target)) (values.general.statusBar.*statusMember).theme = snapshot;
@@ -439,10 +494,15 @@ std::vector<std::string> ApplySavedUpdate(const Library& library, std::string_vi
     std::map<std::string, Reference>* appliedReferences)
 {
     std::vector<std::string> targets;
-    for (const auto target : AppearanceTargets)
+    for (const auto target : LocalAppearanceTargets)
     {
         const auto reference = library.references.find(std::string(target));
         if (reference == library.references.end() || reference->second.id.empty()) continue;
+        if (const auto* monitor = FindBarMonitorThemeTarget(target))
+        {
+            const auto& selection = BarMonitorThemeSelection(values, *monitor);
+            if (!selection || selection->preset != kAppearancePresetCustom) continue;
+        }
         const auto popupRule = PopupRule(target);
         if ((target == "quickPanel" && values.general.quickNavigationAppearance.mode != 4) ||
             (target == "popup" && values.general.collectionPopupAppearance.mode != 4) ||
@@ -479,12 +539,17 @@ bool SwitchAppliedVersion(Library& library, std::string_view previous,
     auto nextLibrary = library;
     auto nextValues = values;
     std::vector<std::string> changed;
-    for (const auto target : AppearanceTargets)
+    for (const auto target : LocalAppearanceTargets)
     {
         const auto found = library.references.find(std::string(target));
         if (found == library.references.end() || found->second.id != previous || previous.empty()) continue;
         // Following surfaces belong to the global binding below, even if an
         // old independent reference still happens to have identical values.
+        if (const auto* monitor = FindBarMonitorThemeTarget(target))
+        {
+            const auto& selection = BarMonitorThemeSelection(values, *monitor);
+            if (!selection || selection->preset != kAppearancePresetCustom) continue;
+        }
         const auto popupRule = PopupRule(target);
         if ((target == "quickPanel" && values.general.quickNavigationAppearance.mode != 4) ||
             (target == "popup" && values.general.collectionPopupAppearance.mode != 4) ||

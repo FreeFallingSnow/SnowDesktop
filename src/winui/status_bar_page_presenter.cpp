@@ -4,6 +4,7 @@
 #include "theme/surface_theme.h"
 #include "settings/settings_snapshot.h"
 #include "status_bar_page_presenter.h"
+#include "bar_monitor_theme_editor.h"
 #include "bar_monitor_overrides_editor.h"
 #include "bar_monitor_visibility_editor.h"
 #include "settings_presenter_controls.h"
@@ -25,6 +26,7 @@ struct StatusBarPagePresenter::Impl
     std::function<void(SettingsRoute)> navigate;
     std::unique_ptr<MergedBarHeightEditor> mergedHeight;
     std::unique_ptr<BarMonitorOverridesEditor<StatusBarMonitorOverride, StatusBarMonitorLayout>> monitorOverrides;
+    std::unique_ptr<BarMonitorThemeEditor> monitorThemes;
     BarSettingsAvailability availability;
     int monitorCount = 0;
     muxc::TextBlock relatedTitle;
@@ -457,6 +459,15 @@ struct StatusBarPagePresenter::Impl
         rulesSection.Padding({0, 0, 0, 0});
         rulesSection.IsExpanded(false);
         appearance.Children().Append(presenter_controls::SettingsDisclosureRow(rulesSection));
+        monitorThemes = std::make_unique<BarMonitorThemeEditor>(localize, true,
+            [this](const auto& target, auto theme, bool commit) {
+                Emit([target, theme = std::move(theme)](auto& settings) {
+                    auto& profile = target.role == BarMonitorRole::Last ?
+                        settings.lastMonitorThemes : settings.otherMonitorThemes;
+                    profile.At(target.scene) = theme;
+                }, commit);
+            });
+        appearance.Children().Append(monitorThemes->Content());
         rulesHint.TextWrapping(mux::TextWrapping::Wrap); rulesHint.Opacity(.72); rulesHint.FontSize(12);
         InitializeRule(scenarios, "app.settings.taskbar_dynamic_maximized_window", "statusBar.maximizedWindow", &StatusBarSettings::maximizedWindow);
         rules.front()->enabledRow.text.Children().Append(rulesHint);
@@ -500,6 +511,7 @@ struct StatusBarPagePresenter::Impl
     {
         defaultTheme.editor->Flush();
         for (auto& rule : rules) rule->theme.editor->Flush();
+        monitorThemes->Flush();
         if (!scaleDirty) return;
         scalePreview.Cancel(); scaleDirty = false;
         const auto percent = scale.Value();
@@ -674,6 +686,7 @@ struct StatusBarPagePresenter::Impl
         rulesTitle.Text(L("settings.taskbar.scenarioOverrides"));
         mux::Automation::AutomationProperties::SetName(rulesSection, rulesTitle.Text());
         rulesHint.Text(L("statusBar.scenarioOverrides.description"));
+        monitorThemes->LocalizeText();
         LocalizeTheme(defaultTheme);
         mux::Automation::AutomationProperties::SetName(defaultTheme.combo, defaultThemeTitle.Text());
         for (auto& rule : rules)
@@ -695,6 +708,7 @@ struct StatusBarPagePresenter::Impl
         if (closed) return;
         mergedHeight->Flush(); mergedHeight->Close();
         Flush(); closed = true;
+        monitorThemes.reset();
         monitors.Close();
         scalePreview.Close();
         defaultTheme.themes->Close();
@@ -712,20 +726,24 @@ StatusBarPagePresenter::~StatusBarPagePresenter() { Close(); }
 void StatusBarPagePresenter::SetActions(DockPageActions actions)
 {
     impl_->mergedHeight->SetActions(actions); impl_->actions = std::move(actions);
-    const auto configure = [state = impl_.get()](ThemeLibraryControls& themes) {
-        themes.SetChanged([state] {
-            state->defaultTheme.themes->Refresh();
-            for (auto& rule : state->rules) rule->theme.themes->Refresh();
-        });
-        themes.SetActions(state->actions.themeLibrary, state->actions.themeAsync, [state] {
-            if (!state->active || state->closed || !state->hasSnapshot) return false;
-            state->Flush(); state->defaultTheme.editor->Flush();
-            for (auto& rule : state->rules) rule->theme.editor->Flush();
-            return true;
-        });
+    const auto flush = [state = impl_.get()] {
+        if (!state->active || state->closed || !state->hasSnapshot) return false;
+        state->Flush();
+        return true;
+    };
+    const auto changed = [state = impl_.get()] {
+        state->defaultTheme.themes->Refresh();
+        for (auto& rule : state->rules) rule->theme.themes->Refresh();
+        state->monitorThemes->Refresh();
+    };
+    const auto configure = [&](ThemeLibraryControls& themes) {
+        themes.SetChanged(changed);
+        themes.SetActions(impl_->actions.themeLibrary, impl_->actions.themeAsync, flush);
     };
     configure(*impl_->defaultTheme.themes);
     for (auto& rule : impl_->rules) configure(*rule->theme.themes);
+    impl_->monitorThemes->SetActions(impl_->actions.themeLibrary, impl_->actions.themeAsync,
+        impl_->actions.advancedFeatureStatus, impl_->actions.openAdvancedFeatureUnlock, flush, changed);
 }
 mux::UIElement StatusBarPagePresenter::Content() const
 {
@@ -775,6 +793,7 @@ void StatusBarPagePresenter::ApplySnapshot(const SettingsSnapshot& snapshot)
         ? mux::Visibility::Visible : mux::Visibility::Collapsed);
     impl_->dockRevision = snapshot.domainRevisions.dock;
     impl_->globalAppearance = snapshot.values.personalization;
+    impl_->monitorThemes->Update(snapshot);
     impl_->Sync(replaceSession);
     impl_->syncing = true;
     impl_->defaultTheme.themes->SyncSelection(StatusBarThemeSelection(impl_->value.theme.mode), snapshot.values);
@@ -793,6 +812,7 @@ void StatusBarPagePresenter::RefreshLocalizedText()
 void StatusBarPagePresenter::Activate(std::string_view focusId)
 {
     impl_->active = true;
+    impl_->monitorThemes->Refresh();
     impl_->monitorOverrides->Refresh();
     impl_->defaultTheme.themes->Refresh();
     for (auto& rule : impl_->rules) rule->theme.themes->Refresh();

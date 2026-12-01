@@ -7,6 +7,7 @@
 #include "ui/render/app_font.h"
 
 #include "personalization_page_presenter.h"
+#include "bar_monitor_theme_editor.h"
 #include "settings_presenter_controls.h"
 #include "panel_gradient_editor.h"
 #include "appearance_sections.h"
@@ -239,6 +240,7 @@ struct PersonalizationPagePresenter::Impl
         winrt::event_token toggled, selected;
     };
     muxc::Expander dockScenesSection;
+    std::unique_ptr<BarMonitorThemeEditor> dockMonitorThemes;
     std::array<DockSceneControl, 2> dockScenes{{
         {&DockSettings::maximizedWindow, "dock/maximizedWindow", "app.settings.taskbar_dynamic_maximized_window"},
         {&DockSettings::appWindow, "dock/appWindow", "app.settings.taskbar_dynamic_visible_window"}
@@ -723,6 +725,16 @@ struct PersonalizationPagePresenter::Impl
         dockThemeCard.content.Children().Append(dockAppearanceEditor->Content());
         dockThemeCard.content.Children().Append(dockThemes->SaveContent());
         InitializeDockScenes();
+        dockMonitorThemes = std::make_unique<BarMonitorThemeEditor>(localize, false,
+            [this](const auto& target, auto theme, bool commit) {
+                EmitDockAppearance(commit ? SettingsUpdateMode::PreviewAndCommit : SettingsUpdateMode::Preview,
+                    [target, theme = std::move(theme)](auto& settings) {
+                        auto& profile = target.role == BarMonitorRole::Last ?
+                            settings.lastMonitorThemes : settings.otherMonitorThemes;
+                        profile.At(target.scene) = theme;
+                    });
+            });
+        dockThemeCard.content.Children().Append(dockMonitorThemes->Content());
         presenter_controls::JoinSettingsSections(dockThemeCard.content);
         muxc::StackPanel dockCornerRows;
         presenter_controls::InitializeSettingsGroup(dockCornerCard, nullptr, dockCornerRows, cardStyle);
@@ -1209,15 +1221,18 @@ struct PersonalizationPagePresenter::Impl
 
     void ConfigureThemes()
     {
+        const auto flush = [this] {
+            if (!CanEmit()) return false;
+            CommitContinuousEdits(); CommitOpenColorEditors();
+            return true;
+        };
         for (auto* form : ThemeForms())
         {
             form->SetChanged([this] { RefreshThemes(); });
-            form->SetActions(actions.themeLibrary, actions.themeAsync, [this] {
-                if (!CanEmit()) return false;
-                CommitContinuousEdits(); CommitOpenColorEditors();
-                return true;
-            });
+            form->SetActions(actions.themeLibrary, actions.themeAsync, flush);
         }
+        dockMonitorThemes->SetActions(actions.themeLibrary, actions.themeAsync,
+            actions.advancedFeatureStatus, actions.openAdvancedFeatureUnlock, flush, [this] { RefreshThemes(); });
         globalThemes->SetBindingChanged([this](const themes::Theme& theme) { ApplyBoundDraft(theme); });
         for (auto* form : {quickThemes.get(), popupThemes.get()})
         {
@@ -1252,6 +1267,7 @@ struct PersonalizationPagePresenter::Impl
         for (auto* form : ThemeForms())
         { form->SetGeneration(generation); form->Refresh(); }
         PatchInheritedCustom();
+        dockMonitorThemes->Refresh();
     }
 
     void HookEvents()
@@ -1842,6 +1858,7 @@ struct PersonalizationPagePresenter::Impl
     void RefreshLocalizedText()
     {
         for (auto* form : ThemeForms()) form->LocalizeText();
+        dockMonitorThemes->LocalizeText();
         edgeLightEditor->RefreshLocalizedText();
         appearanceSections.RefreshLocalizedText([this](auto key) { return L(key, L""); });
         if (panelGradientEditor) panelGradientEditor->RefreshLocalizedText();
@@ -2137,6 +2154,7 @@ struct PersonalizationPagePresenter::Impl
         const bool generalChanged = newGeneration ||
             snapshot.domainRevisions.general != generalRevision;
         const bool dockChanged = newGeneration || snapshot.domainRevisions.dock != dockRevision;
+        if (dockChanged || personalizationChanged) dockMonitorThemes->Update(snapshot);
         const bool navigationChanged = newGeneration || snapshot.domainRevisions.navigation != navigationRevision;
         if (!personalizationChanged && !generalChanged && !dockChanged && !navigationChanged)
         {
@@ -2412,6 +2430,7 @@ struct PersonalizationPagePresenter::Impl
         {
             quickAppearanceEditor->Flush(); popupAppearanceEditor->Flush(); dockAppearanceEditor->Flush();
             for (auto& scene : dockScenes) scene.editor->Flush();
+            dockMonitorThemes->Flush();
             for (auto& scene : popupScenes) scene.editor->Flush();
             if (panelGradientEditor) panelGradientEditor->Flush();
             if (edgeLightEditor) edgeLightEditor->Flush();
@@ -2427,6 +2446,7 @@ struct PersonalizationPagePresenter::Impl
     {
         if (closed)
             return;
+        dockMonitorThemes.reset();
         for (auto* form : ThemeForms()) form->Close();
         CommitOpenColorEditors();
         if (active)

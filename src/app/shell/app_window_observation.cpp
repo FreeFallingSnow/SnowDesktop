@@ -134,8 +134,7 @@ void DesktopApp::RefreshWindowObservations()
     if (snapshot.desktopOccludersKnown)
         RefreshExposedDesktopBackdrop(desktop, std::move(snapshot.desktopOccluders));
     if (statusBar_ && fullscreenChanged) statusBar_->NotifyWindowObservations();
-    if (sceneChanged && generalSettings_.dockEnabled &&
-        (dockSettings_.appWindow.enabled || dockSettings_.maximizedWindow.enabled))
+    if (sceneChanged && generalSettings_.dockEnabled && dockSettings_.HasAppearanceScenes())
     {
         snowdesktop::performance::Scope trace("desktop", "window-observation.dock-appearance");
         InvalidateDragStaticScene();
