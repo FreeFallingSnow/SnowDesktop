@@ -3055,5 +3055,12 @@
   "statusBar.trafficReadoutMode": "Mode d’affichage du débit réseau",
   "statusBar.readoutAdaptive": "Adaptatif",
   "statusBar.readoutSingleLine": "Une ligne",
-  "statusBar.readoutAlternating": "Alterné"
+  "statusBar.readoutAlternating": "Alterné",
+  "app.explorer_recovery.title": "Restauration du bureau Windows",
+  "app.explorer_recovery.waiting": "En attente du bureau Windows…",
+  "app.explorer_recovery.restarting": "Redémarrage de l’Explorateur de fichiers…",
+  "app.explorer_recovery.starting": "Démarrage de l’Explorateur de fichiers…",
+  "app.explorer_recovery.start_failed": "Impossible de démarrer l’Explorateur de fichiers. Réessayez.",
+  "app.explorer_recovery.start": "Essayer de lancer l’Explorateur",
+  "app.explorer_recovery.exit": "Quitter SnowDesktop"
 }

@@ -3055,5 +3055,12 @@
   "statusBar.trafficReadoutMode": "網路速度顯示方式",
   "statusBar.readoutAdaptive": "自動調整",
   "statusBar.readoutSingleLine": "單行",
-  "statusBar.readoutAlternating": "交替顯示"
+  "statusBar.readoutAlternating": "交替顯示",
+  "app.explorer_recovery.title": "正在恢復 Windows 桌面",
+  "app.explorer_recovery.waiting": "正在等待 Windows 桌面…",
+  "app.explorer_recovery.restarting": "正在重新啟動檔案總管…",
+  "app.explorer_recovery.starting": "正在啟動檔案總管…",
+  "app.explorer_recovery.start_failed": "無法啟動檔案總管，請再試一次。",
+  "app.explorer_recovery.start": "嘗試啟動檔案總管",
+  "app.explorer_recovery.exit": "結束飄雪"
 }

@@ -3055,5 +3055,12 @@
   "statusBar.trafficReadoutMode": "Network speed display mode",
   "statusBar.readoutAdaptive": "Adaptive",
   "statusBar.readoutSingleLine": "Single line",
-  "statusBar.readoutAlternating": "Alternating"
+  "statusBar.readoutAlternating": "Alternating",
+  "app.explorer_recovery.title": "Restoring the Windows desktop",
+  "app.explorer_recovery.waiting": "Waiting for the Windows desktop…",
+  "app.explorer_recovery.restarting": "Restarting File Explorer…",
+  "app.explorer_recovery.starting": "Starting File Explorer…",
+  "app.explorer_recovery.start_failed": "Could not start File Explorer. Try again.",
+  "app.explorer_recovery.start": "Try starting File Explorer",
+  "app.explorer_recovery.exit": "Exit SnowDesktop"
 }

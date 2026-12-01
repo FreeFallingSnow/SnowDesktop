@@ -3055,5 +3055,12 @@
   "statusBar.trafficReadoutMode": "Modo de exibição da velocidade de rede",
   "statusBar.readoutAdaptive": "Adaptável",
   "statusBar.readoutSingleLine": "Uma linha",
-  "statusBar.readoutAlternating": "Alternado"
+  "statusBar.readoutAlternating": "Alternado",
+  "app.explorer_recovery.title": "Restaurando a área de trabalho do Windows",
+  "app.explorer_recovery.waiting": "Aguardando a área de trabalho do Windows…",
+  "app.explorer_recovery.restarting": "Reiniciando o Explorador de Arquivos…",
+  "app.explorer_recovery.starting": "Iniciando o Explorador de Arquivos…",
+  "app.explorer_recovery.start_failed": "Não foi possível iniciar o Explorador de Arquivos. Tente novamente.",
+  "app.explorer_recovery.start": "Tentar iniciar o Explorador",
+  "app.explorer_recovery.exit": "Sair do SnowDesktop"
 }

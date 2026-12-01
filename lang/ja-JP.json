@@ -3055,5 +3055,12 @@
   "statusBar.trafficReadoutMode": "通信速度の表示形式",
   "statusBar.readoutAdaptive": "自動調整",
   "statusBar.readoutSingleLine": "1 行",
-  "statusBar.readoutAlternating": "交互表示"
+  "statusBar.readoutAlternating": "交互表示",
+  "app.explorer_recovery.title": "Windows デスクトップを復旧しています",
+  "app.explorer_recovery.waiting": "Windows デスクトップの準備を待っています…",
+  "app.explorer_recovery.restarting": "エクスプローラーを再起動しています…",
+  "app.explorer_recovery.starting": "エクスプローラーを起動しています…",
+  "app.explorer_recovery.start_failed": "エクスプローラーを起動できませんでした。もう一度お試しください。",
+  "app.explorer_recovery.start": "エクスプローラーの起動を試す",
+  "app.explorer_recovery.exit": "SnowDesktop を終了"
 }

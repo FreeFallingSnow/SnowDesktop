@@ -3055,5 +3055,12 @@
   "statusBar.trafficReadoutMode": "Anzeigemodus für die Netzwerkgeschwindigkeit",
   "statusBar.readoutAdaptive": "Adaptiv",
   "statusBar.readoutSingleLine": "Einzeilig",
-  "statusBar.readoutAlternating": "Wechselnd"
+  "statusBar.readoutAlternating": "Wechselnd",
+  "app.explorer_recovery.title": "Windows-Desktop wird wiederhergestellt",
+  "app.explorer_recovery.waiting": "Warten auf den Windows-Desktop…",
+  "app.explorer_recovery.restarting": "Datei-Explorer wird neu gestartet…",
+  "app.explorer_recovery.starting": "Datei-Explorer wird gestartet…",
+  "app.explorer_recovery.start_failed": "Datei-Explorer konnte nicht gestartet werden. Erneut versuchen.",
+  "app.explorer_recovery.start": "Datei-Explorer starten",
+  "app.explorer_recovery.exit": "SnowDesktop beenden"
 }
