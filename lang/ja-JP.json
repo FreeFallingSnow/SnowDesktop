@@ -3043,12 +3043,6 @@
   "resourcePanel.frequency": "周波数",
   "statusBar.chargingPower": "充電電力 {0}",
   "statusBar.dischargingPower": "放電電力 {0}",
-  "statusBar.cpuTemperature": "CPU 温度",
-  "statusBar.cpuPower": "CPU 消費電力",
-  "statusBar.cpuFrequency": "CPU 周波数",
-  "statusBar.gpuTemperature": "GPU 温度",
-  "statusBar.gpuPower": "GPU 消費電力",
-  "statusBar.gpuFrequency": "GPU 周波数",
   "statusBar.cpuReadoutMode": "CPU の表示形式",
   "statusBar.memoryReadoutMode": "メモリの表示形式",
   "statusBar.gpuReadoutMode": "GPU の表示形式",
@@ -3062,5 +3056,14 @@
   "app.explorer_recovery.starting": "エクスプローラーを起動しています…",
   "app.explorer_recovery.start_failed": "エクスプローラーを起動できませんでした。もう一度お試しください。",
   "app.explorer_recovery.start": "エクスプローラーの起動を試す",
-  "app.explorer_recovery.exit": "SnowDesktop を終了"
+  "app.explorer_recovery.exit": "SnowDesktop を終了",
+  "statusBar.memoryAndVram": "メモリと VRAM",
+  "statusBar.processorPower": "消費電力",
+  "statusBar.diskIo": "ディスク読み書き",
+  "statusBar.processorPowerReadoutMode": "消費電力の表示形式",
+  "statusBar.diskIoReadoutMode": "ディスク転送速度の表示形式",
+  "resourcePanel.diskRead": "読込",
+  "resourcePanel.diskWrite": "書込",
+  "resourcePanel.cpuPackagePower": "CPU パッケージ電力",
+  "resourcePanel.gpuDraw": "GPU 消費電力"
 }

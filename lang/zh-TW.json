@@ -3043,12 +3043,6 @@
   "resourcePanel.frequency": "頻率",
   "statusBar.chargingPower": "充電功率 {0}",
   "statusBar.dischargingPower": "放電功率 {0}",
-  "statusBar.cpuTemperature": "CPU 溫度",
-  "statusBar.cpuPower": "CPU 功耗",
-  "statusBar.cpuFrequency": "CPU 頻率",
-  "statusBar.gpuTemperature": "GPU 溫度",
-  "statusBar.gpuPower": "GPU 功耗",
-  "statusBar.gpuFrequency": "GPU 頻率",
   "statusBar.cpuReadoutMode": "CPU 顯示方式",
   "statusBar.memoryReadoutMode": "記憶體顯示方式",
   "statusBar.gpuReadoutMode": "GPU 顯示方式",
@@ -3062,5 +3056,14 @@
   "app.explorer_recovery.starting": "正在啟動檔案總管…",
   "app.explorer_recovery.start_failed": "無法啟動檔案總管，請再試一次。",
   "app.explorer_recovery.start": "嘗試啟動檔案總管",
-  "app.explorer_recovery.exit": "結束飄雪"
+  "app.explorer_recovery.exit": "結束飄雪",
+  "statusBar.memoryAndVram": "記憶體與顯示記憶體",
+  "statusBar.processorPower": "功耗",
+  "statusBar.diskIo": "磁碟讀寫",
+  "statusBar.processorPowerReadoutMode": "功耗顯示方式",
+  "statusBar.diskIoReadoutMode": "磁碟讀寫顯示方式",
+  "resourcePanel.diskRead": "讀",
+  "resourcePanel.diskWrite": "寫",
+  "resourcePanel.cpuPackagePower": "CPU 封裝功耗",
+  "resourcePanel.gpuDraw": "GPU 功耗"
 }

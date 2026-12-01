@@ -3043,12 +3043,6 @@
   "resourcePanel.frequency": "클럭",
   "statusBar.chargingPower": "충전 전력 {0}",
   "statusBar.dischargingPower": "방전 전력 {0}",
-  "statusBar.cpuTemperature": "CPU 온도",
-  "statusBar.cpuPower": "CPU 소비 전력",
-  "statusBar.cpuFrequency": "CPU 클럭",
-  "statusBar.gpuTemperature": "GPU 온도",
-  "statusBar.gpuPower": "GPU 소비 전력",
-  "statusBar.gpuFrequency": "GPU 클럭",
   "statusBar.cpuReadoutMode": "CPU 표시 방식",
   "statusBar.memoryReadoutMode": "메모리 표시 방식",
   "statusBar.gpuReadoutMode": "GPU 표시 방식",
@@ -3062,5 +3056,14 @@
   "app.explorer_recovery.starting": "파일 탐색기를 시작하는 중…",
   "app.explorer_recovery.start_failed": "파일 탐색기를 시작하지 못했습니다. 다시 시도하세요.",
   "app.explorer_recovery.start": "파일 탐색기 시작 시도",
-  "app.explorer_recovery.exit": "SnowDesktop 종료"
+  "app.explorer_recovery.exit": "SnowDesktop 종료",
+  "statusBar.memoryAndVram": "메모리 및 VRAM",
+  "statusBar.processorPower": "전력 소비",
+  "statusBar.diskIo": "디스크 읽기/쓰기",
+  "statusBar.processorPowerReadoutMode": "전력 표시 방식",
+  "statusBar.diskIoReadoutMode": "디스크 속도 표시 방식",
+  "resourcePanel.diskRead": "읽기",
+  "resourcePanel.diskWrite": "쓰기",
+  "resourcePanel.cpuPackagePower": "CPU 패키지 전력",
+  "resourcePanel.gpuDraw": "GPU 소비 전력"
 }

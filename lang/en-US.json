@@ -3043,12 +3043,6 @@
   "resourcePanel.frequency": "Frequency",
   "statusBar.chargingPower": "Charging at {0}",
   "statusBar.dischargingPower": "Discharging at {0}",
-  "statusBar.cpuTemperature": "CPU temperature",
-  "statusBar.cpuPower": "CPU power draw",
-  "statusBar.cpuFrequency": "CPU frequency",
-  "statusBar.gpuTemperature": "GPU temperature",
-  "statusBar.gpuPower": "GPU power draw",
-  "statusBar.gpuFrequency": "GPU frequency",
   "statusBar.cpuReadoutMode": "CPU display mode",
   "statusBar.memoryReadoutMode": "Memory display mode",
   "statusBar.gpuReadoutMode": "GPU display mode",
@@ -3062,5 +3056,14 @@
   "app.explorer_recovery.starting": "Starting File Explorer…",
   "app.explorer_recovery.start_failed": "Could not start File Explorer. Try again.",
   "app.explorer_recovery.start": "Try starting File Explorer",
-  "app.explorer_recovery.exit": "Exit SnowDesktop"
+  "app.explorer_recovery.exit": "Exit SnowDesktop",
+  "statusBar.memoryAndVram": "Memory and VRAM",
+  "statusBar.processorPower": "Power draw",
+  "statusBar.diskIo": "Disk read/write",
+  "statusBar.processorPowerReadoutMode": "Power display mode",
+  "statusBar.diskIoReadoutMode": "Disk read/write display mode",
+  "resourcePanel.diskRead": "Read",
+  "resourcePanel.diskWrite": "Write",
+  "resourcePanel.cpuPackagePower": "CPU package power",
+  "resourcePanel.gpuDraw": "GPU power draw"
 }

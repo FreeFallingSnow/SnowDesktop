@@ -3043,12 +3043,6 @@
   "resourcePanel.frequency": "Frecuencia",
   "statusBar.chargingPower": "Cargando a {0}",
   "statusBar.dischargingPower": "Descargando a {0}",
-  "statusBar.cpuTemperature": "Temperatura de la CPU",
-  "statusBar.cpuPower": "Consumo de la CPU",
-  "statusBar.cpuFrequency": "Frecuencia de la CPU",
-  "statusBar.gpuTemperature": "Temperatura de la GPU",
-  "statusBar.gpuPower": "Consumo de la GPU",
-  "statusBar.gpuFrequency": "Frecuencia de la GPU",
   "statusBar.cpuReadoutMode": "Modo de visualización de la CPU",
   "statusBar.memoryReadoutMode": "Modo de visualización de la RAM",
   "statusBar.gpuReadoutMode": "Modo de visualización de la GPU",
@@ -3062,5 +3056,14 @@
   "app.explorer_recovery.starting": "Iniciando el Explorador de archivos…",
   "app.explorer_recovery.start_failed": "No se pudo iniciar el Explorador de archivos. Vuelve a intentarlo.",
   "app.explorer_recovery.start": "Intentar iniciar el Explorador",
-  "app.explorer_recovery.exit": "Salir de SnowDesktop"
+  "app.explorer_recovery.exit": "Salir de SnowDesktop",
+  "statusBar.memoryAndVram": "Memoria y VRAM",
+  "statusBar.processorPower": "Consumo de energía",
+  "statusBar.diskIo": "Lectura y escritura del disco",
+  "statusBar.processorPowerReadoutMode": "Modo de visualización del consumo",
+  "statusBar.diskIoReadoutMode": "Modo de visualización de la actividad del disco",
+  "resourcePanel.diskRead": "Lectura",
+  "resourcePanel.diskWrite": "Escritura",
+  "resourcePanel.cpuPackagePower": "Potencia del paquete de la CPU",
+  "resourcePanel.gpuDraw": "Consumo de la GPU"
 }
