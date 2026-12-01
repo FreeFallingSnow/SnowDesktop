@@ -20,8 +20,8 @@ inline RECT StatusBarShowDesktopTarget(LONG width, LONG height, float scale)
 }
 
 // Per-monitor, transient state. Neither scrolling nor resizing changes the
-// persisted pinned identities or their ordering.
-struct StatusBarTrayScroll
+// persisted item identities or their ordering.
+struct StatusBarHorizontalScroll
 {
     RECT viewport{};
     LONG contentWidth = 0, offset = 0;
@@ -62,6 +62,15 @@ struct StatusBarTrayScroll
         if (contentBounds.right > viewport.right) return Move(contentBounds.right - viewport.right);
         return false;
     }
+};
+
+using StatusBarTrayScroll = StatusBarHorizontalScroll;
+
+struct StatusBarContentLayout
+{
+    StatusBarHorizontalScroll left;
+    StatusBarTrayScroll tray;
+    RECT dockCenter{};
 };
 
 // Clip only the shared edge. Corners and panels separated by a gap keep it.
@@ -105,21 +114,30 @@ inline std::wstring StatusBarClockDisplay(std::wstring_view value, bool twoLineC
             result = result.substr(separator + 3) + L"\n" + result.substr(0, separator);
     return result;
 }
-inline RECT StatusBarCompactTarget(RECT bounds, float scale, bool twoLineClock)
+inline RECT StatusBarCompactTarget(RECT bounds, float scale, bool twoLines)
 {
     if (IsRectEmpty(&bounds)) return bounds;
     const LONG height = (std::min)(bounds.bottom - bounds.top,
-        static_cast<LONG>(std::ceil((twoLineClock ? 40.f : 32.f) * scale)));
+        static_cast<LONG>(std::ceil((twoLines ? 40.f : 32.f) * scale)));
     bounds.top += (bounds.bottom - bounds.top - height) / 2;
     bounds.bottom = bounds.top + height;
     return bounds;
 }
-// Keep the center symmetric. Overflowing side items are omitted whole by the
-// normal layout, while the Dock uses its existing horizontal scrolling.
-inline RECT MergedStatusBarCenter(LONG width, LONG height, float scale)
+// The original partition sizes define the smallest central Dock viewport.
+inline RECT MergedStatusBarCenter(LONG width, LONG height, float scale,
+    std::optional<LONG> requiredSideWidth = {})
 {
-    const auto side = static_cast<LONG>(std::clamp(480.f * scale, width * .22f, width * .42f));
-    return {side, 0, std::max(side, width - side), height};
+    const auto sideLimit = static_cast<LONG>(std::clamp(480.f * scale, width * .22f, width * .42f));
+    LONG side = sideLimit;
+    if (requiredSideWidth)
+    {
+        // Give live measurements some headroom so a few changing digits don't
+        // invalidate the Dock layout on every hardware sample.
+        const auto step = std::max(1L, static_cast<LONG>(std::ceil(32.f * scale)));
+        const auto required = std::clamp(*requiredSideWidth, 0L, sideLimit);
+        side = std::min(sideLimit, ((required + step - 1) / step) * step);
+    }
+    return {side, 0, width - side, height};
 }
 // Center the clock on the monitor. Preserve rightmost controls at narrow
 // widths; omit whole overflow items instead of partial, ambiguous targets.
@@ -171,10 +189,10 @@ struct MergedStatusBarLayout
 inline MergedStatusBarLayout LayoutRightStatusBar(LONG width, LONG height, float scale,
     LONG padding, LONG clockWidth, LONG notificationWidth, std::span<const LONG> rightWidths,
     std::optional<std::size_t> controlIndex, bool merged = false, LONG trailingInset = 0,
-    LONG standaloneCenterWidth = 0)
+    LONG standaloneCenterWidth = 0, std::optional<LONG> requiredSideWidth = {})
 {
     MergedStatusBarLayout result;
-    if (merged) result.center = MergedStatusBarCenter(width, height, scale);
+    if (merged) result.center = MergedStatusBarCenter(width, height, scale, requiredSideWidth);
     const LONG centerWidth = merged ? result.center.right - result.center.left : standaloneCenterWidth;
     clockWidth = std::max(0L, clockWidth);
     notificationWidth = std::max(0L, notificationWidth);

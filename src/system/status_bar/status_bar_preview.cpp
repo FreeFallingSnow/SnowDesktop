@@ -108,7 +108,8 @@ const StatusBarItem& Item(const std::vector<StatusBarItem>& items, std::string_v
     Require(found != items.end(), "a required status bar item is missing");
     return *found;
 }
-void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, int width, int height, float scale, bool merged,
+void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, const StatusBarContentLayout& contentLayout,
+    int width, int height, float scale, bool merged,
     bool expectNotification = true, bool rightAligned = false, bool dockQuickSearch = true) try
 {
     const auto clock = std::find_if(items.begin(), items.end(), [](const auto& item) { return item.key == "clock"; });
@@ -200,20 +201,19 @@ void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, 
         }
         if (merged)
         {
-            const auto center = MergedStatusBarCenter(width, height, scale); RECT overlap{};
-            Require(!IntersectRect(&overlap, &r, &center), "merged bar controls cover the Dock center");
+            RECT overlap{};
+            Require(!IntersectRect(&overlap, &r, &contentLayout.dockCenter), "merged bar controls cover the Dock center");
         }
         if (item.key == "cpu" || item.key == "memory" || item.key == "gpu" || item.key == "traffic")
         {
-            const LONG informationEnd = merged ? MergedStatusBarCenter(width, height, scale).left :
-                dateVisible ? clock->bounds.left : notification.left;
-            Require(item.left && r.right < informationEnd && r.left >= launchEnd,
+            Require(item.left && r.right <= contentLayout.left.viewport.right && r.left >= launchEnd,
                 "system information must follow the launch buttons on the left");
         }
         Require(r.left >= 0 && r.top >= 0 && r.right <= width && r.bottom <= height, "status bar item escaped its viewport");
+        const bool twoLineMetric = StatusBarMetricUsesTwoLines(item, static_cast<UINT>(height), scale);
         if (merged && !showDesktop)
         {
-            Require(r.bottom - r.top <= std::ceil((item.key == "clock" ? 40.f : 32.f) * scale) &&
+            Require(r.bottom - r.top <= std::ceil((item.key == "clock" || twoLineMetric ? 40.f : 32.f) * scale) &&
                 std::abs(r.top + r.bottom - height) <= 1,
                 "merged hover and hit targets must remain compact and vertically centered");
             if (r.top > 0) Require(!HitTestStatusBarItems(items, {(r.left + r.right) / 2, r.top - 1}),
@@ -227,18 +227,22 @@ void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, 
         if (item.text.empty() || item.icon || item.key == "foregroundAppName") continue;
         ComPtr<IDWriteTextLayout> layout;
         const bool twoLineClock = StatusBarUsesTwoLineClock(merged);
-        const auto displayed = item.key == "clock" ? StatusBarClockDisplay(item.text, twoLineClock) : item.text;
+        const auto displayed = StatusBarDisplayText(item, static_cast<UINT>(height), scale, merged);
         Require(text->CreateTextLayout(displayed.c_str(), static_cast<UINT32>(displayed.size()), font.Get(), 4000, 400, &layout));
         DWRITE_TEXT_METRICS metrics{}; Require(layout->GetMetrics(&metrics));
         if (merged && item.key == "clock")
             Require(metrics.lineCount == (twoLineClock ? 2u : 1u) && metrics.height <= r.bottom - r.top + 1,
                 "merged date and time must fit the bar's available height");
+        if (twoLineMetric)
+            Require(metrics.lineCount == 2 && metrics.height <= r.bottom - r.top + 1,
+                "the monitoring rows must fit the available height");
         const float reserved = item.key == "controlCenter" ? 84.f * scale : 0.f;
-        Require(metrics.widthIncludingTrailingWhitespace <= r.right - r.left - reserved + 1,
+        const auto& cell = item.left && !IsRectEmpty(&item.contentBounds) ? item.contentBounds : r;
+        Require(metrics.widthIncludingTrailingWhitespace <= cell.right - cell.left - reserved + 1,
             "status bar item clips visible text");
-        if (item.key == "traffic")
-            Require(r.right - r.left <= std::ceil(metrics.widthIncludingTrailingWhitespace + 8.f * scale),
-                "network throughput must reserve only its measured text and padding");
+        if (item.metricLineBreak != std::wstring::npos)
+            Require(cell.right - cell.left <= std::ceil(metrics.widthIncludingTrailingWhitespace + 8.f * scale),
+                "monitoring details must reserve only their measured text and padding");
     }
     Require(!HitTestStatusBarItems(items, {0, height / 2}), "blank bar padding must route to dismissal");
 }
@@ -590,10 +594,11 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                 context->FillRectangle(D2D1::RectF(0, 0, static_cast<float>(width), static_cast<float>(height)), brush.Get());
             }
             else if (!request.contentOnly) background(context.Get(), {0, 0, width, height}, appearance, scale, settings.position);
+            StatusBarContentLayout contentLayout;
             const auto contentResult = DrawStatusBarContent(context.Get(), text, items, static_cast<UINT>(width), static_cast<UINT>(height),
-                scale, appearance, palette, hover, false, 0, merged, settings.foregroundAppNameCentered);
+                scale, appearance, palette, hover, false, 0, merged, settings.foregroundAppNameCentered, &contentLayout);
             const auto drawResult = context->EndDraw(); context->SetTarget(nullptr); Require(contentResult); Require(drawResult);
-            CheckLayout(text, items, width, height, scale, merged, true, settings.foregroundAppNameCentered);
+            CheckLayout(text, items, contentLayout, width, height, scale, merged, true, settings.foregroundAppNameCentered);
             if(preset=="normal")
             {
                 // The production rendered rectangles feed the same resolver
@@ -649,16 +654,17 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                     for (std::size_t i = 0; i < compact.size(); ++i)
                         if (compact[i].action == StatusBarAction::ShowDesktop) desktopIndex = i;
                     Require(desktopIndex.has_value() == showDesktop, "show-desktop target must respect the setting");
+                    StatusBarContentLayout compactPlacement;
                     const auto content = DrawStatusBarContent(context.Get(), text, compact, testWidth, testHeight,
                         testScale, appearance, palette, desktopIndex, desktopIndex.has_value(), desktopIndex.value_or(0),
                         merged, compactSettings.timeNotificationRightAligned,
-                        nullptr, dockQuickSearch);
+                        &compactPlacement, dockQuickSearch);
                     const auto end = context->EndDraw(); context->SetTarget(nullptr); Require(content); Require(end);
-                    const auto dockCenter = MergedStatusBarCenter(static_cast<LONG>(testWidth), static_cast<LONG>(testHeight), testScale);
+                    const auto dockCenter = compactPlacement.dockCenter;
                     const auto& controls = Item(compact, "controlCenter").bounds;
                     const bool notificationFits = !merged || static_cast<LONG>(testWidth) - dockCenter.right >=
                         static_cast<LONG>(std::ceil(28.f * testScale)) + controls.right - controls.left;
-                    CheckLayout(text, compact, static_cast<int>(testWidth), static_cast<int>(testHeight), testScale, merged,
+                    CheckLayout(text, compact, compactPlacement, static_cast<int>(testWidth), static_cast<int>(testHeight), testScale, merged,
                         notificationFits, rightAligned, dockQuickSearch);
                     if (desktopIndex)
                     {
@@ -764,8 +770,7 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                     const auto& before = infoItems[i].bounds;
                     if (!item.left)
                         Require(EqualRect(&before, &item.bounds) != FALSE, "left readout changes shifted a center or right item");
-                    else if ((item.key == "cpu" || item.key == "memory" || item.key == "gpu") &&
-                        !IsRectEmpty(&before) && !IsRectEmpty(&item.bounds))
+                    else if (item.key == "memory" && !IsRectEmpty(&before) && !IsRectEmpty(&item.bounds))
                         Require(before.right - before.left == item.bounds.right - item.bounds.left,
                             "resource readout width changed with its percentage");
                 }

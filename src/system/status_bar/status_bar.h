@@ -157,6 +157,7 @@ public:
     void ApplyMergedDockIconGlass(HMONITOR monitor, ID2D1Device* drawDevice,
         std::vector<PanelBackdropIcon>& screenIcons);
     void SetDockChanged(std::function<void(bool geometry)> changed);
+    void SetMergedDockAreaChanged(std::function<void(HMONITOR)> changed);
     // Host-private selection boundary for pointer presses, including tray icons
     // and merged blank background. Does not activate the no-activate bar.
     void SetPointerPressed(std::function<void()> pressed);

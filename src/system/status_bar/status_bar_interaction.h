@@ -118,7 +118,7 @@ struct StatusBarInteraction
         for (std::size_t count = 0; count < items.size(); ++count)
         {
             if (items[next].action != StatusBarAction::None && (!IsRectEmpty(&items[next].bounds) ||
-                (items[next].icon && !IsRectEmpty(&items[next].contentBounds))))
+                !IsRectEmpty(&items[next].contentBounds)))
             { focused = next; return; }
             next = (next + (backward ? items.size() - 1 : 1)) % items.size();
         }

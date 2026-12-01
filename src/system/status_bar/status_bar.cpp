@@ -342,7 +342,9 @@ struct StatusBar::Impl
         HWND trayHoverCapture = nullptr;
         ULONGLONG trayHoverDeadline = 0;
         std::optional<RECT> dropIndicator;
-        StatusBarTrayScroll trayScroll;
+        StatusBarContentLayout contentLayout;
+        RECT presentedDockCenter{};
+        SIZE presentedDockStripSize{};
         std::string scrollDragKey;
         bool preparingTrayScroll = false;
         bool deferredTrayPaint = false;
@@ -366,6 +368,16 @@ struct StatusBar::Impl
             bool resolvePreviewKey = false;
         };
         float TrayScale() const { return dpi / 96.f * (mergedDockHeight ? 1.f : monitorLayout.scale); }
+        void PublishDockCenter()
+        {
+            const auto center = mergedDockHeight > 0 ? contentLayout.dockCenter : RECT{};
+            const SIZE size{static_cast<LONG>(width), static_cast<LONG>(height)};
+            if (EqualRect(&presentedDockCenter, &center) &&
+                presentedDockStripSize.cx == size.cx && presentedDockStripSize.cy == size.cy) return;
+            presentedDockCenter = center;
+            presentedDockStripSize = size;
+            if (mergedDockHeight && owner.mergedDockAreaChanged) owner.mergedDockAreaChanged(monitor);
+        }
         void StopTrayScroll()
         {
             scrollDragKey.clear();
@@ -374,15 +386,15 @@ struct StatusBar::Impl
         void UpdateTrayScrollDrag(std::string_view key, POINT screen)
         {
             POINT point = screen; ScreenToClient(hwnd, &point);
-            if (key.empty() || !InputAvailable() || !trayScroll.EdgeDirection(point, static_cast<LONG>(std::ceil(18 * TrayScale()))))
+            if (key.empty() || !InputAvailable() || !contentLayout.tray.EdgeDirection(point, static_cast<LONG>(std::ceil(18 * TrayScale()))))
             { StopTrayScroll(); return; }
             if (scrollDragKey.empty()) SetTimer(hwnd, kTrayScrollTimer, 30, nullptr);
             scrollDragKey = key;
         }
         bool ScrollTray(LONG distance, std::optional<POINT> previewPoint = {}, std::string_view key = {})
         {
-            TrayScrollFrame frame{trayScroll.offset, interaction.hovered, dropIndicator, {}, previewPoint.value_or(POINT{})};
-            if (!trayScroll.Move(distance)) return false;
+            TrayScrollFrame frame{contentLayout.tray.offset, interaction.hovered, dropIndicator, {}, previewPoint.value_or(POINT{})};
+            if (!contentLayout.tray.Move(distance)) return false;
             // ReleaseCapture can synchronously request Paint. Keep its actual
             // cancellation/Leave notifications here and present once below.
             {
@@ -418,7 +430,7 @@ struct StatusBar::Impl
                 return icon.key == scrollDragKey && !(icon.state & NIS_HIDDEN);
             })) { StopTrayScroll(); return; }
             POINT point = screen; ScreenToClient(hwnd, &point);
-            const auto direction = trayScroll.EdgeDirection(point, static_cast<LONG>(std::ceil(18 * TrayScale())));
+            const auto direction = contentLayout.tray.EdgeDirection(point, static_cast<LONG>(std::ceil(18 * TrayScale())));
             if (!direction) { StopTrayScroll(); return; }
             const auto key = scrollDragKey;
             if (!ScrollTray(direction * static_cast<LONG>(std::ceil(4 * TrayScale())), screen, key)) StopTrayScroll();
@@ -1329,7 +1341,7 @@ struct StatusBar::Impl
                 auto result = drawResources.PrepareText(owner.text.Get(), TrayScale());
                 if (SUCCEEDED(result)) result = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(),
                     items, static_cast<UINT>(client.right), static_cast<UINT>(client.bottom), TrayScale(),
-                    mergedDockHeight > 0, owner.settings.timeNotificationRightAligned, trayScroll, dockQuickSearch,
+                    mergedDockHeight > 0, owner.settings.timeNotificationRightAligned, contentLayout, dockQuickSearch,
                     &frame.layoutReusable);
                 if (FAILED(result)) { PaintError(result); return; }
             }
@@ -1385,43 +1397,57 @@ struct StatusBar::Impl
                     SystemColor(COLOR_HIGHLIGHT), SystemColor(COLOR_HIGHLIGHTTEXT)};
             const bool retainedResources = partialCandidate && SameStatusBarPalette(*retainedPalette, *updatePalette);
             bool reusableContent = retainedResources &&
-                (focusFrame ? RetainStatusBarPreparedLayout(items, previousItems, focusFrame->scroll, trayScroll,
+                (focusFrame ? RetainStatusBarPreparedLayout(items, previousItems, focusFrame->scroll, contentLayout.tray,
                     mergedDockHeight > 0, focusFrame->layoutReusable) :
                     same || RestoreStatusBarContentLayout(items, previousItems, mergedDockHeight > 0, retainedFrameValid));
             std::optional<RECT> previousTrayViewport;
-            if (!reusableContent && retainedResources && trayOnly && !scrollFrame && !focusFrame)
+            std::optional<StatusBarHorizontalScroll> previousLeftScroll;
+            if (!reusableContent && retainedResources && !scrollFrame && !focusFrame)
             {
-                // Placement and tray changes can move cells without changing
-                // the surface, colors, or font snapshot used to draw them.
-                auto arrangedScroll = trayScroll;
+                // Remeasure changed labels against the retained font snapshot.
+                // The affected regions can still be redrawn on the same surface.
+                auto arrangedLayout = contentLayout;
                 bool arranged = false;
                 const auto result = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(), items,
                     w, h, TrayScale(), mergedDockHeight > 0, owner.settings.timeNotificationRightAligned,
-                    arrangedScroll, dockQuickSearch, &arranged);
+                    arrangedLayout, dockQuickSearch, &arranged);
                 if (SUCCEEDED(result) && arranged)
                 {
-                    previousTrayViewport = trayScroll.viewport;
-                    trayScroll = arrangedScroll;
+                    previousTrayViewport = contentLayout.tray.viewport;
+                    previousLeftScroll = contentLayout.left;
+                    contentLayout = arrangedLayout;
                     reusableContent = true;
                 }
             }
             if (reusableContent && (scrollFrame || focusFrame || !same || !IsRectEmpty(&interactionDamage)) &&
-                (!scrollFrame || UpdateStatusBarTrayScrollLayout(items, scrollFrame->previousOffset, trayScroll, retainedFrameValid)))
+                (!scrollFrame || UpdateStatusBarTrayScrollLayout(items, scrollFrame->previousOffset, contentLayout.tray, retainedFrameValid)))
             {
                 // Hidden pixel/tooltip changes still replace metadata, but do
                 // not begin or commit a surface update.
                 std::vector<RECT> damage;
                 if (!scrollFrame)
                 {
-                    damage = StatusBarContentDamage(items, previousItems, w, h, TrayScale(), trayScroll,
+                    damage = StatusBarContentDamage(items, previousItems, w, h, TrayScale(), contentLayout.tray,
                         {}, previousTrayViewport);
                     for (const auto& feedback : StatusBarInteractionDamageRegions(items, paintedInteraction, InteractionVisual(), w, h))
                         AddStatusBarInteractionDamage(damage, feedback);
-                    if (focusFrame && focusFrame->scroll.offset != trayScroll.offset)
-                        AddStatusBarInteractionDamage(damage, trayScroll.viewport);
+                    if (previousLeftScroll)
+                    {
+                        const auto& left = contentLayout.left;
+                        if (!EqualRect(&previousLeftScroll->viewport, &left.viewport) ||
+                            previousLeftScroll->offset != left.offset || previousLeftScroll->Maximum() != left.Maximum())
+                        {
+                            RECT region{};
+                            UnionRect(&region, &previousLeftScroll->viewport, &left.viewport);
+                            AddStatusBarInteractionDamage(damage, region);
+                        }
+                    }
+                    if (focusFrame && focusFrame->scroll.offset != contentLayout.tray.offset)
+                        AddStatusBarInteractionDamage(damage, contentLayout.tray.viewport);
                     if (damage.empty())
                     {
                         if (previousTrayViewport) PublishTrayGeometry();
+                        PublishDockCenter();
                         TraceValue("paint.empty_damage");
                         SyncTooltip();
                         return;
@@ -1434,18 +1460,18 @@ struct StatusBar::Impl
                 if (ReplayTrayScrollPaint(prepareHidden, trayOnly, scrollFrame, presentation)) return;
                 if (scrollFrame)
                 {
-                    auto scrollDamage = StatusBarTrayScrollDamage(items, scrollFrame->previousHover, trayScroll.viewport,
+                    auto scrollDamage = StatusBarTrayScrollDamage(items, scrollFrame->previousHover, contentLayout.tray.viewport,
                         scrollFrame->previousIndicator, dropIndicator, w, h);
                     const auto feedback = StatusBarInteractionDamage(items, paintedInteraction, InteractionVisual(), w, h);
                     UnionRect(&scrollDamage, &scrollDamage, &feedback);
-                    damage = StatusBarContentDamage(items, previousItems, w, h, TrayScale(), trayScroll, scrollDamage);
+                    damage = StatusBarContentDamage(items, previousItems, w, h, TrayScale(), contentLayout.tray, scrollDamage);
                 }
                 painting = true;
                 const auto drawnInteraction = InteractionVisual();
                 const auto result = PaintSceneUpdates(damage, *updatePalette, drawnInteraction);
                 TraceValue(SUCCEEDED(result) ? "draw.partial.success" : "draw.partial.failure");
                 if (SUCCEEDED(result) && previousTrayViewport)
-                    TraceValue("draw.tray_layout.partial");
+                    TraceValue(trayOnly ? "draw.tray_layout.partial" : "draw.content_layout.partial");
                 painting = false;
                 if (SUCCEEDED(result) && ReplayTrayScrollPaint(prepareHidden, trayOnly, scrollFrame, presentation)) return;
                 if (result == E_INVALIDARG)
@@ -1459,7 +1485,7 @@ struct StatusBar::Impl
                     paintDirty = false; lastPaintError = S_OK;
                     paintedInteraction = drawnInteraction;
                     if (scrollFrame) scrollFrame->presented = true;
-                    presentation.Release(); SyncTooltip();
+                    presentation.Release(); PublishDockCenter(); SyncTooltip();
                 }
                 return;
             }
@@ -1521,7 +1547,7 @@ struct StatusBar::Impl
                 auto arranged = drawResources.PrepareText(owner.text.Get(), TrayScale());
                 if (SUCCEEDED(arranged)) arranged = ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(),
                     items, w, h, TrayScale(), mergedDockHeight > 0, owner.settings.timeNotificationRightAligned,
-                    trayScroll, dockQuickSearch, &retainedFrameValid);
+                    contentLayout, dockQuickSearch, &retainedFrameValid);
                 if (FAILED(arranged)) { paintError(arranged); return; }
                 PublishTrayGeometry();
                 // Preview may paint another monitor; no surface draw is active.
@@ -1548,7 +1574,7 @@ struct StatusBar::Impl
             const auto contentResult = DrawStatusBarContent(context.Get(), owner.text.Get(), items, w, h,
                 dpi / 96.f * (mergedDockHeight ? 1.f : monitorLayout.scale), a, palette, drawnInteraction.hovered,
                 drawnInteraction.focused.has_value(), drawnInteraction.focused.value_or(0),
-                mergedDockHeight > 0, owner.settings.timeNotificationRightAligned, &trayScroll,
+                mergedDockHeight > 0, owner.settings.timeNotificationRightAligned, &contentLayout,
                 dockQuickSearch, scrollFrame || focusFrame ? &client : nullptr, &drawResources,
                 scrollFrame != nullptr || focusFrame != nullptr, &retainedFrameValid);
             DrawStatusBarDropIndicator(context.Get(), drawnInteraction.indicator, a, palette, dpi);
@@ -1584,7 +1610,7 @@ struct StatusBar::Impl
                     retainedTextGeneration = drawResources.fontBuilds;
                     paintedInteraction = drawnInteraction;
                     if (scrollFrame) scrollFrame->presented = true;
-                    presentation.Release(); SyncTooltip();
+                    presentation.Release(); PublishDockCenter(); SyncTooltip();
                 }
             }
             else paintError(result);
@@ -1605,7 +1631,7 @@ struct StatusBar::Impl
                         return DrawStatusBarContentRegion(context, offset, owner.text.Get(), items, region,
                             width, height, TrayScale(), appearance, palette, drawnInteraction.hovered,
                             drawnInteraction.focused.has_value(), drawnInteraction.focused.value_or(0),
-                            mergedDockHeight > 0, trayScroll, drawnInteraction.indicator, dpi,
+                            mergedDockHeight > 0, contentLayout, drawnInteraction.indicator, dpi,
                             &drawResources, &retainedFrameValid, true);
                     });
                 if (FAILED(result)) return result;
@@ -1787,20 +1813,25 @@ struct StatusBar::Impl
         }
         void ShowKeyboardFocus()
         {
-            TrayScrollFrame frame{trayScroll.offset, interaction.hovered, dropIndicator};
-            bool canceledMenu = false;
+            TrayScrollFrame frame{contentLayout.tray.offset, interaction.hovered, dropIndicator};
+            bool canceledMenu = false, leftMoved = false;
             presentationPreparation.Run([&] {
                 if (owner.tray) owner.tray->CancelFocusReturn();
                 const auto focused = interaction.focused;
-                if (focused && *focused < items.size() && items[*focused].icon)
-                    trayScroll.Reveal(items[*focused].contentBounds);
+                if (focused && *focused < items.size())
+                {
+                    const auto& item = items[*focused];
+                    if (item.icon) contentLayout.tray.Reveal(item.contentBounds);
+                    else leftMoved = contentLayout.left.Reveal(item.contentBounds);
+                }
                 const bool sameTray = focused && *focused < items.size() && items[*focused].icon &&
                     items[*focused].icon->key == trayMenuKey;
                 canceledMenu = !sameTray && CancelTrayMenu();
                 keyboardFocusVisible = true;
                 ClearHover();
             });
-            if (frame.previousOffset != trayScroll.offset) Paint(false, false, &frame);
+            if (leftMoved) { paintDirty = true; Paint(); }
+            else if (frame.previousOffset != contentLayout.tray.offset) Paint(false, false, &frame);
             else PaintInteraction();
             if (canceledMenu && owner.dockChanged) owner.dockChanged(false);
         }
@@ -1897,10 +1928,10 @@ struct StatusBar::Impl
             if (message == WM_POINTERDOWN && touched && IS_POINTER_PRIMARY_WPARAM(pointer))
             {
                 POINT point = screen;
-                if (!ScreenToClient(hwnd, &point) || !PtInRect(&trayScroll.viewport, point)) return false;
+                if (!ScreenToClient(hwnd, &point) || !PtInRect(&contentLayout.tray.viewport, point)) return false;
                 const auto hit = HitTestStatusBarItems(items, point);
                 trayTouchDraggable = hit && items[*hit].icon;
-                if (!trayTouchDraggable && !trayScroll.Maximum()) return false;
+                if (!trayTouchDraggable && !contentLayout.tray.Maximum()) return false;
                 trayTouch.Begin(pointer, screen);
                 trayTouchAction = Action::Pending;
                 return true;
@@ -1916,7 +1947,7 @@ struct StatusBar::Impl
             const int slop = touch_input::Dips(8, dpi);
             if (trayTouchAction == Action::Pending && trayTouch.Moved(screen, slop))
             {
-                const bool scroll = trayScroll.Maximum() > 0 &&
+                const bool scroll = contentLayout.tray.Maximum() > 0 &&
                     std::abs(screen.x - trayTouch.start.x) >= std::abs(screen.y - trayTouch.start.y);
                 if (trayTouchDraggable && (trayTouch.Held() || !scroll))
                 {
@@ -2013,14 +2044,14 @@ struct StatusBar::Impl
             const auto delivery = owner.tray->TakeFocusReturn(hwnd, serial);
             if (!delivery) return;
             PreparedFocusFrame frame;
-            frame.before = items; frame.scroll = trayScroll;
+            frame.before = items; frame.scroll = contentLayout.tray;
             frame.factory = drawResources.factory; frame.fontSelection = drawResources.fontSelection;
             frame.fontRevision = drawResources.fontRevision; frame.fontBuilds = drawResources.fontBuilds;
             frame.scale = drawResources.scale;
             frame.surfaceReusable = !paintDirty && !backgroundDirty && !appearanceDirty && retainedFrameValid &&
                 surface && backgroundSurface &&
                 drawResources.FrameTextMatches(owner.text.Get(), TrayScale(), retainedTextGeneration);
-            DispatchStatusBarTrayFocusReturn(delivery->key, delivery->ticket.keyboard != 0, items, trayScroll,
+            DispatchStatusBarTrayFocusReturn(delivery->key, delivery->ticket.keyboard != 0, items, contentLayout.tray,
                 interaction, keyboardFocusVisible, presentationPreparation,
                 [&] { PrepareFocusFrame(frame); }, [&] { return tray::RestoreFocus(*delivery); },
                 [&] { ClearHover(); }, [&] { Paint(false, false, nullptr, &frame); });
@@ -2405,13 +2436,27 @@ struct StatusBar::Impl
             {
                 POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 ScreenToClient(window, &point);
-                if (PtInRect(&self->trayScroll.viewport, point) && self->trayScroll.Maximum() > 0)
+                auto& left = self->contentLayout.left;
+                if (PtInRect(&left.viewport, point) && left.Maximum() > 0)
                 {
-                    const auto previous = self->trayScroll.offset;
-                    self->trayScroll.Wheel(message == WM_MOUSEHWHEEL ? -GET_WHEEL_DELTA_WPARAM(wp) : GET_WHEEL_DELTA_WPARAM(wp),
+                    const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+                    if (left.Wheel(message == WM_MOUSEHWHEEL ? -delta : delta,
+                        static_cast<LONG>(std::ceil(56 * self->TrayScale()))))
+                    {
+                        self->ClearHover();
+                        self->interaction.hovered.reset();
+                        self->paintDirty = true;
+                        self->Paint();
+                    }
+                    return 0;
+                }
+                if (PtInRect(&self->contentLayout.tray.viewport, point) && self->contentLayout.tray.Maximum() > 0)
+                {
+                    const auto previous = self->contentLayout.tray.offset;
+                    self->contentLayout.tray.Wheel(message == WM_MOUSEHWHEEL ? -GET_WHEEL_DELTA_WPARAM(wp) : GET_WHEEL_DELTA_WPARAM(wp),
                         static_cast<LONG>(std::ceil(56 * self->TrayScale())));
-                    const LONG distance = self->trayScroll.offset - previous;
-                    self->trayScroll.offset = previous;
+                    const LONG distance = self->contentLayout.tray.offset - previous;
+                    self->contentLayout.tray.offset = previous;
                     POINT screen = point; ClientToScreen(window, &screen);
                     if (!self->ScrollTray(distance, screen))
                     {
@@ -2501,6 +2546,7 @@ struct StatusBar::Impl
     TrayDragFeedback dragFeedback;
     std::string previewDragKey;
     std::function<void(bool)> dockChanged;
+    std::function<void(HMONITOR)> mergedDockAreaChanged;
     std::function<void()> pointerPressed;
     std::function<StatusBarDockState(HMONITOR)> dockStateProvider;
     std::function<bool(HMONITOR)> interactionSessionProvider;
@@ -2640,7 +2686,7 @@ struct StatusBar::Impl
                 return icon.key==item.icon->key&&!(icon.state&NIS_HIDDEN)&&!tray::DuplicatesControlCenter(icon)&&!icon.persistentKey.empty()&&
                     std::find(settings.pinnedTrayItems.begin(),settings.pinnedTrayItems.end(),icon.persistentKey)!=settings.pinnedTrayItems.end();
             });});
-            const auto target=ResolveStatusBarTrayDrop(visible,local,inset,stroke,window->trayScroll.viewport);
+            const auto target=ResolveStatusBarTrayDrop(visible,local,inset,stroke,window->contentLayout.tray.viewport);
             if(!target)return {};
             auto probe=settings;
             if (!tray::PlaceIcon(probe,snapshot,key,target->pinned,target->before)) return {};
@@ -2787,6 +2833,8 @@ void StatusBar::SetTrayExpanded(HMONITOR monitor, bool expanded)
     }
 }
 void StatusBar::SetDockChanged(std::function<void(bool)> changed) { impl_->dockChanged = std::move(changed); }
+void StatusBar::SetMergedDockAreaChanged(std::function<void(HMONITOR)> changed)
+{ impl_->mergedDockAreaChanged = std::move(changed); }
 void StatusBar::SetDockStateProvider(std::function<StatusBarDockState(HMONITOR)> provider)
 { impl_->dockStateProvider = std::move(provider); }
 void StatusBar::SetInteractionSessionProvider(std::function<bool(HMONITOR)> provider)
@@ -2950,7 +2998,8 @@ std::vector<StatusBarKeyboardTarget> StatusBar::KeyboardTargets(bool horizontal)
             const auto& item = window->items[i];
             if (item.action == StatusBarAction::None || item.action == StatusBarAction::ShowDesktop)
                 continue;
-            RECT bounds = horizontal && focused && item.icon ? item.contentBounds : item.bounds;
+            RECT bounds = horizontal && focused && !IsRectEmpty(&item.contentBounds) ?
+                item.contentBounds : item.bounds;
             if (IsRectEmpty(&bounds)) continue;
             MapWindowPoints(window->hwnd, nullptr, reinterpret_cast<POINT*>(&bounds), 2);
             auto identity = StatusBarTargetOf(item);
@@ -3177,8 +3226,10 @@ std::optional<RECT> StatusBar::MergedDockArea(HMONITOR monitor) const
         if (!window || window->monitor != monitor || !window->mergedDockHeight || window->failed ||
             !window->positioned) continue;
         const auto bounds = window->placedBounds;
-        auto center = MergedStatusBarCenter(bounds.right - bounds.left, bounds.bottom - bounds.top,
-            window->dpi / 96.f * window->monitorLayout.scale);
+        const LONG width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
+        auto center = window->presentedDockStripSize.cx == width && window->presentedDockStripSize.cy == height &&
+            !IsRectEmpty(&window->presentedDockCenter) ? window->presentedDockCenter :
+            MergedStatusBarCenter(width, height, window->TrayScale());
         OffsetRect(&center, bounds.left, bounds.top); return center;
     }
     return {};

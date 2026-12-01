@@ -34,10 +34,9 @@ struct StatusBarItem
     bool flipGlyph = false;
     bool batteryPluggedIn = false;
     std::optional<status_bar_input_method::ProfileIcon> inputIcon;
-    RECT contentBounds{}; // Full scrolled tray cell; bounds is its visible hit target.
+    RECT contentBounds{}; // Full cell of a scrollable item; bounds is the visible hit target.
     std::wstring batteryPercentageText;
-    bool reserveTrafficWidth = false;
-    std::wstring reservedMetricText;
+    std::size_t metricLineBreak = std::wstring::npos;
 };
 
 inline constexpr wchar_t kStatusBarDesktopAppName[] = L"SnowDesktop";
@@ -132,13 +131,16 @@ struct StatusBarDrawResources
     void Reset();
 };
 
+bool StatusBarMetricUsesTwoLines(const StatusBarItem&, UINT height, float scale);
+std::wstring StatusBarDisplayText(const StatusBarItem&, UINT height, float scale, bool mergedDock);
+
 // Arrange without starting a surface draw, so geometry and drop previews are
 // final before any window begins drawing. format is the prepared body format.
 // frameReusable is false after recoverable measurement/drawing fallbacks;
 // their existing pixels and success result remain unchanged.
 HRESULT ArrangeStatusBarContent(IDWriteFactory*, IDWriteTextFormat*, std::vector<StatusBarItem>&,
     UINT width, UINT height, float scale, bool mergedDock, bool timeNotificationRightAligned,
-    StatusBarTrayScroll&, bool dockQuickSearch, bool* frameReusable = nullptr);
+    StatusBarContentLayout&, bool dockQuickSearch, bool* frameReusable = nullptr);
 // A successful retained-layout check updates only tray cells. Rejection leaves
 // every item untouched and requires complete arrangement.
 bool UpdateStatusBarTrayScrollLayout(std::vector<StatusBarItem>&, LONG previousOffset, const StatusBarTrayScroll&, bool frameReusable);
@@ -149,30 +151,30 @@ void DrawStatusBarDropIndicator(ID2D1DeviceContext*, const std::optional<RECT>&,
 HRESULT DrawStatusBarContentRegion(ID2D1DeviceContext*, POINT, IDWriteFactory*, std::vector<StatusBarItem>&,
     const RECT&, UINT width, UINT height, float scale, const PersonalizationSettings&, const StatusBarPalette&,
     std::optional<std::size_t> hovered, bool keyboardFocusVisible, std::size_t focused, bool mergedDock,
-    StatusBarTrayScroll&, const std::optional<RECT>& indicator, UINT dpi, StatusBarDrawResources*,
+    StatusBarContentLayout&, const std::optional<RECT>& indicator, UINT dpi, StatusBarDrawResources*,
     bool* frameReusable, bool keepPreparedText);
 HRESULT DrawStatusBarContentUpdate(IDCompositionSurface*, IDWriteFactory*, std::vector<StatusBarItem>&,
     RECT damage, UINT width, UINT height, float scale, const PersonalizationSettings&, const StatusBarPalette&,
     std::optional<std::size_t> hovered, bool keyboardFocusVisible, std::size_t focused, bool mergedDock,
-    StatusBarTrayScroll&, const std::optional<RECT>& indicator, UINT dpi, StatusBarDrawResources* resources = nullptr,
+    StatusBarContentLayout&, const std::optional<RECT>& indicator, UINT dpi, StatusBarDrawResources* resources = nullptr,
     bool* frameReusable = nullptr, bool keepPreparedText = false);
 // Cached draws reuse one prepared text snapshot for the entire damage set.
 HRESULT DrawStatusBarContentUpdates(IDCompositionSurface*, IDWriteFactory*, std::vector<StatusBarItem>&,
     std::span<const RECT> damage, UINT width, UINT height, float scale,
     const PersonalizationSettings&, const StatusBarPalette&, std::optional<std::size_t> hovered,
-    bool keyboardFocusVisible, std::size_t focused, bool mergedDock, StatusBarTrayScroll&,
+    bool keyboardFocusVisible, std::size_t focused, bool mergedDock, StatusBarContentLayout&,
     const std::optional<RECT>& indicator, UINT dpi, StatusBarDrawResources* resources = nullptr,
     bool* frameReusable = nullptr);
 
 // updateBounds limits drawing to intersecting items and retains their existing
-// geometry. Only use it with a tray viewport from a successful full draw.
+// geometry. Only use it with the layout from a successful full draw.
 HRESULT DrawStatusBarContent(ID2D1DeviceContext*, IDWriteFactory*, std::vector<StatusBarItem>&,
     UINT width, UINT height, float scale, const PersonalizationSettings&, const StatusBarPalette&,
     std::optional<std::size_t> hovered = {}, bool keyboardFocusVisible = false, std::size_t focused = 0,
-    bool mergedDock = false, bool timeNotificationRightAligned = false, StatusBarTrayScroll* trayScroll = nullptr,
+    bool mergedDock = false, bool timeNotificationRightAligned = false, StatusBarContentLayout* contentLayout = nullptr,
     bool dockQuickSearch = true, const RECT* updateBounds = nullptr, StatusBarDrawResources* resources = nullptr,
     bool keepPreparedText = false, bool* frameReusable = nullptr);
-// A hover-only update reuses the last successful full layout and tray viewport.
+// A hover-only update reuses the last successful full layout.
 // Empty/noninteractive targets (including Show Desktop) have no painted hover.
 std::array<RECT, 2> StatusBarHoverDamage(const std::vector<StatusBarItem>&,
     std::optional<std::size_t> before, std::optional<std::size_t> after, UINT width, UINT height);
@@ -181,7 +183,7 @@ std::array<RECT, 2> StatusBarHoverDamage(const std::vector<StatusBarItem>&,
 HRESULT DrawStatusBarHoverUpdate(IDCompositionSurface*, IDWriteFactory*, std::vector<StatusBarItem>&,
     const std::array<RECT, 2>& damage, UINT width, UINT height, float scale,
     const PersonalizationSettings&, const StatusBarPalette&, std::optional<std::size_t> hovered,
-    bool keyboardFocusVisible, std::size_t focused, bool mergedDock, StatusBarTrayScroll&,
+    bool keyboardFocusVisible, std::size_t focused, bool mergedDock, StatusBarContentLayout&,
     StatusBarDrawResources* resources = nullptr, bool* frameReusable = nullptr);
 PersonalizationSettings StatusBarFillAppearance(const PersonalizationSettings&);
 // The desktop-facing halo occupies space within the existing AppBar allocation.
