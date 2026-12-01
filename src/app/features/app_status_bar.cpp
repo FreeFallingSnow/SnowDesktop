@@ -1444,30 +1444,6 @@ void DesktopApp::SyncStatusBar()
                 InvalidateDockRects();
             }
         });
-        statusBar_->SetMergedDockAreaChanged([this](HMONITOR monitor) {
-            if (exitRequested_) return;
-            uiAnimationScheduler_.ScheduleOnce(0, [this, monitor](auto) {
-                if (exitRequested_ || !statusBar_) return;
-                auto updated = statusBar_->MergedDockArea(monitor);
-                if (!updated) return;
-                OffsetRect(&*updated, -virtualLeft_, -virtualTop_);
-                for (auto& area : dockAreas_)
-                {
-                    auto previous = area;
-                    OffsetRect(&previous, virtualLeft_, virtualTop_);
-                    if (MonitorFromRect(&previous, MONITOR_DEFAULTTONULL) != monitor) continue;
-                    if (EqualRect(&area, &*updated)) return;
-                    InvalidateDockRects();
-                    area = *updated;
-                    if (SynchronizeDockContainerAreas())
-                    {
-                        UpdatePersistentDockHostVisibility();
-                        InvalidateDockRects();
-                    }
-                    return;
-                }
-            });
-        });
         statusBar_->SetInteractionSessionProvider([this](HMONITOR monitor) {
             const HWND menu = snowdesktop::modern_menu::ActiveRootWindow();
             return IsDockStartMenuActive(monitor) || statusBarActivationMonitor_ == monitor ||

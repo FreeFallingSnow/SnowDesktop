@@ -601,6 +601,13 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             }
             else if (!request.contentOnly) background(context.Get(), {0, 0, width, height}, appearance, scale, settings.position);
             StatusBarContentLayout contentLayout;
+            if (preset == "merged")
+            {
+                // The native bar preview has no Dock window. Supply the
+                // same input as a short centered Dock for this composition.
+                const LONG halfDock = static_cast<LONG>(std::lround(144.f * scale));
+                contentLayout.dockContent = {width / 2 - halfDock, 0, width / 2 + halfDock, height};
+            }
             const auto contentResult = DrawStatusBarContent(context.Get(), text, items, static_cast<UINT>(width), static_cast<UINT>(height),
                 scale, appearance, palette, hover, false, 0, merged, settings.foregroundAppNameCentered, &contentLayout);
             const auto drawResult = context->EndDraw(); context->SetTarget(nullptr); Require(contentResult); Require(drawResult);

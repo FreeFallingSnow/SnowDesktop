@@ -343,8 +343,7 @@ struct StatusBar::Impl
         ULONGLONG trayHoverDeadline = 0;
         std::optional<RECT> dropIndicator;
         StatusBarContentLayout contentLayout;
-        RECT presentedDockCenter{};
-        SIZE presentedDockStripSize{};
+        RECT dockContentScreenBounds{};
         std::string scrollDragKey;
         bool preparingTrayScroll = false;
         bool deferredTrayPaint = false;
@@ -368,16 +367,6 @@ struct StatusBar::Impl
             bool resolvePreviewKey = false;
         };
         float TrayScale() const { return dpi / 96.f * (mergedDockHeight ? 1.f : monitorLayout.scale); }
-        void PublishDockCenter()
-        {
-            const auto center = mergedDockHeight > 0 ? contentLayout.dockCenter : RECT{};
-            const SIZE size{static_cast<LONG>(width), static_cast<LONG>(height)};
-            if (EqualRect(&presentedDockCenter, &center) &&
-                presentedDockStripSize.cx == size.cx && presentedDockStripSize.cy == size.cy) return;
-            presentedDockCenter = center;
-            presentedDockStripSize = size;
-            if (mergedDockHeight && owner.mergedDockAreaChanged) owner.mergedDockAreaChanged(monitor);
-        }
         void StopTrayScroll()
         {
             scrollDragKey.clear();
@@ -1281,6 +1270,9 @@ struct StatusBar::Impl
         std::vector<StatusBarItem> PrepareItems(bool trayOnly, TrayScrollFrame* scrollFrame = nullptr)
         {
             const auto dockState = owner.dockStateProvider ? owner.dockStateProvider(monitor) : StatusBarDockState{};
+            contentLayout.dockContent = mergedDockHeight ? dockContentScreenBounds : RECT{};
+            if (!IsRectEmpty(&contentLayout.dockContent))
+                OffsetRect(&contentLayout.dockContent, -placedBounds.left, -placedBounds.top);
             const bool nextDockSearch = mergedDockHeight > 0 && dockState.quickSearch;
             if (dockQuickSearch != nextDockSearch) { dockQuickSearch = nextDockSearch; paintDirty = true; }
             const RECT adjacent = dockState.adjacentDockBounds;
@@ -1447,7 +1439,6 @@ struct StatusBar::Impl
                     if (damage.empty())
                     {
                         if (previousTrayViewport) PublishTrayGeometry();
-                        PublishDockCenter();
                         TraceValue("paint.empty_damage");
                         SyncTooltip();
                         return;
@@ -1485,7 +1476,7 @@ struct StatusBar::Impl
                     paintDirty = false; lastPaintError = S_OK;
                     paintedInteraction = drawnInteraction;
                     if (scrollFrame) scrollFrame->presented = true;
-                    presentation.Release(); PublishDockCenter(); SyncTooltip();
+                    presentation.Release(); SyncTooltip();
                 }
                 return;
             }
@@ -1610,7 +1601,7 @@ struct StatusBar::Impl
                     retainedTextGeneration = drawResources.fontBuilds;
                     paintedInteraction = drawnInteraction;
                     if (scrollFrame) scrollFrame->presented = true;
-                    presentation.Release(); PublishDockCenter(); SyncTooltip();
+                    presentation.Release(); SyncTooltip();
                 }
             }
             else paintError(result);
@@ -2546,7 +2537,6 @@ struct StatusBar::Impl
     TrayDragFeedback dragFeedback;
     std::string previewDragKey;
     std::function<void(bool)> dockChanged;
-    std::function<void(HMONITOR)> mergedDockAreaChanged;
     std::function<void()> pointerPressed;
     std::function<StatusBarDockState(HMONITOR)> dockStateProvider;
     std::function<bool(HMONITOR)> interactionSessionProvider;
@@ -2833,8 +2823,19 @@ void StatusBar::SetTrayExpanded(HMONITOR monitor, bool expanded)
     }
 }
 void StatusBar::SetDockChanged(std::function<void(bool)> changed) { impl_->dockChanged = std::move(changed); }
-void StatusBar::SetMergedDockAreaChanged(std::function<void(HMONITOR)> changed)
-{ impl_->mergedDockAreaChanged = std::move(changed); }
+void StatusBar::SetMergedDockContentBounds(HMONITOR monitor, RECT screenBounds)
+{
+    if (impl_->removingWindows) return;
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (!window || window->monitor != monitor || !window->mergedDockHeight ||
+            EqualRect(&window->dockContentScreenBounds, &screenBounds)) continue;
+        window->dockContentScreenBounds = screenBounds;
+        window->paintDirty = true;
+        if (window->hwnd) InvalidateRect(window->hwnd, nullptr, FALSE);
+    }
+}
 void StatusBar::SetDockStateProvider(std::function<StatusBarDockState(HMONITOR)> provider)
 { impl_->dockStateProvider = std::move(provider); }
 void StatusBar::SetInteractionSessionProvider(std::function<bool(HMONITOR)> provider)
@@ -3227,9 +3228,7 @@ std::optional<RECT> StatusBar::MergedDockArea(HMONITOR monitor) const
             !window->positioned) continue;
         const auto bounds = window->placedBounds;
         const LONG width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
-        auto center = window->presentedDockStripSize.cx == width && window->presentedDockStripSize.cy == height &&
-            !IsRectEmpty(&window->presentedDockCenter) ? window->presentedDockCenter :
-            MergedStatusBarCenter(width, height, window->TrayScale());
+        auto center = MergedStatusBarCenter(width, height, window->TrayScale());
         OffsetRect(&center, bounds.left, bounds.top); return center;
     }
     return {};
@@ -3436,7 +3435,11 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
             (monitor.mergedDockHeight && (edgeChanged || monitorChanged));
         // Appearance and visibility callbacks can read MergedDockArea during
         // configuration. Clear the old placement before publishing the mode.
-        if (placeBeforeDockLayout) window->positioned = false;
+        if (placeBeforeDockLayout)
+        {
+            window->positioned = false;
+            window->dockContentScreenBounds = {};
+        }
         if (mergedChanged || changed || layoutChanged)
         {
             window->EndDragFeedback(); window->ClearHover(); window->interaction.CancelPointer();

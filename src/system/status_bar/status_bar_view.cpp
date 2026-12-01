@@ -808,14 +808,9 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
     contentLayout.dockCenter = {};
     if (mergedDock || timeNotificationRightAligned)
     {
-        const LONG leftDemand = leftWidth + (appNameIndex ? widths[*appNameIndex] : 0) + 2 * edgePadding;
-        const LONG clockGap = clockWidth && controlWidth ? static_cast<LONG>(std::ceil(8.f * scale)) : 0;
-        LONG rightDemand = trayWidth + clockWidth + clockGap + notificationWidth + edgePadding +
-            std::max(edgePadding, trailingInset);
-        for (const LONG width : rightWidths) rightDemand += width;
         const auto layout = LayoutRightStatusBar(viewportWidth, viewportHeight, scale,
             edgePadding, clockWidth, notificationWidth, rightWidths, controlRightIndex, mergedDock, trailingInset,
-            appNameCenterWidth, std::max(leftDemand, rightDemand));
+            appNameCenterWidth, contentLayout.dockContent);
         if (mergedDock) contentLayout.dockCenter = layout.center;
         if (clockIndex) items[*clockIndex].bounds = layout.clock;
         if (notificationIndex) items[*notificationIndex].bounds = layout.notifications;

@@ -70,7 +70,8 @@ struct StatusBarContentLayout
 {
     StatusBarHorizontalScroll left;
     StatusBarTrayScroll tray;
-    RECT dockCenter{};
+    RECT dockContent{}; // Resting Dock hit footprint, in strip coordinates.
+    RECT dockCenter{}; // Center excluded from status-bar content after arrangement.
 };
 
 // Clip only the shared edge. Corners and panels separated by a gap keep it.
@@ -123,20 +124,10 @@ inline RECT StatusBarCompactTarget(RECT bounds, float scale, bool twoLines)
     bounds.bottom = bounds.top + height;
     return bounds;
 }
-// The original partition sizes define the smallest central Dock viewport.
-inline RECT MergedStatusBarCenter(LONG width, LONG height, float scale,
-    std::optional<LONG> requiredSideWidth = {})
+// A fixed maximum independent of the content on either side of the Dock.
+inline RECT MergedStatusBarCenter(LONG width, LONG height, float scale)
 {
-    const auto sideLimit = static_cast<LONG>(std::clamp(480.f * scale, width * .22f, width * .42f));
-    LONG side = sideLimit;
-    if (requiredSideWidth)
-    {
-        // Give live measurements some headroom so a few changing digits don't
-        // invalidate the Dock layout on every hardware sample.
-        const auto step = std::max(1L, static_cast<LONG>(std::ceil(32.f * scale)));
-        const auto required = std::clamp(*requiredSideWidth, 0L, sideLimit);
-        side = std::min(sideLimit, ((required + step - 1) / step) * step);
-    }
+    const auto side = static_cast<LONG>(std::clamp(420.f * scale, width * .20f, width * .40f));
     return {side, 0, width - side, height};
 }
 // Center the clock on the monitor. Preserve rightmost controls at narrow
@@ -189,10 +180,23 @@ struct MergedStatusBarLayout
 inline MergedStatusBarLayout LayoutRightStatusBar(LONG width, LONG height, float scale,
     LONG padding, LONG clockWidth, LONG notificationWidth, std::span<const LONG> rightWidths,
     std::optional<std::size_t> controlIndex, bool merged = false, LONG trailingInset = 0,
-    LONG standaloneCenterWidth = 0, std::optional<LONG> requiredSideWidth = {})
+    LONG standaloneCenterWidth = 0, RECT mergedDockContent = {})
 {
     MergedStatusBarLayout result;
-    if (merged) result.center = MergedStatusBarCenter(width, height, scale, requiredSideWidth);
+    if (merged)
+    {
+        result.center = MergedStatusBarCenter(width, height, scale);
+        // Use the real Dock footprint whenever it belongs to this strip.
+        // Keep the exclusion centered and bounded by the Dock's own limit.
+        if (!IsRectEmpty(&mergedDockContent) &&
+            mergedDockContent.left <= width / 2 && mergedDockContent.right >= width / 2)
+        {
+            const LONG freeSide = std::min(mergedDockContent.left, width - mergedDockContent.right);
+            const LONG side = std::max(result.center.left, freeSide);
+            result.center.left = side;
+            result.center.right = width - side;
+        }
+    }
     const LONG centerWidth = merged ? result.center.right - result.center.left : standaloneCenterWidth;
     clockWidth = std::max(0L, clockWidth);
     notificationWidth = std::max(0L, notificationWidth);

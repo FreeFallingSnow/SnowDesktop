@@ -1180,8 +1180,9 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
     DesktopBackdropCompositor&
         floatingDockBackdropCompositor_ =
             host.backdrop;
+    const bool merged = host.container->IsMergedWithStatusBar();
     const bool floatingLayerTopmost =
-        host.container->IsMergedWithStatusBar() ||
+        merged ||
         snowdesktop::floating_dock_rules::
             ShouldFloatingDockBeTopmost(
                 promoted,
@@ -1189,6 +1190,12 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
 
     const RECT nextDockRect =
         host.container->GetInteractiveBounds();
+    if (merged && statusBar_)
+    {
+        auto dockScreenBounds = nextDockRect;
+        OffsetRect(&dockScreenBounds, virtualLeft_, virtualTop_);
+        statusBar_->SetMergedDockContentBounds(host.monitor, dockScreenBounds);
+    }
     const RECT nextAnimationVisualRect =
         host.container->GetAnimationVisualBounds();
     const RECT nextPopupRect{};
