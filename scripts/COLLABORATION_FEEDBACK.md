@@ -160,6 +160,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **依赖观察续证（2026-12-01）** Task `task-464bf9246e6f4bb19a194ebfc92a2a9f` 批次 `2bb23e758f3b4599b01a040f541fc2fa` 修订 0、Run `9c6aecd7809e4b7489b31884faf97934` 的 `ready-and-wait` 精简回执正常。随后 Agent 为核对产物而投影整个 `coverage`，其中多个定向测试的 `source-report-not-in-generated-project` 明细使工具输出截断。缩小到产物哈希、激活字段和 `coverage.completed` 后确认标准 Release 和三项测试结果，未重复执行。依赖报告的归属原因仍待核实，后续可沿现有精简回执直接读取这三个窄字段。
+
 - **语言键提交回执续证（2026-11-28）** Task `dock-monitor-profiles-window-titles` 在批次 `2abe74f6be4b498697f23067d98501df`、Run `a38a8b67819f4e22a5ad8468d63051f2` 用 `scripts/build.bat commit -ResourceRequests …` 成功保存 10 种语言。工具返回 838 行，逐个展开 160 个 `resourceKeys` 条目，客户端截断输出。通常只需提交哈希、文件数、键数和完整回执位置。资源提交精简投影待补，原命令和完整回执可用于审计。
 
 - **构建与测试的验证字段（2026-11-20）**：Task `large-icon-help-path`、批次 `c4a3cb381983459c9fdbff318af30b72` 修订 0、Run `95d055f943c04757b323f8426ce2450e`。精简回执显示本地化契约测试通过。为核对 Release 和激活，Agent 随后投影批次结果中的整个 `coverage`，内嵌执行上下文使输出截断。仅读取 `productBuild.exitCode`、`activation.status` 和 `coverage.completed` 后确认构建、激活及一次测试通过。该测试的依赖报告仍含 `source-report-not-in-generated-project`，本轮未尝试复用测试证据。
