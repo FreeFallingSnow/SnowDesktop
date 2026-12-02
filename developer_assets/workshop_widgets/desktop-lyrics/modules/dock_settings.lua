@@ -46,6 +46,18 @@ local function widthScale()
     return math.min(maxScale, math.max(minScale, percent))
 end
 
+function M.repairSavedValues()
+    -- The settings page reads these legacy fields as strings. Earlier Dock
+    -- menu actions wrote typed values, which blocked the settings snapshot.
+    local dots = storage.get("dockDots")
+    if type(dots) == "boolean" then
+        storage.set("dockDots", dots and "1" or "0")
+    end
+    if type(storage.get("dockWidthScale")) == "number" then
+        storage.set("dockWidthScale", tostring(math.floor(widthScale())))
+    end
+end
+
 function M.fixedExtent(default, minimum, maximum)
     local legacy = tonumber(storage.get("dockFixedExtent")) or 0
     local base = legacy > 0 and math.min(maximum, math.max(minimum, legacy)) or default
@@ -131,7 +143,7 @@ function M.handleAction(event)
     if event.surface ~= "dock" or event.source ~= "contextMenu" then return false end
     local id = event.id
     if id == "dock.dots" then
-        if canToggleDots() then storage.set("dockDots", not M.showDots()) end
+        if canToggleDots() then storage.set("dockDots", M.showDots() and "0" or "1") end
     elseif id == "dock.size.fixed" or id == "dock.size.adaptive" then
         storage.set("dockSizeMode", id == "dock.size.fixed" and "fixed" or "adaptive")
     elseif id == "dock.customScale" then
@@ -146,7 +158,7 @@ function M.handleAction(event)
         end
         for _, value in ipairs(scales) do
             if id == "dock.scale." .. value then
-                storage.set("dockWidthScale", value)
+                storage.set("dockWidthScale", tostring(value))
                 storage.set("dockSizeMode", "fixed")
                 return true
             end

@@ -46,6 +46,7 @@ local function refresh(context,m)
 end
 local function setup(context)
     local m={preview=context.preview==true,visible=context.visible~=false,status="waiting",reducedMotion=false}
+    if DockSettings and not m.preview then DockSettings.repairSavedValues() end
     local function networkAllowed() return widget.hasPermission("network.internet") end
     m.client=client.new({permission=networkAllowed,
         start=function(args)return task.start("network.request",args)end,cancel=task.cancel,monotonic=time.monotonic,
