@@ -264,6 +264,8 @@ void DrawStatusBarReadoutRows(ID2D1RenderTarget* context, IDWriteFactory* text, 
     ID2D1Brush* brush, ReadoutSpacing spacing, const StatusBarItem& item,
     D2D1_RECT_F bounds, float scale, bool* frameReusable)
 {
+    // Trailing alignment places spare width before the value and aligns the units.
+    spacing.percentTail = 0.f;
     const float lineHeight = format->GetFontSize() * 4.f / 3.f;
     const float middle = (bounds.top + bounds.bottom) / 2.f;
     float top = middle - lineHeight;
