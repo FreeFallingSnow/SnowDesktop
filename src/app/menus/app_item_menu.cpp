@@ -410,11 +410,19 @@ void DesktopApp::ShowItemContextMenu(
     AppendMenuW(menu, canOpen ? MF_STRING : MF_STRING | MF_GRAYED,
         kContextOpenCommand, _LW("app.menu.open"));
     if (selectedCount == 1 && canOpen && canFile && !namespaceItem && !dockEntryIndex &&
-        !dockFrequentItem && !dockApplicationItem && !filePreview_.Current().providers.empty())
+        !dockFrequentItem && !dockApplicationItem)
     {
-        const DWORD attributes = GetFileAttributesW(itemPath.c_str());
-        if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY))
-            AppendMenuW(menu, MF_STRING, kContextFilePreview, _LW("app.menu.preview"));
+        if (const auto available = filePreview_.Current(); !available.providers.empty())
+        {
+            const DWORD attributes = GetFileAttributesW(itemPath.c_str());
+            if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+            {
+                const auto providerName = available.providers.front().kind == snowdesktop::file_preview::Kind::QuickLook
+                    ? L"QuickLook" : L"PowerToys";
+                const auto label = std::wstring(_LW("app.menu.preview")) + L'\t' + providerName;
+                AppendMenuW(menu, MF_STRING, kContextFilePreview, label.c_str());
+            }
+        }
     }
     if (canOpen && !keepQuickNavigationOpen && !dockEntryIndex && !dockMappingEntryIndex &&
         !dockFrequentItem && !dockApplicationItem && !namespaceItem)
@@ -600,6 +608,7 @@ void DesktopApp::ShowItemContextMenu(
     }
     if (namespaceItem && namespaceProperty == namespaceActions.end()) DeleteMenu(menu, kContextPropertiesCommand, MF_BYCOMMAND);
     SetMenuItemIcon(menu, kContextOpenCommand, L"");
+    SetMenuItemIcon(menu, kContextFilePreview, L"\uF06E");
     if (canConvertFolderMapping)
         SetMenuItemIcon(menu, kContextAddFolderMappingWidget,
             snowdesktop::menu_fluent_glyphs::kFolderMapping, MenuIconFont::FluentRegular);
