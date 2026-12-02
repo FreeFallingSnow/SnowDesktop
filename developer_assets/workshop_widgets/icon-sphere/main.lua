@@ -1,11 +1,27 @@
 local FRAME = "sphere.spin"
 local CAMERA_DISTANCE = 3.5
-local WHEEL_ANGLE = math.rad(13) -- travel supplied by one wheel detent
+local WHEEL_ANGLE = math.rad(20) -- travel supplied by one wheel detent
 local WHEEL_MAX_BUFFER = 3 * WHEEL_ANGLE
 local WHEEL_PASS_ANGLE = math.rad(11)
-local GOLDEN_ANGLE = math.pi * (3 - math.sqrt(5))
 local colors = { 0x277CC1, 0xBB6953, 0x437E73, 0x7965A2, 0x437B9E, 0x986232 }
 local glyphs = { 0xF07B, 0xF15C, 0xF001, 0xF03E, 0xF0AC, 0xF073 }
+
+local function orderedPosition(i, count, outward, twist)
+    if count == 1 then return 0, 0, 1 end
+    if count <= 6 then
+        -- A single tilted ring leaves even two entries separately visible.
+        local angle = 2*math.pi*(i-1)/count
+        local along = math.sqrt(0.84)*math.cos(angle)
+        return math.sqrt(0.84)*math.sin(angle), 0.6*along-0.32, 0.8*along+0.24
+    end
+    -- Two interleaved spirals join at the poles to make a closed walk.
+    local returning = i > outward
+    local t = returning and (count-i+1)/(count-outward) or (i-1)/outward
+    local z = 1-2*t
+    local ring = math.sqrt(1-z*z)
+    local angle = twist*math.acos(z) + (returning and math.pi or 0)
+    return ring*math.cos(angle), ring*math.sin(angle), z
+end
 
 local function readCollection(model, preview)
     local revision, items = widget.collectionItems(model.revision)
@@ -16,16 +32,15 @@ local function readCollection(model, preview)
     model.points, model.projected = {}, {}
     model.projectionDirty = true
     model.iconScale = count > 0 and math.min(0.52, 1.76 / math.sqrt(count)) or 0
+    local outward = math.ceil(count/2)
+    local twist = math.sqrt(math.pi*count)/2
     local keepSelection = false
     for i = 1, count do
         if items[i] and items[i].reference == model.selectedRef then keepSelection = true end
-        local y = 1 - 2 * (i - 0.5) / count
-        local ring = math.sqrt(1 - y * y)
-        local angle = (i - 1) * GOLDEN_ANGLE
+        local x, y, z = orderedPosition(i, count, outward, twist)
         model.points[i] = {
             item = items[i], index = i,
-            x = count == 1 and 0 or ring * math.sin(angle), y = y,
-            z = count == 1 and 1 or ring * math.cos(angle),
+            x = x, y = y, z = z,
         }
         model.projected[i] = {point=model.points[i]}
     end
@@ -116,13 +131,43 @@ end
 
 local function nearestIndex(model, x, y)
     local hit = iconAt(model, x, y)
-    if hit then return hit.point.index end
-    local index, distance = 1, math.huge
-    for _, p in ipairs(model.projected) do
-        local squared = (p.x-x)^2 + (p.y-y)^2
-        if squared <= distance then index, distance = p.point.index, squared end
+    if hit and hit.depth >= 1/CAMERA_DISTANCE then return hit.point.index end
+    local target = surfacePoint(model, x, y, false)
+    local index, closest = 1, -math.huge
+    local a, b, c = table.unpack(model.axes)
+    for _, p in ipairs(model.points) do
+        local px, py, pz = position(p,a,b,c)
+        local dot = px*target.x + py*target.y + pz*target.z
+        if dot > closest then index, closest = p.index, dot end
     end
     return index
+end
+
+local function applyDrag(model)
+    local drag = model.drag
+    if not drag or not drag.pending then return end
+    drag.pending = false
+    local anchor = surfacePoint(model, drag.x-drag.offsetX, drag.y-drag.offsetY, drag.rear)
+    local axis, angle = rotationBetween(drag.anchor, anchor)
+    if axis then
+        rotate(model, axis, angle)
+        model.spin = {axis=axis, speed=math.min(0.012, angle/math.max(1, drag.sampleTime-drag.last))}
+    else
+        model.spin = nil
+    end
+    drag.anchor, drag.last = anchor, drag.sampleTime
+end
+
+local function sampleDrag(model, x, y, now)
+    local drag = model.drag
+    if x == drag.x and y == drag.y then return end
+    if not model.moved and math.abs(x-drag.startX)+math.abs(y-drag.startY) < 4 then return end
+    model.moved = true
+    drag.x, drag.y, drag.sampleTime = x, y, now
+    if not drag.pending then
+        drag.pending = true
+        widget.invalidate()
+    end
 end
 
 local function scroll(model, e)
@@ -132,7 +177,8 @@ local function scroll(model, e)
     local direction = delta < 0 and 1 or -1
     local wheel = model.wheel
     if not wheel or (wheel.travel == 0 and math.abs(e.x-wheel.x) + math.abs(e.y-wheel.y) > 4) then
-        wheel = {index=nearestIndex(model, e.x, e.y), travel=0}
+        wheel = {index=nearestIndex(model, e.x, e.y), travel=0,
+            passAngle=math.min(WHEEL_PASS_ANGLE, 0.95 / math.sqrt(count))}
         model.wheel = wheel
     end
     if wheel.direction ~= direction then
@@ -151,11 +197,11 @@ local function advanceWheel(model, wheel, dt)
     local target = surfacePoint(model, wheel.x, wheel.y, false)
     local axis, angle = rotationBetween({x=x,y=y,z=z}, target)
     -- Pass near each ordered member. Input supplies the rotation distance.
-    if angle <= WHEEL_PASS_ANGLE + 0.0001 then
+    if angle <= wheel.passAngle + 0.0001 then
         if #model.points == 1 then wheel.travel = 0 end
         wheel.index = (wheel.index - 1 + wheel.direction) % #model.points + 1
     else
-        local step = math.min(wheel.travel * (1 - math.exp(-dt/65)), dt*0.0024, angle-WHEEL_PASS_ANGLE)
+        local step = math.min(wheel.travel * (1 - math.exp(-dt/55)), dt*0.0036, angle-wheel.passAngle)
         rotate(model, axis, step)
         wheel.travel = wheel.travel - step
         widget.invalidate()
@@ -172,6 +218,7 @@ local function render(_, model)
     local fg = theme.contentTheme == 1 and 0x182E43 or 0xF5FAFF
     local cx, cy = w / 2, h / 2
     local radius = short * 0.39
+    applyDrag(model)
     project(model, cx, cy, radius)
     if #model.projected == 0 then
         draw.text(cx, cy, l10n.tr("lua_widget.icon_sphere.drop"), short * 0.066, fg,
@@ -237,7 +284,7 @@ local function event(_, model, e)
             local hit = iconAt(model, e.x, e.y)
             local x, y = hit and hit.x or e.x, hit and hit.y or e.y
             local rear = hit and hit.depth < 1/CAMERA_DISTANCE
-            model.drag = {startX=e.x, startY=e.y, offsetX=e.x-x, offsetY=e.y-y,
+            model.drag = {startX=e.x, startY=e.y, x=e.x, y=e.y, offsetX=e.x-x, offsetY=e.y-y,
                 anchor=surfacePoint(model, x, y, rear), rear=rear, last=time.monotonic()}
             model.moved = false
         elseif e.id == "move" and model.drag then
@@ -246,20 +293,12 @@ local function event(_, model, e)
                 stop(model)
                 return
             end
-            local drag = model.drag
-            local now = time.monotonic()
-            if math.abs(e.x - drag.startX) + math.abs(e.y - drag.startY) < 4 and not model.moved then return end
-            model.moved = true
-            local nextAnchor = surfacePoint(model, e.x-drag.offsetX, e.y-drag.offsetY, drag.rear)
-            local axis, angle = rotationBetween(drag.anchor, nextAnchor)
-            model.spin = nil
-            if axis then
-                rotate(model, axis, angle)
-                model.spin = {axis=axis, speed=math.min(0.012, angle/math.max(10, now-drag.last))}
-            end
-            drag.anchor, drag.last = nextAnchor, now
-            widget.invalidate()
+            sampleDrag(model, e.x, e.y, time.monotonic())
         elseif e.id == "up" then
+            if model.drag then
+                sampleDrag(model, e.x, e.y, time.monotonic())
+                applyDrag(model)
+            end
             if model.drag and model.moved and model.spin and time.monotonic() - model.drag.last < 100 then
                 animation.requestFrame(FRAME)
             else
