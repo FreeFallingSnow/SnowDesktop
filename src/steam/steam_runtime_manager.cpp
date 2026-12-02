@@ -19,6 +19,7 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -66,8 +67,7 @@ struct DistributionManifest
 struct PayloadCheck
 {
     bool allowMissingOptional = false;
-    bool missingFile = false;
-    std::filesystem::path missingFilePath;
+    std::set<std::filesystem::path> missingFiles;
     std::set<std::filesystem::path> missingOptionalFiles;
 };
 
@@ -180,11 +180,8 @@ PayloadFileState CheckPayloadFile(const std::filesystem::path& path,
 
     if (attributes == INVALID_FILE_ATTRIBUTES && IsFileNotFound(GetLastError()))
     {
-        check.missingFile = true;
+        check.missingFiles.insert(relative);
         const auto* optional = FindOptionalRuntimeModule(relative);
-        if (check.missingFilePath.empty() ||
-            (!optional && FindOptionalRuntimeModule(check.missingFilePath)))
-            check.missingFilePath = relative;
         if (check.allowMissingOptional && optional)
         {
             check.missingOptionalFiles.emplace(optional->path);
@@ -853,15 +850,20 @@ bool ValidateExactPayloadTree(const std::filesystem::path& root,
     const DistributionManifest& manifest, bool includeRuntimeMetadata,
     bool ignoreUnexpectedEntries, PayloadCheck& check, std::string& error)
 {
-    if (!ValidatePlainDirectoryNoReparse(
-            root, "Steam payload root", error, &check.missingFile))
+    bool missingRoot = false;
+    if (!ValidatePlainDirectoryNoReparse(root, "Steam payload root", error, &missingRoot))
+    {
+        if (ignoreUnexpectedEntries && missingRoot)
+            for (const auto& file : manifest.files)
+                check.missingFiles.insert(file.relativePath);
         return false;
+    }
 
-    std::set<std::wstring> expectedFiles;
+    std::map<std::wstring, std::filesystem::path> expectedFiles;
     std::set<std::wstring> expectedDirectories;
     for (const DistributionFile& file : manifest.files)
     {
-        expectedFiles.insert(ExactPathKey(file.relativePath));
+        expectedFiles.emplace(ExactPathKey(file.relativePath), file.relativePath);
         for (std::filesystem::path parent = file.relativePath.parent_path();
              !parent.empty(); parent = parent.parent_path())
         {
@@ -870,10 +872,10 @@ bool ValidateExactPayloadTree(const std::filesystem::path& root,
     }
     if (includeRuntimeMetadata)
     {
-        expectedFiles.insert(ExactPathKey(kCompleteFilename));
-        expectedFiles.insert(ExactPathKey(kRuntimeManifestFilename));
-        expectedFiles.insert(ExactPathKey(
-            snowdesktop::deployment::kSteamRuntimeContextFilename));
+        expectedFiles.emplace(ExactPathKey(kCompleteFilename), kCompleteFilename);
+        expectedFiles.emplace(ExactPathKey(kRuntimeManifestFilename), kRuntimeManifestFilename);
+        const auto& contextFile = snowdesktop::deployment::kSteamRuntimeContextFilename;
+        expectedFiles.emplace(ExactPathKey(contextFile), contextFile);
     }
 
     if (ignoreUnexpectedEntries)
@@ -884,27 +886,22 @@ bool ValidateExactPayloadTree(const std::filesystem::path& root,
         // unknown inaccessible or reparse-point entry from blocking repair.
         for (const std::wstring& directory : expectedDirectories)
         {
+            bool missingDirectory = false;
             if (!ValidatePlainDirectoryNoReparse(root / directory,
-                    "Steam distribution directory", error, &check.missingFile))
+                    "Steam distribution directory", error, &missingDirectory) &&
+                !missingDirectory)
             {
                 return false;
             }
         }
-        for (const std::wstring& file : expectedFiles)
-        {
-            if (CheckPayloadFile(root / file, file, check, error) ==
-                PayloadFileState::Invalid)
-                return false;
-        }
-        return true;
     }
 
     std::set<std::wstring> actualFiles;
-    std::set<std::wstring> actualDirectories;
     std::error_code iteratorError;
-    std::filesystem::recursive_directory_iterator iterator(
-        root, std::filesystem::directory_options::none, iteratorError);
     const std::filesystem::recursive_directory_iterator end;
+    auto iterator = ignoreUnexpectedEntries ? end :
+        std::filesystem::recursive_directory_iterator(
+            root, std::filesystem::directory_options::none, iteratorError);
     if (iteratorError)
     {
         error = "cannot enumerate the Steam payload tree";
@@ -934,7 +931,6 @@ bool ValidateExactPayloadTree(const std::filesystem::path& root,
                     relative.string();
                 return false;
             }
-            actualDirectories.insert(key);
         }
         else
         {
@@ -965,23 +961,22 @@ bool ValidateExactPayloadTree(const std::filesystem::path& root,
         }
     }
 
-    for (const auto& file : expectedFiles)
+    std::string firstFileError;
+    for (const auto& [key, file] : expectedFiles)
     {
-        if (!actualFiles.contains(file) &&
-            CheckPayloadFile(root / file, file, check, error) !=
-                PayloadFileState::MissingOptional)
-        {
-            if (error.empty())
-                error = "Steam payload tree changed during validation";
-            return false;
-        }
+        if (actualFiles.contains(key))
+            continue;
+        std::string fileError;
+        const auto state = CheckPayloadFile(root / file, file, check, fileError);
+        if (state == PayloadFileState::MissingOptional ||
+            (state == PayloadFileState::Present && ignoreUnexpectedEntries))
+            continue;
+        if (firstFileError.empty())
+            firstFileError = fileError.empty() ? "Steam payload tree changed during validation" :
+                std::move(fileError);
     }
-    if (actualDirectories != expectedDirectories)
-    {
-        error = "Steam payload tree is incomplete";
-        return false;
-    }
-    return true;
+    error = std::move(firstFileError);
+    return error.empty();
 }
 
 bool DirectoryIdMatchesManifest(std::string_view directoryId,
@@ -1714,8 +1709,7 @@ ApplyResult FailureOrFallback(const std::filesystem::path& stateRoot,
     {
         result.error += "; fallback rejected: " + fallbackError;
     }
-    result.missingFile = check.missingFile;
-    result.missingFilePath = std::move(check.missingFilePath);
+    result.missingFiles.assign(check.missingFiles.begin(), check.missingFiles.end());
     return result;
 }
 
@@ -1936,7 +1930,6 @@ ApplyResult ApplyDistributionWithPolicy(const std::filesystem::path& installRoot
             const DWORD copyError = GetLastError();
             if (IsFileNotFound(copyError))
             {
-                check.missingFile = true;
                 std::string probeError;
                 if (CheckPayloadFile(source, file.relativePath, check, probeError) ==
                     PayloadFileState::MissingOptional)
@@ -1965,7 +1958,6 @@ ApplyResult ApplyDistributionWithPolicy(const std::filesystem::path& installRoot
         {
             if (IsFileNotFound(flushed.error))
             {
-                check.missingFile = true;
                 if (CheckPayloadFile(fileDestination, file.relativePath, check,
                         error) == PayloadFileState::MissingOptional)
                     continue;
@@ -2071,7 +2063,7 @@ LaunchPreparation ApplyDistribution(const std::filesystem::path& installRoot,
     bool retryFailedLaunch, bool offerIncompleteRuntime)
 {
     auto strict = ApplyDistributionWithPolicy(installRoot, retryFailedLaunch, false);
-    if (!offerIncompleteRuntime || !strict.missingFile ||
+    if (!offerIncompleteRuntime || strict.missingFiles.empty() ||
         (strict.ok && !strict.usedFallback))
         return {std::move(strict), std::nullopt};
 
@@ -2081,11 +2073,26 @@ LaunchPreparation ApplyDistribution(const std::filesystem::path& installRoot,
     if (candidate.missingOptionalFiles.empty())
         return {std::move(candidate), std::nullopt};
 
-    candidate.missingFile = true;
+    candidate.missingFiles = candidate.missingOptionalFiles;
     candidate.error = strict.error;
     if (strict.ok && strict.manifestDigest != candidate.manifestDigest)
         return {std::move(candidate), std::move(strict)};
     return {std::move(candidate), std::nullopt};
+}
+
+std::vector<std::filesystem::path> FindMissingRuntimeFiles(const ApplyResult& applied)
+{
+    const auto runtime = applied.executable.parent_path();
+    PayloadCheck check;
+    std::string error;
+    bool missingRuntime = false;
+    if (!ValidatePlainDirectoryNoReparse(runtime, "Steam runtime", error, &missingRuntime))
+        return missingRuntime ? std::vector{applied.executable.filename()} :
+            std::vector<std::filesystem::path>{};
+    ValidatePublishedRuntime(runtime, nullptr, error, false, &check);
+    for (const auto& file : applied.missingOptionalFiles)
+        check.missingFiles.erase(file);
+    return {check.missingFiles.begin(), check.missingFiles.end()};
 }
 
 bool BeginRuntimeLaunch(const std::filesystem::path& installRoot,

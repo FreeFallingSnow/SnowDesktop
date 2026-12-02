@@ -24,38 +24,31 @@ constexpr std::size_t kRuntimeFileRoleCount =
 static_assert(std::size(kLauncherMessages[0].fileRoles) == kRuntimeFileRoleCount);
 
 std::wstring DescribeMissingModules(const LauncherMessage& messages,
-    const std::vector<std::filesystem::path>& files)
+    const std::vector<std::filesystem::path>& files, std::size_t limit)
 {
     std::array<std::vector<std::filesystem::path>, kRuntimeFileRoleCount> byRole;
     for (const auto& file : files)
         byRole[static_cast<std::size_t>(snowdesktop::steam_runtime::GetRuntimeFileRole(file))]
-            .push_back(file.filename());
+            .push_back(file);
 
     std::wstring result;
-    constexpr std::size_t maxVisibleNames = 5;
     std::size_t shown = 0;
-    for (std::size_t role = 0; role < byRole.size(); ++role)
+    for (std::size_t role = 0; role < byRole.size() && shown < limit; ++role)
     {
         const auto& names = byRole[role];
         if (names.empty())
             continue;
         result += L"\n\n" + std::wstring(messages.fileRoles[role]);
-        if (shown == maxVisibleNames)
-            continue;
-        result += L"\n";
-        for (std::size_t index = 0; index < names.size(); ++index)
+        for (const auto& name : names)
         {
-            if (index != 0)
-                result += L", ";
-            if (shown == maxVisibleNames)
-            {
-                result += L"…";
+            if (shown == limit)
                 break;
-            }
-            result += names[index].wstring();
+            result += L"\n" + name.generic_wstring();
             ++shown;
         }
     }
+    if (shown < files.size())
+        result += L"\n…";
     return result;
 }
 
@@ -125,12 +118,26 @@ void AppendLauncherLog(const std::filesystem::path& installRoot,
     stream << prefix << message << '\n';
 }
 
+void AppendMissingFilesLog(const std::filesystem::path& installRoot,
+    const std::vector<std::filesystem::path>& files)
+{
+    if (files.empty())
+        return;
+    std::string detail = "missing Steam payload files:";
+    for (const auto& file : files)
+    {
+        const auto utf8 = file.generic_u8string();
+        detail += "\n  " + std::string(utf8.begin(), utf8.end());
+    }
+    AppendLauncherLog(installRoot, detail);
+}
+
 IncompleteLaunchChoice ShowLaunchFailure(const std::filesystem::path& installRoot,
     std::string_view detail, bool pending = false, bool warning = false,
-    bool missingFile = false,
-    const std::vector<std::filesystem::path>& missingOptionalFiles = {},
+    const std::vector<std::filesystem::path>& missingFiles = {},
+    bool allowIncomplete = false,
     bool canStartPrevious = false,
-    const std::filesystem::path& missingFilePath = {})
+    DWORD launchError = ERROR_SUCCESS)
 {
     wchar_t localeName[LOCALE_NAME_MAX_LENGTH]{};
     GetUserDefaultLocaleName(localeName, LOCALE_NAME_MAX_LENGTH);
@@ -150,14 +157,23 @@ IncompleteLaunchChoice ShowLaunchFailure(const std::filesystem::path& installRoo
             messages = &entry;
     std::wstring message = pending ? messages->pending :
         warning ? messages->warning : messages->message;
-    if (missingFile)
+    constexpr std::size_t visibleNames = 5;
+    if (!missingFiles.empty())
     {
-        message += L"\n\n" + std::wstring(messages->missingFilesHint);
-        if (!missingFilePath.empty())
-            message += DescribeMissingModules(*messages, {missingFilePath});
+        if (allowIncomplete)
+            message = messages->missingFilesHint;
+        else
+            message += L"\n\n" + std::wstring(messages->missingFilesHint);
+        message += DescribeMissingModules(*messages, missingFiles, visibleNames);
     }
-    else if (detail.find("Win32 error 32") != std::string_view::npos ||
-        detail.find("Win32 error 33") != std::string_view::npos)
+    const bool policyBlocked = launchError == ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION ||
+        launchError == ERROR_ACCESS_DISABLED_BY_POLICY;
+    if (policyBlocked)
+        message += L"\n\n" + std::wstring(messages->policyBlocked);
+    if (policyBlocked || (missingFiles.empty() &&
+        (launchError == ERROR_VIRUS_INFECTED || launchError == ERROR_VIRUS_DELETED ||
+            detail.find("Win32 error 32") != std::string_view::npos ||
+            detail.find("Win32 error 33") != std::string_view::npos)))
         message += L"\n\n" + std::wstring(messages->securitySoftwareHint);
     const int length = MultiByteToWideChar(CP_UTF8, 0, detail.data(),
         static_cast<int>(detail.size()), nullptr, 0);
@@ -165,14 +181,15 @@ IncompleteLaunchChoice ShowLaunchFailure(const std::filesystem::path& installRoo
     if (length > 0)
         MultiByteToWideChar(CP_UTF8, 0, detail.data(),
             static_cast<int>(detail.size()), wideDetail.data(), length);
+    if (missingFiles.size() > visibleNames)
+        wideDetail += DescribeMissingModules(*messages, missingFiles, 20);
     if (!installRoot.empty())
         wideDetail += L"\n\n" + (installRoot / L".snowdesktop" /
             L"launcher.log").wstring();
 
-    if (!missingOptionalFiles.empty())
+    const bool canRetry = !pending && !warning;
+    if (!missingFiles.empty())
     {
-        const std::wstring content = messages->missingFilesHint +
-            DescribeMissingModules(*messages, missingOptionalFiles);
         constexpr int startAnywayId = 100;
         constexpr int startPreviousId = 101;
         const TASKDIALOG_BUTTON buttons[]{
@@ -181,20 +198,23 @@ IncompleteLaunchChoice ShowLaunchFailure(const std::filesystem::path& installRoo
         };
         TASKDIALOGCONFIG dialog{};
         dialog.cbSize = sizeof(dialog);
-        dialog.dwCommonButtons = TDCBF_RETRY_BUTTON | TDCBF_CANCEL_BUTTON;
-        dialog.nDefaultButton = startAnywayId;
+        dialog.dwCommonButtons = canRetry ? TDCBF_RETRY_BUTTON | TDCBF_CANCEL_BUTTON : TDCBF_OK_BUTTON;
+        dialog.nDefaultButton = allowIncomplete ? startAnywayId : canRetry ? IDRETRY : IDOK;
         dialog.pszWindowTitle = L"SnowDesktop";
-        dialog.pszMainIcon = TD_WARNING_ICON;
-        dialog.pszMainInstruction = messages->optionalFiles;
-        dialog.pszContent = content.c_str();
+        dialog.pszMainIcon = (allowIncomplete || pending || warning) ? TD_WARNING_ICON : TD_ERROR_ICON;
+        dialog.pszMainInstruction = allowIncomplete ? messages->optionalFiles : nullptr;
+        dialog.pszContent = message.c_str();
         dialog.pszExpandedInformation = wideDetail.c_str();
-        dialog.cButtons = canStartPrevious ? 2u : 1u;
-        dialog.pButtons = buttons;
+        if (allowIncomplete)
+        {
+            dialog.cButtons = canStartPrevious ? 2u : 1u;
+            dialog.pButtons = buttons;
+        }
         int action = IDCANCEL;
         if (SUCCEEDED(TaskDialogIndirect(&dialog, &action, nullptr, nullptr)))
         {
-            retryRequested = action == IDRETRY;
-            if (action == startAnywayId)
+            retryRequested = canRetry && action == IDRETRY;
+            if (allowIncomplete && action == startAnywayId)
                 return IncompleteLaunchChoice::Start;
             if (action == startPreviousId && canStartPrevious)
                 return IncompleteLaunchChoice::Previous;
@@ -203,7 +223,6 @@ IncompleteLaunchChoice ShowLaunchFailure(const std::filesystem::path& installRoo
     }
 
     message += L"\n\n" + wideDetail;
-    const bool canRetry = !pending && !warning;
     const int action = MessageBoxW(nullptr, message.c_str(), L"SnowDesktop",
         (canRetry ? MB_RETRYCANCEL : MB_OK) |
         ((pending || warning) ? MB_ICONWARNING : MB_ICONERROR) | MB_SETFOREGROUND);
@@ -388,11 +407,11 @@ int RunLauncher(bool& maintenance, bool currentPrivilegesAccepted)
     auto& applied = preparation.runtime;
     if (!applied.error.empty())
         AppendLauncherLog(installRoot, applied.error);
+    AppendMissingFilesLog(installRoot, applied.missingFiles);
     if (!applied.ok)
     {
         if (!maintenance)
-            ShowLaunchFailure(installRoot, applied.error, false, false, applied.missingFile,
-                {}, false, applied.missingFilePath);
+            ShowLaunchFailure(installRoot, applied.error, false, false, applied.missingFiles);
         return ERROR_INSTALL_FAILURE;
     }
     if (applyOnly)
@@ -402,15 +421,8 @@ int RunLauncher(bool& maintenance, bool currentPrivilegesAccepted)
     bool chosePrevious = false;
     if (offeredIncomplete)
     {
-        std::string missing = "optional Steam runtime files missing:";
-        for (const auto& path : applied.missingOptionalFiles)
-        {
-            const auto utf8 = path.generic_u8string();
-            missing += " " + std::string(utf8.begin(), utf8.end());
-        }
-        AppendLauncherLog(installRoot, missing);
         const auto choice = ShowLaunchFailure(installRoot, applied.error, false, false,
-            applied.missingFile, applied.missingOptionalFiles, preparation.previousRuntime.has_value());
+            applied.missingOptionalFiles, true, preparation.previousRuntime.has_value());
         if (choice == IncompleteLaunchChoice::Cancel)
             return ERROR_CANCELLED;
         chosePrevious = choice == IncompleteLaunchChoice::Previous;
@@ -421,6 +433,7 @@ int RunLauncher(bool& maintenance, bool currentPrivilegesAccepted)
             "user chose to start without optional runtime files");
     }
 
+    DWORD recoveredFromError = ERROR_SUCCESS;
     for (unsigned attempt = 0; attempt < 2; ++attempt)
     {
         snowdesktop::steam_runtime::LaunchAttempt launchAttempt;
@@ -429,9 +442,10 @@ int RunLauncher(bool& maintenance, bool currentPrivilegesAccepted)
                 installRoot, applied, launchAttempt, recordError, chosePrevious))
         {
             AppendLauncherLog(installRoot, recordError);
+            const auto missing = snowdesktop::steam_runtime::FindMissingRuntimeFiles(applied);
+            AppendMissingFilesLog(installRoot, missing);
             if (!maintenance)
-                ShowLaunchFailure(installRoot, recordError, false, false, applied.missingFile,
-                    {}, false, applied.missingFilePath);
+                ShowLaunchFailure(installRoot, recordError, false, false, missing);
             return ERROR_INSTALL_FAILURE;
         }
         DWORD launchError = ERROR_SUCCESS;
@@ -461,15 +475,20 @@ int RunLauncher(bool& maintenance, bool currentPrivilegesAccepted)
             }
             if (!maintenance && !chosePrevious &&
                 applied.missingOptionalFiles.empty() && !applied.error.empty())
-                ShowLaunchFailure(installRoot, applied.error, false, true, applied.missingFile,
-                    {}, false, applied.missingFilePath);
+                ShowLaunchFailure(installRoot, applied.error, false, true, applied.missingFiles,
+                    false, false, recoveredFromError);
             return 0;
         }
         std::string detail = pending
             ? "startup confirmation timed out; the host was left running and all runtimes were preserved"
             : "runtime startup failed (Win32/exit code " + std::to_string(launchError) + "); " +
                 (canRecover ? "before data access" : "after data access; automatic downgrade disabled");
+        const auto launchTarget = applied.executable.u8string();
+        detail += "; launch target: " + std::string(launchTarget.begin(), launchTarget.end());
         AppendLauncherLog(installRoot, detail);
+        auto missing = canRecover ? snowdesktop::steam_runtime::FindMissingRuntimeFiles(applied) :
+            std::vector<std::filesystem::path>{};
+        AppendMissingFilesLog(installRoot, missing);
         if (canRecover && attempt == 0 && !chosePrevious)
         {
             auto recovered = snowdesktop::steam_runtime::RecoverAfterLaunchFailure(
@@ -477,13 +496,16 @@ int RunLauncher(bool& maintenance, bool currentPrivilegesAccepted)
             AppendLauncherLog(installRoot, recovered.error);
             if (recovered.ok)
             {
+                recovered.error += "; " + detail;
+                recovered.missingFiles = std::move(missing);
+                recoveredFromError = launchError;
                 applied = std::move(recovered);
                 continue;
             }
             detail += "; " + recovered.error;
         }
         if (!maintenance && launchError != ERROR_CANCELLED)
-            ShowLaunchFailure(installRoot, detail, pending);
+            ShowLaunchFailure(installRoot, detail, pending, false, missing, false, false, launchError);
         return static_cast<int>(launchError);
     }
     return ERROR_INSTALL_FAILURE;

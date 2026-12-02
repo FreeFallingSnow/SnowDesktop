@@ -29,8 +29,7 @@ struct ApplyResult
     std::string manifestDigest;
     std::string error;
     unsigned launcherProtocol = 0;
-    bool missingFile = false;
-    std::filesystem::path missingFilePath;
+    std::vector<std::filesystem::path> missingFiles;
     std::vector<std::filesystem::path> missingOptionalFiles;
 };
 
@@ -57,6 +56,9 @@ struct PruneResult
 [[nodiscard]] LaunchPreparation ApplyDistribution(
     const std::filesystem::path& installRoot, bool retryFailedLaunch = false,
     bool offerIncompleteRuntime = false);
+
+[[nodiscard]] std::vector<std::filesystem::path> FindMissingRuntimeFiles(
+    const ApplyResult& applied);
 
 // Only the launcher receiving this runtime's readiness acknowledgement calls
 // this. A stale acknowledgement cannot confirm a newer selection.
