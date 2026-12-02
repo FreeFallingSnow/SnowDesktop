@@ -1,6 +1,8 @@
 #include "app/app.h"
 #include "desktop/window_edge_reveal.h"
 #include "diagnostics/diagnostic_log.h"
+#include "dock/dock_minimize_protocol.h"
+#include "settings/animation_settings.h"
 #include "shell/power_user_menu.h"
 #include "ui/input/private_pointer.h"
 
@@ -40,7 +42,11 @@ void DesktopApp::ToggleWindowEdgeReveal()
         return;
     // The Shell can wait for an app's window hook. Keep the receiving UI
     // thread free to acknowledge that hook while Explorer does the toggle.
-    shellModelWork_.Submit(L"show-desktop", [] { return snowdesktop::power_user_menu::ToggleDesktop(); },
+    const bool animate = windowEdgeReveal_ && snowdesktop::animation::RuntimeAnimationsEnabled();
+    shellModelWork_.Submit(L"show-desktop", [receiver = controlHwnd_, animate] {
+        if (animate) snowdesktop::dock_minimize::ArmShowDesktopAction(receiver);
+        return snowdesktop::power_user_menu::ToggleDesktop();
+    },
         [](DWORD) {}, controlHwnd_, kBackgroundShellReadyMessage);
 }
 

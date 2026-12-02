@@ -3,6 +3,7 @@
 #include "shell/native_start_menu.h"
 #include "shell/win_key_start_tap.h"
 #include "dock/dock_settings.h"
+#include "dock/dock_minimize_protocol.h"
 #include "dock/dock_settings_rules.h"
 #include "app/dock/persistent_dock_host.h"
 #include "platform/runtime_module_policy.h"
@@ -19,6 +20,7 @@ namespace
 struct WinKeyStartTapState
 {
     std::atomic<HWND> target{nullptr};
+    std::atomic<HWND> showDesktopTarget{nullptr};
     std::atomic<bool> enabled{false};
     std::atomic<bool> pending{false};
     std::atomic<bool> running{false};
@@ -77,6 +79,12 @@ LRESULT CALLBACK WinKeyStartProc(int code, WPARAM message, LPARAM data)
     const bool up = message == WM_KEYUP || message == WM_SYSKEYUP;
     const bool win = input.vkCode == VK_LWIN || input.vkCode == VK_RWIN;
     const bool injected = (input.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED)) != 0;
+    if (down && input.vkCode == 'D')
+    {
+        const HWND target = state.showDesktopTarget.load(std::memory_order_acquire);
+        if (target && !KeyDown('D') && !ModifierDown() && (KeyDown(VK_LWIN) || KeyDown(VK_RWIN)))
+            dock_minimize::ArmShowDesktopAction(target);
+    }
     if (down)
     {
         if (!win || injected || ModifierDown() || KeyDown(input.vkCode == VK_LWIN ? VK_RWIN : VK_LWIN))
@@ -187,6 +195,15 @@ void StopTap(WinKeyStartTapState& state)
     state.running.store(false, std::memory_order_release);
     state.tapCandidate = 0;
 }
+
+void SyncTapThread(WinKeyStartTapState& state)
+{
+    if (state.enabled.load(std::memory_order_acquire) ||
+        state.showDesktopTarget.load(std::memory_order_acquire))
+        StartTap(state);
+    else if (state.running.load(std::memory_order_acquire) || state.worker.joinable())
+        StopTap(state);
+}
 }
 
 void SyncWinKeyStartTap(HWND target, bool enabled)
@@ -195,15 +212,26 @@ void SyncWinKeyStartTap(HWND target, bool enabled)
     state.target.store(target, std::memory_order_release);
     const bool active = enabled && target;
     state.enabled.store(active, std::memory_order_release);
-    if (active) StartTap(state);
-    else if (state.running.load(std::memory_order_acquire) || state.worker.joinable()) StopTap(state);
+    SyncTapThread(state);
+}
+
+void SyncWinKeyShowDesktopObserver(HWND target)
+{
+    auto& state = TapState();
+    const HWND previous = state.showDesktopTarget.exchange(target, std::memory_order_acq_rel);
+    if (previous == target) return;
+    if (previous)
+        RemovePropW(previous, dock_minimize::kShowDesktopActionProperty);
+    SyncTapThread(state);
 }
 
 void StopWinKeyStartTap()
 {
     auto& state = TapState();
     state.enabled.store(false, std::memory_order_release);
+    const HWND showDesktopTarget = state.showDesktopTarget.exchange(nullptr, std::memory_order_acq_rel);
     StopTap(state);
+    if (showDesktopTarget) RemovePropW(showDesktopTarget, dock_minimize::kShowDesktopActionProperty);
 }
 
 bool ConsumeWinKeyStartTap() noexcept

@@ -176,7 +176,7 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"touchSimulationModifiers", "Sets the Windows MOD_* mask of modifiers to hold with the main key or mouse button. A standalone modifier is recorded as the virtual key itself, so its own mask bit must be omitted. Change together with touchSimulationKey when replacing a binding."},
     {"touchSimulationKey", "Sets the Windows virtual-key code of the held trigger. Keyboard keys and the right, middle and two extended mouse buttons are supported. The default is Right Shift (161). Set the key and modifiers to zero and disable simulation to clear the binding."},
     {"showDesktopOnWallpaperClick", "Lets a click on empty SnowDesktop wallpaper invoke Windows Show Desktop. Another click toggles it back through the same Windows Shell state used by Win+D."},
-    {"nativeWindowSlideAnimationEnabled", "Slides supported windows beyond a physical display edge on minimize and back in on restore. The slide direction follows the window's position on the displays. Windows controls window state. The animation policy and the window-minimize runtime module must allow the effect."},
+    {"nativeWindowSlideAnimationEnabled", "Enables the edge slide for supported windows when Windows Show Desktop runs via Win+D or SnowDesktop's wallpaper click. The optional wallpaper click setting controls that entry. Windows controls the window state. The animation policy and window-minimize runtime module must allow the effect."},
 });
 
 template<>

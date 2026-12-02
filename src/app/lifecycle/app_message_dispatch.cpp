@@ -159,10 +159,11 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     if (msg >= 0xC000 && msg == snowdesktop::dock_minimize::RestoreRequestMessage())
     {
         const HWND window = reinterpret_cast<HWND>(wp);
-        return windowEdgeReveal_ && dockExternalMinimize_ && dockExternalMinimize_->OwnsTarget(window) &&
+        const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(hwnd);
+        return showDesktop && windowEdgeReveal_ && dockExternalMinimize_ && dockExternalMinimize_->OwnsTarget(window) &&
             !reloading_ && !graphicsDeviceRecovery_.Pending() && !dragSession_.HasContext() &&
             (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)) &&
-            windowEdgeReveal_->Start(window, true, static_cast<DWORD>(lp), d2dDevice_.Get(), dcompDevice_.Get());
+            windowEdgeReveal_->Start(window, true, static_cast<DWORD>(lp), showDesktop, d2dDevice_.Get(), dcompDevice_.Get());
     }
     if (msg >= 0xC000 && msg == snowdesktop::dock_minimize::CancelMessage())
     {

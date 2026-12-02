@@ -15,7 +15,7 @@ inline constexpr wchar_t kPresentationDeadlineProperty[] = L"SnowDesktop.Dock.Mi
 inline constexpr wchar_t kRequestMessage[] = L"SnowDesktop.Dock.BeforeMinimize.v1";
 inline constexpr wchar_t kCancelMessage[] = L"SnowDesktop.Dock.CancelMinimize.v1";
 inline constexpr wchar_t kRestoreRequestMessage[] = L"SnowDesktop.Dock.BeforeNativeRestore.v1";
-inline constexpr wchar_t kObserveNativeRestoreProperty[] = L"SnowDesktop.Dock.ObserveNativeRestore.v1";
+inline constexpr wchar_t kShowDesktopActionProperty[] = L"SnowDesktop.Dock.ShowDesktopAction.v1";
 inline constexpr DWORD kRequestTimeoutMs = 180;
 
 inline bool HasLiveOwner(HWND receiver) noexcept
@@ -36,6 +36,24 @@ constexpr DWORD RemainingRequestTime(DWORD deadline, DWORD now) noexcept
 constexpr bool RequestIsCurrent(DWORD deadline, DWORD now) noexcept
 {
     return RemainingRequestTime(deadline, now) != 0;
+}
+
+inline constexpr DWORD kShowDesktopActionTimeoutMs = 650;
+
+inline DWORD CurrentShowDesktopAction(HWND receiver) noexcept
+{
+    if (!receiver) return 0;
+    const DWORD deadline = HandleToULong(GetPropW(receiver, kShowDesktopActionProperty));
+    const DWORD remaining = deadline - GetTickCount();
+    return deadline && remaining && remaining <= kShowDesktopActionTimeoutMs ? deadline : 0;
+}
+
+inline void ArmShowDesktopAction(HWND receiver) noexcept
+{
+    if (!receiver) return;
+    DWORD deadline = GetTickCount() + kShowDesktopActionTimeoutMs;
+    if (!deadline) --deadline;
+    SetPropW(receiver, kShowDesktopActionProperty, ULongToHandle(deadline));
 }
 
 inline DWORD CloakSendBudget(HWND owner, DWORD maximum) noexcept

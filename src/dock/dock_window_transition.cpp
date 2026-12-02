@@ -660,11 +660,13 @@ bool DockWindowTransition::EnsureWindow()
     // the shared class while this object temporarily has no presentation HWND.
     if (!RegisterWindowClass()) return false;
 
+    DWORD style = WS_POPUP | WS_CLIPCHILDREN;
+    if (effect_ == DesktopEdgeSlideEffect) style |= WS_DISABLED;
     hwnd_ = snowdesktop::CreateShellOverlayWindowEx(
         kDockWindowTransitionExStyle,
         kDockWindowTransitionClassName,
         L"Dock Window Transition",
-        WS_POPUP | WS_CLIPCHILDREN,
+        style,
         0, 0, 1, 1,
         nullptr, nullptr, instance_, this);
     if (!hwnd_)

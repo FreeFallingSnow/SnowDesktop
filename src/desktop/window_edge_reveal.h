@@ -23,7 +23,7 @@ public:
         OcclusionProvider occlusions, DiagnosticCallback diagnostics);
     ~WindowEdgeReveal();
 
-    bool Start(HWND window, bool restoring, DWORD deadline,
+    bool Start(HWND window, bool restoring, DWORD deadline, DWORD showDesktopAction,
         ID2D1Device* d2d, IDCompositionDesktopDevice* composition);
     void CancelMinimize(HWND window, DWORD deadline);
     void ObserveWindow(HWND window, DWORD event);
@@ -40,5 +40,7 @@ private:
     DiagnosticCallback diagnostics_;
     std::vector<std::unique_ptr<Entry>> entries_;
     UiScheduleToken cleanupToken_ = 0;
+    DWORD showDesktopAction_ = 0;
+    bool showDesktopRestoring_ = false;
 };
 }

@@ -72,7 +72,7 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopDockMinimizeHook(
         snowdesktop::dock_minimize::HasLiveOwner(receiver) &&
         IsWindowVisible(window) &&
         ((minimizing && !IsIconic(window)) ||
-         (restoring && IsIconic(window) && GetPropW(receiver, minimize::kObserveNativeRestoreProperty) &&
+         (restoring && IsIconic(window) && minimize::CurrentShowDesktopAction(receiver) &&
           (!dockRestore || dockRestore->source != window))))
     {
         notifying = true;

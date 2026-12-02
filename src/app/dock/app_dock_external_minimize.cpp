@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "dock/dock_window_transition.h"
 #include "desktop/window_edge_reveal.h"
+#include "shell/win_key_start_tap.h"
 #include "platform/runtime_module_policy.h"
 #include "platform/runtime_module_status.h"
 #include "diagnostics/diagnostic_log.h"
@@ -25,13 +26,7 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
     const bool nativeSlide = moduleAllowed && windowEdgeReveal_ &&
         snowdesktop::animation::RuntimeAnimationsEnabled();
     const HWND receiver = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : hwnd_;
-    if (receiver)
-    {
-        if (nativeSlide)
-            SetPropW(receiver, snowdesktop::dock_minimize::kObserveNativeRestoreProperty, ULongToHandle(1));
-        else
-            RemovePropW(receiver, snowdesktop::dock_minimize::kObserveNativeRestoreProperty);
-    }
+    snowdesktop::SyncWinKeyShowDesktopObserver(nativeSlide ? receiver : nullptr);
     if (!moduleAllowed || (!protectTaskbar && !animate && !nativeSlide))
     {
         snowdesktop::window_support::protocol::Request clear;
@@ -165,15 +160,17 @@ bool DesktopApp::HandleDockExternalMinimize(HWND window, DWORD deadline)
         snowdesktop::dock_minimize::UsesNativeTransition(window)) return false;
     floatingDockOutsidePress_.Cancel(window);
     dockSystemMinimizeStartedTick_.store(GetTickCount64());
-    if (windowEdgeReveal_ && !reloading_ && !graphicsDeviceRecovery_.Pending() &&
-        !dragSession_.HasContext() && (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)))
+    const HWND receiver = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : hwnd_;
+    const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(receiver);
+    if (showDesktop && windowEdgeReveal_ && !reloading_ && !graphicsDeviceRecovery_.Pending() &&
+        !dragSession_.HasContext() && (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)) &&
+        windowEdgeReveal_->Start(window, false, deadline, showDesktop, d2dDevice_.Get(), dcompDevice_.Get()))
     {
         // Prepare the outgoing image before the taskbar can use the CBT time
         // budget. Its own protection still observes the same deadline.
-        const bool started = windowEdgeReveal_->Start(window, false, deadline, d2dDevice_.Get(), dcompDevice_.Get());
         if (!expired(L"native-slide-taskbar"))
             PrepareDockWindowMinimize(window, L"application-minimize", deadline);
-        return started;
+        return true;
     }
     PrepareDockWindowMinimize(window, L"application-minimize", deadline);
     if (expired(L"external-taskbar") ||

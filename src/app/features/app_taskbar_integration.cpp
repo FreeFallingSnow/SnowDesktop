@@ -170,6 +170,15 @@ void DesktopApp::HandleDockForegroundInteractionChanged(HWND window, DWORD event
     ClearSelectionForExternalWindow(GetForegroundWindow());
     ReconcileDesktopHoverState();
     UpdateSystemShowDesktopLayerGuard();
+    if (IsShellDesktopForegroundWindow(window))
+    {
+        // Explorer can raise its desktop view without changing our parent.
+        // Recheck the pointer surface after the Shell's foreground settles.
+        uiAnimationScheduler_.ScheduleOnce(64, [this](snowdesktop::UiScheduleToken) {
+            if (IsShellDesktopForegroundWindow(GetForegroundWindow()))
+                WatchDesktopHost();
+        });
+    }
     RefreshDockForegroundState();
 }
 

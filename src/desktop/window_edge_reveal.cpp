@@ -34,15 +34,19 @@ WindowEdgeReveal::~WindowEdgeReveal()
     Reset();
 }
 
-bool WindowEdgeReveal::Start(HWND window, bool restoring, DWORD deadline,
+bool WindowEdgeReveal::Start(HWND window, bool restoring, DWORD deadline, DWORD showDesktopAction,
     ID2D1Device* d2d, IDCompositionDesktopDevice* composition)
 {
-    if (!composition || !IsWindowVisible(window) || (IsIconic(window) != FALSE) != restoring ||
+    if (!showDesktopAction || !composition || !IsWindowVisible(window) || (IsIconic(window) != FALSE) != restoring ||
         !runtime_modules::Allowed(runtime_modules::Module::WindowMinimize) ||
         !animation::RuntimeAnimationsEnabled() || !dock_minimize::RequestIsCurrent(deadline, GetTickCount()) ||
         support::WindowSupport().Resolve(support::Capability::MinimizeAnimation, window).provider !=
             support::Provider::InProcess)
         return false;
+
+    if (showDesktopAction_ == showDesktopAction && showDesktopRestoring_ != restoring) return false;
+    showDesktopAction_ = showDesktopAction;
+    showDesktopRestoring_ = restoring;
 
     std::erase_if(entries_, [window](const auto& entry) { return wire::Window(entry->identity) == window; });
     auto entry = std::make_unique<Entry>();
