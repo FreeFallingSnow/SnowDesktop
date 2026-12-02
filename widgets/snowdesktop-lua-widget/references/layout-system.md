@@ -61,7 +61,8 @@ to provide the desktop `render` or `view` for older hosts.
   before registering an entry without `panel`.
 - **Dock.** Use `context.orientation` to select the main axis. A horizontal
   Dock has limited height and grows in width. A vertical Dock has limited
-  width and grows in height. In `dock.size`, measure in logical pixels. In
+  width and grows in height. In `dock.size`, measure in logical pixels and invalidate
+  the surface when the data that controls its length changes. In
   `dock.render`, use the given local `layout.width()` and `layout.height()`
   for drawing and pointer hit regions. Use consistent size decisions in the
   two callbacks. Fit controls and text to the cross-axis thickness and place

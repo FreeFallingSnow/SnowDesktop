@@ -1154,6 +1154,10 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
             lua_getfield(state, -1, "render");
             barPresentation.statusContent = lua_isfunction(state, -1);
             lua_pop(state, 1);
+            lua_getfield(state, -1, "icon");
+            barPresentation.statusIcon = !barPresentation.statusContent &&
+                !barPresentation.statusGlyph.empty() && lua_isfunction(state, -1);
+            lua_pop(state, 1);
             lua_getfield(state, -1, "panel");
             barPresentation.statusPanel = lua_isfunction(state, -1);
             lua_pop(state, 1);
@@ -1255,6 +1259,7 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     w.customStyle = customStyle;
     w.followPersonalizationDefault = followPersonalizationDefault;
     w.hasBackgroundLayer = hasBackgroundLayer;
+    barPresentation.statusRevision = barPresentation.dockRevision = ++barRevision_;
     w.barPresentation = std::move(barPresentation);
     w.outline = std::move(outline);
     if (preview && previewConfiguration)
@@ -1467,6 +1472,8 @@ void WidgetEngine::SetWidgetBarVisible(const std::wstring& widgetId, bool visibl
     {
         widget.dockFrames.clear();
         widget.statusBarFrames.clear();
+        widget.dockMeasurements.clear();
+        widget.statusBarMeasurements.clear();
         if (d2dState_)
             for (const char* surface : {"dock", "statusBar"})
                 d2dState_->packageImageCache.ForgetOwner(WideToUtf8(widgetId) + "|" + surface);
@@ -1797,6 +1804,10 @@ void WidgetEngine::RuntimeInvalidateHost(const std::wstring& widgetId,
             widget.desktopMarquee.requiresLuaRender = true;
         if (surface.empty() || IsPanelSurface(surface))
             widget.panelMarquee.requiresLuaRender = true;
+        if (surface.empty() || surface == "statusBar")
+            widget.barPresentation.statusRevision = ++barRevision_;
+        if (surface.empty() || surface == "dock")
+            widget.barPresentation.dockRevision = ++barRevision_;
     }
     invalidationBatch_.Invalidate(
         invalidateCallback_, widgetId, dirtyRect, surface);

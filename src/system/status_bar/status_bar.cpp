@@ -313,6 +313,7 @@ struct StatusBar::Impl
         tray::HoverPopup trayHoverPopup;
         bool trayHoverCovered = false;
         NativeTooltip tooltip;
+        bool barWidgetHovered = false;
         std::optional<std::size_t> tooltipControlPart;
         std::vector<StatusBarItem> items;
         std::vector<DockStackIndicatorLayout> mergedStackIndicators;
@@ -585,6 +586,7 @@ struct StatusBar::Impl
         void ClearHover()
         {
             tooltip.Hide();
+            barWidgetHovered = false;
             trayHoverPopup.Reset();
             trayHoverCovered = false;
             tooltipControlPart.reset();
@@ -597,9 +599,32 @@ struct StatusBar::Impl
         }
         void SyncTooltip(bool immediate = false)
         {
-            if (!InputAvailable() || GetCapture() || trayMenu.tracker.Armed() ||
-                !interaction.hovered || *interaction.hovered >= items.size())
+            if (!InputAvailable() || GetCapture() || trayMenu.tracker.Armed())
             { tooltip.Hide(); return; }
+            const auto placement = monitorLayout.position == DockPosition::Bottom
+                ? NativeTooltipPlacement::Above : NativeTooltipPlacement::Below;
+            if (barWidgetHovered)
+            {
+                POINT point{};
+                if (GetCursorPos(&point) && ScreenToClient(hwnd, &point))
+                    if (const auto selected = HitTestStatusBarItems(items, point))
+                    {
+                        const auto& item = items[*selected];
+                        if (item.widget && item.widget->tooltip)
+                            if (auto tip = item.widget->tooltip(point.x - item.contentBounds.left,
+                                point.y - item.contentBounds.top))
+                            {
+                                RECT anchor{item.bounds.left, 0, item.bounds.right, static_cast<LONG>(height)};
+                                MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT*>(&anchor), 2);
+                                tooltip.SetTarget("widget/" + item.key + '/' + tip->key, std::move(tip->text), anchor,
+                                    placement, immediate, std::move(tip->title), 4);
+                                return;
+                            }
+                    }
+                tooltip.Hide();
+                return;
+            }
+            if (!interaction.hovered || *interaction.hovered >= items.size()) { tooltip.Hide(); return; }
             const auto& item = items[*interaction.hovered];
             if (item.widget || (item.icon && item.icon->key == hoveredTray && (trayHoverCovered || trayHoverPopup.Visible())))
             { tooltip.Hide(); return; }
@@ -625,9 +650,7 @@ struct StatusBar::Impl
                     body = StatusBarVolumeTooltip(dataSnapshot.audioDevice, dataSnapshot.audio, *owner.volumeWheel.pending);
             }
             MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT*>(&anchor), 2);
-            tooltip.SetTarget(std::move(key), std::move(body), anchor,
-                monitorLayout.position == DockPosition::Bottom ? NativeTooltipPlacement::Above : NativeTooltipPlacement::Below,
-                immediate, {}, 4);
+            tooltip.SetTarget(std::move(key), std::move(body), anchor, placement, immediate, {}, 4);
         }
         bool PointerOverTrayPopup() const
         {
@@ -1769,6 +1792,12 @@ struct StatusBar::Impl
         HRESULT PaintSceneUpdates(std::span<const RECT> damage, const StatusBarPalette& palette,
             const StatusBarInteractionVisualState& drawnInteraction)
         {
+            RECT dragDamage{};
+            if (orderPress && orderPress->dragging && damage.size() > 1)
+            {
+                for (const auto& region : damage) UnionRect(&dragDamage, &dragDamage, &region);
+                damage = {&dragDamage, 1};
+            }
             double pixels = 0;
             for (const auto& region : damage)
             {
@@ -2056,7 +2085,7 @@ struct StatusBar::Impl
             if (dragging)
             {
                 owner.SetMetricOrderReveal(false, this);
-                paintDirty = true;
+                InvalidateRect(hwnd, nullptr, FALSE);
             }
         }
         bool StartOrderDrag(POINT point)
@@ -2129,7 +2158,7 @@ struct StatusBar::Impl
                 if (anchorsChanged || preview != press.previewAppName)
                 {
                     press.previewAppName = std::move(preview);
-                    Paint(false, true);
+                    InvalidateRect(hwnd, nullptr, FALSE);
                 }
             }
             else
@@ -2139,7 +2168,7 @@ struct StatusBar::Impl
                 if (anchorsChanged || preview != press.previewOrder)
                 {
                     press.previewOrder = std::move(preview);
-                    Paint(false, true);
+                    InvalidateRect(hwnd, nullptr, FALSE);
                 }
             }
         }
@@ -2747,6 +2776,7 @@ struct StatusBar::Impl
                 }
                 const auto previousHover = self->interaction.hovered;
                 self->interaction.hovered = hover;
+                self->barWidgetHovered = widgetHover.has_value();
                 self->trayHoverCovered = false;
                 if (hoveredKey != self->hoveredTray && self->owner.tray)
                 {
@@ -3213,15 +3243,14 @@ void StatusBar::SetWidgetCallbacks(WidgetItemsProvider items, std::function<bool
     impl_->widgetPointer = std::move(pointer);
 }
 
-void StatusBar::RefreshWidgets()
+void StatusBar::RefreshWidgets(bool dockOnly)
 {
     if (impl_->removingWindows) return;
     for (const auto& [id, window] : impl_->windows)
     {
         (void)id;
-        if (!window || window->closing) continue;
-        window->paintDirty = true;
-        window->Paint();
+        if (!window || window->closing || (dockOnly && !window->mergedDockHeight)) continue;
+        window->Paint(false, true);
     }
 }
 

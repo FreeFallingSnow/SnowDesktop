@@ -808,6 +808,7 @@ private:
     std::vector<snowdesktop::StatusBarWidgetItem> GetStatusBarWidgetItems(
         HMONITOR monitor, bool merged, UINT dpi, int height) const;
     void RefreshBarWidgetPresentation();
+    void RefreshBarWidgetContent(bool dock, bool status);
     std::optional<snowdesktop::BarWidgetDropTarget> FindBarWidgetDropTarget(
         const std::wstring& id, POINT desktopPoint,
         const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr) const;
@@ -819,10 +820,12 @@ private:
         std::wstring_view except = {}) const;
     void UpdateBarWidgetStatusOrder(std::wstring_view id, const snowdesktop::BarWidgetDropTarget* target,
         std::span<const std::wstring> removedEntries = {});
-    std::optional<GridCell> FindBarWidgetDesktopDropCell(const std::wstring& id, POINT desktopPoint) const;
+    std::optional<GridCell> FindBarWidgetDesktopDropCell(const std::wstring& id, POINT desktopPoint,
+        bool detaching = false) const;
     std::optional<GridCell> FindBarWidgetReturnCell(const DesktopWidget& widget, std::optional<POINT> desktopPoint);
     void SetBarWidgetDesktopDropCell(std::optional<GridCell> cell);
-    std::wstring FindBarWidgetDesktopStackTarget(const std::wstring& id, POINT point) const;
+    std::wstring FindBarWidgetDesktopStackTarget(const std::wstring& id, POINT point,
+        const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr) const;
     void SetBarWidgetDesktopStackTarget(std::wstring id);
     bool RemoveBarWidgetPlacement(const std::wstring& id, std::optional<GridCell> desktopCell,
         std::optional<POINT> desktopPoint = {});
@@ -834,7 +837,7 @@ private:
     bool RouteDockBarWidgetPointer(HWND source, UINT message, WPARAM keys, POINT desktop);
     std::optional<snowdesktop::DockWidgetInsertionPreview> GetDockWidgetInsertionPreview(HMONITOR monitor) const;
     RECT BarWidgetDropMarker() const;
-    void InvalidateDockRects(BOOL erase = FALSE, bool immediate = true);
+    void InvalidateDockRects(BOOL erase = FALSE, bool immediate = true, bool widgetAxis = false);
     /** @brief 在当前输入消息内同步呈现已失效的桌面指针反馈。 */
     void PresentDesktopPointerUpdate();
     /** @brief 同步呈现桌面拖动及浮动 Dock 指针反馈。 */
@@ -3229,7 +3232,7 @@ private:
     bool ScrollLuaWidgetStack(const std::wstring& stackId, int delta);
     bool StepLuaWidgetStack(const std::wstring& stackId, int step);
     bool ReleaseLuaStackMember(const std::wstring& stackId, std::wstring_view expectedMemberId);
-    bool CommitLuaStackMemberDrag(GridCell targetCell);
+    bool CommitLuaStackMemberDrag(GridCell targetCell, const snowdesktop::lua_stack::MemberDrag* barMember = nullptr);
     bool RemoveLuaStackMember(const std::wstring& stackId, POINT screenPoint,
         std::wstring_view expectedMemberId = {});
     bool IsLuaStackIndicatorVisible() const;
@@ -4505,6 +4508,10 @@ private:
         bool dragging = false;
         POINT lastPoint{};
         std::wstring contentId;
+        snowdesktop::lua_stack::MemberDrag memberDrag{};
+
+        const std::wstring& DraggedId() const { return memberDrag.Armed() ? contentId : id; }
+        const snowdesktop::lua_stack::MemberDrag* Member() const { return memberDrag.Armed() ? &memberDrag : nullptr; }
     };
     BarWidgetPointerPress barWidgetPointer_;
     struct DockStackMeasurement
@@ -4526,7 +4533,7 @@ private:
     bool barWidgetDesktopPreview_ = false;
     bool barWidgetRevealHidden_ = false;
     snowdesktop::UiScheduleToken barWidgetRevealTracker_ = 0;
-    bool barWidgetRefreshPending_ = false;
+    unsigned barWidgetRefreshPending_ = 0;
     DragSession dragSession_;
     bool dragIconsOnly_ = false;
     DragDropController dragDropController_{dragSession_};

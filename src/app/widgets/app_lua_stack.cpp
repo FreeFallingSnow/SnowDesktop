@@ -247,18 +247,20 @@ bool DesktopApp::ReleaseLuaStackMember(const std::wstring& stackId, std::wstring
     return true;
 }
 
-bool DesktopApp::CommitLuaStackMemberDrag(GridCell targetCell)
+bool DesktopApp::CommitLuaStackMemberDrag(GridCell targetCell, const snowdesktop::lua_stack::MemberDrag* barMember)
 {
-    const size_t owner = luaStackMemberDrag_.OwnerIndex(widgets_);
-    const size_t member = luaStackMemberDrag_.MemberIndex(widgets_);
+    const auto& drag = barMember ? *barMember : luaStackMemberDrag_;
+    const size_t owner = drag.OwnerIndex(widgets_);
+    const size_t member = drag.MemberIndex(widgets_);
     if (owner >= widgets_.size() || member >= widgets_.size()) return false;
-    const GridSpan span = widgets_[owner].gridSpan;
-    if (span.columns != widgetPreviewSpan_.columns || span.rows != widgetPreviewSpan_.rows) return false;
+    const bool dock = snowdesktop::IsDockWidgetPosition(widgets_[owner].barPlacement.position);
+    const GridSpan span = widgets_[dock ? member : owner].gridSpan;
+    if (!barMember && (span.columns != widgetPreviewSpan_.columns || span.rows != widgetPreviewSpan_.rows)) return false;
     const auto* page = FindGridPage(gridPages_, targetCell.pageId);
     if (!page || !snowdesktop::grid_occupancy::Fits(*page, targetCell, span)) return false;
     const std::wstring memberId = widgets_[member].id;
     auto proposed = widgets_;
-    if (!luaStackMemberDrag_.Detach(proposed, targetCell)) return false;
+    if (!drag.Detach(proposed, targetCell)) return false;
     const auto moving = std::find_if(proposed.begin(), proposed.end(), [&](const auto& widget) {
         return widget.id == memberId;
     });
@@ -292,6 +294,7 @@ bool DesktopApp::CommitLuaStackMemberDrag(GridCell targetCell)
     ApplyPageMapping();
     LayoutItems();
     RequestLayoutSave();
+    if (dock) RefreshBarWidgetPresentation();
     return true;
 }
 

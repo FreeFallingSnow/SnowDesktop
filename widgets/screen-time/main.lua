@@ -279,6 +279,18 @@ local function event(_, _, value)
     end
 end
 
+local function renderStatusIcon(context)
+    local width, height = layout.width(), layout.height()
+    local scale = math.min(context.dpi.scaleX, width / 20, height / 20)
+    local left = width / 2 - 7 * scale
+    local bottom = height / 2 + 8 * scale
+    local color = widget.theme().contentTheme == 1 and 0x202020 or 0xFFFFFF
+    for index, length in ipairs({11, 16, 7}) do
+        draw.rect(left + (index - 1) * 5.5 * scale, bottom - length * scale,
+            3 * scale, length * scale, color, 1.5 * scale)
+    end
+end
+
 return widget.define({
     name = l10n.tr("lua_widget.screen_time.name"),
     useCustomStyle = true,
@@ -291,6 +303,7 @@ return widget.define({
     render = render,
     statusBar = widget.hasFeature("widget.bar") and {
         mode = "placement",
+        icon = renderStatusIcon,
         glyph = utf8.char(0xF74B), -- tab_desktop_clock_20_regular
         panel = render,
         panelWidth = 380,

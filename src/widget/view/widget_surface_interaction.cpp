@@ -1318,7 +1318,11 @@ void WidgetEngine::SetWidgetTheme(const std::wstring& widgetId, const LuaWidgetT
 {
     int idx = FindWidget(widgetId);
     if (idx >= 0)
-        widgets_[idx].theme = theme;
+    {
+        auto& widget = widgets_[idx];
+        widget.theme = theme;
+        widget.barPresentation.statusRevision = widget.barPresentation.dockRevision = ++barRevision_;
+    }
 }
 
 void WidgetEngine::SetWidgetLayoutMetrics(

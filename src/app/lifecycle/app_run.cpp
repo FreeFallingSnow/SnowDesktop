@@ -1597,14 +1597,20 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                     snowdesktop::IsDockWidgetPosition(frameOwner.barPlacement.position) &&
                     ResolveLuaWidgetContent(&frameOwner) == &widget;
                 if ((widget.barPlacement.OnBar() || activeDockMember) &&
-                    (surface.empty() || surface == "dock" || surface == "statusBar") &&
-                    !barWidgetRefreshPending_)
+                    (surface.empty() || surface == "dock" || surface == "statusBar"))
                 {
-                    barWidgetRefreshPending_ = true;
-                    uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
-                        barWidgetRefreshPending_ = false;
-                        if (!exitRequested_) RefreshBarWidgetPresentation();
-                    });
+                    const bool dock = activeDockMember || snowdesktop::IsDockWidgetPosition(widget.barPlacement.position);
+                    if (surface.empty() || surface == (dock ? "dock" : "statusBar"))
+                    {
+                        const unsigned previous = std::exchange(barWidgetRefreshPending_,
+                            barWidgetRefreshPending_ | (dock ? 2u : 1u));
+                        if (!previous)
+                            uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
+                                const unsigned pending = std::exchange(barWidgetRefreshPending_, 0u);
+                                if (!exitRequested_ && pending)
+                                    RefreshBarWidgetContent((pending & 2u) != 0, (pending & 1u) != 0);
+                            });
+                    }
                 }
                 if (snowdesktop::widget_composition_layer_rules::
                         SurfaceIncludesDesktop(surface) &&

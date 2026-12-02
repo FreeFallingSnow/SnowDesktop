@@ -159,45 +159,76 @@ local statusWeatherIcons = {
 }
 local function statusWeatherMetrics(context, model, thickness)
     local scale = context.dpi.scaleX
-    local temperatureSize = math.min(12 * scale, thickness * 0.58)
     local data = model.weather.weather
-    local condition, kind = weather.condition(data and data.code, data and data.night)
+    local conditionKey, kind = weather.condition(data and data.code, data and data.night)
+    local condition = l10n.tr(conditionKey)
     local unit = storage.get("unit") == "f" and "f" or "c"
     local temperature = weather.temperature(data and data.temp, unit)
     if data then
         local suffix = l10n.tr(unit == "f" and "lua_widget.sky_weather.fahrenheit" or "lua_widget.sky_weather.celsius")
         temperature = temperature:gsub("°$", suffix)
     end
-    local measured = draw.measureText(temperature, temperatureSize, 0, false)
-    local iconSize = math.min(17 * scale, thickness * 0.78)
+    local primary, secondary = temperature, nil
+    if data and thickness >= 40 * context.dpi.scaleY then
+        local today = weather.currentDays(data)
+        if today and weather.finite(today.high) and weather.finite(today.low) then
+            primary = temperature .. "  " .. condition
+            secondary = "↑ " .. weather.temperature(today.high, unit) .. "    ↓ " .. weather.temperature(today.low, unit)
+        else
+            secondary = condition
+        end
+    end
+    local textSize = math.min(12 * scale, thickness * 0.58)
+    local detailSize = 11 * scale
+    local first = draw.measureText(primary, textSize, 0, false)
+    local second = secondary and draw.measureText(secondary, detailSize, 0, false)
+    local iconSize = math.min((secondary and 21 or 17) * scale, thickness * 0.78)
     local gap = math.min(4 * scale, thickness * 0.16)
     local padding = math.min(5 * scale, thickness * 0.17)
-    local temperatureWidth = math.ceil(measured.width + scale)
-    return condition, kind, temperature, temperatureSize, measured, iconSize, gap, padding, temperatureWidth
+    local textWidth = math.min(152 * scale, math.ceil(math.max(first.width, second and second.width or 0) + scale))
+    return {kind = kind, temperature = temperature, condition = condition, primary = primary, secondary = secondary,
+        textSize = textSize, detailSize = detailSize, first = first, second = second, iconSize = iconSize, gap = gap,
+        padding = padding, textWidth = textWidth, extent = 2 * padding + iconSize + gap + textWidth}
 end
 local function measureStatusWeather(context, model)
-    local _, _, _, _, _, iconSize, gap, padding, temperatureWidth =
-        statusWeatherMetrics(context, model, context.pixelSize.height)
-    return (padding * 2 + iconSize + gap + temperatureWidth) / context.dpi.scaleX
+    return statusWeatherMetrics(context, model, context.pixelSize.height).extent / context.dpi.scaleX
 end
 local function renderStatusWeather(context, model)
     local width, height = layout.width(), layout.height()
-    local condition, kind, temperature, temperatureSize, measured, iconSize, gap, padding, temperatureWidth =
-        statusWeatherMetrics(context, model, height)
+    local row = statusWeatherMetrics(context, model, height)
     local color = widget.theme().contentTheme == 1 and 0x202020 or 0xFFFFFF
-    local rowWidth = iconSize + gap + temperatureWidth
-    local showsTemperature = rowWidth + padding * 2 <= width
-    local left = showsTemperature and (width - rowWidth) * 0.5 or (width - iconSize) * 0.5
-    draw.glyph(statusWeatherIcons[kind], left + iconSize * 0.5, height * 0.5, iconSize, color, "fluent")
-    if showsTemperature then
-        textAtInkCenter(left + iconSize + gap, height * 0.5, temperature, temperatureSize, color,
-            temperatureWidth, false, measured)
+    local columnWidth = math.min(row.textWidth, width - 2 * row.padding - row.iconSize - row.gap)
+    local showText = columnWidth >= row.textSize * 1.5
+    local contentWidth = row.iconSize + (showText and row.gap + columnWidth or 0)
+    local left = (width - contentWidth) * 0.5
+    local center = height * 0.5
+    draw.glyph(statusWeatherIcons[row.kind], left + row.iconSize * 0.5, center, row.iconSize, color, "fluent")
+    if showText then
+        local x = left + row.iconSize + row.gap
+        local lineStep = row.secondary and math.max(row.textSize, row.detailSize) * 1.25 or 0
+        textAtInkCenter(x, center - lineStep * 0.5, row.primary, row.textSize, color, columnWidth, false, row.first)
+        if row.secondary then
+            textAtInkCenter(x, center + lineStep * 0.5, row.secondary, row.detailSize, color, columnWidth, false, row.second)
+        end
+    end
+    local data = model.weather.weather
+    local tooltip
+    if data and widget.hasFeature("interaction.tooltip") then
+        local unit = storage.get("unit") == "f" and "f" or "c"
+        local details = row.condition .. " " .. row.temperature
+        if weather.finite(data.feels) then
+            details = details .. "\n" .. l10n.tr("lua_widget.sky_weather.feels", weather.temperature(data.feels, unit))
+        end
+        if row.secondary then details = details .. "\n" .. row.secondary end
+        tooltip = {title = model.weather.city or config().cityName or "", text = details}
     end
     interaction.region({
         key = "weather.statusBar",
         shape = { type = "rect", x = 0, y = 0, width = width, height = height },
         events = { contextMenu = { id = "weather.menu", scope = "component" } },
-        accessibility = { role = "group", label = l10n.tr(condition) .. " " .. temperature },
+        tooltip = tooltip,
+        accessibility = { role = "group", label = row.condition .. " " .. row.temperature ..
+            (row.secondary and " " .. row.secondary or "") },
     })
 end
 local function background(_context,m)

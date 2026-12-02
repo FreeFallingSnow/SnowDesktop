@@ -6,13 +6,21 @@
 #include <windows.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 
 struct ID2D1DeviceContext;
 
 namespace snowdesktop
 {
+struct StatusBarWidgetTooltip
+{
+    std::string key;
+    std::wstring title, text;
+};
+
 struct StatusBarWidgetItem
 {
     std::wstring id, title, glyph;
@@ -20,6 +28,8 @@ struct StatusBarWidgetItem
     int length = 0;
     std::function<void(ID2D1DeviceContext*, RECT)> render;
     DockStackIndicator stackIndicator{};
+    std::uint64_t contentRevision = 0;
+    std::function<std::optional<StatusBarWidgetTooltip>(LONG, LONG)> tooltip;
 };
 
 struct BarWidgetDropTarget

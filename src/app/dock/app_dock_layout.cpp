@@ -106,7 +106,7 @@ bool DesktopApp::SynchronizeDockContainerAreas()
     return true;
 }
 
-void DesktopApp::InvalidateDockRects(BOOL erase, bool immediate)
+void DesktopApp::InvalidateDockRects(BOOL erase, bool immediate, bool widgetAxis)
 {
     if (floatingDockHostActive_)
         InvalidatePersistentDockHosts(immediate);
@@ -117,7 +117,24 @@ void DesktopApp::InvalidateDockRects(BOOL erase, bool immediate)
         if (!dock ||
             IsDockHostedByPersistentHost(dock))
             continue;
-        const RECT bounds = dock->GetAnimationVisualBounds();
+        RECT bounds = dock->GetAnimationVisualBounds();
+        MONITORINFO monitor{sizeof(monitor)};
+        if (widgetAxis && !IsRectEmpty(&bounds) && GetMonitorInfoW(dock->GetMonitor(), &monitor))
+        {
+            // The old slot can be longer than the new measurement. Damage the
+            // embedded bar's axis so both extents are cleared within its band.
+            OffsetRect(&monitor.rcMonitor, -virtualLeft_, -virtualTop_);
+            if (dock->Position() == DockPosition::Top || dock->Position() == DockPosition::Bottom)
+            {
+                bounds.left = monitor.rcMonitor.left;
+                bounds.right = monitor.rcMonitor.right;
+            }
+            else
+            {
+                bounds.top = monitor.rcMonitor.top;
+                bounds.bottom = monitor.rcMonitor.bottom;
+            }
+        }
         InvalidateRect(hwnd_, &bounds, erase);
     }
 }

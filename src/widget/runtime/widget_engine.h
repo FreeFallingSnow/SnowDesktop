@@ -1062,6 +1062,8 @@ public:
     void UpdateInteractionHover(const std::wstring& widgetId, int x, int y,
         std::string_view surface = "desktop");
     void ClearInteractionHover(std::string_view surface = {});
+    bool GetBarInteractionTooltip(const std::wstring& widgetId, HMONITOR monitor, bool dock,
+        LONG x, LONG y, std::string& key, std::wstring& title, std::wstring& text) const;
     void UpdateBarInteractionHover(HWND source, std::wstring_view widgetId = {},
         HMONITOR monitor = nullptr, int x = 0, int y = 0, bool dock = false);
     void SetDesktopTouchHover(const std::wstring& widgetId, int x, int y);
@@ -1583,6 +1585,7 @@ private:
     WidgetPanelOpenCallback openWidgetPanelCallback_;
     WidgetPanelCloseCallback closeWidgetPanelCallback_;
     InvalidateCallback invalidateCallback_;            ///< 请求宿主重绘的回调
+    std::uint64_t barRevision_ = 0;
     snowdesktop::widget_runtime::WidgetInvalidationBatch invalidationBatch_;
     NativeMarqueeSyncCallback nativeMarqueeSyncCallback_;
     DesktopPathAction desktopOpenCallback_;            ///< 打开桌面路径的回调

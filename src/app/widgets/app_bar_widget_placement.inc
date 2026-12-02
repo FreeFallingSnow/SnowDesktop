@@ -222,6 +222,14 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
 {
     std::vector<snowdesktop::StatusBarWidgetItem> result;
     if (!widgetEngine_) return result;
+    const auto tooltip = [this, monitor](std::wstring id, bool dock) {
+        return [this, id = std::move(id), monitor, dock](LONG x, LONG y) -> std::optional<snowdesktop::StatusBarWidgetTooltip> {
+            snowdesktop::StatusBarWidgetTooltip tip;
+            if (widgetEngine_ && widgetEngine_->GetBarInteractionTooltip(id, monitor, dock,
+                x, y, tip.key, tip.title, tip.text)) return tip;
+            return {};
+        };
+    };
     for (const auto* widget : GetBarWidgets(monitor, false))
     {
         const auto data = widgetEngine_->GetBarPresentation(widget->id);
@@ -231,7 +239,8 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
         const auto position = data->statusContent ? snowdesktop::WidgetBarPosition::StatusMixed :
             widget->barPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed ?
                 snowdesktop::WidgetBarPosition::StatusLeading : widget->barPlacement.position;
-        snowdesktop::StatusBarWidgetItem item{widget->id, data->title, data->statusGlyph, position, length, {}};
+        snowdesktop::StatusBarWidgetItem item{widget->id, data->title, data->statusGlyph, position, length,
+            {}, {}, data->statusRevision, tooltip(widget->id, false)};
         item.render = [this, id = widget->id, monitor, dpi](ID2D1DeviceContext* context, RECT bounds) {
             if (widgetEngine_ && statusBar_)
                 widgetEngine_->RenderWidgetStatusBar(id, context, bounds, monitor, dpi,
@@ -252,18 +261,26 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
                 [this, id = active->id, monitor, dpi](ID2D1DeviceContext* context, RECT bounds) {
                     if (widgetEngine_) widgetEngine_->RenderWidgetDock(id, context, bounds, monitor, dpi, false,
                         CurrentDockAppearance(monitor).contentTheme);
-                }, DescribeDockStackIndicator(*widget)});
+                }, DescribeDockStackIndicator(*widget), data->dockRevision, tooltip(active->id, true)});
         }
     return result;
 }
 
 void DesktopApp::RefreshBarWidgetPresentation()
 {
-    InvalidateDockContainers();
-    UpdateFloatingDockWindowBounds(false);
-    if (statusBar_) statusBar_->RefreshWidgets();
-    InvalidateFloatingDockWindow(false);
+    RefreshBarWidgetContent(true, true);
     if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void DesktopApp::RefreshBarWidgetContent(bool dock, bool status)
+{
+    if (dock)
+    {
+        InvalidateDockContainers();
+        UpdateFloatingDockWindowBounds(false);
+        InvalidateDockRects(FALSE, false, true);
+    }
+    if (statusBar_) statusBar_->RefreshWidgets(!status);
 }
 
 std::optional<snowdesktop::DockWidgetInsertionPreview> DesktopApp::GetDockWidgetInsertionPreview(HMONITOR monitor) const
@@ -463,8 +480,11 @@ bool DesktopApp::CommitBarWidgetDrop(
     if (memberDrag && memberDrag->MemberIndex(widgets_) != index) return false;
     if (!target.stackTarget.empty()) return dock && CommitDockWidgetStack(id, target.stackTarget, memberDrag);
     const bool shortcut = !dock && data->statusShortcut;
+    const auto ownerIndex = snowdesktop::lua_stack::Owner(widgets_, id);
+    const bool detachDockMember = memberDrag && ownerIndex < widgets_.size() &&
+        snowdesktop::IsDockWidgetPosition(widgets_[ownerIndex].barPlacement.position);
     std::optional<GridCell> desktopCell;
-    if (shortcut && widgets_[index].gridCell.pageId.empty() && !IsGroupedWidget(widgets_[index]))
+    if (shortcut && widgets_[index].gridCell.pageId.empty() && (detachDockMember || !IsGroupedWidget(widgets_[index])))
     {
         std::optional<POINT> desktopPoint;
         if (!IsRectEmpty(&target.marker))
@@ -489,12 +509,12 @@ bool DesktopApp::CommitBarWidgetDrop(
         retiredWidgets[index].barPlacement = widgets_[index].barPlacement;
         widgets_.swap(retiredWidgets);
     }
-    else if (!shortcut)
-        if (const auto owner = snowdesktop::lua_stack::Owner(widgets_, id); owner < widgets_.size())
+    else if (!shortcut || detachDockMember)
+        if (ownerIndex < widgets_.size())
         {
             retiredWidgets = widgets_;
-            retiredWidgets[index].gridSpan = retiredWidgets[owner].gridSpan;
-            std::erase(retiredWidgets[owner].childWidgetIds, id);
+            if (!detachDockMember) retiredWidgets[index].gridSpan = retiredWidgets[ownerIndex].gridSpan;
+            std::erase(retiredWidgets[ownerIndex].childWidgetIds, id);
             snowdesktop::lua_stack::Normalize(retiredWidgets);
             snowdesktop::lua_stack::Dissolve(retiredWidgets);
             const auto member = std::find_if(retiredWidgets.begin(), retiredWidgets.end(),
@@ -612,7 +632,7 @@ bool DesktopApp::SplitDockWidgetStack(const std::wstring& stackId, const std::ws
     return true;
 }
 
-std::optional<GridCell> DesktopApp::FindBarWidgetDesktopDropCell(const std::wstring& id, POINT point) const
+std::optional<GridCell> DesktopApp::FindBarWidgetDesktopDropCell(const std::wstring& id, POINT point, bool detaching) const
 {
     const POINT screen{point.x + virtualLeft_, point.y + virtualTop_};
     const auto* page = GridPageFromPoint(point);
@@ -622,18 +642,19 @@ std::optional<GridCell> DesktopApp::FindBarWidgetDesktopDropCell(const std::wstr
     const auto index = FindWidgetIndexById(id);
     if (index >= widgets_.size()) return {};
     const auto& widget = widgets_[index];
-    const GridCell cell = widget.barPlacement.ReplacesDesktop()
+    const GridCell cell = (detaching || widget.barPlacement.ReplacesDesktop())
         ? ResolveGridSpanDragCell(gridPages_, point, {0.5, 0.5}, widget.gridSpan, page)
         : ResolveLuaWidgetFrameOwner(widget).gridCell;
     return cell.pageId.empty() ? std::nullopt : std::optional{cell};
 }
 
-std::wstring DesktopApp::FindBarWidgetDesktopStackTarget(const std::wstring& id, POINT point) const
+std::wstring DesktopApp::FindBarWidgetDesktopStackTarget(const std::wstring& id, POINT point,
+    const snowdesktop::lua_stack::MemberDrag* memberDrag) const
 {
-    const auto source = FindWidgetIndexById(id);
+    const auto source = memberDrag ? memberDrag->OwnerIndex(widgets_) : FindWidgetIndexById(id);
     if (source >= widgets_.size() || !widgets_[source].barPlacement.ReplacesDesktop()) return {};
     const auto target = HitTestWidgetPairTarget(point, source);
-    return target < widgets_.size() && CanStackLuaWidgets(source, target) ? widgets_[target].id : std::wstring{};
+    return target < widgets_.size() && CanStackLuaWidgets(source, target, memberDrag) ? widgets_[target].id : std::wstring{};
 }
 
 void DesktopApp::SetBarWidgetDesktopStackTarget(std::wstring id)
@@ -663,7 +684,7 @@ void DesktopApp::SetBarWidgetDesktopDropCell(std::optional<GridCell> cell)
         previous->column == barWidgetDesktopDropCell_->column && previous->row == barWidgetDesktopDropCell_->row) return;
     if (!hwnd_) return;
 
-    const auto index = FindWidgetIndexById(barWidgetPointer_.id);
+    const auto index = FindWidgetIndexById(barWidgetPointer_.DraggedId());
     if (index >= widgets_.size())
     {
         InvalidateRect(hwnd_, nullptr, FALSE);
@@ -779,11 +800,12 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
             _LW("app.interact.detailed_settings"), L"\uF6A9");
     AppendWidgetContextMenuQuickAction(menu, kContextWidgetDelete,
         _LW("app.lua_stack.remove_current"), L"\uF34C");
-    AppendWidgetContextMenuQuickAction(menu, moveOut, _LW("app.lua_stack.release"), L"\uF582");
+    if (stack)
+        AppendWidgetContextMenuQuickAction(menu, splitCurrent, _LW("app.lua_stack.detach_from_stack"), L"\uF582");
+    AppendWidgetContextMenuQuickAction(menu, moveOut,
+        stack ? _LW("app.lua_stack.move_out_stack") : _LW("app.lua_stack.release"), L"\uF582");
     if (stack)
     {
-        AppendWidgetContextMenuQuickAction(menu, splitCurrent,
-            _LW("core.drag.release_move_desktop"), L"\uF582");
         if (HMENU switchMenu = CreatePopupMenu())
         {
             std::vector<std::wstring> titles;
@@ -1091,7 +1113,15 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         const auto start = barWidgetPointer_.start;
         if (!barWidgetPointer_.dragging && (std::abs(start.x - screen.x) >= GetSystemMetrics(SM_CXDRAG) ||
             std::abs(start.y - screen.y) >= GetSystemMetrics(SM_CYDRAG)))
+        {
+            if (WantsLuaStackMemberDrag())
+            {
+                const auto index = FindWidgetIndexById(barWidgetPointer_.id);
+                if (index < widgets_.size() && snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position))
+                    barWidgetPointer_.memberDrag.Begin(widgets_, index);
+            }
             barWidgetPointer_.dragging = true;
+        }
         if (barWidgetPointer_.dragging)
         {
             TrackBarWidgetReveal();
@@ -1109,10 +1139,11 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
             UpdateBarWidgetReveal();
             if (!barWidgetPointer_.dragging || barWidgetPointer_.window != source) return true;
         }
-        const auto target = dropping
-            ? FindBarWidgetDropTarget(barWidgetPointer_.id, desktop) : std::nullopt;
-        const auto cell = dropping && !target ? FindBarWidgetDesktopDropCell(barWidgetPointer_.id, desktop) : std::nullopt;
-        const auto desktopStack = cell ? FindBarWidgetDesktopStackTarget(barWidgetPointer_.id, desktop) : std::wstring{};
+        const auto& draggedId = barWidgetPointer_.DraggedId();
+        const auto* member = barWidgetPointer_.Member();
+        const auto target = dropping ? FindBarWidgetDropTarget(draggedId, desktop, member) : std::nullopt;
+        const auto cell = dropping && !target ? FindBarWidgetDesktopDropCell(draggedId, desktop, member != nullptr) : std::nullopt;
+        const auto desktopStack = cell ? FindBarWidgetDesktopStackTarget(draggedId, desktop, member) : std::wstring{};
         SetBarWidgetDesktopStackTarget({});
         SetBarWidgetDesktopDropCell({});
         const auto drag = std::exchange(barWidgetPointer_, {});
@@ -1125,7 +1156,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
             bool committed = false;
             if (dropping)
             {
-                if (target) committed = CommitBarWidgetDrop(drag.id, *target);
+                if (target) committed = CommitBarWidgetDrop(drag.DraggedId(), *target, drag.Member());
                 else if (!desktopStack.empty())
                 {
                     const auto sourceIndex = FindWidgetIndexById(drag.id);
@@ -1133,7 +1164,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
                     const bool wasOnStatusBar = sourceIndex < widgets_.size() &&
                         widgets_[sourceIndex].barPlacement.OnBar() &&
                         !snowdesktop::IsDockWidgetPosition(widgets_[sourceIndex].barPlacement.position);
-                    committed = CommitLuaWidgetStack(sourceIndex, targetIndex);
+                    committed = CommitLuaWidgetStack(sourceIndex, targetIndex, drag.Member());
                     if (committed)
                     {
                         const auto moved = FindWidgetIndexById(drag.id);
@@ -1142,7 +1173,8 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
                         RefreshBarWidgetPresentation();
                     }
                 }
-                else if (cell) committed = RemoveBarWidgetPlacement(drag.id, cell);
+                else if (cell) committed = drag.Member() ? CommitLuaStackMemberDrag(*cell, drag.Member()) :
+                    RemoveBarWidgetPlacement(drag.id, cell);
             }
             if (revealed && !committed) RefreshBarWidgetPresentation();
         }
@@ -1158,9 +1190,11 @@ void DesktopApp::UpdateBarWidgetPointerDrop()
     if (!barWidgetPointer_.dragging) return;
     const auto& screen = barWidgetPointer_.lastPoint;
     const POINT desktop{screen.x - virtualLeft_, screen.y - virtualTop_};
-    SetBarWidgetDropTarget(FindBarWidgetDropTarget(barWidgetPointer_.id, desktop));
-    const auto cell = barWidgetDrop_ ? std::nullopt : FindBarWidgetDesktopDropCell(barWidgetPointer_.id, desktop);
-    SetBarWidgetDesktopStackTarget(cell ? FindBarWidgetDesktopStackTarget(barWidgetPointer_.id, desktop) : std::wstring{});
+    const auto& id = barWidgetPointer_.DraggedId();
+    const auto* member = barWidgetPointer_.Member();
+    SetBarWidgetDropTarget(FindBarWidgetDropTarget(id, desktop, member));
+    const auto cell = barWidgetDrop_ ? std::nullopt : FindBarWidgetDesktopDropCell(id, desktop, member != nullptr);
+    SetBarWidgetDesktopStackTarget(cell ? FindBarWidgetDesktopStackTarget(id, desktop, member) : std::wstring{});
     SetBarWidgetDesktopDropCell(barWidgetDesktopStackTarget_.empty() ? cell : std::nullopt);
     if (barWidgetDrop_) ShowBarWidgetDropHint(desktop);
     else if (!barWidgetDesktopStackTarget_.empty()) ShowDragHintWindow(desktop, _LW("core.drag.create_lua_stack"), true);

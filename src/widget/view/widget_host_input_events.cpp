@@ -503,6 +503,24 @@ void WidgetEngine::UpdateInteractionHover(
     }
 }
 
+bool WidgetEngine::GetBarInteractionTooltip(const std::wstring& widgetId, HMONITOR monitor, bool dock,
+    LONG x, LONG y, std::string& key, std::wstring& title, std::wstring& text) const
+{
+    const int index = FindWidget(widgetId);
+    if (index < 0) return false;
+    const auto& widget = widgets_[index];
+    const auto& frames = dock ? widget.dockFrames : widget.statusBarFrames;
+    const auto frame = frames.find(monitor);
+    if (frame == frames.end()) return false;
+    const auto& regions = frame->second.regions;
+    key = regions.TargetAt(static_cast<float>(x), static_cast<float>(y));
+    const auto* region = key.empty() ? nullptr : regions.Find(key);
+    if (!region || region->tooltip.empty()) return false;
+    title = Utf8ToWide(region->tooltipTitle);
+    text = Utf8ToWide(region->tooltip);
+    return true;
+}
+
 void WidgetEngine::UpdateBarInteractionHover(HWND source, std::wstring_view widgetId,
     HMONITOR monitor, int x, int y, bool dock)
 {

@@ -160,7 +160,7 @@ public:
     bool IsTrayDragCapture(HWND capture) const;
     void SetTrayDragFeedback(TrayDragFeedback feedback);
     void SetWidgetCallbacks(WidgetItemsProvider items, std::function<bool()> revealActive, WidgetPointerHandler pointer);
-    void RefreshWidgets();
+    void RefreshWidgets(bool dockOnly = false);
     bool IsMetricOrderRevealActive() const;
     std::optional<BarWidgetDropTarget> FindWidgetDropTarget(POINT screen,
         bool allowStatus, bool allowDock, bool allowStatusMixed, const WidgetDropMeasure& measure = {}) const;

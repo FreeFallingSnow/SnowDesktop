@@ -274,13 +274,14 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 在清单的 `optionalFeatures` 添加 `widget.bar`，并用 `widget.hasFeature("widget.bar")` 判断
 是否传入 `statusBar`、`dock`。旧宿主继续使用描述符的桌面 `render` 或 `view`。
 
-- `statusBar={mode?, glyph?, size?, render?, panel?, panelWidth?, panelHeight?}`。用 `glyph` 声明内置
+- `statusBar={mode?, glyph?, icon?, size?, render?, panel?, panelWidth?, panelHeight?}`。用 `glyph` 声明内置
   Fluent 单字形作为栏上内容，条目可与左侧原生按钮混排，也可放入右侧图标序列。声明 `render(context, model)`
   后，条目可与监控项混合排序，`glyph` 可作为自定义绘制失败时的回退。`render` 绘制前景内容，宿主
   绘制背景材质，并在分配的矩形内裁切前景。
   前景 `context.surface` 为 `"statusBar"`，可用 `layout.width()` 和 `layout.height()` 获取实际尺寸。
   自定义前景可用 `size(context, model)` 返回逻辑像素宽度，测量上下文的两个维度均为状态栏厚度，默认宽度为 28。
-  纯图标采用与原生状态栏按钮相同的尺寸。
+  纯图标采用与原生状态栏按钮相同的尺寸。`icon(context, model)` 可在这个按钮槽内绘制前景，仍须声明 `glyph`。
+  支持此回调的宿主使用自定义图形，旧宿主和绘制失败时使用 `glyph`。需要自定义宽度时使用 `render` 与 `size`。
   两种条目都支持 `mode="placement"`（默认）和 `mode="shortcut"`。前者将桌面实例移到状态栏，后者保留
   桌面卡片并添加状态栏入口。声明 `panel` 时，点击图标或未绑定动作的自定义前景会以该条目为锚点打开独立面板，
   并执行专用的 `panel(context, model)`。回调中的 `context.surface` 为 `"popover"`。可以即时绘制，
@@ -290,6 +291,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   `panelWidth` 默认 360，允许 200–720。`panelHeight` 默认 200，允许 120–720。
   右键点击单字形时，宿主向 `menu(context, model, request)` 投递组件菜单请求 `component.menu`。
   自定义前景通过 `interaction.region` 声明自己的组件菜单请求。
+  区域可用 `tooltip` 声明悬停详情。宿主仅在命中该区域时显示详情。
 - `dock={size?, render}`。可选的 `size(context, model)` 返回主轴长度，单位为逻辑像素。
   测量时 `context.logicalSize` 的两个维度均为栏厚，`context.orientation` 给出
   `"horizontal"` 或 `"vertical"`。省略尺寸时宿主按栏厚分配主轴长度。
@@ -302,6 +304,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 `size` 返回主轴逻辑长度，`render` 使用实际分配的物理像素矩形。状态栏的 `context.orientation` 固定为
 `"horizontal"`。只有栏特有的行为才需要判断 `context.surface`，例如薄状态栏采用紧凑绘制。融合栏中的
 Dock 条目仍使用 `"dock"`。状态栏独立弹窗使用专用的 `statusBar.panel`。
+宽度依赖组件数据时，在数据变化后调用 `widget.invalidate()`。宿主按显示器、栏厚、DPI 和方向复用当前测量结果。
 
 多块屏幕上的同一组件共享 `model` 和存储。排列顺序、显示范围和拖拽预览由宿主管理。
 

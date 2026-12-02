@@ -211,7 +211,6 @@ void DrawBarText(ID2D1RenderTarget* context, IDWriteFactory* factory, IDWriteTex
         const float size = format->GetFontSize();
         if (FAILED(layout->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, size * 4.f / 3.f, size)))
         { if (frameReusable) *frameReusable = false; return; }
-        origin.y += size / 12.f;
     }
     else
     {
@@ -879,7 +878,8 @@ bool SameStatusBarItemPixels(const StatusBarItem& a, const StatusBarItem& b, UIN
     if (a.widget || b.widget)
         return a.widget && b.widget && a.widget->position == b.widget->position &&
             a.widget->length == b.widget->length && a.glyph == b.glyph &&
-            !a.widget->render && !b.widget->render;
+            a.widget->contentRevision == b.widget->contentRevision &&
+            (a.widget->contentRevision || (!a.widget->render && !b.widget->render));
     // Pinned tray items paint only their pixels; text is tooltip metadata.
     // Keep refreshing that metadata without invalidating the DComp surface.
     if (a.icon) return a.icon->key == b.icon->key && a.icon->width == b.icon->width &&

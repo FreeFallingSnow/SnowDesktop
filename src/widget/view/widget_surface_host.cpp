@@ -2173,6 +2173,16 @@ int WidgetEngine::MeasureWidgetBar(const std::wstring& widgetId, HMONITOR monito
     const UINT effectiveDpi = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
     const int fallback = dock ? std::min(thicknessPx, 4096)
         : MulDiv(28, static_cast<int>(effectiveDpi), USER_DEFAULT_SCREEN_DPI);
+    auto& measurements = dock ? widget.dockMeasurements : widget.statusBarMeasurements;
+    auto& measured = measurements[monitor];
+    const auto revision = dock ? presentation.dockRevision : presentation.statusRevision;
+    if (!widget.preview && measured.revision == revision && measured.dpi == effectiveDpi &&
+        measured.thickness == thicknessPx && measured.vertical == vertical && measured.length > 0)
+        return measured.length;
+    const auto remember = [&](int length) {
+        measured = {revision, effectiveDpi, thicknessPx, vertical, length};
+        return length;
+    };
     auto* state = widget.state;
     PreviewExecutionScope previewScope(widget.preview ? &widget.previewStorage : nullptr);
     snowdesktop::lua_runtime::StackGuard stackGuard(state);
@@ -2189,7 +2199,7 @@ int WidgetEngine::MeasureWidgetBar(const std::wstring& widgetId, HMONITOR monito
         return fallback;
     }
     if (!lua_isfunction(state, -1))
-        return fallback;
+        return remember(fallback);
     if (!widget.lifecycle.PushRenderArguments(state, PushBarCallbackContext))
         return fallback;
     if (snowdesktop::lua_runtime::ProtectedCall(state, 2, 1) != LUA_OK)
@@ -2201,9 +2211,9 @@ int WidgetEngine::MeasureWidgetBar(const std::wstring& widgetId, HMONITOR monito
     const double extent = lua_type(state, -1) == LUA_TNUMBER
         ? lua_tonumber(state, -1) : 0.0;
     if (!std::isfinite(extent) || extent <= 0.0)
-        return fallback;
-    return static_cast<int>(std::ceil(std::clamp(extent, 1.0, 1024.0) *
-        effectiveDpi / USER_DEFAULT_SCREEN_DPI));
+        return remember(fallback);
+    return remember(static_cast<int>(std::ceil(std::clamp(extent, 1.0, 1024.0) *
+        effectiveDpi / USER_DEFAULT_SCREEN_DPI)));
 }
 
 bool WidgetEngine::RenderWidgetDock(const std::wstring& widgetId,
@@ -2270,7 +2280,7 @@ bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
     auto& widget = widgets_[index];
     if (!monitor && !widget.preview) return false;
     if (!widget.valid || !widget.state ||
-        (dock ? !widget.barPresentation.dock : !widget.barPresentation.statusContent))
+        (dock ? !widget.barPresentation.dock : !widget.barPresentation.statusContent && !widget.barPresentation.statusIcon))
         return false;
 
     auto* state = widget.state;
@@ -2289,7 +2299,8 @@ bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
     SetWidgetRectContext(d2dState_, bounds);
     WidgetPanelContentClip contentClip(context, bounds);
     std::string error;
-    if (!PushBarSurfaceCallback(state, widget.ref, surface, "render", error) ||
+    const bool icon = !dock && widget.barPresentation.statusIcon;
+    if (!PushBarSurfaceCallback(state, widget.ref, surface, icon ? "icon" : "render", error) ||
         !lua_isfunction(state, -1) ||
         !widget.lifecycle.PushRenderArguments(state, PushBarCallbackContext))
     {
@@ -2298,6 +2309,18 @@ bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
         return false;
     }
     frame.regions.BeginFrame();
+    if (icon && !widget.preview)
+    {
+        snowdesktop::widget_runtime::InteractionRegion region;
+        region.key = "__statusBarGlyph";
+        region.shape.width = static_cast<float>(bounds.right - bounds.left);
+        region.shape.height = static_cast<float>(bounds.bottom - bounds.top);
+        snowdesktop::widget_runtime::InteractionAction menu;
+        menu.id = "component.menu";
+        menu.contextMenuScope = snowdesktop::widget_runtime::InteractionAction::ContextMenuScope::Component;
+        region.events.emplace("contextMenu", std::move(menu));
+        (void)frame.regions.Submit(std::move(region), error);
+    }
     d2dState_->widgetClipDepth = 0;
     const bool accepted = snowdesktop::lua_runtime::ProtectedCall(state, 2, 0) == LUA_OK;
     snowdesktop::widget_runtime::PopWidgetClips(*d2dState_);

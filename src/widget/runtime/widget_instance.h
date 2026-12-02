@@ -43,10 +43,13 @@ struct WidgetBarPresentation
     std::wstring title;
     bool statusShortcut = false;
     bool statusContent = false;
+    bool statusIcon = false;
     bool statusPanel = false;
     bool dock = false;
     int panelWidth = 360;
     int panelHeight = 200;
+    std::uint64_t statusRevision = 0;
+    std::uint64_t dockRevision = 0;
 };
 
 /**
@@ -62,6 +65,14 @@ struct WidgetBarPresentation
  */
 struct LuaWidget
 {
+    struct BarMeasurement
+    {
+        std::uint64_t revision = 0;
+        UINT dpi = 0;
+        int thickness = 0;
+        bool vertical = false;
+        int length = 0;
+    };
     struct BarFrame
     {
         RECT bounds{};
@@ -213,6 +224,7 @@ struct LuaWidget
     WidgetBarPresentation barPresentation;
     std::unordered_map<HMONITOR, BarFrame> dockFrames;
     std::unordered_map<HMONITOR, BarFrame> statusBarFrames;
+    std::unordered_map<HMONITOR, BarMeasurement> dockMeasurements, statusBarMeasurements;
     bool barVisible = false;
     snowdesktop::widget_runtime::WidgetOutline outline;
     LuaWidgetTheme theme;                ///< 自定义主题配置（当 customStyle 为 true 时生效）
