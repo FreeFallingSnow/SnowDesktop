@@ -162,6 +162,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **定向验证证据续证（2026-12-02）** Task `task-c60ed34ee7d3440698319167eff026e1` 的 `ready-and-wait` 精简回执已确认批次 `23deccec74844622952909919bc3f347` 修订 2、Run `8f542bce06644542b63a0569c2a6f569` 的产品构建、激活和三项测试均通过。后续按通配属性投影 `coverage` 时，内嵌的执行上下文和 `source-report-not-in-generated-project` 明细再次使输出截断（chunk `49f14b`）。直接读取 `coverage.completed` 即确认测试名称和结果。无需重跑。后续查询应直接选这三个字段，依赖来源诊断保留在原回执中。
+
 - **状态栏拖拽任务的全局状态输出（2026-12-02）**：Task `task-5e417e7919a34485a3139ab97398eff9` 初次为核对共同编辑窗口调用未限定范围的 `scripts/build.bat status`，回执包含任务账本历史，工具因输出上限截断。随后沿用 Task 定向状态和现有批次，未另开构建。此例保留全局入口与 Task 精简入口的区别。
 
 - **无参状态查询（2026-12-02）**：Task `statusbar-percent-width` 在接入共同批次前执行 `scripts/build.bat status` 核对当前批次。回执包含整个任务历史，工具截断输出（chunk `8e62a7`）。后续用 `status statusbar-percent-width -Batch 53715c1c41a74814bbbee592e1e1c2e7` 的精简回执核对本任务和候选，未为此追加构建。无参调用的回执范围仍可收敛，完整历史可由 `-FullResult` 取得。
