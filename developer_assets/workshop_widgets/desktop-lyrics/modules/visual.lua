@@ -51,23 +51,24 @@ local function geometry(model,index,font,width,translate,roman,estimate,replica)
     if #cache.order>128 then cache.items[table.remove(cache.order,1)]=nil end
     return result
 end
-function M.render(_context,m,canvas)
-    local paint=canvas or draw
-    local c=strings();local w,h=layout.contentWidth(),layout.contentHeight();local row=ui.metrics().layoutRowHeight
+function M.view(_context,m)
+    local w,h=layout.contentWidth(),layout.contentHeight()
+    local root=scene.root(w,h,l10n.tr("lua_widget.desktop_lyrics.name"))
+    local row=ui.metrics().layoutRowHeight
     local dark=widget.theme().contentTheme==1
     local primary=dark and 0x142235 or 0xFFFFFF;local accent=dark and 0x0759A6 or 0x9EDEFF
-    if not canvas then interaction.region({key="lyrics",shape={type="rect",x=0,y=0,width=w,height=h},cursor="default",
-        events={contextMenu={id="lyrics.menu",scope="component"}},accessibility={role="text",label=c.name}}) end
     local lines=m.client.lines
     if m.status~="ready" or not m.clock or #lines==0 then
-        if M.enabled("hideIdlePlaceholder",false) and not m.playbackActive then return end
+        if M.enabled("hideIdlePlaceholder",false) and not m.playbackActive then return root end
+        local c=strings()
         local message=c[m.status] or c.waiting
         local block=Text.wrap(message,row*0.44,math.max(1,w-row),draw.measureText)
+        local paint=scene.painter(root)
         paint.pushClip(0,0,w,h)
         for i,part in ipairs(block.rows) do
             rowText(paint,row*0.5,(h-block.height)/2+(i-1)*block.lineHeight,part,block.font,primary,0.70)
         end
-        paint.popClip();return
+        paint.popClip();return root
     end
     local translate,roman=M.enabled("translation",true),M.enabled("romanization",false)
     local estimate=M.enabled("estimateWordTiming",true)
@@ -96,15 +97,15 @@ function M.render(_context,m,canvas)
         end
         local result
         if start and finish-start>3000 and media>=start and media<=finish then
-            result=dynamic.interlude(m,start,finish,media,w,h,p.font,primary,accent,c.instrumental)
+            result=dynamic.interlude(m,start,finish,media,w,h,p.font,primary,accent,
+                l10n.tr("lua_widget.desktop_lyrics.instrumental"))
         elseif index>0 then
             result=dynamic.scene(m,get(index),lines[index],media,w,h,p,primary,accent)
         end
-        if result then
-            if canvas then paint.add(result) else return result end
-        end
-        return
+        root.children[1]=result
+        return root
     end
+    local paint=scene.painter(root)
     local elapsed=m.lastDraw and now-m.lastDraw or 0
     local reset=m.snap or m.reducedMotion or not m.scrollIndex or m.scrollIndex>#lines
     local shift=m.shift or 0
@@ -161,10 +162,6 @@ function M.render(_context,m,canvas)
         edge=center+following.height/2;i=i+1;count=count+1
     end
     paint.popClip()
-end
-function M.view(context,m)
-    local painter=scene.new(layout.contentWidth(),layout.contentHeight(),strings().name)
-    M.render(context,m,painter)
-    return painter.finish()
+    return root
 end
 return M
