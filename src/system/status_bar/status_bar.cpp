@@ -1478,10 +1478,10 @@ struct StatusBar::Impl
         bool SyncAdjacentDockBackdrop(const StatusBarDockState& state)
         {
             RECT joined{};
-            if (state.adjacentBackdrop && !mergedDockHeight && appbar.Registered() &&
-                !appearanceDirty && !monitorLayout.showOnlyWhenSummoned &&
-                !independentSlide.IsAnimating() && IsWindowVisible(hwnd) &&
-                backdrop.JoinPopupBackdrop(reinterpret_cast<std::uintptr_t>(this), placedBounds,
+            RECT frame{};
+            if (state.adjacentBackdrop && appbar.Registered() && !appearanceDirty &&
+                IsWindowVisible(hwnd) && GetWindowRect(hwnd, &frame) &&
+                backdrop.JoinPopupBackdrop(reinterpret_cast<std::uintptr_t>(this), frame,
                     *state.adjacentBackdrop, state.adjacentBackdropOwner, state.adjacentDockBounds,
                     state.adjacentBackdropDevice))
                 joined = state.adjacentDockBounds;
@@ -3834,12 +3834,15 @@ std::vector<RECT> StatusBar::InputBounds() const
     }
     return bounds;
 }
-bool StatusBar::IsRegisteredAppBar(HMONITOR monitor) const
+HWND StatusBar::RegisteredAppBarWindow(HMONITOR monitor) const
 {
-    return std::any_of(impl_->windows.begin(), impl_->windows.end(), [monitor](const auto& entry) {
-        const auto& window = entry.second;
-        return window && window->monitor == monitor && window->appbar.Registered();
-    });
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (window && window->monitor == monitor && window->appbar.Registered())
+            return window->hwnd;
+    }
+    return nullptr;
 }
 RECT StatusBar::AvailableWorkArea(HMONITOR monitor, RECT area) const
 {

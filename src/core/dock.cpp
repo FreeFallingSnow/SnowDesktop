@@ -2289,22 +2289,13 @@ RECT DockContainer::RestingIslandBounds() const
 RECT DockContainer::AdjoiningStatusBarBounds(const RECT& dockBounds,
     const PersonalizationSettings& appearance) const
 {
-    if (!app_ || !app_->statusBar_ || !IsEdgeAttached() || IsMergedWithStatusBar()) return {};
+    if (!app_ || !app_->statusBar_ || !app_->dockAppBars_) return {};
     const HMONITOR monitor = GetMonitor();
-    const auto* host = app_->FindPersistentDockHost(this);
-    if (!host || !host->active || app_->IsPersistentDockHostEffectivelyFloating(*host) ||
-        host->occludedFloatingPresentation || !app_->dockAppBars_ ||
-        !app_->dockAppBars_->ApprovedArea(monitor) || !app_->statusBar_->IsRegisteredAppBar(monitor))
-        return {};
-    const auto observed = app_->observedMonitorWindows_.find(monitor);
-    if (observed == app_->observedMonitorWindows_.end() || observed->second.MaximizedOrFullscreen())
-        return {};
+    if (!app_->dockAppBars_->ApprovedArea(monitor)) return {};
     const auto layout = app_->generalSettings_.statusBar.MonitorLayout(app_->BarRoleForMonitor(monitor));
-    const bool vertical = layout.position == DockPosition::Left || layout.position == DockPosition::Right;
-    if (vertical == IsVertical() || layout.showOnlyWhenSummoned) return {};
-    const HWND window = app_->statusBar_->InteractionWindow(monitor);
+    const HWND window = app_->statusBar_->RegisteredAppBarWindow(monitor);
     RECT bounds{};
-    if (!window || !GetWindowRect(window, &bounds)) return {};
+    if (!window || !IsWindowVisible(window) || !GetWindowRect(window, &bounds)) return {};
     OffsetRect(&bounds, -app_->virtualLeft_, -app_->virtualTop_);
     return snowdesktop::StatusBarTouchesDock(bounds, layout.position, dockBounds) &&
         snowdesktop::StatusBarGlassMatchesDock(app_->statusBar_->AppearanceForMonitor(monitor), appearance)
@@ -4101,7 +4092,7 @@ void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
         fillSettings.widgetEdgeHighlightEnabled = false;
         if (!IsRectEmpty(&barBounds))
         {
-            const HWND bar = app_->statusBar_->InteractionWindow(GetMonitor());
+            const HWND bar = app_->statusBar_->RegisteredAppBarWindow(GetMonitor());
             const UINT dpi = bar ? GetDpiForWindow(bar) : 96;
             fillSettings.glassBlurRadius *= static_cast<float>(dpi ? dpi : 96) / 96.f;
         }
@@ -4166,7 +4157,7 @@ void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
         {
             const HMONITOR monitor = GetMonitor();
             const auto layout = app_->generalSettings_.statusBar.MonitorLayout(app_->BarRoleForMonitor(monitor));
-            const HWND barWindow = app_->statusBar_->InteractionWindow(monitor);
+            const HWND barWindow = app_->statusBar_->RegisteredAppBarWindow(monitor);
             const UINT barDpi = barWindow ? GetDpiForWindow(barWindow) : 96;
             scale = layout.scale * (barDpi ? static_cast<float>(barDpi) / 96.f : 1.f);
             UnionRect(&lightingBounds, &barBounds, &restingBounds);

@@ -3356,10 +3356,11 @@ bool DesktopBackdropCompositor::JoinPopupBackdrop(std::uintptr_t owner, const RE
     const auto shape = ResolveJoinedGlassShape(frame, otherFrame);
     if (IsRectEmpty(&shape.bounds)) return separate();
     namespace zorder = snowdesktop::popup_window_pair_z_order;
-    const bool topmost = zorder::IsTopmost(first.backdropWindow);
-    if (topmost != zorder::IsTopmost(second.backdropWindow)) return separate();
+    // Their content and input keep their own Z order. Place the shared sample
+    // below both backdrop windows even when their Z bands differ.
     const HWND lower = zorder::IsAbove(first.backdropWindow, second.backdropWindow)
         ? second.backdropWindow : first.backdropWindow;
+    const bool topmost = zorder::IsTopmost(lower);
     const auto placeBelowBars = [lower](HWND window) {
         return SetWindowPos(window, lower, 0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);

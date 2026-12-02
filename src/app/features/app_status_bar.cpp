@@ -1750,8 +1750,7 @@ void DesktopApp::SyncStatusBar()
                 if (!host || !host->active || host->monitor != monitor || !host->container ||
                     !host->hwnd || !IsWindow(host->hwnd)) continue;
                 state.promoted = host->promoted;
-                if (host->frameReady && IsWindowVisible(host->hwnd) && !host->hiddenForFullscreenLayer &&
-                    !host->mergedPresentationActive && host->backdrop.IsAvailable())
+                if (host->frameReady && IsWindowVisible(host->hwnd) && host->backdrop.IsAvailable())
                 {
                     auto dock = host->container->RestingIslandBounds();
                     const auto bar = host->container->AdjoiningStatusBarBounds(dock, CurrentDockAppearance(monitor));

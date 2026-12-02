@@ -184,7 +184,7 @@ public:
     void SetDockChanged(std::function<void(bool geometry)> changed);
     void SetMergedDockContentBounds(HMONITOR monitor, RECT screenBounds);
     void RefreshAdjacentDockEdge(HMONITOR monitor);
-    bool IsRegisteredAppBar(HMONITOR monitor) const;
+    HWND RegisteredAppBarWindow(HMONITOR monitor) const;
     // Host-private selection boundary for pointer presses, including tray icons
     // and merged blank background. Does not activate the no-activate bar.
     void SetPointerPressed(std::function<void()> pressed);
