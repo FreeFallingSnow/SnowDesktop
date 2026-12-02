@@ -1785,6 +1785,13 @@ void DesktopApp::SyncStatusBar()
                             if (GetMonitorInfoW(monitor, &info))
                                 IntersectRect(&panel, &panel, &info.rcMonitor);
                             state.adjacentDockBounds = panel;
+                            if (!IsRectEmpty(&panel) && host->frameReady && !host->mergedAnimation.IsAnimating() &&
+                                host->backdrop.IsAvailable())
+                            {
+                                state.adjacentBackdrop = &host->backdrop;
+                                state.adjacentBackdropOwner = reinterpret_cast<std::uintptr_t>(host->container);
+                                state.adjacentBackdropDevice = d2dDevice_.Get();
+                            }
                         }
                     }
                 }

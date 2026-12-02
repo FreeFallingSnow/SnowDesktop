@@ -161,6 +161,12 @@ public:
     // PanelBounds reflects blur at the glass boundary rather than the allocation.
     bool SetPopupWindowPadding(const RECT& padding, const RECT& displayBounds,
         PopupSampling sampling = PopupSampling::BlurKernel);
+    // Compose one real backdrop across the contact between two popup panels.
+    // Both frames describe the displayed glass in screen pixels.
+    bool JoinPopupBackdrop(std::uintptr_t owner, const RECT& frame,
+        DesktopBackdropCompositor& other, std::uintptr_t otherOwner, const RECT& otherFrame,
+        ID2D1Device* drawDevice);
+    void ClearJoinedPopupBackdrop() noexcept;
     // Translate scene coordinates into the popup content HWND at presentation.
     POINT PopupSceneOffset() const noexcept;
     bool SetPopupSceneOffset(POINT offset);

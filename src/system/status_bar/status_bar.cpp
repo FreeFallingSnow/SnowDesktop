@@ -1478,10 +1478,23 @@ struct StatusBar::Impl
                 adjacentClient, softenGlassEdge, lightingClient);
         }
 
+        void SyncAdjacentDockBackdrop(const StatusBarDockState& state)
+        {
+            if (state.adjacentBackdrop && !mergedDockHeight && !appearanceDirty &&
+                !independentSlide.IsAnimating() && IsWindowVisible(hwnd))
+            {
+                (void)backdrop.JoinPopupBackdrop(reinterpret_cast<std::uintptr_t>(this), placedBounds,
+                    *state.adjacentBackdrop, state.adjacentBackdropOwner, state.adjacentDockLightingBounds,
+                    state.adjacentBackdropDevice);
+            }
+            else backdrop.ClearJoinedPopupBackdrop();
+        }
+
         void RefreshAdjacentDockEdge()
         {
             if (closing || mergedDockHeight || !owner.dockStateProvider) return;
             const auto state = owner.dockStateProvider(monitor);
+            SyncAdjacentDockBackdrop(state);
             const RECT previous = adjacentDockBounds;
             const bool lightingChanged = !EqualRect(&state.adjacentDockLightingBounds, &adjacentDockLightingBounds);
             if (!lightingChanged && EqualRect(&previous, &state.adjacentDockBounds)) return;
@@ -1539,6 +1552,7 @@ struct StatusBar::Impl
         std::vector<StatusBarItem> PrepareItems(bool trayOnly, TrayScrollFrame* scrollFrame = nullptr)
         {
             const auto dockState = owner.dockStateProvider ? owner.dockStateProvider(monitor) : StatusBarDockState{};
+            SyncAdjacentDockBackdrop(dockState);
             contentLayout.dockContent = mergedDockHeight ?
                 (IsRectEmpty(&dockState.mergedDockBounds) ? dockContentScreenBounds : dockState.mergedDockBounds) : RECT{};
             if (!IsRectEmpty(&contentLayout.dockContent))

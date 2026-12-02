@@ -3,6 +3,7 @@
 #include "status_bar_widgets.h"
 #include "dock/merged_dock_presentation.h"
 #include <windows.h>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -16,6 +17,7 @@ struct IDCompositionAnimation;
 struct IDWriteFactory;
 struct ID2D1DeviceContext;
 struct ID2D1Device;
+class DesktopBackdropCompositor;
 namespace snowdesktop
 {
 struct PanelBackdropIcon;
@@ -58,6 +60,9 @@ struct StatusBarDockState
     bool interacting = false; // This monitor's bar-owned activation/menu/panel.
     RECT adjacentDockBounds{}; // Visible separate edge Dock panel, in screen pixels.
     RECT adjacentDockLightingBounds{}; // Compatible resting Dock, in screen pixels.
+    DesktopBackdropCompositor* adjacentBackdrop = nullptr;
+    std::uintptr_t adjacentBackdropOwner = 0;
+    ID2D1Device* adjacentBackdropDevice = nullptr;
     RECT mergedDockBounds{}; // Resting content bounds of the merged Dock, in screen pixels.
 };
 struct StatusBarKeyboardTarget
