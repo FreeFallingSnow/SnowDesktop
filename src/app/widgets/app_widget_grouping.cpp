@@ -90,33 +90,38 @@ void DesktopApp::CaptureWidgetPackageSource(DesktopWidget& widget) const
         WideToUtf8, Utf8ToWide, snowdesktop::SnowDesktopSteamCommunityItemUrl);
 }
 
+bool DesktopApp::ResolveLuaStackGridLimits(DesktopWidget& widget) const
+{
+    widget.minGridSpan = { 1, 1 };
+    widget.maxGridSpan = { 0, 0 };
+    int maxC = (std::numeric_limits<int>::max)(), maxR = maxC;
+    for (const auto& id : widget.childWidgetIds)
+    {
+        const size_t child = FindWidgetIndexById(id);
+        if (child >= widgets_.size()) return false;
+        const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(widgetEngine_.get(), id);
+        std::optional<LuaWidgetManifest> unloaded;
+        if (!manifest) manifest = &unloaded.emplace(WidgetEngine::GetWidgetManifest(widgets_[child].packageId));
+        if (!manifest->hasManifest) return false;
+        widget.minGridSpan.columns = std::max(widget.minGridSpan.columns, manifest->minColumns);
+        widget.minGridSpan.rows = std::max(widget.minGridSpan.rows, manifest->minRows);
+        if (manifest->maxColumns) maxC = std::min(maxC, manifest->maxColumns);
+        if (manifest->maxRows) maxR = std::min(maxR, manifest->maxRows);
+    }
+    if (maxC < widget.minGridSpan.columns || maxR < widget.minGridSpan.rows) return false;
+    widget.maxGridSpan = {maxC == (std::numeric_limits<int>::max)() ? 0 : maxC,
+        maxR == (std::numeric_limits<int>::max)() ? 0 : maxR};
+    return true;
+}
+
 void DesktopApp::ConfigureWidgetGridLimits(DesktopWidget& widget) const
 {
     widget.minGridSpan = { 1, 1 };
     widget.maxGridSpan = { 0, 0 };
-
     if (widget.type == DesktopWidgetType::LuaStack)
     {
-        int maxC = (std::numeric_limits<int>::max)(), maxR = maxC;
-        bool available = true;
-        for (const auto& id : widget.childWidgetIds)
-        {
-            const size_t child = FindWidgetIndexById(id);
-            if (child >= widgets_.size()) { available = false; continue; }
-            const auto& member = widgets_[child];
-            const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(widgetEngine_.get(), id);
-            std::optional<LuaWidgetManifest> unloaded;
-            if (!manifest) manifest = &unloaded.emplace(WidgetEngine::GetWidgetManifest(member.packageId));
-            if (!manifest->hasManifest) { available = false; continue; }
-            widget.minGridSpan.columns = std::max(widget.minGridSpan.columns, manifest->minColumns);
-            widget.minGridSpan.rows = std::max(widget.minGridSpan.rows, manifest->minRows);
-            if (manifest->maxColumns) maxC = std::min(maxC, manifest->maxColumns);
-            if (manifest->maxRows) maxR = std::min(maxR, manifest->maxRows);
-        }
-        if (!available || maxC < widget.minGridSpan.columns || maxR < widget.minGridSpan.rows)
+        if (!ResolveLuaStackGridLimits(widget))
             widget.minGridSpan = widget.maxGridSpan = widget.gridSpan;
-        else widget.maxGridSpan = {maxC == (std::numeric_limits<int>::max)() ? 0 : maxC,
-            maxR == (std::numeric_limits<int>::max)() ? 0 : maxR};
         return;
     }
 
@@ -139,6 +144,20 @@ void DesktopApp::ConfigureWidgetGridLimits(DesktopWidget& widget) const
             std::max(0, manifest.maxRows)
         };
     }
+}
+
+std::optional<GridSpan> DesktopApp::ResolveBarWidgetDesktopSpan(const DesktopWidget& widget, const GridPage* page) const
+{
+    if (widget.type != DesktopWidgetType::LuaStack ||
+        !snowdesktop::IsDockWidgetPosition(widget.barPlacement.position)) return widget.gridSpan;
+    DesktopWidget limits;
+    limits.type = DesktopWidgetType::LuaStack;
+    limits.childWidgetIds = widget.childWidgetIds;
+    if (!ResolveLuaStackGridLimits(limits)) return {};
+    const int columns = page ? page->columns : (std::numeric_limits<int>::max)();
+    const int rows = page ? page->rows : (std::numeric_limits<int>::max)();
+    if (columns < limits.minGridSpan.columns || rows < limits.minGridSpan.rows) return {};
+    return snowdesktop::widget_displacement::ClampSpan(limits, widget.gridSpan, columns, rows);
 }
 
 GridSpan DesktopApp::ClampWidgetGridSpan(const DesktopWidget& widget, GridSpan span,

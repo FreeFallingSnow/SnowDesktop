@@ -152,10 +152,6 @@ void DesktopApp::LayoutItems()
 void DesktopApp::SyncBarWidgetRuntime()
 {
     if (!widgetEngine_) return;
-    std::erase_if(dockStackSizes_, [this](const auto& size) {
-        const auto index = FindWidgetIndexById(size.first);
-        return index >= widgets_.size() || !snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
-    });
     for (const auto& widget : widgets_)
     {
         if (widget.type != DesktopWidgetType::LuaScript) continue;

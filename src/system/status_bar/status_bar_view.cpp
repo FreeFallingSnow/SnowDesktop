@@ -699,6 +699,17 @@ void AppendStatusBarWidgetItems(std::vector<StatusBarItem>& items,
     items = std::move(arranged);
 }
 
+bool StatusBarAppNameBordersOrderLane(std::span<const StatusBarItem> items,
+    std::size_t appName, bool buttons)
+{
+    const auto at = items.begin() + static_cast<std::ptrdiff_t>(appName);
+    const auto next = std::find_if(std::next(at), items.end(), IsStatusBarAppNameOrderAnchor);
+    const auto previous = std::find_if(std::make_reverse_iterator(at), items.rend(), IsStatusBarAppNameOrderAnchor);
+    const auto inLane = buttons ? IsStatusBarLeadingOrderItem : IsStatusBarMetricOrderItem;
+    if (previous == items.rend() && next == items.end()) return true;
+    return (previous != items.rend() && inLane(*previous)) || (next != items.end() && inLane(*next));
+}
+
 std::optional<BarWidgetDropTarget> ResolveStatusBarWidgetDropTarget(std::span<const StatusBarItem> items,
     POINT point, const StatusBarContentLayout& layout, bool allowStatus, bool allowDock, bool allowStatusMixed)
 {
@@ -780,6 +791,30 @@ std::optional<BarWidgetDropTarget> ResolveStatusBarWidgetDropTarget(std::span<co
         if (target && (nearest < distance || (nearest == distance && !(sharedEmptyBoundary && approachFromDock))))
             continue;
         setTarget(distance, {lane.position, lane.count, {lane.boundary, 0, lane.boundary, 0}});
+    }
+    if (target && (target->position == Position::StatusLeading || target->position == Position::StatusMixed))
+    {
+        const auto name = std::ranges::find_if(items, IsStatusBarLeadingAppName);
+        if (name != items.end() && !IsRectEmpty(&name->bounds) && StatusBarAppNameBordersOrderLane(
+                items, static_cast<std::size_t>(name - items.begin()), target->position == Position::StatusLeading))
+        {
+            const auto visibleAnchor = [](const auto& item) {
+                return IsStatusBarAppNameOrderAnchor(item) && !IsRectEmpty(&item.bounds);
+            };
+            const auto next = std::find_if(std::next(name), items.end(), visibleAnchor);
+            const auto previous = std::find_if(std::make_reverse_iterator(name), items.rend(), visibleAnchor);
+            const auto midpoint = [](const auto& item) {
+                const auto& bounds = IsRectEmpty(&item.contentBounds) ? item.bounds : item.contentBounds;
+                return bounds.left + (bounds.right - bounds.left) / 2;
+            };
+            if ((previous == items.rend() || point.x >= midpoint(*previous)) &&
+                (next == items.end() || point.x < midpoint(*next)))
+            {
+                const bool after = point.x >= midpoint(*name);
+                target->afterAppName = after;
+                target->marker.left = target->marker.right = after ? name->bounds.right : name->bounds.left;
+            }
+        }
     }
     return target;
 }

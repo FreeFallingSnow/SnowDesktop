@@ -482,7 +482,9 @@ void DesktopApp::DrawDynamicOverlays(
     const DesktopWidget* barFrameOwner = barSource < widgets_.size() ? &widgets_[barSource] : nullptr;
     if (barFrameOwner && barFrameOwner->barPlacement.shortcut)
         barFrameOwner = &ResolveLuaWidgetFrameOwner(*barFrameOwner);
-    const bool barDesktopDrop = barFrameOwner != nullptr;
+    const auto barDesktopSpan = barFrameOwner ? ResolveBarWidgetDesktopSpan(*barFrameOwner,
+        FindGridPage(gridPages_, barWidgetDesktopDropCell_->pageId)) : std::nullopt;
+    const bool barDesktopDrop = barDesktopSpan.has_value();
     const auto barStackTargetIndex = barWidgetDesktopStackTarget_.empty()
         ? widgets_.size() : FindWidgetIndexById(barWidgetDesktopStackTarget_);
     const bool barStackTarget = barStackTargetIndex < widgets_.size();
@@ -552,7 +554,7 @@ void DesktopApp::DrawDynamicOverlays(
         else if (!renderingFloatingDock_)
         {
             const GridCell& cell = barDesktopDrop ? *barWidgetDesktopDropCell_ : widgetPreviewCell_;
-            const GridSpan span = barFrameOwner ? barFrameOwner->gridSpan : widgetPreviewSpan_;
+            const GridSpan span = barDesktopDrop ? *barDesktopSpan : widgetPreviewSpan_;
             const RECT previewBounds = GetGridRect(gridPages_, cell, span);
 
             bool widgetConflict = false;

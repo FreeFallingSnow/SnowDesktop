@@ -36,7 +36,7 @@ void WidgetEngine::OnWidgetTimer(const std::wstring& widgetId, UINT_PTR timerId)
         if (widget.animationTimerId && widgetTimerKillCallback_)
             widgetTimerKillCallback_(widget.animationTimerId);
         widget.animationTimerId = 0;
-        if (widget.desktopOccluded && !widget.panelActive) return;
+        if (widget.desktopOccluded && !widget.HasVisibleAuxiliarySurface()) return;
         const bool dataRefreshFrame = widget.animationFrames.ConsumeDataRefresh();
         const auto now = snowdesktop::widget_runtime::
             AnimationFrameRequests::Clock::now();
@@ -224,7 +224,7 @@ std::string WidgetEngine::RuntimeRequestAnimationFrame(
     if (!widget.animationFrames.Request(name))
         return "quotaExceeded";
     // Retain author requests for the first live frame after uncovering.
-    if ((widget.desktopOccluded || widget.desktopOcclusionResumePending) && !widget.panelActive)
+    if ((widget.desktopOccluded || widget.desktopOcclusionResumePending) && !widget.HasVisibleAuxiliarySurface())
         return {};
     if (ScheduleAnimationFrame(widget))
         return {};
@@ -311,7 +311,7 @@ void WidgetEngine::RescheduleNamedTimer(LuaWidget& widget)
 
 bool WidgetEngine::ScheduleAnimationFrame(LuaWidget& widget)
 {
-    if ((widget.desktopOccluded || widget.desktopOcclusionResumePending) && !widget.panelActive)
+    if ((widget.desktopOccluded || widget.desktopOcclusionResumePending) && !widget.HasVisibleAuxiliarySurface())
         return false;
     if (widget.animationTimerId)
         return true;

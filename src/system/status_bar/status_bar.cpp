@@ -85,6 +85,13 @@ std::array<BarWidgetDropGuide, kWidgetDropPositions.size()> StatusBarWidgetDropG
     for (const auto& item : items)
     {
         if (IsRectEmpty(&item.bounds)) continue;
+        if (IsStatusBarLeadingAppName(item))
+        {
+            const auto index = static_cast<std::size_t>(&item - items.data());
+            if (allowed.icons && StatusBarAppNameBordersOrderLane(items, index, true)) add(0, item.bounds);
+            if (allowed.content && StatusBarAppNameBordersOrderLane(items, index, false)) add(1, item.bounds);
+            continue;
+        }
         const auto position = item.widget ? item.widget->position :
             IsStatusBarLeadingButton(item) ? Position::StatusLeading :
             IsStatusBarMetric(item.action) ? Position::StatusMixed : Position::Desktop;
@@ -394,7 +401,7 @@ struct StatusBar::Impl
             OrderKind kind;
             std::optional<StatusBarAppNameAnchors> previewAppName;
             std::vector<StatusBarMetricSlot> slots;
-            std::optional<std::vector<std::string>> previewOrder;
+            std::optional<StatusBarOrderPreview> previewOrder;
             LONG lastPreviewX = 0;
             bool dragging = false;
             std::optional<POINT> hintPoint{};
@@ -1329,7 +1336,7 @@ struct StatusBar::Impl
             std::span<const std::string> metricOrder;
             std::span<const std::string> buttonOrder;
             if (preview && preview->previewOrder)
-                (preview->kind == OrderKind::Metric ? metricOrder : buttonOrder) = *preview->previewOrder;
+                (preview->kind == OrderKind::Metric ? metricOrder : buttonOrder) = preview->previewOrder->order;
             auto next = BuildStatusBarItems(owner.settings, snapshot, metricOrder, &monitorLayout, buttonOrder);
             if (mergedDockHeight > 0)
                 for (auto& item : next)
@@ -1349,7 +1356,8 @@ struct StatusBar::Impl
                 AppendStatusBarWidgetItems(next, owner.widgetItems(monitor, mergedDockHeight > 0, dpi,
                     client.bottom - client.top), mergedDockHeight > 0, order, leading);
             }
-            const auto* appNameOrder = preview && preview->previewAppName ? &*preview->previewAppName : nullptr;
+            const auto* appNameOrder = preview && preview->previewAppName ? &*preview->previewAppName :
+                preview && preview->previewOrder && preview->previewOrder->appName ? &*preview->previewOrder->appName : nullptr;
             ApplyStatusBarAppNameOrder(next,
                 appNameOrder ? appNameOrder->before : owner.settings.foregroundAppNameBefore,
                 appNameOrder ? appNameOrder->after : owner.settings.foregroundAppNameAfter,
@@ -1539,8 +1547,11 @@ struct StatusBar::Impl
             previewItems = items;
             const auto gapIndex = InsertStatusBarWidgetDropPreview(previewItems, *widgetDropPreview, widgetDropSource);
             const auto gapKey = previewItems[gapIndex].key;
-            ApplyStatusBarAppNameOrder(previewItems, owner.settings.foregroundAppNameBefore,
-                owner.settings.foregroundAppNameAfter, mergedDockHeight > 0 && dockQuickSearch);
+            const auto appName = widgetDropPreview->afterAppName ?
+                StatusBarAppNameBeside(gapKey, *widgetDropPreview->afterAppName) :
+                StatusBarAppNameAnchors{owner.settings.foregroundAppNameBefore, owner.settings.foregroundAppNameAfter};
+            ApplyStatusBarAppNameOrder(previewItems, appName.before, appName.after,
+                mergedDockHeight > 0 && dockQuickSearch);
             const auto gap = std::find_if(previewItems.begin(), previewItems.end(), [&](const auto& item) {
                 return item.action == StatusBarAction::None && item.key == gapKey;
             });
@@ -2212,8 +2223,11 @@ struct StatusBar::Impl
                 for (const auto& item : arranged)
                 {
                     if (IsRectEmpty(&item.contentBounds)) continue;
+                    const bool appName = IsStatusBarLeadingAppName(item);
                     const bool eligible = press.kind == OrderKind::AppName
                         ? item.key == press.key || IsStatusBarAppNameOrderAnchor(item)
+                        : appName ? StatusBarAppNameBordersOrderLane(arranged,
+                            static_cast<std::size_t>(&item - arranged.data()), press.kind == OrderKind::Button)
                         : press.kind == OrderKind::Button ? IsStatusBarLeadingOrderItem(item) : IsStatusBarMetricOrderItem(item);
                     if (eligible)
                         press.slots.push_back({item.key,
@@ -3048,7 +3062,7 @@ struct StatusBar::Impl
     Error error;
     DrawBackground drawBackground;
     DrawBackground drawTooltipBackground;
-    std::function<void(std::vector<std::string>)> metricOrderChanged, leftOrderChanged;
+    OrderChanged metricOrderChanged, leftOrderChanged;
     std::function<void(std::string, std::string)> appNameOrderChanged;
     std::function<void(std::optional<POINT>, bool)> orderDragHint;
     std::function<void(const StatusBarSettings&)> trayChanged;
@@ -3265,14 +3279,20 @@ struct StatusBar::Impl
         }
         return true;
     }
-    void CommitOrder(std::vector<std::string> order, bool buttons)
+    void CommitOrder(StatusBarOrderPreview placement, bool buttons)
     {
         const auto changed = buttons ? leftOrderChanged : metricOrderChanged;
-        if (!changed || order == (buttons ? settings.leftOrder : settings.metricOrder)) return;
+        if (!changed) return;
         auto next = settings;
-        (buttons ? next.leftOrder : next.metricOrder) = order;
+        (buttons ? next.leftOrder : next.metricOrder) = placement.order;
+        if (placement.appName)
+        {
+            next.foregroundAppNameBefore = placement.appName->before;
+            next.foregroundAppNameAfter = placement.appName->after;
+        }
+        if (next == settings) return;
         UpdateItemPlacement(next);
-        changed(std::move(order));
+        changed(std::move(placement.order), std::move(placement.appName));
     }
     void CommitAppNameOrder(StatusBarAppNameAnchors placement)
     {
@@ -3358,9 +3378,9 @@ void StatusBar::SetSharedTray(std::shared_ptr<tray::Service> service) { impl_->s
 void StatusBar::SetTrayDragHandlers(std::function<void(const StatusBarSettings&)> changed,
     std::function<bool(std::string_view, POINT)> dropOutside)
 { impl_->trayChanged = std::move(changed); impl_->dropOutside = std::move(dropOutside); }
-void StatusBar::SetMetricOrderChanged(std::function<void(std::vector<std::string>)> changed)
+void StatusBar::SetMetricOrderChanged(OrderChanged changed)
 { impl_->metricOrderChanged = std::move(changed); }
-void StatusBar::SetLeftOrderChanged(std::function<void(std::vector<std::string>)> changed)
+void StatusBar::SetLeftOrderChanged(OrderChanged changed)
 { impl_->leftOrderChanged = std::move(changed); }
 void StatusBar::SetAppNameOrderChanged(std::function<void(std::string, std::string)> changed)
 { impl_->appNameOrderChanged = std::move(changed); }
@@ -3377,13 +3397,14 @@ void StatusBar::SetWidgetCallbacks(WidgetItemsProvider items, std::function<bool
     impl_->widgetPointer = std::move(pointer);
 }
 
-void StatusBar::RefreshWidgets(bool dockOnly)
+void StatusBar::RefreshWidgets(bool dockOnly, HMONITOR monitor)
 {
     if (impl_->removingWindows) return;
     for (const auto& [id, window] : impl_->windows)
     {
         (void)id;
-        if (!window || window->closing || (dockOnly && !window->mergedDockHeight)) continue;
+        if (!window || window->closing || (dockOnly && !window->mergedDockHeight) ||
+            (monitor && monitor != window->monitor)) continue;
         window->Paint(false, true);
     }
 }
@@ -3494,6 +3515,7 @@ void StatusBar::SetWidgetDropPreview(const BarWidgetDropTarget* target, std::wst
         const bool samePreview = preview ? previous && window->widgetDropSource == source &&
             preview->position == previous->position && preview->neighbor == previous->neighbor &&
             preview->mixedNeighbor == previous->mixedNeighbor && preview->leftNeighbor == previous->leftNeighbor &&
+            preview->afterAppName == previous->afterAppName &&
             preview->afterNeighbor == previous->afterNeighbor && preview->requestedExtent == previous->requestedExtent &&
             (!preview->neighbor.empty() || !preview->mixedNeighbor.empty() || !preview->leftNeighbor.empty() ||
                 preview->index == previous->index) :

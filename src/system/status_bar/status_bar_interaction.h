@@ -9,7 +9,14 @@ struct StatusBarMetricSlot
     std::string key;
     LONG midpoint;
 };
-inline std::optional<std::vector<std::string>> PreviewStatusBarMetricOrder(
+struct StatusBarOrderPreview
+{
+    std::vector<std::string> order;
+    std::optional<StatusBarAppNameAnchors> appName;
+    bool operator==(const StatusBarOrderPreview&) const = default;
+};
+
+inline std::optional<StatusBarOrderPreview> PreviewStatusBarMetricOrder(
     const std::vector<std::string>& savedOrder, const std::vector<StatusBarMetricSlot>& slots,
     const std::string& source, LONG x)
 {
@@ -19,8 +26,14 @@ inline std::optional<std::vector<std::string>> PreviewStatusBarMetricOrder(
     const auto before = std::find_if(slots.begin(), slots.end(), [&](const auto& slot) { return x < slot.midpoint; });
     if ((before != slots.end() && before->key == source) ||
         (before != slots.begin() && std::prev(before)->key == source)) return {};
-    const bool append = before == slots.end();
-    const auto& targetKey = append ? slots.back().key : before->key;
+    constexpr std::string_view appNameKey = "foregroundAppName";
+    const bool beforeAppName = before != slots.end() && before->key == appNameKey;
+    const bool afterAppName = before != slots.begin() && std::prev(before)->key == appNameKey;
+    const auto next = beforeAppName ? std::next(before) : before;
+    const bool append = next == slots.end();
+    auto target = append ? std::prev(slots.end()) : next;
+    if (append && target->key == appNameKey) --target;
+    const auto& targetKey = target->key;
     auto order = savedOrder;
     // A placed widget can appear before its saved order has been recovered.
     for (const auto& slot : slots)
@@ -28,17 +41,16 @@ inline std::optional<std::vector<std::string>> PreviewStatusBarMetricOrder(
             std::find(order.begin(), order.end(), slot.key) == order.end())
             order.push_back(slot.key);
     if (!std::erase(order, source)) return {};
-    const auto target = std::find(order.begin(), order.end(), targetKey);
-    if (target == order.end()) return {};
-    order.insert(append ? std::next(target) : target, source);
-    return order;
+    if (const auto entry = std::find(order.begin(), order.end(), targetKey); entry != order.end())
+        order.insert(append ? std::next(entry) : entry, source);
+    else if (targetKey == source && (beforeAppName || afterAppName))
+        order = savedOrder;
+    else return {};
+    StatusBarOrderPreview result{std::move(order), {}};
+    if (beforeAppName || afterAppName)
+        result.appName = StatusBarAppNameBeside(source, afterAppName);
+    return result;
 }
-
-struct StatusBarAppNameAnchors
-{
-    std::string before, after;
-    bool operator==(const StatusBarAppNameAnchors&) const = default;
-};
 inline std::optional<StatusBarAppNameAnchors> PreviewStatusBarAppNameOrder(
     const std::vector<StatusBarMetricSlot>& slots, std::string_view source, LONG x)
 {

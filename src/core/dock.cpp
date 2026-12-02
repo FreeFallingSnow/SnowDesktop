@@ -2591,7 +2591,7 @@ bool DockContainer::IsFocusedElementRect(const RECT& baseRect, POINT pointer,
 }
 
 std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(bool withInsertion,
-    const RECT* visualPanel) const
+    const RECT* visualPanel, WidgetLayoutFrame* frame) const
 {
     using namespace snowdesktop;
     std::array<DockWidgetRegion, 2> regions{};
@@ -2603,7 +2603,16 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
     const bool useRestingGeometry = !withInsertion && app_->GetDockWidgetInsertionPreview(GetMonitor()).has_value();
     const auto main = withInsertion ? GetBounds() : BoundsForRunningUnits(RunningSlotUnits(), false);
     const int thickness = vertical ? main.right - main.left : main.bottom - main.top;
-    auto widgets = GetWidgetItems(thickness, WidgetDpi(), vertical, withInsertion);
+    const auto dpi = WidgetDpi();
+    auto widgets = GetWidgetItems(thickness, dpi, vertical, withInsertion);
+    if (frame)
+    {
+        frame->thickness = std::max(1, thickness - 2 * WidgetPadding());
+        frame->dpi = dpi;
+        frame->vertical = vertical;
+        for (const auto& widget : widgets)
+            if (!widget.insertionPreview) frame->items[widget.id] = {widget.length, {}};
+    }
     if (widgets.empty()) return regions;
 
     const int padding = WidgetPadding();
@@ -4088,10 +4097,22 @@ void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     }
 }
 
+DockContainer::WidgetRefreshDamage DockContainer::MeasureWidgetRefreshDamage(
+    const DesktopWidget& widget, bool contentChanged) const
+{
+    const auto& frame = widgetLayoutFrame_;
+    const auto previous = frame.items.find(widget.id);
+    if (previous == frame.items.end()) return {{}, true};
+    const int length = app_->MeasureDockWidgetLength(widget, GetMonitor(), frame.thickness, frame.dpi, frame.vertical);
+    return {contentChanged ? previous->second.visibleBounds : RECT{}, length != previous->second.length};
+}
+
 void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context)
 {
     using namespace snowdesktop;
-    const auto regions = LayoutWidgetRegions();
+    auto& frame = widgetLayoutFrame_;
+    for (auto& entry : frame.items) entry.second.length = 0;
+    const auto regions = LayoutWidgetRegions(true, nullptr, &frame);
     const auto monitor = GetMonitor();
     const auto dpi = WidgetDpi();
     const bool vertical = IsVertical();
@@ -4112,10 +4133,16 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context)
                 RECT visible{};
                 if (!IntersectRect(&visible, &region.viewport, &item.bounds)) continue;
                 if (item.item.insertionPreview) insertionFrame = visible;
-                else app_->DrawDockWidgetItem(context, item.item, item.bounds, monitor, dpi, vertical);
+                else
+                {
+                    if (const auto found = frame.items.find(item.item.id); found != frame.items.end())
+                        found->second.visibleBounds = visible;
+                    app_->DrawDockWidgetItem(context, item.item, item.bounds, monitor, dpi, vertical);
+                }
             }
         }
     }
+    std::erase_if(frame.items, [](const auto& entry) { return !entry.second.length; });
     if (app_->barWidgetDropGuides_.dock && !IsMergedWithStatusBar())
     {
         const RECT panel = EdgeChromeBounds(BoundsForRunningUnits(RunningSlotUnits(), false));

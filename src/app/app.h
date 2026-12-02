@@ -808,7 +808,8 @@ private:
     std::vector<snowdesktop::StatusBarWidgetItem> GetStatusBarWidgetItems(
         HMONITOR monitor, bool merged, UINT dpi, int height) const;
     void RefreshBarWidgetPresentation();
-    void RefreshBarWidgetContent(bool dock, bool status);
+    void QueueBarWidgetRefresh(const std::wstring& id, bool dock);
+    void RefreshDockWidgetContent(const std::unordered_set<std::wstring>& changed);
     std::optional<snowdesktop::BarWidgetDropTarget> FindBarWidgetDropTarget(
         const std::wstring& id, POINT desktopPoint,
         const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr,
@@ -823,7 +824,8 @@ private:
         std::span<const std::wstring> removedEntries = {});
     std::optional<GridCell> FindBarWidgetDesktopDropCell(const std::wstring& id, POINT desktopPoint,
         bool detaching = false) const;
-    std::optional<GridCell> FindBarWidgetReturnCell(const DesktopWidget& widget, std::optional<POINT> desktopPoint);
+    std::optional<GridCell> FindBarWidgetReturnCell(const DesktopWidget& widget,
+        std::optional<POINT> desktopPoint, std::optional<GridSpan> span = {});
     void SetBarWidgetDesktopDropCell(std::optional<GridCell> cell);
     std::wstring FindBarWidgetDesktopStackTarget(const std::wstring& id, POINT point,
         const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr) const;
@@ -3199,6 +3201,8 @@ private:
     bool CanRenameWidget(const DesktopWidget& widget) const;
     /** @brief 根据组件类型或 Lua 清单初始化网格尺寸限制。 */
     void ConfigureWidgetGridLimits(DesktopWidget& widget) const;
+    bool ResolveLuaStackGridLimits(DesktopWidget& widget) const;
+    std::optional<GridSpan> ResolveBarWidgetDesktopSpan(const DesktopWidget& widget, const GridPage* page = nullptr) const;
     void CaptureWidgetPackageSource(DesktopWidget& widget) const;
     DesktopWidget BuildNativeStorageWidget(DesktopWidgetType type) const;
     /** @brief 将组件跨度限制在组件声明和当前页面允许的范围内。 */
@@ -4530,19 +4534,6 @@ private:
         DWORD pressTime = 0;
     };
     BarWidgetClick lastBarWidgetClick_;
-    struct DockStackMeasurement
-    {
-        int thickness = 0;
-        unsigned dpi = 0;
-        bool vertical = false;
-        int length = 0;
-    };
-    struct DockStackSize
-    {
-        std::vector<std::wstring> members;
-        std::unordered_map<HMONITOR, DockStackMeasurement> measurements;
-    };
-    mutable std::unordered_map<std::wstring, DockStackSize> dockStackSizes_;
     std::optional<snowdesktop::BarWidgetDropTarget> barWidgetDrop_;
     snowdesktop::BarWidgetDropCapabilities barWidgetDropGuides_;
     std::optional<GridCell> barWidgetDesktopDropCell_;
@@ -4550,7 +4541,9 @@ private:
     bool barWidgetDesktopPreview_ = false;
     bool barWidgetRevealHidden_ = false;
     snowdesktop::UiScheduleToken barWidgetRevealTracker_ = 0;
-    unsigned barWidgetRefreshPending_ = 0;
+    bool barWidgetRefreshScheduled_ = false;
+    std::unordered_set<std::wstring> dockWidgetRefreshPending_;
+    std::unordered_set<std::wstring> statusBarRefreshPending_;
     DragSession dragSession_;
     bool dragIconsOnly_ = false;
     DragDropController dragDropController_{dragSession_};

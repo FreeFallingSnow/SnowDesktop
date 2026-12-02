@@ -246,6 +246,7 @@ struct LuaWidget
     bool keepRuntimeActiveForHiddenPage = false;
     bool desktopOccluded = false;
     bool desktopOcclusionResumePending = false;
+    bool HasVisibleAuxiliarySurface() const noexcept { return panelActive || barVisible; }
     bool hostVisible = false;
     bool usesSystemSnapshot = false;
     bool usesMediaSnapshot = false;

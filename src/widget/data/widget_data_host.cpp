@@ -385,7 +385,7 @@ void WidgetEngine::DrainAudioAnalysisChanges()
                 dataBroker_->ConsumeUpdateDue(id, now))
                 due = true;
         }
-        if (!due || (widget.desktopOccluded && !widget.panelActive)) continue;
+        if (!due || (widget.desktopOccluded && !widget.HasVisibleAuxiliarySurface())) continue;
         snowdesktop::performance::DrawLink("desktop", widget.widgetId, false);
         // Audio is asynchronous data, so share an existing animation deadline
         // or request one host frame. Pointer invalidation remains synchronous.

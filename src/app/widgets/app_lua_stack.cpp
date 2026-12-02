@@ -148,7 +148,7 @@ bool DesktopApp::SelectLuaStackMember(std::wstring stackId, std::wstring memberI
             widgetEngine_->SetWidgetBarVisible(memberId, true);
         }
         RequestLayoutSave();
-        RefreshBarWidgetPresentation();
+        QueueBarWidgetRefresh(memberId, true);
         return true;
     }
     const bool removesLogicalSlots = !oldId.empty() &&

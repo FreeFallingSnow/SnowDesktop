@@ -12,6 +12,7 @@
 #include "settings/settings_controller.h"
 #include "settings/settings_snapshot.h"
 #include "widgets/lua_stack.h"
+#include "layout/grid_occupancy.h"
 
 bool DesktopApp::IsBarWidgetPlacementDrag() const
 {
@@ -186,26 +187,11 @@ int DesktopApp::MeasureDockWidgetLength(const DesktopWidget& widget, HMONITOR mo
     if (widget.type != DesktopWidgetType::LuaStack)
         return widgetEngine_->MeasureWidgetDock(widget.id, monitor, dpi, thickness, vertical);
 
-    auto& size = dockStackSizes_[widget.id];
-    if (size.members != widget.childWidgetIds)
-    {
-        size.members = widget.childWidgetIds;
-        size.measurements.clear();
-    }
-    auto& measured = size.measurements[monitor];
-    if (measured.length > 0 && measured.thickness == thickness && measured.dpi == dpi && measured.vertical == vertical)
-        return measured.length;
-
-    // Keep a single slot when changing the active member or its text.
+    // Members already cache their size by content revision and surface geometry.
+    // Include inactive members so switching alone does not change the slot.
     int length = 0;
-    bool allMeasured = true;
     for (const auto& member : widget.childWidgetIds)
-    {
-        const int requested = widgetEngine_->MeasureWidgetDock(member, monitor, dpi, thickness, vertical);
-        length = std::max(length, requested);
-        allMeasured &= requested > 0;
-    }
-    if (allMeasured) measured = {thickness, dpi, vertical, length};
+        length = std::max(length, widgetEngine_->MeasureWidgetDock(member, monitor, dpi, thickness, vertical));
     return length;
 }
 
@@ -286,19 +272,30 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
 
 void DesktopApp::RefreshBarWidgetPresentation()
 {
-    RefreshBarWidgetContent(true, true);
+    InvalidateDockContainers();
+    UpdateFloatingDockWindowBounds(false);
+    InvalidateDockRects(FALSE, false, true);
+    if (statusBar_) statusBar_->RefreshWidgets();
     if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
-void DesktopApp::RefreshBarWidgetContent(bool dock, bool status)
+void DesktopApp::QueueBarWidgetRefresh(const std::wstring& id, bool dock)
 {
-    if (dock)
-    {
-        InvalidateDockContainers();
-        UpdateFloatingDockWindowBounds(false);
-        InvalidateDockRects(FALSE, false, true);
-    }
-    if (statusBar_) statusBar_->RefreshWidgets(!status);
+    (dock ? dockWidgetRefreshPending_ : statusBarRefreshPending_).insert(id);
+    if (barWidgetRefreshScheduled_) return;
+    barWidgetRefreshScheduled_ = true;
+    uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
+        barWidgetRefreshScheduled_ = false;
+        const auto statusChanged = std::exchange(statusBarRefreshPending_, {});
+        const auto dockChanged = std::exchange(dockWidgetRefreshPending_, {});
+        if (exitRequested_) return;
+        if (!dockChanged.empty()) RefreshDockWidgetContent(dockChanged);
+        if (statusChanged.empty() || !statusBar_) return;
+        for (const auto monitor : BarWidgetMonitors(false))
+            if (std::ranges::any_of(GetBarWidgets(monitor, false), [&](const auto* widget) {
+                    return statusChanged.contains(widget->id);
+                })) statusBar_->RefreshWidgets(false, monitor);
+    });
 }
 
 std::optional<snowdesktop::DockWidgetInsertionPreview> DesktopApp::GetDockWidgetInsertionPreview(HMONITOR monitor) const
@@ -332,6 +329,7 @@ void DesktopApp::SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDrop
         if (previous.position == next.position && previous.index == next.index &&
             previous.neighbor == next.neighbor && previous.afterNeighbor == next.afterNeighbor &&
             previous.mixedNeighbor == next.mixedNeighbor && previous.leftNeighbor == next.leftNeighbor &&
+            previous.afterAppName == next.afterAppName &&
             previous.stackTarget == next.stackTarget &&
             previous.statusMonitor == next.statusMonitor && previous.dockMonitor == next.dockMonitor &&
             previous.draggedId == next.draggedId && previous.requestedExtent == next.requestedExtent &&
@@ -494,7 +492,18 @@ void DesktopApp::UpdateBarWidgetStatusOrder(std::wstring_view id, const snowdesk
         snowdesktop::kStatusBarLeadingWidgetPrefix, target ? std::string_view(target->leftNeighbor) : std::string_view{});
     const bool mixedChanged = updateOrder(status.metricOrder, Position::StatusMixed,
         snowdesktop::kStatusBarMetricWidgetPrefix, target ? std::string_view(target->mixedNeighbor) : std::string_view{});
-    if (!leftChanged && !mixedChanged) return;
+    bool appNameChanged = false;
+    if (target && target->afterAppName && !id.empty())
+    {
+        const auto prefix = target->position == Position::StatusLeading ?
+            snowdesktop::kStatusBarLeadingWidgetPrefix : snowdesktop::kStatusBarMetricWidgetPrefix;
+        auto placement = snowdesktop::StatusBarAppNameBeside(
+            std::string(prefix) + WideToUtf8(std::wstring(id)), *target->afterAppName);
+        appNameChanged = status.foregroundAppNameBefore != placement.before || status.foregroundAppNameAfter != placement.after;
+        status.foregroundAppNameBefore = std::move(placement.before);
+        status.foregroundAppNameAfter = std::move(placement.after);
+    }
+    if (!leftChanged && !mixedChanged && !appNameChanged) return;
     settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
     uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
         if (settingsController_) (void)settingsController_->FlushPending();
@@ -678,9 +687,13 @@ std::optional<GridCell> DesktopApp::FindBarWidgetDesktopDropCell(const std::wstr
     const auto index = FindWidgetIndexById(id);
     if (index >= widgets_.size()) return {};
     const auto& widget = widgets_[index];
+    const auto span = ResolveBarWidgetDesktopSpan(widget, page);
+    if (!span) return {};
     const GridCell cell = (detaching || widget.barPlacement.ReplacesDesktop())
-        ? ResolveGridSpanDragCell(gridPages_, point, {0.5, 0.5}, widget.gridSpan, page)
+        ? ResolveGridSpanDragCell(gridPages_, point, {0.5, 0.5}, *span, page)
         : ResolveLuaWidgetFrameOwner(widget).gridCell;
+    if ((detaching || widget.barPlacement.ReplacesDesktop()) &&
+        !snowdesktop::grid_occupancy::Fits(*page, cell, *span)) return {};
     return cell.pageId.empty() ? std::nullopt : std::optional{cell};
 }
 
@@ -732,7 +745,9 @@ void DesktopApp::SetBarWidgetDesktopDropCell(std::optional<GridCell> cell)
         if (!target) return;
         DesktopWidget frame;
         frame.gridCell = *target;
-        frame.bounds = GetGridRect(gridPages_, *target, frameOwner.gridSpan);
+        const auto span = ResolveBarWidgetDesktopSpan(frameOwner, FindGridPage(gridPages_, target->pageId));
+        if (!span) return;
+        frame.bounds = GetGridRect(gridPages_, *target, *span);
         if (IsRectEmpty(&frame.bounds)) return;
         RECT damage = UnionCopy(frame.bounds, GetExpandedWidgetFrameRect(frame));
         InflateRect(&damage, 4, 4);
@@ -743,7 +758,7 @@ void DesktopApp::SetBarWidgetDesktopDropCell(std::optional<GridCell> cell)
 }
 
 std::optional<GridCell> DesktopApp::FindBarWidgetReturnCell(
-    const DesktopWidget& widget, std::optional<POINT> desktopPoint)
+    const DesktopWidget& widget, std::optional<POINT> desktopPoint, std::optional<GridSpan> span)
 {
     std::unordered_set<std::wstring> occupied;
     for (const auto& other : widgets_)
@@ -757,7 +772,7 @@ std::optional<GridCell> DesktopApp::FindBarWidgetReturnCell(
 
     const auto* preferred = desktopPoint ? GridPageFromPoint(*desktopPoint) : GetFirstPageGridPage();
     GridCell cell;
-    if (!FindDockReturnCell(occupied, preferred ? preferred->id : L"", 0, widget.gridSpan, cell))
+    if (!FindDockReturnCell(occupied, preferred ? preferred->id : L"", 0, span.value_or(widget.gridSpan), cell))
         return {};
     return cell;
 }
@@ -770,10 +785,24 @@ bool DesktopApp::RemoveBarWidgetPlacement(const std::wstring& id, std::optional<
     auto& widget = widgets_[index];
     const bool restoreDesktop = widget.barPlacement.ReplacesDesktop();
     std::optional<GridCell> returnCell;
-    if (restoreDesktop && !desktopCell)
+    const auto previousSpan = widget.gridSpan;
+    if (restoreDesktop)
     {
-        returnCell = FindBarWidgetReturnCell(widget, desktopPoint);
-        if (!returnCell) return false;
+        const auto* page = desktopCell ? FindGridPage(gridPages_, desktopCell->pageId) :
+            desktopPoint ? GridPageFromPoint(*desktopPoint) : GetFirstPageGridPage();
+        auto span = ResolveBarWidgetDesktopSpan(widget, page);
+        if (!span && !desktopCell) span = ResolveBarWidgetDesktopSpan(widget);
+        if (!span) return false;
+        if (desktopCell)
+        {
+            if (!page || !snowdesktop::grid_occupancy::Fits(*page, *desktopCell, *span)) return false;
+        }
+        else
+        {
+            returnCell = FindBarWidgetReturnCell(widget, desktopPoint, span);
+            if (!returnCell) return false;
+        }
+        widget.gridSpan = *span;
     }
     const auto previous = widget.barPlacement;
     widget.barPlacement = {};
@@ -782,6 +811,7 @@ bool DesktopApp::RemoveBarWidgetPlacement(const std::wstring& id, std::optional<
         if (!PlaceWidgetWithDisplacement(index, *desktopCell, widget.gridSpan, false))
         {
             widgets_[index].barPlacement = previous;
+            widgets_[index].gridSpan = previousSpan;
             return false;
         }
     }
@@ -841,6 +871,7 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
         const auto [detach, move] = DockStackMoveLabels();
         AppendWidgetContextMenuQuickAction(menu, splitCurrent, detach, L"\uF582");
         AppendWidgetContextMenuQuickAction(menu, moveOut, move, L"\uF582");
+        if (!ResolveBarWidgetDesktopSpan(widgets_[index])) EnableMenuItem(menu, moveOut, MF_BYCOMMAND | MF_GRAYED);
         if (HMENU switchMenu = CreatePopupMenu())
         {
             std::vector<std::wstring> titles;

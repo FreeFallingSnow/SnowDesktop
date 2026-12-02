@@ -9,6 +9,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 
 struct ID2D1DeviceContext;
 
@@ -39,6 +40,18 @@ struct BarWidgetDropCapabilities
     explicit operator bool() const noexcept { return icons || dock || content; }
 };
 
+struct StatusBarAppNameAnchors
+{
+    std::string before, after;
+    bool operator==(const StatusBarAppNameAnchors&) const = default;
+};
+
+inline StatusBarAppNameAnchors StatusBarAppNameBeside(std::string_view key, bool itemAfterName)
+{
+    return itemAfterName ? StatusBarAppNameAnchors{std::string(key), {}}
+                         : StatusBarAppNameAnchors{{}, std::string(key)};
+}
+
 struct BarWidgetDropTarget
 {
     WidgetBarPosition position = WidgetBarPosition::StatusLeading;
@@ -54,5 +67,6 @@ struct BarWidgetDropTarget
     HMONITOR dockMonitor = nullptr;
     std::wstring draggedId;
     std::string leftNeighbor;
+    std::optional<bool> afterAppName;
 };
 }

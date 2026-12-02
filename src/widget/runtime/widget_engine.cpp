@@ -1468,6 +1468,8 @@ void WidgetEngine::SetWidgetBarVisible(const std::wstring& widgetId, bool visibl
     auto& widget = widgets_[index];
     if (widget.barVisible == visible) return;
     widget.barVisible = visible;
+    if (visible && widget.hostVisible)
+        (void)ScheduleAnimationFrame(widget);
     if (!visible)
     {
         widget.dockFrames.clear();
@@ -1514,7 +1516,7 @@ void WidgetEngine::SetWidgetDesktopOccluded(const std::wstring& widgetId, bool o
     PauseNativeMarqueeClock(widget.desktopMarquee);
     widget.viewTransitions.Clear();
     widget.viewTransitionFramePending = false;
-    if (widget.panelActive) return;
+    if (widget.HasVisibleAuxiliarySurface()) return;
     if (widget.animationTimerId && widgetTimerKillCallback_)
         widgetTimerKillCallback_(widget.animationTimerId);
     widget.animationTimerId = 0;

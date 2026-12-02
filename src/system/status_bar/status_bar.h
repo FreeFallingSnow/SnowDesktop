@@ -152,8 +152,9 @@ public:
     void SetSharedTray(std::shared_ptr<tray::Service> service);
     void SetTrayDragHandlers(std::function<void(const StatusBarSettings&)> changed,
         std::function<bool(std::string_view, POINT)> dropOutside);
-    void SetMetricOrderChanged(std::function<void(std::vector<std::string>)> changed);
-    void SetLeftOrderChanged(std::function<void(std::vector<std::string>)> changed);
+    using OrderChanged = std::function<void(std::vector<std::string>, std::optional<StatusBarAppNameAnchors>)>;
+    void SetMetricOrderChanged(OrderChanged changed);
+    void SetLeftOrderChanged(OrderChanged changed);
     void SetAppNameOrderChanged(std::function<void(std::string before, std::string after)> changed);
     void SetOrderDragHint(std::function<void(std::optional<POINT>, bool revealHidden)> hint);
     bool DropTrayIcon(std::string_view key, POINT screen);
@@ -161,7 +162,7 @@ public:
     bool IsTrayDragCapture(HWND capture) const;
     void SetTrayDragFeedback(TrayDragFeedback feedback);
     void SetWidgetCallbacks(WidgetItemsProvider items, std::function<bool()> revealActive, WidgetPointerHandler pointer);
-    void RefreshWidgets(bool dockOnly = false);
+    void RefreshWidgets(bool dockOnly = false, HMONITOR monitor = nullptr);
     bool IsMetricOrderRevealActive() const;
     std::optional<BarWidgetDropTarget> FindWidgetDropTarget(POINT screen,
         std::wstring_view sourceId, BarWidgetDropCapabilities allowed, const WidgetDropMeasure& measure = {}) const;

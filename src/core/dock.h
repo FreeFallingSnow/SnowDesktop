@@ -168,6 +168,12 @@ public:
     std::optional<snowdesktop::DockWidgetPlacementHit> WidgetDropTarget(
         POINT point, const std::wstring& incomingId = {}, bool requireDropZone = false) const;
     std::optional<snowdesktop::DockWidgetItemHit> WidgetAtPoint(POINT point) const;
+    struct WidgetRefreshDamage
+    {
+        RECT bounds{};
+        bool layoutChanged = false;
+    };
+    WidgetRefreshDamage MeasureWidgetRefreshDamage(const DesktopWidget& widget, bool contentChanged) const;
     bool IsWidgetIslandGap(POINT point) const;
     RECT GetMinimizedThumbnailAnchor(HWND window, POINT pointer, bool restoring) const;
     HMONITOR GetMonitor() const;
@@ -248,8 +254,20 @@ private:
     int WidgetGap() const;
     std::vector<snowdesktop::DockWidgetItem> GetWidgetItems(int thickness, unsigned dpi, bool vertical,
         bool withInsertion) const;
+    struct WidgetLayoutFrame
+    {
+        struct Item
+        {
+            int length = 0;
+            RECT visibleBounds{};
+        };
+        int thickness = 0;
+        unsigned dpi = 0;
+        bool vertical = false;
+        std::unordered_map<std::wstring, Item> items;
+    };
     std::array<snowdesktop::DockWidgetRegion, 2> LayoutWidgetRegions(bool withInsertion = true,
-        const RECT* visualPanel = nullptr) const;
+        const RECT* visualPanel = nullptr, WidgetLayoutFrame* frame = nullptr) const;
     RECT WidgetDropZone(const snowdesktop::DockWidgetRegion& region, RECT panel, bool trailing) const;
     void DrawWidgetRegions(ID2D1DeviceContext* context);
 
@@ -375,6 +393,7 @@ private:
     mutable size_t quickSearchEntryIndex_ = static_cast<size_t>(-1);
     mutable int scrollOffset_ = 0;
     std::array<int, 2> widgetScrollOffsets_{};
+    WidgetLayoutFrame widgetLayoutFrame_;
     std::wstring keyboardFocusKey_;
     // Cache the measured tooltip size separately from its visual anchor so
     // pointer-driven magnification can move the chip without rebuilding a

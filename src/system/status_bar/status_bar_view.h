@@ -192,6 +192,14 @@ inline bool IsStatusBarAppNameOrderAnchor(const StatusBarItem& item)
     return IsStatusBarLeadingOrderItem(item) || IsStatusBarMetricOrderItem(item);
 }
 
+inline bool IsStatusBarLeadingAppName(const StatusBarItem& item)
+{
+    return item.left && item.action == StatusBarAction::MenuForegroundAppName;
+}
+
+bool StatusBarAppNameBordersOrderLane(std::span<const StatusBarItem> items,
+    std::size_t appName, bool buttons);
+
 HRESULT ApplyStatusBarReadoutDigitSpacing(IDWriteTextLayout*, std::wstring_view, float digitAdvance);
 bool StatusBarMetricUsesTwoLines(const StatusBarItem&, UINT height, float scale);
 std::wstring StatusBarDisplayText(const StatusBarItem&, UINT height, float scale, bool mergedDock);

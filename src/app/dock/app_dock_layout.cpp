@@ -1,10 +1,13 @@
 #include "app/app.h"
+#include "persistent_dock_host.h"
 #include "dock/dock_settings_rules.h"
 #include "platform/runtime_module_policy.h"
 #include "common/utils.h"
 #include "dock/dock_appbar.h"
 #include "dock/dock_work_area_reservation.h"
 #include "system/status_bar/status_bar_appbar.h"
+#include "system/status_bar/status_bar_monitor_visibility.h"
+#include "widgets/lua_stack.h"
 #include <algorithm>
 #include <numeric>
 
@@ -106,6 +109,92 @@ bool DesktopApp::SynchronizeDockContainerAreas()
     return true;
 }
 
+static RECT DockRefreshBounds(const DockContainer& dock, LONG virtualLeft, LONG virtualTop, bool widgetAxis)
+{
+    RECT bounds = dock.GetAnimationVisualBounds();
+    MONITORINFO monitor{sizeof(monitor)};
+    if (!widgetAxis || IsRectEmpty(&bounds) || !GetMonitorInfoW(dock.GetMonitor(), &monitor)) return bounds;
+    // A change of length can move both ends. Clear the old and new extents within this Dock's band.
+    OffsetRect(&monitor.rcMonitor, -virtualLeft, -virtualTop);
+    if (dock.Position() == DockPosition::Top || dock.Position() == DockPosition::Bottom)
+    {
+        bounds.left = monitor.rcMonitor.left;
+        bounds.right = monitor.rcMonitor.right;
+    }
+    else
+    {
+        bounds.top = monitor.rcMonitor.top;
+        bounds.bottom = monitor.rcMonitor.bottom;
+    }
+    return bounds;
+}
+
+void DesktopApp::RefreshDockWidgetContent(const std::unordered_set<std::wstring>& changed)
+{
+    struct Update
+    {
+        const DesktopWidget* widget;
+        bool activeChanged;
+    };
+    std::vector<Update> updates;
+    for (const auto& id : changed)
+    {
+        const auto index = FindWidgetIndexById(id);
+        if (index >= widgets_.size()) continue;
+        const auto& member = widgets_[index];
+        const auto& widget = ResolveLuaWidgetFrameOwner(member);
+        if (!snowdesktop::IsDockWidgetPosition(widget.barPlacement.position)) continue;
+        const bool active = ResolveLuaWidgetContent(&widget) == &member;
+        const auto existing = std::ranges::find(updates, &widget, &Update::widget);
+        if (existing == updates.end()) updates.push_back({&widget, active});
+        else existing->activeChanged |= active;
+    }
+    if (updates.empty()) return;
+
+    const auto monitors = BarWidgetMonitors(true);
+    if (monitors.empty()) return;
+    const auto availableRoles = BarWidgetAvailableRoles(monitors);
+    for (const auto& container : containers_)
+    {
+        auto* dock = dynamic_cast<DockContainer*>(container.get());
+        if (!dock) continue;
+        const auto monitor = dock->GetMonitor();
+        if (std::ranges::find(monitors, monitor) == monitors.end()) continue;
+        const auto roles = snowdesktop::MonitorRoleMask(BarRoleForMonitor(monitor), gridPages_.size());
+        const bool merged = dock->IsMergedWithStatusBar();
+        bool refresh = false;
+        bool layoutChanged = false;
+        RECT dirty{};
+        for (const auto& update : updates)
+        {
+            if (!barWidgetRevealHidden_ && !snowdesktop::ResolveBarItemMonitorVisibility(
+                    update.widget->barPlacement.visibility, roles, availableRoles, monitor == monitors.front())) continue;
+            refresh = true;
+            if (merged) break;
+            const auto damage = dock->MeasureWidgetRefreshDamage(*update.widget, update.activeChanged);
+            layoutChanged |= damage.layoutChanged;
+            UnionRect(&dirty, &dirty, &damage.bounds);
+        }
+        if (!refresh) continue;
+        if (merged)
+        {
+            if (statusBar_) statusBar_->RefreshWidgets(true, monitor);
+            continue;
+        }
+        if (layoutChanged) dock->InvalidateSlots();
+        if (auto* host = FindPersistentDockHost(dock); host && host->active)
+        {
+            if (layoutChanged) UpdateFloatingDockWindowBounds(*host, false);
+            else if (!IsRectEmpty(&dirty)) InvalidateFloatingDockWindow(*host, false);
+        }
+        else if (hwnd_)
+        {
+            if (layoutChanged) dirty = DockRefreshBounds(*dock, virtualLeft_, virtualTop_, true);
+            if (!IsRectEmpty(&dirty)) InvalidateRect(hwnd_, &dirty, FALSE);
+        }
+    }
+}
+
 void DesktopApp::InvalidateDockRects(BOOL erase, bool immediate, bool widgetAxis)
 {
     if (floatingDockHostActive_)
@@ -117,24 +206,7 @@ void DesktopApp::InvalidateDockRects(BOOL erase, bool immediate, bool widgetAxis
         if (!dock ||
             IsDockHostedByPersistentHost(dock))
             continue;
-        RECT bounds = dock->GetAnimationVisualBounds();
-        MONITORINFO monitor{sizeof(monitor)};
-        if (widgetAxis && !IsRectEmpty(&bounds) && GetMonitorInfoW(dock->GetMonitor(), &monitor))
-        {
-            // The old slot can be longer than the new measurement. Damage the
-            // embedded bar's axis so both extents are cleared within its band.
-            OffsetRect(&monitor.rcMonitor, -virtualLeft_, -virtualTop_);
-            if (dock->Position() == DockPosition::Top || dock->Position() == DockPosition::Bottom)
-            {
-                bounds.left = monitor.rcMonitor.left;
-                bounds.right = monitor.rcMonitor.right;
-            }
-            else
-            {
-                bounds.top = monitor.rcMonitor.top;
-                bounds.bottom = monitor.rcMonitor.bottom;
-            }
-        }
+        const RECT bounds = DockRefreshBounds(*dock, virtualLeft_, virtualTop_, widgetAxis);
         InvalidateRect(hwnd_, &bounds, erase);
     }
 }
