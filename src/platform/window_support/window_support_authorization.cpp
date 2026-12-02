@@ -9,11 +9,14 @@
 #include <sddl.h>
 #include <aclapi.h>
 #include <shellapi.h>
+#include <shlwapi.h>
 #include <wrl/client.h>
+#include <xmllite.h>
 #include <array>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace snowdesktop::window_support
@@ -110,6 +113,60 @@ ComPtr<ITaskFolder> EnsureTaskFolder(Scheduler& scheduler)
     Check(folder->SetSecurityDescriptor(descriptor.value, 0));
     return folder;
 }
+bool TaskPrincipalSidMatches(ITaskDefinition* definition, std::wstring_view actionContext)
+{
+    const auto ownSid = CurrentUserSid();
+    if (ownSid.empty() || actionContext.empty()) return false;
+    Text xml;
+    Check(definition->get_XmlText(&xml.value));
+    if (!xml.value || !SysStringLen(xml.value)) return false;
+
+    ComPtr<IStream> stream;
+    stream.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(xml.value), SysStringByteLen(xml.value)));
+    ComPtr<IXmlReader> reader;
+    ComPtr<IXmlReaderInput> input;
+    if (!stream || FAILED(CreateXmlReader(IID_PPV_ARGS(&reader), nullptr)) ||
+        FAILED(reader->SetProperty(XmlReaderProperty_DtdProcessing, DtdProcessing_Prohibit)) ||
+        FAILED(CreateXmlReaderInputWithEncodingCodePage(stream.Get(), nullptr, 1200, FALSE, nullptr, &input)) ||
+        FAILED(reader->SetInput(input.Get()))) return false;
+
+    // Task Scheduler can normalize IPrincipal::UserId to an unqualified name.
+    // Its definition XML retains the SID for the principal selected by Actions.Context.
+    constexpr std::wstring_view taskNamespace = L"http://schemas.microsoft.com/windows/2004/02/mit/task";
+    constexpr std::array<std::wstring_view, 4> path{L"Task", L"Principals", L"Principal", L"UserId"};
+    UINT matched = 0;
+    XmlNodeType node{};
+    while (reader->Read(&node) == S_OK)
+    {
+        if (node != XmlNodeType_Element) continue;
+        UINT depth = 0;
+        if (FAILED(reader->GetDepth(&depth))) return false;
+        if (depth >= path.size() || depth > matched) continue;
+        matched = depth;
+        const wchar_t* name = nullptr;
+        const wchar_t* space = nullptr;
+        if (FAILED(reader->GetLocalName(&name, nullptr)) || FAILED(reader->GetNamespaceUri(&space, nullptr))) return false;
+        if (path[depth] != name || taskNamespace != space) continue;
+        if (depth == 2)
+        {
+            const wchar_t* id = nullptr;
+            if (reader->MoveToAttributeByName(L"id", nullptr) != S_OK) continue;
+            if (FAILED(reader->GetValue(&id, nullptr))) return false;
+            const bool contextMatches = actionContext == id;
+            if (reader->MoveToElement() != S_OK) return false;
+            if (!contextMatches) continue;
+        }
+        ++matched;
+        if (matched == path.size())
+        {
+            const wchar_t* sid = nullptr;
+            if (reader->IsEmptyElement() || reader->Read(&node) != S_OK || node != XmlNodeType_Text ||
+                FAILED(reader->GetValue(&sid, nullptr)) || ownSid != sid) return false;
+            return reader->Read(&node) == S_OK && node == XmlNodeType_EndElement;
+        }
+    }
+    return false;
+}
 bool TaskMatches(ITaskDefinition* definition, const std::filesystem::path& expectedImage = HelperImage(), bool parallel = true)
 {
     ComPtr<ITriggerCollection> triggers;
@@ -133,8 +190,7 @@ bool TaskMatches(ITaskDefinition* definition, const std::filesystem::path& expec
     Check(principal->get_RunLevel(&level));
     Check(principal->get_LogonType(&logon));
     Check(principal->get_UserId(&sid.value));
-    if (level != TASK_RUNLEVEL_HIGHEST || logon != TASK_LOGON_INTERACTIVE_TOKEN ||
-        !sid.value || !AuthorizationTaskUserMatches(sid.value)) return false;
+    if (level != TASK_RUNLEVEL_HIGHEST || logon != TASK_LOGON_INTERACTIVE_TOKEN || !sid.value) return false;
     ComPtr<IActionCollection> actions;
     ComPtr<IAction> action;
     ComPtr<IExecAction> execute;
@@ -147,8 +203,12 @@ bool TaskMatches(ITaskDefinition* definition, const std::filesystem::path& expec
     Text executable, arguments;
     Check(execute->get_Path(&executable.value));
     Check(execute->get_Arguments(&arguments.value));
-    return executable.value && _wcsicmp(executable.value, expectedImage.c_str()) == 0 &&
-        (!arguments.value || !*arguments.value);
+    if (!executable.value || _wcsicmp(executable.value, expectedImage.c_str()) != 0 ||
+        (arguments.value && *arguments.value)) return false;
+    if (AuthorizationTaskUserMatches(sid.value)) return true;
+    Text context;
+    Check(actions->get_Context(&context.value));
+    return context.value && TaskPrincipalSidMatches(definition, context.value);
 }
 bool LegacyGrantMatches(ITaskFolder* folder, HANDLE host)
 {
