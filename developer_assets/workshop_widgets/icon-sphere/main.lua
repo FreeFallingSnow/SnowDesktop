@@ -1,5 +1,8 @@
 local FRAME = "sphere.spin"
 local CAMERA_DISTANCE = 3.5
+local WHEEL_ANGLE = math.rad(13) -- travel supplied by one wheel detent
+local WHEEL_MAX_BUFFER = 3 * WHEEL_ANGLE
+local WHEEL_PASS_ANGLE = math.rad(11)
 local GOLDEN_ANGLE = math.pi * (3 - math.sqrt(5))
 local colors = { 0x277CC1, 0xBB6953, 0x437E73, 0x7965A2, 0x437B9E, 0x986232 }
 local glyphs = { 0xF07B, 0xF15C, 0xF001, 0xF03E, 0xF0AC, 0xF073 }
@@ -13,7 +16,9 @@ local function readCollection(model, preview)
     model.points, model.projected = {}, {}
     model.projectionDirty = true
     model.iconScale = count > 0 and math.min(0.52, 1.76 / math.sqrt(count)) or 0
+    local keepSelection = false
     for i = 1, count do
+        if items[i] and items[i].reference == model.selectedRef then keepSelection = true end
         local y = 1 - 2 * (i - 0.5) / count
         local ring = math.sqrt(1 - y * y)
         local angle = (i - 1) * GOLDEN_ANGLE
@@ -24,6 +29,7 @@ local function readCollection(model, preview)
         }
         model.projected[i] = {point=model.points[i]}
     end
+    if not keepSelection then model.selectedRef, model.clickedRef = nil, nil end
 end
 
 local function setup(context)
@@ -120,43 +126,41 @@ local function nearestIndex(model, x, y)
 end
 
 local function scroll(model, e)
-    if model.drag or #model.points == 0 then return end
+    local delta = e.delta or 0
+    local count = #model.points
+    if model.drag or count == 0 or delta == 0 then return end
+    local direction = delta < 0 and 1 or -1
     local wheel = model.wheel
-    if not wheel or (wheel.pending == 0 and not wheel.remaining and
-            (math.abs(e.x-wheel.x) + math.abs(e.y-wheel.y) > 4)) then
-        wheel = {index=nearestIndex(model, e.x, e.y), pending=0, remainder=0}
+    if not wheel or (wheel.travel == 0 and math.abs(e.x-wheel.x) + math.abs(e.y-wheel.y) > 4) then
+        wheel = {index=nearestIndex(model, e.x, e.y), travel=0}
         model.wheel = wheel
     end
-    wheel.x, wheel.y = e.x, e.y
-    local delta = wheel.remainder - (e.delta or 0)
-    local steps = math.modf(delta/120)
-    wheel.remainder = delta - steps*120
-    wheel.pending = wheel.pending + steps
-    if steps ~= 0 then
-        model.spin = nil
-        animation.requestFrame(FRAME)
+    if wheel.direction ~= direction then
+        wheel.index = (wheel.index - 1 + direction) % count + 1
+        wheel.travel = 0
     end
+    wheel.direction = direction
+    wheel.x, wheel.y = e.x, e.y
+    wheel.travel = math.min(WHEEL_MAX_BUFFER, wheel.travel + math.abs(delta)/120 * WHEEL_ANGLE)
+    model.spin = nil
+    animation.requestFrame(FRAME)
 end
 
 local function advanceWheel(model, wheel, dt)
-    if not wheel.remaining then
-        local direction = wheel.pending > 0 and 1 or -1
-        wheel.index = (wheel.index-1 + direction) % #model.points + 1
-        wheel.pending = wheel.pending - direction
-        wheel.remaining = math.max(55, 140/(1 + math.abs(wheel.pending)*0.2))
-    end
     local x, y, z = position(model.points[wheel.index], table.unpack(model.axes))
     local target = surfacePoint(model, wheel.x, wheel.y, false)
     local axis, angle = rotationBetween({x=x,y=y,z=z}, target)
-    if axis then
-        rotate(model, axis, angle*math.min(1, dt/wheel.remaining))
-        wheel.remaining = wheel.remaining - dt
+    -- Pass near each ordered member. Input supplies the rotation distance.
+    if angle <= WHEEL_PASS_ANGLE + 0.0001 then
+        if #model.points == 1 then wheel.travel = 0 end
+        wheel.index = (wheel.index - 1 + wheel.direction) % #model.points + 1
     else
-        wheel.remaining = 0
+        local step = math.min(wheel.travel * (1 - math.exp(-dt/65)), dt*0.0024, angle-WHEEL_PASS_ANGLE)
+        rotate(model, axis, step)
+        wheel.travel = wheel.travel - step
+        widget.invalidate()
     end
-    if wheel.remaining <= 0 then wheel.remaining = nil end
-    widget.invalidate()
-    if wheel.remaining or wheel.pending ~= 0 then animation.requestFrame(FRAME) end
+    if wheel.travel > 0.001 then animation.requestFrame(FRAME) else wheel.travel = 0 end
 end
 
 local function render(_, model)
@@ -164,7 +168,8 @@ local function render(_, model)
     local w, h = layout.width(), layout.height()
     local short = math.min(w, h)
     if short < 2 then return end
-    local fg = widget.theme().contentTheme == 1 and 0x182E43 or 0xF5FAFF
+    local theme = widget.theme()
+    local fg = theme.contentTheme == 1 and 0x182E43 or 0xF5FAFF
     local cx, cy = w / 2, h / 2
     local radius = short * 0.39
     project(model, cx, cy, radius)
@@ -179,6 +184,13 @@ local function render(_, model)
         local left, top = p.x - size / 2, p.y - size / 2
         if item and item.availability == "unavailable" then alpha = alpha * 0.45 end
         if item then
+            if item.reference == model.selectedRef then
+                local pad = math.max(2, size * 0.08)
+                local side = size + 2 * pad
+                local accent = theme.accentColor or 0x5099DB
+                draw.rect(left-pad, top-pad, side, side, accent, side*0.22, alpha*0.24)
+                draw.strokeRect(left-pad, top-pad, side, side, accent, side*0.22, 1.5, alpha*0.9)
+            end
             draw.icon(item.reference, left, top, size, alpha)
         else
             local index = (p.point.index - 1) % #colors + 1
@@ -202,10 +214,13 @@ local function stop(model)
 end
 
 local function event(_, model, e)
-    if e.kind == "frame" and e.id == FRAME and not model.drag then
+    if e.kind == "selection" and e.selected == false and model.selectedRef then
+        model.selectedRef, model.clickedRef = nil, nil
+        widget.invalidate()
+    elseif e.kind == "frame" and e.id == FRAME and not model.drag then
         local dt = math.min(50, e.deltaMs or 0)
         local wheel = model.wheel
-        if wheel and (wheel.remaining or wheel.pending ~= 0) then
+        if wheel and wheel.travel > 0 then
             advanceWheel(model, wheel, dt)
             return
         end
@@ -259,6 +274,10 @@ local function event(_, model, e)
             local item = hit and hit.point.item
             if e.id == "select" then
                 model.clickedRef = item and item.reference or nil
+                if model.selectedRef ~= model.clickedRef then
+                    model.selectedRef = model.clickedRef
+                    widget.invalidate()
+                end
                 if not hit then widget.openCollection() end
             elseif item and item.reference == model.clickedRef and item.availability == "available" then
                 task.start("shell.openItem", {ref=item.reference})
