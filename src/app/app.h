@@ -542,6 +542,7 @@ private:
     void ApplyWindowEdgeRevealSettings();
     void ResetWindowEdgeReveal();
     void ToggleWindowEdgeReveal();
+    void BeginWindowEdgeRevealPress(POINT point);
     void HandleWindowEdgeRevealClick(bool hiddenPress = false);
     void CancelWindowEdgeRevealClick();
     bool MatchesWindowEdgeRevealHotkey(UINT modifiers, UINT virtualKey) const;
@@ -663,6 +664,8 @@ private:
     void ResetCompactCollectionHandoffDwell();
     /** @brief 驻留结束后按当前拖拽传输路径刷新目标。 */
     void RefreshDwellDragTarget(POINT clientPoint);
+    void BeginDragSession(Container* source, std::vector<Item*> items, DragSourceList sourceList,
+        POINT mouseDown, POINT current);
     /** @brief 结束当前拖拽会话，清理拖拽状态。 */
     void EndDragSession(bool publishDragResult = true);
     /** @brief 解除弹窗拖拽目标引用，再释放其有界成员缓存。 */
@@ -1406,6 +1409,10 @@ private:
     PersonalizationSettings CurrentDockAppearance(HMONITOR monitor = nullptr) const;
     /** @brief 切换桌面图标可见性（双击空白处隐藏/恢复）。 */
     void ToggleDesktopIconsVisibility(bool automatic = false);
+    void SetDesktopIconsHidden(bool hidden);
+    bool IsDesktopPlacementDragActive() const;
+    void RevealDesktopIconsForDrag();
+    void RestoreDesktopIconsAfterDrag();
     void UpdateDesktopIdleHide();
     /** @brief 判断隐藏桌面时该点是否位于保留元素（组件/Dock）上。 */
     bool IsPointOnRetainedElement(POINT pt) const;
@@ -4023,6 +4030,8 @@ private:
     PersonalizationSettings collectionPopupAppearance_ =
         MakeCollectionPopupAppearancePreset(kAppearancePresetDark);
     bool desktopIconsHidden_ = false;
+    // Engaged while a drag temporarily shows hidden desktop items.
+    std::optional<bool> restoreDesktopIconsHiddenAfterDrag_;
     snowdesktop::desktop_idle_hide::State desktopIdleHide_;
     bool showHiddenHint_ = false;
     DWORD hiddenHintStartTick_ = 0;
@@ -4082,6 +4091,7 @@ private:
         dockWindowTransition_;
     std::unique_ptr<snowdesktop::WindowEdgeReveal> windowEdgeReveal_;
     std::optional<POINT> hiddenWindowEdgeRevealPress_;
+    bool wallpaperPressCanShowDesktop_ = false;
     snowdesktop::UiScheduleToken windowEdgeRevealClickToken_ = 0;
     std::unique_ptr<DockExternalMinimize> dockExternalMinimize_;
     bool dockWindowTransitionLayerUpdateActive_ = false;

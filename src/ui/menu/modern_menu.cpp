@@ -27,6 +27,7 @@
 #include <cwchar>
 #include <cwctype>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string_view>
 #include <unordered_map>
@@ -46,6 +47,13 @@ constexpr UINT kTextCaretBlinkMs = 530;
 constexpr UINT kCancelMessage = WM_APP + 0x311;
 std::atomic<HWND> gActiveRootMenu{ nullptr };
 std::atomic<std::uint64_t> gControlSession{0};
+
+struct OutsidePrimaryPress
+{
+    DWORD time;
+    POINT point;
+};
+thread_local std::optional<OutsidePrimaryPress> gOutsidePrimaryPress;
 
 bool IsWindowAbove(HWND upper, HWND lower)
 {
@@ -1125,7 +1133,8 @@ private:
             !snowdesktop::private_pointer::Active() && !self->done_ && !self->closing_ && !self->popups_.empty() &&
             gActiveRootMenu.load() == self->popups_.front()->hwnd)
         {
-            const POINT point = reinterpret_cast<const MSLLHOOKSTRUCT*>(data)->pt;
+            const auto& press = *reinterpret_cast<const MSLLHOOKSTRUCT*>(data);
+            const POINT point = press.pt;
             const RECT companion = self->outsideClickCompanionBounds_;
             const bool overCompanion = point.x >= companion.left && point.x < companion.right &&
                 point.y >= companion.top && point.y < companion.bottom;
@@ -1139,8 +1148,10 @@ private:
                 // The foreground may still belong to the same external app:
                 // a keyboard-opened menu need not receive WM_ACTIVATE then.
                 // Only post cancellation; keep the original click untouched.
-                PostMessageW(self->popups_.front()->hwnd,kCancelMessage,0,
-                    reinterpret_cast<LPARAM>(snowdesktop::private_pointer::ForegroundWindow()));
+                if (PostMessageW(self->popups_.front()->hwnd, kCancelMessage, 0,
+                        reinterpret_cast<LPARAM>(snowdesktop::private_pointer::ForegroundWindow())) &&
+                    message == WM_LBUTTONDOWN)
+                    gOutsidePrimaryPress = OutsidePrimaryPress{press.time, point};
             }
         }
         return CallNextHookEx(nullptr,code,message,data);
@@ -3526,6 +3537,13 @@ bool IsActive()
 {
     const HWND root = gActiveRootMenu.load();
     return root && IsWindow(root);
+}
+
+bool ConsumeOutsidePrimaryPress(DWORD messageTime, POINT screenPoint)
+{
+    const auto press = std::exchange(gOutsidePrimaryPress, std::nullopt);
+    return press && press->time == messageTime &&
+        press->point.x == screenPoint.x && press->point.y == screenPoint.y;
 }
 
 HWND ActiveRootWindow()

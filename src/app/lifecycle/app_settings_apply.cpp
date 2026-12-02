@@ -2612,9 +2612,18 @@ void DesktopApp::ApplyLanguageChange()
 
 void DesktopApp::ToggleDesktopIconsVisibility(bool automatic)
 {
-    if (!automatic) desktopIdleHide_.Reset(GetTickCount64());
+    if (!automatic)
+    {
+        if (IsDesktopPlacementDragActive()) return;
+        desktopIdleHide_.Reset(GetTickCount64());
+    }
     if (layoutScrollSave_.Pending()) SaveLayoutSlots();
-    desktopIconsHidden_ = !desktopIconsHidden_;
+    SetDesktopIconsHidden(!desktopIconsHidden_);
+}
+
+void DesktopApp::SetDesktopIconsHidden(bool hidden)
+{
+    desktopIconsHidden_ = hidden;
     // The control-window timer also maintains the Explorer taskbar hook and
     // the blurred desktop background. Keep it alive while icons are hidden.
     ClearHiddenHint();

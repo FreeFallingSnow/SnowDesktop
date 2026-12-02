@@ -123,8 +123,8 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"autoStartEnabled", "Reports the Windows logon-task state. Use the set-auto-start action to change it."},
     {"softwareDesktopEnabled", "Enables SnowDesktop's desktop presentation. Turning it off restores normal Windows desktop operation."},
     {"demoModeEnabled", "Uses synthetic presentation data for demos. This setting changes what the desktop can display."},
-    {"doubleClickHideDesktop", "Lets a double-click on free desktop space toggle desktop item visibility."},
-    {"desktopIdleHideEnabled", "Hides desktop items after the configured idle delay. Review the Windows-visibility pause preference before changing the threshold."},
+    {"doubleClickHideDesktop", "Lets a double-click on free desktop space toggle desktop item visibility. A placement drag temporarily shows hidden items and restores manual hiding when the drag ends."},
+    {"desktopIdleHideEnabled", "Hides desktop items after the configured idle delay. Placement drags show hidden items and restart the idle countdown after the drag. Review the Windows-visibility pause preference before changing the threshold."},
     {"desktopIdleHideDelaySeconds", "Sets the inactivity time in seconds before the enabled idle-hide rule takes effect."},
     {"desktopIdleHidePauseWithWindows", "Pauses desktop idle hiding while qualifying windows are present. Applies only when idle hiding is enabled."},
     {"screenTimeEnabled", "Collects local screen-time statistics. Turning it off stops collection and preserves history."},
@@ -175,7 +175,7 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"touchSimulationEnabled", "Enables system-wide mouse-to-touch simulation while the binding is held. Physical mouse movement and buttons are intercepted during conversion. Aim with the separate pointer, click or drag with the left button for touch, and scroll to pinch. The enabled setting is restored at startup."},
     {"touchSimulationModifiers", "Sets the Windows MOD_* mask of modifiers to hold with the main key or mouse button. A standalone modifier is recorded as the virtual key itself, so its own mask bit must be omitted. Change together with touchSimulationKey when replacing a binding."},
     {"touchSimulationKey", "Sets the Windows virtual-key code of the held trigger. Keyboard keys and the right, middle and two extended mouse buttons are supported. The default is Right Shift (161). Set the key and modifiers to zero and disable simulation to clear the binding."},
-    {"showDesktopOnWallpaperClick", "Lets a click on empty SnowDesktop wallpaper invoke Windows Show Desktop, including while desktop icons are hidden. The click can hide visible app windows or restore windows observed during Show Desktop. It does nothing when neither is available. Windows owns the shared Show Desktop state used by Win+D."},
+    {"showDesktopOnWallpaperClick", "Lets a click on empty SnowDesktop wallpaper invoke Windows Show Desktop, including while desktop icons are hidden. If a click dismisses a menu or popup, click the wallpaper again to toggle Show Desktop. The click can hide visible app windows or restore windows observed during Show Desktop. It does nothing when neither is available. Windows owns the shared Show Desktop state used by Win+D."},
     {"nativeWindowSlideAnimationEnabled", "Enables the edge slide for supported windows when Windows Show Desktop runs via Win+D or SnowDesktop's wallpaper click. The optional wallpaper click setting controls that entry. Windows controls the window state. The animation policy and window-minimize runtime module must allow the effect."},
 });
 

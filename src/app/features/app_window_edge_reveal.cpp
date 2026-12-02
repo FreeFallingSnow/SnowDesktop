@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/navigation/quick_navigation_state.h"
 #include "desktop/window_edge_reveal.h"
 #include "diagnostics/diagnostic_log.h"
 #include "dock/dock_minimize_protocol.h"
@@ -7,6 +8,7 @@
 #include "settings/animation_settings.h"
 #include "shell/power_user_menu.h"
 #include "ui/input/private_pointer.h"
+#include "ui/menu/modern_menu.h"
 
 #include <cstdlib>
 #include <utility>
@@ -39,10 +41,9 @@ void DesktopApp::ResetWindowEdgeReveal()
 
 void DesktopApp::ToggleWindowEdgeReveal()
 {
-    CancelWindowEdgeRevealClick();
     if (!generalSettings_.showDesktopOnWallpaperClick || !windowEdgeReveal_ || exitRequested_ || reloading_ ||
-        mouseDown_ || marqueeActive_ || dragSession_.HasContext() ||
-        dragDropController_.IsTransportActive() || !controlHwnd_ || !windowEdgeReveal_->CanToggleFromWallpaper())
+        mouseDown_ || marqueeActive_ || IsDesktopPlacementDragActive() ||
+        !controlHwnd_ || !windowEdgeReveal_->CanToggleFromWallpaper())
         return;
     // The Shell can wait for an app's window hook. Keep the receiving UI
     // thread free to acknowledge that hook while Explorer does the toggle.
@@ -53,15 +54,37 @@ void DesktopApp::ToggleWindowEdgeReveal()
         [](DWORD) {}, controlHwnd_, kBackgroundShellReadyMessage);
 }
 
+void DesktopApp::BeginWindowEdgeRevealPress(POINT point)
+{
+    hiddenWindowEdgeRevealPress_.reset();
+    wallpaperPressCanShowDesktop_ = false;
+    if (!generalSettings_.showDesktopOnWallpaperClick) return;
+
+    POINT screenPoint = point;
+    const bool dismissedMenuBeforeDispatch = ClientToScreen(hwnd_, &screenPoint) &&
+        snowdesktop::modern_menu::ConsumeOutsidePrimaryPress(
+            static_cast<DWORD>(GetMessageTime()), screenPoint);
+    const bool dismissibleLuaPanel = !luaWidgetPanelRequest_.widgetId.empty() &&
+        luaWidgetPanelAnimation_.IsInteractive() &&
+        (luaWidgetPanelRequest_.dismissOnOutside || luaWidgetPanelRequest_.modal);
+    if (dismissedMenuBeforeDispatch || HasActiveContextMenuSession() ||
+        IsCollectionPopupInteractive() || quickNavigation_->open || dismissibleLuaPanel)
+    {
+        CancelWindowEdgeRevealClick();
+        return;
+    }
+    wallpaperPressCanShowDesktop_ = true;
+}
+
 void DesktopApp::HandleWindowEdgeRevealClick(bool hiddenPress)
 {
+    CancelWindowEdgeRevealClick();
     if (!hiddenPress && !generalSettings_.doubleClickHideDesktop)
     {
         ToggleWindowEdgeReveal();
         return;
     }
     // Give the existing wallpaper double-click gesture first refusal.
-    CancelWindowEdgeRevealClick();
     windowEdgeRevealClickToken_ = uiAnimationScheduler_.ScheduleOnce(GetDoubleClickTime() + 1,
         [this](snowdesktop::UiScheduleToken) {
             windowEdgeRevealClickToken_ = 0;
@@ -72,6 +95,7 @@ void DesktopApp::HandleWindowEdgeRevealClick(bool hiddenPress)
 void DesktopApp::CancelWindowEdgeRevealClick()
 {
     hiddenWindowEdgeRevealPress_.reset();
+    wallpaperPressCanShowDesktop_ = false;
     if (windowEdgeRevealClickToken_)
         uiAnimationScheduler_.Cancel(std::exchange(windowEdgeRevealClickToken_, 0));
 }
@@ -85,7 +109,7 @@ bool DesktopApp::IsWindowEdgeRevealClick(POINT releasedAt, WPARAM buttons) const
 bool DesktopApp::IsWindowEdgeRevealClick(POINT pressedAt, POINT releasedAt, WPARAM buttons) const
 {
     if (!generalSettings_.showDesktopOnWallpaperClick || !customDesktopVisible_ || desktopPassthroughActive_ ||
-        IsCollectionPopupInteractive() || dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
+        IsCollectionPopupInteractive() || IsDesktopPlacementDragActive() ||
         (buttons & (MK_CONTROL | MK_SHIFT | MK_RBUTTON | MK_MBUTTON)) ||
         (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000))
         return false;

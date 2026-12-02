@@ -1204,6 +1204,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
             std::abs(start.y - screen.y) >= GetSystemMetrics(SM_CYDRAG)))
         {
             barWidgetPointer_.dragging = true;
+            RevealDesktopIconsForDrag();
             const auto owner = FindWidgetIndexById(barWidgetPointer_.id);
             if (owner < widgets_.size() && widgets_[owner].type == DesktopWidgetType::LuaStack &&
                 snowdesktop::IsDockWidgetPosition(widgets_[owner].barPlacement.position) &&
@@ -1277,6 +1278,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
                     RemoveBarWidgetPlacement(drag.id, cell);
             }
             if (revealed && !committed) RefreshBarWidgetPresentation();
+            RestoreDesktopIconsAfterDrag();
         }
         HideDragHintWindow();
         if (snowdesktop::private_pointer::Capture() == source) snowdesktop::private_pointer::ReleasePointerCapture();

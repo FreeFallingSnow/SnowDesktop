@@ -516,8 +516,7 @@ HRESULT DesktopApp::HandleOleDragEnter(
     POINT client = ScreenPointToClient(point);
     if (!dragSession_.IsActive() || !dragSession_.Items().empty())
     {
-        PrepareDockBackdropForDragTransition();
-        dragSession_.Begin(nullptr, {}, {}, client, client);
+        BeginDragSession(nullptr, {}, {}, client, client);
         if (hwnd_)
             SetTimer(hwnd_, kNativeDragHoverRecoveryTimerId, kNativeDragHoverRecoveryIntervalMs, nullptr);
     }
@@ -649,8 +648,7 @@ HRESULT DesktopApp::HandleOleDragOver(
     POINT client = ScreenPointToClient(point);
     if (!dragSession_.IsActive() || !dragSession_.Items().empty())
     {
-        PrepareDockBackdropForDragTransition();
-        dragSession_.Begin(nullptr, {}, {}, client, client);
+        BeginDragSession(nullptr, {}, {}, client, client);
         if (hwnd_)
             SetTimer(hwnd_, kNativeDragHoverRecoveryTimerId, kNativeDragHoverRecoveryIntervalMs, nullptr);
     }

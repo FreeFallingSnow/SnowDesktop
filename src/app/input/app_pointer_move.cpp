@@ -842,8 +842,7 @@ void DesktopApp::OnMouseMoveAt(
             }
             const size_t primaryVisualIndex = static_cast<size_t>(std::distance(
                 sourceItems.begin(), std::find(sourceItems.begin(), sourceItems.end(), mouseDownHit_)));
-            PrepareDockBackdropForDragTransition();
-            dragSession_.Begin(source, std::move(sourceItems), std::move(sourceList),
+            BeginDragSession(source, std::move(sourceItems), std::move(sourceList),
                 mouseDownPoint_, current);
             if (rightButtonItemDrag_)
                 suppressRightButtonUp_ = true;
@@ -987,6 +986,7 @@ void DesktopApp::OnMouseMoveAt(
         if (widgetAction_ == WidgetAction::PendingMove)
         {
             widgetAction_ = WidgetAction::Move;
+            RevealDesktopIconsForDrag();
             if (rightButtonItemDrag_) suppressRightButtonUp_ = true;
             if (pendingWidgetButtonAction_ == WidgetHit::CollectionOpenBtn)
                 pendingWidgetButtonAction_ = WidgetHit::None;

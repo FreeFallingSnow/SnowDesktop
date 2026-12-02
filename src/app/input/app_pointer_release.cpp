@@ -1177,6 +1177,8 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
     const bool rightDrop = rightButtonItemDrag_;
     if (!snowdesktop::drag_input_rules::IsItemDragRelease(
             rightDrop, rightButtonRelease)) return;
+    const bool wallpaperPressCanShowDesktop = !rightButtonRelease &&
+        std::exchange(wallpaperPressCanShowDesktop_, false);
     if (!rightButtonRelease && !barWidgetPointer_.id.empty() &&
         RouteDockBarWidgetPointer(barWidgetPointer_.window, WM_LBUTTONUP, wp, upPoint)) return;
     if (!rightButtonRelease && dockPressedTitleWindow_)
@@ -1720,6 +1722,8 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         mouseDownHit_ = nullptr;
         mouseDownWidgetIndex_ = static_cast<size_t>(-1);
         snowdesktop::private_pointer::ReleasePointerCapture();
+        if (completedWidgetAction == WidgetAction::Move)
+            RestoreDesktopIconsAfterDrag();
         InvalidateRect(hwnd_, nullptr, FALSE);
         return;
     }
@@ -1728,7 +1732,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
     {
         if (!collapsedSelection && HandleDockClickRelease(upPoint))
             return;
-        const bool reveal = !rightButtonRelease && !collapsedSelection && !openedCollectionOnPress &&
+        const bool reveal = wallpaperPressCanShowDesktop && !collapsedSelection && !openedCollectionOnPress &&
             !outsidePanelGeneration && !dragSession_.HasContext() && IsWindowEdgeRevealClick(upPoint, wp);
         const bool previewMarquee = folderPreview_ && marqueeActive_ && marqueeDockFolderPopup_;
         if (previewMarquee) UpdateMarqueeSelection(upPoint);

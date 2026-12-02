@@ -856,11 +856,20 @@ void DesktopApp::ClearPopupDragTarget()
     popupDragTarget_.Reset();
 }
 
+void DesktopApp::BeginDragSession(Container* source, std::vector<Item*> items, DragSourceList sourceList,
+    POINT mouseDown, POINT current)
+{
+    PrepareDockBackdropForDragTransition();
+    dragSession_.Begin(source, std::move(items), std::move(sourceList), mouseDown, current);
+    RevealDesktopIconsForDrag();
+}
+
 /**
  * @brief 结束当前拖拽会话，重置拖拽渲染缓存
  */
 void DesktopApp::EndDragSession(bool publishDragResult)
 {
+    const bool hadDrag = dragSession_.HasContext();
     ResetPointerInteractionDamage();
     externalFileDropPaths_.clear();
     externalOwnedContent_ = false;
@@ -899,6 +908,8 @@ void DesktopApp::EndDragSession(bool publishDragResult)
     cachedDropPreviewPoint_ = { -1, -1 };
     cachedDropPreviewTarget_ = nullptr;
     cachedDropPreviewSlot_ = nullptr;
+    if (hadDrag)
+        RestoreDesktopIconsAfterDrag();
     RestoreDesktopAfterDockDrag();
     if (!publishDragResult) return;
     // Publish the committed Dock geometry/pixels after all source wrappers
@@ -1068,6 +1079,8 @@ void DesktopApp::CancelPointerPressWithoutCaptureRelease()
     KillTimer(hwnd_, kNativeDragHoverRecoveryTimerId);
     if (dragSession_.IsActive())
         EndDragSession();
+    else if (!dragSession_.HasContext())
+        RestoreDesktopIconsAfterDrag();
     // End the session before destroying popup-owned Item/Slot wrappers that
     // may still be referenced by its source or target lists.
     ClearPopupMouseDownItem();

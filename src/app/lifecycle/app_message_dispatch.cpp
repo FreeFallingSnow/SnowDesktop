@@ -99,6 +99,8 @@ bool DesktopApp::HandleShellContextMenuMessage(
 LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (!snowdesktop::private_pointer::MessageAllowed(hwnd, msg, wp, lp)) return 0;
+    if (hwnd == hwnd_ && msg == WM_LBUTTONDOWN)
+        BeginWindowEdgeRevealPress({ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) });
     ObserveDesktopTouch(hwnd, msg, wp, lp);
     // The runtime maintenance timer delivers background widget changes. A
     // nested pointer or keyboard message still takes its own immediate scope.
@@ -216,6 +218,8 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             snowdesktop::dock_input_diagnostics::RecordLayer(L"desktop-down-close", hwnd_, floatingDockVisible_,
                 static_cast<UINT>(msg));
+            if (msg == WM_LBUTTONDOWN)
+                CancelWindowEdgeRevealClick();
             CloseAllFloatingDocks(FloatingDockCloseFocusPolicy::PreserveCurrent);
             floatingDockEdgeSwipeDetector_.SuppressUntilEdgeLeave();
         }
@@ -453,17 +457,28 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONDOWN:
     {
         const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-        hiddenWindowEdgeRevealPress_.reset();
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt))
         {
-            if (!mouseDown_ && IsWindowEdgeRevealClick(pt, pt, wp)) hiddenWindowEdgeRevealPress_ = pt;
-            // The hidden desktop bypasses OnLeftButtonDown, including its
-            // outside-click dismissal for Dock collection popups.
-            if ((dockFolderPopupOpen_ || popupAnchoredToDock_) &&
+            if (std::exchange(wallpaperPressCanShowDesktop_, false) &&
+                !mouseDown_ && IsWindowEdgeRevealClick(pt, pt, wp))
+                hiddenWindowEdgeRevealPress_ = pt;
+            // Hidden wallpaper bypasses the regular outside-click routing.
+            if (nativeMenuSession_)
+                DismissActiveContextMenuForPopupTransition();
+            if (IsCollectionPopupInteractive() &&
                 !dragSession_.IsActive() && !dragDropController_.IsTransportActive())
             {
                 pendingCollectionPopupOpen_.reset();
                 CloseCollectionPopup();
+            }
+            if (quickNavigation_->open)
+                CloseQuickNavigation();
+            if (!luaWidgetPanelRequest_.widgetId.empty() &&
+                luaWidgetPanelAnimation_.IsInteractive() && luaWidgetPanelRequest_.dismissOnOutside)
+            {
+                const RECT panel = GetLuaWidgetPanelRect();
+                if (!PtInRect(&panel, pt))
+                    CloseLuaWidgetPanel(luaWidgetPanelRequest_.widgetId, "outside");
             }
             if (!(wp & MK_CONTROL))
             {

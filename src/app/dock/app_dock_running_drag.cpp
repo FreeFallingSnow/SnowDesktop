@@ -147,10 +147,9 @@ bool DesktopApp::BeginDockRunningDrag(POINT point)
     const RECT bounds = mouseDownHit_->GetBounds();
     state->visual->SetBounds(bounds);
     dockRunningDrag_ = state;
-    PrepareDockBackdropForDragTransition();
     // This is a Dock application gesture, not a filesystem/OLE payload.
     // Its owned wrapper survives slot and monitor-host rebuilds.
-    dragSession_.Begin(nullptr, {state->visual.get()}, {}, mouseDownPoint_, point);
+    BeginDragSession(nullptr, {state->visual.get()}, {}, mouseDownPoint_, point);
     dragSession_.SetVisualItemBounds({bounds}, 0);
     dragGroupOriginX_ = bounds.left;
     dragGroupOriginY_ = bounds.top;

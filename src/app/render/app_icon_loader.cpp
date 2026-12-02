@@ -766,6 +766,7 @@ void DesktopApp::SetSoftwareDesktopEnabled(bool enabled, bool persist)
 {
     const bool wasEnabled = customDesktopVisible_;
     dockDragDesktopRevealed_ = false; // An explicit setting supersedes a temporary reveal.
+    restoreDesktopIconsHiddenAfterDrag_.reset();
     generalSettings_.softwareDesktopEnabled = enabled;
     if (persist)
         SaveGeneralSettings(GetGeneralSettingsPath().c_str(), generalSettings_);
