@@ -51,11 +51,18 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopDockSourceCloakHook
 extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopDockMinimizeHook(
     int code, WPARAM wParam, LPARAM lParam)
 {
-    if (code != HCBT_MINMAX ||
-        !snowdesktop::dock_minimize::IsMinimizeCommand(LOWORD(lParam)))
+    if (code != HCBT_MINMAX)
+        return CallNextHookEx(nullptr, code, wParam, lParam);
+
+    namespace minimize = snowdesktop::dock_minimize;
+    const UINT command = LOWORD(lParam);
+    const bool minimizing = minimize::IsMinimizeCommand(command);
+    const bool restoring = minimize::IsRestoreCommand(command);
+    if (!minimizing && !restoring)
         return CallNextHookEx(nullptr, code, wParam, lParam);
 
     const HWND window = reinterpret_cast<HWND>(wParam);
+    const auto* dockRestore = snowdesktop::dock_source_cloak::restoreCloakContext;
     DWORD process = 0;
     GetWindowThreadProcessId(window, &process);
     const HWND receiver = reinterpret_cast<HWND>(
@@ -63,10 +70,13 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopDockMinimizeHook(
     static thread_local bool notifying = false;
     if (!notifying && process == GetCurrentProcessId() &&
         snowdesktop::dock_minimize::HasLiveOwner(receiver) &&
-        IsWindowVisible(window) && !IsIconic(window))
+        IsWindowVisible(window) &&
+        ((minimizing && !IsIconic(window)) ||
+         (restoring && IsIconic(window) && GetPropW(receiver, minimize::kObserveNativeRestoreProperty) &&
+          (!dockRestore || dockRestore->source != window))))
     {
         notifying = true;
-        const UINT message = snowdesktop::dock_minimize::RequestMessage();
+        const UINT message = restoring ? minimize::RestoreRequestMessage() : minimize::RequestMessage();
         DWORD deadline = GetTickCount() + snowdesktop::dock_minimize::kRequestTimeoutMs;
         if (!deadline) --deadline; // Zero is reserved for an absent deadline property.
         DWORD_PTR result = 0;
@@ -76,7 +86,7 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopDockMinimizeHook(
                 // reentrant minimize from creating another host request.
                 static_cast<LPARAM>(deadline), SMTO_ABORTIFHUNG,
                 snowdesktop::dock_minimize::kRequestTimeoutMs, &result);
-        const HANDLE pending = sent && result ?
+        const HANDLE pending = minimizing && sent && result ?
             GetPropW(window, snowdesktop::dock_minimize::kPresentationPendingProperty) : nullptr;
         while (pending && GetPropW(window, snowdesktop::dock_minimize::kPresentationPendingProperty) == pending &&
             GetPropW(window, snowdesktop::dock_minimize::kTargetProperty) == receiver &&

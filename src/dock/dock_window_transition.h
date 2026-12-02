@@ -134,6 +134,7 @@ public:
         HWND keepBelowWindow = nullptr);
     bool StartExternalMinimize(HWND sourceWindow, RECT dockRect, DWORD deadline,
         HWND keepBelowWindow = nullptr);
+    bool StartExternalRestore(HWND sourceWindow, DWORD deadline);
     static constexpr int DesktopEdgeSlideEffect = 5;
     bool WithdrawPendingMinimize();
     struct AnimationPreferences { int effect, position; };
@@ -211,7 +212,7 @@ private:
         HWND sourceWindow, RECT dockRect,
         DockWindowTransitionDirection direction,
         RestoreCallback restoreCallback,
-        HWND keepBelowWindow);
+        HWND keepBelowWindow, DWORD nativeRestoreDeadline = 0);
     bool Reverse(
         DockWindowTransitionDirection direction,
         RestoreCallback restoreCallback);
@@ -244,7 +245,7 @@ private:
     void RequestRestoreForAnimation();
     bool PrepareRestoredWindow(double nowMilliseconds);
     bool BeginPresentationBarrier(RestorePresentationPhase phase);
-    bool AcquireSourceCloak();
+    bool AcquireSourceCloak(bool nativeRestorePending = false);
     bool BeginRestoreCloak();
     static void CALLBACK RunRestoreCloak(PTP_CALLBACK_INSTANCE instance, void* context);
     bool PrepareMinimizePresentation(double nowMilliseconds);

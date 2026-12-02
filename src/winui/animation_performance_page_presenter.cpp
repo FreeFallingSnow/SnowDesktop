@@ -130,6 +130,8 @@ struct AnimationPerformancePagePresenter::Impl
         HookGeneral(widgetHoverExpand, &GeneralSettings::widgetHoverExpandEffect);
         HookGeneral(widgetHoverVisibility, &GeneralSettings::widgetHoverVisibilityEffect);
         HookGeneral(speed, &GeneralSettings::animationSpeed);
+        AddSwitch(nativeWindowSlide, generalCard, "nativeWindowSlide",
+            &GeneralSettings::nativeWindowSlideAnimationEnabled, false);
 
         dockNotice = muxc::TextBlock{};
         dockNotice.TextWrapping(mux::TextWrapping::Wrap);
@@ -229,14 +231,14 @@ struct AnimationPerformancePagePresenter::Impl
              L10N_KEY("settings.animation.option.fps60"),
              L10N_KEY("settings.animation.option.fps120")});
         HookGeneral(frameLimit, &GeneralSettings::animationFrameLimit, true);
-        AddSwitch(energySaver, "energySaver", &GeneralSettings::animationEnergySaver, true);
-        AddSwitch(onBattery, "onBattery", &GeneralSettings::animationOnBattery, false);
+        AddSwitch(energySaver, performanceCard, "energySaver", &GeneralSettings::animationEnergySaver, true);
+        AddSwitch(onBattery, performanceCard, "onBattery", &GeneralSettings::animationOnBattery, false);
         for (const auto* choice : {&mode, &popup, &widgetHoverExpand, &widgetHoverVisibility,
             &speed, &hover, &launch, &window, &frameLimit})
             presenter_controls::StyleSettingsSubrow(choice->row.root,
                 choice == &mode || choice == &hover || choice == &frameLimit, 0);
         presenter_controls::StyleSettingsSubrow(scaleRow.root, false, 0);
-        for (const auto* control : {&energySaver, &onBattery})
+        for (const auto* control : {&nativeWindowSlide, &energySaver, &onBattery})
             presenter_controls::StyleSettingsSubrow(control->row.root, false, 0);
         RefreshLocalizedText();
     }
@@ -248,7 +250,7 @@ struct AnimationPerformancePagePresenter::Impl
     Card generalCard, dockCard, dockOverview, performanceCard;
     muxc::ContentControl dockHost;
     Choice mode, popup, widgetHoverExpand, widgetHoverVisibility, speed, hover, launch, window, frameLimit;
-    Switch energySaver, onBattery;
+    Switch nativeWindowSlide, energySaver, onBattery;
     SettingRow scaleRow;
     muxc::Slider hoverScale{nullptr};
     muxc::NumberBox hoverScaleNumber{nullptr};
@@ -319,7 +321,7 @@ struct AnimationPerformancePagePresenter::Impl
         revoke.push_back([control = choice.reset, token]() { control.Click(token); });
     }
 
-    void AddSwitch(Switch& control, std::string key,
+    void AddSwitch(Switch& control, Card& card, std::string key,
         bool GeneralSettings::* member, bool defaultValue)
     {
         control.key = "settings.animation." + key;
@@ -331,7 +333,7 @@ struct AnimationPerformancePagePresenter::Impl
         control.row.Initialize(EditorWithReset(control.toggle, control.reset));
         control.row.SetCompactEditor();
         control.row.SetControlAlignment(mux::HorizontalAlignment::Right);
-        performanceCard.content.Children().Append(control.row.root);
+        card.content.Children().Append(control.row.root);
         auto token = control.toggle.Toggled([this, &control](const auto&, const auto&) {
             if (!CanEdit() || !actions.updateGeneral) return;
             const bool value = control.toggle.IsOn();
@@ -374,6 +376,7 @@ struct AnimationPerformancePagePresenter::Impl
         widgetHoverExpand.row.SetEnabled(enabled);
         widgetHoverVisibility.row.SetEnabled(enabled);
         speed.row.SetEnabled(enabled);
+        nativeWindowSlide.row.SetEnabled(enabled && windowModuleAllowed);
         for (auto* choice : {&hover, &launch, &window})
             choice->row.SetEnabled(enabled && dockEnabled && (choice != &window || windowModuleAllowed));
         scaleRow.SetEnabled(enabled && dockEnabled && hover.combo.SelectedIndex() == 2);
@@ -408,7 +411,7 @@ struct AnimationPerformancePagePresenter::Impl
         muxa::AutomationProperties::SetName(hoverScaleNumber, L("settings.animation.hoverScale"));
         presenter_controls::ConfigureRestoreDefaultButton(scaleReset,
             L("settings.animation.hoverScale") + L": " + L("settings.animation.restore"));
-        for (auto* control : {&energySaver, &onBattery})
+        for (auto* control : {&nativeWindowSlide, &energySaver, &onBattery})
         {
             control->row.SetText(L(control->key), L(control->key + ".description"));
             muxa::AutomationProperties::SetName(control->toggle, L(control->key));
@@ -442,6 +445,7 @@ struct AnimationPerformancePagePresenter::Impl
             widgetHoverExpand.combo.SelectedIndex(animation::NormalizeWidgetHoverEffect(general.widgetHoverExpandEffect));
             widgetHoverVisibility.combo.SelectedIndex(animation::NormalizeWidgetHoverEffect(general.widgetHoverVisibilityEffect));
             speed.combo.SelectedIndex(animation::NormalizeSpeed(general.animationSpeed));
+            nativeWindowSlide.toggle.IsOn(general.nativeWindowSlideAnimationEnabled);
             const int frames = animation::NormalizeFrameLimit(general.animationFrameLimit);
             frameLimit.combo.SelectedIndex(frames == 30 ? 1 : frames == 60 ? 2 : frames == 120 ? 3 : 0);
             energySaver.toggle.IsOn(general.animationEnergySaver);
@@ -519,6 +523,7 @@ void AnimationPerformancePagePresenter::RegisterFocusTargets(const FocusRegistra
         &impl_->hover, &impl_->launch, &impl_->window, &impl_->frameLimit})
         registrar(choice->focusId, choice->combo);
     registrar("animation.hoverScale", impl_->hoverScale);
+    registrar("animation.nativeWindowSlide", impl_->nativeWindowSlide.toggle);
     registrar("animation.energySaver", impl_->energySaver.toggle);
     registrar("animation.onBattery", impl_->onBattery.toggle);
 }

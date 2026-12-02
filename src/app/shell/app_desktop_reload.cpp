@@ -411,6 +411,7 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         return HandleMessage(hwnd, msg, wp, lp);
     if (msg >= 0xC000 &&
         (msg == snowdesktop::dock_minimize::RequestMessage() ||
+         msg == snowdesktop::dock_minimize::RestoreRequestMessage() ||
          msg == snowdesktop::dock_minimize::CancelMessage() ||
          msg == snowdesktop::window_support::BeforeNativeMinimizeMessage()))
         return HandleMessage(hwnd, msg, wp, lp);
@@ -740,12 +741,6 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
                 !dragDropController_.IsTransportActive() && GetCapture() == nullptr &&
                 !IsDesktopPassthroughPointerDown())
                 SetSoftwareDesktopEnabled(!generalSettings_.softwareDesktopEnabled, true);
-            return 0;
-        }
-        if (static_cast<int>(wp) == kWindowEdgeRevealHotkeyId)
-        {
-            if (MatchesWindowEdgeRevealHotkey(LOWORD(lp), HIWORD(lp)))
-                ToggleWindowEdgeReveal();
             return 0;
         }
         if (static_cast<int>(wp) ==

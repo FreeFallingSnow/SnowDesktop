@@ -32,7 +32,6 @@ public:
         SoftwareDesktop,
         ForceRestart,
         GridPreview,
-        WindowEdgeReveal,
     };
 
     enum class Action : std::uint8_t

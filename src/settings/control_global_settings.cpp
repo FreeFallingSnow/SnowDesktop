@@ -338,7 +338,6 @@ void CheckCorrelatedValues(const SettingsValues& values, const Value& changes, c
     if (changes.Find("general"))
     {
         NormalizeGeneralAnimationSettings(normalized.general);
-        normalized.general.NormalizeWindowEdgeRevealHotkey();
         NormalizeStatusBarSettings(normalized.general.statusBar);
         shell_extensions::Normalize(normalized.general.shellExtensions);
         calendar::Normalize(normalized.general.calendarDisplay);

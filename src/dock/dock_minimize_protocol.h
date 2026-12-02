@@ -14,6 +14,8 @@ inline constexpr wchar_t kPresentationPendingProperty[] = L"SnowDesktop.Dock.Min
 inline constexpr wchar_t kPresentationDeadlineProperty[] = L"SnowDesktop.Dock.MinimizeDeadline.v1";
 inline constexpr wchar_t kRequestMessage[] = L"SnowDesktop.Dock.BeforeMinimize.v1";
 inline constexpr wchar_t kCancelMessage[] = L"SnowDesktop.Dock.CancelMinimize.v1";
+inline constexpr wchar_t kRestoreRequestMessage[] = L"SnowDesktop.Dock.BeforeNativeRestore.v1";
+inline constexpr wchar_t kObserveNativeRestoreProperty[] = L"SnowDesktop.Dock.ObserveNativeRestore.v1";
 inline constexpr DWORD kRequestTimeoutMs = 180;
 
 inline bool HasLiveOwner(HWND receiver) noexcept
@@ -50,6 +52,12 @@ constexpr bool IsMinimizeCommand(UINT command) noexcept
         command == SW_SHOWMINNOACTIVE || command == SW_FORCEMINIMIZE;
 }
 
+constexpr bool IsRestoreCommand(UINT command) noexcept
+{
+    return command == SW_RESTORE || command == SW_SHOWNORMAL ||
+        command == SW_SHOWMAXIMIZED || command == SW_SHOWNOACTIVATE;
+}
+
 inline UINT RequestMessage() noexcept
 {
     static const UINT message = RegisterWindowMessageW(kRequestMessage);
@@ -59,6 +67,12 @@ inline UINT RequestMessage() noexcept
 inline UINT CancelMessage() noexcept
 {
     static const UINT message = RegisterWindowMessageW(kCancelMessage);
+    return message;
+}
+
+inline UINT RestoreRequestMessage() noexcept
+{
+    static const UINT message = RegisterWindowMessageW(kRestoreRequestMessage);
     return message;
 }
 }

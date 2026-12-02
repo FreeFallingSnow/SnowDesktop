@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "dock/dock_window_transition.h"
+#include "desktop/window_edge_reveal.h"
 #include "platform/runtime_module_policy.h"
 #include "platform/runtime_module_status.h"
 #include "diagnostics/diagnostic_log.h"
@@ -21,7 +22,17 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
     const bool animate = moduleAllowed && generalSettings_.dockEnabled && dockWindowTransition_ &&
         snowdesktop::animation::RuntimeAnimationsEnabled() &&
         HasDockWindowAnimation();
-    if (!moduleAllowed || (!protectTaskbar && !animate))
+    const bool nativeSlide = moduleAllowed && windowEdgeReveal_ &&
+        snowdesktop::animation::RuntimeAnimationsEnabled();
+    const HWND receiver = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : hwnd_;
+    if (receiver)
+    {
+        if (nativeSlide)
+            SetPropW(receiver, snowdesktop::dock_minimize::kObserveNativeRestoreProperty, ULongToHandle(1));
+        else
+            RemovePropW(receiver, snowdesktop::dock_minimize::kObserveNativeRestoreProperty);
+    }
+    if (!moduleAllowed || (!protectTaskbar && !animate && !nativeSlide))
     {
         snowdesktop::window_support::protocol::Request clear;
         clear.command = snowdesktop::window_support::protocol::Command::ConfigureTargets;
@@ -33,8 +44,8 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
     }
     // The current target already owns its hook. Process-bitness checks, hook
     // synchronization and stale-lease recovery can wait for the next idle tick.
-    if (dockWindowTransition_ && dockWindowTransition_->IsActive()) return;
-    const HWND receiver = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : hwnd_;
+    if ((dockWindowTransition_ && dockWindowTransition_->IsActive()) ||
+        (windowEdgeReveal_ && windowEdgeReveal_->IsAnimating())) return;
     if (!receiver) return;
     if (!dockExternalMinimize_)
     {
@@ -63,7 +74,7 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
         windows.push_back(state.window);
         windows.insert(windows.end(), state.trackedWindows.begin(), state.trackedWindows.end());
     }
-    if (protectTaskbar)
+    if (protectTaskbar || nativeSlide)
     {
         // Protection also covers applications omitted from the Dock model,
         // including screens without a Dock and configurations without animations.
@@ -155,7 +166,9 @@ bool DesktopApp::HandleDockExternalMinimize(HWND window, DWORD deadline)
     floatingDockOutsidePress_.Cancel(window);
     dockSystemMinimizeStartedTick_.store(GetTickCount64());
     PrepareDockWindowMinimize(window, L"application-minimize", deadline);
-    if (OwnsWindowEdgeMinimize(window)) return false;
+    if (windowEdgeReveal_ && !reloading_ && !graphicsDeviceRecovery_.Pending() &&
+        !dragSession_.HasContext() && (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)))
+        return windowEdgeReveal_->Start(window, false, deadline, d2dDevice_.Get(), dcompDevice_.Get());
     if (expired(L"external-taskbar") ||
         !generalSettings_.dockEnabled || reloading_ || dragSession_.HasContext() ||
         graphicsDeviceRecovery_.Pending() || !dockExternalMinimize_ ||

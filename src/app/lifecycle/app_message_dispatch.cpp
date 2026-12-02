@@ -8,6 +8,8 @@
 #include "dock/dock_window_rules.h"
 #include "dock/dock_window_preview.h"
 #include "dock/dock_window_transition.h"
+#include "dock/dock_external_minimize.h"
+#include "desktop/window_edge_reveal.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
 #include "shell/native_start_menu.h"
@@ -154,10 +156,20 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     if (msg >= 0xC000 && msg == snowdesktop::dock_minimize::RequestMessage())
         return HandleDockExternalMinimize(reinterpret_cast<HWND>(wp), static_cast<DWORD>(lp)) ? 1 : 0;
+    if (msg >= 0xC000 && msg == snowdesktop::dock_minimize::RestoreRequestMessage())
+    {
+        const HWND window = reinterpret_cast<HWND>(wp);
+        return windowEdgeReveal_ && dockExternalMinimize_ && dockExternalMinimize_->OwnsTarget(window) &&
+            !reloading_ && !graphicsDeviceRecovery_.Pending() && !dragSession_.HasContext() &&
+            (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)) &&
+            windowEdgeReveal_->Start(window, true, static_cast<DWORD>(lp), d2dDevice_.Get(), dcompDevice_.Get());
+    }
     if (msg >= 0xC000 && msg == snowdesktop::dock_minimize::CancelMessage())
     {
         if (dockWindowTransition_)
             dockWindowTransition_->CancelExternalMinimize(reinterpret_cast<HWND>(wp), static_cast<DWORD>(lp));
+        if (windowEdgeReveal_)
+            windowEdgeReveal_->CancelMinimize(reinterpret_cast<HWND>(wp), static_cast<DWORD>(lp));
         return 0;
     }
     struct NativeMenuPresentationScope final

@@ -92,6 +92,11 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
         widgetEngine_->ApplyHostAnimationPreferences();
     if (windowChanged && dockWindowTransition_)
         dockWindowTransition_->CompleteImmediately();
+    if (windowChanged && windowEdgeReveal_)
+    {
+        ResetWindowEdgeReveal();
+        UpdateDockExternalMinimizeTargets();
+    }
     if (!motion::RuntimeAnimationsEnabled() || !HasDockLaunchAnimation())
     {
         dockLaunchBounces_.clear();
