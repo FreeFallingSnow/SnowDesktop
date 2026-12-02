@@ -251,14 +251,27 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
     // The visible popup owns this point even while it cannot scroll.
     if (IsPointOccludedByOpenPopup(pt)) return;
 
-    const HWND dockPointerOwner = handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_;
-    if (RouteDockBarWidgetPointer(dockPointerOwner, WM_MOUSEWHEEL, wp, pt)) return;
-
     if (overStackIndicator)
     {
         (void)ScrollLuaWidgetStack(luaStackIndicator_.stackId, GET_WHEEL_DELTA_WPARAM(wp));
         return;
     }
+
+    if (DockContainer* dock = GetDockContainerAtPoint(pt))
+    {
+        const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+        if (dock->ScrollByWheelDelta(pt, delta))
+        {
+            (void)refreshDragAfterScroll();
+            RECT dirty = dock->GetVisualPanelBounds(pt);
+            InflateRect(&dirty, 4, 4);
+            (void)PresentDesktopForegroundComposition(dirty);
+            return;
+        }
+    }
+    const HWND dockPointerOwner = handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_;
+    if (RouteDockBarWidgetPointer(dockPointerOwner, WM_MOUSEWHEEL, wp, pt)) return;
+
     const size_t luaWidget = HitTestStandaloneWidgetIndex(pt);
     if (luaWidget < widgets_.size() &&
         IsLuaDesktopSurface(widgets_[luaWidget]) &&
@@ -295,19 +308,6 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
             UpdateHostInputImePosition();
         (void)QueueDesktopWidgetComposition(luaContent->id);
         return;
-    }
-
-    if (DockContainer* dock = GetDockContainerAtPoint(pt))
-    {
-        const int delta = GET_WHEEL_DELTA_WPARAM(wp);
-        if (dock->ScrollByWheelDelta(pt, delta))
-        {
-            (void)refreshDragAfterScroll();
-            RECT dirty = dock->GetVisualPanelBounds(pt);
-            InflateRect(&dirty, 4, 4);
-            (void)PresentDesktopForegroundComposition(dirty);
-            return;
-        }
     }
 
     // Scroll widgets with overflow content

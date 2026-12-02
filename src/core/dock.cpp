@@ -2679,13 +2679,18 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
         if (length[side] <= 0 || thickness <= 0) continue;
         auto& region = regions[side];
         region.bounds = DockWidgetAxisRect(main, vertical, start[side], start[side] + length[side]);
-        region.viewport = region.bounds;
         const int axisPadding = std::min(endPadding, (length[side] - 1) / 2);
         const int crossPadding = std::min(padding, (thickness - 1) / 2);
-        InflateRect(&region.viewport, vertical ? -crossPadding : -axisPadding,
-            vertical ? -axisPadding : -crossPadding);
-        const int visibleLength = length[side] - 2 * axisPadding;
         const int contentLength = extent[side] - 2 * endPadding;
+        // Give a clipped sequence more room on the side facing the main Dock.
+        const int innerPadding = contentLength > length[side] - 2 * axisPadding
+            ? std::min(axisPadding, padding / 2) : axisPadding;
+        const int startPadding = side == 0 ? axisPadding : innerPadding;
+        const int finishPadding = side == 0 ? innerPadding : axisPadding;
+        region.viewport = DockWidgetAxisRect(region.bounds, vertical,
+            start[side] + startPadding, start[side] + length[side] - finishPadding);
+        InflateRect(&region.viewport, vertical ? -crossPadding : 0, vertical ? 0 : -crossPadding);
+        const int visibleLength = length[side] - startPadding - finishPadding;
         region.maxOffset = std::max(0, contentLength - visibleLength);
         region.offset = std::clamp(widgetScrollOffsets_[side], 0, region.maxOffset);
         int beforePreview = 0;
@@ -3224,7 +3229,9 @@ bool DockContainer::ScrollByWheelDelta(POINT pointer, int wheelDelta)
     {
         const auto& region = widgetRegions[side];
         if (!PtInRect(&region.bounds, pointer)) continue;
-        if (region.maxOffset <= 0) return false;
+        const bool canScroll = (wheelDelta > 0 && region.offset > 0) ||
+            (wheelDelta < 0 && region.offset < region.maxOffset);
+        if (!canScroll) return false;
         const int offset = std::clamp(region.offset - wheelDelta / 2, 0, region.maxOffset);
         widgetScrollOffsets_[side] = offset;
         if (offset != region.offset && app_)
