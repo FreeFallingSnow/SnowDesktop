@@ -28,8 +28,6 @@
 #include "platform/taskbar_monitor.h"
 #include "taskbar_hook/taskbar_native.h"
 #include <shellscalingapi.h>
-#include <cmath>
-#include <mutex>
 #include <utility>
 
 namespace
@@ -1752,47 +1750,18 @@ void DesktopApp::SyncStatusBar()
                 if (!host || !host->active || host->monitor != monitor || !host->container ||
                     !host->hwnd || !IsWindow(host->hwnd)) continue;
                 state.promoted = host->promoted;
-                if (host->container->MonitorLayout().edgeAttached && !host->container->IsMergedWithStatusBar())
+                if (host->frameReady && IsWindowVisible(host->hwnd) && !host->hiddenForFullscreenLayer &&
+                    !host->mergedPresentationActive && host->backdrop.IsAvailable())
                 {
-                    RECT resting = host->container->RestingIslandBounds();
-                    const RECT bar = host->container->AdjoiningStatusBarBounds(
-                        resting, CurrentDockAppearance(monitor));
+                    auto dock = host->container->RestingIslandBounds();
+                    const auto bar = host->container->AdjoiningStatusBarBounds(dock, CurrentDockAppearance(monitor));
                     if (!IsRectEmpty(&bar))
                     {
-                        OffsetRect(&resting, virtualLeft_, virtualTop_);
-                        state.adjacentDockLightingBounds = resting;
-                        const bool visible = IsWindowVisible(host->hwnd) && !host->hiddenForFullscreenLayer &&
-                            (host->mergedPresentationActive ? host->mergedPresentation.visible :
-                                ShouldShowPersistentDockHost(*host));
-                        bool covered = false;
-                        if (visible && !(GetWindowLongPtrW(host->hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST))
-                        {
-                            std::scoped_lock lock(windowPlacementMutex_);
-                            covered = std::any_of(observedWindowPlacements_.begin(), observedWindowPlacements_.end(),
-                                [monitor, &resting](const auto& item) {
-                                    const auto& placement = item.second;
-                                    return placement.monitor == monitor &&
-                                        (placement.maximized || placement.fullscreenSized) &&
-                                        snowdesktop::floating_dock_rules::MaximizedWindowCoversDock(placement.frame, resting);
-                                });
-                        }
-                        if (visible && !covered)
-                        {
-                            auto panel = host->container->GetVisualIslandBounds(lastMousePoint_);
-                            OffsetRect(&panel, virtualLeft_ + static_cast<LONG>(std::lround(host->mergedPresentation.offsetX)),
-                                virtualTop_ + static_cast<LONG>(std::lround(host->mergedPresentation.offsetY)));
-                            MONITORINFO info{sizeof(info)};
-                            if (GetMonitorInfoW(monitor, &info))
-                                IntersectRect(&panel, &panel, &info.rcMonitor);
-                            state.adjacentDockBounds = panel;
-                            if (!IsRectEmpty(&panel) && host->frameReady && !host->mergedAnimation.IsAnimating() &&
-                                host->backdrop.IsAvailable())
-                            {
-                                state.adjacentBackdrop = &host->backdrop;
-                                state.adjacentBackdropOwner = reinterpret_cast<std::uintptr_t>(host->container);
-                                state.adjacentBackdropDevice = d2dDevice_.Get();
-                            }
-                        }
+                        OffsetRect(&dock, virtualLeft_, virtualTop_);
+                        state.adjacentDockBounds = dock;
+                        state.adjacentBackdrop = &host->backdrop;
+                        state.adjacentBackdropOwner = reinterpret_cast<std::uintptr_t>(host->container);
+                        state.adjacentBackdropDevice = d2dDevice_.Get();
                     }
                 }
                 if (host->container->IsMergedWithStatusBar() && IsWindowVisible(host->hwnd))

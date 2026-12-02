@@ -748,10 +748,7 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
                 }
                 return running;
             };
-            const RECT adjoiningBar = statusBar_ && host.container && !host.presentationMerged
-                ? host.container->AdjoiningStatusBarBounds(host.container->RestingIslandBounds(),
-                    CurrentDockAppearance(host.monitor)) : RECT{};
-            if (host.mergedPresentation.compositorSlide && IsRectEmpty(&adjoiningBar))
+            if (host.mergedPresentation.compositorSlide)
             {
                 const auto remaining = host.mergedAnimation.RemainingTimeline();
                 host.mergedAnimationToken = uiAnimationScheduler_.ScheduleOnce(
@@ -866,13 +863,7 @@ void DesktopApp::ApplyMergedDockPresentationFrame(PersistentDockHost& host)
         if (host.mergedAnimationToken && host.mergedAnimation.IsAnimating() &&
             host.mergedPresentation.hiddenOffsetX == frame.hiddenOffsetX &&
             host.mergedPresentation.hiddenOffsetY == frame.hiddenOffsetY)
-        {
-            // The GPU still owns the Dock slide. Only its exposed junction changes here.
-            host.mergedPresentation.offsetX = frame.offsetX;
-            host.mergedPresentation.offsetY = frame.offsetY;
-            if (!host.presentationMerged && statusBar_) statusBar_->RefreshAdjacentDockEdge(host.monitor);
             return;
-        }
         if (host.mergedAnimationToken)
         {
             // Layout or monitor changes redirect the remaining travel at its

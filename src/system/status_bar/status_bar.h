@@ -58,8 +58,7 @@ struct StatusBarDockState
     HWND window = nullptr; // Visible merged content window, never owned by bar.
     RECT inputBounds{}; // Screen pixels, only for a visible merged Dock.
     bool interacting = false; // This monitor's bar-owned activation/menu/panel.
-    RECT adjacentDockBounds{}; // Visible separate edge Dock panel, in screen pixels.
-    RECT adjacentDockLightingBounds{}; // Compatible resting Dock, in screen pixels.
+    RECT adjacentDockBounds{}; // Compatible registered Dock, in screen pixels.
     DesktopBackdropCompositor* adjacentBackdrop = nullptr;
     std::uintptr_t adjacentBackdropOwner = 0;
     ID2D1Device* adjacentBackdropDevice = nullptr;
@@ -185,6 +184,7 @@ public:
     void SetDockChanged(std::function<void(bool geometry)> changed);
     void SetMergedDockContentBounds(HMONITOR monitor, RECT screenBounds);
     void RefreshAdjacentDockEdge(HMONITOR monitor);
+    bool IsRegisteredAppBar(HMONITOR monitor) const;
     // Host-private selection boundary for pointer presses, including tray icons
     // and merged blank background. Does not activate the no-activate bar.
     void SetPointerPressed(std::function<void()> pressed);

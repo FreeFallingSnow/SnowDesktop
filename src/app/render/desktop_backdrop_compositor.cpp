@@ -359,15 +359,14 @@ RECT ResolveBackdropSampleBounds(const RECT& allocation, const RECT& envelope,
     return requested;
 }
 
-struct BackdropContact
+struct JoinedGlassShape
 {
     RECT bounds{};
-    LONG seam = 0;
-    bool horizontal = true;
-    bool taperStart = false, taperEnd = false;
+    RECT bar{}, dock{};
+    bool horizontal = true, dockAfter = true;
 };
 
-BackdropContact ResolveBackdropContact(const RECT& first, const RECT& second, LONG radius)
+JoinedGlassShape ResolveJoinedGlassShape(const RECT& bar, const RECT& dock)
 {
     for (const bool horizontal : {true, false})
     {
@@ -375,19 +374,14 @@ BackdropContact ResolveBackdropContact(const RECT& first, const RECT& second, LO
         const auto tangentEnd = [horizontal](const RECT& rect) { return horizontal ? rect.right : rect.bottom; };
         const auto normalStart = [horizontal](const RECT& rect) { return horizontal ? rect.top : rect.left; };
         const auto normalEnd = [horizontal](const RECT& rect) { return horizontal ? rect.bottom : rect.right; };
-        const RECT& before = normalStart(first) <= normalStart(second) ? first : second;
-        const RECT& after = &before == &first ? second : first;
-        const LONG seam = normalEnd(before);
-        if (std::abs(seam - normalStart(after)) > 1) continue;
-        const LONG start = std::max(tangentStart(first), tangentStart(second));
-        const LONG end = std::min(tangentEnd(first), tangentEnd(second));
-        if (end <= start) continue;
-        const LONG nearEdge = std::max(normalStart(before), seam - radius * 2);
-        const LONG farEdge = std::min(normalEnd(after), seam + radius * 2);
-        if (nearEdge >= seam || farEdge <= seam) continue;
-        return {horizontal ? RECT{start, nearEdge, end, farEdge} : RECT{nearEdge, start, farEdge, end},
-            seam, horizontal, tangentStart(first) < start || tangentStart(second) < start,
-            tangentEnd(first) > end || tangentEnd(second) > end};
+        const bool dockAfter = normalEnd(bar) == normalStart(dock);
+        if (!dockAfter && normalEnd(dock) != normalStart(bar)) continue;
+        if (tangentStart(dock) < tangentStart(bar) || tangentEnd(dock) > tangentEnd(bar)) continue;
+        JoinedGlassShape shape{{}, bar, dock, horizontal, dockAfter};
+        UnionRect(&shape.bounds, &bar, &dock);
+        OffsetRect(&shape.bar, -shape.bounds.left, -shape.bounds.top);
+        OffsetRect(&shape.dock, -shape.bounds.left, -shape.bounds.top);
+        return shape;
     }
     return {};
 }
@@ -635,7 +629,10 @@ struct DesktopBackdropCompositor::Impl
         int blurRadius = 0;
         wuc::SpriteVisual visual{nullptr};
         wuc::SpriteVisual sample{nullptr};
-        wuc::CompositionMaskBrush contactMask{nullptr};
+        bool sharedGlass = false;
+        wuc::SpriteVisual sharedIconSample{nullptr};
+        int sharedIconBaseRadius = -1;
+        std::map<int, wuc::CompositionDrawingSurface> sharedIconMasks;
         std::array<wuc::SpriteVisual, 4> extensionSamples{nullptr, nullptr, nullptr, nullptr};
         wuc::InsetClip slideClip{nullptr};
         RECT slideInsets{};
@@ -700,28 +697,17 @@ struct DesktopBackdropCompositor::Impl
             sampleLocal = local;
         }
 
-        wuc::CompositionBrush SampleBrush() const
-        {
-            return contactMask ? contactMask.Source() : sample.Brush();
-        }
-
         void SetSampleBrush(const wuc::CompositionBrush& brush)
         {
-            if (SampleBrush() == brush) return;
-            if (contactMask) contactMask.Source(brush);
-            else sample.Brush(brush);
+            if (sample.Brush() != brush) sample.Brush(brush);
         }
 
-        void SetContactMask(const wuc::CompositionMaskBrush& mask)
+        void SetSharedGlass(bool shared)
         {
-            const auto brush = SampleBrush();
-            if (mask)
-            {
-                mask.Source(brush);
-                sample.Brush(mask);
-            }
-            else sample.Brush(brush);
-            contactMask = mask;
+            if (sharedGlass == shared) return;
+            sample.IsVisible(!shared);
+            if (!shared && sharedIconSample) sharedIconSample.IsVisible(false);
+            sharedGlass = shared;
         }
 
         void SetBaseSampleBounds(const RECT& samplingOutput, PopupSampling sampling)
@@ -897,7 +883,7 @@ struct DesktopBackdropCompositor::Impl
 
     auto ErasePanel(std::vector<PanelVisual>::iterator panel)
     {
-        if (panel->contactMask) ClearJoinedBackdrop();
+        if (panel->sharedGlass) ClearJoinedBackdrop();
         panelOwners.erase(panel->ownerKey);
         auto next = panels.erase(panel);
         // Keep vector order (and therefore native stacking order) unchanged.
@@ -949,12 +935,16 @@ struct DesktopBackdropCompositor::Impl
     {
         Impl* first = nullptr;
         Impl* second = nullptr;
-        Impl* renderer = nullptr;
         std::uintptr_t firstOwner = 0, secondOwner = 0;
         int blurRadius = 0;
-        RECT firstFrame{}, secondFrame{}, firstSample{}, secondSample{}, firstLocal{}, secondLocal{};
-        RECT viewport{};
-        wuc::SpriteVisual sprite{nullptr};
+        RECT firstFrame{}, secondFrame{};
+        HWND window = nullptr;
+        wucd::DesktopWindowTarget target{nullptr};
+
+        ~JoinedBackdrop()
+        {
+            if (window) DestroyWindow(window);
+        }
     };
     std::shared_ptr<JoinedBackdrop> joinedBackdrop;
 
@@ -967,9 +957,9 @@ struct DesktopBackdropCompositor::Impl
         {
             targetImpl->joinedBackdrop.reset();
             const auto panel = targetImpl->FindPanel({}, owner);
-            if (panel != targetImpl->panels.end() && panel->contactMask)
+            if (panel != targetImpl->panels.end() && panel->sharedGlass)
             {
-                try { panel->SetContactMask(nullptr); }
+                try { panel->SetSharedGlass(false); }
                 catch (const winrt::hresult_error& error)
                 {
                     targetImpl->SetError(L"backdrop.contact_detach", error.code());
@@ -977,19 +967,15 @@ struct DesktopBackdropCompositor::Impl
             }
             targetImpl->frameCommitPending = true;
         }
-        auto& renderer = *previous->renderer;
         try
         {
-            if (previous->sprite && renderer.root)
-                renderer.root.Children().Remove(previous->sprite);
+            if (previous->target) previous->target.Root(nullptr);
         }
         catch (const winrt::hresult_error& error)
         {
-            renderer.SetError(L"backdrop.contact_detach", error.code());
+            SetError(L"backdrop.contact_detach", error.code());
         }
-        renderer.panelRegionSnapshotValid = false;
-        (void)renderer.RequestCommit();
-        (void)renderer.SyncPanelWindowRegion();
+        (void)RequestCommit();
     }
 
     void CheckJoinedBackdropSample()
@@ -997,9 +983,7 @@ struct DesktopBackdropCompositor::Impl
         if (!joinedBackdrop) return;
         const bool first = joinedBackdrop->first == this;
         const auto panel = FindPanel({}, first ? joinedBackdrop->firstOwner : joinedBackdrop->secondOwner);
-        const auto& previous = first ? joinedBackdrop->firstLocal : joinedBackdrop->secondLocal;
-        if (panel == panels.end() || panel->blurRadius != joinedBackdrop->blurRadius ||
-            !EqualRect(&previous, &panel->sampleBounds))
+        if (panel == panels.end() || panel->blurRadius != joinedBackdrop->blurRadius)
             ClearJoinedBackdrop();
     }
 
@@ -1361,17 +1345,6 @@ struct DesktopBackdropCompositor::Impl
                     return false;
                 }
             }
-        }
-
-        if (joinedBackdrop && joinedBackdrop->renderer == this)
-        {
-            RECT contact = joinedBackdrop->viewport;
-            const LONG margin = PlacementMargin();
-            OffsetRect(&contact, margin + popupSceneOffset.x, margin + popupSceneOffset.y);
-            const HRGN contactRegion = CreateRectRgnIndirect(&contact);
-            const bool ok = contactRegion && CombineRgn(panelRegion, panelRegion, contactRegion, RGN_OR) != ERROR;
-            if (contactRegion) DeleteObject(contactRegion);
-            if (!ok) { DeleteObject(panelRegion); return false; }
         }
 
         if (!IsRectEmpty(&occlusionRect))
@@ -1768,71 +1741,160 @@ struct DesktopBackdropCompositor::Impl
         winrt::check_hresult(finished);
     }
 
-    wuc::CompositionMaskBrush CreateContactMask(ID2D1Device* device, const RECT& sampleScreen,
-        const BackdropContact& contact)
+    wuc::CompositionEffectBrush CreateJoinedGlassBrush(ID2D1Device* device,
+        const JoinedGlassShape& shape, int radius)
     {
+        namespace effects = snowdesktop::backdrop_srgb;
+        const auto tangentStart = [&](const RECT& rect) { return shape.horizontal ? rect.left : rect.top; };
+        const auto tangentEnd = [&](const RECT& rect) { return shape.horizontal ? rect.right : rect.bottom; };
+        const auto normalStart = [&](const RECT& rect) { return shape.horizontal ? rect.top : rect.left; };
+        const auto normalEnd = [&](const RECT& rect) { return shape.horizontal ? rect.bottom : rect.right; };
+        if (tangentStart(shape.bar) == tangentStart(shape.dock) &&
+            tangentEnd(shape.bar) == tangentEnd(shape.dock))
+            return CreateBlurBrush(radius);
+
         EnsureMaskGraphicsDevice(device);
-        const LONG width = sampleScreen.right - sampleScreen.left;
-        const LONG height = sampleScreen.bottom - sampleScreen.top;
-        const auto maskSurface = CreateRadiusMask({width, height});
-        const auto shape = contact.bounds;
-        const auto stride = static_cast<std::size_t>(width);
-        std::vector<std::uint32_t> pixels(stride * static_cast<std::size_t>(height), 0xffffffffu);
-        RECT blend{};
-        if (IntersectRect(&blend, &sampleScreen, &shape))
+        const SIZE size{shape.bounds.right - shape.bounds.left, shape.bounds.bottom - shape.bounds.top};
+        const LONG seam = shape.dockAfter ? normalEnd(shape.bar) : normalStart(shape.bar);
+        const LONG normalExtent = normalEnd(shape.dock) - normalStart(shape.dock);
+        const auto raw = wuc::CompositionEffectSourceParameter(L"backdrop");
+        const auto reflect = [&](bool flipY, LONG edge, LONG inside, LONG outside, bool increasing) {
+            // Keep the linear filter between pixel centers inside glass, so
+            // its second tap cannot read the outside of the original panel.
+            const float sourceSpan = std::max(.25f, static_cast<float>(inside - 1));
+            const float ratio = -static_cast<float>(std::max(inside, outside)) / sourceSpan;
+            const float boundary = static_cast<float>(edge);
+            const float firstCenter = boundary + (increasing ? -.5f : .5f);
+            const float offset = boundary - ratio * firstCenter;
+            const std::array<float, 6> transform{flipY ? 1.f : ratio, 0.f, 0.f,
+                flipY ? ratio : 1.f, flipY ? 0.f : offset, flipY ? offset : 0.f};
+            return winrt::make_self<effects::Effect>(CLSID_D2D12DAffineTransform,
+                std::vector<wf::IInspectable>{wf::PropertyValue::CreateUInt32(
+                        inside > 1 ? D2D1_2DAFFINETRANSFORM_INTERPOLATION_MODE_LINEAR :
+                            D2D1_2DAFFINETRANSFORM_INTERPOLATION_MODE_NEAREST_NEIGHBOR),
+                    wf::PropertyValue::CreateUInt32(D2D1_BORDER_MODE_HARD),
+                    wf::PropertyValue::CreateSingleArray(transform), wf::PropertyValue::CreateSingle(0.f)},
+                std::vector<wge::IGraphicsEffectSource>{raw});
+        };
+        wge::IGraphicsEffectSource extension = *reflect(shape.horizontal, seam,
+            normalEnd(shape.bar) - normalStart(shape.bar), normalExtent, shape.dockAfter);
+        winrt::com_ptr<ID2D1Factory> factory;
+        device->GetFactory(factory.put());
+        Microsoft::WRL::ComPtr<ID2D1Geometry> outsideGeometry;
+        std::vector<std::pair<winrt::hstring, wuc::CompositionSurfaceBrush>> masks;
+        const auto addMask = [&](winrt::hstring name, ID2D1Geometry* geometry) {
+            const auto surface = CreateRadiusMask(size);
+            PaintRadiusMask(surface, geometry);
+            masks.emplace_back(name, MakeRadiusMaskBrush(surface));
+            return wuc::CompositionEffectSourceParameter(name);
+        };
+
+        for (const bool before : {true, false})
         {
-            const auto smoothStep = [](float value) {
-                const float clamped = std::clamp(value, 0.f, 1.f);
-                return clamped * clamped * (3.f - 2.f * clamped);
+            const LONG inner = before ? tangentStart(shape.dock) : tangentEnd(shape.dock);
+            const LONG outer = before ? tangentStart(shape.bar) : tangentEnd(shape.bar);
+            const LONG tangentExtent = std::abs(inner - outer);
+            if (!tangentExtent) continue;
+            const auto point = [&](LONG tangent, LONG normal) {
+                const float u = static_cast<float>(inner + (before ? -tangent : tangent));
+                const float v = static_cast<float>(seam + (shape.dockAfter ? normal : -normal));
+                return shape.horizontal ? D2D1::Point2F(u, v) : D2D1::Point2F(v, u);
             };
-            const LONG normalMin = contact.horizontal ? shape.top : shape.left;
-            const LONG normalMax = contact.horizontal ? shape.bottom : shape.right;
-            const LONG tangentMin = contact.horizontal ? shape.left : shape.top;
-            const LONG tangentMax = contact.horizontal ? shape.right : shape.bottom;
-            const float seam = static_cast<float>(contact.seam);
-            const float taper = static_cast<float>(std::clamp<LONG>((tangentMax - tangentMin) / 3, 1, 8));
-            for (LONG y = blend.top; y < blend.bottom; ++y)
-                for (LONG x = blend.left; x < blend.right; ++x)
-                {
-                    const float normal = static_cast<float>(contact.horizontal ? y : x) + .5f;
-                    const float tangent = static_cast<float>(contact.horizontal ? x : y) + .5f;
-                    const float depth = static_cast<float>(normal < seam
-                        ? contact.seam - normalMin : normalMax - contact.seam);
-                    float shared = 1.f - smoothStep((std::abs(normal - seam) - 1.f) / depth);
-                    if (contact.taperStart)
-                        shared *= smoothStep((tangent - static_cast<float>(tangentMin)) / taper);
-                    if (contact.taperEnd)
-                        shared *= smoothStep((static_cast<float>(tangentMax) - tangent) / taper);
-                    const auto opacity = static_cast<std::uint32_t>(std::lround(255.f * (1.f - shared)));
-                    const auto index = static_cast<std::size_t>(y - sampleScreen.top) * stride +
-                        static_cast<std::size_t>(x - sampleScreen.left);
-                    pixels[index] = opacity * 0x01010101u;
-                }
+            const auto corner = point(0, 0);
+            const auto farCorner = point(tangentExtent, normalExtent);
+            const auto box = D2D1::RectF(std::min(corner.x, farCorner.x), std::min(corner.y, farCorner.y),
+                std::max(corner.x, farCorner.x), std::max(corner.y, farCorner.y));
+            winrt::com_ptr<ID2D1RectangleGeometry> hole;
+            winrt::check_hresult(factory->CreateRectangleGeometry(box, hole.put()));
+            winrt::check_hresult(snowdesktop::panel_blur::Union(*factory.get(), outsideGeometry, *hole.get()));
+
+            // The diagonal divides pixels nearest the Dock from pixels nearest
+            // the bar. Both halves contain reflected glass, even at the divide.
+            winrt::com_ptr<ID2D1PathGeometry> nearerDock;
+            winrt::check_hresult(factory->CreatePathGeometry(nearerDock.put()));
+            winrt::com_ptr<ID2D1GeometrySink> sink;
+            winrt::check_hresult(nearerDock->Open(sink.put()));
+            const LONG diagonal = std::min(tangentExtent, normalExtent);
+            sink->BeginFigure(corner, D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddLine(point(0, normalExtent));
+            sink->AddLine(point(diagonal, normalExtent));
+            sink->AddLine(point(diagonal, diagonal));
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            winrt::check_hresult(sink->Close());
+            const auto dockMirror = reflect(!shape.horizontal, inner,
+                tangentEnd(shape.dock) - tangentStart(shape.dock), tangentExtent, !before);
+            const auto dockPadding = effects::Composite(D2D1_COMPOSITE_MODE_DESTINATION_IN, *dockMirror,
+                addMask(before ? L"joinedLeft" : L"joinedRight", nearerDock.get()));
+            extension = *effects::Composite(D2D1_COMPOSITE_MODE_SOURCE_OVER, extension, *dockPadding);
         }
-        PaintSrgbSurface(maskSurface, [&](ID2D1DeviceContext* context, POINT origin) {
-            context->SetDpi(96.f, 96.f);
-            context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
-            context->SetTransform(D2D1::Matrix3x2F::Translation(
-                static_cast<float>(origin.x), static_cast<float>(origin.y)));
-            context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
-            const auto bounds = D2D1::SizeU(static_cast<UINT>(width), static_cast<UINT>(height));
-            const auto properties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
-                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-            winrt::com_ptr<ID2D1Bitmap1> bitmap;
-            const auto result = context->CreateBitmap(bounds, pixels.data(),
-                static_cast<UINT>(width) * static_cast<UINT>(sizeof(std::uint32_t)), &properties, bitmap.put());
-            if (SUCCEEDED(result))
-                context->DrawBitmap(bitmap.get(), nullptr, 1.f, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
-            return result;
-        });
-        const auto mask = compositor.CreateMaskBrush();
-        mask.Mask(MakeRadiusMaskBrush(maskSurface));
-        return mask;
+
+        const auto padding = effects::Composite(D2D1_COMPOSITE_MODE_DESTINATION_IN, extension,
+            addMask(L"joinedOutside", outsideGeometry.Get()));
+        const auto source = effects::Composite(D2D1_COMPOSITE_MODE_SOURCE_OVER, raw, *padding);
+        auto blur = MakeBackdropBlur(radius);
+        blur->effectSource = *source;
+        const auto joinedFactory = compositor.CreateEffectFactory(*blur);
+        winrt::check_hresult(joinedFactory.ExtendedError());
+        auto brush = joinedFactory.CreateBrush();
+        brush.SetSourceParameter(L"backdrop", compositor.CreateBackdropBrush());
+        for (const auto& [name, mask] : masks) brush.SetSourceParameter(name, mask);
+        return brush;
     }
 
     bool ApplyPanelIconRegions(std::uintptr_t ownerKey, ID2D1Device* drawDevice,
         std::span<const snowdesktop::PanelBackdropIcon> icons, bool extendOutline,
         float configuredIconBlur, bool iconsOnly, bool boundSamplesToOutline, const RECT& samplingAnchor = {});
+
+    wuc::CompositionEffectFactory RegionalBlurFactory(std::vector<int> radii, bool iconsOnly)
+    {
+        auto key = std::make_pair(iconsOnly, std::move(radii));
+        auto found = regionalFactories.find(key);
+        if (found == regionalFactories.end())
+        {
+            if (regionalFactories.size() >= 16) regionalFactories.clear();
+            auto factory = CreateRegionalBlurFactory(compositor, key.second, key.first);
+            found = regionalFactories.emplace(std::move(key), std::move(factory)).first;
+        }
+        return found->second;
+    }
+
+    void UpdateJoinedIconBlur(PanelVisual& panel)
+    {
+        if (!panel.sharedGlass) return;
+        const auto& masks = panel.iconRegions.sample.masks;
+        if (masks.empty())
+        {
+            if (panel.sharedIconSample) panel.sharedIconSample.IsVisible(false);
+            return;
+        }
+        try
+        {
+            if (!panel.sharedIconSample)
+            {
+                panel.sharedIconSample = compositor.CreateSpriteVisual();
+                panel.visual.Children().InsertAtTop(panel.sharedIconSample);
+            }
+            if (panel.sharedIconBaseRadius != panel.blurRadius || panel.sharedIconMasks != masks)
+            {
+                std::vector<int> radii{panel.blurRadius};
+                for (const auto& entry : masks) radii.push_back(entry.first);
+                auto brush = RegionalBlurFactory(std::move(radii), true).CreateBrush();
+                brush.SetSourceParameter(L"backdrop", compositor.CreateBackdropBrush());
+                for (const auto& [radius, mask] : masks)
+                    brush.SetSourceParameter(RadiusMaskName(radius), MakeRadiusMaskBrush(mask));
+                panel.sharedIconSample.Brush(brush);
+                panel.sharedIconBaseRadius = panel.blurRadius;
+                panel.sharedIconMasks = masks;
+            }
+            panel.sharedIconSample.Offset(panel.sample.Offset());
+            panel.sharedIconSample.Size(panel.sample.Size());
+            panel.sharedIconSample.IsVisible(true);
+        }
+        catch (const winrt::hresult_error& error)
+        {
+            SetError(L"backdrop.joined_icon_glass", error.code());
+        }
+    }
 
     void SetRegionalBlurBrush(ID2D1Device* device, const snowdesktop::panel_blur::Geometry& geometry,
         RECT allocation, int blurRadius, bool iconsOnly, PanelVisual::BlurSample& next,
@@ -1857,15 +1919,7 @@ struct DesktopBackdropCompositor::Impl
         std::vector<int> radii{blurRadius};
         for (const auto& entry : geometry.strongerMasks)
             radii.push_back(entry.first);
-        auto key = std::make_pair(iconsOnly, std::move(radii));
-        auto found = regionalFactories.find(key);
-        if (found == regionalFactories.end())
-        {
-            if (regionalFactories.size() >= 16) regionalFactories.clear();
-            auto factory = CreateRegionalBlurFactory(compositor, key.second, key.first);
-            found = regionalFactories.emplace(std::move(key), std::move(factory)).first;
-        }
-        auto brush = found->second.CreateBrush();
+        auto brush = RegionalBlurFactory(std::move(radii), iconsOnly).CreateBrush();
         brush.SetSourceParameter(L"backdrop", compositor.CreateBackdropBrush());
         const SIZE size{next.bounds.right - next.bounds.left, next.bounds.bottom - next.bounds.top};
         for (const auto& [radius, mask] : geometry.strongerMasks)
@@ -3274,6 +3328,7 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
             transformedRegionDirty = true;
         }
         panel->SetSampleBounds(cached.allocation, cached.sample.bounds, cached.sampleMargin);
+        UpdateJoinedIconBlur(*panel);
         for (std::size_t index = 0; index < cached.extensions.size(); ++index)
         {
             const auto& extension = cached.extensions[index];
@@ -3349,91 +3404,96 @@ bool DesktopBackdropCompositor::JoinPopupBackdrop(std::uintptr_t owner, const RE
         first.compositor != second.compositor || !first.visible || !second.visible ||
         !EqualRect(&first.popupDisplayBounds, &second.popupDisplayBounds) ||
         first.collectingFrame || second.collectingFrame || first.rootTranslationOwnsGlass ||
-        second.rootTranslationOwnsGlass)
+        second.rootTranslationOwnsGlass || IsRectEmpty(&frame) || IsRectEmpty(&otherFrame))
         return separate();
     const auto firstPanel = first.FindPanel({}, owner);
     const auto secondPanel = second.FindPanel({}, otherOwner);
     if (firstPanel == first.panels.end() || secondPanel == second.panels.end() ||
         firstPanel->blurRadius <= 0 || firstPanel->blurRadius != secondPanel->blurRadius ||
-        IsRectEmpty(&firstPanel->sampleBounds) || IsRectEmpty(&secondPanel->sampleBounds) ||
-        !firstPanel->SampleBrush() || !secondPanel->SampleBrush())
+        !firstPanel->sample.Brush() || !secondPanel->sample.Brush())
         return separate();
 
-    const auto contact = ResolveBackdropContact(frame, otherFrame, firstPanel->blurRadius);
-    if (IsRectEmpty(&contact.bounds)) return separate();
+    const auto shape = ResolveJoinedGlassShape(frame, otherFrame);
+    if (IsRectEmpty(&shape.bounds)) return separate();
     namespace zorder = snowdesktop::popup_window_pair_z_order;
-    Impl& renderer = zorder::IsAbove(first.backdropWindow, second.backdropWindow) ? second : first;
-    RECT firstWindow{}, secondWindow{};
-    if (!GetWindowRect(first.backdropWindow, &firstWindow) ||
-        !GetWindowRect(second.backdropWindow, &secondWindow))
-        return separate();
-    const RECT& renderWindow = &renderer == &first ? firstWindow : secondWindow;
-    RECT covered{};
-    if (!IntersectRect(&covered, &renderWindow, &contact.bounds) || !EqualRect(&covered, &contact.bounds))
-        return separate();
-
-    const auto canvasOrigin = [](const Impl& impl, const RECT& window) {
-        const LONG margin = impl.PlacementMargin();
-        return POINT{window.left + margin + impl.popupSceneOffset.x, window.top + margin + impl.popupSceneOffset.y};
+    const bool topmost = zorder::IsTopmost(first.backdropWindow);
+    if (topmost != zorder::IsTopmost(second.backdropWindow)) return separate();
+    const HWND lower = zorder::IsAbove(first.backdropWindow, second.backdropWindow)
+        ? second.backdropWindow : first.backdropWindow;
+    const auto placeBelowBars = [lower](HWND window) {
+        return SetWindowPos(window, lower, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     };
-    const POINT firstOrigin = canvasOrigin(first, firstWindow);
-    const POINT secondOrigin = canvasOrigin(second, secondWindow);
-    RECT firstSample = firstPanel->sampleBounds;
-    RECT secondSample = secondPanel->sampleBounds;
-    OffsetRect(&firstSample, firstOrigin.x, firstOrigin.y);
-    OffsetRect(&secondSample, secondOrigin.x, secondOrigin.y);
     const auto previous = first.joinedBackdrop;
-    if (previous && previous->second == &second && previous->renderer == &renderer &&
+    if (previous && previous->second == &second &&
         previous->firstOwner == owner && previous->secondOwner == otherOwner &&
         previous->blurRadius == firstPanel->blurRadius &&
-        EqualRect(&previous->firstFrame, &frame) && EqualRect(&previous->secondFrame, &otherFrame) &&
-        EqualRect(&previous->firstSample, &firstSample) && EqualRect(&previous->secondSample, &secondSample))
-        return true;
+        EqualRect(&previous->firstFrame, &frame) && EqualRect(&previous->secondFrame, &otherFrame))
+    {
+        if (GetWindow(previous->window, GW_HWNDPREV) == lower || placeBelowBars(previous->window))
+            return true;
+        return separate();
+    }
 
     try
     {
-        const auto firstMask = first.CreateContactMask(drawDevice, firstSample, contact);
-        const auto secondMask = second.CreateContactMask(drawDevice, secondSample, contact);
         auto next = std::make_shared<Impl::JoinedBackdrop>();
         next->first = &first;
         next->second = &second;
-        next->renderer = &renderer;
         next->firstOwner = owner;
         next->secondOwner = otherOwner;
         next->blurRadius = firstPanel->blurRadius;
         next->firstFrame = frame;
         next->secondFrame = otherFrame;
-        next->firstSample = firstSample;
-        next->secondSample = secondSample;
-        next->firstLocal = firstPanel->sampleBounds;
-        next->secondLocal = secondPanel->sampleBounds;
-        next->viewport = contact.bounds;
-        const POINT rendererOrigin = &renderer == &first ? firstOrigin : secondOrigin;
-        OffsetRect(&next->viewport, -rendererOrigin.x, -rendererOrigin.y);
-        next->sprite = renderer.compositor.CreateSpriteVisual();
-        next->sprite.Offset({static_cast<float>(next->viewport.left), static_cast<float>(next->viewport.top), 0.f});
-        next->sprite.Size({static_cast<float>(next->viewport.right - next->viewport.left),
-            static_cast<float>(next->viewport.bottom - next->viewport.top)});
-        next->sprite.Brush(renderer.CreateBlurBrush(next->blurRadius));
+        const SIZE size{shape.bounds.right - shape.bounds.left, shape.bounds.bottom - shape.bounds.top};
+        const auto instance = GetModuleHandleW(nullptr);
+        next->window = snowdesktop::CreateShellOverlayWindowEx(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED |
+                WS_EX_NOREDIRECTIONBITMAP | (topmost ? WS_EX_TOPMOST : 0),
+            kBackdropWindowClassName, L"SnowDesktopBackdrop", WS_POPUP,
+            shape.bounds.left, shape.bounds.top, size.cx, size.cy, nullptr, nullptr, instance, nullptr);
+        if (!next->window) return separate();
+
+        const HRGN shapeRegion = CreateRectRgnIndirect(&shape.bar);
+        const HRGN dockRegion = CreateRectRgnIndirect(&shape.dock);
+        const bool regionReady = shapeRegion && dockRegion &&
+            CombineRgn(shapeRegion, shapeRegion, dockRegion, RGN_OR) != ERROR &&
+            SetWindowRgn(next->window, shapeRegion, FALSE);
+        if (dockRegion) DeleteObject(dockRegion);
+        if (!regionReady)
+        {
+            if (shapeRegion) DeleteObject(shapeRegion);
+            return separate();
+        }
+        const BOOL disabled = TRUE;
+        DwmSetWindowAttribute(next->window, DWMWA_TRANSITIONS_FORCEDISABLED, &disabled, sizeof(disabled));
+        DwmSetWindowAttribute(next->window, DWMWA_EXCLUDED_FROM_PEEK, &disabled, sizeof(disabled));
+
+        const auto interop = first.compositor.as<awucd::ICompositorDesktopInterop>();
+        winrt::check_hresult(interop->CreateDesktopWindowTarget(next->window, FALSE,
+            reinterpret_cast<awucd::IDesktopWindowTarget**>(winrt::put_abi(next->target))));
+        auto pane = first.compositor.CreateSpriteVisual();
+        pane.Size({static_cast<float>(size.cx), static_cast<float>(size.cy)});
+        pane.Brush(first.CreateJoinedGlassBrush(drawDevice, shape, next->blurRadius));
+        next->target.Root(pane);
+        if (!placeBelowBars(next->window)) return separate();
 
         first.ClearJoinedBackdrop();
         second.ClearJoinedBackdrop();
         first.joinedBackdrop = second.joinedBackdrop = next;
-        renderer.root.Children().InsertAtBottom(next->sprite);
-        renderer.panelRegionSnapshotValid = false;
-        if (!renderer.SyncPanelWindowRegion()) return separate();
-        firstPanel->SetContactMask(firstMask);
-        secondPanel->SetContactMask(secondMask);
+        firstPanel->SetSharedGlass(true);
+        secondPanel->SetSharedGlass(true);
+        second.UpdateJoinedIconBlur(*secondPanel);
         first.frameCommitPending = second.frameCommitPending = true;
-        if (renderer.RequestCommit())
+        if (first.RequestCommit())
         {
-            snowdesktop::performance::Value("render", "backdrop.contact_attached", {}, 1, owner);
+            snowdesktop::performance::Value("render", "backdrop.joined", {}, 1, owner);
             return true;
         }
     }
     catch (const winrt::hresult_error& error)
     {
-        first.SetError(L"backdrop.contact_attach", error.code());
+        first.SetError(L"backdrop.joined_attach", error.code());
     }
     return separate();
 }

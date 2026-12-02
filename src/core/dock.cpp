@@ -4,6 +4,7 @@
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "app/dock/persistent_dock_host.h"
+#include "dock/dock_appbar.h"
 #include "app/dock/dock_running_drag_state.h"
 #include "common/constants.h"
 #include "common/utils.h"
@@ -2290,9 +2291,17 @@ RECT DockContainer::AdjoiningStatusBarBounds(const RECT& dockBounds,
 {
     if (!app_ || !app_->statusBar_ || !IsEdgeAttached() || IsMergedWithStatusBar()) return {};
     const HMONITOR monitor = GetMonitor();
+    const auto* host = app_->FindPersistentDockHost(this);
+    if (!host || !host->active || app_->IsPersistentDockHostEffectivelyFloating(*host) ||
+        host->occludedFloatingPresentation || !app_->dockAppBars_ ||
+        !app_->dockAppBars_->ApprovedArea(monitor) || !app_->statusBar_->IsRegisteredAppBar(monitor))
+        return {};
+    const auto observed = app_->observedMonitorWindows_.find(monitor);
+    if (observed == app_->observedMonitorWindows_.end() || observed->second.MaximizedOrFullscreen())
+        return {};
     const auto layout = app_->generalSettings_.statusBar.MonitorLayout(app_->BarRoleForMonitor(monitor));
     const bool vertical = layout.position == DockPosition::Left || layout.position == DockPosition::Right;
-    if (vertical == IsVertical()) return {};
+    if (vertical == IsVertical() || layout.showOnlyWhenSummoned) return {};
     const HWND window = app_->statusBar_->InteractionWindow(monitor);
     RECT bounds{};
     if (!window || !GetWindowRect(window, &bounds)) return {};
@@ -4119,21 +4128,24 @@ void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
             }
         }
     }
-    if (!IsRectEmpty(&barBounds) && p.widgetEdgeHighlightEnabled)
+    if (app_ && IsEdgeAttached() && p.widgetEdgeHighlightEnabled)
     {
-        const HMONITOR monitor = GetMonitor();
-        const auto barLayout = app_->generalSettings_.statusBar.MonitorLayout(app_->BarRoleForMonitor(monitor));
-        const HWND barWindow = app_->statusBar_->InteractionWindow(monitor);
-        // Both rims use the resting material coordinates throughout reveal.
         RECT lightingBounds{};
-        UnionRect(&lightingBounds, &barBounds, &restingBounds);
+        float scale = 1.f;
+        if (!IsRectEmpty(&barBounds))
+        {
+            const HMONITOR monitor = GetMonitor();
+            const auto layout = app_->generalSettings_.statusBar.MonitorLayout(app_->BarRoleForMonitor(monitor));
+            const HWND barWindow = app_->statusBar_->InteractionWindow(monitor);
+            const UINT barDpi = barWindow ? GetDpiForWindow(barWindow) : 96;
+            scale = layout.scale * (barDpi ? static_cast<float>(barDpi) / 96.f : 1.f);
+            UnionRect(&lightingBounds, &barBounds, &restingBounds);
+        }
         using snowdesktop::widget_preview::HighlightEdge;
         const auto position = Position();
         const auto edge = position == DockPosition::Top ? HighlightEdge::Bottom :
             position == DockPosition::Left ? HighlightEdge::Right :
             position == DockPosition::Right ? HighlightEdge::Left : HighlightEdge::Top;
-        const UINT barDpi = barWindow ? GetDpiForWindow(barWindow) : 96;
-        const float scale = barLayout.scale * (barDpi ? static_cast<float>(barDpi) / 96.f : 1.f);
         (void)snowdesktop::widget_preview::DrawEdgeHighlight(context, bounds, 0.f, fill,
             p.widgetEdgeHighlightWidth * scale, p.widgetEdgeHighlightStrength, p.edgeLight,
             edge, true, &lightingBounds);
