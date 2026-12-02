@@ -301,6 +301,8 @@
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
 
+- **启动器文案提交续证（2026-12-02）**。Task `launcher-integrity-notice-1202` 的批次 `9a81a47ef9944a57abdce3f45deaab62`、修订 0、Run `c4fd37e852684060bde31eebf6739e65` 完成产品构建与测试后，`commit -ResourceRequests` 四次返回 `[Errno 32] Collaboration lease is occupied`，路径为 `.build/collaboration/state.lock`。同一修订保留十份请求，短时退避后成功写入 `0ca399cec`，随后保存源码 `c5b52af71`。本次未为提交重跑构建。键级提交的登记复核仍只尝试一次租约，后续可在保持锁顺序的前提下增加有界退避。
+
 - **栏组件拖拽译文提交续证（2026-12-01）**。Task `task-f9da87b6692f4b58970f56063e80ff21` 的批次 `224badf22fa34a40919b2f7bffa754ab` 修订 6、Run `dcab90e603544f98a973b9e2783e8a1c` 已保存源码 `6d37ecd5a`。定向测试期间，两次键级提交返回 `[Errno 32] Collaboration lease is occupied`，路径为 `.build/collaboration/state.lock`。随后用户将提示键从 Ctrl 改为空格，下一编辑批次写入新的十种语言请求，未重复尝试提交过时的请求，也未为提交单独重跑构建。
 
 - **分屏主题语言键锁续证（2026-12-01）**。Task task-09e6c9a0a4214f89b01b92e4a5382189 在批次 217ede9e413d4a3084bbcf28c9284923、Run 259495484efd49dba5602c6e7edce41b 的 Release 与本地化契约通过后，从同一冻结修订执行 commit -ResourceRequests 多次返回 [Errno 32] Collaboration lease is occupied，路径为 .build/collaboration/state.lock。先保存源码 a473cbb15，原十份请求后续同批、同修订重试成功，提交 2d32a637f。未为语言提交另跑构建。源码核对 build_resource_commit.py 对登记复核使用一次 lease(state.lock)，常规协调器 Lock-State 会等短时元数据锁。下一步在键级提交保留锁顺序并验证有界退避。
