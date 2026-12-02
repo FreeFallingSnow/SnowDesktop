@@ -15,7 +15,6 @@
 #include "app/popup/popup_window_pair_z_order.h"
 
 #include <optional>
-#include <utility>
 
 // Floating-Dock paint and window-message dispatch.
 
@@ -111,64 +110,48 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     const bool replacingSurface =
         frameSurface.Get() != host.dcompSurface.Get();
 
-    ID2D1DeviceContext* rawContext = nullptr;
-    POINT updateOffset{};
-    // IDCompositionSurface rejects partial BeginDraw rectangles on this
-    // HWND-backed path with E_INVALIDARG. Redraw the complete compact surface;
-    // a resized replacement remains detached until this frame is finished.
-    hr = snowdesktop::startup_diagnostics::Call(L"Dock.BeginDraw", [&] {
-        return frameSurface->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext),
-            reinterpret_cast<void**>(&rawContext), &updateOffset);
-    });
-    if (FAILED(hr) || !rawContext)
+    // The DirectComposition layer carries live thumbnails underneath the
+    // precomposed Dock. Its foreground stays transparent for this surface's lifetime.
+    if (replacingSurface)
     {
-        RecoverFloatingDockCompositionFailure(
-            host, L"BeginDraw",
-            FAILED(hr) ? hr : E_FAIL,
-            preserveExistingFrame && replacingSurface);
-        return false;
+        snowdesktop::performance::Scope initializeSurface("dock", "floating.initialize_transparent_surface");
+        ComPtr<ID2D1DeviceContext> emptySurface;
+        POINT offset{};
+        hr = frameSurface->BeginDraw(nullptr, IID_PPV_ARGS(&emptySurface), &offset);
+        if (SUCCEEDED(hr))
+        {
+            if (emptySurface) emptySurface->Clear(D2D1::ColorF(0, 0.f));
+            const bool cleared = static_cast<bool>(emptySurface);
+            emptySurface.Reset();
+            hr = frameSurface->EndDraw();
+            if (SUCCEEDED(hr) && !cleared) hr = E_POINTER;
+        }
+        if (FAILED(hr))
+        {
+            RecoverFloatingDockCompositionFailure(host, L"Initialize transparent surface",
+                hr, preserveExistingFrame);
+            return false;
+        }
     }
 
-    struct SurfaceDrawScope
-    {
-        IDCompositionSurface* surface;
-        HRESULT Finish() noexcept
-        {
-            auto* pending = std::exchange(surface, nullptr);
-            return pending ? pending->EndDraw() : S_OK;
-        }
-        ~SurfaceDrawScope() { (void)Finish(); }
-    } surfaceDrawScope{frameSurface.Get()};
-    ComPtr<ID2D1DeviceContext> context;
-    context.Attach(rawContext);
     RECT contentFrame{};
     GetClientRect(host.hwnd, &contentFrame);
-    context->SetDpi(96.0f, 96.0f);
-    context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
-    context->SetTransform(
-        D2D1::Matrix3x2F::Translation(
-            static_cast<float>(
-                updateOffset.x -
-                host.sourceRect.left),
-            static_cast<float>(
-                updateOffset.y -
-                host.sourceRect.top)));
-    context->SetAntialiasMode(
-        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    context->Clear(
-        D2D1::ColorF(0, 0, 0, 0));
-    DesktopBackdropCompositor::SrgbSceneRecording scene(context.Get());
-
+    const auto srgbKey = reinterpret_cast<std::uintptr_t>(&host);
     host.liveThumbnails.BeginFrame();
     host.drawLiveThumbnails = false;
     drawing_.Reset();
-    renderingFloatingDock_ = true;
-    try
-    {
+    const auto draw = [&](ID2D1DeviceContext* context, POINT origin) -> HRESULT {
+        context->SetDpi(96.f, 96.f);
+        context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
+        context->SetTransform(D2D1::Matrix3x2F::Translation(
+            static_cast<float>(origin.x - host.sourceRect.left),
+            static_cast<float>(origin.y - host.sourceRect.top)));
+        context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        context->Clear(D2D1::ColorF(0, 0.f));
         if (host.container)
         {
             snowdesktop::startup_diagnostics::Call(L"Dock.DrawChrome", [&] {
-                host.container->DrawChrome(context.Get(), lastMousePoint_);
+                host.container->DrawChrome(context, lastMousePoint_);
             });
             snowdesktop::startup_diagnostics::Call(L"Dock.DrawContents", [&] {
                 host.collectingPanelIcons = true;
@@ -177,7 +160,7 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
                     bool& collecting;
                     ~CollectionScope() { collecting = false; }
                 } collection{host.collectingPanelIcons};
-                host.container->DrawContents(context.Get());
+                host.container->DrawContents(context);
             });
         }
         if (host.explicitDismissAvailable && !IsRectEmpty(&host.explicitDismissRect))
@@ -210,43 +193,33 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
                 context->DrawLine(D2D1::Point2F(right, top), D2D1::Point2F(left, bottom), closeBrush.Get(), size / 16.f);
             }
         }
-        DrawDynamicOverlays(context.Get());
+        DrawDynamicOverlays(context);
+        return S_OK;
+    };
+
+    bool staged = false;
+    renderingFloatingDock_ = true;
+    try
+    {
+        staged = host.backdrop.StageSrgbSceneFrame(
+            host.hwnd, srgbKey, contentFrame, d2dDevice_.Get(), draw);
     }
     catch (...)
     {
-        (void)scene.Finish();
-        context.Reset();
-        drawing_.Reset();
-        const HRESULT finish = surfaceDrawScope.Finish();
-        RecoverFloatingDockCompositionFailure(host, L"Draw candidate",
-            FAILED(finish) ? finish : E_FAIL, preserveExistingFrame && replacingSurface);
-        return false;
+        staged = false;
     }
     renderingFloatingDock_ = false;
-
-    const HRESULT sceneResult = scene.Finish();
-    const auto srgbKey = reinterpret_cast<std::uintptr_t>(&host);
-    const bool srgbPresented = SUCCEEDED(sceneResult) && host.backdrop.PublishSrgbScene(
-        host.hwnd, srgbKey, contentFrame, context.Get(), updateOffset, scene.Scene(),
-        host.presentationMerged ? host.mergedPresentation.opacity : 1.f);
-    context->SetTransform(
-        D2D1::Matrix3x2F::Identity());
-    context.Reset();
     drawing_.Reset();
-
-    hr = snowdesktop::startup_diagnostics::Call(L"Dock.EndDraw", [&] { return surfaceDrawScope.Finish(); });
-    if (FAILED(sceneResult)) hr = sceneResult;
-    if (SUCCEEDED(hr) && !srgbPresented) hr = E_FAIL;
-    if (FAILED(hr))
+    const bool srgbPresented = staged && host.backdrop.PublishSrgbContent(srgbKey,
+        host.presentationMerged ? host.mergedPresentation.opacity : 1.f);
+    if (!srgbPresented)
     {
-        RecoverFloatingDockCompositionFailure(
-            host, L"EndDraw", hr,
-            preserveExistingFrame && replacingSurface);
+        host.backdropRecoveryPending = true;
+        RecoverFloatingDockCompositionFailure(host, L"Draw precomposed frame",
+            E_FAIL, preserveExistingFrame && !recoveringBackdrop);
         return false;
     }
-    // SetContent only after the replacement surface contains a complete
-    // frame. The following composition commit then publishes the pixels and
-    // the content switch atomically instead of exposing an empty surface.
+    // Attach the initialized foreground after the sRGB candidate is ready.
     hr = host.backdrop.SetDirectContentForSrgb(srgbKey, srgbPresented, dcompDevice_.Get(),
         host.dcompContentVisual.Get(), frameSurface.Get());
     if (SUCCEEDED(hr))
