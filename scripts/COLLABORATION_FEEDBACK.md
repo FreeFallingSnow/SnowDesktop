@@ -340,6 +340,8 @@
 - **只读等待续证（2026-11-16）**：Task `dock-thumbnail-hover-delay` 通过 `scripts/build.bat wait` 观察前序批次 `cb8e98ab754e46d1bd8e7c029dd0a583` 修订 2、Run `0b81da26d37f4c9f8a538e380b977882`。观察进程沿用默认工具集，候选产品日志记录 `19.50.35740.0`。等待结束返回 `Candidate observed environment/tools changed.`，须另读原批次 JSON 才取得已归档的通过结果。后续可在保留环境复验的同时输出归档结果路径、观察方的核对状态及差异字段。本次复用原结果，未重交运行。
 - **应用全量续证（2026-11-17）**：Task `latest-release-msix-20261117` 先以 `run start -Action tests -Mode full` 获得 Run `ba6d5004972e40709c39950722ce42e5`，原检出 CMake 缓存指向已不存在的 Visual Studio 实例版本 `18.5.11723.231`，配置失败。随后 `run start -Action candidate -Snapshot d27bd211d61047b6a7ffc3c1c4eb4c9a -CandidateAction tests -Mode full` 的 Run `9f5cff79e08f4c1a8bbe1fd5716c8304` 报 `Candidate observed tools/environment changed; capture a new context.`，两次均未执行测试。只读对照定位到两个选择器 `CMAKE_GENERATOR` 和 `CMAKE_GENERATOR_TOOLSET`。按原候选缓存恢复 `Visual Studio 18 2026` 和 `version=14.52.37025` 后，完整上下文摘要匹配，同一快照的全量执行 Run 为 `95f8e9dcb5ea4c048eb308848e0d7548`。路径由原 Run 记录保留。后续诊断可直接给出不匹配字段名和已记录选择器的恢复依据，继续保留摘要校验。
 
+- **跨回合只读观察续证（2026-12-02）**。Task `task-1543c9122d7f49d5acf99014fd8711d7` 的原前台会话中断后，`scripts/build.bat wait` 观察批次 `49252ffdd837441eb8d6895673dfa8f7` 修订 0 时退出 2，原文为 `Candidate observed tools/environment changed; capture a new context. Changed fields: PATH, tools.`。一次 `status -Batch` 和原批次回执确认 Run `240ee718b4534e0f9ed860cc6e490e1c` 已归档通过。保留环境差异校验的同时，可在观察退出消息中提供已归档回执的路径。此次复用已有构建和三项测试。
+
 ### CF-015 模块计划无法声明临时定向验证
 
 - **正式和临时检查无法同报（2026-11-27）**：Task `launcher-optional-missing`、批次 `1b12c09908f947d4b0787a0128b328ce` 修订 0 同时需要本地化、启动契约及隔离 Steam 目录探针。首次 `plan -Scope module -Suites selected -TemporaryVerification …` 返回 `TemporaryVerification describes the separate observation for a module plan with -Suites none.`，修正为在同一计划理由中记录临时探针，继续保留两项正式检查。未由此新增构建。临时探针暂无结构化的计划引用，后续可允许同一模块计划同时声明正式测试和独立临时观察。
@@ -643,6 +645,8 @@
 
 - 2026-11-18，Task `code-health-03` 的批次 `eeb100d8c50e4edf80b7a061bc44ce0c` 修订 0、Run `47ceb61e103e4252b6ddce9637e73efc` 构建与定向回归通过，批次回执的首次激活错误为 `The target application is running without its control window; runtime was retained.`
 - 同一 Run 经 `scripts/build_activate.ps1 -ArtifactRun` 补切成功，已核对本机 EXE 与保存产物的 SHA-256。多执行一次激活，保留首次失败和恢复回执。原因待核实，后续可评估在控制窗口暂不可用时直接返回同一候选的补切指令。
+
+- **正常退出超时续证（2026-12-02）**。同一 Task `task-1543c9122d7f49d5acf99014fd8711d7` 的批次 `49252ffdd837441eb8d6895673dfa8f7` 和 Run `240ee718b4534e0f9ed860cc6e490e1c` 记录首次自动激活错误 `Application did not exit gracefully; runtime was retained.`，替换文件数为零。源码表明这条错误在已发出退出消息但 15 秒内进程仍未退出时返回。本次执行一次 `scripts/build_activate.ps1 -ArtifactRun 240ee718b4534e0f9ed860cc6e490e1c` 后激活，并核对已安装 EXE 的 SHA-256。超时根因未确认，可评估在该错误上附同 Run 的补切命令。首次失败与补切结果分别保留。
 
 ### CF-035 共同 Run 的验收入口未提示按批次绑定
 
