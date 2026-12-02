@@ -84,18 +84,22 @@ local function render(_, model)
         end
     end
     local openLabel = l10n.tr("lua_widget.icon_sphere.open")
-    draw.text(cx, h - footer * 0.55, openLabel, short * 0.07, fg, w * 0.95,
-        false, true, footer, 1, nil, {x="center", y="center"})
+    if interaction.isHovered("globe") or interaction.isHovered("collection") then
+        draw.text(cx, h - footer * 0.55, openLabel, short * 0.07, fg, w * 0.95,
+            false, true, footer, 1, nil, {x="center", y="center"})
+    end
     interaction.region({
         key = "globe", shape = {type="rect", x=0, y=0, width=w, height=h-footer},
         cursor = "hand", capturePointer = true,
-        events = { pointerDown={id="down"}, pointerMove={id="move"}, pointerUp={id="up"},
+        events = { pointerEnter={id="hover"}, pointerLeave={id="hover"},
+            pointerDown={id="down"}, pointerMove={id="move"}, pointerUp={id="up"},
             wheel={id="wheel"}, click={id="select"} },
         accessibility = { role="button", label=l10n.tr("lua_widget.icon_sphere.name") },
     })
     interaction.region({
         key="collection", shape={type="rect", x=0, y=h-footer, width=w, height=footer},
-        cursor="hand", events={click={id="expand"}}, focusable=true,
+        cursor="hand", events={pointerEnter={id="hover"}, pointerLeave={id="hover"},
+            click={id="expand"}}, focusable=true,
         accessibility={role="button", label=openLabel},
     })
 end
@@ -118,7 +122,9 @@ local function event(_, model, e)
         widget.invalidate()
         if math.abs(model.speedX) + math.abs(model.speedY) > 0.00006 then animation.requestFrame(FRAME) end
     elseif e.kind == "action" then
-        if e.id == "expand" then
+        if e.id == "hover" then
+            widget.invalidate()
+        elseif e.id == "expand" then
             model.collection:open()
         elseif e.id == "down" then
             stop(model)
