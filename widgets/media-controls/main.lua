@@ -689,6 +689,8 @@ end
 
 local function mediaBarMetrics(thickness, scale, vertical, title, count, statusBar)
     local padding, gap, usable = barInsets(thickness, scale)
+    local horizontalDock = not vertical and not statusBar
+    local endPadding = horizontalDock and math.min(padding, 3 * scale) or padding
     local twoRows = not vertical and thickness >= 48 * scale and title ~= nil and count > 0
     local singleStatusRow = statusBar and not twoRows
     local contentHeight = singleStatusRow and usable * 0.86 or usable
@@ -698,7 +700,7 @@ local function mediaBarMetrics(thickness, scale, vertical, title, count, statusB
     if title then
         if vertical then titleWidth = usable
         elseif statusBar then titleWidth = textWidth(title, titleFont, true, 180 * scale, scale)
-        else titleWidth = 96 * scale end
+        else titleWidth = 84 * scale end
     end
     local cover = displays("showArtwork") and math.min((singleStatusRow and 29 or 36) * scale, contentHeight) or 0
     local button = math.min((vertical and 28 or singleStatusRow and 22 or 26) * scale,
@@ -716,13 +718,13 @@ local function mediaBarMetrics(thickness, scale, vertical, title, count, statusB
         details = twoRows and math.max(titleWidth, controlLength) or
             titleWidth + controlLength + detailsGap
     end
-    local artworkGap = vertical and gap or (2 * gap + scale)
+    local artworkGap = (vertical or horizontalDock) and gap or (2 * gap + scale)
     local length = cover + details + (cover > 0 and details > 0 and artworkGap or 0)
     return {
-        padding = padding, gap = gap, artworkGap = artworkGap, cover = cover, titleFont = titleFont,
+        padding = endPadding, gap = gap, artworkGap = artworkGap, cover = cover, titleFont = titleFont,
         titleHeight = titleHeight, titleWidth = titleWidth, button = button, twoRows = twoRows,
         controlLayout = controlLayout, skipButton = skipButton,
-        length = math.max(length, usable) + 2 * padding,
+        length = math.max(length + 2 * endPadding, usable + 2 * padding),
     }
 end
 
