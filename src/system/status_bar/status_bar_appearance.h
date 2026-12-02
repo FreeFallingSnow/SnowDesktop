@@ -6,6 +6,26 @@
 
 namespace snowdesktop
 {
+inline bool StatusBarGlassMatchesDock(const PersonalizationSettings& bar,
+    const PersonalizationSettings& dock)
+{
+    return bar.glassEnabled && dock.glassEnabled &&
+        bar.glassBlurRadius == dock.glassBlurRadius &&
+        bar.widgetBgR == dock.widgetBgR && bar.widgetBgG == dock.widgetBgG &&
+        bar.widgetBgB == dock.widgetBgB && bar.widgetAlpha == dock.widgetAlpha &&
+        bar.acrylicEnabled == dock.acrylicEnabled &&
+        (!bar.acrylicEnabled || bar.contentTheme == dock.contentTheme) &&
+        bar.panelGradient.enabled == dock.panelGradient.enabled &&
+        (!bar.panelGradient.enabled || bar.panelGradient == dock.panelGradient) &&
+        bar.widgetBorderAlpha == dock.widgetBorderAlpha &&
+        (bar.widgetBorderAlpha <= 0.f || (bar.widgetBorderWidth == dock.widgetBorderWidth &&
+            bar.widgetBorderR == dock.widgetBorderR && bar.widgetBorderG == dock.widgetBorderG &&
+            bar.widgetBorderB == dock.widgetBorderB)) &&
+        bar.widgetEdgeHighlightEnabled == dock.widgetEdgeHighlightEnabled &&
+        (!bar.widgetEdgeHighlightEnabled || (bar.widgetEdgeHighlightWidth == dock.widgetEdgeHighlightWidth &&
+            bar.widgetEdgeHighlightStrength == dock.widgetEdgeHighlightStrength && bar.edgeLight == dock.edgeLight));
+}
+
 // Keep every existing persisted mode stable when adding transparent choices.
 inline constexpr int kStatusBarThemeTransparentDarkText = 7;
 inline constexpr int kStatusBarThemeTransparentLightText = 8;

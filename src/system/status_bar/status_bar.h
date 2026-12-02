@@ -57,6 +57,7 @@ struct StatusBarDockState
     RECT inputBounds{}; // Screen pixels, only for a visible merged Dock.
     bool interacting = false; // This monitor's bar-owned activation/menu/panel.
     RECT adjacentDockBounds{}; // Visible separate edge Dock panel, in screen pixels.
+    RECT adjacentDockLightingBounds{}; // Compatible resting Dock, in screen pixels.
     RECT mergedDockBounds{}; // Resting content bounds of the merged Dock, in screen pixels.
 };
 struct StatusBarKeyboardTarget
@@ -178,6 +179,7 @@ public:
         std::vector<PanelBackdropIcon>& screenIcons);
     void SetDockChanged(std::function<void(bool geometry)> changed);
     void SetMergedDockContentBounds(HMONITOR monitor, RECT screenBounds);
+    void RefreshAdjacentDockEdge(HMONITOR monitor);
     // Host-private selection boundary for pointer presses, including tray icons
     // and merged blank background. Does not activate the no-activate bar.
     void SetPointerPressed(std::function<void()> pressed);

@@ -184,6 +184,8 @@ public:
     int GetElementIconSize(const RECT& baseRect, const RECT& visualRect) const;
     RECT GetVisualPanelBounds(POINT pointer) const;
     RECT GetVisualIslandBounds(POINT pointer) const;
+    RECT RestingIslandBounds() const;
+    RECT AdjoiningStatusBarBounds(const RECT& dockBounds, const PersonalizationSettings& appearance) const;
     bool UsesSingleIsland() const;
     void ShowHoveredTitle(POINT pointer, HWND owner, snowdesktop::NativeTooltip& tooltip) const;
     RECT GetDesktopItemVisualRect(

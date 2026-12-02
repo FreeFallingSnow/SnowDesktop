@@ -134,6 +134,12 @@ void DesktopApp::RefreshWindowObservations()
     if (snapshot.desktopOccludersKnown)
         RefreshExposedDesktopBackdrop(desktop, std::move(snapshot.desktopOccluders));
     if (statusBar_ && fullscreenChanged) statusBar_->NotifyWindowObservations();
+    if (statusBar_)
+        for (const auto& [monitor, state] : observedMonitorWindows_)
+        {
+            (void)state;
+            statusBar_->RefreshAdjacentDockEdge(monitor);
+        }
     if (sceneChanged && generalSettings_.dockEnabled && dockSettings_.HasAppearanceScenes())
     {
         snowdesktop::performance::Scope trace("desktop", "window-observation.dock-appearance");

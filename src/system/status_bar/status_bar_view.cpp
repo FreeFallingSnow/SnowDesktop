@@ -1997,7 +1997,7 @@ void DrawStatusBarGlassEdgeTint(ID2D1DeviceContext* context, RECT frame,
 }
 
 void DrawStatusBarEdge(ID2D1DeviceContext* context, RECT frame, const PersonalizationSettings& appearance,
-    float scale, DockPosition position, RECT adjacentDock, bool softenGlassEdge)
+    float scale, DockPosition position, RECT adjacentDock, bool softenGlassEdge, RECT dockLighting)
 {
     if (!context || IsRectEmpty(&frame)) return;
     const auto segments = StatusBarEdgeSegments(frame, position, adjacentDock);
@@ -2010,10 +2010,27 @@ void DrawStatusBarEdge(ID2D1DeviceContext* context, RECT frame, const Personaliz
     if (appearance.widgetEdgeHighlightEnabled && appearance.widgetEdgeHighlightStrength > .0005f)
     {
         RECT lightingBounds{};
-        if (StatusBarTouchesDock(frame, position, adjacentDock))
-            UnionRect(&lightingBounds, &frame, &adjacentDock);
-        for (const auto& segment : segments)
+        if (StatusBarTouchesDock(frame, position, dockLighting))
+            UnionRect(&lightingBounds, &frame, &dockLighting);
+        const bool touches = StatusBarTouchesDock(frame, position, adjacentDock);
+        const bool vertical = edge == HighlightEdge::Left || edge == HighlightEdge::Right;
+        for (auto segment : segments)
         {
+            if (touches)
+            {
+                // The perpendicular rim is drawn inside the adjoining Dock.
+                // Carry this rim one physical pixel past the cut to meet it.
+                if (vertical && adjacentDock.bottom - adjacentDock.top > 1)
+                {
+                    if (segment.top > frame.top) --segment.top;
+                    if (segment.bottom < frame.bottom) ++segment.bottom;
+                }
+                if (!vertical && adjacentDock.right - adjacentDock.left > 1)
+                {
+                    if (segment.left > frame.left) --segment.left;
+                    if (segment.right < frame.right) ++segment.right;
+                }
+            }
             const ScopedIconBackdropClip highlightClip(context, segment);
             context->PushAxisAlignedClip(D2D1::RectF(static_cast<float>(segment.left), static_cast<float>(segment.top),
                 static_cast<float>(segment.right), static_cast<float>(segment.bottom)), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);

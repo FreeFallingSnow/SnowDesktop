@@ -614,7 +614,10 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
         ~PromotionInputScope()
         {
             if (auto* current = app.FindPersistentDockHost(window))
+            {
                 app.RefreshFloatingDockPromotionInput(*current);
+                if (app.statusBar_) app.statusBar_->RefreshAdjacentDockEdge(current->monitor);
+            }
         }
     } promotionInput{*this, host.hwnd};
     const bool merged = host.container && host.container->IsMergedWithStatusBar();
@@ -745,7 +748,10 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
                 }
                 return running;
             };
-            if (host.mergedPresentation.compositorSlide)
+            const RECT adjoiningBar = statusBar_ && host.container && !host.presentationMerged
+                ? host.container->AdjoiningStatusBarBounds(host.container->RestingIslandBounds(),
+                    CurrentDockAppearance(host.monitor)) : RECT{};
+            if (host.mergedPresentation.compositorSlide && IsRectEmpty(&adjoiningBar))
             {
                 const auto remaining = host.mergedAnimation.RemainingTimeline();
                 host.mergedAnimationToken = uiAnimationScheduler_.ScheduleOnce(
@@ -860,7 +866,13 @@ void DesktopApp::ApplyMergedDockPresentationFrame(PersistentDockHost& host)
         if (host.mergedAnimationToken && host.mergedAnimation.IsAnimating() &&
             host.mergedPresentation.hiddenOffsetX == frame.hiddenOffsetX &&
             host.mergedPresentation.hiddenOffsetY == frame.hiddenOffsetY)
+        {
+            // The GPU still owns the Dock slide. Only its exposed junction changes here.
+            host.mergedPresentation.offsetX = frame.offsetX;
+            host.mergedPresentation.offsetY = frame.offsetY;
+            if (!host.presentationMerged && statusBar_) statusBar_->RefreshAdjacentDockEdge(host.monitor);
             return;
+        }
         if (host.mergedAnimationToken)
         {
             // Layout or monitor changes redirect the remaining travel at its
@@ -912,6 +924,7 @@ void DesktopApp::ApplyMergedDockPresentationFrame(PersistentDockHost& host)
         }
     }
     else host.backdrop.HidePopupWindowPair(host.hwnd);
+    if (!host.presentationMerged && statusBar_) statusBar_->RefreshAdjacentDockEdge(host.monitor);
     host.backdrop.CommitVisualChanges();
     (void)host.backdrop.CommitSrgbContent();
     CommitCompositionAnimationFrame();

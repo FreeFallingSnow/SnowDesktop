@@ -375,6 +375,7 @@ struct StatusBar::Impl
         std::optional<StatusBarPalette> retainedPalette;
         std::uint64_t retainedTextGeneration = 0;
         RECT adjacentDockBounds{};
+        RECT adjacentDockLightingBounds{};
         bool dockQuickSearch = false;
         PersonalizationSettings appearance;
         HRESULT lastPaintError = S_OK;
@@ -650,8 +651,14 @@ struct StatusBar::Impl
             appearance = next;
             appearanceDirty = backgroundDirty = paintDirty = true;
             ClearHover();
-            // The shared strip follows Dock's appearance; refresh both HWNDs.
-            if (mergedDockHeight && owner.dockChanged) owner.dockChanged(false);
+            // A changed material can add or remove the other half of the rim.
+            if (owner.dockChanged)
+            {
+                const RECT compatibleDock = !mergedDockHeight && owner.dockStateProvider
+                    ? owner.dockStateProvider(monitor).adjacentDockLightingBounds : RECT{};
+                if (mergedDockHeight || !IsRectEmpty(&adjacentDockLightingBounds) || !IsRectEmpty(&compatibleDock))
+                    owner.dockChanged(false);
+            }
             return true;
         }
         void ClearHover()
@@ -1263,8 +1270,9 @@ struct StatusBar::Impl
                     case ABE_BOTTOM: padding.top = thickness; break;
                     }
                 }
-                // Extend the blur at the display edge using on-screen pixels.
-                if (backdrop.SetPopupWindowPadding(padding, info.rcMonitor)) glassPadding = padding;
+                if (backdrop.SetPopupWindowPadding(padding, info.rcMonitor,
+                    DesktopBackdropCompositor::PopupSampling::PanelBounds))
+                    glassPadding = padding;
                 const RECT panel{glassPadding.left, glassPadding.top,
                     rect.right - rect.left + glassPadding.left, rect.bottom - rect.top + glassPadding.top};
                 const bool staged = mergedDockHeight && backdrop.BeginStagedFrame();
@@ -1451,6 +1459,80 @@ struct StatusBar::Impl
             bool surfaceReusable = false, ready = false, layoutReusable = false;
             unsigned preparations = 0;
         };
+        void DrawBackgroundScene(ID2D1DeviceContext* context, RECT client)
+        {
+            if (HighContrast())
+            {
+                context->Clear(SystemColor(COLOR_WINDOW));
+                return;
+            }
+            const float scale = dpi / 96.f * (mergedDockHeight ? 1.f : monitorLayout.scale);
+            if (owner.drawBackground) owner.drawBackground(context, client, appearance, scale);
+            RECT adjacentClient = adjacentDockBounds;
+            RECT lightingClient = adjacentDockLightingBounds;
+            RECT screenFrame{};
+            GetWindowRect(hwnd, &screenFrame);
+            OffsetRect(&adjacentClient, -screenFrame.left, -screenFrame.top);
+            OffsetRect(&lightingClient, -screenFrame.left, -screenFrame.top);
+            DrawStatusBarEdge(context, client, appearance, scale, monitorLayout.position,
+                adjacentClient, softenGlassEdge, lightingClient);
+        }
+
+        void RefreshAdjacentDockEdge()
+        {
+            if (closing || mergedDockHeight || !owner.dockStateProvider) return;
+            const auto state = owner.dockStateProvider(monitor);
+            const RECT previous = adjacentDockBounds;
+            const bool lightingChanged = !EqualRect(&state.adjacentDockLightingBounds, &adjacentDockLightingBounds);
+            if (!lightingChanged && EqualRect(&previous, &state.adjacentDockBounds)) return;
+            adjacentDockBounds = state.adjacentDockBounds;
+            adjacentDockLightingBounds = state.adjacentDockLightingBounds;
+            const auto key = reinterpret_cast<std::uintptr_t>(this);
+            if (!lightingChanged && !appearanceDirty && !backgroundDirty && !painting &&
+                IsWindowVisible(hwnd) && backdrop.HasSrgbContent(key))
+            {
+                RECT client{}, screenFrame{}, footprint{}, damage{};
+                if (GetClientRect(hwnd, &client) && GetWindowRect(hwnd, &screenFrame) &&
+                    UnionRect(&footprint, &previous, &adjacentDockBounds))
+                {
+                    OffsetRect(&footprint, -screenFrame.left, -screenFrame.top);
+                    const bool vertical = monitorLayout.position == DockPosition::Left ||
+                        monitorLayout.position == DockPosition::Right;
+                    if (vertical)
+                    {
+                        footprint.left = client.left;
+                        footprint.right = client.right;
+                        --footprint.top;
+                        ++footprint.bottom;
+                    }
+                    else
+                    {
+                        footprint.top = client.top;
+                        footprint.bottom = client.bottom;
+                        --footprint.left;
+                        ++footprint.right;
+                    }
+                    if (!IntersectRect(&damage, &client, &footprint)) return;
+                    const auto result = backdrop.UpdateSrgbScene(key, damage,
+                        [&](ID2D1DeviceContext* context, POINT origin) {
+                            context->SetDpi(96.f, 96.f);
+                            context->SetTransform(D2D1::Matrix3x2F::Translation(
+                                static_cast<float>(origin.x - damage.left), static_cast<float>(origin.y - damage.top)));
+                            context->PushAxisAlignedClip(D2D1::RectF(static_cast<float>(damage.left),
+                                static_cast<float>(damage.top), static_cast<float>(damage.right),
+                                static_cast<float>(damage.bottom)), D2D1_ANTIALIAS_MODE_ALIASED);
+                            context->Clear(D2D1::ColorF(0, 0.f));
+                            DrawBackgroundScene(context, client);
+                            context->PopAxisAlignedClip();
+                            return S_OK;
+                        });
+                    if (SUCCEEDED(result) && backdrop.CommitSrgbContent()) return;
+                }
+            }
+            backgroundDirty = paintDirty = true;
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+
         // Sampling/reconciliation is shared by ordinary Paint and every former
         // focus-return Paint boundary. Its previous model can differ from the
         // last successfully presented frame used to calculate final damage.
@@ -1464,9 +1546,11 @@ struct StatusBar::Impl
             const bool nextDockSearch = mergedDockHeight > 0 && dockState.quickSearch;
             if (dockQuickSearch != nextDockSearch) { dockQuickSearch = nextDockSearch; paintDirty = true; }
             const RECT adjacent = dockState.adjacentDockBounds;
-            if (!EqualRect(&adjacent, &adjacentDockBounds))
+            if (!EqualRect(&adjacent, &adjacentDockBounds) ||
+                !EqualRect(&dockState.adjacentDockLightingBounds, &adjacentDockLightingBounds))
             {
                 adjacentDockBounds = adjacent;
+                adjacentDockLightingBounds = dockState.adjacentDockLightingBounds;
                 backgroundDirty = paintDirty = true;
             }
             auto previousItems = std::move(items);
@@ -1742,17 +1826,7 @@ struct StatusBar::Impl
                 background->SetTransform(D2D1::Matrix3x2F::Translation(static_cast<float>(origin.x), static_cast<float>(origin.y)));
                 background->Clear(D2D1::ColorF(0, 0.f));
                 DesktopBackdropCompositor::SrgbSceneRecording scene(background.Get());
-                if (hc) background->Clear(SystemColor(COLOR_WINDOW));
-                if (!hc && owner.drawBackground) owner.drawBackground(background.Get(), client, a, dpi / 96.f * (mergedDockHeight ? 1.f : monitorLayout.scale));
-                if (!hc)
-                {
-                    RECT adjacentClient = adjacentDockBounds;
-                    RECT screenFrame{};
-                    GetWindowRect(hwnd, &screenFrame);
-                    OffsetRect(&adjacentClient, -screenFrame.left, -screenFrame.top);
-                    DrawStatusBarEdge(background.Get(), client, a, dpi / 96.f * (mergedDockHeight ? 1.f : monitorLayout.scale),
-                        monitorLayout.position, adjacentClient, softenGlassEdge);
-                }
+                DrawBackgroundScene(background.Get(), client);
                 const auto recorded = scene.Finish();
                 const bool prepared = SUCCEEDED(recorded) && backdrop.PublishSrgbScene(
                     hwnd, backgroundKey, client, background.Get(), origin, scene.Scene());
@@ -3913,6 +3987,17 @@ void StatusBar::NotifyWindowObservations()
             QueueFullscreen(window->hwnd);
             return;
         }
+}
+void StatusBar::RefreshAdjacentDockEdge(HMONITOR monitor)
+{
+    if (impl_->removingWindows) return;
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (!window || window->monitor != monitor) continue;
+        window->RefreshAdjacentDockEdge();
+        return;
+    }
 }
 void StatusBar::ObserveForeground(HWND foreground, DWORD eventTime)
 {

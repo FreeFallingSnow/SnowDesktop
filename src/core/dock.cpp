@@ -2276,6 +2276,32 @@ RECT DockContainer::GetVisualIslandBounds(POINT pointer) const
     return panel;
 }
 
+RECT DockContainer::RestingIslandBounds() const
+{
+    RECT panel = EdgeChromeBounds(GetBounds());
+    if (UsesSingleIsland())
+        for (const auto& region : LayoutWidgetRegions(true, &panel))
+            UnionRect(&panel, &panel, &region.bounds);
+    return panel;
+}
+
+RECT DockContainer::AdjoiningStatusBarBounds(const RECT& dockBounds,
+    const PersonalizationSettings& appearance) const
+{
+    if (!app_ || !app_->statusBar_ || !IsEdgeAttached() || IsMergedWithStatusBar()) return {};
+    const HMONITOR monitor = GetMonitor();
+    const auto layout = app_->generalSettings_.statusBar.MonitorLayout(app_->BarRoleForMonitor(monitor));
+    const bool vertical = layout.position == DockPosition::Left || layout.position == DockPosition::Right;
+    if (vertical == IsVertical()) return {};
+    const HWND window = app_->statusBar_->InteractionWindow(monitor);
+    RECT bounds{};
+    if (!window || !GetWindowRect(window, &bounds)) return {};
+    OffsetRect(&bounds, -app_->virtualLeft_, -app_->virtualTop_);
+    return snowdesktop::StatusBarTouchesDock(bounds, layout.position, dockBounds) &&
+        snowdesktop::StatusBarGlassMatchesDock(app_->statusBar_->AppearanceForMonitor(monitor), appearance)
+        ? bounds : RECT{};
+}
+
 RECT DockContainer::GetVisualPanelBounds(POINT pointer, const MagnificationLayout& layout, const RECT& focus) const
 {
     RECT panel = EdgeChromeBounds(layout.bounds);
@@ -4016,6 +4042,10 @@ void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     if (!context || SharesStatusBarAppearance()) return;
     RECT bounds = GetVisualIslandBounds(mousePt);
     const auto p = app_ ? app_->CurrentDockAppearance(GetMonitor()) : PersonalizationSettings::DarkPreset();
+    const RECT restingBounds = RestingIslandBounds();
+    const RECT barBounds = app_ && app_->renderingPersistentDockHost_ &&
+        app_->renderingPersistentDockHost_->container == this
+        ? AdjoiningStatusBarBounds(restingBounds, p) : RECT{};
     const float panelRadius = IsEdgeAttached() ? 0.0f : p.cornerRadius;
     const D2D1_COLOR_F fill = D2D1::ColorF(
         p.widgetBgR, p.widgetBgG, p.widgetBgB, p.widgetAlpha);
@@ -4027,6 +4057,12 @@ void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     {
         PersonalizationSettings fillSettings = p;
         fillSettings.widgetEdgeHighlightEnabled = false;
+        if (!IsRectEmpty(&barBounds))
+        {
+            const HWND bar = app_->statusBar_->InteractionWindow(GetMonitor());
+            const UINT dpi = bar ? GetDpiForWindow(bar) : 96;
+            fillSettings.glassBlurRadius *= static_cast<float>(dpi ? dpi : 96) / 96.f;
+        }
         app_->DrawWidgetPanelBackground(context, bounds, panelRadius, fill,
             D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f), false, borderWidth,
             &fillSettings, true, reinterpret_cast<std::uintptr_t>(this));
@@ -4080,35 +4116,24 @@ void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
             }
         }
     }
-    if (app_ && IsEdgeAttached() && app_->statusBar_ && p.widgetEdgeHighlightEnabled &&
-        app_->renderingPersistentDockHost_ && app_->renderingPersistentDockHost_->container == this)
+    if (!IsRectEmpty(&barBounds) && p.widgetEdgeHighlightEnabled)
     {
         const HMONITOR monitor = GetMonitor();
         const auto barLayout = app_->generalSettings_.statusBar.MonitorLayout(app_->BarRoleForMonitor(monitor));
-        const bool verticalBar = barLayout.position == DockPosition::Left || barLayout.position == DockPosition::Right;
         const HWND barWindow = app_->statusBar_->InteractionWindow(monitor);
-        RECT barBounds{};
-        if (verticalBar != IsVertical() && barWindow && GetWindowRect(barWindow, &barBounds))
-        {
-            OffsetRect(&barBounds, -app_->virtualLeft_, -app_->virtualTop_);
-            if (snowdesktop::StatusBarTouchesDock(barBounds, barLayout.position, bounds))
-            {
-                // Both single-edge highlights sample the same light coordinates
-                // at the shared corner. Their interiors meet without a seam.
-                RECT lightingBounds{};
-                UnionRect(&lightingBounds, &barBounds, &bounds);
-                using snowdesktop::widget_preview::HighlightEdge;
-                const auto position = Position();
-                const auto edge = position == DockPosition::Top ? HighlightEdge::Bottom :
-                    position == DockPosition::Left ? HighlightEdge::Right :
-                    position == DockPosition::Right ? HighlightEdge::Left : HighlightEdge::Top;
-                const UINT barDpi = GetDpiForWindow(barWindow);
-                const float scale = barLayout.scale * (barDpi ? static_cast<float>(barDpi) / 96.f : 1.f);
-                (void)snowdesktop::widget_preview::DrawEdgeHighlight(context, bounds, 0.f, fill,
-                    p.widgetEdgeHighlightWidth * scale, p.widgetEdgeHighlightStrength, p.edgeLight,
-                    edge, true, &lightingBounds);
-            }
-        }
+        // Both rims use the resting material coordinates throughout reveal.
+        RECT lightingBounds{};
+        UnionRect(&lightingBounds, &barBounds, &restingBounds);
+        using snowdesktop::widget_preview::HighlightEdge;
+        const auto position = Position();
+        const auto edge = position == DockPosition::Top ? HighlightEdge::Bottom :
+            position == DockPosition::Left ? HighlightEdge::Right :
+            position == DockPosition::Right ? HighlightEdge::Left : HighlightEdge::Top;
+        const UINT barDpi = barWindow ? GetDpiForWindow(barWindow) : 96;
+        const float scale = barLayout.scale * (barDpi ? static_cast<float>(barDpi) / 96.f : 1.f);
+        (void)snowdesktop::widget_preview::DrawEdgeHighlight(context, bounds, 0.f, fill,
+            p.widgetEdgeHighlightWidth * scale, p.widgetEdgeHighlightStrength, p.edgeLight,
+            edge, true, &lightingBounds);
     }
     // Paint the island reflection before magnified icons cross its rim.
     if (app_ && !IsEdgeAttached())
