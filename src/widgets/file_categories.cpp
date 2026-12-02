@@ -590,9 +590,10 @@ static RECT FileCategoryTabsRect(FileCategories* widget)
 /**
  * @brief 计算文件分类内容区域的矩形范围（标签页下方）。
  * @param widget FileCategories 组件指针。
+ * @param hasCategories 是否有可绘制的分类标签。
  * @return 内容区域矩形，如果组件无效或区域过小则返回空矩形。
  */
-static RECT FileCategoryContentRect(FileCategories* widget)
+static RECT FileCategoryContentRect(FileCategories* widget, bool hasCategories = true)
 {
     if (!widget) return {};
     namespace popup = snowdesktop::collection_popup_layout;
@@ -605,7 +606,7 @@ static RECT FileCategoryContentRect(FileCategories* widget)
         std::min<LONG>(body.bottom + widget->Cu(4.0f),
             widget->GetScrollContentBottom()));
     if (IsRectEmptyRect(body)) return {};
-    RECT tabs = FileCategoryTabsRect(widget);
+    const RECT tabs = hasCategories ? FileCategoryTabsRect(widget) : RECT{};
     RECT search = widget->GetSearchBoxRect();
     body.top = static_cast<LONG>(
         snowdesktop::collection_group_rules::
@@ -1211,18 +1212,16 @@ void FileCategories::DrawContent(ID2D1DeviceContext* context, RECT body)
         return;
     }
 
+    const RECT content = FileCategoryContentRect(this, !categoryIds.empty());
     if (searching)
     {
         const auto& keys = GetSearchResultKeys();
-        RECT content = GetContentViewportRect();
         if (IsRectEmptyRect(content)) return;
         DrawDetailsHeader(context, content);
 
         if (keys.empty())
         {
-            RECT empty = GetBodyRect();
-            InflateRect(&empty, -Cu(12.0f), -Cu(12.0f));
-            app_->DrawD2DText(context, _LW("widget.categories.no_results"), empty,
+            app_->DrawD2DText(context, _LW("widget.categories.no_results"), content,
                 (lt && lightHintFormat) ? lightHintFormat :
                     (normalFormat ? normalFormat :
                     (app_->navTabTextFormat_ ? app_->navTabTextFormat_.Get() : app_->listItemTextFormat_.Get())),
@@ -1240,9 +1239,7 @@ void FileCategories::DrawContent(ID2D1DeviceContext* context, RECT body)
 
     if (categoryIds.empty())
     {
-        RECT empty = GetBodyRect();
-        InflateRect(&empty, -Cu(12.0f), -Cu(12.0f));
-        app_->DrawD2DText(context, _LW("widget.categories.no_scattered_files"), empty,
+        app_->DrawD2DText(context, _LW("widget.categories.no_scattered_files"), content,
             (lt && lightHintFormat) ? lightHintFormat :
                 (normalFormat ? normalFormat :
                 (app_->navTabTextFormat_ ? app_->navTabTextFormat_.Get() : app_->listItemTextFormat_.Get())),
@@ -1288,7 +1285,6 @@ void FileCategories::DrawContent(ID2D1DeviceContext* context, RECT body)
     }
 
     const auto& keys = CachedCategoryKeys(activeCategory);
-    RECT content = FileCategoryContentRect(this);
     if (IsRectEmptyRect(content)) return;
     DrawDetailsHeader(context, content);
 

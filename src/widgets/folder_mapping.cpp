@@ -104,10 +104,9 @@ RECT FolderMapping::GetSearchBoxRect() const
 static RECT FolderMappingTabsRect(FolderMapping* widget)
 {
     DesktopWidget* data = widget ? widget->GetWidgetData() : nullptr;
-    return widget
-        ? widget->GetCategorizedTabsRect(
-            data && data->showFileCategories && !widget->IsSearchActive())
-        : RECT{};
+    if (!data || data->folderEntries.empty()) return {};
+    return widget->GetCategorizedTabsRect(
+        data->showFileCategories && !widget->IsSearchActive());
 }
 
 /**
@@ -957,15 +956,16 @@ void FolderMapping::DrawContent(ID2D1DeviceContext* context, RECT body)
     const bool lt = UsesLightContentTheme();
 
     if (!app_->folderPreview_ || data_ != &app_->dockFolderPopupWidget_) DrawSearchBox(context);
-    DrawDetailsHeader(context, FolderMappingContentRect(this));
+    const RECT content = GetContentViewportRect();
+    DrawDetailsHeader(context, content);
 
     if (data_->folderEntries.empty())
     {
         if (!PendingFileLayout().gaps.empty()) return;
-        RECT empty = GetBodyRect();
-        InflateRect(&empty, -Cu(12.0f), -Cu(12.0f));
         if (!preview && app_->initialShellReadPending_)
         {
+            RECT empty = GetBodyRect();
+            InflateRect(&empty, -Cu(12.0f), -Cu(12.0f));
             app_->DrawPlaceholderIcon(context, -1,
                 snowdesktop::ResolveCenteredIconRect(empty,
                     std::min(Cu(40.0f), static_cast<int>(std::min(
@@ -974,7 +974,7 @@ void FolderMapping::DrawContent(ID2D1DeviceContext* context, RECT body)
         }
         IDWriteTextFormat* centered = GetCuTextFormat(13.0f, false, true);
         IDWriteTextFormat* lightCentered = lt ? GetCuTextFormatWeight(13.0f, DWRITE_FONT_WEIGHT_LIGHT, true) : nullptr;
-        app_->DrawD2DText(context, _LW("widget.folder_mapping.empty"), empty,
+        app_->DrawD2DText(context, _LW("widget.folder_mapping.empty"), content,
             (lt && lightCentered) ? lightCentered :
                 (centered ? centered : app_->listItemTextFormat_.Get()),
             lt ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.88f) : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.72f),
@@ -1026,12 +1026,11 @@ void FolderMapping::DrawContent(ID2D1DeviceContext* context, RECT body)
     if (visibleEntries.empty())
     {
         if (!PendingFileLayout().gaps.empty()) return;
-        RECT empty = FolderMappingContentRect(this);
         IDWriteTextFormat* centered = GetCuTextFormat(13.0f, false, true);
         IDWriteTextFormat* lightCentered = lt
             ? GetCuTextFormatWeight(13.0f, DWRITE_FONT_WEIGHT_LIGHT, true)
             : nullptr;
-        app_->DrawD2DText(context, _LW("widget.categories.no_results"), empty,
+        app_->DrawD2DText(context, _LW("widget.categories.no_results"), content,
             (lt && lightCentered) ? lightCentered :
                 (centered ? centered : app_->listItemTextFormat_.Get()),
             lt ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.88f)
@@ -1039,8 +1038,6 @@ void FolderMapping::DrawContent(ID2D1DeviceContext* context, RECT body)
             DWRITE_WORD_WRAPPING_WRAP);
         return;
     }
-
-    RECT content = FolderMappingContentRect(this);
 
     const snowdesktop::ScrollContentClip contentClip(
         context, scrollContentFadeCache_, content,
