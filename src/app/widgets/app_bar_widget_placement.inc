@@ -413,7 +413,7 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
     {
         auto* dock = dynamic_cast<DockContainer*>(entry.get());
         if (!dock || !IsDockContainerInteractionVisible(dock)) continue;
-        if (auto target = dock->WidgetDropTarget(desktopPoint, id, true))
+        if (auto target = dock->WidgetDropTarget(desktopPoint, id))
         {
             OffsetRect(&target->marker, virtualLeft_, virtualTop_);
             if (!IsRectEmpty(&target->stackFrame)) OffsetRect(&target->stackFrame, virtualLeft_, virtualTop_);

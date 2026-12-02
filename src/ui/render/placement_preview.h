@@ -8,6 +8,9 @@
 
 namespace snowdesktop
 {
+inline constexpr D2D1_COLOR_F kWidgetStackPlacementFill{1.f, .72f, .12f, .14f};
+inline constexpr D2D1_COLOR_F kWidgetStackPlacementStroke{1.f, .72f, .12f, .92f};
+
 inline void DrawPlacementPreview(ID2D1RenderTarget* target, ID2D1Geometry* outline,
     float scale, bool valid, const RECT* gridAllocation)
 {

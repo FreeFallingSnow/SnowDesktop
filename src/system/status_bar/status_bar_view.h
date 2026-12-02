@@ -89,8 +89,7 @@ void AppendStatusBarWidgetItems(std::vector<StatusBarItem>&, std::vector<StatusB
     bool merged, std::span<const std::string> metricOrder = {}, std::span<const std::string> leftOrder = {});
 inline constexpr std::string_view kStatusBarWidgetDropPreviewKey = "widget-drop-preview";
 std::optional<BarWidgetDropTarget> ResolveStatusBarWidgetDropTarget(
-    std::span<const StatusBarItem>, POINT, const StatusBarContentLayout&,
-    bool allowStatus, bool allowDock, bool allowStatusMixed);
+    std::span<const StatusBarItem>, POINT, const StatusBarContentLayout&, WidgetBarPosition);
 std::size_t InsertStatusBarWidgetDropPreview(std::vector<StatusBarItem>&,
     const BarWidgetDropTarget&, std::wstring_view sourceId);
 bool SameStatusBarContent(const std::vector<StatusBarItem>&, const std::vector<StatusBarItem>&,
@@ -220,6 +219,7 @@ enum class StatusBarDropIndicatorStyle
 {
     Tray,
     Widget,
+    WidgetStack,
     Metric,
 };
 void DrawStatusBarDropIndicator(ID2D1DeviceContext*, const std::optional<RECT>&,

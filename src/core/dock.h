@@ -166,7 +166,7 @@ public:
     RECT GetSearchRect() const;
     RECT GetInteractiveBounds() const;
     std::optional<snowdesktop::DockWidgetPlacementHit> WidgetDropTarget(
-        POINT point, const std::wstring& incomingId = {}, bool requireDropZone = false) const;
+        POINT point, const std::wstring& incomingId) const;
     std::optional<snowdesktop::DockWidgetItemHit> WidgetAtPoint(POINT point) const;
     struct WidgetRefreshDamage
     {

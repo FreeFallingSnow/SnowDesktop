@@ -2726,27 +2726,29 @@ RECT DockContainer::WidgetDropZone(const snowdesktop::DockWidgetRegion& region, 
 }
 
 std::optional<snowdesktop::DockWidgetPlacementHit> DockContainer::WidgetDropTarget(
-    POINT point, const std::wstring& incomingId, bool requireDropZone) const
+    POINT point, const std::wstring& incomingId) const
 {
     using namespace snowdesktop;
     if (!app_ || IsMergedWithStatusBar()) return {};
     const bool vertical = IsVertical();
     const int axis = vertical ? point.y : point.x;
-    // Resolve hit thresholds from the real ordering, independent of the open slot.
-    const auto regions = LayoutWidgetRegions(false);
+    const RECT visualPanel = GetVisualPanelBounds(app_->lastMousePoint_);
     const auto preview = app_->GetDockWidgetInsertionPreview(GetMonitor());
+    // Once an insertion opens, use the resting order for thresholds so the
+    // inserted space cannot push a stationary pointer to another side.
     const auto panel = preview
         ? EdgeChromeBounds(BoundsForRunningUnits(RunningSlotUnits(), false))
-        : GetVisualPanelBounds(app_->lastMousePoint_);
+        : visualPanel;
+    const auto regions = LayoutWidgetRegions(false, &panel);
     const int panelStart = DockWidgetAxisStart(panel, vertical);
     const int panelEnd = DockWidgetAxisEnd(panel, vertical);
     const RECT interactive = GetMainInteractiveBounds(false);
-    const RECT restingPanel = EdgeChromeBounds(BoundsForRunningUnits(RunningSlotUnits(), false));
-    const RECT leadingZone = requireDropZone ? WidgetDropZone(regions[0], restingPanel, false) : regions[0].bounds;
-    const RECT trailingZone = requireDropZone ? WidgetDropZone(regions[1], restingPanel, true) : regions[1].bounds;
+    const RECT leadingZone = WidgetDropZone(regions[0], panel, false);
+    const RECT trailingZone = WidgetDropZone(regions[1], panel, true);
     const bool leading = PtInRect(&leadingZone, point) != FALSE;
     const bool trailing = PtInRect(&trailingZone, point) != FALSE;
-    if (!leading && !trailing && (requireDropZone || !PtInRect(&interactive, point)))
+    const bool overMain = PtInRect(&interactive, point) || PtInRect(&visualPanel, point);
+    if (!leading && !trailing && !overMain)
     {
         if (!preview) return {};
         const std::size_t side = preview->trailing ? 1 : 0;
@@ -2792,7 +2794,7 @@ std::optional<snowdesktop::DockWidgetPlacementHit> DockContainer::WidgetDropTarg
     RECT viewport = region.viewport;
     if (empty)
     {
-        viewport = WidgetDropZone(region, restingPanel, useTrailing);
+        viewport = useTrailing ? trailingZone : leadingZone;
         const int crossExtent = vertical ? viewport.right - viewport.left : viewport.bottom - viewport.top;
         const int padding = std::min(WidgetPadding(), std::max(0, (crossExtent - 1) / 2));
         InflateRect(&viewport, vertical ? -padding : 0, vertical ? 0 : -padding);
@@ -2900,15 +2902,16 @@ RECT DockContainer::GetInteractiveBounds() const
 RECT DockContainer::GetAnimationVisualBounds(bool reserveForLaunch) const
 {
     RECT bounds = GetMainInteractiveBounds();
-    const auto regions = LayoutWidgetRegions();
+    const bool showGuides = app_ && app_->barWidgetDropGuides_.dock && !IsMergedWithStatusBar();
+    const RECT guidePanel = showGuides ? GetVisualPanelBounds(app_->lastMousePoint_) : RECT{};
+    const auto regions = LayoutWidgetRegions(true, showGuides ? &guidePanel : nullptr);
     for (const auto& region : regions)
         UnionRect(&bounds, &bounds, &region.bounds);
-    if (app_ && app_->barWidgetDropGuides_.dock && !IsMergedWithStatusBar())
+    if (showGuides)
     {
-        const auto panel = EdgeChromeBounds(BoundsForRunningUnits(RunningSlotUnits(), false));
         for (std::size_t side = 0; side < regions.size(); ++side)
         {
-            const RECT guide = WidgetDropZone(regions[side], panel, side == 1);
+            const RECT guide = WidgetDropZone(regions[side], guidePanel, side == 1);
             UnionRect(&bounds, &bounds, &guide);
         }
     }
@@ -4167,7 +4170,9 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context)
     using namespace snowdesktop;
     auto& frame = widgetLayoutFrame_;
     for (auto& entry : frame.items) entry.second.length = 0;
-    const auto regions = LayoutWidgetRegions(true, nullptr, &frame);
+    const bool showGuides = app_->barWidgetDropGuides_.dock && !IsMergedWithStatusBar();
+    const RECT guidePanel = showGuides ? GetVisualPanelBounds(app_->lastMousePoint_) : RECT{};
+    const auto regions = LayoutWidgetRegions(true, showGuides ? &guidePanel : nullptr, &frame);
     const auto monitor = GetMonitor();
     const auto dpi = WidgetDpi();
     const bool vertical = IsVertical();
@@ -4198,33 +4203,39 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context)
         }
     }
     std::erase_if(frame.items, [](const auto& entry) { return !entry.second.length; });
-    if (app_->barWidgetDropGuides_.dock && !IsMergedWithStatusBar())
+    if (showGuides)
     {
-        const RECT panel = EdgeChromeBounds(BoundsForRunningUnits(RunningSlotUnits(), false));
         const std::array guides{
-            BarWidgetDropGuide{WidgetDropZone(regions[0], panel, false)},
-            BarWidgetDropGuide{WidgetDropZone(regions[1], panel, true)}};
+            BarWidgetDropGuide{WidgetDropZone(regions[0], guidePanel, false)},
+            BarWidgetDropGuide{WidgetDropZone(regions[1], guidePanel, true)}};
         DrawBarWidgetDropGuides(context, guides, dpi);
     }
     if (app_->GetDockWidgetInsertionPreview(monitor))
     {
-        DrawBarWidgetPlacementFrame(context, insertionFrame, dpi, kBarWidgetPlacementStroke, true);
+        DrawBarWidgetPlacementFrame(context, insertionFrame, dpi, kBarWidgetPlacementStroke,
+            kBarWidgetPlacementFillOpacity);
         return;
     }
 
     const RECT marker = app_->BarWidgetDropMarker();
     if (IsRectEmpty(&marker) || IsMergedWithStatusBar()) return;
+    const auto& drop = app_->barWidgetDrop_;
+    const bool stacking = drop && drop->dockMonitor == monitor && !drop->stackTarget.empty();
+    const auto drawMarker = [&](RECT bounds) {
+        if (stacking) DrawBarWidgetStackPlacementFrame(context, bounds, dpi);
+        else DrawBarWidgetPlacementFrame(context, bounds, dpi, kBarWidgetPlacementStroke, kBarWidgetPlacementFillOpacity);
+    };
     for (const auto& region : regions)
     {
         RECT visible{};
         if (!IntersectRect(&visible, &marker, &region.viewport)) continue;
-        DrawBarWidgetPlacementFrame(context, visible, dpi, kBarWidgetPlacementStroke, true);
+        drawMarker(visible);
         return;
     }
     const RECT panel = GetVisualPanelBounds(app_->lastMousePoint_);
     RECT visible{};
     if (IntersectRect(&visible, &marker, &panel))
-        DrawBarWidgetPlacementFrame(context, visible, dpi, kBarWidgetPlacementStroke, true);
+        drawMarker(visible);
 }
 
 void DockContainer::DrawContents(ID2D1DeviceContext* context)

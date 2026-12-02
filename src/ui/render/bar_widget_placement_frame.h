@@ -1,5 +1,7 @@
 #pragma once
 
+#include "placement_preview.h"
+
 #include <windows.h>
 #include <d2d1.h>
 #include <d2d1helper.h>
@@ -11,6 +13,7 @@
 namespace snowdesktop
 {
 inline constexpr D2D1_COLOR_F kBarWidgetPlacementStroke{0.39f, 0.66f, 1.f, 0.95f};
+inline constexpr float kBarWidgetPlacementFillOpacity = .08f;
 
 struct BarWidgetDropGuide
 {
@@ -74,7 +77,7 @@ inline RECT BarWidgetPlacementFrame(RECT viewport, bool vertical,
 }
 
 inline void DrawBarWidgetPlacementFrame(ID2D1RenderTarget* context, RECT bounds, UINT dpi,
-    D2D1_COLOR_F color = kBarWidgetPlacementStroke, bool fill = false)
+    D2D1_COLOR_F color, float fillOpacity)
 {
     if (!context || IsRectEmpty(&bounds)) return;
     const float width = static_cast<float>(bounds.right - bounds.left);
@@ -91,12 +94,18 @@ inline void DrawBarWidgetPlacementFrame(ID2D1RenderTarget* context, RECT bounds,
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
     if (FAILED(context->CreateSolidColorBrush(color, &brush))) return;
     const auto rounded = D2D1::RoundedRect(rect, radius, radius);
-    if (fill)
+    if (fillOpacity > 0.f)
     {
-        brush->SetOpacity(0.08f);
+        brush->SetOpacity(fillOpacity);
         context->FillRoundedRectangle(rounded, brush.Get());
         brush->SetOpacity(1.f);
     }
     context->DrawRoundedRectangle(rounded, brush.Get(), stroke);
+}
+
+inline void DrawBarWidgetStackPlacementFrame(ID2D1RenderTarget* context, RECT bounds, UINT dpi)
+{
+    DrawBarWidgetPlacementFrame(context, bounds, dpi, kWidgetStackPlacementStroke,
+        kWidgetStackPlacementFill.a / kWidgetStackPlacementStroke.a);
 }
 }

@@ -539,8 +539,8 @@ void DesktopApp::DrawDynamicOverlays(
                 ctx, target,
                 static_cast<float>(
                     ScaleWidgetCu(10.0f, cellScale)),
-                D2D1::ColorF(1.0f, 0.72f, 0.12f, 0.14f),
-                D2D1::ColorF(1.0f, 0.72f, 0.12f, 0.92f),
+                snowdesktop::kWidgetStackPlacementFill,
+                snowdesktop::kWidgetStackPlacementStroke,
                 static_cast<float>(
                     ScaleWidgetCu(2.5f, cellScale)));
         }

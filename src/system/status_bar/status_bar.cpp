@@ -1398,7 +1398,7 @@ struct StatusBar::Impl
         {
             using Style = StatusBarDropIndicatorStyle;
             auto indicator = widgetDropIndicator ? widgetDropIndicator : dropIndicator;
-            auto style = widgetDropIndicator ? Style::Widget : Style::Tray;
+            auto style = widgetDropIndicator ? Style::WidgetStack : Style::Tray;
             if (!widgetDropIndicator && orderPress && orderPress->dragging)
             {
                 const auto source = std::find_if(items.begin(), items.end(), [&](const auto& item) {
@@ -3513,19 +3513,20 @@ std::optional<BarWidgetDropTarget> StatusBar::FindWidgetDropTarget(POINT screen,
                     candidate->bounds.right - candidate->bounds.left < zone->bounds.right - zone->bounds.left)
                     zone = candidate;
             }
-        if (zone == zones.end())
+        auto position = zone == zones.end() ? WidgetBarPosition::Desktop :
+            kWidgetDropPositions[static_cast<size_t>(zone - zones.begin())];
+        if (position == WidgetBarPosition::Desktop)
         {
             if (window->widgetDropPreview && window->widgetDropSource == sourceId &&
                 ((window->paintedInteraction.indicator && PtInRect(&*window->paintedInteraction.indicator, point)) ||
                     PtInRect(&window->widgetDropPreview->marker, screen)))
                 return window->widgetDropPreview;
-            continue;
+            if (!merged || !allowed.dock || !PtInRect(&layout.dockCenter, point)) continue;
+            const LONG midpoint = layout.dockCenter.left + (layout.dockCenter.right - layout.dockCenter.left) / 2;
+            position = point.x < midpoint ? WidgetBarPosition::DockLeading : WidgetBarPosition::DockTrailing;
         }
-        const auto position = kWidgetDropPositions[static_cast<size_t>(zone - zones.begin())];
-        auto target = ResolveStatusBarWidgetDropTarget(window->items, point, layout,
-            position == WidgetBarPosition::StatusLeading || position == WidgetBarPosition::StatusTrailing,
-            IsDockWidgetPosition(position), position == WidgetBarPosition::StatusMixed);
-        if (!target || target->position != position) continue;
+        auto target = ResolveStatusBarWidgetDropTarget(window->items, point, layout, position);
+        if (!target) continue;
 
         const bool trailing = IsTrailingWidgetPosition(target->position);
         RECT viewport = target->position == WidgetBarPosition::StatusTrailing ? layout.statusRight.viewport :
