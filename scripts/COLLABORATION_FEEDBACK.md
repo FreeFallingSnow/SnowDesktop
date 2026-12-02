@@ -412,6 +412,8 @@
 
 ### CF-016 候选回收与人工验收登记存在竞争
 
+- **Dock 插拔显示器实测（2026-12-02）**。用户对 `a710e79f0` 交付的原场景回复「没问题了」。后继 Task `task-28d155a253d1401fa153c539924ef95d` 对批次 `692d4099c4924975aacaa7f4ddb287d8` 修订 0 执行 `acceptance-record -SourceTask dock-hotplug-workarea`，返回 `Saved runtime was retired by the retention policy`。Run `fd9a56c609484c1ab4080d319cddf989` 的激活回执保留主程序哈希，登记时本地 Release 文件已更换。此次以 `verify` 保存用户对 Dock 位置的反馈。后续需要候选级人工验收时，可在原计划声明验收保留期。
+
 - **事后验收回填（2026-11-23）**：Task `task-ee5042349ebc49aeb916e72a076037b1` 按用户截图对上一版加载细弧调用 `acceptance-record -SourceTask task-efa4868c9e9544fca882189ad6154b8f -Batch 4bc943e2305c4b4ca9873fd9972fa087 -Revision 0`，返回 `Saved runtime was retired by the retention policy; its manifest and validation evidence are preserved. Select a retained build or build again.`。Run `b561dd7c67564c50a3c9266a767bc1a7` 的 `retention.json` 记录 `runtimeRemoved=true`、`reason=superseded-runtime`，原计划未申请验收保留。这次回填未能登记，用户截图与原候选回执仍可追溯。B 方案的新候选申请 24 小时验收保留。后续可评估用保留的清单、激活身份及原始反馈绑定事后失败记录的条件。本次未重建旧候选。
 
 - **无 CTest 的模块候选导出（2026-11-23）**：同 Task 的批次 `9076bbdeb07c42a0bb61705a8220e685` 修订 0、Run `6f1e5f8243f44d82bea25466f04a2b6a` 使用 `-Scope module -Suites none -TemporaryVerification … -AcceptanceRetentionHours 24`。计划通过，产品构建退出 `0`，导出报 `Invalid planned acceptance retention`，未激活。源码确认计划允许生成产品的临时验收声明，导出却拒绝全部 `none`。续修批次 `8c3a2889ae724e5c9d8a90414a8b0b15` 修订 2 将导出判据与计划对齐，沿同一槽补交付，保留首次失败回执。
