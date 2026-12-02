@@ -67,7 +67,7 @@ function M.addSettings(settings, labels)
         key = "dockDots", type = "bool", label = labels.dock_dots, default = true, group = group,
         enabledWhen = canDisableFields and {key = "dockAlignment", operator = "equals", value = "center"} or nil,
         showWhen = canHideFields and {key = "dockSizeMode", operator = "equals", value = "fixed"} or nil,
-        agentDescription = "Shows three faint dots at each end of centered, fixed-size Dock lyrics when space permits. Left, Right and Adaptive suppress the dots while preserving this preference.",
+        agentDescription = "Shows three faint dots at each end of centered, fixed-size Dock lyrics when space permits. Adaptive hides this setting and its Dock menu entry. Left and Right disable the setting. The saved preference is restored when Fixed and Center are selected again.",
     }
     fields[#fields + 1] = {
         key = "dockSizeMode", type = "select", label = labels.dock_sizing, default = "fixed", group = group,
@@ -95,15 +95,18 @@ function M.menu(labels, current)
         item.keepOpen = keepOpen
         alignItems[#alignItems + 1] = item
     end
-    local dots = entry("dock.dots", labels.dock_dots, icons.dots, M.showDots(), current)
-    dots.enabled = canToggleDots()
+    local dots
+    if mode == "fixed" then
+        dots = entry("dock.dots", labels.dock_dots, icons.dots, M.showDots(), current)
+        dots.enabled = canToggleDots()
+    end
     local sizing = {
         entry("dock.size.fixed", labels.dock_fixed, icons.fixed, mode == "fixed", current),
         entry("dock.size.adaptive", labels.dock_adaptive, icons.adaptive, mode == "adaptive", current),
     }
     if not hasSubmenus then
         alignItems[#alignItems + 1] = {type = "separator"}
-        alignItems[#alignItems + 1] = dots
+        if dots then alignItems[#alignItems + 1] = dots end
         alignItems[#alignItems + 1] = sizing[1]
         alignItems[#alignItems + 1] = sizing[2]
         return alignItems
@@ -116,11 +119,12 @@ function M.menu(labels, current)
             mode == "fixed" and percent == value, current)
     end
     sizing[#sizing + 1] = entry("dock.customScale", labels.dock_custom_scale, icons.settings)
-    return {
+    local items = {
         {label = labels.dock_alignment, icon = icons.center, iconFont = "fluent", children = alignItems},
-        dots,
-        {label = labels.dock_sizing, icon = icons.size, iconFont = "fluent", children = sizing},
     }
+    if dots then items[#items + 1] = dots end
+    items[#items + 1] = {label = labels.dock_sizing, icon = icons.size, iconFont = "fluent", children = sizing}
+    return items
 end
 
 function M.handleAction(event)
