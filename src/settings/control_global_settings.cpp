@@ -128,10 +128,6 @@ void Enrich(Value& schema, const std::string& path)
         Range(schema, "scale", .75, 3);
         Choices(schema, "position", {0, 1});
         Choices(schema, "edgeRevealGesture", {0, 1});
-        VisitStatusBarReadoutModes([&](const char* key, auto, bool supportsAlternating) {
-            if (supportsAlternating) Choices(schema, key, {0, 1, 2});
-            else Choices(schema, key, {0, 1});
-        });
     }
     if (path == "general")
     {
@@ -160,13 +156,16 @@ void Enrich(Value& schema, const std::string& path)
         if (auto* adapter = Child(schema, "gpuAdapterId")) adapter->object["maxLength"] = Number(64);
         for (const auto* key : {"foregroundAppNameBefore", "foregroundAppNameAfter"})
             if (auto* anchor = Child(schema, key)) anchor->object["maxLength"] = Number(4096);
-        VisitStatusBarReadoutModes([&](const char* key, auto, bool supportsAlternating) {
-            if (supportsAlternating) Choices(schema, key, {0, 1, 2});
-            else Choices(schema, key, {0, 1});
-        });
         ReadOnly(schema, "noWindow", "Retired scene retained for persistence");
         ReadOnly(schema, "legacyShellUi", "Retired scene retained for persistence"); ReadOnly(schema, "legacyVisibleWindow", "Retired scene retained for persistence");
     }
+    if (path == "general.statusBar" || path == "general.statusBar.lastMonitorOverride" ||
+        path == "general.statusBar.otherMonitorOverride")
+        for (const auto* field : kStatusBarReadoutFields)
+        {
+            if (field->firstOnlyLabel) Choices(schema, field->key, {0, 1, 2, 3, 4});
+            else Choices(schema, field->key, {0, 1, 2});
+        }
     if (path == "general.statusBar.trayPanels")
         schema.object["maxItems"] = Number(kMaxTrayPanelId);
     if (path == "general.statusBar.itemMonitorVisibility")

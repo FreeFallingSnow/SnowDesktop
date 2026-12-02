@@ -88,12 +88,11 @@ bool StatusBarAlternatesReadings(const StatusBarItem& item, UINT height, float s
 std::span<const StatusBarReading> VisibleReadouts(const StatusBarItem& item, UINT height, float scale)
 {
     const auto readings = std::span<const StatusBarReading>(item.readings);
-    if (readings.empty() || StatusBarMetricUsesTwoLines(item, height, scale)) return readings;
+    if (readings.size() <= 1 || StatusBarMetricUsesTwoLines(item, height, scale)) return readings;
     const auto available = [](const StatusBarReading& reading) {
         return !reading.value.empty() && reading.value != L"—";
     };
     const bool first = available(readings.front());
-    if (readings.size() == 1) return first ? readings : readings.first(0);
     const bool second = available(readings[1]);
     if (first && second)
         return StatusBarAlternatesReadings(item, height, scale)
@@ -428,11 +427,17 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
     const auto metricStart = items.size();
     const auto addMetric = [&](const char* key, StatusBarAction action, StatusBarReadoutMode mode,
         StatusBarReading first, StatusBarReading second) {
-        add(key, first.label + L" " + first.value + L"  " + second.label + L" " + second.value,
-            action, L"", true);
+        const auto text = [](const StatusBarReading& reading) { return reading.label + L" " + reading.value; };
+        const bool showFirst = mode != StatusBarReadoutMode::SecondOnly;
+        const bool showSecond = mode != StatusBarReadoutMode::FirstOnly;
+        auto label = showFirst ? text(first) : text(second);
+        if (showFirst && showSecond) label += L"  " + text(second);
+        add(key, std::move(label), action, L"", true);
         auto& item = items.back();
         item.readoutMode = mode;
-        item.readings = {std::move(first), std::move(second)};
+        item.readings.reserve(showFirst && showSecond ? 2 : 1);
+        if (showFirst) item.readings.push_back(std::move(first));
+        if (showSecond) item.readings.push_back(std::move(second));
         item.tip = item.text;
     };
     const auto* primary = snapshot.gpu ? StatusBarPreferredGpu(snapshot.gpu->adapters, s) : nullptr;
@@ -1429,7 +1434,7 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
     UINT w, UINT h, float scale, const PersonalizationSettings& a, const StatusBarPalette& palette,
     std::optional<std::size_t> hovered, bool keyboardFocusVisible, std::size_t focused, bool mergedDock,
     bool timeNotificationRightAligned, StatusBarContentLayout* contentLayout, bool dockQuickSearch, const RECT* updateBounds,
-    StatusBarDrawResources* resources, bool keepPreparedText, bool* frameReusable)
+    StatusBarDrawResources* resources, bool keepPreparedText, bool* frameReusable, std::string_view placementKey)
 {
     if (!context || !text || !w || !h || !std::isfinite(scale) || scale <= 0) return E_INVALIDARG;
     if (updateBounds && !contentLayout) return E_INVALIDARG;
@@ -1533,7 +1538,7 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
             if (activeScroll && activeScroll != itemScroll) { context->PopLayer(); activeScroll = nullptr; }
             // No glyph, separator, hover fill or focus outline for this target.
             if (item.action == StatusBarAction::ShowDesktop || IsRectEmpty(&item.bounds) ||
-                (item.widget && item.widget->id.empty()))
+                (item.widget && item.widget->id.empty()) || (!placementKey.empty() && item.key == placementKey))
             {
 
                 continue;
@@ -1817,7 +1822,7 @@ HRESULT DrawStatusBarContentRegion(ID2D1DeviceContext* context, POINT offset, ID
     std::optional<std::size_t> hovered, bool keyboardFocusVisible, std::size_t focused,
     bool mergedDock, StatusBarContentLayout& contentLayout, const std::optional<RECT>& indicator, UINT dpi,
     StatusBarDrawResources* resources, bool* frameReusable, bool keepPreparedText,
-    StatusBarDropIndicatorStyle indicatorStyle)
+    StatusBarDropIndicatorStyle indicatorStyle, std::string_view placementKey)
 {
     context->SetDpi(96, 96);
     context->SetTransform(D2D1::Matrix3x2F::Translation(
@@ -1828,7 +1833,8 @@ HRESULT DrawStatusBarContentRegion(ID2D1DeviceContext* context, POINT offset, ID
         static_cast<float>(region.right), static_cast<float>(region.bottom)), D2D1_ANTIALIAS_MODE_ALIASED);
     context->Clear(D2D1::ColorF(0, 0.f));
     const auto result = DrawStatusBarContent(context, text, items, width, height, scale,
-        appearance, palette, hovered, keyboardFocusVisible, focused, mergedDock, false, &contentLayout, true, &region, resources, keepPreparedText, frameReusable);
+        appearance, palette, hovered, keyboardFocusVisible, focused, mergedDock, false, &contentLayout, true,
+        &region, resources, keepPreparedText, frameReusable, placementKey);
     DrawStatusBarDropIndicator(context, indicator, appearance, palette, dpi, indicatorStyle);
     context->PopAxisAlignedClip();
     return result;

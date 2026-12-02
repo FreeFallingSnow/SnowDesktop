@@ -4,6 +4,7 @@
 #include "theme/bar_monitor_themes.h"
 #include "theme/surface_theme_types.h"
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -44,7 +45,7 @@ struct StatusBarAppearanceRule
     friend bool operator==(const StatusBarAppearanceRule&, const StatusBarAppearanceRule&) = default;
 };
 
-enum class StatusBarReadoutMode { Adaptive = 0, SingleLine = 1, Alternating = 2 };
+enum class StatusBarReadoutMode { Adaptive = 0, SingleLine = 1, Alternating = 2, FirstOnly = 3, SecondOnly = 4 };
 inline constexpr const char* kStatusBarReadoutModeLabels[]{
     "statusBar.readoutAdaptive", "statusBar.readoutSingleLine", "statusBar.readoutAlternating"};
 
@@ -183,5 +184,51 @@ struct StatusBarSettings
             value.diskIoReadoutMode.value_or(diskIoReadoutMode)};
     }
 };
+
+struct StatusBarReadoutField
+{
+    const char* key;
+    const char* label;
+    StatusBarReadoutMode StatusBarSettings::* member;
+    std::optional<StatusBarReadoutMode> StatusBarMonitorOverride::* overrideMember;
+    StatusBarReadoutMode StatusBarMonitorLayout::* layoutMember;
+    const char* firstOnlyLabel = nullptr;
+    const char* secondOnlyLabel = nullptr;
+
+    constexpr int ChoiceCount() const { return firstOnlyLabel ? 5 : 3; }
+    constexpr const char* ChoiceLabel(int index) const
+    {
+        if (index == static_cast<int>(StatusBarReadoutMode::FirstOnly)) return firstOnlyLabel;
+        if (index == static_cast<int>(StatusBarReadoutMode::SecondOnly)) return secondOnlyLabel;
+        return kStatusBarReadoutModeLabels[index];
+    }
+};
+
+inline constexpr StatusBarReadoutField kStatusBarCpuReadout{
+    "cpuReadoutMode", "statusBar.cpuReadoutMode", &StatusBarSettings::cpuReadoutMode,
+    &StatusBarMonitorOverride::cpuReadoutMode, &StatusBarMonitorLayout::cpuReadoutMode,
+    "statusBar.readoutUsageOnly", "statusBar.readoutTemperatureOnly"};
+inline constexpr StatusBarReadoutField kStatusBarMemoryReadout{
+    "memoryReadoutMode", "statusBar.memoryReadoutMode", &StatusBarSettings::memoryReadoutMode,
+    &StatusBarMonitorOverride::memoryReadoutMode, &StatusBarMonitorLayout::memoryReadoutMode,
+    "statusBar.readoutRamOnly", "statusBar.readoutVramOnly"};
+inline constexpr StatusBarReadoutField kStatusBarGpuReadout{
+    "gpuReadoutMode", "statusBar.gpuReadoutMode", &StatusBarSettings::gpuReadoutMode,
+    &StatusBarMonitorOverride::gpuReadoutMode, &StatusBarMonitorLayout::gpuReadoutMode,
+    "statusBar.readoutUsageOnly", "statusBar.readoutTemperatureOnly"};
+inline constexpr StatusBarReadoutField kStatusBarTrafficReadout{
+    "trafficReadoutMode", "statusBar.trafficReadoutMode", &StatusBarSettings::trafficReadoutMode,
+    &StatusBarMonitorOverride::trafficReadoutMode, &StatusBarMonitorLayout::trafficReadoutMode};
+inline constexpr StatusBarReadoutField kStatusBarPowerReadout{
+    "processorPowerReadoutMode", "statusBar.processorPowerReadoutMode", &StatusBarSettings::processorPowerReadoutMode,
+    &StatusBarMonitorOverride::processorPowerReadoutMode, &StatusBarMonitorLayout::processorPowerReadoutMode,
+    "statusBar.readoutCpuPowerOnly", "statusBar.readoutGpuPowerOnly"};
+inline constexpr StatusBarReadoutField kStatusBarDiskIoReadout{
+    "diskIoReadoutMode", "statusBar.diskIoReadoutMode", &StatusBarSettings::diskIoReadoutMode,
+    &StatusBarMonitorOverride::diskIoReadoutMode, &StatusBarMonitorLayout::diskIoReadoutMode};
+
+inline constexpr const StatusBarReadoutField* kStatusBarReadoutFields[]{
+    &kStatusBarCpuReadout, &kStatusBarMemoryReadout, &kStatusBarGpuReadout, &kStatusBarTrafficReadout,
+    &kStatusBarPowerReadout, &kStatusBarDiskIoReadout};
 
 }

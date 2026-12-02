@@ -11,6 +11,7 @@
 #include <optional>
 #include <array>
 #include <span>
+#include <string_view>
 #include <memory>
 #include <dwrite.h>
 #include <wrl/client.h>
@@ -219,7 +220,8 @@ HRESULT DrawStatusBarContentRegion(ID2D1DeviceContext*, POINT, IDWriteFactory*, 
     const RECT&, UINT width, UINT height, float scale, const PersonalizationSettings&, const StatusBarPalette&,
     std::optional<std::size_t> hovered, bool keyboardFocusVisible, std::size_t focused, bool mergedDock,
     StatusBarContentLayout&, const std::optional<RECT>& indicator, UINT dpi, StatusBarDrawResources*,
-    bool* frameReusable, bool keepPreparedText, StatusBarDropIndicatorStyle indicatorStyle = StatusBarDropIndicatorStyle::Tray);
+    bool* frameReusable, bool keepPreparedText, StatusBarDropIndicatorStyle indicatorStyle = StatusBarDropIndicatorStyle::Tray,
+    std::string_view placementKey = {});
 HRESULT DrawStatusBarContentUpdate(IDCompositionSurface*, IDWriteFactory*, std::vector<StatusBarItem>&,
     RECT damage, UINT width, UINT height, float scale, const PersonalizationSettings&, const StatusBarPalette&,
     std::optional<std::size_t> hovered, bool keyboardFocusVisible, std::size_t focused, bool mergedDock,
@@ -240,7 +242,7 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext*, IDWriteFactory*, std::vector<S
     std::optional<std::size_t> hovered = {}, bool keyboardFocusVisible = false, std::size_t focused = 0,
     bool mergedDock = false, bool timeNotificationRightAligned = false, StatusBarContentLayout* contentLayout = nullptr,
     bool dockQuickSearch = true, const RECT* updateBounds = nullptr, StatusBarDrawResources* resources = nullptr,
-    bool keepPreparedText = false, bool* frameReusable = nullptr);
+    bool keepPreparedText = false, bool* frameReusable = nullptr, std::string_view placementKey = {});
 // A hover-only update reuses the last successful full layout.
 // Empty/noninteractive targets (including Show Desktop) have no painted hover.
 std::array<RECT, 2> StatusBarHoverDamage(const std::vector<StatusBarItem>&,

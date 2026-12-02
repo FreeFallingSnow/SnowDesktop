@@ -533,7 +533,7 @@
 
 ### CF-025 文件观察提前结束
 
-- **状态栏拖拽与右键菜单交接（2026-12-02）**：Task `statusbar-drop-indicator` 在批次 `ce5b8b8086c1452797f5d3563bc1c5af` 修订 0 的首次 `claim` 返回 `Active file edit conflicts with task-f9da87b6692f4b58970f56063e80ff21: src/app/features/app_status_bar.cpp / src/app/features/app_status_bar.cpp.` 路径查询也确认同一编辑者持有 `src/system/status_bar/status_bar.cpp`。先认领并实现八个无冲突源码路径和逐键语言更新，接线保留在等待交接的范围内，本地交接记录为 `e248461e105e4e65b8e5e97896ac5f3c`。后续核对前序内容与认领状态后再写入，避免接手或混合提交他人的差异。
+- **状态栏拖拽与右键菜单交接（2026-12-02）**：Task `statusbar-drop-indicator` 在批次 `ce5b8b8086c1452797f5d3563bc1c5af` 修订 0 的首次 `claim` 返回 `Active file edit conflicts with task-f9da87b6692f4b58970f56063e80ff21: src/app/features/app_status_bar.cpp / src/app/features/app_status_bar.cpp.` 路径查询也确认同一编辑者持有 `src/system/status_bar/status_bar.cpp`。先实现八个无冲突源码路径和逐键语言更新，再经用户授权用定向事件 1081 和聊天消息移交两文件的接线补丁。原认领者已在共同批次接入，保留对应源码归属。交接记录为 `e248461e105e4e65b8e5e97896ac5f3c`。
 
 - **交接后计划输入再次变更（2026-11-28）**：Task `dock-monitor-profiles-window-titles`、批次 `2164b91d5c5a4e009d4c33ea7d637563` 修订 0。已就绪来源交接 `src/core/dock.cpp` 后，同批成员另一次就绪计划仍把该文件列为读入依赖。接手方完成合法编辑，首次共同冻结返回 `Declared inputs changed after ready for dock-edge-folder-layout; reopen and update plan.`，未创建 Run。来源成员重开修订并重报计划后，同一批次产生 Run `62751a034269475499a9fde5de1996cf`。保留交接问题 `f932d98d86c446cc91866ab5058bbbb6`。后续评估就绪计划声明读入仍在编辑的交接文件时，能否保留冻结前自动复核并提前提示。未开额外编译槽。
 

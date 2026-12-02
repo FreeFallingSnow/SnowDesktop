@@ -64,16 +64,6 @@ template<class Visitor> void VisitStatusBarFlags(Visitor visit)
     visit("powerControls", &StatusBarSettings::powerControls);
 }
 
-template<class Visitor> void VisitStatusBarReadoutModes(Visitor visit)
-{
-    visit("cpuReadoutMode", &StatusBarSettings::cpuReadoutMode, true);
-    visit("memoryReadoutMode", &StatusBarSettings::memoryReadoutMode, true);
-    visit("gpuReadoutMode", &StatusBarSettings::gpuReadoutMode, true);
-    visit("trafficReadoutMode", &StatusBarSettings::trafficReadoutMode, true);
-    visit("processorPowerReadoutMode", &StatusBarSettings::processorPowerReadoutMode, true);
-    visit("diskIoReadoutMode", &StatusBarSettings::diskIoReadoutMode, true);
-}
-
 void NormalizeStatusBarSettings(StatusBarSettings& value);
 
 bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output);

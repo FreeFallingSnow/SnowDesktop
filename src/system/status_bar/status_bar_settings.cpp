@@ -9,16 +9,15 @@
 #include <locale>
 #include <set>
 #include <sstream>
-#include <type_traits>
 #include <utility>
 
 namespace snowdesktop
 {
 namespace
 {
-bool ValidStatusBarReadoutMode(StatusBarReadoutMode mode)
+bool ValidStatusBarReadoutMode(StatusBarReadoutMode mode, const StatusBarReadoutField& field)
 {
-    return mode >= StatusBarReadoutMode::Adaptive && mode <= StatusBarReadoutMode::Alternating;
+    return mode >= StatusBarReadoutMode::Adaptive && static_cast<int>(mode) < field.ChoiceCount();
 }
 }
 
@@ -39,11 +38,11 @@ void NormalizeStatusBarSettings(StatusBarSettings& value)
             monitor->scale = std::isfinite(*monitor->scale) ? std::clamp(*monitor->scale, .75f, 3.f) : 1.f;
         if (monitor->edgeRevealGesture)
             monitor->edgeRevealGesture = *monitor->edgeRevealGesture == 0 ? 0 : 1;
-        StatusBarMonitorOverride::Visit(*monitor, [](const char*, auto& field) {
-            using Mode = typename std::remove_reference_t<decltype(field)>::value_type;
-            if constexpr (std::is_same_v<Mode, StatusBarReadoutMode>)
-                if (field && !ValidStatusBarReadoutMode(*field)) field.reset();
-        });
+        for (const auto* field : kStatusBarReadoutFields)
+        {
+            auto& mode = monitor->*(field->overrideMember);
+            if (mode && !ValidStatusBarReadoutMode(*mode, *field)) mode.reset();
+        }
     }
     const StatusBarSettings defaults;
     using WidgetKeyFilter = bool (*)(std::string_view) noexcept;
@@ -83,11 +82,11 @@ void NormalizeStatusBarSettings(StatusBarSettings& value)
         if (selection <= 0 || selection > kAllBarMonitorRoles)
             selection = kAllBarMonitorRoles;
     }
-    VisitStatusBarReadoutModes([&](const char*, auto member, bool supportsAlternating) {
-        const int maximum = supportsAlternating ? 2 : 1;
-        const int mode = static_cast<int>(value.*member);
-        if (mode < 0 || mode > maximum) value.*member = StatusBarReadoutMode::Adaptive;
-    });
+    for (const auto* field : kStatusBarReadoutFields)
+    {
+        auto& mode = value.*(field->member);
+        if (!ValidStatusBarReadoutMode(mode, *field)) mode = StatusBarReadoutMode::Adaptive;
+    }
     if (value.gpuAdapterId.size() > 64 || std::any_of(value.gpuAdapterId.begin(), value.gpuAdapterId.end(), [](char ch) {
         return !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-');
     })) value.gpuAdapterId.clear();
@@ -145,11 +144,11 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
         return false;
     bool valid = true;
     for (const auto* monitor : {&value.lastMonitorOverride, &value.otherMonitorOverride})
-        StatusBarMonitorOverride::Visit(*monitor, [&](const char*, const auto& field) {
-            using Mode = typename std::remove_cvref_t<decltype(field)>::value_type;
-            if constexpr (std::is_same_v<Mode, StatusBarReadoutMode>)
-                if (field && !ValidStatusBarReadoutMode(*field)) valid = false;
-        });
+        for (const auto* field : kStatusBarReadoutFields)
+        {
+            const auto& mode = monitor->*(field->overrideMember);
+            if (mode && !ValidStatusBarReadoutMode(*mode, *field)) valid = false;
+        }
     int sceneVersion = 1;
     if (const auto* version = input.Find("sceneRulesVersion"))
     {
@@ -164,15 +163,13 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
             else value.*member = field->boolean;
         }
     });
-    VisitStatusBarReadoutModes([&](const char* key, auto member, bool supportsAlternating) {
-        if (const auto* field = input.Find(key))
+    for (const auto* field : kStatusBarReadoutFields)
+        if (const auto* stored = input.Find(field->key))
         {
-            const int maximum = supportsAlternating ? 2 : 1;
-            if (!field->IsNumber() || field->number < 0 || field->number > maximum ||
-                std::floor(field->number) != field->number) valid = false;
-            else value.*member = static_cast<StatusBarReadoutMode>(static_cast<int>(field->number));
+            if (!stored->IsNumber() || stored->number < 0 || stored->number >= field->ChoiceCount() ||
+                std::floor(stored->number) != stored->number) valid = false;
+            else value.*(field->member) = static_cast<StatusBarReadoutMode>(static_cast<int>(stored->number));
         }
-    });
     if (const auto* field = input.Find("gpuAdapterId"))
     {
         if (!field->IsString()) return false;
@@ -344,9 +341,8 @@ std::string EncodeStatusBarSettings(StatusBarSettings value)
     VisitStatusBarFlags([&](const char* key, auto member) {
         text << ",\"" << key << "\":" << (value.*member ? "true" : "false");
     });
-    VisitStatusBarReadoutModes([&](const char* key, auto member, bool) {
-        text << ",\"" << key << "\":" << static_cast<int>(value.*member);
-    });
+    for (const auto* field : kStatusBarReadoutFields)
+        text << ",\"" << field->key << "\":" << static_cast<int>(value.*(field->member));
     if (!value.gpuAdapterId.empty()) text << ",\"gpuAdapterId\":\"" << value.gpuAdapterId << '"';
     if (!value.foregroundAppNameBefore.empty())
         text << ",\"foregroundAppNameBefore\":" << std::quoted(value.foregroundAppNameBefore);
