@@ -3073,5 +3073,8 @@
   "statusBar.readoutRamOnly": "RAM のみ",
   "statusBar.readoutVramOnly": "VRAM のみ",
   "statusBar.readoutCpuPowerOnly": "CPU 消費電力のみ",
-  "statusBar.readoutGpuPowerOnly": "GPU 消費電力のみ"
+  "statusBar.readoutGpuPowerOnly": "GPU 消費電力のみ",
+  "settings.dock.islandMode": "アイランドモード",
+  "settings.dock.multiIsland": "複数アイランド",
+  "settings.dock.singleIsland": "単一アイランド"
 }

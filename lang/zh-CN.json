@@ -3073,5 +3073,8 @@
   "statusBar.readoutRamOnly": "仅显示内存",
   "statusBar.readoutVramOnly": "仅显示显存",
   "statusBar.readoutCpuPowerOnly": "仅显示 CPU 功耗",
-  "statusBar.readoutGpuPowerOnly": "仅显示 GPU 功耗"
+  "statusBar.readoutGpuPowerOnly": "仅显示 GPU 功耗",
+  "settings.dock.islandMode": "岛式模式",
+  "settings.dock.multiIsland": "多岛",
+  "settings.dock.singleIsland": "单岛"
 }

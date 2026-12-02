@@ -3073,5 +3073,8 @@
   "statusBar.readoutRamOnly": "RAM seule",
   "statusBar.readoutVramOnly": "VRAM seule",
   "statusBar.readoutCpuPowerOnly": "Puissance CPU seule",
-  "statusBar.readoutGpuPowerOnly": "Puissance GPU seule"
+  "statusBar.readoutGpuPowerOnly": "Puissance GPU seule",
+  "settings.dock.islandMode": "Mode îlot",
+  "settings.dock.multiIsland": "Plusieurs îlots",
+  "settings.dock.singleIsland": "Îlot unique"
 }

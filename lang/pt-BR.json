@@ -3073,5 +3073,8 @@
   "statusBar.readoutRamOnly": "Somente RAM",
   "statusBar.readoutVramOnly": "Somente VRAM",
   "statusBar.readoutCpuPowerOnly": "Somente consumo da CPU",
-  "statusBar.readoutGpuPowerOnly": "Somente consumo da GPU"
+  "statusBar.readoutGpuPowerOnly": "Somente consumo da GPU",
+  "settings.dock.islandMode": "Modo de ilha",
+  "settings.dock.multiIsland": "Várias ilhas",
+  "settings.dock.singleIsland": "Ilha única"
 }
