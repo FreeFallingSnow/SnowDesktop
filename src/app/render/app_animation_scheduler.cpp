@@ -295,7 +295,8 @@ void DesktopApp::EnsureUiAnimationFrame()
                     auto* dock = dynamic_cast<DockContainer*>(container.get());
                     if (!dock || !dock->IsMagnificationAnimating()) continue;
                     const bool hosted = FindPersistentDockHost(dock) != nullptr;
-                    const RECT previous = !hosted && dock->IsTitleTransitioning() ? dock->GetInteractiveBounds() : RECT{};
+                    const RECT previous = !hosted && (dock->IsTitleTransitioning() || dock->UsesSingleIsland())
+                        ? dock->GetInteractiveBounds() : RECT{};
                     if (!dock->AdvanceMagnificationAnimation(nowMilliseconds)) continue;
                     if (hosted)
                     {

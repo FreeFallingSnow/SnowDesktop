@@ -178,6 +178,7 @@ public:
     int GetElementIconSize(const RECT& baseRect, const RECT& visualRect) const;
     RECT GetVisualPanelBounds(POINT pointer) const;
     RECT GetVisualIslandBounds(POINT pointer) const;
+    bool UsesSingleIsland() const;
     void ShowHoveredTitle(POINT pointer, HWND owner, snowdesktop::NativeTooltip& tooltip) const;
     RECT GetDesktopItemVisualRect(
         size_t itemIndex, POINT pointer) const;
@@ -247,7 +248,8 @@ private:
     int WidgetGap() const;
     std::vector<snowdesktop::DockWidgetItem> GetWidgetItems(int thickness, unsigned dpi, bool vertical,
         bool withInsertion) const;
-    std::array<snowdesktop::DockWidgetRegion, 2> LayoutWidgetRegions(bool withInsertion = true) const;
+    std::array<snowdesktop::DockWidgetRegion, 2> LayoutWidgetRegions(bool withInsertion = true,
+        const RECT* visualPanel = nullptr) const;
     RECT WidgetDropZone(const snowdesktop::DockWidgetRegion& region, RECT panel, bool trailing) const;
     void DrawWidgetRegions(ID2D1DeviceContext* context);
 
@@ -283,7 +285,6 @@ private:
     int GetLaunchAnimationPadding(bool reserveForLaunch = false) const;
     bool IsVertical() const;
     bool IsEdgeAttached() const;
-    bool UsesSingleIsland() const;
     void RefreshEntryGroupCounts() const;
     float FixedEntryUnits() const;
     float FolderEntryUnits() const;

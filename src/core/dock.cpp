@@ -2276,7 +2276,7 @@ RECT DockContainer::GetVisualIslandBounds(POINT pointer) const
 {
     RECT panel = GetVisualPanelBounds(pointer);
     if (UsesSingleIsland())
-        for (const auto& region : LayoutWidgetRegions())
+        for (const auto& region : LayoutWidgetRegions(true, &panel))
             UnionRect(&panel, &panel, &region.bounds);
     return panel;
 }
@@ -2597,7 +2597,8 @@ bool DockContainer::IsFocusedElementRect(const RECT& baseRect, POINT pointer,
     return PtInRect(&visualRect, pointer) != FALSE;
 }
 
-std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(bool withInsertion) const
+std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(bool withInsertion,
+    const RECT* visualPanel) const
 {
     using namespace snowdesktop;
     std::array<DockWidgetRegion, 2> regions{};
@@ -2618,18 +2619,23 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
         std::numeric_limits<int>::max() / 4);
     const int areaStart = DockWidgetAxisStart(area_, vertical);
     const int areaEnd = DockWidgetAxisEnd(area_, vertical);
-    const auto adjacent = singleIsland || edgeAttached || useRestingGeometry ? main : GetVisualPanelBounds(app_->lastMousePoint_);
+    const auto adjacent = edgeAttached || useRestingGeometry ? main :
+        visualPanel ? *visualPanel : GetVisualPanelBounds(app_->lastMousePoint_);
     const int middleStart = DockWidgetAxisStart(adjacent, vertical);
     const int middleEnd = DockWidgetAxisEnd(adjacent, vertical);
-    const int leadingBoundary = std::max(areaStart, middleStart - gap);
-    const int trailingBoundary = std::min(areaEnd, middleEnd + gap);
-    const int available = areaEnd - areaStart - 2 * ScaledSpacing() - (middleEnd - middleStart);
-    const auto length = singleIsland ? AllocateSingleIslandWidgetLengths(extent, available) :
-        std::array{std::min(extent[0], leadingBoundary - areaStart),
-            std::min(extent[1], areaEnd - trailingBoundary)};
+    const int leadingBoundary = std::max(areaStart, middleStart - (singleIsland ? 0 : gap));
+    const int trailingBoundary = std::min(areaEnd, middleEnd + (singleIsland ? 0 : gap));
+    // Magnification moves each widget region with the painted end of the main Dock.
+    // Keep its resting width until that end leaves too little space on its side.
+    const int mainLength = DockWidgetAxisEnd(main, vertical) - DockWidgetAxisStart(main, vertical);
+    const int available = areaEnd - areaStart - 2 * ScaledSpacing() - mainLength;
+    const auto desired = singleIsland ? AllocateSingleIslandWidgetLengths(extent, available) : extent;
+    const std::array<int, 2> length{
+        std::min(desired[0], leadingBoundary - areaStart),
+        std::min(desired[1], areaEnd - trailingBoundary)};
     const std::array<int, 2> start{
-        edgeAttached ? areaStart : (singleIsland ? middleStart : leadingBoundary) - length[0],
-        edgeAttached ? areaEnd - length[1] : (singleIsland ? middleEnd : trailingBoundary)};
+        edgeAttached ? areaStart : leadingBoundary - length[0],
+        edgeAttached ? areaEnd - length[1] : trailingBoundary};
 
     for (std::size_t side = 0; side < regions.size(); ++side)
     {
@@ -2893,7 +2899,7 @@ std::vector<RECT> DockContainer::GetOcclusionRects(POINT pointer) const
         return result;
     result.push_back(panel);
     const bool singleIsland = UsesSingleIsland();
-    for (const auto& region : LayoutWidgetRegions())
+    for (const auto& region : LayoutWidgetRegions(true, singleIsland ? &panel : nullptr))
     {
         if (IsRectEmpty(&region.bounds)) continue;
         if (singleIsland) UnionRect(&result.front(), &result.front(), &region.bounds);
