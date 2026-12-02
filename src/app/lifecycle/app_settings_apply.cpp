@@ -1811,8 +1811,6 @@ private:
             return "app.settings.page_navigation_next";
         case HotkeyTarget::GridPreview:
             return "settings.pages.gridPreview";
-        case HotkeyTarget::WindowEdgeReveal:
-            return "settings.desktop.windowEdgeReveal";
         case HotkeyTarget::None:
         default:
             return "app.settings.hotkey";
@@ -1829,7 +1827,6 @@ private:
 
         const UINT normalizedModifiers = modifiers &
             (MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_WIN);
-        if (target == HotkeyTarget::WindowEdgeReveal && !normalizedModifiers) return {};
         const auto matches = [normalizedModifiers, virtualKey](
             UINT configuredModifiers,
             UINT configuredVirtualKey) {
@@ -1888,11 +1885,6 @@ private:
                 app_.generalSettings_.gridPreviewHotkeyModifiers,
                 app_.generalSettings_.gridPreviewHotkeyVirtualKey))
             return { false, HotkeyTarget::GridPreview };
-        if (conflictsWith(HotkeyTarget::WindowEdgeReveal,
-                app_.generalSettings_.windowEdgeRevealEnabled,
-                app_.generalSettings_.windowEdgeRevealHotkeyModifiers,
-                app_.generalSettings_.windowEdgeRevealHotkeyVirtualKey))
-            return { false, HotkeyTarget::WindowEdgeReveal };
 
         if ((target == HotkeyTarget::PagePrevious ||
                 target == HotkeyTarget::PageNext ||
@@ -1965,10 +1957,6 @@ private:
         case HotkeyTarget::GridPreview:
             return { normalizedModifiers != MOD_ALT || virtualKey != VK_F4,
                 HotkeyTarget::None };
-        case HotkeyTarget::WindowEdgeReveal:
-            if (app_.MatchesWindowEdgeRevealHotkey(normalizedModifiers, virtualKey))
-                return { true, HotkeyTarget::None };
-            break;
         case HotkeyTarget::None:
             return {};
         }

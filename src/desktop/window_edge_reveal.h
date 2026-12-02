@@ -22,35 +22,21 @@ public:
         OcclusionProvider occlusions);
     ~WindowEdgeReveal();
 
-    void ConfigureHotkey(HWND owner, UINT modifiers, UINT virtualKey);
-    bool MatchesHotkey(UINT modifiers, UINT virtualKey) const noexcept;
-    void Toggle(ID2D1Device* d2d, IDCompositionDesktopDevice* composition);
+    bool Start(HWND window, bool restoring, DWORD deadline,
+        ID2D1Device* d2d, IDCompositionDesktopDevice* composition);
+    void CancelMinimize(HWND window, DWORD deadline);
     void ObserveWindow(HWND window, DWORD event);
-    void RestoreImmediately();
-    bool OwnsMinimize(HWND window) const noexcept;
+    void Reset();
+    bool IsAnimating() const noexcept;
 
 private:
     struct Entry;
-
-    void BeginRestore(HWND preserveForeground = nullptr);
-    void Refresh();
-    void ScheduleRefresh();
-    void Restore(Entry& entry);
-    void IssueMinimize(Entry& entry);
-    void ShowMarker(Entry& entry);
-    void CloseMarker(Entry& entry);
-    void PreserveForeground();
-    static LRESULT CALLBACK MarkerProc(HWND window, UINT message, WPARAM wp, LPARAM lp);
+    void Prune();
 
     HINSTANCE instance_;
     UiAnimationScheduler& scheduler_;
     OcclusionProvider occlusions_;
     std::vector<std::unique_ptr<Entry>> entries_;
-    HWND hotkeyOwner_ = nullptr;
-    UINT hotkeyModifiers_ = 0;
-    UINT hotkeyVirtualKey_ = 0;
-    HWND preserveForeground_ = nullptr;
-    UiScheduleToken refreshToken_ = 0;
-    bool restoring_ = false;
+    UiScheduleToken cleanupToken_ = 0;
 };
 }

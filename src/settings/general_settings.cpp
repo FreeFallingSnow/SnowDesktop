@@ -133,8 +133,14 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
         settings.demoModeEnabled = val;
     if (ReadBoolField(text, "doubleClickHideDesktop", val))
         settings.doubleClickHideDesktop = val;
-    settings.windowEdgeRevealEnabled = false;
-    ReadBoolField(text, "windowEdgeRevealEnabled", settings.windowEdgeRevealEnabled);
+    bool previousRevealEnabled = false;
+    bool previousRevealClick = true;
+    ReadBoolField(text, "windowEdgeRevealEnabled", previousRevealEnabled);
+    ReadBoolField(text, "windowEdgeRevealOnDesktopClick", previousRevealClick);
+    settings.showDesktopOnWallpaperClick = previousRevealEnabled && previousRevealClick;
+    ReadBoolField(text, "showDesktopOnWallpaperClick", settings.showDesktopOnWallpaperClick);
+    settings.nativeWindowSlideAnimationEnabled = false;
+    ReadBoolField(text, "nativeWindowSlideAnimationEnabled", settings.nativeWindowSlideAnimationEnabled);
     settings.desktopIdleHideEnabled = false;
     settings.desktopIdleHideDelaySeconds = snowdesktop::desktop_idle_hide::kDefaultDelaySeconds;
     settings.desktopIdleHidePauseWithWindows = false;
@@ -158,14 +164,6 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     if (ReadBoolField(text, "contextMenuHideMoreManagement", val))
         settings.contextMenuHideMoreManagement = val;
     int hotkeyValue = 0;
-    settings.windowEdgeRevealHotkeyModifiers = MOD_CONTROL | MOD_ALT;
-    settings.windowEdgeRevealHotkeyVirtualKey = 0;
-    if (ReadIntField(text, "windowEdgeRevealHotkeyModifiers", hotkeyValue))
-        settings.windowEdgeRevealHotkeyModifiers = static_cast<UINT>(hotkeyValue);
-    if (ReadIntField(text, "windowEdgeRevealHotkeyVirtualKey", hotkeyValue) &&
-        hotkeyValue > 0)
-        settings.windowEdgeRevealHotkeyVirtualKey = static_cast<UINT>(hotkeyValue);
-    settings.NormalizeWindowEdgeRevealHotkey();
     if (ReadIntField(text, "touchSimulationModifiers", hotkeyValue))
         settings.touchSimulationModifiers = static_cast<UINT>(hotkeyValue);
     if (ReadIntField(text, "touchSimulationKey", hotkeyValue))
@@ -378,9 +376,8 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
     file << "  \"demoModeEnabled\": "
          << (settings.demoModeEnabled ? "true" : "false") << ",\n";
     file << "  \"doubleClickHideDesktop\": " << (settings.doubleClickHideDesktop ? "true" : "false") << ",\n";
-    file << "  \"windowEdgeRevealEnabled\": " << (settings.windowEdgeRevealEnabled ? "true" : "false") << ",\n";
-    file << "  \"windowEdgeRevealHotkeyModifiers\": " << settings.windowEdgeRevealHotkeyModifiers << ",\n";
-    file << "  \"windowEdgeRevealHotkeyVirtualKey\": " << settings.windowEdgeRevealHotkeyVirtualKey << ",\n";
+    file << "  \"showDesktopOnWallpaperClick\": " << (settings.showDesktopOnWallpaperClick ? "true" : "false") << ",\n";
+    file << "  \"nativeWindowSlideAnimationEnabled\": " << (settings.nativeWindowSlideAnimationEnabled ? "true" : "false") << ",\n";
     file << "  \"desktopIdleHideEnabled\": " << (settings.desktopIdleHideEnabled ? "true" : "false") << ",\n";
     file << "  \"desktopIdleHideDelaySeconds\": " << snowdesktop::desktop_idle_hide::NormalizeDelay(settings.desktopIdleHideDelaySeconds) << ",\n";
     file << "  \"desktopIdleHidePauseWithWindows\": " << (settings.desktopIdleHidePauseWithWindows ? "true" : "false") << ",\n";

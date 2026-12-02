@@ -40,8 +40,6 @@ bool IsGeneralShortcutOnlyCommit(
             after.pageNavigationNextVirtualKey ||
         before.gridPreviewHotkeyEnabled != after.gridPreviewHotkeyEnabled ||
         before.gridPreviewHotkeyModifiers != after.gridPreviewHotkeyModifiers ||
-        before.windowEdgeRevealHotkeyModifiers != after.windowEdgeRevealHotkeyModifiers ||
-        before.windowEdgeRevealHotkeyVirtualKey != after.windowEdgeRevealHotkeyVirtualKey ||
         before.gridPreviewHotkeyVirtualKey != after.gridPreviewHotkeyVirtualKey;
     return shortcutChanged &&
         before.agentOperationsEnabled == after.agentOperationsEnabled &&
@@ -54,7 +52,8 @@ bool IsGeneralShortcutOnlyCommit(
         before.diagnosticLogModules == after.diagnosticLogModules &&
         before.demoModeEnabled == after.demoModeEnabled &&
         before.doubleClickHideDesktop == after.doubleClickHideDesktop &&
-        before.windowEdgeRevealEnabled == after.windowEdgeRevealEnabled &&
+        before.showDesktopOnWallpaperClick == after.showDesktopOnWallpaperClick &&
+        before.nativeWindowSlideAnimationEnabled == after.nativeWindowSlideAnimationEnabled &&
         before.desktopIdleHideEnabled == after.desktopIdleHideEnabled &&
         before.desktopIdleHideDelaySeconds == after.desktopIdleHideDelaySeconds &&
         before.desktopIdleHidePauseWithWindows == after.desktopIdleHidePauseWithWindows &&
@@ -109,9 +108,8 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.touchSimulationKey == after.touchSimulationKey &&
         before.demoModeEnabled == after.demoModeEnabled &&
         before.doubleClickHideDesktop == after.doubleClickHideDesktop &&
-        before.windowEdgeRevealEnabled == after.windowEdgeRevealEnabled &&
-        before.windowEdgeRevealHotkeyModifiers == after.windowEdgeRevealHotkeyModifiers &&
-        before.windowEdgeRevealHotkeyVirtualKey == after.windowEdgeRevealHotkeyVirtualKey &&
+        before.showDesktopOnWallpaperClick == after.showDesktopOnWallpaperClick &&
+        before.nativeWindowSlideAnimationEnabled == after.nativeWindowSlideAnimationEnabled &&
         before.desktopIdleHideEnabled == after.desktopIdleHideEnabled &&
         before.desktopIdleHideDelaySeconds == after.desktopIdleHideDelaySeconds &&
         before.desktopIdleHidePauseWithWindows == after.desktopIdleHidePauseWithWindows &&

@@ -7,6 +7,7 @@
 #include "dock_window_rules.h"
 #include "dock_window_source_cloak.h"
 #include "layout/popup_motion_curve.h"
+#include "desktop/window_edge_slide_geometry.h"
 #include "platform/shell_overlay_window.h"
 #include "settings/animation_settings.h"
 #include "platform/window_support/window_support_runtime.h"
@@ -30,6 +31,18 @@ const motion::Timeline& WindowScaleTimeline(DockWindowTransitionDirection direct
     static const auto minimize = motion::Build({}, 1.0, motion::ScaleFrequency(false, durationMs), durationMs);
     static const auto restore = motion::Build({}, 1.0, motion::ScaleFrequency(true, durationMs), durationMs);
     return direction == DockWindowTransitionDirection::Minimize ? minimize : restore;
+}
+
+const motion::Timeline* WindowGeometryTimeline(int effect, DockWindowTransitionDirection direction)
+{
+    if (effect == 1) return &WindowScaleTimeline(direction);
+    if (effect != DockWindowTransition::DesktopEdgeSlideEffect) return nullptr;
+
+    // Accelerate through the edge on minimize. On return, ease to a stop at
+    // the original rectangle. The compositor and the CPU handoff use this curve.
+    static const motion::Timeline minimize{{{0.0, 1.0, 0.0, 0.4, 0.6, 0.0}}, 1000.0, 1.0};
+    static const motion::Timeline restore{{{0.0, 1.0, 0.0, 3.0, -3.0, 1.0}}, 1000.0, 1.0};
+    return direction == DockWindowTransitionDirection::Minimize ? &minimize : &restore;
 }
 
 constexpr wchar_t kDockWindowTransitionClassName[] =
@@ -139,9 +152,10 @@ bool SystemWindowAnimationsEnabled(int effect)
 
 double TransitionDuration(int effect) noexcept
 {
+    const bool quick = effect == 2 || effect == DockWindowTransition::DesktopEdgeSlideEffect;
     return (effect == 4   ? 420.0
             : effect == 3 ? 360.0
-            : effect == 2 ? 180.0
+            : quick       ? 180.0
                           : 240.0) *
            snowdesktop::animation::RuntimeDurationScale();
 }
@@ -411,8 +425,19 @@ static HRGN CreateDockWindowTransitionOcclusionRegion(
 
 bool DockWindowTransition::ApplyOcclusion(const RECT& hostBounds)
 {
-    const auto occluders = occlusionRectsProvider_
-        ? occlusionRectsProvider_(dockRect_) : std::vector<RECT>{};
+    std::vector<RECT> occluders;
+    if (occlusionRectsProvider_ && effect_ == DesktopEdgeSlideEffect)
+    {
+        for (const RECT monitor : animationMonitorRects_)
+        {
+            RECT overlap{};
+            if (!IntersectRect(&overlap, &hostBounds, &monitor)) continue;
+            const auto perMonitor = occlusionRectsProvider_(overlap);
+            occluders.insert(occluders.end(), perMonitor.begin(), perMonitor.end());
+        }
+    }
+    else if (occlusionRectsProvider_)
+        occluders = occlusionRectsProvider_(dockRect_);
     if (hasOcclusionRegion_ &&
         EqualRect(&hostBounds, &occlusionHostBounds_) &&
         occluders.size() == occlusionRects_.size() &&
@@ -691,6 +716,7 @@ struct DockWindowTransition::RestoreCloak
     ULONGLONG deadline = 0;
     double pollDeadlineMs = 0.0;
     HRESULT result = E_ABORT;
+    bool requireVisible = false;
     std::atomic<bool> completed{false};
 };
 DockWindowTransition::AnimationPreferences DockWindowTransition::AnimationPreferencesFor(const RECT& anchor) const
@@ -914,18 +940,30 @@ bool DockWindowTransition::StartRestore(
     return started;
 }
 
+bool DockWindowTransition::StartExternalRestore(HWND sourceWindow, DWORD deadline)
+{
+    if (snowdesktop::dock_minimize::UsesNativeTransition(sourceWindow) ||
+        !snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()))
+        return false;
+    if (IsActive()) Finish();
+    // The caller is inside the native window's restore notification. The
+    // overlay follows that operation and never submits a second restore.
+    return Start(sourceWindow, {}, DockWindowTransitionDirection::Restore,
+        [](HWND, DockWindowRestoreTransitionPhase) {}, nullptr, deadline);
+}
+
 bool DockWindowTransition::Start(
     HWND sourceWindow, RECT dockRect,
     DockWindowTransitionDirection direction,
     RestoreCallback restoreCallback,
-    HWND keepBelowWindow)
+    HWND keepBelowWindow, DWORD nativeRestoreDeadline)
 {
     snowdesktop::performance::Scope performanceScope("dock.transition", "prepare");
     nativeFallbackRequested_ = false;
     const auto preferences = AnimationPreferencesFor(dockRect);
     if (!SystemWindowAnimationsEnabled(preferences.effect) ||
         !sourceWindow || !IsWindow(sourceWindow) ||
-        !IsUsableRect(dockRect))
+        (preferences.effect != DesktopEdgeSlideEffect && !IsUsableRect(dockRect)))
         return false;
 
     HWND root = GetAncestor(sourceWindow, GA_ROOT);
@@ -1042,8 +1080,8 @@ bool DockWindowTransition::Start(
         // 失败检查：恢复动画只应在窗口确实处于最小化时播放。最小化命令
         // 可能被无响应进程丢弃（窗口从未进入 IsIconic），此时播放动画只会
         // 在幻影位置等待一个永远不会发生的恢复，看起来像动画卡死。
-        if (!ResolveRestoreWindowRect(sourceWindow_, windowRect) ||
-            !IsIconic(sourceWindow_))
+        if (!ResolveRestoreWindowRect(sourceWindow_, windowRect) || !IsIconic(sourceWindow_) ||
+            (effect_ == DesktopEdgeSlideEffect && !IsWindowVisible(sourceWindow_)))
         {
             Cancel();
             return false;
@@ -1051,6 +1089,24 @@ bool DockWindowTransition::Start(
     }
     windowRect_ = windowRect;
     dockRect_ = dockRect;
+    if (!EnumDisplayMonitors(nullptr, nullptr, CollectAnimationMonitor,
+            reinterpret_cast<LPARAM>(&animationMonitorRects_)))
+    {
+        Cancel();
+        nativeFallbackRequested_ = true;
+        return false;
+    }
+    if (effect_ == DesktopEdgeSlideEffect)
+    {
+        const auto destination = snowdesktop::window_edge_slide::ResolveDestination(windowRect_, animationMonitorRects_);
+        if (!destination)
+        {
+            Cancel();
+            return false;
+        }
+        dockRect_ = destination->bounds;
+        genieEdge_ = destination->edge;
+    }
     const RECT transitionAnchor = ResolveTransitionAnchor();
     fromRect_ = direction_ ==
             DockWindowTransitionDirection::Minimize
@@ -1079,9 +1135,9 @@ bool DockWindowTransition::Start(
         return false;
     }
 
-    // Fresh Genie and Attraction restores start fully transparent. Bind the
-    // shared image once the cloaked source has settled at its restored size.
-    const bool deferImage = (effect_ == 3 || effect_ == 4) &&
+    // These restores start with no visible image. Bind the shared image
+    // after the cloaked source has settled at its restored size.
+    const bool deferImage = (effect_ == 3 || effect_ == 4 || nativeRestoreDeadline) &&
         direction_ == DockWindowTransitionDirection::Restore;
     const auto& imageApi = snowdesktop::dock_thumbnail::WindowImageApi();
     if (deferImage && (!imageApi.create || !imageApi.querySize))
@@ -1098,15 +1154,8 @@ bool DockWindowTransition::Start(
     }
     if (deferImage) imageSource_ = L"deferred-restore";
 
-    if (!EnumDisplayMonitors(nullptr, nullptr, CollectAnimationMonitor,
-            reinterpret_cast<LPARAM>(&animationMonitorRects_)))
-    {
-        Cancel();
-        nativeFallbackRequested_ = true;
-        return false;
-    }
-    // A fresh restore starts with a transparent point at the Dock. Its full
-    // envelope must use actual restored geometry, after native preparation.
+    // Use the collapsed bounds until the native window supplies its restored
+    // geometry for the full animation envelope.
     imageHostRect_ = deferImage ? dockRect_ : ResolveImageHostRect();
     const auto safeHost = ResolveDockWindowNonFullscreenHostRect(
         imageHostRect_, animationMonitorRects_);
@@ -1185,7 +1234,21 @@ bool DockWindowTransition::Start(
     restoreCleanupDeadlineMs_ = 0.0;
     restoreVisibleTimeMs_ = 0.0;
     restoreFadeStartTimeMs_ = 0.0;
-    if (!BeginRestoreCloak()) { Finish(); return false; }
+    if (nativeRestoreDeadline)
+    {
+        const bool canCloak = snowdesktop::dock_minimize::RequestIsCurrent(nativeRestoreDeadline, GetTickCount()) &&
+            SetPropW(hwnd_, snowdesktop::dock_minimize::kPresentationDeadlineProperty,
+                ULongToHandle(nativeRestoreDeadline));
+        const bool cloaked = canCloak && AcquireSourceCloak(true) && sourceCloaked_;
+        RemovePropW(hwnd_, snowdesktop::dock_minimize::kPresentationDeadlineProperty);
+        if (!cloaked || !snowdesktop::dock_minimize::RequestIsCurrent(nativeRestoreDeadline, GetTickCount()))
+        {
+            Finish();
+            return false;
+        }
+        RequestRestoreForAnimation();
+    }
+    else if (!BeginRestoreCloak()) { Finish(); return false; }
     if (!ScheduleAnimationWake())
     {
         LogAbort(L"schedule");
@@ -1205,15 +1268,19 @@ bool DockWindowTransition::SourceIdentityCurrent() const
             GetPropW(sourceWindow_, snowdesktop::dock_minimize::kPresentationPendingProperty) == hwnd_);
 }
 
-bool DockWindowTransition::AcquireSourceCloak()
+bool DockWindowTransition::AcquireSourceCloak(bool nativeRestorePending)
 {
     // The animation owns only its temporary app-cloak bit. DWM continues to
     // compose this window, so its shared image stays available. Avoid changing
     // the source's setter-only native transition policy, which cannot be read
     // reliably and may already have been disabled by the application.
     bool acquired = false;
-    const HRESULT cloakHr = snowdesktop::dock_source_cloak::Acquire(sourceWindow_, hwnd_, acquired,
-        direction_ == DockWindowTransitionDirection::Restore && IsIconic(sourceWindow_));
+    // A native restore is already pending inside CBT. Set only the cloak;
+    // the Dock-specific operation would send a separate ShowWindow request.
+    const bool restoreWithCloak = !nativeRestorePending &&
+        direction_ == DockWindowTransitionDirection::Restore && IsIconic(sourceWindow_);
+    const HRESULT cloakHr = snowdesktop::dock_source_cloak::Acquire(
+        sourceWindow_, hwnd_, acquired, restoreWithCloak);
     if (acquired)
     {
         sourceCloaked_ = true;
@@ -1237,6 +1304,7 @@ void CALLBACK DockWindowTransition::RunRestoreCloak(PTP_CALLBACK_INSTANCE instan
     DWORD process = 0;
     if (GetTickCount64() < state.deadline &&
         GetWindowThreadProcessId(state.source, &process) == state.thread && process == state.process &&
+        (!state.requireVisible || IsWindowVisible(state.source)) &&
         snowdesktop::dock_source_cloak::IsLiveOwner(state.owner))
     {
         bool confirmed = false;
@@ -1267,6 +1335,7 @@ bool DockWindowTransition::BeginRestoreCloak()
     state->source = sourceWindow_;
     state->thread = sourceThread_;
     state->process = sourceProcess_;
+    state->requireVisible = effect_ == DesktopEdgeSlideEffect;
     state->owner = cloak::CaptureOwner(hwnd_);
     state->deadline = GetTickCount64() + kRestoreCleanupTimeoutMs;
     state->pollDeadlineMs = MonotonicTimeMilliseconds() + kRestoreCleanupTimeoutMs;
@@ -1963,11 +2032,14 @@ RECT DockWindowTransition::ResolveImageHostRect() const
     RECT host{};
     if (effect_ == DesktopEdgeSlideEffect)
     {
-        const auto monitor = MonitorFromRect(&dockRect_, MONITOR_DEFAULTTONULL);
-        MONITORINFO info{sizeof(info)};
-        if (!monitor || !GetMonitorInfoW(monitor, &info)) return {};
-        UnionRect(&host, &fromRect_, &toRect_);
-        IntersectRect(&host, &host, &info.rcWork);
+        RECT travel{};
+        UnionRect(&travel, &fromRect_, &toRect_);
+        for (const RECT monitor : animationMonitorRects_)
+        {
+            RECT visible{};
+            if (IntersectRect(&visible, &travel, &monitor))
+                UnionRect(&host, &host, &visible);
+        }
         return host;
     }
     if (effect_ == 4)
@@ -2185,12 +2257,12 @@ bool DockWindowTransition::StartCompositionTimeline(bool opacityOnly)
     Microsoft::WRL::ComPtr<IDCompositionAnimation> scaleX;
     Microsoft::WRL::ComPtr<IDCompositionAnimation> scaleY;
     Microsoft::WRL::ComPtr<IDCompositionAnimation> opacity;
-    const auto* scaleTimeline = effect_ == 1 ? &WindowScaleTimeline(direction_) : nullptr;
+    const auto* geometryTimeline = WindowGeometryTimeline(effect_, direction_);
     auto create = [&](float from, float to,
                       IDCompositionAnimation** animation) {
-        if (scaleTimeline)
+        if (geometryTimeline)
             return CreateWindowScaleAnimation(compositionDevice_.Get(),
-                *scaleTimeline, from, to, animationDurationMs_, animation);
+                *geometryTimeline, from, to, animationDurationMs_, animation);
         return CreateSmoothStepAnimation(
             compositionDevice_.Get(), from, to,
             animationDurationMs_, animation);
@@ -2300,8 +2372,9 @@ bool DockWindowTransition::ApplyFrame(double progress)
         return false;
 
     const double eased = EaseDockWindowTransition(progress);
-    const double geometryProgress = effect_ == 1
-        ? motion::Evaluate(WindowScaleTimeline(direction_), std::clamp(progress, 0.0, 1.0)).position
+    const auto* geometryTimeline = WindowGeometryTimeline(effect_, direction_);
+    const double geometryProgress = geometryTimeline
+        ? motion::Evaluate(*geometryTimeline, std::clamp(progress, 0.0, 1.0)).position
         : eased;
     RECT frame = InterpolateDockWindowTransitionRect(
         fromRect_, toRect_, geometryProgress);
@@ -2400,7 +2473,7 @@ bool DockWindowTransition::OnAnimationFrame(
     double nowMilliseconds)
 {
     snowdesktop::performance::Scope performanceScope("dock.transition", "frame");
-    if (!SourceIdentityCurrent())
+    if (!SourceIdentityCurrent() || (effect_ == DesktopEdgeSlideEffect && !IsWindowVisible(sourceWindow_)))
     {
         Finish();
         return false;
@@ -2701,9 +2774,8 @@ void DockWindowTransition::RequestRestoreForAnimation()
     preparingRestore_ = true;
     restoreGeometryStableTimeMs_ = 0.0;
     restoreCleanupDeadlineMs_ = MonotonicTimeMilliseconds() + kRestoreCleanupTimeoutMs;
-    // Source-thread preparation has already submitted the native restore and
-    // cloaked it before expansion. The callback updates activation/observation;
-    // it must not issue another restore to an already restored/maximized source.
+    // The source cloak is ready. Any callback updates activation/observation
+    // while the native operation supplies the restored geometry.
     restoreCallback_(sourceWindow_, DockWindowRestoreTransitionPhase::RequestRestore);
 }
 
@@ -2767,9 +2839,21 @@ bool DockWindowTransition::PrepareRestoredWindow(double now)
     {
         // Resolve both target geometry and source crop from the actual restored
         // window. WINDOWPLACEMENT and a minimized HWND cannot supply this crop.
+        const RECT previousAnchor = ResolveTransitionAnchor();
+        const bool refreshEdge = effect_ == DesktopEdgeSlideEffect &&
+            !EqualRect(&frame, &windowRect_) && EqualRect(&fromRect_, &previousAnchor);
         windowRect_ = frame;
         toRect_ = windowRect_;
         if (effect_ == 2) fromRect_ = toRect_;
+        if (refreshEdge)
+        {
+            if (const auto destination = snowdesktop::window_edge_slide::ResolveDestination(frame, animationMonitorRects_))
+            {
+                dockRect_ = destination->bounds;
+                genieEdge_ = destination->edge;
+            }
+            fromRect_ = ResolveTransitionAnchor();
+        }
         // A reversed Genie's interpolated frame is only a timing proxy: its
         // pulled edge can already reach the Dock outside that rectangle. Keep
         // the full deformation envelope when rebinding the restored image.

@@ -196,7 +196,9 @@ struct GeneralPagePresenter::Impl
     steam_room::Command steamRoomPrimaryCommand = steam_room::Command::Query;
     bool steamRoomVisible = false;
     bool steamRoomListening = false;
-    SettingsCard desktopBehaviorCard;
+    SettingsCard softwareDesktopCard;
+    SettingsCard showDesktopCard;
+    SettingsCard desktopItemsVisibilityCard;
     SettingsCard languageCard;
     SettingsCard quickNavigationCard;
     SettingsCard pageNavigationCard;
@@ -233,8 +235,7 @@ struct GeneralPagePresenter::Impl
     muxc::ToggleSwitch softwareDesktopHotkeyToggle{nullptr};
     HotkeyRecorder softwareDesktopHotkey;
     muxc::ToggleSwitch doubleClickHideToggle{nullptr};
-    muxc::ToggleSwitch windowEdgeRevealToggle{nullptr};
-    HotkeyRecorder windowEdgeRevealHotkey;
+    muxc::ToggleSwitch showDesktopOnWallpaperClickToggle{nullptr};
     muxc::ToggleSwitch idleHideToggle{nullptr};
     muxc::ToggleSwitch idleHidePauseToggle{nullptr};
     muxc::NumberBox idleHideDelay{nullptr};
@@ -262,8 +263,7 @@ struct GeneralPagePresenter::Impl
     SettingRow softwareDesktopHotkeyToggleRow;
     HotkeySettingRow softwareDesktopHotkeyRow;
     SettingRow doubleClickHideRow;
-    SettingRow windowEdgeRevealRow;
-    HotkeySettingRow windowEdgeRevealHotkeyRow;
+    SettingRow showDesktopOnWallpaperClickRow;
     SettingRow idleHideRow, idleHideDelayRow, idleHidePauseRow;
     SettingRow languageRow;
     SettingRow quickNavigationToggleRow;
@@ -300,7 +300,7 @@ struct GeneralPagePresenter::Impl
     winrt::event_token softwareDesktopToken{};
     winrt::event_token softwareDesktopHotkeyToken{};
     winrt::event_token doubleClickHideToken{};
-    winrt::event_token windowEdgeRevealToken{};
+    winrt::event_token showDesktopOnWallpaperClickToken{};
     winrt::event_token idleHideToken{}, idleHideDelayToken{}, idleHidePauseToken{};
     winrt::event_token languageSelectionToken{};
     winrt::event_token quickNavigationToken{};
@@ -629,7 +629,7 @@ struct GeneralPagePresenter::Impl
         });
         advancedFeaturesCard.content.Children().Append(advancedFeatureErrorExpander);
 
-        InitializeCard(desktopBehaviorCard, cardStyle, desktopRoot);
+        InitializeCard(softwareDesktopCard, cardStyle, desktopRoot);
         softwareDesktopToggle = muxc::ToggleSwitch{};
         softwareDesktopToggle.HorizontalAlignment(
             mux::HorizontalAlignment::Right);
@@ -640,25 +640,27 @@ struct GeneralPagePresenter::Impl
         doubleClickHideRow.Initialize(doubleClickHideToggle);
         softwareDesktopRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         doubleClickHideRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        desktopBehaviorCard.content.Children().Append(softwareDesktopRow.root);
+        softwareDesktopCard.content.Children().Append(softwareDesktopRow.root);
         softwareDesktopHotkeyToggle = muxc::ToggleSwitch{};
         softwareDesktopHotkeyToggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
         softwareDesktopHotkeyToggleRow.Initialize(softwareDesktopHotkeyToggle);
         softwareDesktopHotkeyToggleRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        desktopBehaviorCard.content.Children().Append(softwareDesktopHotkeyToggleRow.root);
+        softwareDesktopCard.content.Children().Append(softwareDesktopHotkeyToggleRow.root);
         softwareDesktopHotkeyRow.Initialize(softwareDesktopHotkey);
-        desktopBehaviorCard.content.Children().Append(softwareDesktopHotkeyRow.row.root);
-        desktopBehaviorCard.content.Children().Append(doubleClickHideRow.root);
-        windowEdgeRevealToggle = muxc::ToggleSwitch{};
-        windowEdgeRevealRow.Initialize(windowEdgeRevealToggle);
-        windowEdgeRevealRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        desktopBehaviorCard.content.Children().Append(windowEdgeRevealRow.root);
-        windowEdgeRevealHotkeyRow.Initialize(windowEdgeRevealHotkey);
-        desktopBehaviorCard.content.Children().Append(windowEdgeRevealHotkeyRow.row.root);
+        softwareDesktopCard.content.Children().Append(softwareDesktopHotkeyRow.row.root);
+
+        InitializeCard(showDesktopCard, cardStyle, desktopRoot);
+        showDesktopOnWallpaperClickToggle = muxc::ToggleSwitch{};
+        showDesktopOnWallpaperClickRow.Initialize(showDesktopOnWallpaperClickToggle);
+        showDesktopOnWallpaperClickRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        showDesktopCard.content.Children().Append(showDesktopOnWallpaperClickRow.root);
+
+        InitializeCard(desktopItemsVisibilityCard, cardStyle, desktopRoot);
+        desktopItemsVisibilityCard.content.Children().Append(doubleClickHideRow.root);
         idleHideToggle = muxc::ToggleSwitch{};
         idleHideRow.Initialize(idleHideToggle);
         idleHideRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        desktopBehaviorCard.content.Children().Append(idleHideRow.root);
+        desktopItemsVisibilityCard.content.Children().Append(idleHideRow.root);
         idleHideDelay = muxc::NumberBox{};
         idleHideDelay.Minimum(1);
         idleHideDelay.Maximum(snowdesktop::desktop_idle_hide::kMaxDelaySeconds);
@@ -668,11 +670,11 @@ struct GeneralPagePresenter::Impl
         idleHideDelay.Width(140);
         idleHideDelayRow.Initialize(idleHideDelay);
         idleHideDelayRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        desktopBehaviorCard.content.Children().Append(idleHideDelayRow.root);
+        desktopItemsVisibilityCard.content.Children().Append(idleHideDelayRow.root);
         idleHidePauseToggle = muxc::ToggleSwitch{};
         idleHidePauseRow.Initialize(idleHidePauseToggle);
         idleHidePauseRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        desktopBehaviorCard.content.Children().Append(idleHidePauseRow.root);
+        desktopItemsVisibilityCard.content.Children().Append(idleHidePauseRow.root);
 
         InitializeCard(languageCard, cardStyle, root);
         languageCombo = muxc::ComboBox{};
@@ -784,7 +786,6 @@ struct GeneralPagePresenter::Impl
         // Indent only the dependent label; editor trailing edges remain shared
         // with each parent switch, including the two page-navigation shortcuts.
         for (const auto& row : {softwareDesktopHotkeyRow.row.root,
-                 windowEdgeRevealHotkeyRow.row.root,
                  quickNavigationHotkeyRow.row.root,
                  previousPageHotkeyRow.row.root, nextPageHotkeyRow.row.root,
                  gridPreviewHotkeyRow.row.root,
@@ -794,10 +795,11 @@ struct GeneralPagePresenter::Impl
             row.Margin({0.0, 0.0, 0.0, 0.0});
             presenter_controls::StyleSettingsSubrow(row, false, 16.0);
         }
-        for (const auto* card : {&startupCard, &desktopBehaviorCard, &languageCard,
+        for (const auto* card : {&startupCard, &softwareDesktopCard, &showDesktopCard,
+                 &desktopItemsVisibilityCard, &languageCard,
                  &quickNavigationCard, &pageNavigationCard, &gridPreviewCard, &desktopPassthroughCard})
             presenter_controls::UpdateSettingsSubrows(card->content, 0.0);
-        for (const auto& row : {softwareDesktopHotkeyRow.row.root, windowEdgeRevealHotkeyRow.row.root, quickNavigationHotkeyRow.row.root,
+        for (const auto& row : {softwareDesktopHotkeyRow.row.root, quickNavigationHotkeyRow.row.root,
                  previousPageHotkeyRow.row.root, nextPageHotkeyRow.row.root,
                  gridPreviewHotkeyRow.row.root, desktopPassthroughHotkeyRow.row.root})
             presenter_controls::StyleSettingsSubrow(row, false, 16.0);
@@ -892,11 +894,10 @@ struct GeneralPagePresenter::Impl
                     settings.doubleClickHideDesktop = enabled;
                 });
             });
-        windowEdgeRevealToken = windowEdgeRevealToggle.Toggled([this](const auto&, const auto&) {
-            const bool enabled = windowEdgeRevealToggle.IsOn();
-            UpdateDependentEnabledStates();
+        showDesktopOnWallpaperClickToken = showDesktopOnWallpaperClickToggle.Toggled([this](const auto&, const auto&) {
+            const bool enabled = showDesktopOnWallpaperClickToggle.IsOn();
             CommitGeneral([enabled](GeneralSettings& settings) {
-                settings.windowEdgeRevealEnabled = enabled;
+                settings.showDesktopOnWallpaperClick = enabled;
             });
         });
         idleHideToken = idleHideToggle.Toggled([this](const auto&, const auto&) {
@@ -1015,13 +1016,6 @@ struct GeneralPagePresenter::Impl
 
     void BindHotkeyRecorders()
     {
-        BindHotkeyRecorder(windowEdgeRevealHotkey, SettingsHostActions::HotkeyTarget::WindowEdgeReveal,
-            [this](HotkeyChord chord) {
-                CommitGeneral([chord](GeneralSettings& settings) {
-                    settings.windowEdgeRevealHotkeyModifiers = chord.modifiers;
-                    settings.windowEdgeRevealHotkeyVirtualKey = chord.virtualKey;
-                });
-            });
         softwareDesktopHotkey.SetDefaultValue(Chord(MOD_CONTROL | MOD_ALT, 'S'));
         BindHotkeyRecorder(softwareDesktopHotkey,
             SettingsHostActions::HotkeyTarget::SoftwareDesktop,
@@ -1109,9 +1103,7 @@ struct GeneralPagePresenter::Impl
         softwareDesktopHotkey.SetValue(Chord(settings.softwareDesktopHotkeyModifiers,
             settings.softwareDesktopHotkeyVirtualKey), generation);
         doubleClickHideToggle.IsOn(settings.doubleClickHideDesktop);
-        windowEdgeRevealToggle.IsOn(settings.windowEdgeRevealEnabled);
-        windowEdgeRevealHotkey.SetValue(Chord(settings.windowEdgeRevealHotkeyModifiers,
-            settings.windowEdgeRevealHotkeyVirtualKey), generation);
+        showDesktopOnWallpaperClickToggle.IsOn(settings.showDesktopOnWallpaperClick);
         idleHideToggle.IsOn(settings.desktopIdleHideEnabled);
         const double idleSeconds = snowdesktop::desktop_idle_hide::NormalizeDelay(settings.desktopIdleHideDelaySeconds);
         if (number_box_update_rules::ShouldWriteValue(idleHideDelay.Value(), idleSeconds))
@@ -1171,8 +1163,6 @@ struct GeneralPagePresenter::Impl
         idleHidePauseToggle.IsEnabled(idleHideToggle.IsOn());
         idleHidePauseRow.SetEnabled(idleHideToggle.IsOn());
         UpdateConditionalHintVisibility();
-        SetRecorderEnabled(windowEdgeRevealHotkey, windowEdgeRevealToggle.IsOn());
-        windowEdgeRevealHotkeyRow.row.SetEnabled(windowEdgeRevealToggle.IsOn());
         SetRecorderEnabled(softwareDesktopHotkey, softwareDesktopHotkeyToggle.IsOn());
         softwareDesktopHotkeyRow.row.SetEnabled(softwareDesktopHotkeyToggle.IsOn());
         SetRecorderEnabled(
@@ -1324,7 +1314,9 @@ struct GeneralPagePresenter::Impl
         SetCardText(advancedFeaturesCard,
             "settings.general.advancedFeatures");
         ApplySteamRoom(steamRoomState);
-        SetCardText(desktopBehaviorCard, "settings.desktop.behavior");
+        SetCardText(softwareDesktopCard, "settings.desktop.behavior.softwareDesktop");
+        SetCardText(showDesktopCard, "settings.desktop.behavior.showDesktop");
+        SetCardText(desktopItemsVisibilityCard, "settings.desktop.behavior.itemsVisibility");
         SetCardText(languageCard, "app.settings.language");
         languageCard.title.Visibility(mux::Visibility::Collapsed);
         SetCardText(quickNavigationCard, "app.settings.quick_navigation");
@@ -1370,11 +1362,9 @@ struct GeneralPagePresenter::Impl
         muxa::AutomationProperties::SetName(softwareDesktopHotkeyToggle,
             softwareDesktopHotkeyToggleRow.label.Text());
         doubleClickHideRow.SetText(L("app.settings.double_click_hide"));
-        windowEdgeRevealRow.SetText(L("settings.desktop.windowEdgeReveal"),
-            L("settings.desktop.windowEdgeReveal.description"));
-        windowEdgeRevealHotkeyRow.row.SetText(L("app.settings.hotkey"));
-        windowEdgeRevealHotkey.SetText(HotkeyText(L("settings.desktop.windowEdgeReveal")));
-        muxa::AutomationProperties::SetName(windowEdgeRevealToggle, windowEdgeRevealRow.label.Text());
+        showDesktopOnWallpaperClickRow.SetText(L("settings.desktop.showDesktopOnWallpaperClick"),
+            L("settings.desktop.showDesktopOnWallpaperClick.description"));
+        muxa::AutomationProperties::SetName(showDesktopOnWallpaperClickToggle, showDesktopOnWallpaperClickRow.label.Text());
         idleHideRow.SetText(L("settings.desktop.idleHide"), L("settings.desktop.idleHide.description"));
         idleHideDelayRow.SetText(L("settings.desktop.idleHide.delay"));
         idleHidePauseRow.SetText(L("settings.desktop.idleHide.pauseWithWindows"));
@@ -1819,7 +1809,6 @@ struct GeneralPagePresenter::Impl
             for (HotkeyRecorder* recorder : {
                      &quickNavigationHotkey,
                      &softwareDesktopHotkey,
-                     &windowEdgeRevealHotkey,
                      &previousPageHotkey,
                      &nextPageHotkey,
                      &gridPreviewHotkey,
@@ -1860,7 +1849,7 @@ struct GeneralPagePresenter::Impl
             softwareDesktopToggle.Toggled(softwareDesktopToken);
             softwareDesktopHotkeyToggle.Toggled(softwareDesktopHotkeyToken);
             doubleClickHideToggle.Toggled(doubleClickHideToken);
-            windowEdgeRevealToggle.Toggled(windowEdgeRevealToken);
+            showDesktopOnWallpaperClickToggle.Toggled(showDesktopOnWallpaperClickToken);
             idleHideToggle.Toggled(idleHideToken);
             idleHideDelay.ValueChanged(idleHideDelayToken);
             idleHidePauseToggle.Toggled(idleHidePauseToken);
@@ -1877,7 +1866,6 @@ struct GeneralPagePresenter::Impl
         quickOptions->Close();
         quickNavigationHotkey.Close();
         softwareDesktopHotkey.Close();
-        windowEdgeRevealHotkey.Close();
         previousPageHotkey.Close();
         nextPageHotkey.Close();
         gridPreviewHotkey.Close();
@@ -2007,8 +1995,7 @@ void GeneralPagePresenter::RegisterFocusTargets(
             "general.floatingDock.hotkey"});
     registerAliases(impl_->doubleClickHideToggle,
         {"desktop.doubleClickHide", "general.doubleClickHide"});
-    registerAliases(impl_->windowEdgeRevealToggle, {"desktop.windowEdgeReveal"});
-    registerAliases(impl_->windowEdgeRevealHotkey.FocusTarget(), {"desktop.windowEdgeReveal.hotkey"});
+    registerAliases(impl_->showDesktopOnWallpaperClickToggle, {"desktop.showDesktopOnWallpaperClick"});
     registerAliases(impl_->idleHideToggle, {"desktop.idleHide"});
     registerAliases(impl_->idleHideDelay, {"desktop.idleHide.delay"});
     registerAliases(impl_->idleHidePauseToggle, {"desktop.idleHide.pauseWithWindows"});
@@ -2056,9 +2043,6 @@ mux::FrameworkElement GeneralPagePresenter::FocusTarget(std::string_view focusId
     if (focusId == "desktop.softwareDesktopHotkey.hotkey")
         return hotkeyTarget(impl_->softwareDesktopHotkey, impl_->softwareDesktopHotkeyToggle,
             impl_->softwareDesktopHotkeyToggleRow.label.Text().c_str());
-    if (focusId == "desktop.windowEdgeReveal.hotkey")
-        return hotkeyTarget(impl_->windowEdgeRevealHotkey, impl_->windowEdgeRevealToggle,
-            impl_->windowEdgeRevealRow.label.Text().c_str());
     if (focusId == "general.quickNavigation.hotkey")
         return hotkeyTarget(impl_->quickNavigationHotkey, impl_->quickNavigationToggle,
             impl_->quickNavigationToggleRow.label.Text().c_str());
@@ -2133,7 +2117,6 @@ bool GeneralPagePresenter::IsHotkeyCaptureActive() const noexcept
 {
     if (!impl_ || impl_->closed || !impl_->active) return false;
     return impl_->quickNavigationHotkey.IsCapturing() ||
-        impl_->windowEdgeRevealHotkey.IsCapturing() ||
         impl_->softwareDesktopHotkey.IsCapturing() ||
         impl_->previousPageHotkey.IsCapturing() ||
         impl_->nextPageHotkey.IsCapturing() ||
@@ -2150,7 +2133,6 @@ void GeneralPagePresenter::CaptureRegisteredHotkey(
     for (HotkeyRecorder* recorder : {
              &impl_->quickNavigationHotkey,
              &impl_->softwareDesktopHotkey,
-             &impl_->windowEdgeRevealHotkey,
              &impl_->previousPageHotkey,
              &impl_->nextPageHotkey,
              &impl_->gridPreviewHotkey,

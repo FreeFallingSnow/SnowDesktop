@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "desktop/window_edge_reveal.h"
+#include "shell/power_user_menu.h"
 #include "ui/input/private_pointer.h"
 
 #include <cstdlib>
@@ -7,34 +8,36 @@
 
 void DesktopApp::ApplyWindowEdgeRevealSettings()
 {
-    if (!generalSettings_.windowEdgeRevealEnabled)
-    {
+    if (!generalSettings_.showDesktopOnWallpaperClick)
         CancelWindowEdgeRevealClick();
+    if (!generalSettings_.nativeWindowSlideAnimationEnabled)
         windowEdgeReveal_.reset();
-        return;
-    }
-    if (!windowEdgeReveal_)
+    else if (!windowEdgeReveal_)
     {
         windowEdgeReveal_ = std::make_unique<snowdesktop::WindowEdgeReveal>(
             instance_, uiAnimationScheduler_,
             [this](const RECT& bounds) { return GetDockWindowTransitionOcclusionRects(bounds); });
     }
-    windowEdgeReveal_->ConfigureHotkey(controlHwnd_, generalSettings_.windowEdgeRevealHotkeyModifiers,
-        generalSettings_.windowEdgeRevealHotkeyVirtualKey);
+    UpdateDockExternalMinimizeTargets();
 }
 
 void DesktopApp::ResetWindowEdgeReveal()
 {
     CancelWindowEdgeRevealClick();
-    if (windowEdgeReveal_) windowEdgeReveal_->RestoreImmediately();
+    if (windowEdgeReveal_) windowEdgeReveal_->Reset();
 }
 
 void DesktopApp::ToggleWindowEdgeReveal()
 {
     CancelWindowEdgeRevealClick();
-    if (windowEdgeReveal_ && !exitRequested_ && !reloading_ && !mouseDown_ && !marqueeActive_ &&
-        !dragSession_.HasContext() && !dragDropController_.IsTransportActive())
-        windowEdgeReveal_->Toggle(d2dDevice_.Get(), dcompDevice_.Get());
+    if (!generalSettings_.showDesktopOnWallpaperClick || exitRequested_ || reloading_ ||
+        mouseDown_ || marqueeActive_ || dragSession_.HasContext() ||
+        dragDropController_.IsTransportActive() || !controlHwnd_)
+        return;
+    // The Shell can wait for an app's window hook. Keep the receiving UI
+    // thread free to acknowledge that hook while Explorer does the toggle.
+    shellModelWork_.Submit(L"show-desktop", [] { return snowdesktop::power_user_menu::ToggleDesktop(); },
+        [](DWORD) {}, controlHwnd_, kBackgroundShellReadyMessage);
 }
 
 void DesktopApp::HandleWindowEdgeRevealClick()
@@ -59,14 +62,10 @@ void DesktopApp::CancelWindowEdgeRevealClick()
         uiAnimationScheduler_.Cancel(std::exchange(windowEdgeRevealClickToken_, 0));
 }
 
-bool DesktopApp::MatchesWindowEdgeRevealHotkey(UINT modifiers, UINT virtualKey) const
-{
-    return windowEdgeReveal_ && windowEdgeReveal_->MatchesHotkey(modifiers, virtualKey);
-}
-
 bool DesktopApp::IsWindowEdgeRevealClick(POINT releasedAt, WPARAM buttons) const
 {
-    if (!windowEdgeReveal_ || !customDesktopVisible_ || desktopIconsHidden_ || desktopPassthroughActive_ || !mouseDown_ ||
+    if (!generalSettings_.showDesktopOnWallpaperClick ||
+        !customDesktopVisible_ || desktopIconsHidden_ || desktopPassthroughActive_ || !mouseDown_ ||
         mouseDownHit_ || marqueeActive_ || mouseDownWidgetIndex_ < widgets_.size() ||
         IsCollectionPopupInteractive() || (buttons & (MK_CONTROL | MK_SHIFT | MK_RBUTTON | MK_MBUTTON)) ||
         (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000))
@@ -88,9 +87,4 @@ bool DesktopApp::IsWindowEdgeRevealClick(POINT releasedAt, WPARAM buttons) const
 void DesktopApp::ObserveWindowEdgeRevealEvent(HWND window, DWORD event)
 {
     if (windowEdgeReveal_) windowEdgeReveal_->ObserveWindow(window, event);
-}
-
-bool DesktopApp::OwnsWindowEdgeMinimize(HWND window) const
-{
-    return windowEdgeReveal_ && windowEdgeReveal_->OwnsMinimize(window);
 }
