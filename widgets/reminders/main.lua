@@ -6,6 +6,8 @@ local taskOrder = module.require("modules/task_order.lua")
 
 local EDGE_FADE = widget.hasFeature("draw.clip.edgeFade")
 local hasBar = widget.hasFeature("widget.bar") and widget.hasFeature("draw.text.inkAlignment")
+local PANEL_WIDTH = 360
+local PANEL_HEIGHT = 280
 
 local function componentMetrics()
     local row = ui.metrics().layoutRowHeight
@@ -394,6 +396,7 @@ local function registerRegion(key, shape, cursor, events, accessibility,
 end
 
 local function render(context, model)
+    local inPanel = context.surface == "panel" or context.surface == "popover"
     if (context.surface or "desktop") == "desktop" and not context.selected then
         model.selectedId = nil
         model.editingTaskId = nil
@@ -408,7 +411,7 @@ local function render(context, model)
     local metrics = componentMetrics()
     local unit = metrics.strokeWidth
     local function px(value) return value * unit end
-    local gap = metrics.spacingSm
+    local gap = inPanel and metrics.spacingXs or metrics.spacingSm
     local palette = getPalette()
     local urgencyLabels = priorityLabels()
     local scale = fontScale()
@@ -418,7 +421,8 @@ local function render(context, model)
     local titleFont = metrics.titleFontSize * scale
     local total = taskCounts()
 
-    local contentInset = metrics.spacingSm
+    -- The popup host already insets its content rectangle.
+    local contentInset = inPanel and 0 or metrics.spacingSm
     local inputY = contentInset
     local addSize = metrics.layoutRowHeight
     local inputW = math.max(unit,
@@ -500,7 +504,7 @@ local function render(context, model)
 
     local listTop = math.min(h,
         inputY + inputH + metrics.spacingXs)
-    local listBottom = h - metrics.spacingXs
+    local listBottom = h - (inPanel and 0 or metrics.spacingXs)
     local viewportH = math.max(unit, listBottom - listTop)
     -- The scroll viewport reaches the component edge; card spacing is inside it.
     local viewportShape = { type = "rect", x = 0, y = listTop,
@@ -765,8 +769,8 @@ local function event(_context, model, value)
     if value.id == "task.openBarPanel" then
         widget.openPanel({
             title = l10n.tr("lua_widget.reminders.name"),
-            width = 360,
-            height = 320,
+            width = PANEL_WIDTH,
+            height = PANEL_HEIGHT,
         })
         return
     end
@@ -1014,8 +1018,8 @@ descriptor = {
         size = barSize,
         render = renderBar,
         panel = render,
-        panelWidth = 360,
-        panelHeight = 320,
+        panelWidth = PANEL_WIDTH,
+        panelHeight = PANEL_HEIGHT,
     } or nil,
     dock = hasBar and widget.hasFeature("widget.panel") and {
         size = barSize,
