@@ -577,7 +577,6 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
 void ApplyStatusBarAppNameOrder(std::vector<StatusBarItem>& items, std::string_view before, std::string_view after,
     bool hideDuplicateQuickSearch)
 {
-    if (before.empty() && after.empty()) return;
     const auto appName = std::find_if(items.begin(), items.end(), [](const auto& item) {
         return item.left && item.action == StatusBarAction::MenuForegroundAppName;
     });
@@ -596,7 +595,10 @@ void ApplyStatusBarAppNameOrder(std::vector<StatusBarItem>& items, std::string_v
         if (previous != items.end()) target = std::next(previous);
         else
         {
-            const auto button = std::find_if(items.rbegin(), items.rend(), IsStatusBarLeadingButton);
+            const auto button = std::find_if(items.rbegin(), items.rend(), [&](const auto& item) {
+                return IsStatusBarLeadingButton(item) &&
+                    (!hideDuplicateQuickSearch || item.action != StatusBarAction::QuickSearch);
+            });
             target = button == items.rend() ? items.begin() : button.base();
         }
     }
@@ -605,7 +607,8 @@ void ApplyStatusBarAppNameOrder(std::vector<StatusBarItem>& items, std::string_v
 }
 
 void AppendStatusBarWidgetItems(std::vector<StatusBarItem>& items,
-    std::vector<StatusBarWidgetItem> widgets, bool merged, std::span<const std::string> metricOrder)
+    std::vector<StatusBarWidgetItem> widgets, bool merged, std::span<const std::string> metricOrder,
+    std::span<const std::string> leftOrder)
 {
     if (widgets.empty()) return;
     const auto right = std::find_if(items.begin(), items.end(), [](const auto& item) {
@@ -626,8 +629,8 @@ void AppendStatusBarWidgetItems(std::vector<StatusBarItem>& items,
         {
             if (widget.position != position) continue;
             StatusBarItem item{};
-            const std::string_view prefix = position == WidgetBarPosition::StatusMixed
-                ? "bar-widget:" : "widget:";
+            const auto prefix = position == WidgetBarPosition::StatusMixed
+                ? kStatusBarMetricWidgetPrefix : kStatusBarLeadingWidgetPrefix;
             item.key = std::string(prefix) + WideToUtf8(widget.id);
             item.action = StatusBarAction::Widget;
             item.left = !IsTrailingWidgetPosition(position);
@@ -661,6 +664,23 @@ void AppendStatusBarWidgetItems(std::vector<StatusBarItem>& items,
         if (at == right) append(WidgetBarPosition::StatusTrailing);
         if (at == items.end()) break;
         arranged.push_back(std::move(*at));
+    }
+    if (!leftOrder.empty())
+    {
+        std::vector<StatusBarItem*> destinations;
+        std::vector<StatusBarItem> leading;
+        for (auto& item : arranged)
+            if (IsStatusBarLeadingOrderItem(item))
+            {
+                destinations.push_back(&item);
+                leading.push_back(std::move(item));
+            }
+        const auto rank = [&](const auto& item) { return std::find(leftOrder.begin(), leftOrder.end(), item.key); };
+        std::stable_sort(leading.begin(), leading.end(), [&](const auto& left, const auto& right) {
+            return rank(left) < rank(right);
+        });
+        for (std::size_t index = 0; index < leading.size(); ++index)
+            *destinations[index] = std::move(leading[index]);
     }
     items = std::move(arranged);
 }
@@ -705,6 +725,7 @@ std::optional<BarWidgetDropTarget> ResolveStatusBarWidgetDropTarget(std::span<co
     for (const auto& item : items)
     {
         const auto position = item.widget ? item.widget->position :
+            IsStatusBarLeadingButton(item) ? Position::StatusLeading :
             IsStatusBarMetric(item.action) ? Position::StatusMixed : Position::Desktop;
         auto lane = std::find_if(lanes.begin(), lanes.end(),
             [position](const auto& candidate) { return candidate.position == position && candidate.enabled; });
@@ -722,6 +743,7 @@ std::optional<BarWidgetDropTarget> ResolveStatusBarWidgetDropTarget(std::span<co
         BarWidgetDropTarget next{position, index + (after ? 1 : 0), {edge, 0, edge, 0},
             item.widget ? item.widget->id : std::wstring{}, after,
             position == Position::StatusMixed ? item.key : std::string{}};
+        if (position == Position::StatusLeading) next.leftNeighbor = item.key;
         if (IsDockWidgetPosition(position) && item.widget && !item.widget->id.empty() &&
             IsDockWidgetStackPoint(item.bounds, point, false))
         {
@@ -740,7 +762,7 @@ std::optional<BarWidgetDropTarget> ResolveStatusBarWidgetDropTarget(std::span<co
         const bool approachFromDock = lane.position == Position::DockLeading ? point.x >= lane.boundary :
             lane.position == Position::DockTrailing && point.x < lane.boundary;
         const bool sharedEmptyBoundary = target && target->neighbor.empty() && target->mixedNeighbor.empty() &&
-            target->marker.left == lane.boundary;
+            target->leftNeighbor.empty() && target->marker.left == lane.boundary;
         if (target && (nearest < distance || (nearest == distance && !(sharedEmptyBoundary && approachFromDock))))
             continue;
         setTarget(distance, {lane.position, lane.count, {lane.boundary, 0, lane.boundary, 0}});
@@ -754,11 +776,13 @@ std::size_t InsertStatusBarWidgetDropPreview(std::vector<StatusBarItem>& items,
     using Position = WidgetBarPosition;
     const auto position = target.position;
     const auto inLane = [position](const StatusBarItem& item) {
+        if (position == Position::StatusLeading) return IsStatusBarLeadingOrderItem(item);
         return item.widget ? item.widget->position == position :
             position == Position::StatusMixed && IsStatusBarMetric(item.action);
     };
     const auto neighbor = std::find_if(items.begin(), items.end(), [&](const auto& item) {
         if (!inLane(item)) return false;
+        if (!target.leftNeighbor.empty()) return item.key == target.leftNeighbor;
         if (!target.mixedNeighbor.empty()) return item.key == target.mixedNeighbor;
         return !target.neighbor.empty() && item.widget && item.widget->id == target.neighbor;
     });
@@ -794,7 +818,12 @@ std::size_t InsertStatusBarWidgetDropPreview(std::vector<StatusBarItem>& items,
         }
     }
     StatusBarItem gap{};
-    gap.key = "widget-drop-preview";
+    gap.key = kStatusBarWidgetDropPreviewKey;
+    if (!sourceId.empty() && (position == Position::StatusLeading || position == Position::StatusMixed))
+    {
+        const auto prefix = position == Position::StatusLeading ? kStatusBarLeadingWidgetPrefix : kStatusBarMetricWidgetPrefix;
+        gap.key = std::string(prefix) + WideToUtf8(std::wstring(sourceId));
+    }
     gap.action = StatusBarAction::None;
     gap.left = !IsTrailingWidgetPosition(position);
     gap.widget.emplace();

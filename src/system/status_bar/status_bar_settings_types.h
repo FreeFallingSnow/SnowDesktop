@@ -10,16 +10,26 @@
 
 namespace snowdesktop
 {
+inline constexpr std::string_view kStatusBarLeadingWidgetPrefix = "widget:";
 inline constexpr std::string_view kStatusBarMetricWidgetPrefix = "bar-widget:";
-inline constexpr std::size_t kMaxStatusBarMetricOrderEntries = 512;
+inline constexpr std::size_t kMaxStatusBarOrderEntries = 512;
+
+constexpr bool IsStatusBarWidgetOrderKey(std::string_view key, std::string_view prefix) noexcept
+{
+    if (!key.starts_with(prefix) || key.size() <= prefix.size() || key.size() > 4096) return false;
+    for (const unsigned char ch : key.substr(prefix.size()))
+        if (ch < 0x20 || ch == 0x7f) return false;
+    return true;
+}
+
+constexpr bool IsStatusBarLeadingWidgetKey(std::string_view key) noexcept
+{
+    return IsStatusBarWidgetOrderKey(key, kStatusBarLeadingWidgetPrefix);
+}
 
 constexpr bool IsStatusBarMetricWidgetKey(std::string_view key) noexcept
 {
-    if (!key.starts_with(kStatusBarMetricWidgetPrefix) || key.size() <= kStatusBarMetricWidgetPrefix.size() ||
-        key.size() > 4096) return false;
-    for (const unsigned char ch : key.substr(kStatusBarMetricWidgetPrefix.size()))
-        if (ch < 0x20 || ch == 0x7f) return false;
-    return true;
+    return IsStatusBarWidgetOrderKey(key, kStatusBarMetricWidgetPrefix);
 }
 
 struct StatusBarAppearanceRule

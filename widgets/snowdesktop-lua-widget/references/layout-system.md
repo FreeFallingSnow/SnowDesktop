@@ -50,8 +50,9 @@ models only for an intentional overlay with explicit boundaries.
 Use `widget.hasFeature("widget.bar")` before declaring bar surfaces. Continue
 to provide the desktop `render` or `view` for older hosts.
 
-- **Status bar.** Use a `glyph` as the bar content for a compact icon in
-  either the left or the right icon sequence. Provide `render` to draw custom
+- **Status bar.** Use a `glyph` as the bar content for a compact icon. Users
+  can order it among the leading native buttons or in the trailing icon
+  sequence. Provide `render` to draw custom
   foreground content. The host lets the user sort that entry among monitoring
   items and draws the bar material. For either kind, choose `shortcut` to keep
   the desktop card or `placement` to move the instance onto the bar. Icons use

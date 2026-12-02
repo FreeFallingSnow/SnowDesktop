@@ -34,5 +34,6 @@ struct BarWidgetDropTarget
     LONG requestedExtent = 0;        // Measured insertion width before viewport clipping.
     HMONITOR dockMonitor = nullptr;
     std::wstring draggedId;
+    std::string leftNeighbor;
 };
 }

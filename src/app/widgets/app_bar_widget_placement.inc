@@ -56,12 +56,16 @@ bool DesktopApp::CanCombineDockWidgets(const std::wstring& sourceId, const std::
         CanDockLuaWidget(widgets_[moving]) && CanDockLuaWidget(widgets_[target]);
 }
 
-void DesktopApp::CollectMixedStatusEntries(const DesktopWidget& widget, std::vector<std::wstring>& entries) const
+void DesktopApp::CollectStatusOrderEntries(const DesktopWidget& widget, std::vector<std::wstring>& entries) const
 {
     for (const auto& id : snowdesktop::lua_stack::Members(widget))
-        if (const auto index = FindWidgetIndexById(id); index < widgets_.size() &&
-            widgets_[index].barPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed)
+    {
+        const auto index = FindWidgetIndexById(id);
+        if (index >= widgets_.size()) continue;
+        const auto& placement = widgets_[index].barPlacement;
+        if (placement.OnBar() && !snowdesktop::IsDockWidgetPosition(placement.position))
             entries.push_back(id);
+    }
 }
 
 void DesktopApp::TrackBarWidgetReveal()
@@ -247,7 +251,8 @@ void DesktopApp::SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDrop
         const auto& next = *target;
         if (previous.position == next.position && previous.index == next.index &&
             previous.neighbor == next.neighbor && previous.afterNeighbor == next.afterNeighbor &&
-            previous.mixedNeighbor == next.mixedNeighbor && previous.stackTarget == next.stackTarget &&
+            previous.mixedNeighbor == next.mixedNeighbor && previous.leftNeighbor == next.leftNeighbor &&
+            previous.stackTarget == next.stackTarget &&
             previous.statusMonitor == next.statusMonitor && previous.dockMonitor == next.dockMonitor &&
             previous.draggedId == next.draggedId && previous.requestedExtent == next.requestedExtent &&
             EqualRect(&previous.marker, &next.marker)) return;
@@ -334,26 +339,67 @@ bool DesktopApp::PreviewDesktopBarWidgetDrop(std::wstring id, POINT point,
     return true;
 }
 
-void DesktopApp::UpdateBarWidgetMixedOrder(std::wstring_view id, const snowdesktop::BarWidgetDropTarget* target,
+void DesktopApp::CompleteStatusBarLeadingWidgetOrder(std::vector<std::string>& order,
+    std::wstring_view except) const
+{
+    using Position = snowdesktop::WidgetBarPosition;
+    std::vector<const DesktopWidget*> leading;
+    for (const auto& widget : widgets_)
+    {
+        if (widget.id == except) continue;
+        if (widget.barPlacement.position == Position::StatusLeading)
+            leading.push_back(&widget);
+        else if (widget.barPlacement.position == Position::StatusMixed && widgetEngine_)
+        {
+            const auto presentation = widgetEngine_->GetBarPresentation(widget.id);
+            if (presentation && !presentation->statusContent && !presentation->statusGlyph.empty())
+                leading.push_back(&widget);
+        }
+    }
+    std::stable_sort(leading.begin(), leading.end(), [](const auto* left, const auto* right) {
+        return left->barPlacement.order < right->barPlacement.order;
+    });
+    // Keep recently ordered keys in place. Recover old widget-only ranks by
+    // inserting a missing key before its next surviving widget neighbor.
+    auto next = order.end();
+    for (auto widget = leading.rbegin(); widget != leading.rend(); ++widget)
+    {
+        auto key = std::string(snowdesktop::kStatusBarLeadingWidgetPrefix) + WideToUtf8((*widget)->id);
+        const auto found = std::find(order.begin(), order.end(), key);
+        next = found != order.end() ? found : order.insert(next, std::move(key));
+    }
+}
+
+void DesktopApp::UpdateBarWidgetStatusOrder(std::wstring_view id, const snowdesktop::BarWidgetDropTarget* target,
     std::span<const std::wstring> removedEntries)
 {
     if (!settingsController_) return;
+    using Position = snowdesktop::WidgetBarPosition;
     auto settings = settingsController_->Snapshot()->values.general;
-    auto& order = settings.statusBar.metricOrder;
-    const std::string key = std::string(snowdesktop::kStatusBarMetricWidgetPrefix) + WideToUtf8(std::wstring(id));
-    if (removedEntries.empty() && target && target->mixedNeighbor == key &&
-        std::find(order.begin(), order.end(), key) != order.end()) return;
-    const auto previous = order;
-    if (!id.empty()) std::erase(order, key);
-    for (const auto& removed : removedEntries)
-        std::erase(order, std::string(snowdesktop::kStatusBarMetricWidgetPrefix) + WideToUtf8(removed));
-    if (target)
-    {
-        auto at = std::find(order.begin(), order.end(), target->mixedNeighbor);
-        if (at != order.end() && target->afterNeighbor) ++at;
-        order.insert(at, key);
-    }
-    if (order == previous) return;
+    auto& status = settings.statusBar;
+    const auto updateOrder = [&](std::vector<std::string>& order, Position position,
+                                 std::string_view prefix, std::string_view neighbor) {
+        const auto previous = order;
+        const auto key = std::string(prefix) + WideToUtf8(std::wstring(id));
+        const bool inserting = target && target->position == position;
+        const bool self = inserting && neighbor == key;
+        if (!id.empty() && !self) std::erase(order, key);
+        for (const auto& removed : removedEntries)
+            std::erase(order, std::string(prefix) + WideToUtf8(removed));
+        if (inserting && !self)
+        {
+            if (position == Position::StatusLeading) CompleteStatusBarLeadingWidgetOrder(order, id);
+            auto at = std::find(order.begin(), order.end(), neighbor);
+            if (at != order.end() && target->afterNeighbor) ++at;
+            order.insert(at, key);
+        }
+        return order != previous;
+    };
+    const bool leftChanged = updateOrder(status.leftOrder, Position::StatusLeading,
+        snowdesktop::kStatusBarLeadingWidgetPrefix, target ? std::string_view(target->leftNeighbor) : std::string_view{});
+    const bool mixedChanged = updateOrder(status.metricOrder, Position::StatusMixed,
+        snowdesktop::kStatusBarMetricWidgetPrefix, target ? std::string_view(target->mixedNeighbor) : std::string_view{});
+    if (!leftChanged && !mixedChanged) return;
     settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
     uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
         if (settingsController_) (void)settingsController_->FlushPending();
@@ -392,7 +438,7 @@ bool DesktopApp::CommitBarWidgetDrop(
     std::vector<std::wstring> removedEntries;
     if (dock && widgets_[index].type == DesktopWidgetType::LuaStack)
     {
-        CollectMixedStatusEntries(widgets_[index], removedEntries);
+        CollectStatusOrderEntries(widgets_[index], removedEntries);
         auto placement = widgets_[index].barPlacement;
         placement.position = target.position;
         retiredWidgets = widgets_;
@@ -419,7 +465,8 @@ bool DesktopApp::CommitBarWidgetDrop(
         }
 
     auto& widget = widgets_[index];
-    const bool wasMixed = widget.barPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed;
+    const bool wasOnStatusBar = widget.barPlacement.OnBar() &&
+        !snowdesktop::IsDockWidgetPosition(widget.barPlacement.position);
     std::vector<DesktopWidget*> order;
     for (auto& entry : widgets_)
         if (entry.barPlacement.position == target.position)
@@ -454,8 +501,8 @@ bool DesktopApp::CommitBarWidgetDrop(
     }
     for (size_t position = 0; position < order.size(); ++position)
         order[position]->barPlacement.order = static_cast<int>(position);
-    if (mixed || wasMixed || !removedEntries.empty())
-        UpdateBarWidgetMixedOrder(id, mixed ? &target : nullptr, removedEntries);
+    if (!dock || wasOnStatusBar || !removedEntries.empty())
+        UpdateBarWidgetStatusOrder(id, &target, removedEntries);
     ApplyPageMapping();
     LayoutItems();
     RequestLayoutSave();
@@ -471,8 +518,8 @@ bool DesktopApp::CommitDockWidgetStack(const std::wstring& sourceId, const std::
     const auto source = memberDrag ? memberDrag->OwnerIndex(widgets_) : moving;
     const auto target = FindWidgetIndexById(targetId);
     std::vector<std::wstring> removedEntries;
-    CollectMixedStatusEntries(widgets_[moving], removedEntries);
-    CollectMixedStatusEntries(widgets_[target], removedEntries);
+    CollectStatusOrderEntries(widgets_[moving], removedEntries);
+    CollectStatusOrderEntries(widgets_[target], removedEntries);
     auto proposed = widgets_;
     if (!snowdesktop::lua_stack::Combine(proposed, source, target, MakeNewWidgetId(), memberDrag)) return false;
 
@@ -480,7 +527,7 @@ bool DesktopApp::CommitDockWidgetStack(const std::wstring& sourceId, const std::
     widgets_.swap(proposed);
     keyboardNavInsideWidget_ = false;
     keyboardNavWidgetIndex_ = static_cast<size_t>(-1);
-    if (!removedEntries.empty()) UpdateBarWidgetMixedOrder({}, nullptr, removedEntries);
+    if (!removedEntries.empty()) UpdateBarWidgetStatusOrder({}, nullptr, removedEntries);
     ApplyPageMapping();
     LayoutItems();
     RequestLayoutSave();
@@ -647,8 +694,8 @@ bool DesktopApp::RemoveBarWidgetPlacement(const std::wstring& id, std::optional<
         RequestLayoutSave();
     }
     if (widgetEngine_) widgetEngine_->SetWidgetBarVisible(id, false);
-    if (previous.position == snowdesktop::WidgetBarPosition::StatusMixed)
-        UpdateBarWidgetMixedOrder(id, nullptr);
+    if (!snowdesktop::IsDockWidgetPosition(previous.position))
+        UpdateBarWidgetStatusOrder(id, nullptr);
     RefreshBarWidgetPresentation();
     return true;
 }
@@ -1041,12 +1088,15 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
                 {
                     const auto sourceIndex = FindWidgetIndexById(drag.id);
                     const auto targetIndex = FindWidgetIndexById(desktopStack);
-                    const bool mixed = sourceIndex < widgets_.size() &&
-                        widgets_[sourceIndex].barPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed;
+                    const bool wasOnStatusBar = sourceIndex < widgets_.size() &&
+                        widgets_[sourceIndex].barPlacement.OnBar() &&
+                        !snowdesktop::IsDockWidgetPosition(widgets_[sourceIndex].barPlacement.position);
                     committed = CommitLuaWidgetStack(sourceIndex, targetIndex);
                     if (committed)
                     {
-                        if (mixed) UpdateBarWidgetMixedOrder(drag.id, nullptr);
+                        const auto moved = FindWidgetIndexById(drag.id);
+                        if (wasOnStatusBar && (moved >= widgets_.size() || !widgets_[moved].barPlacement.OnBar()))
+                            UpdateBarWidgetStatusOrder(drag.id, nullptr);
                         RefreshBarWidgetPresentation();
                     }
                 }

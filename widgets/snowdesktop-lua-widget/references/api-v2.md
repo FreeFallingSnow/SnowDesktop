@@ -275,7 +275,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 是否传入 `statusBar`、`dock`。旧宿主继续使用描述符的桌面 `render` 或 `view`。
 
 - `statusBar={mode?, glyph?, size?, render?, panel?, panelWidth?, panelHeight?}`。用 `glyph` 声明内置
-  Fluent 单字形作为栏上内容，条目可放到左侧或右侧的组件图标序列。声明 `render(context, model)`
+  Fluent 单字形作为栏上内容，条目可与左侧原生按钮混排，也可放入右侧图标序列。声明 `render(context, model)`
   后，条目可与监控项混合排序，`glyph` 可作为自定义绘制失败时的回退。`render` 绘制前景内容，宿主
   绘制背景材质，并在分配的矩形内裁切前景。
   前景 `context.surface` 为 `"statusBar"`，可用 `layout.width()` 和 `layout.height()` 获取实际尺寸。

@@ -46,15 +46,16 @@ void NormalizeStatusBarSettings(StatusBarSettings& value)
         });
     }
     const StatusBarSettings defaults;
-    const auto normalizeOrder = [](auto& items, const auto& supported, bool allowWidgetKeys = false) {
+    using WidgetKeyFilter = bool (*)(std::string_view) noexcept;
+    const auto normalizeOrder = [](auto& items, const auto& supported, WidgetKeyFilter widgetKey = nullptr) {
         std::vector<std::string> result;
-        auto widgetSlots = kMaxStatusBarMetricOrderEntries - supported.size();
+        auto widgetSlots = kMaxStatusBarOrderEntries - supported.size();
         for (const auto& item : items)
         {
             if (std::find(result.begin(), result.end(), item) != result.end()) continue;
             if (std::find(supported.begin(), supported.end(), item) != supported.end())
                 result.push_back(item);
-            else if (allowWidgetKeys && widgetSlots && IsStatusBarMetricWidgetKey(item))
+            else if (widgetKey && widgetSlots && widgetKey(item))
             {
                 result.push_back(item);
                 --widgetSlots;
@@ -64,17 +65,13 @@ void NormalizeStatusBarSettings(StatusBarSettings& value)
             if (std::find(result.begin(), result.end(), item) == result.end()) result.push_back(item);
         items = std::move(result);
     };
-    normalizeOrder(value.leftOrder, defaults.leftOrder);
+    normalizeOrder(value.leftOrder, defaults.leftOrder, IsStatusBarLeadingWidgetKey);
     normalizeOrder(value.rightOrder, defaults.rightOrder);
-    normalizeOrder(value.metricOrder, defaults.metricOrder, true);
+    normalizeOrder(value.metricOrder, defaults.metricOrder, IsStatusBarMetricWidgetKey);
     const auto validAppNameAnchor = [&](std::string_view key) {
-        if (std::ranges::find(defaults.leftOrder, key) != defaults.leftOrder.end() ||
+        return std::ranges::find(defaults.leftOrder, key) != defaults.leftOrder.end() ||
             std::ranges::find(defaults.metricOrder, key) != defaults.metricOrder.end() ||
-            IsStatusBarMetricWidgetKey(key)) return true;
-        constexpr std::string_view iconPrefix = "widget:";
-        return key.starts_with(iconPrefix) && key.size() > iconPrefix.size() && key.size() <= 4096 &&
-            std::ranges::none_of(key.substr(iconPrefix.size()),
-                [](unsigned char ch) { return ch < 0x20 || ch == 0x7f; });
+            IsStatusBarLeadingWidgetKey(key) || IsStatusBarMetricWidgetKey(key);
     };
     for (auto* anchor : {&value.foregroundAppNameBefore, &value.foregroundAppNameAfter})
         if (!anchor->empty() && !validAppNameAnchor(*anchor)) anchor->clear();

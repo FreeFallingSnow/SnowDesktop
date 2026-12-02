@@ -1256,8 +1256,9 @@ struct StatusBar::Impl
                 RECT client{};
                 GetClientRect(hwnd, &client);
                 const auto order = metricOrder.empty() ? std::span<const std::string>(owner.settings.metricOrder) : metricOrder;
+                const auto leading = buttonOrder.empty() ? std::span<const std::string>(owner.settings.leftOrder) : buttonOrder;
                 AppendStatusBarWidgetItems(next, owner.widgetItems(monitor, mergedDockHeight > 0, dpi,
-                    client.bottom - client.top), mergedDockHeight > 0, order);
+                    client.bottom - client.top), mergedDockHeight > 0, order, leading);
             }
             const auto* appNameOrder = preview && preview->previewAppName ? &*preview->previewAppName : nullptr;
             ApplyStatusBarAppNameOrder(next,
@@ -1436,18 +1437,24 @@ struct StatusBar::Impl
             previewLayout = contentLayout;
             previewItems = items;
             const auto gapIndex = InsertStatusBarWidgetDropPreview(previewItems, *widgetDropPreview, widgetDropSource);
+            const auto gapKey = previewItems[gapIndex].key;
+            ApplyStatusBarAppNameOrder(previewItems, owner.settings.foregroundAppNameBefore,
+                owner.settings.foregroundAppNameAfter, mergedDockHeight > 0 && dockQuickSearch);
+            const auto gap = std::find_if(previewItems.begin(), previewItems.end(), [&](const auto& item) {
+                return item.action == StatusBarAction::None && item.key == gapKey;
+            });
             if (FAILED(result = arrange(previewItems, previewLayout))) return result;
 
             const auto position = widgetDropPreview->position;
             auto& band = position == WidgetBarPosition::StatusTrailing ? previewLayout.statusRight :
                 position == WidgetBarPosition::DockTrailing ? previewLayout.dockRight : previewLayout.left;
-            if (band.Reveal(previewItems[gapIndex].contentBounds) &&
+            if (gap != previewItems.end() && band.Reveal(gap->contentBounds) &&
                 FAILED(result = arrange(previewItems, previewLayout))) return result;
             visualState.hovered.reset();
             visualState.focused.reset();
             visualState.indicator.reset();
-            if (const auto& gap = previewItems[gapIndex].bounds; !IsRectEmpty(&gap))
-                visualState.indicator = gap;
+            if (gap != previewItems.end() && !IsRectEmpty(&gap->bounds))
+                visualState.indicator = gap->bounds;
             visualState.indicatorStyle = StatusBarDropIndicatorStyle::Widget;
             return S_OK;
         }
@@ -2051,7 +2058,7 @@ struct StatusBar::Impl
                     if (IsRectEmpty(&item.contentBounds)) continue;
                     const bool eligible = press.kind == OrderKind::AppName
                         ? item.key == press.key || IsStatusBarAppNameOrderAnchor(item)
-                        : press.kind == OrderKind::Button ? IsStatusBarLeadingButton(item) : IsStatusBarMetricOrderItem(item);
+                        : press.kind == OrderKind::Button ? IsStatusBarLeadingOrderItem(item) : IsStatusBarMetricOrderItem(item);
                     if (eligible)
                         press.slots.push_back({item.key,
                             item.contentBounds.left + (item.contentBounds.right - item.contentBounds.left) / 2 + offset});
@@ -3220,7 +3227,7 @@ std::optional<BarWidgetDropTarget> StatusBar::FindWidgetDropTarget(POINT screen,
             static_cast<int>(window->height)) : 0;
         const LONG extent = requested > 0 ? requested : static_cast<LONG>(std::ceil(28.f * window->TrayScale()));
         const LONG boundary = target->marker.left;
-        if (target->neighbor.empty() && target->mixedNeighbor.empty())
+        if (target->neighbor.empty() && target->mixedNeighbor.empty() && target->leftNeighbor.empty())
         {
             GetClientRect(window->hwnd, &viewport);
             if (merged && !IsRectEmpty(&layout.dockCenter))
@@ -3270,9 +3277,10 @@ void StatusBar::SetWidgetDropPreview(const BarWidgetDropTarget* target, std::wst
         const auto& previous = window->widgetDropPreview;
         const bool samePreview = preview ? previous && window->widgetDropSource == source &&
             preview->position == previous->position && preview->neighbor == previous->neighbor &&
-            preview->mixedNeighbor == previous->mixedNeighbor && preview->afterNeighbor == previous->afterNeighbor &&
-            preview->requestedExtent == previous->requestedExtent &&
-            (!preview->neighbor.empty() || !preview->mixedNeighbor.empty() || preview->index == previous->index) :
+            preview->mixedNeighbor == previous->mixedNeighbor && preview->leftNeighbor == previous->leftNeighbor &&
+            preview->afterNeighbor == previous->afterNeighbor && preview->requestedExtent == previous->requestedExtent &&
+            (!preview->neighbor.empty() || !preview->mixedNeighbor.empty() || !preview->leftNeighbor.empty() ||
+                preview->index == previous->index) :
             !previous;
         const bool sameIndicator = indicator.has_value() == window->widgetDropIndicator.has_value() &&
             (!indicator || EqualRect(&*indicator, &*window->widgetDropIndicator));

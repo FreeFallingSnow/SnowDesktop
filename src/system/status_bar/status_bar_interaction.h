@@ -24,7 +24,8 @@ inline std::optional<std::vector<std::string>> PreviewStatusBarMetricOrder(
     auto order = savedOrder;
     // A placed widget can appear before its saved order has been recovered.
     for (const auto& slot : slots)
-        if (IsStatusBarMetricWidgetKey(slot.key) && std::find(order.begin(), order.end(), slot.key) == order.end())
+        if ((IsStatusBarMetricWidgetKey(slot.key) || IsStatusBarLeadingWidgetKey(slot.key)) &&
+            std::find(order.begin(), order.end(), slot.key) == order.end())
             order.push_back(slot.key);
     if (!std::erase(order, source)) return {};
     const auto target = std::find(order.begin(), order.end(), targetKey);

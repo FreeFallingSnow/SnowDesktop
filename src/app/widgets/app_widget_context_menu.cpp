@@ -591,8 +591,8 @@ void DesktopApp::DeleteWidgetFromContextMenu(const std::wstring& widgetId,
     RemoveDesktopWidgetComposition(deletedWidgetId);
     if (deletedLuaInstance && widgetEngine_)
         widgetEngine_->DeleteWidgetInstance(deletedWidgetId);
-    if (deletedBarPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed)
-        UpdateBarWidgetMixedOrder(deletedWidgetId, nullptr);
+    if (deletedBarPlacement.OnBar() && !snowdesktop::IsDockWidgetPosition(deletedBarPlacement.position))
+        UpdateBarWidgetStatusOrder(deletedWidgetId, nullptr);
     if (deletedBarPlacement.OnBar()) RefreshBarWidgetPresentation();
     SaveLayoutSlots();
     InvalidateRect(hwnd_, nullptr, TRUE);

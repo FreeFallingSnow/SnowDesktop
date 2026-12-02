@@ -85,7 +85,8 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings&, const S
 void ApplyStatusBarAppNameOrder(std::vector<StatusBarItem>&, std::string_view before, std::string_view after,
     bool hideDuplicateQuickSearch);
 void AppendStatusBarWidgetItems(std::vector<StatusBarItem>&, std::vector<StatusBarWidgetItem>,
-    bool merged, std::span<const std::string> metricOrder = {});
+    bool merged, std::span<const std::string> metricOrder = {}, std::span<const std::string> leftOrder = {});
+inline constexpr std::string_view kStatusBarWidgetDropPreviewKey = "widget-drop-preview";
 std::optional<BarWidgetDropTarget> ResolveStatusBarWidgetDropTarget(
     std::span<const StatusBarItem>, POINT, const StatusBarContentLayout&,
     bool allowStatus, bool allowDock, bool allowStatusMixed);
@@ -176,10 +177,18 @@ inline bool IsStatusBarLeadingButton(const StatusBarItem& item)
         item.action == Action::TaskView;
 }
 
+inline bool IsStatusBarLeadingOrderItem(const StatusBarItem& item)
+{
+    return IsStatusBarLeadingButton(item) ||
+        (item.widget && item.widget->position == WidgetBarPosition::StatusLeading && !item.widget->id.empty());
+}
+
 inline bool IsStatusBarAppNameOrderAnchor(const StatusBarItem& item)
 {
-    return item.left && (IsStatusBarLeadingButton(item) || IsStatusBarMetricOrderItem(item) ||
-        (item.widget && item.widget->position == WidgetBarPosition::StatusLeading && !item.widget->id.empty()));
+    if (!item.left) return false;
+    if (item.widget && item.action == StatusBarAction::None)
+        return IsStatusBarLeadingWidgetKey(item.key) || IsStatusBarMetricWidgetKey(item.key);
+    return IsStatusBarLeadingOrderItem(item) || IsStatusBarMetricOrderItem(item);
 }
 
 HRESULT ApplyStatusBarReadoutDigitSpacing(IDWriteTextLayout*, std::wstring_view, float digitAdvance);

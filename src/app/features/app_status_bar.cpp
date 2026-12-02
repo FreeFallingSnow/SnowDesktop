@@ -1702,7 +1702,8 @@ void DesktopApp::SyncStatusBar()
         statusBar_->SetMetricOrderChanged([commitStatusBarOrder](auto order) {
             commitStatusBarOrder([&](auto& bar) { bar.metricOrder = std::move(order); });
         });
-        statusBar_->SetLeftOrderChanged([commitStatusBarOrder](auto order) {
+        statusBar_->SetLeftOrderChanged([this, commitStatusBarOrder](auto order) {
+            CompleteStatusBarLeadingWidgetOrder(order);
             commitStatusBarOrder([&](auto& bar) { bar.leftOrder = std::move(order); });
         });
         statusBar_->SetAppNameOrderChanged([commitStatusBarOrder](auto before, auto after) {

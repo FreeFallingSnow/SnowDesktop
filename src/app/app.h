@@ -790,7 +790,7 @@ private:
         const snowdesktop::lua_stack::MemberDrag* memberDrag);
     bool SplitDockWidgetStack(const std::wstring& stackId, const std::wstring& memberId);
     void SyncBarWidgetRuntime();
-    void CollectMixedStatusEntries(const DesktopWidget& widget, std::vector<std::wstring>& entries) const;
+    void CollectStatusOrderEntries(const DesktopWidget& widget, std::vector<std::wstring>& entries) const;
     void TrackBarWidgetReveal();
     bool UpdateBarWidgetReveal();
     bool StopBarWidgetRevealTracking();
@@ -813,7 +813,9 @@ private:
         const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr);
     bool CommitBarWidgetDrop(const std::wstring& id, const snowdesktop::BarWidgetDropTarget& target,
         const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr);
-    void UpdateBarWidgetMixedOrder(std::wstring_view id, const snowdesktop::BarWidgetDropTarget* target,
+    void CompleteStatusBarLeadingWidgetOrder(std::vector<std::string>& order,
+        std::wstring_view except = {}) const;
+    void UpdateBarWidgetStatusOrder(std::wstring_view id, const snowdesktop::BarWidgetDropTarget* target,
         std::span<const std::wstring> removedEntries = {});
     std::optional<GridCell> FindBarWidgetDesktopDropCell(const std::wstring& id, POINT desktopPoint) const;
     std::optional<GridCell> FindBarWidgetReturnCell(const DesktopWidget& widget, std::optional<POINT> desktopPoint);

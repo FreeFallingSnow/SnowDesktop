@@ -538,7 +538,7 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"clockSystemPanel", "Uses the Windows panel for the clock click behavior instead of the built-in calendar panel."},
     {"controlCenterSystemPanel", "Uses the Windows panel for the control-center click behavior instead of the built-in panel."},
     {"inputMethodSystemPanel", "Uses the Windows panel for the input-method click behavior."},
-    {"leftOrder", "Orders the leading quick-action buttons using menu, quickSearch and taskView. Visibility and monitor scope are configured for each button."},
+    {"leftOrder", "Orders the leading quick-action buttons and leading Lua status-bar icons in one sequence. Use menu, quickSearch, taskView or widget: followed by the UTF-8 widget instance identifier. Unlisted leading icons keep their placement order after the configured sequence. Each item's own visibility and display scope still apply."},
     {"rightOrder", "Stores the configured ordering for trailing status bar items."},
     {"legacyShellUi", "Retired scene retained to round-trip existing saved settings."},
     {"maximizedWindow", "Overrides the bar's appearance for an eligible maximized window when enabled."},
