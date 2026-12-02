@@ -3065,5 +3065,7 @@
   "resourcePanel.gpuDraw": "GPU 소비 전력",
   "settings.bar.monitorOverrides.useDefaultTheme": "이 화면의 기본 테마 사용",
   "appearance.scene.noOverride": "재정의하지 않음",
-  "core.drag.bar_show_hidden_hint": "스페이스바를 누르고 있는 동안 숨겨진 항목을 표시합니다"
+  "core.drag.bar_show_hidden_hint": "스페이스바를 누르고 있는 동안 숨겨진 항목을 표시합니다",
+  "app.lua_stack.detach_from_stack": "스택에서 꺼내기",
+  "app.lua_stack.move_out_stack": "스택 전체 옮기기"
 }

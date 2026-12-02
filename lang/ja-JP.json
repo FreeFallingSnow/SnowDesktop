@@ -3065,5 +3065,7 @@
   "resourcePanel.gpuDraw": "GPU 消費電力",
   "settings.bar.monitorOverrides.useDefaultTheme": "この画面の既定のテーマを使用",
   "appearance.scene.noOverride": "上書きしない",
-  "core.drag.bar_show_hidden_hint": "スペースキーを押している間だけ非表示の項目を表示"
+  "core.drag.bar_show_hidden_hint": "スペースキーを押している間だけ非表示の項目を表示",
+  "app.lua_stack.detach_from_stack": "スタックから取り出す",
+  "app.lua_stack.move_out_stack": "スタック全体を移動"
 }

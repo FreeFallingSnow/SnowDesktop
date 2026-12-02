@@ -3065,5 +3065,7 @@
   "resourcePanel.gpuDraw": "Consumo de la GPU",
   "settings.bar.monitorOverrides.useDefaultTheme": "Usar el tema predeterminado de esta pantalla",
   "appearance.scene.noOverride": "No sobrescribir",
-  "core.drag.bar_show_hidden_hint": "Mantén presionada la barra espaciadora para mostrar temporalmente los elementos ocultos"
+  "core.drag.bar_show_hidden_hint": "Mantén presionada la barra espaciadora para mostrar temporalmente los elementos ocultos",
+  "app.lua_stack.detach_from_stack": "Sacar de la pila",
+  "app.lua_stack.move_out_stack": "Sacar toda la pila"
 }

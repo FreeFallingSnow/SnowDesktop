@@ -3065,5 +3065,7 @@
   "resourcePanel.gpuDraw": "GPU 功耗",
   "settings.bar.monitorOverrides.useDefaultTheme": "使用此螢幕的預設主題",
   "appearance.scene.noOverride": "不覆寫",
-  "core.drag.bar_show_hidden_hint": "按住空白鍵暫時顯示隱藏項目"
+  "core.drag.bar_show_hidden_hint": "按住空白鍵暫時顯示隱藏項目",
+  "app.lua_stack.detach_from_stack": "從堆疊移出",
+  "app.lua_stack.move_out_stack": "移出堆疊"
 }

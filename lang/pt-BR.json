@@ -3065,5 +3065,7 @@
   "resourcePanel.gpuDraw": "Consumo da GPU",
   "settings.bar.monitorOverrides.useDefaultTheme": "Usar o tema padrão desta tela",
   "appearance.scene.noOverride": "Não substituir",
-  "core.drag.bar_show_hidden_hint": "Mantenha a barra de espaço pressionada para mostrar temporariamente os itens ocultos"
+  "core.drag.bar_show_hidden_hint": "Mantenha a barra de espaço pressionada para mostrar temporariamente os itens ocultos",
+  "app.lua_stack.detach_from_stack": "Retirar da pilha",
+  "app.lua_stack.move_out_stack": "Mover a pilha inteira"
 }
