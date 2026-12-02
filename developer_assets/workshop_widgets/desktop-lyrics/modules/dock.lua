@@ -43,8 +43,9 @@ local function dockMetrics(thickness, scale, vertical)
     return padding, math.max(1, font), multiline
 end
 
-local function adaptivePadding(padding, scale)
-    return math.min(padding, 2 * scale)
+local function adaptivePadding(padding, scale, vertical)
+    local maxPadding = vertical and 2 or 5
+    return math.min(padding, maxPadding * scale)
 end
 
 local function textLayout(m, label, line, font, width, vertical)
@@ -114,7 +115,7 @@ function M.size(context, m)
     end
 
     local padding, font = dockMetrics(thickness, scale, vertical)
-    local endPadding = adaptivePadding(padding, scale)
+    local endPadding = adaptivePadding(padding, scale, vertical)
     local characterExtent = vertical and Text.verticalCellHeight(font) or font
     local minimum = (characterExtent * 3 + 2 * endPadding) / scale
     local label, line = dockContent(m)
@@ -348,7 +349,7 @@ function M.render(context, m)
     local scale = context.dpi.scaleX
     local padding, font, multiline = dockMetrics(vertical and w or h, scale, vertical)
     local adaptive = DockSettings.isAdaptive()
-    local endPadding = adaptive and adaptivePadding(padding, scale) or padding
+    local endPadding = adaptive and adaptivePadding(padding, scale, vertical) or padding
     local px, py = vertical and padding or endPadding, vertical and endPadding or padding
     local width, height = w - 2 * px, h - 2 * py
     if width < 1 or height < 1 then return end
