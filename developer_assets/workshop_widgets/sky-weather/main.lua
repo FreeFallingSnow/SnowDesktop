@@ -157,6 +157,7 @@ local statusWeatherIcons = {
     thunder = utf8.char(0xF8A4), -- weather_thunderstorm_20_regular
     unknown = utf8.char(0xED81), -- time_and_weather_20_regular
 }
+local statusThermometer = utf8.char(0xF78F) -- temperature_20_regular
 local function statusWeatherMetrics(context, model, thickness)
     local scale = context.dpi.scaleX
     local data = model.weather.weather
@@ -170,19 +171,17 @@ local function statusWeatherMetrics(context, model, thickness)
     end
     local primary, secondary = temperature, nil
     if data and thickness >= 40 * context.dpi.scaleY then
+        primary = temperature .. "  " .. condition
         local today = weather.currentDays(data)
         if today and weather.finite(today.high) and weather.finite(today.low) then
-            primary = temperature .. "  " .. condition
-            secondary = "↑ " .. weather.temperature(today.high, unit) .. "    ↓ " .. weather.temperature(today.low, unit)
-        else
-            secondary = condition
+            secondary = weather.temperature(today.high, unit) .. "/" .. weather.temperature(today.low, unit)
         end
     end
     local textSize = math.min(12 * scale, thickness * 0.58)
     local detailSize = 11 * scale
     local first = draw.measureText(primary, textSize, 0, false)
     local second = secondary and draw.measureText(secondary, detailSize, 0, false)
-    local iconSize = math.min((secondary and 21 or 17) * scale, thickness * 0.78)
+    local iconSize = math.min(17 * scale, thickness * 0.78)
     local gap = math.min(4 * scale, thickness * 0.16)
     local padding = math.min(5 * scale, thickness * 0.17)
     local textWidth = math.min(152 * scale, math.ceil(math.max(first.width, second and second.width or 0) + scale))
@@ -201,14 +200,17 @@ local function renderStatusWeather(context, model)
     local showText = columnWidth >= row.textSize * 1.5
     local contentWidth = row.iconSize + (showText and row.gap + columnWidth or 0)
     local left = (width - contentWidth) * 0.5
-    local center = height * 0.5
-    draw.glyph(statusWeatherIcons[row.kind], left + row.iconSize * 0.5, center, row.iconSize, color, "fluent")
+    local iconX = left + row.iconSize * 0.5
+    local lineStep = showText and row.secondary and row.textSize * 1.25 or 0
+    local firstY = (height - lineStep) * 0.5
+    draw.glyph(statusWeatherIcons[row.kind], iconX, firstY, row.iconSize, color, "fluent")
     if showText then
         local x = left + row.iconSize + row.gap
-        local lineStep = row.secondary and math.max(row.textSize, row.detailSize) * 1.25 or 0
-        textAtInkCenter(x, center - lineStep * 0.5, row.primary, row.textSize, color, columnWidth, false, row.first)
+        textAtInkCenter(x, firstY, row.primary, row.textSize, color, columnWidth, false, row.first)
         if row.secondary then
-            textAtInkCenter(x, center + lineStep * 0.5, row.secondary, row.detailSize, color, columnWidth, false, row.second)
+            local secondY = firstY + lineStep
+            draw.glyph(statusThermometer, iconX, secondY, row.iconSize, color, "fluent")
+            textAtInkCenter(x, secondY, row.secondary, row.detailSize, color, columnWidth, false, row.second)
         end
     end
     local data = model.weather.weather
