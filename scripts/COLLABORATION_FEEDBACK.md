@@ -162,6 +162,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **无参状态查询（2026-12-02）**：Task `statusbar-percent-width` 在接入共同批次前执行 `scripts/build.bat status` 核对当前批次。回执包含整个任务历史，工具截断输出（chunk `8e62a7`）。后续用 `status statusbar-percent-width -Batch 53715c1c41a74814bbbee592e1e1c2e7` 的精简回执核对本任务和候选，未为此追加构建。无参调用的回执范围仍可收敛，完整历史可由 `-FullResult` 取得。
+
 - **依赖观察续证（2026-12-01）** Task `task-464bf9246e6f4bb19a194ebfc92a2a9f` 批次 `2bb23e758f3b4599b01a040f541fc2fa` 修订 0、Run `9c6aecd7809e4b7489b31884faf97934` 的 `ready-and-wait` 精简回执正常。随后 Agent 为核对产物而投影整个 `coverage`，其中多个定向测试的 `source-report-not-in-generated-project` 明细使工具输出截断。缩小到产物哈希、激活字段和 `coverage.completed` 后确认标准 Release 和三项测试结果，未重复执行。依赖报告的归属原因仍待核实，后续可沿现有精简回执直接读取这三个窄字段。
 
 - **语言键提交回执续证（2026-11-28）** Task `dock-monitor-profiles-window-titles` 在批次 `2abe74f6be4b498697f23067d98501df`、Run `a38a8b67819f4e22a5ad8468d63051f2` 用 `scripts/build.bat commit -ResourceRequests …` 成功保存 10 种语言。工具返回 838 行，逐个展开 160 个 `resourceKeys` 条目，客户端截断输出。通常只需提交哈希、文件数、键数和完整回执位置。资源提交精简投影待补，原命令和完整回执可用于审计。

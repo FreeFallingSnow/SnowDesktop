@@ -159,27 +159,27 @@ bool DrawNotificationBell(ID2D1RenderTarget* context, ID2D1SolidColorBrush* brus
 
 struct ReadoutSpacing
 {
-    float digits = 0.f, percentGap = 0.f, celsiusGap = 0.f;
+    float digits = 0.f, percentGap = 0.f, percentTail = 0.f, celsiusGap = 0.f;
 };
 
 HRESULT ApplyReadoutSpacing(IDWriteTextLayout* layout, std::wstring_view text, ReadoutSpacing spacing)
 {
     auto result = ApplyStatusBarReadoutDigitSpacing(layout, text, spacing.digits);
-    if (FAILED(result) || (spacing.percentGap <= 0.f && spacing.celsiusGap <= 0.f)) return result;
+    if (FAILED(result) || (spacing.percentGap <= 0.f && spacing.percentTail <= 0.f && spacing.celsiusGap <= 0.f)) return result;
     ComPtr<IDWriteTextLayout1> fitted;
     result = layout->QueryInterface(IID_PPV_ARGS(&fitted));
     if (FAILED(result)) return result;
-    const auto pad = [&](std::wstring_view unit, float width) {
-        if (width <= 0.f) return;
+    const auto pad = [&](std::wstring_view unit, float before, float after) {
+        if (before <= 0.f && after <= 0.f) return;
         for (auto start = text.find(unit); start != std::wstring_view::npos && SUCCEEDED(result);
             start = text.find(unit, start + unit.size()))
         {
             if (start == 0 || !IsReadoutDigit(text[start - 1])) continue;
-            result = fitted->SetCharacterSpacing(width, 0.f, 0.f, {static_cast<UINT32>(start), 1});
+            result = fitted->SetCharacterSpacing(before, after, 0.f, {static_cast<UINT32>(start), 1});
         }
     };
-    pad(L"%", spacing.percentGap);
-    pad(L" °C", spacing.celsiusGap);
+    pad(L"%", spacing.percentGap, spacing.percentTail);
+    pad(L" °C", spacing.celsiusGap, 0.f);
     return result;
 }
 
@@ -245,11 +245,19 @@ ReadoutSpacing MeasureReadoutSpacing(IDWriteFactory* factory, IDWriteTextFormat*
     const StatusBarItem& item, float digits, bool* frameReusable)
 {
     if (!HasBalancedReadoutUnits(item)) return {digits};
-    // Share the space needed by the longer actual reading. Extra digits
-    // use up the shorter row's gap before the group has to grow.
-    const float percent = MeasureBarTextWidth(factory, format, item.readings.front().value, 200.f, {digits}, frameReusable);
-    const float celsius = MeasureBarTextWidth(factory, format, item.readings.back().value, 200.f, {digits}, frameReusable);
-    return {digits, std::max(0.f, celsius - percent), std::max(0.f, percent - celsius)};
+    const auto& usage = item.readings.front().value;
+    const auto& temperature = item.readings.back().value;
+    const float percent = MeasureBarTextWidth(factory, format, usage, 200.f, {digits}, frameReusable);
+    const float celsius = MeasureBarTextWidth(factory, format, temperature, 200.f, {digits}, frameReusable);
+    const auto digitDifference = std::count_if(temperature.begin(), temperature.end(), IsReadoutDigit) -
+        std::count_if(usage.begin(), usage.end(), IsReadoutDigit);
+    // Reserve one digit before % at equal digit counts. Extra digits consume
+    // that space, and any remaining width goes after % to keep the gap bounded.
+    const float preferred = percent + (1.f + static_cast<float>(digitDifference)) * digits;
+    const float width = std::max({percent, celsius, preferred});
+    const float percentPadding = width - percent;
+    const float percentGap = std::min(digits, percentPadding);
+    return {digits, percentGap, percentPadding - percentGap, width - celsius};
 }
 
 void DrawStatusBarReadoutRows(ID2D1RenderTarget* context, IDWriteFactory* text, IDWriteTextFormat* format,
@@ -1200,17 +1208,18 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
                 return MeasureBarTextWidth(text, format, value, static_cast<float>(h), spacing, frameReusable);
             };
             const float gap = kTextInset * scale;
+            const auto spacing = MeasureReadoutSpacing(text, format, item, readoutDigitAdvance, frameReusable);
             float width = 0.f;
             if (StatusBarMetricUsesTwoLines(item, h, scale))
             {
                 for (const auto& reading : item.readings)
-                    width = std::max(width, measure(reading.label, {}) + gap + measure(reading.value, {readoutDigitAdvance}));
+                    width = std::max(width, measure(reading.label, {}) + gap + measure(reading.value, spacing));
             }
             else
             {
                 const auto displayed = StatusBarDisplayText(item, h, scale, mergedDock);
                 if (displayed.empty()) return 0.f;
-                width = measure(displayed, MeasureReadoutSpacing(text, format, item, readoutDigitAdvance, frameReusable));
+                width = measure(displayed, spacing);
             }
             return width + 2.f * gap + scale;
         }
