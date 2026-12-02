@@ -167,9 +167,9 @@ end
 
 local function alignment()
     local value = DockSettings.alignment()
-    if value == "left" then return 0, "start" end
-    if value == "right" then return 1, "end" end
-    return 0.5, "center"
+    if value == "left" then return 0 end
+    if value == "right" then return 1 end
+    return 0.5
 end
 
 local function insetForDots(available, used, scale)
@@ -223,10 +223,10 @@ local function paintGlyph(row, font, style, x, y, width, height, textLayoutWidth
     local cy = y + height / 2
     local function paint(ink, alpha)
         if hasInkAlignment then
-            draw.text(x + width * style.align, cy, row.text, font, ink, textLayoutWidth, true, true,
-                nil, alpha, nil, {x = style.anchor, y = "center"})
+            draw.text(x + width / 2, cy, row.text, font, ink, textLayoutWidth, true, true,
+                nil, alpha, nil, {x = "center", y = "center"})
         else
-            local left = x + math.max(0, width - row.width) * style.align
+            local left = x + math.max(0, width - row.width) / 2
             draw.text(left, cy - row.inkHeight / 2, row.text, font, ink, textLayoutWidth, true, true, nil, alpha)
         end
     end
@@ -292,16 +292,21 @@ local function renderVertical(m, label, line, media, px, py, width, height, font
     if count <= 0 then return end
     local columnCount = math.ceil(count / rows)
     local columnRows = style.adaptive and line and math.min(rows, count) or math.ceil(count / columnCount)
-    local top = py + (height - columnRows * cellHeight) / 2
     local page = verticalPage(block, first, count, columnRows, width, cellWidth, not line and #block.rows > capacity)
-    local left = px + (width - page.width) * style.align
-    draw.pushClip(px, py + inset, width, textHeight)
-    for i = 0, count - 1 do
-        local column = 1 + math.floor(i / columnRows)
-        local y = top + (i % columnRows) * cellHeight
-        local row = i == count - 1 and page.ellipsis or block.rows[first + i]
-        paintGlyph(row, row.font or font, style, left + page.offsets[column], y,
-            page.columns[column], cellHeight, cellWidth, media)
+    local left = px + (width - page.width) / 2
+    local textTop = py + inset
+    draw.pushClip(px, textTop, width, textHeight)
+    for column, columnWidth in ipairs(page.columns) do
+        local firstInColumn = (column - 1) * columnRows
+        local cellCount = math.min(columnRows, count - firstInColumn)
+        local top = textTop + (textHeight - cellCount * cellHeight) * style.align
+        local x = left + page.offsets[column]
+        for cell = 0, cellCount - 1 do
+            local i = firstInColumn + cell
+            local row = i == count - 1 and page.ellipsis or block.rows[first + i]
+            paintGlyph(row, row.font or font, style, x, top + cell * cellHeight,
+                columnWidth, cellHeight, cellWidth, media)
+        end
     end
     draw.popClip()
     if inset > 0 then
@@ -349,9 +354,8 @@ function M.render(context, m)
     if width < 1 or height < 1 then return end
 
     local light = widget.theme().contentTheme == 1
-    local align, anchor = alignment()
     local style = {color = light and 0x142235 or 0xFFFFFF, accent = light and 0x0759A6 or 0x9EDEFF,
-        align = align, anchor = anchor, scale = scale, dots = DockSettings.showDots(), adaptive = adaptive}
+        align = alignment(), scale = scale, dots = DockSettings.showDots(), adaptive = adaptive}
     if vertical then
         renderVertical(m, label, line, media, px, py, width, height, font, style)
     else

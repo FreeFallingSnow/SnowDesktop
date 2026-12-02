@@ -7,6 +7,7 @@ local keepOpen = widget.hasFeature("interaction.contextMenu.keepOpen")
 
 local M = {}
 local alignments = {"left", "center", "right"}
+local alignmentLabels = {left = "align_start", center = "align_center", right = "align_end"}
 local scales = {75, 100, 125, 150}
 local minScale, maxScale = 50, 200
 local icons = {
@@ -18,6 +19,11 @@ local icons = {
     fixed = utf8.char(0xF67C), -- ruler_20_regular
     adaptive = utf8.char(0xE07C), -- arrow_autofit_width_20_regular
     settings = utf8.char(0xF6A9), -- settings_20_regular
+}
+local verticalAlignmentIcons = {
+    left = utf8.char(0xF817), -- textbox_align_top_20_regular
+    center = utf8.char(0xF815), -- textbox_align_middle_20_regular
+    right = utf8.char(0xF813), -- textbox_align_bottom_20_regular
 }
 
 function M.alignment()
@@ -72,14 +78,14 @@ function M.addSettings(settings, labels)
     local group = canGroupFields and "dock" or nil
     fields[#fields + 1] = {
         key = "dockAlignment", type = "select", label = labels.dock_alignment, default = "center", group = group,
-        options = alignments, optionLabels = {labels.align_left, labels.align_center, labels.align_right},
-        agentDescription = "Aligns the lyric and placeholder to the physical left, center or right of their available Dock area. On a vertical Dock this moves the upright columns as one block. The end dots require Center alignment and Fixed sizing.",
+        options = alignments, optionLabels = {labels.align_start, labels.align_center, labels.align_end},
+        agentDescription = "Aligns each lyric line or column along the Dock. Start places it at the left on a horizontal Dock and at the top on a vertical Dock. End places it at the right or bottom. Center aligns it in the middle. The end dots require Center alignment and Fixed sizing.",
     }
     fields[#fields + 1] = {
         key = "dockDots", type = "bool", label = labels.dock_dots, default = true, group = group,
         enabledWhen = canDisableFields and {key = "dockAlignment", operator = "equals", value = "center"} or nil,
         showWhen = canHideFields and {key = "dockSizeMode", operator = "equals", value = "fixed"} or nil,
-        agentDescription = "Shows three faint dots at each end of centered, fixed-size Dock lyrics when space permits. Adaptive hides this setting and its Dock menu entry. Left and Right disable the setting. The saved preference is restored when Fixed and Center are selected again.",
+        agentDescription = "Shows three faint dots at each end of centered, fixed-size Dock lyrics when space permits. Adaptive hides this setting and its Dock menu entry. Start and End disable the setting. The saved preference is restored when Fixed and Center are selected again.",
     }
     fields[#fields + 1] = {
         key = "dockSizeMode", type = "select", label = labels.dock_sizing, default = "fixed", group = group,
@@ -98,12 +104,13 @@ local function entry(id, label, icon, selected, current)
     return {id = id, label = label .. (selected and current or ""), icon = icon, iconFont = "fluent"}
 end
 
-function M.menu(labels, current)
+function M.menu(labels, current, vertical)
     local align = M.alignment()
     local mode = sizeMode()
     local alignItems = {}
+    local alignIcons = vertical and verticalAlignmentIcons or icons
     for _, value in ipairs(alignments) do
-        local item = entry("dock.align." .. value, labels["align_" .. value], icons[value], align == value, current)
+        local item = entry("dock.align." .. value, labels[alignmentLabels[value]], alignIcons[value], align == value, current)
         item.keepOpen = keepOpen
         alignItems[#alignItems + 1] = item
     end
@@ -132,7 +139,7 @@ function M.menu(labels, current)
     end
     sizing[#sizing + 1] = entry("dock.customScale", labels.dock_custom_scale, icons.settings)
     local items = {
-        {label = labels.dock_alignment, icon = icons.center, iconFont = "fluent", children = alignItems},
+        {label = labels.dock_alignment, icon = alignIcons.center, iconFont = "fluent", children = alignItems},
     }
     if dots then items[#items + 1] = dots end
     items[#items + 1] = {label = labels.dock_sizing, icon = icons.size, iconFont = "fluent", children = sizing}

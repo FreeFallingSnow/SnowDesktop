@@ -149,13 +149,13 @@ end
 return widget.define({name=strings().name,useCustomStyle=true,followPersonalizationDefault=false,showTitle=false,
     setup=setup,view=V.view,event=event,settings=settings(),
     dock=Dock and {size=Dock.size,render=Dock.render} or nil,
-    menu=function(_context,_model,request)
+    menu=function(context,_model,request)
         local c=strings();local mode=storage.get("lyricMode")=="dynamic" and "dynamic" or "scroll"
         local current="\t"..l10n.tr("menu.status.current")
         local keepOpen=widget.hasFeature("interaction.contextMenu.keepOpen")
         local items
         if DockSettings and request and request.surface=="dock" then
-            items=DockSettings.menu(c,current)
+            items=DockSettings.menu(c,current,context.orientation=="vertical")
         else
             items={
             -- Fluent System Icons Regular: text_continuous_24, text_effects_20.
