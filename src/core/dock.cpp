@@ -3890,8 +3890,8 @@ void DockContainer::DrawPartitionInsertionPreview(ID2D1DeviceContext* context, s
             const bool hasFile = !IsRectEmpty(&firstFile);
             const RECT visual = hasFile ? GetElementVisualRect(firstFile, pointer) : bounds;
             const LONG start = FileSectionStartAtPoint(pointer);
-            const LONG end = hasFile ? axisStart(visual) : axisEnd(bounds) - ScaledSpacing() / 2;
-            const float axis = start + std::max(0L, end - start) * .5f;
+            const LONG sectionEnd = hasFile ? axisStart(visual) : axisEnd(bounds) - ScaledSpacing() / 2;
+            const float axis = start + std::max(0L, sectionEnd - start) * .5f;
             DrawDockInsertionIndicator(context, hasFile ? firstFile : bounds, visual, axis, vertical, ItemIconSize());
             return;
         }
