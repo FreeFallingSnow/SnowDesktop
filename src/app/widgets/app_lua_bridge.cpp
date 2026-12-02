@@ -291,6 +291,15 @@ bool DesktopApp::OpenLuaLogicalSlotPicker(
         return false;
     request.ownerToken = runtime->runtimeToken;
 
+    if (request.showCollection)
+    {
+        POINT anchor = lastMousePoint_;
+        ClientToScreen(hwnd_, &anchor);
+        uiAnimationScheduler_.ScheduleOnce(0, [this, request, anchor](auto) {
+            if (!exitRequested_) ShowLogicalCollectionPopup(request, anchor);
+        });
+        return true;
+    }
     if (quickNavigation_->open)
     {
         const auto& open = quickNavigation_->slotPickerRequest;

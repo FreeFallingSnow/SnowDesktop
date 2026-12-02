@@ -3653,6 +3653,7 @@ private:
         const std::string& slotId, const std::vector<Item*>& sourceItems,
         std::size_t targetIndex);
     bool OpenLuaLogicalSlotPicker(const LogicalSlotPickerRequest& request);
+    void ShowLogicalCollectionPopup(const LogicalSlotPickerRequest& request, POINT screenPoint);
     bool IsLuaLogicalSlotPickerOpen() const;
     bool LuaLogicalSlotPickerAccepts(std::string_view kind) const;
     bool LuaLogicalSlotPickerAcceptsType(std::string_view type) const;

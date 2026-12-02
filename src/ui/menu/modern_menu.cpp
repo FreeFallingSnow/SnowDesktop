@@ -605,6 +605,20 @@ public:
             TRACKMOUSEEVENT tracking{ sizeof(tracking), TME_LEAVE, hwnd, 0 };
             snowdesktop::private_pointer::TrackLeave(&tracking);
             const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            if (rowDragSource_ && rowDragWindow_ == hwnd)
+            {
+                if (!(wParam & MK_LBUTTON)) { EndRowPress(); return 0; }
+                if (std::abs(point.x - rowPressPoint_.x) >= GetSystemMetrics(SM_CXDRAG) ||
+                    std::abs(point.y - rowPressPoint_.y) >= GetSystemMetrics(SM_CYDRAG))
+                    rowDragMoved_ = true;
+                RECT bounds{};
+                GetClientRect(hwnd, &bounds);
+                if (rowDragMoved_ && !PtInRect(&bounds, point))
+                {
+                    CompleteRowDrag(0);
+                    return 0;
+                }
+            }
             const int hover = ScrollHintDirection(popup, point);
             const bool changed = popup.scrollHover != hover;
             popup.scrollHover = hover;
@@ -612,6 +626,14 @@ public:
             if (changed) Render(popup);
             return 0;
         }
+        case WM_CAPTURECHANGED:
+            if (rowDragWindow_ == hwnd)
+            {
+                EndRowPress();
+                pointerPressed_ = false;
+                Cancel();
+            }
+            break;
         case WM_CANCELMODE:
             Cancel();
             return 0;
@@ -630,12 +652,37 @@ public:
             if (snowdesktop::private_pointer::Active() && !PtInRect(&client, point))
             { Cancel(); return 0; }
             pointerPressed_ = true;
+            const int index = HitTest(popup, point);
+            if (options_.canDragRow && options_.rowDropCommand && index >= 0)
+            {
+                const UINT command = (*popup.items)[index].command;
+                if (options_.canDragRow(command))
+                {
+                    rowDragSource_ = command;
+                    rowPressPoint_ = point;
+                    rowDragWindow_ = hwnd;
+                    rowDragMoved_ = false;
+                    snowdesktop::private_pointer::SetPointerCapture(hwnd);
+                }
+            }
             return 0;
         }
         case WM_LBUTTONUP:
         {
             if (!std::exchange(pointerPressed_, false) && options_.requirePrimaryPress) return 0;
             const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            if (rowDragSource_)
+            {
+                const int over = HitTest(popup, point);
+                if (rowDragMoved_)
+                {
+                    if (over >= 0 && options_.canDragRow((*popup.items)[over].command))
+                        CompleteRowDrag((*popup.items)[over].command);
+                    else EndRowPress();
+                    return 0;
+                }
+                EndRowPress();
+            }
             const int direction = ScrollHintDirection(popup, point);
             if (direction) { Scroll(popup, direction); return 0; }
             const int index = HitTest(popup, point);
@@ -3138,8 +3185,27 @@ private:
             options_.onHover({});
     }
 
+    void EndRowPress()
+    {
+        const HWND captured = std::exchange(rowDragWindow_, nullptr);
+        rowDragSource_ = 0;
+        rowDragMoved_ = false;
+        if (captured && snowdesktop::private_pointer::Capture() == captured)
+            snowdesktop::private_pointer::ReleasePointerCapture();
+    }
+
+    void CompleteRowDrag(UINT target)
+    {
+        const UINT source = rowDragSource_;
+        EndRowPress();
+        pointerPressed_ = false;
+        result_.command = options_.rowDropCommand(source, target);
+        done_ = true;
+    }
+
     void Cancel()
     {
+        EndRowPress();
         done_ = true;
         result_ = {};
     }
@@ -3415,6 +3481,10 @@ private:
     RECT outsideClickCompanionBounds_{};
     MenuController* previousOutsideClickController_ = nullptr;
     inline static thread_local MenuController* outsideClickController_ = nullptr;
+    HWND rowDragWindow_ = nullptr;
+    POINT rowPressPoint_{};
+    UINT rowDragSource_ = 0;
+    bool rowDragMoved_ = false;
     bool pointerPressed_ = false;
     int secondaryPressedItem_ = -1;
     bool closing_ = false;

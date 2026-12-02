@@ -266,6 +266,23 @@ static int lua_LogicalSlotPick(lua_State* state)
     return 1;
 }
 
+static int lua_LogicalSlotOpen(lua_State* state)
+{
+    auto kind = snowdesktop::widget_runtime::LogicalSlotKind::Collection;
+    const auto* handle = CheckLogicalSlotHandle(state, &kind);
+    auto* host = BoundWidgetEngine(state);
+    std::string error;
+    if (!host || !host->RuntimeOpenHostLogicalSlotPicker(BoundWidgetId(state),
+            handle->ownerToken, handle->id.data(), error, true))
+    {
+        lua_pushboolean(state, 0);
+        lua_pushstring(state, host ? error.c_str() : "hostUnavailable");
+        return 2;
+    }
+    lua_pushboolean(state, 1);
+    return 1;
+}
+
 // Keep the owning snapshot in a native frame so an undeclared slot
 // can raise a Lua error without unwinding its temporary through the C API.
 __declspec(noinline) bool IsDeclaredLogicalSlot(WidgetEngine& host,
@@ -318,6 +335,7 @@ void PushLogicalSlotHandle(lua_State* state,
             { "remove", lua_LogicalSlotRemove },
             { "move", lua_LogicalSlotMove },
             { "pick", lua_LogicalSlotPick },
+            { "open", lua_LogicalSlotOpen },
             { nullptr, nullptr },
         };
         luaL_setfuncs(state, methods, 0);

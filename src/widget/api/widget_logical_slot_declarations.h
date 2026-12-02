@@ -22,6 +22,7 @@ struct LogicalSlotDeclaration
     std::string replacePolicy = "allow";
     bool allowClear = true;
     std::size_t capacity = 1;
+    bool desktopDropTarget = false;
 
     bool operator==(const LogicalSlotDeclaration&) const = default;
 };

@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 2,
+  "id": "5393d0dd-b2cc-4fbf-a2d3-0c27b021de69",
+  "slug": "icon-sphere",
+  "apiVersion": 2,
+  "dataVersion": 1,
+  "entry": "main.lua",
+  "minHostVersion": "1.0.19.0",
+  "author": "SnowDesktop Community",
+  "license": "GPL-3.0-only",
+  "name": "Icon Sphere",
+  "nameKey": "lua_widget.icon_sphere.name",
+  "version": "1.0.0",
+  "description": "Spin a sphere of app and file shortcuts.",
+  "descriptionKey": "lua_widget.icon_sphere.description",
+  "preview": "workshop-preview.png",
+  "locales": {
+    "en-US": {
+      "lua_widget.icon_sphere.name": "Icon Sphere",
+      "lua_widget.icon_sphere.description": "Spin a sphere of app and file shortcuts.",
+      "lua_widget.icon_sphere.drop": "Drop an item here",
+      "lua_widget.icon_sphere.open": "Open collection",
+      "lua_widget.icon_sphere.transparent": "Transparent"
+    },
+    "zh-CN": {
+      "lua_widget.icon_sphere.name": "图标球",
+      "lua_widget.icon_sphere.description": "转动球面，打开收藏的应用和文件。",
+      "lua_widget.icon_sphere.drop": "拖入项目",
+      "lua_widget.icon_sphere.open": "展开集合",
+      "lua_widget.icon_sphere.transparent": "透明"
+    },
+    "zh-TW": {
+      "lua_widget.icon_sphere.name": "圖示球",
+      "lua_widget.icon_sphere.description": "轉動球面，開啟收藏的應用程式和檔案。",
+      "lua_widget.icon_sphere.drop": "將項目拖到這裡",
+      "lua_widget.icon_sphere.open": "展開集合",
+      "lua_widget.icon_sphere.transparent": "透明"
+    },
+    "de-DE": {
+      "lua_widget.icon_sphere.name": "Symbolkugel",
+      "lua_widget.icon_sphere.description": "Drehe die Kugel, um Apps und Dateien zu öffnen.",
+      "lua_widget.icon_sphere.drop": "Element hier ablegen",
+      "lua_widget.icon_sphere.open": "Sammlung öffnen",
+      "lua_widget.icon_sphere.transparent": "Transparent"
+    },
+    "es-419": {
+      "lua_widget.icon_sphere.name": "Esfera de íconos",
+      "lua_widget.icon_sphere.description": "Gira la esfera para abrir tus aplicaciones y archivos.",
+      "lua_widget.icon_sphere.drop": "Suelta un elemento aquí",
+      "lua_widget.icon_sphere.open": "Abrir colección",
+      "lua_widget.icon_sphere.transparent": "Transparente"
+    },
+    "fr-FR": {
+      "lua_widget.icon_sphere.name": "Sphère d’icônes",
+      "lua_widget.icon_sphere.description": "Faites tourner la sphère pour ouvrir vos applications et fichiers.",
+      "lua_widget.icon_sphere.drop": "Déposez un élément ici",
+      "lua_widget.icon_sphere.open": "Ouvrir la collection",
+      "lua_widget.icon_sphere.transparent": "Transparent"
+    },
+    "es-ES": {
+      "lua_widget.icon_sphere.name": "Esfera de iconos",
+      "lua_widget.icon_sphere.description": "Gira la esfera para abrir tus aplicaciones y archivos.",
+      "lua_widget.icon_sphere.drop": "Arrastra un elemento aquí",
+      "lua_widget.icon_sphere.open": "Abrir colección",
+      "lua_widget.icon_sphere.transparent": "Transparente"
+    },
+    "ja-JP": {
+      "lua_widget.icon_sphere.name": "アイコンスフィア",
+      "lua_widget.icon_sphere.description": "球を回して、お気に入りのアプリやファイルを開けます。",
+      "lua_widget.icon_sphere.drop": "ここにドロップ",
+      "lua_widget.icon_sphere.open": "コレクションを開く",
+      "lua_widget.icon_sphere.transparent": "透明"
+    },
+    "ko-KR": {
+      "lua_widget.icon_sphere.name": "아이콘 구체",
+      "lua_widget.icon_sphere.description": "구체를 돌려 즐겨찾는 앱과 파일을 여세요.",
+      "lua_widget.icon_sphere.drop": "여기에 끌어다 놓기",
+      "lua_widget.icon_sphere.open": "모음 열기",
+      "lua_widget.icon_sphere.transparent": "투명"
+    },
+    "pt-BR": {
+      "lua_widget.icon_sphere.name": "Esfera de ícones",
+      "lua_widget.icon_sphere.description": "Gire a esfera para abrir seus aplicativos e arquivos.",
+      "lua_widget.icon_sphere.drop": "Solte um item aqui",
+      "lua_widget.icon_sphere.open": "Abrir coleção",
+      "lua_widget.icon_sphere.transparent": "Transparente"
+    }
+  },
+  "defaultSize": {
+    "rows": 3,
+    "aspectRatio": 1
+  },
+  "requiredFeatures": [
+    "animation.frame",
+    "draw.immediate",
+    "draw.glyph",
+    "draw.text.inkAlignment",
+    "interaction.accessibility.metadata",
+    "interaction.keyboard",
+    "interaction.pointerActions",
+    "interaction.pointerCapture",
+    "interaction.region",
+    "layout.relativeUnits",
+    "lifecycle.event",
+    "lifecycle.model",
+    "l10n.basic",
+    "slots.model",
+    "slots.collectionPopup",
+    "slots.desktopDropTarget",
+    "slots.nativeDrop",
+    "slots.event.changed",
+    "task.app.launch",
+    "task.shell.item",
+    "task.start",
+    "time.basic",
+    "widget.size.aspectRatio"
+  ],
+  "permissions": [
+    "app.launch",
+    "desktop.read",
+    "desktop.action"
+  ],
+  "slots": {
+    "favorites": {
+      "kind": "collection",
+      "accepts": [
+        "desktop.item",
+        "app.reference",
+        "filesystem.reference"
+      ],
+      "operation": "reference",
+      "capacity": 64,
+      "desktopDropTarget": true
+    }
+  }
+}

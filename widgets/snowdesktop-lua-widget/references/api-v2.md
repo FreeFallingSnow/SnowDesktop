@@ -1477,6 +1477,10 @@ API v2 包可在 `widget.json` 中静态声明单项绑定或有界集合。当�
 }
 ```
 
+一个 collection 可选设定 `desktopDropTarget: true`（feature `slots.desktopDropTarget`），将桌面组件的可见矩形作为追加引用的原生投放区，适用于即时绘制或自定义布局。每包只允许一个整面投放区。这个槽位使用整面投放几何，条目点击和旋转等手势仍由组件处理。
+
+探测 `slots.collectionPopup` 后，可信用户动作中可调用 `slots.collection(id):open()`。返回 true 表示已请求打开，拒绝返回 false 和错误原因。宿主弹窗提供添加、单击打开、拖动改变顺序及右键条目操作。按住成员拖出弹窗可向 Windows Shell 目标提供复制或链接，应用引用仅提供链接。取消拖出或成功放置均保留原槽位成员。启动遵守原应用或桌面操作权限，目标决定接纳的拖放效果。预览不打开弹窗。
+
 每包最多声明 16 个槽位，集合容量为 1–64。`slots.binding(id)` 与
 `slots.collection(id)` 只接受 manifest 中同 kind 的 ID。读取方法 `id/revision/state/
 capacity/item/items` 可在 view 中调用；`bind/add/clear/remove/move` 会持久化宿主管理模型，

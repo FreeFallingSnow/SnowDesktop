@@ -195,6 +195,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/widgets/app_lua_panel.cpp
     src/app/widgets/app_lua_panel_render.cpp
     src/app/widgets/app_lua_bridge.cpp
+    src/app/widgets/app_logical_collection_popup.cpp
     src/app/widgets/widget_reference_picker.h
     src/app/menus/app_menu_icons.cpp
     src/app/menus/background_menu_order.h

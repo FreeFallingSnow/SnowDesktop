@@ -525,6 +525,7 @@
 ---@field pick fun(self: SnowLogicalBinding): boolean Opens the manifest-filtered host picker; requires a trusted user gesture.
 
 ---@class SnowLogicalCollection
+---@field open fun(self: SnowLogicalCollection): boolean, string? Opens the host collection popup from a trusted action. Probe slots.collectionPopup.
 ---@field id fun(self: SnowLogicalCollection): string
 ---@field revision fun(self: SnowLogicalCollection): integer
 ---@field state fun(self: SnowLogicalCollection): 'empty'|'bound'|'unavailable'

@@ -96,6 +96,7 @@ struct LogicalSlotPickerRequest
     std::vector<std::string> accepts;
     std::string referenceType;
     std::size_t targetIndex = 0;
+    bool showCollection = false;
 };
 
 namespace snowdesktop::widget_runtime

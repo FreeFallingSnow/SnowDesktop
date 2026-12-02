@@ -958,7 +958,9 @@ public:
         std::string_view source = "host.drop");
     bool RuntimeOpenHostLogicalSlotPicker(const std::wstring& widgetId,
         std::uint64_t ownerToken, std::string_view slotId,
-        std::string& error);
+        std::string& error, bool showCollection = false);
+    bool ActivateHostCollectionItem(const std::wstring& widgetId,
+        std::uint64_t ownerToken, const snowdesktop::widget_runtime::LogicalSlotItem& item);
     bool RuntimeRemoveHostLogicalSlotItem(const std::wstring& widgetId,
         std::string_view slotId, std::string_view itemId,
         snowdesktop::widget_runtime::LogicalSlotChange& change,

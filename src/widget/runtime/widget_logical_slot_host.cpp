@@ -128,8 +128,7 @@ WidgetEngine::RuntimeLogicalSlotSurface(const std::wstring& widgetId,
         [&widgetId](const LuaWidget& candidate) {
             return candidate.widgetId == widgetId;
         });
-    if (widget == widgets_.end() || widget->preview || !widget->valid ||
-        !widget->viewTree)
+    if (widget == widgets_.end() || widget->preview || !widget->valid)
         return std::nullopt;
 
     const auto declaration = widget->logicalSlots.Declarations().find(slotId);
@@ -149,6 +148,13 @@ WidgetEngine::RuntimeLogicalSlotSurface(const std::wstring& widgetId,
     result.accepts = declaration->second.accepts;
     result.replacePolicy = declaration->second.replacePolicy;
 
+    if (declaration->second.desktopDropTarget)
+    {
+        if (!widget->desktopVisible || IsRectEmpty(&widget->lastBounds)) return std::nullopt;
+        result.bounds = widget->lastBounds;
+        return result;
+    }
+    if (!widget->viewTree) return std::nullopt;
     const auto collect = [&](const auto& self,
         const ViewNode& node) -> bool {
         if (!node.visible || node.visibility ==
@@ -289,7 +295,7 @@ bool WidgetEngine::RuntimeBindHostLogicalSlot(
 
 bool WidgetEngine::RuntimeOpenHostLogicalSlotPicker(
     const std::wstring& widgetId, std::uint64_t ownerToken,
-    std::string_view slotId, std::string& error)
+    std::string_view slotId, std::string& error, bool showCollection)
 {
     error.clear();
     auto widget = std::find_if(widgets_.begin(), widgets_.end(),
@@ -315,7 +321,12 @@ bool WidgetEngine::RuntimeOpenHostLogicalSlotPicker(
         error = "logical slot is not declared";
         return false;
     }
-    if (snapshot->kind == LogicalSlotKind::Collection &&
+    if (showCollection && snapshot->kind != LogicalSlotKind::Collection)
+    {
+        error = "collectionRequired";
+        return false;
+    }
+    if (!showCollection && snapshot->kind == LogicalSlotKind::Collection &&
         snapshot->items.size() >= snapshot->capacity)
     {
         error = "logical slot is full";
@@ -330,6 +341,7 @@ bool WidgetEngine::RuntimeOpenHostLogicalSlotPicker(
     LogicalSlotPickerRequest request;
     request.widgetId = widgetId;
     request.ownerToken = ownerToken;
+    request.showCollection = showCollection;
     request.slotId = std::string(slotId);
     request.kind = snapshot->kind;
     request.accepts = declaration->second.accepts;
@@ -341,6 +353,15 @@ bool WidgetEngine::RuntimeOpenHostLogicalSlotPicker(
         return false;
     }
     return true;
+}
+
+bool WidgetEngine::ActivateHostCollectionItem(const std::wstring& widgetId,
+    std::uint64_t ownerToken, const snowdesktop::widget_runtime::LogicalSlotItem& item)
+{
+    snowdesktop::widget_runtime::WidgetTrustedGestureScope gesture(trustedGestureState_, true);
+    const auto task = RuntimeStartTask(widgetId, ownerToken,
+        item.kind == "app.reference" ? "app.launch" : "shell.openItem", {{"ref", item.reference}});
+    return static_cast<bool>(task);
 }
 
 void WidgetEngine::DispatchHostLogicalSlotChange(LuaWidget& widget,
