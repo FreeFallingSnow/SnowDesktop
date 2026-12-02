@@ -880,10 +880,8 @@ bool ValidateExactPayloadTree(const std::filesystem::path& root,
 
     if (ignoreUnexpectedEntries)
     {
-        // The Steam-controlled distribution is only a reconstruction source.
-        // Validate every manifest path and later hash every listed file, but
-        // do not inspect or copy unrelated local residue. This also keeps an
-        // unknown inaccessible or reparse-point entry from blocking repair.
+        // Reconstruction and startup diagnostics check the manifest paths.
+        // Verify their parent directories without inspecting unrelated entries.
         for (const std::wstring& directory : expectedDirectories)
         {
             bool missingDirectory = false;
@@ -2089,7 +2087,19 @@ std::vector<std::filesystem::path> FindMissingRuntimeFiles(const ApplyResult& ap
     if (!ValidatePlainDirectoryNoReparse(runtime, "Steam runtime", error, &missingRuntime))
         return missingRuntime ? std::vector{applied.executable.filename()} :
             std::vector<std::filesystem::path>{};
-    ValidatePublishedRuntime(runtime, nullptr, error, false, &check);
+
+    const auto manifestPath = runtime / kRuntimeManifestFilename;
+    if (CheckPayloadFile(manifestPath, kRuntimeManifestFilename, check, error) ==
+        PayloadFileState::Present)
+    {
+        const auto manifest = ReadManifest(manifestPath, error);
+        if (manifest && manifest->digest == applied.manifestDigest)
+        {
+            // An unrelated entry can prevent strict validation before it checks for missing files.
+            ValidateExactPayloadTree(runtime, *manifest, /*includeRuntimeMetadata=*/true,
+                /*ignoreUnexpectedEntries=*/true, check, error);
+        }
+    }
     for (const auto& file : applied.missingOptionalFiles)
         check.missingFiles.erase(file);
     return {check.missingFiles.begin(), check.missingFiles.end()};
