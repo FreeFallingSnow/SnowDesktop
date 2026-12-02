@@ -62,7 +62,7 @@ function M.estimateWords(line)
     end
     return words
 end
-function M.wrap(value,font,width,measure)
+function M.wrap(value,font,width,measure,fill)
     local chars=clusters(value);local rows={};local first=1
     local available=math.max(width*0.5,width-font/16)
     local lineHeight=font*1.35
@@ -83,7 +83,7 @@ function M.wrap(value,font,width,measure)
             local preferred,wordBreak
             for at=first,last do
                 local code,nextCode=chars[at].code,chars[at+1] and chars[at+1].code
-                if pauses[code] and at>=first+(last-first)*0.55 then preferred=at end
+                if not fill and pauses[code] and at>=first+(last-first)*0.55 then preferred=at end
                 if space(code) or (nextCode and space(nextCode)) or
                     (nextCode and (cjk(code) or cjk(nextCode)) and not opening[code] and not closing[nextCode]) then wordBreak=at end
             end
@@ -92,7 +92,7 @@ function M.wrap(value,font,width,measure)
             if chars[last+1] and closing[chars[last+1].code] and last>first then last=last-1 end
             -- Avoid leaving one or two CJK characters alone on a final row.
             local tail=last+1;while chars[tail] and tail<=paragraphEnd and space(chars[tail].code) do tail=tail+1 end
-            if tail<=paragraphEnd then
+            if not fill and tail<=paragraphEnd then
                 local tailText=value:sub(chars[tail].first,chars[paragraphEnd].last)
                 if paragraphEnd-tail+1<=2 and cjk(chars[tail].code) and measure(tailText,font,0,true).width<=available then
                     local middle=math.floor((first+paragraphEnd-1)/2)
@@ -129,6 +129,10 @@ function M.wrap(value,font,width,measure)
     end
     return {rows=rows,font=font,lineHeight=lineHeight,height=#rows*lineHeight}
 end
+function M.verticalCellHeight(font)
+    return font*1.20
+end
+
 function M.vertical(value,font)
     local rows={}
     local word
@@ -150,7 +154,7 @@ function M.vertical(value,font)
         end
     end
     for _,row in ipairs(rows) do row.text=value:sub(row.first,row.last) end
-    return {rows=rows,font=font,lineHeight=font*1.20,vertical=true,hasWords=hasWords}
+    return {rows=rows,font=font,lineHeight=M.verticalCellHeight(font),vertical=true,hasWords=hasWords}
 end
 function M.words(block,line,measure)
     local cursor,rowCursor=1,1

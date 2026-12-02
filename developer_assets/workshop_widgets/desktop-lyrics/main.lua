@@ -9,6 +9,7 @@ local Text=module.require("modules/text_layout.lua")
 local FRAME="lyrics.frame"
 local hasBar=widget.hasFeature("widget.bar")
 local Dock=hasBar and module.require("modules/dock.lua") or nil
+local DockSettings=hasBar and module.require("modules/dock_settings.lua") or nil
 local function previewPosition(lines)
     local position=tonumber(storage.get("previewPositionMs"))
     if position then return position end
@@ -107,7 +108,10 @@ local function event(context,m,e)
         m.textCache=nil;m.snap=true
         if m.preview and m.clock then m.clock.position=previewPosition(m.client.lines) end
     elseif e.kind=="action" then
-        if e.id=="mode.scroll" or e.id=="mode.dynamic" then
+        if DockSettings and DockSettings.handleAction(e) then
+            widget.invalidate()
+            return
+        elseif e.id=="mode.scroll" or e.id=="mode.dynamic" then
             local mode=e.id=="mode.dynamic" and "dynamic" or "scroll"
             if storage.get("lyricMode")~=mode then storage.set("lyricMode",mode) end
             m.textCache=nil;m.snap=true;m.scrollIndex=nil;m.shift=nil;frames(m)
@@ -121,36 +125,47 @@ local function event(context,m,e)
 end
 local function settings()
     local c=strings()
+    local grouped=widget.hasFeature("settings.groups")
+    local display,sync
+    if grouped then display,sync="display","sync" end
     local settings={presets={{id="transparent",label=c.preset_transparent,default=true,
         values={followPersonalization=false,bg=0,border=0,alpha=0,borderAlpha=0,gradientEndA=0,
-            glassEnabled=false,acrylicEnabled=false,__contentTheme=0}}},fields={
+            glassEnabled=false,acrylicEnabled=false,__contentTheme=0}}},
+        groups=grouped and {{id="display",label=c.group_display},{id="sync",label=c.group_sync}} or nil,
+        fields={
         {key="lyricMode",type="select",label=c.lyric_mode,default="scroll",options={"scroll","dynamic"},
-            optionLabels={c.mode_scroll,c.mode_dynamic}},
-        {key="textScale",type="int",label=c.text_scale,default=100,min=60,max=200,step=5},
-        {key="lineSpacing",type="int",label=c.line_spacing,default=175,min=140,max=240,step=5},
-        {key="offset",type="int",label=c.offset,default=0,min=-5000,max=5000,step=50},
-        {key="estimateWordTiming",type="bool",label=c.estimate_words,default=true},
-        {key="hideIdlePlaceholder",type="bool",label=c.hide_idle_placeholder,default=false},
-        {key="translation",type="bool",label=c.translation,default=true},
-        {key="romanization",type="bool",label=c.romanization,default=false}}}
-    if Dock then Dock.addSettings(settings.fields,c) end
+            optionLabels={c.mode_scroll,c.mode_dynamic},group=display},
+        {key="textScale",type="int",label=c.text_scale,default=100,min=60,max=200,step=5,group=display},
+        {key="lineSpacing",type="int",label=c.line_spacing,default=175,min=140,max=240,step=5,group=display},
+        {key="hideIdlePlaceholder",type="bool",label=c.hide_idle_placeholder,default=false,group=display},
+        {key="translation",type="bool",label=c.translation,default=true,group=display},
+        {key="romanization",type="bool",label=c.romanization,default=false,group=display},
+        {key="offset",type="int",label=c.offset,default=0,min=-5000,max=5000,step=50,group=sync},
+        {key="estimateWordTiming",type="bool",label=c.estimate_words,default=true,group=sync}}}
+    if DockSettings then DockSettings.addSettings(settings,c) end
     return settings
 end
 return widget.define({name=strings().name,useCustomStyle=true,followPersonalizationDefault=false,showTitle=false,
     setup=setup,view=V.view,event=event,settings=settings(),
     dock=Dock and {size=Dock.size,render=Dock.render} or nil,
-    menu=function()
+    menu=function(_context,_model,request)
         local c=strings();local mode=storage.get("lyricMode")=="dynamic" and "dynamic" or "scroll"
         local current="\t"..l10n.tr("menu.status.current")
         local keepOpen=widget.hasFeature("interaction.contextMenu.keepOpen")
-        return ui.menu({
+        local items
+        if DockSettings and request and request.surface=="dock" then
+            items=DockSettings.menu(c,current)
+        else
+            items={
             -- Fluent System Icons Regular: text_continuous_24, text_effects_20.
             {id="mode.scroll",label=c.mode_scroll..(mode=="scroll" and current or ""),
                 icon=utf8.char(0xECFD),iconFont="fluent",keepOpen=keepOpen},
             {id="mode.dynamic",label=c.mode_dynamic..(mode=="dynamic" and current or ""),
-                icon=utf8.char(0xF7DB),iconFont="fluent",keepOpen=keepOpen},
-            {type="separator"},
-            {id="retry",label=c.retry,icon=utf8.char(0xF13D),iconFont="fluent"}})
+                icon=utf8.char(0xF7DB),iconFont="fluent",keepOpen=keepOpen}}
+        end
+        items[#items+1]={type="separator"}
+        items[#items+1]={id="retry",label=c.retry,icon=utf8.char(0xF13D),iconFont="fluent"}
+        return ui.menu(items)
     end,
     dispose=function(_context,m)
         if m.media then m.media:unsubscribe() end

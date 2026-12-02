@@ -3,36 +3,13 @@ local strings = module.require("modules/strings.lua")
 local Text = module.require("modules/text_layout.lua")
 local enabled = module.require("modules/visual.lua").enabled
 local hasInkAlignment = widget.hasFeature("draw.text.inkAlignment")
-local canHideFixedExtent = widget.hasFeature("settings.showWhen")
+local hasInkMetrics = widget.hasFeature("draw.textInkMetrics")
+local DockSettings = module.require("modules/dock_settings.lua")
 
 local M = {}
 local DOT_INSET = 19 -- Logical pixels reserved at each end when three dots fit.
 local MIN_FIXED_EXTENT = 48
 local MAX_FIXED_EXTENT = 480
-
-function M.addSettings(fields, labels)
-    fields[#fields + 1] = {
-        key = "dockDots", type = "bool", label = labels.dock_dots, default = true,
-        agentDescription = "Shows three faint dots at each end of the Dock lyric when there is room for them. Turning this off also removes their allowance in adaptive size mode. Lyric highlighting follows the playback timeline.",
-    }
-    fields[#fields + 1] = {
-        key = "dockAlignment", type = "select", label = labels.dock_alignment, default = "center",
-        options = {"left", "center", "right"},
-        optionLabels = {labels.align_left, labels.align_center, labels.align_right},
-        agentDescription = "Aligns the lyric and placeholder to the physical left, center or right of their available Dock area. On a vertical Dock this moves the upright text across the bar.",
-    }
-    fields[#fields + 1] = {
-        key = "dockSizeMode", type = "select", label = labels.dock_sizing, default = "fixed",
-        options = {"fixed", "adaptive"}, optionLabels = {labels.dock_fixed, labels.dock_adaptive},
-        agentDescription = "Controls the Dock slot width on a horizontal bar and its height on a vertical bar. Fixed keeps the size steady as lyrics change. Adaptive fits the current lyric or placeholder within the default size limit, so other Dock items may move between lines.",
-    }
-    fields[#fields + 1] = {
-        key = "dockFixedExtent", type = "int", label = labels.dock_fixed_extent, default = 0,
-        min = 0, max = MAX_FIXED_EXTENT, step = 4,
-        showWhen = canHideFixedExtent and {key = "dockSizeMode", operator = "equals", value = "fixed"} or nil,
-        agentDescription = "Fixed Dock width (horizontal) or height (vertical), in logical pixels. Zero uses the default derived from Dock thickness. Positive values below 48 use 48, up to a maximum of 480. Used only with Fixed sizing.",
-    }
-end
 
 local function dockContent(m)
     local timeline = (m.preview or m.mediaValid) and m.clock
@@ -66,40 +43,55 @@ local function dockMetrics(thickness, scale, vertical)
     return padding, math.max(1, font), multiline
 end
 
+local function adaptivePadding(padding, scale)
+    return math.min(padding, 2 * scale)
+end
+
 local function textLayout(m, label, line, font, width, vertical)
     local estimate = enabled("estimateWordTiming", true)
+    local fill = not vertical and DockSettings.isAdaptive()
     local key = vertical and "vertical" or "horizontal"
     m.dockLyrics = m.dockLyrics or {}
     local entry = m.dockLyrics[key]
     if entry and entry.label == label and entry.line == line and entry.font == font and
-        entry.width == width and entry.estimate == estimate then return entry.layout end
+        entry.width == width and entry.estimate == estimate and entry.fill == fill then return entry.layout end
 
-    local block = vertical and Text.vertical(label, font) or Text.wrap(label, font, width, draw.measureText)
+    local block = vertical and Text.vertical(label, font) or Text.wrap(label, font, width, draw.measureText, fill)
     if line then
         local words = estimate and Text.estimateWords(line) or line.words
         block.timed = Text.words(block, {text = label, words = words}, draw.measureText)
     end
-    for _, row in ipairs(block.rows) do
-        if vertical and block.hasWords then
-            local measured = draw.measureText(row.text, font, 0, true)
-            if measured.width + 1 > width then
-                row.font = math.max(1, font * width / (measured.width + 1))
+    if vertical then
+        local glyphs = {}
+        for _, row in ipairs(block.rows) do
+            local glyph = glyphs[row.text]
+            if not glyph then
+                local measured = draw.measureText(row.text, font, 0, true)
+                local size = font
+                if block.hasWords and measured.width + 1 > width then
+                    size = math.max(1, font * width / (measured.width + 1))
+                    measured = draw.measureText(row.text, size, 0, true)
+                end
+                local ink = hasInkAlignment and hasInkMetrics and measured.ink
+                glyph = {font = size, width = ink and ink.width or measured.width, height = measured.height}
+                glyphs[row.text] = glyph
             end
+            row.font, row.width, row.inkHeight = glyph.font, glyph.width, glyph.height
         end
-        if not hasInkAlignment then
-            local measured = draw.measureText(row.text, row.font or font, 0, true)
-            row.inkHeight = measured.height
-            if vertical then row.width = measured.width end
+    elseif not hasInkAlignment then
+        for _, row in ipairs(block.rows) do
+            row.inkHeight = draw.measureText(row.text, font, 0, true).height
         end
     end
-    m.dockLyrics[key] = {label = label, line = line, font = font, width = width, estimate = estimate, layout = block}
+    m.dockLyrics[key] = {label = label, line = line, font = font, width = width, estimate = estimate, fill = fill, layout = block}
     return block
 end
 
 local function singleLineWidth(m, label, font)
     local cached = m.dockSingleLine
     if cached and cached.label == label and cached.font == font then return cached.width end
-    local width = math.ceil(draw.measureText(label, font, 0, true).width)
+    local visibleText = label:match("^%s*(.-)%s*$")
+    local width = math.ceil(draw.measureText(visibleText, font, 0, true).width)
     m.dockSingleLine = {label = label, font = font, width = width}
     return width
 end
@@ -117,16 +109,16 @@ function M.size(context, m)
     local logicalThickness = thickness / scale
     local default = vertical and math.min(148, math.max(72, logicalThickness * 3)) or
         math.min(224, math.max(104, logicalThickness * 4))
-    if storage.get("dockSizeMode") ~= "adaptive" then
-        local extent = tonumber(storage.get("dockFixedExtent")) or 0
-        if extent <= 0 then return default end
-        return math.min(MAX_FIXED_EXTENT, math.max(MIN_FIXED_EXTENT, extent))
+    if not DockSettings.isAdaptive() then
+        return DockSettings.fixedExtent(default, MIN_FIXED_EXTENT, MAX_FIXED_EXTENT)
     end
 
-    local label, line = dockContent(m)
-    local minimum = math.min(default, math.max(MIN_FIXED_EXTENT, logicalThickness))
-    if not label then return minimum end
     local padding, font = dockMetrics(thickness, scale, vertical)
+    local endPadding = adaptivePadding(padding, scale)
+    local characterExtent = vertical and Text.verticalCellHeight(font) or font
+    local minimum = (characterExtent * 3 + 2 * endPadding) / scale
+    local label, line = dockContent(m)
+    if not label then return math.min(default, math.ceil(minimum)) end
     local extent
     if vertical then
         local block = textLayout(m, label, line, font, thickness - 2 * padding, true)
@@ -135,8 +127,7 @@ function M.size(context, m)
         extent = horizontalExtent(m, label, font, scale)
         if extent == 0 and label ~= "" then return default end
     end
-    local dotAllowance = enabled("dockDots", true) and DOT_INSET or 0
-    return math.min(default, math.max(minimum, math.ceil((extent + 2 * padding) / scale + 2 * dotAllowance)))
+    return math.min(default, math.ceil(math.max(minimum, (extent + 2 * endPadding) / scale)))
 end
 
 local function fraction(media, start, finish)
@@ -175,7 +166,7 @@ local function firstVisibleRow(block, line, media, capacity)
 end
 
 local function alignment()
-    local value = storage.get("dockAlignment")
+    local value = DockSettings.alignment()
     if value == "left" then return 0, "start" end
     if value == "right" then return 1, "end" end
     return 0.5, "center"
@@ -228,15 +219,15 @@ local function paintRow(row, font, style, x, y, width, height, media)
     end
 end
 
-local function paintGlyph(row, font, style, x, y, width, height, media)
+local function paintGlyph(row, font, style, x, y, width, height, textLayoutWidth, media)
     local cy = y + height / 2
     local function paint(ink, alpha)
         if hasInkAlignment then
-            draw.text(x + width * style.align, cy, row.text, font, ink, width, true, true,
+            draw.text(x + width * style.align, cy, row.text, font, ink, textLayoutWidth, true, true,
                 nil, alpha, nil, {x = style.anchor, y = "center"})
         else
             local left = x + math.max(0, width - row.width) * style.align
-            draw.text(left, cy - row.inkHeight / 2, row.text, font, ink, width, true, true, nil, alpha)
+            draw.text(left, cy - row.inkHeight / 2, row.text, font, ink, textLayoutWidth, true, true, nil, alpha)
         end
     end
     local timed = media and #row.segments > 0
@@ -253,7 +244,40 @@ local function paintGlyph(row, font, style, x, y, width, height, media)
     end
 end
 
-local function renderVertical(m, label, line, media, padding, width, height, font, style)
+local function verticalPage(block, first, count, columnRows, width, cellWidth, truncate)
+    local cached = block.verticalPage
+    if cached and cached.first == first and cached.count == count and
+        cached.columnRows == columnRows and cached.truncate == truncate then return cached end
+
+    local ellipsis
+    if truncate then
+        local measured = draw.measureText("…", block.font, 0, true)
+        ellipsis = {text = "…", segments = {}, width = measured.width, inkHeight = measured.height}
+    end
+    local columns = {}
+    for i = 0, count - 1 do
+        local column = 1 + math.floor(i / columnRows)
+        local row = i == count - 1 and ellipsis or block.rows[first + i]
+        local inkWidth = math.min(cellWidth, math.max(1, math.ceil(row.width) + 1))
+        columns[column] = math.max(columns[column] or 0, inkWidth)
+    end
+    local usedWidth = 0
+    for _, columnWidth in ipairs(columns) do usedWidth = usedWidth + columnWidth end
+    local gap = math.min(block.font * 0.24, math.max(0, width - usedWidth) / math.max(1, #columns - 1))
+    local groupWidth = usedWidth + (#columns - 1) * gap
+    local offsets = {}
+    local right = groupWidth
+    for i, columnWidth in ipairs(columns) do
+        offsets[i] = right - columnWidth
+        right = offsets[i] - gap
+    end
+    local page = {first = first, count = count, columnRows = columnRows, truncate = truncate,
+        width = groupWidth, columns = columns, offsets = offsets, ellipsis = ellipsis}
+    block.verticalPage = page
+    return page
+end
+
+local function renderVertical(m, label, line, media, px, py, width, height, font, style)
     font = math.min(font, math.max(1, height * 0.72))
     local block = textLayout(m, label, line, font, width, true)
     local inset = style.dots and insetForDots(height, #block.rows * block.lineHeight, style.scale) or 0
@@ -267,52 +291,43 @@ local function renderVertical(m, label, line, media, padding, width, height, fon
     local count = math.min(#block.rows - first + 1, capacity)
     if count <= 0 then return end
     local columnCount = math.ceil(count / rows)
-    local columnRows = math.ceil(count / columnCount)
-    local left = padding + (width - columnCount * cellWidth) * style.align
-    local top = padding + (height - columnRows * cellHeight) / 2
-    local ellipsis
-    if not line and #block.rows > capacity then
-        ellipsis = {text = "…", segments = {}}
-        if not hasInkAlignment then
-            local measured = draw.measureText(ellipsis.text, font, 0, true)
-            ellipsis.width, ellipsis.inkHeight = measured.width, measured.height
-        end
-    end
-
-    draw.pushClip(padding, padding + inset, width, textHeight)
+    local columnRows = style.adaptive and line and math.min(rows, count) or math.ceil(count / columnCount)
+    local top = py + (height - columnRows * cellHeight) / 2
+    local page = verticalPage(block, first, count, columnRows, width, cellWidth, not line and #block.rows > capacity)
+    local left = px + (width - page.width) * style.align
+    draw.pushClip(px, py + inset, width, textHeight)
     for i = 0, count - 1 do
-        local x = left + (columnCount - 1 - math.floor(i / columnRows)) * cellWidth
+        local column = 1 + math.floor(i / columnRows)
         local y = top + (i % columnRows) * cellHeight
-        local row = i == count - 1 and ellipsis or block.rows[first + i]
-        paintGlyph(row, row.font or font, style, x, y, cellWidth, cellHeight, media)
+        local row = i == count - 1 and page.ellipsis or block.rows[first + i]
+        paintGlyph(row, row.font or font, style, left + page.offsets[column], y,
+            page.columns[column], cellHeight, cellWidth, media)
     end
     draw.popClip()
     if inset > 0 then
-        local glyphWidth = math.min(width, font)
-        local center = padding + (width - glyphWidth) * style.align + glyphWidth / 2
-        drawDots(true, center, padding, padding + height, style.scale, style.color)
+        drawDots(true, px + width / 2, py, py + height, style.scale, style.color)
     end
 end
 
-local function renderHorizontal(m, label, line, media, padding, width, height, font, multiline, style)
+local function renderHorizontal(m, label, line, media, px, py, width, height, font, multiline, style)
     local inset = style.dots and insetForDots(width, horizontalExtent(m, label, font, style.scale), style.scale) or 0
     local textWidth = width - 2 * inset
-    local x = padding + inset
+    local x = px + inset
     local block = textLayout(m, label, line, font, textWidth, false)
     local lineHeight = math.min(height, block.lineHeight)
     local capacity = multiline and math.max(1, math.floor(height / lineHeight)) or 1
     local first = firstVisibleRow(block, line, media, capacity)
     local count = math.min(#block.rows - first + 1, capacity)
     if count <= 0 then return end
-    local top = padding + (height - count * lineHeight) / 2
-    draw.pushClip(x, padding, textWidth, height)
+    local top = py + (height - count * lineHeight) / 2
+    draw.pushClip(x, py, textWidth, height)
     for i = 1, count do
         paintRow(block.rows[first + i - 1], font, style,
             x, top + (i - 1) * lineHeight, textWidth, lineHeight, media)
     end
     draw.popClip()
     if inset > 0 then
-        drawDots(false, padding + height / 2, padding, padding + width, style.scale, style.color)
+        drawDots(false, py + height / 2, px, px + width, style.scale, style.color)
     end
 end
 
@@ -327,17 +342,20 @@ function M.render(context, m)
     local vertical = context.orientation == "vertical"
     local scale = context.dpi.scaleX
     local padding, font, multiline = dockMetrics(vertical and w or h, scale, vertical)
-    local width, height = w - 2 * padding, h - 2 * padding
+    local adaptive = DockSettings.isAdaptive()
+    local endPadding = adaptive and adaptivePadding(padding, scale) or padding
+    local px, py = vertical and padding or endPadding, vertical and endPadding or padding
+    local width, height = w - 2 * px, h - 2 * py
     if width < 1 or height < 1 then return end
 
     local light = widget.theme().contentTheme == 1
     local align, anchor = alignment()
     local style = {color = light and 0x142235 or 0xFFFFFF, accent = light and 0x0759A6 or 0x9EDEFF,
-        align = align, anchor = anchor, scale = scale, dots = enabled("dockDots", true)}
+        align = align, anchor = anchor, scale = scale, dots = DockSettings.showDots(), adaptive = adaptive}
     if vertical then
-        renderVertical(m, label, line, media, padding, width, height, font, style)
+        renderVertical(m, label, line, media, px, py, width, height, font, style)
     else
-        renderHorizontal(m, label, line, media, padding, width, height, font, multiline, style)
+        renderHorizontal(m, label, line, media, px, py, width, height, font, multiline, style)
     end
 end
 
