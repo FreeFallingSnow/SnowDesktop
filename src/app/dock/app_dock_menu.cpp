@@ -497,7 +497,7 @@ bool DesktopApp::KeepDockContextMenuCommand(UINT command,
 
 bool DesktopApp::ExecuteDockSettingsSubmenuCommand(UINT command, HWND owner, HMONITOR monitor)
 {
-    if (command < kContextDockPositionBottom || command > kDockWindowTitleScope) return false;
+    if (command < kContextDockPositionBottom || command > kDockSingleIsland) return false;
     ExecuteDockContextMenuCommand(command, owner, monitor);
     return true;
 }
@@ -795,23 +795,35 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
             if (layout.position != position) set(_LW("app.dock.position"), &DockMonitorOverride::position, &DockLayoutSettings::position, position);
             return;
         }
-        const bool chooseIslandMode = command == kDockMultiIsland || command == kDockSingleIsland;
+        if (command == kDockMultiIsland || command == kDockSingleIsland)
+        {
+            const bool single = command == kDockSingleIsland;
+            const bool changeAttachment = layout.edgeAttached;
+            const bool changeIslandMode = layout.singleIsland != single;
+            if (changeAttachment || changeIslandMode)
+            {
+                const auto setIslandMode = [=](auto& row) {
+                    if (changeAttachment) row.edgeAttached = false;
+                    if (changeIslandMode) row.singleIsland = single;
+                };
+                const bool inherited = (!changeAttachment || !stored.edgeAttached) &&
+                    (!changeIslandMode || !stored.singleIsland);
+                choose(_LW("settings.dock.islandMode"), inherited, setIslandMode, setIslandMode);
+            }
+            return;
+        }
         const bool chooseAlignment = command == kDockEdgeSpread || command == kDockEdgeCenter;
-        if (chooseIslandMode || chooseAlignment || command == kContextDockLayoutIsland || command == kContextDockLayoutEdge)
+        if (chooseAlignment || command == kContextDockLayoutIsland || command == kContextDockLayoutEdge)
         {
             const bool attached = chooseAlignment || command == kContextDockLayoutEdge;
             const bool centered = command == kDockEdgeCenter;
-            const bool single = command == kDockSingleIsland;
-            if (layout.edgeAttached != attached || (chooseAlignment && layout.edgeCentered != centered) ||
-                (chooseIslandMode && layout.singleIsland != single))
+            if (layout.edgeAttached != attached || (chooseAlignment && layout.edgeCentered != centered))
             {
-                const auto setStyle = [=](auto& row) {
+                const auto setStyle = [attached, chooseAlignment, centered](auto& row) {
                     row.edgeAttached = attached;
                     if (chooseAlignment) row.edgeCentered = centered;
-                    if (chooseIslandMode) row.singleIsland = single;
                 };
-                choose(_LW("app.dock.layout"), !stored.edgeAttached || (chooseAlignment && !stored.edgeCentered) ||
-                    (chooseIslandMode && !stored.singleIsland),
+                choose(_LW("app.dock.layout"), !stored.edgeAttached || (chooseAlignment && !stored.edgeCentered),
                     setStyle, setStyle);
             }
             return;
