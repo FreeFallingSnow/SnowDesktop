@@ -61,7 +61,7 @@ local barDisplaySettings = {
     {
         key = "showTitle",
         label = l10n.tr("lua_widget.media_control.show_title"),
-        agentDescription = "Shows the media title in the Dock, status bar and status bar panel. A title that overflows in a vertical Dock scrolls when frame animation is available.",
+        agentDescription = "Shows the media title in the Dock, status bar and status bar panel. The Dock has a fixed title viewport, and an overflowing title scrolls when frame animation is available.",
     },
     {
         key = "showPrevious",
@@ -615,7 +615,7 @@ local function verticalControls(usable, scale, button, gap, count)
         return "row", rowButton, rowButton
     end
     local skipButton = math.min(button * 0.8, (usable - gap) / 2)
-    if count == 3 and skipButton >= 20 * scale then
+    if count == 3 and skipButton >= 16 * scale then
         return "split", button + gap + skipButton, button, skipButton
     end
     return "stack", controlsLength(count, button, gap), button
@@ -652,6 +652,14 @@ local function drawDockTitle(context, model, title, x, y, width, height, font, c
     drawCenteredLabel(x + width / 2, y + height / 2, title, font, color, width, true)
 end
 
+local function drawHorizontalBarTitle(context, model, title, x, y, width, height, font, color)
+    if context.surface == "dock" then
+        drawDockTitle(context, model, title, x, y, width, height, font, color)
+    else
+        drawCenteredLabel(x + width / 2, y + height / 2, title, font, color, width, true)
+    end
+end
+
 local function mediaBarMetrics(thickness, scale, vertical, title, count, statusBar)
     local padding, gap, usable = barInsets(thickness, scale)
     local twoRows = not vertical and thickness >= 48 * scale and title ~= nil and count > 0
@@ -659,7 +667,12 @@ local function mediaBarMetrics(thickness, scale, vertical, title, count, statusB
     local contentHeight = singleStatusRow and usable * 0.86 or usable
     local titleHeight = title and math.min((singleStatusRow and 16 or 18) * scale, contentHeight) or 0
     local titleFont = math.min((singleStatusRow and 12 or 13) * scale, titleHeight * 0.76)
-    local titleWidth = title and (vertical and usable or textWidth(title, titleFont, true, 180 * scale, scale)) or 0
+    local titleWidth = 0
+    if title then
+        if vertical then titleWidth = usable
+        elseif statusBar then titleWidth = textWidth(title, titleFont, true, 180 * scale, scale)
+        else titleWidth = 180 * scale end
+    end
     local cover = displays("showArtwork") and math.min((singleStatusRow and 29 or 36) * scale, contentHeight) or 0
     local button = math.min((vertical and 28 or singleStatusRow and 22 or 26) * scale,
         twoRows and math.max(1, usable - titleHeight - gap) or contentHeight)
@@ -702,7 +715,8 @@ local function measureBar(context, _model)
     local vertical = context.orientation == "vertical"
     local thickness = vertical and size.width or size.height
     local scale = context.dpi.scaleX
-    local title = displays("showTitle") and mediaTitle(currentSession()) or nil
+    local statusBar = context.surface == "statusBar"
+    local title = displays("showTitle") and (statusBar and mediaTitle(currentSession()) or "") or nil
     if useCompactStatusBar(context, thickness) then
         if not title then return 28 end
         local width = textWidth(title, compactStatusFont(thickness, scale), false, 180 * scale, scale)
@@ -711,7 +725,7 @@ local function measureBar(context, _model)
     local count = (displays("showPrevious") and 1 or 0) +
         (displays("showPlayPause") and 1 or 0) +
         (displays("showNext") and 1 or 0)
-    return mediaBarMetrics(thickness, scale, vertical, title, count, context.surface == "statusBar").length / scale
+    return mediaBarMetrics(thickness, scale, vertical, title, count, statusBar).length / scale
 end
 
 local function renderMediaBar(context, model, width, height, session)
@@ -726,6 +740,7 @@ local function renderMediaBar(context, model, width, height, session)
     local padding, gap, cover, size = metrics.padding, metrics.gap, metrics.cover, metrics.button
     local titleHeight, titleFont = metrics.titleHeight, metrics.titleFont
 
+    if not title then model.dockTitle = nil end
     if not title and count == 0 then
         if cover > 0 then
             drawBarArtwork(session, (width - cover) / 2, (height - cover) / 2, cover, palette)
@@ -749,8 +764,6 @@ local function renderMediaBar(context, model, width, height, session)
             drawDockTitle(context, model, title, padding, cursor, metrics.titleWidth,
                 titleHeight, titleFont, palette.title)
             cursor = cursor + titleHeight + gap
-        else
-            model.dockTitle = nil
         end
         if metrics.controlLayout == "split" then
             drawBarButton(model, buttons[2], (width - size) / 2, cursor, size, palette)
@@ -777,8 +790,9 @@ local function renderMediaBar(context, model, width, height, session)
     local center = cursor + available / 2
     if metrics.twoRows then
         local top = (height - titleHeight - gap - size) / 2
-        drawCenteredLabel(center, top + titleHeight / 2, title, titleFont,
-            palette.title, available, true)
+        local titleWidth = statusBar and available or math.min(metrics.titleWidth, available)
+        drawHorizontalBarTitle(context, model, title, center - titleWidth / 2, top,
+            titleWidth, titleHeight, titleFont, palette.title)
         drawBarControls(model, buttons, center - controlsWidth / 2,
             top + titleHeight + gap, size, gap, false, palette)
         return
@@ -788,8 +802,8 @@ local function renderMediaBar(context, model, width, height, session)
     local joinGap = titleWidth >= 1 and count > 0 and gap or 0
     local left = center - (titleWidth + joinGap + controlsWidth) / 2
     if title then
-        drawCenteredLabel(left + titleWidth / 2, height / 2, title, titleFont,
-            palette.title, titleWidth, true)
+        drawHorizontalBarTitle(context, model, title, left, (height - titleHeight) / 2,
+            titleWidth, titleHeight, titleFont, palette.title)
     end
     drawBarControls(model, buttons, left + titleWidth + joinGap,
         (height - size) / 2, size, gap, false, palette)

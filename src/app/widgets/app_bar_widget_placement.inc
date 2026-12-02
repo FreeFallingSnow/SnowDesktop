@@ -188,12 +188,10 @@ int DesktopApp::MeasureDockWidgetLength(const DesktopWidget& widget, HMONITOR mo
     if (widget.type != DesktopWidgetType::LuaStack)
         return widgetEngine_->MeasureWidgetDock(widget.id, monitor, dpi, thickness, vertical);
 
-    // Members already cache their size by content revision and surface geometry.
-    // Include inactive members so switching alone does not change the slot.
-    int length = 0;
-    for (const auto& member : widget.childWidgetIds)
-        length = std::max(length, widgetEngine_->MeasureWidgetDock(member, monitor, dpi, thickness, vertical));
-    return length;
+    const auto* active = ResolveLuaWidgetContent(&widget);
+    return active
+        ? widgetEngine_->MeasureWidgetDock(active->id, monitor, dpi, thickness, vertical)
+        : 0;
 }
 
 std::vector<snowdesktop::DockWidgetItem> DesktopApp::GetDockWidgetItems(
@@ -203,8 +201,6 @@ std::vector<snowdesktop::DockWidgetItem> DesktopApp::GetDockWidgetItems(
     if (!widgetEngine_) return result;
     for (const auto* widget : GetBarWidgets(monitor, true))
     {
-        const auto* active = ResolveLuaWidgetContent(widget);
-        if (!active) continue;
         const int length = MeasureDockWidgetLength(*widget, monitor, thickness, dpi, vertical);
         if (length > 0) result.push_back({widget->id,
             snowdesktop::IsTrailingWidgetPosition(widget->barPlacement.position), length, false});
@@ -746,7 +742,7 @@ void DesktopApp::SetBarWidgetDesktopDropCell(std::optional<GridCell> cell)
         previous->column == barWidgetDesktopDropCell_->column && previous->row == barWidgetDesktopDropCell_->row) return;
     if (!hwnd_) return;
 
-    const auto index = FindWidgetIndexById(barWidgetPointer_.DraggedId());
+    const auto index = FindWidgetIndexById(barWidgetPointer_.DesktopDraggedId());
     if (index >= widgets_.size())
     {
         InvalidateRect(hwnd_, nullptr, FALSE);
@@ -1206,7 +1202,24 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         const auto start = barWidgetPointer_.start;
         if (!barWidgetPointer_.dragging && (std::abs(start.x - screen.x) >= GetSystemMetrics(SM_CXDRAG) ||
             std::abs(start.y - screen.y) >= GetSystemMetrics(SM_CYDRAG)))
+        {
             barWidgetPointer_.dragging = true;
+            const auto owner = FindWidgetIndexById(barWidgetPointer_.id);
+            if (owner < widgets_.size() && widgets_[owner].type == DesktopWidgetType::LuaStack &&
+                snowdesktop::IsDockWidgetPosition(widgets_[owner].barPlacement.position) &&
+                !ResolveBarWidgetDesktopSpan(widgets_[owner]))
+            {
+                // A stack with no shared desktop size returns its front member.
+                // Dock reordering continues to use the whole stack.
+                auto& desktopDrag = barWidgetPointer_.desktopMemberDrag;
+                if (desktopDrag.Begin(widgets_, owner))
+                {
+                    const auto memberIndex = desktopDrag.MemberIndex(widgets_);
+                    if (memberIndex >= widgets_.size() || widgets_[memberIndex].id != barWidgetPointer_.contentId)
+                        desktopDrag.Reset();
+                }
+            }
+        }
         if (barWidgetPointer_.dragging)
         {
             TrackBarWidgetReveal();
@@ -1228,8 +1241,11 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         const auto* member = barWidgetPointer_.Member();
         const auto target = dropping ? FindBarWidgetDropTarget(draggedId, desktop, member,
             nullptr, IsPointOccludedByOpenPopup(desktop)) : std::nullopt;
-        const auto cell = dropping && !target ? FindBarWidgetDesktopDropCell(draggedId, desktop, member != nullptr) : std::nullopt;
-        const auto desktopStack = cell ? FindBarWidgetDesktopStackTarget(draggedId, desktop, member) : std::wstring{};
+        const auto* desktopMember = barWidgetPointer_.DesktopMember();
+        const auto& desktopId = barWidgetPointer_.DesktopDraggedId();
+        const auto cell = dropping && !target
+            ? FindBarWidgetDesktopDropCell(desktopId, desktop, desktopMember != nullptr) : std::nullopt;
+        const auto desktopStack = cell ? FindBarWidgetDesktopStackTarget(desktopId, desktop, desktopMember) : std::wstring{};
         SetBarWidgetDesktopStackTarget({});
         SetBarWidgetDesktopDropCell({});
         const auto drag = std::exchange(barWidgetPointer_, {});
@@ -1248,7 +1264,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
                     const bool wasOnStatusBar = sourceIndex < widgets_.size() &&
                         widgets_[sourceIndex].barPlacement.OnBar() &&
                         !snowdesktop::IsDockWidgetPosition(widgets_[sourceIndex].barPlacement.position);
-                    committed = CommitLuaWidgetStack(sourceIndex, targetIndex, drag.Member());
+                    committed = CommitLuaWidgetStack(sourceIndex, targetIndex, drag.DesktopMember());
                     if (committed)
                     {
                         const auto moved = FindWidgetIndexById(drag.id);
@@ -1257,7 +1273,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
                         RefreshBarWidgetPresentation();
                     }
                 }
-                else if (cell) committed = drag.Member() ? CommitLuaStackMemberDrag(*cell, drag.Member()) :
+                else if (cell) committed = drag.DesktopMember() ? CommitLuaStackMemberDrag(*cell, drag.DesktopMember()) :
                     RemoveBarWidgetPlacement(drag.id, cell);
             }
             if (revealed && !committed) RefreshBarWidgetPresentation();
@@ -1284,8 +1300,10 @@ void DesktopApp::UpdateBarWidgetPointerDrop()
     snowdesktop::BarWidgetDropCapabilities guides;
     auto target = FindBarWidgetDropTarget(id, desktop, member, &guides, IsPointOccludedByOpenPopup(desktop));
     SetBarWidgetDropTarget(std::move(target), guides);
-    const auto cell = barWidgetDrop_ ? std::nullopt : FindBarWidgetDesktopDropCell(id, desktop, member != nullptr);
-    SetBarWidgetDesktopStackTarget(cell ? FindBarWidgetDesktopStackTarget(id, desktop, member) : std::wstring{});
+    const auto* desktopMember = barWidgetPointer_.DesktopMember();
+    const auto& desktopId = barWidgetPointer_.DesktopDraggedId();
+    const auto cell = barWidgetDrop_ ? std::nullopt : FindBarWidgetDesktopDropCell(desktopId, desktop, desktopMember != nullptr);
+    SetBarWidgetDesktopStackTarget(cell ? FindBarWidgetDesktopStackTarget(desktopId, desktop, desktopMember) : std::wstring{});
     SetBarWidgetDesktopDropCell(barWidgetDesktopStackTarget_.empty() ? cell : std::nullopt);
     ShowBarWidgetDropHint(desktop);
 }

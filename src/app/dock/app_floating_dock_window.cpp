@@ -1342,14 +1342,20 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
     {
         // Resize within the current Z band. Popup-only changes normally keep
         // the stable allocation, while a larger data set can expand it.
-        SetWindowPos(
-            dockHostHwnd, nullptr,
-            floatingDockSourceRect_.left +
-                virtualLeft_,
-            floatingDockSourceRect_.top +
-                virtualTop_,
-            width, height,
-            SWP_NOZORDER | SWP_NOACTIVATE);
+        RECT expectedWindowRect = floatingDockSourceRect_;
+        OffsetRect(&expectedWindowRect, virtualLeft_, virtualTop_);
+        RECT currentWindowRect{};
+        // A visible island can reflow within the already allocated HWND.
+        const bool keepIslandWindow = !sourceRectChanged &&
+            !host.container->MonitorLayout().edgeAttached &&
+            GetWindowRect(dockHostHwnd, &currentWindowRect) &&
+            EqualRect(&currentWindowRect, &expectedWindowRect);
+        if (!keepIslandWindow)
+        {
+            SetWindowPos(dockHostHwnd, nullptr,
+                expectedWindowRect.left, expectedWindowRect.top,
+                width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
     }
     bool renderedResizeFrame = false;
     if (!firstReveal && sourceRectChanged && !floatingDockRevealPending_)

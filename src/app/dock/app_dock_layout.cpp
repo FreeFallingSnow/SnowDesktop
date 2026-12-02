@@ -131,12 +131,7 @@ static RECT DockRefreshBounds(const DockContainer& dock, LONG virtualLeft, LONG 
 
 void DesktopApp::RefreshDockWidgetContent(const std::unordered_set<std::wstring>& changed)
 {
-    struct Update
-    {
-        const DesktopWidget* widget;
-        bool activeChanged;
-    };
-    std::vector<Update> updates;
+    std::vector<const DesktopWidget*> updates;
     for (const auto& id : changed)
     {
         const auto index = FindWidgetIndexById(id);
@@ -144,10 +139,7 @@ void DesktopApp::RefreshDockWidgetContent(const std::unordered_set<std::wstring>
         const auto& member = widgets_[index];
         const auto& widget = ResolveLuaWidgetFrameOwner(member);
         if (!snowdesktop::IsDockWidgetPosition(widget.barPlacement.position)) continue;
-        const bool active = ResolveLuaWidgetContent(&widget) == &member;
-        const auto existing = std::ranges::find(updates, &widget, &Update::widget);
-        if (existing == updates.end()) updates.push_back({&widget, active});
-        else existing->activeChanged |= active;
+        if (ResolveLuaWidgetContent(&widget) == &member) updates.push_back(&widget);
     }
     if (updates.empty()) return;
 
@@ -165,13 +157,13 @@ void DesktopApp::RefreshDockWidgetContent(const std::unordered_set<std::wstring>
         bool refresh = false;
         bool layoutChanged = false;
         RECT dirty{};
-        for (const auto& update : updates)
+        for (const auto* widget : updates)
         {
             if (!barWidgetRevealHidden_ && !snowdesktop::ResolveBarItemMonitorVisibility(
-                    update.widget->barPlacement.visibility, roles, availableRoles, monitor == monitors.front())) continue;
+                    widget->barPlacement.visibility, roles, availableRoles, monitor == monitors.front())) continue;
             refresh = true;
             if (merged) break;
-            const auto damage = dock->MeasureWidgetRefreshDamage(*update.widget, update.activeChanged);
+            const auto damage = dock->MeasureWidgetRefreshDamage(*widget, true);
             layoutChanged |= damage.layoutChanged;
             UnionRect(&dirty, &dirty, &damage.bounds);
         }

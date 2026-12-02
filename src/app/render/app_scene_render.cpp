@@ -478,7 +478,7 @@ void DesktopApp::DrawDynamicOverlays(
     const bool pairActive = (widgetAction_ == WidgetAction::Move || dragSession_.IsActive()) &&
         widgetPairAction_ != snowdesktop::widget_pair_drop::Action::None &&
         widgetPairTargetIndex_ < widgets_.size();
-    const auto barSource = barWidgetDesktopDropCell_ ? FindWidgetIndexById(barWidgetPointer_.DraggedId()) : widgets_.size();
+    const auto barSource = barWidgetDesktopDropCell_ ? FindWidgetIndexById(barWidgetPointer_.DesktopDraggedId()) : widgets_.size();
     const DesktopWidget* barFrameOwner = barSource < widgets_.size() ? &widgets_[barSource] : nullptr;
     if (barFrameOwner && barFrameOwner->barPlacement.shortcut)
         barFrameOwner = &ResolveLuaWidgetFrameOwner(*barFrameOwner);

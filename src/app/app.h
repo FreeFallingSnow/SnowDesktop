@@ -4533,11 +4533,18 @@ private:
         POINT lastPoint{};
         std::wstring contentId;
         snowdesktop::lua_stack::MemberDrag memberDrag{};
+        snowdesktop::lua_stack::MemberDrag desktopMemberDrag{};
         DWORD pressTime = 0;
         bool doubleClick = false;
 
         const std::wstring& DraggedId() const { return memberDrag.Armed() ? contentId : id; }
         const snowdesktop::lua_stack::MemberDrag* Member() const { return memberDrag.Armed() ? &memberDrag : nullptr; }
+        const std::wstring& DesktopDraggedId() const { return DesktopMember() ? contentId : id; }
+        const snowdesktop::lua_stack::MemberDrag* DesktopMember() const
+        {
+            if (const auto* member = Member()) return member;
+            return desktopMemberDrag.Armed() ? &desktopMemberDrag : nullptr;
+        }
     };
     BarWidgetPointerPress barWidgetPointer_;
     struct BarWidgetClick
