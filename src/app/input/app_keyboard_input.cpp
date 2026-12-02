@@ -563,6 +563,31 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
     if (insertPaste) { ctrl = true; shift = false; }
     // Alt/Win combinations belong to the system or focused component.
     if (win || (alt && key != VK_RETURN)) return false;
+    if (!ctrl && !alt && (key == VK_TAB || key == VK_ESCAPE) &&
+        !quickNavigation_->open && luaWidgetPanelRequest_.widgetId.empty() &&
+        !IsCollectionPopupHostedByFloatingWindow() && (!systemPanel_ || !systemPanel_->IsOpen()))
+    {
+        for (const auto& container : containers_)
+        {
+            auto* dock = dynamic_cast<DockContainer*>(container.get());
+            const auto focused = dock ? dock->FocusedKeyboardTarget() : std::nullopt;
+            if (!focused || focused->kind != DockContainer::KeyboardTarget::Kind::WidgetRegion) continue;
+            if (key == VK_ESCAPE) dock->ClearKeyboardFocus();
+            else
+            {
+                auto targets = dock->KeyboardTargets();
+                std::erase_if(targets, [&](const auto& target) { return target.widgetId != focused->widgetId; });
+                const auto current = std::find_if(targets.begin(), targets.end(),
+                    [&](const auto& target) { return target.key == focused->key; });
+                if (current == targets.end()) break;
+                const size_t index = static_cast<size_t>(current - targets.begin());
+                dock->SetKeyboardFocus(targets[(index + (shift ? targets.size() - 1 : 1)) % targets.size()]);
+            }
+            if (auto* host = FindPersistentDockHost(dock)) InvalidateFloatingDockWindow(*host);
+            else { const RECT bounds = dock->GetInteractiveBounds(); InvalidateRect(hwnd_, &bounds, FALSE); }
+            return true;
+        }
+    }
     if (!ctrl && !alt && (key == VK_RETURN || key == VK_SPACE) &&
         !quickNavigation_->open && !IsCollectionPopupHostedByFloatingWindow() &&
         luaWidgetPanelRequest_.widgetId.empty() && (!systemPanel_ || !systemPanel_->IsOpen()) &&

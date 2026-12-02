@@ -65,6 +65,20 @@ struct WidgetBarPresentation
  */
 struct LuaWidget
 {
+    using NativeMarqueeText = snowdesktop::widget_runtime::NativeMarqueeText;
+
+    struct NativeMarqueeSurface
+    {
+        Microsoft::WRL::ComPtr<ID2D1Device> commandDevice;
+        Microsoft::WRL::ComPtr<ID2D1CommandList> staticCommands;
+        std::vector<NativeMarqueeText> marquees;
+        std::vector<NativeMarqueeText> pendingMarquees;
+        std::chrono::steady_clock::time_point lastAdvance{};
+        bool collecting = false;
+        bool framePending = false;
+        bool requiresLuaRender = true;
+        bool compositionManaged = false;
+    };
     struct BarMeasurement
     {
         std::uint64_t revision = 0;
@@ -73,6 +87,14 @@ struct LuaWidget
         bool vertical = false;
         int length = 0;
     };
+    struct BarView
+    {
+        snowdesktop::widget_runtime::ViewNode tree;
+        snowdesktop::widget_runtime::ViewLayoutCache layout;
+        snowdesktop::widget_runtime::ViewTransitionRuntime transitions;
+        std::unordered_map<std::string, int> offsets;
+    };
+
     struct BarFrame
     {
         RECT bounds{};
@@ -80,6 +102,10 @@ struct LuaWidget
         bool vertical = false;
         snowdesktop::widget_runtime::WidgetInteractionRegions regions;
         int contentTheme = -1;
+        std::optional<NativeMarqueeSurface> marquee;
+        std::unique_ptr<BarView> view;
+        std::string focusedKey;
+        std::uint64_t contentRevision = 0;
     };
 
     struct ApplicationReference
@@ -189,20 +215,6 @@ struct LuaWidget
         std::string itemId;
     };
 
-    using NativeMarqueeText = snowdesktop::widget_runtime::NativeMarqueeText;
-
-    struct NativeMarqueeSurface
-    {
-        Microsoft::WRL::ComPtr<ID2D1Device> commandDevice;
-        Microsoft::WRL::ComPtr<ID2D1CommandList> staticCommands;
-        std::vector<NativeMarqueeText> marquees;
-        std::vector<NativeMarqueeText> pendingMarquees;
-        std::chrono::steady_clock::time_point lastAdvance{};
-        bool collecting = false;
-        bool framePending = false;
-        bool requiresLuaRender = true;
-        bool compositionManaged = false;
-    };
     std::wstring widgetId;               ///< 小部件实例唯一 ID
     std::string packageId;                ///< 组件包 UUID
     std::filesystem::path packageRoot;    ///< 已校验组件包根目录
@@ -236,6 +248,8 @@ struct LuaWidget
     std::vector<LuaWidgetManifest::Setting> scriptSettings; ///< Lua 顶层声明式设置
     std::vector<LuaWidgetManifest::SettingGroup> scriptSettingGroups; ///< Lua 顶层设置分组
     std::vector<LuaWidgetManifest::SettingPreset> scriptPresets; ///< Lua 顶层声明式预设
+    bool sourceMissing = false;
+    std::optional<FILETIME> lastReloadAttempt;
     FILETIME lastModified = {};          ///< 脚本文件最后修改时间，用于变更检测
     RECT lastBounds{};                   ///< 最后一次渲染时的边界矩形
     RECT panelBounds{};                  ///< 最后一次面板渲染时的边界矩形

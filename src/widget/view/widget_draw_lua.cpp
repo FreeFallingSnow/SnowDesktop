@@ -151,18 +151,28 @@ int lua_DrawText(lua_State* L)
         const float maxHeight = maxWidth <= 0 ? 200.0f :
             (requestedHeight > 0 ? requestedHeight :
                 (singleLine ? std::max(size * 1.35f, size + 4.0f) : 5000.0f));
-        s->dwrite->CreateTextLayout(wtext.c_str(), static_cast<UINT32>(wtext.size() - 1),
-            format, maxWidth > 0 ? maxWidth : 800.0f, maxHeight, &layout);
-        if (layout && maxWidth > 0 && (singleLine || requestedHeight > 0))
-        {
-            ComPtr<IDWriteInlineObject> ellipsis;
-            if (SUCCEEDED(s->dwrite->CreateEllipsisTrimmingSign(format, &ellipsis)) && ellipsis)
+        const bool trim = maxWidth > 0 && (singleLine || requestedHeight > 0);
+        const WidgetTextLayoutCache::Options options{.width = maxWidth > 0 ? maxWidth : 800.0f,
+            .height = maxHeight, .overflow = trim ? ViewTextOverflow::Ellipsis : ViewTextOverflow::Clip};
+        const auto create = [&]() {
+            ComPtr<IDWriteTextLayout> created;
+            s->dwrite->CreateTextLayout(wtext.data(), static_cast<UINT32>(wtext.size() - 1),
+                format, options.width, options.height, &created);
+            if (created && trim)
             {
-                DWRITE_TRIMMING trimming{};
-                trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
-                layout->SetTrimming(&trimming, ellipsis.Get());
+                ComPtr<IDWriteInlineObject> ellipsis;
+                if (SUCCEEDED(s->dwrite->CreateEllipsisTrimmingSign(format, &ellipsis)) && ellipsis)
+                {
+                    DWRITE_TRIMMING trimming{};
+                    trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
+                    created->SetTrimming(&trimming, ellipsis.Get());
+                }
             }
-        }
+            return created;
+        };
+        layout = CurrentWidgetSurface(s) == "dock" ?
+            s->textLayoutCache.Resolve(s->currentWidgetId, "dock.text", text, format, options,
+                std::wstring_view(wtext.data(), wtext.size() - 1), {}, create) : create();
         if (layout)
         {
             D2D1_RECT_F ink{};
@@ -593,7 +603,8 @@ static DrawMarqueeError TryDrawMarqueeText(
     if (wideText.empty()) return DrawMarqueeError::Layout;
     const WidgetTextLayoutCache::Options options{
         .width = 100'000.0f, .height = std::max(height, size * 1.5f)};
-    auto layout = d2d->textLayoutCache.Resolve(d2d->currentWidgetId, "desktop.marquee", key,
+    const auto surface = CurrentWidgetSurface(d2d) == "dock" ? "dock.marquee" : "desktop.marquee";
+    auto layout = d2d->textLayoutCache.Resolve(d2d->currentWidgetId, surface, key,
         format, options, wideText, {}, [&]() {
             ComPtr<IDWriteTextLayout> created;
             if (FAILED(d2d->dwrite->CreateTextLayout(wideText.data(), static_cast<UINT32>(wideText.size()),

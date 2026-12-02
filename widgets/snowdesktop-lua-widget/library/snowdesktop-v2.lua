@@ -675,7 +675,7 @@
 
 ---@class SnowWidgetDock
 ---@field size? fun(context: SnowWidgetContext, model: any): number Desired length in logical pixels along the Dock. The measurement context is square, with both dimensions equal to the bar thickness.
----@field render fun(context: SnowWidgetContext, model: any) Draws immediately within the assigned Dock bounds and can register click and context menu regions.
+---@field render fun(context: SnowWidgetContext, model: any): SnowViewNode? Draw immediately or return a view tree with view.surface.dock.
 
 ---@class SnowWidgetOutlineCondition
 ---@field setting string String setting or storage key, up to 128 bytes.
@@ -1320,7 +1320,8 @@ function widget.openPopover(options) end
 
 function widget.closePopover() end
 
-function widget.invalidate() end
+---@param options? {surface:"dock",x:number,y:number,width:number,height:number} Slot-local pixels for a content-only repaint. Requires widget.invalidate.dockRect.
+function widget.invalidate(options) end
 
 ---@param level 'debug'|'info'|'warn'|'error'
 ---@param message string
@@ -2647,7 +2648,7 @@ function draw.text(x, y, text, size, color, maxWidth, bold, singleLine, maxHeigh
 ---@field x? 'start'|'center'|'end' Anchor x to the visual left edge, midpoint or right edge.
 ---@field y? 'start'|'center'|'end' Anchor y to the visual top edge, midpoint or bottom edge.
 
----Draw single-line overflow text with a host-native continuous marquee. Requires draw.marqueeText and a declared required/optional feature. The host caches the remaining immediate drawing and advances visible desktop frames without re-entering Lua.
+---Draw single-line overflow text with a host-native continuous marquee. Declare draw.marqueeText for desktop render or draw.marqueeText.dock for dock.render. The host replays the other drawing commands for native animation frames.
 ---@param options SnowMarqueeTextOptions
 ---@return boolean scrolling True when text exceeds the viewport; reduced-motion and preview surfaces still render it statically.
 function draw.marqueeText(options) end

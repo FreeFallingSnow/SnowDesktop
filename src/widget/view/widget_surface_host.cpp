@@ -1209,7 +1209,7 @@ static void CommitNativeMarqueeCapture(D2DState* state,
     ComPtr<ID2D1CommandList> commands)
 {
     const auto now = std::chrono::steady_clock::now();
-    if (surface.compositionManaged) StepNativeMarqueeOffsets(surface, now);
+    if (surface.lastAdvance.time_since_epoch().count()) StepNativeMarqueeOffsets(surface, now);
     for (auto& pending : surface.pendingMarquees)
     {
         const auto previous = std::find_if(surface.marquees.begin(),
@@ -1255,7 +1255,7 @@ static void DrawNativeMarqueeSurface(D2DState* state,
         state->ctx->DrawTextLayout(D2D1::Point2F(
                 firstX, marquee.originY),
             marquee.layout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-        if (marquee.scrolling && !reducedMotion)
+        if (marquee.scrolling && !reducedMotion && firstX + marquee.textWidth + marquee.gap < marquee.viewport.right)
         {
             state->ctx->DrawTextLayout(D2D1::Point2F(
                     firstX + marquee.textWidth + marquee.gap,
@@ -1575,20 +1575,6 @@ void WidgetEngine::RenderWidget(const std::wstring& widgetId, const std::wstring
     PreviewExecutionScope previewScope(
         found && found->preview ? &found->previewStorage : nullptr);
 
-    // Hot-reload: check if file changed or deleted
-    if (!found->preview)
-    {
-        WIN32_FILE_ATTRIBUTE_DATA attr{};
-        bool exists = GetFileAttributesExW(found->filePath.c_str(), GetFileExInfoStandard, &attr) != 0;
-        if (!exists) { found->valid = false; return; }
-        if (CompareFileTime(&attr.ftLastWriteTime, &found->lastModified) != 0)
-        {
-            if (!ReloadWidget(widgetId)) return;
-            idx = FindWidget(widgetId);
-            if (idx < 0) return;
-            found = &widgets_[idx];
-        }
-    }
     if (!found->valid) return;
 
     lua_State* state = found->state;
@@ -2220,6 +2206,7 @@ bool WidgetEngine::RenderWidgetDock(const std::wstring& widgetId,
     ID2D1DeviceContext* context, RECT bounds, HMONITOR monitor, UINT dpi,
     bool vertical, int contentTheme)
 {
+    snowdesktop::performance::Scope scope("widget.bar", "dock", widgetId);
     return RenderWidgetBar(widgetId, context, bounds, monitor, dpi, vertical, contentTheme, true);
 }
 
@@ -2299,6 +2286,29 @@ bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
     SetWidgetRectContext(d2dState_, bounds);
     WidgetPanelContentClip contentClip(context, bounds);
     std::string error;
+    const bool nativeDock = dock && WidgetDeclaresFeature(widget, "draw.marqueeText.dock");
+    const bool dockView = dock && WidgetDeclaresFeature(widget, "view.surface.dock");
+    const bool staticMotion = widget.preview || !widgetTimerRequestCallback_ || HostManagedAnimationsSuppressed();
+    const auto revision = widget.barPresentation.dockRevision;
+    if (nativeDock)
+    {
+        if (!frame.marquee) frame.marquee.emplace();
+        EnsureBitmapCachesForCurrentDevice(d2dState_);
+        auto& marquee = *frame.marquee;
+        if (!marquee.requiresLuaRender && marquee.staticCommands &&
+            marquee.commandDevice.Get() == d2dState_->bitmapDevice.Get() &&
+            frame.contentRevision == revision && EqualRect(&frame.bounds, &bounds) &&
+            frame.dpi == effectiveDpi && frame.vertical == vertical && frame.contentTheme == contentTheme)
+        {
+            snowdesktop::performance::Scope replay("widget.bar", "dock.marquee.replay", widgetId);
+            marquee.framePending = false;
+            DrawNativeMarqueeSurface(d2dState_, marquee, staticMotion);
+            if (frame.view)
+                DrawWidgetViewTree(d2dState_, frame.view->tree, frame.regions, frame.focusedKey, frame.view->transitions, true, &contentClip);
+            (void)ScheduleAnimationFrame(widget);
+            return true;
+        }
+    }
     const bool icon = !dock && widget.barPresentation.statusIcon;
     if (!PushBarSurfaceCallback(state, widget.ref, surface, icon ? "icon" : "render", error) ||
         !lua_isfunction(state, -1) ||
@@ -2322,20 +2332,67 @@ bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
         (void)frame.regions.Submit(std::move(region), error);
     }
     d2dState_->widgetClipDepth = 0;
-    const bool accepted = snowdesktop::lua_runtime::ProtectedCall(state, 2, 0) == LUA_OK;
+    snowdesktop::widget_runtime::WidgetCommandCapture capture;
+    const bool recording = nativeDock && BeginNativeMarqueeCapture(d2dState_, *frame.marquee, capture);
+    const bool accepted = [&] {
+        snowdesktop::performance::Scope scope("widget.bar", dock ? "dock.lua" : "statusBar.lua", widgetId);
+        return snowdesktop::lua_runtime::ProtectedCall(state, 2, dockView ? 1 : 0) == LUA_OK;
+    }();
     snowdesktop::widget_runtime::PopWidgetClips(*d2dState_);
+    if (recording) frame.marquee->collecting = false;
     if (!accepted)
     {
+        if (recording) capture.Abort();
+        if (frame.marquee) frame.marquee.reset();
         frame.regions.Reset();
         const char* message = lua_tostring(state, -1);
         RuntimeRecordError(widgetId, message ? message : std::string(surface) + ".render() failed");
         return false;
     }
+    if (dockView && !lua_isnil(state, -1))
+    {
+        using namespace snowdesktop::widget_runtime;
+        if (!frame.view) frame.view = std::make_unique<LuaWidget::BarView>();
+        WidgetViewFrame viewFrame;
+        auto code = PrepareWidgetViewFrame(state, -1, d2dState_, EngineWidgetViewHost(d2dState_),
+            widget.logicalSlots, frame.view->offsets,
+            [&](ViewNode& tree, std::string& diagnostic) {
+                return frame.view->layout.ValidateAndLayout(tree, static_cast<float>(bounds.right - bounds.left),
+                    static_cast<float>(bounds.bottom - bounds.top), diagnostic);
+            }, viewFrame, error);
+        if (code.empty() && !viewFrame.SubmitRegions(frame.regions, error)) code = "view.interaction";
+        if (!code.empty())
+        {
+            if (recording) capture.Abort();
+            frame.marquee.reset();
+            frame.regions.AbortFrame();
+            RuntimeRecordError(widgetId, FormatViewValidationDiagnostic(code, "dock.render(): " + error));
+            return false;
+        }
+        frame.view->tree = std::move(viewFrame.tree);
+    }
+    else frame.view.reset();
+    if (recording)
+    {
+        if (FAILED(capture.FinishDraw()) || FAILED(capture.Close()))
+        {
+            frame.marquee.reset();
+            frame.regions.AbortFrame();
+            RuntimeRecordError(widgetId, "dock.render(): could not record drawing commands");
+            return false;
+        }
+        CommitNativeMarqueeCapture(d2dState_, *frame.marquee, capture.TakeCommands());
+        DrawNativeMarqueeSurface(d2dState_, *frame.marquee, staticMotion);
+        if (!staticMotion && HasActiveNativeMarquee(*frame.marquee)) (void)ScheduleAnimationFrame(widget);
+    }
+    frame.contentRevision = revision;
     frame.bounds = bounds;
     frame.dpi = effectiveDpi;
     frame.vertical = vertical;
     frame.contentTheme = contentTheme;
     (void)frame.regions.CommitFrame();
+    if (frame.view)
+        DrawWidgetViewTree(d2dState_, frame.view->tree, frame.regions, frame.focusedKey, frame.view->transitions, true, &contentClip);
     return true;
 }
 

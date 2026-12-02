@@ -542,10 +542,14 @@ public:
         UINT dpi, int thicknessPx, bool vertical);
     bool RenderWidgetDock(const std::wstring& widgetId, ID2D1DeviceContext* context,
         RECT bounds, HMONITOR monitor, UINT dpi, bool vertical, int contentTheme = -1);
+    struct DockFocusTarget { std::string key; RECT bounds; };
+    std::vector<DockFocusTarget> DockFocusTargets(const std::wstring& widgetId, HMONITOR monitor) const;
+    void SetDockRegionFocus(const std::wstring& widgetId, HMONITOR monitor, std::string_view key);
+    bool RuntimeInvalidateDockContent(const std::wstring& widgetId, RECT local);
     enum class BarActivation { Click, DoubleClick, Keyboard };
     bool InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR monitor,
         int localX, int localY, bool dock, const LuaWidgetBarPopupAnchor& popupAnchor,
-        BarActivation activation);
+        BarActivation activation, std::string_view keyboardKey = {});
     void TickRuntime();
     /** @brief 在 UI 线程消费一次已合并的音频分析更新。 */
     void OnAudioAnalysisWake();
@@ -1590,6 +1594,8 @@ private:
     WidgetPanelOpenCallback openWidgetPanelCallback_;
     WidgetPanelCloseCallback closeWidgetPanelCallback_;
     InvalidateCallback invalidateCallback_;            ///< 请求宿主重绘的回调
+    void RefreshChangedWidgetSources();
+    ULONGLONG nextSourceCheck_ = 0;
     std::uint64_t barRevision_ = 0;
     snowdesktop::widget_runtime::WidgetInvalidationBatch invalidationBatch_;
     NativeMarqueeSyncCallback nativeMarqueeSyncCallback_;

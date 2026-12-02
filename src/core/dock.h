@@ -146,13 +146,15 @@ public:
     bool CanScrollAt(POINT pointer) const;
     struct KeyboardTarget
     {
-        enum class Kind { Start, Search, Entry, Running, Frequent, WindowTitle };
+        enum class Kind { Start, Search, Entry, Running, Frequent, WindowTitle, WidgetRegion };
         Kind kind;
         size_t index;
         std::wstring key;
         RECT bounds;
         bool focused;
         bool scrollable;
+        std::wstring widgetId;
+        std::string regionKey;
     };
     std::vector<KeyboardTarget> KeyboardTargets(bool alongDock = false);
     std::optional<KeyboardTarget> FocusedKeyboardTarget();
@@ -174,6 +176,7 @@ public:
         RECT bounds{};
         bool layoutChanged = false;
     };
+    std::optional<RECT> ProjectWidgetDamage(const std::wstring& id, RECT local) const;
     WidgetRefreshDamage MeasureWidgetRefreshDamage(const DesktopWidget& widget, bool contentChanged) const;
     bool IsWidgetIslandGap(POINT point) const;
     RECT GetMinimizedThumbnailAnchor(HWND window, POINT pointer, bool restoring) const;
@@ -263,6 +266,7 @@ private:
         {
             int length = 0;
             RECT visibleBounds{};
+            RECT contentBounds{};
         };
         int thickness = 0;
         unsigned dpi = 0;

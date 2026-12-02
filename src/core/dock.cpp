@@ -2648,7 +2648,7 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
         frame->dpi = dpi;
         frame->vertical = vertical;
         for (const auto& widget : widgets)
-            if (!widget.insertionPreview) frame->items[widget.id] = {widget.length, {}};
+            if (!widget.insertionPreview) frame->items[widget.id] = {widget.length, {}, {}};
     }
     if (widgets.empty()) return regions;
 
@@ -3274,7 +3274,7 @@ std::vector<DockContainer::KeyboardTarget> DockContainer::KeyboardTargets(bool a
         RECT visible{};
         if (scrollable && !includeOverflow && !IntersectRect(&visible, &bounds, &viewport)) return;
         const bool focused = key == keyboardFocusKey_;
-        targets.push_back({kind, index, std::move(key), bounds, focused, scrollable});
+        targets.push_back({kind, index, std::move(key), bounds, focused, scrollable, {}, {}});
     };
     const auto addTitles = [&](RECT bounds, WindowTitleGroup group, bool scrollable) {
         if (!group.interactive) return;
@@ -3286,6 +3286,27 @@ std::vector<DockContainer::KeyboardTarget> DockContainer::KeyboardTargets(bool a
                 segments[index], scrollable);
         }
     };
+    if (app_->widgetEngine_)
+    {
+        for (const auto& [ownerId, item] : widgetLayoutFrame_.items)
+        {
+            if (IsRectEmpty(&item.visibleBounds)) continue;
+            const auto index = app_->FindWidgetIndexById(ownerId);
+            if (index >= app_->widgets_.size()) continue;
+            const auto* content = app_->ResolveLuaWidgetContent(&app_->widgets_[index]);
+            if (!content) continue;
+            for (auto target : app_->widgetEngine_->DockFocusTargets(content->id, GetMonitor()))
+            {
+                const auto local = ProjectWidgetDamage(ownerId, target.bounds);
+                if (!local || IsRectEmpty(&*local)) continue;
+                std::wstring identity = L"widget:" + content->id + L":";
+                for (unsigned char byte : target.key) identity.push_back(static_cast<wchar_t>(byte));
+                const bool focused = identity == keyboardFocusKey_;
+                targets.push_back({Kind::WidgetRegion, index, std::move(identity), *local, focused, false,
+                    content->id, std::move(target.key)});
+            }
+        }
+    }
     add(Kind::Start, 0, L"start", GetWindowsButtonRect(), false);
     add(Kind::Search, 0, L"search", GetSearchRect(), layout.scrollsFiles);
     const size_t fixedCount = SortableEntryCount();
@@ -3339,7 +3360,13 @@ std::optional<DockContainer::KeyboardTarget> DockContainer::FocusedKeyboardTarge
 
 void DockContainer::SetKeyboardFocus(const KeyboardTarget& target)
 {
-    keyboardFocusKey_ = target.key;
+    if (keyboardFocusKey_ != target.key)
+    {
+        ClearKeyboardFocus();
+        keyboardFocusKey_ = target.key;
+        if (target.kind == KeyboardTarget::Kind::WidgetRegion && app_->widgetEngine_)
+            app_->widgetEngine_->SetDockRegionFocus(target.widgetId, GetMonitor(), target.regionKey);
+    }
     if (!target.scrollable) return;
     const RECT bounds = GetBounds();
     const RECT viewport = GetScrollViewport(bounds);
@@ -3357,6 +3384,9 @@ void DockContainer::SetKeyboardFocus(const KeyboardTarget& target)
 bool DockContainer::ClearKeyboardFocus()
 {
     if (keyboardFocusKey_.empty()) return false;
+    if (keyboardFocusKey_.starts_with(L"widget:") && app_->widgetEngine_)
+        if (const auto previous = FocusedKeyboardTarget(); previous && !previous->widgetId.empty())
+            app_->widgetEngine_->SetDockRegionFocus(previous->widgetId, GetMonitor(), {});
     keyboardFocusKey_.clear();
     return true;
 }
@@ -4167,6 +4197,17 @@ void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     }
 }
 
+std::optional<RECT> DockContainer::ProjectWidgetDamage(const std::wstring& id, RECT local) const
+{
+    const auto item = widgetLayoutFrame_.items.find(id);
+    if (item == widgetLayoutFrame_.items.end()) return std::nullopt;
+    const auto& slot = item->second;
+    OffsetRect(&local, slot.contentBounds.left, slot.contentBounds.top);
+    RECT clipped{};
+    IntersectRect(&clipped, &local, &slot.visibleBounds);
+    return clipped;
+}
+
 DockContainer::WidgetRefreshDamage DockContainer::MeasureWidgetRefreshDamage(
     const DesktopWidget& widget, bool contentChanged) const
 {
@@ -4208,7 +4249,10 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, const RECT* d
                 else
                 {
                     if (const auto found = frame.items.find(item.item.id); found != frame.items.end())
+                    {
                         found->second.visibleBounds = visible;
+                        found->second.contentBounds = item.bounds;
+                    }
                     RECT overlap{};
                     if (!damage || IntersectRect(&overlap, &visible, damage))
                         app_->DrawDockWidgetItem(context, item.item, item.bounds, monitor, dpi, vertical);
@@ -4732,15 +4776,15 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context, const RECT* damage
         drawSearch();
         drawPendingFiles(true);
     }
+    DrawWidgetRegions(context, damage);
     if (const auto focused = FocusedKeyboardTarget())
     {
-        RECT outline = visualRectFor(focused->bounds);
+        RECT outline = focused->kind == KeyboardTarget::Kind::WidgetRegion ? focused->bounds : visualRectFor(focused->bounds);
         if (focused->scrollable && hasOverflow)
             IntersectRect(&outline, &outline, &scrollVisualViewport);
         app_->DrawWidgetPanelBorder(context, outline, 6.f,
             D2D1::ColorF(0, 0.f), true, 1.6f);
     }
-    DrawWidgetRegions(context, damage);
 }
 
 std::vector<Item*> DockContainer::GetSelectedItems() const

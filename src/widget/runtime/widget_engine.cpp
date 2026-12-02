@@ -1360,8 +1360,51 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     return true;
 }
 
+void WidgetEngine::RefreshChangedWidgetSources()
+{
+    const auto now = GetTickCount64();
+    if (now < nextSourceCheck_) return;
+    nextSourceCheck_ = now + 1000;
+    std::unordered_map<std::wstring, std::optional<FILETIME>> timestamps;
+    std::vector<std::wstring> reload, missing;
+    for (auto& widget : widgets_)
+    {
+        if (widget.preview || widget.filePath.empty() ||
+            (!widget.desktopVisible && !widget.HasVisibleAuxiliarySurface())) continue;
+        auto [it, first] = timestamps.try_emplace(widget.filePath);
+        if (first)
+        {
+            WIN32_FILE_ATTRIBUTE_DATA data{};
+            if (GetFileAttributesExW(widget.filePath.c_str(), GetFileExInfoStandard, &data))
+                it->second = data.ftLastWriteTime;
+            else if (const DWORD error = GetLastError(); error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+            {
+                timestamps.erase(it);
+                continue;
+            }
+        }
+        if (!it->second)
+        {
+            if (!widget.sourceMissing) missing.push_back(widget.widgetId);
+            widget.sourceMissing = true;
+            widget.valid = false;
+            widget.lastReloadAttempt.reset();
+        }
+        else if ((widget.sourceMissing || CompareFileTime(&*it->second, &widget.lastModified) != 0) &&
+            (!widget.lastReloadAttempt || CompareFileTime(&*it->second, &*widget.lastReloadAttempt) != 0))
+        {
+            widget.lastReloadAttempt = it->second;
+            reload.push_back(widget.widgetId);
+        }
+    }
+    for (const auto& id : missing) RuntimeInvalidateHost(id);
+    for (const auto& id : reload)
+        if (ReloadWidget(id)) RuntimeInvalidateHost(id);
+}
+
 void WidgetEngine::TickRuntime()
 {
+    RefreshChangedWidgetSources();
     DrainSharedWork();
     DrainPackageImageChanges();
     if (d2dState_ && d2dState_->shellIconLoader)
@@ -1373,7 +1416,7 @@ void WidgetEngine::TickRuntime()
     {
         const bool memoryQuotaExceeded = widget.quota &&
             widget.quota->memoryExceeded;
-        if (widget.preview || widget.valid || memoryQuotaExceeded ||
+        if (widget.preview || widget.sourceMissing || widget.valid || memoryQuotaExceeded ||
             !widget.health.BeginRecovery(healthNow))
         {
             continue;

@@ -1601,7 +1601,33 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 {
                     const bool dock = dockMember || snowdesktop::IsDockWidgetPosition(widget.barPlacement.position);
                     if (surface.empty() || surface == (dock ? "dock" : "statusBar"))
-                        QueueBarWidgetRefresh(widgetId, dock);
+                    {
+                        if (dock && surface == "dock" && requestedDirty)
+                        {
+                            if (const auto* active = ResolveLuaWidgetContent(&frameOwner); active && active->id == widgetId)
+                            {
+                                for (const auto& candidate : containers_)
+                                {
+                                    auto* strip = dynamic_cast<DockContainer*>(candidate.get());
+                                    if (!strip) continue;
+                                    if (strip->IsMergedWithStatusBar())
+                                    {
+                                        if (statusBar_) statusBar_->RefreshWidgets(true, strip->GetMonitor());
+                                        continue;
+                                    }
+                                    auto dirty = strip->ProjectWidgetDamage(frameOwner.id, *requestedDirty);
+                                    if (!dirty || IsRectEmpty(&*dirty)) continue;
+                                    if (auto* host = FindPersistentDockHost(strip); host && host->active)
+                                    {
+                                        OffsetRect(&*dirty, -host->sourceRect.left, -host->sourceRect.top);
+                                        if (host->hwnd) InvalidateRect(host->hwnd, &*dirty, FALSE);
+                                    }
+                                    else InvalidateRect(hwnd_, &*dirty, FALSE);
+                                }
+                            }
+                        }
+                        else QueueBarWidgetRefresh(widgetId, dock);
+                    }
                 }
                 if (snowdesktop::widget_composition_layer_rules::
                         SurfaceIncludesDesktop(surface) &&

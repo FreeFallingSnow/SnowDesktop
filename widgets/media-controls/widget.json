@@ -266,6 +266,8 @@
   "optionalFeatures": [
     "animation.frame",
     "draw.imageFit.roundedClip",
+    "draw.marqueeText.dock",
+    "schedule.basic",
     "draw.text.inkAlignment",
     "interaction.contextMenu.submenu",
     "task.app.launch",

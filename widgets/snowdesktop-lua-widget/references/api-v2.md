@@ -297,6 +297,14 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   `"horizontal"` 或 `"vertical"`。省略尺寸时宿主按栏厚分配主轴长度。
   `render(context, model)` 使用实际分配的 `layout.width()`、`layout.height()` 即时绘制。
   Dock 绘制和交互的 `context.surface` 为 `"dock"`。使用 `interaction.region` 提交点击和组件菜单区域。
+  声明并探测 `view.surface.dock` 后，`dock.render(context, model)` 可以返回声明式布局树。
+  例如返回 `view.button({key="play", label="▶", action={id="play"}})`，或继续用即时绘制。
+  可聚焦的点击区域支持方向键移入、Tab / Shift+Tab 在组件内切换、Enter / 空格激活及 Escape 退出。
+  键盘激活沿用点击动作，事件的 `source` 为 `"keyboard"`。
+  声明并探测 `widget.invalidate.dockRect` 后，可用 `widget.invalidate({surface="dock",x=0,y=0,width=w,height=h})`
+  刷新指定内容。坐标以组件左上角为原点，单位和绘图 API 一致。内容尺寸变化仍调用无参 `widget.invalidate()`。
+  可见的桌面和栏组件随宿主维护周期检查入口脚本修改，热重载后保留原实例与栏位。
+  每个显示器分别裁剪到组件可见区域，融合状态栏可合并刷新。旧宿主使用既有即时绘制和无参刷新。
   宿主将点击投递为现有的 `action` 事件，并使用现有的 `menu` 回调构建右键菜单。
 
 两个栏位的 `interaction.region` 都可绑定 `events.doubleClick`。鼠标双击时第一次释放按单击处理。
@@ -3165,7 +3173,7 @@ HTTPS URL；`http:`、`file:`、自定义 scheme、localhost、局域网和 IP �
 
 `draw.marqueeText` 用于持续横向滚动的单行溢出文字，对应 feature
 `draw.marqueeText`。组件必须在 `requiredFeatures` 或 `optionalFeatures` 中声明该
-feature，并且只能在桌面 surface 的 `render()` 中调用。`key` 必须在一次 render 中
+feature。桌面在 `render()` 中调用；Dock 声明并探测 `draw.marqueeText.dock` 后，在 `dock.render()` 中调用。`key` 必须在一次 render 中
 唯一且稳定；同一 key 在数据刷新或重新布局后会尽量保留滚动相位。`width/height` 定义
 裁剪视口，文字在视口内纵向居中；文字宽度不超过视口时返回 `false` 并静态绘制，否则
 返回 `true`。`speed` 的基础值默认每秒 24 个逻辑像素，宿主动画速度倍率按前述规则调整实际

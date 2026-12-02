@@ -14,6 +14,18 @@
 
 using snowdesktop::widget_runtime::PushInteractionValue;
 
+namespace
+{
+bool HasRunnableDockMarquee(const LuaWidget& widget)
+{
+    return widget.barVisible && std::any_of(widget.dockFrames.begin(), widget.dockFrames.end(),
+        [](const auto& item) {
+            const auto& marquee = item.second.marquee;
+            return marquee && !marquee->framePending && HasActiveNativeMarquee(*marquee);
+        });
+}
+}
+
 void WidgetEngine::OnWidgetTimer(const std::wstring& widgetId, UINT_PTR timerId)
 {
     snowdesktop::performance::Scope performanceScope(
@@ -63,6 +75,21 @@ void WidgetEngine::OnWidgetTimer(const std::wstring& widgetId, UINT_PTR timerId)
         const bool desktopMarqueeFrame = !reducedMotion &&
             widget.desktopVisible && AdvanceNativeMarqueeSurface(
                 widget.desktopMarquee, now);
+        if (!reducedMotion && widget.barVisible && invalidateCallback_)
+        {
+            std::optional<RECT> localDamage;
+            for (auto& [monitor, bar] : widget.dockFrames)
+            {
+                if (!bar.marquee || bar.marquee->framePending || !AdvanceNativeMarqueeSurface(*bar.marquee, now)) continue;
+                if (auto dirty = NativeMarqueeDirtyRect(*bar.marquee))
+                {
+                    OffsetRect(&*dirty, -bar.bounds.left, -bar.bounds.top);
+                    if (!localDamage) localDamage = dirty;
+                    else UnionRect(&*localDamage, &*localDamage, &*dirty);
+                }
+            }
+            if (localDamage) invalidateCallback_(activeWidgetId, localDamage, "dock");
+        }
         const auto frames = widget.animationFrames.Consume(now);
         for (const auto& frame : frames)
         {
@@ -246,9 +273,9 @@ bool WidgetEngine::RuntimeCancelAnimationFrame(
                 widget.panelIndeterminateProgressActive));
     const bool nativeMarqueeActive =
         !HostManagedAnimationsSuppressed() &&
-        widget.desktopVisible &&
+        (HasRunnableDockMarquee(widget) || (widget.desktopVisible &&
         !widget.desktopMarquee.compositionManaged &&
-        HasActiveNativeMarquee(widget.desktopMarquee);
+        HasActiveNativeMarquee(widget.desktopMarquee)));
     if (!widget.animationFrames.HasPending() &&
         !widget.viewTransitions.HasActive() &&
         !widget.panelViewTransitions.HasActive() &&
@@ -323,9 +350,9 @@ bool WidgetEngine::ScheduleAnimationFrame(LuaWidget& widget)
                 widget.panelIndeterminateProgressActive));
     const bool nativeMarqueeActive =
         !HostManagedAnimationsSuppressed() &&
-        widget.desktopVisible && !widget.desktopOccluded &&
+        (HasRunnableDockMarquee(widget) || (widget.desktopVisible && !widget.desktopOccluded &&
         !widget.desktopMarquee.compositionManaged &&
-        HasActiveNativeMarquee(widget.desktopMarquee);
+        HasActiveNativeMarquee(widget.desktopMarquee)));
     const bool highRateAnimationPending =
         widget.animationFrames.HasPending() ||
         widget.viewTransitions.HasActive() ||
@@ -360,6 +387,12 @@ void WidgetEngine::StopAnimationFrames(LuaWidget& widget)
     widget.panelViewTransitionFramePending = false;
     widget.desktopMarquee.framePending = false;
     widget.desktopMarquee.lastAdvance = {};
+    for (auto& item : widget.dockFrames)
+        if (auto& marquee = item.second.marquee)
+        {
+            marquee->framePending = false;
+            PauseNativeMarqueeClock(*marquee);
+        }
 }
 
 bool WidgetEngine::SyncNativeMarqueeComposition(
@@ -419,6 +452,13 @@ void WidgetEngine::ApplyHostAnimationPreferences()
             widget.desktopMarquee.framePending = true;
             if (!enabled)
                 for (auto& marquee : widget.desktopMarquee.marquees) marquee.offset = 0.0f;
+            for (auto& item : widget.dockFrames)
+                if (auto& marquee = item.second.marquee)
+                {
+                    marquee->framePending = false;
+                    marquee->lastAdvance = {};
+                    if (!enabled) for (auto& line : marquee->marquees) line.offset = 0;
+                }
             (void)SyncNativeMarqueeComposition(widget, !enabled);
         }
         // Re-arm only the shared presentation wake. Named/refresh timers,
@@ -432,6 +472,8 @@ void WidgetEngine::ApplyHostAnimationPreferences()
         const auto panelSurface = widget.panelSurface;
         if (motionChanged && desktopVisible)
             invalidationBatch_.Invalidate(invalidateCallback_, id, std::nullopt, "desktop");
+        if (motionChanged && widget.barVisible)
+            invalidationBatch_.Invalidate(invalidateCallback_, id, std::nullopt, "dock");
         if (motionChanged && panelActive)
             invalidationBatch_.Invalidate(invalidateCallback_, id, std::nullopt, panelSurface);
     }
