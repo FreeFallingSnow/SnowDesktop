@@ -44,8 +44,11 @@ local function dockMetrics(thickness, scale, vertical)
 end
 
 local function adaptivePadding(padding, scale, vertical)
-    local maxPadding = vertical and 2 or 5
-    return math.min(padding, maxPadding * scale)
+    if vertical then
+        local inset = math.min(padding, 2 * scale)
+        return inset, inset
+    end
+    return math.min(padding, 5 * scale), math.min(padding, 3 * scale)
 end
 
 local function textLayout(m, label, line, font, width, vertical)
@@ -115,9 +118,10 @@ function M.size(context, m)
     end
 
     local padding, font = dockMetrics(thickness, scale, vertical)
-    local endPadding = adaptivePadding(padding, scale, vertical)
+    local startPadding, endPadding = adaptivePadding(padding, scale, vertical)
+    local axisPadding = startPadding + endPadding
     local characterExtent = vertical and Text.verticalCellHeight(font) or font
-    local minimum = (characterExtent * 3 + 2 * endPadding) / scale
+    local minimum = (characterExtent * 3 + axisPadding) / scale
     local label, line = dockContent(m)
     if not label then return math.min(default, math.ceil(minimum)) end
     local extent
@@ -128,7 +132,7 @@ function M.size(context, m)
         extent = horizontalExtent(m, label, font, scale)
         if extent == 0 and label ~= "" then return default end
     end
-    return math.min(default, math.ceil(math.max(minimum, (extent + 2 * endPadding) / scale)))
+    return math.min(default, math.ceil(math.max(minimum, (extent + axisPadding) / scale)))
 end
 
 local function fraction(media, start, finish)
@@ -349,9 +353,11 @@ function M.render(context, m)
     local scale = context.dpi.scaleX
     local padding, font, multiline = dockMetrics(vertical and w or h, scale, vertical)
     local adaptive = DockSettings.isAdaptive()
-    local endPadding = adaptive and adaptivePadding(padding, scale, vertical) or padding
-    local px, py = vertical and padding or endPadding, vertical and endPadding or padding
-    local width, height = w - 2 * px, h - 2 * py
+    local startPadding, endPadding = padding, padding
+    if adaptive then startPadding, endPadding = adaptivePadding(padding, scale, vertical) end
+    local px, py = vertical and padding or startPadding, vertical and startPadding or padding
+    local width = w - px - (vertical and padding or endPadding)
+    local height = h - py - (vertical and endPadding or padding)
     if width < 1 or height < 1 then return end
 
     local light = widget.theme().contentTheme == 1
