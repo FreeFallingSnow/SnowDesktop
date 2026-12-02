@@ -485,10 +485,11 @@ struct DockPagePresenter::Impl
     SettingRow dockEnabledRow;
     std::unique_ptr<BarMonitorOverridesEditor<DockMonitorOverride, DockMonitorLayout>> monitorOverrides;
     muxc::ComboBox edgeAlignment{nullptr};
+    muxc::ComboBox islandMode{nullptr};
     muxc::ToggleSwitch windowTitles{nullptr};
     muxc::ComboBox windowTitleScope{nullptr};
-    SettingRow edgeAlignmentRow, windowTitlesRow, windowTitleScopeRow;
-    winrt::event_token edgeAlignmentToken{}, windowTitlesToken{}, windowTitleScopeToken{};
+    SettingRow edgeAlignmentRow, islandModeRow, windowTitlesRow, windowTitleScopeRow;
+    winrt::event_token edgeAlignmentToken{}, islandModeToken{}, windowTitlesToken{}, windowTitleScopeToken{};
     SettingRow positionRow;
     SettingRow layoutRow;
     SettingRow floatingEdgeSwipeRow;
@@ -684,6 +685,15 @@ struct DockPagePresenter::Impl
             nullptr, 100.0);
         layoutCard.content.Children().Append(positionRow.root);
         layoutCard.content.Children().Append(layoutRow.root);
+        islandMode = NewCombo();
+        islandModeRow.Initialize(islandMode);
+        islandModeRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        layoutCard.content.Children().Append(islandModeRow.root);
+        islandModeToken = islandMode.SelectionChanged([this](const auto&, const auto&) {
+            const int index = islandMode.SelectedIndex();
+            if (index >= 0)
+                EmitDock(SettingsUpdateMode::PreviewAndCommit, [index](DockSettings& value) { value.singleIsland = index == 1; });
+        });
         edgeAlignment = NewCombo();
         edgeAlignmentRow.Initialize(edgeAlignment);
         edgeAlignmentRow.SetControlAlignment(mux::HorizontalAlignment::Right);
@@ -712,6 +722,8 @@ struct DockPagePresenter::Impl
              {DockPosition::Left, "app.dock.left"}, {DockPosition::Right, "app.dock.right"}});
         monitorOverrides->AddChoice<bool>("app.dock.layout", &Override::edgeAttached, &Layout::edgeAttached,
             {{false, "app.dock.island"}, {true, "app.dock.edge"}});
+        monitorOverrides->AddChoice<bool>("settings.dock.islandMode", &Override::singleIsland, &Layout::singleIsland,
+            {{false, "settings.dock.multiIsland"}, {true, "settings.dock.singleIsland"}}, [](const Layout& layout) { return !layout.edgeAttached; });
         monitorOverrides->AddChoice<bool>("settings.dock.edgeAlignment", &Override::edgeCentered, &Layout::edgeCentered,
             {{false, "settings.dock.edgeSpread"}, {true, "settings.dock.edgeCenter"}}, [](const Layout& layout) { return layout.edgeAttached; });
         monitorOverrides->AddPercentage("app.settings.dock_thickness", &Override::thicknessScale, &Layout::thicknessScale, 50, 200, 1, 100);
@@ -2104,6 +2116,7 @@ struct DockPagePresenter::Impl
         positionCombo.SelectedIndex(std::clamp(
             static_cast<int>(settings.position), 0, 3));
         layoutCombo.SelectedIndex(settings.edgeAttached ? 1 : 0);
+        islandMode.SelectedIndex(settings.singleIsland ? 1 : 0);
         edgeAlignment.SelectedIndex(settings.edgeCentered ? 1 : 0);
         windowTitles.IsOn(settings.showWindowTitles);
         windowTitleScope.SelectedIndex(settings.windowTitlesOnlyMultiple ? 0 : 1);
@@ -2202,6 +2215,8 @@ struct DockPagePresenter::Impl
         fullscreenExceptionsExpander.IsEnabled(dockEnabled);
         positionRow.SetEnabled(dockEnabled);
         layoutRow.SetEnabled(dockEnabled);
+        islandModeRow.root.Visibility(layoutCombo.SelectedIndex() == 0 ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        islandModeRow.SetEnabled(dockEnabled && layoutCombo.SelectedIndex() == 0);
         edgeAlignmentRow.root.Visibility(layoutCombo.SelectedIndex() == 1 ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         edgeAlignmentRow.SetEnabled(dockEnabled);
         windowTitlesRow.SetEnabled(dockEnabled);
@@ -2326,6 +2341,7 @@ struct DockPagePresenter::Impl
             control->gradient.sections.UpdateRows();
         }
         taskbarGradient.sections.UpdateRows();
+        presenter_controls::UpdateSettingsSubrows(layoutCard.content, 0);
         presenter_controls::UpdateSettingsSubrows(itemsCard.content, 0);
         presenter_controls::StyleSettingsSubrow(startMenuKeepTaskbarHiddenOnWinKeyRow.root, false, 16.0);
         presenter_controls::UpdateSettingsSubrows(edgeSwipeCard.content, 0);
@@ -2935,6 +2951,13 @@ struct DockPagePresenter::Impl
             {"app.dock.right", L"Right"},
         });
         layoutRow.SetText(L("app.dock.layout", L"Dock Style"));
+        islandModeRow.SetText(L("settings.dock.islandMode", L"Island mode"));
+        const int selectedIslandMode = islandMode.SelectedIndex();
+        islandMode.Items().Clear();
+        islandMode.Items().Append(winrt::box_value(L("settings.dock.multiIsland", L"Multiple islands")));
+        islandMode.Items().Append(winrt::box_value(L("settings.dock.singleIsland", L"Single island")));
+        islandMode.SelectedIndex(std::max(0, selectedIslandMode));
+        muxa::AutomationProperties::SetName(islandMode, islandModeRow.label.Text());
         edgeAlignmentRow.SetText(L("settings.dock.edgeAlignment", L"Edge alignment"));
         const int selectedAlignment = edgeAlignment.SelectedIndex();
         edgeAlignment.Items().Clear();
@@ -3387,6 +3410,9 @@ struct DockPagePresenter::Impl
         if (id == "dock.edgeCentered") return dockTarget(layoutCombo.SelectedIndex() == 1
             ? edgeAlignment.as<mux::FrameworkElement>()
             : prerequisiteTarget(layoutCombo, "choice", layoutRow.label.Text().c_str()));
+        if (id == "dock.singleIsland") return dockTarget(layoutCombo.SelectedIndex() == 0
+            ? islandMode.as<mux::FrameworkElement>()
+            : prerequisiteTarget(layoutCombo, "choice", layoutRow.label.Text().c_str()));
         if (id == "dock.showWindowPreviews") return dockTarget(windowPreviews);
         if (id == "dock.minimizeWindowsIntoApplicationIcon") return dockTarget(minimizeWindowsIntoApplicationIcon);
         if (id == "dock.singleClickLaunchItems") return dockTarget(singleClickLaunchItems);
@@ -3577,6 +3603,7 @@ struct DockPagePresenter::Impl
             positionCombo.SelectionChanged(positionToken);
             layoutCombo.SelectionChanged(layoutToken);
             edgeAlignment.SelectionChanged(edgeAlignmentToken);
+            islandMode.SelectionChanged(islandModeToken);
             windowTitles.Toggled(windowTitlesToken);
             windowTitleScope.SelectionChanged(windowTitleScopeToken);
             monitorScope.Close();

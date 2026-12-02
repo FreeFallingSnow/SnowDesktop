@@ -35,6 +35,7 @@ constexpr UINT kDockMinimizeWindowsIntoApplicationIcon = 41899;
 constexpr UINT kDockEdgeSpread = 41937, kDockEdgeCenter = 41938, kDockRunningArea = 41939;
 constexpr UINT kDockShowWindowTitles = 41940;
 constexpr UINT kDockWindowTitleScope = 41941;
+constexpr UINT kDockMultiIsland = 41942, kDockSingleIsland = 41943;
 constexpr UINT kDockScaleFirst = 41840;
 constexpr int kDockScalePercent[]{50, 75, 100, 125, 150, 175, 200};
 constexpr UINT kMergedDockScaleFirst = 41850;
@@ -230,7 +231,12 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor,
     addChoice(positionMenu, kContextDockPositionTop, _LW("app.dock.top"), layout.position == DockPosition::Top, L"\uF19B");
     addChoice(positionMenu, kContextDockPositionLeft, _LW("app.dock.left"), layout.position == DockPosition::Left, L"\uF15B");
     addChoice(positionMenu, kContextDockPositionRight, _LW("app.dock.right"), layout.position == DockPosition::Right, L"\uF181");
-    addChoice(layoutMenu, kContextDockLayoutIsland, _LW("app.dock.island"), !layout.edgeAttached, L"\uF8B5");
+    addChoice(layoutMenu, kContextDockLayoutIsland, _LW("app.dock.island"), false, L"\uF8B5");
+    AppendMenuW(layoutMenu, MF_STRING, kDockMultiIsland, _LW("settings.dock.multiIsland"));
+    AppendMenuW(layoutMenu, MF_STRING, kDockSingleIsland, _LW("settings.dock.singleIsland"));
+    SetMenuItemInlineAction(layoutMenu, kContextDockLayoutIsland, kDockMultiIsland);
+    SetMenuItemInlineAction(layoutMenu, kDockMultiIsland, kDockMultiIsland, true, false, true);
+    SetMenuItemInlineAction(layoutMenu, kDockSingleIsland, kDockMultiIsland, true, false, true);
     addChoice(layoutMenu, kContextDockLayoutEdge, _LW("app.dock.edge"), false, L"\uF359");
     AppendMenuW(layoutMenu, MF_STRING, kDockEdgeSpread, _LW("settings.dock.edgeSpread"));
     AppendMenuW(layoutMenu, MF_STRING, kDockEdgeCenter, _LW("settings.dock.edgeCenter"));
@@ -239,6 +245,8 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor,
     SetMenuItemInlineAction(layoutMenu, kDockEdgeCenter, kDockEdgeSpread, true, false, true);
     if (layout.edgeAttached)
         CheckMenuItem(layoutMenu, layout.edgeCentered ? kDockEdgeCenter : kDockEdgeSpread, MF_BYCOMMAND | MF_CHECKED);
+    else
+        CheckMenuItem(layoutMenu, layout.singleIsland ? kDockSingleIsland : kDockMultiIsland, MF_BYCOMMAND | MF_CHECKED);
 
     if (canShowLayout)
     {
@@ -787,19 +795,23 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
             if (layout.position != position) set(_LW("app.dock.position"), &DockMonitorOverride::position, &DockLayoutSettings::position, position);
             return;
         }
-        if (command == kContextDockLayoutIsland || command == kContextDockLayoutEdge ||
-            command == kDockEdgeSpread || command == kDockEdgeCenter)
+        const bool chooseIslandMode = command == kDockMultiIsland || command == kDockSingleIsland;
+        const bool chooseAlignment = command == kDockEdgeSpread || command == kDockEdgeCenter;
+        if (chooseIslandMode || chooseAlignment || command == kContextDockLayoutIsland || command == kContextDockLayoutEdge)
         {
-            const bool attached = command != kContextDockLayoutIsland;
-            const bool chooseAlignment = command == kDockEdgeSpread || command == kDockEdgeCenter;
+            const bool attached = chooseAlignment || command == kContextDockLayoutEdge;
             const bool centered = command == kDockEdgeCenter;
-            if (layout.edgeAttached != attached || (chooseAlignment && layout.edgeCentered != centered))
+            const bool single = command == kDockSingleIsland;
+            if (layout.edgeAttached != attached || (chooseAlignment && layout.edgeCentered != centered) ||
+                (chooseIslandMode && layout.singleIsland != single))
             {
-                const auto setStyle = [attached, chooseAlignment, centered](auto& row) {
+                const auto setStyle = [=](auto& row) {
                     row.edgeAttached = attached;
                     if (chooseAlignment) row.edgeCentered = centered;
+                    if (chooseIslandMode) row.singleIsland = single;
                 };
-                choose(_LW("app.dock.layout"), !stored.edgeAttached || (chooseAlignment && !stored.edgeCentered),
+                choose(_LW("app.dock.layout"), !stored.edgeAttached || (chooseAlignment && !stored.edgeCentered) ||
+                    (chooseIslandMode && !stored.singleIsland),
                     setStyle, setStyle);
             }
             return;
@@ -855,8 +867,11 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
         layoutChanged = updated.position != dockSettings_.position;
         break;
     case kContextDockLayoutIsland:
+    case kDockMultiIsland:
+    case kDockSingleIsland:
         updated.edgeAttached = false;
-        layoutChanged = updated.edgeAttached != dockSettings_.edgeAttached;
+        if (command != kContextDockLayoutIsland) updated.singleIsland = command == kDockSingleIsland;
+        layoutChanged = updated.edgeAttached != dockSettings_.edgeAttached || updated.singleIsland != dockSettings_.singleIsland;
         break;
     case kContextDockLayoutEdge:
     case kDockEdgeSpread:

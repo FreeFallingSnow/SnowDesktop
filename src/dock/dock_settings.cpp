@@ -1507,6 +1507,8 @@ bool LoadDockSettings(const wchar_t* path, DockSettings& settings)
         settings.position = static_cast<DockPosition>(static_cast<int>(std::clamp(field->number, 0.0, 3.0)));
     readBaseBool("edgeAttached", settings.edgeAttached);
     readBaseBool("edgeCentered", settings.edgeCentered);
+    if (!readBaseBool("singleIsland", settings.singleIsland))
+        settings.singleIsland = false;
     readBaseBool("showWindowTitles", settings.showWindowTitles);
     if (!readBaseBool("windowTitlesOnlyMultiple", settings.windowTitlesOnlyMultiple))
         settings.windowTitlesOnlyMultiple = !settings.showWindowTitles; // Preserve the earlier behavior of enabled titles.
@@ -1744,6 +1746,7 @@ bool SaveDockSettings(const wchar_t* path, const DockSettings& settings)
     file << "  \"edgeAttached\": "
          << (settings.edgeAttached ? "true" : "false") << ",\n";
     file << "  \"edgeCentered\": " << (settings.edgeCentered ? "true" : "false") << ",\n";
+    file << "  \"singleIsland\": " << (settings.singleIsland ? "true" : "false") << ",\n";
     file << "  \"showWindowTitles\": " << (settings.showWindowTitles ? "true" : "false") << ",\n";
     file << "  \"windowTitlesOnlyMultiple\": " << (settings.windowTitlesOnlyMultiple ? "true" : "false") << ",\n";
     file << "  \"lastMonitorOverride\": ";

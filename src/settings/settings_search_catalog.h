@@ -565,6 +565,7 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::Dock, "dock.showWindowTitles", "settings.dock.showWindowTitles", ""},
     {SettingsPage::Dock, "dock.windowTitlesOnlyMultiple", "settings.dock.windowTitles.scope", ""},
     {SettingsPage::Dock, "dock.edgeCentered", "settings.dock.edgeAlignment", ""},
+    {SettingsPage::Dock, "dock.singleIsland", "settings.dock.islandMode", ""},
     {SettingsPage::Dock, "dock.showWindowPreviews",
         "settings.dock.windowPreviews", "settings.dock.windowPreviews.description"},
     {SettingsPage::Dock, "dock.minimizeWindowsIntoApplicationIcon",

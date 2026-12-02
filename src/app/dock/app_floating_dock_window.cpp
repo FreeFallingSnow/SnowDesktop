@@ -1220,7 +1220,7 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
         OffsetRect(&dismissMonitor.rcMonitor, -virtualLeft_, -virtualTop_);
         const float scale = static_cast<float>(GetDpiForWindow(host.hwnd)) / 96.f;
         nextDismissRect = snowdesktop::floating_dock_rules::ExplicitDismissBounds(
-            host.container->GetVisualPanelBounds(lastMousePoint_), dismissMonitor.rcMonitor,
+            host.container->GetVisualIslandBounds(lastMousePoint_), dismissMonitor.rcMonitor,
             static_cast<int>(std::ceil(24.f * scale)));
     }
     const bool dismissRegionChanged = !EqualRect(&nextDismissRect, &host.explicitDismissRect);

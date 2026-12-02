@@ -44,7 +44,7 @@ SD_IPC_FIELDS(DockAppearanceRule, v.enabled, v.appearancePreset, v.appearance);
 SD_IPC_FIELDS(DockFullscreenException, v.executable, v.policy);
 SD_IPC_FIELDS(DockFullscreenApplication, v.name, v.executable);
 SD_IPC_FIELDS(DockTrayRule, v.executable, v.matchPath, v.enabled, v.doubleClick);
-SD_IPC_FIELDS(DockMonitorOverride, v.position, v.edgeAttached, v.edgeCentered, v.thicknessScale,
+SD_IPC_FIELDS(DockMonitorOverride, v.position, v.edgeAttached, v.edgeCentered, v.singleIsland, v.thicknessScale,
     v.showOnlyWhenSummoned, v.allowDesktopContentOverlap, v.reserveScreenSpace,
     v.showFrequentItems, v.keepWhenDesktopHidden, v.showRunningArea,
     v.hoverEffect, v.hoverScale, v.launchEffect, v.windowEffect);
@@ -63,7 +63,7 @@ SD_IPC_FIELDS(DockSettings,
     v.followComponentAppearance, v.customAppearance, v.appearancePreset, v.classicTaskbarSystemTheme, v.trayApplications,
     v.followComponentCornerRadius, v.cornerRadius, v.attentionDotSizeScale, v.attentionDotOffset,
     v.blurReservedSpace, v.maximizedWindow, v.appWindow,
-    v.edgeCentered, v.showWindowTitles, v.windowTitlesOnlyMultiple, v.lastMonitorOverride, v.otherMonitorOverride,
+    v.edgeCentered, v.singleIsland, v.showWindowTitles, v.windowTitlesOnlyMultiple, v.lastMonitorOverride, v.otherMonitorOverride,
     v.lastMonitorThemes, v.otherMonitorThemes);
 SD_IPC_FIELDS(NavigationSettings,
     v.enabled, v.modifiers, v.virtualKey, v.desktopViewMode, v.lastCollapsed, v.layout, v.prefixes, v.defaultEngine, v.engines, v.colors,

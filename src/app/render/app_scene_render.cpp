@@ -367,7 +367,7 @@ void DesktopApp::DrawDesktopForeground(
             if (IsRectEmpty(&focus) && !PtInRect(&pointerEnvelope, lastMousePoint_) &&
                 !snowdesktop::foreground_paint_region::Intersects(updateRect, visual, overdraw))
             {
-                const RECT panel = dock->GetVisualPanelBounds(lastMousePoint_);
+                const RECT panel = dock->GetVisualIslandBounds(lastMousePoint_);
                 if (!snowdesktop::foreground_paint_region::Intersects(updateRect, panel, overdraw))
                 {
                     // Reconcile the same stable owner/material as DrawChrome.

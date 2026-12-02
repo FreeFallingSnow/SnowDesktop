@@ -81,6 +81,14 @@ inline std::array<int, 2> DockWidgetRegionLengths(std::span<const DockWidgetItem
     return lengths;
 }
 
+inline std::array<int, 2> AllocateSingleIslandWidgetLengths(std::array<int, 2> desired, int available)
+{
+    available = std::max(0, available);
+    const int first = std::min(desired[0], available / 2 + available % 2);
+    const int last = std::min(desired[1], available - first);
+    return {std::min(desired[0], available - last), last};
+}
+
 inline int DockWidgetAxisStart(RECT rect, bool vertical)
 {
     return vertical ? rect.top : rect.left;

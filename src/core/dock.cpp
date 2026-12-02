@@ -1063,6 +1063,12 @@ bool DockContainer::IsEdgeAttached() const
     return app_ && MonitorLayout().edgeAttached;
 }
 
+bool DockContainer::UsesSingleIsland() const
+{
+    const auto layout = MonitorLayout();
+    return app_ && !layout.edgeAttached && layout.singleIsland;
+}
+
 bool DockContainer::UsesSpreadEdge() const
 {
     const auto layout = MonitorLayout();
@@ -1515,6 +1521,7 @@ RECT DockContainer::BoundsForRunningUnits(float runningUnits, bool withInsertion
     auto ends = std::array<int, 2>{};
     int centralCapacity = maxLength;
     const bool merged = IsMergedWithStatusBar();
+    const bool singleIsland = UsesSingleIsland();
     if (app_ && !merged)
     {
         const auto widgets = GetWidgetItems(thickness, WidgetDpi(), vertical, withInsertion);
@@ -1525,21 +1532,29 @@ RECT DockContainer::BoundsForRunningUnits(float runningUnits, bool withInsertion
             const int padding = WidgetPadding();
             const auto desired = snowdesktop::DockWidgetRegionLengths(widgets, padding, padding, axisLength);
             const int minimumMiddle = std::min(desiredLength, std::min(axisLength, slotLength + spacing));
-            const int maximumEnd = std::max(0, (axisLength - minimumMiddle) / 2);
-            const bool spread = UsesSpreadEdge();
-            const auto preview = std::find_if(widgets.begin(), widgets.end(),
-                [](const auto& item) { return item.insertionPreview; });
-            for (std::size_t side = 0; side < ends.size(); ++side)
+            if (singleIsland)
             {
-                if (!desired[side] || maximumEnd <= gap) continue;
-                int minimumEnd = slotLength;
-                if (preview != widgets.end() && preview->trailing == (side == 1))
-                    minimumEnd = std::max(minimumEnd, std::min(preview->length, axisLength) + 2 * padding);
-                const int regionLength = spread ? desired[side] : std::min(desired[side], minimumEnd);
-                ends[side] = std::min(maximumEnd, regionLength + gap);
+                ends = snowdesktop::AllocateSingleIslandWidgetLengths(desired, maxLength - minimumMiddle);
+                centralCapacity = maxLength - ends[0] - ends[1];
             }
-            const int reserved = spread ? ends[0] + ends[1] : 2 * std::max(ends[0], ends[1]);
-            centralCapacity = std::max(1, std::min(maxLength, axisLength - reserved));
+            else
+            {
+                const int maximumEnd = std::max(0, (axisLength - minimumMiddle) / 2);
+                const bool spread = UsesSpreadEdge();
+                const auto preview = std::find_if(widgets.begin(), widgets.end(),
+                    [](const auto& item) { return item.insertionPreview; });
+                for (std::size_t side = 0; side < ends.size(); ++side)
+                {
+                    if (!desired[side] || maximumEnd <= gap) continue;
+                    int minimumEnd = slotLength;
+                    if (preview != widgets.end() && preview->trailing == (side == 1))
+                        minimumEnd = std::max(minimumEnd, std::min(preview->length, axisLength) + 2 * padding);
+                    const int regionLength = spread ? desired[side] : std::min(desired[side], minimumEnd);
+                    ends[side] = std::min(maximumEnd, regionLength + gap);
+                }
+                const int reserved = spread ? ends[0] + ends[1] : 2 * std::max(ends[0], ends[1]);
+                centralCapacity = std::max(1, std::min(maxLength, axisLength - reserved));
+            }
         }
     }
     const int length = std::min(desiredLength, centralCapacity);
@@ -1571,15 +1586,17 @@ RECT DockContainer::BoundsForRunningUnits(float runningUnits, bool withInsertion
     }
     const int edgeDistance = EdgeMargin();
     const int innerGap = 0;
+    // Center the combined island while keeping the main slots in their own viewport.
+    const int endDifference = singleIsland ? ends[0] - ends[1] : 0;
     if (vertical)
     {
         const int left = app_ && Position() == DockPosition::Left
             ? area_.left + edgeDistance
             : area_.left + innerGap;
-        const int top = area_.top + (areaHeight - length) / 2;
+        const int top = area_.top + (areaHeight - length + endDifference) / 2;
         return RECT{ left, top, left + thickness, top + length };
     }
-    const int left = area_.left + (areaWidth - length) / 2;
+    const int left = area_.left + (areaWidth - length + endDifference) / 2;
     const int top = app_ && Position() == DockPosition::Top
         ? area_.top + edgeDistance
         : area_.top + innerGap;
@@ -2255,6 +2272,15 @@ RECT DockContainer::GetVisualPanelBounds(POINT pointer) const
     return GetVisualPanelBounds(pointer, layout, ResolveMagnificationFocusRect(pointer, layout));
 }
 
+RECT DockContainer::GetVisualIslandBounds(POINT pointer) const
+{
+    RECT panel = GetVisualPanelBounds(pointer);
+    if (UsesSingleIsland())
+        for (const auto& region : LayoutWidgetRegions())
+            UnionRect(&panel, &panel, &region.bounds);
+    return panel;
+}
+
 RECT DockContainer::GetVisualPanelBounds(POINT pointer, const MagnificationLayout& layout, const RECT& focus) const
 {
     RECT panel = EdgeChromeBounds(layout.bounds);
@@ -2579,6 +2605,7 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
 
     const bool vertical = IsVertical();
     const bool edgeAttached = IsEdgeAttached();
+    const bool singleIsland = UsesSingleIsland();
     const bool useRestingGeometry = !withInsertion && app_->GetDockWidgetInsertionPreview(GetMonitor()).has_value();
     const auto main = withInsertion ? GetBounds() : BoundsForRunningUnits(RunningSlotUnits(), false);
     const int thickness = vertical ? main.right - main.left : main.bottom - main.top;
@@ -2591,17 +2618,18 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
         std::numeric_limits<int>::max() / 4);
     const int areaStart = DockWidgetAxisStart(area_, vertical);
     const int areaEnd = DockWidgetAxisEnd(area_, vertical);
-    const auto adjacent = edgeAttached || useRestingGeometry ? main : GetVisualPanelBounds(app_->lastMousePoint_);
+    const auto adjacent = singleIsland || edgeAttached || useRestingGeometry ? main : GetVisualPanelBounds(app_->lastMousePoint_);
     const int middleStart = DockWidgetAxisStart(adjacent, vertical);
     const int middleEnd = DockWidgetAxisEnd(adjacent, vertical);
     const int leadingBoundary = std::max(areaStart, middleStart - gap);
     const int trailingBoundary = std::min(areaEnd, middleEnd + gap);
-    const std::array<int, 2> length{
-        std::min(extent[0], leadingBoundary - areaStart),
-        std::min(extent[1], areaEnd - trailingBoundary)};
+    const int available = areaEnd - areaStart - 2 * ScaledSpacing() - (middleEnd - middleStart);
+    const auto length = singleIsland ? AllocateSingleIslandWidgetLengths(extent, available) :
+        std::array{std::min(extent[0], leadingBoundary - areaStart),
+            std::min(extent[1], areaEnd - trailingBoundary)};
     const std::array<int, 2> start{
-        edgeAttached ? areaStart : leadingBoundary - length[0],
-        edgeAttached ? areaEnd - length[1] : trailingBoundary};
+        edgeAttached ? areaStart : (singleIsland ? middleStart : leadingBoundary) - length[0],
+        edgeAttached ? areaEnd - length[1] : (singleIsland ? middleEnd : trailingBoundary)};
 
     for (std::size_t side = 0; side < regions.size(); ++side)
     {
@@ -2785,7 +2813,7 @@ std::optional<snowdesktop::DockWidgetItemHit> DockContainer::WidgetAtPoint(POINT
 
 bool DockContainer::IsWidgetIslandGap(POINT point) const
 {
-    if (!app_ || IsEdgeAttached()) return false;
+    if (!app_ || IsEdgeAttached() || UsesSingleIsland()) return false;
     const auto regions = LayoutWidgetRegions();
     if (IsRectEmpty(&regions[0].bounds) && IsRectEmpty(&regions[1].bounds)) return false;
     const RECT main = GetMainInteractiveBounds();
@@ -2864,8 +2892,13 @@ std::vector<RECT> DockContainer::GetOcclusionRects(POINT pointer) const
     if (IsRectEmpty(&panel))
         return result;
     result.push_back(panel);
+    const bool singleIsland = UsesSingleIsland();
     for (const auto& region : LayoutWidgetRegions())
-        if (!IsRectEmpty(&region.bounds)) result.push_back(region.bounds);
+    {
+        if (IsRectEmpty(&region.bounds)) continue;
+        if (singleIsland) UnionRect(&result.front(), &result.front(), &region.bounds);
+        else result.push_back(region.bounds);
+    }
     const RECT viewport = GetVisualScrollViewport(pointer, layout, focus);
     const bool hasOverflow = layout.maxScrollOffset > 0;
     RECT visualViewport = snowdesktop::dock_magnification::
@@ -3989,7 +4022,7 @@ DropReceipt DockContainer::OnItemsDropped(const ItemDrop& drop)
 void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
 {
     if (!context || SharesStatusBarAppearance()) return;
-    RECT bounds = GetVisualPanelBounds(mousePt);
+    RECT bounds = GetVisualIslandBounds(mousePt);
     const auto p = app_ ? app_->CurrentDockAppearance(GetMonitor()) : PersonalizationSettings::DarkPreset();
     const float panelRadius = IsEdgeAttached() ? 0.0f : p.cornerRadius;
     const D2D1_COLOR_F fill = D2D1::ColorF(
@@ -4062,6 +4095,7 @@ void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     {
         (void)app_->DrawWidgetPanelEdgeHighlight(
             context, bounds, panelRadius, fill, &p);
+        if (UsesSingleIsland()) return;
         const auto regions = LayoutWidgetRegions();
         for (std::size_t side = 0; side < regions.size(); ++side)
         {

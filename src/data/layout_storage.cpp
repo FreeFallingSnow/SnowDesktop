@@ -92,6 +92,7 @@ JsonValue EncodeDockLayout(const DockLayoutSettings& settings, int monitorVisibi
         {"position", NumberValue(static_cast<int>(settings.position))},
         {"edgeAttached", BooleanValue(settings.edgeAttached)},
         {"edgeCentered", BooleanValue(settings.edgeCentered)},
+        {"singleIsland", BooleanValue(settings.singleIsland)},
         {"edgeDistanceScale", NumberValue(settings.edgeDistanceScale)},
         {"monitorScope", NumberValue(static_cast<int>(settings.monitorScope))},
         {"monitorVisibility", NumberValue(monitorVisibility)},
@@ -663,6 +664,7 @@ bool DecodeDockLayout(const JsonValue& root, Document& document,
         !ReadOptionalFloat(*value, "mergedIconScale", "dockLayout.mergedIconScale", mergedIconScale, error) ||
         !ReadBoolean(*value, "edgeAttached", "dockLayout.edgeAttached", decoded.edgeAttached, error) ||
         !ReadBoolean(*value, "edgeCentered", "dockLayout.edgeCentered", decoded.edgeCentered, error) ||
+        !ReadBoolean(*value, "singleIsland", "dockLayout.singleIsland", decoded.singleIsland, error) ||
         !ReadBoolean(*value, "showWindowsButton", "dockLayout.showWindowsButton", decoded.showWindowsButton, error) ||
         !ReadBoolean(*value, "showQuickSearchButton", "dockLayout.showQuickSearchButton", decoded.showQuickSearchButton, error) ||
         !ReadBoolean(*value, "showFrequentItems", "dockLayout.showFrequentItems", decoded.showFrequentItems, error) ||

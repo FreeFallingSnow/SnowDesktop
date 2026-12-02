@@ -82,6 +82,7 @@ struct DockLayoutSettings
     DockPosition position = DockPosition::Bottom;
     bool edgeAttached = false;
     bool edgeCentered = false;
+    bool singleIsland = false;
     // Island-only multiplier; 100% preserves the desktop component margin.
     float edgeDistanceScale = 1.0f;
     DockMonitorScope monitorScope = DockMonitorScope::First;
@@ -106,7 +107,7 @@ struct DockMonitorOverride
 {
     bool operator==(const DockMonitorOverride&) const = default;
     std::optional<DockPosition> position;
-    std::optional<bool> edgeAttached, edgeCentered;
+    std::optional<bool> edgeAttached, edgeCentered, singleIsland;
     std::optional<float> thicknessScale;
     std::optional<bool> showOnlyWhenSummoned, allowDesktopContentOverlap, reserveScreenSpace;
     std::optional<bool> showFrequentItems, keepWhenDesktopHidden, showRunningArea;
@@ -119,6 +120,7 @@ struct DockMonitorOverride
         visit("position", value.position);
         visit("edgeAttached", value.edgeAttached);
         visit("edgeCentered", value.edgeCentered);
+        visit("singleIsland", value.singleIsland);
         visit("thicknessScale", value.thicknessScale);
         visit("showOnlyWhenSummoned", value.showOnlyWhenSummoned);
         visit("allowDesktopContentOverlap", value.allowDesktopContentOverlap);

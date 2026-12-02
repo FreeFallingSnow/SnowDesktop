@@ -177,6 +177,7 @@ public:
     RECT GetElementVisualRect(RECT baseRect, POINT pointer) const;
     int GetElementIconSize(const RECT& baseRect, const RECT& visualRect) const;
     RECT GetVisualPanelBounds(POINT pointer) const;
+    RECT GetVisualIslandBounds(POINT pointer) const;
     void ShowHoveredTitle(POINT pointer, HWND owner, snowdesktop::NativeTooltip& tooltip) const;
     RECT GetDesktopItemVisualRect(
         size_t itemIndex, POINT pointer) const;
@@ -282,6 +283,7 @@ private:
     int GetLaunchAnimationPadding(bool reserveForLaunch = false) const;
     bool IsVertical() const;
     bool IsEdgeAttached() const;
+    bool UsesSingleIsland() const;
     void RefreshEntryGroupCounts() const;
     float FixedEntryUnits() const;
     float FolderEntryUnits() const;
