@@ -64,7 +64,7 @@ local barDisplaySettings = {
     {
         key = "showTitle",
         label = l10n.tr("lua_widget.media_control.show_title"),
-        agentDescription = "Shows the media title in the Dock, status bar and status bar panel. The Dock has a fixed title viewport, and an overflowing title scrolls when frame animation is available.",
+        agentDescription = "Shows the media title in the Dock, status bar and status bar panel. The horizontal Dock reserves a compact fixed title area, and an overflowing Dock title scrolls when frame animation is available.",
     },
     {
         key = "showPrevious",
@@ -698,7 +698,7 @@ local function mediaBarMetrics(thickness, scale, vertical, title, count, statusB
     if title then
         if vertical then titleWidth = usable
         elseif statusBar then titleWidth = textWidth(title, titleFont, true, 180 * scale, scale)
-        else titleWidth = 180 * scale end
+        else titleWidth = 96 * scale end
     end
     local cover = displays("showArtwork") and math.min((singleStatusRow and 29 or 36) * scale, contentHeight) or 0
     local button = math.min((vertical and 28 or singleStatusRow and 22 or 26) * scale,
