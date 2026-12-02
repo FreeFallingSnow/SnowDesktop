@@ -559,8 +559,19 @@ local function barInsets(thickness, scale)
     return padding, gap, math.max(1, thickness - 2 * padding)
 end
 
+local lastBarLabel
+local function measureBarLabel(text, font, bold)
+    if not lastBarLabel or lastBarLabel.text ~= text or lastBarLabel.font ~= font or
+        lastBarLabel.bold ~= bold then
+        local metrics = draw.measureText(text, font, 0, bold)
+        if metrics.width <= 0 then return metrics end
+        lastBarLabel = {text = text, font = font, bold = bold, metrics = metrics}
+    end
+    return lastBarLabel.metrics
+end
+
 local function textWidth(text, font, bold, maximum, scale)
-    local measured = draw.measureText(text, font, 0, bold)
+    local measured = measureBarLabel(text, font, bold)
     return math.min(maximum, math.ceil(measured.width + 2 * scale))
 end
 
@@ -570,7 +581,7 @@ local function drawCenteredLabel(centerX, centerY, text, font, color, width, bol
         draw.text(centerX, centerY, text, font, color, width, bold, true,
             nil, nil, nil, { x = "center", y = "center" })
     else
-        local measured = draw.measureText(text, font, 0, bold)
+        local measured = measureBarLabel(text, font, bold)
         local left = centerX - math.min(width, measured.width) / 2
         draw.text(left, centerY - measured.height / 2, text, font, color, width, bold, true)
     end
@@ -612,7 +623,7 @@ end
 
 local function drawDockTitle(context, model, title, x, y, width, height, font, color)
     if width < 1 then return end
-    local measured = draw.measureText(title, font, 0, true)
+    local measured = measureBarLabel(title, font, true)
     local canScroll = measured.width > width and hasTitleScroll and not context.preview
     if canScroll and animation.requestFrame(titleFrame) then
         local now = time.monotonic()
@@ -850,6 +861,7 @@ local function renderBar(context, model)
 end
 
 local function event(_context, model, value)
+    if value.kind == "environment" then lastBarLabel = nil end
     if value.kind == "frame" and value.id == titleFrame then
         widget.invalidate()
         return

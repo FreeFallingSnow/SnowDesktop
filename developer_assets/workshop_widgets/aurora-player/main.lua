@@ -577,7 +577,6 @@ end
 local function viewTree(context, model)
     model.reducedMotion = context.accessibility.reducedMotion == true
     local session, timestamp = currentSession(model)
-    local launcher = currentLauncher()
     syncMediaIdentity(model, session, timestamp)
     local artwork = currentArtwork(model, session)
     local artworkBackgroundActive = player.shouldUseArtworkBackground(
@@ -607,14 +606,20 @@ local function viewTree(context, model)
     local notice = localActive and localPlayback.notice(model.localPlayback) or nil
     local title = session and session.title ~= "" and session.title or
         (localActive and l10n.tr("music.empty") or l10n.tr("workshop.aurora_player.empty"))
-    local artist = session and session.artist ~= "" and session.artist or
-        (session and session.sourceName or (launcher and launcher.title or
-            l10n.tr("workshop.aurora_player.configure_launcher")))
-    if notice then artist=notice end
+    local artist = notice or (session and session.artist ~= "" and session.artist) or
+        (session and session.sourceName)
+    if not artist then
+        local launcher = currentLauncher()
+        artist = launcher and launcher.title or l10n.tr("workshop.aurora_player.configure_launcher")
+    end
     local album = session and session.album or ""
     local width = layout.width()
     local height = layout.height()
-    local plan = responsive.plan(width, height)
+    if model.planWidth ~= width or model.planHeight ~= height then
+        model.plan = responsive.plan(width, height)
+        model.planWidth, model.planHeight = width, height
+    end
+    local plan = model.plan
     local padding = plan.padding
     local contentGap = plan.contentGap
     local availableHeight = height - padding * 2

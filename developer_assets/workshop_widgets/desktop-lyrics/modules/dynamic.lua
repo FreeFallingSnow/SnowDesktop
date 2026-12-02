@@ -228,11 +228,11 @@ function M.interlude(m,start,finish,media,width,height,font,primary,accent,descr
         local entered=media>=at
         local after=ease((media-at-span)/500)
         local scale=reduced and 1 or (entered and 0.5+spring((media-at)/1000)*(1-after*0.25) or 0.5)
-        local glow=not reduced and entered and math.sin(progress*math.pi) or 0
+        local glow=not reduced and progress>0 and progress<1 and math.sin(progress*math.pi) or 0
         local x=width/2+(i-3.5)*pitch-diameter/2
         local y=height/2-diameter/2+(reduced and 0 or unit*0.08*math.sin((media-start)/1400+i*0.7))
         local dots={}
-        for layer=1,3 do
+        for layer=1,glow>0 and 3 or 0 do
             local size=diameter*(1+layer*0.65)
             dots[#dots+1]={type="stack",key="lyrics.interlude.glow."..i.."."..layer,width=size,height=size,
                 offset={x=(diameter-size)/2,y=(diameter-size)/2},
@@ -256,7 +256,7 @@ function M.scene(m,g,line,media,width,height,p,primary,accent)
     -- consumes each frame into its own view tree before the next update.
     local glowCache=m.glowCache
     if not glowCache or glowCache.page~=page or glowCache.accent~=accent then
-        glowCache={page=page,accent=accent,labels={},native=widget.hasFeature("view.textGlow")}
+        glowCache={page=page,accent=accent,labels={},bodies={},native=widget.hasFeature("view.textGlow")}
         m.glowCache=glowCache
     end
     local reduced=m.reducedMotion==true
@@ -293,7 +293,13 @@ function M.scene(m,g,line,media,width,height,p,primary,accent)
                         end
                     end
                 end
-                items[#items+1]=label(piece.key..".body",piece.text,0,0,piece.width,piece.height,p.font,color(primary,accent,brightness),1)
+                local body=glowCache.bodies[piece]
+                if not body then
+                    body=label(piece.key..".body",piece.text,0,0,piece.width,piece.height,p.font,primary,1)
+                    glowCache.bodies[piece]=body
+                end
+                body.style.foreground=color(primary,accent,brightness)
+                items[#items+1]=body
                 children[#children+1]={type="stack",key=piece.key,width=piece.width,height=piece.height,
                     offset={x=piece.x,y=py},children=items,style={opacity=value.alpha*lineAlpha},
                     transform={scale=value.scale,rotate=value.rotate,originX=0.5,originY=0.5}}

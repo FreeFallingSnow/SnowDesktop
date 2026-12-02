@@ -40,8 +40,14 @@ local function dockContent(m)
         (tonumber(storage.get("offset")) or 0) - (m.client.offset or 0))
     if m.status == "ready" and media and #m.client.lines > 0 then
         local line = m.client.lines[clock.index(m.client.lines, media)]
-        if line then return (line.text:gsub("[%c]+", " ")), line, media end
-        return strings().instrumental
+        if line then
+            if m.dockLineText ~= line.text then
+                m.dockLineText = line.text
+                m.dockLabel = line.text:gsub("[%c]+", " ")
+            end
+            return m.dockLabel, line, media
+        end
+        return l10n.tr("lua_widget.desktop_lyrics.instrumental")
     end
     if enabled("hideIdlePlaceholder", false) and not m.playbackActive then return nil end
     local c = strings()

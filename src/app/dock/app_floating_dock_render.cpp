@@ -15,12 +15,14 @@
 #include "app/popup/popup_window_pair_z_order.h"
 
 #include <optional>
+#include <utility>
 
 // Floating-Dock paint and window-message dispatch.
 
 bool DesktopApp::RenderFloatingDockCompositionFrame(
     PersistentDockHost& host)
 {
+    const RECT requestedDamage = std::exchange(host.paintDamage, RECT{});
     snowdesktop::startup_diagnostics::Scope startup(L"Dock.RenderFrame");
     snowdesktop::performance::Scope performanceScope("dock", "floating.paint");
     if (graphicsDeviceRecovery_.Pending())
@@ -136,6 +138,12 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
 
     RECT contentFrame{};
     GetClientRect(host.hwnd, &contentFrame);
+    RECT patch{};
+    const bool partial = preserveExistingFrame && !replacingSurface && !recoveringBackdrop &&
+        !host.compositionRenderRecoveryPending && !host.presentationMerged && !host.mergedPresentationActive &&
+        IntersectRect(&patch, &contentFrame, &requestedDamage) && !EqualRect(&patch, &contentFrame);
+    RECT drawBounds = partial ? patch : contentFrame;
+    OffsetRect(&drawBounds, host.sourceRect.left, host.sourceRect.top);
     const auto srgbKey = reinterpret_cast<std::uintptr_t>(&host);
     host.liveThumbnails.BeginFrame();
     host.drawLiveThumbnails = false;
@@ -144,9 +152,17 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
         context->SetDpi(96.f, 96.f);
         context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
         context->SetTransform(D2D1::Matrix3x2F::Translation(
-            static_cast<float>(origin.x - host.sourceRect.left),
-            static_cast<float>(origin.y - host.sourceRect.top)));
+            static_cast<float>(origin.x - drawBounds.left),
+            static_cast<float>(origin.y - drawBounds.top)));
         context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        context->PushAxisAlignedClip(D2D1::RectF(static_cast<float>(drawBounds.left),
+            static_cast<float>(drawBounds.top), static_cast<float>(drawBounds.right),
+            static_cast<float>(drawBounds.bottom)), D2D1_ANTIALIAS_MODE_ALIASED);
+        struct SurfaceClip
+        {
+            ID2D1DeviceContext* context;
+            ~SurfaceClip() { context->PopAxisAlignedClip(); }
+        } surfaceClip{context};
         context->Clear(D2D1::ColorF(0, 0.f));
         if (host.container)
         {
@@ -160,7 +176,7 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
                     bool& collecting;
                     ~CollectionScope() { collecting = false; }
                 } collection{host.collectingPanelIcons};
-                host.container->DrawContents(context);
+                host.container->DrawContents(context, partial ? &drawBounds : nullptr);
             });
         }
         if (host.explicitDismissAvailable && !IsRectEmpty(&host.explicitDismissRect))
@@ -201,8 +217,14 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     renderingFloatingDock_ = true;
     try
     {
-        staged = host.backdrop.StageSrgbSceneFrame(
-            host.hwnd, srgbKey, contentFrame, d2dDevice_.Get(), draw);
+        if (partial)
+        {
+            snowdesktop::performance::Scope patchScope("dock", "floating.paint_damage");
+            staged = SUCCEEDED(host.backdrop.UpdateSrgbScene(srgbKey, patch, draw));
+        }
+        else
+            staged = host.backdrop.StageSrgbSceneFrame(
+                host.hwnd, srgbKey, contentFrame, d2dDevice_.Get(), draw);
     }
     catch (...)
     {
@@ -210,8 +232,8 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     }
     renderingFloatingDock_ = false;
     drawing_.Reset();
-    const bool srgbPresented = staged && host.backdrop.PublishSrgbContent(srgbKey,
-        host.presentationMerged ? host.mergedPresentation.opacity : 1.f);
+    const bool srgbPresented = staged && (partial || host.backdrop.PublishSrgbContent(srgbKey,
+        host.presentationMerged ? host.mergedPresentation.opacity : 1.f));
     if (!srgbPresented)
     {
         host.backdropRecoveryPending = true;
@@ -339,8 +361,12 @@ void DesktopApp::PaintFloatingDockWindow(
         snowdesktop::floating_dock_rules::
             ShouldRenderFloatingDockFrame(
                 host.active);
-    const bool rendered = mayRender &&
-        RenderFloatingDockCompositionFrame(host);
+    bool rendered = false;
+    if (mayRender)
+    {
+        host.paintDamage = paint.rcPaint;
+        rendered = RenderFloatingDockCompositionFrame(host);
+    }
     EndPaint(hwnd, &paint);
     if (mayRender && !rendered)
         InvalidateRect(hwnd, nullptr, FALSE);

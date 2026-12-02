@@ -185,7 +185,11 @@ void DesktopApp::RefreshDockWidgetContent(const std::unordered_set<std::wstring>
         if (auto* host = FindPersistentDockHost(dock); host && host->active)
         {
             if (layoutChanged) UpdateFloatingDockWindowBounds(*host, false);
-            else if (!IsRectEmpty(&dirty)) InvalidateFloatingDockWindow(*host, false);
+            else if (host->hwnd && !IsRectEmpty(&dirty))
+            {
+                OffsetRect(&dirty, -host->sourceRect.left, -host->sourceRect.top);
+                InvalidateRect(host->hwnd, &dirty, FALSE);
+            }
         }
         else if (hwnd_)
         {

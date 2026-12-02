@@ -4177,7 +4177,7 @@ DockContainer::WidgetRefreshDamage DockContainer::MeasureWidgetRefreshDamage(
     return {contentChanged ? previous->second.visibleBounds : RECT{}, length != previous->second.length};
 }
 
-void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context)
+void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, const RECT* damage)
 {
     using namespace snowdesktop;
     auto& frame = widgetLayoutFrame_;
@@ -4209,7 +4209,9 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context)
                 {
                     if (const auto found = frame.items.find(item.item.id); found != frame.items.end())
                         found->second.visibleBounds = visible;
-                    app_->DrawDockWidgetItem(context, item.item, item.bounds, monitor, dpi, vertical);
+                    RECT overlap{};
+                    if (!damage || IntersectRect(&overlap, &visible, damage))
+                        app_->DrawDockWidgetItem(context, item.item, item.bounds, monitor, dpi, vertical);
                 }
             }
         }
@@ -4251,6 +4253,11 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context)
 }
 
 void DockContainer::DrawContents(ID2D1DeviceContext* context)
+{
+    DrawContents(context, nullptr);
+}
+
+void DockContainer::DrawContents(ID2D1DeviceContext* context, const RECT* damage)
 {
     if (titleMarqueeWindow_ && (!app_ || WindowTitleAtPoint(app_->lastMousePoint_) != titleMarqueeWindow_))
     {
@@ -4733,7 +4740,7 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
         app_->DrawWidgetPanelBorder(context, outline, 6.f,
             D2D1::ColorF(0, 0.f), true, 1.6f);
     }
-    DrawWidgetRegions(context);
+    DrawWidgetRegions(context, damage);
 }
 
 std::vector<Item*> DockContainer::GetSelectedItems() const

@@ -3,6 +3,7 @@ local audioAnalysis
 
 local DEFAULT_COLOR = 0xFFFFFF
 local CAPTURE_BINS = 128
+local settingsEvents = widget.hasFeature("settings.changeEvent")
 local hasDock = widget.hasFeature("widget.bar") and widget.hasFeature("draw.immediate")
 
 local settings = {
@@ -193,6 +194,15 @@ end
 local function centeredSpectrumNode(model, values, padding)
     local width = math.max(0, layout.contentWidth() - padding * 2)
     local height = math.max(0, layout.contentHeight() - padding * 2)
+    local row = model.centeredRow
+    if row and model.centeredWidth == width and model.centeredPadding == padding and
+        #row.children == #values and row.children[1].style.background == model.color then
+        for index, value in ipairs(values) do
+            row.children[index].height = height * value
+        end
+        row.accessibility.label = l10n.tr("workshop.audio_spectrum.spectrum_label")
+        return row
+    end
     local slot = width / #values
     local gap = math.min(2, slot * 0.2)
     local children = {}
@@ -212,7 +222,7 @@ local function centeredSpectrumNode(model, values, padding)
             accessibility = { hidden = true },
         })
     end
-    return view.row({
+    row = view.row({
         key = "audio-spectrum.centered",
         width = "fill",
         height = "fill",
@@ -227,6 +237,8 @@ local function centeredSpectrumNode(model, values, padding)
         accessibility = dataSeriesAccessibility(false),
         children = children,
     })
+    model.centeredRow, model.centeredWidth, model.centeredPadding = row, width, padding
+    return row
 end
 
 local function spectrumNode(model)
@@ -280,7 +292,11 @@ local function statusNode(status)
 end
 
 local function refreshSpectrum(model)
-    local force, reset = applyConfig(model)
+    local force, reset = false, false
+    if not settingsEvents or model.configChanged then
+        force, reset = applyConfig(model)
+        model.configChanged = false
+    end
     capture(model, force, reset)
     return model.status == "ready" or model.status == "silent" or
         model.status == "warming" or model.status == "stale"
@@ -345,8 +361,9 @@ end
 local function event(_context, model, value)
     if value.kind == "environment" then
         widget.setTitle(l10n.tr("workshop.audio_spectrum.name"))
-    elseif hasDock and value.kind == "settings.changed" then
-        model.defaultColor = not hasSavedColor()
+    elseif value.kind == "settings.changed" then
+        model.configChanged = true
+        if hasDock then model.defaultColor = not hasSavedColor() end
     end
 end
 

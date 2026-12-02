@@ -127,6 +127,7 @@ public:
     DropReceipt OnItemsDropped(const ItemDrop& drop) override;
     void DrawChrome(ID2D1DeviceContext* context, POINT mousePt) override;
     void DrawContents(ID2D1DeviceContext* context) override;
+    void DrawContents(ID2D1DeviceContext* context, const RECT* damage);
     RECT GetBounds() const override;
     BarStyle GetInsertionStyle() const override;
     std::vector<Item*> GetSelectedItems() const override;
@@ -271,7 +272,7 @@ private:
     std::array<snowdesktop::DockWidgetRegion, 2> LayoutWidgetRegions(bool withInsertion = true,
         const RECT* visualPanel = nullptr, WidgetLayoutFrame* frame = nullptr) const;
     RECT WidgetDropZone(const snowdesktop::DockWidgetRegion& region, RECT panel, bool trailing) const;
-    void DrawWidgetRegions(ID2D1DeviceContext* context);
+    void DrawWidgetRegions(ID2D1DeviceContext* context, const RECT* damage);
 
     enum class MagnificationZone
     {

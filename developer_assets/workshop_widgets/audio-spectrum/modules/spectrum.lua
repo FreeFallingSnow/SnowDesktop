@@ -177,14 +177,12 @@ end
 function M.smooth(previous, values, sensitivity, count, reset, sourceLimit)
     local target = M.normalize(values, sensitivity, count, sourceLimit)
     local source = type(previous) == "table" and previous or {}
-    local result = {}
     for index = 1, #target do
         local before = reset and 0 or M.clamp(source[index], 0, 1, 0)
         local coefficient = target[index] >= before and ATTACK or RELEASE
-        result[index] = M.clamp(
-            before + (target[index] - before) * coefficient, 0, 1, 0)
+        target[index] = before + (target[index] - before) * coefficient
     end
-    return result
+    return target
 end
 
 function M.display(values, count)
