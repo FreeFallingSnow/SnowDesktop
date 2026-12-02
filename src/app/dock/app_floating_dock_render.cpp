@@ -1,7 +1,6 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
-#include "dock/dock_stack_indicator.h"
 #include "dock/dock_window_transition.h"
 #include "diagnostics/diagnostic_log.h"
 #include "layout/floating_popup_rules.h"
@@ -209,21 +208,6 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
                 const float bottom = static_cast<float>(button.bottom) - size * 0.32f;
                 context->DrawLine(D2D1::Point2F(left, top), D2D1::Point2F(right, bottom), closeBrush.Get(), size / 16.f);
                 context->DrawLine(D2D1::Point2F(right, top), D2D1::Point2F(left, bottom), closeBrush.Get(), size / 16.f);
-            }
-        }
-        if (statusBar_ && host.container && host.container->IsMergedWithStatusBar())
-        {
-            const auto markers = statusBar_->MergedDockStackIndicators(host.monitor);
-            if (!markers.empty())
-            {
-                const auto edge = host.container->Position();
-                const auto dpi = GetDpiForWindow(host.hwnd);
-                const bool darkInk = CurrentDockAppearance(host.monitor).contentTheme == 1;
-                for (auto marker : markers)
-                {
-                    OffsetRect(&marker.bounds, -virtualLeft_, -virtualTop_);
-                    snowdesktop::DrawDockStackIndicator(context.Get(), marker, edge, dpi, darkInk);
-                }
             }
         }
         DrawDynamicOverlays(context.Get());

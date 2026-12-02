@@ -813,6 +813,7 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
                 (onPanel && systemPanel_->IsOpenForMonitor(host.monitor)) ||
                 (onOwnedMenu && statusBarMenuMonitor_ == host.monitor) ||
                 (onNavigation && statusBarQuickNavigationMonitor_ == host.monitor) ||
+                IsPointOnLuaDockStackIndicator(desktopPoint, host.monitor) ||
                 (IsWindowVisible(host.hwnd) && PtInRect(&host.dockRect, desktopPoint)));
             onRevealedDockSurface = onRevealedDockSurface || (separateReveal && host.promoted && ownSurface);
             if (!ownSurface && !dragSession_.IsActive() && !dragDropController_.IsTransportActive())

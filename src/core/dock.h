@@ -166,7 +166,7 @@ public:
     RECT GetSearchRect() const;
     RECT GetInteractiveBounds() const;
     std::optional<snowdesktop::DockWidgetPlacementHit> WidgetDropTarget(
-        POINT point, const std::wstring& incomingId = {}) const;
+        POINT point, const std::wstring& incomingId = {}, bool requireDropZone = false) const;
     std::optional<snowdesktop::DockWidgetItemHit> WidgetAtPoint(POINT point) const;
     bool IsWidgetIslandGap(POINT point) const;
     RECT GetMinimizedThumbnailAnchor(HWND window, POINT pointer, bool restoring) const;
@@ -247,7 +247,8 @@ private:
     std::vector<snowdesktop::DockWidgetItem> GetWidgetItems(int thickness, unsigned dpi, bool vertical,
         bool withInsertion) const;
     std::array<snowdesktop::DockWidgetRegion, 2> LayoutWidgetRegions(bool withInsertion = true) const;
-    void DrawWidgetRegions(ID2D1DeviceContext* context, bool darkInk);
+    RECT WidgetDropZone(const snowdesktop::DockWidgetRegion& region, RECT panel, bool trailing) const;
+    void DrawWidgetRegions(ID2D1DeviceContext* context);
 
     enum class MagnificationZone
     {

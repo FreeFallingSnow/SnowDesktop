@@ -11,26 +11,12 @@
 
 namespace snowdesktop
 {
-struct DockStackIndicator
-{
-    std::size_t count = 0;
-    std::size_t active = 0;
-};
-
-struct DockStackIndicatorLayout
-{
-    RECT bounds{};
-    std::size_t count = 0;
-    std::size_t active = 0;
-};
-
 struct DockWidgetItem
 {
     std::wstring id;
     bool trailing = false;
     int length = 0;
     bool insertionPreview = false;
-    DockStackIndicator stackIndicator{};
 };
 
 struct DockWidgetInsertionPreview

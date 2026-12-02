@@ -13,17 +13,6 @@
 #include "settings/settings_snapshot.h"
 #include "widgets/lua_stack.h"
 
-namespace
-{
-snowdesktop::DockStackIndicator DescribeDockStackIndicator(const DesktopWidget& widget)
-{
-    if (widget.type != DesktopWidgetType::LuaStack || widget.childWidgetIds.size() < 2) return {};
-    const auto& members = widget.childWidgetIds;
-    const auto active = std::ranges::find(members, widget.activeCategoryId);
-    return {members.size(), active == members.end() ? 0 : static_cast<size_t>(active - members.begin())};
-}
-}
-
 bool DesktopApp::IsBarWidgetPlacementDrag() const
 {
     if (barWidgetPointer_.dragging) return true;
@@ -136,6 +125,7 @@ bool DesktopApp::UpdateBarWidgetReveal()
 bool DesktopApp::StopBarWidgetRevealTracking()
 {
     if (const auto token = std::exchange(barWidgetRevealTracker_, 0)) uiAnimationScheduler_.Cancel(token);
+    if (barWidgetDropGuides_) SetBarWidgetDropTarget({});
     return std::exchange(barWidgetRevealHidden_, false);
 }
 
@@ -230,8 +220,7 @@ std::vector<snowdesktop::DockWidgetItem> DesktopApp::GetDockWidgetItems(
         if (!active) continue;
         const int length = MeasureDockWidgetLength(*widget, monitor, thickness, dpi, vertical);
         if (length > 0) result.push_back({widget->id,
-            snowdesktop::IsTrailingWidgetPosition(widget->barPlacement.position), length, false,
-            DescribeDockStackIndicator(*widget)});
+            snowdesktop::IsTrailingWidgetPosition(widget->barPlacement.position), length, false});
     }
     return result;
 }
@@ -269,7 +258,7 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
             widget->barPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed ?
                 snowdesktop::WidgetBarPosition::StatusLeading : widget->barPlacement.position;
         snowdesktop::StatusBarWidgetItem item{widget->id, data->title, data->statusGlyph, position, length,
-            {}, {}, data->statusRevision, tooltip(widget->id, false)};
+            {}, data->statusRevision, tooltip(widget->id, false)};
         item.render = [this, id = widget->id, monitor, dpi](ID2D1DeviceContext* context, RECT bounds) {
             if (widgetEngine_ && statusBar_)
                 widgetEngine_->RenderWidgetStatusBar(id, context, bounds, monitor, dpi,
@@ -290,7 +279,7 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
                 [this, id = active->id, monitor, dpi](ID2D1DeviceContext* context, RECT bounds) {
                     if (widgetEngine_) widgetEngine_->RenderWidgetDock(id, context, bounds, monitor, dpi, false,
                         CurrentDockAppearance(monitor).contentTheme);
-                }, DescribeDockStackIndicator(*widget), data->dockRevision, tooltip(active->id, true)});
+                }, data->dockRevision, tooltip(active->id, true)});
         }
     return result;
 }
@@ -330,10 +319,13 @@ RECT DesktopApp::BarWidgetDropMarker() const
     return marker;
 }
 
-void DesktopApp::SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDropTarget> target)
+void DesktopApp::SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDropTarget> target,
+    snowdesktop::BarWidgetDropCapabilities guides)
 {
-    if (!barWidgetDrop_ && !target) return;
-    if (barWidgetDrop_ && target)
+    if (target) guides = {};
+    const bool sameGuides = guides == barWidgetDropGuides_;
+    if (sameGuides && !barWidgetDrop_ && !target) return;
+    if (sameGuides && barWidgetDrop_ && target)
     {
         const auto& previous = *barWidgetDrop_;
         const auto& next = *target;
@@ -345,9 +337,12 @@ void DesktopApp::SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDrop
             previous.draggedId == next.draggedId && previous.requestedExtent == next.requestedExtent &&
             EqualRect(&previous.marker, &next.marker)) return;
     }
-    const bool dockChanged = (barWidgetDrop_ && barWidgetDrop_->dockMonitor) || (target && target->dockMonitor);
+    const bool dockGuidesChanged = barWidgetDropGuides_.dock != guides.dock;
+    const bool dockTargetChanged = (barWidgetDrop_ && barWidgetDrop_->dockMonitor) || (target && target->dockMonitor);
+    barWidgetDropGuides_ = guides;
     barWidgetDrop_ = std::move(target);
-    if (dockChanged)
+    if (dockGuidesChanged && !dockTargetChanged) InvalidateDockRects(FALSE, false, true);
+    if (dockTargetChanged)
     {
         InvalidateDockContainers();
         if (barWidgetDrop_) UpdateFloatingDockWindowBounds(false);
@@ -359,21 +354,26 @@ void DesktopApp::SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDrop
     if (statusBar_)
     {
         const auto* statusTarget = barWidgetDrop_ && barWidgetDrop_->statusMonitor ? &*barWidgetDrop_ : nullptr;
-        statusBar_->SetWidgetDropPreview(statusTarget, statusTarget ? std::wstring_view(statusTarget->draggedId) : std::wstring_view{});
+        statusBar_->SetWidgetDropPreview(statusTarget,
+            statusTarget ? std::wstring_view(statusTarget->draggedId) : std::wstring_view{}, guides);
     }
 }
 
 std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTarget(
-    const std::wstring& id, POINT desktopPoint, const snowdesktop::lua_stack::MemberDrag* memberDrag) const
+    const std::wstring& id, POINT desktopPoint, const snowdesktop::lua_stack::MemberDrag* memberDrag,
+    snowdesktop::BarWidgetDropCapabilities* guides, bool occluded) const
 {
     const auto index = FindWidgetIndexById(id);
     if (!widgetEngine_ || index >= widgets_.size()) return {};
     const auto& widget = widgets_[index];
     const bool allowDock = CanDockLuaWidget(widget);
     const auto data = widgetEngine_->GetBarPresentation(id);
+    const snowdesktop::BarWidgetDropCapabilities allowed{
+        data && !data->statusContent && !data->statusGlyph.empty(), allowDock, data && data->statusContent};
+    if (guides) *guides = allowed;
+    if (!allowed || occluded) return {};
     const auto* content = ResolveLuaWidgetContent(&widget);
     const auto& renderId = content ? content->id : id;
-    if (!data && !allowDock) return {};
     const auto resolveStack = [&](snowdesktop::BarWidgetDropTarget target) {
         target.draggedId = id;
         if (!target.stackTarget.empty() && CanCombineDockWidgets(id, target.stackTarget, memberDrag))
@@ -387,8 +387,7 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
     };
     const POINT screen{desktopPoint.x + virtualLeft_, desktopPoint.y + virtualTop_};
     if (statusBar_)
-        if (auto target = statusBar_->FindWidgetDropTarget(screen,
-            data && !data->statusContent && !data->statusGlyph.empty(), allowDock, data && data->statusContent,
+        if (auto target = statusBar_->FindWidgetDropTarget(screen, id, allowed,
             [this, &widget, &renderId](snowdesktop::WidgetBarPosition position, HMONITOR monitor, UINT dpi, int height) -> LONG {
                 return snowdesktop::IsDockWidgetPosition(position)
                     ? MeasureDockWidgetLength(widget, monitor, height, dpi, false)
@@ -400,7 +399,7 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
     {
         auto* dock = dynamic_cast<DockContainer*>(entry.get());
         if (!dock || !IsDockContainerInteractionVisible(dock)) continue;
-        if (auto target = dock->WidgetDropTarget(desktopPoint, id))
+        if (auto target = dock->WidgetDropTarget(desktopPoint, id, true))
         {
             OffsetRect(&target->marker, virtualLeft_, virtualTop_);
             if (!IsRectEmpty(&target->stackFrame)) OffsetRect(&target->stackFrame, virtualLeft_, virtualTop_);
@@ -421,8 +420,9 @@ bool DesktopApp::PreviewDesktopBarWidgetDrop(std::wstring id, POINT point,
     barWidgetDesktopPreview_ = true;
     TrackBarWidgetReveal();
     if (widgetAction_ != WidgetAction::Move || FindWidgetIndexById(id) >= widgets_.size()) return true;
-    SetBarWidgetDropTarget(IsPointOccludedByOpenPopup(point) ? std::nullopt :
-        FindBarWidgetDropTarget(id, point, memberDrag));
+    snowdesktop::BarWidgetDropCapabilities guides;
+    auto target = FindBarWidgetDropTarget(id, point, memberDrag, &guides, IsPointOccludedByOpenPopup(point));
+    SetBarWidgetDropTarget(std::move(target), guides);
     if (!barWidgetDrop_) return false;
     widgetDockTarget_ = false;
     widgetDockTargetContainer_ = nullptr;
@@ -1058,7 +1058,7 @@ LuaWidgetBarPopupAnchor DesktopApp::GetBarWidgetPopupAnchor(HWND source, HMONITO
 }
 
 bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, POINT screen,
-    std::wstring_view hit, RECT bounds)
+    std::wstring_view hit, RECT bounds, RECT visibleBounds)
 {
     const auto invoke = [&](const std::wstring& id, bool keyboard, std::wstring_view expectedContent = {}) {
         const auto index = FindWidgetIndexById(id);
@@ -1088,10 +1088,13 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         if (active)
         {
             const std::wstring contentId = active->id;
+            const HMONITOR monitor = MonitorFromPoint(screen, MONITOR_DEFAULTTONEAREST);
+            const bool dock = snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
+            if (dock && widgets_[index].type == DesktopWidgetType::LuaStack && !IsRectEmpty(&visibleBounds))
+                UpdateLuaStackIndicator({screen.x - virtualLeft_, screen.y - virtualTop_}, hit,
+                    GetBarWidgetPopupAnchor(source, monitor, screen, visibleBounds));
             widgetEngine_->UpdateBarInteractionHover(source, contentId,
-                MonitorFromPoint(screen, MONITOR_DEFAULTTONEAREST),
-                screen.x - bounds.left, screen.y - bounds.top,
-                snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position));
+                monitor, screen.x - bounds.left, screen.y - bounds.top, dock);
         }
         else widgetEngine_->UpdateBarInteractionHover(source);
         return false;
@@ -1165,7 +1168,8 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         }
         const auto& draggedId = barWidgetPointer_.DraggedId();
         const auto* member = barWidgetPointer_.Member();
-        const auto target = dropping ? FindBarWidgetDropTarget(draggedId, desktop, member) : std::nullopt;
+        const auto target = dropping ? FindBarWidgetDropTarget(draggedId, desktop, member,
+            nullptr, IsPointOccludedByOpenPopup(desktop)) : std::nullopt;
         const auto cell = dropping && !target ? FindBarWidgetDesktopDropCell(draggedId, desktop, member != nullptr) : std::nullopt;
         const auto desktopStack = cell ? FindBarWidgetDesktopStackTarget(draggedId, desktop, member) : std::wstring{};
         SetBarWidgetDesktopStackTarget({});
@@ -1216,7 +1220,9 @@ void DesktopApp::UpdateBarWidgetPointerDrop()
     const POINT desktop{screen.x - virtualLeft_, screen.y - virtualTop_};
     const auto& id = barWidgetPointer_.DraggedId();
     const auto* member = barWidgetPointer_.Member();
-    SetBarWidgetDropTarget(FindBarWidgetDropTarget(id, desktop, member));
+    snowdesktop::BarWidgetDropCapabilities guides;
+    auto target = FindBarWidgetDropTarget(id, desktop, member, &guides, IsPointOccludedByOpenPopup(desktop));
+    SetBarWidgetDropTarget(std::move(target), guides);
     const auto cell = barWidgetDrop_ ? std::nullopt : FindBarWidgetDesktopDropCell(id, desktop, member != nullptr);
     SetBarWidgetDesktopStackTarget(cell ? FindBarWidgetDesktopStackTarget(id, desktop, member) : std::wstring{});
     SetBarWidgetDesktopDropCell(barWidgetDesktopStackTarget_.empty() ? cell : std::nullopt);
@@ -1231,7 +1237,8 @@ bool DesktopApp::RouteDockBarWidgetPointer(HWND source, UINT message, WPARAM key
         if (auto hit = dock->WidgetAtPoint(desktop))
         {
             OffsetRect(&hit->contentBounds, virtualLeft_, virtualTop_);
-            return RouteBarWidgetPointer(source, message, keys, screen, hit->id, hit->contentBounds);
+            OffsetRect(&hit->bounds, virtualLeft_, virtualTop_);
+            return RouteBarWidgetPointer(source, message, keys, screen, hit->id, hit->contentBounds, hit->bounds);
         }
     return RouteBarWidgetPointer(source, message, keys, screen, {}, {});
 }

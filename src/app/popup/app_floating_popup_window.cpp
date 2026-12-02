@@ -1343,9 +1343,8 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
         addPanel(GetLuaWidgetPanelRect(), kLuaWidgetPanelCornerRadius, &luaWidgetPanelAnimation_);
     if (stackGlass)
     {
-        const auto& stack = widgets_[FindWidgetIndexById(luaStackIndicator_.stackId)];
         addPanel(luaStackIndicator_.bounds,
-            static_cast<float>(ScaleWidgetCu(12.0f, GetWidgetCellScale(stack))), &luaStackIndicator_);
+            static_cast<float>(ScaleWidgetCu(12.0f, luaStackIndicator_.scale)), &luaStackIndicator_);
     }
     // Include geometry and the current pose in one backdrop transaction.
     collectionPopupBackdropCompositor_.EndFrame(false);
@@ -1536,12 +1535,8 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
             floatingPopupLuaPanelRegion_,
             floatingPopupModalRegion_ ? 0.f : kLuaWidgetPanelCornerRadius);
         if (!IsRectEmpty(&floatingStackIndicatorRegion_))
-        {
-            const size_t index = FindWidgetIndexById(luaStackIndicator_.stackId);
-            if (index < widgets_.size())
-                appendRegion(floatingStackIndicatorRegion_,
-                    static_cast<float>(ScaleWidgetCu(12.0f, GetWidgetCellScale(widgets_[index]))));
-        }
+            appendRegion(floatingStackIndicatorRegion_,
+                static_cast<float>(ScaleWidgetCu(12.0f, luaStackIndicator_.scale)));
         if (!regionReady || !SetWindowRgn(floatingPopupHwnd_, windowRegion, FALSE))
         {
             if (windowRegion) DeleteObject(windowRegion);
@@ -1941,17 +1936,21 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
                         desktopBackdropCompositor_.IsBackdropWindow(hit);
                     const bool onFloatingPopup = IsSameWindowTree(floatingPopupHwnd_, hit) ||
                         collectionPopupBackdropCompositor_.IsBackdropWindow(hit);
-                    if (!onDesktop && !onFloatingPopup) HideLuaStackIndicator();
+                    const auto& dock = luaStackIndicator_.dockAnchor;
+                    const bool dockBridge = dock && PtInRect(&luaStackIndicator_.bridge, point);
+                    const bool onDock = dock && IsSameWindowTree(dock->owner, hit);
+                    if (!onDesktop && !onFloatingPopup && !onDock && !dockBridge) HideLuaStackIndicator();
                     else
                     {
                         const size_t owner = FindWidgetIndexById(luaStackIndicator_.stackId);
                         const RECT frame = owner < widgets_.size() ? GetStandaloneWidgetFrameRect(widgets_[owner]) : RECT{};
-                        const bool onOwner = onDesktop && PtInRect(&frame, point) &&
-                            HitTestStandaloneWidgetIndex(point) == owner;
+                        const bool onOwner = dock ? onDock && PtInRect(&dock->bounds, point) :
+                            onDesktop && PtInRect(&frame, point) && HitTestStandaloneWidgetIndex(point) == owner;
                         const bool onIndicator = PtInRect(&luaStackIndicator_.bounds, point) ||
                             PtInRect(&luaStackIndicator_.bridge, point);
                         const RECT cursor{point.x, point.y, point.x + 1, point.y + 1};
-                        if (IsLuaStackIndicatorVisible() && (onOwner || onIndicator) &&
+                        if (!IsLuaStackIndicatorVisible()) HideLuaStackIndicator();
+                        else if ((onOwner || onIndicator) &&
                             !IsLuaStackIndicatorOccluded(cursor))
                             luaStackIndicator_.hideAfter = 0;
                         else UpdateLuaStackIndicator(point);

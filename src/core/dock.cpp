@@ -12,7 +12,6 @@
 #include "dock/dock_launch_animation.h"
 #include "dock/dock_magnification.h"
 #include "dock/dock_settings.h"
-#include "dock/dock_stack_indicator.h"
 #include "dock/dock_window_preview.h"
 #include "dock/dock_window_thumbnail.h"
 #include "dock/merged_dock_presentation.h"
@@ -2644,8 +2643,19 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
     return regions;
 }
 
+RECT DockContainer::WidgetDropZone(const snowdesktop::DockWidgetRegion& region, RECT panel, bool trailing) const
+{
+    if (!region.items.empty() && !IsRectEmpty(&region.bounds)) return region.bounds;
+    const bool vertical = IsVertical();
+    const LONG start = snowdesktop::DockWidgetAxisStart(panel, vertical);
+    const LONG end = snowdesktop::DockWidgetAxisEnd(panel, vertical);
+    const LONG extent = std::min<LONG>(MulDiv(28, static_cast<int>(WidgetDpi()), 96), (end - start) / 2);
+    return extent > 0 ? snowdesktop::BarWidgetPlacementFrame(panel, vertical, trailing ? end - extent : start,
+        extent, false) : RECT{};
+}
+
 std::optional<snowdesktop::DockWidgetPlacementHit> DockContainer::WidgetDropTarget(
-    POINT point, const std::wstring& incomingId) const
+    POINT point, const std::wstring& incomingId, bool requireDropZone) const
 {
     using namespace snowdesktop;
     if (!app_ || IsMergedWithStatusBar()) return {};
@@ -2660,9 +2670,12 @@ std::optional<snowdesktop::DockWidgetPlacementHit> DockContainer::WidgetDropTarg
     const int panelStart = DockWidgetAxisStart(panel, vertical);
     const int panelEnd = DockWidgetAxisEnd(panel, vertical);
     const RECT interactive = GetMainInteractiveBounds(false);
-    const bool leading = PtInRect(&regions[0].bounds, point) != FALSE;
-    const bool trailing = PtInRect(&regions[1].bounds, point) != FALSE;
-    if (!leading && !trailing && !PtInRect(&interactive, point))
+    const RECT restingPanel = EdgeChromeBounds(BoundsForRunningUnits(RunningSlotUnits(), false));
+    const RECT leadingZone = requireDropZone ? WidgetDropZone(regions[0], restingPanel, false) : regions[0].bounds;
+    const RECT trailingZone = requireDropZone ? WidgetDropZone(regions[1], restingPanel, true) : regions[1].bounds;
+    const bool leading = PtInRect(&leadingZone, point) != FALSE;
+    const bool trailing = PtInRect(&trailingZone, point) != FALSE;
+    if (!leading && !trailing && (requireDropZone || !PtInRect(&interactive, point)))
     {
         if (!preview) return {};
         const std::size_t side = preview->trailing ? 1 : 0;
@@ -2816,20 +2829,10 @@ RECT DockContainer::GetInteractiveBounds() const
 RECT DockContainer::GetAnimationVisualBounds(bool reserveForLaunch) const
 {
     RECT bounds = GetMainInteractiveBounds();
-    RECT stackBounds{};
     for (const auto& region : LayoutWidgetRegions())
-    {
         UnionRect(&bounds, &bounds, &region.bounds);
-        if (std::ranges::any_of(region.items, [](const auto& item) { return item.item.stackIndicator.count > 1; }))
-        {
-            // Reserve the band while its stack scrolls in or out of view.
-            const RECT expanded = snowdesktop::ExpandDockStackIndicatorVisualBounds(region.bounds, Position(), WidgetDpi());
-            UnionRect(&stackBounds, &stackBounds, &expanded);
-        }
-    }
     if (const int padding = GetLaunchAnimationPadding(reserveForLaunch); padding > 0)
         bounds = snowdesktop::dock_magnification::ExpandPerpendicularBounds(bounds, Position(), padding, 2.0f);
-    UnionRect(&bounds, &bounds, &stackBounds);
     return bounds;
 }
 
@@ -4053,7 +4056,7 @@ void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     }
 }
 
-void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, bool darkInk)
+void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context)
 {
     using namespace snowdesktop;
     const auto regions = LayoutWidgetRegions();
@@ -4061,10 +4064,6 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, bool darkInk)
     const auto dpi = WidgetDpi();
     const bool vertical = IsVertical();
     const auto axis = vertical ? ScrollContentAxis::Vertical : ScrollContentAxis::Horizontal;
-    const POINT pointer = app_->lastMousePoint_;
-    const bool stackHoverAllowed = !app_->barWidgetPointer_.dragging &&
-        app_->widgetAction_ == DesktopApp::WidgetAction::None && !app_->dragSession_.HasContext() &&
-        !app_->dragDropController_.IsTransportActive() && !app_->HasActiveContextMenuSession();
     RECT insertionFrame{};
     for (std::size_t side = 0; side < regions.size(); ++side)
     {
@@ -4084,16 +4083,14 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, bool darkInk)
                 else app_->DrawDockWidgetItem(context, item.item, item.bounds, monitor, dpi, vertical);
             }
         }
-        if (stackHoverAllowed && PtInRect(&region.viewport, pointer) && !app_->IsPointOccludedByOpenPopup(pointer))
-            for (const auto& item : region.items)
-            {
-                if (item.item.stackIndicator.count < 2 || !PtInRect(&item.bounds, pointer)) continue;
-                RECT visible{};
-                if (!IntersectRect(&visible, &region.viewport, &item.bounds)) break;
-                DrawDockStackIndicator(context, LayoutDockStackIndicator(visible, region.bounds,
-                    Position(), dpi, item.item.stackIndicator), Position(), dpi, darkInk);
-                break;
-            }
+    }
+    if (app_->barWidgetDropGuides_.dock && !IsMergedWithStatusBar())
+    {
+        const RECT panel = EdgeChromeBounds(BoundsForRunningUnits(RunningSlotUnits(), false));
+        const std::array guides{
+            BarWidgetDropGuide{WidgetDropZone(regions[0], panel, false)},
+            BarWidgetDropGuide{WidgetDropZone(regions[1], panel, true)}};
+        DrawBarWidgetDropGuides(context, guides, dpi);
     }
     if (app_->GetDockWidgetInsertionPreview(monitor))
     {
@@ -4596,7 +4593,7 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
         app_->DrawWidgetPanelBorder(context, outline, 6.f,
             D2D1::ColorF(0, 0.f), true, 1.6f);
     }
-    DrawWidgetRegions(context, lt);
+    DrawWidgetRegions(context);
 }
 
 std::vector<Item*> DockContainer::GetSelectedItems() const

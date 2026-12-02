@@ -77,7 +77,7 @@ public:
     using DrawBackground = std::function<void(ID2D1DeviceContext*, RECT,
         const PersonalizationSettings&, float)>;
     using WidgetItemsProvider = std::function<std::vector<StatusBarWidgetItem>(HMONITOR, bool, UINT, int)>;
-    using WidgetPointerHandler = std::function<bool(HWND, UINT, WPARAM, POINT, std::wstring_view, RECT)>;
+    using WidgetPointerHandler = std::function<bool(HWND, UINT, WPARAM, POINT, std::wstring_view, RECT, RECT)>;
     using WidgetDropMeasure = std::function<LONG(WidgetBarPosition, HMONITOR, UINT, int)>;
     StatusBar(std::shared_ptr<widget_runtime::WidgetSystemDataProvider> data,
         Activate activate, Hidden hidden, Error error, DrawBackground drawBackground,
@@ -163,8 +163,9 @@ public:
     void RefreshWidgets(bool dockOnly = false);
     bool IsMetricOrderRevealActive() const;
     std::optional<BarWidgetDropTarget> FindWidgetDropTarget(POINT screen,
-        bool allowStatus, bool allowDock, bool allowStatusMixed, const WidgetDropMeasure& measure = {}) const;
-    void SetWidgetDropPreview(const BarWidgetDropTarget* target, std::wstring_view sourceId = {});
+        std::wstring_view sourceId, BarWidgetDropCapabilities allowed, const WidgetDropMeasure& measure = {}) const;
+    void SetWidgetDropPreview(const BarWidgetDropTarget* target, std::wstring_view sourceId = {},
+        BarWidgetDropCapabilities guides = {});
     // Actual panel visibility, not the last click; monitor-local and UI-thread only.
     void SetTrayExpanded(HMONITOR monitor, bool expanded);
     std::optional<RECT> MergedDockArea(HMONITOR monitor) const;
@@ -174,8 +175,6 @@ public:
     void ApplyMergedDockIconGlass(HMONITOR monitor, ID2D1Device* drawDevice,
         std::vector<PanelBackdropIcon>& screenIcons);
     void SetDockChanged(std::function<void(bool geometry)> changed);
-    void SetDockStackIndicatorsChanged(std::function<void(HMONITOR)> changed);
-    std::span<const DockStackIndicatorLayout> MergedDockStackIndicators(HMONITOR monitor) const;
     void SetMergedDockContentBounds(HMONITOR monitor, RECT screenBounds);
     // Host-private selection boundary for pointer presses, including tray icons
     // and merged blank background. Does not activate the no-activate bar.

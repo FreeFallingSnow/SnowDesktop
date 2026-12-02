@@ -811,7 +811,8 @@ private:
     void RefreshBarWidgetContent(bool dock, bool status);
     std::optional<snowdesktop::BarWidgetDropTarget> FindBarWidgetDropTarget(
         const std::wstring& id, POINT desktopPoint,
-        const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr) const;
+        const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr,
+        snowdesktop::BarWidgetDropCapabilities* guides = nullptr, bool occluded = false) const;
     bool PreviewDesktopBarWidgetDrop(std::wstring id, POINT point,
         const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr);
     bool CommitBarWidgetDrop(const std::wstring& id, const snowdesktop::BarWidgetDropTarget& target,
@@ -829,11 +830,12 @@ private:
     void SetBarWidgetDesktopStackTarget(std::wstring id);
     bool RemoveBarWidgetPlacement(const std::wstring& id, std::optional<GridCell> desktopCell,
         std::optional<POINT> desktopPoint = {});
-    void SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDropTarget> target);
+    void SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDropTarget> target,
+        snowdesktop::BarWidgetDropCapabilities guides = {});
     void ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT screen, RECT bounds);
     LuaWidgetBarPopupAnchor GetBarWidgetPopupAnchor(HWND source, HMONITOR monitor, POINT screen, RECT bounds) const;
     bool RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, POINT screen,
-        std::wstring_view hit, RECT bounds);
+        std::wstring_view hit, RECT bounds, RECT visibleBounds = {});
     bool RouteDockBarWidgetPointer(HWND source, UINT message, WPARAM keys, POINT desktop);
     std::optional<snowdesktop::DockWidgetInsertionPreview> GetDockWidgetInsertionPreview(HMONITOR monitor) const;
     RECT BarWidgetDropMarker() const;
@@ -3237,7 +3239,9 @@ private:
         std::wstring_view expectedMemberId = {});
     bool IsLuaStackIndicatorVisible() const;
     bool IsLuaStackIndicatorOccluded(const RECT& bounds) const;
-    void UpdateLuaStackIndicator(POINT point, std::wstring_view changedStack = {});
+    bool IsPointOnLuaDockStackIndicator(POINT point, HMONITOR monitor = nullptr) const;
+    void UpdateLuaStackIndicator(POINT point, std::wstring_view changedStack = {},
+        std::optional<LuaWidgetBarPopupAnchor> dockAnchor = {});
     void HideLuaStackIndicator();
     void InvalidateLuaStackHoverVisibility(const std::wstring& stackId);
     bool HandleLuaStackIndicatorPointer(POINT point, bool pressed);
@@ -3248,6 +3252,8 @@ private:
         std::wstring pressedMember;
         RECT bounds{};
         RECT bridge{};
+        std::optional<LuaWidgetBarPopupAnchor> dockAnchor;
+        float scale = 1.f;
         size_t first = 0;
         size_t visibleCount = 0;
         int pitch = 16;
@@ -4528,6 +4534,7 @@ private:
     };
     mutable std::unordered_map<std::wstring, DockStackSize> dockStackSizes_;
     std::optional<snowdesktop::BarWidgetDropTarget> barWidgetDrop_;
+    snowdesktop::BarWidgetDropCapabilities barWidgetDropGuides_;
     std::optional<GridCell> barWidgetDesktopDropCell_;
     std::wstring barWidgetDesktopStackTarget_;
     bool barWidgetDesktopPreview_ = false;

@@ -1,6 +1,5 @@
 #pragma once
 
-#include "dock/dock_widget_regions.h"
 #include "widget/runtime/widget_bar_placement.h"
 
 #include <windows.h>
@@ -27,9 +26,17 @@ struct StatusBarWidgetItem
     WidgetBarPosition position = WidgetBarPosition::StatusLeading;
     int length = 0;
     std::function<void(ID2D1DeviceContext*, RECT)> render;
-    DockStackIndicator stackIndicator{};
     std::uint64_t contentRevision = 0;
     std::function<std::optional<StatusBarWidgetTooltip>(LONG, LONG)> tooltip;
+};
+
+struct BarWidgetDropCapabilities
+{
+    bool icons = false;
+    bool dock = false;
+    bool content = false;
+    bool operator==(const BarWidgetDropCapabilities&) const = default;
+    explicit operator bool() const noexcept { return icons || dock || content; }
 };
 
 struct BarWidgetDropTarget

@@ -936,7 +936,7 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     constexpr UINT positionBase = 42000, scaleBase = 42020;
     constexpr UINT flagBase = 42100, clockBase = 42200, timePositionBase = 42210, controlBase = 42220, inputPanelBase = 42230,
         controlDisplayBase = 42240, summonOnlyCommand = 42250, revealGestureBase = 42260, appNamePositionBase = 42270,
-        readoutBase = 42280, readoutFollow = 42283, itemMonitorBase = 42290, controlDisplayFollow = 42243;
+        readoutBase = 42280, readoutFollow = 42285, itemMonitorBase = 42290, controlDisplayFollow = 42243;
     using ItemMonitorVisibility = snowdesktop::StatusBarItemMonitorVisibility;
     const auto itemMonitorMember = [action]() -> int ItemMonitorVisibility::* {
         switch (action)
@@ -963,33 +963,19 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     }();
     constexpr std::size_t controlFlagsBegin = 15;
     using ReadoutMode = snowdesktop::StatusBarReadoutMode;
-    using MonitorOverride = snowdesktop::StatusBarMonitorOverride;
-    using MonitorLayout = snowdesktop::StatusBarMonitorLayout;
-    struct ReadoutChoice
-    {
-        Action context;
-        const char* title;
-        ReadoutMode Settings::* member;
-        std::optional<ReadoutMode> MonitorOverride::* overrideMember;
-        ReadoutMode MonitorLayout::* layoutMember;
-        UINT count;
-    };
-    constexpr ReadoutChoice readoutChoices[]{
-        {Action::MenuCpu, "statusBar.cpuReadoutMode", &Settings::cpuReadoutMode,
-            &MonitorOverride::cpuReadoutMode, &MonitorLayout::cpuReadoutMode, 3},
-        {Action::MenuMemory, "statusBar.memoryReadoutMode", &Settings::memoryReadoutMode,
-            &MonitorOverride::memoryReadoutMode, &MonitorLayout::memoryReadoutMode, 3},
-        {Action::MenuGpu, "statusBar.gpuReadoutMode", &Settings::gpuReadoutMode,
-            &MonitorOverride::gpuReadoutMode, &MonitorLayout::gpuReadoutMode, 3},
-        {Action::MenuTraffic, "statusBar.trafficReadoutMode", &Settings::trafficReadoutMode,
-            &MonitorOverride::trafficReadoutMode, &MonitorLayout::trafficReadoutMode, 3},
-        {Action::MenuProcessorPower, "statusBar.processorPowerReadoutMode", &Settings::processorPowerReadoutMode,
-            &MonitorOverride::processorPowerReadoutMode, &MonitorLayout::processorPowerReadoutMode, 3},
-        {Action::MenuDiskIo, "statusBar.diskIoReadoutMode", &Settings::diskIoReadoutMode,
-            &MonitorOverride::diskIoReadoutMode, &MonitorLayout::diskIoReadoutMode, 3},
-    };
-    const auto readoutChoice = std::find_if(std::begin(readoutChoices), std::end(readoutChoices),
-        [action](const auto& choice) { return choice.context == action; });
+    const auto* readoutChoice = [action]() -> const snowdesktop::StatusBarReadoutField* {
+        switch (action)
+        {
+        case Action::MenuCpu: return &snowdesktop::kStatusBarCpuReadout;
+        case Action::MenuMemory: return &snowdesktop::kStatusBarMemoryReadout;
+        case Action::MenuGpu: return &snowdesktop::kStatusBarGpuReadout;
+        case Action::MenuTraffic: return &snowdesktop::kStatusBarTrafficReadout;
+        case Action::MenuProcessorPower: return &snowdesktop::kStatusBarPowerReadout;
+        case Action::MenuDiskIo: return &snowdesktop::kStatusBarDiskIoReadout;
+        default: return nullptr;
+        }
+    }();
+    const auto readoutCount = readoutChoice ? static_cast<UINT>(readoutChoice->ChoiceCount()) : 0u;
     const Settings currentSettings = generalSettings_.statusBar;
     snowdesktop::BarMonitorVisibilityMenu statusVisibility(snowdesktop::kStatusBarMonitorVisibilityFirst,
         currentSettings.enabled, currentSettings.monitorScope, currentSettings.monitorVisibility);
@@ -1144,18 +1130,18 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
         if (action == Action::MenuControlCenter) addControlChoices(menu);
         for (std::size_t index = 0; index < controlFlagsBegin; ++index)
             if (flags[index].context == action) addFlag(menu, index);
-        if (readoutChoice != std::end(readoutChoices))
+        if (readoutChoice)
         {
             const bool inherited = !(presentationOverride.*(readoutChoice->overrideMember)).has_value();
             if (canShowMonitorLayout || !inherited)
-                if (const auto choices = submenu(menu, readoutChoice->title))
+                if (const auto choices = submenu(menu, readoutChoice->label))
                 {
                     if (canShowMonitorLayout)
-                        for (UINT index = 0; index < readoutChoice->count; ++index)
+                        for (UINT index = 0; index < readoutCount; ++index)
                         {
                             const bool selected = barLayout.*(readoutChoice->layoutMember) == static_cast<ReadoutMode>(index);
                             AppendMenuW(choices, MF_STRING | (selected ? MF_CHECKED : 0), readoutBase + index,
-                                _LW(snowdesktop::kStatusBarReadoutModeLabels[index]));
+                                _LW(readoutChoice->ChoiceLabel(static_cast<int>(index))));
                         }
                     if (independentPresentation)
                     {
@@ -1439,18 +1425,18 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
                         &Settings::controlCenterSingleIcon, singleIcon);
                 return;
             }
-            if (readoutChoice != std::end(readoutChoices))
+            if (readoutChoice)
             {
                 if (command == readoutFollow)
                 {
                     followFirst(readoutChoice->overrideMember);
                     return;
                 }
-                if (command >= readoutBase && command - readoutBase < readoutChoice->count)
+                if (command >= readoutBase && command - readoutBase < readoutCount)
                 {
                     const auto mode = static_cast<ReadoutMode>(command - readoutBase);
                     if (mode != currentLayout.*(readoutChoice->layoutMember))
-                        set(_LW(readoutChoice->title), readoutChoice->overrideMember, readoutChoice->member, mode);
+                        set(_LW(readoutChoice->label), readoutChoice->overrideMember, readoutChoice->member, mode);
                     return;
                 }
             }
@@ -1494,8 +1480,7 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
             bar.edgeRevealGesture = static_cast<int>(command - revealGestureBase);
         else if (command == clockBase || command == clockBase + 1) bar.clockSystemPanel = command == clockBase + 1;
         else if (command == inputPanelBase || command == inputPanelBase + 1) bar.inputMethodSystemPanel = command == inputPanelBase + 1;
-        else if (readoutChoice != std::end(readoutChoices) && command >= readoutBase &&
-            command - readoutBase < readoutChoice->count)
+        else if (readoutChoice && command >= readoutBase && command - readoutBase < readoutCount)
             bar.*(readoutChoice->member) = static_cast<ReadoutMode>(command - readoutBase);
         else if (command == timePositionBase || command == timePositionBase + 1)
             bar.timeNotificationRightAligned = command == timePositionBase + 1;
@@ -1671,8 +1656,8 @@ void DesktopApp::SyncStatusBar()
             },
             [this] { return barWidgetRevealHidden_; },
             [this](HWND window, UINT message, WPARAM keys, POINT point,
-                std::wstring_view hit, RECT bounds) {
-                return RouteBarWidgetPointer(window, message, keys, point, hit, bounds);
+                std::wstring_view hit, RECT bounds, RECT visibleBounds) {
+                return RouteBarWidgetPointer(window, message, keys, point, hit, bounds, visibleBounds);
             });
         statusBar_->SetPointerPressed([this] {
             HandleStatusBarPointerPressed();
@@ -1720,19 +1705,6 @@ void DesktopApp::SyncStatusBar()
                 UpdatePersistentDockHostVisibility();
                 InvalidateDockRects();
             }
-        });
-        statusBar_->SetDockStackIndicatorsChanged([this](HMONITOR monitor) {
-            // StatusBar is still committing its own scene. Refresh the
-            // companion Dock scene on the UI queue after that commit.
-            uiAnimationScheduler_.ScheduleOnce(0, [this, monitor](auto) {
-                if (exitRequested_) return;
-                for (const auto& host : persistentDockHosts_)
-                    if (host && host->monitor == monitor)
-                    {
-                        UpdateFloatingDockWindowBounds(*host, false, true, true);
-                        break;
-                    }
-            });
         });
         statusBar_->SetInteractionSessionProvider([this](HMONITOR monitor) {
             const HWND menu = snowdesktop::modern_menu::ActiveRootWindow();
