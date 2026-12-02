@@ -3083,6 +3083,6 @@
   "settings.desktop.behavior.itemsVisibility": "桌面项目可见性",
   "settings.desktop.behavior.showDesktop": "显示桌面",
   "settings.desktop.showDesktopOnWallpaperClick": "点击壁纸隐藏或恢复窗口",
-  "settings.animation.nativeWindowSlide": "接管窗口最小化和恢复动画",
+  "settings.animation.nativeWindowSlide": "显示桌面滑动动画",
   "settings.animation.nativeWindowSlide.description": "受支持的窗口沿屏幕外缘滑出或滑回。"
 }

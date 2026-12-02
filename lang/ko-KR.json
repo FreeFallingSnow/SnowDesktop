@@ -3083,6 +3083,6 @@
   "settings.desktop.behavior.itemsVisibility": "바탕 화면 항목 표시",
   "settings.desktop.behavior.showDesktop": "바탕 화면 표시",
   "settings.desktop.showDesktopOnWallpaperClick": "배경 화면을 클릭하여 창 숨기기 또는 복원",
-  "settings.animation.nativeWindowSlide": "창 최소화 및 복원 애니메이션 바꾸기",
+  "settings.animation.nativeWindowSlide": "바탕 화면 표시 슬라이드 애니메이션",
   "settings.animation.nativeWindowSlide.description": "지원되는 창은 화면 바깥쪽 가장자리로 밀려 나갔다가 돌아옵니다."
 }

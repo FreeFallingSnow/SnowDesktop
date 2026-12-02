@@ -3083,6 +3083,6 @@
   "settings.desktop.behavior.itemsVisibility": "Visibilidad de los elementos del escritorio",
   "settings.desktop.behavior.showDesktop": "Mostrar el escritorio",
   "settings.desktop.showDesktopOnWallpaperClick": "Hacer clic en el fondo de pantalla para ocultar o restaurar las ventanas",
-  "settings.animation.nativeWindowSlide": "Reemplazar las animaciones al minimizar y restaurar ventanas",
+  "settings.animation.nativeWindowSlide": "Animación de deslizamiento al mostrar el escritorio",
   "settings.animation.nativeWindowSlide.description": "Las ventanas compatibles se deslizan por un borde de la pantalla para salir y volver a entrar."
 }

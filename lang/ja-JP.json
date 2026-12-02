@@ -3083,6 +3083,6 @@
   "settings.desktop.behavior.itemsVisibility": "デスクトップ項目の表示",
   "settings.desktop.behavior.showDesktop": "デスクトップの表示",
   "settings.desktop.showDesktopOnWallpaperClick": "壁紙をクリックしてウィンドウを隠す・戻す",
-  "settings.animation.nativeWindowSlide": "ウィンドウの最小化と復元のアニメーションを置き換える",
+  "settings.animation.nativeWindowSlide": "デスクトップ表示時のスライドアニメーション",
   "settings.animation.nativeWindowSlide.description": "対応するウィンドウは、画面の外縁からスライドして消えたり戻ったりします。"
 }

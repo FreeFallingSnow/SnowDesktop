@@ -3083,6 +3083,6 @@
   "settings.desktop.behavior.itemsVisibility": "Sichtbarkeit von Desktopelementen",
   "settings.desktop.behavior.showDesktop": "Desktop anzeigen",
   "settings.desktop.showDesktopOnWallpaperClick": "Zum Ausblenden oder Wiederherstellen von Fenstern auf das Hintergrundbild klicken",
-  "settings.animation.nativeWindowSlide": "Animationen zum Minimieren und Wiederherstellen von Fenstern ersetzen",
+  "settings.animation.nativeWindowSlide": "Gleitanimation für „Desktop anzeigen“",
   "settings.animation.nativeWindowSlide.description": "Unterstützte Fenster gleiten über den äußeren Bildschirmrand hinaus und wieder herein."
 }

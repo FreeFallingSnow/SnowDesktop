@@ -3083,6 +3083,6 @@
   "settings.desktop.behavior.itemsVisibility": "Desktop item visibility",
   "settings.desktop.behavior.showDesktop": "Show desktop",
   "settings.desktop.showDesktopOnWallpaperClick": "Click the wallpaper to hide or restore windows",
-  "settings.animation.nativeWindowSlide": "Replace the window minimize and restore animations",
+  "settings.animation.nativeWindowSlide": "Show Desktop slide animation",
   "settings.animation.nativeWindowSlide.description": "Supported windows slide out through a screen edge and slide back in."
 }
