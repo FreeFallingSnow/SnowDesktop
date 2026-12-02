@@ -134,6 +134,8 @@ public:
         HWND keepBelowWindow = nullptr);
     bool StartExternalMinimize(HWND sourceWindow, RECT dockRect, DWORD deadline,
         HWND keepBelowWindow = nullptr);
+    static constexpr int DesktopEdgeSlideEffect = 5;
+    bool WithdrawPendingMinimize();
     struct AnimationPreferences { int effect, position; };
     void SetAnimationPreferencesProvider(std::function<AnimationPreferences(const RECT&)> provider)
     {
@@ -214,6 +216,7 @@ private:
         DockWindowTransitionDirection direction,
         RestoreCallback restoreCallback);
     bool ResolveVisibleWindowRect(HWND window, RECT& rect) const;
+    RECT ResolveTransitionAnchor() const noexcept;
     bool ResolveRestoreWindowRect(HWND window, RECT& rect) const;
     bool EnsureCompositionVisuals();
     bool CreateSharedWindowImage();

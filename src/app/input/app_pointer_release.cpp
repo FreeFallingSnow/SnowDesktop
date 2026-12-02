@@ -1728,6 +1728,8 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
     {
         if (!collapsedSelection && HandleDockClickRelease(upPoint))
             return;
+        const bool reveal = !rightButtonRelease && !collapsedSelection && !openedCollectionOnPress &&
+            !outsidePanelGeneration && !dragSession_.HasContext() && IsWindowEdgeRevealClick(upPoint, wp);
         const bool previewMarquee = folderPreview_ && marqueeActive_ && marqueeDockFolderPopup_;
         if (previewMarquee) UpdateMarqueeSelection(upPoint);
         bool inlinePreviewSelected = false;
@@ -1876,6 +1878,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             InflateRect(&luaDamage, 4, 4);
             InvalidateRect(hwnd_, &luaDamage, FALSE);
         }
+        if (reveal) HandleWindowEdgeRevealClick();
         return;
     }
 

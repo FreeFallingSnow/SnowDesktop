@@ -155,6 +155,7 @@ bool DesktopApp::HandleDockExternalMinimize(HWND window, DWORD deadline)
     floatingDockOutsidePress_.Cancel(window);
     dockSystemMinimizeStartedTick_.store(GetTickCount64());
     PrepareDockWindowMinimize(window, L"application-minimize", deadline);
+    if (OwnsWindowEdgeMinimize(window)) return false;
     if (expired(L"external-taskbar") ||
         !generalSettings_.dockEnabled || reloading_ || dragSession_.HasContext() ||
         graphicsDeviceRecovery_.Pending() || !dockExternalMinimize_ ||

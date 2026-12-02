@@ -705,7 +705,8 @@ bool DockWindowTransition::StartHelperAnimation(HWND source, RECT anchor, HWND b
     namespace wire = support::protocol;
     auto& runtime = support::WindowSupport();
     const auto preferences = AnimationPreferencesFor(anchor);
-    if (!snowdesktop::animation::RuntimeAnimationsEnabled() || preferences.effect == 0) return false;
+    if (!snowdesktop::animation::RuntimeAnimationsEnabled() || preferences.effect == 0 ||
+        preferences.effect == DesktopEdgeSlideEffect) return false;
     if (!helperRouting_ || runtime.Resolve(support::Capability::MinimizeAnimation, source).provider != support::Provider::Helper)
         return false;
     if (IsActive() && !remoteAnimation_) Cancel();
@@ -1050,12 +1051,13 @@ bool DockWindowTransition::Start(
     }
     windowRect_ = windowRect;
     dockRect_ = dockRect;
+    const RECT transitionAnchor = ResolveTransitionAnchor();
     fromRect_ = direction_ ==
             DockWindowTransitionDirection::Minimize
-        ? windowRect_ : dockRect_;
+        ? windowRect_ : transitionAnchor;
     toRect_ = direction_ ==
             DockWindowTransitionDirection::Minimize
-        ? dockRect_ : windowRect_;
+        ? transitionAnchor : windowRect_;
     if (effect_ == 2)
         fromRect_ = toRect_ = windowRect_;
     collapseFrom_ = direction_ == DockWindowTransitionDirection::Minimize ? 0.0 : 1.0;
@@ -1067,6 +1069,8 @@ bool DockWindowTransition::Start(
     animationToOpacity_ =
         ResolveDockWindowTransitionOpacity(
             direction_, 1.0);
+    if (effect_ == DesktopEdgeSlideEffect)
+        animationFromOpacity_ = animationToOpacity_ = 255;
     animationDurationMs_ = TransitionDuration(effect_);
 
     if (!EnsureWindow())
@@ -1430,10 +1434,11 @@ bool DockWindowTransition::Reverse(
     }
 
     const RECT currentFrame = lastFrameRect_;
+    const RECT transitionAnchor = ResolveTransitionAnchor();
     const RECT targetFrame =
         direction ==
             DockWindowTransitionDirection::Minimize
-        ? dockRect_ : windowRect_;
+        ? transitionAnchor : windowRect_;
     const auto maximumEdgeDistance =
         [](const RECT& first,
             const RECT& second) {
@@ -1463,7 +1468,7 @@ bool DockWindowTransition::Reverse(
     const double fullDistance = std::max(
         1.0,
         maximumEdgeDistance(
-            windowRect_, dockRect_));
+            windowRect_, transitionAnchor));
     double remainingRatio = std::clamp(
         maximumEdgeDistance(
             currentFrame, targetFrame) /
@@ -1491,6 +1496,8 @@ bool DockWindowTransition::Reverse(
     animationToOpacity_ =
         ResolveDockWindowTransitionOpacity(
             direction_, 1.0);
+    if (effect_ == DesktopEdgeSlideEffect)
+        animationToOpacity_ = 255;
     animationDurationMs_ = std::clamp(
         TransitionDuration(effect_) * remainingRatio,
         static_cast<double>(
@@ -1936,9 +1943,33 @@ bool DockWindowTransition::StartGenieTimeline()
     return SUCCEEDED(hr) && CommitCompositionTimeline(animations);
 }
 
+RECT DockWindowTransition::ResolveTransitionAnchor() const noexcept
+{
+    if (effect_ != DesktopEdgeSlideEffect) return dockRect_;
+    RECT target = windowRect_;
+    using Edge = snowdesktop::dock_genie::Edge;
+    switch (genieEdge_)
+    {
+    case Edge::Bottom: OffsetRect(&target, 0, dockRect_.bottom - target.top); break;
+    case Edge::Top: OffsetRect(&target, 0, dockRect_.top - target.bottom); break;
+    case Edge::Left: OffsetRect(&target, dockRect_.left - target.right, 0); break;
+    case Edge::Right: OffsetRect(&target, dockRect_.right - target.left, 0); break;
+    }
+    return target;
+}
+
 RECT DockWindowTransition::ResolveImageHostRect() const
 {
     RECT host{};
+    if (effect_ == DesktopEdgeSlideEffect)
+    {
+        const auto monitor = MonitorFromRect(&dockRect_, MONITOR_DEFAULTTONULL);
+        MONITORINFO info{sizeof(info)};
+        if (!monitor || !GetMonitorInfoW(monitor, &info)) return {};
+        UnionRect(&host, &fromRect_, &toRect_);
+        IntersectRect(&host, &host, &info.rcWork);
+        return host;
+    }
     if (effect_ == 4)
     {
         const auto bounds =
@@ -3012,6 +3043,14 @@ void DockWindowTransition::Cancel()
     // frame is pending; explicit reversal uses Finish to withdraw that intent.
     if ((awaitingMinimizePresentation_ && minimizeRequest_) || pendingExternalRestore_ || restoreCloak_) CompleteImmediately();
     else Finish();
+}
+
+bool DockWindowTransition::WithdrawPendingMinimize()
+{
+    if (effect_ != DesktopEdgeSlideEffect || !awaitingMinimizePresentation_)
+        return false;
+    Finish();
+    return true;
 }
 
 void DockWindowTransition::CompleteImmediately()

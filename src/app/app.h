@@ -193,6 +193,8 @@ namespace snowdesktop::demo_collection_rules { struct Category; }
 #include "app/tray/tray_icon_controller.h"
 #include "app/widgets/widget_notification_presenter.h"
 #include "ui/render/ui_animation_scheduler.h"
+
+namespace snowdesktop { class WindowEdgeReveal; }
 #include "platform/auto_start_rules.h"
 #include "layout/page_layout_settings.h"
 
@@ -537,6 +539,15 @@ private:
     bool InitGraphics();
     HRESULT InitGraphicsDevices();
     void InitializeDockWindowTransition();
+    void ApplyWindowEdgeRevealSettings();
+    void ResetWindowEdgeReveal();
+    void ToggleWindowEdgeReveal();
+    void HandleWindowEdgeRevealClick();
+    void CancelWindowEdgeRevealClick();
+    bool MatchesWindowEdgeRevealHotkey(UINT modifiers, UINT virtualKey) const;
+    bool IsWindowEdgeRevealClick(POINT releasedAt, WPARAM buttons) const;
+    void ObserveWindowEdgeRevealEvent(HWND window, DWORD event);
+    bool OwnsWindowEdgeMinimize(HWND window) const;
     bool RequestGraphicsDeviceRecovery(const wchar_t* stage, HRESULT hr);
     void ProcessGraphicsDeviceRecovery();
     void ReleaseGraphicsDeviceResources();
@@ -4068,6 +4079,8 @@ private:
     std::unique_ptr<DockWindowPreview> dockWindowPreview_;
     std::unique_ptr<DockWindowTransition>
         dockWindowTransition_;
+    std::unique_ptr<snowdesktop::WindowEdgeReveal> windowEdgeReveal_;
+    snowdesktop::UiScheduleToken windowEdgeRevealClickToken_ = 0;
     std::unique_ptr<DockExternalMinimize> dockExternalMinimize_;
     bool dockWindowTransitionLayerUpdateActive_ = false;
     struct DockLaunchBounceState

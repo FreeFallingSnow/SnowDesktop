@@ -769,6 +769,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_LBUTTONDBLCLK:
     {
+        CancelWindowEdgeRevealClick();
         CancelRenameClick();
         POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         if (!IsPointOccludedByOpenPopup(pt) && !GetDockContainerAtPoint(pt))
@@ -1560,6 +1561,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             reinterpret_cast<HWND>(wp), static_cast<DWORD>(lp));
         return 0;
     case kDockWindowListChangedMessage:
+        ObserveWindowEdgeRevealEvent(reinterpret_cast<HWND>(lp), static_cast<DWORD>(wp));
         if (generalSettings_.dockEnabled && !reloading_)
             HandleDockWindowListChanged(reinterpret_cast<HWND>(lp), static_cast<DWORD>(wp));
         return 0;

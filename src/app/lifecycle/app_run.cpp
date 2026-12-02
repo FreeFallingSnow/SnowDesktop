@@ -963,6 +963,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
     snowdesktop::SoftwareDesktopHotkey().Apply(controlHwnd_, generalSettings_);
     ApplyFloatingDockHotkey();
     ApplyDesktopPassthroughHotkey();
+    ApplyWindowEdgeRevealSettings();
 
     filePreview_.Start();
 

@@ -549,6 +549,7 @@ bool DesktopApp::RequestGraphicsDeviceRecovery(const wchar_t* stage, HRESULT hr)
 
 void DesktopApp::ReleaseGraphicsDeviceResources()
 {
+    ResetWindowEdgeReveal();
     snowdesktop::window_support::WindowSupport().SetNativeCapability(
         snowdesktop::window_support::Capability::MinimizeAnimation, false);
     // Run only at the outer message-pump boundary, after every BeginDraw has

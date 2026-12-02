@@ -596,6 +596,7 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
             {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}, static_cast<DWORD>(wp));
         return 0;
     case kDockWindowListChangedMessage:
+        ObserveWindowEdgeRevealEvent(reinterpret_cast<HWND>(lp), static_cast<DWORD>(wp));
         if (generalSettings_.dockEnabled && !reloading_)
             HandleDockWindowListChanged(reinterpret_cast<HWND>(lp), static_cast<DWORD>(wp));
         return 0;
@@ -646,6 +647,7 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         ShowSettingsWindow();
         return 0;
     case WM_DISPLAYCHANGE:
+        ResetWindowEdgeReveal();
         ScheduleDisplayTopologyRefresh();
         return 0;
     case WM_SETTINGCHANGE:
@@ -738,6 +740,12 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
                 !dragDropController_.IsTransportActive() && GetCapture() == nullptr &&
                 !IsDesktopPassthroughPointerDown())
                 SetSoftwareDesktopEnabled(!generalSettings_.softwareDesktopEnabled, true);
+            return 0;
+        }
+        if (static_cast<int>(wp) == kWindowEdgeRevealHotkeyId)
+        {
+            if (MatchesWindowEdgeRevealHotkey(LOWORD(lp), HIWORD(lp)))
+                ToggleWindowEdgeReveal();
             return 0;
         }
         if (static_cast<int>(wp) ==

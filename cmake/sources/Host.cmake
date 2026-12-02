@@ -206,6 +206,7 @@ set(SNOWDESKTOP_SOURCES
     src/shell/shell_context_menu_site.cpp
     src/shell/shell_new_menu.h
     src/desktop/windows_desktop_layout.cpp
+    src/desktop/window_edge_reveal.cpp
     src/shell/shell_launch_worker.cpp
     src/shell/file_preview.cpp
     src/shell/shell_launch_process.cpp
@@ -316,6 +317,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/lifecycle/app_run.cpp
     src/app/features/app_usage_guide.cpp
     src/app/features/app_desktop_idle_hide.cpp
+    src/app/features/app_window_edge_reveal.cpp
     src/platform/usage_guide.cpp
     src/platform/usage_guide.h
     src/app/shell/app_shell_context_menu.cpp

@@ -329,6 +329,7 @@ void SettingsController::UpdateGeneral(
 {
     if (state_->externalReplacementPending_) return;
     NormalizeGeneralAnimationSettings(settings);
+    settings.NormalizeWindowEdgeRevealHotkey();
     settings.desktopIdleHideDelaySeconds = desktop_idle_hide::NormalizeDelay(settings.desktopIdleHideDelaySeconds);
     NormalizeStatusBarSettings(settings.statusBar);
     calendar::Normalize(settings.calendarDisplay);

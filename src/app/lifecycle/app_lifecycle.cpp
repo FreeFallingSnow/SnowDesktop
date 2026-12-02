@@ -3,6 +3,7 @@
 #include "platform/force_restart_hotkey.h"
 #include "platform/window_support/window_support_runtime.h"
 #include "app/app.h"
+#include "desktop/window_edge_reveal.h"
 #include "explorer_recovery_overlay.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_preview.h"
@@ -56,6 +57,8 @@ DesktopApp::DesktopApp()
 
 DesktopApp::~DesktopApp()
 {
+    CancelWindowEdgeRevealClick();
+    windowEdgeReveal_.reset();
     clipboardOcrLifetime_.reset();
     snowdesktop::touch_simulation::Stop();
     snowdesktop::StopWinKeyStartTap();
@@ -289,6 +292,7 @@ void DesktopApp::ResetDesktopWindowResources()
             currentExplorerProcessId != desktopHostExplorerProcessId_);
     const bool preserveDockHosts = replacingExplorer &&
         !exitRequested_ && !graphicsDeviceRecovery_.Pending();
+    ResetWindowEdgeReveal();
     if (widgetAccessibilityProvider_ && hwnd_)
         widgetAccessibilityProvider_->DetachWindow(hwnd_);
     EndDesktopPassthrough(false);

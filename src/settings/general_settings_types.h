@@ -40,6 +40,15 @@ struct GeneralSettings
     std::uint32_t diagnosticLogModules = 0;
     bool demoModeEnabled = false;
     bool doubleClickHideDesktop = false;
+    bool windowEdgeRevealEnabled = false;
+    UINT windowEdgeRevealHotkeyModifiers = MOD_CONTROL | MOD_ALT;
+    UINT windowEdgeRevealHotkeyVirtualKey = 0;
+    void NormalizeWindowEdgeRevealHotkey() noexcept
+    {
+        windowEdgeRevealHotkeyModifiers &= MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_WIN;
+        if (!windowEdgeRevealHotkeyModifiers || windowEdgeRevealHotkeyVirtualKey > 0xff)
+            windowEdgeRevealHotkeyVirtualKey = 0;
+    }
     bool desktopIdleHideEnabled = false;
     int desktopIdleHideDelaySeconds = snowdesktop::desktop_idle_hide::kDefaultDelaySeconds;
     bool desktopIdleHidePauseWithWindows = false;

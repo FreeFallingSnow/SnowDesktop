@@ -175,6 +175,9 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"touchSimulationEnabled", "Enables system-wide mouse-to-touch simulation while the binding is held. Physical mouse movement and buttons are intercepted during conversion. Aim with the separate pointer, click or drag with the left button for touch, and scroll to pinch. The enabled setting is restored at startup."},
     {"touchSimulationModifiers", "Sets the Windows MOD_* mask of modifiers to hold with the main key or mouse button. A standalone modifier is recorded as the virtual key itself, so its own mask bit must be omitted. Change together with touchSimulationKey when replacing a binding."},
     {"touchSimulationKey", "Sets the Windows virtual-key code of the held trigger. Keyboard keys and the right, middle and two extended mouse buttons are supported. The default is Right Shift (161). Set the key and modifiers to zero and disable simulation to clear the binding."},
+    {"windowEdgeRevealEnabled", "Lets a click on empty SnowDesktop space or the configured shortcut temporarily minimize visible app windows to reveal the desktop. Clicking an edge marker, opening an app window, or restoring a window returns the group. Windows already minimized when the group was formed retain their own state."},
+    {"windowEdgeRevealHotkeyModifiers", "Sets the Windows modifier mask for the optional show-desktop shortcut. The feature must be enabled and the shortcut must include at least one modifier."},
+    {"windowEdgeRevealHotkeyVirtualKey", "Sets the Windows virtual key for the optional show-desktop shortcut. Zero clears the shortcut. The same chord shows the desktop and restores the group."},
 });
 
 template<>

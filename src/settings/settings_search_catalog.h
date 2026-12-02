@@ -217,6 +217,8 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "settings.general.doubleClickHide",
         "settings.general.doubleClickHide.description"},
     {SettingsPage::Desktop, "desktop.idleHide", "settings.desktop.idleHide", "settings.desktop.idleHide.description"},
+    {SettingsPage::Desktop, "desktop.windowEdgeReveal", "settings.desktop.windowEdgeReveal", "settings.desktop.windowEdgeReveal.description"},
+    {SettingsPage::Desktop, "desktop.windowEdgeReveal.hotkey", "app.settings.hotkey", "settings.desktop.windowEdgeReveal"},
     {SettingsPage::Desktop, "desktop.idleHide.delay", "settings.desktop.idleHide.delay", "settings.desktop.idleHide"},
     {SettingsPage::Desktop, "desktop.idleHide.pauseWithWindows", "settings.desktop.idleHide.pauseWithWindows", "settings.desktop.idleHide"},
     {SettingsPage::General, "general.quickNavigation",

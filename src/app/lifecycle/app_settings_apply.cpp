@@ -1215,6 +1215,7 @@ public:
             snowdesktop::EmergencyRestartHotkey().Apply(app_.generalSettings_.forceRestartHotkeyEnabled,
                 app_.generalSettings_.forceRestartHotkeyModifiers, app_.generalSettings_.forceRestartHotkeyVirtualKey);
             snowdesktop::SoftwareDesktopHotkey().Apply(app_.controlHwnd_, app_.generalSettings_);
+            app_.ApplyWindowEdgeRevealSettings();
             app_.SyncStatusBarWhenDesktopReady();
             snowdesktop::shell_extensions::SharedMenuService().Configure(app_.generalSettings_.shellExtensions);
             app_.ApplyDesktopPassthroughHotkey();
@@ -1387,6 +1388,7 @@ public:
             snowdesktop::EmergencyRestartHotkey().Apply(app_.generalSettings_.forceRestartHotkeyEnabled,
                 app_.generalSettings_.forceRestartHotkeyModifiers, app_.generalSettings_.forceRestartHotkeyVirtualKey);
             snowdesktop::SoftwareDesktopHotkey().Apply(app_.controlHwnd_, app_.generalSettings_);
+            app_.ApplyWindowEdgeRevealSettings();
             app_.ApplyDesktopPassthroughHotkey();
             app_.ApplyFloatingDockHotkey();
             if (dockEnabledChanged)
@@ -1518,6 +1520,7 @@ public:
             snowdesktop::EmergencyRestartHotkey().Apply(app_.generalSettings_.forceRestartHotkeyEnabled,
                 app_.generalSettings_.forceRestartHotkeyModifiers, app_.generalSettings_.forceRestartHotkeyVirtualKey);
             snowdesktop::SoftwareDesktopHotkey().Apply(app_.controlHwnd_, app_.generalSettings_);
+            app_.ApplyWindowEdgeRevealSettings();
             app_.ApplyNavigationHotkey();
             app_.EnsureQuickNavTextFormats();
             app_.EnsureQuickNavigationSearchEdit();
@@ -1808,6 +1811,8 @@ private:
             return "app.settings.page_navigation_next";
         case HotkeyTarget::GridPreview:
             return "settings.pages.gridPreview";
+        case HotkeyTarget::WindowEdgeReveal:
+            return "settings.desktop.windowEdgeReveal";
         case HotkeyTarget::None:
         default:
             return "app.settings.hotkey";
@@ -1824,6 +1829,7 @@ private:
 
         const UINT normalizedModifiers = modifiers &
             (MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_WIN);
+        if (target == HotkeyTarget::WindowEdgeReveal && !normalizedModifiers) return {};
         const auto matches = [normalizedModifiers, virtualKey](
             UINT configuredModifiers,
             UINT configuredVirtualKey) {
@@ -1882,6 +1888,11 @@ private:
                 app_.generalSettings_.gridPreviewHotkeyModifiers,
                 app_.generalSettings_.gridPreviewHotkeyVirtualKey))
             return { false, HotkeyTarget::GridPreview };
+        if (conflictsWith(HotkeyTarget::WindowEdgeReveal,
+                app_.generalSettings_.windowEdgeRevealEnabled,
+                app_.generalSettings_.windowEdgeRevealHotkeyModifiers,
+                app_.generalSettings_.windowEdgeRevealHotkeyVirtualKey))
+            return { false, HotkeyTarget::WindowEdgeReveal };
 
         if ((target == HotkeyTarget::PagePrevious ||
                 target == HotkeyTarget::PageNext ||
@@ -1954,6 +1965,10 @@ private:
         case HotkeyTarget::GridPreview:
             return { normalizedModifiers != MOD_ALT || virtualKey != VK_F4,
                 HotkeyTarget::None };
+        case HotkeyTarget::WindowEdgeReveal:
+            if (app_.MatchesWindowEdgeRevealHotkey(normalizedModifiers, virtualKey))
+                return { true, HotkeyTarget::None };
+            break;
         case HotkeyTarget::None:
             return {};
         }
