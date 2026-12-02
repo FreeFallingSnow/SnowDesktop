@@ -42,6 +42,11 @@
 
 namespace
 {
+int WidgetRegionEndPadding(int itemGap)
+{
+    return itemGap + std::max(1, (itemGap + 1) / 2);
+}
+
 float ThumbnailSlotUnits(float iconFraction)
 {
     return 1.0f + iconFraction *
@@ -1525,8 +1530,9 @@ RECT DockContainer::BoundsForRunningUnits(float runningUnits, bool withInsertion
         {
             const int axisLength = vertical ? areaHeight : areaWidth;
             const int gap = WidgetGap();
-            const int padding = WidgetPadding();
-            const auto desired = snowdesktop::DockWidgetRegionLengths(widgets, padding, padding, axisLength);
+            const int itemGap = WidgetPadding();
+            const int endPadding = WidgetRegionEndPadding(itemGap);
+            const auto desired = snowdesktop::DockWidgetRegionLengths(widgets, endPadding, itemGap, axisLength);
             const int minimumMiddle = std::min(desiredLength, std::min(axisLength, slotLength + spacing));
             if (singleIsland)
             {
@@ -1542,9 +1548,9 @@ RECT DockContainer::BoundsForRunningUnits(float runningUnits, bool withInsertion
                 for (std::size_t side = 0; side < ends.size(); ++side)
                 {
                     if (!desired[side] || maximumEnd <= gap) continue;
-                    int minimumEnd = slotLength;
+                    int minimumEnd = slotLength + 2 * (endPadding - itemGap);
                     if (preview != widgets.end() && preview->trailing == (side == 1))
-                        minimumEnd = std::max(minimumEnd, std::min(preview->length, axisLength) + 2 * padding);
+                        minimumEnd = std::max(minimumEnd, std::min(preview->length, axisLength) + 2 * endPadding);
                     const int regionLength = spread ? desired[side] : std::min(desired[side], minimumEnd);
                     ends[side] = std::min(maximumEnd, regionLength + gap);
                 }
@@ -2644,8 +2650,9 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
     if (widgets.empty()) return regions;
 
     const int padding = WidgetPadding();
+    const int endPadding = WidgetRegionEndPadding(padding);
     const int gap = WidgetGap();
-    const auto extent = DockWidgetRegionLengths(widgets, padding, padding,
+    const auto extent = DockWidgetRegionLengths(widgets, endPadding, padding,
         std::numeric_limits<int>::max() / 4);
     const int areaStart = DockWidgetAxisStart(area_, vertical);
     const int areaEnd = DockWidgetAxisEnd(area_, vertical);
@@ -2673,11 +2680,13 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
         auto& region = regions[side];
         region.bounds = DockWidgetAxisRect(main, vertical, start[side], start[side] + length[side]);
         region.viewport = region.bounds;
-        const int axisPadding = std::min(padding, (length[side] - 1) / 2);
+        const int axisPadding = std::min(endPadding, (length[side] - 1) / 2);
         const int crossPadding = std::min(padding, (thickness - 1) / 2);
         InflateRect(&region.viewport, vertical ? -crossPadding : -axisPadding,
             vertical ? -axisPadding : -crossPadding);
-        region.maxOffset = std::max(0, extent[side] - length[side]);
+        const int visibleLength = length[side] - 2 * axisPadding;
+        const int contentLength = extent[side] - 2 * endPadding;
+        region.maxOffset = std::max(0, contentLength - visibleLength);
         region.offset = std::clamp(widgetScrollOffsets_[side], 0, region.maxOffset);
         int beforePreview = 0;
         for (const auto& widget : widgets)
@@ -2685,7 +2694,6 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
             if (widget.length <= 0 || widget.trailing != (side == 1)) continue;
             if (widget.insertionPreview)
             {
-                const int visibleLength = length[side] - 2 * axisPadding;
                 const int shown = std::min(widget.length, visibleLength);
                 const int revealed = std::clamp(region.offset, beforePreview + shown - visibleLength, beforePreview);
                 // This reveal is presentation-only. Wheel offsets are owned by the real regions.
@@ -2763,7 +2771,7 @@ std::optional<snowdesktop::DockWidgetPlacementHit> DockContainer::WidgetDropTarg
         // The resting items and main Dock keep their normal hit precedence above.
         const int first = DockWidgetAxisStart(visible, vertical);
         const int last = DockWidgetAxisEnd(visible, vertical);
-        const int bridge = WidgetGap() + WidgetPadding();
+        const int bridge = WidgetGap() + WidgetRegionEndPadding(WidgetPadding());
         int hitFirst = first;
         int hitLast = last;
         const auto extend = [&](RECT resting) {
