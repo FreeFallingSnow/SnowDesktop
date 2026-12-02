@@ -4,6 +4,8 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <charconv>
+#include <memory>
+#include <semaphore>
 #include <thread>
 #include <winrt/Windows.Foundation.h>
 
@@ -29,10 +31,18 @@ inline Snapshot Missing(std::string error = "notPresent") { Snapshot result; res
 template<class T> auto Await(T operation, const Cancellation& cancel)
 {
     using winrt::Windows::Foundation::AsyncStatus;
-    while (operation.Status() == AsyncStatus::Started)
+    if (operation.Status() == AsyncStatus::Started)
     {
         if (cancel.Stop()) { operation.Cancel(); throw winrt::hresult_canceled(); }
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        // A callback may arrive after cancellation has released the waiting worker.
+        auto completed = std::make_shared<std::binary_semaphore>(0);
+        operation.Completed([completed](const auto&, AsyncStatus) noexcept { completed->release(); });
+        using Clock = std::chrono::steady_clock;
+        while (!completed->try_acquire_until((std::min)(cancel.deadline,
+            Clock::now() + std::chrono::milliseconds(20))))
+        {
+            if (cancel.Stop()) { operation.Cancel(); throw winrt::hresult_canceled(); }
+        }
     }
     return operation.GetResults();
 }

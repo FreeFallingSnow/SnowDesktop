@@ -87,20 +87,21 @@ template<class Entry> auto ResolveMediaSessionToken(const std::vector<Entry>& in
     using Session = decltype(Entry::session);
     return found == inventory.end() ? Session{nullptr} : found->session;
 }
-inline auto SnapshotMediaSessionInventory(const NativeMediaSessionManager& manager)
+inline auto SnapshotMediaSessionInventory(const NativeMediaSessionManager& manager,
+    const NativeMediaSession& current)
 {
     // The Windows session class is Agile. Retaining it also prevents COM
     // identity-address reuse until the session has been removed from inventory.
     static MediaSessionRegistry<NativeMediaSession> registry{SameMediaSession};
     std::vector<NativeMediaSession> sessions;
-    if (const auto current = manager.GetCurrentSession()) sessions.push_back(current);
+    if (current) sessions.push_back(current);
     for (const auto& session : manager.GetSessions()) sessions.push_back(session);
     return registry.Reconcile(sessions);
 }
 inline NativeMediaSession ResolveMediaSessionIdentity(const NativeMediaSessionManager& manager, std::string_view id)
 {
     if (id.empty()) return manager.GetCurrentSession();
-    const auto inventory = SnapshotMediaSessionInventory(manager);
+    const auto inventory = SnapshotMediaSessionInventory(manager, manager.GetCurrentSession());
     return ResolveMediaSessionToken(inventory, id);
 }
 }

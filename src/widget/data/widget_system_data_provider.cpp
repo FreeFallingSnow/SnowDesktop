@@ -1261,13 +1261,7 @@ void WidgetSystemDataProvider::WorkerMain(std::stop_token stopToken)
             }
         }
 
-        const bool mediaDue = std::any_of(
-            dueTopics.begin(), dueTopics.end(), [](const auto& topic) {
-                return topic == MediaSessionsTopic ||
-                    topic == MediaCurrentTopic ||
-                    topic == MediaTimelineTopic ||
-                    topic == MediaArtworkTopic;
-            });
+        MediaTopicsDue media{};
         for (const std::string& topic : dueTopics)
         {
             if (stopToken.stop_requested()) break;
@@ -1299,24 +1293,26 @@ void WidgetSystemDataProvider::WorkerMain(std::stop_token stopToken)
                 PublishDisplayTopology(SampleDisplayTopology());
             else if (topic == DisplayCurrentTopic)
                 PublishDisplayCurrent(SampleDisplayTopology());
+            else if (topic == MediaSessionsTopic)
+                media.sessions = true;
+            else if (topic == MediaCurrentTopic)
+                media.current = true;
+            else if (topic == MediaTimelineTopic)
+                media.timeline = true;
+            else if (topic == MediaArtworkTopic)
+                media.artwork = true;
         }
-        if (mediaDue && !stopToken.stop_requested())
+        if ((media.sessions || media.current || media.timeline || media.artwork) && !stopToken.stop_requested())
         {
-            const bool artworkDue = std::find(
-                dueTopics.begin(), dueTopics.end(),
-                MediaArtworkTopic) != dueTopics.end();
-            const auto snapshot = SampleMediaSessions(artworkDue, stopToken);
+            const auto snapshot = SampleMediaSessions(media, stopToken);
             if (stopToken.stop_requested()) break;
-            if (std::find(dueTopics.begin(), dueTopics.end(),
-                    MediaSessionsTopic) != dueTopics.end())
+            if (media.sessions)
                 PublishMediaSessions(snapshot);
-            if (std::find(dueTopics.begin(), dueTopics.end(),
-                    MediaCurrentTopic) != dueTopics.end())
+            if (media.current)
                 PublishMediaCurrent(snapshot);
-            if (std::find(dueTopics.begin(), dueTopics.end(),
-                    MediaTimelineTopic) != dueTopics.end())
+            if (media.timeline)
                 PublishMediaTimeline(snapshot);
-            if (artworkDue)
+            if (media.artwork)
                 PublishMediaArtwork(snapshot);
         }
     }
@@ -2146,7 +2142,7 @@ WidgetSystemDataProvider::SampleDisplayTopology()
 }
 
 WidgetMediaSessionsDataSnapshot
-WidgetSystemDataProvider::SampleMediaSessions(bool includeArtwork, std::stop_token stopToken)
+WidgetSystemDataProvider::SampleMediaSessions(const MediaTopicsDue& topics, std::stop_token stopToken)
 {
     performance::Scope performanceScope("shared.system", "SampleMediaSessions");
     using namespace winrt::Windows::Media::Control;
@@ -2169,7 +2165,9 @@ WidgetSystemDataProvider::SampleMediaSessions(bool includeArtwork, std::stop_tok
         }
 
         const auto currentSession = manager.GetCurrentSession();
-        const auto sessions = SnapshotMediaSessionInventory(manager);
+        // Reconcile every session for stable control IDs. Only the session-list
+        // topic consumes playback properties from background players.
+        const auto sessions = SnapshotMediaSessionInventory(manager, currentSession);
         const auto appendSession = [&](const auto& entry, bool current) {
             const auto& session = entry.session;
             if (cancel.Stop()) throw winrt::hresult_canceled();
@@ -2256,45 +2254,47 @@ WidgetSystemDataProvider::SampleMediaSessions(bool includeArtwork, std::stop_tok
                         .time_since_epoch()).count();
             value.timeline.timestampMs = snapshot.timestampMs;
 
-            try
+            if (topics.sessions || topics.current || topics.artwork)
             {
-                if (cancel.Stop()) throw winrt::hresult_canceled();
-                const auto properties = system_control::windows::Await(
-                    session.TryGetMediaPropertiesAsync(), cancel);
-                value.title = BoundedMediaString(properties.Title());
-                value.artist = BoundedMediaString(properties.Artist());
-                value.album = BoundedMediaString(properties.AlbumTitle());
-                if (current && includeArtwork)
+                try
                 {
                     if (cancel.Stop()) throw winrt::hresult_canceled();
-                    const std::uint64_t mediaIdentity = MediaArtworkIdentity(
-                        value.id, value.title, value.artist, value.album);
-                    const auto previous = MediaArtwork();
-                    if (previous && previous->available &&
-                        previous->mediaIdentity == mediaIdentity)
+                    const auto properties = system_control::windows::Await(
+                        session.TryGetMediaPropertiesAsync(), cancel);
+                    value.title = BoundedMediaString(properties.Title());
+                    value.artist = BoundedMediaString(properties.Artist());
+                    value.album = BoundedMediaString(properties.AlbumTitle());
+                    if (current && topics.artwork)
                     {
-                        snapshot.artwork = *previous;
-                        snapshot.artwork.timestampMs = snapshot.timestampMs;
-                    }
-                    else
-                    {
-                        snapshot.artwork = DecodeMediaArtwork(
-                            properties.Thumbnail(), value.id,
-                            snapshot.timestampMs, cancel);
-                        snapshot.artwork.mediaIdentity = mediaIdentity;
+                        if (cancel.Stop()) throw winrt::hresult_canceled();
+                        const std::uint64_t mediaIdentity = MediaArtworkIdentity(
+                            value.id, value.title, value.artist, value.album);
+                        const auto previous = MediaArtwork();
+                        if (previous && previous->available &&
+                            previous->mediaIdentity == mediaIdentity)
+                        {
+                            snapshot.artwork = *previous;
+                            snapshot.artwork.timestampMs = snapshot.timestampMs;
+                        }
+                        else
+                        {
+                            snapshot.artwork = DecodeMediaArtwork(
+                                properties.Thumbnail(), value.id,
+                                snapshot.timestampMs, cancel);
+                            snapshot.artwork.mediaIdentity = mediaIdentity;
+                        }
                     }
                 }
-            }
-            catch (...)
-            {
-                if (cancel.Stop()) throw;
-                // One source may withhold metadata without invalidating the
-                // session list, playback state, controls, or timeline.
-                if (current && includeArtwork)
+                catch (...)
                 {
-                    snapshot.artwork.sessionId = value.id;
-                    snapshot.artwork.timestampMs = snapshot.timestampMs;
-                    snapshot.artwork.error = "artworkQueryFailed";
+                    if (cancel.Stop()) throw;
+                    // A source may withhold metadata while its controls and timeline remain usable.
+                    if (current && topics.artwork)
+                    {
+                        snapshot.artwork.sessionId = value.id;
+                        snapshot.artwork.timestampMs = snapshot.timestampMs;
+                        snapshot.artwork.error = "artworkQueryFailed";
+                    }
                 }
             }
             if (current) snapshot.currentSessionId = value.id;
@@ -2305,18 +2305,19 @@ WidgetSystemDataProvider::SampleMediaSessions(bool includeArtwork, std::stop_tok
         {
             if (snapshot.sessions.size() >=
                 MaximumExposedMediaSessions) break;
-            appendSession(entry, SameMediaSession(entry.session, currentSession));
+            const bool current = SameMediaSession(entry.session, currentSession);
+            if (topics.sessions || current) appendSession(entry, current);
         }
         if (cancel.Stop()) throw winrt::hresult_canceled();
         snapshot.available = true;
-        if (includeArtwork && snapshot.artwork.error.empty() &&
+        if (topics.artwork && snapshot.artwork.error.empty() &&
             !snapshot.artwork.available)
             snapshot.artwork.error = "notPresent";
     }
     catch (...)
     {
         snapshot.error = "mediaSessionQueryFailed";
-        if (includeArtwork)
+        if (topics.artwork)
             snapshot.artwork.error = "mediaSessionQueryFailed";
     }
     return snapshot;

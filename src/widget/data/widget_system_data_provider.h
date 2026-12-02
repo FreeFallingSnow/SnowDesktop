@@ -479,8 +479,15 @@ private:
     WidgetStorageVolumesDataSnapshot SampleStorageVolumes();
     WidgetStorageIoDataSnapshot SampleStorageIo();
     WidgetDisplayTopologyDataSnapshot SampleDisplayTopology();
+    struct MediaTopicsDue
+    {
+        bool sessions;
+        bool current;
+        bool timeline;
+        bool artwork;
+    };
     WidgetMediaSessionsDataSnapshot SampleMediaSessions(
-        bool includeArtwork, std::stop_token stopToken);
+        const MediaTopicsDue& topics, std::stop_token stopToken);
     void PublishCpu(WidgetCpuDataSnapshot snapshot);
     void PublishCpuTelemetry(WidgetCpuTelemetryDataSnapshot snapshot);
     void PublishMemory(WidgetMemoryDataSnapshot snapshot);
