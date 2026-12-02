@@ -27,6 +27,7 @@
 #include "icons/large_icon_shape_geometry.h"
 #include "icons/icon_backdrop_geometry.h"
 #include "platform/shell_overlay_window.h"
+#include "system/status_bar/status_bar_layout.h"
 #include "widget/view/widget_native_marquee.h"
 #include "widget/view/widget_surface_renderer.h"
 
@@ -367,22 +368,12 @@ struct JoinedGlassShape
 
 JoinedGlassShape ResolveJoinedGlassShape(const RECT& bar, const RECT& dock)
 {
-    for (const bool horizontal : {true, false})
-    {
-        const auto tangentStart = [horizontal](const RECT& rect) { return horizontal ? rect.left : rect.top; };
-        const auto tangentEnd = [horizontal](const RECT& rect) { return horizontal ? rect.right : rect.bottom; };
-        const auto normalStart = [horizontal](const RECT& rect) { return horizontal ? rect.top : rect.left; };
-        const auto normalEnd = [horizontal](const RECT& rect) { return horizontal ? rect.bottom : rect.right; };
-        const bool dockAfter = normalEnd(bar) == normalStart(dock);
-        if (!dockAfter && normalEnd(dock) != normalStart(bar)) continue;
-        if (tangentStart(dock) < tangentStart(bar) || tangentEnd(dock) > tangentEnd(bar)) continue;
-        JoinedGlassShape shape{{}, bar, dock};
-        UnionRect(&shape.bounds, &bar, &dock);
-        OffsetRect(&shape.bar, -shape.bounds.left, -shape.bounds.top);
-        OffsetRect(&shape.dock, -shape.bounds.left, -shape.bounds.top);
-        return shape;
-    }
-    return {};
+    if (!snowdesktop::ResolveStatusBarDockContact(bar, dock)) return {};
+    JoinedGlassShape shape{{}, bar, dock};
+    UnionRect(&shape.bounds, &bar, &dock);
+    OffsetRect(&shape.bar, -shape.bounds.left, -shape.bounds.top);
+    OffsetRect(&shape.dock, -shape.bounds.left, -shape.bounds.top);
+    return shape;
 }
 
 wuc::CompositionEffectFactory CreateBlurFactory(const wuc::Compositor& compositor, int radius)

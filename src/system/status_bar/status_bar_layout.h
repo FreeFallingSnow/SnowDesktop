@@ -100,27 +100,25 @@ inline StatusBarRightBandWidths AllocateStatusBarRightBands(LONG available, LONG
     return widths;
 }
 
+inline std::optional<DockPosition> ResolveStatusBarDockContact(RECT frame, RECT dock)
+{
+    if (IsRectEmpty(&frame) || IsRectEmpty(&dock)) return {};
+    if (dock.left >= frame.left && dock.right <= frame.right)
+    {
+        if (frame.bottom == dock.top) return DockPosition::Top;
+        if (frame.top == dock.bottom) return DockPosition::Bottom;
+    }
+    if (dock.top >= frame.top && dock.bottom <= frame.bottom)
+    {
+        if (frame.right == dock.left) return DockPosition::Left;
+        if (frame.left == dock.right) return DockPosition::Right;
+    }
+    return {};
+}
+
 inline bool StatusBarTouchesDock(RECT frame, DockPosition position, RECT dock)
 {
-    if (IsRectEmpty(&frame) || IsRectEmpty(&dock)) return false;
-    switch (position)
-    {
-    case DockPosition::Top:
-        if (std::abs(frame.bottom - dock.top) > 1) return false;
-        break;
-    case DockPosition::Bottom:
-        if (std::abs(frame.top - dock.bottom) > 1) return false;
-        break;
-    case DockPosition::Left:
-        if (std::abs(frame.right - dock.left) > 1) return false;
-        break;
-    case DockPosition::Right:
-        if (std::abs(frame.left - dock.right) > 1) return false;
-        break;
-    }
-    const bool horizontal = position == DockPosition::Top || position == DockPosition::Bottom;
-    return horizontal ? frame.left < dock.right && dock.left < frame.right :
-        frame.top < dock.bottom && dock.top < frame.bottom;
+    return ResolveStatusBarDockContact(frame, dock) == position;
 }
 
 // Clip only the shared edge. Corners and panels separated by a gap keep it.
