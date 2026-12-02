@@ -6,6 +6,9 @@ local hasBar = widget.hasFeature("widget.bar")
 local hasInkAlignment = widget.hasFeature("draw.text.inkAlignment")
 local hasTitleScroll = widget.hasFeature("animation.frame") and widget.hasFeature("time.basic")
 local titleFrame = "media.dock.title"
+local titleStart = "media.dock.title.start"
+local nativeDockTitle = widget.hasFeature("draw.marqueeText.dock")
+local titleDelay = nativeDockTitle and widget.hasFeature("schedule.basic")
 
 local fluent = {
     settings = utf8.char(0xF6A9),
@@ -624,6 +627,30 @@ end
 local function drawDockTitle(context, model, title, x, y, width, height, font, color)
     if width < 1 then return end
     local measured = measureBarLabel(title, font, true)
+    if nativeDockTitle and measured.width > width and #title <= 4096 then
+        local scale = context.dpi.scaleX
+        local scroll = model.dockTitle
+        if not scroll or scroll.title ~= title then
+            model.dockTitleRevision = (model.dockTitleRevision or 0) + 1
+            scroll = {title = title, key = "title." .. model.dockTitleRevision,
+                ready = context.preview or not titleDelay}
+            model.dockTitle = scroll
+            if not scroll.ready then schedule.after(titleStart, 800) end
+        end
+        if scroll.ready then
+            draw.marqueeText({key = scroll.key, text = title, x = x, y = y, width = width,
+                height = height, size = font, color = color, bold = true,
+                inkCentered = hasInkAlignment, speed = 24 * scale, gap = 24 * scale})
+        else
+            local ink = hasInkAlignment and {y = "center"} or nil
+            local top = y + (hasInkAlignment and height or height - measured.height) / 2
+            draw.pushClip(x, y, width, height)
+            draw.text(x, top, title, font, color, math.ceil(measured.width + 2 * scale),
+                true, true, nil, nil, nil, ink)
+            draw.popClip()
+        end
+        return
+    end
     local canScroll = measured.width > width and hasTitleScroll and not context.preview
     if canScroll and animation.requestFrame(titleFrame) then
         local now = time.monotonic()
@@ -876,6 +903,13 @@ end
 
 local function event(_context, model, value)
     if value.kind == "environment" then lastBarLabel = nil end
+    if value.kind == "schedule" and value.id == titleStart then
+        if model.dockTitle then
+            model.dockTitle.ready = true
+            widget.invalidate()
+        end
+        return
+    end
     if value.kind == "frame" and value.id == titleFrame then
         widget.invalidate()
         return
