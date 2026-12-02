@@ -212,7 +212,7 @@ private:
         HWND sourceWindow, RECT dockRect,
         DockWindowTransitionDirection direction,
         RestoreCallback restoreCallback,
-        HWND keepBelowWindow, DWORD nativeRestoreDeadline = 0);
+        HWND keepBelowWindow, DWORD nativeDeadline = 0);
     bool Reverse(
         DockWindowTransitionDirection direction,
         RestoreCallback restoreCallback);

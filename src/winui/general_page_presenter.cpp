@@ -1362,8 +1362,7 @@ struct GeneralPagePresenter::Impl
         muxa::AutomationProperties::SetName(softwareDesktopHotkeyToggle,
             softwareDesktopHotkeyToggleRow.label.Text());
         doubleClickHideRow.SetText(L("app.settings.double_click_hide"));
-        showDesktopOnWallpaperClickRow.SetText(L("settings.desktop.showDesktopOnWallpaperClick"),
-            L("settings.desktop.showDesktopOnWallpaperClick.description"));
+        showDesktopOnWallpaperClickRow.SetText(L("settings.desktop.showDesktopOnWallpaperClick"));
         muxa::AutomationProperties::SetName(showDesktopOnWallpaperClickToggle, showDesktopOnWallpaperClickRow.label.Text());
         idleHideRow.SetText(L("settings.desktop.idleHide"), L("settings.desktop.idleHide.description"));
         idleHideDelayRow.SetText(L("settings.desktop.idleHide.delay"));

@@ -17,9 +17,10 @@ class WindowEdgeReveal
 {
 public:
     using OcclusionProvider = std::function<std::vector<RECT>(const RECT&)>;
+    using DiagnosticCallback = std::function<void(const wchar_t*)>;
 
     WindowEdgeReveal(HINSTANCE instance, UiAnimationScheduler& scheduler,
-        OcclusionProvider occlusions);
+        OcclusionProvider occlusions, DiagnosticCallback diagnostics);
     ~WindowEdgeReveal();
 
     bool Start(HWND window, bool restoring, DWORD deadline,
@@ -36,6 +37,7 @@ private:
     HINSTANCE instance_;
     UiAnimationScheduler& scheduler_;
     OcclusionProvider occlusions_;
+    DiagnosticCallback diagnostics_;
     std::vector<std::unique_ptr<Entry>> entries_;
     UiScheduleToken cleanupToken_ = 0;
 };

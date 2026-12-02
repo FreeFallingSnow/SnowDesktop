@@ -165,10 +165,17 @@ bool DesktopApp::HandleDockExternalMinimize(HWND window, DWORD deadline)
         snowdesktop::dock_minimize::UsesNativeTransition(window)) return false;
     floatingDockOutsidePress_.Cancel(window);
     dockSystemMinimizeStartedTick_.store(GetTickCount64());
-    PrepareDockWindowMinimize(window, L"application-minimize", deadline);
     if (windowEdgeReveal_ && !reloading_ && !graphicsDeviceRecovery_.Pending() &&
         !dragSession_.HasContext() && (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)))
-        return windowEdgeReveal_->Start(window, false, deadline, d2dDevice_.Get(), dcompDevice_.Get());
+    {
+        // Prepare the outgoing image before the taskbar can use the CBT time
+        // budget. Its own protection still observes the same deadline.
+        const bool started = windowEdgeReveal_->Start(window, false, deadline, d2dDevice_.Get(), dcompDevice_.Get());
+        if (!expired(L"native-slide-taskbar"))
+            PrepareDockWindowMinimize(window, L"application-minimize", deadline);
+        return started;
+    }
+    PrepareDockWindowMinimize(window, L"application-minimize", deadline);
     if (expired(L"external-taskbar") ||
         !generalSettings_.dockEnabled || reloading_ || dragSession_.HasContext() ||
         graphicsDeviceRecovery_.Pending() || !dockExternalMinimize_ ||

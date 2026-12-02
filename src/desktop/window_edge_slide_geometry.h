@@ -67,28 +67,44 @@ constexpr std::optional<Destination> ResolveDestination(RECT frame, std::span<co
     const Interval y{frame.top, frame.bottom};
     const auto horizontal = FindTravelInterval(x, y, monitors, true);
     const auto vertical = FindTravelInterval(y, x, monitors, false);
+    const double centerX = (static_cast<double>(x.first) + x.last) * 0.5;
+    const double centerY = (static_cast<double>(y.first) + y.last) * 0.5;
     std::optional<Destination> destination;
+    double bestRelativeDistance = 0.0;
     LONG bestDistance = 0;
     LONG bestTravel = 0;
-    const auto consider = [&](RECT bounds, Edge edge, LONG distance, LONG travel) {
+    // Use the center within the available display span to favor the side the
+    // window sits on. A wide or tall window should not dominate that choice.
+    const auto consider = [&](RECT bounds, Edge edge, double relativeDistance, LONG distance, LONG travel) {
         distance = std::max(0L, distance);
-        if (destination && (distance > bestDistance || (distance == bestDistance && travel >= bestTravel)))
-            return;
+        if (destination)
+        {
+            if (relativeDistance > bestRelativeDistance) return;
+            if (relativeDistance == bestRelativeDistance &&
+                (distance > bestDistance || (distance == bestDistance && travel >= bestTravel))) return;
+        }
         destination = Destination{bounds, edge};
+        bestRelativeDistance = relativeDistance;
         bestDistance = distance;
         bestTravel = travel;
     };
     if (horizontal)
     {
         const auto [left, right] = *horizontal;
-        consider({left, y.first, left + 1, y.last}, Edge::Left, x.first - left, x.last - left);
-        consider({right - 1, y.first, right, y.last}, Edge::Right, right - x.last, right - x.first);
+        const double length = static_cast<double>(right) - left;
+        consider({left, y.first, left + 1, y.last}, Edge::Left,
+            (centerX - left) / length, x.first - left, x.last - left);
+        consider({right - 1, y.first, right, y.last}, Edge::Right,
+            (right - centerX) / length, right - x.last, right - x.first);
     }
     if (vertical)
     {
         const auto [top, bottom] = *vertical;
-        consider({x.first, bottom - 1, x.last, bottom}, Edge::Bottom, bottom - y.last, bottom - y.first);
-        consider({x.first, top, x.last, top + 1}, Edge::Top, y.first - top, y.last - top);
+        const double length = static_cast<double>(bottom) - top;
+        consider({x.first, bottom - 1, x.last, bottom}, Edge::Bottom,
+            (bottom - centerY) / length, bottom - y.last, bottom - y.first);
+        consider({x.first, top, x.last, top + 1}, Edge::Top,
+            (centerY - top) / length, y.first - top, y.last - top);
     }
     return destination;
 }

@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "desktop/window_edge_reveal.h"
+#include "diagnostics/diagnostic_log.h"
 #include "shell/power_user_menu.h"
 #include "ui/input/private_pointer.h"
 
@@ -16,7 +17,10 @@ void DesktopApp::ApplyWindowEdgeRevealSettings()
     {
         windowEdgeReveal_ = std::make_unique<snowdesktop::WindowEdgeReveal>(
             instance_, uiAnimationScheduler_,
-            [this](const RECT& bounds) { return GetDockWindowTransitionOcclusionRects(bounds); });
+            [this](const RECT& bounds) { return GetDockWindowTransitionOcclusionRects(bounds); },
+            [this](const wchar_t* message) {
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock, message, DiagnosticLogLevel::Debug);
+            });
     }
     UpdateDockExternalMinimizeTargets();
 }

@@ -25,8 +25,9 @@ struct WindowEdgeReveal::Entry
 };
 
 WindowEdgeReveal::WindowEdgeReveal(HINSTANCE instance, UiAnimationScheduler& scheduler,
-    OcclusionProvider occlusions)
-    : instance_(instance), scheduler_(scheduler), occlusions_(std::move(occlusions)) {}
+    OcclusionProvider occlusions, DiagnosticCallback diagnostics)
+    : instance_(instance), scheduler_(scheduler), occlusions_(std::move(occlusions)),
+      diagnostics_(std::move(diagnostics)) {}
 
 WindowEdgeReveal::~WindowEdgeReveal()
 {
@@ -51,6 +52,7 @@ bool WindowEdgeReveal::Start(HWND window, bool restoring, DWORD deadline,
         return false;
 
     transition.SetOcclusionRectsProvider(occlusions_);
+    transition.SetDiagnosticCallback(diagnostics_);
     transition.SetAnimationPreferencesProvider([](const RECT&) {
         return DockWindowTransition::AnimationPreferences{DockWindowTransition::DesktopEdgeSlideEffect, 0};
     });

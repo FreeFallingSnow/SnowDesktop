@@ -880,7 +880,7 @@ bool DockWindowTransition::StartExternalMinimize(HWND sourceWindow, RECT dockRec
     // CBT will still perform the original native minimize. Starting a helper
     // command here could dispatch a second native request for the same action.
     ObserveMinimize(sourceWindow, dockRect, true);
-    if (!Start(sourceWindow, dockRect, DockWindowTransitionDirection::Minimize, {}, keepBelowWindow))
+    if (!Start(sourceWindow, dockRect, DockWindowTransitionDirection::Minimize, {}, keepBelowWindow, deadline))
         return false;
     externalMinimize_ = true;
     externalMinimizeObserved_ = IsIconic(sourceWindow) != FALSE;
@@ -888,7 +888,8 @@ bool DockWindowTransition::StartExternalMinimize(HWND sourceWindow, RECT dockRec
     externalMinimizeObservationDeadline_ = GetTickCount() +
         snowdesktop::dock_minimize::kRequestTimeoutMs;
     if (!snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()) ||
-        !SetPropW(hwnd_, snowdesktop::dock_minimize::kPresentationDeadlineProperty, ULongToHandle(deadline)))
+        (awaitingMinimizePresentation_ &&
+         !SetPropW(hwnd_, snowdesktop::dock_minimize::kPresentationDeadlineProperty, ULongToHandle(deadline))))
     {
         LogAbort(L"external-minimize-setup", HRESULT_FROM_WIN32(ERROR_TIMEOUT));
         Finish();
@@ -956,7 +957,7 @@ bool DockWindowTransition::Start(
     HWND sourceWindow, RECT dockRect,
     DockWindowTransitionDirection direction,
     RestoreCallback restoreCallback,
-    HWND keepBelowWindow, DWORD nativeRestoreDeadline)
+    HWND keepBelowWindow, DWORD nativeDeadline)
 {
     snowdesktop::performance::Scope performanceScope("dock.transition", "prepare");
     nativeFallbackRequested_ = false;
@@ -1059,6 +1060,9 @@ bool DockWindowTransition::Start(
     transitionStartTimeMs_ = MonotonicTimeMilliseconds();
     restoreCallback_ = std::move(restoreCallback);
     effect_ = preferences.effect;
+    const bool desktopSlide = effect_ == DesktopEdgeSlideEffect;
+    const bool restoring = direction_ == DockWindowTransitionDirection::Restore;
+    const bool nativeSlide = nativeDeadline && (desktopSlide || restoring);
     const int requestedEffect = effect_;
     imageSource_ = L"unavailable";
     imageResult_ = S_OK;
@@ -1137,8 +1141,7 @@ bool DockWindowTransition::Start(
 
     // These restores start with no visible image. Bind the shared image
     // after the cloaked source has settled at its restored size.
-    const bool deferImage = (effect_ == 3 || effect_ == 4 || nativeRestoreDeadline) &&
-        direction_ == DockWindowTransitionDirection::Restore;
+    const bool deferImage = restoring && (effect_ == 3 || effect_ == 4 || nativeDeadline);
     const auto& imageApi = snowdesktop::dock_thumbnail::WindowImageApi();
     if (deferImage && (!imageApi.create || !imageApi.querySize))
         imageResult_ = E_NOTIMPL;
@@ -1202,10 +1205,22 @@ bool DockWindowTransition::Start(
         return false;
     if (diagnosticCallback_)
         diagnosticCallback_(L"Dock taskbar phase: overlay-before-show");
-    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+    if (desktopSlide)
+    {
+        // The source keeps its native stack position. Place the animation
+        // behind it so the cloak reveals the replacement in the same layer.
+        if (!SetWindowPos(hwnd_, sourceWindow_, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW))
+        {
+            LogAbort(L"native-slide-window-order", HRESULT_FROM_WIN32(GetLastError()));
+            Cancel();
+            return false;
+        }
+    }
+    else ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     if (diagnosticCallback_)
         diagnosticCallback_(L"Dock taskbar phase: overlay-after-show");
-    if (RequiresDockWindowTransitionCompositionBarrier(direction_))
+    if (RequiresDockWindowTransitionCompositionBarrier(direction_) && !nativeSlide)
     {
         // Keep the source visible and the overlay at its exact first frame.
         // Neither a compositor timeline nor a native minimize runs until the
@@ -1234,21 +1249,29 @@ bool DockWindowTransition::Start(
     restoreCleanupDeadlineMs_ = 0.0;
     restoreVisibleTimeMs_ = 0.0;
     restoreFadeStartTimeMs_ = 0.0;
-    if (nativeRestoreDeadline)
+    if (nativeSlide)
     {
-        const bool canCloak = snowdesktop::dock_minimize::RequestIsCurrent(nativeRestoreDeadline, GetTickCount()) &&
+        // The first visual is queued. Acknowledge the handoff while the
+        // original CBT request is still on the source thread.
+        const bool canCloak = snowdesktop::dock_minimize::RequestIsCurrent(nativeDeadline, GetTickCount()) &&
             SetPropW(hwnd_, snowdesktop::dock_minimize::kPresentationDeadlineProperty,
-                ULongToHandle(nativeRestoreDeadline));
-        const bool cloaked = canCloak && AcquireSourceCloak(true) && sourceCloaked_;
+                ULongToHandle(nativeDeadline));
+        const bool cloaked = canCloak && AcquireSourceCloak(restoring) && sourceCloaked_;
         RemovePropW(hwnd_, snowdesktop::dock_minimize::kPresentationDeadlineProperty);
-        if (!cloaked || !snowdesktop::dock_minimize::RequestIsCurrent(nativeRestoreDeadline, GetTickCount()))
+        if (!cloaked || !snowdesktop::dock_minimize::RequestIsCurrent(nativeDeadline, GetTickCount()))
         {
+            LogAbort(L"native-slide-handoff", HRESULT_FROM_WIN32(ERROR_TIMEOUT));
             Finish();
             return false;
         }
-        RequestRestoreForAnimation();
+        if (restoring) RequestRestoreForAnimation();
+        else
+        {
+            animationStartTimeMs_ = MonotonicTimeMilliseconds();
+            minimizeCleanupDeadlineMs_ = animationStartTimeMs_ + animationDurationMs_ + kMinimizeCleanupTimeoutMs;
+        }
     }
-    else if (!BeginRestoreCloak()) { Finish(); return false; }
+    else if (restoring && !BeginRestoreCloak()) { Finish(); return false; }
     if (!ScheduleAnimationWake())
     {
         LogAbort(L"schedule");
@@ -2866,10 +2889,12 @@ bool DockWindowTransition::PrepareRestoredWindow(double now)
         {
             rebindStage = L"host-position";
             imageHostRect_ = *safeHost;
-            prepared = SetWindowPos(hwnd_, nullptr, imageHostRect_.left, imageHostRect_.top,
+            const bool desktopSlide = effect_ == DesktopEdgeSlideEffect;
+            prepared = SetWindowPos(hwnd_, desktopSlide ? sourceWindow_ : nullptr,
+                imageHostRect_.left, imageHostRect_.top,
                 imageHostRect_.right - imageHostRect_.left,
                 imageHostRect_.bottom - imageHostRect_.top,
-                SWP_NOZORDER | SWP_NOACTIVATE) != FALSE;
+                SWP_NOACTIVATE | (desktopSlide ? SWP_NOOWNERZORDER : SWP_NOZORDER)) != FALSE;
             if (!prepared)
             {
                 const DWORD error = GetLastError();
@@ -2949,6 +2974,9 @@ ActivateRestoredWindowForHandoff()
     if (!restoreCallback_ || !sourceWindow_ ||
         !IsWindow(sourceWindow_) || IsIconic(sourceWindow_))
         return;
+    if (effect_ == DesktopEdgeSlideEffect && sourceCloaked_)
+        SetWindowPos(hwnd_, sourceWindow_, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     ReleaseSourceCloak();
     if (sourceCloaked_ || restoreActivated_) return;
     restoreActivated_ = true;
