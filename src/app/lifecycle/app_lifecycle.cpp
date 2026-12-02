@@ -1253,6 +1253,15 @@ void DesktopApp::WatchDesktopHost()
         HideExplorerIcons();
     }
 
+    if (!desktopPassthroughActive_ && !reloading_ && !snowdesktop::private_pointer::Active() &&
+        !dragDropController_.IsTransportActive() && !HasActiveContextMenuSession() &&
+        layer::CancelHiddenDesktopListCapture(current.defView, current.listView))
+    {
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input,
+            L"DesktopCaptureRecovery: cancellation requested for the hidden Explorer desktop list",
+            DiagnosticLogLevel::Debug);
+    }
+
     // Explorer can raise its still-valid DefView without changing our parent,
     // HWND or bounds. Hiding its ListView alone leaves that view in front of
     // the renderer and capable of receiving the desktop's mouse input.

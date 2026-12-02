@@ -48,6 +48,28 @@ inline bool IsOverlayVisibleOnHost(HWND render, HWND host) noexcept
         IsWindowVisible(render);
 }
 
+inline bool CancelHiddenDesktopListCapture(HWND desktopView, HWND listView) noexcept
+{
+    if (!desktopView || !listView || GetParent(listView) != desktopView || IsWindowVisible(listView))
+        return false;
+
+    GUITHREADINFO input{sizeof(input)};
+    if (!GetGUIThreadInfo(GetCurrentThreadId(), &input) || input.hwndCapture != listView ||
+        (input.flags & (GUI_INMOVESIZE | GUI_INMENUMODE | GUI_SYSTEMMENUMODE | GUI_POPUPMENUMODE)))
+        return false;
+
+    const DWORD explorerProcess = WindowProcessId(desktopView);
+    if (!explorerProcess || WindowProcessId(listView) != explorerProcess) return false;
+
+    constexpr int mouseButtons[]{VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2};
+    for (const int button : mouseButtons)
+        if (GetAsyncKeyState(button) & 0x8000) return false;
+
+    // The desktop list shares the input queue across the Explorer attachment.
+    // Its owning thread can cancel the old capture without blocking our UI.
+    return PostMessageW(listView, WM_CANCELMODE, 0, 0) != FALSE;
+}
+
 inline bool IsAbove(HWND window, HWND sibling) noexcept
 {
     // Bound the walk because Explorer owns the sibling list and can change it.
