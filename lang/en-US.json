@@ -1919,7 +1919,7 @@
   "app.launcher.pending": "SnowDesktop has not confirmed startup yet. The process is still running; no files were removed. See the details below.",
   "app.launcher.warning": "SnowDesktop can continue, but an update or maintenance step could not be completed. See the details below.",
   "settings.general.advancedFeatures.sessionOnly": "Steam confirmed your ownership, so advanced features are available in this session. The offline record could not be saved; you may need to connect to Steam again after restarting.",
-  "app.launcher.securitySoftwareHint": "If you use antivirus or other security software, temporarily pause its file protection and try again. Re-enable protection as soon as you finish.",
+  "app.launcher.securitySoftwareHint": "Check the protection history or quarantine in Windows Security and in any antivirus software you use, then retry.",
   "app.operation.retry": "Retry",
   "app.operation.saveAnyway": "Save anyway",
   "app.operation.upgradeBackupFailed": "The layout upgrade backup could not be created. You can retry or save the current layout anyway. Saving anyway skips this additional backup, so restoring the pre-upgrade layout when returning to an older version may not be possible.",
@@ -3080,5 +3080,6 @@
   "settings.desktop.windowEdgeReveal": "Slide windows to show the desktop",
   "settings.desktop.windowEdgeReveal.description": "Click empty desktop space to slide app windows away. Click again, open a window, or click an edge marker to bring them back.",
   "app.collection_renderer.bind": "Drop a collection here to bind it",
-  "app.collection_renderer.release": "Release collection"
+  "app.collection_renderer.release": "Release collection",
+  "app.launcher.policyBlocked": "Windows App Control blocked a file during startup."
 }

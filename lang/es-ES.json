@@ -1919,7 +1919,7 @@
   "app.launcher.pending": "SnowDesktop aún no ha confirmado el inicio. El proceso sigue en ejecución; no se ha eliminado ningún archivo. Consulta los detalles a continuación.",
   "app.launcher.warning": "SnowDesktop puede continuar, pero no se ha completado un paso de actualización o mantenimiento. Consulta los detalles a continuación.",
   "settings.general.advancedFeatures.sessionOnly": "Steam ha confirmado tu licencia, por lo que las funciones avanzadas están disponibles en esta sesión. No se ha podido guardar el registro sin conexión; puede que debas volver a conectarte a Steam después de reiniciar.",
-  "app.launcher.securitySoftwareHint": "Si usas un antivirus u otro programa de seguridad, pausa temporalmente su protección de archivos y vuelve a intentarlo. Reactiva la protección en cuanto termines.",
+  "app.launcher.securitySoftwareHint": "Comprueba el historial de protección o la cuarentena en Seguridad de Windows y en el antivirus que utilices. Después, vuelve a intentarlo.",
   "app.operation.retry": "Reintentar",
   "app.operation.saveAnyway": "Guardar de todos modos",
   "app.operation.upgradeBackupFailed": "No se ha podido crear la copia de seguridad previa a la actualización de la distribución. Puedes reintentarlo o guardar de todos modos. Si guardas, se omitirá esta copia adicional y puede que no sea posible restaurar la distribución anterior al volver a una versión más antigua.",
@@ -3080,5 +3080,6 @@
   "settings.desktop.windowEdgeReveal": "Deslizar las ventanas para mostrar el escritorio",
   "settings.desktop.windowEdgeReveal.description": "Haz clic en una zona vacía del escritorio para apartar las ventanas. Vuelve a hacer clic, abre una ventana o pulsa un marcador del borde para recuperarlas.",
   "app.collection_renderer.bind": "Arrastra una colección aquí para vincularla",
-  "app.collection_renderer.release": "Desvincular colección"
+  "app.collection_renderer.release": "Desvincular colección",
+  "app.launcher.policyBlocked": "El Control de aplicaciones de Windows ha bloqueado un archivo durante el inicio."
 }

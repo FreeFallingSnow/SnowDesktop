@@ -1919,7 +1919,7 @@
   "app.launcher.pending": "SnowDesktop hat den Start noch nicht bestätigt. Der Prozess läuft weiter; es wurden keine Dateien entfernt. Details finden Sie unten.",
   "app.launcher.warning": "SnowDesktop kann weiterlaufen, aber ein Aktualisierungs- oder Wartungsschritt konnte nicht abgeschlossen werden. Details finden Sie unten.",
   "settings.general.advancedFeatures.sessionOnly": "Steam hat Ihren Besitz bestätigt. Erweiterte Funktionen sind daher in dieser Sitzung verfügbar. Der Offline-Nachweis konnte nicht gespeichert werden; nach einem Neustart ist möglicherweise erneut eine Verbindung zu Steam nötig.",
-  "app.launcher.securitySoftwareHint": "Wenn Sie Antiviren- oder andere Sicherheitssoftware verwenden, pausieren Sie vorübergehend deren Dateischutz und versuchen Sie es erneut. Aktivieren Sie den Schutz anschließend sofort wieder.",
+  "app.launcher.securitySoftwareHint": "Prüfe den Schutzverlauf oder die Quarantäne in Windows-Sicherheit und in eventuell installierter Antivirensoftware. Versuche es anschließend erneut.",
   "app.operation.retry": "Erneut versuchen",
   "app.operation.saveAnyway": "Trotzdem speichern",
   "app.operation.upgradeBackupFailed": "Die Sicherung vor dem Layout-Upgrade konnte nicht erstellt werden. Sie können es erneut versuchen oder das aktuelle Layout trotzdem speichern. Dabei wird diese zusätzliche Sicherung übersprungen. Bei einer Rückkehr zu einer älteren Version lässt sich das frühere Layout möglicherweise nicht wiederherstellen.",
@@ -3080,5 +3080,6 @@
   "settings.desktop.windowEdgeReveal": "Fenster zur Seite schieben und Desktop anzeigen",
   "settings.desktop.windowEdgeReveal.description": "Klicke auf eine freie Stelle auf dem Desktop, um App-Fenster zur Seite zu schieben. Ein weiterer Klick, das Öffnen eines Fensters oder ein Klick auf eine Randmarkierung holt sie zurück.",
   "app.collection_renderer.bind": "Eine Sammlung zum Verknüpfen hierher ziehen",
-  "app.collection_renderer.release": "Sammlung lösen"
+  "app.collection_renderer.release": "Sammlung lösen",
+  "app.launcher.policyBlocked": "Die Windows-Anwendungssteuerung hat beim Start eine Datei blockiert."
 }
