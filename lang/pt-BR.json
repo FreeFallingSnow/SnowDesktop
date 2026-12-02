@@ -3076,5 +3076,7 @@
   "statusBar.readoutGpuPowerOnly": "Somente consumo da GPU",
   "settings.dock.islandMode": "Modo de ilha",
   "settings.dock.multiIsland": "Várias ilhas",
-  "settings.dock.singleIsland": "Ilha única"
+  "settings.dock.singleIsland": "Ilha única",
+  "settings.desktop.windowEdgeReveal": "Deslizar as janelas para mostrar a área de trabalho",
+  "settings.desktop.windowEdgeReveal.description": "Clique em um espaço vazio da área de trabalho para afastar as janelas. Clique novamente, abra uma janela ou clique em um marcador na borda para restaurá-las."
 }

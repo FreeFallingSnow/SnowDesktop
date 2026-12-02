@@ -3076,5 +3076,7 @@
   "statusBar.readoutGpuPowerOnly": "Nur GPU-Leistung",
   "settings.dock.islandMode": "Inselmodus",
   "settings.dock.multiIsland": "Mehrere Inseln",
-  "settings.dock.singleIsland": "Einzelne Insel"
+  "settings.dock.singleIsland": "Einzelne Insel",
+  "settings.desktop.windowEdgeReveal": "Fenster zur Seite schieben und Desktop anzeigen",
+  "settings.desktop.windowEdgeReveal.description": "Klicke auf eine freie Stelle auf dem Desktop, um App-Fenster zur Seite zu schieben. Ein weiterer Klick, das Öffnen eines Fensters oder ein Klick auf eine Randmarkierung holt sie zurück."
 }

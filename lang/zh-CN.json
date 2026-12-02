@@ -3076,5 +3076,7 @@
   "statusBar.readoutGpuPowerOnly": "仅显示 GPU 功耗",
   "settings.dock.islandMode": "岛式模式",
   "settings.dock.multiIsland": "多岛",
-  "settings.dock.singleIsland": "单岛"
+  "settings.dock.singleIsland": "单岛",
+  "settings.desktop.windowEdgeReveal": "滑开窗口显示桌面",
+  "settings.desktop.windowEdgeReveal.description": "点击桌面空白处滑开软件窗口。再次点击、打开窗口或点击边缘标记可恢复整组窗口。"
 }

@@ -3076,5 +3076,7 @@
   "statusBar.readoutGpuPowerOnly": "Puissance GPU seule",
   "settings.dock.islandMode": "Mode îlot",
   "settings.dock.multiIsland": "Plusieurs îlots",
-  "settings.dock.singleIsland": "Îlot unique"
+  "settings.dock.singleIsland": "Îlot unique",
+  "settings.desktop.windowEdgeReveal": "Écarter les fenêtres pour afficher le bureau",
+  "settings.desktop.windowEdgeReveal.description": "Cliquez sur un espace vide du bureau pour écarter les fenêtres. Cliquez de nouveau, ouvrez une fenêtre ou cliquez sur un repère au bord de l’écran pour les rétablir."
 }

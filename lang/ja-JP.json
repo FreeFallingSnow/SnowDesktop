@@ -3076,5 +3076,7 @@
   "statusBar.readoutGpuPowerOnly": "GPU 消費電力のみ",
   "settings.dock.islandMode": "アイランドモード",
   "settings.dock.multiIsland": "複数アイランド",
-  "settings.dock.singleIsland": "単一アイランド"
+  "settings.dock.singleIsland": "単一アイランド",
+  "settings.desktop.windowEdgeReveal": "ウィンドウをスライドしてデスクトップを表示",
+  "settings.desktop.windowEdgeReveal.description": "デスクトップの何もない場所をクリックすると、アプリのウィンドウが端へ移動します。もう一度クリックするか、ウィンドウを開くか、端のマーカーをクリックすると、まとめて元に戻ります。"
 }

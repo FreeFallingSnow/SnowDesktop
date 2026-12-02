@@ -3076,5 +3076,7 @@
   "statusBar.readoutGpuPowerOnly": "GPU power only",
   "settings.dock.islandMode": "Island mode",
   "settings.dock.multiIsland": "Multiple islands",
-  "settings.dock.singleIsland": "Single island"
+  "settings.dock.singleIsland": "Single island",
+  "settings.desktop.windowEdgeReveal": "Slide windows to show the desktop",
+  "settings.desktop.windowEdgeReveal.description": "Click empty desktop space to slide app windows away. Click again, open a window, or click an edge marker to bring them back."
 }

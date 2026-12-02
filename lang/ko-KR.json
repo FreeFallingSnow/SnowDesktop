@@ -3076,5 +3076,7 @@
   "statusBar.readoutGpuPowerOnly": "GPU 소비 전력만",
   "settings.dock.islandMode": "아일랜드 모드",
   "settings.dock.multiIsland": "여러 아일랜드",
-  "settings.dock.singleIsland": "단일 아일랜드"
+  "settings.dock.singleIsland": "단일 아일랜드",
+  "settings.desktop.windowEdgeReveal": "창을 밀어 바탕 화면 표시",
+  "settings.desktop.windowEdgeReveal.description": "바탕 화면의 빈 곳을 클릭하면 앱 창이 가장자리로 이동합니다. 다시 클릭하거나 창을 열거나 가장자리 표시를 클릭하면 창이 모두 돌아옵니다."
 }
