@@ -58,7 +58,7 @@ inline void CaptureForSave(std::vector<DesktopWidget>& widgets,
     std::optional<snowdesktop::widget::PackageSourceSnapshot> snapshot;
     for (auto& widget : widgets)
     {
-        if (widget.type != DesktopWidgetType::LuaScript || widget.packageId.empty())
+        if (!widget.HasLuaRenderer() || widget.packageId.empty())
             continue;
         const std::string packageId = encode(widget.packageId);
         if (!packageId.empty() && !snapshot)

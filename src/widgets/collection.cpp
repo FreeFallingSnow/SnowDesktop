@@ -1038,6 +1038,12 @@ WidgetHit Collection::HitTestWidget(POINT pt) const
 
 HitRegion Collection::HitTestDrag(POINT pt, Slot*& outSlot)
 {
+    if (data_ && data_->HasCollectionRenderer() && !IsHosted())
+    {
+        outSlot = nullptr;
+        const RECT frame = GetFrameRect();
+        return PtInRect(&frame, pt) ? HitRegion::SortAfter : HitRegion::None;
+    }
     if (IsSingleCellDesktopPoint(pt)) return WidgetContainer::HitTestDrag(pt, outSlot);
     if (data_ && !data_->scrollContainerMode &&
         GetCollectionPresentation(this, false).interactiveItemCount == 0)

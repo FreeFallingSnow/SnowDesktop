@@ -276,6 +276,8 @@ LuaWidgetManifest ReadWidgetScriptManifest(const std::wstring& fullPath,
     manifest.optionalPermissions =
         readStringArray(root, "optionalPermissions");
     manifest.networkDomains = readStringArray(root, "networkDomains");
+    const auto* base = root.Find("extends");
+    manifest.extendsCollection = base && base->IsString() && base->string == "collection";
     manifest.requiredFeatures = readStringArray(root, "requiredFeatures");
     manifest.optionalFeatures = readStringArray(root, "optionalFeatures");
     {

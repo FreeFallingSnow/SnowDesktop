@@ -174,6 +174,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "slots.event.changed",
     "slots.history",
     "slots.hostHistory",
+    "collection.renderer",
     "slots.collectionPopup",
     "slots.desktopDropTarget",
     "slots.hostPicker",

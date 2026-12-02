@@ -407,7 +407,7 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
             throw Error("disabled", "Desktop is not visible");
         const auto index = widgetIndex();
         const auto& widget = widgets_[index];
-        if (IsLuaDesktopSurface(widget) || IsGroupedWidget(widget))
+        if ((IsLuaDesktopSurface(widget) && !widget.HasCollectionRenderer()) || IsGroupedWidget(widget))
             throw Error("invalid_target", "Use a standalone native storage widget");
         if (popupAnimation_.IsAnimating()) throw Error("busy", "Popup animation is active");
         const auto* current = GetOpenPopupWidget();

@@ -1,4 +1,5 @@
 #include "widget/runtime/widget_engine.h"
+#include "widget/tasks/widget_app_task_executor.h"
 #include "widget/view/widget_render_host_context.h"
 #include "widget/view/widget_host_input_support.h"
 #include "widget/view/widget_surface_host.h"
@@ -291,6 +292,67 @@ bool WidgetEngine::RuntimeBindHostLogicalSlot(
 
     DispatchHostLogicalSlotChange(*widget, change, source);
     return true;
+}
+
+const snowdesktop::widget_runtime::LogicalSlotSnapshot* WidgetEngine::CollectionPresentation(
+    const std::wstring& id, std::uint64_t token) const
+{
+    const auto at = FindWidget(id);
+    if (at < 0) return nullptr;
+    const auto& widget = widgets_[at];
+    return widget.runtimeToken == token && widget.manifest.extendsCollection && (widget.nativeCollectionAttached || widget.preview)
+        ? &widget.collectionPresentation : nullptr;
+}
+
+void WidgetEngine::SyncCollectionPresentation(const std::wstring& id, const std::vector<std::wstring>& keys,
+    std::uint64_t layoutRevision, const std::function<LuaDesktopItemInfo(const std::wstring&)>& resolve)
+{
+    const auto at = FindWidget(id);
+    if (at < 0) return;
+    auto& widget = widgets_[at];
+    if (!widget.manifest.extendsCollection || widget.preview) return;
+    widget.nativeCollectionAttached = true;
+    if (widget.collectionLayoutRevision == layoutRevision && widget.collectionShellRevision == desktopDataRevision_ &&
+        widget.collectionKeys == keys) return;
+    widget.collectionLayoutRevision = layoutRevision;
+    widget.collectionShellRevision = desktopDataRevision_;
+    widget.collectionKeys = keys;
+    std::vector<snowdesktop::widget_runtime::LogicalSlotItem> members;
+    members.reserve(keys.size());
+    for (const auto& key : keys)
+    {
+        const auto info = resolve(key);
+        if (info.path.empty()) continue;
+        const auto ref = snowdesktop::widget_runtime::MakeWidgetItemReference("collection.renderer", WideToUtf8(key));
+        members.push_back({ref, ref, "desktop.item", info.title, "collection", info.type, info.path, true});
+    }
+    auto& snapshot = widget.collectionPresentation;
+    if (snapshot.items == members) return;
+    for (const auto& previous : snapshot.items) widget.itemReferences.erase(previous.reference);
+    snapshot.items = std::move(members);
+    ++snapshot.revision;
+    for (const auto& member : snapshot.items)
+        widget.itemReferences.insert_or_assign(member.reference, LuaWidget::ItemReference{
+            member.target, "collection.renderer", snapshot.revision, member.title,
+            member.source, member.type, member.kind, false, true});
+}
+
+bool WidgetEngine::OpenNativeCollection(const std::wstring& id, std::uint64_t token, std::string& error)
+{
+    const auto index = FindWidget(id);
+    if (!CollectionPresentation(id, token)) error = "collectionRequired";
+    else if (widgets_[index].preview || previewOnly_) error = "previewReadOnly";
+    else if (!trustedGestureState_.Active()) error = "userGestureRequired";
+    else
+    {
+        LogicalSlotPickerRequest request;
+        request.widgetId = id;
+        request.ownerToken = token;
+        request.showCollection = true;
+        if (logicalSlotPickerCallback_ && logicalSlotPickerCallback_(request)) return true;
+        error = "hostUnavailable";
+    }
+    return false;
 }
 
 bool WidgetEngine::RuntimeOpenHostLogicalSlotPicker(

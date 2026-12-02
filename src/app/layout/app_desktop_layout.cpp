@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "widgets/collection_renderer_binding.h"
 #include "widgets/lua_stack.h"
 #include "widget/runtime/widget_engine.h"
 #include "widget/runtime/widget_instance_manifest.h"
@@ -77,6 +78,15 @@ void DesktopApp::LayoutItems()
     snowdesktop::lua_stack::Dissolve(widgets_);
     for (auto& widget : widgets_)
         if (widget.type == DesktopWidgetType::LuaStack) ConfigureWidgetGridLimits(widget);
+
+    // If a package instance was removed externally, the collection returns to its native appearance.
+    for (auto& collection : widgets_) if (collection.HasCollectionRenderer())
+    {
+        const auto index = FindWidgetIndexById(collection.collectionRendererId);
+        if (index >= widgets_.size() || !widgets_[index].collectionRenderer ||
+            snowdesktop::collection_renderer::Owner(widgets_, collection.collectionRendererId) != FindWidgetIndexById(collection.id))
+            collection.collectionRendererId.clear();
+    }
 
     // Layout widgets
     for (auto& widget : widgets_)
@@ -218,7 +228,6 @@ void DesktopApp::RebuildContainersAndItems()
     containers_.clear();
     items_oo_.clear();
 
-    // Collect keys of items that belong to widgets.
     RefreshCollectedKeysCache();
     for (auto& item : items_)
         if (item.largeIcon && (snowdesktop::folder_mapping_visibility::HasExplicitOwner(
@@ -256,6 +265,7 @@ void DesktopApp::RebuildContainersAndItems()
         // and drops. Keep grouped collections in the runtime tree at all
         // times; their empty model bounds keep them off the desktop. Other
         // grouped source widgets remain hosted exclusively by their group.
+        if (w.collectionRenderer && snowdesktop::collection_renderer::Owner(widgets_, w.id) < widgets_.size()) continue;
         const bool stackedLua = w.type == DesktopWidgetType::LuaScript && IsGroupedWidget(w);
         if (IsGroupedWidget(w) && w.type != DesktopWidgetType::Collection && !stackedLua) continue;
         if (stackedLua)
@@ -285,6 +295,11 @@ void DesktopApp::RebuildContainersAndItems()
             {
                 const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(widgetEngine_.get(), w.id);
                 if (!manifest) continue;
+                if (manifest->extendsCollection)
+                {
+                    w.collectionRenderer = true;
+                    continue;
+                }
                 for (const auto& [slotId, declaration] :
                     manifest->logicalSlots)
                 {

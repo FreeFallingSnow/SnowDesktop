@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/types.h"
+#include "collection_renderer_binding.h"
 #include "desktop/desktop_membership_recovery.h"
 
 #include <algorithm>
@@ -16,6 +17,7 @@ enum class Action
     CreateCollectionGroup,
     CreateFileGroup,
     CreateLuaStack,
+    BindCollection,
 };
 
 struct Options
@@ -28,6 +30,8 @@ struct Options
 
 constexpr Options GetOptions(DesktopWidgetType source, DesktopWidgetType target)
 {
+    if (source == DesktopWidgetType::Collection && target == DesktopWidgetType::LuaScript)
+        return {false, Action::BindCollection};
     if ((source == DesktopWidgetType::LuaScript || source == DesktopWidgetType::LuaStack) &&
         (target == DesktopWidgetType::LuaScript || target == DesktopWidgetType::LuaStack))
         return {false, Action::CreateLuaStack};
@@ -47,8 +51,8 @@ constexpr Options GetOptions(DesktopWidgetType source, DesktopWidgetType target)
 
 constexpr Action ResolveAction(Options options, bool control, bool shift, bool alt)
 {
-    if (options.group == Action::CreateLuaStack)
-        return !control && !shift && !alt ? Action::CreateLuaStack : Action::None;
+    if (options.group == Action::CreateLuaStack || options.group == Action::BindCollection)
+        return !control && !shift && !alt ? options.group : Action::None;
     // Ambiguous combinations never arm a merge or a new group.
     if (alt || control == shift) return Action::None;
     if (control) return options.group;
@@ -92,6 +96,11 @@ inline bool CanPair(const std::vector<DesktopWidget>& widgets,
     // Only an explicitly dragged label can release a child from its current
     // owner. Targets remain standalone; stale or ambiguous ownership rejects.
     if (!CanUseSource(widgets, sourceIndex, sourceGroupId)) return false;
+    if (GetOptions(source.type, target.type).group == Action::BindCollection)
+    {
+        if (!collection_renderer::CanBind(widgets, sourceIndex, targetIndex)) return false;
+    }
+    else if (target.collectionRenderer || source.collectionRenderer) return false;
     for (const auto& widget : widgets)
         for (const auto& child : widget.childWidgetIds)
             if (child == target.id) return false;

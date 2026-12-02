@@ -272,15 +272,16 @@ bool DesktopApp::OpenLuaLogicalSlotPicker(
     const LogicalSlotPickerRequest& incoming)
 {
     auto request = incoming;
-    if (request.widgetId.empty() || request.slotId.empty() ||
-        request.accepts.empty() || !widgetEngine_ ||
+    const bool native = request.showCollection && request.slotId.empty();
+    if (request.widgetId.empty() || (!native && (request.slotId.empty() || request.accepts.empty())) || !widgetEngine_ ||
         (!request.referenceType.empty() &&
             request.referenceType != "file" &&
             request.referenceType != "folder"))
         return false;
     const size_t widgetIndex = FindWidgetIndexById(request.widgetId);
     if (widgetIndex >= widgets_.size() ||
-        widgets_[widgetIndex].type != DesktopWidgetType::LuaScript)
+        widgets_[widgetIndex].type != DesktopWidgetType::LuaScript ||
+        (native && !ResolveLuaWidgetFrameOwner(widgets_[widgetIndex]).HasCollectionRenderer()))
         return false;
 
     const auto& runtimes = widgetEngine_->GetWidgets();
@@ -291,6 +292,18 @@ bool DesktopApp::OpenLuaLogicalSlotPicker(
         return false;
     request.ownerToken = runtime->runtimeToken;
 
+    if (native)
+    {
+        const POINT anchor = lastMousePoint_;
+        uiAnimationScheduler_.ScheduleOnce(0, [this, request, anchor](auto) {
+            const auto index = FindWidgetIndexById(request.widgetId);
+            if (exitRequested_ || index >= widgets_.size() || !widgetEngine_ ||
+                !widgetEngine_->CollectionPresentation(request.widgetId, request.ownerToken)) return;
+            const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[index]);
+            if (owner.collectionRendererId == request.widgetId) OpenCollectionPopupAt(FindWidgetIndexById(owner.id), anchor);
+        });
+        return true;
+    }
     if (request.showCollection)
     {
         POINT anchor = lastMousePoint_;
@@ -533,7 +546,7 @@ void DesktopApp::LuaSetWidgetTitle(const std::wstring& widgetId, const std::wstr
     {
         if (widget.id != widgetId) continue;
         widget.scriptTitle = title;
-        if (!widget.customTitle.empty()) return;
+        if (widget.collectionRenderer || !widget.customTitle.empty()) return;
         if (widget.title == title) return;
         widget.title = title;
         SaveLayoutSlots();

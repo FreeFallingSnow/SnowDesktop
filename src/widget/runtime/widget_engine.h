@@ -870,6 +870,11 @@ public:
      * @return 桌面项目信息列表
      */
     std::vector<LuaDesktopItemInfo> RuntimeDesktopItems() const;
+    void SyncCollectionPresentation(const std::wstring& id, const std::vector<std::wstring>& keys,
+        std::uint64_t layoutRevision, const std::function<LuaDesktopItemInfo(const std::wstring&)>& resolve);
+    const snowdesktop::widget_runtime::LogicalSlotSnapshot* CollectionPresentation(
+        const std::wstring& id, std::uint64_t token) const;
+    bool OpenNativeCollection(const std::wstring& id, std::uint64_t token, std::string& error);
 
     /**
      * @brief 获取当前桌面选中项快照

@@ -273,6 +273,12 @@ struct LuaWidget
     std::unordered_map<std::string, ApplicationReference>
         applicationReferences;
     std::unordered_map<std::string, ItemReference> itemReferences;
+    // Read-only render projection of DesktopWidget::itemKeys. Never persisted by Lua.
+    std::vector<std::wstring> collectionKeys;
+    bool nativeCollectionAttached = false;
+    std::uint64_t collectionLayoutRevision = 0;
+    std::uint64_t collectionShellRevision = 0;
+    snowdesktop::widget_runtime::LogicalSlotSnapshot collectionPresentation;
     std::vector<std::pair<std::string, std::string>> clipboardPathReferences;
     snowdesktop::widget_runtime::LogicalSlotModel logicalSlots;
     snowdesktop::widget_runtime::LogicalSlotHistory logicalSlotHistory;

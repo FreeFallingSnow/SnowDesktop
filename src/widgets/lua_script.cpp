@@ -169,7 +169,8 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
     std::optional<snowdesktop::performance::Scope> recordingPhase;
 
     struct RestoreData { DesktopWidget*& data; DesktopWidget* previous; ~RestoreData() { data = previous; } } restore{data_, data_};
-    if (data_->type == DesktopWidgetType::LuaStack)
+    const auto* boundCollection = data_->HasCollectionRenderer() ? data_ : nullptr;
+    if (boundCollection || data_->type == DesktopWidgetType::LuaStack)
     {
         data_ = app_->ResolveLuaWidgetContent(data_);
         if (!data_) return;
@@ -257,6 +258,22 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
             engine, data_->id, data_->packageId, preview);
         widgetOk = loadResult.ok;
         customStyle = loadResult.customStyle;
+        if (widgetOk && !preview && boundCollection)
+        {
+            engine->SyncCollectionPresentation(data_->id, boundCollection->itemKeys, app_->layoutPassRevision_,
+                [this](const std::wstring& key) {
+                    LuaDesktopItemInfo info;
+                    const auto index = app_->FindItemIndexByKey(key);
+                    if (index < app_->items_.size())
+                    {
+                        const auto& item = app_->items_[index];
+                        info.title = WideToUtf8(item.name);
+                        info.path = WideToUtf8(item.parsingName.empty() ? item.layoutKey : item.parsingName);
+                        info.type = WideToUtf8(item.typeName);
+                    }
+                    return info;
+                });
+        }
 
         if (customStyle && widgetOk)
         {
@@ -517,7 +534,13 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         context->PushLayer(D2D1::LayerParameters1(contentBounds, contentClip), nullptr);
     else
         context->PushAxisAlignedClip(contentBounds, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    if (engine && widgetOk)
+    if (engine && widgetOk && !preview && data_->collectionRenderer && !boundCollection)
+    {
+        app_->DrawD2DText(context, _LW("app.collection_renderer.bind"), frame,
+            GetCuTextFormatWeight(14.0f, DWRITE_FONT_WEIGHT_NORMAL, true),
+            lightTheme ? D2D1::ColorF(0.09f, 0.12f, 0.17f) : D2D1::ColorF(0.96f, 0.98f, 1.0f));
+    }
+    else if (engine && widgetOk)
     {
         widgetOk = SafeRenderWidget(
             data_->id, data_->packageId, engine, context, frame,

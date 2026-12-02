@@ -666,6 +666,12 @@ bool WidgetPackageValidator::ReadManifest(
         ReadStringArray(root, "networkDomains", arraysValid);
     manifest.requiredFeatures =
         ReadStringArray(root, "requiredFeatures", arraysValid);
+    if (const auto* base = root.Find("extends"); base &&
+        (!base->IsString() || base->string != "collection" ||
+            std::find(manifest.requiredFeatures.begin(), manifest.requiredFeatures.end(),
+                "collection.renderer") == manifest.requiredFeatures.end()))
+        report.Add(ValidationSeverity::Error, "manifest.extends", manifestPath,
+            "extends must be collection and requires the collection.renderer feature");
     const bool adaptiveSize = manifest.defaultAspectSize.has_value() ||
         std::any_of(manifest.previewVariants.begin(), manifest.previewVariants.end(),
             [](const auto& variant) { return variant.aspectSize.has_value(); }) ||

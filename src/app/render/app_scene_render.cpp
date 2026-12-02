@@ -225,11 +225,11 @@ void DesktopApp::DrawStaticBackground(
         // Runtime visibility is semantic state, not a paint-frequency signal.
         // Synchronize it before dirty-region culling because DirectComposition
         // may retain a visible widget without asking the host to redraw it.
-        if (widgetEngine_ && widgetData.type == DesktopWidgetType::LuaScript &&
-            !IsGroupedWidget(widgetData))
+        if (widgetEngine_ && widgetData.HasLuaRenderer() &&
+            (!IsGroupedWidget(widgetData) || widgetData.HasCollectionRenderer()))
         {
             widgetEngine_->SetWidgetDesktopVisible(
-                widgetData.id, desktopSurfaceVisible,
+                widgetData.HasCollectionRenderer() ? widgetData.collectionRendererId : widgetData.id, desktopSurfaceVisible,
                 keepTopologyHiddenPageRuntimeActive);
         }
         else if (widgetEngine_ && widgetData.type == DesktopWidgetType::LuaStack)

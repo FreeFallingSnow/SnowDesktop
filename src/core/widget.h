@@ -1224,6 +1224,20 @@ private:
     float cachedClipRadius_ = 0.0f;
 };
 
+// The collection owns native membership and drop slots in every presentation.
+class ScriptedCollection final : public Collection
+{
+public:
+    ScriptedCollection(DesktopWidget* data, DesktopApp* app)
+        : Collection(data, app), renderer(data, app) {}
+    LuaScript renderer;
+    void DrawPreview(ID2D1DeviceContext* context, RECT frame,
+        const snowdesktop::WidgetRenderOptions& options) override
+    {
+        renderer.DrawPreview(context, frame, options);
+    }
+};
+
 /**
  * @brief 创建组件实例的工厂函数
  *

@@ -3,6 +3,7 @@
   "id": "5393d0dd-b2cc-4fbf-a2d3-0c27b021de69",
   "slug": "icon-sphere",
   "apiVersion": 2,
+  "extends": "collection",
   "dataVersion": 1,
   "entry": "main.lua",
   "minHostVersion": "1.0.19.0",
@@ -10,7 +11,7 @@
   "license": "GPL-3.0-only",
   "name": "Icon Sphere",
   "nameKey": "lua_widget.icon_sphere.name",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Spin a sphere of app and file shortcuts.",
   "descriptionKey": "lua_widget.icon_sphere.description",
   "preview": "workshop-preview.png",
@@ -92,6 +93,7 @@
   },
   "requiredFeatures": [
     "animation.frame",
+    "collection.renderer",
     "draw.immediate",
     "draw.glyph",
     "draw.text.inkAlignment",
@@ -104,33 +106,13 @@
     "lifecycle.event",
     "lifecycle.model",
     "l10n.basic",
-    "slots.model",
-    "slots.collectionPopup",
-    "slots.desktopDropTarget",
-    "slots.nativeDrop",
-    "slots.event.changed",
-    "task.app.launch",
     "task.shell.item",
     "task.start",
     "time.basic",
     "widget.size.aspectRatio"
   ],
   "permissions": [
-    "app.launch",
     "desktop.read",
     "desktop.action"
-  ],
-  "slots": {
-    "favorites": {
-      "kind": "collection",
-      "accepts": [
-        "desktop.item",
-        "app.reference",
-        "filesystem.reference"
-      ],
-      "operation": "reference",
-      "capacity": 64,
-      "desktopDropTarget": true
-    }
-  }
+  ]
 }

@@ -160,8 +160,7 @@ void DesktopApp::UpdateDesktopWidgetCoverage(std::vector<RECT> coverage)
 bool DesktopApp::SyncDesktopWidgetOcclusion(const DesktopWidget& widget, const RECT& bounds)
 {
     const bool covered = CoversDesktopWidget(desktopWidgetCoverage_, bounds);
-    if (widgetEngine_ && (widget.type == DesktopWidgetType::LuaScript ||
-            widget.type == DesktopWidgetType::LuaStack))
+    if (widgetEngine_ && IsLuaDesktopSurface(widget))
     {
         if (const auto* content = ResolveLuaWidgetContent(&widget))
             widgetEngine_->SetWidgetDesktopOccluded(content->id, covered);
@@ -651,6 +650,11 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
             continue;
         }
 
+        if (auto* collection = dynamic_cast<ScriptedCollection*>(widgetContainer))
+        {
+            widgetItem = &collection->renderer;
+            widgetContainer = nullptr;
+        }
         auto* luaWidget = dynamic_cast<LuaScript*>(widgetItem);
         const auto* content = luaWidget ? ResolveLuaWidgetContent(widgetData) : nullptr;
         const std::wstring contentId = content ? content->id : widgetId;

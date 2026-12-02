@@ -1290,6 +1290,17 @@ function widget.setTitle(title) end
 
 function widget.openSettings() end
 
+---Ordered membership of the native collection owning this renderer.
+---@param knownRevision? integer
+---@return integer? revision
+---@return table[]? members Omitted when the revision matches.
+function widget.collectionItems(knownRevision) end
+
+---Open the owner's native collection popup from a trusted user gesture.
+---@return boolean accepted
+---@return string? error
+function widget.openCollection() end
+
 ---@param options? SnowWidgetPanelOptions
 ---The first successful panel scene automatically receives keyboard focus unless the opening action explicitly calls control.focus().
 function widget.openPanel(options) end

@@ -3702,6 +3702,7 @@ std::unique_ptr<Widget> CreateWidget(DesktopWidget* data, DesktopApp* app)
     switch (data->type)
     {
     case DesktopWidgetType::Collection:
+        if (data->HasCollectionRenderer()) return std::make_unique<ScriptedCollection>(data, app);
         return std::make_unique<Collection>(data, app);
     case DesktopWidgetType::CollectionGroup:
         return std::make_unique<CollectionGroup>(data, app);

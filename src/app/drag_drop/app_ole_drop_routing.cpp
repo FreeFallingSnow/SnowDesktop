@@ -16,7 +16,7 @@ size_t DesktopApp::HitTestLuaFileDropTarget(POINT point) const
     if (!widgetEngine_ || IsPointOccludedByOpenPopup(point))
         return static_cast<size_t>(-1);
     const auto index = HitTestStandaloneWidgetIndex(point);
-    if (index >= widgets_.size() || !IsLuaDesktopSurface(widgets_[index]) ||
+    if (index >= widgets_.size() || (widgets_[index].HasCollectionRenderer() || widgets_[index].collectionRenderer) || !IsLuaDesktopSurface(widgets_[index]) ||
         HitTestStandaloneWidget(index, point) != WidgetHit::Content)
         return static_cast<size_t>(-1);
     const auto* content = ResolveLuaWidgetContent(&widgets_[index]);

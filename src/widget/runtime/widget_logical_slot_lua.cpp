@@ -348,6 +348,39 @@ void PushLogicalSlotHandle(lua_State* state,
 
 }
 
+int lua_CollectionItems(lua_State* state)
+{
+    if (!RequirePermission(state, "desktop.read")) return 0;
+    const auto knownRevision = luaL_optinteger(state, 1, -1);
+    const auto* host = BoundWidgetEngine(state);
+    const auto* snapshot = host ? host->CollectionPresentation(BoundWidgetId(state), BoundWidgetRuntimeToken(state)) : nullptr;
+    if (!snapshot) return 0;
+    lua_pushinteger(state, static_cast<lua_Integer>(snapshot->revision));
+    if (knownRevision >= 0 && static_cast<std::uint64_t>(knownRevision) == snapshot->revision) return 1;
+    lua_createtable(state, static_cast<int>(snapshot->items.size()), 0);
+    lua_Integer index = 0;
+    for (const auto& item : snapshot->items)
+    {
+        PushLogicalSlotItem(state, item);
+        lua_rawseti(state, -2, ++index);
+    }
+    return 2;
+}
+
+int lua_OpenCollection(lua_State* state)
+{
+    auto* host = BoundWidgetEngine(state);
+    std::string error;
+    if (host && host->OpenNativeCollection(BoundWidgetId(state), BoundWidgetRuntimeToken(state), error))
+    {
+        lua_pushboolean(state, 1);
+        return 1;
+    }
+    lua_pushboolean(state, 0);
+    lua_pushstring(state, host ? error.c_str() : "hostUnavailable");
+    return 2;
+}
+
 int lua_SlotsBinding(lua_State* state)
 {
     PushLogicalSlotHandle(state,

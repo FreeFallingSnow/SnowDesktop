@@ -454,6 +454,8 @@ bool DecodeWidgets(const JsonValue& root, Document& document,
             !ReadString(object, "sourceDesktopItemKey",
                 path + ".sourceDesktopItemKey", record.sourceDesktopItemKey,
                 error) ||
+            !ReadString(object, "collectionRendererId", path + ".collectionRendererId", record.collectionRendererId, error) ||
+            !ReadBoolean(object, "collectionRenderer", path + ".collectionRenderer", record.collectionRenderer, error) ||
             !ReadString(object, "packageId", path + ".packageId",
                 record.packageId, error) ||
             !ReadString(object, "packageSourceProvider",

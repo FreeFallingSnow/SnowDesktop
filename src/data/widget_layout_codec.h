@@ -130,6 +130,8 @@ inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Enc
          << ", \"y\": " << gridCell.row
          << ", \"w\": " << std::max(1, w.gridSpan.columns)
          << ", \"h\": " << std::max(1, w.gridSpan.rows);
+    if (w.collectionRenderer) file << ", \"collectionRenderer\": true";
+    if (w.HasCollectionRenderer()) file << ", \"collectionRendererId\": \"" << escape(w.collectionRendererId) << "\"";
     if (w.barPlacement.OnBar())
         file << ", \"barPosition\": " << static_cast<int>(w.barPlacement.position)
              << ", \"barOrder\": " << w.barPlacement.order

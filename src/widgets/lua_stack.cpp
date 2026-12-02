@@ -1,4 +1,5 @@
 #include "lua_stack.h"
+#include "collection_renderer_binding.h"
 #include "widget_group_membership.h"
 
 #include <algorithm>
@@ -151,6 +152,11 @@ size_t SurfaceOwner(const std::vector<DesktopWidget>& widgets, std::wstring_view
     });
     if (child == widgets.end()) return widgets.size();
     const size_t index = static_cast<size_t>(child - widgets.begin());
+    if (child->collectionRenderer)
+    {
+        const auto bound = collection_renderer::Owner(widgets, instance);
+        if (bound < widgets.size()) return bound;
+    }
     const size_t owner = Owner(widgets, instance);
     if (owner >= widgets.size()) return child->barPlacement.ReplacesDesktop() ? widgets.size() : index;
     return !widgets[owner].barPlacement.ReplacesDesktop() && Active(widgets, owner, presentation) == index

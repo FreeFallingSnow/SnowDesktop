@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "widgets/collection_renderer_binding.h"
 #include "common/l10n.h"
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
@@ -32,6 +33,7 @@
 namespace
 {
 using snowdesktop::background_menu_order::kLuaStackSwitchFirst;
+constexpr UINT kReleaseCollectionRenderer = 43789;
 constexpr UINT kLuaStackRelease = 43788;
 constexpr UINT kLuaStackSwitchLast = 65534;
 constexpr UINT kDockChooseIcon = 43770;
@@ -506,6 +508,15 @@ void DesktopApp::DeleteWidgetFromContextMenu(const std::wstring& widgetId,
     };
     auto widgetIndex = FindWidgetIndexById(widgetId);
     if (!matches(widgetIndex)) return;
+    if (widgets_[widgetIndex].HasCollectionRenderer())
+    {
+        const auto renderer = FindWidgetIndexById(widgets_[widgetIndex].collectionRendererId);
+        if (renderer >= widgets_.size() || !widgets_[renderer].collectionRenderer) return;
+        const auto id = widgets_[renderer].id;
+        const auto package = widgets_[renderer].packageId;
+        DeleteWidgetFromContextMenu(id, package, DesktopWidgetType::LuaScript, screenPoint);
+        return;
+    }
     const bool requiresConfirmation =
         widgets_[widgetIndex].type == DesktopWidgetType::LuaScript &&
         (!widgetEngine_ || widgetEngine_->RequiresRemovalConfirmation(
@@ -537,9 +548,10 @@ void DesktopApp::DeleteWidgetFromContextMenu(const std::wstring& widgetId,
                 if (auto* dock = dynamic_cast<DockContainer*>(container.get()))
                     dock->PrepareEntryRemoval(i);
     const std::wstring deletedWidgetId = widgets_[widgetIndex].id;
+    const auto bound = snowdesktop::collection_renderer::Owner(widgets_, deletedWidgetId);
+    if (bound < widgets_.size()) widgets_[bound].collectionRendererId.clear();
     const auto deletedBarPlacement = widgets_[widgetIndex].barPlacement;
-    const bool deletedLuaInstance =
-        widgets_[widgetIndex].type == DesktopWidgetType::LuaScript;
+    const bool deletedLuaInstance = widgets_[widgetIndex].HasLuaRenderer();
     if (widgets_[widgetIndex].type == DesktopWidgetType::CollectionGroup)
     {
         if (popupWidgetIndex_ < widgets_.size() &&
@@ -640,6 +652,7 @@ void DesktopApp::ShowWidgetContextMenu(
         catch (const snowdesktop::control::Error&) { MessageBeep(MB_ICONWARNING); return false; }
     };
     const auto menuPackageId = widget.packageId;
+    const auto boundRendererId = widget.collectionRendererId;
     const auto menuWidgetType = widget.type;
     const bool dockIconMenu = ((dockRenameAnchor.has_value() && widget.gridCell.pageId == kDockPageId) ||
         (snowdesktop::single_cell_widget::IsSingleCell(widget) && widget.singleCellIconMode)) &&
@@ -870,6 +883,8 @@ void DesktopApp::ShowWidgetContextMenu(
     if (widget.type == DesktopWidgetType::Collection)
     {
         AppendMenuW(menu, MF_STRING, kContextWidgetOpen, _LW("app.interact.open_all"));
+        if (widget.HasCollectionRenderer())
+            AppendMenuW(menu, MF_STRING, kReleaseCollectionRenderer, _LW("app.collection_renderer.release"));
         appendFanToggle();
         if (generalSettings_.demoModeEnabled &&
             demoIdentityAssetsAvailable_)
@@ -1398,6 +1413,47 @@ void DesktopApp::ShowWidgetContextMenu(
     DestroyMenu(menu);
     ClearMenuIcons();
 
+    if (command == kReleaseCollectionRenderer)
+    {
+        const auto owner = FindWidgetIndexById(menuWidgetId);
+        const auto child = FindWidgetIndexById(boundRendererId);
+        if (owner >= widgets_.size() || child >= widgets_.size() || boundRendererId.empty() ||
+            widgets_[owner].collectionRendererId != boundRendererId) return;
+        auto& collection = widgets_[owner];
+        auto& renderer = widgets_[child];
+        std::unordered_set<std::wstring> occupied;
+        GridSpan span = renderer.gridSpan;
+        auto landing = FindFileGroupReleaseLanding(child, renderer.gridCell, occupied, &span);
+        if (!landing)
+        {
+            GridCell freeCell;
+            const auto& preferred = renderer.gridCell;
+            if (!FindDockReturnCell(occupied, preferred.pageId, 0, span, freeCell))
+            {
+                MessageBeep(MB_ICONWARNING);
+                return;
+            }
+            landing = freeCell;
+        }
+        if (!IsGroupedWidget(collection) && collection.gridCell.pageId != kDockPageId)
+        {
+            renderer.gridCell = collection.gridCell;
+            renderer.gridSpan = collection.gridSpan;
+            collection.gridCell = *landing;
+            collection.gridSpan = span;
+        }
+        else
+        {
+            renderer.gridCell = *landing;
+            renderer.gridSpan = span;
+        }
+        collection.collectionRendererId.clear();
+        if (widgetEngine_) widgetEngine_->UnloadWidget(boundRendererId);
+        LayoutItems();
+        RequestLayoutSave();
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return;
+    }
     if (autoCollectPending && effectiveSourceIndex < widgets_.size() &&
         widgets_[effectiveSourceIndex].type == DesktopWidgetType::FileCategories)
     {

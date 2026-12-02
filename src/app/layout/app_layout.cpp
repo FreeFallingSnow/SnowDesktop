@@ -420,6 +420,9 @@ void DesktopApp::LoadLayoutSlots()
         widget.sourceFolderPath = Utf8ToWide(saved.sourceFolderPath);
         widget.sourceDesktopItemKey = Utf8ToWide(saved.sourceDesktopItemKey);
         widget.packageId = Utf8ToWide(saved.packageId);
+        widget.collectionRenderer = widget.type == DesktopWidgetType::LuaScript &&
+            (saved.collectionRenderer || (!widget.packageId.empty() && WidgetEngine::GetWidgetManifest(widget.packageId).extendsCollection));
+        if (widget.type == DesktopWidgetType::Collection) widget.collectionRendererId = Utf8ToWide(saved.collectionRendererId);
         widget.packageSourceProvider = Utf8ToWide(
             saved.packageSourceProvider);
         widget.packageSourceExternalItemId = Utf8ToWide(

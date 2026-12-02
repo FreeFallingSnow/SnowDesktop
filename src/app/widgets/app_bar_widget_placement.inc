@@ -20,6 +20,7 @@ bool DesktopApp::IsBarWidgetPlacementDrag() const
     if (widgetAction_ != WidgetAction::Move || mouseDownWidgetIndex_ >= widgets_.size() || !widgetEngine_)
         return false;
     const auto& widget = widgets_[mouseDownWidgetIndex_];
+    if (widget.HasCollectionRenderer() || widget.collectionRenderer) return false;
     return widget.type == DesktopWidgetType::LuaStack
         ? CanDockLuaWidget(widget)
         : widgetEngine_->GetBarPresentation(widget.id).has_value();

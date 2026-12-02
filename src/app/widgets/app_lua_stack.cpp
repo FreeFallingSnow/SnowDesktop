@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "widgets/collection_renderer_binding.h"
 #include "widgets/lua_logical_slot.h"
 #include "widgets/lua_stack.h"
 #include "widget/runtime/widget_engine.h"
@@ -17,6 +18,11 @@
 const DesktopWidget* DesktopApp::ResolveLuaWidgetContent(const DesktopWidget* widget) const
 {
     if (!widget) return nullptr;
+    if (widget->HasCollectionRenderer())
+    {
+        const auto index = FindWidgetIndexById(widget->collectionRendererId);
+        return index < widgets_.size() && widgets_[index].collectionRenderer ? &widgets_[index] : nullptr;
+    }
     if (widget->type == DesktopWidgetType::LuaScript) return widget;
     const size_t index = FindWidgetIndexById(widget->id);
     const size_t active = snowdesktop::lua_stack::Active(widgets_, index, &luaStackMemberDrag_);
@@ -30,13 +36,18 @@ DesktopWidget* DesktopApp::ResolveLuaWidgetContent(DesktopWidget* widget) const
 
 const DesktopWidget& DesktopApp::ResolveLuaWidgetFrameOwner(const DesktopWidget& widget) const
 {
+    if (widget.collectionRenderer)
+    {
+        const auto index = snowdesktop::collection_renderer::Owner(widgets_, widget.id);
+        if (index < widgets_.size()) return widgets_[index];
+    }
     const size_t owner = snowdesktop::lua_stack::Owner(widgets_, widget.id);
     return owner < widgets_.size() ? widgets_[owner] : widget;
 }
 
 bool DesktopApp::IsLuaDesktopSurface(const DesktopWidget& widget) const
 {
-    return snowdesktop::lua_stack::IsSurface(widget.type);
+    return widget.HasCollectionRenderer() || snowdesktop::lua_stack::IsSurface(widget.type);
 }
 
 bool DesktopApp::CanStackLuaWidgets(size_t source, size_t target,

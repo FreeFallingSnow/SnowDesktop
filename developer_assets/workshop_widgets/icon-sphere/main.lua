@@ -4,7 +4,9 @@ local colors = { 0x277CC1, 0xBB6953, 0x437E73, 0x7965A2, 0x437B9E, 0x986232 }
 local glyphs = { 0xF07B, 0xF15C, 0xF001, 0xF03E, 0xF0AC, 0xF073 }
 
 local function readCollection(model, preview)
-    local items = model.collection:items()
+    local revision, items = widget.collectionItems(model.revision)
+    if not items then return end
+    model.revision = revision
     local count = preview and #items == 0 and 23 or #items
     model.points = {}
     for i = 1, count do
@@ -20,10 +22,8 @@ local function readCollection(model, preview)
 end
 
 local function setup(context)
-    local model = { collection = slots.collection("favorites"), yaw = 0, pitch = 0,
-        speedX = 0, speedY = 0, projected = {}, preview = context.preview }
-    readCollection(model, context.preview)
-    return model
+    return { yaw = 0, pitch = 0, speedX = 0, speedY = 0,
+        points = {}, projected = {}, preview = context.preview }
 end
 
 local function project(model, cx, cy, radius)
@@ -56,6 +56,7 @@ local function iconAt(model, x, y)
 end
 
 local function render(_, model)
+    readCollection(model, model.preview)
     local w, h = layout.width(), layout.height()
     local short = math.min(w, h)
     if short < 2 then return end
@@ -110,10 +111,7 @@ local function stop(model)
 end
 
 local function event(_, model, e)
-    if e.kind == "slot.changed" then
-        readCollection(model, model.preview)
-        widget.invalidate()
-    elseif e.kind == "frame" and e.id == FRAME then
+    if e.kind == "frame" and e.id == FRAME then
         local dt = math.min(50, e.deltaMs or 0)
         model.yaw = model.yaw + model.speedX * dt
         model.pitch = model.pitch + model.speedY * dt
@@ -125,7 +123,7 @@ local function event(_, model, e)
         if e.id == "hover" then
             widget.invalidate()
         elseif e.id == "expand" then
-            model.collection:open()
+            widget.openCollection()
         elseif e.id == "down" then
             stop(model)
             model.drag = {x=e.x, y=e.y, startX=e.x, startY=e.y, last=time.monotonic()}
@@ -162,10 +160,9 @@ local function event(_, model, e)
             if model.moved and e.source ~= "keyboard" then return end
             local item = e.source ~= "keyboard" and iconAt(model, e.x, e.y)
             if item and item.availability == "available" then
-                local name = item.kind == "app.reference" and "app.launch" or "shell.openItem"
-                task.start(name, {ref=item.reference})
+                task.start("shell.openItem", {ref=item.reference})
             else
-                model.collection:open()
+                widget.openCollection()
             end
         end
     end

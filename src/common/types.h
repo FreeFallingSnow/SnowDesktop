@@ -546,6 +546,11 @@ struct DesktopWidget
     bool folderSortAscending = true;
     std::wstring activeCategoryId;
     std::vector<std::wstring> categoryTabOrder;
+    bool collectionRenderer = false; // Lua package accepts an existing native collection.
+    std::wstring collectionRendererId; // Native collection -> renderer instance, independent of its package.
+    bool HasCollectionRenderer() const { return type == DesktopWidgetType::Collection && !collectionRendererId.empty(); }
+    bool HasLuaRenderer() const { return type == DesktopWidgetType::LuaScript || HasCollectionRenderer(); }
+
     std::wstring packageId;        ///< Lua package UUID used by layouts/runtime
     std::wstring packageSourceProvider; ///< Package provider captured for recovery
     std::wstring packageSourceExternalItemId; ///< Provider item identity captured for recovery
