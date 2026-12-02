@@ -3067,5 +3067,11 @@
   "appearance.scene.noOverride": "No sobrescribir",
   "core.drag.bar_show_hidden_hint": "Mantén pulsada la barra espaciadora para mostrar temporalmente los elementos ocultos",
   "app.lua_stack.detach_from_stack": "Sacar de la pila",
-  "app.lua_stack.move_out_stack": "Sacar toda la pila"
+  "app.lua_stack.move_out_stack": "Sacar toda la pila",
+  "statusBar.readoutUsageOnly": "Solo uso",
+  "statusBar.readoutTemperatureOnly": "Solo temperatura",
+  "statusBar.readoutRamOnly": "Solo RAM",
+  "statusBar.readoutVramOnly": "Solo VRAM",
+  "statusBar.readoutCpuPowerOnly": "Solo consumo de CPU",
+  "statusBar.readoutGpuPowerOnly": "Solo consumo de GPU"
 }

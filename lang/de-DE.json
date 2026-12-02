@@ -3067,5 +3067,11 @@
   "appearance.scene.noOverride": "Nicht überschreiben",
   "core.drag.bar_show_hidden_hint": "Leertaste gedrückt halten, um ausgeblendete Elemente vorübergehend anzuzeigen",
   "app.lua_stack.detach_from_stack": "Aus dem Stapel lösen",
-  "app.lua_stack.move_out_stack": "Ganzen Stapel verschieben"
+  "app.lua_stack.move_out_stack": "Ganzen Stapel verschieben",
+  "statusBar.readoutUsageOnly": "Nur Auslastung",
+  "statusBar.readoutTemperatureOnly": "Nur Temperatur",
+  "statusBar.readoutRamOnly": "Nur RAM",
+  "statusBar.readoutVramOnly": "Nur VRAM",
+  "statusBar.readoutCpuPowerOnly": "Nur CPU-Leistung",
+  "statusBar.readoutGpuPowerOnly": "Nur GPU-Leistung"
 }

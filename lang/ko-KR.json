@@ -3067,5 +3067,11 @@
   "appearance.scene.noOverride": "재정의하지 않음",
   "core.drag.bar_show_hidden_hint": "스페이스바를 누르고 있는 동안 숨겨진 항목을 표시합니다",
   "app.lua_stack.detach_from_stack": "스택에서 꺼내기",
-  "app.lua_stack.move_out_stack": "스택 전체 옮기기"
+  "app.lua_stack.move_out_stack": "스택 전체 옮기기",
+  "statusBar.readoutUsageOnly": "사용률만",
+  "statusBar.readoutTemperatureOnly": "온도만",
+  "statusBar.readoutRamOnly": "RAM만",
+  "statusBar.readoutVramOnly": "VRAM만",
+  "statusBar.readoutCpuPowerOnly": "CPU 소비 전력만",
+  "statusBar.readoutGpuPowerOnly": "GPU 소비 전력만"
 }

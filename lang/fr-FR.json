@@ -3067,5 +3067,11 @@
   "appearance.scene.noOverride": "Ne pas remplacer",
   "core.drag.bar_show_hidden_hint": "Maintenez la barre d’espace enfoncée pour afficher temporairement les éléments masqués",
   "app.lua_stack.detach_from_stack": "Sortir de la pile",
-  "app.lua_stack.move_out_stack": "Déplacer toute la pile"
+  "app.lua_stack.move_out_stack": "Déplacer toute la pile",
+  "statusBar.readoutUsageOnly": "Utilisation seule",
+  "statusBar.readoutTemperatureOnly": "Température seule",
+  "statusBar.readoutRamOnly": "RAM seule",
+  "statusBar.readoutVramOnly": "VRAM seule",
+  "statusBar.readoutCpuPowerOnly": "Puissance CPU seule",
+  "statusBar.readoutGpuPowerOnly": "Puissance GPU seule"
 }

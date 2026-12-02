@@ -3067,5 +3067,11 @@
   "appearance.scene.noOverride": "No override",
   "core.drag.bar_show_hidden_hint": "Hold Space to temporarily show hidden items",
   "app.lua_stack.detach_from_stack": "Move out of stack",
-  "app.lua_stack.move_out_stack": "Move whole stack out"
+  "app.lua_stack.move_out_stack": "Move whole stack out",
+  "statusBar.readoutUsageOnly": "Utilization only",
+  "statusBar.readoutTemperatureOnly": "Temperature only",
+  "statusBar.readoutRamOnly": "RAM only",
+  "statusBar.readoutVramOnly": "VRAM only",
+  "statusBar.readoutCpuPowerOnly": "CPU power only",
+  "statusBar.readoutGpuPowerOnly": "GPU power only"
 }

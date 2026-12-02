@@ -3067,5 +3067,11 @@
   "appearance.scene.noOverride": "不覆寫",
   "core.drag.bar_show_hidden_hint": "按住空白鍵暫時顯示隱藏項目",
   "app.lua_stack.detach_from_stack": "從堆疊移出",
-  "app.lua_stack.move_out_stack": "移出堆疊"
+  "app.lua_stack.move_out_stack": "移出堆疊",
+  "statusBar.readoutUsageOnly": "僅顯示使用率",
+  "statusBar.readoutTemperatureOnly": "僅顯示溫度",
+  "statusBar.readoutRamOnly": "僅顯示記憶體",
+  "statusBar.readoutVramOnly": "僅顯示顯示記憶體",
+  "statusBar.readoutCpuPowerOnly": "僅顯示 CPU 功耗",
+  "statusBar.readoutGpuPowerOnly": "僅顯示 GPU 功耗"
 }
