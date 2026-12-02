@@ -77,19 +77,42 @@ bool IsRegularNonReparseFile(const std::filesystem::path& path)
 
 bool ContainsExistingReparsePoint(const std::filesystem::path& path)
 {
-    std::error_code error;
     std::filesystem::path current = path.root_path();
     for (const auto& component : path.relative_path())
     {
         current /= component;
-        if (!std::filesystem::exists(current, error))
+        const DWORD attributes = GetFileAttributesW(current.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES)
         {
-            error.clear();
+            const DWORD error = GetLastError();
+            if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+                return true;
             continue;
         }
-        if (error || IsReparsePoint(current)) return true;
+        if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) return true;
     }
     return false;
+}
+
+enum class SkillDestination { Missing, Directory, DirectorySymlink, Unsafe };
+
+SkillDestination InspectSkillDestination(const std::filesystem::path& path)
+{
+    WIN32_FIND_DATAW data{};
+    const HANDLE search = FindFirstFileW(path.c_str(), &data);
+    if (search == INVALID_HANDLE_VALUE)
+    {
+        const DWORD error = GetLastError();
+        return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND
+            ? SkillDestination::Missing : SkillDestination::Unsafe;
+    }
+    FindClose(search);
+    if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+        return SkillDestination::Unsafe;
+    if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0)
+        return SkillDestination::Directory;
+    return data.dwReserved0 == IO_REPARSE_TAG_SYMLINK
+        ? SkillDestination::DirectorySymlink : SkillDestination::Unsafe;
 }
 
 bool SkillTreeIsSafe(const std::filesystem::path& path,
@@ -155,12 +178,6 @@ bool CopySkillTree(const std::filesystem::path& source,
     const std::filesystem::path& destination, std::string& error)
 {
     std::error_code filesystemError;
-    std::filesystem::create_directory(destination, filesystemError);
-    if (filesystemError)
-    {
-        error = "cannot create the temporary Skill directory";
-        return false;
-    }
     for (std::filesystem::recursive_directory_iterator iterator(source,
              std::filesystem::directory_options::skip_permission_denied,
              filesystemError), end;
@@ -273,18 +290,23 @@ SkillInstallStatus InspectAgentSkill(
     }
     status.bundledRevision = *bundledRevision;
 
-    if (!std::filesystem::exists(status.target, filesystemError))
+    if (ContainsExistingReparsePoint(status.agent.skillsRoot))
     {
-        if (filesystemError)
-        {
-            error = "cannot inspect the Agent Skill destination";
-            return status;
-        }
+        error = "the Agent Skill root is unavailable or unsafe";
+        return status;
+    }
+    const auto destination = InspectSkillDestination(status.target);
+    if (destination == SkillDestination::Missing)
+    {
         status.state = SkillInstallState::NotInstalled;
         return status;
     }
-    if (!std::filesystem::is_directory(status.target, filesystemError) ||
-        filesystemError || ContainsExistingReparsePoint(status.target))
+    if (destination == SkillDestination::DirectorySymlink)
+    {
+        status.state = SkillInstallState::UpdateAvailable;
+        return status;
+    }
+    if (destination == SkillDestination::Unsafe)
     {
         error = "the Agent Skill destination is unsafe or is not a directory";
         return status;
@@ -326,16 +348,17 @@ bool InstallOrUpdateAgentSkill(const SkillInstallStatus& status,
     }
     const auto skillsRoot = status.target.parent_path();
     std::error_code filesystemError;
-    std::filesystem::create_directories(skillsRoot, filesystemError);
+    if (!ContainsExistingReparsePoint(skillsRoot))
+        std::filesystem::create_directories(skillsRoot, filesystemError);
     if (filesystemError || ContainsExistingReparsePoint(skillsRoot))
     {
         error = "the Agent Skill root is unavailable or unsafe";
         return false;
     }
-    if (std::filesystem::exists(status.target, filesystemError) &&
-        (filesystemError || IsReparsePoint(status.target)))
+    const auto destination = InspectSkillDestination(status.target);
+    if (destination == SkillDestination::Unsafe)
     {
-        error = "the existing Agent Skill cannot be a reparse point";
+        error = "the Agent Skill destination is unsafe or is not a directory";
         return false;
     }
 
@@ -345,10 +368,10 @@ bool InstallOrUpdateAgentSkill(const SkillInstallStatus& status,
         (L"." + std::wstring(SkillDirectoryName(status.package)) + L".install-" + suffix);
     const auto backup = skillsRoot /
         (L"." + std::wstring(SkillDirectoryName(status.package)) + L".backup-" + suffix);
-    if (std::filesystem::exists(staging, filesystemError) ||
-        std::filesystem::exists(backup, filesystemError))
+    if (InspectSkillDestination(backup) != SkillDestination::Missing ||
+        !std::filesystem::create_directory(staging, filesystemError))
     {
-        error = "a conflicting Skill installation transaction already exists";
+        error = "cannot reserve the temporary Skill installation directory";
         return false;
     }
     if (!CopySkillTree(status.source, staging, error))
@@ -390,35 +413,42 @@ bool InstallOrUpdateAgentSkill(const SkillInstallStatus& status,
         }
     }
 
-    const bool hadExisting = std::filesystem::exists(status.target,
-        filesystemError);
-    if (filesystemError)
+    if (ContainsExistingReparsePoint(skillsRoot))
     {
-        std::filesystem::remove_all(staging, filesystemError);
-        error = "cannot inspect the existing Agent Skill";
+        error = "the Agent Skill root changed during installation";
         return false;
     }
-    if (hadExisting)
+    if (InspectSkillDestination(status.target) != destination)
     {
-        std::filesystem::rename(status.target, backup, filesystemError);
-        if (filesystemError)
+        std::filesystem::remove_all(staging, filesystemError);
+        error = "the Agent Skill destination changed during installation";
+        return false;
+    }
+    const bool hadExisting = destination != SkillDestination::Missing;
+    if (hadExisting && !MoveFileW(status.target.c_str(), backup.c_str()))
+    {
+        std::filesystem::remove_all(staging, filesystemError);
+        error = "cannot stage the existing Agent Skill for replacement";
+        return false;
+    }
+    if (!MoveFileW(staging.c_str(), status.target.c_str()))
+    {
+        error = "cannot activate the installed Agent Skill";
+        if (hadExisting && !MoveFileW(backup.c_str(), status.target.c_str()))
+            error += ". The previous entry remains in the backup directory";
+        std::filesystem::remove_all(staging, filesystemError);
+        return false;
+    }
+    if (destination == SkillDestination::DirectorySymlink)
+    {
+        // Remove only the saved directory link. Its target may be shared by other assistants.
+        if (!RemoveDirectoryW(backup.c_str()))
         {
-            std::filesystem::remove_all(staging, filesystemError);
-            error = "cannot stage the existing Agent Skill for replacement";
+            error = "the Skill was updated, but the previous directory link could not be removed";
             return false;
         }
     }
-    std::filesystem::rename(staging, status.target, filesystemError);
-    if (filesystemError)
-    {
-        std::error_code rollbackError;
-        if (hadExisting)
-            std::filesystem::rename(backup, status.target, rollbackError);
-        std::filesystem::remove_all(staging, rollbackError);
-        error = "cannot activate the installed Agent Skill";
-        return false;
-    }
-    if (hadExisting)
+    else if (hadExisting)
         std::filesystem::remove_all(backup, filesystemError);
     return true;
 }
