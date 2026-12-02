@@ -2952,8 +2952,16 @@ struct StatusBar::Impl
                         if (canceledMenu && self->owner.dockChanged) self->owner.dockChanged(false);
                         return 0;
                     }
-                if (message == WM_MOUSEWHEEL && self->RouteWidgetPointer(message, wp, point,
-                    HitTestStatusBarItems(self->items, point))) return 0;
+                const auto hit = HitTestStatusBarItems(self->items, point);
+                const auto switchStack = [&] {
+                    // Ctrl chooses the stack here. The shared stack handler receives a regular wheel delta.
+                    return message == WM_MOUSEWHEEL && GET_WHEEL_DELTA_WPARAM(wp) != 0 && hit &&
+                        self->items[*hit].widget &&
+                        self->RouteWidgetPointer(message, wp & ~static_cast<WPARAM>(MK_CONTROL), point, hit);
+                };
+                const bool preferStack = (GET_KEYSTATE_WPARAM(wp) & MK_CONTROL) != 0;
+                if (preferStack && switchStack()) return 0;
+
                 auto& layout = self->contentLayout;
                 const int delta = message == WM_MOUSEHWHEEL ? -GET_WHEEL_DELTA_WPARAM(wp) : GET_WHEEL_DELTA_WPARAM(wp);
                 const LONG step = static_cast<LONG>(std::ceil(56 * self->TrayScale()));
@@ -2979,12 +2987,20 @@ struct StatusBar::Impl
                         }
                     if (layout.tray.Maximum() > 0) return 0;
                 }
+                bool overScrollableBand = false;
                 for (auto* band : {&layout.left, &layout.statusRight, &layout.dockRight})
-                    if (PtInRect(&band->viewport, point) && band->Maximum() > 0)
+                {
+                    if (!PtInRect(&band->viewport, point) || band->Maximum() <= 0) continue;
+                    if ((delta > 0 && band->offset > 0) ||
+                        (delta < 0 && band->offset < band->Maximum()))
                     {
                         scrollBand(*band, delta);
                         return 0;
                     }
+                    overScrollableBand = true;
+                    break;
+                }
+                if ((!preferStack && switchStack()) || overScrollableBand) return 0;
                 break;
             }
             case WM_MOUSELEAVE:
