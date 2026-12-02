@@ -292,16 +292,17 @@ private:
     size_t ModelEntryCount() const;
     bool HasImplicitSearchSlot() const;
     RECT FirstVisibleFileSlot() const;
+    LONG FileSectionStartAtPoint(POINT point) const;
     size_t SortableEntryCount() const;
     size_t FolderEntryCount() const;
     size_t FolderEntryBegin() const;
-    size_t EmptyRunningDragFixedSlots() const;
-    size_t EmptyRunningDragFileSlots() const;
+    float EmptyRunningDragFixedUnits() const;
     bool IsRecycleBinDrag() const;
     bool HasOnlyFolderDragSource() const;
     bool IsFolderDragSource(Item* source) const;
     bool HasMixedFolderDragSource() const;
     snowdesktop::dock_folder_rules::InsertRange GetDragInsertRange(POINT point) const;
+    size_t GetInsertIndexAtPoint(POINT point, snowdesktop::dock_folder_rules::InsertRange range) const;
     void DrawPartitionInsertionPreview(ID2D1DeviceContext* context, size_t insertIndex,
         snowdesktop::dock_folder_rules::InsertRange range, bool folderSource) const;
     RECT InsertionBodyBounds(const Slot& slot, RECT visual) const;
@@ -309,7 +310,7 @@ private:
     int ItemPitch() const;
     size_t PendingFileCount(bool folders) const;
     float AdditionalSlotUnits(bool folders) const;
-    std::vector<std::pair<RECT, std::shared_ptr<FolderEntry>>> pendingFileCells_;
+    std::array<std::vector<std::pair<RECT, std::shared_ptr<FolderEntry>>>, 2> pendingFileCells_;
     int ScaledSpacing() const;
     int ScaledSeparatorGap() const;
     float RunningSlotUnits() const;
