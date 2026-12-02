@@ -363,7 +363,6 @@ struct JoinedGlassShape
 {
     RECT bounds{};
     RECT bar{}, dock{};
-    bool horizontal = true, dockAfter = true;
 };
 
 JoinedGlassShape ResolveJoinedGlassShape(const RECT& bar, const RECT& dock)
@@ -377,7 +376,7 @@ JoinedGlassShape ResolveJoinedGlassShape(const RECT& bar, const RECT& dock)
         const bool dockAfter = normalEnd(bar) == normalStart(dock);
         if (!dockAfter && normalEnd(dock) != normalStart(bar)) continue;
         if (tangentStart(dock) < tangentStart(bar) || tangentEnd(dock) > tangentEnd(bar)) continue;
-        JoinedGlassShape shape{{}, bar, dock, horizontal, dockAfter};
+        JoinedGlassShape shape{{}, bar, dock};
         UnionRect(&shape.bounds, &bar, &dock);
         OffsetRect(&shape.bar, -shape.bounds.left, -shape.bounds.top);
         OffsetRect(&shape.dock, -shape.bounds.left, -shape.bounds.top);
@@ -1745,99 +1744,40 @@ struct DesktopBackdropCompositor::Impl
         const JoinedGlassShape& shape, int radius)
     {
         namespace effects = snowdesktop::backdrop_srgb;
-        const auto tangentStart = [&](const RECT& rect) { return shape.horizontal ? rect.left : rect.top; };
-        const auto tangentEnd = [&](const RECT& rect) { return shape.horizontal ? rect.right : rect.bottom; };
-        const auto normalStart = [&](const RECT& rect) { return shape.horizontal ? rect.top : rect.left; };
-        const auto normalEnd = [&](const RECT& rect) { return shape.horizontal ? rect.bottom : rect.right; };
-        if (tangentStart(shape.bar) == tangentStart(shape.dock) &&
-            tangentEnd(shape.bar) == tangentEnd(shape.dock))
-            return CreateBlurBrush(radius);
-
         EnsureMaskGraphicsDevice(device);
-        const SIZE size{shape.bounds.right - shape.bounds.left, shape.bounds.bottom - shape.bounds.top};
-        const LONG seam = shape.dockAfter ? normalEnd(shape.bar) : normalStart(shape.bar);
-        const LONG normalExtent = normalEnd(shape.dock) - normalStart(shape.dock);
-        const auto raw = wuc::CompositionEffectSourceParameter(L"backdrop");
-        const auto reflect = [&](bool flipY, LONG edge, LONG inside, LONG outside, bool increasing) {
-            // Keep the linear filter between pixel centers inside glass, so
-            // its second tap cannot read the outside of the original panel.
-            const float sourceSpan = std::max(.25f, static_cast<float>(inside - 1));
-            const float ratio = -static_cast<float>(std::max(inside, outside)) / sourceSpan;
-            const float boundary = static_cast<float>(edge);
-            const float firstCenter = boundary + (increasing ? -.5f : .5f);
-            const float offset = boundary - ratio * firstCenter;
-            const std::array<float, 6> transform{flipY ? 1.f : ratio, 0.f, 0.f,
-                flipY ? ratio : 1.f, flipY ? 0.f : offset, flipY ? offset : 0.f};
-            return winrt::make_self<effects::Effect>(CLSID_D2D12DAffineTransform,
-                std::vector<wf::IInspectable>{wf::PropertyValue::CreateUInt32(
-                        inside > 1 ? D2D1_2DAFFINETRANSFORM_INTERPOLATION_MODE_LINEAR :
-                            D2D1_2DAFFINETRANSFORM_INTERPOLATION_MODE_NEAREST_NEIGHBOR),
-                    wf::PropertyValue::CreateUInt32(D2D1_BORDER_MODE_HARD),
-                    wf::PropertyValue::CreateSingleArray(transform), wf::PropertyValue::CreateSingle(0.f)},
-                std::vector<wge::IGraphicsEffectSource>{raw});
-        };
-        wge::IGraphicsEffectSource extension = *reflect(shape.horizontal, seam,
-            normalEnd(shape.bar) - normalStart(shape.bar), normalExtent, shape.dockAfter);
         winrt::com_ptr<ID2D1Factory> factory;
         device->GetFactory(factory.put());
-        Microsoft::WRL::ComPtr<ID2D1Geometry> outsideGeometry;
-        std::vector<std::pair<winrt::hstring, wuc::CompositionSurfaceBrush>> masks;
-        const auto addMask = [&](winrt::hstring name, ID2D1Geometry* geometry) {
-            const auto surface = CreateRadiusMask(size);
-            PaintRadiusMask(surface, geometry);
-            masks.emplace_back(name, MakeRadiusMaskBrush(surface));
-            return wuc::CompositionEffectSourceParameter(name);
-        };
-
-        for (const bool before : {true, false})
+        Microsoft::WRL::ComPtr<ID2D1Geometry> outline;
+        for (const RECT& rect : {shape.bar, shape.dock})
         {
-            const LONG inner = before ? tangentStart(shape.dock) : tangentEnd(shape.dock);
-            const LONG outer = before ? tangentStart(shape.bar) : tangentEnd(shape.bar);
-            const LONG tangentExtent = std::abs(inner - outer);
-            if (!tangentExtent) continue;
-            const auto point = [&](LONG tangent, LONG normal) {
-                const float u = static_cast<float>(inner + (before ? -tangent : tangent));
-                const float v = static_cast<float>(seam + (shape.dockAfter ? normal : -normal));
-                return shape.horizontal ? D2D1::Point2F(u, v) : D2D1::Point2F(v, u);
-            };
-            const auto corner = point(0, 0);
-            const auto farCorner = point(tangentExtent, normalExtent);
-            const auto box = D2D1::RectF(std::min(corner.x, farCorner.x), std::min(corner.y, farCorner.y),
-                std::max(corner.x, farCorner.x), std::max(corner.y, farCorner.y));
-            winrt::com_ptr<ID2D1RectangleGeometry> hole;
-            winrt::check_hresult(factory->CreateRectangleGeometry(box, hole.put()));
-            winrt::check_hresult(snowdesktop::panel_blur::Union(*factory.get(), outsideGeometry, *hole.get()));
-
-            // The diagonal divides pixels nearest the Dock from pixels nearest
-            // the bar. Both halves contain reflected glass, even at the divide.
-            winrt::com_ptr<ID2D1PathGeometry> nearerDock;
-            winrt::check_hresult(factory->CreatePathGeometry(nearerDock.put()));
-            winrt::com_ptr<ID2D1GeometrySink> sink;
-            winrt::check_hresult(nearerDock->Open(sink.put()));
-            const LONG diagonal = std::min(tangentExtent, normalExtent);
-            sink->BeginFigure(corner, D2D1_FIGURE_BEGIN_FILLED);
-            sink->AddLine(point(0, normalExtent));
-            sink->AddLine(point(diagonal, normalExtent));
-            sink->AddLine(point(diagonal, diagonal));
-            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-            winrt::check_hresult(sink->Close());
-            const auto dockMirror = reflect(!shape.horizontal, inner,
-                tangentEnd(shape.dock) - tangentStart(shape.dock), tangentExtent, !before);
-            const auto dockPadding = effects::Composite(D2D1_COMPOSITE_MODE_DESTINATION_IN, *dockMirror,
-                addMask(before ? L"joinedLeft" : L"joinedRight", nearerDock.get()));
-            extension = *effects::Composite(D2D1_COMPOSITE_MODE_SOURCE_OVER, extension, *dockPadding);
+            const auto bounds = D2D1::RectF(static_cast<float>(rect.left), static_cast<float>(rect.top),
+                static_cast<float>(rect.right), static_cast<float>(rect.bottom));
+            winrt::com_ptr<ID2D1RectangleGeometry> part;
+            winrt::check_hresult(factory->CreateRectangleGeometry(bounds, part.put()));
+            winrt::check_hresult(snowdesktop::panel_blur::Union(*factory.get(), outline, *part.get()));
         }
 
-        const auto padding = effects::Composite(D2D1_COMPOSITE_MODE_DESTINATION_IN, extension,
-            addMask(L"joinedOutside", outsideGeometry.Get()));
-        const auto source = effects::Composite(D2D1_COMPOSITE_MODE_SOURCE_OVER, raw, *padding);
+        const SIZE size{shape.bounds.right - shape.bounds.left, shape.bounds.bottom - shape.bounds.top};
+        const auto surface = CreateRadiusMask(size);
+        PaintRadiusMask(surface, outline.Get());
+
+        // Alpha carries the sum of valid Gaussian weights. The premultiplied
+        // color matrix divides RGB by that sum before setting alpha to one.
         auto blur = MakeBackdropBlur(radius);
-        blur->effectSource = *source;
-        const auto joinedFactory = compositor.CreateEffectFactory(*blur);
+        const auto masked = effects::Composite(D2D1_COMPOSITE_MODE_DESTINATION_IN, blur->effectSource,
+            wuc::CompositionEffectSourceParameter(L"joinedMask"));
+        blur->effectSource = *masked;
+        const float opaqueColor[]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+        const auto normalized = winrt::make_self<effects::Effect>(CLSID_D2D1ColorMatrix,
+            std::vector<wf::IInspectable>{wf::PropertyValue::CreateSingleArray(opaqueColor),
+                wf::PropertyValue::CreateUInt32(D2D1_COLORMATRIX_ALPHA_MODE_PREMULTIPLIED),
+                wf::PropertyValue::CreateBoolean(false)},
+            std::vector<wge::IGraphicsEffectSource>{*blur});
+        const auto joinedFactory = compositor.CreateEffectFactory(*normalized);
         winrt::check_hresult(joinedFactory.ExtendedError());
         auto brush = joinedFactory.CreateBrush();
         brush.SetSourceParameter(L"backdrop", compositor.CreateBackdropBrush());
-        for (const auto& [name, mask] : masks) brush.SetSourceParameter(name, mask);
+        brush.SetSourceParameter(L"joinedMask", MakeRadiusMaskBrush(surface));
         return brush;
     }
 
@@ -3435,6 +3375,7 @@ bool DesktopBackdropCompositor::JoinPopupBackdrop(std::uintptr_t owner, const RE
         return separate();
     }
 
+    const wchar_t* stage = L"backdrop.joined_target";
     try
     {
         auto next = std::make_shared<Impl::JoinedBackdrop>();
@@ -3474,7 +3415,9 @@ bool DesktopBackdropCompositor::JoinPopupBackdrop(std::uintptr_t owner, const RE
             reinterpret_cast<awucd::IDesktopWindowTarget**>(winrt::put_abi(next->target))));
         auto pane = first.compositor.CreateSpriteVisual();
         pane.Size({static_cast<float>(size.cx), static_cast<float>(size.cy)});
+        stage = L"backdrop.joined_brush";
         pane.Brush(first.CreateJoinedGlassBrush(drawDevice, shape, next->blurRadius));
+        stage = L"backdrop.joined_attach";
         next->target.Root(pane);
         if (!placeBelowBars(next->window)) return separate();
 
@@ -3493,7 +3436,7 @@ bool DesktopBackdropCompositor::JoinPopupBackdrop(std::uintptr_t owner, const RE
     }
     catch (const winrt::hresult_error& error)
     {
-        first.SetError(L"backdrop.joined_attach", error.code());
+        first.lastError = FormatHresult(stage, error.code());
     }
     return separate();
 }
