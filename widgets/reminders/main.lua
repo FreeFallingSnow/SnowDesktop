@@ -970,14 +970,18 @@ local function renderBar(context)
     local icon = context.surface == "dock" and fluent.addTask or fluent.taskList
     local iconSize = math.min(16 * scale, thickness * (vertical and 0.40 or 0.58))
     local inset = math.min(5 * scale, width * 0.11)
-    local left = vertical and inset or inset * 1.5 + iconSize
-    local textWidth = math.max(1, width - left - inset)
+    local gap = math.min(6 * scale, thickness * 0.20)
+    local iconAndGap = iconSize + gap
+    local available = math.max(1, width - 2 * inset - (vertical and 0 or iconAndGap))
     local font = math.min(13 * scale, thickness * (vertical and 0.37 or 0.54))
-    local measured = draw.measureText(count, font, 0, true).width
-    font = font * math.min(1, textWidth / math.max(1, measured + scale))
-    draw.glyph(icon, vertical and width / 2 or inset + iconSize / 2,
+    local measured = math.max(1, draw.measureText(count, font, 0, true).width + scale)
+    local textWidth = math.min(available, measured)
+    font = font * textWidth / measured
+    local left = (width - iconAndGap - textWidth) / 2
+    draw.glyph(icon, vertical and width / 2 or left + iconSize / 2,
         vertical and height * 0.29 or height / 2, iconSize, color, "fluent")
-    draw.text(left + textWidth / 2, vertical and height * 0.73 or height / 2,
+    draw.text(vertical and width / 2 or left + iconAndGap + textWidth / 2,
+        vertical and height * 0.73 or height / 2,
         count, font, color, textWidth, true, true, nil, nil, nil,
         { x = "center", y = "center" })
 
