@@ -1707,7 +1707,7 @@ private:
     /** @brief 鼠标进入其他窗口时清理所有悬浮状态。 */
     void OnMouseLeave();
     /** @brief 处理鼠标左键按下消息。 @param wp WPARAM @param lp LPARAM */
-    void OnLeftButtonDown(WPARAM wp, LPARAM lp);
+    void OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message = WM_LBUTTONDOWN);
     /** @brief 清理弹窗临时按下项及所有指向它的交互裸指针。 */
     void ClearPopupMouseDownItem();
     /** @brief 处理鼠标左键释放消息。 @param wp WPARAM @param point 完整客户端坐标 */
@@ -4515,11 +4515,21 @@ private:
         POINT lastPoint{};
         std::wstring contentId;
         snowdesktop::lua_stack::MemberDrag memberDrag{};
+        DWORD pressTime = 0;
+        bool doubleClick = false;
 
         const std::wstring& DraggedId() const { return memberDrag.Armed() ? contentId : id; }
         const snowdesktop::lua_stack::MemberDrag* Member() const { return memberDrag.Armed() ? &memberDrag : nullptr; }
     };
     BarWidgetPointerPress barWidgetPointer_;
+    struct BarWidgetClick
+    {
+        HWND window = nullptr;
+        std::wstring id;
+        std::wstring contentId;
+        DWORD pressTime = 0;
+    };
+    BarWidgetClick lastBarWidgetClick_;
     struct DockStackMeasurement
     {
         int thickness = 0;

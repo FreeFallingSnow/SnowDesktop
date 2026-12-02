@@ -1475,20 +1475,8 @@ bool WidgetEngine::OpenStatusBarWidgetPanel(const std::wstring& widgetId,
     return true;
 }
 
-bool WidgetEngine::InvokeWidgetDockAction(const std::wstring& widgetId, HMONITOR monitor,
-    int localX, int localY, const LuaWidgetBarPopupAnchor& popupAnchor, bool keyboard)
-{
-    return InvokeWidgetBarAction(widgetId, monitor, localX, localY, true, popupAnchor, keyboard);
-}
-
-bool WidgetEngine::InvokeWidgetStatusBarAction(const std::wstring& widgetId, HMONITOR monitor,
-    int localX, int localY, const LuaWidgetBarPopupAnchor& popupAnchor, bool keyboard)
-{
-    return InvokeWidgetBarAction(widgetId, monitor, localX, localY, false, popupAnchor, keyboard);
-}
-
 bool WidgetEngine::InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR monitor,
-    int localX, int localY, bool dock, const LuaWidgetBarPopupAnchor& popupAnchor, bool keyboard)
+    int localX, int localY, bool dock, const LuaWidgetBarPopupAnchor& popupAnchor, BarActivation activation)
 {
     const int index = FindWidget(widgetId);
     if (index < 0 || !d2dState_) return false;
@@ -1498,11 +1486,18 @@ bool WidgetEngine::InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR 
     const auto found = frames.find(monitor);
     if (found == frames.end()) return false;
     auto& frame = found->second;
+    const bool keyboard = activation == BarActivation::Keyboard;
+    const float x = static_cast<float>(localX);
+    const float y = static_cast<float>(localY);
     std::string targetKey;
-    const auto* hit = keyboard && !dock
-        ? frame.regions.FullFrameClickAction(static_cast<float>(frame.bounds.right - frame.bounds.left),
-            static_cast<float>(frame.bounds.bottom - frame.bounds.top), &targetKey)
-        : frame.regions.ActionAt(static_cast<float>(localX), static_cast<float>(localY), "click", &targetKey);
+    const auto* hit = activation == BarActivation::DoubleClick
+        ? frame.regions.ActionAt(x, y, "doubleClick", &targetKey) : nullptr;
+    const bool doubleClick = hit != nullptr;
+    if (!hit)
+        hit = keyboard && !dock
+            ? frame.regions.FullFrameClickAction(static_cast<float>(frame.bounds.right - frame.bounds.left),
+                static_cast<float>(frame.bounds.bottom - frame.bounds.top), &targetKey)
+            : frame.regions.ActionAt(x, y, "click", &targetKey);
     if (!hit) return false;
     const auto action = *hit;
     WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
@@ -1521,7 +1516,7 @@ bool WidgetEngine::InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR 
             lua_setfield(state, -2, "value");
             lua_pushlstring(state, targetKey.data(), targetKey.size());
             lua_setfield(state, -2, "targetKey");
-            lua_pushliteral(state, "click");
+            lua_pushstring(state, doubleClick ? "doubleClick" : "click");
             lua_setfield(state, -2, "action");
             lua_pushstring(state, keyboard ? "keyboard" : "pointer");
             lua_setfield(state, -2, "source");
@@ -1535,7 +1530,7 @@ bool WidgetEngine::InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR 
             lua_setfield(state, -2, "y");
             lua_pushinteger(state, keyboard ? 0 : 1);
             lua_setfield(state, -2, "button");
-            lua_pushinteger(state, 1);
+            lua_pushinteger(state, doubleClick ? 2 : 1);
             lua_setfield(state, -2, "clickCount");
         });
 }

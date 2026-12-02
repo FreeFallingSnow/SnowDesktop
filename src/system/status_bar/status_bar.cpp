@@ -2054,8 +2054,8 @@ struct StatusBar::Impl
                     MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT*>(&visibleBounds), 2);
                 }
             }
-            if (id.empty() && (message == WM_LBUTTONDOWN || message == WM_MBUTTONDOWN ||
-                message == WM_RBUTTONUP || message == WM_KEYDOWN))
+            if (id.empty() && (message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK ||
+                message == WM_MBUTTONDOWN || message == WM_RBUTTONUP || message == WM_KEYDOWN))
                 return false;
             ClientToScreen(hwnd, &point);
             return callback(hwnd, message, keys, point, id, anchor, visibleBounds);
@@ -2710,7 +2710,7 @@ struct StatusBar::Impl
                         if (self->widgetPress) return 0;
                         self->widgetPress = MK_LBUTTON;
                         self->widgetPressPoint = point;
-                        if (self->RouteWidgetPointer(WM_LBUTTONDOWN, wp, point, hit))
+                        if (self->RouteWidgetPointer(message, wp, point, hit))
                         {
                             if (private_pointer::Capture() != window) self->CancelWidgetPress(WM_CANCELMODE);
                             else if (self->widgetPress) SetTimer(window, kOrderDragTimer, 16, nullptr);

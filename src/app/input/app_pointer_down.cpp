@@ -45,7 +45,7 @@ bool NextDetailsSortAscending(
 }
 }
 
-void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
+void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
 {
     selectionController_.BeginInteraction();
     pendingPlainSelectionScope_.clear();
@@ -61,7 +61,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
     if (rightButtonItemDrag_ ||
         (HasActiveContextMenuSession() && dragSession_.HasContext())) return;
     if (!handlingFloatingPopupInput_ && RouteDockBarWidgetPointer(handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_,
-        WM_LBUTTONDOWN, wp, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return;
+        message, wp, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return;
     CancelPopupHover(true);
     BeginRenameClick(wp, POINT{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
     dockPressedClosedCollectionPopup_ = false;

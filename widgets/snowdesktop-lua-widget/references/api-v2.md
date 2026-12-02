@@ -299,6 +299,10 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   Dock 绘制和交互的 `context.surface` 为 `"dock"`。使用 `interaction.region` 提交点击和组件菜单区域。
   宿主将点击投递为现有的 `action` 事件，并使用现有的 `menu` 回调构建右键菜单。
 
+两个栏位的 `interaction.region` 都可绑定 `events.doubleClick`。鼠标双击时第一次释放按单击处理。
+第二次释放优先使用命中区域的双击绑定，投递 `action="doubleClick"` 和 `clickCount=2`。
+命中区域未绑定双击时，第二次释放仍按单击处理。尚未支持栏位双击的较早宿主对两次释放都按单击处理。
+
 `statusBar` 和 `dock` 可以直接引用同一对 `size`、`render` 函数。两个回调的参数都是 `context, model`，
 测量时 `context.logicalSize` 和 `context.pixelSize` 分别提供逻辑像素和物理像素的栏厚，两轴均相等。
 `size` 返回主轴逻辑长度，`render` 使用实际分配的物理像素矩形。状态栏的 `context.orientation` 固定为

@@ -899,10 +899,9 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
         if (DockContainer* dock = GetDockContainerAtPoint(pt))
         {
-            // Windows sends the double-click in place of the second press.
             if (dock->WidgetAtPoint(pt))
             {
-                OnLeftButtonDown(wp, lp);
+                OnLeftButtonDown(wp, lp, msg);
                 return 0;
             }
             RECT dockBounds = dock->GetInteractiveBounds();

@@ -1064,7 +1064,8 @@ LuaWidgetBarPopupAnchor DesktopApp::GetBarWidgetPopupAnchor(HWND source, HMONITO
 bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, POINT screen,
     std::wstring_view hit, RECT bounds, RECT visibleBounds)
 {
-    const auto invoke = [&](const std::wstring& id, bool keyboard, std::wstring_view expectedContent = {}) {
+    using BarActivation = WidgetEngine::BarActivation;
+    const auto invoke = [&](const std::wstring& id, BarActivation activation, std::wstring_view expectedContent = {}) {
         const auto index = FindWidgetIndexById(id);
         if (!widgetEngine_ || index >= widgets_.size()) return false;
         const auto* active = ResolveLuaWidgetContent(&widgets_[index]);
@@ -1075,9 +1076,9 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         const auto anchor = GetBarWidgetPopupAnchor(source, monitor, screen, bounds);
         const int x = screen.x - bounds.left;
         const int y = screen.y - bounds.top;
-        if (dockWidget) return widgetEngine_->InvokeWidgetDockAction(contentId, monitor, x, y, anchor, keyboard);
-        if (widgetEngine_->InvokeWidgetStatusBarAction(contentId, monitor, x, y, anchor, keyboard)) return true;
-        return widgetEngine_->OpenStatusBarWidgetPanel(contentId, anchor, monitor, GetDpiForWindow(source), keyboard);
+        if (widgetEngine_->InvokeWidgetBarAction(contentId, monitor, x, y, dockWidget, anchor, activation)) return true;
+        return !dockWidget && widgetEngine_->OpenStatusBarWidgetPanel(contentId, anchor, monitor,
+            GetDpiForWindow(source), activation == BarActivation::Keyboard);
     };
     constexpr WPARAM buttons = MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2;
     if (widgetEngine_ && message == WM_MOUSELEAVE)
@@ -1114,16 +1115,19 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
             return ScrollLuaWidgetStack(id, GET_WHEEL_DELTA_WPARAM(keys));
     }
     if (message == WM_KEYDOWN && keys == VK_RETURN && !hit.empty() && widgetEngine_)
-        return invoke(std::wstring(hit), true);
+        return invoke(std::wstring(hit), BarActivation::Keyboard);
+    const bool leftPress = message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK;
     if (barWidgetPointer_.window == source &&
-        (message == WM_LBUTTONDOWN || message == WM_MBUTTONDOWN || message == WM_RBUTTONUP)) return true;
+        (leftPress || message == WM_MBUTTONDOWN || message == WM_RBUTTONUP)) return true;
     if (message == WM_RBUTTONUP && !hit.empty())
     {
         ShowBarWidgetMenu(std::wstring(hit), source, screen, bounds);
         return true;
     }
-    if ((message == WM_LBUTTONDOWN || message == WM_MBUTTONDOWN) && !hit.empty())
+    if (leftPress || message == WM_MBUTTONDOWN)
     {
+        const auto previousClick = std::exchange(lastBarWidgetClick_, {});
+        if (hit.empty()) return false;
         if (!barWidgetPointer_.id.empty()) return true;
         if (mouseDown_ || dragSession_.HasContext() || widgetAction_ != WidgetAction::None) return false;
         const auto index = FindWidgetIndexById(std::wstring(hit));
@@ -1133,8 +1137,14 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         if (widgetEngine_) widgetEngine_->UpdateBarInteractionHover(source);
         snowdesktop::private_pointer::SetPointerCapture(source);
         if (snowdesktop::private_pointer::Capture() != source) return false;
-        const UINT mask = message == WM_MBUTTONDOWN ? MK_MBUTTON : MK_LBUTTON;
+        const auto pressTime = static_cast<DWORD>(GetMessageTime());
+        const UINT mask = leftPress ? MK_LBUTTON : MK_MBUTTON;
         barWidgetPointer_ = {std::wstring(hit), source, screen, mask, false, screen, contentId};
+        barWidgetPointer_.pressTime = pressTime;
+        // A native double-click can span different items within one bar window.
+        barWidgetPointer_.doubleClick = message == WM_LBUTTONDBLCLK &&
+            previousClick.window == source && previousClick.id == hit &&
+            previousClick.contentId == contentId && pressTime - previousClick.pressTime <= GetDoubleClickTime();
         return true;
     }
     if (barWidgetPointer_.id.empty() || barWidgetPointer_.window != source) return false;
@@ -1211,7 +1221,10 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         HideDragHintWindow();
         if (snowdesktop::private_pointer::Capture() == source) snowdesktop::private_pointer::ReleasePointerCapture();
         if (!drag.dragging && message == WM_LBUTTONUP && hit == drag.id && widgetEngine_)
-            invoke(drag.id, false, drag.contentId);
+        {
+            if (!drag.doubleClick) lastBarWidgetClick_ = {source, drag.id, drag.contentId, drag.pressTime};
+            invoke(drag.id, drag.doubleClick ? BarActivation::DoubleClick : BarActivation::Click, drag.contentId);
+        }
         return true;
     }
     return message == WM_LBUTTONUP || message == WM_MBUTTONUP;

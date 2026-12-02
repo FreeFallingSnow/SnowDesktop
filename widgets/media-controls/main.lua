@@ -514,9 +514,14 @@ local function barButtons(model, session)
     return buttons
 end
 
-local function registerBarMenu(width, height, inlineControls)
+local function canLaunchFromBar(session)
+    return not session or session.playbackStatus ~= "playing"
+end
+
+local function registerBarInteraction(width, height, inlineControls, launchOnDoubleClick)
     local events = { contextMenu = { id = "media.menu", scope = "component" } }
     if inlineControls then events.click = { id = "media.inline" } end
+    if launchOnDoubleClick then events.doubleClick = { id = "launcher.open" } end
     interaction.region({
         key = "media.bar",
         shape = { type = "rect", x = 0, y = 0, width = width, height = height },
@@ -640,11 +645,10 @@ local function measureBar(context, _model)
     return mediaBarMetrics(thickness, scale, vertical, title, count, context.surface == "statusBar").length / scale
 end
 
-local function renderMediaBar(context, model, width, height)
+local function renderMediaBar(context, model, width, height, session)
     local vertical = context.orientation == "vertical"
     local scale = context.dpi.scaleX
     local palette = getPalette()
-    local session = currentSession()
     local title = displays("showTitle") and mediaTitle(session) or nil
     local buttons = barButtons(model, session)
     local count = #buttons
@@ -653,7 +657,6 @@ local function renderMediaBar(context, model, width, height)
     local padding, gap, cover, size = metrics.padding, metrics.gap, metrics.cover, metrics.button
     local titleHeight, titleFont = metrics.titleHeight, metrics.titleFont
 
-    registerBarMenu(width, height, statusBar)
     if not title and count == 0 then
         if cover > 0 then
             drawBarArtwork(session, (width - cover) / 2, (height - cover) / 2, cover, palette)
@@ -717,7 +720,7 @@ local function renderStatusPanel(_context, model)
     local showTitle = displays("showTitle")
     local inset = math.min(width * 0.05, height * 0.08)
     local contentX = inset
-    registerBarMenu(width, height)
+    registerBarInteraction(width, height)
     if displays("showArtwork") then
         local cover = math.min(width * 0.29, height - 2 * inset)
         local coverX = not showTitle and #buttons == 0 and (width - cover) / 2 or inset
@@ -754,8 +757,12 @@ end
 
 local function renderBar(context, model)
     local width, height = layout.width(), layout.height()
-    if not useCompactStatusBar(context, height) then
-        renderMediaBar(context, model, width, height)
+    local session = currentSession()
+    local compact = useCompactStatusBar(context, height)
+    registerBarInteraction(width, height, context.surface == "statusBar" and not compact,
+        canLaunchFromBar(session))
+    if not compact then
+        renderMediaBar(context, model, width, height, session)
         return
     end
     local scale = context.dpi.scaleX
@@ -765,10 +772,9 @@ local function renderBar(context, model)
         math.min(15 * scale, height * 0.7), palette.title, "fluent")
     if displays("showTitle") and width > iconWidth + 5 * scale then
         local available = width - iconWidth - 5 * scale
-        drawCenteredLabel(iconWidth + available / 2, height / 2, mediaTitle(currentSession()),
+        drawCenteredLabel(iconWidth + available / 2, height / 2, mediaTitle(session),
             compactStatusFont(height, scale), palette.title, available, false)
     end
-    registerBarMenu(width, height)
 end
 
 local function event(_context, model, value)
@@ -816,7 +822,9 @@ local function event(_context, model, value)
     elseif value.id == "media.next" then
         startMediaAction(model, "media.next")
     elseif value.id == "launcher.open" then
-        if not currentSession() then startLauncher(model) end
+        local session = currentSession()
+        local onBar = value.surface == "dock" or value.surface == "statusBar"
+        if not session or (onBar and canLaunchFromBar(session)) then startLauncher(model) end
     elseif value.id == "launcher.configure" then
         chooseLauncher()
     elseif value.id == "launcher.clear" then
