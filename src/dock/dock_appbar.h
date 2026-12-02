@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -28,11 +29,14 @@ public:
     explicit DockAppBars(std::function<void()> changed);
     ~DockAppBars();
     void Configure(const std::vector<DockAppBarReservation>& reservations);
-    RECT RestoreWorkArea(HMONITOR monitor, RECT work) const;
+    RECT RestoreWorkArea(HMONITOR monitor, const RECT& monitorBounds, RECT work) const;
+    std::uint64_t LayoutRevision() const { return layoutRevision_; }
     std::optional<RECT> Approved(const DockAppBarReservation& request) const;
     std::optional<RECT> ApprovedArea(HMONITOR monitor) const;
 private:
     struct Window;
+    void NotifyLayoutChanged();
+    std::uint64_t layoutRevision_ = 0;
     std::function<void()> changed_;
     std::vector<std::unique_ptr<Window>> windows_;
 };
