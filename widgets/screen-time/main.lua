@@ -165,11 +165,12 @@ local function drawViewSwitch(x, y, hitSize, unit, colors)
     interaction.region(region)
 end
 
-local function drawReport(data, width, height, colors)
+local function drawReport(data, width, height, colors, inPanel)
     local unit = math.max(0.72, math.min(1.5, width / 216, height / 156))
-    local pad = math.min(14 * unit, width / 10)
-    local topPad = math.min(8 * unit, height / 8)
-    local bottomPad = math.min(8 * unit, height / 8)
+    -- The panel host already reserves the outer margins.
+    local pad = math.min((inPanel and 4 or 14) * unit, width / 10)
+    local topPad = inPanel and 0 or math.min(8 * unit, height / 8)
+    local bottomPad = inPanel and math.min(3 * unit, height / 8) or topPad
     local innerWidth = width - 2 * pad
     local usableHeight = height - topPad - bottomPad
     local sectionGap = 6 * unit
@@ -247,6 +248,7 @@ local function render()
     local width, height = layout.width(), layout.height()
     local context = widget.hasFeature("widget.context") and widget.context() or nil
     local content = context and context.layoutSize
+    local inPanel = context and (context.surface == "panel" or context.surface == "popover")
     interaction.region({
         key = "screenTime.open",
         shape = { type = "rect", x = 0, y = 0, width = width, height = height },
@@ -256,7 +258,7 @@ local function render()
         },
     })
     drawReport(available and data or nil, content and content.width or width,
-        content and content.height or height, palette(context))
+        content and content.height or height, palette(context), inPanel)
 end
 
 local function menu(_, _, request)

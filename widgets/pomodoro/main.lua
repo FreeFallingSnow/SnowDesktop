@@ -502,6 +502,7 @@ local function buildView(context)
     end
 
     local inPanel = context.surface == "panel" or context.surface == "popover"
+    local panelInkAligned = inPanel and widget.hasFeature("view.text.inkAlignment") or nil
     local vertical = inPanel or height > width * 1.05
     local short = math.min(width, height)
     local padding = short * 0.06
@@ -537,6 +538,7 @@ local function buildView(context)
             bold = primary,
             textAlign = "center",
             verticalAlign = inPanel and "center" or nil,
+            textInkAligned = panelInkAligned,
             textWrap = inPanel and "wrap" or nil,
             maxLines = inPanel and 2 or nil,
             action = { id = id },
@@ -606,6 +608,8 @@ local function buildView(context)
         fontSize = statusFont,
         bold = true,
         textAlign = "center",
+        verticalAlign = inPanel and "center" or nil,
+        textInkAligned = panelInkAligned,
         style = {
             background = palette.statusSurface,
             foreground = accent,
@@ -622,6 +626,8 @@ local function buildView(context)
         fontSize = timeFont,
         bold = true,
         textAlign = "center",
+        verticalAlign = inPanel and "center" or nil,
+        textInkAligned = panelInkAligned,
         textWrap = "noWrap",
         overflowText = "clip",
         letterSpacing = timeLetterSpacing,
@@ -674,11 +680,13 @@ local function buildView(context)
         },
     })
 
+    -- The popup header already moves the content area below the frame center.
+    -- Leave a little extra room below the controls to center the countdown.
     local content = {
         key = "pomodoro.surface",
         width = "fill",
         height = "fill",
-        padding = padding,
+        padding = inPanel and { horizontal = padding, top = padding, bottom = padding + infoGap } or padding,
         gap = majorGap,
         alignItems = "center",
         justifyContent = "center",
