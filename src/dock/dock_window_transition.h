@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "ui/render/ui_animation_scheduler.h"
+#include "desktop/window_edge_slide_geometry.h"
 #include "dock_genie_rules.h"
 #include "dock_window_shared_thumbnail.h"
 
@@ -132,10 +133,13 @@ public:
         HWND sourceWindow, RECT dockRect,
         RestoreCallback restoreCallback,
         HWND keepBelowWindow = nullptr);
-    bool StartExternalMinimize(HWND sourceWindow, RECT dockRect, DWORD deadline,
-        HWND keepBelowWindow = nullptr);
-    bool StartExternalRestore(HWND sourceWindow, DWORD deadline);
     static constexpr int DesktopEdgeSlideEffect = 5;
+    using DesktopSlideDestinationProvider = std::function<
+        std::optional<snowdesktop::window_edge_slide::Destination>(RECT, std::span<const RECT>)>;
+    bool StartExternalMinimize(HWND sourceWindow, RECT dockRect, DWORD deadline,
+        HWND keepBelowWindow = nullptr, const DesktopSlideDestinationProvider& desktopDestination = {});
+    bool StartExternalRestore(HWND sourceWindow, DWORD deadline, const DesktopSlideDestinationProvider& desktopDestination);
+    bool StartObservedDesktopMinimize(HWND sourceWindow, const DesktopSlideDestinationProvider& desktopDestination);
     bool WithdrawPendingMinimize();
     struct AnimationPreferences { int effect, position; };
     void SetAnimationPreferencesProvider(std::function<AnimationPreferences(const RECT&)> provider)
@@ -212,7 +216,8 @@ private:
         HWND sourceWindow, RECT dockRect,
         DockWindowTransitionDirection direction,
         RestoreCallback restoreCallback,
-        HWND keepBelowWindow, DWORD nativeDeadline = 0);
+        HWND keepBelowWindow, DWORD nativeDeadline = 0,
+        const DesktopSlideDestinationProvider& desktopDestination = {}, bool observedDesktopMinimize = false);
     bool Reverse(
         DockWindowTransitionDirection direction,
         RestoreCallback restoreCallback);

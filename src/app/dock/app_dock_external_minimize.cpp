@@ -23,10 +23,11 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
     const bool animate = moduleAllowed && generalSettings_.dockEnabled && dockWindowTransition_ &&
         snowdesktop::animation::RuntimeAnimationsEnabled() &&
         HasDockWindowAnimation();
-    const bool nativeSlide = moduleAllowed && windowEdgeReveal_ &&
+    const bool nativeSlide = moduleAllowed && generalSettings_.nativeWindowSlideAnimationEnabled && windowEdgeReveal_ &&
         snowdesktop::animation::RuntimeAnimationsEnabled();
     const HWND receiver = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : hwnd_;
-    snowdesktop::SyncWinKeyShowDesktopObserver(nativeSlide ? receiver : nullptr);
+    snowdesktop::SyncWinKeyShowDesktopObserver(
+        nativeSlide || generalSettings_.showDesktopOnWallpaperClick ? receiver : nullptr);
     if (!moduleAllowed || (!protectTaskbar && !animate && !nativeSlide))
     {
         snowdesktop::window_support::protocol::Request clear;
@@ -162,15 +163,19 @@ bool DesktopApp::HandleDockExternalMinimize(HWND window, DWORD deadline)
     dockSystemMinimizeStartedTick_.store(GetTickCount64());
     const HWND receiver = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : hwnd_;
     const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(receiver);
-    if (showDesktop && windowEdgeReveal_ && !reloading_ && !graphicsDeviceRecovery_.Pending() &&
-        !dragSession_.HasContext() && (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)) &&
-        windowEdgeReveal_->Start(window, false, deadline, showDesktop, d2dDevice_.Get(), dcompDevice_.Get()))
+    if (showDesktop && generalSettings_.nativeWindowSlideAnimationEnabled && windowEdgeReveal_)
     {
+        const bool started = !reloading_ && !graphicsDeviceRecovery_.Pending() &&
+            !dragSession_.HasContext() && (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)) &&
+            windowEdgeReveal_->Start(window, snowdesktop::WindowEdgeReveal::Phase::BeforeMinimize,
+                deadline, showDesktop, d2dDevice_.Get(), dcompDevice_.Get());
         // Prepare the outgoing image before the taskbar can use the CBT time
         // budget. Its own protection still observes the same deadline.
         if (!expired(L"native-slide-taskbar"))
             PrepareDockWindowMinimize(window, L"application-minimize", deadline);
-        return true;
+        // An observed system minimize can still produce the slide. Leave the
+        // ordinary Dock effect out of the Show Desktop operation.
+        return started;
     }
     PrepareDockWindowMinimize(window, L"application-minimize", deadline);
     if (expired(L"external-taskbar") ||

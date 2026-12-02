@@ -5,6 +5,7 @@
 #include "shell/native_start_menu.h"
 #include "theme/taskbar_appearance.h"
 #include "dock/dock_external_minimize.h"
+#include "dock/dock_minimize_protocol.h"
 #include "dock/dock_minimize_target_policy.h"
 #include "taskbar_dynamic/search_visibility_detector.h"
 #include "dock/dock_settings.h"
@@ -169,6 +170,7 @@ void DesktopApp::HandleDockForegroundInteractionChanged(HWND window, DWORD event
     if (window && statusBar_) statusBar_->ObserveForeground(window, eventTime);
     ClearSelectionForExternalWindow(GetForegroundWindow());
     ReconcileDesktopHoverState();
+    const bool showDesktopWasActive = systemShowDesktopLayerGuardActive_;
     UpdateSystemShowDesktopLayerGuard();
     if (IsShellDesktopForegroundWindow(window))
     {
@@ -178,6 +180,13 @@ void DesktopApp::HandleDockForegroundInteractionChanged(HWND window, DWORD event
             if (IsShellDesktopForegroundWindow(GetForegroundWindow()))
                 WatchDesktopHost();
         });
+    }
+    else if (window && (showDesktopWasActive || snowdesktop::dock_minimize::CurrentShowDesktopAction(controlHwnd_)))
+    {
+        // Explorer also changes desktop layers when it gives focus back to
+        // the restored application. Reconcile after that handoff without
+        // activating the desktop or depending on a Shell foreground HWND.
+        uiAnimationScheduler_.ScheduleOnce(200, [this](snowdesktop::UiScheduleToken) { WatchDesktopHost(); });
     }
     RefreshDockForegroundState();
 }

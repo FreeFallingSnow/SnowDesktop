@@ -27,6 +27,8 @@ struct WinKeyStartTapState
     HANDLE stop = nullptr;
     std::thread worker;
     DWORD tapCandidate = 0;
+    unsigned showDesktopWinKeys = 0;
+    bool showDesktopDDown = false;
     bool failureLogged = false;
 };
 
@@ -79,10 +81,19 @@ LRESULT CALLBACK WinKeyStartProc(int code, WPARAM message, LPARAM data)
     const bool up = message == WM_KEYUP || message == WM_SYSKEYUP;
     const bool win = input.vkCode == VK_LWIN || input.vkCode == VK_RWIN;
     const bool injected = (input.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED)) != 0;
-    if (down && input.vkCode == 'D')
+    if (win)
     {
+        const unsigned key = input.vkCode == VK_LWIN ? 1u : 2u;
+        if (down) state.showDesktopWinKeys |= key;
+        if (up) state.showDesktopWinKeys &= ~key;
+    }
+    if (input.vkCode == 'D' && (down || up))
+    {
+        const bool firstDown = down && !state.showDesktopDDown;
+        state.showDesktopDDown = down;
         const HWND target = state.showDesktopTarget.load(std::memory_order_acquire);
-        if (target && !KeyDown('D') && !ModifierDown() && (KeyDown(VK_LWIN) || KeyDown(VK_RWIN)))
+        if (target && firstDown && !ModifierDown() &&
+            (state.showDesktopWinKeys || KeyDown(VK_LWIN) || KeyDown(VK_RWIN)))
             dock_minimize::ArmShowDesktopAction(target);
     }
     if (down)
@@ -120,6 +131,8 @@ void TapThread(WinKeyStartTapState* state, std::promise<DWORD>* started)
         MSG message{};
         PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
         state->tapCandidate = 0;
+        state->showDesktopWinKeys = 0;
+        state->showDesktopDDown = false;
         hook = SetWindowsHookExW(WH_KEYBOARD_LL, WinKeyStartProc, GetModuleHandleW(nullptr), 0);
         if (!hook)
         {

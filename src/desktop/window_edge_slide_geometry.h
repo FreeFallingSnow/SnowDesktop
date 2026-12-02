@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -20,6 +21,12 @@ struct Destination
     // window's trailing side with the outer side of this rectangle.
     RECT bounds;
     Edge edge;
+};
+
+struct Preferences
+{
+    std::array<unsigned, 4> edgeUses{};
+    std::optional<Edge> preferredEdge;
 };
 
 struct Interval
@@ -59,7 +66,8 @@ constexpr std::optional<Interval> FindTravelInterval(
     return std::nullopt;
 }
 
-constexpr std::optional<Destination> ResolveDestination(RECT frame, std::span<const RECT> monitors)
+constexpr std::optional<Destination> ResolveDestination(RECT frame, std::span<const RECT> monitors,
+    const Preferences& preferences = {})
 {
     if (frame.left >= frame.right || frame.top >= frame.bottom) return std::nullopt;
 
@@ -70,21 +78,24 @@ constexpr std::optional<Destination> ResolveDestination(RECT frame, std::span<co
     const double centerX = (static_cast<double>(x.first) + x.last) * 0.5;
     const double centerY = (static_cast<double>(y.first) + y.last) * 0.5;
     std::optional<Destination> destination;
-    double bestRelativeDistance = 0.0;
+    double bestScore = 0.0;
     LONG bestDistance = 0;
     LONG bestTravel = 0;
-    // Use the center within the available display span to favor the side the
-    // window sits on. A wide or tall window should not dominate that choice.
+    // Prefer the near side, but spread overlapping windows in the same group.
+    // A returning window reuses its departure side when that edge is available.
     const auto consider = [&](RECT bounds, Edge edge, double relativeDistance, LONG distance, LONG travel) {
         distance = std::max(0L, distance);
-        if (destination)
+        const auto uses = preferences.edgeUses[static_cast<std::size_t>(edge)];
+        const double score = relativeDistance + 0.35 * uses;
+        if (destination && preferences.preferredEdge == destination->edge) return;
+        if (destination && preferences.preferredEdge != edge)
         {
-            if (relativeDistance > bestRelativeDistance) return;
-            if (relativeDistance == bestRelativeDistance &&
+            if (score > bestScore) return;
+            if (score == bestScore &&
                 (distance > bestDistance || (distance == bestDistance && travel >= bestTravel))) return;
         }
         destination = Destination{bounds, edge};
-        bestRelativeDistance = relativeDistance;
+        bestScore = score;
         bestDistance = distance;
         bestTravel = travel;
     };

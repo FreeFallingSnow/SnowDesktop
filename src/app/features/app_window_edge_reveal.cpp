@@ -2,6 +2,8 @@
 #include "desktop/window_edge_reveal.h"
 #include "diagnostics/diagnostic_log.h"
 #include "dock/dock_minimize_protocol.h"
+#include "dock/dock_task_window_actions.h"
+#include "platform/window_support/window_support_protocol.h"
 #include "settings/animation_settings.h"
 #include "shell/power_user_menu.h"
 #include "ui/input/private_pointer.h"
@@ -13,7 +15,7 @@ void DesktopApp::ApplyWindowEdgeRevealSettings()
 {
     if (!generalSettings_.showDesktopOnWallpaperClick)
         CancelWindowEdgeRevealClick();
-    if (!generalSettings_.nativeWindowSlideAnimationEnabled)
+    if (!generalSettings_.nativeWindowSlideAnimationEnabled && !generalSettings_.showDesktopOnWallpaperClick)
         windowEdgeReveal_.reset();
     else if (!windowEdgeReveal_)
     {
@@ -24,6 +26,8 @@ void DesktopApp::ApplyWindowEdgeRevealSettings()
                 WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock, message, DiagnosticLogLevel::Debug);
             });
     }
+    if (windowEdgeReveal_ && !generalSettings_.nativeWindowSlideAnimationEnabled)
+        windowEdgeReveal_->Reset();
     UpdateDockExternalMinimizeTargets();
 }
 
@@ -36,23 +40,22 @@ void DesktopApp::ResetWindowEdgeReveal()
 void DesktopApp::ToggleWindowEdgeReveal()
 {
     CancelWindowEdgeRevealClick();
-    if (!generalSettings_.showDesktopOnWallpaperClick || exitRequested_ || reloading_ ||
+    if (!generalSettings_.showDesktopOnWallpaperClick || !windowEdgeReveal_ || exitRequested_ || reloading_ ||
         mouseDown_ || marqueeActive_ || dragSession_.HasContext() ||
-        dragDropController_.IsTransportActive() || !controlHwnd_)
+        dragDropController_.IsTransportActive() || !controlHwnd_ || !windowEdgeReveal_->CanToggleFromWallpaper())
         return;
     // The Shell can wait for an app's window hook. Keep the receiving UI
     // thread free to acknowledge that hook while Explorer does the toggle.
-    const bool animate = windowEdgeReveal_ && snowdesktop::animation::RuntimeAnimationsEnabled();
-    shellModelWork_.Submit(L"show-desktop", [receiver = controlHwnd_, animate] {
-        if (animate) snowdesktop::dock_minimize::ArmShowDesktopAction(receiver);
+    shellModelWork_.Submit(L"show-desktop", [receiver = controlHwnd_] {
+        snowdesktop::dock_minimize::ArmShowDesktopAction(receiver);
         return snowdesktop::power_user_menu::ToggleDesktop();
     },
         [](DWORD) {}, controlHwnd_, kBackgroundShellReadyMessage);
 }
 
-void DesktopApp::HandleWindowEdgeRevealClick()
+void DesktopApp::HandleWindowEdgeRevealClick(bool hiddenPress)
 {
-    if (!generalSettings_.doubleClickHideDesktop)
+    if (!hiddenPress && !generalSettings_.doubleClickHideDesktop)
     {
         ToggleWindowEdgeReveal();
         return;
@@ -68,22 +71,31 @@ void DesktopApp::HandleWindowEdgeRevealClick()
 
 void DesktopApp::CancelWindowEdgeRevealClick()
 {
+    hiddenWindowEdgeRevealPress_.reset();
     if (windowEdgeRevealClickToken_)
         uiAnimationScheduler_.Cancel(std::exchange(windowEdgeRevealClickToken_, 0));
 }
 
 bool DesktopApp::IsWindowEdgeRevealClick(POINT releasedAt, WPARAM buttons) const
 {
-    if (!generalSettings_.showDesktopOnWallpaperClick ||
-        !customDesktopVisible_ || desktopIconsHidden_ || desktopPassthroughActive_ || !mouseDown_ ||
-        mouseDownHit_ || marqueeActive_ || mouseDownWidgetIndex_ < widgets_.size() ||
-        IsCollectionPopupInteractive() || (buttons & (MK_CONTROL | MK_SHIFT | MK_RBUTTON | MK_MBUTTON)) ||
+    return mouseDown_ && !mouseDownHit_ && !marqueeActive_ && mouseDownWidgetIndex_ >= widgets_.size() &&
+        IsWindowEdgeRevealClick(mouseDownPoint_, releasedAt, buttons);
+}
+
+bool DesktopApp::IsWindowEdgeRevealClick(POINT pressedAt, POINT releasedAt, WPARAM buttons) const
+{
+    if (!generalSettings_.showDesktopOnWallpaperClick || !customDesktopVisible_ || desktopPassthroughActive_ ||
+        IsCollectionPopupInteractive() || dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
+        (buttons & (MK_CONTROL | MK_SHIFT | MK_RBUTTON | MK_MBUTTON)) ||
         (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000))
         return false;
 
-    if (std::abs(releasedAt.x - mouseDownPoint_.x) > GetSystemMetrics(SM_CXDRAG) ||
-        std::abs(releasedAt.y - mouseDownPoint_.y) > GetSystemMetrics(SM_CYDRAG))
+    if (std::abs(releasedAt.x - pressedAt.x) > GetSystemMetrics(SM_CXDRAG) ||
+        std::abs(releasedAt.y - pressedAt.y) > GetSystemMetrics(SM_CYDRAG))
         return false;
+
+    if (desktopIconsHidden_)
+        return !IsPointOnRetainedElement(pressedAt) && !IsPointOnRetainedElement(releasedAt);
 
     RECT previous{}, next{};
     if (MaxPageOffset() > 0) GetNavHotEdgeRects(previous, next);
@@ -91,10 +103,30 @@ bool DesktopApp::IsWindowEdgeRevealClick(POINT releasedAt, WPARAM buttons) const
         return HitTestItem(point) < 0 && !GetDockContainerAtPoint(point) && !IsPointOverWidgetChrome(point) &&
             !PtInRect(&previous, point) && !PtInRect(&next, point);
     };
-    return blank(mouseDownPoint_) && blank(releasedAt);
+    return blank(pressedAt) && blank(releasedAt);
 }
 
 void DesktopApp::ObserveWindowEdgeRevealEvent(HWND window, DWORD event)
 {
-    if (windowEdgeReveal_) windowEdgeReveal_->ObserveWindow(window, event);
+    if (!windowEdgeReveal_) return;
+    windowEdgeReveal_->ObserveWindow(window, event);
+    if (event != EVENT_SYSTEM_MINIMIZESTART) return;
+
+    namespace minimize = snowdesktop::dock_minimize;
+    namespace wire = snowdesktop::window_support::protocol;
+    const DWORD action = minimize::CurrentShowDesktopAction(controlHwnd_);
+    if (!action || !IsDockTaskWindow(window, true)) return;
+
+    const auto present = [this, action, identity = wire::Capture(window)] {
+        if (!windowEdgeReveal_ || exitRequested_ || minimize::CurrentShowDesktopAction(controlHwnd_) != action ||
+            !wire::Current(identity)) return;
+        windowEdgeReveal_->RecordSystemMinimize(wire::Window(identity), action);
+        if (!generalSettings_.nativeWindowSlideAnimationEnabled || reloading_ || graphicsDeviceRecovery_.Pending() ||
+            dragSession_.HasContext()) return;
+        windowEdgeReveal_->Start(wire::Window(identity), snowdesktop::WindowEdgeReveal::Phase::AfterMinimize,
+            0, action, d2dDevice_.Get(), dcompDevice_.Get());
+    };
+    // A Shell event can reach the UI just before the window becomes iconic.
+    if (IsIconic(window)) present();
+    else uiAnimationScheduler_.ScheduleOnce(24, [present](snowdesktop::UiScheduleToken) { present(); });
 }

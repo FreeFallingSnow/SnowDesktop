@@ -160,10 +160,12 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         const HWND window = reinterpret_cast<HWND>(wp);
         const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(hwnd);
-        return showDesktop && windowEdgeReveal_ && dockExternalMinimize_ && dockExternalMinimize_->OwnsTarget(window) &&
+        return showDesktop && generalSettings_.nativeWindowSlideAnimationEnabled && windowEdgeReveal_ &&
+            dockExternalMinimize_ && dockExternalMinimize_->OwnsTarget(window) &&
             !reloading_ && !graphicsDeviceRecovery_.Pending() && !dragSession_.HasContext() &&
             (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)) &&
-            windowEdgeReveal_->Start(window, true, static_cast<DWORD>(lp), showDesktop, d2dDevice_.Get(), dcompDevice_.Get());
+            windowEdgeReveal_->Start(window, snowdesktop::WindowEdgeReveal::Phase::BeforeRestore,
+                static_cast<DWORD>(lp), showDesktop, d2dDevice_.Get(), dcompDevice_.Get());
     }
     if (msg >= 0xC000 && msg == snowdesktop::dock_minimize::CancelMessage())
     {
@@ -451,8 +453,10 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONDOWN:
     {
         const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        hiddenWindowEdgeRevealPress_.reset();
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt))
         {
+            if (!mouseDown_ && IsWindowEdgeRevealClick(pt, pt, wp)) hiddenWindowEdgeRevealPress_ = pt;
             // The hidden desktop bypasses OnLeftButtonDown, including its
             // outside-click dismissal for Dock collection popups.
             if ((dockFolderPopupOpen_ || popupAnchoredToDock_) &&
@@ -717,6 +721,11 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONUP:
     {
         const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        if (const auto pressedAt = std::exchange(hiddenWindowEdgeRevealPress_, std::nullopt))
+        {
+            if (IsWindowEdgeRevealClick(*pressedAt, pt, wp)) HandleWindowEdgeRevealClick(true);
+            return 0;
+        }
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt) &&
             snowdesktop::private_pointer::Capture() != hwnd_ && !mouseDown_ &&
             !dragSession_.IsActive() &&
@@ -755,6 +764,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_RBUTTONDOWN:
     case WM_RBUTTONDBLCLK:
+        CancelWindowEdgeRevealClick();
         if (IsPointInUsageGuide({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return 0;
         OnRightButtonDown(nullptr, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
         return 0;

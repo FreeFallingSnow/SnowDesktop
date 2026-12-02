@@ -542,10 +542,11 @@ private:
     void ApplyWindowEdgeRevealSettings();
     void ResetWindowEdgeReveal();
     void ToggleWindowEdgeReveal();
-    void HandleWindowEdgeRevealClick();
+    void HandleWindowEdgeRevealClick(bool hiddenPress = false);
     void CancelWindowEdgeRevealClick();
     bool MatchesWindowEdgeRevealHotkey(UINT modifiers, UINT virtualKey) const;
     bool IsWindowEdgeRevealClick(POINT releasedAt, WPARAM buttons) const;
+    bool IsWindowEdgeRevealClick(POINT pressedAt, POINT releasedAt, WPARAM buttons) const;
     void ObserveWindowEdgeRevealEvent(HWND window, DWORD event);
     bool OwnsWindowEdgeMinimize(HWND window) const;
     bool RequestGraphicsDeviceRecovery(const wchar_t* stage, HRESULT hr);
@@ -4080,6 +4081,7 @@ private:
     std::unique_ptr<DockWindowTransition>
         dockWindowTransition_;
     std::unique_ptr<snowdesktop::WindowEdgeReveal> windowEdgeReveal_;
+    std::optional<POINT> hiddenWindowEdgeRevealPress_;
     snowdesktop::UiScheduleToken windowEdgeRevealClickToken_ = 0;
     std::unique_ptr<DockExternalMinimize> dockExternalMinimize_;
     bool dockWindowTransitionLayerUpdateActive_ = false;

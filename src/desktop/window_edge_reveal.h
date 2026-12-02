@@ -13,6 +13,8 @@ struct IDCompositionDesktopDevice;
 
 namespace snowdesktop
 {
+namespace window_support::protocol { struct WindowIdentity; }
+
 class WindowEdgeReveal
 {
 public:
@@ -23,15 +25,19 @@ public:
         OcclusionProvider occlusions, DiagnosticCallback diagnostics);
     ~WindowEdgeReveal();
 
-    bool Start(HWND window, bool restoring, DWORD deadline, DWORD showDesktopAction,
+    enum class Phase { BeforeMinimize, AfterMinimize, BeforeRestore };
+    bool Start(HWND window, Phase phase, DWORD deadline, DWORD showDesktopAction,
         ID2D1Device* d2d, IDCompositionDesktopDevice* composition);
     void CancelMinimize(HWND window, DWORD deadline);
     void ObserveWindow(HWND window, DWORD event);
+    void RecordSystemMinimize(HWND window, DWORD showDesktopAction);
+    bool CanToggleFromWallpaper() const;
     void Reset();
     bool IsAnimating() const noexcept;
 
 private:
     struct Entry;
+    struct Route;
     void Prune();
 
     HINSTANCE instance_;
@@ -39,8 +45,11 @@ private:
     OcclusionProvider occlusions_;
     DiagnosticCallback diagnostics_;
     std::vector<std::unique_ptr<Entry>> entries_;
+    std::vector<Route> routes_;
+    std::vector<window_support::protocol::WindowIdentity> systemMinimizedWindows_;
     UiScheduleToken cleanupToken_ = 0;
     DWORD showDesktopAction_ = 0;
+    DWORD systemMinimizeAction_ = 0;
     bool showDesktopRestoring_ = false;
 };
 }

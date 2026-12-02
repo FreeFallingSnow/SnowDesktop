@@ -871,7 +871,7 @@ void DockWindowTransition::PollMinimizeObservation()
 }
 
 bool DockWindowTransition::StartExternalMinimize(HWND sourceWindow, RECT dockRect,
-    DWORD deadline, HWND keepBelowWindow)
+    DWORD deadline, HWND keepBelowWindow, const DesktopSlideDestinationProvider& desktopDestination)
 {
     if (!deadline || IsActive() || !snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()))
         return false;
@@ -882,7 +882,7 @@ bool DockWindowTransition::StartExternalMinimize(HWND sourceWindow, RECT dockRec
     // CBT will still perform the original native minimize. Starting a helper
     // command here could dispatch a second native request for the same action.
     ObserveMinimize(sourceWindow, dockRect, true);
-    if (!Start(sourceWindow, dockRect, DockWindowTransitionDirection::Minimize, {}, keepBelowWindow, deadline))
+    if (!Start(sourceWindow, dockRect, DockWindowTransitionDirection::Minimize, {}, keepBelowWindow, deadline, desktopDestination))
         return false;
     externalMinimize_ = true;
     externalMinimizeObserved_ = IsIconic(sourceWindow) != FALSE;
@@ -943,7 +943,8 @@ bool DockWindowTransition::StartRestore(
     return started;
 }
 
-bool DockWindowTransition::StartExternalRestore(HWND sourceWindow, DWORD deadline)
+bool DockWindowTransition::StartExternalRestore(HWND sourceWindow, DWORD deadline,
+    const DesktopSlideDestinationProvider& desktopDestination)
 {
     if (snowdesktop::dock_minimize::UsesNativeTransition(sourceWindow) ||
         !snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()))
@@ -952,14 +953,24 @@ bool DockWindowTransition::StartExternalRestore(HWND sourceWindow, DWORD deadlin
     // The caller is inside the native window's restore notification. The
     // overlay follows that operation and never submits a second restore.
     return Start(sourceWindow, {}, DockWindowTransitionDirection::Restore,
-        [](HWND, DockWindowRestoreTransitionPhase) {}, nullptr, deadline);
+        [](HWND, DockWindowRestoreTransitionPhase) {}, nullptr, deadline, desktopDestination);
+}
+
+bool DockWindowTransition::StartObservedDesktopMinimize(HWND sourceWindow,
+    const DesktopSlideDestinationProvider& desktopDestination)
+{
+    // Windows has already minimized this window. Present only the shared
+    // image, with no cloak, presentation barrier or second minimize request.
+    if (!IsIconic(sourceWindow)) return false;
+    return Start(sourceWindow, {}, DockWindowTransitionDirection::Minimize, {}, nullptr, 0, desktopDestination, true);
 }
 
 bool DockWindowTransition::Start(
     HWND sourceWindow, RECT dockRect,
     DockWindowTransitionDirection direction,
     RestoreCallback restoreCallback,
-    HWND keepBelowWindow, DWORD nativeDeadline)
+    HWND keepBelowWindow, DWORD nativeDeadline,
+    const DesktopSlideDestinationProvider& desktopDestination, bool observedDesktopMinimize)
 {
     snowdesktop::performance::Scope performanceScope("dock.transition", "prepare");
     nativeFallbackRequested_ = false;
@@ -1074,12 +1085,15 @@ bool DockWindowTransition::Start(
     RECT windowRect{};
     if (direction_ == DockWindowTransitionDirection::Minimize)
     {
-        if (!ResolveVisibleWindowRect(sourceWindow_, windowRect))
+        const bool hasFrame = observedDesktopMinimize
+            ? ResolveRestoreWindowRect(sourceWindow_, windowRect)
+            : ResolveVisibleWindowRect(sourceWindow_, windowRect);
+        if (!hasFrame)
         {
             Cancel();
             return false;
         }
-        lastVisibleRects_[sourceWindow_] = windowRect;
+        if (!observedDesktopMinimize) lastVisibleRects_[sourceWindow_] = windowRect;
     }
     else
     {
@@ -1104,7 +1118,9 @@ bool DockWindowTransition::Start(
     }
     if (effect_ == DesktopEdgeSlideEffect)
     {
-        const auto destination = snowdesktop::window_edge_slide::ResolveDestination(windowRect_, animationMonitorRects_);
+        const auto destination = desktopDestination
+            ? desktopDestination(windowRect_, animationMonitorRects_)
+            : snowdesktop::window_edge_slide::ResolveDestination(windowRect_, animationMonitorRects_);
         if (!destination)
         {
             Cancel();
@@ -1140,6 +1156,8 @@ bool DockWindowTransition::Start(
         Cancel();
         return false;
     }
+    // Initialize can create the HWND before its animation effect is known.
+    if (desktopSlide && IsWindowEnabled(hwnd_)) EnableWindow(hwnd_, FALSE);
 
     // These restores start with no visible image. Bind the shared image
     // after the cloaked source has settled at its restored size.
@@ -1209,9 +1227,9 @@ bool DockWindowTransition::Start(
         diagnosticCallback_(L"Dock taskbar phase: overlay-before-show");
     if (desktopSlide)
     {
-        // The source keeps its native stack position. Place the animation
-        // behind it so the cloak reveals the replacement in the same layer.
-        if (!SetWindowPos(hwnd_, sourceWindow_, 0, 0, 0, 0,
+        // A live source keeps its position. An iconic source may already be
+        // below the desktop, so use the normal window band for its image.
+        if (!SetWindowPos(hwnd_, observedDesktopMinimize ? HWND_NOTOPMOST : sourceWindow_, 0, 0, 0, 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW))
         {
             LogAbort(L"native-slide-window-order", HRESULT_FROM_WIN32(GetLastError()));
@@ -1222,7 +1240,7 @@ bool DockWindowTransition::Start(
     else ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     if (diagnosticCallback_)
         diagnosticCallback_(L"Dock taskbar phase: overlay-after-show");
-    if (RequiresDockWindowTransitionCompositionBarrier(direction_) && !nativeSlide)
+    if (RequiresDockWindowTransitionCompositionBarrier(direction_) && !nativeSlide && !observedDesktopMinimize)
     {
         // Keep the source visible and the overlay at its exact first frame.
         // Neither a compositor timeline nor a native minimize runs until the
@@ -1245,7 +1263,7 @@ bool DockWindowTransition::Start(
     }
 
     animationStartTimeMs_ = MonotonicTimeMilliseconds();
-    minimizeObserved_ = false;
+    minimizeObserved_ = observedDesktopMinimize;
     minimizeCleanupDeadlineMs_ = animationStartTimeMs_ + animationDurationMs_ + kMinimizeCleanupTimeoutMs;
     awaitingRestoreVisibility_ = false;
     restoreCleanupDeadlineMs_ = 0.0;
@@ -1280,7 +1298,7 @@ bool DockWindowTransition::Start(
         Finish();
         return false;
     }
-    LogPresentation(requestedEffect, L"shared-window");
+    LogPresentation(requestedEffect, observedDesktopMinimize ? L"observed-show-desktop" : L"shared-window");
     return true;
 }
 
@@ -1670,6 +1688,13 @@ bool DockWindowTransition::ResolveRestoreWindowRect(
     }
 
     rect = placement.rcNormalPosition;
+    if (effect_ == DesktopEdgeSlideEffect &&
+        !(GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW))
+    {
+        MONITORINFO info{sizeof(info)};
+        if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &info))
+            OffsetRect(&rect, info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top);
+    }
     return IsUsableRect(rect);
 }
 
@@ -2872,7 +2897,9 @@ bool DockWindowTransition::PrepareRestoredWindow(double now)
         if (effect_ == 2) fromRect_ = toRect_;
         if (refreshEdge)
         {
-            if (const auto destination = snowdesktop::window_edge_slide::ResolveDestination(frame, animationMonitorRects_))
+            snowdesktop::window_edge_slide::Preferences preferences;
+            preferences.preferredEdge = genieEdge_;
+            if (const auto destination = snowdesktop::window_edge_slide::ResolveDestination(frame, animationMonitorRects_, preferences))
             {
                 dockRect_ = destination->bounds;
                 genieEdge_ = destination->edge;

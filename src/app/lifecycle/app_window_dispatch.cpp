@@ -86,7 +86,8 @@ void DesktopApp::TraceDesktopWindowMessage(HWND subject, UINT message,
 {
     if (!snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Input)) return;
     const bool input = message == WM_MOUSEACTIVATE || message == WM_LBUTTONDOWN ||
-        message == WM_LBUTTONDBLCLK || message == WM_RBUTTONDOWN || message == WM_CONTEXTMENU;
+        message == WM_LBUTTONDBLCLK || message == WM_RBUTTONDOWN ||
+        message == WM_RBUTTONUP || message == WM_CONTEXTMENU;
     const bool lifecycle = message == WM_SHOWWINDOW || message == WM_SIZE ||
         message == WM_DISPLAYCHANGE || message == WM_POWERBROADCAST;
     const bool state = message == WM_ACTIVATE || message == WM_ACTIVATEAPP ||
