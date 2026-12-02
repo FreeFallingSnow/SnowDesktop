@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 #include <optional>
+#include <span>
 
 struct IDCompositionDesktopDevice;
 struct IDCompositionAnimation;
@@ -173,6 +174,8 @@ public:
     void ApplyMergedDockIconGlass(HMONITOR monitor, ID2D1Device* drawDevice,
         std::vector<PanelBackdropIcon>& screenIcons);
     void SetDockChanged(std::function<void(bool geometry)> changed);
+    void SetDockStackIndicatorsChanged(std::function<void(HMONITOR)> changed);
+    std::span<const DockStackIndicatorLayout> MergedDockStackIndicators(HMONITOR monitor) const;
     void SetMergedDockContentBounds(HMONITOR monitor, RECT screenBounds);
     // Host-private selection boundary for pointer presses, including tray icons
     // and merged blank background. Does not activate the no-activate bar.

@@ -13,6 +13,17 @@
 #include "settings/settings_snapshot.h"
 #include "widgets/lua_stack.h"
 
+namespace
+{
+snowdesktop::DockStackIndicator DescribeDockStackIndicator(const DesktopWidget& widget)
+{
+    if (widget.type != DesktopWidgetType::LuaStack || widget.childWidgetIds.size() < 2) return {};
+    const auto& members = widget.childWidgetIds;
+    const auto active = std::ranges::find(members, widget.activeCategoryId);
+    return {members.size(), active == members.end() ? 0 : static_cast<size_t>(active - members.begin())};
+}
+}
+
 bool DesktopApp::IsBarWidgetPlacementDrag() const
 {
     if (barWidgetPointer_.dragging) return true;
@@ -149,6 +160,36 @@ std::vector<const DesktopWidget*> DesktopApp::GetBarWidgets(HMONITOR monitor, bo
     return result;
 }
 
+int DesktopApp::MeasureDockWidgetLength(const DesktopWidget& widget, HMONITOR monitor,
+    int thickness, unsigned dpi, bool vertical) const
+{
+    if (!widgetEngine_) return 0;
+    if (widget.type != DesktopWidgetType::LuaStack)
+        return widgetEngine_->MeasureWidgetDock(widget.id, monitor, dpi, thickness, vertical);
+
+    auto& size = dockStackSizes_[widget.id];
+    if (size.members != widget.childWidgetIds)
+    {
+        size.members = widget.childWidgetIds;
+        size.measurements.clear();
+    }
+    auto& measured = size.measurements[monitor];
+    if (measured.length > 0 && measured.thickness == thickness && measured.dpi == dpi && measured.vertical == vertical)
+        return measured.length;
+
+    // Keep a single slot when changing the active member or its text.
+    int length = 0;
+    bool allMeasured = true;
+    for (const auto& member : widget.childWidgetIds)
+    {
+        const int requested = widgetEngine_->MeasureWidgetDock(member, monitor, dpi, thickness, vertical);
+        length = std::max(length, requested);
+        allMeasured &= requested > 0;
+    }
+    if (allMeasured) measured = {thickness, dpi, vertical, length};
+    return length;
+}
+
 std::vector<snowdesktop::DockWidgetItem> DesktopApp::GetDockWidgetItems(
     HMONITOR monitor, int thickness, unsigned dpi, bool vertical) const
 {
@@ -158,9 +199,10 @@ std::vector<snowdesktop::DockWidgetItem> DesktopApp::GetDockWidgetItems(
     {
         const auto* active = ResolveLuaWidgetContent(widget);
         if (!active) continue;
-        const int length = widgetEngine_->MeasureWidgetDock(active->id, monitor, dpi, thickness, vertical);
+        const int length = MeasureDockWidgetLength(*widget, monitor, thickness, dpi, vertical);
         if (length > 0) result.push_back({widget->id,
-            snowdesktop::IsTrailingWidgetPosition(widget->barPlacement.position), length});
+            snowdesktop::IsTrailingWidgetPosition(widget->barPlacement.position), length, false,
+            DescribeDockStackIndicator(*widget)});
     }
     return result;
 }
@@ -202,7 +244,7 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
         {
             const auto* active = ResolveLuaWidgetContent(widget);
             if (!active) continue;
-            const int length = widgetEngine_->MeasureWidgetDock(active->id, monitor, dpi, height, false);
+            const int length = MeasureDockWidgetLength(*widget, monitor, height, dpi, false);
             if (length <= 0) continue;
             const auto data = widgetEngine_->GetBarPresentation(active->id);
             if (!data) continue;
@@ -210,7 +252,7 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
                 [this, id = active->id, monitor, dpi](ID2D1DeviceContext* context, RECT bounds) {
                     if (widgetEngine_) widgetEngine_->RenderWidgetDock(id, context, bounds, monitor, dpi, false,
                         CurrentDockAppearance(monitor).contentTheme);
-                }});
+                }, DescribeDockStackIndicator(*widget)});
         }
     return result;
 }
@@ -298,9 +340,9 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
     if (statusBar_)
         if (auto target = statusBar_->FindWidgetDropTarget(screen,
             data && !data->statusContent && !data->statusGlyph.empty(), allowDock, data && data->statusContent,
-            [this, &renderId](snowdesktop::WidgetBarPosition position, HMONITOR monitor, UINT dpi, int height) -> LONG {
+            [this, &widget, &renderId](snowdesktop::WidgetBarPosition position, HMONITOR monitor, UINT dpi, int height) -> LONG {
                 return snowdesktop::IsDockWidgetPosition(position)
-                    ? widgetEngine_->MeasureWidgetDock(renderId, monitor, dpi, height, false)
+                    ? MeasureDockWidgetLength(widget, monitor, height, dpi, false)
                     : widgetEngine_->MeasureWidgetStatusBar(renderId, monitor, dpi, height);
             }))
             return resolveStack(std::move(*target));
@@ -309,7 +351,7 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
     {
         auto* dock = dynamic_cast<DockContainer*>(entry.get());
         if (!dock || !IsDockContainerInteractionVisible(dock)) continue;
-        if (auto target = dock->WidgetDropTarget(desktopPoint, renderId))
+        if (auto target = dock->WidgetDropTarget(desktopPoint, id))
         {
             OffsetRect(&target->marker, virtualLeft_, virtualTop_);
             if (!IsRectEmpty(&target->stackFrame)) OffsetRect(&target->stackFrame, virtualLeft_, virtualTop_);

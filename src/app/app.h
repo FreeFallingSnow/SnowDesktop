@@ -799,6 +799,8 @@ private:
     std::vector<HMONITOR> BarWidgetMonitors(bool dock) const;
     int BarWidgetAvailableRoles(const std::vector<HMONITOR>& monitors) const;
     std::vector<const DesktopWidget*> GetBarWidgets(HMONITOR monitor, bool dock) const;
+    int MeasureDockWidgetLength(const DesktopWidget& widget, HMONITOR monitor,
+        int thickness, unsigned dpi, bool vertical) const;
     std::vector<snowdesktop::DockWidgetItem> GetDockWidgetItems(
         HMONITOR monitor, int thickness, unsigned dpi, bool vertical) const;
     void DrawDockWidgetItem(ID2D1DeviceContext* context, const snowdesktop::DockWidgetItem& item,
@@ -4505,6 +4507,19 @@ private:
         std::wstring contentId;
     };
     BarWidgetPointerPress barWidgetPointer_;
+    struct DockStackMeasurement
+    {
+        int thickness = 0;
+        unsigned dpi = 0;
+        bool vertical = false;
+        int length = 0;
+    };
+    struct DockStackSize
+    {
+        std::vector<std::wstring> members;
+        std::unordered_map<HMONITOR, DockStackMeasurement> measurements;
+    };
+    mutable std::unordered_map<std::wstring, DockStackSize> dockStackSizes_;
     std::optional<snowdesktop::BarWidgetDropTarget> barWidgetDrop_;
     std::optional<GridCell> barWidgetDesktopDropCell_;
     std::wstring barWidgetDesktopStackTarget_;

@@ -12,6 +12,7 @@
 #include "dock/dock_launch_animation.h"
 #include "dock/dock_magnification.h"
 #include "dock/dock_settings.h"
+#include "dock/dock_stack_indicator.h"
 #include "dock/dock_window_preview.h"
 #include "dock/dock_window_thumbnail.h"
 #include "dock/merged_dock_presentation.h"
@@ -2404,7 +2405,6 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
 
     std::wstring title;
     RECT baseBounds{};
-    RECT widgetBounds{};
     if (DockEntryItem* entry = EntryAtPoint(pointer))
     {
         if (EntryTitleGroup(entry->GetEntryIndex()).Visible()) return {};
@@ -2468,20 +2468,6 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
         title = _LW("app.dock.quick_search");
         baseBounds = GetSearchRect();
     }
-    else if (app_->widgetEngine_ && app_->barWidgetPointer_.id.empty())
-    {
-        if (const auto hit = WidgetAtPoint(pointer))
-        {
-            const auto index = app_->FindWidgetIndexById(hit->id);
-            if (index < app_->widgets_.size() && app_->widgets_[index].type == DesktopWidgetType::LuaStack)
-                if (const auto* active = app_->ResolveLuaWidgetContent(&app_->widgets_[index]))
-                    if (const auto presentation = app_->widgetEngine_->GetBarPresentation(active->id))
-                    {
-                        title = presentation->title;
-                        baseBounds = widgetBounds = hit->bounds;
-                    }
-        }
-    }
     if (title.empty() || IsRectEmpty(&baseBounds))
         return RECT{};
 
@@ -2494,7 +2480,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
             return RECT{};
     }
 
-    const RECT visualBounds = IsRectEmpty(&widgetBounds) ? GetElementVisualRect(baseBounds, pointer) : widgetBounds;
+    const RECT visualBounds = GetElementVisualRect(baseBounds, pointer);
     if (IsRectEmpty(&visualBounds)) return {};
 
     const int position = static_cast<int>(
@@ -2729,8 +2715,9 @@ std::optional<snowdesktop::DockWidgetPlacementHit> DockContainer::WidgetDropTarg
     if (IsRectEmpty(&viewport)) return {};
 
     const int thickness = vertical ? viewport.right - viewport.left : viewport.bottom - viewport.top;
-    const int measured = app_->widgetEngine_ && !incomingId.empty()
-        ? app_->widgetEngine_->MeasureWidgetDock(incomingId, GetMonitor(), WidgetDpi(), thickness, vertical)
+    const auto incoming = app_->FindWidgetIndexById(incomingId);
+    const int measured = incoming < app_->widgets_.size()
+        ? app_->MeasureDockWidgetLength(app_->widgets_[incoming], GetMonitor(), thickness, WidgetDpi(), vertical)
         : 0;
     const int itemExtent = measured > 0 ? measured : ItemPitch();
     const int boundary = empty ? (useTrailing ? panelEnd : panelStart) :
@@ -2827,12 +2814,22 @@ RECT DockContainer::GetInteractiveBounds() const
 
 RECT DockContainer::GetAnimationVisualBounds(bool reserveForLaunch) const
 {
-    const RECT bounds = GetInteractiveBounds();
-    const int padding = GetLaunchAnimationPadding(reserveForLaunch);
-    if (padding <= 0)
-        return bounds;
-    return snowdesktop::dock_magnification::ExpandPerpendicularBounds(
-        bounds, Position(), padding, 2.0f);
+    RECT bounds = GetMainInteractiveBounds();
+    RECT stackBounds{};
+    for (const auto& region : LayoutWidgetRegions())
+    {
+        UnionRect(&bounds, &bounds, &region.bounds);
+        if (std::ranges::any_of(region.items, [](const auto& item) { return item.item.stackIndicator.count > 1; }))
+        {
+            // Reserve the band while its stack scrolls in or out of view.
+            const RECT expanded = snowdesktop::ExpandDockStackIndicatorVisualBounds(region.bounds, Position(), WidgetDpi());
+            UnionRect(&stackBounds, &stackBounds, &expanded);
+        }
+    }
+    if (const int padding = GetLaunchAnimationPadding(reserveForLaunch); padding > 0)
+        bounds = snowdesktop::dock_magnification::ExpandPerpendicularBounds(bounds, Position(), padding, 2.0f);
+    UnionRect(&bounds, &bounds, &stackBounds);
+    return bounds;
 }
 
 std::vector<RECT> DockContainer::GetOcclusionRects(POINT pointer) const
@@ -4039,7 +4036,7 @@ void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     }
 }
 
-void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context)
+void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, bool darkInk)
 {
     using namespace snowdesktop;
     const auto regions = LayoutWidgetRegions();
@@ -4054,15 +4051,26 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context)
         if (IsRectEmpty(&region.viewport) || region.items.empty()) continue;
         const int visibleExtent = DockWidgetAxisEnd(region.viewport, vertical) -
             DockWidgetAxisStart(region.viewport, vertical);
-        ScrollContentClip clip(context, presentationMotion_->widgetFades[side], region.viewport,
-            region.offset, visibleExtent + region.maxOffset,
-            static_cast<float>(std::clamp(ItemIconSize() / 3, 12, 28)), axis);
+        {
+            ScrollContentClip clip(context, presentationMotion_->widgetFades[side], region.viewport,
+                region.offset, visibleExtent + region.maxOffset,
+                static_cast<float>(std::clamp(ItemIconSize() / 3, 12, 28)), axis);
+            for (const auto& item : region.items)
+            {
+                RECT visible{};
+                if (!IntersectRect(&visible, &region.viewport, &item.bounds)) continue;
+                if (item.item.insertionPreview) insertionFrame = visible;
+                else app_->DrawDockWidgetItem(context, item.item, item.bounds, monitor, dpi, vertical);
+            }
+        }
         for (const auto& item : region.items)
         {
+            const auto stack = item.item.stackIndicator;
+            if (stack.count < 2) continue;
             RECT visible{};
             if (!IntersectRect(&visible, &region.viewport, &item.bounds)) continue;
-            if (item.item.insertionPreview) insertionFrame = visible;
-            else app_->DrawDockWidgetItem(context, item.item, item.bounds, monitor, dpi, vertical);
+            DrawDockStackIndicator(context, LayoutDockStackIndicator(visible, region.bounds, Position(), dpi, stack),
+                Position(), dpi, darkInk);
         }
     }
     if (app_->GetDockWidgetInsertionPreview(monitor))
@@ -4566,7 +4574,7 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
         app_->DrawWidgetPanelBorder(context, outline, 6.f,
             D2D1::ColorF(0, 0.f), true, 1.6f);
     }
-    DrawWidgetRegions(context);
+    DrawWidgetRegions(context, lt);
 }
 
 std::vector<Item*> DockContainer::GetSelectedItems() const

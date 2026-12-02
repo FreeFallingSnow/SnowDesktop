@@ -1101,6 +1101,13 @@ CalculateFloatingDockStableSourceRect(
             }
         }
     }
+    if (statusBar_ && host.container->IsMergedWithStatusBar())
+        for (const auto& marker : statusBar_->MergedDockStackIndicators(host.monitor))
+        {
+            RECT bounds = marker.bounds;
+            OffsetRect(&bounds, -virtualLeft_, -virtualTop_);
+            UnionRect(&sourceRect, &sourceRect, &bounds);
+        }
     return snowdesktop::floating_dock_rules::UnionNonEmptyRects(sourceRect,
         snowdesktop::floating_dock_rules::ExpandForBorderOverdraw(host.explicitDismissRect));
 }
@@ -1437,6 +1444,16 @@ bool DesktopApp::ApplyFloatingDockWindowRegion(PersistentDockHost& host)
             host.sourceRect.bottom - host.sourceRect.top);
     }
     if (!region) return false;
+    if (statusBar_ && host.container && host.container->IsMergedWithStatusBar())
+        for (const auto& marker : statusBar_->MergedDockStackIndicators(host.monitor))
+        {
+            RECT bounds = marker.bounds;
+            OffsetRect(&bounds, -virtualLeft_ - host.sourceRect.left, -virtualTop_ - host.sourceRect.top);
+            const HRGN markerRegion = CreateRectRgnIndirect(&bounds);
+            const bool combined = markerRegion && CombineRgn(region, region, markerRegion, RGN_OR) != ERROR;
+            if (markerRegion) DeleteObject(markerRegion);
+            if (!combined) { DeleteObject(region); return false; }
+        }
     if (host.explicitDismissAvailable && !IsRectEmpty(&host.explicitDismissRect))
     {
         // D2D alpha supplies the visible circular edge. Reserve its complete

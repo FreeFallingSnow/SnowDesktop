@@ -1721,6 +1721,19 @@ void DesktopApp::SyncStatusBar()
                 InvalidateDockRects();
             }
         });
+        statusBar_->SetDockStackIndicatorsChanged([this](HMONITOR monitor) {
+            // StatusBar is still committing its own scene. Refresh the
+            // companion Dock scene on the UI queue after that commit.
+            uiAnimationScheduler_.ScheduleOnce(0, [this, monitor](auto) {
+                if (exitRequested_) return;
+                for (const auto& host : persistentDockHosts_)
+                    if (host && host->monitor == monitor)
+                    {
+                        UpdateFloatingDockWindowBounds(*host, false, true, true);
+                        break;
+                    }
+            });
+        });
         statusBar_->SetInteractionSessionProvider([this](HMONITOR monitor) {
             const HWND menu = snowdesktop::modern_menu::ActiveRootWindow();
             return IsDockStartMenuActive(monitor) || statusBarActivationMonitor_ == monitor ||

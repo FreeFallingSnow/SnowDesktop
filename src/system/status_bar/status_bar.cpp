@@ -3,6 +3,7 @@
 #include "platform/window_observation.h"
 #include "platform/window_peek_policy.h"
 #include "dock/dock_process_discovery.h"
+#include "dock/dock_stack_indicator.h"
 #include "status_bar_activation.h"
 #include "status_bar_appearance.h"
 #include "status_bar_view.h"
@@ -314,6 +315,7 @@ struct StatusBar::Impl
         NativeTooltip tooltip;
         std::optional<std::size_t> tooltipControlPart;
         std::vector<StatusBarItem> items;
+        std::vector<DockStackIndicatorLayout> mergedStackIndicators;
         StatusBarSnapshot dataSnapshot;
         bool snapshotReady = false;
         StatusBarInteraction interaction;
@@ -599,7 +601,7 @@ struct StatusBar::Impl
                 !interaction.hovered || *interaction.hovered >= items.size())
             { tooltip.Hide(); return; }
             const auto& item = items[*interaction.hovered];
-            if (item.icon && item.icon->key == hoveredTray && (trayHoverCovered || trayHoverPopup.Visible()))
+            if (item.widget || (item.icon && item.icon->key == hoveredTray && (trayHoverCovered || trayHoverPopup.Visible())))
             { tooltip.Hide(); return; }
             auto body = item.icon ? (item.icon->tip.empty() ? item.icon->application : item.icon->tip) : item.tip;
             auto key = item.icon ? "tray/" + item.icon->key : "bar/" + item.key;
@@ -642,6 +644,26 @@ struct StatusBar::Impl
                 PtInRect(&items[*interaction.hovered].bounds, point)) return;
             ClearHover();
         }
+        void PublishDockStackIndicators(std::span<const StatusBarItem> displayed)
+        {
+            std::vector<DockStackIndicatorLayout> next;
+            if (mergedDockHeight && !IsRectEmpty(&placedBounds))
+                for (const auto& item : displayed)
+                {
+                    if (!item.widget || !IsDockWidgetPosition(item.widget->position)) continue;
+                    RECT bounds = item.bounds;
+                    OffsetRect(&bounds, placedBounds.left, placedBounds.top);
+                    auto layout = LayoutDockStackIndicator(bounds, placedBounds, monitorLayout.position, dpi,
+                        item.widget->stackIndicator);
+                    if (layout.count) next.push_back(layout);
+                }
+            if (std::equal(next.begin(), next.end(), mergedStackIndicators.begin(), mergedStackIndicators.end(),
+                [](const auto& a, const auto& b) {
+                    return a.count == b.count && a.active == b.active && EqualRect(&a.bounds, &b.bounds);
+                })) return;
+            mergedStackIndicators = std::move(next);
+            if (owner.dockStackIndicatorsChanged) owner.dockStackIndicatorsChanged(monitor);
+        }
         void Hide(bool notify = true)
         {
             activation.Cancel();
@@ -653,6 +675,7 @@ struct StatusBar::Impl
             widgetDropIndicator.reset();
             widgetDropPreview.reset();
             widgetDropSource.clear();
+            PublishDockStackIndicators({});
             pressedTray.clear(); trayDragging = false;
             middleTrayPress.reset(); lastMiddleTray.reset();
             if (GetCapture() == hwnd) ReleaseCapture();
@@ -1557,6 +1580,7 @@ struct StatusBar::Impl
                     {
                         if (previousTrayViewport) PublishTrayGeometry();
                         TraceValue("paint.empty_damage");
+                        PublishDockStackIndicators(items);
                         SyncTooltip();
                         return;
                     }
@@ -1593,6 +1617,7 @@ struct StatusBar::Impl
                     paintDirty = false; lastPaintError = S_OK;
                     paintedInteraction = drawnInteraction;
                     if (scrollFrame) scrollFrame->presented = true;
+                    PublishDockStackIndicators(items);
                     presentation.Release(); SyncTooltip();
                 }
                 return;
@@ -1730,6 +1755,7 @@ struct StatusBar::Impl
                     retainedTextGeneration = drawResources.fontBuilds;
                     paintedInteraction = drawnInteraction;
                     if (scrollFrame) scrollFrame->presented = true;
+                    PublishDockStackIndicators(widgetPreview ? previewItems : items);
                     presentation.Release(); SyncTooltip();
                 }
             }
@@ -2874,6 +2900,7 @@ struct StatusBar::Impl
     bool metricOrderRevealActive = false;
     std::string previewDragKey;
     std::function<void(bool)> dockChanged;
+    std::function<void(HMONITOR)> dockStackIndicatorsChanged;
     std::function<void()> pointerPressed;
     std::function<StatusBarDockState(HMONITOR)> dockStateProvider;
     std::function<bool(HMONITOR)> interactionSessionProvider;
@@ -3306,6 +3333,19 @@ void StatusBar::SetTrayExpanded(HMONITOR monitor, bool expanded)
     }
 }
 void StatusBar::SetDockChanged(std::function<void(bool)> changed) { impl_->dockChanged = std::move(changed); }
+void StatusBar::SetDockStackIndicatorsChanged(std::function<void(HMONITOR)> changed)
+{ impl_->dockStackIndicatorsChanged = std::move(changed); }
+std::span<const DockStackIndicatorLayout> StatusBar::MergedDockStackIndicators(HMONITOR monitor) const
+{
+    if (!impl_->removingWindows)
+        for (const auto& [id, window] : impl_->windows)
+        {
+            (void)id;
+            if (window && window->monitor == monitor && window->mergedDockHeight)
+                return window->mergedStackIndicators;
+        }
+    return {};
+}
 void StatusBar::SetMergedDockContentBounds(HMONITOR monitor, RECT screenBounds)
 {
     if (impl_->removingWindows) return;

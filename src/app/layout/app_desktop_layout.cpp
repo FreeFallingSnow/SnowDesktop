@@ -152,13 +152,17 @@ void DesktopApp::LayoutItems()
 void DesktopApp::SyncBarWidgetRuntime()
 {
     if (!widgetEngine_) return;
+    std::erase_if(dockStackSizes_, [this](const auto& size) {
+        const auto index = FindWidgetIndexById(size.first);
+        return index >= widgets_.size() || !snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
+    });
     for (const auto& widget : widgets_)
     {
         if (widget.type != DesktopWidgetType::LuaScript) continue;
         const auto& owner = ResolveLuaWidgetFrameOwner(widget);
         const bool dockMember = &owner != &widget && snowdesktop::IsDockWidgetPosition(owner.barPlacement.position);
         const bool visible = dockMember ? ResolveLuaWidgetContent(&owner) == &widget : widget.barPlacement.OnBar();
-        if (!visible || widgetEngine_->EnsureWidgetLoaded(widget.id, widget.packageId))
+        if ((!visible && !dockMember) || widgetEngine_->EnsureWidgetLoaded(widget.id, widget.packageId))
             widgetEngine_->SetWidgetBarVisible(widget.id, visible);
         if (dockMember || widget.barPlacement.ReplacesDesktop())
             widgetEngine_->SetWidgetDesktopVisible(widget.id, false);

@@ -117,7 +117,7 @@ void DesktopApp::InvalidateDockRects(BOOL erase, bool immediate)
         if (!dock ||
             IsDockHostedByPersistentHost(dock))
             continue;
-        const RECT bounds = dock->GetInteractiveBounds();
+        const RECT bounds = dock->GetAnimationVisualBounds();
         InvalidateRect(hwnd_, &bounds, erase);
     }
 }

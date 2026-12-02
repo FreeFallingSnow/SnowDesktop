@@ -247,7 +247,7 @@ private:
     std::vector<snowdesktop::DockWidgetItem> GetWidgetItems(int thickness, unsigned dpi, bool vertical,
         bool withInsertion) const;
     std::array<snowdesktop::DockWidgetRegion, 2> LayoutWidgetRegions(bool withInsertion = true) const;
-    void DrawWidgetRegions(ID2D1DeviceContext* context);
+    void DrawWidgetRegions(ID2D1DeviceContext* context, bool darkInk);
 
     enum class MagnificationZone
     {
