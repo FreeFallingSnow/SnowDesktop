@@ -1753,7 +1753,7 @@ void DesktopApp::SyncStatusBar()
                 if (host->container->MonitorLayout().edgeAttached && !host->container->IsMergedWithStatusBar() &&
                     IsWindowVisible(host->hwnd) && IsDockContainerInteractionVisible(host->container))
                 {
-                    state.adjacentDockBounds = host->container->GetVisualPanelBounds(lastMousePoint_);
+                    state.adjacentDockBounds = host->container->GetVisualIslandBounds(lastMousePoint_);
                     OffsetRect(&state.adjacentDockBounds, virtualLeft_, virtualTop_);
                 }
                 if (host->container->IsMergedWithStatusBar() && IsWindowVisible(host->hwnd))

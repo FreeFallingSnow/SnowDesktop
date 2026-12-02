@@ -17,6 +17,8 @@
 #include "dock/merged_dock_presentation.h"
 #include "drag_drop/drag_hint_rules.h"
 #include "system/status_bar/status_bar_appearance.h"
+#include "system/status_bar/status_bar_layout.h"
+#include "widget/preview/widget_preview_stage.h"
 #include "settings/animation_settings.h"
 #include "slot.h"
 #include "common/l10n.h"
@@ -4078,9 +4080,37 @@ void DockContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
             }
         }
     }
-    // The reflection belongs to the panel material. Paint it before contents
-    // so magnified icons can cross the panel boundary without a rim over them.
-    // Edge-attached Docks retain only their flat single boundary.
+    if (app_ && IsEdgeAttached() && app_->statusBar_ && p.widgetEdgeHighlightEnabled &&
+        app_->renderingPersistentDockHost_ && app_->renderingPersistentDockHost_->container == this)
+    {
+        const HMONITOR monitor = GetMonitor();
+        const auto barLayout = app_->generalSettings_.statusBar.MonitorLayout(app_->BarRoleForMonitor(monitor));
+        const bool verticalBar = barLayout.position == DockPosition::Left || barLayout.position == DockPosition::Right;
+        const HWND barWindow = app_->statusBar_->InteractionWindow(monitor);
+        RECT barBounds{};
+        if (verticalBar != IsVertical() && barWindow && GetWindowRect(barWindow, &barBounds))
+        {
+            OffsetRect(&barBounds, -app_->virtualLeft_, -app_->virtualTop_);
+            if (snowdesktop::StatusBarTouchesDock(barBounds, barLayout.position, bounds))
+            {
+                // Both single-edge highlights sample the same light coordinates
+                // at the shared corner. Their interiors meet without a seam.
+                RECT lightingBounds{};
+                UnionRect(&lightingBounds, &barBounds, &bounds);
+                using snowdesktop::widget_preview::HighlightEdge;
+                const auto position = Position();
+                const auto edge = position == DockPosition::Top ? HighlightEdge::Bottom :
+                    position == DockPosition::Left ? HighlightEdge::Right :
+                    position == DockPosition::Right ? HighlightEdge::Left : HighlightEdge::Top;
+                const UINT barDpi = GetDpiForWindow(barWindow);
+                const float scale = barLayout.scale * (barDpi ? static_cast<float>(barDpi) / 96.f : 1.f);
+                (void)snowdesktop::widget_preview::DrawEdgeHighlight(context, bounds, 0.f, fill,
+                    p.widgetEdgeHighlightWidth * scale, p.widgetEdgeHighlightStrength, p.edgeLight,
+                    edge, true, &lightingBounds);
+            }
+        }
+    }
+    // Paint the island reflection before magnified icons cross its rim.
     if (app_ && !IsEdgeAttached())
     {
         (void)app_->DrawWidgetPanelEdgeHighlight(

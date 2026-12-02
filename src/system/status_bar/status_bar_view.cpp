@@ -2009,6 +2009,9 @@ void DrawStatusBarEdge(ID2D1DeviceContext* context, RECT frame, const Personaliz
         DrawStatusBarGlassEdgeTint(context, frame, appearance, scale, edge, segments);
     if (appearance.widgetEdgeHighlightEnabled && appearance.widgetEdgeHighlightStrength > .0005f)
     {
+        RECT lightingBounds{};
+        if (StatusBarTouchesDock(frame, position, adjacentDock))
+            UnionRect(&lightingBounds, &frame, &adjacentDock);
         for (const auto& segment : segments)
         {
             const ScopedIconBackdropClip highlightClip(context, segment);
@@ -2016,7 +2019,8 @@ void DrawStatusBarEdge(ID2D1DeviceContext* context, RECT frame, const Personaliz
                 static_cast<float>(segment.right), static_cast<float>(segment.bottom)), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             (void)widget_preview::DrawEdgeHighlight(context, frame, 0,
                 D2D1::ColorF(appearance.widgetBgR, appearance.widgetBgG, appearance.widgetBgB, appearance.widgetAlpha),
-                appearance.widgetEdgeHighlightWidth * scale, appearance.widgetEdgeHighlightStrength, appearance.edgeLight, edge);
+                appearance.widgetEdgeHighlightWidth * scale, appearance.widgetEdgeHighlightStrength,
+                appearance.edgeLight, edge, true, &lightingBounds);
             context->PopAxisAlignedClip();
         }
     }

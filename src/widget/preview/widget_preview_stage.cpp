@@ -591,6 +591,7 @@ struct EdgeHighlightMaskKey
     bool occlusion = false;
     HighlightEdge edge = HighlightEdge::All;
     bool smoothCorners = false;
+    std::array<LONG, 4> lightingFrame{};
 
     bool operator==(const EdgeHighlightMaskKey&) const = default;
 };
@@ -634,7 +635,8 @@ std::uint32_t QuantizeSixteenths(float value)
 
 std::vector<std::uint8_t> GenerateEdgeHighlightMask(
     UINT32 width, UINT32 height, float cornerRadius, float bevelDepth,
-    const EdgeLightSettings& edgeLight, bool occlusion, HighlightEdge edge, bool smoothCorners)
+    const EdgeLightSettings& edgeLight, bool occlusion, HighlightEdge edge, bool smoothCorners,
+    const std::array<LONG, 4>& lightingFrame)
 {
     constexpr UINT32 padding = flat_glass_rim::kPanelOverdraw;
     const UINT32 bitmapWidth = width + padding * 2, bitmapHeight = height + padding * 2;
@@ -644,6 +646,10 @@ std::vector<std::uint8_t> GenerateEdgeHighlightMask(
     const float innerSupport = material.InnerSupport(bevelDepth, occlusion);
     constexpr std::array<float, 2> offsets{.25f, .75f};
     const float wf = static_cast<float>(width), hf = static_cast<float>(height);
+    const float lightWidth = lightingFrame[2] > lightingFrame[0]
+        ? static_cast<float>(lightingFrame[2] - lightingFrame[0]) : wf;
+    const float lightHeight = lightingFrame[3] > lightingFrame[1]
+        ? static_cast<float>(lightingFrame[3] - lightingFrame[1]) : hf;
     const smooth_corners::Distance smoothDistance(wf, hf, cornerRadius);
     const auto distanceAt = [&](float x, float y) {
         // Keep the reflection peak on the actual allocation boundary. Clip
@@ -673,7 +679,9 @@ std::vector<std::uint8_t> GenerateEdgeHighlightMask(
             {
                 const float distance = distanceAt(px + sx, py + sy);
                 if (distance < -innerSupport || distance > static_cast<float>(padding)) continue;
-                const float lighting = material.Lighting((px + sx) / wf, (py + sy) / hf);
+                const float lighting = material.Lighting(
+                    (px + sx - static_cast<float>(lightingFrame[0])) / lightWidth,
+                    (py + sy - static_cast<float>(lightingFrame[1])) / lightHeight);
                 accumulated += occlusion
                     ? (1.f - SmoothStep(-.55f, .45f, distance)) * material.Occlusion(-distance, bevelDepth, lighting)
                     : material.Intensity(-distance, bevelDepth, lighting);
@@ -735,7 +743,8 @@ void CacheEdgeHighlightMask(const EdgeHighlightMaskKey& key,
 ComPtr<ID2D1Bitmap1> GetEdgeHighlightMask(ID2D1DeviceContext* context,
     UINT32 width, UINT32 height, float cornerRadius, float bevelDepth,
     const EdgeLightSettings& edgeLight, bool occlusion = false,
-    HighlightEdge edge = HighlightEdge::All, bool smoothCorners = false)
+    HighlightEdge edge = HighlightEdge::All, bool smoothCorners = false,
+    const std::array<LONG, 4>& lightingFrame = {})
 {
     if (!context || width == 0 || height == 0 ||
         !context->IsDxgiFormatSupported(DXGI_FORMAT_A8_UNORM))
@@ -757,6 +766,7 @@ ComPtr<ID2D1Bitmap1> GetEdgeHighlightMask(ID2D1DeviceContext* context,
         .occlusion = occlusion,
         .edge = edge,
         .smoothCorners = smoothCorners,
+        .lightingFrame = lightingFrame,
     };
     if (auto cached = FindCachedEdgeHighlightMask(key))
         return cached;
@@ -766,7 +776,8 @@ ComPtr<ID2D1Bitmap1> GetEdgeHighlightMask(ID2D1DeviceContext* context,
     const float quantizedDepth =
         static_cast<float>(key.depthSixteenths) / 16.0f;
     const std::vector<std::uint8_t> pixels = GenerateEdgeHighlightMask(
-        width, height, quantizedRadius, quantizedDepth, key.edgeLight, occlusion, edge, smoothCorners);
+        width, height, quantizedRadius, quantizedDepth, key.edgeLight, occlusion, edge, smoothCorners,
+        key.lightingFrame);
     constexpr UINT32 padding = flat_glass_rim::kPanelOverdraw;
     const UINT32 bitmapWidth = width + padding * 2;
     const UINT32 bitmapHeight = height + padding * 2;
@@ -816,7 +827,8 @@ D2D1_COLOR_F ResolveEdgeHighlightReflection(
 
 bool DrawEdgeHighlight(ID2D1DeviceContext* context, const RECT& bounds,
     float cornerRadius, D2D1_COLOR_F color, float strokeWidth,
-    float effectStrength, const EdgeLightSettings& edgeLight, HighlightEdge edge, bool smoothCorners)
+    float effectStrength, const EdgeLightSettings& edgeLight, HighlightEdge edge, bool smoothCorners,
+    const RECT* lightingBounds)
 {
     const float strength = std::clamp(effectStrength, 0.0f, 1.0f);
     if (!context || strength <= 0.0005f ||
@@ -844,12 +856,17 @@ bool DrawEdgeHighlight(ID2D1DeviceContext* context, const RECT& bounds,
     if (FAILED(context->CreateSolidColorBrush(
             reflected, &reflectionBrush)) || !reflectionBrush)
         return false;
+    std::array<LONG, 4> lightingFrame{};
+    if (lightingBounds && !IsRectEmpty(lightingBounds))
+        lightingFrame = {lightingBounds->left - bounds.left, lightingBounds->top - bounds.top,
+            lightingBounds->right - bounds.left, lightingBounds->bottom - bounds.top};
     const ComPtr<ID2D1Bitmap1> mask = GetEdgeHighlightMask(context,
         static_cast<UINT32>(pixelWidth), static_cast<UINT32>(pixelHeight),
-        cornerRadius, strokeWidth, material, false, edge, smoothCorners);
+        cornerRadius, strokeWidth, material, false, edge, smoothCorners, lightingFrame);
     const ComPtr<ID2D1Bitmap1> shadowMask = material.shadowStrength > 0.f
         ? GetEdgeHighlightMask(context, static_cast<UINT32>(pixelWidth),
-            static_cast<UINT32>(pixelHeight), cornerRadius, strokeWidth, material, true, edge, smoothCorners)
+            static_cast<UINT32>(pixelHeight), cornerRadius, strokeWidth, material, true,
+            edge, smoothCorners, lightingFrame)
         : nullptr;
     ComPtr<ID2D1SolidColorBrush> shadowBrush;
     if (shadowMask)

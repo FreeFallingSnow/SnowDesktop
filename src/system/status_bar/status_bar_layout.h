@@ -100,19 +100,38 @@ inline StatusBarRightBandWidths AllocateStatusBarRightBands(LONG available, LONG
     return widths;
 }
 
+inline bool StatusBarTouchesDock(RECT frame, DockPosition position, RECT dock)
+{
+    if (IsRectEmpty(&frame) || IsRectEmpty(&dock)) return false;
+    switch (position)
+    {
+    case DockPosition::Top:
+        if (std::abs(frame.bottom - dock.top) > 1) return false;
+        break;
+    case DockPosition::Bottom:
+        if (std::abs(frame.top - dock.bottom) > 1) return false;
+        break;
+    case DockPosition::Left:
+        if (std::abs(frame.right - dock.left) > 1) return false;
+        break;
+    case DockPosition::Right:
+        if (std::abs(frame.left - dock.right) > 1) return false;
+        break;
+    }
+    const bool horizontal = position == DockPosition::Top || position == DockPosition::Bottom;
+    return horizontal ? frame.left < dock.right && dock.left < frame.right :
+        frame.top < dock.bottom && dock.top < frame.bottom;
+}
+
 // Clip only the shared edge. Corners and panels separated by a gap keep it.
 inline std::vector<RECT> StatusBarEdgeSegments(RECT frame, DockPosition position, RECT dock)
 {
+    if (!StatusBarTouchesDock(frame, position, dock)) return {frame};
     const bool horizontal = position == DockPosition::Top || position == DockPosition::Bottom;
-    const bool touching = !IsRectEmpty(&dock) &&
-        (position == DockPosition::Top ? std::abs(frame.bottom - dock.top) <= 1 :
-         position == DockPosition::Bottom ? std::abs(frame.top - dock.bottom) <= 1 :
-         position == DockPosition::Left ? std::abs(frame.right - dock.left) <= 1 : std::abs(frame.left - dock.right) <= 1);
     const LONG begin = horizontal ? frame.left : frame.top;
     const LONG end = horizontal ? frame.right : frame.bottom;
     const LONG cutBegin = std::max(begin, horizontal ? dock.left : dock.top);
     const LONG cutEnd = std::min(end, horizontal ? dock.right : dock.bottom);
-    if (!touching || cutBegin >= cutEnd) return {frame};
     std::vector<RECT> segments;
     if (cutBegin > begin)
     {
