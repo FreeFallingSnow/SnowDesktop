@@ -97,8 +97,37 @@ void DesktopApp::TrackBarWidgetReveal()
 
 bool DesktopApp::UpdateBarWidgetReveal()
 {
+    bool memberChanged = false;
+    if (barWidgetPointer_.dragging)
+    {
+        if (!WantsLuaStackMemberDrag())
+        {
+            if (barWidgetPointer_.Member())
+            {
+                SetBarWidgetDesktopDropCell({});
+                barWidgetPointer_.memberDrag.Reset();
+                memberChanged = true;
+            }
+        }
+        else if (!barWidgetPointer_.Member())
+        {
+            const auto index = FindWidgetIndexById(barWidgetPointer_.id);
+            snowdesktop::lua_stack::MemberDrag candidate;
+            if (index < widgets_.size() && snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position) &&
+                candidate.Begin(widgets_, index))
+            {
+                const auto member = candidate.MemberIndex(widgets_);
+                if (member < widgets_.size() && widgets_[member].id == barWidgetPointer_.contentId)
+                {
+                    SetBarWidgetDesktopDropCell({});
+                    barWidgetPointer_.memberDrag = std::move(candidate);
+                    memberChanged = true;
+                }
+            }
+        }
+    }
     const bool reveal = (snowdesktop::private_pointer::AsyncKeyState(VK_SPACE) & 0x8000) != 0;
-    if (reveal == barWidgetRevealHidden_) return false;
+    if (reveal == barWidgetRevealHidden_) return memberChanged;
     barWidgetRevealHidden_ = reveal;
     RefreshBarWidgetPresentation();
     return true;
@@ -321,7 +350,10 @@ void DesktopApp::SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDrop
     if (dockChanged)
     {
         InvalidateDockContainers();
-        UpdateFloatingDockWindowBounds(false);
+        if (barWidgetDrop_) UpdateFloatingDockWindowBounds(false);
+        else uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
+            if (!exitRequested_) UpdateFloatingDockWindowBounds(false);
+        });
         InvalidateFloatingDockWindow(false);
     }
     if (statusBar_)
@@ -801,11 +833,10 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
     AppendWidgetContextMenuQuickAction(menu, kContextWidgetDelete,
         _LW("app.lua_stack.remove_current"), L"\uF34C");
     if (stack)
-        AppendWidgetContextMenuQuickAction(menu, splitCurrent, _LW("app.lua_stack.detach_from_stack"), L"\uF582");
-    AppendWidgetContextMenuQuickAction(menu, moveOut,
-        stack ? _LW("app.lua_stack.move_out_stack") : _LW("app.lua_stack.release"), L"\uF582");
-    if (stack)
     {
+        const auto [detach, move] = DockStackMoveLabels();
+        AppendWidgetContextMenuQuickAction(menu, splitCurrent, detach, L"\uF582");
+        AppendWidgetContextMenuQuickAction(menu, moveOut, move, L"\uF582");
         if (HMENU switchMenu = CreatePopupMenu())
         {
             std::vector<std::wstring> titles;
@@ -844,6 +875,7 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
             }
         }
     }
+    else AppendWidgetContextMenuQuickAction(menu, moveOut, _LW("app.lua_stack.release"), L"\uF582");
     if (GetMenuItemCount(menu) > 0) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
     const POINT local{screen.x - bounds.left, screen.y - bounds.top};
@@ -1113,15 +1145,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         const auto start = barWidgetPointer_.start;
         if (!barWidgetPointer_.dragging && (std::abs(start.x - screen.x) >= GetSystemMetrics(SM_CXDRAG) ||
             std::abs(start.y - screen.y) >= GetSystemMetrics(SM_CYDRAG)))
-        {
-            if (WantsLuaStackMemberDrag())
-            {
-                const auto index = FindWidgetIndexById(barWidgetPointer_.id);
-                if (index < widgets_.size() && snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position))
-                    barWidgetPointer_.memberDrag.Begin(widgets_, index);
-            }
             barWidgetPointer_.dragging = true;
-        }
         if (barWidgetPointer_.dragging)
         {
             TrackBarWidgetReveal();
@@ -1149,8 +1173,6 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         const auto drag = std::exchange(barWidgetPointer_, {});
         const bool revealed = StopBarWidgetRevealTracking();
         SetBarWidgetDropTarget({});
-        HideDragHintWindow();
-        if (snowdesktop::private_pointer::Capture() == source) snowdesktop::private_pointer::ReleasePointerCapture();
         if (drag.dragging)
         {
             bool committed = false;
@@ -1178,7 +1200,9 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
             }
             if (revealed && !committed) RefreshBarWidgetPresentation();
         }
-        else if (message == WM_LBUTTONUP && hit == drag.id && widgetEngine_)
+        HideDragHintWindow();
+        if (snowdesktop::private_pointer::Capture() == source) snowdesktop::private_pointer::ReleasePointerCapture();
+        if (!drag.dragging && message == WM_LBUTTONUP && hit == drag.id && widgetEngine_)
             invoke(drag.id, false, drag.contentId);
         return true;
     }
@@ -1196,10 +1220,7 @@ void DesktopApp::UpdateBarWidgetPointerDrop()
     const auto cell = barWidgetDrop_ ? std::nullopt : FindBarWidgetDesktopDropCell(id, desktop, member != nullptr);
     SetBarWidgetDesktopStackTarget(cell ? FindBarWidgetDesktopStackTarget(id, desktop, member) : std::wstring{});
     SetBarWidgetDesktopDropCell(barWidgetDesktopStackTarget_.empty() ? cell : std::nullopt);
-    if (barWidgetDrop_) ShowBarWidgetDropHint(desktop);
-    else if (!barWidgetDesktopStackTarget_.empty()) ShowDragHintWindow(desktop, _LW("core.drag.create_lua_stack"), true);
-    else if (barWidgetDesktopDropCell_) ShowDragHintWindow(desktop, _LW("core.drag.move_widget"));
-    else HideDragHintWindow();
+    ShowBarWidgetDropHint(desktop);
 }
 
 bool DesktopApp::RouteDockBarWidgetPointer(HWND source, UINT message, WPARAM keys, POINT desktop)

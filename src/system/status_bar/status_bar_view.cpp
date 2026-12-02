@@ -1257,15 +1257,6 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         }
     }
     const LONG viewportWidth = static_cast<LONG>(w), viewportHeight = static_cast<LONG>(h);
-    const auto firstMetric = std::find_if(leftIndices.begin(), leftIndices.end(),
-        [&](std::size_t index) {
-            const auto& item = items[index];
-            return IsStatusBarMetric(item.action) ||
-                (item.widget && item.widget->position == WidgetBarPosition::StatusMixed);
-        });
-    const LONG informationGap = firstMetric != leftIndices.begin() && firstMetric != leftIndices.end()
-        ? static_cast<LONG>(std::ceil(6.f * scale)) : 0L;
-    leftWidth += informationGap;
     const RECT showDesktopBounds = showDesktopIndex ? StatusBarShowDesktopTarget(viewportWidth, viewportHeight, scale) : RECT{};
     const LONG trailingInset = showDesktopBounds.right - showDesktopBounds.left;
     const LONG edgePadding = static_cast<LONG>(padding);
@@ -1356,7 +1347,7 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         if (available < minimum) available = leftLimit - shortcutWidth - edgePadding;
         nameWidth = available >= minimum ? std::min(nameWidth, available) : minimum;
     }
-    LONG leftContentWidth = informationGap;
+    LONG leftContentWidth = 0;
     for (const auto i : leftIndices) leftContentWidth += widths[i];
     const RECT leftViewport{edgePadding, 0,
         edgePadding + std::clamp(leftLimit - edgePadding, 0L, leftContentWidth), viewportHeight};
@@ -1364,7 +1355,6 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
     LONG leftCursor = leftViewport.left - contentLayout.left.offset;
     for (const auto i : leftIndices)
     {
-        if (informationGap && i == *firstMetric) leftCursor += informationGap;
         auto& item = items[i];
         if (!IsRectEmpty(&leftViewport))
         {

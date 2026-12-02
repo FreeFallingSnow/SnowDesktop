@@ -44,18 +44,35 @@ const DockRunningAppInfo* MinimizedDockThumbnailAtPoint(const DockContainer& doc
 
 void DesktopApp::ShowBarWidgetDropHint(POINT point)
 {
-    if (!barWidgetDrop_) return;
-    const char* surface = snowdesktop::IsDockWidgetPosition(barWidgetDrop_->position)
-        ? "settings.nav.dock" : "settings.nav.statusBar";
-    std::wstring hint = _LW(surface);
-    if (!barWidgetDrop_->stackTarget.empty())
+    std::wstring hint;
+    bool highlighted = barWidgetRevealHidden_;
+    if (barWidgetDrop_)
+    {
+        hint = snowdesktop::IsDockWidgetPosition(barWidgetDrop_->position)
+            ? _LW("settings.nav.dock") : _LW("settings.nav.statusBar");
+        if (!barWidgetDrop_->stackTarget.empty())
+        {
+            hint += L" · ";
+            hint += _LW("core.drag.create_lua_stack");
+        }
+        hint += L" · ";
+        hint += _LW("core.drag.bar_show_hidden_hint");
+    }
+    else if (!barWidgetDesktopStackTarget_.empty())
+    {
+        hint = _LW("core.drag.create_lua_stack");
+        highlighted = true;
+    }
+    else if (barWidgetDesktopDropCell_) hint = _LW("core.drag.move_widget");
+    else { HideDragHintWindow(); return; }
+
+    const auto source = barWidgetPointer_.dragging ? FindWidgetIndexById(barWidgetPointer_.id) : mouseDownWidgetIndex_;
+    if (!rightButtonItemDrag_ && source < widgets_.size() && widgets_[source].type == DesktopWidgetType::LuaStack)
     {
         hint += L" · ";
-        hint += _LW("core.drag.create_lua_stack");
+        hint += _LW("core.drag.lua_stack_detach_hint");
     }
-    hint += L" · ";
-    hint += _LW("core.drag.bar_show_hidden_hint");
-    ShowDragHintWindow(point, hint, barWidgetRevealHidden_);
+    ShowDragHintWindow(point, hint, highlighted);
 }
 
 void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)

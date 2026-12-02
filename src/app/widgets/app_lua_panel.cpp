@@ -2,6 +2,7 @@
 #include "ui/input/touch_input.h"
 #include "app/app.h"
 #include "app/popup/popup_resize_transition.h"
+#include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
 #include "widget/runtime/widget_engine.h"
@@ -9,7 +10,17 @@
 #include "layout/floating_popup_rules.h"
 #include "system/panel/system_panel.h"
 
+#include <array>
 #include <utility>
+
+namespace
+{
+auto DockStackMoveLabels()
+{
+    return std::array{_LW("app.lua_stack.detach_from_stack"), _LW("app.lua_stack.move_out_stack")};
+}
+}
+
 #include "app_bar_widget_placement.inc"
 
 // Lua widget panel lifecycle.

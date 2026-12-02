@@ -555,6 +555,7 @@ struct DockContainer::PresentationMotion
         std::uint64_t layoutRevision = 0;
     };
     std::unordered_map<std::wstring, Group> groups;
+    std::unique_ptr<Item> retiredPressedItem;
     std::uint64_t layoutRevision = 0;
     LONG widestItemExtra = 0;
     HoverMotion hover;
@@ -3264,18 +3265,34 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
     namespace removal = snowdesktop::dock_entry_removal;
     namespace motion = snowdesktop::dock_running_animation;
     std::vector<std::unique_ptr<Slot>> slots;
+    const size_t count = ModelEntryCount();
+    auto& transitions = *presentationMotion_;
+    auto& retiredPressedItem = transitions.retiredPressedItem;
+    const Item* pressed = app_ && app_->dockPressedContainer_ == this ? app_->mouseDownHit_ : nullptr;
+    if (retiredPressedItem.get() != pressed) retiredPressedItem.reset();
+    if (pressed && !retiredPressedItem)
+    {
+        // Slot refreshes can run between pointer messages. Keep the one
+        // wrapper that the in-flight press still references until it ends.
+        const auto retain = [&](auto first, auto last) {
+            const auto found = std::find_if(first, last, [&](const auto& item) { return item.get() == pressed; });
+            if (found != last) retiredPressedItem = std::move(*found);
+        };
+        retain(runningItems_.begin(), runningItems_.end());
+        if (!retiredPressedItem) retain(frequentItems_.begin(), frequentItems_.end());
+        if (!retiredPressedItem && count < entryItems_.size())
+            retain(entryItems_.begin() + static_cast<std::ptrdiff_t>(count), entryItems_.end());
+    }
     if (magnificationLayout_) magnificationLayout_->slotGeneration = 0;
     runningItems_.clear();
     frequentItems_.clear();
     entryRemovalCells_.clear();
-    auto& transitions = *presentationMotion_;
     ++transitions.layoutRevision;
     transitions.widestItemExtra = 0;
     const RECT bounds = GetBounds();
     const float runningUnits = RunningSlotUnits();
     const auto scroll = ResolveScrollLayout(bounds, runningUnits);
     scrollOffset_ = std::clamp(scrollOffset_, 0, scroll.maxOffset);
-    const size_t count = ModelEntryCount();
     // Press/drag sessions can still own these wrappers while scrolling.
     entryItems_.resize(count);
     const size_t fixedCount = SortableEntryCount();
@@ -4044,6 +4061,10 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, bool darkInk)
     const auto dpi = WidgetDpi();
     const bool vertical = IsVertical();
     const auto axis = vertical ? ScrollContentAxis::Vertical : ScrollContentAxis::Horizontal;
+    const POINT pointer = app_->lastMousePoint_;
+    const bool stackHoverAllowed = !app_->barWidgetPointer_.dragging &&
+        app_->widgetAction_ == DesktopApp::WidgetAction::None && !app_->dragSession_.HasContext() &&
+        !app_->dragDropController_.IsTransportActive() && !app_->HasActiveContextMenuSession();
     RECT insertionFrame{};
     for (std::size_t side = 0; side < regions.size(); ++side)
     {
@@ -4063,15 +4084,16 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, bool darkInk)
                 else app_->DrawDockWidgetItem(context, item.item, item.bounds, monitor, dpi, vertical);
             }
         }
-        for (const auto& item : region.items)
-        {
-            const auto stack = item.item.stackIndicator;
-            if (stack.count < 2) continue;
-            RECT visible{};
-            if (!IntersectRect(&visible, &region.viewport, &item.bounds)) continue;
-            DrawDockStackIndicator(context, LayoutDockStackIndicator(visible, region.bounds, Position(), dpi, stack),
-                Position(), dpi, darkInk);
-        }
+        if (stackHoverAllowed && PtInRect(&region.viewport, pointer) && !app_->IsPointOccludedByOpenPopup(pointer))
+            for (const auto& item : region.items)
+            {
+                if (item.item.stackIndicator.count < 2 || !PtInRect(&item.bounds, pointer)) continue;
+                RECT visible{};
+                if (!IntersectRect(&visible, &region.viewport, &item.bounds)) break;
+                DrawDockStackIndicator(context, LayoutDockStackIndicator(visible, region.bounds,
+                    Position(), dpi, item.item.stackIndicator), Position(), dpi, darkInk);
+                break;
+            }
     }
     if (app_->GetDockWidgetInsertionPreview(monitor))
     {

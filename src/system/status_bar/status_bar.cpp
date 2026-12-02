@@ -587,6 +587,7 @@ struct StatusBar::Impl
         {
             tooltip.Hide();
             barWidgetHovered = false;
+            if (!mergedStackIndicators.empty()) PublishDockStackIndicators({});
             trayHoverPopup.Reset();
             trayHoverCovered = false;
             tooltipControlPart.reset();
@@ -670,15 +671,18 @@ struct StatusBar::Impl
         void PublishDockStackIndicators(std::span<const StatusBarItem> displayed)
         {
             std::vector<DockStackIndicatorLayout> next;
-            if (mergedDockHeight && !IsRectEmpty(&placedBounds))
+            POINT pointer{};
+            if (mergedDockHeight && barWidgetHovered && !widgetDropPreview && !GetCapture() &&
+                !IsRectEmpty(&placedBounds) && GetCursorPos(&pointer) && ScreenToClient(hwnd, &pointer))
                 for (const auto& item : displayed)
                 {
-                    if (!item.widget || !IsDockWidgetPosition(item.widget->position)) continue;
+                    if (!item.widget || !IsDockWidgetPosition(item.widget->position) || !PtInRect(&item.bounds, pointer)) continue;
                     RECT bounds = item.bounds;
                     OffsetRect(&bounds, placedBounds.left, placedBounds.top);
                     auto layout = LayoutDockStackIndicator(bounds, placedBounds, monitorLayout.position, dpi,
                         item.widget->stackIndicator);
                     if (layout.count) next.push_back(layout);
+                    break;
                 }
             if (std::equal(next.begin(), next.end(), mergedStackIndicators.begin(), mergedStackIndicators.end(),
                 [](const auto& a, const auto& b) {
@@ -2185,20 +2189,19 @@ struct StatusBar::Impl
             const bool clicked = !dragging && interaction.Release(items, point, false).accepted;
             UpdateInteraction([&] {
                 keyboardFocusVisible = false;
-                if (GetCapture() == hwnd) ReleaseCapture();
-                if (!dragging) return;
-                if (press.kind == OrderKind::AppName)
+                if (dragging && press.kind == OrderKind::AppName)
                 {
                     if (auto placement = PreviewStatusBarAppNameOrder(press.slots, press.key, contentX))
                         owner.CommitAppNameOrder(std::move(*placement));
                 }
-                else
+                else if (dragging)
                 {
                     const bool buttons = press.kind == OrderKind::Button;
                     const auto& saved = buttons ? owner.settings.leftOrder : owner.settings.metricOrder;
                     if (auto order = PreviewStatusBarMetricOrder(saved, press.slots, press.key, contentX))
                         owner.CommitOrder(std::move(*order), buttons);
                 }
+                if (GetCapture() == hwnd) ReleaseCapture();
             });
             if (clicked)
             {
@@ -2796,6 +2799,7 @@ struct StatusBar::Impl
                 }
                 TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, window, 0}; TrackMouseEvent(&tracking);
                 self->RouteWidgetPointer(message, wp, point, widgetHover);
+                if (self->mergedDockHeight) self->PublishDockStackIndicators(self->items);
                 // A snapshot can change inside Paint. Reconcile then clears the
                 // old tooltip after this event, never reinstating stale text.
                 if (self->paintDirty) self->Paint();
@@ -3345,7 +3349,8 @@ void StatusBar::SetWidgetDropPreview(const BarWidgetDropTarget* target, std::wst
         window->widgetDropPreview = preview ? std::optional(*preview) : std::nullopt;
         window->widgetDropSource = preview ? source : std::wstring{};
         window->widgetDropIndicator = indicator;
-        window->PaintInteraction();
+        if (desired) window->PaintInteraction();
+        else InvalidateRect(window->hwnd, nullptr, FALSE);
     }
 }
 
