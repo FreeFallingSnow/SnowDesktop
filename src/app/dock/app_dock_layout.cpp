@@ -179,8 +179,7 @@ void DesktopApp::RefreshDockWidgetContent(const std::unordered_set<std::wstring>
             if (layoutChanged) UpdateFloatingDockWindowBounds(*host, false);
             else if (host->hwnd && !IsRectEmpty(&dirty))
             {
-                OffsetRect(&dirty, -host->sourceRect.left, -host->sourceRect.top);
-                InvalidateRect(host->hwnd, &dirty, FALSE);
+                host->QueueWidgetPaint(dirty);
             }
         }
         else if (hwnd_)

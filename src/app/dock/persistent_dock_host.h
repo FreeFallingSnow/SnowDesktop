@@ -53,7 +53,10 @@ struct DesktopApp::PersistentDockHost
     ULONGLONG passiveLeaveStartTick = 0;
     bool revealPending = false;
     bool frameReady = false;
-    RECT paintDamage{}; // Client pixels supplied by the current WM_PAINT.
+    RECT pendingWidgetDamage{}; // Client pixels accumulated until the next paint.
+    RECT paintDamage{};
+    bool widgetContentPaint = false;
+    void QueueWidgetPaint(RECT desktopDamage);
     snowdesktop::quick_navigation_animation_rules::State mergedAnimation;
     snowdesktop::UiScheduleToken mergedAnimationToken = 0;
     snowdesktop::StatusBarDockPresentation mergedPresentation;

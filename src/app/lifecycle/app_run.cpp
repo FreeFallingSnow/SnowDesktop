@@ -1619,8 +1619,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                                     if (!dirty || IsRectEmpty(&*dirty)) continue;
                                     if (auto* host = FindPersistentDockHost(strip); host && host->active)
                                     {
-                                        OffsetRect(&*dirty, -host->sourceRect.left, -host->sourceRect.top);
-                                        if (host->hwnd) InvalidateRect(host->hwnd, &*dirty, FALSE);
+                                        host->QueueWidgetPaint(*dirty);
                                     }
                                     else InvalidateRect(hwnd_, &*dirty, FALSE);
                                 }

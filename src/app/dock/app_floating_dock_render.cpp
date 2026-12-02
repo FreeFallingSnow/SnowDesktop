@@ -19,16 +19,33 @@
 
 // Floating-Dock paint and window-message dispatch.
 
+void DesktopApp::PersistentDockHost::QueueWidgetPaint(RECT desktopDamage)
+{
+    if (!hwnd) return;
+    OffsetRect(&desktopDamage, -sourceRect.left, -sourceRect.top);
+    RECT client{}, clipped{};
+    if (!GetClientRect(hwnd, &client) || !IntersectRect(&clipped, &client, &desktopDamage)) return;
+    const bool pending = !IsRectEmpty(&pendingWidgetDamage);
+    UnionRect(&pendingWidgetDamage, &pendingWidgetDamage, &clipped);
+    // Keep the content damage separate from geometry and Windows exposure damage.
+    // An internal WM_PAINT coalesces several widget requests without dirtying the whole HWND.
+    if (!pending && !RedrawWindow(hwnd, nullptr, nullptr, RDW_INTERNALPAINT | RDW_NOCHILDREN))
+        InvalidateRect(hwnd, &clipped, FALSE);
+}
+
 bool DesktopApp::RenderFloatingDockCompositionFrame(
     PersistentDockHost& host)
 {
     const RECT requestedDamage = std::exchange(host.paintDamage, RECT{});
+    const bool widgetContentPaint = std::exchange(host.widgetContentPaint, false);
     snowdesktop::startup_diagnostics::Scope startup(L"Dock.RenderFrame");
     snowdesktop::performance::Scope performanceScope("dock", "floating.paint");
     if (graphicsDeviceRecovery_.Pending())
         return false;
     if (host.compositionPaintInProgress)
         return false;
+    // A direct full presentation also satisfies widget requests queued before it.
+    host.pendingWidgetDamage = {};
     host.compositionPaintInProgress = true;
     struct FloatingPaintScope final
     {
@@ -280,7 +297,9 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     // These independent devices cannot guarantee one common DWM display frame.
     if (!FlushPendingCompositionCommit()) return false;
     host.backdrop.OnDirectContentCommitted(dcompDevice_.Get());
-    if (stagedBackdrop)
+    // A widget-only patch changes foreground pixels inside an existing slot. Keep
+    // the committed backdrop panels and their icon masks until a scene paint.
+    if (stagedBackdrop && !(partial && widgetContentPaint))
     {
         snowdesktop::performance::Scope backdropScope("dock", "floating.backdrop_apply", diagnosticOwner, revision);
         if (!host.backdrop.ApplyStagedFrame(d2dDevice_.Get()))
@@ -353,18 +372,22 @@ void DesktopApp::PaintFloatingDockWindow(
     PersistentDockHost& host,
     HWND hwnd)
 {
+    RECT windowDamage{};
+    const bool windowDirty = GetUpdateRect(hwnd, &windowDamage, FALSE) != FALSE;
     PAINTSTRUCT paint{};
     HDC dc = BeginPaint(hwnd, &paint);
     if (!dc)
         return;
-    const bool mayRender =
-        snowdesktop::floating_dock_rules::
-            ShouldRenderFloatingDockFrame(
-                host.active);
+    const RECT widgetDamage = host.pendingWidgetDamage;
+    const bool active = snowdesktop::floating_dock_rules::ShouldRenderFloatingDockFrame(host.active);
+    const bool mayRender = active && (windowDirty || !IsRectEmpty(&widgetDamage));
+    if (!active) host.pendingWidgetDamage = {};
     bool rendered = false;
     if (mayRender)
     {
-        host.paintDamage = paint.rcPaint;
+        if (windowDirty) UnionRect(&windowDamage, &windowDamage, &paint.rcPaint);
+        UnionRect(&host.paintDamage, &windowDamage, &widgetDamage);
+        host.widgetContentPaint = !windowDirty && !IsRectEmpty(&widgetDamage) && !host.windowRegionPending;
         rendered = RenderFloatingDockCompositionFrame(host);
     }
     EndPaint(hwnd, &paint);

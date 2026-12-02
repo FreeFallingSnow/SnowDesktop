@@ -974,6 +974,7 @@ void DesktopApp::ResetFloatingDockCompositionResources(
 {
     ResetMergedDockPresentation(host);
     host.frameReady = false;
+    host.pendingWidgetDamage = {};
     drawing_.Reset();
     host.liveThumbnails.Reset(host.dcompVisual.Get());
     if (host.dcompContentVisual)
@@ -1288,9 +1289,11 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
     {
         // Content can change at identical bounds (opacity, running marker,
         // icon pixels). The caller's synchronous presentation still matters.
-        if (refreshUnchangedContent || host.windowRegionPending ||
-            GetUpdateRect(dockHostHwnd, nullptr, FALSE))
+        if (refreshUnchangedContent || host.windowRegionPending)
             InvalidateFloatingDockWindow(host, immediatePresent);
+        else if (immediatePresent && !host.immediatePaintDeferred && !host.compositionPaintInProgress &&
+            GetUpdateRect(dockHostHwnd, nullptr, FALSE))
+            UpdateWindow(dockHostHwnd);
         return;
     }
     host.guideOcclusionRect = guideOcclusion;

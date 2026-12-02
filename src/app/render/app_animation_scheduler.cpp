@@ -405,6 +405,8 @@ void DesktopApp::EnsureUiAnimationFrame()
                                 floatingDockHwnd_, &update, FALSE))
                         {
                             ValidateRect(floatingDockHwnd_, &update);
+                            UnionRect(&floatingDockHost_->paintDamage, &update,
+                                &floatingDockHost_->pendingWidgetDamage);
                             if (!RenderFloatingDockCompositionFrame(
                                     *floatingDockHost_))
                             {
