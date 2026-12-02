@@ -3078,5 +3078,7 @@
   "settings.dock.multiIsland": "Várias ilhas",
   "settings.dock.singleIsland": "Ilha única",
   "settings.desktop.windowEdgeReveal": "Deslizar as janelas para mostrar a área de trabalho",
-  "settings.desktop.windowEdgeReveal.description": "Clique em um espaço vazio da área de trabalho para afastar as janelas. Clique novamente, abra uma janela ou clique em um marcador na borda para restaurá-las."
+  "settings.desktop.windowEdgeReveal.description": "Clique em um espaço vazio da área de trabalho para afastar as janelas. Clique novamente, abra uma janela ou clique em um marcador na borda para restaurá-las.",
+  "app.collection_renderer.bind": "Arraste uma coleção para cá para vinculá-la",
+  "app.collection_renderer.release": "Desvincular coleção"
 }

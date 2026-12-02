@@ -3078,5 +3078,7 @@
   "settings.dock.multiIsland": "多島",
   "settings.dock.singleIsland": "單島",
   "settings.desktop.windowEdgeReveal": "滑開視窗以顯示桌面",
-  "settings.desktop.windowEdgeReveal.description": "點擊桌面空白處可滑開應用程式視窗。再次點擊、開啟視窗或點擊邊緣標記，即可還原整組視窗。"
+  "settings.desktop.windowEdgeReveal.description": "點擊桌面空白處可滑開應用程式視窗。再次點擊、開啟視窗或點擊邊緣標記，即可還原整組視窗。",
+  "app.collection_renderer.bind": "拖入一個集合以綁定",
+  "app.collection_renderer.release": "解除集合綁定"
 }

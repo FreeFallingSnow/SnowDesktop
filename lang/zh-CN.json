@@ -3078,5 +3078,7 @@
   "settings.dock.multiIsland": "多岛",
   "settings.dock.singleIsland": "单岛",
   "settings.desktop.windowEdgeReveal": "滑开窗口显示桌面",
-  "settings.desktop.windowEdgeReveal.description": "点击桌面空白处滑开软件窗口。再次点击、打开窗口或点击边缘标记可恢复整组窗口。"
+  "settings.desktop.windowEdgeReveal.description": "点击桌面空白处滑开软件窗口。再次点击、打开窗口或点击边缘标记可恢复整组窗口。",
+  "app.collection_renderer.bind": "拖入一个集合以绑定",
+  "app.collection_renderer.release": "释放集合"
 }

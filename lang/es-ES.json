@@ -3078,5 +3078,7 @@
   "settings.dock.multiIsland": "Varias islas",
   "settings.dock.singleIsland": "Una sola isla",
   "settings.desktop.windowEdgeReveal": "Deslizar las ventanas para mostrar el escritorio",
-  "settings.desktop.windowEdgeReveal.description": "Haz clic en una zona vacía del escritorio para apartar las ventanas. Vuelve a hacer clic, abre una ventana o pulsa un marcador del borde para recuperarlas."
+  "settings.desktop.windowEdgeReveal.description": "Haz clic en una zona vacía del escritorio para apartar las ventanas. Vuelve a hacer clic, abre una ventana o pulsa un marcador del borde para recuperarlas.",
+  "app.collection_renderer.bind": "Arrastra una colección aquí para vincularla",
+  "app.collection_renderer.release": "Desvincular colección"
 }

@@ -3078,5 +3078,7 @@
   "settings.dock.multiIsland": "複数アイランド",
   "settings.dock.singleIsland": "単一アイランド",
   "settings.desktop.windowEdgeReveal": "ウィンドウをスライドしてデスクトップを表示",
-  "settings.desktop.windowEdgeReveal.description": "デスクトップの何もない場所をクリックすると、アプリのウィンドウが端へ移動します。もう一度クリックするか、ウィンドウを開くか、端のマーカーをクリックすると、まとめて元に戻ります。"
+  "settings.desktop.windowEdgeReveal.description": "デスクトップの何もない場所をクリックすると、アプリのウィンドウが端へ移動します。もう一度クリックするか、ウィンドウを開くか、端のマーカーをクリックすると、まとめて元に戻ります。",
+  "app.collection_renderer.bind": "コレクションをここにドラッグして関連付けます",
+  "app.collection_renderer.release": "コレクションの関連付けを解除"
 }

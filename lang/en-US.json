@@ -3078,5 +3078,7 @@
   "settings.dock.multiIsland": "Multiple islands",
   "settings.dock.singleIsland": "Single island",
   "settings.desktop.windowEdgeReveal": "Slide windows to show the desktop",
-  "settings.desktop.windowEdgeReveal.description": "Click empty desktop space to slide app windows away. Click again, open a window, or click an edge marker to bring them back."
+  "settings.desktop.windowEdgeReveal.description": "Click empty desktop space to slide app windows away. Click again, open a window, or click an edge marker to bring them back.",
+  "app.collection_renderer.bind": "Drop a collection here to bind it",
+  "app.collection_renderer.release": "Release collection"
 }
