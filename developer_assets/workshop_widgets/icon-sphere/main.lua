@@ -5,6 +5,21 @@ local WHEEL_MAX_BUFFER = 3 * WHEEL_ANGLE
 local WHEEL_PASS_ANGLE = math.rad(11)
 local colors = { 0x277CC1, 0xBB6953, 0x437E73, 0x7965A2, 0x437B9E, 0x986232 }
 local glyphs = { 0xF07B, 0xF15C, 0xF001, 0xF03E, 0xF0AC, 0xF073 }
+local MIN_ICON_SIZE, MAX_ICON_SIZE = 50, 200
+local sizePresets = {50, 75, 100, 125, 150, 200}
+
+local function iconSizePercent()
+    local saved = tonumber(storage.get("iconSizePercent")) or 100
+    return math.max(MIN_ICON_SIZE, math.min(MAX_ICON_SIZE, math.floor(saved/5 + 0.5)*5))
+end
+
+local function refreshIconSize(model)
+    local percent = iconSizePercent()
+    if model.iconSizePercent == percent then return end
+    model.iconSizePercent = percent
+    model.projectionDirty = true
+    widget.invalidate()
+end
 
 local function orderedPosition(i, count, outward, twist)
     if count == 1 then return 0, 0, 1 end
@@ -49,7 +64,7 @@ end
 
 local function setup(context)
     return { axes = {{x=1,y=0,z=0}, {x=0,y=1,z=0}, {x=0,y=0,z=1}},
-        points = {}, projected = {}, preview = context.preview }
+        points = {}, projected = {}, preview = context.preview, iconScale = 0, iconSizePercent = iconSizePercent() }
 end
 
 local function rotate(model, axis, angle)
@@ -77,11 +92,12 @@ local function project(model, cx, cy, radius)
     if not model.projectionDirty and cx == model.cx and cy == model.cy and radius == model.radius then return end
     model.cx, model.cy, model.radius = cx, cy, radius
     local a, b, c = table.unpack(model.axes)
+    local iconSize = radius * model.iconScale * model.iconSizePercent / 100
     for _, row in ipairs(model.projected) do
         local x, y, depth = position(row.point, a, b, c)
         local perspective = CAMERA_DISTANCE / (CAMERA_DISTANCE - depth)
         row.x, row.y = cx + x*radius*perspective, cy + y*radius*perspective
-        row.depth, row.size = depth, radius*model.iconScale*perspective
+        row.depth, row.size = depth, iconSize*perspective
     end
     table.sort(model.projected, depthOrder)
     model.projectionDirty = false
@@ -249,7 +265,8 @@ local function render(_, model)
         key = "globe", shape = {type="rect", x=0, y=0, width=w, height=h},
         cursor = "hand", capturePointer = true, focusable = true,
         events = {pointerDown={id="down"}, pointerMove={id="move"}, pointerUp={id="up"},
-            wheel={id="wheel"}, click={id="select"}, doubleClick={id="activate"}},
+            wheel={id="wheel"}, click={id="select"}, doubleClick={id="activate"},
+            contextMenu={id="globe.menu", scope="component"}},
         accessibility = {role="button", label=l10n.tr("lua_widget.icon_sphere.open")},
     })
 end
@@ -261,7 +278,9 @@ local function stop(model)
 end
 
 local function event(_, model, e)
-    if e.kind == "selection" and e.selected == false and model.selectedRef then
+    if e.kind == "settings.changed" then
+        refreshIconSize(model)
+    elseif e.kind == "selection" and e.selected == false and model.selectedRef then
         model.selectedRef, model.clickedRef = nil, nil
         widget.invalidate()
     elseif e.kind == "frame" and e.id == FRAME and not model.drag then
@@ -278,7 +297,15 @@ local function event(_, model, e)
         widget.invalidate()
         if math.abs(spin.speed) > 0.00006 then animation.requestFrame(FRAME) else model.spin = nil end
     elseif e.kind == "action" then
-        if e.id == "down" then
+        if e.source == "contextMenu" then
+            for _, percent in ipairs(sizePresets) do
+                if e.id == "size." .. percent then
+                    storage.set("iconSizePercent", percent)
+                    refreshIconSize(model)
+                    return
+                end
+            end
+        elseif e.id == "down" then
             stop(model)
             if not model.radius then return end
             local hit = iconAt(model, e.x, e.y)
@@ -327,14 +354,29 @@ local function event(_, model, e)
     end
 end
 
+local function menu(_, model)
+    local choices = {}
+    local keepOpen = widget.hasFeature("interaction.contextMenu.keepOpen")
+    for _, percent in ipairs(sizePresets) do
+        choices[#choices+1] = {id="size." .. percent, label=percent .. "%",
+            checked=model.iconSizePercent == percent, keepOpen=keepOpen}
+    end
+    return ui.menu({{label=l10n.tr("lua_widget.icon_sphere.icon_size") .. "\t" .. model.iconSizePercent .. "%",
+        icon=utf8.char(0xF065), children=choices}})
+end
+
 return widget.define({
     name = l10n.tr("lua_widget.icon_sphere.name"), useCustomStyle = true,
     followPersonalizationDefault = false, showTitle = false, bg = 0, border = 0,
     alpha = 0, borderAlpha = 0, gradientEndA = 0, glassEnabled = false, acrylicEnabled = false,
-    settings = { presets = {{
+    settings = { fields = {{
+        key = "iconSizePercent", type = "range", label = l10n.tr("lua_widget.icon_sphere.icon_size") .. " (%)",
+        min = MIN_ICON_SIZE, max = MAX_ICON_SIZE, step = 5, default = 100,
+        agentDescription = "Sets the icon size for this sphere as a percentage of its automatic member size, from 50 to 200 in steps of 5. The default is 100. Drawing, selection highlights and pointer hit areas scale together. The Icon size menu changes the same setting.",
+    }}, presets = {{
         id = "transparent", label = l10n.tr("lua_widget.icon_sphere.transparent"), default = true,
         values = {followPersonalization=false, bg=0, border=0, alpha=0, borderAlpha=0,
             gradientEndA=0, glassEnabled=false, acrylicEnabled=false, __contentTheme=0},
     }} },
-    setup = setup, render = render, event = event,
+    setup = setup, render = render, event = event, menu = menu,
 })

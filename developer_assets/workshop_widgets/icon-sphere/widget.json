@@ -11,7 +11,7 @@
   "license": "GPL-3.0-only",
   "name": "Icon Sphere",
   "nameKey": "lua_widget.icon_sphere.name",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "description": "Drag to rotate, scroll through collection items, and double-click an icon to open it.",
   "descriptionKey": "lua_widget.icon_sphere.description",
   "preview": "workshop-preview.png",
@@ -21,6 +21,7 @@
       "lua_widget.icon_sphere.description": "Drag to rotate, scroll through collection items, and double-click an icon to open it.",
       "lua_widget.icon_sphere.drop": "Drop an item here",
       "lua_widget.icon_sphere.open": "Open collection",
+      "lua_widget.icon_sphere.icon_size": "Icon size",
       "lua_widget.icon_sphere.transparent": "Transparent"
     },
     "zh-CN": {
@@ -28,6 +29,7 @@
       "lua_widget.icon_sphere.description": "拖动旋转图标球，滚轮按集合顺序浏览，双击图标打开项目。",
       "lua_widget.icon_sphere.drop": "拖入项目",
       "lua_widget.icon_sphere.open": "展开集合",
+      "lua_widget.icon_sphere.icon_size": "图标大小",
       "lua_widget.icon_sphere.transparent": "透明"
     },
     "zh-TW": {
@@ -35,6 +37,7 @@
       "lua_widget.icon_sphere.description": "拖曳可旋轉圖示球，使用滾輪依集合順序瀏覽，按兩下圖示即可開啟項目。",
       "lua_widget.icon_sphere.drop": "將項目拖到這裡",
       "lua_widget.icon_sphere.open": "展開集合",
+      "lua_widget.icon_sphere.icon_size": "圖示大小",
       "lua_widget.icon_sphere.transparent": "透明"
     },
     "de-DE": {
@@ -42,6 +45,7 @@
       "lua_widget.icon_sphere.description": "Ziehe die Kugel zum Drehen, blättere mit dem Mausrad durch die Sammlung und öffne ein Element per Doppelklick.",
       "lua_widget.icon_sphere.drop": "Element hier ablegen",
       "lua_widget.icon_sphere.open": "Sammlung öffnen",
+      "lua_widget.icon_sphere.icon_size": "Symbolgröße",
       "lua_widget.icon_sphere.transparent": "Transparent"
     },
     "es-419": {
@@ -49,6 +53,7 @@
       "lua_widget.icon_sphere.description": "Arrastra para girar la esfera, recorre la colección con la rueda y haz doble clic en un icono para abrirlo.",
       "lua_widget.icon_sphere.drop": "Suelta un elemento aquí",
       "lua_widget.icon_sphere.open": "Abrir colección",
+      "lua_widget.icon_sphere.icon_size": "Tamaño de los íconos",
       "lua_widget.icon_sphere.transparent": "Transparente"
     },
     "fr-FR": {
@@ -56,6 +61,7 @@
       "lua_widget.icon_sphere.description": "Faites glisser la sphère pour la faire tourner, parcourez la collection avec la molette et double-cliquez sur une icône pour ouvrir l’élément.",
       "lua_widget.icon_sphere.drop": "Déposez un élément ici",
       "lua_widget.icon_sphere.open": "Ouvrir la collection",
+      "lua_widget.icon_sphere.icon_size": "Taille des icônes",
       "lua_widget.icon_sphere.transparent": "Transparent"
     },
     "es-ES": {
@@ -63,6 +69,7 @@
       "lua_widget.icon_sphere.description": "Arrastra para girar la esfera, recorre la colección con la rueda y haz doble clic en un icono para abrirlo.",
       "lua_widget.icon_sphere.drop": "Arrastra un elemento aquí",
       "lua_widget.icon_sphere.open": "Abrir colección",
+      "lua_widget.icon_sphere.icon_size": "Tamaño de los iconos",
       "lua_widget.icon_sphere.transparent": "Transparente"
     },
     "ja-JP": {
@@ -70,6 +77,7 @@
       "lua_widget.icon_sphere.description": "ドラッグで球を回し、ホイールでコレクションの項目を順に表示できます。アイコンをダブルクリックすると項目が開きます。",
       "lua_widget.icon_sphere.drop": "ここにドロップ",
       "lua_widget.icon_sphere.open": "コレクションを開く",
+      "lua_widget.icon_sphere.icon_size": "アイコンの大きさ",
       "lua_widget.icon_sphere.transparent": "透明"
     },
     "ko-KR": {
@@ -77,6 +85,7 @@
       "lua_widget.icon_sphere.description": "드래그해 구를 돌리고 휠로 모음의 항목을 순서대로 살펴보세요. 아이콘을 두 번 클릭하면 항목이 열립니다.",
       "lua_widget.icon_sphere.drop": "여기에 끌어다 놓기",
       "lua_widget.icon_sphere.open": "모음 열기",
+      "lua_widget.icon_sphere.icon_size": "아이콘 크기",
       "lua_widget.icon_sphere.transparent": "투명"
     },
     "pt-BR": {
@@ -84,6 +93,7 @@
       "lua_widget.icon_sphere.description": "Arraste para girar a esfera, percorra a coleção com a roda do mouse e clique duas vezes em um ícone para abrir o item.",
       "lua_widget.icon_sphere.drop": "Solte um item aqui",
       "lua_widget.icon_sphere.open": "Abrir coleção",
+      "lua_widget.icon_sphere.icon_size": "Tamanho dos ícones",
       "lua_widget.icon_sphere.transparent": "Transparente"
     }
   },
@@ -98,6 +108,8 @@
     "draw.glyph",
     "draw.text.inkAlignment",
     "interaction.accessibility.metadata",
+    "interaction.contextMenu",
+    "interaction.contextMenu.submenu",
     "interaction.keyboard",
     "interaction.pointerActions",
     "interaction.pointerCapture",
@@ -106,11 +118,15 @@
     "lifecycle.event",
     "lifecycle.model",
     "l10n.basic",
+    "settings.changeEvent",
+    "settings.range",
+    "storage.typed",
     "task.shell.item",
     "task.start",
     "time.basic",
     "widget.size.aspectRatio"
   ],
+  "optionalFeatures": ["agent.settingDescriptions", "interaction.contextMenu.keepOpen"],
   "permissions": [
     "desktop.read",
     "desktop.action"
