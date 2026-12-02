@@ -264,9 +264,12 @@
     "widget.size.aspectRatio"
   ],
   "optionalFeatures": [
+    "animation.frame",
     "draw.imageFit.roundedClip",
+    "draw.text.inkAlignment",
     "interaction.contextMenu.submenu",
     "task.app.launch",
+    "time.basic",
     "ui.semanticMetrics.rowUnit",
     "widget.bar"
   ]

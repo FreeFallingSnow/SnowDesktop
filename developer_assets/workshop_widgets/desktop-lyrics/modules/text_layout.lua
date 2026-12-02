@@ -129,8 +129,32 @@ function M.wrap(value,font,width,measure)
     end
     return {rows=rows,font=font,lineHeight=lineHeight,height=#rows*lineHeight}
 end
+function M.vertical(value,font)
+    local rows={}
+    local word
+    local hasWords=false
+    for _,char in ipairs(clusters(value)) do
+        if space(char.code) then
+            word=nil
+        else
+            local horizontal=not cjk(char.code) and char.code<0x1f000 and
+                (word~=nil or not (opening[char.code] or closing[char.code]))
+            if horizontal and word then
+                word.last=char.last
+            else
+                local row={first=char.first,last=char.last,segments={}}
+                rows[#rows+1]=row
+                word=horizontal and row or nil
+            end
+            hasWords=hasWords or horizontal
+        end
+    end
+    for _,row in ipairs(rows) do row.text=value:sub(row.first,row.last) end
+    return {rows=rows,font=font,lineHeight=font*1.20,vertical=true,hasWords=hasWords}
+end
 function M.words(block,line,measure)
     local cursor,rowCursor=1,1
+    local matched=false
     for _,word in ipairs(line.words or {}) do
         local value=word.text
         local first,last=line.text:find(value,cursor,true)
@@ -143,14 +167,19 @@ function M.words(block,line,measure)
                 local row=block.rows[rowIndex]
                 local a,b=math.max(first,row.first),math.min(last,row.last)
                 if a<=b then
-                    local x1=measure(line.text:sub(row.first,a-1),block.font,0,true).width
-                    local x2=measure(line.text:sub(row.first,b),block.font,0,true).width
-                    row.segments[#row.segments+1]={word=word,x1=x1,x2=x2,first=a,last=b,
+                    local segment={word=word,first=a,last=b,
                         from=utf8.len(line.text:sub(first,a-1))/count,to=utf8.len(line.text:sub(first,b))/count}
+                    if not block.vertical then
+                        segment.x1=measure(line.text:sub(row.first,a-1),block.font,0,true).width
+                        segment.x2=measure(line.text:sub(row.first,b),block.font,0,true).width
+                    end
+                    row.segments[#row.segments+1]=segment
+                    matched=true
                 end
                 rowIndex=rowIndex+1
             end
         end
     end
+    return matched
 end
 return M

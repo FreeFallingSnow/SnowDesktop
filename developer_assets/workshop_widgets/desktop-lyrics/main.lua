@@ -138,9 +138,9 @@ local function dockSize(context)
     local vertical = context.orientation == "vertical"
     local size = context.logicalSize
     local thickness = vertical and size.width or size.height
-    -- Keep the Dock width stable when the active line changes.
-    if vertical then return math.min(112, math.max(32, thickness * 2.8)) end
-    return math.min(240, math.max(104, thickness * 4))
+    -- Keep the Dock extent stable when the active line changes.
+    if vertical then return math.min(148, math.max(72, thickness * 3.0)) end
+    return math.min(224, math.max(104, thickness * 4))
 end
 
 local function dockLabel(m, media)
@@ -153,6 +153,18 @@ local function dockLabel(m, media)
     if V.enabled("hideIdlePlaceholder", false) and not m.playbackActive then return nil end
     local c = strings()
     return ((c[m.status] or c.waiting):gsub("[%c]+", " "))
+end
+
+local function lineProgress(media, start, finish)
+    if media >= finish then return 1 end
+    if media <= start then return 0 end
+    return (media - start) / (finish - start)
+end
+
+local function segmentProgress(segment, media)
+    local word = segment.word
+    local duration = word.finish - word.start
+    return lineProgress(media, word.start + duration * segment.from, word.start + duration * segment.to)
 end
 
 local function paintDockLyricRow(row, font, color, accent, x, y, width, height, media)
@@ -173,13 +185,8 @@ local function paintDockLyricRow(row, font, color, accent, x, y, width, height, 
     -- One accent pass covers the sung prefix, including the current partial glyph.
     local sung = 0
     for _, segment in ipairs(segments) do
-        local word = segment.word
-        local duration = word.finish - word.start
-        local start = word.start + duration * segment.from
-        local finish = word.start + duration * segment.to
-        if media >= finish then sung = math.max(sung, segment.x2)
-        elseif media > start then
-            local part = (media - start) / math.max(1, finish - start)
+        local part = segmentProgress(segment, media)
+        if part > 0 then
             sung = math.max(sung, segment.x1 + (segment.x2 - segment.x1) * part)
         end
     end
@@ -198,13 +205,25 @@ local function dockLyricLayout(m, label, line, font, width, vertical)
     if entry and entry.label == label and entry.line == line and entry.font == font and
         entry.width == width and entry.estimate == estimate then return entry.layout end
 
-    local block = Text.wrap(label, font, width, draw.measureText)
+    local block = vertical and Text.vertical(label, font) or Text.wrap(label, font, width, draw.measureText)
     if line then
         local words = estimate and Text.estimateWords(line) or line.words
-        Text.words(block, {text = label, words = words}, draw.measureText)
+        block.timed = Text.words(block, {text = label, words = words}, draw.measureText)
     end
-    if not hasInkAlignment then
-        for _, row in ipairs(block.rows) do row.inkHeight = draw.measureText(row.text, font, 0, true).height end
+    for _, row in ipairs(block.rows) do
+        local rowFont = font
+        if vertical and block.hasWords then
+            local measured = draw.measureText(row.text, font, 0, true)
+            if measured.width + 1 > width then
+                rowFont = math.max(1, font * width / (measured.width + 1))
+                row.font = rowFont
+            end
+        end
+        if not hasInkAlignment then
+            local measured = draw.measureText(row.text, rowFont, 0, true)
+            row.inkHeight = measured.height
+            if vertical then row.width = measured.width end
+        end
     end
     m.dockLyrics[key] = {label = label, line = line, font = font, width = width, estimate = estimate, layout = block}
     return block
@@ -228,6 +247,82 @@ local function dockLyricPage(block, media, rowsPerPage)
     return first
 end
 
+local function paintDockLyricGlyph(row, font, color, accent, x, y, width, height, media)
+    local cx, cy = x + width / 2, y + height / 2
+    local function paint(ink, alpha)
+        if hasInkAlignment then
+            draw.text(cx, cy, row.text, font, ink, width, true, true,
+                nil, alpha, nil, {x = "center", y = "center"})
+        else
+            draw.text(cx - row.width / 2, cy - row.inkHeight / 2,
+                row.text, font, ink, width, true, true, nil, alpha)
+        end
+    end
+    local timed = media and #row.segments > 0
+    paint(color, timed and 0.55 or 0.82)
+    if not timed then return end
+    local progress = 0
+    for _, segment in ipairs(row.segments) do
+        progress = math.max(progress, segmentProgress(segment, media))
+    end
+    if progress > 0 then
+        draw.pushClip(x, y, width, height * progress)
+        paint(accent, 1)
+        draw.popClip()
+    end
+end
+
+local function renderVerticalDock(m, label, line, media, preferred, color, accent, padding, width, height, scale)
+    local progress = line and lineProgress(media, line.start, line.finish)
+    local rail = progress and math.min(2 * scale, width * 0.12) or 0
+    local railGap = rail > 0 and math.min(4 * scale, width * 0.14) or 0
+    local textWidth = width - rail - railGap
+    if textWidth < 1 then return end
+    local font = math.max(1, math.min(preferred, textWidth * 0.68, height * 0.72))
+    local block = dockLyricLayout(m, label, line, font, textWidth, true)
+    local cellWidth = block.hasWords and textWidth or math.min(textWidth, font * 1.42)
+    local cellHeight = math.min(height, block.lineHeight)
+    local rows = math.max(1, math.floor(height / cellHeight))
+    local columns = math.max(1, math.min(2, math.floor(textWidth / cellWidth)))
+    local capacity = rows * columns
+    local first = 1
+    if progress and #block.rows > capacity then
+        if block.timed then
+            first = dockLyricPage(block, media, capacity)
+        else
+            local pages = math.ceil(#block.rows / capacity)
+            first = 1 + math.min(pages - 1, math.floor(progress * pages)) * capacity
+        end
+    end
+    local count = math.min(#block.rows - first + 1, capacity)
+    local columnCount = math.ceil(count / rows)
+    local left = padding + (textWidth - columnCount * cellWidth) / 2
+    local top = padding + (height - math.min(rows, count) * cellHeight) / 2
+    local overflow = not line and #block.rows > capacity
+    local ellipsis
+    if overflow then
+        ellipsis = {text = "…", segments = {}}
+        if not hasInkAlignment then
+            local measured = draw.measureText(ellipsis.text, font, 0, true)
+            ellipsis.width, ellipsis.inkHeight = measured.width, measured.height
+        end
+    end
+
+    draw.pushClip(padding, padding, textWidth, height)
+    for i = 0, count - 1 do
+        local x = left + (columnCount - 1 - math.floor(i / rows)) * cellWidth
+        local y = top + (i % rows) * cellHeight
+        local row = overflow and i == count - 1 and ellipsis or block.rows[first + i]
+        paintDockLyricGlyph(row, row.font or font, color, accent, x, y, cellWidth, cellHeight, media)
+    end
+    draw.popClip()
+    if progress then
+        local x = padding + textWidth + railGap
+        draw.rect(x, padding, rail, height, color, rail / 2, 0.2)
+        if progress > 0 then draw.rect(x, padding, rail, height * progress, accent, rail / 2) end
+    end
+end
+
 local function renderDock(context, m)
     local w, h = layout.width(), layout.height()
     local timeline = (m.preview or m.mediaValid) and m.clock
@@ -248,11 +343,15 @@ local function renderDock(context, m)
 
     local light = widget.theme().contentTheme == 1
     local color, accent = light and 0x142235 or 0xFFFFFF, light and 0x0759A6 or 0x9EDEFF
-    local multiline = vertical or thickness >= 44 * scale
     local preferred = 14 * scale * (tonumber(storage.get("textScale")) or 100) / 100
-    local fontLimit = multiline and not vertical and height * 0.35 or height * 0.74
-    local font = math.max(1, math.min(preferred, thickness * (vertical and 0.34 or 0.52), fontLimit))
-    local block = dockLyricLayout(m, label, line, font, width, vertical)
+    if vertical then
+        renderVerticalDock(m, label, line, media, preferred, color, accent, padding, width, height, scale)
+        return
+    end
+    local multiline = thickness >= 44 * scale
+    local fontLimit = multiline and height * 0.35 or height * 0.74
+    local font = math.max(1, math.min(preferred, thickness * 0.52, fontLimit))
+    local block = dockLyricLayout(m, label, line, font, width, false)
     local lineHeight = math.min(height, block.lineHeight)
     local rowsPerPage = multiline and math.max(1, math.floor(height / lineHeight)) or 1
     local first = dockLyricPage(block, line and media, rowsPerPage)

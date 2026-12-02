@@ -4,6 +4,8 @@ local mediaArtwork
 local launcherBinding
 local hasBar = widget.hasFeature("widget.bar")
 local hasInkAlignment = widget.hasFeature("draw.text.inkAlignment")
+local hasTitleScroll = widget.hasFeature("animation.frame") and widget.hasFeature("time.basic")
+local titleFrame = "media.dock.title"
 
 local fluent = {
     settings = utf8.char(0xF6A9),
@@ -59,7 +61,7 @@ local barDisplaySettings = {
     {
         key = "showTitle",
         label = l10n.tr("lua_widget.media_control.show_title"),
-        agentDescription = "Shows the media title in the Dock, status bar and status bar panel.",
+        agentDescription = "Shows the media title in the Dock, status bar and status bar panel. A title that overflows in a vertical Dock scrolls when frame animation is available.",
     },
     {
         key = "showPrevious",
@@ -578,14 +580,65 @@ local function controlsLength(count, size, gap)
     return count > 0 and (count * size + (count - 1) * gap) or 0
 end
 
+local function drawBarButton(model, button, x, y, size, palette)
+    drawButton(model, button.id, button.id, button.glyph, button.label,
+        x, y, size, button.enabled, palette, button.pendingState)
+end
+
 local function drawBarControls(model, buttons, x, y, size, gap, vertical, palette)
     if size < 1 then return end
     for index, button in ipairs(buttons) do
         local offset = (index - 1) * (size + gap)
-        drawButton(model, button.id, button.id, button.glyph, button.label,
+        drawBarButton(model, button,
             x + (vertical and 0 or offset), y + (vertical and offset or 0),
-            size, button.enabled, palette, button.pendingState)
+            size, palette)
     end
+end
+
+local function verticalControls(usable, scale, button, gap, count)
+    if count <= 1 then
+        return "row", controlsLength(count, button, gap), button
+    end
+    local rowButton = math.min(button, (usable - (count - 1) * gap) / count)
+    if rowButton >= (count == 3 and 24 or 20) * scale then
+        return "row", rowButton, rowButton
+    end
+    local skipButton = math.min(button * 0.8, (usable - gap) / 2)
+    if count == 3 and skipButton >= 20 * scale then
+        return "split", button + gap + skipButton, button, skipButton
+    end
+    return "stack", controlsLength(count, button, gap), button
+end
+
+local function drawDockTitle(context, model, title, x, y, width, height, font, color)
+    if width < 1 then return end
+    local measured = draw.measureText(title, font, 0, true)
+    local canScroll = measured.width > width and hasTitleScroll and not context.preview
+    if canScroll and animation.requestFrame(titleFrame) then
+        local now = time.monotonic()
+        local scroll = model.dockTitle
+        if not scroll or scroll.title ~= title then
+            scroll = {title = title, started = now}
+            model.dockTitle = scroll
+        end
+        local scale = context.dpi.scaleX
+        local cycle = measured.width + 24 * scale
+        local offset = (math.max(0, now - scroll.started - 800) * 0.024 * scale) % cycle
+        local left = x - offset
+        local function paint(at)
+            local ink = hasInkAlignment and {y = "center"} or nil
+            local top = y + (hasInkAlignment and height or height - measured.height) / 2
+            draw.text(at, top, title, font, color, math.ceil(measured.width + 2 * scale),
+                true, true, nil, nil, nil, ink)
+        end
+        draw.pushClip(x, y, width, height)
+        paint(left)
+        if left + cycle < x + width then paint(left + cycle) end
+        draw.popClip()
+        return
+    end
+    if model.dockTitle and model.dockTitle.title ~= title then model.dockTitle = nil end
+    drawCenteredLabel(x + width / 2, y + height / 2, title, font, color, width, true)
 end
 
 local function mediaBarMetrics(thickness, scale, vertical, title, count, statusBar)
@@ -599,7 +652,11 @@ local function mediaBarMetrics(thickness, scale, vertical, title, count, statusB
     local cover = displays("showArtwork") and math.min((singleStatusRow and 29 or 36) * scale, contentHeight) or 0
     local button = math.min((vertical and 28 or singleStatusRow and 22 or 26) * scale,
         twoRows and math.max(1, usable - titleHeight - gap) or contentHeight)
+    local controlLayout, skipButton
     local controlLength = controlsLength(count, button, gap)
+    if vertical then
+        controlLayout, controlLength, button, skipButton = verticalControls(usable, scale, button, gap, count)
+    end
     local detailsGap = title and count > 0 and gap or 0
     local details
     if vertical then
@@ -613,6 +670,7 @@ local function mediaBarMetrics(thickness, scale, vertical, title, count, statusB
     return {
         padding = padding, gap = gap, artworkGap = artworkGap, cover = cover, titleFont = titleFont,
         titleHeight = titleHeight, titleWidth = titleWidth, button = button, twoRows = twoRows,
+        controlLayout = controlLayout, skipButton = skipButton,
         length = math.max(length, usable) + 2 * padding,
     }
 end
@@ -677,11 +735,25 @@ local function renderMediaBar(context, model, width, height, session)
 
     if vertical then
         if title then
-            drawCenteredLabel(width / 2, cursor + titleHeight / 2, title, titleFont,
-                palette.title, width - 2 * padding, true)
+            drawDockTitle(context, model, title, padding, cursor, metrics.titleWidth,
+                titleHeight, titleFont, palette.title)
             cursor = cursor + titleHeight + gap
+        else
+            model.dockTitle = nil
         end
-        drawBarControls(model, buttons, (width - size) / 2, cursor, size, gap, true, palette)
+        if metrics.controlLayout == "split" then
+            drawBarButton(model, buttons[2], (width - size) / 2, cursor, size, palette)
+            local skipSize = metrics.skipButton
+            local skipX = (width - controlsLength(2, skipSize, gap)) / 2
+            local skipY = cursor + size + gap
+            drawBarButton(model, buttons[1], skipX, skipY, skipSize, palette)
+            drawBarButton(model, buttons[3], skipX + skipSize + gap, skipY, skipSize, palette)
+        elseif metrics.controlLayout == "stack" then
+            drawBarControls(model, buttons, (width - size) / 2, cursor, size, gap, true, palette)
+        else
+            local controlWidth = controlsLength(count, size, gap)
+            drawBarControls(model, buttons, (width - controlWidth) / 2, cursor, size, gap, false, palette)
+        end
         return
     end
 
@@ -778,6 +850,13 @@ local function renderBar(context, model)
 end
 
 local function event(_context, model, value)
+    if value.kind == "frame" and value.id == titleFrame then
+        widget.invalidate()
+        return
+    end
+    if value.kind == "visibility" and not value.visible then
+        model.dockTitle = nil
+    end
     if value.kind == "task.complete" then
         if value.taskId == model.launchTask then
             model.launchTask = nil
