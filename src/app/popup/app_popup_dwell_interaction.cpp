@@ -525,7 +525,7 @@ void DesktopApp::UpdateCollectionPopupDwell(POINT point)
 
     for (auto& c : containers_)
     {
-        if (hoveredCollection < widgets_.size()) break;
+        if (hoveredDock) break;
         if (desktopIconsHidden_ &&
             !IsRetainedContainer(c.get()))
             continue;
@@ -537,21 +537,25 @@ void DesktopApp::UpdateCollectionPopupDwell(POINT point)
             PtInRect(&collectionBounds, point))
             hoverHit = L"desktop-collection-frame";
 
-        RECT buttonRect = collection->GetAllButtonRect();
-        if (IsRectEmptyRect(buttonRect) || !PtInRect(&buttonRect, point))
+        const auto* data = collection->GetWidgetData();
+        if (!data) continue;
+        const bool rendered = data->HasCollectionRenderer();
+        const RECT opener = rendered ? GetStandaloneWidgetFrameRect(*data) : collection->GetAllButtonRect();
+        if (!PtInRect(&opener, point))
             continue;
-
-        hoverHit = L"desktop-collection-opener";
-
-        DesktopWidget* data = collection->GetWidgetData();
-        for (size_t wi = 0; wi < widgets_.size(); ++wi)
+        // A rendered collection uses its visible face as the opener. Respect
+        // occlusion and custom outlines just as a press on that face would.
+        const size_t standalone = HitTestStandaloneWidgetIndex(point);
+        if (standalone < widgets_.size())
         {
-            if (&widgets_[wi] == data)
-            {
-                hoveredCollection = wi;
-                break;
-            }
+            if (&widgets_[standalone] != data) continue;
+            hoveredCollection = standalone;
         }
+        else if (!rendered)
+            hoveredCollection = FindWidgetIndexById(data->id);
+        else
+            continue;
+        hoverHit = rendered ? L"desktop-rendered-collection" : L"desktop-collection-opener";
         break;
     }
 
@@ -559,8 +563,7 @@ void DesktopApp::UpdateCollectionPopupDwell(POINT point)
         hoveredCollection == popupWidgetIndex_ &&
         collectionPopupDockHost_ ==
             FindPersistentDockHost(hoveredDock);
-    if (hoveredCollection == static_cast<size_t>(-1) ||
-        samePopupSource)
+    if (hoveredCollection >= widgets_.size() || samePopupSource)
     {
         TraceCollectionPopupDwell(
             samePopupSource

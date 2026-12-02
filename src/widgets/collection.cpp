@@ -997,6 +997,8 @@ void Collection::CollectControlRegions(std::vector<WidgetControlRegion>& regions
 
 WidgetHit Collection::HitTestWidget(POINT pt) const
 {
+    if (data_ && app_ && data_->HasCollectionRenderer() && !IsHosted())
+        return app_->HitTestStandaloneWidget(app_->FindWidgetIndexById(data_->id), pt);
     WidgetHit base = WidgetContainer::HitTestWidget(pt);
     if (IsSingleCellDesktopPoint(pt)) return base;
     if (base == WidgetHit::None || base == WidgetHit::ResizeHandle) return base;

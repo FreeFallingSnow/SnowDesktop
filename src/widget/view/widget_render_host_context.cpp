@@ -2,6 +2,7 @@
 
 #include "common/utils.h"
 #include "icons/shell_icon_bitmap.h"
+#include "shell/shortcut_application_rules.h"
 #include "widget/runtime/widget_engine.h"
 
 #include <shlobj.h>
@@ -18,9 +19,17 @@ void AsyncShellIconLoader::Request(const std::wstring& path, const std::wstring&
     work_.Submit(path, [path] {
         auto result = std::make_shared<snowdesktop::BackgroundBitmap>();
         PIDLIST_ABSOLUTE pidl = nullptr;
-        if (SUCCEEDED(SHParseDisplayName(path.c_str(), nullptr, &pidl, 0, nullptr)) && pidl)
+        namespace shortcuts = snowdesktop::shortcut_application_rules;
+        const bool applicationLike = shortcuts::ShouldUseShellIconOnly(path);
+        SFGAOF attributes{};
+        if (SUCCEEDED(SHParseDisplayName(path.c_str(), nullptr, &pidl,
+                applicationLike ? SFGAO_FOLDER : 0, &attributes)) && pidl)
         {
-            result->bitmap = GetHighResolutionShellIconBitmap(pidl, -1, result->size);
+            const bool shortcut = shortcuts::HasExtension(path, L".lnk") || shortcuts::HasExtension(path, L".url");
+            // The generic Shell image canvas can frame low-resolution artwork.
+            // Use the same application and shortcut source as native desktop icons.
+            result->bitmap = GetHighResolutionShellIconBitmap(pidl, -1, result->size,
+                false, kIconBitmapSize, applicationLike && !(attributes & SFGAO_FOLDER), shortcut, path);
             CoTaskMemFree(pidl);
         }
         return result;

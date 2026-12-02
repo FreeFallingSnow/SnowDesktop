@@ -1,4 +1,5 @@
 local FRAME = "sphere.spin"
+local CAMERA_DISTANCE = 3.5
 local GOLDEN_ANGLE = math.pi * (3 - math.sqrt(5))
 local colors = { 0x277CC1, 0xBB6953, 0x437E73, 0x7965A2, 0x437B9E, 0x986232 }
 local glyphs = { 0xF07B, 0xF15C, 0xF001, 0xF03E, 0xF0AC, 0xF073 }
@@ -7,8 +8,11 @@ local function readCollection(model, preview)
     local revision, items = widget.collectionItems(model.revision)
     if not items then return end
     model.revision = revision
+    model.wheel = nil
     local count = preview and #items == 0 and 23 or #items
-    model.points = {}
+    model.points, model.projected = {}, {}
+    model.projectionDirty = true
+    model.iconScale = count > 0 and math.min(0.52, 1.76 / math.sqrt(count)) or 0
     for i = 1, count do
         local y = 1 - 2 * (i - 0.5) / count
         local ring = math.sqrt(1 - y * y)
@@ -18,41 +22,141 @@ local function readCollection(model, preview)
             x = count == 1 and 0 or ring * math.sin(angle), y = y,
             z = count == 1 and 1 or ring * math.cos(angle),
         }
+        model.projected[i] = {point=model.points[i]}
     end
 end
 
 local function setup(context)
-    return { yaw = 0, pitch = 0, speedX = 0, speedY = 0,
+    return { axes = {{x=1,y=0,z=0}, {x=0,y=1,z=0}, {x=0,y=0,z=1}},
         points = {}, projected = {}, preview = context.preview }
 end
 
-local function project(model, cx, cy, radius)
-    local sy, cyaw = math.sin(model.yaw), math.cos(model.yaw)
-    local sp, cp = math.sin(model.pitch), math.cos(model.pitch)
-    local result = {}
-    for _, p in ipairs(model.points) do
-        local x = p.x * cyaw + p.z * sy
-        local z = p.z * cyaw - p.x * sy
-        local y, depth = p.y * cp - z * sp, z * cp + p.y * sp
-        local perspective = 3.5 / (3.5 - depth)
-        local base = math.min(0.52, 1.76 / math.sqrt(#model.points))
-        result[#result + 1] = { point = p, depth = depth, x = cx + x * radius * perspective,
-            y = cy + y * radius * perspective, size = radius * base * perspective }
+local function rotate(model, axis, angle)
+    model.projectionDirty = true
+    local c, s = math.cos(angle), math.sin(angle)
+    for _, v in ipairs(model.axes) do
+        local parallel = (axis.x*v.x + axis.y*v.y + axis.z*v.z) * (1-c)
+        v.x, v.y, v.z =
+            c*v.x + s*(axis.y*v.z - axis.z*v.y) + parallel*axis.x,
+            c*v.y + s*(axis.z*v.x - axis.x*v.z) + parallel*axis.y,
+            c*v.z + s*(axis.x*v.y - axis.y*v.x) + parallel*axis.z
     end
-    table.sort(result, function(a, b)
-        if a.depth == b.depth then return a.point.index < b.point.index end
-        return a.depth < b.depth
-    end)
-    model.projected = result
+end
+
+local function position(p, a, b, c)
+    return p.x*a.x + p.y*b.x + p.z*c.x, p.x*a.y + p.y*b.y + p.z*c.y, p.x*a.z + p.y*b.z + p.z*c.z
+end
+
+local function depthOrder(a, b)
+    if a.depth == b.depth then return a.point.index < b.point.index end
+    return a.depth < b.depth
+end
+
+local function project(model, cx, cy, radius)
+    if not model.projectionDirty and cx == model.cx and cy == model.cy and radius == model.radius then return end
+    model.cx, model.cy, model.radius = cx, cy, radius
+    local a, b, c = table.unpack(model.axes)
+    for _, row in ipairs(model.projected) do
+        local x, y, depth = position(row.point, a, b, c)
+        local perspective = CAMERA_DISTANCE / (CAMERA_DISTANCE - depth)
+        row.x, row.y = cx + x*radius*perspective, cy + y*radius*perspective
+        row.depth, row.size = depth, radius*model.iconScale*perspective
+    end
+    table.sort(model.projected, depthOrder)
+    model.projectionDirty = false
 end
 
 local function iconAt(model, x, y)
     for i = #model.projected, 1, -1 do
         local p = model.projected[i]
         if math.abs(x - p.x) <= p.size / 2 and math.abs(y - p.y) <= p.size / 2 then
-            return p.point.item
+            return p
         end
     end
+end
+
+-- Intersect the pointer's camera ray with the sphere used by project().
+-- Beyond its silhouette the grabbed point stays on the nearest rim.
+local function surfacePoint(model, x, y, rear)
+    local d = CAMERA_DISTANCE
+    local u, v = (x-model.cx)/model.radius, (y-model.cy)/model.radius
+    local squared = u*u + v*v
+    local rimSquared = d*d/(d*d-1)
+    if squared > rimSquared then
+        local scale = math.sqrt(rimSquared/squared)
+        u, v, squared = u*scale, v*scale, rimSquared
+    end
+    local root = math.sqrt(math.max(0, d*d - (d*d-1)*squared))
+    local t = (d*d-1) / (d*d + (rear and -root or root))
+    return {x=u*t, y=v*t, z=d*(1-t)}
+end
+
+local function rotationBetween(from, to)
+    local x = from.y*to.z - from.z*to.y
+    local y = from.z*to.x - from.x*to.z
+    local z = from.x*to.y - from.y*to.x
+    local sine = math.sqrt(x*x + y*y + z*z)
+    local cosine = from.x*to.x + from.y*to.y + from.z*to.z
+    local angle = math.atan(sine, cosine)
+    if sine < 1e-8 then
+        if cosine > 0 then return nil, 0 end
+        -- At opposite points any perpendicular axis carries the grab across.
+        x, y, z = -from.y, from.x, 0
+        if x*x + y*y < 1e-12 then x, y, z = 0, -from.z, from.y end
+        sine = math.sqrt(x*x + y*y + z*z)
+    end
+    return {x=x/sine, y=y/sine, z=z/sine}, angle
+end
+
+local function nearestIndex(model, x, y)
+    local hit = iconAt(model, x, y)
+    if hit then return hit.point.index end
+    local index, distance = 1, math.huge
+    for _, p in ipairs(model.projected) do
+        local squared = (p.x-x)^2 + (p.y-y)^2
+        if squared <= distance then index, distance = p.point.index, squared end
+    end
+    return index
+end
+
+local function scroll(model, e)
+    if model.drag or #model.points == 0 then return end
+    local wheel = model.wheel
+    if not wheel or (wheel.pending == 0 and not wheel.remaining and
+            (math.abs(e.x-wheel.x) + math.abs(e.y-wheel.y) > 4)) then
+        wheel = {index=nearestIndex(model, e.x, e.y), pending=0, remainder=0}
+        model.wheel = wheel
+    end
+    wheel.x, wheel.y = e.x, e.y
+    local delta = wheel.remainder - (e.delta or 0)
+    local steps = math.modf(delta/120)
+    wheel.remainder = delta - steps*120
+    wheel.pending = wheel.pending + steps
+    if steps ~= 0 then
+        model.spin = nil
+        animation.requestFrame(FRAME)
+    end
+end
+
+local function advanceWheel(model, wheel, dt)
+    if not wheel.remaining then
+        local direction = wheel.pending > 0 and 1 or -1
+        wheel.index = (wheel.index-1 + direction) % #model.points + 1
+        wheel.pending = wheel.pending - direction
+        wheel.remaining = math.max(55, 140/(1 + math.abs(wheel.pending)*0.2))
+    end
+    local x, y, z = position(model.points[wheel.index], table.unpack(model.axes))
+    local target = surfacePoint(model, wheel.x, wheel.y, false)
+    local axis, angle = rotationBetween({x=x,y=y,z=z}, target)
+    if axis then
+        rotate(model, axis, angle*math.min(1, dt/wheel.remaining))
+        wheel.remaining = wheel.remaining - dt
+    else
+        wheel.remaining = 0
+    end
+    if wheel.remaining <= 0 then wheel.remaining = nil end
+    widget.invalidate()
+    if wheel.remaining or wheel.pending ~= 0 then animation.requestFrame(FRAME) end
 end
 
 local function render(_, model)
@@ -61,10 +165,8 @@ local function render(_, model)
     local short = math.min(w, h)
     if short < 2 then return end
     local fg = widget.theme().contentTheme == 1 and 0x182E43 or 0xF5FAFF
-    local footer = math.min(h * 0.25, short * 0.18)
-    local cx, cy = w / 2, (h - footer) * 0.50
-    local radius = math.min(w * 0.39, (h - footer) * 0.39)
-    model.radius = radius
+    local cx, cy = w / 2, h / 2
+    local radius = short * 0.39
     project(model, cx, cy, radius)
     if #model.projected == 0 then
         draw.text(cx, cy, l10n.tr("lua_widget.icon_sphere.drop"), short * 0.066, fg,
@@ -84,84 +186,83 @@ local function render(_, model)
             draw.glyph(utf8.char(glyphs[index]), p.x, p.y, size * 0.58, 0xFFFFFF, "fa", alpha)
         end
     end
-    local openLabel = l10n.tr("lua_widget.icon_sphere.open")
-    if interaction.isHovered("globe") or interaction.isHovered("collection") then
-        draw.text(cx, h - footer * 0.55, openLabel, short * 0.07, fg, w * 0.95,
-            false, true, footer, 1, nil, {x="center", y="center"})
-    end
     interaction.region({
-        key = "globe", shape = {type="rect", x=0, y=0, width=w, height=h-footer},
-        cursor = "hand", capturePointer = true,
-        events = { pointerEnter={id="hover"}, pointerLeave={id="hover"},
-            pointerDown={id="down"}, pointerMove={id="move"}, pointerUp={id="up"},
-            wheel={id="wheel"}, click={id="select"} },
-        accessibility = { role="button", label=l10n.tr("lua_widget.icon_sphere.name") },
-    })
-    interaction.region({
-        key="collection", shape={type="rect", x=0, y=h-footer, width=w, height=footer},
-        cursor="hand", events={pointerEnter={id="hover"}, pointerLeave={id="hover"},
-            click={id="expand"}}, focusable=true,
-        accessibility={role="button", label=openLabel},
+        key = "globe", shape = {type="rect", x=0, y=0, width=w, height=h},
+        cursor = "hand", capturePointer = true, focusable = true,
+        events = {pointerDown={id="down"}, pointerMove={id="move"}, pointerUp={id="up"},
+            wheel={id="wheel"}, click={id="select"}, doubleClick={id="activate"}},
+        accessibility = {role="button", label=l10n.tr("lua_widget.icon_sphere.open")},
     })
 end
 
 local function stop(model)
-    model.speedX, model.speedY = 0, 0
+    model.spin = nil
+    model.wheel = nil
     animation.cancelFrame(FRAME)
 end
 
 local function event(_, model, e)
-    if e.kind == "frame" and e.id == FRAME then
+    if e.kind == "frame" and e.id == FRAME and not model.drag then
         local dt = math.min(50, e.deltaMs or 0)
-        model.yaw = model.yaw + model.speedX * dt
-        model.pitch = model.pitch + model.speedY * dt
-        local decay = math.exp(-dt / 180)
-        model.speedX, model.speedY = model.speedX * decay, model.speedY * decay
+        local wheel = model.wheel
+        if wheel and (wheel.remaining or wheel.pending ~= 0) then
+            advanceWheel(model, wheel, dt)
+            return
+        end
+        local spin = model.spin
+        if not spin then return end
+        rotate(model, spin.axis, spin.speed * dt)
+        spin.speed = spin.speed * math.exp(-dt / 180)
         widget.invalidate()
-        if math.abs(model.speedX) + math.abs(model.speedY) > 0.00006 then animation.requestFrame(FRAME) end
+        if math.abs(spin.speed) > 0.00006 then animation.requestFrame(FRAME) else model.spin = nil end
     elseif e.kind == "action" then
-        if e.id == "hover" then
-            widget.invalidate()
-        elseif e.id == "expand" then
-            widget.openCollection()
-        elseif e.id == "down" then
+        if e.id == "down" then
             stop(model)
-            model.drag = {x=e.x, y=e.y, startX=e.x, startY=e.y, last=time.monotonic()}
+            if not model.radius then return end
+            local hit = iconAt(model, e.x, e.y)
+            local x, y = hit and hit.x or e.x, hit and hit.y or e.y
+            local rear = hit and hit.depth < 1/CAMERA_DISTANCE
+            model.drag = {startX=e.x, startY=e.y, offsetX=e.x-x, offsetY=e.y-y,
+                anchor=surfacePoint(model, x, y, rear), rear=rear, last=time.monotonic()}
             model.moved = false
         elseif e.id == "move" and model.drag then
             if not interaction.isPressed("globe") then
                 model.drag = nil
+                stop(model)
                 return
             end
             local drag = model.drag
             local now = time.monotonic()
-            local dx, dy = e.x - drag.x, e.y - drag.y
             if math.abs(e.x - drag.startX) + math.abs(e.y - drag.startY) < 4 and not model.moved then return end
             model.moved = true
-            local scale = 1 / math.max(1, model.radius)
-            model.yaw, model.pitch = model.yaw + dx * scale, model.pitch - dy * scale
-            local dt = math.max(10, now - drag.last)
-            model.speedX = math.max(-0.012, math.min(0.012, dx * scale / dt))
-            model.speedY = math.max(-0.012, math.min(0.012, -dy * scale / dt))
-            drag.x, drag.y, drag.last = e.x, e.y, now
+            local nextAnchor = surfacePoint(model, e.x-drag.offsetX, e.y-drag.offsetY, drag.rear)
+            local axis, angle = rotationBetween(drag.anchor, nextAnchor)
+            model.spin = nil
+            if axis then
+                rotate(model, axis, angle)
+                model.spin = {axis=axis, speed=math.min(0.012, angle/math.max(10, now-drag.last))}
+            end
+            drag.anchor, drag.last = nextAnchor, now
             widget.invalidate()
         elseif e.id == "up" then
-            if model.drag and model.moved and time.monotonic() - model.drag.last < 100 then
+            if model.drag and model.moved and model.spin and time.monotonic() - model.drag.last < 100 then
                 animation.requestFrame(FRAME)
+            else
+                model.spin = nil
             end
             model.drag = nil
         elseif e.id == "wheel" then
-            local step = math.max(-1, math.min(1, (e.delta or 0) / 120)) * 0.28
-            model.yaw = model.yaw + step
-            model.speedX, model.speedY = step / 90, 0
-            animation.requestFrame(FRAME)
-            widget.invalidate()
-        elseif e.id == "select" then
+            scroll(model, e)
+        elseif e.id == "select" or e.id == "activate" then
             if model.moved and e.source ~= "keyboard" then return end
-            local item = e.source ~= "keyboard" and iconAt(model, e.x, e.y)
-            if item and item.availability == "available" then
+            local hit = e.source ~= "keyboard" and iconAt(model, e.x, e.y)
+            local item = hit and hit.point.item
+            if e.id == "select" then
+                model.clickedRef = item and item.reference or nil
+                if not hit then widget.openCollection() end
+            elseif item and item.reference == model.clickedRef and item.availability == "available" then
                 task.start("shell.openItem", {ref=item.reference})
-            else
+            elseif not hit and not model.clickedRef then
                 widget.openCollection()
             end
         end

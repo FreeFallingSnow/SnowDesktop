@@ -279,6 +279,12 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 popupWidgetIndex_,
                 pressedDockCollectionWidgetIndex,
                 popupOwnedByPointDock);
+    // The renderer distinguishes its icons from its background on click. Let
+    // the owner handle that press while the native popup is still open.
+    const bool pressedOpenPopupRenderer = !pointDock && IsCollectionPopupInteractive() &&
+        popupWidgetIndex_ < widgets_.size() && widgets_[popupWidgetIndex_].HasCollectionRenderer() &&
+        !IsPointOccludedByOpenPopup(pt) && HitTestStandaloneWidgetIndex(pt) == popupWidgetIndex_ &&
+        HitTestStandaloneWidget(popupWidgetIndex_, pt) == WidgetHit::Content;
     bool collectionPopupClosedByPointerDown = false;
     HWND interactionCaptureHwnd = hwnd_;
     if (handlingFloatingDockInput_ &&
@@ -384,7 +390,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         popupWidgetIndex_ < widgets_.size())
     {
         RECT popup = GetCollectionPopupRect(widgets_[popupWidgetIndex_]);
-        if (snowdesktop::floating_dock_rules::
+        if (!pressedOpenPopupRenderer && snowdesktop::floating_dock_rules::
                 ShouldCloseCollectionPopupOnPointerDown(
                     popupWidgetIndex_,
                     pressedDockCollectionWidgetIndex,
@@ -439,7 +445,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         else if (popupWidgetIndex_ < widgets_.size())
         {
             popupWidget = &widgets_[popupWidgetIndex_];
-            pressedPopupToggle = pressedOpenPopupDockToggle;
+            pressedPopupToggle = pressedOpenPopupDockToggle || pressedOpenPopupRenderer;
         }
         if (popupWidget && !pressedPopupToggle && !GetGroupPopupView())
         {
@@ -669,7 +675,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     if (IsCollectionPopupInteractive() &&
         popupWidgetIndex_ < widgets_.size() &&
         !GetGroupPopupView() &&
-        !pressedOpenPopupDockToggle)
+        !pressedOpenPopupDockToggle && !pressedOpenPopupRenderer)
     {
         RECT popup = GetCollectionPopupRect(widgets_[popupWidgetIndex_]);
 
@@ -768,7 +774,9 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             mouseDownHit_ = nullptr;
         marqueeWidgetIndex_ = popupWidgetIndex_;
         marqueeInitialScrollOffset_ = popupScrollOffset_;
-        mouseDownWidgetIndex_ = popupWidgetIndex_;
+        // The popup owns this press. Its item and marquee already carry the
+        // collection owner; the desktop renderer must not receive move or up.
+        mouseDownWidgetIndex_ = static_cast<size_t>(-1);
         snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
         InvalidateRect(hwnd_, nullptr, FALSE);
         SyncKeyboardNavFromSelection();

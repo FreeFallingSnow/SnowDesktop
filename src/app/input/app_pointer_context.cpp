@@ -254,7 +254,6 @@ void DesktopApp::OnRightButtonDown(
                         if (!widget || widget->GetWidgetData() != popupWidget) continue;
                         popupMouseDownItem_ = std::make_unique<DesktopIcon>(
                             &items_[index], widget, this);
-                        mouseDownWidgetIndex_ = popupWidgetIndex_;
                         break;
                     }
                 }

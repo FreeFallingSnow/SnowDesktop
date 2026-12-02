@@ -883,8 +883,6 @@ void DesktopApp::ShowWidgetContextMenu(
     if (widget.type == DesktopWidgetType::Collection)
     {
         AppendMenuW(menu, MF_STRING, kContextWidgetOpen, _LW("app.interact.open_all"));
-        if (widget.HasCollectionRenderer())
-            AppendMenuW(menu, MF_STRING, kReleaseCollectionRenderer, _LW("app.collection_renderer.release"));
         appendFanToggle();
         if (generalSettings_.demoModeEnabled &&
             demoIdentityAssetsAvailable_)
@@ -1204,6 +1202,9 @@ void DesktopApp::ShowWidgetContextMenu(
             AppendWidgetContextMenuQuickAction(menu, kLuaStackRelease,
                 _LW("app.lua_stack.release"), L"\uF582");
         }
+        if (widget.HasCollectionRenderer())
+            AppendWidgetContextMenuQuickAction(menu, kReleaseCollectionRenderer,
+                _LW("app.collection_renderer.release"), L"\uE773"); // link_dismiss_20_regular
         AppendWidgetContextMenuQuickAction(menu, kContextWidgetDelete,
             _LW(stackMenuId.empty() ? "app.interact.delete_widget" : "app.lua_stack.remove_current"), L"\uF34C");
     }
