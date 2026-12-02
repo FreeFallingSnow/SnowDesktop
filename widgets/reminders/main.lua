@@ -5,6 +5,7 @@ local taskPriority = module.require("modules/task_priority.lua")
 local taskOrder = module.require("modules/task_order.lua")
 
 local EDGE_FADE = widget.hasFeature("draw.clip.edgeFade")
+local hasBar = widget.hasFeature("widget.bar") and widget.hasFeature("draw.text.inkAlignment")
 
 local function componentMetrics()
     local row = ui.metrics().layoutRowHeight
@@ -26,6 +27,7 @@ local function componentMetrics()
 end
 
 local fluent = {
+    taskList = utf8.char(0xEC99),
     addTask = utf8.char(0xF788),
     delete = utf8.char(0xF34C),
     clear = utf8.char(0xF201),
@@ -392,7 +394,7 @@ local function registerRegion(key, shape, cursor, events, accessibility,
 end
 
 local function render(context, model)
-    if not context.selected then
+    if (context.surface or "desktop") == "desktop" and not context.selected then
         model.selectedId = nil
         model.editingTaskId = nil
         cancelDrag(model)
@@ -753,7 +755,21 @@ local function event(_context, model, value)
         end
         return
     end
+    if (value.kind == "panel" or value.kind == "popover") and value.action == "closed" then
+        cancelDrag(model)
+        model.selectedId = nil
+        model.editingTaskId = nil
+        return
+    end
     if value.kind ~= "action" then return end
+    if value.id == "task.openBarPanel" then
+        widget.openPanel({
+            title = l10n.tr("lua_widget.reminders.name"),
+            width = 360,
+            height = 320,
+        })
+        return
+    end
     if automaticSorting() and type(value.id) == "string" and value.id:match("^task%.drag") then
         cancelDrag(model)
         return
@@ -932,6 +948,52 @@ local function menu(_context, model, request)
     return ui.menu(items)
 end
 
+local function barSize(context)
+    local thickness = context.logicalSize.height
+    if context.orientation == "vertical" then return math.max(32, thickness) end
+    return math.max(46, thickness)
+end
+
+local function renderBar(context)
+    local width, height = layout.width(), layout.height()
+    local vertical = context.orientation == "vertical"
+    local thickness = vertical and width or height
+    local scale = context.dpi.scaleX
+    local total, completed = taskCounts()
+    local count = tostring(total - completed)
+    local tooltip = l10n.tr("lua_widget.reminders.unfinished_count", count)
+    local color = widget.theme().contentTheme == 1 and 0x202020 or 0xFFFFFF
+    local icon = context.surface == "dock" and fluent.addTask or fluent.taskList
+    local iconSize = math.min(16 * scale, thickness * (vertical and 0.40 or 0.58))
+    local inset = math.min(5 * scale, width * 0.11)
+    local left = vertical and inset or inset * 1.5 + iconSize
+    local textWidth = math.max(1, width - left - inset)
+    local font = math.min(13 * scale, thickness * (vertical and 0.37 or 0.54))
+    local measured = draw.measureText(count, font, 0, true).width
+    font = font * math.min(1, textWidth / math.max(1, measured + scale))
+    draw.glyph(icon, vertical and width / 2 or inset + iconSize / 2,
+        vertical and height * 0.29 or height / 2, iconSize, color, "fluent")
+    draw.text(left + textWidth / 2, vertical and height * 0.73 or height / 2,
+        count, font, color, textWidth, true, true, nil, nil, nil,
+        { x = "center", y = "center" })
+
+    local events = { contextMenu = { id = "task.menu", scope = "component" } }
+    local accessibility
+    if context.surface == "dock" then
+        events.click = { id = "task.openBarPanel" }
+        local label = l10n.tr("lua_widget.reminders.add_task")
+        accessibility = { role = "button", label = label }
+        tooltip = label .. " · " .. tooltip
+    end
+    interaction.region({
+        key = "task.bar",
+        shape = { type = "rect", x = 0, y = 0, width = width, height = height },
+        events = events,
+        accessibility = accessibility,
+        tooltip = widget.hasFeature("interaction.tooltip") and tooltip or nil,
+    })
+end
+
 descriptor = {
     name = l10n.tr("lua_widget.reminders.name"),
     useCustomStyle = true,
@@ -946,6 +1008,19 @@ descriptor = {
     settings = settings,
     setup = setup,
     render = render,
+    panel = render,
+    statusBar = hasBar and {
+        glyph = fluent.taskList,
+        size = barSize,
+        render = renderBar,
+        panel = render,
+        panelWidth = 360,
+        panelHeight = 320,
+    } or nil,
+    dock = hasBar and widget.hasFeature("widget.panel") and {
+        size = barSize,
+        render = renderBar,
+    } or nil,
     event = event,
     menu = menu,
     migrateStorage = migrateStorage,

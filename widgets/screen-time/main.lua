@@ -1,6 +1,8 @@
 -- screen-time/main.lua - today's foreground app usage
 local usage
 local hourly = false
+local hasDock = widget.hasFeature("widget.bar") and widget.hasFeature("widget.panel") and
+    widget.hasFeature("draw.text.inkAlignment")
 
 local function payload()
     if not usage then return nil end
@@ -276,19 +278,79 @@ local function event(_, _, value)
         widget.invalidate()
     elseif value.id == "screenTime.open" and widget.hasFeature("task.system.openSettings") then
         task.start("system.openSettings", { page = "screenTime" })
+    elseif value.id == "screenTime.openBarPanel" then
+        widget.openPanel({
+            title = l10n.tr("lua_widget.screen_time.name"),
+            width = 380,
+            height = 280,
+        })
+    end
+end
+
+local function drawUsageIcon(centerX, centerY, scale, color)
+    local left = centerX - 7 * scale
+    local bottom = centerY + 8 * scale
+    for index, length in ipairs({11, 16, 7}) do
+        draw.rect(left + (index - 1) * 5.5 * scale, bottom - length * scale,
+            3 * scale, length * scale, color, 1.5 * scale)
     end
 end
 
 local function renderStatusIcon(context)
     local width, height = layout.width(), layout.height()
     local scale = math.min(context.dpi.scaleX, width / 20, height / 20)
-    local left = width / 2 - 7 * scale
-    local bottom = height / 2 + 8 * scale
     local color = widget.theme().contentTheme == 1 and 0x202020 or 0xFFFFFF
-    for index, length in ipairs({11, 16, 7}) do
-        draw.rect(left + (index - 1) * 5.5 * scale, bottom - length * scale,
-            3 * scale, length * scale, color, 1.5 * scale)
+    drawUsageIcon(width / 2, height / 2, scale, color)
+end
+
+local function dockSize(context)
+    local thickness = context.logicalSize.height
+    if context.orientation == "vertical" then return math.max(thickness, 32) end
+    return math.max(thickness, 67)
+end
+
+local function renderDock(context)
+    local width, height = layout.width(), layout.height()
+    local vertical = context.orientation == "vertical"
+    local thickness = vertical and width or height
+    local scale = context.dpi.scaleX
+    local data, available = payload()
+    local text = "—"
+    local tooltip = l10n.tr("lua_widget.screen_time.waiting")
+    if available and data then
+        local seconds = math.max(0, math.floor(tonumber(data.totalSeconds) or 0))
+        text = string.format("%d:%02d", seconds // 3600, seconds // 60 % 60)
+        tooltip = duration(seconds)
+        if data.enabled == false then
+            tooltip = tooltip .. " · " .. l10n.tr("lua_widget.screen_time.paused")
+        end
     end
+    local color = widget.theme().contentTheme == 1 and 0x202020 or 0xFFFFFF
+    local iconScale = math.min(scale, thickness * (vertical and 0.40 or 0.58) / 16)
+    local inset = math.min(5 * scale, width * 0.10)
+    local left = vertical and inset or inset * 2 + 16 * iconScale
+    local textWidth = math.max(1, width - left - inset)
+    local font = math.min(13 * scale, thickness * (vertical and 0.37 or 0.54))
+    local measured = draw.measureText(text, font, 0, true).width
+    font = font * math.min(1, textWidth / math.max(1, measured + scale))
+    drawUsageIcon(vertical and width / 2 or inset + 8 * iconScale,
+        vertical and height * 0.29 or height / 2, iconScale, color)
+    draw.text(left + textWidth / 2, vertical and height * 0.73 or height / 2,
+        text, font, color, textWidth, true, true, nil, nil, nil,
+        { x = "center", y = "center" })
+
+    interaction.region({
+        key = "screenTime.dock",
+        shape = { type = "rect", x = 0, y = 0, width = width, height = height },
+        events = {
+            click = { id = "screenTime.openBarPanel" },
+            contextMenu = { id = "screenTime.menu", scope = "component" },
+        },
+        accessibility = widget.hasFeature("interaction.accessibility.metadata") and {
+            role = "button", label = l10n.tr("lua_widget.screen_time.name"),
+        } or nil,
+        tooltip = widget.hasFeature("interaction.tooltip") and tooltip or nil,
+    })
 end
 
 return widget.define({
@@ -301,6 +363,8 @@ return widget.define({
     gradientEndA = 0.28,
     setup = setup,
     render = render,
+    panel = render,
+    dock = hasDock and { size = dockSize, render = renderDock } or nil,
     statusBar = widget.hasFeature("widget.bar") and {
         mode = "placement",
         icon = renderStatusIcon,

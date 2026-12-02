@@ -3,14 +3,19 @@ local sound = resource.audio("sound")
 -- pomodoro/main.lua - API v2 Pomodoro timer with background deadlines
 local DEFAULT_WORK_COLOR = 0xFF6347
 local DEFAULT_BREAK_COLOR = 0x4ECDC4
+local hasBar = widget.hasFeature("widget.bar")
+local hasBarDrawing = hasBar and widget.hasFeature("draw.glyph") and
+    widget.hasFeature("draw.text.inkAlignment")
 
 local fluent = {
     speaker = utf8.char(0xEB42), -- speaker_2_20_regular
     play = utf8.char(0xF605),
-    pause = utf8.char(0xF8AE),
+    pause = utf8.char(0xF5A1),
     stop = utf8.char(0xF72A),
     next = utf8.char(0xF569),
     reset = utf8.char(0xF19F),
+    timer = utf8.char(0xED88),
+    coffee = utf8.char(0xF3C4),
 }
 
 local descriptor
@@ -392,6 +397,65 @@ local function stateLabel(state)
     return l10n.tr("lua_widget.pomodoro.state_idle")
 end
 
+local function primaryAction(state)
+    if state == "idle" then
+        return "pomodoro.start", l10n.tr("lua_widget.pomodoro.start"), fluent.play
+    elseif state == "paused" then
+        return "pomodoro.resume", l10n.tr("lua_widget.pomodoro.resume"), fluent.play
+    end
+    return "pomodoro.pause", l10n.tr("lua_widget.pomodoro.pause"), fluent.pause
+end
+
+local function barSize(context)
+    local thickness = context.logicalSize.height
+    if context.orientation == "vertical" then
+        return math.max(thickness, 32)
+    end
+    return math.max(thickness, 56 + math.min(thickness, 48) * 0.5)
+end
+
+local function renderBar(context)
+    local width, height = layout.width(), layout.height()
+    local vertical = context.orientation == "vertical"
+    local thickness = vertical and width or height
+    local scale = context.dpi.scaleX
+    local state = getState()
+    local timeText = formatTime(remainingSeconds(loadConfig(), nowSeconds()))
+    local color = widget.theme().contentTheme == 1 and 0x202020 or 0xFFFFFF
+    local icon = state == "paused" and fluent.pause or
+        (state == "break" and fluent.coffee or fluent.timer)
+    local tooltip = stateLabel(state) .. " · " .. timeText
+    local events = { contextMenu = { id = "pomodoro.menu", scope = "component" } }
+    local accessibility
+    if context.surface == "dock" then
+        local action, label, actionIcon = primaryAction(state)
+        icon = actionIcon
+        events.click = { id = action }
+        accessibility = { role = "button", label = label }
+        tooltip = label .. " · " .. tooltip
+    end
+
+    local iconSize = math.min(16 * scale, thickness * (vertical and 0.40 or 0.58))
+    local font = math.min(13 * scale, thickness * (vertical and 0.37 or 0.54))
+    local inset = math.min(6 * scale, width * 0.12)
+    local left = vertical and inset or inset * 2 + iconSize
+    local textWidth = math.max(1, width - left - inset)
+    local measured = draw.measureText(timeText, font, 0, true).width
+    font = font * math.min(1, textWidth / math.max(1, measured + scale))
+    draw.glyph(icon, vertical and width / 2 or inset + iconSize / 2,
+        vertical and height * 0.29 or height / 2, iconSize, color, "fluent")
+    draw.text(left + textWidth / 2, vertical and height * 0.73 or height / 2,
+        timeText, font, color, textWidth, true, true, nil, nil, nil,
+        { x = "center", y = "center" })
+    interaction.region({
+        key = "pomodoro.bar",
+        shape = { type = "rect", x = 0, y = 0, width = width, height = height },
+        events = events,
+        accessibility = accessibility,
+        tooltip = widget.hasFeature("interaction.tooltip") and tooltip or nil,
+    })
+end
+
 local function buildView(context)
     loadStyle()
     local config = loadConfig()
@@ -466,21 +530,15 @@ local function buildView(context)
         })
     end
 
-    local primaryAction
+    local primaryId, primaryLabel = primaryAction(state)
     local secondaryAction
     if state == "idle" then
-        primaryAction = { "pomodoro.start",
-            l10n.tr("lua_widget.pomodoro.start") }
         secondaryAction = { "pomodoro.reset",
             l10n.tr("lua_widget.pomodoro.reset_count") }
     elseif state == "paused" then
-        primaryAction = { "pomodoro.resume",
-            l10n.tr("lua_widget.pomodoro.resume") }
         secondaryAction = { "pomodoro.stop",
             l10n.tr("lua_widget.pomodoro.stop") }
     else
-        primaryAction = { "pomodoro.pause",
-            l10n.tr("lua_widget.pomodoro.pause") }
         secondaryAction = { "pomodoro.skip",
             l10n.tr("lua_widget.pomodoro.skip") }
     end
@@ -580,7 +638,7 @@ local function buildView(context)
         alignItems = "stretch",
         justifyContent = "center",
         children = {
-            actionButton(primaryAction[1], primaryAction[2], buttonHeight,
+            actionButton(primaryId, primaryLabel, buttonHeight,
                 accent, palette.text, true),
             actionButton(secondaryAction[1], secondaryAction[2], buttonHeight,
                 palette.button, palette.muted, false),
@@ -735,6 +793,15 @@ descriptor = {
     settings = settings,
     setup = setup,
     view = buildView,
+    statusBar = hasBarDrawing and widget.hasFeature("view.surface.popover") and {
+        glyph = fluent.timer,
+        size = barSize,
+        render = renderBar,
+        panel = buildView,
+        panelWidth = 340,
+        panelHeight = 180,
+    } or nil,
+    dock = hasBarDrawing and { size = barSize, render = renderBar } or nil,
     event = event,
     menu = menu,
     migrateStorage = migrateStorage,
