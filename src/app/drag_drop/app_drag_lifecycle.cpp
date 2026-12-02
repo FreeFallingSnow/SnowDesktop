@@ -72,7 +72,7 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
     if ((widgetPreview && marqueeActive_) ||
         (widgetPreview && dragSession_.IsActive()) ||
         (marqueeActive_ && dragSession_.IsActive())) return false;
-    if (widgetPreview)
+    if (widgetPreview && !barWidgetDrop_)
     {
         if (mouseDownWidgetIndex_ >= widgets_.size()) return false;
         const bool pair = (widgetAction_ == WidgetAction::Move || dragSession_.IsActive()) &&
@@ -393,24 +393,24 @@ void DesktopApp::PresentPointerInteractionFrame(
     snowdesktop::widget_composition_layer_rules::
         WidgetDragFeedbackState widgetDragFeedback{};
     widgetDragFeedback.active = widgetPreviewActive;
-    widgetDragFeedback.resize =
-        widgetAction_ == WidgetAction::Resize;
-    widgetDragFeedback.pageId = widgetPreviewCell_.pageId;
-    widgetDragFeedback.column = widgetPreviewCell_.column;
-    widgetDragFeedback.row = widgetPreviewCell_.row;
-    widgetDragFeedback.columns = widgetPreviewSpan_.columns;
-    widgetDragFeedback.rows = widgetPreviewSpan_.rows;
-    widgetDragFeedback.dockTarget = widgetDockTarget_;
-    widgetDragFeedback.dockOwner = reinterpret_cast<std::uintptr_t>(
-        widgetDockTargetContainer_);
-    widgetDragFeedback.dockInsertIndex = widgetDockInsertIndex_;
-    widgetDragFeedback.groupTargetIndex =
-        widgetCollectionGroupTargetIndex_;
-    widgetDragFeedback.groupInsertIndex =
-        widgetCollectionGroupInsertIndex_;
-    widgetDragFeedback.pairTargetIndex = widgetPairTargetIndex_;
-    widgetDragFeedback.pairActive = widgetPairAction_ !=
-        snowdesktop::widget_pair_drop::Action::None;
+    // A bar target owns the marker. Compare against an empty desktop
+    // preview so the previous grid or stack highlight is cleared on entry.
+    if (widgetPreviewActive && !barWidgetDrop_)
+    {
+        widgetDragFeedback.resize = widgetAction_ == WidgetAction::Resize;
+        widgetDragFeedback.pageId = widgetPreviewCell_.pageId;
+        widgetDragFeedback.column = widgetPreviewCell_.column;
+        widgetDragFeedback.row = widgetPreviewCell_.row;
+        widgetDragFeedback.columns = widgetPreviewSpan_.columns;
+        widgetDragFeedback.rows = widgetPreviewSpan_.rows;
+        widgetDragFeedback.dockTarget = widgetDockTarget_;
+        widgetDragFeedback.dockOwner = reinterpret_cast<std::uintptr_t>(widgetDockTargetContainer_);
+        widgetDragFeedback.dockInsertIndex = widgetDockInsertIndex_;
+        widgetDragFeedback.groupTargetIndex = widgetCollectionGroupTargetIndex_;
+        widgetDragFeedback.groupInsertIndex = widgetCollectionGroupInsertIndex_;
+        widgetDragFeedback.pairTargetIndex = widgetPairTargetIndex_;
+        widgetDragFeedback.pairActive = widgetPairAction_ != snowdesktop::widget_pair_drop::Action::None;
+    }
     widgetDragFeedback.navigationSide = navHoverSide_;
     const bool widgetDragFeedbackChanged =
         snowdesktop::widget_composition_layer_rules::

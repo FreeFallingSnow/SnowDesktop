@@ -337,6 +337,17 @@ void DesktopApp::SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDrop
     }
     const bool dockGuidesChanged = barWidgetDropGuides_.dock != guides.dock;
     const bool dockTargetChanged = (barWidgetDrop_ && barWidgetDrop_->dockMonitor) || (target && target->dockMonitor);
+    const auto invalidateEmbeddedDock = [this](const auto& placement) {
+        if (!hwnd_ || !placement || !placement->dockMonitor) return;
+        for (const auto& container : containers_)
+        {
+            const auto* dock = dynamic_cast<const DockContainer*>(container.get());
+            if (!dock || dock->GetMonitor() != placement->dockMonitor || IsDockHostedByPersistentHost(dock)) continue;
+            RECT damage = dock->GetAnimationVisualBounds();
+            if (!IsRectEmpty(&damage)) InvalidateRect(hwnd_, &damage, FALSE);
+        }
+    };
+    invalidateEmbeddedDock(barWidgetDrop_);
     barWidgetDropGuides_ = guides;
     barWidgetDrop_ = std::move(target);
     if (dockGuidesChanged && !dockTargetChanged)
@@ -353,6 +364,7 @@ void DesktopApp::SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDrop
         });
         InvalidateFloatingDockWindow(false);
     }
+    invalidateEmbeddedDock(barWidgetDrop_);
     if (statusBar_)
     {
         const auto* statusTarget = barWidgetDrop_ && barWidgetDrop_->statusMonitor ? &*barWidgetDrop_ : nullptr;

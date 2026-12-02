@@ -489,7 +489,7 @@ void DesktopApp::DrawDynamicOverlays(
         ? widgets_.size() : FindWidgetIndexById(barWidgetDesktopStackTarget_);
     const bool barStackTarget = barStackTargetIndex < widgets_.size();
     // Widget drag/resize preview
-    if (!renderingFloatingPopup_ &&
+    if (!renderingFloatingPopup_ && !barWidgetDrop_ &&
         (barDesktopDrop || barStackTarget || pairActive || ((widgetAction_ == WidgetAction::Move ||
          widgetAction_ == WidgetAction::Resize) &&
         mouseDownWidgetIndex_ < widgets_.size())))
