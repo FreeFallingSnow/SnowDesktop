@@ -341,7 +341,11 @@ void DesktopApp::SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDrop
     const bool dockTargetChanged = (barWidgetDrop_ && barWidgetDrop_->dockMonitor) || (target && target->dockMonitor);
     barWidgetDropGuides_ = guides;
     barWidgetDrop_ = std::move(target);
-    if (dockGuidesChanged && !dockTargetChanged) InvalidateDockRects(FALSE, false, true);
+    if (dockGuidesChanged && !dockTargetChanged)
+    {
+        UpdateFloatingDockWindowBounds(false);
+        InvalidateDockRects(FALSE, false, true);
+    }
     if (dockTargetChanged)
     {
         InvalidateDockContainers();

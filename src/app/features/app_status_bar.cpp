@@ -1697,6 +1697,13 @@ void DesktopApp::SyncStatusBar()
                 bar.foregroundAppNameAfter = std::move(after);
             });
         });
+        statusBar_->SetOrderDragHint([this](std::optional<POINT> screen, bool revealHidden) {
+            if (!screen) { HideDragHintWindow(); return; }
+            std::wstring hint = _LW("settings.nav.statusBar");
+            hint += L" · ";
+            hint += _LW("core.drag.bar_show_hidden_hint");
+            ShowDragHintWindowScreen(*screen, hint, revealHidden);
+        });
         statusBar_->SetDockChanged([this](bool geometry) {
             if (exitRequested_) return;
             if (geometry) ScheduleDisplayTopologyRefresh();

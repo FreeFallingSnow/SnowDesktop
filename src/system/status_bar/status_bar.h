@@ -155,6 +155,7 @@ public:
     void SetMetricOrderChanged(std::function<void(std::vector<std::string>)> changed);
     void SetLeftOrderChanged(std::function<void(std::vector<std::string>)> changed);
     void SetAppNameOrderChanged(std::function<void(std::string before, std::string after)> changed);
+    void SetOrderDragHint(std::function<void(std::optional<POINT>, bool revealHidden)> hint);
     bool DropTrayIcon(std::string_view key, POINT screen);
     bool PreviewTrayDrop(std::string_view key, POINT screen);
     bool IsTrayDragCapture(HWND capture) const;
