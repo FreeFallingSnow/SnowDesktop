@@ -7,7 +7,6 @@
 #include "quick_navigation_helpers.h"
 #include "navigation/quick_navigation_rules.h"
 #include "navigation/search_match.h"
-#include <commoncontrols.h>
 
 // Quick-navigation search caches, app indexing and content-model construction.
 
@@ -19,18 +18,6 @@ DesktopApp::BuildQuickNavigationAppIndex(HWND ownerHwnd,
     systemImageListSmall = nullptr;
     iconSourceSize = snowdesktop::icon_render_rules::
         SourcePixelsForTarget(iconSourceSize);
-
-    ComPtr<IImageList> iconImageList;
-    HRESULT imageListHr = SHGetImageList(
-        SHIL_EXTRALARGE, IID_IImageList,
-        reinterpret_cast<void**>(iconImageList.GetAddressOf()));
-    if (FAILED(imageListHr) || !iconImageList)
-    {
-        iconImageList.Reset();
-        SHGetImageList(
-            SHIL_LARGE, IID_IImageList,
-            reinterpret_cast<void**>(iconImageList.GetAddressOf()));
-    }
 
     PIDLIST_ABSOLUTE rawAppsPidl = nullptr;
     if (FAILED(SHParseDisplayName(L"shell:AppsFolder", nullptr, &rawAppsPidl, 0, nullptr)) ||
@@ -94,20 +81,7 @@ DesktopApp::BuildQuickNavigationAppIndex(HWND ownerHwnd,
                     entry.parsingName, entry.name);
         entry.absolutePidl.reset(absolute);
         entry.systemIconIndex = imageList ? info.iIcon : -1;
-        if (iconImageList && entry.systemIconIndex >= 0)
-        {
-            HICON icon = nullptr;
-            if (SUCCEEDED(iconImageList->GetIcon(
-                    entry.systemIconIndex,
-                    ILD_TRANSPARENT | ILD_PRESERVEALPHA,
-                    &icon)) && icon)
-            {
-                entry.iconBitmap = CreateAlphaBitmapFromIcon(
-                    icon, iconSourceSize, iconSourceSize,
-                    entry.iconBitmapSize);
-                DestroyIcon(icon);
-            }
-        }
+        entry.iconSourcePixels = iconSourceSize;
         entries.push_back(std::move(entry));
 
         ILFree(child);
@@ -156,6 +130,7 @@ void DesktopApp::OnQuickNavigationAppsIndexed(WPARAM /*wParam*/, LPARAM lParam)
     if (!result || result->serial != quickNavigation_->appIndexSerial)
         return;
 
+    shellVisualWork_.Cancel(L"quick-app:");
     quickNavigation_->appIconCache.clear();
     quickNavigation_->appEntries = std::move(result->entries);
     if (result->systemImageListSmall)
