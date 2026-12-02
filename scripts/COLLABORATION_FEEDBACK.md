@@ -262,6 +262,8 @@
 
 ### CF-012 观察等待默认超时导致模型轮询
 
+- **排队期间已有候选包含同一改动（2026-12-02）**。Task `media-idle-double-click` 的批次 `2b8f1d44d7824ba5adeba150a22a8c65` 修订 0、Run `3f4ae75fecb34650b4ae41be42b09dcd` 排队时反复记录 `Candidate slot is busy; existing materialization/executor retains its files.`。前序 Run `c1a813edcab049ce9e3786a187755e3e` 完成后，后提交的 Run `1113aaf0b8d14c7d85d951870197445a` 先完成标准 Release。本任务逐一核对该候选和已激活 Run `974b771144ca41e79b0776fcbbd878b3` 的九个改动文件哈希，复用产品和现有测试程序。原等待进程返回取消回执，`productBuild=null`、`completedCount=0`。后续可在槽占用方生成产物后提示待排队任务核对可复用的构建和测试，保留各自的输入与验证证据。本次只核对任务相关文件，未判断整树等价或查明排队顺序的原因。
+
 - **排队候选被新需求替代（2026-12-02）**。Task `task-f9da87b6692f4b58970f56063e80ff21` 的批次 `19a17673384c43138e37c7bbff9d7790` 修订 0、Run `61d16db747a24e2597decbb75294c98e` 报 `Candidate slot is busy; existing materialization/executor retains its files.`。同一观察进程等待期间收到新的排序与范围要求。核对该 Run 仍在排队且没有产品阶段后，按所属 Task 请求取消并等到终态，回执 `productBuild=null`、`completedCount=0`。后继批次 `fa80f7f819bd41819d194a0887dab488` 合并新需求，避免旧输入先占用一次产品构建。当前流程需要分别确认排队、取消并重新登记，可补充保持原证据的仅自有排队候选修订入口。
 
 - **大图标文案候选排队（2026-11-20）**：Task `large-icon-help-path` 的批次 `c4a3cb381983459c9fdbff318af30b72` 修订 0、Run `95d055f943c04757b323f8426ce2450e`。原 `ready-and-wait` 会话 38238 在同一排队阶段多次报告 `Candidate slot is busy; existing materialization/executor retains its files.` 和 `Waiting for the collaboration state transaction.`。继续原会话后进入执行，Release 和本地化契约测试通过。重复提示仍可按排队原因及阶段去重。

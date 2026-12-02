@@ -44,7 +44,7 @@ local settings = {
         },
         {
             key = "launcherReference",
-            agentDescription = "Binds the player that can be opened from the inactive media card. Set it through the application reference picker.",
+            agentDescription = "Choose the app to launch. Double-click the desktop card when no media session is active, or the Dock or status bar widget when nothing is playing.",
             label = l10n.tr("lua_widget.media_control.select_launcher"),
             type = "appReference",
             binding = "idlePlayer",
