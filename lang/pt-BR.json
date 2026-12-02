@@ -1194,7 +1194,6 @@
   "settings.personalization.contextMenu.description": "Escolha como os menus de contexto do SnowDesktop são renderizados.",
   "settings.desktop.layout": "Layout dos ícones",
   "settings.desktop.layout.description": "Ajuste a aparência geral de fontes, ícones e componentes.",
-  "settings.desktop.behavior": "Comportamento da área de trabalho",
   "settings.desktop.passthrough": "Cliques através da área de trabalho",
   "settings.desktop.beautify": "Embelezamento de ícones",
   "settings.desktop.beautify.description": "Aplique regras completas de aparência aos ícones.",
@@ -3077,9 +3076,13 @@
   "settings.dock.islandMode": "Modo de ilha",
   "settings.dock.multiIsland": "Várias ilhas",
   "settings.dock.singleIsland": "Ilha única",
-  "settings.desktop.windowEdgeReveal": "Deslizar as janelas para mostrar a área de trabalho",
-  "settings.desktop.windowEdgeReveal.description": "Clique em um espaço vazio da área de trabalho para afastar as janelas. Clique novamente, abra uma janela ou clique em um marcador na borda para restaurá-las.",
   "app.collection_renderer.bind": "Arraste uma coleção para cá para vinculá-la",
   "app.collection_renderer.release": "Desvincular coleção",
-  "app.launcher.policyBlocked": "O Controle de Aplicativos do Windows bloqueou um arquivo durante a inicialização."
+  "app.launcher.policyBlocked": "O Controle de Aplicativos do Windows bloqueou um arquivo durante a inicialização.",
+  "settings.desktop.behavior.softwareDesktop": "Área de trabalho do aplicativo",
+  "settings.desktop.behavior.itemsVisibility": "Visibilidade dos itens da área de trabalho",
+  "settings.desktop.behavior.showDesktop": "Mostrar a área de trabalho",
+  "settings.desktop.showDesktopOnWallpaperClick": "Clicar no papel de parede para ocultar ou restaurar janelas",
+  "settings.animation.nativeWindowSlide": "Substituir as animações de minimizar e restaurar janelas",
+  "settings.animation.nativeWindowSlide.description": "As janelas compatíveis deslizam para fora e voltam por uma borda da tela."
 }

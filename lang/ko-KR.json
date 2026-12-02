@@ -1194,7 +1194,6 @@
   "settings.personalization.contextMenu.description": "SnowDesktop 상황에 맞는 메뉴의 표시 방식을 선택합니다.",
   "settings.desktop.layout": "아이콘 레이아웃",
   "settings.desktop.layout.description": "글꼴, 아이콘 및 구성 요소의 공통 모양을 조정합니다.",
-  "settings.desktop.behavior": "바탕 화면 동작",
   "settings.desktop.passthrough": "바탕 화면 클릭 통과",
   "settings.desktop.beautify": "아이콘 꾸미기",
   "settings.desktop.beautify.description": "전체 아이콘 모양 규칙을 적용합니다.",
@@ -3077,9 +3076,13 @@
   "settings.dock.islandMode": "아일랜드 모드",
   "settings.dock.multiIsland": "여러 아일랜드",
   "settings.dock.singleIsland": "단일 아일랜드",
-  "settings.desktop.windowEdgeReveal": "창을 밀어 바탕 화면 표시",
-  "settings.desktop.windowEdgeReveal.description": "바탕 화면의 빈 곳을 클릭하면 앱 창이 가장자리로 이동합니다. 다시 클릭하거나 창을 열거나 가장자리 표시를 클릭하면 창이 모두 돌아옵니다.",
   "app.collection_renderer.bind": "컬렉션을 여기로 끌어와 연결하세요",
   "app.collection_renderer.release": "컬렉션 연결 해제",
-  "app.launcher.policyBlocked": "시작 중 Windows 앱 제어가 파일을 차단했습니다."
+  "app.launcher.policyBlocked": "시작 중 Windows 앱 제어가 파일을 차단했습니다.",
+  "settings.desktop.behavior.softwareDesktop": "소프트웨어 바탕 화면",
+  "settings.desktop.behavior.itemsVisibility": "바탕 화면 항목 표시",
+  "settings.desktop.behavior.showDesktop": "바탕 화면 표시",
+  "settings.desktop.showDesktopOnWallpaperClick": "배경 화면을 클릭하여 창 숨기기 또는 복원",
+  "settings.animation.nativeWindowSlide": "창 최소화 및 복원 애니메이션 바꾸기",
+  "settings.animation.nativeWindowSlide.description": "지원되는 창은 화면 바깥쪽 가장자리로 밀려 나갔다가 돌아옵니다."
 }

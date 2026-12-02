@@ -1194,7 +1194,6 @@
   "settings.personalization.contextMenu.description": "Elige cómo se representan los menús contextuales de SnowDesktop.",
   "settings.desktop.layout": "Diseño de iconos",
   "settings.desktop.layout.description": "Ajusta la apariencia general de fuentes, iconos y componentes.",
-  "settings.desktop.behavior": "Comportamiento del escritorio",
   "settings.desktop.passthrough": "Clics a través del escritorio",
   "settings.desktop.beautify": "Embellecimiento de iconos",
   "settings.desktop.beautify.description": "Aplica reglas completas de apariencia a los iconos.",
@@ -3077,9 +3076,13 @@
   "settings.dock.islandMode": "Modo isla",
   "settings.dock.multiIsland": "Varias islas",
   "settings.dock.singleIsland": "Una sola isla",
-  "settings.desktop.windowEdgeReveal": "Deslizar las ventanas para mostrar el escritorio",
-  "settings.desktop.windowEdgeReveal.description": "Haz clic en una zona vacía del escritorio para apartar las ventanas. Vuelve a hacer clic, abre una ventana o pulsa un marcador del borde para recuperarlas.",
   "app.collection_renderer.bind": "Arrastra una colección aquí para vincularla",
   "app.collection_renderer.release": "Desvincular colección",
-  "app.launcher.policyBlocked": "El Control de aplicaciones de Windows ha bloqueado un archivo durante el inicio."
+  "app.launcher.policyBlocked": "El Control de aplicaciones de Windows ha bloqueado un archivo durante el inicio.",
+  "settings.desktop.behavior.softwareDesktop": "Escritorio de la aplicación",
+  "settings.desktop.behavior.itemsVisibility": "Visibilidad de los elementos del escritorio",
+  "settings.desktop.behavior.showDesktop": "Mostrar el escritorio",
+  "settings.desktop.showDesktopOnWallpaperClick": "Hacer clic en el fondo para ocultar o restaurar las ventanas",
+  "settings.animation.nativeWindowSlide": "Sustituir las animaciones al minimizar y restaurar ventanas",
+  "settings.animation.nativeWindowSlide.description": "Las ventanas compatibles se deslizan por un borde de la pantalla para salir y volver a entrar."
 }

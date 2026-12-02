@@ -1194,7 +1194,6 @@
     "settings.personalization.contextMenu.description": "选择 SnowDesktop 右键菜单的呈现方式。",
     "settings.desktop.layout": "图标布局",
     "settings.desktop.layout.description": "调整字体、图标和组件的通用外观。",
-    "settings.desktop.behavior": "桌面行为",
     "settings.desktop.passthrough": "桌面穿透",
     "settings.desktop.beautify": "图标美化",
     "settings.desktop.beautify.description": "应用完整的图标外观规则。",
@@ -3077,9 +3076,13 @@
   "settings.dock.islandMode": "岛式模式",
   "settings.dock.multiIsland": "多岛",
   "settings.dock.singleIsland": "单岛",
-  "settings.desktop.windowEdgeReveal": "滑开窗口显示桌面",
-  "settings.desktop.windowEdgeReveal.description": "点击桌面空白处滑开软件窗口。再次点击、打开窗口或点击边缘标记可恢复整组窗口。",
   "app.collection_renderer.bind": "拖入一个集合以绑定",
   "app.collection_renderer.release": "释放集合",
-  "app.launcher.policyBlocked": "Windows 应用程序控制在启动时拦截了文件。"
+  "app.launcher.policyBlocked": "Windows 应用程序控制在启动时拦截了文件。",
+  "settings.desktop.behavior.softwareDesktop": "软件桌面",
+  "settings.desktop.behavior.itemsVisibility": "桌面项目可见性",
+  "settings.desktop.behavior.showDesktop": "显示桌面",
+  "settings.desktop.showDesktopOnWallpaperClick": "点击壁纸隐藏或恢复窗口",
+  "settings.animation.nativeWindowSlide": "接管窗口最小化和恢复动画",
+  "settings.animation.nativeWindowSlide.description": "受支持的窗口沿屏幕外缘滑出或滑回。"
 }

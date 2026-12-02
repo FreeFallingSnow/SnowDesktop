@@ -1194,7 +1194,6 @@
   "settings.personalization.contextMenu.description": "Choisissez le mode de rendu des menus contextuels SnowDesktop.",
   "settings.desktop.layout": "Disposition des icônes",
   "settings.desktop.layout.description": "Personnalisez l’apparence commune des polices, icônes et composants.",
-  "settings.desktop.behavior": "Comportement du bureau",
   "settings.desktop.passthrough": "Clics à travers le bureau",
   "settings.desktop.beautify": "Embellissement des icônes",
   "settings.desktop.beautify.description": "Appliquez des règles complètes d'apparence aux icônes.",
@@ -3077,9 +3076,13 @@
   "settings.dock.islandMode": "Mode îlot",
   "settings.dock.multiIsland": "Plusieurs îlots",
   "settings.dock.singleIsland": "Îlot unique",
-  "settings.desktop.windowEdgeReveal": "Écarter les fenêtres pour afficher le bureau",
-  "settings.desktop.windowEdgeReveal.description": "Cliquez sur un espace vide du bureau pour écarter les fenêtres. Cliquez de nouveau, ouvrez une fenêtre ou cliquez sur un repère au bord de l’écran pour les rétablir.",
   "app.collection_renderer.bind": "Déposez une collection ici pour la lier",
   "app.collection_renderer.release": "Dissocier la collection",
-  "app.launcher.policyBlocked": "Le contrôle des applications de Windows a bloqué un fichier au démarrage."
+  "app.launcher.policyBlocked": "Le contrôle des applications de Windows a bloqué un fichier au démarrage.",
+  "settings.desktop.behavior.softwareDesktop": "Bureau logiciel",
+  "settings.desktop.behavior.itemsVisibility": "Visibilité des éléments du bureau",
+  "settings.desktop.behavior.showDesktop": "Afficher le Bureau",
+  "settings.desktop.showDesktopOnWallpaperClick": "Cliquer sur le fond d’écran pour masquer ou restaurer les fenêtres",
+  "settings.animation.nativeWindowSlide": "Remplacer les animations de réduction et de restauration des fenêtres",
+  "settings.animation.nativeWindowSlide.description": "Les fenêtres compatibles glissent hors de l’écran puis reviennent par un bord de l’écran."
 }

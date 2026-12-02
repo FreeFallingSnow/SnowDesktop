@@ -1194,7 +1194,6 @@
   "settings.personalization.contextMenu.description": "SnowDesktop のコンテキストメニューの表示方法を選択します。",
   "settings.desktop.layout": "アイコンの配置",
   "settings.desktop.layout.description": "フォント、アイコン、コンポーネントに共通する外観を調整します。",
-  "settings.desktop.behavior": "デスクトップの動作",
   "settings.desktop.passthrough": "デスクトップのクリック透過",
   "settings.desktop.beautify": "アイコン美化",
   "settings.desktop.beautify.description": "アイコン全体の外観ルールを適用します。",
@@ -3077,9 +3076,13 @@
   "settings.dock.islandMode": "アイランドモード",
   "settings.dock.multiIsland": "複数アイランド",
   "settings.dock.singleIsland": "単一アイランド",
-  "settings.desktop.windowEdgeReveal": "ウィンドウをスライドしてデスクトップを表示",
-  "settings.desktop.windowEdgeReveal.description": "デスクトップの何もない場所をクリックすると、アプリのウィンドウが端へ移動します。もう一度クリックするか、ウィンドウを開くか、端のマーカーをクリックすると、まとめて元に戻ります。",
   "app.collection_renderer.bind": "コレクションをここにドラッグして関連付けます",
   "app.collection_renderer.release": "コレクションの関連付けを解除",
-  "app.launcher.policyBlocked": "起動時に Windows のアプリ制御によってファイルがブロックされました。"
+  "app.launcher.policyBlocked": "起動時に Windows のアプリ制御によってファイルがブロックされました。",
+  "settings.desktop.behavior.softwareDesktop": "ソフトウェアデスクトップ",
+  "settings.desktop.behavior.itemsVisibility": "デスクトップ項目の表示",
+  "settings.desktop.behavior.showDesktop": "デスクトップの表示",
+  "settings.desktop.showDesktopOnWallpaperClick": "壁紙をクリックしてウィンドウを隠す・戻す",
+  "settings.animation.nativeWindowSlide": "ウィンドウの最小化と復元のアニメーションを置き換える",
+  "settings.animation.nativeWindowSlide.description": "対応するウィンドウは、画面の外縁からスライドして消えたり戻ったりします。"
 }

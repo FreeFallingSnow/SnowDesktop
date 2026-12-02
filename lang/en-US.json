@@ -1194,7 +1194,6 @@
     "settings.personalization.contextMenu.description": "Choose how SnowDesktop context menus are rendered.",
     "settings.desktop.layout": "Icon layout",
     "settings.desktop.layout.description": "Adjust shared font, icon and component appearance.",
-    "settings.desktop.behavior": "Desktop behavior",
     "settings.desktop.passthrough": "Desktop passthrough",
     "settings.desktop.beautify": "Icon beautification",
     "settings.desktop.beautify.description": "Apply complete icon appearance rules.",
@@ -3077,9 +3076,13 @@
   "settings.dock.islandMode": "Island mode",
   "settings.dock.multiIsland": "Multiple islands",
   "settings.dock.singleIsland": "Single island",
-  "settings.desktop.windowEdgeReveal": "Slide windows to show the desktop",
-  "settings.desktop.windowEdgeReveal.description": "Click empty desktop space to slide app windows away. Click again, open a window, or click an edge marker to bring them back.",
   "app.collection_renderer.bind": "Drop a collection here to bind it",
   "app.collection_renderer.release": "Release collection",
-  "app.launcher.policyBlocked": "Windows App Control blocked a file during startup."
+  "app.launcher.policyBlocked": "Windows App Control blocked a file during startup.",
+  "settings.desktop.behavior.softwareDesktop": "Software desktop",
+  "settings.desktop.behavior.itemsVisibility": "Desktop item visibility",
+  "settings.desktop.behavior.showDesktop": "Show desktop",
+  "settings.desktop.showDesktopOnWallpaperClick": "Click the wallpaper to hide or restore windows",
+  "settings.animation.nativeWindowSlide": "Replace the window minimize and restore animations",
+  "settings.animation.nativeWindowSlide.description": "Supported windows slide out through a screen edge and slide back in."
 }
