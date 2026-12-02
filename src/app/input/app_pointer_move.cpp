@@ -1211,7 +1211,7 @@ void DesktopApp::OnMouseMoveAt(
                 SetPageNavHotEdgeHover(0);
                 navAutoFlipDir_ = 0;
                 navAutoFlipTick_ = 0;
-                const char* key = widgetPairAction_ == pair::Action::BindCollection ? "app.collection_renderer.bind" :
+                const char* key = widgetPairAction_ == pair::Action::BindCollection ? (movingType == DesktopWidgetType::Collection ? "app.collection_renderer.bind" : "app.storage_renderer.bind") :
                     widgetPairAction_ == pair::Action::Merge
                     ? (movingType == DesktopWidgetType::Collection
                         ? "core.drag.merge_collections" : "core.drag.merge_desktop_files")
@@ -1226,7 +1226,7 @@ void DesktopApp::OnMouseMoveAt(
                 ShowDragHintWindow(current, _LW(key), true);
                 return;
             }
-            pairHint = options.group == pair::Action::BindCollection ? _LW("app.collection_renderer.bind") :
+            pairHint = options.group == pair::Action::BindCollection ? (movingType == DesktopWidgetType::Collection ? _LW("app.collection_renderer.bind") : _LW("app.storage_renderer.bind")) :
                 options.group == pair::Action::CreateLuaStack ? _LW("core.drag.lua_stack_hint") : _LW(options.merge
                 ? (movingType == DesktopWidgetType::Collection
                     ? "core.drag.collection_pair_hint" : "core.drag.desktop_files_pair_hint")

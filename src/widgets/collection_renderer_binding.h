@@ -20,7 +20,8 @@ inline bool CanBind(const std::vector<DesktopWidget>& widgets, size_t collection
     if (collection >= widgets.size() || renderer >= widgets.size()) return false;
     const auto& source = widgets[collection];
     const auto& target = widgets[renderer];
-    return source.type == DesktopWidgetType::Collection && !source.HasCollectionRenderer() &&
+    return SupportsStorageRenderer(source.type) && !source.HasCollectionRenderer() &&
+        (source.type == DesktopWidgetType::Collection || target.acceptsStorageSources) &&
         target.type == DesktopWidgetType::LuaScript && target.collectionRenderer &&
         !target.barPlacement.OnBar() && !source.id.empty() && !target.id.empty() &&
         Owner(widgets, target.id) == widgets.size();

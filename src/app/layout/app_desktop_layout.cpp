@@ -298,6 +298,7 @@ void DesktopApp::RebuildContainersAndItems()
                 if (manifest->extendsCollection)
                 {
                     w.collectionRenderer = true;
+                    w.acceptsStorageSources = manifest->acceptsStorageSources;
                     continue;
                 }
                 for (const auto& [slotId, declaration] :

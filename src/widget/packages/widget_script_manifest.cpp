@@ -280,6 +280,12 @@ LuaWidgetManifest ReadWidgetScriptManifest(const std::wstring& fullPath,
     manifest.extendsCollection = base && base->IsString() && base->string == "collection";
     manifest.requiredFeatures = readStringArray(root, "requiredFeatures");
     manifest.optionalFeatures = readStringArray(root, "optionalFeatures");
+    const auto supportsStorage = [](const auto& features) {
+        return std::find(features.begin(), features.end(), "collection.renderer.storageSources") != features.end();
+    };
+    manifest.acceptsStorageSources = manifest.extendsCollection &&
+        (supportsStorage(manifest.requiredFeatures) || supportsStorage(manifest.optionalFeatures));
+    (void)snowdesktop::widget::detail::ReadCollectionMenuVisibility(root, manifest.collectionMenu);
     {
         std::vector<snowdesktop::widget_runtime::
             LogicalSlotManifestError> slotErrors;

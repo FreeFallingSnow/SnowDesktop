@@ -688,6 +688,8 @@ bool WidgetPackageValidator::ReadManifest(
             manifestPath, "creationPresets require widget.creationPresets");
     manifest.optionalFeatures =
         ReadStringArray(root, "optionalFeatures", arraysValid);
+    if (const auto error = detail::ReadCollectionMenuVisibility(root, manifest.collectionMenu); !error.empty())
+        report.Add(ValidationSeverity::Error, "manifest.hiddenCollectionMenuItems", manifestPath, error);
     {
         std::vector<snowdesktop::widget_runtime::
             LogicalSlotManifestError> slotErrors;

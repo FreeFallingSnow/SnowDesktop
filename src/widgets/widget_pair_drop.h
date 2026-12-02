@@ -30,7 +30,7 @@ struct Options
 
 constexpr Options GetOptions(DesktopWidgetType source, DesktopWidgetType target)
 {
-    if (source == DesktopWidgetType::Collection && target == DesktopWidgetType::LuaScript)
+    if (SupportsStorageRenderer(source) && target == DesktopWidgetType::LuaScript)
         return {false, Action::BindCollection};
     if ((source == DesktopWidgetType::LuaScript || source == DesktopWidgetType::LuaStack) &&
         (target == DesktopWidgetType::LuaScript || target == DesktopWidgetType::LuaStack))

@@ -1489,6 +1489,10 @@ API v2 包可在 `widget.json` 中静态声明单项绑定或有界集合。当�
 
 桌面渲染包可在清单根声明 `"extends": "collection"` 并将 `collection.renderer` 加入 `requiredFeatures`。宿主创建空的渲染组件并显示拖入集合的提示。用户拖入已有集合作为内容来源。集合保留原 ID、名称、成员、顺序、快捷导航分类、Dock 引用和集合组能力；Lua 仅绘制绑定后的桌面表面。宿主菜单可释放集合，删除渲染组件也会释放集合。可信用户动作中调用 `widget.openCollection()` 可打开原生集合弹窗，返回是否接收及可选的错误原因。
 
+清单可在 `optionalFeatures` 或 `requiredFeatures` 中声明 `collection.renderer.storageSources`，允许桌面文件、映射文件夹、文件组和集合组也作为来源。桌面视图读取原生容器当前分类、活动标签或搜索结果中的有序文件。打开的是原组件的完整弹窗，文件复制或移动、拖出、排序及标签切换沿用该来源的规则。手动释放或删除渲染组件会恢复原生外观。使用可选声明时，早期 1.0.19.0 构建仍可绑定普通集合。
+
+渲染包声明 `collection.renderer.menuVisibility` 后，可通过清单根字段 `hiddenCollectionMenuItems` 隐藏绑定对象桌面右键菜单中的原生显示项。值为互不重复的字符串数组，省略或空数组保留全部菜单。支持 `displayMode`（大文件夹／滚动容器）、`singleCellDisplay`（一格图标／组件）、`contentView`（列表／网格）、`listColumns`、`listDetails`、`largeFolderTitleless`、`expandOnHover`（标题栏展开）、`demoIconCategory` 和 `fileFilters`（分类、搜索框、日期分组的显示开关）。设置仅影响桌面菜单，展开后的弹窗及原生配置继续可用。此能力可选声明以兼容旧宿主，旧构建显示原菜单。
+
 在 render 中使用 `local revision, items = widget.collectionItems(previousRevision)` 读取当前实例的有序成员，需 `desktop.read` 权限。首次省略修订号；修订相同时仅返回修订号。每项含 `id/reference/title/kind/source/type/availability`。引用可用于 `draw.icon` 和已授权的 `shell.openItem` 任务。预览使用空集合，普通 Lua 实例没有原生集合时返回 nil。原生集合遵循宿主的成员容量与多选规则。
 
 探测 `slots.collectionPopup` 后，可信用户动作中可调用 `slots.collection(id):open()`。返回 true 表示已请求打开，拒绝返回 false 和错误原因。宿主弹窗提供添加、单击打开、拖动改变顺序及右键条目操作。按住成员拖出弹窗可向 Windows Shell 目标提供复制或链接，应用引用仅提供链接。取消拖出或成功放置均保留原槽位成员。启动遵守原应用或桌面操作权限，目标决定接纳的拖放效果。预览不打开弹窗。

@@ -650,9 +650,9 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
             continue;
         }
 
-        if (auto* collection = dynamic_cast<ScriptedCollection*>(widgetContainer))
+        if (widgetContainer && widgetContainer->DesktopRenderer())
         {
-            widgetItem = &collection->renderer;
+            widgetItem = widgetContainer->DesktopRenderer();
             widgetContainer = nullptr;
         }
         auto* luaWidget = dynamic_cast<LuaScript*>(widgetItem);

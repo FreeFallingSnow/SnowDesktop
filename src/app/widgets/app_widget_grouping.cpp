@@ -367,6 +367,7 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
             const auto manifest = WidgetEngine::GetWidgetManifest(settings.packageId);
             widget.type = DesktopWidgetType::LuaScript;
             widget.collectionRenderer = manifest.extendsCollection;
+            widget.acceptsStorageSources = manifest.acceptsStorageSources;
             if (manifest.extendsCollection && directBar) return {};
             const snowdesktop::widget::PreviewVariant* variant = nullptr;
             if (!settings.sizeVariantId.empty())
@@ -744,7 +745,7 @@ bool DesktopApp::UpdateWidgetPairDragHint(POINT point, int mods)
              widgetPairAction_ == pair::Action::CreateFileGroup) &&
             !GetWidgetPairGroupSpan(source.widgetIndex, widgetPairTargetIndex_, source.groupId))
             widgetPairAction_ = pair::Action::None;
-        const char* key = options.group == pair::Action::BindCollection ? "app.collection_renderer.bind" :
+        const char* key = options.group == pair::Action::BindCollection ? (type == DesktopWidgetType::Collection ? "app.collection_renderer.bind" : "app.storage_renderer.bind") :
             widgetPairAction_ == pair::Action::Merge
             ? (type == DesktopWidgetType::Collection
                 ? "core.drag.merge_collections" : "core.drag.merge_desktop_files")

@@ -1,6 +1,6 @@
 local FRAME = "sphere.spin"
 local CAMERA_DISTANCE = 3.5
-local WHEEL_ANGLE = math.rad(20) -- travel supplied by one wheel detent
+local WHEEL_ANGLE = math.rad(28) -- travel supplied by one wheel detent
 local WHEEL_MAX_BUFFER = 3 * WHEEL_ANGLE
 local WHEEL_PASS_ANGLE = math.rad(11)
 local colors = { 0x277CC1, 0xBB6953, 0x437E73, 0x7965A2, 0x437B9E, 0x986232 }
@@ -88,11 +88,10 @@ local function depthOrder(a, b)
     return a.depth < b.depth
 end
 
-local function project(model, cx, cy, radius)
+local function project(model, cx, cy, radius, iconSize)
     if not model.projectionDirty and cx == model.cx and cy == model.cy and radius == model.radius then return end
     model.cx, model.cy, model.radius = cx, cy, radius
     local a, b, c = table.unpack(model.axes)
-    local iconSize = radius * model.iconScale * model.iconSizePercent / 100
     for _, row in ipairs(model.projected) do
         local x, y, depth = position(row.point, a, b, c)
         local perspective = CAMERA_DISTANCE / (CAMERA_DISTANCE - depth)
@@ -114,7 +113,7 @@ end
 
 -- Intersect the pointer's camera ray with the sphere used by project().
 -- Beyond its silhouette the grabbed point stays on the nearest rim.
-local function surfacePoint(model, x, y, rear)
+local function surfacePoint(model, x, y)
     local d = CAMERA_DISTANCE
     local u, v = (x-model.cx)/model.radius, (y-model.cy)/model.radius
     local squared = u*u + v*v
@@ -124,7 +123,7 @@ local function surfacePoint(model, x, y, rear)
         u, v, squared = u*scale, v*scale, rimSquared
     end
     local root = math.sqrt(math.max(0, d*d - (d*d-1)*squared))
-    local t = (d*d-1) / (d*d + (rear and -root or root))
+    local t = (d*d-1) / (d*d + root)
     return {x=u*t, y=v*t, z=d*(1-t)}
 end
 
@@ -148,7 +147,7 @@ end
 local function nearestIndex(model, x, y)
     local hit = iconAt(model, x, y)
     if hit and hit.depth >= 1/CAMERA_DISTANCE then return hit.point.index end
-    local target = surfacePoint(model, x, y, false)
+    local target = surfacePoint(model, x, y)
     local index, closest = 1, -math.huge
     local a, b, c = table.unpack(model.axes)
     for _, p in ipairs(model.points) do
@@ -163,7 +162,7 @@ local function applyDrag(model)
     local drag = model.drag
     if not drag or not drag.pending then return end
     drag.pending = false
-    local anchor = surfacePoint(model, drag.x-drag.offsetX, drag.y-drag.offsetY, drag.rear)
+    local anchor = surfacePoint(model, drag.x, drag.y)
     local axis, angle = rotationBetween(drag.anchor, anchor)
     if axis then
         rotate(model, axis, angle)
@@ -210,14 +209,14 @@ end
 
 local function advanceWheel(model, wheel, dt)
     local x, y, z = position(model.points[wheel.index], table.unpack(model.axes))
-    local target = surfacePoint(model, wheel.x, wheel.y, false)
+    local target = surfacePoint(model, wheel.x, wheel.y)
     local axis, angle = rotationBetween({x=x,y=y,z=z}, target)
     -- Pass near each ordered member. Input supplies the rotation distance.
     if angle <= wheel.passAngle + 0.0001 then
         if #model.points == 1 then wheel.travel = 0 end
         wheel.index = (wheel.index - 1 + wheel.direction) % #model.points + 1
     else
-        local step = math.min(wheel.travel * (1 - math.exp(-dt/55)), dt*0.0036, angle-wheel.passAngle)
+        local step = math.min(wheel.travel * (1 - math.exp(-dt/55)), dt*0.0050, angle-wheel.passAngle)
         rotate(model, axis, step)
         wheel.travel = wheel.travel - step
         widget.invalidate()
@@ -233,9 +232,15 @@ local function render(_, model)
     local theme = widget.theme()
     local fg = theme.contentTheme == 1 and 0x182E43 or 0xF5FAFF
     local cx, cy = w / 2, h / 2
-    local radius = short * 0.39
+    local baseRadius = short * 0.39
+    local iconSize = baseRadius * model.iconScale * model.iconSizePercent / 100
+    -- Fit the furthest projected side at every depth, including the selection
+    -- outline. Keep the icon size fixed and move the orbit inward only as needed.
+    local available = short / 2 - math.min(4, short * 0.08)
+    local halfSide = iconSize * 0.58
+    local radius = math.min(baseRadius, math.sqrt((available-halfSide)^2 - (available/CAMERA_DISTANCE)^2))
     applyDrag(model)
-    project(model, cx, cy, radius)
+    project(model, cx, cy, radius, iconSize)
     if #model.projected == 0 then
         draw.text(cx, cy, l10n.tr("lua_widget.icon_sphere.drop"), short * 0.066, fg,
             w * 0.9, true, true, h * 0.3, 1, nil, {x="center", y="center"})
@@ -248,11 +253,11 @@ local function render(_, model)
         if item and item.availability == "unavailable" then alpha = alpha * 0.45 end
         if item then
             if item.reference == model.selectedRef then
-                local pad = math.max(2, size * 0.08)
+                local pad = math.max(math.min(2, short * 0.04), size * 0.08)
                 local side = size + 2 * pad
                 local accent = theme.accentColor or 0x5099DB
                 draw.rect(left-pad, top-pad, side, side, accent, side*0.22, alpha*0.24)
-                draw.strokeRect(left-pad, top-pad, side, side, accent, side*0.22, 1.5, alpha*0.9)
+                draw.strokeRect(left-pad, top-pad, side, side, accent, side*0.22, math.min(1.5, short * 0.04), alpha*0.9)
             end
             draw.icon(item.reference, left, top, size, alpha)
         else
@@ -308,11 +313,8 @@ local function event(_, model, e)
         elseif e.id == "down" then
             stop(model)
             if not model.radius then return end
-            local hit = iconAt(model, e.x, e.y)
-            local x, y = hit and hit.x or e.x, hit and hit.y or e.y
-            local rear = hit and hit.depth < 1/CAMERA_DISTANCE
-            model.drag = {startX=e.x, startY=e.y, x=e.x, y=e.y, offsetX=e.x-x, offsetY=e.y-y,
-                anchor=surfacePoint(model, x, y, rear), rear=rear, last=time.monotonic()}
+            model.drag = {startX=e.x, startY=e.y, x=e.x, y=e.y,
+                anchor=surfacePoint(model, e.x, e.y), last=time.monotonic()}
             model.moved = false
         elseif e.id == "move" and model.drag then
             if not interaction.isPressed("globe") then

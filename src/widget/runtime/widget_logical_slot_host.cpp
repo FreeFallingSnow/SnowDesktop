@@ -304,8 +304,9 @@ const snowdesktop::widget_runtime::LogicalSlotSnapshot* WidgetEngine::Collection
         ? &widget.collectionPresentation : nullptr;
 }
 
-void WidgetEngine::SyncCollectionPresentation(const std::wstring& id, const std::vector<std::wstring>& keys,
-    std::uint64_t layoutRevision, const std::function<LuaDesktopItemInfo(const std::wstring&)>& resolve)
+void WidgetEngine::SyncCollectionPresentation(const std::wstring& id, size_t count, std::uint64_t layoutRevision,
+    const std::function<const std::wstring&(size_t)>& keyAt,
+    const std::function<LuaDesktopItemInfo(size_t, const std::wstring&)>& resolve)
 {
     const auto at = FindWidget(id);
     if (at < 0) return;
@@ -313,15 +314,23 @@ void WidgetEngine::SyncCollectionPresentation(const std::wstring& id, const std:
     if (!widget.manifest.extendsCollection || widget.preview) return;
     widget.nativeCollectionAttached = true;
     if (widget.collectionLayoutRevision == layoutRevision && widget.collectionShellRevision == desktopDataRevision_ &&
-        widget.collectionKeys == keys) return;
+        widget.collectionKeys.size() == count)
+    {
+        size_t row = 0;
+        while (row < count && widget.collectionKeys[row] == keyAt(row)) ++row;
+        if (row == count) return;
+    }
     widget.collectionLayoutRevision = layoutRevision;
     widget.collectionShellRevision = desktopDataRevision_;
-    widget.collectionKeys = keys;
+    widget.collectionKeys.clear();
+    widget.collectionKeys.reserve(count);
     std::vector<snowdesktop::widget_runtime::LogicalSlotItem> members;
-    members.reserve(keys.size());
-    for (const auto& key : keys)
+    members.reserve(count);
+    for (size_t row = 0; row < count; ++row)
     {
-        const auto info = resolve(key);
+        const auto& key = keyAt(row);
+        widget.collectionKeys.push_back(key);
+        const auto info = resolve(row, key);
         if (info.path.empty()) continue;
         const auto ref = snowdesktop::widget_runtime::MakeWidgetItemReference("collection.renderer", WideToUtf8(key));
         members.push_back({ref, ref, "desktop.item", info.title, "collection", info.type, info.path, true});

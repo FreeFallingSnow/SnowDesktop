@@ -529,17 +529,18 @@ void DesktopApp::UpdateCollectionPopupDwell(POINT point)
         if (desktopIconsHidden_ &&
             !IsRetainedContainer(c.get()))
             continue;
+        const auto* storage = dynamic_cast<WidgetContainer*>(c.get());
+        const auto* data = storage ? storage->GetWidgetData() : nullptr;
+        if (!data) continue;
+        const bool rendered = data->HasCollectionRenderer();
         auto* collection = dynamic_cast<Collection*>(c.get());
-        if (!collection) continue;
+        if (!rendered && !collection) continue;
 
-        const RECT collectionBounds = collection->GetBounds();
+        const RECT collectionBounds = storage->GetBounds();
         if (!IsRectEmptyRect(collectionBounds) &&
             PtInRect(&collectionBounds, point))
             hoverHit = L"desktop-collection-frame";
 
-        const auto* data = collection->GetWidgetData();
-        if (!data) continue;
-        const bool rendered = data->HasCollectionRenderer();
         const RECT opener = rendered ? GetStandaloneWidgetFrameRect(*data) : collection->GetAllButtonRect();
         if (!PtInRect(&opener, point))
             continue;
@@ -560,7 +561,8 @@ void DesktopApp::UpdateCollectionPopupDwell(POINT point)
     }
 
     const bool samePopupSource =
-        hoveredCollection == popupWidgetIndex_ &&
+        hoveredCollection < widgets_.size() && (dockFolderPopupOpen_ ?
+            widgets_[hoveredCollection].id == dockFolderPopupMappingWidgetId_ : hoveredCollection == popupWidgetIndex_) &&
         collectionPopupDockHost_ ==
             FindPersistentDockHost(hoveredDock);
     if (hoveredCollection >= widgets_.size() || samePopupSource)
@@ -648,11 +650,11 @@ bool DesktopApp::TryOpenDwellCollectionPopup(DWORD now,
     DockContainer* candidateDock =
         GetDockContainerAtPoint(lastMousePoint_);
     const bool samePopupSource =
-        candidate == popupWidgetIndex_ &&
+        (dockFolderPopupOpen_ ? widgets_[candidate].id == dockFolderPopupMappingWidgetId_ : candidate == popupWidgetIndex_) &&
         collectionPopupDockHost_ ==
             FindPersistentDockHost(candidateDock);
     if (samePopupSource ||
-        (widgets_[candidate].type != DesktopWidgetType::Collection &&
+        (!widgets_[candidate].HasCollectionRenderer() && widgets_[candidate].type != DesktopWidgetType::Collection &&
          widgets_[candidate].type != DesktopWidgetType::FileCategories))
     {
         TraceCollectionPopupDwell(

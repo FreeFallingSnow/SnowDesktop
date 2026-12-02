@@ -984,6 +984,7 @@ RECT FileGroup::GetSearchBoxRect() const
 
 std::wstring FileGroup::SourceIdAtPoint(POINT pt) const
 {
+    if (data_ && data_->HasCollectionRenderer() && !IsHosted()) return {};
     const size_t index = FileGroupSourceTabIndexAtPoint(
         const_cast<FileGroup*>(this), pt);
     const auto& sources = GetVisibleSourceIds();

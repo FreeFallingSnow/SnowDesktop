@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <limits>
 #include <set>
 #include <sstream>
@@ -141,6 +142,51 @@ std::vector<std::string> ReadStringArray(const JsonValue& object,
         result.push_back(item.string);
     }
     return result;
+}
+
+std::string ReadCollectionMenuVisibility(const JsonValue& root, CollectionMenuVisibility& output)
+{
+    output = {};
+    const auto* items = root.Find("hiddenCollectionMenuItems");
+    if (!items) return {};
+    const auto* base = root.Find("extends");
+    if (!base || !base->IsString() || base->string != "collection")
+        return "hiddenCollectionMenuItems requires a collection renderer";
+    const auto declaresFeature = [&](const char* name) {
+        const auto* features = root.Find(name);
+        return features && features->IsArray() &&
+            std::any_of(features->array.begin(), features->array.end(), [](const auto& feature) {
+                return feature.IsString() && feature.string == "collection.renderer.menuVisibility";
+            });
+    };
+    if (!declaresFeature("requiredFeatures") && !declaresFeature("optionalFeatures"))
+        return "hiddenCollectionMenuItems requires the collection.renderer.menuVisibility feature";
+    if (!items->IsArray()) return "hiddenCollectionMenuItems must be an array";
+
+    using Menu = CollectionMenuVisibility;
+    static constexpr std::pair<std::string_view, bool Menu::*> fields[] = {
+        {"displayMode", &Menu::displayMode},
+        {"singleCellDisplay", &Menu::singleCellDisplay},
+        {"contentView", &Menu::contentView},
+        {"listColumns", &Menu::listColumns},
+        {"listDetails", &Menu::listDetails},
+        {"fileFilters", &Menu::fileFilters},
+        {"largeFolderTitleless", &Menu::largeFolderTitleless},
+        {"expandOnHover", &Menu::expandOnHover},
+        {"demoIconCategory", &Menu::demoIconCategory},
+    };
+    Menu candidate;
+    for (const auto& item : items->array)
+    {
+        if (!item.IsString()) return "hiddenCollectionMenuItems entries must be strings";
+        const auto* field = std::find_if(std::begin(fields), std::end(fields),
+            [&](const auto& entry) { return entry.first == item.string; });
+        if (field == std::end(fields)) return "Unknown collection menu item: " + item.string;
+        if (!(candidate.*field->second)) return "Duplicate collection menu item: " + item.string;
+        candidate.*field->second = false;
+    }
+    output = candidate;
+    return {};
 }
 
 void ReadSize(const JsonValue& root, const char* name, int& columns, int& rows)

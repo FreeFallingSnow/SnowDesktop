@@ -133,6 +133,13 @@ enum class DesktopWidgetType
     Count,           /**< 组件类型注册表边界；不得用于持久化 */
 };
 
+constexpr bool SupportsStorageRenderer(DesktopWidgetType type)
+{
+    return type == DesktopWidgetType::Collection || type == DesktopWidgetType::CollectionGroup ||
+        type == DesktopWidgetType::FileCategories || type == DesktopWidgetType::FolderMapping ||
+        type == DesktopWidgetType::FileGroup;
+}
+
 // ── PIDL Wrapper ───────────────────────────
 
 /**
@@ -547,8 +554,9 @@ struct DesktopWidget
     std::wstring activeCategoryId;
     std::vector<std::wstring> categoryTabOrder;
     bool collectionRenderer = false; // Lua package accepts an existing native collection.
+    bool acceptsStorageSources = false; // Runtime package capability for new bindings.
     std::wstring collectionRendererId; // Native collection -> renderer instance, independent of its package.
-    bool HasCollectionRenderer() const { return type == DesktopWidgetType::Collection && !collectionRendererId.empty(); }
+    bool HasCollectionRenderer() const { return SupportsStorageRenderer(type) && !collectionRendererId.empty(); }
     bool HasLuaRenderer() const { return type == DesktopWidgetType::LuaScript || HasCollectionRenderer(); }
 
     std::wstring packageId;        ///< Lua package UUID used by layouts/runtime

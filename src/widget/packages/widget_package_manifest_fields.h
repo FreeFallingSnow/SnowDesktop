@@ -14,6 +14,7 @@ struct JsonValue;
 namespace snowdesktop::widget
 {
 struct PackageManifest;
+struct CollectionMenuVisibility;
 struct PreviewVariant;
 struct ValidationReport;
 
@@ -29,6 +30,7 @@ bool IsSha256(std::string_view value);
 bool IsNewerValidSemVer(std::string_view candidate, std::string_view current);
 
 bool ReadString(const JsonValue& object, const char* name, std::string& output);
+std::string ReadCollectionMenuVisibility(const JsonValue& root, CollectionMenuVisibility& output);
 bool ReadInteger(const JsonValue& object, const char* name, int& output);
 std::vector<std::string> ReadStringArray(const JsonValue& object,
     const char* name, bool& valid);

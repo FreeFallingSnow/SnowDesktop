@@ -420,9 +420,13 @@ void DesktopApp::LoadLayoutSlots()
         widget.sourceFolderPath = Utf8ToWide(saved.sourceFolderPath);
         widget.sourceDesktopItemKey = Utf8ToWide(saved.sourceDesktopItemKey);
         widget.packageId = Utf8ToWide(saved.packageId);
-        widget.collectionRenderer = widget.type == DesktopWidgetType::LuaScript &&
-            (saved.collectionRenderer || (!widget.packageId.empty() && WidgetEngine::GetWidgetManifest(widget.packageId).extendsCollection));
-        if (widget.type == DesktopWidgetType::Collection) widget.collectionRendererId = Utf8ToWide(saved.collectionRendererId);
+        if (widget.type == DesktopWidgetType::LuaScript)
+        {
+            const auto manifest = widget.packageId.empty() ? LuaWidgetManifest{} : WidgetEngine::GetWidgetManifest(widget.packageId);
+            widget.collectionRenderer = saved.collectionRenderer || manifest.extendsCollection;
+            widget.acceptsStorageSources = manifest.acceptsStorageSources;
+        }
+        if (SupportsStorageRenderer(widget.type)) widget.collectionRendererId = Utf8ToWide(saved.collectionRendererId);
         widget.packageSourceProvider = Utf8ToWide(
             saved.packageSourceProvider);
         widget.packageSourceExternalItemId = Utf8ToWide(

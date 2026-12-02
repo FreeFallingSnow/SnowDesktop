@@ -4,6 +4,7 @@
 #include "widgets/collection_renderer_binding.h"
 #include "common/l10n.h"
 #include "widget/runtime/widget_engine.h"
+#include "widget/runtime/widget_instance_manifest.h"
 #include "common/utils.h"
 #include "desktop/desktop_source.h"
 #include "settings/settings_window.h"
@@ -731,6 +732,7 @@ void DesktopApp::ShowWidgetContextMenu(
         contentView.type == DesktopWidgetType::FileGroup ? effectiveSource : contentView);
     const auto* luaContent = ResolveLuaWidgetContent(&widget);
     const std::wstring luaWidgetId = luaContent ? luaContent->id : L"";
+    snowdesktop::widget::CollectionMenuVisibility collectionMenu;
     std::vector<LuaWidgetMenuItem> luaMenuItems;
     POINT luaPoint{};
     bool componentScopeOnly = forceComponentMenu;
@@ -739,6 +741,11 @@ void DesktopApp::ShowWidgetContextMenu(
         widgetEngine_->EnsureWidgetLoaded(luaWidgetId, luaContent->packageId);
         POINT client = screenPoint;
         ScreenToClient(hwnd_, &client);
+        if (widget.HasCollectionRenderer() && !dockRenameAnchor && !IsPointOccludedByOpenPopup(client))
+        {
+            const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(widgetEngine_.get(), luaWidgetId);
+            if (manifest && manifest->extendsCollection) collectionMenu = manifest->collectionMenu;
+        }
         const RECT frame = GetStandaloneWidgetFrameRect(widget);
         luaPoint = luaLocalPoint.value_or(POINT{client.x - frame.left, client.y - frame.top});
         // The native entrance and popup background can only offer component-wide actions.
@@ -816,8 +823,12 @@ void DesktopApp::ShowWidgetContextMenu(
         setFluentIcon(menu, reinterpret_cast<UINT_PTR>(autoCollectMenu),
             snowdesktop::menu_fluent_glyphs::kAutoCollect);
     };
+    const auto appendContentView = [&]() {
+        if (collectionMenu.contentView)
+            AppendMenuW(menu, MF_STRING, kContextWidgetToggleListMode, displayTypeLabel.c_str());
+    };
     const auto appendDetailsMenu = [&]() {
-        HMENU columnsMenu = CreatePopupMenu();
+        HMENU columnsMenu = collectionMenu.listColumns ? CreatePopupMenu() : nullptr;
         if (columnsMenu)
         {
             const int selected = snowdesktop::list_detail_rules::ListColumns(contentView);
@@ -832,6 +843,7 @@ void DesktopApp::ShowWidgetContextMenu(
             setFluentIcon(menu, reinterpret_cast<UINT_PTR>(columnsMenu),
                 snowdesktop::menu_fluent_glyphs::kContentLayout);
         }
+        if (!collectionMenu.listDetails) return;
         detailsMenu = CreatePopupMenu();
         if (!detailsMenu) return;
         AppendMenuW(detailsMenu,
@@ -872,6 +884,9 @@ void DesktopApp::ShowWidgetContextMenu(
         widget.scrollContainerMode
             ? _LW("app.interact.popup_container")
             : _LW("app.interact.large_folder"));
+    const auto appendFilterToggle = [&](UINT command, const std::wstring& label) {
+        if (collectionMenu.fileFilters) AppendMenuW(menu, MF_STRING, command, label.c_str());
+    };
     const auto canToggleFan = [&] {
         using snowdesktop::collection_popup_layout::SupportsFanOnDock;
         if (dockRenameAnchor && widgets_[widgetIndex].gridCell.pageId == kDockPageId)
@@ -890,7 +905,8 @@ void DesktopApp::ShowWidgetContextMenu(
     std::vector<std::unique_ptr<MenuIconEntry>> luaRefreshIcons;
     HMENU demoCategoryMenu = nullptr;
 
-    if (!luaElementMenu && snowdesktop::single_cell_widget::IsSingleCell(widget) && widget.gridCell.pageId != kDockPageId)
+    if (!luaElementMenu && collectionMenu.singleCellDisplay &&
+        snowdesktop::single_cell_widget::IsSingleCell(widget) && widget.gridCell.pageId != kDockPageId)
     {
         const auto label = statusLabel(_LW("app.interact.single_cell_display"),
             widget.singleCellIconMode ? _LW("app.interact.single_cell_icon")
@@ -904,7 +920,7 @@ void DesktopApp::ShowWidgetContextMenu(
     {
         AppendMenuW(menu, MF_STRING, kContextWidgetOpen, _LW("app.interact.open_all"));
         appendFanToggle();
-        if (generalSettings_.demoModeEnabled &&
+        if (collectionMenu.demoIconCategory && generalSettings_.demoModeEnabled &&
             demoIdentityAssetsAvailable_)
         {
             demoCategoryMenu = CreatePopupMenu();
@@ -939,29 +955,22 @@ void DesktopApp::ShowWidgetContextMenu(
         }
         const bool compactCollection =
             widget.gridSpan.columns <= 1 && widget.gridSpan.rows <= 1;
-        if (!compactCollection)
+        if (collectionMenu.displayMode && !compactCollection)
         {
             AppendMenuW(menu, MF_STRING,
                 kContextWidgetToggleCollectionMode,
                 collectionModeLabel.c_str());
         }
-        // Every collection can open a popup, including compact and large-folder
-        // collections whose inline content keeps its own grid presentation.
-        AppendMenuW(menu, MF_STRING, kContextWidgetToggleListMode,
-            displayTypeLabel.c_str());
+        appendContentView();
         appendDetailsMenu();
     }
-    else if (widget.type == DesktopWidgetType::CollectionGroup)
+    else if (!luaElementMenu && widget.type == DesktopWidgetType::CollectionGroup)
     {
-        AppendMenuW(menu, MF_STRING,
-            kContextWidgetToggleListMode,
-            displayTypeLabel.c_str());
+        appendContentView();
         appendDetailsMenu();
-        AppendMenuW(menu, MF_STRING,
-            kContextWidgetToggleSearchBox,
-            searchVisibilityLabel.c_str());
+        appendFilterToggle(kContextWidgetToggleSearchBox, searchVisibilityLabel);
     }
-    else if (widget.type == DesktopWidgetType::FileGroup)
+    else if (!luaElementMenu && widget.type == DesktopWidgetType::FileGroup)
     {
         if (effectiveSource.type ==
             DesktopWidgetType::FileCategories)
@@ -980,19 +989,11 @@ void DesktopApp::ShowWidgetContextMenu(
                 kContextWidgetOpenFolder,
                 _LW("app.interact.open_folder"));
         }
-        AppendMenuW(menu, MF_STRING,
-            kContextWidgetToggleListMode,
-            displayTypeLabel.c_str());
+        appendContentView();
         appendDetailsMenu();
-        AppendMenuW(menu, MF_STRING,
-            kContextWidgetToggleFileCategories,
-            categoryVisibilityLabel.c_str());
-        AppendMenuW(menu, MF_STRING,
-            kContextWidgetToggleSearchBox,
-            searchVisibilityLabel.c_str());
-        AppendMenuW(menu, MF_STRING,
-            kContextWidgetToggleDateGroup,
-            dateVisibilityLabel.c_str());
+        appendFilterToggle(kContextWidgetToggleFileCategories, categoryVisibilityLabel);
+        appendFilterToggle(kContextWidgetToggleSearchBox, searchVisibilityLabel);
+        appendFilterToggle(kContextWidgetToggleDateGroup, dateVisibilityLabel);
         if (effectiveSource.type ==
             DesktopWidgetType::FolderMapping)
         {
@@ -1002,39 +1003,27 @@ void DesktopApp::ShowWidgetContextMenu(
                 _LW("app.menu.more_options"));
         }
     }
-    else if (widget.type == DesktopWidgetType::FileCategories)
+    else if (!luaElementMenu && widget.type == DesktopWidgetType::FileCategories)
     {
         AppendShellNewSubmenu(menu, newItemDirectory);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, kContextWidgetManualCollect, _LW("app.interact.collect_now"));
         appendAutoCollectMenu();
-        AppendMenuW(menu, MF_STRING, kContextWidgetToggleListMode,
-            displayTypeLabel.c_str());
+        appendContentView();
         appendDetailsMenu();
-        AppendMenuW(menu, MF_STRING,
-            kContextWidgetToggleFileCategories,
-            categoryVisibilityLabel.c_str());
-        AppendMenuW(menu, MF_STRING,
-            kContextWidgetToggleSearchBox,
-            searchVisibilityLabel.c_str());
-        AppendMenuW(menu, MF_STRING, kContextWidgetToggleDateGroup,
-            dateVisibilityLabel.c_str());
+        appendFilterToggle(kContextWidgetToggleFileCategories, categoryVisibilityLabel);
+        appendFilterToggle(kContextWidgetToggleSearchBox, searchVisibilityLabel);
+        appendFilterToggle(kContextWidgetToggleDateGroup, dateVisibilityLabel);
     }
-    else if (widget.type == DesktopWidgetType::FolderMapping)
+    else if (!luaElementMenu && widget.type == DesktopWidgetType::FolderMapping)
     {
         AppendMenuW(menu, MF_STRING, kContextWidgetOpenFolder, _LW("app.interact.open_folder"));
         appendFanToggle();
-        AppendMenuW(menu, MF_STRING, kContextWidgetToggleListMode,
-            displayTypeLabel.c_str());
+        appendContentView();
         appendDetailsMenu();
-        AppendMenuW(menu, MF_STRING,
-            kContextWidgetToggleFileCategories,
-            categoryVisibilityLabel.c_str());
-        AppendMenuW(menu, MF_STRING,
-            kContextWidgetToggleSearchBox,
-            searchVisibilityLabel.c_str());
-        AppendMenuW(menu, MF_STRING, kContextWidgetToggleDateGroup,
-            dateVisibilityLabel.c_str());
+        appendFilterToggle(kContextWidgetToggleFileCategories, categoryVisibilityLabel);
+        appendFilterToggle(kContextWidgetToggleSearchBox, searchVisibilityLabel);
+        appendFilterToggle(kContextWidgetToggleDateGroup, dateVisibilityLabel);
         AppendShellNewSubmenu(menu, newItemDirectory);
         AppendMenuW(menu, MF_STRING, kContextMoreCommand, _LW("app.menu.more_options"));
     }
@@ -1083,13 +1072,13 @@ void DesktopApp::ShowWidgetContextMenu(
         ? kContextWidgetPrivacyModeOff
         : kContextWidgetPrivacyModeOn;
     const bool showLargeFolderTitlelessOption =
-        widget.type == DesktopWidgetType::Collection &&
+        collectionMenu.largeFolderTitleless && widget.type == DesktopWidgetType::Collection &&
         snowdesktop::collection_titleless_rules::
             IsLargeFolderMode(
                 widget.scrollContainerMode,
                 widget.gridSpan.columns,
                 widget.gridSpan.rows);
-    const bool showExpandOnHoverOption = snowdesktop::storage_title_bar::UsesTop(
+    const bool showExpandOnHoverOption = collectionMenu.expandOnHover && snowdesktop::storage_title_bar::UsesTop(
         widget, CurrentPersonalization().scrollableTitleBarOnTop);
     struct StackSwitchChoice
     {
@@ -1200,7 +1189,7 @@ void DesktopApp::ShowWidgetContextMenu(
         }
         if (widget.HasCollectionRenderer())
             AppendWidgetContextMenuQuickAction(menu, kReleaseCollectionRenderer,
-                _LW("app.collection_renderer.release"), L"\uE773"); // link_dismiss_20_regular
+                widget.type == DesktopWidgetType::Collection ? _LW("app.collection_renderer.release") : _LW("app.storage_renderer.release"), L"\uE773"); // link_dismiss_20_regular
         AppendWidgetContextMenuQuickAction(menu, kContextWidgetDelete,
             _LW(stackMenuId.empty() ? "app.interact.delete_widget" : "app.lua_stack.remove_current"), L"\uF34C");
     }

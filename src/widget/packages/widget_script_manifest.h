@@ -74,6 +74,8 @@ struct LuaWidgetManifest
     };
     bool hasManifest = false;          ///< 是否存在清单文件
     bool extendsCollection = false;
+    bool acceptsStorageSources = false;
+    snowdesktop::widget::CollectionMenuVisibility collectionMenu;
     int schemaVersion = 0;             ///< 组件包清单版本
     std::string packageId;             ///< 不可变组件包 UUID
     std::string slug;                  ///< 人类可读短名称

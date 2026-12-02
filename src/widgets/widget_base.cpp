@@ -3688,6 +3688,18 @@ void WidgetContainer::DrawPreview(ID2D1DeviceContext* context, RECT frame,
     renderOptions_ = previous;
 }
 
+WidgetHit WidgetContainer::HitTestRendererFrame(POINT pt) const
+{
+    return app_->HitTestStandaloneWidget(app_->FindWidgetIndexById(data_->id), pt);
+}
+
+template<typename Native>
+static std::unique_ptr<Widget> CreateStorageWidget(DesktopWidget* data, DesktopApp* app)
+{
+    if (data->HasCollectionRenderer()) return std::make_unique<ScriptedStorage<Native>>(data, app);
+    return std::make_unique<Native>(data, app);
+}
+
 // ── Factory ─────────────────────────────────────────────────
 
 /**
@@ -3702,16 +3714,15 @@ std::unique_ptr<Widget> CreateWidget(DesktopWidget* data, DesktopApp* app)
     switch (data->type)
     {
     case DesktopWidgetType::Collection:
-        if (data->HasCollectionRenderer()) return std::make_unique<ScriptedCollection>(data, app);
-        return std::make_unique<Collection>(data, app);
+        return CreateStorageWidget<Collection>(data, app);
     case DesktopWidgetType::CollectionGroup:
-        return std::make_unique<CollectionGroup>(data, app);
+        return CreateStorageWidget<CollectionGroup>(data, app);
     case DesktopWidgetType::FileGroup:
-        return std::make_unique<FileGroup>(data, app);
+        return CreateStorageWidget<FileGroup>(data, app);
     case DesktopWidgetType::FileCategories:
-        return std::make_unique<FileCategories>(data, app);
+        return CreateStorageWidget<FileCategories>(data, app);
     case DesktopWidgetType::FolderMapping:
-        return std::make_unique<FolderMapping>(data, app);
+        return CreateStorageWidget<FolderMapping>(data, app);
     case DesktopWidgetType::LuaScript:
     case DesktopWidgetType::LuaStack:
         return std::make_unique<LuaScript>(data, app);

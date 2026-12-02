@@ -56,7 +56,7 @@ inline std::vector<PairChoice> PairChoices(DesktopWidgetType source,
     using Action = widget_pair_drop::Action;
     std::vector<PairChoice> choices;
     if (options.group == Action::BindCollection)
-        return {{6, 0, Action::BindCollection, "app.collection_renderer.bind"}};
+        return {{6, 0, Action::BindCollection, source == DesktopWidgetType::Collection ? "app.collection_renderer.bind" : "app.storage_renderer.bind"}};
     if (options.merge)
         choices.push_back({5, MK_SHIFT, Action::Merge,
             source == DesktopWidgetType::Collection

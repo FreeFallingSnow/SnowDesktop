@@ -281,10 +281,11 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 popupOwnedByPointDock);
     // The renderer distinguishes its icons from its background on click. Let
     // the owner handle that press while the native popup is still open.
+    const auto rendererPopupOwner = dockFolderPopupOpen_ ? FindWidgetIndexById(dockFolderPopupMappingWidgetId_) : popupWidgetIndex_;
     const bool pressedOpenPopupRenderer = !pointDock && IsCollectionPopupInteractive() &&
-        popupWidgetIndex_ < widgets_.size() && widgets_[popupWidgetIndex_].HasCollectionRenderer() &&
-        !IsPointOccludedByOpenPopup(pt) && HitTestStandaloneWidgetIndex(pt) == popupWidgetIndex_ &&
-        HitTestStandaloneWidget(popupWidgetIndex_, pt) == WidgetHit::Content;
+        rendererPopupOwner < widgets_.size() && widgets_[rendererPopupOwner].HasCollectionRenderer() &&
+        !IsPointOccludedByOpenPopup(pt) && HitTestStandaloneWidgetIndex(pt) == rendererPopupOwner &&
+        HitTestStandaloneWidget(rendererPopupOwner, pt) == WidgetHit::Content;
     bool collectionPopupClosedByPointerDown = false;
     HWND interactionCaptureHwnd = hwnd_;
     if (handlingFloatingDockInput_ &&

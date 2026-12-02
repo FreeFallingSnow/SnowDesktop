@@ -74,8 +74,22 @@ struct NativeHelper
     std::string purpose, operations, reason, denied;
 };
 
+struct CollectionMenuVisibility
+{
+    bool displayMode = true;
+    bool singleCellDisplay = true;
+    bool contentView = true;
+    bool listColumns = true;
+    bool listDetails = true;
+    bool fileFilters = true;
+    bool largeFolderTitleless = true;
+    bool expandOnHover = true;
+    bool demoIconCategory = true;
+};
+
 struct PackageManifest
 {
+    CollectionMenuVisibility collectionMenu;
     int schemaVersion = 0;
     std::string id;
     std::string slug;

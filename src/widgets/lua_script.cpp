@@ -160,6 +160,39 @@ void LuaScript::DrawPreview(ID2D1DeviceContext* context, RECT frame,
     renderOptions_ = previous;
 }
 
+void LuaScript::SyncStoragePresentation(WidgetEngine& engine)
+{
+    const auto* source = storage_->GetContentViewData();
+    if (!source) return;
+    const auto rows = storage_->VisibleDropMembers(*source);
+    engine.SyncCollectionPresentation(data_->id, rows.Count(), app_->layoutPassRevision_,
+        [&](size_t row) -> const std::wstring& { return rows.KeyAt(row); },
+        [&](size_t row, const std::wstring& key) {
+            LuaDesktopItemInfo info;
+            const auto* owner = rows.search ? (*rows.search)[row].owner : source;
+            if (owner && owner->type == DesktopWidgetType::FolderMapping)
+            {
+                const auto index = rows.search ? (*rows.search)[row].index : rows.indices ? (*rows.indices)[row] : row;
+                const auto* file = index < owner->folderEntries.size() ? &owner->folderEntries[index] : nullptr;
+                info.path = WideToUtf8(key);
+                if (file && file->fullPath == key)
+                {
+                    info.title = WideToUtf8(file->DisplayName());
+                    info.type = WideToUtf8(file->typeName);
+                }
+                else info.title = WideToUtf8(app_->FileNameFromPath(key));
+            }
+            else if (const auto index = app_->FindItemIndexByKey(key); index < app_->items_.size())
+            {
+                const auto& item = app_->items_[index];
+                info.title = WideToUtf8(item.name);
+                info.path = WideToUtf8(item.parsingName.empty() ? item.layoutKey : item.parsingName);
+                info.type = WideToUtf8(item.typeName);
+            }
+            return info;
+        });
+}
+
 void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
     int state, WidgetEngine* engine, bool preview,
     bool registerBackdrop, snowdesktop::widget_runtime::WidgetSurfacePaint* surfacePaint)
@@ -258,22 +291,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
             engine, data_->id, data_->packageId, preview);
         widgetOk = loadResult.ok;
         customStyle = loadResult.customStyle;
-        if (widgetOk && !preview && boundCollection)
-        {
-            engine->SyncCollectionPresentation(data_->id, boundCollection->itemKeys, app_->layoutPassRevision_,
-                [this](const std::wstring& key) {
-                    LuaDesktopItemInfo info;
-                    const auto index = app_->FindItemIndexByKey(key);
-                    if (index < app_->items_.size())
-                    {
-                        const auto& item = app_->items_[index];
-                        info.title = WideToUtf8(item.name);
-                        info.path = WideToUtf8(item.parsingName.empty() ? item.layoutKey : item.parsingName);
-                        info.type = WideToUtf8(item.typeName);
-                    }
-                    return info;
-                });
-        }
+        if (widgetOk && !preview && boundCollection && storage_) SyncStoragePresentation(*engine);
 
         if (customStyle && widgetOk)
         {
@@ -536,7 +554,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         context->PushAxisAlignedClip(contentBounds, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     if (engine && widgetOk && !preview && data_->collectionRenderer && !boundCollection)
     {
-        app_->DrawD2DText(context, _LW("app.collection_renderer.bind"), frame,
+        app_->DrawD2DText(context, (data_->acceptsStorageSources ? _LW("app.storage_renderer.bind") : _LW("app.collection_renderer.bind")), frame,
             GetCuTextFormatWeight(14.0f, DWRITE_FONT_WEIGHT_NORMAL, true),
             lightTheme ? D2D1::ColorF(0.09f, 0.12f, 0.17f) : D2D1::ColorF(0.96f, 0.98f, 1.0f));
     }
