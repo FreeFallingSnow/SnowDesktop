@@ -3084,5 +3084,7 @@
   "settings.desktop.behavior.showDesktop": "显示桌面",
   "settings.desktop.showDesktopOnWallpaperClick": "点击壁纸隐藏或恢复窗口",
   "settings.animation.nativeWindowSlide": "显示桌面滑动动画",
-  "settings.animation.nativeWindowSlide.description": "受支持的窗口沿屏幕外缘滑出或滑回。"
+  "settings.animation.nativeWindowSlide.description": "受支持的窗口沿屏幕外缘滑出或滑回。",
+  "app.storage_renderer.bind": "拖入收纳组件即可绑定",
+  "app.storage_renderer.release": "释放收纳组件"
 }

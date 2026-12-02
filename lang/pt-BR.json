@@ -3084,5 +3084,7 @@
   "settings.desktop.behavior.showDesktop": "Mostrar a área de trabalho",
   "settings.desktop.showDesktopOnWallpaperClick": "Clicar no papel de parede para ocultar ou restaurar janelas",
   "settings.animation.nativeWindowSlide": "Animação de deslize ao mostrar a área de trabalho",
-  "settings.animation.nativeWindowSlide.description": "As janelas compatíveis deslizam para fora e voltam por uma borda da tela."
+  "settings.animation.nativeWindowSlide.description": "As janelas compatíveis deslizam para fora e voltam por uma borda da tela.",
+  "app.storage_renderer.bind": "Arraste um componente de armazenamento para cá para vinculá-lo",
+  "app.storage_renderer.release": "Desvincular componente de armazenamento"
 }

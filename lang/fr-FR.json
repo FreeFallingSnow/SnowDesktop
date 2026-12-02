@@ -3084,5 +3084,7 @@
   "settings.desktop.behavior.showDesktop": "Afficher le Bureau",
   "settings.desktop.showDesktopOnWallpaperClick": "Cliquer sur le fond d’écran pour masquer ou restaurer les fenêtres",
   "settings.animation.nativeWindowSlide": "Animation de glissement pour l’affichage du Bureau",
-  "settings.animation.nativeWindowSlide.description": "Les fenêtres compatibles glissent hors de l’écran puis reviennent par un bord de l’écran."
+  "settings.animation.nativeWindowSlide.description": "Les fenêtres compatibles glissent hors de l’écran puis reviennent par un bord de l’écran.",
+  "app.storage_renderer.bind": "Déposez un composant de rangement ici pour le lier",
+  "app.storage_renderer.release": "Délier le composant de rangement"
 }

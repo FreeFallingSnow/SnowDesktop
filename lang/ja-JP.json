@@ -3084,5 +3084,7 @@
   "settings.desktop.behavior.showDesktop": "デスクトップの表示",
   "settings.desktop.showDesktopOnWallpaperClick": "壁紙をクリックしてウィンドウを隠す・戻す",
   "settings.animation.nativeWindowSlide": "デスクトップ表示時のスライドアニメーション",
-  "settings.animation.nativeWindowSlide.description": "対応するウィンドウは、画面の外縁からスライドして消えたり戻ったりします。"
+  "settings.animation.nativeWindowSlide.description": "対応するウィンドウは、画面の外縁からスライドして消えたり戻ったりします。",
+  "app.storage_renderer.bind": "収納コンポーネントをここにドロップして関連付けます",
+  "app.storage_renderer.release": "収納コンポーネントの関連付けを解除"
 }

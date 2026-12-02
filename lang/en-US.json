@@ -3084,5 +3084,7 @@
   "settings.desktop.behavior.showDesktop": "Show desktop",
   "settings.desktop.showDesktopOnWallpaperClick": "Click the wallpaper to hide or restore windows",
   "settings.animation.nativeWindowSlide": "Show Desktop slide animation",
-  "settings.animation.nativeWindowSlide.description": "Supported windows slide out through a screen edge and slide back in."
+  "settings.animation.nativeWindowSlide.description": "Supported windows slide out through a screen edge and slide back in.",
+  "app.storage_renderer.bind": "Drop a storage component here to bind it",
+  "app.storage_renderer.release": "Release storage component"
 }

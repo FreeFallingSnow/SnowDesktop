@@ -3084,5 +3084,7 @@
   "settings.desktop.behavior.showDesktop": "Mostrar el escritorio",
   "settings.desktop.showDesktopOnWallpaperClick": "Hacer clic en el fondo para ocultar o restaurar las ventanas",
   "settings.animation.nativeWindowSlide": "Animación de deslizamiento al mostrar el escritorio",
-  "settings.animation.nativeWindowSlide.description": "Las ventanas compatibles se deslizan por un borde de la pantalla para salir y volver a entrar."
+  "settings.animation.nativeWindowSlide.description": "Las ventanas compatibles se deslizan por un borde de la pantalla para salir y volver a entrar.",
+  "app.storage_renderer.bind": "Arrastra aquí un componente de almacenamiento para vincularlo",
+  "app.storage_renderer.release": "Desvincular componente de almacenamiento"
 }

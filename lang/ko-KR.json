@@ -3084,5 +3084,7 @@
   "settings.desktop.behavior.showDesktop": "바탕 화면 표시",
   "settings.desktop.showDesktopOnWallpaperClick": "배경 화면을 클릭하여 창 숨기기 또는 복원",
   "settings.animation.nativeWindowSlide": "바탕 화면 표시 슬라이드 애니메이션",
-  "settings.animation.nativeWindowSlide.description": "지원되는 창은 화면 바깥쪽 가장자리로 밀려 나갔다가 돌아옵니다."
+  "settings.animation.nativeWindowSlide.description": "지원되는 창은 화면 바깥쪽 가장자리로 밀려 나갔다가 돌아옵니다.",
+  "app.storage_renderer.bind": "보관 구성 요소를 여기로 끌어와 연결하세요",
+  "app.storage_renderer.release": "보관 구성 요소 연결 해제"
 }

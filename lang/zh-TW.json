@@ -3084,5 +3084,7 @@
   "settings.desktop.behavior.showDesktop": "顯示桌面",
   "settings.desktop.showDesktopOnWallpaperClick": "點擊桌布以隱藏或還原視窗",
   "settings.animation.nativeWindowSlide": "顯示桌面滑動動畫",
-  "settings.animation.nativeWindowSlide.description": "支援的視窗會從螢幕外緣滑出或滑回。"
+  "settings.animation.nativeWindowSlide.description": "支援的視窗會從螢幕外緣滑出或滑回。",
+  "app.storage_renderer.bind": "拖入收納元件即可綁定",
+  "app.storage_renderer.release": "解除收納元件綁定"
 }
