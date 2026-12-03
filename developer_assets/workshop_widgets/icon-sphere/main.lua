@@ -23,7 +23,16 @@ local function refreshIconSize(model)
 end
 
 local function iconAppearanceOptions(model)
-    return model.canBeautify and storage.get("nativeIconAppearance") ~= false and desktopAppearance or nil
+    if not model.canBeautify then return end
+    local value = storage.get("nativeIconAppearance")
+    if value ~= "0" and value ~= false then return desktopAppearance end
+end
+
+local function refreshIconAppearance(model)
+    local appearance = iconAppearanceOptions(model)
+    if model.iconAppearance == appearance then return end
+    model.iconAppearance = appearance
+    widget.invalidate()
 end
 
 local function orderedPosition(i, count, outward, twist)
@@ -137,7 +146,7 @@ local function hideTooltip(model)
 end
 
 local function hoveredItem(model)
-    if not model.canShowTooltip or not model.hoverX or sphereMoving(model) or
+    if model.groupOpen or not model.canShowTooltip or not model.hoverX or sphereMoving(model) or
         not interaction.isHovered("globe") then return end
     local hit = iconAt(model, model.hoverX, model.hoverY)
     local item = hit and hit.point.item
@@ -279,59 +288,80 @@ local function advanceWheel(model, wheel, dt)
     if needsPaint then widget.invalidate() end
 end
 
-local function groupButton(model, key, x, y, diameter, label, symbol, accent, selected, action, value)
+local function groupButton(key, x, y, diameter, label, symbol, accent, theme, selected, action, value)
     local half = diameter/2
     local hot = interaction.isHovered(key)
-    draw.rect(x-half, y-half, diameter, diameter, 0x23384C, half, hot and 0.88 or 0.68)
+    local light = theme.contentTheme == 1
+    local fill = light and 0xF7FAFF or 0x172436
+    local ink = light and 0x20364C or 0xF5FAFF
+    draw.rect(x-half, y-half, diameter, diameter, fill, half, hot and 0.82 or 0.42)
     if selected then
-        draw.strokeRect(x-half, y-half, diameter, diameter, accent, half, 1.5, 0.94)
+        draw.strokeRect(x-half+1, y-half+1, diameter-2, diameter-2, accent, half-1, 1.3, 0.95)
     end
     if type(symbol) == "number" then
-        draw.glyph(utf8.char(symbol), x, y, diameter*0.5, 0xF5FAFF, "fa", 1)
+        draw.glyph(utf8.char(symbol), x, y, diameter*0.46, ink, "fa", 1)
     else
-        draw.text(x, y, symbol, diameter*0.58, 0xF5FAFF, diameter, true, false, diameter, 1, nil,
+        draw.text(x, y, symbol, diameter*0.55, ink, diameter, true, false, diameter, 1, nil,
             {x="center", y="center"})
     end
     interaction.region({key=key, shape={type="roundedRect", x=x-half, y=y-half,
         width=diameter,height=diameter,radius=half}, cursor="hand", focusable=true,
-        tooltip=model.canShowTooltip and label or nil,
-        events={click={id=action,value=value},pointerEnter={id="group.hover"}},
+        events={click={id=action,value=value},pointerEnter={id="group.hover"},pointerLeave={id="group.leave"}},
         accessibility={role="button",label=label}})
+    return hot and {x=x,y=y,label=label} or nil
 end
 
-local function drawGroupSwitch(model, w, h, diameter, accent)
+local function drawGroupSwitch(model, w, h, diameter, handleReserve, theme)
     local margin = math.max(3, diameter*0.18)
-    local step = diameter*1.24
-    local x, y = w-margin-diameter/2, h-margin-diameter/2
+    local step = diameter*1.18
+    local capacity = math.min(5, math.floor((h-handleReserve-2*margin-diameter)/step))
+    local switchRow = math.floor((capacity+1)/2)
+    local x = w-margin-diameter/2
+    local firstY = (h-handleReserve-capacity*step)/2
+    local function position(row)
+        local distance = (row-switchRow)/math.max(switchRow,capacity-switchRow)
+        return x-diameter*0.45*distance*distance, firstY+row*step
+    end
+    local accent = theme.accentColor or 0x5099DB
     local switchLabel = l10n.tr("lua_widget.icon_sphere.switch_group")
     local activeIndex = 1
     for i, source in ipairs(model.groups) do
         if source.active then activeIndex = i break end
     end
     local title = model.groups[activeIndex].title
-    groupButton(model, "group.toggle", x, y, diameter, title ~= "" and title or switchLabel,
-        0xF5FD, accent, model.groupOpen, "group.toggle")
-    if not model.groupOpen then return end
+    local switchX, switchY = position(switchRow)
+    local hint = groupButton("group.toggle", switchX, switchY, diameter, title ~= "" and title or switchLabel,
+        model.groupOpen and 0xF00D or 0xF141, accent, theme, false, "group.toggle")
 
-    local capacity = math.min(5, math.floor((y-margin-diameter/2)/step))
-    local paged = #model.groups > capacity
-    local pageSize = paged and capacity-1 or capacity
-    local pageCount = math.ceil(#model.groups/pageSize)
-    local page = (model.groupPage or math.floor((activeIndex-1)/pageSize)) % pageCount
-    local first = page*pageSize+1
-    for i = first, math.min(first+pageSize-1, #model.groups) do
-        local source = model.groups[i]
-        local row = i-first+1
-        local arc = math.sin(row/(capacity+1)*math.pi)*diameter*0.32
-        local symbol = source.title:sub(1, (utf8.offset(source.title, 2) or #source.title+1)-1)
-        groupButton(model, "group.source." .. source.reference, x-arc, y-row*step, diameter,
-            source.title ~= "" and source.title or switchLabel, symbol ~= "" and symbol or 0xF07B,
-            accent, source.active, "group.choose", source.reference)
+    if model.groupOpen then
+        local paged = #model.groups > capacity
+        local pageSize = paged and capacity-1 or capacity
+        local pageCount = math.ceil(#model.groups/pageSize)
+        local page = (model.groupPage or math.floor((activeIndex-1)/pageSize)) % pageCount
+        local first = page*pageSize+1
+        for i = first, math.min(first+pageSize-1, #model.groups) do
+            local source = model.groups[i]
+            local row = i-first
+            local memberX, memberY = position(row < switchRow and row or row+1)
+            local symbol = source.title:sub(1, (utf8.offset(source.title, 2) or #source.title+1)-1)
+            hint = groupButton("group.source." .. source.reference, memberX, memberY, diameter,
+                source.title ~= "" and source.title or switchLabel, symbol ~= "" and symbol or 0xF07B,
+                accent, theme, source.active, "group.choose", source.reference) or hint
+        end
+        if paged then
+            local nextX, nextY = position(capacity)
+            hint = groupButton("group.next", nextX, nextY, diameter,
+                l10n.tr("lua_widget.icon_sphere.more_groups"), 0xF141, accent, theme, false, "group.next", page+1) or hint
+        end
     end
-    if paged then
-        local row = capacity
-        groupButton(model, "group.next", x-diameter*0.16, y-row*step, diameter,
-            l10n.tr("lua_widget.icon_sphere.more_groups"), 0xF141, accent, false, "group.next", page+1)
+    if hint then
+        local unit = math.max(17, diameter*0.86)
+        local width = math.min(w*0.54, hint.x-diameter-6)
+        local xEnd = x-diameter*1.02
+        local light = theme.contentTheme == 1
+        draw.rect(xEnd-width, hint.y-unit/2, width, unit, light and 0xF7FAFF or 0x172436, unit*0.25, 0.94)
+        draw.text(xEnd-width/2, hint.y, hint.label, unit*0.62, light and 0x20364C or 0xF5FAFF,
+            width-8, true, false, unit, 1, nil, {x="center", y="center"})
     end
 end
 
@@ -340,11 +370,10 @@ local function render(context, model)
     if model.canSwitchGroup and (changed or not model.groups) then
         model.groups = widget.collectionSources() or {}
     end
-    if context.selected == false then
-        model.selectedRef, model.clickedRef, model.groupOpen = nil, nil, false
-    end
+    if context.selected == false then model.selectedRef, model.clickedRef = nil, nil end
     local w, h = layout.width(), layout.height()
-    local diameter = math.min(30, math.max(17, math.min(w,h)*0.115))
+    local handleReserve = math.min(30, math.max(14, h*0.18))
+    local diameter = math.min(30, math.max(16, math.min(w,h)*0.115), (h-handleReserve-6)/3.44)
     local hasGroups = model.groups and #model.groups > 1 and math.min(w,h) >= 68
     local sphereWidth = hasGroups and w-diameter*1.65 or w
     local short = math.min(sphereWidth, h)
@@ -402,7 +431,7 @@ local function render(context, model)
             contextMenu={id="globe.menu", scope="component"}},
         accessibility = {role="button", label=l10n.tr("lua_widget.icon_sphere.open")},
     })
-    if hasGroups then drawGroupSwitch(model, w, h, diameter, theme.accentColor or 0x5099DB) end
+    if hasGroups then drawGroupSwitch(model, w, h, diameter, handleReserve, theme) end
 end
 
 local function stop(model)
@@ -414,13 +443,9 @@ end
 local function event(_, model, e)
     if e.kind == "settings.changed" then
         refreshIconSize(model)
-        local appearance = iconAppearanceOptions(model)
-        if model.iconAppearance ~= appearance then
-            model.iconAppearance = appearance
-            widget.invalidate()
-        end
-    elseif e.kind == "selection" and e.selected == false and (model.selectedRef or model.groupOpen) then
-        model.selectedRef, model.clickedRef, model.groupOpen = nil, nil, false
+        refreshIconAppearance(model)
+    elseif e.kind == "selection" and e.selected == false and model.selectedRef then
+        model.selectedRef, model.clickedRef = nil, nil
         widget.invalidate()
     elseif e.kind == "frame" and e.id == FRAME and not model.drag then
         local dt = math.min(50, e.deltaMs or 0)
@@ -441,6 +466,11 @@ local function event(_, model, e)
         widget.invalidate()
     elseif e.kind == "action" then
         if e.source == "contextMenu" then
+            if e.id == "appearance.toggle" and model.canBeautify then
+                storage.set("nativeIconAppearance", iconAppearanceOptions(model) and "0" or "1")
+                refreshIconAppearance(model)
+                return
+            end
             for _, percent in ipairs(sizePresets) do
                 if e.id == "size." .. percent then
                     storage.set("iconSizePercent", percent)
@@ -461,26 +491,15 @@ local function event(_, model, e)
             if widget.selectCollectionSource(e.value) then
                 for _, source in ipairs(model.groups) do source.active = source.reference == e.value end
                 model.selectedRef, model.clickedRef = nil, nil
-                model.groupOpen = false
                 widget.invalidate()
             end
         elseif e.id == "group.hover" then
             if not model.groupOpen then
-                local sources = widget.collectionSources() or {}
-                for i, source in ipairs(sources) do
-                    local previous = model.groups[i]
-                    if not previous or previous.reference ~= source.reference or previous.title ~= source.title or
-                        previous.active ~= source.active then
-                        model.groups = sources
-                        widget.invalidate()
-                        return
-                    end
-                end
-                if #sources ~= #model.groups then
-                    model.groups = sources
-                    widget.invalidate()
-                end
+                model.groups = widget.collectionSources() or {}
             end
+            widget.invalidate()
+        elseif e.id == "group.leave" then
+            widget.invalidate()
         elseif e.id == "down" then
             stop(model)
             if not model.radius then return end
@@ -519,11 +538,6 @@ local function event(_, model, e)
             if sphereMoving(model) then hideTooltip(model) end
         elseif e.id == "select" or e.id == "activate" then
             if model.moved and e.source ~= "keyboard" then return end
-            if model.groupOpen then
-                model.groupOpen = false
-                widget.invalidate()
-                return
-            end
             local hit = e.source ~= "keyboard" and iconAt(model, e.x, e.y)
             local item = hit and hit.point.item
             if e.id == "select" then
@@ -564,8 +578,13 @@ local function menu(_, model, request)
         choices[#choices+1] = {id="size." .. percent, label=percent .. "%",
             checked=model.iconSizePercent == percent, keepOpen=keepOpen}
     end
-    return ui.menu({{label=l10n.tr("lua_widget.icon_sphere.icon_size") .. "\t" .. model.iconSizePercent .. "%",
-        icon=utf8.char(0xF065), children=choices}})
+    local entries = {{label=l10n.tr("lua_widget.icon_sphere.icon_size") .. "\t" .. model.iconSizePercent .. "%",
+        icon=utf8.char(0xF065), children=choices}}
+    if model.canBeautify then
+        entries[#entries+1] = {id="appearance.toggle", label=l10n.tr("lua_widget.icon_sphere.native_icon_appearance"),
+            icon=utf8.char(0xF0D0), checked=iconAppearanceOptions(model) ~= nil, keepOpen=keepOpen}
+    end
+    return ui.menu(entries)
 end
 
 return widget.define({
@@ -579,7 +598,7 @@ return widget.define({
     }, {
         key = "nativeIconAppearance", type = "bool", label = l10n.tr("lua_widget.icon_sphere.native_icon_appearance"),
         default = true,
-        agentDescription = "When enabled, icons on this sphere follow the host's Icon Beautification settings, including glass where the selected icon style supports it. The host's Icon Beautification module must also be enabled. Turn this off to use plain icon rendering on the sphere. This setting applies to this sphere's desktop surface.",
+        agentDescription = "When enabled, icons on this sphere follow the host's Icon Beautification settings, including glass where the selected icon style supports it. The host's Icon Beautification module must also be enabled. Turn this off to use plain icon rendering on this sphere's desktop surface. The component's context menu changes the same setting.",
     }}, presets = {{
         id = "transparent", label = l10n.tr("lua_widget.icon_sphere.transparent"), default = true,
         values = {followPersonalization=false, bg=0, border=0, alpha=0, borderAlpha=0,
