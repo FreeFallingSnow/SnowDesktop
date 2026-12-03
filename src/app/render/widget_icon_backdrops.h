@@ -30,9 +30,10 @@ public:
     void BeginDraw(const RECT& bounds = {}) { candidateBounds_ = bounds; DiscardDraw(); }
     void Collect(Request request) { candidate_.push_back(std::move(request)); }
     void CollectShared(PanelBackdropIcon icon) { sharedCandidate_.push_back(std::move(icon)); }
-    void CollectRearIcon(ID2D1Bitmap* bitmap, const RECT& bounds, float opacity);
+    void CollectRearIcon(ID2D1Bitmap* bitmap, const RECT& bounds, float opacity, bool depthSorted = false);
     void DrawRearIconSample(ID2D1DeviceContext* context, ID2D1DeviceContext* recorder,
-        const RECT& bounds, const RECT& clip, IconBeautifyShape shape, float blurRadius, float opacity);
+        const RECT& bounds, const RECT& clip, IconBeautifyShape shape, float blurRadius, float opacity,
+        bool depthSorted = false);
     void DiscardDraw() { candidate_.clear(); sharedCandidate_.clear(); ClearRearScene(); }
 
     template<class Compositor>

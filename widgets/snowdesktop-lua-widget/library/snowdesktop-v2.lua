@@ -2882,7 +2882,7 @@ function draw.glyph(glyph, centerX, centerY, size, color, iconFont, alpha) end
 ---@param y number
 ---@param size? number
 ---@param alpha? number
----@param options? { desktopAppearance?: boolean, backdropPass?: 'rear'|'sample' } The optional scene pass requires `draw.icon.sceneBackdrop`.
+---@param options? { desktopAppearance?: boolean, backdropPass?: 'rear'|'sample'|'depth' } Use `draw.icon.sceneBackdrop` for rear/sample and `draw.icon.depthBackdrop` for depth.
 function draw.icon(reference, x, y, size, alpha, options) end
 
 ---@class snow.interaction

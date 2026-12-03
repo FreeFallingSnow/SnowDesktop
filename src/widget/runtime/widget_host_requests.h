@@ -44,7 +44,7 @@ struct LuaCollectionIconSource
     std::size_t folderIndex = 0;
 };
 
-enum class LuaCollectionIconPass { Paint, Rear, Sample };
+enum class LuaCollectionIconPass { Paint, Rear, Sample, Depth };
 
 /**
  * @struct LuaInlineTextEditRequest

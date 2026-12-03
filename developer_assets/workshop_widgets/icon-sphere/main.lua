@@ -12,6 +12,7 @@ local sizePresets = {50, 75, 100, 125, 150, 200}
 local desktopAppearance = {desktopAppearance = true}
 local rearAppearance = {desktopAppearance = true, backdropPass = "rear"}
 local sampleAppearance = {desktopAppearance = true, backdropPass = "sample"}
+local depthAppearance = {desktopAppearance = true, backdropPass = "depth"}
 
 local function iconSizePercent()
     local saved = tonumber(storage.get("iconSizePercent")) or 100
@@ -88,7 +89,8 @@ local function setup(context)
         canAnchorTooltip = widget.hasFeature("interaction.tooltip.anchor"),
         canSwitchGroup = not context.preview and widget.hasFeature("collection.renderer.groupSources"),
         canBeautify = not context.preview and widget.hasFeature("draw.icon.desktopAppearance"),
-        canSampleRear = not context.preview and widget.hasFeature("draw.icon.sceneBackdrop") }
+        canSampleRear = not context.preview and widget.hasFeature("draw.icon.sceneBackdrop"),
+        canSampleDepth = not context.preview and widget.hasFeature("draw.icon.depthBackdrop") }
     model.iconAppearance = iconAppearanceOptions(model)
     return model
 end
@@ -156,7 +158,7 @@ local function hideTooltip(model)
 end
 
 local function hoveredItem(model)
-    if model.groupOpen or not model.canShowTooltip or not model.hoverX or sphereMoving(model) or
+    if not model.canShowTooltip or not model.hoverX or sphereMoving(model) or
         not interaction.isHovered("globe") then return end
     local hit = iconAt(model, model.hoverX, model.hoverY)
     local item = hit and hit.point.item
@@ -467,7 +469,10 @@ local function render(context, model)
     end
     local accent = theme.accentColor or 0x5099DB
     local front = 1
-    if model.iconAppearance and model.canSampleRear then
+    local appearance = model.iconAppearance
+    if appearance and model.canSampleDepth then
+        appearance = depthAppearance
+    elseif appearance and model.canSampleRear then
         for i, p in ipairs(model.projected) do
             if p.depth >= 0 then break end
             drawSpherePoint(p, rearAppearance, model.selectedRef, short, accent, opacity)
@@ -485,7 +490,7 @@ local function render(context, model)
         end
     end
     for i = front, #model.projected do
-        drawSpherePoint(model.projected[i], model.iconAppearance, model.selectedRef, short, accent, opacity)
+        drawSpherePoint(model.projected[i], appearance, model.selectedRef, short, accent, opacity)
     end
     local hovered = hoveredItem(model)
     model.tooltip = hovered
@@ -589,6 +594,7 @@ local function event(_, model, e)
                 widget.invalidate()
             end
         elseif e.id == "group.hover" then
+            model.hoverX, model.hoverY, model.tooltip = nil, nil, nil
             if not model.groupOpen then
                 model.groups = widget.collectionSources() or {}
             end

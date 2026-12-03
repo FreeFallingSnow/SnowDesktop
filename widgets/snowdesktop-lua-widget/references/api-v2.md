@@ -3199,6 +3199,7 @@ HTTPS URL；`http:`、`file:`、自定义 scheme、localhost、局域网和 IP �
   `app.search`、`desktop.search`、`everything.search` 或 `widget.collectionItems()` 返回且仍有效的不透明引用。
   声明并探测 `draw.icon.desktopAppearance` 后，设置 `options.desktopAppearance=true`，可在已绑定收纳组件的桌面渲染中使用宿主图标美化。宿主模块开启且原生图标可用时应用相应样式。毛玻璃使用组件共享的背景采样，按图标形状和 `alpha` 合成。其他情形回退普通图标绘制。
   已声明并探测可选特性 `draw.icon.sceneBackdrop` 时，先用 `backdropPass="rear"` 绘制要参与取样的后层图标，再用 `backdropPass="sample"` 提交前层玻璃区域，最后以普通 `desktopAppearance=true` 绘制前层图标。`sample` 仅模糊同一次渲染中已提交的后层图标，由前层图标的玻璃形状及透明度限定，玻璃关闭时不出图。缺少特性时用原有单次绘制。
+  声明并探测可选特性 `draw.icon.depthBackdrop` 后，在透明区域按从远到近的顺序对每个原生图标调用 `draw.icon(..., {desktopAppearance=true, backdropPass="depth"})`。每次调用先按图标的玻璃形状局部取样已绘制且相互重叠的图标，再把当前图标绘制并纳入后续取样。需要避开取样的装饰应在图标之后绘制。旧版本可继续用 `rear` 和 `sample` 组合。
 
 颜色是 `0xRRGGBB`，透明度单独传入。`draw.image` 在 v2 中接受当前实例的
 图片句柄。字体句柄可传给 `draw.text` 和 `draw.measureText`。

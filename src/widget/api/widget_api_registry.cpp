@@ -106,6 +106,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "draw.gradientRect.stops",
     "draw.icon.desktopAppearance",
     "draw.icon.sceneBackdrop",
+    "draw.icon.depthBackdrop",
     "widget.appearance.lock",
     "draw.immediate",
     "draw.clip.edgeFade",

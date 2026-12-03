@@ -363,8 +363,14 @@ bool WidgetEngine::DrawNativeCollectionIcon(const std::wstring& id, std::uint64_
     const auto index = FindWidget(id);
     if (index < 0 || widgets_[index].runtimeToken != token || widgets_[index].preview) return false;
     const auto& widget = widgets_[index];
-    if (pass != LuaCollectionIconPass::Paint && !WidgetDeclaresFeature(widget, "draw.icon.sceneBackdrop"))
+    if (pass == LuaCollectionIconPass::Depth)
+    {
+        if (!WidgetDeclaresFeature(widget, "draw.icon.depthBackdrop")) return false;
+    }
+    else if (pass != LuaCollectionIconPass::Paint && !WidgetDeclaresFeature(widget, "draw.icon.sceneBackdrop"))
+    {
         return false;
+    }
     const auto& icons = widget.collectionIcons;
     const auto icon = icons.find(reference);
     return icon != icons.end() && collectionIconPaint_(context, icon->second, bounds, clip, opacity, pass, fallback);

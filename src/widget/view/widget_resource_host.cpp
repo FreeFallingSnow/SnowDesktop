@@ -379,6 +379,7 @@ int lua_DrawIcon(lua_State* L)
             const char* mode = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : nullptr;
             if (mode && std::string_view(mode) == "rear") pass = LuaCollectionIconPass::Rear;
             if (mode && std::string_view(mode) == "sample") pass = LuaCollectionIconPass::Sample;
+            if (mode && std::string_view(mode) == "depth") pass = LuaCollectionIconPass::Depth;
             lua_pop(L, 1);
         }
     }
@@ -407,7 +408,7 @@ int lua_DrawIcon(lua_State* L)
 
     auto* bitmap = LoadWidgetShellIcon(s, path);
     if (!bitmap) return 0;
-    if (native && pass == LuaCollectionIconPass::Rear)
+    if (native && (pass == LuaCollectionIconPass::Rear || pass == LuaCollectionIconPass::Depth))
         (void)s->engine->DrawNativeCollectionIcon(BoundWidgetId(L), BoundWidgetRuntimeToken(L), reference,
             s->ctx, bounds, clip, std::clamp(alpha, 0.0f, 1.0f), pass, bitmap);
     D2D1_RECT_F dst = D2D1::RectF(x + s->widgetRect.left, y + s->widgetRect.top,
