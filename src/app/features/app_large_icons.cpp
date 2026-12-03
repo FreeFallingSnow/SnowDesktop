@@ -146,6 +146,7 @@ void DesktopApp::ProcessLargeIconAssets()
     auto completed = largeIconAssets_->TakeCompleted();
     if (completed.empty()) return;
     bool persist = false;
+    bool desktopResults = false;
     bool desktopAssetsChanged = false;
     std::vector<RECT> dirtyFrames;
     for (auto& result : completed)
@@ -163,6 +164,7 @@ void DesktopApp::ProcessLargeIconAssets()
             }
             continue;
         }
+        desktopResults = true;
         const auto index = FindItemIndexByKey(result.request.itemKey);
         auto runtime = largeIconRuntime_.find(result.request.itemKey);
         if (index >= items_.size() || !items_[index].largeIcon || IsItemInAnyWidget(items_[index]) ||
@@ -230,6 +232,8 @@ void DesktopApp::ProcessLargeIconAssets()
             persist = true;
         }
     }
+    // Widget artwork delivery has no desktop icon ownership to reconcile.
+    if (!desktopResults) return;
     if (persist) SaveLayoutSlots();
     SynchronizeLargeIconAssets();
     // Chooser previews and status/error changes are consumed by the existing
