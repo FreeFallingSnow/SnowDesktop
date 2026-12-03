@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 2,
+  "id": "f095cb39-3e05-4ee8-8efc-ea57370a02e7",
+  "slug": "neon-rain-window",
+  "apiVersion": 2,
+  "dataVersion": 1,
+  "entry": "main.lua",
+  "minHostVersion": "1.0.19.0",
+  "author": "SnowDesktop Community",
+  "license": "GPL-3.0-only",
+  "name": "Neon Rain Window",
+  "nameKey": "lua_widget.neon_rain_window.name",
+  "version": "1.0.0",
+  "description": "Watch a neon city in the rain. Tap the glass to send out a ring of light.",
+  "descriptionKey": "lua_widget.neon_rain_window.description",
+  "locales": {
+    "de-DE": {
+      "lua_widget.neon_rain_window.name": "Neon-Regenfenster",
+      "lua_widget.neon_rain_window.description": "Eine Stadt im Neonregen. Tippe auf die Scheibe, um einen leuchtenden Wellenring auszulösen.",
+      "lua_widget.neon_rain_window.ripple": "Einen leuchtenden Wellenring auslösen"
+    },
+    "en-US": {
+      "lua_widget.neon_rain_window.name": "Neon Rain Window",
+      "lua_widget.neon_rain_window.description": "Watch a neon city in the rain. Tap the glass to send out a ring of light.",
+      "lua_widget.neon_rain_window.ripple": "Send out a ring of light"
+    },
+    "es-419": {
+      "lua_widget.neon_rain_window.name": "Ventana de neón bajo la lluvia",
+      "lua_widget.neon_rain_window.description": "Contempla una ciudad de neón bajo la lluvia. Toca el vidrio para crear una onda de luz.",
+      "lua_widget.neon_rain_window.ripple": "Crear una onda de luz"
+    },
+    "es-ES": {
+      "lua_widget.neon_rain_window.name": "Ventana de neón bajo la lluvia",
+      "lua_widget.neon_rain_window.description": "Contempla una ciudad de neón bajo la lluvia. Toca el cristal para crear una onda de luz.",
+      "lua_widget.neon_rain_window.ripple": "Crear una onda de luz"
+    },
+    "fr-FR": {
+      "lua_widget.neon_rain_window.name": "Fenêtre de néon sous la pluie",
+      "lua_widget.neon_rain_window.description": "Observez une ville de néon sous la pluie. Touchez la vitre pour créer une onde lumineuse.",
+      "lua_widget.neon_rain_window.ripple": "Créer une onde lumineuse"
+    },
+    "ja-JP": {
+      "lua_widget.neon_rain_window.name": "ネオンの雨窓",
+      "lua_widget.neon_rain_window.description": "雨に濡れるネオン街を眺めましょう。窓ガラスをタップすると光の波紋が広がります。",
+      "lua_widget.neon_rain_window.ripple": "光の波紋を広げる"
+    },
+    "ko-KR": {
+      "lua_widget.neon_rain_window.name": "네온 빗창",
+      "lua_widget.neon_rain_window.description": "빗속의 네온 도시를 감상하세요. 유리창을 누르면 빛의 물결이 퍼집니다.",
+      "lua_widget.neon_rain_window.ripple": "빛의 물결 만들기"
+    },
+    "pt-BR": {
+      "lua_widget.neon_rain_window.name": "Janela de neon na chuva",
+      "lua_widget.neon_rain_window.description": "Observe uma cidade de neon na chuva. Toque no vidro para criar uma onda de luz.",
+      "lua_widget.neon_rain_window.ripple": "Criar uma onda de luz"
+    },
+    "zh-CN": {
+      "lua_widget.neon_rain_window.name": "霓虹雨窗",
+      "lua_widget.neon_rain_window.description": "隔着玻璃看一场城市夜雨。轻点窗面，荡开一圈光波。",
+      "lua_widget.neon_rain_window.ripple": "在窗面激起一圈光波"
+    },
+    "zh-TW": {
+      "lua_widget.neon_rain_window.name": "霓虹雨窗",
+      "lua_widget.neon_rain_window.description": "隔著玻璃看一場城市夜雨。輕點窗面，蕩開一圈光波。",
+      "lua_widget.neon_rain_window.ripple": "在窗面激起一圈光波"
+    }
+  },
+  "defaultSize": {
+    "rows": 2,
+    "aspectRatio": 1.667
+  },
+  "requiredFeatures": [
+    "animation.frame",
+    "draw.advanced",
+    "draw.gradientRect.stops",
+    "draw.imageRegion",
+    "draw.immediate",
+    "interaction.keyboard",
+    "interaction.region",
+    "layout.relativeUnits",
+    "l10n.basic",
+    "lifecycle.event",
+    "lifecycle.model",
+    "resource.image.rgba",
+    "resource.package",
+    "schedule.basic",
+    "schedule.visibility",
+    "widget.size.aspectRatio"
+  ],
+  "permissions": [],
+  "resources": {
+    "scene": {
+      "type": "image",
+      "path": "assets/scene-atlas.png"
+    }
+  },
+  "preview": "workshop-preview.png"
+}
