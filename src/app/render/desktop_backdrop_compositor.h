@@ -32,6 +32,7 @@ struct PanelBackdropIcon
     IconBeautifyShape shape{};
     float blurRadius = 0;
     std::optional<IconBackdropClip> clip;
+    float opacity = 1.0f;
 
     void Offset(LONG x, LONG y)
     {

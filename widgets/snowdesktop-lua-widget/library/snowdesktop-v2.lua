@@ -2296,6 +2296,18 @@ function data.subscribe(topic, options) end
 ---@field payload? string JSON object encoded as UTF-8, at most 8192 bytes.
 ---@field timeoutMs? integer 1000-60000 startup/first-event timeout; later events or heartbeats must arrive within 30 seconds.
 
+---@class SnowGameArtworkArguments
+---@field provider 'steam'|'epic'
+---@field gameId string|integer A Steam App ID or an Epic namespace.catalogItemId / legacy AppName.
+---@field format? 'portrait'|'landscape' Defaults to portrait.
+---@field maxDimension? integer Longest decoded side, 64 to 1024 pixels. Defaults to 768.
+
+---@class SnowGameArtworkTaskValue
+---@field image SnowImageResource Temporary image scoped to this widget instance.
+---@field width integer
+---@field height integer
+---@field source 'cache'|'steam-local'|'steam-online'|'epic-local'|'epic-online'
+
 ---@class SnowNetworkRequestArguments
 ---@field retryDirect? boolean Opt in to one direct retry after transport failure or HTTP 4xx/5xx; bodyless GET/HEAD only. Requires task.network.retryDirect; defaults to false.
 ---@field url string HTTP/HTTPS URL including local services; optional widget.json networkDomains narrows it to exact declared hostnames. Requires task.network.standardHttp for HTTP/local targets and system proxy support.
@@ -2453,6 +2465,7 @@ task = {}
 ---@overload fun(name: 'native.request', arguments: SnowNativeRequestArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'native.watch', arguments: SnowNativeWatchArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'network.request', arguments: SnowNetworkRequestArguments): taskId: integer?, error: string?
+---@overload fun(name: 'game.artwork', arguments: SnowGameArtworkArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'shell.openUri', arguments: SnowShellOpenUriArguments): taskId: integer?, error: string?
 ---@param name 'audio.play'|'audio.pause'|'audio.resume'|'audio.stop'|'audio.seek'|'audio.setVolume'|'audio.setLoop'|'audio.setPlaybackRate'|'audio.setPlaybackMode'|'media.play'|'media.pause'|'media.toggle'|'media.stop'|'media.next'|'media.previous'|'media.seek'|'media.setRate'|'media.setShuffle'|'media.setRepeat'|'audio.output.setVolume'|'audio.output.setMute'|'audio.output.selectDevice'|'audio.input.selectDevice'|'audio.input.setVolume'|'audio.input.setMute'|'system.display.setBrightness'|'network.wifi.setRadio'|'network.wifi.scan'|'network.wifi.connect'|'network.wifi.disconnect'|'network.wifi.forget'|'bluetooth.setRadio'|'bluetooth.connect'|'bluetooth.disconnect'|'system.power.setPlan'|'system.power.setMode'|'system.power.lock'|'system.power.sleep'|'system.power.restart'|'system.power.shutdown'|'system.openSettings'|'clipboard.read'|'clipboard.write'|'clipboard.clear'|'filesystem.pickOpen'|'filesystem.pickSave'|'filesystem.pickFolder'|'filesystem.stat'|'filesystem.list'|'filesystem.image'|'filesystem.read'|'filesystem.write'|'filesystem.release'|'app.search'|'app.launch'|'desktop.search'|'everything.search'|'shell.openItem'|'shell.revealItem'|'desktop.refresh'|'notification.show'|'notification.update'|'notification.dismiss'|'notification.schedule'|'notification.cancel'|'calendar.create'|'calendar.update'|'calendar.remove'|'network.request'|'native.request'|'native.watch'|'shell.openUri'
 ---@param arguments? table Strict task-specific argument table.
@@ -2840,7 +2853,8 @@ function draw.glyph(glyph, centerX, centerY, size, color, iconFont, alpha) end
 ---@param y number
 ---@param size? number
 ---@param alpha? number
-function draw.icon(reference, x, y, size, alpha) end
+---@param options? { desktopAppearance?: boolean } Requires `draw.icon.desktopAppearance` for bound native collection items.
+function draw.icon(reference, x, y, size, alpha, options) end
 
 ---@class snow.interaction
 interaction = {}

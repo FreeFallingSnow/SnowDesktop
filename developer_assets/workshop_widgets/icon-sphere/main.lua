@@ -7,6 +7,7 @@ local colors = { 0x277CC1, 0xBB6953, 0x437E73, 0x7965A2, 0x437B9E, 0x986232 }
 local glyphs = { 0xF07B, 0xF15C, 0xF001, 0xF03E, 0xF0AC, 0xF073 }
 local MIN_ICON_SIZE, MAX_ICON_SIZE = 50, 200
 local sizePresets = {50, 75, 100, 125, 150, 200}
+local desktopAppearance = {desktopAppearance = true}
 
 local function iconSizePercent()
     local saved = tonumber(storage.get("iconSizePercent")) or 100
@@ -19,6 +20,10 @@ local function refreshIconSize(model)
     model.iconSizePercent = percent
     model.projectionDirty = true
     widget.invalidate()
+end
+
+local function iconAppearanceOptions(model)
+    return model.canBeautify and storage.get("nativeIconAppearance") ~= false and desktopAppearance or nil
 end
 
 local function orderedPosition(i, count, outward, twist)
@@ -64,11 +69,14 @@ local function readCollection(model, preview)
 end
 
 local function setup(context)
-    return { axes = {{x=1,y=0,z=0}, {x=0,y=1,z=0}, {x=0,y=0,z=1}},
+    local model = { axes = {{x=1,y=0,z=0}, {x=0,y=1,z=0}, {x=0,y=0,z=1}},
         points = {}, projected = {}, preview = context.preview, iconScale = 0, iconSizePercent = iconSizePercent(),
         canShowTooltip = not context.preview and widget.hasFeature("interaction.tooltip"),
         canAnchorTooltip = widget.hasFeature("interaction.tooltip.anchor"),
-        canSwitchGroup = not context.preview and widget.hasFeature("collection.renderer.groupSources") }
+        canSwitchGroup = not context.preview and widget.hasFeature("collection.renderer.groupSources"),
+        canBeautify = not context.preview and widget.hasFeature("draw.icon.desktopAppearance") }
+    model.iconAppearance = iconAppearanceOptions(model)
+    return model
 end
 
 local function rotate(model, axis, angle)
@@ -371,7 +379,7 @@ local function render(context, model)
                 draw.rect(left-pad, top-pad, side, side, accent, side*0.22, alpha*0.24)
                 draw.strokeRect(left-pad, top-pad, side, side, accent, side*0.22, math.min(1.5, short * 0.04), alpha*0.9)
             end
-            draw.icon(item.reference, left, top, size, alpha)
+            draw.icon(item.reference, left, top, size, alpha, model.iconAppearance)
         else
             local index = (p.point.index - 1) % #colors + 1
             draw.rect(left, top, size, size, colors[index], size * 0.23, alpha)
@@ -406,6 +414,11 @@ end
 local function event(_, model, e)
     if e.kind == "settings.changed" then
         refreshIconSize(model)
+        local appearance = iconAppearanceOptions(model)
+        if model.iconAppearance ~= appearance then
+            model.iconAppearance = appearance
+            widget.invalidate()
+        end
     elseif e.kind == "selection" and e.selected == false and (model.selectedRef or model.groupOpen) then
         model.selectedRef, model.clickedRef, model.groupOpen = nil, nil, false
         widget.invalidate()
@@ -563,6 +576,10 @@ return widget.define({
         key = "iconSizePercent", type = "range", label = l10n.tr("lua_widget.icon_sphere.icon_size") .. " (%)",
         min = MIN_ICON_SIZE, max = MAX_ICON_SIZE, step = 5, default = 100,
         agentDescription = "Sets the icon size for this sphere as a percentage of its automatic member size, from 50 to 200 in steps of 5. The default is 100. Drawing, selection highlights and pointer hit areas scale together. The Icon size menu changes the same setting.",
+    }, {
+        key = "nativeIconAppearance", type = "bool", label = l10n.tr("lua_widget.icon_sphere.native_icon_appearance"),
+        default = true,
+        agentDescription = "When enabled, icons on this sphere follow the host's Icon Beautification settings, including glass where the selected icon style supports it. The host's Icon Beautification module must also be enabled. Turn this off to use plain icon rendering on the sphere. This setting applies to this sphere's desktop surface.",
     }}, presets = {{
         id = "transparent", label = l10n.tr("lua_widget.icon_sphere.transparent"), default = true,
         values = {followPersonalization=false, bg=0, border=0, alpha=0, borderAlpha=0,

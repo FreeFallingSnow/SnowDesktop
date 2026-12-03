@@ -618,7 +618,7 @@ ID2D1Bitmap* DesktopApp::GetOrCreateManagedD2DBitmap(ID2D1RenderTarget* target, 
 
 void DesktopApp::DrawIconBitmap(ID2D1RenderTarget* target,
     ID2D1Bitmap* bitmap, RECT destination, float opacity,
-    std::uintptr_t ownerKey, bool preserveAspectRatio)
+    std::uintptr_t ownerKey, bool preserveAspectRatio, bool shareWidgetBackdrop)
 {
     if (!target || !bitmap || IsRectEmptyRect(destination))
         return;
@@ -635,13 +635,13 @@ void DesktopApp::DrawIconBitmap(ID2D1RenderTarget* target,
     const auto& style = styled == iconBitmapStyles_.end() ? iconBeautifySettings_ : styled->second;
     const bool translucentMaterial = glass != iconGlassBackdrop_.end() && glass->second &&
         style.enabled && style.glassEnabled;
-    if (translucentMaterial) RegisterIconBackdrop(target, plan.bounds, opacity, ownerKey, &style);
+    if (translucentMaterial) RegisterIconBackdrop(target, plan.bounds, opacity, ownerKey, &style, shareWidgetBackdrop);
     snowdesktop::icon_bitmap_renderer::Draw(target, bitmap, plan, opacity, translucentMaterial);
     (void)snowdesktop::icon_shadow::SubjectScope::Draw(target, bitmap, ToD2DRect(plan.bounds), opacity);
 }
 
 void DesktopApp::RegisterIconBackdrop(ID2D1RenderTarget* target, RECT frame,
-    float opacity, std::uintptr_t ownerKey, const snowdesktop::IconBeautifySettings* style)
+    float opacity, std::uintptr_t ownerKey, const snowdesktop::IconBeautifySettings* style, bool shareWidgetBackdrop)
 {
     if (drawingIconAppearanceSource_ || dragPreviewCompositionPaintInProgress_ ||
         target == iconShadowRecorder_.Get()) return;
@@ -656,6 +656,13 @@ void DesktopApp::RegisterIconBackdrop(ID2D1RenderTarget* target, RECT frame,
     const bool parentSuppliesGlass = desktopWidgetCompositionDrawInProgress_ &&
         desktopWidgetBackdropRequestedDuringDraw_;
     auto contentClip = snowdesktop::ScopedIconBackdropClip::Current(target);
+    if (shareWidgetBackdrop && !parentSuppliesGlass)
+    {
+        if (desktopWidgetIconBackdropsDrawing_ && opacity > 0.f)
+            desktopWidgetIconBackdropsDrawing_->CollectShared({frame, appearance.shape,
+                appearance.glassBlurRadius, std::move(contentClip), opacity});
+        return;
+    }
     if (desktopWidgetIconBackdropsDrawing_)
     {
         if (opacity > 0.0f)
@@ -725,6 +732,34 @@ ID2D1Bitmap* DesktopApp::GetTargetIconBitmap(ID2D1RenderTarget* context, HBITMAP
     std::wstring_view identity, bool media)
 {
     return GetStyledD2DBitmap(context, bitmap, ResolveIconAppearance(identity, media));
+}
+
+bool DesktopApp::DrawLuaCollectionIcon(ID2D1DeviceContext* context, const LuaCollectionIconSource& source,
+    RECT bounds, RECT clip, float opacity)
+{
+    if (!iconBeautifySettings_.enabled || IsRectEmpty(&bounds)) return false;
+    HBITMAP sourceBitmap = nullptr;
+    bool media = false;
+    if (!source.folderWidgetId.empty())
+    {
+        const auto index = FindWidgetIndexById(source.folderWidgetId);
+        if (index >= widgets_.size() || source.folderIndex >= widgets_[index].folderEntries.size()) return false;
+        const auto& entry = widgets_[index].folderEntries[source.folderIndex];
+        if (entry.fullPath != source.key) return false;
+        sourceBitmap = entry.iconBitmap;
+        media = entry.iconIsMediaThumbnail;
+    }
+    else if (const auto index = FindItemIndexByKey(source.key); index < items_.size())
+    {
+        sourceBitmap = items_[index].iconBitmap;
+        media = items_[index].iconIsMediaThumbnail;
+    }
+    auto* bitmap = GetSmallCustomIcon(context, source.key, bounds.right - bounds.left);
+    if (!bitmap && sourceBitmap) bitmap = GetTargetIconBitmap(context, sourceBitmap, source.key, media);
+    if (!bitmap) return false;
+    const snowdesktop::ScopedIconBackdropClip materialClip(context, clip);
+    DrawIconBitmap(context, bitmap, bounds, opacity, 0, true, true);
+    return true;
 }
 
 namespace

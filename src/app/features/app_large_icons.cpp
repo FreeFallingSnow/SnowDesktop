@@ -19,6 +19,7 @@
 #include "icons/large_icon_visibility_rules.h"
 #include "icons/large_icon_shape_geometry.h"
 #include "layout/grid_occupancy.h"
+#include "widget/runtime/widget_engine.h"
 
 namespace
 {
@@ -28,6 +29,42 @@ int GameCoverContent(std::wstring_view url)
     if (!snowdesktop::shortcut_application_rules::EpicGameKey(url).empty()) return snowdesktop::kLargeIconEpicCover;
     return 0;
 }
+}
+
+snowdesktop::LargeIconAssets& DesktopApp::LargeIconAssetService()
+{
+    if (!largeIconAssets_)
+        largeIconAssets_ = std::make_unique<snowdesktop::LargeIconAssets>(GetDataSubdirectoryPath(L"large-icons"),
+            [window = controlHwnd_] { PostMessageW(window, kLargeIconAssetsReadyMessage, 0, 0); });
+    return *largeIconAssets_;
+}
+
+bool DesktopApp::RequestLuaGameArtwork(std::uint64_t task, const LuaGameArtworkRequest& artwork)
+{
+    if (exitRequested_) return false;
+    snowdesktop::LargeIconAssetRequest request;
+    request.widgetArtworkTask = task;
+    request.itemKey = L"@lua-game-artwork:" + std::to_wstring(task);
+    request.generation = ++largeIconAssetSerial_;
+    request.content = artwork.steamAppId ? snowdesktop::kLargeIconSteamCover : snowdesktop::kLargeIconEpicCover;
+    request.appId = artwork.steamAppId;
+    request.epicGameKey = artwork.epicGameId;
+    request.portrait = artwork.portrait;
+    request.pixels = artwork.maxDimension;
+    // Variant requests return artwork only. Desktop icons have a separate
+    // fallback to the original executable icon.
+    request.variant = artwork.portrait ? 2 : 1;
+    request.language = snowdesktop::large_icon_steam::Language(Locale::Instance().GetEffectiveLanguage());
+    luaGameArtworkRequests_.insert_or_assign(task, request.generation);
+    LargeIconAssetService().Request(std::move(request));
+    return true;
+}
+
+bool DesktopApp::CancelLuaGameArtwork(std::uint64_t task)
+{
+    if (luaGameArtworkRequests_.erase(task) == 0) return false;
+    if (largeIconAssets_) largeIconAssets_->Cancel(L"@lua-game-artwork:" + std::to_wstring(task));
+    return true;
 }
 
 void DesktopApp::RequestLargeIconAsset(size_t index, bool refresh, std::filesystem::path importPath, int variant,
@@ -94,16 +131,12 @@ void DesktopApp::RequestLargeIconAsset(size_t index, bool refresh, std::filesyst
     }
     request.generation = ++largeIconAssetSerial_;
     (variant ? runtime.previewGenerations[variant - 1] : runtime.generation) = request.generation;
-    if (!largeIconAssets_)
-        largeIconAssets_ = std::make_unique<snowdesktop::LargeIconAssets>(GetDataSubdirectoryPath(L"large-icons"),
-            // The service outlives desktop-overlay recreation. Completion must
-            // reach the stable control window even after Explorer restarts.
-            [window = controlHwnd_] { PostMessageW(window, kLargeIconAssetsReadyMessage, 0, 0); });
+    auto& assets = LargeIconAssetService();
     std::vector<std::string> retained;
     for (const auto& current : items_) if (current.largeIcon)
     { retained.push_back(current.largeIcon->image); retained.push_back(current.largeIcon->foregroundImage); retained.push_back(current.largeIcon->cachedCover); }
-    largeIconAssets_->RetainReferences(std::move(retained));
-    largeIconAssets_->Request(std::move(request));
+    assets.RetainReferences(std::move(retained));
+    assets.Request(std::move(request));
 }
 
 void DesktopApp::ProcessLargeIconAssets()
@@ -117,6 +150,19 @@ void DesktopApp::ProcessLargeIconAssets()
     std::vector<RECT> dirtyFrames;
     for (auto& result : completed)
     {
+        if (const auto task = result.request.widgetArtworkTask; task != 0)
+        {
+            const auto pending = luaGameArtworkRequests_.find(task);
+            if (pending != luaGameArtworkRequests_.end() && pending->second == result.request.generation)
+            {
+                luaGameArtworkRequests_.erase(pending);
+                largeIconAssets_->Cancel(result.request.itemKey);
+                if (widgetEngine_)
+                    widgetEngine_->CompleteGameArtworkTask(task, result.asset ? result.asset->bitmap : nullptr,
+                        result.asset ? result.asset->source : std::string{});
+            }
+            continue;
+        }
         const auto index = FindItemIndexByKey(result.request.itemKey);
         auto runtime = largeIconRuntime_.find(result.request.itemKey);
         if (index >= items_.size() || !items_[index].largeIcon || IsItemInAnyWidget(items_[index]) ||

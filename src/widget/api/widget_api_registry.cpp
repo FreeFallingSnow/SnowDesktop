@@ -102,6 +102,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "data.system.storage.io.disks",
     "draw.advanced",
     "draw.imageFit.roundedClip",
+    "draw.icon.desktopAppearance",
     "draw.immediate",
     "draw.clip.edgeFade",
     "draw.marqueeText",
@@ -197,6 +198,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "task.desktop.refresh",
     "task.desktop.search",
     "task.everything.search",
+    "task.game.artwork",
     "task.location.current",
     "task.network.request",
     "task.network.largeResponse",
@@ -519,7 +521,7 @@ kSystemDataTopicContracts = {{
         "SnowFilesystemWatchSubscribeOptions",
         "SnowFilesystemWatchDataValue" },
 }};
-constexpr std::array<SystemTaskContract, 85> kSystemTaskContracts = {{
+constexpr auto kSystemTaskContracts = std::to_array<SystemTaskContract>({
     { "audio.play", "task.audio.playback", "audio.playback", false, 8, "SnowAudioPlayArguments", "SnowAudioPlayValue" },
     { "audio.pause", "task.audio.playback", "audio.playback", false, 8, "SnowAudioPlaybackArguments", "SnowAcceptedTaskValue" },
     { "audio.resume", "task.audio.playback", "audio.playback", false, 8, "SnowAudioPlaybackArguments", "SnowAcceptedTaskValue" },
@@ -555,6 +557,8 @@ constexpr std::array<SystemTaskContract, 85> kSystemTaskContracts = {{
         true, 1, "SnowLocationArguments", "SnowLocationTaskValue" },
     { "network.request", "task.network.request", "network.internet",
         false, 2, "SnowNetworkRequestArguments", "SnowNetworkTaskValue" },
+    { "game.artwork", "task.game.artwork", "network.internet",
+        false, 4, "SnowGameArtworkArguments", "SnowGameArtworkTaskValue" },
     { "notification.show", "task.notification.show", "notification.post",
         false, 2, "SnowNotificationShowArguments",
         "SnowNotificationTaskValue" },
@@ -696,7 +700,7 @@ constexpr std::array<SystemTaskContract, 85> kSystemTaskContracts = {{
     { "system.openSettings", "task.system.openSettings", "shell.launch",
         true, 1, "SnowSystemSettingsArguments",
         "SnowSystemSettingsTaskValue" },
-}};
+});
 constexpr std::array<std::string_view, 25> kV2SandboxLibraries = {
     "string", "table", "math", "utf8", "draw", "layout", "storage", "shared",
     "state", "schedule", "animation", "widget", "system", "time", "module",

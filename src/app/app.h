@@ -3038,7 +3038,8 @@ private:
     void OnDockFolderIconLoaded(const std::wstring& iconCacheKey,
         std::uint64_t ticket, HBITMAP source, bool refined);
     void RegisterIconBackdrop(ID2D1RenderTarget* target, RECT frame,
-        float opacity, std::uintptr_t ownerKey, const snowdesktop::IconBeautifySettings* style = nullptr);
+        float opacity, std::uintptr_t ownerKey, const snowdesktop::IconBeautifySettings* style = nullptr,
+        bool shareWidgetBackdrop = false);
     void DrawBeautifiedIconPlate(ID2D1RenderTarget* ctx, RECT rect,
         D2D1_COLOR_F fill, D2D1_COLOR_F border, float strokeWidth, std::uintptr_t ownerKey = 0,
         bool roundedRectangle = false, float opacity = 1.0f);
@@ -3151,7 +3152,9 @@ private:
     }
     void DrawIconBitmap(ID2D1RenderTarget* target, ID2D1Bitmap* bitmap,
         RECT destination, float opacity = 1.0f,
-        std::uintptr_t ownerKey = 0, bool preserveAspectRatio = true);
+        std::uintptr_t ownerKey = 0, bool preserveAspectRatio = true, bool shareWidgetBackdrop = false);
+    bool DrawLuaCollectionIcon(ID2D1DeviceContext* context, const LuaCollectionIconSource& source,
+        RECT bounds, RECT clip, float opacity);
     std::uintptr_t GetD2DIconCacheKey(HBITMAP hbm, bool beautified) const;
     void EraseD2DIconCacheForBitmap(HBITMAP hbm);
     bool ShouldBeautifyIconBitmap(bool iconIsMediaThumbnail) const;
@@ -3955,6 +3958,10 @@ private:
     std::vector<std::wstring> largeIconSettingsKeys_;
     std::uint64_t largeIconSessionSerial_ = 0;
     std::unique_ptr<snowdesktop::LargeIconAssets> largeIconAssets_;
+    std::unordered_map<std::uint64_t, std::uint64_t> luaGameArtworkRequests_;
+    snowdesktop::LargeIconAssets& LargeIconAssetService();
+    bool RequestLuaGameArtwork(std::uint64_t task, const LuaGameArtworkRequest& artwork);
+    bool CancelLuaGameArtwork(std::uint64_t task);
     std::shared_ptr<IconLibraryHostState> iconLibraryState_;
     struct LargeIconRuntime
     {

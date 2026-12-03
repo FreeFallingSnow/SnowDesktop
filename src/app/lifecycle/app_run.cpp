@@ -1759,6 +1759,13 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
             [this](const std::wstring& id, std::uint64_t token, std::string_view reference) {
                 return SelectLuaCollectionSource(id, token, reference);
             });
+        widgetEngine_->SetCollectionIconPaint([this](ID2D1DeviceContext* context,
+            const LuaCollectionIconSource& source, RECT bounds, RECT clip, float opacity) {
+            return DrawLuaCollectionIcon(context, source, bounds, clip, opacity);
+        });
+        widgetEngine_->SetGameArtworkCallbacks(
+            [this](std::uint64_t id, const LuaGameArtworkRequest& request) { return RequestLuaGameArtwork(id, request); },
+            [this](std::uint64_t id) { return CancelLuaGameArtwork(id); });
         const HWND widgetAudioWakeWindow =
             controlHwnd_ ? controlHwnd_ : hwnd_;
         widgetEngine_->SetTaskWakeCallback(

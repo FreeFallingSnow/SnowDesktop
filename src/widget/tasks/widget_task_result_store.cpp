@@ -40,6 +40,11 @@ void WidgetTaskResultStore::StoreLocation(std::uint64_t id, LocationResult value
     location_.insert_or_assign(id, std::move(value));
 }
 
+void WidgetTaskResultStore::StoreGameArtwork(std::uint64_t id, WidgetGameArtwork value)
+{
+    gameArtwork_.insert_or_assign(id, std::move(value));
+}
+
 WidgetTaskResults WidgetTaskResultStore::Take(std::uint64_t id)
 {
     return {
@@ -48,6 +53,7 @@ WidgetTaskResults WidgetTaskResultStore::Take(std::uint64_t id)
         TakeResult(calendar_, id),
         TakeResult(notification_, id),
         TakeResult(location_, id),
+        TakeResult(gameArtwork_, id),
     };
 }
 
@@ -58,6 +64,7 @@ void WidgetTaskResultStore::Discard(std::uint64_t id)
     calendar_.erase(id);
     notification_.erase(id);
     location_.erase(id);
+    gameArtwork_.erase(id);
 }
 
 void WidgetTaskResultStore::DiscardAppSearch(std::uint64_t id)
@@ -82,5 +89,6 @@ void WidgetTaskResultStore::Clear()
     calendar_.clear();
     notification_.clear();
     location_.clear();
+    gameArtwork_.clear();
 }
 }

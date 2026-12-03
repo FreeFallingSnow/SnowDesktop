@@ -3021,6 +3021,17 @@ Windows 自身可能返回 IP 或默认位置；组件不能把这些来源写�
 声明为可选权限也会拒绝加载；依赖此权限的组件必须声明 `task.location.current` 为
 required feature，不能承诺这些构建能够加载。低于组件 `minHostVersion` 的宿主也会拒绝加载。
 
+声明并探测 `task.game.artwork` 后，可调用 `task.start("game.artwork", options)` 异步读取指定的 Steam 或 Epic 游戏封面。请求需 `network.internet`，通过宿主已有的本地封面缓存和对应平台获取图片。
+
+| 参数 | 取值 |
+| --- | --- |
+| `provider` | `"steam"` 或 `"epic"` |
+| `gameId` | Steam App ID 可传正整数或十进制字符串。Epic 使用小写 `namespace.catalogItemId` 或旧版 AppName。 |
+| `format` | `"portrait"` 或 `"landscape"`，默认 `"portrait"`。 |
+| `maxDimension` | 最长输出边 64–1024 像素，默认 768。保持源图比例。 |
+
+`task.complete` 成功时返回 `value.image`、`value.width`、`value.height` 和 `value.source`。用 `draw.imageFit` 或 `view.image` 绘制临时 `image` 句柄。保存游戏 ID 以便后续重新请求，按可见内容加载封面并遵守运行时图片配额。无图时返回 `artworkUnavailable`，预览返回 `previewUnavailable`。缺少特性的旧宿主可使用组件已有图标作为回退。
+
 `network.request` 要求 `network.internet`，支持 HTTP/HTTPS 的 `GET/HEAD/POST/PUT/PATCH/DELETE`、
 有界自定义请求头和请求体，但仍不启用 WinHTTP Cookie 或系统认证。默认可访问公网、本机和局域网服务，
 使用 Windows 系统及当前用户的代理设置，兼容 TUN 虚拟地址，不按 DNS 或连接 IP 的公网属性拦截。
@@ -3178,9 +3189,9 @@ HTTPS URL；`http:`、`file:`、自定义 scheme、localhost、局域网和 IP �
   `"fluent-regular"` 或 `"fa"`。旧宿主可用 `draw.fluent` 或 `draw.fa` 降级。
 - `draw.image(imageHandle, x, y, width, height, alpha?)`
 - `draw.imageFit(imageHandle, x, y, width, height, fit?, alignment?, alpha?, interpolation?, rotationDegrees?, originX?, originY?, cornerRadius?)`
-- `draw.icon(ref, x, y, size?, alpha?)`：要求 `desktop.read`，只接受当前实例由
-  `app.search`、`desktop.search` 或 `everything.search` 返回且仍有效的不透明 ref；
-  不接受路径、v1 项目表或其他实例的引用。
+- `draw.icon(ref, x, y, size?, alpha?, options?)`：要求 `desktop.read`，接受当前实例由
+  `app.search`、`desktop.search`、`everything.search` 或 `widget.collectionItems()` 返回且仍有效的不透明引用。
+  声明并探测 `draw.icon.desktopAppearance` 后，设置 `options.desktopAppearance=true`，可在已绑定收纳组件的桌面渲染中使用宿主图标美化。宿主模块开启且原生图标可用时应用相应样式。毛玻璃使用组件共享的背景采样，按图标形状和 `alpha` 合成。其他情形回退普通图标绘制。
 
 颜色是 `0xRRGGBB`，透明度单独传入。`draw.image` 在 v2 中只接受
 `resource.image()` 返回的不透明句柄；字体句柄可传给 `draw.text` 和

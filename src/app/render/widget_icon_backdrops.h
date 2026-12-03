@@ -26,9 +26,10 @@ public:
         std::optional<IconBackdropClip> clip;
     };
 
-    void BeginDraw() { candidate_.clear(); }
+    void BeginDraw(const RECT& bounds = {}) { candidateBounds_ = bounds; DiscardDraw(); }
     void Collect(Request request) { candidate_.push_back(std::move(request)); }
-    void DiscardDraw() { candidate_.clear(); }
+    void CollectShared(PanelBackdropIcon icon) { sharedCandidate_.push_back(std::move(icon)); }
+    void DiscardDraw() { candidate_.clear(); sharedCandidate_.clear(); }
 
     template<class Compositor>
     void Publish(Compositor& compositor, float opacity = 1.0f,
@@ -45,6 +46,9 @@ public:
         for (std::size_t i = 0; i < candidate_.size(); ++i)
             panels_[i]->request = std::move(candidate_[i]);
         candidate_.clear();
+        sharedBounds_ = candidateBounds_;
+        sharedIcons_.swap(sharedCandidate_);
+        sharedCandidate_.clear();
         Restore(compositor, opacity, panelKey, drawDevice);
     }
 
@@ -68,12 +72,28 @@ public:
         }
         if (panelKey && !compositor.SetPanelIconRegions(panelKey, drawDevice, inherited, false, configuredIconBlur_))
             (void)compositor.SetPanelIconRegions(panelKey, drawDevice, {}, false);
+        // A moving collection renderer uses one live backdrop with opacity
+        // painted into its icon mask. Its foreground keeps the Lua draw order.
+        if (!sharedIcons_.empty() && !IsRectEmpty(&sharedBounds_) && opacity > 0.f && drawDevice)
+        {
+            sharedRegistered_ = compositor.AddPanel(sharedBounds_, 0.f, 0.f, SharedKey());
+            if (sharedRegistered_ && compositor.SetPanelIconRegions(SharedKey(), drawDevice, sharedIcons_, false, 0.f, true))
+            {
+                (void)compositor.SetPanelOpacity(sharedBounds_, opacity, SharedKey());
+                return;
+            }
+            (void)compositor.RemovePanel(sharedBounds_, SharedKey());
+            sharedRegistered_ = false;
+        }
+        else if (std::exchange(sharedRegistered_, false))
+            (void)compositor.RemovePanel(sharedBounds_, SharedKey());
     }
 
     template<class Compositor>
     void Hide(Compositor& compositor) const
     {
         for (const auto& panel : panels_) Remove(compositor, *panel);
+        if (std::exchange(sharedRegistered_, false)) (void)compositor.RemovePanel(sharedBounds_, SharedKey());
     }
 
     bool StartFadeOut(DesktopBackdropCompositor& compositor, float fromOpacity,
@@ -82,6 +102,8 @@ public:
         for (const auto& panel : panels_)
             if (!compositor.StartOwnerFadeOut(Key(*panel), fromOpacity * panel->request.opacity,
                     durationMilliseconds, normalizedStartSlope)) return false;
+        if (sharedRegistered_)
+            return compositor.StartOwnerFadeOut(SharedKey(), fromOpacity, durationMilliseconds, normalizedStartSlope);
         return true;
     }
 
@@ -91,6 +113,7 @@ private:
     {
         return reinterpret_cast<std::uintptr_t>(&panel) | 1u;
     }
+    std::uintptr_t SharedKey() const { return reinterpret_cast<std::uintptr_t>(&sharedIcons_); }
     template<class Compositor>
     static void Remove(Compositor& compositor, const Panel& panel)
     {
@@ -99,6 +122,9 @@ private:
 
     std::vector<std::unique_ptr<Panel>> panels_;
     std::vector<Request> candidate_;
+    RECT candidateBounds_{}, sharedBounds_{};
+    std::vector<PanelBackdropIcon> sharedCandidate_, sharedIcons_;
+    mutable bool sharedRegistered_ = false;
     float configuredIconBlur_ = 0.f;
 };
 

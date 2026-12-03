@@ -340,6 +340,9 @@ public:
         bool)>;
     using DesktopPathAction = std::function<bool(const std::wstring&)>;
     using StorageMemberOpen = std::function<bool(const std::wstring&, std::string_view)>;
+    using CollectionIconPaint = std::function<bool(ID2D1DeviceContext*, const LuaCollectionIconSource&, RECT, RECT, float)>;
+    using GameArtworkStart = std::function<bool(std::uint64_t, const LuaGameArtworkRequest&)>;
+    using GameArtworkCancel = std::function<bool(std::uint64_t)>;
     using DesktopRefreshCallback = std::function<void()>;
     using InlineTextEditCallback = std::function<void(const LuaInlineTextEditRequest&)>;
     using WidgetPanelOpenCallback = std::function<void(const LuaWidgetPanelRequest&)>;
@@ -401,6 +404,13 @@ public:
     /** @brief 设置桌面文件打开回调 */
     void SetDesktopOpenCallback(DesktopPathAction callback) { desktopOpenCallback_ = std::move(callback); }
     void SetStorageMemberOpenCallback(StorageMemberOpen callback) { storageMemberOpenCallback_ = std::move(callback); }
+    void SetCollectionIconPaint(CollectionIconPaint callback) { collectionIconPaint_ = std::move(callback); }
+    void SetGameArtworkCallbacks(GameArtworkStart start, GameArtworkCancel cancel)
+    {
+        gameArtworkStart_ = std::move(start);
+        gameArtworkCancel_ = std::move(cancel);
+    }
+    void CompleteGameArtworkTask(std::uint64_t id, HBITMAP bitmap, std::string source);
     using HostSettingsPageCallback = std::function<bool(std::string_view)>;
     void SetHostSettingsPageCallback(HostSettingsPageCallback callback)
     {
@@ -893,7 +903,9 @@ public:
     std::vector<LuaDesktopItemInfo> RuntimeDesktopItems() const;
     void SyncCollectionPresentation(const std::wstring& id, size_t count, std::uint64_t layoutRevision,
         const std::function<const std::wstring&(size_t)>& keyAt,
-        const std::function<LuaDesktopItemInfo(size_t, const std::wstring&)>& resolve);
+        const std::function<LuaDesktopItemInfo(size_t, const std::wstring&, LuaCollectionIconSource&)>& resolve);
+    bool DrawNativeCollectionIcon(const std::wstring& id, std::uint64_t token, const std::string& reference,
+        ID2D1DeviceContext* context, RECT bounds, RECT clip, float opacity) const;
     const snowdesktop::widget_runtime::LogicalSlotSnapshot* CollectionPresentation(
         const std::wstring& id, std::uint64_t token) const;
     bool OpenNativeCollection(const std::wstring& id, std::uint64_t token, std::string& error);
@@ -1630,6 +1642,9 @@ private:
     NotifyCallback notifyCallback_;                     ///< 系统通知回调
     FilePickerCallback filePickerCallback_;             ///< 系统文件选择器回调
     LogicalSlotPickerCallback logicalSlotPickerCallback_;
+    CollectionIconPaint collectionIconPaint_;
+    GameArtworkStart gameArtworkStart_;
+    GameArtworkCancel gameArtworkCancel_;
     CollectionSourcesCallback collectionSourcesCallback_;
     SelectCollectionSourceCallback selectCollectionSourceCallback_;
     WidgetTimerRequestCallback widgetTimerRequestCallback_; ///< 请求宿主为 widget 开独立 timer

@@ -870,6 +870,28 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
             continue;
         }
 
+        if (action.name == "game.artwork")
+        {
+            if (action.preview || previewOnly_)
+                (void)taskBroker_->Complete(action.id, false, "previewUnavailable");
+            else
+            {
+                LuaGameArtworkRequest request;
+                if (const auto id = action.arguments.find("steamAppId"); id != action.arguments.end())
+                    (void)std::from_chars(id->second.data(), id->second.data() + id->second.size(), request.steamAppId);
+                if (const auto id = action.arguments.find("epicGameId"); id != action.arguments.end())
+                    request.epicGameId = id->second;
+                if (const auto size = action.arguments.find("maxDimension"); size != action.arguments.end())
+                    (void)std::from_chars(size->second.data(), size->second.data() + size->second.size(), request.maxDimension);
+                if (const auto format = action.arguments.find("format"); format != action.arguments.end())
+                    request.portrait = format->second == "portrait";
+                if ((!request.steamAppId && request.epicGameId.empty()) ||
+                    !gameArtworkStart_ || !gameArtworkStart_(action.id, request))
+                    (void)taskBroker_->Complete(action.id, false, "providerUnavailable");
+            }
+            continue;
+        }
+
         if (action.name == "network.request")
         {
             networkTaskDispatch_.Start(action, owner->widgetId,
@@ -2373,6 +2395,21 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
             const std::shared_ptr<const snowdesktop::widget_runtime::WidgetRuntimeImagePixels>& pixels) {
             return RegisterTaskImage(widget->widgetId, token, pixels, "filesystem");
         });
+        std::string artworkToken;
+        const auto& artwork = payloads.gameArtwork;
+        if (completion.ok && completion.name == "game.artwork")
+        {
+            if (!snowdesktop::widget::WidgetPermissionBroker::AllowsPermission(widget->permissions, "network.internet"))
+                completion.error = "permissionRevoked";
+            else if (artwork)
+                artworkToken = RegisterTaskImage(widget->widgetId, "@game-artwork:" + std::to_string(completion.id),
+                    artwork->pixels, "game-artwork");
+            if (artworkToken.empty())
+            {
+                completion.ok = false;
+                if (completion.error.empty()) completion.error = "taskResultUnavailable";
+            }
+        }
         snowdesktop::widget_runtime::WidgetTrustedGestureScope gestureScope(
             trustedGestureState_, false);
         (void)InvokeLifecycleEvent(*widget, "task.complete",
@@ -2381,7 +2418,7 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
                 catalogRevision, calendarTask, itemSearchTask,
                 calendarResult, notificationIdTask,
                 notificationCompletion, locationTask, locationResult, networkTask,
-                &networkResult, &filesystemPayload, &nativePayload](lua_State* eventState) {
+                &networkResult, &filesystemPayload, &nativePayload, &artwork, &artworkToken](lua_State* eventState) {
                 lua_pushinteger(eventState,
                     static_cast<lua_Integer>(completion.id));
                 lua_setfield(eventState, -2, "taskId");
@@ -2399,6 +2436,19 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
                 {
                     if (const auto* value = nativePayload.Value())
                         PushSystemControlJson(eventState, *value);
+                    else if (artwork && !artworkToken.empty())
+                    {
+                        using namespace snowdesktop::widget_runtime;
+                        lua_createtable(eventState, 0, 4);
+                        PushResourceHandle(eventState, LuaResourceType::Image, artworkToken);
+                        lua_setfield(eventState, -2, "image");
+                        lua_pushinteger(eventState, artwork->pixels->width);
+                        lua_setfield(eventState, -2, "width");
+                        lua_pushinteger(eventState, artwork->pixels->height);
+                        lua_setfield(eventState, -2, "height");
+                        lua_pushlstring(eventState, artwork->source.data(), artwork->source.size());
+                        lua_setfield(eventState, -2, "source");
+                    }
                     else if (completion.name == "audio.play")
                         snowdesktop::widget_runtime::PushAudioPlaybackTaskValue(
                             eventState, completion.id);
@@ -2531,6 +2581,7 @@ void WidgetEngine::CancelDispatchedWidgetTask(
 void WidgetEngine::CancelWidgetTaskWork(
     std::uint64_t taskId, bool completeLocation)
 {
+    if (gameArtworkCancel_ && gameArtworkCancel_(taskId)) (void)taskBroker_->Complete(taskId, false);
     if (locationTaskExecutor_) (void)locationTaskExecutor_->Cancel(taskId);
     taskResults_.DiscardLocation(taskId);
     if (completeLocation) (void)taskBroker_->Complete(taskId, false);
@@ -2552,6 +2603,35 @@ void WidgetEngine::CancelWidgetTaskWork(
     taskResults_.Discard(taskId);
     clipboardTaskDispatch_.DiscardCompletion(taskId);
     filesystemTaskDispatch_.DiscardCompletion(taskId);
+}
+
+void WidgetEngine::CompleteGameArtworkTask(std::uint64_t id, HBITMAP bitmap, std::string source)
+{
+    if (!taskBroker_) return;
+    const auto task = taskBroker_->Snapshot(id);
+    if (!task || task->cancelRequested || task->name != "game.artwork") return;
+    DIBSECTION dib{};
+    constexpr int dibSize = static_cast<int>(sizeof(dib));
+    if (!bitmap || GetObjectW(bitmap, dibSize, &dib) != dibSize || !dib.dsBm.bmBits ||
+        dib.dsBm.bmBitsPixel != 32 || dib.dsBm.bmWidth < 1 || dib.dsBm.bmWidth > 1024 ||
+        dib.dsBm.bmHeight < 1 || dib.dsBm.bmHeight > 1024 || dib.dsBm.bmWidthBytes != dib.dsBm.bmWidth * 4)
+    {
+        if (taskBroker_->Complete(id, false, "artworkUnavailable") && taskWakeCallback_) taskWakeCallback_();
+        return;
+    }
+    auto pixels = std::make_shared<snowdesktop::widget_runtime::WidgetRuntimeImagePixels>();
+    pixels->width = static_cast<std::uint32_t>(dib.dsBm.bmWidth);
+    pixels->height = static_cast<std::uint32_t>(dib.dsBm.bmHeight);
+    pixels->stride = pixels->width * 4;
+    const auto* begin = static_cast<const std::uint8_t*>(dib.dsBm.bmBits);
+    pixels->bgraPremultiplied.assign(begin, begin + static_cast<std::size_t>(pixels->stride) * pixels->height);
+    taskResults_.StoreGameArtwork(id, {std::move(pixels), std::move(source)});
+    if (taskBroker_->Complete(id, true))
+    {
+        if (taskWakeCallback_) taskWakeCallback_();
+    }
+    else
+        taskResults_.Discard(id);
 }
 
 void WidgetEngine::ReleaseWidgetTasks(LuaWidget& widget,

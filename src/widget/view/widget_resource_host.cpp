@@ -20,6 +20,7 @@
 #include <bcrypt.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
 #include <span>
 #include <utility>
@@ -288,6 +289,25 @@ int lua_DrawIcon(lua_State* L)
             ReadLuaPreviewIconTitle(L, 1, path),
             x, y, size, alpha);
         return 0;
+    }
+
+    if (lua_istable(L, 6) && s->engine && std::string_view(s->surfaceKind) == "desktop" &&
+        std::isfinite(x) && std::isfinite(y) && std::isfinite(size) && std::isfinite(alpha) &&
+        std::abs(x) <= 65536.f && std::abs(y) <= 65536.f && size > 0.f && size <= 65536.f)
+    {
+        lua_getfield(L, 6, "desktopAppearance");
+        const bool appearance = lua_isboolean(L, -1) && lua_toboolean(L, -1);
+        lua_pop(L, 1);
+        if (appearance)
+        {
+            const auto& frame = s->widgetRect;
+            const RECT bounds{std::lround(frame.left + x), std::lround(frame.top + y),
+                std::lround(frame.left + x + size), std::lround(frame.top + y + size)};
+            const RECT clip{std::lround(frame.left), std::lround(frame.top),
+                std::lround(frame.right), std::lround(frame.bottom)};
+            if (s->engine->DrawNativeCollectionIcon(BoundWidgetId(L), BoundWidgetRuntimeToken(L), reference,
+                    s->ctx, bounds, clip, std::clamp(alpha, 0.0f, 1.0f))) return 0;
+        }
     }
 
     auto* bitmap = LoadWidgetShellIcon(s, path);

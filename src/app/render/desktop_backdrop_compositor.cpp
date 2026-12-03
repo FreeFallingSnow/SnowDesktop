@@ -1537,7 +1537,7 @@ struct DesktopBackdropCompositor::Impl
     }
 
     void PaintRadiusMask(const wuc::CompositionDrawingSurface& surface, ID2D1Geometry* geometry,
-        POINT inset = {})
+        POINT inset = {}, std::span<const snowdesktop::panel_blur::Geometry::Mask::Layer> layers = {})
     {
         const auto interop = surface.as<awuci::ICompositionDrawingSurfaceInterop>();
         POINT offset{};
@@ -1552,10 +1552,18 @@ struct DesktopBackdropCompositor::Impl
         context->Clear(D2D1::ColorF(0, 0.0f));
         winrt::com_ptr<ID2D1SolidColorBrush> ink;
         HRESULT draw = S_OK;
-        if (geometry)
+        if (geometry || !layers.empty())
         {
             draw = context->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White), ink.put());
-            if (SUCCEEDED(draw)) context->FillGeometry(geometry, ink.get());
+            if (SUCCEEDED(draw))
+            {
+                if (geometry) context->FillGeometry(geometry, ink.get());
+                for (const auto& layer : layers)
+                {
+                    ink->SetOpacity(layer.opacity);
+                    context->FillGeometry(layer.outline.Get(), ink.get());
+                }
+            }
         }
         const HRESULT finish = interop->EndDraw();
         winrt::check_hresult(draw);
@@ -1831,7 +1839,7 @@ struct DesktopBackdropCompositor::Impl
         RECT allocation, int blurRadius, bool iconsOnly, PanelVisual::BlurSample& next,
         const PanelVisual::BlurSample& previous, bool previousCompatible)
     {
-        const bool reuse = previousCompatible && !iconsOnly && maskDrawDevice.get() == device &&
+        const bool reuse = previousCompatible && maskDrawDevice.get() == device &&
             previous.brush && EqualRect(&previous.bounds, &next.bounds) &&
             std::equal(previous.masks.begin(), previous.masks.end(),
                 geometry.strongerMasks.begin(), geometry.strongerMasks.end(),
@@ -1841,7 +1849,7 @@ struct DesktopBackdropCompositor::Impl
         {
             next.masks = previous.masks;
             for (const auto& [radius, mask] : geometry.strongerMasks)
-                PaintRadiusMask(next.masks.at(radius), mask.Get(), inset);
+                PaintRadiusMask(next.masks.at(radius), mask.opaque.Get(), inset, mask.translucent);
             next.brush = previous.brush;
             return;
         }
@@ -1856,7 +1864,7 @@ struct DesktopBackdropCompositor::Impl
         for (const auto& [radius, mask] : geometry.strongerMasks)
         {
             const auto surface = CreateRadiusMask(size);
-            PaintRadiusMask(surface, mask.Get(), inset);
+            PaintRadiusMask(surface, mask.opaque.Get(), inset, mask.translucent);
             brush.SetSourceParameter(RadiusMaskName(radius), MakeRadiusMaskBrush(surface));
             next.masks.emplace(radius, surface);
         }
@@ -3102,7 +3110,7 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
         samplingFrame.bottom -= margin * 2;
     }
     const auto needsRegion = [&](const snowdesktop::PanelBackdropIcon& icon) {
-        return blur::RadiusKey(icon.blurRadius) > panel->blurRadius ||
+        return iconsOnly || blur::RadiusKey(icon.blurRadius) > panel->blurRadius ||
             (extendOutline && !blur::Covered(panel->frame, panel->cornerRadius, icon.frame));
     };
     const int configuredRadius = blur::RadiusKey(configuredIconBlur);
@@ -3179,7 +3187,7 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
             drawDevice->GetFactory(factory.put());
             blur::Geometry geometry;
             winrt::check_hresult(blur::Build(*factory.get(), next.base, next.corners,
-                next.blurRadius, icons, extendOutline, samplingFrame, geometry));
+                next.blurRadius, icons, extendOutline, samplingFrame, geometry, iconsOnly));
             // An empty tab uses the same sample origin, kernel padding and
             // effect as a populated tab. Only the stronger-radius mask clears.
             if (reserveIconMask) geometry.strongerMasks.try_emplace(configuredRadius);
@@ -3222,7 +3230,7 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
             }
             if (!geometry.strongerMasks.empty())
             {
-                const bool compatible = !cached.iconsOnly && cached.blurRadius == next.blurRadius;
+                const bool compatible = cached.iconsOnly == next.iconsOnly && cached.blurRadius == next.blurRadius;
                 try
                 {
                     SetRegionalBlurBrush(drawDevice, geometry, next.allocation, next.blurRadius,

@@ -306,7 +306,7 @@ const snowdesktop::widget_runtime::LogicalSlotSnapshot* WidgetEngine::Collection
 
 void WidgetEngine::SyncCollectionPresentation(const std::wstring& id, size_t count, std::uint64_t layoutRevision,
     const std::function<const std::wstring&(size_t)>& keyAt,
-    const std::function<LuaDesktopItemInfo(size_t, const std::wstring&)>& resolve)
+    const std::function<LuaDesktopItemInfo(size_t, const std::wstring&, LuaCollectionIconSource&)>& resolve)
 {
     const auto at = FindWidget(id);
     if (at < 0) return;
@@ -324,15 +324,24 @@ void WidgetEngine::SyncCollectionPresentation(const std::wstring& id, size_t cou
     widget.collectionShellRevision = desktopDataRevision_;
     widget.collectionKeys.clear();
     widget.collectionKeys.reserve(count);
+    widget.collectionIcons.clear();
+    const bool styled = WidgetDeclaresFeature(widget, "draw.icon.desktopAppearance");
+    if (styled) widget.collectionIcons.reserve(count);
     std::vector<snowdesktop::widget_runtime::LogicalSlotItem> members;
     members.reserve(count);
     for (size_t row = 0; row < count; ++row)
     {
         const auto& key = keyAt(row);
         widget.collectionKeys.push_back(key);
-        const auto info = resolve(row, key);
+        LuaCollectionIconSource icon;
+        const auto info = resolve(row, key, icon);
         if (info.path.empty()) continue;
         const auto ref = snowdesktop::widget_runtime::MakeWidgetItemReference("collection.renderer", WideToUtf8(key));
+        if (styled)
+        {
+            icon.key = key;
+            widget.collectionIcons.try_emplace(ref, std::move(icon));
+        }
         members.push_back({ref, ref, "desktop.item", info.title, "collection", info.type, info.path, true});
     }
     auto& snapshot = widget.collectionPresentation;
@@ -344,6 +353,17 @@ void WidgetEngine::SyncCollectionPresentation(const std::wstring& id, size_t cou
         widget.itemReferences.insert_or_assign(member.reference, LuaWidget::ItemReference{
             member.target, "collection.renderer", snapshot.revision, member.title,
             member.source, member.type, member.kind, false, true});
+}
+
+bool WidgetEngine::DrawNativeCollectionIcon(const std::wstring& id, std::uint64_t token, const std::string& reference,
+    ID2D1DeviceContext* context, RECT bounds, RECT clip, float opacity) const
+{
+    if (!collectionIconPaint_) return false;
+    const auto index = FindWidget(id);
+    if (index < 0 || widgets_[index].runtimeToken != token || widgets_[index].preview) return false;
+    const auto& icons = widgets_[index].collectionIcons;
+    const auto icon = icons.find(reference);
+    return icon != icons.end() && collectionIconPaint_(context, icon->second, bounds, clip, opacity);
 }
 
 bool WidgetEngine::OpenNativeCollection(const std::wstring& id, std::uint64_t token, std::string& error)

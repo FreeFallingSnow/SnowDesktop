@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lua_runtime.h"
+#include "widget_host_requests.h"
 #include "widget_layout_context.h"
 #include "widget_logical_slot.h"
 #include "widget_lua_lifecycle.h"
@@ -293,6 +294,7 @@ struct LuaWidget
     std::uint64_t collectionLayoutRevision = 0;
     std::uint64_t collectionShellRevision = 0;
     snowdesktop::widget_runtime::LogicalSlotSnapshot collectionPresentation;
+    std::unordered_map<std::string, LuaCollectionIconSource> collectionIcons;
     std::vector<std::pair<std::string, std::string>> clipboardPathReferences;
     snowdesktop::widget_runtime::LogicalSlotModel logicalSlots;
     snowdesktop::widget_runtime::LogicalSlotHistory logicalSlotHistory;

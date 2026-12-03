@@ -15,7 +15,7 @@
   "license": "GPL-3.0-only",
   "name": "Icon Sphere",
   "nameKey": "lua_widget.icon_sphere.name",
-  "version": "1.1.14",
+  "version": "1.1.15",
   "description": "Drag to rotate, scroll through the bound component’s items, and double-click an icon to open it.",
   "descriptionKey": "lua_widget.icon_sphere.description",
   "preview": "workshop-preview.png",
@@ -27,6 +27,7 @@
       "lua_widget.icon_sphere.open": "Open bound component",
       "lua_widget.icon_sphere.switch_group": "Switch group",
       "lua_widget.icon_sphere.more_groups": "More groups",
+      "lua_widget.icon_sphere.native_icon_appearance": "Follow desktop icon styling",
       "lua_widget.icon_sphere.icon_size": "Icon size",
       "lua_widget.icon_sphere.transparent": "Transparent"
     },
@@ -37,6 +38,7 @@
       "lua_widget.icon_sphere.open": "展开收纳组件",
       "lua_widget.icon_sphere.switch_group": "切换组",
       "lua_widget.icon_sphere.more_groups": "更多组",
+      "lua_widget.icon_sphere.native_icon_appearance": "跟随桌面图标美化",
       "lua_widget.icon_sphere.icon_size": "图标大小",
       "lua_widget.icon_sphere.transparent": "透明"
     },
@@ -47,6 +49,7 @@
       "lua_widget.icon_sphere.open": "展開收納元件",
       "lua_widget.icon_sphere.switch_group": "切換群組",
       "lua_widget.icon_sphere.more_groups": "更多群組",
+      "lua_widget.icon_sphere.native_icon_appearance": "跟隨桌面圖示美化",
       "lua_widget.icon_sphere.icon_size": "圖示大小",
       "lua_widget.icon_sphere.transparent": "透明"
     },
@@ -57,6 +60,7 @@
       "lua_widget.icon_sphere.open": "Verknüpfte Komponente öffnen",
       "lua_widget.icon_sphere.switch_group": "Gruppe wechseln",
       "lua_widget.icon_sphere.more_groups": "Weitere Gruppen",
+      "lua_widget.icon_sphere.native_icon_appearance": "Desktop-Symbolstil übernehmen",
       "lua_widget.icon_sphere.icon_size": "Symbolgröße",
       "lua_widget.icon_sphere.transparent": "Transparent"
     },
@@ -67,6 +71,7 @@
       "lua_widget.icon_sphere.open": "Abrir componente vinculado",
       "lua_widget.icon_sphere.switch_group": "Cambiar de grupo",
       "lua_widget.icon_sphere.more_groups": "Más grupos",
+      "lua_widget.icon_sphere.native_icon_appearance": "Usar el estilo de íconos del escritorio",
       "lua_widget.icon_sphere.icon_size": "Tamaño de los íconos",
       "lua_widget.icon_sphere.transparent": "Transparente"
     },
@@ -77,6 +82,7 @@
       "lua_widget.icon_sphere.open": "Ouvrir le composant lié",
       "lua_widget.icon_sphere.switch_group": "Changer de groupe",
       "lua_widget.icon_sphere.more_groups": "Plus de groupes",
+      "lua_widget.icon_sphere.native_icon_appearance": "Suivre le style des icônes du bureau",
       "lua_widget.icon_sphere.icon_size": "Taille des icônes",
       "lua_widget.icon_sphere.transparent": "Transparent"
     },
@@ -87,6 +93,7 @@
       "lua_widget.icon_sphere.open": "Abrir componente vinculado",
       "lua_widget.icon_sphere.switch_group": "Cambiar de grupo",
       "lua_widget.icon_sphere.more_groups": "Más grupos",
+      "lua_widget.icon_sphere.native_icon_appearance": "Usar el estilo de iconos del escritorio",
       "lua_widget.icon_sphere.icon_size": "Tamaño de los iconos",
       "lua_widget.icon_sphere.transparent": "Transparente"
     },
@@ -97,6 +104,7 @@
       "lua_widget.icon_sphere.open": "連携したコンポーネントを開く",
       "lua_widget.icon_sphere.switch_group": "グループを切り替える",
       "lua_widget.icon_sphere.more_groups": "他のグループ",
+      "lua_widget.icon_sphere.native_icon_appearance": "デスクトップのアイコン装飾に従う",
       "lua_widget.icon_sphere.icon_size": "アイコンの大きさ",
       "lua_widget.icon_sphere.transparent": "透明"
     },
@@ -107,6 +115,7 @@
       "lua_widget.icon_sphere.open": "연결된 구성 요소 열기",
       "lua_widget.icon_sphere.switch_group": "그룹 전환",
       "lua_widget.icon_sphere.more_groups": "그룹 더 보기",
+      "lua_widget.icon_sphere.native_icon_appearance": "바탕 화면 아이콘 꾸미기 따르기",
       "lua_widget.icon_sphere.icon_size": "아이콘 크기",
       "lua_widget.icon_sphere.transparent": "투명"
     },
@@ -117,6 +126,7 @@
       "lua_widget.icon_sphere.open": "Abrir componente vinculado",
       "lua_widget.icon_sphere.switch_group": "Trocar de grupo",
       "lua_widget.icon_sphere.more_groups": "Mais grupos",
+      "lua_widget.icon_sphere.native_icon_appearance": "Usar o estilo de ícones da área de trabalho",
       "lua_widget.icon_sphere.icon_size": "Tamanho dos ícones",
       "lua_widget.icon_sphere.transparent": "Transparente"
     }
@@ -150,7 +160,7 @@
     "time.basic",
     "widget.size.aspectRatio"
   ],
-  "optionalFeatures": ["collection.renderer.itemMenu", "collection.renderer.storageSources", "collection.renderer.groupSources", "collection.renderer.menuVisibility", "agent.settingDescriptions", "interaction.contextMenu.keepOpen", "interaction.pointerHoverMove", "interaction.tooltip", "interaction.tooltip.anchor"],
+  "optionalFeatures": ["collection.renderer.itemMenu", "collection.renderer.storageSources", "collection.renderer.groupSources", "collection.renderer.menuVisibility", "draw.icon.desktopAppearance", "agent.settingDescriptions", "interaction.contextMenu.keepOpen", "interaction.pointerHoverMove", "interaction.tooltip", "interaction.tooltip.anchor"],
   "permissions": [
     "desktop.read",
     "desktop.action"

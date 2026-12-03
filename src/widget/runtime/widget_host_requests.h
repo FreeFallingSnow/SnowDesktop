@@ -29,6 +29,21 @@ struct LuaDesktopItemInfo
     bool selected = false;  ///< 当前是否处于选中状态
 };
 
+struct LuaGameArtworkRequest
+{
+    std::uint32_t steamAppId = 0;
+    std::string epicGameId;
+    bool portrait = true;
+    int maxDimension = 768;
+};
+
+struct LuaCollectionIconSource
+{
+    std::wstring key;
+    std::wstring folderWidgetId;
+    std::size_t folderIndex = 0;
+};
+
 /**
  * @struct LuaInlineTextEditRequest
  * @brief 内联文本编辑请求，由 Lua 脚本发起，宿主编排文本输入

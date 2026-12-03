@@ -167,7 +167,7 @@ void LuaScript::SyncStoragePresentation(WidgetEngine& engine)
     const auto rows = storage_->VisibleDropMembers(*source);
     engine.SyncCollectionPresentation(data_->id, rows.Count(), app_->layoutPassRevision_,
         [&](size_t row) -> const std::wstring& { return rows.KeyAt(row); },
-        [&](size_t row, const std::wstring& key) {
+        [&](size_t row, const std::wstring& key, LuaCollectionIconSource& icon) {
             LuaDesktopItemInfo info;
             const auto* owner = rows.search ? (*rows.search)[row].owner : source;
             if (owner && owner->type == DesktopWidgetType::FolderMapping)
@@ -177,6 +177,8 @@ void LuaScript::SyncStoragePresentation(WidgetEngine& engine)
                 info.path = WideToUtf8(key);
                 if (file && file->fullPath == key)
                 {
+                    icon.folderWidgetId = owner->id;
+                    icon.folderIndex = index;
                     info.title = WideToUtf8(file->DisplayName());
                     info.type = WideToUtf8(file->typeName);
                 }

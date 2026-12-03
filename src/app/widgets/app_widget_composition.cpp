@@ -849,7 +849,7 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
         DesktopBackdropCompositor::PreparedImageSpin spin;
         DesktopBackdropCompositor::PreparedMarquees marquees;
         desktopWidgetCompositionDrawInProgress_ = true;
-        item.iconBackdrops.BeginDraw();
+        item.iconBackdrops.BeginDraw(contentFrame);
         snowdesktop::SystemIconPlaceholderDemand::Paint placeholderPaint(systemIconDemand_,
             snowdesktop::SystemIconPlaceholderDemand::Host::Widget, widgetData, widgetId);
         desktopWidgetIconBackdropsDrawing_ = &item.iconBackdrops;
