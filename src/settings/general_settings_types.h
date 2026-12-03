@@ -40,8 +40,10 @@ struct GeneralSettings
     std::uint32_t diagnosticLogModules = 0;
     bool demoModeEnabled = false;
     bool doubleClickHideDesktop = false;
-    bool showDesktopOnWallpaperClick = false;
-    bool nativeWindowSlideAnimationEnabled = false;
+    static constexpr bool kDefaultShowDesktopOnWallpaperClick = true;
+    static constexpr bool kDefaultNativeWindowSlideAnimationEnabled = true;
+    bool showDesktopOnWallpaperClick = kDefaultShowDesktopOnWallpaperClick;
+    bool nativeWindowSlideAnimationEnabled = kDefaultNativeWindowSlideAnimationEnabled;
     bool desktopIdleHideEnabled = false;
     int desktopIdleHideDelaySeconds = snowdesktop::desktop_idle_hide::kDefaultDelaySeconds;
     bool desktopIdleHidePauseWithWindows = false;

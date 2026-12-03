@@ -135,11 +135,13 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
         settings.doubleClickHideDesktop = val;
     bool previousRevealEnabled = false;
     bool previousRevealClick = true;
-    ReadBoolField(text, "windowEdgeRevealEnabled", previousRevealEnabled);
-    ReadBoolField(text, "windowEdgeRevealOnDesktopClick", previousRevealClick);
-    settings.showDesktopOnWallpaperClick = previousRevealEnabled && previousRevealClick;
+    const bool hasLegacyReveal = ReadBoolField(text, "windowEdgeRevealEnabled", previousRevealEnabled);
+    const bool hasLegacyClick = ReadBoolField(text, "windowEdgeRevealOnDesktopClick", previousRevealClick);
+    settings.showDesktopOnWallpaperClick = (hasLegacyReveal || hasLegacyClick)
+        ? previousRevealEnabled && previousRevealClick
+        : GeneralSettings::kDefaultShowDesktopOnWallpaperClick;
     ReadBoolField(text, "showDesktopOnWallpaperClick", settings.showDesktopOnWallpaperClick);
-    settings.nativeWindowSlideAnimationEnabled = false;
+    settings.nativeWindowSlideAnimationEnabled = GeneralSettings::kDefaultNativeWindowSlideAnimationEnabled;
     ReadBoolField(text, "nativeWindowSlideAnimationEnabled", settings.nativeWindowSlideAnimationEnabled);
     settings.desktopIdleHideEnabled = false;
     settings.desktopIdleHideDelaySeconds = snowdesktop::desktop_idle_hide::kDefaultDelaySeconds;

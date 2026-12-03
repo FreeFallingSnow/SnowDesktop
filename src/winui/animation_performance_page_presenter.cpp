@@ -130,7 +130,8 @@ struct AnimationPerformancePagePresenter::Impl
         HookGeneral(widgetHoverExpand, &GeneralSettings::widgetHoverExpandEffect);
         HookGeneral(widgetHoverVisibility, &GeneralSettings::widgetHoverVisibilityEffect);
         HookGeneral(speed, &GeneralSettings::animationSpeed);
-        AddChoice(nativeWindowSlide, generalCard, "nativeWindowSlide", "animation.nativeWindowSlide", 0,
+        AddChoice(nativeWindowSlide, generalCard, "nativeWindowSlide", "animation.nativeWindowSlide",
+            GeneralSettings::kDefaultNativeWindowSlideAnimationEnabled ? 1 : 0,
             {L10N_KEY("settings.animation.nativeWindowSlide.option.followMinimize"),
              L10N_KEY("settings.animation.nativeWindowSlide.option.slideToEdge")});
         HookGeneral(nativeWindowSlide, &GeneralSettings::nativeWindowSlideAnimationEnabled);
