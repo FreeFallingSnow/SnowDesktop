@@ -1823,13 +1823,12 @@ void DesktopApp::ActivateOrToggleDockTaskWindow(HWND window, RECT anchorScreen)
     HWND target = GetAncestor(window, GA_ROOT);
     if (!target)
         target = window;
-    const bool windowForeground =
-        ResolveDockSemanticForegroundWindow() == target;
-    const auto action =
-        snowdesktop::dock_window_rules::
-            ResolveDockWindowPreviewClickAction(
-                IsIconic(target) != FALSE,
-                windowForeground);
+    namespace windowRules = snowdesktop::dock_window_rules;
+    const auto action = dockWindowTransition_ && dockWindowTransition_->IsActiveFor(target)
+        ? windowRules::ResolveDockTransitionClickAction(windowRules::DockClickAction::None, true,
+            dockWindowTransition_->GetDirection() == DockWindowTransitionDirection::Restore)
+        : windowRules::ResolveDockWindowPreviewClickAction(
+            IsIconic(target) != FALSE, ResolveDockSemanticForegroundWindow() == target);
     const auto anchor = IsRectEmpty(&anchorScreen) ? std::nullopt : std::optional{anchorScreen};
     if (!ActivateOrToggleDockWindow(window, action, nullptr, anchor))
         ActivateDockWindowFromPreview(window);

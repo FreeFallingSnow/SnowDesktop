@@ -3,6 +3,7 @@
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_rules.h"
+#include "dock/dock_window_transition.h"
 #include "layout/collection_popup_layout.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
@@ -804,6 +805,19 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     {
         if (dock->ContainsInteractivePoint(pt))
         {
+            namespace windowRules = snowdesktop::dock_window_rules;
+            using windowRules::DockClickAction;
+            const auto rememberWindowAction = [&](DockClickAction idleAction) {
+                // The real window can still report the state it had before
+                // its current transition. Lock the opposite intent at press.
+                if (dockWindowTransition_ && dockWindowTransition_->IsActiveFor(dockPressedTargetWindow_))
+                {
+                    dockPressedWindowAction_ = windowRules::ResolveDockTransitionClickAction(
+                        DockClickAction::None, true,
+                        dockWindowTransition_->GetDirection() == DockWindowTransitionDirection::Restore);
+                }
+                else dockPressedWindowAction_ = idleAction;
+            };
             if (const HWND title = dock->WindowTitleAtPoint(pt))
             {
                 dockPressedTitleWindow_ = title;
@@ -873,18 +887,16 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                     if (itemIndex < items_.size())
                     {
                         const DockWindowVisualState state = GetDockWindowVisualState(itemIndex);
-                        dockPressedWindowAction_ =
-                            snowdesktop::dock_window_rules::
-                                ResolveDockClickAction(
-                                    state != DockWindowVisualState::Closed,
-                                    state == DockWindowVisualState::Minimized,
-                                    state == DockWindowVisualState::Foreground);
                         const auto running = dockRunningWindows_.find(
                             DockItemWindowKey(items_[itemIndex]));
                         if (running != dockRunningWindows_.end() &&
                             IsWindow(running->second.window))
                             dockPressedTargetWindow_ =
                                 running->second.window;
+                        rememberWindowAction(windowRules::ResolveDockClickAction(
+                            state != DockWindowVisualState::Closed,
+                            state == DockWindowVisualState::Minimized,
+                            state == DockWindowVisualState::Foreground));
                     }
                 }
                 mouseDownHit_ = dockItem;
@@ -918,14 +930,12 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                         hasLiveWindow
                         ? IsIconic(running->window) != FALSE
                         : running->minimized;
-                    using snowdesktop::dock_window_rules::DockClickAction;
-                    dockPressedWindowAction_ = running->minimizedThumbnail
-                        ? (minimized ? DockClickAction::Restore : DockClickAction::Activate)
-                        : snowdesktop::dock_window_rules::ResolveDockClickAction(
-                            true, minimized, running->foreground);
                     if (hasLiveWindow)
                         dockPressedTargetWindow_ =
                             running->window;
+                    rememberWindowAction(running->minimizedThumbnail
+                        ? (minimized ? DockClickAction::Restore : DockClickAction::Activate)
+                        : windowRules::ResolveDockClickAction(true, minimized, running->foreground));
                 }
                 mouseDownHit_ = runningItem;
                 snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
@@ -941,12 +951,6 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 if (dockPressedFrequentItem_ < items_.size())
                 {
                     const DockWindowVisualState state = GetDockWindowVisualState(dockPressedFrequentItem_);
-                    dockPressedWindowAction_ =
-                        snowdesktop::dock_window_rules::
-                            ResolveDockClickAction(
-                                state != DockWindowVisualState::Closed,
-                                state == DockWindowVisualState::Minimized,
-                                state == DockWindowVisualState::Foreground);
                     const auto running = dockRunningWindows_.find(
                         DockItemWindowKey(
                             items_[dockPressedFrequentItem_]));
@@ -954,6 +958,10 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                         IsWindow(running->second.window))
                         dockPressedTargetWindow_ =
                             running->second.window;
+                    rememberWindowAction(windowRules::ResolveDockClickAction(
+                        state != DockWindowVisualState::Closed,
+                        state == DockWindowVisualState::Minimized,
+                        state == DockWindowVisualState::Foreground));
                 }
                 mouseDownHit_ = frequentItem;
                 snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
