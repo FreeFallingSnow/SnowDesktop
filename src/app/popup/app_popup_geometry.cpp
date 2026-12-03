@@ -198,6 +198,16 @@ const DesktopWidget* DesktopApp::GetOpenPopupWidget() const
         ? &widgets_[popupWidgetIndex_] : nullptr;
 }
 
+bool DesktopApp::IsCollectionPopupForRenderer(const DesktopWidget& owner) const
+{
+    if (!owner.HasCollectionRenderer() || !IsCollectionPopupInteractive() ||
+        (folderPreview_ && folderPreview_->inlineBounds))
+        return false;
+    return dockFolderPopupOpen_
+        ? dockFolderPopupMappingWidgetId_ == owner.id
+        : GetOpenPopupWidget() == &owner;
+}
+
 size_t DesktopApp::GetPopupItemCount(
     const DesktopWidget& widget) const
 {

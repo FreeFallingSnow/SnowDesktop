@@ -74,7 +74,7 @@ bool DesktopApp::SelectLuaCollectionSource(const std::wstring& rendererId, std::
         group->SetFolderSearchScrollOffset(0);
         if (auto* files = dynamic_cast<FileGroup*>(group)) files->InvalidateHostedView();
         else static_cast<CollectionGroup*>(group)->InvalidateFilterCache();
-        if (GetOpenPopupWidget() == owner)
+        if (GetOpenPopupWidget() == owner && IsCollectionPopupInteractive())
         {
             popupScrollOffset_ = 0;
             InvalidateCollectionPopupContent();
@@ -396,12 +396,19 @@ bool DesktopApp::OpenLuaLogicalSlotPicker(
     if (native)
     {
         const POINT anchor = lastMousePoint_;
-        uiAnimationScheduler_.ScheduleOnce(0, [this, request, anchor](auto) {
+        const auto popupGeneration = IsCollectionPopupForRenderer(ResolveLuaWidgetFrameOwner(widgets_[widgetIndex]))
+            ? std::optional{floatingPopupMouseHookGeneration_} : std::nullopt;
+        uiAnimationScheduler_.ScheduleOnce(0, [this, request, anchor, popupGeneration](auto) {
             const auto index = FindWidgetIndexById(request.widgetId);
             if (exitRequested_ || index >= widgets_.size() || !widgetEngine_ ||
                 !widgetEngine_->CollectionPresentation(request.widgetId, request.ownerToken)) return;
             const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[index]);
-            if (owner.collectionRendererId == request.widgetId) OpenCollectionPopupAt(FindWidgetIndexById(owner.id), anchor);
+            if (owner.collectionRendererId != request.widgetId) return;
+            // A background click can request a toggle before its pointer
+            // handler closes the open popup. Do not reopen it on the next tick.
+            if (popupGeneration && (*popupGeneration != floatingPopupMouseHookGeneration_ ||
+                !IsCollectionPopupForRenderer(owner))) return;
+            OpenCollectionPopupAt(FindWidgetIndexById(owner.id), anchor);
         });
         return true;
     }

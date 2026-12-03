@@ -872,6 +872,8 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
         popupFanActionFocused_ = false;
     else if (standaloneInputWidget < widgets_.size() && widgets_[standaloneInputWidget].HasCollectionRenderer())
     {
+        if (IsCollectionPopupForRenderer(widgets_[standaloneInputWidget]))
+            CloseCollectionPopup(false);
         const RECT frame = GetStandaloneWidgetFrameRect(widgets_[standaloneInputWidget]);
         SelectWidgetOnly(standaloneInputWidget);
         const bool chrome = HitTestStandaloneWidget(standaloneInputWidget, pt) != WidgetHit::Content;

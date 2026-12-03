@@ -1816,6 +1816,9 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             else if (loaded)
             {
                 luaDamage = frame;
+                const bool dismissCollection =
+                    IsCollectionPopupForRenderer(widgets_[mouseDownWidgetIndex_]);
+                const auto popupGeneration = floatingPopupMouseHookGeneration_;
                 const bool pointerCaptured =
                     widgetEngine_->HasInteractionPointerCapture(
                         luaContent->id);
@@ -1841,6 +1844,10 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                             upPoint.y - frame.top);
                     }
                 }
+                if (dismissCollection &&
+                    popupGeneration == floatingPopupMouseHookGeneration_ &&
+                    IsCollectionPopupInteractive())
+                    CloseCollectionPopup(false);
             }
         }
         if (outsidePanelGeneration && outsidePanelGeneration == floatingPopupMouseHookGeneration_ &&

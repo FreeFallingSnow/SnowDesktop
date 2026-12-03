@@ -3423,6 +3423,7 @@ private:
     }
     DesktopWidget* GetOpenPopupWidget();
     const DesktopWidget* GetOpenPopupWidget() const;
+    bool IsCollectionPopupForRenderer(const DesktopWidget& owner) const;
     size_t GetPopupItemCount(const DesktopWidget& widget) const;
     ScrollingItemWidget* GetCategorizedPopupView() const;
     ScrollingItemWidget* GetGroupPopupView() const;

@@ -329,11 +329,11 @@ void DesktopApp::SyncLuaWidgetTooltip()
             {
                 widgetId = widget->id;
                 frame = GetStandaloneWidgetFrameRect(widgets_[index]);
-                // A storage renderer keeps the hit member's tooltip through a
-                // click and removes its descriptor when the sphere starts moving.
+                // PointerUp clears the Lua capture before repainting, while
+                // the desktop still owns the press and the native capture.
                 allowCapturedPress = widgets_[index].HasCollectionRenderer() &&
-                    snowdesktop::private_pointer::Capture() == hwnd_ &&
-                    widgetEngine_->HasInteractionPointerCapture(widgetId);
+                    mouseDown_ && mouseDownWidgetIndex_ == index &&
+                    snowdesktop::private_pointer::Capture() == hwnd_;
             }
         }
     }

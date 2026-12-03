@@ -293,6 +293,10 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         auto* luaContent = ResolveLuaWidgetContent(&widgets_[luaWidget]);
         if (!luaContent) return;
         int delta = GET_WHEEL_DELTA_WPARAM(wp);
+        if (delta != 0 && !snowdesktop::touch_input::panHorizontal.value_or(false) &&
+            !dragSession_.HasContext() && !dragDropController_.IsTransportActive() &&
+            IsCollectionPopupForRenderer(widgets_[luaWidget]))
+            CloseCollectionPopup(false);
         RECT frame = GetStandaloneWidgetFrameRect(widgets_[luaWidget]);
         widgetEngine_->EnsureWidgetLoaded(luaContent->id, luaContent->packageId);
         int localX = pt.x - frame.left;
