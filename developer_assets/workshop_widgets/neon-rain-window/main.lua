@@ -5,9 +5,9 @@ local scenery = module.require("modules/scenery.lua")
 local ripples = module.require("modules/ripples.lua")
 
 -- Landmarks in the square source image. Revisit them if the artwork changes.
-local SOURCE_SIZE = 256
-local SHORE_Y = 157
-local PORTRAIT_FOCUS_X = 134
+local SOURCE_SIZE = 320
+local SHORE_Y = 196
+local PORTRAIT_FOCUS_X = 165
 
 local JUMP_DURATION = 0.76
 local FRAME = "lake-window.frame"
@@ -48,7 +48,7 @@ end
 
 local function resizeScene(width, height)
     local shortest = math.min(width, height)
-    local frame = math.min(16, math.max(1, math.floor(shortest * 0.052 + 0.5)), shortest / 4)
+    local frame = math.min(15, math.max(1, math.floor(shortest * 0.044 + 0.5)), shortest / 4)
     local cropX, cropY, cropWidth, cropHeight = coverCrop(width, height)
     local crop = { x = cropX, y = cropY, width = cropWidth, height = cropHeight }
     local waterY = clamp((SHORE_Y - crop.y) / crop.height * height, frame, height - frame)
