@@ -174,7 +174,18 @@ bool Apply(std::vector<DesktopWidget>& widgets, std::vector<DockEntry>& dock,
         group.childWidgetIds = {targetId, sourceId};
         group.activeCategoryId = targetId;
         group.dissolveWhenSingle = true;
+        size_t previousRendererOwner = targetIndex;
+        bool transferRenderer = collection_renderer::CanTransfer(widgets, targetIndex, group);
+        if (!transferRenderer)
+        {
+            previousRendererOwner = sourceIndex;
+            transferRenderer = collection_renderer::CanTransfer(widgets, sourceIndex, group);
+        }
+        if (transferRenderer)
+            group.collectionRendererId = widgets[previousRendererOwner].collectionRendererId;
         widgets.push_back(std::move(group));
+        if (transferRenderer)
+            widgets[previousRendererOwner].collectionRendererId.clear();
         DetachGroupedSource(widgets, sourceId, sourceOwnerId);
         widgets[sourceIndex].selected = false;
         widgets[targetIndex].selected = false;
@@ -202,7 +213,7 @@ inline bool Dissolve(std::vector<DesktopWidget>& widgets, size_t groupIndex,
 {
     if (groupIndex >= widgets.size() || !ShouldDissolve(widgets[groupIndex]))
         return false;
-    const auto& group = widgets[groupIndex];
+    auto& group = widgets[groupIndex];
     if (!group.childWidgetIds.empty())
     {
         const auto child = std::find_if(widgets.begin(), widgets.end(),
@@ -220,6 +231,8 @@ inline bool Dissolve(std::vector<DesktopWidget>& widgets, size_t groupIndex,
                 return false;
         child->gridCell = std::move(landing);
         child->gridSpan = group.gridSpan;
+        if (collection_renderer::CanTransfer(widgets, groupIndex, *child))
+            child->collectionRendererId = std::move(group.collectionRendererId);
     }
     widgets.erase(widgets.begin() + static_cast<std::ptrdiff_t>(groupIndex));
     return true;

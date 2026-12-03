@@ -304,7 +304,8 @@ const snowdesktop::widget_runtime::LogicalSlotSnapshot* WidgetEngine::Collection
         ? &widget.collectionPresentation : nullptr;
 }
 
-void WidgetEngine::SyncCollectionPresentation(const std::wstring& id, size_t count, std::uint64_t layoutRevision,
+void WidgetEngine::SyncCollectionPresentation(const std::wstring& id, const std::wstring& ownerId,
+    size_t count, std::uint64_t layoutRevision,
     const std::function<const std::wstring&(size_t)>& keyAt,
     const std::function<LuaDesktopItemInfo(size_t, const std::wstring&, LuaCollectionIconSource&)>& resolve)
 {
@@ -313,13 +314,16 @@ void WidgetEngine::SyncCollectionPresentation(const std::wstring& id, size_t cou
     auto& widget = widgets_[at];
     if (!widget.manifest.extendsCollection || widget.preview) return;
     widget.nativeCollectionAttached = true;
-    if (widget.collectionLayoutRevision == layoutRevision && widget.collectionShellRevision == desktopDataRevision_ &&
+    const bool ownerChanged = widget.collectionOwnerId != ownerId;
+    if (!ownerChanged && widget.collectionLayoutRevision == layoutRevision &&
+        widget.collectionShellRevision == desktopDataRevision_ &&
         widget.collectionKeys.size() == count)
     {
         size_t row = 0;
         while (row < count && widget.collectionKeys[row] == keyAt(row)) ++row;
         if (row == count) return;
     }
+    if (ownerChanged) widget.collectionOwnerId = ownerId;
     widget.collectionLayoutRevision = layoutRevision;
     widget.collectionShellRevision = desktopDataRevision_;
     widget.collectionKeys.clear();
@@ -345,7 +349,7 @@ void WidgetEngine::SyncCollectionPresentation(const std::wstring& id, size_t cou
         members.push_back({ref, ref, "desktop.item", info.title, "collection", info.type, info.path, true});
     }
     auto& snapshot = widget.collectionPresentation;
-    if (snapshot.items == members) return;
+    if (!ownerChanged && snapshot.items == members) return;
     for (const auto& previous : snapshot.items) widget.itemReferences.erase(previous.reference);
     snapshot.items = std::move(members);
     ++snapshot.revision;

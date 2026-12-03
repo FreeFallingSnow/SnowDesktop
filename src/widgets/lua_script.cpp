@@ -162,10 +162,11 @@ void LuaScript::DrawPreview(ID2D1DeviceContext* context, RECT frame,
 
 void LuaScript::SyncStoragePresentation(WidgetEngine& engine)
 {
+    const auto* boundOwner = storage_->GetWidgetData();
     const auto* source = storage_->GetContentViewData();
-    if (!source) return;
+    if (!boundOwner || !source) return;
     const auto rows = storage_->VisibleDropMembers(*source);
-    engine.SyncCollectionPresentation(data_->id, rows.Count(), app_->layoutPassRevision_,
+    engine.SyncCollectionPresentation(data_->id, boundOwner->id, rows.Count(), app_->layoutPassRevision_,
         [&](size_t row) -> const std::wstring& { return rows.KeyAt(row); },
         [&](size_t row, const std::wstring& key, LuaCollectionIconSource& icon) {
             LuaDesktopItemInfo info;

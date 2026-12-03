@@ -902,7 +902,8 @@ public:
      * @return 桌面项目信息列表
      */
     std::vector<LuaDesktopItemInfo> RuntimeDesktopItems() const;
-    void SyncCollectionPresentation(const std::wstring& id, size_t count, std::uint64_t layoutRevision,
+    void SyncCollectionPresentation(const std::wstring& id, const std::wstring& ownerId,
+        size_t count, std::uint64_t layoutRevision,
         const std::function<const std::wstring&(size_t)>& keyAt,
         const std::function<LuaDesktopItemInfo(size_t, const std::wstring&, LuaCollectionIconSource&)>& resolve);
     bool DrawNativeCollectionIcon(const std::wstring& id, std::uint64_t token, const std::string& reference,

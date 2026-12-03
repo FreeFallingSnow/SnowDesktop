@@ -291,6 +291,7 @@ struct LuaWidget
     std::unordered_map<std::string, ItemReference> itemReferences;
     // Read-only render projection of DesktopWidget::itemKeys. Never persisted by Lua.
     std::vector<std::wstring> collectionKeys;
+    std::wstring collectionOwnerId;
     bool nativeCollectionAttached = false;
     std::uint64_t collectionLayoutRevision = 0;
     std::uint64_t collectionShellRevision = 0;
