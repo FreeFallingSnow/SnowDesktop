@@ -298,7 +298,7 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"floatingHotkeyModifiers", "Sets the Windows modifier mask for summoning the floating Dock."},
     {"floatingHotkeyVirtualKey", "Sets the Windows virtual key for summoning the floating Dock."},
     {"floatingEdgeSwipeEnabled", "Enables gesture-based invocation of the floating Dock subject to the fullscreen and monitor rules."},
-    {"summonOnAppMinimize", "Allows the window-action path to summon the Dock when an application window is minimized."},
+    {"summonOnAppMinimize", "Allows minimization of an individual application window to summon the Dock. Show Desktop uses the Dock's current visibility and layer."},
     {"edgeRevealGesture", "Selects the reveal trigger at the eligible screen edge. 0 uses swipe and 1 uses hover."},
     {"edgeHoverDelayMs", "Sets the dwell time in milliseconds for the hover reveal gesture."},
     {"fullscreenPolicy", "Controls Dock behavior in fullscreen. 0 permits it, 1 blocks gesture invocation, and 2 applies full protection. Per-executable exceptions can override it."},

@@ -25,7 +25,7 @@ void DesktopApp::ApplyWindowEdgeRevealSettings()
     {
         windowEdgeReveal_ = std::make_unique<snowdesktop::WindowEdgeReveal>(
             instance_, uiAnimationScheduler_,
-            [this](const RECT& bounds) { return GetDockWindowTransitionOcclusionRects(bounds); },
+            [this](const RECT& bounds) { return GetDockWindowTransitionOcclusionRects(bounds, true); },
             [this](const wchar_t* message) {
                 WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock, message, DiagnosticLogLevel::Debug);
             },
@@ -85,7 +85,6 @@ void DesktopApp::ToggleWindowEdgeReveal()
 
 bool DesktopApp::BeginWindowEdgeRevealPress(POINT point, WPARAM buttons)
 {
-    CancelWindowEdgeRevealClick();
     if (!generalSettings_.showDesktopOnWallpaperClick || snowdesktop::touch_input::routingTouch ||
         snowdesktop::private_pointer::Capture() || !IsWindowEdgeRevealWallpaperPoint(point, buttons))
         return false;

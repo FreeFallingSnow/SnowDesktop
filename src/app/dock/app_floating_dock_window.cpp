@@ -2,8 +2,6 @@
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_transition.h"
-#include "dock/dock_minimize_protocol.h"
-#include "desktop/window_edge_reveal.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
 #include "settings/animation_settings.h"
@@ -1114,7 +1112,7 @@ CalculateFloatingDockStableSourceRect(
         snowdesktop::floating_dock_rules::ExpandForBorderOverdraw(host.explicitDismissRect));
 }
 
-std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects(const RECT& dockAnchor) const
+std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects(const RECT& dockAnchor, bool showDesktop) const
 {
     std::vector<RECT> result;
     if (!generalSettings_.dockEnabled || !hwnd_ || !IsWindowVisible(hwnd_))
@@ -1125,13 +1123,11 @@ std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects(const RECT& 
         MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&guide), 2);
         result.push_back(guide);
     }
+    // Show Desktop follows the Dock's real layer. A rectangle cut out of
+    // the moving image would also erase the pixels under transparent glass.
+    if (showDesktop) return result;
+
     const HMONITOR targetMonitor = MonitorFromRect(&dockAnchor, MONITOR_DEFAULTTONEAREST);
-    const HWND receiver = controlHwnd_ ? controlHwnd_ : hwnd_;
-    const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(receiver);
-    const bool dockBatch = showDesktop && GetPropW(receiver, snowdesktop::WindowEdgeReveal::DockBatchProperty) ==
-        ULongToHandle(showDesktop);
-    const HWND dockBoundary = dockBatch ? reinterpret_cast<HWND>(
-        GetPropW(receiver, snowdesktop::WindowEdgeReveal::DockBoundaryProperty)) : nullptr;
     namespace zOrder = snowdesktop::popup_window_pair_z_order;
     // Only the Dock at the icon or thumbnail endpoint needs a cutout.
     // Other Docks keep their window order as the animation passes by.
@@ -1145,16 +1141,13 @@ std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects(const RECT& 
             const auto* host = FindPersistentDockHost(dock);
             const HWND transition = dockWindowTransition_
                 ? dockWindowTransition_->GetPresentationWindow() : nullptr;
-            if (!host || !IsWindowVisible(host->hwnd) || (!transition && !dockBatch))
+            if (!host || !IsWindowVisible(host->hwnd) || !transition)
                 continue;
             const HWND next = GetWindow(host->hwnd, GW_HWNDNEXT);
             const HWND pairEnd = host->backdrop.IsBackdropWindow(next) ? next : host->hwnd;
-            const HWND presentation = dockBatch
-                ? (zOrder::IsTopmost(dockBoundary) ? dockBoundary : nullptr)
-                : transition;
             // A real Dock above the animation already supplies occlusion,
             // including its transparent areas. A second cutout erases them.
-            if (presentation && zOrder::IsTopmost(pairEnd) && zOrder::IsAbove(pairEnd, presentation))
+            if (zOrder::IsTopmost(pairEnd) && zOrder::IsAbove(pairEnd, transition))
                 continue;
             // If Windows refused to restack an independent Host, mask just its
             // visible content instead of sinking the whole effect to desktop.

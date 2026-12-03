@@ -24,7 +24,6 @@ public:
     struct DockAnimationTarget { RECT anchor; int effect; int position; };
     using DockAnimationProvider = std::function<std::optional<DockAnimationTarget>(HWND)>;
     using WindowEligibility = std::function<bool(HWND)>;
-    inline static constexpr wchar_t DockBatchProperty[] = L"SnowDesktop.Dock.ShowDesktopMinimizeBatch";
     inline static constexpr wchar_t DockBoundaryProperty[] = L"SnowDesktop.Dock.ShowDesktopDockBoundary";
     inline static constexpr wchar_t DockDeferredStackProperty[] = L"SnowDesktop.Dock.ShowDesktopDeferredStack";
 

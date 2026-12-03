@@ -147,9 +147,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         CancelDockWindowActivationObservation(source);
         PrepareDockWindowMinimize(source, L"helper-application-minimize", deadline);
         const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(hwnd);
-        const bool dockBatch = showDesktop && GetPropW(hwnd, snowdesktop::WindowEdgeReveal::DockBatchProperty) ==
-            ULongToHandle(showDesktop);
-        if (!dockBatch && dockWindowTransition_ && snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()))
+        if (!showDesktop && dockWindowTransition_ && snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()))
             if (const auto target = dockWindowTransition_->ResolveMinimizeTarget(source))
                 KeepDockTopmostForAction(target->anchor, dockSettings_.summonOnAppMinimize);
         return 1;
@@ -180,7 +178,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         HWND dockBoundary = nullptr;
         if (!slideToEdge)
         {
-            SetPropW(hwnd, Reveal::DockBatchProperty, ULongToHandle(action));
             // Keep the animation below the visible content/backdrop pairs
             // while retaining its topmost band above the desktop.
             for (const auto& host : persistentDockHosts_)
@@ -194,7 +191,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     dockBoundary = tail;
             }
         }
-        else RemovePropW(hwnd, Reveal::DockBatchProperty);
         if (dockBoundary) SetPropW(hwnd, Reveal::DockBoundaryProperty, dockBoundary);
         else RemovePropW(hwnd, Reveal::DockBoundaryProperty);
         LARGE_INTEGER groupBegin{}, frequency{};
@@ -270,11 +266,14 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             msg, wp, lp, shellMenuResult))
         return shellMenuResult;
 
+    const bool desktopButtonDown = hwnd == hwnd_ &&
+        (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN ||
+         msg == WM_LBUTTONDBLCLK || msg == WM_RBUTTONDBLCLK || msg == WM_MBUTTONDBLCLK);
+    if (desktopButtonDown) CancelWindowEdgeRevealClick();
+
     // A delivered desktop press is already authoritative. Do not ask global
     // key polling to rediscover it: cross-integrity input can hide that state.
-    if (hwnd == hwnd_ && floatingDockVisible_ &&
-        (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN ||
-         msg == WM_LBUTTONDBLCLK || msg == WM_RBUTTONDBLCLK || msg == WM_MBUTTONDBLCLK))
+    if (desktopButtonDown && floatingDockVisible_)
     {
         const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         POINT screen = point;
@@ -533,7 +532,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_LBUTTONDOWN:
     {
-        CancelWindowEdgeRevealClick();
         const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt))
         {
@@ -851,7 +849,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_RBUTTONDOWN:
     case WM_RBUTTONDBLCLK:
-        CancelWindowEdgeRevealClick();
         if (IsPointInUsageGuide({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return 0;
         OnRightButtonDown(nullptr, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
         return 0;
@@ -879,7 +876,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_LBUTTONDBLCLK:
     {
-        CancelWindowEdgeRevealClick();
         CancelRenameClick();
         POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         if (!IsPointOccludedByOpenPopup(pt) && !GetDockContainerAtPoint(pt))

@@ -1,6 +1,7 @@
 #include "ui/render/app_font.h"
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
+#include "dock/dock_minimize_protocol.h"
 #include "dock/dock_window_transition.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
@@ -470,8 +471,10 @@ void DesktopApp::InitializeDockWindowTransition()
                 // The observer retains the Dock selected by the original
                 // action, including a click on a different monitor. Reuse it
                 // for native animations instead of resolving from the source.
+                const HWND receiver = controlHwnd_ ? controlHwnd_ : hwnd_;
                 if (generalSettings_.dockEnabled && !reloading_ &&
                     dockSettings_.summonOnAppMinimize &&
+                    !snowdesktop::dock_minimize::CurrentShowDesktopAction(receiver) &&
                     !RecheckFullscreenSource(target.monitor).has_value())
                 {
                     for (const auto& host : persistentDockHosts_)
@@ -509,7 +512,7 @@ void DesktopApp::InitializeDockWindowTransition()
                     });
             });
         dockWindowTransition_->SetOcclusionRectsProvider([this](const RECT& dockAnchor) {
-            return GetDockWindowTransitionOcclusionRects(dockAnchor);
+            return GetDockWindowTransitionOcclusionRects(dockAnchor, false);
         });
         dockWindowTransition_->SetPresentationCallback([this](HWND presentation) {
             if (!presentation) ReleaseTemporaryDockActionPromotion();
