@@ -650,8 +650,6 @@ void DesktopApp::DrawDockRunningApp(ID2D1DeviceContext* ctx,
     const bool darkText = CurrentDockAppearance(dockMonitor).contentTheme == 1;
     const bool verticalDock = layout.position == DockPosition::Left ||
         layout.position == DockPosition::Right;
-    const bool pendingRestore = windowEdgeReveal_ &&
-        windowEdgeReveal_->HasPendingRestore(app.window, app.trackedWindows);
     if (app.minimizedThumbnail)
     {
         const float edge = static_cast<float>(iconSize);
@@ -726,21 +724,6 @@ void DesktopApp::DrawDockRunningApp(ID2D1DeviceContext* ctx,
         DrawIconShadow(ctx, badge, GetItemLayoutScale(badge),
             iconShadows_.DockThumbnailBadgeStrength(), 0, drawBadge, {appIcon, presence});
         drawBadge(ctx);
-        if (pendingRestore && fill)
-        {
-            const auto color = snowdesktop::dock_window_rules::ResolveDockRunningIndicatorColor(darkText, false, true);
-            fill->SetColor(D2D1::ColorF(color.red, color.green, color.blue, color.alpha * presence));
-            D2D1_POINT_2F indicator{(rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f};
-            const float gap = std::max(3.0f, iconSize * 0.06f);
-            switch (layout.position)
-            {
-            case DockPosition::Top: indicator.y = iconRect.top - gap; break;
-            case DockPosition::Left: indicator.x = iconRect.left - gap; break;
-            case DockPosition::Right: indicator.x = iconRect.right + gap; break;
-            default: indicator.y = iconRect.bottom + gap; break;
-            }
-            DrawDockPendingRestoreIndicator(ctx, fill.Get(), indicator, std::max(1.7f, iconSize * 0.038f), verticalDock);
-        }
         return;
     }
 
@@ -770,6 +753,8 @@ void DesktopApp::DrawDockRunningApp(ID2D1DeviceContext* ctx,
         return;
     }
 
+    const bool pendingRestore = windowEdgeReveal_ &&
+        windowEdgeReveal_->HasPendingRestore(app.window, app.trackedWindows);
     const float dotRadius = std::max(1.7f, iconSize * 0.038f);
     const float indicatorGap = std::max(3.0f, iconSize * 0.06f);
     D2D1_POINT_2F center{};
