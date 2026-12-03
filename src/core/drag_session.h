@@ -28,8 +28,9 @@ struct SlotFeedbackKey
     std::uint64_t revision = 0;
     std::uint32_t variant = 0;
     bool hasItem = false;
+    float itemPad = 0.f;
 
-    static std::optional<SlotFeedbackKey> From(Slot* slot);
+    static std::optional<SlotFeedbackKey> From(Slot* slot, float itemPad);
 
     bool operator==(const SlotFeedbackKey& other) const
     {
@@ -45,7 +46,8 @@ struct SlotFeedbackKey
             index == other.index &&
             revision == other.revision &&
             variant == other.variant &&
-            hasItem == other.hasItem;
+            hasItem == other.hasItem &&
+            itemPad == other.itemPad;
     }
 };
 
@@ -54,6 +56,7 @@ struct InsertionFeedback
     RECT bounds{};
     std::size_t index = 0;
     HitRegion region = HitRegion::None;
+    float itemPad = 0.f;
 };
 }
 
@@ -291,7 +294,7 @@ public:
      * @param targetSlot      目标插槽指针
      * @param targetRegion    命中区域类型
      */
-    bool UpdateTarget(Container* targetContainer, Slot* targetSlot, HitRegion targetRegion);
+    bool UpdateTarget(Container* targetContainer, Slot* targetSlot, HitRegion targetRegion, float itemPad = 0.f);
 
     /**
      * @brief 更新桌面放置反馈使用的请求网格。

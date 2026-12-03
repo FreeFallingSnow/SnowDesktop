@@ -7,7 +7,7 @@
 #include <utility>
 
 std::optional<snowdesktop::drag_target::SlotFeedbackKey>
-snowdesktop::drag_target::SlotFeedbackKey::From(Slot* slot)
+snowdesktop::drag_target::SlotFeedbackKey::From(Slot* slot, float itemPad)
 {
     if (!slot) return std::nullopt;
     const auto& identity = slot->GetFeedbackIdentity();
@@ -19,6 +19,7 @@ snowdesktop::drag_target::SlotFeedbackKey::From(Slot* slot)
         identity.revision,
         identity.variant,
         slot->GetItem() != nullptr,
+        itemPad,
     };
 }
 
@@ -71,7 +72,7 @@ bool DragSession::UpdateActionFromMods(int mods, DropAction defaultAction)
 }
 
 bool DragSession::UpdateTarget(Container* targetContainer, Slot* targetSlot,
-    HitRegion targetRegion)
+    HitRegion targetRegion, float itemPad)
 {
     if (placementAfterViewChange_ != targetContainer)
         placementAfterViewChange_ = nullptr;
@@ -83,7 +84,7 @@ bool DragSession::UpdateTarget(Container* targetContainer, Slot* targetSlot,
             ? targetContainer->GetSlotGeneration()
             : 0;
     const auto nextFeedbackKey =
-        snowdesktop::drag_target::SlotFeedbackKey::From(targetSlot);
+        snowdesktop::drag_target::SlotFeedbackKey::From(targetSlot, itemPad);
     const auto hasRole = [](const auto& key) { return key && key->role != SlotFeedbackRole::None; };
     const bool slotChanged =
         hasRole(targetSlotFeedbackKey_) || hasRole(nextFeedbackKey)
@@ -94,7 +95,9 @@ bool DragSession::UpdateTarget(Container* targetContainer, Slot* targetSlot,
     const bool presentationChanged =
         targetContainer_ != targetContainer ||
         slotChanged ||
-        targetRegion_ != targetRegion;
+        targetRegion_ != targetRegion ||
+        (targetSlotFeedbackKey_ && nextFeedbackKey &&
+            targetSlotFeedbackKey_->itemPad != nextFeedbackKey->itemPad);
     targetContainer_ = targetContainer;
     targetSlot_ = targetSlot;
     targetSlotGeneration_ = nextGeneration;
@@ -116,7 +119,7 @@ std::optional<snowdesktop::drag_target::InsertionFeedback> DragSession::ItemInse
     const auto& slot = *targetSlotFeedbackKey_;
     if (slot.role != SlotFeedbackRole::None && slot.role != SlotFeedbackRole::FileGroupHosted)
         return std::nullopt;
-    return snowdesktop::drag_target::InsertionFeedback{slot.bounds, slot.index, targetRegion_};
+    return snowdesktop::drag_target::InsertionFeedback{slot.bounds, slot.index, targetRegion_, slot.itemPad};
 }
 
 bool DragSession::UpdatePresentationAnchor(const GridCell& cell)

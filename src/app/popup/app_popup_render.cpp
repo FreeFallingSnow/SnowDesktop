@@ -488,46 +488,19 @@ void DesktopApp::DrawCollectionPopup(
         DrawFileDropPlaceholders(ctx, &widget, group);
         if (dragSession_.TargetContainer() == group)
         {
-            const RECT viewport = group->GetContentViewportRect();
             if (insertion)
             {
-                RECT visible{};
-                if (IntersectRect(&visible, &viewport, &insertion->bounds))
-                {
-                    ctx->PushAxisAlignedClip(ToD2DRect(viewport), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-                    if (insertion->region == HitRegion::Empty)
-                    {
-                        const Slot marker(group, visible, insertion->index);
-                        marker.DrawDropIndicator(ctx, HitRegion::Empty);
-                    }
-                    else
-                    {
-                        // Keep the insertion edge visible in the popup even
-                        // when the slot meets a clipped grid boundary.
-                        const bool above = insertion->region == HitRegion::SortBefore;
-                        const int thickness = std::max(3, ScaleWidgetCu(3.0f, popupMetrics.scale));
-                        RECT marker = visible;
-                        if (group->GetInsertionStyle() == BarStyle::HBar)
-                        {
-                            marker.top = above ? visible.top : std::max(visible.top, visible.bottom-thickness);
-                            marker.bottom = std::min(visible.bottom, marker.top+thickness);
-                        }
-                        else
-                        {
-                            marker.left = above ? visible.left : std::max(visible.left, visible.right-thickness);
-                            marker.right = std::min(visible.right, marker.left+thickness);
-                        }
-                        DrawD2DRoundedRectangle(ctx, marker, thickness*0.5f,
-                            D2D1::ColorF(0.39f, 0.66f, 1.0f, 0.95f), D2D1::ColorF(0, 0, 0, 0), 0.f);
-                    }
-                    ctx->PopAxisAlignedClip();
-                }
+                // Use the native slot renderer with the same neighboring-gap
+                // compensation used when the hit was resolved.
+                const Slot marker(group, insertion->bounds, insertion->index);
+                marker.DrawDropIndicator(ctx, insertion->region, insertion->itemPad);
             }
             else
             {
                 auto* slot = dragSession_.TargetSlot();
                 const auto region = dragSession_.TargetRegion();
                 group->DrawDropPreview(ctx, slot, region);
+                const RECT viewport = group->GetContentViewportRect();
                 // An empty hosted member grid can accept an append before it
                 // has drawable slots. Present the first cell in that case.
                 if (!slot && (region == HitRegion::SortAfter || region == HitRegion::Empty) &&

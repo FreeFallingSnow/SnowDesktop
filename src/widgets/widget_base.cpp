@@ -1162,30 +1162,36 @@ void WidgetContainer::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRe
         return;
     }
     if (!slot || !ctx) return;
+    slot->DrawDropIndicator(ctx, region, GetDropInsertionPad(slot, region));
+}
+
+float WidgetContainer::GetDropInsertionPad(Slot* slot, HitRegion region)
+{
+    if (!slot || (region != HitRegion::SortBefore && region != HitRegion::SortAfter))
+        return 0.f;
     const bool verticalBar =
         GetInsertionStyle() == BarStyle::VBar;
-    float itemPad = 0.0f;
-    auto& slots = GetSlots();
+    const auto& slots = GetSlots();
     for (size_t i = 0; i < slots.size(); ++i)
     {
         if (slots[i].get() != slot) continue;
         if (region == HitRegion::SortBefore && i > 0)
         {
-            itemPad = snowdesktop::widget_item_layout::
+            return snowdesktop::widget_item_layout::
                 InsertionBoundaryPad(
                     slots[i - 1]->GetBounds(),
                     slots[i]->GetBounds(), verticalBar);
         }
         else if (region == HitRegion::SortAfter && i + 1 < slots.size())
         {
-            itemPad = snowdesktop::widget_item_layout::
+            return snowdesktop::widget_item_layout::
                 InsertionBoundaryPad(
                     slots[i]->GetBounds(),
                     slots[i + 1]->GetBounds(), verticalBar);
         }
         break;
     }
-    slot->DrawDropIndicator(ctx, region, itemPad);
+    return 0.f;
 }
 
 DropReceipt WidgetContainer::OnItemsDropped(const ItemDrop& drop)

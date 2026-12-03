@@ -277,6 +277,7 @@ public:
     std::wstring GetDragHint(Slot* slot, HitRegion region,
         const std::vector<Item*>& sourceItems, Container* origin, int mods) const override;
     void DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion region) override;
+    virtual float GetDropInsertionPad(Slot* slot, HitRegion region);
     bool NeedsShellReloadAfterDrop() const override { return true; }
 
     // ── Member access — subclasses override ──────────────
@@ -1085,6 +1086,7 @@ public:
     HitRegion HitTestDrag(POINT pt, Slot*& outSlot) override;
     void DrawDropPreview(ID2D1DeviceContext* context, Slot* slot,
         HitRegion region) override;
+    float GetDropInsertionPad(Slot* slot, HitRegion region) override;
     std::wstring GetDragHint(Slot* slot, HitRegion region,
         const std::vector<Item*>& sourceItems, Container* origin,
         int mods) const override;

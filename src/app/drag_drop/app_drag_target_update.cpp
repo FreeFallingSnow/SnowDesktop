@@ -155,7 +155,16 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
         target.region = snowdesktop::popup_drag_rules::IsAfterInsertionMidpoint(bounds, clientPoint, vertical)
             ? HitRegion::SortAfter : HitRegion::SortBefore;
     }
-    dragSession_.UpdateTarget(target.container, target.slot, target.region);
+    float itemPad = 0.f;
+    if (popupHit && target.slot &&
+        (target.region == HitRegion::SortBefore || target.region == HitRegion::SortAfter))
+    {
+        const auto role = target.slot->GetFeedbackIdentity().role;
+        if (role == SlotFeedbackRole::None || role == SlotFeedbackRole::FileGroupHosted)
+            if (auto* group = GetGroupPopupView(); group && group == target.container)
+                itemPad = group->GetDropInsertionPad(target.slot, target.region);
+    }
+    dragSession_.UpdateTarget(target.container, target.slot, target.region, itemPad);
 }
 
 void DesktopApp::RefreshDragTargetAt(POINT clientPoint, int mods)
