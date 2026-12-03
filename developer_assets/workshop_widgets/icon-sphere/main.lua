@@ -1,5 +1,4 @@
 local FRAME = "sphere.spin"
-local HOVER_TIMER, HOVER_MS = "sphere.hover", 300
 local CAMERA_DISTANCE = 3.5
 local WHEEL_ANGLE = math.rad(28) -- travel supplied by one wheel detent
 local WHEEL_MAX_BUFFER = 3 * WHEEL_ANGLE
@@ -66,7 +65,7 @@ end
 local function setup(context)
     return { axes = {{x=1,y=0,z=0}, {x=0,y=1,z=0}, {x=0,y=0,z=1}},
         points = {}, projected = {}, preview = context.preview, iconScale = 0, iconSizePercent = iconSizePercent(),
-        canShowTooltip = not context.preview and widget.hasFeature("schedule.basic") and widget.hasFeature("interaction.tooltip"),
+        canShowTooltip = not context.preview and widget.hasFeature("interaction.tooltip"),
         canAnchorTooltip = widget.hasFeature("interaction.tooltip.anchor") }
 end
 
@@ -120,31 +119,28 @@ local function sphereMoving(model)
     return model.drag or model.spin or (model.wheel and model.wheel.travel > 0)
 end
 
-local function hideTooltip(model, rendering)
-    if model.hoverScheduled then schedule.cancel(HOVER_TIMER) end
-    model.hoverScheduled, model.hoverRef = false, nil
+local function hideTooltip(model)
     if model.tooltip then
         model.tooltip = nil
-        if not rendering then widget.invalidate() end
+        widget.invalidate()
     end
 end
 
-local function requestTooltip(model)
-    if model.canShowTooltip and model.hoverX and not model.hoverScheduled then
-        model.hoverScheduled = schedule.after(HOVER_TIMER, HOVER_MS)
-    end
+local function hoveredItem(model)
+    if not model.canShowTooltip or not model.hoverX or sphereMoving(model) or
+        not interaction.isHovered("globe") then return end
+    local hit = iconAt(model, model.hoverX, model.hoverY)
+    local item = hit and hit.point.item
+    if item and item.title and item.title ~= "" then return hit end
 end
 
 local function trackHover(model, x, y)
     if not model.canShowTooltip then return end
     model.hoverX, model.hoverY = x, y
-    if sphereMoving(model) then return end
-    local hit = iconAt(model, x, y)
-    local ref = hit and hit.point.item and hit.point.item.reference
-    if model.hoverRef == ref then return end
-    hideTooltip(model)
-    model.hoverRef = ref
-    if ref then requestTooltip(model) end
+    local hovered = hoveredItem(model)
+    if hovered == model.tooltip then return end
+    model.tooltip = hovered
+    widget.invalidate()
 end
 
 -- Intersect the pointer's camera ray with the sphere used by project().
@@ -247,6 +243,7 @@ local function advanceWheel(model, wheel, dt)
     local x, y, z = position(model.points[wheel.index], table.unpack(model.axes))
     local target = surfacePoint(model, wheel.x, wheel.y)
     local axis, angle = rotationBetween({x=x,y=y,z=z}, target)
+    local needsPaint = false
     -- Pass near each ordered member. Input supplies the rotation distance.
     if angle <= wheel.passAngle + 0.0001 then
         if #model.points == 1 then wheel.travel = 0 end
@@ -255,20 +252,19 @@ local function advanceWheel(model, wheel, dt)
         local step = math.min(wheel.travel * (1 - math.exp(-dt/55)), dt*0.0050, angle-wheel.passAngle)
         rotate(model, axis, step)
         wheel.travel = wheel.travel - step
-        widget.invalidate()
+        needsPaint = true
     end
     if wheel.travel > 0.001 then
         animation.requestFrame(FRAME)
     else
         wheel.travel = 0
-        requestTooltip(model)
+        needsPaint = needsPaint or model.hoverX ~= nil
     end
+    if needsPaint then widget.invalidate() end
 end
 
 local function render(_, model)
-    local previousRevision = model.revision
     readCollection(model, model.preview)
-    if model.revision ~= previousRevision then hideTooltip(model, true) end
     local w, h = layout.width(), layout.height()
     local short = math.min(w, h)
     if short < 2 then return end
@@ -309,7 +305,8 @@ local function render(_, model)
             draw.glyph(utf8.char(glyphs[index]), p.x, p.y, size * 0.58, 0xFFFFFF, "fa", alpha)
         end
     end
-    local hovered = model.tooltip and interaction.isHovered("globe") and model.tooltip
+    local hovered = hoveredItem(model)
+    model.tooltip = hovered
     local anchor = hovered and model.canAnchorTooltip and {
         x=hovered.x-hovered.size/2, y=hovered.y-hovered.size/2,
         width=hovered.size, height=hovered.size,
@@ -334,22 +331,7 @@ end
 
 local function event(_, model, e)
     if e.kind == "settings.changed" then
-        hideTooltip(model)
         refreshIconSize(model)
-    elseif e.kind == "schedule" and e.id == HOVER_TIMER then
-        model.hoverScheduled = false
-        if not model.hoverX or not interaction.isHovered("globe") or sphereMoving(model) then
-            model.hoverRef = nil
-            return
-        end
-        local hit = iconAt(model, model.hoverX, model.hoverY)
-        local item = hit and hit.point.item
-        model.hoverRef = item and item.reference or nil
-        local hovered = item and item.title and item.title ~= "" and hit or nil
-        if hovered ~= model.tooltip then
-            model.tooltip = hovered
-            widget.invalidate()
-        end
     elseif e.kind == "selection" and e.selected == false and model.selectedRef then
         model.selectedRef, model.clickedRef = nil, nil
         widget.invalidate()
@@ -364,13 +346,12 @@ local function event(_, model, e)
         if not spin then return end
         rotate(model, spin.axis, spin.speed * dt)
         spin.speed = spin.speed * math.exp(-dt / 180)
-        widget.invalidate()
         if math.abs(spin.speed) > 0.00006 then
             animation.requestFrame(FRAME)
         else
             model.spin = nil
-            requestTooltip(model)
         end
+        widget.invalidate()
     elseif e.kind == "action" then
         if e.source == "contextMenu" then
             for _, percent in ipairs(sizePresets) do
@@ -381,6 +362,7 @@ local function event(_, model, e)
                 end
             end
         elseif e.id == "down" then
+            model.hoverX, model.hoverY = nil, nil
             hideTooltip(model)
             stop(model)
             if not model.radius then return end
@@ -413,9 +395,9 @@ local function event(_, model, e)
             model.drag = nil
             trackHover(model, e.x, e.y)
         elseif e.id == "wheel" then
-            hideTooltip(model)
             model.hoverX, model.hoverY = e.x, e.y
             scroll(model, e)
+            if sphereMoving(model) then hideTooltip(model) end
         elseif e.id == "select" or e.id == "activate" then
             if model.moved and e.source ~= "keyboard" then return end
             local hit = e.source ~= "keyboard" and iconAt(model, e.x, e.y)
