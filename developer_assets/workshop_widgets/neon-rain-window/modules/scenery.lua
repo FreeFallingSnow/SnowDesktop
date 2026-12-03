@@ -49,12 +49,9 @@ function scene.drawAir(atlas, art, shoreline, seconds, pixel, flights)
         art.width * 0.65, mistHeight, 0.62)
     local birdSize = math.min(10 * pixel, math.min(art.width, art.height) * 0.050)
     local spacingY = skyHeight * 0.046
-    if #flights == 0 then
-        local lead = (seconds * 22 + art.width * 0.71) % (art.width + birdSize * 5) - birdSize * 2
-        drawBirdPair(atlas, art.x + lead, art.y + skyHeight * 0.24, pixel,
-            birdSize, birdSize * 0.92, spacingY, seconds * 6.2)
-        return
-    end
+    local patrol = (seconds * 22 + art.width * 0.71) % (art.width + birdSize * 5) - birdSize * 2
+    drawBirdPair(atlas, art.x + patrol, art.y + skyHeight * 0.24, pixel,
+        birdSize, birdSize * 0.92, spacingY, seconds * 6.2)
 
     birdSize = birdSize * 1.28
     for _, flight in ipairs(flights) do
