@@ -284,7 +284,8 @@ void DesktopApp::OnMouseLeave()
     POINT hoverScreenPoint = hoverPoint;
     const HWND hoverWindow = hoverPointAvailable &&
         ClientToScreen(hwnd_, &hoverScreenPoint)
-        ? snowdesktop::private_pointer::WindowAtPoint(hoverScreenPoint) : nullptr;
+        ? snowdesktop::ResolveNativeTooltipHoverWindow(
+            snowdesktop::private_pointer::WindowAtPoint(hoverScreenPoint)) : nullptr;
     const HWND hoverRoot = hoverWindow
         ? GetAncestor(hoverWindow, GA_ROOT) : nullptr;
     // A leave belongs to an HWND, not the logical Dock. Capture release or

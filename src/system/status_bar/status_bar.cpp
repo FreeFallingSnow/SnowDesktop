@@ -676,7 +676,7 @@ struct StatusBar::Impl
         }
         void SyncTooltip(bool immediate = false)
         {
-            if (!InputAvailable() || GetCapture() || trayMenu.tracker.Armed())
+            if (!InputAvailable() || trayMenu.tracker.Armed())
             { tooltip.Hide(); return; }
             const auto placement = monitorLayout.position == DockPosition::Bottom
                 ? NativeTooltipPlacement::Above : NativeTooltipPlacement::Below;

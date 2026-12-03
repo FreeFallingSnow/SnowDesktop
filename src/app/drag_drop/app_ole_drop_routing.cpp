@@ -497,7 +497,8 @@ bool DesktopApp::TryGetDesktopHoverPointFromCursor(
         !snowdesktop::private_pointer::CursorPosition(&screenPoint))
         return false;
     if (!IsDesktopInteractionSurfaceWindow(
-            snowdesktop::private_pointer::WindowAtPoint(screenPoint)))
+            snowdesktop::ResolveNativeTooltipHoverWindow(
+                snowdesktop::private_pointer::WindowAtPoint(screenPoint))))
         return false;
 
     point = screenPoint;

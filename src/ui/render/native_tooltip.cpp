@@ -11,6 +11,7 @@
 #include <dcomp.h>
 #include <d2d1_1.h>
 #include <shellscalingapi.h>
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 
@@ -122,6 +123,7 @@ struct NativeTooltip::Impl
     NativeTooltipTextLayout measured;
     RECT anchor{}, bounds{}, fixedPanel{};
     NativeTooltipTextLayout fixedLayout;
+    std::optional<POINT> hoverPosition;
     bool allowCapture = false;
     float opacity = 1.0f;
     NativeTooltipPlacement placement = NativeTooltipPlacement::Below;
@@ -186,7 +188,15 @@ struct NativeTooltip::Impl
         paintDirty = true;
         hidingWindow = false;
     }
-    void Hide() { HideWindow(); state.Leave(); fixedPanel = {}; fixedLayout = {}; allowCapture = false; }
+    void Hide()
+    {
+        HideWindow();
+        state.Leave();
+        fixedPanel = {};
+        fixedLayout = {};
+        hoverPosition.reset();
+        allowCapture = false;
+    }
     void Close()
     {
         Hide();
@@ -308,6 +318,16 @@ struct NativeTooltip::Impl
         result = composition->Commit();
         return FAILED(result) || backdrop.CommitSrgbContent() ? result : E_FAIL;
     }
+    bool KeepsHoverDuringCapture(HWND capture, POINT pointer, bool hasPointer) const
+    {
+        if (!visible || !hoverPosition || !hasPointer ||
+            (capture != owner && !IsChild(owner, capture)))
+            return false;
+        const int toleranceX = std::max(1, GetSystemMetricsForDpi(SM_CXDRAG, dpi) / 2);
+        const int toleranceY = std::max(1, GetSystemMetricsForDpi(SM_CYDRAG, dpi) / 2);
+        return std::abs(pointer.x - hoverPosition->x) <= toleranceX &&
+            std::abs(pointer.y - hoverPosition->y) <= toleranceY;
+    }
     void Sync(bool show)
     {
         GUITHREADINFO input{sizeof(input)};
@@ -315,7 +335,12 @@ struct NativeTooltip::Impl
             (input.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE));
         if (state.key.empty() || state.text.empty() || !owner || !IsWindowVisible(owner) || !composition || !text)
         { Hide(); return; }
-        if ((!dragFeedback && !menuFeedback && !allowCapture && GetCapture()) || (!menuFeedback && inMenu)) { Hide(); return; }
+        const HWND capture = GetCapture();
+        POINT pointer{};
+        const bool hasPointer = GetCursorPos(&pointer) != FALSE;
+        const bool blockedByCapture = !dragFeedback && !menuFeedback && !allowCapture &&
+            capture && !KeepsHoverDuringCapture(capture, pointer, hasPointer);
+        if (blockedByCapture || (!menuFeedback && inMenu)) { Hide(); return; }
         if (!EnsureWindow()) return;
         MONITORINFO monitor{sizeof(monitor)};
         const auto handle = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
@@ -426,6 +451,8 @@ struct NativeTooltip::Impl
             if (visible && provider && UiaClientsAreListening()) UiaRaiseAutomationEvent(provider.Get(), UIA_ToolTipOpenedEventId);
         }
         else if (visible && glass) backdrop.SetVisible(true);
+        if (visible && !capture && hasPointer)
+            hoverPosition = pointer;
     }
     static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM wp, LPARAM lp)
     {
@@ -490,6 +517,13 @@ struct NativeTooltip::Impl
 
 NativeTooltip::NativeTooltip() : impl_(std::make_unique<Impl>()) {}
 NativeTooltip::~NativeTooltip() { Close(); }
+HWND ResolveNativeTooltipHoverWindow(HWND hit)
+{
+    if (hit && std::find(nativeTooltipWindows.begin(), nativeTooltipWindows.end(), hit) != nativeTooltipWindows.end())
+        if (const HWND owner = GetWindow(hit, GW_OWNER)) return owner;
+    return hit;
+}
+
 void NativeTooltip::Configure(HWND owner, IDCompositionDesktopDevice* composition,
     IDWriteFactory* text, const PersonalizationSettings& appearance, DrawBackground drawBackground)
 {

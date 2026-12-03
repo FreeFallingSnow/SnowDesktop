@@ -268,7 +268,7 @@ void DesktopApp::SyncDockTitleTooltip()
         dockTitleTooltip_.Hide();
         return;
     }
-    const HWND hit = snowdesktop::private_pointer::WindowAtPoint(screen);
+    const HWND hit = snowdesktop::ResolveNativeTooltipHoverWindow(snowdesktop::private_pointer::WindowAtPoint(screen));
     POINT point = screen;
     ScreenToClient(hwnd_, &point);
     for (const auto& host : persistentDockHosts_)
@@ -324,13 +324,12 @@ void DesktopApp::SyncLuaWidgetTooltip()
         return;
     }
 
-    const HWND hit = snowdesktop::private_pointer::WindowAtPoint(screen);
+    const HWND hit = snowdesktop::ResolveNativeTooltipHoverWindow(snowdesktop::private_pointer::WindowAtPoint(screen));
     POINT point = screen;
     ScreenToClient(hwnd_, &point);
     HWND owner = hwnd_;
     std::wstring widgetId;
     std::string_view surface = "desktop";
-    bool allowCapturedPress = false;
     RECT frame{};
     if (!luaWidgetPanelRequest_.widgetId.empty() && luaWidgetPanelAnimation_.IsInteractive() &&
         floatingPopupHwnd_ && (hit == floatingPopupHwnd_ || IsChild(floatingPopupHwnd_, hit)))
@@ -351,11 +350,6 @@ void DesktopApp::SyncLuaWidgetTooltip()
             {
                 widgetId = widget->id;
                 frame = GetStandaloneWidgetFrameRect(widgets_[index]);
-                // PointerUp clears the Lua capture before repainting, while
-                // the desktop still owns the press and the native capture.
-                allowCapturedPress = widgets_[index].HasCollectionRenderer() &&
-                    mouseDown_ && mouseDownWidgetIndex_ == index &&
-                    snowdesktop::private_pointer::Capture() == hwnd_;
             }
         }
     }
@@ -375,7 +369,7 @@ void DesktopApp::SyncLuaWidgetTooltip()
     IntersectRect(&bounds, &bounds, &frame);
     OffsetRect(&bounds, virtualLeft_, virtualTop_);
     ConfigureFixedTooltip(luaWidgetTooltip_, owner);
-    luaWidgetTooltip_.ShowAt(std::move(name), bounds, measured, allowCapturedPress);
+    luaWidgetTooltip_.ShowAt(std::move(name), bounds, measured);
 }
 
 void DesktopApp::ClearInlineTooltipBackdrop(std::uintptr_t ownerKey)

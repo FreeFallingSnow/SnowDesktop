@@ -12,8 +12,12 @@ struct ID2D1DeviceContext;
 namespace snowdesktop
 {
 struct NativeTooltipTextLayout;
+// Tooltip windows do not own a hover target. Resolve the source host before
+// hit-testing that host's content at the live pointer position.
+HWND ResolveNativeTooltipHoverWindow(HWND hit);
+
 // UI-thread-only, nonactivating popup; owns no graphics device or worker.
-// The owner must Hide on capture/menu/fullscreen/target removal and Close
+// The owner must Hide on drag/menu/fullscreen/target removal and Close
 // before destroying its HWND. Configure again after graphics device recovery.
 class NativeTooltip final
 {
@@ -42,7 +46,7 @@ public:
     void Invalidate();
     bool Visible() const;
     HWND Window() const;
-    // Drag feedback must remain visible during capture/OLE; hover tips hide.
+    // Drag feedback remains visible throughout capture/OLE.
     void SetDragFeedback(bool enabled);
     // Menu-owned hints remain visible while the modal menu holds capture.
     // The menu must hide/close them on hover changes and before it returns.
