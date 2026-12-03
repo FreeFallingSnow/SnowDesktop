@@ -36,6 +36,7 @@ constexpr UINT kDockEdgeSpread = 41937, kDockEdgeCenter = 41938, kDockRunningAre
 constexpr UINT kDockShowWindowTitles = 41940;
 constexpr UINT kDockWindowTitleScope = 41941;
 constexpr UINT kDockMultiIsland = 41942, kDockSingleIsland = 41943;
+constexpr UINT kDockRunningAreaScope = 41944, kDockRunningAreaAll = 41945, kDockRunningAreaCurrent = 41946;
 constexpr UINT kDockScaleFirst = 41840;
 constexpr int kDockScalePercent[]{50, 75, 100, 125, 150, 175, 200};
 constexpr UINT kMergedDockScaleFirst = 41850;
@@ -362,7 +363,15 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor,
         keepToggleCommand, keepLabel.c_str());
     if (role != BarMonitorRole::First && (canShowLayout || !layout.showRunningArea))
         addToggle(menu, kDockRunningArea, _LW("settings.dock.showRunningArea"),
-            layout.showRunningArea, L"\uF8B5");
+            layout.showRunningArea, L"\uF8B5", settingsController_ != nullptr, true);
+    const auto runningAreaFlags = MF_STRING | (settingsController_ ? 0 : MF_GRAYED);
+    const auto runningAreaLabel = std::wstring(_LW("settings.dock.runningAreaScope")) + L"\t";
+    AppendMenuW(menu, runningAreaFlags, kDockRunningAreaScope, runningAreaLabel.c_str());
+    AppendMenuW(menu, runningAreaFlags | (dockSettings_.runningAreaCurrentMonitorOnly ? 0 : MF_CHECKED),
+        kDockRunningAreaAll, _LW("settings.dock.runningAreaScope.all"));
+    AppendMenuW(menu, runningAreaFlags | (dockSettings_.runningAreaCurrentMonitorOnly ? MF_CHECKED : 0),
+        kDockRunningAreaCurrent, _LW("settings.dock.runningAreaScope.current"));
+    dockActionIcons.emplace_back(kDockRunningAreaScope, L"\uF8B5");
 
     if (!includeStatusBar)
     {
@@ -396,6 +405,9 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor,
         // inline groups are stored by position and must use the final indices.
         SetMenuItemInlineAction(menu, kDockShowWindowTitles, kDockShowWindowTitles, false, false, true);
         SetMenuItemInlineAction(menu, kDockWindowTitleScope, kDockShowWindowTitles, true, false, true);
+        SetMenuItemInlineAction(menu, kDockRunningAreaScope, kDockRunningAreaScope);
+        SetMenuItemInlineAction(menu, kDockRunningAreaAll, kDockRunningAreaScope, true, false, true);
+        SetMenuItemInlineAction(menu, kDockRunningAreaCurrent, kDockRunningAreaScope, true, false, true);
         SetMenuItemInlineAction(menu, kDockStartButton, kDockStartButton, startIconMenu != nullptr, false, startIconMenu != nullptr);
         if (startIconMenu)
         {
@@ -497,7 +509,7 @@ bool DesktopApp::KeepDockContextMenuCommand(UINT command,
 
 bool DesktopApp::ExecuteDockSettingsSubmenuCommand(UINT command, HWND owner, HMONITOR monitor)
 {
-    if (command < kContextDockPositionBottom || command > kDockSingleIsland) return false;
+    if (command < kContextDockPositionBottom || command > kDockRunningAreaCurrent) return false;
     ExecuteDockContextMenuCommand(command, owner, monitor);
     return true;
 }
@@ -608,6 +620,15 @@ void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
 bool DesktopApp::ApplyDockVisibilityMenuCommand(UINT command,
     std::vector<snowdesktop::modern_menu::Item>& items, HMONITOR monitor)
 {
+    if (command >= kDockRunningAreaScope && command <= kDockRunningAreaCurrent)
+    {
+        ExecuteDockContextMenuCommand(command, hwnd_, monitor);
+        snowdesktop::modern_menu::VisitItems(items, [&](auto& item) {
+            if (item.command == kDockRunningAreaAll) item.checked = !dockSettings_.runningAreaCurrentMonitorOnly;
+            if (item.command == kDockRunningAreaCurrent) item.checked = dockSettings_.runningAreaCurrentMonitorOnly;
+        });
+        return true;
+    }
     bool DockLayoutSettings::* layoutFlag = nullptr;
     bool DockSettings::* sharedFlag = nullptr;
     const char* enabledLabel = "app.interact.on";
@@ -647,6 +668,8 @@ bool DesktopApp::ApplyDockVisibilityMenuCommand(UINT command,
     case kDockRunningArea:
         if (role == BarMonitorRole::First || DockLayoutForMonitor(monitor).showRunningArea) return false;
         layoutFlag = &DockLayoutSettings::showRunningArea;
+        enabledLabel = "app.interact.shown";
+        disabledLabel = "app.interact.hidden";
         break;
     default:
         return false;
@@ -669,6 +692,20 @@ bool DesktopApp::ApplyDockVisibilityMenuCommand(UINT command,
 
 void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITOR monitor)
 {
+    if (command >= kDockRunningAreaScope && command <= kDockRunningAreaCurrent)
+    {
+        if (!settingsController_) return;
+        auto dock = settingsController_->Snapshot()->values.dock;
+        const bool currentOnly = command == kDockRunningAreaScope
+            ? !dock.runningAreaCurrentMonitorOnly : command == kDockRunningAreaCurrent;
+        if (dock.runningAreaCurrentMonitorOnly == currentOnly) return;
+        dock.runningAreaCurrentMonitorOnly = currentOnly;
+        settingsController_->UpdateDock(std::move(dock), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+        const auto result = settingsController_->FlushPending();
+        if (!result.Succeeded())
+            snowdesktop::operation_feedback::ShowMessageBox(owner, result.message.c_str(), L"SnowDesktop", MB_OK | MB_ICONERROR);
+        return;
+    }
     bool DockSettings::* setting = nullptr;
     switch (command)
     {

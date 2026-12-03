@@ -55,6 +55,7 @@ struct DockSettings : DockLayoutSettings
     int monitorVisibility = kDefaultBarMonitorVisibility;
     bool showWindowTitles = false;
     bool windowTitlesOnlyMultiple = true;
+    bool runningAreaCurrentMonitorOnly = false;
 
     [[nodiscard]] bool ShowsWindowTitles(std::size_t windowCount) const noexcept
     {

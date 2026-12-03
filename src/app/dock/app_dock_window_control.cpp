@@ -134,7 +134,8 @@ std::vector<DockWindowPreviewItem>
 DesktopApp::CollectDockWindowPreviewItems(
     const DockAppIdentity& identity,
     bool includeCloaked,
-    bool preferTaskbarDocumentProxies)
+    bool preferTaskbarDocumentProxies,
+    HMONITOR runningAreaMonitor)
 {
     snowdesktop::performance::Scope trace("dock.preview", "windows.collect");
     PruneDockPendingCloseWindows();
@@ -212,7 +213,24 @@ DesktopApp::CollectDockWindowPreviewItems(
         return TRUE;
     }, reinterpret_cast<LPARAM>(&context));
 
-    if (const auto preferred = proxyCohorts.Preferred(); !preferred.empty())
+    const auto preferred = proxyCohorts.Preferred();
+    if (runningAreaMonitor)
+    {
+        const auto belongsHere = [&](HWND window) {
+            return window && DockRunningAreaMonitor(
+                MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST)) == runningAreaMonitor;
+        };
+        std::vector<HWND> frames;
+        if (!preferred.empty())
+            for (const auto& item : regularItems) frames.push_back(item.window);
+        std::erase_if(regularItems, [&](const auto& item) { return !belongsHere(item.window); });
+        std::vector<DockWindowPreviewItem> documents;
+        for (const auto& item : preferred)
+            if (belongsHere(snowdesktop::dock_document_proxies::ResolveFrame(item.window, frames)))
+                documents.push_back(item);
+        if (!documents.empty()) regularItems = std::move(documents);
+    }
+    else if (!preferred.empty())
         regularItems.assign(preferred.begin(), preferred.end());
     snowdesktop::dock_window_order::Current().Sort(regularItems);
     return regularItems;
@@ -285,6 +303,8 @@ bool DesktopApp::ResolveDockWindowPreviewTarget(
                 ? DockAppIdentityKind::Applications
                 : DockAppIdentityKind::Executable;
             target.trackedWindows = app.trackedWindows;
+            if (dockSettings_.runningAreaCurrentMonitorOnly)
+                target.runningAreaMonitor = dock->GetMonitor();
             anchor = running->GetBounds();
             titleGroup = dock->RunningTitleGroup(index);
             found = true;
@@ -353,6 +373,8 @@ bool DesktopApp::ResolveDockWindowPreviewTarget(
     MapWindowPoints(hwnd_, nullptr,
         reinterpret_cast<POINT*>(&target.actionAnchorScreen), 2);
     target.targetToken = DockWindowPreviewTargetToken(target.identityKey);
+    if (!target.targetToken.empty() && target.runningAreaMonitor)
+        target.targetToken += L":monitor:" + std::to_wstring(reinterpret_cast<UINT_PTR>(target.runningAreaMonitor));
     return !target.targetToken.empty();
 }
 
@@ -488,7 +510,7 @@ void DesktopApp::OnDockWindowPreviewHoverTimer()
         return;
     }
 
-    const auto previewItems = CollectDockWindowPreviewItems(target.identity);
+    const auto previewItems = CollectDockWindowPreviewItems(target.identity, false, true, target.runningAreaMonitor);
     if (!previewItems.empty())
         ShowDockWindowPreview(std::move(target), cursorClient, previewItems);
 }
@@ -498,7 +520,7 @@ bool DesktopApp::TryOpenDockWindowPicker(POINT clientPoint, bool byTouch)
     DockWindowPreviewTarget target;
     if (!dockWindowPreview_ || !ResolveDockWindowPreviewTarget(clientPoint, target))
         return false;
-    const auto previewItems = CollectDockWindowPreviewItems(target.identity);
+    const auto previewItems = CollectDockWindowPreviewItems(target.identity, false, true, target.runningAreaMonitor);
     if (previewItems.size() < (byTouch ? 1u : 2u))
         return false;
 
@@ -537,6 +559,7 @@ void DesktopApp::ShowDockWindowPreview(
     }
     dockWindowPreviewKey_ = target.targetToken;
     dockWindowPreviewIdentity_ = target.identity;
+    dockWindowPreviewRunningAreaMonitor_ = target.runningAreaMonitor;
     dockWindowPreviewAnchorScreen_ = target.anchorScreen;
     dockWindowPreviewActionAnchorScreen_ = target.actionAnchorScreen;
     dockWindowPreview_->Show(
@@ -553,7 +576,8 @@ void DesktopApp::RefreshDockWindowPreviewItems()
 {
     if (!dockWindowPreview_ || !dockWindowPreview_->IsVisible() ||
         dockWindowPreviewIdentity_.kind == DockAppIdentityKind::None) return;
-    dockWindowPreview_->UpdateItems(CollectDockWindowPreviewItems(dockWindowPreviewIdentity_));
+    dockWindowPreview_->UpdateItems(CollectDockWindowPreviewItems(dockWindowPreviewIdentity_, false, true,
+        dockWindowPreviewRunningAreaMonitor_));
 }
 
 void DesktopApp::HideDockWindowPreview()
@@ -574,6 +598,7 @@ void DesktopApp::HideDockWindowPreview()
     dockWindowPreviewHover_.Reset();
     dockWindowPreviewKey_.clear();
     dockWindowPreviewIdentity_ = {};
+    dockWindowPreviewRunningAreaMonitor_ = nullptr;
     dockWindowPreviewAnchorScreen_ = {};
     dockWindowPreviewActionAnchorScreen_ = {};
 }
@@ -587,6 +612,7 @@ void DesktopApp::DismissDockWindowPreviewUntilLeave()
         dockWindowPreview_->Dismiss();
     dockWindowPreviewKey_.clear();
     dockWindowPreviewIdentity_ = {};
+    dockWindowPreviewRunningAreaMonitor_ = nullptr;
     dockWindowPreviewAnchorScreen_ = {};
     dockWindowPreviewActionAnchorScreen_ = {};
 }
@@ -654,9 +680,9 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
     {
         // The out-of-context hook runs on the UI thread that registered it.
         // Queue the desktop work before filtering for taskbar placement.
-        if (const HWND target = dockForegroundNotificationWindow_.load())
-            if (auto* app = reinterpret_cast<DesktopApp*>(GetWindowLongPtrW(target, GWLP_USERDATA)))
-                app->QueueDesktopBackdropMovement(window, eventTime);
+        const HWND target = dockForegroundNotificationWindow_.load();
+        auto* app = target ? reinterpret_cast<DesktopApp*>(GetWindowLongPtrW(target, GWLP_USERDATA)) : nullptr;
+        if (app) app->QueueDesktopBackdropMovement(window, eventTime);
 
         const auto placement = snowdesktop::window_observation::ObservePlacement(window);
         if (!placement)
@@ -673,6 +699,9 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
         }
         std::scoped_lock lock(windowPlacementMutex_);
         const auto found = observedWindowPlacements_.find(window);
+        if (app && app->dockSettings_.runningAreaCurrentMonitorOnly &&
+            (found == observedWindowPlacements_.end() || found->second.monitor != placement->monitor))
+            app->dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);
         // WindowPlacement also compares frame geometry to detect desktop
         // exposure during an ordinary move within the same monitor.
         if (found != observedWindowPlacements_.end() && found->second == *placement &&

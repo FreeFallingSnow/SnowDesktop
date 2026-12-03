@@ -1512,6 +1512,7 @@ bool LoadDockSettings(const wchar_t* path, DockSettings& settings)
     readBaseBool("showWindowTitles", settings.showWindowTitles);
     if (!readBaseBool("windowTitlesOnlyMultiple", settings.windowTitlesOnlyMultiple))
         settings.windowTitlesOnlyMultiple = !settings.showWindowTitles; // Preserve the earlier behavior of enabled titles.
+    readBaseBool("runningAreaCurrentMonitorOnly", settings.runningAreaCurrentMonitorOnly);
     settings.monitorVisibility = kDefaultBarMonitorVisibility;
     if (readBaseNumber("monitorVisibility", value) && value >= 0 &&
         value <= kAllBarMonitorRoles && std::floor(value) == value)
@@ -1749,6 +1750,7 @@ bool SaveDockSettings(const wchar_t* path, const DockSettings& settings)
     file << "  \"singleIsland\": " << (settings.singleIsland ? "true" : "false") << ",\n";
     file << "  \"showWindowTitles\": " << (settings.showWindowTitles ? "true" : "false") << ",\n";
     file << "  \"windowTitlesOnlyMultiple\": " << (settings.windowTitlesOnlyMultiple ? "true" : "false") << ",\n";
+    file << "  \"runningAreaCurrentMonitorOnly\": " << (settings.runningAreaCurrentMonitorOnly ? "true" : "false") << ",\n";
     file << "  \"lastMonitorOverride\": ";
     snowdesktop::WriteBarMonitorOverride(file, settings.lastMonitorOverride);
     file << ",\n  \"otherMonitorOverride\": ";

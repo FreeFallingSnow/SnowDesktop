@@ -40,7 +40,7 @@ bool DesktopApp::StartDockLaunchBounce(size_t itemIndex)
         if (!dock) return false;
         const auto layout = dock->MonitorLayout();
         if (layout.launchEffect == 0) return false;
-        const auto items = GetFrequentDockItemIndices(layout);
+        const auto items = GetFrequentDockItemIndices(layout, dock->GetMonitor());
         return std::ranges::find(items, itemIndex) != items.end();
     });
     if (!fixed && !frequent)

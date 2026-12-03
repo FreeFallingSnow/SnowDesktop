@@ -393,6 +393,28 @@ void DesktopApp::RecordDockItemUsage(size_t itemIndex)
     }
 }
 
+HMONITOR DesktopApp::DockRunningAreaMonitor(HMONITOR windowMonitor) const
+{
+    const auto hasRunningArea = [&](HMONITOR monitor) {
+        const auto role = BarRoleForMonitor(monitor);
+        if (!BarMonitorVisible(dockSettings_.monitorScope, dockSettings_.monitorVisibility,
+                role, barMonitorRoles_.size()))
+            return false;
+        if (role == BarMonitorRole::First) return true;
+        const auto& overrides = role == BarMonitorRole::Last
+            ? dockSettings_.lastMonitorOverride : dockSettings_.otherMonitorOverride;
+        return overrides.showRunningArea.value_or(dockSettings_.showRunningArea);
+    };
+    if (windowMonitor && hasRunningArea(windowMonitor)) return windowMonitor;
+    const HMONITOR primary = MonitorFromPoint(POINT{}, MONITOR_DEFAULTTOPRIMARY);
+    if (hasRunningArea(primary)) return primary;
+    for (const auto& [monitor, role] : barMonitorRoles_)
+        if (role == BarMonitorRole::First && hasRunningArea(monitor)) return monitor;
+    for (const auto& entry : barMonitorRoles_)
+        if (hasRunningArea(entry.first)) return entry.first;
+    return primary;
+}
+
 std::vector<size_t> DesktopApp::GetFrequentDockItemIndices()
 {
     bool hasDock = false;
@@ -402,12 +424,12 @@ std::vector<size_t> DesktopApp::GetFrequentDockItemIndices()
         if (!dock) continue;
         hasDock = true;
         const auto layout = dock->MonitorLayout();
-        if (layout.showFrequentItems) return GetFrequentDockItemIndices(layout);
+        if (layout.showFrequentItems) return GetFrequentDockItemIndices(layout, dock->GetMonitor());
     }
     return hasDock ? std::vector<size_t>{} : GetFrequentDockItemIndices(dockSettings_);
 }
 
-std::vector<size_t> DesktopApp::GetFrequentDockItemIndices(const DockLayoutSettings& layout)
+std::vector<size_t> DesktopApp::GetFrequentDockItemIndices(const DockLayoutSettings& layout, HMONITOR monitor)
 {
     std::vector<size_t> result;
     if (!layout.showFrequentItems || layout.frequentItemCount <= 0)
@@ -454,6 +476,11 @@ std::vector<size_t> DesktopApp::GetFrequentDockItemIndices(const DockLayoutSetti
         const bool isShownAsRunning = layout.showRunningArea &&
             std::any_of(dockUnpinnedRunningApps_.begin(),
             dockUnpinnedRunningApps_.end(), [&](const DockRunningAppInfo& running) {
+                if (dockSettings_.runningAreaCurrentMonitorOnly && monitor &&
+                    std::ranges::none_of(running.windowMonitors, [&](const auto& window) {
+                        return DockRunningAreaMonitor(window.second) == monitor;
+                    }))
+                    return false;
                 return snowdesktop::dock_app_identity_rules::
                     MatchesRunningApp(
                         identity.kind,

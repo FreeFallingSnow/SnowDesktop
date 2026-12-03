@@ -1201,7 +1201,9 @@ private:
     std::vector<DockWindowPreviewItem> CollectDockWindowPreviewItems(
         const DockAppIdentity& identity,
         bool includeCloaked = false,
-        bool preferTaskbarDocumentProxies = true);
+        bool preferTaskbarDocumentProxies = true,
+        HMONITOR runningAreaMonitor = nullptr);
+    HMONITOR DockRunningAreaMonitor(HMONITOR windowMonitor) const;
     void CloseDockWindowFromPreview(HWND window);
     void CloseDockApplicationWindows(
         const DockAppIdentity& identity);
@@ -1281,7 +1283,7 @@ private:
         bool keepOnDesktop = false);
     void AdoptDockRunningPresentation(const std::wstring& runningKey, size_t itemIndex);
     std::vector<size_t> GetFrequentDockItemIndices();
-    std::vector<size_t> GetFrequentDockItemIndices(const DockLayoutSettings& layout);
+    std::vector<size_t> GetFrequentDockItemIndices(const DockLayoutSettings& layout, HMONITOR monitor = nullptr);
     bool SuppressDesktopWidgetDragTargets() const;
     std::wstring GetDockDragOutRemovalHint(POINT point) const;
     bool FindDockReturnCell(std::unordered_set<std::wstring>& usedSlots,
@@ -4141,6 +4143,7 @@ private:
     DockPreviewHoverController dockWindowPreviewHover_;
     std::wstring dockWindowPreviewKey_;
     DockAppIdentity dockWindowPreviewIdentity_;
+    HMONITOR dockWindowPreviewRunningAreaMonitor_ = nullptr;
     RECT dockWindowPreviewAnchorScreen_{};
     RECT dockWindowPreviewActionAnchorScreen_{};
     DWORD systemTaskbarBackdropRefreshTick_ = 0;

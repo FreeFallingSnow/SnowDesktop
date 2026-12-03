@@ -64,7 +64,7 @@ SD_IPC_FIELDS(DockSettings,
     v.followComponentCornerRadius, v.cornerRadius, v.attentionDotSizeScale, v.attentionDotOffset,
     v.blurReservedSpace, v.maximizedWindow, v.appWindow,
     v.edgeCentered, v.singleIsland, v.showWindowTitles, v.windowTitlesOnlyMultiple, v.lastMonitorOverride, v.otherMonitorOverride,
-    v.lastMonitorThemes, v.otherMonitorThemes);
+    v.lastMonitorThemes, v.otherMonitorThemes, v.runningAreaCurrentMonitorOnly);
 SD_IPC_FIELDS(NavigationSettings,
     v.enabled, v.modifiers, v.virtualKey, v.desktopViewMode, v.lastCollapsed, v.layout, v.prefixes, v.defaultEngine, v.engines, v.colors,
     v.mappingViewMode, v.widgetSortByInitial, v.appSuggestionsEnabled, v.favoritesEnabled, v.favorites);

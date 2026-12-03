@@ -363,6 +363,7 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"otherMonitorOverride", "Overrides selected Dock fields for every monitor between the first and the last. Null fields follow the first monitor's settings. Editing requires Advanced Features."},
     {"lastMonitorThemes", "Overrides the default and two window-scene themes for the last screen. A status bar merged with the Dock on this screen shares its appearance. Adding overrides requires Advanced Features."},
     {"otherMonitorThemes", "Overrides the default and two window-scene themes for screens between the first and last. Each screen matches window scenes independently. Adding overrides requires Advanced Features."},
+    {"runningAreaCurrentMonitorOnly", "Filters the running area of every Dock by the monitor containing each window. False lists windows from all monitors. True lists windows from the Dock's own monitor and routes windows from monitors without a running area to the primary monitor's Dock when available. Per-monitor showRunningArea overrides still control whether an area is visible. Fixed launchers keep their normal behavior."},
 });
 
 template<>

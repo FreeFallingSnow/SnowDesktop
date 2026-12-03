@@ -1119,10 +1119,15 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
             });
         if (running != dockUnpinnedRunningApps_.end())
         {
-            const HWND runningWindow = running->window;
-            ActivateOrToggleDockWindow(
-                runningWindow, pressedWindowAction,
-                pressedTargetWindow, pressedAnchorScreen);
+            if (dockSettings_.runningAreaCurrentMonitorOnly)
+            {
+                if (const HWND window = dock->RunningWindowForMonitor(*running))
+                    ActivateOrToggleDockWindow(window,
+                        pressedTargetWindow == window ? std::optional{pressedWindowAction} : std::nullopt,
+                        window, pressedAnchorScreen);
+            }
+            else
+                ActivateOrToggleDockWindow(running->window, pressedWindowAction, pressedTargetWindow, pressedAnchorScreen);
         }
     }
     else if (frequentItemIndex < items_.size())

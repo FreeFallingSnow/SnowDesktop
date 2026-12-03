@@ -925,18 +925,20 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                     });
                 if (running != dockUnpinnedRunningApps_.end())
                 {
+                    const HWND target = dock->RunningWindowForMonitor(*running);
                     const bool hasLiveWindow =
-                        IsWindow(running->window) != FALSE;
+                        IsWindow(target) != FALSE;
                     const bool minimized =
                         hasLiveWindow
-                        ? IsIconic(running->window) != FALSE
+                        ? IsIconic(target) != FALSE
                         : running->minimized;
                     if (hasLiveWindow)
-                        dockPressedTargetWindow_ =
-                            running->window;
+                        dockPressedTargetWindow_ = target;
+                    const bool foreground = dockSettings_.runningAreaCurrentMonitorOnly
+                        ? target && target == ResolveDockSemanticForegroundWindow() : running->foreground;
                     rememberWindowAction(running->minimizedThumbnail
                         ? (minimized ? DockClickAction::Restore : DockClickAction::Activate)
-                        : windowRules::ResolveDockClickAction(true, minimized, running->foreground));
+                        : windowRules::ResolveDockClickAction(true, minimized, foreground));
                 }
                 mouseDownHit_ = runningItem;
                 snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);

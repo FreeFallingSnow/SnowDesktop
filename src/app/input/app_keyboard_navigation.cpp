@@ -402,12 +402,18 @@ bool DesktopApp::ActivateDesktopSurfaceKeyboardFocus(bool repeated)
             if (focused->index < dockUnpinnedRunningApps_.size())
             {
                 const auto& app = dockUnpinnedRunningApps_[focused->index];
+                const HWND window = dock->RunningWindowForMonitor(app);
+                if (!window) break;
                 std::optional<snowdesktop::dock_window_rules::DockClickAction> action;
-                if (app.minimizedThumbnail &&
-                    (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(app.window)))
+                if ((app.minimizedThumbnail || dockSettings_.runningAreaCurrentMonitorOnly) &&
+                    (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)))
+                {
+                    const bool foreground = dockSettings_.runningAreaCurrentMonitorOnly
+                        ? window == ResolveDockSemanticForegroundWindow() : app.foreground;
                     action = snowdesktop::dock_window_rules::ResolveDockClickAction(
-                        true, IsIconic(app.window) != FALSE, app.foreground);
-                ActivateOrToggleDockWindow(app.window, action, nullptr, anchor);
+                        true, IsIconic(window) != FALSE, foreground);
+                }
+                ActivateOrToggleDockWindow(window, action, nullptr, anchor);
             }
             break;
         case Kind::Frequent:

@@ -21,6 +21,7 @@
 
 struct DragSourceList;
 struct DropPreviewList;
+struct DockRunningAppInfo;
 
 class DesktopApp;
 namespace snowdesktop { class NativeTooltip; }
@@ -202,6 +203,7 @@ public:
     DockMonitorLayout MonitorLayout() const;
     DockPosition Position() const;
     bool ShowsRunningArea() const;
+    HWND RunningWindowForMonitor(const DockRunningAppInfo& running) const;
     struct WindowTitleGroup
     {
         std::span<const HWND> windows;
@@ -343,6 +345,8 @@ private:
     int ScaledSpacing() const;
     int ScaledSeparatorGap() const;
     float RunningSlotUnits() const;
+    float RunningDividerAmount() const;
+    auto RunningAppIndices() const;
     RECT BoundsForRunningUnits(float runningUnits, bool withInsertion = true) const;
     std::vector<std::wstring> EntryRemovalKeys() const;
     void ReconcileEntryRemovals() const;

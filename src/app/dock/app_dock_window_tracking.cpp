@@ -1177,6 +1177,16 @@ void DesktopApp::RefreshDockRunningWindows(
             snowdesktop::dock_window_order::Current().SortWindows(candidate.trackedWindows);
         info.trackedWindows = std::move(candidate.trackedWindows);
         info.documentWindows = std::move(candidate.documentWindows);
+        info.windowMonitors.reserve(info.trackedWindows.size() + info.documentWindows.size());
+        for (const HWND window : info.trackedWindows)
+            info.windowMonitors.emplace_back(window, MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST));
+        for (const HWND document : info.documentWindows)
+        {
+            const HWND frame = snowdesktop::dock_document_proxies::ResolveFrame(document, info.trackedWindows);
+            if (const auto host = std::ranges::find(info.windowMonitors, frame, &std::pair<HWND, HMONITOR>::first);
+                host != info.windowMonitors.end())
+                info.windowMonitors.emplace_back(document, host->second);
+        }
         if (candidate.thumbnail)
             info.minimizedThumbnail = dockWindowThumbnails_.Find(info.window);
         bool refineIdentityArtwork = false;
@@ -1307,6 +1317,7 @@ void DesktopApp::RefreshDockRunningWindows(
             const DockRunningAppInfo& old = dockUnpinnedRunningApps_[i];
             const DockRunningAppInfo& current = runningApps[i];
             if (old.identityKey != current.identityKey ||
+                (dockSettings_.runningAreaCurrentMonitorOnly && old.windowMonitors != current.windowMonitors) ||
                 (dockSettings_.showWindowTitles && (old.trackedWindows != current.trackedWindows ||
                     old.documentWindows != current.documentWindows)))
                 runningLayoutChanged = true;
@@ -2040,6 +2051,7 @@ bool DesktopApp::AdvanceDockRunningAnimations(double nowMilliseconds)
             card.minimized = true;
             card.identityKey = snowdesktop::dock_window_thumbnail::WindowIdentity::Capture(movingWindow).Key();
             card.trackedWindows.push_back(movingWindow);
+            card.windowMonitors.emplace_back(movingWindow, MonitorFromWindow(movingWindow, MONITOR_DEFAULTTONEAREST));
             wchar_t title[512]{};
             GetWindowTextW(movingWindow, title, static_cast<int>(std::size(title)));
             card.title = title;

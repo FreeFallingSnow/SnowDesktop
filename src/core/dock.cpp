@@ -37,6 +37,7 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <shlwapi.h>
 #include <span>
 #include <utility>
@@ -77,14 +78,6 @@ RECT DockAxisCell(const RECT& bounds, bool vertical, int pitch, int spacing,
     if (vertical)
         return {bounds.left, bounds.top + start, bounds.right, bounds.top + start + length};
     return {bounds.left + start, bounds.top, bounds.left + start + length, bounds.bottom};
-}
-
-float RunningDividerAmount(const std::vector<DockRunningAppInfo>& runningApps)
-{
-    float icons = 0.0f, thumbnails = 0.0f;
-    for (const auto& app : runningApps)
-        (app.minimizedThumbnail ? thumbnails : icons) += app.presence.Amount();
-    return std::min({1.0f, icons, thumbnails});
 }
 
 size_t SortableFileEnd(const std::vector<DockEntry>* entries, bool freeOrder)
@@ -650,6 +643,29 @@ bool DockContainer::ShowsRunningArea() const
     return MonitorLayout().showRunningArea;
 }
 
+auto DockContainer::RunningAppIndices() const
+{
+    const size_t count = app_ && ShowsRunningArea() ? app_->dockUnpinnedRunningApps_.size() : 0;
+    const HMONITOR monitor = count && app_->dockSettings_.runningAreaCurrentMonitorOnly ? GetMonitor() : nullptr;
+    return std::views::iota(size_t{0}, count) | std::views::filter([this, monitor](size_t index) {
+        return !monitor || std::ranges::any_of(app_->dockUnpinnedRunningApps_[index].windowMonitors,
+            [&](const auto& window) { return app_->DockRunningAreaMonitor(window.second) == monitor; });
+    });
+}
+
+HWND DockContainer::RunningWindowForMonitor(const DockRunningAppInfo& running) const
+{
+    if (!app_ || !app_->dockSettings_.runningAreaCurrentMonitorOnly) return running.window;
+    const HMONITOR monitor = GetMonitor();
+    const auto matches = [&](HWND window) {
+        return IsWindow(window) && app_->DockRunningAreaMonitor(
+            MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST)) == monitor;
+    };
+    if (matches(running.window)) return running.window;
+    const auto local = std::ranges::find_if(running.trackedWindows, matches);
+    return local == running.trackedWindows.end() ? nullptr : *local;
+}
+
 DockContainer::WindowTitleGroup DockContainer::ResolveTitleGroup(const std::wstring& key,
     std::span<const HWND> windows, float itemPresence) const
 {
@@ -706,10 +722,26 @@ DockContainer::WindowTitleGroup DockContainer::RunningTitleGroup(size_t index) c
         index >= app_->dockUnpinnedRunningApps_.size()) return {};
     const auto& running = app_->dockUnpinnedRunningApps_[index];
     if (running.minimizedThumbnail) return {};
-    std::span<const HWND> windows;
     const auto& candidates = running.documentWindows.empty() ? running.trackedWindows : running.documentWindows;
-    if (!app_->dockTaskWindowTitles_.empty() && app_->dockSettings_.ShowsWindowTitles(candidates.size()))
-        windows = candidates;
+    std::vector<HWND> local;
+    std::span<const HWND> windows = candidates;
+    if (app_->dockSettings_.runningAreaCurrentMonitorOnly && !candidates.empty())
+    {
+        const HMONITOR monitor = GetMonitor();
+        const auto appendLocal = [&](const auto& group) {
+            for (const HWND window : group)
+            {
+                const auto entry = std::ranges::find(running.windowMonitors, window, &std::pair<HWND, HMONITOR>::first);
+                if (entry != running.windowMonitors.end() && app_->DockRunningAreaMonitor(entry->second) == monitor)
+                    local.push_back(window);
+            }
+        };
+        appendLocal(candidates);
+        if (local.empty() && !running.documentWindows.empty()) appendLocal(running.trackedWindows);
+        windows = local;
+    }
+    if (app_->dockTaskWindowTitles_.empty() || !app_->dockSettings_.ShowsWindowTitles(windows.size()))
+        windows = {};
     return ResolveTitleGroup(running.identityKey, windows, running.presence.Amount());
 }
 
@@ -1376,13 +1408,24 @@ float DockContainer::RunningSlotUnits() const
     const int pitch = ItemPitch();
     const float iconFraction = IsVertical() ? 0.0f : static_cast<float>(ItemIconSize()) / pitch;
     float units = 0.0f;
-    for (size_t index = 0; index < app_->dockUnpinnedRunningApps_.size(); ++index)
+    for (const size_t index : RunningAppIndices())
     {
         const auto& running = app_->dockUnpinnedRunningApps_[index];
         units += RunningItemSlotUnits(running, iconFraction) +
             WindowTitleSlotUnits(RunningTitleGroup(index)) * running.presence.Amount();
     }
-    return units + RunningDividerAmount(app_->dockUnpinnedRunningApps_) * ScaledSeparatorGap() / pitch;
+    return units + RunningDividerAmount() * ScaledSeparatorGap() / pitch;
+}
+
+float DockContainer::RunningDividerAmount() const
+{
+    float icons = 0.0f, thumbnails = 0.0f;
+    for (const auto index : RunningAppIndices())
+    {
+        const auto& running = app_->dockUnpinnedRunningApps_[index];
+        (running.minimizedThumbnail ? thumbnails : icons) += running.presence.Amount();
+    }
+    return std::min({1.0f, icons, thumbnails});
 }
 
 int DockContainer::EdgeMargin() const
@@ -1506,7 +1549,7 @@ std::vector<snowdesktop::DockWidgetItem> DockContainer::GetWidgetItems(int thick
 RECT DockContainer::BoundsForRunningUnits(float runningUnits, bool withInsertion) const
 {
     const size_t frequentCount = app_
-        ? app_->GetFrequentDockItemIndices(MonitorLayout()).size() : 0;
+        ? app_->GetFrequentDockItemIndices(MonitorLayout(), GetMonitor()).size() : 0;
     const bool showWindowsButton = app_ && ShowDockWindowsButton(app_->dockSettings_);
     const auto axis = snowdesktop::dock_entry_removal::LayoutDockAxis(
         showWindowsButton, FixedEntryUnits() + EmptyRunningDragFixedUnits() + AdditionalSlotUnits(false),
@@ -3092,7 +3135,7 @@ DockContainer::ScrollLayout DockContainer::ResolveScrollLayout(const RECT& bound
     const int separator = ScaledSeparatorGap();
     const bool showWindows = app_ && ShowDockWindowsButton(app_->dockSettings_);
     const float frequentUnits = app_
-        ? static_cast<float>(app_->GetFrequentDockItemIndices(MonitorLayout()).size()) : 0.f;
+        ? static_cast<float>(app_->GetFrequentDockItemIndices(MonitorLayout(), GetMonitor()).size()) : 0.f;
     const float fixedUnits = FixedEntryUnits() + EmptyRunningDragFixedUnits() + AdditionalSlotUnits(false);
     const float folderUnits = FolderEntryUnits();
     const float firstUnits = fixedUnits > 0 ? fixedUnits : runningUnits > 0 ? runningUnits :
@@ -3128,6 +3171,9 @@ int DockContainer::GetMaxScrollOffset(const RECT& bounds) const
 RECT DockContainer::GetMinimizedThumbnailAnchor(HWND window, POINT pointer, bool restoring) const
 {
     if (!app_ || !window || !ShowsRunningArea()) return {};
+    if (app_->dockSettings_.runningAreaCurrentMonitorOnly &&
+        app_->DockRunningAreaMonitor(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST)) != GetMonitor())
+        return {};
     const bool vertical = IsVertical();
     const int pitch = ItemPitch();
     const int spacing = ScaledSpacing();
@@ -3160,7 +3206,7 @@ RECT DockContainer::GetMinimizedThumbnailAnchor(HWND window, POINT pointer, bool
     float icons = 0.0f;
     float cards = 0.0f;
     std::optional<float> beforeCard;
-    for (size_t index = 0; index < app_->dockUnpinnedRunningApps_.size(); ++index)
+    for (const size_t index : RunningAppIndices())
     {
         const auto& app = app_->dockUnpinnedRunningApps_[index];
         if (app.minimizedThumbnail && app.window == window)
@@ -3188,7 +3234,7 @@ RECT DockContainer::GetMinimizedThumbnailAnchor(HWND window, POINT pointer, bool
     const auto axis = snowdesktop::dock_entry_removal::LayoutDockAxis(
         ShowDockWindowsButton(app_->dockSettings_),
         FixedEntryUnits() + EmptyRunningDragFixedUnits() + AdditionalSlotUnits(false),
-        runningUnits, static_cast<float>(app_->GetFrequentDockItemIndices(MonitorLayout()).size()), FolderEntryUnits());
+        runningUnits, static_cast<float>(app_->GetFrequentDockItemIndices(MonitorLayout(), GetMonitor()).size()), FolderEntryUnits());
     const RECT cell = DockAxisCell(bounds, vertical, pitch, spacing, separatorGap,
         std::clamp(scrollOffset_, 0, scroll.maxOffset), axis.groups[2], icons + divider + *beforeCard, cardUnits);
     const RECT card = thumbnails::CardAnchor(cell, iconSize, vertical);
@@ -3467,8 +3513,7 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
     const size_t fixedCount = SortableEntryCount();
     const size_t folderCount = FolderEntryCount();
     const size_t folderBegin = FolderEntryBegin();
-    const size_t runningCount = app_ && ShowsRunningArea() ? app_->dockUnpinnedRunningApps_.size() : 0;
-    const auto frequentIndices = app_ ? app_->GetFrequentDockItemIndices(MonitorLayout()) : std::vector<size_t>{};
+    const auto frequentIndices = app_ ? app_->GetFrequentDockItemIndices(MonitorLayout(), GetMonitor()) : std::vector<size_t>{};
     const size_t frequentCount = frequentIndices.size();
     const bool showWindowsButton = app_ && ShowDockWindowsButton(app_->dockSettings_);
     const float fixedUnits = FixedEntryUnits() + EmptyRunningDragFixedUnits() + AdditionalSlotUnits(false);
@@ -3549,7 +3594,7 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
             pendingCells.emplace_back(cellAt(tail + static_cast<float>(inserted), 1.f), incoming[inserted].second);
     }
 
-    slots.reserve(count + runningCount + frequentCount + 1);
+    slots.reserve(count + (app_ ? app_->dockUnpinnedRunningApps_.size() : 0) + frequentCount + 1);
     for (size_t i = 0; i < count; ++i)
     {
         auto slot = std::make_unique<Slot>(this, entryCells[i], i);
@@ -3559,8 +3604,8 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
         slots.push_back(std::move(slot));
     }
     float runningBegin = 0.0f;
-    float runningDivider = app_ ? RunningDividerAmount(app_->dockUnpinnedRunningApps_) * ScaledSeparatorGap() / pitch : 0.0f;
-    for (size_t i = 0; i < runningCount; ++i)
+    float runningDivider = RunningDividerAmount() * ScaledSeparatorGap() / pitch;
+    for (const size_t i : RunningAppIndices())
     {
         const auto& running = app_->dockUnpinnedRunningApps_[i];
         if (running.minimizedThumbnail)
@@ -3569,13 +3614,14 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
             WindowTitleSlotUnits(RunningTitleGroup(i)) * running.presence.Amount();
         const RECT cell = makeCell(2, runningBegin, amount);
         runningBegin += amount;
-        auto slot = std::make_unique<Slot>(this, cell, count + i);
+        auto slot = std::make_unique<Slot>(this, cell, slots.size());
         auto item = std::make_unique<DockRunningItem>(app_, this, i);
         item->SetBounds(cell);
         slot->SetItem(item.get());
         runningItems_.push_back(std::move(item));
         slots.push_back(std::move(slot));
     }
+    const size_t runningCount = runningItems_.size();
     for (size_t i = 0; i < frequentCount; ++i)
     {
         const RECT cell = makeCell(3, static_cast<float>(i));
@@ -3799,7 +3845,7 @@ snowdesktop::dock_running_drag::Target DockContainer::GetRunningDragTarget(POINT
         return PtInRect(&visual, pt) != FALSE;
     })) return {};
     const size_t count = ModelEntryCount();
-    const size_t runningCount = ShowsRunningArea() ? app_->dockUnpinnedRunningApps_.size() : 0;
+    const size_t runningCount = runningItems_.size();
     if (!runningCount || count + runningCount > slots.size()) return {};
     const auto start = [&](const RECT& rect) { return IsVertical() ? rect.top : rect.left; };
     const auto end = [&](const RECT& rect) { return IsVertical() ? rect.bottom : rect.right; };
@@ -3825,10 +3871,11 @@ snowdesktop::dock_running_drag::Target DockContainer::GetRunningDragTarget(POINT
         // running application and must not become part of its sort order.
         if (!IsPointInScrollViewport(pt)) return {};
         begin = count;
-        const auto& apps = app_->dockUnpinnedRunningApps_;
-        const auto firstThumbnail = std::find_if(apps.begin(), apps.end(),
-            [](const auto& app) { return app.minimizedThumbnail != nullptr; });
-        limit = count + static_cast<size_t>(firstThumbnail - apps.begin());
+        const auto firstThumbnail = std::ranges::find_if(runningItems_, [&](const auto& item) {
+            return app_->dockUnpinnedRunningApps_[item->GetRunningIndex()].minimizedThumbnail != nullptr;
+        });
+        limit = count + static_cast<size_t>(firstThumbnail - runningItems_.begin());
+        if (limit == begin) return {};
     }
     else if (result.area == running::Area::Files)
     {
@@ -3848,7 +3895,8 @@ snowdesktop::dock_running_drag::Target DockContainer::GetRunningDragTarget(POINT
             const RECT rect = bodyBounds(i);
             return (start(rect) + end(rect)) / 2;
         });
-    result.index = boundary - count;
+    result.index = boundary < limit ? runningItems_[boundary - count]->GetRunningIndex()
+        : runningItems_[limit - count - 1]->GetRunningIndex() + 1;
     result.axis = std::lround(DockInsertionAxis(boundary > begin ? bodyBounds(boundary - 1) : RECT{},
         boundary < limit ? bodyBounds(boundary) : RECT{}, IsVertical(), ScaledSpacing() * .5f,
         static_cast<float>(runningBegin)));
@@ -3914,8 +3962,11 @@ void DockContainer::DrawInsertionPreview(ID2D1DeviceContext* context, size_t ins
             DrawPartitionInsertionPreview(context, target.index, range, files);
             return;
         }
-        const size_t end = count + app_->dockUnpinnedRunningApps_.size();
-        const size_t boundary = count + target.index;
+        const size_t end = count + runningItems_.size();
+        const auto next = std::ranges::find_if(runningItems_, [&](const auto& item) {
+            return item->GetRunningIndex() >= target.index;
+        });
+        const size_t boundary = count + static_cast<size_t>(next - runningItems_.begin());
         const size_t anchor = std::min(boundary, end - 1);
         RECT base = anchor < slots.size() ? slots[anchor]->GetBounds() : GetBounds();
         RECT visual = GetElementVisualRect(base, pointer);
@@ -4779,7 +4830,7 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context, const RECT* damage
             if (i != 0) precedingUnits = std::max(precedingUnits, groups[i].units);
         }
     };
-    const float runningDivider = ShowsRunningArea() ? RunningDividerAmount(app_->dockUnpinnedRunningApps_) : 0.f;
+    const float runningDivider = RunningDividerAmount();
     if (runningDivider > 0.0f)
         drawSeparatorBetween(runningIcons.last, minimizedThumbnails.first, runningDivider, false, true);
     drawBoundaries(true);

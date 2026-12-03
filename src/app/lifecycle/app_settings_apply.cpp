@@ -1303,11 +1303,19 @@ public:
             const bool windowTitlesChanged = requestedDockSettings.showWindowTitles != app_.dockSettings_.showWindowTitles ||
                 (requestedDockSettings.showWindowTitles &&
                  requestedDockSettings.windowTitlesOnlyMultiple != app_.dockSettings_.windowTitlesOnlyMultiple);
+            const auto& previousDock = app_.dockSettings_;
+            const bool runningAreaChanged =
+                requestedDockSettings.runningAreaCurrentMonitorOnly != previousDock.runningAreaCurrentMonitorOnly ||
+                requestedDockSettings.lastMonitorOverride.showRunningArea != previousDock.lastMonitorOverride.showRunningArea ||
+                requestedDockSettings.otherMonitorOverride.showRunningArea != previousDock.otherMonitorOverride.showRunningArea ||
+                (requestedDockSettings.runningAreaCurrentMonitorOnly &&
+                    (requestedDockSettings.monitorScope != previousDock.monitorScope ||
+                     requestedDockSettings.monitorVisibility != previousDock.monitorVisibility));
             if (windowTitlesChanged || (requestedDockSettings.showWindowTitles && app_.dockTaskWindowTitles_.empty()))
                 app_.dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);
             RefreshDockMinimizedWindowMode(requestedDockSettings.minimizeWindowsIntoApplicationIcon);
             app_.dockSettings_ = requestedDockSettings;
-            if (windowTitlesChanged)
+            if (windowTitlesChanged || runningAreaChanged)
             {
                 app_.HideDockWindowPreview();
                 app_.InvalidateDockContainers();
