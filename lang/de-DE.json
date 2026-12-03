@@ -3091,7 +3091,7 @@
   "settings.animation.nativeWindowSlide.option.slideToEdge": "Zum Bildschirmrand gleiten",
   "app.settings.desktop_passthrough_hold_alt": "Mit linker Alt-Taste durchklicken",
   "app.settings.desktop_passthrough_hold_alt_hint": "Linke Alt-Taste gedrückt halten, um freie Stellen auf dem Hintergrundbild mit der Maus zu bedienen. Desktop, Widgets und Dock bleiben sichtbar.",
-  "settings.dock.runningAreaScope": "Bereich für laufende Apps",
+  "settings.dock.runningAreaScope": "Fenster laufender Apps",
   "settings.dock.runningAreaScope.all": "Alle",
   "settings.dock.runningAreaScope.current": "Nur dieser Bildschirm"
 }

@@ -3091,7 +3091,7 @@
   "settings.animation.nativeWindowSlide.option.slideToEdge": "Deslizar para as bordas da tela",
   "app.settings.desktop_passthrough_hold_alt": "Segurar Alt esquerdo para atravessar a área de trabalho",
   "app.settings.desktop_passthrough_hold_alt_hint": "Segure a tecla Alt esquerda para usar o mouse nas áreas vazias do papel de parede. A área de trabalho, os widgets e o Dock continuam visíveis.",
-  "settings.dock.runningAreaScope": "Área de aplicativos em execução",
+  "settings.dock.runningAreaScope": "Janelas de aplicativos em execução",
   "settings.dock.runningAreaScope.all": "Todos",
   "settings.dock.runningAreaScope.current": "Apenas nesta tela"
 }
