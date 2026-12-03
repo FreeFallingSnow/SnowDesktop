@@ -3089,6 +3089,6 @@
   "app.storage_renderer.release": "释放收纳组件",
   "settings.animation.nativeWindowSlide.option.followMinimize": "跟随最小化动画",
   "settings.animation.nativeWindowSlide.option.slideToEdge": "划出到屏幕边缘",
-  "app.settings.wallpaper_left_click_forwarding": "转发桌面空白处的左键单击",
-  "app.settings.wallpaper_left_click_forwarding_hint": "单击空白处时，将点击转给下方窗口。拖动框选和桌面双击操作仍由桌面处理。"
+  "app.settings.desktop_passthrough_hold_alt": "按住左 Alt 穿透桌面",
+  "app.settings.desktop_passthrough_hold_alt_hint": "按住左 Alt 时，鼠标可操作壁纸空白处。桌面、组件和 Dock 仍然可见。"
 }

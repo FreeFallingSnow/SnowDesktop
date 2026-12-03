@@ -3089,6 +3089,6 @@
   "app.storage_renderer.release": "Verknüpfung mit der Aufbewahrungskomponente lösen",
   "settings.animation.nativeWindowSlide.option.followMinimize": "Minimieranimation übernehmen",
   "settings.animation.nativeWindowSlide.option.slideToEdge": "Zum Bildschirmrand gleiten",
-  "app.settings.wallpaper_left_click_forwarding": "Linksklicks auf freie Desktopflächen weiterleiten",
-  "app.settings.wallpaper_left_click_forwarding_hint": "Einzelklicks auf freie Flächen werden an das Fenster unter dem Desktop weitergeleitet. Ziehen und Doppelklicks, die der Desktop verarbeitet, werden dort ausgeführt."
+  "app.settings.desktop_passthrough_hold_alt": "Mit linker Alt-Taste durchklicken",
+  "app.settings.desktop_passthrough_hold_alt_hint": "Linke Alt-Taste gedrückt halten, um freie Stellen auf dem Hintergrundbild mit der Maus zu bedienen. Desktop, Widgets und Dock bleiben sichtbar."
 }

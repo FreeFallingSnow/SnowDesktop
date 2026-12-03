@@ -3089,6 +3089,6 @@
   "app.storage_renderer.release": "収納コンポーネントの関連付けを解除",
   "settings.animation.nativeWindowSlide.option.followMinimize": "最小化アニメーションに従う",
   "settings.animation.nativeWindowSlide.option.slideToEdge": "画面の端へスライド",
-  "app.settings.wallpaper_left_click_forwarding": "デスクトップの空白部分の左クリックを転送",
-  "app.settings.wallpaper_left_click_forwarding_hint": "空白部分のシングルクリックを背後のウィンドウに送ります。ドラッグによる範囲選択とデスクトップのダブルクリック操作はデスクトップが処理します。"
+  "app.settings.desktop_passthrough_hold_alt": "左 Alt キーを押してデスクトップを透過",
+  "app.settings.desktop_passthrough_hold_alt_hint": "左 Alt キーを押している間、壁紙の空いている場所をマウスで操作できます。デスクトップ、ウィジェット、Dock は表示されたままです。"
 }

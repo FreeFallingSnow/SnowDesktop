@@ -3089,6 +3089,6 @@
   "app.storage_renderer.release": "Desvincular componente de armazenamento",
   "settings.animation.nativeWindowSlide.option.followMinimize": "Usar a animação de minimização",
   "settings.animation.nativeWindowSlide.option.slideToEdge": "Deslizar para as bordas da tela",
-  "app.settings.wallpaper_left_click_forwarding": "Repassar cliques com o botão esquerdo em áreas vazias da área de trabalho",
-  "app.settings.wallpaper_left_click_forwarding_hint": "Repassa cliques simples em áreas vazias à janela abaixo. A área de trabalho processa a seleção por arraste e suas próprias ações de clique duplo."
+  "app.settings.desktop_passthrough_hold_alt": "Segurar Alt esquerdo para atravessar a área de trabalho",
+  "app.settings.desktop_passthrough_hold_alt_hint": "Segure a tecla Alt esquerda para usar o mouse nas áreas vazias do papel de parede. A área de trabalho, os widgets e o Dock continuam visíveis."
 }

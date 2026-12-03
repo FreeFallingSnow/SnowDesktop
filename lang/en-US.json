@@ -3089,6 +3089,6 @@
   "app.storage_renderer.release": "Release storage component",
   "settings.animation.nativeWindowSlide.option.followMinimize": "Follow minimize animation",
   "settings.animation.nativeWindowSlide.option.slideToEdge": "Slide out to screen edges",
-  "app.settings.wallpaper_left_click_forwarding": "Forward left-clicks on empty desktop space",
-  "app.settings.wallpaper_left_click_forwarding_hint": "Pass single clicks on empty space to the window underneath. The desktop handles drag selection and its own double-click actions."
+  "app.settings.desktop_passthrough_hold_alt": "Hold Left Alt for desktop passthrough",
+  "app.settings.desktop_passthrough_hold_alt_hint": "Hold Left Alt to interact with empty wallpaper areas with the mouse. The desktop, widgets, and Dock stay visible."
 }

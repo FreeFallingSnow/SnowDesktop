@@ -3089,6 +3089,6 @@
   "app.storage_renderer.release": "Desvincular componente de almacenamiento",
   "settings.animation.nativeWindowSlide.option.followMinimize": "Seguir la animación de minimización",
   "settings.animation.nativeWindowSlide.option.slideToEdge": "Deslizar hacia los bordes de la pantalla",
-  "app.settings.wallpaper_left_click_forwarding": "Reenviar clics izquierdos en zonas vacías del escritorio",
-  "app.settings.wallpaper_left_click_forwarding_hint": "Envía los clics simples en zonas vacías a la ventana inferior. El escritorio gestiona la selección mediante arrastre y sus propias acciones de doble clic."
+  "app.settings.desktop_passthrough_hold_alt": "Mantener Alt izquierdo para atravesar el escritorio",
+  "app.settings.desktop_passthrough_hold_alt_hint": "Mantén pulsada la tecla Alt izquierda para usar el ratón en zonas vacías del fondo. El escritorio, los widgets y el Dock siguen visibles."
 }

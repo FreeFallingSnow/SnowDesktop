@@ -3089,6 +3089,6 @@
   "app.storage_renderer.release": "Délier le composant de rangement",
   "settings.animation.nativeWindowSlide.option.followMinimize": "Suivre l’animation de réduction",
   "settings.animation.nativeWindowSlide.option.slideToEdge": "Glisser vers les bords de l’écran",
-  "app.settings.wallpaper_left_click_forwarding": "Transférer les clics gauches sur les zones vides du bureau",
-  "app.settings.wallpaper_left_click_forwarding_hint": "Les clics simples sur une zone vide sont transmis à la fenêtre située en dessous. Le bureau gère la sélection par glissement et ses propres actions de double-clic."
+  "app.settings.desktop_passthrough_hold_alt": "Maintenir Alt gauche pour traverser le bureau",
+  "app.settings.desktop_passthrough_hold_alt_hint": "Maintenez la touche Alt gauche pour utiliser la souris dans les zones vides du fond d’écran. Le bureau, les widgets et le Dock restent visibles."
 }
