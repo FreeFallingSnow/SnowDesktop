@@ -3008,7 +3008,7 @@ struct DockPagePresenter::Impl
             {"settings.dock.windowTitles.multiple", L"Multiple windows only"},
             {"settings.dock.windowTitles.all", L"All"},
         });
-        runningAreaScopeRow.SetText(L("settings.dock.runningAreaScope", L"Running area settings"));
+        runningAreaScopeRow.SetText(L("settings.dock.runningAreaScope", L"Running area window scope"));
         muxa::AutomationProperties::SetName(runningAreaScope, runningAreaScopeRow.label.Text());
         ReplaceComboItems(runningAreaScope, {
             {"settings.dock.runningAreaScope.all", L"All"},
