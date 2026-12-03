@@ -10,59 +10,59 @@
   "license": "GPL-3.0-only",
   "name": "Alpine Lake Window",
   "nameKey": "lua_widget.neon_rain_window.name",
-  "version": "1.2.0",
-  "description": "Look out through a wooden frame onto an alpine lake. Tap the water to send out a ripple.",
+  "version": "1.3.0",
+  "description": "Look out through a wooden frame onto an alpine lake. Tap the water to make a fish jump.",
   "descriptionKey": "lua_widget.neon_rain_window.description",
   "locales": {
     "de-DE": {
       "lua_widget.neon_rain_window.name": "Fenster zum Bergsee",
-      "lua_widget.neon_rain_window.description": "Schau durch ein Holzfenster auf einen Bergsee. Tippe ins Wasser, um Wellenringe zu erzeugen.",
-      "lua_widget.neon_rain_window.ripple": "Wellenringe im See erzeugen"
+      "lua_widget.neon_rain_window.description": "Schau durch ein Holzfenster auf einen Bergsee. Tippe aufs Wasser, damit ein Fisch springt.",
+      "lua_widget.neon_rain_window.jump": "Einen Fisch springen lassen"
     },
     "en-US": {
       "lua_widget.neon_rain_window.name": "Alpine Lake Window",
-      "lua_widget.neon_rain_window.description": "Look out through a wooden frame onto an alpine lake. Tap the water to send out a ripple.",
-      "lua_widget.neon_rain_window.ripple": "Make a ripple on the lake"
+      "lua_widget.neon_rain_window.description": "Look out through a wooden frame onto an alpine lake. Tap the water to make a fish jump.",
+      "lua_widget.neon_rain_window.jump": "Make a fish jump"
     },
     "es-419": {
       "lua_widget.neon_rain_window.name": "Ventana al lago alpino",
-      "lua_widget.neon_rain_window.description": "Mira un lago alpino por una ventana de madera. Toca el agua para crear ondas.",
-      "lua_widget.neon_rain_window.ripple": "Crear ondas en el lago"
+      "lua_widget.neon_rain_window.description": "Mira un lago alpino por una ventana de madera. Toca el agua para que salte un pez.",
+      "lua_widget.neon_rain_window.jump": "Hacer saltar un pez"
     },
     "es-ES": {
       "lua_widget.neon_rain_window.name": "Ventana al lago alpino",
-      "lua_widget.neon_rain_window.description": "Contempla un lago alpino a través de una ventana de madera. Toca el agua para crear ondas.",
-      "lua_widget.neon_rain_window.ripple": "Crear ondas en el lago"
+      "lua_widget.neon_rain_window.description": "Contempla un lago alpino a través de una ventana de madera. Toca el agua para que salte un pez.",
+      "lua_widget.neon_rain_window.jump": "Hacer saltar un pez"
     },
     "fr-FR": {
       "lua_widget.neon_rain_window.name": "Fenêtre sur le lac alpin",
-      "lua_widget.neon_rain_window.description": "Contemplez un lac alpin à travers une fenêtre en bois. Touchez l’eau pour créer une ondulation.",
-      "lua_widget.neon_rain_window.ripple": "Créer une ondulation sur le lac"
+      "lua_widget.neon_rain_window.description": "Contemplez un lac alpin à travers une fenêtre en bois. Touchez l’eau pour faire sauter un poisson.",
+      "lua_widget.neon_rain_window.jump": "Faire sauter un poisson"
     },
     "ja-JP": {
       "lua_widget.neon_rain_window.name": "山の湖を望む窓",
-      "lua_widget.neon_rain_window.description": "木枠の窓から山あいの湖を眺めます。水面をタップすると波紋が広がります。",
-      "lua_widget.neon_rain_window.ripple": "湖に波紋を広げる"
+      "lua_widget.neon_rain_window.description": "木枠の窓から山あいの湖を眺めます。水面をタップすると魚が跳ねます。",
+      "lua_widget.neon_rain_window.jump": "魚を跳ねさせる"
     },
     "ko-KR": {
       "lua_widget.neon_rain_window.name": "산속 호수를 바라보는 창",
-      "lua_widget.neon_rain_window.description": "나무 창틀 너머로 산속 호수를 감상하세요. 수면을 누르면 잔물결이 퍼집니다.",
-      "lua_widget.neon_rain_window.ripple": "호수에 잔물결 만들기"
+      "lua_widget.neon_rain_window.description": "나무 창틀 너머로 산속 호수를 감상하세요. 수면을 누르면 물고기가 뛰어오릅니다.",
+      "lua_widget.neon_rain_window.jump": "물고기 뛰어오르게 하기"
     },
     "pt-BR": {
       "lua_widget.neon_rain_window.name": "Janela para o lago alpino",
-      "lua_widget.neon_rain_window.description": "Veja um lago alpino por uma janela de madeira. Toque na água para criar ondulações.",
-      "lua_widget.neon_rain_window.ripple": "Criar uma ondulação no lago"
+      "lua_widget.neon_rain_window.description": "Veja um lago alpino por uma janela de madeira. Toque na água para fazer um peixe saltar.",
+      "lua_widget.neon_rain_window.jump": "Fazer um peixe saltar"
     },
     "zh-CN": {
       "lua_widget.neon_rain_window.name": "山湖之窗",
-      "lua_widget.neon_rain_window.description": "透过木窗看一方山湖。轻点水面，荡开一圈涟漪。",
-      "lua_widget.neon_rain_window.ripple": "在湖面激起一圈涟漪"
+      "lua_widget.neon_rain_window.description": "透过木窗看一方山湖。轻点水面，一条鱼就会跃出水面。",
+      "lua_widget.neon_rain_window.jump": "让小鱼跃出水面"
     },
     "zh-TW": {
       "lua_widget.neon_rain_window.name": "山湖之窗",
-      "lua_widget.neon_rain_window.description": "透過木窗看一方山湖。輕點水面，蕩開一圈漣漪。",
-      "lua_widget.neon_rain_window.ripple": "在湖面激起一圈漣漪"
+      "lua_widget.neon_rain_window.description": "透過木窗看一方山湖。輕點水面，一條魚就會躍出水面。",
+      "lua_widget.neon_rain_window.jump": "讓小魚躍出水面"
     }
   },
   "defaultSize": {

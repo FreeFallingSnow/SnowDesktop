@@ -4,11 +4,19 @@ local EDGE = SIZE - CORNER
 local SPAN = SIZE - CORNER * 2
 
 local lakeLight = {
-    { 0, 0xDFDEBE },
-    { 0.17, 0x91B9AD },
-    { 0.43, 0x4B8594 },
-    { 0.73, 0xAEC8C1 },
-    { 1, 0x355C65 },
+    { 0, 0x365F66 }, { 0.25, 0x84A8A1 }, { 0.54, 0xEEE9CB },
+    { 0.78, 0x9EB3A9 }, { 1, 0x365F66 },
+}
+
+-- Clean water in the square artwork, leaving room around overhanging foliage.
+-- Each row is { top, bottom, left, right } in source pixels.
+local waterBands = {
+    { 709, 800, 205, 1102 },
+    { 800, 910, 181, 1230 },
+    { 910, 995, 181, 1150 },
+    { 995, 1075, 257, 1037 },
+    { 1075, 1150, 350, 1115 },
+    { 1150, 1254, 370, 1090 },
 }
 
 function scene.drawFrame(atlas, width, height, frame)
@@ -46,55 +54,98 @@ function scene.drawAir(atlas, pane, shoreline, seconds)
     end
 end
 
-local function drawReflectionBands(lake, crop, width, height, shoreRow, seconds)
-    local firstRow = math.max(shoreRow, crop.y)
-    local lastRow = crop.y + crop.height
-    local waterRows = lastRow - firstRow
-    if waterRows < 2 then return end
+function scene.waterAreas(crop, width, height, pane)
+    local areas = {}
+    local scaleX, scaleY = width / crop.width, height / crop.height
+    for index, band in ipairs(waterBands) do
+        local top = math.max(pane.y, (band[1] - crop.y) * scaleY)
+        local bottom = math.min(pane.y + pane.height, (band[2] - crop.y) * scaleY)
+        local left = math.max(pane.x, (band[3] - crop.x) * scaleX)
+        local right = math.min(pane.x + pane.width, (band[4] - crop.x) * scaleX)
+        if right > left and bottom > top then
+            areas[#areas + 1] = { id = index, x = left, y = top, width = right - left, height = bottom - top }
+        end
+    end
+    return areas
+end
 
-    local scale = height / crop.height
-    local count = math.min(17, waterRows)
-    for index = 1, count do
-        local depth = index / count
-        local top = firstRow + math.floor(waterRows * (index - 1) / count)
-        local bottom = firstRow + math.floor(waterRows * depth)
-        local bandHeight = bottom - top
-        local phase = seconds * (1.65 + depth) - depth * 10
-        local offset = math.floor(math.sin(phase) * (1.3 + 8 * depth * depth) + 0.5)
-        if offset ~= 0 then
-            local sourceY = math.max(firstRow, math.min(lastRow - bandHeight, top + offset))
-            draw.imageRegion(lake, crop.x, sourceY, crop.width, bandHeight,
-                0, (top - crop.y) * scale, width, bandHeight * scale)
+function scene.waterAt(areas, y)
+    for _, area in ipairs(areas) do
+        if y >= area.y and y < area.y + area.height then return area end
+    end
+end
+
+function scene.drawWaterLight(pane, areas, seconds)
+    for index = 1, 15 do
+        local depth = 0.08 + ((index * 37) % 81) / 100
+        local y = pane.y + depth * pane.height
+        local area = scene.waterAt(areas, y)
+        if area then
+            local phase = seconds * (0.68 + depth * 0.48) + index * 1.9
+            local x = area.x + area.width * (0.09 + ((index * 29) % 68) / 100 + math.sin(phase) * 0.015)
+            local length = area.width * (0.037 + depth * 0.090)
+            local opacity = (0.5 + 0.5 * math.sin(phase)) * (0.12 + depth * 0.20)
+            local thickness = math.min(0.65 + depth * 0.60, area.y + area.height - y)
+            draw.gradientRect(x, y, length, thickness, lakeLight, "horizontal", 0, opacity)
         end
     end
 end
 
-local function drawWaterDetails(atlas, pane, seconds)
-    for index = 1, 15 do
-        local depth = 0.08 + ((index * 37) % 81) / 100
-        local phase = seconds * (0.68 + depth * 0.48) + index * 1.9
-        local x = pane.x + pane.width * (0.12 + ((index * 29) % 70) / 100)
-            + math.sin(phase) * pane.width * 0.015
-        local y = pane.y + depth * pane.height
-        local length = pane.width * (0.023 + depth * 0.060)
-        local opacity = (0.5 + 0.5 * math.sin(phase)) * (0.13 + depth * 0.17)
-        draw.line(x, y, x + length, y, 0.85, 0xECEEDD, opacity)
+function scene.drawLeaves(atlas, pane, areas, seconds)
+    local left, right = pane.x, pane.x + pane.width
+    for _, area in ipairs(areas) do
+        left, right = math.max(left, area.x), math.min(right, area.x + area.width)
     end
-    local size = math.min(pane.width * 0.055, pane.height * 0.20, 22)
+    local width = right - left
+    if #areas == 0 or width < 8 then return end
+    local size = math.min(width * 0.085, pane.height * 0.20, 22)
     for index = 0, 2 do
         local drift = seconds * (3.6 + index * 1.2)
-        local x = pane.x + (pane.width * (0.16 + index * 0.31) + drift) % (pane.width + size) - size / 2
+        local x = left + (width * (0.16 + index * 0.31) + drift) % (width - size)
         local y = pane.y + pane.height * (0.65 + 0.12 * index) + math.sin(seconds + index * 2.6) * size * 0.12
         local leaf = math.floor(seconds * 1.7 + index) % 4
-        draw.imageRegion(atlas, 192 + leaf * 20, 70, 20, 12, x, y, size, size * 0.6, 0.83)
+        draw.imageRegion(atlas, 192 + leaf * 20, 70, 20, 12, x, y, size, size * 0.6)
     end
 end
 
-function scene.drawLake(lake, atlas, crop, width, height, pane, shoreRow, seconds)
-    drawReflectionBands(lake, crop, width, height, shoreRow, seconds)
-    local tint = 0.16 + math.sin(seconds * 0.48) * 0.06
-    draw.gradientRect(pane.x, pane.y, pane.width, pane.height, lakeLight, "vertical", 0, tint)
-    drawWaterDetails(atlas, pane, seconds)
+function scene.drawFish(art, startX, landX, surfaceY, size, progress)
+    if progress <= 0 or progress >= 1 then return end
+    local direction = landX >= startX and 1 or -1
+    local x = startX + (landX - startX) * progress
+    local y = surfaceY - 4 * size * 1.35 * progress * (1 - progress)
+    local angle = (progress - 0.5) * 1.9
+    local forwardX, forwardY = math.cos(angle) * size * direction, math.sin(angle) * size
+    local downX, downY = -math.sin(angle) * size * direction, math.cos(angle) * size
+    local function px(u, v) return x + u * forwardX + v * downX end
+    local function py(u, v) return y + u * forwardY + v * downY end
+    local wag = math.sin(progress * 30) * 0.09
+
+    draw.pushClip(art.x, art.y, art.width, surfaceY - art.y)
+    draw.path({
+        { op = "move", x = px(-0.37, 0), y = py(-0.37, 0) },
+        { op = "line", x = px(-0.69, -0.20 + wag), y = py(-0.69, -0.20 + wag) },
+        { op = "line", x = px(-0.64, 0.19 + wag), y = py(-0.64, 0.19 + wag) },
+        { op = "close" },
+        { op = "move", x = px(-0.28, -0.10), y = py(-0.28, -0.10) },
+        { op = "line", x = px(-0.14, -0.30), y = py(-0.14, -0.30) },
+        { op = "line", x = px(0.07, -0.14), y = py(0.07, -0.14) },
+        { op = "close" },
+    }, { fillColor = 0xA95E3B })
+    draw.path({
+        { op = "move", x = px(-0.44, 0), y = py(-0.44, 0) },
+        { op = "cubic", x1 = px(-0.14, -0.25), y1 = py(-0.14, -0.25),
+            x2 = px(0.27, -0.25), y2 = py(0.27, -0.25), x = px(0.49, -0.01), y = py(0.49, -0.01) },
+        { op = "cubic", x1 = px(0.32, 0.23), y1 = py(0.32, 0.23),
+            x2 = px(-0.13, 0.23), y2 = py(-0.13, 0.23), x = px(-0.44, 0), y = py(-0.44, 0) },
+        { op = "close" },
+    }, { fillColor = 0xD78D53, strokeColor = 0x593C32, thickness = math.max(0.75, size * 0.026) })
+    draw.path({
+        { op = "move", x = px(-0.28, 0.055), y = py(-0.28, 0.055) },
+        { op = "quadratic", x1 = px(0.06, 0.14), y1 = py(0.06, 0.14), x = px(0.37, 0.052), y = py(0.37, 0.052) },
+    }, { strokeColor = 0xF2CA88, thickness = math.max(0.70, size * 0.041) })
+    draw.circle(px(0.30, -0.063), py(0.30, -0.063), size * 0.043, 0x352925)
+    draw.circle(px(0.31, -0.075), py(0.31, -0.075), size * 0.015, 0xF9EDDB)
+    draw.popClip()
 end
 
 local reedSpacings = { 0, 0.054, 0.119, 0.24, 0.287, 0.44, 0.595 }
@@ -125,11 +176,11 @@ local function paintReedBank(pane, bankX, direction, seconds, density)
         leaves[#leaves + 1] = { op = "close" }
         if index == 2 or index == 4 or index == 6 then
             draw.line(x + sway, top + length * 0.03, x + sway * 1.11, top - length * 0.075,
-                math.max(1.25, length * 0.061), 0x6F5940, 0.89)
+                math.max(1.25, length * 0.061), 0x6F5940)
         end
     end
-    draw.path(leaves, { fillColor = 0x33443A, alpha = 0.87 })
-    draw.path(stalks, { strokeColor = 0x445745, thickness = math.max(0.8, height * 0.022), alpha = 0.9 })
+    draw.path(leaves, { fillColor = 0x33443A })
+    draw.path(stalks, { strokeColor = 0x445745, thickness = math.max(0.8, height * 0.022) })
 end
 
 function scene.drawReeds(pane, seconds)

@@ -11,8 +11,10 @@ local PORTRAIT_FOCUS_X = 593
 
 local RIPPLE_SIZE = 64
 local RIPPLE_DURATION = 1.32
+local JUMP_DURATION = 0.76
 local FRAME = "lake-window.frame"
 local RIPPLE = "lake-window.ripple"
+local JUMP = "lake-window.jump"
 local CLEAR_RIPPLE = "lake-window.clear-ripple"
 
 local function clamp(value, minimum, maximum)
@@ -87,6 +89,20 @@ local function setup()
     return model
 end
 
+local function drawRipple(model, pane, areas, size)
+    if not model.pulseStart then return end
+    local x = pane.x + pane.width * model.rippleX - size / 2
+    local y = pane.y + pane.height * model.rippleY - size * 0.23
+    local height = size * 0.46
+    for _, area in ipairs(areas) do
+        if x < area.x + area.width and x + size > area.x and y < area.y + area.height and y + height > area.y then
+            draw.pushClip(area.x, area.y, area.width, area.height)
+            draw.imageFit(model.image, x, y, size, height, "fill")
+            draw.popClip()
+        end
+    end
+end
+
 local function render(_, model)
     local width, height = layout.width(), layout.height()
     if width <= 0 or height <= 0 then return end
@@ -99,38 +115,41 @@ local function render(_, model)
     local waterY = clamp((SHORE_Y - crop.y) / crop.height * height, frame, height - frame)
     local art = { x = frame, y = frame, width = width - frame * 2, height = height - frame * 2 }
     local pane = { x = frame, y = waterY, width = art.width, height = height - frame - waterY }
+    local areas = scenery.waterAreas(crop, width, height, pane)
     draw.pushClip(art.x, art.y, art.width, art.height)
-    if pane.height > 0 then
-        draw.pushClip(pane.x, pane.y, pane.width, pane.height)
-        scenery.drawLake(lake, atlas, crop, width, height, pane, SHORE_Y, model.time)
-        if model.pulseStart then
-            local centerX = pane.x + pane.width * model.rippleX
-            local centerY = pane.y + pane.height * model.rippleY
-            local size = math.min(width * 0.36, height * 0.56)
-            draw.imageFit(model.image, centerX - size / 2, centerY - size * 0.23,
-                size, size * 0.46, "fill")
-        end
-        draw.popClip()
-    end
     scenery.drawAir(atlas, art, waterY, model.time)
+    scenery.drawWaterLight(pane, areas, model.time)
+    drawRipple(model, pane, areas, math.min(width * 0.36, height * 0.56))
+    scenery.drawLeaves(atlas, pane, areas, model.time)
+    local jump = model.jump
+    if jump and #areas > 0 then
+        local surfaceY = pane.y + pane.height * jump.y
+        scenery.drawFish(art, pane.x + pane.width * jump.x, pane.x + pane.width * jump.landX,
+            surfaceY, jump.size, (model.time - jump.start) / JUMP_DURATION)
+    end
     scenery.drawReeds(pane, model.time)
     draw.popClip()
     scenery.drawFrame(atlas, width, height, frame)
 
-    if pane.height > 0 then
-        model.pane = pane
+    model.pane, model.areas = pane, areas
+    for index, area in ipairs(areas) do
         interaction.region({
-            key = "water",
-            shape = { type = "rect", x = pane.x, y = pane.y, width = pane.width, height = pane.height },
+            key = "water." .. area.id,
+            shape = { type = "rect", x = area.x, y = area.y, width = area.width, height = area.height },
             cursor = "hand",
-            focusable = true,
+            focusable = index == 1,
             tabIndex = 0,
-            events = { click = { id = RIPPLE }, pointerEnter = { id = RIPPLE } },
-            accessibility = { role = "button", label = l10n.tr("lua_widget.neon_rain_window.ripple") },
+            events = { click = { id = JUMP }, pointerEnter = { id = RIPPLE } },
+            accessibility = index == 1 and { role = "button", label = l10n.tr("lua_widget.neon_rain_window.jump") } or nil,
         })
-    else
-        model.pane = nil
     end
+end
+
+local function startRipple(model, x, y, progress)
+    model.rippleX, model.rippleY = x, y
+    model.pulseStart = model.time - progress * RIPPLE_DURATION
+    model.nextUpload = model.time + 0.055
+    resource.updateImage(model.image, ripplePixels(model, progress))
 end
 
 local function event(_, model, value)
@@ -138,20 +157,28 @@ local function event(_, model, value)
         if value.visible then animation.requestFrame(FRAME) end
         return
     end
-    if value.kind == "action" and value.id == RIPPLE then
+    if value.kind == "action" and (value.id == RIPPLE or value.id == JUMP) then
         local pane = model.pane
-        if not pane then return end
+        if not pane or #model.areas == 0 or (value.id == RIPPLE and model.jump) then return end
+        local x, y, area = value.x, value.y
         if value.source == "keyboard" or type(value.x) ~= "number" or type(value.y) ~= "number" then
-            model.rippleX, model.rippleY = 0.5, 0.5
+            area = model.areas[math.ceil(#model.areas / 2)]
+            x, y = area.x + area.width * 0.5, area.y + area.height * 0.5
         else
-            model.rippleX = clamp((value.x - pane.x) / pane.width, 0, 1)
-            model.rippleY = clamp((value.y - pane.y) / pane.height, 0, 1)
+            area = scenery.waterAt(model.areas, y)
+            if not area or x < area.x or x >= area.x + area.width then return end
         end
         local animating = animation.requestFrame(FRAME)
-        local progress = animating and 0.12 or 0.36
-        model.pulseStart = model.time - progress * RIPPLE_DURATION
-        model.nextUpload = model.time + 0.055
-        resource.updateImage(model.image, ripplePixels(model, progress))
+        local localX, localY = (x - pane.x) / pane.width, (y - pane.y) / pane.height
+        if value.id == JUMP then
+            local size = math.min(36, pane.width * 0.112, pane.height * 0.39)
+            local left, right = x - area.x, area.x + area.width - x
+            local travel = right >= left and math.min(right * 0.83, size * 2.15)
+                or -math.min(left * 0.83, size * 2.15)
+            model.jump = { start = model.time - (animating and 0 or JUMP_DURATION / 2),
+                x = localX, y = localY, landX = localX + travel / pane.width, size = size }
+        end
+        startRipple(model, localX, localY, animating and 0.12 or 0.36)
         if animating then
             schedule.cancel(CLEAR_RIPPLE)
         else
@@ -161,7 +188,7 @@ local function event(_, model, value)
         return
     end
     if value.kind == "schedule" and value.id == CLEAR_RIPPLE then
-        model.pulseStart = nil
+        model.pulseStart, model.jump = nil, nil
         widget.invalidate()
         return
     end
@@ -170,6 +197,11 @@ local function event(_, model, value)
     model.time = model.time + math.min(100, value.deltaMs or 0) * 0.001
     if model.time >= model.nextPaint then
         model.nextPaint = model.time + 0.031
+        local jump = model.jump
+        if jump and model.time - jump.start >= JUMP_DURATION then
+            model.jump = nil
+            startRipple(model, jump.landX, jump.y, 0.10)
+        end
         if model.pulseStart then
             local progress = (model.time - model.pulseStart) / RIPPLE_DURATION
             if progress >= 1 then
