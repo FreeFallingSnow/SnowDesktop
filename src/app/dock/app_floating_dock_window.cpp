@@ -1130,6 +1130,9 @@ std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects(const RECT& 
     const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(receiver);
     const bool dockBatch = showDesktop && GetPropW(receiver, snowdesktop::WindowEdgeReveal::DockBatchProperty) ==
         ULongToHandle(showDesktop);
+    const HWND dockBoundary = dockBatch ? reinterpret_cast<HWND>(
+        GetPropW(receiver, snowdesktop::WindowEdgeReveal::DockBoundaryProperty)) : nullptr;
+    namespace zOrder = snowdesktop::popup_window_pair_z_order;
     // Only the Dock at the icon or thumbnail endpoint needs a cutout.
     // Other Docks keep their window order as the animation passes by.
     for (const auto& container : containers_)
@@ -1146,8 +1149,12 @@ std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects(const RECT& 
                 continue;
             const HWND next = GetWindow(host->hwnd, GW_HWNDNEXT);
             const HWND pairEnd = host->backdrop.IsBackdropWindow(next) ? next : host->hwnd;
-            if (transition && snowdesktop::popup_window_pair_z_order::IsTopmost(pairEnd) &&
-                snowdesktop::popup_window_pair_z_order::IsAbove(pairEnd, transition))
+            const HWND presentation = dockBatch
+                ? (zOrder::IsTopmost(dockBoundary) ? dockBoundary : nullptr)
+                : transition;
+            // A real Dock above the animation already supplies occlusion,
+            // including its transparent areas. A second cutout erases them.
+            if (presentation && zOrder::IsTopmost(pairEnd) && zOrder::IsAbove(pairEnd, presentation))
                 continue;
             // If Windows refused to restack an independent Host, mask just its
             // visible content instead of sinking the whole effect to desktop.

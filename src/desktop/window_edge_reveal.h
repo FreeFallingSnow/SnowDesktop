@@ -26,6 +26,7 @@ public:
     using WindowEligibility = std::function<bool(HWND)>;
     inline static constexpr wchar_t DockBatchProperty[] = L"SnowDesktop.Dock.ShowDesktopMinimizeBatch";
     inline static constexpr wchar_t DockBoundaryProperty[] = L"SnowDesktop.Dock.ShowDesktopDockBoundary";
+    inline static constexpr wchar_t DockDeferredStackProperty[] = L"SnowDesktop.Dock.ShowDesktopDeferredStack";
 
     WindowEdgeReveal(HINSTANCE instance, UiAnimationScheduler& scheduler,
         OcclusionProvider occlusions, DiagnosticCallback diagnostics, DockAnimationProvider dockAnimation,
@@ -37,8 +38,9 @@ public:
         ID2D1Device* d2d, IDCompositionDesktopDevice* composition, bool slideToEdge = true,
         LARGE_INTEGER groupBegin = {});
     bool StartShellMinimizeBatch(DWORD deadline, DWORD action, bool slideToEdge, ID2D1Device* d2d,
-        IDCompositionDesktopDevice* composition, LARGE_INTEGER groupBegin = {}, HWND dockBoundary = nullptr);
-    bool AlignOutgoingDockStack(DWORD deadline, DWORD action, bool mergeProviders) const;
+        IDCompositionDesktopDevice* composition, LARGE_INTEGER groupBegin = {}, HWND dockBoundary = nullptr,
+        bool deferDockStack = false);
+    bool AlignOutgoingDockStack(DWORD deadline, DWORD action, DWORD peerProcess = 0) const;
     void CancelMinimize(HWND window, DWORD deadline);
     void ObserveWindow(HWND window, DWORD event);
     void RecordSystemMinimize(HWND window, DWORD showDesktopAction);
@@ -69,6 +71,7 @@ private:
     DWORD showDesktopAction_ = 0;
     DWORD dockBoundaryAction_ = 0;
     HWND dockBoundary_ = nullptr;
+    bool preparingDockStack_ = false;
     DWORD systemMinimizeAction_ = 0;
     bool showDesktopRestoring_ = false;
     bool resetting_ = false;

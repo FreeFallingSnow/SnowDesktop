@@ -86,6 +86,8 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
     std::erase_if(routes_, [](const Route& route) { return !wire::Current(route.identity); });
     const auto previous = std::ranges::find_if(routes_, isWindowRoute);
     if (previous != routes_.end() && previous->action == showDesktopAction) return true;
+    if (!restoring && !slideToEdge && dockBoundaryAction_ == showDesktopAction && !preparingDockStack_)
+        return false;
     if (restoring && previous != routes_.end()) slideToEdge = !previous->dock.has_value();
     if (slideToEdge && !restoring && outgoingGroupStartedAt_ &&
         GetTickCount64() - outgoingGroupStartedAt_ > kSlideOutLateJoinMs)
@@ -176,6 +178,8 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
     std::erase_if(routes_, isWindowRoute);
     routes_.push_back(route);
     entries_.push_back(std::move(entry));
+    if (!restoring && !slideToEdge && !preparingDockStack_)
+        return AlignOutgoingDockStack(deadline, showDesktopAction);
     return true;
 }
 
@@ -189,11 +193,12 @@ void WindowEdgeReveal::CancelMinimize(HWND window, DWORD deadline)
 }
 
 bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, bool slideToEdge, ID2D1Device* d2d,
-    IDCompositionDesktopDevice* composition, LARGE_INTEGER groupBegin, HWND dockBoundary)
+    IDCompositionDesktopDevice* composition, LARGE_INTEGER groupBegin, HWND dockBoundary, bool deferDockStack)
 {
     const auto started = GetTickCount();
     dockBoundary_ = slideToEdge ? nullptr : dockBoundary;
     dockBoundaryAction_ = action;
+    preparingDockStack_ = !slideToEdge;
     unsigned attempted = 0, prepared = 0;
     for (HWND window = GetTopWindow(nullptr); window && dock_minimize::RequestIsCurrent(deadline, GetTickCount());)
     {
@@ -208,7 +213,8 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, boo
         }
         window = next;
     }
-    if (!slideToEdge && prepared) AlignOutgoingDockStack(deadline, action, false);
+    preparingDockStack_ = false;
+    if (!slideToEdge && prepared && !deferDockStack) AlignOutgoingDockStack(deadline, action);
     if (diagnostics_)
     {
         wchar_t message[170]{};
@@ -219,48 +225,54 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, boo
     return prepared != 0;
 }
 
-bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, bool mergeProviders) const
+bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, DWORD peerProcess) const
 {
     if (!action || showDesktopAction_ != action || showDesktopRestoring_) return false;
     const HANDLE ownProcess = ULongToHandle(GetCurrentProcessId());
-    HWND previous = dockBoundaryAction_ == action ? dockBoundary_ : nullptr;
-    unsigned attempted = 0, positioned = 0, peerAnchors = 0;
-    for (HWND source = GetTopWindow(nullptr); source && dock_minimize::RequestIsCurrent(deadline, GetTickCount());)
+    const HANDLE allowedPeer = ULongToHandle(peerProcess);
+    std::vector<dock_source_cloak::Owner> ordered;
+    for (HWND source = GetTopWindow(nullptr); source && dock_minimize::RequestIsCurrent(deadline, GetTickCount());
+         source = GetWindow(source, GW_HWNDNEXT))
     {
-        const HWND next = GetWindow(source, GW_HWNDNEXT);
         const auto owner = dock_source_cloak::ReadOwner(source);
-        if (owner.window && GetPropW(owner.window, kOutgoingDockActionProperty) == ULongToHandle(action) &&
-            dock_source_cloak::IsLiveOwner(owner))
-        {
-            if (owner.process == ownProcess)
-            {
-                ++attempted;
-                // Use the source order, but place each image behind another
-                // topmost image. An ordinary source HWND can demote the image.
-                const HWND anchor = ResolveDockWindowTransitionInsertAfter(previous, false);
-                if (SetWindowPos(owner.window, anchor, 0, 0, 0, 0,
-                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER))
-                {
-                    previous = owner.window;
-                    ++positioned;
-                }
-            }
-            else if (mergeProviders && (GetWindowLongPtrW(owner.window, GWL_EXSTYLE) & WS_EX_TOPMOST))
-            {
-                previous = owner.window;
-                ++peerAnchors;
-            }
-        }
-        source = next;
+        // The helper may also move overlays belonging to its authenticated host.
+        // The source lease and action tag identify the prepared overlays.
+        if ((owner.process == ownProcess || (allowedPeer && owner.process == allowedPeer)) &&
+            dock_source_cloak::IsLiveOwner(owner) &&
+            GetPropW(owner.window, kOutgoingDockActionProperty) == ULongToHandle(action))
+            ordered.push_back(owner);
     }
+
+    HWND previous = dockBoundaryAction_ == action ? dockBoundary_ : nullptr;
+    std::vector<HWND> ready;
+    unsigned peerFrames = 0;
+    for (const auto& owner : ordered)
+    {
+        if (!dock_minimize::RequestIsCurrent(deadline, GetTickCount())) break;
+        if (!dock_source_cloak::IsLiveOwner(owner)) continue;
+        // Promote front to back. A lower image can never overtake one still
+        // waiting at its native position, even if a compositor frame intervenes.
+        const HWND anchor = ResolveDockWindowTransitionInsertAfter(previous, false);
+        if (SetWindowPos(owner.window, anchor, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER))
+        {
+            previous = owner.window;
+            ready.push_back(owner.window);
+            if (owner.process != ownProcess) ++peerFrames;
+        }
+    }
+    unsigned started = 0;
+    for (const HWND window : ready)
+        if (SetPropW(window, DockWindowTransition::DesktopDockStackReadyProperty, ULongToHandle(action)))
+            ++started;
     if (diagnostics_)
     {
         wchar_t message[140]{};
-        swprintf_s(message, L"Show Desktop: outgoing Dock stack action=%lu positioned=%u attempted=%u peerAnchors=%u",
-            action, positioned, attempted, peerAnchors);
+        swprintf_s(message, L"Show Desktop: outgoing Dock stack action=%lu started=%zu attempted=%zu peerFrames=%u",
+            action, static_cast<std::size_t>(started), ordered.size(), peerFrames);
         diagnostics_(message);
     }
-    return attempted != 0 && attempted == positioned && (!mergeProviders || peerAnchors != 0);
+    return !ordered.empty() && started == ordered.size();
 }
 
 void WindowEdgeReveal::ObserveWindow(HWND window, DWORD event)
@@ -348,6 +360,7 @@ void WindowEdgeReveal::Reset()
     showDesktopAction_ = 0;
     dockBoundaryAction_ = 0;
     dockBoundary_ = nullptr;
+    preparingDockStack_ = false;
     for (;;)
     {
         const auto entry = std::ranges::find_if(entries_, [](const auto& item) {

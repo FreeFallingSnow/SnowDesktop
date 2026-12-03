@@ -134,6 +134,7 @@ public:
         RestoreCallback restoreCallback,
         HWND keepBelowWindow = nullptr);
     static constexpr int DesktopEdgeSlideEffect = 5;
+    inline static constexpr wchar_t DesktopDockStackReadyProperty[] = L"SnowDesktop.Dock.DesktopStackReady";
     using DesktopSlideDestinationProvider = std::function<
         std::optional<snowdesktop::window_edge_slide::Destination>(RECT, std::span<const RECT>)>;
     bool StartExternalMinimize(HWND sourceWindow, RECT dockRect, DWORD deadline,

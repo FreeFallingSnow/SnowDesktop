@@ -203,10 +203,17 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         LARGE_INTEGER groupBegin{}, frequency{};
         if (slideToEdge && QueryPerformanceFrequency(&frequency) && QueryPerformanceCounter(&groupBegin))
             groupBegin.QuadPart += frequency.QuadPart / 60;
-        auto helper = snowdesktop::window_support::WindowSupport().PrepareShowDesktop(
-            {action, deadline, groupBegin.QuadPart});
+        namespace support = snowdesktop::window_support;
+        auto& windowSupport = support::WindowSupport();
+        const bool stagedHelper = !slideToEdge && support::Contains(
+            windowSupport.Status().capabilities.helper, support::Capability::ShowDesktopStagedDock);
+        if (stagedHelper) SetPropW(hwnd, Reveal::DockDeferredStackProperty, ULongToHandle(action));
+        else RemovePropW(hwnd, Reveal::DockDeferredStackProperty);
+        auto helper = windowSupport.PrepareShowDesktop({action, deadline, groupBegin.QuadPart});
+        const bool deferDockStack = stagedHelper && helper.valid();
         const bool localPrepared = windowEdgeReveal_->StartShellMinimizeBatch(deadline, action, slideToEdge,
-            d2dDevice_.Get(), dcompDevice_.Get(), helper.valid() ? groupBegin : LARGE_INTEGER{}, dockBoundary);
+            d2dDevice_.Get(), dcompDevice_.Get(), helper.valid() ? groupBegin : LARGE_INTEGER{}, dockBoundary,
+            deferDockStack);
         if (!helper.valid()) return localPrepared;
 
         // Both exchanges share Explorer's original deadline.
@@ -218,17 +225,18 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             catch (const std::future_error&) { return false; }
         };
         const bool helperPrepared = waitForHelper(helper);
-        if (!slideToEdge && localPrepared && helperPrepared)
+        if (!slideToEdge && (deferDockStack || localPrepared) && helperPrepared)
         {
-            // The helper owns the elevated overlays and can place them
-            // relative to the ordinary overlays that are already ordered.
-            auto alignment = snowdesktop::window_support::WindowSupport().PrepareShowDesktop(
-                {action, deadline, 0}, true);
+            // Transfer both providers' prepared images in one front-to-back
+            // pass so a later image cannot jump over an earlier one.
+            auto alignment = windowSupport.PrepareShowDesktop({action, deadline, 0}, true);
             const bool aligned = waitForHelper(alignment);
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
                 aligned ? L"Show Desktop: mixed Dock stack aligned by administrator provider" :
                     L"Show Desktop: mixed Dock stack alignment unavailable", DiagnosticLogLevel::Debug);
         }
+        else if (deferDockStack && localPrepared)
+            windowEdgeReveal_->AlignOutgoingDockStack(deadline, action);
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
             helperPrepared ? L"Show Desktop: administrator window batch prepared" :
                 L"Show Desktop: administrator window batch fell back", DiagnosticLogLevel::Debug);

@@ -1088,8 +1088,7 @@ bool DockWindowTransition::Start(
     const bool desktopSlide = effect_ == DesktopEdgeSlideEffect;
     const bool restoring = direction_ == DockWindowTransitionDirection::Restore;
     const bool nativeSlide = nativeDeadline && (desktopSlide || restoring || prepareForShowDesktop);
-    // A Dock minimize overlay must stay above the desktop when Explorer
-    // raises it. The group controller orders those overlays within that band.
+    const bool stageDockMinimize = prepareForShowDesktop && !restoring;
     followSourceStack_ = desktopSlide || (restoring && prepareForShowDesktop);
     const int requestedEffect = effect_;
     imageSource_ = L"unavailable";
@@ -1244,26 +1243,16 @@ bool DockWindowTransition::Start(
         return false;
     if (diagnosticCallback_)
         diagnosticCallback_(L"Dock taskbar phase: overlay-before-show");
-    if (followSourceStack_)
+    if (stageDockMinimize)
+        RemovePropW(hwnd_, DesktopDockStackReadyProperty);
+    if (followSourceStack_ || stageDockMinimize)
     {
-        // Show Desktop animates overlapping windows together. Each image
-        // follows its source's native stack position instead of creation order.
+        // The first image replaces the source at the same stack position.
+        // Only the completed outgoing Dock group is promoted above Explorer.
         if (!SetWindowPos(hwnd_, sourceWindow_, 0, 0, 0, 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW))
         {
             LogAbort(L"show-desktop-window-order", HRESULT_FROM_WIN32(GetLastError()));
-            Cancel();
-            return false;
-        }
-    }
-    else if (prepareForShowDesktop && !restoring)
-    {
-        // The visible Dock's layer is the ceiling for grouped minimize
-        // presentations. Show and position together to avoid a frame above it.
-        if (!SetWindowPos(hwnd_, insertAfter, 0, 0, 0, 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW))
-        {
-            LogAbort(L"show-desktop-dock-show", HRESULT_FROM_WIN32(GetLastError()));
             Cancel();
             return false;
         }
@@ -1326,17 +1315,22 @@ bool DockWindowTransition::Start(
     }
     else if (restoring && !BeginRestoreCloak()) { Finish(); return false; }
     bool scheduled = true;
-    if (prepareForShowDesktop && !restoring)
+    if (stageDockMinimize)
     {
-        // The snapshot and source cloak are ready. Building a folded Dock
-        // timeline here would block Explorer and cut off later windows.
-        animationToken_ = animationScheduler_ ? animationScheduler_->ScheduleOnce(0,
-            [this](snowdesktop::UiScheduleToken token) {
+        // Keep the initial image stationary until the entire stack has been
+        // transferred. The helper can receive this signal across the pipe.
+        animationToken_ = animationScheduler_ ? animationScheduler_->ScheduleInterval(3,
+            [this, nativeDeadline](snowdesktop::UiScheduleToken token) {
                 if (animationToken_ != token) return;
+                const bool stackReady = GetPropW(hwnd_, DesktopDockStackReadyProperty) != nullptr;
+                if (!stackReady && snowdesktop::dock_minimize::RequestIsCurrent(nativeDeadline, GetTickCount()))
+                    return;
+                animationScheduler_->Cancel(token);
                 animationToken_ = 0;
-                if (!SourceIdentityCurrent() || !ScheduleAnimationWake())
+                RemovePropW(hwnd_, DesktopDockStackReadyProperty);
+                if (!stackReady || !SourceIdentityCurrent() || !ScheduleAnimationWake())
                 {
-                    LogAbort(L"show-desktop-dock-schedule");
+                    LogAbort(stackReady ? L"show-desktop-dock-schedule" : L"show-desktop-dock-stack-timeout");
                     Finish();
                 }
             }) : 0;

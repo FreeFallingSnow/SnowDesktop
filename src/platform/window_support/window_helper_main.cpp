@@ -127,7 +127,8 @@ struct Engine
         return Mask(Capability::WindowPin) | Mask(Capability::WindowControl) |
             (pointer.Available() ? Mask(Capability::PointerObservation) : 0u) |
             (animation.Available() ? Mask(Capability::MinimizeAnimation) |
-                Mask(Capability::ShowDesktopAnimation) | Mask(Capability::ShowDesktopLayerOrder) : 0u);
+                Mask(Capability::ShowDesktopAnimation) | Mask(Capability::ShowDesktopLayerOrder) |
+                Mask(Capability::ShowDesktopStagedDock) : 0u);
     }
     protocol::Response Execute(const protocol::Request& request, const protocol::ShowDesktopPreparation& preparation)
     {
