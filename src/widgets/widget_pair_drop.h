@@ -174,18 +174,13 @@ bool Apply(std::vector<DesktopWidget>& widgets, std::vector<DockEntry>& dock,
         group.childWidgetIds = {targetId, sourceId};
         group.activeCategoryId = targetId;
         group.dissolveWhenSingle = true;
-        size_t previousRendererOwner = targetIndex;
-        bool transferRenderer = collection_renderer::CanTransfer(widgets, targetIndex, group);
-        if (!transferRenderer)
-        {
-            previousRendererOwner = sourceIndex;
-            transferRenderer = collection_renderer::CanTransfer(widgets, sourceIndex, group);
-        }
+        // Only the drop destination can adopt the new group as its source.
+        const bool transferRenderer = collection_renderer::CanTransfer(widgets, targetIndex, group);
         if (transferRenderer)
-            group.collectionRendererId = widgets[previousRendererOwner].collectionRendererId;
+            group.collectionRendererId = widgets[targetIndex].collectionRendererId;
         widgets.push_back(std::move(group));
         if (transferRenderer)
-            widgets[previousRendererOwner].collectionRendererId.clear();
+            widgets[targetIndex].collectionRendererId.clear();
         DetachGroupedSource(widgets, sourceId, sourceOwnerId);
         widgets[sourceIndex].selected = false;
         widgets[targetIndex].selected = false;
