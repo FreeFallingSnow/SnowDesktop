@@ -15,7 +15,7 @@
   "license": "GPL-3.0-only",
   "name": "Icon Sphere",
   "nameKey": "lua_widget.icon_sphere.name",
-  "version": "1.1.18",
+  "version": "1.1.19",
   "description": "Drag to rotate, scroll through the bound component’s items, and double-click an icon to open it.",
   "descriptionKey": "lua_widget.icon_sphere.description",
   "preview": "workshop-preview.png",

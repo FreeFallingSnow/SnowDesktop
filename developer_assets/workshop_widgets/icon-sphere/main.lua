@@ -298,25 +298,27 @@ local function advanceWheel(model, wheel, dt)
     if needsPaint then widget.invalidate() end
 end
 
-local function groupButton(key, x, y, diameter, label, symbol, accent, theme, selected, action, value)
+local function groupButton(key, x, y, diameter, label, symbol, accent, theme, selected, action, value, opacity)
     local half = diameter/2
+    opacity = opacity or 1
     local hot = interaction.isHovered(key)
     local light = theme.contentTheme == 1
     local fill = light and 0xF7FAFF or 0x172436
     local ink = light and 0x20364C or 0xF5FAFF
-    draw.rect(x-half, y-half, diameter, diameter, fill, half, hot and 0.82 or 0.42)
+    draw.circle(x, y, half, fill, opacity*(hot and 0.82 or 0.42))
     if selected then
-        draw.strokeRect(x-half+1, y-half+1, diameter-2, diameter-2, accent, half-1, 1.3, 0.95)
+        draw.arc(x, y, half-0.7, 0, 360, 1.4, accent, opacity*0.95)
     end
     if type(symbol) == "number" then
-        draw.glyph(utf8.char(symbol), x, y, diameter*0.46, ink, "fa", 1)
+        draw.glyph(utf8.char(symbol), x, y, diameter*0.46, ink, "fa", opacity)
     else
-        draw.text(x, y, symbol, diameter*0.55, ink, diameter, true, false, diameter, 1, nil,
+        draw.text(x, y, symbol, diameter*0.55, ink, diameter, true, false, diameter, opacity, nil,
             {x="center", y="center"})
     end
     local shape = {type="circle", x=x, y=y, radius=half}
     interaction.region({key=key, shape=shape, cursor="hand", focusable=true,
-        events={click={id=action,value=value},pointerEnter={id="group.hover"},pointerLeave={id="group.leave"}},
+        events={click={id=action,value=value},pointerEnter={id="group.hover"},pointerLeave={id="group.leave"},
+            wheel=action == "group.choose" and {id=GROUP_SCROLL} or nil},
         accessibility={role="button",label=label}})
     return hot and {left=x-half,y=y,size=diameter,label=label} or nil
 end
@@ -346,37 +348,45 @@ local function drawGroupList(model, w, h, cx, cy, sphereSize, diameter, handleRe
         local start = math.min(math.rad(15), finish-math.rad(38))
         local span = finish-start
         local left = math.max(0, math.floor(cx+orbit*math.min(math.cos(start), math.cos(finish))-half))
-        local right = math.min(w, math.ceil(cx+orbit*math.cos(math.max(start, math.min(0,finish)))+half+6))
+        local right = math.min(w, math.ceil(cx+orbit*math.cos(math.max(start, math.min(0,finish)))+half))
         local top = math.floor(cy+orbit*math.sin(start)-half)
         local bottom = math.ceil(cy+orbit*math.sin(finish)+half)
         local viewHeight = bottom-top
-        -- Host scrolling supplies a continuous offset. Convert that offset
-        -- to angular distance while keeping adjacent buttons a full step apart.
+        -- Convert wheel travel to an angle while keeping a full step between buttons.
         local step = math.min(viewHeight, math.ceil(viewHeight*diameter*1.15/(orbit*span)))
         local extent = step*#model.groups
-        local scroll = interaction.scroll({key=GROUP_SCROLL,
-            shape={type="rect", x=left, y=top, width=right-left, height=viewHeight}, contentHeight=extent})
-        local offset = math.min(scroll.offset, scroll.maximum)
+        local maximum = math.max(0, extent-viewHeight)
+        local offset = math.min(model.groupOffset or 0, maximum)
+        interaction.region({key=GROUP_SCROLL,
+            shape={type="rect", x=left, y=top, width=right-left, height=viewHeight},
+            events={wheel={id=GROUP_SCROLL}}})
         if model.revealActiveGroup then
             model.revealActiveGroup = nil
             local selectedTop = (activeIndex-1)*step
             if selectedTop < offset or selectedTop+step > offset+viewHeight then
-                local requested = math.max(0, math.min(scroll.maximum, selectedTop-math.floor((viewHeight-step)/2)))
-                offset = interaction.setScrollOffset(GROUP_SCROLL, requested) or offset
+                offset = math.max(0, math.min(maximum, selectedTop-math.floor((viewHeight-step)/2)))
             end
         end
+        model.groupOffset, model.groupMaximum, model.groupStep = offset, maximum, step
         local spare = math.max(0, viewHeight-extent)
+        local fade = math.min(step, viewHeight*0.40)
         local first = math.max(1, math.ceil((offset-spare)/step+0.5))
         local last = math.min(#model.groups, math.floor((offset-spare+viewHeight)/step+0.5))
         for i = first, last do
             local source = model.groups[i]
-            local t = (spare+(i-0.5)*step-offset)/viewHeight
-            local angle = start+span*t
-            local x, y = cx+orbit*math.cos(angle), cy+orbit*math.sin(angle)
-            local symbol = source.title ~= "" and utf8.char(utf8.codepoint(source.title)) or 0xF07B
-            hint = groupButton("group.source." .. source.reference, x, y, diameter*(0.70+0.30*t),
-                source.title ~= "" and source.title or switchLabel, symbol,
-                accent, theme, source.active, "group.choose", source.reference) or hint
+            local center = spare+(i-0.5)*step-offset
+            local opacity = 1
+            if offset > 0 then opacity = math.min(opacity, center/fade) end
+            if offset < maximum then opacity = math.min(opacity, (viewHeight-center)/fade) end
+            if opacity >= 0.05 then
+                local t = center/viewHeight
+                local angle = start+span*t
+                local x, y = cx+orbit*math.cos(angle), cy+orbit*math.sin(angle)
+                local symbol = source.title ~= "" and utf8.char(utf8.codepoint(source.title)) or 0xF07B
+                hint = groupButton("group.source." .. source.reference, x, y, diameter*(0.70+0.30*t),
+                    source.title ~= "" and source.title or switchLabel, symbol,
+                    accent, theme, source.active, "group.choose", source.reference, opacity) or hint
+            end
         end
     end
     if hint then
@@ -567,6 +577,14 @@ local function event(_, model, e)
             model.revealActiveGroup = model.groupOpen
             if not model.groupTransition then stop(model) end
             widget.invalidate()
+        elseif e.id == GROUP_SCROLL then
+            if not model.groupOpen or not model.groupStep then return end
+            local offset = math.max(0, math.min(model.groupMaximum,
+                model.groupOffset-(e.delta or 0)*model.groupStep/120))
+            if offset ~= model.groupOffset then
+                model.groupOffset = offset
+                widget.invalidate()
+            end
         elseif e.id == "group.choose" then
             local currentIndex, targetIndex
             for i, source in ipairs(model.groups) do
