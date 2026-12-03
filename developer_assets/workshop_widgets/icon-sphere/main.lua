@@ -323,13 +323,8 @@ local function groupButton(key, x, y, diameter, label, symbol, accent, theme, se
     return hot and {left=x-half,y=y,size=diameter,label=label} or nil
 end
 
-local function drawGroupList(model, w, h, cx, cy, sphereSize, diameter, handleReserve, theme)
+local function drawGroupList(model, w, h, cx, cy, orbit, diameter, theme)
     local margin = math.max(3, diameter*0.16)
-    local toggleSize = math.min(54, diameter*1.32)
-    local orbit = sphereSize/2+diameter*0.66+4
-    local bottom = h-handleReserve-margin
-    local toggleAngle = math.asin(math.min(math.sin(math.rad(63)), (bottom-toggleSize/2-cy)/orbit))
-    local switchX, switchY = cx+orbit*math.cos(toggleAngle), cy+orbit*math.sin(toggleAngle)
     local accent = theme.accentColor or 0x5099DB
     local switchLabel = l10n.tr("lua_widget.icon_sphere.switch_group")
     local activeIndex = 1
@@ -337,13 +332,13 @@ local function drawGroupList(model, w, h, cx, cy, sphereSize, diameter, handleRe
         if source.active then activeIndex = i break end
     end
     local title = model.groups[activeIndex].title
-    local hint = groupButton("group.toggle", switchX, switchY, toggleSize, title ~= "" and title or switchLabel,
+    local hint = groupButton("group.toggle", cx, cy+orbit, diameter, title ~= "" and title or switchLabel,
         model.groupOpen and 0xF00D or 0xF0C9, accent, theme, model.groupOpen, "group.toggle")
     if model.groupOpen then
         local half = diameter/2
-        -- The chord from the last choice to the larger toggle keeps their targets apart.
-        local gap = (toggleSize+diameter)/2+margin
-        local finish = toggleAngle-2*math.asin(gap/(2*orbit))
+        -- Leave a full button's width between the last choice and the toggle.
+        local gap = diameter+margin
+        local finish = math.pi/2-2*math.asin(gap/(2*orbit))
         local topLimit = math.asin(math.max(-1, (margin+half-cy)/orbit))
         local start = math.max(topLimit, math.min(math.rad(15), finish-math.rad(50)))
         local span = finish-start
@@ -383,7 +378,7 @@ local function drawGroupList(model, w, h, cx, cy, sphereSize, diameter, handleRe
                 local angle = start+span*t
                 local x, y = cx+orbit*math.cos(angle), cy+orbit*math.sin(angle)
                 local symbol = source.title ~= "" and utf8.char(utf8.codepoint(source.title)) or 0xF07B
-                hint = groupButton("group.source." .. source.reference, x, y, diameter*(0.78+0.22*t),
+                hint = groupButton("group.source." .. source.reference, x, y, diameter,
                     source.title ~= "" and source.title or switchLabel, symbol,
                     accent, theme, source.active, "group.choose", source.reference, opacity) or hint
             end
@@ -446,16 +441,21 @@ local function render(context, model)
     end
     if context.selected == false then model.selectedRef, model.clickedRef = nil, nil end
     local w, h = layout.width(), layout.height()
-    local handleReserve = math.min(36, math.max(16, h*0.18))
-    local diameter = math.min(42, math.max(20, math.min(w,h)*0.155), (h-handleReserve-8)/2.8)
-    local hasGroups = model.groups and #model.groups > 1 and math.min(w,h) >= 68
-    local sphereWidth = hasGroups and w-diameter*1.78-11 or w
-    local short = math.min(sphereWidth, h)
+    local cx, cy = w/2, h/2
+    local short = math.min(w,h)
+    local hasGroups = model.groups and #model.groups > 1 and short >= 68
+    local diameter, orbit
+    if hasGroups then
+        diameter = math.min(46, short*0.155)
+        local margin = math.max(3, diameter*0.16)
+        -- The titleless host keeps its move/resize handles in the two corners.
+        -- Reserve the lower centre for the toggle and keep the sphere centred.
+        orbit = short/2-diameter/2-margin
+        short = math.min(short, 2*(orbit-diameter*0.66-4))
+    end
     if short < 2 then return end
     local theme = widget.theme()
     local fg = theme.contentTheme == 1 and 0x182E43 or 0xF5FAFF
-    local cx, cy = sphereWidth / 2, h / 2
-    if hasGroups then cy = math.max(short/2, cy-diameter*0.62) end
     local baseRadius = short * 0.39
     local iconSize = baseRadius * model.iconScale * model.iconSizePercent / 100
     -- Fit the furthest projected side at every depth, including the selection
@@ -473,7 +473,7 @@ local function render(context, model)
     project(model, cx, cy, radius, iconSize, yaw)
     if #model.projected == 0 then
         draw.text(cx, cy, l10n.tr("lua_widget.icon_sphere.drop"), short * 0.066, fg,
-            sphereWidth * 0.9, true, true, h * 0.3, opacity, nil, {x="center", y="center"})
+            w * 0.9, true, true, h * 0.3, opacity, nil, {x="center", y="center"})
     end
     local accent = theme.accentColor or 0x5099DB
     local front = 1
@@ -513,7 +513,7 @@ local function render(context, model)
             contextMenu={id="globe.menu", scope="component"}},
         accessibility = {role="button", label=l10n.tr("lua_widget.icon_sphere.open")},
     })
-    if hasGroups then drawGroupList(model, w, h, cx, cy, short, diameter, handleReserve, theme) end
+    if hasGroups then drawGroupList(model, w, h, cx, cy, orbit, diameter, theme) end
 end
 
 local function stop(model)
