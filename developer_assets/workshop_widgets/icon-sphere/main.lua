@@ -158,11 +158,12 @@ local function hideTooltip(model)
 end
 
 local function hoveredItem(model)
-    if not model.canShowTooltip or not model.hoverX or sphereMoving(model) or
-        not interaction.isHovered("globe") then return end
+    if not model.canShowTooltip or not model.hoverX or sphereMoving(model) then return end
+    local overGlobe = interaction.isHovered("globe")
+    if not overGlobe and not interaction.isHovered(GROUP_SCROLL) then return end
     local hit = iconAt(model, model.hoverX, model.hoverY)
     local item = hit and hit.point.item
-    if item and item.title and item.title ~= "" then return hit end
+    if item and item.title and item.title ~= "" then return hit, not overGlobe end
 end
 
 local function trackHover(model, x, y)
@@ -328,7 +329,7 @@ local function groupButton(key, x, y, diameter, label, symbol, accent, theme, se
     return hot and {left=x-half,y=y,size=diameter,label=label} or nil
 end
 
-local function drawGroupList(model, w, h, cx, cy, orbit, diameter, theme)
+local function drawGroupList(model, w, h, cx, cy, orbit, diameter, theme, tooltip, anchor)
     local margin = math.max(3, diameter*0.16)
     local accent = theme.accentColor or 0x5099DB
     local switchLabel = l10n.tr("lua_widget.icon_sphere.switch_group")
@@ -356,7 +357,9 @@ local function drawGroupList(model, w, h, cx, cy, orbit, diameter, theme)
         local offset = math.min(model.groupOffset or 0, maximum)
         interaction.region({key=GROUP_SCROLL,
             shape={type="rect", x=left, y=top, width=right-left, height=bottom-top},
-            events={wheel={id=GROUP_SCROLL}}})
+            tooltip=tooltip, tooltipAnchor=anchor,
+            events={wheel={id=GROUP_SCROLL}, pointerEnter={id="move"},
+                pointerMove={id="move"}, pointerLeave={id="leave"}}})
         local first = math.floor(offset+0.5)+1
         if model.revealActiveGroup then
             model.revealActiveGroup = nil
@@ -496,8 +499,9 @@ local function render(context, model)
     for i = front, #model.projected do
         drawSpherePoint(model.projected[i], appearance, model.selectedRef, short, accent, opacity)
     end
-    local hovered = hoveredItem(model)
+    local hovered, inGroupScroll = hoveredItem(model)
     model.tooltip = hovered
+    local tooltip = hovered and hovered.point.item.title or nil
     local anchor = hovered and model.canAnchorTooltip and {
         x=hovered.x-hovered.size/2, y=hovered.y-hovered.size/2,
         width=hovered.size, height=hovered.size,
@@ -505,7 +509,7 @@ local function render(context, model)
     interaction.region({
         key = "globe", shape = {type="rect", x=0, y=0, width=w, height=h},
         cursor = "hand", capturePointer = true, focusable = true,
-        tooltip = hovered and hovered.point.item.title or nil, tooltipAnchor = anchor,
+        tooltip = not inGroupScroll and tooltip or nil, tooltipAnchor = not inGroupScroll and anchor or nil,
         events = {pointerDown={id="down"}, pointerEnter={id="move"}, pointerMove={id="move"},
             pointerLeave={id="leave"}, pointerUp={id="up"},
             wheel={id="wheel"}, click={id="select"}, doubleClick={id="activate"},
@@ -515,7 +519,8 @@ local function render(context, model)
     if hasGroups and (interaction.isHovered("globe") or interaction.isHovered("group.toggle") or
         interaction.isHovered(GROUP_SCROLL) or
         (model.hoveredGroup and interaction.isHovered(model.hoveredGroup))) then
-        drawGroupList(model, w, h, cx, cy, orbit, diameter, theme)
+        drawGroupList(model, w, h, cx, cy, orbit, diameter, theme,
+            inGroupScroll and tooltip or nil, inGroupScroll and anchor or nil)
     end
 end
 
