@@ -589,7 +589,7 @@ struct DesktopBackdropCompositor::Impl
         struct IconRegions
         {
             std::vector<snowdesktop::PanelBackdropIcon> icons;
-            RECT base{}, allocation{}, visibleBounds{}, samplingFrame{}, samplingAnchor{};
+            RECT base{}, allocation{}, visibleBounds{}, samplingFrame{};
             RECT animationEnvelope{}, samplingOutput{};
             LONG sampleMargin = 0;
             float corners = 0.0f;
@@ -599,7 +599,6 @@ struct DesktopBackdropCompositor::Impl
             bool boundSamplesToOutline = false;
             int configuredIconRadius = 0;
             BlurSample sample;
-            std::array<BlurSample, 4> extensions{};
             wuc::CompositionPathGeometry clip{nullptr};
         };
         IconRegions iconRegions;
@@ -623,7 +622,6 @@ struct DesktopBackdropCompositor::Impl
         wuc::SpriteVisual sharedIconSample{nullptr};
         int sharedIconBaseRadius = -1;
         std::map<int, wuc::CompositionDrawingSurface> sharedIconMasks;
-        std::array<wuc::SpriteVisual, 4> extensionSamples{nullptr, nullptr, nullptr, nullptr};
         wuc::InsetClip slideClip{nullptr};
         RECT slideInsets{};
         RECT sampleBounds{}, sampleLocal{};
@@ -709,12 +707,6 @@ struct DesktopBackdropCompositor::Impl
             SetSampleBounds(frame, bounds, margin);
         }
 
-        void ClearExtensionSamples()
-        {
-            for (auto& extension : extensionSamples)
-                if (extension && extension.Brush()) extension.Brush(nullptr);
-        }
-
         void SetTransform(const wfn::float4x4& value)
         {
             if (submittedTransform && *submittedTransform == value) return;
@@ -774,7 +766,6 @@ struct DesktopBackdropCompositor::Impl
         RECT projectedFrame{};
         std::optional<snowdesktop::IconBackdropClip> iconContentClip;
         std::vector<snowdesktop::PanelBackdropIcon> panelIcons;
-        RECT sampleAnchor{};
         Microsoft::WRL::ComPtr<ID2D1Geometry> declaredClip;
     };
     std::vector<StagedPanel> stagedPanels;
@@ -1782,7 +1773,7 @@ struct DesktopBackdropCompositor::Impl
 
     bool ApplyPanelIconRegions(std::uintptr_t ownerKey, ID2D1Device* drawDevice,
         std::span<const snowdesktop::PanelBackdropIcon> icons, bool extendOutline,
-        float configuredIconBlur, bool iconsOnly, bool boundSamplesToOutline, const RECT& samplingAnchor = {});
+        float configuredIconBlur, bool iconsOnly, bool boundSamplesToOutline);
 
     wuc::CompositionEffectFactory RegionalBlurFactory(std::vector<int> radii, bool iconsOnly)
     {
@@ -2983,14 +2974,6 @@ bool DesktopBackdropCompositor::CollectStagedPanelIcon(std::uintptr_t ownerKey,
     return true;
 }
 
-void DesktopBackdropCompositor::SetStagedPanelSampleAnchor(std::uintptr_t ownerKey, const RECT& frame)
-{
-    if (!impl_->stagingFrame || !ownerKey || IsRectEmpty(&frame)) return;
-    const auto panel = impl_->FindStagedPanel({}, ownerKey);
-    if (panel != impl_->stagedPanels.end() && panel->kind == Impl::StagedPanel::Kind::Rounded)
-        panel->sampleAnchor = frame;
-}
-
 bool DesktopBackdropCompositor::ApplyStagedFrame(ID2D1Device* drawDevice)
 {
     if (!impl_->available || !impl_->stagingFrame) return false;
@@ -3017,7 +3000,7 @@ bool DesktopBackdropCompositor::ApplyStagedFrame(ID2D1Device* drawDevice)
                 panel.ownerKey, panel.smoothCorners, dockSampling);
             if (applied && dockSampling &&
                 !impl_->ApplyPanelIconRegions(panel.ownerKey, drawDevice, panel.panelIcons,
-                    true, 0.0f, false, true, panel.sampleAnchor))
+                    true, 0.0f, false, true))
             {
                 applied = AddPanel(panel.frame, panel.cornerRadius, panel.blurRadius,
                     panel.ownerKey, panel.smoothCorners);
@@ -3090,8 +3073,7 @@ bool DesktopBackdropCompositor::SetPanelIconRegions(std::uintptr_t ownerKey,
 
 bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t ownerKey,
     ID2D1Device* drawDevice, std::span<const snowdesktop::PanelBackdropIcon> icons,
-    bool extendOutline, float configuredIconBlur, bool iconsOnly, bool boundSamplesToOutline,
-    const RECT& samplingAnchor)
+    bool extendOutline, float configuredIconBlur, bool iconsOnly, bool boundSamplesToOutline)
 {
     if (!available || stagingFrame || !ownerKey) return false;
     const auto panel = FindPanel({}, ownerKey);
@@ -3126,7 +3108,6 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
             {
                 if (iconsOnly) panel->SetSampleBrush(nullptr);
                 else if (panel->iconRegions.sample.brush) panel->SetSampleBrush(panel->baseBlur);
-                panel->ClearExtensionSamples();
                 if (panel->iconRegions.clip)
                 {
                     const RECT& frame = panel->frame;
@@ -3159,7 +3140,6 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
         const RECT animationEnvelope = panel->animationFence.value_or(RECT{});
         const bool changed = !EqualRect(&cached.base, &panel->frame) ||
             !EqualRect(&cached.samplingFrame, &samplingFrame) ||
-            !EqualRect(&cached.samplingAnchor, &samplingAnchor) ||
             !EqualRect(&cached.animationEnvelope, &animationEnvelope) ||
             !EqualRect(&cached.samplingOutput, &samplingOutput) ||
             cached.corners != panel->cornerRadius || cached.blurRadius != panel->blurRadius ||
@@ -3174,7 +3154,6 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
             next.icons.assign(icons.begin(), icons.end());
             next.base = panel->frame;
             next.samplingFrame = samplingFrame;
-            next.samplingAnchor = samplingAnchor;
             next.animationEnvelope = animationEnvelope;
             next.samplingOutput = samplingOutput;
             next.corners = panel->cornerRadius;
@@ -3204,22 +3183,11 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
                 next.allocation, displayEnvelope, next.sampleMargin, samplingOutput);
             if (boundSamplesToOutline)
             {
-                // Hard-border blur reflects pixels at the backdrop input edge.
+                // Blur the expanded panel as one surface so the hard border
+                // reflects at the outer sampling edge throughout magnification.
                 RECT outlineSamples{};
                 if (IntersectRect(&outlineSamples, &next.sample.bounds, &next.visibleBounds))
                     next.sample.bounds = outlineSamples;
-                RECT overlap{};
-                if (IntersectRect(&overlap, &outlineSamples, &samplingAnchor))
-                {
-                    // Keep the main input stationary as the outline animates. Only
-                    // the four disjoint bands outside it may sample the new area.
-                    next.sample.bounds = ResolveBackdropSampleBounds(samplingAnchor, {}, 0, samplingOutput);
-                    const auto& outside = outlineSamples;
-                    next.extensions[0].bounds = {outside.left, outside.top, outside.right, overlap.top};
-                    next.extensions[1].bounds = {outside.left, overlap.bottom, outside.right, outside.bottom};
-                    next.extensions[2].bounds = {outside.left, overlap.top, overlap.left, overlap.bottom};
-                    next.extensions[3].bounds = {overlap.right, overlap.top, outside.right, overlap.bottom};
-                }
             }
             if (geometry.outline)
             {
@@ -3235,13 +3203,6 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
                 {
                     SetRegionalBlurBrush(drawDevice, geometry, next.allocation, next.blurRadius,
                         iconsOnly, next.sample, cached.sample, compatible);
-                    for (std::size_t index = 0; index < next.extensions.size(); ++index)
-                    {
-                        auto& extension = next.extensions[index];
-                        if (!IsRectEmpty(&extension.bounds))
-                            SetRegionalBlurBrush(drawDevice, geometry, next.allocation, next.blurRadius,
-                                false, extension, cached.extensions[index], compatible);
-                    }
                 }
                 catch (const winrt::hresult_error& error)
                 {
@@ -3268,28 +3229,6 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
         }
         panel->SetSampleBounds(cached.allocation, cached.sample.bounds, cached.sampleMargin);
         UpdateJoinedIconBlur(*panel);
-        for (std::size_t index = 0; index < cached.extensions.size(); ++index)
-        {
-            const auto& extension = cached.extensions[index];
-            auto& visual = panel->extensionSamples[index];
-            if (IsRectEmpty(&extension.bounds))
-            {
-                if (visual && visual.Brush()) visual.Brush(nullptr);
-                continue;
-            }
-            if (!visual)
-            {
-                visual = compositor.CreateSpriteVisual();
-                panel->visual.Children().InsertAtTop(visual);
-            }
-            const auto& bounds = extension.bounds;
-            visual.Offset({static_cast<float>(bounds.left - cached.allocation.left),
-                static_cast<float>(bounds.top - cached.allocation.top), 0.f});
-            visual.Size({static_cast<float>(bounds.right - bounds.left),
-                static_cast<float>(bounds.bottom - bounds.top)});
-            auto extensionBrush = extension.brush ? extension.brush : panel->baseBlur;
-            if (visual.Brush() != extensionBrush) visual.Brush(extensionBrush);
-        }
         transformedRegionDirty = true;
         panel->iconRegionsApplied = true;
         frameCommitPending = true;
@@ -3585,7 +3524,6 @@ bool DesktopBackdropCompositor::UpdatePanel(
             static_cast<float>(frame.bottom - frame.top) };
         if (!keepDockSampling)
         {
-            existing->ClearExtensionSamples();
             existing->SetSampleBrush(existing->baseBlur);
             existing->iconRegionsApplied = false;
             existing->regionFrame = frame;

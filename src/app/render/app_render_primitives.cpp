@@ -43,17 +43,13 @@ void DesktopApp::DrawWidgetPanelBackground(ID2D1DeviceContext* ctx, RECT frame, 
             if (!renderingPersistentDockHost_)
                 return;
             auto& host = *renderingPersistentDockHost_;
-            const bool added = host.backdrop.AddPanel(
+            host.backdrop.AddPanel(
                 snowdesktop::floating_dock_rules::
                     DesktopRectToWindowRect(
                         frame,
                         host.sourceRect),
                 radius, p.glassBlurRadius,
                 backdropOwnerKey, true);
-            if (added && host.container && backdropOwnerKey == reinterpret_cast<std::uintptr_t>(host.container))
-                host.backdrop.SetStagedPanelSampleAnchor(backdropOwnerKey,
-                    snowdesktop::floating_dock_rules::DesktopRectToWindowRect(
-                        host.container->RestingIslandBounds(), host.sourceRect));
         }
         else
         {

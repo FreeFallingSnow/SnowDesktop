@@ -152,7 +152,6 @@ public:
     void DiscardStagedFrame();
     // Dock's content pass contributes silhouettes to the already staged chrome.
     bool CollectStagedPanelIcon(std::uintptr_t ownerKey, snowdesktop::PanelBackdropIcon icon);
-    void SetStagedPanelSampleAnchor(std::uintptr_t ownerKey, const RECT& frame);
     // Apply regions to the existing rounded panel, sampling its backdrop once.
     bool SetPanelIconRegions(std::uintptr_t ownerKey, ID2D1Device* drawDevice,
         std::span<const snowdesktop::PanelBackdropIcon> icons, bool extendOutline,
