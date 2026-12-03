@@ -122,6 +122,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "interaction.fileDrop.async",
     "interaction.keyboard",
     "interaction.pointerActions",
+    "interaction.pointerHoverMove",
     "interaction.pointerCapture",
     "interaction.region",
     "interaction.scroll",

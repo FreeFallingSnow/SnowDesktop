@@ -488,18 +488,28 @@ void WidgetEngine::UpdateInteractionHover(
     {
         auto& interactionRegions =
             InteractionRegionsForSurface(widget, surface);
-        const auto transition = widget.widgetId == widgetId
+        const bool receivesPointer = widget.widgetId == widgetId;
+        const auto transition = receivesPointer
             ? interactionRegions.UpdateHover(
                 static_cast<float>(x), static_cast<float>(y))
             : interactionRegions.ClearHover();
-        if (!transition.Changed()) continue;
-        const bool transitionHasAction =
-            interactionRegions.HasTransitionAction(transition);
-        DispatchInteractionTransition(widget, transition, x, y, surface);
-        if (HasDeclarativeViewForSurface(widget, surface) &&
-            !transitionHasAction)
-            QueueDeclarativeVisualFrame(widget, surface);
-        RuntimeInvalidateHost(widget.widgetId);
+        if (transition.Changed())
+        {
+            const bool transitionHasAction = interactionRegions.HasTransitionAction(transition);
+            DispatchInteractionTransition(widget, transition, x, y, surface);
+            if (HasDeclarativeViewForSurface(widget, surface) && !transitionHasAction)
+                QueueDeclarativeVisualFrame(widget, surface);
+            RuntimeInvalidateHost(widget.widgetId);
+        }
+        // A single interaction region may contain several moving visual items.
+        // Only opt-in widgets observe motion between enter and leave.
+        if (receivesPointer && surface == "desktop" && interactionRegions.PressedKey().empty() &&
+            !interactionRegions.HoveredKey().empty() && WidgetDeclaresFeature(widget, "interaction.pointerHoverMove"))
+        {
+            const auto key = interactionRegions.HoveredKey();
+            DispatchInteractionAction(widget, key, "pointerMove", x, y, 0, 0, 0, false, "pointer", 0,
+                std::nullopt, std::nullopt, surface);
+        }
     }
 }
 

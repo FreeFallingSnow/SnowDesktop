@@ -15,7 +15,7 @@
   "license": "GPL-3.0-only",
   "name": "Icon Sphere",
   "nameKey": "lua_widget.icon_sphere.name",
-  "version": "1.1.9",
+  "version": "1.1.10",
   "description": "Drag to rotate, scroll through the bound component’s items, and double-click an icon to open it.",
   "descriptionKey": "lua_widget.icon_sphere.description",
   "preview": "workshop-preview.png",
@@ -130,7 +130,7 @@
     "time.basic",
     "widget.size.aspectRatio"
   ],
-  "optionalFeatures": ["collection.renderer.itemMenu", "collection.renderer.storageSources", "collection.renderer.menuVisibility", "agent.settingDescriptions", "interaction.contextMenu.keepOpen", "interaction.tooltip", "interaction.tooltip.anchor", "schedule.basic"],
+  "optionalFeatures": ["collection.renderer.itemMenu", "collection.renderer.storageSources", "collection.renderer.menuVisibility", "agent.settingDescriptions", "interaction.contextMenu.keepOpen", "interaction.pointerHoverMove", "interaction.tooltip", "interaction.tooltip.anchor", "schedule.basic"],
   "permissions": [
     "desktop.read",
     "desktop.action"

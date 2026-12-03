@@ -323,10 +323,7 @@ bool WidgetInteractionRegions::Submit(
         return false;
     }
     if (region.tooltipAnchor && (region.tooltip.empty() || !IsValidShape(*region.tooltipAnchor)))
-    {
-        error = "interaction tooltip anchor requires a tooltip and finite positive bounds";
-        return false;
-    }
+        region.tooltipAnchor.reset();
     if (region.accessibilityRole.size() > 128 ||
         region.accessibilityLabel.size() > 4096 ||
         region.accessibilityValue.size() > 4096 ||

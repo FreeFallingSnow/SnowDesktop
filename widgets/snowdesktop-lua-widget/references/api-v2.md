@@ -1647,6 +1647,10 @@ shape 首版支持 `rect`、`roundedRect` 和 `circle`；cursor 支持 `default`
 动作 `value` 会被深拷贝，只允许 nil、布尔、有限数字、字符串、连续数组和字符串键
 对象，限制 8 层、256 个节点和合计 16 KiB 字符串。普通 hover/click 不需要权限。
 
+在清单声明 `interaction.pointerHoverMove` 后，桌面命中区域即使没有按下鼠标也会收到绑定的
+`pointerMove`。事件给出与点击相同的局部坐标，不授予可信手势。按住指针时沿用原有捕获路径，
+宿主不会为无变化的悬停移动安排额外重绘。
+
 探测 `interaction.pointerCapture` 后，即时 region 也可声明 `capturePointer=true`，并同时绑定
 `pointerMove` 或 `pointerUp`。其主指针捕获、终止条件和不合成越界 click 的规则与声明式节点一致。
 
@@ -1656,7 +1660,7 @@ shape 首版支持 `rect`、`roundedRect` 和 `circle`；cursor 支持 `default`
 并限制在组件范围内。同一区域内的鼠标位置不改变气泡锚点；声明式节点的 tooltip 使用相同定位规则。
 探测 `interaction.tooltip.anchor` 后，即时 region 可为桌面原生提示另设 `tooltipAnchor={x,y,width,height}`。
 该矩形使用组件局部坐标，宽高须为有限正数，并且必须同时提供非空 `tooltip`。它仅改变气泡位置，
-命中、点击和指针捕获仍使用 `shape`。旧宿主可以继续使用默认锚点。
+命中、点击和指针捕获仍使用 `shape`。无效锚点与旧宿主沿用区域默认位置。
 探测 `interaction.keyboard` 后，region 可声明
 `focusable`、`tabIndex=-1..32767` 及 `events.keyDown/keyUp`。默认仍从受控类型、click 或文本输入
 role 推导焦点；显式 `focusable=false` 会退出焦点，key 观察目标必须可聚焦。按键事件与声明式

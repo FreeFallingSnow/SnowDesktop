@@ -184,13 +184,15 @@ int lua_InteractionRegion(lua_State* state)
     }
     lua_pop(state, 1);
     lua_getfield(state, descriptor, "tooltipAnchor");
-    if (!lua_isnil(state, -1))
+    if (lua_istable(state, -1))
     {
-        luaL_checktype(state, -1, LUA_TTABLE);
         const int anchor = lua_absindex(state, -1);
         const auto read = [&](const char* field) {
-            lua_getfield(state, anchor, field);
-            const float value = static_cast<float>(luaL_checknumber(state, -1));
+            lua_pushstring(state, field);
+            lua_rawget(state, anchor);
+            const float value = lua_type(state, -1) == LUA_TNUMBER
+                ? static_cast<float>(lua_tonumber(state, -1))
+                : std::numeric_limits<float>::quiet_NaN();
             lua_pop(state, 1);
             return value;
         };
