@@ -9,51 +9,143 @@
 #include "common/l10n.h"
 
 #include <algorithm>
+#include <cmath>
 
-GuideWidget::Layout GuideWidget::GetLayout(RECT body) const
+const GuideWidget::Layout& GuideWidget::GetLayout(RECT body) const
 {
-    Layout layout{};
+    auto* factory = app_ ? app_->GetDWriteFactory() : nullptr;
     const LONG width = body.right - body.left;
     const LONG height = body.bottom - body.top;
-    if (width < 4 || height < 4) return layout;
+    auto& layout = layout_;
+    if (!factory || !data_ || width < 4 || height < 4)
+    {
+        layout = {};
+        return layout;
+    }
+    const auto* language = Locale::Instance().GetLanguage();
+    const float fontScale = FontCu(1.0f);
+    if (EqualRect(&layout.body, &body) && layout.revision == app_->layoutPassRevision_ &&
+        layout.details == detailsExpanded_ && layout.fontScale == fontScale && layout.language == language)
+        return layout;
 
-    layout.compact = width < Cu(270.0f) || height < Cu(150.0f);
+    layout = {};
+    layout.body = body;
+    layout.revision = app_->layoutPassRevision_;
+    layout.details = detailsExpanded_;
+    layout.fontScale = fontScale;
+    layout.language = language;
+
+    const bool compact = width < Cu(270.0f) || height < Cu(160.0f);
     const LONG insetX = std::min<LONG>(Cu(22.0f), width / 10);
     const LONG insetY = std::min<LONG>(Cu(16.0f), height / 12);
-    const LONG left = body.left + insetX;
-    const LONG right = body.right - insetX;
-    const LONG top = body.top + insetY;
-    const LONG bottom = body.bottom - insetY;
-    const LONG gap = std::min<LONG>(Cu(8.0f), (right - left) / 5);
-    const LONG buttonHeight = std::min<LONG>(Cu(layout.compact ? 34.0f : 38.0f), height / 3);
-    const bool stackedButtons = right - left < Cu(210.0f) && height >= Cu(200.0f);
-    const bool showFooter = !detailsExpanded_ && height >= Cu(136.0f);
-    const LONG buttonsBottom = showFooter ? bottom - Cu(21.0f) : bottom;
-    const LONG buttonTop = buttonsBottom - buttonHeight;
+    const LONG contentWidth = std::min<LONG>(width - 2 * insetX, Cu(410.0f));
+    const LONG left = body.left + (width - contentWidth) / 2;
+    const LONG right = left + contentWidth;
+    const LONG availableHeight = height - 2 * insetY;
+    const auto measure = [&](TextLine& line, const std::wstring& value,
+                             IDWriteTextFormat* format, LONG lineWidth) {
+        if (!format || value.empty() || lineWidth <= 0) return;
+        if (FAILED(factory->CreateTextLayout(value.c_str(), static_cast<UINT32>(value.size()),
+                format, static_cast<float>(lineWidth), 4096.0f, &line.text))) return;
+        line.text->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+        line.text->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+        DWRITE_TEXT_METRICS metrics{};
+        if (SUCCEEDED(line.text->GetMetrics(&metrics)))
+            line.height = static_cast<LONG>(std::ceil(metrics.height));
+    };
 
-    if (stackedButtons)
+    const auto page = std::find(app_->savedPageIds_.begin(), app_->savedPageIds_.end(), data_->gridCell.pageId);
+    const auto pageIndex = page == app_->savedPageIds_.end() ? 0 : static_cast<int>(page - app_->savedPageIds_.begin());
+    const auto pageName = app_->GetPageDisplayName(pageIndex);
+    const std::wstring title = detailsExpanded_ ? std::wstring(_LW("guide.details_title"))
+        : app_->savedPageNames_.contains(data_->gridCell.pageId) ? pageName
+        : _LFW("guide.new_page_title", std::to_wstring(pageIndex + 1));
+    measure(layout.title, title, GetCuTextFormatWeight(compact ? 19.0f : 24.0f,
+        DWRITE_FONT_WEIGHT_SEMI_BOLD, false), contentWidth);
+    auto* smallFormat = GetCuTextFormatWeight(12.0f, DWRITE_FONT_WEIGHT_NORMAL, false);
+    auto* bodyFormat = GetCuTextFormatWeight(compact ? 13.0f : 15.0f, DWRITE_FONT_WEIGHT_NORMAL, false);
+    if (detailsExpanded_)
     {
-        layout.secondaryButton = {left, buttonTop, right, buttonsBottom};
-        layout.primaryButton = {left, buttonTop - gap - buttonHeight, right, buttonTop - gap};
+        measure(layout.status, _LFW("guide.named_page_status", pageName,
+            std::to_wstring(std::max<size_t>(1, app_->savedPageIds_.size())),
+            std::to_wstring(app_->gridPages_.size())), smallFormat, contentWidth);
+        constexpr std::array keys{"guide.details_pages", "guide.details_drag", "guide.details_remove"};
+        for (size_t i = 0; i < keys.size(); ++i)
+            measure(layout.descriptions[i], std::wstring(L"•  ") + _LW(keys[i]), bodyFormat, contentWidth);
     }
     else
     {
-        const LONG middle = left + (right - left - gap) / 2;
-        layout.primaryButton = {left, buttonTop, middle, buttonsBottom};
-        layout.secondaryButton = {middle + gap, buttonTop, right, buttonsBottom};
+        measure(layout.descriptions.front(), _LW("guide.new_page_subtitle"), bodyFormat, contentWidth);
+        measure(layout.footer, _LW("guide.remove_hint"), smallFormat, contentWidth);
     }
-    if (showFooter) layout.footer = {left, buttonsBottom + Cu(4.0f), right, bottom};
 
-    const LONG textBottom = std::max<LONG>(top, layout.primaryButton.top - Cu(8.0f));
-    layout.title = {left, top, right, std::min<LONG>(textBottom, top + Cu(layout.compact ? 28.0f : 34.0f))};
-    layout.content = {left, std::min<LONG>(textBottom, layout.title.bottom + Cu(4.0f)), right, textBottom};
+    const LONG buttonGap = std::min<LONG>(Cu(8.0f), contentWidth / 5);
+    const bool stacked = contentWidth < Cu(214.0f) && height >= Cu(210.0f);
+    const LONG firstWidth = stacked ? contentWidth : (contentWidth - buttonGap) / 2;
+    const LONG secondWidth = stacked ? contentWidth : contentWidth - buttonGap - firstWidth;
+    const LONG labelInset = std::min<LONG>(Cu(8.0f), firstWidth / 5);
+    auto* buttonFormat = GetCuTextFormatWeight(compact ? 13.0f : 15.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, true);
+    measure(layout.primaryLabel, _LW("guide.add_widget"), buttonFormat, firstWidth - 2 * labelInset);
+    measure(layout.secondaryLabel, detailsExpanded_ ? _LW("guide.back") : _LW("guide.learn_more"),
+        buttonFormat, secondWidth - 2 * labelInset);
+    const LONG buttonHeight = std::min<LONG>(availableHeight / (stacked ? 4 : 3),
+        std::max<LONG>(Cu(compact ? 34.0f : 38.0f),
+            std::max(layout.primaryLabel.height, layout.secondaryLabel.height) + Cu(10.0f)));
+    const LONG actionsHeight = stacked ? 2 * buttonHeight + buttonGap : buttonHeight;
+
+    const LONG rowGap = Cu(compact ? 5.0f : 7.0f);
+    const LONG actionGap = Cu(compact ? 10.0f : 14.0f);
+    const LONG footerGap = Cu(7.0f);
+    const std::array rows{&layout.title, &layout.status, &layout.descriptions[0],
+        &layout.descriptions[1], &layout.descriptions[2]};
+    LONG textHeight = 0;
+    for (const auto* row : rows)
+        if (row->height > 0) textHeight += row->height + (textHeight > 0 ? rowGap : 0);
+    const LONG availableForText = std::max<LONG>(0, availableHeight - actionsHeight - actionGap);
+    const bool showFooter = layout.footer.height > 0 &&
+        textHeight + footerGap + layout.footer.height <= availableForText;
+    const LONG footerHeight = showFooter ? footerGap + layout.footer.height : 0;
+    textHeight = std::min(textHeight, availableForText - footerHeight);
+    const LONG actionsGap = textHeight > 0 ? actionGap : 0;
+    const LONG contentHeight = textHeight + actionsGap + actionsHeight + footerHeight;
+    LONG y = body.top + (height - contentHeight) / 2;
+    const LONG textBottom = y + textHeight;
+    const auto placeLine = [](TextLine& line, RECT rect) {
+        if (!line.text || IsRectEmpty(&rect)) return;
+        line.bounds = rect;
+        line.text->SetMaxHeight(static_cast<float>(rect.bottom - rect.top));
+    };
+    for (auto* row : rows)
+    {
+        if (row->height <= 0 || y >= textBottom) continue;
+        const LONG bottom = std::min(textBottom, y + row->height);
+        placeLine(*row, {left, y, right, bottom});
+        y = bottom + rowGap;
+    }
+    y = textBottom + actionsGap;
+    layout.primaryButton = {left, y, left + firstWidth, y + buttonHeight};
+    const LONG secondTop = stacked ? y + buttonHeight + buttonGap : y;
+    layout.secondaryButton = {right - secondWidth, secondTop, right, secondTop + buttonHeight};
+    const auto placeLabel = [&](TextLine& label, RECT button) {
+        if (!label.text) return;
+        label.text->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        InflateRect(&button, -labelInset, 0);
+        placeLine(label, button);
+    };
+    placeLabel(layout.primaryLabel, layout.primaryButton);
+    placeLabel(layout.secondaryLabel, layout.secondaryButton);
+    if (showFooter)
+    {
+        y = layout.secondaryButton.bottom + footerGap;
+        placeLine(layout.footer, {left, y, right, y + layout.footer.height});
+    }
     return layout;
 }
 
 void GuideWidget::CollectControlRegions(std::vector<WidgetControlRegion>& regions) const
 {
     WidgetContainer::CollectControlRegions(regions);
-    const auto layout = GetLayout(GetBodyRect());
+    const auto& layout = GetLayout(GetBodyRect());
     AddControlRegion(regions, L"add", L"Add widget", layout.primaryButton, WidgetHit::GuideAddWidgetBtn);
     AddControlRegion(regions, L"details", L"Details", layout.secondaryButton, WidgetHit::GuideDetailsBtn);
 }
@@ -64,7 +156,7 @@ WidgetHit GuideWidget::HitTestWidget(POINT pt) const
     if (base != WidgetHit::Content)
         return base;
 
-    const auto layout = GetLayout(GetBodyRect());
+    const auto& layout = GetLayout(GetBodyRect());
     if (PtInRect(&layout.primaryButton, pt))
         return WidgetHit::GuideAddWidgetBtn;
 
@@ -81,7 +173,7 @@ void GuideWidget::DrawContent(ID2D1DeviceContext* context, RECT body)
 
     data_->scrollOffset = 0;
 
-    const auto layout = GetLayout(body);
+    const auto& layout = GetLayout(body);
     if (IsRectEmptyRect(layout.primaryButton)) return;
     const bool lightTheme = UsesLightContentTheme();
     const D2D1_COLOR_F primaryText = lightTheme
@@ -96,15 +188,6 @@ void GuideWidget::DrawContent(ID2D1DeviceContext* context, RECT body)
     const D2D1_COLOR_F primaryButtonText = lightTheme
         ? D2D1::ColorF(0.98f, 0.98f, 1.0f, 1.0f)
         : D2D1::ColorF(0.06f, 0.08f, 0.12f, 1.0f);
-
-    size_t pageIndex = 0;
-    const auto page = std::find(
-        app_->savedPageIds_.begin(), app_->savedPageIds_.end(),
-        data_->gridCell.pageId);
-    if (page != app_->savedPageIds_.end())
-        pageIndex = static_cast<size_t>(page - app_->savedPageIds_.begin());
-    const size_t pageCount = std::max<size_t>(1, app_->savedPageIds_.size());
-    const size_t monitorCount = app_->gridPages_.size();
 
     const RECT& primaryButton = layout.primaryButton;
     const RECT& secondaryButton = layout.secondaryButton;
@@ -133,73 +216,17 @@ void GuideWidget::DrawContent(ID2D1DeviceContext* context, RECT body)
         context, secondaryButton, static_cast<float>(Cu(8.0f)),
         secondaryFill, secondaryStroke);
 
-    IDWriteTextFormat* buttonFormat = GetCuTextFormatWeight(
-        layout.compact ? 13.0f : 15.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, true);
-    app_->DrawD2DText(
-        context, _LW("guide.add_widget"), primaryButton, buttonFormat, primaryButtonText);
-    app_->DrawD2DText(
-        context,
-        detailsExpanded_ ? _LW("guide.back") : _LW("guide.learn_more"),
-        secondaryButton, buttonFormat, primaryText);
-
-    if (!IsRectEmptyRect(layout.footer))
-        app_->DrawD2DText(context, _LW("guide.remove_hint"), layout.footer,
-            GetCuTextFormatWeight(12.0f, DWRITE_FONT_WEIGHT_NORMAL, false), hintText);
-
-    if (!detailsExpanded_)
-    {
-        app_->DrawD2DText(
-            context,
-            app_->savedPageNames_.contains(data_->gridCell.pageId)
-                ? app_->GetPageDisplayName(static_cast<int>(pageIndex))
-                : _LFW("guide.new_page_title", std::to_wstring(pageIndex + 1)),
-            layout.title,
-            GetCuTextFormatWeight(layout.compact ? 19.0f : 24.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, false),
-            primaryText);
-
-        app_->DrawD2DText(
-            context, _LW("guide.new_page_subtitle"), layout.content,
-            GetCuTextFormatWeight(layout.compact ? 13.0f : 15.0f, DWRITE_FONT_WEIGHT_NORMAL, false),
-            secondaryText, DWRITE_WORD_WRAPPING_WRAP);
-        return;
-    }
-
-    app_->DrawD2DText(
-        context, _LW("guide.details_title"), layout.title,
-        GetCuTextFormatWeight(layout.compact ? 19.0f : 24.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, false),
-        primaryText);
-
-    RECT status = layout.content;
-    status.bottom = std::min<LONG>(status.bottom, status.top + Cu(20.0f));
-    app_->DrawD2DText(
-        context,
-        _LFW("guide.named_page_status",
-            app_->GetPageDisplayName(static_cast<int>(pageIndex)),
-            std::to_wstring(pageCount),
-            std::to_wstring(monitorCount)),
-        status,
-        GetCuTextFormatWeight(12.5f, DWRITE_FONT_WEIGHT_NORMAL, false),
-        hintText);
-
-    const char* detailKeys[] = {
-        "guide.details_pages",
-        "guide.details_drag",
-        "guide.details_remove",
+    const auto drawLine = [&](const TextLine& line, const D2D1_COLOR_F& color) {
+        if (!line.text || IsRectEmpty(&line.bounds)) return;
+        const auto brush = app_->drawing_.GetSolidBrush(context, color);
+        if (brush)
+            context->DrawTextLayout(D2D1::Point2F(static_cast<float>(line.bounds.left),
+                static_cast<float>(line.bounds.top)), line.text.Get(), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     };
-    constexpr size_t detailCount = sizeof(detailKeys) / sizeof(detailKeys[0]);
-    const LONG detailTop = std::min<LONG>(layout.content.bottom, status.bottom + Cu(4.0f));
-    const LONG rowHeight = (layout.content.bottom - detailTop) / static_cast<LONG>(detailCount);
-    for (size_t i = 0; i < detailCount; ++i)
-    {
-        const LONG rowTop = detailTop + static_cast<LONG>(i) * rowHeight;
-        RECT bullet{
-            layout.content.left, rowTop, layout.content.right, rowTop + rowHeight,
-        };
-        std::wstring text = L"•  ";
-        text += _LW(detailKeys[i]);
-        app_->DrawD2DText(
-            context, text, bullet,
-            GetCuTextFormatWeight(layout.compact ? 12.0f : 14.0f, DWRITE_FONT_WEIGHT_NORMAL, false),
-            secondaryText, DWRITE_WORD_WRAPPING_WRAP);
-    }
+    drawLine(layout.title, primaryText);
+    drawLine(layout.status, hintText);
+    for (const auto& description : layout.descriptions) drawLine(description, secondaryText);
+    drawLine(layout.primaryLabel, primaryButtonText);
+    drawLine(layout.secondaryLabel, primaryText);
+    drawLine(layout.footer, hintText);
 }

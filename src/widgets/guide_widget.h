@@ -2,6 +2,11 @@
 
 #include "core/widget.h"
 
+#include <array>
+#include <cstdint>
+#include <string>
+#include <wrl/client.h>
+
 /**
  * @class GuideWidget
  * @brief 分页系统使用指南组件
@@ -35,16 +40,31 @@ public:
     void ToggleDetails() { detailsExpanded_ = !detailsExpanded_; }
 
 private:
-    struct Layout
+    struct TextLine
     {
-        RECT title;
-        RECT content;
-        RECT primaryButton;
-        RECT secondaryButton;
-        RECT footer;
-        bool compact;
+        Microsoft::WRL::ComPtr<IDWriteTextLayout> text;
+        RECT bounds{};
+        LONG height = 0;
     };
 
-    Layout GetLayout(RECT body) const;
+    struct Layout
+    {
+        RECT body{};
+        std::uint64_t revision = 0;
+        float fontScale = 0;
+        std::string language;
+        bool details = false;
+        TextLine title;
+        TextLine status;
+        std::array<TextLine, 3> descriptions;
+        TextLine footer;
+        TextLine primaryLabel;
+        TextLine secondaryLabel;
+        RECT primaryButton{};
+        RECT secondaryButton{};
+    };
+
+    const Layout& GetLayout(RECT body) const;
+    mutable Layout layout_;
     bool detailsExpanded_ = false;
 };
