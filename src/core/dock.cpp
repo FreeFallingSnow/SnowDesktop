@@ -1529,6 +1529,7 @@ RECT DockContainer::BoundsForRunningUnits(float runningUnits, bool withInsertion
     auto ends = std::array<int, 2>{};
     int centralCapacity = maxLength;
     const bool merged = IsMergedWithStatusBar();
+    const bool edgeAttached = IsEdgeAttached();
     const bool singleIsland = UsesSingleIsland();
     if (app_ && !merged)
     {
@@ -1548,21 +1549,22 @@ RECT DockContainer::BoundsForRunningUnits(float runningUnits, bool withInsertion
             }
             else
             {
-                const int maximumEnd = std::max(0, (axisLength - minimumMiddle) / 2);
+                const int widgetAxisLength = edgeAttached ? axisLength : maxLength;
+                const int maximumEnd = std::max(0, (widgetAxisLength - minimumMiddle) / 2);
                 const bool spread = UsesSpreadEdge();
                 const auto preview = std::find_if(widgets.begin(), widgets.end(),
                     [](const auto& item) { return item.insertionPreview; });
                 for (std::size_t side = 0; side < ends.size(); ++side)
                 {
                     if (!desired[side] || maximumEnd <= gap) continue;
-                    int minimumEnd = slotLength + 2 * (endPadding - itemGap);
+                    int minimumEnd = slotLength + 2 * (endPadding - (edgeAttached ? itemGap : 0));
                     if (preview != widgets.end() && preview->trailing == (side == 1))
                         minimumEnd = std::max(minimumEnd, std::min(preview->length, axisLength) + 2 * endPadding);
                     const int regionLength = spread ? desired[side] : std::min(desired[side], minimumEnd);
                     ends[side] = std::min(maximumEnd, regionLength + gap);
                 }
                 const int reserved = spread ? ends[0] + ends[1] : 2 * std::max(ends[0], ends[1]);
-                centralCapacity = std::max(1, std::min(maxLength, axisLength - reserved));
+                centralCapacity = std::max(1, std::min(maxLength, widgetAxisLength - reserved));
             }
         }
     }
@@ -1573,7 +1575,7 @@ RECT DockContainer::BoundsForRunningUnits(float runningUnits, bool withInsertion
         const int top = area_.top + (areaHeight - thickness) / 2;
         return {left, top, left + length, top + thickness};
     }
-    if (IsEdgeAttached())
+    if (edgeAttached)
     {
         const int leading = vertical ? area_.top : area_.left;
         const int trailing = vertical ? area_.bottom : area_.right;
@@ -2661,8 +2663,9 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
     const int gap = WidgetGap();
     const auto extent = DockWidgetRegionLengths(widgets, endPadding, padding,
         std::numeric_limits<int>::max() / 4);
-    const int areaStart = DockWidgetAxisStart(area_, vertical);
-    const int areaEnd = DockWidgetAxisEnd(area_, vertical);
+    const int edgeInset = edgeAttached ? 0 : ScaledSpacing();
+    const int areaStart = DockWidgetAxisStart(area_, vertical) + edgeInset;
+    const int areaEnd = DockWidgetAxisEnd(area_, vertical) - edgeInset;
     const auto adjacent = edgeAttached || useRestingGeometry ? main :
         visualPanel ? *visualPanel : GetVisualPanelBounds(app_->lastMousePoint_);
     const int middleStart = DockWidgetAxisStart(adjacent, vertical);
@@ -2672,7 +2675,7 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
     // Magnification moves each widget region with the painted end of the main Dock.
     // Keep its resting width until that end leaves too little space on its side.
     const int mainLength = DockWidgetAxisEnd(main, vertical) - DockWidgetAxisStart(main, vertical);
-    const int available = areaEnd - areaStart - 2 * ScaledSpacing() - mainLength;
+    const int available = areaEnd - areaStart - mainLength;
     const auto desired = singleIsland ? AllocateSingleIslandWidgetLengths(extent, available) : extent;
     const std::array<int, 2> length{
         std::min(desired[0], leadingBoundary - areaStart),
@@ -2683,14 +2686,15 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
 
     for (std::size_t side = 0; side < regions.size(); ++side)
     {
-        if (length[side] <= 0 || thickness <= 0) continue;
+        // An island needs room for both end paddings and a visible content viewport.
+        if (length[side] <= (edgeAttached ? 0 : 2 * endPadding) || thickness <= 0) continue;
         auto& region = regions[side];
         region.bounds = DockWidgetAxisRect(main, vertical, start[side], start[side] + length[side]);
         const int axisPadding = std::min(endPadding, (length[side] - 1) / 2);
         const int crossPadding = std::min(padding, (thickness - 1) / 2);
         const int contentLength = extent[side] - 2 * endPadding;
-        // Give a clipped sequence more room on the side facing the main Dock.
-        const int innerPadding = contentLength > length[side] - 2 * axisPadding
+        // The attached bar can use more of its continuous surface for clipped content.
+        const int innerPadding = edgeAttached && contentLength > length[side] - 2 * axisPadding
             ? (vertical ? 0 : std::min(axisPadding, padding / 2)) : axisPadding;
         const int startPadding = side == 0 ? axisPadding : innerPadding;
         const int finishPadding = side == 0 ? innerPadding : axisPadding;
