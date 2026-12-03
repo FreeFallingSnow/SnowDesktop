@@ -43,13 +43,38 @@ void DesktopApp::DrawWidgetPanelBackground(ID2D1DeviceContext* ctx, RECT frame, 
             if (!renderingPersistentDockHost_)
                 return;
             auto& host = *renderingPersistentDockHost_;
-            host.backdrop.AddPanel(
+            const bool added = host.backdrop.AddPanel(
                 snowdesktop::floating_dock_rules::
                     DesktopRectToWindowRect(
                         frame,
                         host.sourceRect),
                 radius, p.glassBlurRadius,
                 backdropOwnerKey, true);
+            if (added && host.container && backdropOwnerKey == reinterpret_cast<std::uintptr_t>(host.container))
+            {
+                const auto layout = DockLayoutForMonitor(host.monitor);
+                const bool fixedIslandSample = !layout.edgeAttached && !host.container->IsMergedWithStatusBar();
+                RECT sampleBounds = host.container->RestingIslandBounds();
+                if (fixedIslandSample)
+                {
+                    // Use the host's stable motion allocation along the Dock
+                    // axis and the plate's own thickness across it.
+                    sampleBounds = frame;
+                    if (layout.position == DockPosition::Left || layout.position == DockPosition::Right)
+                    {
+                        sampleBounds.top = host.sourceRect.top;
+                        sampleBounds.bottom = host.sourceRect.bottom;
+                    }
+                    else
+                    {
+                        sampleBounds.left = host.sourceRect.left;
+                        sampleBounds.right = host.sourceRect.right;
+                    }
+                }
+                host.backdrop.SetStagedPanelSampleAnchor(backdropOwnerKey,
+                    snowdesktop::floating_dock_rules::DesktopRectToWindowRect(sampleBounds, host.sourceRect),
+                    fixedIslandSample);
+            }
         }
         else
         {

@@ -152,7 +152,9 @@ public:
     void DiscardStagedFrame();
     // Dock's content pass contributes silhouettes to the already staged chrome.
     bool CollectStagedPanelIcon(std::uintptr_t ownerKey, snowdesktop::PanelBackdropIcon icon);
-    // Apply regions to the existing rounded panel, sampling its backdrop once.
+    // The island anchor is the fixed blur input. The current panel frame clips its output.
+    void SetStagedPanelSampleAnchor(std::uintptr_t ownerKey, const RECT& frame, bool fixedIslandSample);
+    // Apply icon materials and regional blur to the existing rounded panel.
     bool SetPanelIconRegions(std::uintptr_t ownerKey, ID2D1Device* drawDevice,
         std::span<const snowdesktop::PanelBackdropIcon> icons, bool extendOutline,
         float configuredIconBlur = 0.0f, bool iconsOnly = false);

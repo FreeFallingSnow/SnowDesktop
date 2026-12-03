@@ -156,8 +156,11 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     RECT contentFrame{};
     GetClientRect(host.hwnd, &contentFrame);
     RECT patch{};
+    // A pending window region can expose pixels outside the paint damage.
+    // Prepare the complete scene before applying the new region.
     const bool partial = preserveExistingFrame && !replacingSurface && !recoveringBackdrop &&
-        !host.compositionRenderRecoveryPending && !host.presentationMerged && !host.mergedPresentationActive &&
+        !host.windowRegionPending && !host.compositionRenderRecoveryPending &&
+        !host.presentationMerged && !host.mergedPresentationActive &&
         IntersectRect(&patch, &contentFrame, &requestedDamage) && !EqualRect(&patch, &contentFrame);
     RECT drawBounds = partial ? patch : contentFrame;
     OffsetRect(&drawBounds, host.sourceRect.left, host.sourceRect.top);

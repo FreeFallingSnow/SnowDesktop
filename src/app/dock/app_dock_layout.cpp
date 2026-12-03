@@ -176,7 +176,8 @@ void DesktopApp::RefreshDockWidgetContent(const std::unordered_set<std::wstring>
         if (layoutChanged) dock->InvalidateSlots();
         if (auto* host = FindPersistentDockHost(dock); host && host->active)
         {
-            if (layoutChanged) UpdateFloatingDockWindowBounds(*host, false);
+            // Publish a resized slot even when it reflows inside the same HWND.
+            if (layoutChanged) UpdateFloatingDockWindowBounds(*host, true, true);
             else if (host->hwnd && !IsRectEmpty(&dirty))
             {
                 host->QueueWidgetPaint(dirty);
