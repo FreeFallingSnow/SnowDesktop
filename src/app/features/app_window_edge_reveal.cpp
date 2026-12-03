@@ -120,7 +120,7 @@ void DesktopApp::CancelWindowEdgeRevealClick()
         ReleaseCapturePreservingPointerState();
 }
 
-bool DesktopApp::IsDesktopWallpaperPoint(POINT point, WPARAM buttons) const
+bool DesktopApp::IsDesktopWallpaperPoint(POINT point, WPARAM buttons, bool allowAlt) const
 {
     RECT client{};
     if (!customDesktopVisible_ || desktopPassthroughActive_ || !GetClientRect(hwnd_, &client) ||
@@ -129,7 +129,7 @@ bool DesktopApp::IsDesktopWallpaperPoint(POINT point, WPARAM buttons) const
         mouseDown_ || marqueeActive_ ||
         IsDesktopPlacementDragActive() || dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
         (buttons & (MK_CONTROL | MK_SHIFT | MK_LBUTTON | MK_RBUTTON | MK_XBUTTON1 | MK_XBUTTON2)) ||
-        (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000))
+        (!allowAlt && (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000)))
         return false;
 
     if (!luaWidgetPanelRequest_.widgetId.empty() && luaWidgetPanelAnimation_.IsInteractive())

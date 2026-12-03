@@ -251,7 +251,7 @@ struct GeneralPagePresenter::Impl
     muxc::ToggleSwitch gridPreviewToggle{nullptr};
     HotkeyRecorder gridPreviewHotkey;
     muxc::ToggleSwitch desktopPassthroughToggle{nullptr};
-    muxc::ToggleSwitch wallpaperLeftClickForwardingToggle{nullptr};
+    muxc::ToggleSwitch desktopPassthroughHoldAltToggle{nullptr};
     muxc::TextBlock desktopPassthroughHotkeyLabel{nullptr};
     HotkeyRecorder desktopPassthroughHotkey;
     muxc::ToggleSwitch floatingDockToggle{nullptr};
@@ -275,7 +275,7 @@ struct GeneralPagePresenter::Impl
     SettingRow gridPreviewToggleRow;
     HotkeySettingRow gridPreviewHotkeyRow;
     SettingRow desktopPassthroughToggleRow;
-    SettingRow wallpaperLeftClickForwardingRow;
+    SettingRow desktopPassthroughHoldAltRow;
     HotkeySettingRow desktopPassthroughHotkeyRow;
     SettingRow floatingDockToggleRow;
     HotkeySettingRow floatingDockHotkeyRow;
@@ -309,7 +309,7 @@ struct GeneralPagePresenter::Impl
     winrt::event_token pageNavigationToken{};
     winrt::event_token gridPreviewToken{};
     winrt::event_token desktopPassthroughToken{};
-    winrt::event_token wallpaperLeftClickForwardingToken{};
+    winrt::event_token desktopPassthroughHoldAltToken{};
     winrt::event_token floatingDockToken{};
 
     [[nodiscard]] std::wstring L(std::string_view key) const
@@ -774,10 +774,10 @@ struct GeneralPagePresenter::Impl
         desktopPassthroughHotkeyRow.Initialize(desktopPassthroughHotkey);
         desktopPassthroughCard.content.Children().Append(
             desktopPassthroughHotkeyRow.row.root);
-        wallpaperLeftClickForwardingToggle = muxc::ToggleSwitch{};
-        wallpaperLeftClickForwardingRow.Initialize(wallpaperLeftClickForwardingToggle);
-        wallpaperLeftClickForwardingRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        desktopPassthroughCard.content.Children().Append(wallpaperLeftClickForwardingRow.root);
+        desktopPassthroughHoldAltToggle = muxc::ToggleSwitch{};
+        desktopPassthroughHoldAltRow.Initialize(desktopPassthroughHoldAltToggle);
+        desktopPassthroughHoldAltRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        desktopPassthroughCard.content.Children().Append(desktopPassthroughHoldAltRow.root);
         floatingDockToggle = muxc::ToggleSwitch{};
         floatingDockToggle.HorizontalAlignment(
             mux::HorizontalAlignment::Right);
@@ -970,11 +970,11 @@ struct GeneralPagePresenter::Impl
                     settings.desktopPassthroughHotkeyEnabled = enabled;
                 });
             });
-        wallpaperLeftClickForwardingToken = wallpaperLeftClickForwardingToggle.Toggled(
+        desktopPassthroughHoldAltToken = desktopPassthroughHoldAltToggle.Toggled(
             [this](const auto&, const auto&) {
-                const bool enabled = wallpaperLeftClickForwardingToggle.IsOn();
+                const bool enabled = desktopPassthroughHoldAltToggle.IsOn();
                 CommitGeneral([enabled](GeneralSettings& settings) {
-                    settings.wallpaperLeftClickForwardingEnabled = enabled;
+                    settings.desktopPassthroughHoldAltEnabled = enabled;
                 });
             });
         gridPreviewToken = gridPreviewToggle.Toggled(
@@ -1136,7 +1136,7 @@ struct GeneralPagePresenter::Impl
             settings.gridPreviewHotkeyVirtualKey), generation);
         desktopPassthroughToggle.IsOn(
             settings.desktopPassthroughHotkeyEnabled);
-        wallpaperLeftClickForwardingToggle.IsOn(settings.wallpaperLeftClickForwardingEnabled);
+        desktopPassthroughHoldAltToggle.IsOn(settings.desktopPassthroughHoldAltEnabled);
         desktopPassthroughHotkey.SetValue(Chord(
             settings.desktopPassthroughHotkeyModifiers,
             settings.desktopPassthroughHotkeyVirtualKey), generation);
@@ -1402,9 +1402,9 @@ struct GeneralPagePresenter::Impl
         desktopPassthroughToggleRow.SetText(
             L("app.settings.desktop_passthrough_hotkey"),
             L("app.settings.desktop_passthrough_hotkey_hint"));
-        wallpaperLeftClickForwardingRow.SetText(
-            L("app.settings.wallpaper_left_click_forwarding"),
-            L("app.settings.wallpaper_left_click_forwarding_hint"));
+        desktopPassthroughHoldAltRow.SetText(
+            L("app.settings.desktop_passthrough_hold_alt"),
+            L("app.settings.desktop_passthrough_hold_alt_hint"));
         desktopPassthroughHotkeyRow.row.SetText(
             L("app.settings.hotkey"));
         floatingDockToggleRow.SetText(
@@ -1445,8 +1445,8 @@ struct GeneralPagePresenter::Impl
         muxa::AutomationProperties::SetName(
             desktopPassthroughToggle,
             desktopPassthroughToggleRow.label.Text());
-        muxa::AutomationProperties::SetName(wallpaperLeftClickForwardingToggle,
-            wallpaperLeftClickForwardingRow.label.Text());
+        muxa::AutomationProperties::SetName(desktopPassthroughHoldAltToggle,
+            desktopPassthroughHoldAltRow.label.Text());
         muxa::AutomationProperties::SetName(
             floatingDockToggle, floatingDockToggleRow.label.Text());
         muxa::AutomationProperties::SetName(
@@ -1877,7 +1877,7 @@ struct GeneralPagePresenter::Impl
             pageNavigationToggle.Toggled(pageNavigationToken);
             gridPreviewToggle.Toggled(gridPreviewToken);
             desktopPassthroughToggle.Toggled(desktopPassthroughToken);
-            wallpaperLeftClickForwardingToggle.Toggled(wallpaperLeftClickForwardingToken);
+            desktopPassthroughHoldAltToggle.Toggled(desktopPassthroughHoldAltToken);
             floatingDockToggle.Toggled(floatingDockToken);
         }
         catch (...)
@@ -2004,7 +2004,7 @@ void GeneralPagePresenter::RegisterFocusTargets(
     registerAliases(impl_->desktopPassthroughToggle,
         {"desktop.passthrough", "general.desktopPassthrough",
             "general.desktopPassthrough.enabled"});
-    registerAliases(impl_->wallpaperLeftClickForwardingToggle, {"desktop.passthrough.leftClick"});
+    registerAliases(impl_->desktopPassthroughHoldAltToggle, {"desktop.passthrough.holdAlt"});
     registerAliases(impl_->desktopPassthroughHotkey.FocusTarget(),
         {"desktop.passthrough.hotkey",
             "general.desktopPassthrough.hotkey"});

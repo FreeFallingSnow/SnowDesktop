@@ -2246,7 +2246,7 @@ void DesktopApp::ToggleDesktopPassthrough()
         return;
     }
 
-    desktopWallpaperClick_.Cancel(uiAnimationScheduler_);
+    desktopModifierPassthrough_.Restore();
     desktopPassthroughActive_ = true;
     if (quickNavigation_->open)
     {
@@ -2284,8 +2284,6 @@ void DesktopApp::UnregisterDesktopPassthroughHotkey()
 
 void DesktopApp::ApplyDesktopPassthroughHotkey()
 {
-    if (!generalSettings_.wallpaperLeftClickForwardingEnabled)
-        desktopWallpaperClick_.Cancel(uiAnimationScheduler_);
     UnregisterDesktopPassthroughHotkey();
     if (!generalSettings_.desktopPassthroughHotkeyEnabled ||
         !customDesktopVisible_ ||
@@ -2334,8 +2332,6 @@ void DesktopApp::LoadGeneralSettingsAndApply()
     const bool revokeAgentAccess = generalSettings_.agentOperationsEnabled &&
         !settings.agentOperationsEnabled;
     generalSettings_ = settings;
-    if (!generalSettings_.wallpaperLeftClickForwardingEnabled)
-        desktopWallpaperClick_.Cancel(uiAnimationScheduler_);
     if (revokeAgentAccess && applicationControlRuntime_)
         applicationControlRuntime_->RevokeAccess();
     ApplyRuntimeModulePolicy();

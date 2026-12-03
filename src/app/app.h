@@ -127,7 +127,7 @@ namespace snowdesktop::tray { enum class ActivationDelivery; struct Icon; class 
 #include "system/status_bar/status_bar.h"
 #include "system/status_bar/status_bar_shell_shortcut.h"
 #include "app/input/desktop_passthrough_indicator.h"
-#include "app/input/desktop_wallpaper_click.h"
+#include "app/input/desktop_modifier_passthrough.h"
 #include "shell/shell_extension_menu.h"
 #include "desktop/display_topology_refresh.h"
 #include "desktop/explorer_icon_visibility.h"
@@ -548,10 +548,8 @@ private:
     bool FinishWindowEdgeRevealPress(POINT point, WPARAM buttons);
     void CancelWindowEdgeRevealClick();
     bool MatchesWindowEdgeRevealHotkey(UINT modifiers, UINT virtualKey) const;
-    bool IsDesktopWallpaperPoint(POINT point, WPARAM buttons) const;
-    bool CanForwardWallpaperLeftClick(HWND window, POINT point, WPARAM buttons) const;
-    void FinishWallpaperLeftClick(POINT point, WPARAM buttons);
-    void ForwardPendingWallpaperLeftClick();
+    bool IsDesktopWallpaperPoint(POINT point, WPARAM buttons, bool allowAlt = false) const;
+    void ObserveDesktopModifierPassthrough();
     void ObserveWindowEdgeRevealEvent(HWND window, DWORD event);
     bool OwnsWindowEdgeMinimize(HWND window) const;
     bool RequestGraphicsDeviceRecovery(const wchar_t* stage, HRESULT hr);
@@ -4522,7 +4520,7 @@ private:
     bool desktopPassthroughHotkeyRegistered_ = false;
     bool desktopPassthroughActive_ = false;
     snowdesktop::DesktopPassthroughIndicator desktopPassthroughIndicator_;
-    snowdesktop::DesktopWallpaperClick desktopWallpaperClick_;
+    snowdesktop::DesktopModifierPassthrough desktopModifierPassthrough_;
     bool updatingDisplayTopology_ = false;
     bool displayTopologyWindowSyncPending_ = false;
     std::wstring displayTopologySignature_;

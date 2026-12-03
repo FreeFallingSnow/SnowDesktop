@@ -137,7 +137,7 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"desktopPassthroughHotkeyEnabled", "Enables the shortcut that switches desktop and Dock input temporarily to passthrough. The active state is transient."},
     {"desktopPassthroughHotkeyModifiers", "Sets the Windows modifier mask for the passthrough shortcut."},
     {"desktopPassthroughHotkeyVirtualKey", "Sets the Windows virtual key for the passthrough shortcut."},
-    {"wallpaperLeftClickForwardingEnabled", "Defaults to off. After SnowDesktop handles a plain left-click on empty desktop space, gives the Windows desktop foreground focus and briefly lets Windows replay the click through the overlay at that location. Drag selection, overlay controls, and desktop double-click actions take precedence. A deferred click is discarded if the pointer has moved away or another application has taken foreground focus."},
+    {"desktopPassthroughHoldAltEnabled", "Defaults to off. Hold Left Alt on an empty wallpaper area to let Windows deliver mouse input to the desktop underneath. SnowDesktop, its widgets, and Dock remain visible. Items and drags that started on SnowDesktop keep their usual input. This operates independently of the desktop passthrough toggle shortcut."},
     {"pageNavigationKeyboardEnabled", "Enables desktop page-switching keyboard shortcuts."},
     {"pageNavigationPreviousModifiers", "Sets the Windows modifier mask for switching to the previous desktop page."},
     {"pageNavigationPreviousVirtualKey", "Sets the Windows virtual key for switching to the previous desktop page."},

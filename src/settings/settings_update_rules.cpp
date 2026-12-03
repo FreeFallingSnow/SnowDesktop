@@ -52,7 +52,7 @@ bool IsGeneralShortcutOnlyCommit(
         before.diagnosticLogModules == after.diagnosticLogModules &&
         before.demoModeEnabled == after.demoModeEnabled &&
         before.doubleClickHideDesktop == after.doubleClickHideDesktop &&
-        before.wallpaperLeftClickForwardingEnabled == after.wallpaperLeftClickForwardingEnabled &&
+        before.desktopPassthroughHoldAltEnabled == after.desktopPassthroughHoldAltEnabled &&
         before.showDesktopOnWallpaperClick == after.showDesktopOnWallpaperClick &&
         before.nativeWindowSlideAnimationEnabled == after.nativeWindowSlideAnimationEnabled &&
         before.desktopIdleHideEnabled == after.desktopIdleHideEnabled &&
@@ -118,7 +118,7 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.desktopPassthroughHotkeyEnabled == after.desktopPassthroughHotkeyEnabled &&
         before.desktopPassthroughHotkeyModifiers == after.desktopPassthroughHotkeyModifiers &&
         before.desktopPassthroughHotkeyVirtualKey == after.desktopPassthroughHotkeyVirtualKey &&
-        before.wallpaperLeftClickForwardingEnabled == after.wallpaperLeftClickForwardingEnabled &&
+        before.desktopPassthroughHoldAltEnabled == after.desktopPassthroughHoldAltEnabled &&
         before.pageNavigationKeyboardEnabled == after.pageNavigationKeyboardEnabled &&
         before.pageNavigationPreviousModifiers == after.pageNavigationPreviousModifiers &&
         before.pageNavigationPreviousVirtualKey == after.pageNavigationPreviousVirtualKey &&

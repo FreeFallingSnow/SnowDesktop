@@ -866,7 +866,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
         if (dockStartMenu_ && dockStartMenu_->Active()) dockStartMenu_->Cancel(true);
         ClearSelectionForExternalWindow(target);
     });
-    uiAnimationScheduler_.ScheduleInterval(25, [](snowdesktop::UiScheduleToken) {
+    uiAnimationScheduler_.ScheduleInterval(25, [this](snowdesktop::UiScheduleToken) {
+        ObserveDesktopModifierPassthrough();
         snowdesktop::window_support::WindowSupport().Poll();
     });
     uiAnimationScheduler_.ScheduleInterval(400, [this](snowdesktop::UiScheduleToken) {

@@ -53,7 +53,7 @@ struct GeneralSettings
     bool desktopPassthroughHotkeyEnabled = false;
     UINT desktopPassthroughHotkeyModifiers = MOD_CONTROL | MOD_ALT;
     UINT desktopPassthroughHotkeyVirtualKey = VK_OEM_3;
-    bool wallpaperLeftClickForwardingEnabled = false;
+    bool desktopPassthroughHoldAltEnabled = false;
     bool pageNavigationKeyboardEnabled = true;
     UINT pageNavigationPreviousModifiers = 0;
     UINT pageNavigationPreviousVirtualKey = VK_PRIOR;
