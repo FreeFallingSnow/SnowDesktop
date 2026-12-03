@@ -638,12 +638,25 @@ bool DesktopApp::CommitWidgetPairDrop(size_t sourceIndex, size_t targetIndex,
     if (!pair::CanPair(widgets_, sourceIndex, targetIndex, sourceGroupId)) return false;
     if (action == pair::Action::BindCollection)
     {
+        const std::wstring sourceId = widgets_[sourceIndex].id;
+        const std::wstring targetId = widgets_[targetIndex].id;
+        if (GetOpenPopupWidget())
+        {
+            CloseCollectionPopup();
+            FinalizeCloseCollectionPopup();
+            sourceIndex = FindWidgetIndexById(sourceId);
+            targetIndex = FindWidgetIndexById(targetId);
+            if (!pair::CanPair(widgets_, sourceIndex, targetIndex, sourceGroupId)) return false;
+        }
         if (!snowdesktop::collection_renderer::CanBind(widgets_, sourceIndex, targetIndex)) return false;
         auto& collection = widgets_[sourceIndex];
         auto& renderer = widgets_[targetIndex];
-        if (GetOpenPopupWidget()) { CloseCollectionPopup(); FinalizeCloseCollectionPopup(); }
         pair::DetachGroupedSource(widgets_, collection.id, sourceGroupId);
         snowdesktop::collection_renderer::Bind(collection, renderer);
+        // The collection now occupies the renderer's desktop slot.
+        std::erase_if(dockEntries_, [&](const auto& entry) {
+            return IsWidgetDockEntryType(entry.type) && entry.reference == sourceId;
+        });
         mouseDownWidgetIndex_ = static_cast<size_t>(-1);
         LayoutItems();
         RequestLayoutSave();

@@ -1448,6 +1448,12 @@ void DesktopApp::ShowWidgetContextMenu(
         const auto child = FindWidgetIndexById(boundRendererId);
         if (owner >= widgets_.size() || child >= widgets_.size() || boundRendererId.empty() ||
             widgets_[owner].collectionRendererId != boundRendererId) return;
+        if (IsDockExclusiveWidgetId(menuWidgetId))
+        {
+            const auto packageId = widgets_[child].packageId;
+            DeleteWidgetFromContextMenu(boundRendererId, packageId, DesktopWidgetType::LuaScript, screenPoint);
+            return;
+        }
         std::unordered_set<std::wstring> occupied;
         GridSpan span = widgets_[child].gridSpan;
         const GridCell preferred = widgets_[child].gridCell;
