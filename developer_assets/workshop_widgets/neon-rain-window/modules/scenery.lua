@@ -8,6 +8,23 @@ local lakeLight = {
     { 0.78, 0x9EB3A9 }, { 1, 0x365F66 },
 }
 
+function scene.createWaterLight()
+    local pixels = {}
+    local stop = 1
+    for index = 0, 95 do
+        local offset = index / 95
+        if offset > lakeLight[stop + 1][1] then stop = stop + 1 end
+        local left, right = lakeLight[stop], lakeLight[stop + 1]
+        local mix = (offset - left[1]) / (right[1] - left[1])
+        local function channel(shift)
+            local a, b = (left[2] >> shift) & 255, (right[2] >> shift) & 255
+            return math.floor(a + (b - a) * mix + 0.5)
+        end
+        pixels[index + 1] = string.char(channel(16), channel(8), channel(0), 255)
+    end
+    return resource.createImage(96, 1, table.concat(pixels))
+end
+
 -- Clean water in the square artwork, leaving room around overhanging foliage.
 -- Each row is { top, bottom, left, right } in source pixels.
 local waterBands = {
@@ -75,18 +92,32 @@ function scene.waterAt(areas, y)
     end
 end
 
-function scene.drawWaterLight(pane, areas, seconds)
+function scene.waterLights(pane, areas)
+    local lights = {}
     for index = 1, 15 do
         local depth = 0.08 + ((index * 37) % 81) / 100
         local y = pane.y + depth * pane.height
         local area = scene.waterAt(areas, y)
         if area then
-            local phase = seconds * (0.68 + depth * 0.48) + index * 1.9
-            local x = area.x + area.width * (0.09 + ((index * 29) % 68) / 100 + math.sin(phase) * 0.015)
-            local length = area.width * (0.037 + depth * 0.090)
-            local opacity = (0.5 + 0.5 * math.sin(phase)) * (0.12 + depth * 0.20)
-            local thickness = math.min(0.65 + depth * 0.60, area.y + area.height - y)
-            draw.gradientRect(x, y, length, thickness, lakeLight, "horizontal", 0, opacity)
+            lights[#lights + 1] = {
+                x = area.x + area.width * (0.09 + ((index * 29) % 68) / 100), y = y,
+                drift = area.width * 0.015, length = area.width * (0.037 + depth * 0.090),
+                thickness = math.min(0.65 + depth * 0.60, area.y + area.height - y),
+                rate = 0.68 + depth * 0.48, phase = index * 1.9, opacity = (0.12 + depth * 0.20) * 0.5,
+            }
+        end
+    end
+    return lights
+end
+
+function scene.drawWaterLight(image, lights, seconds)
+    for index, light in ipairs(lights) do
+        local wave = math.sin(seconds * light.rate + light.phase)
+        local x, opacity = light.x + light.drift * wave, (1 + wave) * light.opacity
+        if index == 1 then
+            draw.gradientRect(x, light.y, light.length, light.thickness, lakeLight, "horizontal", 0, opacity)
+        else
+            draw.imageFit(image, x, light.y, light.length, light.thickness, "fill", "center", opacity)
         end
     end
 end

@@ -42,16 +42,21 @@ local function accumulate(samples, wave, progress, stepX, stepY)
             end
         end
     end
+    return firstY, lastY
 end
 
 function ripples.pixels(field, waves, time, pane, diameter)
     local samples, pixels = field.samples, field.pixels
     local stepX = 64 * pane.width / (diameter * WIDTH)
     local stepY = 64 * pane.height / (diameter * 0.46 * HEIGHT)
+    local top, bottom = HEIGHT, 0
     for _, wave in ipairs(waves) do
         local progress = (time - wave.start) / ripples.duration
         if progress >= 0 and progress < 1 then
-            accumulate(samples, wave, progress, stepX, stepY)
+            local first, last = accumulate(samples, wave, progress, stepX, stepY)
+            -- Include the neighboring pixels used by linear image sampling.
+            top = math.min(top, math.max(0, first - 2))
+            bottom = math.max(bottom, math.min(HEIGHT, last + 1))
         end
     end
 
@@ -64,6 +69,7 @@ function ripples.pixels(field, waves, time, pane, diameter)
     for index in pairs(samples) do
         pixels[index], samples[index] = CLEAR, nil
     end
+    if top < bottom then return rgba, top / HEIGHT, bottom / HEIGHT end
     return rgba
 end
 
