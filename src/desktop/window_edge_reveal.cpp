@@ -4,8 +4,7 @@
 #include "dock/dock_minimize_target_policy.h"
 #include "dock/dock_task_window_actions.h"
 #include "dock/dock_window_transition.h"
-#include "platform/runtime_module_policy.h"
-#include "platform/window_support/window_support_runtime.h"
+#include "platform/window_support/window_support_protocol.h"
 #include "settings/animation_settings.h"
 
 #include <algorithm>
@@ -16,8 +15,7 @@ namespace snowdesktop
 {
 namespace
 {
-namespace support = window_support;
-namespace wire = support::protocol;
+namespace wire = window_support::protocol;
 constexpr UINT kCleanupIntervalMs = 32;
 constexpr ULONGLONG kSlideOutLateJoinMs = 48;
 
@@ -50,9 +48,10 @@ struct WindowEdgeReveal::Route
 };
 
 WindowEdgeReveal::WindowEdgeReveal(HINSTANCE instance, UiAnimationScheduler& scheduler,
-    OcclusionProvider occlusions, DiagnosticCallback diagnostics, DockAnimationProvider dockAnimation)
+    OcclusionProvider occlusions, DiagnosticCallback diagnostics, DockAnimationProvider dockAnimation,
+    WindowEligibility eligible)
     : instance_(instance), scheduler_(scheduler), occlusions_(std::move(occlusions)),
-      diagnostics_(std::move(diagnostics)), dockAnimation_(std::move(dockAnimation)) {}
+      diagnostics_(std::move(diagnostics)), dockAnimation_(std::move(dockAnimation)), eligible_(std::move(eligible)) {}
 
 WindowEdgeReveal::~WindowEdgeReveal()
 {
@@ -60,17 +59,15 @@ WindowEdgeReveal::~WindowEdgeReveal()
 }
 
 bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD showDesktopAction,
-    ID2D1Device* d2d, IDCompositionDesktopDevice* composition, bool slideToEdge)
+    ID2D1Device* d2d, IDCompositionDesktopDevice* composition, bool slideToEdge, LARGE_INTEGER groupBegin)
 {
     const bool restoring = phase == Phase::BeforeRestore;
     if (resetting_ || !showDesktopAction || !composition || !IsWindowVisible(window) ||
         (IsIconic(window) != FALSE) != restoring ||
-        !runtime_modules::Allowed(runtime_modules::Module::WindowMinimize) ||
+        !eligible_(window) ||
         !animation::RuntimeAnimationsEnabled() ||
         !dock_minimize::RequestIsCurrent(deadline, GetTickCount()) ||
-        dock_minimize::UsesNativeTransition(window) ||
-        support::WindowSupport().Resolve(support::Capability::MinimizeAnimation, window).provider !=
-            support::Provider::InProcess)
+        dock_minimize::UsesNativeTransition(window))
         return false;
 
     if (showDesktopAction_ != showDesktopAction)
@@ -151,7 +148,8 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
     {
         // The first ready image takes the next compositor frame. Additional
         // windows use that same clock and join its current progress.
-        const auto begin = transition.BeginDesktopSlideOut(outgoingBeginTime_);
+        const auto begin = transition.BeginDesktopSlideOut(
+            outgoingBeginTime_.QuadPart ? outgoingBeginTime_ : groupBegin);
         if (!begin || showDesktopAction_ != showDesktopAction) return false;
         if (!outgoingBeginTime_.QuadPart)
         {
@@ -185,7 +183,7 @@ void WindowEdgeReveal::CancelMinimize(HWND window, DWORD deadline)
 }
 
 bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, bool slideToEdge, ID2D1Device* d2d,
-    IDCompositionDesktopDevice* composition, const std::function<bool(HWND)>& eligible)
+    IDCompositionDesktopDevice* composition, LARGE_INTEGER groupBegin)
 {
     const auto started = GetTickCount();
     unsigned attempted = 0, prepared = 0;
@@ -195,10 +193,11 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, boo
         // native window first to preserve the original stack order.
         const HWND next = GetWindow(window, GW_HWNDNEXT);
         // Explorer can minimize a regular application even when it is pinned above others.
-        if (!IsIconic(window) && eligible(window) && IsDockTaskWindow(window))
+        if (!IsIconic(window) && IsDockTaskWindow(window) && eligible_(window))
         {
             ++attempted;
-            if (Start(window, Phase::BeforeMinimize, deadline, action, d2d, composition, slideToEdge)) ++prepared;
+            if (Start(window, Phase::BeforeMinimize, deadline, action, d2d, composition, slideToEdge, groupBegin))
+                ++prepared;
         }
         window = next;
     }

@@ -1088,6 +1088,7 @@ bool DockWindowTransition::Start(
     const bool desktopSlide = effect_ == DesktopEdgeSlideEffect;
     const bool restoring = direction_ == DockWindowTransitionDirection::Restore;
     const bool nativeSlide = nativeDeadline && (desktopSlide || restoring || prepareForShowDesktop);
+    followSourceStack_ = desktopSlide || prepareForShowDesktop;
     const int requestedEffect = effect_;
     imageSource_ = L"unavailable";
     imageResult_ = S_OK;
@@ -1241,13 +1242,14 @@ bool DockWindowTransition::Start(
         return false;
     if (diagnosticCallback_)
         diagnosticCallback_(L"Dock taskbar phase: overlay-before-show");
-    if (desktopSlide)
+    if (followSourceStack_)
     {
-        // Keep the animation at the live source's native stack position.
+        // Show Desktop animates overlapping windows together. Each image
+        // follows its source's native stack position instead of creation order.
         if (!SetWindowPos(hwnd_, sourceWindow_, 0, 0, 0, 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW))
         {
-            LogAbort(L"native-slide-window-order", HRESULT_FROM_WIN32(GetLastError()));
+            LogAbort(L"show-desktop-window-order", HRESULT_FROM_WIN32(GetLastError()));
             Cancel();
             return false;
         }
@@ -2970,12 +2972,11 @@ bool DockWindowTransition::PrepareRestoredWindow(double now)
         {
             rebindStage = L"host-position";
             imageHostRect_ = *safeHost;
-            const bool desktopSlide = effect_ == DesktopEdgeSlideEffect;
-            prepared = SetWindowPos(hwnd_, desktopSlide ? sourceWindow_ : nullptr,
+            prepared = SetWindowPos(hwnd_, followSourceStack_ ? sourceWindow_ : nullptr,
                 imageHostRect_.left, imageHostRect_.top,
                 imageHostRect_.right - imageHostRect_.left,
                 imageHostRect_.bottom - imageHostRect_.top,
-                SWP_NOACTIVATE | (desktopSlide ? SWP_NOOWNERZORDER : SWP_NOZORDER)) != FALSE;
+                SWP_NOACTIVATE | (followSourceStack_ ? SWP_NOOWNERZORDER : SWP_NOZORDER)) != FALSE;
             if (!prepared)
             {
                 const DWORD error = GetLastError();
@@ -3055,7 +3056,7 @@ ActivateRestoredWindowForHandoff()
     if (!restoreCallback_ || !sourceWindow_ ||
         !IsWindow(sourceWindow_) || IsIconic(sourceWindow_))
         return;
-    if (effect_ == DesktopEdgeSlideEffect && sourceCloaked_)
+    if (followSourceStack_ && sourceCloaked_)
         SetWindowPos(hwnd_, sourceWindow_, 0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     ReleaseSourceCloak();

@@ -23,16 +23,19 @@ public:
     using DiagnosticCallback = std::function<void(const wchar_t*)>;
     struct DockAnimationTarget { RECT anchor; int effect; int position; };
     using DockAnimationProvider = std::function<std::optional<DockAnimationTarget>(HWND)>;
+    using WindowEligibility = std::function<bool(HWND)>;
 
     WindowEdgeReveal(HINSTANCE instance, UiAnimationScheduler& scheduler,
-        OcclusionProvider occlusions, DiagnosticCallback diagnostics, DockAnimationProvider dockAnimation);
+        OcclusionProvider occlusions, DiagnosticCallback diagnostics, DockAnimationProvider dockAnimation,
+        WindowEligibility eligible);
     ~WindowEdgeReveal();
 
     enum class Phase { BeforeMinimize, BeforeRestore };
     bool Start(HWND window, Phase phase, DWORD deadline, DWORD showDesktopAction,
-        ID2D1Device* d2d, IDCompositionDesktopDevice* composition, bool slideToEdge = true);
+        ID2D1Device* d2d, IDCompositionDesktopDevice* composition, bool slideToEdge = true,
+        LARGE_INTEGER groupBegin = {});
     bool StartShellMinimizeBatch(DWORD deadline, DWORD action, bool slideToEdge, ID2D1Device* d2d,
-        IDCompositionDesktopDevice* composition, const std::function<bool(HWND)>& eligible);
+        IDCompositionDesktopDevice* composition, LARGE_INTEGER groupBegin = {});
     void CancelMinimize(HWND window, DWORD deadline);
     void ObserveWindow(HWND window, DWORD event);
     void RecordSystemMinimize(HWND window, DWORD showDesktopAction);
@@ -53,6 +56,7 @@ private:
     OcclusionProvider occlusions_;
     DiagnosticCallback diagnostics_;
     DockAnimationProvider dockAnimation_;
+    WindowEligibility eligible_;
     std::vector<std::unique_ptr<Entry>> entries_;
     std::vector<Route> routes_;
     std::vector<window_support::protocol::WindowIdentity> systemMinimizedWindows_;

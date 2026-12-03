@@ -85,7 +85,9 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
         namespace show = snowdesktop::taskbar_hook::show_desktop;
         if (showDesktopHandoff)
         {
-            SetPropW(receiver, property, ULongToHandle(1));
+            using Mode = snowdesktop::dock_minimize::ShowDesktopMode;
+            SetPropW(receiver, property, ULongToHandle(static_cast<ULONG>(
+                nativeSlide ? Mode::ScreenEdge : Mode::FollowMinimize)));
             const HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
             if (taskbar && GetPropW(receiver, show::kAttemptProperty) != taskbar)
             {

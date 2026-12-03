@@ -20,8 +20,23 @@ enum class Command : std::uint32_t
 {
     Hello, Poll, TogglePin, PinAppearance, PeekTarget, CloseWindow, MinimizeWindow,
     RestoreWindow, ConfigureTargets, StartMinimize, StartRestore, CancelAnimation,
-    CompleteAnimation, ClearPins, Disconnect,
+    CompleteAnimation, ClearPins, Disconnect, PrepareShowDesktop,
 };
+struct ShowDesktopPreparation
+{
+    std::uint32_t action = 0, deadline = 0;
+    std::int64_t beginQpc = 0;
+};
+// Capability-gated packet. Existing requests retain their wire layout.
+struct ShowDesktopRequest
+{
+    std::uint32_t magic = Magic, version = Version;
+    Command command = Command::PrepareShowDesktop;
+    std::uint32_t hostProcess = 0;
+    std::uint64_t sequence = 0;
+    ShowDesktopPreparation preparation;
+};
+static_assert(sizeof(ShowDesktopRequest) == 40 && std::is_trivially_copyable_v<ShowDesktopRequest>);
 struct WindowIdentity
 {
     std::uint64_t window = 0;

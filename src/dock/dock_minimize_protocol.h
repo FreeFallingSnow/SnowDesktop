@@ -17,6 +17,8 @@ inline constexpr wchar_t kCancelMessage[] = L"SnowDesktop.Dock.CancelMinimize.v1
 inline constexpr wchar_t kRestoreRequestMessage[] = L"SnowDesktop.Dock.BeforeNativeRestore.v1";
 inline constexpr wchar_t kShowDesktopActionProperty[] = L"SnowDesktop.Dock.ShowDesktopAction.v1";
 inline constexpr wchar_t kShowDesktopSlideEnabledProperty[] = L"SnowDesktop.Dock.ShowDesktopSlideEnabled.v1";
+inline constexpr wchar_t kShowDesktopStateOwnerProperty[] = L"SnowDesktop.Dock.ShowDesktopStateOwner.v1";
+enum class ShowDesktopMode : ULONG { Disabled = 0, FollowMinimize = 2, ScreenEdge = 3 };
 inline constexpr DWORD kRequestTimeoutMs = 180;
 
 inline bool HasLiveOwner(HWND receiver) noexcept
@@ -47,6 +49,17 @@ inline DWORD CurrentShowDesktopAction(HWND receiver) noexcept
     const DWORD deadline = HandleToULong(GetPropW(receiver, kShowDesktopActionProperty));
     const DWORD remaining = deadline - GetTickCount();
     return deadline && remaining && remaining <= kShowDesktopActionTimeoutMs ? deadline : 0;
+}
+
+inline HWND ShowDesktopStateWindow(HWND receiver) noexcept
+{
+    const HWND host = reinterpret_cast<HWND>(GetPropW(receiver, kShowDesktopStateOwnerProperty));
+    return host ? host : receiver;
+}
+
+inline ShowDesktopMode CurrentShowDesktopMode(HWND host) noexcept
+{
+    return static_cast<ShowDesktopMode>(HandleToULong(GetPropW(host, kShowDesktopSlideEnabledProperty)));
 }
 
 inline void ArmShowDesktopAction(HWND receiver) noexcept

@@ -23,6 +23,8 @@ add_executable(SnowDesktopWindowHelper WIN32
     src/dock/dock_window_helper_animation.cpp
     src/dock/dock_cloak_dispatcher.cpp
     src/dock/dock_window_transition.cpp
+    src/dock/dock_window_rules.cpp
+    src/desktop/window_edge_reveal.cpp
     src/ui/render/ui_animation_scheduler.cpp)
 target_include_directories(SnowDesktopWindowHelper PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_compile_features(SnowDesktopWindowHelper PRIVATE cxx_std_20)

@@ -3,6 +3,7 @@
 #include "dock_minimize_protocol.h"
 #include "dock_minimize_target_policy.h"
 #include "dock_window_transition.h"
+#include "desktop/window_edge_reveal.h"
 #include "platform/window_support/window_support_security.h"
 #include "platform/window_support/window_support_pointer_metadata.h"
 #include "settings/animation_settings.h"
@@ -11,11 +12,15 @@
 
 namespace support = snowdesktop::window_support;
 namespace wire = support::protocol;
+namespace minimize = snowdesktop::dock_minimize;
+using Reveal = snowdesktop::WindowEdgeReveal;
 struct DockWindowHelperAnimation::Impl
 {
     snowdesktop::UiAnimationScheduler scheduler;
     DockWindowTransition transition;
     DockExternalMinimize hooks;
+    Microsoft::WRL::ComPtr<IDCompositionDesktopDevice> composition;
+    std::unique_ptr<Reveal> showDesktop;
     std::vector<wire::Target> targets;
     HWND receiver = nullptr;
     wire::WindowIdentity current, minimized;
@@ -25,15 +30,41 @@ struct DockWindowHelperAnimation::Impl
     bool ready = false;
     ~Impl()
     {
+        showDesktop.reset();
         transition.CompleteImmediately();
         hooks.Stop();
         if (receiver) DestroyWindow(receiver);
     }
-    static void Preferences(const wire::Target& target)
+    static void Preferences(const wire::Target& target, bool showDesktop = false)
     {
-        snowdesktop::animation::SetRuntimePreferences(target.animate ? 1 : 2, 2,
+        snowdesktop::animation::SetRuntimePreferences(target.animate || showDesktop ? 1 : 2, 2,
             static_cast<int>(target.speed), static_cast<int>(target.frameLimit), true, false,
             static_cast<int>(target.effect), static_cast<int>(target.dockPosition));
+    }
+    const wire::Target* FindTarget(HWND window) const
+    {
+        const auto target = std::ranges::find_if(targets, [window](const auto& value) {
+            return wire::Window(value.identity) == window && wire::Current(value.identity);
+        });
+        return target != targets.end() ? &*target : nullptr;
+    }
+    minimize::ShowDesktopMode ShowDesktopMode() const
+    {
+        using Mode = minimize::ShowDesktopMode;
+        if (!wire::Current(hostReceiver) || minimize::ShowDesktopStateWindow(receiver) != wire::Window(hostReceiver))
+            return Mode::Disabled;
+        const Mode mode = minimize::CurrentShowDesktopMode(wire::Window(hostReceiver));
+        return mode == Mode::FollowMinimize || mode == Mode::ScreenEdge ? mode : Mode::Disabled;
+    }
+    bool StartShowDesktopWindow(HWND window, Reveal::Phase phase, DWORD deadline)
+    {
+        const auto mode = ShowDesktopMode();
+        const DWORD action = minimize::CurrentShowDesktopAction(wire::Window(hostReceiver));
+        const auto* target = FindTarget(window);
+        if (!showDesktop || !target || !action || mode == minimize::ShowDesktopMode::Disabled) return false;
+        Preferences(*target, true);
+        return showDesktop->Start(window, phase, deadline, action, nullptr, composition.Get(),
+            mode == minimize::ShowDesktopMode::ScreenEdge);
     }
     void UpdateHooks()
     {
@@ -61,10 +92,8 @@ struct DockWindowHelperAnimation::Impl
             const DWORD deadline = static_cast<DWORD>(lp);
             if (!snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount())) return FALSE;
             const HWND source = reinterpret_cast<HWND>(wp);
-            const auto found = std::find_if(self->targets.begin(), self->targets.end(), [source](const auto& value) {
-                return wire::Window(value.identity) == source && wire::Current(value.identity);
-            });
-            if (found == self->targets.end() || !self->hooks.OwnsTarget(source) ||
+            const auto* found = self->FindTarget(source);
+            if (!found || !self->hooks.OwnsTarget(source) ||
                 snowdesktop::dock_minimize::UsesNativeTransition(source)) return FALSE;
             self->nativeMinimizing = found->identity;
             self->nativeMinimizeAt = GetTickCount();
@@ -80,22 +109,27 @@ struct DockWindowHelperAnimation::Impl
                     reinterpret_cast<WPARAM>(source), lp, SMTO_ABORTIFHUNG | SMTO_BLOCK,
                     (std::min)(remaining, 12ul), &acknowledged);
             }
-            Preferences(*found);
             self->transition.ObserveNativeMinimize(source);
             const HWND host = wire::Window(self->hostReceiver);
             if (wire::Current(self->hostReceiver) &&
                 GetPropW(host, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty) &&
                 snowdesktop::dock_minimize::CurrentShowDesktopAction(host))
-                return FALSE;
+                return self->StartShowDesktopWindow(source, Reveal::Phase::BeforeMinimize, deadline);
+            Preferences(*found);
             if (!found->animate || IsRectEmpty(&found->anchor)) return FALSE;
             const bool started = self->transition.StartExternalMinimize(source, found->anchor, deadline,
                 reinterpret_cast<HWND>(static_cast<UINT_PTR>(found->keepBelow)));
             if (started) self->current = found->identity;
             return started;
         }
+        if (self && message == minimize::RestoreRequestMessage())
+            return self->StartShowDesktopWindow(reinterpret_cast<HWND>(wp), Reveal::Phase::BeforeRestore,
+                static_cast<DWORD>(lp));
         if (self && message == snowdesktop::dock_minimize::CancelMessage())
         {
             self->transition.CancelExternalMinimize(reinterpret_cast<HWND>(wp), static_cast<DWORD>(lp));
+            if (self->showDesktop)
+                self->showDesktop->CancelMinimize(reinterpret_cast<HWND>(wp), static_cast<DWORD>(lp));
             return 0;
         }
         return DefWindowProcW(window, message, wp, lp);
@@ -106,10 +140,9 @@ DockWindowHelperAnimation::~DockWindowHelperAnimation() = default;
 bool DockWindowHelperAnimation::Initialize()
 {
     if (!impl_->scheduler.Initialize()) return false;
-    Microsoft::WRL::ComPtr<IDCompositionDesktopDevice> device;
-    if (FAILED(DCompositionCreateDevice2(nullptr, IID_PPV_ARGS(&device)))) return false;
+    if (FAILED(DCompositionCreateDevice2(nullptr, IID_PPV_ARGS(&impl_->composition)))) return false;
     const HINSTANCE instance = GetModuleHandleW(nullptr);
-    if (!impl_->transition.Initialize(instance, &impl_->scheduler, nullptr, device.Get()) ||
+    if (!impl_->transition.Initialize(instance, &impl_->scheduler, nullptr, impl_->composition.Get()) ||
         !impl_->transition.ReadyForAnimation()) return false;
     WNDCLASSW type{};
     type.hInstance = instance;
@@ -130,6 +163,16 @@ bool DockWindowHelperAnimation::Initialize()
                     MonitorFromRect(&target.anchor, MONITOR_DEFAULTTONEAREST), anchor.value_or(target.anchor)};
         return {};
     }, [state = impl_.get()](const DockWindowTransition::MinimizeTarget&) { state->minimized = state->current; });
+    impl_->showDesktop = std::make_unique<Reveal>(instance, impl_->scheduler, Reveal::OcclusionProvider{},
+        Reveal::DiagnosticCallback{}, [state = impl_.get()](HWND window) -> std::optional<Reveal::DockAnimationTarget> {
+            const auto* target = state->FindTarget(window);
+            if (!target || !target->animate || !target->effect || IsRectEmpty(&target->anchor)) return {};
+            return Reveal::DockAnimationTarget{target->anchor, static_cast<int>(target->effect),
+                static_cast<int>(target->dockPosition)};
+        }, [state = impl_.get()](HWND window) {
+            return state->hooks.OwnsTarget(window) && !state->transition.IsActiveFor(window) &&
+                state->FindTarget(window);
+        });
     impl_->ready = true;
     return true;
 }
@@ -140,6 +183,10 @@ bool DockWindowHelperAnimation::Configure(const wire::Request& request)
     if (!Available()) return false;
     impl_->hostReceiver = wire::Current(request.target) && request.target.process == request.hostProcess
         ? request.target : wire::WindowIdentity{};
+    if (const HWND host = wire::Window(impl_->hostReceiver))
+        SetPropW(impl_->receiver, minimize::kShowDesktopStateOwnerProperty, host);
+    else
+        RemovePropW(impl_->receiver, minimize::kShowDesktopStateOwnerProperty);
     std::vector<wire::Target> desired;
     for (std::size_t i = 0; i < request.targetCount; ++i)
         if (wire::Current(request.targets[i].identity) && support::TargetInCurrentSession(wire::Window(request.targets[i].identity)))
@@ -171,6 +218,22 @@ bool DockWindowHelperAnimation::Start(const wire::Target& target, bool restore)
             ShowWindowAsync(source, SW_RESTORE);
         if (phase == DockWindowRestoreTransitionPhase::ActivateRestored) SetForegroundWindow(source);
     }, below);
+}
+bool DockWindowHelperAnimation::PrepareShowDesktop(const wire::ShowDesktopPreparation& preparation)
+{
+    const auto mode = impl_->ShowDesktopMode();
+    if (!Available() || impl_->targets.empty() || mode == minimize::ShowDesktopMode::Disabled ||
+        !minimize::RequestIsCurrent(preparation.deadline, GetTickCount()) ||
+        !preparation.action || preparation.action != minimize::CurrentShowDesktopAction(wire::Window(impl_->hostReceiver)))
+        return false;
+    LARGE_INTEGER begin{}, now{}, frequency{};
+    if (QueryPerformanceCounter(&now) && QueryPerformanceFrequency(&frequency) &&
+        preparation.beginQpc > now.QuadPart - frequency.QuadPart &&
+        preparation.beginQpc < now.QuadPart + frequency.QuadPart)
+        begin.QuadPart = preparation.beginQpc;
+    Impl::Preferences(impl_->targets.front(), true);
+    return impl_->showDesktop->StartShellMinimizeBatch(preparation.deadline, preparation.action,
+        mode == minimize::ShowDesktopMode::ScreenEdge, nullptr, impl_->composition.Get(), begin);
 }
 void DockWindowHelperAnimation::Cancel(bool complete)
 { if (complete) impl_->transition.CompleteImmediately(); else impl_->transition.Cancel(); }

@@ -3,6 +3,7 @@
 #include "window_capabilities.h"
 #include "window_support_protocol.h"
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <span>
@@ -43,6 +44,7 @@ public:
     void SetStatusChangedHandler(std::function<void()> handler);
     bool RequestPinAuthorization(HWND target);
     bool Submit(protocol::Request request, Completion completion = {});
+    std::future<bool> PrepareShowDesktop(protocol::ShowDesktopPreparation preparation);
     void Configure(bool enabled, HWND owner, std::function<void(DWORD)> completion);
     protocol::Response HelperSnapshot() const;
 private:

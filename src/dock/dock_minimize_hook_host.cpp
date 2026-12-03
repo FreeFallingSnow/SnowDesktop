@@ -78,7 +78,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         GetPropW(receiver, snowdesktop::dock_minimize::kOwnerProperty) == ULongToHandle(ownerId))
     {
         const DWORD revision = HandleToULong(GetPropW(receiver, snowdesktop::dock_minimize::kRevisionProperty));
-        const bool observeShowDesktop = GetPropW(receiver, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty) != nullptr;
+        const bool observeShowDesktop = GetPropW(snowdesktop::dock_minimize::ShowDesktopStateWindow(receiver),
+            snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty) != nullptr;
         if (revision != lastRevision || observeShowDesktop != observingShowDesktop ||
             hooks.HasPendingRetries() || recheckExcludedTargets)
         {

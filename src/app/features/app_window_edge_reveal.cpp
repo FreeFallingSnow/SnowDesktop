@@ -3,8 +3,10 @@
 #include "desktop/window_edge_reveal.h"
 #include "diagnostics/diagnostic_log.h"
 #include "dock/dock_minimize_protocol.h"
+#include "dock/dock_external_minimize.h"
 #include "dock/dock_task_window_actions.h"
 #include "dock/dock_window_transition.h"
+#include "platform/runtime_module_policy.h"
 #include "platform/window_support/window_support_protocol.h"
 #include "settings/animation_settings.h"
 #include "shell/power_user_menu.h"
@@ -35,6 +37,12 @@ void DesktopApp::ApplyWindowEdgeRevealSettings()
                 if (!effect) return {};
                 return snowdesktop::WindowEdgeReveal::DockAnimationTarget{
                     target->anchor, effect, static_cast<int>(DockLayoutForMonitor(monitor).position)};
+            },
+            [this](HWND window) {
+                namespace modules = snowdesktop::runtime_modules;
+                return modules::Allowed(modules::Module::WindowMinimize) &&
+                    dockExternalMinimize_ && dockExternalMinimize_->OwnsTarget(window) &&
+                    (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window));
             });
     }
     UpdateDockExternalMinimizeTargets();

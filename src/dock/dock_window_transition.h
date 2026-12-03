@@ -280,6 +280,7 @@ private:
     HWND hwnd_ = nullptr;
     bool presenting_ = false;
     bool finishing_ = false;
+    bool followSourceStack_ = false;
     std::function<void(HWND)> presentationCallback_;
     MinimizeTargetProvider minimizeTargetProvider_;
     std::function<void(const MinimizeTarget&)> minimizeCompletedCallback_;

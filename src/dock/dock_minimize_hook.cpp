@@ -34,8 +34,9 @@ void NotifyDockMinimizeHost(HWND window, bool minimizing, bool showDesktopOnly =
     GetWindowThreadProcessId(window, &process);
     const HWND receiver = reinterpret_cast<HWND>(GetPropW(window, minimize::kTargetProperty));
     if (process != GetCurrentProcessId() || !minimize::HasLiveOwner(receiver)) return;
-    const DWORD action = minimize::CurrentShowDesktopAction(receiver);
-    const bool showDesktopSlide = action && GetPropW(receiver, minimize::kShowDesktopSlideEnabledProperty);
+    const HWND stateWindow = minimize::ShowDesktopStateWindow(receiver);
+    const DWORD action = minimize::CurrentShowDesktopAction(stateWindow);
+    const bool showDesktopSlide = action && GetPropW(stateWindow, minimize::kShowDesktopSlideEnabledProperty);
     if (showDesktopOnly && !showDesktopSlide) return;
     if (minimizing && showDesktopSlide && preparedWindow == window && preparedAction == action) return;
     const auto* dockRestore = snowdesktop::dock_source_cloak::restoreCloakContext;

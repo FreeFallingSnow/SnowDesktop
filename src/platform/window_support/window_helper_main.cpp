@@ -126,14 +126,19 @@ struct Engine
     {
         return Mask(Capability::WindowPin) | Mask(Capability::WindowControl) |
             (pointer.Available() ? Mask(Capability::PointerObservation) : 0u) |
-            (animation.Available() ? Mask(Capability::MinimizeAnimation) : 0u);
+            (animation.Available() ? Mask(Capability::MinimizeAnimation) | Mask(Capability::ShowDesktopAnimation) : 0u);
     }
-    protocol::Response Execute(const protocol::Request& request)
+    protocol::Response Execute(const protocol::Request& request, const protocol::ShowDesktopPreparation& preparation)
     {
         protocol::Response response;
         response.version = request.version;
         response.sequence = request.sequence;
         response.capabilities = Capabilities();
+        if (request.command == protocol::Command::PrepareShowDesktop)
+        {
+            response.succeeded = animation.PrepareShowDesktop(preparation);
+            return response;
+        }
         const HWND window = protocol::Window(request.target);
         const bool targeted = request.command == protocol::Command::TogglePin ||
             request.command == protocol::Command::CloseWindow || request.command == protocol::Command::MinimizeWindow ||
@@ -257,6 +262,7 @@ int RunHelper()
     const DWORD hostProcess = request.hostProcess;
     const auto wireVersion = request.version;
     std::uint64_t lastSequence = 0;
+    protocol::ShowDesktopPreparation preparation;
     Engine engine;
     operation_feedback::SetReporter([&engine](const operation_feedback::Failure& failure) {
         DWORD empty = ERROR_SUCCESS;
@@ -285,7 +291,7 @@ int RunHelper()
             if (unavailableObservations >= 2) break;
             nextAuthorizationCheck = GetTickCount64() + 1000;
         }
-        auto response = engine.Execute(request);
+        auto response = engine.Execute(request, preparation);
         if (protocol::UsesCompactPoll(wireVersion, request.command) && response.pointerCount == 0)
         {
             protocol::PollResponse poll(response);
@@ -296,7 +302,7 @@ int RunHelper()
         std::array<std::byte, sizeof(protocol::Request)> bytes;
         DWORD received = 0;
         if (!Transfer(connection.value, bytes.data(), static_cast<DWORD>(bytes.size()), false, host.value, &received) ||
-            !protocol::DecodeRequest(std::span{bytes}.first(received), wireVersion, request)) break;
+            !protocol::DecodeRequest(std::span{bytes}.first(received), wireVersion, request, &preparation)) break;
     }
     engine.pointer.Stop();
     engine.animation.Cancel(true);

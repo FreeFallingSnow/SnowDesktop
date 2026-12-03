@@ -25,6 +25,7 @@ struct Runtime::Impl
 {
     Impl() { status.capabilities.inProcess = Mask(Capability::WindowPin) | Mask(Capability::WindowControl); }
     struct Work { protocol::Request request; Completion completion; };
+    struct ShowDesktopWork { protocol::ShowDesktopRequest request; std::promise<bool> completion; };
     struct Configuration { bool enabled; protocol::WindowIdentity owner; std::function<void(DWORD)> completion; };
     mutable std::mutex mutex;
     std::condition_variable wake;
@@ -33,6 +34,7 @@ struct Runtime::Impl
     SupportStatus status;
     protocol::Response snapshot;
     std::deque<Work> work, finished;
+    std::optional<ShowDesktopWork> showDesktopWork;
     std::optional<Configuration> configuration;
     std::deque<std::pair<std::function<void(DWORD)>, DWORD>> configured;
     std::deque<protocol::PointerEvent> remotePointer;
@@ -47,6 +49,7 @@ struct Runtime::Impl
     protocol::PinAppearance appearance;
     HWND peekTarget = nullptr;
     bool stopping = false, running = false, polling = false, workerFailed = false;
+    bool showDesktopTargetsConfigured = false;
     std::uint64_t nextSequence = 0;
     std::uint32_t wireVersion = protocol::CompactPollVersion;
     RecentPointerEvents recentPointerEvents;
@@ -83,6 +86,9 @@ struct Runtime::Impl
             }});
         }
         work.clear();
+        showDesktopTargetsConfigured = false;
+        if (showDesktopWork) showDesktopWork->completion.set_value(false);
+        showDesktopWork.reset();
     }
     HANDLE Connect()
     {
@@ -119,8 +125,21 @@ struct Runtime::Impl
         }
         else if (!pipe::Transfer(connection, &request, sizeof(request), true) ||
                  !pipe::Transfer(connection, &response, sizeof(response), false)) return false;
-        if (response.magic != protocol::Magic || response.version != request.version ||
-            response.sequence != request.sequence || response.pointerCount > response.pointerEvents.size())
+        return ValidateResponse(request.version, request.sequence, response);
+    }
+    bool ExchangeShowDesktop(HANDLE connection, protocol::ShowDesktopRequest& request, protocol::Response& response)
+    {
+        request.sequence = ++nextSequence;
+        request.version = wireVersion;
+        request.hostProcess = GetCurrentProcessId();
+        return pipe::Transfer(connection, &request, sizeof(request), true) &&
+            pipe::Transfer(connection, &response, sizeof(response), false) &&
+            ValidateResponse(request.version, request.sequence, response);
+    }
+    static bool ValidateResponse(std::uint32_t version, std::uint64_t sequence, const protocol::Response& response)
+    {
+        if (response.magic != protocol::Magic || response.version != version ||
+            response.sequence != sequence || response.pointerCount > response.pointerEvents.size())
         { SetLastError(ERROR_REVISION_MISMATCH); return false; }
         return true;
     }
@@ -206,7 +225,9 @@ struct Runtime::Impl
             AuthorizationState authorized{};
             {
                 std::unique_lock lock(mutex);
-                wake.wait_for(lock, std::chrono::milliseconds(25), [&] { return stopping || configuration || !work.empty(); });
+                wake.wait_for(lock, std::chrono::milliseconds(25), [&] {
+                    return stopping || configuration || showDesktopWork || !work.empty();
+                });
                 if (stopping) break;
                 configure = std::exchange(configuration, {});
                 elevated = status.hostElevated;
@@ -326,12 +347,27 @@ struct Runtime::Impl
                 Publish(response);
             }
             Work current;
+            std::optional<ShowDesktopWork> showDesktop;
             {
                 std::lock_guard guard(mutex);
-                if (!work.empty()) { current = std::move(work.front()); work.pop_front(); }
+                if (showDesktopWork) showDesktop = std::exchange(showDesktopWork, {});
+                else if (!work.empty()) { current = std::move(work.front()); work.pop_front(); }
                 else current.request.command = protocol::Command::Poll;
             }
             protocol::Response response;
+            if (showDesktop)
+            {
+                const bool exchanged = ExchangeShowDesktop(connection, showDesktop->request, response);
+                if (!exchanged)
+                {
+                    const DWORD error = GetLastError();
+                    CloseHandle(connection);
+                    connection = INVALID_HANDLE_VALUE;
+                    Disconnect(error);
+                }
+                showDesktop->completion.set_value(exchanged && response.succeeded != 0 && response.error == ERROR_SUCCESS);
+                continue;
+            }
             if (!Exchange(connection, current.request, response))
             {
                 const DWORD error = GetLastError();
@@ -340,7 +376,15 @@ struct Runtime::Impl
                 Disconnect(error);
                 response.error = error;
             }
-            else Publish(response);
+            else
+            {
+                Publish(response);
+                if (current.request.command == protocol::Command::ConfigureTargets && response.succeeded)
+                {
+                    std::lock_guard guard(mutex);
+                    showDesktopTargetsConfigured = current.request.targetCount != 0;
+                }
+            }
             if (response.error && protocol::Current(current.request.target))
             {
                 const auto command = current.request.command;
@@ -628,6 +672,20 @@ bool Runtime::Submit(protocol::Request request, Completion completion)
     impl_->work.push_back({std::move(request), std::move(completion)});
     impl_->wake.notify_one();
     return true;
+}
+std::future<bool> Runtime::PrepareShowDesktop(protocol::ShowDesktopPreparation preparation)
+{
+    std::lock_guard guard(impl_->mutex);
+    if (!impl_->running || !impl_->showDesktopTargetsConfigured ||
+        impl_->status.capabilities.helperState != ProviderState::Ready ||
+        !Contains(impl_->status.capabilities.helper, Capability::ShowDesktopAnimation))
+        return {};
+    if (impl_->showDesktopWork) impl_->showDesktopWork->completion.set_value(false);
+    auto& work = impl_->showDesktopWork.emplace();
+    work.request.preparation = preparation;
+    auto result = work.completion.get_future();
+    impl_->wake.notify_one();
+    return result;
 }
 void Runtime::Configure(bool enabled, HWND owner, std::function<void(DWORD)> completion)
 {

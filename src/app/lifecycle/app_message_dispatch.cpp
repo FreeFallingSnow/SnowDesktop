@@ -34,6 +34,7 @@
 
 #include <imm.h>
 #include <shldisp.h>
+#include <chrono>
 
 // Main desktop-window message dispatch.
 
@@ -170,12 +171,29 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const DWORD deadline = static_cast<DWORD>(lp);
         if (!minimize::RequestIsCurrent(deadline, GetTickCount())) return 0;
         minimize::ArmShowDesktopAction(hwnd);
-        return windowEdgeReveal_->StartShellMinimizeBatch(deadline, minimize::CurrentShowDesktopAction(hwnd),
-            generalSettings_.nativeWindowSlideAnimationEnabled,
-            d2dDevice_.Get(), dcompDevice_.Get(), [this](HWND window) {
-                return dockExternalMinimize_ && dockExternalMinimize_->OwnsTarget(window) &&
-                    (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window));
-            }) ? 1 : 0;
+        const DWORD action = minimize::CurrentShowDesktopAction(hwnd);
+        const bool slideToEdge = generalSettings_.nativeWindowSlideAnimationEnabled;
+        LARGE_INTEGER groupBegin{}, frequency{};
+        if (slideToEdge && QueryPerformanceFrequency(&frequency) && QueryPerformanceCounter(&groupBegin))
+            groupBegin.QuadPart += frequency.QuadPart / 60;
+        auto helper = snowdesktop::window_support::WindowSupport().PrepareShowDesktop(
+            {action, deadline, groupBegin.QuadPart});
+        const bool localPrepared = windowEdgeReveal_->StartShellMinimizeBatch(deadline, action, slideToEdge,
+            d2dDevice_.Get(), dcompDevice_.Get(), helper.valid() ? groupBegin : LARGE_INTEGER{});
+        if (!helper.valid()) return localPrepared;
+
+        // Prepare in both processes concurrently under Explorer's original deadline.
+        const auto remaining = minimize::RemainingRequestTime(deadline, GetTickCount());
+        bool helperPrepared = false;
+        if (helper.wait_for(std::chrono::milliseconds(remaining)) == std::future_status::ready)
+        {
+            try { helperPrepared = helper.get(); }
+            catch (const std::future_error&) { /* The helper connection stopped. */ }
+        }
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
+            helperPrepared ? L"Show Desktop: administrator window batch prepared" :
+                L"Show Desktop: administrator window batch fell back", DiagnosticLogLevel::Debug);
+        return localPrepared || helperPrepared;
     }
     if (msg >= 0xC000 && msg == snowdesktop::dock_minimize::RequestMessage())
         return HandleDockExternalMinimize(reinterpret_cast<HWND>(wp), static_cast<DWORD>(lp)) ? 1 : 0;
