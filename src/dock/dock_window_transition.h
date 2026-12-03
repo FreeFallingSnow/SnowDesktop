@@ -228,7 +228,8 @@ private:
         bool prepareForShowDesktop = false);
     bool Reverse(
         DockWindowTransitionDirection direction,
-        RestoreCallback restoreCallback, DWORD showDesktopDeadline = 0);
+        RestoreCallback restoreCallback, DWORD showDesktopDeadline = 0, bool restoredGeometryReady = false);
+    bool AwaitShowDesktopReverseGeometry(double now);
     bool ScheduleShowDesktopDockStack(DWORD deadline);
     bool ResolveVisibleWindowRect(HWND window, RECT& rect) const;
     RECT ResolveTransitionAnchor() const noexcept;
@@ -343,6 +344,7 @@ private:
     bool nativeFallbackRequested_ = false;
     bool externalMinimize_ = false;
     bool awaitingShowDesktopDockStack_ = false;
+    DWORD pendingShowDesktopRestoreDeadline_ = 0;
     bool awaitingMinimizePresentation_ = false;
     bool pendingExternalRestore_ = false;
     RECT minimizeSourceWindowRect_{};
