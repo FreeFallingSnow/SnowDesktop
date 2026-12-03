@@ -10,7 +10,7 @@
   "license": "GPL-3.0-only",
   "name": "Alpine Lake Window",
   "nameKey": "lua_widget.neon_rain_window.name",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Look out through a wooden frame onto an alpine lake. Tap the water to make a fish jump.",
   "descriptionKey": "lua_widget.neon_rain_window.description",
   "locales": {

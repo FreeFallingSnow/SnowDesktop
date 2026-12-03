@@ -46,6 +46,10 @@ local function setup()
     }
 end
 
+local function fishSize(geometry, depth)
+    return geometry.fishScale * (0.66 + 0.34 * depth)
+end
+
 local function resizeScene(width, height)
     local shortest = math.min(width, height)
     local frame = math.min(15, math.max(1, math.floor(shortest * 0.044 + 0.5)), shortest / 4)
@@ -68,6 +72,7 @@ local function resizeScene(width, height)
     return {
         width = width, height = height, frame = frame, crop = crop, art = art, pane = pane, region = region,
         pixel = width / cropWidth,
+        fishScale = math.min(pane.width * 0.12, math.sqrt(pane.width * pane.height) * 0.19, pane.height * 0.54),
         rippleDiameter = math.min(width * 0.28, height * 0.44),
     }
 end
@@ -95,7 +100,7 @@ local function render(_, model)
         for _, jump in ipairs(model.jumps) do
             local surfaceY = pane.y + pane.height * jump.y
             scenery.drawFish(atlas, art, pane.x + pane.width * jump.x, pane.x + pane.width * jump.landX,
-                surfaceY, jump.size, (model.time - jump.start) / JUMP_DURATION, pixel)
+                surfaceY, fishSize(geometry, jump.y), (model.time - jump.start) / JUMP_DURATION, pixel)
         end
     end
     draw.popClip()
@@ -175,12 +180,12 @@ local function event(context, model, value)
         local animating = animation.requestFrame(FRAME)
         advanceClock(model, time.monotonic())
         local localX, localY = (x - pane.x) / pane.width, (y - pane.y) / pane.height
-        local size = math.min(29, pane.width * 0.095, pane.height * 0.35) * (0.60 + 0.40 * localY)
+        local size = fishSize(geometry, localY)
         local left, right = x - pane.x, pane.x + pane.width - x
         local travel = right >= left and math.min(right * 0.83, size * 2.15)
             or -math.min(left * 0.83, size * 2.15)
         model.jumps[#model.jumps + 1] = { start = model.time - (animating and 0 or JUMP_DURATION / 2),
-            x = localX, y = localY, landX = localX + travel / pane.width, size = size }
+            x = localX, y = localY, landX = localX + travel / pane.width }
         startRipple(model, localX, localY, animating and 0.12 or 0.36)
         if animating then
             stopAmbient(model)
