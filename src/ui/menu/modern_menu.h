@@ -245,6 +245,9 @@ bool ConsumeOutsideMiddlePress(DWORD messageTime, POINT screenPoint);
 /** Active root menu HWND for internal diagnostics; null outside Show(). */
 HWND ActiveRootWindow();
 
+/** Whether a queued press belongs to the time before the active menu took input. */
+bool ActiveMenuOpenedAfterObservedPress(DWORD pressTime);
+
 /** Close the currently active menu without activating a command. */
 void DismissActive();
 

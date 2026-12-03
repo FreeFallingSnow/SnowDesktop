@@ -195,7 +195,8 @@ bool DesktopApp::ShouldShowFloatingPopupWindow() const
 LRESULT CALLBACK DesktopApp::FloatingPopupMouseHookProc(
     int code, WPARAM message, LPARAM data)
 {
-    if (code == HC_ACTION &&
+    const LRESULT next = CallNextHookEx(nullptr, code, message, data);
+    if (!next && code == HC_ACTION &&
         (message == WM_LBUTTONDOWN ||
          message == WM_RBUTTONDOWN ||
          message == WM_MBUTTONDOWN ||
@@ -223,7 +224,7 @@ LRESULT CALLBACK DesktopApp::FloatingPopupMouseHookProc(
                 std::bit_cast<LPARAM>(screenPointPayload));
         }
     }
-    return CallNextHookEx(nullptr, code, message, data);
+    return next;
 }
 
 bool DesktopApp::StartFloatingPopupOutsideClickMonitor()

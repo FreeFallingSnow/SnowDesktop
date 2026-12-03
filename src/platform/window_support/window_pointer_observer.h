@@ -47,7 +47,10 @@ public:
 private:
     static LRESULT CALLBACK MouseProc(int code, WPARAM message, LPARAM data)
     {
-        if (code == HC_ACTION && data)
+        // Only publish events that survive the hook chain. The touch
+        // simulator can consume the original press and inject a new contact.
+        const LRESULT next = CallNextHookEx(nullptr, code, message, data);
+        if (!next && code == HC_ACTION && data)
             if (auto* observer = active_.load())
             {
                 const auto& value = *reinterpret_cast<const MSLLHOOKSTRUCT*>(data);
@@ -81,7 +84,7 @@ private:
                     ++observer->count_;
                 }
             }
-        return CallNextHookEx(nullptr, code, message, data);
+        return next;
     }
     inline static std::atomic<PointerObserver*> active_{nullptr};
     LowLevelMouseHook hook_;

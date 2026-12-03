@@ -292,6 +292,7 @@ public:
         if (!OpenPopup(rootItems_, 0, -1, options_.anchor, nullptr))
             return {};
 
+        openedAt_ = GetTickCount();
         HWND rootWindow = nullptr;
         if (!popups_.empty() && popups_.front()->hwnd)
         {
@@ -327,7 +328,10 @@ public:
             }
             if (options_.pollItems)
             {
-                const bool pointerSafe = !pointerPressed_ && !HIWORD(GetQueueStatus(QS_MOUSEBUTTON)) &&
+                const bool touchPressed = std::ranges::any_of(popups_, [](const auto& popup) {
+                    return popup->touchContact.Active();
+                });
+                const bool pointerSafe = !touchPressed && !pointerPressed_ && !HIWORD(GetQueueStatus(QS_MOUSEBUTTON)) &&
                                       !(snowdesktop::private_pointer::AsyncKeyState(VK_LBUTTON) & 0x8000) &&
                                       !(snowdesktop::private_pointer::AsyncKeyState(VK_RBUTTON) & 0x8000);
                 POINT pointer{};
@@ -440,6 +444,7 @@ public:
                 }
                 const bool pointerPress =
                     (message.message == WM_POINTERDOWN &&
+                        IS_POINTER_PRIMARY_WPARAM(message.wParam) &&
                         snowdesktop::touch_input::IsTouchPointer(message.wParam)) ||
                     message.message == WM_LBUTTONDOWN ||
                     message.message == WM_RBUTTONDOWN ||
@@ -538,6 +543,12 @@ public:
         return result_;
     }
 
+    bool OpenedAfterObservedPress(DWORD pressTime) const
+    {
+        return !done_ && !popups_.empty() && popups_.front()->hwnd == gActiveRootMenu.load() &&
+            static_cast<LONG>(pressTime - openedAt_) <= 0;
+    }
+
     LRESULT HandleMessage(Popup& popup, HWND hwnd,
         UINT message, WPARAM wParam, LPARAM lParam)
     {
@@ -553,9 +564,6 @@ public:
             auto& contact = popup.touchContact;
             if (message == WM_POINTERDOWN && touched && IS_POINTER_PRIMARY_WPARAM(wParam))
             {
-                const int index = HitTest(popup, point);
-                if (index >= 0 && (*popup.items)[index].textInput)
-                    return DefWindowProcW(hwnd, message, wParam, lParam);
                 contact.Begin(wParam, screen);
                 popup.touchStartScroll = popup.scrollOffset;
                 popup.touchStartHorizontalScroll = popup.horizontalScrollOffset;
@@ -573,7 +581,6 @@ public:
                 if (message == WM_POINTERCAPTURECHANGED || touch::IsCanceled(wParam))
                 {
                     contact.Reset();
-                    pointerPressed_ = false;
                     return 0;
                 }
                 if (message == WM_POINTERUPDATE || message == WM_POINTERUP)
@@ -594,12 +601,22 @@ public:
                     if (message == WM_POINTERUP)
                     {
                         const bool tap = popup.touchAction == TouchAction::Pending;
+                        POINT start = contact.start;
                         contact.Reset();
-                        pointerPressed_ = false;
-                        if (tap)
+                        if (tap && ScreenToClient(hwnd, &start))
                         {
-                            if (const int direction = ScrollHintDirection(popup, point)) Scroll(popup, direction);
-                            else ActivateItem(popup, HitTest(popup, point), false);
+                            if (const int direction = ScrollHintDirection(popup, point))
+                            {
+                                if (direction == ScrollHintDirection(popup, start)) Scroll(popup, direction);
+                            }
+                            else if (const int index = HitTest(popup, point);
+                                index >= 0 && index == HitTest(popup, start))
+                            {
+                                if ((*popup.items)[index].textInput)
+                                    FocusTextInputFromPoint(popup, index, point);
+                                else
+                                    ActivateItem(popup, index, false);
+                            }
                         }
                     }
                 }
@@ -610,7 +627,7 @@ public:
         {
         case WM_MOUSEMOVE:
         {
-            if (touched) return 0;
+            if (touched || (!touch::CanHover() && !snowdesktop::private_pointer::Active())) return 0;
             TRACKMOUSEEVENT tracking{ sizeof(tracking), TME_LEAVE, hwnd, 0 };
             snowdesktop::private_pointer::TrackLeave(&tracking);
             const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
@@ -647,6 +664,7 @@ public:
             Cancel();
             return 0;
         case WM_MOUSELEAVE:
+            if (!touch::CanHover() && !snowdesktop::private_pointer::Active()) return 0;
             if (popup.scrollHover) { popup.scrollHover = 0; Render(popup); }
             if (popup.depth == ActiveDepth() && popup.hoveredItem >= 0)
             {
@@ -683,7 +701,8 @@ public:
         }
         case WM_LBUTTONUP:
         {
-            if (!std::exchange(pointerPressed_, false) && options_.requirePrimaryPress) return 0;
+            if (!std::exchange(pointerPressed_, false) &&
+                (options_.requirePrimaryPress || touch::IsPromotedTouch())) return 0;
             const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             if (rowDragSource_)
             {
@@ -764,12 +783,13 @@ public:
             else if (wParam == kSubmenuOpenTimer)
             {
                 KillTimer(hwnd, kSubmenuOpenTimer);
-                if (popup.hoveredItem >= 0)
+                if ((touch::CanHover() || snowdesktop::private_pointer::Active()) && popup.hoveredItem >= 0)
                     OpenSubmenu(popup, popup.hoveredItem, false);
             }
             else if (wParam == kSubmenuCloseTimer)
             {
                 KillTimer(hwnd, kSubmenuCloseTimer);
+                if (!touch::CanHover() && !snowdesktop::private_pointer::Active()) return 0;
                 CloseFromDepth(popup.depth + 1);
                 if (popup.hwnd && IsWindow(popup.hwnd))
                     Render(popup);
@@ -811,6 +831,8 @@ public:
             // deactivate the root before the child receives WM_LBUTTONUP,
             // which drops every command selected from a submenu.
             return popup.depth > 0 ? MA_NOACTIVATE : MA_ACTIVATE;
+        case WM_POINTERACTIVATE:
+            return popup.depth > 0 ? PA_NOACTIVATE : PA_ACTIVATE;
         case kCancelMessage:
             if (lParam)
             {
@@ -1132,7 +1154,21 @@ public:
     }
 
 private:
-    static LRESULT CALLBACK OutsideMouseProc(int code, WPARAM message, LPARAM data) try
+    static LRESULT CALLBACK OutsideMouseProc(int code, WPARAM message, LPARAM data)
+    {
+        // The simulator consumes the original mouse press at the stationary
+        // system cursor. Only observe a press the hook chain allows through.
+        const LRESULT next = CallNextHookEx(nullptr, code, message, data);
+        if (next) return next;
+        try
+        {
+            ObserveOutsideMousePress(code, message, data);
+        }
+        catch (...) {}
+        return next;
+    }
+
+    static void ObserveOutsideMousePress(int code, WPARAM message, LPARAM data)
     {
         auto* self = outsideClickController_;
         if (code == HC_ACTION && data && self && self->outsideClickHook_ &&
@@ -1160,9 +1196,7 @@ private:
                     gOutsideMiddlePress = OutsideMiddlePress{press.time, point};
             }
         }
-        return CallNextHookEx(nullptr,code,message,data);
     }
-    catch (...) { return CallNextHookEx(nullptr,code,message,data); }
 
     void StartOutsideClickObserver()
     {
@@ -3512,6 +3546,7 @@ private:
     HFONT quickFluentIconFont_ = nullptr;
     HFONT quickFontAwesomeIconFont_ = nullptr;
     std::vector<std::unique_ptr<Popup>> popups_;
+    DWORD openedAt_ = 0;
     int activeDepth_ = 0;
     UINT textInputCommand_ = 0;
     size_t textInputCursor_ = 0;
@@ -3573,6 +3608,11 @@ bool IsActive()
 {
     const HWND root = gActiveRootMenu.load();
     return root && IsWindow(root);
+}
+
+bool ActiveMenuOpenedAfterObservedPress(DWORD pressTime)
+{
+    return gControlController && gControlController->OpenedAfterObservedPress(pressTime);
 }
 
 bool ConsumeOutsideMiddlePress(DWORD messageTime, POINT screenPoint)

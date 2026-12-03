@@ -812,6 +812,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
         if (snowdesktop::private_pointer::Active()) return;
         floatingDockEdgeSwipeMouseActivity_.store(true, std::memory_order_relaxed);
         const bool touchPress = (event.flags & snowdesktop::window_support::PointerTouchPress) != 0;
+        // A touch can replace its menu before the global observer delivers the press.
+        if (touchPress && snowdesktop::modern_menu::ActiveMenuOpenedAfterObservedPress(event.time))
+            return;
         // Local events only wake the original live sampler. Replaying their
         // queued positions/buttons can turn a completed gesture into a fresh
         // outside click. Remote events supply otherwise inaccessible input.
