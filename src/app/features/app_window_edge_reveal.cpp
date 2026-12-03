@@ -151,7 +151,8 @@ bool DesktopApp::IsDesktopWallpaperPoint(POINT point, WPARAM buttons) const
 void DesktopApp::ObserveWindowEdgeRevealEvent(HWND window, DWORD event)
 {
     if (!windowEdgeReveal_) return;
-    windowEdgeReveal_->ObserveWindow(window, event);
+    if (windowEdgeReveal_->ObserveWindow(window, event) && generalSettings_.dockEnabled)
+        InvalidateDockRects();
     if (event != EVENT_SYSTEM_MINIMIZESTART) return;
 
     namespace minimize = snowdesktop::dock_minimize;
@@ -172,7 +173,8 @@ void DesktopApp::ObserveWindowEdgeRevealEvent(HWND window, DWORD event)
     const auto record = [this, action, identity = wire::Capture(window)] {
         if (!windowEdgeReveal_ || exitRequested_ || minimize::CurrentShowDesktopAction(controlHwnd_) != action ||
             !wire::Current(identity)) return;
-        windowEdgeReveal_->RecordSystemMinimize(wire::Window(identity), action);
+        if (windowEdgeReveal_->RecordSystemMinimize(wire::Window(identity), action) && generalSettings_.dockEnabled)
+            InvalidateDockRects();
     };
     // A notification received after the native operation can identify windows
     // for wallpaper restore, but must not replay the transition.

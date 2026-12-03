@@ -326,14 +326,15 @@ bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, DWOR
     return !ordered.empty() && started == ordered.size();
 }
 
-void WindowEdgeReveal::ObserveWindow(HWND window, DWORD event)
+bool WindowEdgeReveal::ObserveWindow(HWND window, DWORD event)
 {
+    bool changed = false;
     if (event == EVENT_SYSTEM_MINIMIZEEND || event == EVENT_OBJECT_DESTROY ||
         (event == EVENT_OBJECT_HIDE && !IsIconic(window)))
     {
-        std::erase_if(systemMinimizedWindows_, [window](const wire::WindowIdentity& identity) {
+        changed = std::erase_if(systemMinimizedWindows_, [window](const wire::WindowIdentity& identity) {
             return wire::Window(identity) == window;
-        });
+        }) != 0;
     }
     if (event == EVENT_OBJECT_DESTROY)
         std::erase_if(routes_, [window](const Route& route) { return wire::Window(route.identity) == window; });
@@ -342,21 +343,33 @@ void WindowEdgeReveal::ObserveWindow(HWND window, DWORD event)
             return wire::Window(entry->identity) == window;
         }))
         Prune();
+    return changed;
 }
 
-void WindowEdgeReveal::RecordSystemMinimize(HWND window, DWORD showDesktopAction)
+bool WindowEdgeReveal::RecordSystemMinimize(HWND window, DWORD showDesktopAction)
 {
-    if (!IsIconic(window) || !IsWindowVisible(window)) return;
+    if (!IsIconic(window) || !IsWindowVisible(window)) return false;
     const auto identity = wire::Capture(window);
-    if (!wire::Current(identity)) return;
+    if (!wire::Current(identity)) return false;
     if (systemMinimizeAction_ != showDesktopAction)
     {
         systemMinimizeAction_ = showDesktopAction;
         systemMinimizedWindows_.clear();
     }
-    if (std::ranges::none_of(systemMinimizedWindows_, [window](const wire::WindowIdentity& item) {
+    if (std::ranges::any_of(systemMinimizedWindows_, [window](const wire::WindowIdentity& item) {
         return wire::Window(item) == window;
-    })) systemMinimizedWindows_.push_back(identity);
+    })) return false;
+    systemMinimizedWindows_.push_back(identity);
+    return true;
+}
+
+bool WindowEdgeReveal::HasPendingRestore(HWND window, std::span<const HWND> related) const
+{
+    return std::ranges::any_of(systemMinimizedWindows_, [&](const wire::WindowIdentity& identity) {
+        const HWND source = wire::Window(identity);
+        return (source == window || std::ranges::find(related, source) != related.end()) &&
+            wire::Current(identity) && IsWindowVisible(source) && IsIconic(source);
+    });
 }
 
 bool WindowEdgeReveal::HasRestorableWindows() const

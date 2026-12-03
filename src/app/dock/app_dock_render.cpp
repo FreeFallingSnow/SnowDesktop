@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "dock/dock_window_rules.h"
 #include "dock/dock_window_thumbnail.h"
+#include "desktop/window_edge_reveal.h"
 #include "diagnostics/diagnostic_log.h"
 #include "common/utils.h"
 #include "icons/shell_icon_bitmap.h"
@@ -15,6 +16,27 @@
 #include "app/dock/persistent_dock_host.h"
 
 // Dock controls, entries and running-application rendering.
+
+namespace
+{
+void DrawDockPendingRestoreIndicator(ID2D1DeviceContext* ctx, ID2D1Brush* brush,
+    D2D1_POINT_2F center, float radius, bool vertical)
+{
+    const float dotOffset = 2.65f * radius;
+    const float barOffset = 1.2f * radius;
+    const float barHalf = 1.85f * radius;
+    const float thickness = 0.75f * radius;
+    const auto dot = vertical ? D2D1::Point2F(center.x, center.y - dotOffset) :
+        D2D1::Point2F(center.x - dotOffset, center.y);
+    const auto bar = vertical
+        ? D2D1::RectF(center.x - thickness, center.y + barOffset - barHalf,
+            center.x + thickness, center.y + barOffset + barHalf)
+        : D2D1::RectF(center.x + barOffset - barHalf, center.y - thickness,
+            center.x + barOffset + barHalf, center.y + thickness);
+    ctx->FillEllipse(D2D1::Ellipse(dot, radius, radius), brush);
+    ctx->FillRoundedRectangle(D2D1::RoundedRect(bar, thickness, thickness), brush);
+}
+}
 
 void DesktopApp::OnDockFolderIconLoaded(const std::wstring& iconCacheKey,
     std::uint64_t ticket, HBITMAP source, bool refined)
@@ -374,6 +396,8 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
         const DockWindowVisualState windowState = GetDockWindowVisualState(index);
         if (windowState != DockWindowVisualState::Closed && state != 2)
         {
+            const bool pendingRestore = windowEdgeReveal_ && running != dockRunningWindows_.end() &&
+                windowEdgeReveal_->HasPendingRestore(running->second.window, running->second.trackedWindows);
             const bool minimized = windowState == DockWindowVisualState::Minimized;
             const bool foreground = windowState == DockWindowVisualState::Foreground;
             const bool verticalDock = layout.position == DockPosition::Left ||
@@ -416,7 +440,11 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
             if (SUCCEEDED(ctx->CreateSolidColorBrush(indicatorColor, &indicatorBrush)) &&
                 indicatorBrush)
             {
-                if (minimized)
+                if (pendingRestore)
+                {
+                    DrawDockPendingRestoreIndicator(ctx, indicatorBrush.Get(), center, dotRadius, verticalDock);
+                }
+                else if (minimized)
                 {
                     ctx->FillEllipse(D2D1::Ellipse(
                         center, dotRadius, dotRadius), indicatorBrush.Get());
@@ -628,6 +656,8 @@ void DesktopApp::DrawDockRunningApp(ID2D1DeviceContext* ctx,
     const bool darkText = CurrentDockAppearance(dockMonitor).contentTheme == 1;
     const bool verticalDock = layout.position == DockPosition::Left ||
         layout.position == DockPosition::Right;
+    const bool pendingRestore = windowEdgeReveal_ &&
+        windowEdgeReveal_->HasPendingRestore(app.window, app.trackedWindows);
     if (app.minimizedThumbnail)
     {
         const float edge = static_cast<float>(iconSize);
@@ -702,6 +732,21 @@ void DesktopApp::DrawDockRunningApp(ID2D1DeviceContext* ctx,
         DrawIconShadow(ctx, badge, GetItemLayoutScale(badge),
             iconShadows_.DockThumbnailBadgeStrength(), 0, drawBadge, {appIcon, presence});
         drawBadge(ctx);
+        if (pendingRestore && fill)
+        {
+            const auto color = snowdesktop::dock_window_rules::ResolveDockRunningIndicatorColor(darkText, false, true);
+            fill->SetColor(D2D1::ColorF(color.red, color.green, color.blue, color.alpha * presence));
+            D2D1_POINT_2F indicator{(rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f};
+            const float gap = std::max(3.0f, iconSize * 0.06f);
+            switch (layout.position)
+            {
+            case DockPosition::Top: indicator.y = iconRect.top - gap; break;
+            case DockPosition::Left: indicator.x = iconRect.left - gap; break;
+            case DockPosition::Right: indicator.x = iconRect.right + gap; break;
+            default: indicator.y = iconRect.bottom + gap; break;
+            }
+            DrawDockPendingRestoreIndicator(ctx, fill.Get(), indicator, std::max(1.7f, iconSize * 0.038f), verticalDock);
+        }
         return;
     }
 
@@ -767,6 +812,11 @@ void DesktopApp::DrawDockRunningApp(ID2D1DeviceContext* ctx,
             indicator.blue,
             indicator.alpha * presence);
     if (FAILED(ctx->CreateSolidColorBrush(color, &brush)) || !brush) return;
+    if (pendingRestore)
+    {
+        DrawDockPendingRestoreIndicator(ctx, brush.Get(), center, dotRadius, verticalDock);
+        return;
+    }
     if (app.minimized)
     {
         ctx->FillEllipse(D2D1::Ellipse(center, dotRadius, dotRadius), brush.Get());

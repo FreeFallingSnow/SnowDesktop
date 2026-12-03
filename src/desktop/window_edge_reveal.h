@@ -1,5 +1,7 @@
 #pragma once
 
+#include <span>
+
 #include "ui/render/ui_animation_scheduler.h"
 
 #include <windows.h>
@@ -42,8 +44,9 @@ public:
         bool deferDockStack = false);
     bool AlignOutgoingDockStack(DWORD deadline, DWORD action, DWORD peerProcess = 0) const;
     void CancelMinimize(HWND window, DWORD deadline);
-    void ObserveWindow(HWND window, DWORD event);
-    void RecordSystemMinimize(HWND window, DWORD showDesktopAction);
+    bool ObserveWindow(HWND window, DWORD event);
+    bool RecordSystemMinimize(HWND window, DWORD showDesktopAction);
+    bool HasPendingRestore(HWND window, std::span<const HWND> related = {}) const;
     bool CanToggleFromWallpaper() const;
     void Reset();
     bool IsAnimating() const noexcept;
