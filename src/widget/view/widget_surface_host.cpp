@@ -1473,7 +1473,8 @@ bool WidgetEngine::RenderWidgetBackgroundLayer(
                     return static_cast<ID2D1Bitmap*>(item.second.Get()) == bitmap;
                 });
             };
-            return contains(d2dState_->imageCache) || d2dState_->runtimeImageCache.ContainsBitmap(bitmap) ||
+            return contains(d2dState_->imageCache) ||
+                d2dState_->runtimeImageCache.ContainsImmutableBitmap(bitmap) ||
                 d2dState_->imageSamplingCache.Contains(bitmap);
         });
     using CacheOutcome = snowdesktop::widget_runtime::WidgetBackgroundCache::Outcome;

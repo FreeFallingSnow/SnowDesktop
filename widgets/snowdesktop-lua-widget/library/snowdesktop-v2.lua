@@ -2649,6 +2649,18 @@ function resource.exists(name) end
 ---@return SnowImageResource
 function resource.image(name, options) end
 
+---Create a VM-owned image outside rendering. Requires resource.image.rgba.
+---@param width integer From 1 through 512.
+---@param height integer From 1 through 512.
+---@param rgba string Row-major straight RGBA8. Exactly width * height * 4 bytes.
+---@return SnowImageResource
+function resource.createImage(width, height, rgba) end
+
+---Replace all pixels of an image created by resource.createImage. Call outside rendering.
+---@param image SnowImageResource A generated image from this Lua instance.
+---@param rgba string Same dimensions and format as the original bytes.
+function resource.updateImage(image, rgba) end
+
 ---Create a declared package-private font handle synchronously during entry evaluation. Failure raises `resource.font: <SnowResourceLoadError>`.
 ---@param name string
 ---@return SnowFontResource
@@ -2721,6 +2733,19 @@ function draw.image(image, x, y, width, height, alpha) end
 ---@param cornerRadius? number Rounded destination clip radius; requires draw.imageFit.roundedClip when supplied.
 function draw.imageFit(image, x, y, width, height, fit, alignment, alpha, interpolation, rotationDegrees, originX, originY, cornerRadius) end
 
+---Draw an in-bounds source rectangle with nearest-neighbor sampling. Requires draw.imageRegion.
+---@param image SnowImageResource
+---@param sourceX integer Zero-based image pixel coordinate.
+---@param sourceY integer Zero-based image pixel coordinate.
+---@param sourceWidth integer Positive width in image pixels.
+---@param sourceHeight integer Positive height in image pixels.
+---@param x number Destination X in drawing coordinates.
+---@param y number Destination Y in drawing coordinates.
+---@param width number Destination width in drawing coordinates.
+---@param height number Destination height in drawing coordinates.
+---@param alpha? number Overall opacity from 0 through 1.
+function draw.imageRegion(image, sourceX, sourceY, sourceWidth, sourceHeight, x, y, width, height, alpha) end
+
 ---@param x number
 ---@param y number
 ---@param width number
@@ -2778,7 +2803,10 @@ function draw.arc(centerX, centerY, radius, startDegrees, sweepDegrees, thicknes
 ---@param options? SnowDrawPathOptions
 function draw.path(commands, options) end
 
----Fill a bounded rectangle with a two-stop linear gradient. Requires draw.advanced.
+---@alias SnowDrawGradientStop [number, integer]
+
+---Fill a bounded rectangle with a linear gradient. The 2–32 stop overload requires draw.gradientRect.stops.
+---@overload fun(x: number, y: number, width: number, height: number, stops: SnowDrawGradientStop[], direction?: SnowDrawGradientDirection, radius?: number, alpha?: number)
 ---@param x number
 ---@param y number
 ---@param width number

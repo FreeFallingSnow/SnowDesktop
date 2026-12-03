@@ -16,15 +16,6 @@ bool Bounded(float value) noexcept
     return std::isfinite(value) && std::abs(value) <= MaximumCoordinate;
 }
 
-bool ValidRect(const DrawRect& rect) noexcept
-{
-    return Bounded(rect.x) && Bounded(rect.y) &&
-        std::isfinite(rect.width) && std::isfinite(rect.height) &&
-        rect.width > 0.0f && rect.height > 0.0f &&
-        rect.width <= MaximumDimension && rect.height <= MaximumDimension &&
-        Bounded(rect.x + rect.width) && Bounded(rect.y + rect.height);
-}
-
 float AlignOffset(DrawImageAlignment alignment, float available,
     float used) noexcept
 {
@@ -34,6 +25,15 @@ float AlignOffset(DrawImageAlignment alignment, float available,
         return std::max(0.0f, available - used);
     return 0.0f;
 }
+}
+
+bool IsValidDrawRect(const DrawRect& rect) noexcept
+{
+    return Bounded(rect.x) && Bounded(rect.y) &&
+        std::isfinite(rect.width) && std::isfinite(rect.height) &&
+        rect.width > 0.0f && rect.height > 0.0f &&
+        rect.width <= MaximumDimension && rect.height <= MaximumDimension &&
+        Bounded(rect.x + rect.width) && Bounded(rect.y + rect.height);
 }
 
 double RequiredImageRasterScale(float sourceWidth, float sourceHeight,
@@ -71,7 +71,7 @@ DrawImagePlacement ResolveDrawImagePlacement(float sourceWidth,
     DrawImagePlacement result;
     if (!std::isfinite(sourceWidth) || !std::isfinite(sourceHeight) ||
         sourceWidth <= 0.0f || sourceHeight <= 0.0f ||
-        !ValidRect(destination))
+        !IsValidDrawRect(destination))
         return result;
     result.source = { 0.0f, 0.0f, sourceWidth, sourceHeight };
     result.destination = destination;
@@ -266,7 +266,7 @@ bool BuildDrawSparkline(const std::vector<float>& values,
 {
     error.clear();
     points.clear();
-    if (values.empty() || values.size() > 512 || !ValidRect(bounds))
+    if (values.empty() || values.size() > 512 || !IsValidDrawRect(bounds))
     {
         error = "draw sparkline requires 1 to 512 values and positive bounded dimensions";
         return false;
@@ -324,7 +324,7 @@ bool BuildDrawShadowLayers(const DrawRect& bounds, float blur,
 {
     error.clear();
     layers.clear();
-    if (!ValidRect(bounds) || !std::isfinite(blur) || blur < 0.0f ||
+    if (!IsValidDrawRect(bounds) || !std::isfinite(blur) || blur < 0.0f ||
         blur > 64.0f || !std::isfinite(radius) || radius < 0.0f ||
         radius > std::min(bounds.width, bounds.height) * 0.5f ||
         !Bounded(offsetX) ||
@@ -342,7 +342,7 @@ bool BuildDrawShadowLayers(const DrawRect& bounds, float blur,
         bounds.width + blur * 2.0f,
         bounds.height + blur * 2.0f,
     };
-    if (!ValidRect(outerBounds))
+    if (!IsValidDrawRect(outerBounds))
     {
         error = "draw shadow expanded bounds must remain finite and bounded";
         return false;

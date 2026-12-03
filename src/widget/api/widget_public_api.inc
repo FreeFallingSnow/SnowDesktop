@@ -23,6 +23,7 @@ SNOW_WIDGET_PUBLIC_FUNCTION("draw", "fluent", lua_DrawFluent, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("draw", "glyph", lua_DrawGlyph, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("draw", "image", lua_DrawImage, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("draw", "imageFit", lua_DrawImageFit, 2, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("draw", "imageRegion", lua_DrawImageRegion, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("draw", "icon", lua_DrawIcon, 1, "desktop.read", 0)
 
 SNOW_WIDGET_PUBLIC_FUNCTION("interaction", "region", lua_InteractionRegion, 2, nullptr, 0)
@@ -114,6 +115,8 @@ SNOW_WIDGET_PUBLIC_FUNCTION("module", "require", lua_ModuleRequire, 2, nullptr, 
 
 SNOW_WIDGET_PUBLIC_FUNCTION("resource", "exists", lua_ResourceExists, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("resource", "image", lua_ResourceImage, 2, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("resource", "createImage", lua_ResourceCreateImage, 2, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("resource", "updateImage", lua_ResourceUpdateImage, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("resource", "font", lua_ResourceFont, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("resource", "audio", lua_ResourceAudio, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("resource", "status", lua_ResourceStatus, 2, nullptr, 0)

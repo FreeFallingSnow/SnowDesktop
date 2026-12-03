@@ -22,7 +22,9 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <new>
 #include <span>
+#include <string_view>
 #include <utility>
 
 using snowdesktop::widget_runtime::BoundWidgetId;
@@ -135,6 +137,7 @@ void ReleasePackageImageResources(D2DState* state, lua_State* luaState,
     const std::wstring& widgetId)
 {
     if (!state || !luaState) return;
+    state->runtimeImageCache.RemoveRgbaImages(luaState);
     state->packageImageCache.ForgetOwner(WideToUtf8(widgetId) + "|");
     for (const auto& key : state->packageImageCache.ReleaseInstance(luaState))
     {
@@ -226,6 +229,86 @@ static const snowdesktop::widget_runtime::LuaResourceHost kLuaResourceHost{
 int lua_ResourceImage(lua_State* state)
 {
     return snowdesktop::widget_runtime::LoadLuaPackageImage(state, kLuaResourceHost);
+}
+
+namespace
+{
+using snowdesktop::widget_runtime::WidgetRuntimeImageCache;
+
+const char* CreateLuaRgbaImage(lua_State* state, D2DState& host,
+    std::uint32_t width, std::uint32_t height, std::string_view rgba,
+    snowdesktop::widget_runtime::LuaResourceHandle& handle)
+{
+    try
+    {
+        const auto token = host.runtimeImageCache.CreateRgbaImage(
+            state, BoundWidgetId(state), width, height, rgba);
+        if (token.empty()) return "quotaExceeded";
+        std::copy(token.begin(), token.end(), handle.name);
+        return nullptr;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return "outOfMemory";
+    }
+}
+
+const char* UpdateLuaRgbaImage(lua_State* state, D2DState& host,
+    const char* token, std::string_view rgba)
+{
+    try
+    {
+        return host.runtimeImageCache.UpdateRgbaImage(state, token, rgba);
+    }
+    catch (const std::bad_alloc&)
+    {
+        return "outOfMemory";
+    }
+}
+}
+
+int lua_ResourceCreateImage(lua_State* state)
+{
+    const auto width = luaL_checkinteger(state, 1);
+    const auto height = luaL_checkinteger(state, 2);
+    if (width <= 0 || height <= 0 ||
+        width > WidgetRuntimeImageCache::MaximumRgbaDimension ||
+        height > WidgetRuntimeImageCache::MaximumRgbaDimension)
+        return luaL_error(state, "resource.createImage: invalidDimensions");
+    luaL_checktype(state, 3, LUA_TSTRING);
+    std::size_t length = 0;
+    const char* rgba = lua_tolstring(state, 3, &length);
+    if (length != static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4)
+        return luaL_error(state, "resource.createImage: invalidDataLength");
+    auto* d2d = GetD2D(state);
+    if (!d2d) return luaL_error(state, "resource.createImage: hostUnavailable");
+    if (d2d->ctx) return luaL_error(state, "resource.createImage: renderReadOnly");
+
+    // Allocate the Lua result first so Lua quota failure cannot strand a native image.
+    snowdesktop::widget_runtime::PushResourceHandle(state, LuaResourceType::Image, {});
+    auto& handle = *static_cast<snowdesktop::widget_runtime::LuaResourceHandle*>(
+        lua_touserdata(state, -1));
+    const char* error = CreateLuaRgbaImage(state, *d2d,
+        static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
+        {rgba, length}, handle);
+    if (error) return luaL_error(state, "resource.createImage: %s", error);
+    return 1;
+}
+
+int lua_ResourceUpdateImage(lua_State* state)
+{
+    const auto* handle = TestResourceHandle(state, 1);
+    if (!handle || handle->type != LuaResourceType::Image)
+        return luaL_error(state, "resource.updateImage: invalidHandle");
+    luaL_checktype(state, 2, LUA_TSTRING);
+    std::size_t length = 0;
+    const char* rgba = lua_tolstring(state, 2, &length);
+    auto* d2d = GetD2D(state);
+    if (!d2d) return luaL_error(state, "resource.updateImage: hostUnavailable");
+    if (d2d->ctx) return luaL_error(state, "resource.updateImage: renderReadOnly");
+    if (const char* error = UpdateLuaRgbaImage(state, *d2d, handle->name, {rgba, length}))
+        return luaL_error(state, "resource.updateImage: %s", error);
+    return 0;
 }
 
 int lua_ResourceFont(lua_State* state)

@@ -60,6 +60,7 @@ int lua_DrawShadow(lua_State* state);
 int lua_DrawSparkline(lua_State* state);
 int lua_DrawImage(lua_State* state);
 int lua_DrawImageFit(lua_State* state);
+int lua_DrawImageRegion(lua_State* state);
 int lua_DrawLine(lua_State* state);
 int lua_DrawCircle(lua_State* state);
 int lua_DrawFa(lua_State* state);

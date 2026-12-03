@@ -202,6 +202,9 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   纵向跨度缓慢增长，横向跨度不影响；
 - `settings.changeEvent`：宿主设置界面改变已声明设置或宿主外观后发送结构化
   `settings.changed` 生命周期事件；
+- `draw.imageRegion`：按源像素矩形绘制图集或图片局部。
+- `draw.gradientRect.stops`：`draw.gradientRect` 支持多色标调用形式。
+- `resource.image.rgba`：创建和更新当前实例的 RGBA 位图。
 - `draw.imageFit.roundedClip`：允许即时绘制的 `draw.imageFit` 通过可选
   `cornerRadius` 对目标矩形执行抗锯齿圆角裁切；
 - `module.package`：安全包内模块；`resource.package`：包内图片、字体和资源状态；
@@ -3181,6 +3184,7 @@ HTTPS URL；`http:`、`file:`、自定义 scheme、localhost、局域网和 IP �
 - `draw.arc(cx, cy, radius, startDegrees, sweepDegrees, thickness?, color?, alpha?)`
 - `draw.path(commands, options?)`
 - `draw.gradientRect(x, y, width, height, startColor?, endColor?, direction?, radius?, alpha?)`
+- `draw.gradientRect(x, y, width, height, stops, direction?, radius?, alpha?)`
 - `draw.shadow(x, y, width, height, color?, blur?, radius?, offsetX?, offsetY?, alpha?)`
 - `draw.sparkline(values, x, y, width, height, color?, thickness?, min?, max?, alpha?)`
 - `draw.pushClip(x, y, width, height, options?)`、`draw.popClip()`
@@ -3190,14 +3194,14 @@ HTTPS URL；`http:`、`file:`、自定义 scheme、localhost、局域网和 IP �
   `"fluent-regular"` 或 `"fa"`。旧宿主可用 `draw.fluent` 或 `draw.fa` 降级。
 - `draw.image(imageHandle, x, y, width, height, alpha?)`
 - `draw.imageFit(imageHandle, x, y, width, height, fit?, alignment?, alpha?, interpolation?, rotationDegrees?, originX?, originY?, cornerRadius?)`
+- `draw.imageRegion(imageHandle, sourceX, sourceY, sourceWidth, sourceHeight, x, y, width, height, alpha?)`
 - `draw.icon(ref, x, y, size?, alpha?, options?)`：要求 `desktop.read`，接受当前实例由
   `app.search`、`desktop.search`、`everything.search` 或 `widget.collectionItems()` 返回且仍有效的不透明引用。
   声明并探测 `draw.icon.desktopAppearance` 后，设置 `options.desktopAppearance=true`，可在已绑定收纳组件的桌面渲染中使用宿主图标美化。宿主模块开启且原生图标可用时应用相应样式。毛玻璃使用组件共享的背景采样，按图标形状和 `alpha` 合成。其他情形回退普通图标绘制。
   已声明并探测可选特性 `draw.icon.sceneBackdrop` 时，先用 `backdropPass="rear"` 绘制要参与取样的后层图标，再用 `backdropPass="sample"` 提交前层玻璃区域，最后以普通 `desktopAppearance=true` 绘制前层图标。`sample` 仅模糊同一次渲染中已提交的后层图标，由前层图标的玻璃形状及透明度限定，玻璃关闭时不出图。缺少特性时用原有单次绘制。
 
-颜色是 `0xRRGGBB`，透明度单独传入。`draw.image` 在 v2 中只接受
-`resource.image()` 返回的不透明句柄；字体句柄可传给 `draw.text` 和
-`draw.measureText`。
+颜色是 `0xRRGGBB`，透明度单独传入。`draw.image` 在 v2 中接受当前实例的
+图片句柄。字体句柄可传给 `draw.text` 和 `draw.measureText`。
 
 `draw.marqueeText` 用于持续横向滚动的单行溢出文字，对应 feature
 `draw.marqueeText`。组件必须在 `requiredFeatures` 或 `optionalFeatures` 中声明该
@@ -3226,8 +3230,11 @@ feature。桌面在 `render()` 中调用；Dock 声明并探测 `draw.marqueeTex
   拒绝未知字段、元表和稀疏数组。`options` 只接受 `fillColor/strokeColor/thickness/
   alpha/fillRule`，其中 `fillRule` 为 `alternate` 或 `winding`。没有指定填充或描边时
   默认使用白色描边。
-- `gradientRect` 是两色线性渐变，方向为 `horizontal`、`vertical`、
-  `diagonalDown` 或 `diagonalUp`；圆角不能超过短边一半。
+- `gradientRect` 绘制线性渐变。方向为 `horizontal`、`vertical`（默认）、
+  `diagonalDown` 或 `diagonalUp`，圆角不能超过短边一半。
+  探测 `draw.gradientRect.stops` 后，第五个参数可改为 2–32 项的连续数组，
+  每项为 `{offset, color}`。色标位置须在 0–1 内严格递增，首尾之外延用最近色标的颜色。
+  `alpha` 统一作用于所有色标。旧的两色调用可用作回退。
 - `imageFit` 仍只接受当前实例的图片句柄。`fit` 为 `fill/contain/cover/none`，
   `alignment` 为 `start/center/end` 并同时作用于两轴，采样为 `linear/nearest`；
   `cover` 由宿主计算源图裁切，不向 Lua 暴露资源路径或像素。可选旋转角限制为
@@ -3241,6 +3248,12 @@ feature。桌面在 `render()` 中调用；Dock 声明并探测 `draw.marqueeTex
 - `sparkline` 接受 1–512 个有限数值。`min/max` 必须成对提供且严格递增；省略时宿主
   自动计算范围，越界样本裁到绘图区。所有宽高、坐标、线宽、颜色和透明度都经过有限值
   与上限检查，不会因一次调用创建无界工作量。
+
+探测 `draw.imageRegion` 后，可将当前实例图片的一部分拉伸到指定目标矩形。源坐标
+以可绘制图片左上角的像素 (0, 0) 为原点，四项均为整数，矩形必须完全落在图片内。
+包内图片和自建 RGBA 位图使用原始像素尺寸。目标坐标和宽高沿用组件绘制坐标，
+使用最近邻采样并保留像素透明度。`alpha` 可在 0–1 内再调整整体透明度，默认 1。
+旧宿主可在清单额度内把所需区域另存为透明 PNG，并用 `draw.imageFit` 的 `nearest` 绘制。
 
 ### `layout`
 
@@ -3762,6 +3775,8 @@ view.text({ key = "title", text = "SnowDesktop", font = display })
 超过额度会暂停该实例，桌面显示具体原因。用户可在暂停卡片选择「始终忽略」并重新加载；
 此选择仅适用于该实例，宿主重启后仍然有效。
 
+#### 图片加载与解码策略
+
 需要懒解码时，先探测 `resource.image.lazy`，在入口加载期显式选择：
 
 ```lua
@@ -3804,6 +3819,27 @@ local sky = lazy and resource.image("sky", {lazy=true}) or resource.image("sky")
 
 该能力属于 API v2 增量扩展。组件可在 manifest 中声明 `resource.image.onDemand`，
 或者先通过 `widget.hasFeature("resource.image.onDemand")` 探测，并在旧宿主上选择可用的素材和加载方式。
+
+#### 运行时 RGBA 图片
+
+探测 `resource.image.rgba` 后，`resource.createImage(width, height, rgba)` 创建
+当前 Lua 实例的图片句柄，`resource.updateImage(image, rgba)` 替换同一张图的全部像素。
+宽高各为 1–512 的整数，创建后固定。`rgba` 是自上而下、每行从左到右的二进制字符串，
+每像素依次为 R、G、B、A 四字节，使用直通 alpha，行之间无填充，长度必须等于宽 × 高 × 4。
+可以在入口或 `setup` 预建少量句柄，并在动画帧或其他绘制之外的事件中更新。
+更新后由调用方按需要调用 `widget.invalidate()`，宿主在下次绘制时上传最新像素。
+
+同一实例最多保留 16 张且合计 4 MiB，整个宿主最多 128 张且合计 16 MiB，按像素字节计。
+加载失败、热重载或卸载会释放该 VM 的句柄。句柄可传给 `resource.status`、`draw.image`、
+`draw.imageFit`、`draw.imageRegion` 或 `view.image`，只在创建它的实例中使用，勿写入 `storage`。
+创建和更新在参数或资源错误时抛出 Lua 错误。`invalidDimensions` 表示宽高超出范围，`invalidDataLength` 表示字节数不匹配，`invalidHandle` 表示更新目标不是当前 VM 创建的 RGBA 图片，`quotaExceeded` 表示创建会超出额度。活动绘制期间创建和更新返回 `renderReadOnly` 错误。旧宿主可加载包内 PNG。
+
+```lua
+local sprite = resource.createImage(2, 1, string.char(255, 80, 20, 255, 0, 0, 0, 0))
+-- In an event outside rendering:
+resource.updateImage(sprite, string.char(24, 200, 255, 255, 0, 0, 0, 0))
+widget.invalidate()
+```
 
 ## 添加预设（`widget.creationPresets`）
 

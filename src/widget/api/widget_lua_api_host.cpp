@@ -132,6 +132,7 @@ void WidgetEngine::RegisterDrawAPI(lua_State* L)
     using snowdesktop::widget_runtime::lua_DrawSparkline;
     using snowdesktop::widget_runtime::lua_DrawImage;
     using snowdesktop::widget_runtime::lua_DrawImageFit;
+    using snowdesktop::widget_runtime::lua_DrawImageRegion;
     using snowdesktop::widget_runtime::lua_DrawLine;
     using snowdesktop::widget_runtime::lua_DrawCircle;
     using snowdesktop::widget_runtime::lua_DrawFa;
