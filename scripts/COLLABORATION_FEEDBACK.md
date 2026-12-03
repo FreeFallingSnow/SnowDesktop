@@ -680,6 +680,8 @@
 
 - **启动后的续证（2026-12-03）**。Task `collection-renderer-menu-visibility-dec02` 的 Run `c3c6299c92b645ef976f61d101aa34f1` 产品及 12 项测试通过。批次首次激活记录 `New application exited during startup: 0` 并恢复旧文件；同一 Run 的后续激活回执为 `activated`，运行文件哈希相符。首次退出的原因尚未确认。可在汇总回执中链接同一 Run 的最新激活状态，避免重复替换、重启或构建。
 
+- **正常退出超时续证（2026-12-03）**。Task `icon-sphere-click-tooltip-dec03` 在批次 `efc9af45222149bb9d1ad844ab101135` 修订 0、Run `ac57565586a4413ea72b35fb352aca7b` 完成 Release 和 3 项定向测试。自动激活与首次补切均返回 `Application did not exit gracefully; runtime was retained.`，两次均未替换文件。旧宿主随后被观察为无响应。用户要求重试后，`scripts/build_activate.ps1 -ArtifactRun ac57565586a4413ea72b35fb352aca7b` 从另一个正在运行的宿主进程正常切换，核对了启动进程及 EXE 哈希，整个恢复复用了同一候选。旧进程无响应的原因待查。
+
 ### CF-035 共同 Run 的验收入口未提示按批次绑定
 
 - **实测**：2026-11-18，Task `task-52a0430b03e04412805a1170dfe1fa6a` 在批次 `a036f2a9fe804d96880eb29a51112ea6` 修订 0 的 Run `866b5dc7e51647c48b1f2c738b036f31` 通过并激活。调用 `acceptance-start -CandidateRun` 返回 `Candidate requirements are missing or stale; do not infer manual acceptance.`，该成员的要求版本在 Task 与冻结计划均为 0。
