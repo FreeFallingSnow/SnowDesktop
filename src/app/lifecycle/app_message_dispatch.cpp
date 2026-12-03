@@ -539,8 +539,13 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             // A new press reported as DOWN cannot complete the pending double-click.
             ForwardPendingWallpaperLeftClick();
             desktopWallpaperClick_.CancelPress();
-            if (CanForwardWallpaperLeftClick(hwnd, pt, wp))
+            const bool eligible = CanForwardWallpaperLeftClick(hwnd, pt, wp);
+            if (eligible)
                 desktopWallpaperClick_.BeginPress(pt);
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input,
+                eligible ? L"Wallpaper click: tracking press on blank desktop" :
+                           L"Wallpaper click: press outside blank desktop input",
+                DiagnosticLogLevel::Debug);
         }
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt))
         {
@@ -823,6 +828,11 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         const bool forward = desktopWallpaperClick_.EndPress(pt) && hwnd == hwnd_ &&
             !marqueeActive_ && !dragSession_.HasContext();
+        if (hwnd == hwnd_ && generalSettings_.wallpaperLeftClickForwardingEnabled)
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input,
+                forward ? L"Wallpaper click: release completed tracked press" :
+                          L"Wallpaper click: release did not complete a tracked single click",
+                DiagnosticLogLevel::Debug);
         if (!(desktopIconsHidden_ && !IsPointOnRetainedElement(pt) &&
             snowdesktop::private_pointer::Capture() != hwnd_ && !mouseDown_ &&
             !dragSession_.IsActive() &&

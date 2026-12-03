@@ -10,12 +10,15 @@
 #include <type_traits>
 #include <utility>
 
-namespace snowdesktop
-{
 namespace
 {
 constexpr ULONG_PTR kReplayedWallpaperClick = 0x53445743;
 constexpr UINT kReplayRegionLifetimeMs = 50;
+
+void TraceWallpaperClick(const wchar_t* message)
+{
+    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input, message, DiagnosticLogLevel::Debug);
+}
 
 struct RegionDeleter
 {
@@ -30,6 +33,8 @@ bool WithinClickTolerance(POINT first, POINT second)
 }
 }
 
+namespace snowdesktop
+{
 DesktopWallpaperClick::~DesktopWallpaperClick()
 {
     RestoreReplayRegion();
@@ -38,7 +43,10 @@ DesktopWallpaperClick::~DesktopWallpaperClick()
 void DesktopWallpaperClick::ObserveMove(POINT point)
 {
     if (press_ && !WithinClickTolerance(*press_, point))
+    {
+        TraceWallpaperClick(L"Wallpaper click: press cancelled after pointer moved");
         CancelPress();
+    }
 }
 
 bool DesktopWallpaperClick::EndPress(POINT point)
@@ -54,6 +62,8 @@ void DesktopWallpaperClick::Defer(UiAnimationScheduler& scheduler, POINT point,
     timer_ = scheduler.ScheduleOnce(GetDoubleClickTime(), std::move(callback));
     if (timer_)
         pending_ = point;
+    TraceWallpaperClick(timer_ ? L"Wallpaper click: waiting for desktop double-click":
+                               L"Wallpaper click: could not schedule the double-click wait");
 }
 
 std::optional<POINT> DesktopWallpaperClick::TakePending(UiAnimationScheduler& scheduler)
@@ -94,12 +104,23 @@ void DesktopWallpaperClick::Forward(UiAnimationScheduler& scheduler, HWND overla
     // A deferred single click may outlive a cursor move or a new foreground window.
     POINT cursor{};
     if (!overlay || replayWindow_ || !GetCursorPos(&cursor) ||
-        !WithinClickTolerance(cursor, screenPoint) || WindowFromPoint(cursor) != overlay)
+        !WithinClickTolerance(cursor, screenPoint))
+    {
+        TraceWallpaperClick(L"Wallpaper click: replay skipped after pointer moved or replay already active");
         return;
+    }
+    if (WindowFromPoint(cursor) != overlay)
+    {
+        TraceWallpaperClick(L"Wallpaper click: cursor no longer hits the desktop overlay");
+        return;
+    }
 
     RECT window{};
     if (!GetWindowRect(overlay, &window) || !PtInRect(&window, cursor))
+    {
+        TraceWallpaperClick(L"Wallpaper click: cursor outside the overlay window");
         return;
+    }
 
     const int x = static_cast<int>(cursor.x - window.left);
     const int y = static_cast<int>(cursor.y - window.top);
@@ -108,15 +129,24 @@ void DesktopWallpaperClick::Forward(UiAnimationScheduler& scheduler, HWND overla
         static_cast<int>(window.bottom - window.top)));
     OwnedRegion clickPoint(CreateRectRgn(x, y, x + 1, y + 1));
     if (!original || !exposed || !clickPoint)
+    {
+        TraceWallpaperClick(L"Wallpaper click: could not create click regions");
         return;
+    }
 
     if (GetWindowRgn(overlay, original.get()) == ERROR)
         original.reset();
     else if (CombineRgn(exposed.get(), original.get(), nullptr, RGN_COPY) == ERROR)
+    {
+        TraceWallpaperClick(L"Wallpaper click: could not copy the original window region");
         return;
+    }
     if (CombineRgn(exposed.get(), exposed.get(), clickPoint.get(), RGN_DIFF) == ERROR ||
         !SetWindowRgn(overlay, exposed.get(), FALSE))
+    {
+        TraceWallpaperClick(L"Wallpaper click: could not expose the click point");
         return;
+    }
     (void)exposed.release();
     replayWindow_ = overlay;
     originalRegion_ = original.release();
@@ -126,6 +156,7 @@ void DesktopWallpaperClick::Forward(UiAnimationScheduler& scheduler, HWND overla
     if (!receiver || !GetWindowThreadProcessId(receiver, &receiverPid) ||
         receiverPid == GetCurrentProcessId())
     {
+        TraceWallpaperClick(L"Wallpaper click: exposed point did not hit another process");
         RestoreReplayRegion();
         return;
     }
@@ -138,6 +169,7 @@ void DesktopWallpaperClick::Forward(UiAnimationScheduler& scheduler, HWND overla
     });
     if (!replayTimer_)
     {
+        TraceWallpaperClick(L"Wallpaper click: could not schedule region restoration");
         RestoreReplayRegion();
         return;
     }
@@ -152,6 +184,7 @@ void DesktopWallpaperClick::Forward(UiAnimationScheduler& scheduler, HWND overla
     if (!GetCursorPos(&current) || current.x != cursor.x || current.y != cursor.y ||
         WindowFromPoint(cursor) != receiver)
     {
+        TraceWallpaperClick(L"Wallpaper click: hit target changed before native replay");
         Cancel(scheduler);
         return;
     }
@@ -160,10 +193,8 @@ void DesktopWallpaperClick::Forward(UiAnimationScheduler& scheduler, HWND overla
         SendInput(1, &click[1], sizeof(INPUT));
     if (!sent)
         Cancel(scheduler);
-    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input,
-        sent == 2 ? L"Wallpaper click: native press and release inserted" :
-                    L"Wallpaper click: native input was rejected or incomplete",
-        DiagnosticLogLevel::Debug);
+    TraceWallpaperClick(sent == 2 ? L"Wallpaper click: native press and release inserted" :
+                                   L"Wallpaper click: native input was rejected or incomplete");
 }
 
 } // namespace snowdesktop
@@ -178,9 +209,16 @@ bool DesktopApp::CanForwardWallpaperLeftClick(HWND window, POINT point, WPARAM b
 
 void DesktopApp::FinishWallpaperLeftClick(POINT point, WPARAM buttons)
 {
-    if (!CanForwardWallpaperLeftClick(hwnd_, point, buttons) ||
-        GetCapture() != nullptr || IsDesktopPassthroughPointerDown() || !ClientToScreen(hwnd_, &point))
+    if (!CanForwardWallpaperLeftClick(hwnd_, point, buttons))
+    {
+        TraceWallpaperClick(L"Wallpaper click: desktop claimed the release position");
         return;
+    }
+    if (GetCapture() != nullptr || IsDesktopPassthroughPointerDown() || !ClientToScreen(hwnd_, &point))
+    {
+        TraceWallpaperClick(L"Wallpaper click: release still has capture or buttons down, or screen mapping failed");
+        return;
+    }
 
     if (generalSettings_.doubleClickHideDesktop || desktopIconsHidden_)
     {
@@ -197,8 +235,11 @@ void DesktopApp::ForwardPendingWallpaperLeftClick()
     if (!screenPoint || !hwnd_)
         return;
 
+    TraceWallpaperClick(L"Wallpaper click: pending single click ready");
     POINT point = *screenPoint;
     if (GetCapture() == nullptr && !IsDesktopPassthroughPointerDown() && ScreenToClient(hwnd_, &point) &&
         CanForwardWallpaperLeftClick(hwnd_, point, 0))
         desktopWallpaperClick_.Forward(uiAnimationScheduler_, hwnd_, *screenPoint);
+    else
+        TraceWallpaperClick(L"Wallpaper click: pending click blocked by current desktop input state");
 }
