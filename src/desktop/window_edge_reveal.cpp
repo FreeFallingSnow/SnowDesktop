@@ -76,7 +76,13 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
     {
         outgoingBeginTime_ = {};
         outgoingGroupStartedAt_ = 0;
-        if (!restoring) routes_.clear();
+        if (!restoring)
+            std::erase_if(routes_, [this](const Route& route) {
+                return std::ranges::none_of(entries_, [&route](const auto& entry) {
+                    return wire::Window(entry->identity) == wire::Window(route.identity) &&
+                        entry->transition.IsActive();
+                });
+            });
         showDesktopAction_ = showDesktopAction;
         showDesktopRestoring_ = restoring;
     }
@@ -92,27 +98,68 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
     if (slideToEdge && !restoring && outgoingGroupStartedAt_ &&
         GetTickCount64() - outgoingGroupStartedAt_ > kSlideOutLateJoinMs)
         return false;
+    const auto isSameWindow = [window](const auto& entry) { return wire::Window(entry->identity) == window; };
+    if (auto existing = std::ranges::find_if(entries_, isSameWindow); existing != entries_.end())
+    {
+        auto& transition = (*existing)->transition;
+        if (transition.IsFinishing()) return false;
+        if (previous != routes_.end())
+        {
+            auto route = *previous;
+            const auto direction = restoring ? DockWindowTransitionDirection::Restore : DockWindowTransitionDirection::Minimize;
+            // The keyboard hint and Explorer can publish different action
+            // numbers for one native operation. Keep a matching active image.
+            const bool sameMode = slideToEdge != route.dock.has_value();
+            if (sameMode && transition.GetDirection() == direction && transition.IsActive() &&
+                wire::Current((*existing)->identity))
+            {
+                const bool stagedDock = transition.IsWaitingForShowDesktopDockStack();
+                if (stagedDock && !PrepareOutgoingTransition(window, transition, false, showDesktopAction, groupBegin))
+                    return false;
+                previous->action = showDesktopAction;
+                return !stagedDock || preparingDockStack_ || AlignOutgoingDockStack(deadline, showDesktopAction);
+            }
+            if (transition.ReverseShowDesktop(direction, deadline, slideToEdge))
+            {
+                if (!restoring && !PrepareOutgoingTransition(window, transition, slideToEdge, showDesktopAction, groupBegin))
+                {
+                    transition.Cancel();
+                    return false;
+                }
+                if (showDesktopAction_ != showDesktopAction) return false;
+                route.action = showDesktopAction;
+                std::erase_if(routes_, isWindowRoute);
+                routes_.push_back(route);
+                if (diagnostics_)
+                {
+                    wchar_t message[192]{};
+                    swprintf_s(message, L"Show Desktop: reversed action=%lu hwnd=%p presentation=%p mode=%ls direction=%ls",
+                        showDesktopAction, static_cast<void*>(window), static_cast<void*>(transition.GetPresentationWindow()),
+                        slideToEdge ? L"edge" : L"minimize",
+                        restoring ? L"restore" : L"minimize");
+                    diagnostics_(message);
+                }
+                return restoring || slideToEdge || preparingDockStack_ || AlignOutgoingDockStack(deadline, showDesktopAction);
+            }
+        }
+        existing = std::ranges::find_if(entries_, isSameWindow);
+        if (existing != entries_.end()) RetireEntry(existing);
+        if (showDesktopAction_ != showDesktopAction || std::ranges::any_of(entries_, isSameWindow))
+            return false;
+    }
     std::optional<DockAnimationTarget> dock;
+    const auto remembered = std::ranges::find_if(routes_, isWindowRoute);
     if (!slideToEdge)
     {
-        if (restoring && previous != routes_.end()) dock = previous->dock;
+        if (restoring && remembered != routes_.end()) dock = remembered->dock;
         else if (!restoring && dockAnimation_) dock = dockAnimation_(window);
         if (!dock || !dock->effect) return false;
     }
     window_edge_slide::Preferences preferred;
-    if (restoring && previous != routes_.end())
+    if (restoring && remembered != routes_.end())
     {
-        preferred.preferredEdge = previous->edge;
-        preferred.preferredTangent = previous->tangent;
-    }
-
-    const auto isSameWindow = [window](const auto& entry) { return wire::Window(entry->identity) == window; };
-    if (const auto existing = std::ranges::find_if(entries_, isSameWindow); existing != entries_.end())
-    {
-        if ((*existing)->transition.IsFinishing()) return false;
-        RetireEntry(existing);
-        if (showDesktopAction_ != showDesktopAction || std::ranges::any_of(entries_, isSameWindow))
-            return false;
+        preferred.preferredEdge = remembered->edge;
+        preferred.preferredTangent = remembered->tangent;
     }
     auto entry = std::make_unique<Entry>();
     entry->identity = wire::Capture(window);
@@ -149,29 +196,8 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
         transition.StartExternalMinimize(window, dockRect, deadline, keepBelow, destination, !slideToEdge);
     if (!started || showDesktopAction_ != showDesktopAction) return false;
 
-    if (!slideToEdge && !restoring)
-        SetPropW(transition.GetPresentationWindow(), kOutgoingDockActionProperty, ULongToHandle(showDesktopAction));
-
-    if (slideToEdge && !restoring)
-    {
-        // The first ready image takes the next compositor frame. Additional
-        // windows use that same clock and join its current progress.
-        const auto begin = transition.BeginDesktopSlideOut(
-            outgoingBeginTime_.QuadPart ? outgoingBeginTime_ : groupBegin);
-        if (!begin || showDesktopAction_ != showDesktopAction) return false;
-        if (!outgoingBeginTime_.QuadPart)
-        {
-            outgoingBeginTime_ = *begin;
-            outgoingGroupStartedAt_ = GetTickCount64();
-        }
-        if (diagnostics_)
-        {
-            wchar_t message[144]{};
-            swprintf_s(message, L"Desktop slide out: action=%lu hwnd=%p beginQpc=%lld",
-                showDesktopAction, static_cast<void*>(window), begin->QuadPart);
-            diagnostics_(message);
-        }
-    }
+    if (!restoring && !PrepareOutgoingTransition(window, transition, slideToEdge, showDesktopAction, groupBegin))
+        return false;
     if (!cleanupToken_)
         cleanupToken_ = scheduler_.ScheduleInterval(kCleanupIntervalMs, [this](UiScheduleToken) { Prune(); });
     if (!cleanupToken_) return false;
@@ -180,6 +206,31 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
     entries_.push_back(std::move(entry));
     if (!restoring && !slideToEdge && !preparingDockStack_)
         return AlignOutgoingDockStack(deadline, showDesktopAction);
+    return true;
+}
+
+bool WindowEdgeReveal::PrepareOutgoingTransition(HWND window, DockWindowTransition& transition, bool slideToEdge,
+    DWORD action, LARGE_INTEGER groupBegin)
+{
+    if (!slideToEdge)
+        return SetPropW(transition.GetPresentationWindow(), kOutgoingDockActionProperty, ULongToHandle(action)) != FALSE;
+
+    // The first ready image takes the next compositor frame. Additional
+    // windows use the same clock, including images changing direction.
+    const auto begin = transition.BeginDesktopSlideOut(outgoingBeginTime_.QuadPart ? outgoingBeginTime_ : groupBegin);
+    if (!begin || showDesktopAction_ != action) return false;
+    if (!outgoingBeginTime_.QuadPart)
+    {
+        outgoingBeginTime_ = *begin;
+        outgoingGroupStartedAt_ = GetTickCount64();
+    }
+    if (diagnostics_)
+    {
+        wchar_t message[176]{};
+        swprintf_s(message, L"Desktop slide out: action=%lu hwnd=%p beginQpc=%lld presentation=%p",
+            action, static_cast<void*>(window), begin->QuadPart, static_cast<void*>(transition.GetPresentationWindow()));
+        diagnostics_(message);
+    }
     return true;
 }
 

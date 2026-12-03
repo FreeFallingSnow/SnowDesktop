@@ -11,6 +11,7 @@
 
 struct ID2D1Device;
 struct IDCompositionDesktopDevice;
+class DockWindowTransition;
 
 namespace snowdesktop
 {
@@ -50,6 +51,8 @@ public:
 private:
     struct Entry;
     struct Route;
+    bool PrepareOutgoingTransition(HWND window, DockWindowTransition& transition, bool slideToEdge,
+        DWORD action, LARGE_INTEGER groupBegin);
     bool HasRestorableWindows() const;
     void RetireEntry(std::vector<std::unique_ptr<Entry>>::iterator entry);
     void Prune();

@@ -142,6 +142,8 @@ public:
         bool prepareForShowDesktop = false);
     bool StartExternalRestore(HWND sourceWindow, DWORD deadline,
         const DesktopSlideDestinationProvider& desktopDestination, RECT dockRect = {});
+    bool ReverseShowDesktop(DockWindowTransitionDirection direction, DWORD deadline, bool slideToEdge);
+    bool IsWaitingForShowDesktopDockStack() const noexcept { return awaitingShowDesktopDockStack_; }
     std::optional<LARGE_INTEGER> BeginDesktopSlideOut(LARGE_INTEGER beginTime);
     bool HasDesktopSlideSource() const;
     bool WithdrawPendingMinimize();
@@ -226,7 +228,8 @@ private:
         bool prepareForShowDesktop = false);
     bool Reverse(
         DockWindowTransitionDirection direction,
-        RestoreCallback restoreCallback);
+        RestoreCallback restoreCallback, DWORD showDesktopDeadline = 0);
+    bool ScheduleShowDesktopDockStack(DWORD deadline);
     bool ResolveVisibleWindowRect(HWND window, RECT& rect) const;
     RECT ResolveTransitionAnchor() const noexcept;
     bool ResolveRestoreWindowRect(HWND window, RECT& rect) const;
@@ -339,6 +342,7 @@ private:
     std::vector<RECT> animationMonitorRects_;
     bool nativeFallbackRequested_ = false;
     bool externalMinimize_ = false;
+    bool awaitingShowDesktopDockStack_ = false;
     bool awaitingMinimizePresentation_ = false;
     bool pendingExternalRestore_ = false;
     RECT minimizeSourceWindowRect_{};

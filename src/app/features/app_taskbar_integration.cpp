@@ -2,6 +2,7 @@
 #include "dock/dock_settings_rules.h"
 #include "platform/runtime_module_policy.h"
 #include "diagnostics/diagnostic_log.h"
+#include "desktop/window_edge_reveal.h"
 #include "shell/native_start_menu.h"
 #include "theme/taskbar_appearance.h"
 #include "dock/dock_external_minimize.h"
@@ -238,6 +239,11 @@ void DesktopApp::UpdateSystemShowDesktopLayerGuard()
                 now,
                 systemShowDesktopLastProtectedForegroundTick_);
     if (action == GuardAction::None)
+        return;
+    // Give the active Show Desktop images time to hand off to the restored
+    // windows before moving the Dock's content and glass back a band.
+    if (action == GuardAction::Stop && generalSettings_.dockEnabled && floatingDockHostActive_ &&
+        windowEdgeReveal_ && windowEdgeReveal_->IsAnimating())
         return;
 
     systemShowDesktopLayerGuardActive_ =
