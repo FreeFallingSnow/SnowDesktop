@@ -520,11 +520,8 @@ ID2D1Bitmap1* LoadRuntimeImageBitmap(D2DState* state,
     return state->runtimeImageCache.LoadBitmap(state->ctx, widgetId, token);
 }
 
-void DrainShellIconResults(D2DState* state)
+static void DrainShellIconResults(D2DState* state)
 {
-    if (!state || !state->ctx || !state->shellIconLoader)
-        return;
-    EnsureBitmapCachesForCurrentDevice(state);
     for (auto& result : state->shellIconLoader->Drain())
     {
         if (result.revision != state->shellIconRevision)
@@ -564,11 +561,13 @@ void DrainShellIconResults(D2DState* state)
 ID2D1Bitmap1* LoadWidgetShellIcon(D2DState* state, const std::wstring& path)
 {
     EnsureBitmapCachesForCurrentDevice(state);
+    if (state->shellIconLoader) DrainShellIconResults(state);
     const auto cached = state->shellIconCache.find(path);
     const bool hasBitmap = cached != state->shellIconCache.end();
     if (state->shellIconLoader && (!hasBitmap || cached->second.revision != state->shellIconRevision) &&
         !state->shellIconFailures.contains(path))
-        state->shellIconLoader->Request(path, state->currentWidgetId, state->shellIconRevision);
+        state->shellIconLoader->Request(path, state->currentWidgetId,
+            CurrentWidgetSurface(state), state->shellIconRevision);
     if (!hasBitmap) return nullptr;
     cached->second.lastUsed = ++state->shellIconUse;
     return cached->second.bitmap.Get();
@@ -1601,7 +1600,6 @@ void WidgetEngine::RenderWidget(const std::wstring& widgetId, const std::wstring
     snowdesktop::lua_runtime::StackGuard stackGuard(state);
 
     d2dState_->ctx = context;
-    DrainShellIconResults(d2dState_);
     const RECT previousBounds = found->lastBounds;
     const auto previousPaintRevision = std::exchange(found->desktopPaintRevision, 0);
     auto* surfacePaint = d2dState_->desktopSurfacePaint;
@@ -2448,7 +2446,6 @@ bool WidgetEngine::RenderWidgetPanel(
 
     d2dState_->ctx = context;
     WidgetPanelContentClip contentClip(context, bounds);
-    DrainShellIconResults(d2dState_);
     const RECT previousPanelBounds = widget.panelBounds;
     const std::string previousPanelSurface = widget.panelSurface;
     const bool panelWasActive = widget.panelActive;

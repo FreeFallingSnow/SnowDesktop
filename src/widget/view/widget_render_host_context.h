@@ -45,15 +45,22 @@ public:
         std::uint64_t revision;
         HBITMAP bitmap = nullptr;
     };
-    using ReadyCallback = std::function<void(const std::wstring&)>;
+    using ReadyCallback = std::function<void(const std::wstring&, std::string_view)>;
     explicit AsyncShellIconLoader(ReadyCallback readyCallback) : ready_(std::move(readyCallback)) {}
     ~AsyncShellIconLoader();
-    void Request(const std::wstring& path, const std::wstring& widgetId, std::uint64_t revision);
+    void Request(const std::wstring& path, const std::wstring& widgetId,
+        std::string_view surface, std::uint64_t revision);
     void Pump() { work_.Drain(); }
     std::vector<Result> Drain();
 private:
+    struct Consumer
+    {
+        std::wstring widgetId;
+        std::string surface;
+    };
     snowdesktop::BackgroundWork work_{2, 128};
     ReadyCallback ready_;
+    std::unordered_map<std::wstring, std::vector<Consumer>> pending_;
     std::vector<Result> completed_;
 };
 

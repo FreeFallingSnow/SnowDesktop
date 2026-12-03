@@ -5,6 +5,7 @@
 #include "shell/shortcut_application_rules.h"
 #include "widget/runtime/widget_engine.h"
 
+#include <algorithm>
 #include <shlobj.h>
 
 AsyncShellIconLoader::~AsyncShellIconLoader()
@@ -14,10 +15,18 @@ AsyncShellIconLoader::~AsyncShellIconLoader()
 }
 
 void AsyncShellIconLoader::Request(
-    const std::wstring& path, const std::wstring& widgetId, std::uint64_t revision)
+    const std::wstring& path, const std::wstring& widgetId,
+    std::string_view surface, std::uint64_t revision)
 {
     if (path.empty()) return;
-    work_.Submit(path, [path] {
+    const auto [waiting, firstRequest] = pending_.try_emplace(path);
+    auto& consumers = waiting->second;
+    if (std::ranges::none_of(consumers, [&](const Consumer& consumer) {
+        return consumer.widgetId == widgetId && consumer.surface == surface;
+    })) consumers.push_back({widgetId, std::string(surface)});
+    if (!firstRequest) return;
+
+    const bool submitted = work_.Submit(path, [path] {
         auto result = std::make_shared<snowdesktop::BackgroundBitmap>();
         PIDLIST_ABSOLUTE pidl = nullptr;
         namespace shortcuts = snowdesktop::shortcut_application_rules;
@@ -34,15 +43,19 @@ void AsyncShellIconLoader::Request(
             CoTaskMemFree(pidl);
         }
         return result;
-    }, [this, path, widgetId, revision](auto result) {
+    }, [this, path, revision](auto result) {
+        const auto request = pending_.extract(path);
         completed_.push_back({path, revision, result ? std::exchange(result->bitmap, nullptr) : nullptr});
-        if (ready_) ready_(widgetId); // UI only; never inspect widgets on the worker.
+        // Wake every consumer, including those waiting to retry a newer revision.
+        if (ready_)
+            for (const auto& consumer : request.mapped())
+                ready_(consumer.widgetId, consumer.surface);
     }, nullptr, 0);
+    if (!submitted) pending_.erase(waiting);
 }
 
 std::vector<AsyncShellIconLoader::Result> AsyncShellIconLoader::Drain()
 {
-    Pump();
     return std::exchange(completed_, {});
 }
 

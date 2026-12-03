@@ -104,8 +104,9 @@ bool WidgetEngine::Init(ID2D1DeviceContext* d2dContext, IDWriteFactory* dwriteFa
     d2dState_->engine = this;
     d2dState_->shellIconLoader =
         std::make_unique<AsyncShellIconLoader>(
-            [this](const std::wstring& widgetId) {
-                RuntimeInvalidateHost(widgetId);
+            [this](const std::wstring& widgetId, std::string_view surface) {
+                if (FindWidget(widgetId) >= 0)
+                    RuntimeInvalidateHost(widgetId, std::nullopt, surface);
             });
 
     // Warm the validated package catalogue and this UI thread's menu metadata
@@ -1408,7 +1409,11 @@ void WidgetEngine::TickRuntime()
     DrainSharedWork();
     DrainPackageImageChanges();
     if (d2dState_ && d2dState_->shellIconLoader)
+    {
+        snowdesktop::widget_runtime::WidgetInvalidationBatch::Scope
+            invalidationScope(invalidationBatch_, invalidateCallback_);
         d2dState_->shellIconLoader->Pump();
+    }
     const auto healthNow = snowdesktop::widget_runtime::
         RuntimeHealth::Clock::now();
     std::vector<std::wstring> recoveryTargets;
