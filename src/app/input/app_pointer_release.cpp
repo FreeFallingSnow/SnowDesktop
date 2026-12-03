@@ -1737,6 +1737,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         const bool previewMarquee = folderPreview_ && marqueeActive_ && marqueeDockFolderPopup_;
         if (previewMarquee) UpdateMarqueeSelection(upPoint);
         bool inlinePreviewSelected = false;
+        std::wstring inlinePreviewPopupOwner;
         if (!marqueeActive_ && marqueeDockFolderPopup_ && mouseDown_ && !mouseDownHit_ &&
             folderPreview_ && folderPreview_->inlineBounds && !rightButtonRelease &&
             !(wp & (MK_CONTROL | MK_SHIFT)))
@@ -1748,6 +1749,8 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                 SelectWidgetOnly(host);
                 (void)QueueDesktopWidgetComposition(widgets_[host].id);
                 inlinePreviewSelected = true;
+                if (widgets_[host].HasCollectionRenderer())
+                    inlinePreviewPopupOwner = widgets_[host].id;
             }
         }
         const bool otherSelectionDamage = collapsedSelection || inlinePreviewSelected || marqueeActive_ || dockPressedContainer_ ||
@@ -1871,6 +1874,11 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         ++expectedCaptureReleaseDepth_;
         snowdesktop::private_pointer::ReleasePointerCapture();
         --expectedCaptureReleaseDepth_;
+        if (!inlinePreviewPopupOwner.empty())
+        {
+            OpenCollectionPopupAt(FindWidgetIndexById(inlinePreviewPopupOwner), upPoint);
+            return;
+        }
         if (previewMarquee && folderPreview_ && folderPreview_->inlineBounds)
             (void)QueueDesktopWidgetComposition(folderPreview_->hostWidgetId);
         else if (previewMarquee && ShouldShowFloatingPopupWindow())

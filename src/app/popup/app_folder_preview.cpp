@@ -15,6 +15,7 @@
 #include "widget/runtime/widget_engine.h"
 #include "widget/runtime/widget_item_layout.h"
 #include "widgets/folder_member_order.h"
+#include "widgets/single_cell_widget_rules.h"
 #include "widgets/widget_folder_search.h"
 
 #include <array>
@@ -288,7 +289,10 @@ bool DesktopApp::OpenStorageRendererMember(const std::wstring& rendererId, std::
     target.inPopup = IsCollectionPopupInteractive() && !folderPreview_ &&
         (popupWidgetIndex_ == ownerIndex ||
             (dockFolderPopupOpen_ && dockFolderPopupMappingWidgetId_ == owner.id));
-    target.temporary = !target.inPopup;
+    if (!target.inPopup && !snowdesktop::single_cell_widget::IsSingleCell(owner) &&
+        (snowdesktop::folder_preview::Supports(owner.type) || owner.type == DesktopWidgetType::FileGroup))
+        target.inlineBounds = GetStandaloneWidgetFrameRect(owner);
+    target.temporary = !target.inPopup && !target.inlineBounds;
 
     size_t desktopItem = static_cast<size_t>(-1);
     if (member->source->type == DesktopWidgetType::FolderMapping)

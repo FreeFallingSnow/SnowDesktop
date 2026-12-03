@@ -650,7 +650,11 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
             continue;
         }
 
-        if (widgetContainer && widgetContainer->DesktopRenderer())
+        const bool ownsInlinePreview = GetInlineFolderPreviewData(*widgetData) != nullptr;
+        const bool presentsInlinePreview = ownsInlinePreview || inactiveInlineFolderPreviews_.contains(widgetId);
+        // A stored preview retains its native content while another surface
+        // owns input. Its desktop surface must match the projected hit regions.
+        if (widgetContainer && !presentsInlinePreview && widgetContainer->DesktopRenderer())
         {
             widgetItem = widgetContainer->DesktopRenderer();
             widgetContainer = nullptr;
@@ -713,8 +717,6 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
         const RECT contentFrame{surfaceLeft, surfaceTop,
             surfaceLeft + static_cast<LONG>(width), surfaceTop + static_cast<LONG>(height)};
         const POINT interactionPoint = lastMousePoint_;
-        const bool ownsInlinePreview = folderPreview_ && folderPreview_->inlineBounds &&
-            folderPreview_->hostWidgetId == widgetData->id;
         const POINT paintPointer = SuppressDesktopWidgetDragTargets() ||
             IsPointOccludedByLuaWidgetPanel(interactionPoint) ||
             (!ownsInlinePreview && IsPointOccludedByOpenPopup(interactionPoint))
