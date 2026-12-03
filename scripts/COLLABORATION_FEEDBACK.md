@@ -163,6 +163,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **中断恢复的输出续证（2026-12-03）**。Task `dock-single-window-reversal-dec03` 的批次 `c97e9ec760754e06bfa847a427bd39cb`、Run `86daf815c3dd48269217f605342368a0` 在 Windows 报告 D 盘意外移除时中断。重启后 `run status` 的精简回执确认旧 owner 已退出且产品未执行，`recover -Batch … -ConfirmStopped` 正常归档，但输出 426 行，包括两个成员的完整冻结计划和校验。后续是否进入续修只需归档状态、Run 和原件路径，可让 `recover` 沿用已有精简约定。实际续修按原未执行计划推进，未为反馈追加构建。
+
 - **全局状态输出续证（2026-12-03）**：Task `drag-preview-hover-navigation` 接入批次 `98d98ff30b5f43598904365d2a3a14fa` 前，`scripts/build.bat status` 输出包含任务账本历史，工具按上限截断。同一批次的 `status -Batch 98d98ff30b5f43598904365d2a3a14fa` 精简回执足以确认当前成员和候选；后续沿用批次入口。Task `island-edge-inset-20261203` 核对候选 `e51863f6ea29446b9d49fc9ea6179989` 时同样截断，后续直接使用登记返回的批次编号。无需为此重跑构建。下一步让无参状态默认返回精简回执，完整账本仍可按需查询。
 
 - **定向验证证据续证（2026-12-02）** Task `task-c60ed34ee7d3440698319167eff026e1` 的 `ready-and-wait` 精简回执已确认批次 `23deccec74844622952909919bc3f347` 修订 2、Run `8f542bce06644542b63a0569c2a6f569` 的产品构建、激活和三项测试均通过。后续按通配属性投影 `coverage` 时，内嵌的执行上下文和 `source-report-not-in-generated-project` 明细再次使输出截断（chunk `49f14b`）。直接读取 `coverage.completed` 即确认测试名称和结果。无需重跑。后续查询应直接选这三个字段，依赖来源诊断保留在原回执中。
