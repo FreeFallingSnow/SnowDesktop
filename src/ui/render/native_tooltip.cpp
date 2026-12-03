@@ -135,7 +135,7 @@ struct NativeTooltip::Impl
     bool backdropDirty = true;
     bool dragFeedback = false, menuFeedback = false, hidingWindow = false;
     HRESULT lastError = S_OK;
-    std::shared_ptr<AccessibleState> accessible = std::make_shared<AccessibleState>();
+    std::shared_ptr<AccessibleState> accessible;
     ComPtr<IRawElementProviderSimple> provider;
 
     LONG SurfaceInset() const
@@ -161,8 +161,9 @@ struct NativeTooltip::Impl
         if (!window) return false;
         ExcludeDesktopWindowFromPeek(window);
         nativeTooltipWindows.push_back(window);
+        accessible = std::make_shared<AccessibleState>();
+        accessible->window = window;
         provider.Attach(new TooltipProvider(accessible));
-        { std::lock_guard guard(accessible->mutex); accessible->window = window; }
         return true;
     }
     void ReleaseGraphics()
@@ -180,8 +181,13 @@ struct NativeTooltip::Impl
         if (wasVisible)
         {
             backdrop.HidePopupWindowPair(window);
-            { std::lock_guard guard(accessible->mutex); accessible->visible = false; }
-            if (provider && UiaClientsAreListening()) UiaRaiseAutomationEvent(provider.Get(), UIA_ToolTipClosedEventId);
+            if (accessible)
+            {
+                std::lock_guard guard(accessible->mutex);
+                accessible->visible = false;
+            }
+            if (const auto closedProvider = provider; closedProvider && UiaClientsAreListening())
+                UiaRaiseAutomationEvent(closedProvider.Get(), UIA_ToolTipClosedEventId);
         }
         // No hidden popup keeps a glass composition target alive.
         backdrop.Reset();
@@ -200,14 +206,8 @@ struct NativeTooltip::Impl
     void Close()
     {
         Hide();
-        if (window)
-        {
-            UiaReturnRawElementProvider(window, 0, 0, nullptr);
-            { std::lock_guard guard(accessible->mutex); accessible->window = nullptr; }
-            std::erase(nativeTooltipWindows, window);
-            DestroyWindow(window); window = nullptr;
-        }
-        provider.Reset(); ReleaseGraphics(); measured = {}; format.Reset();
+        if (window) DestroyWindow(window);
+        ReleaseGraphics(); measured = {}; format.Reset();
         composition.Reset(); text.Reset(); owner = nullptr;
     }
     void Error(HRESULT result)
@@ -222,17 +222,19 @@ struct NativeTooltip::Impl
     }
     void PublishName()
     {
+        if (!accessible || !window) return;
         const auto name = state.title.empty() ? state.text : state.title + L"\n" + state.text;
         std::wstring previous;
         { std::lock_guard guard(accessible->mutex); previous = std::exchange(accessible->name, name); }
         if (previous == name) return;
         SetWindowTextW(window, name.c_str());
-        if (visible && provider && UiaClientsAreListening())
+        if (const auto nameProvider = provider; visible && nameProvider && UiaClientsAreListening())
         {
             VARIANT oldValue{}, newValue{};
             oldValue.vt = newValue.vt = VT_BSTR;
             oldValue.bstrVal = SysAllocString(previous.c_str()); newValue.bstrVal = SysAllocString(name.c_str());
-            UiaRaiseAutomationPropertyChangedEvent(provider.Get(), UIA_NamePropertyId, oldValue, newValue);
+            if (oldValue.bstrVal && newValue.bstrVal)
+                UiaRaiseAutomationPropertyChangedEvent(nameProvider.Get(), UIA_NamePropertyId, oldValue, newValue);
             VariantClear(&oldValue); VariantClear(&newValue);
         }
     }
@@ -448,7 +450,8 @@ struct NativeTooltip::Impl
             backdrop.ShowPopupWindowPair(window);
             visible = IsWindowVisible(window) != FALSE;
             { std::lock_guard guard(accessible->mutex); accessible->visible = visible; }
-            if (visible && provider && UiaClientsAreListening()) UiaRaiseAutomationEvent(provider.Get(), UIA_ToolTipOpenedEventId);
+            if (const auto openedProvider = provider; visible && openedProvider && UiaClientsAreListening())
+                UiaRaiseAutomationEvent(openedProvider.Get(), UIA_ToolTipOpenedEventId);
         }
         else if (visible && glass) backdrop.SetVisible(true);
         if (visible && !capture && hasPointer)
@@ -473,13 +476,26 @@ struct NativeTooltip::Impl
             if ((reinterpret_cast<WINDOWPOS*>(lp)->flags & SWP_HIDEWINDOW) && !self->hidingWindow)
                 self->Hide();
             break;
+        case WM_DESTROY:
+            // An owner-driven destroy follows the same UIA cleanup as Close.
+            // Remove the provider first so a reentrant WM_GETOBJECT cannot
+            // register it again while UIA clears the raised-event map.
+            if (auto provider = std::move(self->provider))
+            {
+                {
+                    std::lock_guard guard(self->accessible->mutex);
+                    self->accessible->window = nullptr;
+                    self->accessible->visible = false;
+                }
+                UiaReturnRawElementProvider(window, 0, 0, nullptr);
+            }
+            break;
         case WM_NCDESTROY:
-            // The owner can destroy its owned windows before Close is called.
             self->window = nullptr;
             self->Hide();
-            { std::lock_guard guard(self->accessible->mutex); self->accessible->window = nullptr; }
             std::erase(nativeTooltipWindows, window);
-            self->provider.Reset(); self->ReleaseGraphics();
+            self->accessible.reset();
+            self->ReleaseGraphics();
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
             break;
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
@@ -491,8 +507,8 @@ struct NativeTooltip::Impl
             BeginPaint(window, &paint); EndPaint(window, &paint); return 0;
         }
         case WM_GETOBJECT:
-            if (static_cast<LONG>(lp) == UiaRootObjectId && self->provider)
-                return UiaReturnRawElementProvider(window, wp, lp, self->provider.Get());
+            if (const auto provider = self->provider; static_cast<LONG>(lp) == UiaRootObjectId && provider)
+                return UiaReturnRawElementProvider(window, wp, lp, provider.Get());
             break;
         case WM_TIMER:
             if (wp == kHoverTimer) { KillTimer(window, kHoverTimer); self->Sync(true); }

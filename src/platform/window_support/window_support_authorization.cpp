@@ -12,11 +12,14 @@
 #include <shlwapi.h>
 #include <wrl/client.h>
 #include <xmllite.h>
+#include <algorithm>
 #include <array>
+#include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace snowdesktop::window_support
@@ -260,12 +263,59 @@ void WriteProtectedBytes(const std::filesystem::path& path, const void* bytes, D
     if (written != size) throw Failure{ERROR_WRITE_FAULT};
     WinCheck(FlushFileBuffers(file.value));
 }
+constexpr wchar_t nativeHookImage[] = L"SnowDesktopDockMinimizeHook.dll";
+constexpr wchar_t wow64HookImage[] = L"SnowDesktopDockMinimizeHook32.dll";
+constexpr std::wstring_view nativeHookStem = L"SnowDesktopDockMinimizeHook";
+constexpr std::wstring_view wow64HookStem = L"SnowDesktopDockMinimizeHook32";
+constexpr std::wstring_view hookExtension = L".dll";
+constexpr size_t bracedGuidLength = 38;
+constexpr size_t publicationSuffixLength = 1 + bracedGuidLength;
+constexpr wchar_t hookPublicationFile[] = L"hook-publication.bin";
+struct HookPublication
+{
+    std::array<char, 64> implementation;
+    GUID id{};
+};
+static_assert(sizeof(HookPublication) == 80);
+static_assert(std::string_view(SNOWDESKTOP_WINDOW_SUPPORT_BUILD_ID).size() == 64);
+
+std::optional<HookPublication> ReadHookPublication(const std::filesystem::path& directory)
+{
+    HookPublication publication{};
+    std::ifstream file(directory / hookPublicationFile, std::ios::binary);
+    if (!file.read(reinterpret_cast<char*>(&publication), static_cast<std::streamsize>(sizeof(publication))) ||
+        file.peek() != EOF)
+        return std::nullopt;
+    return publication;
+}
+
+InstalledDockHookImages HookImages(const std::filesystem::path& directory, const GUID& publication)
+{
+    wchar_t suffix[bracedGuidLength + 1]{};
+    StringFromGUID2(publication, suffix, static_cast<int>(std::size(suffix)));
+    return {
+        directory / (std::wstring(nativeHookStem) + L"-" + suffix + hookExtension.data()),
+        directory / (std::wstring(wow64HookStem) + L"-" + suffix + hookExtension.data())
+    };
+}
+
 constexpr std::array bundleFiles{protocol::HelperFilename, L"SnowDesktopDockMinimizeHook.dll",
     L"SnowDesktopDockMinimizeHook32.dll", L"SnowDesktopDockMinimizeHost32.exe", L"host-path.bin", L"implementation-id.bin"};
 void RemoveRetiredFiles(const std::filesystem::path& directory) noexcept try
 {
     // Fixed leaves only. In-use images deliberately remain mapped and reusable.
     for (const auto image : bundleFiles) DeleteFileW((directory / image).c_str());
+    if (const auto publication = ReadHookPublication(directory))
+    {
+        const auto hooks = HookImages(directory, publication->id);
+        const auto remove = [](const std::filesystem::path& path) {
+            return DeleteFileW(path.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND;
+        };
+        const bool nativeRemoved = remove(hooks.native);
+        const bool wow64Removed = remove(hooks.wow64);
+        if (!nativeRemoved || !wow64Removed) return;
+    }
+    DeleteFileW((directory / hookPublicationFile).c_str());
     RemoveDirectoryW(directory.c_str());
 }
 catch (...) { /* Mapped images can retire after their target processes exit. */ }
@@ -288,15 +338,26 @@ void InstallFiles(const std::filesystem::path& source, const std::wstring& hostI
         const std::filesystem::path& path;
         ~StagingScope() { RemoveRetiredFiles(path); }
     } cleanup{staging};
+    // Target processes can retain a mapped hook through a helper update.
+    // Give every publication distinct DLL names as well as distinct files.
+    HookPublication publication{};
+    const auto implementation = HelperImplementationId();
+    std::copy(implementation.begin(), implementation.end(), publication.implementation.begin());
+    Check(CoCreateGuid(&publication.id));
+    WriteProtectedBytes(staging / hookPublicationFile, &publication, static_cast<DWORD>(sizeof(publication)));
+    const auto hookImages = HookImages(staging, publication.id);
     // Fixed distribution-owned images only. The broker never accepts a DLL,
     // executable or command line from an ordinary IPC request.
-    constexpr std::array images{protocol::HelperFilename, L"SnowDesktopDockMinimizeHook.dll",
-        L"SnowDesktopDockMinimizeHook32.dll", L"SnowDesktopDockMinimizeHost32.exe"};
-    for (const auto image : images)
+    const std::array images{
+        std::pair{protocol::HelperFilename, staging / protocol::HelperFilename},
+        std::pair{nativeHookImage, hookImages.native},
+        std::pair{wow64HookImage, hookImages.wow64},
+        std::pair{L"SnowDesktopDockMinimizeHost32.exe", staging / L"SnowDesktopDockMinimizeHost32.exe"}
+    };
+    for (const auto& [image, to] : images)
     {
         const auto privateImage = source / L"SnowDesktop.Runtime" / image;
         const auto from = std::filesystem::is_regular_file(privateImage) ? privateImage : source / image;
-        const auto to = staging / image;
         RejectReparse(from);
         RejectReparse(to);
         // Never overwrite mapped target-side hooks. Prepare new protected
@@ -318,7 +379,6 @@ void InstallFiles(const std::filesystem::path& source, const std::wstring& hostI
     }
     if (hostIdentity.empty()) throw Failure{ERROR_ACCESS_DENIED};
     WriteProtectedBytes(staging / L"host-path.bin", hostIdentity.data(), static_cast<DWORD>(hostIdentity.size() * sizeof(wchar_t)));
-    const auto implementation = HelperImplementationId();
     WriteProtectedBytes(staging / L"implementation-id.bin", implementation.data(), static_cast<DWORD>(implementation.size()));
     std::filesystem::path retired;
     if (const DWORD error = PublishHelperBundle(staging, destination, retired)) throw Failure{error};
@@ -333,6 +393,31 @@ DWORD Error() noexcept
 }
 }
 std::string_view HelperImplementationId() noexcept { return SNOWDESKTOP_WINDOW_SUPPORT_BUILD_ID; }
+
+bool IsDockHookImageName(std::wstring_view name, bool wow64) noexcept
+{
+    const auto stem = wow64 ? wow64HookStem : nativeHookStem;
+    const auto legacyLength = stem.size() + hookExtension.size();
+    if (name.size() != legacyLength && name.size() != legacyLength + publicationSuffixLength)
+        return false;
+    if (_wcsnicmp(name.data(), stem.data(), stem.size()) != 0 ||
+        _wcsnicmp(name.data() + name.size() - hookExtension.size(), hookExtension.data(), hookExtension.size()) != 0)
+        return false;
+    if (name.size() == legacyLength) return true;
+    const auto suffix = name.substr(stem.size(), publicationSuffixLength);
+    return suffix.starts_with(L"-{") && suffix.ends_with(L'}') &&
+        suffix.substr(2, suffix.size() - 3).find_first_not_of(L"0123456789ABCDEFabcdef-") == std::wstring_view::npos;
+}
+
+std::optional<InstalledDockHookImages> ReadInstalledDockHookImages(const std::filesystem::path& directory)
+{
+    if (directory.empty()) return std::nullopt;
+    const auto publication = ReadHookPublication(directory);
+    if (!publication || std::string_view(publication->implementation.data(), publication->implementation.size()) !=
+        HelperImplementationId())
+        return std::nullopt;
+    return HookImages(directory, publication->id);
+}
 bool HelperImplementationChanged(const std::filesystem::path& installedDirectory) noexcept
 {
     try

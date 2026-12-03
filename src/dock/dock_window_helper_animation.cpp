@@ -4,6 +4,7 @@
 #include "dock_minimize_target_policy.h"
 #include "dock_window_transition.h"
 #include "desktop/window_edge_reveal.h"
+#include "platform/window_support/window_support_authorization.h"
 #include "platform/window_support/window_support_security.h"
 #include "platform/window_support/window_support_pointer_metadata.h"
 #include "settings/animation_settings.h"
@@ -151,10 +152,11 @@ bool DockWindowHelperAnimation::Initialize()
     if (!RegisterClassW(&type) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
     impl_->receiver = CreateWindowExW(0, type.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, impl_.get());
     const auto directory = support::HelperDirectory();
-    if (!impl_->receiver || !impl_->hooks.Start(impl_->receiver,
-        (directory / L"SnowDesktopDockMinimizeHook.dll").wstring(),
+    const auto images = support::ReadInstalledDockHookImages(directory);
+    if (!impl_->receiver || !images || !impl_->hooks.Start(impl_->receiver,
+        images->native.wstring(),
         (directory / L"SnowDesktopDockMinimizeHost32.exe").wstring(),
-        (directory / L"SnowDesktopDockMinimizeHook32.dll").wstring())) return false;
+        images->wow64.wstring())) return false;
     impl_->transition.SetMinimizeCompletionCallbacks([state = impl_.get()](HWND window, std::optional<RECT> anchor)
         -> std::optional<DockWindowTransition::MinimizeTarget> {
         for (const auto& target : state->targets)
