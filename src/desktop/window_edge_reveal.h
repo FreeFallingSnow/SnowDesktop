@@ -31,6 +31,7 @@ public:
     void CancelMinimize(HWND window, DWORD deadline);
     void ObserveWindow(HWND window, DWORD event);
     void RecordSystemMinimize(HWND window, DWORD showDesktopAction);
+    bool CanRestoreFromWallpaper() const;
     bool CanToggleFromWallpaper() const;
     void Reset();
     bool IsAnimating() const noexcept;
@@ -38,6 +39,7 @@ public:
 private:
     struct Entry;
     struct Route;
+    bool HasRestorableWindows() const;
     void Prune();
 
     HINSTANCE instance_;

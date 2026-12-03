@@ -71,15 +71,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
     bool quit = false;
     DWORD lastRevision = MAXDWORD;
+    bool observingShowDesktop = false;
     std::vector<HWND> readyWindows;
     bool recheckExcludedTargets = false;
     while (!quit && WaitForSingleObject(owner, 0) == WAIT_TIMEOUT &&
         GetPropW(receiver, snowdesktop::dock_minimize::kOwnerProperty) == ULongToHandle(ownerId))
     {
         const DWORD revision = HandleToULong(GetPropW(receiver, snowdesktop::dock_minimize::kRevisionProperty));
-        if (revision != lastRevision || hooks.HasPendingRetries() || recheckExcludedTargets)
+        const bool observeShowDesktop = GetPropW(receiver, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty) != nullptr;
+        if (revision != lastRevision || observeShowDesktop != observingShowDesktop ||
+            hooks.HasPendingRetries() || recheckExcludedTargets)
         {
             lastRevision = revision;
+            observingShowDesktop = observeShowDesktop;
             for (HWND window : readyWindows)
             {
                 if (GetPropW(window, snowdesktop::dock_minimize::kReadyProperty) == receiver)
@@ -115,7 +119,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
             }, reinterpret_cast<LPARAM>(&context));
             // A window can leave fullscreen before the parent publishes a new snapshot.
             recheckExcludedTargets = context.excludedTarget;
-            hooks.Sync(context.threads);
+            hooks.Sync(context.threads, observeShowDesktop);
             for (HWND window : context.windows)
             {
                 if (hooks.HasThread(GetWindowThreadProcessId(window, nullptr)) &&

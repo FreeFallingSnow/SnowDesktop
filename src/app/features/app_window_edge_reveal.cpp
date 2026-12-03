@@ -80,7 +80,10 @@ void DesktopApp::BeginWindowEdgeRevealPress(POINT point)
 void DesktopApp::HandleWindowEdgeRevealClick(bool hiddenPress)
 {
     CancelWindowEdgeRevealClick();
-    if (!hiddenPress && !generalSettings_.doubleClickHideDesktop)
+    // Restoring a Show Desktop group uses the first release, even when the
+    // ordinary blank-wallpaper gesture waits to distinguish a double-click.
+    if ((windowEdgeReveal_ && windowEdgeReveal_->CanRestoreFromWallpaper()) ||
+        (!hiddenPress && !generalSettings_.doubleClickHideDesktop))
     {
         ToggleWindowEdgeReveal();
         return;

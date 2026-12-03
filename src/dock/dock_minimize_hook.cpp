@@ -107,6 +107,15 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopDockSourceCloakHook
     return CallNextHookEx(nullptr, code, wParam, lParam);
 }
 
+extern "C" __declspec(dllexport) void CALLBACK SnowDesktopShowDesktopMinimizeEvent(
+    HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG child, DWORD eventThread, DWORD)
+{
+    // Out-of-context delivery is already too late for an animation handoff.
+    if (event == EVENT_SYSTEM_MINIMIZESTART && object == OBJID_WINDOW && child == CHILDID_SELF &&
+        eventThread == GetCurrentThreadId())
+        NotifyDockMinimizeHost(window, true, true);
+}
+
 // Runs only in the marked application's window thread. Source cloaking retains
 // a recovery timer there; no capture or replacement minimize command runs here.
 extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopDockMinimizeHook(

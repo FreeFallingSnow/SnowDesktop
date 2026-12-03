@@ -29,18 +29,21 @@ public:
 #ifdef _WIN64
         constexpr char exportName[] = "SnowDesktopDockMinimizeHook";
         constexpr char cloakExport[] = "SnowDesktopDockSourceCloakHook";
+        constexpr char showDesktopEventExport[] = "SnowDesktopShowDesktopMinimizeEvent";
 #else
         constexpr char exportName[] = "_SnowDesktopDockMinimizeHook@12";
         constexpr char cloakExport[] = "_SnowDesktopDockSourceCloakHook@12";
+        constexpr char showDesktopEventExport[] = "_SnowDesktopShowDesktopMinimizeEvent@28";
 #endif
         procedure_ = reinterpret_cast<HOOKPROC>(GetProcAddress(module_, exportName));
         cloakProcedure_ = reinterpret_cast<HOOKPROC>(GetProcAddress(module_, cloakExport));
+        showDesktopEventProcedure_ = reinterpret_cast<WINEVENTPROC>(GetProcAddress(module_, showDesktopEventExport));
         if (!procedure_ || !cloakProcedure_ || !dispatcher_.Start(module_, cloakProcedure_, api_))
         { Stop(); return false; }
         return true;
     }
 
-    void Sync(std::span<const DWORD> threads)
+    void Sync(std::span<const DWORD> threads, bool observeShowDesktop = false)
     {
         std::vector<DWORD> desired(threads.begin(), threads.end());
         std::sort(desired.begin(), desired.end());
@@ -77,10 +80,16 @@ public:
                 }
             }
         }
+        SyncShowDesktopEvents(desired, observeShowDesktop);
     }
 
     bool HasThread(DWORD thread) const noexcept { return hooks_.contains(thread); }
-    bool HasPendingRetries() const noexcept { return !retries_.empty(); }
+    bool HasPendingRetries() const noexcept
+    {
+        return !retries_.empty() || std::ranges::any_of(showDesktopEvents_, [](const auto& entry) {
+            return !entry.second.hook;
+        });
+    }
     std::size_t HookCount() const noexcept { return hooks_.size(); }
     HWND CloakWindow() const noexcept { return dispatcher_.Window(); }
     hook_registration::Statistics RegistrationStatistics() const noexcept { return statistics_; }
@@ -89,6 +98,12 @@ public:
 
     void Stop() noexcept
     {
+        for (const auto& [thread, event] : showDesktopEvents_)
+        {
+            (void)thread;
+            if (event.hook) UnhookWinEvent(event.hook);
+        }
+        showDesktopEvents_.clear();
         for (const auto& [thread, hook] : hooks_)
         {
             (void)thread;
@@ -99,19 +114,55 @@ public:
         dispatcher_.Stop();
         procedure_ = nullptr;
         cloakProcedure_ = nullptr;
+        showDesktopEventProcedure_ = nullptr;
         if (module_) FreeLibrary(module_);
         module_ = nullptr;
     }
 
 private:
+    struct ShowDesktopEvent
+    {
+        HWINEVENTHOOK hook = nullptr;
+        hook_registration::Retry retry;
+    };
+
+    void SyncShowDesktopEvents(std::span<const DWORD> threads, bool enabled)
+    {
+        for (auto it = showDesktopEvents_.begin(); it != showDesktopEvents_.end();)
+        {
+            if (!enabled || !std::binary_search(threads.begin(), threads.end(), it->first))
+            {
+                if (it->second.hook) UnhookWinEvent(it->second.hook);
+                it = showDesktopEvents_.erase(it);
+            }
+            else ++it;
+        }
+        if (!enabled || !showDesktopEventProcedure_) return;
+
+        const ULONGLONG now = GetTickCount64();
+        for (const DWORD thread : threads)
+        {
+            if (!thread || !hooks_.contains(thread)) continue;
+            auto& event = showDesktopEvents_[thread];
+            if (event.hook || !event.retry.Ready(now)) continue;
+            SetLastError(0);
+            event.hook = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART,
+                module_, showDesktopEventProcedure_, 0, thread, WINEVENT_INCONTEXT | WINEVENT_SKIPOWNPROCESS);
+            if (!event.hook)
+                event.retry.Failed(GetLastError() ? GetLastError() : ERROR_GEN_FAILURE, now);
+        }
+    }
+
     HMODULE module_ = nullptr;
     HOOKPROC procedure_ = nullptr;
     HOOKPROC cloakProcedure_ = nullptr;
+    WINEVENTPROC showDesktopEventProcedure_ = nullptr;
     HookApi api_;
     CloakDispatcher dispatcher_;
     hook_registration::Statistics statistics_;
     std::unordered_map<DWORD, HHOOK> hooks_;
     std::unordered_map<DWORD, hook_registration::Retry> retries_;
+    std::unordered_map<DWORD, ShowDesktopEvent> showDesktopEvents_;
 };
 
 inline bool Is32BitProcess(DWORD process) noexcept

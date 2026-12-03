@@ -20,6 +20,17 @@ namespace support = window_support;
 namespace wire = support::protocol;
 constexpr UINT kCleanupIntervalMs = 32;
 constexpr ULONGLONG kSlideOutLateJoinMs = 48;
+
+bool HasVisibleAppWindow()
+{
+    bool visible = false;
+    EnumWindows([](HWND window, LPARAM value) -> BOOL {
+        if (IsIconic(window) || !IsDockTaskWindow(window)) return TRUE;
+        *reinterpret_cast<bool*>(value) = true;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&visible));
+    return visible;
+}
 }
 
 struct WindowEdgeReveal::Entry
@@ -152,7 +163,8 @@ void WindowEdgeReveal::CancelMinimize(HWND window, DWORD deadline)
 
 void WindowEdgeReveal::ObserveWindow(HWND window, DWORD event)
 {
-    if (event == EVENT_SYSTEM_MINIMIZEEND || event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY)
+    if (event == EVENT_SYSTEM_MINIMIZEEND || event == EVENT_OBJECT_DESTROY ||
+        (event == EVENT_OBJECT_HIDE && !IsIconic(window)))
     {
         std::erase_if(systemMinimizedWindows_, [window](const wire::WindowIdentity& identity) {
             return wire::Window(identity) == window;
@@ -182,21 +194,23 @@ void WindowEdgeReveal::RecordSystemMinimize(HWND window, DWORD showDesktopAction
     })) systemMinimizedWindows_.push_back(identity);
 }
 
+bool WindowEdgeReveal::HasRestorableWindows() const
+{
+    return std::ranges::any_of(systemMinimizedWindows_, [](const wire::WindowIdentity& identity) {
+        return wire::Current(identity) && IsWindowVisible(wire::Window(identity)) && IsIconic(wire::Window(identity));
+    });
+}
+
+bool WindowEdgeReveal::CanRestoreFromWallpaper() const
+{
+    return HasRestorableWindows() && !HasVisibleAppWindow();
+}
+
 bool WindowEdgeReveal::CanToggleFromWallpaper() const
 {
-    // The Shell still owns Show Desktop. The observation only allows a click
-    // on an empty desktop to reach that operation if it can restore windows.
-    if (std::ranges::any_of(systemMinimizedWindows_, [](const wire::WindowIdentity& identity) {
-        return wire::Current(identity) && IsWindowVisible(wire::Window(identity)) && IsIconic(wire::Window(identity));
-    })) return true;
-
-    bool hasVisibleWindow = false;
-    EnumWindows([](HWND window, LPARAM value) -> BOOL {
-        if (IsIconic(window) || !IsDockTaskWindow(window)) return TRUE;
-        *reinterpret_cast<bool*>(value) = true;
-        return FALSE;
-    }, reinterpret_cast<LPARAM>(&hasVisibleWindow));
-    return hasVisibleWindow;
+    // The Shell owns the window state. Local observations only let an empty
+    // desktop click reach its toggle when there are windows to restore.
+    return HasRestorableWindows() || HasVisibleAppWindow();
 }
 
 void WindowEdgeReveal::Prune()
