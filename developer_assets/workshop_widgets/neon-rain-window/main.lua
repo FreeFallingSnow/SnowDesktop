@@ -3,6 +3,7 @@ local lake = resource.image("lake")
 local atlas = resource.image("elements")
 local scenery = module.require("modules/scenery.lua")
 local ripples = module.require("modules/ripples.lua")
+local random = math.random
 
 -- Landmarks in the square source image. Revisit them if the artwork changes.
 local SOURCE_SIZE = 320
@@ -15,7 +16,6 @@ local SKY_SECTIONS = {
 }
 
 local JUMP_DURATION = 0.76
-local FLIGHT_DURATION = 2.2
 local FRAME = "lake-window.frame"
 local AMBIENT = "lake-window.ambient"
 local JUMP = "lake-window.jump"
@@ -48,6 +48,7 @@ local function setup()
         nextUpload = 0,
         jumps = {},
         waves = {},
+        flights = {},
         field = field,
         image = resource.createImage(ripples.width, ripples.height, table.concat(field.pixels)),
     }
@@ -123,9 +124,7 @@ local function render(_, model)
     local crop, art, pane, pixel = geometry.crop, geometry.art, geometry.pane, geometry.pixel
     draw.imageRegion(lake, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height)
     draw.pushClip(art.x, art.y, art.width, art.height)
-    local flight = model.flight
-    local flightProgress = flight and (model.time - flight.start) / FLIGHT_DURATION or 0
-    scenery.drawAir(atlas, art, pane.y, model.time, pixel, flight, flightProgress)
+    scenery.drawAir(atlas, art, pane.y, model.time, pixel, model.flights)
     if geometry.region then
         draw.pushClip(pane.x, pane.y, pane.width, pane.height)
         scenery.drawWaterLight(atlas, pane, model.time, pixel)
@@ -181,7 +180,14 @@ local function advanceClock(model, now)
 end
 
 local function interacting(model)
-    return model.flight ~= nil or #model.jumps > 0 or #model.waves > 0
+    return #model.flights > 0 or #model.jumps > 0 or #model.waves > 0
+end
+
+local function removeFinishedFlights(model)
+    for index = #model.flights, 1, -1 do
+        local flight = model.flights[index]
+        if model.time - flight.start >= flight.duration then table.remove(model.flights, index) end
+    end
 end
 
 local function startAmbient(context, model)
@@ -268,8 +274,16 @@ local function event(context, model, value)
         if not x then return end
         local animating = beginInteraction(model)
         local art = geometry.art
-        model.flight = { x = (x - art.x) / art.width, y = (y - art.y) / art.height,
-            start = model.time - (animating and 0 or FLIGHT_DURATION * 0.17) }
+        local origin = clamp((x - art.x) / art.width, 0.055, 0.945)
+        local heading = random(2) == 1 and -1 or 1
+        local distance = heading > 0 and 1 - origin or origin
+        local duration = 0.47 + (distance + 0.23) * (1.45 + random() * 0.8)
+        removeFinishedFlights(model)
+        model.flights[#model.flights + 1] = {
+            x = origin, y = (y - art.y) / art.height, heading = heading,
+            duration = duration, lift = 0.65 + random() * 0.65,
+            start = model.time - (animating and 0 or duration * 0.17),
+        }
         widget.invalidate()
         return
     end
@@ -282,7 +296,7 @@ local function event(context, model, value)
                 widget.invalidate()
             end
         elseif value.id == CLEAR_EFFECTS then
-            model.flight, model.jumps, model.waves = nil, {}, {}
+            model.flights, model.jumps, model.waves = {}, {}, {}
             startAmbient(context, model)
             widget.invalidate()
         end
@@ -293,9 +307,7 @@ local function event(context, model, value)
     advanceClock(model, value.now)
     if model.time >= model.nextPaint then
         model.nextPaint = model.time + 0.031
-        if model.flight and model.time - model.flight.start >= FLIGHT_DURATION then
-            model.flight = nil
-        end
+        removeFinishedFlights(model)
         for index = #model.jumps, 1, -1 do
             local jump = model.jumps[index]
             if model.time - jump.start >= JUMP_DURATION then

@@ -29,7 +29,18 @@ function scene.drawFrame(atlas, width, height, frame)
     draw.imageRegion(atlas, EDGE, EDGE, CORNER, CORNER, width - frame, height - frame, frame, frame)
 end
 
-function scene.drawAir(atlas, art, shoreline, seconds, pixel, flight, progress)
+local function drawBirdPair(atlas, x, y, pixel, size, spacingX, spacingY, phase)
+    for index = 0, 1 do
+        local wingPhase = phase + index * 0.63
+        local width = math.max(pixel, snap(size * (1 - index * 0.09), pixel))
+        local birdX = snap(x - index * spacingX, pixel)
+        local birdY = snap(y + index * spacingY + math.sin(wingPhase * 0.36) * pixel * 2, pixel)
+        draw.imageRegion(atlas, 192 + (math.floor(wingPhase) % 4) * 16, 0, 16, 10,
+            birdX, birdY, width, width * 0.625)
+    end
+end
+
+function scene.drawAir(atlas, art, shoreline, seconds, pixel, flights)
     local skyHeight = math.max(1, shoreline - art.y)
     local mistHeight = math.min(16 * pixel, skyHeight * 0.23)
     local mistDrift = math.sin(seconds * 0.19) * 0.12
@@ -37,28 +48,26 @@ function scene.drawAir(atlas, art, shoreline, seconds, pixel, flight, progress)
         snap(art.x + art.width * (0.09 + mistDrift), pixel), snap(shoreline - mistHeight * 1.36, pixel),
         art.width * 0.65, mistHeight, 0.62)
     local birdSize = math.min(10 * pixel, math.min(art.width, art.height) * 0.050)
-    local lead = (seconds * 22 + art.width * 0.71) % (art.width + birdSize * 5) - birdSize * 2
-    local heading, flapRate = 1, 6.2
-    local altitude = skyHeight * 0.24
-    if flight then
-        progress = math.max(0, math.min(1, progress))
-        birdSize = birdSize * 1.28
-        heading = flight.x <= 0.5 and 1 or -1
-        flapRate = 11
-        local startX = art.width * flight.x
-        local endX = heading > 0 and art.width + birdSize * 3 or -birdSize * 3
-        local travel = progress + math.sin(progress * math.pi) * 0.14
-        lead = startX + (endX - startX) * travel
-        altitude = math.max(pixel * 3, math.min(art.height * flight.y, skyHeight * 0.83) - pixel * 2)
-        local rise = math.min(skyHeight * 0.27, altitude - pixel * 2)
-        altitude = altitude - rise * progress * (2 - progress)
+    local spacingY = skyHeight * 0.046
+    if #flights == 0 then
+        local lead = (seconds * 22 + art.width * 0.71) % (art.width + birdSize * 5) - birdSize * 2
+        drawBirdPair(atlas, art.x + lead, art.y + skyHeight * 0.24, pixel,
+            birdSize, birdSize * 0.92, spacingY, seconds * 6.2)
+        return
     end
-    for index = 0, 1 do
-        local phase = seconds * flapRate + index * 0.63
-        local width = math.max(pixel, snap(birdSize * (1 - index * 0.09), pixel))
-        local x = snap(art.x + lead - heading * index * birdSize * 0.92, pixel)
-        local y = snap(art.y + altitude + skyHeight * index * 0.046 + math.sin(phase * 0.36) * pixel * 2, pixel)
-        draw.imageRegion(atlas, 192 + (math.floor(phase) % 4) * 16, 0, 16, 10, x, y, width, width * 0.625)
+
+    birdSize = birdSize * 1.28
+    for _, flight in ipairs(flights) do
+        local age = seconds - flight.start
+        local progress = math.max(0, math.min(1, age / flight.duration))
+        local startX = art.width * flight.x
+        local endX = flight.heading > 0 and art.width + birdSize * 3 or -birdSize * 3
+        local travel = progress + math.sin(progress * math.pi) * 0.14
+        local lead = startX + (endX - startX) * travel
+        local altitude = math.max(pixel * 3, math.min(art.height * flight.y, skyHeight * 0.83) - pixel * 2)
+        local rise = math.min(skyHeight * 0.27 * flight.lift, altitude - pixel * 2)
+        drawBirdPair(atlas, art.x + lead, art.y + altitude - rise * progress * (2 - progress), pixel,
+            birdSize, flight.heading * birdSize * 0.92, spacingY, age * 11)
     end
 end
 
