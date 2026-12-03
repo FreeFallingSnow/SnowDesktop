@@ -22,19 +22,13 @@ namespace
 void DrawDockPendingRestoreIndicator(ID2D1DeviceContext* ctx, ID2D1Brush* brush,
     D2D1_POINT_2F center, float radius, bool vertical)
 {
-    const float dotOffset = 2.65f * radius;
-    const float barOffset = 1.2f * radius;
-    const float barHalf = 1.85f * radius;
-    const float thickness = 0.75f * radius;
-    const auto dot = vertical ? D2D1::Point2F(center.x, center.y - dotOffset) :
-        D2D1::Point2F(center.x - dotOffset, center.y);
-    const auto bar = vertical
-        ? D2D1::RectF(center.x - thickness, center.y + barOffset - barHalf,
-            center.x + thickness, center.y + barOffset + barHalf)
-        : D2D1::RectF(center.x + barOffset - barHalf, center.y - thickness,
-            center.x + barOffset + barHalf, center.y + thickness);
-    ctx->FillEllipse(D2D1::Ellipse(dot, radius, radius), brush);
-    ctx->FillRoundedRectangle(D2D1::RoundedRect(bar, thickness, thickness), brush);
+    const float spacing = 2.8f * radius;
+    for (const float offset : {-spacing, 0.0f, spacing})
+    {
+        const auto dot = vertical ? D2D1::Point2F(center.x, center.y + offset) :
+            D2D1::Point2F(center.x + offset, center.y);
+        ctx->FillEllipse(D2D1::Ellipse(dot, radius, radius), brush);
+    }
 }
 }
 
