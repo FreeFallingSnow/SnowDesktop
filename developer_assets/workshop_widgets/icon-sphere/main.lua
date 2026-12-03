@@ -1,4 +1,5 @@
 local FRAME = "sphere.spin"
+local HOVER_TIMER, HOVER_MS = "sphere.hover", 550
 local CAMERA_DISTANCE = 3.5
 local WHEEL_ANGLE = math.rad(28) -- travel supplied by one wheel detent
 local WHEEL_MAX_BUFFER = 3 * WHEEL_ANGLE
@@ -64,7 +65,8 @@ end
 
 local function setup(context)
     return { axes = {{x=1,y=0,z=0}, {x=0,y=1,z=0}, {x=0,y=0,z=1}},
-        points = {}, projected = {}, preview = context.preview, iconScale = 0, iconSizePercent = iconSizePercent() }
+        points = {}, projected = {}, preview = context.preview, iconScale = 0, iconSizePercent = iconSizePercent(),
+        canShowTooltip = not context.preview and widget.hasFeature("interaction.tooltip") and widget.hasFeature("schedule.basic") }
 end
 
 local function rotate(model, axis, angle)
@@ -111,6 +113,37 @@ local function iconAt(model, x, y)
             return p
         end
     end
+end
+
+local function sphereMoving(model)
+    return model.drag or model.spin or (model.wheel and model.wheel.travel > 0)
+end
+
+local function hideTooltip(model, rendering)
+    if model.hoverScheduled then schedule.cancel(HOVER_TIMER) end
+    model.hoverScheduled, model.hoverRef = false, nil
+    if model.tooltip then
+        model.tooltip = nil
+        if not rendering then widget.invalidate() end
+    end
+end
+
+local function requestTooltip(model)
+    if model.canShowTooltip and model.hoverX and not model.hoverScheduled then
+        model.hoverScheduled = schedule.after(HOVER_TIMER, HOVER_MS)
+    end
+end
+
+local function trackHover(model, x, y)
+    if not model.canShowTooltip then return end
+    model.hoverX, model.hoverY = x, y
+    if sphereMoving(model) then return end
+    local hit = iconAt(model, x, y)
+    local ref = hit and hit.point.item and hit.point.item.reference
+    if model.hoverRef == ref then return end
+    hideTooltip(model)
+    model.hoverRef = ref
+    if ref then requestTooltip(model) end
 end
 
 -- Intersect the pointer's camera ray with the sphere used by project().
@@ -223,11 +256,18 @@ local function advanceWheel(model, wheel, dt)
         wheel.travel = wheel.travel - step
         widget.invalidate()
     end
-    if wheel.travel > 0.001 then animation.requestFrame(FRAME) else wheel.travel = 0 end
+    if wheel.travel > 0.001 then
+        animation.requestFrame(FRAME)
+    else
+        wheel.travel = 0
+        requestTooltip(model)
+    end
 end
 
 local function render(_, model)
+    local previousRevision = model.revision
     readCollection(model, model.preview)
+    if model.revision ~= previousRevision then hideTooltip(model, true) end
     local w, h = layout.width(), layout.height()
     local short = math.min(w, h)
     if short < 2 then return end
@@ -270,8 +310,9 @@ local function render(_, model)
     end
     interaction.region({
         key = "globe", shape = {type="rect", x=0, y=0, width=w, height=h},
-        cursor = "hand", capturePointer = true, focusable = true,
-        events = {pointerDown={id="down"}, pointerMove={id="move"}, pointerUp={id="up"},
+        cursor = "hand", capturePointer = true, focusable = true, tooltip = model.tooltip,
+        events = {pointerDown={id="down"}, pointerEnter={id="move"}, pointerMove={id="move"},
+            pointerLeave={id="leave"}, pointerUp={id="up"},
             wheel={id="wheel"}, click={id="select"}, doubleClick={id="activate"},
             contextMenu={id="globe.menu", scope="component"}},
         accessibility = {role="button", label=l10n.tr("lua_widget.icon_sphere.open")},
@@ -286,7 +327,19 @@ end
 
 local function event(_, model, e)
     if e.kind == "settings.changed" then
+        hideTooltip(model)
         refreshIconSize(model)
+    elseif e.kind == "schedule" and e.id == HOVER_TIMER then
+        model.hoverScheduled = false
+        if not model.hoverX or not interaction.isHovered("globe") or sphereMoving(model) then return end
+        local hit = iconAt(model, model.hoverX, model.hoverY)
+        local item = hit and hit.point.item
+        local title = item and item.title ~= "" and item.title or nil
+        model.hoverRef = item and item.reference or nil
+        if title ~= model.tooltip then
+            model.tooltip = title
+            widget.invalidate()
+        end
     elseif e.kind == "selection" and e.selected == false and model.selectedRef then
         model.selectedRef, model.clickedRef = nil, nil
         widget.invalidate()
@@ -302,7 +355,12 @@ local function event(_, model, e)
         rotate(model, spin.axis, spin.speed * dt)
         spin.speed = spin.speed * math.exp(-dt / 180)
         widget.invalidate()
-        if math.abs(spin.speed) > 0.00006 then animation.requestFrame(FRAME) else model.spin = nil end
+        if math.abs(spin.speed) > 0.00006 then
+            animation.requestFrame(FRAME)
+        else
+            model.spin = nil
+            requestTooltip(model)
+        end
     elseif e.kind == "action" then
         if e.source == "contextMenu" then
             for _, percent in ipairs(sizePresets) do
@@ -313,18 +371,25 @@ local function event(_, model, e)
                 end
             end
         elseif e.id == "down" then
+            hideTooltip(model)
             stop(model)
             if not model.radius then return end
             model.drag = {startX=e.x, startY=e.y, x=e.x, y=e.y,
                 anchor=surfacePoint(model, e.x, e.y), last=time.monotonic()}
             model.moved = false
-        elseif e.id == "move" and model.drag then
-            if not interaction.isPressed("globe") then
-                model.drag = nil
-                stop(model)
-                return
+        elseif e.id == "move" then
+            if model.drag then
+                if not interaction.isPressed("globe") then
+                    model.drag = nil
+                    stop(model)
+                else
+                    sampleDrag(model, e.x, e.y, time.monotonic())
+                end
             end
-            sampleDrag(model, e.x, e.y, time.monotonic())
+            trackHover(model, e.x, e.y)
+        elseif e.id == "leave" then
+            model.hoverX, model.hoverY = nil, nil
+            hideTooltip(model)
         elseif e.id == "up" then
             if model.drag then
                 sampleDrag(model, e.x, e.y, time.monotonic())
@@ -336,7 +401,10 @@ local function event(_, model, e)
                 model.spin = nil
             end
             model.drag = nil
+            trackHover(model, e.x, e.y)
         elseif e.id == "wheel" then
+            hideTooltip(model)
+            model.hoverX, model.hoverY = e.x, e.y
             scroll(model, e)
         elseif e.id == "select" or e.id == "activate" then
             if model.moved and e.source ~= "keyboard" then return end
@@ -359,6 +427,8 @@ local function event(_, model, e)
 end
 
 local function menu(_, model, request)
+    model.hoverX, model.hoverY = nil, nil
+    hideTooltip(model)
     if request and request.x and request.y and widget.hasFeature("collection.renderer.itemMenu") then
         local hit = iconAt(model, request.x, request.y)
         local reference = hit and hit.point.item and hit.point.item.reference
