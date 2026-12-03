@@ -328,6 +328,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/input/app_selection_interaction.cpp
     src/app/lifecycle/app_settings_apply.cpp
     src/app/input/desktop_passthrough_indicator.cpp
+    src/app/input/desktop_wallpaper_click.cpp
     src/app/render/app_text_render.cpp
     src/platform/runtime_module_policy.h
     src/platform/runtime_module_status.h

@@ -86,7 +86,7 @@ void DesktopApp::ToggleWindowEdgeReveal()
 bool DesktopApp::BeginWindowEdgeRevealPress(POINT point, WPARAM buttons)
 {
     if (!generalSettings_.showDesktopOnWallpaperClick || snowdesktop::touch_input::routingTouch ||
-        snowdesktop::private_pointer::Capture() || !IsWindowEdgeRevealWallpaperPoint(point, buttons))
+        snowdesktop::private_pointer::Capture() || !IsDesktopWallpaperPoint(point, buttons))
         return false;
 
     POINT screenPoint = point;
@@ -107,7 +107,7 @@ bool DesktopApp::FinishWindowEdgeRevealPress(POINT point, WPARAM buttons)
     const bool click = snowdesktop::private_pointer::Capture() == hwnd_ &&
         std::abs(point.x - pressedAt.x) <= GetSystemMetrics(SM_CXDRAG) &&
         std::abs(point.y - pressedAt.y) <= GetSystemMetrics(SM_CYDRAG) &&
-        IsWindowEdgeRevealWallpaperPoint(point, buttons);
+        IsDesktopWallpaperPoint(point, buttons);
     CancelWindowEdgeRevealClick();
     if (click) ToggleWindowEdgeReveal();
     return true;
@@ -120,7 +120,7 @@ void DesktopApp::CancelWindowEdgeRevealClick()
         ReleaseCapturePreservingPointerState();
 }
 
-bool DesktopApp::IsWindowEdgeRevealWallpaperPoint(POINT point, WPARAM buttons) const
+bool DesktopApp::IsDesktopWallpaperPoint(POINT point, WPARAM buttons) const
 {
     RECT client{};
     if (!customDesktopVisible_ || desktopPassthroughActive_ || !GetClientRect(hwnd_, &client) ||

@@ -152,6 +152,8 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     ReadBoolField(text, "screenTimeEnabled", settings.screenTimeEnabled);
     if (ReadBoolField(text, "desktopPassthroughHotkeyEnabled", val))
         settings.desktopPassthroughHotkeyEnabled = val;
+    if (ReadBoolField(text, "wallpaperLeftClickForwardingEnabled", val))
+        settings.wallpaperLeftClickForwardingEnabled = val;
     if (ReadBoolField(text, "pageNavigationKeyboardEnabled", val))
         settings.pageNavigationKeyboardEnabled = val;
     ReadBoolField(text, "gridPreviewHotkeyEnabled", settings.gridPreviewHotkeyEnabled);
@@ -389,6 +391,8 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
          << settings.desktopPassthroughHotkeyModifiers << ",\n";
     file << "  \"desktopPassthroughHotkeyVirtualKey\": "
          << settings.desktopPassthroughHotkeyVirtualKey << ",\n";
+    file << "  \"wallpaperLeftClickForwardingEnabled\": "
+         << (settings.wallpaperLeftClickForwardingEnabled ? "true" : "false") << ",\n";
     file << "  \"pageNavigationKeyboardEnabled\": "
          << (settings.pageNavigationKeyboardEnabled ? "true" : "false")
          << ",\n";

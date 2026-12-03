@@ -259,6 +259,8 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "app.settings.software_desktop_hotkey", "app.settings.software_desktop_hotkey"},
     {SettingsPage::Desktop, "desktop.softwareDesktopHotkey.hotkey",
         "app.settings.hotkey", "app.settings.software_desktop_hotkey"},
+    {SettingsPage::Desktop, "desktop.passthrough.leftClick",
+        "app.settings.wallpaper_left_click_forwarding", "app.settings.wallpaper_left_click_forwarding_hint"},
     {SettingsPage::Desktop, "desktop.passthrough.hotkey",
         "app.settings.hotkey",
         "settings.general.desktopPassthrough.description"},

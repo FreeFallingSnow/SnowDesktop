@@ -326,6 +326,9 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         break;
     }
     case WM_NCHITTEST:
+        if (hwnd == hwnd_ && desktopWallpaperClick_.IsForwardingHitTest(
+                { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) }))
+            return HTTRANSPARENT;
         // The desktop overlay intentionally owns input across its complete
         // client area. Be explicit for the resized portion of the layered
         // child window after a monitor is added at runtime.
@@ -533,6 +536,14 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONDOWN:
     {
         const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        if (hwnd == hwnd_ && generalSettings_.wallpaperLeftClickForwardingEnabled)
+        {
+            // A new press reported as DOWN cannot complete the pending double-click.
+            ForwardPendingWallpaperLeftClick();
+            desktopWallpaperClick_.CancelPress();
+            if (CanForwardWallpaperLeftClick(hwnd, pt, wp))
+                desktopWallpaperClick_.BeginPress(pt);
+        }
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt))
         {
             // Hidden wallpaper bypasses the regular outside-click routing.
@@ -584,6 +595,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         snowdesktop::performance::Scope pointerScope("desktop.input", "mouse.move");
         POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        desktopWallpaperClick_.ObserveMove(pt);
         const bool touchWidgetMove = snowdesktop::touch_input::routingTouch &&
             middleButtonWidgetMove_ && (wp & MK_MBUTTON);
         const bool barPointerActive = barWidgetPointer_.window == hwnd;
@@ -726,6 +738,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_MOUSELEAVE:
     {
+        desktopWallpaperClick_.CancelPress();
         // The native backdrop is a sibling HWND behind the D2D content HWND.
         // Updating its region when a hover-only glass widget appears can make
         // TrackMouseEvent report a leave even though the pointer is still on
@@ -810,15 +823,19 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONUP:
     {
         const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-        if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt) &&
+        const bool forward = desktopWallpaperClick_.EndPress(pt) && hwnd == hwnd_ &&
+            !marqueeActive_ && !dragSession_.HasContext();
+        if (!(desktopIconsHidden_ && !IsPointOnRetainedElement(pt) &&
             snowdesktop::private_pointer::Capture() != hwnd_ && !mouseDown_ &&
             !dragSession_.IsActive() &&
             widgetAction_ == WidgetAction::None &&
-            !luaWidgetPanelMouseDown_)
-            return 0;
-        OnLeftButtonUpAt(wp, pt);
-        if (!snowdesktop::touch_input::CanHover()) OnMouseLeave();
-        InvalidateFloatingDockWindow(true);
+            !luaWidgetPanelMouseDown_))
+        {
+            OnLeftButtonUpAt(wp, pt);
+            if (!snowdesktop::touch_input::CanHover()) OnMouseLeave();
+            InvalidateFloatingDockWindow(true);
+        }
+        if (forward) FinishWallpaperLeftClick(pt, wp);
         return 0;
     }
     case WM_MBUTTONUP:
@@ -876,6 +893,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_LBUTTONDBLCLK:
     {
+        desktopWallpaperClick_.Cancel(uiAnimationScheduler_);
         CancelRenameClick();
         POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         if (!IsPointOccludedByOpenPopup(pt) && !GetDockContainerAtPoint(pt))
@@ -1508,6 +1526,10 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_CANCELMODE:
     case WM_CAPTURECHANGED:
+        if (msg == WM_CANCELMODE)
+            desktopWallpaperClick_.Cancel(uiAnimationScheduler_);
+        else if (!IsOwnedPointerCaptureWindow(reinterpret_cast<HWND>(lp)))
+            desktopWallpaperClick_.CancelPress();
         if (msg == WM_CANCELMODE || reinterpret_cast<HWND>(lp) != hwnd_)
             CancelWindowEdgeRevealClick();
         if (msg == WM_CANCELMODE) CancelRenameClick();
@@ -1533,6 +1555,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         break;
     case WM_DISPLAYCHANGE:
+        desktopWallpaperClick_.Cancel(uiAnimationScheduler_);
         InvalidateDragHintRaster();
         ScheduleDisplayTopologyRefresh();
         InvalidateRect(hwnd_, nullptr, FALSE);
@@ -1718,6 +1741,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         RequestExit();
         return 0;
     case WM_DESTROY:
+        desktopWallpaperClick_.Cancel(uiAnimationScheduler_);
         snowdesktop::grid_preview_shortcut::SetActive(hwnd, false);
         FlushScreenTime();
         if (widgetAccessibilityProvider_)
