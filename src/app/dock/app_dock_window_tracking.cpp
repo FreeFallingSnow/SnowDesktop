@@ -1199,6 +1199,12 @@ void DesktopApp::RefreshDockRunningWindows(
                 std::find(old.trackedWindows.begin(), old.trackedWindows.end(), info.window) !=
                     old.trackedWindows.end();
             if (reused[i] || (old.identityKey != info.identityKey && !sameWindow)) continue;
+            if (animatePresence && dockSettings_.runningAreaCurrentMonitorOnly &&
+                old.identityKey == info.identityKey && old.presence.Visible() &&
+                old.windowMonitors != info.windowMonitors)
+                for (const auto& container : containers_)
+                    if (auto* dock = dynamic_cast<DockContainer*>(container.get()))
+                        dock->AnimateRunningMonitorChange(old, info, animationNow);
             info.presence = old.presence;
             info.thumbnailMotion = old.thumbnailMotion;
             refineIdentityArtwork = (old.appUserModelId != info.appUserModelId &&

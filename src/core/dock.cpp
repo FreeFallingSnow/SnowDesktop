@@ -61,10 +61,10 @@ int FitMergedTitlePlateInset(int wanted, int cellHeight, int iconSize, int spaci
     return std::clamp((cellHeight - iconSize) / 2 - outerGap, 0, wanted);
 }
 
-float RunningItemSlotUnits(const DockRunningAppInfo& running, float iconFraction)
+float RunningItemSlotUnits(const DockRunningAppInfo& running, float iconFraction, float presence)
 {
     const float units = running.minimizedThumbnail ? ThumbnailSlotUnits(iconFraction) : 1.0f;
-    return units * running.presence.Amount();
+    return units * presence;
 }
 
 RECT DockAxisCell(const RECT& bounds, bool vertical, int pitch, int spacing,
@@ -279,7 +279,8 @@ void DockRunningItem::Draw(ID2D1DeviceContext* context, RECT rect, int state)
         const RECT icon = titles.Visible() ? dock->DrawWindowTitleGroup(context, bounds_, rect, titles) : rect;
         const int iconSize = dock ? dock->GetElementIconSize(bounds_, rect) : 0;
         app_->DrawDockRunningApp(context, running, icon, state,
-            iconSize, dock ? dock->GetMonitor() : nullptr);
+            iconSize, dock ? dock->GetMonitor() : nullptr,
+            dock ? dock->RunningItemPresence(running) : running.presence.Amount());
     }
 }
 
@@ -556,6 +557,7 @@ struct DockContainer::PresentationMotion
         std::uint64_t layoutRevision = 0;
     };
     std::unordered_map<std::wstring, Group> groups;
+    std::unordered_map<std::wstring, snowdesktop::dock_running_animation::Presence> runningMonitorPresence;
     std::unique_ptr<Item> retiredPressedItem;
     std::uint64_t layoutRevision = 0;
     LONG widestItemExtra = 0;
@@ -648,9 +650,51 @@ auto DockContainer::RunningAppIndices() const
     const size_t count = app_ && ShowsRunningArea() ? app_->dockUnpinnedRunningApps_.size() : 0;
     const HMONITOR monitor = count && app_->dockSettings_.runningAreaCurrentMonitorOnly ? GetMonitor() : nullptr;
     return std::views::iota(size_t{0}, count) | std::views::filter([this, monitor](size_t index) {
-        return !monitor || std::ranges::any_of(app_->dockUnpinnedRunningApps_[index].windowMonitors,
-            [&](const auto& window) { return app_->DockRunningAreaMonitor(window.second) == monitor; });
+        if (!monitor) return true;
+        const auto& running = app_->dockUnpinnedRunningApps_[index];
+        // A departing icon still occupies space while this Dock's exit animation runs.
+        return presentationMotion_->runningMonitorPresence.contains(running.identityKey) ||
+            RunningAppMatchesMonitor(running, monitor);
     });
+}
+
+bool DockContainer::RunningAppMatchesMonitor(const DockRunningAppInfo& running, HMONITOR monitor) const
+{
+    return std::ranges::any_of(running.windowMonitors, [&](const auto& window) {
+        return app_->DockRunningAreaMonitor(window.second) == monitor;
+    });
+}
+
+void DockContainer::AnimateRunningMonitorChange(const DockRunningAppInfo& previous,
+    const DockRunningAppInfo& current, double nowMilliseconds)
+{
+    if (!ShowsRunningArea() || !app_->IsDockContainerInteractionVisible(this)) return;
+    const auto monitor = GetMonitor();
+    const bool wasVisible = RunningAppMatchesMonitor(previous, monitor);
+    const bool isVisible = RunningAppMatchesMonitor(current, monitor);
+    if (wasVisible == isVisible) return;
+    auto [entry, inserted] = presentationMotion_->runningMonitorPresence.try_emplace(current.identityKey);
+    auto& presence = entry->second;
+    if (inserted) presence.SetVisible(wasVisible, nowMilliseconds, false);
+    presence.SetVisible(isVisible, nowMilliseconds, true, snowdesktop::animation::RuntimeDurationScale());
+}
+
+float DockContainer::RunningItemPresence(const DockRunningAppInfo& running) const
+{
+    const auto& transitions = presentationMotion_->runningMonitorPresence;
+    const auto local = transitions.find(running.identityKey);
+    return running.presence.Amount() * (local == transitions.end() || !app_->dockSettings_.runningAreaCurrentMonitorOnly
+        ? 1.0f : local->second.Amount());
+}
+
+bool DockContainer::RunningItemInteractive(size_t index) const
+{
+    if (!app_ || index >= app_->dockUnpinnedRunningApps_.size()) return false;
+    const auto& running = app_->dockUnpinnedRunningApps_[index];
+    if (!running.presence.Interactive()) return false;
+    const auto& transitions = presentationMotion_->runningMonitorPresence;
+    const auto local = transitions.find(running.identityKey);
+    return local == transitions.end() || !app_->dockSettings_.runningAreaCurrentMonitorOnly || local->second.Interactive();
 }
 
 HWND DockContainer::RunningWindowForMonitor(const DockRunningAppInfo& running) const
@@ -742,7 +786,7 @@ DockContainer::WindowTitleGroup DockContainer::RunningTitleGroup(size_t index) c
     }
     if (app_->dockTaskWindowTitles_.empty() || !app_->dockSettings_.ShowsWindowTitles(windows.size()))
         windows = {};
-    return ResolveTitleGroup(running.identityKey, windows, running.presence.Amount());
+    return ResolveTitleGroup(running.identityKey, windows, RunningItemPresence(running));
 }
 
 DockContainer::WindowTitleLayout* DockContainer::MeasureWindowTitle(HWND window, int icon) const
@@ -1411,8 +1455,9 @@ float DockContainer::RunningSlotUnits() const
     for (const size_t index : RunningAppIndices())
     {
         const auto& running = app_->dockUnpinnedRunningApps_[index];
-        units += RunningItemSlotUnits(running, iconFraction) +
-            WindowTitleSlotUnits(RunningTitleGroup(index)) * running.presence.Amount();
+        const float presence = RunningItemPresence(running);
+        units += RunningItemSlotUnits(running, iconFraction, presence) +
+            WindowTitleSlotUnits(RunningTitleGroup(index)) * presence;
     }
     return units + RunningDividerAmount() * ScaledSeparatorGap() / pitch;
 }
@@ -1423,7 +1468,7 @@ float DockContainer::RunningDividerAmount() const
     for (const auto index : RunningAppIndices())
     {
         const auto& running = app_->dockUnpinnedRunningApps_[index];
-        (running.minimizedThumbnail ? thumbnails : icons) += running.presence.Amount();
+        (running.minimizedThumbnail ? thumbnails : icons) += RunningItemPresence(running);
     }
     return std::min({1.0f, icons, thumbnails});
 }
@@ -1719,8 +1764,7 @@ const DockContainer::MagnificationLayout& DockContainer::GetMagnificationLayout(
     for (size_t index = 0; index < fixedCount && index < slots.size(); ++index)
         includeSlot(index, MagnificationZone::Leading);
     for (const auto& item : runningItems_)
-        if (item && app_ && item->GetRunningIndex() < app_->dockUnpinnedRunningApps_.size() &&
-            app_->dockUnpinnedRunningApps_[item->GetRunningIndex()].presence.Interactive())
+        if (item && RunningItemInteractive(item->GetRunningIndex()))
             includeVisible(item->GetBounds());
     for (const auto& item : frequentItems_)
         if (item)
@@ -1775,10 +1819,15 @@ bool DockContainer::IsTitleTransitioning() const
     });
 }
 
+bool DockContainer::IsRunningMonitorTransitioning() const
+{
+    return !presentationMotion_->runningMonitorPresence.empty();
+}
+
 bool DockContainer::IsMagnificationAnimating() const
 {
     return magnificationEntry_.IsAnimating() || singleMagnification_.IsAnimating() ||
-        titleMarqueeAnimating_ || IsTitleTransitioning();
+        titleMarqueeAnimating_ || IsTitleTransitioning() || IsRunningMonitorTransitioning();
 }
 
 bool DockContainer::AdvanceMagnificationAnimation(double nowMilliseconds)
@@ -1795,6 +1844,11 @@ bool DockContainer::AdvanceMagnificationAnimation(double nowMilliseconds)
         magnificationEntry_ = {};
         singleMagnification_ = {};
         presentationMotion_->hover = {};
+        if (IsRunningMonitorTransitioning())
+        {
+            presentationMotion_->runningMonitorPresence.clear();
+            InvalidateSlots();
+        }
         if (IsTitleTransitioning())
         {
             for (auto& entry : presentationMotion_->groups)
@@ -1804,6 +1858,18 @@ bool DockContainer::AdvanceMagnificationAnimation(double nowMilliseconds)
     }
     else
     {
+        if (IsRunningMonitorTransitioning())
+        {
+            auto& transitions = presentationMotion_->runningMonitorPresence;
+            if (app_->dockSettings_.runningAreaCurrentMonitorOnly && ShowsRunningArea() &&
+                snowdesktop::animation::RuntimeAnimationsEnabled())
+            {
+                for (auto& entry : transitions) entry.second.Advance(nowMilliseconds);
+                std::erase_if(transitions, [](const auto& entry) { return !entry.second.IsAnimating(); });
+            }
+            else transitions.clear();
+            InvalidateSlots();
+        }
         if (IsTitleTransitioning())
         {
             for (auto& entry : presentationMotion_->groups)
@@ -3171,8 +3237,8 @@ int DockContainer::GetMaxScrollOffset(const RECT& bounds) const
 RECT DockContainer::GetMinimizedThumbnailAnchor(HWND window, POINT pointer, bool restoring) const
 {
     if (!app_ || !window || !ShowsRunningArea()) return {};
-    if (app_->dockSettings_.runningAreaCurrentMonitorOnly &&
-        app_->DockRunningAreaMonitor(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST)) != GetMonitor())
+    const HMONITOR monitor = app_->dockSettings_.runningAreaCurrentMonitorOnly ? GetMonitor() : nullptr;
+    if (monitor && app_->DockRunningAreaMonitor(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST)) != monitor)
         return {};
     const bool vertical = IsVertical();
     const int pitch = ItemPitch();
@@ -3189,11 +3255,11 @@ RECT DockContainer::GetMinimizedThumbnailAnchor(HWND window, POINT pointer, bool
             const auto* item = dynamic_cast<const DockRunningItem*>(slot->GetItem());
             if (!item || item->GetRunningIndex() >= app_->dockUnpinnedRunningApps_.size()) continue;
             const auto& app = app_->dockUnpinnedRunningApps_[item->GetRunningIndex()];
-            if (!app.minimizedThumbnail || app.window != window || !app.presence.Interactive()) continue;
+            if (!app.minimizedThumbnail || app.window != window || !RunningItemInteractive(item->GetRunningIndex())) continue;
             const RECT base = item->GetBounds();
             const RECT visual = GetElementVisualRect(base, pointer);
             const int edge = std::max(1, static_cast<int>(std::lround(
-                GetElementIconSize(base, visual) * app.presence.Amount())));
+                GetElementIconSize(base, visual) * RunningItemPresence(app))));
             const RECT card = thumbnails::CardAnchor(visual, edge, vertical);
             const RECT viewport = GetVisualScrollViewport(pointer);
             RECT clipped{};
@@ -3209,6 +3275,7 @@ RECT DockContainer::GetMinimizedThumbnailAnchor(HWND window, POINT pointer, bool
     for (const size_t index : RunningAppIndices())
     {
         const auto& app = app_->dockUnpinnedRunningApps_[index];
+        if (monitor && !RunningAppMatchesMonitor(app, monitor)) continue;
         if (app.minimizedThumbnail && app.window == window)
         {
             beforeCard = cards;
@@ -3411,8 +3478,7 @@ std::vector<DockContainer::KeyboardTarget> DockContainer::KeyboardTargets(bool a
         else if (const auto* running = dynamic_cast<const DockRunningItem*>(slot->GetItem()))
         {
             const size_t index = running->GetRunningIndex();
-            if (index < app_->dockUnpinnedRunningApps_.size() &&
-                app_->dockUnpinnedRunningApps_[index].presence.Interactive())
+            if (RunningItemInteractive(index))
             {
                 const auto windows = RunningTitleGroup(index);
                 add(Kind::Running, index, L"running:" + running->GetIdentityKey(),
@@ -3610,8 +3676,9 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
         const auto& running = app_->dockUnpinnedRunningApps_[i];
         if (running.minimizedThumbnail)
             runningBegin += std::exchange(runningDivider, 0.0f);
-        const float amount = RunningItemSlotUnits(running, runningIconFraction) +
-            WindowTitleSlotUnits(RunningTitleGroup(i)) * running.presence.Amount();
+        const float presence = RunningItemPresence(running);
+        const float amount = RunningItemSlotUnits(running, runningIconFraction, presence) +
+            WindowTitleSlotUnits(RunningTitleGroup(i)) * presence;
         const RECT cell = makeCell(2, runningBegin, amount);
         runningBegin += amount;
         auto slot = std::make_unique<Slot>(this, cell, slots.size());
@@ -5226,8 +5293,7 @@ DockRunningItem* DockContainer::RunningItemAtPoint(POINT pt) const
     for (const auto& item : runningItems_)
     {
         if (!item) continue;
-        if (!app_ || item->GetRunningIndex() >= app_->dockUnpinnedRunningApps_.size() ||
-            !app_->dockUnpinnedRunningApps_[item->GetRunningIndex()].presence.Interactive()) continue;
+        if (!RunningItemInteractive(item->GetRunningIndex())) continue;
         RECT bounds = item->GetBounds();
         if (IsFocusedElementRect(bounds, pt, layout, focus)) return item.get();
     }

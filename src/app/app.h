@@ -3065,8 +3065,8 @@ private:
     void DrawDockSelectionIndicator(
         ID2D1DeviceContext* ctx, RECT iconRect, bool lightTheme, HMONITOR monitor = nullptr);
     void DrawDockRunningApp(ID2D1DeviceContext* ctx,
-        const DockRunningAppInfo& app, RECT rect, int state, int requestedIconSize = 0,
-        HMONITOR dockMonitor = nullptr);
+        const DockRunningAppInfo& app, RECT rect, int state, int requestedIconSize,
+        HMONITOR dockMonitor, float presence);
     void DrawDockAttentionDot(ID2D1DeviceContext* ctx, RECT iconRect, float opacity = 1.0f);
     /** @brief 将 RECT 转换为 D2D1_RECT_F。 @param r 输入矩形 @return D2D 矩形 */
     static D2D1_RECT_F ToD2DRect(const RECT& r);

@@ -204,6 +204,9 @@ public:
     DockPosition Position() const;
     bool ShowsRunningArea() const;
     HWND RunningWindowForMonitor(const DockRunningAppInfo& running) const;
+    float RunningItemPresence(const DockRunningAppInfo& running) const;
+    void AnimateRunningMonitorChange(const DockRunningAppInfo& previous,
+        const DockRunningAppInfo& current, double nowMilliseconds);
     struct WindowTitleGroup
     {
         std::span<const HWND> windows;
@@ -224,6 +227,7 @@ public:
     bool SharesStatusBarAppearance() const;
     bool IsMagnificationAnimating() const;
     bool IsTitleTransitioning() const;
+    bool IsRunningMonitorTransitioning() const;
     bool AdvanceMagnificationAnimation(double nowMilliseconds);
     void PrepareEntryRemoval(size_t entryIndex);
     void CancelEntryRemoval(const DockEntry& entry);
@@ -347,6 +351,8 @@ private:
     float RunningSlotUnits() const;
     float RunningDividerAmount() const;
     auto RunningAppIndices() const;
+    bool RunningAppMatchesMonitor(const DockRunningAppInfo& running, HMONITOR monitor) const;
+    bool RunningItemInteractive(size_t index) const;
     RECT BoundsForRunningUnits(float runningUnits, bool withInsertion = true) const;
     std::vector<std::wstring> EntryRemovalKeys() const;
     void ReconcileEntryRemovals() const;

@@ -488,8 +488,11 @@ struct DockPagePresenter::Impl
     muxc::ComboBox islandMode{nullptr};
     muxc::ToggleSwitch windowTitles{nullptr};
     muxc::ComboBox windowTitleScope{nullptr};
+    muxc::ComboBox runningAreaScope{nullptr};
     SettingRow edgeAlignmentRow, islandModeRow, windowTitlesRow, windowTitleScopeRow;
+    SettingRow runningAreaScopeRow;
     winrt::event_token edgeAlignmentToken{}, islandModeToken{}, windowTitlesToken{}, windowTitleScopeToken{};
+    winrt::event_token runningAreaScopeToken{};
     SettingRow positionRow;
     SettingRow layoutRow;
     SettingRow floatingEdgeSwipeRow;
@@ -666,7 +669,6 @@ struct DockPagePresenter::Impl
         });
         enableCard.content.Children().Append(monitorScope.row.root);
 
-        presenter_controls::UpdateSettingsSubrows(enableCard.content, 0);
         InitializeCard(edgeSwipeCard, cardStyle, dockRoot);
         muxc::StackPanel layoutCards;
         layoutCards.Spacing(8.0);
@@ -755,7 +757,8 @@ struct DockPagePresenter::Impl
         homeSizeRow.Initialize(homeSize);
         homeSizeRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         layoutCard.content.Children().Append(homeSizeRow.root);
-        layoutCard.content.Children().Append(monitorOverrides->Content());
+        enableCard.content.Children().Append(monitorOverrides->Content());
+        presenter_controls::UpdateSettingsSubrows(enableCard.content, 0);
         homeSizeToken = homeSize.Toggled([this](const auto&, const auto&) {
             const bool enabled = homeSize.IsOn();
             EmitDock(SettingsUpdateMode::PreviewAndCommit, [enabled](DockSettings& value) { value.lastMonitorUseHomeSize = enabled; });
@@ -943,6 +946,17 @@ struct DockPagePresenter::Impl
         itemsCard.content.Children().Append(iconStatus);
         itemsCard.content.Children().Append(showFrequentItemsRow.root);
         itemsCard.content.Children().Append(frequentItemCount.root);
+        runningAreaScope = NewCombo();
+        runningAreaScopeRow.Initialize(runningAreaScope);
+        runningAreaScopeRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        itemsCard.content.Children().Append(runningAreaScopeRow.root);
+        runningAreaScopeToken = runningAreaScope.SelectionChanged([this](const auto&, const auto&) {
+            const int index = runningAreaScope.SelectedIndex();
+            if (index >= 0 && index <= 1)
+                EmitDock(SettingsUpdateMode::PreviewAndCommit, [index](DockSettings& settings) {
+                    settings.runningAreaCurrentMonitorOnly = index == 1;
+                });
+        });
         itemsCard.content.Children().Append(windowPreviewsRow.root);
         windowTitles = muxc::ToggleSwitch{};
         windowTitlesRow.Initialize(windowTitles);
@@ -2120,6 +2134,7 @@ struct DockPagePresenter::Impl
         edgeAlignment.SelectedIndex(settings.edgeCentered ? 1 : 0);
         windowTitles.IsOn(settings.showWindowTitles);
         windowTitleScope.SelectedIndex(settings.windowTitlesOnlyMultiple ? 0 : 1);
+        runningAreaScope.SelectedIndex(settings.runningAreaCurrentMonitorOnly ? 1 : 0);
         monitorOverrides->Update(settings.lastMonitorOverride, settings.otherMonitorOverride, settings.MonitorLayout(BarMonitorRole::First),
             settings.MonitorLayout(BarMonitorRole::Last), settings.MonitorLayout(BarMonitorRole::Other));
         edgeRevealGesture.SelectedIndex(settings.edgeRevealGesture);
@@ -2220,6 +2235,7 @@ struct DockPagePresenter::Impl
         edgeAlignmentRow.root.Visibility(layoutCombo.SelectedIndex() == 1 ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         edgeAlignmentRow.SetEnabled(dockEnabled);
         windowTitlesRow.SetEnabled(dockEnabled);
+        runningAreaScopeRow.SetEnabled(dockEnabled);
         thicknessScale.row.SetEnabled(dockEnabled);
         edgeDistanceScale.root.Visibility(layoutCombo.SelectedIndex() == 0
             ? mux::Visibility::Visible : mux::Visibility::Collapsed);
@@ -2265,6 +2281,9 @@ struct DockPagePresenter::Impl
         mergedCard.root.IsHitTestVisible(dockEnabled);
         behaviorCard.root.IsHitTestVisible(dockEnabled);
         itemsCard.root.IsHitTestVisible(dockEnabled);
+        const auto monitorOverridesRow = monitorOverrides->Content();
+        monitorOverridesRow.IsHitTestVisible(dockEnabled);
+        monitorOverridesRow.Opacity(dockEnabled ? 1.0 : 0.62);
         edgeSwipeCard.root.Opacity(dockEnabled ? 1.0 : 0.62);
         fullscreenCard.root.Opacity(dockEnabled ? 1.0 : 0.62);
         layoutCard.root.Opacity(dockEnabled ? 1.0 : 0.62);
@@ -2973,6 +2992,12 @@ struct DockPagePresenter::Impl
             {"settings.dock.windowTitles.multiple", L"Multiple windows only"},
             {"settings.dock.windowTitles.all", L"All"},
         });
+        runningAreaScopeRow.SetText(L("settings.dock.runningAreaScope", L"Running area settings"));
+        muxa::AutomationProperties::SetName(runningAreaScope, runningAreaScopeRow.label.Text());
+        ReplaceComboItems(runningAreaScope, {
+            {"settings.dock.runningAreaScope.all", L"All"},
+            {"settings.dock.runningAreaScope.current", L"Current screen only"},
+        });
         monitorOverrides->Refresh();
         muxa::AutomationProperties::SetName(
             layoutCombo, layoutRow.label.Text());
@@ -3407,6 +3432,7 @@ struct DockPagePresenter::Impl
         }
         if (id == "dock.showWindowTitles") return dockTarget(windowTitles);
         if (id == "dock.windowTitlesOnlyMultiple") return dockTarget(windowTitleScope);
+        if (id == "dock.runningAreaCurrentMonitorOnly") return dockTarget(runningAreaScope);
         if (id == "dock.edgeCentered") return dockTarget(layoutCombo.SelectedIndex() == 1
             ? edgeAlignment.as<mux::FrameworkElement>()
             : prerequisiteTarget(layoutCombo, "choice", layoutRow.label.Text().c_str()));
@@ -3606,6 +3632,7 @@ struct DockPagePresenter::Impl
             islandMode.SelectionChanged(islandModeToken);
             windowTitles.Toggled(windowTitlesToken);
             windowTitleScope.SelectionChanged(windowTitleScopeToken);
+            runningAreaScope.SelectionChanged(runningAreaScopeToken);
             monitorScope.Close();
             floatingShortcutToggle.Toggled(floatingShortcutToken);
             floatingEdgeSwipeToggle.Toggled(floatingEdgeSwipeToken);

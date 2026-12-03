@@ -302,7 +302,7 @@ struct StatusBarPagePresenter::Impl
             monitorOverrides->AddChoice<StatusBarReadoutMode>(field.label, field.overrideMember,
                 field.layoutMember, std::move(choices));
         }
-        layout.Children().Append(monitorOverrides->Content());
+        basic.Children().Append(monitorOverrides->Content());
         mergedHeight = std::make_unique<MergedBarHeightEditor>(localize);
         muxc::StackPanel mergedContent;
         mergedContent.Children().Append(mergedHeight->Content());

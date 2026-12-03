@@ -629,11 +629,10 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
 }
 
 void DesktopApp::DrawDockRunningApp(ID2D1DeviceContext* ctx,
-    const DockRunningAppInfo& app, RECT rect, int state, int requestedIconSize, HMONITOR dockMonitor)
+    const DockRunningAppInfo& app, RECT rect, int state, int requestedIconSize, HMONITOR dockMonitor, float presence)
 {
     if (!ctx) return;
     const auto layout = DockLayoutForMonitor(dockMonitor);
-    const float presence = app.presence.Amount();
     if (presence <= 0.0f) return;
     const int scaledSpacing = std::max(1, static_cast<int>(std::round(
         kDockSpacing * ClampDockScale(layout.thicknessScale))));
