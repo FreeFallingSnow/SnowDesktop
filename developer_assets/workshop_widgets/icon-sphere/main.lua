@@ -1,7 +1,12 @@
 local FRAME = "sphere.spin"
 local LAUNCH_FRAME = "sphere.launch"
-local LAUNCH_MS = 180
-local LAUNCH_PRESS_MS = 40
+local launchKeyframes = {
+    {time=0, scale=0.96},
+    {time=36, scale=0.86}, {time=148, scale=1},
+    {time=178, scale=0.91}, {time=260, scale=1},
+    {time=285, scale=0.95}, {time=350, scale=1},
+}
+local LAUNCH_MS = launchKeyframes[#launchKeyframes].time
 local GROUP_SCROLL = "group.scroll"
 local GROUP_TRANSITION_MS = 210
 local GROUP_CONFIRM_TIMEOUT_MS = 2000
@@ -425,20 +430,26 @@ local function drawSpherePoint(p, size, options, selectedRef, short, accent, opa
     end
 end
 
+local function launchScale(elapsed)
+    for i = 2, #launchKeyframes do
+        local target = launchKeyframes[i]
+        if elapsed < target.time then
+            local start = launchKeyframes[i-1]
+            local progress = (elapsed - start.time) / (target.time - start.time)
+            local eased = progress * progress * (3 - 2 * progress)
+            return start.scale + (target.scale - start.scale) * eased
+        end
+    end
+    return 1
+end
+
 local function launchVisual(model)
     local pulse = model.launchPulse
     if not pulse then return end
-    local elapsed = pulse.elapsed
-    local amount
-    if elapsed < LAUNCH_PRESS_MS then
-        amount = 0.28 + 0.72 * elapsed/LAUNCH_PRESS_MS
-    else
-        amount = (1 - (elapsed-LAUNCH_PRESS_MS)/(LAUNCH_MS-LAUNCH_PRESS_MS))^3
-    end
     for _, p in ipairs(model.projected) do
         local item = p.point.item
         if item and item.reference == pulse.reference then
-            return p, p.size * (1 - 0.13*amount)
+            return p, p.size * launchScale(pulse.elapsed)
         end
     end
 end
