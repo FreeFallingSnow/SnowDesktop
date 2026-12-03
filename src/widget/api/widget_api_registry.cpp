@@ -181,6 +181,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "collection.renderer.itemMenu",
     "collection.renderer.menuVisibility",
     "collection.renderer.storageSources",
+    "collection.renderer.groupSources",
     "slots.collectionPopup",
     "slots.desktopDropTarget",
     "slots.hostPicker",

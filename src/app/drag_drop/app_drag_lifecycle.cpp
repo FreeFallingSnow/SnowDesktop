@@ -1004,6 +1004,7 @@ void DesktopApp::CancelPointerPressWithoutCaptureRelease()
         if (revealedBarWidgets) RefreshBarWidgetPresentation();
     }
     desktopCollectionOpenPressHandled_ = false;
+    luaDesktopContentPressed_ = false;
     const bool inlinePreviewMarquee = folderPreview_ && folderPreview_->inlineBounds &&
         marqueeActive_ && marqueeDockFolderPopup_;
     luaPanelOutsidePressGeneration_ = 0;

@@ -381,6 +381,39 @@ int lua_OpenCollection(lua_State* state)
     return 2;
 }
 
+int lua_CollectionSources(lua_State* state)
+{
+    if (!RequirePermission(state, "desktop.read")) return 0;
+    const auto* host = BoundWidgetEngine(state);
+    if (!host) return 0;
+    const auto sources = host->NativeCollectionSources(BoundWidgetId(state), BoundWidgetRuntimeToken(state));
+    lua_createtable(state, static_cast<int>(sources.size()), 0);
+    lua_Integer index = 0;
+    for (const auto& source : sources)
+    {
+        lua_createtable(state, 0, 3);
+        lua_pushlstring(state, source.reference.data(), source.reference.size());
+        lua_setfield(state, -2, "reference");
+        lua_pushlstring(state, source.title.data(), source.title.size());
+        lua_setfield(state, -2, "title");
+        lua_pushboolean(state, source.active);
+        lua_setfield(state, -2, "active");
+        lua_rawseti(state, -2, ++index);
+    }
+    return 1;
+}
+
+int lua_SelectCollectionSource(lua_State* state)
+{
+    size_t length = 0;
+    const auto* reference = luaL_checklstring(state, 1, &length);
+    const auto allowed = RequirePermission(state, "desktop.action") && RequirePermission(state, "desktop.read");
+    auto* host = BoundWidgetEngine(state);
+    lua_pushboolean(state, allowed && host && host->SelectNativeCollectionSource(
+        BoundWidgetId(state), BoundWidgetRuntimeToken(state), {reference, length}));
+    return 1;
+}
+
 int lua_SlotsBinding(lua_State* state)
 {
     PushLogicalSlotHandle(state,

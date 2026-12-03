@@ -1302,6 +1302,22 @@ function widget.openSettings() end
 ---@return table[]? members Omitted when the revision matches.
 function widget.collectionItems(knownRevision) end
 
+---@class SnowDesktopCollectionSource
+---@field reference string Opaque reference scoped to the current bound group.
+---@field title string Native source title.
+---@field active boolean Whether this source is currently active.
+
+---Visible sources of the bound native file or collection group, in native order.
+---Requires `collection.renderer.groupSources` and `desktop.read`.
+---@return SnowDesktopCollectionSource[]?
+function widget.collectionSources() end
+
+---Requests a switch on the bound native group from a trusted user action.
+---Requires `collection.renderer.groupSources`, `desktop.read` and `desktop.action`.
+---@param reference string
+---@return boolean accepted
+function widget.selectCollectionSource(reference) end
+
 ---Open the owner's native collection popup from a trusted user gesture.
 ---@return boolean accepted
 ---@return string? error

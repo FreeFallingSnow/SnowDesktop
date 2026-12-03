@@ -60,6 +60,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     // context stays alive until the menu loop returns. Do not replace it.
     if (rightButtonItemDrag_ ||
         (HasActiveContextMenuSession() && dragSession_.HasContext())) return;
+    luaDesktopContentPressed_ = false;
     if (!handlingFloatingPopupInput_ && RouteDockBarWidgetPointer(handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_,
         message, wp, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return;
     CancelPopupHover(true);
@@ -1068,6 +1069,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         snowdesktop::private_pointer::SetPointerCapture(hwnd_);
         if (widgetEngine_ && IsLuaDesktopSurface(widgets_[wi]))
         {
+            luaDesktopContentPressed_ = true;
             if (IsRectEmptyRect(luaFrame))
                 luaFrame = GetStandaloneWidgetFrameRect(widgets_[wi]);
             int localX = pt.x - luaFrame.left;

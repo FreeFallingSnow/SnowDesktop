@@ -1491,6 +1491,8 @@ API v2 包可在 `widget.json` 中静态声明单项绑定或有界集合。当�
 
 清单可在 `optionalFeatures` 或 `requiredFeatures` 中声明 `collection.renderer.storageSources`，允许桌面文件、映射文件夹、文件组和集合组也作为来源。桌面视图读取原生容器当前分类、活动标签或搜索结果中的有序文件。打开的是原组件的完整弹窗，文件复制或移动、拖出、排序及标签切换沿用该来源的规则。手动释放或删除渲染组件会恢复原生外观。使用可选声明时，早期 1.0.19.0 构建仍可绑定普通集合。
 
+声明并探测可选特性 `collection.renderer.groupSources` 后，可用 `widget.collectionSources()` 枚举当前绑定文件组或集合组的可见子项。数组按原生顺序返回，各项含 `reference`、`title` 和 `active`。普通来源、无绑定和预览返回空数组。读取需 `desktop.read`。从可信用户动作调用 `widget.selectCollectionSource(reference)`，需 `desktop.read` 和 `desktop.action`，返回宿主是否接收切换请求。引用只对当前绑定组中仍可见的子项有效。宿主在交互结束后更新原生组，球面与已展开弹窗从同一活动子项读取内容。较早的宿主构建继续使用原生弹窗的切换入口。
+
 渲染包声明 `collection.renderer.menuVisibility` 后，可通过清单根字段 `hiddenCollectionMenuItems` 隐藏绑定对象桌面右键菜单中的原生显示项。值为互不重复的字符串数组，省略或空数组保留全部菜单。支持 `displayMode`（大文件夹／滚动容器）、`singleCellDisplay`（一格图标／组件）、`contentView`（列表／网格）、`listColumns`、`listDetails`、`largeFolderTitleless`、`expandOnHover`（标题栏展开）、`demoIconCategory` 和 `fileFilters`（分类、搜索框、日期分组的显示开关）。设置仅影响桌面菜单，展开后的弹窗及原生配置继续可用。此能力可选声明以兼容旧宿主，旧构建显示原菜单。
 
 渲染包可选声明 `collection.renderer.itemMenu`。用户在绑定的桌面内容上右键时，`menu(ctx, model, request)` 的 `request.x/y` 与指针动作使用相同的局部坐标。用与单击一致的命中规则选中并高亮成员，返回 `ui.menu({collectionItem=成员.reference})`，即可交给宿主显示该成员的原生右键菜单。宿主复核当前实例成员与原生数据源。空白处可照常返回组件菜单。Dock、弹窗背景、菜单刷新和旧宿主省略这两个坐标。

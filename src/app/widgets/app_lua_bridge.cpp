@@ -13,7 +13,79 @@
 #include "navigation/search_match.h"
 #include "shell/shell_item_display_name.h"
 
+#include <algorithm>
+
 // Lua widget data conversion and application-service bridge.
+
+namespace {
+const std::vector<std::wstring>& VisibleGroupSources(const ScrollingItemWidget& group)
+{
+    if (const auto* files = dynamic_cast<const FileGroup*>(&group)) return files->GetVisibleSourceIds();
+    return static_cast<const CollectionGroup&>(group).GetVisibleCollectionIds();
+}
+
+std::string GroupSourceReference(const std::wstring& id)
+{
+    return snowdesktop::widget_runtime::MakeWidgetItemReference("collection.group-source", WideToUtf8(id));
+}
+}
+
+ScrollingItemWidget* DesktopApp::FindLuaCollectionGroup(const std::wstring& rendererId) const
+{
+    const size_t index = FindWidgetIndexById(rendererId);
+    if (index >= widgets_.size() || widgets_[index].type != DesktopWidgetType::LuaScript) return nullptr;
+    const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[index]);
+    if (owner.collectionRendererId != rendererId || !IsGroupWidgetType(owner.type)) return nullptr;
+    for (const auto& container : containers_)
+        if (auto* group = dynamic_cast<ScrollingItemWidget*>(container.get());
+            group && group->GetWidgetData() == &owner) return group;
+    return nullptr;
+}
+
+std::vector<LuaCollectionSource> DesktopApp::GetLuaCollectionSources(const std::wstring& rendererId) const
+{
+    const auto* group = FindLuaCollectionGroup(rendererId);
+    if (!group) return {};
+    const auto* files = dynamic_cast<const FileGroup*>(group);
+    const auto active = files ? files->GetActiveSourceId() : static_cast<const CollectionGroup*>(group)->GetActiveCollectionId();
+    const auto& ids = VisibleGroupSources(*group);
+    std::vector<LuaCollectionSource> sources;
+    sources.reserve(ids.size());
+    for (const auto& id : ids)
+        if (const auto index = FindWidgetIndexById(id); index < widgets_.size())
+            sources.push_back({GroupSourceReference(id), WideToUtf8(widgets_[index].title), id == active});
+    return sources;
+}
+
+bool DesktopApp::SelectLuaCollectionSource(const std::wstring& rendererId, std::uint64_t token, std::string_view reference)
+{
+    if (exitRequested_ || dragSession_.HasContext() || dragDropController_.IsTransportActive()) return false;
+    uiAnimationScheduler_.ScheduleOnce(0, [this, rendererId, token, reference = std::string(reference)](auto) {
+        if (exitRequested_ || dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
+            !widgetEngine_ || !widgetEngine_->CollectionPresentation(rendererId, token)) return;
+        auto* group = FindLuaCollectionGroup(rendererId);
+        if (!group) return;
+        const auto& sources = VisibleGroupSources(*group);
+        const auto selected = std::ranges::find_if(sources, [&](const auto& id) { return GroupSourceReference(id) == reference; });
+        auto* owner = group->GetWidgetData();
+        if (selected == sources.end() || owner->activeCategoryId == *selected) return;
+        owner->activeCategoryId = *selected;
+        owner->scrollOffset = 0;
+        group->SetFolderSearchScrollOffset(0);
+        if (auto* files = dynamic_cast<FileGroup*>(group)) files->InvalidateHostedView();
+        else static_cast<CollectionGroup*>(group)->InvalidateFilterCache();
+        if (GetOpenPopupWidget() == owner)
+        {
+            popupScrollOffset_ = 0;
+            InvalidateCollectionPopupContent();
+            RefreshOpenCollectionPopupGeometry();
+            InvalidateCollectionPopupControls();
+        }
+        (void)QueueDesktopWidgetComposition(owner->id);
+        RequestLayoutSave();
+    });
+    return true;
+}
 
 std::optional<DesktopApp::StorageRendererMember> DesktopApp::FindStorageRendererMember(
     size_t widgetIndex, std::string_view reference) const

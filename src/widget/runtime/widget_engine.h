@@ -279,6 +279,13 @@ struct LogicalSlotHostSurface
 
 
 
+struct LuaCollectionSource
+{
+    std::string reference;
+    std::string title;
+    bool active = false;
+};
+
 class WidgetEngine
 {
 public:
@@ -344,6 +351,9 @@ public:
         const LuaWidgetFilePickerRequest&)>;
     using LogicalSlotPickerCallback =
         std::function<bool(const LogicalSlotPickerRequest&)>;
+    using CollectionSourcesCallback = std::function<std::vector<LuaCollectionSource>(const std::wstring&)>;
+    using SelectCollectionSourceCallback =
+        std::function<bool(const std::wstring&, std::uint64_t, std::string_view)>;
     using WidgetTimerRequestCallback = std::function<UINT_PTR(const std::wstring& widgetId, UINT intervalMs)>;
     using WidgetTimerKillCallback = std::function<void(UINT_PTR timerId)>;
     using AudioAnalysisWakeCallback = std::function<void()>;
@@ -421,6 +431,11 @@ public:
     void SetLogicalSlotPickerCallback(LogicalSlotPickerCallback callback)
     {
         logicalSlotPickerCallback_ = std::move(callback);
+    }
+    void SetCollectionSourceCallbacks(CollectionSourcesCallback sources, SelectCollectionSourceCallback select)
+    {
+        collectionSourcesCallback_ = std::move(sources);
+        selectCollectionSourceCallback_ = std::move(select);
     }
     /** @brief 设置组件刷新截止时间请求回调（宿主返回统一调度令牌） */
     void SetWidgetTimerRequestCallback(WidgetTimerRequestCallback callback) { widgetTimerRequestCallback_ = std::move(callback); }
@@ -882,6 +897,8 @@ public:
     const snowdesktop::widget_runtime::LogicalSlotSnapshot* CollectionPresentation(
         const std::wstring& id, std::uint64_t token) const;
     bool OpenNativeCollection(const std::wstring& id, std::uint64_t token, std::string& error);
+    std::vector<LuaCollectionSource> NativeCollectionSources(const std::wstring& id, std::uint64_t token) const;
+    bool SelectNativeCollectionSource(const std::wstring& id, std::uint64_t token, std::string_view reference);
 
     /**
      * @brief 获取当前桌面选中项快照
@@ -1613,6 +1630,8 @@ private:
     NotifyCallback notifyCallback_;                     ///< 系统通知回调
     FilePickerCallback filePickerCallback_;             ///< 系统文件选择器回调
     LogicalSlotPickerCallback logicalSlotPickerCallback_;
+    CollectionSourcesCallback collectionSourcesCallback_;
+    SelectCollectionSourceCallback selectCollectionSourceCallback_;
     WidgetTimerRequestCallback widgetTimerRequestCallback_; ///< 请求宿主为 widget 开独立 timer
     WidgetTimerRequestCallback widgetAnimationTimerRequestCallback_;
     WidgetTimerKillCallback widgetTimerKillCallback_;   ///< 请求宿主关闭 widget 独立 timer

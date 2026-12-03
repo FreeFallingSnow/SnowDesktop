@@ -172,6 +172,8 @@ SNOW_WIDGET_PUBLIC_FUNCTION("shared", "publish", LuaSharedPublish, 2, nullptr, 0
 SNOW_WIDGET_PUBLIC_FUNCTION("shared", "unsubscribe", LuaSharedUnsubscribe, 2, nullptr, 0)
 
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "collectionItems", lua_CollectionItems, 2, "desktop.read", 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("widget", "collectionSources", lua_CollectionSources, 2, "desktop.read", 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("widget", "selectCollectionSource", lua_SelectCollectionSource, 2, "desktop.action", 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "openCollection", lua_OpenCollection, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("slots", "binding", lua_SlotsBinding, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("slots", "collection", lua_SlotsCollection, 2, nullptr, 0)

@@ -1754,6 +1754,11 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
             [this](const LogicalSlotPickerRequest& request) {
                 return OpenLuaLogicalSlotPicker(request);
             });
+        widgetEngine_->SetCollectionSourceCallbacks(
+            [this](const std::wstring& id) { return GetLuaCollectionSources(id); },
+            [this](const std::wstring& id, std::uint64_t token, std::string_view reference) {
+                return SelectLuaCollectionSource(id, token, reference);
+            });
         const HWND widgetAudioWakeWindow =
             controlHwnd_ ? controlHwnd_ : hwnd_;
         widgetEngine_->SetTaskWakeCallback(

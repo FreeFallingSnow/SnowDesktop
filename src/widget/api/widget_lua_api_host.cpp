@@ -206,6 +206,8 @@ void WidgetEngine::RegisterDrawAPI(lua_State* L)
     using snowdesktop::widget_runtime::lua_CalendarUpdate;
     using snowdesktop::widget_runtime::lua_CalendarRemove;
     using snowdesktop::widget_runtime::lua_CollectionItems;
+    using snowdesktop::widget_runtime::lua_CollectionSources;
+    using snowdesktop::widget_runtime::lua_SelectCollectionSource;
     using snowdesktop::widget_runtime::lua_OpenCollection;
     using snowdesktop::widget_runtime::lua_SlotsBinding;
     using snowdesktop::widget_runtime::lua_SlotsCollection;

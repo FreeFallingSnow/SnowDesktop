@@ -77,6 +77,7 @@
 #include "icons/large_icon_motion.h"
 class SettingsWindow;
 class WidgetEngine;
+struct LuaCollectionSource;
 struct LuaWidgetMenuItem;
 struct LuaApplicationCatalogSnapshot;
 class DockExternalMinimize;
@@ -3683,6 +3684,9 @@ private:
         const std::string& slotId, const std::vector<Item*>& sourceItems,
         std::size_t targetIndex);
     bool OpenLuaLogicalSlotPicker(const LogicalSlotPickerRequest& request);
+    ScrollingItemWidget* FindLuaCollectionGroup(const std::wstring& rendererId) const;
+    std::vector<LuaCollectionSource> GetLuaCollectionSources(const std::wstring& rendererId) const;
+    bool SelectLuaCollectionSource(const std::wstring& rendererId, std::uint64_t token, std::string_view reference);
     void ShowLogicalCollectionPopup(const LogicalSlotPickerRequest& request, POINT screenPoint);
     bool IsLuaLogicalSlotPickerOpen() const;
     bool LuaLogicalSlotPickerAccepts(std::string_view kind) const;
@@ -4623,6 +4627,8 @@ private:
     /** @name 部件拖拽/缩放状态 */
     /** @{ */
     size_t mouseDownWidgetIndex_ = static_cast<size_t>(-1);
+    // Native group popups share the owner's index with the Lua desktop face.
+    bool luaDesktopContentPressed_ = false;
     bool draggingWidget_ = false;
     bool resizingWidget_ = false;
     enum class WidgetAction { None, PendingMove, PendingResize, Move, Resize };

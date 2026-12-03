@@ -362,7 +362,7 @@ bool DesktopApp::TryStartWidgetContentDrag(POINT point, WPARAM keys)
         if (luaWidgetPanelMouseDown_)
             image = widgetEngine_->TakeInteractionImageDrag(
                 luaWidgetPanelRequest_.widgetId, luaWidgetPanelRequest_.surface);
-        else if (mouseDownWidgetIndex_ < widgets_.size() &&
+        else if (luaDesktopContentPressed_ && mouseDownWidgetIndex_ < widgets_.size() &&
             IsLuaDesktopSurface(widgets_[mouseDownWidgetIndex_]))
         {
             if (const auto* content = ResolveLuaWidgetContent(&widgets_[mouseDownWidgetIndex_]))
@@ -379,6 +379,7 @@ bool DesktopApp::TryStartWidgetContentDrag(POINT point, WPARAM keys)
     mouseDown_ = false;
     mouseDownHit_ = nullptr;
     mouseDownWidgetIndex_ = static_cast<size_t>(-1);
+    luaDesktopContentPressed_ = false;
     luaWidgetPanelMouseDown_ = false;
     luaWidgetPanelCaptureHwnd_ = nullptr;
     ReleaseCapturePreservingPointerState();

@@ -1177,6 +1177,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
     const bool rightDrop = rightButtonItemDrag_;
     if (!snowdesktop::drag_input_rules::IsItemDragRelease(
             rightDrop, rightButtonRelease)) return;
+    const bool luaDesktopContentPressed = std::exchange(luaDesktopContentPressed_, false);
     const bool wallpaperPressCanShowDesktop = !rightButtonRelease &&
         std::exchange(wallpaperPressCanShowDesktop_, false);
     if (!rightButtonRelease && !barWidgetPointer_.id.empty() &&
@@ -1762,7 +1763,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             !dragSession_.HasContext() && !dragDropController_.IsTransportActive() && !outsidePanelGeneration;
         ClearDockPressedState();
         RECT luaDamage{};
-        if (mouseDownWidgetIndex_ < widgets_.size() &&
+        if (luaDesktopContentPressed && mouseDownWidgetIndex_ < widgets_.size() &&
             IsLuaDesktopSurface(widgets_[mouseDownWidgetIndex_]) &&
             widgetEngine_)
         {

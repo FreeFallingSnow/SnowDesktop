@@ -364,6 +364,26 @@ bool WidgetEngine::OpenNativeCollection(const std::wstring& id, std::uint64_t to
     return false;
 }
 
+std::vector<LuaCollectionSource> WidgetEngine::NativeCollectionSources(
+    const std::wstring& id, std::uint64_t token) const
+{
+    const auto index = FindWidget(id);
+    if (index < 0 || previewOnly_ || !collectionSourcesCallback_) return {};
+    const auto& widget = widgets_[index];
+    if (!widget.valid || widget.preview || widget.runtimeToken != token || !widget.nativeCollectionAttached ||
+        !widget.manifest.extendsCollection ||
+        !WidgetDeclaresFeature(widget, "collection.renderer.groupSources")) return {};
+    return collectionSourcesCallback_(id);
+}
+
+bool WidgetEngine::SelectNativeCollectionSource(const std::wstring& id, std::uint64_t token, std::string_view reference)
+{
+    if (!trustedGestureState_.Active() || !selectCollectionSourceCallback_ || reference.empty()) return false;
+    const auto sources = NativeCollectionSources(id, token);
+    return std::ranges::any_of(sources, [reference](const auto& source) { return source.reference == reference; }) &&
+        selectCollectionSourceCallback_(id, token, reference);
+}
+
 bool WidgetEngine::RuntimeOpenHostLogicalSlotPicker(
     const std::wstring& widgetId, std::uint64_t ownerToken,
     std::string_view slotId, std::string& error, bool showCollection)

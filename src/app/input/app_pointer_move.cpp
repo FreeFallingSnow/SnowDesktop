@@ -727,7 +727,7 @@ void DesktopApp::OnMouseMoveAt(
 
     if (widgetAction_ != WidgetAction::None) UpdateWidgetHandleCursor(current);
 
-    if (!dragSession_.IsActive() && widgetAction_ == WidgetAction::None &&
+    if (luaDesktopContentPressed_ && !dragSession_.IsActive() && widgetAction_ == WidgetAction::None &&
         mouseDownWidgetIndex_ < widgets_.size() &&
         IsLuaDesktopSurface(widgets_[mouseDownWidgetIndex_]) &&
         widgetEngine_)

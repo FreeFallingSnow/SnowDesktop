@@ -60,13 +60,15 @@ local function readCollection(model, preview)
         model.projected[i] = {point=model.points[i]}
     end
     if not keepSelection then model.selectedRef, model.clickedRef = nil, nil end
+    return true
 end
 
 local function setup(context)
     return { axes = {{x=1,y=0,z=0}, {x=0,y=1,z=0}, {x=0,y=0,z=1}},
         points = {}, projected = {}, preview = context.preview, iconScale = 0, iconSizePercent = iconSizePercent(),
         canShowTooltip = not context.preview and widget.hasFeature("interaction.tooltip"),
-        canAnchorTooltip = widget.hasFeature("interaction.tooltip.anchor") }
+        canAnchorTooltip = widget.hasFeature("interaction.tooltip.anchor"),
+        canSwitchGroup = not context.preview and widget.hasFeature("collection.renderer.groupSources") }
 end
 
 local function rotate(model, axis, angle)
@@ -269,15 +271,79 @@ local function advanceWheel(model, wheel, dt)
     if needsPaint then widget.invalidate() end
 end
 
+local function groupButton(model, key, x, y, diameter, label, symbol, accent, selected, action, value)
+    local half = diameter/2
+    local hot = interaction.isHovered(key)
+    draw.rect(x-half, y-half, diameter, diameter, 0x23384C, half, hot and 0.88 or 0.68)
+    if selected then
+        draw.strokeRect(x-half, y-half, diameter, diameter, accent, half, 1.5, 0.94)
+    end
+    if type(symbol) == "number" then
+        draw.glyph(utf8.char(symbol), x, y, diameter*0.5, 0xF5FAFF, "fa", 1)
+    else
+        draw.text(x, y, symbol, diameter*0.58, 0xF5FAFF, diameter, true, false, diameter, 1, nil,
+            {x="center", y="center"})
+    end
+    interaction.region({key=key, shape={type="roundedRect", x=x-half, y=y-half,
+        width=diameter,height=diameter,radius=half}, cursor="hand", focusable=true,
+        tooltip=model.canShowTooltip and label or nil,
+        events={click={id=action,value=value},pointerEnter={id="group.hover"}},
+        accessibility={role="button",label=label}})
+end
+
+local function drawGroupSwitch(model, w, h, diameter, accent)
+    local margin = math.max(3, diameter*0.18)
+    local step = diameter*1.24
+    local x, y = w-margin-diameter/2, h-margin-diameter/2
+    local switchLabel = l10n.tr("lua_widget.icon_sphere.switch_group")
+    local activeIndex = 1
+    for i, source in ipairs(model.groups) do
+        if source.active then activeIndex = i break end
+    end
+    local title = model.groups[activeIndex].title
+    groupButton(model, "group.toggle", x, y, diameter, title ~= "" and title or switchLabel,
+        0xF5FD, accent, model.groupOpen, "group.toggle")
+    if not model.groupOpen then return end
+
+    local capacity = math.min(5, math.floor((y-margin-diameter/2)/step))
+    local paged = #model.groups > capacity
+    local pageSize = paged and capacity-1 or capacity
+    local pageCount = math.ceil(#model.groups/pageSize)
+    local page = (model.groupPage or math.floor((activeIndex-1)/pageSize)) % pageCount
+    local first = page*pageSize+1
+    for i = first, math.min(first+pageSize-1, #model.groups) do
+        local source = model.groups[i]
+        local row = i-first+1
+        local arc = math.sin(row/(capacity+1)*math.pi)*diameter*0.32
+        local symbol = source.title:sub(1, (utf8.offset(source.title, 2) or #source.title+1)-1)
+        groupButton(model, "group.source." .. source.reference, x-arc, y-row*step, diameter,
+            source.title ~= "" and source.title or switchLabel, symbol ~= "" and symbol or 0xF07B,
+            accent, source.active, "group.choose", source.reference)
+    end
+    if paged then
+        local row = capacity
+        groupButton(model, "group.next", x-diameter*0.16, y-row*step, diameter,
+            l10n.tr("lua_widget.icon_sphere.more_groups"), 0xF141, accent, false, "group.next", page+1)
+    end
+end
+
 local function render(context, model)
-    readCollection(model, model.preview)
-    if context.selected == false then model.selectedRef, model.clickedRef = nil, nil end
+    local changed = readCollection(model, model.preview)
+    if model.canSwitchGroup and (changed or not model.groups) then
+        model.groups = widget.collectionSources() or {}
+    end
+    if context.selected == false then
+        model.selectedRef, model.clickedRef, model.groupOpen = nil, nil, false
+    end
     local w, h = layout.width(), layout.height()
-    local short = math.min(w, h)
+    local diameter = math.min(30, math.max(17, math.min(w,h)*0.115))
+    local hasGroups = model.groups and #model.groups > 1 and math.min(w,h) >= 68
+    local sphereWidth = hasGroups and w-diameter*1.65 or w
+    local short = math.min(sphereWidth, h)
     if short < 2 then return end
     local theme = widget.theme()
     local fg = theme.contentTheme == 1 and 0x182E43 or 0xF5FAFF
-    local cx, cy = w / 2, h / 2
+    local cx, cy = sphereWidth / 2, h / 2
     local baseRadius = short * 0.39
     local iconSize = baseRadius * model.iconScale * model.iconSizePercent / 100
     -- Fit the furthest projected side at every depth, including the selection
@@ -289,7 +355,7 @@ local function render(context, model)
     project(model, cx, cy, radius, iconSize)
     if #model.projected == 0 then
         draw.text(cx, cy, l10n.tr("lua_widget.icon_sphere.drop"), short * 0.066, fg,
-            w * 0.9, true, true, h * 0.3, 1, nil, {x="center", y="center"})
+            sphereWidth * 0.9, true, true, h * 0.3, 1, nil, {x="center", y="center"})
     end
     for _, p in ipairs(model.projected) do
         local item = p.point.item
@@ -328,6 +394,7 @@ local function render(context, model)
             contextMenu={id="globe.menu", scope="component"}},
         accessibility = {role="button", label=l10n.tr("lua_widget.icon_sphere.open")},
     })
+    if hasGroups then drawGroupSwitch(model, w, h, diameter, theme.accentColor or 0x5099DB) end
 end
 
 local function stop(model)
@@ -339,8 +406,8 @@ end
 local function event(_, model, e)
     if e.kind == "settings.changed" then
         refreshIconSize(model)
-    elseif e.kind == "selection" and e.selected == false and model.selectedRef then
-        model.selectedRef, model.clickedRef = nil, nil
+    elseif e.kind == "selection" and e.selected == false and (model.selectedRef or model.groupOpen) then
+        model.selectedRef, model.clickedRef, model.groupOpen = nil, nil, false
         widget.invalidate()
     elseif e.kind == "frame" and e.id == FRAME and not model.drag then
         local dt = math.min(50, e.deltaMs or 0)
@@ -366,6 +433,39 @@ local function event(_, model, e)
                     storage.set("iconSizePercent", percent)
                     refreshIconSize(model)
                     return
+                end
+            end
+        elseif e.id == "group.toggle" then
+            model.groups = widget.collectionSources() or {}
+            stop(model)
+            model.groupOpen = not model.groupOpen and #model.groups > 1
+            model.groupPage = nil
+            widget.invalidate()
+        elseif e.id == "group.next" then
+            model.groupPage = e.value
+            widget.invalidate()
+        elseif e.id == "group.choose" then
+            if widget.selectCollectionSource(e.value) then
+                for _, source in ipairs(model.groups) do source.active = source.reference == e.value end
+                model.selectedRef, model.clickedRef = nil, nil
+                model.groupOpen = false
+                widget.invalidate()
+            end
+        elseif e.id == "group.hover" then
+            if not model.groupOpen then
+                local sources = widget.collectionSources() or {}
+                for i, source in ipairs(sources) do
+                    local previous = model.groups[i]
+                    if not previous or previous.reference ~= source.reference or previous.title ~= source.title or
+                        previous.active ~= source.active then
+                        model.groups = sources
+                        widget.invalidate()
+                        return
+                    end
+                end
+                if #sources ~= #model.groups then
+                    model.groups = sources
+                    widget.invalidate()
                 end
             end
         elseif e.id == "down" then
@@ -406,6 +506,11 @@ local function event(_, model, e)
             if sphereMoving(model) then hideTooltip(model) end
         elseif e.id == "select" or e.id == "activate" then
             if model.moved and e.source ~= "keyboard" then return end
+            if model.groupOpen then
+                model.groupOpen = false
+                widget.invalidate()
+                return
+            end
             local hit = e.source ~= "keyboard" and iconAt(model, e.x, e.y)
             local item = hit and hit.point.item
             if e.id == "select" then

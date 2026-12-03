@@ -349,6 +349,7 @@ void DesktopApp::OnRightButtonDown(
     pendingWidgetButtonAction_ = WidgetHit::None;
     mouseDownHit_ = pressed;
     mouseDownPoint_ = point;
+    luaDesktopContentPressed_ = false;
     rightButtonItemDrag_ = true;
     const HWND capture = dockHost ? dockHost->hwnd :
         handlingFloatingPopupInput_ ? floatingPopupHwnd_ : hwnd_;
