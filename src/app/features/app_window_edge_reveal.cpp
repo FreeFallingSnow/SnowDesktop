@@ -44,15 +44,28 @@ void DesktopApp::ToggleWindowEdgeReveal()
 {
     if (!generalSettings_.showDesktopOnWallpaperClick || !windowEdgeReveal_ || exitRequested_ || reloading_ ||
         mouseDown_ || marqueeActive_ || IsDesktopPlacementDragActive() ||
-        !controlHwnd_ || !windowEdgeReveal_->CanToggleFromWallpaper())
+        !controlHwnd_)
         return;
+    if (!windowEdgeReveal_->CanToggleFromWallpaper())
+    {
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input, L"Wallpaper Show Desktop: no eligible windows",
+            DiagnosticLogLevel::Debug);
+        return;
+    }
     // The Shell can wait for an app's window hook. Keep the receiving UI
     // thread free to acknowledge that hook while Explorer does the toggle.
-    shellModelWork_.Submit(L"show-desktop", [receiver = controlHwnd_] {
+    const bool queued = shellModelWork_.Submit(L"show-desktop", [receiver = controlHwnd_] {
         snowdesktop::dock_minimize::ArmShowDesktopAction(receiver);
         return snowdesktop::power_user_menu::ToggleDesktop();
     },
-        [](DWORD) {}, controlHwnd_, kBackgroundShellReadyMessage);
+        [](DWORD result) {
+            if (!ShouldWriteDiagnosticLog(DiagnosticLogModule::Input, DiagnosticLogLevel::Debug)) return;
+            const auto message = L"Wallpaper Show Desktop: Shell result=" + std::to_wstring(result);
+            WriteDiagnosticLogEntry(message.c_str(), DiagnosticLogLevel::Debug);
+        }, controlHwnd_, kBackgroundShellReadyMessage);
+    if (!queued)
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input, L"Wallpaper Show Desktop: request not queued",
+            DiagnosticLogLevel::Debug);
 }
 
 void DesktopApp::BeginWindowEdgeRevealPress(POINT point)
@@ -68,9 +81,15 @@ void DesktopApp::BeginWindowEdgeRevealPress(POINT point)
     const bool dismissibleLuaPanel = !luaWidgetPanelRequest_.widgetId.empty() &&
         luaWidgetPanelAnimation_.IsInteractive() &&
         (luaWidgetPanelRequest_.dismissOnOutside || luaWidgetPanelRequest_.modal);
-    if (dismissedMenuBeforeDispatch || HasActiveContextMenuSession() ||
-        IsCollectionPopupInteractive() || quickNavigation_->open || dismissibleLuaPanel)
+    const wchar_t* dismissal = nullptr;
+    if (dismissedMenuBeforeDispatch) dismissal = L"Wallpaper Show Desktop: press dismissed modern menu";
+    else if (HasActiveContextMenuSession()) dismissal = L"Wallpaper Show Desktop: context menu owns press";
+    else if (IsCollectionPopupInteractive()) dismissal = L"Wallpaper Show Desktop: collection popup owns press";
+    else if (quickNavigation_->open) dismissal = L"Wallpaper Show Desktop: quick navigation owns press";
+    else if (dismissibleLuaPanel) dismissal = L"Wallpaper Show Desktop: widget panel owns press";
+    if (dismissal)
     {
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input, dismissal, DiagnosticLogLevel::Debug);
         CancelWindowEdgeRevealClick();
         return;
     }
@@ -82,8 +101,11 @@ void DesktopApp::HandleWindowEdgeRevealClick(bool hiddenPress)
     CancelWindowEdgeRevealClick();
     // Restoring a Show Desktop group uses the first release, even when the
     // ordinary blank-wallpaper gesture waits to distinguish a double-click.
-    if ((windowEdgeReveal_ && windowEdgeReveal_->CanRestoreFromWallpaper()) ||
-        (!hiddenPress && !generalSettings_.doubleClickHideDesktop))
+    const bool restoring = windowEdgeReveal_ && windowEdgeReveal_->CanRestoreFromWallpaper();
+    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input,
+        restoring ? L"Wallpaper Show Desktop: release restores group" : L"Wallpaper Show Desktop: release without restore group",
+        DiagnosticLogLevel::Debug);
+    if (restoring || (!hiddenPress && !generalSettings_.doubleClickHideDesktop))
     {
         ToggleWindowEdgeReveal();
         return;

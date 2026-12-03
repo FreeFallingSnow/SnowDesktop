@@ -218,8 +218,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             snowdesktop::dock_input_diagnostics::RecordLayer(L"desktop-down-close", hwnd_, floatingDockVisible_,
                 static_cast<UINT>(msg));
-            if (msg == WM_LBUTTONDOWN)
-                CancelWindowEdgeRevealClick();
             CloseAllFloatingDocks(FloatingDockCloseFocusPolicy::PreserveCurrent);
             floatingDockEdgeSwipeDetector_.SuppressUntilEdgeLeave();
         }
