@@ -547,11 +547,13 @@ void DesktopApp::CancelFolderPreviewDragDwell()
     if (dwell.timerArmed) KillTimer(hwnd_, kFolderPreviewDragDwellTimerId);
     if (!dwell.path.empty()) ++dwell.request;
     dwell.path.clear();
+    dwell.navigation.reset();
     dwell.timerArmed = dwell.requested = false;
 }
 
 bool DesktopApp::UpdateFolderPreviewDragDwell(POINT point)
 {
+    using snowdesktop::folder_preview::HeaderControl;
     auto& dwell = folderPreviewDragDwell_;
     const bool external = dragDropController_.IsExternalDragActive();
     const auto& entries = dragSession_.SourceList().entries;
@@ -565,21 +567,38 @@ bool DesktopApp::UpdateFolderPreviewDragDwell(POINT point)
         return false;
     }
 
-    // Opening a directory can put a different folder beneath a stationary
-    // pointer. Require movement before tracking another candidate.
-    if (dwell.requested && std::abs(point.x - dwell.point.x) <= 2 &&
-        std::abs(point.y - dwell.point.y) <= 2) return true;
+    std::optional<HeaderControl> navigation;
+    if (folderPreview_ && IsCollectionPopupInteractive() &&
+        !PtInRect(&folderPreview_->inlineCollapseButton, point) &&
+        !PtInRect(&folderPreview_->inlineResizeHandle, point))
+    {
+        RECT panel = GetCollectionPopupRect(dockFolderPopupWidget_);
+        if (const auto* motion = GetCollectionPopupResizeTransition()) panel = motion->Panel(panel);
+        if (PtInRect(&panel, point))
+        {
+            const auto row = GetFolderPreviewNavigationRow(panel);
+            if (PtInRect(&row.back, point)) navigation = HeaderControl::Back;
+            else if (PtInRect(&row.home, point)) navigation = HeaderControl::Home;
+        }
+    }
 
-    const auto target = FindFolderPreviewTarget(point, false, true);
-    if (!target || (target->knownFile && !target->directoryShortcut))
+    // A page change can place a new target under the pointer. Require movement
+    // before tracking it, and leave a navigation button before using it again.
+    if (dwell.requested && ((navigation && navigation == dwell.navigation) ||
+        (std::abs(point.x - dwell.point.x) <= 2 && std::abs(point.y - dwell.point.y) <= 2))) return true;
+
+    const auto target = navigation ? std::nullopt : FindFolderPreviewTarget(point, false, true);
+    if (!navigation && (!target || (target->knownFile && !target->directoryShortcut)))
     {
         CancelFolderPreviewDragDwell();
         return false;
     }
-    if (dwell.requested || !PathsEqualInsensitive(dwell.path, target->path))
+    const auto& path = navigation ? dockFolderPopupWidget_.sourceFolderPath : target->path;
+    if (dwell.requested || dwell.navigation != navigation || !PathsEqualInsensitive(dwell.path, path))
     {
         CancelFolderPreviewDragDwell();
-        dwell.path = target->path;
+        dwell.path = path;
+        dwell.navigation = navigation;
         dwell.point = point;
         dwell.started = GetTickCount();
         ++dwell.request;
@@ -589,17 +608,20 @@ bool DesktopApp::UpdateFolderPreviewDragDwell(POINT point)
             kCollectionPopupDwellIntervalMs, nullptr) != 0;
     if (GetTickCount() - dwell.started < kCollectionPopupDwellDelayMs) return true;
 
-    const auto sourcePaths = external ? externalFileDropPaths_ : dragSession_.SourceList().FilePaths();
-    if (IsSelfContainedFolderDrop(sourcePaths, target->path))
+    if (target)
     {
-        CancelFolderPreviewDragDwell();
-        return false;
-    }
-    if (!target->inPopup && IsCollectionPopupHostedByFloatingWindow())
-    {
-        pendingCollectionPopupOpen_.reset();
-        BeginCollectionPopupClose(false);
-        if (IsCollectionPopupHostedByFloatingWindow()) return true;
+        const auto sourcePaths = external ? externalFileDropPaths_ : dragSession_.SourceList().FilePaths();
+        if (IsSelfContainedFolderDrop(sourcePaths, target->path))
+        {
+            CancelFolderPreviewDragDwell();
+            return false;
+        }
+        if (!target->inPopup && IsCollectionPopupHostedByFloatingWindow())
+        {
+            pendingCollectionPopupOpen_.reset();
+            BeginCollectionPopupClose(false);
+            if (IsCollectionPopupHostedByFloatingWindow()) return true;
+        }
     }
 
     if (dwell.timerArmed) KillTimer(hwnd_, kFolderPreviewDragDwellTimerId);
@@ -607,7 +629,18 @@ bool DesktopApp::UpdateFolderPreviewDragDwell(POINT point)
     dwell.requested = true;
     dwell.point = point;
     lastMousePoint_ = point;
-    TryFolderPreviewActivation(point, 0, {}, false, dwell.request);
+    if (!navigation)
+    {
+        TryFolderPreviewActivation(point, 0, {}, false, dwell.request);
+        return true;
+    }
+    if (navigation == HeaderControl::Back) NavigateFolderPreviewBack();
+    else RestoreFolderPreviewHome(true);
+    if (dragSession_.IsActive())
+    {
+        RefreshDwellDragTarget(point);
+        PresentPointerInteractionFrame();
+    }
     return true;
 }
 
@@ -725,7 +758,7 @@ void DesktopApp::ShowFolderPreviewDirectory(const std::wstring& path, bool fromF
 bool DesktopApp::NavigateFolderPreviewBack(bool keyboard)
 {
     using namespace snowdesktop::folder_preview;
-    if (!folderPreview_ || dragSession_.HasContext() || dragDropController_.IsTransportActive()) return false;
+    if (!folderPreview_) return false;
     folderReadWork_.Cancel(kResolveWorkKey);
     if (renameController_.IsActive()) CommitRename(false);
     if (!folderPreview_) return false;
@@ -780,6 +813,7 @@ void DesktopApp::RestoreFolderPreviewHome(bool present)
     if (folderPreview_->inlineBounds)
         CancelInlineFolderPreviewIconLoads(folderPreview_->hostWidgetId);
     if (dockFolderPopupContainer_) dockFolderPopupContainer_->SetSearchFocused(false);
+    PreserveDockFolderPopupDragSourceForTransition();
     auto session = std::move(*folderPreview_);
     folderPreview_.reset();
     const RECT previous = popupRect_;
@@ -797,7 +831,7 @@ void DesktopApp::RestoreFolderPreviewHome(bool present)
     dockFolderPopupAvailable_ = dockFolderPopupLoading_ = false;
     dockFolderPopupKnownItemCount_ = 0;
     bool restoreDesktopSelection = false;
-    if (present)
+    if (present && !dragSession_.HasContext() && !dragDropController_.IsTransportActive())
     {
         restoreDesktopSelection = SelectWidgetInteractionOwner(selectedOwner) || ClearSelection() ||
             !session.selectedDesktopKeys.empty() || !session.selectedFolderPaths.empty();
@@ -1595,7 +1629,8 @@ bool DesktopApp::HandleFolderPreviewHeaderPress(POINT point, bool keyboard)
     }
     if (PtInRect(&row.back, point))
     {
-        NavigateFolderPreviewBack(keyboard);
+        if (!dragSession_.HasContext() && !dragDropController_.IsTransportActive())
+            NavigateFolderPreviewBack(keyboard);
         return true;
     }
     if (PtInRect(&folderPreview_->inlineExplorerButton, point))

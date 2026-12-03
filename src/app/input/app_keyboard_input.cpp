@@ -918,7 +918,10 @@ bool DesktopApp::OnKeyDown(WPARAM key, bool repeated)
                     "escape");
         }
         else if (previewKeyboardTarget)
-            NavigateFolderPreviewBack(true);
+        {
+            if (!dragSession_.HasContext() && !dragDropController_.IsTransportActive())
+                NavigateFolderPreviewBack(true);
+        }
         else if (popupKeyboardTarget)
         {
             if (collectionPopupKeyboardReturn_)
@@ -991,7 +994,8 @@ bool DesktopApp::TryDismissPopupForEscape()
         return true;
     case PopupEscapeAction::CloseCollectionPopup:
         if (folderPreview_)
-            return NavigateFolderPreviewBack();
+            return !dragSession_.HasContext() && !dragDropController_.IsTransportActive() &&
+                NavigateFolderPreviewBack();
         pendingCollectionPopupOpen_.reset();
         CancelCollectionPopupDwell();
         CancelCollectionGroupTabDwell();

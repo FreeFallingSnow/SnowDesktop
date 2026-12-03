@@ -31,9 +31,12 @@ inline void ConfigureDirectoryView(DesktopWidget& view)
     view.showFileCategories = false;
 }
 
+enum class HeaderControl { Back, Home, Breadcrumb, Search };
+
 struct DragDwell
 {
     std::wstring path;
+    std::optional<HeaderControl> navigation;
     POINT point{};
     DWORD started = 0;
     std::uint64_t request = 0;
@@ -59,8 +62,6 @@ struct Breadcrumb
     std::wstring label;
     std::vector<std::wstring> hiddenParents;
 };
-
-enum class HeaderControl { Back, Home, Breadcrumb, Search };
 
 struct HeaderTarget
 {
