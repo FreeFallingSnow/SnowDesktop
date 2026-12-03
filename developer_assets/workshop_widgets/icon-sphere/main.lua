@@ -1,4 +1,7 @@
 local FRAME = "sphere.spin"
+local LAUNCH_FRAME = "sphere.launch"
+local LAUNCH_MS = 180
+local LAUNCH_PRESS_MS = 40
 local GROUP_SCROLL = "group.scroll"
 local GROUP_TRANSITION_MS = 210
 local GROUP_CONFIRM_TIMEOUT_MS = 2000
@@ -403,8 +406,8 @@ local function pointOpacity(p)
     return item and item.availability == "unavailable" and alpha * 0.45 or alpha
 end
 
-local function drawSpherePoint(p, options, selectedRef, short, accent, opacity)
-    local item, size = p.point.item, p.size
+local function drawSpherePoint(p, size, options, selectedRef, short, accent, opacity)
+    local item = p.point.item
     local alpha = pointOpacity(p)*opacity
     local left, top = p.x-size/2, p.y-size/2
     if item then
@@ -419,6 +422,24 @@ local function drawSpherePoint(p, options, selectedRef, short, accent, opacity)
         local index = (p.point.index - 1) % #colors + 1
         draw.rect(left, top, size, size, colors[index], size * 0.23, alpha)
         draw.glyph(utf8.char(glyphs[index]), p.x, p.y, size * 0.58, 0xFFFFFF, "fa", alpha)
+    end
+end
+
+local function launchVisual(model)
+    local pulse = model.launchPulse
+    if not pulse then return end
+    local elapsed = pulse.elapsed
+    local amount
+    if elapsed < LAUNCH_PRESS_MS then
+        amount = 0.28 + 0.72 * elapsed/LAUNCH_PRESS_MS
+    else
+        amount = (1 - (elapsed-LAUNCH_PRESS_MS)/(LAUNCH_MS-LAUNCH_PRESS_MS))^3
+    end
+    for _, p in ipairs(model.projected) do
+        local item = p.point.item
+        if item and item.reference == pulse.reference then
+            return p, p.size * (1 - 0.13*amount)
+        end
     end
 end
 
@@ -482,19 +503,21 @@ local function render(context, model)
     local accent = theme.accentColor or 0x5099DB
     local front = 1
     local appearance = model.iconAppearance
+    local launchPoint, launchSize = launchVisual(model)
     if appearance and model.canSampleDepth then
         appearance = depthAppearance
     elseif appearance and model.canSampleRear then
         for i, p in ipairs(model.projected) do
             if p.depth >= 0 then break end
-            drawSpherePoint(p, rearAppearance, model.selectedRef, short, accent, opacity)
+            drawSpherePoint(p, p == launchPoint and launchSize or p.size,
+                rearAppearance, model.selectedRef, short, accent, opacity)
             front = i+1
         end
         if front > 1 then
             for i = front, #model.projected do
                 local p = model.projected[i]
                 if p.point.item then
-                    local size = p.size
+                    local size = p == launchPoint and launchSize or p.size
                     draw.icon(p.point.item.reference, p.x-size/2, p.y-size/2, size,
                         pointOpacity(p)*opacity, sampleAppearance)
                 end
@@ -502,7 +525,9 @@ local function render(context, model)
         end
     end
     for i = front, #model.projected do
-        drawSpherePoint(model.projected[i], appearance, model.selectedRef, short, accent, opacity)
+        local p = model.projected[i]
+        drawSpherePoint(p, p == launchPoint and launchSize or p.size,
+            appearance, model.selectedRef, short, accent, opacity)
     end
     local hovered = hoveredItem(model)
     model.tooltip = hovered
@@ -547,11 +572,20 @@ end
 local function event(_, model, e)
     if e.kind == "visibility" and not e.visible then
         model.pendingGroup, model.groupTransition = nil, nil
+        model.launchPulse = nil
     elseif e.kind == "settings.changed" then
         refreshIconSize(model)
         refreshIconAppearance(model)
     elseif e.kind == "selection" and e.selected == false and model.selectedRef then
         model.selectedRef, model.clickedRef = nil, nil
+        widget.invalidate()
+    elseif e.kind == "frame" and e.id == LAUNCH_FRAME then
+        local pulse = model.launchPulse
+        if not pulse then return end
+        pulse.elapsed = pulse.elapsed + math.min(50, e.deltaMs or 0)
+        if pulse.elapsed >= LAUNCH_MS or not animation.requestFrame(LAUNCH_FRAME) then
+            model.launchPulse = nil
+        end
         widget.invalidate()
     elseif e.kind == "frame" and e.id == FRAME and not model.drag then
         local dt = math.min(50, e.deltaMs or 0)
@@ -609,6 +643,10 @@ local function event(_, model, e)
             end
             if targetIndex and targetIndex ~= currentIndex and widget.selectCollectionSource(e.value) then
                 stop(model)
+                if model.launchPulse then
+                    model.launchPulse = nil
+                    animation.cancelFrame(LAUNCH_FRAME)
+                end
                 model.groupTransition = nil
                 model.pendingGroup = {reference=e.value, expiresAt=time.monotonic()+GROUP_CONFIRM_TIMEOUT_MS,
                     direction=targetIndex < (currentIndex or 1) and -1 or 1}
@@ -677,7 +715,10 @@ local function event(_, model, e)
                 end
                 if not hit and not clearSelectionOnly then widget.openCollection() end
             elseif item and item.reference == model.clickedRef and item.availability == "available" then
-                task.start("shell.openItem", {ref=item.reference})
+                if task.start("shell.openItem", {ref=item.reference}) and animation.requestFrame(LAUNCH_FRAME) then
+                    model.launchPulse = {reference=item.reference, elapsed=0}
+                    widget.invalidate()
+                end
             elseif not hit and not model.clickedRef then
                 widget.openCollection()
             end
