@@ -1,12 +1,8 @@
 local FRAME = "sphere.spin"
 local LAUNCH_FRAME = "sphere.launch"
-local launchKeyframes = {
-    {time=0, scale=0.96},
-    {time=36, scale=0.86}, {time=148, scale=1},
-    {time=178, scale=0.91}, {time=260, scale=1},
-    {time=285, scale=0.95}, {time=350, scale=1},
-}
-local LAUNCH_MS = launchKeyframes[#launchKeyframes].time
+local LAUNCH_PERIOD_MS = 340
+local LAUNCH_DAMPING = 0.68
+local LAUNCH_MS = 3 * LAUNCH_PERIOD_MS
 local GROUP_SCROLL = "group.scroll"
 local GROUP_TRANSITION_MS = 210
 local GROUP_CONFIRM_TIMEOUT_MS = 2000
@@ -431,16 +427,11 @@ local function drawSpherePoint(p, size, options, selectedRef, short, accent, opa
 end
 
 local function launchScale(elapsed)
-    for i = 2, #launchKeyframes do
-        local target = launchKeyframes[i]
-        if elapsed < target.time then
-            local start = launchKeyframes[i-1]
-            local progress = (elapsed - start.time) / (target.time - start.time)
-            local eased = progress * progress * (3 - 2 * progress)
-            return start.scale + (target.scale - start.scale) * eased
-        end
-    end
-    return 1
+    local cycles = elapsed/LAUNCH_PERIOD_MS
+    local cycle = math.floor(cycles)
+    local arc = math.sin(math.pi * (cycles-cycle))
+    -- Match the Dock's gentle scale curve, including rest at each boundary.
+    return 1 - 0.14 * arc^2 * LAUNCH_DAMPING^cycle
 end
 
 local function launchVisual(model)
