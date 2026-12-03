@@ -1,5 +1,7 @@
 -- snowwidget: allow-full-surface-content
 local lake = resource.image("lake")
+local atlas = resource.image("elements")
+local scenery = module.require("modules/scenery.lua")
 
 -- Landmarks in the square source image. Revisit them if the artwork changes.
 local SOURCE_SIZE = 1254
@@ -12,15 +14,6 @@ local RIPPLE_DURATION = 1.32
 local FRAME = "lake-window.frame"
 local RIPPLE = "lake-window.ripple"
 local CLEAR_RIPPLE = "lake-window.clear-ripple"
-
-local inwardWood = {
-    { 0, 0x3A2B22 }, { 0.12, 0x946B4D }, { 0.64, 0x76533C },
-    { 0.86, 0x5C3D2D }, { 1, 0x2A1E18 },
-}
-local outwardWood = {
-    { 0, 0x2A1E18 }, { 0.14, 0x5C3D2D }, { 0.36, 0x76533C },
-    { 0.88, 0x946B4D }, { 1, 0x3A2B22 },
-}
 
 local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
@@ -43,38 +36,23 @@ local function coverCrop(width, height)
     return clamp(left, 0, SOURCE_SIZE - sourceWidth), 0, sourceWidth, SOURCE_SIZE
 end
 
-local function drawWindowFrame(width, height, frame)
-    draw.gradientRect(0, 0, width, frame, inwardWood, "vertical")
-    draw.gradientRect(0, height - frame, width, frame, outwardWood, "vertical")
-    draw.gradientRect(0, frame, frame, height - frame * 2, inwardWood, "horizontal")
-    draw.gradientRect(width - frame, frame, frame, height - frame * 2, outwardWood, "horizontal")
-end
-
-local function drawLakeShimmers(width, waterY, lakeHeight, seconds)
-    for index = 1, 12 do
-        local depth = 0.08 + ((index * 37) % 81) / 100
-        local phase = seconds * (0.68 + depth * 0.48) + index * 1.9
-        local x = width * (0.12 + ((index * 29) % 70) / 100) + math.sin(phase) * width * 0.012
-        local y = waterY + depth * lakeHeight
-        local length = width * (0.019 + depth * 0.038)
-        local opacity = (0.5 + 0.5 * math.sin(phase)) * (0.10 + depth * 0.12)
-        draw.line(x, y, x + length, y, 0.75, 0xE9ECE0, opacity)
-    end
-end
-
 local function ripplePixels(model, progress)
     local radius = 3 + progress * 26
     local trail = radius - 5
     local fade = (1 - progress) ^ 0.65
     local values = model.pixelValues
-    local colors = model.rippleColors
+    local highlights, shadows = model.rippleColors, model.rippleShadows
     for index, distance in ipairs(model.distances) do
-        local offset = math.abs(distance - radius)
-        local core = math.max(0, 1 - offset / 1.2)
-        local halo = math.max(0, 1 - offset / 3.1)
-        local echo = math.max(0, 1 - math.abs(distance - trail) / 1.65)
-        local alpha = math.floor((175 * core + 42 * halo + 70 * echo) * fade)
-        values[index] = colors[math.min(255, alpha)]
+        local offset = distance - radius
+        local crest = 151 * math.max(0, 1 - math.abs(offset) / 1.25)
+        local echo = 64 * math.max(0, 1 - math.abs(distance - trail) / 1.65)
+        local trough = 96 * math.max(0, 1 - math.abs(offset + 1.55) / 1.4)
+        local light = crest + echo - trough
+        if light >= 0 then
+            values[index] = highlights[math.floor(light * fade)]
+        else
+            values[index] = shadows[math.floor(-light * fade)]
+        end
     end
     return table.concat(values)
 end
@@ -89,6 +67,7 @@ local function setup()
         pulseStart = -0.48,
         distances = {},
         rippleColors = {},
+        rippleShadows = {},
         pixelValues = {},
         pane = nil,
     }
@@ -100,7 +79,8 @@ local function setup()
         end
     end
     for alpha = 0, 255 do
-        model.rippleColors[alpha] = string.char(227, 244, 236, alpha)
+        model.rippleColors[alpha] = string.char(241, 244, 222, alpha)
+        model.rippleShadows[alpha] = string.char(29, 68, 71, alpha)
     end
     model.image = resource.createImage(RIPPLE_SIZE, RIPPLE_SIZE,
         ripplePixels(model, 0.48 / RIPPLE_DURATION))
@@ -110,29 +90,38 @@ end
 local function render(_, model)
     local width, height = layout.width(), layout.height()
     if width <= 0 or height <= 0 then return end
-    local frame = math.min(15, math.min(width, height) * 0.046)
+    local shortest = math.min(width, height)
+    local frame = math.min(16, math.max(1, math.floor(shortest * 0.052 + 0.5)), shortest / 4)
     local cropX, cropY, cropWidth, cropHeight = coverCrop(width, height)
-    draw.imageRegion(lake, cropX, cropY, cropWidth, cropHeight, 0, 0, width, height)
+    local crop = { x = cropX, y = cropY, width = cropWidth, height = cropHeight }
+    draw.imageRegion(lake, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height)
 
-    local waterY = clamp((SHORE_Y - cropY) / cropHeight * height, frame, height - frame)
-    local lakeWidth = width - frame * 2
-    local lakeHeight = height - frame - waterY
-    if lakeHeight > 0 then
-        draw.pushClip(frame, waterY, lakeWidth, lakeHeight)
-        drawLakeShimmers(width, waterY, lakeHeight, model.time)
+    local waterY = clamp((SHORE_Y - crop.y) / crop.height * height, frame, height - frame)
+    local art = { x = frame, y = frame, width = width - frame * 2, height = height - frame * 2 }
+    local pane = { x = frame, y = waterY, width = art.width, height = height - frame - waterY }
+    draw.pushClip(art.x, art.y, art.width, art.height)
+    if pane.height > 0 then
+        draw.pushClip(pane.x, pane.y, pane.width, pane.height)
+        scenery.drawLake(lake, atlas, crop, width, height, pane, SHORE_Y, model.time)
         if model.pulseStart then
-            local centerX = frame + lakeWidth * model.rippleX
-            local centerY = waterY + lakeHeight * model.rippleY
-            local size = math.min(width * 0.34, height * 0.54)
+            local centerX = pane.x + pane.width * model.rippleX
+            local centerY = pane.y + pane.height * model.rippleY
+            local size = math.min(width * 0.36, height * 0.56)
             draw.imageFit(model.image, centerX - size / 2, centerY - size * 0.23,
                 size, size * 0.46, "fill")
         end
         draw.popClip()
+    end
+    scenery.drawAir(atlas, art, waterY, model.time)
+    scenery.drawReeds(pane, model.time)
+    draw.popClip()
+    scenery.drawFrame(atlas, width, height, frame)
 
-        model.pane = { x = frame, y = waterY, width = lakeWidth, height = lakeHeight }
+    if pane.height > 0 then
+        model.pane = pane
         interaction.region({
             key = "water",
-            shape = { type = "rect", x = frame, y = waterY, width = lakeWidth, height = lakeHeight },
+            shape = { type = "rect", x = pane.x, y = pane.y, width = pane.width, height = pane.height },
             cursor = "hand",
             focusable = true,
             tabIndex = 0,
@@ -142,7 +131,6 @@ local function render(_, model)
     else
         model.pane = nil
     end
-    drawWindowFrame(width, height, frame)
 end
 
 local function event(_, model, value)

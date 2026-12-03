@@ -10,7 +10,7 @@
   "license": "GPL-3.0-only",
   "name": "Alpine Lake Window",
   "nameKey": "lua_widget.neon_rain_window.name",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Look out through a wooden frame onto an alpine lake. Tap the water to send out a ripple.",
   "descriptionKey": "lua_widget.neon_rain_window.description",
   "locales": {
@@ -80,6 +80,7 @@
     "l10n.basic",
     "lifecycle.event",
     "lifecycle.model",
+    "module.package",
     "resource.image.rgba",
     "resource.package",
     "schedule.basic",
@@ -92,6 +93,10 @@
     "lake": {
       "type": "image",
       "path": "assets/alpine-lake.png"
+    },
+    "elements": {
+      "type": "image",
+      "path": "assets/window-elements.png"
     }
   },
   "preview": "workshop-preview.png"
