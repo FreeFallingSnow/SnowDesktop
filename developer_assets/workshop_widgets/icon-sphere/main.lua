@@ -298,7 +298,7 @@ local function advanceWheel(model, wheel, dt)
     if needsPaint then widget.invalidate() end
 end
 
-local function groupButton(key, x, y, diameter, label, symbol, accent, theme, selected, action, value, clip)
+local function groupButton(key, x, y, diameter, label, symbol, accent, theme, selected, action, value)
     local half = diameter/2
     local hot = interaction.isHovered(key)
     local light = theme.contentTheme == 1
@@ -314,24 +314,22 @@ local function groupButton(key, x, y, diameter, label, symbol, accent, theme, se
         draw.text(x, y, symbol, diameter*0.55, ink, diameter, true, false, diameter, 1, nil,
             {x="center", y="center"})
     end
-    local top, bottom = y-half, y+half
-    local shape = {type="roundedRect", x=x-half, y=top, width=diameter,height=diameter,radius=half}
-    if clip and (top < clip.top or bottom > clip.bottom) then
-        top, bottom = math.max(top, clip.top), math.min(bottom, clip.bottom)
-        shape = {type="rect", x=x-half, y=top, width=diameter, height=bottom-top}
-    end
+    local shape = {type="circle", x=x, y=y, radius=half}
     interaction.region({key=key, shape=shape, cursor="hand", focusable=true,
         events={click={id=action,value=value},pointerEnter={id="group.hover"},pointerLeave={id="group.leave"}},
         accessibility={role="button",label=label}})
-    return hot and {y=(top+bottom)/2,label=label} or nil
+    return hot and {left=x-half,y=y,size=diameter,label=label} or nil
 end
 
-local function drawGroupSwitch(model, w, h, diameter, handleReserve, theme)
+local function drawGroupList(model, w, h, cx, cy, sphereSize, diameter, handleReserve, theme)
     local margin = math.max(3, diameter*0.16)
-    local step = math.ceil(diameter*1.17)
     local toggleSize = math.min(46, diameter*1.32)
-    local switchX = w-margin-toggleSize/2
-    local switchY = h-handleReserve-margin-toggleSize/2
+    local orbit = sphereSize/2+diameter*0.55
+    local switchX = math.min(w-margin-toggleSize/2, cx+orbit+toggleSize)
+    local switchY = math.min(h-handleReserve-margin-toggleSize/2, cy+orbit*0.82+toggleSize/2)
+    local dx, dy = switchX-cx, switchY-cy
+    -- Leave space between the entire orbit and the larger close button.
+    orbit = math.min(orbit, math.sqrt(dx*dx+dy*dy)-(toggleSize+diameter)/2-margin)
     local accent = theme.accentColor or 0x5099DB
     local switchLabel = l10n.tr("lua_widget.icon_sphere.switch_group")
     local activeIndex = 1
@@ -341,51 +339,59 @@ local function drawGroupSwitch(model, w, h, diameter, handleReserve, theme)
     local title = model.groups[activeIndex].title
     local hint = groupButton("group.toggle", switchX, switchY, toggleSize, title ~= "" and title or switchLabel,
         model.groupOpen and 0xF00D or 0xF0C9, accent, theme, model.groupOpen, "group.toggle")
-    local laneWidth = diameter*1.72+8
     if model.groupOpen then
-        local bottom = math.floor(switchY-toggleSize/2-margin)
-        local extent = step*#model.groups
-        local top = math.max(margin, bottom-extent)
-        local left = w-laneWidth
+        local half = diameter/2
+        local verticalRoom = h-handleReserve-margin-half-cy
+        local finish = math.asin(math.min(math.sin(math.rad(57)), verticalRoom/orbit))
+        local start = math.min(math.rad(15), finish-math.rad(38))
+        local span = finish-start
+        local left = math.max(0, math.floor(cx+orbit*math.min(math.cos(start), math.cos(finish))-half))
+        local right = math.min(w, math.ceil(cx+orbit*math.cos(math.max(start, math.min(0,finish)))+half+6))
+        local top = math.floor(cy+orbit*math.sin(start)-half)
+        local bottom = math.ceil(cy+orbit*math.sin(finish)+half)
         local viewHeight = bottom-top
+        -- Host scrolling supplies a continuous offset. Convert that offset
+        -- to angular distance while keeping adjacent buttons a full step apart.
+        local step = math.min(viewHeight, math.ceil(viewHeight*diameter*1.15/(orbit*span)))
+        local extent = step*#model.groups
         local scroll = interaction.scroll({key=GROUP_SCROLL,
-            shape={type="rect", x=left, y=top, width=laneWidth, height=viewHeight}, contentHeight=extent})
+            shape={type="rect", x=left, y=top, width=right-left, height=viewHeight}, contentHeight=extent})
         local offset = math.min(scroll.offset, scroll.maximum)
         if model.revealActiveGroup then
             model.revealActiveGroup = nil
             local selectedTop = (activeIndex-1)*step
-            if selectedTop < offset or selectedTop+step > offset+scroll.viewportHeight then
-                local requested = math.max(0, math.min(scroll.maximum, selectedTop-math.floor((scroll.viewportHeight-step)/2)))
+            if selectedTop < offset or selectedTop+step > offset+viewHeight then
+                local requested = math.max(0, math.min(scroll.maximum, selectedTop-math.floor((viewHeight-step)/2)))
                 offset = interaction.setScrollOffset(GROUP_SCROLL, requested) or offset
             end
         end
-        draw.pushClip(left, top, laneWidth, viewHeight)
-        local first = math.floor(offset/step)+1
-        local last = math.min(#model.groups, math.ceil((viewHeight+offset)/step))
-        local clip = {top=top,bottom=bottom}
+        local spare = math.max(0, viewHeight-extent)
+        local first = math.max(1, math.ceil((offset-spare)/step+0.5))
+        local last = math.min(#model.groups, math.floor((offset-spare+viewHeight)/step+0.5))
         for i = first, last do
             local source = model.groups[i]
-            local y = top+(i-0.5)*step-offset
-            if y+diameter/2 > top and y-diameter/2 < bottom then
-                local distance = 2*(y-top)/viewHeight-1
-                local x = w-margin-diameter/2-5-diameter*0.36*distance*distance
-                local symbol = source.title ~= "" and utf8.char(utf8.codepoint(source.title)) or 0xF07B
-                hint = groupButton("group.source." .. source.reference, x, y, diameter,
-                    source.title ~= "" and source.title or switchLabel, symbol,
-                    accent, theme, source.active, "group.choose", source.reference, clip) or hint
-            end
+            local t = (spare+(i-0.5)*step-offset)/viewHeight
+            local angle = start+span*t
+            local x, y = cx+orbit*math.cos(angle), cy+orbit*math.sin(angle)
+            local symbol = source.title ~= "" and utf8.char(utf8.codepoint(source.title)) or 0xF07B
+            hint = groupButton("group.source." .. source.reference, x, y, diameter*(0.70+0.30*t),
+                source.title ~= "" and source.title or switchLabel, symbol,
+                accent, theme, source.active, "group.choose", source.reference) or hint
         end
-        draw.popClip()
     end
     if hint then
-        local unit = math.max(17, diameter*0.88)
-        local xEnd = w-laneWidth-2
-        local width = math.min(w*0.54, xEnd-2)
-        local y = math.max(unit/2, hint.y)
-        local light = theme.contentTheme == 1
-        draw.rect(xEnd-width, y-unit/2, width, unit, light and 0xF7FAFF or 0x172436, unit*0.25, 0.94)
-        draw.text(xEnd-width/2, y, hint.label, unit*0.62, light and 0x20364C or 0xF5FAFF,
-            width-8, true, false, unit, 1, nil, {x="center", y="center"})
+        local unit = math.max(17, hint.size*0.86)
+        local font = unit*0.62
+        local pad = font*0.60
+        local edge = hint.left-math.max(4, hint.size*0.14)
+        local width = math.min(edge-margin, math.ceil(draw.measureText(hint.label, font, 0, true).width+2*pad))
+        if width > 2*pad then
+            local y = math.max(unit/2, math.min(h-unit/2, hint.y))
+            local light = theme.contentTheme == 1
+            draw.rect(edge-width, y-unit/2, width, unit, light and 0xF7FAFF or 0x172436, unit*0.25, 0.94)
+            draw.text(edge-width/2, y, hint.label, font, light and 0x20364C or 0xF5FAFF,
+                width-2*pad, true, false, unit, 1, nil, {x="center", y="center"})
+        end
     end
 end
 
@@ -496,7 +502,7 @@ local function render(context, model)
             contextMenu={id="globe.menu", scope="component"}},
         accessibility = {role="button", label=l10n.tr("lua_widget.icon_sphere.open")},
     })
-    if hasGroups then drawGroupSwitch(model, w, h, diameter, handleReserve, theme) end
+    if hasGroups then drawGroupList(model, w, h, cx, cy, short, diameter, handleReserve, theme) end
 end
 
 local function stop(model)
