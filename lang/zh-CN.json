@@ -3090,5 +3090,8 @@
   "settings.animation.nativeWindowSlide.option.followMinimize": "跟随最小化动画",
   "settings.animation.nativeWindowSlide.option.slideToEdge": "划出到屏幕边缘",
   "app.settings.desktop_passthrough_hold_alt": "按住左 Alt 穿透桌面",
-  "app.settings.desktop_passthrough_hold_alt_hint": "按住左 Alt 时，鼠标可操作壁纸空白处。桌面、组件和 Dock 仍然可见。"
+  "app.settings.desktop_passthrough_hold_alt_hint": "按住左 Alt 时，鼠标可操作壁纸空白处。桌面、组件和 Dock 仍然可见。",
+  "settings.dock.runningAreaScope": "运行区配置",
+  "settings.dock.runningAreaScope.all": "全部",
+  "settings.dock.runningAreaScope.current": "仅当前屏幕"
 }

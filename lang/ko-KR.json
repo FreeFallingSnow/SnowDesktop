@@ -3090,5 +3090,8 @@
   "settings.animation.nativeWindowSlide.option.followMinimize": "최소화 애니메이션 따르기",
   "settings.animation.nativeWindowSlide.option.slideToEdge": "화면 가장자리로 밀어내기",
   "app.settings.desktop_passthrough_hold_alt": "왼쪽 Alt 키로 바탕 화면 통과",
-  "app.settings.desktop_passthrough_hold_alt_hint": "왼쪽 Alt 키를 누른 채 배경 화면의 빈 곳을 마우스로 조작할 수 있습니다. 바탕 화면, 위젯, Dock은 계속 표시됩니다."
+  "app.settings.desktop_passthrough_hold_alt_hint": "왼쪽 Alt 키를 누른 채 배경 화면의 빈 곳을 마우스로 조작할 수 있습니다. 바탕 화면, 위젯, Dock은 계속 표시됩니다.",
+  "settings.dock.runningAreaScope": "실행 중인 앱 영역",
+  "settings.dock.runningAreaScope.all": "전체",
+  "settings.dock.runningAreaScope.current": "현재 화면만"
 }

@@ -3090,5 +3090,8 @@
   "settings.animation.nativeWindowSlide.option.followMinimize": "Follow minimize animation",
   "settings.animation.nativeWindowSlide.option.slideToEdge": "Slide out to screen edges",
   "app.settings.desktop_passthrough_hold_alt": "Hold Left Alt for desktop passthrough",
-  "app.settings.desktop_passthrough_hold_alt_hint": "Hold Left Alt to interact with empty wallpaper areas with the mouse. The desktop, widgets, and Dock stay visible."
+  "app.settings.desktop_passthrough_hold_alt_hint": "Hold Left Alt to interact with empty wallpaper areas with the mouse. The desktop, widgets, and Dock stay visible.",
+  "settings.dock.runningAreaScope": "Running area settings",
+  "settings.dock.runningAreaScope.all": "All",
+  "settings.dock.runningAreaScope.current": "Current screen only"
 }

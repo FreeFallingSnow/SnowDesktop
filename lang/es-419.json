@@ -3090,5 +3090,8 @@
   "settings.animation.nativeWindowSlide.option.followMinimize": "Seguir la animación de minimización",
   "settings.animation.nativeWindowSlide.option.slideToEdge": "Deslizar hacia los bordes de la pantalla",
   "app.settings.desktop_passthrough_hold_alt": "Mantener Alt izquierdo para atravesar el escritorio",
-  "app.settings.desktop_passthrough_hold_alt_hint": "Mantén presionada la tecla Alt izquierda para usar el mouse en zonas vacías del fondo. El escritorio, los widgets y el Dock siguen visibles."
+  "app.settings.desktop_passthrough_hold_alt_hint": "Mantén presionada la tecla Alt izquierda para usar el mouse en zonas vacías del fondo. El escritorio, los widgets y el Dock siguen visibles.",
+  "settings.dock.runningAreaScope": "Área de aplicaciones abiertas",
+  "settings.dock.runningAreaScope.all": "Todas",
+  "settings.dock.runningAreaScope.current": "Solo esta pantalla"
 }

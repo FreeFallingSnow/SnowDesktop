@@ -3090,5 +3090,8 @@
   "settings.animation.nativeWindowSlide.option.followMinimize": "最小化アニメーションに従う",
   "settings.animation.nativeWindowSlide.option.slideToEdge": "画面の端へスライド",
   "app.settings.desktop_passthrough_hold_alt": "左 Alt キーを押してデスクトップを透過",
-  "app.settings.desktop_passthrough_hold_alt_hint": "左 Alt キーを押している間、壁紙の空いている場所をマウスで操作できます。デスクトップ、ウィジェット、Dock は表示されたままです。"
+  "app.settings.desktop_passthrough_hold_alt_hint": "左 Alt キーを押している間、壁紙の空いている場所をマウスで操作できます。デスクトップ、ウィジェット、Dock は表示されたままです。",
+  "settings.dock.runningAreaScope": "実行中のアプリ領域",
+  "settings.dock.runningAreaScope.all": "すべて",
+  "settings.dock.runningAreaScope.current": "この画面のみ"
 }

@@ -3090,5 +3090,8 @@
   "settings.animation.nativeWindowSlide.option.followMinimize": "Suivre l’animation de réduction",
   "settings.animation.nativeWindowSlide.option.slideToEdge": "Glisser vers les bords de l’écran",
   "app.settings.desktop_passthrough_hold_alt": "Maintenir Alt gauche pour traverser le bureau",
-  "app.settings.desktop_passthrough_hold_alt_hint": "Maintenez la touche Alt gauche pour utiliser la souris dans les zones vides du fond d’écran. Le bureau, les widgets et le Dock restent visibles."
+  "app.settings.desktop_passthrough_hold_alt_hint": "Maintenez la touche Alt gauche pour utiliser la souris dans les zones vides du fond d’écran. Le bureau, les widgets et le Dock restent visibles.",
+  "settings.dock.runningAreaScope": "Zone des applications ouvertes",
+  "settings.dock.runningAreaScope.all": "Toutes",
+  "settings.dock.runningAreaScope.current": "Cet écran uniquement"
 }
