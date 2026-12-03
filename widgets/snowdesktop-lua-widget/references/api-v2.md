@@ -222,6 +222,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 
 - `widget.define(definition)`：校验并返回 v2 描述符。`render` 与 `view` 必须二选一，可选
   `backgroundLayer`、`setup`、`panel`、`dialog`、`popover`、`statusBar`、`dock`、`event`、`menu` 和 `dispose`。
+  `useCustomStyle=true, lockAppearance=true` 固定为定义声明的宿主外壳样式，忽略已保存的外观覆盖和全局跟随选项。宿主隐藏外观控件并拒绝外观写入，组件自身的声明式设置仍可修改。通过 `widget.appearance.lock` 探测支持。旧宿主沿用普通的自定义样式。
   `backgroundLayer={render,opacity?,blurRadius?}` 要求 feature `widget.backgroundLayer`，只为
   desktop surface 绘制非交互装饰层。它复用现有 `draw.*` 图元和图片句柄，但不能注册
   `interaction.region` 或原生 marquee。宿主将其离屏录制并按圆角裁切，合成顺序为原生
@@ -3192,6 +3193,7 @@ HTTPS URL；`http:`、`file:`、自定义 scheme、localhost、局域网和 IP �
 - `draw.icon(ref, x, y, size?, alpha?, options?)`：要求 `desktop.read`，接受当前实例由
   `app.search`、`desktop.search`、`everything.search` 或 `widget.collectionItems()` 返回且仍有效的不透明引用。
   声明并探测 `draw.icon.desktopAppearance` 后，设置 `options.desktopAppearance=true`，可在已绑定收纳组件的桌面渲染中使用宿主图标美化。宿主模块开启且原生图标可用时应用相应样式。毛玻璃使用组件共享的背景采样，按图标形状和 `alpha` 合成。其他情形回退普通图标绘制。
+  已声明并探测可选特性 `draw.icon.sceneBackdrop` 时，先用 `backdropPass="rear"` 绘制要参与取样的后层图标，再用 `backdropPass="sample"` 提交前层玻璃区域，最后以普通 `desktopAppearance=true` 绘制前层图标。`sample` 仅模糊同一次渲染中已提交的后层图标，由前层图标的玻璃形状及透明度限定，玻璃关闭时不出图。缺少特性时用原有单次绘制。
 
 颜色是 `0xRRGGBB`，透明度单独传入。`draw.image` 在 v2 中只接受
 `resource.image()` 返回的不透明句柄；字体句柄可传给 `draw.text` 和

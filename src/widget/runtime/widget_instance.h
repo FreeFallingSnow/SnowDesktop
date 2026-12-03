@@ -232,6 +232,7 @@ struct LuaWidget
     int ref = LUA_NOREF;                 ///< Lua 注册表引用，LUA_NOREF 表示无效
     bool valid = false;                  ///< 是否已成功加载且可执行
     bool customStyle = false;            ///< 是否启用了自定义主题样式
+    bool lockAppearance = false;
     bool followPersonalizationDefault = false; ///< 尚未保存外观状态时是否默认跟随全局
     bool hasBackgroundLayer = false;     ///< 是否声明桌面装饰背景层
     WidgetBarPresentation barPresentation;

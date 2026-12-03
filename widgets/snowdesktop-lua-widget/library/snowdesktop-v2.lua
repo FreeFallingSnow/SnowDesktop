@@ -710,6 +710,7 @@
 ---@field dispose? fun(context: SnowWidgetContext, model: any, reason: 'unload'|'hotReload'|'shutdown'|string) Runs at most once before the instance VM is released.
 ---@field migrateStorage? fun(oldVersion: integer, newVersion: integer) Runs before setup when persisted storage must be upgraded.
 ---@field useCustomStyle? boolean
+---@field lockAppearance? boolean Keep the definition's host panel style fixed when useCustomStyle is true.
 ---@field followPersonalizationDefault? boolean
 ---@field showTitle? boolean Enables the host bottom move bar and displays the component title; false reserves only compact lower-left move and lower-right resize handles while hovering and leaves the remaining desktop surface to component content.
 ---@field bottomBarHover? boolean Shows an enabled host bottom bar only while hovering; defaults to true and has no effect when showTitle is false.
@@ -2853,7 +2854,7 @@ function draw.glyph(glyph, centerX, centerY, size, color, iconFont, alpha) end
 ---@param y number
 ---@param size? number
 ---@param alpha? number
----@param options? { desktopAppearance?: boolean } Requires `draw.icon.desktopAppearance` for bound native collection items.
+---@param options? { desktopAppearance?: boolean, backdropPass?: 'rear'|'sample' } The optional scene pass requires `draw.icon.sceneBackdrop`.
 function draw.icon(reference, x, y, size, alpha, options) end
 
 ---@class snow.interaction

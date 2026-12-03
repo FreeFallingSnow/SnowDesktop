@@ -3154,7 +3154,7 @@ private:
         RECT destination, float opacity = 1.0f,
         std::uintptr_t ownerKey = 0, bool preserveAspectRatio = true, bool shareWidgetBackdrop = false);
     bool DrawLuaCollectionIcon(ID2D1DeviceContext* context, const LuaCollectionIconSource& source,
-        RECT bounds, RECT clip, float opacity);
+        RECT bounds, RECT clip, float opacity, LuaCollectionIconPass pass, ID2D1Bitmap* fallback);
     std::uintptr_t GetD2DIconCacheKey(HBITMAP hbm, bool beautified) const;
     void EraseD2DIconCacheForBitmap(HBITMAP hbm);
     bool ShouldBeautifyIconBitmap(bool iconIsMediaThumbnail) const;
@@ -3315,6 +3315,7 @@ private:
      * @param isMove 是否为移动操作
      */
     bool PlaceWidgetWithDisplacement(size_t widgetIndex, GridCell targetCell, GridSpan targetSpan, bool isMove = false);
+    RECT GetWidgetPlacementTargetRect(const DesktopWidget& widget) const;
     size_t HitTestWidgetPairTarget(POINT point, size_t sourceIndex,
         std::wstring_view sourceGroupId = {}) const;
     std::optional<GridSpan> GetWidgetPairGroupSpan(size_t sourceIndex, size_t targetIndex,

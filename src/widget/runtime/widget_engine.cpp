@@ -1127,6 +1127,10 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
         customStyle = lua_toboolean(state, -1) != 0;
     lua_pop(state, 1);
 
+    lua_getfield(state, -1, "lockAppearance");
+    const bool lockAppearance = customStyle && lua_isboolean(state, -1) && lua_toboolean(state, -1);
+    lua_pop(state, 1);
+
     bool followPersonalizationDefault = false;
     lua_getfield(state, -1, "followPersonalizationDefault");
     if (!lua_isnil(state, -1))
@@ -1258,6 +1262,7 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     w.ref = ref;
     w.valid = true;
     w.customStyle = customStyle;
+    w.lockAppearance = lockAppearance;
     w.followPersonalizationDefault = followPersonalizationDefault;
     w.hasBackgroundLayer = hasBackgroundLayer;
     barPresentation.statusRevision = barPresentation.dockRevision = ++barRevision_;

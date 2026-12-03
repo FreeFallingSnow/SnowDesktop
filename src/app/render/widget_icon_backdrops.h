@@ -6,6 +6,7 @@
 #include "ui/render/icon_backdrop_clip.h"
 
 #include <memory>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -29,7 +30,10 @@ public:
     void BeginDraw(const RECT& bounds = {}) { candidateBounds_ = bounds; DiscardDraw(); }
     void Collect(Request request) { candidate_.push_back(std::move(request)); }
     void CollectShared(PanelBackdropIcon icon) { sharedCandidate_.push_back(std::move(icon)); }
-    void DiscardDraw() { candidate_.clear(); sharedCandidate_.clear(); }
+    void CollectRearIcon(ID2D1Bitmap* bitmap, const RECT& bounds, float opacity);
+    void DrawRearIconSample(ID2D1DeviceContext* context, ID2D1DeviceContext* recorder,
+        const RECT& bounds, const RECT& clip, IconBeautifyShape shape, float blurRadius, float opacity);
+    void DiscardDraw() { candidate_.clear(); sharedCandidate_.clear(); ClearRearScene(); }
 
     template<class Compositor>
     void Publish(Compositor& compositor, float opacity = 1.0f,
@@ -49,6 +53,7 @@ public:
         sharedBounds_ = candidateBounds_;
         sharedIcons_.swap(sharedCandidate_);
         sharedCandidate_.clear();
+        ClearRearScene();
         Restore(compositor, opacity, panelKey, drawDevice);
     }
 
@@ -108,6 +113,13 @@ public:
     }
 
 private:
+    struct RearIcon
+    {
+        Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
+        RECT bounds;
+        float opacity;
+    };
+    void ClearRearScene();
     struct Panel { Request request; };
     static std::uintptr_t Key(const Panel& panel)
     {
@@ -125,6 +137,10 @@ private:
     RECT candidateBounds_{}, sharedBounds_{};
     std::vector<PanelBackdropIcon> sharedCandidate_, sharedIcons_;
     mutable bool sharedRegistered_ = false;
+    RECT rearBounds_{};
+    std::vector<RearIcon> rearIcons_;
+    Microsoft::WRL::ComPtr<ID2D1CommandList> rearInk_;
+    std::map<int, Microsoft::WRL::ComPtr<ID2D1Effect>> rearBlurs_;
     float configuredIconBlur_ = 0.f;
 };
 

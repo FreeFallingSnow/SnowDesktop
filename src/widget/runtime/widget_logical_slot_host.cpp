@@ -356,14 +356,18 @@ void WidgetEngine::SyncCollectionPresentation(const std::wstring& id, size_t cou
 }
 
 bool WidgetEngine::DrawNativeCollectionIcon(const std::wstring& id, std::uint64_t token, const std::string& reference,
-    ID2D1DeviceContext* context, RECT bounds, RECT clip, float opacity) const
+    ID2D1DeviceContext* context, RECT bounds, RECT clip, float opacity,
+    LuaCollectionIconPass pass, ID2D1Bitmap* fallback) const
 {
     if (!collectionIconPaint_) return false;
     const auto index = FindWidget(id);
     if (index < 0 || widgets_[index].runtimeToken != token || widgets_[index].preview) return false;
-    const auto& icons = widgets_[index].collectionIcons;
+    const auto& widget = widgets_[index];
+    if (pass != LuaCollectionIconPass::Paint && !WidgetDeclaresFeature(widget, "draw.icon.sceneBackdrop"))
+        return false;
+    const auto& icons = widget.collectionIcons;
     const auto icon = icons.find(reference);
-    return icon != icons.end() && collectionIconPaint_(context, icon->second, bounds, clip, opacity);
+    return icon != icons.end() && collectionIconPaint_(context, icon->second, bounds, clip, opacity, pass, fallback);
 }
 
 bool WidgetEngine::OpenNativeCollection(const std::wstring& id, std::uint64_t token, std::string& error)

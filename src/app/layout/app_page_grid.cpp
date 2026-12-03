@@ -1334,6 +1334,11 @@ void DesktopApp::SetIconBeautifySettings(
     quickNavigation_->appIconCache.clear();
     privacyFileIconBitmap_.Reset();
     privacyFolderIconBitmap_.Reset();
+    // Retained Lua storage surfaces own their icon glass requests. Refresh
+    // them alongside the desktop cache when the shared material changes.
+    for (const auto& widget : widgets_)
+        if (widget.HasCollectionRenderer())
+            (void)QueueDesktopWidgetComposition(widget.id);
     InvalidateDragStaticScene();
     if (updateKind == snowdesktop::IconBeautifyUpdateKind::Commit)
         SaveLayoutSlots();

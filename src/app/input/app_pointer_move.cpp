@@ -1149,21 +1149,21 @@ void DesktopApp::OnMouseMoveAt(
             widgetCollectionGroupTargetIndex_ = groupTarget;
             widgetCollectionGroupInsertIndex_ =
                 static_cast<size_t>(-1);
-            for (auto& container : containers_)
+            // The renderer's canvas replaces the group's desktop tabs.
+            if (!widgets_[groupTarget].HasCollectionRenderer() || GetOpenPopupWidget() == &widgets_[groupTarget])
             {
-                auto* group =
-                    dynamic_cast<WidgetContainer*>(
-                        container.get());
-                if (!group ||
-                    group->GetWidgetData() != &widgets_[groupTarget])
-                    continue;
-                Slot* slot = nullptr;
-                HitRegion region = group->HitTestDrag(current, slot);
-                if (snowdesktop::group_tab_drag_preview::IsTabInsertion(slot, region))
-                    widgetCollectionGroupInsertIndex_ =
-                        std::min(group->GetDropInsertIndex(slot, region),
-                            widgets_[groupTarget].childWidgetIds.size());
-                break;
+                for (auto& container : containers_)
+                {
+                    auto* group = dynamic_cast<WidgetContainer*>(container.get());
+                    if (!group || group->GetWidgetData() != &widgets_[groupTarget]) continue;
+                    Slot* slot = nullptr;
+                    const HitRegion region = group->HitTestDrag(current, slot);
+                    if (snowdesktop::group_tab_drag_preview::IsTabInsertion(slot, region))
+                        widgetCollectionGroupInsertIndex_ =
+                            std::min(group->GetDropInsertIndex(slot, region),
+                                widgets_[groupTarget].childWidgetIds.size());
+                    break;
+                }
             }
             widgetDockTarget_ = false;
             widgetDockTargetContainer_ = nullptr;

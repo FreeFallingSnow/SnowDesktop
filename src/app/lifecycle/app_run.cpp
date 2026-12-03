@@ -1760,8 +1760,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 return SelectLuaCollectionSource(id, token, reference);
             });
         widgetEngine_->SetCollectionIconPaint([this](ID2D1DeviceContext* context,
-            const LuaCollectionIconSource& source, RECT bounds, RECT clip, float opacity) {
-            return DrawLuaCollectionIcon(context, source, bounds, clip, opacity);
+            const LuaCollectionIconSource& source, RECT bounds, RECT clip, float opacity,
+            LuaCollectionIconPass pass, ID2D1Bitmap* fallback) {
+            return DrawLuaCollectionIcon(context, source, bounds, clip, opacity, pass, fallback);
         });
         widgetEngine_->SetGameArtworkCallbacks(
             [this](std::uint64_t id, const LuaGameArtworkRequest& request) { return RequestLuaGameArtwork(id, request); },

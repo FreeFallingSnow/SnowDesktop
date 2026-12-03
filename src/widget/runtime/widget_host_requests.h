@@ -44,6 +44,8 @@ struct LuaCollectionIconSource
     std::size_t folderIndex = 0;
 };
 
+enum class LuaCollectionIconPass { Paint, Rear, Sample };
+
 /**
  * @struct LuaInlineTextEditRequest
  * @brief 内联文本编辑请求，由 Lua 脚本发起，宿主编排文本输入

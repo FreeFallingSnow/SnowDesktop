@@ -283,35 +283,50 @@ int lua_DrawIcon(lua_State* L)
     float alpha = static_cast<float>(luaL_optnumber(L, 5, 1.0));
     if (!s || !s->ctx || path.empty()) return 0;
 
-    if (s->engine && s->engine->IsPreviewOnly())
-    {
-        DrawSimulatedPreviewIcon(s, path,
-            ReadLuaPreviewIconTitle(L, 1, path),
-            x, y, size, alpha);
-        return 0;
-    }
-
-    if (lua_istable(L, 6) && s->engine && std::string_view(s->surfaceKind) == "desktop" &&
-        std::isfinite(x) && std::isfinite(y) && std::isfinite(size) && std::isfinite(alpha) &&
-        std::abs(x) <= 65536.f && std::abs(y) <= 65536.f && size > 0.f && size <= 65536.f)
+    bool appearance = false;
+    auto pass = LuaCollectionIconPass::Paint;
+    if (lua_istable(L, 6))
     {
         lua_getfield(L, 6, "desktopAppearance");
-        const bool appearance = lua_isboolean(L, -1) && lua_toboolean(L, -1);
+        appearance = lua_isboolean(L, -1) && lua_toboolean(L, -1);
         lua_pop(L, 1);
         if (appearance)
         {
-            const auto& frame = s->widgetRect;
-            const RECT bounds{std::lround(frame.left + x), std::lround(frame.top + y),
-                std::lround(frame.left + x + size), std::lround(frame.top + y + size)};
-            const RECT clip{std::lround(frame.left), std::lround(frame.top),
-                std::lround(frame.right), std::lround(frame.bottom)};
-            if (s->engine->DrawNativeCollectionIcon(BoundWidgetId(L), BoundWidgetRuntimeToken(L), reference,
-                    s->ctx, bounds, clip, std::clamp(alpha, 0.0f, 1.0f))) return 0;
+            lua_getfield(L, 6, "backdropPass");
+            const char* mode = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : nullptr;
+            if (mode && std::string_view(mode) == "rear") pass = LuaCollectionIconPass::Rear;
+            if (mode && std::string_view(mode) == "sample") pass = LuaCollectionIconPass::Sample;
+            lua_pop(L, 1);
         }
     }
+    if (s->engine && s->engine->IsPreviewOnly())
+    {
+        if (pass != LuaCollectionIconPass::Sample)
+            DrawSimulatedPreviewIcon(s, path, ReadLuaPreviewIconTitle(L, 1, path), x, y, size, alpha);
+        return 0;
+    }
+
+    const bool native = appearance && s->engine && std::string_view(s->surfaceKind) == "desktop" &&
+        std::isfinite(x) && std::isfinite(y) && std::isfinite(size) && std::isfinite(alpha) &&
+        std::abs(x) <= 65536.f && std::abs(y) <= 65536.f && size > 0.f && size <= 65536.f;
+    RECT bounds{}, clip{};
+    if (native)
+    {
+        const auto& frame = s->widgetRect;
+        bounds = {std::lround(frame.left + x), std::lround(frame.top + y),
+            std::lround(frame.left + x + size), std::lround(frame.top + y + size)};
+        clip = {std::lround(frame.left), std::lround(frame.top),
+            std::lround(frame.right), std::lround(frame.bottom)};
+        if (s->engine->DrawNativeCollectionIcon(BoundWidgetId(L), BoundWidgetRuntimeToken(L), reference,
+                s->ctx, bounds, clip, std::clamp(alpha, 0.0f, 1.0f), pass)) return 0;
+    }
+    if (pass == LuaCollectionIconPass::Sample) return 0;
 
     auto* bitmap = LoadWidgetShellIcon(s, path);
     if (!bitmap) return 0;
+    if (native && pass == LuaCollectionIconPass::Rear)
+        (void)s->engine->DrawNativeCollectionIcon(BoundWidgetId(L), BoundWidgetRuntimeToken(L), reference,
+            s->ctx, bounds, clip, std::clamp(alpha, 0.0f, 1.0f), pass, bitmap);
     D2D1_RECT_F dst = D2D1::RectF(x + s->widgetRect.left, y + s->widgetRect.top,
         x + s->widgetRect.left + size, y + s->widgetRect.top + size);
     s->ctx->DrawBitmap(

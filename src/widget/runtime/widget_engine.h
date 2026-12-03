@@ -340,7 +340,8 @@ public:
         bool)>;
     using DesktopPathAction = std::function<bool(const std::wstring&)>;
     using StorageMemberOpen = std::function<bool(const std::wstring&, std::string_view)>;
-    using CollectionIconPaint = std::function<bool(ID2D1DeviceContext*, const LuaCollectionIconSource&, RECT, RECT, float)>;
+    using CollectionIconPaint = std::function<bool(ID2D1DeviceContext*, const LuaCollectionIconSource&,
+        RECT, RECT, float, LuaCollectionIconPass, ID2D1Bitmap*)>;
     using GameArtworkStart = std::function<bool(std::uint64_t, const LuaGameArtworkRequest&)>;
     using GameArtworkCancel = std::function<bool(std::uint64_t)>;
     using DesktopRefreshCallback = std::function<void()>;
@@ -905,7 +906,8 @@ public:
         const std::function<const std::wstring&(size_t)>& keyAt,
         const std::function<LuaDesktopItemInfo(size_t, const std::wstring&, LuaCollectionIconSource&)>& resolve);
     bool DrawNativeCollectionIcon(const std::wstring& id, std::uint64_t token, const std::string& reference,
-        ID2D1DeviceContext* context, RECT bounds, RECT clip, float opacity) const;
+        ID2D1DeviceContext* context, RECT bounds, RECT clip, float opacity,
+        LuaCollectionIconPass pass, ID2D1Bitmap* fallback = nullptr) const;
     const snowdesktop::widget_runtime::LogicalSlotSnapshot* CollectionPresentation(
         const std::wstring& id, std::uint64_t token) const;
     bool OpenNativeCollection(const std::wstring& id, std::uint64_t token, std::string& error);

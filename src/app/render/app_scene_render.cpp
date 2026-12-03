@@ -504,26 +504,8 @@ void DesktopApp::DrawDynamicOverlays(
              widgets_[widgetCollectionGroupTargetIndex_].type ==
                  DesktopWidgetType::FileGroup)))))
         {
-            RECT target =
-                widgets_[highlightedTarget].bounds;
-            if (barStackTarget)
-            {
-                const auto frame = GetStandaloneWidgetFrameRect(widgets_[highlightedTarget]);
-                if (!IsRectEmpty(&frame)) target = frame;
-            }
-            for (const auto& container : containers_)
-            {
-                auto* group =
-                    dynamic_cast<WidgetContainer*>(
-                        container.get());
-                if (group &&
-                    group->GetWidgetData() ==
-                        &widgets_[highlightedTarget])
-                {
-                    target = group->GetFrameRect();
-                    break;
-                }
-            }
+            RECT target = GetWidgetPlacementTargetRect(widgets_[highlightedTarget]);
+            if (IsRectEmpty(&target)) target = widgets_[highlightedTarget].bounds;
             const float cellScale =
                 widgets_[highlightedTarget]
                     .cellScale;

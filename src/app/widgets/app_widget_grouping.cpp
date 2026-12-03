@@ -555,6 +555,16 @@ void DesktopApp::AddFileGroupWidgetAt(POINT screenPoint)
     ApplyWidgetPreviewSettings(screenPoint, settings);
 }
 
+RECT DesktopApp::GetWidgetPlacementTargetRect(const DesktopWidget& widget) const
+{
+    if (IsLuaDesktopSurface(widget)) return GetStandaloneWidgetFrameRect(widget);
+    for (const auto& container : containers_)
+        if (const auto* target = dynamic_cast<WidgetContainer*>(container.get());
+            target && target->GetWidgetData() == &widget)
+            return target->GetFrameRect();
+    return widget.bounds;
+}
+
 size_t DesktopApp::HitTestWidgetPairTarget(POINT point, size_t sourceIndex,
     std::wstring_view sourceGroupId) const
 {
@@ -577,16 +587,7 @@ size_t DesktopApp::HitTestWidgetPairTarget(POINT point, size_t sourceIndex,
         if (i == sourceIndex || IsGroupedWidget(widgets_[i]) ||
             (desktopIconsHidden_ && !widgets_[i].keepWhenDesktopHidden))
             continue;
-        RECT frame = widgets_[i].bounds;
-        for (const auto& container : containers_)
-        {
-            const auto* widget = dynamic_cast<WidgetContainer*>(container.get());
-            if (widget && widget->GetWidgetData() == &widgets_[i])
-            {
-                frame = widget->GetFrameRect();
-                break;
-            }
-        }
+        const RECT frame = GetWidgetPlacementTargetRect(widgets_[i]);
         if (IsRectEmptyRect(frame) || !PtInRect(&frame, point)) continue;
         // An incompatible foreground component blocks targets behind it.
         return snowdesktop::widget_pair_drop::CanPair(widgets_, sourceIndex, i, sourceGroupId)
@@ -899,12 +900,8 @@ size_t DesktopApp::HitTestCollectionGroupIndex(
         if (i == excludeWidgetIndex ||
             widgets_[i].type != DesktopWidgetType::CollectionGroup)
             continue;
-        RECT bounds = widgets_[i].bounds;
-        if (popupWidgetIndex_ == i && GetGroupPopupView()) bounds = GetGroupPopupView()->GetFrameRect();
-        else for (const auto& container : containers_)
-            if (const auto* group = dynamic_cast<WidgetContainer*>(container.get());
-                group && group->GetWidgetData() == &widgets_[i])
-            { bounds = group->GetFrameRect(); break; }
+        const auto* popup = popupWidgetIndex_ == i ? GetGroupPopupView() : nullptr;
+        const RECT bounds = popup ? popup->GetFrameRect() : GetWidgetPlacementTargetRect(widgets_[i]);
         if (!IsRectEmptyRect(bounds) && PtInRect(&bounds, point))
             return i;
     }
@@ -934,12 +931,8 @@ size_t DesktopApp::HitTestFileGroupIndex(
         if (i == excludeWidgetIndex ||
             widgets_[i].type != DesktopWidgetType::FileGroup)
             continue;
-        RECT bounds = widgets_[i].bounds;
-        if (popupWidgetIndex_ == i && GetGroupPopupView()) bounds = GetGroupPopupView()->GetFrameRect();
-        else for (const auto& container : containers_)
-            if (const auto* group = dynamic_cast<WidgetContainer*>(container.get());
-                group && group->GetWidgetData() == &widgets_[i])
-            { bounds = group->GetFrameRect(); break; }
+        const auto* popup = popupWidgetIndex_ == i ? GetGroupPopupView() : nullptr;
+        const RECT bounds = popup ? popup->GetFrameRect() : GetWidgetPlacementTargetRect(widgets_[i]);
         if (!IsRectEmptyRect(bounds) && PtInRect(&bounds, point))
             return i;
     }

@@ -96,11 +96,7 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
              widgets_[index].type == DesktopWidgetType::FileGroup);
         if (pair || group)
         {
-            RECT target = widgets_[index].bounds;
-            for (const auto& container : containers_)
-                if (const auto* widget = dynamic_cast<WidgetContainer*>(container.get());
-                    widget && widget->GetWidgetData() == &widgets_[index])
-                { target = widget->GetFrameRect(); break; }
+            const RECT target = GetWidgetPlacementTargetRect(widgets_[index]);
             // The renderer inflates group targets before its empty check.
             // Missing owner geometry is unknown rather than an empty overlay.
             if (IsRectEmpty(&target)) return false;

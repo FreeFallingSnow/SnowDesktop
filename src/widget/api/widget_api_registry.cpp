@@ -103,6 +103,8 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "draw.advanced",
     "draw.imageFit.roundedClip",
     "draw.icon.desktopAppearance",
+    "draw.icon.sceneBackdrop",
+    "widget.appearance.lock",
     "draw.immediate",
     "draw.clip.edgeFade",
     "draw.marqueeText",
