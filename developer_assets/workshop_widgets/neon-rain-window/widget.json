@@ -8,61 +8,61 @@
   "minHostVersion": "1.0.19.0",
   "author": "SnowDesktop Community",
   "license": "GPL-3.0-only",
-  "name": "Neon Rain Window",
+  "name": "Alpine Lake Window",
   "nameKey": "lua_widget.neon_rain_window.name",
-  "version": "1.0.0",
-  "description": "Watch a neon city in the rain. Tap the glass to send out a ring of light.",
+  "version": "1.1.0",
+  "description": "Look out through a wooden frame onto an alpine lake. Tap the water to send out a ripple.",
   "descriptionKey": "lua_widget.neon_rain_window.description",
   "locales": {
     "de-DE": {
-      "lua_widget.neon_rain_window.name": "Neon-Regenfenster",
-      "lua_widget.neon_rain_window.description": "Eine Stadt im Neonregen. Tippe auf die Scheibe, um einen leuchtenden Wellenring auszulösen.",
-      "lua_widget.neon_rain_window.ripple": "Einen leuchtenden Wellenring auslösen"
+      "lua_widget.neon_rain_window.name": "Fenster zum Bergsee",
+      "lua_widget.neon_rain_window.description": "Schau durch ein Holzfenster auf einen Bergsee. Tippe ins Wasser, um Wellenringe zu erzeugen.",
+      "lua_widget.neon_rain_window.ripple": "Wellenringe im See erzeugen"
     },
     "en-US": {
-      "lua_widget.neon_rain_window.name": "Neon Rain Window",
-      "lua_widget.neon_rain_window.description": "Watch a neon city in the rain. Tap the glass to send out a ring of light.",
-      "lua_widget.neon_rain_window.ripple": "Send out a ring of light"
+      "lua_widget.neon_rain_window.name": "Alpine Lake Window",
+      "lua_widget.neon_rain_window.description": "Look out through a wooden frame onto an alpine lake. Tap the water to send out a ripple.",
+      "lua_widget.neon_rain_window.ripple": "Make a ripple on the lake"
     },
     "es-419": {
-      "lua_widget.neon_rain_window.name": "Ventana de neón bajo la lluvia",
-      "lua_widget.neon_rain_window.description": "Contempla una ciudad de neón bajo la lluvia. Toca el vidrio para crear una onda de luz.",
-      "lua_widget.neon_rain_window.ripple": "Crear una onda de luz"
+      "lua_widget.neon_rain_window.name": "Ventana al lago alpino",
+      "lua_widget.neon_rain_window.description": "Mira un lago alpino por una ventana de madera. Toca el agua para crear ondas.",
+      "lua_widget.neon_rain_window.ripple": "Crear ondas en el lago"
     },
     "es-ES": {
-      "lua_widget.neon_rain_window.name": "Ventana de neón bajo la lluvia",
-      "lua_widget.neon_rain_window.description": "Contempla una ciudad de neón bajo la lluvia. Toca el cristal para crear una onda de luz.",
-      "lua_widget.neon_rain_window.ripple": "Crear una onda de luz"
+      "lua_widget.neon_rain_window.name": "Ventana al lago alpino",
+      "lua_widget.neon_rain_window.description": "Contempla un lago alpino a través de una ventana de madera. Toca el agua para crear ondas.",
+      "lua_widget.neon_rain_window.ripple": "Crear ondas en el lago"
     },
     "fr-FR": {
-      "lua_widget.neon_rain_window.name": "Fenêtre de néon sous la pluie",
-      "lua_widget.neon_rain_window.description": "Observez une ville de néon sous la pluie. Touchez la vitre pour créer une onde lumineuse.",
-      "lua_widget.neon_rain_window.ripple": "Créer une onde lumineuse"
+      "lua_widget.neon_rain_window.name": "Fenêtre sur le lac alpin",
+      "lua_widget.neon_rain_window.description": "Contemplez un lac alpin à travers une fenêtre en bois. Touchez l’eau pour créer une ondulation.",
+      "lua_widget.neon_rain_window.ripple": "Créer une ondulation sur le lac"
     },
     "ja-JP": {
-      "lua_widget.neon_rain_window.name": "ネオンの雨窓",
-      "lua_widget.neon_rain_window.description": "雨に濡れるネオン街を眺めましょう。窓ガラスをタップすると光の波紋が広がります。",
-      "lua_widget.neon_rain_window.ripple": "光の波紋を広げる"
+      "lua_widget.neon_rain_window.name": "山の湖を望む窓",
+      "lua_widget.neon_rain_window.description": "木枠の窓から山あいの湖を眺めます。水面をタップすると波紋が広がります。",
+      "lua_widget.neon_rain_window.ripple": "湖に波紋を広げる"
     },
     "ko-KR": {
-      "lua_widget.neon_rain_window.name": "네온 빗창",
-      "lua_widget.neon_rain_window.description": "빗속의 네온 도시를 감상하세요. 유리창을 누르면 빛의 물결이 퍼집니다.",
-      "lua_widget.neon_rain_window.ripple": "빛의 물결 만들기"
+      "lua_widget.neon_rain_window.name": "산속 호수를 바라보는 창",
+      "lua_widget.neon_rain_window.description": "나무 창틀 너머로 산속 호수를 감상하세요. 수면을 누르면 잔물결이 퍼집니다.",
+      "lua_widget.neon_rain_window.ripple": "호수에 잔물결 만들기"
     },
     "pt-BR": {
-      "lua_widget.neon_rain_window.name": "Janela de neon na chuva",
-      "lua_widget.neon_rain_window.description": "Observe uma cidade de neon na chuva. Toque no vidro para criar uma onda de luz.",
-      "lua_widget.neon_rain_window.ripple": "Criar uma onda de luz"
+      "lua_widget.neon_rain_window.name": "Janela para o lago alpino",
+      "lua_widget.neon_rain_window.description": "Veja um lago alpino por uma janela de madeira. Toque na água para criar ondulações.",
+      "lua_widget.neon_rain_window.ripple": "Criar uma ondulação no lago"
     },
     "zh-CN": {
-      "lua_widget.neon_rain_window.name": "霓虹雨窗",
-      "lua_widget.neon_rain_window.description": "隔着玻璃看一场城市夜雨。轻点窗面，荡开一圈光波。",
-      "lua_widget.neon_rain_window.ripple": "在窗面激起一圈光波"
+      "lua_widget.neon_rain_window.name": "山湖之窗",
+      "lua_widget.neon_rain_window.description": "透过木窗看一方山湖。轻点水面，荡开一圈涟漪。",
+      "lua_widget.neon_rain_window.ripple": "在湖面激起一圈涟漪"
     },
     "zh-TW": {
-      "lua_widget.neon_rain_window.name": "霓虹雨窗",
-      "lua_widget.neon_rain_window.description": "隔著玻璃看一場城市夜雨。輕點窗面，蕩開一圈光波。",
-      "lua_widget.neon_rain_window.ripple": "在窗面激起一圈光波"
+      "lua_widget.neon_rain_window.name": "山湖之窗",
+      "lua_widget.neon_rain_window.description": "透過木窗看一方山湖。輕點水面，蕩開一圈漣漪。",
+      "lua_widget.neon_rain_window.ripple": "在湖面激起一圈漣漪"
     }
   },
   "defaultSize": {
@@ -77,7 +77,6 @@
     "draw.immediate",
     "interaction.keyboard",
     "interaction.region",
-    "layout.relativeUnits",
     "l10n.basic",
     "lifecycle.event",
     "lifecycle.model",
@@ -85,13 +84,14 @@
     "resource.package",
     "schedule.basic",
     "schedule.visibility",
+    "widget.outline",
     "widget.size.aspectRatio"
   ],
   "permissions": [],
   "resources": {
-    "scene": {
+    "lake": {
       "type": "image",
-      "path": "assets/scene-atlas.png"
+      "path": "assets/alpine-lake.png"
     }
   },
   "preview": "workshop-preview.png"
