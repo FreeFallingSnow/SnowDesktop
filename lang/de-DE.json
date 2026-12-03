@@ -3093,5 +3093,5 @@
   "app.settings.desktop_passthrough_hold_alt_hint": "Linke Alt-Taste gedrückt halten, um freie Stellen auf dem Hintergrundbild mit der Maus zu bedienen. Desktop, Widgets und Dock bleiben sichtbar.",
   "settings.dock.runningAreaScope": "Fenster laufender Apps",
   "settings.dock.runningAreaScope.all": "Alle",
-  "settings.dock.runningAreaScope.current": "Nur dieser Bildschirm"
+  "settings.dock.runningAreaScope.current": "Dieser Bildschirm"
 }

@@ -3093,5 +3093,5 @@
   "app.settings.desktop_passthrough_hold_alt_hint": "Maintenez la touche Alt gauche pour utiliser la souris dans les zones vides du fond d’écran. Le bureau, les widgets et le Dock restent visibles.",
   "settings.dock.runningAreaScope": "Fenêtres des applications ouvertes",
   "settings.dock.runningAreaScope.all": "Toutes",
-  "settings.dock.runningAreaScope.current": "Cet écran uniquement"
+  "settings.dock.runningAreaScope.current": "Cet écran"
 }

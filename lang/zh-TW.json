@@ -3093,5 +3093,5 @@
   "app.settings.desktop_passthrough_hold_alt_hint": "按住左 Alt 時，滑鼠可操作桌布空白處。桌面、小工具和 Dock 仍然可見。",
   "settings.dock.runningAreaScope": "執行區視窗範圍",
   "settings.dock.runningAreaScope.all": "全部",
-  "settings.dock.runningAreaScope.current": "僅目前螢幕"
+  "settings.dock.runningAreaScope.current": "目前螢幕"
 }

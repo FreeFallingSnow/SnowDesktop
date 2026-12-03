@@ -3093,5 +3093,5 @@
   "app.settings.desktop_passthrough_hold_alt_hint": "按住左 Alt 时，鼠标可操作壁纸空白处。桌面、组件和 Dock 仍然可见。",
   "settings.dock.runningAreaScope": "运行区窗口范围",
   "settings.dock.runningAreaScope.all": "全部",
-  "settings.dock.runningAreaScope.current": "仅当前屏幕"
+  "settings.dock.runningAreaScope.current": "当前屏幕"
 }

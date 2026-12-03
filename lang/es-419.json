@@ -3093,5 +3093,5 @@
   "app.settings.desktop_passthrough_hold_alt_hint": "Mantén presionada la tecla Alt izquierda para usar el mouse en zonas vacías del fondo. El escritorio, los widgets y el Dock siguen visibles.",
   "settings.dock.runningAreaScope": "Ventanas de aplicaciones abiertas",
   "settings.dock.runningAreaScope.all": "Todas",
-  "settings.dock.runningAreaScope.current": "Solo esta pantalla"
+  "settings.dock.runningAreaScope.current": "Esta pantalla"
 }
