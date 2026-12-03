@@ -479,6 +479,7 @@ void DesktopApp::DrawCollectionPopup(
     }
     if (auto* group = GetGroupPopupView())
     {
+        const auto insertion = dragSession_.ItemInsertionFeedback(group);
         const RECT frame = GetCategorizedPopupFrame(presentedPanel);
         group->SetPopupFrame(&frame);
         const snowdesktop::ScopedIconBackdropClip highlightClip(ctx, frame);
@@ -487,22 +488,58 @@ void DesktopApp::DrawCollectionPopup(
         DrawFileDropPlaceholders(ctx, &widget, group);
         if (dragSession_.TargetContainer() == group)
         {
-            auto* slot = dragSession_.TargetSlot();
-            const auto region = dragSession_.TargetRegion();
-            group->DrawDropPreview(ctx, slot, region);
-            // An empty hosted member grid can accept an append before it has
-            // any drawable slots. Use the first cell as the popup's indicator.
             const RECT viewport = group->GetContentViewportRect();
-            const POINT dropPoint = dragSession_.CurrentPoint();
-            if (!slot && (region == HitRegion::SortAfter || region == HitRegion::Empty) &&
-                PtInRect(&viewport, dropPoint))
+            if (insertion)
             {
-                const bool list = group->GetInsertionStyle() == BarStyle::HBar;
-                const RECT cell{viewport.left, viewport.top,
-                    list ? viewport.right : std::min(viewport.right, viewport.left + std::max(group->GetItemWidth(), popupMetrics.cellWidth)),
-                    std::min(viewport.bottom, viewport.top + std::max(group->GetItemHeight(), popupMetrics.cellHeight))};
-                const Slot append(group, cell, group->GetSlotCount());
-                append.DrawDropIndicator(ctx, HitRegion::Empty);
+                RECT visible{};
+                if (IntersectRect(&visible, &viewport, &insertion->bounds))
+                {
+                    ctx->PushAxisAlignedClip(ToD2DRect(viewport), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                    if (insertion->region == HitRegion::Empty)
+                    {
+                        const Slot marker(group, visible, insertion->index);
+                        marker.DrawDropIndicator(ctx, HitRegion::Empty);
+                    }
+                    else
+                    {
+                        // Keep the insertion edge visible in the popup even
+                        // when the slot meets a clipped grid boundary.
+                        const bool above = insertion->region == HitRegion::SortBefore;
+                        const int thickness = std::max(3, ScaleWidgetCu(3.0f, popupMetrics.scale));
+                        RECT marker = visible;
+                        if (group->GetInsertionStyle() == BarStyle::HBar)
+                        {
+                            marker.top = above ? visible.top : std::max(visible.top, visible.bottom-thickness);
+                            marker.bottom = std::min(visible.bottom, marker.top+thickness);
+                        }
+                        else
+                        {
+                            marker.left = above ? visible.left : std::max(visible.left, visible.right-thickness);
+                            marker.right = std::min(visible.right, marker.left+thickness);
+                        }
+                        DrawD2DRoundedRectangle(ctx, marker, thickness*0.5f,
+                            D2D1::ColorF(0.39f, 0.66f, 1.0f, 0.95f), D2D1::ColorF(0, 0, 0, 0), 0.f);
+                    }
+                    ctx->PopAxisAlignedClip();
+                }
+            }
+            else
+            {
+                auto* slot = dragSession_.TargetSlot();
+                const auto region = dragSession_.TargetRegion();
+                group->DrawDropPreview(ctx, slot, region);
+                // An empty hosted member grid can accept an append before it
+                // has drawable slots. Present the first cell in that case.
+                if (!slot && (region == HitRegion::SortAfter || region == HitRegion::Empty) &&
+                    PtInRect(&viewport, dragSession_.CurrentPoint()))
+                {
+                    const bool list = group->GetInsertionStyle() == BarStyle::HBar;
+                    const RECT cell{viewport.left, viewport.top,
+                        list ? viewport.right : std::min(viewport.right, viewport.left + std::max(group->GetItemWidth(), popupMetrics.cellWidth)),
+                        std::min(viewport.bottom, viewport.top + std::max(group->GetItemHeight(), popupMetrics.cellHeight))};
+                    const Slot append(group, cell, group->GetSlotCount());
+                    append.DrawDropIndicator(ctx, HitRegion::Empty);
+                }
             }
         }
         ctx->PopAxisAlignedClip();

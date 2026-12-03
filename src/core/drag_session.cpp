@@ -11,8 +11,6 @@ snowdesktop::drag_target::SlotFeedbackKey::From(Slot* slot)
 {
     if (!slot) return std::nullopt;
     const auto& identity = slot->GetFeedbackIdentity();
-    if (identity.role == SlotFeedbackRole::None)
-        return std::nullopt;
     return SlotFeedbackKey{
         identity.role,
         slot->GetBounds(),
@@ -86,8 +84,9 @@ bool DragSession::UpdateTarget(Container* targetContainer, Slot* targetSlot,
             : 0;
     const auto nextFeedbackKey =
         snowdesktop::drag_target::SlotFeedbackKey::From(targetSlot);
+    const auto hasRole = [](const auto& key) { return key && key->role != SlotFeedbackRole::None; };
     const bool slotChanged =
-        targetSlotFeedbackKey_ || nextFeedbackKey
+        hasRole(targetSlotFeedbackKey_) || hasRole(nextFeedbackKey)
             ? targetSlotFeedbackKey_ != nextFeedbackKey
             : targetSlot_ != targetSlot ||
                 targetSlotGeneration_ != nextGeneration ||
@@ -105,6 +104,19 @@ bool DragSession::UpdateTarget(Container* targetContainer, Slot* targetSlot,
     if (presentationChanged)
         InvalidatePresentation();
     return presentationChanged;
+}
+
+std::optional<snowdesktop::drag_target::InsertionFeedback> DragSession::ItemInsertionFeedback(
+    const Container* owner) const
+{
+    if (!active_ || !owner || targetContainer_ != owner || !targetSlotFeedbackKey_ ||
+        (targetRegion_ != HitRegion::Empty &&
+            targetRegion_ != HitRegion::SortBefore && targetRegion_ != HitRegion::SortAfter))
+        return std::nullopt;
+    const auto& slot = *targetSlotFeedbackKey_;
+    if (slot.role != SlotFeedbackRole::None && slot.role != SlotFeedbackRole::FileGroupHosted)
+        return std::nullopt;
+    return snowdesktop::drag_target::InsertionFeedback{slot.bounds, slot.index, targetRegion_};
 }
 
 bool DragSession::UpdatePresentationAnchor(const GridCell& cell)

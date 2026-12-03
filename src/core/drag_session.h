@@ -48,6 +48,13 @@ struct SlotFeedbackKey
             hasItem == other.hasItem;
     }
 };
+
+struct InsertionFeedback
+{
+    RECT bounds{};
+    std::size_t index = 0;
+    HitRegion region = HitRegion::None;
+};
 }
 
 /**
@@ -122,6 +129,11 @@ public:
             ? targetRegion_
             : HitRegion::None;
     }
+
+    // Paint can outlive the slot cache used for hit-testing. This snapshot is
+    // for visual feedback only; drop execution must resolve a current slot.
+    std::optional<snowdesktop::drag_target::InsertionFeedback> ItemInsertionFeedback(
+        const Container* owner) const;
 
     /** @brief 获取当前静态场景修订版本号，用于缓存一致性判断 */
     std::uint64_t StaticSceneRevision() const { return staticSceneRevision_; }
@@ -363,7 +375,7 @@ private:
     Slot* targetSlot_ = nullptr;             /**< 目标插槽指针 */
     std::uint64_t targetSlotGeneration_ = 0; /**< 目标插槽所属缓存代次 */
     bool targetSlotGenerationTracked_ = false; /**< 是否由 Container 缓存代次约束 */
-    std::optional<snowdesktop::drag_target::SlotFeedbackKey> targetSlotFeedbackKey_; /**< 显式角色的值语义反馈键 */
+    std::optional<snowdesktop::drag_target::SlotFeedbackKey> targetSlotFeedbackKey_; /**< 命中插槽的呈现快照 */
     HitRegion targetRegion_ = HitRegion::None; /**< 目标命中区域类型 */
     bool presentationAnchorValid_ = false;     /**< 桌面请求网格是否参与当前呈现键 */
     GridCell presentationAnchorCell_;          /**< 应用拖拽热点偏移后的桌面请求网格 */
