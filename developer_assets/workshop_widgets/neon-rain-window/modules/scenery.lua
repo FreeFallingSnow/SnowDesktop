@@ -15,6 +15,17 @@ local function snap(value, pixel)
     return math.floor(value / pixel + 0.5) * pixel
 end
 
+function scene.drawLandscape(lake, crop, width, height, tileSize, from, to, fade)
+    local x = crop.x + ((from - 1) % 2) * tileSize
+    local y = crop.y + ((from - 1) // 2) * tileSize
+    draw.imageRegion(lake, x, y, crop.width, crop.height, 0, 0, width, height)
+    if fade > 0 then
+        x = crop.x + ((to - 1) % 2) * tileSize
+        y = crop.y + ((to - 1) // 2) * tileSize
+        draw.imageRegion(lake, x, y, crop.width, crop.height, 0, 0, width, height, fade)
+    end
+end
+
 function scene.drawFrame(atlas, width, height, frame)
     -- Extend the straight sections behind the four diagonal corner joints.
     local start = frame - 1
@@ -40,13 +51,13 @@ local function drawBirdPair(atlas, x, y, pixel, size, spacingX, spacingY, phase)
     end
 end
 
-function scene.drawAir(atlas, art, shoreline, seconds, pixel, flights)
+function scene.drawAir(atlas, art, shoreline, seconds, pixel, flights, light)
     local skyHeight = math.max(1, shoreline - art.y)
     local mistHeight = math.min(16 * pixel, skyHeight * 0.23)
     local mistDrift = math.sin(seconds * 0.19) * 0.12
     draw.imageRegion(atlas, 192, 14, 164, 16,
         snap(art.x + art.width * (0.09 + mistDrift), pixel), snap(shoreline - mistHeight * 1.36, pixel),
-        art.width * 0.65, mistHeight, 0.62)
+        art.width * 0.65, mistHeight, 0.62 * light)
     local birdSize = math.min(10 * pixel, math.min(art.width, art.height) * 0.050)
     local spacingY = skyHeight * 0.046
     local patrol = (seconds * 22 + art.width * 0.71) % (art.width + birdSize * 5) - birdSize * 2
@@ -68,7 +79,7 @@ function scene.drawAir(atlas, art, shoreline, seconds, pixel, flights)
     end
 end
 
-function scene.drawWaterLight(atlas, pane, seconds, pixel)
+function scene.drawWaterLight(atlas, pane, seconds, pixel, light)
     if pane.height < pixel * 8 then return end
     for index = 1, 6 do
         local depth = 0.09 + ((index * 37) % 77) / 100
@@ -76,7 +87,7 @@ function scene.drawWaterLight(atlas, pane, seconds, pixel)
         local x = snap(pane.x + pane.width * (0.12 + ((index * 29) % 66) / 100 + wave * 0.018), pixel)
         local y = snap(pane.y + depth * pane.height, pixel)
         local width = math.max(pixel, snap(pane.width * (0.032 + depth * 0.071), pixel))
-        local opacity = (1 + wave) * 0.12
+        local opacity = (1 + wave) * 0.12 * light
         if index == 1 then
             draw.gradientRect(x, y, width, pixel, lakeLight, "horizontal", 0, opacity)
         else

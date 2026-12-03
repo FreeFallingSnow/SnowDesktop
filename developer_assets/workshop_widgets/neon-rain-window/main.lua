@@ -3,6 +3,7 @@ local lake = resource.image("lake")
 local atlas = resource.image("elements")
 local scenery = module.require("modules/scenery.lua")
 local ripples = module.require("modules/ripples.lua")
+local daylight = module.require("modules/daylight.lua")
 local random = math.random
 
 -- Landmarks in the square source image. Revisit them if the artwork changes.
@@ -21,6 +22,7 @@ local AMBIENT = "lake-window.ambient"
 local JUMP = "lake-window.jump"
 local BIRDS = "lake-window.birds"
 local CLEAR_EFFECTS = "lake-window.clear-effects"
+local REAL_TIME = "syncRealTime"
 
 local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
@@ -40,10 +42,17 @@ local function coverCrop(width, height)
     return clamp(left, 0, SOURCE_SIZE - sourceWidth), 0, sourceWidth, SOURCE_SIZE
 end
 
+local function useRealTime()
+    local value = storage.get(REAL_TIME)
+    return value == true or value == "1" or value == "true"
+end
+
 local function setup()
     local field = ripples.prepare()
     return {
         time = 0,
+        dayStart = time.monotonic(),
+        syncRealTime = useRealTime(),
         nextPaint = 0,
         nextUpload = 0,
         jumps = {},
@@ -52,6 +61,17 @@ local function setup()
         field = field,
         image = resource.createImage(ripples.width, ripples.height, table.concat(field.pixels)),
     }
+end
+
+local function landscapeMinute(model)
+    if not model.syncRealTime then return daylight.cycleMinute(time.monotonic() - model.dayStart) end
+    local now = time.now()
+    local second = now // 1000
+    if model.wallSecond ~= second then
+        model.wallSecond = second
+        model.wallMinute = daylight.localMinute(time.parts(now, "local"))
+    end
+    return model.wallMinute
 end
 
 local function fishSize(geometry, depth)
@@ -122,14 +142,16 @@ local function render(_, model)
         model.nextUpload = 0
     end
     local crop, art, pane, pixel = geometry.crop, geometry.art, geometry.pane, geometry.pixel
-    draw.imageRegion(lake, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height)
+    local from, to, fade, light = daylight.appearance(landscapeMinute(model))
+    scenery.drawLandscape(lake, crop, width, height, SOURCE_SIZE, from, to, fade)
     draw.pushClip(art.x, art.y, art.width, art.height)
-    scenery.drawAir(atlas, art, pane.y, model.time, pixel, model.flights)
+    scenery.drawAir(atlas, art, pane.y, model.time, pixel, model.flights, light)
     if geometry.region then
         draw.pushClip(pane.x, pane.y, pane.width, pane.height)
-        scenery.drawWaterLight(atlas, pane, model.time, pixel)
+        scenery.drawWaterLight(atlas, pane, model.time, pixel, light)
         if #model.waves > 0 then
-            draw.imageFit(model.image, pane.x, pane.y, pane.width, pane.height, "fill", "center", 1, "nearest")
+            draw.imageFit(model.image, pane.x, pane.y, pane.width, pane.height, "fill", "center",
+                math.min(1, 0.52 + light * 0.48), "nearest")
         end
         draw.popClip()
         for _, jump in ipairs(model.jumps) do
@@ -192,15 +214,16 @@ end
 
 local function startAmbient(context, model)
     local reducedMotion = context.accessibility and context.accessibility.reducedMotion
-    if model.visible and not model.ambient and not context.preview and not reducedMotion then
-        model.ambient = schedule.every(AMBIENT, 100, { whenHidden = "pause" }) == true
+    local interval = reducedMotion and 1000 or 100
+    if model.visible and not context.preview and model.ambient ~= interval then
+        if schedule.every(AMBIENT, interval, { whenHidden = "pause" }) then model.ambient = interval end
     end
 end
 
 local function stopAmbient(model)
     if model.ambient then
         schedule.cancel(AMBIENT)
-        model.ambient = false
+        model.ambient = nil
     end
 end
 
@@ -232,6 +255,12 @@ local function skyPoint(geometry, value)
 end
 
 local function event(context, model, value)
+    if value.kind == "settings.changed" then
+        model.syncRealTime = useRealTime()
+        model.wallSecond = nil
+        widget.invalidate()
+        return
+    end
     if value.kind == "visibility" then
         model.visible = value.visible
         model.clockMs = value.visible and time.monotonic() or nil
@@ -289,12 +318,14 @@ local function event(context, model, value)
     end
     if value.kind == "schedule" then
         if value.id == AMBIENT and model.ambient then
+            local now = time.monotonic()
             if context.accessibility and context.accessibility.reducedMotion then
-                stopAmbient(model)
+                model.clockMs = now
             else
-                advanceClock(model, time.monotonic())
-                widget.invalidate()
+                advanceClock(model, now)
             end
+            startAmbient(context, model)
+            widget.invalidate()
         elseif value.id == CLEAR_EFFECTS then
             model.flights, model.jumps, model.waves = {}, {}, {}
             startAmbient(context, model)
@@ -347,4 +378,15 @@ return widget.define({
     setup = setup,
     render = render,
     event = event,
+    settings = {
+        fields = {
+            {
+                key = REAL_TIME,
+                label = l10n.tr("lua_widget.neon_rain_window.sync_real_time"),
+                type = "bool",
+                default = false,
+                agentDescription = "Controls the lake and sky lighting for this widget. When enabled, the scene follows the computer's local time. When disabled, one scenic day lasts 20 minutes and starts at dusk when the widget loads. Fish, birds and ripples keep their own animation timing.",
+            },
+        },
+    },
 })
