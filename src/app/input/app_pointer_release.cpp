@@ -1745,7 +1745,10 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         mouseDownWidgetIndex_ = static_cast<size_t>(-1);
         snowdesktop::private_pointer::ReleasePointerCapture();
         if (completedWidgetAction == WidgetAction::Move)
+        {
             RestoreDesktopIconsAfterDrag();
+            QueueDragPageCleanup();
+        }
         InvalidateRect(hwnd_, nullptr, FALSE);
         return;
     }

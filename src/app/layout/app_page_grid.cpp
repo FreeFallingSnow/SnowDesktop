@@ -1495,15 +1495,16 @@ const GridPage* DesktopApp::GetFirstPageGridPage() const
  * @param pageId 页面 ID。
  * @return 有内容返回 true，否则 false。
  */
-bool DesktopApp::PageHasContent(const std::wstring& pageId) const
+bool DesktopApp::PageHasContent(const std::wstring& pageId, bool includeGuide) const
 {
     if (pageId.empty() || pageId == kDockPageId) return false;
     return snowdesktop::page_navigation_rules::HasContent(
         pageId, items_, widgets_,
         [this](const DesktopItem& item) { return IsItemInAnyWidget(item); },
-        [this](const DesktopWidget& widget) {
+        [this, includeGuide](const DesktopWidget& widget) {
             return widget.barPlacement.ReplacesDesktop() ||
-                IsGroupedWidget(widget) || IsDockExclusiveWidgetId(widget.id);
+                IsGroupedWidget(widget) || IsDockExclusiveWidgetId(widget.id) ||
+                (!includeGuide && widget.type == DesktopWidgetType::Guide);
         });
 }
 
@@ -1645,6 +1646,7 @@ void DesktopApp::AddNewPage(bool notifyFailure, bool appendDuringDrag)
 
     auto guide = MakePageGuide(pageId);
     ConfigureWidgetGridLimits(guide);
+    if (appendDuringDrag) temporaryDragPageGuides_.insert(guide.id);
     std::vector<DesktopWidget> previousWidgets;
     if (widgets_.size() == widgets_.capacity())
     {
@@ -1662,14 +1664,64 @@ void DesktopApp::AddNewPage(bool notifyFailure, bool appendDuringDrag)
     if (append) pageOffset_ = MaxPageOffset();
     ApplyPageMapping();
     LayoutItems();
-    if (appendDuringDrag) RequestLayoutSave();
-    else SaveLayoutSlots(notifyFailure);
+    if (!appendDuringDrag) SaveLayoutSlots(notifyFailure);
 
     const auto it = std::ranges::find(savedPageIds_, pageId);
     if (it != savedPageIds_.end())
         ShowPageNotify(GetPageDisplayName(static_cast<int>(it - savedPageIds_.begin())));
 
     if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
+}
+
+void DesktopApp::QueueDragPageCleanup()
+{
+    if (temporaryDragPageGuides_.empty() || dragPageCleanupToken_) return;
+    dragPageCleanupToken_ = uiAnimationScheduler_.ScheduleOnce(0, [this](auto token) {
+        if (dragPageCleanupToken_ != token) return;
+        dragPageCleanupToken_ = 0;
+        ReconcileDragPages();
+    });
+}
+
+void DesktopApp::ReconcileDragPages()
+{
+    if (temporaryDragPageGuides_.empty() || exitRequested_ ||
+        dragSession_.HasContext() || widgetAction_ != WidgetAction::None) return;
+
+    std::unordered_set<std::wstring> unusedGuides;
+    std::unordered_set<std::wstring> emptyPages;
+    for (const auto& widget : widgets_)
+    {
+        if (!temporaryDragPageGuides_.contains(widget.id) ||
+            PageHasContent(widget.gridCell.pageId, false) || savedPageNames_.contains(widget.gridCell.pageId))
+            continue;
+        unusedGuides.insert(widget.id);
+        emptyPages.insert(widget.gridCell.pageId);
+    }
+
+    // Keep pending file destinations valid until their placement is reconciled.
+    if (!emptyPages.empty() && std::ranges::any_of(pendingLandingCaches_, [&](const auto& cache) {
+        return cache.active && std::ranges::any_of(cache.entries, [&](const auto& entry) {
+            return entry.kind == DropLandingKind::DesktopCell && emptyPages.contains(entry.cell.pageId);
+        });
+    })) return;
+
+    temporaryDragPageGuides_.clear();
+    if (unusedGuides.empty()) return;
+    const std::wstring popupId = popupWidgetIndex_ < widgets_.size() ? widgets_[popupWidgetIndex_].id : L"";
+    const std::wstring keyboardWidgetId = keyboardNavWidgetIndex_ < widgets_.size()
+        ? widgets_[keyboardNavWidgetIndex_].id : L"";
+    // Rebuild before releasing the widget records that current containers reference.
+    auto nextWidgets = widgets_;
+    std::erase_if(nextWidgets, [&](const auto& widget) { return unusedGuides.contains(widget.id); });
+    widgets_.swap(nextWidgets);
+    if (!popupId.empty()) popupWidgetIndex_ = FindWidgetIndexById(popupId);
+    if (!keyboardWidgetId.empty()) keyboardNavWidgetIndex_ = FindWidgetIndexById(keyboardWidgetId);
+    ApplyPageMapping();
+    LayoutItems();
+    RequestLayoutSave();
+    InvalidateDragStaticScene();
+    if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 DesktopWidget DesktopApp::MakePageGuide(const std::wstring& pageId)

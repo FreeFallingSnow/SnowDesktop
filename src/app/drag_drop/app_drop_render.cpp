@@ -109,6 +109,7 @@ PendingLandingCache DesktopApp::TakeFileDropVisual(std::uint64_t id)
     fileDropLayouts_.clear();
     cache.waitingForFiles = false;
     InvalidateFileDropVisual(cache, true);
+    QueueDragPageCleanup();
     return cache;
 }
 
@@ -405,6 +406,7 @@ bool DesktopApp::ApplyPendingPlacement(bool desktopOnly, std::vector<std::wstrin
     for (auto& cache : pendingLandingCaches_)
         changed = ApplyPendingPlacement(cache, claimed, largeIconCopies) || changed;
     std::erase_if(pendingLandingCaches_, [](const auto& cache) { return !cache.active; });
+    QueueDragPageCleanup();
     return changed;
 }
 

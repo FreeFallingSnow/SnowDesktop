@@ -2370,7 +2370,7 @@ private:
      * @param pageId 页面标识
      * @return 有内容返回 true
      */
-    bool PageHasContent(const std::wstring& pageId) const;
+    bool PageHasContent(const std::wstring& pageId, bool includeGuide = true) const;
     /**
      * @brief 从起始偏移沿指定方向查找下一个非空页面。
      * @param fromOffset 起始偏移
@@ -2385,6 +2385,8 @@ private:
     /** @brief 新增空白分页，放置指南组件并自动跳转。 */
     void AddNewPage(bool notifyFailure = true, bool appendDuringDrag = false);
     DesktopWidget MakePageGuide(const std::wstring& pageId);
+    void QueueDragPageCleanup();
+    void ReconcileDragPages();
     /** @brief 生成唯一的 __page:N 格式页面 ID。 */
     std::wstring GeneratePageId() const;
     /** @brief 每次加载布局时将页面 ID 重新规整为 __page:1, __page:2... 顺序。 */
@@ -4302,6 +4304,8 @@ private:
     int navHoverSide_ = 0;
     bool navHotEdgeHover_ = false;
     bool navHotEdgeCreatesPage_ = false;
+    std::unordered_set<std::wstring> temporaryDragPageGuides_;
+    snowdesktop::UiScheduleToken dragPageCleanupToken_ = 0;
     bool navHotEdgeHintVisible_ = false;
     snowdesktop::NativeTooltip navHotEdgeTooltip_;
     snowdesktop::NativeTooltip dockTitleTooltip_;

@@ -212,7 +212,8 @@ void DesktopApp::DrawStaticBackground(
             ShouldRevealWidgetContents(widgetData, widgetIndex, pointerInHoverFrame, additionalRetention);
         const bool surfaceAvailable =
             !desktopPassthroughActive_ &&
-            !(draggingDesktopContent && widgetData.type == DesktopWidgetType::Guide) &&
+            !(widgetData.type == DesktopWidgetType::Guide &&
+                (draggingDesktopContent || temporaryDragPageGuides_.contains(widgetData.id))) &&
             snowdesktop::widget_visibility_rules::IsDesktopSurfaceVisible(
                 hiddenMode, widgetData.keepWhenDesktopHidden,
                 hasDesktopBounds, true);

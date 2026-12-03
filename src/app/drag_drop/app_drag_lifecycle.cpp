@@ -922,6 +922,7 @@ void DesktopApp::EndDragSession(bool publishDragResult)
     if (hadDrag)
         RestoreDesktopIconsAfterDrag();
     RestoreDesktopAfterDockDrag();
+    QueueDragPageCleanup();
     if (!publishDragResult) return;
     // Publish the committed Dock geometry/pixels after all source wrappers
     // have been released, including drops outside every Dock host window.
@@ -1093,6 +1094,7 @@ void DesktopApp::CancelPointerPressWithoutCaptureRelease()
         EndDragSession();
     else if (!dragSession_.HasContext())
         RestoreDesktopIconsAfterDrag();
+    QueueDragPageCleanup();
     // End the session before destroying popup-owned Item/Slot wrappers that
     // may still be referenced by its source or target lists.
     ClearPopupMouseDownItem();
