@@ -2,6 +2,7 @@
 local lake = resource.image("lake")
 local atlas = resource.image("elements")
 local scenery = module.require("modules/scenery.lua")
+local ripples = module.require("modules/ripples.lua")
 
 -- Landmarks in the square source image. Revisit them if the artwork changes.
 local SOURCE_SIZE = 1254
@@ -9,13 +10,11 @@ local RIDGE_Y = 351
 local SHORE_Y = 700
 local PORTRAIT_FOCUS_X = 593
 
-local RIPPLE_SIZE = 64
-local RIPPLE_DURATION = 1.32
 local JUMP_DURATION = 0.76
 local FRAME = "lake-window.frame"
 local RIPPLE = "lake-window.ripple"
 local JUMP = "lake-window.jump"
-local CLEAR_RIPPLE = "lake-window.clear-ripple"
+local CLEAR_SPLASHES = "lake-window.clear-splashes"
 
 local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
@@ -38,68 +37,25 @@ local function coverCrop(width, height)
     return clamp(left, 0, SOURCE_SIZE - sourceWidth), 0, sourceWidth, SOURCE_SIZE
 end
 
-local function ripplePixels(model, progress)
-    local radius = 3 + progress * 26
-    local trail = radius - 5
-    local fade = (1 - progress) ^ 0.65
-    local values = model.pixelValues
-    local highlights, shadows = model.rippleColors, model.rippleShadows
-    for index, distance in ipairs(model.distances) do
-        local offset = distance - radius
-        local crest = 151 * math.max(0, 1 - math.abs(offset) / 1.25)
-        local echo = 64 * math.max(0, 1 - math.abs(distance - trail) / 1.65)
-        local trough = 96 * math.max(0, 1 - math.abs(offset + 1.55) / 1.4)
-        local light = crest + echo - trough
-        if light >= 0 then
-            values[index] = highlights[math.floor(light * fade)]
-        else
-            values[index] = shadows[math.floor(-light * fade)]
-        end
-    end
-    return table.concat(values)
-end
-
 local function setup()
-    local model = {
+    local field = ripples.prepare()
+    return {
         time = 0,
         nextPaint = 0,
         nextUpload = 0,
-        rippleX = 0.60,
-        rippleY = 0.56,
-        pulseStart = -0.48,
-        distances = {},
-        rippleColors = {},
-        rippleShadows = {},
-        pixelValues = {},
-        pane = nil,
+        jumps = {},
+        waves = {},
+        field = field,
+        image = resource.createImage(ripples.width, ripples.height, table.concat(field.pixels)),
     }
-    local center = (RIPPLE_SIZE - 1) * 0.5
-    for y = 0, RIPPLE_SIZE - 1 do
-        for x = 0, RIPPLE_SIZE - 1 do
-            model.distances[#model.distances + 1] =
-                math.sqrt((x - center) ^ 2 + (y - center) ^ 2)
-        end
-    end
-    for alpha = 0, 255 do
-        model.rippleColors[alpha] = string.char(241, 244, 222, alpha)
-        model.rippleShadows[alpha] = string.char(29, 68, 71, alpha)
-    end
-    model.image = resource.createImage(RIPPLE_SIZE, RIPPLE_SIZE,
-        ripplePixels(model, 0.48 / RIPPLE_DURATION))
-    return model
 end
 
-local function drawRipple(model, pane, areas, size)
-    if not model.pulseStart then return end
-    local x = pane.x + pane.width * model.rippleX - size / 2
-    local y = pane.y + pane.height * model.rippleY - size * 0.23
-    local height = size * 0.46
+local function drawRipples(model, pane, areas)
+    if #model.waves == 0 then return end
     for _, area in ipairs(areas) do
-        if x < area.x + area.width and x + size > area.x and y < area.y + area.height and y + height > area.y then
-            draw.pushClip(area.x, area.y, area.width, area.height)
-            draw.imageFit(model.image, x, y, size, height, "fill")
-            draw.popClip()
-        end
+        draw.pushClip(area.x, area.y, area.width, area.height)
+        draw.imageFit(model.image, pane.x, pane.y, pane.width, pane.height, "fill")
+        draw.popClip()
     end
 end
 
@@ -119,19 +75,21 @@ local function render(_, model)
     draw.pushClip(art.x, art.y, art.width, art.height)
     scenery.drawAir(atlas, art, waterY, model.time)
     scenery.drawWaterLight(pane, areas, model.time)
-    drawRipple(model, pane, areas, math.min(width * 0.36, height * 0.56))
+    drawRipples(model, pane, areas)
     scenery.drawLeaves(atlas, pane, areas, model.time)
-    local jump = model.jump
-    if jump and #areas > 0 then
-        local surfaceY = pane.y + pane.height * jump.y
-        scenery.drawFish(art, pane.x + pane.width * jump.x, pane.x + pane.width * jump.landX,
-            surfaceY, jump.size, (model.time - jump.start) / JUMP_DURATION)
+    if #areas > 0 then
+        for _, jump in ipairs(model.jumps) do
+            local surfaceY = pane.y + pane.height * jump.y
+            scenery.drawFish(art, pane.x + pane.width * jump.x, pane.x + pane.width * jump.landX,
+                surfaceY, jump.size, (model.time - jump.start) / JUMP_DURATION)
+        end
     end
     scenery.drawReeds(pane, model.time)
     draw.popClip()
     scenery.drawFrame(atlas, width, height, frame)
 
     model.pane, model.areas = pane, areas
+    model.rippleDiameter = math.min(width * 0.36, height * 0.56)
     for index, area in ipairs(areas) do
         interaction.region({
             key = "water." .. area.id,
@@ -146,10 +104,14 @@ local function render(_, model)
 end
 
 local function startRipple(model, x, y, progress)
-    model.rippleX, model.rippleY = x, y
-    model.pulseStart = model.time - progress * RIPPLE_DURATION
+    model.waves[#model.waves + 1] = { x = x, y = y, start = model.time - progress * ripples.duration }
+end
+
+local function uploadRipples(model)
+    if #model.areas == 0 then return end
     model.nextUpload = model.time + 0.055
-    resource.updateImage(model.image, ripplePixels(model, progress))
+    resource.updateImage(model.image, ripples.pixels(model.field, model.waves, model.time,
+        model.pane, model.rippleDiameter))
 end
 
 local function event(_, model, value)
@@ -159,7 +121,7 @@ local function event(_, model, value)
     end
     if value.kind == "action" and (value.id == RIPPLE or value.id == JUMP) then
         local pane = model.pane
-        if not pane or #model.areas == 0 or (value.id == RIPPLE and model.jump) then return end
+        if not pane or #model.areas == 0 then return end
         local x, y, area = value.x, value.y
         if value.source == "keyboard" or type(value.x) ~= "number" or type(value.y) ~= "number" then
             area = model.areas[math.ceil(#model.areas / 2)]
@@ -175,20 +137,21 @@ local function event(_, model, value)
             local left, right = x - area.x, area.x + area.width - x
             local travel = right >= left and math.min(right * 0.83, size * 2.15)
                 or -math.min(left * 0.83, size * 2.15)
-            model.jump = { start = model.time - (animating and 0 or JUMP_DURATION / 2),
+            model.jumps[#model.jumps + 1] = { start = model.time - (animating and 0 or JUMP_DURATION / 2),
                 x = localX, y = localY, landX = localX + travel / pane.width, size = size }
         end
         startRipple(model, localX, localY, animating and 0.12 or 0.36)
         if animating then
-            schedule.cancel(CLEAR_RIPPLE)
+            schedule.cancel(CLEAR_SPLASHES)
         else
-            schedule.after(CLEAR_RIPPLE, 1200, { whenHidden = "pause" })
+            schedule.after(CLEAR_SPLASHES, 1200, { whenHidden = "pause" })
         end
+        if not animating or model.time >= model.nextUpload then uploadRipples(model) end
         widget.invalidate()
         return
     end
-    if value.kind == "schedule" and value.id == CLEAR_RIPPLE then
-        model.pulseStart, model.jump = nil, nil
+    if value.kind == "schedule" and value.id == CLEAR_SPLASHES then
+        model.jumps, model.waves = {}, {}
         widget.invalidate()
         return
     end
@@ -197,20 +160,19 @@ local function event(_, model, value)
     model.time = model.time + math.min(100, value.deltaMs or 0) * 0.001
     if model.time >= model.nextPaint then
         model.nextPaint = model.time + 0.031
-        local jump = model.jump
-        if jump and model.time - jump.start >= JUMP_DURATION then
-            model.jump = nil
-            startRipple(model, jump.landX, jump.y, 0.10)
-        end
-        if model.pulseStart then
-            local progress = (model.time - model.pulseStart) / RIPPLE_DURATION
-            if progress >= 1 then
-                model.pulseStart = nil
-            elseif model.time >= model.nextUpload then
-                model.nextUpload = model.time + 0.055
-                resource.updateImage(model.image, ripplePixels(model, progress))
+        for index = #model.jumps, 1, -1 do
+            local jump = model.jumps[index]
+            if model.time - jump.start >= JUMP_DURATION then
+                table.remove(model.jumps, index)
+                startRipple(model, jump.landX, jump.y, 0.10)
             end
         end
+        for index = #model.waves, 1, -1 do
+            if model.time - model.waves[index].start >= ripples.duration then
+                table.remove(model.waves, index)
+            end
+        end
+        if #model.waves > 0 and model.time >= model.nextUpload then uploadRipples(model) end
         widget.invalidate()
     end
     animation.requestFrame(FRAME)
