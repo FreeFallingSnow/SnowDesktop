@@ -491,8 +491,16 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     switch (msg)
     {
     case WM_WINDOWPOSCHANGED:
-        if (host.promoted && !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST))
-            snowdesktop::dock_input_diagnostics::RecordLayer(L"observed-low-while-promoted", hwnd, host.promoted);
+        if ((host.topmostLayerExpected || host.promoted) &&
+            !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST))
+        {
+            // ApplyFloatingDockLayerPolicy checks the result of its own
+            // transaction. Defer external demotions to the existing retry.
+            if (host.topmostLayerExpected && !dockWindowTransitionLayerUpdateActive_)
+                host.desktopLayerRestorePending = true;
+            if (host.promoted)
+                snowdesktop::dock_input_diagnostics::RecordLayer(L"observed-low-while-promoted", hwnd, host.promoted);
+        }
         break;
     case WM_WINDOWPOSCHANGING:
         if (lp)

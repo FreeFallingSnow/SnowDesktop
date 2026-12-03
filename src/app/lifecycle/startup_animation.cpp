@@ -449,10 +449,21 @@ void RunAnimation(HINSTANCE instance, HWND desktopHost, bool animate,
     const std::wstring& cancelText, StartupCancellation& cancellation,
     HANDLE stop, HANDLE finish, HANDLE handoff)
 {
-    // No parent/owner or AttachThreadInput: this remains independent of both
-    // Explorer and the application's potentially busy initialization thread.
-    const HWND desktopRoot = GetAncestor(desktopHost, GA_ROOT);
-    if (!desktopRoot || !IsWindow(desktopRoot)) return;
+    // The startup task can run before Explorer has a visible desktop.
+    // Wait on this worker until the desktop arrives or the host takes over.
+    const HANDLE startupEndEvents[]{stop, finish, handoff};
+    const auto startupWait = [&](DWORD timeout) {
+        return WaitForMultipleObjects(static_cast<DWORD>(std::size(startupEndEvents)),
+            startupEndEvents, FALSE, timeout);
+    };
+    const auto visibleDesktopRoot = [](HWND host) {
+        const HWND root = host ? GetAncestor(host, GA_ROOT) : nullptr;
+        return root && IsWindowVisible(root) ? root : nullptr;
+    };
+    HWND desktopRoot = visibleDesktopRoot(desktopHost);
+    while (!desktopRoot && startupWait(100) == WAIT_TIMEOUT)
+        desktopRoot = visibleDesktopRoot(FindDesktopWindows().host);
+    if (!desktopRoot || startupWait(0) != WAIT_TIMEOUT) return;
     HIGHCONTRASTW contrast{ sizeof(contrast) };
     const bool highContrast =
         SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
@@ -500,8 +511,7 @@ void RunAnimation(HINSTANCE instance, HWND desktopHost, bool animate,
     Scene scene;
     scene.Initialize(window.value, instance, desktop, layouts, startingText,
         animate, durationScale, highContrast);
-    if (WaitForSingleObject(stop, 0) == WAIT_OBJECT_0 ||
-        WaitForSingleObject(finish, 0) == WAIT_OBJECT_0) return;
+    if (startupWait(0) != WAIT_TIMEOUT) return;
     std::vector<std::unique_ptr<CancelButton>> buttons;
     if (cancellation.IsStarting())
     {
@@ -510,17 +520,20 @@ void RunAnimation(HINSTANCE instance, HWND desktopHost, bool animate,
                 desktop, layout, cancelText, cancellation));
     }
 
+    // Explorer may replace its desktop during scene initialization.
+    if (!IsWindowVisible(desktopRoot))
+        desktopRoot = visibleDesktopRoot(FindDesktopWindows().host);
+    if (!desktopRoot) return;
     // Place just above the desktop root, below ordinary applications/taskbar.
     // A top-level presentation avoids cross-process child input-queue coupling.
     HWND insertAfter = GetWindow(desktopRoot, GW_HWNDPREV);
     while (insertAfter && (insertAfter == window.value ||
         GetWindow(insertAfter, GW_OWNER) == window.value))
         insertAfter = GetWindow(insertAfter, GW_HWNDPREV);
-    if (!IsWindow(desktopRoot)) return;
-    if (WaitForSingleObject(stop, 0) == WAIT_OBJECT_0 ||
-        WaitForSingleObject(finish, 0) == WAIT_OBJECT_0) return;
-    SetWindowPos(window.value, insertAfter ? insertAfter : HWND_TOP,
-        0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    if (!IsWindowVisible(desktopRoot) || startupWait(0) != WAIT_TIMEOUT) return;
+    if (!SetWindowPos(window.value, insertAfter ? insertAfter : HWND_TOP,
+            0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW))
+        return;
     if (cancellation.IsStarting())
     {
         for (const auto& button : buttons)

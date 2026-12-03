@@ -553,18 +553,20 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
                 snowdesktop::floating_dock_rules::kSystemShowDesktopEvidenceWindowMs);
     for (const auto& host : persistentDockHosts_)
     {
-        if (host && host->active && host->container &&
-            !desktopPassthroughActive_ && !HasActiveContextMenuSession() &&
-            host->hwnd && (IsWindowVisible(host->hwnd) || host->hiddenForFullscreenLayer) &&
-            !host->container->IsMergedWithStatusBar() &&
-            !systemShowDesktopLayerGuardActive_ &&
-            layerNow >= host->desktopLayerRestoreRetryTick &&
-            (host->desktopLayerRestorePending ||
-                (!IsPersistentDockHostEffectivelyFloating(*host) &&
-                 host->desktopLayerForegroundWindow != layerForeground)))
-        {
+        if (!host || !host->active || !host->container ||
+            desktopPassthroughActive_ || HasActiveContextMenuSession() ||
+            !host->hwnd || (!IsWindowVisible(host->hwnd) && !host->hiddenForFullscreenLayer) ||
+            host->container->IsMergedWithStatusBar() ||
+            layerNow < host->desktopLayerRestoreRetryTick)
+            continue;
+
+        const bool topmostRetry = host->topmostLayerExpected && host->desktopLayerRestorePending;
+        if (topmostRetry ||
+            (!systemShowDesktopLayerGuardActive_ &&
+                (host->desktopLayerRestorePending ||
+                    (!IsPersistentDockHostEffectivelyFloating(*host) &&
+                        host->desktopLayerForegroundWindow != layerForeground))))
             ApplyFloatingDockLayerPolicy(*host);
-        }
     }
     // Poll only cheap, already-owned surface state. Hold release does not
     // require another physical button-down or a fullscreen/window scan.
