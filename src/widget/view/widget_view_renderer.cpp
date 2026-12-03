@@ -2179,6 +2179,7 @@ bool DrawWidgetViewTree(WidgetDrawContext* state, const WidgetViewHost& host,
 
 bool MeasureWidgetViewTooltip(IDWriteFactory* dwrite, const D2D1_RECT_F& widgetRect,
     const snowdesktop::widget_runtime::WidgetInteractionRegions& regions, float scale,
+    WidgetTooltipLayoutCache& cache,
     snowdesktop::NativeTooltipTextLayout& measured, D2D1_RECT_F& bounds, std::wstring& name)
 {
     if (!dwrite) return false;
@@ -2192,15 +2193,29 @@ bool MeasureWidgetViewTooltip(IDWriteFactory* dwrite, const D2D1_RECT_F& widgetR
         1.0f, std::min(280.0f * scale, surfaceWidth - 8.0f * scale));
     const float maximumHeight = std::max(
         1.0f, std::min(192.0f * scale, surfaceHeight - 8.0f * scale));
-    ComPtr<IDWriteTextFormat> format;
-    if (FAILED(snowdesktop::CreateNativeTooltipTextFormat(dwrite, &format, scale))) return false;
-    const std::wstring title = Utf8ToWide(region->tooltipTitle);
-    const std::wstring body = Utf8ToWide(region->tooltip);
-    snowdesktop::NativeTooltipLayoutOptions options;
-    options.scale = scale;
-    options.centerTextInkVertically = true;
-    if (FAILED(snowdesktop::MeasureNativeTooltip(dwrite,
-        format.Get(), title, body, maximumWidth, maximumHeight, measured, options))) return false;
+    const auto fontRevision = app_fonts::revision.load();
+    const float fontSize = NativeTooltipFontSize();
+    if (!cache.layout.layout || cache.factory.Get() != dwrite ||
+        cache.title != region->tooltipTitle || cache.body != region->tooltip ||
+        cache.maximumWidth != maximumWidth || cache.maximumHeight != maximumHeight ||
+        cache.scale != scale || cache.fontSize != fontSize || cache.fontRevision != fontRevision)
+    {
+        snowdesktop::performance::Scope trace("widget.tooltip", "measure");
+        ComPtr<IDWriteTextFormat> format;
+        if (FAILED(CreateNativeTooltipTextFormat(dwrite, &format, scale))) return false;
+        const std::wstring title = Utf8ToWide(region->tooltipTitle);
+        const std::wstring body = Utf8ToWide(region->tooltip);
+        NativeTooltipLayoutOptions options;
+        options.scale = scale;
+        options.centerTextInkVertically = true;
+        NativeTooltipTextLayout layout;
+        if (FAILED(MeasureNativeTooltip(dwrite,
+            format.Get(), title, body, maximumWidth, maximumHeight, layout, options))) return false;
+        cache = {dwrite, region->tooltipTitle, region->tooltip, maximumWidth,
+            maximumHeight, scale, fontSize, fontRevision, std::move(layout),
+            title.empty() ? body : title + L"\n" + body};
+    }
+    measured = cache.layout;
     const float width = measured.width, height = measured.height;
     const auto& shape = region->tooltipAnchor ? *region->tooltipAnchor : region->shape;
     const bool circle = shape.type ==
@@ -2225,7 +2240,7 @@ bool MeasureWidgetViewTooltip(IDWriteFactory* dwrite, const D2D1_RECT_F& widgetR
     y = std::clamp(y, 4.0f * scale, std::max(4.0f * scale, surfaceHeight - height - 4.0f * scale));
     bounds = D2D1::RectF(widgetRect.left + x, widgetRect.top + y,
         widgetRect.left + x + width, widgetRect.top + y + height);
-    name = title.empty() ? body : title + L"\n" + body;
+    name = cache.name;
     return true;
 }
 
@@ -2233,10 +2248,12 @@ void DrawWidgetViewTooltip(WidgetDrawContext* state,
     const WidgetInteractionRegions& regions, float scale)
 {
     if (!state || !state->ctx || !state->dwrite) return;
+    WidgetTooltipLayoutCache cache;
     snowdesktop::NativeTooltipTextLayout measured;
     D2D1_RECT_F bounds{};
     std::wstring name;
-    if (MeasureWidgetViewTooltip(state->dwrite, state->widgetRect, regions, scale, measured, bounds, name))
+    if (MeasureWidgetViewTooltip(state->dwrite, state->widgetRect, regions, scale,
+        cache, measured, bounds, name))
         snowdesktop::DrawNativeTooltip(state->ctx, bounds, measured, snowdesktop::NativeTooltipAppearance(), scale);
 }
 

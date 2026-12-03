@@ -381,9 +381,21 @@ void DesktopApp::OnMouseLeave()
             cursorValid ? 1 : 0);
         snowdesktop::dock_taskbar_diagnostics::Record(phase);
         const POINT previousHover = lastMousePoint_;
-        lastMousePoint_ = { LONG_MIN, LONG_MIN };
+        // A native HWND can lose tracking when capture changes even though
+        // the pointer is still at the same point on the desktop renderer.
+        const auto hoverWidget = widgetEngine_ && hoverPointAvailable &&
+            hoverPoint.x == previousHover.x && hoverPoint.y == previousHover.y &&
+            IsBaseDesktopHoverSurfaceWindow(hoverWindow) &&
+            !IsPointOccludedByOpenPopup(hoverPoint) &&
+            !IsPointOccludedByLuaWidgetPanel(hoverPoint)
+            ? HitTestStandaloneWidgetIndex(hoverPoint) : widgets_.size();
+        const bool retainRendererHover = hoverWidget < widgets_.size() &&
+            widgets_[hoverWidget].HasCollectionRenderer() &&
+            HitTestStandaloneWidget(hoverWidget, hoverPoint) == WidgetHit::Content;
+        if (!retainRendererHover)
+            lastMousePoint_ = { LONG_MIN, LONG_MIN };
         ClearListTitleHover();
-        if (widgetEngine_)
+        if (widgetEngine_ && !retainRendererHover)
             widgetEngine_->ClearInteractionHover();
         if ((clearedDesktopHover && !GetCollectionPopupResizeTransition()) ||
             !PresentCollectionPopupHoverChange(previousHover))
@@ -1171,6 +1183,7 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
 void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
     bool rightButtonRelease)
 {
+    const LuaTooltipPressScope tooltipPress(*this);
     const bool openedCollectionOnPress = !rightButtonRelease &&
         std::exchange(desktopCollectionOpenPressHandled_, false);
     const auto outsidePanelGeneration = std::exchange(luaPanelOutsidePressGeneration_, 0);

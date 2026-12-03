@@ -48,6 +48,7 @@ bool NextDetailsSortAscending(
 
 void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
 {
+    const LuaTooltipPressScope tooltipPress(*this);
     selectionController_.BeginInteraction();
     pendingPlainSelectionScope_.clear();
     const bool touchPress = !snowdesktop::private_pointer::Active() && snowdesktop::touch_input::IsCurrentTouchInput();

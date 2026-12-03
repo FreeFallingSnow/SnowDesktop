@@ -2,18 +2,16 @@
 
 #include <d2d1_1.h>
 
+#include "ui/render/native_tooltip_content.h"
+
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
 
 struct IDWriteFactory;
 struct LuaWidgetTheme;
-
-namespace snowdesktop
-{
-struct NativeTooltipTextLayout;
-}
 
 namespace snowdesktop::widget_runtime
 {
@@ -62,6 +60,16 @@ private:
     bool active_ = false;
 };
 
+struct WidgetTooltipLayoutCache
+{
+    Microsoft::WRL::ComPtr<IDWriteFactory> factory;
+    std::string title, body;
+    float maximumWidth = 0.f, maximumHeight = 0.f, scale = 0.f, fontSize = 0.f;
+    std::uint64_t fontRevision = 0;
+    NativeTooltipTextLayout layout;
+    std::wstring name;
+};
+
 ViewThemePalette BuildWidgetViewThemePalette(const LuaWidgetTheme& theme,
     bool highContrast, int accentColor);
 bool DrawWidgetViewTree(WidgetDrawContext* state, const WidgetViewHost& host,
@@ -72,7 +80,7 @@ void DrawWidgetSelectOverlays(WidgetDrawContext* state, const WidgetViewHost& ho
     const ViewNode& node, const WidgetInteractionRegions& regions,
     std::string_view focusedKey, float viewportHeight);
 bool MeasureWidgetViewTooltip(IDWriteFactory* dwrite, const D2D1_RECT_F& widgetRect,
-    const WidgetInteractionRegions& regions, float scale,
+    const WidgetInteractionRegions& regions, float scale, WidgetTooltipLayoutCache& cache,
     NativeTooltipTextLayout& measured, D2D1_RECT_F& bounds, std::wstring& name);
 void DrawWidgetViewTooltip(WidgetDrawContext* state,
     const WidgetInteractionRegions& regions, float scale);

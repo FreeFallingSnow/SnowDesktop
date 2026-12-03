@@ -12,6 +12,8 @@
 #include "ui/menu/modern_menu.h"
 #include "dock/floating_dock_rules.h"
 
+#include <utility>
+
 // Transient page, privacy and widget-positioning overlays.
 
 void DesktopApp::DrawUsageGuideHintOverlay(ID2D1DeviceContext* ctx, const RECT* updateRect)
@@ -290,8 +292,28 @@ void DesktopApp::SyncDockTitleTooltip()
     dockTitleTooltip_.Hide();
 }
 
+DesktopApp::LuaTooltipPressScope::LuaTooltipPressScope(DesktopApp& app)
+    : app_(app)
+{
+    ++app_.luaTooltipPressDepth_;
+}
+
+DesktopApp::LuaTooltipPressScope::~LuaTooltipPressScope()
+{
+    if (--app_.luaTooltipPressDepth_ == 0 &&
+        std::exchange(app_.luaTooltipSyncPending_, false))
+        app_.SyncLuaWidgetTooltip();
+}
+
 void DesktopApp::SyncLuaWidgetTooltip()
 {
+    // A click can present several intermediate frames while the selection
+    // and pointer capture are changing. Update the tooltip from the final one.
+    if (luaTooltipPressDepth_)
+    {
+        luaTooltipSyncPending_ = true;
+        return;
+    }
     POINT screen{};
     if (!widgetEngine_ || !hwnd_ || !dcompDevice_ || !dwriteFactory_ || desktopIconsHidden_ ||
         HasActiveContextMenuSession() || dragSession_.IsActive() ||

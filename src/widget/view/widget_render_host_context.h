@@ -8,6 +8,7 @@
 #include "widget/view/widget_background_cache.h"
 #include "widget/view/widget_layout_lua.h"
 #include "widget/view/widget_runtime_image_cache.h"
+#include "widget/view/widget_view_renderer.h"
 
 #include <cstdint>
 #include <functional>
@@ -76,6 +77,7 @@ struct D2DState : snowdesktop::widget_runtime::WidgetLayoutContext
     std::uint64_t nextDesktopPaintRevision = 0;
     Microsoft::WRL::ComPtr<ID2D1Device> bitmapDevice;
     Microsoft::WRL::ComPtr<ID2D1DeviceContext> immediateCommandContext;
+    snowdesktop::widget_runtime::WidgetTooltipLayoutCache hostedTooltipLayout;
     snowdesktop::widget_runtime::WidgetBackgroundCache backgroundCache;
     snowdesktop::widget_runtime::WidgetScriptReadAhead scriptReadAhead;
     std::unordered_map<std::string, Microsoft::WRL::ComPtr<ID2D1Bitmap1>> imageCache;

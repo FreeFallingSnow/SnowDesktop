@@ -974,7 +974,7 @@ bool WidgetEngine::MeasureHoveredInteractionTooltip(const std::wstring& widgetId
     return snowdesktop::widget_runtime::MeasureWidgetViewTooltip(d2dState_->dwrite,
         D2D1::RectF(static_cast<float>(frame.left), static_cast<float>(frame.top),
             static_cast<float>(frame.right), static_cast<float>(frame.bottom)),
-        regions, scale, measured, bounds, name);
+        regions, scale, d2dState_->hostedTooltipLayout, measured, bounds, name);
 }
 
 static LuaWidget::HostControl BuildViewScrollHostControl(

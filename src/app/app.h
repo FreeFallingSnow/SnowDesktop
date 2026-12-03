@@ -611,6 +611,17 @@ private:
     void SyncDockTitleTooltip();
     void ConfigureFixedTooltip(snowdesktop::NativeTooltip& tooltip, HWND owner);
     void SyncLuaWidgetTooltip();
+    class LuaTooltipPressScope
+    {
+    public:
+        explicit LuaTooltipPressScope(DesktopApp& app);
+        ~LuaTooltipPressScope();
+        LuaTooltipPressScope(const LuaTooltipPressScope&) = delete;
+        LuaTooltipPressScope& operator=(const LuaTooltipPressScope&) = delete;
+
+    private:
+        DesktopApp& app_;
+    };
     void ResetPageNotify();
     std::wstring GetPageNavHotEdgeHintText(int side) const;
     /** @brief 绘制隐藏状态提示（双击取消隐藏）。 */
@@ -4294,6 +4305,8 @@ private:
     snowdesktop::NativeTooltip dockTitleTooltip_;
     snowdesktop::NativeTooltip pageNotifyTooltip_;
     snowdesktop::NativeTooltip luaWidgetTooltip_;
+    unsigned luaTooltipPressDepth_ = 0;
+    bool luaTooltipSyncPending_ = false;
     snowdesktop::InlineTooltipBackdrop hiddenHintBackdrop_;
     snowdesktop::InlineTooltipBackdrop widgetAddedHintBackdrop_;
     snowdesktop::UiScheduleToken navHotEdgeHintToken_ = 0;
