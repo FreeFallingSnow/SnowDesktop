@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cmath>
 #include <cwchar>
+#include <limits>
 #include <new>
 
 namespace
@@ -56,6 +57,7 @@ constexpr UINT kRetireSceneWindow = WM_APP + 51;
 // Use a lighter mesh here than in Quick Navigation's bitmap renderer.
 constexpr std::size_t kAttractionGrid = 10;
 using AttractionMesh = snowdesktop::dock_attraction::Mesh<kAttractionGrid>;
+constexpr double kRestoreImageBatchBudgetMs = 3.0;
 
 BOOL CALLBACK CollectAnimationMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM parameter)
 {
@@ -2021,29 +2023,39 @@ bool DockWindowTransition::EnsureCompositionVisuals()
     return true;
 }
 
-bool DockWindowTransition::CreateSharedWindowImage()
+bool DockWindowTransition::CreateSharedWindowImage(bool staged)
 {
     snowdesktop::performance::Scope performanceScope("dock.transition", "image.bind");
-    compositionSharedWindowActive_ = false;
-    SIZE size{};
-    imageResult_ = snowdesktop::dock_thumbnail::SourceSize(sourceWindow_, size);
-    if (FAILED(imageResult_) || !EnsureCompositionVisuals()) return false;
-    compositionImageSize_ = size;
-    compositionSourceRegion_ = snowdesktop::dock_thumbnail::SourceRegion(sourceWindow_, size);
-    compositionSharedWindowActive_ = true;
-    HRESULT hr = compositionVisual_->SetContent(nullptr);
-    if (SUCCEEDED(hr)) hr = compositionEffect_->SetOpacity(0.0f);
-    if (SUCCEEDED(hr)) hr = compositionClip_->SetLeft(0.0f);
-    if (SUCCEEDED(hr)) hr = compositionClip_->SetTop(0.0f);
-    if (SUCCEEDED(hr)) hr = compositionClip_->SetRight(static_cast<float>(size.cx));
-    if (SUCCEEDED(hr)) hr = compositionClip_->SetBottom(static_cast<float>(size.cy));
+    const double deadline = staged ? MonotonicTimeMilliseconds() + kRestoreImageBatchBudgetMs
+                                   : std::numeric_limits<double>::infinity();
+    HRESULT hr = S_OK;
+    if (!staged || genieWindowImages_.empty())
+    {
+        compositionSharedWindowActive_ = false;
+        compositionImageActive_ = false;
+        SIZE size{};
+        imageResult_ = snowdesktop::dock_thumbnail::SourceSize(sourceWindow_, size);
+        if (FAILED(imageResult_) || !EnsureCompositionVisuals()) return false;
+        compositionImageSize_ = size;
+        compositionSourceRegion_ = snowdesktop::dock_thumbnail::SourceRegion(sourceWindow_, size);
+        hr = compositionVisual_->SetContent(nullptr);
+        if (SUCCEEDED(hr)) hr = compositionEffect_->SetOpacity(0.0f);
+        if (SUCCEEDED(hr)) hr = compositionClip_->SetLeft(0.0f);
+        if (SUCCEEDED(hr)) hr = compositionClip_->SetTop(0.0f);
+        if (SUCCEEDED(hr)) hr = compositionClip_->SetRight(static_cast<float>(size.cx));
+        if (SUCCEEDED(hr)) hr = compositionClip_->SetBottom(static_cast<float>(size.cy));
+    }
     if (SUCCEEDED(hr) && (effect_ == 3 || effect_ == 4))
     {
-        if (!CreateGenieStrips()) hr = FAILED(imageResult_) ? imageResult_ : E_FAIL;
+        if (!(effect_ == 4 ? CreateAttractionMesh(deadline) : CreateGenieStrips(deadline)))
+            hr = FAILED(imageResult_) ? imageResult_ : E_FAIL;
+        else if (genieWindowImages_.size() < (effect_ == 4
+            ? AttractionMesh::Triangles : snowdesktop::dock_genie::StripCount))
+            return true;
     }
     else if (SUCCEEDED(hr))
     {
-        hr = compositionWindowImage_.Create(hwnd_, sourceWindow_, compositionDevice_.Get(), size,
+        hr = compositionWindowImage_.Create(hwnd_, sourceWindow_, compositionDevice_.Get(), compositionImageSize_,
             &compositionSourceRegion_);
         if (SUCCEEDED(hr)) hr = compositionVisual_->AddVisual(compositionWindowImage_.visual.Get(), TRUE, nullptr);
     }
@@ -2059,6 +2071,7 @@ bool DockWindowTransition::CreateSharedWindowImage()
     }
     imageSource_ = L"dwm-shared-window";
     imageResult_ = S_OK;
+    compositionSharedWindowActive_ = true;
     compositionImageActive_ = true;
     return true;
 }
@@ -2085,18 +2098,17 @@ void DockWindowTransition::ClearGenieStrips()
     hasLastFrame_ = false;
 }
 
-bool DockWindowTransition::CreateGenieStrips()
+bool DockWindowTransition::CreateGenieStrips(double deadline)
 {
-    if (effect_ == 4)
-        return CreateAttractionMesh();
-    if (!compositionVisual_ || !compositionSharedWindowActive_ || !compositionDevice_)
+    if (!compositionVisual_ || !compositionDevice_)
     {
         imageResult_ = E_UNEXPECTED;
         return false;
     }
     const std::size_t count = snowdesktop::dock_genie::StripCount;
     genieStrips_.reserve(count);
-    for (std::size_t i = 0; i < count; ++i)
+    genieWindowImages_.reserve(count);
+    for (std::size_t i = genieStrips_.size(); i < count; ++i)
     {
         const auto band = ResolveGenieSourceBand(compositionImageSize_, genieEdge_, i);
         const D2D1_RECT_F clip = band.clip;
@@ -2134,6 +2146,8 @@ bool DockWindowTransition::CreateGenieStrips()
             imageResult_ = hr;
             return false;
         }
+        if (i + 1 < count && MonotonicTimeMilliseconds() >= deadline)
+            return true;
     }
     HRESULT hr = compositionVisual_->SetContent(nullptr);
     if (SUCCEEDED(hr))
@@ -2148,11 +2162,11 @@ bool DockWindowTransition::CreateGenieStrips()
     return SUCCEEDED(hr);
 }
 
-bool DockWindowTransition::CreateAttractionMesh()
+bool DockWindowTransition::CreateAttractionMesh(double deadline)
 {
     snowdesktop::performance::Scope performanceScope("dock.transition", "attraction.mesh.create");
     namespace attraction = snowdesktop::dock_attraction;
-    if (!compositionVisual_ || !compositionSharedWindowActive_ || !compositionDevice_)
+    if (!compositionVisual_ || !compositionDevice_)
     {
         imageResult_ = E_UNEXPECTED;
         return false;
@@ -2161,7 +2175,7 @@ bool DockWindowTransition::CreateAttractionMesh()
     genieWindowImages_.reserve(AttractionMesh::Triangles);
     const float imageWidth = static_cast<float>(compositionImageSize_.cx);
     const float imageHeight = static_cast<float>(compositionImageSize_.cy);
-    for (std::size_t triangle = 0; triangle < AttractionMesh::Triangles; ++triangle)
+    for (std::size_t triangle = attractionTriangles_.size(); triangle < AttractionMesh::Triangles; ++triangle)
     {
         const auto cell = attraction::SourceCell<kAttractionGrid>(triangle / 2);
         const auto band = ResolveSourceBand(compositionImageSize_, D2D1::RectF(
@@ -2219,6 +2233,8 @@ bool DockWindowTransition::CreateAttractionMesh()
         }
         genieWindowImages_.push_back(std::move(image));
         attractionTriangles_.push_back(std::move(clipper));
+        if (triangle + 1 < AttractionMesh::Triangles && MonotonicTimeMilliseconds() >= deadline)
+            return true;
     }
     HRESULT hr = compositionVisual_->SetContent(nullptr);
     if (SUCCEEDED(hr)) hr = compositionVisual_->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -2608,7 +2624,21 @@ bool DockWindowTransition::ScheduleAnimationWake(LARGE_INTEGER beginTime)
     animationToken_ = 0;
 
     const bool retiring = awaitingRestoreVisibility_ && restoreFadeStartTimeMs_ > 0.0;
-    if (UsesCompositionImage() && !restoreCloak_ && !preparingRestore_ && !awaitingMinimizePresentation_)
+    if (restorePresentationPhase_ == RestorePresentationPhase::BuildingImage)
+    {
+        // Building an invisible image can yield between batches independently
+        // of the display refresh rate or the configured animation frame limit.
+        animationToken_ = animationScheduler_->ScheduleOnce(1, [this](snowdesktop::UiScheduleToken token) {
+            if (animationToken_ != token) return;
+            animationToken_ = 0;
+            if (OnAnimationFrame(MonotonicTimeMilliseconds()) && !animationToken_ && !ScheduleAnimationWake())
+            {
+                LogAbort(L"restore-image-batch-schedule");
+                CompleteRestoreAfterRenderFailure();
+            }
+        });
+    }
+    else if (UsesCompositionImage() && !restoreCloak_ && !preparingRestore_ && !awaitingMinimizePresentation_)
     {
         if (!StartCompositionTimeline(retiring, beginTime))
             return false;
@@ -3150,6 +3180,11 @@ bool DockWindowTransition::RestoreGeometryReady(RECT& frame) const
 bool DockWindowTransition::PrepareRestoredWindow(double now)
 {
     snowdesktop::performance::Scope performanceScope("dock.transition", "restore.prepare");
+    if (restorePresentationPhase_ == RestorePresentationPhase::BuildingImage)
+    {
+        AdvanceRestoreImageBuild(now);
+        return false;
+    }
     if (restorePresentationPhase_ == RestorePresentationPhase::PreparedImage)
     {
         const auto result = PresentationBarrierResult(now);
@@ -3234,6 +3269,18 @@ bool DockWindowTransition::PrepareRestoredWindow(double now)
                 rebindResult = error ? HRESULT_FROM_WIN32(error) : E_FAIL;
             }
         }
+        if (prepared && !UsesCompositionImage() && (effect_ == 3 || effect_ == 4))
+        {
+            // The collapsed presentation has no visible image. Build the live
+            // mesh in batches before the first frame can enter the compositor.
+            restorePresentationPhase_ = RestorePresentationPhase::BuildingImage;
+            if (!ScheduleAnimationWake())
+            {
+                LogAbort(L"restore-image-batch-schedule");
+                CompleteRestoreAfterRenderFailure();
+            }
+            return false;
+        }
         if (prepared && UsesCompositionImage())
         {
             rebindStage = L"image-detach";
@@ -3289,6 +3336,51 @@ bool DockWindowTransition::PrepareRestoredWindow(double now)
         CompleteRestoreAfterRenderFailure();
     }
     return false;
+}
+
+void DockWindowTransition::AdvanceRestoreImageBuild(double now)
+{
+    if (now >= restoreCleanupDeadlineMs_)
+    {
+        LogAbort(L"restore-image-batch-timeout", HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+        CompleteRestoreAfterRenderFailure();
+        return;
+    }
+
+    RECT frame{};
+    if (RestoreGeometryReady(frame) && EqualRect(&frame, &windowRect_))
+    {
+        if (!CreateSharedWindowImage(true))
+        {
+            LogAbort(L"restore-image-batch-bind", imageResult_);
+            CompleteRestoreAfterRenderFailure();
+            return;
+        }
+        if (!UsesCompositionImage()) return;
+
+        SIZE currentSize{};
+        const HRESULT sizeResult = snowdesktop::dock_thumbnail::SourceSize(sourceWindow_, currentSize);
+        if (SUCCEEDED(sizeResult) && currentSize.cx == compositionImageSize_.cx && currentSize.cy == compositionImageSize_.cy)
+        {
+            const RECT crop = snowdesktop::dock_thumbnail::SourceRegion(sourceWindow_, currentSize);
+            if (EqualRect(&crop, &compositionSourceRegion_))
+            {
+                if (!ApplyFrame(0.0) || !BeginPresentationBarrier(RestorePresentationPhase::PreparedImage))
+                {
+                    LogAbort(L"restore-image-batch-presentation");
+                    CompleteRestoreAfterRenderFailure();
+                }
+                return;
+            }
+        }
+    }
+
+    // The program can resize while its restored pixels are being prepared.
+    // Discard the hidden mesh and wait for the new geometry before publishing.
+    ClearGenieStrips();
+    compositionSharedWindowActive_ = compositionImageActive_ = false;
+    restoreGeometryStableTimeMs_ = 0.0;
+    restorePresentationPhase_ = RestorePresentationPhase::None;
 }
 
 void DockWindowTransition::

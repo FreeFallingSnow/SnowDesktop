@@ -204,7 +204,7 @@ private:
     struct PresentationBarrier;
     struct RestoreCloak;
     struct RetiredScene;
-    enum class RestorePresentationPhase { None, PreparedImage, AlignedImage, ExposedSource, TransparentOverlay };
+    enum class RestorePresentationPhase { None, BuildingImage, PreparedImage, AlignedImage, ExposedSource, TransparentOverlay };
     static constexpr ULONGLONG kAnimationDurationMs = 240;
     static constexpr ULONGLONG
         kMinimumReverseDurationMs = 80;
@@ -236,13 +236,13 @@ private:
     RECT ResolveTransitionAnchor() const noexcept;
     bool ResolveRestoreWindowRect(HWND window, RECT& rect) const;
     bool EnsureCompositionVisuals();
-    bool CreateSharedWindowImage();
+    bool CreateSharedWindowImage(bool staged = false);
     bool UsesCompositionImage() const noexcept
     {
         return compositionSharedWindowActive_;
     }
-    bool CreateGenieStrips();
-    bool CreateAttractionMesh();
+    bool CreateGenieStrips(double deadline);
+    bool CreateAttractionMesh(double deadline);
     bool ApplyGenieFrame(double progress, BYTE opacity);
     bool ApplyAttractionFrame(double collapsed, BYTE opacity);
     void ClearGenieStrips();
@@ -260,6 +260,7 @@ private:
     bool OnAnimationFrame(double nowMilliseconds);
     void RequestRestoreForAnimation();
     bool PrepareRestoredWindow(double nowMilliseconds);
+    void AdvanceRestoreImageBuild(double nowMilliseconds);
     bool BeginPresentationBarrier(RestorePresentationPhase phase);
     bool AcquireSourceCloak(bool nativeRestorePending = false);
     bool BeginRestoreCloak();
