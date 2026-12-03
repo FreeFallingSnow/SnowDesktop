@@ -8,12 +8,19 @@ local ripples = module.require("modules/ripples.lua")
 local SOURCE_SIZE = 320
 local SHORE_Y = 196
 local PORTRAIT_FOCUS_X = 165
+local SKY_SECTIONS = {
+    { left = 0, right = 117, bottom = 142 },
+    { left = 117, right = 247, bottom = 149 },
+    { left = 247, right = SOURCE_SIZE, bottom = 148 },
+}
 
 local JUMP_DURATION = 0.76
+local FLIGHT_DURATION = 2.2
 local FRAME = "lake-window.frame"
 local AMBIENT = "lake-window.ambient"
 local JUMP = "lake-window.jump"
-local CLEAR_SPLASHES = "lake-window.clear-splashes"
+local BIRDS = "lake-window.birds"
+local CLEAR_EFFECTS = "lake-window.clear-effects"
 
 local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
@@ -50,6 +57,31 @@ local function fishSize(geometry, depth)
     return geometry.fishScale * (0.66 + 0.34 * depth)
 end
 
+local function skyRegions(crop, width, height, art)
+    local regions = {}
+    local scaleX, scaleY = width / crop.width, height / crop.height
+    for index, section in ipairs(SKY_SECTIONS) do
+        local left = math.max(art.x, (section.left - crop.x) * scaleX)
+        local right = math.min(art.x + art.width, (section.right - crop.x) * scaleX)
+        local bottom = math.min(art.y + art.height, (section.bottom - crop.y) * scaleY)
+        if right > left and bottom > art.y then
+            regions[#regions + 1] = {
+                key = "sky." .. index,
+                shape = { type = "rect", x = left, y = art.y, width = right - left, height = bottom - art.y },
+                cursor = "hand",
+                focusable = false,
+                events = { click = { id = BIRDS } },
+            }
+        end
+    end
+    local primary = regions[math.ceil(#regions / 2)]
+    if primary then
+        primary.focusable = true
+        primary.tabIndex = 1
+    end
+    return regions, primary
+end
+
 local function resizeScene(width, height)
     local shortest = math.min(width, height)
     local frame = math.min(15, math.max(1, math.floor(shortest * 0.044 + 0.5)), shortest / 4)
@@ -69,8 +101,10 @@ local function resizeScene(width, height)
             events = { click = { id = JUMP } },
         }
     end
+    local regions, primarySky = skyRegions(crop, width, height, art)
     return {
         width = width, height = height, frame = frame, crop = crop, art = art, pane = pane, region = region,
+        skyRegions = regions, primarySky = primarySky,
         pixel = width / cropWidth,
         fishScale = math.min(pane.width * 0.12, math.sqrt(pane.width * pane.height) * 0.19, pane.height * 0.54),
         rippleDiameter = math.min(width * 0.28, height * 0.44),
@@ -89,7 +123,9 @@ local function render(_, model)
     local crop, art, pane, pixel = geometry.crop, geometry.art, geometry.pane, geometry.pixel
     draw.imageRegion(lake, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height)
     draw.pushClip(art.x, art.y, art.width, art.height)
-    scenery.drawAir(atlas, art, pane.y, model.time, pixel)
+    local flight = model.flight
+    local flightProgress = flight and (model.time - flight.start) / FLIGHT_DURATION or 0
+    scenery.drawAir(atlas, art, pane.y, model.time, pixel, flight, flightProgress)
     if geometry.region then
         draw.pushClip(pane.x, pane.y, pane.width, pane.height)
         scenery.drawWaterLight(atlas, pane, model.time, pixel)
@@ -114,6 +150,14 @@ local function render(_, model)
         end
         interaction.region(geometry.region)
     end
+    if geometry.primarySky then
+        local label = l10n.tr("lua_widget.neon_rain_window.birds")
+        if label ~= geometry.skyLabel then
+            geometry.skyLabel = label
+            geometry.primarySky.accessibility = { role = "button", label = label }
+        end
+        for _, region in ipairs(geometry.skyRegions) do interaction.region(region) end
+    end
 end
 
 local function startRipple(model, x, y, progress)
@@ -137,7 +181,7 @@ local function advanceClock(model, now)
 end
 
 local function interacting(model)
-    return #model.jumps > 0 or #model.waves > 0
+    return model.flight ~= nil or #model.jumps > 0 or #model.waves > 0
 end
 
 local function startAmbient(context, model)
@@ -154,6 +198,33 @@ local function stopAmbient(model)
     end
 end
 
+local function beginInteraction(model)
+    local animating = animation.requestFrame(FRAME)
+    advanceClock(model, time.monotonic())
+    if animating then
+        stopAmbient(model)
+        schedule.cancel(CLEAR_EFFECTS)
+    else
+        schedule.after(CLEAR_EFFECTS, 1200, { whenHidden = "pause" })
+    end
+    return animating
+end
+
+local function skyPoint(geometry, value)
+    if not geometry.primarySky then return end
+    local x, y = value.x, value.y
+    if value.source == "keyboard" or type(x) ~= "number" or type(y) ~= "number" then
+        local shape = geometry.primarySky.shape
+        return shape.x + shape.width * 0.5, shape.y + shape.height * 0.5
+    end
+    for _, region in ipairs(geometry.skyRegions) do
+        local shape = region.shape
+        if x >= shape.x and x < shape.x + shape.width and y >= shape.y and y < shape.y + shape.height then
+            return x, y
+        end
+    end
+end
+
 local function event(context, model, value)
     if value.kind == "visibility" then
         model.visible = value.visible
@@ -163,7 +234,7 @@ local function event(context, model, value)
         elseif not interacting(model) then
             startAmbient(context, model)
         elseif not animation.requestFrame(FRAME) then
-            schedule.after(CLEAR_SPLASHES, 1200, { whenHidden = "pause" })
+            schedule.after(CLEAR_EFFECTS, 1200, { whenHidden = "pause" })
         end
         return
     end
@@ -177,8 +248,7 @@ local function event(context, model, value)
         elseif x < pane.x or x >= pane.x + pane.width or y < pane.y or y >= pane.y + pane.height then
             return
         end
-        local animating = animation.requestFrame(FRAME)
-        advanceClock(model, time.monotonic())
+        local animating = beginInteraction(model)
         local localX, localY = (x - pane.x) / pane.width, (y - pane.y) / pane.height
         local size = fishSize(geometry, localY)
         local left, right = x - pane.x, pane.x + pane.width - x
@@ -187,13 +257,19 @@ local function event(context, model, value)
         model.jumps[#model.jumps + 1] = { start = model.time - (animating and 0 or JUMP_DURATION / 2),
             x = localX, y = localY, landX = localX + travel / pane.width }
         startRipple(model, localX, localY, animating and 0.12 or 0.36)
-        if animating then
-            stopAmbient(model)
-            schedule.cancel(CLEAR_SPLASHES)
-        else
-            schedule.after(CLEAR_SPLASHES, 1200, { whenHidden = "pause" })
-        end
         if not animating or model.time >= model.nextUpload then uploadRipples(model) end
+        widget.invalidate()
+        return
+    end
+    if value.kind == "action" and value.id == BIRDS then
+        local geometry = model.geometry
+        if not geometry then return end
+        local x, y = skyPoint(geometry, value)
+        if not x then return end
+        local animating = beginInteraction(model)
+        local art = geometry.art
+        model.flight = { x = (x - art.x) / art.width, y = (y - art.y) / art.height,
+            start = model.time - (animating and 0 or FLIGHT_DURATION * 0.17) }
         widget.invalidate()
         return
     end
@@ -205,8 +281,8 @@ local function event(context, model, value)
                 advanceClock(model, time.monotonic())
                 widget.invalidate()
             end
-        elseif value.id == CLEAR_SPLASHES then
-            model.jumps, model.waves = {}, {}
+        elseif value.id == CLEAR_EFFECTS then
+            model.flight, model.jumps, model.waves = nil, {}, {}
             startAmbient(context, model)
             widget.invalidate()
         end
@@ -217,6 +293,9 @@ local function event(context, model, value)
     advanceClock(model, value.now)
     if model.time >= model.nextPaint then
         model.nextPaint = model.time + 0.031
+        if model.flight and model.time - model.flight.start >= FLIGHT_DURATION then
+            model.flight = nil
+        end
         for index = #model.jumps, 1, -1 do
             local jump = model.jumps[index]
             if model.time - jump.start >= JUMP_DURATION then
@@ -234,7 +313,7 @@ local function event(context, model, value)
     end
     if interacting(model) then
         if not animation.requestFrame(FRAME) then
-            schedule.after(CLEAR_SPLASHES, 1200, { whenHidden = "pause" })
+            schedule.after(CLEAR_EFFECTS, 1200, { whenHidden = "pause" })
         end
     else
         startAmbient(context, model)
