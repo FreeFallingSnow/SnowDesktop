@@ -238,8 +238,8 @@ Result Show(const std::vector<Item>& items, const Options& options);
 /** Whether a modern popup menu is currently running in this process. */
 bool IsActive();
 
-/** Whether this button-down dismissed the menu before dispatch reached its host. */
-bool ConsumeOutsidePrimaryPress(DWORD messageTime, POINT screenPoint);
+/** Whether this middle press dismissed the menu before dispatch reached its host. */
+bool ConsumeOutsideMiddlePress(DWORD messageTime, POINT screenPoint);
 
 /** Active root menu HWND for internal diagnostics; null outside Show(). */
 HWND ActiveRootWindow();

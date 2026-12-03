@@ -11,6 +11,7 @@
 #include "settings/animation_settings.h"
 #include "shell/power_user_menu.h"
 #include "ui/input/private_pointer.h"
+#include "ui/input/touch_input.h"
 #include "ui/menu/modern_menu.h"
 
 #include <cstdlib>
@@ -82,92 +83,70 @@ void DesktopApp::ToggleWindowEdgeReveal()
             DiagnosticLogLevel::Debug);
 }
 
-void DesktopApp::BeginWindowEdgeRevealPress(POINT point)
-{
-    hiddenWindowEdgeRevealPress_.reset();
-    wallpaperPressCanShowDesktop_ = false;
-    if (!generalSettings_.showDesktopOnWallpaperClick) return;
-
-    POINT screenPoint = point;
-    const bool dismissedMenuBeforeDispatch = ClientToScreen(hwnd_, &screenPoint) &&
-        snowdesktop::modern_menu::ConsumeOutsidePrimaryPress(
-            static_cast<DWORD>(GetMessageTime()), screenPoint);
-    const bool dismissibleLuaPanel = !luaWidgetPanelRequest_.widgetId.empty() &&
-        luaWidgetPanelAnimation_.IsInteractive() &&
-        (luaWidgetPanelRequest_.dismissOnOutside || luaWidgetPanelRequest_.modal);
-    const wchar_t* dismissal = nullptr;
-    if (dismissedMenuBeforeDispatch) dismissal = L"Wallpaper Show Desktop: press dismissed modern menu";
-    else if (HasActiveContextMenuSession()) dismissal = L"Wallpaper Show Desktop: context menu owns press";
-    else if (IsCollectionPopupInteractive()) dismissal = L"Wallpaper Show Desktop: collection popup owns press";
-    else if (quickNavigation_->open) dismissal = L"Wallpaper Show Desktop: quick navigation owns press";
-    else if (dismissibleLuaPanel) dismissal = L"Wallpaper Show Desktop: widget panel owns press";
-    if (dismissal)
-    {
-        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input, dismissal, DiagnosticLogLevel::Debug);
-        CancelWindowEdgeRevealClick();
-        return;
-    }
-    wallpaperPressCanShowDesktop_ = true;
-}
-
-void DesktopApp::HandleWindowEdgeRevealClick(bool hiddenPress)
+bool DesktopApp::BeginWindowEdgeRevealPress(POINT point, WPARAM buttons)
 {
     CancelWindowEdgeRevealClick();
-    // Restoring a Show Desktop group uses the first release, even when the
-    // ordinary blank-wallpaper gesture waits to distinguish a double-click.
-    const bool restoring = windowEdgeReveal_ && windowEdgeReveal_->CanRestoreFromWallpaper();
-    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input,
-        restoring ? L"Wallpaper Show Desktop: release restores group" : L"Wallpaper Show Desktop: release without restore group",
-        DiagnosticLogLevel::Debug);
-    if (restoring || (!hiddenPress && !generalSettings_.doubleClickHideDesktop))
-    {
-        ToggleWindowEdgeReveal();
-        return;
-    }
-    // Give the existing wallpaper double-click gesture first refusal.
-    windowEdgeRevealClickToken_ = uiAnimationScheduler_.ScheduleOnce(GetDoubleClickTime() + 1,
-        [this](snowdesktop::UiScheduleToken) {
-            windowEdgeRevealClickToken_ = 0;
-            ToggleWindowEdgeReveal();
-        });
+    if (!generalSettings_.showDesktopOnWallpaperClick || snowdesktop::touch_input::routingTouch ||
+        snowdesktop::private_pointer::Capture() || !IsWindowEdgeRevealWallpaperPoint(point, buttons))
+        return false;
+
+    POINT screenPoint = point;
+    if (ClientToScreen(hwnd_, &screenPoint) && snowdesktop::modern_menu::ConsumeOutsideMiddlePress(
+            static_cast<DWORD>(GetMessageTime()), screenPoint))
+        return false;
+
+    snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+    if (snowdesktop::private_pointer::Capture() != hwnd_) return false;
+    windowEdgeRevealPress_ = point;
+    return true;
+}
+
+bool DesktopApp::FinishWindowEdgeRevealPress(POINT point, WPARAM buttons)
+{
+    if (!windowEdgeRevealPress_) return false;
+    const POINT pressedAt = *windowEdgeRevealPress_;
+    const bool click = snowdesktop::private_pointer::Capture() == hwnd_ &&
+        std::abs(point.x - pressedAt.x) <= GetSystemMetrics(SM_CXDRAG) &&
+        std::abs(point.y - pressedAt.y) <= GetSystemMetrics(SM_CYDRAG) &&
+        IsWindowEdgeRevealWallpaperPoint(point, buttons);
+    CancelWindowEdgeRevealClick();
+    if (click) ToggleWindowEdgeReveal();
+    return true;
 }
 
 void DesktopApp::CancelWindowEdgeRevealClick()
 {
-    hiddenWindowEdgeRevealPress_.reset();
-    wallpaperPressCanShowDesktop_ = false;
-    if (windowEdgeRevealClickToken_)
-        uiAnimationScheduler_.Cancel(std::exchange(windowEdgeRevealClickToken_, 0));
+    if (!std::exchange(windowEdgeRevealPress_, std::nullopt)) return;
+    if (snowdesktop::private_pointer::Capture() == hwnd_)
+        ReleaseCapturePreservingPointerState();
 }
 
-bool DesktopApp::IsWindowEdgeRevealClick(POINT releasedAt, WPARAM buttons) const
+bool DesktopApp::IsWindowEdgeRevealWallpaperPoint(POINT point, WPARAM buttons) const
 {
-    return mouseDown_ && !mouseDownHit_ && !marqueeActive_ && mouseDownWidgetIndex_ >= widgets_.size() &&
-        IsWindowEdgeRevealClick(mouseDownPoint_, releasedAt, buttons);
-}
-
-bool DesktopApp::IsWindowEdgeRevealClick(POINT pressedAt, POINT releasedAt, WPARAM buttons) const
-{
-    if (!generalSettings_.showDesktopOnWallpaperClick || !customDesktopVisible_ || desktopPassthroughActive_ ||
-        IsCollectionPopupInteractive() || IsDesktopPlacementDragActive() ||
-        (buttons & (MK_CONTROL | MK_SHIFT | MK_RBUTTON | MK_MBUTTON)) ||
+    RECT client{};
+    if (!customDesktopVisible_ || desktopPassthroughActive_ || !GetClientRect(hwnd_, &client) ||
+        !PtInRect(&client, point) || IsPointInUsageGuide(point) || HasActiveContextMenuSession() ||
+        IsCollectionPopupInteractive() || IsPointOccludedByOpenPopup(point) || quickNavigation_->open ||
+        mouseDown_ || marqueeActive_ ||
+        IsDesktopPlacementDragActive() || dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
+        (buttons & (MK_CONTROL | MK_SHIFT | MK_LBUTTON | MK_RBUTTON | MK_XBUTTON1 | MK_XBUTTON2)) ||
         (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000))
         return false;
 
-    if (std::abs(releasedAt.x - pressedAt.x) > GetSystemMetrics(SM_CXDRAG) ||
-        std::abs(releasedAt.y - pressedAt.y) > GetSystemMetrics(SM_CYDRAG))
-        return false;
+    if (!luaWidgetPanelRequest_.widgetId.empty() && luaWidgetPanelAnimation_.IsInteractive())
+    {
+        const RECT panel = GetLuaWidgetPanelRect();
+        if (luaWidgetPanelRequest_.dismissOnOutside || luaWidgetPanelRequest_.modal || PtInRect(&panel, point))
+            return false;
+    }
 
     if (desktopIconsHidden_)
-        return !IsPointOnRetainedElement(pressedAt) && !IsPointOnRetainedElement(releasedAt);
+        return !IsPointOnRetainedElement(point);
 
     RECT previous{}, next{};
     if (MaxPageOffset() > 0) GetNavHotEdgeRects(previous, next);
-    const auto blank = [&](POINT point) {
-        return HitTestItem(point) < 0 && !GetDockContainerAtPoint(point) && !IsPointOverWidgetChrome(point) &&
-            !PtInRect(&previous, point) && !PtInRect(&next, point);
-    };
-    return blank(pressedAt) && blank(releasedAt);
+    return HitTestItem(point) < 0 && !GetDockContainerAtPoint(point) && !IsPointOverWidgetChrome(point) &&
+        !PtInRect(&previous, point) && !PtInRect(&next, point);
 }
 
 void DesktopApp::ObserveWindowEdgeRevealEvent(HWND window, DWORD event)

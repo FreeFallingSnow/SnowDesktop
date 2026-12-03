@@ -315,11 +315,6 @@ bool WindowEdgeReveal::HasRestorableWindows() const
     });
 }
 
-bool WindowEdgeReveal::CanRestoreFromWallpaper() const
-{
-    return HasRestorableWindows() && !HasVisibleAppWindow();
-}
-
 bool WindowEdgeReveal::CanToggleFromWallpaper() const
 {
     // The Shell owns the window state. Local observations only let an empty

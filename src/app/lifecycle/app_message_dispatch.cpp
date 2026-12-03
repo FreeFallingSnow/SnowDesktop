@@ -102,8 +102,6 @@ bool DesktopApp::HandleShellContextMenuMessage(
 LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (!snowdesktop::private_pointer::MessageAllowed(hwnd, msg, wp, lp)) return 0;
-    if (hwnd == hwnd_ && msg == WM_LBUTTONDOWN)
-        BeginWindowEdgeRevealPress({ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) });
     ObserveDesktopTouch(hwnd, msg, wp, lp);
     // The runtime maintenance timer delivers background widget changes. A
     // nested pointer or keyboard message still takes its own immediate scope.
@@ -535,12 +533,10 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_LBUTTONDOWN:
     {
+        CancelWindowEdgeRevealClick();
         const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt))
         {
-            if (std::exchange(wallpaperPressCanShowDesktop_, false) &&
-                !mouseDown_ && IsWindowEdgeRevealClick(pt, pt, wp))
-                hiddenWindowEdgeRevealPress_ = pt;
             // Hidden wallpaper bypasses the regular outside-click routing.
             if (nativeMenuSession_)
                 DismissActiveContextMenuForPopupTransition();
@@ -579,6 +575,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MBUTTONDBLCLK:
     {
         const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        if (hwnd == hwnd_ && BeginWindowEdgeRevealPress(pt, wp)) return 0;
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt))
             return 0;
         if (IsPointInUsageGuide(pt)) return 0;
@@ -815,11 +812,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONUP:
     {
         const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-        if (const auto pressedAt = std::exchange(hiddenWindowEdgeRevealPress_, std::nullopt))
-        {
-            if (IsWindowEdgeRevealClick(*pressedAt, pt, wp)) HandleWindowEdgeRevealClick(true);
-            return 0;
-        }
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt) &&
             snowdesktop::private_pointer::Capture() != hwnd_ && !mouseDown_ &&
             !dragSession_.IsActive() &&
@@ -834,6 +826,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MBUTTONUP:
     {
         const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        if (hwnd == hwnd_ && FinishWindowEdgeRevealPress(pt, wp)) return 0;
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt) &&
             snowdesktop::private_pointer::Capture() != hwnd_ && !mouseDown_ &&
             !middleButtonWidgetMove_ &&
@@ -1519,6 +1512,8 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_CANCELMODE:
     case WM_CAPTURECHANGED:
+        if (msg == WM_CANCELMODE || reinterpret_cast<HWND>(lp) != hwnd_)
+            CancelWindowEdgeRevealClick();
         if (msg == WM_CANCELMODE) CancelRenameClick();
         if (usageGuidePressedButton_ &&
             (msg == WM_CANCELMODE || reinterpret_cast<HWND>(lp) != hwnd_))

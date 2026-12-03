@@ -48,12 +48,12 @@ constexpr UINT kCancelMessage = WM_APP + 0x311;
 std::atomic<HWND> gActiveRootMenu{ nullptr };
 std::atomic<std::uint64_t> gControlSession{0};
 
-struct OutsidePrimaryPress
+struct OutsideMiddlePress
 {
     DWORD time;
     POINT point;
 };
-thread_local std::optional<OutsidePrimaryPress> gOutsidePrimaryPress;
+thread_local std::optional<OutsideMiddlePress> gOutsideMiddlePress;
 
 bool IsWindowAbove(HWND upper, HWND lower)
 {
@@ -1150,8 +1150,8 @@ private:
                 // Only post cancellation; keep the original click untouched.
                 if (PostMessageW(self->popups_.front()->hwnd, kCancelMessage, 0,
                         reinterpret_cast<LPARAM>(snowdesktop::private_pointer::ForegroundWindow())) &&
-                    message == WM_LBUTTONDOWN)
-                    gOutsidePrimaryPress = OutsidePrimaryPress{press.time, point};
+                    message == WM_MBUTTONDOWN)
+                    gOutsideMiddlePress = OutsideMiddlePress{press.time, point};
             }
         }
         return CallNextHookEx(nullptr,code,message,data);
@@ -3539,9 +3539,9 @@ bool IsActive()
     return root && IsWindow(root);
 }
 
-bool ConsumeOutsidePrimaryPress(DWORD messageTime, POINT screenPoint)
+bool ConsumeOutsideMiddlePress(DWORD messageTime, POINT screenPoint)
 {
-    const auto press = std::exchange(gOutsidePrimaryPress, std::nullopt);
+    const auto press = std::exchange(gOutsideMiddlePress, std::nullopt);
     return press && press->time == messageTime &&
         press->point.x == screenPoint.x && press->point.y == screenPoint.y;
 }

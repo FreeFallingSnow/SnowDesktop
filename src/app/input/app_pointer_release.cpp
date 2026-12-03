@@ -1178,8 +1178,6 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
     if (!snowdesktop::drag_input_rules::IsItemDragRelease(
             rightDrop, rightButtonRelease)) return;
     const bool luaDesktopContentPressed = std::exchange(luaDesktopContentPressed_, false);
-    const bool wallpaperPressCanShowDesktop = !rightButtonRelease &&
-        std::exchange(wallpaperPressCanShowDesktop_, false);
     if (!rightButtonRelease && !barWidgetPointer_.id.empty() &&
         RouteDockBarWidgetPointer(barWidgetPointer_.window, WM_LBUTTONUP, wp, upPoint)) return;
     if (!rightButtonRelease && dockPressedTitleWindow_)
@@ -1733,8 +1731,6 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
     {
         if (!collapsedSelection && HandleDockClickRelease(upPoint))
             return;
-        const bool reveal = wallpaperPressCanShowDesktop && !collapsedSelection && !openedCollectionOnPress &&
-            !outsidePanelGeneration && !dragSession_.HasContext() && IsWindowEdgeRevealClick(upPoint, wp);
         const bool previewMarquee = folderPreview_ && marqueeActive_ && marqueeDockFolderPopup_;
         if (previewMarquee) UpdateMarqueeSelection(upPoint);
         bool inlinePreviewSelected = false;
@@ -1891,7 +1887,6 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             InflateRect(&luaDamage, 4, 4);
             InvalidateRect(hwnd_, &luaDamage, FALSE);
         }
-        if (reveal) HandleWindowEdgeRevealClick();
         return;
     }
 
