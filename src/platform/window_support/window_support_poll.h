@@ -63,7 +63,7 @@ inline bool DecodeRequest(std::span<const std::byte> bytes, std::uint32_t versio
     {
         ShowDesktopRequest show;
         std::memcpy(&show, bytes.data(), bytes.size());
-        if (show.command != Command::PrepareShowDesktop) return false;
+        if (!IsShowDesktopCommand(show.command)) return false;
         request = {};
         request.magic = show.magic;
         request.version = show.version;
@@ -76,7 +76,7 @@ inline bool DecodeRequest(std::span<const std::byte> bytes, std::uint32_t versio
     if (bytes.size() == sizeof(Request))
     {
         std::memcpy(&request, bytes.data(), bytes.size());
-        return request.command != Command::PrepareShowDesktop && !UsesCompactPoll(version, request.command);
+        return !IsShowDesktopCommand(request.command) && !UsesCompactPoll(version, request.command);
     }
     if (version != CompactPollVersion || bytes.size() != sizeof(PollRequest)) return false;
     PollRequest poll;

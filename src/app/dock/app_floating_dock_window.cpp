@@ -2,6 +2,8 @@
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_transition.h"
+#include "dock/dock_minimize_protocol.h"
+#include "desktop/window_edge_reveal.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
 #include "settings/animation_settings.h"
@@ -1124,6 +1126,10 @@ std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects(const RECT& 
         result.push_back(guide);
     }
     const HMONITOR targetMonitor = MonitorFromRect(&dockAnchor, MONITOR_DEFAULTTONEAREST);
+    const HWND receiver = controlHwnd_ ? controlHwnd_ : hwnd_;
+    const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(receiver);
+    const bool dockBatch = showDesktop && GetPropW(receiver, snowdesktop::WindowEdgeReveal::DockBatchProperty) ==
+        ULongToHandle(showDesktop);
     // Only the Dock at the icon or thumbnail endpoint needs a cutout.
     // Other Docks keep their window order as the animation passes by.
     for (const auto& container : containers_)
@@ -1136,11 +1142,11 @@ std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects(const RECT& 
             const auto* host = FindPersistentDockHost(dock);
             const HWND transition = dockWindowTransition_
                 ? dockWindowTransition_->GetPresentationWindow() : nullptr;
-            if (!host || !IsWindowVisible(host->hwnd) || !transition)
+            if (!host || !IsWindowVisible(host->hwnd) || (!transition && !dockBatch))
                 continue;
             const HWND next = GetWindow(host->hwnd, GW_HWNDNEXT);
             const HWND pairEnd = host->backdrop.IsBackdropWindow(next) ? next : host->hwnd;
-            if (snowdesktop::popup_window_pair_z_order::IsTopmost(pairEnd) &&
+            if (transition && snowdesktop::popup_window_pair_z_order::IsTopmost(pairEnd) &&
                 snowdesktop::popup_window_pair_z_order::IsAbove(pairEnd, transition))
                 continue;
             // If Windows refused to restack an independent Host, mask just its

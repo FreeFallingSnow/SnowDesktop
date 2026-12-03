@@ -20,6 +20,8 @@
 #include "platform/window_support/window_support_runtime.h"
 #include "platform/window_support/window_support_pointer_metadata.h"
 #include "app/dock/dock_input_diagnostics.h"
+#include "app/dock/persistent_dock_host.h"
+#include "app/popup/popup_window_pair_z_order.h"
 #include "layout/layout_scroll_save_rules.h"
 #include "layout/page_navigation_rules.h"
 #include "desktop/desktop_hover_rules.h"
@@ -147,7 +149,10 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         floatingDockInputDeactivated_ = false;
         CancelDockWindowActivationObservation(source);
         PrepareDockWindowMinimize(source, L"helper-application-minimize", deadline);
-        if (dockWindowTransition_ && snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()))
+        const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(hwnd);
+        const bool dockBatch = showDesktop && GetPropW(hwnd, snowdesktop::WindowEdgeReveal::DockBatchProperty) ==
+            ULongToHandle(showDesktop);
+        if (!dockBatch && dockWindowTransition_ && snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()))
             if (const auto target = dockWindowTransition_->ResolveMinimizeTarget(source))
                 KeepDockTopmostForAction(target->anchor, dockSettings_.summonOnAppMinimize);
         return 1;
@@ -173,25 +178,57 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         minimize::ArmShowDesktopAction(hwnd);
         const DWORD action = minimize::CurrentShowDesktopAction(hwnd);
         const bool slideToEdge = generalSettings_.nativeWindowSlideAnimationEnabled;
+        using Reveal = snowdesktop::WindowEdgeReveal;
+        namespace zOrder = snowdesktop::popup_window_pair_z_order;
+        HWND dockBoundary = nullptr;
+        if (!slideToEdge)
+        {
+            SetPropW(hwnd, Reveal::DockBatchProperty, ULongToHandle(action));
+            // Keep the animation below the visible content/backdrop pairs
+            // while retaining its topmost band above the desktop.
+            for (const auto& host : persistentDockHosts_)
+            {
+                if (!host || !host->active || !IsWindowVisible(host->hwnd) || !zOrder::IsTopmost(host->hwnd))
+                    continue;
+                const HWND below = GetWindow(host->hwnd, GW_HWNDNEXT);
+                const HWND tail = host->backdrop.IsBackdropWindow(below) && zOrder::IsTopmost(below)
+                    ? below : host->hwnd;
+                if (!dockBoundary || zOrder::IsAbove(dockBoundary, tail))
+                    dockBoundary = tail;
+            }
+        }
+        else RemovePropW(hwnd, Reveal::DockBatchProperty);
+        if (dockBoundary) SetPropW(hwnd, Reveal::DockBoundaryProperty, dockBoundary);
+        else RemovePropW(hwnd, Reveal::DockBoundaryProperty);
         LARGE_INTEGER groupBegin{}, frequency{};
         if (slideToEdge && QueryPerformanceFrequency(&frequency) && QueryPerformanceCounter(&groupBegin))
             groupBegin.QuadPart += frequency.QuadPart / 60;
         auto helper = snowdesktop::window_support::WindowSupport().PrepareShowDesktop(
             {action, deadline, groupBegin.QuadPart});
         const bool localPrepared = windowEdgeReveal_->StartShellMinimizeBatch(deadline, action, slideToEdge,
-            d2dDevice_.Get(), dcompDevice_.Get(), helper.valid() ? groupBegin : LARGE_INTEGER{});
+            d2dDevice_.Get(), dcompDevice_.Get(), helper.valid() ? groupBegin : LARGE_INTEGER{}, dockBoundary);
         if (!helper.valid()) return localPrepared;
 
-        // Prepare in both processes concurrently under Explorer's original deadline.
-        const auto remaining = minimize::RemainingRequestTime(deadline, GetTickCount());
-        bool helperPrepared = false;
-        if (helper.wait_for(std::chrono::milliseconds(remaining)) == std::future_status::ready)
-        {
-            try { helperPrepared = helper.get(); }
-            catch (const std::future_error&) { /* The helper connection stopped. */ }
-        }
+        // Both exchanges share Explorer's original deadline.
+        const auto waitForHelper = [deadline](std::future<bool>& work) {
+            const auto remaining = minimize::RemainingRequestTime(deadline, GetTickCount());
+            if (!work.valid() || work.wait_for(std::chrono::milliseconds(remaining)) != std::future_status::ready)
+                return false;
+            try { return work.get(); }
+            catch (const std::future_error&) { return false; }
+        };
+        const bool helperPrepared = waitForHelper(helper);
         if (!slideToEdge && localPrepared && helperPrepared)
-            windowEdgeReveal_->AlignOutgoingDockStack(deadline, action, true);
+        {
+            // The helper owns the elevated overlays and can place them
+            // relative to the ordinary overlays that are already ordered.
+            auto alignment = snowdesktop::window_support::WindowSupport().PrepareShowDesktop(
+                {action, deadline, 0}, true);
+            const bool aligned = waitForHelper(alignment);
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
+                aligned ? L"Show Desktop: mixed Dock stack aligned by administrator provider" :
+                    L"Show Desktop: mixed Dock stack alignment unavailable", DiagnosticLogLevel::Debug);
+        }
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
             helperPrepared ? L"Show Desktop: administrator window batch prepared" :
                 L"Show Desktop: administrator window batch fell back", DiagnosticLogLevel::Debug);

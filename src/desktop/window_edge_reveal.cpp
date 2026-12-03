@@ -140,10 +140,11 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
         return destination;
     };
     const RECT dockRect = dock ? dock->anchor : RECT{};
+    const HWND keepBelow = dockBoundaryAction_ == showDesktopAction ? dockBoundary_ : nullptr;
     using DestinationProvider = DockWindowTransition::DesktopSlideDestinationProvider;
     const auto destination = slideToEdge ? DestinationProvider{chooseDestination} : DestinationProvider{};
     const bool started = restoring ? transition.StartExternalRestore(window, deadline, destination, dockRect) :
-        transition.StartExternalMinimize(window, dockRect, deadline, nullptr, destination, !slideToEdge);
+        transition.StartExternalMinimize(window, dockRect, deadline, keepBelow, destination, !slideToEdge);
     if (!started || showDesktopAction_ != showDesktopAction) return false;
 
     if (!slideToEdge && !restoring)
@@ -188,9 +189,11 @@ void WindowEdgeReveal::CancelMinimize(HWND window, DWORD deadline)
 }
 
 bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, bool slideToEdge, ID2D1Device* d2d,
-    IDCompositionDesktopDevice* composition, LARGE_INTEGER groupBegin)
+    IDCompositionDesktopDevice* composition, LARGE_INTEGER groupBegin, HWND dockBoundary)
 {
     const auto started = GetTickCount();
+    dockBoundary_ = slideToEdge ? nullptr : dockBoundary;
+    dockBoundaryAction_ = action;
     unsigned attempted = 0, prepared = 0;
     for (HWND window = GetTopWindow(nullptr); window && dock_minimize::RequestIsCurrent(deadline, GetTickCount());)
     {
@@ -216,11 +219,12 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, boo
     return prepared != 0;
 }
 
-void WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, bool mergeProviders) const
+bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, bool mergeProviders) const
 {
+    if (!action || showDesktopAction_ != action || showDesktopRestoring_) return false;
     const HANDLE ownProcess = ULongToHandle(GetCurrentProcessId());
-    HWND previous = nullptr;
-    unsigned positioned = 0, peerAnchors = 0;
+    HWND previous = dockBoundaryAction_ == action ? dockBoundary_ : nullptr;
+    unsigned attempted = 0, positioned = 0, peerAnchors = 0;
     for (HWND source = GetTopWindow(nullptr); source && dock_minimize::RequestIsCurrent(deadline, GetTickCount());)
     {
         const HWND next = GetWindow(source, GW_HWNDNEXT);
@@ -230,6 +234,7 @@ void WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, bool
         {
             if (owner.process == ownProcess)
             {
+                ++attempted;
                 // Use the source order, but place each image behind another
                 // topmost image. An ordinary source HWND can demote the image.
                 const HWND anchor = ResolveDockWindowTransitionInsertAfter(previous, false);
@@ -251,10 +256,11 @@ void WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, bool
     if (diagnostics_)
     {
         wchar_t message[140]{};
-        swprintf_s(message, L"Show Desktop: outgoing Dock stack action=%lu positioned=%u peerAnchors=%u",
-            action, positioned, peerAnchors);
+        swprintf_s(message, L"Show Desktop: outgoing Dock stack action=%lu positioned=%u attempted=%u peerAnchors=%u",
+            action, positioned, attempted, peerAnchors);
         diagnostics_(message);
     }
+    return attempted != 0 && attempted == positioned && (!mergeProviders || peerAnchors != 0);
 }
 
 void WindowEdgeReveal::ObserveWindow(HWND window, DWORD event)
@@ -340,6 +346,8 @@ void WindowEdgeReveal::Reset()
     outgoingBeginTime_ = {};
     outgoingGroupStartedAt_ = 0;
     showDesktopAction_ = 0;
+    dockBoundaryAction_ = 0;
+    dockBoundary_ = nullptr;
     for (;;)
     {
         const auto entry = std::ranges::find_if(entries_, [](const auto& item) {

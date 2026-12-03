@@ -219,13 +219,22 @@ bool DockWindowHelperAnimation::Start(const wire::Target& target, bool restore)
         if (phase == DockWindowRestoreTransitionPhase::ActivateRestored) SetForegroundWindow(source);
     }, below);
 }
-bool DockWindowHelperAnimation::PrepareShowDesktop(const wire::ShowDesktopPreparation& preparation)
+bool DockWindowHelperAnimation::PrepareShowDesktop(const wire::ShowDesktopPreparation& preparation, bool alignOnly)
 {
     const auto mode = impl_->ShowDesktopMode();
     if (!Available() || impl_->targets.empty() || mode == minimize::ShowDesktopMode::Disabled ||
         !minimize::RequestIsCurrent(preparation.deadline, GetTickCount()) ||
         !preparation.action || preparation.action != minimize::CurrentShowDesktopAction(wire::Window(impl_->hostReceiver)))
         return false;
+    if (alignOnly)
+        return mode == minimize::ShowDesktopMode::FollowMinimize &&
+            impl_->showDesktop->AlignOutgoingDockStack(preparation.deadline, preparation.action, true);
+
+    HWND dockBoundary = reinterpret_cast<HWND>(GetPropW(wire::Window(impl_->hostReceiver), Reveal::DockBoundaryProperty));
+    DWORD dockProcess = 0;
+    if (dockBoundary && (!GetWindowThreadProcessId(dockBoundary, &dockProcess) ||
+        dockProcess != impl_->hostReceiver.process || !IsWindowVisible(dockBoundary)))
+        dockBoundary = nullptr;
     LARGE_INTEGER begin{}, now{}, frequency{};
     if (QueryPerformanceCounter(&now) && QueryPerformanceFrequency(&frequency) &&
         preparation.beginQpc > now.QuadPart - frequency.QuadPart &&
@@ -233,7 +242,7 @@ bool DockWindowHelperAnimation::PrepareShowDesktop(const wire::ShowDesktopPrepar
         begin.QuadPart = preparation.beginQpc;
     Impl::Preferences(impl_->targets.front(), true);
     return impl_->showDesktop->StartShellMinimizeBatch(preparation.deadline, preparation.action,
-        mode == minimize::ShowDesktopMode::ScreenEdge, nullptr, impl_->composition.Get(), begin);
+        mode == minimize::ShowDesktopMode::ScreenEdge, nullptr, impl_->composition.Get(), begin, dockBoundary);
 }
 void DockWindowHelperAnimation::Cancel(bool complete)
 { if (complete) impl_->transition.CompleteImmediately(); else impl_->transition.Cancel(); }

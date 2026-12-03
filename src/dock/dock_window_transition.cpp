@@ -1256,6 +1256,18 @@ bool DockWindowTransition::Start(
             return false;
         }
     }
+    else if (prepareForShowDesktop && !restoring)
+    {
+        // The visible Dock's layer is the ceiling for grouped minimize
+        // presentations. Show and position together to avoid a frame above it.
+        if (!SetWindowPos(hwnd_, insertAfter, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW))
+        {
+            LogAbort(L"show-desktop-dock-show", HRESULT_FROM_WIN32(GetLastError()));
+            Cancel();
+            return false;
+        }
+    }
     else ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     if (diagnosticCallback_)
         diagnosticCallback_(L"Dock taskbar phase: overlay-after-show");

@@ -673,15 +673,17 @@ bool Runtime::Submit(protocol::Request request, Completion completion)
     impl_->wake.notify_one();
     return true;
 }
-std::future<bool> Runtime::PrepareShowDesktop(protocol::ShowDesktopPreparation preparation)
+std::future<bool> Runtime::PrepareShowDesktop(protocol::ShowDesktopPreparation preparation, bool alignOnly)
 {
     std::lock_guard guard(impl_->mutex);
+    const auto capability = alignOnly ? Capability::ShowDesktopLayerOrder : Capability::ShowDesktopAnimation;
     if (!impl_->running || !impl_->showDesktopTargetsConfigured ||
         impl_->status.capabilities.helperState != ProviderState::Ready ||
-        !Contains(impl_->status.capabilities.helper, Capability::ShowDesktopAnimation))
+        !Contains(impl_->status.capabilities.helper, capability))
         return {};
     if (impl_->showDesktopWork) impl_->showDesktopWork->completion.set_value(false);
     auto& work = impl_->showDesktopWork.emplace();
+    work.request.command = alignOnly ? protocol::Command::AlignShowDesktop : protocol::Command::PrepareShowDesktop;
     work.request.preparation = preparation;
     auto result = work.completion.get_future();
     impl_->wake.notify_one();

@@ -44,7 +44,7 @@ public:
     void SetStatusChangedHandler(std::function<void()> handler);
     bool RequestPinAuthorization(HWND target);
     bool Submit(protocol::Request request, Completion completion = {});
-    std::future<bool> PrepareShowDesktop(protocol::ShowDesktopPreparation preparation);
+    std::future<bool> PrepareShowDesktop(protocol::ShowDesktopPreparation preparation, bool alignOnly = false);
     void Configure(bool enabled, HWND owner, std::function<void(DWORD)> completion);
     protocol::Response HelperSnapshot() const;
 private:
