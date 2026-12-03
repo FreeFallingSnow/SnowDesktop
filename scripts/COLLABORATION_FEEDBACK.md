@@ -272,6 +272,8 @@
 
 ### CF-012 观察等待默认超时导致模型轮询
 
+- **跨批次复用候选的等待限制（2026-12-03）**。Task `dock-admin-terminal-thumbnail` 核对候选 `994e83a7949d44339bae8ed153161c65` 内的 Dock 源文件与工作树哈希一致后，使用 `run wait -RunId 31a39c7d24c84d808e1ca51966f70ad1` 观察已在运行的构建。`-Seconds 0` 在 Run 仍运行时立即返回，`-Seconds 300` 被参数上限 60 拒绝，有限等待到期只返回 `terminal=false`。批次 `wait` 要求调用者属于该批次，不能观察这个未登记为成员的候选。后续可为跨批次的只读 `run wait` 提供等待至结果或需处理事件的用法，保留现有有界观察参数。
+
 - **排队期间已有候选包含同一改动（2026-12-02）**。Task `media-idle-double-click` 的批次 `2b8f1d44d7824ba5adeba150a22a8c65` 修订 0、Run `3f4ae75fecb34650b4ae41be42b09dcd` 排队时反复记录 `Candidate slot is busy; existing materialization/executor retains its files.`。前序 Run `c1a813edcab049ce9e3786a187755e3e` 完成后，后提交的 Run `1113aaf0b8d14c7d85d951870197445a` 先完成标准 Release。本任务逐一核对该候选和已激活 Run `974b771144ca41e79b0776fcbbd878b3` 的九个改动文件哈希，复用产品和现有测试程序。原等待进程返回取消回执，`productBuild=null`、`completedCount=0`。后续可在槽占用方生成产物后提示待排队任务核对可复用的构建和测试，保留各自的输入与验证证据。本次只核对任务相关文件，未判断整树等价或查明排队顺序的原因。
 
 - **排队候选被新需求替代（2026-12-02）**。Task `task-f9da87b6692f4b58970f56063e80ff21` 的批次 `19a17673384c43138e37c7bbff9d7790` 修订 0、Run `61d16db747a24e2597decbb75294c98e` 报 `Candidate slot is busy; existing materialization/executor retains its files.`。同一观察进程等待期间收到新的排序与范围要求。核对该 Run 仍在排队且没有产品阶段后，按所属 Task 请求取消并等到终态，回执 `productBuild=null`、`completedCount=0`。后继批次 `fa80f7f819bd41819d194a0887dab488` 合并新需求，避免旧输入先占用一次产品构建。当前流程需要分别确认排队、取消并重新登记，可补充保持原证据的仅自有排队候选修订入口。
@@ -666,6 +668,8 @@
 - **下一步**：提供明确指定当前 Run 和目标备份的回退入口。沿用输出租约，校验文件与当前激活身份，保留用户数据、启动状态和独立回退回执。
 
 ### CF-033 候选重编已知失败的共享源码
+
+- **Dock 缩略图任务续证（2026-12-03）**。批次 `ef8ed3ed554c45aeadad9954a5413b2b` 的 Run `76ccda3fc28b4dfabcfcbb9defa1a075` 和 Task `dock-admin-terminal-thumbnail` 的批次 `8db5b211efc5416b9a88ab96f0af6511`、Run `3172dfafe48e455f9618807aa7838b19` 均在 `control_settings_values.h:303` 报 C2338。原件确认后者在前者结果归档前冻结，两个失败输入的设置文件字节是否相同尚未核实。设置诊断已登记交接 `4a00f4501a6a41c5a9f1568b737641e8`。后续候选 `994e83a7949d44339bae8ed153161c65` 的 Run `31a39c7d24c84d808e1ca51966f70ad1` 产品编译退出码为 0，核对其 Dock 绘制文件的 SHA-256 后已复用该结果，未为这份记录再编译。下一步仍是候选开跑前核对已归档失败依赖，提示合批修复。
 
 - **实测（2026-11-18）**：`code-health-20261118` 的批次 `df547424901b493b8d712f19a4311e36` / Run `2c77c63416304840915950ae07250aea` 首次报告 `app.h` 的 `IconLibrarySnapshot` 与 `IconLibraryRequest` 编译错误 C2039。随后 `task-6c5683a0092945dba05fdd04d901325f` 的批次 `565e44309195466e9b02ff255cbe2c40` 修订 0 / Run `b22db32355fa4780bde1e23c03e282f4` 经 `ready-and-wait` 运行标准 Release，再次报告同一错误。两次原始诊断保存在各自的 `.log.product.log`。
 - **源码与影响**：相邻任务的全树快照均包含同一未修正的类型可见性问题。第二轮再次配置和编译后失败，且修复所需的 `app.h` 由剪贴板任务认领。两任务将声明和调用方分开认领，共用续修批次 `db1f743709e343fcab58855ace19e930`。
