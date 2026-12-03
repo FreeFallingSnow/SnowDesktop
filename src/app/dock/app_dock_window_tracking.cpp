@@ -2102,10 +2102,10 @@ bool DesktopApp::AdvanceDockRunningAnimations(double nowMilliseconds)
             };
             const float target = restoring ? 0.0f : 1.0f;
             const double progress = windowMotion->progress;
-            // Make room before landing and collapse as the window expands.
-            // The thumbnail picture and card scale together.
+            // Make room before landing, and finish collapsing with the
+            // restored window. The thumbnail picture and card scale together.
             const float amount = std::lerp(app.thumbnailMotion->fromAmount, target,
-                smooth(progress / (restoring ? 0.70 : 0.82)));
+                smooth(restoring ? progress : progress / 0.82));
             // The helper can clear its clock before the host receives its
             // inactive status. Keep the already displayed size on that tick.
             app.presence.SetTransitionAmount(restoring ? std::min(previousAmount, amount)
@@ -2115,7 +2115,8 @@ bool DesktopApp::AdvanceDockRunningAnimations(double nowMilliseconds)
         {
             const bool minimized = generalSettings_.dockEnabled &&
                 !dockSettings_.minimizeWindowsIntoApplicationIcon && IsIconic(app.window);
-            app.presence.SetVisible(minimized, nowMilliseconds, false);
+            app.presence.SetVisible(minimized, nowMilliseconds, animationsEnabled,
+                snowdesktop::animation::RuntimeDurationScale());
             app.thumbnailMotion.reset();
             changed = true;
             dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);

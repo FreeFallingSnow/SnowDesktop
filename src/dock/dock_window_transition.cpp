@@ -791,6 +791,12 @@ bool DockWindowTransition::StartMinimize(
             snowdesktop::window_support::Capability::MinimizeAnimation, sourceWindow).provider !=
             snowdesktop::window_support::Provider::InProcess) return false;
     ObserveMinimize(sourceWindow, dockRect, true);
+    if (IsActiveFor(sourceWindow) && pendingRestoreReversal_ && !pendingRestoreReversal_->showDesktopDeadline)
+    {
+        // Let the outstanding restore settle before sending a newer minimize.
+        pendingRestoreReversal_->minimizeRequest = std::move(minimizeRequest);
+        return true;
+    }
     const bool alreadyPending = IsActiveFor(sourceWindow) && (awaitingMinimizePresentation_ || externalMinimize_);
     const bool started = Start(
         sourceWindow, dockRect,
@@ -834,7 +840,7 @@ void DockWindowTransition::ObserveMinimize(HWND source, std::optional<RECT> anch
     if (!animationScheduler_ || !minimizeCompletedCallback_ || !source || !IsWindow(source)) return;
     if (const HWND root = GetAncestor(source, GA_ROOT)) source = root;
     if (explicitAction && IsIconic(source) &&
-        !(IsActiveFor(source) && direction_ == DockWindowTransitionDirection::Restore)) return;
+        !(IsActiveFor(source) && GetDirection() == DockWindowTransitionDirection::Restore)) return;
     DWORD process = 0;
     GetWindowThreadProcessId(source, &process);
     if (!explicitAction)
@@ -988,36 +994,71 @@ bool DockWindowTransition::ReverseShowDesktop(
         !snowdesktop::dock_source_cloak::SameOwner(sourceWindow_, snowdesktop::dock_source_cloak::CaptureOwner(hwnd_)))
         return false;
 
-    if (restoring && compositionTimelineActive_)
-    {
-        // Keep the already committed outgoing curves while Explorer restores
-        // the source behind the same cloak. Only its completion wake changes.
-        const auto token = animationScheduler_->StartAnimation(snowdesktop::UiAnimationSurface::WindowTransition,
-            [this](double now) { return AwaitShowDesktopReverseGeometry(now); });
-        if (!token) return false;
-        if (animationToken_) animationScheduler_->Cancel(animationToken_);
-        animationToken_ = token;
-        pendingShowDesktopRestoreDeadline_ = deadline;
-        restoreCleanupDeadlineMs_ = MonotonicTimeMilliseconds() + kRestoreCleanupTimeoutMs;
-        restoreGeometryStableTimeMs_ = 0.0;
-        return true;
-    }
-
-    pendingShowDesktopRestoreDeadline_ = 0;
     // Explorer still owns the native operation and the existing cloak stays
     // with this presentation through the change of direction.
     RestoreCallback restore;
     if (restoring) restore = [](HWND, DockWindowRestoreTransitionPhase) {};
+    if (restoring && compositionTimelineActive_) return BeginRestoreReversal(std::move(restore), deadline);
+    pendingRestoreReversal_.reset();
     return Reverse(direction, std::move(restore), deadline);
 }
 
-bool DockWindowTransition::AwaitShowDesktopReverseGeometry(double now)
+bool DockWindowTransition::BeginRestoreReversal(RestoreCallback restoreCallback, DWORD showDesktopDeadline)
 {
-    if (!SourceIdentityCurrent() ||
-        !snowdesktop::animation::RuntimeAnimationsEnabled() || now >= restoreCleanupDeadlineMs_)
+    // Leave the outgoing curves committed and replace only the completion
+    // wake while the real window is restoring under the existing cloak.
+    const auto token = animationScheduler_->StartAnimation(snowdesktop::UiAnimationSurface::WindowTransition,
+        [this](double now) { return AwaitReverseGeometry(now); });
+    if (!token) return false;
+    if (animationToken_) animationScheduler_->Cancel(animationToken_);
+    animationToken_ = token;
+    pendingRestoreReversal_.emplace();
+    pendingRestoreReversal_->showDesktopDeadline = showDesktopDeadline;
+    restoreCallback_ = std::move(restoreCallback);
+    restoreRequested_ = false;
+    restoreCleanupDeadlineMs_ = MonotonicTimeMilliseconds() + kRestoreCleanupTimeoutMs;
+    restoreGeometryStableTimeMs_ = 0.0;
+    if (!showDesktopDeadline && !BeginRestoreCloak())
     {
         Finish();
         return false;
+    }
+    if (diagnosticCallback_)
+    {
+        wchar_t message[188]{};
+        swprintf_s(message, L"Dock restore reversal preparing: hwnd=%p presentation=%p desktop=%d",
+            static_cast<void*>(sourceWindow_), static_cast<void*>(hwnd_), showDesktopDeadline != 0);
+        diagnosticCallback_(message);
+    }
+    return true;
+}
+
+bool DockWindowTransition::AwaitReverseGeometry(double now)
+{
+    if (!pendingRestoreReversal_) return false;
+    if (!SourceIdentityCurrent() ||
+        !snowdesktop::animation::RuntimeAnimationsEnabled() || now >= restoreCleanupDeadlineMs_)
+    {
+        CompleteImmediately();
+        return false;
+    }
+    if (restoreCloak_)
+    {
+        if (!restoreCloak_->completed.load(std::memory_order_acquire)) return true;
+        const HRESULT result = restoreCloak_->result;
+        restoreCloak_.reset();
+        if (FAILED(result))
+        {
+            LogAbort(L"restore-reversal-source", result);
+            CompleteImmediately();
+            return false;
+        }
+        if (!pendingRestoreReversal_->minimizeRequest)
+        {
+            const auto token = animationToken_;
+            RequestRestoreForAnimation();
+            if (animationToken_ != token) return false;
+        }
     }
 
     RECT frame{};
@@ -1032,26 +1073,30 @@ bool DockWindowTransition::AwaitShowDesktopReverseGeometry(double now)
         restoreGeometryStableTimeMs_ = now;
         return true;
     }
-    const double stableSince = restoreGeometryStableTimeMs_;
-    if (now - stableSince < kRestorePresentationDelayMs) return true;
+    if (now - restoreGeometryStableTimeMs_ < kRestorePresentationDelayMs) return true;
 
-    const auto deadline = std::exchange(pendingShowDesktopRestoreDeadline_, 0);
-    const bool sameGeometry = EqualRect(&frame, &windowRect_) != FALSE;
-    if (!Reverse(DockWindowTransitionDirection::Restore, [](HWND, DockWindowRestoreTransitionPhase) {},
-            deadline, sameGeometry))
+    auto reversal = std::move(*pendingRestoreReversal_);
+    pendingRestoreReversal_.reset();
+    const auto identity = snowdesktop::window_support::protocol::Capture(sourceWindow_);
+    if (reversal.minimizeRequest)
     {
-        Finish();
+        if (!Reverse(DockWindowTransitionDirection::Minimize, {})) Finish();
+        if (*reversal.minimizeRequest && snowdesktop::window_support::protocol::Current(identity))
+            (*reversal.minimizeRequest)(snowdesktop::window_support::protocol::Window(identity));
         return false;
     }
-    if (!sameGeometry)
+    const auto callback = std::move(restoreCallback_);
+    if (!Reverse(DockWindowTransitionDirection::Restore, callback, reversal.showDesktopDeadline, true))
     {
-        // The restore geometry was already observed during the outgoing
-        // motion. Rebind it now instead of waiting through a second poll.
-        restoreGeometryRect_ = frame;
-        restoreGeometryStableTimeMs_ = stableSince;
-        PrepareRestoredWindow(now);
+        Finish();
+        if (!reversal.showDesktopDeadline && callback && snowdesktop::window_support::protocol::Current(identity))
+            callback(snowdesktop::window_support::protocol::Window(identity),
+                DockWindowRestoreTransitionPhase::FallbackWithoutAnimation);
+        return false;
     }
-    if (diagnosticCallback_) diagnosticCallback_(L"Show Desktop: restore reversal joined after geometry ready");
+    if (preparingRestore_) PrepareRestoredWindow(now);
+    if (reversal.showDesktopDeadline && diagnosticCallback_)
+        diagnosticCallback_(L"Show Desktop: restore reversal joined after geometry ready");
     return false;
 }
 
@@ -1073,6 +1118,13 @@ bool DockWindowTransition::Start(
     HWND root = GetAncestor(sourceWindow, GA_ROOT);
     sourceWindow = root ? root : sourceWindow;
     std::erase_if(lastVisibleRects_, [](const auto& entry) { return !IsWindow(entry.first); });
+    if (IsActiveFor(sourceWindow) && pendingRestoreReversal_ && !pendingRestoreReversal_->showDesktopDeadline &&
+        direction == DockWindowTransitionDirection::Restore)
+    {
+        pendingRestoreReversal_->minimizeRequest.reset();
+        restoreCallback_ = std::move(restoreCallback);
+        return true;
+    }
     if (IsActiveFor(sourceWindow) && pendingExternalRestore_ &&
         direction == DockWindowTransitionDirection::Minimize)
     {
@@ -1134,6 +1186,10 @@ bool DockWindowTransition::Start(
                 restoreCallback(sourceWindow, DockWindowRestoreTransitionPhase::ActivateRestored);
             return current;
         }
+        if (direction == DockWindowTransitionDirection::Restore && compositionTimelineActive_ &&
+            sourceCloaked_ && IsIconic(sourceWindow_) && SourceIdentityCurrent() &&
+            snowdesktop::dock_source_cloak::SameOwner(sourceWindow_, snowdesktop::dock_source_cloak::CaptureOwner(hwnd_)))
+            return BeginRestoreReversal(std::move(restoreCallback));
         return Reverse(
             direction,
             std::move(restoreCallback));
@@ -1453,7 +1509,7 @@ std::optional<LARGE_INTEGER> DockWindowTransition::BeginDesktopSlideOut(LARGE_IN
 
 bool DockWindowTransition::HasDesktopSlideSource() const
 {
-    return SourceIdentityCurrent() && (pendingShowDesktopRestoreDeadline_ || IsWindowVisible(sourceWindow_) ||
+    return SourceIdentityCurrent() && (pendingRestoreReversal_ || IsWindowVisible(sourceWindow_) ||
         (direction_ == DockWindowTransitionDirection::Minimize && IsIconic(sourceWindow_)));
 }
 
@@ -1780,10 +1836,11 @@ bool DockWindowTransition::Reverse(
     restoreVisibleTimeMs_ = 0.0;
     restoreFadeStartTimeMs_ = 0.0;
     awaitingRestoreVisibility_ = false;
-    preparingRestore_ = false;
-    restoreRequested_ = false;
+    preparingRestore_ = restoredGeometryReady && !EqualRect(&restoreGeometryRect_, &windowRect_);
+    restoreRequested_ = restoredGeometryReady;
+    if (preparingRestore_) restoreCleanupDeadlineMs_ = animationStartTimeMs_ + kRestoreCleanupTimeoutMs;
     restoreActivated_ = false;
-    restoreGeometryStableTimeMs_ = 0.0;
+    if (!preparingRestore_) restoreGeometryStableTimeMs_ = 0.0;
     presentationBarrier_.reset();
     restorePresentationPhase_ = RestorePresentationPhase::None;
     restorePresentationAcknowledged_ = false;
@@ -1792,8 +1849,7 @@ bool DockWindowTransition::Reverse(
         if (direction_ == DockWindowTransitionDirection::Restore)
         {
             followSourceStack_ = true;
-            if (restoredGeometryReady) restoreRequested_ = true;
-            else RequestRestoreForAnimation();
+            if (!restoredGeometryReady) RequestRestoreForAnimation();
         }
         else
         {
@@ -1811,7 +1867,7 @@ bool DockWindowTransition::Reverse(
             return false;
         }
     }
-    else if (direction_ == DockWindowTransitionDirection::Restore && !BeginRestoreCloak())
+    else if (direction_ == DockWindowTransitionDirection::Restore && !restoredGeometryReady && !BeginRestoreCloak())
     {
         Finish();
         return false;
@@ -2718,6 +2774,8 @@ bool DockWindowTransition::OnAnimationFrame(
         {
             // Another hook can veto the original action; a restore can also
             // arrive before our image reaches the Dock. Do not cover it.
+            LogAbort(externalMinimizeObserved_ ? L"external-minimize-source-restored" :
+                L"external-minimize-not-observed", E_ABORT);
             if (pendingExternalRestore_) CompleteImmediately();
             else Finish();
             return false;
@@ -2729,6 +2787,7 @@ bool DockWindowTransition::OnAnimationFrame(
         else if (minimizeObserved_)
         {
             // The app was restored while the minimize image was in flight.
+            LogAbort(L"minimize-source-restored", E_ABORT);
             Finish();
             return false;
         }
@@ -2991,11 +3050,11 @@ bool DockWindowTransition::OnAnimationFrame(
 
 void DockWindowTransition::RequestRestoreForAnimation()
 {
-    if (direction_ != DockWindowTransitionDirection::Restore ||
+    if ((direction_ != DockWindowTransitionDirection::Restore && !pendingRestoreReversal_) ||
         !restoreCallback_ || restoreRequested_)
         return;
     restoreRequested_ = true;
-    preparingRestore_ = true;
+    preparingRestore_ = !pendingRestoreReversal_;
     restoreGeometryStableTimeMs_ = 0.0;
     restoreCleanupDeadlineMs_ = MonotonicTimeMilliseconds() + kRestoreCleanupTimeoutMs;
     // The source cloak is ready. Any callback updates activation/observation
@@ -3257,7 +3316,7 @@ void DockWindowTransition::Finish()
     ClearExternalPresentationWait();
     awaitingMinimizePresentation_ = false;
     pendingExternalRestore_ = false;
-    pendingShowDesktopRestoreDeadline_ = 0;
+    pendingRestoreReversal_.reset();
     minimizeSourceWindowRect_ = {};
     minimizeRequest_ = {};
     presentationBarrier_.reset();
@@ -3394,7 +3453,8 @@ void DockWindowTransition::Cancel()
     // Cancellation used to run after the caller had already dispatched its
     // native minimize. Preserve that accepted operation when only its first
     // frame is pending; explicit reversal uses Finish to withdraw that intent.
-    if ((awaitingMinimizePresentation_ && minimizeRequest_) || pendingExternalRestore_ || restoreCloak_) CompleteImmediately();
+    if ((awaitingMinimizePresentation_ && minimizeRequest_) || pendingExternalRestore_ || restoreCloak_ ||
+        pendingRestoreReversal_) CompleteImmediately();
     else Finish();
 }
 
@@ -3417,6 +3477,14 @@ void DockWindowTransition::CompleteImmediately()
     }
     auto minimize = std::move(minimizeRequest_);
     const HWND source = SourceIdentityCurrent() ? sourceWindow_ : nullptr;
+    RestoreCallback reverseFallback;
+    if (pendingRestoreReversal_ && !pendingRestoreReversal_->showDesktopDeadline)
+    {
+        if (pendingRestoreReversal_->minimizeRequest)
+            minimize = std::move(*pendingRestoreReversal_->minimizeRequest);
+        else
+            reverseFallback = std::move(restoreCallback_);
+    }
     auto externalRestore = pendingExternalRestore_ ? std::move(restoreCallback_) : RestoreCallback{};
     // A pending first-frame minimize falls back after removing its overlay.
     // A restore already starts underneath it, so complete that native handoff
@@ -3433,6 +3501,8 @@ void DockWindowTransition::CompleteImmediately()
     }
     Finish();
     if (minimize && source) minimize(source);
+    if (reverseFallback && source)
+        reverseFallback(source, DockWindowRestoreTransitionPhase::FallbackWithoutAnimation);
     if (externalRestore && source)
     {
         // The host's existing asynchronous restore route queues behind the
@@ -3482,7 +3552,7 @@ DockWindowTransition::GetDirection() const
         const auto snapshot = snowdesktop::window_support::WindowSupport().HelperSnapshot();
         if (snapshot.animationActive) return snapshot.direction == 1 ? DockWindowTransitionDirection::Restore : DockWindowTransitionDirection::Minimize;
     }
-    return pendingExternalRestore_ || pendingShowDesktopRestoreDeadline_
+    return pendingExternalRestore_ || (pendingRestoreReversal_ && !pendingRestoreReversal_->minimizeRequest)
         ? DockWindowTransitionDirection::Restore : direction_;
 }
 
@@ -3491,7 +3561,8 @@ std::optional<DockWindowTransition::ThumbnailMotion> DockWindowTransition::GetTh
     if (presenting_ && SourceIdentityCurrent())
     {
         const double progress = awaitingRestoreVisibility_ ? 1.0 :
-            (awaitingMinimizePresentation_ || restoreCloak_ || preparingRestore_ || pendingExternalRestore_)
+            (awaitingMinimizePresentation_ || (restoreCloak_ && !pendingRestoreReversal_) ||
+                preparingRestore_ || pendingExternalRestore_)
             ? 0.0 : std::clamp((now - animationStartTimeMs_) / std::max(1.0, animationDurationMs_), 0.0, 1.0);
         return ThumbnailMotion{sourceWindow_, direction_, progress};
     }

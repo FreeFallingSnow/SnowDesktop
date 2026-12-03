@@ -229,7 +229,8 @@ private:
     bool Reverse(
         DockWindowTransitionDirection direction,
         RestoreCallback restoreCallback, DWORD showDesktopDeadline = 0, bool restoredGeometryReady = false);
-    bool AwaitShowDesktopReverseGeometry(double now);
+    bool BeginRestoreReversal(RestoreCallback restoreCallback, DWORD showDesktopDeadline = 0);
+    bool AwaitReverseGeometry(double now);
     bool ScheduleShowDesktopDockStack(DWORD deadline);
     bool ResolveVisibleWindowRect(HWND window, RECT& rect) const;
     RECT ResolveTransitionAnchor() const noexcept;
@@ -344,7 +345,12 @@ private:
     bool nativeFallbackRequested_ = false;
     bool externalMinimize_ = false;
     bool awaitingShowDesktopDockStack_ = false;
-    DWORD pendingShowDesktopRestoreDeadline_ = 0;
+    struct PendingRestoreReversal
+    {
+        DWORD showDesktopDeadline = 0;
+        std::optional<std::function<void(HWND)>> minimizeRequest;
+    };
+    std::optional<PendingRestoreReversal> pendingRestoreReversal_;
     bool awaitingMinimizePresentation_ = false;
     bool pendingExternalRestore_ = false;
     RECT minimizeSourceWindowRect_{};

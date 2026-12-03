@@ -1244,7 +1244,7 @@ void DockWindowPreview::StartSlide(POINT destination)
                 slideOffset_ = offset;
                 MoveSlideCards();
             }
-            if (offset.x != destination.x || offset.y != destination.y) return true;
+            if (progress < 1.0) return true;
             slideToken_ = 0;
             if (slideClosing_) Hide();
             else RefreshPointerTracking();
