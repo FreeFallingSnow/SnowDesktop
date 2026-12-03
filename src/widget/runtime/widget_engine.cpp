@@ -650,7 +650,8 @@ bool WidgetEngine::EnsureWidgetLoaded(const std::wstring& widgetId, const std::w
             return false;
         widgetHostFailures_.erase(failure);
     }
-    if (const auto package = GetWidgetPackage(packageId))
+    if (const auto package = GetWidgetPackage(packageId);
+        package && !snowdesktop::widget_runtime::IsDryLoad())
     {
         const auto grant = snowdesktop::widget::WidgetPermissionBroker::
             Evaluate(package->permissionState,

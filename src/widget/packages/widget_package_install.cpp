@@ -166,7 +166,11 @@ bool WidgetPackageManager::CommitStagedPackage(
         error = "package updates cannot downgrade the active version; use rollback";
         return false;
     }
-    if (existing != registry_.entries.end() && !allowPermissionExpansion)
+    const bool workshopUpdate = existing != registry_.entries.end() &&
+        existing->second.source == sourceRef &&
+        sourceRef.providerId == "steam-workshop";
+    if (existing != registry_.entries.end() && !allowPermissionExpansion &&
+        !workshopUpdate)
     {
         std::vector<std::string> currentRequired;
         std::vector<std::string> currentDeclared;

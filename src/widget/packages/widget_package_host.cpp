@@ -10,6 +10,7 @@
 #include "steam/steam_entitlement.h"
 #include "steam/steam_workshop_diagnostics.h"
 #include "steam/steam_workshop_source.h"
+#include "widget/permissions/widget_permission_broker.h"
 #include "widget/preview/widget_preview_context.h"
 #include "widget/runtime/widget_engine.h"
 #include "widget/storage/widget_storage_runtime.h"
@@ -290,6 +291,24 @@ bool WidgetEngine::VerifyInstalledWidgetPackage(const std::string& packageId,
     for (const auto& widget : widgets_)
         if (selected->enabled && widget.packageId == packageId)
             liveInstances.push_back(widget.widgetId);
+
+    if ((previousVersion || !liveInstances.empty()) && !IsDryLoad())
+    {
+        const auto grant = snowdesktop::widget::WidgetPermissionBroker::Evaluate(
+            selected->permissionState, selected->manifest.permissions,
+            selected->manifest.optionalPermissions, selected->manifest.networkDomains,
+            selected->grantedPermissions, selected->grantedNetworkDomains);
+        if (grant.runtimeBlock != snowdesktop::widget::PermissionRuntimeBlock::None)
+        {
+            // The packaged update is installed. Resume its instances and migrate
+            // their storage through the normal load path after authorization.
+            for (const auto& widgetId : liveInstances)
+                RetireWidgetRuntime(widgetId, false);
+            error.clear();
+            trace("phase=verify.end result=awaiting_permissions");
+            return true;
+        }
+    }
 
     std::unordered_map<std::string, std::string> migratedStorage = PersistentStorage();
     std::vector<std::wstring> updatedInstances;

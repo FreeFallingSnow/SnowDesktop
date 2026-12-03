@@ -11,6 +11,7 @@
 #include "widget/packages/widget_package.h"
 #include "widget/packages/widget_package_manager.h"
 #include "widget/packages/widget_package_validation.h"
+#include "widget/preview/widget_preview_context.h"
 #include "widget/preview/widget_preview_stage.h"
 #include "widget/view/widget_outline.h"
 #include "ui/preview/preview_png_writer.h"
@@ -1375,6 +1376,8 @@ std::optional<int> TryRunWidgetAuthorInstallCommand()
             return report(2, "arguments", "candidate must be a .snowwidget archive");
         std::wstring error;
         const bool upgrade = argumentCount == 6;
+        // The disposable profile can verify both versions with isolated grants.
+        const snowdesktop::widget_runtime::DryLoadScope dryLoadScope(upgrade);
         if (upgrade)
         {
             const std::filesystem::path baseline(arguments[5]);
@@ -1390,13 +1393,6 @@ std::optional<int> TryRunWidgetAuthorInstallCommand()
             const auto installed = engine.GetWidgetPackage(packageId);
             if (!installed || installed->builtin || installed->development)
                 return report(2, "baseline.load", "previous release does not match the candidate package ID");
-            const auto& manifest = installed->manifest;
-            auto permissions = manifest.permissions;
-            std::erase(permissions, "native.execute");
-            if (!engine.SetWidgetPermissionDecision(packageId,
-                    snowdesktop::widget::PermissionDecisionState::Granted,
-                    permissions, manifest.networkDomains, graphicsError))
-                return report(2, "baseline.permissions", graphicsError);
             const wchar_t* instanceId = L"__snowwidget_install_check_baseline__";
             if (!engine.EnsureWidgetLoaded(instanceId, packageId))
             {
@@ -1404,7 +1400,8 @@ std::optional<int> TryRunWidgetAuthorInstallCommand()
                 return report(2, "baseline.load", failure ? failure->detail : "previous release could not be loaded");
             }
         }
-        if (!engine.InstallAndVerifyWidgetPackage(archive.wstring(), error))
+        if (!engine.InstallAndVerifyWidgetPackage(
+                archive.wstring(), error, false, upgrade))
             return report(1, upgrade ? "upgrade" : "install", WideToUtf8(error));
         return report(0, upgrade ? "upgrade" : "install", {});
     };
