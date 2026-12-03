@@ -667,8 +667,12 @@ private:
         snowdesktop::NativeTooltipTextLayout* layout = nullptr) const;
     /** @brief 更新翻页热边悬停方向并管理延迟文字提示。 */
     void SetPageNavHotEdgeHover(int side);
+    bool IsPageNavDragActive() const;
+    bool CanMoveBarWidgetToDesktopPage() const;
     bool CanAppendPageDuringDrag() const;
+    bool UpdateDragPageCreationHover(POINT point);
     void AppendPageFromDragEdge();
+    void InvalidatePageNavHotEdges();
     /** @brief 按当前指针位置和翻页边界重新计算热边悬停。 */
     void RefreshPageNavHotEdgeHoverAt(POINT point);
     /** @brief 使拖拽静态场景缓存失效，下次拖拽时重建缓存。 */

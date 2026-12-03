@@ -1686,7 +1686,7 @@ void DesktopApp::QueueDragPageCleanup()
 void DesktopApp::ReconcileDragPages()
 {
     if (temporaryDragPageGuides_.empty() || exitRequested_ ||
-        dragSession_.HasContext() || widgetAction_ != WidgetAction::None) return;
+        dragSession_.HasContext() || widgetAction_ != WidgetAction::None || barWidgetPointer_.dragging) return;
 
     std::unordered_set<std::wstring> unusedGuides;
     std::unordered_set<std::wstring> emptyPages;

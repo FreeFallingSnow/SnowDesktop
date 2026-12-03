@@ -350,10 +350,7 @@ void DesktopApp::PresentPointerInteractionFrame(
         widgetAction_ == WidgetAction::Move ||
         widgetAction_ == WidgetAction::Resize;
     const bool itemDragActive = dragSession_.IsActive();
-    const bool pageNavDragActive =
-        widgetAction_ == WidgetAction::Move ||
-        itemDragActive ||
-        dragDropController_.IsTransportActive();
+    const bool pageNavDragActive = IsPageNavDragActive();
     const int pageNavDragHintSide =
         pageNavDragActive && navHotEdgeHover_ &&
             (navHoverSide_ == -1 || navHoverSide_ == 1)

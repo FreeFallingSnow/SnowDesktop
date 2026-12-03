@@ -1746,6 +1746,9 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         snowdesktop::private_pointer::ReleasePointerCapture();
         if (completedWidgetAction == WidgetAction::Move)
         {
+            SetPageNavHotEdgeHover(0);
+            navAutoFlipDir_ = 0;
+            navAutoFlipTick_ = 0;
             RestoreDesktopIconsAfterDrag();
             QueueDragPageCleanup();
         }

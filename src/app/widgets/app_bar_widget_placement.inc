@@ -80,6 +80,13 @@ void DesktopApp::TrackBarWidgetReveal()
                 if (StopBarWidgetRevealTracking() && !exitRequested_) RefreshBarWidgetPresentation();
                 return;
             }
+            if (barWidgetPointer_.dragging && (snowdesktop::private_pointer::AsyncKeyState(VK_ESCAPE) & 0x8000))
+            {
+                // The floating Dock does not take keyboard focus during a drag.
+                const HWND capture = barWidgetPointer_.window;
+                RouteBarWidgetPointer(capture, WM_CANCELMODE, 0, barWidgetPointer_.lastPoint, {}, {});
+                return;
+            }
             if (!UpdateBarWidgetReveal()) return;
             if (barWidgetPointer_.dragging) UpdateBarWidgetPointerDrop();
             else if (barWidgetDesktopPreview_) RefreshDragHintFromKeyboard();
@@ -707,6 +714,14 @@ std::optional<GridCell> DesktopApp::FindBarWidgetDesktopDropCell(const std::wstr
     return cell.pageId.empty() ? std::nullopt : std::optional{cell};
 }
 
+bool DesktopApp::CanMoveBarWidgetToDesktopPage() const
+{
+    if (!barWidgetPointer_.dragging) return false;
+    const auto index = FindWidgetIndexById(barWidgetPointer_.DesktopDraggedId());
+    return index < widgets_.size() &&
+        (barWidgetPointer_.DesktopMember() || widgets_[index].barPlacement.ReplacesDesktop());
+}
+
 std::wstring DesktopApp::FindBarWidgetDesktopStackTarget(const std::wstring& id, POINT point,
     const snowdesktop::lua_stack::MemberDrag* memberDrag) const
 {
@@ -1221,6 +1236,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
                         desktopDrag.Reset();
                 }
             }
+            InvalidatePageNavHotEdges();
         }
         if (barWidgetPointer_.dragging)
         {
@@ -1255,6 +1271,9 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         SetBarWidgetDropTarget({});
         if (drag.dragging)
         {
+            SetPageNavHotEdgeHover(0);
+            navAutoFlipDir_ = 0;
+            navAutoFlipTick_ = 0;
             bool committed = false;
             if (dropping)
             {
@@ -1280,6 +1299,8 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
             }
             if (revealed && !committed) RefreshBarWidgetPresentation();
             RestoreDesktopIconsAfterDrag();
+            QueueDragPageCleanup();
+            InvalidatePageNavHotEdges();
         }
         HideDragHintWindow();
         if (snowdesktop::private_pointer::Capture() == source) snowdesktop::private_pointer::ReleasePointerCapture();
@@ -1298,10 +1319,24 @@ void DesktopApp::UpdateBarWidgetPointerDrop()
     if (!barWidgetPointer_.dragging) return;
     const auto& screen = barWidgetPointer_.lastPoint;
     const POINT desktop{screen.x - virtualLeft_, screen.y - virtualTop_};
+    const bool overCreationEdge = UpdateDragPageCreationHover(desktop);
+    const bool popupOccludes = IsPointOccludedByOpenPopup(desktop);
+    if (!overCreationEdge)
+    {
+        if (!popupOccludes && CanMoveBarWidgetToDesktopPage())
+            UpdateWidgetDragPageNavigation(desktop);
+        else
+        {
+            SetPageNavHotEdgeHover(0);
+            navAutoFlipDir_ = 0;
+            navAutoFlipTick_ = 0;
+        }
+    }
+    if (!barWidgetPointer_.dragging) return;
     const auto& id = barWidgetPointer_.DraggedId();
     const auto* member = barWidgetPointer_.Member();
     snowdesktop::BarWidgetDropCapabilities guides;
-    auto target = FindBarWidgetDropTarget(id, desktop, member, &guides, IsPointOccludedByOpenPopup(desktop));
+    auto target = FindBarWidgetDropTarget(id, desktop, member, &guides, popupOccludes);
     SetBarWidgetDropTarget(std::move(target), guides);
     const auto* desktopMember = barWidgetPointer_.DesktopMember();
     const auto& desktopId = barWidgetPointer_.DesktopDraggedId();

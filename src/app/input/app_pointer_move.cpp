@@ -244,8 +244,9 @@ void DesktopApp::OnMiddleButtonUpAt(WPARAM wp, POINT point)
 
 void DesktopApp::UpdateWidgetDragPageNavigation(POINT clientPoint)
 {
+    lastMousePoint_ = clientPoint;
     int navSide = 0;
-    if (!gridPages_.empty())
+    if (!desktopIconsHidden_ && !gridPages_.empty())
     {
         RECT previousEdge{};
         RECT nextEdge{};
@@ -259,7 +260,7 @@ void DesktopApp::UpdateWidgetDragPageNavigation(POINT clientPoint)
         {
             const bool directionAvailable =
                 (navSide == -1 && pageOffset_ > 0) ||
-                (navSide == 1 && (pageOffset_ < MaxPageOffset() || CanAppendPageDuringDrag()));
+                (navSide == 1 && pageOffset_ < MaxPageOffset());
             if (!directionAvailable)
                 navSide = 0;
         }
@@ -1043,6 +1044,9 @@ void DesktopApp::OnMouseMoveAt(
         widgetPairTargetIndex_ = static_cast<size_t>(-1);
         widgetPairAction_ = pair::Action::None;
         if (!syncMemberDragMode()) return;
+        // A drop target at the edge still owns its preview and release, while
+        // the edge tracks a held pointer independently of that target.
+        const bool overPageCreationEdge = UpdateDragPageCreationHover(current);
         if (memberDragModeChanged)
         {
             const std::wstring sourceId = widgets_[mouseDownWidgetIndex_].id;
@@ -1074,13 +1078,13 @@ void DesktopApp::OnMouseMoveAt(
             if (PreviewDesktopBarWidgetDrop(widgets_[member].id, current, &luaStackMemberDrag_)) return;
             widgetPairTargetIndex_ = HitTestWidgetPairTarget(current, owner);
             const bool overStackTarget = widgetPairTargetIndex_ < widgets_.size();
-            if (overStackTarget)
+            if (!overPageCreationEdge && overStackTarget)
             {
                 SetPageNavHotEdgeHover(0);
                 navAutoFlipDir_ = 0;
                 navAutoFlipTick_ = 0;
             }
-            else UpdateWidgetDragPageNavigation(current);
+            else if (!overPageCreationEdge) UpdateWidgetDragPageNavigation(current);
             widgetPreviewCell_ = ResolveGridSpanDragCell(gridPages_, current,
                 widgetDragAnchor_, widgetDragOriginalSpan_, GetFirstPageGridPage());
             if (!overStackTarget)
@@ -1201,9 +1205,12 @@ void DesktopApp::OnMouseMoveAt(
             {
                 widgetDockTarget_ = false;
                 widgetDockTargetContainer_ = nullptr;
-                SetPageNavHotEdgeHover(0);
-                navAutoFlipDir_ = 0;
-                navAutoFlipTick_ = 0;
+                if (!overPageCreationEdge)
+                {
+                    SetPageNavHotEdgeHover(0);
+                    navAutoFlipDir_ = 0;
+                    navAutoFlipTick_ = 0;
+                }
                 const char* key = widgetPairAction_ == pair::Action::BindCollection ? (movingType == DesktopWidgetType::Collection ? "app.collection_renderer.bind" : "app.storage_renderer.bind") :
                     widgetPairAction_ == pair::Action::Merge
                     ? (movingType == DesktopWidgetType::Collection
@@ -1248,7 +1255,7 @@ void DesktopApp::OnMouseMoveAt(
         widgetDockTargetContainer_ = nullptr;
         widgetDockInsertIndex_ = 0;
 
-        UpdateWidgetDragPageNavigation(current);
+        if (!overPageCreationEdge) UpdateWidgetDragPageNavigation(current);
 
         // Preview and button-up sampling share this target-sized grab anchor.
         GridCell cell = ResolveGridSpanDragCell(gridPages_, current,

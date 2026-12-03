@@ -513,8 +513,8 @@ bool DesktopApp::TryGetNativeDragHoverPointFromCursor(
         !snowdesktop::private_pointer::CursorPosition(&screenPoint))
         return false;
 
-    const HWND hit =
-        ResolveWindowBelowDragPreviewAt(screenPoint);
+    const HWND hit = snowdesktop::ResolveNativeTooltipHoverWindow(
+        ResolveWindowBelowDragPreviewAt(screenPoint));
     if (!IsDesktopInteractionSurfaceWindow(hit))
         return false;
 
@@ -579,7 +579,7 @@ bool DesktopApp::IsExternalDropWindowAt(POINT clientPoint) const
     if (snowdesktop::private_pointer::Active()) return false;
     POINT screenPoint = clientPoint;
     ClientToScreen(hwnd_, &screenPoint);
-    HWND hit = ResolveWindowBelowDragPreviewAt(screenPoint);
+    HWND hit = snowdesktop::ResolveNativeTooltipHoverWindow(ResolveWindowBelowDragPreviewAt(screenPoint));
     if (!hit) return false;
     HWND root = GetAncestor(hit, GA_ROOT);
     if (!root) root = hit;

@@ -10,6 +10,7 @@
 #include "core/drag_source_rebind.h"
 #include "core/transient_drag_slot.h"
 #include "drag_drop/file_source_eligibility.h"
+#include "ui/input/private_pointer.h"
 #include <map>
 #include <tuple>
 
@@ -962,26 +963,62 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
 
 bool DesktopApp::CanAppendPageDuringDrag() const
 {
-    const bool movingWidget = widgetAction_ == WidgetAction::Move;
-    if ((!movingWidget && !dragSession_.IsActive()) ||
-        desktopIconsHidden_ || gridPages_.empty() || savedPageIds_.size() >= 9999 ||
+    if (desktopIconsHidden_ || gridPages_.empty() || savedPageIds_.size() >= 9999 ||
         dockRunningDrag_ || !temporaryDragPageGuides_.empty() || pageOffset_ != MaxPageOffset()) return false;
-    if (movingWidget)
+    if (widgetAction_ == WidgetAction::Move)
         return mouseDownWidgetIndex_ < widgets_.size() &&
             widgets_[mouseDownWidgetIndex_].type != DesktopWidgetType::Guide;
+    if (barWidgetPointer_.dragging) return CanMoveBarWidgetToDesktopPage();
+    if (!dragSession_.IsActive() || SuppressDesktopWidgetDragTargets()) return false;
     return std::none_of(dragSession_.SourceList().entries.begin(),
         dragSession_.SourceList().entries.end(), [](const auto& entry) {
             return entry.fromDock && IsDockLayoutEntry(entry.dockEntryType);
         });
 }
 
+bool DesktopApp::UpdateDragPageCreationHover(POINT point)
+{
+    if (CanAppendPageDuringDrag())
+    {
+        RECT previous{}, next{};
+        GetNavHotEdgeRects(previous, next);
+        if (PtInRect(&next, point) && !IsPointOccludedByOpenPopup(point) &&
+            !IsPointOccludedByLuaWidgetPanel(point))
+        {
+            lastMousePoint_ = point;
+            navAutoFlipDir_ = 0;
+            navAutoFlipTick_ = 0;
+            SetPageNavHotEdgeHover(1);
+            return true;
+        }
+    }
+    if (navHotEdgeCreatesPage_) SetPageNavHotEdgeHover(0);
+    return false;
+}
+
 void DesktopApp::AppendPageFromDragEdge()
 {
     POINT point{};
-    if (!CanAppendPageDuringDrag() || !TryGetNativeDragHoverPointFromCursor(point)) return;
-    RECT previous{}, next{};
-    GetNavHotEdgeRects(previous, next);
-    if (!PtInRect(&next, point) || IsPointOccludedByOpenPopup(point)) return;
+    const bool movingWidget = widgetAction_ == WidgetAction::Move;
+    const bool movingBarWidget = barWidgetPointer_.dragging;
+    const HWND capture = snowdesktop::private_pointer::Capture();
+    const bool widgetCapture = movingBarWidget ? capture && capture == barWidgetPointer_.window
+        : movingWidget && IsOwnedPointerCaptureWindow(capture);
+    const int button = movingBarWidget && barWidgetPointer_.buttonMask == MK_MBUTTON
+        ? VK_MBUTTON : PointerGestureVirtualKey();
+    const bool gestureHeld = dragDropController_.IsTransportActive() ||
+        (snowdesktop::private_pointer::AsyncKeyState(button) & 0x8000) != 0;
+    // Captured components already route pointer samples in desktop coordinates.
+    // Their own drag adornments can be the top window at the end of a dwell.
+    const bool pointKnown = gestureHeld && ((movingWidget || movingBarWidget)
+        ? widgetCapture && snowdesktop::private_pointer::CursorPosition(&point) && ScreenToClient(hwnd_, &point) &&
+            !IsExternalDropWindowAt(point)
+        : TryGetNativeDragHoverPointFromCursor(point));
+    if (!pointKnown || HasActiveContextMenuSession() || !UpdateDragPageCreationHover(point))
+    {
+        SetPageNavHotEdgeHover(0);
+        return;
+    }
 
     AddNewPage(true, true);
     RefreshPageNavHotEdgeHoverAt(point);
@@ -990,6 +1027,11 @@ void DesktopApp::AppendPageFromDragEdge()
     cachedDropPreviewPoint_ = {-1, -1};
     if (widgetAction_ == WidgetAction::Move)
         OnMouseMoveAt(0, point);
+    else if (barWidgetPointer_.dragging)
+    {
+        barWidgetPointer_.lastPoint = {point.x + virtualLeft_, point.y + virtualTop_};
+        UpdateBarWidgetPointerDrop();
+    }
     else if (dragSession_.IsActive())
         RefreshDragTargetAt(point, DropActionToMods(dragSession_.Action()));
     if (dragDropController_.IsTransportActive()) PresentOleDragInteractionFrame();
@@ -1018,6 +1060,7 @@ bool DesktopApp::UpdateDragPageNavigation(POINT clientPoint)
         navAutoFlipTick_ = 0;
         return false;
     }
+    if (UpdateDragPageCreationHover(clientPoint)) return true;
 
     RECT prevEdge{}, nextEdge{};
     GetNavHotEdgeRects(prevEdge, nextEdge);
@@ -1028,7 +1071,7 @@ bool DesktopApp::UpdateDragPageNavigation(POINT clientPoint)
         PointerTargetDirection(target);
     const bool directionAvailable =
         (navSide == -1 && pageOffset_ > 0) ||
-        (navSide == 1 && (pageOffset_ < MaxPageOffset() || CanAppendPageDuringDrag()));
+        (navSide == 1 && pageOffset_ < MaxPageOffset());
     if (!directionAvailable)
         navSide = 0;
     SetPageNavHotEdgeHover(navSide);

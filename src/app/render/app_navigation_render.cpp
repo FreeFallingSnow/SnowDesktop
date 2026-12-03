@@ -46,8 +46,7 @@ void DesktopApp::GetNavHotEdgeRects(
 
 std::wstring DesktopApp::GetPageNavHotEdgeHintText(int side) const
 {
-    const bool dragging = widgetAction_ == WidgetAction::Move ||
-        dragSession_.IsActive() || dragDropController_.IsTransportActive();
+    const bool dragging = IsPageNavDragActive();
     const UINT modifiers = side < 0
         ? generalSettings_.pageNavigationPreviousModifiers
         : generalSettings_.pageNavigationNextModifiers;
@@ -196,14 +195,26 @@ void DesktopApp::RefreshPageNavHotEdgeHoverAt(POINT point)
     SetPageNavHotEdgeHover(side);
 }
 
+bool DesktopApp::IsPageNavDragActive() const
+{
+    return widgetAction_ == WidgetAction::Move || dragSession_.IsActive() ||
+        dragDropController_.IsTransportActive() || CanMoveBarWidgetToDesktopPage();
+}
+
+void DesktopApp::InvalidatePageNavHotEdges()
+{
+    if (!hwnd_) return;
+    RECT previous{}, next{};
+    GetNavHotEdgeRects(previous, next);
+    if (!IsRectEmpty(&previous)) InvalidateRect(hwnd_, &previous, FALSE);
+    if (!IsRectEmpty(&next)) InvalidateRect(hwnd_, &next, FALSE);
+}
+
 void DesktopApp::DrawPageNavHotEdgeHint(
     ID2D1DeviceContext* ctx, const RECT* updateRect)
 {
     if (!ctx) return;
-    const bool dragging =
-        widgetAction_ == WidgetAction::Move ||
-        dragSession_.IsActive() ||
-        dragDropController_.IsTransportActive();
+    const bool dragging = IsPageNavDragActive();
     const bool hovering =
         navHotEdgeHover_ &&
         (navHoverSide_ == -1 || navHoverSide_ == 1);
@@ -245,8 +256,7 @@ void DesktopApp::DrawPageNavHotEdgeHint(
 
 void DesktopApp::SyncPageNavHotEdgeTooltip()
 {
-    const bool dragging = widgetAction_ == WidgetAction::Move ||
-        dragSession_.IsActive() || dragDropController_.IsTransportActive();
+    const bool dragging = IsPageNavDragActive();
     const bool directionAvailable = navHoverSide_ < 0 ? pageOffset_ > 0
         : pageOffset_ < MaxPageOffset() || CanAppendPageDuringDrag();
     POINT screen{};

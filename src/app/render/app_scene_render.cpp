@@ -177,7 +177,7 @@ void DesktopApp::DrawStaticBackground(
         !dragSession_.HasContext() && !dragDropController_.IsExternalDragActive() &&
         widgetAction_ == WidgetAction::None;
     const bool draggingDesktopContent = dragSession_.IsActive() ||
-        dragDropController_.IsExternalDragActive() || widgetAction_ == WidgetAction::Move;
+        dragDropController_.IsExternalDragActive() || widgetAction_ == WidgetAction::Move || barWidgetPointer_.dragging;
     const bool stackIndicatorVisible = IsLuaStackIndicatorVisible();
     const size_t luaPopupIndex = luaWidgetPanelRequest_.widgetId.empty()
         ? widgets_.size() : FindWidgetIndexById(luaWidgetPanelRequest_.widgetId);
