@@ -3083,8 +3083,10 @@
   "settings.desktop.behavior.itemsVisibility": "デスクトップ項目の表示",
   "settings.desktop.behavior.showDesktop": "デスクトップの表示",
   "settings.desktop.showDesktopOnWallpaperClick": "壁紙をクリックしてウィンドウを隠す・戻す",
-  "settings.animation.nativeWindowSlide": "デスクトップ表示時のスライドアニメーション",
-  "settings.animation.nativeWindowSlide.description": "対応するウィンドウは、画面の外縁からスライドして消えたり戻ったりします。",
+  "settings.animation.nativeWindowSlide": "アプリを隠すときのアニメーション",
+  "settings.animation.nativeWindowSlide.description": "「デスクトップの表示」でウィンドウを隠すときや戻すときに適用します。最小化アニメーションに従うと、Dock の効果も使います。",
   "app.storage_renderer.bind": "収納コンポーネントをここにドロップして関連付けます",
-  "app.storage_renderer.release": "収納コンポーネントの関連付けを解除"
+  "app.storage_renderer.release": "収納コンポーネントの関連付けを解除",
+  "settings.animation.nativeWindowSlide.option.followMinimize": "最小化アニメーションに従う",
+  "settings.animation.nativeWindowSlide.option.slideToEdge": "画面の端へスライド"
 }

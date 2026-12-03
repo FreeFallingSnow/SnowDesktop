@@ -3083,8 +3083,10 @@
   "settings.desktop.behavior.itemsVisibility": "Sichtbarkeit von Desktopelementen",
   "settings.desktop.behavior.showDesktop": "Desktop anzeigen",
   "settings.desktop.showDesktopOnWallpaperClick": "Zum Ausblenden oder Wiederherstellen von Fenstern auf das Hintergrundbild klicken",
-  "settings.animation.nativeWindowSlide": "Gleitanimation für „Desktop anzeigen“",
-  "settings.animation.nativeWindowSlide.description": "Unterstützte Fenster gleiten über den äußeren Bildschirmrand hinaus und wieder herein.",
+  "settings.animation.nativeWindowSlide": "Animation beim Ausblenden von Apps",
+  "settings.animation.nativeWindowSlide.description": "Gilt beim Ausblenden oder Wiederherstellen von Fenstern mit „Desktop anzeigen“. Beim Übernehmen der Minimieranimation gilt auch der Dock-Effekt.",
   "app.storage_renderer.bind": "Aufbewahrungskomponente zum Verknüpfen hierher ziehen",
-  "app.storage_renderer.release": "Verknüpfung mit der Aufbewahrungskomponente lösen"
+  "app.storage_renderer.release": "Verknüpfung mit der Aufbewahrungskomponente lösen",
+  "settings.animation.nativeWindowSlide.option.followMinimize": "Minimieranimation übernehmen",
+  "settings.animation.nativeWindowSlide.option.slideToEdge": "Zum Bildschirmrand gleiten"
 }

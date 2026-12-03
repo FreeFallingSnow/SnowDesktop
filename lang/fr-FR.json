@@ -3083,8 +3083,10 @@
   "settings.desktop.behavior.itemsVisibility": "Visibilité des éléments du bureau",
   "settings.desktop.behavior.showDesktop": "Afficher le Bureau",
   "settings.desktop.showDesktopOnWallpaperClick": "Cliquer sur le fond d’écran pour masquer ou restaurer les fenêtres",
-  "settings.animation.nativeWindowSlide": "Animation de glissement pour l’affichage du Bureau",
-  "settings.animation.nativeWindowSlide.description": "Les fenêtres compatibles glissent hors de l’écran puis reviennent par un bord de l’écran.",
+  "settings.animation.nativeWindowSlide": "Animation de masquage des applications",
+  "settings.animation.nativeWindowSlide.description": "S’applique lorsque Afficher le Bureau masque ou réaffiche les fenêtres. L’animation de réduction inclut l’effet du Dock.",
   "app.storage_renderer.bind": "Déposez un composant de rangement ici pour le lier",
-  "app.storage_renderer.release": "Délier le composant de rangement"
+  "app.storage_renderer.release": "Délier le composant de rangement",
+  "settings.animation.nativeWindowSlide.option.followMinimize": "Suivre l’animation de réduction",
+  "settings.animation.nativeWindowSlide.option.slideToEdge": "Glisser vers les bords de l’écran"
 }

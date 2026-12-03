@@ -3083,8 +3083,10 @@
   "settings.desktop.behavior.itemsVisibility": "Visibilidad de los elementos del escritorio",
   "settings.desktop.behavior.showDesktop": "Mostrar el escritorio",
   "settings.desktop.showDesktopOnWallpaperClick": "Hacer clic en el fondo de pantalla para ocultar o restaurar las ventanas",
-  "settings.animation.nativeWindowSlide": "Animación de deslizamiento al mostrar el escritorio",
-  "settings.animation.nativeWindowSlide.description": "Las ventanas compatibles se deslizan por un borde de la pantalla para salir y volver a entrar.",
+  "settings.animation.nativeWindowSlide": "Animación al ocultar aplicaciones",
+  "settings.animation.nativeWindowSlide.description": "Se aplica cuando Mostrar escritorio oculta o restaura ventanas. Seguir la animación de minimización incluye el efecto del Dock.",
   "app.storage_renderer.bind": "Arrastra aquí un componente de almacenamiento para vincularlo",
-  "app.storage_renderer.release": "Desvincular componente de almacenamiento"
+  "app.storage_renderer.release": "Desvincular componente de almacenamiento",
+  "settings.animation.nativeWindowSlide.option.followMinimize": "Seguir la animación de minimización",
+  "settings.animation.nativeWindowSlide.option.slideToEdge": "Deslizar hacia los bordes de la pantalla"
 }

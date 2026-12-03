@@ -3083,8 +3083,10 @@
   "settings.desktop.behavior.itemsVisibility": "Desktop item visibility",
   "settings.desktop.behavior.showDesktop": "Show desktop",
   "settings.desktop.showDesktopOnWallpaperClick": "Click the wallpaper to hide or restore windows",
-  "settings.animation.nativeWindowSlide": "Show Desktop slide animation",
-  "settings.animation.nativeWindowSlide.description": "Supported windows slide out through a screen edge and slide back in.",
+  "settings.animation.nativeWindowSlide": "Animation for hiding apps",
+  "settings.animation.nativeWindowSlide.description": "Applies when Show Desktop hides or restores windows. Following the minimize animation includes the Dock effect.",
   "app.storage_renderer.bind": "Drop a storage component here to bind it",
-  "app.storage_renderer.release": "Release storage component"
+  "app.storage_renderer.release": "Release storage component",
+  "settings.animation.nativeWindowSlide.option.followMinimize": "Follow minimize animation",
+  "settings.animation.nativeWindowSlide.option.slideToEdge": "Slide out to screen edges"
 }
