@@ -1,5 +1,5 @@
 local FRAME = "sphere.spin"
-local HOVER_TIMER, HOVER_MS = "sphere.hover", 550
+local HOVER_TIMER, HOVER_MS = "sphere.hover", 300
 local CAMERA_DISTANCE = 3.5
 local WHEEL_ANGLE = math.rad(28) -- travel supplied by one wheel detent
 local WHEEL_MAX_BUFFER = 3 * WHEEL_ANGLE
@@ -66,7 +66,7 @@ end
 local function setup(context)
     return { axes = {{x=1,y=0,z=0}, {x=0,y=1,z=0}, {x=0,y=0,z=1}},
         points = {}, projected = {}, preview = context.preview, iconScale = 0, iconSizePercent = iconSizePercent(),
-        canShowTooltip = not context.preview and widget.hasFeature("interaction.tooltip") and widget.hasFeature("schedule.basic") }
+        canShowTooltip = not context.preview and widget.hasFeature("schedule.basic") }
 end
 
 local function rotate(model, axis, angle)
@@ -144,6 +144,30 @@ local function trackHover(model, x, y)
     hideTooltip(model)
     model.hoverRef = ref
     if ref then requestTooltip(model) end
+end
+
+local function drawItemName(hovered, width, height, light)
+    local margin, gap = 4, 5
+    local font = math.max(11, math.min(15, math.min(width, height) * 0.052))
+    local padX, padY = 0.60 * font, 0.28 * font
+    local maxWidth = math.min(260, width - 2 * (margin + padX))
+    if maxWidth <= 0 or height < font + 2 * (margin + padY) then return end
+    local title = hovered.point.item.title
+    local measure = draw.measureText(title, font, maxWidth)
+    local textWidth = math.min(maxWidth, math.ceil(measure.width))
+    local textHeight = math.min(math.ceil(measure.height), 2.8 * font, height - 2 * (margin + padY))
+    if textWidth <= 0 or textHeight <= 0 then return end
+    local bubbleWidth, bubbleHeight = textWidth + 2 * padX, textHeight + 2 * padY
+    local left = math.max(margin, math.min(hovered.x - bubbleWidth / 2, width - margin - bubbleWidth))
+    local top = hovered.y + hovered.size / 2 + gap
+    if top + bubbleHeight > height - margin then
+        top = hovered.y - hovered.size / 2 - gap - bubbleHeight
+    end
+    top = math.max(margin, math.min(top, height - margin - bubbleHeight))
+    local background, foreground = light and 0xF7F9FC or 0x222832, light and 0x1C232E or 0xF4F7FC
+    draw.rect(left, top, bubbleWidth, bubbleHeight, background, 0.45 * font, 0.97)
+    draw.text(left + padX, top + bubbleHeight / 2, title, font, foreground,
+        textWidth, false, false, textHeight, 1, nil, {x="start", y="center"})
 end
 
 -- Intersect the pointer's camera ray with the sphere used by project().
@@ -308,9 +332,12 @@ local function render(_, model)
             draw.glyph(utf8.char(glyphs[index]), p.x, p.y, size * 0.58, 0xFFFFFF, "fa", alpha)
         end
     end
+    if model.tooltip and interaction.isHovered("globe") then
+        drawItemName(model.tooltip, w, h, theme.contentTheme == 1)
+    end
     interaction.region({
         key = "globe", shape = {type="rect", x=0, y=0, width=w, height=h},
-        cursor = "hand", capturePointer = true, focusable = true, tooltip = model.tooltip,
+        cursor = "hand", capturePointer = true, focusable = true,
         events = {pointerDown={id="down"}, pointerEnter={id="move"}, pointerMove={id="move"},
             pointerLeave={id="leave"}, pointerUp={id="up"},
             wheel={id="wheel"}, click={id="select"}, doubleClick={id="activate"},
@@ -331,13 +358,16 @@ local function event(_, model, e)
         refreshIconSize(model)
     elseif e.kind == "schedule" and e.id == HOVER_TIMER then
         model.hoverScheduled = false
-        if not model.hoverX or not interaction.isHovered("globe") or sphereMoving(model) then return end
+        if not model.hoverX or not interaction.isHovered("globe") or sphereMoving(model) then
+            model.hoverRef = nil
+            return
+        end
         local hit = iconAt(model, model.hoverX, model.hoverY)
         local item = hit and hit.point.item
-        local title = item and item.title ~= "" and item.title or nil
         model.hoverRef = item and item.reference or nil
-        if title ~= model.tooltip then
-            model.tooltip = title
+        local hovered = item and item.title and item.title ~= "" and hit or nil
+        if hovered ~= model.tooltip then
+            model.tooltip = hovered
             widget.invalidate()
         end
     elseif e.kind == "selection" and e.selected == false and model.selectedRef then
