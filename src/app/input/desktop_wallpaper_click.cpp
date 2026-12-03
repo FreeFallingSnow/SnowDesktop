@@ -14,6 +14,7 @@ namespace
 {
 constexpr ULONG_PTR kReplayedWallpaperClick = 0x53445743;
 constexpr UINT kReplayRegionLifetimeMs = 50;
+constexpr UINT kForegroundHandoffTimeoutMs = 50;
 
 void TraceWallpaperClick(const wchar_t* message)
 {
@@ -30,6 +31,49 @@ bool WithinClickTolerance(POINT first, POINT second)
 {
     // Match the desktop's drag-selection threshold in client pixels.
     return std::abs(first.x - second.x) <= 3 && std::abs(first.y - second.y) <= 3;
+}
+
+bool PrepareWallpaperClickForeground(HWND overlay, HWND inputProxy, POINT screenPoint)
+{
+    const HWND desktop = GetAncestor(overlay, GA_ROOT);
+    DWORD desktopPid = 0;
+    DWORD shellPid = 0;
+    if (!desktop || desktop == overlay ||
+        !GetWindowThreadProcessId(desktop, &desktopPid) ||
+        !GetWindowThreadProcessId(GetShellWindow(), &shellPid) ||
+        desktopPid != shellPid)
+    {
+        TraceWallpaperClick(L"Wallpaper click: Explorer desktop foreground target unavailable");
+        return false;
+    }
+
+    const HWND foreground = GetForegroundWindow();
+    if (foreground == desktop)
+        return true;
+
+    POINT cursor{};
+    if (!inputProxy || foreground != inputProxy || !GetCursorPos(&cursor) ||
+        !WithinClickTolerance(cursor, screenPoint) || WindowFromPoint(cursor) != overlay)
+    {
+        TraceWallpaperClick(L"Wallpaper click: foreground or pointer changed before desktop handoff");
+        return false;
+    }
+
+    // Input observers can see the press before normal click activation. Give
+    // the native desktop foreground first, while our input proxy still owns it.
+    if (SetForegroundWindow(desktop) && GetForegroundWindow() != desktop)
+    {
+        DWORD_PTR unused = 0;
+        SendMessageTimeoutW(desktop, WM_NULL, 0, 0, SMTO_ABORTIFHUNG,
+            kForegroundHandoffTimeoutMs, &unused);
+    }
+    if (GetForegroundWindow() != desktop)
+    {
+        TraceWallpaperClick(L"Wallpaper click: Explorer desktop did not become foreground");
+        return false;
+    }
+    TraceWallpaperClick(L"Wallpaper click: Explorer desktop activated before native replay");
+    return true;
 }
 }
 
@@ -181,7 +225,8 @@ void DesktopWallpaperClick::Forward(UiAnimationScheduler& scheduler, HWND overla
     click[0].mi.dwFlags = swapped ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN;
     click[1].mi.dwFlags = swapped ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP;
     POINT current{};
-    if (!GetCursorPos(&current) || current.x != cursor.x || current.y != cursor.y ||
+    if (GetForegroundWindow() != GetAncestor(overlay, GA_ROOT) ||
+        !GetCursorPos(&current) || current.x != cursor.x || current.y != cursor.y ||
         WindowFromPoint(cursor) != receiver)
     {
         TraceWallpaperClick(L"Wallpaper click: hit target changed before native replay");
@@ -226,7 +271,8 @@ void DesktopApp::FinishWallpaperLeftClick(POINT point, WPARAM buttons)
             [this](snowdesktop::UiScheduleToken) { ForwardPendingWallpaperLeftClick(); });
         return;
     }
-    desktopWallpaperClick_.Forward(uiAnimationScheduler_, hwnd_, point);
+    if (PrepareWallpaperClickForeground(hwnd_, inputHwnd_, point))
+        desktopWallpaperClick_.Forward(uiAnimationScheduler_, hwnd_, point);
 }
 
 void DesktopApp::ForwardPendingWallpaperLeftClick()
@@ -237,9 +283,12 @@ void DesktopApp::ForwardPendingWallpaperLeftClick()
 
     TraceWallpaperClick(L"Wallpaper click: pending single click ready");
     POINT point = *screenPoint;
-    if (GetCapture() == nullptr && !IsDesktopPassthroughPointerDown() && ScreenToClient(hwnd_, &point) &&
-        CanForwardWallpaperLeftClick(hwnd_, point, 0))
-        desktopWallpaperClick_.Forward(uiAnimationScheduler_, hwnd_, *screenPoint);
-    else
+    if (GetCapture() != nullptr || IsDesktopPassthroughPointerDown() ||
+        !ScreenToClient(hwnd_, &point) || !CanForwardWallpaperLeftClick(hwnd_, point, 0))
+    {
         TraceWallpaperClick(L"Wallpaper click: pending click blocked by current desktop input state");
+        return;
+    }
+    if (PrepareWallpaperClickForeground(hwnd_, inputHwnd_, *screenPoint))
+        desktopWallpaperClick_.Forward(uiAnimationScheduler_, hwnd_, *screenPoint);
 }
