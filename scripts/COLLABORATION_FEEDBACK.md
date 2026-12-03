@@ -423,6 +423,8 @@
 
 ### CF-016 候选回收与人工验收登记存在竞争
 
+- **单窗最小化复核回填（2026-12-03）**。Task `show-desktop-slide-timing-dec03` 的批次 `98d98ff30b5f43598904365d2a3a14fa` 修订 0、Run `2d75197fa2934d478bdef9c14984f775` 声明 `-AcceptanceRetentionHours 24`。滑出与首击层级回执已保存。后续共同候选换版后，单窗最小化的 `acceptance-record` 返回 `Saved runtime was retired by the retention policy`，旧 Run 的 `retention.json` 记录 `superseded-runtime`。用户反馈与本机动画日志保存在 `e449b6f12`，没有为登记重建旧候选。
+
 - **显示桌面失败事后登记（2026-12-03）**。Task `show-desktop-slide-timing-dec03` 的批次 `c495e503e0f944978c98d833a67bbaf9` 修订 0、Run `32e334e8925c4aa98a392074a39be359` 已激活。用户确认 09:55:06 构建仍需第二次左击壁纸，Win+D 仍只有系统收起动画。调用 `acceptance-record -AcceptanceOutcome failed` 返回 `Saved runtime was retired by the retention policy`。后续激活回执的 `previousRunId` 仍对应原 Run，保留原失败证据，未为登记重建候选。本轮计划为后续用户验收声明保留期。
 
 - **状态栏与 Dock 四项实测（2026-12-02）**。用户逐项确认 `3dfb7ee37` 的两个屏幕边缘入口、应用名前后落位、堆叠返回桌面，以及双屏高频刷新与输入操作均「没问题」。后继 Task `task-a0eeff2d534749f784db5cecefcf33a3` 对批次 `423bd582514c4e7898cb4762fbeee08d` 修订 0 执行 `acceptance-record -SourceTask task-bar-review-fixes-20261202`，返回 `Saved runtime was retired by the retention policy`。Run `0ae520d1880a4081a92531a85b424b38` 激活记录和 `superseded-runtime` 回收记录均保留。此次以 `verify` 记录用户反馈，未绑定验收 ID，也未独立测量输入延迟。原候选未重建。新落位提示候选计划保留 24 小时供实测。

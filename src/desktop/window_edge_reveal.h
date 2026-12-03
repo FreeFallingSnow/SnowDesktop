@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 struct ID2D1Device;
@@ -20,15 +21,17 @@ class WindowEdgeReveal
 public:
     using OcclusionProvider = std::function<std::vector<RECT>(const RECT&)>;
     using DiagnosticCallback = std::function<void(const wchar_t*)>;
+    struct DockAnimationTarget { RECT anchor; int effect; int position; };
+    using DockAnimationProvider = std::function<std::optional<DockAnimationTarget>(HWND)>;
 
     WindowEdgeReveal(HINSTANCE instance, UiAnimationScheduler& scheduler,
-        OcclusionProvider occlusions, DiagnosticCallback diagnostics);
+        OcclusionProvider occlusions, DiagnosticCallback diagnostics, DockAnimationProvider dockAnimation);
     ~WindowEdgeReveal();
 
     enum class Phase { BeforeMinimize, BeforeRestore };
     bool Start(HWND window, Phase phase, DWORD deadline, DWORD showDesktopAction,
-        ID2D1Device* d2d, IDCompositionDesktopDevice* composition);
-    bool StartShellMinimizeBatch(DWORD deadline, DWORD action, ID2D1Device* d2d,
+        ID2D1Device* d2d, IDCompositionDesktopDevice* composition, bool slideToEdge = true);
+    bool StartShellMinimizeBatch(DWORD deadline, DWORD action, bool slideToEdge, ID2D1Device* d2d,
         IDCompositionDesktopDevice* composition, const std::function<bool(HWND)>& eligible);
     void CancelMinimize(HWND window, DWORD deadline);
     void ObserveWindow(HWND window, DWORD event);
@@ -42,12 +45,14 @@ private:
     struct Entry;
     struct Route;
     bool HasRestorableWindows() const;
+    void RetireEntry(std::vector<std::unique_ptr<Entry>>::iterator entry);
     void Prune();
 
     HINSTANCE instance_;
     UiAnimationScheduler& scheduler_;
     OcclusionProvider occlusions_;
     DiagnosticCallback diagnostics_;
+    DockAnimationProvider dockAnimation_;
     std::vector<std::unique_ptr<Entry>> entries_;
     std::vector<Route> routes_;
     std::vector<window_support::protocol::WindowIdentity> systemMinimizedWindows_;
@@ -57,5 +62,6 @@ private:
     DWORD showDesktopAction_ = 0;
     DWORD systemMinimizeAction_ = 0;
     bool showDesktopRestoring_ = false;
+    bool resetting_ = false;
 };
 }

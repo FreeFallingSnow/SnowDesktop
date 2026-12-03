@@ -164,13 +164,14 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const HWND taskbar = reinterpret_cast<HWND>(wp);
         if (!taskbar || taskbar != FindWindowW(L"Shell_TrayWnd", nullptr) ||
             !GetPropW(taskbar, show::kHookProperty) || GetPropW(taskbar, show::kReceiverProperty) != hwnd ||
-            !generalSettings_.nativeWindowSlideAnimationEnabled || !windowEdgeReveal_ || !dockExternalMinimize_ ||
+            !GetPropW(hwnd, minimize::kShowDesktopSlideEnabledProperty) || !windowEdgeReveal_ || !dockExternalMinimize_ ||
             exitRequested_ || reloading_ || graphicsDeviceRecovery_.Pending() || dragSession_.HasContext())
             return 0;
         const DWORD deadline = static_cast<DWORD>(lp);
         if (!minimize::RequestIsCurrent(deadline, GetTickCount())) return 0;
         minimize::ArmShowDesktopAction(hwnd);
         return windowEdgeReveal_->StartShellMinimizeBatch(deadline, minimize::CurrentShowDesktopAction(hwnd),
+            generalSettings_.nativeWindowSlideAnimationEnabled,
             d2dDevice_.Get(), dcompDevice_.Get(), [this](HWND window) {
                 return dockExternalMinimize_ && dockExternalMinimize_->OwnsTarget(window) &&
                     (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window));
@@ -182,12 +183,14 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         const HWND window = reinterpret_cast<HWND>(wp);
         const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(hwnd);
-        return showDesktop && generalSettings_.nativeWindowSlideAnimationEnabled && windowEdgeReveal_ &&
+        return showDesktop && windowEdgeReveal_ &&
+            GetPropW(hwnd, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty) &&
             dockExternalMinimize_ && dockExternalMinimize_->OwnsTarget(window) &&
             !reloading_ && !graphicsDeviceRecovery_.Pending() && !dragSession_.HasContext() &&
             (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)) &&
             windowEdgeReveal_->Start(window, snowdesktop::WindowEdgeReveal::Phase::BeforeRestore,
-                static_cast<DWORD>(lp), showDesktop, d2dDevice_.Get(), dcompDevice_.Get());
+                static_cast<DWORD>(lp), showDesktop, d2dDevice_.Get(), dcompDevice_.Get(),
+                generalSettings_.nativeWindowSlideAnimationEnabled);
     }
     if (msg >= 0xC000 && msg == snowdesktop::dock_minimize::CancelMessage())
     {

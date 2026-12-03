@@ -18,19 +18,25 @@ void DesktopApp::ApplyWindowEdgeRevealSettings()
 {
     if (!generalSettings_.showDesktopOnWallpaperClick)
         CancelWindowEdgeRevealClick();
-    if (!generalSettings_.nativeWindowSlideAnimationEnabled && !generalSettings_.showDesktopOnWallpaperClick)
-        windowEdgeReveal_.reset();
-    else if (!windowEdgeReveal_)
+    if (!windowEdgeReveal_)
     {
         windowEdgeReveal_ = std::make_unique<snowdesktop::WindowEdgeReveal>(
             instance_, uiAnimationScheduler_,
             [this](const RECT& bounds) { return GetDockWindowTransitionOcclusionRects(bounds); },
             [this](const wchar_t* message) {
                 WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock, message, DiagnosticLogLevel::Debug);
+            },
+            [this](HWND window) -> std::optional<snowdesktop::WindowEdgeReveal::DockAnimationTarget> {
+                if (!generalSettings_.dockEnabled || !dockWindowTransition_) return {};
+                const auto target = dockWindowTransition_->ResolveMinimizeTarget(window);
+                if (!target) return {};
+                const HMONITOR monitor = MonitorFromRect(&target->anchor, MONITOR_DEFAULTTONEAREST);
+                const int effect = DockWindowEffectForMonitor(monitor);
+                if (!effect) return {};
+                return snowdesktop::WindowEdgeReveal::DockAnimationTarget{
+                    target->anchor, effect, static_cast<int>(DockLayoutForMonitor(monitor).position)};
             });
     }
-    if (windowEdgeReveal_ && !generalSettings_.nativeWindowSlideAnimationEnabled)
-        windowEdgeReveal_->Reset();
     UpdateDockExternalMinimizeTargets();
 }
 

@@ -46,12 +46,13 @@ struct WindowEdgeReveal::Route
     window_edge_slide::Edge edge = window_edge_slide::Edge::Bottom;
     DWORD action = 0;
     double tangent = 0.0;
+    std::optional<DockAnimationTarget> dock;
 };
 
 WindowEdgeReveal::WindowEdgeReveal(HINSTANCE instance, UiAnimationScheduler& scheduler,
-    OcclusionProvider occlusions, DiagnosticCallback diagnostics)
+    OcclusionProvider occlusions, DiagnosticCallback diagnostics, DockAnimationProvider dockAnimation)
     : instance_(instance), scheduler_(scheduler), occlusions_(std::move(occlusions)),
-      diagnostics_(std::move(diagnostics)) {}
+      diagnostics_(std::move(diagnostics)), dockAnimation_(std::move(dockAnimation)) {}
 
 WindowEdgeReveal::~WindowEdgeReveal()
 {
@@ -59,10 +60,10 @@ WindowEdgeReveal::~WindowEdgeReveal()
 }
 
 bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD showDesktopAction,
-    ID2D1Device* d2d, IDCompositionDesktopDevice* composition)
+    ID2D1Device* d2d, IDCompositionDesktopDevice* composition, bool slideToEdge)
 {
     const bool restoring = phase == Phase::BeforeRestore;
-    if (!showDesktopAction || !composition || !IsWindowVisible(window) ||
+    if (resetting_ || !showDesktopAction || !composition || !IsWindowVisible(window) ||
         (IsIconic(window) != FALSE) != restoring ||
         !runtime_modules::Allowed(runtime_modules::Module::WindowMinimize) ||
         !animation::RuntimeAnimationsEnabled() ||
@@ -86,8 +87,17 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
     std::erase_if(routes_, [](const Route& route) { return !wire::Current(route.identity); });
     const auto previous = std::ranges::find_if(routes_, isWindowRoute);
     if (previous != routes_.end() && previous->action == showDesktopAction) return true;
-    if (!restoring && outgoingGroupStartedAt_ && GetTickCount64() - outgoingGroupStartedAt_ > kSlideOutLateJoinMs)
+    if (restoring && previous != routes_.end()) slideToEdge = !previous->dock.has_value();
+    if (slideToEdge && !restoring && outgoingGroupStartedAt_ &&
+        GetTickCount64() - outgoingGroupStartedAt_ > kSlideOutLateJoinMs)
         return false;
+    std::optional<DockAnimationTarget> dock;
+    if (!slideToEdge)
+    {
+        if (restoring && previous != routes_.end()) dock = previous->dock;
+        else if (!restoring && dockAnimation_) dock = dockAnimation_(window);
+        if (!dock || !dock->effect) return false;
+    }
     window_edge_slide::Preferences preferred;
     if (restoring && previous != routes_.end())
     {
@@ -95,7 +105,14 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
         preferred.preferredTangent = previous->tangent;
     }
 
-    std::erase_if(entries_, [window](const auto& entry) { return wire::Window(entry->identity) == window; });
+    const auto isSameWindow = [window](const auto& entry) { return wire::Window(entry->identity) == window; };
+    if (const auto existing = std::ranges::find_if(entries_, isSameWindow); existing != entries_.end())
+    {
+        if ((*existing)->transition.IsFinishing()) return false;
+        RetireEntry(existing);
+        if (showDesktopAction_ != showDesktopAction || std::ranges::any_of(entries_, isSameWindow))
+            return false;
+    }
     auto entry = std::make_unique<Entry>();
     entry->identity = wire::Capture(window);
     auto& transition = entry->transition;
@@ -104,10 +121,11 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
 
     transition.SetOcclusionRectsProvider(occlusions_);
     transition.SetDiagnosticCallback(diagnostics_);
-    transition.SetAnimationPreferencesProvider([](const RECT&) {
-        return DockWindowTransition::AnimationPreferences{DockWindowTransition::DesktopEdgeSlideEffect, 0};
+    transition.SetAnimationPreferencesProvider([dock](const RECT&) {
+        return dock ? DockWindowTransition::AnimationPreferences{dock->effect, dock->position} :
+            DockWindowTransition::AnimationPreferences{DockWindowTransition::DesktopEdgeSlideEffect, 0};
     });
-    Route route{entry->identity, nullptr, window_edge_slide::Edge::Bottom, showDesktopAction};
+    Route route{entry->identity, nullptr, window_edge_slide::Edge::Bottom, showDesktopAction, 0.0, dock};
     const auto chooseDestination = [this, &route, preferred](RECT frame, std::span<const RECT> monitors) {
         route.monitor = MonitorFromRect(&frame, MONITOR_DEFAULTTONEAREST);
         auto preferences = preferred;
@@ -122,11 +140,14 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
         }
         return destination;
     };
-    const bool started = restoring ? transition.StartExternalRestore(window, deadline, chooseDestination) :
-        transition.StartExternalMinimize(window, {}, deadline, nullptr, chooseDestination);
+    const RECT dockRect = dock ? dock->anchor : RECT{};
+    using DestinationProvider = DockWindowTransition::DesktopSlideDestinationProvider;
+    const auto destination = slideToEdge ? DestinationProvider{chooseDestination} : DestinationProvider{};
+    const bool started = restoring ? transition.StartExternalRestore(window, deadline, destination, dockRect) :
+        transition.StartExternalMinimize(window, dockRect, deadline, nullptr, destination, !slideToEdge);
     if (!started || showDesktopAction_ != showDesktopAction) return false;
 
-    if (!restoring)
+    if (slideToEdge && !restoring)
     {
         // The first ready image takes the next compositor frame. Additional
         // windows use that same clock and join its current progress.
@@ -156,12 +177,14 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
 
 void WindowEdgeReveal::CancelMinimize(HWND window, DWORD deadline)
 {
-    for (const auto& entry : entries_)
-        if (wire::Window(entry->identity) == window)
-            entry->transition.CancelExternalMinimize(window, deadline);
+    const auto entry = std::ranges::find_if(entries_, [window](const auto& item) {
+        return wire::Window(item->identity) == window;
+    });
+    if (entry != entries_.end() && !(*entry)->transition.IsFinishing())
+        (*entry)->transition.CancelExternalMinimize(window, deadline);
 }
 
-bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, ID2D1Device* d2d,
+bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, bool slideToEdge, ID2D1Device* d2d,
     IDCompositionDesktopDevice* composition, const std::function<bool(HWND)>& eligible)
 {
     const auto started = GetTickCount();
@@ -175,15 +198,15 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, ID2
             !(GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST))
         {
             ++attempted;
-            if (Start(window, Phase::BeforeMinimize, deadline, action, d2d, composition)) ++prepared;
+            if (Start(window, Phase::BeforeMinimize, deadline, action, d2d, composition, slideToEdge)) ++prepared;
         }
         window = next;
     }
     if (diagnostics_)
     {
         wchar_t message[170]{};
-        swprintf_s(message, L"Desktop slide: Explorer hide action=%lu prepared=%u attempted=%u elapsedMs=%lu",
-            action, prepared, attempted, GetTickCount() - started);
+        swprintf_s(message, L"Show Desktop: Explorer hide action=%lu mode=%ls prepared=%u attempted=%u elapsedMs=%lu",
+            action, slideToEdge ? L"edge" : L"minimize", prepared, attempted, GetTickCount() - started);
         diagnostics_(message);
     }
     return prepared != 0;
@@ -241,23 +264,47 @@ bool WindowEdgeReveal::CanToggleFromWallpaper() const
     return HasRestorableWindows() || HasVisibleAppWindow();
 }
 
+void WindowEdgeReveal::RetireEntry(std::vector<std::unique_ptr<Entry>>::iterator entry)
+{
+    // Releasing the source cloak and destroying the overlay can dispatch
+    // messages back into this controller. Publish the new list first.
+    auto retired = std::move(*entry);
+    entries_.erase(entry);
+}
+
 void WindowEdgeReveal::Prune()
 {
-    std::erase_if(entries_, [](const auto& entry) {
-        return !entry->transition.IsActive() || !entry->transition.HasDesktopSlideSource();
-    });
+    if (resetting_) return;
+    for (;;)
+    {
+        const auto entry = std::ranges::find_if(entries_, [](const auto& item) {
+            return !item->transition.IsFinishing() &&
+                (!item->transition.IsActive() || !item->transition.HasDesktopSlideSource());
+        });
+        if (entry == entries_.end()) break;
+        RetireEntry(entry);
+    }
     if (entries_.empty() && cleanupToken_)
         scheduler_.Cancel(std::exchange(cleanupToken_, 0));
 }
 
 void WindowEdgeReveal::Reset()
 {
-    if (cleanupToken_) scheduler_.Cancel(std::exchange(cleanupToken_, 0));
-    entries_.clear();
+    if (std::exchange(resetting_, true)) return;
     routes_.clear();
     outgoingBeginTime_ = {};
     outgoingGroupStartedAt_ = 0;
     showDesktopAction_ = 0;
+    for (;;)
+    {
+        const auto entry = std::ranges::find_if(entries_, [](const auto& item) {
+            return !item->transition.IsFinishing();
+        });
+        if (entry == entries_.end()) break;
+        RetireEntry(entry);
+    }
+    if (entries_.empty() && cleanupToken_) scheduler_.Cancel(std::exchange(cleanupToken_, 0));
+    resetting_ = false;
 }
 
 bool WindowEdgeReveal::IsAnimating() const noexcept

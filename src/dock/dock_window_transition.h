@@ -137,8 +137,10 @@ public:
     using DesktopSlideDestinationProvider = std::function<
         std::optional<snowdesktop::window_edge_slide::Destination>(RECT, std::span<const RECT>)>;
     bool StartExternalMinimize(HWND sourceWindow, RECT dockRect, DWORD deadline,
-        HWND keepBelowWindow = nullptr, const DesktopSlideDestinationProvider& desktopDestination = {});
-    bool StartExternalRestore(HWND sourceWindow, DWORD deadline, const DesktopSlideDestinationProvider& desktopDestination);
+        HWND keepBelowWindow = nullptr, const DesktopSlideDestinationProvider& desktopDestination = {},
+        bool prepareForShowDesktop = false);
+    bool StartExternalRestore(HWND sourceWindow, DWORD deadline,
+        const DesktopSlideDestinationProvider& desktopDestination, RECT dockRect = {});
     std::optional<LARGE_INTEGER> BeginDesktopSlideOut(LARGE_INTEGER beginTime);
     bool HasDesktopSlideSource() const;
     bool WithdrawPendingMinimize();
@@ -175,6 +177,7 @@ public:
     // Settings changes must preserve pending native minimize/restore intent.
     void CompleteImmediately();
     bool IsActive() const;
+    bool IsFinishing() const noexcept { return finishing_; }
     bool RequiresNativeAnimationFallback() const noexcept { return nativeFallbackRequested_; }
     bool IsActiveFor(HWND window) const;
     bool IsPresentationWindow(HWND window) const noexcept;
@@ -218,7 +221,8 @@ private:
         DockWindowTransitionDirection direction,
         RestoreCallback restoreCallback,
         HWND keepBelowWindow, DWORD nativeDeadline = 0,
-        const DesktopSlideDestinationProvider& desktopDestination = {});
+        const DesktopSlideDestinationProvider& desktopDestination = {},
+        bool prepareForShowDesktop = false);
     bool Reverse(
         DockWindowTransitionDirection direction,
         RestoreCallback restoreCallback);
@@ -275,6 +279,7 @@ private:
     snowdesktop::UiScheduleToken animationToken_ = 0;
     HWND hwnd_ = nullptr;
     bool presenting_ = false;
+    bool finishing_ = false;
     std::function<void(HWND)> presentationCallback_;
     MinimizeTargetProvider minimizeTargetProvider_;
     std::function<void(const MinimizeTarget&)> minimizeCompletedCallback_;

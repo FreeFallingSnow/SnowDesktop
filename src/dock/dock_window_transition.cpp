@@ -38,10 +38,10 @@ const motion::Timeline* WindowGeometryTimeline(int effect, DockWindowTransitionD
     if (effect == 1) return &WindowScaleTimeline(direction);
     if (effect != DockWindowTransition::DesktopEdgeSlideEffect) return nullptr;
 
-    // Accelerate through the edge on minimize. On return, ease to a stop at
-    // the original rectangle. The compositor and the CPU handoff use this curve.
-    static const motion::Timeline minimize{{{0.0, 1.0, 0.0, 0.4, 0.6, 0.0}}, 1000.0, 1.0};
-    static const motion::Timeline restore{{{0.0, 1.0, 0.0, 3.0, -3.0, 1.0}}, 1000.0, 1.0};
+    // The reference moves most of the way early and eases into both endpoints.
+    // DirectComposition and the CPU handoff sample the same normalized curves.
+    static const motion::Timeline minimize{{{0.0, 1.0, 0.0, 1.15, 0.70, -0.85}}, 1000.0, 1.0};
+    static const motion::Timeline restore{{{0.0, 1.0, 0.0, 2.55, -2.10, 0.55}}, 1000.0, 1.0};
     return direction == DockWindowTransitionDirection::Minimize ? &minimize : &restore;
 }
 
@@ -890,7 +890,8 @@ void DockWindowTransition::PollMinimizeObservation()
 }
 
 bool DockWindowTransition::StartExternalMinimize(HWND sourceWindow, RECT dockRect,
-    DWORD deadline, HWND keepBelowWindow, const DesktopSlideDestinationProvider& desktopDestination)
+    DWORD deadline, HWND keepBelowWindow, const DesktopSlideDestinationProvider& desktopDestination,
+    bool prepareForShowDesktop)
 {
     if (!deadline || IsActive() || !snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()))
         return false;
@@ -901,7 +902,8 @@ bool DockWindowTransition::StartExternalMinimize(HWND sourceWindow, RECT dockRec
     // CBT will still perform the original native minimize. Starting a helper
     // command here could dispatch a second native request for the same action.
     ObserveMinimize(sourceWindow, dockRect, true);
-    if (!Start(sourceWindow, dockRect, DockWindowTransitionDirection::Minimize, {}, keepBelowWindow, deadline, desktopDestination))
+    if (!Start(sourceWindow, dockRect, DockWindowTransitionDirection::Minimize, {}, keepBelowWindow,
+            deadline, desktopDestination, prepareForShowDesktop))
         return false;
     externalMinimize_ = true;
     externalMinimizeObserved_ = IsIconic(sourceWindow) != FALSE;
@@ -963,7 +965,7 @@ bool DockWindowTransition::StartRestore(
 }
 
 bool DockWindowTransition::StartExternalRestore(HWND sourceWindow, DWORD deadline,
-    const DesktopSlideDestinationProvider& desktopDestination)
+    const DesktopSlideDestinationProvider& desktopDestination, RECT dockRect)
 {
     if (snowdesktop::dock_minimize::UsesNativeTransition(sourceWindow) ||
         !snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()))
@@ -971,8 +973,8 @@ bool DockWindowTransition::StartExternalRestore(HWND sourceWindow, DWORD deadlin
     if (IsActive()) Finish();
     // The caller is inside the native window's restore notification. The
     // overlay follows that operation and never submits a second restore.
-    return Start(sourceWindow, {}, DockWindowTransitionDirection::Restore,
-        [](HWND, DockWindowRestoreTransitionPhase) {}, nullptr, deadline, desktopDestination);
+    return Start(sourceWindow, dockRect, DockWindowTransitionDirection::Restore,
+        [](HWND, DockWindowRestoreTransitionPhase) {}, nullptr, deadline, desktopDestination, IsUsableRect(dockRect));
 }
 
 bool DockWindowTransition::Start(
@@ -980,7 +982,7 @@ bool DockWindowTransition::Start(
     DockWindowTransitionDirection direction,
     RestoreCallback restoreCallback,
     HWND keepBelowWindow, DWORD nativeDeadline,
-    const DesktopSlideDestinationProvider& desktopDestination)
+    const DesktopSlideDestinationProvider& desktopDestination, bool prepareForShowDesktop)
 {
     snowdesktop::performance::Scope performanceScope("dock.transition", "prepare");
     nativeFallbackRequested_ = false;
@@ -1085,7 +1087,7 @@ bool DockWindowTransition::Start(
     effect_ = preferences.effect;
     const bool desktopSlide = effect_ == DesktopEdgeSlideEffect;
     const bool restoring = direction_ == DockWindowTransitionDirection::Restore;
-    const bool nativeSlide = nativeDeadline && (desktopSlide || restoring);
+    const bool nativeSlide = nativeDeadline && (desktopSlide || restoring || prepareForShowDesktop);
     const int requestedEffect = effect_;
     imageSource_ = L"unavailable";
     imageResult_ = S_OK;
@@ -1239,7 +1241,7 @@ bool DockWindowTransition::Start(
         return false;
     if (diagnosticCallback_)
         diagnosticCallback_(L"Dock taskbar phase: overlay-before-show");
-    if (desktopSlide)
+    if (desktopSlide || prepareForShowDesktop)
     {
         // Keep the animation at the live source's native stack position.
         if (!SetWindowPos(hwnd_, sourceWindow_, 0, 0, 0, 0,
@@ -3065,6 +3067,13 @@ void DockWindowTransition::ReleaseSourceCloak()
 
 void DockWindowTransition::Finish()
 {
+    if (finishing_) return;
+    struct FinishScope
+    {
+        bool& finishing;
+        explicit FinishScope(bool& value) : finishing(value) { finishing = true; }
+        ~FinishScope() { finishing = false; }
+    } finishScope(finishing_);
     snowdesktop::performance::Scope performanceScope("dock.transition", "scene.retire");
     const bool deferRelease = restoreCloak_ || (externalMinimize_ && awaitingMinimizePresentation_ &&
         !snowdesktop::dock_minimize::RequestIsCurrent(externalMinimizeDeadline_, GetTickCount()));
