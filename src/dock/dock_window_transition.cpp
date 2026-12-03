@@ -1088,7 +1088,9 @@ bool DockWindowTransition::Start(
     const bool desktopSlide = effect_ == DesktopEdgeSlideEffect;
     const bool restoring = direction_ == DockWindowTransitionDirection::Restore;
     const bool nativeSlide = nativeDeadline && (desktopSlide || restoring || prepareForShowDesktop);
-    followSourceStack_ = desktopSlide || prepareForShowDesktop;
+    // A Dock minimize overlay must stay above the desktop when Explorer
+    // raises it. The group controller orders those overlays within that band.
+    followSourceStack_ = desktopSlide || (restoring && prepareForShowDesktop);
     const int requestedEffect = effect_;
     imageSource_ = L"unavailable";
     imageResult_ = S_OK;

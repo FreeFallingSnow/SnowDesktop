@@ -36,6 +36,7 @@ public:
         LARGE_INTEGER groupBegin = {});
     bool StartShellMinimizeBatch(DWORD deadline, DWORD action, bool slideToEdge, ID2D1Device* d2d,
         IDCompositionDesktopDevice* composition, LARGE_INTEGER groupBegin = {});
+    void AlignOutgoingDockStack(DWORD deadline, DWORD action, bool mergeProviders) const;
     void CancelMinimize(HWND window, DWORD deadline);
     void ObserveWindow(HWND window, DWORD event);
     void RecordSystemMinimize(HWND window, DWORD showDesktopAction);

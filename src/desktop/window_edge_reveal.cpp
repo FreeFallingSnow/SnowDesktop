@@ -3,6 +3,7 @@
 #include "dock/dock_minimize_protocol.h"
 #include "dock/dock_minimize_target_policy.h"
 #include "dock/dock_task_window_actions.h"
+#include "dock/dock_window_source_cloak.h"
 #include "dock/dock_window_transition.h"
 #include "platform/window_support/window_support_protocol.h"
 #include "settings/animation_settings.h"
@@ -18,6 +19,7 @@ namespace
 namespace wire = window_support::protocol;
 constexpr UINT kCleanupIntervalMs = 32;
 constexpr ULONGLONG kSlideOutLateJoinMs = 48;
+constexpr wchar_t kOutgoingDockActionProperty[] = L"SnowDesktop.Dock.ShowDesktopPresentationAction";
 
 bool HasVisibleAppWindow()
 {
@@ -144,6 +146,9 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
         transition.StartExternalMinimize(window, dockRect, deadline, nullptr, destination, !slideToEdge);
     if (!started || showDesktopAction_ != showDesktopAction) return false;
 
+    if (!slideToEdge && !restoring)
+        SetPropW(transition.GetPresentationWindow(), kOutgoingDockActionProperty, ULongToHandle(showDesktopAction));
+
     if (slideToEdge && !restoring)
     {
         // The first ready image takes the next compositor frame. Additional
@@ -189,8 +194,7 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, boo
     unsigned attempted = 0, prepared = 0;
     for (HWND window = GetTopWindow(nullptr); window && dock_minimize::RequestIsCurrent(deadline, GetTickCount());)
     {
-        // Each scene is inserted just below its source. Read the next
-        // native window first to preserve the original stack order.
+        // Read the next source before the presentation adds a window to the stack.
         const HWND next = GetWindow(window, GW_HWNDNEXT);
         // Explorer can minimize a regular application even when it is pinned above others.
         if (!IsIconic(window) && IsDockTaskWindow(window) && eligible_(window))
@@ -201,6 +205,7 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, boo
         }
         window = next;
     }
+    if (!slideToEdge && prepared) AlignOutgoingDockStack(deadline, action, false);
     if (diagnostics_)
     {
         wchar_t message[170]{};
@@ -209,6 +214,47 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, boo
         diagnostics_(message);
     }
     return prepared != 0;
+}
+
+void WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, bool mergeProviders) const
+{
+    const HANDLE ownProcess = ULongToHandle(GetCurrentProcessId());
+    HWND previous = nullptr;
+    unsigned positioned = 0, peerAnchors = 0;
+    for (HWND source = GetTopWindow(nullptr); source && dock_minimize::RequestIsCurrent(deadline, GetTickCount());)
+    {
+        const HWND next = GetWindow(source, GW_HWNDNEXT);
+        const auto owner = dock_source_cloak::ReadOwner(source);
+        if (owner.window && GetPropW(owner.window, kOutgoingDockActionProperty) == ULongToHandle(action) &&
+            dock_source_cloak::IsLiveOwner(owner))
+        {
+            if (owner.process == ownProcess)
+            {
+                // Use the source order, but place each image behind another
+                // topmost image. An ordinary source HWND can demote the image.
+                const HWND anchor = ResolveDockWindowTransitionInsertAfter(previous, false);
+                if (SetWindowPos(owner.window, anchor, 0, 0, 0, 0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER))
+                {
+                    previous = owner.window;
+                    ++positioned;
+                }
+            }
+            else if (mergeProviders && (GetWindowLongPtrW(owner.window, GWL_EXSTYLE) & WS_EX_TOPMOST))
+            {
+                previous = owner.window;
+                ++peerAnchors;
+            }
+        }
+        source = next;
+    }
+    if (diagnostics_)
+    {
+        wchar_t message[140]{};
+        swprintf_s(message, L"Show Desktop: outgoing Dock stack action=%lu positioned=%u peerAnchors=%u",
+            action, positioned, peerAnchors);
+        diagnostics_(message);
+    }
 }
 
 void WindowEdgeReveal::ObserveWindow(HWND window, DWORD event)

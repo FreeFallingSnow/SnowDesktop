@@ -190,6 +190,8 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             try { helperPrepared = helper.get(); }
             catch (const std::future_error&) { /* The helper connection stopped. */ }
         }
+        if (!slideToEdge && localPrepared && helperPrepared)
+            windowEdgeReveal_->AlignOutgoingDockStack(deadline, action, true);
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
             helperPrepared ? L"Show Desktop: administrator window batch prepared" :
                 L"Show Desktop: administrator window batch fell back", DiagnosticLogLevel::Debug);
