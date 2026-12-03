@@ -12,6 +12,7 @@
 #include "ui/render/native_tooltip_content.h"
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -143,6 +144,9 @@ public:
     size_t Capacity() const;
     bool HasCapacity(size_t additional) const;
     bool ScrollByWheelDelta(POINT pointer, int wheelDelta);
+    // A consumed event returns the changed region, or an empty rectangle when nothing moved.
+    std::optional<RECT> RouteWidgetRegionWheel(POINT pointer, int wheelDelta,
+        const std::function<bool()>& routeStack);
     bool CanScrollAt(POINT pointer) const;
     struct KeyboardTarget
     {

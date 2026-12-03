@@ -9,6 +9,8 @@
 #include "navigation/quick_navigation_rules.h"
 #include "widgets/single_cell_widget_rules.h"
 
+#include <functional>
+
 // Mouse-wheel routing across active drag, popup and widget containers.
 
 void DesktopApp::InvalidateCollectionPopupControls(bool immediate)
@@ -260,6 +262,19 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
     if (DockContainer* dock = GetDockContainerAtPoint(pt))
     {
         const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+        const auto routeStack = [&] {
+            const HWND owner = handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_;
+            return RouteDockBarWidgetPointer(owner, WM_MOUSEWHEEL, wp, pt);
+        };
+        if (const auto dirty = dock->RouteWidgetRegionWheel(pt, delta, std::cref(routeStack)))
+        {
+            if (!IsRectEmpty(&*dirty))
+            {
+                (void)refreshDragAfterScroll();
+                (void)PresentDesktopForegroundComposition(*dirty);
+            }
+            return;
+        }
         if (dock->ScrollByWheelDelta(pt, delta))
         {
             (void)refreshDragAfterScroll();
@@ -269,9 +284,6 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
             return;
         }
     }
-    const HWND dockPointerOwner = handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_;
-    if (RouteDockBarWidgetPointer(dockPointerOwner, WM_MOUSEWHEEL, wp, pt)) return;
-
     const size_t luaWidget = HitTestStandaloneWidgetIndex(pt);
     if (luaWidget < widgets_.size() &&
         IsLuaDesktopSurface(widgets_[luaWidget]) &&

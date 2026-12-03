@@ -30,6 +30,7 @@
 #include "ui/render/smooth_corner_geometry.h"
 #include "ui/render/ui_animation_scheduler.h"
 #include "widget/runtime/widget_engine.h"
+#include "widgets/lua_stack.h"
 
 #include <algorithm>
 #include <array>
@@ -568,6 +569,11 @@ struct DockContainer::PresentationMotion
     HoverMotion hover;
     bool primed = false;
     std::array<snowdesktop::ScrollContentFadeCache, 2> widgetFades;
+    struct WidgetWheelGesture
+    {
+        std::optional<std::uint64_t> lastEvent;
+        bool stackOwnsGesture = false;
+    } widgetWheel;
 };
 
 struct DockContainer::MagnificationLayout
@@ -1461,6 +1467,7 @@ int DockContainer::WidgetPadding() const
 
 int DockContainer::WidgetGap() const
 {
+    if (IsVertical()) return std::max(1, WidgetPadding() / 2);
     return std::max(4, ScaledSpacing());
 }
 
@@ -2684,7 +2691,7 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
         const int contentLength = extent[side] - 2 * endPadding;
         // Give a clipped sequence more room on the side facing the main Dock.
         const int innerPadding = contentLength > length[side] - 2 * axisPadding
-            ? std::min(axisPadding, padding / 2) : axisPadding;
+            ? (vertical ? 0 : std::min(axisPadding, padding / 2)) : axisPadding;
         const int startPadding = side == 0 ? axisPadding : innerPadding;
         const int finishPadding = side == 0 ? innerPadding : axisPadding;
         region.viewport = DockWidgetAxisRect(region.bounds, vertical,
@@ -3222,8 +3229,10 @@ bool DockContainer::CanScrollAt(POINT pointer) const
     return IsPointInScrollViewport(pointer) && GetMaxScrollOffset(GetBounds()) > 0;
 }
 
-bool DockContainer::ScrollByWheelDelta(POINT pointer, int wheelDelta)
+std::optional<RECT> DockContainer::RouteWidgetRegionWheel(POINT pointer, int wheelDelta,
+    const std::function<bool()>& routeStack)
 {
+    if (wheelDelta == 0) return std::nullopt;
     const auto widgetRegions = LayoutWidgetRegions(false);
     for (std::size_t side = 0; side < widgetRegions.size(); ++side)
     {
@@ -3231,16 +3240,35 @@ bool DockContainer::ScrollByWheelDelta(POINT pointer, int wheelDelta)
         if (!PtInRect(&region.bounds, pointer)) continue;
         const bool canScroll = (wheelDelta > 0 && region.offset > 0) ||
             (wheelDelta < 0 && region.offset < region.maxOffset);
-        if (!canScroll) return false;
+        const auto now = GetTickCount64();
+        // Stack callbacks can rebuild the Dock, so keep the gesture state alive.
+        const auto motion = presentationMotion_;
+        auto& gesture = motion->widgetWheel;
+        const bool continues = gesture.lastEvent &&
+            now - *gesture.lastEvent < snowdesktop::lua_stack::WheelGesture::QuietMilliseconds;
+        if (continues ? gesture.stackOwnsGesture : !canScroll)
+        {
+            const bool handled = routeStack();
+            if (continues || handled) gesture = {now, true};
+            return RECT{};
+        }
+        gesture = {now, false};
+        if (!canScroll) return RECT{};
         const int offset = std::clamp(region.offset - wheelDelta / 2, 0, region.maxOffset);
         widgetScrollOffsets_[side] = offset;
-        if (offset != region.offset && app_)
+        if (offset == region.offset) return RECT{};
+        if (app_)
         {
             app_->RequestDockAnimationPresentation(*this);
             app_->RequestDesktopDockAnimationPresentation(region.bounds);
         }
-        return true;
+        return region.bounds;
     }
+    return std::nullopt;
+}
+
+bool DockContainer::ScrollByWheelDelta(POINT pointer, int wheelDelta)
+{
     const auto& layout = GetMagnificationLayout();
     const int maxOffset = layout.maxScrollOffset;
     const RECT viewport = maxOffset > 0
