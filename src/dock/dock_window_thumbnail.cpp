@@ -10,8 +10,14 @@
 #include <dwmapi.h>
 #include <dxgi1_4.h>
 #include <new>
-#include <wincrypt.h>
 #include <utility>
+#include <wincrypt.h>
+#include <windows.graphics.capture.interop.h>
+#include <windows.graphics.directx.direct3d11.interop.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Metadata.h>
+#include <winrt/Windows.Graphics.Capture.h>
+#include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 
 namespace snowdesktop::dock_window_thumbnail
 {
@@ -24,6 +30,8 @@ struct Pixels
     bool fromSession = false;
     bool liveDwmFrame = false;
 };
+
+enum class FrameSource { RedirectedSurface, ComposedThumbnail, WindowCapture };
 
 bool HasUnpaintedTopBand(HWND window, const Pixels& frame)
 {
@@ -96,14 +104,7 @@ struct ComposedThumbnail
     }
 };
 
-bool AllowsPreview(WindowIdentity window) noexcept
-{
-    DWORD affinity = WDA_NONE;
-    return window.IsCurrent() &&
-        (!GetWindowDisplayAffinity(window.window, &affinity) || affinity == WDA_NONE);
-}
-
-bool AllowsRedirectedSurface(WindowIdentity window) noexcept
+bool AllowsThumbnailCapture(WindowIdentity window) noexcept
 {
     DWORD affinity = WDA_NONE;
     return window.IsCurrent() &&
@@ -141,7 +142,7 @@ void ForgetSessionFrame(WindowIdentity source)
 
 Pixels ReadSessionFrame(WindowIdentity source)
 {
-    if (!AllowsRedirectedSurface(source)) return {};
+    if (!AllowsThumbnailCapture(source)) return {};
     const auto processCreation = SessionProcessCreation(source);
     if (!processCreation) return {};
     SessionRegistryKey registry;
@@ -168,7 +169,7 @@ Pixels ReadSessionFrame(WindowIdentity source)
         header.size.width > kMaxThumbnailEdge || header.size.height > kMaxThumbnailEdge)
         return {};
     const size_t count = static_cast<size_t>(header.size.width) * header.size.height;
-    if (plain.blob.cbData != sizeof(header) + count * sizeof(std::uint32_t) || !AllowsRedirectedSurface(source))
+    if (plain.blob.cbData != sizeof(header) + count * sizeof(std::uint32_t) || !AllowsThumbnailCapture(source))
         return {};
     Pixels frame{header.size, std::vector<std::uint32_t>(count), true};
     std::memcpy(frame.data.data(), plain.blob.pbData + sizeof(header), count * sizeof(std::uint32_t));
@@ -178,7 +179,7 @@ Pixels ReadSessionFrame(WindowIdentity source)
 
 bool WriteSessionFrame(WindowIdentity source, const Pixels& frame)
 {
-    if (!AllowsRedirectedSurface(source)) return false;
+    if (!AllowsThumbnailCapture(source)) return false;
     const auto processCreation = SessionProcessCreation(source);
     if (!processCreation) return false;
     const SessionFrameHeader header{processCreation, frame.size};
@@ -208,7 +209,7 @@ bool WriteSessionFrame(WindowIdentity source, const Pixels& frame)
             &count, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS ||
         (count >= kMaxSessionFrames && RegQueryValueExW(registry.key, name.c_str(), nullptr,
             nullptr, nullptr, nullptr) != ERROR_SUCCESS) ||
-        !AllowsRedirectedSurface(source))
+        !AllowsThumbnailCapture(source))
         return false;
     return RegSetValueExW(registry.key, name.c_str(), 0, REG_BINARY,
         encrypted.blob.pbData, encrypted.blob.cbData) == ERROR_SUCCESS;
@@ -244,7 +245,7 @@ bool ColorsDifferVisibly(std::uint32_t first, std::uint32_t second)
     return false;
 }
 
-Pixels SamplePixels(const void* buffer, size_t rowPitch, int width, int height, bool composedThumbnail = false)
+Pixels SamplePixels(const void* buffer, size_t rowPitch, int width, int height, FrameSource source)
 {
     constexpr int maxThumbnailEdge = kMaxThumbnailEdge;
     const int divisor = std::max({width, height, maxThumbnailEdge});
@@ -277,9 +278,14 @@ Pixels SamplePixels(const void* buffer, size_t rowPitch, int width, int height, 
             if (y >= targetHeight / 4) ++clientDetailRows;
         }
     }
-    // Initial minimized frames can contain solid horizontal bands and no
-    // client content. A nonblack pixel on its own does not validate a frame.
-    if (composedThumbnail)
+    if (source == FrameSource::WindowCapture)
+    {
+        // A full frame from an onscreen window can have just a prompt at the top.
+        // The detail-row thresholds below detect incomplete DWM readbacks.
+        if (std::none_of(result.data.begin(), result.data.end(), [](auto pixel) { return pixel != 0; }))
+            return {};
+    }
+    else if (source == FrameSource::ComposedThumbnail)
     {
         // DWM can report the original window size while supplying only its
         // toolbar. Check the scaled client area as well as the full frame.
@@ -293,7 +299,7 @@ Pixels SamplePixels(const void* buffer, size_t rowPitch, int width, int height, 
 }
 
 Pixels ReadTexture(ID3D11Texture2D& texture, ID3D11Device& device, ID3D11DeviceContext& context,
-    int width, int height)
+    int width, int height, FrameSource source)
 {
     D3D11_TEXTURE2D_DESC desc{};
     texture.GetDesc(&desc);
@@ -318,7 +324,7 @@ Pixels ReadTexture(ID3D11Texture2D& texture, ID3D11Device& device, ID3D11DeviceC
     context.CopySubresourceRegion(staging.Get(), 0, 0, 0, 0, &texture, 0, &bounds);
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (FAILED(context.Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return {};
-    Pixels pixels = SamplePixels(mapped.pData, mapped.RowPitch, width, height);
+    Pixels pixels = SamplePixels(mapped.pData, mapped.RowPitch, width, height, source);
     context.Unmap(staging.Get(), 0);
     return pixels;
 }
@@ -330,7 +336,7 @@ Pixels CaptureRedirectedSurface(WindowIdentity source, bool iconic)
     using ReadSharedSurface = BOOL(WINAPI*)(HWND, HANDLE*, LUID*, ULONG*, ULONG*, ULONGLONG*);
     static const auto readSurface = std::bit_cast<ReadSharedSurface>(
         GetProcAddress(GetModuleHandleW(L"user32.dll"), "DwmGetDxSharedSurface"));
-    if (!readSurface || !AllowsRedirectedSurface(source)) return {};
+    if (!readSurface || !AllowsThumbnailCapture(source)) return {};
 
     HANDLE sharedHandle = nullptr;
     LUID luid{};
@@ -368,10 +374,85 @@ Pixels CaptureRedirectedSurface(WindowIdentity source, bool iconic)
         const SIZE expected = ReadWindowSize(source.window, true);
         if (width < expected.cx / 2 || height < expected.cy / 2) return {};
     }
-    if (!AllowsRedirectedSurface(source)) return {};
-    auto pixels = ReadTexture(*texture.Get(), *device.Get(), *context.Get(), width, height);
-    if (!AllowsRedirectedSurface(source)) return {};
+    if (!AllowsThumbnailCapture(source)) return {};
+    auto pixels = ReadTexture(*texture.Get(), *device.Get(), *context.Get(), width, height,
+        FrameSource::RedirectedSurface);
+    if (!AllowsThumbnailCapture(source)) return {};
     return pixels;
+}
+
+Pixels CaptureVisibleWindow(WindowIdentity source) try
+{
+    if (!AllowsThumbnailCapture(source) || !IsWindowVisible(source.window) || IsIconic(source.window))
+        return {};
+
+    namespace graphics = winrt::Windows::Graphics;
+    namespace capture = graphics::Capture;
+    struct Apartment
+    {
+        Apartment() { winrt::init_apartment(winrt::apartment_type::single_threaded); }
+        ~Apartment() { winrt::uninit_apartment(); }
+    } apartment;
+    if (!capture::GraphicsCaptureSession::IsSupported()) return {};
+
+    capture::GraphicsCaptureItem item{nullptr};
+    const auto interop = winrt::get_activation_factory<capture::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+    winrt::check_hresult(interop->CreateForWindow(source.window,
+        winrt::guid_of<capture::GraphicsCaptureItem>(), winrt::put_abi(item)));
+    const auto size = item.Size();
+    if (!IsUsableSize(size.Width, size.Height)) return {};
+
+    winrt::com_ptr<ID3D11Device> device;
+    winrt::com_ptr<ID3D11DeviceContext> context;
+    winrt::check_hresult(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+        D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, device.put(), nullptr, context.put()));
+    winrt::com_ptr<IInspectable> inspectable;
+    winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(device.as<IDXGIDevice>().get(), inspectable.put()));
+    const auto graphicsDevice = inspectable.as<graphics::DirectX::Direct3D11::IDirect3DDevice>();
+    struct WindowCapture
+    {
+        capture::Direct3D11CaptureFramePool pool{nullptr};
+        capture::GraphicsCaptureSession session{nullptr};
+        ~WindowCapture()
+        {
+            try { if (session) session.Close(); } catch (...) {}
+            try { if (pool) pool.Close(); } catch (...) {}
+        }
+    } reader;
+    reader.pool = capture::Direct3D11CaptureFramePool::CreateFreeThreaded(graphicsDevice,
+        graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, 1, size);
+    reader.session = reader.pool.CreateCaptureSession(item);
+    if (winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
+        L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsCursorCaptureEnabled"))
+        reader.session.IsCursorCaptureEnabled(false);
+    if (!AllowsThumbnailCapture(source) || IsIconic(source.window)) return {};
+    reader.session.StartCapture();
+
+    // Only the background worker waits, and only for a one-shot frame.
+    const auto deadline = GetTickCount64() + 250;
+    while (GetTickCount64() < deadline && source.IsCurrent())
+    {
+        if (auto frame = reader.pool.TryGetNextFrame())
+        {
+            const auto content = frame.ContentSize();
+            const auto access = frame.Surface().as<
+                ::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
+            winrt::com_ptr<ID3D11Texture2D> texture;
+            winrt::check_hresult(access->GetInterface(__uuidof(ID3D11Texture2D), texture.put_void()));
+            auto pixels = ReadTexture(*texture.get(), *device.get(), *context.get(),
+                content.Width, content.Height, FrameSource::WindowCapture);
+            frame.Close();
+            if (!AllowsThumbnailCapture(source)) return {};
+            if (!pixels.data.empty()) return pixels;
+        }
+        if (IsIconic(source.window)) return {};
+        Sleep(8);
+    }
+    return {};
+}
+catch (const winrt::hresult_error&)
+{
+    return {};
 }
 
 Pixels ReadComposedThumbnailPixels(HWND destination, HWND source, int width, int height)
@@ -397,7 +478,8 @@ Pixels ReadComposedThumbnailPixels(HWND destination, HWND source, int width, int
     {
         std::fill_n(pixels, static_cast<size_t>(width) * height, 0u);
         if (!PrintWindow(destination, dib.dc, flags) || !GdiFlush()) continue;
-        auto result = SamplePixels(buffer, static_cast<size_t>(width) * sizeof(*pixels), width, height, true);
+        auto result = SamplePixels(buffer, static_cast<size_t>(width) * sizeof(*pixels), width, height,
+            FrameSource::ComposedThumbnail);
         if (!result.data.empty() && !HasUnpaintedTopBand(source, result)) return result;
     }
     return {};
@@ -405,7 +487,7 @@ Pixels ReadComposedThumbnailPixels(HWND destination, HWND source, int width, int
 
 Pixels CaptureComposedThumbnail(WindowIdentity source, bool iconic)
 {
-    if (!AllowsRedirectedSurface(source) || !IsWindowVisible(source.window) ||
+    if (!AllowsThumbnailCapture(source) || !IsWindowVisible(source.window) ||
         (IsIconic(source.window) != FALSE) != iconic)
         return {};
     ComposedThumbnail image;
@@ -435,17 +517,22 @@ Pixels CaptureComposedThumbnail(WindowIdentity source, bool iconic)
             image.thumbnail, {0, 0, width, height}, size)))
         return {};
     UpdateWindow(image.window);
-    if (FAILED(DwmFlush()) || !AllowsRedirectedSurface(source) ||
+    if (FAILED(DwmFlush()) || !AllowsThumbnailCapture(source) ||
         (IsIconic(source.window) != FALSE) != iconic)
         return {};
     auto pixels = ReadComposedThumbnailPixels(image.window, source.window, width, height);
-    if (!AllowsRedirectedSurface(source)) return {};
+    if (!AllowsThumbnailCapture(source)) return {};
     return pixels;
 }
 
-Pixels CapturePixels(WindowIdentity source, bool allowExtraCapture)
+Pixels CapturePixels(WindowIdentity source, bool allowExtraCapture, bool allowWindowCapture)
 {
-    if (!AllowsPreview(source)) return {};
+    if (!AllowsThumbnailCapture(source)) return {};
+    if (allowWindowCapture)
+    {
+        auto result = CaptureVisibleWindow(source);
+        if (!result.data.empty()) return result;
+    }
     const bool iconic = IsIconic(source.window) != FALSE;
     // Prefer the same whole-window DWM thumbnail used by hover previews when
     // filling an empty cache. A redirected surface is a cheaper refresh path.
@@ -503,7 +590,7 @@ std::optional<D2D1_RECT_F> LiveThumbnailLayer::Place(HWND destination,
         if (now < entry.retryAfter) return {};
         entry.retryAfter = now + 5000;
         SIZE size{};
-        if (!AllowsRedirectedSurface(source) ||
+        if (!AllowsThumbnailCapture(source) ||
             FAILED(dock_thumbnail::SourceSize(source.window, size)))
             return {};
         const SIZE expected = ReadWindowSize(source.window, true);
@@ -754,11 +841,13 @@ void ThumbnailCache::Refresh(const std::shared_ptr<Thumbnail>& thumbnail, bool m
         state.nextSessionWrite_ = 0;
         state.sessionRead_ = false;
         state.sessionWritePending_ = false;
+        state.windowCaptureAttempted_ = false;
     }
     if (state.minimized_ != minimized || (foreground && !state.foreground_))
     {
         state.refreshNeeded_ = true;
         state.nextAttempt_ = 0;
+        if (!minimized) state.windowCaptureAttempted_ = false;
         if (state.minimized_ != minimized)
         {
             state.nextExtraCapture_ = 0;
@@ -790,7 +879,7 @@ void ThumbnailCache::Refresh(const std::shared_ptr<Thumbnail>& thumbnail, bool m
         (minimized || (!state.refreshNeeded_ && !foreground)))
     {
         state.nextAttempt_ = now + 3000;
-        if (!AllowsPreview(state.source_) || (state.liveDwmFrame_ && !AllowsRedirectedSurface(state.source_)))
+        if (!AllowsThumbnailCapture(state.source_))
         {
             if (state.sessionRevision_) ForgetSessionFrame(state.source_);
             state.sessionRevision_ = 0;
@@ -809,23 +898,25 @@ void ThumbnailCache::Refresh(const std::shared_ptr<Thumbnail>& thumbnail, bool m
     const bool allowExtraCapture = checkLiveDwmFrame ||
         (state.pixels_.empty() && now >= state.nextExtraCapture_ &&
             (minimized || foreground || state.nextExtraCapture_ == 0));
+    const bool allowWindowCapture = !minimized && state.pixels_.empty() && !state.windowCaptureAttempted_ &&
+        (foreground || now < state.prepareMinimizeUntil_) &&
+        (GetWindowLongPtrW(source.window, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP);
     const bool readSession = minimized && state.pixels_.empty() && !state.sessionRead_;
     state.pending_ = work_.Submit(source.Key() + L":" +
         std::to_wstring(reinterpret_cast<UINT_PTR>(thumbnail.get())),
-        [source, weak, allowExtraCapture, readSession] {
+        [source, weak, allowExtraCapture, allowWindowCapture, readSession] {
             if (weak.expired()) return Pixels{};
             if (readSession)
             {
                 auto cached = ReadSessionFrame(source);
                 if (!cached.data.empty()) return cached;
             }
-            return CapturePixels(source, allowExtraCapture);
+            return CapturePixels(source, allowExtraCapture, allowWindowCapture);
         }, [this, source, minimized, weak, epoch, notifyWindow, message](Pixels pixels) {
             const auto target = weak.lock();
             if (!target || epoch != epoch_) return;
             target->pending_ = false;
-            if (!AllowsPreview(source) ||
-                ((pixels.fromSession || target->liveDwmFrame_) && !AllowsRedirectedSurface(source)))
+            if (!AllowsThumbnailCapture(source))
             {
                 if (target->sessionRevision_) ForgetSessionFrame(source);
                 target->sessionRevision_ = 0;
@@ -856,6 +947,7 @@ void ThumbnailCache::Refresh(const std::shared_ptr<Thumbnail>& thumbnail, bool m
     {
         state.refreshNeeded_ = false;
         if (readSession) state.sessionRead_ = true;
+        if (allowWindowCapture) state.windowCaptureAttempted_ = true;
         if (allowExtraCapture) state.nextExtraCapture_ = now + (checkLiveDwmFrame ? 1500 : 5000);
     }
 }
