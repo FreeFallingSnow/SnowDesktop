@@ -24,6 +24,7 @@ struct DesktopApp::PersistentDockHost
     RECT animationVisualRect{};
     RECT popupRect{};
     RECT guideOcclusionRect{};
+    DockContainer::VisualFootprint presentedFootprint;
     bool active = false;
     bool ShouldKeepReservedFloatingLayer() const;
     bool HasActiveAssociatedSurface() const;

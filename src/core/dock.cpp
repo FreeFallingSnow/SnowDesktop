@@ -2984,16 +2984,25 @@ std::optional<snowdesktop::DockWidgetItemHit> DockContainer::WidgetAtPoint(POINT
     return std::nullopt;
 }
 
-bool DockContainer::IsWidgetIslandGap(POINT point) const
+bool DockContainer::VisualFootprint::ContainsPoint(POINT point) const
 {
-    if (!app_ || IsEdgeAttached() || UsesSingleIsland()) return false;
-    const auto regions = LayoutWidgetRegions();
-    if (IsRectEmpty(&regions[0].bounds) && IsRectEmpty(&regions[1].bounds)) return false;
-    const RECT main = GetMainInteractiveBounds();
-    if (PtInRect(&main, point)) return false;
-    return std::none_of(regions.begin(), regions.end(), [&](const auto& region) {
-        return PtInRect(&region.bounds, point) != FALSE;
+    return std::ranges::any_of(panels, [&](const RECT& bounds) {
+        return PtInRect(&bounds, point) && snowdesktop::smooth_corners::Contains(
+            D2D1::RectF(static_cast<float>(bounds.left), static_cast<float>(bounds.top),
+                static_cast<float>(bounds.right), static_cast<float>(bounds.bottom)),
+            panelRadius, D2D1::Point2F(static_cast<float>(point.x) + 0.5f,
+                static_cast<float>(point.y) + 0.5f));
+    }) || std::ranges::any_of(overflowIcons, [&](const RECT& bounds) {
+        return PtInRect(&bounds, point) != FALSE;
     });
+}
+
+bool DockContainer::VisualFootprint::operator==(const VisualFootprint& other) const
+{
+    const auto sameRect = [](const RECT& a, const RECT& b) { return EqualRect(&a, &b) != FALSE; };
+    return panelRadius == other.panelRadius && std::ranges::equal(panels, other.panels, sameRect) &&
+        std::ranges::equal(overflowIcons, other.overflowIcons, sameRect) &&
+        std::ranges::equal(visualOverdraw, other.visualOverdraw, sameRect);
 }
 
 bool DockContainer::ContainsInteractivePoint(POINT pt) const
@@ -3003,12 +3012,9 @@ bool DockContainer::ContainsInteractivePoint(POINT pt) const
     {
         return false;
     }
-    const RECT main = GetMainInteractiveBounds();
-    if (PtInRect(&main, pt)) return true;
-    const auto regions = LayoutWidgetRegions();
-    return std::any_of(regions.begin(), regions.end(), [&](const auto& region) {
-        return PtInRect(&region.bounds, pt) != FALSE;
-    });
+    if (const auto* host = app_->FindPersistentDockHost(this); host && host->active && host->frameReady)
+        return host->presentedFootprint.ContainsPoint(pt);
+    return GetVisualFootprint(app_->lastMousePoint_).ContainsPoint(pt);
 }
 
 RECT DockContainer::GetMainInteractiveBounds(bool withInsertion) const
@@ -3055,98 +3061,149 @@ RECT DockContainer::GetAnimationVisualBounds(bool reserveForLaunch) const
     return bounds;
 }
 
-std::vector<RECT> DockContainer::GetOcclusionRects(POINT pointer) const
+DockContainer::VisualFootprint DockContainer::GetVisualFootprint(POINT pointer) const
 {
-    std::vector<RECT> result;
-    if (!app_ || !app_->IsDockContainerInteractionVisible(this))
-        return result;
+    VisualFootprint result;
+    if (!app_) return result;
     const auto& layout = GetMagnificationLayout();
     const RECT focus = ResolveMagnificationFocusRect(pointer, layout);
-    const RECT panel = GetVisualPanelBounds(pointer, layout, focus);
-    if (IsRectEmpty(&panel))
-        return result;
-    result.push_back(panel);
+    const RECT panel = IsMagnificationSuppressed()
+        ? EdgeChromeBounds(GetBounds()) : GetVisualPanelBounds(pointer, layout, focus);
+    if (IsRectEmpty(&panel)) return result;
+    const auto monitor = GetMonitor();
+    const auto settings = MonitorLayout();
+    result.panelRadius = settings.edgeAttached ? 0.f : app_->CurrentDockAppearance(monitor).cornerRadius;
+    RECT& main = result.panels.front();
+    main = panel;
     const bool singleIsland = UsesSingleIsland();
-    for (const auto& region : LayoutWidgetRegions(true, singleIsland ? &panel : nullptr))
+    const auto regions = LayoutWidgetRegions(true, &panel);
+    const bool showGuides = app_->barWidgetDropGuides_.dock && !IsMergedWithStatusBar();
+    for (size_t side = 0; side < regions.size(); ++side)
     {
-        if (IsRectEmpty(&region.bounds)) continue;
-        if (singleIsland) UnionRect(&result.front(), &result.front(), &region.bounds);
-        else result.push_back(region.bounds);
+        if (singleIsland) UnionRect(&main, &main, &regions[side].bounds);
+        else result.panels[side + 1] = regions[side].bounds;
+        if (showGuides)
+        {
+            const RECT guide = WidgetDropZone(regions[side], panel, side == 1);
+            if (!IsRectEmpty(&guide)) result.visualOverdraw.push_back(guide);
+        }
     }
+    const bool launchActive = settings.launchEffect != 0 && !app_->dockLaunchBounces_.empty();
+    const bool drawShadows = app_->iconShadows_.DockStrength() > 0;
+    if (!launchActive && !drawShadows && IsRectEmpty(&focus) &&
+        IsRectEmpty(&singleMagnification_.CurrentRect()) && !magnificationEntry_.IsAnimating())
+        return result;
     const RECT viewport = GetVisualScrollViewport(pointer, layout, focus);
     const bool hasOverflow = layout.maxScrollOffset > 0;
+    const auto position = settings.position;
     RECT visualViewport = snowdesktop::dock_magnification::
-        ExpandPerpendicularBounds(viewport, Position(),
-            ItemIconSize(), GetMaximumMagnificationScale(), MonitorLayout().hoverEffect == 1);
+        ExpandPerpendicularBounds(viewport, position,
+            ItemIconSize(), GetMaximumMagnificationScale(), settings.hoverEffect == 1);
     if (const int launchPadding = GetLaunchAnimationPadding(); launchPadding > 0)
         visualViewport = snowdesktop::dock_magnification::ExpandPerpendicularBounds(
-            visualViewport, Position(), launchPadding, 2.0f);
-    const RECT windowsButton = layout.windowsButton;
-    const RECT search = GetSearchRect();
-    for (const RECT& base : layout.candidates)
+            visualViewport, position, launchPadding, 2.0f);
+    const bool vertical = IsVertical();
+    const int pitch = ItemPitch();
+    for (size_t index = 0; index < layout.candidates.size(); ++index)
     {
-        const bool control = EqualRect(&base, &windowsButton) ||
-            (!layout.scrollsFiles && EqualRect(&base, &search));
-        const bool fixed = control || layout.ZoneOf(base) == MagnificationZone::Trailing;
-        RECT intersection{};
-        if (!fixed && !IntersectRect(&intersection, &base, &viewport))
-            continue;
+        const RECT& base = layout.candidates[index];
+        const bool clipped = hasOverflow && index < layout.leadingCount &&
+            !EqualRect(&base, &layout.windowsButton);
         const RECT visual = MagnifyElementRect(base, focus, pointer, layout);
-        const int iconSize = GetElementIconSize(base, visual);
-        RECT icon{
-            visual.left + (visual.right - visual.left - iconSize) / 2,
-            visual.top + (visual.bottom - visual.top - iconSize) / 2,
-            visual.left + (visual.right - visual.left + iconSize) / 2,
-            visual.top + (visual.bottom - visual.top + iconSize) / 2};
+        const bool wide = (vertical ? base.bottom - base.top : base.right - base.left) > pitch + 1;
         size_t launchIndex = static_cast<size_t>(-1);
-        for (const auto& item : entryItems_)
+        WindowTitleGroup titles;
+        const DockRunningAppInfo* running = nullptr;
+        if (wide || launchActive)
         {
-            if (!item || item->GetEntryType() != DockEntryType::DesktopItem)
-                continue;
-            const RECT bounds = item->GetBounds();
-            if (EqualRect(&bounds, &base))
+            for (const auto& item : entryItems_)
             {
-                launchIndex = app_->FindItemIndexByKey(item->GetReference());
+                if (!item) continue;
+                const RECT bounds = item->GetBounds();
+                if (!EqualRect(&bounds, &base)) continue;
+                if (wide) titles = EntryTitleGroup(item->GetEntryIndex());
+                if (launchActive && item->GetEntryType() == DockEntryType::DesktopItem)
+                    launchIndex = app_->FindItemIndexByKey(item->GetReference());
                 break;
             }
         }
-        if (launchIndex == static_cast<size_t>(-1))
+        if (wide && !titles.Visible())
+        {
+            for (const auto& item : runningItems_)
+            {
+                if (!item) continue;
+                const RECT bounds = item->GetBounds();
+                const size_t runningIndex = item->GetRunningIndex();
+                if (!EqualRect(&bounds, &base) || runningIndex >= app_->dockUnpinnedRunningApps_.size())
+                    continue;
+                running = &app_->dockUnpinnedRunningApps_[runningIndex];
+                titles = RunningTitleGroup(runningIndex);
+                break;
+            }
+        }
+        if (launchActive && launchIndex == static_cast<size_t>(-1))
         {
             for (const auto& item : frequentItems_)
             {
                 if (!item) continue;
                 const RECT bounds = item->GetBounds();
-                if (EqualRect(&bounds, &base))
-                {
-                    launchIndex = item->GetItemIndex();
-                    break;
-                }
+                if (!EqualRect(&bounds, &base)) continue;
+                launchIndex = item->GetItemIndex();
+                break;
             }
         }
+        const int requestedSize = GetElementIconSize(base, visual);
+        const int iconSize = running
+            ? std::max(1, static_cast<int>(std::lround(requestedSize * RunningItemPresence(*running))))
+            : requestedSize;
+        const auto titleGeometry = LayoutWindowTitleGroup(base, visual, titles);
+        const RECT cell = titleGeometry.icon;
+        RECT icon{
+            cell.left + (cell.right - cell.left - iconSize) / 2,
+            cell.top + (cell.bottom - cell.top - iconSize) / 2,
+            cell.left + (cell.right - cell.left + iconSize) / 2,
+            cell.top + (cell.bottom - cell.top + iconSize) / 2};
+        if (running && running->minimizedThumbnail)
+            icon = snowdesktop::dock_window_thumbnail::CardAnchor(cell, iconSize, vertical);
+        RECT paintedIcon = icon;
         if (launchIndex != static_cast<size_t>(-1))
         {
-            const float pulse = app_->GetDockLaunchPulseScale(launchIndex, GetMonitor());
+            const float pulse = app_->GetDockLaunchPulseScale(launchIndex, monitor);
             const float centerX = (icon.left + icon.right) * 0.5f;
             const float centerY = (icon.top + icon.bottom) * 0.5f;
-            const float offset = app_->GetDockLaunchBounceOffset(launchIndex, iconSize, GetMonitor());
-            const float offsetX = Position() == DockPosition::Left
-                ? offset : Position() == DockPosition::Right ? -offset : 0.0f;
-            const float offsetY = Position() == DockPosition::Top
-                ? offset : Position() == DockPosition::Bottom ? -offset : 0.0f;
-            icon = RECT{
+            const float offset = app_->GetDockLaunchBounceOffset(launchIndex, iconSize, monitor);
+            const float offsetX = position == DockPosition::Left
+                ? offset : position == DockPosition::Right ? -offset : 0.0f;
+            const float offsetY = position == DockPosition::Top
+                ? offset : position == DockPosition::Bottom ? -offset : 0.0f;
+            paintedIcon = RECT{
                 static_cast<LONG>(std::floor(centerX + (icon.left - centerX) * pulse + offsetX)),
                 static_cast<LONG>(std::floor(centerY + (icon.top - centerY) * pulse + offsetY)),
                 static_cast<LONG>(std::ceil(centerX + (icon.right - centerX) * pulse + offsetX)),
                 static_cast<LONG>(std::ceil(centerY + (icon.bottom - centerY) * pulse + offsetY))};
         }
-        if (!fixed && hasOverflow)
+        const auto appendOverflow = [&](RECT bounds, std::vector<RECT>& target) {
+            if (clipped) IntersectRect(&bounds, &bounds, &visualViewport);
+            RECT covered{};
+            IntersectRect(&covered, &bounds, &main);
+            if (!IsRectEmpty(&bounds) && !EqualRect(&covered, &bounds))
+                target.push_back(bounds);
+        };
+        appendOverflow(titleGeometry.plate, result.overflowIcons);
+        if (!EqualRect(&paintedIcon, &icon))
         {
-            if (!IntersectRect(&intersection, &icon, &visualViewport))
-                continue;
-            icon = intersection;
+            IntersectRect(&icon, &icon, &paintedIcon);
+            appendOverflow(paintedIcon, result.visualOverdraw);
         }
-        if (!IsRectEmpty(&icon))
-            result.push_back(icon);
+        appendOverflow(icon, result.overflowIcons);
+        if (drawShadows)
+        {
+            const float scale = app_->GetItemLayoutScale(paintedIcon);
+            const LONG blur = static_cast<LONG>(std::ceil(3.f * snowdesktop::kIconShadowBlur * scale));
+            InflateRect(&paintedIcon, blur, blur);
+            paintedIcon.bottom += static_cast<LONG>(std::ceil(snowdesktop::kIconShadowOffset * scale));
+            appendOverflow(paintedIcon, result.visualOverdraw);
+        }
     }
     return result;
 }

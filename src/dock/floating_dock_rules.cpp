@@ -640,64 +640,37 @@ RECT DesktopRectToWindowRect(
 }
 
 HRGN CreateHostWindowRegion(
-    const RECT& dockRect, const RECT& animationVisualRect, const RECT& popupRect,
-    const RECT& tooltipRect, const RECT& sourceRect,
+    std::span<const RECT> panels, std::span<const RECT> overflowIcons,
+    std::span<const RECT> visualOverdraw, const RECT& popupRect, const RECT& sourceRect,
     int radius, float dockBorderWidth)
 {
-    const RECT dockVisualRect = UnionNonEmptyRects(dockRect, animationVisualRect);
-    const int borderOverdraw =
-        snowdesktop::floating_dock_rules::ResolveBorderOverdraw(
-            dockBorderWidth);
-    const RECT dockRegionRect =
-        snowdesktop::floating_dock_rules::
-            ExpandForBorderOverdraw(
-                dockVisualRect, dockBorderWidth);
-    const RECT dockLocal =
-        snowdesktop::floating_dock_rules::
-            DesktopRectToWindowRect(
-                dockRegionRect,
-                sourceRect);
-    HRGN windowRegion = CreateRoundRectRgn(
-        dockLocal.left, dockLocal.top,
-        dockLocal.right + 1, dockLocal.bottom + 1,
-        (radius + borderOverdraw) * 2,
-        (radius + borderOverdraw) * 2);
-    auto appendRegion = [&](
-        const RECT& desktopRect,
-        int cornerRadius) {
-        if (!windowRegion ||
-            IsRectEmpty(&desktopRect))
-            return;
-        const RECT overdrawRect =
-            snowdesktop::
-                floating_dock_rules::
-                    ExpandForBorderOverdraw(
-                        desktopRect);
-        const RECT local =
-            snowdesktop::floating_dock_rules::
-                DesktopRectToWindowRect(
-                    overdrawRect,
-                    sourceRect);
-        HRGN addedRegion = CreateRoundRectRgn(
-            local.left, local.top,
-            local.right + 1,
-            local.bottom + 1,
-            (cornerRadius +
-                borderOverdraw) * 2,
-            (cornerRadius +
-                borderOverdraw) * 2);
-        if (addedRegion)
-        {
-            CombineRgn(windowRegion, windowRegion,
-                addedRegion, RGN_OR);
-            DeleteObject(addedRegion);
-        }
+    HRGN windowRegion = CreateRectRgn(0, 0, 0, 0);
+    if (!windowRegion) return nullptr;
+    const auto append = [&](const RECT& bounds, int cornerRadius, float borderWidth) {
+        if (IsRectEmpty(&bounds)) return true;
+        const RECT local = DesktopRectToWindowRect(
+            ExpandForBorderOverdraw(bounds, borderWidth), sourceRect);
+        const int diameter = 2 * (cornerRadius + ResolveBorderOverdraw(borderWidth));
+        HRGN region = cornerRadius > 0
+            ? CreateRoundRectRgn(local.left, local.top, local.right + 1, local.bottom + 1, diameter, diameter)
+            : CreateRectRgnIndirect(&local);
+        if (!region) return false;
+        const bool combined = CombineRgn(windowRegion, windowRegion, region, RGN_OR) != ERROR;
+        DeleteObject(region);
+        return combined;
     };
-    appendRegion(
-        popupRect, radius);
-    appendRegion(
-        tooltipRect, 7);
-    return windowRegion;
+    const auto appendAll = [&](std::span<const RECT> bounds, int cornerRadius, float borderWidth) {
+        return std::ranges::all_of(bounds, [&](const RECT& rect) {
+            return append(rect, cornerRadius, borderWidth);
+        });
+    };
+    if (appendAll(panels, radius, dockBorderWidth) &&
+        appendAll(overflowIcons, 0, 1.0f) &&
+        appendAll(visualOverdraw, 0, 1.0f) &&
+        append(popupRect, radius, 1.0f))
+        return windowRegion;
+    DeleteObject(windowRegion);
+    return nullptr;
 }
 
 RECT DockAssociatedPopupInteractionRect(
@@ -752,15 +725,6 @@ bool IsPointInVisibleLayer(
             PtInRect(
                 &tooltipRect,
                 desktopPoint) != FALSE);
-}
-
-bool IsVisualOnlyPoint(
-    POINT desktopPoint, const RECT& dockRect, const RECT& popupRect)
-{
-    if (PtInRect(&dockRect, desktopPoint))
-        return false;
-    return IsRectEmpty(&popupRect) ||
-        !PtInRect(&popupRect, desktopPoint);
 }
 
 void WindowActionPromotion::Begin(bool alreadyPromoted, bool retain) noexcept

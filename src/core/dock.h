@@ -183,11 +183,20 @@ public:
     };
     std::optional<RECT> ProjectWidgetDamage(const std::wstring& id, RECT local) const;
     WidgetRefreshDamage MeasureWidgetRefreshDamage(const DesktopWidget& widget, bool contentChanged) const;
-    bool IsWidgetIslandGap(POINT point) const;
     RECT GetMinimizedThumbnailAnchor(HWND window, POINT pointer, bool restoring) const;
     HMONITOR GetMonitor() const;
     RECT GetAnimationVisualBounds(bool reserveForLaunch = false) const;
-    std::vector<RECT> GetOcclusionRects(POINT pointer) const;
+    struct VisualFootprint
+    {
+        std::array<RECT, 3> panels{}; // Main, leading and trailing.
+        float panelRadius = 0.f;
+        std::vector<RECT> overflowIcons;
+        std::vector<RECT> visualOverdraw;
+
+        bool ContainsPoint(POINT point) const;
+        bool operator==(const VisualFootprint& other) const;
+    };
+    VisualFootprint GetVisualFootprint(POINT pointer) const;
     bool ContainsInteractivePoint(POINT pt) const;
     RECT GetElementVisualRect(RECT baseRect, POINT pointer) const;
     int GetElementIconSize(const RECT& baseRect, const RECT& visualRect) const;

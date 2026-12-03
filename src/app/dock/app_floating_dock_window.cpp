@@ -448,6 +448,7 @@ bool DesktopApp::SyncPersistentDockHosts()
             host->dockRect = {};
             host->animationVisualRect = {};
             host->popupRect = {};
+            host->presentedFootprint = {};
         }
     }
 
@@ -1134,7 +1135,7 @@ std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects(const RECT& 
     for (const auto& container : containers_)
     {
         const auto* dock = dynamic_cast<const DockContainer*>(container.get());
-        if (!dock || dock->GetMonitor() != targetMonitor)
+        if (!dock || dock->GetMonitor() != targetMonitor || !IsDockContainerInteractionVisible(dock))
             continue;
         if (IsDockHostedByPersistentHost(dock))
         {
@@ -1158,15 +1159,18 @@ std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects(const RECT& 
         const float borderWidth = appearance.widgetEdgeHighlightEnabled
             ? std::max(appearance.widgetBorderWidth, appearance.widgetEdgeHighlightWidth)
             : appearance.widgetBorderWidth;
-        const auto visualRects = dock->GetOcclusionRects(lastMousePoint_);
-        for (size_t index = 0; index < visualRects.size(); ++index)
-        {
+        const auto footprint = dock->GetVisualFootprint(lastMousePoint_);
+        const auto appendOcclusion = [&](RECT bounds, float width) {
+            if (IsRectEmpty(&bounds)) return;
             RECT screenRect = snowdesktop::floating_dock_rules::
-                ExpandForBorderOverdraw(visualRects[index], index == 0 ? borderWidth : 1.0f);
+                ExpandForBorderOverdraw(bounds, width);
             OffsetRect(&screenRect, virtualLeft_, virtualTop_);
-            if (!IsRectEmpty(&screenRect))
-                result.push_back(screenRect);
-        }
+            result.push_back(screenRect);
+        };
+        for (const RECT& panel : footprint.panels)
+            appendOcclusion(panel, borderWidth);
+        for (const RECT& icon : footprint.overflowIcons)
+            appendOcclusion(icon, 1.0f);
     }
     return result;
 }
@@ -1440,16 +1444,17 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
         dockWindowTransition_->RefreshOcclusion();
 }
 
-bool DesktopApp::ApplyFloatingDockWindowRegion(PersistentDockHost& host)
+bool DesktopApp::ApplyFloatingDockWindowRegion(PersistentDockHost& host,
+    const DockContainer::VisualFootprint& footprint)
 {
     if (!host.windowRegionPending) return true;
     const auto appearance = CurrentDockAppearance(host.monitor);
     const float borderWidth = std::clamp(appearance.widgetEdgeHighlightEnabled
         ? std::max(appearance.widgetBorderWidth, appearance.widgetEdgeHighlightWidth)
         : appearance.widgetBorderWidth, kMinimumWidgetBorderWidth, kMaximumWidgetBorderWidth);
-    const int radius = std::max(1, static_cast<int>(std::round(appearance.cornerRadius)));
+    const int radius = static_cast<int>(std::round(footprint.panelRadius));
     HRGN region = snowdesktop::floating_dock_rules::CreateHostWindowRegion(
-        host.dockRect, host.animationVisualRect, host.popupRect, RECT{},
+        footprint.panels, footprint.overflowIcons, footprint.visualOverdraw, host.popupRect,
         host.sourceRect, radius, borderWidth);
     if (host.mergedPresentationActive && host.mergedAnimation.IsAnimating())
     {

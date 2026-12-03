@@ -155,6 +155,14 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
 
     RECT contentFrame{};
     GetClientRect(host.hwnd, &contentFrame);
+    DockContainer::VisualFootprint footprint;
+    const bool reuseFootprint = widgetContentPaint && !host.windowRegionPending;
+    if (!reuseFootprint && host.container)
+    {
+        footprint = host.container->GetVisualFootprint(lastMousePoint_);
+        if (!(footprint == host.presentedFootprint))
+            host.windowRegionPending = true;
+    }
     RECT patch{};
     // A pending window region can expose pixels outside the paint damage.
     // Prepare the complete scene before applying the new region.
@@ -289,11 +297,13 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
             host, L"Queue Commit", E_FAIL);
         return false;
     }
-    if (!ApplyFloatingDockWindowRegion(host))
+    if (!ApplyFloatingDockWindowRegion(host, reuseFootprint ? host.presentedFootprint : footprint))
     {
         RecoverFloatingDockCompositionFailure(host, L"Window region", E_FAIL, true);
         return false;
     }
+    if (!reuseFootprint)
+        host.presentedFootprint = std::move(footprint);
     // Both backends now have complete candidate data. Publish from this same
     // synchronous presentation endpoint, including native/menu message loops;
     // do not leave content queued until the outer message pump returns.
@@ -501,22 +511,13 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
             GET_X_LPARAM(lp),
             GET_Y_LPARAM(lp)
         };
-        if (hwnd_ && IsWindow(hwnd_) &&
-            ScreenToClient(hwnd_, &hitDesktopPoint) &&
-            (snowdesktop::floating_dock_rules::
-                IsVisualOnlyPoint(
-                    hitDesktopPoint,
-                    host.dockRect,
-                    host.popupRect) ||
-             (host.container && !PtInRect(&host.popupRect, hitDesktopPoint) &&
-                host.container->IsWidgetIslandGap(hitDesktopPoint))))
+        if (!hwnd_ || !ScreenToClient(hwnd_, &hitDesktopPoint))
         {
-            // Titles, launch overdraw, border padding and island gaps are visual only.
-            // Expanding the visible region must not enlarge the Dock's
-            // hover, click or drag target.
-            return HTTRANSPARENT;
+            hitDesktopPoint.x -= virtualLeft_;
+            hitDesktopPoint.y -= virtualTop_;
         }
-        return HTCLIENT;
+        return host.presentedFootprint.ContainsPoint(hitDesktopPoint) ||
+            PtInRect(&host.popupRect, hitDesktopPoint) ? HTCLIENT : HTTRANSPARENT;
     }
     case WM_ERASEBKGND:
         return 1;

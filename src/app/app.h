@@ -1024,7 +1024,8 @@ private:
     void InvalidateFloatingDockWindow(
         PersistentDockHost& host,
         bool immediate = false);
-    bool ApplyFloatingDockWindowRegion(PersistentDockHost& host);
+    bool ApplyFloatingDockWindowRegion(PersistentDockHost& host,
+        const DockContainer::VisualFootprint& footprint);
     void InvalidatePersistentDockHosts(bool immediate = false);
     HRESULT CreateOrResizeFloatingDockCompositionSurface(
         PersistentDockHost& host,
