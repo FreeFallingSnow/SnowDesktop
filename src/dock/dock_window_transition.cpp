@@ -153,10 +153,10 @@ bool SystemWindowAnimationsEnabled(int effect)
 
 double TransitionDuration(int effect) noexcept
 {
-    const bool quick = effect == 2 || effect == DockWindowTransition::DesktopEdgeSlideEffect;
-    return (effect == 4   ? 420.0
+    return (effect == DockWindowTransition::DesktopEdgeSlideEffect ? 260.0
+            : effect == 4 ? 420.0
             : effect == 3 ? 360.0
-            : quick       ? 180.0
+            : effect == 2 ? 180.0
                           : 240.0) *
            snowdesktop::animation::RuntimeDurationScale();
 }
@@ -1241,7 +1241,7 @@ bool DockWindowTransition::Start(
         return false;
     if (diagnosticCallback_)
         diagnosticCallback_(L"Dock taskbar phase: overlay-before-show");
-    if (desktopSlide || prepareForShowDesktop)
+    if (desktopSlide)
     {
         // Keep the animation at the live source's native stack position.
         if (!SetWindowPos(hwnd_, sourceWindow_, 0, 0, 0, 0,
@@ -1309,8 +1309,27 @@ bool DockWindowTransition::Start(
         }
     }
     else if (restoring && !BeginRestoreCloak()) { Finish(); return false; }
-    // The desktop controller starts the outgoing image on its group's clock.
-    if ((!desktopSlide || restoring) && !ScheduleAnimationWake())
+    bool scheduled = true;
+    if (prepareForShowDesktop && !restoring)
+    {
+        // The snapshot and source cloak are ready. Building a folded Dock
+        // timeline here would block Explorer and cut off later windows.
+        animationToken_ = animationScheduler_ ? animationScheduler_->ScheduleOnce(0,
+            [this](snowdesktop::UiScheduleToken token) {
+                if (animationToken_ != token) return;
+                animationToken_ = 0;
+                if (!SourceIdentityCurrent() || !ScheduleAnimationWake())
+                {
+                    LogAbort(L"show-desktop-dock-schedule");
+                    Finish();
+                }
+            }) : 0;
+        scheduled = animationToken_ != 0;
+    }
+    // For the edge effect the desktop controller assigns the group's clock.
+    else if (!desktopSlide || restoring)
+        scheduled = ScheduleAnimationWake();
+    if (!scheduled)
     {
         LogAbort(L"schedule");
         Finish();
