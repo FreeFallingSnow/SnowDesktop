@@ -194,8 +194,8 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, boo
         // Each scene is inserted just below its source. Read the next
         // native window first to preserve the original stack order.
         const HWND next = GetWindow(window, GW_HWNDNEXT);
-        if (!IsIconic(window) && eligible(window) && IsDockTaskWindow(window) &&
-            !(GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST))
+        // Explorer can minimize a regular application even when it is pinned above others.
+        if (!IsIconic(window) && eligible(window) && IsDockTaskWindow(window))
         {
             ++attempted;
             if (Start(window, Phase::BeforeMinimize, deadline, action, d2d, composition, slideToEdge)) ++prepared;
