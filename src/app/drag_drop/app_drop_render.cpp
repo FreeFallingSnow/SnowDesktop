@@ -162,7 +162,8 @@ void DesktopApp::InvalidateFileDropVisual(const PendingLandingCache& cache, bool
     if (popup && folderPreview_ && folderPreview_->inlineBounds) owners.insert(folderPreview_->hostWidgetId);
     for (const auto& owner : owners)
     {
-        const auto group = FindCollectionGroupIndexForChild(owner);
+        auto group = FindCollectionGroupIndexForChild(owner);
+        if (group >= widgets_.size()) group = FindFileGroupIndexForChild(owner);
         const auto index = group < widgets_.size() ? group : FindWidgetIndexById(owner);
         if (index >= widgets_.size()) continue;
         const auto& widget = widgets_[index];

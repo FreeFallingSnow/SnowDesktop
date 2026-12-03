@@ -486,7 +486,25 @@ void DesktopApp::DrawCollectionPopup(
         group->DrawContent(ctx, frame);
         DrawFileDropPlaceholders(ctx, &widget, group);
         if (dragSession_.TargetContainer() == group)
-            group->DrawDropPreview(ctx, dragSession_.TargetSlot(), dragSession_.TargetRegion());
+        {
+            auto* slot = dragSession_.TargetSlot();
+            const auto region = dragSession_.TargetRegion();
+            group->DrawDropPreview(ctx, slot, region);
+            // An empty hosted member grid can accept an append before it has
+            // any drawable slots. Use the first cell as the popup's indicator.
+            const RECT viewport = group->GetContentViewportRect();
+            const POINT dropPoint = dragSession_.CurrentPoint();
+            if (!slot && (region == HitRegion::SortAfter || region == HitRegion::Empty) &&
+                PtInRect(&viewport, dropPoint))
+            {
+                const bool list = group->GetInsertionStyle() == BarStyle::HBar;
+                const RECT cell{viewport.left, viewport.top,
+                    list ? viewport.right : std::min(viewport.right, viewport.left + std::max(group->GetItemWidth(), popupMetrics.cellWidth)),
+                    std::min(viewport.bottom, viewport.top + std::max(group->GetItemHeight(), popupMetrics.cellHeight))};
+                const Slot append(group, cell, group->GetSlotCount());
+                append.DrawDropIndicator(ctx, HitRegion::Empty);
+            }
+        }
         ctx->PopAxisAlignedClip();
         group->DrawScrollbar(ctx, PtInRect(&presentedPanel, pointer) != FALSE);
         if (animationApplied) ctx->SetTransform(previousTransform);

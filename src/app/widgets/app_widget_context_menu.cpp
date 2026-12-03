@@ -1448,15 +1448,13 @@ void DesktopApp::ShowWidgetContextMenu(
         const auto child = FindWidgetIndexById(boundRendererId);
         if (owner >= widgets_.size() || child >= widgets_.size() || boundRendererId.empty() ||
             widgets_[owner].collectionRendererId != boundRendererId) return;
-        auto& collection = widgets_[owner];
-        auto& renderer = widgets_[child];
         std::unordered_set<std::wstring> occupied;
-        GridSpan span = renderer.gridSpan;
-        auto landing = FindFileGroupReleaseLanding(child, renderer.gridCell, occupied, &span);
+        GridSpan span = widgets_[child].gridSpan;
+        const GridCell preferred = widgets_[child].gridCell;
+        auto landing = FindFileGroupReleaseLanding(child, preferred, occupied, &span);
         if (!landing)
         {
             GridCell freeCell;
-            const auto& preferred = renderer.gridCell;
             if (!FindDockReturnCell(occupied, preferred.pageId, 0, span, freeCell))
             {
                 MessageBeep(MB_ICONWARNING);
@@ -1464,6 +1462,20 @@ void DesktopApp::ShowWidgetContextMenu(
             }
             landing = freeCell;
         }
+        if (GetOpenPopupWidget() == &widgets_[owner] ||
+            (dockFolderPopupOpen_ && dockFolderPopupMappingWidgetId_ == menuWidgetId) ||
+            (folderPreview_ && folderPreview_->hostWidgetId == menuWidgetId))
+        {
+            pendingCollectionPopupOpen_.reset();
+            CloseCollectionPopup(false, false);
+            if (GetOpenPopupWidget()) FinalizeCloseCollectionPopup();
+        }
+        const auto liveOwner = FindWidgetIndexById(menuWidgetId);
+        const auto liveChild = FindWidgetIndexById(boundRendererId);
+        if (liveOwner >= widgets_.size() || liveChild >= widgets_.size() ||
+            widgets_[liveOwner].collectionRendererId != boundRendererId) return;
+        auto& collection = widgets_[liveOwner];
+        auto& renderer = widgets_[liveChild];
         if (!IsGroupedWidget(collection) && collection.gridCell.pageId != kDockPageId)
         {
             renderer.gridCell = collection.gridCell;
