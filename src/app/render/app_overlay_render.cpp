@@ -308,6 +308,7 @@ void DesktopApp::SyncLuaWidgetTooltip()
     HWND owner = hwnd_;
     std::wstring widgetId;
     std::string_view surface = "desktop";
+    bool allowCapturedPress = false;
     RECT frame{};
     if (!luaWidgetPanelRequest_.widgetId.empty() && luaWidgetPanelAnimation_.IsInteractive() &&
         floatingPopupHwnd_ && (hit == floatingPopupHwnd_ || IsChild(floatingPopupHwnd_, hit)))
@@ -328,6 +329,11 @@ void DesktopApp::SyncLuaWidgetTooltip()
             {
                 widgetId = widget->id;
                 frame = GetStandaloneWidgetFrameRect(widgets_[index]);
+                // A storage renderer keeps the hit member's tooltip through a
+                // click and removes its descriptor when the sphere starts moving.
+                allowCapturedPress = widgets_[index].HasCollectionRenderer() &&
+                    snowdesktop::private_pointer::Capture() == hwnd_ &&
+                    widgetEngine_->HasInteractionPointerCapture(widgetId);
             }
         }
     }
@@ -347,7 +353,7 @@ void DesktopApp::SyncLuaWidgetTooltip()
     IntersectRect(&bounds, &bounds, &frame);
     OffsetRect(&bounds, virtualLeft_, virtualTop_);
     ConfigureFixedTooltip(luaWidgetTooltip_, owner);
-    luaWidgetTooltip_.ShowAt(std::move(name), bounds, measured);
+    luaWidgetTooltip_.ShowAt(std::move(name), bounds, measured, allowCapturedPress);
 }
 
 void DesktopApp::ClearInlineTooltipBackdrop(std::uintptr_t ownerKey)
