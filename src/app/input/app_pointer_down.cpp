@@ -431,7 +431,11 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         quickNavigationWasOpen &&
         !quickNavigation_->open;
 
-    if (HandlePageNavClick(pt)) return;
+    if (HandlePageNavClick(pt))
+    {
+        mouseDown_ = false;
+        return;
+    }
 
     bool ctrl = (wp & MK_CONTROL) != 0;
     const bool shift = (wp & MK_SHIFT) != 0;

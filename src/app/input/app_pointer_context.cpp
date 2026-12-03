@@ -35,10 +35,10 @@ void DesktopApp::ClearPopupMouseDownItem()
 bool DesktopApp::HandlePageNavClick(POINT point)
 {
     if (gridPages_.empty()) return false;
-    if (MaxPageOffset() <= 0) return false;   // 无溢出页时不处理
 
+    const int maxOffset = MaxPageOffset();
     const bool hasPrev = pageOffset_ > 0;
-    const bool hasNext = pageOffset_ < MaxPageOffset();
+    const bool hasNext = pageOffset_ < maxOffset;
 
     RECT prevEdge{};
     RECT nextEdge{};
@@ -55,8 +55,10 @@ bool DesktopApp::HandlePageNavClick(POINT point)
     if (!directionAvailable)
         return false;
 
-    int newOffset = NextNonEmptyOffset(pageOffset_, delta);
-    if (newOffset == pageOffset_) return false;
+    // The current page can lose its last item before page mapping catches up.
+    // The left rail can still return to a valid page in that interval.
+    if (pageOffset_ <= maxOffset && NextNonEmptyOffset(pageOffset_, delta) == pageOffset_)
+        return false;
 
     NavigatePageOffset(delta);
     RefreshPageNavHotEdgeHoverAt(point);
