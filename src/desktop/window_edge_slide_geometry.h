@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -17,16 +18,18 @@ using dock_genie::Edge;
 
 struct Destination
 {
-    // One pixel inside the physical display edge. The animation aligns the
-    // window's trailing side with the outer side of this rectangle.
+    // One pixel inside the selected side, used as the initial restore host.
     RECT bounds;
     Edge edge;
+    RECT outsideFrame{};
+    double tangent = 0.0;
 };
 
 struct Preferences
 {
     std::array<unsigned, 4> edgeUses{};
     std::optional<Edge> preferredEdge;
+    std::optional<double> preferredTangent;
 };
 
 struct Interval
@@ -64,6 +67,91 @@ constexpr std::optional<Interval> FindTravelInterval(
             return covered;
     }
     return std::nullopt;
+}
+
+constexpr bool OverlapAlongRay(double low, double high, double speed, double& first, double& last)
+{
+    if (speed == 0.0) return low < 0.0 && high > 0.0;
+    if (speed < 0.0) std::swap(low, high);
+    first = std::max(first, low / speed);
+    last = std::min(last, high / speed);
+    return first < last;
+}
+
+constexpr std::optional<RECT> ResolveOutsideFrame(RECT frame, std::span<const RECT> monitors,
+    Edge edge, double tangent)
+{
+    const bool horizontal = edge == Edge::Left || edge == Edge::Right;
+    const double outward = edge == Edge::Left || edge == Edge::Top ? -1.0 : 1.0;
+    const double vx = horizontal ? outward : tangent;
+    const double vy = horizontal ? tangent : outward;
+    const double crossSpeed = tangent < 0.0 ? -tangent : tangent;
+    const double pixelMargin = crossSpeed > 0.0 ? 1.0 + 1.0 / crossSpeed : 1.0;
+
+    struct TravelSpan { double first; double last; };
+    std::vector<TravelSpan> spans;
+    spans.reserve(monitors.size());
+    for (const RECT monitor : monitors)
+    {
+        double first = -(std::numeric_limits<double>::max)();
+        double last = (std::numeric_limits<double>::max)();
+        if (OverlapAlongRay(static_cast<double>(monitor.left) - frame.right,
+                static_cast<double>(monitor.right) - frame.left, vx, first, last) &&
+            OverlapAlongRay(static_cast<double>(monitor.top) - frame.bottom,
+                static_cast<double>(monitor.bottom) - frame.top, vy, first, last) && last > 0.0)
+            spans.push_back({first, last});
+    }
+    std::sort(spans.begin(), spans.end(), [](const TravelSpan& a, const TravelSpan& b) {
+        return a.first < b.first;
+    });
+
+    // Each span is where any part of the moving window overlaps a monitor.
+    // Follow the connected spans, including gaps shorter than a rounded pixel.
+    double exit = 0.0;
+    for (const auto& span : spans)
+    {
+        if (span.first > exit + (exit > 0.0 ? pixelMargin : 0.0)) break;
+        exit = std::max(exit, span.last);
+    }
+    if (exit <= 0.0) return std::nullopt;
+    const LONG dx = static_cast<LONG>((exit + pixelMargin) * vx);
+    const LONG dy = static_cast<LONG>((exit + pixelMargin) * vy);
+    return RECT{frame.left + dx, frame.top + dy, frame.right + dx, frame.bottom + dy};
+}
+
+constexpr double ResolveTangent(RECT frame, std::span<const RECT> monitors, Edge edge,
+    const Preferences& preferences)
+{
+    if (preferences.preferredEdge == edge && preferences.preferredTangent)
+        return *preferences.preferredTangent;
+
+    RECT sourceMonitor{};
+    double largestOverlap = 0.0;
+    for (const RECT monitor : monitors)
+    {
+        const double width = std::min<double>(monitor.right, frame.right) - std::max<double>(monitor.left, frame.left);
+        const double height = std::min<double>(monitor.bottom, frame.bottom) - std::max<double>(monitor.top, frame.top);
+        if (width > 0.0 && height > 0.0 && width * height > largestOverlap)
+        {
+            largestOverlap = width * height;
+            sourceMonitor = monitor;
+        }
+    }
+    if (!largestOverlap) return 0.0;
+
+    const bool horizontal = edge == Edge::Left || edge == Edge::Right;
+    const double tangentPosition = horizontal
+        ? (static_cast<double>(frame.top) + frame.bottom - sourceMonitor.top - sourceMonitor.bottom) /
+            (static_cast<double>(sourceMonitor.bottom) - sourceMonitor.top)
+        : (static_cast<double>(frame.left) + frame.right - sourceMonitor.left - sourceMonitor.right) /
+            (static_cast<double>(sourceMonitor.right) - sourceMonitor.left);
+    const double tangent = std::clamp(tangentPosition, -1.0, 1.0) * 0.65;
+    if (tangent <= -0.18 || tangent >= 0.18) return tangent;
+    if (tangent != 0.0) return tangent < 0.0 ? -0.18 : 0.18;
+
+    const auto uses = preferences.edgeUses[static_cast<std::size_t>(edge)];
+    const bool clockwise = (edge == Edge::Top || edge == Edge::Right) != (uses % 2 != 0);
+    return clockwise ? 0.24 : -0.24;
 }
 
 constexpr std::optional<Destination> ResolveDestination(RECT frame, std::span<const RECT> monitors,
@@ -117,6 +205,11 @@ constexpr std::optional<Destination> ResolveDestination(RECT frame, std::span<co
         consider({x.first, top, x.last, top + 1}, Edge::Top,
             (centerY - top) / length, y.first - top, y.last - top);
     }
+    if (!destination) return std::nullopt;
+    destination->tangent = ResolveTangent(frame, monitors, destination->edge, preferences);
+    const auto outsideFrame = ResolveOutsideFrame(frame, monitors, destination->edge, destination->tangent);
+    if (!outsideFrame) return std::nullopt;
+    destination->outsideFrame = *outsideFrame;
     return destination;
 }
 }

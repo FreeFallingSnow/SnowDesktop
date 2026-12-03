@@ -139,7 +139,8 @@ public:
     bool StartExternalMinimize(HWND sourceWindow, RECT dockRect, DWORD deadline,
         HWND keepBelowWindow = nullptr, const DesktopSlideDestinationProvider& desktopDestination = {});
     bool StartExternalRestore(HWND sourceWindow, DWORD deadline, const DesktopSlideDestinationProvider& desktopDestination);
-    bool StartObservedDesktopMinimize(HWND sourceWindow, const DesktopSlideDestinationProvider& desktopDestination);
+    std::optional<LARGE_INTEGER> BeginDesktopSlideOut(LARGE_INTEGER beginTime);
+    bool HasDesktopSlideSource() const;
     bool WithdrawPendingMinimize();
     struct AnimationPreferences { int effect, position; };
     void SetAnimationPreferencesProvider(std::function<AnimationPreferences(const RECT&)> provider)
@@ -217,7 +218,7 @@ private:
         DockWindowTransitionDirection direction,
         RestoreCallback restoreCallback,
         HWND keepBelowWindow, DWORD nativeDeadline = 0,
-        const DesktopSlideDestinationProvider& desktopDestination = {}, bool observedDesktopMinimize = false);
+        const DesktopSlideDestinationProvider& desktopDestination = {});
     bool Reverse(
         DockWindowTransitionDirection direction,
         RestoreCallback restoreCallback);
@@ -238,9 +239,9 @@ private:
     bool StartGenieTimeline();
     bool StartAttractionTimeline();
     RECT ResolveImageHostRect() const;
-    bool StartCompositionTimeline(bool opacityOnly = false);
-    bool CommitCompositionTimeline(std::span<IDCompositionAnimation* const> animations);
-    bool ScheduleAnimationWake();
+    bool StartCompositionTimeline(bool opacityOnly, LARGE_INTEGER beginTime);
+    bool CommitCompositionTimeline(std::span<IDCompositionAnimation* const> animations, LARGE_INTEGER beginTime = {});
+    bool ScheduleAnimationWake(LARGE_INTEGER beginTime = {});
     bool ApplyFrame(double progress);
     bool ApplyOcclusion(const RECT& hostBounds);
     void LogPresentation(int requestedEffect,
@@ -326,6 +327,8 @@ private:
     RECT toRect_{};
     RECT windowRect_{};
     RECT dockRect_{};
+    RECT desktopSlideAnchor_{};
+    double desktopSlideTangent_ = 0.0;
     std::vector<RECT> animationMonitorRects_;
     bool nativeFallbackRequested_ = false;
     bool externalMinimize_ = false;

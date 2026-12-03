@@ -4,6 +4,7 @@
 #include "diagnostics/diagnostic_log.h"
 #include "dock/dock_minimize_protocol.h"
 #include "dock/dock_task_window_actions.h"
+#include "dock/dock_window_transition.h"
 #include "platform/window_support/window_support_protocol.h"
 #include "settings/animation_settings.h"
 #include "shell/power_user_menu.h"
@@ -141,16 +142,23 @@ void DesktopApp::ObserveWindowEdgeRevealEvent(HWND window, DWORD event)
     const DWORD action = minimize::CurrentShowDesktopAction(controlHwnd_);
     if (!action || !IsDockTaskWindow(window, true)) return;
 
-    const auto present = [this, action, identity = wire::Capture(window)] {
+    if (!IsIconic(window) && generalSettings_.nativeWindowSlideAnimationEnabled &&
+        !reloading_ && !graphicsDeviceRecovery_.Pending() && !dragSession_.HasContext() &&
+        (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)))
+    {
+        DWORD deadline = GetTickCount() + minimize::kRequestTimeoutMs;
+        if (!deadline) --deadline;
+        windowEdgeReveal_->Start(window, snowdesktop::WindowEdgeReveal::Phase::BeforeMinimize,
+            deadline, action, d2dDevice_.Get(), dcompDevice_.Get());
+    }
+
+    const auto record = [this, action, identity = wire::Capture(window)] {
         if (!windowEdgeReveal_ || exitRequested_ || minimize::CurrentShowDesktopAction(controlHwnd_) != action ||
             !wire::Current(identity)) return;
         windowEdgeReveal_->RecordSystemMinimize(wire::Window(identity), action);
-        if (!generalSettings_.nativeWindowSlideAnimationEnabled || reloading_ || graphicsDeviceRecovery_.Pending() ||
-            dragSession_.HasContext()) return;
-        windowEdgeReveal_->Start(wire::Window(identity), snowdesktop::WindowEdgeReveal::Phase::AfterMinimize,
-            0, action, d2dDevice_.Get(), dcompDevice_.Get());
     };
-    // A Shell event can reach the UI just before the window becomes iconic.
-    if (IsIconic(window)) present();
-    else uiAnimationScheduler_.ScheduleOnce(24, [present](snowdesktop::UiScheduleToken) { present(); });
+    // A notification received after the native operation can identify windows
+    // for wallpaper restore, but must not replay the transition.
+    if (IsIconic(window)) record();
+    else uiAnimationScheduler_.ScheduleOnce(24, [record](snowdesktop::UiScheduleToken) { record(); });
 }

@@ -25,7 +25,7 @@ public:
         OcclusionProvider occlusions, DiagnosticCallback diagnostics);
     ~WindowEdgeReveal();
 
-    enum class Phase { BeforeMinimize, AfterMinimize, BeforeRestore };
+    enum class Phase { BeforeMinimize, BeforeRestore };
     bool Start(HWND window, Phase phase, DWORD deadline, DWORD showDesktopAction,
         ID2D1Device* d2d, IDCompositionDesktopDevice* composition);
     void CancelMinimize(HWND window, DWORD deadline);
@@ -48,6 +48,8 @@ private:
     std::vector<Route> routes_;
     std::vector<window_support::protocol::WindowIdentity> systemMinimizedWindows_;
     UiScheduleToken cleanupToken_ = 0;
+    LARGE_INTEGER outgoingBeginTime_{};
+    ULONGLONG outgoingGroupStartedAt_ = 0;
     DWORD showDesktopAction_ = 0;
     DWORD systemMinimizeAction_ = 0;
     bool showDesktopRestoring_ = false;

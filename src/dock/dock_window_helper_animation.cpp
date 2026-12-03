@@ -82,6 +82,11 @@ struct DockWindowHelperAnimation::Impl
             }
             Preferences(*found);
             self->transition.ObserveNativeMinimize(source);
+            const HWND host = wire::Window(self->hostReceiver);
+            if (wire::Current(self->hostReceiver) &&
+                GetPropW(host, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty) &&
+                snowdesktop::dock_minimize::CurrentShowDesktopAction(host))
+                return FALSE;
             if (!found->animate || IsRectEmpty(&found->anchor)) return FALSE;
             const bool started = self->transition.StartExternalMinimize(source, found->anchor, deadline,
                 reinterpret_cast<HWND>(static_cast<UINT_PTR>(found->keepBelow)));

@@ -26,6 +26,12 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
     const bool nativeSlide = moduleAllowed && generalSettings_.nativeWindowSlideAnimationEnabled && windowEdgeReveal_ &&
         snowdesktop::animation::RuntimeAnimationsEnabled();
     const HWND receiver = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : hwnd_;
+    if (receiver)
+    {
+        constexpr auto property = snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty;
+        if (nativeSlide) SetPropW(receiver, property, ULongToHandle(1));
+        else RemovePropW(receiver, property);
+    }
     snowdesktop::SyncWinKeyShowDesktopObserver(
         nativeSlide || generalSettings_.showDesktopOnWallpaperClick ? receiver : nullptr);
     if (!moduleAllowed || (!protectTaskbar && !animate && !nativeSlide))

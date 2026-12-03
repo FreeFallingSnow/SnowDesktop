@@ -183,9 +183,9 @@ void DesktopApp::HandleDockForegroundInteractionChanged(HWND window, DWORD event
     }
     else if (window && (showDesktopWasActive || snowdesktop::dock_minimize::CurrentShowDesktopAction(controlHwnd_)))
     {
-        // Explorer also changes desktop layers when it gives focus back to
-        // the restored application. Reconcile after that handoff without
-        // activating the desktop or depending on a Shell foreground HWND.
+        // Repair the pointer target as soon as the restored window takes
+        // foreground. The delayed check covers subsequent Shell rearranging.
+        if (window == GetForegroundWindow()) WatchDesktopHost();
         uiAnimationScheduler_.ScheduleOnce(200, [this](snowdesktop::UiScheduleToken) { WatchDesktopHost(); });
     }
     RefreshDockForegroundState();

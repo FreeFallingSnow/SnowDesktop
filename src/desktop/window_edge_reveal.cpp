@@ -9,6 +9,7 @@
 #include "settings/animation_settings.h"
 
 #include <algorithm>
+#include <cwchar>
 #include <utility>
 
 namespace snowdesktop
@@ -18,6 +19,7 @@ namespace
 namespace support = window_support;
 namespace wire = support::protocol;
 constexpr UINT kCleanupIntervalMs = 32;
+constexpr ULONGLONG kSlideOutLateJoinMs = 48;
 }
 
 struct WindowEdgeReveal::Entry
@@ -32,6 +34,7 @@ struct WindowEdgeReveal::Route
     HMONITOR monitor = nullptr;
     window_edge_slide::Edge edge = window_edge_slide::Edge::Bottom;
     DWORD action = 0;
+    double tangent = 0.0;
 };
 
 WindowEdgeReveal::WindowEdgeReveal(HINSTANCE instance, UiAnimationScheduler& scheduler,
@@ -48,12 +51,11 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
     ID2D1Device* d2d, IDCompositionDesktopDevice* composition)
 {
     const bool restoring = phase == Phase::BeforeRestore;
-    const bool observed = phase == Phase::AfterMinimize;
     if (!showDesktopAction || !composition || !IsWindowVisible(window) ||
-        (IsIconic(window) != FALSE) != (restoring || observed) ||
+        (IsIconic(window) != FALSE) != restoring ||
         !runtime_modules::Allowed(runtime_modules::Module::WindowMinimize) ||
         !animation::RuntimeAnimationsEnabled() ||
-        (!observed && !dock_minimize::RequestIsCurrent(deadline, GetTickCount())) ||
+        !dock_minimize::RequestIsCurrent(deadline, GetTickCount()) ||
         dock_minimize::UsesNativeTransition(window) ||
         support::WindowSupport().Resolve(support::Capability::MinimizeAnimation, window).provider !=
             support::Provider::InProcess)
@@ -61,6 +63,8 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
 
     if (showDesktopAction_ != showDesktopAction)
     {
+        outgoingBeginTime_ = {};
+        outgoingGroupStartedAt_ = 0;
         if (!restoring) routes_.clear();
         showDesktopAction_ = showDesktopAction;
         showDesktopRestoring_ = restoring;
@@ -71,8 +75,14 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
     std::erase_if(routes_, [](const Route& route) { return !wire::Current(route.identity); });
     const auto previous = std::ranges::find_if(routes_, isWindowRoute);
     if (previous != routes_.end() && previous->action == showDesktopAction) return true;
-    const auto preferredEdge = restoring && previous != routes_.end()
-        ? std::optional{previous->edge} : std::nullopt;
+    if (!restoring && outgoingGroupStartedAt_ && GetTickCount64() - outgoingGroupStartedAt_ > kSlideOutLateJoinMs)
+        return false;
+    window_edge_slide::Preferences preferred;
+    if (restoring && previous != routes_.end())
+    {
+        preferred.preferredEdge = previous->edge;
+        preferred.preferredTangent = previous->tangent;
+    }
 
     std::erase_if(entries_, [window](const auto& entry) { return wire::Window(entry->identity) == window; });
     auto entry = std::make_unique<Entry>();
@@ -87,32 +97,43 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
         return DockWindowTransition::AnimationPreferences{DockWindowTransition::DesktopEdgeSlideEffect, 0};
     });
     Route route{entry->identity, nullptr, window_edge_slide::Edge::Bottom, showDesktopAction};
-    const auto chooseDestination = [this, &route, preferredEdge](RECT frame, std::span<const RECT> monitors) {
+    const auto chooseDestination = [this, &route, preferred](RECT frame, std::span<const RECT> monitors) {
         route.monitor = MonitorFromRect(&frame, MONITOR_DEFAULTTONEAREST);
-        window_edge_slide::Preferences preferences;
-        preferences.preferredEdge = preferredEdge;
+        auto preferences = preferred;
         for (const auto& other : routes_)
             if (other.action == route.action && other.monitor == route.monitor)
                 ++preferences.edgeUses[static_cast<std::size_t>(other.edge)];
         const auto destination = window_edge_slide::ResolveDestination(frame, monitors, preferences);
-        if (destination) route.edge = destination->edge;
+        if (destination)
+        {
+            route.edge = destination->edge;
+            route.tangent = destination->tangent;
+        }
         return destination;
     };
-    bool started = false;
-    switch (phase)
-    {
-    case Phase::BeforeMinimize:
-        started = transition.StartExternalMinimize(window, {}, deadline, nullptr, chooseDestination);
-        break;
-    case Phase::AfterMinimize:
-        started = transition.StartObservedDesktopMinimize(window, chooseDestination);
-        break;
-    case Phase::BeforeRestore:
-        started = transition.StartExternalRestore(window, deadline, chooseDestination);
-        break;
-    }
+    const bool started = restoring ? transition.StartExternalRestore(window, deadline, chooseDestination) :
+        transition.StartExternalMinimize(window, {}, deadline, nullptr, chooseDestination);
     if (!started || showDesktopAction_ != showDesktopAction) return false;
 
+    if (!restoring)
+    {
+        // The first ready image takes the next compositor frame. Additional
+        // windows use that same clock and join its current progress.
+        const auto begin = transition.BeginDesktopSlideOut(outgoingBeginTime_);
+        if (!begin || showDesktopAction_ != showDesktopAction) return false;
+        if (!outgoingBeginTime_.QuadPart)
+        {
+            outgoingBeginTime_ = *begin;
+            outgoingGroupStartedAt_ = GetTickCount64();
+        }
+        if (diagnostics_)
+        {
+            wchar_t message[144]{};
+            swprintf_s(message, L"Desktop slide out: action=%lu hwnd=%p beginQpc=%lld",
+                showDesktopAction, static_cast<void*>(window), begin->QuadPart);
+            diagnostics_(message);
+        }
+    }
     if (!cleanupToken_)
         cleanupToken_ = scheduler_.ScheduleInterval(kCleanupIntervalMs, [this](UiScheduleToken) { Prune(); });
     if (!cleanupToken_) return false;
@@ -181,8 +202,7 @@ bool WindowEdgeReveal::CanToggleFromWallpaper() const
 void WindowEdgeReveal::Prune()
 {
     std::erase_if(entries_, [](const auto& entry) {
-        return !entry->transition.IsActive() || !wire::Current(entry->identity) ||
-            !IsWindowVisible(wire::Window(entry->identity));
+        return !entry->transition.IsActive() || !entry->transition.HasDesktopSlideSource();
     });
     if (entries_.empty() && cleanupToken_)
         scheduler_.Cancel(std::exchange(cleanupToken_, 0));
@@ -193,6 +213,8 @@ void WindowEdgeReveal::Reset()
     if (cleanupToken_) scheduler_.Cancel(std::exchange(cleanupToken_, 0));
     entries_.clear();
     routes_.clear();
+    outgoingBeginTime_ = {};
+    outgoingGroupStartedAt_ = 0;
     showDesktopAction_ = 0;
 }
 
