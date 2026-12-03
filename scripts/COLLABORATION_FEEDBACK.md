@@ -426,6 +426,8 @@
 
 ### CF-016 候选回收与人工验收登记存在竞争
 
+- **显示桌面反向的分项验收（2026-12-03）**。Task `show-desktop-slow-slide-completion-dec03` 的批次 `f23cbac74c9945a1b5c4e835a81c5fd6` 修订 0、Run `6e1034b711f3420ebf3547de898fd9dd` 通过构建与六项共享检查。用户对 16:42:28 构建确认跟随最小化可原位反向，同时报告边缘提前中断和最终层级闪动。随后运行 `acceptance-record`，返回 `Saved runtime was retired by the retention policy`。用户反馈和采样保存在本任务记录及忽略目录，未为补登记重建。续修计划声明验收保留期。
+
 - **单窗最小化复核回填（2026-12-03）**。Task `show-desktop-slide-timing-dec03` 的批次 `98d98ff30b5f43598904365d2a3a14fa` 修订 0、Run `2d75197fa2934d478bdef9c14984f775` 声明 `-AcceptanceRetentionHours 24`。滑出与首击层级回执已保存。后续共同候选换版后，单窗最小化的 `acceptance-record` 返回 `Saved runtime was retired by the retention policy`，旧 Run 的 `retention.json` 记录 `superseded-runtime`。用户反馈与本机动画日志保存在 `e449b6f12`，没有为登记重建旧候选。
 
 - **显示桌面失败事后登记（2026-12-03）**。Task `show-desktop-slide-timing-dec03` 的批次 `c495e503e0f944978c98d833a67bbaf9` 修订 0、Run `32e334e8925c4aa98a392074a39be359` 已激活。用户确认 09:55:06 构建仍需第二次左击壁纸，Win+D 仍只有系统收起动画。调用 `acceptance-record -AcceptanceOutcome failed` 返回 `Saved runtime was retired by the retention policy`。后续激活回执的 `previousRunId` 仍对应原 Run，保留原失败证据，未为登记重建候选。本轮计划为后续用户验收声明保留期。
