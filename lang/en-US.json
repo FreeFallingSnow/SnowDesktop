@@ -3088,5 +3088,7 @@
   "app.storage_renderer.bind": "Drop a storage component here to bind it",
   "app.storage_renderer.release": "Release storage component",
   "settings.animation.nativeWindowSlide.option.followMinimize": "Follow minimize animation",
-  "settings.animation.nativeWindowSlide.option.slideToEdge": "Slide out to screen edges"
+  "settings.animation.nativeWindowSlide.option.slideToEdge": "Slide out to screen edges",
+  "app.settings.wallpaper_left_click_forwarding": "Forward left-clicks on empty desktop space",
+  "app.settings.wallpaper_left_click_forwarding_hint": "Pass single clicks on empty space to the window underneath. The desktop handles drag selection and its own double-click actions."
 }

@@ -3088,5 +3088,7 @@
   "app.storage_renderer.bind": "Arrastra aquí un componente de almacenamiento para vincularlo",
   "app.storage_renderer.release": "Desvincular componente de almacenamiento",
   "settings.animation.nativeWindowSlide.option.followMinimize": "Seguir la animación de minimización",
-  "settings.animation.nativeWindowSlide.option.slideToEdge": "Deslizar hacia los bordes de la pantalla"
+  "settings.animation.nativeWindowSlide.option.slideToEdge": "Deslizar hacia los bordes de la pantalla",
+  "app.settings.wallpaper_left_click_forwarding": "Reenviar clics izquierdos en espacios vacíos del escritorio",
+  "app.settings.wallpaper_left_click_forwarding_hint": "Envía los clics simples en espacios vacíos a la ventana que está debajo. El escritorio se encarga de la selección por arrastre y de sus propias acciones de doble clic."
 }

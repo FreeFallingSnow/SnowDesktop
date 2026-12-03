@@ -3088,5 +3088,7 @@
   "app.storage_renderer.bind": "Aufbewahrungskomponente zum Verknüpfen hierher ziehen",
   "app.storage_renderer.release": "Verknüpfung mit der Aufbewahrungskomponente lösen",
   "settings.animation.nativeWindowSlide.option.followMinimize": "Minimieranimation übernehmen",
-  "settings.animation.nativeWindowSlide.option.slideToEdge": "Zum Bildschirmrand gleiten"
+  "settings.animation.nativeWindowSlide.option.slideToEdge": "Zum Bildschirmrand gleiten",
+  "app.settings.wallpaper_left_click_forwarding": "Linksklicks auf freie Desktopflächen weiterleiten",
+  "app.settings.wallpaper_left_click_forwarding_hint": "Einzelklicks auf freie Flächen werden an das Fenster unter dem Desktop weitergeleitet. Ziehen und Doppelklicks, die der Desktop verarbeitet, werden dort ausgeführt."
 }

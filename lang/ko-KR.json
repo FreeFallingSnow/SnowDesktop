@@ -3088,5 +3088,7 @@
   "app.storage_renderer.bind": "보관 구성 요소를 여기로 끌어와 연결하세요",
   "app.storage_renderer.release": "보관 구성 요소 연결 해제",
   "settings.animation.nativeWindowSlide.option.followMinimize": "최소화 애니메이션 따르기",
-  "settings.animation.nativeWindowSlide.option.slideToEdge": "화면 가장자리로 밀어내기"
+  "settings.animation.nativeWindowSlide.option.slideToEdge": "화면 가장자리로 밀어내기",
+  "app.settings.wallpaper_left_click_forwarding": "바탕 화면 빈 공간의 왼쪽 클릭 전달",
+  "app.settings.wallpaper_left_click_forwarding_hint": "빈 공간을 한 번 클릭하면 아래쪽 창으로 전달합니다. 드래그 선택과 바탕 화면의 두 번 클릭 동작은 바탕 화면에서 처리합니다."
 }
