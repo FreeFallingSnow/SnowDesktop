@@ -9,6 +9,7 @@
 #include "widget/view/widget_layout_lua.h"
 #include "widget/view/widget_runtime_image_cache.h"
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -38,11 +39,16 @@ struct WidgetBarSurfaceContext
 class AsyncShellIconLoader
 {
 public:
-    struct Result { std::wstring path; HBITMAP bitmap = nullptr; };
+    struct Result
+    {
+        std::wstring path;
+        std::uint64_t revision;
+        HBITMAP bitmap = nullptr;
+    };
     using ReadyCallback = std::function<void(const std::wstring&)>;
     explicit AsyncShellIconLoader(ReadyCallback readyCallback) : ready_(std::move(readyCallback)) {}
     ~AsyncShellIconLoader();
-    void Request(const std::wstring& path, const std::wstring& widgetId);
+    void Request(const std::wstring& path, const std::wstring& widgetId, std::uint64_t revision);
     void Pump() { work_.Drain(); }
     std::vector<Result> Drain();
 private:
@@ -69,8 +75,16 @@ struct D2DState : snowdesktop::widget_runtime::WidgetLayoutContext
     std::unordered_map<std::string, std::uint64_t> imageCacheRevisions;
     snowdesktop::widget_runtime::WidgetPackageImageCache packageImageCache;
     snowdesktop::widget_runtime::WidgetRuntimeImageCache runtimeImageCache{imageSamplingCache};
-    std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<ID2D1Bitmap1>> shellIconCache;
+    struct ShellIconBitmap
+    {
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap;
+        std::uint64_t revision;
+        std::uint64_t lastUsed;
+    };
+    std::unordered_map<std::wstring, ShellIconBitmap> shellIconCache;
     std::unordered_set<std::wstring> shellIconFailures;
+    std::uint64_t shellIconRevision = 0;
+    std::uint64_t shellIconUse = 0;
     std::unique_ptr<AsyncShellIconLoader> shellIconLoader;
 };
 

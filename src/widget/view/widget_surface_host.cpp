@@ -527,6 +527,11 @@ void DrainShellIconResults(D2DState* state)
     EnsureBitmapCachesForCurrentDevice(state);
     for (auto& result : state->shellIconLoader->Drain())
     {
+        if (result.revision != state->shellIconRevision)
+        {
+            if (result.bitmap) DeleteObject(result.bitmap);
+            continue;
+        }
         if (!result.bitmap)
         {
             state->shellIconFailures.insert(result.path);
@@ -541,13 +546,32 @@ void DrainShellIconResults(D2DState* state)
             state->shellIconFailures.insert(result.path);
             continue;
         }
-        if (state->shellIconCache.size() >= 512)
-            ClearShellIconBitmaps(state);
         if (const auto old = state->shellIconCache.find(result.path);
             old != state->shellIconCache.end())
-            state->imageSamplingCache.Remove(old->second.Get());
-        state->shellIconCache[result.path] = std::move(bitmap);
+            state->imageSamplingCache.Remove(old->second.bitmap.Get());
+        else if (state->shellIconCache.size() >= 512)
+        {
+            const auto oldest = std::min_element(state->shellIconCache.begin(), state->shellIconCache.end(),
+                [](const auto& left, const auto& right) { return left.second.lastUsed < right.second.lastUsed; });
+            state->imageSamplingCache.Remove(oldest->second.bitmap.Get());
+            state->shellIconCache.erase(oldest);
+        }
+        state->shellIconCache.insert_or_assign(result.path,
+            D2DState::ShellIconBitmap{std::move(bitmap), result.revision, ++state->shellIconUse});
     }
+}
+
+ID2D1Bitmap1* LoadWidgetShellIcon(D2DState* state, const std::wstring& path)
+{
+    EnsureBitmapCachesForCurrentDevice(state);
+    const auto cached = state->shellIconCache.find(path);
+    const bool hasBitmap = cached != state->shellIconCache.end();
+    if (state->shellIconLoader && (!hasBitmap || cached->second.revision != state->shellIconRevision) &&
+        !state->shellIconFailures.contains(path))
+        state->shellIconLoader->Request(path, state->currentWidgetId, state->shellIconRevision);
+    if (!hasBitmap) return nullptr;
+    cached->second.lastUsed = ++state->shellIconUse;
+    return cached->second.bitmap.Get();
 }
 
 ComPtr<ID2D1Bitmap1> BitmapFromHBitmap(ID2D1DeviceContext* ctx, HBITMAP hbm)
@@ -897,14 +921,7 @@ public:
 
     ID2D1Bitmap1* LoadShellIcon(const std::wstring& path) const override
     {
-        EnsureBitmapCachesForCurrentDevice(state_);
-        if (state_->shellIconFailures.contains(path)) return nullptr;
-        if (const auto cached = state_->shellIconCache.find(path);
-            cached != state_->shellIconCache.end())
-            return cached->second.Get();
-        if (state_->shellIconLoader)
-            state_->shellIconLoader->Request(path, state_->currentWidgetId);
-        return nullptr;
+        return LoadWidgetShellIcon(state_, path);
     }
 
 private:

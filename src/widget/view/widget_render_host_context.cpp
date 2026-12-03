@@ -13,7 +13,8 @@ AsyncShellIconLoader::~AsyncShellIconLoader()
     for (auto& result : completed_) if (result.bitmap) DeleteObject(result.bitmap);
 }
 
-void AsyncShellIconLoader::Request(const std::wstring& path, const std::wstring& widgetId)
+void AsyncShellIconLoader::Request(
+    const std::wstring& path, const std::wstring& widgetId, std::uint64_t revision)
 {
     if (path.empty()) return;
     work_.Submit(path, [path] {
@@ -33,8 +34,8 @@ void AsyncShellIconLoader::Request(const std::wstring& path, const std::wstring&
             CoTaskMemFree(pidl);
         }
         return result;
-    }, [this, path, widgetId](auto result) {
-        completed_.push_back({path, result ? std::exchange(result->bitmap, nullptr) : nullptr});
+    }, [this, path, widgetId, revision](auto result) {
+        completed_.push_back({path, revision, result ? std::exchange(result->bitmap, nullptr) : nullptr});
         if (ready_) ready_(widgetId); // UI only; never inspect widgets on the worker.
     }, nullptr, 0);
 }
@@ -128,8 +129,8 @@ WidgetSurfaceScope::~WidgetSurfaceScope()
 
 void ClearShellIconBitmaps(D2DState* state)
 {
-    for (const auto& [path, bitmap] : state->shellIconCache)
-        state->imageSamplingCache.Remove(bitmap.Get());
+    for (const auto& [path, entry] : state->shellIconCache)
+        state->imageSamplingCache.Remove(entry.bitmap.Get());
     state->shellIconCache.clear();
 }
 

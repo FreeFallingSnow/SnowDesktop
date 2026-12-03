@@ -290,21 +290,12 @@ int lua_DrawIcon(lua_State* L)
         return 0;
     }
 
-    EnsureBitmapCachesForCurrentDevice(s);
-    if (s->shellIconFailures.contains(path))
-        return 0;
-    auto cached = s->shellIconCache.find(path);
-    if (cached == s->shellIconCache.end())
-    {
-        if (s->shellIconLoader)
-            s->shellIconLoader->Request(
-                path, BoundWidgetId(L));
-        return 0;
-    }
+    auto* bitmap = LoadWidgetShellIcon(s, path);
+    if (!bitmap) return 0;
     D2D1_RECT_F dst = D2D1::RectF(x + s->widgetRect.left, y + s->widgetRect.top,
         x + s->widgetRect.left + size, y + s->widgetRect.top + size);
     s->ctx->DrawBitmap(
-        cached->second.Get(), dst, alpha,
+        bitmap, dst, alpha,
         D2D1_INTERPOLATION_MODE_LINEAR);
     return 0;
 }
