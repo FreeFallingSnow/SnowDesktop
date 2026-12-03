@@ -620,6 +620,7 @@ struct DesktopBackdropCompositor::Impl
         wuc::SpriteVisual visual{nullptr};
         wuc::SpriteVisual sample{nullptr};
         bool sharedGlass = false;
+        bool dockPlateShared = false;
         wuc::SpriteVisual sharedIconSample{nullptr};
         int sharedIconBaseRadius = -1;
         std::map<int, wuc::CompositionDrawingSurface> sharedIconMasks;
@@ -749,9 +750,16 @@ struct DesktopBackdropCompositor::Impl
         void SetSharedGlass(bool shared)
         {
             if (sharedGlass == shared) return;
-            sample.IsVisible(!shared);
+            sample.IsVisible(!shared && !dockPlateShared);
             if (!shared && sharedIconSample) sharedIconSample.IsVisible(false);
             sharedGlass = shared;
+        }
+
+        void SetDockPlateShared(bool shared)
+        {
+            if (dockPlateShared == shared) return;
+            sample.IsVisible(!shared && !sharedGlass);
+            dockPlateShared = shared;
         }
 
         void SetBaseSampleBounds(const RECT& samplingOutput, PopupSampling sampling)
@@ -910,6 +918,23 @@ struct DesktopBackdropCompositor::Impl
     wuc::CompositionGraphicsDevice maskGraphicsDevice{nullptr};
     std::vector<PanelVisual> panels;
     std::unordered_map<std::uintptr_t, std::size_t> panelOwners;
+    struct DockPlateSample
+    {
+        struct Outline
+        {
+            RECT frame{};
+            float radius = 0.f;
+            bool operator==(const Outline& other) const
+            {
+                return radius == other.radius && EqualRect(&frame, &other.frame);
+            }
+        };
+        wuc::ContainerVisual viewport{nullptr};
+        wuc::SpriteVisual sample{nullptr};
+        wuc::CompositionPathGeometry geometry{nullptr};
+        RECT bounds{};
+        std::vector<Outline> outlines;
+    } dockPlateSample;
     struct ChangedIconPanel { RECT frame; std::uintptr_t ownerKey; bool redrawing; };
     std::vector<ChangedIconPanel> changedIconPanels;
 
@@ -1893,6 +1918,102 @@ struct DesktopBackdropCompositor::Impl
         }
     }
 
+    bool SynchronizeDockPlateSample(ID2D1Device* device)
+    {
+        std::vector<PanelVisual*> members;
+        std::vector<DockPlateSample::Outline> outlines;
+        PanelVisual* brushPanel = nullptr;
+        RECT bounds{};
+        for (const auto& staged : stagedPanels)
+        {
+            if (!staged.fixedIslandSample) continue;
+            const auto panel = FindPanel(staged.frame, staged.ownerKey);
+            if (panel == panels.end() || !panel->iconRegionsApplied || panel->sharedGlass ||
+                staged.transformed || staged.opacity != 1.f)
+            {
+                members.clear();
+                break;
+            }
+            const auto& input = panel->iconRegions.sample;
+            if (!brushPanel)
+            {
+                brushPanel = &*panel;
+                bounds = input.bounds;
+            }
+            if (!EqualRect(&bounds, &input.bounds) || brushPanel->blurRadius != panel->blurRadius ||
+                (brushPanel != &*panel && !input.masks.empty() &&
+                    !brushPanel->iconRegions.sample.masks.empty()))
+            {
+                members.clear();
+                break;
+            }
+            // Dock icon masks are in the same coordinates as the plate
+            // sample. Carry them with the shared brush when present.
+            if (!input.masks.empty()) brushPanel = &*panel;
+            members.push_back(&*panel);
+            outlines.push_back({panel->frame, panel->cornerRadius});
+        }
+
+        try
+        {
+            auto& shared = dockPlateSample;
+            const bool active = device && members.size() > 1 && !IsRectEmpty(&bounds);
+            if (active)
+            {
+                if (!shared.viewport || !EqualRect(&shared.bounds, &bounds) || shared.outlines != outlines)
+                {
+                    winrt::com_ptr<ID2D1Factory> factory;
+                    device->GetFactory(factory.put());
+                    Microsoft::WRL::ComPtr<ID2D1Geometry> clip;
+                    for (const auto& plate : outlines)
+                    {
+                        const auto shape = snowdesktop::smooth_corners::Geometry(factory.get(),
+                            D2D1::RectF(static_cast<float>(plate.frame.left - bounds.left),
+                                static_cast<float>(plate.frame.top - bounds.top),
+                                static_cast<float>(plate.frame.right - bounds.left),
+                                static_cast<float>(plate.frame.bottom - bounds.top)), plate.radius);
+                        if (!shape) winrt::throw_hresult(E_FAIL);
+                        winrt::check_hresult(snowdesktop::panel_blur::Union(*factory.get(), clip, *shape.Get()));
+                    }
+                    winrt::com_ptr<ID2D1Geometry> source;
+                    source.copy_from(clip.Get());
+                    if (!shared.viewport)
+                    {
+                        shared.viewport = compositor.CreateContainerVisual();
+                        shared.sample = compositor.CreateSpriteVisual();
+                        shared.geometry = compositor.CreatePathGeometry();
+                        shared.viewport.Clip(compositor.CreateGeometricClip(shared.geometry));
+                        shared.viewport.Children().InsertAtBottom(shared.sample);
+                        // Sample the backdrop before any islands or icon
+                        // overflow appear in this native target.
+                        root.Children().InsertAtBottom(shared.viewport);
+                    }
+                    const wfn::float2 size{static_cast<float>(bounds.right - bounds.left),
+                        static_cast<float>(bounds.bottom - bounds.top)};
+                    shared.viewport.Offset({static_cast<float>(bounds.left), static_cast<float>(bounds.top), 0.f});
+                    shared.viewport.Size(size);
+                    shared.sample.Size(size);
+                    shared.geometry.Path(wuc::CompositionPath(
+                        winrt::make<BackdropGeometrySource>(std::move(source))));
+                    shared.bounds = bounds;
+                    shared.outlines = std::move(outlines);
+                }
+                const auto brush = brushPanel->sample.Brush();
+                if (shared.sample.Brush() != brush) shared.sample.Brush(brush);
+            }
+            if (shared.viewport && shared.viewport.IsVisible() != active)
+                shared.viewport.IsVisible(active);
+            for (auto& panel : panels)
+                panel.SetDockPlateShared(active && std::ranges::find(members, &panel) != members.end());
+            return true;
+        }
+        catch (const winrt::hresult_error& error)
+        {
+            SetError(L"backdrop.dock_plate_sample", error.code());
+            return false;
+        }
+    }
+
     void SetRegionalBlurBrush(ID2D1Device* device, const snowdesktop::panel_blur::Geometry& geometry,
         RECT allocation, int blurRadius, bool iconsOnly, PanelVisual::BlurSample& next,
         const PanelVisual::BlurSample& previous, bool previousCompatible)
@@ -1988,6 +2109,7 @@ struct DesktopBackdropCompositor::Impl
         genieHostSize = {};
         genieOpacity = 1.0f;
         panels.clear();
+        dockPlateSample = {};
         panelOwners.clear();
         changedIconPanels.clear();
         blurFactories.clear();
@@ -3129,6 +3251,11 @@ bool DesktopBackdropCompositor::ApplyStagedFrame(ID2D1Device* drawDevice)
             impl_->collectingFrame = false;
             return false;
         }
+    }
+    if (!impl_->SynchronizeDockPlateSample(drawDevice))
+    {
+        impl_->collectingFrame = false;
+        return false;
     }
     EndFrame();
     return impl_->available && !impl_->transformedRegionDirty;
