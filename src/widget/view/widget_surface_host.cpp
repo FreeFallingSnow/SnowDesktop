@@ -945,13 +945,15 @@ void DrawWidgetSelectOverlays(D2DState* state, const ViewNode& node,
         state, EngineWidgetViewHost(state), node, regions, focusedKey, viewportHeight);
 }
 
-void DrawWidgetViewTooltip(D2DState* state, const WidgetInteractionRegions& regions)
+void DrawWidgetViewTooltip(D2DState* state, const WidgetInteractionRegions& regions,
+    bool inlineDesktopTooltip = false)
 {
     if (!state || !state->ctx || !state->dwrite) return;
     const auto context = state->engine
         ? state->engine->RuntimeGetWidgetContextState(state->currentWidgetId)
         : LuaWidgetContextState{};
-    if (state->engine && state->engine->UsesHostedInteractionTooltips() && !context.preview)
+    if (state->engine && state->engine->UsesHostedInteractionTooltips() &&
+        !context.preview && !inlineDesktopTooltip)
         return;
     const float scale = static_cast<float>(context.surface.dpiX) / 96.f;
     snowdesktop::widget_runtime::DrawWidgetViewTooltip(state, regions, scale);
@@ -968,6 +970,9 @@ bool WidgetEngine::MeasureHoveredInteractionTooltip(const std::wstring& widgetId
     if (!widget.valid || widget.preview || (IsPanelSurface(surface)
         ? (!widget.panelActive || widget.panelSurface != surface)
         : !widget.desktopVisible)) return false;
+    // Collection renderers publish their desktop tooltip in the same
+    // surface as the icon. Panel tooltips keep their separate host window.
+    if (surface == "desktop" && widget.nativeCollectionAttached) return false;
     const auto& regions = InteractionRegionsForSurface(widget, surface);
     const auto context = RuntimeGetWidgetContextState(widgetId);
     const float scale = static_cast<float>(context.surface.dpiX) / 96.f;
@@ -1652,7 +1657,7 @@ void WidgetEngine::RenderWidget(const std::wstring& widgetId, const std::wstring
         DrawHostViewInteractionOverlays(*found,
             found->interactionRegions,
             found->viewKeyboardFocusKey, true);
-        DrawWidgetViewTooltip(d2dState_, found->interactionRegions);
+        DrawWidgetViewTooltip(d2dState_, found->interactionRegions, found->nativeCollectionAttached);
         snowdesktop::widget_runtime::PopWidgetClips(*d2dState_);
         if (transitionActive || found->viewIndeterminateProgressActive)
             (void)ScheduleAnimationFrame(*found);
@@ -1674,7 +1679,7 @@ void WidgetEngine::RenderWidget(const std::wstring& widgetId, const std::wstring
             DrawHostViewInteractionOverlays(*found,
                 found->interactionRegions,
                 found->viewKeyboardFocusKey, true);
-            DrawWidgetViewTooltip(d2dState_, found->interactionRegions);
+            DrawWidgetViewTooltip(d2dState_, found->interactionRegions, found->nativeCollectionAttached);
             (void)ScheduleAnimationFrame(*found);
             return;
         }
@@ -1930,7 +1935,7 @@ void WidgetEngine::RenderWidget(const std::wstring& widgetId, const std::wstring
                 found->interactionRegions,
                 found->viewKeyboardFocusKey, true);
             DrawWidgetViewTooltip(
-                d2dState_, found->interactionRegions);
+                d2dState_, found->interactionRegions, found->nativeCollectionAttached);
             if (transitionActive ||
                 found->viewIndeterminateProgressActive)
                 (void)ScheduleAnimationFrame(*found);
@@ -2113,7 +2118,7 @@ void WidgetEngine::RenderWidget(const std::wstring& widgetId, const std::wstring
             current.viewKeyboardFocusKey, true);
         // Immediate-mode regions carry the same tooltip contract as view nodes.
         // Paint after the component's clips and cached content have been restored.
-        DrawWidgetViewTooltip(d2dState_, current.interactionRegions);
+        DrawWidgetViewTooltip(d2dState_, current.interactionRegions, current.nativeCollectionAttached);
     }
     lua_pop(state, 1);
 }
