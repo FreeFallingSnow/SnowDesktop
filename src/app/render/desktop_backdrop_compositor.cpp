@@ -626,6 +626,7 @@ struct DesktopBackdropCompositor::Impl
         std::array<wuc::SpriteVisual, 4> extensionSamples{nullptr, nullptr, nullptr, nullptr};
         wuc::InsetClip slideClip{nullptr};
         RECT slideInsets{};
+        wuc::ContainerVisual sampleViewport{nullptr};
         wuc::InsetClip sampleClip{nullptr};
         RECT sampleBounds{}, sampleLocal{}, sampleInsets{};
         LONG sampleMargin = 0;
@@ -688,28 +689,49 @@ struct DesktopBackdropCompositor::Impl
             sampleLocal = local;
         }
 
-        void ClipSampleTo(const RECT& output)
+        void ClipSampleTo(const RECT& allocation, const RECT& output)
         {
             if (IsRectEmpty(&output))
             {
                 if (sampleClip)
                 {
-                    sample.Clip(nullptr);
+                    sampleViewport.Clip(nullptr);
                     sampleClip = nullptr;
                     sampleInsets = {};
                 }
                 return;
             }
+            // Keep the backdrop sprite's input extent intact. The viewport
+            // clips its result in the panel's coordinates after sampling.
+            if (!sampleViewport)
+            {
+                auto viewport = visual.Compositor().CreateContainerVisual();
+                viewport.Size(visual.Size());
+                auto children = visual.Children();
+                children.Remove(sample);
+                try
+                {
+                    viewport.Children().InsertAtBottom(sample);
+                    children.InsertAtBottom(viewport);
+                }
+                catch (...)
+                {
+                    if (viewport.Children().Count() != 0) viewport.Children().Remove(sample);
+                    children.InsertAtBottom(sample);
+                    throw;
+                }
+                sampleViewport = std::move(viewport);
+            }
             const RECT insets{
-                std::max(0L, output.left - sampleBounds.left),
-                std::max(0L, output.top - sampleBounds.top),
-                std::max(0L, sampleBounds.right - output.right),
-                std::max(0L, sampleBounds.bottom - output.bottom)
+                std::max(0L, output.left - allocation.left),
+                std::max(0L, output.top - allocation.top),
+                std::max(0L, allocation.right - output.right),
+                std::max(0L, allocation.bottom - output.bottom)
             };
             if (!sampleClip)
             {
-                sampleClip = sample.Compositor().CreateInsetClip();
-                sample.Clip(sampleClip);
+                sampleClip = sampleViewport.Compositor().CreateInsetClip();
+                sampleViewport.Clip(sampleClip);
             }
             if (EqualRect(&sampleInsets, &insets)) return;
             sampleClip.LeftInset(static_cast<float>(insets.left));
@@ -739,7 +761,7 @@ struct DesktopBackdropCompositor::Impl
                 ? ResolveBackdropSampleBounds(frame, {}, 0, samplingOutput)
                 : ResolveBackdropSampleBounds(frame, animationFence.value_or(RECT{}), margin, samplingOutput);
             SetSampleBounds(frame, bounds, margin);
-            ClipSampleTo({});
+            ClipSampleTo(frame, {});
         }
 
         void ClearExtensionSamples()
@@ -767,6 +789,7 @@ struct DesktopBackdropCompositor::Impl
             if (submittedSize && *submittedSize == value) return;
             visual.Size(value);
             geometry.Size(value);
+            if (sampleViewport) sampleViewport.Size(value);
             submittedSize = value;
             snowdesktop::performance::Value("render", "backdrop.panel.size", {}, 1, ownerKey);
         }
@@ -3320,7 +3343,7 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
             transformedRegionDirty = true;
         }
         panel->SetSampleBounds(cached.allocation, cached.sample.bounds, cached.sampleMargin);
-        panel->ClipSampleTo(cached.mainSampleClip);
+        panel->ClipSampleTo(cached.allocation, cached.mainSampleClip);
         UpdateJoinedIconBlur(*panel);
         for (std::size_t index = 0; index < cached.extensions.size(); ++index)
         {
