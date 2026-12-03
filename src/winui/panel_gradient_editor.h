@@ -99,7 +99,19 @@ private:
         else preview_.Queue(value_);
         if (rebuild) Build(); else Sync();
     }
-    void Row(const char* key, const X& control, std::function<void()> reset, int level = 1)
+    void TrackRestore(const winrt::Microsoft::UI::Xaml::Controls::Button& button, Edit reset)
+    {
+        std::weak_ptr<PanelGradientEditor> weak = shared_from_this();
+        button.Click([weak, reset](auto const&, auto const&) {
+            if (auto self = weak.lock()) self->Apply(reset, true);
+        });
+        sync_.push_back([this, button, reset] {
+            auto restored = value_;
+            reset(restored);
+            button.IsEnabled(restored != value_ && ValidatePanelGradient(restored));
+        });
+    }
+    void Row(const char* key, const X& control, Edit reset, int level = 1)
     {
         namespace x = winrt::Microsoft::UI::Xaml;
         namespace c = x::Controls;
@@ -111,7 +123,7 @@ private:
         c::Button restore;
         presenter_controls::ConfigureRestoreDefaultButton(restore, L("app.settings.restore_default") + L" · " + L(key));
         c::Grid::SetColumn(restore, 1); editor.Children().Append(restore);
-        restore.Click([reset = std::move(reset)](auto const&, auto const&) { reset(); });
+        TrackRestore(restore, std::move(reset));
         presenter_controls::SettingRow row;
         row.Initialize(editor, presenter_controls::kSettingControlWidth + 40);
         row.SetText(L(key));
@@ -162,9 +174,7 @@ private:
         slider.PointerReleased(flush); slider.PointerCaptureLost(flush); slider.KeyUp(flush); slider.LostFocus(flush);
         number.KeyUp(flush); number.LostFocus(flush);
         sync_.push_back([this, read, slider, number] { slider.Value(read(value_)); presenter_controls::SyncNumberBoxValue(number, read(value_)); });
-        Row(key, pair, [weak, write, defaultValue] {
-            if (auto self = weak.lock()) self->Apply([&](auto& v) { write(v, defaultValue); }, true);
-        }, level);
+        Row(key, pair, [write, defaultValue](auto& v) { write(v, defaultValue); }, level);
     }
     winrt::Microsoft::UI::Xaml::Controls::Button ColorButton(const char* key, size_t index)
     {
@@ -227,8 +237,8 @@ private:
             });
             actions.Children().Append(remove);
         }
-        Row(key, actions, [weak, index, defaultColor] {
-            if (auto self = weak.lock()) self->Apply([&](auto& v) { if (index < v.stops.size()) v.stops[index].color = defaultColor; }, true);
+        Row(key, actions, [index, defaultColor](auto& v) {
+            if (index < v.stops.size()) v.stops[index].color = defaultColor;
         }, level);
     }
     void Stop(size_t index, bool first, bool last)
@@ -281,9 +291,7 @@ private:
                 if (auto self = weak.lock()) self->Apply([&](auto& v) { v.enabled = fill.SelectedIndex() == 1; }, true);
             });
             sync_.push_back([this, fill] { fill.SelectedIndex(value_.enabled ? 1 : 0); });
-            Row("largeIcon.defaultBackground", fill, [weak] {
-                if (auto self = weak.lock()) self->Apply([](auto& v) { v.enabled = false; }, true);
-            }, 0);
+            Row("largeIcon.defaultBackground", fill, [](auto& v) { v.enabled = false; }, 0);
         }
         if (value_.enabled)
         {
@@ -303,10 +311,8 @@ private:
                 colors.Children().Append(ColorButton("panelGradient.endColor", value_.stops.size() - 1));
                 x::Automation::AutomationProperties::SetName(swap, L("panelGradient.swap"));
                 c::ToolTipService::SetToolTip(swap, winrt::box_value(L("panelGradient.swap")));
-                Row("largeIcon.gradientColors", colors, [weak] {
-                    if (auto self = weak.lock()) self->Apply([](auto& v) {
-                        v.stops.front().color = 0xb6d6ef; v.stops.back().color = 0xd5c7ef;
-                    }, true);
+                Row("largeIcon.gradientColors", colors, [](auto& v) {
+                    v.stops.front().color = 0xb6d6ef; v.stops.back().color = 0xd5c7ef;
                 }, 0);
             }
             Numeric("panelGradient.angle", [](auto const& v) { return v.angle; }, [](auto& v, double n) { v.angle = n; }, 0, 360, 1, 90, L"°", compact_ ? 0 : 1);
@@ -347,9 +353,7 @@ private:
                 ActionRow("panelGradient.addStop", add, 2);
                 c::Button reset;
                 presenter_controls::ConfigureRestoreDefaultButton(reset, L("panelGradient.reset"));
-                reset.Click([weak](auto const&, auto const&) {
-                    if (auto self = weak.lock()) self->Apply([](auto& v) { v = {}; v.enabled = true; }, true);
-                });
+                TrackRestore(reset, [](auto& v) { v = {}; v.enabled = true; });
                 ActionRow("panelGradient.reset", reset, 2);
             }
         }

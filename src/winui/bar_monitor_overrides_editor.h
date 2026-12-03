@@ -174,8 +174,9 @@ public:
                 if (slider.IsEnabled()) set(static_cast<float>(slider.Value() / 100));
             };
             const auto tick = idle.Tick([commit](const auto&, const auto&) { commit(); });
-            const auto changed = slider.ValueChanged([this, slider, number, idle](const auto&, const auto&) {
+            const auto changed = slider.ValueChanged([this, slider, number, reset, defaultValue, idle](const auto&, const auto&) {
                 if (syncing_ || !slider.IsEnabled()) return;
+                reset.IsEnabled(slider.Value() != defaultValue);
                 syncing_ = true;
                 SetNumberBoxValue(number, slider.Value());
                 syncing_ = false;
@@ -215,7 +216,7 @@ public:
                 muxa::AutomationProperties::SetName(slider, label);
                 muxa::AutomationProperties::SetName(number, label);
                 ConfigureRestoreDefaultButton(reset, label + L" · " + localize_("app.settings.restore_default"));
-                reset.IsEnabled(enabled && percent != defaultValue);
+                reset.IsEnabled(enabled && slider.Value() != defaultValue);
             }};
         });
     }
@@ -247,6 +248,7 @@ public:
             group.heading.Text(title + L"  ·  " + state);
             muxa::AutomationProperties::SetName(group.expander, group.heading.Text());
             group.reset.Content(winrt::box_value(localize_("settings.bar.monitorOverrides.reset")));
+            group.reset.IsEnabled(group.value != Override{});
             group.resetRow.SetText(L"");
             StyleSettingsSubrow(group.resetRow.root, !editable);
             for (auto& display : group.refresh) display(group.value, group.effective, editable);
@@ -375,7 +377,7 @@ private:
             visible |= custom;
             group.expander.Visibility(available_ || custom ? Visibility::Visible : Visibility::Collapsed);
             group.fields.Visibility(editable ? Visibility::Visible : Visibility::Collapsed);
-            group.resetRow.root.Visibility(custom ? Visibility::Visible : Visibility::Collapsed);
+            group.resetRow.root.Visibility(editable || custom ? Visibility::Visible : Visibility::Collapsed);
         }
         section_.Visibility(visible ? Visibility::Visible : Visibility::Collapsed);
         return editable;

@@ -596,6 +596,7 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
     appearance.followPersonalization = follow.empty()
         ? widget.followPersonalizationDefault
         : follow == "1" || follow == "true";
+    descriptor.hasContentThemeOverride = !stored("__contentTheme").empty();
     appearance.presetId = std::string(stored("__preset"));
     if (appearance.presetId.empty())
     {

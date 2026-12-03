@@ -165,7 +165,7 @@ SD_IPC_FIELDS(IconLibraryEntry, v.id, v.format, v.name, v.previewPath, v.width, 
     v.source, v.packageId, v.packageVersion, v.packageEntryId, v.uses, v.groupIds, v.localOwned, v.groupNames);
 SD_IPC_FIELDS(IconLibraryRequest, v.action, v.ids, v.paths, v.name, v.destination, v.target, v.format, v.session, v.revision, v.groupId, v.title, v.description, v.license, v.coverPath, v.rightsConfirmed, v.preparationId, v.operationId);
 SD_IPC_FIELDS(IconLibrarySnapshot, v.groups, v.entries, v.imported, v.importedGroupId, v.failures, v.revision, v.session, v.busy, v.succeeded,
-    v.error, v.target, v.targetName, v.workshopAvailable, v.coverPath, v.preparationId, v.publishedUrl, v.completedAction, v.operationId, v.progress);
+    v.error, v.target, v.targetName, v.workshopAvailable, v.coverPath, v.preparationId, v.publishedUrl, v.completedAction, v.operationId, v.progress, v.hasOverride);
 SD_IPC_FIELDS(LargeIconSettingsSnapshot, v.key, v.name, v.imagePath, v.session, v.revision,
     v.available, v.editable, v.succeeded, v.maxColumns, v.maxRows, v.config, v.error,
     v.landscapePath, v.portraitPath, v.source, v.landscapeSource, v.portraitSource, v.accent, v.gameCoverContent,
@@ -254,7 +254,7 @@ SD_IPC_FIELDS(widget_runtime::WidgetSettingFieldState,
 SD_IPC_FIELDS(widget_runtime::WidgetSettingsSnapshot,
     v.widgetId, v.packageId, v.widgetName, v.generation,
     v.revision, v.preview, v.customStyle, v.fields,
-    v.groups, v.presets, v.defaultPresetId, v.hostAppearance);
+    v.groups, v.presets, v.defaultPresetId, v.hostAppearance, v.defaultPresetWouldChange);
 SD_IPC_FIELDS(widget_runtime::WidgetSettingMutationGuard,
     v.widgetId, v.generation, v.revision);
 SD_IPC_FIELDS(widget_runtime::WidgetSettingMutationResult,

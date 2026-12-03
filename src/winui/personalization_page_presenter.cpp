@@ -303,7 +303,13 @@ struct PersonalizationPagePresenter::Impl
     AppearanceSections appearanceSections;
     std::shared_ptr<PanelGradientEditor> panelGradientEditor;
     std::shared_ptr<EdgeLightEditor> edgeLightEditor;
-    std::vector<std::pair<SettingRow*, muxc::Button>> appearanceResets;
+    struct AppearanceRestore
+    {
+        SettingRow* row;
+        muxc::Button button;
+        std::function<void(PersonalizationSettings&)> apply;
+    };
+    std::vector<AppearanceRestore> appearanceResets;
     bool panelGradientEnabled = false;
 
     muxc::ComboBox presetCombo{nullptr};
@@ -596,10 +602,12 @@ struct PersonalizationPagePresenter::Impl
         presenter_controls::UpdateSettingsSubrows(pinBorderCard.content, 0.0);
 
         const auto reset = [this](SettingRow& row, auto action) {
-            appearanceResets.emplace_back(&row, presenter_controls::AddRestoreDefaultAction(row,
+            const auto button = presenter_controls::AddRestoreDefaultAction(row,
                 L("app.settings.restore_default", L"Restore default"), [this, action] {
                     Emit(SettingsUpdateMode::PreviewAndCommit, action);
-                }));
+                });
+            button.IsEnabled(false);
+            appearanceResets.push_back({&row, button, action});
         };
         for (auto* color : colorControls)
             reset(color->editor.row, [color](auto& value) {
@@ -1552,6 +1560,12 @@ struct PersonalizationPagePresenter::Impl
 
     void Patch(const PersonalizationSettings& settings)
     {
+        for (const auto& restore : appearanceResets)
+        {
+            auto restored = settings;
+            restore.apply(restored);
+            restore.button.IsEnabled(restored != settings);
+        }
         const int normalized = NormalizeAppearancePresetId(
             settings.backgroundPreset);
         if (currentBackgroundPreset != normalized && normalized == kAppearancePresetCustom)
@@ -2093,7 +2107,9 @@ struct PersonalizationPagePresenter::Impl
             gradientToggle, gradientToggleRow.label.Text());
         const auto explain = [](auto& row, const std::wstring& text) { row.SetText(std::wstring(row.label.Text().c_str()), text); };
         explain(glassRow, L("appearance.glassHelp", L""));
-        for (auto const& [row, button] : appearanceResets) presenter_controls::ConfigureRestoreDefaultButton(button, L("app.settings.restore_default", L"Restore default") + L" · " + std::wstring(row->label.Text()));
+        for (const auto& restore : appearanceResets)
+            presenter_controls::ConfigureRestoreDefaultButton(restore.button,
+                L("app.settings.restore_default", L"Restore default") + L" · " + std::wstring(restore.row->label.Text()));
         muxa::AutomationProperties::SetName(
             edgeHighlightToggle, edgeHighlightRow.label.Text());
         muxa::AutomationProperties::SetName(

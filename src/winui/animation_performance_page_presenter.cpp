@@ -21,6 +21,8 @@ using presenter_controls::SettingRow;
 
 namespace
 {
+constexpr double kDefaultHoverScalePercent = 128.0;
+
 struct Card
 {
     muxc::Border root{nullptr};
@@ -83,6 +85,7 @@ muxc::Grid EditorWithReset(const mux::UIElement& editor, muxc::Button& reset)
     grid.ColumnDefinitions().Append(trailing);
     grid.Children().Append(editor);
     reset = muxc::Button{};
+    reset.IsEnabled(false);
     muxc::Grid::SetColumn(reset, 1);
     grid.Children().Append(reset);
     return grid;
@@ -151,13 +154,13 @@ struct AnimationPerformancePagePresenter::Impl
         hoverScale.StepFrequency(1);
         hoverScale.SmallChange(1);
         hoverScale.LargeChange(10);
-        hoverScale.Value(128);
+        hoverScale.Value(kDefaultHoverScalePercent);
         hoverScaleNumber = muxc::NumberBox{};
         hoverScaleNumber.Minimum(100); hoverScaleNumber.Maximum(200);
         hoverScaleNumber.SmallChange(1); hoverScaleNumber.LargeChange(10);
         hoverScaleNumber.Width(96);
         hoverScaleNumber.SpinButtonPlacementMode(muxc::NumberBoxSpinButtonPlacementMode::Compact);
-        presenter_controls::SetNumberBoxValue(hoverScaleNumber, 128);
+        presenter_controls::SetNumberBoxValue(hoverScaleNumber, kDefaultHoverScalePercent);
         muxc::Grid scaleEditors;
         scaleEditors.ColumnSpacing(8);
         for (int index = 0; index < 3; ++index)
@@ -180,6 +183,7 @@ struct AnimationPerformancePagePresenter::Impl
         revoke.push_back([timer = scaleIdle, token]() { timer.Tick(token); });
         token = hoverScale.ValueChanged([this](const auto&, const auto&) {
             if (!CanEdit()) return;
+            scaleReset.IsEnabled(hoverScale.Value() != kDefaultHoverScalePercent);
             updating = true;
             presenter_controls::SetNumberBoxValue(hoverScaleNumber, hoverScale.Value());
             updating = false;
@@ -213,7 +217,7 @@ struct AnimationPerformancePagePresenter::Impl
             scalePreview.Cancel();
             scaleIdle.Stop();
             scaleDirty = false;
-            PublishScale(128, SettingsUpdateMode::PreviewAndCommit);
+            PublishScale(kDefaultHoverScalePercent, SettingsUpdateMode::PreviewAndCommit);
         });
         revoke.push_back([control = scaleReset, token]() { control.Click(token); });
         AddChoice(launch, dockCard, "launch", "animation.launch", 1,
@@ -341,6 +345,7 @@ struct AnimationPerformancePagePresenter::Impl
         auto token = control.toggle.Toggled([this, &control](const auto&, const auto&) {
             if (!CanEdit() || !actions.updateGeneral) return;
             const bool value = control.toggle.IsOn();
+            control.reset.IsEnabled(value != control.defaultValue);
             const auto member = control.member;
             actions.updateGeneral(generation, SettingsUpdateMode::PreviewAndCommit,
                 [value, member](GeneralSettings& settings) { settings.*member = value; });
@@ -375,6 +380,16 @@ struct AnimationPerformancePagePresenter::Impl
 
     void UpdateEnabled()
     {
+        for (const auto* choice : {&mode, &popup, &widgetHoverExpand, &widgetHoverVisibility,
+            &speed, &nativeWindowSlide, &hover, &launch, &window, &frameLimit})
+        {
+            const int selected = choice->combo.SelectedIndex();
+            choice->reset.IsEnabled(hasSnapshot && selected >= 0 && selected != choice->defaultIndex);
+        }
+        for (const auto* control : {&energySaver, &onBattery})
+            control->reset.IsEnabled(hasSnapshot && control->toggle.IsOn() != control->defaultValue);
+        scaleReset.IsEnabled(hasSnapshot && hoverScale.Value() != kDefaultHoverScalePercent);
+
         const bool enabled = mode.combo.SelectedIndex() != animation::Disabled;
         popup.row.SetEnabled(enabled);
         widgetHoverExpand.row.SetEnabled(enabled);

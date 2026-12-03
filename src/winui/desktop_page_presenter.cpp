@@ -298,6 +298,7 @@ struct NumericEditor
             reset.MinHeight(32.0);
             muxc::Grid::SetColumn(reset, 2);
             editors.Children().Append(reset);
+            reset.IsEnabled(slider.Value() != Normalize(defaultValue));
         }
         settingRow.Initialize(editors);
         presenter_controls::StyleSettingsCard(settingRow.root);
@@ -368,6 +369,7 @@ struct NumericEditor
 
     void PublishPreview(double value)
     {
+        if (reset) reset.IsEnabled(value != Normalize(defaultValue));
         interactionActive = true;
         pendingCommit = true;
         idleCommitTimer.Stop();
@@ -410,6 +412,7 @@ struct NumericEditor
         updating = true;
         slider.Value(value);
         presenter_controls::SyncNumberBoxValue(number, value);
+        if (reset) reset.IsEnabled(value != Normalize(defaultValue));
         updating = wasUpdating;
     }
 
@@ -1434,6 +1437,7 @@ struct DesktopPagePresenter::Impl
             option.changed = option.slider.ValueChanged([this, &option](const auto&, const auto& args) {
                 const int strength = static_cast<int>(std::lround(args.NewValue()));
                 option.value.Text(std::to_wstring(strength) + L"%");
+                option.reset.IsEnabled(strength != kDefaultIconShadowStrength);
                 if (!updatingControls && !closed && active && !iconEditorMode)
                     option.strengthUpdate.Queue(strength);
             });
@@ -1613,10 +1617,8 @@ struct DesktopPagePresenter::Impl
     void RestoreCategoryField(const std::wstring& id, bool extensions)
     {
         UpdateCategory(SettingsUpdateMode::PreviewAndCommit, [id, extensions](CategorySettings& settings) {
-            const auto defaults = CategorySettings::Defaults();
-            const auto builtin = std::find_if(defaults.rules.begin(), defaults.rules.end(),
-                [&](const CategoryRule& rule) { return rule.id == id; });
-            if (builtin == defaults.rules.end()) return;
+            const auto* builtin = BuiltinCategoryRule(id);
+            if (!builtin) return;
             for (auto& rule : settings.rules)
             {
                 if (rule.id != id) continue;
@@ -1624,6 +1626,13 @@ struct DesktopPagePresenter::Impl
                 else rule.customLabel.clear();
             }
         });
+    }
+
+    static const CategoryRule* BuiltinCategoryRule(const std::wstring& id)
+    {
+        static const auto defaults = CategorySettings::Defaults();
+        const auto builtin = std::ranges::find(defaults.rules, id, &CategoryRule::id);
+        return builtin == defaults.rules.end() ? nullptr : &*builtin;
     }
 
     void CloseRuleRows() noexcept
@@ -1750,16 +1759,21 @@ struct DesktopPagePresenter::Impl
                     for (auto& rule : settings.rules) if (rule.id == id) rule.enabled = enabled;
                 });
             });
+            const auto* builtin = BuiltinCategoryRule(rule.id);
+            row->restoreName.IsEnabled(builtin && !rule.customLabel.empty());
+            row->restoreExtensions.IsEnabled(builtin && rule.extensions != builtin->extensions);
             row->labelToken = row->label.TextChanged(
-                [this, raw](const auto&, const auto&) {
+                [this, raw, builtin](const auto&, const auto&) {
                     if (updatingControls || raw->closed) return;
                     raw->customLabel = raw->label.Text().c_str();
+                    raw->restoreName.IsEnabled(builtin && !raw->customLabel.empty());
                     raw->heading.Text(raw->label.Text());
                     EditCategoryLabel(raw->id, raw->label.Text().c_str());
                 });
             row->extensionsToken = row->extensions.TextChanged(
-                [this, raw](const auto&, const auto&) {
+                [this, raw, builtin](const auto&, const auto&) {
                     if (updatingControls || raw->closed) return;
+                    raw->restoreExtensions.IsEnabled(builtin && raw->extensions.Text() != builtin->extensions);
                     EditCategoryExtensions(
                         raw->id, raw->extensions.Text().c_str());
                 });
@@ -1800,6 +1814,9 @@ struct DesktopPagePresenter::Impl
                 row.label.Text(RuleLabel(rule));
             if (row.extensions.FocusState() == mux::FocusState::Unfocused)
                 row.extensions.Text(rule.extensions);
+            const auto* builtin = BuiltinCategoryRule(rule.id);
+            row.restoreName.IsEnabled(builtin && !rule.customLabel.empty());
+            row.restoreExtensions.IsEnabled(builtin && rule.extensions != builtin->extensions);
         }
         LocalizeRuleRows();
     }
@@ -1908,6 +1925,7 @@ struct DesktopPagePresenter::Impl
                 const int strength = settings.iconShadows.*(option.strengthField);
                 option.slider.Value(strength);
                 option.value.Text(std::to_wstring(strength) + L"%");
+                option.reset.IsEnabled(strength != kDefaultIconShadowStrength);
             }
         }
 

@@ -135,7 +135,11 @@ bool IsPresetAvailable(const WidgetSettingsSnapshot& snapshot,
     return source && WidgetSettingConditionMatches(*source, *preset.showWhen);
 }
 
-WidgetSettingsSnapshot VisibleSettingsSnapshot(WidgetSettingsSnapshot snapshot)
+bool DefaultPresetWouldChange(const WidgetSettingsSnapshot& snapshot,
+    const WidgetSettingPresetSchema& preset, bool hasContentThemeOverride);
+
+WidgetSettingsSnapshot VisibleSettingsSnapshot(WidgetSettingsSnapshot snapshot,
+    bool hasContentThemeOverride)
 {
     std::erase_if(snapshot.presets, [&](const auto& preset) {
         return !IsPresetAvailable(snapshot, preset);
@@ -145,7 +149,11 @@ WidgetSettingsSnapshot VisibleSettingsSnapshot(WidgetSettingsSnapshot snapshot)
             return preset.isDefault || preset.id == "default";
         });
     if (defaultPreset != snapshot.presets.end())
+    {
         snapshot.defaultPresetId = defaultPreset->id;
+        snapshot.defaultPresetWouldChange =
+            DefaultPresetWouldChange(snapshot, *defaultPreset, hasContentThemeOverride);
+    }
     return snapshot;
 }
 
@@ -444,7 +452,8 @@ WidgetSettingsLoadResult WidgetSettingsService::Load(std::wstring widgetId)
             }
             existing->second.descriptor = std::move(built.descriptor);
             existing->second.snapshot = std::move(built.snapshot);
-            loaded.snapshot = VisibleSettingsSnapshot(existing->second.snapshot);
+            loaded.snapshot = VisibleSettingsSnapshot(existing->second.snapshot,
+                existing->second.descriptor.hasContentThemeOverride);
         }
         else
         {
@@ -460,7 +469,8 @@ WidgetSettingsLoadResult WidgetSettingsService::Load(std::wstring widgetId)
             State::Session session;
             session.descriptor = std::move(built.descriptor);
             session.snapshot = std::move(built.snapshot);
-            loaded.snapshot = VisibleSettingsSnapshot(session.snapshot);
+            loaded.snapshot = VisibleSettingsSnapshot(session.snapshot,
+                session.descriptor.hasContentThemeOverride);
             state_->sessions.insert_or_assign(
                 widgetId, std::move(session));
         }
@@ -487,7 +497,8 @@ std::optional<WidgetSettingsSnapshot> WidgetSettingsService::Snapshot(
     std::lock_guard lock(state_->mutex);
     const auto found = state_->sessions.find(std::wstring(widgetId));
     if (found == state_->sessions.end()) return std::nullopt;
-    return VisibleSettingsSnapshot(found->second.snapshot);
+    return VisibleSettingsSnapshot(found->second.snapshot,
+        found->second.descriptor.hasContentThemeOverride);
 }
 
 void WidgetSettingsService::Close(std::wstring_view widgetId)
@@ -763,6 +774,107 @@ bool ApplyHostAppearancePresetValue(WidgetHostAppearancePatch& patch,
     }
     error = "unknownAppearancePresetValue";
     return false;
+}
+
+bool BuildPresetAppearance(const WidgetSettingsSnapshot& snapshot,
+    const WidgetSettingPresetSchema& preset, WidgetHostAppearancePatch& appearance,
+    std::string& appearanceError)
+{
+    appearance.presetId = preset.id;
+    if (snapshot.customStyle)
+    {
+        // Component themes default both background materials off when a
+        // preset omits them, exactly as the legacy editor did before applying
+        // its values. Border defaults are resolved independently below.
+        appearance.edgeLight = EdgeLightSettings{};
+        appearance.glassEnabled = false;
+        appearance.acrylicEnabled = false;
+        // Existing authored presets describe solid materials, not the new
+        // host-only gradient. Keep its colors for later custom editing.
+        appearance.panelGradient = snapshot.hostAppearance.panelGradient;
+        appearance.panelGradient->enabled = false;
+    }
+    for (const auto& [key, value] : preset.hostAppearanceValues)
+    {
+        if (key == "__preset" ||
+            (snapshot.customStyle &&
+                key == "followPersonalization"))
+            continue;
+        if (!ApplyHostAppearancePresetValue(
+                appearance, key, value, appearanceError))
+            return false;
+    }
+    if (snapshot.customStyle)
+    {
+        const bool legacyEdgeHighlight =
+            appearance.glassEnabled.value_or(false);
+        if (!preset.hostAppearanceValues.contains("edgeHighlightEnabled") &&
+            !preset.hostAppearanceValues.contains("borderStyle"))
+            appearance.edgeHighlightEnabled = legacyEdgeHighlight;
+        if (!preset.hostAppearanceValues.contains("borderWidth"))
+            appearance.borderWidth = 1.0f;
+        if (!preset.hostAppearanceValues.contains("edgeHighlightWidth"))
+            appearance.edgeHighlightWidth =
+                kDefaultEdgeHighlightWidth;
+        if (!preset.hostAppearanceValues.contains(
+                "edgeHighlightStrength"))
+        {
+            appearance.edgeHighlightStrength =
+                kDefaultEdgeHighlightStrength;
+        if (legacyEdgeHighlight &&
+            !preset.hostAppearanceValues.contains("borderAlpha"))
+            appearance.borderOpacity = 0.0f;
+        }
+    }
+    if (snapshot.customStyle &&
+        !preset.hostAppearanceValues.contains("__contentTheme"))
+    {
+        // Presets without an explicit foreground keep inheriting the global
+        // content theme until the user chooses Light or Dark independently.
+        appearance.contentTheme.reset();
+        appearance.clearContentTheme = true;
+    }
+    return true;
+}
+
+bool DefaultPresetWouldChange(const WidgetSettingsSnapshot& snapshot,
+    const WidgetSettingPresetSchema& preset, bool hasContentThemeOverride)
+{
+    WidgetHostAppearancePatch patch;
+    std::string error;
+    if (!BuildPresetAppearance(snapshot, preset, patch, error))
+        return false;
+    for (const auto& [key, value] : preset.values)
+    {
+        const auto* field = FindField(snapshot, key);
+        if (field && field->schema.Channel() == WidgetSettingValueChannel::Ordinary &&
+            (field->currentValue != value ||
+                (field->schema.Kind() == WidgetSettingKind::AppSearch && !field->searchQuery.empty())))
+            return true;
+    }
+
+    const auto& current = snapshot.hostAppearance;
+    const auto changes = [](const auto& target, const auto& value) {
+        return target && *target != value;
+    };
+    return changes(patch.presetId, current.presetId) ||
+        changes(patch.followPersonalization, current.followPersonalization) ||
+        changes(patch.backgroundColor, current.backgroundColor) ||
+        changes(patch.borderColor, current.borderColor) ||
+        changes(patch.backgroundOpacity, current.backgroundOpacity) ||
+        changes(patch.borderOpacity, current.borderOpacity) ||
+        changes(patch.borderWidth, current.borderWidth) ||
+        changes(patch.edgeHighlightEnabled, current.edgeHighlightEnabled) ||
+        changes(patch.edgeHighlightWidth, current.edgeHighlightWidth) ||
+        changes(patch.edgeHighlightStrength, current.edgeHighlightStrength) ||
+        changes(patch.edgeLight, current.edgeLight) ||
+        changes(patch.gradientEndOpacity, current.gradientEndOpacity) ||
+        changes(patch.panelGradient, current.panelGradient) ||
+        changes(patch.glassEnabled, current.glassEnabled) ||
+        changes(patch.acrylicEnabled, current.acrylicEnabled) ||
+        (patch.contentTheme && (!hasContentThemeOverride ||
+            *patch.contentTheme != current.contentTheme)) ||
+        (patch.clearContentTheme && hasContentThemeOverride);
 }
 
 WidgetSettingMutationResult ReloadAfterMutation(
@@ -1222,65 +1334,11 @@ WidgetSettingMutationResult WidgetSettingsService::ApplyPreset(
         writes.push_back(std::move(write));
     }
     WidgetHostAppearancePatch appearance;
-    appearance.presetId = preset->id;
-    if (session.snapshot.customStyle)
-    {
-        // Component themes default both background materials off when a
-        // preset omits them, exactly as the legacy editor did before applying
-        // its values. Border defaults are resolved independently below.
-        appearance.edgeLight = EdgeLightSettings{};
-        appearance.glassEnabled = false;
-        appearance.acrylicEnabled = false;
-        // Existing authored presets describe solid materials, not the new
-        // host-only gradient. Keep its colors for later custom editing.
-        appearance.panelGradient = session.snapshot.hostAppearance.panelGradient;
-        appearance.panelGradient->enabled = false;
-    }
     std::string appearanceError;
-    for (const auto& [key, value] : preset->hostAppearanceValues)
-    {
-        if (key == "__preset" ||
-            (session.snapshot.customStyle &&
-                key == "followPersonalization"))
-            continue;
-        if (!ApplyHostAppearancePresetValue(
-                appearance, key, value, appearanceError))
-        {
-            return { WidgetSettingMutationStatus::InvalidValue,
-                session.snapshot.generation, session.snapshot.revision,
-                std::move(appearanceError), {} };
-        }
-    }
-    if (session.snapshot.customStyle)
-    {
-        const bool legacyEdgeHighlight =
-            appearance.glassEnabled.value_or(false);
-        if (!preset->hostAppearanceValues.contains("edgeHighlightEnabled") &&
-            !preset->hostAppearanceValues.contains("borderStyle"))
-            appearance.edgeHighlightEnabled = legacyEdgeHighlight;
-        if (!preset->hostAppearanceValues.contains("borderWidth"))
-            appearance.borderWidth = 1.0f;
-        if (!preset->hostAppearanceValues.contains("edgeHighlightWidth"))
-            appearance.edgeHighlightWidth =
-                kDefaultEdgeHighlightWidth;
-        if (!preset->hostAppearanceValues.contains(
-                "edgeHighlightStrength"))
-        {
-            appearance.edgeHighlightStrength =
-                kDefaultEdgeHighlightStrength;
-        if (legacyEdgeHighlight &&
-            !preset->hostAppearanceValues.contains("borderAlpha"))
-            appearance.borderOpacity = 0.0f;
-        }
-    }
-    if (session.snapshot.customStyle &&
-        !preset->hostAppearanceValues.contains("__contentTheme"))
-    {
-        // Presets without an explicit foreground keep inheriting the global
-        // content theme until the user chooses Light or Dark independently.
-        appearance.contentTheme.reset();
-        appearance.clearContentTheme = true;
-    }
+    if (!BuildPresetAppearance(session.snapshot, *preset, appearance, appearanceError))
+        return { WidgetSettingMutationStatus::InvalidValue,
+            session.snapshot.generation, session.snapshot.revision,
+            std::move(appearanceError), {} };
     WidgetSettingsBackendResult backendResult =
         state_->backend.ApplyHostAppearanceTransaction(
             session.descriptor, guard, appearance, writes);

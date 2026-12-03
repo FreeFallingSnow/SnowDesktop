@@ -47,6 +47,12 @@ struct LargeIconPagePresenter::Impl : std::enable_shared_from_this<Impl>
     std::shared_ptr<PanelGradientEditor> gradient;
     std::shared_ptr<EdgeLightEditor> edge;
     std::vector<std::function<void()>> synchronize, visibility;
+    struct RestoreAction
+    {
+        std::function<void(Impl&)> apply;
+        std::function<bool(const LargeIconConfig&)> differs;
+    };
+    std::vector<std::function<void(const LargeIconConfig&)>> refreshRestores;
     struct FocusEntry { x::FrameworkElement target{nullptr}; Field field = Field::Always; };
     std::unordered_map<std::string, FocusEntry> focusTargets;
     std::unordered_map<std::string, bool> expansionState;
@@ -117,6 +123,8 @@ struct LargeIconPagePresenter::Impl : std::enable_shared_from_this<Impl>
         editorHost.IsEnabled(snapshot.available && snapshot.editable && snapshot.error != "largeIcon.stale");
         for (auto& fn : synchronize) fn();
         for (auto& fn : visibility) fn();
+        const auto defaults = Defaults();
+        for (const auto& refresh : refreshRestores) refresh(defaults);
         for (const auto& [panel, indent] : sharedRows)
             presenter_controls::UpdateSettingsSubrows(panel, indent);
         for (const auto& [row, indent] : rowIndents)
@@ -354,7 +362,7 @@ struct LargeIconPagePresenter::Impl : std::enable_shared_from_this<Impl>
         editors.Children().Append(group); Track(group, field); return content;
     }
     void Row(c::StackPanel panel, const char* key, const x::UIElement& control,
-        std::function<void(Impl&)> reset, Field field = Field::Always, int level = 0,
+        RestoreAction reset, Field field = Field::Always, int level = 0,
         bool compact = false)
     {
         c::Grid editor; editor.ColumnSpacing(8);
@@ -365,7 +373,12 @@ struct LargeIconPagePresenter::Impl : std::enable_shared_from_this<Impl>
         presenter_controls::ConfigureRestoreDefaultButton(restore, L("app.settings.restore_default") + L" · " + L(key));
         c::Grid::SetColumn(restore, 1); editor.Children().Append(restore);
         std::weak_ptr<Impl> weak = shared_from_this();
-        restore.Click([weak, reset](auto const&, auto const&) { if (auto self = weak.lock()) reset(*self); });
+        restore.Click([weak, apply = std::move(reset.apply)](auto const&, auto const&) {
+            if (auto self = weak.lock()) apply(*self);
+        });
+        refreshRestores.push_back([restore, differs = std::move(reset.differs)](const auto& defaults) {
+            restore.IsEnabled(differs(defaults));
+        });
         presenter_controls::SettingRow row; row.Initialize(editor);
         if (compact)
         {
@@ -399,9 +412,9 @@ struct LargeIconPagePresenter::Impl : std::enable_shared_from_this<Impl>
             row.SetText(L(id), std::move(help)); row.SetEnabled(enabled);
         });
     }
-    template<class T> std::function<void(Impl&)> Reset(T LargeIconConfig::* member)
+    template<class T> RestoreAction Reset(T LargeIconConfig::* member)
     {
-        return [member](Impl& self) {
+        return {[member](Impl& self) {
             self.Mark(member);
             const auto defaults = self.Defaults();
             if constexpr (std::is_same_v<T, int>)
@@ -423,7 +436,36 @@ struct LargeIconPagePresenter::Impl : std::enable_shared_from_this<Impl>
             if constexpr (std::is_same_v<T, double>)
                 if (member == &LargeIconConfig::radiusPercent) { self.draft.radius = defaults.radius; self.Mark(&LargeIconConfig::radius); }
             self.Send("commit");
-        };
+        }, [this, member](const LargeIconConfig& defaults) {
+            if constexpr (std::is_same_v<T, int>)
+            {
+                if (member == &LargeIconConfig::backgroundStyle)
+                {
+                    auto restored = draft;
+                    return large_icon_preset_rules::ApplyBackground(restored, defaults.backgroundStyle,
+                        snapshot.editable, snapshot.hasEdgeColor, snapshot.accent, snapshot.edgeColor) &&
+                        (Mixed(member) || restored != draft);
+                }
+                if (member == &LargeIconConfig::titleDirection &&
+                    (Mixed(&LargeIconConfig::autoTitleDirection) ||
+                        draft.autoTitleDirection != defaults.autoTitleDirection))
+                    return true;
+            }
+            if constexpr (std::is_same_v<T, double>)
+                if (member == &LargeIconConfig::radiusPercent &&
+                    (Mixed(&LargeIconConfig::radius) || draft.radius != defaults.radius))
+                    return true;
+            if constexpr (std::is_same_v<T, bool>)
+            {
+                if (member == &LargeIconConfig::themeColor && defaults.themeColor &&
+                    (Mixed(&LargeIconConfig::themeGradient) || draft.themeGradient))
+                    return true;
+                if (member == &LargeIconConfig::themeGradient && defaults.themeGradient &&
+                    (Mixed(&LargeIconConfig::themeColor) || draft.themeColor))
+                    return true;
+            }
+            return Mixed(member) || draft.*member != defaults.*member;
+        }};
     }
     template<class T> double NumericValue(T LargeIconConfig::* member) const
     {
@@ -718,7 +760,10 @@ struct LargeIconPagePresenter::Impl : std::enable_shared_from_this<Impl>
             input.PlaceholderText(L("largeIcon.mixed"));
             input.SelectedIndex(Mixed(&LargeIconConfig::gradient) ? -1 : draft.gradient.enabled ? 1 : 0);
         });
-        Row(panel, "largeIcon.defaultBackground", input, [](auto& self) { self.draft.gradient.enabled = false; self.Mark(&LargeIconConfig::gradient); self.Send("commit"); }, Field::Custom);
+        Row(panel, "largeIcon.defaultBackground", input, {
+            [](auto& self) { self.draft.gradient.enabled = false; self.Mark(&LargeIconConfig::gradient); self.Send("commit"); },
+            [this](const auto&) { return draft.gradient.enabled || Mixed(&LargeIconConfig::gradient); }
+        }, Field::Custom);
     }
     void Build()
     {
@@ -726,7 +771,8 @@ struct LargeIconPagePresenter::Impl : std::enable_shared_from_this<Impl>
             expansionState.insert_or_assign(key, disclosure.IsExpanded());
         disclosures.clear(); sharedRows.clear(); rowIndents.clear(); focusTargets.clear();
         if (edge) edge->Close();
-        syncing = true; synchronize.clear(); visibility.clear(); root.Children().Clear(); editors.Children().Clear(); feedback.Children().Clear();
+        syncing = true; synchronize.clear(); visibility.clear(); refreshRestores.clear();
+        root.Children().Clear(); editors.Children().Clear(); feedback.Children().Clear();
         root.Spacing(24); editors.Spacing(24); feedback.Spacing(8);
         root.HorizontalAlignment(x::HorizontalAlignment::Stretch); editors.HorizontalAlignment(x::HorizontalAlignment::Stretch);
         editorHost.HorizontalAlignment(x::HorizontalAlignment::Stretch); editorHost.HorizontalContentAlignment(x::HorizontalAlignment::Stretch);

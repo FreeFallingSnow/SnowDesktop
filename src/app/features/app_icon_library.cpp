@@ -69,6 +69,14 @@ void DesktopApp::DrainIconLibrary()
 
 snowdesktop::IconLibrarySnapshot DesktopApp::EditIconLibrary(snowdesktop::IconLibraryRequest request)
 {
+    if (request.action == "readOverride")
+    {
+        snowdesktop::IconLibrarySnapshot result;
+        result.succeeded = request.target == snowdesktop::icon_override::start ||
+            request.target == snowdesktop::icon_override::search;
+        result.hasOverride = result.succeeded && iconOverrides_.contains(request.target);
+        return result;
+    }
     const bool autoSync = request.action == "autoSyncSubscriptions";
     auto& state = EnsureIconLibrary();
     {

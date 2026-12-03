@@ -410,6 +410,16 @@ struct DockPagePresenter::Impl
     muxc::InfoBar iconStatus;
     std::function<void()> cancelIconPicker;
     std::shared_ptr<bool> iconPickerAlive = std::make_shared<bool>(true);
+    void RefreshControlIconRestore()
+    {
+        const auto refresh = [this](const auto& button, const wchar_t* target) {
+            IconLibraryRequest request; request.action = "readOverride"; request.target = target;
+            const auto state = actions.iconLibrary ? actions.iconLibrary(std::move(request)) : IconLibrarySnapshot{};
+            button.IsEnabled(state.succeeded && state.hasOverride);
+        };
+        refresh(startIconRestore, L"control:start");
+        refresh(searchIconRestore, L"control:search");
+    }
     void ChooseControlIcon(std::wstring target)
     {
         if (!active || closed || !actions.iconLibrary) return;
@@ -430,6 +440,7 @@ struct DockPagePresenter::Impl
                 const auto message = L(result.error.c_str(), L"");
                 iconStatus.Message(message);
                 iconStatus.IsOpen(!message.empty());
+                if (result.succeeded) RefreshControlIconRestore();
             }, snapshot.targetName);
     }
     void RestoreControlIcon(const std::wstring& target)
@@ -440,6 +451,7 @@ struct DockPagePresenter::Impl
         const auto message = L(result.error.c_str(), L"");
         iconStatus.Message(message);
         iconStatus.IsOpen(!message.empty());
+        if (result.succeeded) RefreshControlIconRestore();
     }
     muxc::ToggleSwitch showWindowsButtonToggle{nullptr};
     muxc::ToggleSwitch startMenuKeepTaskbarHiddenToggle{nullptr};
@@ -819,7 +831,11 @@ struct DockPagePresenter::Impl
             panel.ColumnDefinitions().Append(muxc::ColumnDefinition{});
             muxc::ColumnDefinition iconColumn; iconColumn.Width(mux::GridLengthHelper::Auto()); panel.ColumnDefinitions().Append(iconColumn);
         }
-        for (const auto& button : {startIconRestore, searchIconRestore}) muxc::Grid::SetColumn(button, 1);
+        for (const auto& button : {startIconRestore, searchIconRestore})
+        {
+            muxc::Grid::SetColumn(button, 1);
+            button.IsEnabled(false);
+        }
         for (const auto& button : {startIconBeautify, searchIconBeautify})
         {
             muxc::Grid::SetColumn(button, 2);
@@ -3356,6 +3372,7 @@ struct DockPagePresenter::Impl
             control->savedThemes->SyncSelection(TaskbarSceneIndex(dock.*control->member), snapshot.values);
         UpdateDependentStates();
         updatingControls = previousUpdating;
+        if (newGeneration && active) RefreshControlIconRestore();
     }
 
     mux::FrameworkElement FocusTarget(std::string_view id, SettingsFocusPrerequisite* prerequisite) const noexcept
@@ -3827,7 +3844,14 @@ void DockPagePresenter::Activate() noexcept
     {
         impl_->active = true;
         impl_->confirmationGate->active = true;
-        try { impl_->runtimeTimer.Start(); impl_->RefreshTaskbarRuntimeState(); impl_->monitorOverrides->Refresh(); } catch (...) {}
+        try
+        {
+            impl_->runtimeTimer.Start();
+            impl_->RefreshTaskbarRuntimeState();
+            impl_->monitorOverrides->Refresh();
+            impl_->RefreshControlIconRestore();
+        }
+        catch (...) {}
     }
 }
 
