@@ -336,52 +336,42 @@ local function drawGroupList(model, w, h, cx, cy, orbit, diameter, theme)
         model.groupOpen and 0xF00D or 0xF0C9, accent, theme, model.groupOpen, "group.toggle")
     if model.groupOpen then
         local half = diameter/2
-        -- Leave a full button's width between the last choice and the toggle.
-        local gap = diameter+margin
-        local finish = math.pi/2-2*math.asin(gap/(2*orbit))
-        local topLimit = math.asin(math.max(-1, (margin+half-cy)/orbit))
-        local start = math.max(topLimit, math.min(math.rad(15), finish-math.rad(50)))
-        local span = finish-start
-        local left = math.max(0, math.floor(cx+orbit*math.min(math.cos(start), math.cos(finish))-half))
-        local right = math.min(w, math.ceil(cx+orbit*math.cos(math.max(start, math.min(0,finish)))+half))
+        local step = 2*math.asin((diameter+margin)/(2*orbit))
+        local count = math.min(#model.groups, math.max(1, math.floor(math.rad(78)/step)))
+        -- Seat the nearest choice one step from the toggle. Any unused arc
+        -- is beyond the furthest choice, where it cannot open a gap here.
+        local finish = math.pi/2-step
+        local start = math.pi/2-count*step
+        local left = math.max(0, math.floor(cx+orbit*math.cos(finish)-half))
+        local right = math.min(w, math.ceil(cx+orbit*math.cos(start)+half))
         local top = math.floor(cy+orbit*math.sin(start)-half)
         local bottom = math.ceil(cy+orbit*math.sin(finish)+half)
-        local viewHeight = bottom-top
-        -- Convert wheel travel to an angle while keeping a full step between buttons.
-        local step = math.min(viewHeight, math.ceil(viewHeight*diameter*1.15/(orbit*span)))
-        local extent = step*#model.groups
-        local maximum = math.max(0, extent-viewHeight)
+        local maximum = #model.groups-count
         local offset = math.min(model.groupOffset or 0, maximum)
         interaction.region({key=GROUP_SCROLL,
-            shape={type="rect", x=left, y=top, width=right-left, height=viewHeight},
+            shape={type="rect", x=left, y=top, width=right-left, height=bottom-top},
             events={wheel={id=GROUP_SCROLL}}})
+        local first = math.floor(offset+0.5)+1
         if model.revealActiveGroup then
             model.revealActiveGroup = nil
-            local selectedTop = (activeIndex-1)*step
-            if selectedTop < offset or selectedTop+step > offset+viewHeight then
-                offset = math.max(0, math.min(maximum, selectedTop-math.floor((viewHeight-step)/2)))
+            if activeIndex < first or activeIndex >= first+count then
+                offset = math.max(0, math.min(maximum, activeIndex-1-math.floor(count/2)))
+                first = offset+1
             end
         end
-        model.groupOffset, model.groupMaximum, model.groupStep = offset, maximum, step
-        local spare = math.max(0, viewHeight-extent)
-        local fade = math.min(step, viewHeight*0.40)
-        local first = math.max(1, math.ceil((offset-spare)/step+0.5))
-        local last = math.min(#model.groups, math.floor((offset-spare+viewHeight)/step+0.5))
+        model.groupOffset, model.groupMaximum = offset, maximum
+        local last = first+count-1
         for i = first, last do
             local source = model.groups[i]
-            local center = spare+(i-0.5)*step-offset
             local opacity = 1
-            if offset > 0 then opacity = math.min(opacity, center/fade) end
-            if offset < maximum then opacity = math.min(opacity, (viewHeight-center)/fade) end
-            if opacity >= 0.05 then
-                local t = center/viewHeight
-                local angle = start+span*t
-                local x, y = cx+orbit*math.cos(angle), cy+orbit*math.sin(angle)
-                local symbol = source.title ~= "" and utf8.char(utf8.codepoint(source.title)) or 0xF07B
-                hint = groupButton("group.source." .. source.reference, x, y, diameter,
-                    source.title ~= "" and source.title or switchLabel, symbol,
-                    accent, theme, source.active, "group.choose", source.reference, opacity) or hint
-            end
+            if first > 1 then opacity = math.min(opacity, 0.58+0.25*(i-first)) end
+            if last < #model.groups then opacity = math.min(opacity, 0.58+0.25*(last-i)) end
+            local angle = finish-(last-i)*step
+            local x, y = cx+orbit*math.cos(angle), cy+orbit*math.sin(angle)
+            local symbol = source.title ~= "" and utf8.char(utf8.codepoint(source.title)) or 0xF07B
+            hint = groupButton("group.source." .. source.reference, x, y, diameter,
+                source.title ~= "" and source.title or switchLabel, symbol,
+                accent, theme, source.active, "group.choose", source.reference, opacity) or hint
         end
     end
     if hint then
@@ -579,13 +569,11 @@ local function event(_, model, e)
             if not model.groupTransition then stop(model) end
             widget.invalidate()
         elseif e.id == GROUP_SCROLL then
-            if not model.groupOpen or not model.groupStep then return end
-            local offset = math.max(0, math.min(model.groupMaximum,
-                model.groupOffset-(e.delta or 0)*model.groupStep/120))
-            if offset ~= model.groupOffset then
-                model.groupOffset = offset
-                widget.invalidate()
-            end
+            if not model.groupOpen or not model.groupMaximum then return end
+            local previous = model.groupOffset
+            local offset = math.max(0, math.min(model.groupMaximum, previous-(e.delta or 0)/120))
+            model.groupOffset = offset
+            if math.floor(offset+0.5) ~= math.floor(previous+0.5) then widget.invalidate() end
         elseif e.id == "group.choose" then
             local currentIndex, targetIndex
             for i, source in ipairs(model.groups) do
