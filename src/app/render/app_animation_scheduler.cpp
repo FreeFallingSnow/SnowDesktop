@@ -25,20 +25,19 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
     NormalizeGeneralAnimationSettings(generalSettings_);
     NormalizeDockSettings(dockSettings_);
     if (systemChanged) (void)motion::SystemAnimationsEnabled(true);
-    const bool transitionChanged = systemChanged ||
-        motion::detail::mode.load() != generalSettings_.animationMode ||
-        motion::detail::popupEffect.load() != generalSettings_.popupAnimationEffect ||
-        motion::detail::speed.load() != generalSettings_.animationSpeed;
-    const bool windowChanged = transitionChanged ||
-        motion::RuntimeWindowEffect() != dockSettings_.windowEffect;
-    const bool pageNotifyPolicyChanged =
-        motion::detail::mode.load() != generalSettings_.animationMode ||
-        motion::detail::popupEffect.load() != generalSettings_.popupAnimationEffect ||
-        motion::detail::speed.load() != generalSettings_.animationSpeed;
+    const bool modeChanged = motion::detail::mode.load() != generalSettings_.animationMode;
+    const bool popupChanged = motion::detail::popupEffect.load() != generalSettings_.popupAnimationEffect;
+    const bool speedChanged = motion::detail::speed.load() != generalSettings_.animationSpeed;
+    const bool frameLimitChanged = motion::detail::frameLimit.load() != generalSettings_.animationFrameLimit;
+    const int windowEffect = snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::WindowMinimize)
+        ? dockSettings_.windowEffect : 0;
+    const bool windowBehaviorChanged = systemChanged || modeChanged || motion::RuntimeWindowEffect() != windowEffect;
+    const bool pageNotifyPolicyChanged = modeChanged || popupChanged || speedChanged;
+    const bool transitionChanged = systemChanged || pageNotifyPolicyChanged;
     motion::SetRuntimePreferences(generalSettings_.animationMode,
         generalSettings_.popupAnimationEffect, generalSettings_.animationSpeed,
         generalSettings_.animationFrameLimit, generalSettings_.animationEnergySaver,
-        generalSettings_.animationOnBattery, (snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::WindowMinimize) ? dockSettings_.windowEffect : 0),
+        generalSettings_.animationOnBattery, windowEffect,
         static_cast<int>(dockSettings_.position));
 
     const bool fade = generalSettings_.popupAnimationEffect == motion::Fade;
@@ -73,7 +72,7 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
             }
         }
     }
-    if (windowChanged)
+    if (transitionChanged || windowBehaviorChanged)
     {
         if (quickNavigation_->animation.IsAnimating())
         {
@@ -90,12 +89,12 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
     ConfigureQuickNavigationAnimation();
     if (widgetEngine_)
         widgetEngine_->ApplyHostAnimationPreferences();
-    if (windowChanged && dockWindowTransition_)
+    if (windowBehaviorChanged && dockWindowTransition_)
         dockWindowTransition_->CompleteImmediately();
-    if (windowChanged && windowEdgeReveal_)
+    if (windowEdgeReveal_)
     {
-        ResetWindowEdgeReveal();
-        UpdateDockExternalMinimizeTargets();
+        if (windowBehaviorChanged) ResetWindowEdgeReveal();
+        if (windowBehaviorChanged || speedChanged || frameLimitChanged) UpdateDockExternalMinimizeTargets();
     }
     if (!motion::RuntimeAnimationsEnabled() || !HasDockLaunchAnimation())
     {

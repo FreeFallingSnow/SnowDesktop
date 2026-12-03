@@ -1492,16 +1492,16 @@ std::optional<LARGE_INTEGER> DockWindowTransition::BeginDesktopSlideOut(LARGE_IN
     if (effect_ != DesktopEdgeSlideEffect || direction_ != DockWindowTransitionDirection::Minimize ||
         !IsActive() || animationToken_)
         return std::nullopt;
-    if (!beginTime.QuadPart)
-    {
-        LARGE_INTEGER frequency{};
-        if (QueryPerformanceFrequency(&frequency) && frequency.QuadPart > 0)
-            beginTime = NextCompositionFrameTime(compositionDevice_.Get(), frequency);
-    }
-    if (beginTime.QuadPart && HasDesktopSlideSource() &&
+    LARGE_INTEGER frequency{};
+    if (QueryPerformanceFrequency(&frequency) && frequency.QuadPart > 0 && HasDesktopSlideSource() &&
         (!minimizeObserved_ || IsIconic(sourceWindow_)) &&
         snowdesktop::animation::RuntimeAnimationsEnabled() && ScheduleAnimationWake(beginTime))
-        return beginTime;
+    {
+        // Propagate the actual compositor start to windows joining this slide.
+        LARGE_INTEGER actualStart{};
+        actualStart.QuadPart = std::llround(animationStartTimeMs_ * static_cast<double>(frequency.QuadPart) / 1000.0);
+        return actualStart;
+    }
     LogAbort(L"desktop-slide-start");
     Finish();
     return std::nullopt;
@@ -1745,13 +1745,28 @@ bool DockWindowTransition::Reverse(
     externalMinimizeDeadline_ = 0;
     externalMinimizeObservationDeadline_ = 0;
 
+    LARGE_INTEGER reverseBegin{};
+    double sampleTime = MonotonicTimeMilliseconds();
+    if (effect_ == DesktopEdgeSlideEffect && compositionTimelineActive_ && restoredGeometryReady &&
+        EqualRect(&restoreGeometryRect_, &windowRect_))
+    {
+        LARGE_INTEGER frequency{};
+        if (QueryPerformanceFrequency(&frequency) && frequency.QuadPart > 0)
+        {
+            reverseBegin = NextCompositionFrameTime(compositionDevice_.Get(), frequency);
+            if (reverseBegin.QuadPart)
+                sampleTime = static_cast<double>(reverseBegin.QuadPart) * 1000.0 /
+                    static_cast<double>(frequency.QuadPart);
+        }
+    }
+    const bool replaceTimeline = reverseBegin.QuadPart != 0;
     const double progress = preparingRestore_ || awaitingShowDesktopDockStack_
-        ? 0.0 : std::clamp((MonotonicTimeMilliseconds() - animationStartTimeMs_) /
+        ? 0.0 : std::clamp((sampleTime - animationStartTimeMs_) /
             std::max(1.0, animationDurationMs_), 0.0, 1.0);
-    // A cached frame can match the handoff pose while the compositor is
-    // still advancing its timeline. Replace the curves with that pose.
-    if (compositionTimelineActive_) hasLastFrame_ = false;
-    if (!ApplyFrame(progress)) return false;
+    // Switch matching edge geometry in one compositor commit. Other paths
+    // still use a held pose while rebinding or waiting for the Dock stack.
+    if (compositionTimelineActive_ && !replaceTimeline) hasLastFrame_ = false;
+    if (!ApplyFrame(progress, !replaceTimeline)) return false;
     compositionTimelineActive_ = false;
     awaitingShowDesktopDockStack_ = false;
     RemovePropW(hwnd_, DesktopDockStackReadyProperty);
@@ -1872,7 +1887,7 @@ bool DockWindowTransition::Reverse(
         Finish();
         return false;
     }
-    if (!ScheduleAnimationWake())
+    if (!ScheduleAnimationWake(reverseBegin))
     {
         Finish();
         return false;
@@ -2471,9 +2486,9 @@ bool DockWindowTransition::StartAttractionTimeline()
 bool DockWindowTransition::CommitCompositionTimeline(
     std::span<IDCompositionAnimation* const> animations, LARGE_INTEGER begin)
 {
-    LARGE_INTEGER frequency{};
-    if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0) return false;
-    if (!begin.QuadPart) begin = NextCompositionFrameTime(compositionDevice_.Get(), frequency);
+    LARGE_INTEGER frequency{}, now{};
+    if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0 || !QueryPerformanceCounter(&now)) return false;
+    if (begin.QuadPart <= now.QuadPart) begin = NextCompositionFrameTime(compositionDevice_.Get(), frequency);
     if (!begin.QuadPart) return false;
     // All properties and the completion wake use the same clock. Building or
     // rebinding the scene must not consume the beginning of the animation.
@@ -2594,6 +2609,15 @@ bool DockWindowTransition::ScheduleAnimationWake(LARGE_INTEGER beginTime)
     {
         if (!StartCompositionTimeline(retiring, beginTime))
             return false;
+        if (effect_ == DesktopEdgeSlideEffect && !retiring && diagnosticCallback_)
+        {
+            wchar_t message[240]{};
+            swprintf_s(message, L"Show Desktop: edge timeline hwnd=%p presentation=%p direction=%ls durationMs=%.1f scale=%.2f",
+                static_cast<void*>(sourceWindow_), static_cast<void*>(hwnd_),
+                direction_ == DockWindowTransitionDirection::Restore ? L"restore" : L"minimize",
+                animationDurationMs_, snowdesktop::animation::RuntimeDurationScale());
+            diagnosticCallback_(message);
+        }
         animationToken_ = animationScheduler_->ScheduleOnce(
             static_cast<UINT>(std::ceil(std::max(1.0,
                 animationStartTimeMs_ + animationDurationMs_ - MonotonicTimeMilliseconds()))) + 2,
@@ -2645,7 +2669,7 @@ bool DockWindowTransition::ScheduleAnimationWake(LARGE_INTEGER beginTime)
     return animationToken_ != 0;
 }
 
-bool DockWindowTransition::ApplyFrame(double progress)
+bool DockWindowTransition::ApplyFrame(double progress, bool render)
 {
     if (!hwnd_ || !compositionSharedWindowActive_)
         return false;
@@ -2660,7 +2684,7 @@ bool DockWindowTransition::ApplyFrame(double progress)
     const int width = std::max(1L, frame.right - frame.left);
     const int height =
         std::max(1L, frame.bottom - frame.top);
-    if (UsesCompositionImage() &&
+    if (render && UsesCompositionImage() &&
         !ApplyOcclusion(imageHostRect_))
         return false;
     BYTE frameOpacity =
@@ -2701,7 +2725,7 @@ bool DockWindowTransition::ApplyFrame(double progress)
     if (!geometryChanged && !opacityChanged)
         return true;
 
-    if (UsesCompositionImage())
+    if (render && UsesCompositionImage())
     {
         if (!compositionImageActive_ ||
             !compositionDevice_ ||

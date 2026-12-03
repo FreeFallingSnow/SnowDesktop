@@ -1227,7 +1227,7 @@ void DockWindowPreview::StartSlide(POINT destination)
     const double duration = 150.0 * snowdesktop::animation::RuntimeDurationScale();
     const POINT origin = slideOffset_;
     slideToken_ = scheduler_->StartAnimation(snowdesktop::UiAnimationSurface::Popup,
-        [this, started, duration, origin, destination](double now) {
+        [this, started, duration, origin, destination, arrived = false](double now) mutable {
             const double progress = snowdesktop::animation::RuntimeAnimationsEnabled()
                 ? std::clamp((now - started) / duration, 0.0, 1.0) : 1.0;
             const double remaining = 1.0 - progress;
@@ -1245,6 +1245,7 @@ void DockWindowPreview::StartSlide(POINT destination)
                 MoveSlideCards();
             }
             if (progress < 1.0) return true;
+            if (slideClosing_ && !std::exchange(arrived, true)) return true;
             slideToken_ = 0;
             if (slideClosing_) Hide();
             else RefreshPointerTracking();
@@ -1423,11 +1424,10 @@ void DockWindowPreview::Dismiss()
     ClearToolbarTooltips();
     pressedToolbar_.reset();
     const POINT towardDock = PreviewOffsetTowardDock(dockPosition_, dpi_);
-    POINT openingOffset = PreviewSlideOutOffset(panelRect_, transitionOriginScreen_, dockPosition_, dpi_);
-    if (!openingOffset.x && !openingOffset.y) openingOffset = towardDock;
-    // During a rapid switch, retrace the reveal axis from the current card position.
-    StartSlide({towardDock.x ? openingOffset.x : slideOffset_.x,
-        towardDock.y ? openingOffset.y : slideOffset_.y});
+    // Closing cards no longer take input, so they can complete the full
+    // distance toward the Dock without the opening pointer clearance.
+    StartSlide({towardDock.x ? towardDock.x : slideOffset_.x,
+        towardDock.y ? towardDock.y : slideOffset_.y});
 }
 
 void DockWindowPreview::ScheduleHide()

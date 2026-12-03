@@ -252,7 +252,7 @@ private:
     bool StartCompositionTimeline(bool opacityOnly, LARGE_INTEGER beginTime);
     bool CommitCompositionTimeline(std::span<IDCompositionAnimation* const> animations, LARGE_INTEGER beginTime = {});
     bool ScheduleAnimationWake(LARGE_INTEGER beginTime = {});
-    bool ApplyFrame(double progress);
+    bool ApplyFrame(double progress, bool render = true);
     bool ApplyOcclusion(const RECT& hostBounds);
     void LogPresentation(int requestedEffect,
         const wchar_t* fallbackStage);
