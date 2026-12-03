@@ -36,7 +36,6 @@
 
 #include <imm.h>
 #include <shldisp.h>
-#include <chrono>
 
 // Main desktop-window message dispatch.
 
@@ -210,27 +209,21 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (stagedHelper) SetPropW(hwnd, Reveal::DockDeferredStackProperty, ULongToHandle(action));
         else RemovePropW(hwnd, Reveal::DockDeferredStackProperty);
         auto helper = windowSupport.PrepareShowDesktop({action, deadline, groupBegin.QuadPart});
-        const bool deferDockStack = stagedHelper && helper.valid();
+        const bool deferDockStack = stagedHelper && helper;
         const bool localPrepared = windowEdgeReveal_->StartShellMinimizeBatch(deadline, action, slideToEdge,
-            d2dDevice_.Get(), dcompDevice_.Get(), helper.valid() ? groupBegin : LARGE_INTEGER{}, dockBoundary,
+            d2dDevice_.Get(), dcompDevice_.Get(), helper ? groupBegin : LARGE_INTEGER{}, dockBoundary,
             deferDockStack);
-        if (!helper.valid()) return localPrepared;
+        if (!helper) return localPrepared;
 
         // Both exchanges share Explorer's original deadline.
-        const auto waitForHelper = [deadline](std::future<bool>& work) {
-            const auto remaining = minimize::RemainingRequestTime(deadline, GetTickCount());
-            if (!work.valid() || work.wait_for(std::chrono::milliseconds(remaining)) != std::future_status::ready)
-                return false;
-            try { return work.get(); }
-            catch (const std::future_error&) { return false; }
-        };
-        const bool helperPrepared = waitForHelper(helper);
+        const bool helperPrepared = helper->Wait(minimize::RemainingRequestTime(deadline, GetTickCount()));
         if (!slideToEdge && (deferDockStack || localPrepared) && helperPrepared)
         {
             // Transfer both providers' prepared images in one front-to-back
             // pass so a later image cannot jump over an earlier one.
             auto alignment = windowSupport.PrepareShowDesktop({action, deadline, 0}, true);
-            const bool aligned = waitForHelper(alignment);
+            const bool aligned = alignment && alignment->Wait(minimize::RemainingRequestTime(deadline, GetTickCount()),
+                deferDockStack);
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
                 aligned ? L"Show Desktop: mixed Dock stack aligned by administrator provider" :
                     L"Show Desktop: mixed Dock stack alignment unavailable", DiagnosticLogLevel::Debug);
