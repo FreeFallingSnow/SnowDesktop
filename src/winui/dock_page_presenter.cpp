@@ -3012,7 +3012,7 @@ struct DockPagePresenter::Impl
         muxa::AutomationProperties::SetName(runningAreaScope, runningAreaScopeRow.label.Text());
         ReplaceComboItems(runningAreaScope, {
             {"settings.dock.runningAreaScope.all", L"All"},
-            {"settings.dock.runningAreaScope.current", L"Current screen only"},
+            {"settings.dock.runningAreaScope.current", L"Current screen"},
         });
         monitorOverrides->Refresh();
         muxa::AutomationProperties::SetName(

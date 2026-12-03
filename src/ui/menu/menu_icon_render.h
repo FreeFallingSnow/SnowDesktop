@@ -189,6 +189,10 @@ SIZE MeasureItem(HDC dc, HFONT textFont, const ItemView& item,
 int MeasureItemHeight(HDC dc, HFONT textFont, const ItemView& item,
     const Metrics& metrics, int rowWidth);
 
+enum class LabelLayout { Row, InlineAction, QuickAction };
+bool LabelOverflows(HDC dc, HFONT textFont, const ItemView& item, const RECT& bounds,
+    const Palette& palette, const Metrics& metrics, LabelLayout layout);
+
 /** @brief 绘制完整菜单项，包括背景、文字、图标、勾选和子菜单箭头。 */
 bool DrawItem(HDC dc, HFONT textFont, HFONT iconFont,
     const ItemView& item, const RECT& bounds, UINT itemState,

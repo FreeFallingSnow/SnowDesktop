@@ -133,6 +133,7 @@ struct Popup
     int parentItem = -1;
     int hoveredItem = -1;
     int keyboardItem = -1;
+    bool hoverNeedsReport = false;
     int scrollOffset = 0;
     snowdesktop::touch_input::Contact touchContact;
     int touchStartScroll = 0;
@@ -647,10 +648,15 @@ public:
             return 0;
         case WM_MOUSELEAVE:
             if (popup.scrollHover) { popup.scrollHover = 0; Render(popup); }
-            if (popup.depth == ActiveDepth() &&
-                popup.hoveredItem >= 0 &&
-                !HasOpenChild(popup))
-                SetHoveredItem(popup, -1, false);
+            if (popup.depth == ActiveDepth() && popup.hoveredItem >= 0)
+            {
+                if (HasOpenChild(popup))
+                {
+                    ReportHoveredItem(popup, -1, false);
+                    popup.hoverNeedsReport = true;
+                }
+                else SetHoveredItem(popup, -1, false);
+            }
             return 0;
 
         case WM_LBUTTONDOWN:
@@ -1798,12 +1804,17 @@ private:
             KillTimer(parentWindow, kSubmenuCloseTimer);
         }
         if (popup.hoveredItem == index && !keyboard)
+        {
+            if (std::exchange(popup.hoverNeedsReport, false))
+                ReportHoveredItem(popup, index, false);
             return;
+        }
 
         KillTimer(popup.hwnd, kSubmenuOpenTimer);
         KillTimer(popup.hwnd, kSubmenuCloseTimer);
         popup.hoveredItem = keyboard ? -1 : index;
         popup.keyboardItem = keyboard ? index : -1;
+        popup.hoverNeedsReport = false;
         ReportHoveredItem(popup, index, keyboard);
         if (updateChildren && index >= 0 &&
             static_cast<size_t>(index) < popup.items->size() &&
@@ -1859,6 +1870,31 @@ private:
             {
                 info.command = hovered.command;
                 info.itemScreenRect = ItemScreenRect(popup, index);
+            }
+            if (!keyboard && !hovered.separator && !hovered.textInput && !hovered.label.empty())
+            {
+                const bool quick = UsesQuickActionStrip(popup, hovered);
+                const auto tab = hovered.label.find(L'\t');
+                const bool inlineStatus = hovered.inlineAction && !IsTextInputEditor(popup) &&
+                    tab != std::wstring::npos;
+                const auto layout = quick ? menu_icon::LabelLayout::QuickAction
+                    : hovered.inlineAction && !inlineStatus ? menu_icon::LabelLayout::InlineAction
+                    : menu_icon::LabelLayout::Row;
+                const menu_icon::ItemView view{hovered.label.c_str(), hovered.glyph.c_str(),
+                    false, !hovered.inlineAction && !hovered.children.empty(), hovered.checked,
+                    hovered.quickIcon, hovered.image, hovered.builtinIcon};
+                const RECT bounds = ItemScreenRect(popup, index);
+                if (const HDC dc = GetDC(popup.hwnd))
+                {
+                    const bool overflow = menu_icon::LabelOverflows(dc, quick ? quickTextFont_ : textFont_,
+                        view, bounds, palette_, quick || hovered.inlineAction ? metrics_ : popup.rowMetrics, layout);
+                    ReleaseDC(popup.hwnd, dc);
+                    if (overflow)
+                    {
+                        info.clippedTitle = hovered.label.substr(0, tab);
+                        info.itemScreenRect = bounds;
+                    }
+                }
             }
         }
         options_.onHover(info);

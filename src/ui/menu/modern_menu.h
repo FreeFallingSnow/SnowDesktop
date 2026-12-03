@@ -100,6 +100,7 @@ struct HoverInfo
     HWND popupWindow = nullptr;
     int depth = 0;
     bool keyboard = false;
+    std::wstring clippedTitle;
 };
 
 /**

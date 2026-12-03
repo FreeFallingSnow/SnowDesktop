@@ -864,47 +864,59 @@ UINT DesktopApp::ShowModernMenu(
         }
     }
     if (configure) configure(options);
-    std::optional<snowdesktop::NativeTooltip> clipboardTooltip;
-    if (std::ranges::any_of(items, [](const auto& item) { return item.command == kContextPasteAsFileCommand; }))
-    {
-        clipboardTooltip.emplace();
-        clipboardTooltip->SetMenuFeedback(true);
-        options.onHover = [this, &tooltip = *clipboardTooltip, hover = std::move(options.onHover)](
-            const snowdesktop::modern_menu::HoverInfo& hit) {
-            namespace actions = snowdesktop::clipboard_menu_actions;
-            const auto* action = actions::Find(hit.command);
-            snowdesktop::external_drop_content::ClipboardContentFormats content;
-            if (action) HasPasteableFileClipboardData(&content);
-            if (!action || !actions::AcceptsContent(*action, content))
-                tooltip.Hide();
+    std::optional<snowdesktop::NativeTooltip> menuTooltip;
+    const bool hasClipboardActions = std::ranges::any_of(items,
+        [](const auto& item) { return item.command == kContextPasteAsFileCommand; });
+    options.onHover = [this, &menuTooltip, hasClipboardActions, hover = std::move(options.onHover)](
+        const snowdesktop::modern_menu::HoverInfo& hit) {
+        namespace actions = snowdesktop::clipboard_menu_actions;
+        const auto* action = hasClipboardActions ? actions::Find(hit.command) : nullptr;
+        snowdesktop::external_drop_content::ClipboardContentFormats content;
+        if (action) HasPasteableFileClipboardData(&content);
+        std::wstring hint = hit.clippedTitle;
+        if (action && actions::AcceptsContent(*action, content))
+        {
+            if (!hint.empty()) hint += L"\n\n";
+            if (action->ocrOutput == actions::OcrOutput::Clipboard)
+                hint += _LW("app.menu.copy_recognized_clipboard_text_hint");
+            else if (action->ocrOutput == actions::OcrOutput::TextFile)
+                hint += _LW("app.menu.recognize_clipboard_image_hint");
+            else if (!action->textFormat)
+                hint += _LW("app.menu.paste_image_as_file_hint");
+            else if (content.html && snowdesktop::clipboard_text_file::SupportsRichText(*action->textFormat))
+                hint += _LFW("app.menu.paste_rich_text_as_file_hint", std::wstring(action->Extension()));
             else
+                hint += _LFW("app.menu.paste_text_as_file_hint", std::wstring(action->Extension()));
+        }
+        if (hint.empty())
+        {
+            if (menuTooltip) menuTooltip->Hide();
+        }
+        else
+        {
+            if (!menuTooltip)
             {
-                std::wstring hint;
-                if (action->ocrOutput == actions::OcrOutput::Clipboard)
-                    hint = _LW("app.menu.copy_recognized_clipboard_text_hint");
-                else if (action->ocrOutput == actions::OcrOutput::TextFile)
-                    hint = _LW("app.menu.recognize_clipboard_image_hint");
-                else if (!action->textFormat)
-                    hint = _LW("app.menu.paste_image_as_file_hint");
-                else if (content.html && snowdesktop::clipboard_text_file::SupportsRichText(*action->textFormat))
-                    hint = _LFW("app.menu.paste_rich_text_as_file_hint", std::wstring(action->Extension()));
-                else
-                    hint = _LFW("app.menu.paste_text_as_file_hint", std::wstring(action->Extension()));
-                tooltip.Configure(snowdesktop::modern_menu::ActiveRootWindow(), dcompDevice_.Get(),
-                    dwriteFactory_.Get(), snowdesktop::NativeTooltipAppearance());
-                tooltip.SetTarget("clipboard.paste_as_file." + std::to_string(action->command), std::move(hint), hit.itemScreenRect,
-                    snowdesktop::NativeTooltipPlacement::Below);
+                menuTooltip.emplace();
+                menuTooltip->SetMenuFeedback(true);
             }
-            if (hover) hover(hit);
-        };
-        options.zOrderCompanion = [&tooltip = *clipboardTooltip, other = std::move(options.zOrderCompanion)] {
-            const HWND window = other ? other() : nullptr;
-            return IsWindowVisible(window) || !tooltip.Visible() ? window : tooltip.Window();
-        };
-    }
+            menuTooltip->Configure(snowdesktop::modern_menu::ActiveRootWindow(), dcompDevice_.Get(),
+                dwriteFactory_.Get(), snowdesktop::NativeTooltipAppearance());
+            const auto key = "menu.hover." + std::to_string(reinterpret_cast<UINT_PTR>(hit.popupWindow)) +
+                '.' + std::to_string(hit.command) + '.' + std::to_string(hit.itemScreenRect.left) +
+                '.' + std::to_string(hit.itemScreenRect.top);
+            menuTooltip->SetTarget(key, std::move(hint), hit.itemScreenRect,
+                snowdesktop::NativeTooltipPlacement::Below);
+        }
+        if (hover) hover(hit);
+    };
+    options.zOrderCompanion = [&menuTooltip, other = std::move(options.zOrderCompanion)] {
+        const HWND window = other ? other() : nullptr;
+        return IsWindowVisible(window) || !menuTooltip || !menuTooltip->Visible()
+            ? window : menuTooltip->Window();
+    };
     const snowdesktop::modern_menu::Result result =
         snowdesktop::modern_menu::Show(items, options);
-    if (clipboardTooltip) clipboardTooltip->Close();
+    if (menuTooltip) menuTooltip->Close();
     if (exitReason) *exitReason = result.reason;
     if (result.command == kContextManageMenuCommand)
     {
