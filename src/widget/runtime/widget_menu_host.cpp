@@ -107,8 +107,9 @@ static bool ReadMenuItemVisibility(lua_State* state, std::string_view surface,
 std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
     const std::wstring& widgetId, int x, int y,
     std::string_view surface, bool componentScopeOnly,
-    const LuaWidgetMenuItem* refreshTarget, HMONITOR barMonitor)
+    const LuaWidgetMenuItem* refreshTarget, HMONITOR barMonitor, std::string* collectionItem)
 {
+    if (collectionItem) collectionItem->clear();
     std::vector<LuaWidgetMenuItem> result;
     int idx = FindWidget(widgetId);
     if (idx < 0) return result;
@@ -164,12 +165,17 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
         SetWidgetRectContext(d2dState_, barFrame ? barFrame->bounds : BoundsForSurface(w, surface));
         bool invoked = false;
         std::string error;
+        const bool pickMember = collectionItem && !componentScopeOnly && !refreshTarget && surface == "desktop" &&
+            w.nativeCollectionAttached && w.manifest.extendsCollection &&
+            WidgetDeclaresFeature(w, "collection.renderer.itemMenu");
         struct MenuRequestArguments
         {
             const snowdesktop::widget_runtime::InteractionAction* action;
             const std::string* targetKey;
             std::string_view surface;
-        } arguments{&requestAction, &targetKey, surface};
+            bool pickMember;
+            int x, y;
+        } arguments{&requestAction, &targetKey, surface, pickMember, x, y};
         if (!snowdesktop::lua_runtime::ProtectedHostCall(state,
                 +[](lua_State* inner) {
                     const auto& input = *static_cast<MenuRequestArguments*>(lua_touserdata(inner, 1));
@@ -188,6 +194,11 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
                         snowdesktop::widget_runtime::InteractionAction::ContextMenuScope::Component
                             ? "component" : "element");
                     lua_setfield(inner, -2, "scope");
+                    if (input.pickMember)
+                    {
+                        lua_pushinteger(inner, input.x); lua_setfield(inner, -2, "x");
+                        lua_pushinteger(inner, input.y); lua_setfield(inner, -2, "y");
+                    }
                     return 1;
                 }, &arguments, 1, error))
         {
@@ -221,6 +232,26 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
         const auto pushField = [&](int index, const char* field) {
             return PushProtectedMenuField(state, index, field, descriptorDeadline, menuError);
         };
+        if (pickMember)
+        {
+            if (!pushField(-1, "collectionItem"))
+            {
+                RuntimeRecordError(widgetId, menuError);
+                return result;
+            }
+            if (lua_type(state, -1) == LUA_TSTRING)
+            {
+                size_t length = 0;
+                const auto* value = lua_tolstring(state, -1, &length);
+                const std::string_view requested(value, length);
+                const auto& items = w.collectionPresentation.items;
+                const auto item = std::find_if(items.begin(), items.end(),
+                    [&](const auto& entry) { return entry.available && entry.reference == requested; });
+                if (item != items.end()) *collectionItem = item->reference;
+                return result;
+            }
+            lua_pop(state, 1);
+        }
         std::function<bool(int, int, std::vector<LuaWidgetMenuItem>&)>
             parseMenuItems;
         parseMenuItems = [&](int tableIndex, int depth,

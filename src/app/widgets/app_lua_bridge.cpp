@@ -3,6 +3,7 @@
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "widget/runtime/widget_engine.h"
+#include "widget/tasks/widget_app_task_executor.h"
 #include "common/utils.h"
 #include "ui/input/text_input_window.h"
 #include "navigation/everything_search.h"
@@ -13,6 +14,34 @@
 #include "shell/shell_item_display_name.h"
 
 // Lua widget data conversion and application-service bridge.
+
+std::optional<DesktopApp::StorageRendererMember> DesktopApp::FindStorageRendererMember(
+    size_t widgetIndex, std::string_view reference) const
+{
+    if (widgetIndex >= widgets_.size()) return std::nullopt;
+    const auto& owner = widgets_[widgetIndex];
+    if (!owner.HasCollectionRenderer()) return std::nullopt;
+    for (const auto& container : containers_)
+    {
+        const auto* view = dynamic_cast<const WidgetContainer*>(container.get());
+        if (!view || view->GetWidgetData() != &owner) continue;
+        const auto* model = view->GetContentViewData();
+        if (!model) break;
+        const auto rows = view->VisibleDropMembers(*model);
+        for (size_t row = 0; row < rows.Count(); ++row)
+        {
+            const auto& key = rows.KeyAt(row);
+            if (snowdesktop::widget_runtime::MakeWidgetItemReference("collection.renderer", WideToUtf8(key)) != reference)
+                continue;
+            const auto* source = rows.search ? (*rows.search)[row].owner : model;
+            if (!source) break;
+            const auto index = rows.search ? (*rows.search)[row].index : rows.indices ? (*rows.indices)[row] : row;
+            return StorageRendererMember{source, key, index};
+        }
+        break;
+    }
+    return std::nullopt;
+}
 
 std::string LuaWidgetWideToUtf8(const std::wstring& value)
 {

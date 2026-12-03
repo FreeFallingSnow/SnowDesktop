@@ -869,6 +869,14 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
 
     if (popupOccludesPoint)
         popupFanActionFocused_ = false;
+    else if (standaloneInputWidget < widgets_.size() && widgets_[standaloneInputWidget].HasCollectionRenderer())
+    {
+        const RECT frame = GetStandaloneWidgetFrameRect(widgets_[standaloneInputWidget]);
+        SelectWidgetOnly(standaloneInputWidget);
+        const bool chrome = HitTestStandaloneWidget(standaloneInputWidget, pt) != WidgetHit::Content;
+        ShowWidgetContextMenu(screenPt, standaloneInputWidget, {}, POINT{pt.x-frame.left, pt.y-frame.top}, "desktop", chrome);
+        return;
+    }
 
     const auto findSearchInput = [&]() -> ScrollingItemWidget* {
         if (IsPointOccludedByOpenPopup(pt))

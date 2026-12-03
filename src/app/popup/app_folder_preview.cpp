@@ -196,6 +196,9 @@ std::optional<DesktopApp::FolderPreviewTarget> DesktopApp::FindFolderPreviewTarg
             const RECT frame = view->GetFrameRect();
             if (keyboard ? (!keyboardNavInsideWidget_ || data != &widgets_[keyboardNavWidgetIndex_])
                          : !PtInRect(&frame, point)) continue;
+            // The renderer owns its icon geometry. The hidden native grid must
+            // not intercept activation or start a preview under the renderer.
+            if (data->HasCollectionRenderer() && !duringDrag) return std::nullopt;
             host = data;
             if (Supports(data->type) || data->type == DesktopWidgetType::FileGroup)
             {
@@ -267,8 +270,57 @@ bool DesktopApp::TryFolderPreviewDoubleClick(POINT point, WPARAM keyState, const
     return TryFolderPreviewActivation(point, keyState, menuPath, false);
 }
 
+bool DesktopApp::OpenStorageRendererMember(const std::wstring& rendererId, std::string_view reference)
+{
+    const auto rendererIndex = FindWidgetIndexById(rendererId);
+    if (rendererIndex >= widgets_.size()) return false;
+    const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[rendererIndex]);
+    if (owner.collectionRendererId != rendererId) return false;
+    const auto ownerIndex = FindWidgetIndexById(owner.id);
+    const auto member = FindStorageRendererMember(ownerIndex, reference);
+    if (!member) return false;
+
+    FolderPreviewTarget target;
+    target.anchor = lastMousePoint_;
+    target.hostId = owner.id;
+    target.sourceId = member->source->id;
+    target.rendererId = rendererId;
+    target.inPopup = IsCollectionPopupInteractive() && !folderPreview_ &&
+        (popupWidgetIndex_ == ownerIndex ||
+            (dockFolderPopupOpen_ && dockFolderPopupMappingWidgetId_ == owner.id));
+    target.temporary = !target.inPopup;
+
+    size_t desktopItem = static_cast<size_t>(-1);
+    if (member->source->type == DesktopWidgetType::FolderMapping)
+    {
+        target.path = member->key;
+        const auto& entries = member->source->folderEntries;
+        if (member->folderIndex < entries.size() && entries[member->folderIndex].fullPath == member->key)
+        {
+            target.knownDirectory = entries[member->folderIndex].isDirectory;
+            target.knownFile = !target.knownDirectory;
+        }
+    }
+    else
+    {
+        desktopItem = FindItemIndexByKey(member->key);
+        if (desktopItem >= items_.size()) return false;
+        const auto& item = items_[desktopItem];
+        target.path = item.parsingName;
+        target.desktopKey = item.layoutKey;
+        target.knownFile = item.fileSize.has_value();
+    }
+    const POINT anchor = target.anchor;
+    const auto path = target.path;
+    const WPARAM keyState =
+        (snowdesktop::private_pointer::KeyState(VK_CONTROL) & 0x8000 ? MK_CONTROL : 0) |
+        (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000 ? MK_SHIFT : 0);
+    if (TryFolderPreviewActivation(anchor, keyState, {}, false, 0, std::move(target))) return true;
+    return desktopItem < items_.size() ? LaunchDesktopItem(desktopItem) : LaunchPathWithShortcutPolicy(hwnd_, path);
+}
+
 bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const std::wstring& menuPath,
-    bool keyboard, std::uint64_t dragRequest)
+    bool keyboard, std::uint64_t dragRequest, std::optional<FolderPreviewTarget> rendererTarget)
 {
     using namespace snowdesktop::folder_preview;
     const bool duringDrag = dragRequest != 0;
@@ -279,8 +331,9 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
     const bool clearTriggerSelection = !fromMenu && (keyState & MK_CONTROL);
     const bool forcePreview = duringDrag || fromMenu || clearTriggerSelection;
     if (!forcePreview && !personalizationSettings_.folderDoubleClickPreview) return false;
-    auto hit = FindFolderPreviewTarget(point, keyboard, duringDrag);
+    auto hit = rendererTarget ? std::move(rendererTarget) : FindFolderPreviewTarget(point, keyboard, duringDrag);
     if (!hit || (fromMenu && !PathsEqualInsensitive(hit->path, menuPath))) return false;
+    if (!hit->rendererId.empty() && !std::filesystem::path(hit->path).is_absolute()) return false;
     if (hit->knownFile &&
         _wcsicmp(std::filesystem::path(hit->path).extension().c_str(), L".lnk") != 0) return false;
     auto target = std::move(*hit);
@@ -350,6 +403,8 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
             return;
         const size_t hostIndex = FindWidgetIndexById(hostId);
         if (!hostId.empty() && hostIndex >= widgets_.size()) return;
+        if (!target.rendererId.empty() && widgets_[hostIndex].collectionRendererId != target.rendererId)
+            return;
         if (inlineBounds)
         {
             if (hostIndex >= widgets_.size()) return;

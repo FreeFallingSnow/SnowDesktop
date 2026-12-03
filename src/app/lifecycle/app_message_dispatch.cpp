@@ -815,7 +815,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             for (size_t index = widgets_.size(); index-- > 0;)
             {
                 const auto& widget = widgets_[index];
-                if (widget.type != DesktopWidgetType::FolderMapping ||
+                if (widget.type != DesktopWidgetType::FolderMapping || widget.HasCollectionRenderer() ||
                     !snowdesktop::single_cell_widget::IsIconMode(widget) || IsGroupedWidget(widget) ||
                     (desktopIconsHidden_ && !widget.keepWhenDesktopHidden) || IsRectEmptyRect(widget.bounds))
                     continue;
@@ -1178,6 +1178,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 RECT frame = GetStandaloneWidgetFrameRect(widgets_[standaloneWidget]);
                 const std::wstring instanceId = content->id;
                 widgetEngine_->EnsureWidgetLoaded(instanceId, content->packageId);
+                lastMousePoint_ = pt;
                 widgetEngine_->InvokeMouseEvent(instanceId, "onDoubleClick",
                     pt.x - frame.left, pt.y - frame.top, 1, 0);
             }

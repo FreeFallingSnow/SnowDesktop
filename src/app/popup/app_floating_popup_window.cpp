@@ -1660,7 +1660,8 @@ void DesktopApp::PresentFloatingPopupPointerFrame(
         !luaWidgetPanelAnimation_.IsAnimating();
     // Pointer mutation already queued any changed content. Still reconcile
     // geometry, native regions and layer policy before the synchronous paint.
-    UpdateFloatingPopupWindowBounds(false, !stableCategorizedInput);
+    const bool gridOwnsFeedback = presentedGridOutsidePopup_ && IsDraggingOnGridOutsideSettledPopup();
+    UpdateFloatingPopupWindowBounds(false, !stableCategorizedInput && !gridOwnsFeedback);
     PresentPointerInteractionFrame(dragPreviewAlreadySynced);
 }
 

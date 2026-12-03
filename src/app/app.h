@@ -862,6 +862,7 @@ private:
     /** @brief 同步呈现桌面拖动及浮动 Dock 指针反馈。 */
     void PresentPointerInteractionFrame(
         bool dragPreviewAlreadySynced = false);
+    bool IsDraggingOnGridOutsideSettledPopup() const;
     void ResetPointerInteractionDamage();
     bool CollectPointerInteractionBounds(RECT& bounds);
     void PresentFloatingDockPointerHosts(
@@ -2004,6 +2005,15 @@ private:
         std::optional<POINT> luaLocalPoint = std::nullopt,
         std::string_view luaSurface = "desktop",
         bool forceComponentMenu = false);
+    struct StorageRendererMember
+    {
+        const DesktopWidget* source;
+        std::wstring key;
+        size_t folderIndex;
+    };
+    std::optional<StorageRendererMember> FindStorageRendererMember(size_t widgetIndex, std::string_view reference) const;
+    bool OpenStorageRendererMember(const std::wstring& rendererId, std::string_view reference);
+    void ShowStorageMemberContextMenu(POINT screenPoint, size_t widgetIndex, const std::string& reference);
     bool ShowHostInputContextMenu(POINT screenPoint,
         const std::wstring& widgetId, POINT localPoint,
         std::string_view surface = "desktop");
@@ -2859,6 +2869,7 @@ private:
         std::wstring desktopKey;
         std::wstring sourceId;
         std::wstring hostId;
+        std::wstring rendererId;
         std::optional<RECT> inlineBounds;
         POINT anchor{};
         bool knownDirectory = false;
@@ -2873,7 +2884,7 @@ private:
     void AppendFolderPreviewOpenMenuItem(HMENU menu, POINT point, const std::wstring& path);
     bool TryFolderPreviewDoubleClick(POINT point, WPARAM keyState, const std::wstring& menuPath = {});
     bool TryFolderPreviewActivation(POINT point, WPARAM keyState, const std::wstring& menuPath, bool keyboard,
-        std::uint64_t dragRequest = 0);
+        std::uint64_t dragRequest = 0, std::optional<FolderPreviewTarget> rendererTarget = {});
     bool UpdateFolderPreviewDragDwell(POINT point);
     void CancelFolderPreviewDragDwell();
     void ResolveFolderPreviewOverflowDrop(POINT point);
@@ -4584,6 +4595,7 @@ private:
     mutable snowdesktop::desktop_drop_cache::
         BestCellEntry bestDropCellCache_;
     std::uint64_t presentedDragFeedbackRevision_ = 0;
+    bool presentedGridOutsidePopup_ = false;
     int presentedDragNavHoverSide_ = 0;
     int presentedDragNavHintSide_ = 0;
     RECT presentedDragNavHintBounds_{};

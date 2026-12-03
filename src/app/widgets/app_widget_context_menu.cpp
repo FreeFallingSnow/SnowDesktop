@@ -611,6 +611,37 @@ void DesktopApp::DeleteWidgetFromContextMenu(const std::wstring& widgetId,
     InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
+// Resolve against the current native view: a popup tab can change or a file
+// can disappear between the renderer snapshot and this trusted right-click.
+void DesktopApp::ShowStorageMemberContextMenu(POINT screenPoint, size_t widgetIndex, const std::string& reference)
+{
+    // Complete selection drawing before Win32 enters the modal menu loop.
+    const auto ownerId = widgets_[widgetIndex].id;
+    if (QueueDesktopWidgetComposition(ownerId)) PresentQueuedDesktopWidgetComposition();
+    widgetIndex = FindWidgetIndexById(ownerId);
+    if (widgetIndex >= widgets_.size()) return;
+    const auto member = FindStorageRendererMember(widgetIndex, reference);
+    if (!member) return;
+    const auto* source = member->source;
+    if (source->type == DesktopWidgetType::FolderMapping)
+    {
+        const auto index = member->folderIndex;
+        const auto sourceIndex = FindWidgetIndexById(source->id);
+        if (sourceIndex < widgets_.size() && index < source->folderEntries.size() &&
+            source->folderEntries[index].fullPath == member->key)
+        {
+            widgets_[sourceIndex].folderEntries[index].selected = true;
+            ShowFolderEntryContextMenu(screenPoint, sourceIndex, index);
+        }
+        else ShowShellItemContextMenuForPaths({member->key}, screenPoint);
+    }
+    else if (const auto index = FindItemIndexByKey(member->key); index < items_.size())
+    {
+        items_[index].selected = true;
+        ShowItemContextMenu(screenPoint, static_cast<int>(index));
+    }
+}
+
 void DesktopApp::ShowWidgetContextMenu(
     POINT screenPoint, size_t widgetIndex,
     std::optional<RECT> dockRenameAnchor,
@@ -752,8 +783,16 @@ void DesktopApp::ShowWidgetContextMenu(
         if (widget.HasCollectionRenderer() && !luaLocalPoint &&
             (dockIconMenu || IsPointOccludedByOpenPopup(client)))
             componentScopeOnly = true;
+        std::string collectionItem;
         luaMenuItems = widgetEngine_->GetContextMenu(luaWidgetId, luaPoint.x, luaPoint.y,
-            luaSurface, componentScopeOnly);
+            luaSurface, componentScopeOnly, nullptr, nullptr, luaLocalPoint && widget.HasCollectionRenderer() ? &collectionItem : nullptr);
+        if (!collectionItem.empty())
+        {
+            DestroyMenu(menu);
+            ClearMenuIcons();
+            ShowStorageMemberContextMenu(screenPoint, widgetIndex, collectionItem);
+            return;
+        }
     }
     namespace menuContract = snowdesktop::right_click_contract;
     const auto luaMenuScope = menuContract::ResolveLuaWidgetMenuScope(

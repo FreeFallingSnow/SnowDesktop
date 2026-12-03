@@ -193,6 +193,7 @@
 - **等待非空批次释放租约（2026-11-15）**：Task `dock-liquid-glass-preset` 为批次 `158b9cbde5fb4b9ca6ceb0c948f73303` 等待现有执行者，用 `scripts/build.bat run wait -RunId 8cbc6a26035240dfaee1ecec50caeda5 -Seconds 45` 得到尚在运行的回执。工具捕获 2897 行请求、runner 文件和阶段记录后截断（chunk `cfd4f3`）。后续仅投影 Run 状态和终态字段，未提交新的执行请求。Run 等待的默认精简回执仍待处理。
 
 - **Run 中断后的诊断回执（2026-11-13）**：Task `tray-menu-hover-popup`，批次 `1d39d51bf35648e784acdb91b9203d8c` 修订 0，Run `bf51917ebf3c41d8aadfca35dfadfd85`。工具会话失效后续接 `wait` 没有返回终态，`run status` 确认 `interrupted`、`ownerState: exited`，同时输出 4058 行并截断。已按原回执 `recover`，由续修批次 `ca7b49ddd3dd42b7978a3833698a3969` 复用候选编译槽。执行者退出原因待确认。Run 终态摘要和批次观察如何提示该终态仍待改进，未为反馈重现或另建 Run。
+- **候选中断与等待续证（2026-12-03）**：Task `collection-renderer-menu-visibility-dec02`、批次 `36b770e2f95c4382bf43cfc66517a115`、Run `e44b4cd42371491dbcc813c83e1e1bdd`。原前台工具会话失效后，重接 `wait` 仍在等，`run status` 已返回精简的 `interrupted`、`ownerState: exited`。原产品日志 0 字节，Windows 进程查询确认记录中的所有者和构建入口均已退出。用 `recover` 保留原批次并通过 `repair` 恢复到 `23ad4c6a5e4843d99141fdc6507a8acb`。执行者退出机制待确认。下一步让批次等待报告已知的 Run 中断与原回执，减少额外查询。
 
 - **定向测试结果的读取范围（2026-11-12）**：Task `fix-hidden-desktop-selection`、批次 `a0636dc6f15b469cbf6118978b822e68` 修订 0、Run `bff864dba7214013b178a708042df590`。`ready-and-wait` 的精简回执正常返回一项测试通过。随后 Agent 从批次 JSON 读取完整 `coverage` 并执行 `ConvertTo-Json -Depth 4`，内嵌的执行上下文和 `source-report-not-in-generated-project` 明细导致输出截断。核对状态时直接读取 `coverage.completed`，产物另读 `productBuild.exitCode` 与 `activation`。窄字段摘要可同时覆盖测试和产品构建。本次没有重复构建或测试，依赖报告的根因待核实。
 
@@ -341,6 +342,8 @@
 - **影响与下一步**：共享资源能编辑却不能精确提交，增加例外操作和交接成本。让requestId/键级归属贯穿认领、就绪、提交和关闭，在单一Git租约下构造事务提交；覆盖已有暂存、键冲突、HEAD变化和中断恢复。当前仅登记，尚未实现，未为反馈增加构建。
 
 - **控制目录条目的续证（2026-11-27）**：Task `task-e1342d88d140425e8982d15edc760f8f` 与 `dock-free-order-separators` 分别需要更新 `src/settings/control_settings_guidance.h` 中不同的字段。批次 `ee3c330d9bbe40f6b360cdcf62d0d7d0` 的 `claim` 先返回 `Active file edit conflicts`，前序就绪后又返回 `Newly claimed paths already have changes`。续修 Run `f6df782874c04a15b06b511ac0003ffe` 的产品和七项检查通过，前序文件提交 `61f414b21` 后才认领并在批次 `14469975a1954577920480c7602bb913` 补两条英文说明。界面语言使用现有键级事务一次合入。当前按路径保护 C++ 内容，额外候选只覆盖控制目录变化。后续可评估是否将可独立验证的目录说明按字段拆分，避免放宽一般源码的归属边界。
+
+- **键级提交争用（2026-12-03）**。Task `collection-renderer-menu-visibility-dec02` 在批次 `f1cd94dc867447199bf78764ff813c47` 的十语言提交首次返回 `[Errno 32] Collaboration lease is occupied: ...state.lock`。重试原命令完成提交 `c3ed6b42d`，保留其他键。可将该已知短时争用接入前台提交的租约等待。
 
 ### CF-014 候选环境失配没有字段差异
 
@@ -661,6 +664,8 @@
 - 同一 Run 经 `scripts/build_activate.ps1 -ArtifactRun` 补切成功，已核对本机 EXE 与保存产物的 SHA-256。多执行一次激活，保留首次失败和恢复回执。原因待核实，后续可评估在控制窗口暂不可用时直接返回同一候选的补切指令。
 
 - **正常退出超时续证（2026-12-02）**。同一 Task `task-1543c9122d7f49d5acf99014fd8711d7` 的批次 `49252ffdd837441eb8d6895673dfa8f7` 和 Run `240ee718b4534e0f9ed860cc6e490e1c` 记录首次自动激活错误 `Application did not exit gracefully; runtime was retained.`，替换文件数为零。源码表明这条错误在已发出退出消息但 15 秒内进程仍未退出时返回。本次执行一次 `scripts/build_activate.ps1 -ArtifactRun 240ee718b4534e0f9ed860cc6e490e1c` 后激活，并核对已安装 EXE 的 SHA-256。超时根因未确认，可评估在该错误上附同 Run 的补切命令。首次失败与补切结果分别保留。
+
+- **启动后的续证（2026-12-03）**。Task `collection-renderer-menu-visibility-dec02` 的 Run `c3c6299c92b645ef976f61d101aa34f1` 产品及 12 项测试通过。批次首次激活记录 `New application exited during startup: 0` 并恢复旧文件；同一 Run 的后续激活回执为 `activated`，运行文件哈希相符。首次退出的原因尚未确认。可在汇总回执中链接同一 Run 的最新激活状态，避免重复替换、重启或构建。
 
 ### CF-035 共同 Run 的验收入口未提示按批次绑定
 

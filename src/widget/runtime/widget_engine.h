@@ -332,6 +332,7 @@ public:
         const std::wstring&, const std::vector<LuaWidget::NativeMarqueeText>&,
         bool)>;
     using DesktopPathAction = std::function<bool(const std::wstring&)>;
+    using StorageMemberOpen = std::function<bool(const std::wstring&, std::string_view)>;
     using DesktopRefreshCallback = std::function<void()>;
     using InlineTextEditCallback = std::function<void(const LuaInlineTextEditRequest&)>;
     using WidgetPanelOpenCallback = std::function<void(const LuaWidgetPanelRequest&)>;
@@ -389,6 +390,7 @@ public:
     }
     /** @brief 设置桌面文件打开回调 */
     void SetDesktopOpenCallback(DesktopPathAction callback) { desktopOpenCallback_ = std::move(callback); }
+    void SetStorageMemberOpenCallback(StorageMemberOpen callback) { storageMemberOpenCallback_ = std::move(callback); }
     using HostSettingsPageCallback = std::function<bool(std::string_view)>;
     void SetHostSettingsPageCallback(HostSettingsPageCallback callback)
     {
@@ -630,7 +632,7 @@ public:
         std::string_view surface = "desktop",
         bool componentScopeOnly = false,
         const LuaWidgetMenuItem* refreshTarget = nullptr,
-        HMONITOR barMonitor = nullptr);
+        HMONITOR barMonitor = nullptr, std::string* collectionItem = nullptr);
 
     bool InvokeMenu(const std::wstring& widgetId,
         const LuaWidgetMenuItem& menuItem, const LuaWidgetBarPopupAnchor* popupAnchor = nullptr);
@@ -1601,6 +1603,7 @@ private:
     snowdesktop::widget_runtime::WidgetInvalidationBatch invalidationBatch_;
     NativeMarqueeSyncCallback nativeMarqueeSyncCallback_;
     DesktopPathAction desktopOpenCallback_;            ///< 打开桌面路径的回调
+    StorageMemberOpen storageMemberOpenCallback_;
     HostSettingsPageCallback hostSettingsPageCallback_;
     DesktopPathAction applicationLaunchCallback_;      ///< 启动已解析应用引用的回调
     DesktopPathAction desktopRevealCallback_;          ///< 在资源管理器中定位路径的回调

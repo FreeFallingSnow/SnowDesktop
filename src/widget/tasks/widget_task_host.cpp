@@ -1587,6 +1587,12 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
             const std::wstring target = Utf8ToWide(
                 reference->second.target);
             const bool reveal = action.name == "shell.revealItem";
+            if (!reveal && reference->second.sourceTask == "collection.renderer" && storageMemberOpenCallback_)
+            {
+                const bool accepted = storageMemberOpenCallback_(owner->widgetId, refValue->second);
+                (void)taskBroker_->Complete(action.id, accepted, accepted ? std::string{} : "openRejected");
+                continue;
+            }
             const bool accepted = !target.empty() &&
                 (reveal ? RuntimeRevealDesktopPath(target)
                         : RuntimeOpenDesktopPath(target));

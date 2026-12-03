@@ -105,7 +105,9 @@ end
 local function iconAt(model, x, y)
     for i = #model.projected, 1, -1 do
         local p = model.projected[i]
-        if math.abs(x - p.x) <= p.size / 2 and math.abs(y - p.y) <= p.size / 2 then
+        local dx, dy = x - p.x, y - p.y
+        local hitRadius = p.size * 0.40
+        if dx*dx + dy*dy <= hitRadius*hitRadius then
             return p
         end
     end
@@ -356,7 +358,19 @@ local function event(_, model, e)
     end
 end
 
-local function menu(_, model)
+local function menu(_, model, request)
+    if request and request.x and request.y and widget.hasFeature("collection.renderer.itemMenu") then
+        local hit = iconAt(model, request.x, request.y)
+        local reference = hit and hit.point.item and hit.point.item.reference
+        if model.selectedRef ~= reference then
+            model.selectedRef, model.clickedRef = reference, nil
+            widget.invalidate()
+        end
+        if reference then
+            stop(model)
+            return ui.menu({collectionItem=reference})
+        end
+    end
     local choices = {}
     local keepOpen = widget.hasFeature("interaction.contextMenu.keepOpen")
     for _, percent in ipairs(sizePresets) do

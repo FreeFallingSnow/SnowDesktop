@@ -176,6 +176,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "slots.history",
     "slots.hostHistory",
     "collection.renderer",
+    "collection.renderer.itemMenu",
     "collection.renderer.menuVisibility",
     "collection.renderer.storageSources",
     "slots.collectionPopup",

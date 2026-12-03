@@ -24,6 +24,15 @@ void DesktopApp::ResetPointerInteractionDamage()
     presentedPointerInteractionHidden_ = false;
 }
 
+bool DesktopApp::IsDraggingOnGridOutsideSettledPopup() const
+{
+    return dragSession_.IsActive() && !dragDropController_.IsTransportActive() &&
+        snowdesktop::desktop_drop_feedback::Target(dragSession_) &&
+        IsCollectionPopupHostedByFloatingWindow() && IsCollectionPopupInteractive() &&
+        !popupAnimation_.IsAnimating() && !GetCollectionPopupResizeTransition() &&
+        !IsPointOccludedByOpenPopup(lastMousePoint_);
+}
+
 bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
 {
     result = {};
@@ -41,7 +50,7 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
         dockMagnificationAnimationFrameToken_) return false;
 
     const auto* openPopup = GetOpenPopupWidget();
-    if (openPopup || ShouldShowFloatingPopupWindow())
+    if ((openPopup || ShouldShowFloatingPopupWindow()) && !IsDraggingOnGridOutsideSettledPopup())
     {
         // A settled floating popup owns its drop indicator and pointer hover.
         // The desktop footprint is empty while both stay inside that popup.
@@ -494,9 +503,14 @@ void DesktopApp::PresentPointerInteractionFrame(
         hwnd_ && IsWindow(hwnd_);
     const bool desktopGridFeedback = canUpdateItemFeedback &&
         snowdesktop::desktop_drop_feedback::Target(dragSession_);
+    // Invalidate the old popup marker on handoff once. Subsequent cell changes
+    // belong to the desktop foreground until the pointer enters another surface.
+    const bool gridOutsidePopup = IsDraggingOnGridOutsideSettledPopup();
+    const bool continuingOnGrid = gridOutsidePopup && presentedGridOutsidePopup_ && !firstItemDragFeedback;
+    presentedGridOutsidePopup_ = gridOutsidePopup;
     bool itemInteractionPresented = false;
     bool localDockFeedback = false;
-    if (desktopGridFeedback && !GetOpenPopupWidget() && !ShouldShowFloatingPopupWindow())
+    if (desktopGridFeedback && (continuingOnGrid || (!GetOpenPopupWidget() && !ShouldShowFloatingPopupWindow())))
     {
         // Keep pending hover/model invalidations synchronous, then update the
         // transparent drop-feedback layer without repainting every icon.
@@ -668,7 +682,7 @@ void DesktopApp::PresentPointerInteractionFrame(
     }
 
     const bool immediateFloatingDockPresent =
-        immediateDesktopPresent &&
+        immediateDesktopPresent && !continuingOnGrid &&
         (!widgetPreviewActive || widgetDragFeedbackChanged);
     if (floatingDockHostActive_)
     {
@@ -770,7 +784,7 @@ void DesktopApp::PresentPointerInteractionFrame(
                     });
         }
     }
-    if (ShouldShowFloatingPopupWindow() &&
+    if (!continuingOnGrid && ShouldShowFloatingPopupWindow() &&
         (!itemDragActive ||
          itemDragFeedbackChanged) &&
         (!widgetPreviewActive ||
@@ -896,6 +910,7 @@ void DesktopApp::EndDragSession(bool publishDragResult)
     dragIconsOnly_ = false;
     ClearPopupDragTarget();
     presentedDragFeedbackRevision_ = 0;
+    presentedGridOutsidePopup_ = false;
     presentedDragNavHoverSide_ = 0;
     HideDragPreviewWindow();
     const bool hadPreviewSurface = !!dragPreviewDcompSurface_;

@@ -643,6 +643,8 @@
 ---@field surface SnowMenuSurface
 ---@field source 'pointer'
 ---@field scope 'element'|'component'
+---@field x? integer Local pointer X for a bound collection renderer with collection.renderer.itemMenu.
+---@field y? integer Local pointer Y for a bound collection renderer with collection.renderer.itemMenu.
 
 ---@class SnowMenuItem
 ---@field id? string Required for actionable leaves; omitted for separators and submenus.
@@ -657,7 +659,10 @@
 ---@field image? SnowImageResource Optional declared package image; mutually exclusive with icon and requires interaction.contextMenu.resourceImage.
 ---@field children? SnowMenuItem[] Nested items; requires interaction.contextMenu.submenu and cannot be combined with id.
 
----@alias SnowMenuModel SnowMenuItem[]
+---@class SnowCollectionItemMenu
+---@field collectionItem string An available member reference from widget.collectionItems(). Opens that member's native menu.
+
+---@alias SnowMenuModel SnowMenuItem[]|SnowCollectionItemMenu
 
 ---@class SnowWidgetBackgroundLayer
 ---@field render fun(context: SnowWidgetContext, model: any) Draws a decorative, non-interactive desktop layer above the host material tint and below foreground content with the immediate draw API.

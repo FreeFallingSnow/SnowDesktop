@@ -1670,6 +1670,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
         widgetEngine_->SetDesktopOpenCallback([this](const std::wstring& path) {
             return LuaOpenPath(path);
         });
+        widgetEngine_->SetStorageMemberOpenCallback([this](const std::wstring& rendererId, std::string_view reference) {
+            return OpenStorageRendererMember(rendererId, reference);
+        });
         widgetEngine_->SetHostSettingsPageCallback([this](std::string_view page) {
             if (page != "screen-time") return false;
             ShowSettingsWindow(snowdesktop::SettingsRoute::ForPage(
