@@ -23,6 +23,10 @@ local JUMP = "lake-window.jump"
 local BIRDS = "lake-window.birds"
 local CLEAR_EFFECTS = "lake-window.clear-effects"
 local REAL_TIME = "syncRealTime"
+local FIXED_TIME_ENABLED = "fixedTimeEnabled"
+local FIXED_TIME = "fixedTime"
+local DEFAULT_FIXED_TIME = "18:00"
+local DEFAULT_FIXED_MINUTE = daylight.clockMinute(DEFAULT_FIXED_TIME)
 
 local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
@@ -42,17 +46,25 @@ local function coverCrop(width, height)
     return clamp(left, 0, SOURCE_SIZE - sourceWidth), 0, sourceWidth, SOURCE_SIZE
 end
 
-local function useRealTime()
-    local value = storage.get(REAL_TIME)
+local function settingEnabled(key)
+    local value = storage.get(key)
     return value == true or value == "1" or value == "true"
+end
+
+local function loadTimeSettings(model)
+    model.syncRealTime = settingEnabled(REAL_TIME)
+    model.fixedMinute = nil
+    if settingEnabled(FIXED_TIME_ENABLED) then
+        model.fixedMinute = daylight.clockMinute(storage.get(FIXED_TIME)) or DEFAULT_FIXED_MINUTE
+    end
+    model.wallSecond = nil
 end
 
 local function setup()
     local field = ripples.prepare()
-    return {
+    local model = {
         time = 0,
         dayStart = time.monotonic(),
-        syncRealTime = useRealTime(),
         nextPaint = 0,
         nextUpload = 0,
         jumps = {},
@@ -61,9 +73,12 @@ local function setup()
         field = field,
         image = resource.createImage(ripples.width, ripples.height, table.concat(field.pixels)),
     }
+    loadTimeSettings(model)
+    return model
 end
 
 local function landscapeMinute(model)
+    if model.fixedMinute ~= nil then return model.fixedMinute end
     if not model.syncRealTime then return daylight.cycleMinute(time.monotonic() - model.dayStart) end
     local now = time.now()
     local second = now // 1000
@@ -212,18 +227,23 @@ local function removeFinishedFlights(model)
     end
 end
 
-local function startAmbient(context, model)
-    local reducedMotion = context.accessibility and context.accessibility.reducedMotion
-    local interval = reducedMotion and 1000 or 100
-    if model.visible and not context.preview and model.ambient ~= interval then
-        if schedule.every(AMBIENT, interval, { whenHidden = "pause" }) then model.ambient = interval end
-    end
-end
-
 local function stopAmbient(model)
     if model.ambient then
         schedule.cancel(AMBIENT)
         model.ambient = nil
+    end
+end
+
+local function startAmbient(context, model)
+    if not model.visible or context.preview then return end
+    local reducedMotion = context.accessibility and context.accessibility.reducedMotion
+    if reducedMotion and model.fixedMinute ~= nil then
+        stopAmbient(model)
+        return
+    end
+    local interval = reducedMotion and 1000 or 100
+    if model.ambient ~= interval and schedule.every(AMBIENT, interval, { whenHidden = "pause" }) then
+        model.ambient = interval
     end
 end
 
@@ -256,8 +276,8 @@ end
 
 local function event(context, model, value)
     if value.kind == "settings.changed" then
-        model.syncRealTime = useRealTime()
-        model.wallSecond = nil
+        loadTimeSettings(model)
+        if not interacting(model) then startAmbient(context, model) end
         widget.invalidate()
         return
     end
@@ -381,11 +401,27 @@ return widget.define({
     settings = {
         fields = {
             {
+                key = FIXED_TIME_ENABLED,
+                label = l10n.tr("lua_widget.neon_rain_window.fixed_time_enabled"),
+                type = "bool",
+                default = false,
+                agentDescription = "Keeps the lake and sky lighting at the selected fixed time. Turning this off resumes the previous local-time or 20-minute cycle preference and keeps the selected time for later use. Fish, bird and ripple animations continue at their normal pace.",
+            },
+            {
+                key = FIXED_TIME,
+                label = l10n.tr("lua_widget.neon_rain_window.fixed_time"),
+                type = "time",
+                default = DEFAULT_FIXED_TIME,
+                showWhen = { key = FIXED_TIME_ENABLED, operator = "truthy" },
+                agentDescription = "Sets the fixed lighting time as HH:MM on a 24-hour clock. Changes take effect immediately while Fixed Time is enabled. The default and fallback for an empty time are 18:00, which shows dusk.",
+            },
+            {
                 key = REAL_TIME,
                 label = l10n.tr("lua_widget.neon_rain_window.sync_real_time"),
                 type = "bool",
                 default = false,
-                agentDescription = "Controls the lake and sky lighting for this widget. When enabled, the scene follows the computer's local time. When disabled, one scenic day lasts 20 minutes and starts at dusk when the widget loads. Fish, birds and ripples keep their own animation timing.",
+                showWhen = { key = FIXED_TIME_ENABLED, operator = "falsy" },
+                agentDescription = "Controls the lake and sky lighting while Fixed Time is disabled. When enabled, the scene follows the computer's local time. When disabled, one scenic day lasts 20 minutes and starts at dusk when the widget loads.",
             },
         },
     },

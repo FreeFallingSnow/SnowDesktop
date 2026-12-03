@@ -24,6 +24,13 @@ function daylight.localMinute(parts)
     return parts.hour * 60 + parts.min + parts.sec / 60
 end
 
+function daylight.clockMinute(value)
+    if type(value) ~= "string" then return end
+    local hours, minutes = value:match("^(%d%d):(%d%d)$")
+    local hour, minute = tonumber(hours), tonumber(minutes)
+    if hour and minute and hour < 24 and minute < 60 then return hour * 60 + minute end
+end
+
 function daylight.appearance(minute)
     for index = 2, #stops do
         local nextStop = stops[index]
