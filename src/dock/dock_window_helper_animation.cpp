@@ -227,8 +227,7 @@ bool DockWindowHelperAnimation::PrepareShowDesktop(const wire::ShowDesktopPrepar
         !preparation.action || preparation.action != minimize::CurrentShowDesktopAction(wire::Window(impl_->hostReceiver)))
         return false;
     if (alignOnly)
-        return mode == minimize::ShowDesktopMode::FollowMinimize &&
-            impl_->showDesktop->AlignOutgoingDockStack(preparation.deadline, preparation.action, impl_->hostReceiver.process);
+        return impl_->showDesktop->AlignOutgoingDockStack(preparation.deadline, preparation.action, impl_->hostReceiver.process);
 
     HWND dockBoundary = reinterpret_cast<HWND>(GetPropW(wire::Window(impl_->hostReceiver), Reveal::DockBoundaryProperty));
     DWORD dockProcess = 0;
@@ -241,7 +240,7 @@ bool DockWindowHelperAnimation::PrepareShowDesktop(const wire::ShowDesktopPrepar
         preparation.beginQpc < now.QuadPart + frequency.QuadPart)
         begin.QuadPart = preparation.beginQpc;
     const bool slideToEdge = mode == minimize::ShowDesktopMode::ScreenEdge;
-    const bool deferDockStack = !slideToEdge && GetPropW(wire::Window(impl_->hostReceiver),
+    const bool deferDockStack = GetPropW(wire::Window(impl_->hostReceiver),
         Reveal::DockDeferredStackProperty) == ULongToHandle(preparation.action);
     Impl::Preferences(impl_->targets.front(), true);
     return impl_->showDesktop->StartShellMinimizeBatch(preparation.deadline, preparation.action,

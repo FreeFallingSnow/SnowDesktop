@@ -177,20 +177,17 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         using Reveal = snowdesktop::WindowEdgeReveal;
         namespace zOrder = snowdesktop::popup_window_pair_z_order;
         HWND dockBoundary = nullptr;
-        if (!slideToEdge)
+        // Keep outgoing images above the desktop and below visible Dock
+        // content/backdrop pairs for both Show Desktop animation styles.
+        for (const auto& host : persistentDockHosts_)
         {
-            // Keep the animation below the visible content/backdrop pairs
-            // while retaining its topmost band above the desktop.
-            for (const auto& host : persistentDockHosts_)
-            {
-                if (!host || !host->active || !IsWindowVisible(host->hwnd) || !zOrder::IsTopmost(host->hwnd))
-                    continue;
-                const HWND below = GetWindow(host->hwnd, GW_HWNDNEXT);
-                const HWND tail = host->backdrop.IsBackdropWindow(below) && zOrder::IsTopmost(below)
-                    ? below : host->hwnd;
-                if (!dockBoundary || zOrder::IsAbove(dockBoundary, tail))
-                    dockBoundary = tail;
-            }
+            if (!host || !host->active || !IsWindowVisible(host->hwnd) || !zOrder::IsTopmost(host->hwnd))
+                continue;
+            const HWND below = GetWindow(host->hwnd, GW_HWNDNEXT);
+            const HWND tail = host->backdrop.IsBackdropWindow(below) && zOrder::IsTopmost(below)
+                ? below : host->hwnd;
+            if (!dockBoundary || zOrder::IsAbove(dockBoundary, tail))
+                dockBoundary = tail;
         }
         if (dockBoundary) SetPropW(hwnd, Reveal::DockBoundaryProperty, dockBoundary);
         else RemovePropW(hwnd, Reveal::DockBoundaryProperty);
@@ -199,7 +196,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             groupBegin.QuadPart += frequency.QuadPart / 60;
         namespace support = snowdesktop::window_support;
         auto& windowSupport = support::WindowSupport();
-        const bool stagedHelper = !slideToEdge && support::Contains(
+        const bool stagedHelper = support::Contains(
             windowSupport.Status().capabilities.helper, support::Capability::ShowDesktopStagedDock);
         if (stagedHelper) SetPropW(hwnd, Reveal::DockDeferredStackProperty, ULongToHandle(action));
         else RemovePropW(hwnd, Reveal::DockDeferredStackProperty);
@@ -212,16 +209,18 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
         // Both exchanges share Explorer's original deadline.
         const bool helperPrepared = helper->Wait(minimize::RemainingRequestTime(deadline, GetTickCount()));
-        if (!slideToEdge && (deferDockStack || localPrepared) && helperPrepared)
+        if ((stagedHelper || !slideToEdge) && (deferDockStack || localPrepared) && helperPrepared)
         {
             // Transfer both providers' prepared images in one front-to-back
             // pass so a later image cannot jump over an earlier one.
             auto alignment = windowSupport.PrepareShowDesktop({action, deadline, 0}, true);
             const bool aligned = alignment && alignment->Wait(minimize::RemainingRequestTime(deadline, GetTickCount()),
                 deferDockStack);
+            if (!aligned && deferDockStack && localPrepared)
+                windowEdgeReveal_->AlignOutgoingDockStack(deadline, action);
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
-                aligned ? L"Show Desktop: mixed Dock stack aligned by administrator provider" :
-                    L"Show Desktop: mixed Dock stack alignment unavailable", DiagnosticLogLevel::Debug);
+                aligned ? L"Show Desktop: mixed outgoing stack aligned by administrator provider" :
+                    L"Show Desktop: mixed outgoing stack alignment unavailable", DiagnosticLogLevel::Debug);
         }
         else if (deferDockStack && localPrepared)
             windowEdgeReveal_->AlignOutgoingDockStack(deadline, action);

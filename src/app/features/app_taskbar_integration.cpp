@@ -8,6 +8,7 @@
 #include "dock/dock_external_minimize.h"
 #include "dock/dock_minimize_protocol.h"
 #include "dock/dock_minimize_target_policy.h"
+#include "dock/dock_task_window_actions.h"
 #include "taskbar_dynamic/search_visibility_detector.h"
 #include "dock/dock_settings.h"
 #include "app/dock/dock_taskbar_diagnostics.h"
@@ -190,6 +191,29 @@ void DesktopApp::HandleDockForegroundInteractionChanged(HWND window, DWORD event
         uiAnimationScheduler_.ScheduleOnce(200, [this](snowdesktop::UiScheduleToken) { WatchDesktopHost(); });
     }
     RefreshDockForegroundState();
+
+    namespace minimize = snowdesktop::dock_minimize;
+    const DWORD desktopAction = minimize::CurrentShowDesktopAction(controlHwnd_);
+    if (!windowEdgeReveal_ || (!desktopAction && !windowEdgeReveal_->HasRestorableWindows()) ||
+        !window || window != GetForegroundWindow()) return;
+    const HWND task = GetAncestor(window, GA_ROOTOWNER);
+    if (!IsDockTaskWindow(task) || IsIconic(task)) return;
+
+    namespace wire = snowdesktop::window_support::protocol;
+    const auto clear = [this, window, identity = wire::Capture(task), desktopAction](snowdesktop::UiScheduleToken) {
+        if (!windowEdgeReveal_ || exitRequested_ || window != GetForegroundWindow() || !wire::Current(identity)) return;
+        const DWORD current = minimize::CurrentShowDesktopAction(controlHwnd_);
+        if ((current && current != desktopAction) || IsIconic(wire::Window(identity)) ||
+            !IsDockTaskWindow(wire::Window(identity))) return;
+        if (!windowEdgeReveal_->ClearPendingRestore(desktopAction)) return;
+        if (generalSettings_.dockEnabled) InvalidateDockRects();
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
+            L"Show Desktop: pending restore cleared by foreground application", DiagnosticLogLevel::Debug);
+    };
+    // Explorer can briefly foreground the next member while minimizing the
+    // group. A surviving application foreground ends the pending restore state.
+    if (desktopAction) uiAnimationScheduler_.ScheduleOnce(120, clear);
+    else clear(0);
 }
 
 void DesktopApp::UpdateSystemShowDesktopLayerGuard()

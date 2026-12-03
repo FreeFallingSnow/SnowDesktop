@@ -139,7 +139,9 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
                         restoring ? L"restore" : L"minimize");
                     diagnostics_(message);
                 }
-                return restoring || slideToEdge || preparingDockStack_ || AlignOutgoingDockStack(deadline, showDesktopAction);
+                if (restoring || preparingDockStack_) return true;
+                const bool aligned = AlignOutgoingDockStack(deadline, showDesktopAction);
+                return slideToEdge || aligned;
             }
         }
         existing = std::ranges::find_if(entries_, isSameWindow);
@@ -204,16 +206,19 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
     std::erase_if(routes_, isWindowRoute);
     routes_.push_back(route);
     entries_.push_back(std::move(entry));
-    if (!restoring && !slideToEdge && !preparingDockStack_)
-        return AlignOutgoingDockStack(deadline, showDesktopAction);
+    if (!restoring && !preparingDockStack_)
+    {
+        const bool aligned = AlignOutgoingDockStack(deadline, showDesktopAction);
+        return slideToEdge || aligned;
+    }
     return true;
 }
 
 bool WindowEdgeReveal::PrepareOutgoingTransition(HWND window, DockWindowTransition& transition, bool slideToEdge,
     DWORD action, LARGE_INTEGER groupBegin)
 {
-    if (!slideToEdge)
-        return SetPropW(transition.GetPresentationWindow(), kOutgoingDockActionProperty, ULongToHandle(action)) != FALSE;
+    if (!SetPropW(transition.GetPresentationWindow(), kOutgoingDockActionProperty, ULongToHandle(action))) return false;
+    if (!slideToEdge) return true;
 
     // The first ready image takes the next compositor frame. Additional
     // windows use the same clock, including images changing direction.
@@ -247,9 +252,9 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, boo
     IDCompositionDesktopDevice* composition, LARGE_INTEGER groupBegin, HWND dockBoundary, bool deferDockStack)
 {
     const auto started = GetTickCount();
-    dockBoundary_ = slideToEdge ? nullptr : dockBoundary;
+    dockBoundary_ = dockBoundary;
     dockBoundaryAction_ = action;
-    preparingDockStack_ = !slideToEdge;
+    preparingDockStack_ = true;
     unsigned attempted = 0, prepared = 0;
     for (HWND window = GetTopWindow(nullptr); window && dock_minimize::RequestIsCurrent(deadline, GetTickCount());)
     {
@@ -265,7 +270,7 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, boo
         window = next;
     }
     preparingDockStack_ = false;
-    if (!slideToEdge && prepared && !deferDockStack) AlignOutgoingDockStack(deadline, action);
+    if (prepared && !deferDockStack) AlignOutgoingDockStack(deadline, action);
     if (diagnostics_)
     {
         wchar_t message[170]{};
@@ -319,7 +324,7 @@ bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, DWOR
     if (diagnostics_)
     {
         wchar_t message[140]{};
-        swprintf_s(message, L"Show Desktop: outgoing Dock stack action=%lu started=%zu attempted=%zu peerFrames=%u",
+        swprintf_s(message, L"Show Desktop: outgoing stack action=%lu aligned=%zu attempted=%zu peerFrames=%u",
             action, static_cast<std::size_t>(started), ordered.size(), peerFrames);
         diagnostics_(message);
     }
@@ -348,7 +353,8 @@ bool WindowEdgeReveal::ObserveWindow(HWND window, DWORD event)
 
 bool WindowEdgeReveal::RecordSystemMinimize(HWND window, DWORD showDesktopAction)
 {
-    if (!IsIconic(window) || !IsWindowVisible(window)) return false;
+    if (!showDesktopAction || showDesktopAction == abandonedSystemMinimizeAction_ ||
+        !IsIconic(window) || !IsWindowVisible(window)) return false;
     const auto identity = wire::Capture(window);
     if (!wire::Current(identity)) return false;
     if (systemMinimizeAction_ != showDesktopAction)
@@ -361,6 +367,15 @@ bool WindowEdgeReveal::RecordSystemMinimize(HWND window, DWORD showDesktopAction
     })) return false;
     systemMinimizedWindows_.push_back(identity);
     return true;
+}
+
+bool WindowEdgeReveal::ClearPendingRestore(DWORD showDesktopAction)
+{
+    abandonedSystemMinimizeAction_ = showDesktopAction ? showDesktopAction : systemMinimizeAction_;
+    systemMinimizeAction_ = 0;
+    const bool changed = !systemMinimizedWindows_.empty();
+    systemMinimizedWindows_.clear();
+    return changed;
 }
 
 bool WindowEdgeReveal::HasPendingRestore(HWND window, std::span<const HWND> related) const

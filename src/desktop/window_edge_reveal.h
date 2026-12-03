@@ -46,7 +46,9 @@ public:
     void CancelMinimize(HWND window, DWORD deadline);
     bool ObserveWindow(HWND window, DWORD event);
     bool RecordSystemMinimize(HWND window, DWORD showDesktopAction);
+    bool ClearPendingRestore(DWORD showDesktopAction);
     bool HasPendingRestore(HWND window, std::span<const HWND> related = {}) const;
+    bool HasRestorableWindows() const;
     bool CanToggleFromWallpaper() const;
     void Reset();
     bool IsAnimating() const noexcept;
@@ -56,7 +58,6 @@ private:
     struct Route;
     bool PrepareOutgoingTransition(HWND window, DockWindowTransition& transition, bool slideToEdge,
         DWORD action, LARGE_INTEGER groupBegin);
-    bool HasRestorableWindows() const;
     void RetireEntry(std::vector<std::unique_ptr<Entry>>::iterator entry);
     void Prune();
 
@@ -77,6 +78,7 @@ private:
     HWND dockBoundary_ = nullptr;
     bool preparingDockStack_ = false;
     DWORD systemMinimizeAction_ = 0;
+    DWORD abandonedSystemMinimizeAction_ = 0;
     bool showDesktopRestoring_ = false;
     bool resetting_ = false;
 };

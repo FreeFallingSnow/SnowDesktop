@@ -2841,8 +2841,9 @@ bool DockWindowTransition::OnAnimationFrame(
         else if (diagnosticCallback_)
         {
             wchar_t message[168]{};
-            swprintf_s(message, L"Show Desktop: edge endpoint presented hwnd=%p presentation=%p elapsedMs=%.1f",
-                static_cast<void*>(sourceWindow_), static_cast<void*>(hwnd_), now - animationStartTimeMs_);
+            swprintf_s(message, L"Show Desktop: edge endpoint presented hwnd=%p presentation=%p elapsedMs=%.1f topmost=%d",
+                static_cast<void*>(sourceWindow_), static_cast<void*>(hwnd_), now - animationStartTimeMs_,
+                (GetWindowLongPtrW(hwnd_, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0);
             diagnosticCallback_(message);
         }
         Finish();
