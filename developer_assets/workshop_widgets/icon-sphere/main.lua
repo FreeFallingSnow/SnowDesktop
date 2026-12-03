@@ -1,6 +1,7 @@
 local FRAME = "sphere.spin"
 local GROUP_SCROLL = "group.scroll"
 local GROUP_TRANSITION_MS = 210
+local GROUP_CONFIRM_TIMEOUT_MS = 2000
 local CAMERA_DISTANCE = 3.5
 local WHEEL_ANGLE = math.rad(28) -- travel supplied by one wheel detent
 local WHEEL_MAX_BUFFER = 3 * WHEEL_ANGLE
@@ -421,21 +422,28 @@ local function drawSpherePoint(p, options, selectedRef, short, accent, opacity)
     end
 end
 
-local function render(context, model)
-    model.groupWheelBounds = nil
-    local changed = readCollection(model, model.preview)
-    local transition = model.groupTransition
-    if model.canSwitchGroup and (changed or not model.groups or (transition and not transition.started)) then
-        model.groups = widget.collectionSources() or {}
-        if transition and not transition.started then
-            for _, source in ipairs(model.groups) do
-                if source.active and source.reference == transition.reference then
-                    transition.started = true
-                    break
-                end
+local function refreshGroups(model, itemsChanged)
+    local pending = model.pendingGroup
+    if not model.canSwitchGroup or (not itemsChanged and model.groups and not pending) then return end
+    model.groups = widget.collectionSources() or {}
+    if not pending then return end
+    for _, source in ipairs(model.groups) do
+        if source.reference == pending.reference then
+            if not source.active and time.monotonic() < pending.expiresAt then return end
+            -- Start the animation on the first render with the new source.
+            if source.active and not model.drag and animation.requestFrame(FRAME) then
+                model.groupTransition = {elapsed=0, direction=pending.direction}
             end
+            break
         end
     end
+    model.pendingGroup = nil
+end
+
+local function render(context, model)
+    model.groupWheelBounds = nil
+    refreshGroups(model, readCollection(model, model.preview))
+    local transition = model.groupTransition
     if context.selected == false then model.selectedRef, model.clickedRef = nil, nil end
     local w, h = layout.width(), layout.height()
     local cx, cy = w/2, h/2
@@ -461,11 +469,10 @@ local function render(context, model)
     local halfSide = iconSize * 0.58
     local radius = math.min(baseRadius, math.sqrt((available-halfSide)^2 - (available/CAMERA_DISTANCE)^2))
     applyDrag(model)
-    local switching = transition and transition.started
-    local progress = switching and math.min(1, transition.elapsed/GROUP_TRANSITION_MS) or 1
+    local progress = transition and math.min(1, transition.elapsed/GROUP_TRANSITION_MS) or 1
     local arrival = 1-(1-progress)^3
     local opacity = 0.48 + 0.52*arrival
-    local direction = switching and transition.direction or 0
+    local direction = transition and transition.direction or 0
     local yaw = direction*0.48*(1-arrival)
     project(model, cx, cy, radius, iconSize, yaw)
     if #model.projected == 0 then
@@ -538,7 +545,9 @@ local function scrollGroups(model, delta)
 end
 
 local function event(_, model, e)
-    if e.kind == "settings.changed" then
+    if e.kind == "visibility" and not e.visible then
+        model.pendingGroup, model.groupTransition = nil, nil
+    elseif e.kind == "settings.changed" then
         refreshIconSize(model)
         refreshIconAppearance(model)
     elseif e.kind == "selection" and e.selected == false and model.selectedRef then
@@ -548,11 +557,8 @@ local function event(_, model, e)
         local dt = math.min(50, e.deltaMs or 0)
         local transition = model.groupTransition
         if transition then
-            local timer = transition.started and "elapsed" or "waiting"
-            transition[timer] = transition[timer]+dt
-            if transition[timer] < GROUP_TRANSITION_MS then
-                animation.requestFrame(FRAME)
-            else
+            transition.elapsed = transition.elapsed+dt
+            if transition.elapsed >= GROUP_TRANSITION_MS or not animation.requestFrame(FRAME) then
                 model.groupTransition = nil
             end
             widget.invalidate()
@@ -603,9 +609,9 @@ local function event(_, model, e)
             end
             if targetIndex and targetIndex ~= currentIndex and widget.selectCollectionSource(e.value) then
                 stop(model)
-                model.groupTransition = {reference=e.value, elapsed=0, waiting=0,
+                model.groupTransition = nil
+                model.pendingGroup = {reference=e.value, expiresAt=time.monotonic()+GROUP_CONFIRM_TIMEOUT_MS,
                     direction=targetIndex < (currentIndex or 1) and -1 or 1}
-                animation.requestFrame(FRAME)
                 model.selectedRef, model.clickedRef = nil, nil
                 widget.invalidate()
             end
