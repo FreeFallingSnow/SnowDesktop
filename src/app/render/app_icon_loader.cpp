@@ -850,10 +850,17 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
 void DesktopApp::RevealSoftwareDesktopForDockDrag(POINT clientPoint)
 {
     if (customDesktopVisible_ || desktopPassthroughActive_ ||
-        explorerDesktopRecreatePending_ || !dragSession_.IsActive()) return;
-    auto* source = dragSession_.Source();
+        explorerDesktopRecreatePending_) return;
+    bool fromDockBarWidget = false;
+    if (CanMoveBarWidgetToDesktopPage())
+    {
+        const auto owner = FindWidgetIndexById(barWidgetPointer_.id);
+        fromDockBarWidget = owner < widgets_.size() &&
+            snowdesktop::IsDockWidgetPosition(widgets_[owner].barPlacement.position);
+    }
+    auto* source = dragSession_.IsActive() ? dragSession_.Source() : nullptr;
     auto* widgetSource = dynamic_cast<WidgetContainer*>(source);
-    const bool fromDock = dynamic_cast<DockContainer*>(source) ||
+    const bool fromDock = fromDockBarWidget || dynamic_cast<DockContainer*>(source) ||
         (source && source == dockFolderPopupContainer_.get()) ||
         (source && source == dockFolderPopupDragSourceContainer_.get()) ||
         (widgetSource && collectionPopupDockHost_ && popupWidgetIndex_ < widgets_.size() &&

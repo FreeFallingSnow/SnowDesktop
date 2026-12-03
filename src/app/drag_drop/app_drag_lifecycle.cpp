@@ -1089,6 +1089,8 @@ void DesktopApp::CancelPointerPressWithoutCaptureRelease()
     KillTimer(hwnd_, kNativeDragHoverRecoveryTimerId);
     if (dragSession_.IsActive())
         EndDragSession();
+    else if (cancelBarWidgetDrag)
+        RestoreDesktopAfterBarWidgetDrag();
     else if (!dragSession_.HasContext())
         RestoreDesktopIconsAfterDrag();
     QueueDragPageCleanup();

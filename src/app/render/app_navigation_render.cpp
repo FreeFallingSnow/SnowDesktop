@@ -201,15 +201,6 @@ bool DesktopApp::IsPageNavDragActive() const
         dragDropController_.IsTransportActive() || CanMoveBarWidgetToDesktopPage();
 }
 
-void DesktopApp::InvalidatePageNavHotEdges()
-{
-    if (!hwnd_) return;
-    RECT previous{}, next{};
-    GetNavHotEdgeRects(previous, next);
-    if (!IsRectEmpty(&previous)) InvalidateRect(hwnd_, &previous, FALSE);
-    if (!IsRectEmpty(&next)) InvalidateRect(hwnd_, &next, FALSE);
-}
-
 void DesktopApp::DrawPageNavHotEdgeHint(
     ID2D1DeviceContext* ctx, const RECT* updateRect)
 {

@@ -672,7 +672,6 @@ private:
     bool CanAppendPageDuringDrag() const;
     bool UpdateDragPageCreationHover(POINT point);
     void AppendPageFromDragEdge();
-    void InvalidatePageNavHotEdges();
     /** @brief 按当前指针位置和翻页边界重新计算热边悬停。 */
     void RefreshPageNavHotEdgeHoverAt(POINT point);
     /** @brief 使拖拽静态场景缓存失效，下次拖拽时重建缓存。 */
@@ -829,6 +828,7 @@ private:
     bool UpdateBarWidgetReveal();
     bool StopBarWidgetRevealTracking();
     void UpdateBarWidgetPointerDrop();
+    void RestoreDesktopAfterBarWidgetDrag();
     void ShowBarWidgetDropHint(POINT point);
     std::vector<HMONITOR> BarWidgetMonitors(bool dock) const;
     int BarWidgetAvailableRoles(const std::vector<HMONITOR>& monitors) const;

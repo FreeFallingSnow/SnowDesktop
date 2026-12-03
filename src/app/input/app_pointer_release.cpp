@@ -326,9 +326,14 @@ void DesktopApp::OnMouseLeave()
     const int previousNavSide = navHoverSide_;
     const bool clearedDesktopHover = previousNavSide != 0 || navHotEdgeHover_ ||
         (!listTitleHoverPopup_ && !listTitleHoverOwner_.empty());
-    SetPageNavHotEdgeHover(0);
-    navAutoFlipDir_ = 0;
-    navAutoFlipTick_ = 0;
+    // A leave from the Dock or an overlay can arrive after the captured
+    // pointer has entered the desktop edge. Keep the live dwell in that case.
+    if (!navHotEdgeCreatesPage_ || !hoverPointAvailable || !UpdateDragPageCreationHover(hoverPoint))
+    {
+        SetPageNavHotEdgeHover(0);
+        navAutoFlipDir_ = 0;
+        navAutoFlipTick_ = 0;
+    }
 
     POINT retainedDragPoint{};
     const bool preserveDragDwell =
@@ -371,6 +376,7 @@ void DesktopApp::OnMouseLeave()
             mouseDown_,
             dragSession_.IsActive(),
             widgetAction_ != WidgetAction::None ||
+                barWidgetPointer_.dragging ||
                 middleButtonWidgetMove_ ||
                 detailColumnResizeActive_ ||
                 luaWidgetPanelMouseDown_);
@@ -618,6 +624,7 @@ void DesktopApp::ReconcileDesktopHoverState(
             mouseDown_,
             dragSession_.IsActive(),
             widgetAction_ != WidgetAction::None ||
+                barWidgetPointer_.dragging ||
                 middleButtonWidgetMove_ ||
                 detailColumnResizeActive_ ||
                 luaWidgetPanelMouseDown_))
@@ -671,29 +678,9 @@ std::uint64_t DesktopApp::HoverOnlyVisibleMask() const
         const auto& widget = widgets_[widgetIndex];
         if (!widget.showOnHoverOnly)
             continue;
-        const bool interactionRetained =
-            popupWidgetIndex_ == widgetIndex ||
-            RetainsInlineFolderPreview(widget) ||
-            (!interactionPinnedWidgetId_.empty() &&
-                interactionPinnedWidgetId_ == widget.id) ||
-            snowdesktop::widget_visibility_rules::
-                ShouldRetainForKeyboardNavigation(
-                    keyboardNavVisualFocus_,
-                    keyboardNavInsideWidget_,
-                    keyboardNavWidgetIndex_,
-                    widgetIndex);
         const RECT frame = GetDesktopWidgetHoverFrameRect(
             widget, GetStandaloneWidgetFrameRect(widget));
-        if (snowdesktop::widget_visibility_rules::
-                ShouldRenderWidget(
-                    true,
-                    dragSession_.IsActive(),
-                    dragDropController_.IsExternalDragActive(),
-                    widgetAction_ == WidgetAction::Move,
-                    widget.selected,
-                    HasSelectedFilesInWidget(widgetIndex),
-                    interactionRetained,
-                    PtInRect(&frame, lastMousePoint_) != FALSE))
+        if (ShouldRevealWidgetContents(widget, widgetIndex, PtInRect(&frame, lastMousePoint_) != FALSE))
         {
             mask |= std::uint64_t{ 1 } << bit;
         }

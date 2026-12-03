@@ -1236,7 +1236,8 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
                         desktopDrag.Reset();
                 }
             }
-            InvalidatePageNavHotEdges();
+            InvalidateDragStaticScene();
+            if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
         }
         if (barWidgetPointer_.dragging)
         {
@@ -1298,9 +1299,10 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
                     RemoveBarWidgetPlacement(drag.id, cell);
             }
             if (revealed && !committed) RefreshBarWidgetPresentation();
-            RestoreDesktopIconsAfterDrag();
+            RestoreDesktopAfterBarWidgetDrag();
             QueueDragPageCleanup();
-            InvalidatePageNavHotEdges();
+            InvalidateDragStaticScene();
+            if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
         }
         HideDragHintWindow();
         if (snowdesktop::private_pointer::Capture() == source) snowdesktop::private_pointer::ReleasePointerCapture();
@@ -1319,6 +1321,9 @@ void DesktopApp::UpdateBarWidgetPointerDrop()
     if (!barWidgetPointer_.dragging) return;
     const auto& screen = barWidgetPointer_.lastPoint;
     const POINT desktop{screen.x - virtualLeft_, screen.y - virtualTop_};
+    lastMousePoint_ = desktop;
+    RevealSoftwareDesktopForDockDrag(desktop);
+    if (!barWidgetPointer_.dragging) return;
     const bool overCreationEdge = UpdateDragPageCreationHover(desktop);
     const bool popupOccludes = IsPointOccludedByOpenPopup(desktop);
     if (!overCreationEdge)
@@ -1344,6 +1349,15 @@ void DesktopApp::UpdateBarWidgetPointerDrop()
     SetBarWidgetDesktopStackTarget(cell ? FindBarWidgetDesktopStackTarget(desktopId, desktop, desktopMember) : std::wstring{});
     SetBarWidgetDesktopDropCell(barWidgetDesktopStackTarget_.empty() ? cell : std::nullopt);
     ShowBarWidgetDropHint(desktop);
+}
+
+void DesktopApp::RestoreDesktopAfterBarWidgetDrag()
+{
+    RestoreDesktopIconsAfterDrag();
+    RestoreDesktopAfterDockDrag();
+    POINT hover{};
+    lastMousePoint_ = TryGetDesktopHoverPointFromCursor(hover) ? hover : POINT{LONG_MIN, LONG_MIN};
+    UpdateWidgetHoverExpansion(lastMousePoint_);
 }
 
 bool DesktopApp::RouteDockBarWidgetPointer(HWND source, UINT message, WPARAM keys, POINT desktop)

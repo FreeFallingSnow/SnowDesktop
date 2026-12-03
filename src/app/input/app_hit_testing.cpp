@@ -191,7 +191,7 @@ bool DesktopApp::CanFoldWidget(const DesktopWidget& widget) const
         CurrentPersonalization().scrollableTitleBarOnTop,
         // Keep the target expanded through synchronous drop submission too.
         dragSession_.HasContext(), dragDropController_.IsExternalDragActive(),
-        widgetAction_ == WidgetAction::Move);
+        widgetAction_ == WidgetAction::Move || barWidgetPointer_.dragging);
 }
 
 float DesktopApp::GetWidgetExpansionProgress(const DesktopWidget& widget) const
