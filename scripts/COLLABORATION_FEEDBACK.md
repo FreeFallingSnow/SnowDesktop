@@ -313,6 +313,8 @@
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
 
+- **退出确认文案提交续证（2026-12-03）**。Task `remove-exit-confirmation` 的批次 `67ac548d74764069967a0eca00b9fad1` 修订 0、Run `ca8a1f63924d4b699cb8eee2b6aad8a4` 完成 Release、激活与本地化契约后，源码保存为 `9337b64e7`。相同 `commit -ResourceRequests` 两次返回 `[Errno 32] Collaboration lease is occupied` 并指向 `state.lock`，当时另一共同 Run `c5fa54d586d14d5880b246acb95b4789` 正在执行。随后复用同批、原修订和十份请求保存 `494668f4f`，保留工作区原有语言文件差异并沿用产品验证结果。源码确认键级提交持有 `git.lock` 时单次尝试 `state.lock`，有界退避宜在释放 Git 租约后重试。
+
 - **壁纸单击文案提交续证（2026-12-03）**。Task `task-99b3870097d94e86b0cf1361fcbdd2e2` 的批次 `f23cbac74c9945a1b5c4e835a81c5fd6`、修订 0、Run `6e1034b711f3420ebf3547de898fd9dd` 通过 Release 与本地化契约后，`commit -ResourceRequests` 先返回 `HEAD or staged index changed while preparing language commit`，随后返回 `[Errno 32] Collaboration lease is occupied`，路径为 `.build/collaboration/state.lock`。当时暂存区可见其他任务的组件文件。先保存源码 `19fc34383`，再用同一批次和原十份请求保存二十条语言键 `cd4fc9ad0`。两次额外提交调用延长收尾，期间复用原构建与测试结果。保留索引变化检查，键级提交可区分外部索引变化与短时协调锁争用，并为后者提供有界退避。
 
 - **启动器文案提交续证（2026-12-02）**。Task `launcher-integrity-notice-1202` 的批次 `9a81a47ef9944a57abdce3f45deaab62`、修订 0、Run `c4fd37e852684060bde31eebf6739e65` 完成产品构建与测试后，`commit -ResourceRequests` 四次返回 `[Errno 32] Collaboration lease is occupied`，路径为 `.build/collaboration/state.lock`。同一修订保留十份请求，短时退避后成功写入 `0ca399cec`，随后保存源码 `c5b52af71`。本次未为提交重跑构建。键级提交的登记复核仍只尝试一次租约，后续可在保持锁顺序的前提下增加有界退避。
