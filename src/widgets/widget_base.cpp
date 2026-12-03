@@ -2587,11 +2587,6 @@ RECT ScrollingItemWidget::ApplyDetailsHeaderToViewport(
 {
     if (IsRectEmptyRect(viewport))
         return viewport;
-    const auto* popup = app_ ? app_->GetOpenPopupWidget() : nullptr;
-    if (IsPopupHosted() && ((data_ && IsGroupWidgetType(data_->type)) ||
-            (popup && IsGroupWidgetType(popup->type))))
-        viewport = snowdesktop::popup_scrollbar_layout::ReserveContent(
-            GetFrameRect(), viewport, Cu(14.0f));
     if (IsDetailsVisible())
         viewport.top = std::min<LONG>(
             viewport.bottom, viewport.top + GetDetailsHeaderHeight());
