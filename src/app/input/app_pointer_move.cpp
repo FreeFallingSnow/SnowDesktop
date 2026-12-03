@@ -245,9 +245,7 @@ void DesktopApp::OnMiddleButtonUpAt(WPARAM wp, POINT point)
 void DesktopApp::UpdateWidgetDragPageNavigation(POINT clientPoint)
 {
     int navSide = 0;
-    int maximumOffset = 0;
-    if (!gridPages_.empty() &&
-        savedPageIds_.size() > gridPages_.size())
+    if (!gridPages_.empty())
     {
         RECT previousEdge{};
         RECT nextEdge{};
@@ -259,21 +257,16 @@ void DesktopApp::UpdateWidgetDragPageNavigation(POINT clientPoint)
             PointerTargetDirection(target);
         if (navSide != 0)
         {
-            maximumOffset = MaxPageOffset();
             const bool directionAvailable =
                 (navSide == -1 && pageOffset_ > 0) ||
-                (navSide == 1 &&
-                    pageOffset_ < maximumOffset);
-            if (maximumOffset <= 0 || !directionAvailable)
+                (navSide == 1 && (pageOffset_ < MaxPageOffset() || CanAppendPageDuringDrag()));
+            if (!directionAvailable)
                 navSide = 0;
         }
     }
     SetPageNavHotEdgeHover(navSide);
 
-    const bool navEnabled =
-        (navSide == -1 && pageOffset_ > 0) ||
-        (navSide == 1 && pageOffset_ < maximumOffset);
-    if (navSide == 0 || !navEnabled)
+    if (navSide == 0)
     {
         navAutoFlipDir_ = 0;
         navAutoFlipTick_ = 0;

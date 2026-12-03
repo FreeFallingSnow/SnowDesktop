@@ -1612,55 +1612,67 @@ void DesktopApp::JumpToPageOffset(int targetOffset)
     RestoreDesktopWindowLayer();
 }
 
-void DesktopApp::AddNewPage(bool notifyFailure)
+void DesktopApp::AddNewPage(bool notifyFailure, bool appendDuringDrag)
 {
     if (gridPages_.empty()) return;
-    const size_t N = gridPages_.size();
-
-    // 1. 从前到后遍历，找第一个"空且当前正显示在某个显示器上"的页，直接放 Guide 占位。
-    //    槽位页(index < N) 总是显示在前 N 个显示器上；末屏显示 savedPageIds_[N-1+pageOffset_]。
-    const size_t lastDisplayedIdx = (N >= 1)
-        ? (N - 1 + static_cast<size_t>(std::max(0, pageOffset_)))
-        : 0;
-    for (size_t i = 0; i < savedPageIds_.size(); ++i)
+    std::wstring pageId;
+    if (!appendDuringDrag)
     {
-        const bool isDisplayed = (i < N) || (i == lastDisplayedIdx);
-        if (isDisplayed && !PageIsNavigable(savedPageIds_[i]))
+        const size_t monitorCount = gridPages_.size();
+        const size_t lastDisplayedIndex = monitorCount - 1 + static_cast<size_t>(std::max(0, pageOffset_));
+        for (size_t i = 0; i < savedPageIds_.size(); ++i)
         {
-            PlaceGuideWidgetOnPage(savedPageIds_[i], notifyFailure);   // PlaceGuideWidgetOnPage 内部已 SaveLayoutSlots
-            ApplyPageMapping();
-            LayoutItems();
-            ShowPageNotify(GetPageDisplayName(static_cast<int>(i)));
-            if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
-            return;
+            const bool displayed = i < monitorCount || i == lastDisplayedIndex;
+            if (displayed && !PageIsNavigable(savedPageIds_[i]))
+            {
+                pageId = savedPageIds_[i];
+                break;
+            }
         }
     }
 
-    // 2. 没有空显示页，在末尾新建溢出页
-    auto monitorOrder = BuildMonitorRenderOrder();
-    const GridPage& lastPage = gridPages_[monitorOrder.back()];
+    const bool append = pageId.empty();
+    if (append)
+    {
+        if (savedPageIds_.size() >= 9999) return;
+        const auto* lastPage = GetPageNavigationGridPage();
+        if (!lastPage) return;
+        pageId = GeneratePageId();
+        savedPageColumns_[pageId] = lastPage->columns;
+        savedPageRows_[pageId] = lastPage->rows;
+        RememberSavedPageId(pageId);
+    }
 
-    std::wstring newPageId = GeneratePageId();
-    savedPageIds_.push_back(newPageId);
-    savedPageColumns_[newPageId] = lastPage.columns;
-    savedPageRows_[newPageId] = lastPage.rows;
-    RememberSavedPageId(newPageId);
+    auto guide = MakePageGuide(pageId);
+    ConfigureWidgetGridLimits(guide);
+    std::vector<DesktopWidget> previousWidgets;
+    if (widgets_.size() == widgets_.capacity())
+    {
+        // Existing containers keep pointers to these records until the layout rebuilds them.
+        auto expanded = widgets_;
+        expanded.push_back(std::move(guide));
+        previousWidgets.swap(widgets_);
+        widgets_.swap(expanded);
+    }
+    else
+    {
+        widgets_.push_back(std::move(guide));
+    }
 
-    PlaceGuideWidgetOnPage(newPageId, notifyFailure);   // Guide 占位 → 非空 → 不被清理
-
-    pageOffset_ = MaxPageOffset();       // 跳到新页
+    if (append) pageOffset_ = MaxPageOffset();
     ApplyPageMapping();
     LayoutItems();
+    if (appendDuringDrag) RequestLayoutSave();
+    else SaveLayoutSlots(notifyFailure);
 
-    // 显式触发换页通知（ApplyPageMapping 内的变化检测可能因 lastMonitorPageId_ 被清空而失效）
-    auto it = std::ranges::find(savedPageIds_, newPageId);
+    const auto it = std::ranges::find(savedPageIds_, pageId);
     if (it != savedPageIds_.end())
         ShowPageNotify(GetPageDisplayName(static_cast<int>(it - savedPageIds_.begin())));
 
     if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
-void DesktopApp::PlaceGuideWidgetOnPage(const std::wstring& pageId, bool notifyFailure)
+DesktopWidget DesktopApp::MakePageGuide(const std::wstring& pageId)
 {
     extern inline const GridPage* FindGridPage(const std::vector<GridPage>& pages, const std::wstring& pageId);
 
@@ -1690,35 +1702,21 @@ void DesktopApp::PlaceGuideWidgetOnPage(const std::wstring& pageId, bool notifyF
             ow.gridCell.pageId == pageId)
             MarkGridArea(used, ow.gridCell, ow.gridSpan);
 
-    w.gridCell.pageId = pageId;
-    {
-        GridCell centered{
-            pageId,
-            std::max(0, (cols - w.gridSpan.columns) / 2),
-            std::max(0, (rows - w.gridSpan.rows) / 2),
-        };
-        if (!AreGridSlotsMarked(used, centered, w.gridSpan))
-        {
-            w.gridCell = centered;
-            goto placed;
-        }
-    }
-    for (int r = 0; r < rows; ++r)
-        for (int c = 0; c < cols; ++c)
+    w.gridCell = {pageId, std::max(0, (cols - w.gridSpan.columns) / 2),
+        std::max(0, (rows - w.gridSpan.rows) / 2)};
+    if (!AreGridSlotsMarked(used, w.gridCell, w.gridSpan)) return w;
+    for (int r = 0; r + w.gridSpan.rows <= rows; ++r)
+        for (int c = 0; c + w.gridSpan.columns <= cols; ++c)
         {
             GridCell cell{ pageId, c, r };
             if (!AreGridSlotsMarked(used, cell, w.gridSpan))
             {
                 w.gridCell = cell;
-                goto placed;
+                return w;
             }
         }
     w.gridCell = { pageId, 0, 0 };
-placed:
-    widgets_.push_back(std::move(w));
-    ConfigureWidgetGridLimits(widgets_.back());
-    RebuildContainersAndItems();
-    SaveLayoutSlots(notifyFailure);
+    return w;
 }
 
 /**

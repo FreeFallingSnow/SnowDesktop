@@ -667,6 +667,8 @@ private:
         snowdesktop::NativeTooltipTextLayout* layout = nullptr) const;
     /** @brief 更新翻页热边悬停方向并管理延迟文字提示。 */
     void SetPageNavHotEdgeHover(int side);
+    bool CanAppendPageDuringDrag() const;
+    void AppendPageFromDragEdge();
     /** @brief 按当前指针位置和翻页边界重新计算热边悬停。 */
     void RefreshPageNavHotEdgeHoverAt(POINT point);
     /** @brief 使拖拽静态场景缓存失效，下次拖拽时重建缓存。 */
@@ -2381,9 +2383,8 @@ private:
     /** @brief 跳转到指定的页面偏移量。 @param targetOffset 目标偏移 */
     void JumpToPageOffset(int targetOffset);
     /** @brief 新增空白分页，放置指南组件并自动跳转。 */
-    void AddNewPage(bool notifyFailure = true);
-    /** @brief 在指定页面上放置分页指南组件。 @param pageId 页面标识 */
-    void PlaceGuideWidgetOnPage(const std::wstring& pageId, bool notifyFailure = true);
+    void AddNewPage(bool notifyFailure = true, bool appendDuringDrag = false);
+    DesktopWidget MakePageGuide(const std::wstring& pageId);
     /** @brief 生成唯一的 __page:N 格式页面 ID。 */
     std::wstring GeneratePageId() const;
     /** @brief 每次加载布局时将页面 ID 重新规整为 __page:1, __page:2... 顺序。 */
@@ -4300,6 +4301,7 @@ private:
     bool keyboardNavFileGroupCategoryTabs_ = false;
     int navHoverSide_ = 0;
     bool navHotEdgeHover_ = false;
+    bool navHotEdgeCreatesPage_ = false;
     bool navHotEdgeHintVisible_ = false;
     snowdesktop::NativeTooltip navHotEdgeTooltip_;
     snowdesktop::NativeTooltip dockTitleTooltip_;

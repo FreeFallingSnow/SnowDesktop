@@ -960,6 +960,41 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
     return true;
 }
 
+bool DesktopApp::CanAppendPageDuringDrag() const
+{
+    const bool movingWidget = widgetAction_ == WidgetAction::Move;
+    if ((!movingWidget && !dragSession_.IsActive()) ||
+        desktopIconsHidden_ || gridPages_.empty() || savedPageIds_.size() >= 9999 ||
+        dockRunningDrag_ || pageOffset_ != MaxPageOffset()) return false;
+    if (movingWidget)
+        return mouseDownWidgetIndex_ < widgets_.size() &&
+            widgets_[mouseDownWidgetIndex_].type != DesktopWidgetType::Guide;
+    return std::none_of(dragSession_.SourceList().entries.begin(),
+        dragSession_.SourceList().entries.end(), [](const auto& entry) {
+            return entry.fromDock && IsDockLayoutEntry(entry.dockEntryType);
+        });
+}
+
+void DesktopApp::AppendPageFromDragEdge()
+{
+    POINT point{};
+    if (!CanAppendPageDuringDrag() || !TryGetNativeDragHoverPointFromCursor(point)) return;
+    RECT previous{}, next{};
+    GetNavHotEdgeRects(previous, next);
+    if (!PtInRect(&next, point) || IsPointOccludedByOpenPopup(point)) return;
+
+    AddNewPage(true, true);
+    InvalidateDragStaticScene();
+    cachedDropPreview_ = {};
+    cachedDropPreviewPoint_ = {-1, -1};
+    if (widgetAction_ == WidgetAction::Move)
+        OnMouseMoveAt(0, point);
+    else if (dragSession_.IsActive())
+        RefreshDragTargetAt(point, DropActionToMods(dragSession_.Action()));
+    if (dragDropController_.IsTransportActive()) PresentOleDragInteractionFrame();
+    else PresentPointerInteractionFrame();
+}
+
 /**
  * @brief 更新拖拽翻页热边的悬停和自动翻页状态
  * @param clientPoint 当前鼠标客户端坐标
@@ -992,16 +1027,12 @@ bool DesktopApp::UpdateDragPageNavigation(POINT clientPoint)
         PointerTargetDirection(target);
     const bool directionAvailable =
         (navSide == -1 && pageOffset_ > 0) ||
-        (navSide == 1 && pageOffset_ < MaxPageOffset());
+        (navSide == 1 && (pageOffset_ < MaxPageOffset() || CanAppendPageDuringDrag()));
     if (!directionAvailable)
         navSide = 0;
     SetPageNavHotEdgeHover(navSide);
 
-    // 自动翻页仅在可操作方向触发
-    const bool navEnabled =
-        (navSide == -1 && pageOffset_ > 0) ||
-        (navSide == 1 && pageOffset_ < MaxPageOffset());
-    if (navSide == 0 || !navEnabled)
+    if (navSide == 0)
     {
         navAutoFlipDir_ = 0;
         navAutoFlipTick_ = 0;
@@ -1015,7 +1046,7 @@ bool DesktopApp::UpdateDragPageNavigation(POINT clientPoint)
         navAutoFlipTick_ = now;
         return true;
     }
-    if (now - navAutoFlipTick_ <= 500)
+    if (now - navAutoFlipTick_ <= snowdesktop::page_navigation_rules::kHotEdgeHintDelayMs)
         return true;
 
     const int newOffset = NextNonEmptyOffset(pageOffset_, navSide);
