@@ -4802,15 +4802,22 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context, const RECT* damage
     auto drawSeparatorBetween = [&](
         const RECT& precedingBounds,
         const RECT& followingBounds, float opacity,
-        bool anchorToFollowing, bool scrollable) {
+        bool followingFixed, bool scrollable) {
         if (IsRectEmpty(&precedingBounds) ||
             IsRectEmpty(&followingBounds))
             return;
-        const RECT precedingVisual =
-            visualRectFor(precedingBounds);
+        RECT precedingVisual = visualRectFor(precedingBounds);
         RECT followingVisual = visualRectFor(followingBounds);
-        if (!anchorToFollowing && hasOverflow &&
-            EqualRect(&precedingBounds, &windowsButton))
+        const bool precedingIsWindows = EqualRect(&precedingBounds, &windowsButton) != FALSE;
+        bool anchorToFollowing = followingFixed && (UsesSpreadEdge() || IsMergedWithStatusBar());
+        if (followingFixed && !anchorToFollowing && hasOverflow && !precedingIsWindows)
+        {
+            // Keep a fixed divider beside its group when scrolling hides
+            // the preceding item. Otherwise use the actual painted gap.
+            anchorToFollowing = !isVisibleInViewport(precedingBounds) ||
+                !IntersectRect(&precedingVisual, &precedingVisual, &scrollVisualViewport);
+        }
+        if (!followingFixed && hasOverflow && precedingIsWindows)
         {
             if (IsVertical())
                 followingVisual.top = precedingVisual.bottom + ScaledSeparatorGap();
@@ -4821,7 +4828,6 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context, const RECT* damage
             IsVertical() ? precedingVisual.bottom : precedingVisual.right);
         const float followingStart = static_cast<float>(
             IsVertical() ? followingVisual.top : followingVisual.left);
-        // A fixed file group keeps its divider attached to its leading edge.
         const float position = anchorToFollowing
             ? followingStart - static_cast<float>(ScaledSeparatorGap()) * 0.5f
             : (precedingEnd + followingStart) * 0.5f;
