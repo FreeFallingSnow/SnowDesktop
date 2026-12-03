@@ -159,11 +159,10 @@ end
 
 local function hoveredItem(model)
     if not model.canShowTooltip or not model.hoverX or sphereMoving(model) then return end
-    local overGlobe = interaction.isHovered("globe")
-    if not overGlobe and not interaction.isHovered(GROUP_SCROLL) then return end
+    if not interaction.isHovered("globe") then return end
     local hit = iconAt(model, model.hoverX, model.hoverY)
     local item = hit and hit.point.item
-    if item and item.title and item.title ~= "" then return hit, not overGlobe end
+    if item and item.title and item.title ~= "" then return hit end
 end
 
 local function trackHover(model, x, y)
@@ -329,7 +328,7 @@ local function groupButton(key, x, y, diameter, label, symbol, accent, theme, se
     return hot and {left=x-half,y=y,size=diameter,label=label} or nil
 end
 
-local function drawGroupList(model, w, h, cx, cy, orbit, diameter, theme, tooltip, anchor)
+local function drawGroupList(model, w, h, cx, cy, orbit, diameter, theme)
     local margin = math.max(3, diameter*0.16)
     local accent = theme.accentColor or 0x5099DB
     local switchLabel = l10n.tr("lua_widget.icon_sphere.switch_group")
@@ -355,11 +354,9 @@ local function drawGroupList(model, w, h, cx, cy, orbit, diameter, theme, toolti
         local bottom = math.ceil(cy+orbit*math.sin(finish)+half)
         local maximum = #model.groups-count
         local offset = math.min(model.groupOffset or 0, maximum)
-        interaction.region({key=GROUP_SCROLL,
-            shape={type="rect", x=left, y=top, width=right-left, height=bottom-top},
-            tooltip=tooltip, tooltipAnchor=anchor,
-            events={wheel={id=GROUP_SCROLL}, pointerEnter={id="move"},
-                pointerMove={id="move"}, pointerLeave={id="leave"}}})
+        -- Use this rectangle only for wheel routing. The gaps belong to the
+        -- globe's pointer region so clicks and captured drags stay on it.
+        model.groupWheelBounds = {left=left, top=top, right=right, bottom=bottom}
         local first = math.floor(offset+0.5)+1
         if model.revealActiveGroup then
             model.revealActiveGroup = nil
@@ -425,6 +422,7 @@ local function drawSpherePoint(p, options, selectedRef, short, accent, opacity)
 end
 
 local function render(context, model)
+    model.groupWheelBounds = nil
     local changed = readCollection(model, model.preview)
     local transition = model.groupTransition
     if model.canSwitchGroup and (changed or not model.groups or (transition and not transition.started)) then
@@ -499,7 +497,7 @@ local function render(context, model)
     for i = front, #model.projected do
         drawSpherePoint(model.projected[i], appearance, model.selectedRef, short, accent, opacity)
     end
-    local hovered, inGroupScroll = hoveredItem(model)
+    local hovered = hoveredItem(model)
     model.tooltip = hovered
     local tooltip = hovered and hovered.point.item.title or nil
     local anchor = hovered and model.canAnchorTooltip and {
@@ -509,7 +507,7 @@ local function render(context, model)
     interaction.region({
         key = "globe", shape = {type="rect", x=0, y=0, width=w, height=h},
         cursor = "hand", capturePointer = true, focusable = true,
-        tooltip = not inGroupScroll and tooltip or nil, tooltipAnchor = not inGroupScroll and anchor or nil,
+        tooltip = tooltip, tooltipAnchor = anchor,
         events = {pointerDown={id="down"}, pointerEnter={id="move"}, pointerMove={id="move"},
             pointerLeave={id="leave"}, pointerUp={id="up"},
             wheel={id="wheel"}, click={id="select"}, doubleClick={id="activate"},
@@ -517,10 +515,8 @@ local function render(context, model)
         accessibility = {role="button", label=l10n.tr("lua_widget.icon_sphere.open")},
     })
     if hasGroups and (interaction.isHovered("globe") or interaction.isHovered("group.toggle") or
-        interaction.isHovered(GROUP_SCROLL) or
         (model.hoveredGroup and interaction.isHovered(model.hoveredGroup))) then
-        drawGroupList(model, w, h, cx, cy, orbit, diameter, theme,
-            inGroupScroll and tooltip or nil, inGroupScroll and anchor or nil)
+        drawGroupList(model, w, h, cx, cy, orbit, diameter, theme)
     end
 end
 
@@ -528,6 +524,17 @@ local function stop(model)
     model.spin = nil
     model.wheel = nil
     animation.cancelFrame(FRAME)
+end
+
+local function scrollGroups(model, delta)
+    if not model.groupOpen or not model.groupMaximum then return false end
+    local previous = model.groupOffset
+    local offset = math.max(0, math.min(model.groupMaximum, previous-(delta or 0)/120))
+    model.groupOffset = offset
+    if math.floor(offset+0.5) ~= math.floor(previous+0.5) then
+        widget.invalidate()
+    end
+    return offset ~= previous
 end
 
 local function event(_, model, e)
@@ -587,15 +594,7 @@ local function event(_, model, e)
             if not model.groupTransition then stop(model) end
             widget.invalidate()
         elseif e.id == GROUP_SCROLL then
-            if not model.groupOpen or not model.groupMaximum then return end
-            local previous = model.groupOffset
-            local offset = math.max(0, math.min(model.groupMaximum, previous-(e.delta or 0)/120))
-            model.groupOffset = offset
-            if math.floor(offset+0.5) ~= math.floor(previous+0.5) then
-                widget.invalidate()
-            elseif offset == previous and e.targetKey == GROUP_SCROLL then
-                scroll(model, e)
-            end
+            scrollGroups(model, e.delta)
         elseif e.id == "group.choose" then
             local currentIndex, targetIndex
             for i, source in ipairs(model.groups) do
@@ -654,6 +653,9 @@ local function event(_, model, e)
             model.drag = nil
             trackHover(model, e.x, e.y)
         elseif e.id == "wheel" then
+            local bounds = model.groupWheelBounds
+            if bounds and e.x >= bounds.left and e.x <= bounds.right and
+                e.y >= bounds.top and e.y <= bounds.bottom and scrollGroups(model, e.delta) then return end
             scroll(model, e)
         elseif e.id == "select" or e.id == "activate" then
             if model.groupTransition then return end
