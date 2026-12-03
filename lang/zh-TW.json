@@ -3082,7 +3082,7 @@
   "settings.desktop.behavior.softwareDesktop": "軟體桌面",
   "settings.desktop.behavior.itemsVisibility": "桌面項目可見性",
   "settings.desktop.behavior.showDesktop": "顯示桌面",
-  "settings.desktop.showDesktopOnWallpaperClick": "點擊桌布以隱藏或還原視窗",
+  "settings.desktop.showDesktopOnWallpaperClick": "按滑鼠中鍵點擊桌布以隱藏或還原視窗",
   "settings.animation.nativeWindowSlide": "隱藏應用程式的動畫",
   "settings.animation.nativeWindowSlide.description": "適用於「顯示桌面」收起或還原視窗時。跟隨最小化動畫也會沿用 Dock 的效果。",
   "app.storage_renderer.bind": "拖入收納元件即可綁定",

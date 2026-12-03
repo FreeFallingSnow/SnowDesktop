@@ -3082,7 +3082,7 @@
   "settings.desktop.behavior.softwareDesktop": "소프트웨어 바탕 화면",
   "settings.desktop.behavior.itemsVisibility": "바탕 화면 항목 표시",
   "settings.desktop.behavior.showDesktop": "바탕 화면 표시",
-  "settings.desktop.showDesktopOnWallpaperClick": "배경 화면을 클릭하여 창 숨기기 또는 복원",
+  "settings.desktop.showDesktopOnWallpaperClick": "배경 화면을 마우스 가운데 버튼으로 클릭해 창 숨기기 또는 복원",
   "settings.animation.nativeWindowSlide": "앱을 숨길 때의 애니메이션",
   "settings.animation.nativeWindowSlide.description": "바탕 화면 표시로 창을 숨기거나 복원할 때 적용됩니다. 최소화 애니메이션을 따르면 Dock 효과도 적용됩니다.",
   "app.storage_renderer.bind": "보관 구성 요소를 여기로 끌어와 연결하세요",

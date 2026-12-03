@@ -3082,7 +3082,7 @@
   "settings.desktop.behavior.softwareDesktop": "Área de trabalho do aplicativo",
   "settings.desktop.behavior.itemsVisibility": "Visibilidade dos itens da área de trabalho",
   "settings.desktop.behavior.showDesktop": "Mostrar a área de trabalho",
-  "settings.desktop.showDesktopOnWallpaperClick": "Clicar no papel de parede para ocultar ou restaurar janelas",
+  "settings.desktop.showDesktopOnWallpaperClick": "Clique com o botão do meio no papel de parede para ocultar ou restaurar janelas",
   "settings.animation.nativeWindowSlide": "Animação ao ocultar aplicativos",
   "settings.animation.nativeWindowSlide.description": "Aplica-se quando Mostrar área de trabalho oculta ou restaura janelas. Usar a animação de minimização também inclui o efeito do Dock.",
   "app.storage_renderer.bind": "Arraste um componente de armazenamento para cá para vinculá-lo",

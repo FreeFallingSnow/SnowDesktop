@@ -3082,7 +3082,7 @@
   "settings.desktop.behavior.softwareDesktop": "软件桌面",
   "settings.desktop.behavior.itemsVisibility": "桌面项目可见性",
   "settings.desktop.behavior.showDesktop": "显示桌面",
-  "settings.desktop.showDesktopOnWallpaperClick": "点击壁纸隐藏或恢复窗口",
+  "settings.desktop.showDesktopOnWallpaperClick": "中键点击壁纸以隐藏或恢复窗口",
   "settings.animation.nativeWindowSlide": "隐藏应用的动画",
   "settings.animation.nativeWindowSlide.description": "适用于「显示桌面」收起或恢复窗口。跟随最小化动画时，也会沿用 Dock 的效果。",
   "app.storage_renderer.bind": "拖入收纳组件即可绑定",

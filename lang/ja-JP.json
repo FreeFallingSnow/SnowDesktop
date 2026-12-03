@@ -3082,7 +3082,7 @@
   "settings.desktop.behavior.softwareDesktop": "ソフトウェアデスクトップ",
   "settings.desktop.behavior.itemsVisibility": "デスクトップ項目の表示",
   "settings.desktop.behavior.showDesktop": "デスクトップの表示",
-  "settings.desktop.showDesktopOnWallpaperClick": "壁紙をクリックしてウィンドウを隠す・戻す",
+  "settings.desktop.showDesktopOnWallpaperClick": "壁紙を中クリックしてウィンドウを隠す・戻す",
   "settings.animation.nativeWindowSlide": "アプリを隠すときのアニメーション",
   "settings.animation.nativeWindowSlide.description": "「デスクトップの表示」でウィンドウを隠すときや戻すときに適用します。最小化アニメーションに従うと、Dock の効果も使います。",
   "app.storage_renderer.bind": "収納コンポーネントをここにドロップして関連付けます",

@@ -3082,7 +3082,7 @@
   "settings.desktop.behavior.softwareDesktop": "Software-Desktop",
   "settings.desktop.behavior.itemsVisibility": "Sichtbarkeit von Desktopelementen",
   "settings.desktop.behavior.showDesktop": "Desktop anzeigen",
-  "settings.desktop.showDesktopOnWallpaperClick": "Zum Ausblenden oder Wiederherstellen von Fenstern auf das Hintergrundbild klicken",
+  "settings.desktop.showDesktopOnWallpaperClick": "Fenster per Mittelklick auf das Hintergrundbild ausblenden oder wiederherstellen",
   "settings.animation.nativeWindowSlide": "Animation beim Ausblenden von Apps",
   "settings.animation.nativeWindowSlide.description": "Gilt beim Ausblenden oder Wiederherstellen von Fenstern mit „Desktop anzeigen“. Beim Übernehmen der Minimieranimation gilt auch der Dock-Effekt.",
   "app.storage_renderer.bind": "Aufbewahrungskomponente zum Verknüpfen hierher ziehen",
