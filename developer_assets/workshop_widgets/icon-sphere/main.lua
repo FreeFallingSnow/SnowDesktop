@@ -249,6 +249,8 @@ local function sampleDrag(model, x, y, now)
 end
 
 local function scroll(model, e)
+    if model.groupTransition then return end
+    model.hoverX, model.hoverY = e.x, e.y
     local delta = e.delta or 0
     local count = #model.points
     if model.drag or count == 0 or delta == 0 then return end
@@ -268,6 +270,7 @@ local function scroll(model, e)
     wheel.travel = math.min(WHEEL_MAX_BUFFER, wheel.travel + math.abs(delta)/120 * WHEEL_ANGLE)
     model.spin = nil
     animation.requestFrame(FRAME)
+    hideTooltip(model)
 end
 
 local function advanceWheel(model, wheel, dt)
@@ -300,7 +303,7 @@ local function advanceWheel(model, wheel, dt)
     if needsPaint then widget.invalidate() end
 end
 
-local function groupButton(key, x, y, diameter, label, symbol, accent, theme, selected, action, value, opacity)
+local function groupButton(key, x, y, diameter, label, symbol, accent, theme, selected, action, value, opacity, acceptsWheel)
     local half = diameter/2
     opacity = opacity or 1
     local hot = interaction.isHovered(key)
@@ -320,7 +323,7 @@ local function groupButton(key, x, y, diameter, label, symbol, accent, theme, se
     local shape = {type="circle", x=x, y=y, radius=half}
     interaction.region({key=key, shape=shape, cursor="hand", focusable=true,
         events={click={id=action,value=value},pointerEnter={id="group.hover"},pointerLeave={id="group.leave"},
-            wheel=action == "group.choose" and {id=GROUP_SCROLL} or nil},
+            wheel=acceptsWheel and {id=GROUP_SCROLL} or nil},
         accessibility={role="button",label=label}})
     return hot and {left=x-half,y=y,size=diameter,label=label} or nil
 end
@@ -335,7 +338,8 @@ local function drawGroupList(model, w, h, cx, cy, orbit, diameter, theme)
     end
     local title = model.groups[activeIndex].title
     local hint = groupButton("group.toggle", cx, cy+orbit, diameter, title ~= "" and title or switchLabel,
-        model.groupOpen and 0xF00D or 0xF0C9, accent, theme, model.groupOpen, "group.toggle")
+        model.groupOpen and 0xF00D or 0xF0C9, accent, theme, model.groupOpen, "group.toggle",
+        nil, nil, model.groupOpen)
     if model.groupOpen then
         local half = diameter/2
         local step = 2*math.asin((diameter+margin)/(2*orbit))
@@ -373,7 +377,7 @@ local function drawGroupList(model, w, h, cx, cy, orbit, diameter, theme)
             local symbol = source.title ~= "" and utf8.char(utf8.codepoint(source.title)) or 0xF07B
             hint = groupButton("group.source." .. source.reference, x, y, diameter,
                 source.title ~= "" and source.title or switchLabel, symbol,
-                accent, theme, source.active, "group.choose", source.reference, opacity) or hint
+                accent, theme, source.active, "group.choose", source.reference, opacity, true) or hint
         end
     end
     if hint then
@@ -508,7 +512,11 @@ local function render(context, model)
             contextMenu={id="globe.menu", scope="component"}},
         accessibility = {role="button", label=l10n.tr("lua_widget.icon_sphere.open")},
     })
-    if hasGroups then drawGroupList(model, w, h, cx, cy, orbit, diameter, theme) end
+    if hasGroups and (interaction.isHovered("globe") or interaction.isHovered("group.toggle") or
+        interaction.isHovered(GROUP_SCROLL) or
+        (model.hoveredGroup and interaction.isHovered(model.hoveredGroup))) then
+        drawGroupList(model, w, h, cx, cy, orbit, diameter, theme)
+    end
 end
 
 local function stop(model)
@@ -578,7 +586,11 @@ local function event(_, model, e)
             local previous = model.groupOffset
             local offset = math.max(0, math.min(model.groupMaximum, previous-(e.delta or 0)/120))
             model.groupOffset = offset
-            if math.floor(offset+0.5) ~= math.floor(previous+0.5) then widget.invalidate() end
+            if math.floor(offset+0.5) ~= math.floor(previous+0.5) then
+                widget.invalidate()
+            elseif offset == previous and e.targetKey == GROUP_SCROLL then
+                scroll(model, e)
+            end
         elseif e.id == "group.choose" then
             local currentIndex, targetIndex
             for i, source in ipairs(model.groups) do
@@ -594,12 +606,14 @@ local function event(_, model, e)
                 widget.invalidate()
             end
         elseif e.id == "group.hover" then
+            model.hoveredGroup = e.targetKey
             model.hoverX, model.hoverY, model.tooltip = nil, nil, nil
             if not model.groupOpen then
                 model.groups = widget.collectionSources() or {}
             end
             widget.invalidate()
         elseif e.id == "group.leave" then
+            if model.hoveredGroup == e.targetKey then model.hoveredGroup = nil end
             widget.invalidate()
         elseif e.id == "down" then
             if model.groupTransition then return end
@@ -635,10 +649,7 @@ local function event(_, model, e)
             model.drag = nil
             trackHover(model, e.x, e.y)
         elseif e.id == "wheel" then
-            if model.groupTransition then return end
-            model.hoverX, model.hoverY = e.x, e.y
             scroll(model, e)
-            if sphereMoving(model) then hideTooltip(model) end
         elseif e.id == "select" or e.id == "activate" then
             if model.groupTransition then return end
             if model.moved and e.source ~= "keyboard" then return end
