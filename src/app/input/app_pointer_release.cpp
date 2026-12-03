@@ -1690,10 +1690,14 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                     Widget dockSource(&widgets_[mouseDownWidgetIndex_], this);
                     int mods = rightDrop ? static_cast<int>(wp & MK_CONTROL) :
                         (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) ? MK_CONTROL : 0;
-                    CommitDockDrop({ &dockSource }, nullptr, dock,
+                    const auto receipt = CommitDockDrop({ &dockSource }, nullptr, dock,
                         widgetDockInsertIndex_, mods);
-                    RequestLayoutSave();
-                    LayoutItems();
+                    if (receipt.Effect())
+                    {
+                        ApplyPageMapping();
+                        LayoutItems();
+                        RequestLayoutSave();
+                    }
                 }
                 else
                     PlaceWidgetWithDisplacement(mouseDownWidgetIndex_, widgetPreviewCell_, widgetPreviewSpan_, true);
