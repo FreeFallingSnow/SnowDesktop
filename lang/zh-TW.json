@@ -3089,5 +3089,15 @@
   "app.settings.desktop_passthrough_hold_alt_hint": "按住左 Alt 時，滑鼠可操作桌布空白處。桌面、小工具和 Dock 仍然可見。",
   "settings.dock.runningAreaScope": "執行區視窗範圍",
   "settings.dock.runningAreaScope.all": "全部",
-  "settings.dock.runningAreaScope.current": "目前螢幕"
+  "settings.dock.runningAreaScope.current": "目前螢幕",
+  "settings.pdb.explorer.description": "飄雪使用 Microsoft 提供、與目前 Windows 版本相符的 PDB 符號檔，為 Win+D 等「顯示桌面」操作接入自訂動畫。下載後會重複使用快取。",
+  "settings.pdb.taskbar.description": "飄雪使用 Microsoft 提供、與目前 Windows 版本相符的 PDB 符號檔，接入部分原生系統匣功能與 Dock 工作縮圖的原生工具列。下載後會重複使用快取。",
+  "settings.pdb.idle": "尚未檢查 PDB",
+  "settings.pdb.checking": "正在檢查 PDB",
+  "settings.pdb.missing": "找不到相符的 PDB",
+  "settings.pdb.downloading": "正在下載 PDB",
+  "settings.pdb.ready": "PDB 已就緒",
+  "settings.pdb.unavailable": "此 Windows 版本不使用此 PDB",
+  "settings.pdb.failed": "無法準備 PDB",
+  "settings.pdb.windowsFallback": "目前由 Windows 處理「顯示桌面」，並套用系統目前的動畫設定。"
 }

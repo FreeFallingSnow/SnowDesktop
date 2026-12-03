@@ -3089,5 +3089,15 @@
   "app.settings.desktop_passthrough_hold_alt_hint": "按住左 Alt 时，鼠标可操作壁纸空白处。桌面、组件和 Dock 仍然可见。",
   "settings.dock.runningAreaScope": "运行区窗口范围",
   "settings.dock.runningAreaScope.all": "全部",
-  "settings.dock.runningAreaScope.current": "当前屏幕"
+  "settings.dock.runningAreaScope.current": "当前屏幕",
+  "settings.pdb.explorer.description": "飘雪使用微软提供的、与当前 Windows 版本匹配的 PDB 符号文件，为 Win+D 等「显示桌面」操作接入自定义动画。下载后会复用缓存。",
+  "settings.pdb.taskbar.description": "飘雪使用微软提供的、与当前 Windows 版本匹配的 PDB 符号文件，接入部分原生托盘功能和 Dock 任务缩略图的原生工具栏。下载后会复用缓存。",
+  "settings.pdb.idle": "尚未检查 PDB",
+  "settings.pdb.checking": "正在检查 PDB",
+  "settings.pdb.missing": "找不到匹配的 PDB",
+  "settings.pdb.downloading": "正在下载 PDB",
+  "settings.pdb.ready": "PDB 已就绪",
+  "settings.pdb.unavailable": "此 Windows 版本不使用此 PDB",
+  "settings.pdb.failed": "无法准备 PDB",
+  "settings.pdb.windowsFallback": "当前由 Windows 处理「显示桌面」，使用系统当前的动画设置。"
 }

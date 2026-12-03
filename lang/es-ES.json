@@ -3089,5 +3089,15 @@
   "app.settings.desktop_passthrough_hold_alt_hint": "Mantén pulsada la tecla Alt izquierda para usar el ratón en zonas vacías del fondo. El escritorio, los widgets y el Dock siguen visibles.",
   "settings.dock.runningAreaScope": "Ventanas de aplicaciones en ejecución",
   "settings.dock.runningAreaScope.all": "Todas",
-  "settings.dock.runningAreaScope.current": "Esta pantalla"
+  "settings.dock.runningAreaScope.current": "Esta pantalla",
+  "settings.pdb.explorer.description": "SnowDesktop utiliza un archivo de símbolos PDB de Microsoft que coincide con tu versión de Windows para personalizar las animaciones de Mostrar escritorio, también con Win+D. Una vez descargado, se reutiliza desde la caché.",
+  "settings.pdb.taskbar.description": "SnowDesktop utiliza un archivo de símbolos PDB de Microsoft que coincide con tu versión de Windows para algunas funciones nativas del área de notificación y la barra nativa de las miniaturas de tareas del Dock. Una vez descargado, se reutiliza desde la caché.",
+  "settings.pdb.idle": "PDB sin comprobar",
+  "settings.pdb.checking": "Comprobando PDB",
+  "settings.pdb.missing": "No se ha encontrado un PDB compatible",
+  "settings.pdb.downloading": "Descargando PDB",
+  "settings.pdb.ready": "PDB listo",
+  "settings.pdb.unavailable": "Esta versión de Windows no utiliza este PDB",
+  "settings.pdb.failed": "No se ha podido preparar el PDB",
+  "settings.pdb.windowsFallback": "Windows se encarga de Mostrar escritorio con sus ajustes de animación actuales."
 }

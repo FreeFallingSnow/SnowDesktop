@@ -3089,5 +3089,15 @@
   "app.settings.desktop_passthrough_hold_alt_hint": "Maintenez la touche Alt gauche pour utiliser la souris dans les zones vides du fond d’écran. Le bureau, les widgets et le Dock restent visibles.",
   "settings.dock.runningAreaScope": "Fenêtres des applications ouvertes",
   "settings.dock.runningAreaScope.all": "Toutes",
-  "settings.dock.runningAreaScope.current": "Cet écran"
+  "settings.dock.runningAreaScope.current": "Cet écran",
+  "settings.pdb.explorer.description": "SnowDesktop utilise un fichier de symboles PDB de Microsoft correspondant à votre version de Windows pour personnaliser l’animation d’Afficher le Bureau, y compris avec Win+D. Après le téléchargement, le fichier est réutilisé depuis le cache.",
+  "settings.pdb.taskbar.description": "SnowDesktop utilise un fichier de symboles PDB de Microsoft correspondant à votre version de Windows pour certaines fonctions natives de la zone de notification et la barre d’outils native des miniatures de tâches du Dock. Après le téléchargement, le fichier est réutilisé depuis le cache.",
+  "settings.pdb.idle": "Fichier PDB non vérifié",
+  "settings.pdb.checking": "Vérification du fichier PDB",
+  "settings.pdb.missing": "Aucun fichier PDB correspondant trouvé",
+  "settings.pdb.downloading": "Téléchargement du fichier PDB",
+  "settings.pdb.ready": "Fichier PDB prêt",
+  "settings.pdb.unavailable": "Cette version de Windows n’utilise pas ce fichier PDB",
+  "settings.pdb.failed": "Impossible de préparer le fichier PDB",
+  "settings.pdb.windowsFallback": "Windows gère actuellement l’affichage du Bureau avec ses paramètres d’animation actuels."
 }

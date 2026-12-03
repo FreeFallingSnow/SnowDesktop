@@ -3089,5 +3089,15 @@
   "app.settings.desktop_passthrough_hold_alt_hint": "Segure a tecla Alt esquerda para usar o mouse nas áreas vazias do papel de parede. A área de trabalho, os widgets e o Dock continuam visíveis.",
   "settings.dock.runningAreaScope": "Janelas de aplicativos em execução",
   "settings.dock.runningAreaScope.all": "Todos",
-  "settings.dock.runningAreaScope.current": "Esta tela"
+  "settings.dock.runningAreaScope.current": "Esta tela",
+  "settings.pdb.explorer.description": "O SnowDesktop usa um arquivo de símbolos PDB da Microsoft que corresponde à sua versão do Windows para personalizar as animações de Mostrar área de trabalho, inclusive com Win+D. Depois de baixado, o arquivo é reutilizado do cache.",
+  "settings.pdb.taskbar.description": "O SnowDesktop usa um arquivo de símbolos PDB da Microsoft que corresponde à sua versão do Windows para alguns recursos nativos da área de notificação e a barra de ferramentas nativa das miniaturas de tarefas do Dock. Depois de baixado, o arquivo é reutilizado do cache.",
+  "settings.pdb.idle": "PDB ainda não verificado",
+  "settings.pdb.checking": "Verificando PDB",
+  "settings.pdb.missing": "PDB correspondente não encontrado",
+  "settings.pdb.downloading": "Baixando PDB",
+  "settings.pdb.ready": "PDB pronto",
+  "settings.pdb.unavailable": "Esta versão do Windows não usa este PDB",
+  "settings.pdb.failed": "Não foi possível preparar o PDB",
+  "settings.pdb.windowsFallback": "O Windows controla Mostrar área de trabalho usando as configurações atuais de animação do sistema."
 }

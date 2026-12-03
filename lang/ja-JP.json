@@ -3089,5 +3089,15 @@
   "app.settings.desktop_passthrough_hold_alt_hint": "左 Alt キーを押している間、壁紙の空いている場所をマウスで操作できます。デスクトップ、ウィジェット、Dock は表示されたままです。",
   "settings.dock.runningAreaScope": "実行中のアプリ領域に表示するウィンドウ",
   "settings.dock.runningAreaScope.all": "すべて",
-  "settings.dock.runningAreaScope.current": "この画面"
+  "settings.dock.runningAreaScope.current": "この画面",
+  "settings.pdb.explorer.description": "SnowDesktop は、現在の Windows バージョンに対応する Microsoft の PDB シンボルファイルを使い、Win+D などでデスクトップを表示するときのアニメーションをカスタマイズします。ダウンロード後はキャッシュを再利用します。",
+  "settings.pdb.taskbar.description": "SnowDesktop は、現在の Windows バージョンに対応する Microsoft の PDB シンボルファイルを使い、通知領域の一部のネイティブ機能と Dock のタスクサムネイルにあるネイティブツールバーを利用します。ダウンロード後はキャッシュを再利用します。",
+  "settings.pdb.idle": "PDB は未確認です",
+  "settings.pdb.checking": "PDB を確認しています",
+  "settings.pdb.missing": "対応する PDB が見つかりません",
+  "settings.pdb.downloading": "PDB をダウンロードしています",
+  "settings.pdb.ready": "PDB の準備ができました",
+  "settings.pdb.unavailable": "この Windows バージョンではこの PDB を使用しません",
+  "settings.pdb.failed": "PDB を準備できませんでした",
+  "settings.pdb.windowsFallback": "現在は Windows が「デスクトップの表示」を処理し、システムのアニメーション設定が適用されます。"
 }

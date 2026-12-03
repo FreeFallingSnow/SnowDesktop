@@ -3089,5 +3089,15 @@
   "app.settings.desktop_passthrough_hold_alt_hint": "Linke Alt-Taste gedrückt halten, um freie Stellen auf dem Hintergrundbild mit der Maus zu bedienen. Desktop, Widgets und Dock bleiben sichtbar.",
   "settings.dock.runningAreaScope": "Fenster laufender Apps",
   "settings.dock.runningAreaScope.all": "Alle",
-  "settings.dock.runningAreaScope.current": "Dieser Bildschirm"
+  "settings.dock.runningAreaScope.current": "Dieser Bildschirm",
+  "settings.pdb.explorer.description": "SnowDesktop verwendet eine zur installierten Windows-Version passende PDB-Symboldatei von Microsoft, um die Animation beim Anzeigen des Desktops anzupassen, auch bei Win+D. Nach dem Download wird die Datei aus dem Cache geladen.",
+  "settings.pdb.taskbar.description": "SnowDesktop verwendet eine zur installierten Windows-Version passende PDB-Symboldatei von Microsoft für einige native Infobereichsfunktionen und die native Symbolleiste in Dock-Aufgabenminiaturen. Nach dem Download wird die Datei aus dem Cache geladen.",
+  "settings.pdb.idle": "PDB noch nicht geprüft",
+  "settings.pdb.checking": "PDB wird geprüft",
+  "settings.pdb.missing": "Keine passende PDB gefunden",
+  "settings.pdb.downloading": "PDB wird heruntergeladen",
+  "settings.pdb.ready": "PDB ist bereit",
+  "settings.pdb.unavailable": "Diese Windows-Version verwendet diese PDB nicht",
+  "settings.pdb.failed": "PDB konnte nicht vorbereitet werden",
+  "settings.pdb.windowsFallback": "Windows zeigt den Desktop derzeit mit seinen aktuellen Animationseinstellungen an."
 }

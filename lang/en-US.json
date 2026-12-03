@@ -3089,5 +3089,15 @@
   "app.settings.desktop_passthrough_hold_alt_hint": "Hold Left Alt to interact with empty wallpaper areas with the mouse. The desktop, widgets, and Dock stay visible.",
   "settings.dock.runningAreaScope": "Running area window scope",
   "settings.dock.runningAreaScope.all": "All",
-  "settings.dock.runningAreaScope.current": "Current screen"
+  "settings.dock.runningAreaScope.current": "Current screen",
+  "settings.pdb.explorer.description": "SnowDesktop uses a Microsoft PDB symbol file that matches your Windows version to customize Show Desktop animations, including Win+D. It reuses the cached file after download.",
+  "settings.pdb.taskbar.description": "SnowDesktop uses a Microsoft PDB symbol file that matches your Windows version for some native system tray features and the native toolbar in Dock task thumbnails. It reuses the cached file after download.",
+  "settings.pdb.idle": "PDB has not been checked",
+  "settings.pdb.checking": "Checking PDB",
+  "settings.pdb.missing": "Matching PDB not found",
+  "settings.pdb.downloading": "Downloading PDB",
+  "settings.pdb.ready": "PDB is ready",
+  "settings.pdb.unavailable": "This version of Windows does not use this PDB",
+  "settings.pdb.failed": "Could not prepare PDB",
+  "settings.pdb.windowsFallback": "Windows currently handles Show Desktop with its current animation settings."
 }
