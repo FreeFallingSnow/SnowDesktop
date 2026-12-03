@@ -344,6 +344,7 @@ private:
     std::vector<RECT> animationMonitorRects_;
     bool nativeFallbackRequested_ = false;
     bool externalMinimize_ = false;
+    bool awaitingSlideOutPresentation_ = false;
     bool awaitingShowDesktopDockStack_ = false;
     struct PendingRestoreReversal
     {

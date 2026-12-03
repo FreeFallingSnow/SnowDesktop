@@ -6,6 +6,7 @@
 
 #include "ui/menu/menu_fluent_glyphs.h"
 #include "ui/render/ui_animation_scheduler.h"
+#include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
 #include "settings/animation_settings.h"
 #include <commctrl.h>
@@ -1218,6 +1219,7 @@ void DockWindowPreview::UpdateAnchor(
 void DockWindowPreview::StartSlide(POINT destination)
 {
     if (slideToken_) scheduler_->Cancel(std::exchange(slideToken_, 0));
+    slideArrived_ = false;
     if (slideOffset_.x == destination.x && slideOffset_.y == destination.y)
     {
         if (slideClosing_) Hide();
@@ -1227,7 +1229,7 @@ void DockWindowPreview::StartSlide(POINT destination)
     const double duration = 150.0 * snowdesktop::animation::RuntimeDurationScale();
     const POINT origin = slideOffset_;
     slideToken_ = scheduler_->StartAnimation(snowdesktop::UiAnimationSurface::Popup,
-        [this, started, duration, origin, destination, arrived = false](double now) mutable {
+        [this, started, duration, origin, destination](double now) {
             const double progress = snowdesktop::animation::RuntimeAnimationsEnabled()
                 ? std::clamp((now - started) / duration, 0.0, 1.0) : 1.0;
             const double remaining = 1.0 - progress;
@@ -1245,9 +1247,16 @@ void DockWindowPreview::StartSlide(POINT destination)
                 MoveSlideCards();
             }
             if (progress < 1.0) return true;
-            if (slideClosing_ && !std::exchange(arrived, true)) return true;
+            // The scheduler copies callbacks before dispatch. The endpoint
+            // belongs to the preview and must persist across those copies.
+            if (slideClosing_ && !std::exchange(slideArrived_, true)) return true;
             slideToken_ = 0;
-            if (slideClosing_) Hide();
+            if (slideClosing_)
+            {
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
+                    L"Dock preview: closing slide finished", DiagnosticLogLevel::Debug);
+                Hide();
+            }
             else RefreshPointerTracking();
             return false;
         });
@@ -1267,6 +1276,7 @@ void DockWindowPreview::StopSlide()
 {
     if (slideToken_) scheduler_->Cancel(std::exchange(slideToken_, 0));
     slideOffset_ = {};
+    slideArrived_ = false;
 }
 
 void DockWindowPreview::SetSlideClosing(bool closing)

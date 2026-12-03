@@ -989,7 +989,8 @@ bool DockWindowTransition::ReverseShowDesktop(
     const bool restoring = direction == DockWindowTransitionDirection::Restore;
     if (GetDirection() == direction || (effect_ == DesktopEdgeSlideEffect) != slideToEdge ||
         !presenting_ || !sourceCloaked_ || !UsesCompositionImage() || restoreCloak_ ||
-        presentationBarrier_ || !SourceIdentityCurrent() || (IsIconic(sourceWindow_) != FALSE) != restoring ||
+        presentationBarrier_ || awaitingSlideOutPresentation_ || !SourceIdentityCurrent() ||
+        (IsIconic(sourceWindow_) != FALSE) != restoring ||
         !snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()) ||
         !snowdesktop::dock_source_cloak::SameOwner(sourceWindow_, snowdesktop::dock_source_cloak::CaptureOwner(hwnd_)))
         return false;
@@ -1509,8 +1510,10 @@ std::optional<LARGE_INTEGER> DockWindowTransition::BeginDesktopSlideOut(LARGE_IN
 
 bool DockWindowTransition::HasDesktopSlideSource() const
 {
+    // A native minimize can transiently clear visibility before marking the
+    // window iconic. The accepted outgoing image owns that handoff by itself.
     return SourceIdentityCurrent() && (pendingRestoreReversal_ || IsWindowVisible(sourceWindow_) ||
-        (direction_ == DockWindowTransitionDirection::Minimize && IsIconic(sourceWindow_)));
+        (direction_ == DockWindowTransitionDirection::Minimize && (externalMinimize_ || IsIconic(sourceWindow_))));
 }
 
 bool DockWindowTransition::SourceIdentityCurrent() const
@@ -2779,6 +2782,7 @@ bool DockWindowTransition::OnAnimationFrame(
     const bool currentSource = effect_ == DesktopEdgeSlideEffect ? HasDesktopSlideSource() : SourceIdentityCurrent();
     if (!currentSource)
     {
+        if (effect_ == DesktopEdgeSlideEffect) LogAbort(L"edge-source-unavailable", E_ABORT);
         Finish();
         return false;
     }
@@ -2823,6 +2827,27 @@ bool DockWindowTransition::OnAnimationFrame(
     }
 
     const double now = nowMilliseconds;
+    if (awaitingSlideOutPresentation_)
+    {
+        if (!presentationBarrier_ && now < presentationBarrierDeadlineMs_)
+        {
+            BeginPresentationBarrier(RestorePresentationPhase::None);
+            return true;
+        }
+        const auto presented = presentationBarrier_ ? PresentationBarrierResult(now) :
+            std::optional<HRESULT>{HRESULT_FROM_WIN32(ERROR_TIMEOUT)};
+        if (!presented) return true;
+        if (FAILED(*presented)) LogAbort(L"edge-endpoint-presentation", *presented);
+        else if (diagnosticCallback_)
+        {
+            wchar_t message[168]{};
+            swprintf_s(message, L"Show Desktop: edge endpoint presented hwnd=%p presentation=%p elapsedMs=%.1f",
+                static_cast<void*>(sourceWindow_), static_cast<void*>(hwnd_), now - animationStartTimeMs_);
+            diagnosticCallback_(message);
+        }
+        Finish();
+        return false;
+    }
     if (awaitingMinimizePresentation_)
     {
         if (!PrepareMinimizePresentation(now)) return IsActive();
@@ -3066,6 +3091,15 @@ bool DockWindowTransition::OnAnimationFrame(
         restoreCleanupDeadlineMs_ =
             now + static_cast<double>(
                 kRestoreCleanupTimeoutMs);
+        return true;
+    }
+    if (effect_ == DesktopEdgeSlideEffect && direction_ == DockWindowTransitionDirection::Minimize)
+    {
+        // Commit the off-screen endpoint, then let DWM present it before
+        // detaching the live image or hiding its host window.
+        awaitingSlideOutPresentation_ = true;
+        presentationBarrierDeadlineMs_ = now + kRestoreCleanupTimeoutMs;
+        BeginPresentationBarrier(RestorePresentationPhase::None);
         return true;
     }
     Finish();
@@ -3348,6 +3382,7 @@ void DockWindowTransition::Finish()
     presentationBarrierDeadlineMs_ = 0.0;
     restorePresentationAcknowledged_ = false;
     externalMinimize_ = false;
+    awaitingSlideOutPresentation_ = false;
     externalMinimizeObserved_ = false;
     externalMinimizeDeadline_ = 0;
     externalMinimizeObservationDeadline_ = 0;
