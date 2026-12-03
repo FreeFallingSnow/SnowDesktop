@@ -435,9 +435,7 @@ struct NativeAnimationTest
             }, [&] { return !dock->IsMagnificationAnimating(); });
             return step("leave", [&] {
                 MoveDock(kOutside);
-                // The magnification wave follows the pointer immediately
-                // on exit. Only single-icon mode animates its exit amplitude.
-                return scenario.effect == 2 || dock->IsMagnificationAnimating();
+                return dock->IsMagnificationAnimating();
             }, [&] { return !dock->IsMagnificationAnimating(); }) && enter;
         }
         if (scenario.route == Route::NavDock || scenario.route == Route::NavPointer)

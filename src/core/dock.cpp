@@ -2093,18 +2093,18 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer, const Magnifica
         magnificationFocusRect_ = nextFocus;
         const auto settings = MonitorLayout();
         const bool enabled = GetMaximumMagnificationScale() > 1.f;
-        const bool wideItemMotion = enabled && !layout.wideItems.empty();
+        const bool waveEnabled = enabled && settings.hoverEffect == 2;
         const double now = snowdesktop::UiAnimationScheduler::MonotonicMilliseconds();
         const double duration = snowdesktop::animation::RuntimeDurationScale();
         const int pointerAxis = IsVertical() ? pointer.y : pointer.x;
         auto& motion = presentationMotion_->hover;
-        if (wideItemMotion)
+        if (waveEnabled)
         {
             if (!IsRectEmpty(&nextFocus)) motion = {nextFocus, pointerAxis};
         }
         else motion = {};
-        magnificationEntry_.SetHovered(!IsRectEmpty(&nextFocus) && settings.hoverEffect == 2 && enabled,
-            now, duration, wideItemMotion);
+        magnificationEntry_.SetHovered(waveEnabled && !IsRectEmpty(&nextFocus),
+            now, duration, waveEnabled);
         if (settings.hoverEffect == 1 && enabled)
         {
             // Retarget a relaid-out live hover through SetTarget, preserving
@@ -2165,7 +2165,10 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
     const bool inScrollLane = hasOverflow && zone == MagnificationZone::Leading &&
         !EqualRect(&baseRect, &layout.windowsButton);
     const auto& motion = presentationMotion_->hover;
-    const RECT& waveFocus = IsRectEmpty(&focusRect) && magnificationEntry_.IsAnimating() ? motion.focus : focusRect;
+    const bool waveExiting = IsRectEmpty(&focusRect) && IsRectEmpty(&magnificationFocusRect_) &&
+        magnificationEntry_.IsAnimating();
+    const RECT& waveFocus = waveExiting ? motion.focus : focusRect;
+    int pointerAxis = waveExiting ? motion.axis : (vertical ? pointer.y : pointer.x);
 
     const auto separatorZone = layout.SeparatorZoneOf(baseRect);
     if (separatorZone != MagnificationZone::None)
@@ -2203,8 +2206,8 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
         const int pitch = ItemPitch();
         // Only the exit keeps its last pointer. During a sweep, placement and
         // gain must use the same sample, including the first frame over a gap.
-        const float axis = static_cast<float>(IsRectEmpty(&focusRect) && !IsRectEmpty(&motion.focus)
-            ? motion.axis : (vertical ? pointer.y : pointer.x));
+        const float axis = static_cast<float>(single && IsRectEmpty(&focusRect)
+            ? singleMagnification_.PointerAxis() : pointerAxis);
         auto& track = layout.tracks[start ? 0 : trailingBand ? 2 : 1];
         if (track.scale != scale || track.pointer != axis || track.single != single)
         {
@@ -2315,7 +2318,6 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
         return vertical ? (rect.top + rect.bottom) / 2 : (rect.left + rect.right) / 2;
     };
     const int pitch = ItemPitch();
-    int pointerAxis = vertical ? pointer.y : pointer.x;
     const auto scaleFor = [&](const RECT& candidate) {
         return magnification::ScaleForAxisDistance(static_cast<float>(center(candidate) - pointerAxis), pitch, focusScale);
     };
