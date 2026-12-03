@@ -3,6 +3,12 @@ local CORNER = 36
 local EDGE = 192 - CORNER
 local SPAN = 192 - CORNER * 2
 
+-- Moving sprites have transparent gutters so fractional draws cannot sample the frame or adjacent poses.
+local MOTION_X = 196
+local BIRD_Y, BIRD_STRIDE = 4, 20
+local MIST_Y, GLINT_Y = 20, 42
+local FISH_Y, FISH_STRIDE_X, FISH_STRIDE_Y = 54, 34, 30
+
 local lakeLight = {
     { 0, 0x3A5863 }, { 0.23, 0x3A5863 }, { 0.231, 0x71828A },
     { 0.39, 0x71828A }, { 0.391, 0xA999A6 }, { 0.50, 0xA999A6 },
@@ -46,7 +52,7 @@ local function drawBirdPair(atlas, x, y, pixel, size, spacingX, spacingY, phase)
         local width = math.max(pixel, snap(size * (1 - index * 0.09), pixel))
         local birdX = snap(x - index * spacingX, pixel)
         local birdY = snap(y + index * spacingY + math.sin(wingPhase * 0.36) * pixel * 2, pixel)
-        draw.imageRegion(atlas, 192 + (math.floor(wingPhase) % 4) * 16, 0, 16, 10,
+        draw.imageRegion(atlas, MOTION_X + (math.floor(wingPhase) % 4) * BIRD_STRIDE, BIRD_Y, 16, 10,
             birdX, birdY, width, width * 0.625)
     end
 end
@@ -55,7 +61,7 @@ function scene.drawAir(atlas, art, shoreline, seconds, pixel, flights, light)
     local skyHeight = math.max(1, shoreline - art.y)
     local mistHeight = math.min(16 * pixel, skyHeight * 0.23)
     local mistDrift = math.sin(seconds * 0.19) * 0.12
-    draw.imageRegion(atlas, 192, 14, 164, 16,
+    draw.imageRegion(atlas, MOTION_X, MIST_Y, 164, 16,
         snap(art.x + art.width * (0.09 + mistDrift), pixel), snap(shoreline - mistHeight * 1.36, pixel),
         art.width * 0.65, mistHeight, 0.62 * light)
     local birdSize = math.min(10 * pixel, math.min(art.width, art.height) * 0.050)
@@ -91,7 +97,7 @@ function scene.drawWaterLight(atlas, pane, seconds, pixel, light)
         if index == 1 then
             draw.gradientRect(x, y, width, pixel, lakeLight, "horizontal", 0, opacity)
         else
-            draw.imageRegion(atlas, 192, 46, 32, 1, x, y, width, pixel, opacity)
+            draw.imageRegion(atlas, MOTION_X, GLINT_Y, 32, 1, x, y, width, pixel, opacity)
         end
     end
 end
@@ -101,11 +107,11 @@ function scene.drawFish(atlas, art, startX, landX, surfaceY, size, progress, pix
     local centerX = startX + (landX - startX) * progress
     local centerY = surfaceY - 4 * size * 1.32 * progress * (1 - progress)
     local pose = math.min(5, math.floor(progress * 6))
-    local row = landX >= startX and 64 or 90
+    local row = landX >= startX and FISH_Y or FISH_Y + FISH_STRIDE_Y
     local width = math.max(pixel, snap(size * 1.30, pixel))
     local height = width * 26 / 30
     draw.pushClip(art.x, art.y, art.width, surfaceY - art.y)
-    draw.imageRegion(atlas, 192 + pose * 30, row, 30, 26,
+    draw.imageRegion(atlas, MOTION_X + pose * FISH_STRIDE_X, row, 30, 26,
         snap(centerX - width * 0.5, pixel), snap(centerY - height * 0.47, pixel), width, height)
     draw.popClip()
 end
