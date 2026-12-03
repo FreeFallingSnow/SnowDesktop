@@ -1,0 +1,37 @@
+#pragma once
+
+#include "taskbar_autohide_adapter.h"
+#include <string>
+
+namespace snowdesktop::taskbar_hook::show_desktop
+{
+struct Adapter
+{
+    AutoHideImageIdentity image;
+    AutoHideFunction raiseDesktop;
+};
+
+struct Request
+{
+    HWND receiver = nullptr;
+    Adapter adapter;
+};
+
+inline constexpr wchar_t kInstallMessage[] = L"SnowDesktop.Shell.ShowDesktop.Install.v1";
+inline constexpr wchar_t kPrepareMessage[] = L"SnowDesktop.Shell.ShowDesktop.Prepare.v1";
+inline constexpr wchar_t kHookProperty[] = L"SnowDesktop.Shell.ShowDesktop.Observer.v1";
+inline constexpr wchar_t kReceiverProperty[] = L"SnowDesktop.Shell.ShowDesktop.Receiver.v1";
+inline constexpr wchar_t kAttemptProperty[] = L"SnowDesktop.Shell.ShowDesktop.InstallAttempt.v1";
+inline constexpr DWORD kPrepareBudgetMs = 70;
+
+inline std::wstring MappingName(DWORD process)
+{
+    return L"Local\\SnowDesktop.ShowDesktop.Observer.v1." + std::to_wstring(process);
+}
+
+inline UINT PrepareMessage() noexcept
+{
+    static const UINT value = RegisterWindowMessageW(kPrepareMessage);
+    return value;
+}
+}

@@ -54,7 +54,7 @@ std::wstring SymbolKey(const AutoHideImageIdentity& image)
     return text;
 }
 
-DWORD DownloadPdb(const std::filesystem::path& destination, const std::wstring& key)
+DWORD DownloadPdb(const std::filesystem::path& destination, const std::wstring& key, DWORD timeoutMs = 45000)
 {
     Internet session{WinHttpOpen(L"SnowDesktop taskbar symbols", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
@@ -62,7 +62,8 @@ DWORD DownloadPdb(const std::filesystem::path& destination, const std::wstring& 
     if (!WinHttpSetTimeouts(session.value, 5000, 5000, 5000, 5000)) return GetLastError();
     Internet connection{WinHttpConnect(session.value, L"msdl.microsoft.com", INTERNET_DEFAULT_HTTPS_PORT, 0)};
     if (!connection.value) return GetLastError();
-    const std::wstring url = L"/download/symbols/Taskbar.pdb/" + key + L"/Taskbar.pdb";
+    const auto filename = destination.filename().wstring();
+    const std::wstring url = L"/download/symbols/" + filename + L"/" + key + L"/" + filename;
     Internet request{WinHttpOpenRequest(connection.value, L"GET", url.c_str(), nullptr,
         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)};
     if (!request.value) return GetLastError();
@@ -93,7 +94,7 @@ DWORD DownloadPdb(const std::filesystem::path& destination, const std::wstring& 
         if (!read) break;
         total += read;
         if (total > 32 * 1024 * 1024) return ERROR_FILE_TOO_LARGE;
-        if (GetTickCount64() - started > 45000) return ERROR_TIMEOUT;
+        if (GetTickCount64() - started > timeoutMs) return ERROR_TIMEOUT;
         file.write(buffer.data(), read);
         if (!file) return ERROR_WRITE_FAULT;
     }
@@ -224,6 +225,67 @@ DWORD ReadSymbols(const std::filesystem::path& dll, const std::filesystem::path&
 }
 }
 
+static DWORD ResolveShowDesktopSymbol(const std::filesystem::path& cacheRoot, show_desktop::Adapter& adapter)
+{
+    wchar_t windows[MAX_PATH]{};
+    const UINT length = GetWindowsDirectoryW(windows, MAX_PATH);
+    if (!length || length >= MAX_PATH) return ERROR_BAD_PATHNAME;
+    const auto executable = std::filesystem::path(windows) / L"explorer.exe";
+    Handle file{CreateFileW(executable.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+    if (file.value == INVALID_HANDLE_VALUE) return GetLastError();
+    Handle mapping{CreateFileMappingW(file.value, nullptr, PAGE_READONLY | SEC_IMAGE_NO_EXECUTE, 0, 0, nullptr)};
+    if (!mapping.value) return GetLastError();
+    View mapped{MapViewOfFile(mapping.value, FILE_MAP_READ, 0, 0, 0)};
+    if (!mapped.value) return GetLastError();
+    const auto* bytes = static_cast<const BYTE*>(mapped.value);
+    MEMORY_BASIC_INFORMATION region{};
+    if (!VirtualQuery(bytes, &region, sizeof(region)) || region.RegionSize < 4096)
+        return ERROR_BAD_EXE_FORMAT;
+    const AutoHideImageView header({bytes, 4096});
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    if (!header.Read(0, dos) || dos.e_lfanew <= 0 || !header.Read(static_cast<std::size_t>(dos.e_lfanew), nt) ||
+        !nt.OptionalHeader.SizeOfImage || nt.OptionalHeader.SizeOfImage > 64 * 1024 * 1024)
+        return ERROR_BAD_EXE_FORMAT;
+    const AutoHideImageView image({bytes, nt.OptionalHeader.SizeOfImage});
+    const auto identity = image.Identity();
+    if (!identity) return ERROR_BAD_EXE_FORMAT;
+    const auto key = SymbolKey(*identity);
+    const auto directory = cacheRoot / key;
+    const auto pdb = directory / L"explorer.pdb";
+    std::filesystem::create_directories(directory);
+    if (!std::filesystem::is_regular_file(pdb))
+        if (const auto error = DownloadPdb(pdb, key, 90000)) return error;
+
+    const HANDLE process = GetCurrentProcess();
+    SymSetOptions(SYMOPT_EXACT_SYMBOLS | SYMOPT_NO_PROMPTS | SYMOPT_FAIL_CRITICAL_ERRORS | SYMOPT_IGNORE_NT_SYMPATH);
+    if (!SymInitializeW(process, directory.c_str(), FALSE)) return GetLastError();
+    struct Cleanup { HANDLE process; ~Cleanup() { SymCleanup(process); } } cleanup{process};
+    constexpr DWORD64 base = 0x1000000;
+    if (!SymLoadModuleExW(process, nullptr, executable.c_str(), L"SnowExplorer", base,
+            identity->imageSize, nullptr, 0)) return GetLastError();
+    IMAGEHLP_MODULEW64 info{};
+    info.SizeOfStruct = sizeof(info);
+    if (!SymGetModuleInfoW64(process, base, &info) || info.SymType != SymPdb || info.PdbUnmatched ||
+        info.PdbAge != identity->age || std::memcmp(&info.PdbSig70, &identity->pdb, sizeof(GUID)))
+        return ERROR_REVISION_MISMATCH;
+    // Exact Explorer ABI, as observed in Windhawk Windows Animations.
+    constexpr char name[] = "?_RaiseDesktop@CTray@@IEAAXW4RAISEDESKTOPFLAGS@@@Z";
+    alignas(SYMBOL_INFO) std::array<BYTE, sizeof(SYMBOL_INFO) + MAX_SYM_NAME> storage{};
+    auto* symbol = reinterpret_cast<SYMBOL_INFO*>(storage.data());
+    symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+    symbol->MaxNameLen = MAX_SYM_NAME;
+    const auto qualified = std::string("SnowExplorer!") + name;
+    if (!SymFromName(process, qualified.c_str(), symbol) || std::strcmp(symbol->Name, name) ||
+        symbol->ModBase != base || symbol->Address <= base || symbol->Address - base >= identity->imageSize)
+        return ERROR_PROC_NOT_FOUND;
+    const auto target = image.Function(static_cast<DWORD>(symbol->Address - base));
+    if (!target) return ERROR_BAD_EXE_FORMAT;
+    adapter = {*identity, *target};
+    return ERROR_SUCCESS;
+}
+
 AutoHideResolution ResolveTaskbarSymbols(const std::filesystem::path& cacheRoot)
 {
     AutoHideResolution result;
@@ -274,7 +336,8 @@ std::optional<int> TryRunTaskbarSymbolHelper()
     if (!args) return {};
     struct FreeArgs { wchar_t** args; ~FreeArgs() { LocalFree(args); } } free{args};
     if (count < 2 || std::wcscmp(args[1], kSymbolHelperCommand)) return {};
-    if (count != 4 || !args[2][0] || !args[3][0]) return ERROR_INVALID_PARAMETER;
+    const bool showDesktop = count == 5 && std::wcscmp(args[4], L"show-desktop") == 0;
+    if ((count != 4 && !showDesktop) || !args[2][0] || !args[3][0]) return ERROR_INVALID_PARAMETER;
     wchar_t* end = nullptr;
     const auto rawHandle = std::wcstoull(args[2], &end, 10);
     if (!rawHandle || !end || *end) return ERROR_INVALID_HANDLE;
@@ -283,12 +346,17 @@ std::optional<int> TryRunTaskbarSymbolHelper()
     if (!view.value) return static_cast<int>(GetLastError());
     auto* output = static_cast<AutoHideResolution*>(view.value);
     if (output->magic != AutoHideResolution{}.magic || output->version != AutoHideResolution{}.version) return ERROR_INVALID_DATA;
-    *output = ResolveTaskbarSymbols(args[3]);
+    if (showDesktop)
+    {
+        try { output->error = ResolveShowDesktopSymbol(args[3], output->showDesktop); }
+        catch (...) { output->error = ERROR_INVALID_DATA; }
+    }
+    else *output = ResolveTaskbarSymbols(args[3]);
     return static_cast<int>(output->error);
 }
 
 AutoHideResolution RunTaskbarSymbolHelper(const std::filesystem::path& executable,
-    const std::filesystem::path& cacheRoot, HANDLE cancel, DWORD timeoutMs)
+    const std::filesystem::path& cacheRoot, HANDLE cancel, DWORD timeoutMs, bool resolveShowDesktop)
 {
     AutoHideResolution result;
     if (cancel && WaitForSingleObject(cancel, 0) == WAIT_OBJECT_0)
@@ -327,6 +395,7 @@ AutoHideResolution RunTaskbarSymbolHelper(const std::filesystem::path& executabl
     std::wstring command = L"\"" + executable.wstring() + L"\" " + kSymbolHelperCommand + L" " +
         std::to_wstring(reinterpret_cast<std::uintptr_t>(mapping.value)) + L" \"" +
         (directory.ends_with(L'\\') ? directory.substr(0, directory.size() - 1) : directory) + L"\"";
+    if (resolveShowDesktop) command += L" show-desktop";
     PROCESS_INFORMATION child{};
     if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
         CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr,

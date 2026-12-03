@@ -22,6 +22,7 @@
 #include "drag_drop/drag_input_rules.h"
 #include "layout/popup_icon_load_rules.h"
 #include "dock/dock_minimize_protocol.h"
+#include "taskbar_hook/show_desktop_hook_protocol.h"
 #include "platform/window_support/window_support_pointer_metadata.h"
 #include "platform/window_support/window_support_runtime.h"
 #include "ui/input/touch_simulator.h"
@@ -413,6 +414,7 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         (msg == snowdesktop::dock_minimize::RequestMessage() ||
          msg == snowdesktop::dock_minimize::RestoreRequestMessage() ||
          msg == snowdesktop::dock_minimize::CancelMessage() ||
+         msg == snowdesktop::taskbar_hook::show_desktop::PrepareMessage() ||
          msg == snowdesktop::window_support::BeforeNativeMinimizeMessage()))
         return HandleMessage(hwnd, msg, wp, lp);
     static const UINT winKeyStart = RegisterWindowMessageW(snowdesktop::kWinKeyStartTapMessage);

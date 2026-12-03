@@ -29,6 +29,7 @@
 #include "drag_drop/drag_input_rules.h"
 #include "diagnostics/performance_trace.h"
 #include "dock/dock_minimize_protocol.h"
+#include "taskbar_hook/show_desktop_hook_protocol.h"
 #include "ui/render/ui_presentation_scope.h"
 
 #include <imm.h>
@@ -155,6 +156,25 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         InvalidateRect(hwnd_, nullptr, FALSE);
         if (floatingPopupHwnd_) InvalidateRect(floatingPopupHwnd_, nullptr, FALSE);
         return 0;
+    }
+    if (msg >= 0xC000 && msg == snowdesktop::taskbar_hook::show_desktop::PrepareMessage())
+    {
+        namespace show = snowdesktop::taskbar_hook::show_desktop;
+        namespace minimize = snowdesktop::dock_minimize;
+        const HWND taskbar = reinterpret_cast<HWND>(wp);
+        if (!taskbar || taskbar != FindWindowW(L"Shell_TrayWnd", nullptr) ||
+            !GetPropW(taskbar, show::kHookProperty) || GetPropW(taskbar, show::kReceiverProperty) != hwnd ||
+            !generalSettings_.nativeWindowSlideAnimationEnabled || !windowEdgeReveal_ || !dockExternalMinimize_ ||
+            exitRequested_ || reloading_ || graphicsDeviceRecovery_.Pending() || dragSession_.HasContext())
+            return 0;
+        const DWORD deadline = static_cast<DWORD>(lp);
+        if (!minimize::RequestIsCurrent(deadline, GetTickCount())) return 0;
+        minimize::ArmShowDesktopAction(hwnd);
+        return windowEdgeReveal_->StartShellMinimizeBatch(deadline, minimize::CurrentShowDesktopAction(hwnd),
+            d2dDevice_.Get(), dcompDevice_.Get(), [this](HWND window) {
+                return dockExternalMinimize_ && dockExternalMinimize_->OwnsTarget(window) &&
+                    (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window));
+            }) ? 1 : 0;
     }
     if (msg >= 0xC000 && msg == snowdesktop::dock_minimize::RequestMessage())
         return HandleDockExternalMinimize(reinterpret_cast<HWND>(wp), static_cast<DWORD>(lp)) ? 1 : 0;

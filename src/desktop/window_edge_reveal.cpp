@@ -161,6 +161,34 @@ void WindowEdgeReveal::CancelMinimize(HWND window, DWORD deadline)
             entry->transition.CancelExternalMinimize(window, deadline);
 }
 
+bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, ID2D1Device* d2d,
+    IDCompositionDesktopDevice* composition, const std::function<bool(HWND)>& eligible)
+{
+    const auto started = GetTickCount();
+    unsigned attempted = 0, prepared = 0;
+    for (HWND window = GetTopWindow(nullptr); window && dock_minimize::RequestIsCurrent(deadline, GetTickCount());)
+    {
+        // Each scene is inserted just below its source. Read the next
+        // native window first to preserve the original stack order.
+        const HWND next = GetWindow(window, GW_HWNDNEXT);
+        if (!IsIconic(window) && eligible(window) && IsDockTaskWindow(window) &&
+            !(GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST))
+        {
+            ++attempted;
+            if (Start(window, Phase::BeforeMinimize, deadline, action, d2d, composition)) ++prepared;
+        }
+        window = next;
+    }
+    if (diagnostics_)
+    {
+        wchar_t message[170]{};
+        swprintf_s(message, L"Desktop slide: Explorer hide action=%lu prepared=%u attempted=%u elapsedMs=%lu",
+            action, prepared, attempted, GetTickCount() - started);
+        diagnostics_(message);
+    }
+    return prepared != 0;
+}
+
 void WindowEdgeReveal::ObserveWindow(HWND window, DWORD event)
 {
     if (event == EVENT_SYSTEM_MINIMIZEEND || event == EVENT_OBJECT_DESTROY ||

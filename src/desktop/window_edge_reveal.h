@@ -28,6 +28,8 @@ public:
     enum class Phase { BeforeMinimize, BeforeRestore };
     bool Start(HWND window, Phase phase, DWORD deadline, DWORD showDesktopAction,
         ID2D1Device* d2d, IDCompositionDesktopDevice* composition);
+    bool StartShellMinimizeBatch(DWORD deadline, DWORD action, ID2D1Device* d2d,
+        IDCompositionDesktopDevice* composition, const std::function<bool(HWND)>& eligible);
     void CancelMinimize(HWND window, DWORD deadline);
     void ObserveWindow(HWND window, DWORD event);
     void RecordSystemMinimize(HWND window, DWORD showDesktopAction);

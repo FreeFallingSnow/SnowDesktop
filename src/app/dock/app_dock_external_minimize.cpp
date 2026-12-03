@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "dock/dock_window_transition.h"
+#include "data/data_paths.h"
 #include "desktop/window_edge_reveal.h"
 #include "shell/win_key_start_tap.h"
 #include "platform/runtime_module_policy.h"
@@ -12,8 +13,59 @@
 #include "dock/dock_minimize_target_policy.h"
 #include "diagnostics/performance_trace.h"
 #include "platform/deployment_context.h"
+#include "platform/hook_entry_protocol.h"
 #include "settings/animation_settings.h"
+#include "taskbar_hook/taskbar_symbol_resolver.h"
 #include "platform/window_support/window_support_runtime.h"
+
+namespace
+{
+DWORD ConnectShowDesktopObserver(HWND taskbar, HWND receiver,
+    const snowdesktop::taskbar_hook::show_desktop::Adapter& adapter)
+{
+    namespace show = snowdesktop::taskbar_hook::show_desktop;
+    namespace entry = snowdesktop::hook_entry;
+    const auto owner = GetCurrentProcessId();
+    DWORD receiverProcess = 0;
+    if (taskbar != FindWindowW(L"Shell_TrayWnd", nullptr) ||
+        !GetWindowThreadProcessId(receiver, &receiverProcess) || receiverProcess != owner ||
+        !GetPropW(receiver, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty))
+        return ERROR_CANCELLED;
+    DWORD shellProcess = 0;
+    const DWORD shellThread = GetWindowThreadProcessId(taskbar, &shellProcess);
+    DWORD desktopProcess = 0;
+    if (!shellThread || !GetWindowThreadProcessId(GetShellWindow(), &desktopProcess) ||
+        shellProcess != desktopProcess)
+        return ERROR_INVALID_WINDOW_HANDLE;
+    struct Handle { HANDLE value; ~Handle() { if (value) CloseHandle(value); } };
+    const Handle mapping{CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
+        static_cast<DWORD>(sizeof(show::Request)), show::MappingName(owner).c_str())};
+    if (!mapping.value) return GetLastError();
+    if (GetLastError() == ERROR_ALREADY_EXISTS) return ERROR_BUSY;
+    auto* shared = static_cast<show::Request*>(MapViewOfFile(mapping.value, FILE_MAP_WRITE, 0, 0, sizeof(show::Request)));
+    if (!shared) return GetLastError();
+    *shared = {receiver, adapter};
+    UnmapViewOfFile(shared);
+
+    const auto path = snowdesktop::deployment::GetTaskbarHookPath();
+    const HMODULE module = path.empty() ? nullptr : LoadLibraryW(path.c_str());
+    if (!module) return GetLastError() ? GetLastError() : ERROR_MOD_NOT_FOUND;
+    struct Module { HMODULE value; ~Module() { FreeLibrary(value); } } retained{module};
+    const auto procedure = reinterpret_cast<HOOKPROC>(GetProcAddress(module, "SnowDesktopTaskbarHookProc"));
+    if (!procedure) return ERROR_PROC_NOT_FOUND;
+    if (!SetPropW(taskbar, entry::kOwnerProperty, ULongToHandle(owner))) return GetLastError();
+    const HHOOK hook = SetWindowsHookExW(WH_CALLWNDPROC, procedure, module, shellThread);
+    if (!hook) return GetLastError();
+    struct Hook { HHOOK value; ~Hook() { UnhookWindowsHookEx(value); } } attached{hook};
+    const UINT message = RegisterWindowMessageW(show::kInstallMessage);
+    DWORD_PTR ignored = 0;
+    if (!message || !SendMessageTimeoutW(taskbar, message, owner, 0,
+            SMTO_ABORTIFHUNG | SMTO_BLOCK, 500, &ignored))
+        return GetLastError() ? GetLastError() : ERROR_TIMEOUT;
+    return GetPropW(taskbar, show::kHookProperty) && GetPropW(taskbar, show::kReceiverProperty) == receiver
+        ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
+}
+}
 
 void DesktopApp::UpdateDockExternalMinimizeTargets()
 {
@@ -29,8 +81,34 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
     if (receiver)
     {
         constexpr auto property = snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty;
-        if (nativeSlide) SetPropW(receiver, property, ULongToHandle(1));
-        else RemovePropW(receiver, property);
+        namespace show = snowdesktop::taskbar_hook::show_desktop;
+        if (nativeSlide)
+        {
+            SetPropW(receiver, property, ULongToHandle(1));
+            const HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+            if (taskbar && GetPropW(receiver, show::kAttemptProperty) != taskbar)
+            {
+                const auto cache = std::filesystem::path(GetDataDirectoryPath()) / L"ShellHookSymbols";
+                if (shellModelWork_.Submit(L"show-desktop-shell-observer", [taskbar, receiver, cache] {
+                    wchar_t executable[32768]{};
+                    const auto capacity = static_cast<DWORD>(std::size(executable));
+                    const DWORD length = GetModuleFileNameW(nullptr, executable, capacity);
+                    if (!length || length >= capacity) return static_cast<DWORD>(ERROR_BAD_PATHNAME);
+                    const auto resolved = snowdesktop::taskbar_hook::RunTaskbarSymbolHelper(
+                        executable, cache, nullptr, 100000, true);
+                    return resolved.error ? resolved.error : ConnectShowDesktopObserver(taskbar, receiver, resolved.showDesktop);
+                }, [](DWORD result) {
+                    const auto message = L"Desktop slide: Explorer observer result=" + std::to_wstring(result);
+                    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock, message.c_str(), DiagnosticLogLevel::Debug);
+                }, receiver, kBackgroundShellReadyMessage))
+                    SetPropW(receiver, show::kAttemptProperty, taskbar);
+            }
+        }
+        else
+        {
+            RemovePropW(receiver, property);
+            RemovePropW(receiver, show::kAttemptProperty);
+        }
     }
     snowdesktop::SyncWinKeyShowDesktopObserver(
         nativeSlide || generalSettings_.showDesktopOnWallpaperClick ? receiver : nullptr);
