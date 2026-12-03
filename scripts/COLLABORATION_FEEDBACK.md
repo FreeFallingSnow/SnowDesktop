@@ -305,6 +305,8 @@
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
 
+- **壁纸单击文案提交续证（2026-12-03）**。Task `task-99b3870097d94e86b0cf1361fcbdd2e2` 的批次 `f23cbac74c9945a1b5c4e835a81c5fd6`、修订 0、Run `6e1034b711f3420ebf3547de898fd9dd` 通过 Release 与本地化契约后，`commit -ResourceRequests` 先返回 `HEAD or staged index changed while preparing language commit`，随后返回 `[Errno 32] Collaboration lease is occupied`，路径为 `.build/collaboration/state.lock`。当时暂存区可见其他任务的组件文件。先保存源码 `19fc34383`，再用同一批次和原十份请求保存二十条语言键 `cd4fc9ad0`。两次额外提交调用延长收尾，期间复用原构建与测试结果。保留索引变化检查，键级提交可区分外部索引变化与短时协调锁争用，并为后者提供有界退避。
+
 - **启动器文案提交续证（2026-12-02）**。Task `launcher-integrity-notice-1202` 的批次 `9a81a47ef9944a57abdce3f45deaab62`、修订 0、Run `c4fd37e852684060bde31eebf6739e65` 完成产品构建与测试后，`commit -ResourceRequests` 四次返回 `[Errno 32] Collaboration lease is occupied`，路径为 `.build/collaboration/state.lock`。同一修订保留十份请求，短时退避后成功写入 `0ca399cec`，随后保存源码 `c5b52af71`。本次未为提交重跑构建。键级提交的登记复核仍只尝试一次租约，后续可在保持锁顺序的前提下增加有界退避。
 
 - **栏组件拖拽译文提交续证（2026-12-01）**。Task `task-f9da87b6692f4b58970f56063e80ff21` 的批次 `224badf22fa34a40919b2f7bffa754ab` 修订 6、Run `dcab90e603544f98a973b9e2783e8a1c` 已保存源码 `6d37ecd5a`。定向测试期间，两次键级提交返回 `[Errno 32] Collaboration lease is occupied`，路径为 `.build/collaboration/state.lock`。随后用户将提示键从 Ctrl 改为空格，下一编辑批次写入新的十种语言请求，未重复尝试提交过时的请求，也未为提交单独重跑构建。
