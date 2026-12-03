@@ -3,9 +3,6 @@ local CAMERA_DISTANCE = 3.5
 local WHEEL_ANGLE = math.rad(28) -- travel supplied by one wheel detent
 local WHEEL_MAX_BUFFER = 3 * WHEEL_ANGLE
 local WHEEL_PASS_ANGLE = math.rad(11)
-local WHEEL_STOP_MS = 110
-local WHEEL_SNAP_MS = 180
-local WHEEL_SNAP_LIMIT = math.rad(24)
 local colors = { 0x277CC1, 0xBB6953, 0x437E73, 0x7965A2, 0x437B9E, 0x986232 }
 local glyphs = { 0xF07B, 0xF15C, 0xF001, 0xF03E, 0xF0AC, 0xF073 }
 local MIN_ICON_SIZE, MAX_ICON_SIZE = 50, 200
@@ -119,7 +116,7 @@ local function iconAt(model, x, y)
 end
 
 local function sphereMoving(model)
-    return (model.drag and model.moved) or model.spin or (model.wheel and model.wheel.active)
+    return (model.drag and model.moved) or model.spin or (model.wheel and model.wheel.travel > 0)
 end
 
 local function hideTooltip(model)
@@ -179,7 +176,10 @@ local function rotationBetween(from, to)
     return {x=x/sine, y=y/sine, z=z/sine}, angle
 end
 
-local function closestIndex(model, target)
+local function nearestIndex(model, x, y)
+    local hit = iconAt(model, x, y)
+    if hit and hit.depth >= 1/CAMERA_DISTANCE then return hit.point.index end
+    local target = surfacePoint(model, x, y)
     local index, closest = 1, -math.huge
     local a, b, c = table.unpack(model.axes)
     for _, p in ipairs(model.points) do
@@ -188,12 +188,6 @@ local function closestIndex(model, target)
         if dot > closest then index, closest = p.index, dot end
     end
     return index
-end
-
-local function nearestIndex(model, x, y)
-    local hit = iconAt(model, x, y)
-    if hit and hit.depth >= 1/CAMERA_DISTANCE then return hit.point.index end
-    return closestIndex(model, surfacePoint(model, x, y))
 end
 
 local function applyDrag(model)
@@ -241,31 +235,12 @@ local function scroll(model, e)
     wheel.direction = direction
     wheel.x, wheel.y = e.x, e.y
     wheel.travel = math.min(WHEEL_MAX_BUFFER, wheel.travel + math.abs(delta)/120 * WHEEL_ANGLE)
-    wheel.lastInput = time.monotonic()
-    wheel.active, wheel.snap = true, nil
     model.spin = nil
     animation.requestFrame(FRAME)
 end
 
 local function advanceWheel(model, wheel, dt)
     local count = #model.points
-    local snap = wheel.snap
-    if snap then
-        snap.elapsed = snap.elapsed + dt
-        local t = math.min(1, snap.elapsed / WHEEL_SNAP_MS)
-        local travelled = snap.angle * t*t*(3-2*t)
-        rotate(model, snap.axis, travelled-snap.travelled)
-        snap.travelled = travelled
-        if t < 1 then
-            animation.requestFrame(FRAME)
-        else
-            wheel.index = (snap.index - 1 + wheel.direction) % count + 1
-            wheel.active, wheel.snap = false, nil
-        end
-        widget.invalidate()
-        return
-    end
-
     local target = surfacePoint(model, wheel.x, wheel.y)
     local needsPaint = false
     local remaining = math.min(wheel.travel * (1 - math.exp(-dt/55)), dt*0.0050)
@@ -285,21 +260,12 @@ local function advanceWheel(model, wheel, dt)
         if count == 1 then wheel.travel = 0; break end
         wheel.index = (wheel.index - 1 + wheel.direction) % count + 1
     end
-    if wheel.travel <= 0.001 then
+    if wheel.travel > 0.001 then
+        animation.requestFrame(FRAME)
+    else
         wheel.travel = 0
-        if time.monotonic() - wheel.lastInput >= WHEEL_STOP_MS then
-            local index = closestIndex(model, target)
-            local x, y, z = position(model.points[index], table.unpack(model.axes))
-            local axis, angle = rotationBetween({x=x,y=y,z=z}, target)
-            if angle > 0.001 and angle <= WHEEL_SNAP_LIMIT then
-                wheel.snap = {index=index, axis=axis, angle=angle, elapsed=0, travelled=0}
-            else
-                wheel.active = false
-                needsPaint = needsPaint or model.hoverX ~= nil
-            end
-        end
+        needsPaint = needsPaint or model.hoverX ~= nil
     end
-    if wheel.active then animation.requestFrame(FRAME) end
     if needsPaint then widget.invalidate() end
 end
 
@@ -379,7 +345,7 @@ local function event(_, model, e)
     elseif e.kind == "frame" and e.id == FRAME and not model.drag then
         local dt = math.min(50, e.deltaMs or 0)
         local wheel = model.wheel
-        if wheel and wheel.active then
+        if wheel and wheel.travel > 0 then
             advanceWheel(model, wheel, dt)
             return
         end
