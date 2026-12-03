@@ -568,6 +568,7 @@ bool DesktopApp::UpdateFolderPreviewDragDwell(POINT point)
     }
 
     std::optional<HeaderControl> navigation;
+    std::wstring breadcrumbPath;
     if (folderPreview_ && IsCollectionPopupInteractive() &&
         !PtInRect(&folderPreview_->inlineCollapseButton, point) &&
         !PtInRect(&folderPreview_->inlineResizeHandle, point))
@@ -579,13 +580,32 @@ bool DesktopApp::UpdateFolderPreviewDragDwell(POINT point)
             const auto row = GetFolderPreviewNavigationRow(panel);
             if (PtInRect(&row.back, point)) navigation = HeaderControl::Back;
             else if (PtInRect(&row.home, point)) navigation = HeaderControl::Home;
+            else if (PtInRect(&row.breadcrumb, point) && !IsFolderPreviewContentPrivate(panel))
+            {
+                for (auto& crumb : GetFolderPreviewBreadcrumbs(panel))
+                {
+                    if (!PtInRect(&crumb.bounds, point)) continue;
+                    // The last folded ancestor is the closest to the current directory.
+                    breadcrumbPath = crumb.hiddenParents.empty() ? std::move(crumb.path)
+                        : std::move(crumb.hiddenParents.back());
+                    if (!breadcrumbPath.empty() &&
+                        !PathsEqualInsensitive(breadcrumbPath, dockFolderPopupWidget_.sourceFolderPath))
+                        navigation = HeaderControl::Breadcrumb;
+                    break;
+                }
+            }
         }
     }
 
     // A page change can place a new target under the pointer. Require movement
-    // before tracking it, and leave a navigation button before using it again.
-    if (dwell.requested && ((navigation && navigation == dwell.navigation) ||
-        (std::abs(point.x - dwell.point.x) <= 2 && std::abs(point.y - dwell.point.y) <= 2))) return true;
+    // before tracking it, and leave the original control before using it again.
+    if (dwell.requested)
+    {
+        const bool sameNavigation = navigation && navigation == dwell.navigation &&
+            (navigation != HeaderControl::Breadcrumb || PathsEqualInsensitive(dwell.path, breadcrumbPath));
+        if (sameNavigation ||
+            (std::abs(point.x - dwell.point.x) <= 2 && std::abs(point.y - dwell.point.y) <= 2)) return true;
+    }
 
     const auto target = navigation ? std::nullopt : FindFolderPreviewTarget(point, false, true);
     if (!navigation && (!target || (target->knownFile && !target->directoryShortcut)))
@@ -593,7 +613,8 @@ bool DesktopApp::UpdateFolderPreviewDragDwell(POINT point)
         CancelFolderPreviewDragDwell();
         return false;
     }
-    const auto& path = navigation ? dockFolderPopupWidget_.sourceFolderPath : target->path;
+    const auto& path = target ? target->path :
+        navigation == HeaderControl::Breadcrumb ? breadcrumbPath : dockFolderPopupWidget_.sourceFolderPath;
     if (dwell.requested || dwell.navigation != navigation || !PathsEqualInsensitive(dwell.path, path))
     {
         CancelFolderPreviewDragDwell();
@@ -635,6 +656,7 @@ bool DesktopApp::UpdateFolderPreviewDragDwell(POINT point)
         return true;
     }
     if (navigation == HeaderControl::Back) NavigateFolderPreviewBack();
+    else if (navigation == HeaderControl::Breadcrumb) OpenFolderPreviewPath(breadcrumbPath);
     else RestoreFolderPreviewHome(true);
     if (dragSession_.IsActive())
     {
