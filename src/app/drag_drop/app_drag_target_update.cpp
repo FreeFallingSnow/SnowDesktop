@@ -965,7 +965,7 @@ bool DesktopApp::CanAppendPageDuringDrag() const
     const bool movingWidget = widgetAction_ == WidgetAction::Move;
     if ((!movingWidget && !dragSession_.IsActive()) ||
         desktopIconsHidden_ || gridPages_.empty() || savedPageIds_.size() >= 9999 ||
-        dockRunningDrag_ || pageOffset_ != MaxPageOffset()) return false;
+        dockRunningDrag_ || !temporaryDragPageGuides_.empty() || pageOffset_ != MaxPageOffset()) return false;
     if (movingWidget)
         return mouseDownWidgetIndex_ < widgets_.size() &&
             widgets_[mouseDownWidgetIndex_].type != DesktopWidgetType::Guide;
@@ -984,6 +984,7 @@ void DesktopApp::AppendPageFromDragEdge()
     if (!PtInRect(&next, point) || IsPointOccludedByOpenPopup(point)) return;
 
     AddNewPage(true, true);
+    RefreshPageNavHotEdgeHoverAt(point);
     InvalidateDragStaticScene();
     cachedDropPreview_ = {};
     cachedDropPreviewPoint_ = {-1, -1};
