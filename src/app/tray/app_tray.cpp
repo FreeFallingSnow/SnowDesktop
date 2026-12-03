@@ -289,7 +289,7 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
                 L"SnowDesktop", MB_OK | MB_ICONWARNING);
         break;
     case kTrayExitCommand:
-        ShowSettingsExitConfirmation();
+        RequestExit();
         break;
     }
 }

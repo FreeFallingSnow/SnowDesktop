@@ -163,6 +163,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **候选核对续证（2026-12-03）**。Task `remove-exit-confirmation` 初次用 `scripts/build.bat status` 核对候选 `c8d576e8a8944cfb877707df9b76afde` 时，历史任务账本使工具回执截断。之后沿 `begin` 返回的批次 `67ac548d74764069967a0eca00b9fad1` 操作，后续核对使用指定批次回执。保留无参状态默认精简的处理项，无需为反馈重跑。
+
 - **中断恢复的输出续证（2026-12-03）**。Task `dock-single-window-reversal-dec03` 的批次 `c97e9ec760754e06bfa847a427bd39cb`、Run `86daf815c3dd48269217f605342368a0` 在 Windows 报告 D 盘意外移除时中断。重启后 `run status` 的精简回执确认旧 owner 已退出且产品未执行，`recover -Batch … -ConfirmStopped` 正常归档，但输出 426 行，包括两个成员的完整冻结计划和校验。后续是否进入续修只需归档状态、Run 和原件路径，可让 `recover` 沿用已有精简约定。实际续修按原未执行计划推进，未为反馈追加构建。
 
 - **全局状态输出续证（2026-12-03）**：Task `drag-preview-hover-navigation` 接入批次 `98d98ff30b5f43598904365d2a3a14fa` 前，`scripts/build.bat status` 输出包含任务账本历史，工具按上限截断。同一批次的 `status -Batch 98d98ff30b5f43598904365d2a3a14fa` 精简回执足以确认当前成员和候选；后续沿用批次入口。Task `island-edge-inset-20261203` 核对候选 `e51863f6ea29446b9d49fc9ea6179989` 时同样截断，后续直接使用登记返回的批次编号。无需为此重跑构建。下一步让无参状态默认返回精简回执，完整账本仍可按需查询。

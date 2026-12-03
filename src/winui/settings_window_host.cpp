@@ -55,6 +55,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <new>
 #include <optional>
@@ -4319,33 +4320,6 @@ void SettingsWindowHost::CaptureRegisteredHotkey(
 {
     if (impl_->initialized && impl_->shell)
         impl_->shell->CaptureRegisteredHotkey(modifiers, virtualKey);
-}
-
-void SettingsWindowHost::ShowExitConfirmation(
-    std::function<void(bool)> completed)
-{
-    if (!impl_->initialized || !impl_->shell || !impl_->controller)
-    {
-        if (completed)
-            completed(false);
-        return;
-    }
-    const auto snapshot = impl_->controller->Snapshot();
-    if (!snapshot || !snapshot->sessionActive)
-    {
-        if (completed)
-            completed(false);
-        return;
-    }
-    shell_impl::SettingsShellDialogRequest request;
-    request.generation = snapshot->generation;
-    request.title = impl_->L("app.settings.exit_confirm");
-    request.message = impl_->L("app.settings.exit_confirm_text") + L"\n\n" +
-        impl_->L("app.settings.exit_restore_text");
-    request.primaryButtonText = impl_->L("app.settings.exit_ok");
-    request.closeButtonText = impl_->L("app.settings.cancel");
-    request.destructive = true;
-    impl_->shell->ShowConfirmation(std::move(request), std::move(completed));
 }
 
 bool SettingsWindowHost::IsInitialized() const noexcept

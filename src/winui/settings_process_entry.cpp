@@ -82,14 +82,6 @@ int RunSettingsProcess(HINSTANCE instance)
         TypedChannel{channel}.Bind<void, UINT, UINT>("ui.captureHotkey", [&](UINT modifiers, UINT key) {
             if (host && !closing) host->CaptureRegisteredHotkey(modifiers, key);
         });
-        TypedChannel{channel}.Bind<void>("ui.exitConfirmation", [&] {
-            if (host && !closing) host->ShowExitConfirmation([&](bool confirmed) {
-                if (!confirmed || !host->FlushPendingChanges()) return;
-                SettingsHostActions::Request request;
-                request.action = SettingsHostActions::Action::ExitApplication;
-                (void)controller->InvokeHostAction(request);
-            });
-        });
         MSG message{};
         while (GetMessageW(&message, nullptr, 0, 0) > 0)
         {

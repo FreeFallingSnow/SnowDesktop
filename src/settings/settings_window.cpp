@@ -245,14 +245,6 @@ bool SettingsWindow::ShowAppearanceSettings()
 { return Open(snowdesktop::SettingsRoute::ForPage(snowdesktop::SettingsPage::Personalization)); }
 void SettingsWindow::ShowWidgetEditor(std::size_t, const wchar_t* id, const wchar_t*, const wchar_t*)
 { if (id && *id) (void)Open(snowdesktop::SettingsRoute::ForWidget(id)); }
-bool SettingsWindow::ShowExitConfirm()
-{
-    if (!impl_->controller) return false;
-    if (!IsVisible())
-        return Open(snowdesktop::SettingsRoute::ForPage(snowdesktop::SettingsPage::General),
-            [this](bool opened) { if (opened) impl_->Notify("ui.exitConfirmation"); });
-    try { ipc::TypedChannel{*impl_->channel}.Notify("ui.exitConfirmation"); return true; } catch (...) { return false; }
-}
 bool SettingsWindow::FlushPendingChanges()
 {
     if (!impl_->channel || !impl_->process.Running() || impl_->closing || impl_->opening)

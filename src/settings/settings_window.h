@@ -62,7 +62,6 @@ public:
         const wchar_t* widgetId,
         const wchar_t* widgetName,
         const wchar_t* scriptPath);
-    [[nodiscard]] bool ShowExitConfirm();
     /** Persist active page/controller edits without hiding the window. */
     [[nodiscard]] bool FlushPendingChanges();
     /** End desktop guidance without closing a settings window the user restored. */

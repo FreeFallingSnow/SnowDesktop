@@ -65,12 +65,6 @@ SettingsActionResult ExternalReplacementPendingResult()
         L"An external data replacement is pending application restart.");
 }
 
-bool IsTerminalHostAction(SettingsHostActions::Action action) noexcept
-{
-    return action == SettingsHostActions::Action::RestartApplication ||
-        action == SettingsHostActions::Action::ExitApplication;
-}
-
 } // namespace
 
 struct SettingsController::State
@@ -573,12 +567,12 @@ void SettingsController::PrepareForExternalDataReplacement()
 SettingsActionResult SettingsController::InvokeHostAction(
     const SettingsHostActions::Request& request)
 {
+    using Action = SettingsHostActions::Action;
     if (state_->externalReplacementPending_ &&
-        !IsTerminalHostAction(request.action))
+        request.action != Action::RestartApplication)
     {
         return ExternalReplacementPendingResult();
     }
-    using Action = SettingsHostActions::Action;
     if (request.action == Action::SetDockMonitorVisibility || request.action == Action::SetStatusBarMonitorVisibility)
     {
         const int selected = request.barMonitorVisibility;

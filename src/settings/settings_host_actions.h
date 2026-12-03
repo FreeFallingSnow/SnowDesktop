@@ -48,8 +48,8 @@ public:
         ReloadWidgetInstance,
         RestartExplorer,
         RestartApplication,
-        ExitApplication,
-        OpenDataDirectory,
+        // Value 12 belonged to the removed exit confirmation action.
+        OpenDataDirectory = 13,
         SetAutoStartEnabled,
         CheckForUpdates,
         // Value 16 belonged to the removed network-update cancellation.

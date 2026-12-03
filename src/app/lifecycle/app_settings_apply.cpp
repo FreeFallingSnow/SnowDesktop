@@ -1651,9 +1651,6 @@ public:
                     _LW("app.run.restart_failed"));
             }
             break;
-        case Action::ExitApplication:
-            app_.RequestExit();
-            break;
         case Action::OpenDataDirectory:
         {
             const std::wstring path = GetDataDirectoryPath();
@@ -2043,16 +2040,6 @@ void DesktopApp::ShowSettingsWindow(snowdesktop::SettingsRoute route)
     TryShowPendingSettingsWindow();
 }
 
-void DesktopApp::ShowSettingsExitConfirmation()
-{
-    settingsWindowOpenRequest_.Request(
-        snowdesktop::SettingsRoute::ForPage(
-            snowdesktop::SettingsPage::General),
-        snowdesktop::settings_window_open_rules::PostOpenAction::
-            ShowExitConfirmation);
-    TryShowPendingSettingsWindow();
-}
-
 bool DesktopApp::IsSettingsApplicationWindow(HWND window) const noexcept
 {
     if (!window || !settingsWindow_)
@@ -2092,8 +2079,7 @@ void DesktopApp::CompleteSettingsWindowOpen(const snowdesktop::SettingsRoute& ro
     std::uint64_t revision, bool shown)
 {
     settingsWindowOpening_ = false;
-    // A later click owns both its destination and its post-open action. An
-    // older acknowledgement must not consume an exit confirmation or route.
+    // Only acknowledge the settings route from the latest request.
     if (!settingsWindowOpenRequest_.IsCurrent(revision))
     {
         TryShowPendingSettingsWindow();
@@ -2104,8 +2090,7 @@ void DesktopApp::CompleteSettingsWindowOpen(const snowdesktop::SettingsRoute& ro
         if (route.page == snowdesktop::SettingsPage::General &&
             route.focusId.starts_with("start."))
             usageGuideWelcomePending_ = false;
-        const auto postOpenAction =
-            settingsWindowOpenRequest_.MarkShown();
+        settingsWindowOpenRequest_.MarkShown();
         if (controlHwnd_ && IsWindow(controlHwnd_))
             KillTimer(controlHwnd_, kSettingsWindowRetryTimerId);
         RefreshDockRunningWindows();
@@ -2119,14 +2104,6 @@ void DesktopApp::CompleteSettingsWindowOpen(const snowdesktop::SettingsRoute& ro
             foregroundHwnd,
             settingsHwnd && foregroundHwnd == settingsHwnd ? 1 : 0);
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Settings, message);
-        if (postOpenAction ==
-                snowdesktop::settings_window_open_rules::PostOpenAction::
-                    ShowExitConfirmation &&
-            !settingsWindow_->ShowExitConfirm())
-        {
-            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Settings,
-                L"SettingsWindow exit confirmation failed after show", DiagnosticLogLevel::Warning);
-        }
         return;
     }
 
