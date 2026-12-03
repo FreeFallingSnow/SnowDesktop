@@ -12,6 +12,8 @@ namespace snowdesktop
 class DesktopWallpaperClick
 {
 public:
+    ~DesktopWallpaperClick();
+
     void BeginPress(POINT point) { press_ = point; }
     void ObserveMove(POINT point);
     [[nodiscard]] bool EndPress(POINT point);
@@ -21,14 +23,18 @@ public:
         UiAnimationScheduler::TimerCallback callback);
     [[nodiscard]] std::optional<POINT> TakePending(UiAnimationScheduler& scheduler);
     void Cancel(UiAnimationScheduler& scheduler);
-    [[nodiscard]] bool IsForwardingHitTest(POINT point) const;
-    void Forward(HWND overlay, POINT screenPoint);
+    [[nodiscard]] static bool IsReplayedButtonMessage(UINT message);
+    void Forward(UiAnimationScheduler& scheduler, HWND overlay, POINT screenPoint);
 
 private:
+    void RestoreReplayRegion();
+
     std::optional<POINT> press_;
     std::optional<POINT> pending_;
-    std::optional<POINT> hitTestPoint_;
     UiScheduleToken timer_ = 0;
+    UiScheduleToken replayTimer_ = 0;
+    HWND replayWindow_ = nullptr;
+    HRGN originalRegion_ = nullptr;
 };
 
 } // namespace snowdesktop

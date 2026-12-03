@@ -1,20 +1,43 @@
 #include "desktop_wallpaper_click.h"
 
 #include "app/app.h"
+#include "diagnostics/diagnostic_log.h"
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 
 #include <cstdlib>
-#include <limits>
+#include <memory>
+#include <type_traits>
 #include <utility>
 
 namespace snowdesktop
 {
-void DesktopWallpaperClick::ObserveMove(POINT point)
+namespace
+{
+constexpr ULONG_PTR kReplayedWallpaperClick = 0x53445743;
+constexpr UINT kReplayRegionLifetimeMs = 50;
+
+struct RegionDeleter
+{
+    void operator()(HRGN region) const { DeleteObject(region); }
+};
+using OwnedRegion = std::unique_ptr<std::remove_pointer_t<HRGN>, RegionDeleter>;
+
+bool WithinClickTolerance(POINT first, POINT second)
 {
     // Match the desktop's drag-selection threshold in client pixels.
-    if (press_ &&
-        (std::abs(point.x - press_->x) > 3 || std::abs(point.y - press_->y) > 3))
+    return std::abs(first.x - second.x) <= 3 && std::abs(first.y - second.y) <= 3;
+}
+}
+
+DesktopWallpaperClick::~DesktopWallpaperClick()
+{
+    RestoreReplayRegion();
+}
+
+void DesktopWallpaperClick::ObserveMove(POINT point)
+{
+    if (press_ && !WithinClickTolerance(*press_, point))
         CancelPress();
 }
 
@@ -44,44 +67,103 @@ void DesktopWallpaperClick::Cancel(UiAnimationScheduler& scheduler)
 {
     CancelPress();
     (void)TakePending(scheduler);
+    if (replayTimer_)
+        scheduler.Cancel(std::exchange(replayTimer_, 0));
+    RestoreReplayRegion();
 }
 
-bool DesktopWallpaperClick::IsForwardingHitTest(POINT point) const
+bool DesktopWallpaperClick::IsReplayedButtonMessage(UINT message)
 {
-    return hitTestPoint_ && point.x == hitTestPoint_->x && point.y == hitTestPoint_->y;
+    return message >= WM_LBUTTONDOWN && message <= WM_RBUTTONDBLCLK &&
+        static_cast<ULONG_PTR>(GetMessageExtraInfo()) == kReplayedWallpaperClick;
 }
 
-void DesktopWallpaperClick::Forward(HWND overlay, POINT screenPoint)
+void DesktopWallpaperClick::RestoreReplayRegion()
 {
-    if (!overlay || hitTestPoint_ || WindowFromPoint(screenPoint) != overlay)
+    const HWND overlay = std::exchange(replayWindow_, nullptr);
+    if (!overlay)
         return;
 
-    // WindowFromPoint calls the overlay's hit test on this UI thread. Skip
-    // the overlay at this point for that query, then resume normal hit tests.
-    hitTestPoint_ = screenPoint;
-    const HWND target = WindowFromPoint(screenPoint);
-    hitTestPoint_.reset();
+    OwnedRegion original(std::exchange(originalRegion_, nullptr));
+    if (IsWindow(overlay) && SetWindowRgn(overlay, original.get(), FALSE))
+        (void)original.release();
+}
 
-    DWORD targetPid = 0;
-    if (!target || target == GetDesktopWindow() ||
-        !GetWindowThreadProcessId(target, &targetPid) || targetPid == GetCurrentProcessId() ||
-        !IsWindowEnabled(target))
+void DesktopWallpaperClick::Forward(UiAnimationScheduler& scheduler, HWND overlay, POINT screenPoint)
+{
+    // A deferred single click may outlive a cursor move or a new foreground window.
+    POINT cursor{};
+    if (!overlay || replayWindow_ || !GetCursorPos(&cursor) ||
+        !WithinClickTolerance(cursor, screenPoint) || WindowFromPoint(cursor) != overlay)
         return;
 
-    POINT clientPoint = screenPoint;
-    SetLastError(ERROR_SUCCESS);
-    if (!MapWindowPoints(nullptr, target, &clientPoint, 1) && GetLastError() != ERROR_SUCCESS)
+    RECT window{};
+    if (!GetWindowRect(overlay, &window) || !PtInRect(&window, cursor))
         return;
 
-    RECT client{};
-    if (!GetClientRect(target, &client) || !PtInRect(&client, clientPoint) ||
-        clientPoint.x > (std::numeric_limits<short>::max)() ||
-        clientPoint.y > (std::numeric_limits<short>::max)())
+    const int x = static_cast<int>(cursor.x - window.left);
+    const int y = static_cast<int>(cursor.y - window.top);
+    OwnedRegion original(CreateRectRgn(0, 0, 0, 0));
+    OwnedRegion exposed(CreateRectRgn(0, 0, static_cast<int>(window.right - window.left),
+        static_cast<int>(window.bottom - window.top)));
+    OwnedRegion clickPoint(CreateRectRgn(x, y, x + 1, y + 1));
+    if (!original || !exposed || !clickPoint)
         return;
 
-    const LPARAM position = MAKELPARAM(clientPoint.x, clientPoint.y);
-    if (PostMessageW(target, WM_LBUTTONDOWN, MK_LBUTTON, position))
-        PostMessageW(target, WM_LBUTTONUP, 0, position);
+    if (GetWindowRgn(overlay, original.get()) == ERROR)
+        original.reset();
+    else if (CombineRgn(exposed.get(), original.get(), nullptr, RGN_COPY) == ERROR)
+        return;
+    if (CombineRgn(exposed.get(), exposed.get(), clickPoint.get(), RGN_DIFF) == ERROR ||
+        !SetWindowRgn(overlay, exposed.get(), FALSE))
+        return;
+    (void)exposed.release();
+    replayWindow_ = overlay;
+    originalRegion_ = original.release();
+
+    DWORD receiverPid = 0;
+    const HWND receiver = WindowFromPoint(cursor);
+    if (!receiver || !GetWindowThreadProcessId(receiver, &receiverPid) ||
+        receiverPid == GetCurrentProcessId())
+    {
+        RestoreReplayRegion();
+        return;
+    }
+
+    // Let Windows route the complete native input sequence. Other points on
+    // the desktop keep their normal input region while the click is queued.
+    replayTimer_ = scheduler.ScheduleOnce(kReplayRegionLifetimeMs, [this](UiScheduleToken) {
+        replayTimer_ = 0;
+        RestoreReplayRegion();
+    });
+    if (!replayTimer_)
+    {
+        RestoreReplayRegion();
+        return;
+    }
+
+    const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+    INPUT click[2]{};
+    click[0].type = click[1].type = INPUT_MOUSE;
+    click[0].mi.dwExtraInfo = click[1].mi.dwExtraInfo = kReplayedWallpaperClick;
+    click[0].mi.dwFlags = swapped ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN;
+    click[1].mi.dwFlags = swapped ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP;
+    POINT current{};
+    if (!GetCursorPos(&current) || current.x != cursor.x || current.y != cursor.y ||
+        WindowFromPoint(cursor) != receiver)
+    {
+        Cancel(scheduler);
+        return;
+    }
+    const UINT sent = SendInput(2, click, sizeof(INPUT));
+    if (sent == 1)
+        SendInput(1, &click[1], sizeof(INPUT));
+    if (!sent)
+        Cancel(scheduler);
+    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input,
+        sent == 2 ? L"Wallpaper click: native press and release inserted" :
+                    L"Wallpaper click: native input was rejected or incomplete",
+        DiagnosticLogLevel::Debug);
 }
 
 } // namespace snowdesktop
@@ -97,7 +179,7 @@ bool DesktopApp::CanForwardWallpaperLeftClick(HWND window, POINT point, WPARAM b
 void DesktopApp::FinishWallpaperLeftClick(POINT point, WPARAM buttons)
 {
     if (!CanForwardWallpaperLeftClick(hwnd_, point, buttons) ||
-        GetCapture() != nullptr || !ClientToScreen(hwnd_, &point))
+        GetCapture() != nullptr || IsDesktopPassthroughPointerDown() || !ClientToScreen(hwnd_, &point))
         return;
 
     if (generalSettings_.doubleClickHideDesktop || desktopIconsHidden_)
@@ -106,7 +188,7 @@ void DesktopApp::FinishWallpaperLeftClick(POINT point, WPARAM buttons)
             [this](snowdesktop::UiScheduleToken) { ForwardPendingWallpaperLeftClick(); });
         return;
     }
-    desktopWallpaperClick_.Forward(hwnd_, point);
+    desktopWallpaperClick_.Forward(uiAnimationScheduler_, hwnd_, point);
 }
 
 void DesktopApp::ForwardPendingWallpaperLeftClick()
@@ -116,7 +198,7 @@ void DesktopApp::ForwardPendingWallpaperLeftClick()
         return;
 
     POINT point = *screenPoint;
-    if (GetCapture() == nullptr && ScreenToClient(hwnd_, &point) &&
+    if (GetCapture() == nullptr && !IsDesktopPassthroughPointerDown() && ScreenToClient(hwnd_, &point) &&
         CanForwardWallpaperLeftClick(hwnd_, point, 0))
-        desktopWallpaperClick_.Forward(hwnd_, *screenPoint);
+        desktopWallpaperClick_.Forward(uiAnimationScheduler_, hwnd_, *screenPoint);
 }

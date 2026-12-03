@@ -101,6 +101,7 @@ bool DesktopApp::HandleShellContextMenuMessage(
 
 LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
+    if (snowdesktop::DesktopWallpaperClick::IsReplayedButtonMessage(msg)) return 0;
     if (!snowdesktop::private_pointer::MessageAllowed(hwnd, msg, wp, lp)) return 0;
     ObserveDesktopTouch(hwnd, msg, wp, lp);
     // The runtime maintenance timer delivers background widget changes. A
@@ -326,9 +327,6 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         break;
     }
     case WM_NCHITTEST:
-        if (hwnd == hwnd_ && desktopWallpaperClick_.IsForwardingHitTest(
-                { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) }))
-            return HTTRANSPARENT;
         // The desktop overlay intentionally owns input across its complete
         // client area. Be explicit for the resized portion of the layered
         // child window after a monitor is added at runtime.
