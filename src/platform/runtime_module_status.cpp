@@ -1,4 +1,7 @@
 #include "runtime_module_status.h"
+#include "common/constants.h"
+#include "dock/dock_minimize_protocol.h"
+#include "taskbar_hook/taskbar_symbol_resolver.h"
 #include "window_support/window_support_authorization.h"
 
 #include <tlhelp32.h>
@@ -84,6 +87,13 @@ Snapshot Inspect(bool includeResidency)
 {
     Snapshot result;
     result.policyRevision = policyRevision.load(std::memory_order_acquire);
+    using taskbar_hook::SymbolFile;
+    result.explorerSymbols = taskbar_hook::InspectSymbolStatus(SymbolFile::Explorer);
+    result.taskbarSymbols = taskbar_hook::InspectSymbolStatus(SymbolFile::Taskbar);
+    const HWND control = FindWindowW(kControlWindowClassName, L"SnowDesktopControl");
+    result.showDesktopFallback = control &&
+        dock_minimize::CurrentShowDesktopMode(control) != dock_minimize::ShowDesktopMode::Disabled &&
+        !taskbar_hook::show_desktop::HasObserver(control);
     for (std::size_t i = 0; i < kCount; ++i)
     {
         Status status;

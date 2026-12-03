@@ -62,8 +62,7 @@ DWORD ConnectShowDesktopObserver(HWND taskbar, HWND receiver,
     if (!message || !SendMessageTimeoutW(taskbar, message, owner, 0,
             SMTO_ABORTIFHUNG | SMTO_BLOCK, 500, &ignored))
         return GetLastError() ? GetLastError() : ERROR_TIMEOUT;
-    return GetPropW(taskbar, show::kHookProperty) && GetPropW(taskbar, show::kReceiverProperty) == receiver
-        ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
+    return show::HasObserver(receiver) ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
 }
 }
 
@@ -98,9 +97,15 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
                     const DWORD length = GetModuleFileNameW(nullptr, executable, capacity);
                     if (!length || length >= capacity) return static_cast<DWORD>(ERROR_BAD_PATHNAME);
                     const auto resolved = snowdesktop::taskbar_hook::RunTaskbarSymbolHelper(
-                        executable, cache, nullptr, 100000, true);
+                        executable, cache, nullptr, snowdesktop::taskbar_hook::SymbolFile::Explorer,
+                        [taskbar, receiver] {
+                            return !IsWindow(receiver) || taskbar != FindWindowW(L"Shell_TrayWnd", nullptr) ||
+                                !GetPropW(receiver, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty);
+                        });
                     return resolved.error ? resolved.error : ConnectShowDesktopObserver(taskbar, receiver, resolved.showDesktop);
-                }, [](DWORD result) {
+                }, [taskbar, receiver](DWORD result) {
+                    if (result == ERROR_CANCELLED && GetPropW(receiver, show::kAttemptProperty) == taskbar)
+                        RemovePropW(receiver, show::kAttemptProperty);
                     const auto message = L"Desktop slide: Explorer observer result=" + std::to_wstring(result);
                     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock, message.c_str(), DiagnosticLogLevel::Debug);
                 }, receiver, kBackgroundShellReadyMessage))
@@ -246,12 +251,15 @@ bool DesktopApp::HandleDockExternalMinimize(HWND window, DWORD deadline)
         !dockExternalMinimize_ || !dockExternalMinimize_->OwnsTarget(window) ||
         !IsWindowVisible(window) || IsIconic(window) ||
         snowdesktop::dock_minimize::UsesNativeTransition(window)) return false;
-    floatingDockOutsidePress_.Cancel(window);
-    dockSystemMinimizeStartedTick_.store(GetTickCount64());
     const HWND receiver = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : hwnd_;
     const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(receiver);
-    if (showDesktop && windowEdgeReveal_ &&
-        GetPropW(receiver, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty))
+    const bool customShowDesktop = showDesktop &&
+        GetPropW(receiver, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty);
+    if (customShowDesktop && !snowdesktop::taskbar_hook::show_desktop::HasObserver(receiver))
+        return false;
+    floatingDockOutsidePress_.Cancel(window);
+    dockSystemMinimizeStartedTick_.store(GetTickCount64());
+    if (customShowDesktop && windowEdgeReveal_)
     {
         const bool started = !reloading_ && !graphicsDeviceRecovery_.Pending() &&
             !dragSession_.HasContext() && (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)) &&

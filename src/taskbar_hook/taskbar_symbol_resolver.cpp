@@ -2,10 +2,12 @@
 #include <dbghelp.h>
 #include <shellapi.h>
 #include <winhttp.h>
-#include <chrono>
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <cwchar>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -28,6 +30,51 @@ struct View
     void* value = nullptr;
     ~View() { if (value) UnmapViewOfFile(value); }
 };
+struct SymbolExchange
+{
+    AutoHideResolution result;
+    volatile LONG phase = static_cast<LONG>(SymbolPhase::Checking);
+    volatile LONG received = 0;
+    volatile LONG total = 0;
+};
+
+struct SymbolTransfer
+{
+    Handle gate{CreateMutexW(nullptr, FALSE, nullptr)};
+    std::mutex mutex;
+    SymbolStatus status;
+
+    void Publish(SymbolStatus value)
+    {
+        std::lock_guard lock(mutex);
+        status = value;
+    }
+};
+
+SymbolTransfer& Transfer(SymbolFile file)
+{
+    // The shell worker is detached and can unwind during process shutdown.
+    static auto* const explorer = new SymbolTransfer;
+    static auto* const taskbar = new SymbolTransfer;
+    return file == SymbolFile::Explorer ? *explorer : *taskbar;
+}
+
+void SetPhase(SymbolExchange& exchange, SymbolPhase phase) noexcept
+{
+    InterlockedExchange(&exchange.phase, static_cast<LONG>(phase));
+}
+
+SymbolStatus ReadStatus(SymbolExchange& exchange) noexcept
+{
+    return {static_cast<SymbolPhase>(InterlockedCompareExchange(&exchange.phase, 0, 0)),
+        static_cast<DWORD>(InterlockedCompareExchange(&exchange.received, 0, 0)),
+        static_cast<DWORD>(InterlockedCompareExchange(&exchange.total, 0, 0))};
+}
+
+constexpr DWORD kMaximumPdbBytes = 32 * 1024 * 1024;
+constexpr DWORD kSymbolIdleTimeoutMs = 30000;
+constexpr DWORD kStatusIntervalMs = 250;
+
 constexpr const char* kNames[] = {
     // Research reference: Windhawk taskbar-auto-hide-keyboard-only.wh.cpp
     // https://github.com/ramensoftware/windhawk-mods/blob/main/mods/taskbar-auto-hide-keyboard-only.wh.cpp
@@ -54,8 +101,9 @@ std::wstring SymbolKey(const AutoHideImageIdentity& image)
     return text;
 }
 
-DWORD DownloadPdb(const std::filesystem::path& destination, const std::wstring& key, DWORD timeoutMs = 45000)
+DWORD DownloadPdb(const std::filesystem::path& destination, const std::wstring& key, SymbolExchange& exchange)
 {
+    SetPhase(exchange, SymbolPhase::Downloading);
     Internet session{WinHttpOpen(L"SnowDesktop taskbar symbols", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
     if (!session.value) return GetLastError();
@@ -75,7 +123,21 @@ DWORD DownloadPdb(const std::filesystem::path& destination, const std::wstring& 
     DWORD status = 0, length = sizeof(status);
     if (!WinHttpQueryHeaders(request.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
         WINHTTP_HEADER_NAME_BY_INDEX, &status, &length, WINHTTP_NO_HEADER_INDEX)) return GetLastError();
-    if (status != 200) return status == 404 ? ERROR_FILE_NOT_FOUND : ERROR_WINHTTP_INVALID_SERVER_RESPONSE;
+    if (status == 404)
+    {
+        SetPhase(exchange, SymbolPhase::Missing);
+        return ERROR_FILE_NOT_FOUND;
+    }
+    if (status != 200) return ERROR_WINHTTP_INVALID_SERVER_RESPONSE;
+    DWORD expected = 0;
+    length = sizeof(expected);
+    if (WinHttpQueryHeaders(request.value, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+        WINHTTP_HEADER_NAME_BY_INDEX, &expected, &length, WINHTTP_NO_HEADER_INDEX))
+    {
+        if (expected > kMaximumPdbBytes) return ERROR_FILE_TOO_LARGE;
+        InterlockedExchange(&exchange.total, static_cast<LONG>(expected));
+    }
+    else expected = 0;
     const auto partial = destination.wstring() + L".partial-" + std::to_wstring(GetCurrentProcessId());
     struct RemovePartial
     {
@@ -86,28 +148,33 @@ DWORD DownloadPdb(const std::filesystem::path& destination, const std::wstring& 
     if (!file) return ERROR_ACCESS_DENIED;
     std::array<char, 65536> buffer{};
     DWORD total = 0;
-    const auto started = GetTickCount64();
     for (;;)
     {
+        DWORD available = 0;
+        if (!WinHttpQueryDataAvailable(request.value, &available)) return GetLastError();
+        // Do not wait to fill a large read buffer on a slow connection.
+        const DWORD count = (std::clamp)(available, 1ul, static_cast<DWORD>(buffer.size()));
         DWORD read = 0;
-        if (!WinHttpReadData(request.value, buffer.data(), static_cast<DWORD>(buffer.size()), &read)) return GetLastError();
+        if (!WinHttpReadData(request.value, buffer.data(), count, &read)) return GetLastError();
         if (!read) break;
         total += read;
-        if (total > 32 * 1024 * 1024) return ERROR_FILE_TOO_LARGE;
-        if (GetTickCount64() - started > timeoutMs) return ERROR_TIMEOUT;
+        if (total > kMaximumPdbBytes) return ERROR_FILE_TOO_LARGE;
         file.write(buffer.data(), read);
         if (!file) return ERROR_WRITE_FAULT;
+        InterlockedExchange(&exchange.received, static_cast<LONG>(total));
     }
     file.close();
-    if (!total || !file) return ERROR_INVALID_DATA;
+    if (!total || (expected && expected != total) || !file) return ERROR_INVALID_DATA;
     if (!MoveFileExW(partial.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         return GetLastError();
+    SetPhase(exchange, SymbolPhase::Checking);
     return ERROR_SUCCESS;
 }
 
 DWORD ReadSymbols(const std::filesystem::path& dll, const std::filesystem::path& directory,
-    const AutoHideImageView& image, std::span<const BYTE> bytes, AutoHideResolution& resolution)
+    const AutoHideImageView& image, std::span<const BYTE> bytes, AutoHideResolution& resolution, bool& matched)
 {
+    matched = false;
     auto& adapter = resolution.adapter;
     const HANDLE process = GetCurrentProcess();
     SymSetOptions(SYMOPT_EXACT_SYMBOLS | SYMOPT_NO_PROMPTS | SYMOPT_FAIL_CRITICAL_ERRORS | SYMOPT_IGNORE_NT_SYMPATH);
@@ -121,6 +188,7 @@ DWORD ReadSymbols(const std::filesystem::path& dll, const std::filesystem::path&
     if (!SymGetModuleInfoW64(process, kBase, &info) || info.SymType != SymPdb || info.PdbUnmatched ||
         info.PdbAge != adapter.image.age || std::memcmp(&info.PdbSig70, &adapter.image.pdb, sizeof(GUID)))
         return ERROR_REVISION_MISMATCH;
+    matched = true;
     // Resolve independently: a missing auto-hide method must not disable an
     // otherwise compatible tray snapshot, or vice versa.
     const auto resolve = [&](const char* decorated) -> std::optional<DWORD> {
@@ -225,7 +293,7 @@ DWORD ReadSymbols(const std::filesystem::path& dll, const std::filesystem::path&
 }
 }
 
-static DWORD ResolveShowDesktopSymbol(const std::filesystem::path& cacheRoot, show_desktop::Adapter& adapter)
+static DWORD ResolveShowDesktopSymbol(const std::filesystem::path& cacheRoot, SymbolExchange& exchange)
 {
     wchar_t windows[MAX_PATH]{};
     const UINT length = GetWindowsDirectoryW(windows, MAX_PATH);
@@ -256,7 +324,7 @@ static DWORD ResolveShowDesktopSymbol(const std::filesystem::path& cacheRoot, sh
     const auto pdb = directory / L"explorer.pdb";
     std::filesystem::create_directories(directory);
     if (!std::filesystem::is_regular_file(pdb))
-        if (const auto error = DownloadPdb(pdb, key, 90000)) return error;
+        if (const auto error = DownloadPdb(pdb, key, exchange)) return error;
 
     const HANDLE process = GetCurrentProcess();
     SymSetOptions(SYMOPT_EXACT_SYMBOLS | SYMOPT_NO_PROMPTS | SYMOPT_FAIL_CRITICAL_ERRORS | SYMOPT_IGNORE_NT_SYMPATH);
@@ -282,11 +350,12 @@ static DWORD ResolveShowDesktopSymbol(const std::filesystem::path& cacheRoot, sh
         return ERROR_PROC_NOT_FOUND;
     const auto target = image.Function(static_cast<DWORD>(symbol->Address - base));
     if (!target) return ERROR_BAD_EXE_FORMAT;
-    adapter = {*identity, *target};
+    exchange.result.showDesktop = {*identity, *target};
+    SetPhase(exchange, SymbolPhase::Ready);
     return ERROR_SUCCESS;
 }
 
-AutoHideResolution ResolveTaskbarSymbols(const std::filesystem::path& cacheRoot)
+static AutoHideResolution ResolveTaskbarSymbols(const std::filesystem::path& cacheRoot, SymbolExchange& exchange)
 {
     AutoHideResolution result;
     try
@@ -297,7 +366,13 @@ AutoHideResolution ResolveTaskbarSymbols(const std::filesystem::path& cacheRoot)
         const auto dll = std::filesystem::path(system) / L"Taskbar.dll";
         Handle file{CreateFileW(dll.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
             nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
-        if (file.value == INVALID_HANDLE_VALUE) { result.error = GetLastError(); return result; }
+        if (file.value == INVALID_HANDLE_VALUE)
+        {
+            result.error = GetLastError();
+            if (result.error == ERROR_FILE_NOT_FOUND || result.error == ERROR_PATH_NOT_FOUND)
+                SetPhase(exchange, SymbolPhase::Unavailable);
+            return result;
+        }
         Handle mapping{CreateFileMappingW(file.value, nullptr, PAGE_READONLY | SEC_IMAGE_NO_EXECUTE, 0, 0, nullptr)};
         if (!mapping.value) { result.error = GetLastError(); return result; }
         View mapped{MapViewOfFile(mapping.value, FILE_MAP_READ, 0, 0, 0)};
@@ -316,14 +391,23 @@ AutoHideResolution ResolveTaskbarSymbols(const std::filesystem::path& cacheRoot)
         const auto directory = cacheRoot / key;
         const auto pdb = directory / L"Taskbar.pdb";
         std::filesystem::create_directories(directory);
+        bool matched = false;
         const bool cached = std::filesystem::is_regular_file(pdb);
         if (cached)
         {
-            result.error = ReadSymbols(dll, directory, image, {bytes, nt.OptionalHeader.SizeOfImage}, result);
-            if (result.error != ERROR_REVISION_MISMATCH) return result; // ABI changes are not a network failure.
+            result.error = ReadSymbols(dll, directory, image, {bytes, nt.OptionalHeader.SizeOfImage}, result, matched);
+            if (result.error != ERROR_REVISION_MISMATCH)
+            {
+                if (matched) SetPhase(exchange, SymbolPhase::Ready);
+                return result; // ABI changes are not a network failure.
+            }
         }
-        result.error = DownloadPdb(pdb, key);
-        if (result.error == ERROR_SUCCESS) result.error = ReadSymbols(dll, directory, image, {bytes, nt.OptionalHeader.SizeOfImage}, result);
+        result.error = DownloadPdb(pdb, key, exchange);
+        if (result.error == ERROR_SUCCESS)
+        {
+            result.error = ReadSymbols(dll, directory, image, {bytes, nt.OptionalHeader.SizeOfImage}, result, matched);
+            if (matched) SetPhase(exchange, SymbolPhase::Ready);
+        }
     }
     catch (...) { result.error = ERROR_INVALID_DATA; }
     return result;
@@ -342,32 +426,41 @@ std::optional<int> TryRunTaskbarSymbolHelper()
     const auto rawHandle = std::wcstoull(args[2], &end, 10);
     if (!rawHandle || !end || *end) return ERROR_INVALID_HANDLE;
     const HANDLE handle = reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(rawHandle));
-    View view{MapViewOfFile(handle, FILE_MAP_WRITE, 0, 0, sizeof(AutoHideResolution))};
+    View view{MapViewOfFile(handle, FILE_MAP_WRITE, 0, 0, sizeof(SymbolExchange))};
     if (!view.value) return static_cast<int>(GetLastError());
-    auto* output = static_cast<AutoHideResolution*>(view.value);
-    if (output->magic != AutoHideResolution{}.magic || output->version != AutoHideResolution{}.version) return ERROR_INVALID_DATA;
+    auto& exchange = *static_cast<SymbolExchange*>(view.value);
+    auto& output = exchange.result;
+    if (output.magic != AutoHideResolution{}.magic || output.version != AutoHideResolution{}.version) return ERROR_INVALID_DATA;
     if (showDesktop)
     {
-        try { output->error = ResolveShowDesktopSymbol(args[3], output->showDesktop); }
-        catch (...) { output->error = ERROR_INVALID_DATA; }
+        try { output.error = ResolveShowDesktopSymbol(args[3], exchange); }
+        catch (...) { output.error = ERROR_INVALID_DATA; }
     }
-    else *output = ResolveTaskbarSymbols(args[3]);
-    return static_cast<int>(output->error);
+    else output = ResolveTaskbarSymbols(args[3], exchange);
+    return static_cast<int>(output.error);
 }
 
-AutoHideResolution RunTaskbarSymbolHelper(const std::filesystem::path& executable,
-    const std::filesystem::path& cacheRoot, HANDLE cancel, DWORD timeoutMs, bool resolveShowDesktop)
+SymbolStatus InspectSymbolStatus(SymbolFile file)
+{
+    auto& transfer = Transfer(file);
+    std::lock_guard lock(transfer.mutex);
+    return transfer.status;
+}
+
+static AutoHideResolution RunSymbolProcess(const std::filesystem::path& executable,
+    const std::filesystem::path& cacheRoot, HANDLE cancel, SymbolFile file,
+    const std::function<bool()>& cancelled, SymbolTransfer& transfer)
 {
     AutoHideResolution result;
-    if (cancel && WaitForSingleObject(cancel, 0) == WAIT_OBJECT_0)
-    { result.error = ERROR_CANCELLED; return result; }
     SECURITY_ATTRIBUTES security{sizeof(security), nullptr, TRUE};
     Handle mapping{CreateFileMappingW(INVALID_HANDLE_VALUE, &security, PAGE_READWRITE,
-        0, sizeof(AutoHideResolution), nullptr)};
+        0, sizeof(SymbolExchange), nullptr)};
     if (!mapping.value) { result.error = GetLastError(); return result; }
-    View view{MapViewOfFile(mapping.value, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(result))};
+    View view{MapViewOfFile(mapping.value, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(SymbolExchange))};
     if (!view.value) { result.error = GetLastError(); return result; }
-    *static_cast<AutoHideResolution*>(view.value) = result;
+    auto& exchange = *static_cast<SymbolExchange*>(view.value);
+    exchange.result = result;
+    SetPhase(exchange, SymbolPhase::Checking);
     Handle job{CreateJobObjectW(nullptr, nullptr)};
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -395,7 +488,7 @@ AutoHideResolution RunTaskbarSymbolHelper(const std::filesystem::path& executabl
     std::wstring command = L"\"" + executable.wstring() + L"\" " + kSymbolHelperCommand + L" " +
         std::to_wstring(reinterpret_cast<std::uintptr_t>(mapping.value)) + L" \"" +
         (directory.ends_with(L'\\') ? directory.substr(0, directory.size() - 1) : directory) + L"\"";
-    if (resolveShowDesktop) command += L" show-desktop";
+    if (file == SymbolFile::Explorer) command += L" show-desktop";
     PROCESS_INFORMATION child{};
     if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
         CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr,
@@ -410,19 +503,72 @@ AutoHideResolution RunTaskbarSymbolHelper(const std::filesystem::path& executabl
     }
     if (ResumeThread(thread.value) == static_cast<DWORD>(-1)) { result.error = GetLastError(); return result; }
     HANDLE handles[] = {process.value, cancel};
-    const DWORD wait = WaitForMultipleObjects(cancel ? 2 : 1, handles, FALSE, timeoutMs);
-    if (wait != WAIT_OBJECT_0)
+    auto status = ReadStatus(exchange);
+    auto lastProgress = GetTickCount64();
+    for (;;)
     {
-        result.error = wait == WAIT_OBJECT_0 + 1 ? ERROR_CANCELLED : wait == WAIT_TIMEOUT ? ERROR_TIMEOUT : GetLastError();
+        const DWORD wait = WaitForMultipleObjects(cancel ? 2 : 1, handles, FALSE, kStatusIntervalMs);
+        if (wait == WAIT_OBJECT_0) break;
+        if (wait == WAIT_FAILED)
+            result.error = GetLastError();
+        else if (wait == WAIT_OBJECT_0 + 1 || (cancelled && cancelled()))
+            result.error = ERROR_CANCELLED;
+        else if (wait == WAIT_TIMEOUT)
+        {
+            const auto next = ReadStatus(exchange);
+            const auto now = GetTickCount64();
+            if (next.phase != status.phase || next.received != status.received || next.total != status.total)
+            {
+                status = next;
+                lastProgress = now;
+                transfer.Publish(status);
+            }
+            if (now - lastProgress < kSymbolIdleTimeoutMs) continue;
+            result.error = ERROR_TIMEOUT;
+        }
+        else result.error = ERROR_GEN_FAILURE;
         TerminateJobObject(job.value, result.error);
         WaitForSingleObject(process.value, 1000);
         return result;
     }
     DWORD exitCode = ERROR_GEN_FAILURE;
     GetExitCodeProcess(process.value, &exitCode);
-    result = *static_cast<const AutoHideResolution*>(view.value);
+    result = exchange.result;
     if (result.magic != AutoHideResolution{}.magic || result.version != AutoHideResolution{}.version || exitCode != result.error)
-        result = AutoHideResolution{.error = ERROR_INVALID_DATA};
+        return AutoHideResolution{.error = ERROR_INVALID_DATA};
+    transfer.Publish(ReadStatus(exchange));
+    return result;
+}
+
+AutoHideResolution RunTaskbarSymbolHelper(const std::filesystem::path& executable,
+    const std::filesystem::path& cacheRoot, HANDLE cancel, SymbolFile file, const std::function<bool()>& cancelled)
+{
+    auto& transfer = Transfer(file);
+    if (!transfer.gate.value) return AutoHideResolution{.error = ERROR_NOT_ENOUGH_MEMORY};
+    for (;;)
+    {
+        if ((cancel && WaitForSingleObject(cancel, 0) == WAIT_OBJECT_0) || (cancelled && cancelled()))
+            return AutoHideResolution{.error = ERROR_CANCELLED};
+        const DWORD wait = WaitForSingleObject(transfer.gate.value, kStatusIntervalMs);
+        if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED) break;
+        if (wait != WAIT_TIMEOUT) return AutoHideResolution{.error = GetLastError()};
+    }
+    struct ReleaseGate { HANDLE value; ~ReleaseGate() { ReleaseMutex(value); } } release{transfer.gate.value};
+    if ((cancel && WaitForSingleObject(cancel, 0) == WAIT_OBJECT_0) || (cancelled && cancelled()))
+        return AutoHideResolution{.error = ERROR_CANCELLED};
+
+    transfer.Publish({SymbolPhase::Checking});
+    AutoHideResolution result;
+    try { result = RunSymbolProcess(executable, cacheRoot, cancel, file, cancelled, transfer); }
+    catch (...) { result.error = ERROR_NOT_ENOUGH_MEMORY; }
+    auto status = InspectSymbolStatus(file);
+    if (result.error == ERROR_CANCELLED) status = {};
+    else if (status.phase != SymbolPhase::Ready && status.phase != SymbolPhase::Unavailable)
+    {
+        if (status.phase != SymbolPhase::Missing) status.phase = SymbolPhase::Failed;
+        status.error = result.error;
+    }
+    transfer.Publish(status);
     return result;
 }
 }

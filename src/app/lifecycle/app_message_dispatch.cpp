@@ -236,6 +236,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(hwnd);
         return showDesktop && windowEdgeReveal_ &&
             GetPropW(hwnd, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty) &&
+            snowdesktop::taskbar_hook::show_desktop::HasObserver(hwnd) &&
             dockExternalMinimize_ && dockExternalMinimize_->OwnsTarget(window) &&
             !reloading_ && !graphicsDeviceRecovery_.Pending() && !dragSession_.HasContext() &&
             (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)) &&

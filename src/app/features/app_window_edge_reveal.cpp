@@ -10,6 +10,7 @@
 #include "platform/window_support/window_support_protocol.h"
 #include "settings/animation_settings.h"
 #include "shell/power_user_menu.h"
+#include "taskbar_hook/show_desktop_hook_protocol.h"
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "ui/menu/modern_menu.h"
@@ -161,6 +162,7 @@ void DesktopApp::ObserveWindowEdgeRevealEvent(HWND window, DWORD event)
     if (!action || !IsDockTaskWindow(window, true)) return;
 
     if (!IsIconic(window) && generalSettings_.nativeWindowSlideAnimationEnabled &&
+        snowdesktop::taskbar_hook::show_desktop::HasObserver(controlHwnd_) &&
         !reloading_ && !graphicsDeviceRecovery_.Pending() && !dragSession_.HasContext() &&
         (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)))
     {

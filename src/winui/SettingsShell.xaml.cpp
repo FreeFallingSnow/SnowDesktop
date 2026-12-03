@@ -8,6 +8,7 @@
 #include "settings/settings_page_catalog.h"
 #include "settings_focus_feedback.h"
 #include "settings_presenter_controls.h"
+#include "shell_symbol_notice.h"
 #if __has_include("SettingsShell.g.cpp")
 #include "SettingsShell.g.cpp"
 #endif
@@ -42,6 +43,18 @@ using snowdesktop::SettingsPage;
 using snowdesktop::SettingsRoute;
 using snowdesktop::SettingsSearchEntryKind;
 using Module = snowdesktop::runtime_modules::Module;
+using SymbolFile = snowdesktop::taskbar_hook::SymbolFile;
+
+std::optional<SymbolFile> SettingsPageSymbolFile(SettingsPage page)
+{
+    switch (page)
+    {
+    case SettingsPage::AnimationPerformance: return SymbolFile::Explorer;
+    case SettingsPage::Dock:
+    case SettingsPage::StatusBar: return SymbolFile::Taskbar;
+    default: return std::nullopt;
+    }
+}
 
 constexpr std::uint32_t ModuleBit(Module module) noexcept
 {
@@ -2708,6 +2721,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
     {
         moduleLoadNoticeTimer_.Stop();
         moduleLoadNotice_ = nullptr;
+        shellSymbolNotice_ = nullptr;
         if (desktopPage_)
             desktopPage_->SetCategoryPageActive(false);
         PageCards().Children().Clear();
@@ -2840,6 +2854,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
     moduleNotice_.ActionButton(moduleManage);
     PageCards().Children().Append(moduleNotice_);
     moduleLoadNotice_ = nullptr;
+    shellSymbolNotice_ = nullptr;
     if (SettingsPageModules(pageRoute.page))
     {
         moduleLoadNotice_ = muxc::InfoBar{};
@@ -2848,6 +2863,14 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
         moduleLoadNotice_.IsClosable(false);
         snowdesktop::winui::presenter_controls::BindInfoBarVisibility(moduleLoadNotice_);
         PageCards().Children().Append(moduleLoadNotice_);
+    }
+    if (const auto file = SettingsPageSymbolFile(pageRoute.page))
+    {
+        shellSymbolNotice_ = muxc::InfoBar{};
+        shellSymbolNotice_.IsClosable(false);
+        snowdesktop::winui::UpdateShellSymbolNotice(shellSymbolNotice_,
+            [this](auto key) { return Localize(key); }, *file, {});
+        PageCards().Children().Append(shellSymbolNotice_);
     }
     const auto addPlaceholder = [this](
                                     std::string focusId,
@@ -3467,7 +3490,8 @@ void SettingsShell::RefreshModuleLoadNotice()
     try
     {
         runtimeModulesQuery_(RuntimeModulesQueryScope::Status,
-            [weak = get_weak(), notice = moduleLoadNotice_,
+            [weak = get_weak(), notice = moduleLoadNotice_, symbolNotice = shellSymbolNotice_,
+             symbolFile = SettingsPageSymbolFile(navigation_.Route().page),
              relevant = SettingsPageModules(navigation_.Route().page)](modules::Snapshot snapshot) {
                 const auto self = weak.get();
                 if (!self) return;
@@ -3491,6 +3515,14 @@ void SettingsShell::RefreshModuleLoadNotice()
                     message += L"\n" + self->Localize("modules.dllBlockedByPolicy");
                 if (std::wstring_view(notice.Message()) != message) notice.Message(message);
                 notice.IsOpen(!message.empty());
+                if (symbolNotice && symbolFile && self->shellSymbolNotice_ == symbolNotice)
+                {
+                    const bool explorer = *symbolFile == SymbolFile::Explorer;
+                    snowdesktop::winui::UpdateShellSymbolNotice(symbolNotice,
+                        [self](auto key) { return self->Localize(key); }, *symbolFile,
+                        explorer ? snapshot.explorerSymbols : snapshot.taskbarSymbols,
+                        explorer && snapshot.showDesktopFallback);
+                }
             });
     }
     catch (...)

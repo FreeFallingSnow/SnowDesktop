@@ -2,6 +2,7 @@
 #include "settings/settings_snapshot.h"
 #include "runtime_modules_page_presenter.h"
 #include "settings_presenter_controls.h"
+#include "shell_symbol_notice.h"
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
 
 namespace snowdesktop::winui
@@ -36,6 +37,9 @@ struct RuntimeModulesPagePresenter::Impl
     c::StackPanel root;
     c::TextBlock introduction;
     c::Button restart;
+    c::InfoBar explorerSymbols, taskbarSymbols;
+    taskbar_hook::SymbolStatus explorerStatus, taskbarStatus;
+    bool showDesktopFallback = false;
     std::array<Card, m::kCount> cards;
     x::DispatcherTimer timer;
     m::Policy policy;
@@ -53,6 +57,10 @@ struct RuntimeModulesPagePresenter::Impl
         root.Spacing(8);
         introduction.TextWrapping(x::TextWrapping::Wrap);
         root.Children().Append(introduction);
+        explorerSymbols.IsClosable(false);
+        taskbarSymbols.IsClosable(false);
+        root.Children().Append(explorerSymbols);
+        root.Children().Append(taskbarSymbols);
         for (std::size_t i = 0; i < cards.size(); ++i)
         {
             auto& card = cards[i];
@@ -110,9 +118,16 @@ struct RuntimeModulesPagePresenter::Impl
         Text();
     }
     ~Impl() { timer.Stop(); lifetime->owner = nullptr; }
+    void SymbolText()
+    {
+        using taskbar_hook::SymbolFile;
+        UpdateShellSymbolNotice(explorerSymbols, localize, SymbolFile::Explorer, explorerStatus, showDesktopFallback);
+        UpdateShellSymbolNotice(taskbarSymbols, localize, SymbolFile::Taskbar, taskbarStatus);
+    }
     void Text()
     {
         introduction.Text(L("modules.description"));
+        SymbolText();
         restart.Content(winrt::box_value(L("modules.restartExplorer")));
         for (std::size_t i = 0; i < cards.size(); ++i)
         {
@@ -138,6 +153,10 @@ struct RuntimeModulesPagePresenter::Impl
             if (!self.active || self.serial != expected) return;
             if (snapshot.modules.empty())
             { for (auto& card : self.cards) card.state.Text(self.L("modules.unknownResident")); return; }
+            self.explorerStatus = snapshot.explorerSymbols;
+            self.taskbarStatus = snapshot.taskbarSymbols;
+            self.showDesktopFallback = snapshot.showDesktopFallback;
+            self.SymbolText();
             bool explorer = false;
             for (const auto& status : snapshot.modules)
             {

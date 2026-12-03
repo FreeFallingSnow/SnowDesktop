@@ -24,6 +24,13 @@ inline constexpr wchar_t kReceiverProperty[] = L"SnowDesktop.Shell.ShowDesktop.R
 inline constexpr wchar_t kAttemptProperty[] = L"SnowDesktop.Shell.ShowDesktop.InstallAttempt.v1";
 inline constexpr DWORD kPrepareBudgetMs = 70;
 
+inline bool HasObserver(HWND receiver) noexcept
+{
+    if (!receiver) return false;
+    const HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    return taskbar && GetPropW(taskbar, kHookProperty) && GetPropW(taskbar, kReceiverProperty) == receiver;
+}
+
 inline std::wstring MappingName(DWORD process)
 {
     return L"Local\\SnowDesktop.ShowDesktop.Observer.v1." + std::to_wstring(process);

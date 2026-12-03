@@ -8,12 +8,14 @@
 #include "platform/window_support/window_support_security.h"
 #include "platform/window_support/window_support_pointer_metadata.h"
 #include "settings/animation_settings.h"
+#include "taskbar_hook/show_desktop_hook_protocol.h"
 
 #include <algorithm>
 
 namespace support = snowdesktop::window_support;
 namespace wire = support::protocol;
 namespace minimize = snowdesktop::dock_minimize;
+namespace explorer = snowdesktop::taskbar_hook::show_desktop;
 using Reveal = snowdesktop::WindowEdgeReveal;
 struct DockWindowHelperAnimation::Impl
 {
@@ -52,7 +54,8 @@ struct DockWindowHelperAnimation::Impl
     minimize::ShowDesktopMode ShowDesktopMode() const
     {
         using Mode = minimize::ShowDesktopMode;
-        if (!wire::Current(hostReceiver) || minimize::ShowDesktopStateWindow(receiver) != wire::Window(hostReceiver))
+        if (!wire::Current(hostReceiver) || minimize::ShowDesktopStateWindow(receiver) != wire::Window(hostReceiver) ||
+            !explorer::HasObserver(wire::Window(hostReceiver)))
             return Mode::Disabled;
         const Mode mode = minimize::CurrentShowDesktopMode(wire::Window(hostReceiver));
         return mode == Mode::FollowMinimize || mode == Mode::ScreenEdge ? mode : Mode::Disabled;
@@ -96,6 +99,11 @@ struct DockWindowHelperAnimation::Impl
             const auto* found = self->FindTarget(source);
             if (!found || !self->hooks.OwnsTarget(source) ||
                 snowdesktop::dock_minimize::UsesNativeTransition(source)) return FALSE;
+            const HWND host = wire::Window(self->hostReceiver);
+            const bool showDesktopRequested = wire::Current(self->hostReceiver) &&
+                minimize::CurrentShowDesktopMode(host) != minimize::ShowDesktopMode::Disabled &&
+                minimize::CurrentShowDesktopAction(host);
+            if (showDesktopRequested && !explorer::HasObserver(host)) return FALSE;
             self->nativeMinimizing = found->identity;
             self->nativeMinimizeAt = GetTickCount();
             self->nativeMinimizeFrame = {};
@@ -111,10 +119,7 @@ struct DockWindowHelperAnimation::Impl
                     (std::min)(remaining, 12ul), &acknowledged);
             }
             self->transition.ObserveNativeMinimize(source);
-            const HWND host = wire::Window(self->hostReceiver);
-            if (wire::Current(self->hostReceiver) &&
-                GetPropW(host, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty) &&
-                snowdesktop::dock_minimize::CurrentShowDesktopAction(host))
+            if (showDesktopRequested)
                 return self->StartShowDesktopWindow(source, Reveal::Phase::BeforeMinimize, deadline);
             Preferences(*found);
             if (!found->animate || IsRectEmpty(&found->anchor)) return FALSE;
