@@ -1654,6 +1654,9 @@ shape 首版支持 `rect`、`roundedRect` 和 `circle`；cursor 支持 `default`
 `interaction.tooltip.rich` 后也可使用与声明式节点相同的 `{title?, text}`。两者都由宿主在命中区域内
 触发显示，不是任意 markup 或窗口。气泡锚定区域可见边界，在下方居中；底部空间不足时翻到上方，
 并限制在组件范围内。同一区域内的鼠标位置不改变气泡锚点；声明式节点的 tooltip 使用相同定位规则。
+探测 `interaction.tooltip.anchor` 后，即时 region 可为桌面原生提示另设 `tooltipAnchor={x,y,width,height}`。
+该矩形使用组件局部坐标，宽高须为有限正数，并且必须同时提供非空 `tooltip`。它仅改变气泡位置，
+命中、点击和指针捕获仍使用 `shape`。旧宿主可以继续使用默认锚点。
 探测 `interaction.keyboard` 后，region 可声明
 `focusable`、`tabIndex=-1..32767` 及 `events.keyDown/keyUp`。默认仍从受控类型、click 或文本输入
 role 推导焦点；显式 `focusable=false` 会退出焦点，key 观察目标必须可聚焦。按键事件与声明式

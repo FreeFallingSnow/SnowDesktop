@@ -183,6 +183,21 @@ int lua_InteractionRegion(lua_State* state)
         }
     }
     lua_pop(state, 1);
+    lua_getfield(state, descriptor, "tooltipAnchor");
+    if (!lua_isnil(state, -1))
+    {
+        luaL_checktype(state, -1, LUA_TTABLE);
+        const int anchor = lua_absindex(state, -1);
+        const auto read = [&](const char* field) {
+            lua_getfield(state, anchor, field);
+            const float value = static_cast<float>(luaL_checknumber(state, -1));
+            lua_pop(state, 1);
+            return value;
+        };
+        region.tooltipAnchor = InteractionShape{
+            InteractionShapeType::Rect, read("x"), read("y"), read("width"), read("height"), 0.0f};
+    }
+    lua_pop(state, 1);
     lua_getfield(state, descriptor, "enabled");
     region.enabled = lua_isnil(state, -1) || lua_toboolean(state, -1) != 0;
     lua_pop(state, 1);

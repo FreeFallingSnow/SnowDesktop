@@ -322,6 +322,11 @@ bool WidgetInteractionRegions::Submit(
         error = "interaction tooltip title/body must contain at most 256/4096 bytes";
         return false;
     }
+    if (region.tooltipAnchor && (region.tooltip.empty() || !IsValidShape(*region.tooltipAnchor)))
+    {
+        error = "interaction tooltip anchor requires a tooltip and finite positive bounds";
+        return false;
+    }
     if (region.accessibilityRole.size() > 128 ||
         region.accessibilityLabel.size() > 4096 ||
         region.accessibilityValue.size() > 4096 ||

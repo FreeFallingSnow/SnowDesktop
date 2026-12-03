@@ -127,6 +127,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "interaction.scroll",
     "interaction.scroll.orientation",
     "interaction.tooltip",
+    "interaction.tooltip.anchor",
     "interaction.tooltip.rich",
     "lifecycle.event",
     "lifecycle.model",

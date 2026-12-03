@@ -2202,7 +2202,7 @@ bool MeasureWidgetViewTooltip(IDWriteFactory* dwrite, const D2D1_RECT_F& widgetR
     if (FAILED(snowdesktop::MeasureNativeTooltip(dwrite,
         format.Get(), title, body, maximumWidth, maximumHeight, measured, options))) return false;
     const float width = measured.width, height = measured.height;
-    const auto& shape = region->shape;
+    const auto& shape = region->tooltipAnchor ? *region->tooltipAnchor : region->shape;
     const bool circle = shape.type ==
         snowdesktop::widget_runtime::InteractionShapeType::Circle;
     float left = circle ? shape.x - shape.radius : shape.x;

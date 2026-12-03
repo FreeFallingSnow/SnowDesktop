@@ -575,6 +575,7 @@
 ---@field cursor? 'default'|'hand'|'text'|'crosshair'
 ---@field dragImage? SnowImageResource Live runtime image for a native copy drag from this region. Requires interaction.dragImage.
 ---@field tooltip? string|SnowTooltipDescriptor Bounded host tooltip; descriptor form additionally requires interaction.tooltip.rich.
+---@field tooltipAnchor? {x:number, y:number, width:number, height:number} Optional desktop tooltip rectangle in widget-local coordinates, independent of interaction hit testing. Requires interaction.tooltip.anchor.
 ---@field capturePointer? boolean Keep primary-pointer move/up routed to this stable key until release or host cancellation; requires interaction.pointerCapture plus pointerMove or pointerUp.
 ---@field events? SnowInteractionEvents
 ---@field accessibility? SnowInteractionAccessibility

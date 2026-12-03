@@ -118,6 +118,7 @@ struct InteractionRegion
     std::string dragImage;
     std::string tooltipTitle;
     std::string tooltip;
+    std::optional<InteractionShape> tooltipAnchor;
     std::string accessKey;
     std::string acceleratorText;
     std::map<std::string, InteractionAction, std::less<>> events;
