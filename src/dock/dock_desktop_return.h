@@ -56,7 +56,7 @@ inline std::vector<Landing> Plan(State state, std::vector<size_t> indices, GridC
     grid_occupancy::Slots used;
     for (const auto& widget : state.widgets)
         if (!services.grouped(widget) && widget.gridCell.pageId != kDockPageId)
-            grid_occupancy::Mark(used, widget.gridCell, widget.gridSpan);
+            grid_occupancy::MarkWidget(used, widget);
     for (const auto& item : state.items)
         if (!item.name.empty() && item.gridCell.pageId != kDockPageId && !services.owned(item) &&
             !movingKeys.contains(services.normalize(item.layoutKey)))

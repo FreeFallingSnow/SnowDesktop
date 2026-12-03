@@ -12,6 +12,7 @@
 #include "diagnostics/performance_trace.h"
 #include "app/layout/grid_geometry.h"
 #include "layout/item_render_layer_rules.h"
+#include "layout/grid_occupancy.h"
 #include "drag_drop/drag_visual_rules.h"
 #include "icons/large_icon_render_rules.h"
 #include "icons/large_icon_renderer.h"
@@ -175,6 +176,8 @@ void DesktopApp::DrawStaticBackground(
     const bool fadeOnHover = DesktopWidgetHoverFadeEnabled() &&
         !dragSession_.HasContext() && !dragDropController_.IsExternalDragActive() &&
         widgetAction_ == WidgetAction::None;
+    const bool draggingDesktopContent = dragSession_.IsActive() ||
+        dragDropController_.IsExternalDragActive() || widgetAction_ == WidgetAction::Move;
     const bool stackIndicatorVisible = IsLuaStackIndicatorVisible();
     const size_t luaPopupIndex = luaWidgetPanelRequest_.widgetId.empty()
         ? widgets_.size() : FindWidgetIndexById(luaWidgetPanelRequest_.widgetId);
@@ -209,6 +212,7 @@ void DesktopApp::DrawStaticBackground(
             ShouldRevealWidgetContents(widgetData, widgetIndex, pointerInHoverFrame, additionalRetention);
         const bool surfaceAvailable =
             !desktopPassthroughActive_ &&
+            !(draggingDesktopContent && widgetData.type == DesktopWidgetType::Guide) &&
             snowdesktop::widget_visibility_rules::IsDesktopSurfaceVisible(
                 hiddenMode, widgetData.keepWhenDesktopHidden,
                 hasDesktopBounds, true);
@@ -306,7 +310,7 @@ void DesktopApp::DrawDesktopForeground(
         for (const auto& widget : widgets_)
             if (FindGridPage(gridPages_, widget.gridCell.pageId) &&
                 !IsGroupedWidget(widget) && !IsDockExclusiveWidgetId(widget.id))
-                Mark(occupied, widget.gridCell, widget.gridSpan);
+                MarkWidget(occupied, widget);
 
         ComPtr<ID2D1SolidColorBrush> fill;
         ComPtr<ID2D1SolidColorBrush> border;
@@ -544,7 +548,7 @@ void DesktopApp::DrawDynamicOverlays(
             {
                 if (i == barSource || (i == mouseDownWidgetIndex_ && !luaStackMemberDrag_.Armed())) continue;
                 const auto& ow = widgets_[i];
-                if (&ow == barFrameOwner) continue;
+                if (&ow == barFrameOwner || !snowdesktop::grid_occupancy::ReservesCells(ow)) continue;
                 if (!snowdesktop::collection_group_rules::
                         ShouldOccupyDesktopGrid(
                             IsGroupedWidget(ow)) || ow.barPlacement.ReplacesDesktop())

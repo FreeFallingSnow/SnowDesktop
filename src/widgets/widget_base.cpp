@@ -3409,46 +3409,15 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
         (ownsPopup || (selected && retainSelectionOutline));
     const bool hovered = IsPreviewInteractive() &&
         PtInRect(&frame, mousePt) != FALSE;
-    const bool fixedGuideAppearance =
-        data_->type == DesktopWidgetType::Guide;
-    const bool lightTheme = fixedGuideAppearance
-        ? true : UsesLightContentTheme();
+    const bool lightTheme = UsesLightContentTheme();
 
-    D2D1::ColorF fillColor(0.08f, 0.10f, 0.13f, 0.36f);
-    D2D1::ColorF borderColor(1.0f, 1.0f, 1.0f, 0.40f);
-    float gradientEndA = 0.65f;
-    float cornerRadiusCu = 12.0f;
-    PersonalizationSettings guideAppearance;
-    const PersonalizationSettings* appearanceOverride = nullptr;
-    if (fixedGuideAppearance)
-    {
-        guideAppearance = PersonalizationSettings::AcrylicLightPreset();
-        appearanceOverride = &guideAppearance;
-        fillColor = D2D1::ColorF(
-            guideAppearance.widgetBgR,
-            guideAppearance.widgetBgG,
-            guideAppearance.widgetBgB,
-            guideAppearance.widgetAlpha);
-        borderColor = D2D1::ColorF(
-            guideAppearance.widgetBorderR,
-            guideAppearance.widgetBorderG,
-            guideAppearance.widgetBorderB,
-            guideAppearance.widgetBorderAlpha);
-        gradientEndA = guideAppearance.gradientEndA;
-        cornerRadiusCu = guideAppearance.cornerRadius;
-    }
-    else if (app_)
-    {
-        const auto& p = app_->CurrentPersonalization();
-        fillColor = D2D1::ColorF(p.widgetBgR, p.widgetBgG, p.widgetBgB, p.widgetAlpha);
-        borderColor = D2D1::ColorF(p.widgetBorderR, p.widgetBorderG, p.widgetBorderB, p.widgetBorderAlpha);
-        gradientEndA = p.gradientEndA;
-        cornerRadiusCu = p.cornerRadius;
-    }
-
-    float radius = static_cast<float>(Cu(cornerRadiusCu));
-    const PersonalizationSettings& borderAppearance = appearanceOverride
-        ? *appearanceOverride : app_->CurrentPersonalization();
+    const auto& borderAppearance = app_->CurrentPersonalization();
+    const D2D1::ColorF fillColor(borderAppearance.widgetBgR, borderAppearance.widgetBgG,
+        borderAppearance.widgetBgB, borderAppearance.widgetAlpha);
+    const D2D1::ColorF borderColor(borderAppearance.widgetBorderR, borderAppearance.widgetBorderG,
+        borderAppearance.widgetBorderB, borderAppearance.widgetBorderAlpha);
+    const float gradientEndA = borderAppearance.gradientEndA;
+    const float radius = static_cast<float>(Cu(borderAppearance.cornerRadius));
     const float configuredStroke = std::clamp(
         borderAppearance.widgetBorderWidth,
         kMinimumWidgetBorderWidth, kMaximumWidgetBorderWidth);

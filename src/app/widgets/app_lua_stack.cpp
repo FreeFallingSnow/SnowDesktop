@@ -239,7 +239,7 @@ bool DesktopApp::ReleaseLuaStackMember(const std::wstring& stackId, std::wstring
     std::unordered_set<std::wstring> occupied;
     for (const auto& widget : widgets_)
         if (!IsGroupedWidget(widget) && !widget.barPlacement.ReplacesDesktop())
-            MarkGridArea(occupied, widget.gridCell, widget.gridSpan);
+            snowdesktop::grid_occupancy::MarkWidget(occupied, widget);
     for (const auto& item : items_)
         if (!item.name.empty() && !IsItemInAnyWidget(item)) MarkGridArea(occupied, item.gridCell, item.gridSpan);
     GridCell landing;

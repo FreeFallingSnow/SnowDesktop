@@ -1,4 +1,5 @@
 #include "dock/dock_widget_regions.h"
+#include "layout/grid_occupancy.h"
 #include "core/dock.h"
 #include "common/l10n.h"
 #include "common/utils.h"
@@ -773,7 +774,7 @@ std::optional<GridCell> DesktopApp::FindBarWidgetReturnCell(
     for (const auto& other : widgets_)
         if (other.id != widget.id && !other.gridCell.pageId.empty() &&
             !other.barPlacement.ReplacesDesktop() && !IsGroupedWidget(other))
-            MarkGridArea(occupied, other.gridCell, other.gridSpan);
+            snowdesktop::grid_occupancy::MarkWidget(occupied, other);
     for (const auto& item : items_)
         if (!item.name.empty() && !item.gridCell.pageId.empty() && item.gridCell.pageId != kDockPageId &&
             !IsItemInAnyWidget(item))

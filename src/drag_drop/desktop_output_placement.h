@@ -26,7 +26,7 @@ grid_occupancy::Slots Used(const std::vector<DesktopWidget>& widgets, const std:
 {
     grid_occupancy::Slots used;
     for (const auto& widget : widgets)
-        if (!grouped(widget)) grid_occupancy::Mark(used, widget.gridCell, widget.gridSpan);
+        if (!grouped(widget)) grid_occupancy::MarkWidget(used, widget);
     for (const auto& item : items)
     {
         const auto key = normalize(item.layoutKey);

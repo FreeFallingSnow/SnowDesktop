@@ -4,6 +4,7 @@
 #include "widget/runtime/widget_engine.h"
 #include "widget/runtime/widget_instance_manifest.h"
 #include "layout/widget_displacement.h"
+#include "layout/grid_occupancy.h"
 #include "common/utils.h"
 #include "app/dock/persistent_dock_host.h"
 #include "app/dock/dock_taskbar_diagnostics.h"
@@ -58,7 +59,7 @@ void DesktopApp::LayoutItems()
                         MarkGridArea(occupied, other.gridCell, other.gridSpan);
                 for (const auto& widget : widgets_)
                     if (!IsGroupedWidget(widget) && !widget.barPlacement.ReplacesDesktop())
-                        MarkGridArea(occupied, widget.gridCell, widget.gridSpan);
+                        snowdesktop::grid_occupancy::MarkWidget(occupied, widget);
                 if (!AreGridSlotsMarked(occupied, anchor, desired))
                 {
                     item.gridSpan = desired;
@@ -135,7 +136,7 @@ void DesktopApp::LayoutItems()
                 if (&other != &item && !IsItemInAnyWidget(other)) MarkGridArea(occupied, other.gridCell, other.gridSpan);
             for (const auto& widget : widgets_)
                 if (!IsGroupedWidget(widget) && !widget.barPlacement.ReplacesDesktop())
-                    MarkGridArea(occupied, widget.gridCell, widget.gridSpan);
+                        snowdesktop::grid_occupancy::MarkWidget(occupied, widget);
             if (AreGridSlotsMarked(occupied, item.gridCell, item.gridSpan)) { largeIconCollision = true; break; }
         }
     if (largeIconCollision)

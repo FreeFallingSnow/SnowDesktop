@@ -71,7 +71,7 @@ inline std::vector<DropLanding> Build(const DragSourceList& sourceList, GridCell
     }
     for (const auto& w : widgets_)
         if (!services.grouped(w))
-            grid_occupancy::Mark(usedSlots, w.gridCell, w.gridSpan);
+            grid_occupancy::MarkWidget(usedSlots, w);
     for (const auto& item : items_)
     {
         if (item.name.empty() || item.gridCell.pageId.empty()) continue;

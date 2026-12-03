@@ -17,6 +17,7 @@
 #include "steam/steam_app_identity.h"
 #include "drag_drop/desktop_widget_icon_drop_rules.h"
 #include "widgets/widget_group_drop.h"
+#include "layout/grid_occupancy.h"
 #include "layout/widget_displacement.h"
 
 #include <objbase.h>
@@ -213,10 +214,8 @@ void DesktopApp::AddWidgetToGrid(DesktopWidget&& widget, GridSpan span)
 
     std::unordered_set<std::wstring> usedSlots;
     for (const auto& w : widgets_)
-        if (!IsGroupedWidget(w) &&
-            !(w.type == DesktopWidgetType::Guide &&
-                w.gridCell.pageId == cell.pageId))
-            MarkGridArea(usedSlots, w.gridCell, w.gridSpan);
+        if (!IsGroupedWidget(w))
+            snowdesktop::grid_occupancy::MarkWidget(usedSlots, w);
     for (const auto& item : items_)
     {
         if (item.name.empty() || IsItemInAnyWidget(item) ||
@@ -618,7 +617,8 @@ std::optional<GridSpan> DesktopApp::GetWidgetPairGroupSpan(
     for (size_t i = 0; i < widgets_.size(); ++i)
     {
         const auto& other = widgets_[i];
-        if (i == sourceIndex || i == targetIndex || IsGroupedWidget(other) ||
+        if (i == sourceIndex || i == targetIndex || !snowdesktop::grid_occupancy::ReservesCells(other) ||
+            IsGroupedWidget(other) ||
             other.gridCell.pageId != target.gridCell.pageId)
             continue;
         if (target.gridCell.column < other.gridCell.column + other.gridSpan.columns &&
@@ -850,7 +850,7 @@ void DesktopApp::DissolveSingleItemWidgetGroups()
             for (size_t i = 0; i < widgets_.size(); ++i)
                 if (i != index && i != child && !IsGroupedWidget(widgets_[i]) &&
                     widgets_[i].gridCell.pageId != kDockPageId)
-                    MarkGridArea(used, widgets_[i].gridCell, widgets_[i].gridSpan);
+                    snowdesktop::grid_occupancy::MarkWidget(used, widgets_[i]);
             for (const auto& item : items_)
                 if (!item.name.empty() && item.gridCell.pageId != kDockPageId && !IsItemInAnyWidget(item))
                     MarkGridArea(used, item.gridCell, item.gridSpan);
@@ -1170,9 +1170,7 @@ std::optional<GridCell> DesktopApp::FindFileGroupReleaseLanding(
         {
             if (i == childIndex || IsGroupedWidget(widgets_[i]))
                 continue;
-            MarkGridArea(
-                usedSlots, widgets_[i].gridCell,
-                widgets_[i].gridSpan);
+            snowdesktop::grid_occupancy::MarkWidget(usedSlots, widgets_[i]);
         }
         for (const auto& item : items_)
         {
@@ -1250,7 +1248,7 @@ bool DesktopApp::ReleaseCollectionFromGroup(
             std::unordered_set<std::wstring> usedSlots;
             for (size_t index = 0; index < widgets_.size(); ++index)
                 if (index != childIndex && !IsGroupedWidget(widgets_[index]))
-                    MarkGridArea(usedSlots, widgets_[index].gridCell, widgets_[index].gridSpan);
+                    snowdesktop::grid_occupancy::MarkWidget(usedSlots, widgets_[index]);
             for (const auto& item : items_)
                 if (!item.name.empty() && !IsItemInAnyWidget(item))
                     MarkGridArea(usedSlots, item.gridCell, item.gridSpan);
@@ -1286,8 +1284,7 @@ void DesktopApp::ReleaseCollectionGroupChildren(size_t groupIndex)
             childSet.contains(widgets_[i].id) ||
             IsGroupedWidget(widgets_[i]))
             continue;
-        MarkGridArea(usedSlots,
-            widgets_[i].gridCell, widgets_[i].gridSpan);
+        snowdesktop::grid_occupancy::MarkWidget(usedSlots, widgets_[i]);
     }
     for (const auto& item : items_)
     {
@@ -1343,9 +1340,7 @@ void DesktopApp::ReleaseFileGroupChildren(size_t groupIndex)
             childSet.contains(widgets_[i].id) ||
             IsGroupedWidget(widgets_[i]))
             continue;
-        MarkGridArea(
-            usedSlots, widgets_[i].gridCell,
-            widgets_[i].gridSpan);
+        snowdesktop::grid_occupancy::MarkWidget(usedSlots, widgets_[i]);
     }
     for (const auto& item : items_)
     {
@@ -1458,9 +1453,7 @@ void DesktopApp::ReleaseDesktopItemsFromWidget(
         if (i == widgetIndex ||
             IsGroupedWidget(widgets_[i]))
             continue;
-        MarkGridArea(
-            usedSlots, widgets_[i].gridCell,
-            widgets_[i].gridSpan);
+        snowdesktop::grid_occupancy::MarkWidget(usedSlots, widgets_[i]);
     }
     for (const auto& item : items_)
     {

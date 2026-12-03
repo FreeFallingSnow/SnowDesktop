@@ -21,6 +21,7 @@
 #include "shell/win_key_start_tap.h"
 #include "drag_drop/drag_input_rules.h"
 #include "layout/popup_icon_load_rules.h"
+#include "layout/grid_occupancy.h"
 #include "dock/dock_minimize_protocol.h"
 #include "taskbar_hook/show_desktop_hook_protocol.h"
 #include "platform/window_support/window_support_pointer_metadata.h"
@@ -930,7 +931,7 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
                 MarkGridArea(usedSlots, record.cell, record.span);
     for (const auto& w : widgets_)
         if (!IsGroupedWidget(w))
-            MarkGridArea(usedSlots, w.gridCell, w.gridSpan);
+            snowdesktop::grid_occupancy::MarkWidget(usedSlots, w);
 
     // Mark items with valid existing positions as used; flag unslotted items
     const auto pendingNewPaths = PendingDesktopNewItemPaths();

@@ -23,6 +23,14 @@ inline void Mark(Slots& slots, const GridCell& cell, GridSpan span)
         for (int row = cell.row; row < cell.row + span.rows; ++row)
             slots.insert(cell.pageId + L":" + std::to_wstring(column) + L"," + std::to_wstring(row));
 }
+inline bool ReservesCells(const DesktopWidget& widget) noexcept
+{
+    return widget.type != DesktopWidgetType::Guide;
+}
+inline void MarkWidget(Slots& slots, const DesktopWidget& widget)
+{
+    if (ReservesCells(widget)) Mark(slots, widget.gridCell, widget.gridSpan);
+}
 inline bool Occupied(const Slots& slots, const GridCell& cell, GridSpan span)
 {
     for (int column = cell.column; column < cell.column + span.columns; ++column)

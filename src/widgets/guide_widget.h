@@ -33,10 +33,18 @@ public:
     DropReceipt OnItemsDropped(const ItemDrop&) override { return {}; }
     std::vector<Item*> GetSelectedItems() const override { return {}; }
     void ToggleDetails() { detailsExpanded_ = !detailsExpanded_; }
-    // Shared drawing, hit testing and internal automation geometry.
-    RECT GetPrimaryButtonRect(RECT body) const;
-    RECT GetSecondaryButtonRect(RECT body) const;
 
 private:
+    struct Layout
+    {
+        RECT title;
+        RECT content;
+        RECT primaryButton;
+        RECT secondaryButton;
+        RECT footer;
+        bool compact;
+    };
+
+    Layout GetLayout(RECT body) const;
     bool detailsExpanded_ = false;
 };

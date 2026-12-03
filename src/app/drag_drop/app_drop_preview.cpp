@@ -10,6 +10,7 @@
 #include "drag_drop/file_source_eligibility.h"
 #include "dock/dock_desktop_return.h"
 #include "widgets/widget_folder_search.h"
+#include "layout/grid_occupancy.h"
 
 // Drag source normalization and destination preview planning.
 
@@ -501,9 +502,7 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
             std::unordered_set<std::wstring> usedSlots;
             for (const auto& widget : widgets_)
                 if (!IsGroupedWidget(widget))
-                    MarkGridArea(
-                        usedSlots, widget.gridCell,
-                        widget.gridSpan);
+                    snowdesktop::grid_occupancy::MarkWidget(usedSlots, widget);
             for (const auto& item : items_)
                 if (!item.name.empty() &&
                     !IsItemInAnyWidget(item))
