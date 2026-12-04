@@ -1616,7 +1616,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                                     if (!strip) continue;
                                     if (strip->IsMergedWithStatusBar())
                                     {
-                                        if (statusBar_) statusBar_->RefreshWidgets(true, strip->GetMonitor());
+                                        if (statusBar_) statusBar_->RefreshDockWidgetFrame(
+                                            strip->GetMonitor(), frameOwner.id, *requestedDirty);
                                         continue;
                                     }
                                     auto dirty = strip->ProjectWidgetDamage(frameOwner.id, *requestedDirty);

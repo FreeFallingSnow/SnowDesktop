@@ -591,7 +591,7 @@ void DesktopApp::DrawDynamicOverlays(
                 if (outline.positioned)
                 {
                     snowdesktop::DrawPlacementPreview(ctx, outline.positioned.Get(),
-                        GetItemLayoutScale(previewBounds), ok, &previewBounds);
+                        GetItemLayoutScale(previewBounds), ok, barDesktopDrop ? nullptr : &previewBounds);
                 }
                 else
                 {

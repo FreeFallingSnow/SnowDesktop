@@ -342,23 +342,24 @@ bool WidgetEngine::ScheduleAnimationFrame(LuaWidget& widget)
         return false;
     if (widget.animationTimerId)
         return true;
+    const bool motionEnabled = !HostManagedAnimationsSuppressed();
     const bool indeterminateProgressActive =
-        !HostManagedAnimationsSuppressed() &&
+        motionEnabled &&
         ((widget.hostVisible && !widget.desktopOccluded &&
             widget.viewIndeterminateProgressActive) ||
             (widget.panelActive &&
                 widget.panelIndeterminateProgressActive));
-    const bool nativeMarqueeActive =
-        !HostManagedAnimationsSuppressed() &&
-        (HasRunnableDockMarquee(widget) || (widget.desktopVisible && !widget.desktopOccluded &&
+    const bool desktopMarqueeActive =
+        motionEnabled && widget.desktopVisible && !widget.desktopOccluded &&
         !widget.desktopMarquee.compositionManaged &&
-        HasActiveNativeMarquee(widget.desktopMarquee)));
+        HasActiveNativeMarquee(widget.desktopMarquee);
     const bool highRateAnimationPending =
+        (motionEnabled && HasRunnableDockMarquee(widget)) ||
         widget.animationFrames.HasPending() ||
         widget.viewTransitions.HasActive() ||
         (widget.panelActive && widget.panelViewTransitions.HasActive()) ||
         indeterminateProgressActive;
-    const bool pending = highRateAnimationPending || nativeMarqueeActive;
+    const bool pending = highRateAnimationPending || desktopMarqueeActive;
     if ((widget.preview && (!previewOnly_ || !widgetTimerRequestCallback_)) || (!widget.hostVisible && !widget.panelActive) ||
         !pending ||
         !widgetTimerRequestCallback_)

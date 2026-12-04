@@ -862,10 +862,10 @@ private:
         bool detaching = false) const;
     std::optional<GridCell> FindBarWidgetReturnCell(const DesktopWidget& widget,
         std::optional<POINT> desktopPoint, std::optional<GridSpan> span = {});
-    void SetBarWidgetDesktopDropCell(std::optional<GridCell> cell);
     std::wstring FindBarWidgetDesktopStackTarget(const std::wstring& id, POINT point,
         const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr) const;
-    void SetBarWidgetDesktopStackTarget(std::wstring id);
+    void SetBarWidgetDesktopDropPreview(std::optional<GridCell> cell, std::wstring stackTarget = {},
+        bool presentImmediately = false);
     bool RemoveBarWidgetPlacement(const std::wstring& id, std::optional<GridCell> desktopCell,
         std::optional<POINT> desktopPoint = {});
     void SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDropTarget> target,

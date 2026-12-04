@@ -168,6 +168,7 @@ public:
     void SetTrayDragFeedback(TrayDragFeedback feedback);
     void SetWidgetCallbacks(WidgetItemsProvider items, std::function<bool()> revealActive, WidgetPointerHandler pointer);
     void RefreshWidgets(bool dockOnly = false, HMONITOR monitor = nullptr);
+    void RefreshDockWidgetFrame(HMONITOR monitor, std::wstring_view widgetId, RECT localDamage);
     bool IsMetricOrderRevealActive() const;
     std::optional<BarWidgetDropTarget> FindWidgetDropTarget(POINT screen,
         std::wstring_view sourceId, BarWidgetDropCapabilities allowed, const WidgetDropMeasure& measure = {}) const;

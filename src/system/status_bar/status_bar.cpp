@@ -1934,6 +1934,50 @@ struct StatusBar::Impl
             performance::Value("status_bar", "partial_update_pixels", {}, pixels);
             return S_OK;
         }
+        void PaintDockWidgetFrame(std::wstring_view widgetId, RECT localDamage)
+        {
+            if (closing || failed || fullscreen || widgetDropPreview || !IsWindowVisible(hwnd) ||
+                !owner.composition || !owner.text) return;
+            if (presentationPreparation.Defer() || painting || preparingTrayScroll)
+            {
+                paintDirty = true;
+                if (preparingTrayScroll) deferredTrayPaint = true;
+                return;
+            }
+            presentationPreparation.Consume();
+            RECT client{};
+            GetClientRect(hwnd, &client);
+            const StatusBarPalette palette{HighContrast(), SystemColor(COLOR_WINDOW), SystemColor(COLOR_WINDOWTEXT),
+                SystemColor(COLOR_HIGHLIGHT), SystemColor(COLOR_HIGHLIGHTTEXT)};
+            if (partialHoverUpdates && ReusableInteractionFrame(client, palette))
+            {
+                const auto item = std::find_if(items.begin(), items.end(), [&](const auto& candidate) {
+                    return candidate.widget && candidate.widget->id == widgetId &&
+                        IsDockWidgetPosition(candidate.widget->position);
+                });
+                if (item == items.end() || IsRectEmpty(&item->bounds)) return;
+                // The renderer receives the unclipped cell origin. Bounds retain
+                // only the part visible in the scrolled Dock band.
+                const RECT& cell = IsRectEmpty(&item->contentBounds) ? item->bounds : item->contentBounds;
+                OffsetRect(&localDamage, cell.left, cell.top);
+                RECT damage{};
+                if (!IntersectRect(&damage, &localDamage, &item->bounds)) return;
+                performance::Scope frameScope("status_bar", "dock_widget_frame.paint");
+                painting = true;
+                const auto result = PaintSceneUpdates({&damage, 1}, palette, paintedInteraction);
+                painting = false;
+                if (result != E_INVALIDARG)
+                {
+                    const auto published = FAILED(result) ? result : CommitWithTrace();
+                    if (FAILED(published)) PaintError(published);
+                    return;
+                }
+                partialHoverUpdates = false;
+            }
+            // A full recovery paint must also draw frames whose content revision stayed the same.
+            paintDirty = true;
+            Paint(false, true);
+        }
         void PaintHover()
         {
             if (widgetDropPreview) return;
@@ -3453,6 +3497,17 @@ void StatusBar::RefreshWidgets(bool dockOnly, HMONITOR monitor)
         if (!window || window->closing || (dockOnly && !window->mergedDockHeight) ||
             (monitor && monitor != window->monitor)) continue;
         window->Paint(false, true);
+    }
+}
+
+void StatusBar::RefreshDockWidgetFrame(HMONITOR monitor, std::wstring_view widgetId, RECT localDamage)
+{
+    if (impl_->removingWindows) return;
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (window && window->mergedDockHeight && window->monitor == monitor)
+            window->PaintDockWidgetFrame(widgetId, localDamage);
     }
 }
 

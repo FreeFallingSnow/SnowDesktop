@@ -3,6 +3,7 @@
 #include "core/dock.h"
 #include "common/l10n.h"
 #include "common/utils.h"
+#include "diagnostics/performance_trace.h"
 #include "system/status_bar/status_bar.h"
 #include "system/status_bar/status_bar_monitor_visibility.h"
 #include "system/status_bar/status_bar_widgets.h"
@@ -103,7 +104,7 @@ bool DesktopApp::UpdateBarWidgetReveal()
         {
             if (barWidgetPointer_.Member())
             {
-                SetBarWidgetDesktopDropCell({});
+                SetBarWidgetDesktopDropPreview({});
                 barWidgetPointer_.memberDrag.Reset();
                 memberChanged = true;
             }
@@ -118,7 +119,7 @@ bool DesktopApp::UpdateBarWidgetReveal()
                 const auto member = candidate.MemberIndex(widgets_);
                 if (member < widgets_.size() && widgets_[member].id == barWidgetPointer_.contentId)
                 {
-                    SetBarWidgetDesktopDropCell({});
+                    SetBarWidgetDesktopDropPreview({});
                     barWidgetPointer_.memberDrag = std::move(candidate);
                     memberChanged = true;
                 }
@@ -750,12 +751,20 @@ std::wstring DesktopApp::FindBarWidgetDesktopStackTarget(const std::wstring& id,
     return target < widgets_.size() && CanStackLuaWidgets(source, target, memberDrag) ? widgets_[target].id : std::wstring{};
 }
 
-void DesktopApp::SetBarWidgetDesktopStackTarget(std::wstring id)
+void DesktopApp::SetBarWidgetDesktopDropPreview(std::optional<GridCell> cell, std::wstring stackTarget,
+    bool presentImmediately)
 {
-    if (barWidgetDesktopStackTarget_ == id) return;
-    const auto previous = std::exchange(barWidgetDesktopStackTarget_, std::move(id));
+    if (!stackTarget.empty()) cell.reset();
+    const bool sameCell = cell.has_value() == barWidgetDesktopDropCell_.has_value() &&
+        (!cell || (cell->pageId == barWidgetDesktopDropCell_->pageId &&
+            cell->column == barWidgetDesktopDropCell_->column && cell->row == barWidgetDesktopDropCell_->row));
+    if (sameCell && barWidgetDesktopStackTarget_ == stackTarget) return;
+    const auto previousCell = std::exchange(barWidgetDesktopDropCell_, std::move(cell));
+    const auto previousStack = std::exchange(barWidgetDesktopStackTarget_, std::move(stackTarget));
     if (!hwnd_) return;
-    const auto invalidate = [&](const std::wstring& targetId) {
+    RECT damage{};
+    const auto addStackDamage = [&](const std::wstring& targetId) {
+        if (targetId.empty()) return;
         const auto target = FindWidgetIndexById(targetId);
         if (target >= widgets_.size()) return;
         auto bounds = GetStandaloneWidgetFrameRect(widgets_[target]);
@@ -763,42 +772,40 @@ void DesktopApp::SetBarWidgetDesktopStackTarget(std::wstring id)
         if (IsRectEmpty(&bounds)) return;
         const int padding = ScaleWidgetCu(8.0f, widgets_[target].cellScale);
         InflateRect(&bounds, padding, padding);
-        InvalidateRect(hwnd_, &bounds, FALSE);
+        UnionRect(&damage, &damage, &bounds);
     };
-    invalidate(previous);
-    invalidate(barWidgetDesktopStackTarget_);
-}
+    addStackDamage(previousStack);
+    addStackDamage(barWidgetDesktopStackTarget_);
 
-void DesktopApp::SetBarWidgetDesktopDropCell(std::optional<GridCell> cell)
-{
-    const auto previous = std::exchange(barWidgetDesktopDropCell_, std::move(cell));
-    if (!previous && !barWidgetDesktopDropCell_) return;
-    if (previous && barWidgetDesktopDropCell_ && previous->pageId == barWidgetDesktopDropCell_->pageId &&
-        previous->column == barWidgetDesktopDropCell_->column && previous->row == barWidgetDesktopDropCell_->row) return;
-    if (!hwnd_) return;
-
-    const auto index = FindWidgetIndexById(barWidgetPointer_.DesktopDraggedId());
-    if (index >= widgets_.size())
+    if (previousCell || barWidgetDesktopDropCell_)
     {
-        InvalidateRect(hwnd_, nullptr, FALSE);
-        return;
+        const auto index = FindWidgetIndexById(barWidgetPointer_.DesktopDraggedId());
+        if (index >= widgets_.size())
+        {
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return;
+        }
+        const auto& widget = widgets_[index];
+        const auto& frameOwner = widget.barPlacement.shortcut ? ResolveLuaWidgetFrameOwner(widget) : widget;
+        const auto addCellDamage = [&](const std::optional<GridCell>& target) {
+            if (!target) return;
+            DesktopWidget frame;
+            frame.gridCell = *target;
+            const auto span = ResolveBarWidgetDesktopSpan(frameOwner, FindGridPage(gridPages_, target->pageId));
+            if (!span) return;
+            frame.bounds = GetGridRect(gridPages_, *target, *span);
+            if (IsRectEmpty(&frame.bounds)) return;
+            RECT bounds = UnionCopy(frame.bounds, GetExpandedWidgetFrameRect(frame));
+            InflateRect(&bounds, 4, 4);
+            UnionRect(&damage, &damage, &bounds);
+        };
+        addCellDamage(previousCell);
+        addCellDamage(barWidgetDesktopDropCell_);
     }
-    const auto& widget = widgets_[index];
-    const auto& frameOwner = widget.barPlacement.shortcut ? ResolveLuaWidgetFrameOwner(widget) : widget;
-    const auto invalidate = [&](const std::optional<GridCell>& target) {
-        if (!target) return;
-        DesktopWidget frame;
-        frame.gridCell = *target;
-        const auto span = ResolveBarWidgetDesktopSpan(frameOwner, FindGridPage(gridPages_, target->pageId));
-        if (!span) return;
-        frame.bounds = GetGridRect(gridPages_, *target, *span);
-        if (IsRectEmpty(&frame.bounds)) return;
-        RECT damage = UnionCopy(frame.bounds, GetExpandedWidgetFrameRect(frame));
-        InflateRect(&damage, 4, 4);
+    if (IsRectEmpty(&damage)) return;
+    snowdesktop::performance::Scope previewScope("desktop", "bar_widget_drop.preview");
+    if (!presentImmediately || !PresentDesktopForegroundComposition(damage))
         InvalidateRect(hwnd_, &damage, FALSE);
-    };
-    invalidate(previous);
-    invalidate(barWidgetDesktopDropCell_);
 }
 
 std::optional<GridCell> DesktopApp::FindBarWidgetReturnCell(
@@ -1285,8 +1292,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         const auto cell = dropping && !target
             ? FindBarWidgetDesktopDropCell(desktopId, desktop, desktopMember != nullptr) : std::nullopt;
         const auto desktopStack = cell ? FindBarWidgetDesktopStackTarget(desktopId, desktop, desktopMember) : std::wstring{};
-        SetBarWidgetDesktopStackTarget({});
-        SetBarWidgetDesktopDropCell({});
+        SetBarWidgetDesktopDropPreview({});
         PreviewDockStackMemberRemoval(nullptr);
         const auto drag = std::exchange(barWidgetPointer_, {});
         const bool revealed = StopBarWidgetRevealTracking();
@@ -1369,10 +1375,10 @@ void DesktopApp::UpdateBarWidgetPointerDrop()
     const auto* desktopMember = barWidgetPointer_.DesktopMember();
     const auto& desktopId = barWidgetPointer_.DesktopDraggedId();
     const auto cell = barWidgetDrop_ ? std::nullopt : FindBarWidgetDesktopDropCell(desktopId, desktop, desktopMember != nullptr);
-    SetBarWidgetDesktopStackTarget(cell ? FindBarWidgetDesktopStackTarget(desktopId, desktop, desktopMember) : std::wstring{});
-    SetBarWidgetDesktopDropCell(barWidgetDesktopStackTarget_.empty() ? cell : std::nullopt);
     PreviewDockStackMemberRemoval(member ? member : (cell ? desktopMember : nullptr));
-    ShowBarWidgetDropHint(desktop);
+    SetBarWidgetDesktopDropPreview(cell,
+        cell ? FindBarWidgetDesktopStackTarget(desktopId, desktop, desktopMember) : std::wstring{}, true);
+    if (barWidgetPointer_.dragging) ShowBarWidgetDropHint(desktop);
 }
 
 void DesktopApp::PreviewDockStackMemberRemoval(const snowdesktop::lua_stack::MemberDrag* removal)
