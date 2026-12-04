@@ -828,11 +828,13 @@ private:
     bool UpdateBarWidgetReveal();
     bool StopBarWidgetRevealTracking();
     void UpdateBarWidgetPointerDrop();
+    void PreviewDockStackMemberRemoval(const snowdesktop::lua_stack::MemberDrag* removal);
     void RestoreDesktopAfterBarWidgetDrag();
     void ShowBarWidgetDropHint(POINT point);
     std::vector<HMONITOR> BarWidgetMonitors(bool dock) const;
     int BarWidgetAvailableRoles(const std::vector<HMONITOR>& monitors) const;
     std::vector<const DesktopWidget*> GetBarWidgets(HMONITOR monitor, bool dock) const;
+    const DesktopWidget* ResolveDockWidgetContent(const DesktopWidget& widget) const;
     int MeasureDockWidgetLength(const DesktopWidget& widget, HMONITOR monitor,
         int thickness, unsigned dpi, bool vertical) const;
     std::vector<snowdesktop::DockWidgetItem> GetDockWidgetItems(
@@ -3301,6 +3303,7 @@ private:
     bool RemoveLuaStackMember(const std::wstring& stackId, POINT screenPoint,
         std::wstring_view expectedMemberId = {});
     bool IsLuaStackIndicatorVisible() const;
+    RECT GetDockStackIndicatorBounds(std::wstring_view stackId, HMONITOR monitor) const;
     bool IsLuaStackIndicatorOccluded(const RECT& bounds) const;
     bool IsPointOnLuaDockStackIndicator(POINT point, HMONITOR monitor = nullptr) const;
     void UpdateLuaStackIndicator(POINT point, std::wstring_view changedStack = {},
@@ -4600,6 +4603,8 @@ private:
         std::wstring contentId;
         snowdesktop::lua_stack::MemberDrag memberDrag{};
         snowdesktop::lua_stack::MemberDrag desktopMemberDrag{};
+        // Engaged during a split preview, even if its replacement cannot be loaded.
+        std::optional<std::wstring> retainedStackMemberId{};
         DWORD pressTime = 0;
         bool doubleClick = false;
 

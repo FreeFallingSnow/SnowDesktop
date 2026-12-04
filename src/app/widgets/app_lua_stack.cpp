@@ -340,6 +340,16 @@ bool DesktopApp::IsPointOnLuaDockStackIndicator(POINT point, HMONITOR monitor) c
         (!monitor || MonitorFromWindow(anchor->owner, MONITOR_DEFAULTTONULL) == monitor);
 }
 
+RECT DesktopApp::GetDockStackIndicatorBounds(std::wstring_view stackId, HMONITOR monitor) const
+{
+    const auto& indicator = luaStackIndicator_;
+    if (stackId.empty() || indicator.stackId != stackId || !indicator.dockAnchor ||
+        !IsLuaStackIndicatorVisible()) return {};
+    RECT screenBounds = indicator.bounds;
+    OffsetRect(&screenBounds, virtualLeft_, virtualTop_);
+    return MonitorFromRect(&screenBounds, MONITOR_DEFAULTTONULL) == monitor ? indicator.bounds : RECT{};
+}
+
 bool DesktopApp::IsLuaStackIndicatorOccluded(const RECT& bounds) const
 {
     RECT overlap{};

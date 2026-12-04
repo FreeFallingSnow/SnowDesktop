@@ -189,6 +189,19 @@ std::vector<const DesktopWidget*> DesktopApp::GetBarWidgets(HMONITOR monitor, bo
     return result;
 }
 
+const DesktopWidget* DesktopApp::ResolveDockWidgetContent(const DesktopWidget& widget) const
+{
+    const auto& retained = barWidgetPointer_.retainedStackMemberId;
+    if (retained && !retained->empty() && widget.id == barWidgetPointer_.id &&
+        widget.type == DesktopWidgetType::LuaStack &&
+        std::ranges::find(widget.childWidgetIds, *retained) != widget.childWidgetIds.end())
+    {
+        const auto index = FindWidgetIndexById(*retained);
+        if (index < widgets_.size()) return &widgets_[index];
+    }
+    return ResolveLuaWidgetContent(&widget);
+}
+
 int DesktopApp::MeasureDockWidgetLength(const DesktopWidget& widget, HMONITOR monitor,
     int thickness, unsigned dpi, bool vertical) const
 {
@@ -196,7 +209,7 @@ int DesktopApp::MeasureDockWidgetLength(const DesktopWidget& widget, HMONITOR mo
     if (widget.type != DesktopWidgetType::LuaStack)
         return widgetEngine_->MeasureWidgetDock(widget.id, monitor, dpi, thickness, vertical);
 
-    const auto* active = ResolveLuaWidgetContent(&widget);
+    const auto* active = ResolveDockWidgetContent(widget);
     return active
         ? widgetEngine_->MeasureWidgetDock(active->id, monitor, dpi, thickness, vertical)
         : 0;
@@ -221,7 +234,7 @@ void DesktopApp::DrawDockWidgetItem(ID2D1DeviceContext* context, const snowdeskt
 {
     const auto index = FindWidgetIndexById(item.id);
     if (!widgetEngine_ || index >= widgets_.size()) return;
-    if (const auto* active = ResolveLuaWidgetContent(&widgets_[index]))
+    if (const auto* active = ResolveDockWidgetContent(widgets_[index]))
         widgetEngine_->RenderWidgetDock(active->id, context, bounds, monitor, dpi, vertical,
             CurrentDockAppearance(monitor).contentTheme);
 }
@@ -231,12 +244,16 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
 {
     std::vector<snowdesktop::StatusBarWidgetItem> result;
     if (!widgetEngine_) return result;
-    const auto tooltip = [this, monitor](std::wstring id, bool dock) {
-        return [this, id = std::move(id), monitor, dock](LONG x, LONG y) -> std::optional<snowdesktop::StatusBarWidgetTooltip> {
+    const auto tooltip = [this, monitor](std::wstring id, bool dock, std::wstring stackId = {}) {
+        return [this, id = std::move(id), monitor, dock, stackId = std::move(stackId)]
+            (LONG x, LONG y) -> std::optional<snowdesktop::StatusBarWidgetTooltip> {
             snowdesktop::StatusBarWidgetTooltip tip;
-            if (widgetEngine_ && widgetEngine_->GetBarInteractionTooltip(id, monitor, dock,
-                x, y, tip.key, tip.title, tip.text)) return tip;
-            return {};
+            if (!widgetEngine_ || !widgetEngine_->GetBarInteractionTooltip(id, monitor, dock,
+                x, y, tip.key, tip.title, tip.text)) return {};
+            tip.avoidBounds = GetDockStackIndicatorBounds(stackId, monitor);
+            if (!IsRectEmpty(&tip.avoidBounds))
+                OffsetRect(&tip.avoidBounds, virtualLeft_, virtualTop_);
+            return tip;
         };
     };
     for (const auto* widget : GetBarWidgets(monitor, false))
@@ -260,7 +277,7 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
     if (merged)
         for (const auto* widget : GetBarWidgets(monitor, true))
         {
-            const auto* active = ResolveLuaWidgetContent(widget);
+            const auto* active = ResolveDockWidgetContent(*widget);
             if (!active) continue;
             const int length = MeasureDockWidgetLength(*widget, monitor, height, dpi, false);
             if (length <= 0) continue;
@@ -270,7 +287,8 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
                 [this, id = active->id, monitor, dpi](ID2D1DeviceContext* context, RECT bounds) {
                     if (widgetEngine_) widgetEngine_->RenderWidgetDock(id, context, bounds, monitor, dpi, false,
                         CurrentDockAppearance(monitor).contentTheme);
-                }, data->dockRevision, tooltip(active->id, true)});
+                }, data->dockRevision, tooltip(active->id, true,
+                    widget->type == DesktopWidgetType::LuaStack ? widget->id : std::wstring{})});
         }
     return result;
 }
@@ -1268,6 +1286,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         const auto desktopStack = cell ? FindBarWidgetDesktopStackTarget(desktopId, desktop, desktopMember) : std::wstring{};
         SetBarWidgetDesktopStackTarget({});
         SetBarWidgetDesktopDropCell({});
+        PreviewDockStackMemberRemoval(nullptr);
         const auto drag = std::exchange(barWidgetPointer_, {});
         const bool revealed = StopBarWidgetRevealTracking();
         SetBarWidgetDropTarget({});
@@ -1351,7 +1370,31 @@ void DesktopApp::UpdateBarWidgetPointerDrop()
     const auto cell = barWidgetDrop_ ? std::nullopt : FindBarWidgetDesktopDropCell(desktopId, desktop, desktopMember != nullptr);
     SetBarWidgetDesktopStackTarget(cell ? FindBarWidgetDesktopStackTarget(desktopId, desktop, desktopMember) : std::wstring{});
     SetBarWidgetDesktopDropCell(barWidgetDesktopStackTarget_.empty() ? cell : std::nullopt);
+    PreviewDockStackMemberRemoval(member ? member : (cell ? desktopMember : nullptr));
     ShowBarWidgetDropHint(desktop);
+}
+
+void DesktopApp::PreviewDockStackMemberRemoval(const snowdesktop::lua_stack::MemberDrag* removal)
+{
+    auto& preview = barWidgetPointer_.retainedStackMemberId;
+    if (preview.has_value() == (removal != nullptr)) return;
+    if (!removal)
+    {
+        const bool changed = !preview->empty();
+        preview.reset();
+        if (changed) QueueBarWidgetRefresh(barWidgetPointer_.contentId, true);
+        return;
+    }
+
+    preview.emplace();
+    const auto remaining = removal->PreviewMemberIndex(widgets_);
+    if (remaining >= widgets_.size()) return;
+    const auto owner = barWidgetPointer_.id;
+    const auto id = widgets_[remaining].id;
+    if (!CanDockLuaWidget(widgets_[remaining]) || !barWidgetPointer_.dragging ||
+        barWidgetPointer_.id != owner || !preview) return;
+    *preview = id;
+    QueueBarWidgetRefresh(id, true);
 }
 
 void DesktopApp::RestoreDesktopAfterBarWidgetDrag()

@@ -2570,6 +2570,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
     std::wstring title;
     RECT baseBounds{};
     RECT widgetTooltipAnchor{};
+    RECT stackIndicator{};
     if (DockEntryItem* entry = EntryAtPoint(pointer))
     {
         if (EntryTitleGroup(entry->GetEntryIndex()).Visible()) return {};
@@ -2656,6 +2657,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
                         widgetTooltipAnchor = snowdesktop::DockWidgetAxisRect(panel, vertical,
                             snowdesktop::DockWidgetAxisStart(baseBounds, vertical),
                             snowdesktop::DockWidgetAxisEnd(baseBounds, vertical));
+                        stackIndicator = app_->GetDockStackIndicatorBounds(hit->id, GetMonitor());
                     }
                 }
         }
@@ -2675,6 +2677,20 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
     const RECT visualBounds = IsRectEmpty(&widgetTooltipAnchor)
         ? GetElementVisualRect(baseBounds, pointer) : widgetTooltipAnchor;
     if (IsRectEmpty(&visualBounds)) return {};
+    const auto avoidStackIndicator = [&](RECT tooltip) {
+        if (IsRectEmpty(&tooltip) || IsRectEmpty(&stackIndicator)) return tooltip;
+        MONITORINFO monitor{sizeof(monitor)};
+        if (!GetMonitorInfoW(GetMonitor(), &monitor)) return tooltip;
+        OffsetRect(&monitor.rcMonitor, -app_->virtualLeft_, -app_->virtualTop_);
+        const RECT anchor{tooltip.left, stackIndicator.top, tooltip.right, stackIndicator.bottom};
+        const SIZE size{tooltip.right - tooltip.left, tooltip.bottom - tooltip.top};
+        const auto placement = Position() == DockPosition::Top
+            ? snowdesktop::NativeTooltipPlacement::Below : snowdesktop::NativeTooltipPlacement::Above;
+        const LONG gap = std::max(1L, static_cast<LONG>(std::ceil(4.f * TitleTooltipScale())));
+        const RECT bounds = snowdesktop::PlaceNativeTooltip(anchor, size, monitor.rcMonitor, placement, gap, 6);
+        RECT overlap{};
+        return IntersectRect(&overlap, &bounds, &stackIndicator) ? RECT{} : bounds;
+    };
 
     const int position = static_cast<int>(
         Position());
@@ -2695,7 +2711,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
                 &visualBounds,
                 &hoveredTitleBoundsCacheAnchor_))
         {
-            return hoveredTitleBoundsCache_;
+            return avoidStackIndicator(hoveredTitleBoundsCache_);
         }
 
         const int tooltipWidth =
@@ -2710,7 +2726,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
                 visualBounds,
                 tooltipWidth,
                 tooltipHeight);
-        return hoveredTitleBoundsCache_;
+        return avoidStackIndicator(hoveredTitleBoundsCache_);
     }
 
     hoveredTitleBoundsCacheFontSize_ = tooltipFontSize;
@@ -2725,7 +2741,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
     hoveredTitleBoundsCache_ =
         CalculateTitleTooltipBounds(
             title, visualBounds);
-    return hoveredTitleBoundsCache_;
+    return avoidStackIndicator(hoveredTitleBoundsCache_);
 }
 
 void DockContainer::ShowHoveredTitle(POINT pointer, HWND owner, snowdesktop::NativeTooltip& tooltip) const

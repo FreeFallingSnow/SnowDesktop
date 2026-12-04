@@ -19,6 +19,7 @@ struct StatusBarWidgetTooltip
 {
     std::string key;
     std::wstring title, text;
+    RECT avoidBounds{}; // Screen coordinates of the stack page indicator.
 };
 
 struct StatusBarWidgetItem
