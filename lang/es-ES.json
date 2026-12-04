@@ -3099,5 +3099,7 @@
   "settings.pdb.ready": "PDB listo",
   "settings.pdb.unavailable": "Esta versión de Windows no utiliza este PDB",
   "settings.pdb.failed": "No se ha podido preparar el PDB",
-  "settings.pdb.windowsFallback": "Windows se encarga de Mostrar escritorio con sus ajustes de animación actuales."
+  "settings.pdb.windowsFallback": "Windows se encarga de Mostrar escritorio con sus ajustes de animación actuales.",
+  "app.menu.widget_merged_bar_filter": "Solo componentes compatibles con el Dock o la barra de estado",
+  "app.menu.widget_bar_filter": "Solo componentes compatibles con {0}"
 }

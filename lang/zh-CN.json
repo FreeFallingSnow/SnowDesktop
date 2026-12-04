@@ -3099,5 +3099,7 @@
   "settings.pdb.ready": "PDB 已就绪",
   "settings.pdb.unavailable": "此 Windows 版本不使用此 PDB",
   "settings.pdb.failed": "无法准备 PDB",
-  "settings.pdb.windowsFallback": "当前由 Windows 处理「显示桌面」，使用系统当前的动画设置。"
+  "settings.pdb.windowsFallback": "当前由 Windows 处理「显示桌面」，使用系统当前的动画设置。",
+  "app.menu.widget_merged_bar_filter": "仅显示适配 Dock 或状态栏的组件",
+  "app.menu.widget_bar_filter": "仅显示适配{0}的组件"
 }

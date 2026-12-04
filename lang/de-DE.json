@@ -3099,5 +3099,7 @@
   "settings.pdb.ready": "PDB ist bereit",
   "settings.pdb.unavailable": "Diese Windows-Version verwendet diese PDB nicht",
   "settings.pdb.failed": "PDB konnte nicht vorbereitet werden",
-  "settings.pdb.windowsFallback": "Windows zeigt den Desktop derzeit mit seinen aktuellen Animationseinstellungen an."
+  "settings.pdb.windowsFallback": "Windows zeigt den Desktop derzeit mit seinen aktuellen Animationseinstellungen an.",
+  "app.menu.widget_merged_bar_filter": "Nur Komponenten für Dock- oder Statusleiste",
+  "app.menu.widget_bar_filter": "Nur Komponenten für {0}"
 }

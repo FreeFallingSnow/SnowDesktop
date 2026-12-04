@@ -3099,5 +3099,7 @@
   "settings.pdb.ready": "PDB 준비 완료",
   "settings.pdb.unavailable": "이 Windows 버전에서는 이 PDB를 사용하지 않음",
   "settings.pdb.failed": "PDB를 준비할 수 없음",
-  "settings.pdb.windowsFallback": "현재 Windows가 바탕 화면 표시를 처리하며 시스템의 애니메이션 설정을 적용합니다."
+  "settings.pdb.windowsFallback": "현재 Windows가 바탕 화면 표시를 처리하며 시스템의 애니메이션 설정을 적용합니다.",
+  "app.menu.widget_merged_bar_filter": "Dock 또는 상태 표시줄과 호환되는 구성 요소만 표시",
+  "app.menu.widget_bar_filter": "{0} 호환 구성 요소만 표시"
 }

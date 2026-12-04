@@ -3099,5 +3099,7 @@
   "settings.pdb.ready": "PDB pronto",
   "settings.pdb.unavailable": "Esta versão do Windows não usa este PDB",
   "settings.pdb.failed": "Não foi possível preparar o PDB",
-  "settings.pdb.windowsFallback": "O Windows controla Mostrar área de trabalho usando as configurações atuais de animação do sistema."
+  "settings.pdb.windowsFallback": "O Windows controla Mostrar área de trabalho usando as configurações atuais de animação do sistema.",
+  "app.menu.widget_merged_bar_filter": "Apenas componentes compatíveis com o Dock ou a barra de status",
+  "app.menu.widget_bar_filter": "Apenas componentes compatíveis · {0}"
 }

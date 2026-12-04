@@ -3099,5 +3099,7 @@
   "settings.pdb.ready": "Fichier PDB prêt",
   "settings.pdb.unavailable": "Cette version de Windows n’utilise pas ce fichier PDB",
   "settings.pdb.failed": "Impossible de préparer le fichier PDB",
-  "settings.pdb.windowsFallback": "Windows gère actuellement l’affichage du Bureau avec ses paramètres d’animation actuels."
+  "settings.pdb.windowsFallback": "Windows gère actuellement l’affichage du Bureau avec ses paramètres d’animation actuels.",
+  "app.menu.widget_merged_bar_filter": "Composants compatibles avec le Dock ou la barre d’état",
+  "app.menu.widget_bar_filter": "Composants compatibles uniquement · {0}"
 }

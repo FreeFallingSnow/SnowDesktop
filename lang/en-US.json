@@ -3099,5 +3099,7 @@
   "settings.pdb.ready": "PDB is ready",
   "settings.pdb.unavailable": "This version of Windows does not use this PDB",
   "settings.pdb.failed": "Could not prepare PDB",
-  "settings.pdb.windowsFallback": "Windows currently handles Show Desktop with its current animation settings."
+  "settings.pdb.windowsFallback": "Windows currently handles Show Desktop with its current animation settings.",
+  "app.menu.widget_merged_bar_filter": "Showing components compatible with Dock or the status bar",
+  "app.menu.widget_bar_filter": "Showing components compatible with {0}"
 }
