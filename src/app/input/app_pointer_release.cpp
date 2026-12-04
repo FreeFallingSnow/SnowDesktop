@@ -389,20 +389,20 @@ void DesktopApp::OnMouseLeave()
         snowdesktop::dock_taskbar_diagnostics::Record(phase);
         const POINT previousHover = lastMousePoint_;
         // A native HWND can lose tracking when capture changes even though
-        // the pointer is still at the same point on the desktop renderer.
+        // the pointer is still at the same point on a Lua desktop surface.
         const auto hoverWidget = widgetEngine_ && hoverPointAvailable &&
             hoverPoint.x == previousHover.x && hoverPoint.y == previousHover.y &&
             IsBaseDesktopHoverSurfaceWindow(hoverWindow) &&
             !IsPointOccludedByOpenPopup(hoverPoint) &&
             !IsPointOccludedByLuaWidgetPanel(hoverPoint)
             ? HitTestStandaloneWidgetIndex(hoverPoint) : widgets_.size();
-        const bool retainRendererHover = hoverWidget < widgets_.size() &&
-            widgets_[hoverWidget].HasCollectionRenderer() &&
+        const bool retainLuaHover = hoverWidget < widgets_.size() &&
+            IsLuaDesktopSurface(widgets_[hoverWidget]) &&
             HitTestStandaloneWidget(hoverWidget, hoverPoint) == WidgetHit::Content;
-        if (!retainRendererHover)
+        if (!retainLuaHover)
             lastMousePoint_ = { LONG_MIN, LONG_MIN };
         ClearListTitleHover();
-        if (widgetEngine_ && !retainRendererHover)
+        if (widgetEngine_ && !retainLuaHover)
             widgetEngine_->ClearInteractionHover();
         if ((clearedDesktopHover && !GetCollectionPopupResizeTransition()) ||
             !PresentCollectionPopupHoverChange(previousHover))

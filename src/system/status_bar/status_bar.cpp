@@ -410,6 +410,7 @@ struct StatusBar::Impl
         std::optional<OrderPress> orderPress;
         UINT widgetPress = 0;
         POINT widgetPressPoint{};
+        bool releasingWidgetPress = false;
         std::string pressedTray;
         std::optional<tray::Identity> middleTrayPress, lastMiddleTray;
         touch_input::Contact trayTouch;
@@ -2110,7 +2111,12 @@ struct StatusBar::Impl
             if (!std::exchange(widgetPress, 0u)) return false;
             KillTimer(hwnd, kOrderDragTimer);
             interaction.CancelPointer();
-            return RouteWidgetPointer(message, keys, point, hit);
+            releasingWidgetPress = message == WM_LBUTTONUP || message == WM_MBUTTONUP;
+            if (!releasingWidgetPress) ClearHover();
+            const bool handled = RouteWidgetPointer(message, keys, point, hit);
+            releasingWidgetPress = false;
+            if (barWidgetHovered) SyncTooltip();
+            return handled;
         }
         bool CancelWidgetPress(UINT message)
         {
@@ -2122,6 +2128,7 @@ struct StatusBar::Impl
             widgetPressPoint = point;
             performance::Scope trace("status_bar", "widget_drag.update");
             RouteWidgetPointer(WM_MOUSEMOVE, keys, point, {});
+            if (barWidgetHovered) SyncTooltip();
         }
         void TickWidgetPress()
         {
@@ -2746,7 +2753,11 @@ struct StatusBar::Impl
                 const bool doubleClick = message == WM_LBUTTONDBLCLK && self->interaction.IsDoubleClickTarget(self->items, point);
                 if (self->owner.tray) self->owner.tray->CancelFocusReturn();
                 if (self->interaction.Press(self->items, point, message == WM_RBUTTONDOWN, doubleClick,
-                    self->owner.pointerPressed, [self] { self->ClearHover(); }) == StatusBarAction::Dismiss)
+                    self->owner.pointerPressed, [self, message, point] {
+                        const auto hit = HitTestStatusBarItems(self->items, point);
+                        if (message == WM_RBUTTONDOWN || !self->barWidgetHovered || !hit || !self->items[*hit].widget)
+                            self->ClearHover();
+                    }) == StatusBarAction::Dismiss)
                 {
                     self->DismissSurfaces();
                     return 0;
@@ -3072,6 +3083,8 @@ struct StatusBar::Impl
             }
             case WM_CANCELMODE:
             case WM_CAPTURECHANGED:
+                // Widget release dispatch returns capture synchronously before invoking the click.
+                if (message == WM_CAPTURECHANGED && self->releasingWidgetPress) return 0;
                 if (self->CancelWidgetPress(message)) return 0;
                 self->trayTouch.Reset();
                 self->UpdateInteraction([&] {

@@ -1190,7 +1190,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         const auto* active = index < widgets_.size() ? ResolveLuaWidgetContent(&widgets_[index]) : nullptr;
         if (!active) return false;
         const std::wstring contentId = active->id;
-        if (widgetEngine_) widgetEngine_->UpdateBarInteractionHover(source);
+        if (!leftPress && widgetEngine_) widgetEngine_->UpdateBarInteractionHover(source);
         snowdesktop::private_pointer::SetPointerCapture(source);
         if (snowdesktop::private_pointer::Capture() != source) return false;
         const auto pressTime = static_cast<DWORD>(GetMessageTime());
@@ -1220,6 +1220,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
             std::abs(start.y - screen.y) >= GetSystemMetrics(SM_CYDRAG)))
         {
             barWidgetPointer_.dragging = true;
+            if (widgetEngine_) widgetEngine_->UpdateBarInteractionHover(source);
             RevealDesktopIconsForDrag();
             const auto owner = FindWidgetIndexById(barWidgetPointer_.id);
             if (owner < widgets_.size() && widgets_[owner].type == DesktopWidgetType::LuaStack &&
@@ -1311,6 +1312,8 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
             if (!drag.doubleClick) lastBarWidgetClick_ = {source, drag.id, drag.contentId, drag.pressTime};
             invoke(drag.id, drag.doubleClick ? BarActivation::DoubleClick : BarActivation::Click, drag.contentId);
         }
+        else if (!drag.dragging && widgetEngine_)
+            widgetEngine_->UpdateBarInteractionHover(source);
         return true;
     }
     return message == WM_LBUTTONUP || message == WM_MBUTTONUP;
