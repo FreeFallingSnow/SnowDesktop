@@ -31,6 +31,7 @@
 #include "diagnostics/diagnostic_log.h"
 #include "platform/operation_feedback.h"
 #include "diagnostics/performance_trace.h"
+#include "ui/render/graphics_device_recovery.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -698,8 +699,13 @@ public:
             reportedFailureError_ = appearanceError;
             const snowdesktop::taskbar_hook::AppearanceFailureKey failure{
                 GetCurrentProcessId(), explorerProcessId, appearanceError};
-            snowdesktop::operation_feedback::Report({"app.settings.taskbar_connect_failed", {},
-                appearanceError, true, [failure] { return failure.IsCurrent(); }});
+            using snowdesktop::operation_feedback::WarningAction;
+            const bool deviceLost = snowdesktop::GraphicsDeviceRecovery::IsDeviceFailure(
+                static_cast<HRESULT>(appearanceError), S_OK);
+            snowdesktop::operation_feedback::Report({
+                deviceLost ? "app.settings.taskbar_gpu_restart" : "app.settings.taskbar_connect_failed",
+                {}, appearanceError, true, [failure] { return failure.IsCurrent(); },
+                deviceLost ? WarningAction::RestartApplication : WarningAction::None});
         }
         if (!hookEnabled || !appearanceEnabled || state_->status == snowdesktop::taskbar_hook::kStatusApplied)
             appearanceFailureReported_ = false;

@@ -4213,7 +4213,8 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
     self.globalAppearance = global;
     self.tooltipAppearance = nextTooltip;
     self.drawTooltipBackground = std::move(drawTooltipBackground);
-    if (self.composition.Get() != composition)
+    const bool compositionChanged = self.composition.Get() != composition;
+    if (compositionChanged)
         ReleaseGraphicsResources();
     self.composition = composition; self.text = text;
     if (!self.settings.enabled || monitors.empty()) { self.Close(); return; }
@@ -4263,6 +4264,7 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
     cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     cls.lpszClassName = L"SnowDesktop.StatusBar";
     RegisterClassExW(&cls);
+    bool restoreMergedDock = false;
     for (const auto& monitor : monitors)
     {
         auto& window = self.windows[monitor.id];
@@ -4355,9 +4357,15 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         if (mergedChanged && self.dockChanged) self.dockChanged(true);
         // The next Dock layout needs the approved AppBar bounds in this turn.
         // Keep continuous appearance and size changes on the placement queue.
-        if (placeBeforeDockLayout || (!self.presentationEnabled && !window->positioned)) window->Place();
+        const bool restoreMergedPresentation = compositionChanged && !createdWindow && monitor.mergedDockHeight;
+        restoreMergedDock = restoreMergedDock || restoreMergedPresentation;
+        if (restoreMergedPresentation || placeBeforeDockLayout ||
+            (!self.presentationEnabled && !window->positioned)) window->Place();
         else window->QueuePlace(changed || mergedChanged || itemVisibilityChanged);
     }
+    // Report the rebuilt strip to the presentation owner even if its bounds
+    // and fullscreen state are unchanged since the old device.
+    if (restoreMergedDock && self.dockChanged) self.dockChanged(false);
 }
 
 void StatusBar::SetPresentationEnabled(bool enabled)

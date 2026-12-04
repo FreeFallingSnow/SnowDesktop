@@ -1193,11 +1193,9 @@ bool DockContainer::IsMergedWithStatusBar() const
     if (!app_ || !app_->statusBar_ || !IsEdgeAttached()) return false;
     RECT screen = area_;
     OffsetRect(&screen, app_->virtualLeft_, app_->virtualTop_);
-    const auto merged = app_->statusBar_->MergedDockArea(MonitorFromRect(&screen, MONITOR_DEFAULTTONULL));
-    // The bar negotiates its new bounds before the asynchronous Dock relayout.
-    // Keep the logical association through that gap; comparing transient
-    // rectangles can briefly reveal a standalone, clipped Dock instead.
-    return merged.has_value();
+    // The merge survives layout and graphics recovery. Presentation separately
+    // waits for the shared strip's approved bounds and rendered first frame.
+    return app_->statusBar_->MergesDock(MonitorFromRect(&screen, MONITOR_DEFAULTTONULL));
 }
 
 bool DockContainer::SharesStatusBarAppearance() const

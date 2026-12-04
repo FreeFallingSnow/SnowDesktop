@@ -13,9 +13,12 @@
 #include <wrl/client.h>
 
 #include <filesystem>
+#include <utility>
 
 namespace
 {
+constexpr UINT kRestartNotificationIconId = 2;
+
 HRESULT SetNotificationIdentity(HWND window, const wchar_t* applicationId)
 {
     Microsoft::WRL::ComPtr<IPropertyStore> properties;
@@ -325,16 +328,21 @@ bool TrayIconController::Add(HWND owner, bool force)
 
 void TrayIconController::Remove(HWND)
 {
-    if (added_)
+    restartNotificationPending_ = false;
+    if (owner_)
     {
         NOTIFYICONDATAW data{};
         data.cbSize = sizeof(data);
         data.hWnd = owner_;
-        data.uID = kTrayIconId;
+        data.uID = kRestartNotificationIconId;
         Shell_NotifyIconW(NIM_DELETE, &data);
-    }
-    if (owner_)
+        if (added_)
+        {
+            data.uID = kTrayIconId;
+            Shell_NotifyIconW(NIM_DELETE, &data);
+        }
         DestroyWindow(owner_);
+    }
     added_ = false;
     owner_ = nullptr;
     restoreRequested_ = false;
@@ -366,6 +374,37 @@ bool TrayIconController::ShowBalloon(
     if (shown) activeNotificationId_ = notificationId;
     else RequestRestore();
     return shown;
+}
+
+bool TrayIconController::ShowRestartNotification(HWND owner, const std::wstring& title,
+    const std::wstring& message)
+{
+    if (!Add(owner)) return false;
+
+    // A separate, hidden notification icon identifies the restart action.
+    // Normal notifications cannot invoke it even when Windows queues them.
+    NOTIFYICONDATAW data{};
+    data.cbSize = sizeof(data);
+    data.hWnd = owner_;
+    data.uID = kRestartNotificationIconId;
+    data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_STATE;
+    data.uCallbackMessage = kTrayCallbackMessage;
+    data.hIcon = icon_;
+    data.dwState = data.dwStateMask = NIS_HIDDEN;
+    if (!Shell_NotifyIconW(NIM_MODIFY, &data) && !Shell_NotifyIconW(NIM_ADD, &data))
+        return false;
+
+    // Version 4 carries the icon ID in the callback's high word.
+    data.uVersion = NOTIFYICON_VERSION_4;
+    if (!Shell_NotifyIconW(NIM_SETVERSION, &data)) return false;
+    data.uFlags = NIF_INFO;
+    data.uTimeout = 10000;
+    data.dwInfoFlags = NIIF_NONE;
+    wcsncpy_s(data.szInfoTitle, title.c_str(), _TRUNCATE);
+    wcsncpy_s(data.szInfo, message.c_str(), _TRUNCATE);
+    if (!Shell_NotifyIconW(NIM_MODIFY, &data)) return false;
+    restartNotificationPending_ = true;
+    return true;
 }
 
 bool TrayIconController::UpdateBalloon(
@@ -400,6 +439,15 @@ bool TrayIconController::DismissBalloon(
         Shell_NotifyIconW(NIM_MODIFY, &data) != FALSE;
     if (dismissed) activeNotificationId_.clear();
     return dismissed;
+}
+
+TrayCallbackAction TrayIconController::ClassifyCallback(LPARAM value)
+{
+    if (HIWORD(value) != kRestartNotificationIconId)
+        return ClassifyCallback(value, callbackVersion_);
+    if (LOWORD(value) == NIN_BALLOONUSERCLICK && std::exchange(restartNotificationPending_, false))
+        return TrayCallbackAction::RestartApplication;
+    return TrayCallbackAction::None;
 }
 
 TrayCallbackAction TrayIconController::ClassifyCallback(

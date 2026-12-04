@@ -94,6 +94,9 @@ void DesktopApp::OnTrayCallback(LPARAM lParam)
     case TrayCallbackAction::ReloadItems:
         ReloadItems();
         break;
+    case TrayCallbackAction::RestartApplication:
+        (void)RequestRestart();
+        break;
     default:
         break;
     }

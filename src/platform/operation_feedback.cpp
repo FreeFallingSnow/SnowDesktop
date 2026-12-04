@@ -247,7 +247,7 @@ struct Session::State
             {
                 QueueWarning([this, warning = std::move(failure)] {
                     return !ShouldPresent(warning) ||
-                        notifyWarning(L"SnowDesktop", Describe(warning));
+                        notifyWarning(L"SnowDesktop", Describe(warning), warning.warningAction);
                 });
             }
             else
@@ -284,7 +284,7 @@ Session::Session(UiAnimationScheduler* animations,
         state_->presentation.queueWarning = [state = state_.get()](
             std::wstring title, std::wstring message) {
             state->QueueWarning([state, title = std::move(title), message = std::move(message)] {
-                return state->notifyWarning(title, message);
+                return state->notifyWarning(title, message, WarningAction::None);
             });
             if (state->window) PostMessageW(state->window, kDeliver, 0, 0);
         };
