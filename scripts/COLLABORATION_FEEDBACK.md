@@ -681,6 +681,8 @@
 
 ### CF-033 候选重编已知失败的共享源码
 
+- **触屏菜单编译续证（2026-12-04）**。批次 `d6189ad122f44be4bab18279e430ec92` 的 Run `ea2530af4f9e4e588b2022cb41bb2cfd` 与 PDB 提示 Task `task-5a28870ba288499bb11b01f19817827f` 的批次 `4f961572437c4d58bd91acf9daa55848` 修订 0、Run `4582328423734cc79ad7e1ea12e3b2c8`，都在 `src/ui/menu/modern_menu.cpp:81` 和第 85 行报 C2513、C2678。冻结清单中该文件 SHA-256 同为 `58c03d2ed14237a038972d80ad0f2a46522e266b3e45cbdab617ea28a8260319`。第二批未能运行设置宿主测试，交接记录 `437b0200083c403f9cb213eb88ad2c1e`。菜单认领人已重命名与 Windows 宏冲突的 `near`，共享续修 Run `fcc3ba11f85c488e81344d8ffdbb1c5c` 的冻结输入含修正后的菜单和同字节的 PDB 设置改动。复用该 Run 核对结果，避免为同一改动另开编译。原始诊断保留在各批次产品日志。
+
 - **Dock 缩略图任务续证（2026-12-03）**。批次 `ef8ed3ed554c45aeadad9954a5413b2b` 的 Run `76ccda3fc28b4dfabcfcbb9defa1a075` 和 Task `dock-admin-terminal-thumbnail` 的批次 `8db5b211efc5416b9a88ab96f0af6511`、Run `3172dfafe48e455f9618807aa7838b19` 均在 `control_settings_values.h:303` 报 C2338。原件确认后者在前者结果归档前冻结，两个失败输入的设置文件字节是否相同尚未核实。设置诊断已登记交接 `4a00f4501a6a41c5a9f1568b737641e8`。后续候选 `994e83a7949d44339bae8ed153161c65` 的 Run `31a39c7d24c84d808e1ca51966f70ad1` 产品编译退出码为 0，核对其 Dock 绘制文件的 SHA-256 后已复用该结果，未为这份记录再编译。下一步仍是候选开跑前核对已归档失败依赖，提示合批修复。
 
 - **实测（2026-11-18）**：`code-health-20261118` 的批次 `df547424901b493b8d712f19a4311e36` / Run `2c77c63416304840915950ae07250aea` 首次报告 `app.h` 的 `IconLibrarySnapshot` 与 `IconLibraryRequest` 编译错误 C2039。随后 `task-6c5683a0092945dba05fdd04d901325f` 的批次 `565e44309195466e9b02ff255cbe2c40` 修订 0 / Run `b22db32355fa4780bde1e23c03e282f4` 经 `ready-and-wait` 运行标准 Release，再次报告同一错误。两次原始诊断保存在各自的 `.log.product.log`。
