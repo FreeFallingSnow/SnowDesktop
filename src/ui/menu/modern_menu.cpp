@@ -6,6 +6,8 @@
 #include "menu_control_snapshot.h"
 #include "ui/input/text_input_state.h"
 #include "platform/foreground_fullscreen.h"
+#include "platform/window_support/window_support_pointer_metadata.h"
+#include "platform/window_support/window_support_runtime.h"
 #include "ui/render/smooth_corner_geometry.h"
 
 #include "menu_icon_render.h"
@@ -55,6 +57,33 @@ struct OutsideMiddlePress
     POINT point;
 };
 thread_local std::optional<OutsideMiddlePress> gOutsideMiddlePress;
+
+struct MenuTouchTap
+{
+    POINT start;
+    POINT end;
+    DWORD downTime;
+    DWORD upTime;
+    int slop;
+};
+thread_local std::optional<MenuTouchTap> gMenuTouchTap;
+
+bool MatchesMenuTouchTap(POINT point, DWORD time, bool directPress)
+{
+    if (!gMenuTouchTap) return false;
+    const auto& tap = *gMenuTouchTap;
+    // Raw touch observations can lead the corresponding pointer message.
+    // Compatibility mouse messages can also be queued after the release.
+    const LONG sinceDown = static_cast<LONG>(time - tap.downTime);
+    const LONG sinceUp = static_cast<LONG>(time - tap.upTime);
+    if (sinceDown < -40 || sinceUp > (directPress ? 0 : 100)) return false;
+    const int tolerance = directPress ? (std::max)(tap.slop, 12) : tap.slop;
+    const auto isNearContact = [point, tolerance](POINT contact) {
+        return std::abs(point.x - contact.x) <= tolerance &&
+            std::abs(point.y - contact.y) <= tolerance;
+    };
+    return isNearContact(tap.start) || isNearContact(tap.end);
+}
 
 bool IsWindowAbove(HWND upper, HWND lower)
 {
@@ -137,6 +166,7 @@ struct Popup
     bool hoverNeedsReport = false;
     int scrollOffset = 0;
     snowdesktop::touch_input::Contact touchContact;
+    DWORD touchDownTime = 0;
     int touchStartScroll = 0;
     int touchStartHorizontalScroll = 0;
     snowdesktop::touch_input::GestureAction touchAction = snowdesktop::touch_input::GestureAction::Pending;
@@ -443,6 +473,14 @@ public:
                     quitReceived = true;
                     break;
                 }
+                if ((message.message == WM_LBUTTONDOWN || message.message == WM_LBUTTONUP ||
+                     message.message == WM_LBUTTONDBLCLK) &&
+                    IsMouseReplayFromMenuTouch(message.hwnd,
+                        {GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam)}))
+                {
+                    ++processedMessages;
+                    continue;
+                }
                 const bool pointerPress =
                     (message.message == WM_POINTERDOWN &&
                         IS_POINTER_PRIMARY_WPARAM(message.wParam) &&
@@ -544,10 +582,20 @@ public:
         return result_;
     }
 
-    bool OpenedAfterObservedPress(DWORD pressTime) const
+    bool RetainsObservedTouchPress(POINT point, DWORD pressTime) const
     {
-        return !done_ && !popups_.empty() && popups_.front()->hwnd == gActiveRootMenu.load() &&
-            static_cast<LONG>(pressTime - openedAt_) <= 0;
+        if (done_ || popups_.empty() || popups_.front()->hwnd != gActiveRootMenu.load())
+            return false;
+        if (static_cast<LONG>(pressTime - openedAt_) <= 0)
+            return true;
+        // The asynchronous observer may otherwise hit-test the application
+        // behind the menu after its owned windows have been repositioned.
+        return std::ranges::any_of(popups_, [point](const auto& popup) {
+            const RECT panel{popup->panelScreenOrigin.x, popup->panelScreenOrigin.y,
+                popup->panelScreenOrigin.x + popup->panelWidth,
+                popup->panelScreenOrigin.y + popup->panelHeight};
+            return IsWindowVisible(popup->hwnd) && PtInRect(&panel, point);
+        });
     }
 
     LRESULT HandleMessage(Popup& popup, HWND hwnd,
@@ -565,7 +613,9 @@ public:
             auto& contact = popup.touchContact;
             if (message == WM_POINTERDOWN && touched && IS_POINTER_PRIMARY_WPARAM(wParam))
             {
+                ResetMenuTouchTap();
                 contact.Begin(wParam, screen);
+                popup.touchDownTime = static_cast<DWORD>(GetMessageTime());
                 popup.touchStartScroll = popup.scrollOffset;
                 popup.touchStartHorizontalScroll = popup.horizontalScrollOffset;
                 popup.touchAction = TouchAction::Pending;
@@ -602,10 +652,13 @@ public:
                     if (message == WM_POINTERUP)
                     {
                         const bool tap = popup.touchAction == TouchAction::Pending;
-                        POINT start = contact.start;
+                        const POINT contactStart = contact.start;
+                        POINT start = contactStart;
                         contact.Reset();
                         if (tap && ScreenToClient(hwnd, &start))
                         {
+                            gMenuTouchTap = MenuTouchTap{contactStart, screen,
+                                popup.touchDownTime, static_cast<DWORD>(GetMessageTime()), slop};
                             if (const int direction = ScrollHintDirection(popup, point))
                             {
                                 if (direction == ScrollHintDirection(popup, start)) Scroll(popup, direction);
@@ -623,6 +676,7 @@ public:
                 }
                 return 0;
             }
+            if (touched) return 0;
         }
         switch (message)
         {
@@ -682,6 +736,7 @@ public:
         {
             RECT client{}; GetClientRect(hwnd, &client);
             const POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            if (IsMouseReplayFromMenuTouch(hwnd, point)) return 0;
             if (snowdesktop::private_pointer::Active() && !PtInRect(&client, point))
             { Cancel(); return 0; }
             pointerPressed_ = true;
@@ -702,9 +757,10 @@ public:
         }
         case WM_LBUTTONUP:
         {
+            const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            if (IsMouseReplayFromMenuTouch(hwnd, point)) return 0;
             if (!std::exchange(pointerPressed_, false) &&
                 (options_.requirePrimaryPress || touch::IsPromotedTouch())) return 0;
-            const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             if (rowDragSource_)
             {
                 const int over = HitTest(popup, point);
@@ -1181,6 +1237,8 @@ private:
         {
             const auto& press = *reinterpret_cast<const MSLLHOOKSTRUCT*>(data);
             const POINT point = press.pt;
+            if (snowdesktop::touch_input::IsPromotedTouch(press.dwExtraInfo) &&
+                MatchesMenuTouchTap(point, press.time, false)) return;
             const RECT companion = self->outsideClickCompanionBounds_;
             const bool overCompanion = point.x >= companion.left && point.x < companion.right &&
                 point.y >= companion.top && point.y < companion.bottom;
@@ -3632,9 +3690,36 @@ bool IsActive()
     return root && IsWindow(root);
 }
 
+bool RetainsObservedTouchPress(POINT point, DWORD pressTime, bool directPress)
+{
+    return (gControlController && gControlController->RetainsObservedTouchPress(point, pressTime)) ||
+        MatchesMenuTouchTap(point, pressTime, directPress);
+}
+
 bool ActiveMenuOpenedAfterObservedPress(DWORD pressTime)
 {
-    return gControlController && gControlController->OpenedAfterObservedPress(pressTime);
+    // The host calls this from the pointer observer. The runtime exposes the
+    // sampled position for that event instead of the live mouse cursor.
+    namespace support = snowdesktop::window_support;
+    auto& observer = support::WindowSupport();
+    const auto presses = observer.PointerPresses();
+    if (!(presses & support::PointerTouchPress)) return false;
+    POINT point{};
+    const bool direct = (presses &
+        (support::PointerSimulatedTouchPress | support::PointerHardwareTouchPress)) != 0;
+    return observer.PointerPosition(point) && RetainsObservedTouchPress(point, pressTime, direct);
+}
+
+bool IsMouseReplayFromMenuTouch(HWND window, POINT clientPoint)
+{
+    return gMenuTouchTap && !snowdesktop::private_pointer::Active() &&
+        snowdesktop::touch_input::IsPromotedTouch() && ClientToScreen(window, &clientPoint) &&
+        MatchesMenuTouchTap(clientPoint, static_cast<DWORD>(GetMessageTime()), false);
+}
+
+void ResetMenuTouchTap()
+{
+    gMenuTouchTap.reset();
 }
 
 bool ConsumeOutsideMiddlePress(DWORD messageTime, POINT screenPoint)

@@ -1176,6 +1176,8 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
 void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
     bool rightButtonRelease)
 {
+    if (!rightButtonRelease &&
+        snowdesktop::modern_menu::IsMouseReplayFromMenuTouch(hwnd_, upPoint)) return;
     const LuaTooltipPressScope tooltipPress(*this);
     const bool openedCollectionOnPress = !rightButtonRelease &&
         std::exchange(desktopCollectionOpenPressHandled_, false);

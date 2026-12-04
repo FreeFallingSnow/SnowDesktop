@@ -245,8 +245,15 @@ bool ConsumeOutsideMiddlePress(DWORD messageTime, POINT screenPoint);
 /** Active root menu HWND for internal diagnostics; null outside Show(). */
 HWND ActiveRootWindow();
 
-/** Whether a queued press belongs to the time before the active menu took input. */
+/** Whether a queued touch press belongs to the menu or a touch it already handled. */
+bool RetainsObservedTouchPress(POINT screenPoint, DWORD pressTime, bool directPress);
+
+/** Host pointer-observer entry point, including presses queued before menu activation. */
 bool ActiveMenuOpenedAfterObservedPress(DWORD pressTime);
+
+/** Whether a native compatibility mouse message mirrors a completed menu touch. */
+bool IsMouseReplayFromMenuTouch(HWND window, POINT clientPoint);
+void ResetMenuTouchTap();
 
 /** Close the currently active menu without activating a command. */
 void DismissActive();

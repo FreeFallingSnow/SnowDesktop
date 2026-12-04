@@ -217,10 +217,12 @@ LRESULT CALLBACK DesktopApp::FloatingPopupMouseHookProc(
             const std::uint64_t screenPointPayload =
                 snowdesktop::floating_popup_rules::
                     PackScreenPoint(event->pt);
+            const DWORD touchTime = message == WM_LBUTTONDOWN &&
+                snowdesktop::touch_input::IsPromotedTouch(event->dwExtraInfo) ? event->time : 0;
             PostMessageW(
                 notificationWindow,
                 kFloatingPopupExternalPointerMessage,
-                static_cast<WPARAM>(generation),
+                (static_cast<WPARAM>(touchTime) << 32) | generation,
                 std::bit_cast<LPARAM>(screenPointPayload));
         }
     }
@@ -1849,10 +1851,16 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
         break;
     }
     case kFloatingPopupExternalPointerMessage:
+    {
+        const auto pointPayload = std::bit_cast<std::uint64_t>(lp);
+        const auto touchTime = static_cast<DWORD>(wp >> 32);
+        if (touchTime && snowdesktop::modern_menu::RetainsObservedTouchPress(
+            snowdesktop::floating_popup_rules::UnpackScreenPoint(pointPayload), touchTime, false))
+            return 0;
         HandleFloatingPopupExternalPointerDown(
-            static_cast<std::uint32_t>(wp),
-            std::bit_cast<std::uint64_t>(lp));
+            static_cast<std::uint32_t>(wp), pointPayload);
         return 0;
+    }
     case kRefreshPopupBoundsMessage:
         UpdateFloatingPopupWindowBounds(true);
         return 0;

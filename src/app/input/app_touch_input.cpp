@@ -149,6 +149,8 @@ void DesktopApp::ObserveDesktopTouch(HWND window, UINT message, WPARAM pointer, 
 {
     if (snowdesktop::private_pointer::Active() || touchOle::IsRelayMouseMessage(message)) return;
     const bool touched = touch::Observe(message, pointer);
+    if (touched && message == WM_POINTERDOWN && IS_POINTER_PRIMARY_WPARAM(pointer))
+        snowdesktop::modern_menu::ResetMenuTouchTap();
     static thread_local bool visualTouchMode = false;
     if (visualTouchMode != touch::touchMode)
     {

@@ -559,7 +559,8 @@ std::uint32_t Runtime::PointerPresses() const
     if (!impl_->currentPointer) return 0;
     switch (impl_->currentPointer->message)
     {
-    case WM_LBUTTONDOWN: return 1u | (impl_->currentPointer->flags & (PointerMinimizeIntent | PointerTouchPress));
+    case WM_LBUTTONDOWN: return 1u | (impl_->currentPointer->flags &
+        (PointerMinimizeIntent | PointerTouchPress | PointerSimulatedTouchPress | PointerHardwareTouchPress));
     case WM_RBUTTONDOWN: return 2;
     case WM_MBUTTONDOWN: return 4;
     default: return 0;

@@ -48,6 +48,8 @@ bool NextDetailsSortAscending(
 
 void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
 {
+    POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+    if (snowdesktop::modern_menu::IsMouseReplayFromMenuTouch(hwnd_, pt)) return;
     const LuaTooltipPressScope tooltipPress(*this);
     selectionController_.BeginInteraction();
     pendingPlainSelectionScope_.clear();
@@ -80,7 +82,6 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     ClearPopupDragTarget();
     pendingWidgetButtonAction_ = WidgetHit::None;
     pendingWidgetButtonClosedPopup_ = false;
-    POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
     folderReadWork_.Cancel(snowdesktop::folder_preview::kResolveWorkKey);
     if (HandleUsageGuidePointerDown(pt)) return;
     {
