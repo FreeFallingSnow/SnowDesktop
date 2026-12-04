@@ -759,48 +759,49 @@ void DesktopApp::SetBarWidgetDesktopDropPreview(std::optional<GridCell> cell, st
         (!cell || (cell->pageId == barWidgetDesktopDropCell_->pageId &&
             cell->column == barWidgetDesktopDropCell_->column && cell->row == barWidgetDesktopDropCell_->row));
     if (sameCell && barWidgetDesktopStackTarget_ == stackTarget) return;
-    const auto previousCell = std::exchange(barWidgetDesktopDropCell_, std::move(cell));
-    const auto previousStack = std::exchange(barWidgetDesktopStackTarget_, std::move(stackTarget));
+    barWidgetDesktopDropCell_ = std::move(cell);
+    barWidgetDesktopStackTarget_ = std::move(stackTarget);
     if (!hwnd_) return;
-    RECT damage{};
-    const auto addStackDamage = [&](const std::wstring& targetId) {
-        if (targetId.empty()) return;
-        const auto target = FindWidgetIndexById(targetId);
-        if (target >= widgets_.size()) return;
-        auto bounds = GetStandaloneWidgetFrameRect(widgets_[target]);
-        if (IsRectEmpty(&bounds)) bounds = widgets_[target].bounds;
-        if (IsRectEmpty(&bounds)) return;
-        const int padding = ScaleWidgetCu(8.0f, widgets_[target].cellScale);
-        InflateRect(&bounds, padding, padding);
-        UnionRect(&damage, &damage, &bounds);
-    };
-    addStackDamage(previousStack);
-    addStackDamage(barWidgetDesktopStackTarget_);
-
-    if (previousCell || barWidgetDesktopDropCell_)
+    RECT client{};
+    if (!GetClientRect(hwnd_, &client)) return;
+    RECT damage = desktopForegroundTooltipDamage_.IncludePrevious({}, client);
+    if (!barWidgetDesktopStackTarget_.empty())
     {
-        const auto index = FindWidgetIndexById(barWidgetPointer_.DesktopDraggedId());
-        if (index >= widgets_.size())
+        const auto target = FindWidgetIndexById(barWidgetDesktopStackTarget_);
+        if (target < widgets_.size())
         {
-            InvalidateRect(hwnd_, nullptr, FALSE);
-            return;
+            const auto& widget = widgets_[target];
+            auto bounds = GetWidgetPlacementTargetRect(widget);
+            if (IsRectEmpty(&bounds)) bounds = widget.bounds;
+            if (!IsRectEmpty(&bounds))
+            {
+                const int padding = ScaleWidgetCu(8.0f, widget.cellScale);
+                InflateRect(&bounds, padding, padding);
+                UnionRect(&damage, &damage, &bounds);
+            }
         }
-        const auto& widget = widgets_[index];
-        const auto& frameOwner = widget.barPlacement.shortcut ? ResolveLuaWidgetFrameOwner(widget) : widget;
-        const auto addCellDamage = [&](const std::optional<GridCell>& target) {
-            if (!target) return;
-            DesktopWidget frame;
-            frame.gridCell = *target;
-            const auto span = ResolveBarWidgetDesktopSpan(frameOwner, FindGridPage(gridPages_, target->pageId));
-            if (!span) return;
-            frame.bounds = GetGridRect(gridPages_, *target, *span);
-            if (IsRectEmpty(&frame.bounds)) return;
-            RECT bounds = UnionCopy(frame.bounds, GetExpandedWidgetFrameRect(frame));
-            InflateRect(&bounds, 4, 4);
-            UnionRect(&damage, &damage, &bounds);
-        };
-        addCellDamage(previousCell);
-        addCellDamage(barWidgetDesktopDropCell_);
+    }
+    else if (barWidgetDesktopDropCell_)
+    {
+        const auto& target = *barWidgetDesktopDropCell_;
+        const auto index = FindWidgetIndexById(barWidgetPointer_.DesktopDraggedId());
+        if (index < widgets_.size())
+        {
+            const auto& widget = widgets_[index];
+            const auto& frameOwner = widget.barPlacement.shortcut ? ResolveLuaWidgetFrameOwner(widget) : widget;
+            if (const auto span = ResolveBarWidgetDesktopSpan(frameOwner, FindGridPage(gridPages_, target.pageId)))
+            {
+                DesktopWidget frame;
+                frame.gridCell = target;
+                frame.bounds = GetGridRect(gridPages_, target, *span);
+                if (!IsRectEmpty(&frame.bounds))
+                {
+                    RECT bounds = UnionCopy(frame.bounds, GetExpandedWidgetFrameRect(frame));
+                    InflateRect(&bounds, 4, 4);
+                    UnionRect(&damage, &damage, &bounds);
+                }
+            }
+        }
     }
     if (IsRectEmpty(&damage)) return;
     snowdesktop::performance::Scope previewScope("desktop", "bar_widget_drop.preview");
@@ -1165,6 +1166,19 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
     constexpr WPARAM buttons = MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2;
     if (widgetEngine_ && message == WM_MOUSELEAVE)
     {
+        if (luaStackIndicator_.dockAnchor && luaStackIndicator_.dockAnchor->owner == source &&
+            luaStackIndicator_.pressedMember.empty())
+        {
+            POINT pointer{};
+            if (snowdesktop::private_pointer::CursorPosition(&pointer))
+            {
+                pointer.x -= virtualLeft_;
+                pointer.y -= virtualTop_;
+                if (!PtInRect(&luaStackIndicator_.dockAnchor->bounds, pointer) &&
+                    !PtInRect(&luaStackIndicator_.bounds, pointer) && !PtInRect(&luaStackIndicator_.bridge, pointer))
+                    HideLuaStackIndicator();
+            }
+        }
         widgetEngine_->UpdateBarInteractionHover(source);
         return false;
     }
@@ -1172,13 +1186,19 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
     {
         const auto index = hit.empty() ? widgets_.size() : FindWidgetIndexById(std::wstring(hit));
         const auto* active = index < widgets_.size() ? ResolveLuaWidgetContent(&widgets_[index]) : nullptr;
+        const bool dock = active && snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
+        const bool stack = dock && widgets_[index].type == DesktopWidgetType::LuaStack && !IsRectEmpty(&visibleBounds);
+        const POINT desktop{screen.x - virtualLeft_, screen.y - virtualTop_};
+        if (!stack && luaStackIndicator_.dockAnchor && luaStackIndicator_.dockAnchor->owner == source &&
+            luaStackIndicator_.pressedMember.empty() && !PtInRect(&luaStackIndicator_.bounds, desktop) &&
+            !PtInRect(&luaStackIndicator_.bridge, desktop))
+            HideLuaStackIndicator();
         if (active)
         {
             const std::wstring contentId = active->id;
             const HMONITOR monitor = MonitorFromPoint(screen, MONITOR_DEFAULTTONEAREST);
-            const bool dock = snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
-            if (dock && widgets_[index].type == DesktopWidgetType::LuaStack && !IsRectEmpty(&visibleBounds))
-                UpdateLuaStackIndicator({screen.x - virtualLeft_, screen.y - virtualTop_}, hit,
+            if (stack)
+                UpdateLuaStackIndicator(desktop, hit,
                     GetBarWidgetPopupAnchor(source, monitor, screen, visibleBounds));
             widgetEngine_->UpdateBarInteractionHover(source, contentId,
                 monitor, screen.x - bounds.left, screen.y - bounds.top, dock);

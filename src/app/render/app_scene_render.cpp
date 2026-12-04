@@ -25,6 +25,7 @@
 #include "drag_drop/desktop_widget_icon_drop_rules.h"
 
 #include <algorithm>
+#include <cmath>
 
 // Desktop scene composition: static cache, dynamic overlays and frame orchestration.
 
@@ -519,10 +520,16 @@ void DesktopApp::DrawDynamicOverlays(
                 ScaleWidgetCu(3.0f, cellScale);
             InflateRect(
                 &target, targetPadding, targetPadding);
+            const int strokePadding = ScaleWidgetCu(2.5f, cellScale) + 2;
+            if (barStackTarget && !renderingFloatingDock_)
+            {
+                RECT painted = target;
+                InflateRect(&painted, strokePadding, strokePadding);
+                desktopForegroundTooltipDamage_.Record(painted);
+            }
             if (!renderingFloatingDock_ &&
                 (barStackTarget || pairActive || widgetCollectionGroupInsertIndex_ == static_cast<size_t>(-1)) &&
-                snowdesktop::foreground_paint_region::Intersects(
-                    updateRect, target, ScaleWidgetCu(2.5f, cellScale) + 2))
+                snowdesktop::foreground_paint_region::Intersects(updateRect, target, strokePadding))
                 DrawD2DRoundedRectangle(
                 ctx, target,
                 static_cast<float>(
@@ -583,7 +590,20 @@ void DesktopApp::DrawDynamicOverlays(
                 outline = widgetEngine_->ResolveWidgetOutline(
                     content->id, factory.Get(), ToD2DRect(frame));
                 if (outline.positioned)
+                {
                     envelope = UnionCopy(previewBounds, frame);
+                    D2D1_RECT_F ink{};
+                    if (barDesktopDrop && SUCCEEDED(outline.positioned->GetBounds(nullptr, &ink)) &&
+                        ink.left < ink.right && ink.top < ink.bottom)
+                        envelope = {static_cast<LONG>(std::floor(ink.left)), static_cast<LONG>(std::floor(ink.top)),
+                            static_cast<LONG>(std::ceil(ink.right)), static_cast<LONG>(std::ceil(ink.bottom))};
+                }
+            }
+            if (barDesktopDrop && !IsRectEmpty(&envelope))
+            {
+                RECT painted = envelope;
+                InflateRect(&painted, 4, 4);
+                desktopForegroundTooltipDamage_.Record(painted);
             }
 
             if (snowdesktop::foreground_paint_region::Intersects(updateRect, envelope, 2))

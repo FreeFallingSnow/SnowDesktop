@@ -3078,6 +3078,8 @@ struct StatusBar::Impl
                     self->interaction.hovered.reset();
                     self->paintDirty = true;
                     self->Paint();
+                    self->RouteWidgetPointer(WM_MOUSEMOVE, GET_KEYSTATE_WPARAM(wp), point,
+                        HitTestStatusBarItems(self->items, point));
                 };
                 if (PtInRect(&layout.tray.viewport, point))
                 {

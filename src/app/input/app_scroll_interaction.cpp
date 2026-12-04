@@ -262,14 +262,19 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
     if (DockContainer* dock = GetDockContainerAtPoint(pt))
     {
         const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+        const HWND owner = handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_;
         const auto routeStack = [&] {
-            const HWND owner = handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_;
             return RouteDockBarWidgetPointer(owner, WM_MOUSEWHEEL, wp, pt);
+        };
+        const auto refreshStackIndicator = [&] {
+            if (luaStackIndicator_.dockAnchor && luaStackIndicator_.dockAnchor->owner == owner)
+                RouteDockBarWidgetPointer(owner, WM_MOUSEMOVE, GET_KEYSTATE_WPARAM(wp), pt);
         };
         if (const auto dirty = dock->RouteWidgetRegionWheel(pt, delta, std::cref(routeStack)))
         {
             if (!IsRectEmpty(&*dirty))
             {
+                refreshStackIndicator();
                 (void)refreshDragAfterScroll();
                 (void)PresentDesktopForegroundComposition(*dirty);
             }
@@ -277,6 +282,7 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         }
         if (dock->ScrollByWheelDelta(pt, delta))
         {
+            refreshStackIndicator();
             (void)refreshDragAfterScroll();
             RECT dirty = dock->GetVisualPanelBounds(pt);
             InflateRect(&dirty, 4, 4);
