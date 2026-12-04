@@ -162,6 +162,34 @@ float DockPreviewScale(const RECT& base, const RECT& visual, int iconSize)
         IconSizeForVisualRect(base, visual, iconSize)) / static_cast<float>(std::max(1, iconSize));
 }
 
+struct DockHandoffPreview
+{
+    RECT bounds;
+    float scale;
+};
+
+DockHandoffPreview GetDockHandoffPreview(const DockContainer& dock, const Slot& slot,
+    POINT pointer, int iconSize, POINT desktopOrigin)
+{
+    const RECT base = slot.GetBounds();
+    RECT bounds = dock.GetElementVisualRect(base, pointer);
+    const float scale = DockPreviewScale(base, bounds, iconSize);
+    if (IsRectEmpty(&bounds)) return {{}, scale};
+
+    const LONG inset = std::min(static_cast<LONG>(std::ceil(6.0f * scale)),
+        (bounds.bottom - bounds.top - 1) / 2);
+    InflateRect(&bounds, 0, -inset);
+    MONITORINFO monitor{sizeof(monitor)};
+    if (GetMonitorInfoW(dock.GetMonitor(), &monitor))
+    {
+        OffsetRect(&monitor.rcMonitor, -desktopOrigin.x, -desktopOrigin.y);
+        const LONG padding = static_cast<LONG>(std::ceil(scale)) + 1;
+        InflateRect(&monitor.rcMonitor, -padding, -padding);
+        IntersectRect(&bounds, &bounds, &monitor.rcMonitor);
+    }
+    return {bounds, scale};
+}
+
 float DockInsertionAxis(const RECT& before, const RECT& after, bool vertical, float padding, float fallback)
 {
     const float end = static_cast<float>(vertical ? before.bottom : before.right);
@@ -3139,6 +3167,23 @@ DockContainer::VisualFootprint DockContainer::GetVisualFootprint(POINT pointer) 
             if (!IsRectEmpty(&guide)) result.visualOverdraw.push_back(guide);
         }
     }
+    const auto& drag = app_->dragSession_;
+    if (!app_->dockRunningDrag_ && drag.IsActive() && drag.TargetContainer() == this &&
+        drag.TargetRegion() == HitRegion::Handoff)
+    {
+        if (const auto* slot = drag.TargetSlot(); slot && slot->GetItem())
+        {
+            const auto preview = GetDockHandoffPreview(*this, *slot, pointer, ItemIconSize(),
+                {app_->virtualLeft_, app_->virtualTop_});
+            RECT overdraw = preview.bounds;
+            if (!IsRectEmpty(&overdraw))
+            {
+                const LONG strokePadding = static_cast<LONG>(std::ceil(preview.scale));
+                InflateRect(&overdraw, strokePadding, strokePadding);
+                result.visualOverdraw.push_back(overdraw);
+            }
+        }
+    }
     const bool launchActive = settings.launchEffect != 0 && !app_->dockLaunchBounces_.empty();
     const bool drawShadows = app_->iconShadows_.DockStrength() > 0;
     if (!launchActive && !drawShadows && IsRectEmpty(&focus) &&
@@ -5147,16 +5192,12 @@ HitRegion DockContainer::HitTestDrag(POINT pt, Slot*& outSlot)
     outSlot = nullptr;
     if (!app_ ||
         !app_->IsDockContainerInteractionVisible(this))
-    {
-        resetDwell();
         return HitRegion::None;
-    }
     RECT dockBounds = GetInteractiveBounds();
+    // The resolver can visit other monitors before the Dock under the drag.
+    // A non-hit must leave that Dock's timer alone.
     if (!PtInRect(&dockBounds, pt))
-    {
-        resetDwell();
         return HitRegion::None;
-    }
     if (IsWindowsButtonPoint(pt))
     {
         resetDwell();
@@ -5253,6 +5294,8 @@ HitRegion DockContainer::HitTestDrag(POINT pt, Slot*& outSlot)
         if (canHandoff && app_)
         {
             const size_t index = slot->GetIndex();
+            const bool newDwellTarget = app_->dragSession_.TargetContainer() != this ||
+                app_->dockHandoffDwellIndex_ != index;
             if (folderTarget && !collectionTarget)
             {
                 const size_t entryIndex =
@@ -5279,9 +5322,7 @@ HitRegion DockContainer::HitTestDrag(POINT pt, Slot*& outSlot)
 
                 const DWORD now =
                     GetTickCount();
-                if (app_->
-                        dockHandoffDwellIndex_ !=
-                    index)
+                if (newDwellTarget)
                 {
                     app_->
                         dockHandoffDwellIndex_ =
@@ -5302,7 +5343,7 @@ HitRegion DockContainer::HitTestDrag(POINT pt, Slot*& outSlot)
                 return HitRegion::Handoff;
             }
             const DWORD now = GetTickCount();
-            if (app_->dockHandoffDwellIndex_ != index)
+            if (newDwellTarget)
             {
                 app_->dockHandoffDwellIndex_ = index;
                 app_->dockHandoffDwellStartTick_ = now;
@@ -5330,9 +5371,9 @@ HitRegion DockContainer::HitTestDrag(POINT pt, Slot*& outSlot)
         return pt.x < (body.left + body.right) / 2
             ? HitRegion::SortBefore : HitRegion::SortAfter;
     }
-    resetDwell();
     const RECT panel = GetVisualPanelBounds(pt);
     if (!PtInRect(&panel, pt)) return HitRegion::None;
+    resetDwell();
     return RedirectDragToNearestInsertion(pt, outSlot);
 }
 
@@ -5382,9 +5423,8 @@ void DockContainer::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegi
     }
     if (region == HitRegion::Handoff)
     {
-        const RECT base = slot->GetBounds();
-        const RECT bounds = GetElementVisualRect(base, app_->lastMousePoint_);
-        const float scale = DockPreviewScale(base, bounds, ItemIconSize());
+        const auto [bounds, scale] = GetDockHandoffPreview(*this, *slot, app_->lastMousePoint_,
+            ItemIconSize(), {app_->virtualLeft_, app_->virtualTop_});
         app_->DrawD2DRoundedRectangle(ctx, bounds, 12.0f * scale,
             D2D1::ColorF(0.28f, 0.80f, 0.48f, 0.18f),
             D2D1::ColorF(0.28f, 0.90f, 0.52f, 0.88f), 2.0f * scale);

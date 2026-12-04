@@ -25,6 +25,7 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
     }
     if (HitTestLuaFileDropTarget(clientPoint) < widgets_.size())
     {
+        ResetDockHandoffDwell();
         dragSession_.UpdateTarget(nullptr, nullptr, HitRegion::None);
         return;
     }
@@ -145,6 +146,8 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
 
     if (auto* dock = dynamic_cast<DockContainer*>(target.container))
         target.region = dock->ResolveFreeOrderPreviewTarget(clientPoint, target.slot, target.region);
+    else
+        ResetDockHandoffDwell();
     if (target.region == HitRegion::Handoff && target.slot &&
         dragSession_.KeepsPlacementAfterViewChange(target.container))
     {

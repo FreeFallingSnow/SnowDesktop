@@ -1012,14 +1012,16 @@ void DesktopApp::OnTimer(WPARAM timerId)
         {
             const POINT dwellPoint =
                 widgetAction_ == WidgetAction::Move ? lastMousePoint_ : dragSession_.CurrentPoint();
-            DockContainer* dock =
-                GetDockContainerAtPoint(
-                    dwellPoint);
+            DockContainer* dock = widgetAction_ == WidgetAction::Move
+                ? GetDockContainerAtPoint(dwellPoint)
+                : dynamic_cast<DockContainer*>(dragSession_.TargetContainer());
+            if (!dock || !IsDockContainerInteractionVisible(dock))
+            {
+                ResetDockHandoffDwell();
+                return;
+            }
             DockEntryItem* dockItem =
-                dock
-                    ? dock->EntryAtPoint(
-                        dwellPoint)
-                    : nullptr;
+                dock->EntryAtPoint(dwellPoint);
             const size_t entryIndex =
                 dockItem
                     ? dockItem->
