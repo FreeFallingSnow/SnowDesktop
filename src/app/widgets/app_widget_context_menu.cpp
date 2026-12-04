@@ -1608,10 +1608,26 @@ void DesktopApp::ShowWidgetContextMenu(
         break;
     case kContextWidgetOpen:
     {
+        // Complete the menu's focus handoff before a touch-opened popup
+        // takes foreground so the generic menu cleanup cannot take it back.
+        RestoreDesktopWindowLayer();
+        RestoreInteractionInputFocus();
+
+        const size_t target = FindWidgetIndexById(menuWidgetId);
+        if (target >= widgets_.size() || widgets_[target].type != DesktopWidgetType::Collection)
+            return;
+        if (IsCollectionPopupInteractive() && GetOpenPopupWidget() == &widgets_[target])
+        {
+            // The explicit Open command retains an already visible collection.
+            // Rebind outside-click notifications to the current interaction.
+            AdvanceFloatingPopupContentGeneration();
+            UpdateFloatingPopupWindowBounds(false);
+            return;
+        }
         POINT clientPoint = screenPoint;
-        ScreenToClient(hwnd_, &clientPoint);
-        OpenCollectionPopupAt(widgetIndex, clientPoint, L"");
-        break;
+        if (ScreenToClient(hwnd_, &clientPoint))
+            OpenCollectionPopupAt(target, clientPoint);
+        return;
     }
     case kContextWidgetOpenFolder:
         needsDesktopFocus = false;
