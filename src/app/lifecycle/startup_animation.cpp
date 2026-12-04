@@ -3,6 +3,7 @@
 #include "explorer_recovery_overlay.h"
 #include "common/types.h"
 #include "common/utils.h"
+#include "desktop/desktop_layer_recovery.h"
 #include "dock/dock_settings.h"
 #include "platform/explorer_shell_launch.h"
 #include "platform/shell_overlay_window.h"
@@ -48,6 +49,7 @@ using Microsoft::WRL::ComPtr;
 constexpr wchar_t kWindowClass[] = L"SnowDesktopStartupAnimation";
 constexpr wchar_t kActionWindowClass[] = L"SnowDesktopStartupAction";
 constexpr int kCancelButtonId = 1;
+constexpr int kOverlayDisplayChanged = 1;
 
 struct RenderFailure { HRESULT result; };
 void Require(HRESULT result)
@@ -165,10 +167,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_CLOSE:
-    case WM_DISPLAYCHANGE:
-        // A changed desktop topology retires this optional presentation; it
-        // must never leave a stale full-screen surface on a removed monitor.
         PostQuitMessage(0);
+        return 0;
+    case WM_DISPLAYCHANGE:
+        // Rebuild from the new monitor bounds while startup is still active.
+        PostQuitMessage(kOverlayDisplayChanged);
         return 0;
     }
     return DefWindowProcW(window, message, wp, lp);
@@ -337,8 +340,7 @@ public:
                 }
             }
         }
-        if (animate) Fade(0, 1, 0.16 * durationScale);
-        else Require(opacity_->SetOpacity(1.0f));
+        Require(opacity_->SetOpacity(animate ? 0.0f : 1.0f));
         Require(device_->Commit());
     }
 
@@ -444,26 +446,19 @@ std::unique_ptr<CancelButton> CreateCancelButton(HINSTANCE instance, HWND owner,
     return button;
 }
 
-void RunAnimation(HINSTANCE instance, HWND desktopHost, bool animate,
+// A true result asks the worker to rebuild after a display change.
+bool RunAnimation(HINSTANCE instance, HWND desktopHost, bool animate,
     double durationScale, const std::wstring& startingText,
     const std::wstring& cancelText, StartupCancellation& cancellation,
     HANDLE stop, HANDLE finish, HANDLE handoff)
 {
-    // The startup task can run before Explorer has a visible desktop.
-    // Wait on this worker until the desktop arrives or the host takes over.
-    const HANDLE startupEndEvents[]{stop, finish, handoff};
-    const auto startupWait = [&](DWORD timeout) {
-        return WaitForMultipleObjects(static_cast<DWORD>(std::size(startupEndEvents)),
-            startupEndEvents, FALSE, timeout);
+    // Prepare the compositor scene independently of Explorer. Handoff
+    // retires the cancel button, while finish ends the presentation.
+    const HANDLE shutdownEvents[]{stop, finish};
+    const auto startupFinished = [&] {
+        return WaitForMultipleObjects(2, shutdownEvents, FALSE, 0) != WAIT_TIMEOUT;
     };
-    const auto visibleDesktopRoot = [](HWND host) {
-        const HWND root = host ? GetAncestor(host, GA_ROOT) : nullptr;
-        return root && IsWindowVisible(root) ? root : nullptr;
-    };
-    HWND desktopRoot = visibleDesktopRoot(desktopHost);
-    while (!desktopRoot && startupWait(100) == WAIT_TIMEOUT)
-        desktopRoot = visibleDesktopRoot(FindDesktopWindows().host);
-    if (!desktopRoot || startupWait(0) != WAIT_TIMEOUT) return;
+    if (startupFinished()) return false;
     HIGHCONTRASTW contrast{ sizeof(contrast) };
     const bool highContrast =
         SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
@@ -478,20 +473,20 @@ void RunAnimation(HINSTANCE instance, HWND desktopHost, bool animate,
     windowClass.lpfnWndProc = WindowProc;
     windowClass.lpszClassName = kWindowClass;
     if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
-        return;
+        throw RenderFailure{HRESULT_FROM_WIN32(GetLastError())};
     WNDCLASSEXW actionClass{ sizeof(actionClass) };
     actionClass.hInstance = instance;
     actionClass.lpfnWndProc = ActionWindowProc;
     actionClass.lpszClassName = kActionWindowClass;
     actionClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     if (!RegisterClassExW(&actionClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
-        return;
+        throw RenderFailure{HRESULT_FROM_WIN32(GetLastError())};
     WindowOwner window{ snowdesktop::CreateShellOverlayWindowEx(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
         WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP,
         kWindowClass, L"SnowDesktop", WS_POPUP,
         desktop.left, desktop.top, desktop.right - desktop.left, desktop.bottom - desktop.top,
         nullptr, nullptr, instance, nullptr) };
-    if (!window.value) return;
+    if (!window.value) throw RenderFailure{HRESULT_FROM_WIN32(GetLastError())};
     const BOOL noWindowTransition = TRUE;
     (void)DwmSetWindowAttribute(window.value, DWMWA_TRANSITIONS_FORCEDISABLED,
         &noWindowTransition, sizeof(noWindowTransition));
@@ -511,7 +506,12 @@ void RunAnimation(HINSTANCE instance, HWND desktopHost, bool animate,
     Scene scene;
     scene.Initialize(window.value, instance, desktop, layouts, startingText,
         animate, durationScale, highContrast);
-    if (startupWait(0) != WAIT_TIMEOUT) return;
+    if (startupFinished())
+    {
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
+            L"Startup animation skipped: desktop handoff finished before scene preparation");
+        return false;
+    }
     std::vector<std::unique_ptr<CancelButton>> buttons;
     if (cancellation.IsStarting())
     {
@@ -520,60 +520,101 @@ void RunAnimation(HINSTANCE instance, HWND desktopHost, bool animate,
                 desktop, layout, cancelText, cancellation));
     }
 
-    // Explorer may replace its desktop during scene initialization.
-    if (!IsWindowVisible(desktopRoot))
-        desktopRoot = visibleDesktopRoot(FindDesktopWindows().host);
-    if (!desktopRoot) return;
-    // Place just above the desktop root, below ordinary applications/taskbar.
-    // A top-level presentation avoids cross-process child input-queue coupling.
-    HWND insertAfter = GetWindow(desktopRoot, GW_HWNDPREV);
-    while (insertAfter && (insertAfter == window.value ||
-        GetWindow(insertAfter, GW_OWNER) == window.value))
-        insertAfter = GetWindow(insertAfter, GW_HWNDPREV);
-    if (!IsWindowVisible(desktopRoot) || startupWait(0) != WAIT_TIMEOUT) return;
-    if (!SetWindowPos(window.value, insertAfter ? insertAfter : HWND_TOP,
-            0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW))
-        return;
-    if (cancellation.IsStarting())
+    const auto findDesktopRoot = [](HWND fallback) {
+        const HWND host = FindDesktopWindows().host;
+        const HWND root = GetAncestor(host ? host : fallback, GA_ROOT);
+        return root && IsWindowVisible(root) ? root : nullptr;
+    };
+    // Keep the overlay below normal applications. If Explorer has yet to
+    // create its desktop, show at the bottom and re-anchor as it arrives.
+    const auto placeOverlay = [&](HWND root) {
+        HWND anchor = root ? GetWindow(root, GW_HWNDPREV) : HWND_BOTTOM;
+        while (root && anchor && (anchor == window.value || GetWindow(anchor, GW_OWNER) == window.value))
+            anchor = GetWindow(anchor, GW_HWNDPREV);
+        constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
+        const HWND position = anchor ? anchor : HWND_TOP;
+        if (!SetWindowPos(window.value, position, 0, 0, 0, 0, flags))
+            return false;
+        if (cancellation.IsStarting())
+            for (const auto& button : buttons)
+                SetWindowPos(button->host, position, 0, 0, 0, 0, flags | SWP_NOOWNERZORDER);
+        return true;
+    };
+    HWND desktopRoot = findDesktopRoot(desktopHost);
+    if (startupFinished()) return false;
+    if (!placeOverlay(desktopRoot))
     {
-        for (const auto& button : buttons)
-            SetWindowPos(button->host, insertAfter ? insertAfter : HWND_TOP,
-                0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        desktopRoot = nullptr;
+        if (!placeOverlay(nullptr))
+            throw RenderFailure{HRESULT_FROM_WIN32(GetLastError())};
     }
-    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"Startup animation shown on independent UI thread");
+    if (animate) scene.Fade(0, 1, 0.16 * durationScale);
+    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, desktopRoot
+        ? L"Startup animation shown above Explorer desktop"
+        : L"Startup animation shown while awaiting Explorer desktop");
 
-    HANDLE events[]{ stop, finish, handoff };
+    // A fast handoff must not cut off the entrance. The host proceeds while
+    // the overlay finishes, and keeps no interactive button after handoff.
+    const auto minimumVisible = static_cast<ULONGLONG>(std::ceil(360 * durationScale));
+    ULONGLONG fadeNotBefore = GetTickCount64() + minimumVisible;
+    ULONGLONG nextDesktopCheck = GetTickCount64() + 100;
     ULONGLONG fadeEnd = 0;
-    bool fading = false;
-    while (IsWindow(window.value) && IsWindow(desktopRoot))
+    bool finished = false;
+    const HANDLE events[]{stop, finish, handoff};
+    while (IsWindow(window.value))
     {
         const auto now = GetTickCount64();
-        if (fading && now >= fadeEnd) break;
-        const DWORD timeout = fading ? static_cast<DWORD>(fadeEnd - now) : 1000;
-        const DWORD ready = MsgWaitForMultipleObjectsEx(fading ? 1 : 3,
-            events, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-        if (ready == WAIT_FAILED || ready == WAIT_OBJECT_0) break;
-        if (!cancellation.IsStarting()) buttons.clear();
-        if (!fading && ready == WAIT_OBJECT_0 + 2) ResetEvent(handoff);
-        if (!fading && ready == WAIT_OBJECT_0 + 1)
+        if (fadeEnd && now >= fadeEnd) break;
+        if (!fadeEnd && now >= nextDesktopCheck)
         {
-            if (!animate) break;
+            nextDesktopCheck = now + (desktopRoot ? 250 : 100);
+            const HWND current = findDesktopRoot(nullptr);
+            const bool needsRestack = current != desktopRoot ||
+                (current && !desktop_layer_recovery::IsAbove(window.value, current));
+            if (needsRestack && placeOverlay(current))
+            {
+                if (current && current != desktopRoot)
+                {
+                    if (!finished) fadeNotBefore = now + minimumVisible;
+                    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
+                        L"Startup animation reattached above Explorer desktop");
+                }
+                desktopRoot = current;
+            }
+        }
+        if (finished && !fadeEnd && now >= fadeNotBefore)
+        {
             const double duration = 0.22 * durationScale;
             scene.Fade(1, 0, duration);
             fadeEnd = GetTickCount64() + static_cast<ULONGLONG>(std::ceil(duration * 1000));
-            fading = true;
+        }
+
+        const ULONGLONG wake = fadeEnd ? fadeEnd :
+            finished ? std::min(fadeNotBefore, nextDesktopCheck) : nextDesktopCheck;
+        const DWORD timeout = static_cast<DWORD>(wake > now ? wake - now : 0);
+        const DWORD ready = MsgWaitForMultipleObjectsEx(finished ? 1 : 3,
+            events, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (ready == WAIT_FAILED || ready == WAIT_OBJECT_0) break;
+        if (!cancellation.IsStarting()) buttons.clear();
+        if (!finished && ready == WAIT_OBJECT_0 + 2) ResetEvent(handoff);
+        if (!finished && ready == WAIT_OBJECT_0 + 1)
+        {
+            if (!animate) break;
+            finished = true;
         }
         MSG message{};
         unsigned processed = 0;
         while (processed++ < 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
         {
-            if (message.message == WM_QUIT) return;
+            if (message.message == WM_QUIT)
+                return message.wParam == static_cast<WPARAM>(kOverlayDisplayChanged);
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
     }
     ShowWindow(window.value, SW_HIDE);
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"Startup animation retired");
+    return false;
 }
 
 using RecoveryPresentation = ExplorerRecoveryPresentation;
@@ -762,6 +803,7 @@ bool RunRecoveryOverlay(HINSTANCE instance, const std::shared_ptr<RecoveryPresen
             scene = std::make_unique<Scene>();
             scene->Initialize(veil.value, instance, desktop, layouts, presentation->text.title,
                 !highContrast, 1.0, highContrast);
+            if (!highContrast) scene->Fade(0, 1, 0.16);
         }
         catch (...) { scene.reset(); }
     }
@@ -861,8 +903,20 @@ bool StartupAnimation::Start(HINSTANCE instance, HWND desktopHost,
             if (FAILED(apartment)) return;
             // Locale owns mutable caches on the main thread. Only frozen,
             // translated strings cross into the presentation worker.
-            try { RunAnimation(instance, desktopHost, animate, durationScale,
-                startingText, cancelText, cancellation_, stopEvent_, finishEvent_, handoffEvent_); }
+            try
+            {
+                HWND initialHost = desktopHost;
+                while (RunAnimation(instance, initialHost, animate, durationScale,
+                    startingText, cancelText, cancellation_, stopEvent_, finishEvent_, handoffEvent_))
+                    initialHost = nullptr;
+            }
+            catch (const RenderFailure& failure)
+            {
+                wchar_t message[112]{};
+                swprintf_s(message, L"Startup animation unavailable; rendering or placement failed (0x%08lX)",
+                    static_cast<unsigned long>(failure.result));
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, message, DiagnosticLogLevel::Warning);
+            }
             catch (...)
             {
                 WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, L"Startup animation unavailable; continuing without overlay",
