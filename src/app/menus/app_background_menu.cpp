@@ -1112,9 +1112,9 @@ DesktopApp::RenderWidgetMenuPreview(
                     auto& lane = barPosition == WidgetBarPosition::StatusTrailing ? layout.statusRight : layout.left;
                     const LONG length = std::min(lane.viewport.right - lane.viewport.left,
                         previewItem->contentBounds.right - previewItem->contentBounds.left);
-                    const LONG first = previewItem->contentBounds.left;
-                    const LONG shift = first < lane.viewport.left ? first - lane.viewport.left :
-                        std::max(0L, first + length - lane.viewport.right);
+                    const LONG itemLeft = previewItem->contentBounds.left;
+                    const LONG shift = itemLeft < lane.viewport.left ? itemLeft - lane.viewport.left :
+                        std::max(0L, itemLeft + length - lane.viewport.right);
                     lane.offset = std::clamp(lane.offset + shift, 0L, lane.Maximum());
                 }
             }
