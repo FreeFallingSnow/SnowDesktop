@@ -63,6 +63,11 @@ void HoverPopup::Reset()
 
 bool HoverPopup::IsCandidate(HWND window) const
 {
+    return IsRepositionablePopup(window) || IsActivatingPreviewWindow(window);
+}
+
+bool HoverPopup::IsRepositionablePopup(HWND window) const
+{
     DWORD process = 0;
     if (!window || window == target_ || !IsWindowVisible(window) ||
         !GetWindowThreadProcessId(window, &process) || process != process_) return false;
@@ -77,11 +82,15 @@ bool HoverPopup::IsCandidate(HWND window) const
         (extended & overlay) == overlay;
 }
 
-bool HoverPopup::IsNearAnchor(HWND window) const
+bool HoverPopup::IntersectsAnchor(HWND window) const
 {
-    if (!IsCandidate(window)) return false;
     RECT bounds{}, intersection{};
     return GetWindowRect(window, &bounds) && IntersectRect(&intersection, &bounds, &vicinity_);
+}
+
+bool HoverPopup::IsNearAnchor(HWND window) const
+{
+    return IsCandidate(window) && IntersectsAnchor(window);
 }
 
 bool HoverPopup::Visible() const
@@ -104,6 +113,11 @@ bool HoverPopup::Covers(HWND window) const
 
 bool HoverPopup::IsActivatingPreview(HWND window) const
 {
+    return IsActivatingPreviewWindow(window) && IntersectsAnchor(window);
+}
+
+bool HoverPopup::IsActivatingPreviewWindow(HWND window) const
+{
     if (!hook_ || !window || window == target_ || !IsWindowVisible(window) || IsIconic(window)) return false;
     DWORD process = 0, targetProcess = 0;
     const auto thread = GetWindowThreadProcessId(window, &process);
@@ -114,8 +128,6 @@ bool HoverPopup::IsActivatingPreview(HWND window) const
     const auto extended = GetWindowLongPtrW(window, GWL_EXSTYLE);
     if ((style & (WS_CHILD | WS_THICKFRAME)) || (style & WS_CAPTION) == WS_CAPTION ||
         !(extended & WS_EX_TOOLWINDOW) || (extended & (WS_EX_APPWINDOW | WS_EX_TRANSPARENT))) return false;
-    RECT bounds{}, intersection{};
-    if (!GetWindowRect(window, &bounds) || !IntersectRect(&intersection, &bounds, &vicinity_)) return false;
 
     // The Weixin tray receiver and its activating preview use the same
     // versioned Qt class prefix. The right-click menu uses PopupSaveBits.
@@ -152,7 +164,7 @@ void HoverPopup::AvoidRow(Popup& popup, const RECT& bounds) const
         return point.x >= workArea_.left && point.x <= workArea_.right - width &&
             point.y >= workArea_.top && point.y <= workArea_.bottom - height;
     });
-    if (position == positions.end() || !IsCandidate(popup.window)) return;
+    if (position == positions.end() || !IsRepositionablePopup(popup.window)) return;
     // One attempt per show. Apps may reject the request or lay out again.
     popup.positionRequested = true;
     SetWindowPos(popup.window, nullptr, position->x, position->y, 0, 0,

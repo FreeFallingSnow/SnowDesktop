@@ -1,6 +1,7 @@
 #include "system_panel_model.h"
 #include "common/l10n.h"
 #include "system/tray/tray_order.h"
+#include "system/tray/tray_presentation.h"
 
 #include <algorithm>
 #include <cmath>
@@ -140,7 +141,7 @@ void SystemPanelModel::Tray()
             const float y = top + PanelPadding + Step * static_cast<float>(group.horizontal ? 0 : index / Columns);
             auto& node = Add("tray:" + icon->key, ui::Role::Icon, {x, y, x + Cell, y + Cell}, L"", L"\uE8A5");
             node.clip = iconViewport;
-            node.tooltip = icon->tip.empty() ? icon->application : icon->tip;
+            node.tooltip = tray::TooltipText(*icon);
             if (icon->width && icon->height && icon->pixels.size() == static_cast<std::size_t>(icon->width) * icon->height)
             {
                 auto bitmap = std::make_shared<ui::Image>();

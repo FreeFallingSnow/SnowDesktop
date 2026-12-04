@@ -19,6 +19,7 @@
 #include "system/tray/tray_focus.h"
 #include "system/tray/tray_hover_popup.h"
 #include "system/tray/tray_order.h"
+#include "system/tray/tray_presentation.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
 #include "status_bar_layout.h"
@@ -705,7 +706,7 @@ struct StatusBar::Impl
             const auto& item = items[*interaction.hovered];
             if (item.widget || (item.icon && item.icon->key == hoveredTray && (trayHoverCovered || trayHoverPopup.Visible())))
             { tooltip.Hide(); return; }
-            auto body = item.icon ? (item.icon->tip.empty() ? item.icon->application : item.icon->tip) : item.tip;
+            auto body = item.icon ? tray::TooltipText(*item.icon) : item.tip;
             auto key = item.icon ? "tray/" + item.icon->key : "bar/" + item.key;
             RECT anchor = item.bounds;
             // Use the desktop-facing strip edge while keeping the hovered item's horizontal anchor.

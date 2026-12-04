@@ -25,6 +25,9 @@ public:
 private:
     static void CALLBACK OnEvent(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);
     bool IsCandidate(HWND window) const;
+    bool IsRepositionablePopup(HWND window) const;
+    bool IsActivatingPreviewWindow(HWND window) const;
+    bool IntersectsAnchor(HWND window) const;
     bool IsNearAnchor(HWND window) const;
     struct Popup
     {

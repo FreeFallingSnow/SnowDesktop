@@ -19,7 +19,9 @@
 #include <bit>
 #include <cwchar>
 #include <future>
+#include <string_view>
 #include <thread>
+#include <unordered_map>
 
 namespace snowdesktop::tray
 {
@@ -79,7 +81,47 @@ std::wstring QueryProcessImageById(DWORD processId)
     return path;
 }
 
-void ResolveApplication(Icon& icon)
+std::wstring_view ExecutableFilename(const std::wstring& path)
+{
+    const std::wstring_view filename(path);
+    const auto separator = filename.find_last_of(L"\\/");
+    return separator == std::wstring_view::npos ? filename : filename.substr(separator + 1);
+}
+
+std::wstring ReadApplicationName(const std::wstring& path)
+{
+    const DWORD size = GetFileVersionInfoSizeW(path.c_str(), nullptr);
+    if (!size || size > 1024 * 1024) return {};
+    std::vector<BYTE> bytes(size);
+    if (!GetFileVersionInfoW(path.c_str(), 0, size, bytes.data())) return {};
+
+    struct Translation { WORD language, codepage; };
+    void* translations = nullptr;
+    UINT length = 0;
+    if (!VerQueryValueW(bytes.data(), L"\\VarFileInfo\\Translation", &translations, &length) || !translations)
+        return {};
+    const auto* table = static_cast<const Translation*>(translations);
+    for (const auto* field : {L"FileDescription", L"ProductName"})
+    {
+        for (UINT index = 0; index < length / sizeof(Translation); ++index)
+        {
+            wchar_t key[96]{};
+            swprintf_s(key, L"\\StringFileInfo\\%04x%04x\\%ls",
+                static_cast<unsigned>(table[index].language), static_cast<unsigned>(table[index].codepage), field);
+            void* value = nullptr;
+            UINT count = 0;
+            if (!VerQueryValueW(bytes.data(), key, &value, &count) || !value || !count) continue;
+            const auto* text = static_cast<const wchar_t*>(value);
+            const std::wstring_view name(text, wcsnlen_s(text, count));
+            const auto first = name.find_first_not_of(L" \t\r\n");
+            if (first != std::wstring_view::npos)
+                return std::wstring(name.substr(first, name.find_last_not_of(L" \t\r\n") - first + 1));
+        }
+    }
+    return {};
+}
+
+void ResolveApplication(Icon& icon, std::unordered_map<std::wstring, std::wstring>& pendingNames)
 {
     if (!icon.application.empty()) return;
     const auto pid = icon.identity.process;
@@ -103,7 +145,14 @@ void ResolveApplication(Icon& icon)
         if (!path.empty() && GetWindowThreadProcessId(reinterpret_cast<HWND>(icon.identity.window), &owner) && owner == pid)
             icon.application = std::move(path);
     }
-    if (icon.application.empty() || !icon.persistentKey.empty()) return;
+    if (icon.application.empty()) return;
+    auto filename = ExecutableFilename(icon.application);
+    if (filename.size() > 4 && _wcsicmp(filename.data() + filename.size() - 4, L".exe") == 0)
+        filename.remove_suffix(4);
+    icon.applicationName = filename;
+    pendingNames.try_emplace(icon.application);
+
+    if (!icon.persistentKey.empty()) return;
     auto normalized = icon.application;
     CharLowerBuffW(normalized.data(), static_cast<DWORD>(normalized.size()));
     icon.persistentKey = "app:" + Utf8(normalized) + ":" + std::to_string(icon.identity.id);
@@ -111,9 +160,7 @@ void ResolveApplication(Icon& icon)
 
 bool ApplicationIs(const Icon& icon, const wchar_t* expected)
 {
-    const auto separator = icon.application.find_last_of(L"\\/");
-    const auto* name = icon.application.c_str() + (separator == std::wstring::npos ? 0 : separator + 1);
-    return _wcsicmp(name, expected) == 0;
+    return _wcsicmp(ExecutableFilename(icon.application).data(), expected) == 0;
 }
 
 bool CompatibilityEnabled(const wchar_t* disableFile)
@@ -491,6 +538,7 @@ struct Service::Impl
                         resolved.modernTrayError || resolved.error ? DiagnosticLogLevel::Warning : DiagnosticLogLevel::Info);
                 }
                 const auto epoch = static_cast<std::uint64_t>(Read(state.epoch));
+                std::unordered_map<std::wstring, std::wstring> pendingNames;
                 bool refreshTooltips = false;
                 if (modernAdapter)
                 {
@@ -540,7 +588,7 @@ struct Service::Impl
                                 event.operation, event.version, event.callback, (event.state & NIS_HIDDEN) ? 1u : 0u);
                             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Tray, registration, DiagnosticLogLevel::Debug);
                         }
-                        for (auto& icon : snapshot.icons) ResolveApplication(icon);
+                        for (auto& icon : snapshot.icons) ResolveApplication(icon, pendingNames);
                         wchar_t message[192]{};
                         swprintf_s(message, L"Tray modern native read captured=%zu changed=%zu epoch=%llu",
                             supplemented.size(), added, static_cast<unsigned long long>(epoch));
@@ -569,7 +617,7 @@ struct Service::Impl
                             SameIdentity(event.identity, focus.Current()->ticket.identity)) CancelFocus();
                         if (Apply(snapshot.icons, event))
                         {
-                            for (auto& icon : snapshot.icons) ResolveApplication(icon);
+                            for (auto& icon : snapshot.icons) ResolveApplication(icon, pendingNames);
                             if (event.operation == NIM_ADD || event.operation == NIM_SETVERSION ||
                                 event.operation == kBootstrapIcon)
                             {
@@ -608,6 +656,23 @@ struct Service::Impl
                         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Tray, message);
                     }
                     drainEvents();
+                }
+                if (!pendingNames.empty())
+                {
+                    // File metadata can block. Publish filenames first and read the
+                    // version resources without holding the snapshot mutex.
+                    for (auto& [path, name] : pendingNames) name = ReadApplicationName(path);
+                    std::lock_guard guard(mutex);
+                    bool changed = false;
+                    for (auto& icon : snapshot.icons)
+                    {
+                        const auto found = pendingNames.find(icon.application);
+                        if (found == pendingNames.end() || found->second.empty() || icon.applicationName == found->second)
+                            continue;
+                        icon.applicationName = found->second;
+                        changed = true;
+                    }
+                    if (changed) Changed();
                 }
                 if (!reportedCollection && GetTickCount64() - connectedAt >= 5000)
                 {
