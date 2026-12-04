@@ -766,6 +766,57 @@ bool WidgetEngine::IsPreviewWidget(const std::wstring& widgetId) const
     return index >= 0 && widgets_[index].preview;
 }
 
+void WidgetEngine::SetPageIndicatorState(PageIndicatorState state)
+{
+    if (pageIndicatorState_ == state) return;
+    pageIndicatorState_ = std::move(state);
+    ++pageIndicatorRevision_;
+    for (const auto& widget : widgets_)
+        if (widget.usePageIndicatorHost) RuntimeInvalidateHost(widget.widgetId);
+}
+
+void WidgetEngine::PushPageIndicatorHost(lua_State* state)
+{
+    lua_createtable(state, 0, 3);
+    lua_pushlightuserdata(state, this);
+    lua_pushcclosure(state, +[](lua_State* lua) {
+        const auto* engine = static_cast<WidgetEngine*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        const auto& view = engine->pageIndicatorState_;
+        lua_pushinteger(lua, static_cast<lua_Integer>(view.pageNames.size()));
+        lua_pushinteger(lua, static_cast<lua_Integer>(view.fixedCount));
+        lua_pushinteger(lua, view.pageNames.empty() ? 0 : static_cast<lua_Integer>(view.activeIndex + 1));
+        lua_pushinteger(lua, static_cast<lua_Integer>(engine->pageIndicatorRevision_));
+        return 4;
+    }, 1);
+    lua_setfield(state, -2, "state");
+
+    lua_pushlightuserdata(state, this);
+    lua_pushcclosure(state, +[](lua_State* lua) {
+        const auto* engine = static_cast<WidgetEngine*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        const auto index = static_cast<std::size_t>(luaL_checkinteger(lua, 1));
+        const auto& names = engine->pageIndicatorState_.pageNames;
+        if (!index || index > names.size()) return 0;
+        const auto name = WideToUtf8(names[index - 1]);
+        lua_pushlstring(lua, name.data(), name.size());
+        return 1;
+    }, 1);
+    lua_setfield(state, -2, "name");
+
+    lua_pushlightuserdata(state, this);
+    lua_pushcclosure(state, +[](lua_State* lua) {
+        auto* engine = static_cast<WidgetEngine*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        const auto index = static_cast<std::size_t>(luaL_checkinteger(lua, 1));
+        const auto revision = static_cast<std::uint64_t>(luaL_checkinteger(lua, 2));
+        const auto& view = engine->pageIndicatorState_;
+        if (engine->trustedGestureState_.Active() && engine->pageIndicatorJump_ &&
+            revision == engine->pageIndicatorRevision_ &&
+            index > view.fixedCount && index <= view.pageNames.size() && index - 1 != view.activeIndex)
+            engine->pageIndicatorJump_(index - 1, revision);
+        return 0;
+    }, 1);
+    lua_setfield(state, -2, "jump");
+}
+
 bool WidgetEngine::LoadWidget(const std::wstring& path,
     const std::wstring& widgetId, bool preview,
     const std::unordered_map<std::string, std::string>*
@@ -826,7 +877,14 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     if (packageRootOverride)
         pending.packageRoot = *packageRootOverride;
     else if (const auto package = ResolveWidgetEntryPackage(path))
+    {
         pending.packageRoot = package->root;
+        // The selected built-in entry receives a private binding. An installed
+        // or development package with the same ID does not inherit it.
+        pending.usePageIndicatorHost = !preview && !snowdesktop::widget_runtime::IsDryLoad() &&
+            package->builtin && package->root.filename() == L"page-indicator" &&
+            pending.packageId == "8ba28ec0-5c97-4196-9382-cc75f1b874ff";
+    }
     else
         pending.packageRoot = std::filesystem::path(path).parent_path();
     if (pending.packageId.empty())
@@ -1079,8 +1137,9 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     else
     {
         // Execute the chunk
+        if (pending.usePageIndicatorHost) PushPageIndicatorHost(state);
         const int status = snowdesktop::lua_runtime::ProtectedCall(
-            state, 0, 1, 1000000, std::chrono::milliseconds(100));
+            state, pending.usePageIndicatorHost ? 1 : 0, 1, 1000000, std::chrono::milliseconds(100));
         if (pauseIfImageQuotaExceeded()) return false;
         if (status != LUA_OK)
         {

@@ -417,6 +417,18 @@ public:
     {
         hostSettingsPageCallback_ = std::move(callback);
     }
+    struct PageIndicatorState
+    {
+        std::vector<std::wstring> pageNames;
+        std::size_t fixedCount = 0;
+        std::size_t activeIndex = 0;
+        std::uint64_t mappingRevision = 0;
+        bool operator==(const PageIndicatorState&) const = default;
+    };
+    using PageIndicatorJump = std::function<void(std::size_t, std::uint64_t)>;
+    void SetPageIndicatorJump(PageIndicatorJump jump) { pageIndicatorJump_ = std::move(jump); }
+    void SetPageIndicatorState(PageIndicatorState state);
+    std::uint64_t PageIndicatorRevision() const noexcept { return pageIndicatorRevision_; }
     /** @brief 设置桌面文件揭示回调（在资源管理器中定位） */
     void SetDesktopRevealCallback(DesktopPathAction callback) { desktopRevealCallback_ = std::move(callback); }
     /** @brief 设置桌面刷新回调 */
@@ -1462,6 +1474,7 @@ private:
             previewConfiguration = nullptr,
         bool* deterministicFailure = nullptr);
     bool IsPreviewWidget(const std::wstring& widgetId) const;
+    void PushPageIndicatorHost(lua_State* state);
 
     /**
      * @brief 向 Lua 状态机注册绘制 API
@@ -1637,6 +1650,9 @@ private:
     DesktopPathAction desktopOpenCallback_;            ///< 打开桌面路径的回调
     StorageMemberOpen storageMemberOpenCallback_;
     HostSettingsPageCallback hostSettingsPageCallback_;
+    PageIndicatorState pageIndicatorState_;
+    std::uint64_t pageIndicatorRevision_ = 0;
+    PageIndicatorJump pageIndicatorJump_;
     DesktopPathAction applicationLaunchCallback_;      ///< 启动已解析应用引用的回调
     DesktopPathAction desktopRevealCallback_;          ///< 在资源管理器中定位路径的回调
     DesktopRefreshCallback desktopRefreshCallback_;    ///< 刷新桌面的回调

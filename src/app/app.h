@@ -2357,6 +2357,8 @@ private:
     snowdesktop::page_mapping::State PageMappingState();
     snowdesktop::page_mapping::Services PageMappingServices();
     void ApplyPageMapping();
+    void RefreshPageIndicator();
+    void JumpFromPageIndicator(std::size_t index, std::uint64_t revision);
     /** @brief 清理溢出区空页（保留前 N-1 槽位页与末屏当前显示的空页）。 */
     void PruneEmptyOverflowPages();
     /** @brief 删除所在页面已经出现其他可见内容的 Guide 占位组件。 */

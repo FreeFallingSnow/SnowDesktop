@@ -4,6 +4,7 @@
 #include "common/l10n.h"
 #include "layout/page_navigation_rules.h"
 #include "layout/page_mapping.h"
+#include "widget/runtime/widget_engine.h"
 #include "widgets/collection_group_rules.h"
 #include "widgets/guide_widget_rules.h"
 #include <commctrl.h>
@@ -298,6 +299,7 @@ bool DesktopApp::CommitPageMutation(const std::function<void()>& change,
     ApplyDockWorkAreaReservation();
     RebuildContainersAndItems();
     LayoutItems();
+    RefreshPageIndicator();
     RefreshIconBitmapResolution();
     InvalidateDragStaticScene();
     if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
@@ -1613,6 +1615,49 @@ void DesktopApp::JumpToPageOffset(int targetOffset)
     RestoreDesktopWindowLayer();
 }
 
+void DesktopApp::RefreshPageIndicator()
+{
+    if (!widgetEngine_) return;
+    WidgetEngine::PageIndicatorState state;
+    const auto order = BuildMonitorRenderOrder();
+    if (!order.empty() && savedPageIds_.size() >= order.size())
+    {
+        const auto active = std::ranges::find(savedPageIds_, gridPages_[order.back()].id);
+        if (active != savedPageIds_.end())
+        {
+            state.fixedCount = order.size() - 1;
+            state.activeIndex = static_cast<std::size_t>(active - savedPageIds_.begin());
+            state.mappingRevision = pageMutationRevision_;
+            for (const auto index : order)
+                MixPageLayoutHash(state.mappingRevision, gridPages_[index].monitorId);
+            state.pageNames.reserve(savedPageIds_.size());
+            for (const auto& id : savedPageIds_)
+            {
+                MixPageLayoutHash(state.mappingRevision, id);
+                const auto found = savedPageNames_.find(id);
+                state.pageNames.push_back(found == savedPageNames_.end() ? L"" : found->second);
+            }
+        }
+    }
+    widgetEngine_->SetPageIndicatorState(std::move(state));
+}
+
+void DesktopApp::JumpFromPageIndicator(std::size_t index, std::uint64_t revision)
+{
+    // A page switch can hide the originating instance. Finish dispatching its
+    // input event before rebuilding the desktop layout and its hit regions.
+    uiAnimationScheduler_.ScheduleOnce(0, [this, index, revision](auto) {
+        if (exitRequested_ || !widgetEngine_ || widgetEngine_->PageIndicatorRevision() != revision ||
+            !desktopItemsReady_ || layoutReload_.Pending() || pageMutationActive_ ||
+            dragSession_.HasContext() || draggingWidget_ || resizingWidget_ ||
+            widgetAction_ != WidgetAction::None || barWidgetPointer_.dragging ||
+            gridPages_.empty() || index >= savedPageIds_.size() || index < gridPages_.size() - 1 ||
+            !PageIsNavigable(savedPageIds_[index])) return;
+        const int offset = static_cast<int>(index - (gridPages_.size() - 1));
+        if (offset != pageOffset_ && offset <= MaxPageOffset()) JumpToPageOffset(offset);
+    });
+}
+
 void DesktopApp::AddNewPage(bool notifyFailure, bool appendDuringDrag)
 {
     if (gridPages_.empty()) return;
@@ -1856,6 +1901,7 @@ void DesktopApp::MapPagesToMonitors()
 void DesktopApp::ApplyPageMapping()
 {
     snowdesktop::page_mapping::Apply(PageMappingState(), PageMappingServices());
+    RefreshPageIndicator();
 }
 
 /**
