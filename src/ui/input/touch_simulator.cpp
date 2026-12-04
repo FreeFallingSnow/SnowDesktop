@@ -1,9 +1,11 @@
 #include "touch_simulator.h"
 #include "low_level_mouse_hook.h"
+#include "diagnostics/diagnostic_log.h"
 #include "ui/render/demo_cursor.h"
 
 #include <algorithm>
 #include <array>
+#include <cwchar>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -371,11 +373,20 @@ private:
     void BeginContact(const Points& points, UINT count) noexcept
     {
         const DWORD pressedAt = GetTickCount();
+        const POINT point = points[0];
+        const bool trace = snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Menus);
+        const HWND window = trace ? WindowFromPoint(point) : nullptr;
         Begin(points, count);
         // Pointer-aware apps can consume injected touch without emitting a mouse press.
-        const POINT point = points[0];
         if (const HWND target = touchPressTarget.load(); target && count_ == 1)
             PostMessageW(target, TouchPressMessage, pressedAt, MAKELPARAM(point.x, point.y));
+        if (trace)
+        {
+            wchar_t message[176]{};
+            swprintf_s(message, L"TouchSimulation down time=%lu point=(%ld,%ld) hit=%p injected=%d",
+                pressedAt, point.x, point.y, window, count_ != 0);
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Menus, message, DiagnosticLogLevel::Debug);
+        }
     }
 
     void EndDrag(POINT point) noexcept

@@ -1616,17 +1616,21 @@ void DesktopApp::ShowWidgetContextMenu(
         const size_t target = FindWidgetIndexById(menuWidgetId);
         if (target >= widgets_.size() || widgets_[target].type != DesktopWidgetType::Collection)
             return;
+        POINT clientPoint = screenPoint;
+        if (!ScreenToClient(hwnd_, &clientPoint))
+            return;
+        // A different collection may have to wait for the existing close
+        // animation. Retire input queued for the outgoing popup before
+        // handing it a pending open.
+        if (GetOpenPopupWidget())
+            AdvanceFloatingPopupContentGeneration();
         if (IsCollectionPopupInteractive() && GetOpenPopupWidget() == &widgets_[target])
         {
             // The explicit Open command retains an already visible collection.
-            // Rebind outside-click notifications to the current interaction.
-            AdvanceFloatingPopupContentGeneration();
             UpdateFloatingPopupWindowBounds(false);
             return;
         }
-        POINT clientPoint = screenPoint;
-        if (ScreenToClient(hwnd_, &clientPoint))
-            OpenCollectionPopupAt(target, clientPoint);
+        OpenCollectionPopupAt(target, clientPoint);
         return;
     }
     case kContextWidgetOpenFolder:

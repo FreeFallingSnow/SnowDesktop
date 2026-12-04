@@ -591,8 +591,18 @@ public:
             return false;
         if (static_cast<LONG>(pressTime - openedAt_) <= 0)
             return true;
-        // The asynchronous observer may otherwise hit-test the application
-        // behind the menu after its owned windows have been repositioned.
+        // While the menu owns foreground, Windows delivers presses on its
+        // windows or our other surfaces to the menu loop. An external
+        // activation is handled separately. The global observation may run
+        // before that delivery and hit-test a different window.
+        const HWND foreground = snowdesktop::private_pointer::ForegroundWindow();
+        if (IsSessionWindow(foreground) || IsOwnerWindow(foreground))
+        {
+            TraceInput(L"defer-observed-touch", foreground, pressTime, MAKELPARAM(point.x, point.y));
+            return true;
+        }
+        // A menu can also be shown without taking foreground. Retain touches
+        // over its visible panes until Windows dispatches their messages.
         return std::ranges::any_of(popups_, [point](const auto& popup) {
             const RECT panel{popup->panelScreenOrigin.x, popup->panelScreenOrigin.y,
                 popup->panelScreenOrigin.x + popup->panelWidth,
