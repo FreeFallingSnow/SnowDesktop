@@ -48,6 +48,7 @@ constexpr UINT_PTR kSubmenuCloseTimer = 2;
 constexpr UINT_PTR kTextCaretTimer = 3;
 constexpr UINT kTextCaretBlinkMs = 530;
 constexpr UINT kCancelMessage = WM_APP + 0x311;
+constexpr UINT kCheckForegroundMessage = WM_APP + 0x312;
 std::atomic<HWND> gActiveRootMenu{ nullptr };
 std::atomic<std::uint64_t> gControlSession{0};
 
@@ -499,6 +500,7 @@ public:
                     // so an outside press need not generate WM_ACTIVATE.
                     // Close through the shared menu loop before the host
                     // handles the click, retaining ordinary click routing.
+                    TraceInput(L"outside-queued-press", message.hwnd, message.message);
                     Cancel();
                 }
                 if (!HandleAccessKeyMessage(message))
@@ -552,6 +554,7 @@ public:
             externalActivation_ ? ExitReason::ExternalActivation :
             result_.command ? ExitReason::Command :
             cancelledByEscape_ ? ExitReason::Escape : ExitReason::Cancelled;
+        TraceInput(L"result", rootWindow, result_.command, static_cast<LPARAM>(result_.reason));
         if (superseded_ || externalActivation_)
         {
             // Existing hosts only consume command. They must also see a
@@ -613,6 +616,7 @@ public:
             auto& contact = popup.touchContact;
             if (message == WM_POINTERDOWN && touched && IS_POINTER_PRIMARY_WPARAM(wParam))
             {
+                TraceInput(L"touch-down", hwnd, wParam, lParam);
                 ResetMenuTouchTap();
                 contact.Begin(wParam, screen);
                 popup.touchDownTime = static_cast<DWORD>(GetMessageTime());
@@ -631,6 +635,7 @@ public:
             {
                 if (message == WM_POINTERCAPTURECHANGED || touch::IsCanceled(wParam))
                 {
+                    TraceInput(L"touch-cancelled", hwnd, wParam, message);
                     contact.Reset();
                     return 0;
                 }
@@ -651,6 +656,7 @@ public:
                         ScrollHorizontalTo(popup, popup.touchStartHorizontalScroll - dx, false);
                     if (message == WM_POINTERUP)
                     {
+                        TraceInput(L"touch-up", hwnd, wParam, lParam);
                         const bool tap = popup.touchAction == TouchAction::Pending;
                         const POINT contactStart = contact.start;
                         POINT start = contactStart;
@@ -676,7 +682,12 @@ public:
                 }
                 return 0;
             }
-            if (touched) return 0;
+            if (touched)
+            {
+                if (message == WM_POINTERUP)
+                    TraceInput(L"touch-up-without-contact", hwnd, wParam, lParam);
+                return 0;
+            }
         }
         switch (message)
         {
@@ -716,6 +727,7 @@ public:
             }
             break;
         case WM_CANCELMODE:
+            TraceInput(L"cancel-mode", hwnd);
             Cancel();
             return 0;
         case WM_MOUSELEAVE:
@@ -871,17 +883,26 @@ public:
             return 0;
         case WM_ACTIVATE:
             if (snowdesktop::private_pointer::Active()) return 0;
-            if (popup.depth == 0 && LOWORD(wParam) == WA_INACTIVE &&
-                !closing_ && !IsSessionWindow(
-                    reinterpret_cast<HWND>(lParam)))
+            if (popup.depth == 0 && LOWORD(wParam) == WA_INACTIVE && !closing_)
             {
-                // Returning to the owner is an ordinary dismissal; another
-                // application or independent window keeps its new activation.
-                if (!IsOwnerWindow(reinterpret_cast<HWND>(lParam)))
-                    externalActivation_ = true;
-                PostMessageW(hwnd, kCancelMessage, 0, 0);
+                TraceInput(L"deactivate", hwnd, wParam, lParam);
+                // During presentation or cascade creation, focus can return
+                // to an owner before the contact finishes. Actual outside
+                // presses are handled by the menu loop and click observer.
+                PostMessageW(hwnd, kCheckForegroundMessage, 0, 0);
             }
             return 0;
+        case kCheckForegroundMessage:
+        {
+            const HWND foreground = snowdesktop::private_pointer::ForegroundWindow();
+            if (foreground && !IsSessionWindow(foreground) && !IsOwnerWindow(foreground))
+            {
+                TraceInput(L"outside-foreground", hwnd, 0, reinterpret_cast<LPARAM>(foreground));
+                externalActivation_ = true;
+                Cancel();
+            }
+            return 0;
+        }
         case WM_MOUSEACTIVATE:
             // Cascaded popup windows deliberately do not take activation away
             // from the root menu.  Without this explicit result Windows can
@@ -891,6 +912,7 @@ public:
         case WM_POINTERACTIVATE:
             return popup.depth > 0 ? PA_NOACTIVATE : PA_ACTIVATE;
         case kCancelMessage:
+            TraceInput(L"cancel-message", hwnd, wParam, lParam);
             if (lParam)
             {
                 const HWND foreground = reinterpret_cast<HWND>(lParam);
@@ -1262,8 +1284,7 @@ private:
 
     void StartOutsideClickObserver()
     {
-        if (snowdesktop::private_pointer::Active() || outsideClickHook_ || popups_.empty() ||
-            snowdesktop::private_pointer::ForegroundWindow() == popups_.front()->hwnd) return;
+        if (snowdesktop::private_pointer::Active() || outsideClickHook_ || popups_.empty()) return;
         previousOutsideClickController_ = outsideClickController_;
         outsideClickController_ = this;
         outsideClickHook_ = SetWindowsHookExW(WH_MOUSE_LL,OutsideMouseProc,GetModuleHandleW(nullptr),0);
@@ -2021,6 +2042,7 @@ private:
         const Item& item = (*popup.items)[index];
         if (!IsSelectable(item))
             return;
+        TraceInput(L"activate-item", popup.hwnd, item.command, popup.depth);
         if (!item.children.empty())
         {
             OpenSubmenu(popup, index, keyboard);
@@ -2128,10 +2150,13 @@ private:
 
     bool IsOwnerWindow(HWND hwnd) const
     {
-        if (!hwnd || !options_.owner)
+        if (!hwnd)
             return false;
-        return hwnd == options_.owner ||
-            GetAncestor(hwnd, GA_ROOT) == GetAncestor(options_.owner, GA_ROOT);
+        const HWND root = GetAncestor(hwnd, GA_ROOT);
+        const auto belongsTo = [hwnd, root](HWND owner) {
+            return owner && (hwnd == owner || (root && root == GetAncestor(owner, GA_ROOT)));
+        };
+        return belongsTo(options_.owner) || belongsTo(options_.zOrderOwner);
     }
 
     void HandleKey(WPARAM key)
@@ -3185,6 +3210,17 @@ private:
             }
         }
         return snapshot;
+    }
+
+    void TraceInput(const wchar_t* stage, HWND window, WPARAM detail = 0, LPARAM data = 0) const
+    {
+        if (!options_.eventPump.traceDiagnostic)
+            return;
+        std::wostringstream line;
+        line << L"ModernMenuInput stage=" << stage
+             << L" window=" << window << L" time=" << static_cast<DWORD>(GetMessageTime())
+             << L" detail=0x" << std::hex << detail << L" data=0x" << static_cast<ULONG_PTR>(data);
+        options_.eventPump.traceDiagnostic(line.str());
     }
 
     void TraceOwnedPopupZOrder(
