@@ -2864,12 +2864,12 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
         snowdesktop::winui::presenter_controls::BindInfoBarVisibility(moduleLoadNotice_);
         PageCards().Children().Append(moduleLoadNotice_);
     }
-    if (const auto file = SettingsPageSymbolFile(pageRoute.page))
+    if (SettingsPageSymbolFile(pageRoute.page))
     {
         shellSymbolNotice_ = muxc::InfoBar{};
         shellSymbolNotice_.IsClosable(false);
-        snowdesktop::winui::UpdateShellSymbolNotice(shellSymbolNotice_,
-            [this](auto key) { return Localize(key); }, *file, {});
+        shellSymbolNotice_.IsOpen(false);
+        snowdesktop::winui::presenter_controls::BindInfoBarVisibility(shellSymbolNotice_);
         PageCards().Children().Append(shellSymbolNotice_);
     }
     const auto addPlaceholder = [this](
@@ -3518,10 +3518,13 @@ void SettingsShell::RefreshModuleLoadNotice()
                 if (symbolNotice && symbolFile && self->shellSymbolNotice_ == symbolNotice)
                 {
                     const bool explorer = *symbolFile == SymbolFile::Explorer;
-                    snowdesktop::winui::UpdateShellSymbolNotice(symbolNotice,
-                        [self](auto key) { return self->Localize(key); }, *symbolFile,
-                        explorer ? snapshot.explorerSymbols : snapshot.taskbarSymbols,
-                        explorer && snapshot.showDesktopFallback);
+                    const auto& status = explorer ? snapshot.explorerSymbols : snapshot.taskbarSymbols;
+                    const bool systemFallback = explorer && snapshot.showDesktopFallback;
+                    if (status.phase == snowdesktop::taskbar_hook::SymbolPhase::Ready && !systemFallback)
+                        symbolNotice.IsOpen(false);
+                    else
+                        snowdesktop::winui::UpdateShellSymbolNotice(symbolNotice,
+                            [self](auto key) { return self->Localize(key); }, *symbolFile, status, systemFallback);
                 }
             });
     }
