@@ -415,6 +415,19 @@ ResolveDockWindowActivationObservationAction(
     return DockWindowActivationObservationAction::Activate;
 }
 
+inline HWND ReadDockRestoreForeground() noexcept
+{
+    const HWND foreground = GetForegroundWindow();
+    return foreground && IsWindowVisible(foreground) && !IsIconic(foreground) ? foreground : nullptr;
+}
+
+inline bool HasDockRestoreForegroundHandoff(HWND target, HWND previousForeground) noexcept
+{
+    const HWND foreground = ReadDockRestoreForeground();
+    return foreground && foreground != target && foreground != previousForeground &&
+        GetWindowThreadProcessId(foreground, nullptr) == GetWindowThreadProcessId(target, nullptr);
+}
+
 /**
  * @brief 判断最小化窗口是否应恢复到最大化状态。
  */

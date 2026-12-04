@@ -2911,6 +2911,14 @@ bool DockWindowTransition::OnAnimationFrame(
             CompleteRestoreAfterRenderFailure();
             return false;
         }
+        if (result == S_FALSE)
+        {
+            // The system command ran without cloaking the selected window.
+            // Keep the app's chosen restore and release the preparation lease.
+            if (diagnosticCallback_) diagnosticCallback_(L"Dock restore left to window procedure");
+            Finish();
+            return false;
+        }
         restoreCloak_.reset();
         RequestRestoreForAnimation();
         return IsActive();

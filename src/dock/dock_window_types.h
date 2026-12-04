@@ -49,14 +49,6 @@ enum class DockWindowMinimizeRequestRoute
 
 struct DockWindowActivationObservation
 {
-    struct SameThreadRestore
-    {
-        HWND previousForeground;
-        DWORD inputTime;
-        ULONGLONG requestedAt;
-        bool nativeRetryUsed = false;
-    };
-
     static constexpr ULONGLONG RestoreTimeoutMs = 5000;
     static constexpr ULONGLONG ActivationTimeoutMs = 1000;
 
@@ -64,7 +56,7 @@ struct DockWindowActivationObservation
     ULONGLONG deadline = 0;
     DWORD processId = 0;
     DWORD threadId = 0;
-    std::optional<SameThreadRestore> sameThreadRestore;
+    std::optional<HWND> foregroundBeforeNativeRestore;
 
     void Begin(bool restoring, ULONGLONG now, DWORD process, DWORD thread) noexcept;
 
