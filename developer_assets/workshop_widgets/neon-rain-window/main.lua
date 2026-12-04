@@ -61,7 +61,6 @@ local function loadTimeSettings(model)
 end
 
 local function setup()
-    local field = ripples.prepare()
     local model = {
         time = 0,
         dayStart = time.monotonic(),
@@ -70,8 +69,6 @@ local function setup()
         jumps = {},
         waves = {},
         flights = {},
-        field = field,
-        image = resource.createImage(ripples.width, ripples.height, table.concat(field.pixels)),
     }
     loadTimeSettings(model)
     return model
@@ -164,7 +161,7 @@ local function render(_, model)
     if geometry.region then
         draw.pushClip(pane.x, pane.y, pane.width, pane.height)
         scenery.drawWaterLight(atlas, pane, model.time, pixel, light)
-        if #model.waves > 0 then
+        if model.image and #model.waves > 0 then
             draw.imageFit(model.image, pane.x, pane.y, pane.width, pane.height, "fill", "center",
                 math.min(1, 0.52 + light * 0.48), "nearest")
         end
@@ -204,9 +201,15 @@ local function uploadRipples(model)
     local geometry = model.geometry
     if not geometry or not geometry.region then return end
     model.nextUpload = model.time + 0.055
+    -- The host can evaluate setup during the first draw.
+    model.field = model.field or ripples.prepare()
     local rgba = ripples.pixels(model.field, model.waves, model.time,
         geometry.pane, geometry.rippleDiameter)
-    resource.updateImage(model.image, rgba)
+    if model.image then
+        resource.updateImage(model.image, rgba)
+    else
+        model.image = resource.createImage(ripples.width, ripples.height, rgba)
+    end
 end
 
 local function advanceClock(model, now)
