@@ -30,6 +30,28 @@ namespace
 {
 
 constexpr UINT kDockWindowActivationObservationIntervalMs = 100;
+constexpr ULONGLONG kDockSameThreadRestoreRetryDelayMs = 150;
+constexpr ULONGLONG kDockSameThreadRestoreObservationMs = 500;
+
+using SameThreadRestore = snowdesktop::dock_window_rules::DockWindowActivationObservation::SameThreadRestore;
+
+std::optional<SameThreadRestore> CaptureDockSameThreadRestore(HWND target)
+{
+    const HWND foreground = GetForegroundWindow();
+    if (!foreground || foreground == target || !IsIconic(target) ||
+        !IsWindowVisible(target) || DockWindowsShareActivationGroup(target, foreground) ||
+        DockRestoreShowCommand(target) != SW_RESTORE)
+        return std::nullopt;
+
+    DWORD process = 0, foregroundProcess = 0;
+    const DWORD thread = GetWindowThreadProcessId(target, &process);
+    const DWORD foregroundThread = GetWindowThreadProcessId(foreground, &foregroundProcess);
+    LASTINPUTINFO input{sizeof(input)};
+    if (!thread || thread != foregroundThread || process != foregroundProcess ||
+        !GetLastInputInfo(&input))
+        return std::nullopt;
+    return SameThreadRestore{foreground, input.dwTime, GetTickCount64()};
+}
 
 void IssueDockNativeMinimize(HWND target)
 {
@@ -122,10 +144,10 @@ bool ActivateDockWindowForeground(HWND target, HWND activationTarget)
             });
 }
 
-void RequestDockWindowShow(HWND target, bool wasMinimized)
+bool RequestDockWindowShow(HWND target, bool wasMinimized)
 {
     if (!target || !IsWindow(target))
-        return;
+        return false;
     const int showCommand = wasMinimized ? DockRestoreShowCommand(target) : SW_SHOW;
     LogDockWindowActivation(target, L"show-request", showCommand);
     SetLastError(ERROR_SUCCESS);
@@ -159,6 +181,7 @@ void RequestDockWindowShow(HWND target, bool wasMinimized)
                 SwitchToThisWindow(target, FALSE);
                 LogDockWindowActivation(target, L"after-switch-fallback");
             });
+    return showAccepted != FALSE;
 }
 
 } // namespace
@@ -230,9 +253,12 @@ DesktopApp::RequestDockWindowActivation(
         outcome.restored = !wasMinimized;
         return outcome;
     }
-    BeginDockWindowActivationObservation(
-        target, wasMinimized);
-    RequestDockWindowShow(target, wasMinimized);
+    const auto sameThreadRestore = wasMinimized ? CaptureDockSameThreadRestore(target) : std::nullopt;
+    BeginDockWindowActivationObservation(target, wasMinimized);
+    if (RequestDockWindowShow(target, wasMinimized) && sameThreadRestore)
+        if (auto found = dockWindowActivationObservations_.find(target);
+            found != dockWindowActivationObservations_.end())
+            found->second.sameThreadRestore = sameThreadRestore;
     const DockWindowActivationOutcome outcome =
         ActivateDockWindowAfterShow(target, wasMinimized);
     UpdateDockWindowActivationObservation(target, outcome);
@@ -267,6 +293,7 @@ bool DesktopApp::ObserveDockPromotionActivation(HWND foreground)
     if (!foreground || foreground != GetForegroundWindow()) return false;
     for (const auto& [target, observation] : dockWindowActivationObservations_)
     {
+        if (observation.sameThreadRestore) continue;
         DWORD process = 0;
         const DWORD thread = GetWindowThreadProcessId(target, &process);
         if (!observation.Matches(process, thread) || IsIconic(target) ||
@@ -290,6 +317,14 @@ void DesktopApp::UpdateDockWindowActivationObservation(
     if (found == dockWindowActivationObservations_.end() ||
         !outcome.restored)
     {
+        return;
+    }
+    if (outcome.foreground && outcome.responsive && found->second.sameThreadRestore)
+    {
+        // A sibling window can take foreground back while the restore settles.
+        // Keep observing this request before releasing its activation state.
+        LogDockWindowActivation(target, L"same-thread-restore-foreground");
+        found->second.Restored(GetTickCount64());
         return;
     }
     if (outcome.foreground ||
@@ -370,15 +405,60 @@ void DesktopApp::OnDockWindowActivationObservationTimer(
             IsDockWindowActivationForeground(target, target);
         const bool rootWindowSafe = valid &&
             !ShouldSkipSynchronousWindowActivation(target);
+        const bool iconic = valid && IsIconic(target);
+        const bool closePending = valid && IsDockWindowClosePending(target);
+        if (auto& restore = found->second.sameThreadRestore)
+        {
+            LASTINPUTINFO input{sizeof(input)};
+            const HWND currentForeground = GetForegroundWindow();
+            const ULONGLONG elapsed = now - restore->requestedAt;
+            const bool stillRequested = valid && rootWindowSafe && !closePending &&
+                IsWindowVisible(target) && elapsed < kDockSameThreadRestoreObservationMs &&
+                (currentForeground == target || currentForeground == restore->previousForeground) &&
+                GetWindowThreadProcessId(currentForeground, nullptr) == thread &&
+                GetLastInputInfo(&input) && input.dwTime == restore->inputTime;
+            if (!stillRequested)
+            {
+                found->second.sameThreadRestore.reset();
+                if (!valid || iconic || !foreground)
+                {
+                    LogDockWindowActivation(target, L"same-thread-restore-observation-ended");
+                    CancelDockWindowActivationObservation(target);
+                    continue;
+                }
+            }
+            else if (iconic)
+            {
+                if (!restore->nativeRetryUsed && elapsed >= kDockSameThreadRestoreRetryDelayMs &&
+                    currentForeground == restore->previousForeground)
+                {
+                    // Consume the retry before posting. The native command lets
+                    // the application handle restore through its window procedure.
+                    restore->nativeRetryUsed = true;
+                    if (DockRestoreShowCommand(target) == SW_RESTORE && IsIconic(target))
+                    {
+                        SetLastError(ERROR_SUCCESS);
+                        const BOOL posted = PostMessageW(target, WM_SYSCOMMAND, SC_RESTORE, 0);
+                        const DWORD error = posted ? ERROR_SUCCESS : GetLastError();
+                        LogDockWindowActivation(target, L"same-thread-native-restore", SC_RESTORE, posted, error);
+                    }
+                }
+                continue;
+            }
+            else if (currentForeground == target)
+            {
+                continue;
+            }
+        }
         const bool retryExpired = found->second.Expired(now);
         const auto action =
             snowdesktop::dock_window_rules::
                 ResolveDockWindowActivationObservationAction(
                     valid,
-                    valid && IsDockWindowClosePending(target),
+                    closePending,
                     rootWindowSafe,
                     found->second.awaitingRestore,
-                    valid && IsIconic(target),
+                    iconic,
                     foreground,
                     retryExpired);
         if (action == snowdesktop::dock_window_rules::
