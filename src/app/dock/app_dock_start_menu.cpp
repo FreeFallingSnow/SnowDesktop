@@ -24,9 +24,12 @@ struct WinKeyStartTapState
     std::atomic<bool> enabled{false};
     std::atomic<bool> pending{false};
     std::atomic<bool> running{false};
+    // Zero is empty. Store the 32-bit message time plus one, including at tick wrap.
+    std::atomic<ULONGLONG> wallpaperMiddlePressTime{0};
     HANDLE stop = nullptr;
     std::thread worker;
     DWORD tapCandidate = 0;
+    DWORD tapStartedAt = 0;
     unsigned showDesktopWinKeys = 0;
     bool showDesktopDDown = false;
     bool failureLogged = false;
@@ -101,22 +104,32 @@ LRESULT CALLBACK WinKeyStartProc(int code, WPARAM message, LPARAM data)
         if (!win || injected || ModifierDown() || KeyDown(input.vkCode == VK_LWIN ? VK_RWIN : VK_LWIN))
             state.tapCandidate = 0;
         else if (!KeyDown(static_cast<int>(input.vkCode)))
-            state.tapCandidate = state.enabled.load(std::memory_order_acquire) ? input.vkCode : 0;
+        {
+            state.wallpaperMiddlePressTime.store(0, std::memory_order_release);
+            state.tapStartedAt = input.time;
+            state.tapCandidate = input.vkCode;
+        }
     }
     if (win && up && !injected && state.tapCandidate == input.vkCode)
     {
         state.tapCandidate = 0;
+        const auto middlePress = state.wallpaperMiddlePressTime.exchange(0, std::memory_order_acq_rel);
+        const bool wallpaperChord = middlePress &&
+            static_cast<DWORD>(middlePress - 1) - state.tapStartedAt <= input.time - state.tapStartedAt;
         const HWND target = state.target.load(std::memory_order_acquire);
-        const UINT id = TapMessage();
-        // Physical chords always go to Windows. If UIPI blocks the lone-tap
-        // replacement, let Windows receive the original key-up as well.
-        if (state.enabled.load(std::memory_order_acquire) && target && id &&
-            !ModifierDown() && MaskNativeStartAndRelease(input.vkCode))
+        const bool protectedStart = !wallpaperChord && target && state.enabled.load(std::memory_order_acquire);
+        const UINT startMessage = protectedStart ? TapMessage() : 0;
+        // A wallpaper chord belongs to the desktop. Open Start only for a lone tap.
+        // If replacement input is blocked, pass through the physical key-up.
+        if ((wallpaperChord || startMessage) && !ModifierDown() && MaskNativeStartAndRelease(input.vkCode))
         {
-            state.pending.store(true, std::memory_order_release);
-            if (!PostMessageW(target, id, 0, 0) &&
-                state.pending.exchange(false, std::memory_order_acq_rel))
-                NativeStartMenu::Toggle();
+            if (startMessage)
+            {
+                state.pending.store(true, std::memory_order_release);
+                if (!PostMessageW(target, startMessage, 0, 0) &&
+                    state.pending.exchange(false, std::memory_order_acq_rel))
+                    NativeStartMenu::Toggle();
+            }
             return 1;
         }
     }
@@ -131,6 +144,7 @@ void TapThread(WinKeyStartTapState* state, std::promise<DWORD>* started)
         MSG message{};
         PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
         state->tapCandidate = 0;
+        state->wallpaperMiddlePressTime.store(0, std::memory_order_release);
         state->showDesktopWinKeys = 0;
         state->showDesktopDDown = false;
         hook = SetWindowsHookExW(WH_KEYBOARD_LL, WinKeyStartProc, GetModuleHandleW(nullptr), 0);
@@ -236,6 +250,12 @@ void SyncWinKeyShowDesktopObserver(HWND target)
     if (previous)
         RemovePropW(previous, dock_minimize::kShowDesktopActionProperty);
     SyncTapThread(state);
+}
+
+void ObserveWallpaperMiddlePress(DWORD messageTime) noexcept
+{
+    TapState().wallpaperMiddlePressTime.store(static_cast<ULONGLONG>(messageTime) + 1,
+        std::memory_order_release);
 }
 
 void StopWinKeyStartTap()

@@ -10,6 +10,7 @@
 #include "platform/window_support/window_support_protocol.h"
 #include "settings/animation_settings.h"
 #include "shell/power_user_menu.h"
+#include "shell/win_key_start_tap.h"
 #include "taskbar_hook/show_desktop_hook_protocol.h"
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
@@ -90,14 +91,16 @@ bool DesktopApp::BeginWindowEdgeRevealPress(POINT point, WPARAM buttons)
         snowdesktop::private_pointer::Capture() || !IsDesktopWallpaperPoint(point, buttons))
         return false;
 
+    const auto pressTime = static_cast<DWORD>(GetMessageTime());
     POINT screenPoint = point;
-    if (ClientToScreen(hwnd_, &screenPoint) && snowdesktop::modern_menu::ConsumeOutsideMiddlePress(
-            static_cast<DWORD>(GetMessageTime()), screenPoint))
+    if (ClientToScreen(hwnd_, &screenPoint) && snowdesktop::modern_menu::ConsumeOutsideMiddlePress(pressTime, screenPoint))
         return false;
 
     snowdesktop::private_pointer::SetPointerCapture(hwnd_);
     if (snowdesktop::private_pointer::Capture() != hwnd_) return false;
     windowEdgeRevealPress_ = point;
+    if (!snowdesktop::private_pointer::Active())
+        snowdesktop::ObserveWallpaperMiddlePress(pressTime);
     return true;
 }
 
@@ -123,10 +126,13 @@ void DesktopApp::CancelWindowEdgeRevealClick()
 
 bool DesktopApp::IsDesktopWallpaperPoint(POINT point, WPARAM buttons, bool allowAlt) const
 {
+    // Folder previews reserve their displayed bounds for input. Alt passthrough
+    // still waits until the popup closes before exposing the system desktop.
+    const bool popupOwnsOutsidePress = IsCollectionPopupInteractive() && (allowAlt || !dockFolderPopupOpen_);
     RECT client{};
     if (!customDesktopVisible_ || desktopPassthroughActive_ || !GetClientRect(hwnd_, &client) ||
         !PtInRect(&client, point) || IsPointInUsageGuide(point) || HasActiveContextMenuSession() ||
-        IsCollectionPopupInteractive() || IsPointOccludedByOpenPopup(point) || quickNavigation_->open ||
+        popupOwnsOutsidePress || IsPointOccludedByOpenPopup(point) || quickNavigation_->open ||
         mouseDown_ || marqueeActive_ ||
         IsDesktopPlacementDragActive() || dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
         (buttons & (MK_CONTROL | MK_SHIFT | MK_LBUTTON | MK_RBUTTON | MK_XBUTTON1 | MK_XBUTTON2)) ||
