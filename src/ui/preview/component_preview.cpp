@@ -880,9 +880,10 @@ Window::LoadDesktopWallpaperBackdrop()
         wallpaperEngineCache_.reset();
         desktopWallpaperEngineFrame_.reset();
     }
+    const RECT sample = model_.cards[currentCard_].barBackdropBounds.value_or(anchor_.popupScreenRect);
     const POINT anchor{
-        (anchor_.popupScreenRect.left + anchor_.popupScreenRect.right) / 2,
-        (anchor_.popupScreenRect.top + anchor_.popupScreenRect.bottom) / 2,
+        (sample.left + sample.right) / 2,
+        (sample.top + sample.bottom) / 2,
     };
     const HMONITOR selectedMonitor = MonitorFromPoint(anchor,
         MONITOR_DEFAULTTONEAREST);
@@ -1324,12 +1325,10 @@ bool Window::RenderCurrent()
     const int cardRadius = Scale(std::min(8, panelRadiusDip_), dpi_);
     snowdesktop::widget_preview::Wallpaper wallpaper;
     bool lightStage = card.lightStage;
+    const widget_preview::Wallpaper* desktopWallpaper = desktopWallpaperEngineFrame_
+        ? desktopWallpaperEngineFrame_.get() : &desktopWallpaper_;
     if (!barPreview)
     {
-        const widget_preview::Wallpaper* desktopWallpaper =
-            desktopWallpaperEngineFrame_
-            ? desktopWallpaperEngineFrame_.get()
-            : &desktopWallpaper_;
         if (card.useDesktopWallpaperStage && !desktopWallpaper->pixels.empty())
         {
             RECT screenCard = cardRect_;
@@ -1366,12 +1365,25 @@ bool Window::RenderCurrent()
             menu_icon::ResolvePalette(lightStage).separator);
     }
 
-    const StagePlacement stagePlacement{
+    StagePlacement stagePlacement{
         cardWidth, cardHeight,
         previewRect_.left - cardRect_.left,
         previewRect_.top - cardRect_.top,
         lightStage,
         barPreview ? nullptr : &wallpaper, barPreview };
+    if (barPreview && card.barBackdropBounds && !desktopWallpaper->pixels.empty())
+    {
+        const RECT& bounds = *card.barBackdropBounds;
+        const POINT center{(bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2};
+        if (PtInRect(&desktopWallpaperBounds_, center))
+        {
+            stagePlacement.canvasWidth = desktopWallpaper->width;
+            stagePlacement.canvasHeight = desktopWallpaper->height;
+            stagePlacement.offsetX = bounds.left - desktopWallpaperBounds_.left;
+            stagePlacement.offsetY = bounds.top - desktopWallpaperBounds_.top;
+            stagePlacement.wallpaper = desktopWallpaper;
+        }
+    }
 
     std::wstring frameCacheKey = card.cacheKey.empty()
         ? std::wstring{}
@@ -1385,8 +1397,8 @@ bool Window::RenderCurrent()
             std::to_wstring(stagePlacement.offsetY) +
             (stagePlacement.lightTheme ? L":light" : L":dark") + L":" +
             std::to_wstring(
-                snowdesktop::widget_preview::WallpaperFingerprint(
-                    wallpaper));
+                stagePlacement.wallpaper ? snowdesktop::widget_preview::WallpaperFingerprint(
+                    *stagePlacement.wallpaper) : 0);
     }
     Bitmap rendered;
     if (!frameCacheKey.empty())
@@ -1633,6 +1645,18 @@ void Window::SelectRelative(int delta)
     if (next == static_cast<int>(currentCard_)) return;
     currentCard_ = static_cast<size_t>(next);
     componentHovered_ = false;
+    const Card& nextCard = model_.cards[currentCard_];
+    const RECT sample = nextCard.barBackdropBounds.value_or(anchor_.popupScreenRect);
+    const POINT center{(sample.left + sample.right) / 2, (sample.top + sample.bottom) / 2};
+    if (nextCard.useDesktopWallpaperStage && !PtInRect(&desktopWallpaperBounds_, center))
+    {
+        desktopWallpaperEngineFrame_.reset();
+        if (LoadDesktopWallpaperBackdrop() == WallpaperBackdropLoadResult::WaitingForCapture)
+        {
+            waitingForWallpaperEngineFrame_ = true;
+            return;
+        }
+    }
     RenderCurrent();
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
 }

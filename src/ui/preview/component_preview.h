@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -129,8 +130,10 @@ struct Card
     bool lightStage = false;
     /// Optional fixed stage shared by the full card and component crop.
     std::shared_ptr<const widget_preview::Wallpaper> stageWallpaper;
-    /// Recreate the current static Windows wallpaper behind the preview card.
+    /// Use the current Windows wallpaper for the card or the bar material.
     bool useDesktopWallpaperStage = false;
+    /// Screen coordinates of the source bar sample, when the card previews a bar.
+    std::optional<RECT> barBackdropBounds;
     /// Includes component/mode/DPI/menu theme/personalization identity.
     std::wstring cacheKey;
     /// Called only after the exact final card viewport is known.

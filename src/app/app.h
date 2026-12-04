@@ -1977,13 +1977,15 @@ private:
     // ── Context menus ───────────────────────────────────────
     /** @brief 显示桌面背景上下文菜单。 @param screenPoint 屏幕坐标 */
     void ShowBackgroundContextMenu(POINT screenPoint);
-    enum class AddWidgetSurface { Desktop, Dock, StatusBar, MergedBar };
+    enum class AddWidgetSurface { Dock, StatusBar, MergedBar };
     /** @brief 显示精简的“添加组件”菜单。 @param screenPoint 菜单锚点 */
-    void ShowAddWidgetMenu(POINT screenPoint,
-        AddWidgetSurface surface = AddWidgetSurface::Desktop,
-        HWND owner = nullptr);
-    void AppendBarAddWidgetMenu(HMENU menu, AddWidgetSurface surface);
-    bool ShowBarAddWidgetMenuForCommand(UINT command, POINT screenPoint, HWND owner);
+    void ShowAddWidgetMenu(POINT screenPoint);
+    void AppendBarAddWidgetMenu(HMENU menu);
+    UINT ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND owner,
+        AddWidgetSurface surface, HMONITOR monitor, bool placeOutsideDock,
+        std::function<bool(UINT, std::vector<snowdesktop::modern_menu::Item>&)> keepOpen,
+        std::function<void()>& applyWidget, snowdesktop::modern_menu::ExitReason* exitReason,
+        const std::function<void(snowdesktop::modern_menu::Options&)>& configure);
     snowdesktop::component_preview::Model BuildAddWidgetMenuPreview(
         UINT command, const std::wstring& packageId = {},
         std::optional<snowdesktop::WidgetBarPosition> barTarget = std::nullopt);
