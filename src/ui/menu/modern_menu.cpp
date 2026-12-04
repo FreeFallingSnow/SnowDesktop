@@ -1274,7 +1274,10 @@ private:
         CalculateLayout(*popup);
         PlacePopup(*popup, anchor, parent);
 
-        const DWORD extendedStyle = WS_EX_LAYERED | WS_EX_TOOLWINDOW |
+        // The composed opaque menu supplies its own transparent shadow margin.
+        // A redirected HWND bitmap can show through there as a black frame.
+        const DWORD extendedStyle = WS_EX_TOOLWINDOW |
+            (blurEnabled_ ? WS_EX_LAYERED : WS_EX_NOREDIRECTIONBITMAP) |
             (options_.topmost ? WS_EX_TOPMOST : 0) |
             (depth > 0 ? WS_EX_NOACTIVATE : 0);
         HWND owner = depth > 0 && !popups_.empty()
@@ -1292,7 +1295,8 @@ private:
         if (!popup->hwnd)
             return false;
 
-        if (!SetLayeredWindowAttributes(popup->hwnd, 0, 255, LWA_ALPHA))
+        if (blurEnabled_ &&
+            !SetLayeredWindowAttributes(popup->hwnd, 0, 255, LWA_ALPHA))
         {
             DestroyWindow(popup->hwnd);
             return false;
@@ -3470,7 +3474,7 @@ private:
             setDwmWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
                 &darkMode, sizeof(darkMode));
         // Opaque menus already draw their rounded panel and shadow into the
-        // layered bitmap.  Letting DWM decorate the complete HWND would add
+        // composition surface. Letting DWM decorate the complete HWND would add
         // a second outline around the transparent shadow margin.
         const DWM_WINDOW_CORNER_PREFERENCE corner = blurEnabled_
             ? DWMWCP_ROUND : DWMWCP_DONOTROUND;
