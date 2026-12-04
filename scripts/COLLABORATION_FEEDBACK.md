@@ -374,6 +374,8 @@
 
 - **冻结输入差异续证（2026-12-03）**。Task `task-7fb6239621f74139a45fbf57cf6eea5c` 的诊断批次 `5dee825680194d41a0bf6c0bc74ad6b9` 修订 0、Run `4450b734bab740caa4111090dfa3041a` 在源码捕获前返回 `Frozen batch inputs changed before source capture.`，未编译，结果引用的批次日志尚未生成。源码核对 `New-CandidateBatchCapture` 只比较整体摘要，回执未标出差异字段或路径，因此实际变化来源待确认。对照本任务两份输入后以同一 Task 续修，批次 `66be143d55e44396bfbb47e1842b2e97`、Run `daec867e253749d893a9e464afdc09d9` 构建、激活及定向检查通过。后续可在保留摘要校验时输出有界的变化字段与现有证据路径。
 
+- **跨工具会话观察续证（2026-12-04）**。Task `win10-menu-black-frame` 的原 `ready-and-wait` 工具会话失效后，`scripts/build.bat wait` 观察批次 `00f77ca7e8be4f7192b2deb9e49a4b79` 修订 0，退出 1 并返回 `Candidate observed tools/environment changed; capture a new context. Changed fields: PATH, tools.`。`status -Batch` 和已归档回执确认原 Run `8a2d766fb96c4e9e931630985b836795` 构建通过。再次出现只读续等需要另查归档结果的情况，建议在该错误上附原回执路径。沿用原构建，无需重提。
+
 ### CF-015 模块计划无法声明临时定向验证
 
 - **正式和临时检查无法同报（2026-11-27）**：Task `launcher-optional-missing`、批次 `1b12c09908f947d4b0787a0128b328ce` 修订 0 同时需要本地化、启动契约及隔离 Steam 目录探针。首次 `plan -Scope module -Suites selected -TemporaryVerification …` 返回 `TemporaryVerification describes the separate observation for a module plan with -Suites none.`，修正为在同一计划理由中记录临时探针，继续保留两项正式检查。未由此新增构建。临时探针暂无结构化的计划引用，后续可允许同一模块计划同时声明正式测试和独立临时观察。
@@ -696,6 +698,8 @@
 - **启动后的续证（2026-12-03）**。Task `collection-renderer-menu-visibility-dec02` 的 Run `c3c6299c92b645ef976f61d101aa34f1` 产品及 12 项测试通过。批次首次激活记录 `New application exited during startup: 0` 并恢复旧文件；同一 Run 的后续激活回执为 `activated`，运行文件哈希相符。首次退出的原因尚未确认。可在汇总回执中链接同一 Run 的最新激活状态，避免重复替换、重启或构建。
 
 - **正常退出超时续证（2026-12-03）**。Task `icon-sphere-click-tooltip-dec03` 在批次 `efc9af45222149bb9d1ad844ab101135` 修订 0、Run `ac57565586a4413ea72b35fb352aca7b` 完成 Release 和 3 项定向测试。自动激活与首次补切均返回 `Application did not exit gracefully; runtime was retained.`，两次均未替换文件。旧宿主随后被观察为无响应。用户要求重试后，`scripts/build_activate.ps1 -ArtifactRun ac57565586a4413ea72b35fb352aca7b` 从另一个正在运行的宿主进程正常切换，核对了启动进程及 EXE 哈希，整个恢复复用了同一候选。旧进程无响应的原因待查。
+
+- **正常退出超时续证（2026-12-04）**。Task `win10-menu-black-frame` 的批次 `00f77ca7e8be4f7192b2deb9e49a4b79`、Run `8a2d766fb96c4e9e931630985b836795` 成功编译并导出 Release 产物。自动激活返回 `Application did not exit gracefully; runtime was retained.`，替换文件数为零。原 PID `572` 已退出后，用 `scripts/build_activate.ps1 -ArtifactRun 8a2d766fb96c4e9e931630985b836795` 成功将新的宿主进程 `16868` 切换为 `5136`，核对了运行路径与 EXE 哈希。原超时原因待查，复用同一产物完成切换。
 
 ### CF-035 共同 Run 的验收入口未提示按批次绑定
 
