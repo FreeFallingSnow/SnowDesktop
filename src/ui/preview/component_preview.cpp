@@ -1173,9 +1173,10 @@ bool Window::RenderCurrent()
     if (!hwnd_ || model_.Empty() || currentCard_ >= model_.cards.size())
         return false;
     Card& card = model_.cards[currentCard_];
+    const bool barPreview = card.applySettings.barPosition != WidgetBarPosition::Desktop;
     const int padding = Scale(16, dpi_);
     const int gap = Scale(8, dpi_);
-    const int previewInset = Scale(8, dpi_);
+    const int previewInset = barPreview ? 0 : Scale(8, dpi_);
     const int titleHeight = Scale(24, dpi_);
     const int pagerHeight = model_.cards.size() > 1 ? Scale(28, dpi_) : 0;
     const int optionHeight = Scale(30, dpi_);
@@ -1316,68 +1317,61 @@ bool Window::RenderCurrent()
     const int previewLeft = (width_ - previewWidth) / 2;
     previewRect_ = { previewLeft, cardTop + previewInset,
         previewLeft + previewWidth, cardTop + previewInset + previewHeight };
-    cardRect_ = { padding, cardTop, width_ - padding,
+    cardRect_ = barPreview ? previewRect_ : RECT{ padding, cardTop, width_ - padding,
         previewRect_.bottom + previewInset };
     const int cardWidth = cardRect_.right - cardRect_.left;
     const int cardHeight = cardRect_.bottom - cardRect_.top;
     const int cardRadius = Scale(std::min(8, panelRadiusDip_), dpi_);
     snowdesktop::widget_preview::Wallpaper wallpaper;
-    const widget_preview::Wallpaper* desktopWallpaper =
-        desktopWallpaperEngineFrame_
-        ? desktopWallpaperEngineFrame_.get()
-        : &desktopWallpaper_;
-    if (card.useDesktopWallpaperStage &&
-        !desktopWallpaper->pixels.empty())
+    bool lightStage = card.lightStage;
+    if (!barPreview)
     {
-        RECT screenCard = cardRect_;
-        OffsetRect(&screenCard, destination.x, destination.y);
-        wallpaper = snowdesktop::widget_preview::CropWallpaper(
-            *desktopWallpaper, desktopWallpaperBounds_, screenCard);
-    }
-    if (wallpaper.pixels.empty() && card.stageWallpaper &&
-        !card.stageWallpaper->pixels.empty())
-    {
-        wallpaper = snowdesktop::widget_preview::GenerateWallpaper(
-            *card.stageWallpaper, cardWidth, cardHeight);
-    }
-    if (wallpaper.pixels.empty())
-    {
-        wallpaper = snowdesktop::widget_preview::GenerateWallpaper(
-            cardWidth, cardHeight, card.lightStage);
-    }
-    const bool lightStage = card.useDesktopWallpaperStage
-        ? snowdesktop::widget_preview::WallpaperIsLight(wallpaper)
-        : card.lightStage;
-    const auto cardPalette = menu_icon::ResolvePalette(lightStage);
-    Bitmap cardStage;
-    cardStage.width = wallpaper.width;
-    cardStage.height = wallpaper.height;
-    cardStage.pixels = wallpaper.pixels;
-    for (int y = 0; y < cardStage.height; ++y)
-    {
-        for (int x = 0; x < cardStage.width; ++x)
+        const widget_preview::Wallpaper* desktopWallpaper =
+            desktopWallpaperEngineFrame_
+            ? desktopWallpaperEngineFrame_.get()
+            : &desktopWallpaper_;
+        if (card.useDesktopWallpaperStage && !desktopWallpaper->pixels.empty())
         {
-            const float coverage = detail::RoundedRectangleCoverage(
-                static_cast<float>(x) + 0.5f,
-                static_cast<float>(y) + 0.5f,
-                0.0f, 0.0f,
-                static_cast<float>(cardStage.width),
-                static_cast<float>(cardStage.height),
-                static_cast<float>(cardRadius));
-            ApplyPremultipliedCoverage(cardStage.pixels[
-                static_cast<size_t>(y) * cardStage.width + x], coverage);
+            RECT screenCard = cardRect_;
+            OffsetRect(&screenCard, destination.x, destination.y);
+            wallpaper = snowdesktop::widget_preview::CropWallpaper(
+                *desktopWallpaper, desktopWallpaperBounds_, screenCard);
         }
+        if (wallpaper.pixels.empty() && card.stageWallpaper && !card.stageWallpaper->pixels.empty())
+            wallpaper = snowdesktop::widget_preview::GenerateWallpaper(
+                *card.stageWallpaper, cardWidth, cardHeight);
+        if (wallpaper.pixels.empty())
+            wallpaper = snowdesktop::widget_preview::GenerateWallpaper(
+                cardWidth, cardHeight, card.lightStage);
+        if (card.useDesktopWallpaperStage)
+            lightStage = snowdesktop::widget_preview::WallpaperIsLight(wallpaper);
+        Bitmap cardStage{wallpaper.width, wallpaper.height, wallpaper.pixels};
+        for (int y = 0; y < cardStage.height; ++y)
+        {
+            for (int x = 0; x < cardStage.width; ++x)
+            {
+                const float coverage = detail::RoundedRectangleCoverage(
+                    static_cast<float>(x) + 0.5f,
+                    static_cast<float>(y) + 0.5f,
+                    0.0f, 0.0f,
+                    static_cast<float>(cardStage.width),
+                    static_cast<float>(cardStage.height),
+                    static_cast<float>(cardRadius));
+                ApplyPremultipliedCoverage(cardStage.pixels[
+                    static_cast<size_t>(y) * cardStage.width + x], coverage);
+            }
+        }
+        DrawBitmap(dc, cardStage, cardRect_);
+        RoundedOutline(pixels, width_, height_, previewRect_, Scale(6, dpi_),
+            menu_icon::ResolvePalette(lightStage).separator);
     }
-    DrawBitmap(dc, cardStage, cardRect_);
 
     const StagePlacement stagePlacement{
         cardWidth, cardHeight,
         previewRect_.left - cardRect_.left,
         previewRect_.top - cardRect_.top,
         lightStage,
-        &wallpaper };
-    RoundedOutline(pixels, width_, height_, previewRect_, Scale(6, dpi_),
-        cardPalette.separator);
+        barPreview ? nullptr : &wallpaper, barPreview };
 
     std::wstring frameCacheKey = card.cacheKey.empty()
         ? std::wstring{}
@@ -1436,8 +1430,9 @@ bool Window::RenderCurrent()
         }
     }
     DrawBitmap(dc, rendered, previewRect_);
-    RoundedOutline(pixels, width_, height_, cardRect_, cardRadius,
-        cardPalette.separator);
+    if (!barPreview)
+        RoundedOutline(pixels, width_, height_, cardRect_, cardRadius,
+            menu_icon::ResolvePalette(lightStage).separator);
 
     int controlsY = cardRect_.bottom;
     previousButton_ = {};

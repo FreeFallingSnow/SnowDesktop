@@ -541,6 +541,7 @@ void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
     const HMONITOR monitor = MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST);
     HMENU menu = CreateDockContextMenu(merged, monitor);
     if (!menu) { ClearMenuIcons(); return; }
+    if (dock) AppendBarAddWidgetMenu(menu, merged ? AddWidgetSurface::MergedBar : AddWidgetSurface::Dock);
     const bool horizontalDivider = dock && dock->GetInsertionStyle() == BarStyle::HBar;
     if (separatorPosition || !separatorId.empty()) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     if (separatorPosition)
@@ -602,6 +603,7 @@ void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
         RequestLayoutSave();
         return;
     }
+    if (ShowBarAddWidgetMenuForCommand(command, screenPoint, hwnd_)) return;
     if (!powerUserMenu || !snowdesktop::power_user_menu::Execute(command, ShellLaunchOwnerHwnd(hwnd_)))
         ExecuteDockContextMenuCommand(command, hwnd_, monitor);
 }

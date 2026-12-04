@@ -1977,10 +1977,16 @@ private:
     // ── Context menus ───────────────────────────────────────
     /** @brief 显示桌面背景上下文菜单。 @param screenPoint 屏幕坐标 */
     void ShowBackgroundContextMenu(POINT screenPoint);
+    enum class AddWidgetSurface { Desktop, Dock, StatusBar, MergedBar };
     /** @brief 显示精简的“添加组件”菜单。 @param screenPoint 菜单锚点 */
-    void ShowAddWidgetMenu(POINT screenPoint);
+    void ShowAddWidgetMenu(POINT screenPoint,
+        AddWidgetSurface surface = AddWidgetSurface::Desktop,
+        HWND owner = nullptr);
+    void AppendBarAddWidgetMenu(HMENU menu, AddWidgetSurface surface);
+    bool ShowBarAddWidgetMenuForCommand(UINT command, POINT screenPoint, HWND owner);
     snowdesktop::component_preview::Model BuildAddWidgetMenuPreview(
-        UINT command, const std::wstring& packageId = {});
+        UINT command, const std::wstring& packageId = {},
+        std::optional<snowdesktop::WidgetBarPosition> barTarget = std::nullopt);
     std::wstring ApplyWidgetPreviewSettings(POINT screenPoint,
         const snowdesktop::component_preview::ApplySettings& settings);
     bool DeferBarWidgetPreviewApply(POINT screenPoint,

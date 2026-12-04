@@ -47,7 +47,6 @@ local function render(context, desktop)
     local theme = widget.theme()
     local darkForeground = theme and theme.contentTheme == 1
     local foreground = darkForeground and 0x18212D or 0xFFFFFF
-    local outline = darkForeground and 0xFFFFFF or 0x111827
 
     local function renderDot(index, center, fixedDot, atClippedEnd)
         local selected = index == active
@@ -60,12 +59,10 @@ local function render(context, desktop)
         if radius < 0.5 then return end
         local hovered = interaction.isHovered(key)
         if fixedDot or selected then
-            if desktop then draw.circle(x, y, radius + scale, outline, 0.78) end
             draw.circle(x, y, radius, foreground, fixedDot and 0.62 or 1)
         else
             local ring = radius * (atClippedEnd and 0.53 or 0.83)
             local stroke = math.min((desktop and 1.7 or 1.25) * scale, ring)
-            if desktop then draw.arc(x, y, ring, 0, 360, stroke + 2 * scale, outline, 0.78) end
             if hovered or interaction.isPressed(key) then
                 draw.circle(x, y, radius, foreground, 0.19)
             end

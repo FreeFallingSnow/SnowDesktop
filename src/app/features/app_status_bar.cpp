@@ -899,6 +899,7 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     HMENU mergedPositionMenu = nullptr;
     HMENU menu = merged ? CreateDockContextMenu(true, monitor, &mergedPositionMenu) : CreatePopupMenu();
     if (!menu) { if (!track) ClearMenuIcons(); return; }
+    if (!track) AppendBarAddWidgetMenu(menu, merged ? AddWidgetSurface::MergedBar : AddWidgetSurface::StatusBar);
     if (!merged)
     {
         if (action != Action::Menu && action != Action::MenuShowDesktop)
@@ -1375,6 +1376,7 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     }
     if (!command) return;
     if (track && !IsWindow(owner)) owner = controlHwnd_ ? controlHwnd_ : hwnd_;
+    if (ShowBarAddWidgetMenuForCommand(command, {anchor.left, std::max(anchor.top, anchor.bottom - 1)}, owner)) return;
     if (snowdesktop::power_user_menu::Execute(command, ShellLaunchOwnerHwnd(owner))) return;
     if (settingsController_)
     {
