@@ -2658,18 +2658,13 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
                     {
                         title = title.empty() ? std::move(body) : title + L"\n" + body;
                         baseBounds = hit->bounds;
-                        widgetTooltipAnchor = baseBounds;
-                        const RECT panel = GetMainInteractiveBounds();
-                        if (IsVertical())
-                        {
-                            widgetTooltipAnchor.left = std::min(baseBounds.left, panel.left);
-                            widgetTooltipAnchor.right = std::max(baseBounds.right, panel.right);
-                        }
-                        else
-                        {
-                            widgetTooltipAnchor.top = std::min(baseBounds.top, panel.top);
-                            widgetTooltipAnchor.bottom = std::max(baseBounds.bottom, panel.bottom);
-                        }
+                        // Match the painted panel edge while centering over the visible widget.
+                        const RECT panel = UsesSingleIsland() || IsEdgeAttached()
+                            ? GetVisualIslandBounds(pointer) : GetBounds();
+                        const bool vertical = IsVertical();
+                        widgetTooltipAnchor = snowdesktop::DockWidgetAxisRect(panel, vertical,
+                            snowdesktop::DockWidgetAxisStart(baseBounds, vertical),
+                            snowdesktop::DockWidgetAxisEnd(baseBounds, vertical));
                     }
                 }
         }
