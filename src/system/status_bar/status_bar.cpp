@@ -2169,8 +2169,20 @@ struct StatusBar::Impl
         {
             return FinishWidgetPress(message, 0, widgetPressPoint, {});
         }
-        void MoveWidgetPress(WPARAM keys, POINT point)
+        int WidgetPressVirtualKey() const
         {
+            return widgetPress == MK_MBUTTON ? VK_MBUTTON : (GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON);
+        }
+        void MoveWidgetPress(WPARAM keys, POINT point, bool fromMouseMessage = false)
+        {
+            // A delayed move can follow a newer cursor sample from the capture
+            // timer. Use the latest pointer while this press is still held.
+            if (fromMouseMessage && private_pointer::AsyncKeyState(WidgetPressVirtualKey()) < 0)
+            {
+                POINT current{};
+                if (private_pointer::CursorPosition(&current) && ScreenToClient(hwnd, &current))
+                    point = current;
+            }
             if (point.x == widgetPressPoint.x && point.y == widgetPressPoint.y) return;
             widgetPressPoint = point;
             performance::Scope trace("status_bar", "widget_drag.update");
@@ -2187,8 +2199,7 @@ struct StatusBar::Impl
             POINT point{};
             if (!private_pointer::CursorPosition(&point) || !ScreenToClient(hwnd, &point)) return;
             const bool middle = widgetPress == MK_MBUTTON;
-            const int button = middle ? VK_MBUTTON : (GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON);
-            if (private_pointer::AsyncKeyState(button) < 0) MoveWidgetPress(widgetPress, point);
+            if (private_pointer::AsyncKeyState(WidgetPressVirtualKey()) < 0) MoveWidgetPress(widgetPress, point);
             else if (!(HIWORD(GetQueueStatus(QS_MOUSEBUTTON)) & QS_MOUSEBUTTON))
                 FinishWidgetPress(middle ? WM_MBUTTONUP : WM_LBUTTONUP, 0, point, HitTestStatusBarItems(items, point));
         }
@@ -2934,7 +2945,7 @@ struct StatusBar::Impl
                 const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 if (self->widgetPress)
                 {
-                    if (wp & self->widgetPress) self->MoveWidgetPress(wp, point);
+                    if (wp & self->widgetPress) self->MoveWidgetPress(wp, point, true);
                     else self->TickWidgetPress();
                     return 0;
                 }

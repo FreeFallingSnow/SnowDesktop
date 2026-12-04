@@ -2878,13 +2878,13 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
             std::vector<ScrollAnchor<std::wstring>::Item> anchors;
             if (region.maxOffset > 0)
             {
-                int start = 0;
+                int itemStart = 0;
                 for (const auto& widget : widgets)
                 {
                     if (widget.length <= 0 || widget.trailing != (side == 1)) continue;
-                    const int end = start + widget.length;
-                    anchors.push_back({widget.id, start, end});
-                    start = end + padding;
+                    const int itemEnd = itemStart + widget.length;
+                    anchors.push_back({widget.id, itemStart, itemEnd});
+                    itemStart = itemEnd + padding;
                 }
             }
             auto& anchor = presentationMotion_->widgetScrollAnchors[side];

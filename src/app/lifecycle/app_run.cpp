@@ -2091,6 +2091,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 widgetAction_ != WidgetAction::None;
             const bool trayDragMove = msg.message == WM_MOUSEMOVE && trayDragPreview_ &&
                 msg.hwnd == trayDragPreview_->captureOwner && (msg.wParam & MK_LBUTTON) != 0;
+            const bool barWidgetDragMove = msg.message == WM_MOUSEMOVE && barWidgetPointer_.dragging &&
+                msg.hwnd == barWidgetPointer_.window && (msg.wParam & barWidgetPointer_.buttonMask) != 0;
             const bool latencySensitivePointerActive =
                 snowdesktop::drag_input_rules::
                     IsLatencySensitivePointerGesture(
@@ -2121,9 +2123,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 const std::size_t coalesced = snowdesktop::drag_input_rules::
                     CoalesceQueuedMouseMoves(
                         snowdesktop::desktop_hover_rules::ShouldProbeMouseMoveQueue(
-                            latencySensitivePointerActive || trayDragMove, passivePointerMove,
+                            latencySensitivePointerActive || trayDragMove || barWidgetDragMove, passivePointerMove,
                             (HIWORD(GetQueueStatus(QS_ALLPOSTMESSAGE)) & QS_ALLPOSTMESSAGE) != 0),
-                        pointerMessageSurface || trayDragMove,
+                        pointerMessageSurface || trayDragMove || barWidgetDragMove,
                         msg,
                         [](MSG& next) {
                             return PeekMessageW(
@@ -2135,9 +2137,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                                 &next, nullptr, 0, 0,
                                 PM_REMOVE) != FALSE;
                         },
-                        [passivePointerMove, trayDragMove](const MSG& left, const MSG& right) {
+                        [preserveModifiers = passivePointerMove || trayDragMove || barWidgetDragMove](
+                            const MSG& left, const MSG& right) {
                             return left.hwnd == right.hwnd &&
-                                ((!passivePointerMove && !trayDragMove) || left.wParam == right.wParam);
+                                (!preserveModifiers || left.wParam == right.wParam);
                         },
                         [](const MSG& message) {
                             return message.message == WM_MOUSEMOVE;

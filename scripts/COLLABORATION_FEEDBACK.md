@@ -585,6 +585,8 @@
 
 ### CF-025 文件观察提前结束
 
+- **Dock 编译警告跨批次续证（2026-12-04）**。滚动锚定 Task `task-c713887c30d0494c93feed46655f5724` 的 Run `91506305d54a4475af7f12995a2b320a` 在 `src/core/dock.cpp` 报 C4456，新增的局部 `start` 遮蔽已有同名变量。第一次重开时下一批已等待其他编辑者，随后返回 `A Git transaction is running; retry after its receipt is durable.`。该文件由 `dock-drop-indicator-20261204` 编辑并冻结，第二个共享 Run `c8a4535288e9465eb1b8bfe917a1a0c7` 因其独立改动再次编译该文件，复现同一警告。警告修正等待其路径提交后接入下一共同批次；已通过的行为测试可按对应输入和结果复用。可评估在冻结前提供按补丁范围交接已定位的编译诊断，减少同一源码警告跨批次重编。
+
 - **同批菜单输入续证（2026-12-04）**。Task `task-be8a87a3dbe148dfb92c1a7d3a203988` 在批次 `d6189ad122f44be4bab18279e430ec92` 修订 0 更新了已认领的菜单源码。同批 `bar-widget-catalogue-maintenance-dec04` 的就绪计划包含该源码，`ready-and-wait` 冻结前返回 `Declared inputs changed after ready for bar-widget-catalogue-maintenance-dec04; reopen and update plan.`。保留交接 `f26878f30ec04f9185b5a807aeeae546`。来源任务重报修订 1 后，原批次启动 Run `ea2530af4f9e4e588b2022cb41bb2cfd`。定向事件 1082 已写入，首次冻结拒绝没有创建 Run。此次通过重新声明恢复共享编译。后续可在保持输入校验的前提下提前提示仍在编辑的读入路径。
 
 - **状态栏拖拽与右键菜单交接（2026-12-02）**：Task `statusbar-drop-indicator` 在批次 `ce5b8b8086c1452797f5d3563bc1c5af` 修订 0 的首次 `claim` 返回 `Active file edit conflicts with task-f9da87b6692f4b58970f56063e80ff21: src/app/features/app_status_bar.cpp / src/app/features/app_status_bar.cpp.` 路径查询也确认同一编辑者持有 `src/system/status_bar/status_bar.cpp`。先实现八个无冲突源码路径和逐键语言更新，再经用户授权用定向事件 1081 和聊天消息移交两文件的接线补丁。原认领者已在共同批次接入，保留对应源码归属。交接记录为 `e248461e105e4e65b8e5e97896ac5f3c`。
