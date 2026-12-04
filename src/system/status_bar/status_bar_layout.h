@@ -1,12 +1,14 @@
 #pragma once
 #include <windows.h>
 #include "dock/dock_layout_settings.h"
+#include "layout/scroll_anchor.h"
 #include <algorithm>
 #include <cmath>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace snowdesktop
@@ -26,13 +28,21 @@ struct StatusBarHorizontalScroll
     RECT viewport{};
     LONG contentWidth = 0, offset = 0;
     int wheelRemainder = 0;
+    ScrollAnchor<std::string> anchor;
 
     LONG Maximum() const { return std::max(0L, contentWidth - (viewport.right - viewport.left)); }
-    void Arrange(RECT bounds, LONG content)
+    void Arrange(RECT bounds, LONG content, std::vector<ScrollAnchor<std::string>::Item> items,
+        bool preserveAnchor)
     {
         viewport = bounds; contentWidth = std::max(0L, content);
-        offset = IsRectEmpty(&viewport) ? 0 : std::clamp(offset, 0L, Maximum());
-        if (!Maximum()) wheelRemainder = 0;
+        const LONG maximum = Maximum();
+        if (preserveAnchor)
+            offset = anchor.Arrange(static_cast<int>(offset),
+                IsRectEmpty(&viewport) ? 0 : static_cast<int>(viewport.right - viewport.left),
+                IsRectEmpty(&viewport) ? 0 : static_cast<int>(maximum), std::move(items));
+        else
+            offset = IsRectEmpty(&viewport) ? 0 : std::clamp(offset, 0L, maximum);
+        if (!maximum) wheelRemainder = 0;
     }
     bool Move(LONG distance)
     {
@@ -74,6 +84,7 @@ struct StatusBarContentLayout
     RECT dockCenter{}; // Center excluded from status-bar content after arrangement.
     StatusBarHorizontalScroll statusRight;
     StatusBarHorizontalScroll dockRight;
+    bool previewingOrder = false;
 };
 
 struct StatusBarRightBandWidths

@@ -1515,6 +1515,7 @@ struct StatusBar::Impl
             const bool nextDockSearch = mergedDockHeight > 0 && dockState.quickSearch;
             if (dockQuickSearch != nextDockSearch) { dockQuickSearch = nextDockSearch; paintDirty = true; }
             auto previousItems = std::move(items);
+            contentLayout.previewingOrder = orderPress && orderPress->dragging;
             items = BuildItems(trayOnly, orderPress ? &*orderPress : nullptr);
             if (interaction.Reconcile(previousItems, items))
             {
@@ -1589,6 +1590,7 @@ struct StatusBar::Impl
             if (FAILED(result)) return result;
             if (!canonicalArranged && FAILED(result = arrange(items, contentLayout))) return result;
             previewLayout = contentLayout;
+            previewLayout.previewingOrder = true;
             previewItems = items;
             const auto gapIndex = InsertStatusBarWidgetDropPreview(previewItems, *widgetDropPreview, widgetDropSource);
             const auto gapKey = previewItems[gapIndex].key;
@@ -1667,7 +1669,7 @@ struct StatusBar::Impl
                     mergedDockHeight > 0, focusFrame->layoutReusable) :
                     same || RestoreStatusBarContentLayout(items, previousItems, mergedDockHeight > 0, retainedFrameValid));
             std::optional<RECT> previousTrayViewport;
-            std::optional<StatusBarHorizontalScroll> previousLeftScroll;
+            std::vector<RECT> bandReflowDamage;
             if (!reusableContent && retainedResources && !scrollFrame && !focusFrame)
             {
                 // Remeasure changed labels against the retained font snapshot.
@@ -1680,8 +1682,18 @@ struct StatusBar::Impl
                 if (SUCCEEDED(result) && arranged)
                 {
                     previousTrayViewport = contentLayout.tray.viewport;
-                    previousLeftScroll = contentLayout.left;
-                    contentLayout = arrangedLayout;
+                    for (const auto band : {&StatusBarContentLayout::left, &StatusBarContentLayout::tray,
+                        &StatusBarContentLayout::statusRight, &StatusBarContentLayout::dockRight})
+                    {
+                        const auto& before = contentLayout.*band;
+                        const auto& after = arrangedLayout.*band;
+                        if (EqualRect(&before.viewport, &after.viewport) && before.offset == after.offset &&
+                            before.Maximum() == after.Maximum()) continue;
+                        RECT region{};
+                        UnionRect(&region, &before.viewport, &after.viewport);
+                        AddStatusBarInteractionDamage(bandReflowDamage, region);
+                    }
+                    contentLayout = std::move(arrangedLayout);
                     reusableContent = true;
                 }
             }
@@ -1697,17 +1709,8 @@ struct StatusBar::Impl
                         {}, previousTrayViewport);
                     for (const auto& feedback : StatusBarInteractionDamageRegions(items, paintedInteraction, InteractionVisual(), w, h))
                         AddStatusBarInteractionDamage(damage, feedback);
-                    if (previousLeftScroll)
-                    {
-                        const auto& left = contentLayout.left;
-                        if (!EqualRect(&previousLeftScroll->viewport, &left.viewport) ||
-                            previousLeftScroll->offset != left.offset || previousLeftScroll->Maximum() != left.Maximum())
-                        {
-                            RECT region{};
-                            UnionRect(&region, &previousLeftScroll->viewport, &left.viewport);
-                            AddStatusBarInteractionDamage(damage, region);
-                        }
-                    }
+                    for (const auto& region : bandReflowDamage)
+                        AddStatusBarInteractionDamage(damage, region);
                     if (focusFrame && focusFrame->scroll.offset != contentLayout.tray.offset)
                         AddStatusBarInteractionDamage(damage, contentLayout.tray.viewport);
                     if (damage.empty())
@@ -2333,6 +2336,7 @@ struct StatusBar::Impl
             if (FAILED(drawResources.PrepareText(owner.text.Get(), scale))) return true;
             auto baseline = BuildItems(true);
             auto layout = contentLayout;
+            layout.previewingOrder = false;
             if (FAILED(ArrangeStatusBarContent(owner.text.Get(), drawResources.format.Get(),
                 drawResources.readoutDigitAdvance, baseline, static_cast<UINT>(client.right),
                 static_cast<UINT>(client.bottom), scale, mergedDockHeight > 0,

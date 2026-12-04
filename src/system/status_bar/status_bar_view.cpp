@@ -1378,7 +1378,24 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
     for (const auto i : leftIndices) leftContentWidth += widths[i];
     const RECT leftViewport{edgePadding, 0,
         edgePadding + std::clamp(leftLimit - edgePadding, 0L, leftContentWidth), viewportHeight};
-    contentLayout.left.Arrange(leftViewport, leftContentWidth);
+    const auto arrangeScroll = [&](StatusBarHorizontalScroll& scroll, RECT viewport, LONG contentWidth,
+        const std::vector<std::size_t>& indices) {
+        std::vector<ScrollAnchor<std::string>::Item> anchors;
+        if (!contentLayout.previewingOrder && !IsRectEmpty(&viewport) && contentWidth > viewport.right - viewport.left)
+        {
+            anchors.reserve(indices.size());
+            int start = 0;
+            for (const auto i : indices)
+            {
+                const int end = start + static_cast<int>(widths[i]);
+                if (end > start)
+                    anchors.push_back({items[i].icon ? items[i].icon->key : items[i].key, start, end});
+                start = end;
+            }
+        }
+        scroll.Arrange(viewport, contentWidth, std::move(anchors), !contentLayout.previewingOrder);
+    };
+    arrangeScroll(contentLayout.left, leftViewport, leftContentWidth, leftIndices);
     LONG leftCursor = leftViewport.left - contentLayout.left.offset;
     for (const auto i : leftIndices)
     {
@@ -1416,7 +1433,7 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
     trayEnd -= bands.status;
     RECT trayViewport{trayEnd - bands.tray, 0, trayEnd, viewportHeight};
     if (mergedDock) trayViewport = StatusBarCompactTarget(trayViewport, scale, false);
-    contentLayout.tray.Arrange(trayViewport, trayWidth);
+    arrangeScroll(contentLayout.tray, trayViewport, trayWidth, trayIndices);
     LONG trayCursor = trayViewport.left - contentLayout.tray.offset;
     for (const auto i : trayIndices)
     {
@@ -1429,7 +1446,7 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         trayCursor += widths[i];
     }
     const auto arrangeWidgets = [&](std::size_t band, RECT viewport, StatusBarHorizontalScroll& scrolling) {
-        scrolling.Arrange(viewport, widgetRightWidths[band]);
+        arrangeScroll(scrolling, viewport, widgetRightWidths[band], widgetRightIndices[band]);
         LONG cursor = viewport.left - scrolling.offset;
         for (const auto i : widgetRightIndices[band])
         {

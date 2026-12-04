@@ -293,7 +293,8 @@ private:
         std::unordered_map<std::wstring, Item> items;
     };
     std::array<snowdesktop::DockWidgetRegion, 2> LayoutWidgetRegions(bool withInsertion = true,
-        const RECT* visualPanel = nullptr, WidgetLayoutFrame* frame = nullptr) const;
+        const RECT* visualPanel = nullptr, WidgetLayoutFrame* frame = nullptr,
+        bool forWheel = false) const;
     RECT WidgetDropZone(const snowdesktop::DockWidgetRegion& region, RECT panel, bool trailing) const;
     void DrawWidgetRegions(ID2D1DeviceContext* context, const RECT* damage);
 
@@ -422,7 +423,7 @@ private:
     mutable size_t folderSeparatorCount_ = 0;
     mutable size_t quickSearchEntryIndex_ = static_cast<size_t>(-1);
     mutable int scrollOffset_ = 0;
-    std::array<int, 2> widgetScrollOffsets_{};
+    mutable std::array<int, 2> widgetScrollOffsets_{};
     WidgetLayoutFrame widgetLayoutFrame_;
     std::wstring keyboardFocusKey_;
     // Cache the measured tooltip size separately from its visual anchor so

@@ -25,6 +25,7 @@
 #include "slot.h"
 #include "common/l10n.h"
 #include "layout/item_location.h"
+#include "layout/scroll_anchor.h"
 #include "ui/render/icon_backdrop_clip.h"
 #include "ui/render/bar_widget_placement_frame.h"
 #include "ui/render/scroll_content_clip.h"
@@ -554,6 +555,9 @@ struct DockContainer::PresentationMotion
     LONG widestItemExtra = 0;
     HoverMotion hover;
     bool primed = false;
+    snowdesktop::ScrollAnchor<std::wstring> scrollAnchor;
+    std::optional<int> scrollBeforeWidgetInsertion;
+    std::array<snowdesktop::ScrollAnchor<std::wstring>, 2> widgetScrollAnchors;
     std::array<snowdesktop::ScrollContentFadeCache, 2> widgetFades;
     struct WidgetWheelGesture
     {
@@ -1078,7 +1082,7 @@ bool DockContainer::RestorePresentationState(const PresentationState& state)
     if (!EqualRect(&area_, &state.reservedArea))
         return false;
 
-    // BuildSlots clamps the restored viewport against the new model. The
+    // BuildSlots anchors the restored viewport against the new model. The
     // focus resolver then checks ownership, pointer leave and suppression
     // before the replacement container's first presentation.
     scrollOffset_ = state.scrollOffset;
@@ -2770,7 +2774,7 @@ bool DockContainer::IsFocusedElementRect(const RECT& baseRect, POINT pointer,
 }
 
 std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(bool withInsertion,
-    const RECT* visualPanel, WidgetLayoutFrame* frame) const
+    const RECT* visualPanel, WidgetLayoutFrame* frame, bool forWheel) const
 {
     using namespace snowdesktop;
     std::array<DockWidgetRegion, 2> regions{};
@@ -2779,7 +2783,8 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
     const bool vertical = IsVertical();
     const bool edgeAttached = IsEdgeAttached();
     const bool singleIsland = UsesSingleIsland();
-    const bool useRestingGeometry = !withInsertion && app_->GetDockWidgetInsertionPreview(GetMonitor()).has_value();
+    const bool hasInsertion = app_->GetDockWidgetInsertionPreview(GetMonitor()).has_value();
+    const bool useRestingGeometry = !withInsertion && hasInsertion;
     const auto main = withInsertion ? GetBounds() : BoundsForRunningUnits(RunningSlotUnits(), false);
     const int thickness = vertical ? main.right - main.left : main.bottom - main.top;
     const auto dpi = WidgetDpi();
@@ -2840,6 +2845,27 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
         const int visibleLength = length[side] - startPadding - finishPadding;
         region.maxOffset = std::max(0, contentLength - visibleLength);
         region.offset = std::clamp(widgetScrollOffsets_[side], 0, region.maxOffset);
+        if (!withInsertion || !hasInsertion)
+        {
+            std::vector<ScrollAnchor<std::wstring>::Item> anchors;
+            if (region.maxOffset > 0)
+            {
+                int start = 0;
+                for (const auto& widget : widgets)
+                {
+                    if (widget.length <= 0 || widget.trailing != (side == 1)) continue;
+                    const int end = start + widget.length;
+                    anchors.push_back({widget.id, start, end});
+                    start = end + padding;
+                }
+            }
+            auto& anchor = presentationMotion_->widgetScrollAnchors[side];
+            if (frame || forWheel)
+                region.offset = widgetScrollOffsets_[side] = anchor.Arrange(
+                    widgetScrollOffsets_[side], visibleLength, region.maxOffset, std::move(anchors));
+            else
+                region.offset = anchor.Resolve(widgetScrollOffsets_[side], visibleLength, region.maxOffset, anchors);
+        }
         int beforePreview = 0;
         for (const auto& widget : widgets)
         {
@@ -3434,7 +3460,7 @@ std::optional<RECT> DockContainer::RouteWidgetRegionWheel(POINT pointer, int whe
     const std::function<bool()>& routeStack)
 {
     if (wheelDelta == 0) return std::nullopt;
-    const auto widgetRegions = LayoutWidgetRegions(false);
+    const auto widgetRegions = LayoutWidgetRegions(false, nullptr, nullptr, true);
     for (std::size_t side = 0; side < widgetRegions.size(); ++side)
     {
         const auto& region = widgetRegions[side];
@@ -3491,7 +3517,11 @@ bool DockContainer::ScrollByWheelDelta(POINT pointer, int wheelDelta)
     const int previousOffset = scrollOffset_;
     scrollOffset_ = std::clamp(scrollOffset_ - wheelDelta / 2, 0, maxOffset);
     if (scrollOffset_ != previousOffset)
+    {
+        if (auto& saved = presentationMotion_->scrollBeforeWidgetInsertion; saved)
+            *saved = scrollOffset_;
         InvalidateSlots();
+    }
     return true;
 }
 
@@ -3612,6 +3642,8 @@ void DockContainer::SetKeyboardFocus(const KeyboardTarget& target)
     const int offset = std::clamp(scrollOffset_ + static_cast<int>(adjustment), 0, GetMaxScrollOffset(bounds));
     if (offset == scrollOffset_) return;
     scrollOffset_ = offset;
+    if (auto& saved = presentationMotion_->scrollBeforeWidgetInsertion; saved)
+        *saved = offset;
     InvalidateSlots();
 }
 
@@ -3657,7 +3689,6 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
     const RECT bounds = GetBounds();
     const float runningUnits = RunningSlotUnits();
     const auto scroll = ResolveScrollLayout(bounds, runningUnits);
-    scrollOffset_ = std::clamp(scrollOffset_, 0, scroll.maxOffset);
     // Press/drag sessions can still own these wrappers while scrolling.
     entryItems_.resize(count);
     const size_t fixedCount = SortableEntryCount();
@@ -3675,20 +3706,22 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
     const int pitch = ItemPitch();
     const int spacing = ScaledSpacing();
     const int halfGap = spacing / 2;
-    const float runningIconFraction = IsVertical() ? 0.0f : static_cast<float>(pitch - spacing) / pitch;
+    const bool vertical = IsVertical();
+    const float runningIconFraction = vertical ? 0.0f : static_cast<float>(pitch - spacing) / pitch;
     const auto makeCell = [&](size_t group, float begin, float amount = 1.0f) {
-        return DockAxisCell(bounds, IsVertical(), pitch, spacing, ScaledSeparatorGap(),
-            scrollOffset_, axis.groups[group], begin, amount);
+        return DockAxisCell(bounds, vertical, pitch, spacing, ScaledSeparatorGap(),
+            0, axis.groups[group], begin, amount);
     };
     const auto trailingCell = [&](float before, float amount = 1.0f) {
         const int start = motion::AxisLength(before, pitch);
         const int end = motion::AxisLength(before - amount, pitch);
-        if (IsVertical())
+        if (vertical)
             return RECT{bounds.left, bounds.bottom - halfGap - start, bounds.right, bounds.bottom - halfGap - end};
         return RECT{bounds.right - halfGap - start, bounds.top, bounds.right - halfGap - end, bounds.bottom};
     };
     std::vector<RECT> entryCells(count);
     const auto keys = EntryRemovalKeys();
+    size_t fixedRemovalCount = 0;
     for (const auto group : {removal::Group::Fixed, removal::Group::Folder})
     {
         const bool folder = group == removal::Group::Folder;
@@ -3742,17 +3775,28 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
         }
         for (; inserted < incoming.size(); ++inserted)
             pendingCells.emplace_back(cellAt(tail + static_cast<float>(inserted), 1.f), incoming[inserted].second);
+        if (!folder) fixedRemovalCount = entryRemovalCells_.size();
     }
 
-    slots.reserve(count + (app_ ? app_->dockUnpinnedRunningApps_.size() : 0) + frequentCount + 1);
-    for (size_t i = 0; i < count; ++i)
-    {
-        auto slot = std::make_unique<Slot>(this, entryCells[i], i);
-        if (!entryItems_[i]) entryItems_[i] = std::make_unique<DockEntryItem>(app_, this, i);
-        entryItems_[i]->SetBounds(entryCells[i]);
-        slot->SetItem(entryItems_[i].get());
-        slots.push_back(std::move(slot));
-    }
+    const auto viewStart = snowdesktop::DockWidgetAxisStart(scroll.viewport, vertical);
+    const auto viewLength = snowdesktop::DockWidgetAxisEnd(scroll.viewport, vertical) - viewStart;
+    const bool widgetInsertion = app_ && app_->GetDockWidgetInsertionPreview(GetMonitor()).has_value();
+    const bool collectAnchors = !widgetInsertion && scroll.maxOffset > 0;
+    std::vector<snowdesktop::ScrollAnchor<std::wstring>::Item> anchors;
+    const auto addAnchor = [&](std::wstring key, RECT cell) {
+        if (IsRectEmpty(&cell)) return;
+        anchors.push_back({std::move(key), snowdesktop::DockWidgetAxisStart(cell, vertical) - viewStart,
+            snowdesktop::DockWidgetAxisEnd(cell, vertical) - viewStart});
+    };
+    const auto entryScrolls = [&](size_t index) {
+        return index < fixedCount || (scroll.includesFiles && index >= folderBegin && index < folderBegin + folderCount);
+    };
+    if (collectAnchors)
+        for (size_t i = 0; i < count; ++i)
+            if (entryScrolls(i) && (*entries_)[i].type != DockEntryType::Separator)
+                addAnchor((*entries_)[i].type == DockEntryType::QuickSearch ? L"search" : L"entry:" + keys[i], entryCells[i]);
+
+    std::vector<std::pair<size_t, RECT>> runningCells;
     float runningBegin = 0.0f;
     float runningDivider = RunningDividerAmount() * ScaledSeparatorGap() / pitch;
     for (const size_t i : RunningAppIndices())
@@ -3765,6 +3809,62 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
             WindowTitleSlotUnits(RunningTitleGroup(i)) * presence;
         const RECT cell = makeCell(2, runningBegin, amount);
         runningBegin += amount;
+        runningCells.emplace_back(i, cell);
+        if (collectAnchors && RunningItemInteractive(i))
+            addAnchor(L"running:" + running.identityKey, cell);
+    }
+    if (collectAnchors)
+        for (size_t i = 0; i < frequentCount; ++i)
+            addAnchor(L"frequent:" + ToUpperInvariant(app_->items_[frequentIndices[i]].layoutKey),
+                makeCell(3, static_cast<float>(i)));
+    // Isolated renderers can omit the layout entry. Their fallback slot
+    // shares the empty insertion anchor used by the hosted Dock.
+    RECT implicitSearch = scroll.includesFiles
+        ? makeCell(4, folderUnits - implicitSearchUnits, implicitSearchUnits)
+        : trailingCell(implicitSearchUnits, implicitSearchUnits);
+    if (collectAnchors && scroll.includesFiles && implicitSearchUnits > 0.f)
+        addAnchor(L"search", implicitSearch);
+
+    auto& savedOffset = transitions.scrollBeforeWidgetInsertion;
+    if (widgetInsertion)
+    {
+        if (!savedOffset) savedOffset = scrollOffset_;
+        scrollOffset_ = std::clamp(*savedOffset, 0, scroll.maxOffset);
+    }
+    else
+    {
+        const int offset = std::exchange(savedOffset, std::nullopt).value_or(scrollOffset_);
+        scrollOffset_ = transitions.scrollAnchor.Arrange(offset, viewLength, scroll.maxOffset, std::move(anchors));
+    }
+    const auto applyScroll = [&](RECT& cell) {
+        OffsetRect(&cell, vertical ? 0 : -scrollOffset_, vertical ? -scrollOffset_ : 0);
+    };
+    if (scrollOffset_ != 0)
+    {
+        for (size_t i = 0; i < count; ++i)
+            if (entryScrolls(i)) applyScroll(entryCells[i]);
+        for (auto& pending : pendingFileCells_[false]) applyScroll(pending.first);
+        if (scroll.includesFiles)
+        {
+            for (auto& pending : pendingFileCells_[true]) applyScroll(pending.first);
+            applyScroll(implicitSearch);
+        }
+        for (size_t i = 0; i < entryRemovalCells_.size(); ++i)
+            if (i < fixedRemovalCount || scroll.includesFiles) applyScroll(entryRemovalCells_[i].second);
+    }
+
+    slots.reserve(count + (app_ ? app_->dockUnpinnedRunningApps_.size() : 0) + frequentCount + 1);
+    for (size_t i = 0; i < count; ++i)
+    {
+        auto slot = std::make_unique<Slot>(this, entryCells[i], i);
+        if (!entryItems_[i]) entryItems_[i] = std::make_unique<DockEntryItem>(app_, this, i);
+        entryItems_[i]->SetBounds(entryCells[i]);
+        slot->SetItem(entryItems_[i].get());
+        slots.push_back(std::move(slot));
+    }
+    for (auto& [i, cell] : runningCells)
+    {
+        applyScroll(cell);
         auto slot = std::make_unique<Slot>(this, cell, slots.size());
         auto item = std::make_unique<DockRunningItem>(app_, this, i);
         item->SetBounds(cell);
@@ -3775,7 +3875,8 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
     const size_t runningCount = runningItems_.size();
     for (size_t i = 0; i < frequentCount; ++i)
     {
-        const RECT cell = makeCell(3, static_cast<float>(i));
+        RECT cell = makeCell(3, static_cast<float>(i));
+        applyScroll(cell);
         auto slot = std::make_unique<Slot>(this, cell, count + runningCount + i);
         auto item = std::make_unique<DockFrequentItem>(app_, this, frequentIndices[i]);
         item->SetBounds(cell);
@@ -3783,14 +3884,8 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
         frequentItems_.push_back(std::move(item));
         slots.push_back(std::move(slot));
     }
-    // Isolated renderers can omit the layout entry. Their fallback slot
-    // shares the empty insertion anchor used by the hosted Dock.
-    const RECT implicitSearch = scroll.includesFiles
-        ? makeCell(4, folderUnits - implicitSearchUnits, implicitSearchUnits)
-        : trailingCell(implicitSearchUnits, implicitSearchUnits);
     slots.push_back(std::make_unique<Slot>(this, implicitSearch,
         count + runningCount + frequentCount));
-    const bool vertical = IsVertical();
     for (const auto& slot : slots)
     {
         const RECT cell = slot->GetBounds();
