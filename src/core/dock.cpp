@@ -4601,11 +4601,14 @@ DockContainer::WidgetRefreshDamage DockContainer::MeasureWidgetRefreshDamage(
 void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, const RECT* damage)
 {
     using namespace snowdesktop;
-    auto& frame = widgetLayoutFrame_;
-    for (auto& entry : frame.items) entry.second.length = 0;
+    // MeasureWidgetRefreshDamage compares against the last full layout. An
+    // earlier content patch may already observe the newly measured length.
+    auto* frame = damage ? nullptr : &widgetLayoutFrame_;
+    if (frame)
+        for (auto& entry : frame->items) entry.second.length = 0;
     const bool showGuides = app_->barWidgetDropGuides_.dock && !IsMergedWithStatusBar();
     const RECT guidePanel = showGuides ? GetVisualPanelBounds(app_->lastMousePoint_) : RECT{};
-    const auto regions = LayoutWidgetRegions(true, showGuides ? &guidePanel : nullptr, &frame);
+    const auto regions = LayoutWidgetRegions(true, showGuides ? &guidePanel : nullptr, frame);
     const auto monitor = GetMonitor();
     const auto dpi = WidgetDpi();
     const bool vertical = IsVertical();
@@ -4628,10 +4631,13 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, const RECT* d
                 if (item.item.insertionPreview) insertionFrame = visible;
                 else
                 {
-                    if (const auto found = frame.items.find(item.item.id); found != frame.items.end())
+                    if (frame)
                     {
-                        found->second.visibleBounds = visible;
-                        found->second.contentBounds = item.bounds;
+                        if (const auto found = frame->items.find(item.item.id); found != frame->items.end())
+                        {
+                            found->second.visibleBounds = visible;
+                            found->second.contentBounds = item.bounds;
+                        }
                     }
                     RECT overlap{};
                     if (!damage || IntersectRect(&overlap, &visible, damage))
@@ -4640,7 +4646,7 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, const RECT* d
             }
         }
     }
-    std::erase_if(frame.items, [](const auto& entry) { return !entry.second.length; });
+    if (frame) std::erase_if(frame->items, [](const auto& entry) { return !entry.second.length; });
     if (showGuides)
     {
         const std::array guides{
