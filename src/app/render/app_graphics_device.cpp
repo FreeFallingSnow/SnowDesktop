@@ -676,12 +676,17 @@ void DesktopApp::ProcessGraphicsDeviceRecovery()
             : L"Graphics recovery waiting for desktop host recreation");
     }
     SyncStatusBarWhenDesktopReady();
+    // Desktop teardown also removes the Dock HWNDs. Rebuild them against the
+    // restored status-bar layout so the first frame can present the merged strip.
+    const bool dockHostsRebuilt = rebuildDesktopWindow && hwnd_ && IsWindow(hwnd_) &&
+        !ExplorerRecoveryActive() && SyncPersistentDockHosts();
     const auto repaint = [](HWND window) {
         if (window && IsWindow(window)) InvalidateRect(window, nullptr, FALSE);
     };
     repaint(hwnd_);
-    for (const auto& host : persistentDockHosts_)
-        if (host) repaint(host->hwnd);
+    if (!dockHostsRebuilt)
+        for (const auto& host : persistentDockHosts_)
+            if (host) repaint(host->hwnd);
     // A failed popup frame now hides its native input surface. Hidden windows
     // cannot recover through WM_PAINT alone after the bounded retry expires.
     if (ShouldShowFloatingPopupWindow()) UpdateFloatingPopupWindowBounds(true);
