@@ -1714,13 +1714,13 @@ void DesktopApp::ShowWidgetContextMenu(
         break;
     }
     case kContextWidgetRename:
-        needsDesktopFocus = false;
+        RestoreDesktopWindowLayer();
         if (CanRenameWidget(widgets_[widgetIndex]))
         {
             SelectWidgetOnly(widgetIndex);
             BeginRenameSelected(dockRenameAnchor);
         }
-        break;
+        return;
     case kContextWidgetEdit:
         needsDesktopFocus = false;
         ShowWidgetEditorHost(currentLuaOwner());

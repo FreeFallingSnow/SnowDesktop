@@ -764,7 +764,6 @@ void DesktopApp::ShowItemContextMenu(
     }
     DestroyMenu(menu);
     ClearMenuIcons();
-    bool inlineEditorStarted = false;
 
     const auto applyDockFolderDisplayChange = [&]() {
         if (!dockFolderEntry || !dockEntryIndex)
@@ -1127,14 +1126,17 @@ void DesktopApp::ShowItemContextMenu(
     case kContextRenameCommand:
         itemIndex = static_cast<int>(FindItemIndexByKey(menuItemKey));
         if (itemIndex < 0 || static_cast<size_t>(itemIndex) >= items_.size()) break;
+        RestoreDesktopWindowLayer();
         SelectOnly(itemIndex);
         if (keepQuickNavigationOpen)
             BeginQuickNavigationDesktopItemRename(
                 static_cast<size_t>(itemIndex));
         else
             BeginRenameSelected(dockRenameAnchor);
-        inlineEditorStarted = renameController_.IsActive();
-        break;
+        if (snowdesktop::right_click_contract::ShouldRestoreInteractionFocusAfterMenu(
+                keepQuickNavigationOpen, renameController_.IsActive()))
+            RestoreInteractionInputFocus();
+        return;
     case kContextCutCommand:
         CopyCutSelectedDesktopFiles(true);
         break;
@@ -1211,7 +1213,7 @@ void DesktopApp::ShowItemContextMenu(
         snowdesktop::right_click_contract::
             ShouldRestoreInteractionFocusAfterMenu(
                 keepQuickNavigationOpen,
-                inlineEditorStarted))
+                false))
         RestoreInteractionInputFocus();
 }
 
