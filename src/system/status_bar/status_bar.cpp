@@ -1025,10 +1025,49 @@ struct StatusBar::Impl
             }
             return true;
         }
+        bool CanRestackReservedLayer() const
+        {
+            return reserveSpace && !fullscreenObserved &&
+                !trayMenu.tracker.Armed() && !modern_menu::ActiveRootWindow();
+        }
         bool ShouldRestackReservedLayer() const
         {
-            return reserveSpace && reservedLayerRestackPending && !fullscreenObserved &&
-                !trayMenu.tracker.Armed() && !modern_menu::ActiveRootWindow();
+            return reservedLayerRestackPending && CanRestackReservedLayer();
+        }
+        bool RepairReservedLayer(bool reenterBand)
+        {
+            if (!CanRestackReservedLayer() || !appbar.Registered() ||
+                !WantsPresentation() || !IsWindowVisible(hwnd))
+                return true;
+
+            const HWND dock = mergedDockHeight ? mergedPresentation.insertAfter : nullptr;
+            if (mergedDockHeight && (!mergedPresentation.visible || !mergedPresentation.topmost ||
+                !IsWindowVisible(dock)))
+                return true;
+
+            const auto isOrdered = [&] {
+                return window_observation::IsReservedLayerOrdered(
+                    monitor, hwnd, backdrop.PopupBackdropWindow(), dock);
+            };
+            if (isOrdered() ||
+                (owner.fullscreenSourceProvider && owner.fullscreenSourceProvider(monitor).value_or(nullptr)))
+                return true;
+
+            // Force re-entry on the delayed retry if a plain TOPMOST
+            // request left the actual order unchanged.
+            if (reenterBand)
+            {
+                if (dock) popup_window_pair_z_order::Apply(
+                    dock, nullptr, HWND_NOTOPMOST, false, POINT{}, SIZE{});
+                backdrop.SetPopupWindowPairZOrder(hwnd, HWND_NOTOPMOST, false);
+            }
+            if (dock) popup_window_pair_z_order::Apply(
+                dock, nullptr, HWND_TOPMOST, true, POINT{}, SIZE{});
+            backdrop.SetPopupWindowPairZOrder(hwnd, dock ? dock : HWND_TOPMOST, true, nullptr, !dock);
+
+            const bool restored = isOrdered();
+            if (restored) reservedLayerRestackPending = false;
+            return restored;
         }
         void ApplyDockPresentation(const StatusBarDockPresentation& frame)
         {
@@ -3689,6 +3728,16 @@ void StatusBar::SetTrayExpanded(HMONITOR monitor, bool expanded)
     }
 }
 void StatusBar::SetDockChanged(std::function<void(bool)> changed) { impl_->dockChanged = std::move(changed); }
+bool StatusBar::RepairReservedLayers(HMONITOR monitor, bool reenterBand)
+{
+    if (impl_->removingWindows || !impl_->presentationEnabled) return true;
+    bool restored = true;
+    for (const auto& [id, window] : impl_->windows)
+        if (window && (!monitor || window->monitor == monitor) &&
+            !window->RepairReservedLayer(reenterBand))
+            restored = false;
+    return restored;
+}
 void StatusBar::SetMergedDockContentBounds(HMONITOR monitor, RECT screenBounds)
 {
     if (impl_->removingWindows) return;

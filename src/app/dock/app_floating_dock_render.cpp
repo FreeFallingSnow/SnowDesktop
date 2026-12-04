@@ -492,6 +492,14 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     switch (msg)
     {
     case WM_WINDOWPOSCHANGED:
+        if (lp && IsWindowVisible(hwnd))
+        {
+            const UINT flags = reinterpret_cast<const WINDOWPOS*>(lp)->flags;
+            if (((flags & SWP_SHOWWINDOW) || !(flags & SWP_NOZORDER)) &&
+                (host.ShouldKeepReservedFloatingLayer() ||
+                    (host.presentationMerged && statusBar_ && statusBar_->RegisteredAppBarWindow(host.monitor))))
+                ScheduleReservedLayerCheck();
+        }
         if ((host.topmostLayerExpected || host.promoted) &&
             !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST))
         {

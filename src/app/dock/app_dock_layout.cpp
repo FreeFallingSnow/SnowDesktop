@@ -392,9 +392,12 @@ void DesktopApp::ApplyDockWorkAreaReservation()
             if (!dockAppBars_)
                 dockAppBars_ = std::make_unique<snowdesktop::DockAppBars>([this](HMONITOR registeredMonitor) {
                     if (registeredMonitor)
+                    {
                         for (const auto& host : persistentDockHosts_)
                             if (host && host->monitor == registeredMonitor)
                                 host->reservedLayerRestackPending = true;
+                        ScheduleReservedLayerCheck();
+                    }
                     ScheduleDisplayTopologyRefresh();
                     if (hwnd_ && dockSettings_.blurReservedSpace)
                         InvalidateRect(hwnd_, nullptr, FALSE);

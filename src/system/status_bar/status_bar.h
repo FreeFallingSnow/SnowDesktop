@@ -183,6 +183,7 @@ public:
     void ApplyMergedDockIconGlass(HMONITOR monitor, ID2D1Device* drawDevice,
         std::vector<PanelBackdropIcon>& screenIcons);
     void SetDockChanged(std::function<void(bool geometry)> changed);
+    bool RepairReservedLayers(HMONITOR monitor, bool reenterBand);
     void SetMergedDockContentBounds(HMONITOR monitor, RECT screenBounds);
     void RefreshAdjacentDockEdge(HMONITOR monitor);
     HWND RegisteredAppBarWindow(HMONITOR monitor) const;

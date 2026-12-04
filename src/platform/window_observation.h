@@ -43,6 +43,8 @@ struct Snapshot
 Snapshot Observe(std::span<const RECT> pages, HWND desktopRoot, HWND coverageRoot);
 std::optional<WindowPlacement> ObservePlacement(HWND window) noexcept;
 bool IsBehindDesktop(HWND window, HWND desktopRoot, const RECT& monitor) noexcept;
+bool IsReservedLayerOrdered(HMONITOR monitor, HWND content, HWND backdrop = nullptr,
+    HWND dockAnchor = nullptr) noexcept;
 
 // Recheck the known source and foreground at an interaction boundary without
 // starting a second enumeration or applying a stale app's exception.

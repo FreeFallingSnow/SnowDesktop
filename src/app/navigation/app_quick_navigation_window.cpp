@@ -1212,6 +1212,7 @@ void DesktopApp::OpenQuickNavigation(
 
     if (source == QuickNavigationInvocationSource::DockSearch && requestedDockHost)
     {
+        if (!RepairReservedLayers(requestedDockHost->monitor)) ScheduleReservedLayerCheck();
         RECT dockScreen = requestedDockHost->dockRect;
         OffsetRect(&dockScreen, virtualLeft_, virtualTop_);
         KeepDockTopmostForAction(dockScreen);

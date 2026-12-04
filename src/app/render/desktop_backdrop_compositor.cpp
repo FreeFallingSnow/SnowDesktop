@@ -5447,6 +5447,11 @@ bool DesktopBackdropCompositor::IsBackdropWindow(HWND window) const
     return impl_ && window && impl_->backdropWindow == window;
 }
 
+HWND DesktopBackdropCompositor::PopupBackdropWindow() const noexcept
+{
+    return impl_ && impl_->popupMode ? impl_->backdropWindow : nullptr;
+}
+
 std::size_t DesktopBackdropCompositor::PanelCount() const
 {
     return impl_ ? impl_->panels.size() : 0;

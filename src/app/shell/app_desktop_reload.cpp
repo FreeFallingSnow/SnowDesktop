@@ -557,6 +557,7 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         ObserveExplorerRecovery();
         RecoverDesktopHostAfterExplorerRestart();
         TryFinishExplorerRecovery();
+        ScheduleReservedLayerCheck();
         return 0;
     }
     switch (msg)

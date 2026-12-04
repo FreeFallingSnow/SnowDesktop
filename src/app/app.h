@@ -2210,6 +2210,8 @@ private:
     void RestoreDesktopWindowLayer();
     /** @brief 按当前可见性和原生菜单会话统一应用悬浮 Dock 层级。 */
     void ApplyFloatingDockLayerPolicy();
+    void ScheduleReservedLayerCheck(bool retry = false);
+    bool RepairReservedLayers(HMONITOR monitor = nullptr, bool reenterBand = false);
     void ApplyFloatingDockLayerPolicy(
         PersistentDockHost& host);
     bool ShouldKeepFloatingPopupTopmostForShellMenu() const;
@@ -4201,6 +4203,9 @@ private:
     DWORD dockRunningWindowsRefreshTick_ = 0;
     snowdesktop::dock_window_thumbnail::ThumbnailCache dockWindowThumbnails_;
     snowdesktop::UiScheduleToken dockDiscoveryRetryToken_ = 0;
+    snowdesktop::UiScheduleToken reservedLayerCheckToken_ = 0;
+    ULONGLONG reservedLayerCheckCooldownUntil_ = 0;
+    bool reservedLayerCheckActive_ = false;
     double dockDiscoveryDeferUntil_ = 0.0;
     bool dockProcessSnapshotPending_ = false;
     double dockProcessSnapshotTime_ = 0.0;

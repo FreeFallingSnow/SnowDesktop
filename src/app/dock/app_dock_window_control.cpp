@@ -562,8 +562,10 @@ void DesktopApp::ShowDockWindowPreview(
     dockWindowPreviewRunningAreaMonitor_ = target.runningAreaMonitor;
     dockWindowPreviewAnchorScreen_ = target.anchorScreen;
     dockWindowPreviewActionAnchorScreen_ = target.actionAnchorScreen;
+    const HMONITOR monitor = MonitorFromRect(&target.anchorScreen, MONITOR_DEFAULTTONEAREST);
+    if (target.floatingLayer && !RepairReservedLayers(monitor)) ScheduleReservedLayerCheck();
     dockWindowPreview_->Show(
-        previewItems, target.anchorScreen, DockLayoutForMonitor(MonitorFromRect(&target.anchorScreen, MONITOR_DEFAULTTONEAREST)).position,
+        previewItems, target.anchorScreen, DockLayoutForMonitor(monitor).position,
         IsLightContentTheme(),
         target.floatingLayer
             ? floatingDockHwnd_ : nullptr, byTouch);
@@ -670,6 +672,22 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
     if (event >= EVENT_OBJECT_CREATE &&
         (objectId != OBJID_WINDOW || childId != CHILDID_SELF))
         return;
+    if (event == EVENT_OBJECT_REORDER || event == EVENT_OBJECT_SHOW)
+    {
+        DWORD process = 0;
+        if (window) GetWindowThreadProcessId(window, &process);
+        const bool desktopReordered = event == EVENT_OBJECT_REORDER && window == GetDesktopWindow();
+        const bool appWindowChanged = process && process != GetCurrentProcessId() &&
+            GetAncestor(window, GA_ROOT) == window &&
+            (event == EVENT_OBJECT_SHOW || window == dockForegroundWindow_.load());
+        if (desktopReordered || appWindowChanged)
+        {
+            const HWND target = dockForegroundNotificationWindow_.load();
+            auto* app = target ? reinterpret_cast<DesktopApp*>(GetWindowLongPtrW(target, GWLP_USERDATA)) : nullptr;
+            if (app) app->ScheduleReservedLayerCheck();
+        }
+        if (event == EVENT_OBJECT_REORDER) return;
+    }
     if (event == EVENT_OBJECT_NAMECHANGE)
     {
         if (const HWND target = dockForegroundNotificationWindow_.load())

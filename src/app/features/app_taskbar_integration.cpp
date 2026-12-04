@@ -75,7 +75,7 @@ void DesktopApp::StartDockForegroundMonitor()
             systemTaskbarWindowEventHooks_.push_back(hook);
     };
     addHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND);
-    addHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE);
+    addHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_REORDER);
     addHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE);
     addHook(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE);
 #ifdef EVENT_OBJECT_CLOAKED
@@ -191,6 +191,7 @@ void DesktopApp::HandleDockForegroundInteractionChanged(HWND window, DWORD event
         uiAnimationScheduler_.ScheduleOnce(200, [this](snowdesktop::UiScheduleToken) { WatchDesktopHost(); });
     }
     RefreshDockForegroundState();
+    ScheduleReservedLayerCheck();
 
     namespace minimize = snowdesktop::dock_minimize;
     const DWORD desktopAction = minimize::CurrentShowDesktopAction(controlHwnd_);

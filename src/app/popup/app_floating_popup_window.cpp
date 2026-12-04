@@ -1592,6 +1592,11 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
     if (snowdesktop::floating_popup_rules::ShouldRevealHost(
             wasVisible, immediatePresent) && ShouldShowFloatingPopupWindow())
     {
+        if (popupAnchoredToDock_ && collectionPopupDockHost_)
+        {
+            RepairReservedLayers(collectionPopupDockHost_->monitor);
+            ScheduleReservedLayerCheck();
+        }
         const MenuHostZOrderSnapshot menuZOrderBefore =
             CaptureMenuHostZOrder(floatingPopupHwnd_);
         const BOOL positioned = SetWindowPos(

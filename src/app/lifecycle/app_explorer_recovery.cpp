@@ -115,6 +115,7 @@ void DesktopApp::TryFinishExplorerRecovery()
     SyncStatusBar();
     UpdatePersistentDockHostVisibility();
     overlay->Finish();
+    ScheduleReservedLayerCheck();
 }
 
 void DesktopApp::SyncStatusBarWhenDesktopReady()

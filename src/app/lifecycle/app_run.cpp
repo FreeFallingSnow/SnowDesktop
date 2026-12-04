@@ -2001,6 +2001,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
     }
     desktopStartupPresentationPending_ = false;
     if (statusBar_) statusBar_->SetPresentationEnabled(true);
+    ScheduleReservedLayerCheck();
     AddTrayIcon();
     SetSoftwareDesktopEnabled(customDesktopVisible_, false);
     if (customDesktopVisible_)

@@ -691,6 +691,9 @@ UINT DesktopApp::ShowModernMenu(
         if (powerUserSource || owner == host->hwnd || mergedBarSource || PtInRect(&inputBounds, screenPoint))
         { menuDockHost = host.get(); break; }
     }
+    const bool menuFromDock = menuDockHost || placeOutsideDock ||
+        (popupAnchoredToDock_ && owner == floatingPopupHwnd_);
+    if (menuFromDock) RepairReservedLayers(sourceMonitor);
     const bool floatingDockHostWindowVisible = menuDockHost && IsWindowVisible(menuDockHost->hwnd);
     const bool floatingDockHostEffectivelyFloating =
         menuDockHost &&
@@ -916,6 +919,7 @@ UINT DesktopApp::ShowModernMenu(
     };
     const snowdesktop::modern_menu::Result result =
         snowdesktop::modern_menu::Show(items, options);
+    if (menuFromDock) ScheduleReservedLayerCheck();
     if (menuTooltip) menuTooltip->Close();
     if (exitReason) *exitReason = result.reason;
     if (result.command == kContextManageMenuCommand)

@@ -1724,7 +1724,11 @@ void DesktopApp::SyncStatusBar()
         });
         statusBar_->SetDockChanged([this](bool geometry) {
             if (exitRequested_) return;
-            if (geometry) ScheduleDisplayTopologyRefresh();
+            if (geometry)
+            {
+                ScheduleDisplayTopologyRefresh();
+                ScheduleReservedLayerCheck();
+            }
             else
             {
                 UpdatePersistentDockHostVisibility();
