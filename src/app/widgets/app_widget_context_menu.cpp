@@ -16,6 +16,7 @@
 #include "layout/collection_titleless_rules.h"
 #include "layout/list_detail_rules.h"
 #include "ui/menu/menu_fluent_glyphs.h"
+#include "ui/menu/modern_menu_input.h"
 #include "ui/menu/right_click_contract.h"
 #include "widget/packages/widget_removal.h"
 #include "widgets/collection_group_rules.h"
@@ -1456,8 +1457,7 @@ void DesktopApp::ShowWidgetContextMenu(
         menu, screenPoint, hwnd_, dockRenameAnchor.has_value(), false, nullptr,
         applyMenuCommand, {}, {}, &shellRequest, {}, false, 0, 0,
         prepareNewSubmenu);
-    const bool touchMenuCommand = !snowdesktop::private_pointer::Active() &&
-        snowdesktop::touch_input::RecentlyPressed();
+    const bool touchMenuCommand = snowdesktop::modern_menu::ConsumeTouchCommand(command);
     DestroyMenu(menu);
     ClearMenuIcons();
 
@@ -1714,13 +1714,21 @@ void DesktopApp::ShowWidgetContextMenu(
         break;
     }
     case kContextWidgetRename:
+    {
         RestoreDesktopWindowLayer();
-        if (CanRenameWidget(widgets_[widgetIndex]))
-        {
-            SelectWidgetOnly(widgetIndex);
+        const auto beginRename = [this, menuWidgetId, dockRenameAnchor] {
+            const auto index = FindWidgetIndexById(menuWidgetId);
+            if (exitRequested_ || reloading_ || renameController_.IsActive() ||
+                HasActiveContextMenuSession() || index >= widgets_.size() || !CanRenameWidget(widgets_[index]))
+                return;
+            SelectWidgetOnly(index);
             BeginRenameSelected(dockRenameAnchor);
-        }
+        };
+        if (!touchMenuCommand || !uiAnimationScheduler_.ScheduleOnce(
+                snowdesktop::modern_menu::kTouchCommandEditorDelayMs, [beginRename](auto) { beginRename(); }))
+            beginRename();
         return;
+    }
     case kContextWidgetEdit:
         needsDesktopFocus = false;
         ShowWidgetEditorHost(currentLuaOwner());

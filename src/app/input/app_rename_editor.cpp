@@ -1,32 +1,14 @@
 #include "ui/input/private_pointer.h"
-#include "ui/input/touch_input.h"
 #include "ui/render/app_font.h"
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "common/utils.h"
-#include "diagnostics/diagnostic_log.h"
 #include "ui/input/text_input_window.h"
 #include "dock/dock_rename_layout.h"
 #include "ui/render/file_search_result_row.h"
 
 // Native rename editor creation.
-
-namespace
-{
-constexpr wchar_t kTouchRenameFocusStamp[] = L"SnowDesktop.TouchRenameFocusStamp";
-constexpr ULONG_PTR kTouchRenameHandoffUsed = 1;
-constexpr UINT_PTR kTouchRenameRefocusTimer = 0x524E414D;
-constexpr UINT kTouchRenameRefocusDelayMs = 40;
-constexpr DWORD kTouchRenameHandoffMs = 150;
-
-bool RenameInputUnchanged(ULONG_PTR stamp)
-{
-    LASTINPUTINFO input{sizeof(input)};
-    return stamp > kTouchRenameHandoffUsed && GetLastInputInfo(&input) &&
-        input.dwTime == static_cast<DWORD>(stamp);
-}
-}
 
 void DesktopApp::BeginNewItemRename(const std::optional<NewItemRename>& request)
 {
@@ -547,36 +529,6 @@ LRESULT CALLBACK DesktopApp::RenameEditSubclassProc(
 
     switch (message)
     {
-    case WM_SETFOCUS:
-        if (!GetPropW(hwnd, kTouchRenameFocusStamp))
-        {
-            ULONG_PTR stamp = kTouchRenameHandoffUsed;
-            LASTINPUTINFO input{sizeof(input)};
-            if (!snowdesktop::private_pointer::Active() &&
-                !app->renameController_.IsQuickNavigationPresentation() &&
-                snowdesktop::touch_input::RecentlyPressed() && GetLastInputInfo(&input))
-            {
-                stamp = (static_cast<ULONG_PTR>(GetTickCount()) << 32) | input.dwTime;
-            }
-            SetPropW(hwnd, kTouchRenameFocusStamp, reinterpret_cast<HANDLE>(stamp));
-        }
-        break;
-    case WM_TIMER:
-        if (wParam == kTouchRenameRefocusTimer)
-        {
-            KillTimer(hwnd, kTouchRenameRefocusTimer);
-            const auto stamp = reinterpret_cast<ULONG_PTR>(GetPropW(hwnd, kTouchRenameFocusStamp));
-            SetPropW(hwnd, kTouchRenameFocusStamp, reinterpret_cast<HANDLE>(kTouchRenameHandoffUsed));
-            if (stamp <= kTouchRenameHandoffUsed || app->renameInputWindow_ != hwnd ||
-                snowdesktop::private_pointer::FocusWindow() == hwnd)
-                return 0;
-            if (RenameInputUnchanged(stamp))
-                (void)app->FocusKeyboardWindow(hwnd, true, L"Touch rename editor");
-            else
-                app->CommitRename(false);
-            return 0;
-        }
-        break;
     case WM_MOUSEWHEEL:
         if (app->renameController_.BlocksScrolling())
             return 0;
@@ -622,22 +574,8 @@ LRESULT CALLBACK DesktopApp::RenameEditSubclassProc(
         }
         break;
     case WM_KILLFOCUS:
-    {
         if (snowdesktop::text_input::HasEditingMenu(hwnd))
             return 0;
-        const auto stamp = reinterpret_cast<ULONG_PTR>(GetPropW(hwnd, kTouchRenameFocusStamp));
-        const DWORD age = GetTickCount() - static_cast<DWORD>(stamp >> 32);
-        // A touch menu may have finished selecting its command while
-        // User32 is still restoring the old foreground. Only retry focus
-        // for that same input, never following a new outside click.
-        if (age <= kTouchRenameHandoffMs && RenameInputUnchanged(stamp) &&
-            SetTimer(hwnd, kTouchRenameRefocusTimer, kTouchRenameRefocusDelayMs, nullptr))
-        {
-            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Menus,
-                L"Rename input trace: retained editor during touch focus handoff",
-                DiagnosticLogLevel::Debug);
-            return forwardToEditor();
-        }
         snowdesktop::text_input::CompleteComposition(hwnd);
         if (!app->renameCommitPending_)
         {
@@ -651,7 +589,6 @@ LRESULT CALLBACK DesktopApp::RenameEditSubclassProc(
             }
         }
         return 0;
-    }
     }
     return forwardToEditor();
 }

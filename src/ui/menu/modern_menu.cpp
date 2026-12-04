@@ -3,6 +3,7 @@
 #include "ui/render/app_font.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "modern_menu.h"
+#include "modern_menu_input.h"
 #include "menu_control_snapshot.h"
 #include "ui/input/text_input_state.h"
 #include "platform/foreground_fullscreen.h"
@@ -68,6 +69,7 @@ struct MenuTouchTap
     int slop;
 };
 thread_local std::optional<MenuTouchTap> gMenuTouchTap;
+thread_local UINT gCompletedTouchCommand = 0;
 
 bool MatchesMenuTouchTap(POINT point, DWORD time, bool directPress)
 {
@@ -611,6 +613,8 @@ public:
         });
     }
 
+    bool CompletedCommandUsedTouch() const noexcept { return completedCommandUsedTouch_; }
+
     LRESULT HandleMessage(Popup& popup, HWND hwnd,
         UINT message, WPARAM wParam, LPARAM lParam)
     {
@@ -685,7 +689,7 @@ public:
                                 if ((*popup.items)[index].textInput)
                                     FocusTextInputFromPoint(popup, index, point);
                                 else
-                                    ActivateItem(popup, index, false);
+                                    ActivateItem(popup, index, false, true);
                             }
                         }
                     }
@@ -2045,7 +2049,7 @@ private:
         options_.onHover(info);
     }
 
-    void ActivateItem(Popup& popup, int index, bool keyboard)
+    void ActivateItem(Popup& popup, int index, bool keyboard, bool touch = false)
     {
         if (index < 0 || static_cast<size_t>(index) >= popup.items->size())
             return;
@@ -2079,6 +2083,7 @@ private:
 
         result_.command = command;
         result_.itemScreenRect = rect;
+        completedCommandUsedTouch_ = touch;
         done_ = true;
     }
 
@@ -3699,6 +3704,7 @@ private:
     bool superseded_ = false;
     bool externalActivation_ = false;
     bool cancelledByEscape_ = false;
+    bool completedCommandUsedTouch_ = false;
     bool hasTracedZOrderSnapshot_ = false;
     OwnedPopupZOrderSnapshot tracedZOrderSnapshot_{};
     Result result_{};
@@ -3714,9 +3720,16 @@ Result Show(const std::vector<Item>& items, const Options& options)
         MenuController* previous;
         ~ControlScope() { gControlController = previous; }
     } scope{std::exchange(gControlController, &controller)};
-    return controller.Run();
+    auto result = controller.Run();
+    gCompletedTouchCommand = controller.CompletedCommandUsedTouch() ? result.command : 0;
+    return result;
 }
 
+bool ConsumeTouchCommand(unsigned command) noexcept
+{
+    const UINT selected = std::exchange(gCompletedTouchCommand, 0);
+    return selected != 0 && selected == command;
+}
 std::vector<ControlSnapshot> ActiveControls()
 {
     return gControlController ? gControlController->Controls() : std::vector<ControlSnapshot>{};

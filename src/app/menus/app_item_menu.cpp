@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/menu/modern_menu_input.h"
 #include "desktop/desktop_icon_settings.h"
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
@@ -762,6 +763,7 @@ void DesktopApp::ShowItemContextMenu(
         command = ShowModernMenu(
             menu, screenPoint, menuOwner, placeOutsideDock, false, nullptr, changeLargeIcon, {}, {}, &shellRequest);
     }
+    const bool touchMenuCommand = snowdesktop::modern_menu::ConsumeTouchCommand(command);
     DestroyMenu(menu);
     ClearMenuIcons();
 
@@ -1124,19 +1126,28 @@ void DesktopApp::ShowItemContextMenu(
         }
         break;
     case kContextRenameCommand:
-        itemIndex = static_cast<int>(FindItemIndexByKey(menuItemKey));
-        if (itemIndex < 0 || static_cast<size_t>(itemIndex) >= items_.size()) break;
+    {
         RestoreDesktopWindowLayer();
-        SelectOnly(itemIndex);
-        if (keepQuickNavigationOpen)
-            BeginQuickNavigationDesktopItemRename(
-                static_cast<size_t>(itemIndex));
-        else
-            BeginRenameSelected(dockRenameAnchor);
-        if (snowdesktop::right_click_contract::ShouldRestoreInteractionFocusAfterMenu(
-                keepQuickNavigationOpen, renameController_.IsActive()))
-            RestoreInteractionInputFocus();
+        const auto beginRename = [this, menuItemKey, dockRenameAnchor, keepQuickNavigationOpen] {
+            const auto index = FindItemIndexByKey(menuItemKey);
+            if (exitRequested_ || reloading_ || renameController_.IsActive() ||
+                HasActiveContextMenuSession() || index >= items_.size() ||
+                (keepQuickNavigationOpen && !quickNavigation_->open))
+                return;
+            SelectOnly(static_cast<int>(index));
+            if (keepQuickNavigationOpen)
+                BeginQuickNavigationDesktopItemRename(index);
+            else
+                BeginRenameSelected(dockRenameAnchor);
+            if (snowdesktop::right_click_contract::ShouldRestoreInteractionFocusAfterMenu(
+                    keepQuickNavigationOpen, renameController_.IsActive()))
+                RestoreInteractionInputFocus();
+        };
+        if (!touchMenuCommand || !uiAnimationScheduler_.ScheduleOnce(
+                snowdesktop::modern_menu::kTouchCommandEditorDelayMs, [beginRename](auto) { beginRename(); }))
+            beginRename();
         return;
+    }
     case kContextCutCommand:
         CopyCutSelectedDesktopFiles(true);
         break;
