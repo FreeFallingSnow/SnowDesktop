@@ -3730,6 +3730,18 @@ bool ConsumeTouchCommand(unsigned command) noexcept
     const UINT selected = std::exchange(gCompletedTouchCommand, 0);
     return selected != 0 && selected == command;
 }
+
+bool IsNativeMenuInputWindow(HWND window) noexcept
+{
+    if (!window || !gActiveRootMenu.load() || !IsWindowVisible(window))
+        return false;
+    DWORD process = 0;
+    if (!GetWindowThreadProcessId(window, &process) || process != GetCurrentProcessId())
+        return false;
+    wchar_t name[std::size(kMenuWindowClass)]{};
+    return GetClassNameW(window, name, static_cast<int>(std::size(name))) &&
+        std::wcscmp(name, kMenuWindowClass) == 0;
+}
 std::vector<ControlSnapshot> ActiveControls()
 {
     return gControlController ? gControlController->Controls() : std::vector<ControlSnapshot>{};
