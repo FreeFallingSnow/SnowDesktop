@@ -163,6 +163,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **本地化结果核对（2026-12-04）**。Task `fused-status-menu-scope` 的 `ready-and-wait` 精简回执已确认批次 `75c7754e29874c36a2a89552de0b94c6` 修订 0、Run `150969b098ad475db07784a26b1c2311` 构建和激活成功。为确认唯一测试名称读取完整 `coverage` 时，执行上下文和依赖明细使输出截断。改读 `coverage.completed` 后确认 `localization_contract` 通过，并匹配激活文件的 SHA-256。原回执仍记录 `source-report-not-in-generated-project`。根因待核实，本轮未复用或重跑测试。
+
 - **候选核对续证（2026-12-03）**。Task `remove-exit-confirmation` 初次用 `scripts/build.bat status` 核对候选 `c8d576e8a8944cfb877707df9b76afde` 时，历史任务账本使工具回执截断。之后沿 `begin` 返回的批次 `67ac548d74764069967a0eca00b9fad1` 操作，后续核对使用指定批次回执。保留无参状态默认精简的处理项，无需为反馈重跑。
 
 - **中断恢复的输出续证（2026-12-03）**。Task `dock-single-window-reversal-dec03` 的批次 `c97e9ec760754e06bfa847a427bd39cb`、Run `86daf815c3dd48269217f605342368a0` 在 Windows 报告 D 盘意外移除时中断。重启后 `run status` 的精简回执确认旧 owner 已退出且产品未执行，`recover -Batch … -ConfirmStopped` 正常归档，但输出 426 行，包括两个成员的完整冻结计划和校验。后续是否进入续修只需归档状态、Run 和原件路径，可让 `recover` 沿用已有精简约定。实际续修按原未执行计划推进，未为反馈追加构建。
