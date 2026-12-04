@@ -3101,5 +3101,6 @@
   "settings.pdb.failed": "PDB を準備できませんでした",
   "settings.pdb.windowsFallback": "現在は Windows が「デスクトップの表示」を処理し、システムのアニメーション設定が適用されます。",
   "app.menu.widget_merged_bar_filter": "ドックバーまたはステータスバーに対応するコンポーネントのみ表示",
-  "app.menu.widget_bar_filter": "{0}に対応するコンポーネントのみ表示"
+  "app.menu.widget_bar_filter": "{0}に対応するコンポーネントのみ表示",
+  "app.settings.taskbar_gpu_restart": "グラフィックス デバイスのリセット後、タスクバーのカスタマイズを復元できませんでした。この通知をクリックして SnowDesktop を再起動してください。"
 }

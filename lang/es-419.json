@@ -3101,5 +3101,6 @@
   "settings.pdb.failed": "No se pudo preparar el PDB",
   "settings.pdb.windowsFallback": "Windows se encarga de Mostrar escritorio con su configuración de animación actual.",
   "app.menu.widget_merged_bar_filter": "Solo componentes compatibles con el Dock o la barra de estado",
-  "app.menu.widget_bar_filter": "Solo componentes compatibles con {0}"
+  "app.menu.widget_bar_filter": "Solo componentes compatibles con {0}",
+  "app.settings.taskbar_gpu_restart": "No se pudo recuperar la personalización de la barra de tareas después del reinicio de la GPU. Haz clic en esta notificación para reiniciar SnowDesktop."
 }

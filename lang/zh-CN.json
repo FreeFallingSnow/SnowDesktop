@@ -3101,5 +3101,6 @@
   "settings.pdb.failed": "无法准备 PDB",
   "settings.pdb.windowsFallback": "当前由 Windows 处理「显示桌面」，使用系统当前的动画设置。",
   "app.menu.widget_merged_bar_filter": "仅显示适配 Dock 或状态栏的组件",
-  "app.menu.widget_bar_filter": "仅显示适配{0}的组件"
+  "app.menu.widget_bar_filter": "仅显示适配{0}的组件",
+  "app.settings.taskbar_gpu_restart": "显卡设备重置后，任务栏美化未能恢复。点击这条通知重启 SnowDesktop。"
 }

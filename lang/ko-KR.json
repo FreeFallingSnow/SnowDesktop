@@ -3101,5 +3101,6 @@
   "settings.pdb.failed": "PDB를 준비할 수 없음",
   "settings.pdb.windowsFallback": "현재 Windows가 바탕 화면 표시를 처리하며 시스템의 애니메이션 설정을 적용합니다.",
   "app.menu.widget_merged_bar_filter": "Dock 또는 상태 표시줄과 호환되는 구성 요소만 표시",
-  "app.menu.widget_bar_filter": "{0} 호환 구성 요소만 표시"
+  "app.menu.widget_bar_filter": "{0} 호환 구성 요소만 표시",
+  "app.settings.taskbar_gpu_restart": "그래픽 장치가 재설정된 후 작업 표시줄 개인 설정을 복원할 수 없습니다. 이 알림을 클릭하여 SnowDesktop을 다시 시작하세요."
 }
