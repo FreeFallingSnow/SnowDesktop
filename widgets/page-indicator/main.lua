@@ -116,6 +116,25 @@ return widget.define({
     alpha = 0,
     borderAlpha = 0,
     gradientEndA = 0,
+    settings = {
+        presets = {
+            {
+                id = "transparent",
+                label = l10n.tr("lua_widget.page_indicator.transparent_theme"),
+                default = true,
+                values = {
+                    bg = 0x000000,
+                    border = 0x000000,
+                    alpha = 0,
+                    borderAlpha = 0,
+                    gradientEndA = 0,
+                    glassEnabled = false,
+                    acrylicEnabled = false,
+                    edgeHighlightEnabled = false,
+                },
+            },
+        },
+    },
     render = function(context) render(context, true) end,
     event = event,
     statusBar = { mode = "placement", size = measureBar, render = renderBar },

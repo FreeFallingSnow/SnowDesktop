@@ -19,61 +19,71 @@
       "lua_widget.page_indicator.name": "Page Indicator",
       "lua_widget.page_indicator.description": "See which desktop pages are on each display and switch pages on the last display.",
       "lua_widget.page_indicator.page": "Page {0}",
-      "lua_widget.page_indicator.display": "Display {0}: {1}"
+      "lua_widget.page_indicator.display": "Display {0}: {1}",
+      "lua_widget.page_indicator.transparent_theme": "Transparent"
     },
     "zh-CN": {
       "lua_widget.page_indicator.name": "页指示器",
       "lua_widget.page_indicator.description": "查看各显示器正在显示的桌面页，点击圆点切换末屏页面。",
       "lua_widget.page_indicator.page": "第 {0} 页",
-      "lua_widget.page_indicator.display": "显示器{0}：{1}"
+      "lua_widget.page_indicator.display": "显示器{0}：{1}",
+      "lua_widget.page_indicator.transparent_theme": "透明"
     },
     "zh-TW": {
       "lua_widget.page_indicator.name": "頁面指示器",
       "lua_widget.page_indicator.description": "查看各顯示器正在顯示的桌面頁面，點選圓點切換最後一個顯示器的頁面。",
       "lua_widget.page_indicator.page": "第 {0} 頁",
-      "lua_widget.page_indicator.display": "顯示器{0}：{1}"
+      "lua_widget.page_indicator.display": "顯示器{0}：{1}",
+      "lua_widget.page_indicator.transparent_theme": "透明"
     },
     "de-DE": {
       "lua_widget.page_indicator.name": "Seitenanzeige",
       "lua_widget.page_indicator.description": "Zeigt die Desktopseiten der einzelnen Bildschirme an und wechselt die Seite auf dem letzten Bildschirm.",
       "lua_widget.page_indicator.page": "Seite {0}",
-      "lua_widget.page_indicator.display": "Bildschirm {0}: {1}"
+      "lua_widget.page_indicator.display": "Bildschirm {0}: {1}",
+      "lua_widget.page_indicator.transparent_theme": "Transparent"
     },
     "es-419": {
       "lua_widget.page_indicator.name": "Indicador de páginas",
       "lua_widget.page_indicator.description": "Consulta qué página del escritorio muestra cada pantalla y cambia de página en la última.",
       "lua_widget.page_indicator.page": "Página {0}",
-      "lua_widget.page_indicator.display": "Pantalla {0}: {1}"
+      "lua_widget.page_indicator.display": "Pantalla {0}: {1}",
+      "lua_widget.page_indicator.transparent_theme": "Transparente"
     },
     "es-ES": {
       "lua_widget.page_indicator.name": "Indicador de páginas",
       "lua_widget.page_indicator.description": "Consulta qué página del escritorio se muestra en cada pantalla y cambia de página en la última.",
       "lua_widget.page_indicator.page": "Página {0}",
-      "lua_widget.page_indicator.display": "Pantalla {0}: {1}"
+      "lua_widget.page_indicator.display": "Pantalla {0}: {1}",
+      "lua_widget.page_indicator.transparent_theme": "Transparente"
     },
     "fr-FR": {
       "lua_widget.page_indicator.name": "Indicateur de pages",
       "lua_widget.page_indicator.description": "Affiche les pages du bureau visibles sur chaque écran et permet de changer de page sur le dernier écran.",
       "lua_widget.page_indicator.page": "Page {0}",
-      "lua_widget.page_indicator.display": "Écran {0} : {1}"
+      "lua_widget.page_indicator.display": "Écran {0} : {1}",
+      "lua_widget.page_indicator.transparent_theme": "Transparent"
     },
     "ja-JP": {
       "lua_widget.page_indicator.name": "ページインジケーター",
       "lua_widget.page_indicator.description": "各ディスプレイに表示中のデスクトップページを確認し、最後のディスプレイのページを切り替えます。",
       "lua_widget.page_indicator.page": "ページ {0}",
-      "lua_widget.page_indicator.display": "ディスプレイ{0}：{1}"
+      "lua_widget.page_indicator.display": "ディスプレイ{0}：{1}",
+      "lua_widget.page_indicator.transparent_theme": "透明"
     },
     "ko-KR": {
       "lua_widget.page_indicator.name": "페이지 표시기",
       "lua_widget.page_indicator.description": "각 디스플레이에 표시된 바탕 화면 페이지를 확인하고 마지막 디스플레이의 페이지를 전환합니다.",
       "lua_widget.page_indicator.page": "페이지 {0}",
-      "lua_widget.page_indicator.display": "디스플레이 {0}: {1}"
+      "lua_widget.page_indicator.display": "디스플레이 {0}: {1}",
+      "lua_widget.page_indicator.transparent_theme": "투명"
     },
     "pt-BR": {
       "lua_widget.page_indicator.name": "Indicador de páginas",
       "lua_widget.page_indicator.description": "Veja qual página da área de trabalho aparece em cada tela e alterne as páginas na última tela.",
       "lua_widget.page_indicator.page": "Página {0}",
-      "lua_widget.page_indicator.display": "Tela {0}: {1}"
+      "lua_widget.page_indicator.display": "Tela {0}: {1}",
+      "lua_widget.page_indicator.transparent_theme": "Transparente"
     }
   },
   "defaultSize": {
