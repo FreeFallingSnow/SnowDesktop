@@ -357,8 +357,16 @@ void DesktopApp::SyncLuaWidgetTooltip()
     snowdesktop::NativeTooltipTextLayout measured;
     D2D1_RECT_F hint{};
     std::wstring name;
+    std::optional<RECT> monitorWork;
+    MONITORINFO monitor{sizeof(monitor)};
+    if (surface == "desktop" && !widgetId.empty() &&
+        GetMonitorInfoW(MonitorFromPoint(screen, MONITOR_DEFAULTTONEAREST), &monitor))
+    {
+        monitorWork = monitor.rcWork;
+        OffsetRect(&*monitorWork, -virtualLeft_, -virtualTop_);
+    }
     if (widgetId.empty() || !PtInRect(&frame, point) ||
-        !widgetEngine_->MeasureHoveredInteractionTooltip(widgetId, surface, frame, measured, hint, name))
+        !widgetEngine_->MeasureHoveredInteractionTooltip(widgetId, surface, frame, measured, hint, name, monitorWork))
     {
         luaWidgetTooltip_.Hide();
         return;
@@ -366,7 +374,6 @@ void DesktopApp::SyncLuaWidgetTooltip()
 
     RECT bounds{static_cast<LONG>(std::floor(hint.left)), static_cast<LONG>(std::floor(hint.top)),
         static_cast<LONG>(std::ceil(hint.right)), static_cast<LONG>(std::ceil(hint.bottom))};
-    IntersectRect(&bounds, &bounds, &frame);
     OffsetRect(&bounds, virtualLeft_, virtualTop_);
     ConfigureFixedTooltip(luaWidgetTooltip_, owner);
     luaWidgetTooltip_.ShowAt(std::move(name), bounds, measured);

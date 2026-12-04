@@ -81,7 +81,8 @@ void DrawWidgetSelectOverlays(WidgetDrawContext* state, const WidgetViewHost& ho
     std::string_view focusedKey, float viewportHeight);
 bool MeasureWidgetViewTooltip(IDWriteFactory* dwrite, const D2D1_RECT_F& widgetRect,
     const WidgetInteractionRegions& regions, float scale, WidgetTooltipLayoutCache& cache,
-    NativeTooltipTextLayout& measured, D2D1_RECT_F& bounds, std::wstring& name);
+    NativeTooltipTextLayout& measured, D2D1_RECT_F& bounds, std::wstring& name,
+    std::optional<RECT> monitorWork = {});
 void DrawWidgetViewTooltip(WidgetDrawContext* state,
     const WidgetInteractionRegions& regions, float scale);
 

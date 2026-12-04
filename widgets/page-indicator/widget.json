@@ -93,6 +93,7 @@
   "requiredFeatures": [
     "interaction.region",
     "interaction.tooltip",
+    "interaction.tooltip.anchor",
     "l10n.basic",
     "widget.bar",
     "widget.context",

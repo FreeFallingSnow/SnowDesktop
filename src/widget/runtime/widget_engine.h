@@ -1130,7 +1130,7 @@ public:
     bool UsesHostedInteractionTooltips() const { return hostedInteractionTooltips_; }
     bool MeasureHoveredInteractionTooltip(const std::wstring& widgetId,
         std::string_view surface, RECT frame, snowdesktop::NativeTooltipTextLayout& measured,
-        D2D1_RECT_F& bounds, std::wstring& name) const;
+        D2D1_RECT_F& bounds, std::wstring& name, std::optional<RECT> monitorWork) const;
     std::string InteractionCursorAt(const std::wstring& widgetId,
         int x, int y, std::string_view surface = "desktop") const;
     bool RuntimeCanWriteWidgetStorage(

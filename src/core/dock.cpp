@@ -2578,6 +2578,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
 
     std::wstring title;
     RECT baseBounds{};
+    RECT widgetTooltipAnchor{};
     if (DockEntryItem* entry = EntryAtPoint(pointer))
     {
         if (EntryTitleGroup(entry->GetEntryIndex()).Visible()) return {};
@@ -2641,6 +2642,38 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
         title = _LW("app.dock.quick_search");
         baseBounds = GetSearchRect();
     }
+    else if (app_->widgetEngine_)
+    {
+        if (const auto hit = WidgetAtPoint(pointer))
+        {
+            const auto index = app_->FindWidgetIndexById(hit->id);
+            if (index < app_->widgets_.size())
+                if (const auto* content = app_->ResolveLuaWidgetContent(&app_->widgets_[index]))
+                {
+                    std::string key;
+                    std::wstring body;
+                    if (app_->widgetEngine_->GetBarInteractionTooltip(content->id, GetMonitor(), true,
+                            pointer.x - hit->contentBounds.left, pointer.y - hit->contentBounds.top,
+                            key, title, body))
+                    {
+                        title = title.empty() ? std::move(body) : title + L"\n" + body;
+                        baseBounds = hit->bounds;
+                        widgetTooltipAnchor = baseBounds;
+                        const RECT panel = GetMainInteractiveBounds();
+                        if (IsVertical())
+                        {
+                            widgetTooltipAnchor.left = std::min(baseBounds.left, panel.left);
+                            widgetTooltipAnchor.right = std::max(baseBounds.right, panel.right);
+                        }
+                        else
+                        {
+                            widgetTooltipAnchor.top = std::min(baseBounds.top, panel.top);
+                            widgetTooltipAnchor.bottom = std::max(baseBounds.bottom, panel.bottom);
+                        }
+                    }
+                }
+        }
+    }
     if (title.empty() || IsRectEmpty(&baseBounds))
         return RECT{};
 
@@ -2653,7 +2686,8 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
             return RECT{};
     }
 
-    const RECT visualBounds = GetElementVisualRect(baseBounds, pointer);
+    const RECT visualBounds = IsRectEmpty(&widgetTooltipAnchor)
+        ? GetElementVisualRect(baseBounds, pointer) : widgetTooltipAnchor;
     if (IsRectEmpty(&visualBounds)) return {};
 
     const int position = static_cast<int>(
