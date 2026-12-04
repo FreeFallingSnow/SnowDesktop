@@ -75,7 +75,8 @@ inline bool Apply(
     bool topmost,
     POINT backdropOrigin,
     SIZE backdropSize,
-    HWND preserveAboveWindow = nullptr)
+    HWND preserveAboveWindow = nullptr,
+    bool raiseToBandFront = false)
 {
     if (!contentWindow || !IsWindow(contentWindow))
         return false;
@@ -151,7 +152,8 @@ inline bool Apply(
     const bool concreteAnchorAlreadySynchronized =
         contentInsertAfter && IsWindow(contentInsertAfter) &&
         GetWindow(contentWindow, GW_HWNDPREV) == contentInsertAfter;
-    if (pairAlreadySynchronized &&
+    const bool raiseTopmost = raiseToBandFront && topmost && contentInsertAfter == HWND_TOPMOST;
+    if (!raiseTopmost && pairAlreadySynchronized &&
         (contentInsertAfter == bandInsertAfter || concreteAnchorAlreadySynchronized))
     {
         // A layer-policy refresh must not raise an already-correct popup
@@ -242,12 +244,11 @@ inline bool Apply(
     if ((concreteAnchor && !localAnchor) || !sameThreadPair)
         return placeSeparately();
 
-    if (changesZOrderBand && topmost)
+    if ((changesZOrderBand && topmost) || raiseTopmost)
     {
-        // Inserting after the LAST topmost window preserves a non-topmost
-        // helper's band. Normalize both bands explicitly before using a
-        // concrete anchor. Demotion must also be paired: moving content below
-        // the anchor separately leaves the glass above it until the next call.
+        // Place both windows at the front in one transaction. The content is
+        // placed last so it remains above its helper, even if both were
+        // already in the topmost band.
         HDWP normalization = BeginDeferWindowPos(2);
         if (normalization)
             normalization = DeferWindowPos(normalization, backdropWindow, bandInsertAfter,

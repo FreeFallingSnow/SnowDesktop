@@ -54,6 +54,7 @@ struct DockAppBars::Window
         const RECT previous = appbar.Bounds();
         const bool registered = appbar.Registered();
         const auto previousRequest = applied;
+        HMONITOR registeredMonitor = nullptr;
         MONITORINFO monitor{sizeof(monitor)};
         // The Shell timer can fire before the desktop resamples a hot-plug.
         // Release a stale strip instead of negotiating it on a different display.
@@ -67,6 +68,7 @@ struct DockAppBars::Window
         else if (appbar.Place(hwnd, kShellCallback, desired.edge, desired.thickness, monitor.rcMonitor, reassertPosition))
         {
             applied = desired;
+            if (!registered) registeredMonitor = applied.monitor;
             const RECT rect = appbar.Bounds();
             RECT windowBounds{};
             if (!GetWindowRect(hwnd, &windowBounds) || !EqualRect(&windowBounds, &rect))
@@ -76,7 +78,7 @@ struct DockAppBars::Window
         placing = false;
         const RECT current = appbar.Bounds();
         if (registered != appbar.Registered() || !(previousRequest == applied) || !EqualRect(&previous, &current))
-            owner.NotifyLayoutChanged();
+            owner.NotifyLayoutChanged(registeredMonitor);
     }
     static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM wp, LPARAM lp)
     {
@@ -108,12 +110,12 @@ struct DockAppBars::Window
     }
 };
 
-DockAppBars::DockAppBars(std::function<void()> changed) : changed_(std::move(changed)) {}
+DockAppBars::DockAppBars(std::function<void(HMONITOR)> changed) : changed_(std::move(changed)) {}
 DockAppBars::~DockAppBars() { changed_ = {}; windows_.clear(); }
-void DockAppBars::NotifyLayoutChanged()
+void DockAppBars::NotifyLayoutChanged(HMONITOR registeredMonitor)
 {
     ++layoutRevision_;
-    if (changed_) changed_();
+    if (changed_) changed_(registeredMonitor);
 }
 void DockAppBars::Configure(const std::vector<DockAppBarReservation>& reservations)
 {

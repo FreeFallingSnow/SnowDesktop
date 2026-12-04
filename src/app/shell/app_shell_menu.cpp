@@ -473,10 +473,14 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
     host.desktopLayerRestoreRetryTick = GetTickCount64() +
         snowdesktop::floating_dock_rules::kDesktopLayerRestoreRetryMs;
     host.desktopLayerForegroundWindow = snowdesktop::private_pointer::ForegroundWindow();
-    const auto applyTopmostLayer = [&] {
+    const auto applyTopmostLayer = [&](bool reserved) {
         host.topmostLayerExpected = true;
-        host.desktopLayerRestorePending =
-            !host.backdrop.SetPopupWindowPairZOrder(host.hwnd, HWND_TOPMOST, true);
+        const bool restack = reserved && host.frameReady && host.reservedLayerRestackPending;
+        const bool deferRestack = restack && HasActiveContextMenuSession();
+        const bool placed = host.backdrop.SetPopupWindowPairZOrder(
+            host.hwnd, HWND_TOPMOST, true, nullptr, restack && !deferRestack);
+        if (restack && !deferRestack && placed) host.reservedLayerRestackPending = false;
+        host.desktopLayerRestorePending = !placed || deferRestack;
     };
     if (merged)
     {
@@ -517,7 +521,7 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
         floating && ShouldShowPersistentDockHost(host) && IsWindowVisible(host.hwnd))
     {
         // Keep the presentation below a Dock already in the floating band.
-        if (!merged) applyTopmostLayer();
+        if (!merged) applyTopmostLayer(keepReservedLayer);
         if (!wasTopmost)
             snowdesktop::dock_taskbar_diagnostics::Record(
                 L"dock-promoted-for-animation", host.hwnd);
@@ -736,7 +740,7 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
                 promoted,
                 shellPopupMenuLayerDepth_);
     if (shouldBeTopmost)
-        applyTopmostLayer();
+        applyTopmostLayer(keepReservedLayer && !reservedFullscreen);
     else
         host.backdrop.SetPopupWindowPairZOrder(host.hwnd, HWND_NOTOPMOST, false);
     releaseFullscreenLayerHide();

@@ -12,7 +12,9 @@
 #include "status_bar_fullscreen.h"
 #include "status_bar_reveal.h"
 #include "widget/data/widget_system_data_provider.h"
+#include "app/popup/popup_window_pair_z_order.h"
 #include "app/render/desktop_backdrop_compositor.h"
+#include "ui/menu/modern_menu.h"
 #include "theme/panel_gradient_renderer.h"
 #include "common/l10n.h"
 #include "system/tray/tray_service.h"
@@ -349,6 +351,7 @@ struct StatusBar::Impl
         UINT width = 0, height = 0, dpi = 96;
         int mergedDockHeight = 0;
         bool reserveSpace = true, positioned = false;
+        bool reservedLayerRestackPending = false;
         RECT placedBounds{};
         RECT glassPadding{};
         DWORD explorerPid = 0;
@@ -943,7 +946,7 @@ struct StatusBar::Impl
                 if (changed || shown || topmost || independentSlideAttached) Hide();
             }
             else if (positioned && !failed && (changed || !shown || !topmost ||
-                IsIconic(hwnd)))
+                IsIconic(hwnd) || ShouldRestackReservedLayer()))
             {
                 // Show Desktop keeps the strip presented instead of letting the
                 // Shell leave it minimized or outside the TOPMOST band. The bar
@@ -1022,6 +1025,11 @@ struct StatusBar::Impl
             }
             return true;
         }
+        bool ShouldRestackReservedLayer() const
+        {
+            return reserveSpace && reservedLayerRestackPending && !fullscreenObserved &&
+                !trayMenu.tracker.Armed() && !modern_menu::ActiveRootWindow();
+        }
         void ApplyDockPresentation(const StatusBarDockPresentation& frame)
         {
             if (!mergedDockHeight || closing) return;
@@ -1049,10 +1057,17 @@ struct StatusBar::Impl
                 if (IsWindowVisible(hwnd)) Hide(false);
                 return;
             }
+            // Raise the Dock anchor first, then place the registered bar
+            // and its backdrop immediately below it.
+            const bool raiseDock = frame.topmost && ShouldRestackReservedLayer() &&
+                IsWindow(frame.insertAfter);
+            const bool raised = raiseDock && popup_window_pair_z_order::Apply(
+                frame.insertAfter, nullptr, HWND_TOPMOST, true, POINT{}, SIZE{});
             if (!IsWindowVisible(hwnd)) Show();
             else if (paintDirty) Paint();
             ApplyDockPose(mergedPresentation);
-            backdrop.SetPopupWindowPairZOrder(hwnd, frame.insertAfter, frame.topmost);
+            const bool placed = backdrop.SetPopupWindowPairZOrder(hwnd, frame.insertAfter, frame.topmost);
+            if (raised && placed && IsWindowVisible(hwnd)) reservedLayerRestackPending = false;
             backdrop.SetVisible(appearance.glassEnabled && !HighContrast());
             backdrop.CommitVisualChanges();
         }
@@ -1186,15 +1201,22 @@ struct StatusBar::Impl
             // This also covers startup or a device reset with animations off.
             Paint(true);
             if (paintDirty || !surface || !backgroundSurface) return;
-            if (!IsWindowVisible(hwnd) || (!mergedDockHeight && !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)))
+            const bool showWindow = !IsWindowVisible(hwnd) || (!mergedDockHeight && !IsPresentationTopmost());
+            const bool raiseBar = !mergedDockHeight && ShouldRestackReservedLayer();
+            if (showWindow || raiseBar)
             {
                 // Restoration must stay beneath the actual merged Dock and
                 // its owned menu, even when that pair is already topmost.
-                backdrop.SetPopupWindowPairZOrder(hwnd, mergedDockHeight ? mergedPresentation.insertAfter : HWND_TOPMOST,
-                    mergedDockHeight ? mergedPresentation.topmost : true);
-                SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-                if (appearance.glassEnabled && !HighContrast()) backdrop.ShowPopupWindowPair(hwnd);
+                const bool placed = backdrop.SetPopupWindowPairZOrder(hwnd,
+                    mergedDockHeight ? mergedPresentation.insertAfter : HWND_TOPMOST,
+                    mergedDockHeight ? mergedPresentation.topmost : true, nullptr, raiseBar);
+                if (showWindow)
+                {
+                    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                    if (appearance.glassEnabled && !HighContrast()) backdrop.ShowPopupWindowPair(hwnd);
+                }
+                if (raiseBar && placed && IsWindowVisible(hwnd)) reservedLayerRestackPending = false;
             }
             SyncTooltip();
         }
@@ -1225,9 +1247,11 @@ struct StatusBar::Impl
             else
             {
                 appbar.Remove(); placedBounds = info.rcMonitor;
+                reservedLayerRestackPending = false;
                 StatusBarAppBar::SetThickness(placedBounds, edge, thickness); placed = true;
             }
             positioned = placed;
+            if (placed && restoringRegistration) reservedLayerRestackPending = true;
             if (!placed)
             {
                 if (!failed && owner.error) owner.error(_LW("statusBar.registrationFailed"));

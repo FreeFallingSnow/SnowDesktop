@@ -117,6 +117,7 @@ struct DesktopApp::PersistentDockHost
     PopupReleasePresentation* popupReleasePresentation = nullptr;
     bool windowRegionPending = false;
     bool backdropRecoveryPending = false;
+    bool reservedLayerRestackPending = true;
     bool topmostLayerExpected = false;
     bool desktopLayerRestorePending = false;
     ULONGLONG desktopLayerRestoreRetryTick = 0;

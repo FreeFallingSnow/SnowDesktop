@@ -390,7 +390,11 @@ void DesktopApp::ApplyDockWorkAreaReservation()
             !(statusBar_ && statusBar_->MergesDock(dockMonitor)))
         {
             if (!dockAppBars_)
-                dockAppBars_ = std::make_unique<snowdesktop::DockAppBars>([this] {
+                dockAppBars_ = std::make_unique<snowdesktop::DockAppBars>([this](HMONITOR registeredMonitor) {
+                    if (registeredMonitor)
+                        for (const auto& host : persistentDockHosts_)
+                            if (host && host->monitor == registeredMonitor)
+                                host->reservedLayerRestackPending = true;
                     ScheduleDisplayTopologyRefresh();
                     if (hwnd_ && dockSettings_.blurReservedSpace)
                         InvalidateRect(hwnd_, nullptr, FALSE);

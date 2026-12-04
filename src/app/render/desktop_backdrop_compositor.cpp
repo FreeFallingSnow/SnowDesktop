@@ -2276,7 +2276,7 @@ std::shared_future<bool> DesktopBackdropCompositor::PrepareBlurFactoryInBackgrou
 
 bool DesktopBackdropCompositor::SetPopupWindowPairZOrder(
     HWND contentWindow, HWND contentInsertAfter,
-    bool topmost, HWND preserveAboveWindow)
+    bool topmost, HWND preserveAboveWindow, bool raiseToBandFront)
 {
     const bool contentValid =
         contentWindow && IsWindow(contentWindow);
@@ -2306,7 +2306,7 @@ bool DesktopBackdropCompositor::SetPopupWindowPairZOrder(
                 snowdesktop::popup_window_pair_z_order::Apply(
                     contentWindow, backdropWindow,
                     contentInsertAfter, topmost,
-                    origin, size, preserveAboveWindow);
+                    origin, size, preserveAboveWindow, raiseToBandFront);
         }
     }
     else
@@ -2315,7 +2315,7 @@ bool DesktopBackdropCompositor::SetPopupWindowPairZOrder(
             snowdesktop::popup_window_pair_z_order::Apply(
                 contentWindow, nullptr,
                 contentInsertAfter, topmost,
-                origin, size, preserveAboveWindow);
+                origin, size, preserveAboveWindow, raiseToBandFront);
     }
 
     if (!positionedTogether)
