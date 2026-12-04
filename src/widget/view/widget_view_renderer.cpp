@@ -2181,7 +2181,7 @@ bool DrawWidgetViewTree(WidgetDrawContext* state, const WidgetViewHost& host,
 bool MeasureWidgetViewTooltip(IDWriteFactory* dwrite, const D2D1_RECT_F& widgetRect,
     const snowdesktop::widget_runtime::WidgetInteractionRegions& regions, float scale,
     WidgetTooltipLayoutCache& cache, snowdesktop::NativeTooltipTextLayout& measured,
-    D2D1_RECT_F& bounds, std::wstring& name, std::optional<RECT> monitorWork)
+    D2D1_RECT_F& bounds, std::wstring& name, std::optional<RECT> monitorBounds)
 {
     if (!dwrite) return false;
     const auto* region = regions.Find(regions.HoveredKey());
@@ -2190,8 +2190,8 @@ bool MeasureWidgetViewTooltip(IDWriteFactory* dwrite, const D2D1_RECT_F& widgetR
         0.0f, widgetRect.right - widgetRect.left);
     const float surfaceHeight = std::max(
         0.0f, widgetRect.bottom - widgetRect.top);
-    const float availableWidth = monitorWork ? static_cast<float>(monitorWork->right - monitorWork->left) : surfaceWidth;
-    const float availableHeight = monitorWork ? static_cast<float>(monitorWork->bottom - monitorWork->top) : surfaceHeight;
+    const float availableWidth = monitorBounds ? static_cast<float>(monitorBounds->right - monitorBounds->left) : surfaceWidth;
+    const float availableHeight = monitorBounds ? static_cast<float>(monitorBounds->bottom - monitorBounds->top) : surfaceHeight;
     const float maximumWidth = std::max(
         1.0f, std::min(280.0f * scale, availableWidth - 8.0f * scale));
     const float maximumHeight = std::max(
@@ -2234,7 +2234,7 @@ bool MeasureWidgetViewTooltip(IDWriteFactory* dwrite, const D2D1_RECT_F& widgetR
         right = std::min(right, region->clip->x + region->clip->width);
         bottom = std::min(bottom, region->clip->y + region->clip->height);
     }
-    if (monitorWork)
+    if (monitorBounds)
     {
         RECT anchor{static_cast<LONG>(std::floor(widgetRect.left + left)),
             static_cast<LONG>(std::floor(widgetRect.top + top)),
@@ -2242,19 +2242,18 @@ bool MeasureWidgetViewTooltip(IDWriteFactory* dwrite, const D2D1_RECT_F& widgetR
             static_cast<LONG>(std::ceil(widgetRect.top + bottom))};
         if (IsRectEmpty(&anchor)) return false;
         SIZE size{static_cast<LONG>(std::ceil(width)), static_cast<LONG>(std::ceil(height))};
-        const bool vertical = surfaceHeight > surfaceWidth;
+        const bool vertical = region->tooltipAnchor && surfaceHeight > surfaceWidth;
         const auto transpose = [](RECT rect) { return RECT{rect.top, rect.left, rect.bottom, rect.right}; };
         if (vertical)
         {
             anchor = transpose(anchor);
-            *monitorWork = transpose(*monitorWork);
+            *monitorBounds = transpose(*monitorBounds);
             std::swap(size.cx, size.cy);
         }
-        const RECT hint = PlaceNativeTooltip(anchor, size, *monitorWork, NativeTooltipPlacement::Below,
+        const RECT hint = PlaceNativeTooltip(anchor, size, *monitorBounds, NativeTooltipPlacement::Below,
             static_cast<LONG>(std::ceil(6.0f * scale)), static_cast<LONG>(std::ceil(4.0f * scale)));
-        // Keep the tooltip clear of the entire dot lane, even if the work area
-        // is too small to place it on either side of the hovered dot.
-        if (hint.top < anchor.bottom && hint.bottom > anchor.top) return false;
+        // An explicit anchor reserves the band of content adjacent to the tooltip.
+        if (region->tooltipAnchor && hint.top < anchor.bottom && hint.bottom > anchor.top) return false;
         const RECT popup = vertical ? transpose(hint) : hint;
         bounds = D2D1::RectF(static_cast<float>(popup.left), static_cast<float>(popup.top),
             static_cast<float>(popup.right), static_cast<float>(popup.bottom));

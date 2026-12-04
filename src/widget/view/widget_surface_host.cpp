@@ -962,7 +962,7 @@ void DrawWidgetViewTooltip(D2DState* state, const WidgetInteractionRegions& regi
 
 bool WidgetEngine::MeasureHoveredInteractionTooltip(const std::wstring& widgetId,
     std::string_view surface, RECT frame, snowdesktop::NativeTooltipTextLayout& measured,
-    D2D1_RECT_F& bounds, std::wstring& name, std::optional<RECT> monitorWork) const
+    D2D1_RECT_F& bounds, std::wstring& name, std::optional<RECT> monitorBounds) const
 {
     const int index = FindWidget(widgetId);
     if (index < 0 || !d2dState_ || !d2dState_->dwrite) return false;
@@ -976,13 +976,12 @@ bool WidgetEngine::MeasureHoveredInteractionTooltip(const std::wstring& widgetId
     const auto& regions = InteractionRegionsForSurface(widget, surface);
     const auto context = RuntimeGetWidgetContextState(widgetId);
     const float scale = static_cast<float>(context.surface.dpiX) / 96.f;
-    const bool outside = widget.usePageIndicatorHost && surface == "desktop";
-    if (outside && !monitorWork) return false;
+    if (surface == "desktop" && !monitorBounds) return false;
     return snowdesktop::widget_runtime::MeasureWidgetViewTooltip(d2dState_->dwrite,
         D2D1::RectF(static_cast<float>(frame.left), static_cast<float>(frame.top),
             static_cast<float>(frame.right), static_cast<float>(frame.bottom)),
         regions, scale, d2dState_->hostedTooltipLayout, measured, bounds, name,
-        outside ? monitorWork : std::nullopt);
+        surface == "desktop" ? monitorBounds : std::nullopt);
 }
 
 static LuaWidget::HostControl BuildViewScrollHostControl(

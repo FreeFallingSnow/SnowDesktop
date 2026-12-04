@@ -17,15 +17,12 @@ local function measureBar(context)
     return 2 * padding + (fixed + math.min(count - fixed, barPageLimit)) * dotPitch
 end
 
-local function displayLabel(index, screen, visible, preview)
+local function displayLabel(index, screen, preview)
     local name = not preview and host and host.name(index)
     if not name or name == "" then
         name = l10n.tr("lua_widget.page_indicator.page", tostring(index))
     end
-    if visible then
-        return l10n.tr("lua_widget.page_indicator.showing", tostring(screen), name)
-    end
-    return l10n.tr("lua_widget.page_indicator.switch", tostring(screen), name)
+    return l10n.tr("lua_widget.page_indicator.display", tostring(screen), name)
 end
 
 local function render(context, desktop)
@@ -75,7 +72,7 @@ local function render(context, desktop)
             draw.arc(x, y, ring, 0, 360, stroke, foreground, hovered and 1 or 0.78)
         end
 
-        local label = displayLabel(index, fixedDot and index or fixed + 1, not clickable, context.preview)
+        local label = displayLabel(index, fixedDot and index or fixed + 1, context.preview)
         local crossSize = desktop and math.min(thickness, math.max(pitch, 16 * scale)) or thickness
         local anchorRadius = radius + scale
         interaction.region({
