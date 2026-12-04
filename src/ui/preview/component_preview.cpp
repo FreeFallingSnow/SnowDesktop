@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -92,6 +93,9 @@ constexpr wchar_t kPreviewWindowClass[] =
     L"SnowDesktop.ComponentPreviewPopup";
 constexpr UINT kWallpaperEngineFrameReady = WM_APP + 0x349;
 constexpr DWORD kWallpaperEngineCaptureTimeoutMs = 2500;
+constexpr UINT_PTR kWallpaperEngineCaptureTimer = static_cast<UINT_PTR>(-1);
+std::atomic_flag wallpaperCaptureInFlight;
+std::atomic<UINT_PTR> wallpaperCaptureGeneration{};
 
 struct ScopedComApartment
 {
@@ -823,7 +827,7 @@ void Window::Hide()
 void Window::Close()
 {
     CancelHoverTransition();
-    CancelWallpaperEngineBackdropCapture(true);
+    CancelWallpaperEngineBackdropCapture();
     if (hwnd_ && IsWindow(hwnd_)) DestroyWindow(hwnd_);
     hwnd_ = nullptr;
     width_ = 0;
@@ -876,7 +880,7 @@ Window::LoadDesktopWallpaperBackdrop()
 {
     if (!runtime_modules::Allowed(runtime_modules::Module::WallpaperPreview))
     {
-        CancelWallpaperEngineBackdropCapture(true);
+        CancelWallpaperEngineBackdropCapture();
         wallpaperEngineCache_.reset();
         desktopWallpaperEngineFrame_.reset();
     }
@@ -896,17 +900,7 @@ Window::LoadDesktopWallpaperBackdrop()
         return WallpaperBackdropLoadResult::Ready;
 
     if (wallpaperEngineCaptureState_)
-    {
-        bool completed = false;
-        std::uint64_t generation = 0;
-        {
-            std::lock_guard lock(wallpaperEngineCaptureState_->mutex);
-            completed = wallpaperEngineCaptureState_->completed;
-            generation = wallpaperEngineCaptureState_->generation;
-        }
-        if (completed)
-            FinishWallpaperEngineBackdropCapture(generation);
-    }
+        FinishWallpaperEngineBackdropCapture(wallpaperEngineCaptureState_->generation);
 
     if (wallpaperEngineCache_ &&
         EqualRect(&wallpaperEngineCacheBounds_, &monitor.rcMonitor))
@@ -916,20 +910,9 @@ Window::LoadDesktopWallpaperBackdrop()
         return WallpaperBackdropLoadResult::Ready;
     }
 
-    if (wallpaperEngineCaptureState_)
-    {
-        bool completed = false;
-        RECT requestedBounds{};
-        {
-            std::lock_guard lock(wallpaperEngineCaptureState_->mutex);
-            completed = wallpaperEngineCaptureState_->completed;
-            requestedBounds =
-                wallpaperEngineCaptureState_->requestedBounds;
-        }
-        if (!completed &&
-            EqualRect(&requestedBounds, &monitor.rcMonitor))
-            return WallpaperBackdropLoadResult::WaitingForCapture;
-    }
+    if (wallpaperEngineCaptureState_ &&
+        EqualRect(&wallpaperEngineCaptureState_->requestedBounds, &monitor.rcMonitor))
+        return WallpaperBackdropLoadResult::WaitingForCapture;
 
     StaticWallpaperSettings settings = ReadLegacyWallpaperSettings();
     ScopedComApartment com;
@@ -1050,77 +1033,87 @@ void Window::StartWallpaperEngineBackdropCapture(
 #endif
     if (!captureHandler)
         return;
-    if (wallpaperEngineCaptureThread_.joinable())
+    if (wallpaperEngineCaptureState_)
     {
-        bool completed = false;
+        FinishWallpaperEngineBackdropCapture(wallpaperEngineCaptureState_->generation);
         if (wallpaperEngineCaptureState_)
-        {
-            std::lock_guard lock(wallpaperEngineCaptureState_->mutex);
-            completed = wallpaperEngineCaptureState_->completed;
-        }
-        if (!completed)
             return;
-        wallpaperEngineCaptureThread_.join();
-        wallpaperEngineCaptureState_.reset();
     }
 
     auto state = std::make_shared<WallpaperEngineCaptureState>();
     state->policyRevision = runtime_modules::Revision(runtime_modules::Module::WallpaperPreview);
-    state->generation = ++wallpaperEngineCaptureGeneration_;
+    state->generation = ++wallpaperCaptureGeneration;
     state->requestedBounds = monitorBounds;
+    state->deadline = GetTickCount64() + kWallpaperEngineCaptureTimeoutMs;
+
+    // The driver can outlive a cancelled request. Permit only one outstanding
+    // worker across preview windows so reopening cannot overlap GPU sessions.
+    if (wallpaperCaptureInFlight.test_and_set())
+        return;
+    if (!SetTimer(hwnd_, kWallpaperEngineCaptureTimer, kWallpaperEngineCaptureTimeoutMs, nullptr))
+    {
+        wallpaperCaptureInFlight.clear();
+        return;
+    }
+
     wallpaperEngineCaptureState_ = state;
     const HWND notifyWindow = hwnd_;
-    wallpaperEngineCaptureThread_ = std::thread(
-        [state, monitorBounds, notifyWindow,
-            captureHandler = std::move(captureHandler)] {
-            auto result = captureHandler(
-                monitorBounds, kWallpaperEngineCaptureTimeoutMs,
-                &state->cancelled);
+    try
+    {
+        std::thread([state, monitorBounds, notifyWindow,
+                        captureHandler = std::move(captureHandler)] {
+            WallpaperBackdropCaptureResult result;
+            try
             {
-                std::lock_guard lock(state->mutex);
-                if (!state->cancelled.load(std::memory_order_relaxed) &&
-                    !result.wallpaper.pixels.empty())
-                {
-                    state->wallpaper = std::move(result.wallpaper);
-                    state->desktopBounds = result.desktopBounds;
-                }
-                state->completed = true;
+                result = captureHandler(monitorBounds, kWallpaperEngineCaptureTimeoutMs,
+                    &state->cancelled);
             }
-            PostMessageW(notifyWindow, kWallpaperEngineFrameReady,
-                static_cast<WPARAM>(state->generation), 0);
-        });
+            catch (...)
+            {
+                // Let the preview use its static backdrop if capture fails.
+            }
+            std::lock_guard lock(state->mutex);
+            state->completed = true;
+            wallpaperCaptureInFlight.clear();
+            if (!state->cancelled.load(std::memory_order_relaxed))
+            {
+                state->wallpaper = std::move(result.wallpaper);
+                state->desktopBounds = result.desktopBounds;
+                PostMessageW(notifyWindow, kWallpaperEngineFrameReady, state->generation, 0);
+            }
+        }).detach();
+    }
+    catch (...)
+    {
+        wallpaperCaptureInFlight.clear();
+        CancelWallpaperEngineBackdropCapture();
+    }
 }
 
-void Window::FinishWallpaperEngineBackdropCapture(
-    std::uint64_t generation)
+void Window::FinishWallpaperEngineBackdropCapture(UINT_PTR generation)
 {
     if (!wallpaperEngineCaptureState_ ||
         wallpaperEngineCaptureState_->generation != generation)
         return;
     widget_preview::Wallpaper wallpaper;
     RECT desktopBounds{};
-    bool apply = false;
     {
-        std::lock_guard lock(wallpaperEngineCaptureState_->mutex);
-        apply = runtime_modules::Allowed(runtime_modules::Module::WallpaperPreview) &&
-            wallpaperEngineCaptureState_->policyRevision == runtime_modules::Revision(runtime_modules::Module::WallpaperPreview) &&
-            wallpaperEngineCaptureState_->completed &&
-            !wallpaperEngineCaptureState_->cancelled.load(
-                std::memory_order_relaxed) &&
-            !wallpaperEngineCaptureState_->wallpaper.pixels.empty();
-        if (apply)
+        auto& state = *wallpaperEngineCaptureState_;
+        std::lock_guard lock(state.mutex);
+        if (!state.completed && GetTickCount64() < state.deadline)
+            return;
+        if (state.completed &&
+            runtime_modules::Allowed(runtime_modules::Module::WallpaperPreview) &&
+            state.policyRevision == runtime_modules::Revision(runtime_modules::Module::WallpaperPreview))
         {
-            wallpaper = std::move(
-                wallpaperEngineCaptureState_->wallpaper);
-            desktopBounds = wallpaperEngineCaptureState_->desktopBounds;
+            wallpaper = std::move(state.wallpaper);
+            desktopBounds = state.desktopBounds;
         }
     }
-    if (wallpaperEngineCaptureThread_.joinable())
-        wallpaperEngineCaptureThread_.join();
-    wallpaperEngineCaptureState_.reset();
+    CancelWallpaperEngineBackdropCapture();
     const bool waitingForFrame = waitingForWallpaperEngineFrame_;
     waitingForWallpaperEngineFrame_ = false;
-    if (apply)
+    if (!wallpaper.pixels.empty())
     {
         auto sharedWallpaper =
             std::make_shared<widget_preview::Wallpaper>(
@@ -1146,27 +1139,16 @@ void Window::FinishWallpaperEngineBackdropCapture(
         ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
 }
 
-void Window::CancelWallpaperEngineBackdropCapture(bool wait)
+void Window::CancelWallpaperEngineBackdropCapture()
 {
-    if (wallpaperEngineCaptureState_)
-        wallpaperEngineCaptureState_->cancelled.store(
-            true, std::memory_order_relaxed);
-    if (!wallpaperEngineCaptureThread_.joinable())
-    {
-        wallpaperEngineCaptureState_.reset();
+    auto state = std::exchange(wallpaperEngineCaptureState_, {});
+    if (!state)
         return;
-    }
-    bool completed = false;
-    if (wallpaperEngineCaptureState_)
-    {
-        std::lock_guard lock(wallpaperEngineCaptureState_->mutex);
-        completed = wallpaperEngineCaptureState_->completed;
-    }
-    if (wait || completed)
-    {
-        wallpaperEngineCaptureThread_.join();
-        wallpaperEngineCaptureState_.reset();
-    }
+    KillTimer(hwnd_, kWallpaperEngineCaptureTimer);
+    // Serialize with the worker posting completion to this HWND. The worker
+    // never holds this lock while calling the capture backend.
+    std::lock_guard lock(state->mutex);
+    state->cancelled.store(true, std::memory_order_relaxed);
 }
 
 bool Window::RenderCurrent()
@@ -1897,7 +1879,9 @@ LRESULT CALLBACK Window::WindowProc(
             self->ApplyCurrent();
         return 0;
     case WM_TIMER:
-        if (wParam == self->hoverTimer_ && self->hoverTimer_)
+        if (wParam == kWallpaperEngineCaptureTimer && self->wallpaperEngineCaptureState_)
+            self->FinishWallpaperEngineBackdropCapture(self->wallpaperEngineCaptureState_->generation);
+        else if (wParam == self->hoverTimer_ && self->hoverTimer_)
         {
             Model model = std::move(self->pendingModel_);
             const auto anchor = self->pendingAnchor_;
@@ -1915,8 +1899,7 @@ LRESULT CALLBACK Window::WindowProc(
         }
         return 0;
     case kWallpaperEngineFrameReady:
-        self->FinishWallpaperEngineBackdropCapture(
-            static_cast<std::uint64_t>(wParam));
+        self->FinishWallpaperEngineBackdropCapture(wParam);
         return 0;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
@@ -1928,6 +1911,8 @@ LRESULT CALLBACK Window::WindowProc(
         private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
         return TRUE;
     case WM_NCDESTROY:
+        self->CancelWallpaperEngineBackdropCapture();
+        self->hwnd_ = nullptr;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         break;
     default:

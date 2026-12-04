@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <array>
 #include <cwchar>
+#include <new>
+#include <span>
 
 using Microsoft::WRL::ComPtr;
 using namespace snow::wallpaper_hook;
@@ -55,6 +57,7 @@ struct RuntimeSlot {
 HMODULE g_module = nullptr;
 HANDLE g_mapping = nullptr;
 HANDLE g_controlEvent = nullptr;
+HANDLE g_retiredSlotsEvent = nullptr;
 SharedState* g_state = nullptr;
 PresentFn g_present = nullptr;
 Present1Fn g_present1 = nullptr;
@@ -65,7 +68,11 @@ D3D9SwapChainPresentFn g_d3d9SwapChainPresent = nullptr;
 D3D9ResetFn g_d3d9Reset = nullptr;
 D3D9ResetExFn g_d3d9ResetEx = nullptr;
 SRWLOCK g_slotLock = SRWLOCK_INIT;
-std::array<RuntimeSlot, kMaxFrameSlots> g_slots;
+// A paused renderer may never call Present again. The process reclaims
+// those slots on exit without COM releases under the loader lock.
+std::span<RuntimeSlot> g_slots;
+volatile LONG g_retiringSlots = 0;
+static_assert(kMaxFrameSlots < 32);
 bool g_minHookInitialized = false;
 
 struct ActiveHook {
@@ -322,7 +329,47 @@ void ReleaseRuntimeSlot(std::size_t index, bool removeSwapChain)
             published.output_window = 0;
             published.window_class[0] = L'\0';
         }
+        const LONG bit = 1L << index;
+        if ((g_retiringSlots & bit) != 0 &&
+            InterlockedAnd(&g_retiringSlots, ~bit) == bit)
+            SetEvent(g_retiredSlotsEvent);
     }
+}
+
+void ReleaseRetiredSlots(IDXGISwapChain* chain, IDirect3DDevice9* device,
+    IDirect3DSwapChain9* d3d9Chain = nullptr)
+{
+    if (!g_retiringSlots)
+        return;
+    AcquireSRWLockExclusive(&g_slotLock);
+    for (std::size_t index = 0; index < g_slots.size(); ++index)
+    {
+        if ((g_retiringSlots & (1L << index)) == 0)
+            continue;
+        const auto& slot = g_slots[index];
+        if ((chain && slot.swapChain == chain) ||
+            (device && slot.d3d9Device == device) ||
+            (d3d9Chain && slot.d3d9SwapChain == d3d9Chain))
+            ReleaseRuntimeSlot(index, true);
+    }
+    ReleaseSRWLockExclusive(&g_slotLock);
+}
+
+bool RetirePublishedSlots()
+{
+    AcquireSRWLockExclusive(&g_slotLock);
+    ResetEvent(g_retiredSlotsEvent);
+    LONG retiring = 0;
+    for (std::size_t index = 0; index < g_slots.size(); ++index)
+    {
+        if (!g_slots[index].swapChain && !g_slots[index].d3d9Device)
+            continue;
+        ClearPublishedSlot(index);
+        retiring |= 1L << index;
+    }
+    InterlockedExchange(&g_retiringSlots, retiring);
+    ReleaseSRWLockExclusive(&g_slotLock);
+    return retiring != 0;
 }
 
 int FindOrCreateSlot(IDXGISwapChain* chain, HWND outputWindow, const wchar_t* className)
@@ -371,6 +418,8 @@ int FindOrCreateD3D9Slot(IDirect3DDevice9* device,
         // Bind the output to the first active producer so a single monitor does
         // not trigger duplicate shared-texture copies. If that producer stops,
         // a later presenter may take over after the cached frame grace period.
+        if ((g_retiringSlots & (1L << i)) != 0)
+            continue;
         if (g_slots[i].lastCopyTick &&
             now - g_slots[i].lastCopyTick <= 2000)
             return -1;
@@ -608,6 +657,7 @@ HRESULT CreateD3D9SharedTexture(std::size_t index, IDirect3DDevice9* device,
 void CaptureD3D9Device(IDirect3DDevice9* device,
     IDirect3DSwapChain9* presentedSwapChain, HWND overrideWindow)
 {
+    ReleaseRetiredSlots(nullptr, device);
     if (!device || !g_state || g_state->shutdown_requested ||
         !g_state->capture_enabled)
         return;
@@ -727,6 +777,7 @@ void CaptureD3D9Device(IDirect3DDevice9* device,
 
 void CaptureSwapChain(IDXGISwapChain* chain)
 {
+    ReleaseRetiredSlots(chain, nullptr);
     if (!g_state || g_state->shutdown_requested || !g_state->capture_enabled)
         return;
 
@@ -922,8 +973,10 @@ HRESULT STDMETHODCALLTYPE HookD3D9SwapChainPresent(IDirect3DSwapChain9* swapChai
     ActiveHook active;
     if (g_state)
         InterlockedIncrement64(&g_state->present_calls);
+    ReleaseRetiredSlots(nullptr, nullptr, swapChain);
     ComPtr<IDirect3DDevice9> device;
-    if (swapChain && SUCCEEDED(swapChain->GetDevice(&device)) && device)
+    if (g_state && g_state->capture_enabled && swapChain &&
+        SUCCEEDED(swapChain->GetDevice(&device)) && device)
         CaptureD3D9Device(device.Get(), swapChain, destinationWindow);
     return g_d3d9SwapChainPresent(swapChain, sourceRect, destinationRect,
         destinationWindow, dirtyRegion, flags);
@@ -1150,12 +1203,13 @@ struct CaptureHookOperations
     HRESULT Initialize() { return InitializeCaptureHooks(); }
     HRESULT Disable()
     {
-        const bool disabled = !g_minHookInitialized || MH_DisableHook(MH_ALL_HOOKS) == MH_OK;
-        AcquireSRWLockExclusive(&g_slotLock);
-        for (std::size_t i = 0; i < g_slots.size(); ++i)
-            ReleaseRuntimeSlot(i, true);
-        ReleaseSRWLockExclusive(&g_slotLock);
-        return disabled ? S_OK : E_FAIL;
+        // Give active renderers a chance to release their own resources.
+        // Paused renderers defer cleanup until their next capture or reset.
+        constexpr DWORD cleanupGraceMs = 200;
+        if (RetirePublishedSlots())
+            WaitForSingleObject(g_retiredSlotsEvent, cleanupGraceMs);
+        return !g_minHookInitialized || MH_DisableHook(MH_ALL_HOOKS) == MH_OK
+            ? S_OK : E_FAIL;
     }
     ULONGLONG Now() const { return GetTickCount64(); }
     bool Wait(DWORD milliseconds) const
@@ -1196,6 +1250,22 @@ DWORD WINAPI WorkerThread(void*)
         g_mapping = nullptr;
         FreeLibraryAndExitThread(g_module, 1);
     }
+    g_retiredSlotsEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    auto* slots = g_retiredSlotsEvent ? new (std::nothrow) RuntimeSlot[kMaxFrameSlots] : nullptr;
+    if (!slots)
+    {
+        if (g_retiredSlotsEvent)
+            CloseHandle(g_retiredSlotsEvent);
+        g_retiredSlotsEvent = nullptr;
+        UnmapViewOfFile(g_state);
+        CloseHandle(g_mapping);
+        CloseHandle(g_controlEvent);
+        g_state = nullptr;
+        g_mapping = nullptr;
+        g_controlEvent = nullptr;
+        FreeLibraryAndExitThread(g_module, 1);
+    }
+    g_slots = std::span<RuntimeSlot>{slots, kMaxFrameSlots};
     ZeroMemory(g_state, sizeof(*g_state));
     g_state->status = static_cast<LONG>(Status::starting);
     g_state->magic = kMagic;

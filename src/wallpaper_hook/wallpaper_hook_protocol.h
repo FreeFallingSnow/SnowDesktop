@@ -10,7 +10,7 @@
 namespace snow::wallpaper_hook {
 
 constexpr std::uint32_t kMagic = 0x534E4F57; // SNOW
-constexpr std::uint32_t kVersion = 4;
+constexpr std::uint32_t kVersion = 5;
 constexpr std::size_t kMaxFrameSlots = 8;
 constexpr LONG kRestartRequested = 2;
 
@@ -70,6 +70,7 @@ static_assert(offsetof(SharedState, producer_heartbeat) == 64);
 static_assert(offsetof(SharedState, slots) == 80);
 static_assert(sizeof(SharedState) == 1936);
 
+// Keep kernel object names stable so a pinned prior producer still owns the slot.
 inline void MakeMappingName(DWORD processId, wchar_t (&buffer)[128])
 {
     _snwprintf_s(buffer, 128, _TRUNCATE,
