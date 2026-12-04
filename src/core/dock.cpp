@@ -5294,6 +5294,12 @@ HitRegion DockContainer::HitTestDrag(POINT pt, Slot*& outSlot)
         if (canHandoff && app_)
         {
             const size_t index = slot->GetIndex();
+            if (index < SortableEntryCount() && !folderTarget && !groupTarget &&
+                dockEntry && !IsDockLayoutEntry(dockEntry->GetEntryType()))
+            {
+                resetDwell();
+                return HitRegion::Handoff;
+            }
             const bool newDwellTarget = app_->dragSession_.TargetContainer() != this ||
                 app_->dockHandoffDwellIndex_ != index;
             if (folderTarget && !collectionTarget)
