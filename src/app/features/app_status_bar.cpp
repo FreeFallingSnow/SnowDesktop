@@ -899,7 +899,6 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     HMENU mergedPositionMenu = nullptr;
     HMENU menu = merged ? CreateDockContextMenu(true, monitor, &mergedPositionMenu) : CreatePopupMenu();
     if (!menu) { if (!track) ClearMenuIcons(); return; }
-    if (!track) AppendBarAddWidgetMenu(menu);
     if (!merged)
     {
         if (action != Action::Menu && action != Action::MenuShowDesktop)
@@ -1161,7 +1160,7 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     HMENU independentDock = nullptr;
     if (merged)
     {
-        // The merged root has one settings popup. Reuse it, keeping active
+        // Reuse the merged settings popup, keeping active
         // settings on this level and editable standalone preferences below.
         for (int index = 0; index < GetMenuItemCount(menu) && !settingsMenu; ++index)
             settingsMenu = GetSubMenu(menu, index);
@@ -1177,6 +1176,7 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     {
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         settingsMenu = submenu(menu, "settings.nav.statusBar", kStatusBar);
+        if (!track) AppendBarAddWidgetMenu(menu);
     }
     if (settingsMenu)
     {

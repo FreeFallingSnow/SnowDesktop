@@ -12,6 +12,7 @@
 #include "dock/dock_drop_model.h"
 #include "dock/dock_launch_animation.h"
 #include "dock/dock_magnification.h"
+#include "dock/dock_separator.h"
 #include "dock/dock_settings.h"
 #include "dock/dock_window_preview.h"
 #include "dock/dock_window_thumbnail.h"
@@ -122,17 +123,6 @@ std::optional<DockSeparatorMove> PreviewSeparatorMove(const DragSourceEntry* dra
         if (entries[i].type == DockEntryType::Separator && entries[i].reference == drag->dockReference)
             return DockSeparatorMove{i, boundary, width};
     return std::nullopt;
-}
-
-void DrawDockSeparator(ID2D1DeviceContext* context, float x, float y, bool vertical, bool light, float opacity)
-{
-    ComPtr<ID2D1SolidColorBrush> brush;
-    context->CreateSolidColorBrush(light ? D2D1::ColorF(0, 0, 0, 0.18f * opacity) :
-        D2D1::ColorF(1, 1, 1, 0.28f * opacity), &brush);
-    if (!brush) return;
-    const float dx = vertical ? 14.0f : 0.0f;
-    const float dy = vertical ? 0.0f : 14.0f;
-    context->DrawLine(D2D1::Point2F(x - dx, y - dy), D2D1::Point2F(x + dx, y + dy), brush.Get(), 1.0f);
 }
 
 int ClampPointerAxisToCenters(
@@ -499,7 +489,8 @@ void DockEntryItem::Draw(ID2D1DeviceContext* context, RECT rect, int state)
             // The stroke stays centered in the Dock and uses the same artwork as an automatic divider.
             const RECT xBounds = vertical ? bounds_ : rect;
             const RECT yBounds = vertical ? rect : bounds_;
-            DrawDockSeparator(context, (xBounds.left + xBounds.right) * 0.5f, (yBounds.top + yBounds.bottom) * 0.5f, vertical, light, 1.0f);
+            snowdesktop::DrawDockSeparator(context, (xBounds.left + xBounds.right) * 0.5f,
+                (yBounds.top + yBounds.bottom) * 0.5f, vertical, light, 1.0f);
             return;
         }
         if (dock && entry->type == DockEntryType::DesktopItem &&
@@ -4926,7 +4917,7 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context, const RECT* damage
             if (position < begin || position >= end) return;
         }
         const bool vertical = IsVertical();
-        DrawDockSeparator(context, vertical ? (followingBounds.left + followingBounds.right) * 0.5f : position,
+        snowdesktop::DrawDockSeparator(context, vertical ? (followingBounds.left + followingBounds.right) * 0.5f : position,
             vertical ? position : (followingBounds.top + followingBounds.bottom) * 0.5f, vertical, lt, opacity);
     };
 

@@ -430,6 +430,7 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor,
         { DestroyMenu(menu); DestroyMenu(independentMenu); DestroyMenu(root); return nullptr; }
         SetMenuItemIcon(root, kDockTaskManagerCommand, L"\uE49D", MenuIconFont::FluentRegular);
         SetMenuItemIcon(root, reinterpret_cast<UINT_PTR>(mergedMenu), kMergedBar, MenuIconFont::FluentRegular);
+        AppendBarAddWidgetMenu(root);
         addDesktopStyles(root);
         UINT firstGroupCount = 0;
         const auto insertMergedSubmenu = [&](const char* label, const wchar_t* glyph) -> HMENU {
@@ -541,7 +542,16 @@ void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
     const HMONITOR monitor = MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST);
     HMENU menu = CreateDockContextMenu(merged, monitor);
     if (!menu) { ClearMenuIcons(); return; }
-    if (dock) AppendBarAddWidgetMenu(menu);
+    if (dock && !merged)
+    {
+        const bool hasDetailedSettings = RemoveMenu(menu, kContextDockDetailedSettings, MF_BYCOMMAND) != FALSE;
+        AppendBarAddWidgetMenu(menu);
+        if (hasDetailedSettings)
+        {
+            AppendMenuW(menu, MF_STRING, kContextDockDetailedSettings, _LW("app.dock.detailed"));
+            SetMenuItemIcon(menu, kContextDockDetailedSettings, L"\uF6A9", MenuIconFont::FluentRegular);
+        }
+    }
     const bool horizontalDivider = dock && dock->GetInsertionStyle() == BarStyle::HBar;
     if (separatorPosition || !separatorId.empty()) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     if (separatorPosition)
