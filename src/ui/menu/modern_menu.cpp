@@ -9,6 +9,7 @@
 #include "ui/render/smooth_corner_geometry.h"
 
 #include "menu_icon_render.h"
+#include "diagnostics/performance_trace.h"
 #include "modern_menu_appearance_rules.h"
 #include "modern_menu_scroll_hint.h"
 #include "modern_menu_dynamic_items_rules.h"
@@ -872,6 +873,9 @@ public:
     {
         if (!popup.hwnd || popup.windowWidth <= 0 || popup.windowHeight <= 0)
             return false;
+        performance::Scope trace("menu.render", popup.depth ? "submenu" : "root");
+        performance::Value("menu.render", "painted_pixels", {},
+            static_cast<double>(popup.windowWidth) * popup.windowHeight);
 
         BITMAPINFO bitmapInfo{};
         bitmapInfo.bmiHeader.biSize = sizeof(bitmapInfo.bmiHeader);
@@ -1383,7 +1387,21 @@ private:
             regularIndices.push_back(static_cast<int>(i));
             if (item.textInput)
             {
-                width = std::max(width, Scale(280, options_.dpi));
+                const int minimumInputWidth = Scale(280, options_.dpi);
+                width = std::max(width, minimumInputWidth);
+                if (screenDc && !item.label.empty())
+                {
+                    const HGDIOBJ oldFont = SelectObject(screenDc, textFont_);
+                    SIZE label{};
+                    GetTextExtentPoint32W(screenDc, item.label.c_str(), static_cast<int>(item.label.size()), &label);
+                    if (oldFont) SelectObject(screenDc, oldFont);
+                    const RECT box{0, 0, minimumInputWidth, metrics_.rowHeight};
+                    const bool hasIcon = item.image || !item.glyph.empty() || item.builtinIcon != menu_icon::BuiltinIcon::None;
+                    const RECT text = menu_icon::TextInputTextBounds(box, metrics_, hasIcon);
+                    const int padding = minimumInputWidth - (text.right - text.left) + 2 * panelPadding_;
+                    const int workWidth = popup.workArea.right - popup.workArea.left;
+                    width = std::max(width, std::min(static_cast<int>(label.cx) + padding, workWidth));
+                }
                 continue;
             }
             if (item.inlineAction)

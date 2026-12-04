@@ -508,7 +508,10 @@ std::vector<snowdesktop::modern_menu::Item> DesktopApp::BuildModernMenuItems(HME
         if (probe.hbmpItem && GetObjectW(probe.hbmpItem, sizeof(bitmap), &bitmap))
             item.image = probe.hbmpItem;
         if (probe.hSubMenu)
+        {
             item.children = BuildModernMenuItems(probe.hSubMenu);
+            item.childrenPending = item.command == kContextBarAddWidgetMenu;
+        }
 
         for (const auto& icon : menuIconPool_)
         {
