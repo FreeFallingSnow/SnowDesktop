@@ -13,6 +13,7 @@
  */
 #include "desktop_backdrop_compositor.h"
 #include "layout/popup_motion_curve.h"
+#include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
 
 #include "desktop_backdrop_update_rules.h"
@@ -4456,22 +4457,49 @@ HRESULT DesktopBackdropCompositor::UpdateSrgbScene(std::uintptr_t key, const REC
 bool DesktopBackdropCompositor::PresentPremultipliedPixels(HWND window, SIZE size, const std::uint32_t* pixels)
 {
     if (!window || !pixels || size.cx <= 0 || size.cy <= 0) return false;
-    static thread_local winrt::com_ptr<ID2D1Device> device;
-    if (!device)
+    struct PixelUploadDevice
     {
         winrt::com_ptr<ID3D11Device> d3d;
+        winrt::com_ptr<ID2D1Device> d2d;
+    };
+    static thread_local PixelUploadDevice upload;
+    const HRESULT removed = upload.d3d ? upload.d3d->GetDeviceRemovedReason() : S_OK;
+    if (FAILED(removed))
+    {
+        upload = {};
+        const auto diagnostic = FormatHresult(L"Menu pixel upload device lost; recreating", removed);
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Menus, diagnostic.c_str(),
+            DiagnosticLogLevel::Warning);
+    }
+    if (!upload.d2d)
+    {
+        PixelUploadDevice replacement;
         auto hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
-            D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, d3d.put(), nullptr, nullptr);
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, replacement.d3d.put(), nullptr, nullptr);
         if (FAILED(hr))
+        {
+            replacement.d3d = nullptr;
             hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, d3d.put(), nullptr, nullptr);
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, replacement.d3d.put(), nullptr, nullptr);
+        }
         if (FAILED(hr)) return false;
-        const auto dxgi = d3d.try_as<IDXGIDevice>();
-        if (!dxgi || FAILED(D2D1CreateDevice(dxgi.get(), nullptr, device.put()))) return false;
+        const auto dxgi = replacement.d3d.try_as<IDXGIDevice>();
+        if (!dxgi || FAILED(D2D1CreateDevice(dxgi.get(), nullptr, replacement.d2d.put()))) return false;
+        upload = std::move(replacement);
+    }
+    // An existing popup can outlive the device on which its buffers were made.
+    if (impl_->maskDrawDevice && impl_->maskDrawDevice.get() != upload.d2d.get())
+    {
+        try { impl_->ResetSrgbContent(); }
+        catch (const winrt::hresult_error& error)
+        {
+            impl_->lastError = FormatHresult(L"backdrop.pixel_upload_reset", error.code());
+            return false;
+        }
     }
     const RECT frame{0, 0, size.cx, size.cy};
     const auto key = reinterpret_cast<std::uintptr_t>(window);
-    return StageSrgbSceneFrame(window, key, frame, device.get(),
+    return StageSrgbSceneFrame(window, key, frame, upload.d2d.get(),
         [&](ID2D1DeviceContext* context, POINT offset) -> HRESULT {
             context->SetDpi(96.f, 96.f);
             context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);

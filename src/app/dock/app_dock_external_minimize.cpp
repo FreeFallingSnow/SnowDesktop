@@ -20,6 +20,9 @@
 
 namespace
 {
+constexpr wchar_t kShowDesktopObserverFailedAt[] = L"SnowDesktop.Shell.ShowDesktop.InstallFailedAt";
+constexpr DWORD kShowDesktopObserverRetryMs = 10000;
+
 DWORD ConnectShowDesktopObserver(HWND taskbar, HWND receiver,
     const snowdesktop::taskbar_hook::show_desktop::Adapter& adapter)
 {
@@ -88,10 +91,17 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
             SetPropW(receiver, property, ULongToHandle(static_cast<ULONG>(
                 nativeSlide ? Mode::ScreenEdge : Mode::FollowMinimize)));
             const HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
-            if (taskbar && GetPropW(receiver, show::kAttemptProperty) != taskbar)
+            const DWORD failedAt = HandleToULong(GetPropW(receiver, kShowDesktopObserverFailedAt));
+            const bool retryDue = failedAt && GetTickCount() - failedAt >= kShowDesktopObserverRetryMs;
+            if (taskbar && !show::HasObserver(receiver) &&
+                (GetPropW(receiver, show::kAttemptProperty) != taskbar || retryDue))
             {
                 const auto cache = std::filesystem::path(GetDataDirectoryPath()) / L"ShellHookSymbols";
-                if (shellModelWork_.Submit(L"show-desktop-shell-observer", [taskbar, receiver, cache] {
+                // An obsolete request may still be finishing for the previous
+                // Explorer window. Deduplicate work for each taskbar separately.
+                const auto requestKey = L"show-desktop-shell-observer:" +
+                    std::to_wstring(reinterpret_cast<UINT_PTR>(taskbar));
+                if (shellModelWork_.Submit(requestKey, [taskbar, receiver, cache] {
                     wchar_t executable[32768]{};
                     const auto capacity = static_cast<DWORD>(std::size(executable));
                     const DWORD length = GetModuleFileNameW(nullptr, executable, capacity);
@@ -104,18 +114,30 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
                         });
                     return resolved.error ? resolved.error : ConnectShowDesktopObserver(taskbar, receiver, resolved.showDesktop);
                 }, [taskbar, receiver](DWORD result) {
-                    if (result == ERROR_CANCELLED && GetPropW(receiver, show::kAttemptProperty) == taskbar)
-                        RemovePropW(receiver, show::kAttemptProperty);
+                    if (GetPropW(receiver, show::kAttemptProperty) == taskbar)
+                    {
+                        if (result == ERROR_CANCELLED || show::HasObserver(receiver))
+                            RemovePropW(receiver, show::kAttemptProperty);
+                        else
+                        {
+                            const DWORD now = GetTickCount();
+                            SetPropW(receiver, kShowDesktopObserverFailedAt, ULongToHandle(now ? now : MAXDWORD));
+                        }
+                    }
                     const auto message = L"Desktop slide: Explorer observer result=" + std::to_wstring(result);
                     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock, message.c_str(), DiagnosticLogLevel::Debug);
                 }, receiver, kBackgroundShellReadyMessage))
+                {
+                    RemovePropW(receiver, kShowDesktopObserverFailedAt);
                     SetPropW(receiver, show::kAttemptProperty, taskbar);
+                }
             }
         }
         else
         {
             RemovePropW(receiver, property);
             RemovePropW(receiver, show::kAttemptProperty);
+            RemovePropW(receiver, kShowDesktopObserverFailedAt);
         }
     }
     snowdesktop::SyncWinKeyShowDesktopObserver(
