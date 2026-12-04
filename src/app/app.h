@@ -1996,12 +1996,7 @@ private:
         bool dockVertical = false, HMONITOR barMonitor = nullptr, int dockPadding = 0);
     /** @brief 显示 Dock 栏体上下文菜单。 @param screenPoint 屏幕坐标 */
     void ShowDockContextMenu(POINT screenPoint, bool powerUserMenu = false);
-    struct MergedBarStatusMenu
-    {
-        HMENU edge = nullptr;
-        HMENU scope = nullptr;
-    };
-    HMENU CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor, MergedBarStatusMenu* statusMenus = nullptr);
+    HMENU CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor, HMENU* mergedPositionMenu = nullptr);
     bool AppendDockSettingsSubmenu(HMENU parent, HMONITOR monitor);
     bool KeepDockContextMenuCommand(UINT command, std::vector<snowdesktop::modern_menu::Item>& items, HMONITOR monitor);
     bool ExecuteDockSettingsSubmenuCommand(UINT command, HWND owner, HMONITOR monitor);

@@ -44,6 +44,14 @@ inline constexpr wchar_t kWidgetPrivacyOn[] = L"\uE78F";
 inline constexpr wchar_t kWidgetPrivacyOff[] = L"\uE795";
 inline constexpr wchar_t kWorkshop[] = L"\uE6B2"; // globe
 
+inline constexpr wchar_t kDockBar[] = L"\uE4D1"; // dock_row_20_regular
+inline constexpr wchar_t kStatusBar[] = L"\U000F0312"; // panel_top_gallery_20_regular
+inline constexpr wchar_t kMergedBar[] = L"\uE5EF"; // extended_dock_20_regular
+inline constexpr wchar_t kBarPosition[] = L"\uF8E5"; // arrow_move_20_regular
+inline constexpr wchar_t kBarDisplayScope[] = L"\uE59C"; // dual_screen_desktop_20_regular
+inline constexpr wchar_t kBarEdgeGesture[] = L"\U000F0588"; // hand_point_20_regular
+inline constexpr wchar_t kBarHover[] = L"\uE448"; // cursor_hover_20_regular
+
 inline constexpr wchar_t kQuickNavigationTileView[] = L"\uF462";    // grid_20
 inline constexpr wchar_t kQuickNavigationSourceView[] = L"\uE6CA";  // group_list_20
 inline constexpr wchar_t kQuickNavigationInitialView[] = L"\uF802"; // text_sort_ascending_20

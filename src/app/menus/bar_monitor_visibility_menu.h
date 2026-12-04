@@ -5,6 +5,7 @@
 #include "ui/menu/modern_menu.h"
 
 #include <iterator>
+#include <string>
 
 namespace snowdesktop
 {
@@ -24,8 +25,15 @@ public:
     void Append(HMENU menu) const
     {
         for (UINT index = 0; index < std::size(kBarMonitorRoleLabels); ++index)
-            AppendMenuW(menu, MF_STRING | (IsChecked(index) ? MF_CHECKED : 0),
-                firstCommand_ + index, _LW(kBarMonitorRoleLabels[index]));
+            AppendMenuW(menu, MF_STRING, firstCommand_ + index, Label(index, IsVisible(index)).c_str());
+    }
+
+    static std::wstring Label(UINT index, bool visible)
+    {
+        std::wstring label = _LW(kBarMonitorRoleLabels[index]);
+        label += L"\t";
+        label += _LW(visible ? "app.interact.shown" : "app.interact.hidden");
+        return label;
     }
 
     bool Handles(UINT command) const
@@ -36,7 +44,7 @@ public:
     bool Toggle(UINT command, std::vector<modern_menu::Item>& items, SettingsController* controller);
 
 private:
-    bool IsChecked(UINT index) const
+    bool IsVisible(UINT index) const
     {
         return (selected_ & BarMonitorRoleBit(static_cast<BarMonitorRole>(index))) != 0;
     }
