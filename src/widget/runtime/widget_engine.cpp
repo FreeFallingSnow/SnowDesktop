@@ -698,8 +698,12 @@ bool WidgetEngine::EnsureWidgetPreviewLoaded(
         return widgets_[index].preview &&
             widgets_[index].packageId == WideToUtf8(packageId);
     const std::wstring path = ResolveWidgetPath(packageId);
-    return !path.empty() && LoadWidget(
-        path, widgetId, true, &storageOverrides);
+    if (path.empty()) return false;
+    const auto id = WideToUtf8(packageId);
+    auto& manager = GetWidgetPackageManager();
+    const auto package = snowdesktop::widget_runtime::IsDryLoad()
+        ? manager.ResolveSelected(id) : manager.Resolve(id);
+    return LoadWidget(path, widgetId, true, &storageOverrides, package ? &package->root : nullptr);
 }
 
 bool WidgetEngine::EnsureWidgetDirectoryPreviewLoaded(
@@ -831,7 +835,9 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     LuaWidget pending;
     pending.widgetId = widgetId;
     pending.filePath = path;
-    pending.manifest = GetWidgetManifest(path);
+    pending.manifest = packageRootOverride
+        ? snowdesktop::widget_runtime::ReadWidgetScriptManifest(path, *packageRootOverride)
+        : GetWidgetManifest(path);
     pending.packageId = pending.manifest.packageId;
     pending.preview = preview;
     if (!snowdesktop::widget::IsExecutablePackageContract(

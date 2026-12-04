@@ -10,6 +10,7 @@
 #include "widget/runtime/widget_menu_catalogue.h"
 #include "widget/packages/widget_package_host.h"
 #include "widget/packages/widget_package_manager.h"
+#include "widget/packages/widget_script_manifest.h"
 #include "widget/data/widget_resource_lua.h"
 #include "widget/api/widget_api_registry.h"
 #include "widget/view/widget_interaction_lua_value.h"
@@ -496,8 +497,8 @@ std::vector<snowdesktop::widget_menu::Entry> WidgetEngine::ListAvailableMenuEntr
     const auto packages = GetWidgetPackageManager().ListPackages();
     return catalogue.Build(packages, Locale::Instance().GetEffectiveLanguage(),
         [](const snowdesktop::widget::InstalledPackage& package) {
-            const auto manifest = GetWidgetManifest((package.root /
-                Utf8ToWide(package.manifest.entry)).wstring());
+            const auto manifest = snowdesktop::widget_runtime::ReadWidgetScriptManifest(
+                (package.root / Utf8ToWide(package.manifest.entry)).wstring(), package.root);
             return snowdesktop::widget_menu::Metadata{
                 Utf8ToWide(package.manifest.id),
                 Utf8ToWide(manifest.name),

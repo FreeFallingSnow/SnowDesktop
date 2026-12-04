@@ -131,20 +131,24 @@ struct BarWidgetMenuCacheKey
     std::filesystem::path entry;
     std::filesystem::file_time_type scriptTime, manifestTime;
     std::string digest, language;
+    snowdesktop::widget::InstalledPackageCatalog developmentCatalog;
     bool operator==(const BarWidgetMenuCacheKey&) const = default;
 };
 
 std::optional<BarWidgetMenuCacheKey> ReadBarWidgetMenuCacheKey(
-    const snowdesktop::widget::InstalledPackage& package, const std::string& language)
+    const snowdesktop::widget::InstalledPackage& package, const std::string& language,
+    const snowdesktop::widget::InstalledPackageCatalog& catalog)
 {
-    if (package.development) return std::nullopt;
     const auto entry = package.root / Utf8ToWide(package.manifest.entry);
     std::error_code error;
     const auto scriptTime = std::filesystem::last_write_time(entry, error);
     if (error) return std::nullopt;
     const auto manifestTime = std::filesystem::last_write_time(package.root / L"widget.json", error);
     if (error) return std::nullopt;
-    return BarWidgetMenuCacheKey{entry, scriptTime, manifestTime, package.sha256, language};
+    // Development packages may load helper files. Their watched catalog snapshot
+    // changes when any file in the package tree changes.
+    return BarWidgetMenuCacheKey{entry, scriptTime, manifestTime, package.sha256, language,
+        package.development ? catalog : nullptr};
 }
 
 bool LuaWidgetMenuSourceMatches(
@@ -2066,7 +2070,8 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
     static thread_local std::unordered_map<std::wstring, CachedTargets> cachedTargets;
     std::unordered_map<std::wstring, BarWidgetMenuTargets> barPositions;
     std::vector<LuaWidgetMenuEntry> candidates;
-    std::unordered_map<std::wstring, widget::InstalledPackage> packages;
+    widget::InstalledPackageCatalog packageCatalog;
+    std::unordered_map<std::wstring, const widget::InstalledPackage*> packages;
     ComPtr<ID2D1DeviceContext> probeContext;
     std::unique_ptr<WidgetEngine> probeEngine;
     std::string language;
@@ -2123,7 +2128,7 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
         performance::Scope trace("widget.menu", "catalogue.placeholder");
         catalogueRequested = true;
         children = BuildAddWidgetMenuItems({}, {}, 0, {}, LuaWidgetMenuFilter::All, false, barFilter);
-        children.back().label = _LW("modules.loading");
+        children.pop_back();
     };
     const auto poll = [&](const std::vector<modern_menu::Item>& items, bool safe)
         -> std::optional<std::vector<modern_menu::Item>> {
@@ -2137,9 +2142,10 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
             {
                 candidates = BuildLuaWidgetMenuEntries();
                 language = Locale::Instance().GetEffectiveLanguage();
-                for (auto& package : WidgetEngine::ListWidgetPackages())
+                packageCatalog = WidgetEngine::SnapshotWidgetPackageCatalog();
+                for (const auto& package : *packageCatalog)
                     if (package.active && package.enabled)
-                        packages.emplace(Utf8ToWide(package.manifest.id), std::move(package));
+                        packages.emplace(Utf8ToWide(package.manifest.id), &package);
                 std::erase_if(cachedTargets, [&](const auto& entry) { return !packages.contains(entry.first); });
             }
             // Let the menu dispatch input between catalogue discovery and Lua probes.
@@ -2151,7 +2157,7 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
             const auto& entry = candidates[nextCandidate++];
             const auto package = packages.find(entry.packageId);
             if (package == packages.end()) continue;
-            const auto key = ReadBarWidgetMenuCacheKey(package->second, language);
+            const auto key = ReadBarWidgetMenuCacheKey(*package->second, language, packageCatalog);
             const auto cached = cachedTargets.find(entry.packageId);
             const bool reuse = key && cached != cachedTargets.end() && cached->second.key == *key;
             BarWidgetMenuTargets targets;
@@ -2186,7 +2192,8 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
                         targets = {GetWidgetMenuStatusPosition(*presentation), presentation->dock};
                 }
                 probeEngine->UnloadWidget(id);
-                if (key && (loaded || manifest.extendsCollection) && ReadBarWidgetMenuCacheKey(package->second, language) == key)
+                if (key && (loaded || manifest.extendsCollection) &&
+                    ReadBarWidgetMenuCacheKey(*package->second, language, packageCatalog) == key)
                     cachedTargets.insert_or_assign(entry.packageId, CachedTargets{*key, targets});
             }
             if (!allowStatus) targets.status.reset();

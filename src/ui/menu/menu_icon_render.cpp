@@ -1368,7 +1368,7 @@ bool DrawTextInput(HDC dc, HFONT textFont, HFONT iconFont,
         displayCursor = compositionStart + std::min(
             input.compositionCursor, composition.size());
     }
-    const bool showingPlaceholder = display.empty() && !input.focused;
+    const bool showingPlaceholder = display.empty();
     const std::wstring visibleText = showingPlaceholder
         ? std::wstring(item.label ? item.label : L"") : display;
     const RECT textBounds = TextInputTextBounds(bounds, metrics,
