@@ -419,6 +419,11 @@ void DesktopApp::PresentPointerInteractionFrame(
             NeedsWidgetDragFeedbackPresent(
                 presentedWidgetDragFeedback_,
                 widgetDragFeedback);
+    // The initial widget drag frame can change Dock hover visuals. After
+    // that, a desktop-only placement change has no Dock insertion to paint.
+    const bool widgetDockFeedbackChanged = widgetDragFeedbackChanged &&
+        (!presentedWidgetDragFeedback_.active ||
+         presentedWidgetDragFeedback_.dockTarget || widgetDragFeedback.dockTarget);
     if (!widgetPreviewActive)
         presentedWidgetDragFeedback_ = {};
     const bool immediateDesktopPresent =
@@ -676,7 +681,7 @@ void DesktopApp::PresentPointerInteractionFrame(
 
     const bool immediateFloatingDockPresent =
         immediateDesktopPresent && !continuingOnGrid &&
-        (!widgetPreviewActive || widgetDragFeedbackChanged);
+        (!widgetPreviewActive || widgetDockFeedbackChanged);
     if (floatingDockHostActive_)
     {
         const void* hoverOwner = nullptr;
