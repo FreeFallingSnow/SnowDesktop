@@ -448,6 +448,7 @@ void DesktopApp::PresentPointerInteractionFrame(
     bool currentInteractionBoundsReliable = false;
     bool currentInteractionBoundsCollected = false;
     bool currentInteractionHidden = false;
+    bool interactionForegroundNarrowed = false;
     const auto collectInteractionBounds = [&] {
         currentInteractionKind = pointerInteractionKind();
         currentInteractionHidden = desktopIconsHidden_;
@@ -480,6 +481,7 @@ void DesktopApp::PresentPointerInteractionFrame(
             EqualRect(&desktopOutputClientBounds_, &client) &&
             std::all_of(desktopOutputCompositions_.begin(), desktopOutputCompositions_.end(),
                 [](const auto& output) { return output.foreground.initialized; });
+        interactionForegroundNarrowed = canNarrow;
         if (canNarrow)
         {
             dirty = {};
@@ -511,6 +513,7 @@ void DesktopApp::PresentPointerInteractionFrame(
     const bool continuingOnGrid = gridOutsidePopup && presentedGridOutsidePopup_ && !firstItemDragFeedback;
     presentedGridOutsidePopup_ = gridOutsidePopup;
     bool itemInteractionPresented = false;
+    bool desktopIconGridFeedbackPresentedLocally = false;
     bool localDockFeedback = false;
     const bool suspendedDesktopIconPreview =
         snowdesktop::desktop_drop_feedback::HasSuspendedDesktopIconPreview(dragSession_);
@@ -531,6 +534,13 @@ void DesktopApp::PresentPointerInteractionFrame(
         PresentDesktopPointerUpdate();
         itemInteractionPresented =
             presentInteractionForeground();
+        // A persistent Dock marker has an empty or unknown desktop footprint.
+        // Preserve synchronous handoff out of that surface. Between desktop
+        // placements, only the participating Dock hover surfaces can change.
+        desktopIconGridFeedbackPresentedLocally = itemInteractionPresented &&
+            interactionForegroundNarrowed && !dragDropController_.IsTransportActive() &&
+            dragSession_.Source() == GetDesktopGrid() &&
+            !IsRectEmpty(&presentedPointerInteractionBounds_) && !IsRectEmpty(&currentInteractionBounds);
     }
     else if (canUpdateItemFeedback && !desktopGridFeedback && !pageNavDragHintChanged &&
         presentedPointerInteractionKind_ == PointerInteractionKind::Item &&
@@ -695,6 +705,7 @@ void DesktopApp::PresentPointerInteractionFrame(
 
     const bool immediateFloatingDockPresent =
         immediateDesktopPresent && !continuingOnGrid &&
+        !desktopIconGridFeedbackPresentedLocally &&
         (!widgetPreviewActive || widgetDockFeedbackChanged);
     if (floatingDockHostActive_)
     {

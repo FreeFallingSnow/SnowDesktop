@@ -217,8 +217,7 @@ bool DesktopApp::IsWidgetHoverExpansionAnimating(const DesktopWidget& widget) co
 void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
 {
     namespace motion = snowdesktop::animation;
-    const bool pointerAvailable = !HasActiveContextMenuSession() && !IsPointOccludedByLuaWidgetPanel(point);
-    const bool collectionOccludesPoint = IsPointOccludedByOpenPopup(point);
+    const bool scrollableTitleBarOnTop = CurrentPersonalization().scrollableTitleBarOnTop;
     bool changed = false;
     bool suppressionStillInside = false;
     bool needsFullPaint = false;
@@ -238,8 +237,7 @@ void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
     {
         const auto& widget = widgets_[index];
         const bool eligible = widget.titleBarCollapsed && widget.titleBarExpandOnHover &&
-            snowdesktop::storage_title_bar::UsesTop(widget,
-                CurrentPersonalization().scrollableTitleBarOnTop) &&
+            snowdesktop::storage_title_bar::UsesTop(widget, scrollableTitleBarOnTop) &&
             customDesktopVisible_ && !desktopPassthroughActive_ &&
             (!desktopIconsHidden_ || widget.keepWhenDesktopHidden) &&
             !IsRectEmptyRect(widget.bounds) && !IsGroupedWidget(widget);
@@ -279,8 +277,9 @@ void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
         }
         const bool ownsInlinePreview = folderPreview_ && folderPreview_->inlineBounds &&
             folderPreview_->hostWidgetId == widget.id;
-        const bool pointerInFrame = pointerAvailable && inFrame &&
-            (!collectionOccludesPoint || ownsInlinePreview);
+        const bool pointerInFrame = inFrame && !HasActiveContextMenuSession() &&
+            !IsPointOccludedByLuaWidgetPanel(point) &&
+            (ownsInlinePreview || !IsPointOccludedByOpenPopup(point));
         const bool selectedFilesRetain = wasExpanded && !suppressed && !pointerInFrame &&
             !widget.selected && !retained && HasSelectedFilesInWidget(index);
         const bool expand = snowdesktop::storage_title_bar::ExpandOnHover(eligible, wasExpanded,

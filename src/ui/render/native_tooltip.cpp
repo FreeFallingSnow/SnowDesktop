@@ -341,7 +341,7 @@ struct NativeTooltip::Impl
         { Hide(); return; }
         const HWND capture = GetCapture();
         POINT pointer{};
-        const bool hasPointer = GetCursorPos(&pointer) != FALSE;
+        const bool hasPointer = !dragFeedback && GetCursorPos(&pointer) != FALSE;
         const bool blockedByCapture = !dragFeedback && !menuFeedback && !allowCapture &&
             capture && !KeepsHoverDuringCapture(capture, pointer, hasPointer);
         if (blockedByCapture || (!menuFeedback && inMenu)) { Hide(); return; }
@@ -406,16 +406,22 @@ struct NativeTooltip::Impl
                 static_cast<LONG>(std::ceil(22 * scale)), static_cast<LONG>(std::ceil(4 * scale)));
             next = {point.x, point.y, point.x + w, point.y + h};
         }
+        const bool glass = appearance.glassEnabled && !highContrast;
         const bool moved = !EqualRect(&next, &bounds);
+        bool raisedWithMove = false;
         if (moved)
         {
             paintDirty = paintDirty || (next.right - next.left != bounds.right - bounds.left) ||
                 (next.bottom - next.top != bounds.bottom - bounds.top);
             bounds = next;
-            SetWindowPos(window, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
-                bounds.bottom - bounds.top, SWP_NOACTIVATE | SWP_NOZORDER);
+            // Drag feedback has no paired glass to restack. Move and raise its
+            // visible window in one operation while preserving its owner order.
+            const bool raiseOnMove = dragFeedback && visible && !glass;
+            const BOOL positioned = SetWindowPos(window, raiseOnMove ? HWND_TOPMOST : nullptr,
+                bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
+                SWP_NOACTIVATE | (raiseOnMove ? SWP_NOOWNERZORDER : SWP_NOZORDER));
+            raisedWithMove = raiseOnMove && positioned;
         }
-        const bool glass = appearance.glassEnabled && !highContrast;
         if (!glass) backdrop.ResetBackdrop();
         else if (moved || environmentChanged || backdropDirty || !backdrop.IsAvailable())
         {
@@ -437,7 +443,7 @@ struct NativeTooltip::Impl
             paintDirty = false; lastError = S_OK;
         }
         PublishName();
-        if ((show || visible) && (!visible || moved))
+        if ((show || visible) && (!visible || (moved && !raisedWithMove)))
         {
             // A reused tooltip can already be paired in the TOPMOST band
             // behind a newer popup. Pair synchronization preserves that
@@ -561,7 +567,9 @@ void NativeTooltip::Configure(HWND owner, IDCompositionDesktopDevice* compositio
     if (self.appearance != appearance) self.paintDirty = self.backdropDirty = true;
     self.owner = owner; self.composition = composition; self.text = text;
     self.appearance = appearance; self.drawBackground = std::move(drawBackground);
-    if (self.visible && !self.fixedLayout.layout) self.Sync(true);
+    // Drag feedback immediately calls SetTarget with its latest anchor.
+    // Present the updated appearance and placement together there.
+    if (self.visible && !self.fixedLayout.layout && !self.dragFeedback) self.Sync(true);
 }
 void NativeTooltip::SetTarget(std::string key, std::wstring body, RECT screenAnchor,
     NativeTooltipPlacement placement, bool immediate, std::wstring title,
