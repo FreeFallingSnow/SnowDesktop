@@ -14,8 +14,7 @@ struct AppearanceFailureKey
     {
         return snapshot.enabled && snapshot.appearanceEnabled &&
             snapshot.ownerProcessId == host && state.explorerProcessId == explorer &&
-            ((state.status == kStatusFailed && static_cast<DWORD>(state.lastError) == error) ||
-                (state.status >= kStatusIdle && state.status < kStatusApplied));
+            state.status == kStatusFailed && static_cast<DWORD>(state.lastError) == error;
     }
 
     bool IsCurrent() const noexcept

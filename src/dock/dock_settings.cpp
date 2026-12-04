@@ -680,24 +680,26 @@ public:
         if (primaryTaskbar)
             GetWindowThreadProcessId(primaryTaskbar, &explorerProcessId);
 
-        // TAP can fail after the native attach acknowledged. Surface that
-        // asynchronous failure even when the settings page is not open.
+        // TAP can fail after the native attach acknowledged.
+        const DWORD appearanceError = static_cast<DWORD>(state_->lastError);
         if (hookEnabled && appearanceEnabled && state_->enabled && state_->appearanceEnabled &&
             state_->status == snowdesktop::taskbar_hook::kStatusFailed &&
             state_->ownerProcessId == GetCurrentProcessId() &&
             state_->explorerProcessId == explorerProcessId &&
             (!appearanceFailureReported_ || reportedFailureExplorer_ != explorerProcessId ||
-                reportedFailureError_ != static_cast<DWORD>(state_->lastError)))
+                reportedFailureError_ != appearanceError))
         {
             const std::wstring diagnostic = L"[TaskbarAppearance] failed; explorerPid=" + std::to_wstring(explorerProcessId) +
-                L" stage=" + std::to_wstring(state_->diagnosticStage) + L" error=" + std::to_wstring(state_->lastError);
+                L" stage=" + std::to_wstring(state_->diagnosticStage) + L" error=" +
+                std::to_wstring(static_cast<HRESULT>(appearanceError));
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Taskbar, diagnostic.c_str(), DiagnosticLogLevel::Error);
-            appearanceFailureReported_ = true; reportedFailureExplorer_ = explorerProcessId;
-            reportedFailureError_ = static_cast<DWORD>(state_->lastError);
+            appearanceFailureReported_ = true;
+            reportedFailureExplorer_ = explorerProcessId;
+            reportedFailureError_ = appearanceError;
             const snowdesktop::taskbar_hook::AppearanceFailureKey failure{
-                GetCurrentProcessId(), explorerProcessId, reportedFailureError_};
+                GetCurrentProcessId(), explorerProcessId, appearanceError};
             snowdesktop::operation_feedback::Report({"app.settings.taskbar_connect_failed", {},
-                reportedFailureError_, true, [failure] { return failure.IsCurrent(); }});
+                appearanceError, true, [failure] { return failure.IsCurrent(); }});
         }
         if (!hookEnabled || !appearanceEnabled || state_->status == snowdesktop::taskbar_hook::kStatusApplied)
             appearanceFailureReported_ = false;

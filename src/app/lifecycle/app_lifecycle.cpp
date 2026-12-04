@@ -1018,7 +1018,7 @@ bool DesktopApp::CreateDesktopOverlayWindow()
  * @brief 资源管理器重启后恢复桌面宿主连接
  *
  * 重新查找当前桌面窗口（WorkerW/Progman），将覆盖层窗口重新附加为子窗口，
- * 恢复 OLE 拖放注册与 Shell 变更通知，隐藏桌面图标，添加托盘图标。
+ * 恢复 OLE 拖放注册与 Shell 变更通知，隐藏桌面图标。
  * 若原有窗口已失效则重建覆盖层窗口，并根据当前状态决定是否重载桌面项。
  */
 void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
@@ -1044,8 +1044,6 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
 
     const auto refreshShellState = [this] {
         EndDesktopPassthrough();
-        if (startupInitializationComplete_)
-            AddTrayIcon(true);
         SyncSystemTaskbarSettingsFromWindows();
         if (controlHwnd_ && IsWindow(controlHwnd_))
             SetTimer(controlHwnd_, kDesktopHostWatchTimerId, kDesktopHostWatchIntervalMs, nullptr);

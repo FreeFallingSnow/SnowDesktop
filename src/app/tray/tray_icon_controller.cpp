@@ -2,6 +2,7 @@
 #include "tray_notification_window.h"
 
 #include "common/constants.h"
+#include "diagnostics/diagnostic_log.h"
 #include "resources/resource.h"
 
 #include <shellapi.h>
@@ -241,13 +242,28 @@ TrayIconController::~TrayIconController()
 
 bool TrayIconController::Add(HWND owner, bool force)
 {
+    if (force) RequestRestore();
+    if (registering_)
+        return false;
+    if (added_ && !restoreRequested_)
+        return true;
     if (!owner || !IsWindow(owner))
         return false;
-    if (added_ && !force)
-        return true;
 
-    if (force)
-        Remove(owner);
+    registering_ = true;
+    struct ResetRegistering
+    {
+        bool& flag;
+        ~ResetRegistering() { flag = false; }
+    } resetRegistering{registering_};
+    restoreRequested_ = false;
+    const auto failed = [this](const wchar_t* message) {
+        if (!registrationFailed_)
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Taskbar, message,
+                DiagnosticLogLevel::Warning);
+        registrationFailed_ = true;
+        return false;
+    };
 
     if (!icon_)
     {
@@ -258,13 +274,21 @@ bool TrayIconController::Add(HWND owner, bool force)
             GetSystemMetrics(SM_CXSMICON),
             GetSystemMetrics(SM_CYSMICON),
             0));
+        if (!icon_)
+            return failed(L"SnowDesktop tray icon resource unavailable; will retry");
     }
 
-    owner_ = snowdesktop::tray_notification::CreateOwnerWindow(owner);
-    if (!owner_)
-        return false;
-
-    RegisterPortableNotificationApplication();
+    const bool reuseOwner = owner_ && IsWindow(owner_);
+    if (!reuseOwner)
+    {
+        added_ = false;
+        owner_ = snowdesktop::tray_notification::CreateOwnerWindow(owner);
+        if (!owner_)
+            return failed(L"SnowDesktop tray icon window creation failed; will retry");
+        RegisterPortableNotificationApplication();
+        if (!owner_)
+            return false;
+    }
 
     NOTIFYICONDATAW data{};
     data.cbSize = sizeof(data);
@@ -274,16 +298,28 @@ bool TrayIconController::Add(HWND owner, bool force)
     data.uCallbackMessage = kTrayCallbackMessage;
     data.hIcon = icon_;
     wcscpy_s(data.szTip, L"SnowDesktop");
-    if (!Shell_NotifyIconW(NIM_ADD, &data))
+    // Keep the callback window and registration identity across device loss.
+    // If Explorer forgot the icon, modifying it fails and we add it again.
+    if (!reuseOwner || !Shell_NotifyIconW(NIM_MODIFY, &data))
     {
-        Remove();
-        return false;
+        added_ = false;
+        callbackVersion_ = 0;
+        activeNotificationId_.clear();
+        if (!Shell_NotifyIconW(NIM_ADD, &data))
+            return failed(L"SnowDesktop tray icon registration failed; will retry");
     }
 
+    if (owner_ != data.hWnd) return false;
     added_ = true;
     data.uVersion = NOTIFYICON_VERSION_4;
     callbackVersion_ = Shell_NotifyIconW(NIM_SETVERSION, &data)
         ? NOTIFYICON_VERSION_4 : 0;
+    if (registrationFailed_)
+    {
+        registrationFailed_ = false;
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Taskbar,
+            L"SnowDesktop tray icon registered after retry");
+    }
     return true;
 }
 
@@ -301,6 +337,8 @@ void TrayIconController::Remove(HWND)
         DestroyWindow(owner_);
     added_ = false;
     owner_ = nullptr;
+    restoreRequested_ = false;
+    registrationFailed_ = false;
     callbackVersion_ = 0;
     activeNotificationId_.clear();
 }
@@ -326,6 +364,7 @@ bool TrayIconController::ShowBalloon(
     data.uTimeout = 10000;
     const bool shown = Shell_NotifyIconW(NIM_MODIFY, &data) != FALSE;
     if (shown) activeNotificationId_ = notificationId;
+    else RequestRestore();
     return shown;
 }
 

@@ -537,6 +537,7 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     }
     if (taskbarRestartMsg_ && msg == taskbarRestartMsg_)
     {
+        trayIconController_.RequestRestore();
         NotifySystemTaskbarCreated();
         statusBarTaskViewTransition_.Reset();
         systemTaskbarBackdropRefreshTick_ = 0;

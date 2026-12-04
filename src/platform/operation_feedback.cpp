@@ -16,11 +16,14 @@ namespace snowdesktop::operation_feedback
 namespace
 {
 constexpr UINT kDeliver = WM_APP + 1;
+constexpr UINT_PTR kWarningRetryTimer = 1;
+constexpr UINT kWarningRetryMs = 2000;
 struct DialogPresentation
 {
     UiAnimationScheduler* animations = nullptr;
     std::function<void()> flush;
     DialogPresentation* previous = nullptr;
+    std::function<void(std::wstring, std::wstring)> queueWarning;
 };
 thread_local DialogPresentation* dialogPresentation = nullptr;
 
@@ -75,6 +78,12 @@ HRESULT ShowTaskDialog(const TASKDIALOGCONFIG* dialog, int* selected,
 int ShowMessageBox(HWND owner, const wchar_t* text, const wchar_t* caption,
     UINT type)
 {
+    if (dialogPresentation && dialogPresentation->queueWarning &&
+        (type & MB_TYPEMASK) == MB_OK && (type & MB_ICONMASK) == MB_ICONWARNING)
+    {
+        dialogPresentation->queueWarning(caption ? caption : L"SnowDesktop", text ? text : L"");
+        return IDOK;
+    }
     const auto presentation = BeginDialogPresentation();
     return MessageBoxW(owner, text, caption, type);
 }
@@ -163,8 +172,13 @@ RecoveryChoice ChooseRecovery(HWND owner, const Failure& failure, const wchar_t*
 struct Session::State
 {
     DialogPresentation presentation;
+    WarningNotifier notifyWarning;
     std::mutex mutex;
     std::deque<Failure> pending;
+    // Accessed on the presentation thread. Delivery can wait for Explorer
+    // without holding up errors or running a nested dialog loop.
+    std::deque<std::function<bool()>> warningNotifications;
+    ULONGLONG retryWarningsAt = 0;
     HWND window = nullptr;
     DWORD threadId = GetCurrentThreadId();
     bool closed = false;
@@ -192,6 +206,29 @@ struct Session::State
         else PostThreadMessageW(threadId, kDeliver, 0, 0);
     }
 
+    void QueueWarning(std::function<bool()> deliver)
+    {
+        if (warningNotifications.size() < 16)
+            warningNotifications.push_back(std::move(deliver));
+    }
+
+    void DrainWarnings()
+    {
+        if (warningNotifications.empty() || GetTickCount64() < retryWarningsAt) return;
+        while (!warningNotifications.empty())
+        {
+            if (!warningNotifications.front()())
+            {
+                retryWarningsAt = GetTickCount64() + kWarningRetryMs;
+                if (window) SetTimer(window, kWarningRetryTimer, kWarningRetryMs, nullptr);
+                return;
+            }
+            warningNotifications.pop_front();
+        }
+        if (retryWarningsAt && window) KillTimer(window, kWarningRetryTimer);
+        retryWarningsAt = 0;
+    }
+
     void Drain()
     {
         // MessageBox pumps messages; a nested delivery must not stack dialogs.
@@ -206,8 +243,17 @@ struct Session::State
                 failure = std::move(pending.front());
                 pending.pop_front();
             }
-            ShowImpl(failure, false);
+            if (failure.warning && notifyWarning)
+            {
+                QueueWarning([this, warning = std::move(failure)] {
+                    return !ShouldPresent(warning) ||
+                        notifyWarning(L"SnowDesktop", Describe(warning));
+                });
+            }
+            else
+                ShowImpl(failure, false);
         }
+        DrainWarnings();
         presenting = false;
     }
 
@@ -217,15 +263,32 @@ struct Session::State
             SetWindowLongPtrW(window, GWLP_USERDATA,
                 reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
         auto* state = reinterpret_cast<State*>(GetWindowLongPtrW(window, GWLP_USERDATA));
-        if (message == kDeliver && state) { state->Drain(); return 0; }
+        if (state && (message == kDeliver ||
+            (message == WM_TIMER && wp == kWarningRetryTimer)))
+        {
+            state->Drain();
+            return 0;
+        }
         return DefWindowProcW(window, message, wp, lp);
     }
 };
 
 Session::Session(UiAnimationScheduler* animations,
-    std::function<void()> flushPresentation) : state_(std::make_shared<State>())
+    std::function<void()> flushPresentation,
+    WarningNotifier warningNotifier) : state_(std::make_shared<State>())
 {
-    state_->presentation = {animations, std::move(flushPresentation), dialogPresentation};
+    state_->presentation = {animations, std::move(flushPresentation), dialogPresentation, {}};
+    state_->notifyWarning = std::move(warningNotifier);
+    if (state_->notifyWarning)
+    {
+        state_->presentation.queueWarning = [state = state_.get()](
+            std::wstring title, std::wstring message) {
+            state->QueueWarning([state, title = std::move(title), message = std::move(message)] {
+                return state->notifyWarning(title, message);
+            });
+            if (state->window) PostMessageW(state->window, kDeliver, 0, 0);
+        };
+    }
     dialogPresentation = &state_->presentation;
     WNDCLASSW type{};
     type.lpfnWndProc = State::WindowProc;

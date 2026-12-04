@@ -753,6 +753,9 @@ void DesktopApp::OnTimer(WPARAM timerId)
                 break;
             }
         }
+        // Retry registration independently of desktop window attachment.
+        if (startupInitializationComplete_ && !desktopStartupPresentationPending_ && !exitRequested_)
+            AddTrayIcon();
         // Restore the Explorer-owned desktop host first. Hook injection can
         // take time while the new taskbar XAML tree is still starting up.
         WatchDesktopHost();

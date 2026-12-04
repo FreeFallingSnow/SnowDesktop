@@ -664,6 +664,7 @@ void DesktopApp::ProcessGraphicsDeviceRecovery()
     if (widgetEngine_) widgetEngine_->ResetGraphicsResources(d2dContext_.Get());
     InitializeDockWindowTransition();
     desktopBackdropFullCollectionPending_ = true;
+    AddTrayIcon(true);
     if (rebuildDesktopWindow)
     {
         // This restores OLE registration, Shell notifications, widget timers,

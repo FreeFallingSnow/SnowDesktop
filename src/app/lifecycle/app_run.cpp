@@ -443,6 +443,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
         &uiAnimationScheduler_, [this] {
             FlushPendingCompositionCommit();
             FlushPendingQuickNavigationCompositionCommit();
+        }, [this](const std::wstring& title, const std::wstring& message) {
+            return !exitRequested_ && startupInitializationComplete_ &&
+                !desktopStartupPresentationPending_ &&
+                trayIconController_.ShowBalloon(controlHwnd_, {}, title, message);
         });
     snowdesktop::text_input::SetMenuHandler(
         [this](HWND window, POINT point, const snowdesktop::text_input::MenuState& state,
