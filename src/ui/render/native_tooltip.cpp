@@ -119,6 +119,7 @@ struct NativeTooltip::Impl
     DesktopBackdropCompositor backdrop;
     PersonalizationSettings appearance;
     DrawBackground drawBackground;
+    OnPanelPlaced onPanelPlaced;
     NativeTooltipState state;
     NativeTooltipTextLayout measured;
     RECT anchor{}, bounds{}, fixedPanel{};
@@ -198,6 +199,7 @@ struct NativeTooltip::Impl
     {
         HideWindow();
         state.Leave();
+        onPanelPlaced = {};
         fixedPanel = {};
         fixedLayout = {};
         hoverPosition.reset();
@@ -444,7 +446,8 @@ struct NativeTooltip::Impl
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
             backdrop.SetPopupWindowPairZOrder(window, HWND_TOPMOST, true);
         }
-        if (show && !visible)
+        const bool firstShow = show && !visible;
+        if (firstShow)
         {
             KillTimer(window, kHoverTimer);
             backdrop.ShowPopupWindowPair(window);
@@ -456,6 +459,14 @@ struct NativeTooltip::Impl
         else if (visible && glass) backdrop.SetVisible(true);
         if (visible && !capture && hasPointer)
             hoverPosition = pointer;
+        if (visible && onPanelPlaced && (firstShow || moved))
+        {
+            RECT panel = bounds;
+            const LONG inset = SurfaceInset();
+            InflateRect(&panel, -inset, -inset);
+            auto callback = onPanelPlaced;
+            callback(panel);
+        }
     }
     static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM wp, LPARAM lp)
     {
@@ -553,7 +564,8 @@ void NativeTooltip::Configure(HWND owner, IDCompositionDesktopDevice* compositio
     if (self.visible && !self.fixedLayout.layout) self.Sync(true);
 }
 void NativeTooltip::SetTarget(std::string key, std::wstring body, RECT screenAnchor,
-    NativeTooltipPlacement placement, bool immediate, std::wstring title, std::optional<int> visibleGapDip)
+    NativeTooltipPlacement placement, bool immediate, std::wstring title,
+    std::optional<int> visibleGapDip, OnPanelPlaced onPlaced)
 {
     auto& self = *impl_;
     if (key.empty() || body.empty() || IsRectEmpty(&screenAnchor)) { self.Hide(); return; }
@@ -563,6 +575,7 @@ void NativeTooltip::SetTarget(std::string key, std::wstring body, RECT screenAnc
     if (targetChanged) self.HideWindow();
     self.contentDirty = self.contentDirty || contentChanged;
     self.anchor = screenAnchor; self.placement = placement; self.visibleGapDip = visibleGapDip;
+    self.onPanelPlaced = std::move(onPlaced);
     if (!self.window && !self.dragFeedback)
         if (const auto current = nativeTooltipAppearance.load()) self.appearance = *current;
     if (!self.EnsureWindow()) return;
@@ -582,6 +595,7 @@ void NativeTooltip::ShowAt(std::wstring body, RECT screenBounds,
     self.state.Enter("fixed", std::move(body));
     self.anchor = self.fixedPanel = screenBounds;
     self.fixedLayout = measured;
+    self.onPanelPlaced = {};
     self.allowCapture = allowCapture;
     self.Sync(true);
 }

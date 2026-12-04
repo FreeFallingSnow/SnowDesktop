@@ -24,6 +24,7 @@ class NativeTooltip final
 public:
     using DrawBackground = std::function<void(ID2D1DeviceContext*, RECT,
         const PersonalizationSettings&, float)>;
+    using OnPanelPlaced = std::function<void(RECT)>;
     NativeTooltip();
     ~NativeTooltip();
     NativeTooltip(const NativeTooltip&) = delete;
@@ -34,9 +35,11 @@ public:
     // A repeated key only updates content/geometry: no Hide, ShowWindow, or
     // hover timer restart. Immediate promotes an existing delayed tooltip.
     // A specified gap is measured to the visible panel, in DIPs.
+    // The placement callback receives the visible panel in screen pixels.
     void SetTarget(std::string key, std::wstring body, RECT screenAnchor,
         NativeTooltipPlacement placement = NativeTooltipPlacement::Below,
-        bool immediate = false, std::wstring title = {}, std::optional<int> visibleGapDip = {});
+        bool immediate = false, std::wstring title = {}, std::optional<int> visibleGapDip = {},
+        OnPanelPlaced onPlaced = {});
     // Use the caller's screen-space panel bounds and measured text in pixels.
     void ShowAt(std::wstring body, RECT screenBounds,
         const NativeTooltipTextLayout& measured, bool allowCapture = false);

@@ -376,7 +376,7 @@ private:
     RECT MagnifyElementRect(const RECT& baseRect, const RECT& focusRect,
         POINT pointer, const MagnificationLayout& layout, bool limitAcrossDivider = true) const;
     RECT GetVisualPanelBounds(POINT pointer, const MagnificationLayout& layout, const RECT& focus) const;
-    RECT GetHoveredTitleBounds(POINT pointer) const;
+    RECT GetHoveredTitleBounds(POINT pointer, std::wstring& stackId) const;
     float TitleTooltipScale() const;
     RECT CalculateTitleTooltipBounds(
         const std::wstring& title,

@@ -2554,7 +2554,7 @@ RECT DockContainer::PositionTitleTooltipBounds(
     return tooltip;
 }
 
-RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
+RECT DockContainer::GetHoveredTitleBounds(POINT pointer, std::wstring& stackId) const
 {
     if (!app_ || IsMagnificationSuppressed() || app_->IsPointOccludedByOpenPopup(pointer) ||
         app_->dragSession_.IsActive() || app_->dragDropController_.IsTransportActive() ||
@@ -2570,7 +2570,6 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
     std::wstring title;
     RECT baseBounds{};
     RECT widgetTooltipAnchor{};
-    RECT stackIndicator{};
     if (DockEntryItem* entry = EntryAtPoint(pointer))
     {
         if (EntryTitleGroup(entry->GetEntryIndex()).Visible()) return {};
@@ -2657,7 +2656,8 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
                         widgetTooltipAnchor = snowdesktop::DockWidgetAxisRect(panel, vertical,
                             snowdesktop::DockWidgetAxisStart(baseBounds, vertical),
                             snowdesktop::DockWidgetAxisEnd(baseBounds, vertical));
-                        stackIndicator = app_->GetDockStackIndicatorBounds(hit->id, GetMonitor());
+                        if (app_->widgets_[index].type == DesktopWidgetType::LuaStack)
+                            stackId = hit->id;
                     }
                 }
         }
@@ -2677,20 +2677,6 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
     const RECT visualBounds = IsRectEmpty(&widgetTooltipAnchor)
         ? GetElementVisualRect(baseBounds, pointer) : widgetTooltipAnchor;
     if (IsRectEmpty(&visualBounds)) return {};
-    const auto avoidStackIndicator = [&](RECT tooltip) {
-        if (IsRectEmpty(&tooltip) || IsRectEmpty(&stackIndicator)) return tooltip;
-        MONITORINFO monitor{sizeof(monitor)};
-        if (!GetMonitorInfoW(GetMonitor(), &monitor)) return tooltip;
-        OffsetRect(&monitor.rcMonitor, -app_->virtualLeft_, -app_->virtualTop_);
-        const RECT anchor{tooltip.left, stackIndicator.top, tooltip.right, stackIndicator.bottom};
-        const SIZE size{tooltip.right - tooltip.left, tooltip.bottom - tooltip.top};
-        const auto placement = Position() == DockPosition::Top
-            ? snowdesktop::NativeTooltipPlacement::Below : snowdesktop::NativeTooltipPlacement::Above;
-        const LONG gap = std::max(1L, static_cast<LONG>(std::ceil(4.f * TitleTooltipScale())));
-        const RECT bounds = snowdesktop::PlaceNativeTooltip(anchor, size, monitor.rcMonitor, placement, gap, 6);
-        RECT overlap{};
-        return IntersectRect(&overlap, &bounds, &stackIndicator) ? RECT{} : bounds;
-    };
 
     const int position = static_cast<int>(
         Position());
@@ -2711,7 +2697,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
                 &visualBounds,
                 &hoveredTitleBoundsCacheAnchor_))
         {
-            return avoidStackIndicator(hoveredTitleBoundsCache_);
+            return hoveredTitleBoundsCache_;
         }
 
         const int tooltipWidth =
@@ -2726,7 +2712,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
                 visualBounds,
                 tooltipWidth,
                 tooltipHeight);
-        return avoidStackIndicator(hoveredTitleBoundsCache_);
+        return hoveredTitleBoundsCache_;
     }
 
     hoveredTitleBoundsCacheFontSize_ = tooltipFontSize;
@@ -2741,12 +2727,13 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer) const
     hoveredTitleBoundsCache_ =
         CalculateTitleTooltipBounds(
             title, visualBounds);
-    return avoidStackIndicator(hoveredTitleBoundsCache_);
+    return hoveredTitleBoundsCache_;
 }
 
 void DockContainer::ShowHoveredTitle(POINT pointer, HWND owner, snowdesktop::NativeTooltip& tooltip) const
 {
-    RECT bounds = GetHoveredTitleBounds(pointer);
+    std::wstring stackId;
+    RECT bounds = GetHoveredTitleBounds(pointer, stackId);
     if (IsRectEmpty(&bounds) || !hoveredTitleLayout_.layout)
     {
         tooltip.Hide();
@@ -2755,6 +2742,8 @@ void DockContainer::ShowHoveredTitle(POINT pointer, HWND owner, snowdesktop::Nat
     OffsetRect(&bounds, app_->virtualLeft_, app_->virtualTop_);
     app_->ConfigureFixedTooltip(tooltip, owner);
     tooltip.ShowAt(hoveredTitleBoundsCacheText_, bounds, hoveredTitleLayout_);
+    if (tooltip.Visible() && !stackId.empty())
+        app_->PlaceDockStackIndicatorBeyondTooltip(stackId, bounds);
 }
 
 bool DockContainer::IsFocusedElementRect(

@@ -695,13 +695,8 @@ struct StatusBar::Impl
                             {
                                 RECT anchor{item.bounds.left, 0, item.bounds.right, static_cast<LONG>(height)};
                                 MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT*>(&anchor), 2);
-                                if (!IsRectEmpty(&tip->avoidBounds))
-                                {
-                                    anchor.top = std::min(anchor.top, tip->avoidBounds.top);
-                                    anchor.bottom = std::max(anchor.bottom, tip->avoidBounds.bottom);
-                                }
                                 tooltip.SetTarget("widget/" + item.key + '/' + tip->key, std::move(tip->text), anchor,
-                                    placement, immediate, std::move(tip->title), 4);
+                                    placement, immediate, std::move(tip->title), 4, std::move(tip->onPanelPlaced));
                                 return;
                             }
                     }

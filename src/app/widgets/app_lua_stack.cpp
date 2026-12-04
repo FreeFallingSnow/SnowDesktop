@@ -340,14 +340,17 @@ bool DesktopApp::IsPointOnLuaDockStackIndicator(POINT point, HMONITOR monitor) c
         (!monitor || MonitorFromWindow(anchor->owner, MONITOR_DEFAULTTONULL) == monitor);
 }
 
-RECT DesktopApp::GetDockStackIndicatorBounds(std::wstring_view stackId, HMONITOR monitor) const
+void DesktopApp::PlaceDockStackIndicatorBeyondTooltip(std::wstring_view stackId, RECT screenTooltip)
 {
-    const auto& indicator = luaStackIndicator_;
+    auto& indicator = luaStackIndicator_;
     if (stackId.empty() || indicator.stackId != stackId || !indicator.dockAnchor ||
-        !IsLuaStackIndicatorVisible()) return {};
-    RECT screenBounds = indicator.bounds;
-    OffsetRect(&screenBounds, virtualLeft_, virtualTop_);
-    return MonitorFromRect(&screenBounds, MONITOR_DEFAULTTONULL) == monitor ? indicator.bounds : RECT{};
+        !indicator.pressedMember.empty() || IsRectEmpty(&screenTooltip) ||
+        !IsLuaStackIndicatorVisible()) return;
+    MapWindowPoints(nullptr, hwnd_, reinterpret_cast<POINT*>(&screenTooltip), 2);
+    if (EqualRect(&indicator.dockTooltip, &screenTooltip)) return;
+    // Retain the placement while the pointer crosses the tooltip gap to the dots.
+    indicator.dockTooltip = screenTooltip;
+    UpdateLuaStackIndicator(lastMousePoint_, stackId, indicator.dockAnchor);
 }
 
 bool DesktopApp::IsLuaStackIndicatorOccluded(const RECT& bounds) const
@@ -465,7 +468,8 @@ void DesktopApp::UpdateLuaStackIndicator(POINT point, std::wstring_view changedS
     RECT bounds{}, bridge{};
     if (dockAnchor)
     {
-        const auto geometry = snowdesktop::PlaceDockStackIndicator(frame, work, dockAnchor->edge, length, width, gap);
+        const auto geometry = snowdesktop::PlaceDockStackIndicator(frame, work, dockAnchor->edge,
+            length, width, gap, newTarget ? RECT{} : luaStackIndicator_.dockTooltip);
         bounds = geometry.bounds;
         bridge = geometry.bridge;
     }

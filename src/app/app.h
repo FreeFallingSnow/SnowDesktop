@@ -842,7 +842,7 @@ private:
     void DrawDockWidgetItem(ID2D1DeviceContext* context, const snowdesktop::DockWidgetItem& item,
         RECT bounds, HMONITOR monitor, unsigned dpi, bool vertical);
     std::vector<snowdesktop::StatusBarWidgetItem> GetStatusBarWidgetItems(
-        HMONITOR monitor, bool merged, UINT dpi, int height) const;
+        HMONITOR monitor, bool merged, UINT dpi, int height);
     void RefreshBarWidgetPresentation();
     void QueueBarWidgetRefresh(const std::wstring& id, bool dock);
     void RefreshDockWidgetContent(const std::unordered_set<std::wstring>& changed);
@@ -3303,7 +3303,7 @@ private:
     bool RemoveLuaStackMember(const std::wstring& stackId, POINT screenPoint,
         std::wstring_view expectedMemberId = {});
     bool IsLuaStackIndicatorVisible() const;
-    RECT GetDockStackIndicatorBounds(std::wstring_view stackId, HMONITOR monitor) const;
+    void PlaceDockStackIndicatorBeyondTooltip(std::wstring_view stackId, RECT screenTooltip);
     bool IsLuaStackIndicatorOccluded(const RECT& bounds) const;
     bool IsPointOnLuaDockStackIndicator(POINT point, HMONITOR monitor = nullptr) const;
     void UpdateLuaStackIndicator(POINT point, std::wstring_view changedStack = {},
@@ -3318,6 +3318,7 @@ private:
         std::wstring pressedMember;
         RECT bounds{};
         RECT bridge{};
+        RECT dockTooltip{};
         std::optional<LuaWidgetBarPopupAnchor> dockAnchor;
         float scale = 1.f;
         size_t first = 0;

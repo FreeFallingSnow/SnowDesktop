@@ -735,6 +735,7 @@
 - **实测（2026-12-02）**。Task `task-f9da87b6692f4b58970f56063e80ff21` 的批次 `644f53649881473c8921645353f82f78` 修订 0、Run `74d2e1e2021a406abcdb40ab1ae0a2c7` 记录 `productBuild.exitCode=0`、`artifact.publicationComplete=true`，随后以 `Candidate Git resource scope is unavailable.` 结束。激活回执为空，未记录定向测试。原始结果和产品日志保留在 `.build/collaboration/`。
 - **源码和影响**。共享批次在运行测试前从原仓库重新读取已发布的产物和候选清单。`Get-CandidateStore` 在 Git 查询失败或未返回绝对路径时抛出同一错误，回执缺少可区分的退出码和 Git 诊断。在原检出目录手工执行同一 `git rev-parse` 成功，不能据此判定原进程的失败原因。
 - **处理与下一步**。已保留 `9ba72cd6c` 的编译检查点和问题 `b35e3e8d1e924c9080dc08d010b87958`，与待交付 Dock 改动同批续修。建议回执带上失败阶段、根路径、Git 退出码和诊断，并区分产品已构建与激活失败，方便使用合规的候选恢复入口。
+- **激活后、定向测试前再次发生（2026-12-04）**。Task `dock-stack-remove-render-dec04` 批次 `d5a3664128974797bd464dad85707c56` 修订 0、Run `472dfa2eeb934e9c9ef8f0369b4cfc82` 的产品构建和激活均成功，随后定向测试前以同一错误结束，两项测试没有结果。原始回执、编译检查点 `6cd300c3b` 和问题 `77703f7209d041c185fd339df7c49e95` 已保留，后续验证随新需求进入同一任务的续修批次。
 
 ### CF-041 已冻结候选激活时覆盖较新的内置组件验证文件
 

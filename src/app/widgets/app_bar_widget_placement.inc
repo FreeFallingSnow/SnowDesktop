@@ -240,7 +240,7 @@ void DesktopApp::DrawDockWidgetItem(ID2D1DeviceContext* context, const snowdeskt
 }
 
 std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItems(
-    HMONITOR monitor, bool merged, UINT dpi, int height) const
+    HMONITOR monitor, bool merged, UINT dpi, int height)
 {
     std::vector<snowdesktop::StatusBarWidgetItem> result;
     if (!widgetEngine_) return result;
@@ -250,9 +250,10 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
             snowdesktop::StatusBarWidgetTooltip tip;
             if (!widgetEngine_ || !widgetEngine_->GetBarInteractionTooltip(id, monitor, dock,
                 x, y, tip.key, tip.title, tip.text)) return {};
-            tip.avoidBounds = GetDockStackIndicatorBounds(stackId, monitor);
-            if (!IsRectEmpty(&tip.avoidBounds))
-                OffsetRect(&tip.avoidBounds, virtualLeft_, virtualTop_);
+            if (!stackId.empty())
+                tip.onPanelPlaced = [this, stackId](RECT bounds) {
+                    PlaceDockStackIndicatorBeyondTooltip(stackId, bounds);
+                };
             return tip;
         };
     };
