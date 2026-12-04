@@ -1469,6 +1469,8 @@ private:
     /** @brief 关闭动画完成后执行动作。 */
     void CloseQuickNavigationThen(
         std::function<void()> action);
+    void CloseQuickNavigationThenLaunch(std::function<void()> launch);
+    void CloseQuickNavigationThenRunAsAdministrator(const std::wstring& path);
     /** @brief 将快速导航动画的当前视觉状态同步到内容、毛玻璃和搜索框。 */
     void ApplyQuickNavigationAnimationFrame();
     void ConfigureQuickNavigationAnimation();

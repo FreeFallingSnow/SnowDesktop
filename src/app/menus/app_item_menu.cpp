@@ -1021,11 +1021,7 @@ void DesktopApp::ShowItemContextMenu(
         {
             if (keepQuickNavigationOpen)
             {
-                CloseQuickNavigationThen(
-                    [this, itemPath]() {
-                        RunPathAsAdministratorAfterMenu(
-                            itemPath);
-                    });
+                CloseQuickNavigationThenRunAsAdministrator(itemPath);
             }
             else
             {

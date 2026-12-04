@@ -958,7 +958,7 @@ bool DesktopApp::CloseQuickNavigationThenLaunchApp(
     if (!pending->absolutePidl.get())
         return false;
 
-    CloseQuickNavigationThen(
+    CloseQuickNavigationThenLaunch(
         [this, pending]() {
             LaunchQuickNavigationAppEntry(*pending);
         });

@@ -229,11 +229,7 @@ void DesktopApp::ShowFolderEntryContextMenu(
                 selectedPaths.front();
             if (keepQuickNavigationOpen)
             {
-                CloseQuickNavigationThen(
-                    [this, launchPath]() {
-                        RunPathAsAdministratorAfterMenu(
-                            launchPath);
-                    });
+                CloseQuickNavigationThenRunAsAdministrator(launchPath);
             }
             else
             {

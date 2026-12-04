@@ -1046,7 +1046,7 @@ bool DesktopApp::ActivateQuickNavigationListRow(size_t index)
         {
             if (entry.itemIndex >= items_.size()) return false;
             const auto key = items_[entry.itemIndex].layoutKey;
-            CloseQuickNavigationThen([this, key]() {
+            CloseQuickNavigationThenLaunch([this, key]() {
                 const auto currentIndex = FindItemIndexByKey(key);
                 if (currentIndex < items_.size()) LaunchDesktopItem(currentIndex, true);
             });
@@ -1054,7 +1054,7 @@ bool DesktopApp::ActivateQuickNavigationListRow(size_t index)
         else if (entry.kind ==
             QuickNavigationEntry::Kind::PathFavorite)
         {
-            CloseQuickNavigationThen(
+            CloseQuickNavigationThenLaunch(
                 [this, path = entry.path]() {
                     LaunchPathWithShortcutPolicy(nullptr, path);
                 });
@@ -1068,7 +1068,7 @@ bool DesktopApp::ActivateQuickNavigationListRow(size_t index)
             if (appEntry)
                 CloseQuickNavigationThenLaunchApp(*appEntry);
         }
-        else CloseQuickNavigationThen([this, path = entry.path]() { LaunchPathWithShortcutPolicy(nullptr, path); });
+        else CloseQuickNavigationThenLaunch([this, path = entry.path]() { LaunchPathWithShortcutPolicy(nullptr, path); });
     }
     else if (row.kind == Kind::ExpandApps) { quickNavigation_->appsExpanded = true; PositionQuickNavigationWindow(); InvalidateQuickNavigationWindow(); }
     else if (row.kind == Kind::LoadMore)
@@ -1083,9 +1083,10 @@ bool DesktopApp::ActivateQuickNavigationListRow(size_t index)
     else
     {
         const auto value = row.kind == Kind::Everything ? quickNavigation_->everythingResults[row.index].path : row.value;
-        CloseQuickNavigationThen([this, value, run = row.kind == Kind::Run]() {
+        CloseQuickNavigationThenLaunch([this, value, run = row.kind == Kind::Run]() {
             snowdesktop::shell_launch_process::Request request;
-            request.owner = hwnd_; request.path = value;
+            request.owner = ShellLaunchOwnerHwnd();
+            request.path = value;
             request.action = run ? snowdesktop::shell_launch_process::Action::RunCommand : snowdesktop::shell_launch_process::Action::OpenWithShortcutPolicy;
             (void)snowdesktop::shell_launch_process::Start(request);
         });

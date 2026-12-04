@@ -1585,6 +1585,28 @@ void DesktopApp::CloseQuickNavigationThen(
     CloseQuickNavigation();
 }
 
+void DesktopApp::CloseQuickNavigationThenLaunch(std::function<void()> launch)
+{
+    // Hiding the foreground panel or its search edit can activate another
+    // process before the Shell helper gets foreground permission.
+    const HWND foreground = snowdesktop::private_pointer::ForegroundWindow();
+    if (foreground && (foreground == quickNavigation_->hwnd ||
+            foreground == quickNavigation_->searchEdit ||
+            (quickNavigation_->hwnd && IsChild(quickNavigation_->hwnd, foreground))))
+    {
+        const HWND owner = ShellLaunchOwnerHwnd();
+        if (!owner || !snowdesktop::private_pointer::SetInputForeground(owner))
+        {
+            // The input proxy is hidden when the software desktop is off.
+            // Dispatch while the panel can still grant foreground permission.
+            launch();
+            CloseQuickNavigation(false);
+            return;
+        }
+    }
+    CloseQuickNavigationThen(std::move(launch));
+}
+
 void DesktopApp::ApplyQuickNavigationAnimationFrame()
 {
     const auto srgbKey = reinterpret_cast<std::uintptr_t>(quickNavigation_->hwnd);
