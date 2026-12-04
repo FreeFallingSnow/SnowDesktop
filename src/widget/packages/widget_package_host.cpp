@@ -1135,6 +1135,11 @@ bool WidgetEngine::RefreshWidgetPackages(std::string& error)
     return GetWidgetPackageManager().RefreshCatalog(error);
 }
 
+void WidgetEngine::SetWidgetPackageCatalogChangeCallback(std::function<void(bool)> callback)
+{
+    GetWidgetPackageManager().SetCatalogChangeCallback(std::move(callback));
+}
+
 std::vector<snowdesktop::widget::InstalledPackage>
 WidgetEngine::ListWidgetPackages()
 {

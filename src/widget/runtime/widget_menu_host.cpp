@@ -14,6 +14,7 @@
 #include "widget/data/widget_resource_lua.h"
 #include "widget/api/widget_api_registry.h"
 #include "widget/view/widget_interaction_lua_value.h"
+#include "diagnostics/performance_trace.h"
 
 #include <algorithm>
 #include <array>
@@ -486,16 +487,15 @@ bool WidgetEngine::InvokeMenu(const std::wstring& widgetId,
         });
 }
 
-// Menu metadata cache is separate from runtime manifest/permission loading.
-std::vector<snowdesktop::widget_menu::Entry> WidgetEngine::ListAvailableMenuEntries()
+namespace
 {
-    static thread_local snowdesktop::widget_menu::Catalogue catalogue;
-    std::string refreshError;
-    if (!RefreshWidgetPackages(refreshError))
-        OutputDebugStringW((L"Widget catalog refresh failed: " +
-            Utf8ToWide(refreshError) + L"\n").c_str());
-    const auto packages = GetWidgetPackageManager().ListPackages();
-    return catalogue.Build(packages, Locale::Instance().GetEffectiveLanguage(),
+using namespace snowdesktop::widget_menu;
+
+std::vector<Entry> BuildMenuRows(const snowdesktop::widget::InstalledPackageCatalog& packages,
+    const std::string& language)
+{
+    static thread_local Catalogue catalogue;
+    return catalogue.Build(*packages, language,
         [](const snowdesktop::widget::InstalledPackage& package) {
             const auto manifest = snowdesktop::widget_runtime::ReadWidgetScriptManifest(
                 (package.root / Utf8ToWide(package.manifest.entry)).wstring(), package.root);
@@ -508,4 +508,128 @@ std::vector<snowdesktop::widget_menu::Entry> WidgetEngine::ListAvailableMenuEntr
                     snowdesktop::ApplicationVersion(), manifest.minHostVersion),
                 manifest.hasManifest};
         });
+}
+
+std::optional<BarCatalogue::Key> ReadBarKey(const snowdesktop::widget::InstalledPackage& package,
+    const BarCatalogue& state)
+{
+    const auto entry = package.root / Utf8ToWide(package.manifest.entry);
+    std::error_code error;
+    const auto scriptTime = std::filesystem::last_write_time(entry, error);
+    if (error) return {};
+    const auto manifestTime = std::filesystem::last_write_time(package.root / L"widget.json", error);
+    if (error) return {};
+    return BarCatalogue::Key{entry, scriptTime, manifestTime, package.manifest.version,
+        package.sha256, state.language, package.development ? state.catalog : nullptr};
+}
+
+void PrepareBarRows(BarCatalogue& state, snowdesktop::widget::InstalledPackageCatalog catalog,
+    std::string language)
+{
+    snowdesktop::performance::Scope trace("widget.catalogue", "bar.index.prepare");
+    state.pending.clear();
+    state.entries.clear();
+    state.next = 0;
+    state.catalog = std::move(catalog);
+    state.language = std::move(language);
+    std::unordered_map<std::wstring, const snowdesktop::widget::InstalledPackage*> packages;
+    for (const auto& package : *state.catalog)
+        if (package.active && package.enabled)
+            packages.emplace(Utf8ToWide(package.manifest.id), &package);
+    std::erase_if(state.known, [&](const auto& row) { return !packages.contains(row.first); });
+    for (auto& entry : BuildMenuRows(state.catalog, state.language))
+    {
+        const auto package = packages.find(entry.packageId);
+        if (package == packages.end()) continue;
+        auto key = ReadBarKey(*package->second, state);
+        const auto known = state.known.find(entry.packageId);
+        if (key && known != state.known.end() && known->second.key == *key)
+        {
+            const auto& targets = known->second.targets;
+            if (targets.dock || targets.status)
+                state.entries.push_back({std::move(entry), targets});
+        }
+        else
+            state.pending.push_back({std::move(entry), package->second, std::move(key)});
+    }
+}
+}
+
+snowdesktop::widget_menu::BarCatalogue::~BarCatalogue() = default;
+
+// Menu metadata is shared across the component pickers. The bar picker reads
+// the published index while the standalone desktop picker can refresh metadata.
+std::vector<snowdesktop::widget_menu::Entry> WidgetEngine::ListAvailableMenuEntries()
+{
+    std::string refreshError;
+    if (!RefreshWidgetPackages(refreshError))
+        OutputDebugStringW((L"Widget catalog refresh failed: " +
+            Utf8ToWide(refreshError) + L"\n").c_str());
+    return BuildMenuRows(SnapshotWidgetPackageCatalog(), Locale::Instance().GetEffectiveLanguage());
+}
+
+const std::vector<snowdesktop::widget_menu::BarEntry>& WidgetEngine::BarMenuEntries() const
+{
+    static const std::vector<snowdesktop::widget_menu::BarEntry> empty;
+    return barMenuCatalogue_ ? barMenuCatalogue_->entries : empty;
+}
+
+bool WidgetEngine::MaintainBarMenuCatalogue()
+{
+    using namespace snowdesktop::widget_menu;
+    if (previewOnly_ || !d2dContext_ || !dwriteFactory_) return false;
+    if (!barMenuCatalogue_) barMenuCatalogue_ = std::make_unique<BarCatalogue>();
+    auto& state = *barMenuCatalogue_;
+    auto catalog = SnapshotWidgetPackageCatalog();
+    auto language = Locale::Instance().GetEffectiveLanguage();
+    if (state.catalog != catalog || state.language != language)
+        PrepareBarRows(state, std::move(catalog), std::move(language));
+    if (state.next >= state.pending.size())
+    {
+        state.engine.reset();
+        return false;
+    }
+
+    snowdesktop::performance::Scope trace("widget.catalogue", "bar.index.probe");
+    if (!state.engine)
+    {
+        ComPtr<ID2D1Device> device;
+        d2dContext_->GetDevice(&device);
+        ComPtr<ID2D1DeviceContext> context;
+        if (!device || FAILED(device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &context))) return false;
+        auto engine = std::make_unique<WidgetEngine>();
+        if (!engine->InitPreview(context.Get(), dwriteFactory_.Get())) return false;
+        state.engine = std::move(engine);
+    }
+    auto& row = state.pending[state.next++];
+    const auto manifest = GetWidgetManifest(row.menu.packageId);
+    const std::unordered_map<std::string, std::string> emptyStorage;
+    const auto& storage = manifest.previewVariants.empty() ? emptyStorage : manifest.previewVariants.front().storage;
+    constexpr auto instance = L"catalog-bar-filter";
+    const bool loaded = !manifest.extendsCollection &&
+        state.engine->EnsureWidgetPreviewLoaded(instance, row.menu.packageId, storage);
+    BarTargets targets;
+    if (loaded)
+        if (const auto presentation = state.engine->GetBarPresentation(instance))
+        {
+            targets.dock = presentation->dock;
+            if (presentation->statusContent)
+                targets.status = snowdesktop::WidgetBarPosition::StatusMixed;
+            else if (!presentation->statusGlyph.empty())
+                targets.status = snowdesktop::WidgetBarPosition::StatusLeading;
+        }
+    state.engine->UnloadWidget(instance);
+    if (row.key && (loaded || manifest.extendsCollection) && ReadBarKey(*row.package, state) == row.key)
+        state.known.insert_or_assign(row.menu.packageId, BarCatalogue::Known{*row.key, targets});
+    if (targets.dock || targets.status)
+    {
+        const auto position = std::ranges::lower_bound(state.entries, row.menu.packageId, {},
+            [](const BarEntry& entry) -> const auto& { return entry.menu.packageId; });
+        state.entries.insert(position, BarEntry{std::move(row.menu), targets});
+    }
+    if (state.next < state.pending.size()) return true;
+    state.pending.clear();
+    state.next = 0;
+    state.engine.reset();
+    return false;
 }

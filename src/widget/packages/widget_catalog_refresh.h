@@ -2,7 +2,9 @@
 
 #include <windows.h>
 #include <array>
+#include <atomic>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -17,14 +19,28 @@ class CatalogRefresh
 {
 public:
     using Revision = std::shared_ptr<const char>;
+    using ChangeCallback = std::function<void(bool filesChanged)>;
+
+    ~CatalogRefresh() { StopWaits(); }
+
+    void SetChangeCallback(ChangeCallback callback)
+    {
+        StopWaits();
+        changed_ = std::move(callback);
+        ResumeWatches();
+        if (changed_ && fileChangePending_.load()) changed_(true);
+    }
 
     bool CanReuse(const Revision& revision) const
     {
-        return valid_ && revision && revision == revision_ && !Changed();
+        return valid_ && revision && revision == revision_ &&
+            !fileChangePending_.load() && !Changed();
     }
 
     void Begin(const std::array<std::filesystem::path, 3>& paths)
     {
+        StopWaits();
+        fileChangePending_.store(false);
         valid_ = false;
         for (size_t i = 0; i < roots_.size(); ++i)
         {
@@ -44,6 +60,18 @@ public:
     {
         revision_ = std::move(revision);
         valid_ = !Changed();
+        ResumeWatches();
+        if (changed_) changed_(false);
+    }
+
+    void ResumeWatches()
+    {
+        if (!changed_) return;
+        for (auto& root : roots_)
+        {
+            StartWait(root.tree, root.treeWait);
+            StartWait(root.parent, root.parentWait);
+        }
     }
 
 private:
@@ -70,6 +98,8 @@ private:
         std::optional<Stamp> stamp;
         HANDLE tree = INVALID_HANDLE_VALUE;
         HANDLE parent = INVALID_HANDLE_VALUE;
+        HANDLE treeWait = nullptr;
+        HANDLE parentWait = nullptr;
 
         ~Root() { Close(); }
         Root() = default;
@@ -126,6 +156,27 @@ private:
         }
     };
 
+    static void CALLBACK OnFileChange(void* context, BOOLEAN)
+    {
+        auto& observer = *static_cast<CatalogRefresh*>(context);
+        if (!observer.fileChangePending_.exchange(true))
+            observer.changed_(true);
+    }
+
+    void StartWait(HANDLE notification, HANDLE& wait)
+    {
+        if (!wait && notification != INVALID_HANDLE_VALUE)
+            (void)RegisterWaitForSingleObject(&wait, notification, OnFileChange,
+                this, INFINITE, WT_EXECUTEONLYONCE);
+    }
+
+    void StopWaits()
+    {
+        for (auto& root : roots_)
+            for (HANDLE* wait : {&root.treeWait, &root.parentWait})
+                if (*wait) (void)UnregisterWaitEx(std::exchange(*wait, nullptr), INVALID_HANDLE_VALUE);
+    }
+
     bool Changed() const
     {
         for (const auto& root : roots_)
@@ -141,6 +192,8 @@ private:
 
     std::array<Root, 3> roots_;
     Revision revision_;
+    ChangeCallback changed_;
+    std::atomic_bool fileChangePending_ = false;
     bool valid_ = false;
 };
 } // namespace snowdesktop::widget::detail

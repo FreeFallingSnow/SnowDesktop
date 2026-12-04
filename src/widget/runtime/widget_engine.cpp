@@ -109,10 +109,10 @@ bool WidgetEngine::Init(ID2D1DeviceContext* d2dContext, IDWriteFactory* dwriteFa
                     RuntimeInvalidateHost(widgetId, std::nullopt, surface);
             });
 
-    // Warm the validated package catalogue and this UI thread's menu metadata
-    // before loading layouts, so the first Add Widget popup only probes changes.
+    // Publish the catalogue before menus and layouts can use it.
     TrimWidgetPackageHistory(GetWidgetPackageManager());
     (void)ListAvailableMenuEntries();
+    while (MaintainBarMenuCatalogue()) {}
     PrewarmWidgetPackageResources(d2dState_);
 
     InitializeWidgetStorage();
@@ -205,6 +205,7 @@ void WidgetEngine::ResetGraphicsResources(ID2D1DeviceContext* context)
 
 void WidgetEngine::Shutdown()
 {
+    barMenuCatalogue_.reset();
     if (d2dState_) d2dState_->scriptReadAhead.Stop();
     ResetFocusedHostInput();
     if (taskBroker_)

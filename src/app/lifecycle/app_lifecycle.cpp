@@ -134,6 +134,7 @@ DesktopApp::~DesktopApp()
     ClearQuickNavigationEverythingResults();
     widgetAccessibilityProvider_.reset();
     ShutdownSettingsInfrastructure();
+    if (widgetEngine_) WidgetEngine::SetWidgetPackageCatalogChangeCallback({});
     widgetEngine_.reset();
     for (DockRunningAppInfo& app : dockUnpinnedRunningApps_)
     {

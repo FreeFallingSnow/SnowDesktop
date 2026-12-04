@@ -6,6 +6,7 @@
 #include "steam/steam_workshop_subscription_history.h"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -28,6 +29,9 @@ public:
     bool Initialize(std::string& error);
     // Host UI discovery; preserve the last catalog if scanning/persistence fails.
     bool RefreshCatalog(std::string& error);
+    // A file change wakes the owner to refresh. A publication wakes readers.
+    // The observer must post to the owner thread from either callback.
+    void SetCatalogChangeCallback(std::function<void(bool filesChanged)> callback);
     const PackagePaths& Paths() const { return paths_; }
     std::vector<InstalledPackage> ListPackages() const;
     // Capture on the manager's owner thread. The published catalog can be

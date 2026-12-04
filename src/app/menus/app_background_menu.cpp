@@ -120,37 +120,6 @@ std::optional<snowdesktop::WidgetBarPosition> GetWidgetMenuStatusPosition(
     return std::nullopt;
 }
 
-struct BarWidgetMenuTargets
-{
-    std::optional<snowdesktop::WidgetBarPosition> status;
-    bool dock = false;
-};
-
-struct BarWidgetMenuCacheKey
-{
-    std::filesystem::path entry;
-    std::filesystem::file_time_type scriptTime, manifestTime;
-    std::string digest, language;
-    snowdesktop::widget::InstalledPackageCatalog developmentCatalog;
-    bool operator==(const BarWidgetMenuCacheKey&) const = default;
-};
-
-std::optional<BarWidgetMenuCacheKey> ReadBarWidgetMenuCacheKey(
-    const snowdesktop::widget::InstalledPackage& package, const std::string& language,
-    const snowdesktop::widget::InstalledPackageCatalog& catalog)
-{
-    const auto entry = package.root / Utf8ToWide(package.manifest.entry);
-    std::error_code error;
-    const auto scriptTime = std::filesystem::last_write_time(entry, error);
-    if (error) return std::nullopt;
-    const auto manifestTime = std::filesystem::last_write_time(package.root / L"widget.json", error);
-    if (error) return std::nullopt;
-    // Development packages may load helper files. Their watched catalog snapshot
-    // changes when any file in the package tree changes.
-    return BarWidgetMenuCacheKey{entry, scriptTime, manifestTime, package.sha256, language,
-        package.development ? catalog : nullptr};
-}
-
 bool LuaWidgetMenuSourceMatches(
     LuaWidgetMenuSource source, LuaWidgetMenuFilter filter)
 {
@@ -2066,21 +2035,10 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
     using namespace snowdesktop;
     using component_preview::ApplySettings;
     std::vector<LuaWidgetMenuEntry> allLuaWidgets, luaWidgets;
-    struct CachedTargets { BarWidgetMenuCacheKey key; BarWidgetMenuTargets targets; };
-    static thread_local std::unordered_map<std::wstring, CachedTargets> cachedTargets;
-    std::unordered_map<std::wstring, BarWidgetMenuTargets> barPositions;
-    std::vector<LuaWidgetMenuEntry> candidates;
-    widget::InstalledPackageCatalog packageCatalog;
-    std::unordered_map<std::wstring, const widget::InstalledPackage*> packages;
-    ComPtr<ID2D1DeviceContext> probeContext;
-    std::unique_ptr<WidgetEngine> probeEngine;
-    std::string language;
-    size_t nextCandidate = 0;
+    std::unordered_map<std::wstring, widget_menu::BarTargets> barPositions;
     std::wstring search;
     LuaWidgetMenuFilter filter = LuaWidgetMenuFilter::All;
     size_t page = 0;
-    bool catalogueRequested = false;
-    bool catalogueStarted = false;
     bool cataloguePublished = false;
     const auto barFilter = surface == AddWidgetSurface::MergedBar
         ? std::wstring(_LW("app.menu.widget_merged_bar_filter"))
@@ -2122,100 +2080,27 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
         const auto monitors = BarWidgetMonitors(dock);
         return std::ranges::find(monitors, monitor) != monitors.end();
     };
-    bool allowDock = false, allowStatus = false;
     const auto prepare = [&](UINT command, std::vector<modern_menu::Item>& children) {
         if (command != kContextBarAddWidgetMenu || cataloguePublished) return;
-        performance::Scope trace("widget.menu", "catalogue.placeholder");
-        catalogueRequested = true;
-        children = BuildAddWidgetMenuItems({}, {}, 0, {}, LuaWidgetMenuFilter::All, false, barFilter);
-        children.pop_back();
-    };
-    const auto poll = [&](const std::vector<modern_menu::Item>& items, bool safe)
-        -> std::optional<std::vector<modern_menu::Item>> {
-        if (!catalogueRequested || cataloguePublished || !safe) return std::nullopt;
-        if (!std::exchange(catalogueStarted, true))
-        {
-            performance::Scope trace("widget.menu", "catalogue.refresh");
-            allowDock = surface != AddWidgetSurface::StatusBar && isAvailable(true);
-            allowStatus = surface != AddWidgetSurface::Dock && isAvailable(false);
-            if (allowDock || allowStatus)
+        performance::Scope trace("widget.menu", "catalogue.read");
+        const bool allowDock = surface != AddWidgetSurface::StatusBar && isAvailable(true);
+        const bool allowStatus = surface != AddWidgetSurface::Dock && isAvailable(false);
+        if (widgetEngine_ && (allowDock || allowStatus))
+            for (const auto& row : widgetEngine_->BarMenuEntries())
             {
-                candidates = BuildLuaWidgetMenuEntries();
-                language = Locale::Instance().GetEffectiveLanguage();
-                packageCatalog = WidgetEngine::SnapshotWidgetPackageCatalog();
-                for (const auto& package : *packageCatalog)
-                    if (package.active && package.enabled)
-                        packages.emplace(Utf8ToWide(package.manifest.id), &package);
-                std::erase_if(cachedTargets, [&](const auto& entry) { return !packages.contains(entry.first); });
-            }
-            // Let the menu dispatch input between catalogue discovery and Lua probes.
-            if (!candidates.empty()) return std::nullopt;
-        }
-        const ULONGLONG tick = GetTickCount64();
-        for (; nextCandidate < candidates.size();)
-        {
-            const auto& entry = candidates[nextCandidate++];
-            const auto package = packages.find(entry.packageId);
-            if (package == packages.end()) continue;
-            const auto key = ReadBarWidgetMenuCacheKey(*package->second, language, packageCatalog);
-            const auto cached = cachedTargets.find(entry.packageId);
-            const bool reuse = key && cached != cachedTargets.end() && cached->second.key == *key;
-            BarWidgetMenuTargets targets;
-            if (reuse)
-                targets = cached->second.targets;
-            else
-            {
-                performance::Scope trace("widget.menu", "catalogue.probe");
-                if (!probeEngine)
+                auto targets = row.targets;
+                if (!allowStatus) targets.status.reset();
+                targets.dock = targets.dock && allowDock;
+                if (targets.status || targets.dock)
                 {
-                    if (!d2dDevice_ || !dwriteFactory_ || FAILED(d2dDevice_->CreateDeviceContext(
-                            D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &probeContext)) || !probeContext)
-                    {
-                        nextCandidate = candidates.size();
-                        break;
-                    }
-                    probeEngine = std::make_unique<WidgetEngine>();
-                    if (!probeEngine->InitPreview(probeContext.Get(), dwriteFactory_.Get()))
-                    {
-                        nextCandidate = candidates.size();
-                        break;
-                    }
+                    barPositions.emplace(row.menu.packageId, targets);
+                    allLuaWidgets.push_back(row.menu);
                 }
-                const auto manifest = WidgetEngine::GetWidgetManifest(entry.packageId);
-                const std::unordered_map<std::string, std::string> emptyStorage;
-                const auto& storage = manifest.previewVariants.empty() ? emptyStorage : manifest.previewVariants.front().storage;
-                constexpr auto id = L"catalog-bar-filter";
-                const bool loaded = !manifest.extendsCollection && probeEngine->EnsureWidgetPreviewLoaded(id, entry.packageId, storage);
-                if (loaded)
-                {
-                    if (const auto presentation = probeEngine->GetBarPresentation(id))
-                        targets = {GetWidgetMenuStatusPosition(*presentation), presentation->dock};
-                }
-                probeEngine->UnloadWidget(id);
-                if (key && (loaded || manifest.extendsCollection) &&
-                    ReadBarWidgetMenuCacheKey(*package->second, language, packageCatalog) == key)
-                    cachedTargets.insert_or_assign(entry.packageId, CachedTargets{*key, targets});
             }
-            if (!allowStatus) targets.status.reset();
-            targets.dock = targets.dock && allowDock;
-            if (targets.status || targets.dock)
-            {
-                barPositions.emplace(entry.packageId, targets);
-                allLuaWidgets.push_back(entry);
-            }
-            if (nextCandidate < candidates.size() && (!reuse || GetTickCount64() - tick >= 4)) return std::nullopt;
-        }
-        probeEngine.reset();
         luaWidgets = allLuaWidgets;
-        auto updated = items;
-        modern_menu::VisitItems(updated, [&](auto& item) {
-            if (item.command != kContextBarAddWidgetMenu) return;
-            item.children = buildItems();
-            item.childrenPending = false;
-        });
+        children = buildItems();
         cataloguePublished = true;
         if (!luaWidgets.empty()) preview.window.PrefetchDesktopWallpaperBackdrop(hwnd_, widgetPoint);
-        return updated;
     };
     const auto refresh = [&](std::vector<modern_menu::Item>& items) {
         preview.Reset();
@@ -2238,10 +2123,7 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
             refresh(items);
             return true;
         },
-        [&](const auto& hover) {
-            if (hover.command == kContextBarAddWidgetMenu) catalogueRequested = true;
-            preview.OnHover(hover, luaWidgets, page);
-        },
+        [&](const auto& hover) { preview.OnHover(hover, luaWidgets, page); },
         [&](UINT input, const std::wstring& text, auto& items) {
             if (input != kContextAddLuaWidgetSearch) return;
             search = text;
@@ -2249,12 +2131,7 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
             luaWidgets = FilterLuaWidgetMenuEntries(allLuaWidgets, search, filter);
             refresh(items);
         }, nullptr, [&] { return preview.window.Handle(); }, false, 0, 0,
-        prepare, false, exitReason, [&](modern_menu::Options& options) {
-            if (configure) configure(options);
-            options.pollItems = poll;
-            options.pollItemsStablePrefix = true;
-            options.pollPrefetchedSubmenus = true;
-        });
+        prepare, false, exitReason, configure);
     preview.window.Close();
     if (!selected && command >= kContextAddLuaWidgetFirst &&
         command < kContextAddLuaWidgetFirst + static_cast<UINT>(kLuaWidgetMenuPageSize))

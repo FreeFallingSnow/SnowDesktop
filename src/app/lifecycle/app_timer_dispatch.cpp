@@ -464,6 +464,31 @@ void DesktopApp::RefreshDwellDragTarget(POINT clientPoint)
         &effect);
 }
 
+void DesktopApp::QueueBarWidgetMenuCatalogueUpdate(bool filesChanged, UINT delay)
+{
+    barWidgetCatalogueFilesChanged_ |= filesChanged;
+    if (!widgetEngine_ || barWidgetCatalogueTask_ || exitRequested_) return;
+    barWidgetCatalogueTask_ = uiAnimationScheduler_.ScheduleOnce(delay, [this](auto) {
+        barWidgetCatalogueTask_ = 0;
+        if (!widgetEngine_ || exitRequested_) return;
+        if (HasActiveContextMenuSession() || mouseDown_ || barWidgetPointer_.dragging ||
+            widgetAction_ != WidgetAction::None || dragSession_.HasContext() ||
+            dragDropController_.IsTransportActive())
+        {
+            QueueBarWidgetMenuCatalogueUpdate(false, 150);
+            return;
+        }
+        if (std::exchange(barWidgetCatalogueFilesChanged_, false))
+        {
+            std::string error;
+            if (!WidgetEngine::RefreshWidgetPackages(error))
+                OutputDebugStringW((L"Widget catalog refresh failed: " + Utf8ToWide(error) + L"\n").c_str());
+        }
+        if (widgetEngine_->MaintainBarMenuCatalogue())
+            QueueBarWidgetMenuCatalogueUpdate();
+    });
+}
+
 void DesktopApp::OnTimer(WPARAM timerId)
 {
     snowdesktop::performance::Scope timerTrace("timer.callback", HostTimerPhase(timerId));

@@ -1919,6 +1919,13 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
         });
     widgetAccessibilityProvider_->AttachWindow(hwnd_);
     SyncBarWidgetRuntime();
+    if (widgetEngine_)
+    {
+        WidgetEngine::SetWidgetPackageCatalogChangeCallback([window = hwnd_](bool filesChanged) {
+            PostMessageW(window, kWidgetPackageCatalogChangedMessage, filesChanged ? 1 : 0, 0);
+        });
+        QueueBarWidgetMenuCatalogueUpdate();
+    }
     StartSteamWorkshopWatcher();
 
     // Expose the tray menu only after SettingsWindow and all of its callbacks

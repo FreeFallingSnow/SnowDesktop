@@ -79,7 +79,7 @@ namespace snowdesktop::widget_runtime { struct WidgetMultiplayer; class WidgetSh
 #include "widget/storage/widget_secret_store.h"
 
 namespace snowdesktop { struct NativeTooltipTextLayout; }
-namespace snowdesktop::widget_menu { struct Entry; }
+namespace snowdesktop::widget_menu { struct Entry; struct BarEntry; struct BarCatalogue; }
 
 namespace snowdesktop::widget_runtime
 {
@@ -740,6 +740,8 @@ public:
      * @return 按组件 ID 排序的名称、搜索文本及来源
      */
     static std::vector<snowdesktop::widget_menu::Entry> ListAvailableMenuEntries();
+    const std::vector<snowdesktop::widget_menu::BarEntry>& BarMenuEntries() const;
+    bool MaintainBarMenuCatalogue();
 
     /**
      * @brief 获取小部件的显示名称
@@ -832,6 +834,7 @@ public:
     static snowdesktop::widget::PackagePaths GetWidgetPackagePaths();
     // Owner-thread discovery for package UI; does not reload live Lua instances.
     static bool RefreshWidgetPackages(std::string& error);
+    static void SetWidgetPackageCatalogChangeCallback(std::function<void(bool)> callback);
     static std::vector<snowdesktop::widget::InstalledPackage>
         ListWidgetPackages();
     static std::vector<snowdesktop::widget::InvalidPackage>
@@ -1625,6 +1628,7 @@ private:
     ComPtr<ID2D1DeviceContext> d2dContext_;            ///< Direct2D 设备上下文
     ComPtr<IDWriteFactory> dwriteFactory_;             ///< DirectWrite 工厂接口
     std::vector<LuaWidget> widgets_;                   ///< 已加载的小部件实例列表
+    std::unique_ptr<snowdesktop::widget_menu::BarCatalogue> barMenuCatalogue_;
     std::unordered_map<std::wstring,
         snowdesktop::widget_runtime::WidgetHostState>
         widgetHostFailures_;

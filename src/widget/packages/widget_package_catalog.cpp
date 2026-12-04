@@ -348,6 +348,11 @@ bool WidgetPackageManager::RefreshCatalog(std::string& error)
     return true;
 }
 
+void WidgetPackageManager::SetCatalogChangeCallback(std::function<void(bool)> callback)
+{
+    catalogueRefresh_->SetChangeCallback(std::move(callback));
+}
+
 bool WidgetPackageManager::Refresh(std::string& error, bool persistDiscovery)
 {
     error.clear();
@@ -364,6 +369,7 @@ bool WidgetPackageManager::Refresh(std::string& error, bool persistDiscovery)
     if (!error.empty())
     {
         packages_ = std::move(scan.packages);
+        catalogueRefresh_->ResumeWatches();
         return false;
     }
     if (persistDiscovery && registry_.knownDevelopmentIds != scan.knownDevelopmentIds &&
@@ -373,6 +379,7 @@ bool WidgetPackageManager::Refresh(std::string& error, bool persistDiscovery)
         registry_.developmentOverrides.swap(scan.developmentOverrides);
         scan.packages->clear();
         packages_ = std::move(scan.packages);
+        catalogueRefresh_->ResumeWatches();
         return false;
     }
     SelectActiveSources(*scan.packages);

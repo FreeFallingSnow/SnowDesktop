@@ -1641,6 +1641,9 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (widgetEngine_)
             widgetEngine_->OnTaskWake();
         return 0;
+    case kWidgetPackageCatalogChangedMessage:
+        QueueBarWidgetMenuCatalogueUpdate(wp != 0);
+        return 0;
     case kQuickNavigationAppsIndexedMessage:
         OnQuickNavigationAppsIndexed(wp, lp);
         return 0;

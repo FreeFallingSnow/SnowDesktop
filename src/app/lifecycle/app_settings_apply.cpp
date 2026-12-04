@@ -2509,6 +2509,7 @@ void DesktopApp::LoadCategorySettingsAndApply()
 
 void DesktopApp::ApplyLanguageChange()
 {
+    QueueBarWidgetMenuCatalogueUpdate();
     LoadCategorySettingsAndApply();
     const bool widgetRuntimeReloadAllowed = !settingsWindow_ ||
         settingsWindow_->PrepareLanguageChange();

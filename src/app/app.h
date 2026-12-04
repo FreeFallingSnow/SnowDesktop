@@ -1846,6 +1846,7 @@ private:
     void ScrollWidgetToMember(size_t widgetIndex, int memberIndex);
     /** @brief 处理定时器事件。 @param timerId 定时器标识 */
     void OnTimer(WPARAM timerId);
+    void QueueBarWidgetMenuCatalogueUpdate(bool filesChanged = false, UINT delay = 16);
     void PollSteamWorkshopSubscriptions(bool bypassThrottle = false);
     std::unique_ptr<snowdesktop::steam_presence::Service> steamPresenceService_;
     void UpdateSteamPresence();
@@ -3865,6 +3866,8 @@ private:
     std::unordered_map<std::wstring, std::optional<RECT>> popupDeferredWidgetUpdates_;
     snowdesktop::UiScheduleToken popupDeferredWidgetToken_ = 0;
     bool widgetRuntimeMaintenanceActive_ = false;
+    snowdesktop::UiScheduleToken barWidgetCatalogueTask_ = 0;
+    bool barWidgetCatalogueFilesChanged_ = false;
     std::vector<RECT> desktopWidgetCoverage_;
     std::vector<std::wstring> desktopWidgetCompositionZOrder_;
     std::unordered_map<std::wstring,
