@@ -21,6 +21,7 @@ public:
     void Forget(const std::wstring& key) { paths_.erase(key); }
     void Clear() { paths_.clear(); }
     bool Empty() const { return paths_.empty(); }
+    bool Contains(const std::wstring& key) const { return paths_.contains(key); }
 
     template<class Submit>
     void Retry(Submit submit, std::size_t limit = 32)

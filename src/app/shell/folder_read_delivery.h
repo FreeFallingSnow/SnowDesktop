@@ -14,6 +14,8 @@ namespace snowdesktop::shell_refresh
 class FolderReadDelivery
 {
 public:
+    bool Contains(const std::wstring& key) const { return pending_.contains(key); }
+
     template<class Preview, class Apply>
     void Deliver(const std::wstring& key, std::uint64_t version,
         std::shared_ptr<Snapshot> snapshot, bool deferModel, Preview preview, Apply apply)

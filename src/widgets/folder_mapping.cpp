@@ -16,6 +16,7 @@
 #include "core/item.h"
 #include "common/types.h"
 #include "app/app.h"
+#include "app/shell/shell_refresh_snapshot.h"
 #include "layout/folder_preview_header_layout.h"
 #include "layout/collection_popup_layout.h"
 #include "layout/list_detail_rules.h"
@@ -101,47 +102,53 @@ RECT FolderMapping::GetSearchBoxRect() const
         data_ && app_ && data_->showSearchBox);
 }
 
-static RECT FolderMappingTabsRect(FolderMapping* widget)
+static RECT FolderMappingTabsRect(const FolderMapping* widget, bool reserveWhileLoading = false)
 {
-    DesktopWidget* data = widget ? widget->GetWidgetData() : nullptr;
-    if (!data || data->folderEntries.empty()) return {};
+    const auto* data = widget ? widget->GetWidgetData() : nullptr;
+    if (!data || (data->folderEntries.empty() && !reserveWhileLoading)) return {};
     return widget->GetCategorizedTabsRect(
         data->showFileCategories && !widget->IsSearchActive());
 }
 
-/**
- * @brief 计算映射文件夹内容区域的矩形
- * @param widget FolderMapping 组件指针
- * @return 内容区域矩形，水平缩进 4 CU、顶部在顶栏模式缩进 4 CU，其他模式缩进 8 CU
- */
-static RECT FolderMappingContentRect(FolderMapping* widget)
+RECT FolderMapping::GetContentViewportRect() const
 {
-    if (!widget) return {};
     namespace popup = snowdesktop::collection_popup_layout;
-    const bool hostedPopup = widget->IsPopupHosted() && !widget->IsInlinePreview();
-    const bool topTitleBar = widget->UsesTopTitleBar();
-    RECT body = hostedPopup ? popup::ResolveHostedContentRect(widget->GetBodyRect(), widget->GetCellScale())
+    const bool hostedPopup = IsPopupHosted() && !IsInlinePreview();
+    const bool topTitleBar = UsesTopTitleBar();
+    RECT body = hostedPopup ? popup::ResolveHostedContentRect(GetBodyRect(), GetCellScale())
         : snowdesktop::storage_title_bar::InsetContent(
-        widget->GetBodyRect(), topTitleBar,
-        widget->Cu(4.0f), widget->Cu(8.0f), widget->Cu(4.0f));
-    LONG contentBottom = widget->GetScrollContentBottom();
+        GetBodyRect(), topTitleBar, Cu(4.0f), Cu(8.0f), Cu(4.0f));
+    LONG contentBottom = GetScrollContentBottom();
     // The top-title inline frame already ends at the host's content boundary.
-    if (!(widget->IsInlinePreview() && topTitleBar))
-        contentBottom = std::min<LONG>(body.bottom + widget->Cu(4.0f), contentBottom);
+    if (!(IsInlinePreview() && topTitleBar))
+        contentBottom = std::min<LONG>(body.bottom + Cu(4.0f), contentBottom);
     body.bottom = std::max(body.top, contentBottom);
     if (IsRectEmptyRect(body)) return {};
-    RECT tabs = FolderMappingTabsRect(widget);
-    RECT search = widget->GetSearchBoxRect();
+    bool reserveTabs = false;
+    if (hostedPopup && app_ && data_ && data_->folderEntries.empty() &&
+        data_->showFileCategories && !IsSearchActive())
+    {
+        // Measure the same tab row before an asynchronous listing can draw its labels.
+        if (data_ == &app_->dockFolderPopupWidget_)
+            reserveTabs = !app_->folderPreview_ && app_->dockFolderPopupLoading_;
+        else if (!GetPreviewScene() && !data_->sourceFolderPath.empty())
+        {
+            const auto key = snowdesktop::shell_refresh::FolderKey(data_->sourceFolderPath);
+            reserveTabs = app_->initialShellReadPending_ || app_->folderReadsPending_.contains(key) ||
+                app_->folderReadDelivery_.Contains(key) || app_->folderReadRetries_.Contains(key);
+        }
+    }
+    const RECT tabs = FolderMappingTabsRect(this, reserveTabs);
+    const RECT search = GetSearchBoxRect();
     body.top = static_cast<LONG>(
         snowdesktop::collection_group_rules::ResolveCategorizedContentTop(
             body.top, body.bottom,
             !IsRectEmptyRect(tabs), tabs.bottom,
             !IsRectEmptyRect(search), search.bottom,
-            widget->GetCategorizedTabRowOffset(),
-            widget->Cu(widget->GetCategorizedTabRowPitch()),
-            hostedPopup ? widget->Cu(popup::kControlGapCu) - widget->Cu(popup::kTabSegmentInsetCu) : widget->Cu(8.0f),
-            widget->Cu(hostedPopup ? popup::kControlGapCu : 4.0f)));
-    return widget->ApplyDetailsHeaderToViewport(body);
+            GetCategorizedTabRowOffset(), Cu(GetCategorizedTabRowPitch()),
+            hostedPopup ? Cu(popup::kControlGapCu) - Cu(popup::kTabSegmentInsetCu) : Cu(8.0f),
+            Cu(hostedPopup ? popup::kControlGapCu : 4.0f)));
+    return ApplyDetailsHeaderToViewport(body);
 }
 
 void FolderMapping::EnsureCategorySnapshot() const
@@ -438,11 +445,6 @@ static RECT FolderMappingTabRect(
         : RECT{};
 }
 
-RECT FolderMapping::GetContentViewportRect() const
-{
-    return FolderMappingContentRect(const_cast<FolderMapping*>(this));
-}
-
 void FolderMapping::SetInlinePreviewFrame(const RECT& frame)
 {
     if (!inlinePreview_) InvalidateSlots();
@@ -483,7 +485,7 @@ static snowdesktop::widget_item_layout::Layout FolderMappingLocalLayout(
     if (!widget || !widget->GetApp() || !widget->GetWidgetData())
         return {};
     DesktopWidget* data = widget->GetWidgetData();
-    const RECT content = FolderMappingContentRect(widget);
+    const RECT content = widget->GetContentViewportRect();
     const auto metrics = widget->GetItemVisualMetrics();
     const auto spacing = widget->GetScrollingIconSpacing();
     if (data->listMode)
@@ -620,7 +622,7 @@ static int FolderMappingMaxScrollOffset(FolderMapping* widget)
 {
     DesktopWidget* data = widget ? widget->GetWidgetData() : nullptr;
     if (!data) return 0;
-    RECT content = FolderMappingContentRect(widget);
+    const RECT content = widget->GetContentViewportRect();
     int contentHeight = std::max<int>(1, content.bottom - content.top);
     return std::max(0, FolderMappingContentHeight(
         widget, widget->GetVisibleEntryIndices().size()) -
@@ -638,7 +640,7 @@ static RECT FolderMappingItemRect(FolderMapping* widget, size_t linearIndex)
 {
     DesktopWidget* data = widget ? widget->GetWidgetData() : nullptr;
     if (!data) return {};
-    RECT content = FolderMappingContentRect(widget);
+    const RECT content = widget->GetContentViewportRect();
     const auto layout = FolderMappingLocalLayout(widget);
     int scroll = widget->GetScrollOffset();
     if (data->dateHeaders && !widget->IsSearchActive())
@@ -733,7 +735,7 @@ std::vector<std::unique_ptr<Slot>> FolderMapping::BuildSlots()
         ? visibleEntries.size() + 1
         : visibleEntries.size();
 
-    const RECT content = FolderMappingContentRect(this);
+    const RECT content = GetContentViewportRect();
     const int visibleHeight = std::max<int>(
         1, content.bottom - content.top);
     const int scroll = GetScrollOffset();
@@ -932,14 +934,14 @@ int FolderMapping::GetTotalContentHeight() const
  */
 int FolderMapping::GetVisibleContentHeight() const
 {
-    RECT content = FolderMappingContentRect(const_cast<FolderMapping*>(this));
+    const RECT content = GetContentViewportRect();
     return std::max(1, (int)(content.bottom - content.top));
 }
 
 /**
  * @brief 绘制映射文件夹的内容区域
  * @param context D2D 设备上下文
- * @param body    组件主体矩形（未使用，内容区域由 FolderMappingContentRect 决定）
+ * @param body    组件主体矩形（未使用，内容区域由 GetContentViewportRect 决定）
  *
  * 当文件夹为空时显示居中提示文字"空文件夹"。
  * 非空时根据当前模式（图标/列表）分别绘制条目，

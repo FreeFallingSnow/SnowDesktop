@@ -444,7 +444,7 @@ void DesktopApp::DrawCollectionPopup(
     if (motion) content = motion->Content(content, popupRect_);
     auto* hostedFolderView = GetHostedFolderMappingPopupView(popupRect_);
     if (auto* view = hostedFolderView;
-        view && (!folderPreview_ || (!dockFolderPopupLoading_ && dockFolderPopupAvailable_)))
+        view && !dockFolderPopupLoading_ && (!folderPreview_ || dockFolderPopupAvailable_))
     {
         if (!inlinePreview && motion) view = GetHostedFolderMappingPopupView(presentedPanel);
         const RECT frame = view->GetLayoutFrameRect();

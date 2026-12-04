@@ -28,14 +28,13 @@ bool DesktopApp::UsesCategorizedPopupControls(const DesktopWidget& widget) const
     const bool folderPreview = dockFolder && folderPreview_.has_value();
     const size_t sourceCount = widget.type == DesktopWidgetType::FolderMapping
         ? widget.folderEntries.size() : widget.itemKeys.size();
+    const bool sourceLoading = dockFolder ? !folderPreview && dockFolderPopupLoading_
+        : widget.type == DesktopWidgetType::FileCategories && initialShellReadPending_;
     return (popupAnchoredToDock_ || snowdesktop::single_cell_widget::IsSingleCell(widget)) &&
         (widget.type == DesktopWidgetType::FileCategories || widget.type == DesktopWidgetType::FolderMapping) &&
         (widget.dateHeaders || (!folderPreview && (widget.showSearchBox || widget.showFileCategories))) &&
-        // Match the known-file reservation used by the opening geometry. Use
-        // the full source so filtering to no results keeps search accessible.
-        snowdesktop::dock_folder_popup_read::HasCategorizedContent(
-            sourceCount, dockFolder && dockFolderPopupLoading_,
-            dockFolder ? dockFolderPopupKnownItemCount_ : 0) &&
+        // Measure enabled controls while the full source is still loading.
+        (sourceCount != 0 || sourceLoading) &&
         !UsesCollectionPopupFan(widget);
 }
 
