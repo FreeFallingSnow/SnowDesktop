@@ -612,6 +612,7 @@ void DesktopApp::FinalizeCloseCollectionPopup()
     auto pendingOpen =
         std::move(pendingCollectionPopupOpen_);
     pendingCollectionPopupOpen_.reset();
+    collectionPopupMenuReturnForeground_ = nullptr;
     RECT dirty = GetCollectionPopupDesktopFootprint(previewBounds);
     UnionRect(&dirty, &dirty, &sourceFrame);
     popupAnimation_.ResetHidden();
@@ -685,7 +686,9 @@ void DesktopApp::FinalizeCloseCollectionPopup()
             OpenCollectionPopupAt(
                 widgetIndex,
                 pendingOpen->anchorPoint,
-                pendingOpen->categoryId);
+                pendingOpen->categoryId,
+                false,
+                pendingOpen->menuReturnForeground);
         }
     }
     else

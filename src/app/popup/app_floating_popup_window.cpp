@@ -38,6 +38,7 @@ constexpr unsigned kPopupPresentationRetryLimit = 5;
 constexpr UINT kRefreshPopupBoundsMessage = WM_APP + 0x477;
 constexpr UINT kTouchPopupDeactivatedMessage = WM_APP + 0x478;
 constexpr wchar_t kTouchPopupActivation[] = L"SnowDesktop.TouchPopupActivation";
+constexpr DWORD kCollectionMenuFocusHandoffMs = 150;
 
 RECT UnionRects(const RECT& first, const RECT& second)
 {
@@ -287,6 +288,7 @@ void DesktopApp::AdvanceFloatingPopupContentGeneration()
 {
     dockCollectionMouseLeaveGeneration_.reset();
     floatingPopupPointerGenerationStartedAt_ = GetTickCount();
+    collectionPopupMenuReturnForeground_ = nullptr;
     floatingPopupPresentationRetryCount_ = 0;
     if (floatingPopupHwnd_)
         KillTimer(floatingPopupHwnd_, kPopupPresentationRetryTimerId);
@@ -436,8 +438,25 @@ void DesktopApp::DismissTouchPopupsOnExternalActivation(HWND foreground, DWORD t
         static_cast<LONG>(tick - floatingPopupPointerGenerationStartedAt_) <= 0) return;
     if (IsCollectionPopupHostedByFloatingWindow() && !filePreview_.IsPreviewWindow(foreground))
     {
-        pendingCollectionPopupOpen_.reset();
-        CloseCollectionPopup();
+        // User32 can restore the application that was behind a touch menu
+        // while its command is presenting the collection. That focus change
+        // belongs to the last tap. A real outside press still closes through
+        // the pointer observer.
+        const DWORD age = tick - floatingPopupPointerGenerationStartedAt_;
+        if (foreground == collectionPopupMenuReturnForeground_ && age <= kCollectionMenuFocusHandoffMs)
+        {
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Menus,
+                L"Popup input trace: retained collection during menu foreground handoff",
+                DiagnosticLogLevel::Debug);
+        }
+        else
+        {
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Menus,
+                L"Popup input trace: collection dismissed by external activation",
+                DiagnosticLogLevel::Debug);
+            pendingCollectionPopupOpen_.reset();
+            CloseCollectionPopup();
+        }
     }
     if (IsLuaPanelHostedByFloatingWindow() && luaWidgetPanelRequest_.dismissOnOutside)
         CloseLuaWidgetPanel(luaWidgetPanelRequest_.widgetId, "external-activation");
@@ -1819,12 +1838,18 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_ACTIVATE:
-        if (LOWORD(wp) == WA_INACTIVE && GetPropW(hwnd, kTouchPopupActivation))
-            PostMessageW(hwnd, kTouchPopupDeactivatedMessage, floatingPopupMouseHookGeneration_, 0);
+        if (LOWORD(wp) == WA_INACTIVE && lp && floatingPopupMouseHookGeneration_ &&
+            GetPropW(hwnd, kTouchPopupActivation) ==
+                reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(floatingPopupMouseHookGeneration_)))
+        {
+            const WPARAM notification = (static_cast<WPARAM>(GetTickCount()) << 32) |
+                floatingPopupMouseHookGeneration_;
+            PostMessageW(hwnd, kTouchPopupDeactivatedMessage, notification, lp);
+        }
         break;
     case kTouchPopupDeactivatedMessage:
-        if (wp == floatingPopupMouseHookGeneration_ && GetForegroundWindow() != hwnd)
-            DismissTouchPopupsOnExternalActivation(GetForegroundWindow(), GetTickCount());
+        if (static_cast<DWORD>(wp) == floatingPopupMouseHookGeneration_)
+            DismissTouchPopupsOnExternalActivation(reinterpret_cast<HWND>(lp), static_cast<DWORD>(wp >> 32));
         return 0;
     case WM_POINTERACTIVATE:
         return PA_NOACTIVATE;

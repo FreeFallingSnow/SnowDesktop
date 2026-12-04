@@ -1314,6 +1314,23 @@ void DesktopApp::ShowWidgetContextMenu(
         }
     }
 
+    // Record the window under the menu before requesting activation for the
+    // desktop proxy. The right-button press may already have activated it.
+    HWND menuReturnForeground = GetForegroundWindow();
+    auto isExternalForeground = [this](HWND window) {
+        DWORD process = 0;
+        return window && GetWindowThreadProcessId(window, &process) && process &&
+            (process != GetCurrentProcessId() || IsSettingsApplicationWindow(window)) &&
+            !IsShellDesktopForegroundWindow(window);
+    };
+    if (!isExternalForeground(menuReturnForeground))
+    {
+        const HWND observedForeground = dockForegroundWindow_.load();
+        menuReturnForeground = observedForeground == menuReturnForeground
+            ? dockPreviousForegroundWindow_.load() : observedForeground;
+        if (!isExternalForeground(menuReturnForeground))
+            menuReturnForeground = nullptr;
+    }
     RestoreInteractionInputFocus();
     snowdesktop::shell_extensions::Request shellRequest;
     if (effectiveSourceIndex < widgets_.size() &&
@@ -1439,6 +1456,8 @@ void DesktopApp::ShowWidgetContextMenu(
         menu, screenPoint, hwnd_, dockRenameAnchor.has_value(), false, nullptr,
         applyMenuCommand, {}, {}, &shellRequest, {}, false, 0, 0,
         prepareNewSubmenu);
+    const bool touchMenuCommand = !snowdesktop::private_pointer::Active() &&
+        snowdesktop::touch_input::RecentlyPressed();
     DestroyMenu(menu);
     ClearMenuIcons();
 
@@ -1624,13 +1643,15 @@ void DesktopApp::ShowWidgetContextMenu(
         // handing it a pending open.
         if (GetOpenPopupWidget())
             AdvanceFloatingPopupContentGeneration();
+        const HWND touchReturnForeground = touchMenuCommand ? menuReturnForeground : nullptr;
         if (IsCollectionPopupInteractive() && GetOpenPopupWidget() == &widgets_[target])
         {
             // The explicit Open command retains an already visible collection.
+            collectionPopupMenuReturnForeground_ = touchReturnForeground;
             UpdateFloatingPopupWindowBounds(false);
             return;
         }
-        OpenCollectionPopupAt(target, clientPoint);
+        OpenCollectionPopupAt(target, clientPoint, L"", false, touchReturnForeground);
         return;
     }
     case kContextWidgetOpenFolder:

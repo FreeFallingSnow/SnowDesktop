@@ -3416,7 +3416,8 @@ private:
      */
     void OpenCollectionPopupAt(size_t widgetIndex, POINT anchorPoint,
         const std::wstring& categoryId = L"",
-        bool closingStartedByCurrentPress = false);
+        bool closingStartedByCurrentPress = false,
+        HWND menuReturnForeground = nullptr);
     void OpenDockFolderPopupAt(size_t entryIndex, POINT anchorPoint,
         size_t mappingWidgetIndex = static_cast<size_t>(-1));
     void ClearDockFolderPopupEntries();
@@ -4507,6 +4508,7 @@ private:
     std::uint32_t floatingPopupMouseHookGeneration_ = 0;
     std::optional<std::uint32_t> dockCollectionMouseLeaveGeneration_;
     DWORD floatingPopupPointerGenerationStartedAt_ = 0;
+    HWND collectionPopupMenuReturnForeground_ = nullptr;
     inline static std::atomic<HWND>
         floatingPopupMouseHookNotificationWindow_{ nullptr };
     inline static std::atomic<std::uint32_t>
@@ -5095,6 +5097,7 @@ private:
         POINT anchorPoint{};
         std::wstring categoryId;
         std::wstring dockSourceId;
+        HWND menuReturnForeground = nullptr;
     };
     std::optional<PendingCollectionPopupOpenRequest>
         pendingCollectionPopupOpen_;
