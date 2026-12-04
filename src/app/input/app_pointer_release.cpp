@@ -3,6 +3,7 @@
 #include "dock/dock_tray_rules.h"
 #include "dock/floating_dock_rules.h"
 #include "app/app.h"
+#include "app/drag_drop/desktop_drop_feedback.h"
 #include "system/status_bar/status_bar.h"
 #include "dock/dock_window_rules.h"
 #include "dock/dock_window_preview.h"
@@ -429,7 +430,17 @@ void DesktopApp::OnMouseLeave()
         }
     }
     else if (hwnd_)
-        InvalidateRect(hwnd_, nullptr, FALSE);
+    {
+        if (dragDropController_.IsSelfDragActive() &&
+            snowdesktop::desktop_drop_feedback::HasSuspendedDesktopIconPreview(dragSession_))
+        {
+            // The handoff erased the drag marker. A subsequent WM_MOUSELEAVE
+            // can still change hover chrome at the last desktop pointer.
+            const RECT dirty = GetDesktopHoverDamage(lastMousePoint_, GetDockContainerAtPoint(lastMousePoint_));
+            if (!IsRectEmpty(&dirty)) InvalidateRect(hwnd_, &dirty, FALSE);
+        }
+        else InvalidateRect(hwnd_, nullptr, FALSE);
+    }
     RecordShellHoverTrace(
         ShellHoverTraceEvent::MouseLeaveEnd);
 }

@@ -1341,6 +1341,14 @@ void DesktopApp::OnMouseMoveAt(
                 dragSession_.SetVisualVisible(false);
                 dragSession_.UpdateTarget(
                     nullptr, nullptr, HitRegion::None);
+                if (snowdesktop::desktop_drop_feedback::HasSuspendedDesktopIconPreview(dragSession_))
+                {
+                    for (POINT hoverPoint : {oldMouse, current})
+                    {
+                        const RECT dirty = GetDesktopHoverDamage(hoverPoint, GetDockContainerAtPoint(hoverPoint));
+                        if (!IsRectEmpty(&dirty)) InvalidateRect(hwnd_, &dirty, FALSE);
+                    }
+                }
                 PresentOleDragInteractionFrame();
 
                 bool oleUiPumpStarted =

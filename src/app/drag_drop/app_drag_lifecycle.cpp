@@ -104,11 +104,11 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
         }
         else if (widgetDockTarget_)
         {
-            // Insertion can sit at either end of a scrolled Dock. Cover its
-            // owner rather than approximating an insertion from the pointer.
+            // A persistent host owns its insertion marker. The desktop has
+            // no new marker here and only needs to erase its old footprint.
+            // An embedded Dock can insert at either end of its scrolled run.
             if (widgetDockTargetContainer_ &&
-                IsDockHostedByPersistentHost(widgetDockTargetContainer_)) return false;
-            if (widgetDockTargetContainer_)
+                !IsDockHostedByPersistentHost(widgetDockTargetContainer_))
             {
                 const RECT target = widgetDockTargetContainer_->GetInteractiveBounds();
                 if (IsRectEmpty(&target)) return false;
@@ -183,6 +183,10 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
             return false;
         if (!desktop)
         {
+            // A native icon drag handed to OLE has no new desktop marker.
+            // Retain the last reliable footprint so the caller can erase it.
+            if (snowdesktop::desktop_drop_feedback::HasSuspendedDesktopIconPreview(dragSession_))
+                return true;
             if (dragDropController_.IsTransportActive()) return false;
             const auto* target = dragSession_.TargetContainer();
             if (const auto* dock = dynamic_cast<const DockContainer*>(target))
@@ -508,7 +512,17 @@ void DesktopApp::PresentPointerInteractionFrame(
     presentedGridOutsidePopup_ = gridOutsidePopup;
     bool itemInteractionPresented = false;
     bool localDockFeedback = false;
-    if (desktopGridFeedback && (continuingOnGrid || (!GetOpenPopupWidget() && !ShouldShowFloatingPopupWindow())))
+    const bool suspendedDesktopIconPreview =
+        snowdesktop::desktop_drop_feedback::HasSuspendedDesktopIconPreview(dragSession_);
+    if (suspendedDesktopIconPreview && (!itemDragFeedbackChanged || canUpdateItemFeedback))
+    {
+        // Flush pending hover/source damage, then retire the old marker on
+        // the foreground before the nested OLE loop takes over feedback.
+        PresentDesktopPointerUpdate();
+        if (itemDragFeedbackChanged)
+            itemInteractionPresented = presentInteractionForeground();
+    }
+    else if (desktopGridFeedback && (continuingOnGrid || (!GetOpenPopupWidget() && !ShouldShowFloatingPopupWindow())))
     {
         // Keep pending hover/model invalidations synchronous, then update the
         // transparent drop-feedback layer without repainting every icon.
