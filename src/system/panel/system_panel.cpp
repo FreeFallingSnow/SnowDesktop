@@ -1299,8 +1299,13 @@ struct SystemPanel::Impl
         StopPointerHover();input.Focus(id,true);
         if(key==VK_ESCAPE)model->ControlBack();
         else if(key==VK_TAB)model->HandleKey(input,key,shift);
-        // Enter in an input moves to the safe cancel action. Authorizing a
-        // connection or destructive command requires its explicit button.
+        else if(key==VK_RETURN&&id.starts_with("control.password:"))
+        {
+            const auto life=lifetime;
+            Result({ui::InputResult::Kind::Invoke,"control.confirm"},POINT{},true);
+            if(life->alive&&accessibility)accessibility->RefreshEvents();
+            return;
+        }
         else if(key==VK_RETURN){input.Focus("control.cancel",true);model->Reveal("control.cancel");}
         if(ApplyDismissRequest(key==VK_ESCAPE)||!Arrange())return;if(!calendarInputs||!calendarInputs->Focus(input.Focused(),true))SetFocus(window);
         Paint();if(accessibility)accessibility->RefreshEvents();
@@ -1885,6 +1890,9 @@ struct SystemPanel::Impl
             if(m==WM_KEYDOWN)
             {
                 self->StopPointerHover();
+                // Starting a connection moves focus to Cancel while it runs.
+                // The Enter key held from the password field must not invoke it.
+                if(wp==VK_RETURN&&(lp&(LPARAM{1}<<30))&&self->input.Focused()=="control.cancel")return 0;
                 if (wp == VK_ESCAPE)
                 {
                     if (lp & (LPARAM{1} << 30)) return 0;
