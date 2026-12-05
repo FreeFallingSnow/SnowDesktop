@@ -46,7 +46,9 @@ bool DesktopApp::RequestLuaGameArtwork(std::uint64_t task, const LuaGameArtworkR
     request.widgetArtworkTask = task;
     request.itemKey = L"@lua-game-artwork:" + std::to_wstring(task);
     request.generation = ++largeIconAssetSerial_;
-    request.content = artwork.steamAppId ? snowdesktop::kLargeIconSteamCover : snowdesktop::kLargeIconEpicCover;
+    if (artwork.steamAppId) request.content = snowdesktop::kLargeIconSteamCover;
+    else if (!artwork.epicGameId.empty()) request.content = snowdesktop::kLargeIconEpicCover;
+    request.parsingName = artwork.itemTarget;
     request.appId = artwork.steamAppId;
     request.epicGameKey = artwork.epicGameId;
     request.portrait = artwork.portrait;

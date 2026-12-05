@@ -4,6 +4,7 @@
 #include "icon_bitmap_pixels.h"
 #include "icon_render_rules.h"
 #include "shell/shortcut_application_rules.h"
+#include "shell/shortcut_category_target.h"
 #include "shortcut_icon_resource.h"
 #include "large_icon_config.h"
 #include "common/json_value.h"
@@ -16,7 +17,9 @@
 
 #include <shobjidl.h>
 #include <shlobj.h>
+#include <shellapi.h>
 #include <cwctype>
+#include <cwchar>
 #include <cstring>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -40,6 +43,75 @@ namespace
 constexpr std::uint64_t maxFile = 16ull * 1024 * 1024;
 constexpr std::uint64_t maxPixels = 16000000;
 constexpr std::uint64_t maxMemory = 128ull * 1024 * 1024;
+
+bool IsGameArtworkItemLookup(const LargeIconAssetRequest& request)
+{
+    return request.widgetArtworkTask != 0 && request.content == 0 && !request.parsingName.empty();
+}
+
+bool UseGameLaunchUrl(LargeIconAssetRequest& request, std::wstring_view url)
+{
+    if (const auto appId = large_icon_steam::AppId(url))
+    {
+        request.appId = *appId;
+        request.content = kLargeIconSteamCover;
+        return true;
+    }
+    auto epic = shortcut_application_rules::EpicGameKey(url);
+    if (epic.empty()) return false;
+    request.epicGameKey = std::move(epic);
+    request.content = kLargeIconEpicCover;
+    return true;
+}
+
+bool IsLocalShortcutPath(const std::wstring& path)
+{
+    if (path.size() < 4 || path[1] != L':' || (path[2] != L'\\' && path[2] != L'/'))
+        return false;
+    const auto drive = GetDriveTypeW((path.substr(0, 2) + L"\\").c_str());
+    return drive == DRIVE_FIXED || drive == DRIVE_REMOVABLE || drive == DRIVE_RAMDISK || drive == DRIVE_CDROM;
+}
+
+bool ResolveGameArtworkItem(LargeIconAssetRequest& request)
+{
+    const auto& path = request.parsingName;
+    if (UseGameLaunchUrl(request, path)) return true;
+    if (!IsLocalShortcutPath(path)) return false;
+    if (shortcut_application_rules::HasExtension(path, L".url"))
+        return UseGameLaunchUrl(request, category_collection_rules::ReadInternetShortcutUrl(path));
+    if (!shortcut_application_rules::HasExtension(path, L".lnk")) return false;
+
+    ComPtr<IShellLinkW> link;
+    ComPtr<IPersistFile> file;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))) ||
+        FAILED(link.As(&file)) || FAILED(file->Load(path.c_str(), STGM_READ)))
+        return false;
+
+    // Read the saved link fields on the asset worker. Never resolve or launch the shortcut.
+    std::array<wchar_t, 32768> buffer{};
+    if (FAILED(link->GetPath(buffer.data(), static_cast<int>(buffer.size()), nullptr, SLGP_RAWPATH)))
+        return false;
+    const std::wstring target(buffer.data());
+    if (UseGameLaunchUrl(request, target)) return true;
+    if (shortcut_application_rules::HasExtension(target, L".url") && IsLocalShortcutPath(target))
+        return UseGameLaunchUrl(request, category_collection_rules::ReadInternetShortcutUrl(target));
+    if (FAILED(link->GetArguments(buffer.data(), static_cast<int>(buffer.size())))) return false;
+
+    const auto executable = std::filesystem::path(target).filename().wstring();
+    int count = 0;
+    const auto line = std::wstring(L"shortcut ") + buffer.data();
+    const std::unique_ptr<LPWSTR, decltype(&LocalFree)> args(CommandLineToArgvW(line.c_str(), &count), LocalFree);
+    if (!args || count < 2) return false;
+    if (_wcsicmp(executable.c_str(), L"EpicGamesLauncher.exe") == 0)
+        return UseGameLaunchUrl(request, args.get()[1]);
+    if (_wcsicmp(executable.c_str(), L"steam.exe") != 0 || count < 3 ||
+        _wcsicmp(args.get()[1], L"-applaunch") != 0) return false;
+    const std::wstring_view appId(args.get()[2]);
+    if (appId.empty() || !std::all_of(appId.begin(), appId.end(), [](wchar_t ch) { return ch >= L'0' && ch <= L'9'; }))
+        return false;
+    return UseGameLaunchUrl(request, std::wstring(L"steam://run/") + args.get()[2]);
+}
+
 std::wstring Wide(std::string_view value) { return {value.begin(), value.end()}; }
 std::string Hash(std::wstring_view value)
 {
@@ -517,6 +589,10 @@ struct LargeIconAssets::Impl
         // changes when a Shell association changes without touching the file.
         return RawSourcePrefix(r) + std::to_string(r.pixels) + ".png";
     }
+    std::string CacheKey(const LargeIconAssetRequest& request) const
+    {
+        return Reference(request) + ":" + std::to_string(request.pixels) + (request.localOnly ? ":local" : ":online");
+    }
     std::shared_ptr<LargeIconAsset> DecodeEpicCover(const LargeIconAssetRequest& r, std::string_view bytes,
         const std::string& reference, const char* source, std::string& error)
     {
@@ -715,7 +791,25 @@ struct LargeIconAssets::Impl
             std::string error;
             std::shared_ptr<LargeIconAsset> asset;
             std::vector<LargeIconAssetRequest> listeners;
-            try { if (!requestStop.stop_requested()) asset = Load(request, requestStop, error); }
+            auto cacheKey = key;
+            try
+            {
+                if (!requestStop.stop_requested())
+                {
+                    if (!IsGameArtworkItemLookup(request))
+                        asset = Load(request, requestStop, error);
+                    else if (ResolveGameArtworkItem(request))
+                    {
+                        cacheKey = CacheKey(request);
+                        {
+                            std::lock_guard lock(mutex);
+                            if (const auto cached = cache.find(cacheKey); cached != cache.end())
+                                asset = cached->second.asset;
+                        }
+                        if (!asset) asset = Load(request, requestStop, error);
+                    }
+                }
+            }
             catch (...) { error = "largeIcon.unavailable"; }
             {
                 std::lock_guard lock(mutex);
@@ -738,7 +832,7 @@ struct LargeIconAssets::Impl
                         continue;
                     }
                 }
-                if (asset && !StoreLocked(asset, key, error.empty())) error = "largeIcon.unavailable";
+                if (asset && !StoreLocked(asset, cacheKey, error.empty())) error = "largeIcon.unavailable";
                 listeners = std::move(pending.at(key).listeners);
                 pending.erase(key);
             }
@@ -809,7 +903,9 @@ void LargeIconAssets::Request(LargeIconAssetRequest request)
         std::lock_guard lock(impl_->mutex);
         if (impl_->stopped) return;
         impl_->currentRequests[Impl::ListenerKey(request)] = request.generation;
-        const std::string key = impl_->Reference(request) + ":" + std::to_string(request.pixels) + (request.localOnly ? ":local" : ":online");
+        // Resolve a mutable shortcut on the worker before using its platform cache key.
+        const std::string key = IsGameArtworkItemLookup(request)
+            ? "game-item:" + std::to_string(request.widgetArtworkTask) : impl_->CacheKey(request);
         auto cached = impl_->cache.find(key);
         if (!request.refresh && cached != impl_->cache.end())
         {

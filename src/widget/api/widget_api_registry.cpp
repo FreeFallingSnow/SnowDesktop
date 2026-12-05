@@ -208,6 +208,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "task.desktop.search",
     "task.everything.search",
     "task.game.artwork",
+    "task.game.artwork.fromItem",
     "task.location.current",
     "task.network.request",
     "task.network.largeResponse",

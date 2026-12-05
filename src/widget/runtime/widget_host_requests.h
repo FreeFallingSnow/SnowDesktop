@@ -33,6 +33,7 @@ struct LuaGameArtworkRequest
 {
     std::uint32_t steamAppId = 0;
     std::string epicGameId;
+    std::wstring itemTarget;
     bool portrait = true;
     int maxDimension = 768;
 };

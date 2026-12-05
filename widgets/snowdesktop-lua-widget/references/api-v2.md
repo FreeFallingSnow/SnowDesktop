@@ -3056,6 +3056,10 @@ required feature，不能承诺这些构建能够加载。低于组件 `minHostV
 | `format` | `"portrait"` 或 `"landscape"`，默认 `"portrait"`。 |
 | `maxDimension` | 最长输出边 64–1024 像素，默认 768。保持源图比例。 |
 
+也可声明并探测 `task.game.artwork.fromItem`，以 `ref` 代替 `provider` 和 `gameId`。例如，`task.start("game.artwork", {ref=item.reference,format="landscape"})`。支持同一实例从原生集合、桌面搜索、Everything 搜索、应用搜索、宿主绑定槽和有授权的剪贴板文件引用取得的有效项目。宿主在排队时复核来源授权与引用，不向 Lua 返回路径、启动参数或 URI。
+
+支持 Steam/Epic 游戏启动 URI、包含该 URI 的本地 `.url` 文件，以及保存相应启动目标的本地 `.lnk`。Steam 的 `steam.exe -applaunch <App ID>` 和 Epic 启动器的游戏 URI 参数也可识别。普通程序、网络位置的快捷方式和无法识别的平台目标返回 `artworkUnavailable`；失效引用返回 `invalidReference`。同时传入 `ref` 与显式游戏参数会被拒绝。两种入口都要求 `network.internet`。无该能力的旧宿主可继续按显式 ID 请求或使用本地选择的封面与通用模板。
+
 `task.complete` 成功时返回 `value.image`、`value.width`、`value.height` 和 `value.source`。用 `draw.imageFit` 或 `view.image` 绘制临时 `image` 句柄。保存游戏 ID 以便后续重新请求，按可见内容加载封面并遵守运行时图片配额。无图时返回 `artworkUnavailable`，预览返回 `previewUnavailable`。缺少特性的旧宿主可使用组件已有图标作为回退。
 
 `network.request` 要求 `network.internet`，支持 HTTP/HTTPS 的 `GET/HEAD/POST/PUT/PATCH/DELETE`、

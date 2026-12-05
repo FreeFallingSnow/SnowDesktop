@@ -26,6 +26,7 @@
 #include "widget/tasks/widget_native_task_executor.h"
 #include "widget/tasks/widget_task_start_lua.h"
 #include "widget/view/widget_render_host_context.h"
+#include "widget/view/widget_surface_host.h"
 
 #include <algorithm>
 #include <charconv>
@@ -45,6 +46,20 @@ using snowdesktop::widget_runtime::kFilesystemWritePermission;
 namespace
 {
 constexpr char kNotificationPostPermission[] = "notification.post";
+
+const char* ArtworkReferencePermission(const LuaWidget& owner, const std::string& reference)
+{
+    if (const auto item = owner.itemReferences.find(reference); item != owner.itemReferences.end())
+    {
+        if (item->second.persistent) return nullptr;
+        if (item->second.sourceTask == "everything.search") return "everything.search";
+        if (item->second.sourceTask == "clipboard.read") return "clipboard.read";
+        return "desktop.read";
+    }
+    if (const auto app = owner.applicationReferences.find(reference); app != owner.applicationReferences.end())
+        return app->second.persistent ? nullptr : "app.discovery";
+    return nullptr;
+}
 
 static const char* ResolveClipboardWriteFile(const LuaWidget& owner,
     const snowdesktop::widget_runtime::TaskBrokerAction& action,
@@ -881,11 +896,32 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
                     (void)std::from_chars(id->second.data(), id->second.data() + id->second.size(), request.steamAppId);
                 if (const auto id = action.arguments.find("epicGameId"); id != action.arguments.end())
                     request.epicGameId = id->second;
+                if (const auto reference = action.arguments.find("ref"); reference != action.arguments.end())
+                {
+                    if (!WidgetDeclaresFeature(*owner, "task.game.artwork.fromItem"))
+                    {
+                        (void)taskBroker_->Complete(action.id, false, "featureNotDeclared");
+                        continue;
+                    }
+                    if (const auto permission = ArtworkReferencePermission(*owner, reference->second);
+                        permission && !snowdesktop::widget::WidgetPermissionBroker::AllowsPermission(owner->permissions, permission))
+                    {
+                        (void)taskBroker_->Complete(action.id, false, "permissionRevoked");
+                        continue;
+                    }
+                    auto target = RuntimeResolveItemReference(owner->widgetId, action.ownerToken, reference->second);
+                    if (!target)
+                    {
+                        (void)taskBroker_->Complete(action.id, false, "invalidReference");
+                        continue;
+                    }
+                    request.itemTarget = std::move(*target);
+                }
                 if (const auto size = action.arguments.find("maxDimension"); size != action.arguments.end())
                     (void)std::from_chars(size->second.data(), size->second.data() + size->second.size(), request.maxDimension);
                 if (const auto format = action.arguments.find("format"); format != action.arguments.end())
                     request.portrait = format->second == "portrait";
-                if ((!request.steamAppId && request.epicGameId.empty()) ||
+                if ((!request.steamAppId && request.epicGameId.empty() && request.itemTarget.empty()) ||
                     !gameArtworkStart_ || !gameArtworkStart_(action.id, request))
                     (void)taskBroker_->Complete(action.id, false, "providerUnavailable");
             }

@@ -1398,7 +1398,7 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
             size_t length = 0;
             const char* field = lua_type(state, -2) == LUA_TSTRING ? lua_tolstring(state, -2, &length) : nullptr;
             const std::string_view key(field ? field : "", length);
-            if (key != "provider" && key != "gameId" && key != "format" && key != "maxDimension")
+            if (key != "provider" && key != "gameId" && key != "ref" && key != "format" && key != "maxDimension")
             {
                 lua_pop(state, 2);
                 return PushTaskStartError(state, "task.start: unsupported game.artwork argument");
@@ -1414,10 +1414,27 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
             return result;
         };
         const auto provider = readString("provider");
-        if (!provider || (*provider != "steam" && *provider != "epic"))
-            return PushTaskStartError(state, "task.start: game.artwork provider must be steam or epic");
+        const auto reference = readString("ref");
+        lua_getfield(state, 2, "ref");
+        const bool hasReference = !lua_isnil(state, -1);
+        lua_pop(state, 1);
         auto id = readString("gameId");
-        if (*provider == "steam")
+        if (hasReference)
+        {
+            lua_getfield(state, 2, "provider");
+            lua_getfield(state, 2, "gameId");
+            const bool hasExplicitGame = !lua_isnil(state, -1) || !lua_isnil(state, -2);
+            lua_pop(state, 2);
+            if (hasExplicitGame)
+                return PushTaskStartError(state, "task.start: game.artwork accepts ref or provider and gameId");
+            if (!reference || reference->empty() || reference->size() > 128 ||
+                !host.isValidUtf8(*reference) || reference->find('\0') != std::string::npos)
+                return PushTaskStartError(state, "task.start: game.artwork ref must be a valid item reference");
+            arguments.emplace("ref", *reference);
+        }
+        else if (!provider || (*provider != "steam" && *provider != "epic"))
+            return PushTaskStartError(state, "task.start: game.artwork provider must be steam or epic");
+        else if (*provider == "steam")
         {
             lua_getfield(state, 2, "gameId");
             if (lua_isinteger(state, -1)) id = std::to_string(lua_tointeger(state, -1));
