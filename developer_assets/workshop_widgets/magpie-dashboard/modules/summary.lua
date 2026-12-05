@@ -159,7 +159,7 @@ local function quotaRow(account, model, index, labels, colors, layout, now)
         local track = view.progressBar({ key = key .. ".meter", width = "fill", height = 3,
             value = entries[1].progress, trackOpacity = 1, style = { background = colors.track, foreground = entries[1].tone },
             accessibility = { label = entries[1].hint } })
-        name = view.column({ key = key .. ".title", width = nameWidth, children = { name, track }, gap = 0 })
+        name = view.column({ key = key .. ".titleWithMeter", width = nameWidth, children = { name, track }, gap = 0 })
     end
     if stacked then
         table.insert(lines, 1, name)

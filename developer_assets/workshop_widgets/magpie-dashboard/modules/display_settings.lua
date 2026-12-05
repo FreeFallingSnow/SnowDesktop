@@ -33,6 +33,9 @@ function M.read(model)
         end
     end
     local hideName = storage.get("barHideName")
+    if model.nativeBarSettings and type(hideName) == "boolean" then
+        storage.set("barHideName", hideName and "1" or "0")
+    end
     model.barHideName = hideName == true or hideName == "1" or hideName == "true"
     local order = storage.get("accountOrder")
     model.accountOrder = type(order) == "table" and order or {}
