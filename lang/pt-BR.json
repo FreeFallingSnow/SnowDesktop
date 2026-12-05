@@ -3102,5 +3102,9 @@
   "settings.pdb.windowsFallback": "O Windows controla Mostrar área de trabalho usando as configurações atuais de animação do sistema.",
   "app.menu.widget_merged_bar_filter": "Apenas componentes compatíveis com o Dock ou a barra de status",
   "app.menu.widget_bar_filter": "Apenas componentes compatíveis · {0}",
-  "app.settings.taskbar_gpu_restart": "Não foi possível restaurar a personalização da barra de tarefas após a redefinição do dispositivo gráfico. Clique nesta notificação para reiniciar o SnowDesktop."
+  "app.settings.taskbar_gpu_restart": "Não foi possível restaurar a personalização da barra de tarefas após a redefinição do dispositivo gráfico. Clique nesta notificação para reiniciar o SnowDesktop.",
+  "app.settings.widgets_workshop_subscriber_accounts": "Contas Steam inscritas: %s",
+  "app.settings.widgets_workshop_sync_partial": "A sincronização da Oficina ficou incompleta. Não foi possível ler ou aplicar alguns itens.",
+  "app.settings.widgets_workshop_sync_read_failed": "Não foi possível ler o cache local da Oficina Steam. Os componentes instalados foram mantidos.",
+  "app.settings.widgets_workshop_sync_affected_items": "Itens da Oficina afetados: %s"
 }

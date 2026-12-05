@@ -3102,5 +3102,9 @@
   "settings.pdb.windowsFallback": "현재 Windows가 바탕 화면 표시를 처리하며 시스템의 애니메이션 설정을 적용합니다.",
   "app.menu.widget_merged_bar_filter": "Dock 또는 상태 표시줄과 호환되는 구성 요소만 표시",
   "app.menu.widget_bar_filter": "{0} 호환 구성 요소만 표시",
-  "app.settings.taskbar_gpu_restart": "그래픽 장치가 재설정된 후 작업 표시줄 개인 설정을 복원할 수 없습니다. 이 알림을 클릭하여 SnowDesktop을 다시 시작하세요."
+  "app.settings.taskbar_gpu_restart": "그래픽 장치가 재설정된 후 작업 표시줄 개인 설정을 복원할 수 없습니다. 이 알림을 클릭하여 SnowDesktop을 다시 시작하세요.",
+  "app.settings.widgets_workshop_subscriber_accounts": "Steam 구독 계정: %s",
+  "app.settings.widgets_workshop_sync_partial": "창작마당 동기화가 일부만 완료되었습니다. 일부 항목을 읽거나 적용하지 못했습니다.",
+  "app.settings.widgets_workshop_sync_read_failed": "Steam 창작마당의 로컬 캐시를 읽지 못했습니다. 설치된 구성 요소는 유지되었습니다.",
+  "app.settings.widgets_workshop_sync_affected_items": "영향을 받은 창작마당 항목: %s"
 }

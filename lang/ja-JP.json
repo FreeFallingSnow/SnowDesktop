@@ -3102,5 +3102,9 @@
   "settings.pdb.windowsFallback": "現在は Windows が「デスクトップの表示」を処理し、システムのアニメーション設定が適用されます。",
   "app.menu.widget_merged_bar_filter": "ドックバーまたはステータスバーに対応するコンポーネントのみ表示",
   "app.menu.widget_bar_filter": "{0}に対応するコンポーネントのみ表示",
-  "app.settings.taskbar_gpu_restart": "グラフィックス デバイスのリセット後、タスクバーのカスタマイズを復元できませんでした。この通知をクリックして SnowDesktop を再起動してください。"
+  "app.settings.taskbar_gpu_restart": "グラフィックス デバイスのリセット後、タスクバーのカスタマイズを復元できませんでした。この通知をクリックして SnowDesktop を再起動してください。",
+  "app.settings.widgets_workshop_subscriber_accounts": "Steam の購読アカウント：%s",
+  "app.settings.widgets_workshop_sync_partial": "ワークショップの同期は一部しか完了していません。一部のアイテムを読み込めなかったか、適用できませんでした。",
+  "app.settings.widgets_workshop_sync_read_failed": "Steam ワークショップのローカルキャッシュを読み込めませんでした。インストール済みのコンポーネントは保持されています。",
+  "app.settings.widgets_workshop_sync_affected_items": "影響を受けたワークショップアイテム：%s"
 }

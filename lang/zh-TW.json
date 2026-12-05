@@ -3102,5 +3102,9 @@
   "settings.pdb.windowsFallback": "目前由 Windows 處理「顯示桌面」，並套用系統目前的動畫設定。",
   "app.menu.widget_merged_bar_filter": "僅顯示適用於 Dock 或狀態列的元件",
   "app.menu.widget_bar_filter": "僅顯示適用於{0}的元件",
-  "app.settings.taskbar_gpu_restart": "顯示卡裝置重設後，工作列美化未能恢復。點選這則通知重新啟動 SnowDesktop。"
+  "app.settings.taskbar_gpu_restart": "顯示卡裝置重設後，工作列美化未能恢復。點選這則通知重新啟動 SnowDesktop。",
+  "app.settings.widgets_workshop_subscriber_accounts": "Steam 訂閱帳號：%s",
+  "app.settings.widgets_workshop_sync_partial": "工作坊同步未全部完成。部分項目無法讀取或套用。",
+  "app.settings.widgets_workshop_sync_read_failed": "無法讀取 Steam 工作坊的本機快取，已保留安裝的元件。",
+  "app.settings.widgets_workshop_sync_affected_items": "受影響的工作坊項目：%s"
 }

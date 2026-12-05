@@ -3102,5 +3102,9 @@
   "settings.pdb.windowsFallback": "Windows se encarga de Mostrar escritorio con su configuración de animación actual.",
   "app.menu.widget_merged_bar_filter": "Solo componentes compatibles con el Dock o la barra de estado",
   "app.menu.widget_bar_filter": "Solo componentes compatibles con {0}",
-  "app.settings.taskbar_gpu_restart": "No se pudo recuperar la personalización de la barra de tareas después del reinicio de la GPU. Haz clic en esta notificación para reiniciar SnowDesktop."
+  "app.settings.taskbar_gpu_restart": "No se pudo recuperar la personalización de la barra de tareas después del reinicio de la GPU. Haz clic en esta notificación para reiniciar SnowDesktop.",
+  "app.settings.widgets_workshop_subscriber_accounts": "Cuentas de Steam suscritas: %s",
+  "app.settings.widgets_workshop_sync_partial": "La sincronización de Workshop quedó incompleta. No se pudieron leer o aplicar algunos elementos.",
+  "app.settings.widgets_workshop_sync_read_failed": "No se pudo leer la caché local de Steam Workshop. Se conservaron los componentes instalados.",
+  "app.settings.widgets_workshop_sync_affected_items": "Elementos de Workshop afectados: %s"
 }

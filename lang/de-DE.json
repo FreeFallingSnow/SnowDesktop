@@ -3102,5 +3102,9 @@
   "settings.pdb.windowsFallback": "Windows zeigt den Desktop derzeit mit seinen aktuellen Animationseinstellungen an.",
   "app.menu.widget_merged_bar_filter": "Nur Komponenten für Dock- oder Statusleiste",
   "app.menu.widget_bar_filter": "Nur Komponenten für {0}",
-  "app.settings.taskbar_gpu_restart": "Die Taskleistenanpassung konnte nach dem Zurücksetzen des Grafikgeräts nicht wiederhergestellt werden. Klicken Sie auf diese Benachrichtigung, um SnowDesktop neu zu starten."
+  "app.settings.taskbar_gpu_restart": "Die Taskleistenanpassung konnte nach dem Zurücksetzen des Grafikgeräts nicht wiederhergestellt werden. Klicken Sie auf diese Benachrichtigung, um SnowDesktop neu zu starten.",
+  "app.settings.widgets_workshop_subscriber_accounts": "Steam-Abonnentenkonten: %s",
+  "app.settings.widgets_workshop_sync_partial": "Die Workshop-Synchronisierung ist unvollständig. Einige Einträge konnten nicht gelesen oder angewendet werden.",
+  "app.settings.widgets_workshop_sync_read_failed": "Der lokale Steam-Workshop-Cache konnte nicht gelesen werden. Installierte Komponenten wurden beibehalten.",
+  "app.settings.widgets_workshop_sync_affected_items": "Betroffene Workshop-Elemente: %s"
 }

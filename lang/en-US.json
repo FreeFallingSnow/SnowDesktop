@@ -3102,5 +3102,9 @@
   "settings.pdb.windowsFallback": "Windows currently handles Show Desktop with its current animation settings.",
   "app.menu.widget_merged_bar_filter": "Showing components compatible with Dock or the status bar",
   "app.menu.widget_bar_filter": "Showing components compatible with {0}",
-  "app.settings.taskbar_gpu_restart": "Taskbar personalization could not recover after the graphics device reset. Click this notification to restart SnowDesktop."
+  "app.settings.taskbar_gpu_restart": "Taskbar personalization could not recover after the graphics device reset. Click this notification to restart SnowDesktop.",
+  "app.settings.widgets_workshop_subscriber_accounts": "Steam subscriber accounts: %s",
+  "app.settings.widgets_workshop_sync_partial": "Workshop sync was incomplete. Some entries could not be read or applied.",
+  "app.settings.widgets_workshop_sync_read_failed": "Couldn't read Steam's local Workshop cache. Installed components were kept.",
+  "app.settings.widgets_workshop_sync_affected_items": "Affected Workshop items: %s"
 }
