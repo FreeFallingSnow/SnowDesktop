@@ -1,7 +1,9 @@
 local online = {}
 local json = module.require("modules/json.lua")
 local api = "https://www.steamgriddb.com/api/v2"
+local keyPageUrl = "https://www.steamgriddb.com/profile/preferences/api"
 local feature = "task.game.artwork.steamGridDb"
+local canOpenKeyPage = widget.hasFeature("task.shell.openUri")
 local imagesPerPage = 6
 
 online.supported = widget.hasFeature(feature) and widget.hasFeature("widget.panel")
@@ -13,6 +15,9 @@ local labels = {
     key=l10n.tr("lua_widget.game_cover_carousel.steamgriddb_key"),
     keyHint=l10n.tr("lua_widget.game_cover_carousel.steamgriddb_key_hint"),
     keyMissing=l10n.tr("lua_widget.game_cover_carousel.steamgriddb_key_missing"),
+    getKey=l10n.tr("lua_widget.game_cover_carousel.steamgriddb_open_key_page"),
+    keyPagePermission=l10n.tr("lua_widget.game_cover_carousel.steamgriddb_key_page_permission"),
+    keyPageError=l10n.tr("lua_widget.game_cover_carousel.steamgriddb_key_page_failed"),
     permission=l10n.tr("lua_widget.game_cover_carousel.online_permission"),
     query=l10n.tr("lua_widget.game_cover_carousel.online_game_name"),
     search=l10n.tr("lua_widget.game_cover_carousel.online_find"),
@@ -31,7 +36,7 @@ local labels = {
 }
 
 online.settings = {key="steamGridDbKey",type="password",label=labels.key,description=labels.keyHint,
-    agentDescription="Optional SteamGridDB API key for the right-click online cover picker. The host protects the secret and injects it only into requests to SteamGridDB. The picker sends the visible search query, lists static cover artwork, and stores the selected asset for the current item."}
+    agentDescription="Optional SteamGridDB API key for the right-click online cover picker. The host protects the secret and injects it only into requests to SteamGridDB. The picker sends the visible search query, lists static cover artwork, and stores the selected asset for the current item and the selected cover orientation."}
 
 local function trim(value)
     return value:match("^%s*(.-)%s*$")
@@ -147,7 +152,13 @@ end
 function online.complete(state, event, save)
     if not state then return end
     local pending = state.request
-    if pending and pending.id == event.taskId then
+    if state.keyPageTask and state.keyPageTask == event.taskId then
+        state.keyPageTask = nil
+        if not event.ok then
+            local denied = event.error == "permissionDenied" or event.error == "permissionRevoked"
+            state.keyPageNotice = denied and labels.keyPagePermission or labels.keyPageError
+        end
+    elseif pending and pending.id == event.taskId then
         state.request,state.notice = nil,nil
         if not event.ok then
             if event.status == 401 or event.status == 403 or event.error == "secretUnavailable" then
@@ -169,7 +180,7 @@ function online.complete(state, event, save)
     elseif state.choice and state.choice.id == event.taskId then
         local choice = state.choice
         state.choice = nil
-        if event.ok and event.value.image and save(state.item,choice.path,event.value) then
+        if event.ok and event.value.image and save(state.item,choice.format,choice.path,event.value) then
             online.cancel(state)
             widget.closePanel()
         else
@@ -192,9 +203,9 @@ function online.action(state, event)
     elseif id == "online.back" then
         online.cancel(state)
         state.game,state.notice,state.covers = nil,nil,{}
-    elseif id == "online.format" and state.game and (value == "portrait" or value == "landscape") then
+    elseif id == "online.format" and value ~= state.format and (value == "portrait" or value == "landscape") then
         state.format = value
-        grids(state)
+        if state.game then grids(state) end
     elseif id == "online.page" and state.game and ((value == -1 and state.page > 0) or
         (value == 1 and state.hasNext)) then
         state.notice = nil
@@ -202,12 +213,19 @@ function online.action(state, event)
     elseif id == "online.settings" then
         widget.closePanel()
         widget.openSettings()
+    elseif id == "online.getKey" and canOpenKeyPage and not state.keyPageTask then
+        if widget.hasPermission("shell.launch") then
+            state.keyPageTask = task.start("shell.openUri",{url=keyPageUrl})
+            state.keyPageNotice = not state.keyPageTask and labels.keyPageError or nil
+        else
+            state.keyPageNotice = labels.keyPagePermission
+        end
     elseif id == "online.choose" and not state.choice then
         local cover = state.covers[tonumber(value) or 0]
         if cover then
             local path = cover.path
             local taskId = task.start("game.artwork",{provider="steamgriddb",asset=path,maxDimension=640})
-            if taskId then state.choice = {id=taskId,path=path};state.notice = labels.loading
+            if taskId then state.choice = {id=taskId,path=path,format=state.format};state.notice = labels.loading
             else state.notice = labels.saveError end
         end
     end
@@ -235,18 +253,29 @@ function online.panel(state)
                 style={background="surface",foreground="textPrimary",borderColor="border",borderWidth=1,cornerRadius=7}}),
             button("online.searchButton",labels.search,"online.find"),
         }})}
-    if not widget.hasPermission("network.internet") or not storage.get(online.settings.key) or state.notice == labels.keyHint then
-        children[#children+1] = button("online.settingsButton",labels.settings,"online.settings")
-    end
+    local filters = {
+        button("online.landscapeButton",labels.landscape,"online.format","landscape",nil,state.format ~= "landscape"),
+        button("online.portraitButton",labels.portrait,"online.format","portrait",nil,state.format ~= "portrait"),
+    }
     if state.game then
         children[#children+1] = text("online.gameName",state.game.name,14,"textSecondary")
-        children[#children+1] = view.row({key="online.filters",width="fill",height=34,gap=8,flexShrink=0,children={
-            button("online.backButton",labels.back,"online.back"),
-            button("online.portraitButton",labels.portrait,"online.format","portrait",nil,state.format ~= "portrait"),
-            button("online.landscapeButton",labels.landscape,"online.format","landscape",nil,state.format ~= "landscape"),
-        }})
+        table.insert(filters,1,button("online.backButton",labels.back,"online.back"))
     end
+    children[#children+1] = view.row({key="online.filters",width="fill",height=34,gap=8,flexShrink=0,children=filters})
     if state.notice then children[#children+1] = text("online.notice",state.notice,13,"textSecondary") end
+    local needsSetup = not widget.hasPermission("network.internet") or not storage.get(online.settings.key)
+        or state.notice == labels.keyHint
+    local getKey = canOpenKeyPage and button("online.getKeyButton",labels.getKey,"online.getKey",
+        nil,nil,not state.keyPageTask)
+    if needsSetup then
+        local actions = {button("online.settingsButton",labels.settings,"online.settings")}
+        if getKey then actions[#actions+1] = getKey end
+        children[#children+1] = view.row({key="online.setupActions",width="fill",height=34,gap=8,
+            flexShrink=0,children=actions})
+    end
+    if state.keyPageNotice then
+        children[#children+1] = text("online.keyPageNotice",state.keyPageNotice,13,"textSecondary")
+    end
     local results = {}
     if state.game then
         for i,cover in ipairs(state.covers) do
@@ -268,6 +297,7 @@ function online.panel(state)
         or view.column({key="online.games",width="fill",height="auto",gap=6,children=results})
     children[#children+1] = view.scroll({key="online.results",width="fill",height="fill",children={list}})
     local footer = {text("online.source","SteamGridDB",12,"textSecondary")}
+    if getKey and not needsSetup then footer[#footer+1] = getKey end
     if state.game and (state.page > 0 or state.hasNext) then
         footer[#footer+1] = button("online.previousButton",labels.previous,"online.page",-1,nil,state.page > 0)
         footer[#footer+1] = button("online.nextButton",labels.next,"online.page",1,nil,state.hasNext)

@@ -4,6 +4,16 @@ local PERMISSION = "filesystem.userSelected.read"
 local ONLINE = "steamgriddb:"
 local EXTENSIONS = {"jpg","jpeg","png","webp","bmp","gif","tif","tiff"}
 
+function artwork.migrate(oldVersion)
+    if oldVersion >= 5 then return end
+    local saved = storage.get("covers")
+    if type(saved) ~= "table" then return end
+    for item,handle in pairs(saved) do
+        if type(handle) == "string" then saved[item] = {legacy=handle} end
+    end
+    storage.set("covers",saved)
+end
+
 function artwork.setup()
     local saved = storage.get("covers")
     return {handles=type(saved)=="table" and saved or {}, images={}, failures={}, retired={},
@@ -43,28 +53,50 @@ local function releaseNext(state)
     end
 end
 
-local function storeCover(state, item, handle)
+local function storeCovers(state, item, covers)
     local previous = state.handles[item]
-    state.handles[item] = handle
+    state.handles[item] = next(covers) and covers or nil
     local saved = pcall(storage.set,"covers",state.handles)
     if not saved then
         state.handles[item] = previous
         return false
     end
-    state.images[item], state.failures[item] = nil, nil
-    if previous ~= handle then retire(state,previous) end
+    for _,handle in pairs(previous or {}) do
+        if handle and handle ~= covers.portrait and handle ~= covers.landscape and handle ~= covers.legacy then
+            state.images[handle],state.failures[handle] = nil,nil
+            retire(state,handle)
+        end
+    end
     return true
 end
 
-function artwork.choose(state, item)
-    if state.choice or not widget.hasPermission(PERMISSION) then return end
-    local request = task.start("filesystem.pickOpen",{extensions=EXTENSIONS})
-    if request then state.choice = {request=request,item=item} end
+local function storeCover(state, item, format, handle)
+    local previous = state.handles[item] or {}
+    local covers = {portrait=previous.portrait,landscape=previous.landscape,legacy=previous.legacy}
+    -- An explicit removal takes precedence over an old cover that has yet to be classified.
+    if not handle and covers.legacy then handle = false end
+    covers[format] = handle
+    if covers.portrait ~= nil and covers.landscape ~= nil then
+        covers.legacy = nil
+        covers.portrait,covers.landscape = covers.portrait or nil,covers.landscape or nil
+    end
+    return storeCovers(state,item,covers)
 end
 
-function artwork.clear(state, item)
-    if not state.handles[item] or state.choice then return end
-    if storeCover(state,item,nil) then widget.invalidate() end
+function artwork.hasCustom(state, item, format)
+    local covers = state.handles[item]
+    return covers and type(covers[format]) == "string"
+end
+
+function artwork.choose(state, item, format)
+    if state.choice or not widget.hasPermission(PERMISSION) then return end
+    local request = task.start("filesystem.pickOpen",{extensions=EXTENSIONS})
+    if request then state.choice = {request=request,item=item,format=format} end
+end
+
+function artwork.clear(state, item, format)
+    if not artwork.hasCustom(state,item,format) or state.choice then return end
+    if storeCover(state,item,format,nil) then widget.invalidate() end
     releaseNext(state)
 end
 
@@ -72,9 +104,10 @@ local function decoded(value)
     return {handle=value.image, width=value.width, height=value.height}
 end
 
-function artwork.useOnline(state, item, path, value)
-    if not storeCover(state,item,ONLINE..path) then return false end
-    state.images[item] = decoded(value)
+function artwork.useOnline(state, item, format, path, value)
+    local handle = ONLINE..path
+    if not storeCover(state,item,format,handle) then return false end
+    state.images[handle],state.failures[handle] = decoded(value),nil
     releaseNext(state)
     widget.invalidate()
     return true
@@ -82,14 +115,20 @@ end
 
 function artwork.image(state, item, format)
     local id = item.id
-    local handle = state.handles[id]
+    local covers = state.handles[id]
+    local slot = covers and (covers[format] ~= nil and format or "legacy")
+    local handle = covers and covers[slot]
     local asset = onlinePath(handle)
     local usable = asset and state.canLoadOnline and state.network or not asset and state.readable
-    if usable and handle and state.failures[id] ~= handle then
-        local image = state.images[id]
-        if image and resource.status(image.handle).state ~= "error" then return image end
-        state.images[id] = nil
-        return nil,{item=id,handle=handle,asset=asset}
+    if usable and handle and not state.failures[handle] then
+        local image = state.images[handle]
+        if image and resource.status(image.handle).state ~= "error" then
+            local naturalFormat = image.width >= image.height and "landscape" or "portrait"
+            if slot ~= "legacy" or naturalFormat == format then return image end
+        else
+            state.images[handle] = nil
+            return nil,{item=id,handle=handle,asset=asset,slot=slot}
+        end
     end
     if not state.fetchable or item.availability ~= "available" then return end
     local cache = state.automatic[format]
@@ -114,7 +153,8 @@ function artwork.onSchedule(state, id)
     if state.load or not nextItem then return end
     local request
     if nextItem.handle then
-        if state.handles[nextItem.item] ~= nextItem.handle then return end
+        local covers = state.handles[nextItem.item]
+        if not covers or covers[nextItem.slot] ~= nextItem.handle then return end
         if nextItem.asset then
             if not widget.hasPermission("network.internet") then return end
             request = task.start("game.artwork",{provider="steamgriddb",asset=nextItem.asset,maxDimension=640})
@@ -131,7 +171,7 @@ function artwork.onSchedule(state, id)
         state.load = nextItem
     else
         if nextItem.cache then nextItem.cache[nextItem.item] = false
-        else state.failures[nextItem.item] = nextItem.handle end
+        else state.failures[nextItem.handle] = true end
         widget.invalidate()
     end
 end
@@ -143,8 +183,8 @@ function artwork.complete(state, event)
     if choice and choice.request == event.taskId then
         state.choice = nil
         if choice.handle then
-            if event.ok and event.value.image and storeCover(state,choice.item,choice.handle) then
-                state.images[choice.item] = decoded(event.value)
+            if event.ok and event.value.image and storeCover(state,choice.item,choice.format,choice.handle) then
+                state.images[choice.handle] = decoded(event.value)
                 widget.invalidate()
             else
                 retire(state,choice.handle)
@@ -153,7 +193,8 @@ function artwork.complete(state, event)
             local handle = event.value.handle
             local request = task.start("filesystem.image",{handle=handle,maxDimension=640})
             if request then
-                state.choice = {request=request,item=choice.item,handle=handle}
+                choice.request,choice.handle = request,handle
+                state.choice = choice
             else
                 retire(state,handle)
             end
@@ -167,11 +208,22 @@ function artwork.complete(state, event)
                 and event.error ~= "canceled" then
                 load.cache[load.item] = false
             end
-        elseif state.handles[load.item] == load.handle then
-            if event.ok and event.value.image then
-                state.images[load.item] = decoded(event.value)
-            elseif event.error ~= "permissionDenied" and event.error ~= "permissionRevoked" then
-                state.failures[load.item] = load.handle
+        else
+            local covers = state.handles[load.item]
+            if covers and covers[load.slot] == load.handle then
+                if event.ok and event.value.image then
+                    state.images[load.handle] = decoded(event.value)
+                    if load.slot == "legacy" then
+                        local format = event.value.width >= event.value.height and "landscape" or "portrait"
+                        local migrated = {portrait=covers.portrait,landscape=covers.landscape}
+                        if migrated[format] == nil then migrated[format] = load.handle end
+                        migrated.portrait,migrated.landscape = migrated.portrait or nil,migrated.landscape or nil
+                        storeCovers(state,load.item,migrated)
+                    end
+                elseif event.error ~= "permissionDenied" and event.error ~= "permissionRevoked"
+                    and event.error ~= "canceled" then
+                    state.failures[load.handle] = true
+                end
             end
         end
         widget.invalidate()

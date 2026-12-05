@@ -42,7 +42,7 @@ preferences.fields = {{
     options={"auto","landscape","portrait"},default="auto",
     optionLabels={l10n.tr("lua_widget.game_cover_carousel.auto"),
         l10n.tr("lua_widget.game_cover_carousel.landscape"),l10n.tr("lua_widget.game_cover_carousel.portrait")},
-    agentDescription="Chooses the platform artwork orientation and the aspect ratio for placeholder and uniform cards. Auto requests portrait covers in wide or square widgets and landscape covers in tall widgets. A chosen local image takes priority. With Uniform card size off, cards share a base height when scrolling sideways or a base width when scrolling vertically, and the other dimension follows the artwork within the widget's space limits.",
+    agentDescription="Chooses the artwork orientation and the aspect ratio for placeholder and uniform cards. Auto displays portrait covers in wide or square widgets and landscape covers in tall widgets. Each item has independent portrait and landscape overrides. A local or online override for the displayed orientation takes priority over automatic artwork. With Uniform card size off, cards share a base height when scrolling sideways or a base width when scrolling vertically, and the other dimension follows the artwork within the widget's space limits.",
 },{
     key="uniformCardSize",type="bool",label=l10n.tr("lua_widget.game_cover_carousel.uniform_card_size"),
     default=false,

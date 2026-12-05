@@ -15,6 +15,12 @@ local centerInk = {x="center",y="center"}
 local chooseCoverIcon = utf8.char(0xE71A) -- image_add_20_regular
 local clearCoverIcon = utf8.char(0xF19F) -- arrow_reset_20_regular
 local searchCoverIcon = utf8.char(0xF68F) -- search_20_regular
+local coverMenu = {
+    {format="landscape",choose=l10n.tr("lua_widget.game_cover_carousel.choose_landscape"),
+        clear=l10n.tr("lua_widget.game_cover_carousel.clear_landscape")},
+    {format="portrait",choose=l10n.tr("lua_widget.game_cover_carousel.choose_portrait"),
+        clear=l10n.tr("lua_widget.game_cover_carousel.clear_portrait")},
+}
 local previewItems = {
     {id="harbor",title=l10n.tr("lua_widget.game_cover_carousel.preview_harbor"),sample=true},
     {id="dune",title=l10n.tr("lua_widget.game_cover_carousel.preview_dune"),sample=true},
@@ -244,6 +250,10 @@ end
 
 local function action(model, event)
     local id = event.id
+    local edit,format
+    if event.source == "contextMenu" then
+        edit,format = id:match("^cover%.(%a+)%.(%a+)$")
+    end
     if id == "carousel.wheel" then
         move(model,event.delta or 0)
     elseif id == "collection.open" then
@@ -251,16 +261,17 @@ local function action(model, event)
         widget.openCollection()
     elseif id == "carousel.pointer" or id == "carousel.leave" then
         pointerChanged(model,id == "carousel.pointer" and event or nil)
-    elseif id == "cover.search" or id == "cover.choose" or id == "cover.clear" then
+    elseif id == "cover.search" or (edit == "choose" or edit == "clear") and
+            (format == "portrait" or format == "landscape") then
         local item = menuItem(model,event.value)
         if not item then return end
         if id == "cover.search" and online.supported then
             online.cancel(model.online)
             model.online = online.open(item,model.hitLayout and model.hitLayout.format)
-        elseif id == "cover.choose" then
-            artwork.choose(model.covers,item.id)
-        elseif id == "cover.clear" then
-            artwork.clear(model.covers,item.id)
+        elseif edit == "choose" then
+            artwork.choose(model.covers,item.id,format)
+        elseif edit == "clear" then
+            artwork.clear(model.covers,item.id,format)
         end
     elseif type(id) == "string" and id:sub(1,7) == "online." then
         online.action(model.online,event)
@@ -299,9 +310,9 @@ local function event(_, model, e)
             animation.cancelFrame(LAUNCH_FRAME)
             widget.invalidate()
         end
-        online.complete(model.online,e,function(id,path,value)
+        online.complete(model.online,e,function(id,format,path,value)
             syncCollection(model)
-            return model.byId and model.byId[id] and artwork.useOnline(model.covers,id,path,value)
+            return model.byId and model.byId[id] and artwork.useOnline(model.covers,id,format,path,value)
         end)
         artwork.complete(model.covers,e)
     elseif e.kind == "panel" and e.action == "closed" then
@@ -340,11 +351,16 @@ local function menu(_, model, request)
             entries[#entries+1] = {id="cover.search",label=l10n.tr("lua_widget.game_cover_carousel.online_search"),
                 icon=searchCoverIcon,iconFont="fluent-regular"}
         end
-        entries[#entries+1] = {id="cover.choose",label=l10n.tr("lua_widget.game_cover_carousel.choose"),
-            icon=chooseCoverIcon,iconFont="fluent-regular",enabled=widget.hasPermission("filesystem.userSelected.read")}
-        if model.covers.handles[item.id] then
-            entries[#entries+1] = {id="cover.clear",label=l10n.tr("lua_widget.game_cover_carousel.clear"),
-                icon=clearCoverIcon,iconFont="fluent-regular"}
+        local canChoose = widget.hasPermission("filesystem.userSelected.read")
+        for _,entry in ipairs(coverMenu) do
+            entries[#entries+1] = {id="cover.choose."..entry.format,label=entry.choose,
+                icon=chooseCoverIcon,iconFont="fluent-regular",enabled=canChoose}
+        end
+        for _,entry in ipairs(coverMenu) do
+            if artwork.hasCustom(model.covers,item.id,entry.format) then
+                entries[#entries+1] = {id="cover.clear."..entry.format,label=entry.clear,
+                    icon=clearCoverIcon,iconFont="fluent-regular"}
+            end
         end
         entries[#entries+1] = {type="separator"}
     end
@@ -361,6 +377,10 @@ return widget.define({
     bg=0, border=0, alpha=0, borderAlpha=0, gradientEndA=0,
     edgeHighlightEnabled=false, glassEnabled=false, acrylicEnabled=false,
     settings={fields=fields},
-    migrateStorage=preferences.migrate,setup=setup,render=render,event=event,menu=menu,
+    migrateStorage=function(oldVersion)
+        preferences.migrate(oldVersion)
+        artwork.migrate(oldVersion)
+    end,
+    setup=setup,render=render,event=event,menu=menu,
     panel=online.supported and function(_,model) return online.panel(model.online) end or nil,
 })
