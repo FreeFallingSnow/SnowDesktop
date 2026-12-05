@@ -227,13 +227,18 @@ function M.get(id, model, label, now, account)
     local result = { label = label, value = "—", error = slot.error, data = slot.data ~= nil }
     if source == "quota" then
         quotaMetric(id, model, result, now, account)
-    elseif source == "route" and slot.data and slot.data[1] then
-        local route = slot.data[1]
-        local status
-        status, result.tone = M.routeStatus(route)
-        result.value, result.short = route.model or route.provider or route.agent or status, status
-        local at = route.at and time.parts(route.at)
-        result.note = at and (status .. " · " .. string.format("%02d:%02d", at.hour, at.min)) or status
+    elseif source == "route" then
+        local route = slot.data and slot.data[1]
+        if route then
+            local status
+            status, result.tone = M.routeStatus(route)
+            result.value, result.short = route.model or route.provider or route.agent or status, status
+            local at = route.at and time.parts(route.at)
+            result.note = at and (status .. " · " .. string.format("%02d:%02d", at.hour, at.min)) or status
+        elseif slot.data then
+            result.value = l10n.tr("lua_widget.magpie_dashboard.no_routes")
+            result.short = "—"
+        end
     elseif slot.data then
         local total = slot.data
         if id == "cost" then

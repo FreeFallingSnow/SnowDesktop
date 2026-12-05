@@ -212,7 +212,6 @@ local function readoutRows(model, labels, copy, colors, width)
         end
         local color = colors[reading.tone] or colors.text
         local display = width < 295 and id ~= "route" and reading.short or reading.value
-        if id == "route" and reading.data and not reading.error and not reading.note then display = copy.noRoutes end
         if #nodes > 0 then nodes[#nodes + 1] = rule(key .. ".rule", colors) end
         local title = text(key .. ".label", reading.label, 12, colors.muted,
             { height = 20, tooltip = reading.label })
