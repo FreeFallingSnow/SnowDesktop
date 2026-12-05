@@ -122,9 +122,16 @@ bool DesktopApp::SelectLuaStackMember(std::wstring stackId, std::wstring memberI
         const auto target = FindWidgetIndexById(memberId);
         if (!widgetEngine_ || target >= widgets_.size()) return false;
         const auto package = widgets_[target].packageId;
-        if (!widgetEngine_->EnsureWidgetLoaded(memberId, package)) return false;
-        const auto presentation = widgetEngine_->GetBarPresentation(memberId);
-        if (!presentation || !presentation->dock) return false;
+        if (widgetEngine_->EnsureWidgetLoaded(memberId, package))
+        {
+            const auto presentation = widgetEngine_->GetBarPresentation(memberId);
+            if (!presentation || !presentation->dock) return false;
+        }
+        else if (!snowdesktop::widget_runtime::ShowsHostPlaceholder(
+                     widgetEngine_->GetWidgetHostState(memberId, package).kind))
+        {
+            return false;
+        }
     }
     const auto rebound = FindWidgetIndexById(stackId);
     if (rebound >= widgets_.size() || widgets_[rebound].type != DesktopWidgetType::LuaStack ||
