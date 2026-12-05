@@ -3133,5 +3133,10 @@
   "settings.gameMode.resourceTier": "Profil de ressources",
   "settings.gameMode.resourceTier.description": "Le profil économe libère les caches inutilisés après environ 3 secondes en mode jeu. Ils sont recréés au besoin quand le contenu réapparaît.",
   "settings.gameMode.resourceTier.standard": "Standard",
-  "settings.gameMode.resourceTier.low": "Réduire la consommation"
+  "settings.gameMode.resourceTier.low": "Réduire la consommation",
+  "settings.gameMode.overlay.extreme.enter": "Mode extrême pour cette session",
+  "settings.gameMode.overlay.extreme.title": "Mode jeu extrême",
+  "settings.gameMode.overlay.extreme.reason": "Activé depuis la superposition du mode jeu",
+  "settings.gameMode.overlay.extreme.restore": "Cliquer pour restaurer le bureau",
+  "settings.gameMode.overlay.extreme.error": "Impossible de basculer le mode jeu extrême. Réessayez ou relancez SnowDesktop."
 }

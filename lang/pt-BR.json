@@ -3133,5 +3133,10 @@
   "settings.gameMode.resourceTier": "Perfil de recursos",
   "settings.gameMode.resourceTier.description": "O perfil de uso reduzido libera caches ociosos após cerca de 3 segundos no modo de jogo. Eles são recriados conforme necessário quando o conteúdo volta a ser exibido.",
   "settings.gameMode.resourceTier.standard": "Padrão",
-  "settings.gameMode.resourceTier.low": "Reduzir o uso de recursos"
+  "settings.gameMode.resourceTier.low": "Reduzir o uso de recursos",
+  "settings.gameMode.overlay.extreme.enter": "Usar modo extremo nesta sessão",
+  "settings.gameMode.overlay.extreme.title": "Modo de jogo extremo",
+  "settings.gameMode.overlay.extreme.reason": "Ativado pela sobreposição do modo de jogo",
+  "settings.gameMode.overlay.extreme.restore": "Clique para restaurar a área de trabalho",
+  "settings.gameMode.overlay.extreme.error": "Não foi possível alternar o modo de jogo extremo. Tente novamente ou abra o SnowDesktop de novo."
 }
