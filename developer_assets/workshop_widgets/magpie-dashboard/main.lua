@@ -16,6 +16,10 @@ local function port()
     return math.max(1, math.min(65535, math.floor(tonumber(storage.get("gatewayPort")) or 3425)))
 end
 
+local function cardTone()
+    return storage.get("cardTone") == "dark" and "dark" or "light"
+end
+
 local function newSlots()
     return { quota = {}, history = {}, usage = {}, route = {}, today = {} }
 end
@@ -84,7 +88,8 @@ local function setup(context)
     local initialPage = context.preview and storage.get("previewPage") or "quota"
     local model = {
         preview = context.preview, page = pageSlots[initialPage] and initialPage or "quota",
-        port = port(), period = "today", provider = "", metric = "tokens", group = "providers",
+        port = port(), cardTone = cardTone(), period = "today", provider = "", metric = "tokens",
+        group = "providers",
         slots = newSlots(), providerChoices = {},
     }
     if model.preview then demo.populate(model, storage.get("previewState"), api) end
@@ -205,11 +210,15 @@ local function event(context, model, value)
             local id = value.id:match("^parse%.(.+)$")
             if id then parseResponse(model, id) end
         end
-    elseif value.kind == "settings.changed" and model.port ~= port() then
-        for id in pairs(model.slots) do stop(model, id) end
-        model.slots, model.port = newSlots(), port()
-        model.provider, model.providerChoices = "", {}
-        refresh(model, true)
+    elseif value.kind == "settings.changed" then
+        local gatewayPort = port()
+        if model.port ~= gatewayPort then
+            for id in pairs(model.slots) do stop(model, id) end
+            model.slots, model.port = newSlots(), gatewayPort
+            model.provider, model.providerChoices = "", {}
+            refresh(model, true)
+        end
+        model.cardTone = cardTone()
         widget.invalidate()
     elseif value.kind == "environment" or (value.kind == "visibility" and value.visible) then
         refresh(model, false)
@@ -234,6 +243,15 @@ return widget.define({
                 key = "gatewayPort", type = "int", label = l10n.tr("lua_widget.magpie_dashboard.port"),
                 default = 3425, min = 1, max = 65535,
                 agentDescription = "TCP port of the local Magpie gateway. The widget sends read-only HTTP GET requests to 127.0.0.1 on this port. The default is 3425. Match the gateway address shown in Magpie if its port was changed.",
+            },
+            {
+                key = "cardTone", type = "select", label = l10n.tr("lua_widget.magpie_dashboard.card_tone"),
+                default = "light", options = { "light", "dark" },
+                optionLabels = {
+                    l10n.tr("lua_widget.magpie_dashboard.card_light"),
+                    l10n.tr("lua_widget.magpie_dashboard.card_dark"),
+                },
+                agentDescription = "Color scheme for the inner cards on all three pages. Light is the default, including when SnowDesktop uses a dark theme. Dark applies a dark background and light text inside the cards. The outer widget continues following SnowDesktop personalization.",
             },
         },
     },

@@ -21,9 +21,12 @@ function M.populate(model, state, api)
             { name = "Month", used = 14, resetsAt = now + 864000000 },
         } },
     } })
+    local points = {}
+    for i, left in ipairs({ 91, 89, 76, 76, 64, 52, 48, 41 }) do
+        points[i] = { at = now - (8 - i) * 21600000, value = left }
+    end
     slots.history.data = {
-        [slots.quota.data[1].id] = { ["7 days"] = { values = { 91, 89, 76, 76, 64, 52, 48, 41 },
-            emptyAt = now + 172800000 } },
+        [slots.quota.data[1].id] = { ["7 days"] = { points = points, emptyAt = now + 172800000 } },
     }
     local factor = ({ today = 1, ["7d"] = 7, ["30d"] = 24, all = 62 })[model.period]
     local usage = { calls = 284 * factor, input = 482000 * factor, output = 388000 * factor,

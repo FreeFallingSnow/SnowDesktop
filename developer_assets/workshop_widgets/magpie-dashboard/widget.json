@@ -10,7 +10,7 @@
   "license": "MIT",
   "name": "Magpie Dashboard",
   "nameKey": "lua_widget.magpie_dashboard.name",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "View Magpie quotas, usage, and routing on your desktop.",
   "descriptionKey": "lua_widget.magpie_dashboard.description",
   "defaultSize": {
@@ -54,10 +54,11 @@
     "schedule.visibility",
     "settings.changeEvent",
     "settings.description",
+    "settings.select.localizedOptions",
     "storage.typed",
-    "task.start",
     "task.network.request",
     "task.network.standardHttp",
+    "task.start",
     "time.basic",
     "time.calendar",
     "view.dataSeries",
@@ -68,6 +69,7 @@
     "view.text.flow",
     "view.text.inkAlignment",
     "view.theme.tokens",
+    "view.tooltip",
     "view.tree.core",
     "widget.context"
   ],
@@ -117,7 +119,12 @@
       "lua_widget.magpie_dashboard.active": "In progress",
       "lua_widget.magpie_dashboard.done": "Completed",
       "lua_widget.magpie_dashboard.failed": "Failed",
-      "lua_widget.magpie_dashboard.fallback": "Fallback"
+      "lua_widget.magpie_dashboard.fallback": "Fallback",
+      "lua_widget.magpie_dashboard.card_tone": "Card color",
+      "lua_widget.magpie_dashboard.card_light": "Light",
+      "lua_widget.magpie_dashboard.card_dark": "Dark",
+      "lua_widget.magpie_dashboard.balance_trend": "Balance history",
+      "lua_widget.magpie_dashboard.remaining_trend": "{0} remaining"
     },
     "zh-CN": {
       "lua_widget.magpie_dashboard.name": "Magpie 面板",
@@ -164,7 +171,12 @@
       "lua_widget.magpie_dashboard.active": "进行中",
       "lua_widget.magpie_dashboard.done": "已完成",
       "lua_widget.magpie_dashboard.failed": "失败",
-      "lua_widget.magpie_dashboard.fallback": "已回退"
+      "lua_widget.magpie_dashboard.fallback": "已回退",
+      "lua_widget.magpie_dashboard.card_tone": "卡片配色",
+      "lua_widget.magpie_dashboard.card_light": "浅色",
+      "lua_widget.magpie_dashboard.card_dark": "深色",
+      "lua_widget.magpie_dashboard.balance_trend": "余额曲线",
+      "lua_widget.magpie_dashboard.remaining_trend": "{0}剩余额度"
     },
     "zh-TW": {
       "lua_widget.magpie_dashboard.name": "Magpie 面板",
@@ -211,7 +223,12 @@
       "lua_widget.magpie_dashboard.active": "進行中",
       "lua_widget.magpie_dashboard.done": "已完成",
       "lua_widget.magpie_dashboard.failed": "失敗",
-      "lua_widget.magpie_dashboard.fallback": "已回退"
+      "lua_widget.magpie_dashboard.fallback": "已回退",
+      "lua_widget.magpie_dashboard.card_tone": "卡片配色",
+      "lua_widget.magpie_dashboard.card_light": "淺色",
+      "lua_widget.magpie_dashboard.card_dark": "深色",
+      "lua_widget.magpie_dashboard.balance_trend": "餘額曲線",
+      "lua_widget.magpie_dashboard.remaining_trend": "{0}剩餘額度"
     },
     "de-DE": {
       "lua_widget.magpie_dashboard.name": "Magpie-Übersicht",
@@ -258,7 +275,12 @@
       "lua_widget.magpie_dashboard.active": "Läuft",
       "lua_widget.magpie_dashboard.done": "Abgeschlossen",
       "lua_widget.magpie_dashboard.failed": "Fehlgeschlagen",
-      "lua_widget.magpie_dashboard.fallback": "Ausweichroute"
+      "lua_widget.magpie_dashboard.fallback": "Ausweichroute",
+      "lua_widget.magpie_dashboard.card_tone": "Kartenfarbe",
+      "lua_widget.magpie_dashboard.card_light": "Hell",
+      "lua_widget.magpie_dashboard.card_dark": "Dunkel",
+      "lua_widget.magpie_dashboard.balance_trend": "Guthabenverlauf",
+      "lua_widget.magpie_dashboard.remaining_trend": "Verbleibendes Kontingent · {0}"
     },
     "es-419": {
       "lua_widget.magpie_dashboard.name": "Panel de Magpie",
@@ -305,7 +327,12 @@
       "lua_widget.magpie_dashboard.active": "En curso",
       "lua_widget.magpie_dashboard.done": "Completada",
       "lua_widget.magpie_dashboard.failed": "Fallida",
-      "lua_widget.magpie_dashboard.fallback": "Ruta alternativa"
+      "lua_widget.magpie_dashboard.fallback": "Ruta alternativa",
+      "lua_widget.magpie_dashboard.card_tone": "Color de las tarjetas",
+      "lua_widget.magpie_dashboard.card_light": "Claro",
+      "lua_widget.magpie_dashboard.card_dark": "Oscuro",
+      "lua_widget.magpie_dashboard.balance_trend": "Historial del saldo",
+      "lua_widget.magpie_dashboard.remaining_trend": "Cuota restante · {0}"
     },
     "es-ES": {
       "lua_widget.magpie_dashboard.name": "Panel de Magpie",
@@ -352,7 +379,12 @@
       "lua_widget.magpie_dashboard.active": "En curso",
       "lua_widget.magpie_dashboard.done": "Completada",
       "lua_widget.magpie_dashboard.failed": "Fallida",
-      "lua_widget.magpie_dashboard.fallback": "Ruta alternativa"
+      "lua_widget.magpie_dashboard.fallback": "Ruta alternativa",
+      "lua_widget.magpie_dashboard.card_tone": "Color de las tarjetas",
+      "lua_widget.magpie_dashboard.card_light": "Claro",
+      "lua_widget.magpie_dashboard.card_dark": "Oscuro",
+      "lua_widget.magpie_dashboard.balance_trend": "Historial del saldo",
+      "lua_widget.magpie_dashboard.remaining_trend": "Cuota restante · {0}"
     },
     "fr-FR": {
       "lua_widget.magpie_dashboard.name": "Tableau de bord Magpie",
@@ -399,7 +431,12 @@
       "lua_widget.magpie_dashboard.active": "En cours",
       "lua_widget.magpie_dashboard.done": "Terminée",
       "lua_widget.magpie_dashboard.failed": "Échec",
-      "lua_widget.magpie_dashboard.fallback": "Route de secours"
+      "lua_widget.magpie_dashboard.fallback": "Route de secours",
+      "lua_widget.magpie_dashboard.card_tone": "Couleur des cartes",
+      "lua_widget.magpie_dashboard.card_light": "Clair",
+      "lua_widget.magpie_dashboard.card_dark": "Sombre",
+      "lua_widget.magpie_dashboard.balance_trend": "Historique du solde",
+      "lua_widget.magpie_dashboard.remaining_trend": "Quota restant · {0}"
     },
     "ja-JP": {
       "lua_widget.magpie_dashboard.name": "Magpie ダッシュボード",
@@ -446,7 +483,12 @@
       "lua_widget.magpie_dashboard.active": "処理中",
       "lua_widget.magpie_dashboard.done": "完了",
       "lua_widget.magpie_dashboard.failed": "失敗",
-      "lua_widget.magpie_dashboard.fallback": "代替ルート"
+      "lua_widget.magpie_dashboard.fallback": "代替ルート",
+      "lua_widget.magpie_dashboard.card_tone": "カードの配色",
+      "lua_widget.magpie_dashboard.card_light": "ライト",
+      "lua_widget.magpie_dashboard.card_dark": "ダーク",
+      "lua_widget.magpie_dashboard.balance_trend": "残高の推移",
+      "lua_widget.magpie_dashboard.remaining_trend": "{0}の残り割り当て"
     },
     "ko-KR": {
       "lua_widget.magpie_dashboard.name": "Magpie 대시보드",
@@ -493,7 +535,12 @@
       "lua_widget.magpie_dashboard.active": "진행 중",
       "lua_widget.magpie_dashboard.done": "완료",
       "lua_widget.magpie_dashboard.failed": "실패",
-      "lua_widget.magpie_dashboard.fallback": "대체 경로"
+      "lua_widget.magpie_dashboard.fallback": "대체 경로",
+      "lua_widget.magpie_dashboard.card_tone": "카드 색상",
+      "lua_widget.magpie_dashboard.card_light": "밝게",
+      "lua_widget.magpie_dashboard.card_dark": "어둡게",
+      "lua_widget.magpie_dashboard.balance_trend": "잔액 추이",
+      "lua_widget.magpie_dashboard.remaining_trend": "남은 한도 · {0}"
     },
     "pt-BR": {
       "lua_widget.magpie_dashboard.name": "Painel do Magpie",
@@ -540,7 +587,12 @@
       "lua_widget.magpie_dashboard.active": "Em andamento",
       "lua_widget.magpie_dashboard.done": "Concluída",
       "lua_widget.magpie_dashboard.failed": "Falhou",
-      "lua_widget.magpie_dashboard.fallback": "Rota alternativa"
+      "lua_widget.magpie_dashboard.fallback": "Rota alternativa",
+      "lua_widget.magpie_dashboard.card_tone": "Cor dos cartões",
+      "lua_widget.magpie_dashboard.card_light": "Claro",
+      "lua_widget.magpie_dashboard.card_dark": "Escuro",
+      "lua_widget.magpie_dashboard.balance_trend": "Histórico do saldo",
+      "lua_widget.magpie_dashboard.remaining_trend": "Cota restante · {0}"
     }
   },
   "preview": "workshop-preview.png"

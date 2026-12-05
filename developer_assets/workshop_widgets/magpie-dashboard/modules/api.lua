@@ -44,7 +44,7 @@ local function timestamp(value)
     local days = era * 146097 + year * 365 + math.floor(year / 4) - math.floor(year / 100)
         + math.floor((153 * month + 2) / 5) + d - 1 - 719468
     local seconds = days * 86400 + tonumber(h) * 3600 + (tonumber(mi) - offset) * 60 + tonumber(s)
-    local milliseconds = math.floor((tonumber(fraction) or 0) * 1000)
+    local milliseconds = tonumber((fraction:sub(2) .. "000"):sub(1, 3)) or 0
     return seconds * 1000 + milliseconds
 end
 
@@ -63,6 +63,22 @@ local function quotaIdentity(provider, user)
     return (provider or "") .. "\n" .. (user or "")
 end
 
+local function balanceTrend(raw)
+    local trend, points = object(raw), {}
+    local samples = object(trend.points)
+    local stride = math.max(1, math.ceil((#samples - 1) / 127))
+    local function append(rawPoint)
+        local point = object(rawPoint)
+        local at, value = timestamp(point.at), number(point.amount)
+        if at and value then points[#points + 1] = { at = at, value = value } end
+    end
+    for index = 1, #samples - 1, stride do append(samples[index]) end
+    append(samples[#samples])
+    if #points > 1 then
+        return { points = points, currency = text(trend.currency), emptyAt = timestamp(trend.runsOut) }
+    end
+end
+
 function M.quota(payload)
     if type(payload.data) ~= "table" or payload.data == json.null then return nil end
     local cards = {}
@@ -77,6 +93,7 @@ function M.quota(payload)
                 id = quotaIdentity(provider, user),
                 name = name, user = masked(user), plan = text(card.plan),
                 balance = text(card.balance), resetCount = number(resets.count),
+                balanceTrend = balanceTrend(card.balanceTrend),
                 resetExpiry = timestamp(resets["until"]),
                 windows = {},
             }
@@ -109,30 +126,30 @@ function M.history(payload)
             if label then
                 local points, current = {}, nil
                 local samples = object(line.points)
-                for index = math.max(1, #samples - 95), #samples do
+                for index = math.max(1, #samples - 127), #samples do
                     local point = object(samples[index])
                     local left, at = percent(point.left), timestamp(point.at)
                     if at and left then
-                        current = { left = left, at = at, reset = timestamp(point.resetsAt) }
+                        current = { value = left, at = at, reset = timestamp(point.resetsAt) }
                         points[#points + 1] = current
                     end
                 end
                 if current then
                     local series, earliest = {}, nil
                     for _, point in ipairs(points) do
-                        if point.reset == current.reset then
-                            series[#series + 1] = point.left
+                        if point.reset == current.reset and (not current.reset or point.at < current.reset) then
+                            series[#series + 1] = point
                             if not earliest then earliest = point end
                         end
                     end
                     local emptyAt
                     if earliest and current.reset and current.at - earliest.at >= 600000
-                        and earliest.left > current.left and current.left > 0 then
-                        local projected = current.at + (current.at - earliest.at) * current.left
-                            / (earliest.left - current.left)
+                        and earliest.value > current.value and current.value > 0 then
+                        local projected = current.at + (current.at - earliest.at) * current.value
+                            / (earliest.value - current.value)
                         if projected < current.reset then emptyAt = math.floor(projected) end
                     end
-                    windows[label] = { values = series, emptyAt = emptyAt }
+                    windows[label] = { points = series, emptyAt = emptyAt }
                 end
             end
         end
