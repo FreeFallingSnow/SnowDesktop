@@ -1403,8 +1403,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
         const auto accountId = snowdesktop::widget::ReadSteamActiveUserAccountId();
         if (accountId.empty())
         {
-            done(snowdesktop::winui::WidgetsPageHostOperationResult::Failure(
-                _LW("settings.widgets.workshop.accountChanged")));
+            done({ .uninstallLocally = true });
             return;
         }
         std::vector<std::string> expectedPackageIds;
@@ -1435,6 +1434,11 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
             {
                 if (done)
                 {
+                    if (result.errorCode == "steam_not_logged_on")
+                    {
+                        done({ .uninstallLocally = true });
+                        return;
+                    }
                     auto message = Utf8ToWide(result.error);
                     if (result.errorCode == "item_not_subscribed_for_account")
                         message = _LW("settings.widgets.workshop.notSubscribedForAccount");

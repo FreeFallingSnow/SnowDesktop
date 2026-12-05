@@ -904,12 +904,13 @@ struct WidgetsPageBackend::Impl final
     }
 
     void SetFeedback(WidgetsPageFeedbackSeverity severity,
-        std::wstring message, std::string titleKey = {})
+        std::wstring message, std::string titleKey = {}, bool managementOnly = false)
     {
         state->feedback.severity = severity;
         state->feedback.titleKey = std::move(titleKey);
         state->feedback.title.clear();
         state->feedback.message = std::move(message);
+        state->feedback.managementOnly = managementOnly;
     }
 
     void ClearFeedback()
@@ -1345,6 +1346,9 @@ struct WidgetsPageBackend::Impl final
             using SyncIssue = SteamWorkshopPackageMetadata::SyncIssue;
             state->workshopSyncSeverity = WidgetsPageFeedbackSeverity::None;
             state->workshopSyncAffectedItems.clear();
+            state->workshopSyncLog = Utf8ToWide(workshopMetadata.syncDiagnostic);
+            state->workshopSyncCacheIssue = workshopMetadata.cacheIssue;
+            state->workshopSyncPackageIssue = workshopMetadata.packageValidationFailed || !workshopInstallFailures.empty();
             if (workshopMetadata.syncIssue == SyncIssue::Failed)
                 state->workshopSyncSeverity = WidgetsPageFeedbackSeverity::Error;
             else if (workshopMetadata.syncIssue == SyncIssue::Partial ||
@@ -1357,6 +1361,9 @@ struct WidgetsPageBackend::Impl final
                 {
                     const auto id = snowdesktop::widget::SteamPublishedFileId(failure.externalItemId);
                     if (!id.empty()) affected.insert(id);
+                    if (state->workshopSyncLog.size() < 16384)
+                        state->workshopSyncLog += L"\r\n[Workshop component] item=" + Utf8ToWide(id) +
+                            L" package=" + Utf8ToWide(failure.packageId) + L"\r\n" + Utf8ToWide(failure.error);
                 }
                 constexpr std::size_t maxShown = 6;
                 const auto count = (std::min)(affected.size(), maxShown);
@@ -1364,6 +1371,11 @@ struct WidgetsPageBackend::Impl final
                 state->workshopSyncAffectedItems = JoinWorkshopIds(
                     std::vector<std::string>(affected.begin(), end));
                 if (end != affected.end()) state->workshopSyncAffectedItems += L", …";
+            }
+            if (state->workshopSyncLog.size() > 16384)
+            {
+                state->workshopSyncLog.resize(16384);
+                state->workshopSyncLog += L"\r\n…";
             }
             state->developerOverridesVisible =
                 options.developerOverridesVisible &&
@@ -1819,6 +1831,7 @@ struct WidgetsPageBackend::Impl final
     void FinishTask(WidgetsPageHostOperationResult result,
         std::string_view successKey = {})
     {
+        const bool uninstalling = state->task.kind == WidgetsPageTaskKind::Uninstalling;
         activeTaskId = 0;
         state->task = {};
         if (result.succeeded)
@@ -1827,7 +1840,7 @@ struct WidgetsPageBackend::Impl final
             if (message.empty() && !successKey.empty())
                 message = L(successKey);
             SetFeedback(WidgetsPageFeedbackSeverity::Success,
-                std::move(message));
+                std::move(message), {}, uninstalling);
             NotifyHostStateChanged();
             (void)CaptureInstalledState();
         }
@@ -1838,7 +1851,7 @@ struct WidgetsPageBackend::Impl final
                     "app.settings.widgets_error_operation_failed",
                     L"The component operation failed.");
             SetFeedback(WidgetsPageFeedbackSeverity::Error,
-                std::move(result.message), "settings.status.error");
+                std::move(result.message), "settings.status.error", uninstalling);
         }
         Publish();
     }
@@ -1856,6 +1869,12 @@ struct WidgetsPageBackend::Impl final
                 operation.generation, operation.activation,
                 operation.taskId, generation, activation, activeTaskId))
         {
+            MaybeStartDeferredSourceDiscovery();
+            return;
+        }
+        if (result.uninstallLocally)
+        {
+            (void)UninstallLocalPackage(WideToUtf8(state->task.packageId), true);
             MaybeStartDeferredSourceDiscovery();
             return;
         }
@@ -3419,7 +3438,7 @@ struct WidgetsPageBackend::Impl final
             SetFeedback(WidgetsPageFeedbackSeverity::Error,
                 L("app.settings.widgets_error_uninstall_unavailable",
                     L"This component cannot be uninstalled."),
-                "settings.status.error");
+                "settings.status.error", true);
             Publish();
             return false;
         }
@@ -3432,7 +3451,7 @@ struct WidgetsPageBackend::Impl final
             workshopExternalItemId = source->externalItemId;
         else if (const InstalledWidgetPackageSnapshot* snapshot =
                      FindSnapshotPackage(request.packageId);
-                 snapshot && !snapshot->workshopExternalItemId.empty())
+                 !source && snapshot && snapshot->sourceId == L"steam-workshop")
         {
             workshopExternalItemId =
                 WideToUtf8(snapshot->workshopExternalItemId);
@@ -3488,6 +3507,11 @@ struct WidgetsPageBackend::Impl final
             }
         }
 
+        return UninstallLocalPackage(packageId, !workshopExternalItemId.empty());
+    }
+
+    bool UninstallLocalPackage(const std::string& packageId, bool deferWorkshopRestore)
+    {
         std::vector<std::wstring> instances;
         for (const LuaWidget& widget : engine.GetWidgets())
             if (!widget.preview && widget.packageId == packageId)
@@ -3496,7 +3520,7 @@ struct WidgetsPageBackend::Impl final
             engine.UnloadWidget(instance);
 
         std::string error;
-        if (!WidgetEngine::UninstallWidgetPackage(packageId, error))
+        if (!WidgetEngine::UninstallWidgetPackage(packageId, error, deferWorkshopRestore))
         {
             // UnloadWidget removes runtime records, so ReloadWidget cannot
             // resurrect them directly. Ask DesktopApp to reconcile its
@@ -3506,9 +3530,11 @@ struct WidgetsPageBackend::Impl final
                 Utf8ToWide(error)));
             return false;
         }
-        engine.RevokeFilesystemHandlesForPackage(packageId);
+        if (!deferWorkshopRestore)
+            engine.RevokeFilesystemHandlesForPackage(packageId);
         FinishTask(WidgetsPageHostOperationResult::Success(),
-            "app.settings.widgets_uninstall_ok");
+            deferWorkshopRestore ? "settings.widgets.workshop.uninstalledOffline"
+                : "app.settings.widgets_uninstall_ok");
         return true;
     }
 

@@ -10,25 +10,6 @@
 
 namespace snowdesktop::widget
 {
-namespace
-{
-bool DigitsOnly(std::string_view value)
-{
-    return !value.empty() && std::all_of(value.begin(), value.end(),
-        [](unsigned char character)
-        {
-            return character >= '0' && character <= '9';
-        });
-}
-}
-
-std::string SteamPublishedFileId(std::string_view externalItemId)
-{
-    const std::size_t separator = externalItemId.find('@');
-    const std::string_view id = externalItemId.substr(0, separator);
-    return DigitsOnly(id) ? std::string(id) : std::string{};
-}
-
 std::unordered_map<std::string, std::string>
 BuildSteamWorkshopPackageAssociations(
     const SteamWorkshopSubscriptionSnapshot& snapshot)
@@ -230,7 +211,8 @@ SteamLibrarySubscriptions BuildSteamWorkshopLibraryHistory(
 
 SteamWorkshopSyncPlan BuildSteamWorkshopSyncPlan(
     const std::vector<InstalledPackage>& installed,
-    const SteamWorkshopSubscriptionSnapshot& snapshot)
+    const SteamWorkshopSubscriptionSnapshot& snapshot,
+    const SteamWorkshopOfflineUninstalls& offlineUninstalls)
 {
     SteamWorkshopSyncPlan plan;
     if (!snapshot.CanSynchronize()) return plan;
@@ -273,6 +255,10 @@ SteamWorkshopSyncPlan BuildSteamWorkshopSyncPlan(
             SteamPublishedFileId(available.source.externalItemId);
         if (available.source.providerId != "steam-workshop" ||
             publishedFileId.empty() || !subscribed.contains(publishedFileId))
+            continue;
+        if (offlineUninstalls.contains(publishedFileId) &&
+            !std::binary_search(snapshot.onlineRestorePublishedFileIds.begin(),
+                snapshot.onlineRestorePublishedFileIds.end(), publishedFileId))
             continue;
         if (!plannedPackages.insert(available.manifest.id).second)
         {

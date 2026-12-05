@@ -404,6 +404,8 @@ struct WidgetsPageFeedbackSnapshot
     std::string titleKey;
     std::wstring title;
     std::wstring message;
+    bool managementOnly = false;
+    bool operator==(const WidgetsPageFeedbackSnapshot&) const = default;
 };
 
 /**
@@ -442,6 +444,9 @@ struct WidgetsPageSnapshot
     WidgetsPageFeedbackSnapshot feedback;
     WidgetsPageFeedbackSeverity workshopSyncSeverity = WidgetsPageFeedbackSeverity::None;
     std::wstring workshopSyncAffectedItems;
+    std::wstring workshopSyncLog;
+    bool workshopSyncCacheIssue = false;
+    bool workshopSyncPackageIssue = false;
     bool developerOverridesVisible = false;
 };
 

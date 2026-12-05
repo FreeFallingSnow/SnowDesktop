@@ -8,6 +8,7 @@
 #include "common/utils.h"
 #include "steam_app_identity.h"
 #include "steam_child_environment.h"
+#include "steam_workshop_account_cache.h"
 #include "steam_workshop_cache.h"
 #include "steam_workshop_validation_cache.h"
 #include "widget/packages/widget_package_manager.h"
@@ -23,6 +24,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <mutex>
 #include <string_view>
 #include <thread>
 #include <unordered_set>
@@ -832,11 +834,20 @@ SteamWorkshopSubscriptionSnapshot SteamWorkshopSource::QuerySubscriptions(
         std::chrono::steady_clock::now() + std::chrono::milliseconds(500));
     if (!validated)
     {
-        // Package readiness is independent of subscriptions already read
-        // from ACF. A slow archive must not block local unsubscribe sync.
-        if (!snapshot.warning.empty()) snapshot.warning += " | ";
-        snapshot.warning += "Steam Workshop package validation query timed out; packages skipped";
-        trace("phase=validation.wait.end result=pending");
+        bool failed = !job;
+        if (job)
+        {
+            std::lock_guard lock(job->mutex);
+            failed = job->done && !job->value;
+        }
+        if (failed)
+        {
+            snapshot.packageValidationFailed = true;
+            if (!snapshot.warning.empty()) snapshot.warning += " | ";
+            snapshot.warning += "Steam Workshop package validation worker failed";
+        }
+        trace(failed ? "phase=validation.wait.end result=failed" :
+            "phase=validation.wait.end result=pending");
         error.clear();
         return snapshot;
     }
@@ -950,6 +961,54 @@ SteamWorkshopSource::QuerySubscriptionsOnline(
         snapshot.subscribedPublishedFileIds.end());
     error.clear();
     return snapshot;
+}
+
+std::vector<std::string> SteamWorkshopSource::FindOnlineRestores(
+    const SteamWorkshopSubscriptionSnapshot& snapshot,
+    const SteamWorkshopOfflineUninstalls& offlineUninstalls) const
+{
+    if (offlineUninstalls.empty() || snapshot.activeSteamAccountId.empty()) return {};
+    std::vector<std::string> candidates;
+    for (const auto& package : snapshot.installable)
+    {
+        auto item = SteamPublishedFileId(package.source.externalItemId);
+        if (offlineUninstalls.contains(item)) candidates.push_back(std::move(item));
+    }
+    if (candidates.empty()) return {};
+    const auto steamId = ReadSteamActiveUserSteamId();
+    if (steamId.empty() || snapshot.activeSteamAccountId != ReadSteamActiveUserAccountId()) return {};
+
+    std::string error;
+    const auto libraries = DiscoverSteamLibraryRoots(snowdesktop::kSnowDesktopSteamAppId, error);
+    const auto current = ReadCurrentSteamWorkshopLocalCache(libraries, snowdesktop::kSnowDesktopSteamAppId);
+    if (!current.authoritative || current.partial || steamId != ReadSteamActiveUserSteamId()) return {};
+    std::erase_if(candidates, [&](const auto& id) {
+        return !std::binary_search(current.subscribedPublishedFileIds.begin(),
+            current.subscribedPublishedFileIds.end(), id);
+    });
+    if (candidates.empty()) return {};
+
+    // Only pending restores request Steam status. A reconnect for the same
+    // account is retried by the next maintenance interval.
+    static std::mutex statusMutex;
+    static std::string lastAccount;
+    static std::chrono::steady_clock::time_point lastQuery;
+    {
+        std::lock_guard lock(statusMutex);
+        const auto now = std::chrono::steady_clock::now();
+        if (lastAccount == steamId && now - lastQuery < std::chrono::minutes(1)) return {};
+        lastAccount = steamId;
+        lastQuery = now;
+    }
+    BridgeResult status;
+    if (!RunBridge({ L"status" }, 10, status, error) ||
+        JsonUint32(status.finalObject, "protocolVersion") != 1u ||
+        JsonUint32(status.finalObject, "appId") != snowdesktop::kSnowDesktopSteamAppId ||
+        !JsonBoolean(status.finalObject, "loggedOn").value_or(false) ||
+        JsonString(status.finalObject, "steamId").value_or("") != steamId ||
+        steamId != ReadSteamActiveUserSteamId()) return {};
+    std::sort(candidates.begin(), candidates.end());
+    return candidates;
 }
 
 SteamWorkshopUnsubscribeResult SteamWorkshopSource::Unsubscribe(

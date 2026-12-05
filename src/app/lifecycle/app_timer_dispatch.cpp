@@ -350,6 +350,7 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
         return std::pair(WidgetEngine::GetSteamWorkshopSubscriptionHistory(),
             WidgetEngine::GetSteamWorkshopLibrarySubscriptionHistory());
     }();
+    auto offlineUninstalls = WidgetEngine::GetSteamWorkshopOfflineUninstalls();
     auto packageStaging =
         WidgetEngine::GetWidgetPackagePaths().staging;
     const auto state = steamWorkshopSubscriptionPollState_;
@@ -371,6 +372,7 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
         installedPackages = std::move(installedPackages),
         subscriptionHistory = std::move(subscriptionHistory),
         libraryHistory = std::move(libraryHistory), packageStaging = std::move(packageStaging),
+        offlineUninstalls = std::move(offlineUninstalls),
         confirmedUnsubscriptions = std::move(confirmedUnsubscriptions)]() mutable
     {
         snowdesktop::performance::Scope queryTrace("shared.maintenance", "steam.query.worker");
@@ -381,8 +383,8 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
             " registered=" +
             std::to_string(installedPackages->size()));
         trace("phase=theme_probe.begin");
-        // Background reconciliation consumes only Steam's local manifests and
-        // completed downloads. It must never start a Steam API process.
+        // Theme reconciliation consumes only Steam's local manifests and
+        // completed downloads.
         try
         {
             using namespace snowdesktop;
@@ -403,7 +405,7 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
         catch (...) { /* Failed/partial queries never remove installed themes. */ }
         trace("phase=theme_probe.end");
         auto snapshot =
-            WidgetEngine::QuerySteamWorkshopSubscriptions(locale, queryId);
+            WidgetEngine::QuerySteamWorkshopSubscriptions(locale, queryId, offlineUninstalls);
         // Completions are queued only after the bridge accepts the user's
         // unsubscribe, and this query began after that acknowledgement.
         const auto activeAccount = confirmedUnsubscriptions.empty()
@@ -418,7 +420,7 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
         snowdesktop::widget::ResolveSteamWorkshopSubscriptionRemovals(
             snapshot, subscriptionHistory, *installedPackages, libraryHistory);
         auto plan = WidgetEngine::PrepareSteamWorkshopSubscriptionArtifacts(snapshot,
-            *installedPackages, packageStaging);
+            *installedPackages, packageStaging, offlineUninstalls);
         {
             std::lock_guard lock(state->mutex);
             state->ready = SteamWorkshopSubscriptionPollState::ReadyQuery{

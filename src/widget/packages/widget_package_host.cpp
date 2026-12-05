@@ -8,6 +8,7 @@
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
 #include "steam/steam_entitlement.h"
+#include "steam/steam_workshop_cache.h"
 #include "steam/steam_workshop_diagnostics.h"
 #include "steam/steam_workshop_source.h"
 #include "widget/permissions/widget_permission_broker.h"
@@ -548,7 +549,8 @@ snowdesktop::widget::SteamWorkshopUnsubscribeResult WidgetEngine::UnsubscribeSte
 
 snowdesktop::widget::SteamWorkshopSubscriptionSnapshot
 WidgetEngine::QuerySteamWorkshopSubscriptions(
-    const std::string& locale, std::uint64_t diagnosticQueryId)
+    const std::string& locale, std::uint64_t diagnosticQueryId,
+    const snowdesktop::widget::SteamWorkshopOfflineUninstalls& offlineUninstalls)
 {
     const auto trace = [diagnosticQueryId](std::string_view message) {
         snowdesktop::widget::WriteSteamWorkshopDiagnostic(diagnosticQueryId, message);
@@ -565,9 +567,7 @@ WidgetEngine::QuerySteamWorkshopSubscriptions(
         query.locale = locale;
         query.limit = std::numeric_limits<std::size_t>::max();
         std::string error;
-        // Runtime subscription reconciliation is deliberately local-only.
-        // Steam's ACF is the subscription authority and content/<appid> is the
-        // download authority; SteamAPI is reserved for explicit user actions.
+        // Routine reconciliation reads only Steam's local Workshop cache.
         snapshot = source.QuerySubscriptions(query, error, trace);
         if (!error.empty()) snapshot.error = std::move(error);
     }
@@ -581,6 +581,15 @@ WidgetEngine::QuerySteamWorkshopSubscriptions(
     {
         snapshot = {};
         snapshot.error = "Steam Workshop subscription query failed";
+    }
+    if (!offlineUninstalls.empty() && snapshot.CanSynchronize())
+    {
+        try
+        {
+            snowdesktop::widget::SteamWorkshopSource source;
+            snapshot.onlineRestorePublishedFileIds = source.FindOnlineRestores(snapshot, offlineUninstalls);
+        }
+        catch (...) { trace("phase=offline_restore.status_unavailable"); }
     }
     {
         using SyncIssue = snowdesktop::widget::SteamWorkshopPackageMetadata::SyncIssue;
@@ -599,6 +608,14 @@ WidgetEngine::QuerySteamWorkshopSubscriptions(
             snowdesktop::widget::SteamWorkshopQueryFailureLogLevel(snapshot.error) ==
                 DiagnosticLogLevel::Error)
             cache.metadata.syncIssue = SyncIssue::Failed;
+        cache.metadata.syncDiagnostic.clear();
+        cache.metadata.cacheIssue = snapshot.partial && !snapshot.warning.empty();
+        cache.metadata.packageValidationFailed = snapshot.packageValidationFailed;
+        if (cache.metadata.syncIssue != SyncIssue::None)
+        {
+            cache.metadata.syncDiagnostic = "[WorkshopSync] query=" + std::to_string(diagnosticQueryId) +
+                "\r\n" + (snapshot.error.empty() ? snapshot.warning : snapshot.error);
+        }
     }
     snapshot.diagnosticQueryId = diagnosticQueryId;
     trace("phase=query.end subscribed=" + std::to_string(snapshot.subscribedPublishedFileIds.size()) +
@@ -625,14 +642,20 @@ snowdesktop::widget::InstalledPackageCatalog WidgetEngine::SnapshotWidgetPackage
     return GetWidgetPackageManager().CatalogSnapshot();
 }
 
+snowdesktop::widget::SteamWorkshopOfflineUninstalls WidgetEngine::GetSteamWorkshopOfflineUninstalls()
+{
+    return GetWidgetPackageManager().OfflineSteamUninstalls();
+}
+
 snowdesktop::widget::SteamWorkshopSyncPlan WidgetEngine::PrepareSteamWorkshopSubscriptionArtifacts(
     snowdesktop::widget::SteamWorkshopSubscriptionSnapshot& snapshot,
     const std::vector<snowdesktop::widget::InstalledPackage>& installed,
-    const std::filesystem::path& stagingRoot)
+    const std::filesystem::path& stagingRoot,
+    const snowdesktop::widget::SteamWorkshopOfflineUninstalls& offlineUninstalls)
 {
     if (!snapshot.CanSynchronize()) return {};
     auto plan = snowdesktop::widget::BuildSteamWorkshopSyncPlan(
-        installed, snapshot);
+        installed, snapshot, offlineUninstalls);
     const auto trace = [&](std::string_view message) {
         snowdesktop::widget::WriteSteamWorkshopDiagnostic(snapshot.diagnosticQueryId, message);
     };
@@ -756,7 +779,8 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
     if (currentCatalog != preparedCatalog)
     {
         snowdesktop::performance::Scope planTrace("shared.maintenance", "steam.apply.plan");
-        updatedPlan.emplace(snowdesktop::widget::BuildSteamWorkshopSyncPlan(*currentCatalog, snapshot));
+        updatedPlan.emplace(snowdesktop::widget::BuildSteamWorkshopSyncPlan(*currentCatalog, snapshot,
+            manager.OfflineSteamUninstalls()));
     }
     const auto& plan = updatedPlan ? *updatedPlan : preparedPlan;
     const auto trace = [&](std::string_view message) {
@@ -821,6 +845,9 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
 
         const std::string publishedFileId = snowdesktop::widget::
             SteamPublishedFileId(action.externalItemId);
+        const bool restoring = manager.OfflineSteamUninstalls().contains(publishedFileId);
+        if (restoring && snapshot.activeSteamAccountId != snowdesktop::widget::ReadSteamActiveUserAccountId())
+            continue;
         if (const auto rejected = RejectedSteamWorkshopArchive(snapshot, publishedFileId))
         {
             result.errors.push_back(action.packageId + ": " + *rejected);
@@ -863,6 +890,12 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
         if (installedOk && verified)
         {
             ForgetRejectedSteamWorkshopArchive(publishedFileId);
+            if (restoring)
+            {
+                std::string restoreRecordError;
+                if (!manager.CompleteOfflineSteamRestore(publishedFileId, restoreRecordError))
+                    result.errors.push_back(action.packageId + ": " + restoreRecordError);
+            }
             if (action.kind ==
                 snowdesktop::widget::SteamWorkshopSyncActionKind::Install)
                 ++result.installed;
@@ -1105,6 +1138,10 @@ bool WidgetEngine::InstallAndVerifyWidgetPackageFromSource(
         {
             ForgetRejectedSteamWorkshopArchive(workshopItem);
             ClearSteamWorkshopInstallFailure(installed.manifest.id);
+            std::string restoreRecordError;
+            if (!manager.CompleteOfflineSteamRestore(workshopItem, restoreRecordError))
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Steam,
+                    Utf8ToWide(restoreRecordError).c_str(), DiagnosticLogLevel::Warning);
         }
         else
         {
@@ -1233,9 +1270,9 @@ bool WidgetEngine::RollbackWidgetPackage(const std::string& packageId,
 }
 
 bool WidgetEngine::UninstallWidgetPackage(const std::string& packageId,
-    std::string& error)
+    std::string& error, bool deferWorkshopRestore)
 {
-    return GetWidgetPackageManager().Uninstall(packageId, error);
+    return GetWidgetPackageManager().Uninstall(packageId, error, deferWorkshopRestore);
 }
 
 bool WidgetEngine::GetWidgetDefaultSpan(const std::wstring& filename, int& columns, int& rows)

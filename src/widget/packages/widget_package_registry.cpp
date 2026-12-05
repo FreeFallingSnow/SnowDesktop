@@ -44,6 +44,7 @@ bool WidgetPackageManager::Registry::Load(const PackagePaths& paths,
     disabledDevelopmentIds.clear();
     steamSubscriptionsByAccount.clear();
     steamLibrarySubscriptionsByAccount.clear();
+    steamOfflineUninstalls.clear();
     std::error_code ec;
     if (!std::filesystem::exists(paths.registry, ec)) return true;
     std::string text;
@@ -208,6 +209,12 @@ bool WidgetPackageManager::Registry::Load(const PackagePaths& paths,
                     subscriptions.end()), subscriptions.end());
             }
         }
+    }
+    if (const JsonValue* items = root.Find("steamOfflineUninstalls"); items && items->IsObject())
+    {
+        for (const auto& [id, enabled] : items->object)
+            if (DecimalIdentifier(id) && enabled.type == JsonValue::Type::Boolean)
+                steamOfflineUninstalls.emplace(id, enabled.boolean);
     }
     return true;
 }
@@ -420,8 +427,25 @@ bool WidgetPackageManager::Registry::Save(const std::filesystem::path& path,
         out << '}';
     }
     if (!accounts.empty()) out << '\n';
-    out << "  }\n}\n";
+    out << "  },\n  \"steamOfflineUninstalls\": {";
+    bool first = true;
+    for (const auto& [id, enabled] : steamOfflineUninstalls)
+    {
+        if (!first) out << ',';
+        first = false;
+        out << '\"' << JsonEscape(id) << "\":" << (enabled ? "true" : "false");
+    }
+    out << "}\n}\n";
     return atomic_file::WriteAll(path, out.str(), {}, &error);
+}
+
+bool WidgetPackageManager::CompleteOfflineSteamRestore(
+    const std::string& publishedFileId, std::string& error)
+{
+    auto item = registry_.steamOfflineUninstalls.extract(publishedFileId);
+    if (item.empty() || registry_.Save(paths_.registry, error)) return true;
+    registry_.steamOfflineUninstalls.insert(std::move(item));
+    return false;
 }
 
 std::unordered_map<std::string, std::vector<std::string>>

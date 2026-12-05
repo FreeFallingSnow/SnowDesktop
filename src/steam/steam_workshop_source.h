@@ -33,6 +33,9 @@ public:
         SteamWorkshopDiagnosticSink diagnostic = {});
     SteamWorkshopSubscriptionSnapshot QuerySubscriptionsOnline(
         const PackageQuery& query, std::string& error);
+    std::vector<std::string> FindOnlineRestores(
+        const SteamWorkshopSubscriptionSnapshot& snapshot,
+        const SteamWorkshopOfflineUninstalls& offlineUninstalls) const;
     SteamWorkshopUnsubscribeResult Unsubscribe(const std::string& externalItemId,
         const std::string& expectedAccountId) const;
     std::vector<PackageDetails> Query(const PackageQuery& query,

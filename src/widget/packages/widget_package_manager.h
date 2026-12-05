@@ -42,6 +42,9 @@ public:
     std::unordered_map<std::string, std::vector<std::string>>
         SteamSubscriptionHistory() const;
     SteamLibrarySubscriptionHistory SteamLibraryHistory() const;
+    const SteamWorkshopOfflineUninstalls& OfflineSteamUninstalls() const
+    { return registry_.steamOfflineUninstalls; }
+    bool CompleteOfflineSteamRestore(const std::string& publishedFileId, std::string& error);
     bool UpdateSteamSubscriptionHistory(const std::string& accountId,
         const std::vector<std::string>& publishedFileIds,
         std::string& error,
@@ -109,7 +112,8 @@ public:
     bool TrimInstalledVersions(std::string& error, std::string_view packageId = {});
     bool QuarantineInactiveVersion(const InstalledPackage& package,
         std::string& error);
-    bool Uninstall(const std::string& packageId, std::string& error);
+    bool Uninstall(const std::string& packageId, std::string& error,
+        bool deferWorkshopRestore = false);
 
     static std::string Sha256File(const std::filesystem::path& path);
     static std::string GenerateUuid();
@@ -157,6 +161,7 @@ private:
         std::unordered_map<std::string, std::unordered_set<std::string>>
             steamSubscriptionsByAccount;
         SteamLibrarySubscriptionHistory steamLibrarySubscriptionsByAccount;
+        SteamWorkshopOfflineUninstalls steamOfflineUninstalls;
     };
 
     struct CatalogScan;

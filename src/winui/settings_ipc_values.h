@@ -74,7 +74,7 @@ SD_IPC_FIELDS(winui::InstalledWidgetPackageSnapshot,
     v.instances, v.canExportDevelopmentPackage, v.nativeHelpers, v.hasInstalledVersion,
     v.workshopSubscriberAccounts);
 SD_IPC_FIELDS(winui::WidgetsPageHostOperationResult,
-    v.succeeded, v.changed, v.message);
+    v.succeeded, v.changed, v.message, v.uninstallLocally);
 SD_IPC_FIELDS(winui::WidgetPermissionEditorRequest,
     v.packageId, v.packageName, v.version, v.sourceId,
     v.sourceExternalItemId, v.scopeFingerprint, v.permissionState, v.canRevoke,
@@ -93,7 +93,7 @@ SD_IPC_FIELDS(winui::WidgetsPageTaskSnapshot,
     v.taskId, v.kind, v.packageId, v.sourceId,
     v.status, v.cancellable, v.progress);
 SD_IPC_FIELDS(winui::WidgetsPageFeedbackSnapshot,
-    v.severity, v.titleKey, v.title, v.message);
+    v.severity, v.titleKey, v.title, v.message, v.managementOnly);
 SD_IPC_FIELDS(winui::WidgetsPageSnapshot,
     v.generation, v.revision, v.searchRevision, v.searchQuery,
     v.installed, v.agentSkills, v.agentSkillTargetMask, v.agentSkillStatusError,
@@ -102,7 +102,8 @@ SD_IPC_FIELDS(winui::WidgetsPageSnapshot,
     v.task, v.feedback, v.developerOverridesVisible,
     v.controlAgentSkills, v.controlAgentSkillTargetMask,
     v.controlAgentSkillStatusError, v.controlAgentSkillActionStatus,
-    v.workshopSyncSeverity, v.workshopSyncAffectedItems);
+    v.workshopSyncSeverity, v.workshopSyncAffectedItems, v.workshopSyncLog,
+    v.workshopSyncCacheIssue, v.workshopSyncPackageIssue);
 SD_IPC_FIELDS(winui::WidgetsPageRequest,
     v.command, v.taskId, v.searchRevision, v.query,
     v.packageId, v.sourceId, v.externalItemId, v.version,

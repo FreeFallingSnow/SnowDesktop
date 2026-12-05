@@ -795,7 +795,9 @@ public:
         const std::string& externalItemId, const std::string& expectedAccountId);
     static snowdesktop::widget::SteamWorkshopSubscriptionSnapshot
         QuerySteamWorkshopSubscriptions(const std::string& locale,
-            std::uint64_t diagnosticQueryId = 0);
+            std::uint64_t diagnosticQueryId = 0,
+            const snowdesktop::widget::SteamWorkshopOfflineUninstalls& offlineUninstalls = {});
+    static snowdesktop::widget::SteamWorkshopOfflineUninstalls GetSteamWorkshopOfflineUninstalls();
     static snowdesktop::widget::SteamWorkshopSubscriptionHistory
         GetSteamWorkshopSubscriptionHistory();
     static snowdesktop::widget::SteamLibrarySubscriptionHistory
@@ -804,7 +806,8 @@ public:
     static snowdesktop::widget::SteamWorkshopSyncPlan PrepareSteamWorkshopSubscriptionArtifacts(
         snowdesktop::widget::SteamWorkshopSubscriptionSnapshot& snapshot,
         const std::vector<snowdesktop::widget::InstalledPackage>& installed,
-        const std::filesystem::path& stagingRoot);
+        const std::filesystem::path& stagingRoot,
+        const snowdesktop::widget::SteamWorkshopOfflineUninstalls& offlineUninstalls = {});
     static snowdesktop::widget::SteamWorkshopPackageMetadata
         CachedSteamWorkshopPackageMetadata();
     static std::vector<snowdesktop::widget::SteamWorkshopInstallFailure>
@@ -868,7 +871,7 @@ public:
     static bool RollbackWidgetPackage(const std::string& packageId,
         const std::string& version, std::string& error);
     static bool UninstallWidgetPackage(const std::string& packageId,
-        std::string& error);
+        std::string& error, bool deferWorkshopRestore = false);
 
     /**
      * @brief 检查小部件是否拥有指定运行时权限

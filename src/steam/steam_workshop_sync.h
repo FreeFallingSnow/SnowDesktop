@@ -34,6 +34,9 @@ struct SteamWorkshopPackageMetadata
     std::unordered_map<std::string, std::vector<std::string>> subscriberAccountIds;
     SyncIssue syncIssue = SyncIssue::None;
     std::vector<std::string> unverifiedPublishedFileIds;
+    std::string syncDiagnostic;
+    bool cacheIssue = false;
+    bool packageValidationFailed = false;
 };
 
 struct SteamWorkshopUnsubscribeResult
@@ -58,6 +61,7 @@ struct SteamWorkshopSubscriptionSnapshot
     std::vector<std::string> locallyUnsubscribedPublishedFileIds;
     std::vector<std::string> unverifiedPublishedFileIds;
     std::vector<std::string> explicitlyUnsubscribedPublishedFileIds;
+    std::vector<std::string> onlineRestorePublishedFileIds;
     std::vector<PackageDetails> installable;
     // Query workers resolve and validate these paths off the UI thread. Before
     // reconciliation, packages that need applying are copied into the local
@@ -68,6 +72,7 @@ struct SteamWorkshopSubscriptionSnapshot
     std::unordered_map<std::string, std::filesystem::path> preparedArtifacts;
     std::vector<std::string> preparationErrors;
     std::vector<SteamWorkshopInstallFailure> discoveryFailures;
+    bool packageValidationFailed = false;
     std::string warning;
     std::string error;
     // Host-local correlation only; never persisted or sent to Steam.
@@ -118,7 +123,6 @@ struct SteamWorkshopSyncResult
     }
 };
 
-std::string SteamPublishedFileId(std::string_view externalItemId);
 std::unordered_map<std::string, std::string>
 BuildSteamWorkshopPackageAssociations(
     const SteamWorkshopSubscriptionSnapshot& snapshot);
@@ -136,5 +140,6 @@ SteamLibrarySubscriptions BuildSteamWorkshopLibraryHistory(
     const std::vector<InstalledPackage>& remainingInstalled = {});
 SteamWorkshopSyncPlan BuildSteamWorkshopSyncPlan(
     const std::vector<InstalledPackage>& installed,
-    const SteamWorkshopSubscriptionSnapshot& snapshot);
+    const SteamWorkshopSubscriptionSnapshot& snapshot,
+    const SteamWorkshopOfflineUninstalls& offlineUninstalls = {});
 }

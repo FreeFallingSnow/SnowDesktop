@@ -248,7 +248,7 @@ bool WidgetPackageManager::QuarantineInactiveVersion(
 }
 
 bool WidgetPackageManager::Uninstall(const std::string& packageId,
-    std::string& error)
+    std::string& error, bool deferWorkshopRestore)
 {
     const auto registered = registry_.entries.find(packageId);
     if (registered == registry_.entries.end())
@@ -261,6 +261,13 @@ bool WidgetPackageManager::Uninstall(const std::string& packageId,
         (Utf8ToWide(packageId) + L"-uninstalled-" + Utf8ToWide(Timestamp()));
     auto pending = *this;
     pending.registry_.entries.erase(packageId);
+    const auto& sourceRef = registered->second.source;
+    if (deferWorkshopRestore && sourceRef.providerId == "steam-workshop")
+    {
+        const auto item = SteamPublishedFileId(sourceRef.externalItemId);
+        if (!item.empty())
+            pending.registry_.steamOfflineUninstalls[item] = registered->second.enabled;
+    }
     if (!registered->second.enabled && std::any_of(
             packages_->begin(), packages_->end(), [&](const auto& package) {
                 return package.development && package.manifest.id == packageId;

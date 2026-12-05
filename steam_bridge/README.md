@@ -157,8 +157,10 @@ account and that the account currently subscribes to the item. A rejected
 check returns `steam_account_changed` or `item_not_subscribed_for_account`
 without calling Steam's unsubscribe API. The resident SnowDesktop process
 reconciles subscriptions from Steam's local `appworkshop_<AppId>.acf` cache and Workshop
-content directories; its periodic check never starts SteamAPI or the Bridge, so
-it does not repeatedly mark the application as running in Steam. The Bridge is
+content directories without starting SteamAPI during routine synchronization.
+After a user removes a local copy while offline, recovery uses a short, rate-limited
+Bridge status check when an active Steam account's cache contains that subscription.
+The Bridge is
 started only for an actual Steam operation or creator-identity verification.
 Subscribing installs the validated package, updates follow the published package
 version, and an item removed from the same Steam account's previous subscription
