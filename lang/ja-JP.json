@@ -3112,5 +3112,6 @@
   "settings.widgets.workshop.unsubscribedKeptComponent": "現在の Steam アカウントの購読を解除しました。ローカルのコンポーネントは保持されています。",
   "settings.widgets.workshop.uninstalledOffline": "ローカルのコピーを削除しました。購読中の Steam アカウントでログインすると復元します。",
   "app.settings.widgets_workshop_sync_package_issues": "パッケージの検証またはインストール中に、一部のコンポーネントをスキップしました。",
-  "app.settings.widgets_workshop_copy_logs": "ログをコピー"
+  "app.settings.widgets_workshop_copy_logs": "ログをコピー",
+  "app.collection_renderer.create_on_drop": "項目をドロップして{0}を作成"
 }

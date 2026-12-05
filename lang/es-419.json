@@ -3112,5 +3112,6 @@
   "settings.widgets.workshop.unsubscribedKeptComponent": "Se canceló la suscripción de la cuenta de Steam actual. Se conservó el componente local.",
   "settings.widgets.workshop.uninstalledOffline": "Se quitó la copia local. Se restaurará cuando inicie sesión una cuenta de Steam suscrita.",
   "app.settings.widgets_workshop_sync_package_issues": "Se omitieron algunos componentes durante la validación o la instalación del paquete.",
-  "app.settings.widgets_workshop_copy_logs": "Copiar registros"
+  "app.settings.widgets_workshop_copy_logs": "Copiar registros",
+  "app.collection_renderer.create_on_drop": "Suelta elementos aquí para crear «{0}»"
 }

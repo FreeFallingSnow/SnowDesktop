@@ -3112,5 +3112,6 @@
   "settings.widgets.workshop.unsubscribedKeptComponent": "The current Steam account was unsubscribed. The local component was kept.",
   "settings.widgets.workshop.uninstalledOffline": "The local copy was removed. It will return when a subscribed Steam account signs in.",
   "app.settings.widgets_workshop_sync_package_issues": "Some components were skipped during package validation or installation.",
-  "app.settings.widgets_workshop_copy_logs": "Copy logs"
+  "app.settings.widgets_workshop_copy_logs": "Copy logs",
+  "app.collection_renderer.create_on_drop": "Drop items here to create {0}"
 }
