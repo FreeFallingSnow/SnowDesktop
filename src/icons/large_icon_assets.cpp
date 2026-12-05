@@ -168,7 +168,9 @@ bool AutomaticImageName(std::wstring_view name)
     if (name.starts_with(L"steamgriddb-"))
     {
         name.remove_prefix(12);
-        std::string path(name.begin(), name.end()); // The name is validated ASCII above.
+        std::string path;
+        path.reserve(name.size());
+        for (const wchar_t ch : name) path.push_back(static_cast<char>(ch)); // The name is validated ASCII above.
         const auto separator = path.find('-');
         if (separator == path.npos) return false;
         path[separator] = '/';
