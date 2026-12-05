@@ -30,7 +30,7 @@ local function addAccountChoices(choices, account, name, group, balanceLabel)
             end
             local value, hint, progress = quotaReading(window)
             local choice = { key = key, name = name, account = group, period = period,
-                value = value, hint = hint, progress = progress }
+                value = value, hint = hint, progress = progress, reset = window.reset }
             choices[#choices + 1] = choice
             if window == preferred then primary = choice end
             if window.unlimited then unlimited = unlimited or choice
@@ -81,6 +81,25 @@ local function syncSettings(model, automatic, copy)
     if not ok then widget.log("warning", error) end
 end
 
+local function selectionHint(items)
+    local lines, previousAccount = {}, nil
+    local now = time.now()
+    for _, item in ipairs(items) do
+        local metric = item.period .. " " .. item.hint
+        if item.reset and item.reset > now then
+            local at = time.format(item.reset, { dateStyle = "short", timeStyle = "short" })
+            metric = metric .. " (" .. l10n.tr("lua_widget.magpie_dashboard.reset_at", at) .. ")"
+        end
+        if item.account == previousAccount then
+            lines[#lines] = lines[#lines] .. " · " .. metric
+        else
+            lines[#lines + 1] = item.name .. " · " .. metric
+            previousAccount = item.account
+        end
+    end
+    return #lines > 0 and table.concat(lines, "\n") or l10n.tr("lua_widget.magpie_dashboard.no_readings")
+end
+
 function M.rebuild(model)
     local items, choices, defaults = {}, {}, {}
     local names, copy = readings.accountNames(model), controls.labels()
@@ -117,6 +136,7 @@ function M.rebuild(model)
     end
     model.barItems, model.barChoices = items, choices
     model.barGroupCounts, model.barSelectionCount = groups, count
+    model.barTooltip = selectionHint(items)
     syncSettings(model, automatic, copy)
 end
 
@@ -273,12 +293,15 @@ function M.render(context, model)
         end
     end
 
-    local hint = item and item.hint or l10n.tr("lua_widget.magpie_dashboard.no_readings")
-    if item then hint = item.name .. " · " .. item.period .. " · " .. hint end
+    local hint = model.barTooltip
     local slot = model.slots.quota
     if not slot.data or slot.error then
         local copy = controls.labels()
         hint = hint .. "\n" .. (slot.error and copy[slot.error] or copy.loading)
+    end
+    if #hint > 4096 then
+        local cutoff = utf8.offset(hint, 0, 4094)
+        hint = hint:sub(1, cutoff - 1) .. "…"
     end
     local dock = context.surface == "dock"
     interaction.region({
