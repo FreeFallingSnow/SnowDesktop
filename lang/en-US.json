@@ -137,9 +137,9 @@
     "app.settings.widgets_disable": "Disable",
     "app.settings.widgets_uninstall": "Uninstall",
     "app.settings.widgets_uninstall_confirm": "Uninstall this component? Its desktop instances will stop, and its files will be kept temporarily in case you need to restore them.",
-    "app.settings.widgets_uninstall_workshop_confirm": "Unsubscribe from this Workshop item and uninstall the component? Its desktop instances will stop, and its files will be kept temporarily in case you need to restore them.",
+    "app.settings.widgets_uninstall_workshop_confirm": "Unsubscribe for the current Steam account? The component stays installed while other accounts subscribe.",
     "app.settings.widgets_uninstall_workshop_ok": "Workshop item unsubscribed and component uninstalled.",
-    "app.settings.widgets_unsubscribe_and_uninstall": "Unsubscribe and Uninstall",
+    "app.settings.widgets_unsubscribe_and_uninstall": "Unsubscribe",
     "app.settings.widgets_rollback_action": "Restore This Version",
     "app.settings.widgets_install_package": "Install from File...",
     "app.settings.widgets_publish_steam": "Open Workshop Creator Manager",
@@ -3106,5 +3106,8 @@
   "app.settings.widgets_workshop_subscriber_accounts": "Steam subscriber accounts: %s",
   "app.settings.widgets_workshop_sync_partial": "Workshop sync was incomplete. Some entries could not be read or applied.",
   "app.settings.widgets_workshop_sync_read_failed": "Couldn't read Steam's local Workshop cache. Installed components were kept.",
-  "app.settings.widgets_workshop_sync_affected_items": "Affected Workshop items: %s"
+  "app.settings.widgets_workshop_sync_affected_items": "Affected Workshop items: %s",
+  "settings.widgets.workshop.notSubscribedForAccount": "The current Steam account does not subscribe to this item. The component was kept.",
+  "settings.widgets.workshop.accountChanged": "Could not confirm the current Steam account. Check which account is signed in and try again.",
+  "settings.widgets.workshop.unsubscribedKeptComponent": "The current Steam account was unsubscribed. The local component was kept."
 }

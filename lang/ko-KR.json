@@ -137,9 +137,9 @@
   "app.settings.widgets_disable": "비활성화",
   "app.settings.widgets_uninstall": "제거",
   "app.settings.widgets_uninstall_confirm": "이 구성 요소를 제거하시겠습니까? 데스크톱 인스턴스가 중지되고 해당 파일은 복원해야 할 경우를 대비해 일시적으로 보관됩니다.",
-  "app.settings.widgets_uninstall_workshop_confirm": "이 창작마당 항목의 구독을 취소하고 구성 요소를 제거하시겠습니까? 데스크톱 인스턴스가 중지되고 복원을 위해 파일은 일시적으로 보관됩니다.",
+  "app.settings.widgets_uninstall_workshop_confirm": "현재 Steam 계정의 구독을 취소하시겠습니까? 다른 계정이 계속 구독 중이면 구성 요소는 설치된 상태로 유지됩니다.",
   "app.settings.widgets_uninstall_workshop_ok": "창작마당 구독을 취소하고 구성 요소를 제거했습니다.",
-  "app.settings.widgets_unsubscribe_and_uninstall": "구독 취소 및 제거",
+  "app.settings.widgets_unsubscribe_and_uninstall": "구독 취소",
   "app.settings.widgets_rollback_action": "이 버전 복원",
   "app.settings.widgets_install_package": "파일에서 설치...",
   "app.settings.widgets_publish_steam": "Steam 창작마당 게시 도구",
@@ -3106,5 +3106,8 @@
   "app.settings.widgets_workshop_subscriber_accounts": "Steam 구독 계정: %s",
   "app.settings.widgets_workshop_sync_partial": "창작마당 동기화가 일부만 완료되었습니다. 일부 항목을 읽거나 적용하지 못했습니다.",
   "app.settings.widgets_workshop_sync_read_failed": "Steam 창작마당의 로컬 캐시를 읽지 못했습니다. 설치된 구성 요소는 유지되었습니다.",
-  "app.settings.widgets_workshop_sync_affected_items": "영향을 받은 창작마당 항목: %s"
+  "app.settings.widgets_workshop_sync_affected_items": "영향을 받은 창작마당 항목: %s",
+  "settings.widgets.workshop.notSubscribedForAccount": "현재 Steam 계정은 이 항목을 구독하고 있지 않습니다. 구성 요소는 유지되었습니다.",
+  "settings.widgets.workshop.accountChanged": "현재 Steam 계정을 확인하지 못했습니다. 로그인한 계정을 확인한 후 다시 시도하세요.",
+  "settings.widgets.workshop.unsubscribedKeptComponent": "현재 Steam 계정의 구독을 취소했습니다. 로컬 구성 요소는 유지되었습니다."
 }

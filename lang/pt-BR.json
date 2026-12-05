@@ -137,9 +137,9 @@
   "app.settings.widgets_disable": "Desativar",
   "app.settings.widgets_uninstall": "Desinstalar",
   "app.settings.widgets_uninstall_confirm": "Desinstalar este componente? As instâncias na área de trabalho serão interrompidas e os arquivos serão mantidos temporariamente caso você precise restaurá-los.",
-  "app.settings.widgets_uninstall_workshop_confirm": "Cancelar a assinatura deste item da Oficina e desinstalar o componente? As instâncias na área de trabalho serão interrompidas e os arquivos serão mantidos temporariamente para restauração.",
+  "app.settings.widgets_uninstall_workshop_confirm": "Cancelar a inscrição da conta Steam atual? O componente continuará instalado enquanto outras contas estiverem inscritas.",
   "app.settings.widgets_uninstall_workshop_ok": "Assinatura da Oficina cancelada e componente desinstalado.",
-  "app.settings.widgets_unsubscribe_and_uninstall": "Cancelar assinatura e desinstalar",
+  "app.settings.widgets_unsubscribe_and_uninstall": "Cancelar inscrição",
   "app.settings.widgets_rollback_action": "Restaurar esta versão",
   "app.settings.widgets_install_package": "Instalar a partir do arquivo...",
   "app.settings.widgets_publish_steam": "Abrir o Gerenciador de criação do Steam Workshop",
@@ -3106,5 +3106,8 @@
   "app.settings.widgets_workshop_subscriber_accounts": "Contas Steam inscritas: %s",
   "app.settings.widgets_workshop_sync_partial": "A sincronização da Oficina ficou incompleta. Não foi possível ler ou aplicar alguns itens.",
   "app.settings.widgets_workshop_sync_read_failed": "Não foi possível ler o cache local da Oficina Steam. Os componentes instalados foram mantidos.",
-  "app.settings.widgets_workshop_sync_affected_items": "Itens da Oficina afetados: %s"
+  "app.settings.widgets_workshop_sync_affected_items": "Itens da Oficina afetados: %s",
+  "settings.widgets.workshop.notSubscribedForAccount": "A conta Steam atual não está inscrita neste item. O componente foi mantido.",
+  "settings.widgets.workshop.accountChanged": "Não foi possível confirmar a conta Steam atual. Verifique em qual conta você entrou e tente novamente.",
+  "settings.widgets.workshop.unsubscribedKeptComponent": "A inscrição da conta Steam atual foi cancelada. O componente local foi mantido."
 }

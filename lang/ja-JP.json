@@ -137,9 +137,9 @@
   "app.settings.widgets_disable": "無効化",
   "app.settings.widgets_uninstall": "アンインストール",
   "app.settings.widgets_uninstall_confirm": "このコンポーネントをアンインストールしますか？デスクトップ インスタンスは停止し、ファイルは復元する必要がある場合に備えて一時的に保存されます。",
-  "app.settings.widgets_uninstall_workshop_confirm": "このワークショップアイテムのサブスクリプションを解除し、コンポーネントをアンインストールしますか？デスクトップ上のインスタンスは停止し、復元に備えてファイルは一時的に保持されます。",
+  "app.settings.widgets_uninstall_workshop_confirm": "現在の Steam アカウントの購読を解除しますか？ 他のアカウントが購読している間は、コンポーネントが保持されます。",
   "app.settings.widgets_uninstall_workshop_ok": "ワークショップのサブスクリプションを解除し、コンポーネントをアンインストールしました。",
-  "app.settings.widgets_unsubscribe_and_uninstall": "サブスクリプションを解除してアンインストール",
+  "app.settings.widgets_unsubscribe_and_uninstall": "購読を解除",
   "app.settings.widgets_rollback_action": "このバージョンを復元",
   "app.settings.widgets_install_package": "ファイルからインストール...",
   "app.settings.widgets_publish_steam": "ワークショップ クリエイター マネージャーを開く",
@@ -3106,5 +3106,8 @@
   "app.settings.widgets_workshop_subscriber_accounts": "Steam の購読アカウント：%s",
   "app.settings.widgets_workshop_sync_partial": "ワークショップの同期は一部しか完了していません。一部のアイテムを読み込めなかったか、適用できませんでした。",
   "app.settings.widgets_workshop_sync_read_failed": "Steam ワークショップのローカルキャッシュを読み込めませんでした。インストール済みのコンポーネントは保持されています。",
-  "app.settings.widgets_workshop_sync_affected_items": "影響を受けたワークショップアイテム：%s"
+  "app.settings.widgets_workshop_sync_affected_items": "影響を受けたワークショップアイテム：%s",
+  "settings.widgets.workshop.notSubscribedForAccount": "現在の Steam アカウントはこのアイテムを購読していません。コンポーネントは保持されています。",
+  "settings.widgets.workshop.accountChanged": "現在の Steam アカウントを確認できませんでした。ログイン中のアカウントを確認して、もう一度お試しください。",
+  "settings.widgets.workshop.unsubscribedKeptComponent": "現在の Steam アカウントの購読を解除しました。ローカルのコンポーネントは保持されています。"
 }

@@ -137,9 +137,9 @@
   "app.settings.widgets_disable": "停用",
   "app.settings.widgets_uninstall": "解除安裝",
   "app.settings.widgets_uninstall_confirm": "確定要解除安裝此元件嗎？桌面上的對應元件會停止執行，檔案會暫時保留，以便需要時還原。",
-  "app.settings.widgets_uninstall_workshop_confirm": "確定要取消訂閱並解除安裝此元件嗎？桌面上的對應元件會停止執行，檔案會暫時保留，以便需要時還原。",
+  "app.settings.widgets_uninstall_workshop_confirm": "要取消目前 Steam 帳號的訂閱嗎？若其他帳號仍有訂閱，元件會保留。",
   "app.settings.widgets_uninstall_workshop_ok": "已取消訂閱並解除安裝元件。",
-  "app.settings.widgets_unsubscribe_and_uninstall": "取消訂閱並解除安裝",
+  "app.settings.widgets_unsubscribe_and_uninstall": "取消訂閱",
   "app.settings.widgets_rollback_action": "還原此版本",
   "app.settings.widgets_install_package": "從檔案安裝...",
   "app.settings.widgets_publish_steam": "開啟工作坊創作者管理器",
@@ -3106,5 +3106,8 @@
   "app.settings.widgets_workshop_subscriber_accounts": "Steam 訂閱帳號：%s",
   "app.settings.widgets_workshop_sync_partial": "工作坊同步未全部完成。部分項目無法讀取或套用。",
   "app.settings.widgets_workshop_sync_read_failed": "無法讀取 Steam 工作坊的本機快取，已保留安裝的元件。",
-  "app.settings.widgets_workshop_sync_affected_items": "受影響的工作坊項目：%s"
+  "app.settings.widgets_workshop_sync_affected_items": "受影響的工作坊項目：%s",
+  "settings.widgets.workshop.notSubscribedForAccount": "目前的 Steam 帳號未訂閱此項目，已略過取消訂閱並保留元件。",
+  "settings.widgets.workshop.accountChanged": "無法確認目前的 Steam 帳號。請確認登入的帳號後再試一次。",
+  "settings.widgets.workshop.unsubscribedKeptComponent": "已取消目前 Steam 帳號的訂閱，本機元件已保留。"
 }

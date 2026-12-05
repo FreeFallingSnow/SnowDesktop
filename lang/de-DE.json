@@ -137,9 +137,9 @@
   "app.settings.widgets_disable": "Deaktivieren",
   "app.settings.widgets_uninstall": "Deinstallieren",
   "app.settings.widgets_uninstall_confirm": "Diese Komponente deinstallieren? Ihre Desktop-Instanzen werden angehalten und ihre Dateien werden vorübergehend zur Wiederherstellung aufbewahrt.",
-  "app.settings.widgets_uninstall_workshop_confirm": "Dieses Workshop-Element abbestellen und die Komponente deinstallieren? Die Desktop-Instanzen werden angehalten und die Dateien vorübergehend zur Wiederherstellung aufbewahrt.",
+  "app.settings.widgets_uninstall_workshop_confirm": "Abonnement für das aktuelle Steam-Konto beenden? Die Komponente bleibt installiert, solange sie andere Konten abonniert haben.",
   "app.settings.widgets_uninstall_workshop_ok": "Workshop-Element abbestellt und Komponente deinstalliert.",
-  "app.settings.widgets_unsubscribe_and_uninstall": "Abbestellen und deinstallieren",
+  "app.settings.widgets_unsubscribe_and_uninstall": "Abonnement beenden",
   "app.settings.widgets_rollback_action": "Diese Version wiederherstellen",
   "app.settings.widgets_install_package": "Aus Datei installieren...",
   "app.settings.widgets_publish_steam": "Workshop-Creator-Manager öffnen",
@@ -3106,5 +3106,8 @@
   "app.settings.widgets_workshop_subscriber_accounts": "Steam-Abonnentenkonten: %s",
   "app.settings.widgets_workshop_sync_partial": "Die Workshop-Synchronisierung ist unvollständig. Einige Einträge konnten nicht gelesen oder angewendet werden.",
   "app.settings.widgets_workshop_sync_read_failed": "Der lokale Steam-Workshop-Cache konnte nicht gelesen werden. Installierte Komponenten wurden beibehalten.",
-  "app.settings.widgets_workshop_sync_affected_items": "Betroffene Workshop-Elemente: %s"
+  "app.settings.widgets_workshop_sync_affected_items": "Betroffene Workshop-Elemente: %s",
+  "settings.widgets.workshop.notSubscribedForAccount": "Das aktuelle Steam-Konto hat dieses Element nicht abonniert. Die Komponente wurde beibehalten.",
+  "settings.widgets.workshop.accountChanged": "Das aktuelle Steam-Konto konnte nicht bestätigt werden. Prüfe das angemeldete Konto und versuche es erneut.",
+  "settings.widgets.workshop.unsubscribedKeptComponent": "Das Abonnement für das aktuelle Steam-Konto wurde beendet. Die lokale Komponente wurde beibehalten."
 }

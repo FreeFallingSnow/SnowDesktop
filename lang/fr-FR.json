@@ -137,9 +137,9 @@
   "app.settings.widgets_disable": "Désactiver",
   "app.settings.widgets_uninstall": "Désinstaller",
   "app.settings.widgets_uninstall_confirm": "Désinstaller ce composant ? Ses instances de bureau s'arrêteront et ses fichiers seront conservés temporairement au cas où vous auriez besoin de les restaurer.",
-  "app.settings.widgets_uninstall_workshop_confirm": "Se désabonner de cet élément du Workshop et désinstaller le composant ? Ses instances de bureau s’arrêteront et ses fichiers seront conservés temporairement pour permettre une restauration.",
+  "app.settings.widgets_uninstall_workshop_confirm": "Désabonner le compte Steam actuel ? Le composant reste installé tant que d'autres comptes y sont abonnés.",
   "app.settings.widgets_uninstall_workshop_ok": "Désabonnement du Workshop effectué et composant désinstallé.",
-  "app.settings.widgets_unsubscribe_and_uninstall": "Se désabonner et désinstaller",
+  "app.settings.widgets_unsubscribe_and_uninstall": "Se désabonner",
   "app.settings.widgets_rollback_action": "Restaurer cette version",
   "app.settings.widgets_install_package": "Installer à partir d’un fichier…",
   "app.settings.widgets_publish_steam": "Ouvrir le gestionnaire de créateurs du Workshop",
@@ -3106,5 +3106,8 @@
   "app.settings.widgets_workshop_subscriber_accounts": "Comptes Steam abonnés : %s",
   "app.settings.widgets_workshop_sync_partial": "La synchronisation du Workshop est incomplète. Certains éléments n'ont pas pu être lus ou appliqués.",
   "app.settings.widgets_workshop_sync_read_failed": "Impossible de lire le cache local du Workshop Steam. Les composants installés ont été conservés.",
-  "app.settings.widgets_workshop_sync_affected_items": "Éléments du Workshop concernés : %s"
+  "app.settings.widgets_workshop_sync_affected_items": "Éléments du Workshop concernés : %s",
+  "settings.widgets.workshop.notSubscribedForAccount": "Le compte Steam actuel n'est pas abonné à cet élément. Le composant a été conservé.",
+  "settings.widgets.workshop.accountChanged": "Impossible de vérifier le compte Steam actuel. Vérifiez le compte connecté et réessayez.",
+  "settings.widgets.workshop.unsubscribedKeptComponent": "Le compte Steam actuel a été désabonné. Le composant local a été conservé."
 }
