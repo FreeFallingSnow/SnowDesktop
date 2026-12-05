@@ -150,13 +150,17 @@ public:
             return GetLastError();
         taskbarCreated_ = RegisterWindowMessageW(L"TaskbarCreated");
         overlay_.emplace(instance, window_, kRestoreMessage, presentation_);
-        return overlay_->Prepare() ? ERROR_SUCCESS : ERROR_NOT_READY;
+        SetLastError(ERROR_SUCCESS);
+        if (overlay_->Prepare()) return ERROR_SUCCESS;
+        const DWORD error = GetLastError();
+        return error ? error : ERROR_NOT_READY;
     }
 
     DWORD WaitForRestore(HANDLE request, const std::wstring& executable)
     {
         active_ = true;
         overlay_->Show();
+        HWND foreground = GetForegroundWindow();
         while (!closed_)
         {
             const DWORD wait = MsgWaitForMultipleObjectsEx(
@@ -174,6 +178,12 @@ public:
                     (FindWindowW(kControlWindowClassName, L"SnowDesktopControl") &&
                         single_instance::FindExistingInstance(0).has_value()))
                     return ERROR_SUCCESS;
+                const HWND current = GetForegroundWindow();
+                if (current != foreground)
+                {
+                    foreground = current;
+                    if (active_) overlay_->Show();
+                }
                 continue;
             }
             MSG message{};

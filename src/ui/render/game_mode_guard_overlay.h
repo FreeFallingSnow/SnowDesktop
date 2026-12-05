@@ -29,6 +29,7 @@ private:
     HWND controller_;
     UINT restoreMessage_;
     const Presentation& presentation_;
+    HWND desktop_ = nullptr;
     std::vector<HWND> windows_;
 };
 }

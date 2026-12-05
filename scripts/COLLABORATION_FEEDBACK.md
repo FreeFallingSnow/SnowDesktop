@@ -326,6 +326,8 @@
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
 
+- **暂停桌面译文提交续证（2026-12-05）**。Task `game-mode-extreme-guard` 的批次 `dad90efb4f0a4db58ffd136b1ef10dae` 修订 0、Run `be1cc525c1b74956ac96717712be4bbc` 已完成 Release、激活及本地化契约。第一次 `commit -ResourceRequests` 返回 `[Errno 32] Collaboration lease is occupied`，指向 `.build/collaboration/state.lock`。保留原请求并重试成功保存译文为 `ab19210ed`。已通过的构建和测试直接复用，未为键级提交再编译。
+
 - **游戏模式档位文案提交续证（2026-12-05）**。Task `game-mode-resource-tier` 的批次 `0e9b392ccf3449b181089e5362431cd1` 修订 2、Run `049af9c346ca4777a79400fb895a0fb0` 已完成 Release、激活及本地化契约。第一次 `commit -ResourceRequests` 返回 `[Errno 32] Collaboration lease is occupied`，指向 `.build/collaboration/state.lock`。先保存源码 `ed89903ab`，随后沿用该批次、修订和十份原语言请求重试，保存 40 个键为 `61747b13a`，回执确认其他暂存项保持原状。多执行了一次语言提交，沿用已通过的构建和检查。
 
 - **退出确认文案提交续证（2026-12-03）**。Task `remove-exit-confirmation` 的批次 `67ac548d74764069967a0eca00b9fad1` 修订 0、Run `ca8a1f63924d4b699cb8eee2b6aad8a4` 完成 Release、激活与本地化契约后，源码保存为 `9337b64e7`。相同 `commit -ResourceRequests` 两次返回 `[Errno 32] Collaboration lease is occupied` 并指向 `state.lock`，当时另一共同 Run `c5fa54d586d14d5880b246acb95b4789` 正在执行。随后复用同批、原修订和十份请求保存 `494668f4f`，保留工作区原有语言文件差异并沿用产品验证结果。源码确认键级提交持有 `git.lock` 时单次尝试 `state.lock`，有界退避宜在释放 Git 租约后重试。

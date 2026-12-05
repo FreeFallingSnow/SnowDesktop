@@ -41,6 +41,12 @@ struct GameModePagePresenter::Impl
     bool active = false, updating = false;
     muxc::StackPanel root, protectionRows, modeRows, maskRows;
     muxc::TextBlock protectionTitle, modeTitle, maskTitle;
+    muxc::TextBlock overviewTitle;
+    std::array<muxc::TextBlock, 4> overviewParagraphs;
+    static constexpr std::array<const char*, 4> overviewKeys{
+        "settings.gameMode.overview.defaultBehavior", "settings.gameMode.overview.whenToUse",
+        "settings.gameMode.overview.pauseDesktop", "settings.gameMode.overview.fullscreenProtection"
+    };
     SettingRow hotkeyRow;
     HotkeyRecorder hotkey;
     SettingRow resourceTierRow;
@@ -82,7 +88,23 @@ struct GameModePagePresenter::Impl
               })
     {
         root.Spacing(presenter_controls::kSettingsSectionSpacing);
-        muxc::Border protectionGroup, modeGroup, maskGroup;
+        muxc::Border overviewCard, overviewRow, protectionGroup, modeGroup, maskGroup;
+        muxc::StackPanel overviewBody, overviewRows;
+        overviewBody.Spacing(6.0);
+        presenter_controls::StyleSettingsSectionHeading(overviewTitle);
+        overviewBody.Children().Append(overviewTitle);
+        for (auto const& paragraph : overviewParagraphs)
+        {
+            paragraph.TextWrapping(mux::TextWrapping::Wrap);
+            paragraph.Opacity(0.8);
+            overviewBody.Children().Append(paragraph);
+        }
+        overviewRow.Child(overviewBody);
+        overviewRows.Children().Append(overviewRow);
+        presenter_controls::UpdateSettingsSubrows(overviewRows, 0);
+        presenter_controls::InitializeSettingsGroup(overviewCard, nullptr, overviewRows, cardStyle);
+        root.Children().Append(overviewCard);
+
         protectionTitle.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
         protection.AppendTo(protectionRows);
         presenter_controls::InitializeSettingsGroup(protectionGroup, protectionTitle, protectionRows, cardStyle);
@@ -192,6 +214,9 @@ struct GameModePagePresenter::Impl
         modeTitle.Text(L("settings.gameMode.activationSection"));
         maskTitle.Text(L("settings.gameMode.maskSection"));
         protectionTitle.Text(L("settings.dock.fullscreenPolicy"));
+        overviewTitle.Text(L("settings.gameMode.overview.title"));
+        for (std::size_t index = 0; index < overviewKeys.size(); ++index)
+            overviewParagraphs[index].Text(L(overviewKeys[index]));
         protection.RefreshText();
         games.RefreshText();
         fullscreenExclusions.RefreshText();

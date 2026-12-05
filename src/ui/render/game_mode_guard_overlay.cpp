@@ -50,6 +50,7 @@ void Overlay::Clear()
     for (const HWND window : windows_)
         if (IsWindow(window)) DestroyWindow(window);
     windows_.clear();
+    desktop_ = nullptr;
 }
 
 bool Overlay::Prepare()
@@ -63,33 +64,42 @@ bool Overlay::Prepare()
     if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
         return false;
 
-    const HWND desktop = FindDesktopWindows().host;
-    if (!desktop) return false;
+    const HWND host = FindDesktopWindows().host;
+    desktop_ = host ? GetAncestor(host, GA_ROOT) : nullptr;
+    if (!desktop_)
+    {
+        SetLastError(ERROR_NOT_READY);
+        return false;
+    }
     std::vector<MonitorArea> monitors;
     if (!EnumDisplayMonitors(nullptr, nullptr, CollectMonitor,
             reinterpret_cast<LPARAM>(&monitors)))
         return false;
 
-    // Children of the Explorer desktop sit behind application windows.
+    // Submit the entire scene as an owned top-level layered window. Explorer's
+    // child-window redirection can clip or omit the layered bitmap.
     for (const auto& monitor : monitors)
     {
-        RECT bounds = monitor.bounds;
-        MapWindowPoints(nullptr, desktop, reinterpret_cast<POINT*>(&bounds), 2);
+        const RECT bounds = monitor.bounds;
         const int width = bounds.right - bounds.left;
         const int height = bounds.bottom - bounds.top;
         if (width <= 0 || height <= 0) continue;
-        const HWND mask = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE, kOverlayClass,
-            presentation_.title.c_str(), WS_CHILD | WS_CLIPSIBLINGS,
-            bounds.left, bounds.top, width, height, desktop, nullptr, instance_, this);
+        const HWND mask = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            kOverlayClass, presentation_.title.c_str(), WS_POPUP,
+            bounds.left, bounds.top, width, height, desktop_, nullptr, instance_, this);
         if (!mask)
         {
+            const DWORD error = GetLastError();
             Clear();
+            SetLastError(error);
             return false;
         }
         windows_.push_back(mask);
         if (!Render(mask, width, height, monitor.dpi))
         {
+            const DWORD error = GetLastError();
             Clear();
+            SetLastError(error);
             return false;
         }
     }
@@ -98,9 +108,21 @@ bool Overlay::Prepare()
 
 void Overlay::Show()
 {
+    if (!desktop_ || !IsWindow(desktop_))
+        return;
+    // Keep the masks immediately above the desktop, rather than promoting
+    // them ahead of the user's fullscreen game or other application windows.
+    HWND preceding = GetWindow(desktop_, GW_HWNDPREV);
+    while (preceding && std::find(windows_.begin(), windows_.end(), preceding) != windows_.end())
+        preceding = GetWindow(preceding, GW_HWNDPREV);
+    if (!preceding || (GetWindowLongPtrW(preceding, GWL_EXSTYLE) & WS_EX_TOPMOST))
+        preceding = HWND_TOP;
     for (const HWND window : windows_)
-        SetWindowPos(window, HWND_TOP, 0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE);
+    {
+        SetWindowPos(window, preceding, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        preceding = window;
+    }
 }
 
 bool Overlay::Render(HWND window, int width, int height, UINT dpi) const
@@ -156,9 +178,11 @@ bool Overlay::Render(HWND window, int width, int height, UINT dpi) const
     BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
     const bool updated = UpdateLayeredWindow(window, nullptr, nullptr, &size,
         dc, &source, 0, &blend, ULW_ALPHA) != FALSE;
+    const DWORD error = updated ? ERROR_SUCCESS : GetLastError();
     SelectObject(dc, oldBitmap);
     DeleteObject(bitmap);
     DeleteDC(dc);
+    if (!updated) SetLastError(error);
     return updated;
 }
 
