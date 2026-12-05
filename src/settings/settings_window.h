@@ -9,7 +9,9 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 
 namespace snowdesktop
 {
@@ -70,6 +72,9 @@ public:
     void SetWidgetSettingsService(
         snowdesktop::widget_runtime::WidgetSettingsService* service) noexcept;
     void SetWidgetEngine(WidgetEngine* engine);
+    void SetWidgetSettingsRecovery(
+        std::function<std::optional<snowdesktop::winui::WidgetSettingsRuntimeStatus>(std::wstring_view)> readStatus,
+        std::function<bool(std::wstring_view, snowdesktop::widget_runtime::WidgetHostAction)> recover);
     void RefreshWidgetsPage();
     void RefreshGeneralRuntimeState();
     [[nodiscard]] bool PrepareLanguageChange();

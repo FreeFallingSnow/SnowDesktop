@@ -1,5 +1,6 @@
 #include "platform/force_restart_hotkey.h"
 #include "ui/input/touch_simulator.h"
+#include "ui/input/private_pointer.h"
 #include "platform/application_version.h"
 #include "dock/dock_fullscreen_applications.h"
 #include "dock/dock_fullscreen_policy.h"
@@ -2067,6 +2068,64 @@ void DesktopApp::TryShowPendingSettingsWindow()
         settingsWindowOpenRequest_.Route();
     const auto revision = settingsWindowOpenRequest_.Revision();
     CloseQuickNavigation(false);
+    if (settingsWindow_ && !settingsWindow_->HostOptions().widgetSettingsRuntimeStatus)
+    {
+        using snowdesktop::widget_runtime::WidgetHostAction;
+        using snowdesktop::winui::WidgetSettingsRuntimeStatus;
+        settingsWindow_->SetWidgetSettingsRecovery(
+            [this](std::wstring_view id) -> std::optional<WidgetSettingsRuntimeStatus> {
+                const auto index = FindWidgetIndexById(std::wstring(id));
+                if (!widgetEngine_ || index >= widgets_.size() ||
+                    widgets_[index].type != DesktopWidgetType::LuaScript)
+                    return std::nullopt;
+                const auto& widget = widgets_[index];
+                const auto state = widgetEngine_->GetWidgetHostState(widget.id, widget.packageId);
+                auto name = widget.title.empty()
+                    ? WidgetEngine::GetWidgetDisplayName(widget.packageId) : widget.title;
+                return WidgetSettingsRuntimeStatus{std::move(name), state.kind, state.imageQuota};
+            },
+            [this](std::wstring_view id, WidgetHostAction action) {
+                const auto index = FindWidgetIndexById(std::wstring(id));
+                if (!widgetEngine_ || index >= widgets_.size() ||
+                    widgets_[index].type != DesktopWidgetType::LuaScript)
+                    return false;
+                const auto widgetId = widgets_[index].id;
+                const auto packageId = widgets_[index].packageId;
+                const auto state = widgetEngine_->GetWidgetHostState(widgetId, packageId);
+                const auto currentAction = snowdesktop::widget_runtime::HostActionFor(state.kind);
+                if (action == WidgetHostAction::RequestPermission && action == currentAction)
+                {
+                    POINT screen{};
+                    if (!snowdesktop::private_pointer::CursorPosition(&screen))
+                    {
+                        RECT bounds{};
+                        if (GetWindowRect(settingsWindow_->Window(), &bounds))
+                            screen = {bounds.left + (bounds.right - bounds.left) / 2,
+                                bounds.top + (bounds.bottom - bounds.top) / 2};
+                    }
+                    BeginLuaWidgetConsent(screen, packageId, widgetId);
+                    return true;
+                }
+                if (action == WidgetHostAction::Reload &&
+                    (currentAction == WidgetHostAction::Reload ||
+                        currentAction == WidgetHostAction::IgnorePackageImageQuota))
+                {
+                    (void)widgetEngine_->RetryWidget(widgetId, packageId);
+                    const auto current = FindWidgetIndexById(widgetId);
+                    if (current < widgets_.size())
+                    {
+                        const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[current]);
+                        if (owner.barPlacement.OnBar())
+                        {
+                            QueueBarWidgetRefresh(widgetId,
+                                snowdesktop::IsDockWidgetPosition(owner.barPlacement.position));
+                            SyncBarWidgetRuntime();
+                        }
+                    }
+                }
+                return false;
+            });
+    }
     settingsWindowOpening_ = true;
     if (!settingsWindow_ || !settingsWindow_->Open(route,
         [this, route, revision](bool shown) {

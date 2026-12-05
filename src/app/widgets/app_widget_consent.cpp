@@ -3,6 +3,7 @@
 #include "common/constants.h"
 #include "common/l10n.h"
 #include "common/utils.h"
+#include "settings/settings_window.h"
 #include "ui/input/private_pointer.h"
 #include "ui/preview/component_preview.h"
 #include "widget/runtime/widget_engine.h"
@@ -508,5 +509,20 @@ void DesktopApp::CompleteLuaWidgetConsent(
         (void)widgetEngine_->RetryWidget(
             pending.targetWidgetId, pending.packageId);
     }
+    if (widgetEngine_)
+    {
+        SyncBarWidgetRuntime();
+        for (const auto& widget : widgets_)
+        {
+            if (widget.type != DesktopWidgetType::LuaScript || widget.packageId != pending.packageId)
+                continue;
+            const auto& owner = ResolveLuaWidgetFrameOwner(widget);
+            if (owner.barPlacement.OnBar())
+                QueueBarWidgetRefresh(widget.id,
+                    snowdesktop::IsDockWidgetPosition(owner.barPlacement.position));
+        }
+    }
+    if (settingsWindow_)
+        settingsWindow_->RefreshWidgetsPage();
     InvalidateRect(hwnd_, nullptr, FALSE);
 }

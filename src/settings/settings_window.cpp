@@ -259,6 +259,16 @@ void SettingsWindow::SetWidgetSettingsService(snowdesktop::widget_runtime::Widge
     try { if (impl_->channel && service) ipc::BindWidgetService(*impl_->channel, *service); } catch (...) {}
 }
 void SettingsWindow::SetWidgetEngine(WidgetEngine* engine) { impl_->widgetEngine = engine; }
+void SettingsWindow::SetWidgetSettingsRecovery(
+    std::function<std::optional<snowdesktop::winui::WidgetSettingsRuntimeStatus>(std::wstring_view)> readStatus,
+    std::function<bool(std::wstring_view, snowdesktop::widget_runtime::WidgetHostAction)> recover)
+{
+    if (!impl_->options.widgetSettingsRuntimeStatus)
+    {
+        impl_->options.widgetSettingsRuntimeStatus = std::move(readStatus);
+        impl_->options.recoverWidgetSettingsInstance = std::move(recover);
+    }
+}
 void SettingsWindow::RefreshWidgetsPage() { impl_->Notify("ui.refreshWidgets"); }
 void SettingsWindow::RefreshGeneralRuntimeState() { impl_->Notify("ui.refreshGeneral"); }
 bool SettingsWindow::PrepareLanguageChange()

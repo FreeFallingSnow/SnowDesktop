@@ -10,6 +10,7 @@
 #include "widget/runtime/widget_engine.h"
 
 #include <shellapi.h>
+#include <tuple>
 #include <unordered_map>
 
 namespace snowdesktop::settings_ipc
@@ -19,6 +20,8 @@ namespace
 {
 using Path = std::optional<std::filesystem::path>;
 using Token = std::uint64_t;
+using WidgetSettingsStatusReply = std::tuple<std::wstring,
+    widget_runtime::WidgetHostStateKind, widget_runtime::PackageImageQuota>;
 
 template<class T> class Completions
 {
@@ -331,6 +334,21 @@ struct BackendServer::Impl
         TypedChannel{channel}.Bind<bool, std::wstring>("options.ensureWidget", [this](std::wstring id) {
             return options.ensureWidgetSettingsInstance && options.ensureWidgetSettingsInstance(id);
         });
+        TypedChannel{channel}.Bind<std::optional<WidgetSettingsStatusReply>, std::wstring>(
+            "options.widgetSettingsRuntimeStatus", [this](std::wstring id)
+                -> std::optional<WidgetSettingsStatusReply> {
+                if (options.widgetSettingsRuntimeStatus)
+                {
+                    if (auto status = options.widgetSettingsRuntimeStatus(id))
+                        return WidgetSettingsStatusReply{std::move(status->name), status->kind, status->imageQuota};
+                }
+                return std::nullopt;
+            });
+        TypedChannel{channel}.Bind<bool, std::wstring, widget_runtime::WidgetHostAction>(
+            "options.recoverWidgetSettingsInstance", [this](std::wstring id, auto action) {
+                return options.recoverWidgetSettingsInstance &&
+                    options.recoverWidgetSettingsInstance(id, action);
+            });
         channel.BindDeferredRaw("options.runtimeModulesStatus", [](auto arguments, Channel::Completion reply) {
             if (!arguments.empty() && !Unpack<bool>(arguments))
             {
@@ -593,6 +611,20 @@ SettingsWindowHostOptions CreateRemoteHostOptions(Channel& channel)
 #undef SD_REMOTE_OPTION
     options.homeAboutStatus = [&channel](Token generation, Token revision) { return TypedChannel{channel}.Call<settings::HomeAboutStatusPatch>("options.homeAboutStatus", generation, revision); };
     options.ensureWidgetSettingsInstance = [&channel](std::wstring_view id) { return TypedChannel{channel}.Call<bool>("options.ensureWidget", std::wstring(id)); };
+    options.widgetSettingsRuntimeStatus = [&channel](std::wstring_view id)
+        -> std::optional<WidgetSettingsRuntimeStatus> {
+        auto reply = TypedChannel{channel}.Call<std::optional<WidgetSettingsStatusReply>>(
+            "options.widgetSettingsRuntimeStatus", std::wstring(id));
+        if (!reply) return std::nullopt;
+        auto& [name, kind, quota] = *reply;
+        return WidgetSettingsRuntimeStatus{std::move(name), kind, quota};
+    };
+    options.recoverWidgetSettingsInstance = [&channel](std::wstring_view id, widget_runtime::WidgetHostAction action) {
+        if (action == widget_runtime::WidgetHostAction::RequestPermission)
+            AllowSetForegroundWindow(channel.PeerProcessId());
+        return TypedChannel{channel}.Call<bool>(
+            "options.recoverWidgetSettingsInstance", std::wstring(id), action);
+    };
     options.refreshExternalState = [&channel] { TypedChannel{channel}.Call<void>("options.refreshExternalState"); };
     options.registerAdvancedFeatures = [&channel] { TypedChannel{channel}.Call<void>("options.registerAdvancedFeatures"); };
     options.steamRoom = [&channel](steam_room::Command command) {

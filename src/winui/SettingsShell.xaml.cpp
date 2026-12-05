@@ -3,6 +3,7 @@
 #include "settings/settings_snapshot.h"
 
 #include "SettingsShell.xaml.h"
+#include "widget/view/widget_host_placeholder.h"
 #include "ui/render/app_font.h"
 #include "platform/usage_guide.h"
 #include "settings/settings_page_catalog.h"
@@ -1588,10 +1589,81 @@ bool SettingsShell::ApplyWidgetSettingsSnapshot(
     if (!alreadyApplied && !widgetSettingsPage_->ApplySnapshot(snapshot))
         return false;
 
+    unavailableWidgetSettings_.reset();
     renderedPageRoute_.reset();
+    RenderPageHeading();
     RenderPageCards(true);
     ScheduleFocus();
     return true;
+}
+
+bool SettingsShell::HasUnavailableWidgetSettings() const noexcept
+{
+    const auto& route = navigation_.Route();
+    return unavailableWidgetSettings_ && route.page == SettingsPage::WidgetSettings &&
+        route.widgetInstanceId == unavailableWidgetSettings_->instanceId;
+}
+
+void SettingsShell::ShowUnavailableWidgetSettings(std::wstring instanceId,
+    std::optional<snowdesktop::winui::WidgetSettingsRuntimeStatus> status,
+    std::function<void(snowdesktop::widget_runtime::WidgetHostAction)> recover)
+{
+    const auto& route = navigation_.Route();
+    if (closed_ || ownerThreadId_ != GetCurrentThreadId() ||
+        route.page != SettingsPage::WidgetSettings || route.widgetInstanceId != instanceId)
+        return;
+
+    if (widgetSettingsPage_)
+        widgetSettingsPage_->Deactivate();
+    unavailableWidgetSettings_ = UnavailableWidgetSettings{
+        std::move(instanceId), std::move(status), std::move(recover)};
+    RenderPageHeading();
+    RenderPageCards(true);
+}
+
+mux::UIElement SettingsShell::RenderUnavailableWidgetSettings()
+{
+    using namespace snowdesktop::widget_runtime;
+    const auto& status = unavailableWidgetSettings_->status;
+    const auto kind = status ? status->kind : WidgetHostStateKind::Ready;
+    const auto text = WidgetHostPlaceholderTextFor(kind,
+        status ? status->imageQuota : PackageImageQuota::None);
+    const auto nativeAction = HostActionFor(kind);
+    const auto action = nativeAction == WidgetHostAction::RequestPermission ||
+        nativeAction == WidgetHostAction::OpenPackageSource
+        ? nativeAction : WidgetHostAction::Reload;
+    const auto button = action == WidgetHostAction::RequestPermission
+        ? "app.widget.placeholder.reauthorize"
+        : action == WidgetHostAction::OpenPackageSource
+            ? "settings.nav.widgets" : "app.widget.placeholder.reload";
+
+    muxc::InfoBar problem;
+    problem.IsClosable(false);
+    problem.Severity(muxc::InfoBarSeverity::Warning);
+    problem.Title(Localize(text.title));
+    if (*text.message)
+        problem.Message(Localize(text.message));
+    if (action == WidgetHostAction::OpenPackageSource || unavailableWidgetSettings_->recover)
+    {
+        muxc::Button fix;
+        fix.Content(winrt::box_value(Localize(button)));
+        muxa::AutomationProperties::SetAutomationId(fix, L"WidgetSettingsRecovery");
+        fix.Click([weak = get_weak(), action,
+                    instanceId = unavailableWidgetSettings_->instanceId](
+                       const auto&, const auto&) {
+            const auto self = weak.get();
+            if (!self || self->closed_ || !self->HasUnavailableWidgetSettings() ||
+                self->navigation_.Route().widgetInstanceId != instanceId)
+                return;
+            if (action == WidgetHostAction::OpenPackageSource)
+                self->RequestRoute(SettingsRoute::ForPage(SettingsPage::Widgets));
+            else if (auto recover = self->unavailableWidgetSettings_->recover)
+                recover(action);
+        });
+        problem.ActionButton(fix);
+    }
+    problem.IsOpen(true);
+    return problem;
 }
 
 void SettingsShell::SetWidgetsPageActions(
@@ -1674,7 +1746,7 @@ SettingsShell::FlushPendingWidgetSettings()
         return {WidgetSettingMutationStatus::Unavailable,
             navigation_.Generation(), 0, "settingsShellClosed", {}};
     }
-    if (!widgetSettingsPage_ ||
+    if (!widgetSettingsPage_ || HasUnavailableWidgetSettings() ||
         navigation_.Route().page != SettingsPage::WidgetSettings)
     {
         return {WidgetSettingMutationStatus::Unchanged,
@@ -2822,6 +2894,8 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
         pageRoute.page != SettingsPage::WidgetSettings;
     if (leavingWidgetSettings && widgetSettingsPage_)
         widgetSettingsPage_->Deactivate();
+    if (unavailableWidgetSettings_ && !HasUnavailableWidgetSettings())
+        unavailableWidgetSettings_.reset();
     const bool leavingWidgets = renderedPageRoute_ &&
         IsWidgetsBackendPage(renderedPageRoute_->page) &&
         !IsWidgetsBackendPage(pageRoute.page);
@@ -3301,7 +3375,11 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
         }
         break;
     case SettingsPage::WidgetSettings:
-        if (widgetSettingsPage_ &&
+        if (HasUnavailableWidgetSettings())
+        {
+            PageCards().Children().Append(RenderUnavailableWidgetSettings());
+        }
+        else if (widgetSettingsPage_ &&
             widgetSettingsPage_->WidgetId() ==
                 navigation_.Route().widgetInstanceId)
         {
@@ -3922,9 +4000,14 @@ std::wstring SettingsShell::PageSubjectName(SettingsPage page) const
     if (page != route.page) return {};
     if (page == SettingsPage::LargeIcon && largeIconPage_)
         return std::wstring(largeIconPage_->NameForKey(route.itemKey));
-    if (page == SettingsPage::WidgetSettings && widgetSettingsPage_ &&
-        widgetSettingsPage_->WidgetId() == route.widgetInstanceId)
-        return std::wstring(winrt::to_hstring(widgetSettingsPage_->WidgetName()));
+    if (page == SettingsPage::WidgetSettings)
+    {
+        if (HasUnavailableWidgetSettings())
+            return unavailableWidgetSettings_->status
+                ? unavailableWidgetSettings_->status->name : std::wstring{};
+        if (widgetSettingsPage_ && widgetSettingsPage_->WidgetId() == route.widgetInstanceId)
+            return std::wstring(winrt::to_hstring(widgetSettingsPage_->WidgetName()));
+    }
     return {};
 }
 

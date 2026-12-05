@@ -206,14 +206,15 @@ const DesktopWidget* DesktopApp::ResolveDockWidgetContent(const DesktopWidget& w
 int DesktopApp::MeasureDockWidgetLength(const DesktopWidget& widget, HMONITOR monitor,
     int thickness, unsigned dpi, bool vertical) const
 {
-    if (!widgetEngine_) return 0;
-    if (widget.type != DesktopWidgetType::LuaStack)
-        return widgetEngine_->MeasureWidgetDock(widget.id, monitor, dpi, thickness, vertical);
-
     const auto* active = ResolveDockWidgetContent(widget);
-    return active
-        ? widgetEngine_->MeasureWidgetDock(active->id, monitor, dpi, thickness, vertical)
-        : 0;
+    if (!widgetEngine_ || !active || thickness <= 0) return 0;
+    const int length = widgetEngine_->MeasureWidgetDock(active->id, monitor, dpi, thickness, vertical);
+    if (length > 0) return length;
+    const auto state = widgetEngine_->GetWidgetHostState(active->id, active->packageId);
+    if (!snowdesktop::widget_runtime::ShowsHostPlaceholder(state.kind)) return 0;
+    const int scaledDpi = static_cast<int>(dpi ? dpi : USER_DEFAULT_SCREEN_DPI);
+    const int labelWidth = MulDiv(104, scaledDpi, USER_DEFAULT_SCREEN_DPI);
+    return vertical ? thickness : std::max(thickness, labelWidth);
 }
 
 std::vector<snowdesktop::DockWidgetItem> DesktopApp::GetDockWidgetItems(
@@ -235,9 +236,32 @@ void DesktopApp::DrawDockWidgetItem(ID2D1DeviceContext* context, const snowdeskt
 {
     const auto index = FindWidgetIndexById(item.id);
     if (!widgetEngine_ || index >= widgets_.size()) return;
-    if (const auto* active = ResolveDockWidgetContent(widgets_[index]))
-        widgetEngine_->RenderWidgetDock(active->id, context, bounds, monitor, dpi, vertical,
-            CurrentDockAppearance(monitor).contentTheme);
+    const auto* active = ResolveDockWidgetContent(widgets_[index]);
+    if (!active) return;
+    const int theme = CurrentDockAppearance(monitor).contentTheme;
+    if (widgetEngine_->RenderWidgetDock(active->id, context, bounds, monitor, dpi, vertical, theme))
+        return;
+
+    // A Lua render may have changed the layout before reporting failure.
+    const auto current = FindWidgetIndexById(item.id);
+    active = current < widgets_.size() ? ResolveDockWidgetContent(widgets_[current]) : nullptr;
+    if (!active) return;
+    const auto state = widgetEngine_->GetWidgetHostState(active->id, active->packageId);
+    if (!snowdesktop::widget_runtime::ShowsHostPlaceholder(state.kind)) return;
+    const auto copy = snowdesktop::widget_runtime::WidgetHostPlaceholderTextFor(state.kind, state.imageQuota);
+    const float scale = static_cast<float>(dpi ? dpi : USER_DEFAULT_SCREEN_DPI) / USER_DEFAULT_SCREEN_DPI;
+    const auto color = snowdesktop::NativeTooltipHighContrast()
+        ? snowdesktop::NativeTooltipSystemColor(COLOR_WINDOWTEXT)
+        : D2D1::ColorF(theme == 1 ? 0x202020 : 0xf4f4f4);
+    const LONG padding = MulDiv(4, static_cast<int>(dpi ? dpi : USER_DEFAULT_SCREEN_DPI), USER_DEFAULT_SCREEN_DPI);
+    if (bounds.right - bounds.left > padding * 2)
+    {
+        bounds.left += padding;
+        bounds.right -= padding;
+    }
+    DrawD2DTextEllipsis(context, vertical ? L"!" : _LW(copy.title), bounds,
+        GetCollectionPopupTextFormat(scale, false), color,
+        DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
 }
 
 std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItems(
@@ -258,10 +282,38 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
             return tip;
         };
     };
+    const auto appendUnavailable = [&](const DesktopWidget& widget, const DesktopWidget& active,
+                                      int length, bool dock) {
+        const auto state = widgetEngine_->GetWidgetHostState(active.id, active.packageId);
+        if (!snowdesktop::widget_runtime::ShowsHostPlaceholder(state.kind)) return;
+        const auto copy = snowdesktop::widget_runtime::WidgetHostPlaceholderTextFor(state.kind, state.imageQuota);
+        auto name = active.title.empty() ? WidgetEngine::GetWidgetDisplayName(active.packageId) : active.title;
+        const std::wstring reason(_LW(copy.title));
+        if (name.empty()) name = reason;
+        const auto message = reason + L"\n" + _LW(copy.message);
+        snowdesktop::StatusBarWidgetItem item{widget.id, name,
+            dock ? L"" : snowdesktop::status_bar_glyphs::kUnknown,
+            widget.barPlacement.position, length, {},
+            1 + static_cast<std::uint64_t>(state.kind), {}};
+        item.tooltip = [name = std::move(name), message](LONG, LONG) -> std::optional<snowdesktop::StatusBarWidgetTooltip> {
+            return snowdesktop::StatusBarWidgetTooltip{"unavailable", name, message, {}};
+        };
+        if (dock)
+        {
+            item.render = [this, id = widget.id, monitor, dpi](ID2D1DeviceContext* context, RECT bounds) {
+                DrawDockWidgetItem(context, snowdesktop::DockWidgetItem{id}, bounds, monitor, dpi, false);
+            };
+        }
+        result.push_back(std::move(item));
+    };
     for (const auto* widget : GetBarWidgets(monitor, false))
     {
         const auto data = widgetEngine_->GetBarPresentation(widget->id);
-        if (!data || (!data->statusContent && data->statusGlyph.empty())) continue;
+        if (!data || (!data->statusContent && data->statusGlyph.empty()))
+        {
+            appendUnavailable(*widget, *widget, 0, false);
+            continue;
+        }
         const int length = data->statusContent ? widgetEngine_->MeasureWidgetStatusBar(widget->id, monitor, dpi, height) : 0;
         if (data->statusContent && length <= 0) continue;
         const auto position = data->statusContent ? snowdesktop::WidgetBarPosition::StatusMixed :
@@ -284,7 +336,11 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
             const int length = MeasureDockWidgetLength(*widget, monitor, height, dpi, false);
             if (length <= 0) continue;
             const auto data = widgetEngine_->GetBarPresentation(active->id);
-            if (!data) continue;
+            if (!data || !data->dock)
+            {
+                appendUnavailable(*widget, *active, length, true);
+                continue;
+            }
             result.push_back({widget->id, data->title, {}, widget->barPlacement.position, length,
                 [this, id = active->id, monitor, dpi](ID2D1DeviceContext* context, RECT bounds) {
                     if (widgetEngine_) widgetEngine_->RenderWidgetDock(id, context, bounds, monitor, dpi, false,
@@ -1154,6 +1210,13 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         const auto* active = ResolveLuaWidgetContent(&widgets_[index]);
         if (!active || (!expectedContent.empty() && active->id != expectedContent)) return false;
         const std::wstring contentId = active->id;
+        if (!widgetEngine_->GetBarPresentation(contentId) &&
+            snowdesktop::widget_runtime::ShowsHostPlaceholder(
+                widgetEngine_->GetWidgetHostState(contentId, active->packageId).kind))
+        {
+            ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(contentId));
+            return true;
+        }
         const auto monitor = MonitorFromPoint(screen, MONITOR_DEFAULTTONEAREST);
         const bool dockWidget = snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
         const auto anchor = GetBarWidgetPopupAnchor(source, monitor, screen, bounds);

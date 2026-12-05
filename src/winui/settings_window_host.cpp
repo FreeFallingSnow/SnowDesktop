@@ -3098,6 +3098,64 @@ struct SettingsWindowHost::Impl
         controller->UpdateCategory(std::move(value), mode);
     }
 
+    void ShowWidgetSettingsProblem(const SettingsRoute& route)
+    {
+        if (!shell || shell->CurrentRoute() != route)
+            return;
+
+        std::optional<WidgetSettingsRuntimeStatus> status;
+        if (options.widgetSettingsRuntimeStatus)
+        {
+            try
+            {
+                status = options.widgetSettingsRuntimeStatus(route.widgetInstanceId);
+            }
+            catch (...)
+            {
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Settings,
+                    L"Unable to read the component runtime state.", DiagnosticLogLevel::Warning);
+            }
+        }
+        const auto snapshot = controller->Snapshot();
+        if (!shell || !snapshot || !snapshot->sessionActive || snapshot->route != route)
+            return;
+
+        const std::weak_ptr<CallbackState> weak = callbacks;
+        shell->ShowUnavailableWidgetSettings(route.widgetInstanceId, std::move(status),
+            [weak, route, generation = snapshot->generation](widget_runtime::WidgetHostAction action) {
+                const auto state = weak.lock();
+                if (!state || !state->alive.load() || !state->owner)
+                    return;
+                auto& owner = *state->owner;
+                const auto currentRoute = [&]() {
+                    const auto active = owner.controller->Snapshot();
+                    return active && active->sessionActive &&
+                        active->generation == generation && active->route == route;
+                };
+                if (!owner.controller || !currentRoute())
+                    return;
+
+                bool authorizationOpened = false;
+                try
+                {
+                    if (owner.options.recoverWidgetSettingsInstance)
+                    {
+                        const bool handled = owner.options.recoverWidgetSettingsInstance(
+                            route.widgetInstanceId, action);
+                        authorizationOpened = handled &&
+                            action == widget_runtime::WidgetHostAction::RequestPermission;
+                    }
+                }
+                catch (...)
+                {
+                    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Settings,
+                        L"Unable to run the component recovery action.", DiagnosticLogLevel::Warning);
+                }
+                if (!authorizationOpened && currentRoute())
+                    owner.RequestRoute(route);
+            });
+    }
+
     [[nodiscard]] bool CommitRoute(const SettingsRoute& route,
         SettingsActionResult* controllerResult = nullptr)
     {
@@ -3140,48 +3198,31 @@ struct SettingsWindowHost::Impl
             }
         }
 
-        std::optional<widget_runtime::WidgetSettingsSnapshot>
-            widgetSnapshot;
+        std::optional<widget_runtime::WidgetSettingsSnapshot> widgetSnapshot;
         if (route.page == SettingsPage::WidgetSettings)
         {
             try
             {
-                if (!widgetSettingsService ||
-                    (options.ensureWidgetSettingsInstance &&
-                        !options.ensureWidgetSettingsInstance(
-                            route.widgetInstanceId)))
+                if (widgetSettingsService &&
+                    (!options.ensureWidgetSettingsInstance ||
+                        options.ensureWidgetSettingsInstance(route.widgetInstanceId)))
                 {
-                    ShowActionError(SettingsActionResult::Failure(
-                        L("settings.widget.loadFailed")));
-                    return false;
+                    const auto loaded = widgetSettingsService->Load(route.widgetInstanceId);
+                    const auto current = widgetSettingsService->Snapshot(route.widgetInstanceId);
+                    if (loaded.Succeeded() && loaded.snapshot && current &&
+                        loaded.snapshot->widgetId == route.widgetInstanceId &&
+                        current->widgetId == loaded.snapshot->widgetId &&
+                        current->generation == loaded.snapshot->generation &&
+                        current->revision == loaded.snapshot->revision)
+                    {
+                        widgetSnapshot = *loaded.snapshot;
+                    }
                 }
-
-                const auto loaded = widgetSettingsService->Load(
-                    route.widgetInstanceId);
-                const auto current = widgetSettingsService->Snapshot(
-                    route.widgetInstanceId);
-                if (!loaded.Succeeded() || !loaded.snapshot || !current ||
-                    loaded.snapshot->widgetId != route.widgetInstanceId ||
-                    current->widgetId != loaded.snapshot->widgetId ||
-                    current->generation != loaded.snapshot->generation ||
-                    current->revision != loaded.snapshot->revision)
-                {
-                    std::wstring message;
-                    if (!loaded.message.empty())
-                        message = winrt::to_hstring(loaded.message).c_str();
-                    if (message.empty())
-                        message = L("settings.widget.loadFailed");
-                    ShowActionError(SettingsActionResult::Failure(
-                        std::move(message)));
-                    return false;
-                }
-                widgetSnapshot = *loaded.snapshot;
             }
             catch (...)
             {
-                ShowActionError(SettingsActionResult::Failure(
-                    L("settings.widget.loadFailed")));
-                return false;
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Settings,
+                    L"Unable to load the component settings snapshot.", DiagnosticLogLevel::Warning);
             }
         }
 
@@ -3201,13 +3242,10 @@ struct SettingsWindowHost::Impl
             shell->OpenRequestedIconPicker();
         if (shell && route.page == SettingsPage::AppearanceIconBeautification && !route.itemKey.empty())
             shell->OpenRequestedIconAppearance();
-        if (widgetSnapshot &&
-            (!shell || !shell->ApplyWidgetSettingsSnapshot(
-                *widgetSnapshot)))
+        if (route.page == SettingsPage::WidgetSettings &&
+            (!widgetSnapshot || !shell || !shell->ApplyWidgetSettingsSnapshot(*widgetSnapshot)))
         {
-            ShowActionError(SettingsActionResult::Failure(
-                L("settings.widget.loadFailed")));
-            return false;
+            ShowWidgetSettingsProblem(route);
         }
         return true;
     }
@@ -3295,6 +3333,15 @@ struct SettingsWindowHost::Impl
         return false;
     }
 
+    void RefreshUnavailableWidgetSettings()
+    {
+        if (!controller || !shell || !Visible() || !shell->HasUnavailableWidgetSettings())
+            return;
+        const auto current = controller->Snapshot();
+        if (current && current->sessionActive && current->route == shell->CurrentRoute())
+            RequestRoute(current->route);
+    }
+
     void ReloadActiveWidgetSettingsForLanguageChange()
     {
         if (!controller || !shell || !widgetSettingsService)
@@ -3306,55 +3353,43 @@ struct SettingsWindowHost::Impl
             return;
         }
 
-        const std::wstring instanceId =
-            controllerSnapshot->route.widgetInstanceId;
-        const auto disableStaleEditor = [&]() {
+        if (shell->HasUnavailableWidgetSettings())
+        {
+            RefreshUnavailableWidgetSettings();
+            return;
+        }
+
+        const auto& route = controllerSnapshot->route;
+        const auto recoverFromReloadFailure = [&]() {
+            if (shell->CurrentRoute() != route)
+                return;
             try
             {
-                widgetSettingsService->Close(instanceId);
-                const auto currentController = controller->Snapshot();
-                if (currentController && currentController->sessionActive &&
-                    currentController->route ==
-                        controllerSnapshot->route &&
-                    shell->CurrentRoute() == controllerSnapshot->route)
-                {
-                    // The old runtime generation must never remain editable.
-                    // A normal Open resumes interaction and retries the load.
-                    shell->SuspendInteraction();
-                    interactionSuspended = true;
-                }
+                widgetSettingsService->Close(route.widgetInstanceId);
             }
             catch (...)
             {
             }
+            ShowWidgetSettingsProblem(route);
         };
 
         try
         {
-            const auto loaded = widgetSettingsService->Reload(instanceId);
-            const auto current = widgetSettingsService->Snapshot(instanceId);
+            const auto loaded = widgetSettingsService->Reload(route.widgetInstanceId);
+            const auto current = widgetSettingsService->Snapshot(route.widgetInstanceId);
             if (!loaded.Succeeded() || !loaded.snapshot || !current ||
-                loaded.snapshot->widgetId != instanceId ||
+                loaded.snapshot->widgetId != route.widgetInstanceId ||
                 current->widgetId != loaded.snapshot->widgetId ||
                 current->generation != loaded.snapshot->generation ||
                 current->revision != loaded.snapshot->revision ||
                 !shell->ApplyWidgetSettingsSnapshot(*loaded.snapshot))
             {
-                std::wstring message;
-                if (!loaded.message.empty())
-                    message = winrt::to_hstring(loaded.message).c_str();
-                if (message.empty())
-                    message = L("settings.widget.loadFailed");
-                ShowActionError(
-                    SettingsActionResult::Failure(std::move(message)));
-                disableStaleEditor();
+                recoverFromReloadFailure();
             }
         }
         catch (...)
         {
-            ShowActionError(SettingsActionResult::Failure(
-                L("settings.widget.loadFailed")));
-            disableStaleEditor();
+            recoverFromReloadFailure();
         }
     }
 
@@ -4260,6 +4295,7 @@ void SettingsWindowHost::RefreshWidgetsPage()
         return;
     if (impl_->widgetsPageBackend)
         (void)impl_->widgetsPageBackend->Refresh();
+    impl_->RefreshUnavailableWidgetSettings();
     impl_->RebuildSearchIndex();
 }
 

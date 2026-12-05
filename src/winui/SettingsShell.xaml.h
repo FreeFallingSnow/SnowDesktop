@@ -26,6 +26,7 @@
 #include "settings_shell_navigation.h"
 #include "settings_focus_feedback.h"
 #include "widget_settings_presenter.h"
+#include "widget_settings_runtime_status.h"
 #include "widgets_page_presenter.h"
 
 #include <winrt/Microsoft.UI.Xaml.Media.h>
@@ -159,6 +160,10 @@ struct SettingsShell : SettingsShellT<SettingsShell>
     /** Bind a current component snapshot; replaying the bound revision is safe. */
     [[nodiscard]] bool ApplyWidgetSettingsSnapshot(
         const snowdesktop::widget_runtime::WidgetSettingsSnapshot& snapshot);
+    void ShowUnavailableWidgetSettings(std::wstring instanceId,
+        std::optional<snowdesktop::winui::WidgetSettingsRuntimeStatus> status,
+        std::function<void(snowdesktop::widget_runtime::WidgetHostAction)> recover);
+    [[nodiscard]] bool HasUnavailableWidgetSettings() const noexcept;
     void SetWidgetsPageActions(
         snowdesktop::winui::WidgetsPageActions actions);
     [[nodiscard]] bool ApplyWidgetsPageSnapshot(
@@ -284,6 +289,7 @@ private:
     void RenderPageHeading();
     void RenderBreadcrumb();
     void RenderPageCards(bool forcePageCards = false);
+    [[nodiscard]] winrt::Microsoft::UI::Xaml::UIElement RenderUnavailableWidgetSettings();
     void EnsurePresentersForPage(snowdesktop::SettingsPage page);
     void ApplyDesktopStyle(std::string preset, bool animations,
         DockPosition companionPosition = DockPosition::Bottom, bool companionAttached = false);
@@ -381,6 +387,13 @@ private:
         widgetSettingsService_ = nullptr;
     std::unique_ptr<snowdesktop::winui::WidgetSettingsPresenter>
         widgetSettingsPage_;
+    struct UnavailableWidgetSettings
+    {
+        std::wstring instanceId;
+        std::optional<snowdesktop::winui::WidgetSettingsRuntimeStatus> status;
+        std::function<void(snowdesktop::widget_runtime::WidgetHostAction)> recover;
+    };
+    std::optional<UnavailableWidgetSettings> unavailableWidgetSettings_;
     std::unique_ptr<snowdesktop::winui::WidgetsPagePresenter>
         widgetsPage_;
     std::unique_ptr<snowdesktop::winui::BackupDataPagePresenter>
