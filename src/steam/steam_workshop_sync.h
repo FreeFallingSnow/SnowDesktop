@@ -26,6 +26,16 @@ struct SteamWorkshopInstallFailure
     std::string error;
 };
 
+struct SteamWorkshopPackageMetadata
+{
+    enum class SyncIssue { None, Partial, Failed };
+
+    std::unordered_map<std::string, std::string> packageAssociations;
+    std::unordered_map<std::string, std::vector<std::string>> subscriberAccountIds;
+    SyncIssue syncIssue = SyncIssue::None;
+    std::vector<std::string> unverifiedPublishedFileIds;
+};
+
 struct SteamWorkshopSubscriptionSnapshot
 {
     bool authoritative = false;
@@ -35,8 +45,10 @@ struct SteamWorkshopSubscriptionSnapshot
     std::vector<std::string> confirmedUnsubscribedPublishedFileIds;
     std::string activeSteamAccountId;
     std::vector<std::string> subscribedPublishedFileIds;
+    std::unordered_map<std::string, std::vector<std::string>> subscriberAccountIds;
     SteamLibrarySubscriptions librarySubscriptions;
     std::vector<std::string> locallyUnsubscribedPublishedFileIds;
+    std::vector<std::string> unverifiedPublishedFileIds;
     std::vector<std::string> explicitlyUnsubscribedPublishedFileIds;
     std::vector<PackageDetails> installable;
     // Query workers resolve and validate these paths off the UI thread. Before

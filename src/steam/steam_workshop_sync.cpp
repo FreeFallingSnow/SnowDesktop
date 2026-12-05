@@ -78,6 +78,9 @@ void ResolveSteamWorkshopSubscriptionRemovals(
     const std::unordered_set<std::string> current(
         snapshot.subscribedPublishedFileIds.begin(),
         snapshot.subscribedPublishedFileIds.end());
+    const std::unordered_set<std::string> unverified(
+        snapshot.unverifiedPublishedFileIds.begin(),
+        snapshot.unverifiedPublishedFileIds.end());
     std::unordered_set<std::string> subscribedByOtherAccounts;
     for (const auto& [accountId, itemIds] : history)
     {
@@ -116,6 +119,7 @@ void ResolveSteamWorkshopSubscriptionRemovals(
     for (const auto& publishedFileId : candidates)
     {
         if (!current.contains(publishedFileId) &&
+            !unverified.contains(publishedFileId) &&
             !subscribedByOtherAccounts.contains(publishedFileId) &&
             ((snapshot.authoritative && !snapshot.partial) ||
                 (readableRemovals.contains(publishedFileId) &&

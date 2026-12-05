@@ -286,6 +286,7 @@ struct WidgetsPagePresenter::Impl
         muxc::Border card{nullptr};
         muxc::TextBlock name{nullptr};
         muxc::TextBlock metadata{nullptr};
+        muxc::TextBlock workshopSubscribers{nullptr};
         muxc::RichTextBlock descriptionRow{nullptr};
         std::shared_ptr<PackageInlineMetricsRefresh> descriptionRefresh;
         muxc::TextBlock version{nullptr};
@@ -323,6 +324,7 @@ struct WidgetsPagePresenter::Impl
     mux::DataTemplate fontAwesomeGlyphTemplate{nullptr};
     muxc::StackPanel root{nullptr};
     muxc::InfoBar feedbackBar{nullptr};
+    muxc::InfoBar workshopSyncBar{nullptr};
     muxc::StackPanel controlRoot{nullptr};
     muxc::TextBlock controlIntroTitle{nullptr};
     muxc::TextBlock controlIntroDescription{nullptr};
@@ -425,6 +427,8 @@ struct WidgetsPagePresenter::Impl
     std::vector<WidgetSourceGroupSnapshot> sources;
     WidgetsPageTaskSnapshot task;
     WidgetsPageFeedbackSnapshot feedback;
+    WidgetsPageFeedbackSeverity workshopSyncSeverity = WidgetsPageFeedbackSeverity::None;
+    std::wstring workshopSyncAffectedItems;
     std::wstring query;
     std::wstring permissionPackage;
     std::wstring developmentWorkspace;
@@ -690,6 +694,11 @@ struct WidgetsPagePresenter::Impl
         feedbackBar.IsOpen(false);
         presenter_controls::BindInfoBarVisibility(feedbackBar);
         root.Children().Append(feedbackBar);
+        workshopSyncBar = muxc::InfoBar{};
+        workshopSyncBar.IsClosable(false);
+        workshopSyncBar.IsOpen(false);
+        presenter_controls::BindInfoBarVisibility(workshopSyncBar);
+        root.Children().Append(workshopSyncBar);
 
         managementActions = muxc::Grid{};
         managementActions.HorizontalAlignment(mux::HorizontalAlignment::Right);
@@ -2674,6 +2683,16 @@ struct WidgetsPagePresenter::Impl
         return displayName;
     }
 
+    void UpdateWorkshopSubscribers(const muxc::TextBlock& block,
+        const std::wstring& accounts) const
+    {
+        block.Text(accounts.empty() ? std::wstring{} : FormatValues(L(
+            "app.settings.widgets_workshop_subscriber_accounts",
+            L"Steam subscriber accounts: %s"), {accounts}));
+        block.Visibility(accounts.empty()
+            ? mux::Visibility::Collapsed : mux::Visibility::Visible);
+    }
+
     void AddPackageRow(
         const InstalledWidgetPackageSnapshot& package,
         const muxc::StackPanel& targetRows)
@@ -2742,6 +2761,9 @@ struct WidgetsPagePresenter::Impl
         muxc::StackPanel summary; summary.Spacing(8);
         summary.Children().Append(summaryRow.root);
         summary.Children().Append(descriptionRow);
+        auto workshopSubscribers = MakeSecondaryText(L"");
+        UpdateWorkshopSubscribers(workshopSubscribers, package.workshopSubscriberAccounts);
+        summary.Children().Append(workshopSubscribers);
         muxc::Border summaryCard; summaryCard.Padding({16, 16, 16, 16}); summaryCard.Child(summary);
         body.Children().Append(summaryCard);
 
@@ -2994,7 +3016,7 @@ struct WidgetsPagePresenter::Impl
             firstIncludedPackageTarget = row;
         targetRows.Children().Append(row);
         packageRowBindings.push_back(PackageRowBinding{
-            package.packageId, row, name, metadata, descriptionRow, descriptionRefresh,
+            package.packageId, row, name, metadata, workshopSubscribers, descriptionRow, descriptionRefresh,
             version, author, sourceId, enabledAction, addAction,
             versionSelector,
             std::move(advancedActions), std::move(revokers), details, permissionSection, permissionTarget});
@@ -3068,6 +3090,8 @@ struct WidgetsPagePresenter::Impl
         previousStructure.sourceName = currentStructure.sourceName = {};
         previousStructure.sourceExternalItemId =
             currentStructure.sourceExternalItemId = {};
+        previousStructure.workshopSubscriberAccounts =
+            currentStructure.workshopSubscriberAccounts = {};
         previousStructure.development = currentStructure.development = false;
         return previousStructure == currentStructure;
     }
@@ -3097,6 +3121,7 @@ struct WidgetsPagePresenter::Impl
         binding.metadata.Text(metadata);
         binding.metadata.Visibility(metadata.empty()
             ? mux::Visibility::Collapsed : mux::Visibility::Visible);
+        UpdateWorkshopSubscribers(binding.workshopSubscribers, package.workshopSubscriberAccounts);
         PopulatePackageDescription(binding.descriptionRow, package, binding.descriptionRefresh);
         binding.version.Text(
             L("app.settings.version", L"Version") + L": " +
@@ -3342,6 +3367,26 @@ struct WidgetsPagePresenter::Impl
             bar.IsOpen(visible);
             SetAutomation(bar, title, feedback.message);
         }
+
+        if (workshopSyncSeverity == WidgetsPageFeedbackSeverity::None)
+        {
+            workshopSyncBar.IsOpen(false);
+            return;
+        }
+        const auto workshopTitle = L("app.settings.widgets_source_steam", L"Steam Workshop");
+        auto workshopMessage = workshopSyncSeverity == WidgetsPageFeedbackSeverity::Error
+            ? L("app.settings.widgets_workshop_sync_read_failed",
+                L"Couldn't read Steam's local Workshop cache. Installed components were kept.")
+            : L("app.settings.widgets_workshop_sync_partial",
+                L"Workshop sync was incomplete. Some entries could not be read or applied.");
+        if (!workshopSyncAffectedItems.empty())
+            workshopMessage += L" " + FormatValues(L("app.settings.widgets_workshop_sync_affected_items",
+                L"Affected Workshop items: %s"), {workshopSyncAffectedItems});
+        workshopSyncBar.Severity(ToInfoBarSeverity(workshopSyncSeverity));
+        workshopSyncBar.Title(workshopTitle);
+        workshopSyncBar.Message(workshopMessage);
+        workshopSyncBar.IsOpen(true);
+        SetAutomation(workshopSyncBar, workshopTitle, workshopMessage);
     }
 
     bool ApplySnapshot(const WidgetsPageSnapshot& snapshot)
@@ -3403,6 +3448,8 @@ struct WidgetsPagePresenter::Impl
         diagnostics = snapshot.diagnostics;
         task = snapshot.task;
         feedback = snapshot.feedback;
+        workshopSyncSeverity = snapshot.workshopSyncSeverity;
+        workshopSyncAffectedItems = snapshot.workshopSyncAffectedItems;
         developerOverridesVisible = snapshot.developerOverridesVisible;
         const bool acceptSearch =
             snapshot.searchRevision >= searchRevision &&

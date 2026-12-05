@@ -21,9 +21,11 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <cstddef>
 #include <cstring>
 #include <cwctype>
 #include <deque>
+#include <iterator>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -44,6 +46,7 @@ using snowdesktop::widget::PackageDetails;
 using snowdesktop::widget::PackageManifest;
 using snowdesktop::widget::PackageSourceInfo;
 using snowdesktop::widget::SteamWorkshopInstallFailure;
+using snowdesktop::widget::SteamWorkshopPackageMetadata;
 
 constexpr std::size_t kMaximumSourceResults = 50;
 constexpr int kAllAgentSkillTargetsMask = 0x3F;
@@ -507,6 +510,17 @@ std::string WorkshopExternalItemIdFor(
         return associated->second;
     }
     return {};
+}
+
+std::wstring JoinWorkshopIds(const std::vector<std::string>& ids)
+{
+    std::wstring text;
+    for (const auto& id : ids)
+    {
+        if (!text.empty()) text += L", ";
+        text += Utf8ToWide(id);
+    }
+    return text;
 }
 
 bool IsGranted(std::span<const std::string> granted,
@@ -1027,8 +1041,7 @@ struct WidgetsPageBackend::Impl final
         const PackageGroup& group,
         const InstalledPackage* display,
         const std::vector<WidgetsPageHostInstance>& instances,
-        const std::unordered_map<std::string, std::string>&
-            workshopAssociations) const
+        const SteamWorkshopPackageMetadata& workshopMetadata) const
     {
         const auto firstInvalid = [&]() -> const InvalidPackage* {
             const auto select = [](const auto& candidates)
@@ -1111,9 +1124,13 @@ struct WidgetsPageBackend::Impl final
         snapshot.developmentOverrideActive = display && group.development &&
             group.development->active;
         const std::string workshopExternalItemId =
-            WorkshopExternalItemIdFor(group, workshopAssociations);
+            WorkshopExternalItemIdFor(group, workshopMetadata.packageAssociations);
         snapshot.workshopExternalItemId =
             Utf8ToWide(workshopExternalItemId);
+        const auto subscribers = workshopMetadata.subscriberAccountIds.find(
+            snowdesktop::widget::SteamPublishedFileId(workshopExternalItemId));
+        if (subscribers != workshopMetadata.subscriberAccountIds.end())
+            snapshot.workshopSubscriberAccounts = JoinWorkshopIds(subscribers->second);
 
         const auto appendInvalid = [&](const auto& candidates) {
             for (const InvalidPackage* invalid : candidates)
@@ -1323,8 +1340,31 @@ struct WidgetsPageBackend::Impl final
             workshopInstallFailures =
                 WidgetEngine::CachedSteamWorkshopInstallFailures();
             const auto instances = CaptureInstances();
-            const auto workshopAssociations =
-                WidgetEngine::CachedSteamWorkshopPackageAssociations();
+            const auto workshopMetadata =
+                WidgetEngine::CachedSteamWorkshopPackageMetadata();
+            using SyncIssue = SteamWorkshopPackageMetadata::SyncIssue;
+            state->workshopSyncSeverity = WidgetsPageFeedbackSeverity::None;
+            state->workshopSyncAffectedItems.clear();
+            if (workshopMetadata.syncIssue == SyncIssue::Failed)
+                state->workshopSyncSeverity = WidgetsPageFeedbackSeverity::Error;
+            else if (workshopMetadata.syncIssue == SyncIssue::Partial ||
+                !workshopInstallFailures.empty())
+            {
+                state->workshopSyncSeverity = WidgetsPageFeedbackSeverity::Warning;
+                std::set<std::string> affected(workshopMetadata.unverifiedPublishedFileIds.begin(),
+                    workshopMetadata.unverifiedPublishedFileIds.end());
+                for (const auto& failure : workshopInstallFailures)
+                {
+                    const auto id = snowdesktop::widget::SteamPublishedFileId(failure.externalItemId);
+                    if (!id.empty()) affected.insert(id);
+                }
+                constexpr std::size_t maxShown = 6;
+                const auto count = (std::min)(affected.size(), maxShown);
+                const auto end = std::next(affected.begin(), static_cast<std::ptrdiff_t>(count));
+                state->workshopSyncAffectedItems = JoinWorkshopIds(
+                    std::vector<std::string>(affected.begin(), end));
+                if (end != affected.end()) state->workshopSyncAffectedItems += L", …";
+            }
             state->developerOverridesVisible =
                 options.developerOverridesVisible &&
                 options.developerOverridesVisible();
@@ -1348,7 +1388,7 @@ struct WidgetsPageBackend::Impl final
                     group.workshopInstallFailures.empty())
                     continue;
                 converted.push_back(ConvertPackage(group, display,
-                    instances, workshopAssociations));
+                    instances, workshopMetadata));
             }
             std::sort(converted.begin(), converted.end(),
                 [](const InstalledWidgetPackageSnapshot& left,

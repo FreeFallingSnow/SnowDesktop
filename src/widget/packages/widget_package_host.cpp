@@ -77,7 +77,7 @@ struct SteamWorkshopPackageAssociationCache
         std::string error;
     };
     std::mutex mutex;
-    std::unordered_map<std::string, std::string> associations;
+    snowdesktop::widget::SteamWorkshopPackageMetadata metadata;
     std::vector<snowdesktop::widget::SteamWorkshopInstallFailure>
         installFailures;
     std::unordered_map<std::string, RejectedArchive> rejectedArchives;
@@ -572,14 +572,6 @@ WidgetEngine::QuerySteamWorkshopSubscriptions(
         // download authority; SteamAPI is reserved for explicit user actions.
         snapshot = source.QuerySubscriptions(query, error, trace);
         if (!error.empty()) snapshot.error = std::move(error);
-        if (snapshot.authoritative)
-        {
-            auto associations = snowdesktop::widget::
-                BuildSteamWorkshopPackageAssociations(snapshot);
-            auto& cache = GetSteamWorkshopPackageAssociationCache();
-            std::lock_guard lock(cache.mutex);
-            cache.associations = std::move(associations);
-        }
     }
     catch (const std::exception& exception)
     {
@@ -591,6 +583,24 @@ WidgetEngine::QuerySteamWorkshopSubscriptions(
     {
         snapshot = {};
         snapshot.error = "Steam Workshop subscription query failed";
+    }
+    {
+        using SyncIssue = snowdesktop::widget::SteamWorkshopPackageMetadata::SyncIssue;
+        auto& cache = GetSteamWorkshopPackageAssociationCache();
+        std::lock_guard lock(cache.mutex);
+        if (snapshot.authoritative)
+            cache.metadata.packageAssociations = snowdesktop::widget::
+                BuildSteamWorkshopPackageAssociations(snapshot);
+        cache.metadata.subscriberAccountIds = snapshot.subscriberAccountIds;
+        cache.metadata.unverifiedPublishedFileIds = snapshot.unverifiedPublishedFileIds;
+        cache.metadata.syncIssue = SyncIssue::None;
+        if (snapshot.CanSynchronize() && !snapshot.warning.empty())
+            cache.metadata.syncIssue = SyncIssue::Partial;
+        else if (!snapshot.error.empty() &&
+            snapshot.error != "Steam installation path is unavailable" &&
+            snowdesktop::widget::SteamWorkshopQueryFailureLogLevel(snapshot.error) ==
+                DiagnosticLogLevel::Error)
+            cache.metadata.syncIssue = SyncIssue::Failed;
     }
     snapshot.diagnosticQueryId = diagnosticQueryId;
     trace("phase=query.end subscribed=" + std::to_string(snapshot.subscribedPublishedFileIds.size()) +
@@ -720,12 +730,12 @@ snowdesktop::widget::SteamWorkshopSyncPlan WidgetEngine::PrepareSteamWorkshopSub
     return plan;
 }
 
-std::unordered_map<std::string, std::string>
-WidgetEngine::CachedSteamWorkshopPackageAssociations()
+snowdesktop::widget::SteamWorkshopPackageMetadata
+WidgetEngine::CachedSteamWorkshopPackageMetadata()
 {
     auto& cache = GetSteamWorkshopPackageAssociationCache();
     std::lock_guard lock(cache.mutex);
-    return cache.associations;
+    return cache.metadata;
 }
 
 std::vector<snowdesktop::widget::SteamWorkshopInstallFailure>

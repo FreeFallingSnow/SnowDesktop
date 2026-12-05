@@ -761,9 +761,11 @@ SteamWorkshopSubscriptionSnapshot SteamWorkshopSource::QuerySubscriptions(
     }
     snapshot.subscribedPublishedFileIds =
         cache.subscribedPublishedFileIds;
+    snapshot.subscriberAccountIds = cache.subscriberAccountIds;
     snapshot.librarySubscriptions = cache.librarySubscriptions;
     snapshot.locallyUnsubscribedPublishedFileIds =
         cache.locallyUnsubscribedPublishedFileIds;
+    snapshot.unverifiedPublishedFileIds = cache.unverifiedPublishedFileIds;
     if (!snapshot.CanSynchronize())
     {
         error = discoveryError.empty() ? cache.error : discoveryError;

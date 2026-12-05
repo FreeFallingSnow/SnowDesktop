@@ -805,8 +805,8 @@ public:
         snowdesktop::widget::SteamWorkshopSubscriptionSnapshot& snapshot,
         const std::vector<snowdesktop::widget::InstalledPackage>& installed,
         const std::filesystem::path& stagingRoot);
-    static std::unordered_map<std::string, std::string>
-        CachedSteamWorkshopPackageAssociations();
+    static snowdesktop::widget::SteamWorkshopPackageMetadata
+        CachedSteamWorkshopPackageMetadata();
     static std::vector<snowdesktop::widget::SteamWorkshopInstallFailure>
         CachedSteamWorkshopInstallFailures();
     snowdesktop::widget::SteamWorkshopSyncResult
