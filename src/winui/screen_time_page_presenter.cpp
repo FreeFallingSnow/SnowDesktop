@@ -444,11 +444,16 @@ struct ScreenTimePagePresenter::Impl : std::enable_shared_from_this<Impl>
         overviewTitle.VerticalAlignment(mux::VerticalAlignment::Center);
         header.Children().Append(overviewTitle);
         range = muxc::SelectorBar{};
+        range.Padding({0});
         range.VerticalAlignment(mux::VerticalAlignment::Center);
         dayItem = muxc::SelectorBarItem{};
         weekItem = muxc::SelectorBarItem{};
-        range.Items().Append(dayItem);
-        range.Items().Append(weekItem);
+        for (const auto& item : {dayItem, weekItem})
+        {
+            item.Padding({12, 5, 12, 3});
+            item.MinHeight(32);
+            range.Items().Append(item);
+        }
         muxc::Grid::SetColumn(range, 1);
         header.Children().Append(range);
 
