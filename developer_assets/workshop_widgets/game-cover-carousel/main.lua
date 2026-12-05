@@ -8,7 +8,7 @@ local LAUNCH_FRAME = "carousel.launch"
 local HOVER_FRAME = "carousel.hover"
 local LAUNCH_MS = 340
 local HOVER_MS = 130
-local FLIP_MS = 220
+local FLIP_MS = 180
 local EDGE_FADE = widget.hasFeature("draw.clip.edgeFade")
 local HOVER_MOVE = widget.hasFeature("interaction.pointerHoverMove")
 local centerInk = {x="center",y="center"}
@@ -178,11 +178,6 @@ local function render(_, model)
             firstMissing = pending[cards[i].index]
             if firstMissing then break end
         end
-        if model.flip and not firstMissing and model.flip.progress < 0.5 then
-            local nextIndex = (model.position+model.flip.step)%count+1
-            imageAt(nextIndex)
-            firstMissing = pending[nextIndex]
-        end
         artwork.visible(model.covers,firstMissing)
     end
     if fade then draw.pushClip(0,0,w,h,fade) end
@@ -190,8 +185,10 @@ local function render(_, model)
         local item = model.items[card.index]
         local launch = model.launch
         local progress = launch and launch.item == item.id and launch.elapsed/LAUNCH_MS or nil
+        if card.edgeFade then draw.pushClip(0,0,w,h,card.edgeFade) end
         cardStyle.paint(card,item,images[card.index],progress)
-        if not model.preview then region(card,item,w,h) end
+        if card.edgeFade then draw.popClip() end
+        if not model.preview and not card.inactive then region(card,item,w,h) end
     end
     if fade then draw.popClip() end
 end
@@ -203,11 +200,27 @@ local function snap(model)
     model.flip = nil
 end
 
-local function startFlip(model)
-    local distance = math.floor(model.target+0.5)-model.position
-    if distance == 0 then return end
+local function trackDeck(model)
+    local target = math.floor(model.target+0.5)
+    local flip = model.flip
+    if flip then
+        if target == model.position or target == flip.to then
+            flip.returning = target == model.position
+            return
+        end
+        local direction = target > model.position and 1 or -1
+        if flip.progress < 0.5 and direction == flip.step then
+            flip.to,flip.returning = target,false
+            return
+        end
+        model.position = carousel.deckSlot(model.position,flip)
+    end
+    if target == model.position then
+        model.flip = nil
+        return
+    end
     if animation.requestFrame(FRAME) then
-        model.flip = {step=distance > 0 and 1 or -1,progress=0}
+        model.flip = {to=target,step=target > model.position and 1 or -1,progress=0}
     else
         snap(model)
     end
@@ -219,7 +232,7 @@ local function move(model, delta)
     local mode = layoutMode(model)
     model.target = model.target-delta/120
     if mode == "folder" then
-        if not model.flip then startFlip(model) end
+        trackDeck(model)
         widget.invalidate()
         return
     end
@@ -233,14 +246,14 @@ local function advance(model, event)
     if layoutMode(model) == "folder" then
         local flip = model.flip
         if not flip then return end
-        flip.progress = flip.progress+math.min(50,event.deltaMs or 0)/FLIP_MS
+        local step = math.min(50,event.deltaMs or 0)/FLIP_MS
+        flip.progress = flip.progress+(flip.returning and -step or step)
         if flip.progress >= 1 then
-            model.position = model.position+flip.step
-            local count = #model.items
-            local normalized = model.position%count
-            model.target = model.target-(model.position-normalized)
-            model.position,model.flip = normalized,nil
-            startFlip(model)
+            model.position = flip.to%#model.items
+            model.target = model.target-(flip.to-model.position)
+            model.flip = nil
+        elseif flip.progress <= 0 and flip.returning then
+            model.flip = nil
         elseif not animation.requestFrame(FRAME) then
             snap(model)
         end

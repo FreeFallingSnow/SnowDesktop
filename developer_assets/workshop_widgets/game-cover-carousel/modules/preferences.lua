@@ -17,7 +17,7 @@ preferences.fields = {{
     optionLabels={l10n.tr("lua_widget.game_cover_carousel.arrangement_stack"),
         l10n.tr("lua_widget.game_cover_carousel.arrangement_deck"),
         l10n.tr("lua_widget.game_cover_carousel.arrangement_flat")},
-    agentDescription="Pyramid stacks covers around the wheel position. Card stack shows one cover and flips through the collection one item at a time when scrolling. The stored value folder selects Card stack. Flat keeps an equal gap between cover edges during hover. Supported hosts fade the edges of Pyramid and Flat. The default is Pyramid stack.",
+    agentDescription="Pyramid stacks covers around the wheel position. Card stack shows one full cover with the backs of the stack just visible. Scrolling slides the top cover away and reveals the latest target, with one active transition. The stored value folder selects Card stack. Flat keeps an equal gap between cover edges during hover. Supported hosts fade the edges of Pyramid and Flat. The default is Pyramid stack.",
 },{
     key="horizontalAlignment",type="select",label=l10n.tr("lua_widget.game_cover_carousel.alignment_horizontal"),
     options={"center","leading","trailing"},default="center",
