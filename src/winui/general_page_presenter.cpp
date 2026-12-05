@@ -165,6 +165,7 @@ struct GeneralPagePresenter::Impl
     LocalizeCallback localize;
     GeneralPageActions actions;
     std::unique_ptr<StartPagePresenter> onboarding;
+    muxc::TextBlock onboardingTitle;
     mux::Style cardStyle{nullptr};
     mux::Style navigationCardStyle{nullptr};
     muxc::StackPanel root{nullptr};
@@ -320,7 +321,7 @@ struct GeneralPagePresenter::Impl
     void BuildControls()
     {
         root = muxc::StackPanel{};
-        root.Spacing(8.0);
+        root.Spacing(presenter_controls::kSettingsSectionSpacing);
         desktopRoot = muxc::StackPanel{};
         desktopRoot.Spacing(24.0);
         pageNavigationRoot = muxc::StackPanel{};
@@ -329,7 +330,7 @@ struct GeneralPagePresenter::Impl
         dockShortcutRoot.Spacing(0.0);
 
         onboarding = std::make_unique<StartPagePresenter>(localize, cardStyle, navigationCardStyle);
-        root.Children().Append(onboarding->Content());
+        root.Children().Append(presenter_controls::SettingsSection(onboardingTitle, onboarding->Content()));
         InitializeCard(startupCard, cardStyle, root);
         if (const auto guide = onboarding->Content().try_as<muxc::Expander>())
         {
@@ -717,7 +718,8 @@ struct GeneralPagePresenter::Impl
             UpdateSteamRoom(steam_room::Command::Leave);
         });
 
-        quickRoot = muxc::StackPanel{}; quickRoot.Spacing(8);
+        quickRoot = muxc::StackPanel{};
+        quickRoot.Spacing(presenter_controls::kSettingsSectionSpacing);
         InitializeCard(quickNavigationCard, cardStyle, quickRoot);
         quickNavigationToggle = muxc::ToggleSwitch{};
         quickNavigationToggle.HorizontalAlignment(
@@ -1322,6 +1324,7 @@ struct GeneralPagePresenter::Impl
         const bool wasUpdating = updatingControls;
         updatingControls = true;
 
+        onboardingTitle.Text(L("start.title"));
         onboarding->RefreshLocalizedText();
         quickOptions->RefreshText();
         SetCardText(startupCard, "settings.general.startup");

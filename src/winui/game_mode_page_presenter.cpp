@@ -39,8 +39,8 @@ struct GameModePagePresenter::Impl
     std::uint64_t generation = 0;
     HotkeyChord appliedHotkey;
     bool active = false, updating = false;
-    muxc::StackPanel root, protectionRows, modeRows;
-    muxc::TextBlock protectionTitle;
+    muxc::StackPanel root, protectionRows, modeRows, maskRows;
+    muxc::TextBlock protectionTitle, modeTitle, maskTitle;
     SettingRow hotkeyRow;
     HotkeyRecorder hotkey;
     std::array<Switch, 4> switches{{
@@ -78,9 +78,8 @@ struct GameModePagePresenter::Impl
                   EditList(false, path, value.has_value());
               })
     {
-        root.Spacing(16);
-        muxc::Border protectionGroup, modeGroup;
-        protectionTitle.FontSize(16);
+        root.Spacing(presenter_controls::kSettingsSectionSpacing);
+        muxc::Border protectionGroup, modeGroup, maskGroup;
         protectionTitle.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
         protection.AppendTo(protectionRows);
         presenter_controls::InitializeSettingsGroup(protectionGroup, protectionTitle, protectionRows, cardStyle);
@@ -109,8 +108,10 @@ struct GameModePagePresenter::Impl
         {
             item.row.Initialize(item.control);
             item.row.SetControlAlignment(mux::HorizontalAlignment::Right);
-            modeRows.Children().Append(item.row.root);
             const auto field = item.field;
+            const bool maskOption = field == &GameModeSettings::maskDockWidgets ||
+                field == &GameModeSettings::maskStatusInformation;
+            (maskOption ? maskRows : modeRows).Children().Append(item.row.root);
             item.token = item.control.Toggled([this, field](
                 const winrt::Windows::Foundation::IInspectable& sender, const mux::RoutedEventArgs&) {
                 if (!active || updating || !commitGeneral) return;
@@ -125,11 +126,14 @@ struct GameModePagePresenter::Impl
                 fullscreenExclusions.AppendTo(modeRows);
             }
         }
-        presenter_controls::InitializeSettingsGroup(modeGroup, nullptr, modeRows, cardStyle);
+        presenter_controls::InitializeSettingsGroup(modeGroup, modeTitle, modeRows, cardStyle);
+        presenter_controls::InitializeSettingsGroup(maskGroup, maskTitle, maskRows, cardStyle);
         root.Children().Append(modeGroup);
+        root.Children().Append(maskGroup);
         root.Children().Append(protectionGroup);
         presenter_controls::UpdateSettingsSubrows(protectionRows, 0);
         presenter_controls::UpdateSettingsSubrows(modeRows, 0);
+        presenter_controls::UpdateSettingsSubrows(maskRows, 0);
         RefreshText();
     }
 
@@ -171,6 +175,8 @@ struct GameModePagePresenter::Impl
 
     void RefreshText()
     {
+        modeTitle.Text(L("settings.gameMode.activationSection"));
+        maskTitle.Text(L("settings.gameMode.maskSection"));
         protectionTitle.Text(L("settings.dock.fullscreenPolicy"));
         protection.RefreshText();
         games.RefreshText();

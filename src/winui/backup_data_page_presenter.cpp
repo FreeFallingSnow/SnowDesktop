@@ -60,18 +60,12 @@ void InitializeCard(
     card.content = muxc::StackPanel{};
     card.content.Spacing(0.0);
     card.title = muxc::TextBlock{};
-    card.title.FontWeight(
-        winrt::Windows::UI::Text::FontWeights::SemiBold());
-    card.title.TextWrapping(mux::TextWrapping::Wrap);
     card.description = muxc::TextBlock{};
     card.description.Opacity(0.72);
     card.description.FontSize(12);
     card.description.TextWrapping(mux::TextWrapping::Wrap);
-    muxc::StackPanel heading;
-    heading.Spacing(4.0);
-    heading.Children().Append(card.title);
     presenter_controls::InitializeSettingsGroup(card.root,
-        externalHeading ? heading.as<mux::FrameworkElement>() : nullptr,
+        externalHeading ? card.title.as<mux::FrameworkElement>() : nullptr,
         card.content, style);
     page.Children().Append(card.root);
 }
@@ -326,7 +320,7 @@ struct BackupDataPagePresenter::Impl
     void BuildControls()
     {
         root = muxc::StackPanel{};
-        root.Spacing(8.0);
+        root.Spacing(presenter_controls::kSettingsSectionSpacing);
 
         infoBar = muxc::InfoBar{};
         infoBar.IsClosable(true);

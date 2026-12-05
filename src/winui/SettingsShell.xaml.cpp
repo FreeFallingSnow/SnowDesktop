@@ -3017,7 +3017,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
     case SettingsPage::ContextMenu:
     {
         muxc::StackPanel menuSection;
-        menuSection.Spacing(8);
+        menuSection.Spacing(snowdesktop::winui::presenter_controls::kSettingsSectionSpacing);
         if (personalizationPage_)
         {
             menuSection.Children().Append(personalizationPage_->MenuContent());
@@ -3554,7 +3554,6 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
         muxc::Border group;
         muxc::TextBlock heading;
         heading.Text(Localize("settings.common.relatedSettings"));
-        heading.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
         muxc::StackPanel rows;
         const auto style = Resources().Lookup(winrt::box_value(L"SettingsShellCardStyle")).as<mux::Style>();
         controls::InitializeSettingsGroup(group, heading, rows, style);

@@ -43,8 +43,7 @@ struct Card
         header.ColumnDefinitions().Append(heading);
         header.ColumnDefinitions().Append(action);
         title = muxc::TextBlock{};
-        title.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
-        title.TextWrapping(mux::TextWrapping::Wrap);
+        presenter_controls::StyleSettingsSectionHeading(title);
         title.VerticalAlignment(mux::VerticalAlignment::Center);
         header.Children().Append(title);
         presenter_controls::InitializeSettingsGroup(root, header, content, style);
@@ -102,7 +101,7 @@ struct AnimationPerformancePagePresenter::Impl
         (void)navigationStyle;
         (void)navigate;
         root = muxc::StackPanel{};
-        root.Spacing(24);
+        root.Spacing(presenter_controls::kSettingsSectionSpacing);
         generalCard.Initialize(style, root);
         dockCard.content = muxc::StackPanel{};
         dockCard.content.Spacing(2);

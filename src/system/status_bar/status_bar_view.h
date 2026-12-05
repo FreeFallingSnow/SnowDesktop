@@ -225,7 +225,7 @@ enum class StatusBarDropIndicatorStyle
 };
 void DrawStatusBarDropIndicator(ID2D1DeviceContext*, const std::optional<RECT>&,
     const PersonalizationSettings&, const StatusBarPalette&, UINT dpi, StatusBarDropIndicatorStyle indicatorStyle = StatusBarDropIndicatorStyle::Tray);
-std::vector<RECT> StatusBarGameModeMaskBounds(std::span<const StatusBarItem> items);
+std::vector<RECT> StatusBarGameModeMaskBounds(std::span<const StatusBarItem> items, bool mergedDock);
 HRESULT DrawStatusBarContentRegion(ID2D1DeviceContext*, POINT, IDWriteFactory*, std::vector<StatusBarItem>&,
     const RECT&, UINT width, UINT height, float scale, const PersonalizationSettings&, const StatusBarPalette&,
     std::optional<std::size_t> hovered, bool keyboardFocusVisible, std::size_t focused, bool mergedDock,

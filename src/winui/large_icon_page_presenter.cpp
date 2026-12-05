@@ -352,12 +352,12 @@ struct LargeIconPagePresenter::Impl : std::enable_shared_from_this<Impl>
     }
     c::StackPanel Group(const char* key, Field field = Field::Always)
     {
-        c::StackPanel group; group.Spacing(8); group.HorizontalAlignment(x::HorizontalAlignment::Stretch);
-        c::TextBlock heading; heading.Text(L(key)); heading.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
+        c::TextBlock heading; heading.Text(L(key));
         c::Border card; card.Style(style); card.HorizontalAlignment(x::HorizontalAlignment::Stretch);
         c::StackPanel content; content.Spacing(0); content.HorizontalAlignment(x::HorizontalAlignment::Stretch);
         card.Padding({0, 0, 0, 0});
-        card.Child(content); group.Children().Append(heading); group.Children().Append(card);
+        card.Child(content);
+        const auto group = presenter_controls::SettingsSection(heading, card);
         sharedRows.emplace_back(content, 0);
         editors.Children().Append(group); Track(group, field); return content;
     }

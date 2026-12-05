@@ -61,9 +61,7 @@ void InitializeCard(
     card.content.Spacing(10.0);
     card.content.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
     card.title = muxc::TextBlock{};
-    card.title.FontWeight(
-        winrt::Windows::UI::Text::FontWeights::SemiBold());
-    card.title.TextWrapping(mux::TextWrapping::Wrap);
+    presenter_controls::StyleSettingsSectionHeading(card.title);
     card.description = muxc::TextBlock{};
     card.description.Opacity(0.72);
     card.description.FontSize(12);
@@ -833,33 +831,20 @@ struct WidgetsPagePresenter::Impl
         controlRoot = muxc::StackPanel{};
         controlRoot.Spacing(24.0);
         controlRoot.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
-        muxc::StackPanel controlHeader;
-        controlHeader.Spacing(8.0);
-        controlRoot.Children().Append(controlHeader);
         muxc::Border controlIntroCard;
         muxc::StackPanel controlIntroContent;
-        controlIntroContent.Spacing(4.0);
         controlIntroTitle = muxc::TextBlock{};
-        controlIntroTitle.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
-        controlIntroTitle.TextWrapping(mux::TextWrapping::Wrap);
-        muxa::AutomationProperties::SetHeadingLevel(controlIntroTitle,
-            muxa::Peers::AutomationHeadingLevel::Level2);
         controlIntroDescription = MakeSecondaryText(L"");
-        controlIntroContent.Children().Append(controlIntroTitle);
-        controlIntroContent.Children().Append(controlIntroDescription);
-        presenter_controls::InitializeSettingsGroup(
-            controlIntroCard, nullptr, controlIntroContent, cardStyle, true);
-        controlHeader.Children().Append(controlIntroCard);
-
-        muxc::Border agentAccessCard;
-        muxc::StackPanel agentAccessRows;
+        muxc::Border descriptionRow;
+        descriptionRow.Child(controlIntroDescription);
+        controlIntroContent.Children().Append(descriptionRow);
         agentAccessToggle = muxc::ToggleSwitch{};
         agentAccessRow.Initialize(agentAccessToggle);
-        agentAccessRows.Children().Append(agentAccessRow.root);
-        presenter_controls::UpdateSettingsSubrows(agentAccessRows, 0.0);
+        controlIntroContent.Children().Append(agentAccessRow.root);
+        presenter_controls::UpdateSettingsSubrows(controlIntroContent, 0.0);
         presenter_controls::InitializeSettingsGroup(
-            agentAccessCard, nullptr, agentAccessRows, cardStyle);
-        controlHeader.Children().Append(agentAccessCard);
+            controlIntroCard, controlIntroTitle, controlIntroContent, cardStyle);
+        controlRoot.Children().Append(controlIntroCard);
 
         InitializeCard(controlSkillCard, cardStyle, controlRoot);
         controlSkillApplyButton = muxc::Button{};

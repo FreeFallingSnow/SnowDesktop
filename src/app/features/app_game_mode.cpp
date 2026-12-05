@@ -6,6 +6,7 @@
 #include "navigation/navigation_settings.h"
 #include "platform/foreground_fullscreen.h"
 #include "system/status_bar/status_bar.h"
+#include "ui/render/game_mode_mask.h"
 #include "ui/render/native_tooltip.h"
 #include "widget/runtime/widget_engine.h"
 
@@ -165,6 +166,10 @@ void DesktopApp::DrawGameModeMask(ID2D1DeviceContext* context, RECT bounds, UINT
     const auto lineHeight = static_cast<LONG>(21.f * scale);
     const auto center = bounds.top + (bounds.bottom - bounds.top) / 2;
     RECT line{ bounds.left, center - (titleHeight + lineHeight * 3) / 2, bounds.right, 0 };
+    const LONG iconBottom = line.top - static_cast<LONG>(4.f * scale);
+    const LONG iconTop = iconBottom - static_cast<LONG>(40.f * scale);
+    snowdesktop::DrawGameModeIcon(context, dwriteFactory_.Get(),
+        { bounds.left, iconTop, bounds.right, iconBottom }, 38.f * scale, ink);
     const auto drawLine = [&](const std::wstring& text, LONG height, float fontScale, bool bold) {
         line.bottom = line.top + height;
         DrawD2DTextEllipsis(context, text, line, GetCollectionPopupTextFormat(scale * fontScale, bold),

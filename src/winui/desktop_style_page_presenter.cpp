@@ -184,7 +184,7 @@ struct DesktopStylePagePresenter::Impl
     muxc::StackPanel companionOptions;
     muxc::ComboBox companionPosition, companionForm;
     SettingRow companionPositionRow, companionFormRow;
-    muxc::TextBlock presetChanges, adjustmentTitle;
+    muxc::TextBlock presetChanges, presetsTitle;
     muxc::Button apply;
     muxc::Expander changes;
     muxc::StackPanel presetDetails;
@@ -236,7 +236,7 @@ struct DesktopStylePagePresenter::Impl
         muxc::StackPanel content;
         content.Spacing(16);
         border.Child(content);
-        root.Children().Append(border);
+        root.Children().Append(presenter_controls::SettingsSection(presetsTitle, border));
         return content;
     }
     muxc::StackPanel AddSection(const mux::Style& style, const char* key)
@@ -360,7 +360,7 @@ struct DesktopStylePagePresenter::Impl
     Impl(LocalizeCallback callback, const mux::Style& style, ApplyPresetCallback applyCallback)
         : localize(std::move(callback)), applyPreset(std::move(applyCallback))
     {
-        root.Spacing(12);
+        root.Spacing(presenter_controls::kSettingsSectionSpacing);
         const auto presetCard = Card(style);
         presets.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
         presets.SelectionMode(muxc::ListViewSelectionMode::Single);
@@ -427,11 +427,6 @@ struct DesktopStylePagePresenter::Impl
                     companionForm.SelectedIndex() == 1);
         });
         revoke.push_back([control = apply, token] { control.Click(token); });
-        ConfigureText(adjustmentTitle, true);
-        adjustmentTitle.FontSize(18);
-        adjustmentTitle.Margin({0, 12, 0, 0});
-        root.Children().Append(adjustmentTitle);
-
         const auto dockCard = AddSection(style, "settings.dock.dock");
         AddToggle(dockCard, "app.dock.enable", "", "desktopStyle.dock.enable", DockEnabled,
             [this](bool enabled) {
@@ -986,7 +981,7 @@ struct DesktopStylePagePresenter::Impl
         localizeDraft(companionForm, companionFormRow, "app.dock.layout", {"app.dock.island", "app.dock.edge"});
         apply.Content(winrt::box_value(L("settings.desktopStyle.applyLayout")));
         changes.Header(winrt::box_value(L("settings.desktopStyle.changes")));
-        adjustmentTitle.Text(L("settings.desktopStyle.adjustments"));
+        presetsTitle.Text(L("settings.desktopStyle.presets"));
         for (const auto& section : sections) section->title.Text(L(section->key));
         for (auto& link : relatedLinks)
         {

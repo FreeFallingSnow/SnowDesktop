@@ -29,7 +29,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
     SettingRow titleRow, modeRow, scopeRow, dateRow, multipleDatesRow;
     SettingRow intervalRow, weekdaysRow, monthDayRow, endTypeRow, untilRow;
     SettingRow occurrenceRow, allDayRow, startRow, endRow, reminderRow, notesRow, actionsRow;
-    muxc::TextBlock listHeading, schedulesEmpty, subscriptionsEmpty;
+    muxc::TextBlock preferencesTitle, listHeading, schedulesEmpty, subscriptionsEmpty;
     muxc::InfoBar scheduleFeedback;
     muxc::ListView list;
     muxc::StackPanel subscriptionsSection;
@@ -99,9 +99,11 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
     }
     Impl(LocalizeCallback callback, const mux::Style& style) : localize(std::move(callback))
     {
-        root.Spacing(24);
+        root.Spacing(presenter_controls::kSettingsSectionSpacing);
         muxc::Border preferencesSurface;
         preferences = Card(style, &preferencesSurface);
+        root.Children().RemoveAtEnd();
+        root.Children().Append(presenter_controls::SettingsSection(preferencesTitle, preferencesSurface));
         preferencesSurface.Padding({0, 0, 0, 0});
         calendarEnabledRow.Initialize(calendarToggle);
         calendarRow.Initialize(calendarChoice);
@@ -119,9 +121,10 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         schedulesHeader.Initialize(toolbar, 0.0);
         schedulesHeader.SetControlAlignment(mux::HorizontalAlignment::Right);
         listHeading = schedulesHeader.label;
-        listHeading.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
+        presenter_controls::StyleSettingsSectionHeading(listHeading);
+        schedulesHeader.text.VerticalAlignment(mux::VerticalAlignment::Top);
         muxc::StackPanel schedulesSection;
-        schedulesSection.Spacing(8);
+        schedulesSection.Spacing(presenter_controls::kSettingsHeadingGap);
         root.Children().Append(schedulesSection);
         schedulesSection.Children().Append(schedulesHeader.root);
         scheduleFeedback.Severity(muxc::InfoBarSeverity::Warning);
@@ -339,14 +342,15 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
     }
     void BuildSubscriptions(const mux::Style& style)
     {
-        subscriptionsSection.Spacing(8);
+        subscriptionsSection.Spacing(presenter_controls::kSettingsHeadingGap);
         root.Children().Append(subscriptionsSection);
         presenter_controls::ConfigureSettingsHeadingLink(addSubscription);
         SettingRow heading;
         heading.Initialize(addSubscription, 0.0);
         heading.SetControlAlignment(mux::HorizontalAlignment::Right);
         subscriptionsHeading = heading.label;
-        subscriptionsHeading.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
+        presenter_controls::StyleSettingsSectionHeading(subscriptionsHeading);
+        heading.text.VerticalAlignment(mux::VerticalAlignment::Top);
         subscriptionsSection.Children().Append(heading.root);
 
         subscriptionsFeedback.IsClosable(true);
@@ -626,6 +630,7 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
     void Localize()
     {
         updating = true;
+        preferencesTitle.Text(L("settings.calendar.displaySection"));
         calendarEnabledRow.SetText(L("settings.calendar.showSecondary"));
         calendarRow.SetText(L("settings.calendar.type"));
         listHeading.Text(L("settings.calendar.events"));

@@ -67,14 +67,9 @@ void InitializeCard(
     (void)style;
     card.root.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
     card.content = muxc::StackPanel{};
-    card.content.Spacing(8.0);
+    card.content.Spacing(presenter_controls::kSettingsHeadingGap);
     card.title = muxc::TextBlock{};
-    card.title.FontWeight(
-        winrt::Windows::UI::Text::FontWeights::SemiBold());
-    card.title.TextWrapping(mux::TextWrapping::Wrap);
-    card.title.Margin({0, 0, 0, 0});
-    muxa::AutomationProperties::SetHeadingLevel(card.title,
-        muxa::Peers::AutomationHeadingLevel::Level2);
+    presenter_controls::StyleSettingsSectionHeading(card.title);
     card.content.Children().Append(card.title);
     card.root.Child(card.content);
     page.Children().Append(card.root);
@@ -844,11 +839,11 @@ struct DesktopPagePresenter::Impl
     void BuildControls()
     {
         desktopIconsRoot = muxc::StackPanel{};
-        desktopIconsRoot.Spacing(16.0);
+        desktopIconsRoot.Spacing(presenter_controls::kSettingsSectionSpacing);
         iconBeautificationRoot = muxc::StackPanel{};
-        iconBeautificationRoot.Spacing(16.0);
+        iconBeautificationRoot.Spacing(presenter_controls::kSettingsSectionSpacing);
         categoryRoot = muxc::StackPanel{};
-        categoryRoot.Spacing(16.0);
+        categoryRoot.Spacing(presenter_controls::kSettingsSectionSpacing);
         root = categoryRoot;
 
         InitializeCard(displayCard, cardStyle, desktopIconsRoot);
@@ -945,9 +940,13 @@ struct DesktopPagePresenter::Impl
         categoryLayoutCard.content.Children().Append(
             showCategoryTabCountsRow.root);
 
-        InitializeCard(
-            beautifyCard, cardStyle, iconBeautificationRoot);
-        beautifyCard.title.Visibility(mux::Visibility::Collapsed);
+        muxc::StackPanel beautifyRows;
+        beautifyCard.root = muxc::Border{};
+        beautifyCard.title = muxc::TextBlock{};
+        beautifyCard.content = beautifyRows;
+        presenter_controls::InitializeSettingsGroup(
+            beautifyCard.root, beautifyCard.title, beautifyRows, cardStyle);
+        iconBeautificationRoot.Children().Append(beautifyCard.root);
         AppendCombo(beautifyCard, beautifyPresetRow, beautifyPreset);
         AppendCombo(beautifyCard, beautifyModeRow, beautifyMode);
         beautifyFileThumbnails = muxc::ToggleSwitch{};
@@ -969,11 +968,11 @@ struct DesktopPagePresenter::Impl
         iconThemes = std::make_unique<ThemeLibraryControls>(localize, "icon", false, beautifyPreset, 6, 5, cardStyle);
         beautifyPresetRow.controlHost.Content(nullptr);
         beautifyPresetRow.controlHost.Content(iconThemes->SelectionContent());
-        beautifyCard.content.Children().Append(iconThemes->Content());
+        iconBeautificationRoot.Children().Append(iconThemes->Content());
         beautifyAdvanced = muxc::StackPanel{};
         beautifyAdvanced.Spacing(8.0);
-        beautifyCard.content.Children().Append(beautifyAdvanced);
-        beautifyCard.content.Children().Append(iconThemes->SaveContent());
+        iconBeautificationRoot.Children().Append(beautifyAdvanced);
+        iconBeautificationRoot.Children().Append(iconThemes->SaveContent());
         iconThemes->SetCustomContent({beautifyAdvanced});
 
         iconShadowCard = muxc::Expander{};
@@ -1027,7 +1026,8 @@ struct DesktopPagePresenter::Impl
             shadowRows.Children().Append(row.root);
         }
         iconShadowCard.Content(shadowRows);
-        beautifyCard.content.Children().Append(iconShadowCard);
+        beautifyRows.Children().Append(presenter_controls::SettingsDisclosureRow(iconShadowCard));
+        presenter_controls::UpdateSettingsSubrows(beautifyRows, 0.0);
 
         backgroundStart = MakeBeautifyColor(
             [](IconBeautifySettings& settings,
@@ -1187,9 +1187,7 @@ struct DesktopPagePresenter::Impl
         // The common custom controls remain directly visible. Only the
         // longer material/finish sections need disclosure.
         geometryTitle = muxc::TextBlock{};
-        geometryTitle.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
-        geometryTitle.TextWrapping(mux::TextWrapping::Wrap);
-        geometryTitle.Margin({0, 8, 0, 0});
+        presenter_controls::StyleSettingsSectionHeading(geometryTitle);
         beautifyAdvanced.Children().Append(geometryTitle);
         muxc::StackPanel geometry;
         geometry.Spacing(8);

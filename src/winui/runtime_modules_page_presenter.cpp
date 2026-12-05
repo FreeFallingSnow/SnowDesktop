@@ -35,7 +35,7 @@ struct RuntimeModulesPagePresenter::Impl
     DockPageActions actions;
     RuntimeModulesQuery query;
     c::StackPanel root;
-    c::TextBlock introduction;
+    c::TextBlock sectionTitle, introduction;
     c::Button restart;
     c::InfoBar explorerSymbols, taskbarSymbols;
     taskbar_hook::SymbolStatus explorerStatus, taskbarStatus;
@@ -54,13 +54,14 @@ struct RuntimeModulesPagePresenter::Impl
         : localize(std::move(value)), actions(std::move(callbacks)), query(std::move(provider))
     {
         lifetime->owner = this;
-        root.Spacing(8);
+        c::StackPanel modules;
+        modules.Spacing(presenter_controls::kSettingsHeadingGap);
         introduction.TextWrapping(x::TextWrapping::Wrap);
-        root.Children().Append(introduction);
+        modules.Children().Append(introduction);
         explorerSymbols.IsClosable(false);
         taskbarSymbols.IsClosable(false);
-        root.Children().Append(explorerSymbols);
-        root.Children().Append(taskbarSymbols);
+        modules.Children().Append(explorerSymbols);
+        modules.Children().Append(taskbarSymbols);
         for (std::size_t i = 0; i < cards.size(); ++i)
         {
             auto& card = cards[i];
@@ -85,7 +86,7 @@ struct RuntimeModulesPagePresenter::Impl
             card.expander.Content(card.details);
             card.body.Children().Append(card.expander);
             card.root.Child(card.body);
-            root.Children().Append(card.root);
+            modules.Children().Append(card.root);
             const auto weak = std::weak_ptr<Lifetime>(lifetime);
             card.button.Click([weak, i](const auto&, const auto&) {
                 const auto gate = weak.lock(); if (!gate || !gate->owner) return;
@@ -98,7 +99,8 @@ struct RuntimeModulesPagePresenter::Impl
         }
         restart.HorizontalAlignment(x::HorizontalAlignment::Left);
         restart.Visibility(x::Visibility::Collapsed);
-        root.Children().Append(restart);
+        modules.Children().Append(restart);
+        root = presenter_controls::SettingsSection(sectionTitle, modules);
         const auto weak = std::weak_ptr<Lifetime>(lifetime);
         restart.Click([weak](const auto&, const auto&) {
             const auto gate = weak.lock(); if (!gate || !gate->owner) return;
@@ -126,6 +128,7 @@ struct RuntimeModulesPagePresenter::Impl
     }
     void Text()
     {
+        sectionTitle.Text(L("modules.manage"));
         introduction.Text(L("modules.description"));
         SymbolText();
         restart.Content(winrt::box_value(L("modules.restartExplorer")));

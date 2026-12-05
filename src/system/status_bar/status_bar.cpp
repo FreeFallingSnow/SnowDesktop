@@ -2932,7 +2932,7 @@ struct StatusBar::Impl
                 if (message == WM_LBUTTONDOWN && self->InputAvailable() &&
                     (self->owner.gameModeInformationMasked || self->owner.gameModeDockMasked))
                 {
-                    const auto masks = StatusBarGameModeMaskBounds(self->items);
+                    const auto masks = StatusBarGameModeMaskBounds(self->items, self->mergedDockHeight > 0);
                     const auto mask = std::ranges::find_if(masks, [point](const RECT& bounds) {
                         return PtInRect(&bounds, point) != FALSE;
                     });

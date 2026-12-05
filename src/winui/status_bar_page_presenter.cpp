@@ -43,7 +43,7 @@ struct StatusBarPagePresenter::Impl
     muxc::StackPanel root, basic, leftItems, infoItems, appearanceRoot;
     bool centralizedAppearance = false;
     muxc::Expander mergedSection, leftSection, infoSection, controlCenterSection, itemMonitorSection, rulesSection;
-    muxc::TextBlock layoutTitle, mergedTitle, clickTitle, visibilityTitle;
+    muxc::TextBlock basicTitle, layoutTitle, mergedTitle, clickTitle, visibilityTitle;
     muxc::ComboBox edge, clockPanel, controlPanel, inputPanel, timeNotificationPosition, controlDisplay, edgeRevealGesture;
     BarMonitorVisibilityEditor monitors;
     std::array<BarMonitorVisibilityEditor, std::size(kStatusBarItemMonitorVisibilityFields)> itemMonitors;
@@ -176,8 +176,7 @@ struct StatusBarPagePresenter::Impl
     }
     static void Title(muxc::TextBlock title)
     {
-        title.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
-        title.TextWrapping(mux::TextWrapping::Wrap);
+        presenter_controls::StyleSettingsSectionHeading(title);
     }
     void InitializeRule(muxc::StackPanel parent, const char* key, const char* focus,
         StatusBarAppearanceRule StatusBarSettings::* member)
@@ -242,9 +241,9 @@ struct StatusBarPagePresenter::Impl
         std::function<void(SettingsRoute)> navigateCallback)
         : localize(std::move(callback)), navigate(std::move(navigateCallback))
     {
-        root.Spacing(8);
-        appearanceRoot.Spacing(8);
-        basic = Card(style);
+        root.Spacing(presenter_controls::kSettingsSectionSpacing);
+        appearanceRoot.Spacing(presenter_controls::kSettingsSectionSpacing);
+        basic = Card(style, basicTitle);
         ToggleRow(basic, "statusBar.enabled", "statusBar.enable", &StatusBarSettings::enabled);
         monitors.Initialize([this](int selected) {
             if (syncing || closed || !active || !generation || !actions.invokeHost) return;
@@ -655,6 +654,7 @@ struct StatusBarPagePresenter::Impl
             for (int index = 0; index < field.ChoiceCount(); ++index)
                 mode.combo.Items().Append(winrt::box_value(L(field.ChoiceLabel(index))));
         }
+        basicTitle.Text(L("settings.common.enableAndDisplays"));
         layoutTitle.Text(L("statusBar.layout"));
         mergedTitle.Text(L("settings.bars.mergedSettings"));
         mux::Automation::AutomationProperties::SetName(mergedSection, mergedTitle.Text());

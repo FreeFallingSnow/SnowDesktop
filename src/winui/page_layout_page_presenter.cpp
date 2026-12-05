@@ -36,13 +36,11 @@ void InitializeCard(
     const muxc::StackPanel& page)
 {
     card.root = muxc::StackPanel{};
-    card.root.Spacing(8.0);
+    card.root.Spacing(presenter_controls::kSettingsHeadingGap);
     card.content = muxc::StackPanel{};
     card.content.Spacing(0.0);
     card.title = muxc::TextBlock{};
-    card.title.FontWeight(
-        winrt::Windows::UI::Text::FontWeights::SemiBold());
-    card.title.TextWrapping(mux::TextWrapping::Wrap);
+    presenter_controls::StyleSettingsSectionHeading(card.title);
     card.root.Children().Append(card.title);
     card.surface = muxc::Border{};
     card.surface.Style(style);

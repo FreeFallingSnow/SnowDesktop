@@ -512,6 +512,7 @@ struct WidgetSettingsPresenter::Impl
     muxc::Button restoreScriptDefault{nullptr};
     muxc::TextBlock scriptSettingsTitle{nullptr};
     muxc::StackPanel fieldsHost{nullptr};
+    muxc::StackPanel fieldsSection{nullptr}, appearanceSection{nullptr};
     SettingsCard ungroupedCard;
     SettingsCard relatedCard;
     muxc::TextBlock relatedTitle;
@@ -599,12 +600,7 @@ struct WidgetSettingsPresenter::Impl
     muxc::TextBlock MakeSectionTitle()
     {
         muxc::TextBlock title{};
-        title.FontSize(18.0);
-        title.FontWeight(
-            winrt::Windows::UI::Text::FontWeights::SemiBold());
-        title.TextWrapping(mux::TextWrapping::Wrap);
-        muxa::AutomationProperties::SetHeadingLevel(title,
-            muxa::Peers::AutomationHeadingLevel::Level2);
+        presenter_controls::StyleSettingsSectionHeading(title);
         return title;
     }
 
@@ -735,16 +731,15 @@ struct WidgetSettingsPresenter::Impl
     void BuildStaticControls()
     {
         root = muxc::StackPanel{};
-        root.Spacing(8.0);
+        root.Spacing(presenter_controls::kSettingsSectionSpacing);
 
         // Instance content comes first; authored field/group order is retained
         // by RebuildFields. Appearance remains a separate conditional section.
         scriptSettingsTitle = MakeSectionTitle();
-        scriptSettingsTitle.Margin({4.0, 8.0, 4.0, 0.0});
-        root.Children().Append(scriptSettingsTitle);
         fieldsHost = muxc::StackPanel{};
-        fieldsHost.Spacing(8.0);
-        root.Children().Append(fieldsHost);
+        fieldsHost.Spacing(presenter_controls::kSettingsSectionSpacing);
+        fieldsSection = presenter_controls::SettingsSection(scriptSettingsTitle, fieldsHost);
+        root.Children().Append(fieldsSection);
 
         InitializeCard(appearanceCard);
         appearanceCard.root.Style(nullptr);
@@ -752,8 +747,6 @@ struct WidgetSettingsPresenter::Impl
         appearanceCard.root.BorderThickness({0, 0, 0, 0});
         appearanceCard.root.Background(nullptr);
         appearanceTitle = MakeSectionTitle();
-        appearanceTitle.Margin({4.0, 8.0, 4.0, 0.0});
-        root.Children().Append(appearanceTitle);
 
         followGlobal = muxc::ToggleSwitch{};
         followGlobal.HorizontalAlignment(mux::HorizontalAlignment::Right);
@@ -924,7 +917,8 @@ struct WidgetSettingsPresenter::Impl
         addAppearanceRestore(glassRow, &Patch::glassEnabled, &Appearance::glassEnabled);
         addAppearanceRestore(acrylicRow, &Patch::acrylicEnabled, &Appearance::acrylicEnabled);
         addAppearanceRestore(contentThemeRow, &Patch::contentTheme, &Appearance::contentTheme);
-        root.Children().Append(appearanceCard.root);
+        appearanceSection = presenter_controls::SettingsSection(appearanceTitle, appearanceCard.root);
+        root.Children().Append(appearanceSection);
 
         InitializeCard(stylePreviewCard);
         stylePreviewCard.root.Style(nullptr);
@@ -1008,9 +1002,9 @@ struct WidgetSettingsPresenter::Impl
         resetRow.root.SizeChanged(equalizeActionRows);
 
         appearanceCard.root.Visibility(mux::Visibility::Collapsed);
-        appearanceTitle.Visibility(mux::Visibility::Collapsed);
+        appearanceSection.Visibility(mux::Visibility::Collapsed);
         stylePreviewCard.root.Visibility(mux::Visibility::Collapsed);
-        scriptSettingsTitle.Visibility(mux::Visibility::Collapsed);
+        fieldsSection.Visibility(mux::Visibility::Collapsed);
         resetCard.root.Visibility(mux::Visibility::Collapsed);
     }
 
@@ -1274,11 +1268,7 @@ struct WidgetSettingsPresenter::Impl
                 header.Spacing(2.0);
                 muxc::TextBlock title;
                 title.Text(ToText(schema.label));
-                title.FontWeight(
-                    winrt::Windows::UI::Text::FontWeights::SemiBold());
-                title.TextWrapping(mux::TextWrapping::Wrap);
-                muxa::AutomationProperties::SetHeadingLevel(title,
-                    muxa::Peers::AutomationHeadingLevel::Level2);
+                presenter_controls::StyleSettingsSectionHeading(title);
                 header.Children().Append(title);
                 if (!schema.description.empty())
                 {
@@ -1304,11 +1294,7 @@ struct WidgetSettingsPresenter::Impl
                 container.Spacing(4.0);
                 muxc::TextBlock title;
                 title.Text(ToText(schema.label));
-                title.FontWeight(
-                    winrt::Windows::UI::Text::FontWeights::SemiBold());
-                title.TextWrapping(mux::TextWrapping::Wrap);
-                muxa::AutomationProperties::SetHeadingLevel(title,
-                    muxa::Peers::AutomationHeadingLevel::Level2);
+                presenter_controls::StyleSettingsSectionHeading(title);
                 container.Children().Append(title);
                 if (!schema.description.empty())
                 {
@@ -2528,7 +2514,7 @@ struct WidgetSettingsPresenter::Impl
         appearanceCard.root.Visibility(snapshot.customStyle
             ? mux::Visibility::Visible
             : mux::Visibility::Collapsed);
-        appearanceTitle.Visibility(appearanceCard.root.Visibility());
+        appearanceSection.Visibility(appearanceCard.root.Visibility());
         stylePreviewCard.root.Visibility(
             !snapshot.customStyle && !cachedPresets.empty()
                 ? mux::Visibility::Visible
@@ -2536,9 +2522,7 @@ struct WidgetSettingsPresenter::Impl
         fieldsHost.Visibility(snapshot.fields.empty()
             ? mux::Visibility::Collapsed
             : mux::Visibility::Visible);
-        scriptSettingsTitle.Visibility(snapshot.fields.empty()
-            ? mux::Visibility::Collapsed
-            : mux::Visibility::Visible);
+        fieldsSection.Visibility(fieldsHost.Visibility());
         resetCard.root.Visibility(snapshot.fields.empty()
             ? mux::Visibility::Collapsed
             : mux::Visibility::Visible);
@@ -2754,7 +2738,7 @@ struct WidgetSettingsPresenter::Impl
             [](const auto& field) { return field->visible; });
         fieldsHost.Visibility(anyVisible
             ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-        scriptSettingsTitle.Visibility(fieldsHost.Visibility());
+        fieldsSection.Visibility(fieldsHost.Visibility());
     }
 
     void PatchField(

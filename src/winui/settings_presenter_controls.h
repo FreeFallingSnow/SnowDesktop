@@ -36,6 +36,8 @@ inline constexpr double kSettingResetWidth = 32.0;
 inline constexpr double kSettingControlGap = 8.0;
 inline constexpr double kSettingLabelMinWidth = 180.0;
 inline constexpr double kSettingColumnGap = 24.0;
+inline constexpr double kSettingsSectionSpacing = 24.0;
+inline constexpr double kSettingsHeadingGap = 8.0;
 inline constexpr std::chrono::milliseconds kContinuousPreviewInterval{33};
 
 // A closed InfoBar hides its template but still participates in StackPanel
@@ -196,25 +198,41 @@ inline void UpdateSettingsSubrows(const muxc::StackPanel& panel,
 // PowerToys SettingsGroup separates the section heading from the surface.
 // Keep the stable outer element for visibility/focus ownership; only the body
 // is a card. Rows inside it share one surface and one horizontal inset.
+inline void StyleSettingsSectionHeading(const muxc::TextBlock& heading)
+{
+    heading.FontSize(14.0);
+    heading.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
+    heading.TextWrapping(mux::TextWrapping::Wrap);
+    heading.Margin({0.0});
+    muxa::AutomationProperties::SetHeadingLevel(heading,
+        muxa::Peers::AutomationHeadingLevel::Level2);
+}
+
+inline muxc::StackPanel SettingsSection(const mux::FrameworkElement& heading, const mux::UIElement& body)
+{
+    muxc::StackPanel group;
+    group.Spacing(kSettingsHeadingGap);
+    if (heading)
+    {
+        if (const auto text = heading.try_as<muxc::TextBlock>())
+            StyleSettingsSectionHeading(text);
+        else
+            heading.Margin({0.0});
+        group.Children().Append(heading);
+    }
+    group.Children().Append(body);
+    return group;
+}
+
 inline muxc::Border InitializeSettingsGroup(const muxc::Border& root,
     const mux::FrameworkElement& heading, const muxc::StackPanel& body,
     const mux::Style& style, bool paddedBody = false)
 {
-    muxc::StackPanel group;
-    group.Spacing(8.0);
-    if (heading)
-    {
-        heading.Margin({0.0, 0.0, 0.0, 0.0});
-        muxa::AutomationProperties::SetHeadingLevel(heading,
-            muxa::Peers::AutomationHeadingLevel::Level2);
-        group.Children().Append(heading);
-    }
     muxc::Border surface;
     if (style) surface.Style(style);
     if (!paddedBody) surface.Padding({0.0, 0.0, 0.0, 0.0});
     surface.Child(body);
-    group.Children().Append(surface);
-    root.Child(group);
+    root.Child(SettingsSection(heading, surface));
     return surface;
 }
 

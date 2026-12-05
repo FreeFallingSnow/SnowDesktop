@@ -644,7 +644,6 @@ struct DockPagePresenter::Impl
         root = dockRoot;
 
         InitializeCard(enableCard, cardStyle, dockEnableRoot);
-        enableCard.title.Visibility(mux::Visibility::Collapsed);
         dockEnabledToggle = muxc::ToggleSwitch{};
         dockEnabledToggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
         dockEnabledRow.Initialize(dockEnabledToggle);
@@ -662,7 +661,7 @@ struct DockPagePresenter::Impl
 
         InitializeCard(edgeSwipeCard, cardStyle, dockRoot);
         muxc::StackPanel layoutCards;
-        layoutCards.Spacing(8.0);
+        layoutCards.Spacing(presenter_controls::kSettingsHeadingGap);
         InitializeCard(layoutCard, cardStyle, layoutCards);
         InitializeCard(mergedCard, cardStyle, layoutCards, true);
         dockRoot.Children().Append(layoutCards);
@@ -2720,6 +2719,7 @@ struct DockPagePresenter::Impl
         const bool previousUpdating = updatingControls;
         updatingControls = true;
 
+        SetCardText(enableCard, "settings.common.enableAndDisplays", L"Enable and choose displays");
         SetCardText(appearanceCard,
             centralizedAppearance ? "settings.nav.dock" : "settings.dock.appearance", L"Appearance");
         SetCardText(animationCard,

@@ -187,8 +187,8 @@ inline constexpr auto Fields<GameModeSettings> = std::to_array<Description>({
     {"hotkeyVirtualKey", "Sets the Windows virtual key for the system-wide toggle. Zero clears the binding. A manual toggle during automatic game mode overrides it until that application loses the foreground."},
     {"automatic", "Enables automatic game mode while a listed game or eligible fullscreen application is in the foreground."},
     {"anyFullscreen", "Includes foreground fullscreen applications when automatic game mode is enabled. Applications in fullscreenExclusions are exempt from this trigger."},
-    {"maskDockWidgets", "Pauses Dock widgets in game mode and applies one translucent mask across the Dock surface or its merged status bar."},
-    {"maskStatusInformation", "Pauses status bar information in game mode and applies one translucent mask across the status bar surface."},
+    {"maskDockWidgets", "Pauses Dock widgets and masks their regions in game mode, including in a merged bar."},
+    {"maskStatusInformation", "Pauses status bar information and masks its regions in game mode. Adjacent masked information and Dock widget regions on the left of a merged bar share one clickable mask."},
     {"games", "Contains up to 128 absolute Windows executable paths. A matching foreground game activates automatic game mode in any window mode. The paths must be unique and absent from fullscreenExclusions."},
     {"fullscreenExclusions", "Contains up to 128 unique absolute Windows executable paths exempt from the anyFullscreen trigger. Use games for apps that should trigger in any window mode."},
 });

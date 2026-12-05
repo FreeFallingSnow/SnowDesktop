@@ -330,7 +330,7 @@ struct HomeAboutPagePresenter::Impl
     {
 
         aboutRoot = muxc::StackPanel{};
-        aboutRoot.Spacing(8.0);
+        aboutRoot.Spacing(controls::kSettingsSectionSpacing);
         InitializeSection(introductionSection, cardStyle, aboutRoot);
         introductionText = MakeBodyText(0.78);
         introductionSection.content.Children().Append(introductionText);
@@ -370,7 +370,6 @@ struct HomeAboutPagePresenter::Impl
             "app.settings.join_qq", L"Join QQ Group: 976422547");
 
         InitializeSection(versionSection, cardStyle, aboutRoot);
-        versionSection.title.Visibility(mux::Visibility::Collapsed);
         versionControls = muxc::StackPanel{};
         versionControls.Spacing(7.0);
         versionControls.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
@@ -433,9 +432,8 @@ struct HomeAboutPagePresenter::Impl
         advancedSection.content.Children().Append(advancedRow.root);
 
         debugRoot = muxc::StackPanel{};
-        debugRoot.Spacing(8.0);
+        debugRoot.Spacing(controls::kSettingsSectionSpacing);
         InitializeSection(forceRestartSection, cardStyle, debugRoot);
-        forceRestartSection.title.Visibility(mux::Visibility::Collapsed);
         forceRestartToggle = muxc::ToggleSwitch{};
         forceRestartToggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
         forceRestartToggleRow.Initialize(forceRestartToggle);
@@ -929,7 +927,7 @@ struct HomeAboutPagePresenter::Impl
         SetSectionTitle(communitySection,
             "app.settings.community", L"Community");
         SetSectionTitle(versionSection,
-            "app.settings.version", L"Version");
+            "settings.about.version", L"Version and updates");
         versionRow.SetText(L("app.settings.version", L"Version"));
         SetSectionTitle(thirdPartySection,
             "app.settings.third_party_libs", L"Libraries and SDKs");
@@ -959,6 +957,7 @@ struct HomeAboutPagePresenter::Impl
             muxa::AutomationProperties::SetAutomationId(entry.toggle,
                 winrt::to_hstring("debug.logs." + std::string(entry.descriptor.id)));
         }
+        SetSectionTitle(forceRestartSection, "app.settings.hotkey", L"Shortcut");
         forceRestartToggleRow.SetText(L("settings.debug.forceRestartHotkey"),
             L("settings.debug.forceRestartHotkey.description"));
         SetAutomation(forceRestartToggle, forceRestartToggleRow.label.Text(),
