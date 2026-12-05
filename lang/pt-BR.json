@@ -3110,5 +3110,17 @@
   "settings.widgets.workshop.uninstalledOffline": "A cópia local foi removida. Ela será restaurada quando uma conta Steam inscrita entrar.",
   "app.settings.widgets_workshop_sync_package_issues": "Alguns componentes foram ignorados durante a validação ou instalação do pacote.",
   "app.settings.widgets_workshop_copy_logs": "Copiar logs",
-  "app.collection_renderer.create_on_drop": "Solte itens aqui para criar {0}"
+  "app.collection_renderer.create_on_drop": "Solte itens aqui para criar {0}",
+  "settings.gameMode.page": "Modo de jogo",
+  "settings.gameMode.hotkey": "Atalho do modo de jogo",
+  "settings.gameMode.hotkey.description": "Use o atalho para suspender a ativação automática do aplicativo atual até trocar de aplicativo.",
+  "settings.gameMode.automatic": "Ativar o modo de jogo automaticamente",
+  "settings.gameMode.automatic.description": "É ativado quando um jogo da lista ou um aplicativo elegível em tela cheia está em primeiro plano.",
+  "settings.gameMode.anyFullscreen": "Ativar com qualquer aplicativo em tela cheia em primeiro plano",
+  "settings.gameMode.games": "Lista de jogos",
+  "settings.gameMode.fullscreenExclusions": "Lista de exclusão de tela cheia",
+  "settings.gameMode.maskDockWidgets": "Cobrir a área de componentes do Dock",
+  "settings.gameMode.maskStatusInformation": "Cobrir as informações da barra de status",
+  "settings.gameMode.invalidPath": "Insira um caminho completo válido para um arquivo EXE. Cada lista aceita até 128 aplicativos.",
+  "settings.gameMode.paused": "Pausado no modo de jogo"
 }

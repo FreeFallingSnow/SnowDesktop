@@ -3110,5 +3110,17 @@
   "settings.widgets.workshop.uninstalledOffline": "已卸载本地副本。登录有订阅的 Steam 账号后会恢复。",
   "app.settings.widgets_workshop_sync_package_issues": "部分组件在校验或安装时被跳过。",
   "app.settings.widgets_workshop_copy_logs": "复制日志",
-  "app.collection_renderer.create_on_drop": "拖入项目即可新建{0}"
+  "app.collection_renderer.create_on_drop": "拖入项目即可新建{0}",
+  "settings.gameMode.page": "游戏模式",
+  "settings.gameMode.hotkey": "切换游戏模式的快捷键",
+  "settings.gameMode.hotkey.description": "自动开启时，按下快捷键可暂停当前应用的自动触发，切换应用后恢复自动判断。",
+  "settings.gameMode.automatic": "自动开启游戏模式",
+  "settings.gameMode.automatic.description": "当前台应用在游戏名单中，或符合全屏触发规则时开启。",
+  "settings.gameMode.anyFullscreen": "任意应用在前台全屏时触发",
+  "settings.gameMode.games": "游戏名单",
+  "settings.gameMode.fullscreenExclusions": "任意全屏排除名单",
+  "settings.gameMode.maskDockWidgets": "遮罩 Dock 栏组件区",
+  "settings.gameMode.maskStatusInformation": "遮罩状态栏信息区",
+  "settings.gameMode.invalidPath": "请输入有效的 EXE 完整路径。每张名单最多添加 128 个应用。",
+  "settings.gameMode.paused": "游戏模式已暂停"
 }

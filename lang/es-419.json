@@ -3110,5 +3110,17 @@
   "settings.widgets.workshop.uninstalledOffline": "Se quitó la copia local. Se restaurará cuando inicie sesión una cuenta de Steam suscrita.",
   "app.settings.widgets_workshop_sync_package_issues": "Se omitieron algunos componentes durante la validación o la instalación del paquete.",
   "app.settings.widgets_workshop_copy_logs": "Copiar registros",
-  "app.collection_renderer.create_on_drop": "Suelta elementos aquí para crear «{0}»"
+  "app.collection_renderer.create_on_drop": "Suelta elementos aquí para crear «{0}»",
+  "settings.gameMode.page": "Modo de juego",
+  "settings.gameMode.hotkey": "Atajo del modo de juego",
+  "settings.gameMode.hotkey.description": "Usa el atajo para suspender la activación automática de la app actual hasta que cambies de app.",
+  "settings.gameMode.automatic": "Activar el modo de juego automáticamente",
+  "settings.gameMode.automatic.description": "Se activa cuando un juego de la lista o una app de pantalla completa admitida está en primer plano.",
+  "settings.gameMode.anyFullscreen": "Activar con cualquier app en pantalla completa en primer plano",
+  "settings.gameMode.games": "Lista de juegos",
+  "settings.gameMode.fullscreenExclusions": "Lista de exclusión de pantalla completa",
+  "settings.gameMode.maskDockWidgets": "Cubrir los componentes del Dock",
+  "settings.gameMode.maskStatusInformation": "Cubrir la información de la barra de estado",
+  "settings.gameMode.invalidPath": "Ingresa una ruta completa válida a un archivo EXE. Cada lista admite hasta 128 apps.",
+  "settings.gameMode.paused": "En pausa por el modo de juego"
 }

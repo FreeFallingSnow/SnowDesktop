@@ -3110,5 +3110,17 @@
   "settings.widgets.workshop.uninstalledOffline": "已移除本機副本。登入已有訂閱的 Steam 帳號後會復原。",
   "app.settings.widgets_workshop_sync_package_issues": "部分元件在驗證或安裝時被略過。",
   "app.settings.widgets_workshop_copy_logs": "複製記錄",
-  "app.collection_renderer.create_on_drop": "拖入項目即可建立{0}"
+  "app.collection_renderer.create_on_drop": "拖入項目即可建立{0}",
+  "settings.gameMode.page": "遊戲模式",
+  "settings.gameMode.hotkey": "切換遊戲模式的快速鍵",
+  "settings.gameMode.hotkey.description": "自動開啟時，按下快速鍵可暫停目前應用程式的自動觸發，切換應用程式後恢復自動判斷。",
+  "settings.gameMode.automatic": "自動開啟遊戲模式",
+  "settings.gameMode.automatic.description": "當前景應用程式在遊戲清單中，或符合全螢幕觸發規則時開啟。",
+  "settings.gameMode.anyFullscreen": "任意應用程式在前景全螢幕時觸發",
+  "settings.gameMode.games": "遊戲清單",
+  "settings.gameMode.fullscreenExclusions": "任意全螢幕排除清單",
+  "settings.gameMode.maskDockWidgets": "遮罩 Dock 元件區",
+  "settings.gameMode.maskStatusInformation": "遮罩狀態列資訊區",
+  "settings.gameMode.invalidPath": "請輸入有效的 EXE 完整路徑。每張清單最多可加入 128 個應用程式。",
+  "settings.gameMode.paused": "遊戲模式已暫停"
 }

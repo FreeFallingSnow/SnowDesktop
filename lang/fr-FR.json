@@ -3110,5 +3110,17 @@
   "settings.widgets.workshop.uninstalledOffline": "La copie locale a été supprimée. Elle sera restaurée à la connexion d'un compte Steam abonné.",
   "app.settings.widgets_workshop_sync_package_issues": "Certains composants ont été ignorés pendant la validation ou l'installation du paquet.",
   "app.settings.widgets_workshop_copy_logs": "Copier les journaux",
-  "app.collection_renderer.create_on_drop": "Déposez des éléments ici pour créer « {0} »"
+  "app.collection_renderer.create_on_drop": "Déposez des éléments ici pour créer « {0} »",
+  "settings.gameMode.page": "Mode jeu",
+  "settings.gameMode.hotkey": "Raccourci du mode jeu",
+  "settings.gameMode.hotkey.description": "Utilisez le raccourci pour suspendre l’activation automatique pour l’application en cours jusqu’au prochain changement d’application.",
+  "settings.gameMode.automatic": "Activer automatiquement le mode jeu",
+  "settings.gameMode.automatic.description": "S’active lorsqu’un jeu de la liste ou une application plein écran admissible est au premier plan.",
+  "settings.gameMode.anyFullscreen": "Déclencher pour toute application plein écran au premier plan",
+  "settings.gameMode.games": "Liste des jeux",
+  "settings.gameMode.fullscreenExclusions": "Liste d’exclusion du plein écran",
+  "settings.gameMode.maskDockWidgets": "Masquer les composants du Dock",
+  "settings.gameMode.maskStatusInformation": "Masquer les informations de la barre d’état",
+  "settings.gameMode.invalidPath": "Saisissez un chemin complet valide vers un fichier EXE. Chaque liste peut contenir jusqu’à 128 applications.",
+  "settings.gameMode.paused": "En pause en mode jeu"
 }

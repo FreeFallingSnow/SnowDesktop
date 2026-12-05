@@ -3110,5 +3110,17 @@
   "settings.widgets.workshop.uninstalledOffline": "Die lokale Kopie wurde entfernt. Sie wird wiederhergestellt, sobald sich ein Steam-Konto mit Abonnement anmeldet.",
   "app.settings.widgets_workshop_sync_package_issues": "Einige Komponenten wurden bei der Paketprüfung oder Installation übersprungen.",
   "app.settings.widgets_workshop_copy_logs": "Protokolle kopieren",
-  "app.collection_renderer.create_on_drop": "Elemente ablegen, um „{0}“ zu erstellen"
+  "app.collection_renderer.create_on_drop": "Elemente ablegen, um „{0}“ zu erstellen",
+  "settings.gameMode.page": "Spielmodus",
+  "settings.gameMode.hotkey": "Tastenkürzel für den Spielmodus",
+  "settings.gameMode.hotkey.description": "Mit dem Tastenkürzel lässt sich die automatische Aktivierung für die aktuelle App bis zum App-Wechsel aussetzen.",
+  "settings.gameMode.automatic": "Spielmodus automatisch aktivieren",
+  "settings.gameMode.automatic.description": "Wird aktiviert, wenn ein Spiel aus der Liste oder eine zugelassene Vollbild-App im Vordergrund ist.",
+  "settings.gameMode.anyFullscreen": "Bei jeder Vollbild-App im Vordergrund aktivieren",
+  "settings.gameMode.games": "Spieleliste",
+  "settings.gameMode.fullscreenExclusions": "Ausschlussliste für Vollbild-Apps",
+  "settings.gameMode.maskDockWidgets": "Dock-Widgets abdecken",
+  "settings.gameMode.maskStatusInformation": "Infobereich der Statusleiste abdecken",
+  "settings.gameMode.invalidPath": "Geben Sie einen gültigen vollständigen Pfad zu einer EXE-Datei ein. Pro Liste sind bis zu 128 Apps möglich.",
+  "settings.gameMode.paused": "Im Spielmodus pausiert"
 }

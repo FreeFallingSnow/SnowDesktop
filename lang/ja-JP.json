@@ -3110,5 +3110,17 @@
   "settings.widgets.workshop.uninstalledOffline": "ローカルのコピーを削除しました。購読中の Steam アカウントでログインすると復元します。",
   "app.settings.widgets_workshop_sync_package_issues": "パッケージの検証またはインストール中に、一部のコンポーネントをスキップしました。",
   "app.settings.widgets_workshop_copy_logs": "ログをコピー",
-  "app.collection_renderer.create_on_drop": "項目をドロップして{0}を作成"
+  "app.collection_renderer.create_on_drop": "項目をドロップして{0}を作成",
+  "settings.gameMode.page": "ゲームモード",
+  "settings.gameMode.hotkey": "ゲームモードのショートカット",
+  "settings.gameMode.hotkey.description": "ショートカットを押すと、アプリを切り替えるまで現在のアプリでの自動起動を一時停止できます。",
+  "settings.gameMode.automatic": "ゲームモードを自動でオンにする",
+  "settings.gameMode.automatic.description": "一覧のゲーム、または対象の全画面アプリが前面にあるときにオンになります。",
+  "settings.gameMode.anyFullscreen": "全画面のアプリが前面にあるときにオンにする",
+  "settings.gameMode.games": "ゲーム一覧",
+  "settings.gameMode.fullscreenExclusions": "全画面での自動起動から除外するアプリ",
+  "settings.gameMode.maskDockWidgets": "Dock のコンポーネント領域を覆う",
+  "settings.gameMode.maskStatusInformation": "ステータスバーの情報領域を覆う",
+  "settings.gameMode.invalidPath": "EXE ファイルの有効なフルパスを入力してください。各一覧には最大 128 個のアプリを追加できます。",
+  "settings.gameMode.paused": "ゲームモードで一時停止中"
 }

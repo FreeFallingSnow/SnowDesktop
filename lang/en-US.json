@@ -3110,5 +3110,17 @@
   "settings.widgets.workshop.uninstalledOffline": "The local copy was removed. It will return when a subscribed Steam account signs in.",
   "app.settings.widgets_workshop_sync_package_issues": "Some components were skipped during package validation or installation.",
   "app.settings.widgets_workshop_copy_logs": "Copy logs",
-  "app.collection_renderer.create_on_drop": "Drop items here to create {0}"
+  "app.collection_renderer.create_on_drop": "Drop items here to create {0}",
+  "settings.gameMode.page": "Game mode",
+  "settings.gameMode.hotkey": "Game mode shortcut",
+  "settings.gameMode.hotkey.description": "Use the shortcut to pause automatic activation for the current app until you switch away.",
+  "settings.gameMode.automatic": "Turn on game mode automatically",
+  "settings.gameMode.automatic.description": "Activates when a listed game or an eligible fullscreen app is in the foreground.",
+  "settings.gameMode.anyFullscreen": "Trigger for any foreground fullscreen app",
+  "settings.gameMode.games": "Game list",
+  "settings.gameMode.fullscreenExclusions": "Fullscreen exclusion list",
+  "settings.gameMode.maskDockWidgets": "Mask Dock widgets",
+  "settings.gameMode.maskStatusInformation": "Mask status bar information",
+  "settings.gameMode.invalidPath": "Enter a valid full path to an EXE. Each list holds up to 128 apps.",
+  "settings.gameMode.paused": "Paused in game mode"
 }
