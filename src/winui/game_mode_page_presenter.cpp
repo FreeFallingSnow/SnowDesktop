@@ -42,7 +42,12 @@ struct GameModePagePresenter::Impl
     muxc::StackPanel root, protectionRows, modeRows, maskRows;
     muxc::TextBlock protectionTitle, modeTitle, maskTitle;
     muxc::TextBlock overviewTitle;
+    std::array<muxc::TextBlock, 4> overviewLabels;
     std::array<muxc::TextBlock, 4> overviewParagraphs;
+    static constexpr std::array<const char*, 4> overviewLabelKeys{
+        "settings.gameMode.overview.defaultLabel", "settings.gameMode.overview.whenLabel",
+        "settings.gameMode.overlay.extreme.enter", "settings.dock.fullscreenPolicy"
+    };
     static constexpr std::array<const char*, 4> overviewKeys{
         "settings.gameMode.overview.defaultBehavior", "settings.gameMode.overview.whenToUse",
         "settings.gameMode.overview.pauseDesktop", "settings.gameMode.overview.fullscreenProtection"
@@ -61,6 +66,65 @@ struct GameModePagePresenter::Impl
     ApplicationRulesEditor protection;
     ApplicationRulesEditor games;
     ApplicationRulesEditor fullscreenExclusions;
+
+    static void ArrangeOverview(const muxc::Grid& grid, int columns)
+    {
+        grid.RowDefinitions().Clear();
+        const auto items = grid.Children();
+        for (int index = 0, count = static_cast<int>(items.Size()); index < count; ++index)
+        {
+            if (index % columns == 0)
+            {
+                muxc::RowDefinition row;
+                row.Height(mux::GridLengthHelper::Auto());
+                grid.RowDefinitions().Append(row);
+            }
+            const auto item = items.GetAt(index).as<mux::FrameworkElement>();
+            muxc::Grid::SetRow(item, index / columns);
+            muxc::Grid::SetColumn(item, index % columns);
+            muxc::Grid::SetColumnSpan(item, columns == 1 ? 2 : 1);
+        }
+    }
+
+    muxc::Border MakeOverview(const mux::Style& cardStyle)
+    {
+        muxc::Grid topics;
+        topics.ColumnDefinitions().Append(muxc::ColumnDefinition{});
+        topics.ColumnDefinitions().Append(muxc::ColumnDefinition{});
+        topics.ColumnSpacing(24.0);
+        topics.RowSpacing(10.0);
+        for (std::size_t index = 0; index < overviewKeys.size(); ++index)
+        {
+            const auto& label = overviewLabels[index];
+            const auto& description = overviewParagraphs[index];
+            label.TextWrapping(mux::TextWrapping::Wrap);
+            label.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
+            description.TextWrapping(mux::TextWrapping::Wrap);
+            description.FontSize(13.0);
+            description.Opacity(0.76);
+            muxc::StackPanel topic;
+            topic.Spacing(2.0);
+            topic.Children().Append(label);
+            topic.Children().Append(description);
+            topics.Children().Append(topic);
+        }
+        ArrangeOverview(topics, 1);
+        topics.SizeChanged([](const auto& sender, const mux::SizeChangedEventArgs& args) {
+            constexpr float twoColumnWidth = 640.0f;
+            const bool wide = args.NewSize().Width >= twoColumnWidth;
+            if (wide != (args.PreviousSize().Width >= twoColumnWidth))
+                ArrangeOverview(sender.template as<muxc::Grid>(), wide ? 2 : 1);
+        });
+
+        muxc::Border card, row;
+        muxc::StackPanel rows;
+        row.Child(topics);
+        rows.Children().Append(row);
+        presenter_controls::UpdateSettingsSubrows(rows, 0);
+        row.Padding({16.0, 12.0, 16.0, 12.0});
+        presenter_controls::InitializeSettingsGroup(card, overviewTitle, rows, cardStyle);
+        return card;
+    }
 
     Impl(Localize translate, const mux::Style& cardStyle)
         : localize(std::move(translate)),
@@ -88,22 +152,8 @@ struct GameModePagePresenter::Impl
               })
     {
         root.Spacing(presenter_controls::kSettingsSectionSpacing);
-        muxc::Border overviewCard, overviewRow, protectionGroup, modeGroup, maskGroup;
-        muxc::StackPanel overviewBody, overviewRows;
-        overviewBody.Spacing(6.0);
-        presenter_controls::StyleSettingsSectionHeading(overviewTitle);
-        overviewBody.Children().Append(overviewTitle);
-        for (auto const& paragraph : overviewParagraphs)
-        {
-            paragraph.TextWrapping(mux::TextWrapping::Wrap);
-            paragraph.Opacity(0.8);
-            overviewBody.Children().Append(paragraph);
-        }
-        overviewRow.Child(overviewBody);
-        overviewRows.Children().Append(overviewRow);
-        presenter_controls::UpdateSettingsSubrows(overviewRows, 0);
-        presenter_controls::InitializeSettingsGroup(overviewCard, nullptr, overviewRows, cardStyle);
-        root.Children().Append(overviewCard);
+        muxc::Border protectionGroup, modeGroup, maskGroup;
+        root.Children().Append(MakeOverview(cardStyle));
 
         protectionTitle.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
         protection.AppendTo(protectionRows);
@@ -216,7 +266,10 @@ struct GameModePagePresenter::Impl
         protectionTitle.Text(L("settings.dock.fullscreenPolicy"));
         overviewTitle.Text(L("settings.gameMode.overview.title"));
         for (std::size_t index = 0; index < overviewKeys.size(); ++index)
+        {
+            overviewLabels[index].Text(L(overviewLabelKeys[index]));
             overviewParagraphs[index].Text(L(overviewKeys[index]));
+        }
         protection.RefreshText();
         games.RefreshText();
         fullscreenExclusions.RefreshText();
