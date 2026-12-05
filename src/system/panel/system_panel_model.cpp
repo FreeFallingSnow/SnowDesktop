@@ -270,6 +270,7 @@ void SystemPanelModel::ApplyError(float& bodyEnd)
         const auto& row=binding->second.indicator.empty()?errorControl_:binding->second.indicator;
         for(auto& node:scene_.nodes)if(node.id==row&&node.role==ui::Role::ListItem)
         {
+            node.detailGlyph.clear();
             node.detail=error_;node.tooltip=node.text+L"\n"+error_;node.accessibilityLabel=node.text+L" · "+error_;return;
         }
     }
@@ -328,7 +329,11 @@ void SystemPanelModel::ApplyPendingActions()
             if(node.id==pending.control){node.accessibilityLabel=node.tooltip;node.busy=true;}
             if(node.role==ui::Role::Button)node.text=working;
             else if(node.role==ui::Role::Text&&node.id.ends_with(".label"))node.text=node.tooltip;
-            else if(!node.switchStyle&&!node.text.empty())node.detail=working;
+            else if(!node.switchStyle&&!node.text.empty())
+            {
+                node.detail=working;
+                node.detailGlyph.clear();
+            }
         }
     }
 }
@@ -1015,7 +1020,11 @@ void SystemPanelModel::WifiPage(float& y)
         const auto id=j::String(n,"id"),profile=j::String(n,"profileName");const bool connected=j::Flag(n,"connected"),open=id==network_;
         const auto card="wifi.card:"+id;const float cardTop=y;
         Add(card,ui::Role::Card,Rect(16,y,scene_.width-32,open?96.f:52.f)).hoverGroup=card;
-        auto& row=Add("wifi.network:"+id,ui::Role::ListItem,Rect(16,y,scene_.width-32,52),Wide(j::String(n,"ssid")),L"\uE701");row.detail=(connected?std::wstring(_LW("controlCenter.connected"))+L" · ":L"")+Percent(j::Numeric(n,"signal"));
+        auto& row=Add("wifi.network:"+id,ui::Role::ListItem,Rect(16,y,scene_.width-32,52),Wide(j::String(n,"ssid")),L"\uE701");
+        const auto signal = Number(n, "signal");
+        row.detail = Percent(signal);
+        if (InRange(signal, 100)) row.detailGlyph = status_bar_glyphs::kWifi;
+        if (connected) row.detail += L" · " + std::wstring(_LW("controlCenter.connected"));
         row.hoverGroup=card;
         BindAction("wifi.connect:"+id,"wifi.connection:"+interface_,id,row.id,radioGroup);
         if(!profile.empty())BindAction("wifi.forget:"+id,"wifi.forget:"+interface_,profile,row.id,radioGroup);
@@ -1069,7 +1078,13 @@ void SystemPanelModel::Bluetooth(float& y)
         row.hoverGroup=card;
         row.enabled=devicePowered;
         if(supported)BindAction("bluetooth.connect:"+id,"bluetooth.connection:"+id,id,row.id,radioGroup);
-        row.detail=_LW(connected?"controlCenter.connected":"controlCenter.connect");if(const auto* level=d.Find("batteryPercent");level&&level->IsNumber())row.detail+=L" · "+Percent(level->number);
+        row.detail = _LW(connected ? "controlCenter.connected" : "controlCenter.connect");
+        const auto battery = Number(d, "batteryPercent");
+        if (InRange(battery, 100))
+        {
+            row.detailGlyph = ResolveStatusBarBatteryVisual(battery, false, false).glyph;
+            row.detail = Percent(battery) + L" · " + row.detail;
+        }
         Command(row.id,[this,id]{bluetooth_=bluetooth_==id?std::string{}:id;});y+=54;
         if(open)
         {

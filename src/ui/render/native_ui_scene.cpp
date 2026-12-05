@@ -90,7 +90,8 @@ bool Scene::SameContent(const Scene& other)const
     {
         const auto& a=nodes[i];const auto& b=other.nodes[i];
         if(a.id!=b.id||a.hoverGroup!=b.hoverGroup||a.role!=b.role||!SameRect(a.bounds,b.bounds)||!SameRect(a.clip,b.clip)||
-            a.text!=b.text||a.detail!=b.detail||a.glyph!=b.glyph||a.tooltip!=b.tooltip||a.accessibilityLabel!=b.accessibilityLabel||
+            a.text!=b.text||a.detail!=b.detail||a.glyph!=b.glyph||a.detailGlyph!=b.detailGlyph||
+            a.tooltip!=b.tooltip||a.accessibilityLabel!=b.accessibilityLabel||
             a.fontSize!=b.fontSize||a.value!=b.value||a.glyphSize!=b.glyphSize||a.fluentGlyph!=b.fluentGlyph||a.enabled!=b.enabled||a.selected!=b.selected||
             a.accent!=b.accent||a.centered!=b.centered||a.trailing!=b.trailing||a.bold!=b.bold||a.outlined!=b.outlined||
             a.secondary!=b.secondary||a.charging!=b.charging||a.pluggedIn!=b.pluggedIn||a.positiveGlyph!=b.positiveGlyph||a.marked!=b.marked||a.wrap!=b.wrap||a.joinLeft!=b.joinLeft||a.joinRight!=b.joinRight||
@@ -497,10 +498,17 @@ HRESULT Draw(ID2D1DeviceContext* dc, IDWriteFactory* factory, const Scene& scene
                     const float top = mid - (valueHeight + 17.f) / 2.f;
                     const auto primaryBounds = n.compactDetail ? D2D1::RectF(label.left,top,label.right,top+valueHeight)
                         : D2D1::RectF(label.left,r.top+4,label.right,mid+3);
-                    const auto detailBounds = n.compactDetail ? D2D1::RectF(label.left,top+valueHeight+1,label.right,top+valueHeight+17)
+                    auto detailBounds = n.compactDetail ? D2D1::RectF(label.left,top+valueHeight+1,label.right,top+valueHeight+17)
                         : D2D1::RectF(label.left,mid+1,label.right,r.bottom-4);
                     text(n.text,primaryBounds,n.fontSize,ink,n.bold,n.centered,false,false,n.trailing);
                     auto secondary=n.accent||(n.role==Role::Toggle&&n.selected)?p.accentText:p.secondary; if(!n.enabled)secondary.a*=.4f;
+                    if (!n.detailGlyph.empty())
+                    {
+                        const auto iconBounds = D2D1::RectF(detailBounds.left, detailBounds.top,
+                            (std::min)(detailBounds.left + 16.f, detailBounds.right), detailBounds.bottom);
+                        text(n.detailGlyph, iconBounds, 14.f, secondary, false, true, true, false, false, true);
+                        detailBounds.left += 20.f;
+                    }
                     text(n.detail,detailBounds,12,secondary,false,n.centered,false,false,n.trailing);
                 }
                 else text(n.text,label,n.fontSize,ink,n.bold,n.centered,false,n.wrap,n.trailing);

@@ -31,6 +31,7 @@ struct Node
     Role role = Role::Text;
     D2D1_RECT_F bounds{}, clip{};
     std::wstring text, detail, glyph, tooltip, accessibilityLabel;
+    std::wstring detailGlyph; // Fluent glyph drawn before the secondary text.
     float fontSize = 14, value = 0, glyphSize = 0;
     bool fluentGlyph = false;
     bool enabled = true, selected = false, accent = false, centered = false, trailing = false, bold = false;
