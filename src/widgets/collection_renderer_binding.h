@@ -1,11 +1,24 @@
 #pragma once
 
 #include "common/types.h"
+#include "widget/packages/widget_script_manifest.h"
 #include <algorithm>
 #include <string_view>
 
 namespace snowdesktop::collection_renderer
 {
+inline const char* StorageTypeTitleKey(DesktopWidgetType type)
+{
+    switch (type)
+    {
+    case DesktopWidgetType::CollectionGroup: return "widget.collection_group";
+    case DesktopWidgetType::FileCategories: return "widget.desktop_files";
+    case DesktopWidgetType::FolderMapping: return "widget.folder_mapping";
+    case DesktopWidgetType::FileGroup: return "widget.file_group";
+    default: return "widget.collection";
+    }
+}
+
 inline size_t Owner(const std::vector<DesktopWidget>& widgets, std::wstring_view renderer)
 {
     if (renderer.empty()) return widgets.size();

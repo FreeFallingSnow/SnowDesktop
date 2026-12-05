@@ -1501,7 +1501,25 @@ API v2 包可在 `widget.json` 中静态声明单项绑定或有界集合。当�
 
 渲染包可选声明 `collection.renderer.itemMenu`。用户在绑定的桌面内容上右键时，`menu(ctx, model, request)` 的 `request.x/y` 与指针动作使用相同的局部坐标。用与单击一致的命中规则选中并高亮成员，返回 `ui.menu({collectionItem=成员.reference})`，即可交给宿主显示该成员的原生右键菜单。宿主复核当前实例成员与原生数据源。空白处可照常返回组件菜单。Dock、弹窗背景、菜单刷新和旧宿主省略这两个坐标。
 
+渲染包同时声明 `collection.renderer.itemMenuAnchor` 后，可在上面的菜单结果中增加 `collectionItemAnchor = {left, top, right, bottom}`。四个数使用同一桌面组件局部坐标。宿主裁剪矩形并核对菜单的命中点，用它定位该成员的重命名编辑框。省略或提交无效矩形时，宿主使用右键触发位置。旧宿主继续使用原有成员菜单。
+
 集合渲染包可在 `optionalFeatures` 声明 `collection.renderer.nativeDuringDrag`。宿主开始桌面内部拖放或接收外部拖放时，桌面上的绑定实例立即按源组件的原生布局显示，落点和插入反馈使用原生规则。拖放结束后恢复自定义渲染。组件内的指针手势仍由组件处理。未声明此能力的渲染包以及旧宿主沿用拖到自定义表面上停留后展开原生弹窗的方式。Dock 和原生入口继续遵循各自的展开规则。
+
+集合渲染包可在 `optionalFeatures` 声明 `collection.renderer.autoCreateOnDrop`。未绑定的桌面渲染器同时提示拖入现有收纳组件或直接拖入项目。首次成功收纳时，宿主在渲染器的位置建立并绑定清单 `autoCreateOnDrop` 指定的原生结构。取消拖放、源读取失败或文件操作未产出项目时，渲染器保持待绑定状态。旧宿主仍可手动绑定。
+
+`autoCreateOnDrop.type` 支持 `collection`、`collection-group`、`file-categories`、`folder-mapping` 和 `file-group`。省略整个字段时创建普通集合。其他类型同时声明 `collection.renderer.storageSources`。集合组的 `children` 由 `collection` 组成，文件组接受 `file-categories` 和 `folder-mapping`。每份组配置支持一至八个子组件，`dropChild` 从 1 开始，指定首批项目进入的子组件和初始活动标签。组省略 `children` 时创建一个默认子组件，省略 `dropChild` 时使用第一项。创建文件夹映射时由宿主请求用户选择目录，随后按原生映射的文件拖放规则执行。
+
+```json
+{
+  "extends": "collection",
+  "optionalFeatures": ["collection.renderer.autoCreateOnDrop", "collection.renderer.storageSources"],
+  "autoCreateOnDrop": {
+    "type": "collection-group",
+    "children": ["collection", "collection"],
+    "dropChild": 2
+  }
+}
+```
 
 在 render 中使用 `local revision, items = widget.collectionItems(previousRevision)` 读取当前实例的有序成员，需 `desktop.read` 权限。首次省略修订号；修订相同时仅返回修订号。绑定来源变更会更新修订号，即使成员保持相同。每项含 `id/reference/title/kind/source/type/availability`。引用可用于 `draw.icon` 和已授权的 `shell.openItem` 任务。当前宿主打开这类成员时沿用原生打开及文件夹预览设置，预览面板由宿主显示。组件预览使用空集合，普通 Lua 实例没有原生集合时返回 nil。原生集合遵循宿主的成员容量与多选规则。
 

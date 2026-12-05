@@ -20,6 +20,7 @@
 #include "widget/runtime/widget_engine.h"
 #include "widget/view/widget_outline.h"
 #include "widget/runtime/widget_instance_manifest.h"
+#include "collection_renderer_binding.h"
 #include "widget/preview/widget_preview_scene.h"
 #include "diagnostics/performance_trace.h"
 #include "ui/input/private_pointer.h"
@@ -557,9 +558,20 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         context->PushAxisAlignedClip(contentBounds, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     if (engine && widgetOk && !preview && data_->collectionRenderer && !boundCollection)
     {
-        app_->DrawD2DText(context, (data_->acceptsStorageSources ? _LW("app.storage_renderer.bind") : _LW("app.collection_renderer.bind")), frame,
+        std::wstring hint = data_->acceptsStorageSources ? _LW("app.storage_renderer.bind") : _LW("app.collection_renderer.bind");
+        const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(engine, data_->id);
+        if (manifest && manifest->autoCreateOnDrop)
+        {
+            hint += L"\n\n";
+            hint += _LFW("app.collection_renderer.create_on_drop",
+                _LW(snowdesktop::collection_renderer::StorageTypeTitleKey(manifest->autoCreateOnDrop->type)));
+        }
+        RECT hintBounds = frame;
+        if (hintBounds.right - hintBounds.left > Cu(24.0f)) InflateRect(&hintBounds, -Cu(12.0f), 0);
+        app_->DrawD2DText(context, hint, hintBounds,
             GetCuTextFormatWeight(14.0f, DWRITE_FONT_WEIGHT_NORMAL, true),
-            lightTheme ? D2D1::ColorF(0.09f, 0.12f, 0.17f) : D2D1::ColorF(0.96f, 0.98f, 1.0f));
+            lightTheme ? D2D1::ColorF(0.09f, 0.12f, 0.17f) : D2D1::ColorF(0.96f, 0.98f, 1.0f),
+            DWRITE_WORD_WRAPPING_WRAP);
     }
     else if (engine && widgetOk)
     {

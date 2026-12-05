@@ -2039,9 +2039,15 @@ private:
         std::wstring key;
         size_t folderIndex;
     };
+    struct RendererRenameAnchor
+    {
+        RECT bounds;
+        std::wstring ownerId;
+    };
     std::optional<StorageRendererMember> FindStorageRendererMember(size_t widgetIndex, std::string_view reference) const;
     bool OpenStorageRendererMember(const std::wstring& rendererId, std::string_view reference);
-    void ShowStorageMemberContextMenu(POINT screenPoint, size_t widgetIndex, const std::string& reference);
+    void ShowStorageMemberContextMenu(POINT screenPoint, size_t widgetIndex,
+        const std::string& reference, RECT anchorClient);
     bool ShowHostInputContextMenu(POINT screenPoint,
         const std::wstring& widgetId, POINT localPoint,
         std::string_view surface = "desktop");
@@ -2058,7 +2064,8 @@ private:
         size_t itemIndex, size_t itemCount, bool canRemove);
     /** @brief 显示文件夹条目上下文菜单。 @param screenPoint 屏幕坐标 @param widgetIndex 部件索引 @param memberIndex 成员索引 */
     void ShowFolderEntryContextMenu(POINT screenPoint, size_t widgetIndex,
-        size_t memberIndex, bool keepQuickNavigationOpen = false);
+        size_t memberIndex, bool keepQuickNavigationOpen = false,
+        std::optional<RendererRenameAnchor> rendererAnchor = std::nullopt);
     /** @brief 显示桌面项上下文菜单。 @param screenPoint 屏幕坐标 @param itemIndex 桌面项索引 @param dockFrequentItem 是否来自 Dock 常用区 */
     void ShowItemContextMenu(POINT screenPoint, int itemIndex,
         bool dockFrequentItem = false,
@@ -2068,18 +2075,21 @@ private:
             std::nullopt,
         bool dockApplicationItem = false,
         std::optional<size_t> dockEntryIndex =
-            std::nullopt);
+            std::nullopt,
+        std::optional<RendererRenameAnchor> rendererAnchor = std::nullopt);
     /** @brief 显示外壳扩展上下文菜单。 @param screenPoint 屏幕坐标 @param itemIndex 桌面项索引（可选，-1 表示背景） */
     void ShowShellContextMenu(POINT screenPoint, int itemIndex = -1,
         bool keepQuickNavigationOpen = false,
         std::optional<RECT> dockRenameAnchor = std::nullopt,
         std::optional<size_t> dockMappingEntryIndex =
-            std::nullopt);
+            std::nullopt,
+        std::optional<RendererRenameAnchor> rendererAnchor = std::nullopt);
     void ShowIsolatedShellMenu(snowdesktop::shell_extensions::Request request, POINT point,
         const std::wstring& renameKey = {}, bool keepQuickNavigationOpen = false,
         std::optional<RECT> renameAnchor = std::nullopt,
         std::optional<size_t> dockMappingEntryIndex = std::nullopt,
-        snowdesktop::shell_extensions::NativeMenuSelection selection = {});
+        snowdesktop::shell_extensions::NativeMenuSelection selection = {},
+        std::optional<RendererRenameAnchor> rendererAnchor = std::nullopt);
     struct NewItemTarget
     {
         enum class Surface { Desktop, FileCategories, FolderMapping, FolderPopup };
@@ -2120,7 +2130,7 @@ private:
     void ShowShellContextMenuForPath(const std::wstring& folderPath, POINT screenPoint);
     void ShowShellItemContextMenuForPaths(
         const std::vector<std::wstring>& itemPaths,
-        POINT screenPoint);
+        POINT screenPoint, std::optional<RendererRenameAnchor> rendererAnchor = std::nullopt);
     UINT TrackShellPopupMenuWithDesktopPump(
         HMENU menu,
         UINT flags,
@@ -2578,7 +2588,8 @@ private:
         const DropPreviewList& preview,
         FileOperationCompletion completion = {},
         bool executeSynchronously = false,
-        std::shared_ptr<snowdesktop::ShellFileOperationResult> result = {});
+        std::shared_ptr<snowdesktop::ShellFileOperationResult> result = {},
+        const std::function<bool(const DesktopWidget*)>& stagedTargetIsCurrent = {});
     /**
      * @brief 执行内部拖拽放置计划。
      * @param sourceList 拖拽源列表
@@ -3780,7 +3791,8 @@ private:
      */
     RECT GetFolderEntryRenameRect(size_t widgetIndex, size_t memberIndex) const;
     /** @brief 开始重命名文件夹条目。 @param widgetIndex 部件索引 @param memberIndex 成员索引 */
-    void BeginRenameFolderEntry(size_t widgetIndex, size_t memberIndex);
+    void BeginRenameFolderEntry(size_t widgetIndex, size_t memberIndex,
+        std::optional<RendererRenameAnchor> rendererAnchor = std::nullopt);
     void BeginRenameSearchResult(const std::wstring& path);
     void BeginFolderEntryRenameEditor(const FolderEntry& entry, RECT rect, size_t owner, bool listMode);
     void BeginRenameDockFolderPopupEntry(size_t memberIndex);
@@ -4960,10 +4972,12 @@ private:
     std::wstring interactionPinnedWidgetId_;
     /** @brief 开始重命名选中的项。 */
     void BeginRenameSelected(
-        std::optional<RECT> dockRenameAnchor = std::nullopt);
-    bool BeginDockAnchoredRename(
+        std::optional<RECT> dockRenameAnchor = std::nullopt,
+        std::optional<RendererRenameAnchor> rendererAnchor = std::nullopt);
+    enum class RenameAnchorSide { Dock, Above, Below };
+    bool BeginAdjacentRename(
         const std::wstring& text, RECT anchorClient,
-        int selectionEnd);
+        int selectionEnd, RenameAnchorSide side = RenameAnchorSide::Dock, const std::wstring& ownerId = {});
     /** @brief 提交或取消重命名操作。 @param cancel true 取消，false 提交 */
     void CommitRename(bool cancel);
     bool QueueRename(snowdesktop::ShellRenameRequest request);

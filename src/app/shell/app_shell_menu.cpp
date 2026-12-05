@@ -853,9 +853,10 @@ void DesktopApp::ShowShellContextMenuForPath(const std::wstring& folderPath, POI
 }
 
 void DesktopApp::ShowShellItemContextMenuForPaths(
-    const std::vector<std::wstring>& itemPaths, POINT screenPoint)
+    const std::vector<std::wstring>& itemPaths, POINT screenPoint,
+    std::optional<RendererRenameAnchor> rendererAnchor)
 {
     snowdesktop::shell_extensions::Request request;
     request.paths = itemPaths;
-    ShowIsolatedShellMenu(std::move(request), screenPoint);
+    ShowIsolatedShellMenu(std::move(request), screenPoint, {}, false, {}, {}, {}, rendererAnchor);
 }

@@ -4,6 +4,7 @@
 #include "drag_drop/drop_pipeline.h"
 #include "widgets/collection_group_rules.h"
 #include "drag_drop/empty_group_drop_rules.h"
+#include "widgets/collection_renderer_drop_target.h"
 #include "widgets/single_cell_widget_rules.h"
 #include "drag_drop/desktop_drop_dispatch.h"
 #include "drag_drop/desktop_icon_drop_order.h"
@@ -635,9 +636,11 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
         return preview;
     }
 
-    if (auto* widget = dynamic_cast<WidgetContainer*>(target))
+    auto* widget = dynamic_cast<WidgetContainer*>(target);
+    auto* initialCollection = dynamic_cast<snowdesktop::collection_renderer::InitialDropTarget*>(target);
+    if (widget || initialCollection)
     {
-        preview.targetWidget = widget->GetWidgetData();
+        preview.targetWidget = widget ? widget->GetWidgetData() : initialCollection->Renderer();
         if (sourceList.hasCollectionGroupEntries ||
             sourceList.hasFileGroupEntries || fileGroupSourceInsertion)
         {
@@ -674,15 +677,16 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
             }
             return preview;
         }
-        auto destination = widget->ResolveMemberDestination(targetSlot, region, dropPoint);
+        auto destination = widget ? widget->ResolveMemberDestination(targetSlot, region, dropPoint)
+            : WidgetMemberDestination{nullptr, initialCollection->Renderer(), 0, {}};
         if (!destination.model || (IsGroupWidgetType(destination.model->type) &&
             !snowdesktop::empty_group_drop_rules::IsEmptyGroup(*destination.model, widgets_))) return preview;
-        preview.targetContainer = destination.view;
+        if (widget) preview.targetContainer = destination.view;
         preview.targetWidget = destination.model;
         preview.insertIndex = destination.index;
         preview.activateChildId = std::move(destination.activateChildId);
-        preview.targetKind = preview.targetWidget &&
-            preview.targetWidget->type == DesktopWidgetType::FolderMapping
+        const auto destinationType = initialCollection ? initialCollection->ItemDestination() : preview.targetWidget->type;
+        preview.targetKind = destinationType == DesktopWidgetType::FolderMapping
                 ? DropTargetKind::FolderMapping
                 : DropTargetKind::KeyedWidget;
         if (preview.targetKind == DropTargetKind::FolderMapping &&

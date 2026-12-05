@@ -4,6 +4,7 @@
 #include "widget_size_rules.h"
 
 #include "common/json_value.h"
+#include "widgets/widget_group_drop.h"
 
 #include <algorithm>
 #include <cctype>
@@ -186,6 +187,74 @@ std::string ReadCollectionMenuVisibility(const JsonValue& root, CollectionMenuVi
         candidate.*field->second = false;
     }
     output = candidate;
+    return {};
+}
+
+std::string ReadCollectionDropCreation(const JsonValue& root, std::optional<CollectionDropCreation>& output)
+{
+    output.reset();
+    const auto* value = root.Find("autoCreateOnDrop");
+    const auto declares = [&](std::string_view feature) {
+        for (const char* key : {"requiredFeatures", "optionalFeatures"})
+            if (const auto* features = root.Find(key); features && features->IsArray() &&
+                std::ranges::any_of(features->array, [feature](const auto& entry) {
+                    return entry.IsString() && entry.string == feature;
+                })) return true;
+        return false;
+    };
+    if (!declares(kAutoCreateOnDrop))
+        return value ? "autoCreateOnDrop requires collection.renderer.autoCreateOnDrop" : std::string{};
+    const auto* base = root.Find("extends");
+    if (!base || !base->IsString() || base->string != "collection")
+        return "collection.renderer.autoCreateOnDrop requires a collection renderer";
+
+    const auto typeOf = [](const JsonValue* entry) {
+        using Type = DesktopWidgetType;
+        if (!entry || !entry->IsString()) return Type::Count;
+        if (entry->string == "collection") return Type::Collection;
+        if (entry->string == "collection-group") return Type::CollectionGroup;
+        if (entry->string == "file-categories") return Type::FileCategories;
+        if (entry->string == "folder-mapping") return Type::FolderMapping;
+        if (entry->string == "file-group") return Type::FileGroup;
+        return Type::Count;
+    };
+    CollectionDropCreation plan{DesktopWidgetType::Collection, {}, 0};
+    if (!value)
+    {
+        output = std::move(plan);
+        return {};
+    }
+    if (!value->IsObject()) return "autoCreateOnDrop must be an object";
+    plan.type = typeOf(value->Find("type"));
+    if (!SupportsStorageRenderer(plan.type)) return "autoCreateOnDrop.type must name a native storage component";
+    if (plan.type != DesktopWidgetType::Collection && !declares("collection.renderer.storageSources"))
+        return "This autoCreateOnDrop.type requires collection.renderer.storageSources";
+    const auto* children = value->Find("children");
+    const auto* dropChild = value->Find("dropChild");
+    if (!IsGroupWidgetType(plan.type) && (children || dropChild))
+        return "autoCreateOnDrop.children and dropChild require a group";
+    if (children)
+    {
+        if (!children->IsArray() || children->array.empty() || children->array.size() > CollectionDropCreation::MaxChildren)
+            return "autoCreateOnDrop.children must list one to eight child types";
+        for (const auto& child : children->array)
+        {
+            const auto type = typeOf(&child);
+            if (!snowdesktop::widget_group_drop::AcceptsChild(plan.type, type))
+                return "autoCreateOnDrop.children contains a type that the group cannot hold";
+            plan.children.push_back(type);
+        }
+    }
+    else if (IsGroupWidgetType(plan.type))
+        plan.children.push_back(plan.type == DesktopWidgetType::CollectionGroup
+            ? DesktopWidgetType::Collection : DesktopWidgetType::FileCategories);
+
+    int index = 0;
+    if (dropChild && (!ReadInteger(*value, "dropChild", index) || index < 1 ||
+            static_cast<size_t>(index) > plan.children.size()))
+        return "autoCreateOnDrop.dropChild must be a one-based index into children";
+    if (dropChild) plan.dropChild = static_cast<size_t>(index - 1);
+    output = std::move(plan);
     return {};
 }
 

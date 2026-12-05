@@ -8,6 +8,7 @@
 #include "drag_drop/drag_input_rules.h"
 #include "widgets/single_cell_widget_rules.h"
 #include "widgets/lua_logical_slot.h"
+#include "widgets/collection_renderer_drop_target.h"
 #include "ui/input/private_pointer.h"
 
 // Selection projection, keyboard focus sync and marquee selection.
@@ -1120,6 +1121,8 @@ bool DesktopApp::SelectWidgetOnly(size_t index)
 
 std::wstring DesktopApp::GetContainerWidgetId(const Container* target)
 {
+    if (const auto* initial = dynamic_cast<const snowdesktop::collection_renderer::InitialDropTarget*>(target))
+        return initial->Renderer()->id;
     if (!target) return {};
     if (const auto* logical = dynamic_cast<const LuaLogicalSlotContainer*>(target))
         return logical->WidgetId();

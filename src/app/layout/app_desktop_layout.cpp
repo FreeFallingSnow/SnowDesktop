@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "widgets/collection_renderer_binding.h"
+#include "widgets/collection_renderer_drop_target.h"
 #include "widgets/lua_stack.h"
 #include "widget/runtime/widget_engine.h"
 #include "widget/runtime/widget_instance_manifest.h"
@@ -229,6 +230,12 @@ void DesktopApp::RebuildContainersAndItems()
     containers_.clear();
     items_oo_.clear();
 
+    // A first drop can publish a group and its children. Reserve before
+    // constructing containers that borrow the models' addresses.
+    const auto luaCount = std::ranges::count(widgets_, DesktopWidgetType::LuaScript, &DesktopWidget::type);
+    widgets_.reserve(widgets_.size() + static_cast<size_t>(luaCount) *
+        (snowdesktop::widget::CollectionDropCreation::MaxChildren + 1));
+
     RefreshCollectedKeysCache();
     for (auto& item : items_)
         if (item.largeIcon && (snowdesktop::folder_mapping_visibility::HasExplicitOwner(
@@ -300,6 +307,14 @@ void DesktopApp::RebuildContainersAndItems()
                 {
                     w.collectionRenderer = true;
                     w.acceptsStorageSources = manifest->acceptsStorageSources;
+                    if (!stackedLua && manifest->autoCreateOnDrop)
+                        containers_.push_back(std::make_unique<snowdesktop::collection_renderer::InitialDropTarget>(
+                            w, *manifest->autoCreateOnDrop, [this, id = w.id](POINT point) {
+                                const auto index = FindWidgetIndexById(id);
+                                return index < widgets_.size() && HitTestStandaloneWidgetIndex(point) == index;
+                            }, [this](const ItemDrop& drop) {
+                                return ExecuteDropPipeline(drop.sources, drop.preview);
+                            }));
                     continue;
                 }
                 for (const auto& [slotId, declaration] :

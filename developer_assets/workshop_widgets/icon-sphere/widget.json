@@ -4,6 +4,7 @@
   "slug": "icon-sphere",
   "apiVersion": 2,
   "extends": "collection",
+  "autoCreateOnDrop": { "type": "collection" },
   "hiddenCollectionMenuItems": [
     "displayMode", "singleCellDisplay", "contentView", "listColumns", "listDetails",
     "largeFolderTitleless", "expandOnHover", "demoIconCategory", "fileFilters"
@@ -15,7 +16,7 @@
   "license": "GPL-3.0-only",
   "name": "Icon Sphere",
   "nameKey": "lua_widget.icon_sphere.name",
-  "version": "1.1.31",
+  "version": "1.1.32",
   "description": "Drag to rotate, scroll through the bound component’s items, and double-click an icon to open it.",
   "descriptionKey": "lua_widget.icon_sphere.description",
   "preview": "workshop-preview.png",
@@ -170,7 +171,7 @@
     "time.basic",
     "widget.size.aspectRatio"
   ],
-  "optionalFeatures": ["collection.renderer.itemMenu", "collection.renderer.storageSources", "collection.renderer.groupSources", "collection.renderer.menuVisibility", "collection.renderer.nativeDuringDrag", "draw.icon.desktopAppearance", "draw.icon.sceneBackdrop", "draw.icon.depthBackdrop", "widget.appearance.lock", "agent.settingDescriptions", "interaction.contextMenu.keepOpen", "interaction.pointerHoverMove", "interaction.tooltip", "interaction.tooltip.anchor"],
+  "optionalFeatures": ["collection.renderer.itemMenu", "collection.renderer.itemMenuAnchor", "collection.renderer.storageSources", "collection.renderer.groupSources", "collection.renderer.menuVisibility", "collection.renderer.nativeDuringDrag", "collection.renderer.autoCreateOnDrop", "draw.icon.desktopAppearance", "draw.icon.sceneBackdrop", "draw.icon.depthBackdrop", "widget.appearance.lock", "agent.settingDescriptions", "interaction.contextMenu.keepOpen", "interaction.pointerHoverMove", "interaction.tooltip", "interaction.tooltip.anchor"],
   "permissions": [
     "desktop.read",
     "desktop.action"

@@ -32,7 +32,7 @@ bool DesktopApp::IsShellRenameCommand(IContextMenu* contextMenu, UINT commandOff
 void DesktopApp::ShowFolderEntryContextMenu(
     POINT screenPoint, size_t widgetIndex,
     size_t memberIndex,
-    bool keepQuickNavigationOpen)
+    bool keepQuickNavigationOpen, std::optional<RendererRenameAnchor> rendererAnchor)
 {
     const bool searchSelection = widgetIndex == static_cast<size_t>(-1) && memberIndex == static_cast<size_t>(-1);
     if (!searchSelection && (widgetIndex >= widgets_.size() ||
@@ -255,7 +255,7 @@ void DesktopApp::ShowFolderEntryContextMenu(
                     widgetIndex, memberIndex);
             else
                 BeginRenameFolderEntry(
-                    widgetIndex, memberIndex);
+                    widgetIndex, memberIndex, rendererAnchor);
             inlineEditorStarted = renameController_.IsActive();
         }
         break;
@@ -274,7 +274,7 @@ void DesktopApp::ShowFolderEntryContextMenu(
             if (keepQuickNavigationOpen)
                 SetQuickNavigationTopmost(false);
             ShowShellItemContextMenuForPaths(
-                selectedPaths, screenPoint);
+                selectedPaths, screenPoint, rendererAnchor);
             if (keepQuickNavigationOpen)
                 SetQuickNavigationTopmost(true);
         }

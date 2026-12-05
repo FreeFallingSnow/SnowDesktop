@@ -690,6 +690,8 @@ bool WidgetPackageValidator::ReadManifest(
         ReadStringArray(root, "optionalFeatures", arraysValid);
     if (const auto error = detail::ReadCollectionMenuVisibility(root, manifest.collectionMenu); !error.empty())
         report.Add(ValidationSeverity::Error, "manifest.hiddenCollectionMenuItems", manifestPath, error);
+    if (const auto error = detail::ReadCollectionDropCreation(root, manifest.autoCreateOnDrop); !error.empty())
+        report.Add(ValidationSeverity::Error, "manifest.autoCreateOnDrop", manifestPath, error);
     {
         std::vector<snowdesktop::widget_runtime::
             LogicalSlotManifestError> slotErrors;

@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 
 using snowdesktop::widget_runtime::TestResourceHandle;
@@ -109,9 +110,11 @@ static bool ReadMenuItemVisibility(lua_State* state, std::string_view surface,
 std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
     const std::wstring& widgetId, int x, int y,
     std::string_view surface, bool componentScopeOnly,
-    const LuaWidgetMenuItem* refreshTarget, HMONITOR barMonitor, std::string* collectionItem)
+    const LuaWidgetMenuItem* refreshTarget, HMONITOR barMonitor, std::string* collectionItem,
+    std::optional<RECT>* collectionItemAnchor)
 {
     if (collectionItem) collectionItem->clear();
+    if (collectionItemAnchor) collectionItemAnchor->reset();
     std::vector<LuaWidgetMenuItem> result;
     int idx = FindWidget(widgetId);
     if (idx < 0) return result;
@@ -249,7 +252,26 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
                 const auto& items = w.collectionPresentation.items;
                 const auto item = std::find_if(items.begin(), items.end(),
                     [&](const auto& entry) { return entry.available && entry.reference == requested; });
-                if (item != items.end()) *collectionItem = item->reference;
+                if (item == items.end()) return result;
+                *collectionItem = item->reference;
+                lua_pop(state, 1);
+                if (collectionItemAnchor && WidgetDeclaresFeature(w, "collection.renderer.itemMenuAnchor") &&
+                    pushField(-1, "collectionItemAnchor") && lua_istable(state, -1) && lua_rawlen(state, -1) == 4)
+                {
+                    std::array<double, 4> bounds{};
+                    for (size_t i = 0; i < bounds.size(); ++i)
+                    {
+                        lua_rawgeti(state, -1, static_cast<lua_Integer>(i + 1));
+                        const bool number = lua_type(state, -1) == LUA_TNUMBER;
+                        bounds[i] = lua_tonumber(state, -1);
+                        lua_pop(state, 1);
+                        if (!number || !std::isfinite(bounds[i]) || std::abs(bounds[i]) > 32768.0) return result;
+                    }
+                    if (bounds[0] < bounds[2] && bounds[1] < bounds[3])
+                        *collectionItemAnchor = RECT{static_cast<LONG>(std::floor(bounds[0])),
+                            static_cast<LONG>(std::floor(bounds[1])), static_cast<LONG>(std::ceil(bounds[2])),
+                            static_cast<LONG>(std::ceil(bounds[3]))};
+                }
                 return result;
             }
             lua_pop(state, 1);

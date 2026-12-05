@@ -14,6 +14,8 @@
 #include <unordered_map>
 #include <vector>
 
+enum class DesktopWidgetType;
+
 namespace snowdesktop::widget
 {
 inline constexpr int kPackageSchemaVersion = 2;
@@ -87,9 +89,23 @@ struct CollectionMenuVisibility
     bool demoIconCategory = true;
 };
 
+inline constexpr std::string_view kAutoCreateOnDrop = "collection.renderer.autoCreateOnDrop";
+
+struct CollectionDropCreation
+{
+    static constexpr size_t MaxChildren = 8;
+    DesktopWidgetType type;
+    std::vector<DesktopWidgetType> children;
+    size_t dropChild = 0;
+
+    DesktopWidgetType ItemDestination() const { return children.empty() ? type : children[dropChild]; }
+    bool operator==(const CollectionDropCreation&) const = default;
+};
+
 struct PackageManifest
 {
     CollectionMenuVisibility collectionMenu;
+    std::optional<CollectionDropCreation> autoCreateOnDrop;
     int schemaVersion = 0;
     std::string id;
     std::string slug;

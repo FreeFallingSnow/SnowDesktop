@@ -142,7 +142,8 @@ void DesktopApp::BeginNewItemRename(const std::optional<NewItemRename>& request)
     BeginRenameSelected();
 }
 
-void DesktopApp::BeginRenameFolderEntry(size_t widgetIndex, size_t memberIndex)
+void DesktopApp::BeginRenameFolderEntry(size_t widgetIndex, size_t memberIndex,
+    std::optional<RendererRenameAnchor> rendererAnchor)
 {
     if (renameController_.IsActive() ||
         widgetIndex >= widgets_.size() ||
@@ -156,8 +157,18 @@ void DesktopApp::BeginRenameFolderEntry(size_t widgetIndex, size_t memberIndex)
     renameController_.BeginFolderEntry(
         widgetIndex, memberIndex);
 
+    const auto& entry = widgets_[widgetIndex].folderEntries[memberIndex];
+    if (rendererAnchor)
+    {
+        const auto name = entry.DisplayName();
+        if (!BeginAdjacentRename(name, rendererAnchor->bounds,
+                RenameInitialSelectionEnd(name, entry.fullPath, entry.isDirectory), RenameAnchorSide::Below,
+                rendererAnchor->ownerId))
+            renameController_.Reset();
+        return;
+    }
     const size_t owner = ResolveRenameVisibilityWidgetIndex(widgetIndex);
-    BeginFolderEntryRenameEditor(widgets_[widgetIndex].folderEntries[memberIndex],
+    BeginFolderEntryRenameEditor(entry,
         GetFolderEntryRenameRect(widgetIndex, memberIndex), owner,
         owner < widgets_.size() && widgets_[owner].listMode);
 }
@@ -263,9 +274,9 @@ void DesktopApp::BeginFolderEntryRenameEditor(
     }
 }
 
-bool DesktopApp::BeginDockAnchoredRename(
+bool DesktopApp::BeginAdjacentRename(
     const std::wstring& text, RECT anchorClient,
-    int selectionEnd)
+    int selectionEnd, RenameAnchorSide side, const std::wstring& ownerId)
 {
     RECT anchorScreen = anchorClient;
     MapWindowPoints(hwnd_, nullptr,
@@ -300,11 +311,22 @@ bool DesktopApp::BeginDockAnchoredRename(
         std::max(3, MulDiv(6, static_cast<int>(dpiX), 96));
     const int monitorMargin =
         std::max(3, MulDiv(5, static_cast<int>(dpiX), 96));
+    DockPosition position = DockLayoutForMonitor(monitor).position;
+    if (side != RenameAnchorSide::Dock)
+    {
+        const LONG above = anchorScreen.top - monitorInfo.rcWork.top - gap - monitorMargin;
+        const LONG below = monitorInfo.rcWork.bottom - anchorScreen.bottom - gap - monitorMargin;
+        bool placeBelow = side == RenameAnchorSide::Below;
+        const LONG preferred = placeBelow ? below : above;
+        const LONG alternate = placeBelow ? above : below;
+        if (preferred < desiredHeight && alternate > preferred) placeBelow = !placeBelow;
+        position = placeBelow ? DockPosition::Top : DockPosition::Bottom;
+    }
     const RECT screenRect =
         snowdesktop::dock_rename_layout::
             CalculateAdjacentEditRect(
                 anchorScreen, monitorInfo.rcWork,
-                DockLayoutForMonitor(monitor).position,
+                 position,
                 desiredWidth, desiredHeight,
                 gap, monitorMargin);
 
@@ -346,9 +368,9 @@ bool DesktopApp::BeginDockAnchoredRename(
         &DesktopApp::RenameEditSubclassProc, 1,
         reinterpret_cast<DWORD_PTR>(this));
     using snowdesktop::rename_edit_layout::HeightAnchor;
-    const auto heightAnchor = DockLayoutForMonitor(monitor).position == DockPosition::Bottom
+    const auto heightAnchor = position == DockPosition::Bottom
         ? HeightAnchor::Bottom
-        : DockLayoutForMonitor(monitor).position == DockPosition::Top
+        : position == DockPosition::Top
             ? HeightAnchor::Top : HeightAnchor::Center;
     snowdesktop::text_input::SetAccessibleName(renameInputWindow_, _LW("app.menu.rename"));
     renameEditLayout_.Begin(renameInputWindow_, heightAnchor);
@@ -358,6 +380,11 @@ bool DesktopApp::BeginDockAnchoredRename(
     SendMessageW(renameInputWindow_, EM_SETSEL,
         0, selectionEnd);
     snowdesktop::private_pointer::SetInputFocus(renameInputWindow_);
+    if (!ownerId.empty() && FindWidgetIndexById(ownerId) < widgets_.size())
+    {
+        interactionPinnedWidgetId_.assign(ownerId);
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
     return true;
 }
 

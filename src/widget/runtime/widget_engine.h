@@ -670,7 +670,8 @@ public:
         std::string_view surface = "desktop",
         bool componentScopeOnly = false,
         const LuaWidgetMenuItem* refreshTarget = nullptr,
-        HMONITOR barMonitor = nullptr, std::string* collectionItem = nullptr);
+        HMONITOR barMonitor = nullptr, std::string* collectionItem = nullptr,
+        std::optional<RECT>* collectionItemAnchor = nullptr);
 
     bool InvokeMenu(const std::wstring& widgetId,
         const LuaWidgetMenuItem& menuItem, const LuaWidgetBarPopupAnchor* popupAnchor = nullptr);

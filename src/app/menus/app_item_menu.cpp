@@ -108,12 +108,14 @@ void DesktopApp::ShowItemContextMenu(
     std::optional<RECT> dockRenameAnchor,
     std::optional<size_t> dockMappingEntryIndex,
     bool dockApplicationItem,
-    std::optional<size_t> dockEntryIndex)
+    std::optional<size_t> dockEntryIndex,
+    std::optional<RendererRenameAnchor> rendererAnchor)
 {
     if (itemIndex < 0 || static_cast<size_t>(itemIndex) >= items_.size()) return;
     if (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000)
     {
-        ShowShellContextMenu(screenPoint, itemIndex, keepQuickNavigationOpen, dockRenameAnchor, dockMappingEntryIndex);
+        ShowShellContextMenu(screenPoint, itemIndex, keepQuickNavigationOpen, dockRenameAnchor, dockMappingEntryIndex,
+            rendererAnchor);
         return;
     }
     const std::wstring menuItemKey = items_[itemIndex].layoutKey;
@@ -1124,7 +1126,7 @@ void DesktopApp::ShowItemContextMenu(
     case kContextRenameCommand:
     {
         RestoreDesktopWindowLayer();
-        const auto beginRename = [this, menuItemKey, dockRenameAnchor, keepQuickNavigationOpen] {
+        const auto beginRename = [this, menuItemKey, dockRenameAnchor, keepQuickNavigationOpen, rendererAnchor] {
             const auto index = FindItemIndexByKey(menuItemKey);
             if (exitRequested_ || reloading_ || renameController_.IsActive() ||
                 HasActiveContextMenuSession() || index >= items_.size() ||
@@ -1134,7 +1136,7 @@ void DesktopApp::ShowItemContextMenu(
             if (keepQuickNavigationOpen)
                 BeginQuickNavigationDesktopItemRename(index);
             else
-                BeginRenameSelected(dockRenameAnchor);
+                BeginRenameSelected(dockRenameAnchor, rendererAnchor);
             if (snowdesktop::right_click_contract::ShouldRestoreInteractionFocusAfterMenu(
                     keepQuickNavigationOpen, renameController_.IsActive()))
                 RestoreInteractionInputFocus();
@@ -1191,7 +1193,7 @@ void DesktopApp::ShowItemContextMenu(
             dockRenameAnchor,
             dockMapping
                 ? dockMappingEntryIndex
-                : std::nullopt);
+                : std::nullopt, rendererAnchor);
         break;
     case kContextDockRemoveFrequentItem:
     {
@@ -1233,7 +1235,8 @@ void DesktopApp::ShowItemContextMenu(
  */
 void DesktopApp::ShowIsolatedShellMenu(snowdesktop::shell_extensions::Request request, POINT point,
     const std::wstring& renameKey, bool keepQuickNavigationOpen, std::optional<RECT> renameAnchor,
-    std::optional<size_t> dockMappingEntryIndex, snowdesktop::shell_extensions::NativeMenuSelection selection)
+    std::optional<size_t> dockMappingEntryIndex, snowdesktop::shell_extensions::NativeMenuSelection selection,
+    std::optional<RendererRenameAnchor> rendererAnchor)
 {
     const auto paths = request.paths;
     // Path-only adapters can also originate in Quick Navigation. Preserve the
@@ -1253,7 +1256,8 @@ void DesktopApp::ShowIsolatedShellMenu(snowdesktop::shell_extensions::Request re
         nativeMenuSession_ = session;
         snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_APPSTARTING));
         nativeMenuPollToken_ = uiAnimationScheduler_.ScheduleInterval(16,
-            [this, session, paths, renameKey, keepQuickNavigationOpen, renameAnchor, dockMappingEntryIndex, loading = true](snowdesktop::UiScheduleToken token) mutable {
+            [this, session, paths, renameKey, keepQuickNavigationOpen, renameAnchor, dockMappingEntryIndex,
+                rendererAnchor, loading = true](snowdesktop::UiScheduleToken token) mutable {
             if (loading && !session->Preparing())
             { snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW)); loading = false; }
             const auto result = session->Poll();
@@ -1277,16 +1281,24 @@ void DesktopApp::ShowIsolatedShellMenu(snowdesktop::shell_extensions::Request re
                 {
                     SelectOnly(static_cast<int>(index));
                     if (keepQuickNavigationOpen) BeginQuickNavigationDesktopItemRename(index);
-                    else BeginRenameSelected(renameAnchor);
+                    else BeginRenameSelected(renameAnchor, rendererAnchor);
                     return;
                 }
-                for (size_t i = 0; i < dockFolderPopupWidget_.folderEntries.size(); ++i)
-                    if (dockFolderPopupOpen_ && lstrcmpiW(dockFolderPopupWidget_.folderEntries[i].fullPath.c_str(), paths.front().c_str()) == 0)
-                        { BeginRenameDockFolderPopupEntry(i); return; }
+                if (!rendererAnchor && dockFolderPopupOpen_)
+                    for (size_t i = 0; i < dockFolderPopupWidget_.folderEntries.size(); ++i)
+                        if (lstrcmpiW(dockFolderPopupWidget_.folderEntries[i].fullPath.c_str(), paths.front().c_str()) == 0)
+                            { BeginRenameDockFolderPopupEntry(i); return; }
                 for (size_t w = 0; w < widgets_.size(); ++w)
+                {
+                    if (rendererAnchor)
+                    {
+                        const auto owner = ResolveRenameVisibilityWidgetIndex(w);
+                        if (owner >= widgets_.size() || widgets_[owner].id != rendererAnchor->ownerId) continue;
+                    }
                     for (size_t i = 0; i < widgets_[w].folderEntries.size(); ++i)
                         if (lstrcmpiW(widgets_[w].folderEntries[i].fullPath.c_str(), paths.front().c_str()) == 0)
-                            { BeginRenameFolderEntry(w, i); return; }
+                            { BeginRenameFolderEntry(w, i, rendererAnchor); return; }
+                }
                 WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Menus, L"Native rename target no longer exists in its original surface", DiagnosticLogLevel::Warning);
             }
             else if (result->verb == "delete")
@@ -1319,7 +1331,8 @@ void DesktopApp::ShowIsolatedShellMenu(snowdesktop::shell_extensions::Request re
 
 void DesktopApp::ShowShellContextMenu(
     POINT screenPoint, int itemIndex, bool keepQuickNavigationOpen,
-    std::optional<RECT> dockRenameAnchor, std::optional<size_t> dockMappingEntryIndex)
+    std::optional<RECT> dockRenameAnchor, std::optional<size_t> dockMappingEntryIndex,
+    std::optional<RendererRenameAnchor> rendererAnchor)
 {
     if (itemIndex < 0 || static_cast<size_t>(itemIndex) >= items_.size() || !desktopFolder_) return;
     std::vector<PCUITEMID_CHILD> children;
@@ -1340,7 +1353,7 @@ void DesktopApp::ShowShellContextMenu(
         auto selection = snowdesktop::shell_extensions::NativeMenuSelection::Capture(
             desktopFolder_.Get(), static_cast<UINT>(children.size()), children.data());
         ShowIsolatedShellMenu(std::move(request), screenPoint, key, keepQuickNavigationOpen,
-            dockRenameAnchor, dockMappingEntryIndex, std::move(selection));
+            dockRenameAnchor, dockMappingEntryIndex, std::move(selection), rendererAnchor);
     }
     catch (...)
     {

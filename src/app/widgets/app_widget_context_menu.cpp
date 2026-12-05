@@ -614,7 +614,8 @@ void DesktopApp::DeleteWidgetFromContextMenu(const std::wstring& widgetId,
 
 // Resolve against the current native view: a popup tab can change or a file
 // can disappear between the renderer snapshot and this trusted right-click.
-void DesktopApp::ShowStorageMemberContextMenu(POINT screenPoint, size_t widgetIndex, const std::string& reference)
+void DesktopApp::ShowStorageMemberContextMenu(POINT screenPoint, size_t widgetIndex,
+    const std::string& reference, RECT anchorClient)
 {
     // Complete selection drawing before Win32 enters the modal menu loop.
     const auto ownerId = widgets_[widgetIndex].id;
@@ -623,6 +624,7 @@ void DesktopApp::ShowStorageMemberContextMenu(POINT screenPoint, size_t widgetIn
     if (widgetIndex >= widgets_.size()) return;
     const auto member = FindStorageRendererMember(widgetIndex, reference);
     if (!member) return;
+    const RendererRenameAnchor renameAnchor{anchorClient, ownerId};
     const auto* source = member->source;
     if (source->type == DesktopWidgetType::FolderMapping)
     {
@@ -632,14 +634,14 @@ void DesktopApp::ShowStorageMemberContextMenu(POINT screenPoint, size_t widgetIn
             source->folderEntries[index].fullPath == member->key)
         {
             widgets_[sourceIndex].folderEntries[index].selected = true;
-            ShowFolderEntryContextMenu(screenPoint, sourceIndex, index);
+            ShowFolderEntryContextMenu(screenPoint, sourceIndex, index, false, renameAnchor);
         }
-        else ShowShellItemContextMenuForPaths({member->key}, screenPoint);
+        else ShowShellItemContextMenuForPaths({member->key}, screenPoint, renameAnchor);
     }
     else if (const auto index = FindItemIndexByKey(member->key); index < items_.size())
     {
         items_[index].selected = true;
-        ShowItemContextMenu(screenPoint, static_cast<int>(index));
+        ShowItemContextMenu(screenPoint, static_cast<int>(index), false, false, {}, {}, false, {}, renameAnchor);
     }
 }
 
@@ -785,13 +787,23 @@ void DesktopApp::ShowWidgetContextMenu(
             (dockIconMenu || IsPointOccludedByOpenPopup(client)))
             componentScopeOnly = true;
         std::string collectionItem;
+        std::optional<RECT> memberAnchor;
         luaMenuItems = widgetEngine_->GetContextMenu(luaWidgetId, luaPoint.x, luaPoint.y,
-            luaSurface, componentScopeOnly, nullptr, nullptr, luaLocalPoint && widget.HasCollectionRenderer() ? &collectionItem : nullptr);
+            luaSurface, componentScopeOnly, nullptr, nullptr,
+            luaLocalPoint && widget.HasCollectionRenderer() ? &collectionItem : nullptr, &memberAnchor);
         if (!collectionItem.empty())
         {
+            RECT anchor{};
+            const RECT localFrame{0, 0, frame.right - frame.left, frame.bottom - frame.top};
+            if (!memberAnchor || !IntersectRect(&anchor, &localFrame, &*memberAnchor) || !PtInRect(&anchor, luaPoint))
+            {
+                const LONG gap = std::max(1L, std::lround(ScaleWidgetCu(8.0f, GetWidgetCellScale(widget))));
+                anchor = {luaPoint.x - gap, luaPoint.y - gap, luaPoint.x + gap, luaPoint.y + gap};
+            }
+            OffsetRect(&anchor, frame.left, frame.top);
             DestroyMenu(menu);
             ClearMenuIcons();
-            ShowStorageMemberContextMenu(screenPoint, widgetIndex, collectionItem);
+            ShowStorageMemberContextMenu(screenPoint, widgetIndex, collectionItem, anchor);
             return;
         }
     }

@@ -17,6 +17,7 @@
 #include "ui/render/native_tooltip_preferences.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
+#include "widgets/collection_renderer_drop_target.h"
 #include "settings/settings_snapshot.h"
 #include "settings/settings_store.h"
 #include "settings/general_settings.h"
@@ -2770,6 +2771,8 @@ bool DesktopApp::IsRetainedContainer(
         return dock->MonitorLayout().keepWhenDesktopHidden || IsDockContainerEffectivelyFloating(dock);
     if (container == dockFolderPopupContainer_.get())
         return IsOpenPopupRetained();
+    if (const auto* initial = dynamic_cast<const snowdesktop::collection_renderer::InitialDropTarget*>(container))
+        return initial->Renderer()->keepWhenDesktopHidden;
     const auto* widget =
         dynamic_cast<const WidgetContainer*>(container);
     const DesktopWidget* widgetData = widget

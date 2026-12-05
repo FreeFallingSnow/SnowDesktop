@@ -11,7 +11,7 @@
 // Rename command target selection and editor placement.
 
 void DesktopApp::BeginRenameSelected(
-    std::optional<RECT> dockRenameAnchor)
+    std::optional<RECT> dockRenameAnchor, std::optional<RendererRenameAnchor> rendererAnchor)
 {
     CancelRenameClick();
     if (renameController_.IsActive()) return;
@@ -77,7 +77,7 @@ void DesktopApp::BeginRenameSelected(
                     widgets_[selectedWidgetIndex].id));
         if (dockRenameAnchor && !popupTitleRename)
         {
-            if (!BeginDockAnchoredRename(
+            if (!BeginAdjacentRename(
                     widgets_[selectedWidgetIndex].title,
                     *dockRenameAnchor, -1))
             {
@@ -87,6 +87,18 @@ void DesktopApp::BeginRenameSelected(
         }
 
         RECT frame = widgets_[selectedWidgetIndex].bounds;
+        if (!popupTitleRename && widgets_[selectedWidgetIndex].HasCollectionRenderer())
+        {
+            RECT topEdge = GetStandaloneWidgetFrameRect(widgets_[selectedWidgetIndex]);
+            if (!IsRectEmptyRect(topEdge))
+            {
+                topEdge.bottom = topEdge.top + 1;
+                if (!BeginAdjacentRename(widgets_[selectedWidgetIndex].title, topEdge, -1,
+                        RenameAnchorSide::Above, widgets_[selectedWidgetIndex].id))
+                    renameController_.Reset();
+                return;
+            }
+        }
         RECT handle = frame;
         bool foundContainer = false;
         bool leftAligned = false;
@@ -287,7 +299,7 @@ void DesktopApp::BeginRenameSelected(
     size_t folderMember = static_cast<size_t>(-1);
     if (FindSingleSelectedFolderEntry(folderWidget, folderMember))
     {
-        BeginRenameFolderEntry(folderWidget, folderMember);
+        BeginRenameFolderEntry(folderWidget, folderMember, rendererAnchor);
         return;
     }
 
@@ -312,15 +324,16 @@ void DesktopApp::BeginRenameSelected(
 
     renameController_.BeginDesktopItem(
         static_cast<size_t>(selectedIndex));
-    if (dockRenameAnchor)
+    if (dockRenameAnchor || rendererAnchor)
     {
-        if (!BeginDockAnchoredRename(
+        if (!BeginAdjacentRename(
                 items_[selectedIndex].name,
-                *dockRenameAnchor,
+                rendererAnchor ? rendererAnchor->bounds : *dockRenameAnchor,
                 RenameInitialSelectionEnd(
                     items_[selectedIndex].name,
                     path,
-                    isDirectory)))
+                    isDirectory), rendererAnchor ? RenameAnchorSide::Below : RenameAnchorSide::Dock,
+                rendererAnchor ? rendererAnchor->ownerId : std::wstring{}))
         {
             renameController_.Reset();
         }

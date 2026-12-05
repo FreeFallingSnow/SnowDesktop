@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "widgets/collection_renderer_binding.h"
+#include "widgets/storage_folder_picker.h"
 #include "widgets/lua_stack.h"
 #include "widgets/widget_group_membership.h"
 #include "common/l10n.h"
@@ -320,46 +321,8 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
     case ApplyKind::FileGroup: buildNativeStorage(DesktopWidgetType::FileGroup); break;
     case ApplyKind::FileCategories: buildNativeStorage(DesktopWidgetType::FileCategories); break;
     case ApplyKind::FolderMapping:
-    {
-        std::wstring folderPath;
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        IFileOpenDialog* dialog = nullptr;
-        if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr,
-                CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
-        {
-            dialog->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-            dialog->SetTitle(_LW("app.interact.select_folder"));
-            if (SUCCEEDED(snowdesktop::operation_feedback::ShowModalWindow(dialog, hwnd_)))
-            {
-                IShellItem* item = nullptr;
-                if (SUCCEEDED(dialog->GetResult(&item)))
-                {
-                    PWSTR path = nullptr;
-                    if (SUCCEEDED(item->GetDisplayName(
-                            SIGDN_FILESYSPATH, &path)))
-                    {
-                        folderPath = path;
-                        CoTaskMemFree(path);
-                    }
-                    item->Release();
-                }
-            }
-            dialog->Release();
-        }
-        CoUninitialize();
-        if (folderPath.empty()) return {};
-
-        std::wstring title = folderPath;
-        if (!title.empty() && title.back() == L'\\') title.pop_back();
-        const size_t lastSeparator = title.find_last_of(L"\\/");
-        if (lastSeparator != std::wstring::npos)
-            title = title.substr(lastSeparator + 1);
-        widget.type = DesktopWidgetType::FolderMapping;
-        widget.title = title;
-        widget.showTitle = true;
-        widget.sourceFolderPath = folderPath;
+        if (!snowdesktop::storage_folder_picker::ConfigureMapping(widget, hwnd_)) return {};
         break;
-    }
     case ApplyKind::LuaScript:
         if (settings.packageId.empty()) return {};
         {

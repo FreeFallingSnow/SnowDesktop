@@ -740,7 +740,12 @@ local function menu(_, model, request)
         end
         if reference then
             stop(model)
-            return ui.menu({collectionItem=reference})
+            local menu = {collectionItem=reference}
+            if widget.hasFeature("collection.renderer.itemMenuAnchor") then
+                local radius = hit.size/2
+                menu.collectionItemAnchor = {hit.x-radius, hit.y-radius, hit.x+radius, hit.y+radius}
+            end
+            return ui.menu(menu)
         end
     end
     local choices = {}
