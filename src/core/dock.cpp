@@ -47,6 +47,8 @@
 
 namespace
 {
+constexpr LONG kDockTooltipWorkAreaMargin = 6;
+
 int WidgetRegionEndPadding(int itemGap)
 {
     return itemGap + std::max(1, (itemGap + 1) / 2);
@@ -1137,7 +1139,9 @@ void DockContainer::SetReservedArea(RECT area)
     InvalidateSlots();
     hoveredTitleLayout_ = {};
     hoveredTitleBoundsCacheText_.clear();
+    hoveredTitleBoundsCacheBody_.clear();
     hoveredTitleBoundsCacheAnchor_ = {};
+    hoveredTitleBoundsCacheArea_ = {};
     hoveredTitleBoundsCache_ = {};
     magnificationFocusRect_ = {};
     magnificationEntry_ = {};
@@ -2508,31 +2512,43 @@ float DockContainer::TitleTooltipScale() const
     return page ? static_cast<float>(page->dpiX) / 96.f : 1.f;
 }
 
-RECT DockContainer::CalculateTitleTooltipBounds(const std::wstring& title,
-    const RECT& hoveredBounds, IDWriteTextFormat* measurementFormat) const
+RECT DockContainer::CalculateTitleTooltipBounds(const std::wstring& title, const std::wstring& body,
+    const RECT& hoveredBounds, const RECT& placementArea) const
 {
-    if (!app_ || title.empty() || !app_->dwriteFactory_) return {};
+    if (!app_ || (title.empty() && body.empty()) || !app_->dwriteFactory_) return {};
     const float scale = TitleTooltipScale();
-    ComPtr<IDWriteTextFormat> format;
-    if (!measurementFormat)
-    {
-        if (FAILED(snowdesktop::CreateNativeTooltipTextFormat(app_->dwriteFactory_.Get(), &format, scale, false))) return {};
-        measurementFormat = format.Get();
-    }
     snowdesktop::NativeTooltipTextLayout measured;
-    snowdesktop::NativeTooltipLayoutOptions options;
-    options.scale = scale; options.centered = true;
-    if (FAILED(snowdesktop::MeasureNativeTooltip(app_->dwriteFactory_.Get(), measurementFormat, {}, title,
-        300.f * scale, 96.f * scale, measured, options))) return {};
+    if (body.empty())
+    {
+        ComPtr<IDWriteTextFormat> format;
+        if (FAILED(snowdesktop::CreateNativeTooltipTextFormat(app_->dwriteFactory_.Get(), &format, scale, false))) return {};
+        snowdesktop::NativeTooltipLayoutOptions options;
+        options.scale = scale;
+        options.centered = true;
+        if (FAILED(snowdesktop::MeasureNativeTooltip(app_->dwriteFactory_.Get(), format.Get(), {}, title,
+            300.f * scale, 96.f * scale, measured, options))) return {};
+    }
+    else
+    {
+        SIZE available{};
+        if (!IsRectEmpty(&placementArea))
+        {
+            available.cx = std::max(1L, placementArea.right - placementArea.left - 2 * kDockTooltipWorkAreaMargin);
+            available.cy = std::max(1L, placementArea.bottom - placementArea.top - 2 * kDockTooltipWorkAreaMargin);
+        }
+        if (FAILED(snowdesktop::MeasureDockWidgetTooltip(app_->dwriteFactory_.Get(), title, body,
+            scale, available, measured))) return {};
+    }
     hoveredTitleLayout_ = measured;
     return PositionTitleTooltipBounds(hoveredBounds, static_cast<int>(std::ceil(measured.width)),
-        static_cast<int>(std::ceil(measured.height)));
+        static_cast<int>(std::ceil(measured.height)), placementArea);
 }
 
 RECT DockContainer::PositionTitleTooltipBounds(
     const RECT& hoveredBounds,
     int tooltipWidth,
-    int tooltipHeight) const
+    int tooltipHeight,
+    const RECT& placementArea) const
 {
     if (!app_ || IsRectEmpty(&hoveredBounds) ||
         tooltipWidth <= 0 || tooltipHeight <= 0)
@@ -2548,39 +2564,16 @@ RECT DockContainer::PositionTitleTooltipBounds(
             tooltipGap);
     OffsetRect(&tooltip, 0, 4);
 
-    POINT dockCenter{
-        (hoveredBounds.left + hoveredBounds.right) / 2,
-        (hoveredBounds.top + hoveredBounds.bottom) / 2
-    };
-    for (const auto& page : app_->gridPages_)
+    if (!IsRectEmpty(&placementArea))
     {
-        if (!PtInRect(&page.bounds, dockCenter))
-            continue;
-        const int minLeft =
-            static_cast<int>(page.bounds.left + 6);
-        const int maxLeft = static_cast<int>(
-            std::max<LONG>(
-                page.bounds.left + 6,
-                page.bounds.right -
-                    tooltipWidth - 6));
-        const int minTop =
-            static_cast<int>(page.bounds.top + 6);
-        const int maxTop = static_cast<int>(
-            std::max<LONG>(
-                page.bounds.top + 6,
-                page.bounds.bottom -
-                    tooltipHeight - 6));
-        tooltip.left = std::clamp(
-            static_cast<int>(tooltip.left),
-            minLeft, maxLeft);
-        tooltip.top = std::clamp(
-            static_cast<int>(tooltip.top),
-            minTop, maxTop);
-        tooltip.right =
-            tooltip.left + tooltipWidth;
-        tooltip.bottom =
-            tooltip.top + tooltipHeight;
-        break;
+        const LONG minLeft = placementArea.left + kDockTooltipWorkAreaMargin;
+        const LONG minTop = placementArea.top + kDockTooltipWorkAreaMargin;
+        const LONG maxLeft = std::max(minLeft, placementArea.right - tooltipWidth - kDockTooltipWorkAreaMargin);
+        const LONG maxTop = std::max(minTop, placementArea.bottom - tooltipHeight - kDockTooltipWorkAreaMargin);
+        tooltip.left = std::clamp(tooltip.left, minLeft, maxLeft);
+        tooltip.top = std::clamp(tooltip.top, minTop, maxTop);
+        tooltip.right = tooltip.left + tooltipWidth;
+        tooltip.bottom = tooltip.top + tooltipHeight;
     }
     return tooltip;
 }
@@ -2599,6 +2592,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer, std::wstring& stackId) 
         return RECT{};
 
     std::wstring title;
+    std::wstring body;
     RECT baseBounds{};
     RECT widgetTooltipAnchor{};
     if (DockEntryItem* entry = EntryAtPoint(pointer))
@@ -2639,12 +2633,10 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer, std::wstring& stackId) 
                 if (const auto* content = app_->ResolveLuaWidgetContent(&app_->widgets_[index]))
                 {
                     std::string key;
-                    std::wstring body;
                     if (app_->widgetEngine_->GetBarInteractionTooltip(content->id, GetMonitor(), true,
                             pointer.x - hit->contentBounds.left, pointer.y - hit->contentBounds.top,
                             key, title, body))
                     {
-                        title = title.empty() ? std::move(body) : title + L"\n" + body;
                         baseBounds = hit->bounds;
                         // Match the painted panel edge while centering over the visible widget.
                         const RECT panel = UsesSingleIsland() || IsEdgeAttached()
@@ -2659,7 +2651,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer, std::wstring& stackId) 
                 }
         }
     }
-    if (title.empty() || IsRectEmpty(&baseBounds))
+    if ((title.empty() && body.empty()) || IsRectEmpty(&baseBounds))
         return RECT{};
 
     if (app_->dockWindowPreview_ && !app_->dockWindowPreview_->IsClosing() &&
@@ -2675,6 +2667,23 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer, std::wstring& stackId) 
         ? GetElementVisualRect(baseBounds, pointer) : widgetTooltipAnchor;
     if (IsRectEmpty(&visualBounds)) return {};
 
+    const POINT center{
+        (visualBounds.left + visualBounds.right) / 2,
+        (visualBounds.top + visualBounds.bottom) / 2
+    };
+    RECT placementArea{};
+    MONITORINFO monitor{sizeof(monitor)};
+    if (!body.empty() && GetMonitorInfoW(GetMonitor(), &monitor))
+    {
+        placementArea = monitor.rcWork;
+        OffsetRect(&placementArea, -app_->virtualLeft_, -app_->virtualTop_);
+    }
+    else if (const auto* page = app_->GridPageFromPoint(center);
+             page && PtInRect(&page->bounds, center))
+    {
+        placementArea = page->bounds;
+    }
+
     const int position = static_cast<int>(
         Position());
     const bool lightTheme =
@@ -2683,6 +2692,8 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer, std::wstring& stackId) 
     const bool cachedMeasurement =
         tooltipFontSize == hoveredTitleBoundsCacheFontSize_ &&
         title == hoveredTitleBoundsCacheText_ &&
+        body == hoveredTitleBoundsCacheBody_ &&
+        EqualRect(&placementArea, &hoveredTitleBoundsCacheArea_) &&
         position ==
             hoveredTitleBoundsCachePosition_ &&
         lightTheme ==
@@ -2708,12 +2719,15 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer, std::wstring& stackId) 
             PositionTitleTooltipBounds(
                 visualBounds,
                 tooltipWidth,
-                tooltipHeight);
+                tooltipHeight,
+                placementArea);
         return hoveredTitleBoundsCache_;
     }
 
     hoveredTitleBoundsCacheFontSize_ = tooltipFontSize;
-    hoveredTitleBoundsCacheText_ = title;
+    hoveredTitleBoundsCacheText_ = std::move(title);
+    hoveredTitleBoundsCacheBody_ = std::move(body);
+    hoveredTitleBoundsCacheArea_ = placementArea;
     hoveredTitleBoundsCacheAnchor_ =
         visualBounds;
     hoveredTitleBoundsCachePosition_ =
@@ -2723,7 +2737,7 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer, std::wstring& stackId) 
     hoveredTitleLayout_ = {};
     hoveredTitleBoundsCache_ =
         CalculateTitleTooltipBounds(
-            title, visualBounds);
+            hoveredTitleBoundsCacheText_, hoveredTitleBoundsCacheBody_, visualBounds, placementArea);
     return hoveredTitleBoundsCache_;
 }
 
@@ -2738,7 +2752,13 @@ void DockContainer::ShowHoveredTitle(POINT pointer, HWND owner, snowdesktop::Nat
     }
     OffsetRect(&bounds, app_->virtualLeft_, app_->virtualTop_);
     app_->ConfigureFixedTooltip(tooltip, owner);
-    tooltip.ShowAt(hoveredTitleBoundsCacheText_, bounds, hoveredTitleLayout_);
+    std::wstring text = hoveredTitleBoundsCacheText_;
+    if (!hoveredTitleBoundsCacheBody_.empty())
+    {
+        if (!text.empty()) text += L'\n';
+        text += hoveredTitleBoundsCacheBody_;
+    }
+    tooltip.ShowAt(std::move(text), bounds, hoveredTitleLayout_);
     if (tooltip.Visible() && !stackId.empty())
         app_->PlaceDockStackIndicatorBeyondTooltip(stackId, bounds);
 }

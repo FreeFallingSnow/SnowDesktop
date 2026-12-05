@@ -86,6 +86,24 @@ inline HRESULT MeasureNativeTooltip(IDWriteFactory* factory, IDWriteTextFormat* 
     result.centerTextInkVertically = options.centerTextInkVertically;
     return S_OK;
 }
+inline HRESULT MeasureDockWidgetTooltip(IDWriteFactory* factory,
+    std::wstring_view title, std::wstring_view body, float scale,
+    SIZE availablePixels, NativeTooltipTextLayout& measured)
+{
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> format;
+    const auto status = CreateNativeTooltipTextFormat(factory, &format, scale);
+    if (FAILED(status)) return status;
+    const float width = 280.f * scale;
+    const float maximumWidth = availablePixels.cx > 0
+        ? std::min(width, static_cast<float>(availablePixels.cx)) : width;
+    // Offscreen previews have no work area. Reserve enough height for long
+    // component readings while letting a live Dock use its monitor's space.
+    const float maximumHeight = availablePixels.cy > 0
+        ? static_cast<float>(availablePixels.cy) : 720.f * scale;
+    return MeasureNativeTooltip(factory, format.Get(), title, body,
+        maximumWidth, maximumHeight, measured, {scale});
+}
+
 inline bool NativeTooltipHighContrast()
 {
     HIGHCONTRASTW value{sizeof(value)};

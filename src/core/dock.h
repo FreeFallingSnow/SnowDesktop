@@ -382,13 +382,14 @@ private:
     float TitleTooltipScale() const;
     RECT CalculateTitleTooltipBounds(
         const std::wstring& title,
+        const std::wstring& body,
         const RECT& hoveredBounds,
-        IDWriteTextFormat* measurementFormat =
-            nullptr) const;
+        const RECT& placementArea) const;
     RECT PositionTitleTooltipBounds(
         const RECT& hoveredBounds,
         int tooltipWidth,
-        int tooltipHeight) const;
+        int tooltipHeight,
+        const RECT& placementArea) const;
     bool IsFocusedElementRect(const RECT& baseRect, POINT pointer) const;
     bool IsFocusedElementRect(const RECT& baseRect, POINT pointer,
         const MagnificationLayout& layout, const RECT& focus) const;
@@ -431,7 +432,9 @@ private:
     // pointer-driven magnification can move the chip without rebuilding a
     // DirectWrite layout for every WM_MOUSEMOVE.
     mutable std::wstring hoveredTitleBoundsCacheText_;
+    mutable std::wstring hoveredTitleBoundsCacheBody_;
     mutable RECT hoveredTitleBoundsCacheAnchor_{};
+    mutable RECT hoveredTitleBoundsCacheArea_{};
     mutable RECT hoveredTitleBoundsCache_{};
     mutable int hoveredTitleBoundsCachePosition_ = -1;
     mutable bool hoveredTitleBoundsCacheLightTheme_ = false;

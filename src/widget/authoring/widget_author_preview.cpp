@@ -1006,13 +1006,19 @@ PreviewRenderResult RenderWidgetPreview(
             context->SetTarget(nullptr);
             return result;
         }
-        ComPtr<IDWriteTextFormat> format;
         NativeTooltipTextLayout measured;
-        graphicsResult = CreateNativeTooltipTextFormat(dwrite.Get(), &format, dpiScale);
-        if (SUCCEEDED(graphicsResult))
+        if (dock)
+            graphicsResult = MeasureDockWidgetTooltip(dwrite.Get(), tooltip.title,
+                tooltip.text, dpiScale, {}, measured);
+        else
         {
-            graphicsResult = MeasureNativeTooltip(dwrite.Get(), format.Get(), tooltip.title,
-                tooltip.text, 280.f * dpiScale, 192.f * dpiScale, measured, {dpiScale});
+            ComPtr<IDWriteTextFormat> format;
+            graphicsResult = CreateNativeTooltipTextFormat(dwrite.Get(), &format, dpiScale);
+            if (SUCCEEDED(graphicsResult))
+            {
+                graphicsResult = MeasureNativeTooltip(dwrite.Get(), format.Get(), tooltip.title,
+                    tooltip.text, 280.f * dpiScale, 192.f * dpiScale, measured, {dpiScale});
+            }
         }
         ComPtr<ID2D1Bitmap1> combined;
         if (SUCCEEDED(graphicsResult))
