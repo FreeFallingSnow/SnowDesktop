@@ -54,14 +54,19 @@ function carousel.cards(geometry, position, count, imageAt)
                 (count <= 2 and (slot < 0 or slot >= count)) or
                 (count > 2 and distance >= count/2) then break end
             local span = spanAt(slot)
-            if math.abs(travel)+span/2 <= geometry.room then
+            -- Keep spacing based on the shared size. Project both dimensions
+            -- together so the cover keeps its aspect ratio as it moves in depth.
+            local depth = math.min(1,distance/1.6)
+            local scale = 1-0.10*depth
+            if math.abs(travel)+span*scale/2 <= geometry.room then
                 local horizontal = geometry.horizontal
-                local w,h = horizontal and span or geometry.cross,horizontal and geometry.cross or span
+                local w = (horizontal and span or geometry.cross)*scale
+                local h = (horizontal and geometry.cross or span)*scale
                 local x = geometry.cx+(horizontal and travel or 0)-w/2
                 local y = geometry.cy+(horizontal and 0 or travel)-h/2
                 result[#result+1] = {
                     index=slot%count+1,x=x,y=y,w=w,h=h,radius=math.min(9,w*0.075,h*0.075),
-                    current=slot==focus,distance=distance,
+                    current=slot==focus,distance=distance,depth=depth,
                 }
             end
             local nextSlot = slot+direction

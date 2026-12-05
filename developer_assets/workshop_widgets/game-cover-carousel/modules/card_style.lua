@@ -76,8 +76,9 @@ function style.paint(card, item, image, launchProgress)
         highlight = math.sin(math.pi*launchProgress)^0.75
     end
     local short = math.min(w,h)
-    draw.shadow(x,y,w,h,0x111323,math.min(card.current and 8 or 5,short*0.085),
-        r,0,math.min(card.current and 4 or 2,short*0.04),card.current and 0.36 or 0.30)
+    local depth = card.depth
+    draw.shadow(x,y,w,h,0x111323,math.min(9-4*depth,short*0.085),
+        r,0,math.min(4-2*depth,short*0.04),0.45-0.19*depth)
     if image then
         draw.gradientRect(x,y,w,h,0x273B52,0x191D31,"diagonalDown",r)
         draw.imageFit(image.handle,x,y,w,h,"contain","center",1,"linear",0,0.5,0.5,r)
@@ -87,8 +88,11 @@ function style.paint(card, item, image, launchProgress)
     else
         paintTemplate(item,x,y,w,h,r,card.current)
     end
+    if depth > 0 then
+        draw.rect(x,y,w,h,0x172034,r,0.14*depth)
+    end
     if short > 2 then
-        draw.strokeRect(x+0.5,y+0.5,w-1,h-1,0xE4ECFF,r,1,card.current and 0.42 or 0.23)
+        draw.strokeRect(x+0.5,y+0.5,w-1,h-1,0xE4ECFF,r,1,0.46-0.23*depth)
         if highlight > 0 and short > 5 then
             draw.strokeRect(x+1,y+1,w-2,h-2,0xDAEFFF,r,2,highlight*0.88)
         end
