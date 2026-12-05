@@ -613,6 +613,8 @@
 
 - **托盘冻结提交交接续证（2026-11-30）**：Task `multi-tray-panels` 的批次 `68e91bbf67e84181a47c67cd73ddd4c3` 修订 3、Run `665a9293f0c249f8a54cc70e1acedeaf` 已通过。另一个成员接手本反馈文件后，只选择托盘源码的 `commit -Files` 仍返回 `Checkpoint scope was handed off after ready; commit through the current owner.`。同 Task 在批次 `f03958387df54025bc2a4bc4f452c733` 重新认领未变的源码并提交 `bc873e546`，沿用原证据。交接保护仍基于整个检查点范围。
 
+- **桌面渲染文件交接续证（2026-12-05）**。Task `task-2b907f26f62042e6b3c27749961df0b6` 在批次 `62bd14061371491baa301aef5bf5c17f` 修订 0 就绪后，将 `src/app/render/app_scene_render.cpp` 交接给同批的游戏模式任务。Run `9f54f0a7b4b4434db98b71d53619b981` 的 Release 构建、激活和 15 项定向回归通过。来源 Task 的冻结 `commit -Files` 返回 `Claimed source changed after ready; frozen Git checkpoint refused.`。按候选清单核对原认领的 37 个文件，当前字节摘要全部匹配，差异发生在来源 Git 检查点与交接后的冻结输入之间。接手方在 `0e1cd5a99` 保存渲染文件，来源 Task 在 `6ebd5eb392ad4334bd63f827ffe82898` 重新认领并提交其余路径为 `41b9f320b`。首次续提遇到 `.git/index.lock` 占用，锁释放后重试成功。沿用原候选结果，未重复构建。后续可按本次选定文件核对归属及冻结摘要，继续保护已交接路径。
+
 - **Dock 层级修复续证（2026-11-20）**：Task `dock-reserve-stay-awake` 的 `watch wait --condition files` 票据 `68703a138607be8614812c5feae02916` 对 `src/app/shell/app_shell_menu.cpp` 返回 `eligible`，Git 仍显示前序 DSH 任务的未提交修改，批次 `c425238ece434a098799197476e18115`、Run `8defbaff90b44d84a3f2aafef62cc329` 当时仍在构建。沿原 Run 等待结果，用户授权接手后复用原验证回执提交 `eb4e3fa5`，再认领本次续修路径。文件票据仍需反映未提交的前序改动。
 
 - **Dock 渐隐裁剪续证（2026-11-19）** Task `wgc-shadow-layering` 的票据 `e26ac202cc4a260223ea486d6bb06177` 对 `src/core/dock.cpp` 和状态栏视图返回 `eligible`。Git 仍显示前序阴影任务的 Dock 改动未提交。按实际归属先修改状态栏，待 `9ff48b4f2` 保存前序改动后认领 Dock，在批次 `cf0af9d5f44b4dc6b28381a62a4aa308` 合并验证。文件观察仍需区分窗口可用和路径可安全认领。
