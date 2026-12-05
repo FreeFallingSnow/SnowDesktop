@@ -733,6 +733,7 @@
 
 - **证据（2026-12-01）**。`popup-occlusion-followup` 在批次 `5ebfe21922dc475c999ac3edc53242c0` 修订 3 的 Run `e100bff6b85f49288ddd383c8ab89e6e` 完成标准 Release、激活及本任务三项定向测试。`monitor-scope-checkboxes` 的 `localization_contract` 失败。用户回复「没问题了」，本地 `SnowDesktop.exe` 的 SHA-256 与该 Run 的激活回执一致。
 - **源码与影响**。`Start-TaskAcceptance` 要求批次整体 `outcome=passed`，`Get-RunAcceptanceArtifact` 同样要求 Run 通过。本次由后继 Task `task-4b3aef2ccb8e48408ed7631663b85c9f` 用 `verify` 提交和 `.codex-probes/popup-occlusion-followup/manual-acceptance.json` 保存观察并绑定原候选，复用原构建及定向结果。
+- **新增证据（2026-12-05）**。Task `task-32bb326a6b4742879dbfa2af953762df` 在批次 `6d3827d755fe47e9ad149153a1aee64e` 的 Run `5c3007e086a4436a9bdb8608132cba4f` 完成 Release 构建和激活，四项成员定向检查均通过。另一成员的本地化检查报未使用的 `app.settings.widgets_unsubscribe_and_uninstall`，整批失败。用户确认原滚轮问题已通过，同次激活的 EXE 哈希已核对。按当前源码的整批通过判据，未另启正式验收流程。反馈与文件身份保存在任务证据，源码和实测结论记录在 `96eaf0306`。
 - **下一步**。评估已有稳定产物且成员计划通过时，能否独立登记该成员的人工观察。保留整批失败、逐项证据及发布门禁。
 
 ### CF-039 续修成员缺少本轮计划时返回属性错误
