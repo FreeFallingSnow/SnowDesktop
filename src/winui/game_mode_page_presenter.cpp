@@ -110,7 +110,7 @@ struct GameModePagePresenter::Impl
         }
         ArrangeOverview(topics, 1);
         topics.SizeChanged([](const auto& sender, const mux::SizeChangedEventArgs& args) {
-            constexpr float twoColumnWidth = 640.0f;
+            constexpr float twoColumnWidth = 740.0f;
             const bool wide = args.NewSize().Width >= twoColumnWidth;
             if (wide != (args.PreviousSize().Width >= twoColumnWidth))
                 ArrangeOverview(sender.template as<muxc::Grid>(), wide ? 2 : 1);
