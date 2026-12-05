@@ -36,6 +36,17 @@ local function setup(context)
         covers=artwork.setup(), position=0, target=0}
 end
 
+local function migrateStorage(oldVersion)
+    if oldVersion >= 2 then return end
+    local arrangement = storage.get("arrangement")
+    if arrangement == "flat" then
+        storage.set("layoutMode","flat")
+    elseif arrangement == "center" or arrangement == "leading" or arrangement == "trailing" then
+        storage.set("alignment",arrangement)
+        storage.set("defaultHover","1")
+    end
+end
+
 local function syncCollection(model)
     if model.preview then return end
     local revision, items = widget.collectionItems(model.revision)
@@ -61,7 +72,7 @@ local function region(card, item, width, height)
     local h = math.min(height,card.y+card.h)-y
     if w <= 0 or h <= 0 then return end
     interaction.region({
-        key="game."..item.id,
+        key=(card.wrapSide and "game.wrap."..card.wrapSide.."." or "game.item.")..item.id,
         shape={type="roundedRect",x=x,y=y,width=w,height=h,radius=math.min(card.radius,w/2,h/2)},
         cursor="hand", tooltip=item.title, focusable=true,
         events={click={id="cover.select",value=item.id},doubleClick={id="cover.launch",value=item.id},
@@ -77,14 +88,13 @@ local function pointerAxis(geometry, pointer)
     return pointer.y and pointer.y-geometry.cy
 end
 
-local function focusOffset(model, index, offset, flat)
+local function focusOffset(model, index, offset, strength)
     local item = index and model.items[index].id
-    local strength = item and 1 or 0
-    if item ~= model.focusedItem then
+    if item ~= model.focusedItem or strength ~= model.targetStrength then
         local from = model.drawnFocus or 0
-        local fromStrength = model.drawnStrength or 0
-        model.focusedItem = item
-        model.focusTransition = (from ~= offset or flat and fromStrength ~= strength)
+        local fromStrength = model.drawnStrength or strength
+        model.focusedItem,model.targetStrength = item,strength
+        model.focusTransition = (from ~= offset or fromStrength ~= strength)
             and animation.requestFrame(HOVER_FRAME) and {from=from,strength=fromStrength,elapsed=0} or nil
     end
     local transition = model.focusTransition
@@ -109,6 +119,7 @@ local function render(_, model)
     local count = #model.items
     if count == 0 then
         model.drawnFocus,model.drawnStrength,model.focusedItem,model.focusTransition = nil,nil,nil,nil
+        model.targetStrength = nil
         model.hitLayout,model.hitCards = nil,nil
         artwork.visible(model.covers,nil)
         if model.revision then
@@ -120,7 +131,7 @@ local function render(_, model)
     end
     local preference = storage.get("coverFormat")
     if preference ~= "portrait" and preference ~= "landscape" then preference = "auto" end
-    local geometry = carousel.layout(w,h,preference,storage.get("arrangement"),EDGE_FADE)
+    local geometry = carousel.layout(w,h,preference,storage.get("layoutMode"),storage.get("alignment"),EDGE_FADE)
     local images, pending = {}, {}
     if not model.preview then artwork.readPermissions(model.covers) end
     local pointer = model.pointer
@@ -128,7 +139,8 @@ local function render(_, model)
     local focus = {
         matches=match and function(index) return model.items[index].id == match end,
         axis=pointerAxis(geometry,pointer),
-        resolve=function(index,offset) return focusOffset(model,index,offset,geometry.flat) end,
+        defaultHover=storage.get("defaultHover") == "1",
+        resolve=function(index,offset,amount) return focusOffset(model,index,offset,amount) end,
     }
     local cards,focalOffset,fade,strength = carousel.cards(geometry,model.position,count,function(index)
         local item = model.items[index]
@@ -276,7 +288,7 @@ local function event(_, model, e)
         model.launch = nil
         animation.cancelFrame(LAUNCH_FRAME)
         model.pointer,model.focusedItem,model.focusTransition,model.drawnFocus = nil,nil,nil,nil
-        model.drawnStrength = nil
+        model.drawnStrength,model.targetStrength = nil,nil
         model.hitLayout,model.hitCards = nil,nil
         animation.cancelFrame(HOVER_FRAME)
     end
@@ -300,19 +312,28 @@ return widget.define({
     bg=0, border=0, alpha=0, borderAlpha=0, gradientEndA=0,
     edgeHighlightEnabled=false, glassEnabled=false, acrylicEnabled=false,
     settings={fields={{
+        key="layoutMode",type="select",label=l10n.tr("lua_widget.game_cover_carousel.arrangement"),
+        options={"stack","flat"},default="stack",
+        optionLabels={l10n.tr("lua_widget.game_cover_carousel.arrangement_stack"),
+            l10n.tr("lua_widget.game_cover_carousel.arrangement_flat")},
+        agentDescription="Chooses overlapping cards or a flat row with an equal gap between card edges. The flat gap stays equal during hover. Both modes can fade covers into the viewport edges on supported hosts. The default is Stack.",
+    },{
+        key="alignment",type="select",label=l10n.tr("lua_widget.game_cover_carousel.alignment"),
+        options={"center","leading","trailing"},default="center",
+        optionLabels={l10n.tr("lua_widget.game_cover_carousel.align_center"),
+            l10n.tr("lua_widget.game_cover_carousel.align_leading"),
+            l10n.tr("lua_widget.game_cover_carousel.align_trailing")},
+        agentDescription="Positions either arrangement across the scroll direction. Center centers the deck. Left or top aligns it to the left when scrolling vertically and to the top when scrolling sideways. Right or bottom aligns it to the opposite edge. The default is Center.",
+    },{
+        key="defaultHover",type="bool",label=l10n.tr("lua_widget.game_cover_carousel.default_hover"),
+        default=false,
+        agentDescription="Applies the hover focus to the wheel's centered card when the mouse is away. Turning it off uses muted, equally emphasized cards until the pointer picks a card in the widget or its nearest card from an empty area. The switch works with either arrangement and is off by default in new instances.",
+    },{
         key="coverFormat",type="select",label=l10n.tr("lua_widget.game_cover_carousel.format"),
         options={"auto","landscape","portrait"},default="auto",
         optionLabels={l10n.tr("lua_widget.game_cover_carousel.auto"),
             l10n.tr("lua_widget.game_cover_carousel.landscape"),l10n.tr("lua_widget.game_cover_carousel.portrait")},
         agentDescription="Chooses the platform artwork orientation and the shape of cards without artwork. Auto requests portrait covers in wide or square widgets and landscape covers in tall widgets. A chosen local image takes priority. Cards use a common base height when scrolling sideways and a common base width when scrolling vertically. The other side follows the artwork aspect ratio within the widget's space limits. Cards scale with depth around the active focus. Very long or narrow images stay whole inside the available card.",
-    },{
-        key="arrangement",type="select",label=l10n.tr("lua_widget.game_cover_carousel.arrangement"),
-        options={"center","leading","trailing","flat"},default="center",
-        optionLabels={l10n.tr("lua_widget.game_cover_carousel.arrangement_center"),
-            l10n.tr("lua_widget.game_cover_carousel.arrangement_leading"),
-            l10n.tr("lua_widget.game_cover_carousel.arrangement_trailing"),
-            l10n.tr("lua_widget.game_cover_carousel.arrangement_flat")},
-        agentDescription="Controls spacing and how the deck sits inside the widget. Centered stack overlaps cards around the widget's center. Top or left aligned stack places the deck near the top edge when scrolling sideways and the left edge when scrolling vertically. Bottom or right aligned stack uses the opposite edge. In aligned stacks the free edge staggers slightly with depth. Short stacks show complete pairs within the clear area. Flat has no default visual focus and keeps an equal gap between card edges during hover. All layouts fade covers into the viewport edges on supported hosts. Hover shifts visual focus to the card under the pointer, or the closest card along the scroll axis in empty areas, while preserving the wheel position. The default is the centered stack.",
     }}},
-    setup=setup,render=render,event=event,menu=menu,
+    migrateStorage=migrateStorage,setup=setup,render=render,event=event,menu=menu,
 })
