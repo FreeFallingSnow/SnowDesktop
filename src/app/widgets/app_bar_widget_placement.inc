@@ -1333,6 +1333,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
             barWidgetPointer_.dragging = true;
             if (widgetEngine_) widgetEngine_->UpdateBarInteractionHover(source);
             RevealDesktopIconsForDrag();
+            UpdateDesktopStackStorageDrag();
             const auto owner = FindWidgetIndexById(barWidgetPointer_.id);
             if (owner < widgets_.size() && widgets_[owner].type == DesktopWidgetType::LuaStack &&
                 snowdesktop::IsDockWidgetPosition(widgets_[owner].barPlacement.position) &&
@@ -1384,6 +1385,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         SetBarWidgetDropTarget({});
         if (drag.dragging)
         {
+            SetDesktopStackStorageDrag(false);
             SetPageNavHotEdgeHover(0);
             navAutoFlipDir_ = 0;
             navAutoFlipTick_ = 0;

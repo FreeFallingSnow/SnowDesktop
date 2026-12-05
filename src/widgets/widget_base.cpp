@@ -3353,7 +3353,7 @@ void WidgetContainer::DrawHoverRollSnapshot(ID2D1DeviceContext* context, POINT m
 void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
 {
     if (!data_ || !context || !app_) return;
-    if (IsPopupHosted() && !app_->IsGroupedWidget(*data_) &&
+    if (IsPopupHosted() && (!app_->IsGroupedWidget(*data_) || app_->IsPresentedStackStorage(*data_)) &&
         (snowdesktop::single_cell_widget::IsDesktopSingleCell(*data_) || UsesNativeDragPresentation()))
     {
         ScopedDesktopFrame desktop(hostedFrameActive_, popupFrameActive_);

@@ -1730,8 +1730,9 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         }
         // PendingMove/PendingResize: just cancel without displacement
         luaStackMemberDrag_.Reset();
-        RefreshDesktopStackStorageProjection();
         widgetAction_ = WidgetAction::None;
+        SetDesktopStackStorageDrag(false);
+        RefreshDesktopStackStorageProjection();
         if (std::exchange(barWidgetDesktopPreview_, false))
         {
             const bool revealed = StopBarWidgetRevealTracking();

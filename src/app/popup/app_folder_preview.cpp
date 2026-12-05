@@ -190,9 +190,9 @@ std::optional<DesktopApp::FolderPreviewTarget> DesktopApp::FindFolderPreviewTarg
             auto* view = dynamic_cast<ScrollingItemWidget*>(it->get());
             if (!view) continue;
             const auto* data = view->GetWidgetData();
-            if (!data || IsGroupedWidget(*data) || view->IsCollapsed() ||
+            if (!data || (IsGroupedWidget(*data) && !IsPresentedStackStorage(*data)) || view->IsCollapsed() ||
                 view->IsSingleCellPresentation() ||
-                (desktopIconsHidden_ && !data->keepWhenDesktopHidden))
+                !IsRetainedContainer(view))
                 continue;
             const RECT frame = view->GetFrameRect();
             if (keyboard ? (!keyboardNavInsideWidget_ || data != &widgets_[keyboardNavWidgetIndex_])
@@ -988,8 +988,9 @@ void DesktopApp::ResumeInlineFolderPreview()
 {
     std::erase_if(inactiveInlineFolderPreviews_, [this](const auto& preview) {
         const size_t index = FindWidgetIndexById(preview.first);
-        if (index < widgets_.size() && !IsGroupedWidget(widgets_[index]) &&
-            !snowdesktop::single_cell_widget::IsSingleCell(widgets_[index]) && !IsRectEmptyRect(widgets_[index].bounds))
+        if (index < widgets_.size() && !snowdesktop::single_cell_widget::IsSingleCell(widgets_[index]) &&
+            ((!IsGroupedWidget(widgets_[index]) && !IsRectEmptyRect(widgets_[index].bounds)) ||
+                snowdesktop::lua_stack::Owner(widgets_, widgets_[index].id) < widgets_.size()))
             return false;
         CancelInlineFolderPreviewIconLoads(preview.first);
         for (const auto& entry : preview.second.model.data.folderEntries) EraseD2DIconCacheForBitmap(entry.iconBitmap);
@@ -1002,7 +1003,8 @@ void DesktopApp::ResumeInlineFolderPreview()
     {
         const auto* host = dynamic_cast<const ScrollingItemWidget*>(container.get());
         const auto* data = host ? host->GetWidgetData() : nullptr;
-        if (!data || inactiveInlineFolderPreviews_.contains(data->id) || IsGroupedWidget(*data) ||
+        if (!data || inactiveInlineFolderPreviews_.contains(data->id) ||
+            (IsGroupedWidget(*data) && !IsPresentedStackStorage(*data)) ||
             host->IsSingleCellPresentation() || IsRectEmptyRect(data->bounds) ||
             (!snowdesktop::folder_preview::Supports(data->type) && data->type != DesktopWidgetType::FileGroup)) continue;
         const auto key = FolderPreviewViewKey(data->id, {}, {});
@@ -1088,9 +1090,11 @@ const DesktopWidget* DesktopApp::FindInactiveInlineFolderPreviewHostAtPoint(POIN
     for (auto it = widgets_.rbegin(); it != widgets_.rend(); ++it)
     {
         if (IsGroupedWidget(*it) || (desktopIconsHidden_ && !it->keepWhenDesktopHidden)) continue;
-        const RECT frame = GetStandaloneWidgetFrameRect(*it);
+        const auto* member = ResolveDesktopStackMember(*it);
+        const auto& surface = member && IsPresentedStackStorage(*member) ? *member : *it;
+        const RECT frame = GetStandaloneWidgetFrameRect(surface);
         if (PtInRect(&frame, point))
-            return inactiveInlineFolderPreviews_.contains(it->id) ? &*it : nullptr;
+            return inactiveInlineFolderPreviews_.contains(surface.id) ? &surface : nullptr;
     }
     return nullptr;
 }

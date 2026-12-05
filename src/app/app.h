@@ -3325,7 +3325,7 @@ private:
     bool IsPresentedStackStorage(const DesktopWidget& widget) const;
     void RefreshDesktopStackStorageProjection();
     void UpdateDesktopStackStorageDrag();
-    void SetDesktopStackStorageDrag(bool reveal);
+    void SetDesktopStackStorageDrag(bool reveal, bool componentDrag = false);
     bool ResolveStackMemberGridLimits(const DesktopWidget& member, DesktopWidget& limits) const;
     bool IsLuaDesktopSurface(const DesktopWidget& widget) const;
     bool CanStackLuaWidgets(size_t source, size_t target,
@@ -3369,6 +3369,7 @@ private:
     snowdesktop::lua_stack::WheelGesture luaStackWheel_;
     snowdesktop::lua_stack::MemberDrag luaStackMemberDrag_;
     bool revealDesktopStackStorage_ = false;
+    bool revealUnboundStackStorage_ = false;
     void BeginLuaWidgetConsent(POINT screenPoint,
         const std::wstring& packageId,
         const std::wstring& targetWidgetId, std::function<void()> createOnGrant = {});

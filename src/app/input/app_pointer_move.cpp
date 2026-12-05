@@ -939,6 +939,7 @@ void DesktopApp::OnMouseMoveAt(
         {
             widgetAction_ = WidgetAction::Move;
             RevealDesktopIconsForDrag();
+            UpdateDesktopStackStorageDrag();
             if (rightButtonItemDrag_) suppressRightButtonUp_ = true;
             if (pendingWidgetButtonAction_ == WidgetHit::CollectionOpenBtn)
                 pendingWidgetButtonAction_ = WidgetHit::None;

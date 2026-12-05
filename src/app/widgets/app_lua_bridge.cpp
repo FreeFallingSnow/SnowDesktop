@@ -404,6 +404,8 @@ bool DesktopApp::OpenLuaLogicalSlotPicker(
                 !widgetEngine_->CollectionPresentation(request.widgetId, request.ownerToken)) return;
             const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[index]);
             if (owner.collectionRendererId != request.widgetId) return;
+            if (snowdesktop::lua_stack::Owner(widgets_, owner.id) < widgets_.size() &&
+                !IsPresentedStackStorage(owner)) return;
             // A background click can request a toggle before its pointer
             // handler closes the open popup. Do not reopen it on the next tick.
             if (popupGeneration && (*popupGeneration != floatingPopupMouseHookGeneration_ ||

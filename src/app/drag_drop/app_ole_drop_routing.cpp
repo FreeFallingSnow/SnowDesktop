@@ -98,8 +98,8 @@ ScrollingItemWidget* DesktopApp::FindNativeSearchTextDropSurface(
     {
         auto* container = dynamic_cast<WidgetContainer*>(it->get());
         const auto* widget = container ? container->GetWidgetData() : nullptr;
-        if (!widget || IsGroupedWidget(*widget) ||
-            (desktopIconsHidden_ && !widget->keepWhenDesktopHidden))
+        if (!widget || (IsGroupedWidget(*widget) && !IsPresentedStackStorage(*widget)) ||
+            !IsRetainedContainer(container))
             continue;
         const RECT frame = container->GetFrameRect();
         if (PtInRect(&frame, point))

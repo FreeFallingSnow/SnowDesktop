@@ -238,11 +238,14 @@ void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
     for (size_t index = 0; index < widgets_.size(); ++index)
     {
         const auto& widget = widgets_[index];
+        const bool stackStorage = IsPresentedStackStorage(widget);
+        const auto& visibilityOwner = stackStorage
+            ? widgets_[snowdesktop::lua_stack::Owner(widgets_, widget.id)] : widget;
         const bool eligible = widget.titleBarCollapsed && widget.titleBarExpandOnHover &&
             snowdesktop::storage_title_bar::UsesTop(widget, scrollableTitleBarOnTop) &&
             customDesktopVisible_ && !desktopPassthroughActive_ &&
-            (!desktopIconsHidden_ || widget.keepWhenDesktopHidden) &&
-            !IsRectEmptyRect(widget.bounds) && !IsGroupedWidget(widget);
+            (!desktopIconsHidden_ || visibilityOwner.keepWhenDesktopHidden) &&
+            !IsRectEmptyRect(widget.bounds) && (!IsGroupedWidget(widget) || stackStorage);
         if (!eligible)
         {
             if (widgetHoverExpansion_.erase(widget.id) != 0)

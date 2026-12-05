@@ -367,6 +367,8 @@ bool DesktopApp::HandleTouchScroll(HWND window, UINT message, WPARAM pointer, LP
             if (hit != WidgetHit::Content || target.horizontal) return;
             const RECT viewport = view.GetContentViewportRect();
             if (!PtInRect(&viewport, desktop)) return;
+            if (desktopOwner && IsPresentedStackStorage(owner))
+                target.stackId = widgets_[snowdesktop::lua_stack::Owner(widgets_, owner.id)].id;
             target.vertical = view.GetMaxScrollOffset() > 0;
             const auto& slots = view.GetSlots();
             target.draggable = std::any_of(slots.begin(), slots.end(), [&](const auto& slot) {
@@ -551,10 +553,16 @@ bool DesktopApp::HandleTouchScroll(HWND window, UINT message, WPARAM pointer, LP
         const int pixels = gesture.horizontal ? screen.x - contact.last.x : screen.y - contact.last.y;
         if (pixels)
         {
-            const touch::RoutedTouch scope(contact.start, 0, gesture.target.lua
+            const auto stack = FindWidgetIndexById(gesture.target.stackId);
+            const std::wstring active = stack < widgets_.size() ? widgets_[stack].activeCategoryId : L"";
+            const auto stackId = gesture.target.stackId;
+            const touch::RoutedTouch scope(contact.start, 0, gesture.target.lua || !stackId.empty()
                 ? std::optional<bool>(gesture.horizontal) : std::nullopt);
             OnMouseWheel(touch::PanWheel(pixels), MAKELPARAM(contact.start.x, contact.start.y),
                 gesture.target.fanScrollTarget);
+            const auto rebound = FindWidgetIndexById(stackId);
+            if (rebound < widgets_.size() && widgets_[rebound].activeCategoryId != active)
+                gesture.action = Action::Consumed;
         }
     }
     contact.last = screen;

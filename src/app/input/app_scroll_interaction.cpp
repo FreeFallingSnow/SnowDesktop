@@ -38,7 +38,7 @@ void DesktopApp::InvalidateWidgetControls(const WidgetContainer& owner, bool imm
     const bool popupOwner = data == GetOpenPopupWidget();
     const auto index = FindWidgetIndexById(data->id);
     if (index < widgets_.size() && &widgets_[index] == data &&
-        !IsGroupedWidget(*data) && !IsRectEmpty(&data->bounds) &&
+        (!IsGroupedWidget(*data) || IsPresentedStackStorage(*data)) && !IsRectEmpty(&data->bounds) &&
         !snowdesktop::single_cell_widget::IsDesktopSingleCell(*data))
     {
         // A shared popup view can temporarily be laid out in popup coordinates.
@@ -167,7 +167,32 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         InvalidateDragStaticScene();
         return true;
     };
+    const auto routeStorageWheel = [&](const DesktopWidget* storage, bool canScroll, int delta) {
+        if (!storage || !IsPresentedStackStorage(*storage) || !delta ||
+            snowdesktop::touch_input::panHorizontal.value_or(false) || dragSession_.HasContext() ||
+            dragDropController_.IsTransportActive() || mouseDown_ || widgetAction_ != WidgetAction::None)
+            return false;
+        const auto owner = snowdesktop::lua_stack::Owner(widgets_, storage->id);
+        const auto& stackId = widgets_[owner].id;
+        if (canScroll)
+        {
+            luaStackWheel_.StorageScrolled(stackId, GetTickCount64());
+            return false;
+        }
+        (void)ScrollLuaWidgetStack(stackId, delta);
+        return true;
+    };
+    const auto routeStorageEdge = [&](const DesktopWidget* storage, int offset, int maximum, int delta) {
+        return routeStorageWheel(storage, delta > 0 ? offset > 0 : offset < maximum, delta);
+    };
     auto* popupWidget = GetOpenPopupWidget();
+    const auto popupStorage = [&]() -> const DesktopWidget* {
+        if (popupAnchoredToDock_) return nullptr;
+        if (!dockFolderPopupOpen_) return popupWidget;
+        if (const auto* component = GetFolderPreviewComponent()) return component;
+        const size_t mapping = FindWidgetIndexById(dockFolderPopupMappingWidgetId_);
+        return mapping < widgets_.size() ? &widgets_[mapping] : nullptr;
+    };
     const bool popupInteractive = popupWidget && IsCollectionPopupInteractive() &&
         (!desktopIconsHidden_ || IsOpenPopupRetained());
     const bool fan = popupInteractive && UsesCollectionPopupFan(*popupWidget);
@@ -177,8 +202,11 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
     {
         if (fan)
         {
-            const double steps = static_cast<double>(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;
+            const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+            const double steps = static_cast<double>(delta) / WHEEL_DELTA;
+            const double previous = popupFanScroll_.target;
             ScrollCollectionPopupFan(snowdesktop::touch_input::routingTouch ? steps : -steps);
+            if (routeStorageWheel(popupStorage(), popupFanScroll_.target != previous, delta)) return;
             (void)refreshDragAfterScroll();
         }
         return;
@@ -192,6 +220,7 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         if (PtInRect(&presented.panel, pt))
         {
             int delta = GET_WHEEL_DELTA_WPARAM(wp);
+            const auto* storage = popupStorage();
             if (auto* group = GetGroupPopupView())
             {
                 const RECT frame = GetCategorizedPopupFrame(popup);
@@ -206,7 +235,10 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
                     }
                     return;
                 }
-                const int next = std::clamp(group->GetScrollOffset() - delta / 2, 0, group->GetMaxScrollOffset());
+                const int offset = group->GetScrollOffset();
+                const int maximum = group->GetMaxScrollOffset();
+                if (routeStorageEdge(storage, offset, maximum, delta)) return;
+                const int next = std::clamp(offset - delta / 2, 0, maximum);
                 if (!group->SetFolderSearchScrollOffset(next)) group->GetWidgetData()->scrollOffset = next;
                 if (auto* files = dynamic_cast<FileGroup*>(group)) files->InvalidateHostedView();
                 else group->InvalidateSlots();
@@ -214,25 +246,40 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
                 (void)PresentDesktopForegroundComposition(presented.panel);
                 return;
             }
+            std::optional<std::pair<int, int>> searchBoundary;
             if (auto* view = GetCategorizedPopupView())
             {
                 CategorizedPopupScope scope(view, GetCategorizedPopupFrame(popup));
-                if (view->IsSearchActive() && view->SetFolderSearchScrollOffset(view->GetScrollOffset() - delta / 2))
+                const int offset = view->GetScrollOffset();
+                const int maximum = view->GetMaxScrollOffset();
+                if (view->UsesFolderSearch() && storage && IsPresentedStackStorage(*storage) &&
+                    (delta > 0 ? offset <= 0 : offset >= maximum))
+                    searchBoundary.emplace(offset, maximum);
+                else if (view->IsSearchActive() && view->SetFolderSearchScrollOffset(offset - delta / 2))
                 {
+                    (void)routeStorageEdge(storage, offset, maximum, delta);
                     (void)refreshDragAfterScroll();
                     (void)PresentDesktopForegroundComposition(presented.panel);
                     return;
                 }
                 bool tabsChanged = false;
-                if (view->TryScrollTabs(pt, delta, &tabsChanged))
+                if (!searchBoundary && view->TryScrollTabs(pt, delta, &tabsChanged))
                 {
                     if (tabsChanged) InvalidateWidgetControls(*view, true);
                     return;
                 }
             }
+            if (searchBoundary)
+            {
+                // A page switch can replace the popup container. Release its
+                // temporary geometry before handing the wheel to the stack.
+                (void)routeStorageEdge(storage, searchBoundary->first, searchBoundary->second, delta);
+                return;
+            }
             int maxScroll =
                 GetCollectionPopupMaxScrollOffset(
                     *popupWidget, popup);
+            if (routeStorageEdge(storage, popupScrollOffset_, maxScroll, delta)) return;
             popupScrollOffset_ = std::clamp(popupScrollOffset_ - delta / 2, 0, maxScroll);
             if (marqueeActive_ &&
                 ((dockFolderPopupOpen_ &&
@@ -312,14 +359,18 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         if (stack < widgets_.size())
         {
             const std::wstring stackId = widgets_[stack].id;
+            const bool storage = luaContent->collectionRenderer;
             if (!widgetEngine_->OwnsSurfaceWheel(luaContent->id, localX, localY, delta,
                     "desktop", snowdesktop::touch_input::panHorizontal))
             {
-                if (!snowdesktop::touch_input::panHorizontal)
+                if (!snowdesktop::touch_input::panHorizontal ||
+                    (storage && !snowdesktop::touch_input::panHorizontal.value_or(false)))
                     (void)ScrollLuaWidgetStack(stackId, delta);
                 return;
             }
-            if (!snowdesktop::touch_input::panHorizontal)
+            if (storage && !snowdesktop::touch_input::panHorizontal.value_or(false))
+                luaStackWheel_.StorageScrolled(stackId, GetTickCount64());
+            else if (!snowdesktop::touch_input::panHorizontal)
                 (void)luaStackWheel_.Consume(stackId, delta, GetTickCount64(), true);
         }
         if (!widgetEngine_->HandleHostUiPointer(
@@ -345,10 +396,14 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         if (!wc || !wc->GetWidgetData()) continue;
         RECT frame = wc->GetFrameRect();
         if (!PtInRect(&frame, pt)) continue;
-        if (wc->IsCollapsed()) return;
 
         int delta = GET_WHEEL_DELTA_WPARAM(wp);
         DesktopWidget* data = wc->GetWidgetData();
+        if (wc->IsCollapsed())
+        {
+            (void)routeStorageEdge(data, 0, 0, delta);
+            return;
+        }
 
         // File category tabs use horizontal wheel scrolling.
         if (data->type == DesktopWidgetType::FileCategories ||
@@ -373,11 +428,13 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
             }
         }
 
-        int maxScroll = wc->GetMaxScrollOffset();
+        const int offset = wc->GetScrollOffset();
+        const int maxScroll = wc->GetMaxScrollOffset();
+        if (routeStorageEdge(data, offset, maxScroll, delta)) return;
         if (maxScroll <= 0) continue;
 
-        const int nextScroll = std::clamp(wc->GetScrollOffset() - delta / 2, 0, maxScroll);
-        if (nextScroll == wc->GetScrollOffset()) return;
+        const int nextScroll = std::clamp(offset - delta / 2, 0, maxScroll);
+        if (nextScroll == offset) return;
         auto* search = dynamic_cast<ScrollingItemWidget*>(wc);
         if (!search || !search->SetFolderSearchScrollOffset(nextScroll)) data->scrollOffset = nextScroll;
         if (auto* group =

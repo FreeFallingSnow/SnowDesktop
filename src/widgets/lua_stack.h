@@ -58,6 +58,7 @@ public:
     // +1 is the next member, -1 the previous; a burst can produce one step.
     int Consume(std::wstring_view stack, int delta, std::uint64_t now,
         bool controlOwnsWheel = false);
+    void StorageScrolled(std::wstring_view stack, std::uint64_t now);
     void Hold(std::wstring_view stack, std::uint64_t now);
 private:
     std::wstring stack_;

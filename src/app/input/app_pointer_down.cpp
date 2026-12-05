@@ -1328,7 +1328,8 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         else if (wh == WidgetHit::CollectionOpenBtn)
         {
             const bool desktopCollection = !handlingFloatingPopupInput_ && !handlingFloatingDockInput_ &&
-                widgets_[wi].type == DesktopWidgetType::Collection && !IsGroupedWidget(widgets_[wi]) &&
+                widgets_[wi].type == DesktopWidgetType::Collection &&
+                (!IsGroupedWidget(widgets_[wi]) || IsPresentedStackStorage(widgets_[wi])) &&
                 !dragSession_.HasContext() && !dragDropController_.IsTransportActive() &&
                 widgetAction_ == WidgetAction::None && !marqueeActive_;
             if (desktopCollection)

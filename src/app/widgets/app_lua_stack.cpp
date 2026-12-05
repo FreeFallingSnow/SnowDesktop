@@ -51,13 +51,14 @@ const DesktopWidget* DesktopApp::ResolveDesktopStackMember(const DesktopWidget& 
 {
     if (stack.type != DesktopWidgetType::LuaStack) return nullptr;
     const size_t owner = FindWidgetIndexById(stack.id);
-    if (revealDesktopStackStorage_ && !stack.barPlacement.OnBar())
+    const bool movingStack = widgetAction_ == WidgetAction::Move && mouseDownWidgetIndex_ == owner;
+    if (revealDesktopStackStorage_ && !stack.barPlacement.OnBar() && !movingStack)
     {
         const size_t storage = snowdesktop::lua_stack::StorageMember(widgets_, stack);
         if (storage < widgets_.size())
         {
             const auto& member = widgets_[storage];
-            if (SupportsStorageRenderer(member.type)) return &member;
+            if (SupportsStorageRenderer(member.type) || revealUnboundStackStorage_) return &member;
             const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(widgetEngine_.get(), member.id);
             if (manifest && manifest->autoCreateOnDrop)
                 return &member;
@@ -99,17 +100,28 @@ void DesktopApp::RefreshDesktopStackStorageProjection()
     }
 }
 
-void DesktopApp::SetDesktopStackStorageDrag(bool reveal)
+void DesktopApp::SetDesktopStackStorageDrag(bool reveal, bool componentDrag)
 {
-    if (revealDesktopStackStorage_ == reveal) return;
+    const bool showUnbound = reveal && componentDrag;
+    if (revealDesktopStackStorage_ == reveal && revealUnboundStackStorage_ == showUnbound) return;
     if (dragSession_.IsActive()) dragSession_.UpdateTarget(nullptr, nullptr, HitRegion::None);
     revealDesktopStackStorage_ = reveal;
+    revealUnboundStackStorage_ = showUnbound;
     if (!reveal)
     {
         const auto* popup = GetOpenPopupWidget();
+        if (!popupAnchoredToDock_ && dockFolderPopupOpen_)
+        {
+            if (const auto* component = GetFolderPreviewComponent()) popup = component;
+            else if (const auto mapping = FindWidgetIndexById(dockFolderPopupMappingWidgetId_); mapping < widgets_.size())
+                popup = &widgets_[mapping];
+        }
         const auto owner = popup ? snowdesktop::lua_stack::Owner(widgets_, popup->id) : widgets_.size();
         if (owner < widgets_.size() && widgets_[owner].activeCategoryId != popup->id && !popupAnchoredToDock_)
-            CloseCollectionPopup(false, false);
+        {
+            if (GetInlineFolderPreviewData(*popup)) SuspendInlineFolderPreview();
+            else CloseCollectionPopup(false, false);
+        }
     }
     RefreshDesktopStackStorageProjection();
     for (const auto& stack : widgets_)
@@ -239,8 +251,19 @@ bool DesktopApp::SelectLuaStackMember(std::wstring stackId, std::wstring memberI
     const auto* old = ResolveLuaWidgetContent(&widgets_[rebound]);
     const std::wstring oldId = old ? old->id : L"";
     const auto* previousMember = ResolveDesktopStackMember(widgets_[rebound]);
-    if (previousMember && SupportsStorageRenderer(previousMember->type) && GetOpenPopupWidget() == previousMember)
-        CloseCollectionPopup(false);
+    if (previousMember && SupportsStorageRenderer(previousMember->type))
+    {
+        const auto previousId = previousMember->id;
+        if (GetInlineFolderPreviewData(*previousMember)) SuspendInlineFolderPreview();
+        else if (GetOpenPopupWidget() == previousMember ||
+            (dockFolderPopupOpen_ && dockFolderPopupMappingWidgetId_ == previousId))
+            CloseCollectionPopup(false);
+        if (keyboardNavWidgetIndex_ == FindWidgetIndexById(previousId))
+        {
+            keyboardNavInsideWidget_ = false;
+            keyboardNavWidgetIndex_ = static_cast<size_t>(-1);
+        }
+    }
     if (luaInlineEdit_ && luaInlineEditWidgetId_ == oldId)
         CommitLuaInlineTextEdit(false);
     if (widgetEngine_)

@@ -2767,13 +2767,20 @@ bool DesktopApp::IsOpenPopupRetained() const
         return GetOpenPopupWidget() != nullptr;
     if (!GetOpenPopupWidget())
         return false;
+    const auto retainedOnDesktop = [&](size_t index) {
+        if (index >= widgets_.size()) return false;
+        const auto stack = snowdesktop::lua_stack::Owner(widgets_, widgets_[index].id);
+        return widgets_[stack < widgets_.size() ? stack : index].keepWhenDesktopHidden;
+    };
     if (folderPreview_ && !popupAnchoredToDock_)
     {
         if (folderPreview_->IsTemporary()) return false;
         const size_t host = FindWidgetIndexById(folderPreview_->hostWidgetId.empty()
             ? folderPreview_->sourceWidgetId : folderPreview_->hostWidgetId);
-        return host < widgets_.size() && widgets_[host].keepWhenDesktopHidden;
+        return retainedOnDesktop(host);
     }
+    if (dockFolderPopupOpen_ && !popupAnchoredToDock_ && !dockFolderPopupMappingWidgetId_.empty())
+        return retainedOnDesktop(FindWidgetIndexById(dockFolderPopupMappingWidgetId_));
     if (dockFolderPopupOpen_ || popupAnchoredToDock_)
     {
         if (collectionPopupDockHost_)
@@ -2782,8 +2789,7 @@ bool DesktopApp::IsOpenPopupRetained() const
         const POINT screen{popupAnchorPoint_.x + virtualLeft_, popupAnchorPoint_.y + virtualTop_};
         return DockLayoutForMonitor(MonitorFromPoint(screen, MONITOR_DEFAULTTONEAREST)).keepWhenDesktopHidden;
     }
-    return popupWidgetIndex_ < widgets_.size() &&
-        widgets_[popupWidgetIndex_].keepWhenDesktopHidden;
+    return retainedOnDesktop(popupWidgetIndex_);
 }
 
 bool DesktopApp::IsRetainedContainer(

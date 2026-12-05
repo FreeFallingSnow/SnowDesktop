@@ -927,6 +927,9 @@ void DesktopApp::UpdateDesktopStackStorageDrag()
 {
     const bool external = dragDropController_.IsExternalDragActive();
     const auto& sources = dragSession_.SourceList();
+    const bool componentDrag = widgetAction_ == WidgetAction::Move || barWidgetPointer_.dragging ||
+        (!external && dragSession_.HasContext() && (sources.hasWidgets || sources.hasCollectionGroupEntries ||
+            sources.hasFileGroupEntries || sources.hasFileGroupSourceLabels));
     const bool eligible = external
         ? (externalLuaFileDropAvailable_ || dragDropController_.ExternalSummary().applicationShortcut)
         : !SuppressDesktopWidgetDragTargets() && std::ranges::any_of(sources.entries, [](const auto& source) {
@@ -934,7 +937,7 @@ void DesktopApp::UpdateDesktopStackStorageDrag()
                 (source.kind == DropSourceKind::DesktopIcon || source.kind == DropSourceKind::FolderEntry ||
                  source.kind == DropSourceKind::ExternalFile || source.kind == DropSourceKind::SearchResult);
         });
-    SetDesktopStackStorageDrag(dragSession_.HasContext() && eligible);
+    SetDesktopStackStorageDrag(componentDrag || (dragSession_.HasContext() && eligible), componentDrag);
 }
 
 /**
@@ -1137,6 +1140,7 @@ void DesktopApp::CancelPointerPressWithoutCaptureRelease()
         if (revealedBarWidgets) RefreshBarWidgetPresentation();
     }
     luaStackMemberDrag_.Reset();
+    SetDesktopStackStorageDrag(false);
     RefreshDesktopStackStorageProjection();
     snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
     middleButtonWidgetMove_ = false;
