@@ -23,7 +23,8 @@ HoverPopup::~HoverPopup()
     Reset();
 }
 
-void HoverPopup::Watch(HWND receiver, HWND target, DWORD process, RECT iconBounds, RECT row, bool preferAbove, bool firstShowArmed)
+void HoverPopup::Watch(HWND receiver, HWND target, DWORD process, RECT iconBounds, RECT row,
+    bool preferAbove, bool firstShowArmed, bool wpsHover)
 {
     Reset();
     DWORD actualProcess = 0;
@@ -41,6 +42,7 @@ void HoverPopup::Watch(HWND receiver, HWND target, DWORD process, RECT iconBound
     row_ = row;
     preferAbove_ = preferAbove;
     firstShowArmed_ = firstShowArmed;
+    wpsHover_ = wpsHover;
     gap_ = MulDiv(6, dpi, USER_DEFAULT_SCREEN_DPI);
     MONITORINFO monitor{sizeof(monitor)};
     workArea_ = GetMonitorInfoW(MonitorFromRect(&iconBounds, MONITOR_DEFAULTTONEAREST), &monitor)
@@ -124,13 +126,21 @@ bool HoverPopup::IsActivatingPreviewWindow(HWND window) const
     if ((style & (WS_CHILD | WS_THICKFRAME)) || (style & WS_CAPTION) == WS_CAPTION ||
         !(extended & WS_EX_TOOLWINDOW) || (extended & (WS_EX_APPWINDOW | WS_EX_TRANSPARENT))) return false;
 
+    wchar_t previewClass[96]{};
+    GetClassNameW(window, previewClass, static_cast<int>(std::size(previewClass)));
+    const std::wstring_view preview(previewClass);
+    // The WPS card can use an overlapped window style. Match the same
+    // ownerless Qt tool window as first-show placement on its tray thread.
+    if (wpsHover_)
+        return preview == L"Qt5QWindowToolSaveBits" &&
+            !(style & WS_SYSMENU) && !GetWindow(window, GW_OWNER);
+
     // The Weixin tray receiver and its activating preview use the same
     // versioned Qt class prefix. The right-click menu uses PopupSaveBits.
-    wchar_t receiverClass[96]{}, previewClass[96]{};
+    wchar_t receiverClass[96]{};
     GetClassNameW(target_, receiverClass, static_cast<int>(std::size(receiverClass)));
-    GetClassNameW(window, previewClass, static_cast<int>(std::size(previewClass)));
     constexpr std::wstring_view traySuffix = L"WxTrayIconMessageWindowClass";
-    std::wstring_view prefix(receiverClass), preview(previewClass);
+    std::wstring_view prefix(receiverClass);
     if (!prefix.starts_with(L"Qt5") || !prefix.ends_with(traySuffix)) return false;
     prefix.remove_suffix(traySuffix.size());
     return preview.starts_with(prefix) && preview.substr(prefix.size()) == L"QWindowToolSaveBits";

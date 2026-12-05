@@ -766,6 +766,7 @@ void Service::BeginHover(const std::string& key, HWND receiver, HWND bar, RECT b
     if (IsRectEmpty(&bounds)) return;
     Identity identity{};
     const wchar_t* disableHover = nullptr;
+    bool wpsHover = false;
     auto surface = first_show::Surface::AppBarOnly;
     {
         std::lock_guard guard(impl_->mutex);
@@ -782,6 +783,7 @@ void Service::BeginHover(const std::string& key, HWND receiver, HWND bar, RECT b
         {
             surface = first_show::Surface::QtToolHover;
             disableHover = L"tray-disable-wps";
+            wpsHover = true;
         }
         else if (ApplicationIs(*found, L"douyin_tray.exe"))
         {
@@ -831,7 +833,7 @@ void Service::BeginHover(const std::string& key, HWND receiver, HWND bar, RECT b
     }
     popup.Watch(receiver, target, identity.process, bounds, row, preferAbove,
         (armed && knownHover && surface != first_show::Surface::AppBarOnly) ||
-        !CompatibilityEnabled(L"tray-disable-hover-reposition"));
+        !CompatibilityEnabled(L"tray-disable-hover-reposition"), wpsHover);
     if (!Activate(key, Activation::Hover, anchor, {}, {}, identity)) popup.Reset();
 }
 bool Service::Activate(const std::string& key, Activation action, POINT anchor, FocusOrigin origin,

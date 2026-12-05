@@ -16,7 +16,8 @@ public:
     HoverPopup(const HoverPopup&) = delete;
     HoverPopup& operator=(const HoverPopup&) = delete;
 
-    void Watch(HWND receiver, HWND target, DWORD process, RECT iconBounds, RECT row, bool preferAbove, bool firstShowArmed);
+    void Watch(HWND receiver, HWND target, DWORD process, RECT iconBounds, RECT row,
+        bool preferAbove, bool firstShowArmed, bool wpsHover);
     void Reset();
     bool Visible() const;
     bool Covers(HWND window) const;
@@ -44,6 +45,7 @@ private:
     LONG gap_ = 0;
     bool preferAbove_ = false;
     bool firstShowArmed_ = false;
+    bool wpsHover_ = false;
     HWINEVENTHOOK hook_ = nullptr;
     std::array<Popup, 4> shown_{};
 };
