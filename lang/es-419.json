@@ -139,7 +139,6 @@
   "app.settings.widgets_uninstall_confirm": "¿Desinstalar este componente? Las instancias del escritorio se detendrán y los archivos se conservarán temporalmente por si necesitas restaurarlos.",
   "app.settings.widgets_uninstall_workshop_confirm": "Con Steam en línea, solo se cancela la suscripción de la cuenta actual. Si otra cuenta sigue suscrita, el componente se conserva. Sin conexión, se quita la copia local hasta que inicie sesión una cuenta suscrita.",
   "app.settings.widgets_uninstall_workshop_ok": "Se canceló la suscripción al Workshop y se desinstaló el componente.",
-  "app.settings.widgets_unsubscribe_and_uninstall": "Cancelar suscripción",
   "app.settings.widgets_rollback_action": "Restaurar esta versión",
   "app.settings.widgets_install_package": "Instalar desde archivo...",
   "app.settings.widgets_publish_steam": "Abrir el administrador de creación del Workshop",

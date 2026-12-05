@@ -139,7 +139,6 @@
   "app.settings.widgets_uninstall_confirm": "確定要解除安裝此元件嗎？桌面上的對應元件會停止執行，檔案會暫時保留，以便需要時還原。",
   "app.settings.widgets_uninstall_workshop_confirm": "Steam 上線時只取消目前帳號的訂閱。其他帳號仍有訂閱時會保留元件。離線時只移除本機副本，登入已有訂閱的帳號後會復原。",
   "app.settings.widgets_uninstall_workshop_ok": "已取消訂閱並解除安裝元件。",
-  "app.settings.widgets_unsubscribe_and_uninstall": "取消訂閱",
   "app.settings.widgets_rollback_action": "還原此版本",
   "app.settings.widgets_install_package": "從檔案安裝...",
   "app.settings.widgets_publish_steam": "開啟工作坊創作者管理器",

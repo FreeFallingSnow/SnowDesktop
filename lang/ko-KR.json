@@ -139,7 +139,6 @@
   "app.settings.widgets_uninstall_confirm": "이 구성 요소를 제거하시겠습니까? 데스크톱 인스턴스가 중지되고 해당 파일은 복원해야 할 경우를 대비해 일시적으로 보관됩니다.",
   "app.settings.widgets_uninstall_workshop_confirm": "Steam이 온라인이면 현재 계정의 구독만 취소합니다. 다른 계정이 계속 구독 중이면 구성 요소는 유지됩니다. 오프라인이면 로컬 사본만 제거하고 구독 중인 계정으로 로그인하면 복원합니다.",
   "app.settings.widgets_uninstall_workshop_ok": "창작마당 구독을 취소하고 구성 요소를 제거했습니다.",
-  "app.settings.widgets_unsubscribe_and_uninstall": "구독 취소",
   "app.settings.widgets_rollback_action": "이 버전 복원",
   "app.settings.widgets_install_package": "파일에서 설치...",
   "app.settings.widgets_publish_steam": "Steam 창작마당 게시 도구",

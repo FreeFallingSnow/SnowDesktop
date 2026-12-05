@@ -139,7 +139,6 @@
     "app.settings.widgets_uninstall_confirm": "Uninstall this component? Its desktop instances will stop, and its files will be kept temporarily in case you need to restore them.",
     "app.settings.widgets_uninstall_workshop_confirm": "Online, this cancels only the current Steam account's subscription. When another account still subscribes, the local copy stays installed. Offline, this removes the local copy until a subscribed account signs in.",
     "app.settings.widgets_uninstall_workshop_ok": "Workshop item unsubscribed and component uninstalled.",
-    "app.settings.widgets_unsubscribe_and_uninstall": "Unsubscribe",
     "app.settings.widgets_rollback_action": "Restore This Version",
     "app.settings.widgets_install_package": "Install from File...",
     "app.settings.widgets_publish_steam": "Open Workshop Creator Manager",

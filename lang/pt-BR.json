@@ -139,7 +139,6 @@
   "app.settings.widgets_uninstall_confirm": "Desinstalar este componente? As instâncias na área de trabalho serão interrompidas e os arquivos serão mantidos temporariamente caso você precise restaurá-los.",
   "app.settings.widgets_uninstall_workshop_confirm": "Com o Steam on-line, apenas a inscrição da conta atual é cancelada. Se outra conta continuar inscrita, o componente permanece instalado. Off-line, apenas a cópia local é removida até que uma conta inscrita entre.",
   "app.settings.widgets_uninstall_workshop_ok": "Assinatura da Oficina cancelada e componente desinstalado.",
-  "app.settings.widgets_unsubscribe_and_uninstall": "Cancelar inscrição",
   "app.settings.widgets_rollback_action": "Restaurar esta versão",
   "app.settings.widgets_install_package": "Instalar a partir do arquivo...",
   "app.settings.widgets_publish_steam": "Abrir o Gerenciador de criação do Steam Workshop",

@@ -139,7 +139,6 @@
   "app.settings.widgets_uninstall_confirm": "Diese Komponente deinstallieren? Ihre Desktop-Instanzen werden angehalten und ihre Dateien werden vorübergehend zur Wiederherstellung aufbewahrt.",
   "app.settings.widgets_uninstall_workshop_confirm": "Wenn Steam online ist, endet nur das Abonnement des aktuellen Kontos. Solange andere Konten abonniert sind, bleibt die Komponente installiert. Offline wird nur die lokale Kopie entfernt, bis sich ein Konto mit Abonnement anmeldet.",
   "app.settings.widgets_uninstall_workshop_ok": "Workshop-Element abbestellt und Komponente deinstalliert.",
-  "app.settings.widgets_unsubscribe_and_uninstall": "Abonnement beenden",
   "app.settings.widgets_rollback_action": "Diese Version wiederherstellen",
   "app.settings.widgets_install_package": "Aus Datei installieren...",
   "app.settings.widgets_publish_steam": "Workshop-Creator-Manager öffnen",

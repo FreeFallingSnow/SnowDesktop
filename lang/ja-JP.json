@@ -139,7 +139,6 @@
   "app.settings.widgets_uninstall_confirm": "このコンポーネントをアンインストールしますか？デスクトップ インスタンスは停止し、ファイルは復元する必要がある場合に備えて一時的に保存されます。",
   "app.settings.widgets_uninstall_workshop_confirm": "Steam がオンラインの場合は、現在のアカウントの購読だけを解除します。他のアカウントが購読中ならコンポーネントは残ります。オフラインの場合はローカルのコピーのみ削除し、購読中のアカウントでログインすると復元します。",
   "app.settings.widgets_uninstall_workshop_ok": "ワークショップのサブスクリプションを解除し、コンポーネントをアンインストールしました。",
-  "app.settings.widgets_unsubscribe_and_uninstall": "購読を解除",
   "app.settings.widgets_rollback_action": "このバージョンを復元",
   "app.settings.widgets_install_package": "ファイルからインストール...",
   "app.settings.widgets_publish_steam": "ワークショップ クリエイター マネージャーを開く",

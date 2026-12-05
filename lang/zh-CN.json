@@ -139,7 +139,6 @@
     "app.settings.widgets_uninstall_confirm": "确定卸载此组件吗？桌面上的对应组件会停止运行，文件会暂时保留以便恢复。",
     "app.settings.widgets_uninstall_workshop_confirm": "Steam 在线时只取消当前账号的订阅，其他账号仍订阅时会保留组件。离线时仅卸载本地副本，登录有订阅的账号后会恢复。",
     "app.settings.widgets_uninstall_workshop_ok": "已取消订阅并卸载组件。",
-    "app.settings.widgets_unsubscribe_and_uninstall": "取消订阅",
     "app.settings.widgets_rollback_action": "恢复此版本",
     "app.settings.widgets_install_package": "从文件安装…",
     "app.settings.widgets_publish_steam": "打开创意工坊创作者管理器",
