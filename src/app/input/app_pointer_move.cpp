@@ -14,7 +14,6 @@
 #include "layout/collection_titleless_rules.h"
 #include "app/dock/persistent_dock_host.h"
 #include "dock/dock_magnification.h"
-#include "dock/dock_window_thumbnail.h"
 #include "widget/view/widget_composition_layer_rules.h"
 #include "widget/runtime/widget_visibility_rules.h"
 #include "widget/view/widget_scroll_rules.h"
@@ -27,20 +26,6 @@
 #include "widgets/group_tab_drag_preview.h"
 
 // Middle-button behavior and pointer-move drag updates.
-
-namespace
-{
-const DockRunningAppInfo* MinimizedDockThumbnailAtPoint(const DockContainer& dock, POINT point,
-    const std::vector<DockRunningAppInfo>& apps)
-{
-    const auto* item = dock.RunningItemAtPoint(point);
-    if (!item || item->GetRunningIndex() >= apps.size()) return nullptr;
-    const auto& app = apps[item->GetRunningIndex()];
-    if (!app.minimizedThumbnail || !IsIconic(app.window)) return nullptr;
-    const auto identity = snowdesktop::dock_window_thumbnail::WindowIdentity::Capture(app.window);
-    return identity.IsCurrent() && identity.Key() == app.identityKey ? &app : nullptr;
-}
-}
 
 void DesktopApp::ShowBarWidgetDropHint(POINT point)
 {
@@ -97,24 +82,7 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
     if (RouteDockBarWidgetPointer(hwnd_, WM_MBUTTONDOWN, wp, pt)) return;
     if (auto* dock = GetDockContainerAtPoint(pt))
     {
-        if (dockSettings_.minimizeWindowsIntoApplicationIcon || HasActiveContextMenuSession() ||
-            dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
-            snowdesktop::touch_input::routingTouch || (wp & (MK_LBUTTON | MK_RBUTTON)))
-            return;
-        const auto* card = MinimizedDockThumbnailAtPoint(*dock, pt, dockUnpinnedRunningApps_);
-        if (!card || IsDockWindowClosePending(card->window)) return;
-        const HWND target = card->window;
-        auto identity = card->identityKey;
-        const auto* host = FindPersistentDockHost(dock);
-        const HWND capture = host && IsDockHostedByPersistentHost(dock) ? host->hwnd : hwnd_;
-        snowdesktop::private_pointer::SetPointerCapture(capture);
-        if (snowdesktop::private_pointer::Capture() != capture) return;
-        // Use the existing middle-button capture and its cancellation path.
-        // Record window identity so a moving Dock cannot retarget this press.
-        middleButtonWidgetMove_ = true;
-        dockPressedContainer_ = dock;
-        dockPressedRunningAppKey_ = std::move(identity);
-        dockPressedTargetWindow_ = target;
+        BeginDockMiddleClick(*dock, pt, wp);
         return;
     }
     if (IsCollectionPopupInteractive() &&
@@ -210,22 +178,9 @@ void DesktopApp::OnMiddleButtonUpAt(WPARAM wp, POINT point)
 {
     if (barWidgetPointer_.window == hwnd_ && RouteDockBarWidgetPointer(hwnd_, WM_MBUTTONUP, wp, point)) return;
     if (!middleButtonWidgetMove_) return;
-    if (dockPressedContainer_ && dockPressedTargetWindow_)
+    if (dockPressedContainer_ && !mouseDown_)
     {
-        const bool hasCapture = IsOwnedPointerCaptureWindow(snowdesktop::private_pointer::Capture());
-        const auto* dock = hasCapture ? GetDockContainerAtPoint(point) : nullptr;
-        const auto* card = dock && dock == dockPressedContainer_ &&
-            !dockSettings_.minimizeWindowsIntoApplicationIcon && !(wp & (MK_LBUTTON | MK_RBUTTON))
-            ? MinimizedDockThumbnailAtPoint(*dock, point, dockUnpinnedRunningApps_) : nullptr;
-        const auto target = card && card->window == dockPressedTargetWindow_ &&
-            card->identityKey == dockPressedRunningAppKey_
-            ? snowdesktop::dock_window_thumbnail::WindowIdentity::Capture(card->window)
-            : snowdesktop::dock_window_thumbnail::WindowIdentity{};
-        middleButtonWidgetMove_ = false;
-        ClearDockPressedState();
-        if (hasCapture) ReleaseCapturePreservingPointerState();
-        if (target.IsCurrent() && IsIconic(target.window) && !IsDockWindowClosePending(target.window))
-            CloseDockWindowFromPreview(target.window);
+        FinishDockMiddleClick(point, wp);
         return;
     }
     if (!dragSession_.IsActive() && widgetAction_ == WidgetAction::None)

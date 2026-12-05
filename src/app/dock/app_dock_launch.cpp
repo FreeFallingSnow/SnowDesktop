@@ -1,16 +1,22 @@
 #include "app/app.h"
 #include "dock/dock_window_rules.h"
 #include "dock/dock_window_transition.h"
+#include "dock/dock_window_thumbnail.h"
 #include "common/utils.h"
 #include "dock/dock_launch_animation.h"
 #include "dock/dock_settings.h"
 #include "app/shell/shell_icon_request.h"
 #include "dock_platform_helpers.h"
 #include "dock_running_app_pin_rules.h"
+#include "persistent_dock_host.h"
 #include "diagnostics/diagnostic_log.h"
 #include "settings/animation_settings.h"
 #include "shell/shell_launch_execution.h"
 #include "dock/dock_installed_application.h"
+#include "layout/category_collection_rules.h"
+#include "shell/shortcut_application_rules.h"
+#include "ui/input/private_pointer.h"
+#include "ui/input/touch_input.h"
 
 // Dock launch animation, item activation and application identity resolution.
 
@@ -242,6 +248,141 @@ bool DesktopApp::LaunchPathWithShortcutPolicy(
 {
     return snowdesktop::ShellLaunchWorker::ExecuteInteractive(
         ShellLaunchOwnerHwnd(owner), path, nullptr);
+}
+
+namespace
+{
+using snowdesktop::dock_window_thumbnail::WindowIdentity;
+
+const DockRunningAppInfo* DockRunningAppAtPoint(const DockContainer& dock, POINT point,
+    const std::vector<DockRunningAppInfo>& apps)
+{
+    const auto* item = dock.RunningItemAtPoint(point);
+    if (!item || item->GetRunningIndex() >= apps.size()) return nullptr;
+    const auto& app = apps[item->GetRunningIndex()];
+    return item->GetIdentityKey() == app.identityKey ? &app : nullptr;
+}
+
+WindowIdentity MinimizedDockThumbnailIdentity(const DockRunningAppInfo& app)
+{
+    if (!app.minimizedThumbnail || !IsIconic(app.window)) return {};
+    const auto identity = WindowIdentity::Capture(app.window);
+    return identity.IsCurrent() && identity.Key() == app.identityKey ? identity : WindowIdentity{};
+}
+
+std::wstring DockRunningApplicationLaunchPath(const DockRunningAppInfo& app)
+{
+    auto appId = app.appUserModelId;
+    if (appId.empty() && app.window)
+    {
+        DWORD processId = 0;
+        GetWindowThreadProcessId(app.window, &processId);
+        appId = QueryDockProcessAppUserModelId(processId);
+    }
+    if (snowdesktop::dock_app_identity_rules::IsPackagedAppId(appId) ||
+        (app.executablePath.empty() && !appId.empty()))
+        return L"shell:AppsFolder\\" + appId;
+    return app.executablePath;
+}
+}
+
+size_t DesktopApp::DockApplicationItemAtPoint(const DockContainer& dock, POINT point) const
+{
+    size_t index = items_.size();
+    if (const auto* entry = dock.EntryAtPoint(point))
+    {
+        if (entry->GetEntryType() == DockEntryType::DesktopItem)
+            index = FindItemIndexByKey(entry->GetReference());
+    }
+    else if (const auto* frequent = dock.FrequentItemAtPoint(point))
+        index = frequent->GetItemIndex();
+
+    if (index >= items_.size()) return items_.size();
+    const auto& item = items_[index];
+    if (item.parsingName.empty() || !item.desktopIconClsid.empty()) return items_.size();
+    const bool application = snowdesktop::category_collection_rules::IsProgramItem(
+        PathFindExtensionW(item.parsingName.c_str()), item.isApplicationShortcut, {}, item.shortcutTarget) ||
+        snowdesktop::shortcut_application_rules::LooksLikeApplicationsParsingName(item.parsingName);
+    return application ? index : items_.size();
+}
+
+void DesktopApp::BeginDockMiddleClick(DockContainer& dock, POINT point, WPARAM buttons)
+{
+    if (HasActiveContextMenuSession() || dragSession_.HasContext() ||
+        dragDropController_.IsTransportActive() || snowdesktop::touch_input::routingTouch ||
+        (buttons & (MK_LBUTTON | MK_RBUTTON))) return;
+
+    std::wstring runningKey;
+    std::wstring applicationKey;
+    HWND thumbnailWindow = nullptr;
+    if (const auto* running = DockRunningAppAtPoint(dock, point, dockUnpinnedRunningApps_))
+    {
+        if (running->minimizedThumbnail)
+        {
+            if (dockSettings_.minimizeWindowsIntoApplicationIcon ||
+                !MinimizedDockThumbnailIdentity(*running).window || IsDockWindowClosePending(running->window))
+                return;
+            thumbnailWindow = running->window;
+        }
+        runningKey = running->identityKey;
+    }
+    else if (const size_t index = DockApplicationItemAtPoint(dock, point); index < items_.size())
+        applicationKey = DockItemWindowKey(items_[index]);
+
+    if (runningKey.empty() && applicationKey.empty()) return;
+    const auto* host = FindPersistentDockHost(&dock);
+    const HWND capture = host && IsDockHostedByPersistentHost(&dock) ? host->hwnd : hwnd_;
+    snowdesktop::private_pointer::SetPointerCapture(capture);
+    if (snowdesktop::private_pointer::Capture() != capture) return;
+    // Validate the pressed identity again on release after any Dock relayout.
+    middleButtonWidgetMove_ = true;
+    dockPressedContainer_ = &dock;
+    dockPressedRunningAppKey_ = std::move(runningKey);
+    dockPressedApplicationItemKey_ = std::move(applicationKey);
+    dockPressedTargetWindow_ = thumbnailWindow;
+}
+
+void DesktopApp::FinishDockMiddleClick(POINT point, WPARAM buttons)
+{
+    const bool hasCapture = IsOwnedPointerCaptureWindow(snowdesktop::private_pointer::Capture());
+    const auto* dock = hasCapture && !(buttons & (MK_LBUTTON | MK_RBUTTON))
+        ? GetDockContainerAtPoint(point) : nullptr;
+    WindowIdentity thumbnail;
+    std::wstring applicationKey;
+    std::wstring runningLaunchPath;
+    if (dock && dock == dockPressedContainer_)
+    {
+        if (!dockPressedApplicationItemKey_.empty())
+        {
+            const size_t index = DockApplicationItemAtPoint(*dock, point);
+            if (index < items_.size() && DockItemWindowKey(items_[index]) == dockPressedApplicationItemKey_)
+                applicationKey = std::move(dockPressedApplicationItemKey_);
+        }
+        else if (const auto* running = DockRunningAppAtPoint(*dock, point, dockUnpinnedRunningApps_);
+            running && running->identityKey == dockPressedRunningAppKey_)
+        {
+            if (dockPressedTargetWindow_)
+            {
+                if (running->window == dockPressedTargetWindow_ && !dockSettings_.minimizeWindowsIntoApplicationIcon)
+                    thumbnail = MinimizedDockThumbnailIdentity(*running);
+            }
+            else if (!running->minimizedThumbnail)
+                runningLaunchPath = DockRunningApplicationLaunchPath(*running);
+        }
+    }
+    middleButtonWidgetMove_ = false;
+    ClearDockPressedState();
+    if (hasCapture) ReleaseCapturePreservingPointerState();
+
+    if (!applicationKey.empty())
+        LaunchDesktopItem(FindItemIndexByKey(applicationKey), true, false);
+    else if (!runningLaunchPath.empty())
+    {
+        DismissDockWindowPreviewUntilLeave();
+        LaunchPathWithShortcutPolicy(nullptr, runningLaunchPath);
+    }
+    else if (thumbnail.IsCurrent() && IsIconic(thumbnail.window) && !IsDockWindowClosePending(thumbnail.window))
+        CloseDockWindowFromPreview(thumbnail.window);
 }
 
 bool DesktopApp::LaunchDesktopItem(

@@ -1115,6 +1115,9 @@ private:
     void SelectDockDropResults(const std::vector<DockEntry>& destinations,
         std::optional<std::uint64_t> selectionRevision);
     bool CanPinExistingDesktopPaths(const std::vector<std::wstring>& paths) const;
+    size_t DockApplicationItemAtPoint(const DockContainer& dock, POINT point) const;
+    void BeginDockMiddleClick(DockContainer& dock, POINT point, WPARAM buttons);
+    void FinishDockMiddleClick(POINT point, WPARAM buttons);
     bool LaunchDesktopItem(
         size_t itemIndex, bool animateDockLaunch = false, bool allowDockTray = true);
     std::shared_ptr<snowdesktop::tray::Service> EnsureDockTrayService();
@@ -4251,6 +4254,7 @@ private:
     size_t dockPressedEntry_ = static_cast<size_t>(-1);
     size_t dockPressedFrequentItem_ = static_cast<size_t>(-1);
     std::wstring dockPressedRunningAppKey_;
+    std::wstring dockPressedApplicationItemKey_;
     std::shared_ptr<DockRunningDragState> dockRunningDrag_;
     std::uint64_t dockRunningDragSerial_ = 0;
     snowdesktop::dock_window_rules::DockClickAction

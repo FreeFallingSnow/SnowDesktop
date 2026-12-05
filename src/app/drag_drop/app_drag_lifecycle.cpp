@@ -989,6 +989,7 @@ void DesktopApp::ClearDockPressedState()
     dockPressedEntry_ = static_cast<size_t>(-1);
     dockPressedFrequentItem_ = static_cast<size_t>(-1);
     dockPressedRunningAppKey_.clear();
+    dockPressedApplicationItemKey_.clear();
     dockPressedWindowAction_ =
         snowdesktop::dock_window_rules::DockClickAction::None;
     dockPressedTargetWindow_ = nullptr;
