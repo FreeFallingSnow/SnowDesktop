@@ -296,7 +296,7 @@ struct StartPagePresenter::Impl
     }
     void RefreshLocalizedText()
     {
-        title.Text(L("start.choose"));
+        title.Text(L("start.title"));
         for (auto& group : groups) group.tab.Text(L(SectionTitle(group.section)));
         muxa::AutomationProperties::SetName(root, title.Text());
         muxa::AutomationProperties::SetName(lessons, L("start.choose")); PopulateLessons();
