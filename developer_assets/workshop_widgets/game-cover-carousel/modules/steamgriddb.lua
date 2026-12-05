@@ -263,9 +263,9 @@ function online.action(state, event)
     end
 end
 
-local function button(key, text, id, value, width, enabled)
+local function button(key, text, id, value, width, enabled, textAlign)
     return view.button({key=key,label=text,width=width or "auto",height=34,flexShrink=0,
-        enabled=enabled,padding={horizontal=10},
+        enabled=enabled,padding={horizontal=10},textAlign=textAlign or "center",
         style={background="surface",foreground="textPrimary",borderColor="border",borderWidth=1,cornerRadius=7},
         hoverStyle={background="surfaceVariant"},events={click={id=id,value=value}}})
 end
@@ -324,7 +324,7 @@ function online.panel(state)
         end
     else
         for i,game in ipairs(state.games) do
-            results[#results+1] = button("online.result."..i,game.name,"online.game",i,"fill")
+            results[#results+1] = button("online.result."..i,game.name,"online.game",i,"fill",nil,"start")
         end
     end
     if missingImages and not state.thumbnail and not state.thumbnailRepairScheduled then

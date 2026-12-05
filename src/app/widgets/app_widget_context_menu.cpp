@@ -1492,9 +1492,12 @@ void DesktopApp::ShowWidgetContextMenu(
             return;
         }
         std::unordered_set<std::wstring> occupied;
-        GridSpan span = widgets_[child].gridSpan;
+        const auto stack = snowdesktop::lua_stack::Owner(widgets_, menuWidgetId);
+        if (stack < widgets_.size() ? widgets_[stack].id != stackMenuId : !stackMenuId.empty()) return;
+        const auto releasedIndex = stack < widgets_.size() ? owner : child;
+        GridSpan span = widgets_[releasedIndex].gridSpan;
         const GridCell preferred = widgets_[child].gridCell;
-        auto landing = FindFileGroupReleaseLanding(child, preferred, occupied, &span);
+        auto landing = FindFileGroupReleaseLanding(releasedIndex, preferred, occupied, &span);
         if (!landing)
         {
             GridCell freeCell;
@@ -1519,10 +1522,26 @@ void DesktopApp::ShowWidgetContextMenu(
             widgets_[liveOwner].collectionRendererId != boundRendererId) return;
         auto& collection = widgets_[liveOwner];
         auto& renderer = widgets_[liveChild];
-        if (!IsGroupedWidget(collection) && collection.gridCell.pageId != kDockPageId)
+        const auto liveStack = snowdesktop::lua_stack::Owner(widgets_, collection.id);
+        if (liveStack < widgets_.size() ? widgets_[liveStack].id != stackMenuId : !stackMenuId.empty()) return;
+        const DesktopWidget* retainedFrame = nullptr;
+        if (liveStack < widgets_.size())
         {
-            renderer.gridCell = collection.gridCell;
-            renderer.gridSpan = collection.gridSpan;
+            auto& wrapper = widgets_[liveStack];
+            auto member = std::ranges::find(wrapper.childWidgetIds, collection.id);
+            if (member == wrapper.childWidgetIds.end() ||
+                std::ranges::find(wrapper.childWidgetIds, renderer.id) != wrapper.childWidgetIds.end()) return;
+            *member = renderer.id;
+            if (wrapper.activeCategoryId == collection.id)
+                wrapper.activeCategoryId = renderer.id;
+            retainedFrame = &wrapper;
+        }
+        else if (!IsGroupedWidget(collection) && collection.gridCell.pageId != kDockPageId)
+            retainedFrame = &collection;
+        if (retainedFrame)
+        {
+            renderer.gridCell = retainedFrame->gridCell;
+            renderer.gridSpan = retainedFrame->gridSpan;
             collection.gridCell = *landing;
             collection.gridSpan = span;
         }
