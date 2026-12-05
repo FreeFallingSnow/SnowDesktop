@@ -3121,6 +3121,5 @@
   "settings.gameMode.fullscreenExclusions": "任意全屏排除名单",
   "settings.gameMode.maskDockWidgets": "遮罩 Dock 栏组件区",
   "settings.gameMode.maskStatusInformation": "遮罩状态栏信息区",
-  "settings.gameMode.invalidPath": "请输入有效的 EXE 完整路径。每张名单最多添加 128 个应用。",
-  "settings.gameMode.paused": "游戏模式已暂停"
+  "settings.gameMode.invalidPath": "请输入有效的 EXE 完整路径。每张名单最多添加 128 个应用。"
 }

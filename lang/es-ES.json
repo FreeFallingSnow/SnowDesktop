@@ -3121,6 +3121,5 @@
   "settings.gameMode.fullscreenExclusions": "Lista de exclusión de pantalla completa",
   "settings.gameMode.maskDockWidgets": "Cubrir los componentes del Dock",
   "settings.gameMode.maskStatusInformation": "Cubrir la información de la barra de estado",
-  "settings.gameMode.invalidPath": "Introduce una ruta completa válida a un archivo EXE. Cada lista admite hasta 128 aplicaciones.",
-  "settings.gameMode.paused": "En pausa por el modo de juego"
+  "settings.gameMode.invalidPath": "Introduce una ruta completa válida a un archivo EXE. Cada lista admite hasta 128 aplicaciones."
 }

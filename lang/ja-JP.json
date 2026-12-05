@@ -3121,6 +3121,5 @@
   "settings.gameMode.fullscreenExclusions": "全画面での自動起動から除外するアプリ",
   "settings.gameMode.maskDockWidgets": "Dock のコンポーネント領域を覆う",
   "settings.gameMode.maskStatusInformation": "ステータスバーの情報領域を覆う",
-  "settings.gameMode.invalidPath": "EXE ファイルの有効なフルパスを入力してください。各一覧には最大 128 個のアプリを追加できます。",
-  "settings.gameMode.paused": "ゲームモードで一時停止中"
+  "settings.gameMode.invalidPath": "EXE ファイルの有効なフルパスを入力してください。各一覧には最大 128 個のアプリを追加できます。"
 }

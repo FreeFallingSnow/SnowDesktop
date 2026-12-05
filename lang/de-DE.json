@@ -3121,6 +3121,5 @@
   "settings.gameMode.fullscreenExclusions": "Ausschlussliste für Vollbild-Apps",
   "settings.gameMode.maskDockWidgets": "Dock-Widgets abdecken",
   "settings.gameMode.maskStatusInformation": "Infobereich der Statusleiste abdecken",
-  "settings.gameMode.invalidPath": "Geben Sie einen gültigen vollständigen Pfad zu einer EXE-Datei ein. Pro Liste sind bis zu 128 Apps möglich.",
-  "settings.gameMode.paused": "Im Spielmodus pausiert"
+  "settings.gameMode.invalidPath": "Geben Sie einen gültigen vollständigen Pfad zu einer EXE-Datei ein. Pro Liste sind bis zu 128 Apps möglich."
 }
