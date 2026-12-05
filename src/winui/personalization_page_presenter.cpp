@@ -196,7 +196,6 @@ struct PersonalizationPagePresenter::Impl
     ContinuousControl pinBorderOpacity;
     std::unique_ptr<ThemeLibraryControls> globalThemes, quickThemes, popupThemes, dockThemes, themeTransfers;
     muxc::StackPanel managementRoot;
-    muxc::TextBlock managementTitle;
     SettingsCard fontCard;
     SettingRow fontRow;
     SettingRow tooltipFontSizeRow;
@@ -845,7 +844,7 @@ struct PersonalizationPagePresenter::Impl
         fontCard.content.Children().Append(fontError);
         fontCard.content.Children().Append(tooltipFontSizeRow.root);
         themeTransfers = std::make_unique<ThemeLibraryControls>(localize, "global", true, nullptr, 0, -1, cardStyle);
-        managementRoot = presenter_controls::SettingsSection(managementTitle, themeTransfers->Content());
+        managementRoot.Children().Append(themeTransfers->Content());
         globalThemes->SetCustomContent({widgetAppearanceCard.root});
         quickThemes->SetCustomContent({quickAppearanceContent});
         popupThemes->SetCustomContent({popupAppearanceContent});
@@ -1873,7 +1872,6 @@ struct PersonalizationPagePresenter::Impl
         fontRestartButton.Content(winrt::box_value(L("font.restartNow", L"Restart now")));
         fontRestart.Message(L("font.restartRequired", L"Restart SnowDesktop to apply this font."));
         RefreshFonts();
-        managementTitle.Text(L("themeLibrary.title"));
         SetCardText(themeCard,
             "app.settings.global_theme", L"Global Theme");
         SetCardText(pinBorderCard, "settings.personalization.windowPinBorder", L"Pinned window border");

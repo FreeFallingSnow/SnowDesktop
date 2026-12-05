@@ -117,8 +117,8 @@ template <typename Surface>
 inline void StyleSettingsCard(const Surface& surface)
 {
     surface.Resources().Insert(winrt::box_value(L"SnowDesktopSettingsCard"), winrt::box_value(true));
-    surface.Padding({16.0, 16.0, 16.0, 16.0});
-    surface.MinHeight(68.0);
+    surface.Padding({16.0, 14.0, 16.0, 14.0});
+    surface.MinHeight(64.0);
     surface.CornerRadius({4.0, 4.0, 4.0, 4.0});
     surface.BorderThickness({1.0, 1.0, 1.0, 1.0});
     surface.ClearValue(surface.template try_as<muxc::Grid>()
@@ -142,8 +142,8 @@ inline void StyleSettingsSubrow(const Surface& surface,
 {
     const auto cardKey = winrt::box_value(L"SnowDesktopSettingsCard");
     if (surface.Resources().HasKey(cardKey)) surface.Resources().Remove(cardKey);
-    surface.Padding({16.0 + indent, 8.0, 16.0, 8.0});
-    surface.MinHeight(52.0);
+    surface.Padding({16.0 + indent, 7.0, 16.0, 7.0});
+    surface.MinHeight(50.0);
     surface.CornerRadius({0.0});
     surface.BorderThickness({0.0, first ? 0.0 : 1.0, 0.0, 0.0});
     surface.ClearValue(surface.template try_as<muxc::Grid>()
