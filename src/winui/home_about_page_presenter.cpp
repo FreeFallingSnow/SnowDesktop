@@ -402,8 +402,12 @@ struct HomeAboutPagePresenter::Impl
         aboutRoot.Children().Clear();
         for (const auto& section : {versionSection.root, introductionSection.root,
                  projectSection.root, communitySection.root, authorSection.root,
-                 profileSection.root, copyrightSection.root})
+                 profileSection.root})
             aboutRoot.Children().Append(section);
+        muxc::StackPanel lowerCards;
+        lowerCards.Spacing(controls::kSettingsHeadingGap);
+        lowerCards.Children().Append(copyrightSection.root);
+        aboutRoot.Children().Append(lowerCards);
         muxc::StackPanel creditGroups;
         creditGroups.Spacing(24);
         fullNotices = muxc::HyperlinkButton{};
@@ -423,8 +427,8 @@ struct HomeAboutPagePresenter::Impl
         credits.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
         credits.IsExpanded(false);
         credits.Content(creditGroups);
-        aboutRoot.Children().Append(credits);
-        InitializeSection(advancedSection, cardStyle, aboutRoot);
+        lowerCards.Children().Append(credits);
+        InitializeSection(advancedSection, cardStyle, lowerCards);
         advancedSection.title.Visibility(mux::Visibility::Collapsed);
         advancedToggle = muxc::ToggleSwitch{};
         advancedToggle.HorizontalAlignment(mux::HorizontalAlignment::Right);

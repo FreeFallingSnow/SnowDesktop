@@ -441,9 +441,10 @@ struct ScreenTimePagePresenter::Impl : std::enable_shared_from_this<Impl>
         AddColumn(header, 1);
         AddColumn(header, 0);
         overviewTitle = SectionTitle();
-        overviewTitle.VerticalAlignment(mux::VerticalAlignment::Top);
+        overviewTitle.VerticalAlignment(mux::VerticalAlignment::Center);
         header.Children().Append(overviewTitle);
         range = muxc::SelectorBar{};
+        range.VerticalAlignment(mux::VerticalAlignment::Center);
         dayItem = muxc::SelectorBarItem{};
         weekItem = muxc::SelectorBarItem{};
         range.Items().Append(dayItem);
@@ -497,7 +498,9 @@ struct ScreenTimePagePresenter::Impl : std::enable_shared_from_this<Impl>
         if (cardStyle) appsCard.Style(cardStyle);
         appsCard.Padding({16, 12, 16, 8});
         appsCard.Child(apps);
-        root.Children().Append(presenter_controls::SettingsSection(appsTitle, appsCard));
+        muxc::StackPanel reportActions;
+        reportActions.Spacing(presenter_controls::kSettingsHeadingGap);
+        reportActions.Children().Append(presenter_controls::SettingsSection(appsTitle, appsCard));
 
         clear = muxc::Button{};
         clearRow.Initialize(clear);
@@ -506,7 +509,8 @@ struct ScreenTimePagePresenter::Impl : std::enable_shared_from_this<Impl>
         muxc::Border dataCard;
         presenter_controls::InitializeSettingsGroup(dataCard, nullptr, dataActions, cardStyle);
         presenter_controls::UpdateSettingsSubrows(dataActions, 0);
-        root.Children().Append(dataCard);
+        reportActions.Children().Append(dataCard);
+        root.Children().Append(reportActions);
 
         timer = mux::DispatcherTimer{};
         timer.Interval(std::chrono::seconds(15));

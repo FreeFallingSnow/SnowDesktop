@@ -182,7 +182,7 @@ struct ContextMenuPagePresenter::Impl : std::enable_shared_from_this<Impl>
         });
         revoke.push_back([c = expandAllExtensions, allChanged] { c.Toggled(allChanged); });
         presenter_controls::StyleSettingsSectionHeading(heading);
-        heading.VerticalAlignment(mux::VerticalAlignment::Top);
+        heading.VerticalAlignment(mux::VerticalAlignment::Center);
         muxc::StackPanel titleRow; titleRow.Orientation(muxc::Orientation::Horizontal); titleRow.Spacing(12);
         titleRow.Children().Append(heading);
         refreshIndicator.Orientation(muxc::Orientation::Horizontal); refreshIndicator.Spacing(6);

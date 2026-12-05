@@ -102,12 +102,14 @@ struct StatusBarPagePresenter::Impl
     bool syncing = false, closed = false, active = false, scaleDirty = false, hasSnapshot = false;
     presenter_controls::CoalescedPreviewTimer<double> scalePreview;
     std::wstring L(std::string_view key) const { return localize ? localize(key) : std::wstring{}; }
-    muxc::StackPanel Card(const mux::Style& style, mux::FrameworkElement heading = nullptr)
+    muxc::StackPanel Card(const mux::Style& style, mux::FrameworkElement heading = nullptr,
+        const muxc::StackPanel& parent = nullptr)
     {
         muxc::Border border;
         muxc::StackPanel panel;
         presenter_controls::InitializeSettingsGroup(border, heading, panel, style);
-        root.Children().Append(border); return panel;
+        (parent ? parent : root).Children().Append(border);
+        return panel;
     }
     void Emit(std::function<void(StatusBarSettings&)> edit, bool commit = true)
     {
@@ -312,7 +314,10 @@ struct StatusBarPagePresenter::Impl
         mergedSection.Visibility(mux::Visibility::Collapsed);
         root.Children().Append(mergedSection);
         Title(visibilityTitle);
-        auto visibility = Card(style, visibilityTitle);
+        muxc::StackPanel visibilitySection;
+        visibilitySection.Spacing(presenter_controls::kSettingsHeadingGap);
+        root.Children().Append(visibilitySection);
+        auto visibility = Card(style, visibilityTitle, visibilitySection);
         ToggleRow(visibility, "settings.dock.showOnlyWhenSummoned", "statusBar.showOnlyWhenSummoned",
             &StatusBarSettings::showOnlyWhenSummoned);
         edgeRevealGesture.Width(200);
@@ -332,11 +337,14 @@ struct StatusBarPagePresenter::Impl
             section.Padding({0, 0, 0, 0});
             section.IsExpanded(false);
         }
-        root.Children().Append(leftSection);
+        visibilitySection.Children().Append(leftSection);
         Title(clickTitle);
-        auto clickBehavior = Card(style, clickTitle);
-        root.Children().Append(controlCenterSection);
-        root.Children().Append(infoSection);
+        muxc::StackPanel itemSettings;
+        itemSettings.Spacing(presenter_controls::kSettingsHeadingGap);
+        root.Children().Append(itemSettings);
+        auto clickBehavior = Card(style, clickTitle, itemSettings);
+        itemSettings.Children().Append(controlCenterSection);
+        itemSettings.Children().Append(infoSection);
         muxc::StackPanel itemMonitorRows;
         itemMonitorSection.Content(itemMonitorRows);
         for (std::size_t index = 0; index < itemMonitors.size(); ++index)
@@ -353,7 +361,7 @@ struct StatusBarPagePresenter::Impl
             itemMonitorRows.Children().Append(visibilityEditor.row.root);
         }
         presenter_controls::UpdateSettingsSubrows(itemMonitorRows, 0);
-        root.Children().Append(itemMonitorSection);
+        itemSettings.Children().Append(itemMonitorSection);
         root.Children().Append(appearanceRoot);
         Title(relatedTitle);
         presenter_controls::InitializeSettingsGroup(relatedAppearance, relatedTitle, relatedContent, style);

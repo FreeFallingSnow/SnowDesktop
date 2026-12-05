@@ -834,16 +834,21 @@ struct WidgetsPagePresenter::Impl
         muxc::Border controlIntroCard;
         muxc::StackPanel controlIntroContent;
         controlIntroTitle = muxc::TextBlock{};
+        presenter_controls::StyleSettingsSectionHeading(controlIntroTitle);
         controlIntroDescription = MakeSecondaryText(L"");
+        muxc::StackPanel description;
+        description.Spacing(4.0);
+        description.Children().Append(controlIntroTitle);
+        description.Children().Append(controlIntroDescription);
         muxc::Border descriptionRow;
-        descriptionRow.Child(controlIntroDescription);
+        descriptionRow.Child(description);
         controlIntroContent.Children().Append(descriptionRow);
         agentAccessToggle = muxc::ToggleSwitch{};
         agentAccessRow.Initialize(agentAccessToggle);
         controlIntroContent.Children().Append(agentAccessRow.root);
         presenter_controls::UpdateSettingsSubrows(controlIntroContent, 0.0);
         presenter_controls::InitializeSettingsGroup(
-            controlIntroCard, controlIntroTitle, controlIntroContent, cardStyle);
+            controlIntroCard, nullptr, controlIntroContent, cardStyle);
         controlRoot.Children().Append(controlIntroCard);
 
         InitializeCard(controlSkillCard, cardStyle, controlRoot);

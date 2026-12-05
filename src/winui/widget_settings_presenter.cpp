@@ -513,6 +513,7 @@ struct WidgetSettingsPresenter::Impl
     muxc::TextBlock scriptSettingsTitle{nullptr};
     muxc::StackPanel fieldsHost{nullptr};
     muxc::StackPanel fieldsSection{nullptr}, appearanceSection{nullptr};
+    muxc::StackPanel actionsSection{nullptr};
     SettingsCard ungroupedCard;
     SettingsCard relatedCard;
     muxc::TextBlock relatedTitle;
@@ -737,7 +738,7 @@ struct WidgetSettingsPresenter::Impl
         // by RebuildFields. Appearance remains a separate conditional section.
         scriptSettingsTitle = MakeSectionTitle();
         fieldsHost = muxc::StackPanel{};
-        fieldsHost.Spacing(presenter_controls::kSettingsSectionSpacing);
+        fieldsHost.Spacing(presenter_controls::kSettingsHeadingGap);
         fieldsSection = presenter_controls::SettingsSection(scriptSettingsTitle, fieldsHost);
         root.Children().Append(fieldsSection);
 
@@ -946,6 +947,8 @@ struct WidgetSettingsPresenter::Impl
         presenter_controls::UpdateSettingsSubrows(stylePreviewCard.content, 0.0);
         root.Children().Append(stylePreviewCard.root);
 
+        actionsSection = muxc::StackPanel{};
+        actionsSection.Spacing(presenter_controls::kSettingsHeadingGap);
         InitializeCard(relatedCard);
         relatedCard.root.Style(nullptr);
         relatedCard.root.Child(nullptr);
@@ -968,7 +971,7 @@ struct WidgetSettingsPresenter::Impl
         permissionsRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         relatedCard.content.Children().Append(permissionsRow.root);
         relatedCard.root.Visibility(mux::Visibility::Collapsed);
-        root.Children().Append(relatedCard.root);
+        actionsSection.Children().Append(relatedCard.root);
 
         InitializeCard(resetCard);
         reset = muxc::Button{};
@@ -982,7 +985,8 @@ struct WidgetSettingsPresenter::Impl
         muxa::AutomationProperties::SetAutomationId(resetRow.root, L"WidgetResetRow");
         resetRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         resetCard.content.Children().Append(resetRow.root);
-        root.Children().Append(resetCard.root);
+        actionsSection.Children().Append(resetCard.root);
+        root.Children().Append(actionsSection);
         const auto equalizeActionRows = [permissions = winrt::make_weak(permissionsRow.root),
             restore = winrt::make_weak(resetRow.root), permissionText = winrt::make_weak(permissionsRow.text),
             restoreText = winrt::make_weak(resetRow.text), permissionControl = winrt::make_weak(permissionsRow.controlHost),
@@ -1006,6 +1010,14 @@ struct WidgetSettingsPresenter::Impl
         stylePreviewCard.root.Visibility(mux::Visibility::Collapsed);
         fieldsSection.Visibility(mux::Visibility::Collapsed);
         resetCard.root.Visibility(mux::Visibility::Collapsed);
+        UpdateActionsSectionVisibility();
+    }
+
+    void UpdateActionsSectionVisibility()
+    {
+        const bool showActions = relatedCard.root.Visibility() == mux::Visibility::Visible ||
+            resetCard.root.Visibility() == mux::Visibility::Visible;
+        actionsSection.Visibility(showActions ? mux::Visibility::Visible : mux::Visibility::Collapsed);
     }
 
     void HookStaticEvents()
@@ -2528,6 +2540,7 @@ struct WidgetSettingsPresenter::Impl
             : mux::Visibility::Visible);
         relatedCard.root.Visibility(!packageId.empty() && callbacks.openPackagePermissions
             ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        UpdateActionsSectionVisibility();
 
         followGlobal.IsOn(snapshot.hostAppearance.followPersonalization);
         int selectedTheme = -1;
@@ -2713,6 +2726,15 @@ struct WidgetSettingsPresenter::Impl
             if (found != fieldsByKey.end())
                 PatchField(*found->second, state);
         }
+        presenter_controls::UpdateSettingsSubrows(ungroupedCard.content, 0.0);
+        const bool visibleUngrouped = std::any_of(fields.begin(), fields.end(),
+            [this](const auto& field) {
+                return field->visible && (field->schema.group.empty() ||
+                    !groupPanels.contains(field->schema.group));
+            });
+        ungroupedCard.root.Visibility(visibleUngrouped
+            ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        bool hasPrecedingCard = visibleUngrouped;
         for (auto& group : groups)
         {
             const bool anyVisible = std::any_of(
@@ -2723,17 +2745,14 @@ struct WidgetSettingsPresenter::Impl
             group.root.Visibility(anyVisible
                 ? mux::Visibility::Visible
                 : mux::Visibility::Collapsed);
+            const double headingMargin = hasPrecedingCard && !group.schema.collapsible
+                ? presenter_controls::kSettingsSectionSpacing - presenter_controls::kSettingsHeadingGap
+                : 0.0;
+            group.root.Margin({0, headingMargin, 0, 0});
+            hasPrecedingCard = hasPrecedingCard || anyVisible;
             presenter_controls::UpdateSettingsSubrows(
                 group.content, 0.0);
         }
-        presenter_controls::UpdateSettingsSubrows(ungroupedCard.content, 0.0);
-        const bool visibleUngrouped = std::any_of(fields.begin(), fields.end(),
-            [this](const auto& field) {
-                return field->visible && (field->schema.group.empty() ||
-                    !groupPanels.contains(field->schema.group));
-            });
-        ungroupedCard.root.Visibility(visibleUngrouped
-            ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         const bool anyVisible = std::any_of(fields.begin(), fields.end(),
             [](const auto& field) { return field->visible; });
         fieldsHost.Visibility(anyVisible
@@ -4381,6 +4400,7 @@ void WidgetSettingsPresenter::SetCallbacks(
     impl_->relatedCard.root.Visibility(
         impl_->hasSnapshot && !impl_->packageId.empty() && impl_->callbacks.openPackagePermissions
             ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+    impl_->UpdateActionsSectionVisibility();
     impl_->ReportDiagnostics();
 }
 

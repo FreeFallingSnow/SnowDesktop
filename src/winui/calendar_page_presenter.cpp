@@ -122,7 +122,6 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         schedulesHeader.SetControlAlignment(mux::HorizontalAlignment::Right);
         listHeading = schedulesHeader.label;
         presenter_controls::StyleSettingsSectionHeading(listHeading);
-        schedulesHeader.text.VerticalAlignment(mux::VerticalAlignment::Top);
         muxc::StackPanel schedulesSection;
         schedulesSection.Spacing(presenter_controls::kSettingsHeadingGap);
         root.Children().Append(schedulesSection);
@@ -350,7 +349,6 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         heading.SetControlAlignment(mux::HorizontalAlignment::Right);
         subscriptionsHeading = heading.label;
         presenter_controls::StyleSettingsSectionHeading(subscriptionsHeading);
-        heading.text.VerticalAlignment(mux::VerticalAlignment::Top);
         subscriptionsSection.Children().Append(heading.root);
 
         subscriptionsFeedback.IsClosable(true);

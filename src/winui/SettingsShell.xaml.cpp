@@ -3017,7 +3017,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
     case SettingsPage::ContextMenu:
     {
         muxc::StackPanel menuSection;
-        menuSection.Spacing(snowdesktop::winui::presenter_controls::kSettingsSectionSpacing);
+        menuSection.Spacing(snowdesktop::winui::presenter_controls::kSettingsHeadingGap);
         if (personalizationPage_)
         {
             menuSection.Children().Append(personalizationPage_->MenuContent());

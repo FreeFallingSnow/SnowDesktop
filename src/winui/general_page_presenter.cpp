@@ -718,7 +718,7 @@ struct GeneralPagePresenter::Impl
         });
 
         quickRoot = muxc::StackPanel{};
-        quickRoot.Spacing(presenter_controls::kSettingsSectionSpacing);
+        quickRoot.Spacing(presenter_controls::kSettingsHeadingGap);
         InitializeCard(quickNavigationCard, cardStyle, quickRoot);
         quickNavigationToggle = muxc::ToggleSwitch{};
         quickNavigationToggle.HorizontalAlignment(
