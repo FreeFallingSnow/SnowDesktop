@@ -4,6 +4,9 @@ local api = "https://www.steamgriddb.com/api/v2"
 local keyPageUrl = "https://www.steamgriddb.com/profile/preferences/api"
 local feature = "task.game.artwork.steamGridDb"
 local canOpenKeyPage = widget.hasFeature("task.shell.openUri")
+local canResetScroll = widget.hasFeature("view.scroll.programmatic")
+local thumbnailRepair = "online.thumbnailRepair"
+local resultsKey = "online.results"
 local imagesPerPage = 6
 
 online.supported = widget.hasFeature(feature) and widget.hasFeature("widget.panel")
@@ -26,6 +29,8 @@ local labels = {
     emptyCovers=l10n.tr("lua_widget.game_cover_carousel.online_no_covers"),
     error=l10n.tr("lua_widget.game_cover_carousel.online_failed"),
     saveError=l10n.tr("lua_widget.game_cover_carousel.online_save_failed"),
+    savedLandscape=l10n.tr("lua_widget.game_cover_carousel.online_saved_landscape"),
+    savedPortrait=l10n.tr("lua_widget.game_cover_carousel.online_saved_portrait"),
     choose=l10n.tr("lua_widget.game_cover_carousel.online_use_cover"),
     settings=l10n.tr("lua_widget.game_cover_carousel.online_settings"),
     back=l10n.tr("lua_widget.game_cover_carousel.online_back"),
@@ -56,6 +61,10 @@ end
 
 function online.cancel(state)
     if not state then return end
+    if state.thumbnailRepairScheduled then
+        schedule.cancel(thumbnailRepair)
+        state.thumbnailRepairScheduled = nil
+    end
     for _,key in ipairs({"request","thumbnail","choice"}) do
         local pending = state[key]
         if pending then task.cancel(pending.id);state[key] = nil end
@@ -99,14 +108,29 @@ function online.open(item, format)
     return state
 end
 
+local function thumbnailReady(cover)
+    return cover.image and resource.status(cover.image).state == "ready"
+end
+
 local function nextThumbnail(state)
+    if state.thumbnail then return end
     for _,cover in ipairs(state.covers) do
-        if cover.thumbnail and not cover.attempted then
+        if cover.image and not thumbnailReady(cover) then
+            cover.image,cover.attempted = nil,false
+        end
+        if not cover.image and not cover.attempted then
             cover.attempted = true
-            local id = task.start("game.artwork",{provider="steamgriddb",asset=cover.thumbnail,maxDimension=256})
+            local id = task.start("game.artwork",{provider="steamgriddb",
+                asset=cover.thumbnail or cover.path,maxDimension=256})
             if id then state.thumbnail = {id=id,cover=cover};return end
         end
     end
+end
+
+function online.onSchedule(state, id)
+    if not state or id ~= thumbnailRepair then return end
+    state.thumbnailRepairScheduled = nil
+    nextThumbnail(state)
 end
 
 local function readGames(state, data)
@@ -127,20 +151,23 @@ local function showPage(state, page)
     state.covers,state.page,state.hasNext = {},page,#state.matches >= first+imagesPerPage
     for i=first,math.min(#state.matches,first+imagesPerPage-1) do
         local cover = state.matches[i]
-        if not cover.image or resource.status(cover.image).state ~= "ready" then
+        if not thumbnailReady(cover) then
             cover.image,cover.attempted = nil,false
         end
         state.covers[#state.covers+1] = cover
     end
     if #state.covers == 0 then state.notice = labels.emptyCovers end
+    if canResetScroll then view.scrollTo(resultsKey,0) end
     nextThumbnail(state)
 end
 
 local function readCovers(state, data)
+    local seen = {}
     for _,entry in ipairs(data) do
         local path = type(entry) == "table" and assetPath(entry.url,"grid")
-        if path and type(entry.width) == "number" and type(entry.height) == "number" and
+        if path and not seen[path] and type(entry.width) == "number" and type(entry.height) == "number" and
             entry.width > 0 and entry.width <= 32768 and entry.height > 0 and entry.height <= 32768 then
+            seen[path] = true
             state.matches[#state.matches+1] = {path=path,thumbnail=assetPath(entry.thumb,"thumb"),
                 dimensions=("%d × %d"):format(math.floor(entry.width),math.floor(entry.height))}
             if #state.matches == 48 then break end
@@ -181,8 +208,8 @@ function online.complete(state, event, save)
         local choice = state.choice
         state.choice = nil
         if event.ok and event.value.image and save(state.item,choice.format,choice.path,event.value) then
-            online.cancel(state)
-            widget.closePanel()
+            state.notice = choice.format == "landscape" and labels.savedLandscape or labels.savedPortrait
+            nextThumbnail(state)
         else
             state.notice = labels.saveError
         end
@@ -221,12 +248,17 @@ function online.action(state, event)
             state.keyPageNotice = labels.keyPagePermission
         end
     elseif id == "online.choose" and not state.choice then
-        local cover = state.covers[tonumber(value) or 0]
-        if cover then
-            local path = cover.path
-            local taskId = task.start("game.artwork",{provider="steamgriddb",asset=path,maxDimension=640})
-            if taskId then state.choice = {id=taskId,path=path,format=state.format};state.notice = labels.loading
-            else state.notice = labels.saveError end
+        for _,cover in ipairs(state.covers) do
+            if cover.path == value then
+                local taskId = task.start("game.artwork",{provider="steamgriddb",asset=cover.path,maxDimension=640})
+                if taskId then
+                    state.choice = {id=taskId,path=cover.path,format=state.format}
+                    state.notice = labels.loading
+                else
+                    state.notice = labels.saveError
+                end
+                break
+            end
         end
     end
 end
@@ -276,16 +308,18 @@ function online.panel(state)
     if state.keyPageNotice then
         children[#children+1] = text("online.keyPageNotice",state.keyPageNotice,13,"textSecondary")
     end
-    local results = {}
+    local results,missingImages = {},false
     if state.game then
-        for i,cover in ipairs(state.covers) do
-            local key = "online.cover."..i
-            local art = cover.image and view.image({key=key..".image",source=cover.image,width="fill",height=138,
+        for _,cover in ipairs(state.covers) do
+            local key = "online.cover."..cover.path
+            local ready = thumbnailReady(cover)
+            if cover.image and not ready then missingImages = true end
+            local art = ready and view.image({key=key..".art",source=cover.image,width="fill",height=138,
                 fit="contain",alt=state.game.name}) or
-                view.box({key=key..".placeholder",width="fill",height=138,style={background="surfaceVariant",cornerRadius=7}})
+                view.box({key=key..".art",width="fill",height=138,style={background="surfaceVariant",cornerRadius=7}})
             results[#results+1] = view.column({key=key,width="fill",height=198,gap=5,children={art,
                 text(key..".size",cover.dimensions,12,"textSecondary"),
-                button(key..".use",labels.choose,"online.choose",i,"fill",not state.choice),
+                button(key..".use",labels.choose,"online.choose",cover.path,"fill",not state.choice),
             }})
         end
     else
@@ -293,9 +327,12 @@ function online.panel(state)
             results[#results+1] = button("online.result."..i,game.name,"online.game",i,"fill")
         end
     end
+    if missingImages and not state.thumbnail and not state.thumbnailRepairScheduled then
+        state.thumbnailRepairScheduled = schedule.after(thumbnailRepair,1)
+    end
     local list = state.game and view.grid({key="online.coverGrid",width="fill",height="auto",columns=3,gap=10,children=results})
         or view.column({key="online.games",width="fill",height="auto",gap=6,children=results})
-    children[#children+1] = view.scroll({key="online.results",width="fill",height="fill",children={list}})
+    children[#children+1] = view.scroll({key=resultsKey,width="fill",height="fill",children={list}})
     local footer = {text("online.source","SteamGridDB",12,"textSecondary")}
     if getKey and not needsSetup then footer[#footer+1] = getKey end
     if state.game and (state.page > 0 or state.hasNext) then

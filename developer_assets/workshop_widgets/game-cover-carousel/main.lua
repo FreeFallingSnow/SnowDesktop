@@ -164,9 +164,11 @@ local function render(_, model)
     if not model.preview then
         model.hitLayout,model.hitCards = geometry,cards
         local firstMissing
-        for i=#cards,1,-1 do
-            firstMissing = pending[cards[i].index]
-            if firstMissing then break end
+        if not model.online then
+            for i=#cards,1,-1 do
+                firstMissing = pending[cards[i].index]
+                if firstMissing then break end
+            end
         end
         artwork.visible(model.covers,firstMissing)
     end
@@ -267,6 +269,7 @@ local function action(model, event)
         if not item then return end
         if id == "cover.search" and online.supported then
             online.cancel(model.online)
+            artwork.visible(model.covers,nil)
             model.online = online.open(item,model.hitLayout and model.hitLayout.format)
         elseif edit == "choose" then
             artwork.choose(model.covers,item.id,format)
@@ -303,6 +306,7 @@ local function event(_, model, e)
     elseif e.kind == "frame" and e.id == HOVER_FRAME then
         animateHover(model)
     elseif e.kind == "schedule" then
+        online.onSchedule(model.online,e.id)
         artwork.onSchedule(model.covers,e.id)
     elseif e.kind == "task.complete" then
         if model.launch and e.taskId == model.launch.request and not e.ok then
@@ -318,6 +322,7 @@ local function event(_, model, e)
     elseif e.kind == "panel" and e.action == "closed" then
         online.cancel(model.online)
         model.online = nil
+        widget.invalidate()
     elseif e.kind == "settings.changed" then
         if model.online then
             for _,key in ipairs(e.keys or {}) do
