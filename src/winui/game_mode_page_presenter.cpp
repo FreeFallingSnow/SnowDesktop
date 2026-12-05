@@ -43,6 +43,9 @@ struct GameModePagePresenter::Impl
     muxc::TextBlock protectionTitle, modeTitle, maskTitle;
     SettingRow hotkeyRow;
     HotkeyRecorder hotkey;
+    SettingRow resourceTierRow;
+    muxc::ComboBox resourceTier;
+    winrt::event_token resourceTierToken{};
     std::array<Switch, 4> switches{{
         {"settings.gameMode.automatic", "settings.gameMode.automatic.description", &GameModeSettings::automatic},
         {"settings.gameMode.anyFullscreen", "", &GameModeSettings::anyFullscreen},
@@ -126,6 +129,16 @@ struct GameModePagePresenter::Impl
                 fullscreenExclusions.AppendTo(modeRows);
             }
         }
+        resourceTierRow.Initialize(resourceTier);
+        resourceTierRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        maskRows.Children().Append(resourceTierRow.root);
+        resourceTierToken = resourceTier.SelectionChanged([this](const auto&, const auto&) {
+            const auto selected = resourceTier.SelectedIndex();
+            if (!active || updating || !commitGeneral || selected < 0) return;
+            commitGeneral(generation, [selected](GeneralSettings& general) {
+                general.gameMode.reclaimResources = selected == 1;
+            });
+        });
         presenter_controls::InitializeSettingsGroup(modeGroup, modeTitle, modeRows, cardStyle);
         presenter_controls::InitializeSettingsGroup(maskGroup, maskTitle, maskRows, cardStyle);
         root.Children().Append(modeGroup);
@@ -140,6 +153,7 @@ struct GameModePagePresenter::Impl
     ~Impl()
     {
         hotkey.Close();
+        resourceTier.SelectionChanged(resourceTierToken);
         for (auto& item : switches) item.control.Toggled(item.token);
     }
 
@@ -203,6 +217,17 @@ struct GameModePagePresenter::Impl
         text.clear = L("app.settings.widget.clear");
         text.restoreDefault = L("app.settings.restore_default");
         hotkey.SetText(std::move(text));
+        resourceTierRow.SetText(L("settings.gameMode.resourceTier"),
+            L("settings.gameMode.resourceTier.description"));
+        muxa::AutomationProperties::SetName(resourceTier, resourceTierRow.label.Text());
+        const auto selected = std::max(0, resourceTier.SelectedIndex());
+        const bool wasUpdating = updating;
+        updating = true;
+        resourceTier.Items().Clear();
+        resourceTier.Items().Append(winrt::box_value(L("settings.gameMode.resourceTier.standard")));
+        resourceTier.Items().Append(winrt::box_value(L("settings.gameMode.resourceTier.low")));
+        resourceTier.SelectedIndex(selected);
+        updating = wasUpdating;
         for (auto& item : switches)
         {
             item.row.SetText(L(item.key), *item.explanation ? L(item.explanation) : std::wstring{});
@@ -229,6 +254,7 @@ void GameModePagePresenter::ApplySnapshot(const SettingsSnapshot& snapshot)
     impl_->generation = snapshot.generation;
     const auto& game = snapshot.values.general.gameMode;
     impl_->updating = true;
+    impl_->resourceTier.SelectedIndex(game.reclaimResources ? 1 : 0);
     for (auto& item : impl_->switches) item.control.IsOn(game.*item.field);
     const HotkeyChord chord{game.hotkeyModifiers, game.hotkeyVirtualKey};
     if (generationChanged || impl_->appliedHotkey != chord)
@@ -261,6 +287,7 @@ mux::UIElement GameModePagePresenter::Content() const { return impl_->root; }
 mux::FrameworkElement GameModePagePresenter::FocusTarget(std::string_view id) const
 {
     if (id == "gameMode.hotkey") return impl_->hotkey.FocusTarget();
+    if (id == "gameMode.reclaimResources") return impl_->resourceTier;
     if (id == "gameMode.games") return impl_->games.FocusTarget(false);
     if (id == "gameMode.fullscreenExclusions") return impl_->fullscreenExclusions.FocusTarget(false);
     if (id == "gameMode.dockProtection") return impl_->protection.FocusTarget(true);

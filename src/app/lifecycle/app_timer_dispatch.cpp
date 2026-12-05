@@ -755,6 +755,7 @@ void DesktopApp::OnTimer(WPARAM timerId)
             snowdesktop::performance::Scope trace("shared.maintenance", "hidden_surfaces.trim");
             TrimHiddenDesktopWidgetSurfaces();
         }
+        ReclaimGameModeResourcesIfDue();
         if (uiAnimationScheduler_.DiagnosticsEnabled())
         {
             snowdesktop::performance::Scope trace("shared.maintenance", "diagnostics.publish");

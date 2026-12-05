@@ -1619,6 +1619,40 @@ void WidgetEngine::SetWidgetSamplingPaused(const std::wstring& widgetId, bool pa
     }
 }
 
+void WidgetEngine::TrimHiddenRenderCaches()
+{
+    if (!d2dState_) return;
+    auto& render = *d2dState_;
+    render.packageImageCache.DiscardPreparedImages();
+    bool hasVisibleWidget = false;
+    for (const auto& widget : widgets_)
+    {
+        if (!widget.valid) continue;
+        if (widget.hostVisible)
+        {
+            hasVisibleWidget = true;
+            continue;
+        }
+        render.backgroundCache.Erase(widget.widgetId);
+        render.runtimeImageCache.ClearWidgetBitmaps(widget.widgetId);
+    }
+
+    std::erase_if(render.imageCache, [&](const auto& entry) {
+        const auto& [key, bitmap] = entry;
+        if (render.packageImageCache.HasRenderDemand(key)) return false;
+        render.imageSamplingCache.Remove(bitmap.Get());
+        render.imageCacheRevisions.erase(key);
+        return true;
+    });
+    if (!hasVisibleWidget)
+    {
+        render.textLayoutCache.Clear();
+        render.textGlowCache.Clear();
+        render.imageSamplingCache.Clear();
+        ClearShellIconBitmaps(&render);
+    }
+}
+
 void WidgetEngine::SetAllWidgetDesktopVisible(bool visible)
 {
     for (auto& widget : widgets_)

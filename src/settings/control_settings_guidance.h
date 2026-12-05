@@ -191,6 +191,7 @@ inline constexpr auto Fields<GameModeSettings> = std::to_array<Description>({
     {"maskStatusInformation", "Pauses status bar information and masks its regions in game mode. Adjacent masked information and Dock widget regions on the left of a merged bar share one clickable mask."},
     {"games", "Contains up to 128 absolute Windows executable paths. A matching foreground game activates automatic game mode in any window mode. The paths must be unique and absent from fullscreenExclusions."},
     {"fullscreenExclusions", "Contains up to 128 unique absolute Windows executable paths exempt from the anyFullscreen trigger. Use games for apps that should trigger in any window mode."},
+    {"reclaimResources", "Selects Reduce resource usage when true, or Standard when false. Defaults to false. After game mode stays active for about three seconds, the host discards unused widget render caches and asks Direct2D to release unused resources. With both bar masks enabled it also trims unused DXGI driver buffers. Widget state and live image sources are retained. The next draw may rebuild caches."},
 });
 
 template<>

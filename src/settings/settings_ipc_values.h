@@ -111,7 +111,7 @@ SD_IPC_FIELDS(runtime_modules::Snapshot, v.policyRevision, v.modules, v.explorer
 SD_IPC_FIELDS(runtime_modules::Policy, v.allowed);
 SD_IPC_FIELDS(GameModeSettings,
     v.hotkeyModifiers, v.hotkeyVirtualKey, v.automatic, v.anyFullscreen,
-    v.maskDockWidgets, v.maskStatusInformation, v.games, v.fullscreenExclusions);
+    v.maskDockWidgets, v.maskStatusInformation, v.games, v.fullscreenExclusions, v.reclaimResources);
 SD_IPC_FIELDS(GeneralSettings,
     v.showAdvancedSettings, v.agentOperationsEnabled, v.steamShowRunningStatus, v.steamRoomVisible, v.runtimeModules,
     v.diagnosticLogModules, v.autoStartEnabled, v.softwareDesktopEnabled, v.demoModeEnabled, v.doubleClickHideDesktop,

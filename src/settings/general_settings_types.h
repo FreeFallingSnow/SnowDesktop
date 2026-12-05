@@ -27,6 +27,7 @@ struct GameModeSettings
     bool anyFullscreen = false;
     bool maskDockWidgets = false;
     bool maskStatusInformation = false;
+    bool reclaimResources = false;
     std::vector<std::wstring> games;
     std::vector<std::wstring> fullscreenExclusions;
 

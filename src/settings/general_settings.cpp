@@ -312,6 +312,7 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
         boolean("anyFullscreen", game.anyFullscreen);
         boolean("maskDockWidgets", game.maskDockWidgets);
         boolean("maskStatusInformation", game.maskStatusInformation);
+        boolean("reclaimResources", game.reclaimResources);
         keyCode("hotkeyModifiers", game.hotkeyModifiers);
         keyCode("hotkeyVirtualKey", game.hotkeyVirtualKey);
         paths("games", game.games);
@@ -409,6 +410,7 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
          << ",\"anyFullscreen\":" << (game.anyFullscreen ? "true" : "false")
          << ",\"maskDockWidgets\":" << (game.maskDockWidgets ? "true" : "false")
          << ",\"maskStatusInformation\":" << (game.maskStatusInformation ? "true" : "false")
+         << ",\"reclaimResources\":" << (game.reclaimResources ? "true" : "false")
          << ",\"games\":";
     writePaths(game.games);
     file << ",\"fullscreenExclusions\":";

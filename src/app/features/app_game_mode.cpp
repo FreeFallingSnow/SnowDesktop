@@ -2,6 +2,7 @@
 #include "common/l10n.h"
 #include "common/utils.h"
 #include "app/dock/dock_platform_helpers.h"
+#include "diagnostics/performance_trace.h"
 #include "dock/dock_fullscreen_policy.h"
 #include "navigation/navigation_settings.h"
 #include "platform/foreground_fullscreen.h"
@@ -11,6 +12,7 @@
 #include "widget/runtime/widget_engine.h"
 
 #include <algorithm>
+#include <dxgi1_3.h>
 
 void DesktopApp::ApplyGameModeSettings()
 {
@@ -116,10 +118,18 @@ void DesktopApp::ApplyGameModePresentation(GameModeTrigger trigger)
     const bool active = trigger != GameModeTrigger::None;
     const bool dockMasked = active && generalSettings_.gameMode.maskDockWidgets;
     const bool informationMasked = active && generalSettings_.gameMode.maskStatusInformation;
+    const bool reclaimResources = active && generalSettings_.gameMode.reclaimResources;
     const bool desktopChanged = gameMode_.active != active;
     const bool dockChanged = gameMode_.dockMasked != dockMasked;
     const bool informationChanged = gameMode_.informationMasked != informationMasked;
     const bool triggerChanged = gameMode_.trigger != trigger;
+    const bool reclaimChanged = gameMode_.reclaimResources != reclaimResources;
+    if (reclaimChanged || dockChanged || informationChanged)
+    {
+        constexpr ULONGLONG reclaimDelayMs = 3000;
+        gameMode_.reclaimResources = reclaimResources;
+        gameMode_.reclaimAt = reclaimResources ? GetTickCount64() + reclaimDelayMs : 0;
+    }
     if (!desktopChanged && !dockChanged && !informationChanged && !triggerChanged) return;
     gameMode_.trigger = trigger;
     gameMode_.active = active;
@@ -148,6 +158,27 @@ void DesktopApp::ApplyGameModePresentation(GameModeTrigger trigger)
     }
     if ((dockChanged || informationChanged) && statusBar_)
         statusBar_->SetGameModeMasks(dockMasked, informationMasked);
+}
+
+void DesktopApp::ReclaimGameModeResourcesIfDue()
+{
+    if (!gameMode_.reclaimAt || GetTickCount64() < gameMode_.reclaimAt ||
+        compositionPaintInProgress_ || IsAnyPersistentDockHostPainting() ||
+        floatingPopupCompositionPaintInProgress_)
+        return;
+
+    gameMode_.reclaimAt = 0;
+    snowdesktop::performance::Scope trace("shared.maintenance", "game_mode.reclaim_resources");
+    if (widgetEngine_) widgetEngine_->TrimHiddenRenderCaches();
+    if (d2dDevice_) d2dDevice_->ClearResources();
+    if (gameMode_.dockMasked && gameMode_.informationMasked && d3dDevice_)
+    {
+        // The Dock and status bar still draw live controls on this device.
+        // Leave their bindings intact and let DXGI evict its unused buffers.
+        ComPtr<IDXGIDevice3> dxgiDevice;
+        if (SUCCEEDED(d3dDevice_.As(&dxgiDevice)))
+            dxgiDevice->Trim();
+    }
 }
 
 void DesktopApp::DrawGameModeMask(ID2D1DeviceContext* context, RECT bounds, UINT dpi,

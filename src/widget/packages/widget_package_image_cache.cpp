@@ -326,6 +326,15 @@ std::size_t WidgetPackageImageCache::PreparedBytes() const noexcept
     return preparedBytes_;
 }
 
+void WidgetPackageImageCache::DiscardPreparedImages()
+{
+    if (!PrewarmPending())
+    {
+        prepared_.clear();
+        preparedBytes_ = 0;
+    }
+}
+
 const PackageImageSource* WidgetPackageImageCache::Fail(
     const std::string& contentKey, PackageImageAcquireError* error)
 {
@@ -653,6 +662,12 @@ void WidgetPackageImageCache::ForgetOwner(const std::string& prefix)
             return value.first.starts_with(prefix);
         });
     }
+}
+
+bool WidgetPackageImageCache::HasRenderDemand(const std::string& key) const noexcept
+{
+    const auto found = sources_.find(key);
+    return found != sources_.end() && !found->second.demands.empty();
 }
 
 void WidgetPackageImageCache::UpdateDemand(Entry& entry, Clock::time_point now)

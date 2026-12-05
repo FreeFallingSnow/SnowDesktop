@@ -382,6 +382,13 @@ void WidgetRuntimeImageCache::ClearBitmaps()
     bitmaps_.clear();
 }
 
+void WidgetRuntimeImageCache::ClearWidgetBitmaps(const std::wstring& widgetId)
+{
+    for (const auto& [key, image] : images_)
+        if (image.ownerWidgetId == widgetId)
+            EraseBitmap(key);
+}
+
 WidgetRuntimeImageCache::Usage WidgetRuntimeImageCache::Measure() const
 {
     Usage usage;

@@ -1384,6 +1384,7 @@ private:
     void HandleScreenTimeSession(WPARAM wp);
     void FlushScreenTime();
     void ApplyGameModeSettings();
+    void ReclaimGameModeResourcesIfDue();
     void RefreshGameMode();
     void QueueGameModeFullscreenRefresh(HWND window);
     enum class GameModeTrigger { None, Shortcut, ListedGame, Fullscreen };
@@ -4434,6 +4435,8 @@ private:
         GameModeTrigger trigger = GameModeTrigger::None;
         bool dockMasked = false;
         bool informationMasked = false;
+        bool reclaimResources = false;
+        ULONGLONG reclaimAt = 0;
         bool refreshQueued = false;
         bool hotkeyRegistered = false;
         UINT hotkeyModifiers = 0;

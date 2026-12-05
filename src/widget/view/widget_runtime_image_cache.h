@@ -42,6 +42,7 @@ public:
         std::string_view token);
     bool ContainsImmutableBitmap(ID2D1Bitmap* bitmap) const;
     void ClearBitmaps();
+    void ClearWidgetBitmaps(const std::wstring& widgetId);
 
     struct OwnerUsage
     {

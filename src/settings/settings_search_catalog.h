@@ -592,6 +592,7 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::GameMode, "gameMode.fullscreenExclusions", "settings.gameMode.fullscreenExclusions", "settings.gameMode.page"},
     {SettingsPage::GameMode, "gameMode.maskDockWidgets", "settings.gameMode.maskDockWidgets", "settings.gameMode.page"},
     {SettingsPage::GameMode, "gameMode.maskStatusInformation", "settings.gameMode.maskStatusInformation", "settings.gameMode.page"},
+    {SettingsPage::GameMode, "gameMode.reclaimResources", "settings.gameMode.resourceTier", "settings.gameMode.resourceTier.description"},
     {SettingsPage::GameMode, "gameMode.dockProtection", "settings.dock.fullscreenPolicy", "settings.gameMode.page"},
     {SettingsPage::GameMode, "gameMode.dockExceptions", "settings.dock.fullscreenExceptions", "settings.gameMode.page"},
     {SettingsPage::Dock, "dock.trayApplications",
