@@ -23,7 +23,7 @@ end
 -- RFC 3339 dates from Go use an explicit offset. Convert to UTC before formatting.
 local function timestamp(value)
     if type(value) == "number" and value > 0 then
-        return value < 1e11 and value * 1000 or value
+        return math.floor(value < 1e11 and value * 1000 or value)
     end
     if type(value) ~= "string" then return nil end
     local y, m, d, h, mi, s, fraction, zone =
@@ -43,8 +43,9 @@ local function timestamp(value)
     local month = m + (m > 2 and -3 or 9)
     local days = era * 146097 + year * 365 + math.floor(year / 4) - math.floor(year / 100)
         + math.floor((153 * month + 2) / 5) + d - 1 - 719468
-    return (days * 86400 + tonumber(h) * 3600 + (tonumber(mi) - offset) * 60
-        + tonumber(s) + (tonumber(fraction) or 0)) * 1000
+    local seconds = days * 86400 + tonumber(h) * 3600 + (tonumber(mi) - offset) * 60 + tonumber(s)
+    local milliseconds = math.floor((tonumber(fraction) or 0) * 1000)
+    return seconds * 1000 + milliseconds
 end
 
 local function percent(value)
@@ -129,7 +130,7 @@ function M.history(payload)
                         and earliest.left > current.left and current.left > 0 then
                         local projected = current.at + (current.at - earliest.at) * current.left
                             / (earliest.left - current.left)
-                        if projected < current.reset then emptyAt = projected end
+                        if projected < current.reset then emptyAt = math.floor(projected) end
                     end
                     windows[label] = { values = series, emptyAt = emptyAt }
                 end

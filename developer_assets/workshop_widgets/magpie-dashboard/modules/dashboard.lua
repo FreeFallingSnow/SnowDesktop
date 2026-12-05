@@ -37,12 +37,13 @@ local function labels()
 end
 
 local function palette(context)
+    local opacity = context.accessibility.highContrast and 1 or 0.72
     if context.theme.mode == "light" then
         return { card = 0xF6F6FA, border = 0xDCDCE8, tab = 0xE5E5F2, accent = 0x5046BA,
-            positive = 0x24745C, warning = 0xA8442E, track = 0xD6D7E4 }
+            positive = 0x24745C, warning = 0xA8442E, track = 0xD6D7E4, cardOpacity = opacity }
     end
     return { card = 0x222437, border = 0x41445D, tab = 0x373858, accent = 0xACA8FF,
-        positive = 0x8CE2C1, warning = 0xFFAA99, track = 0x4B4F68 }
+        positive = 0x8CE2C1, warning = 0xFFAA99, track = 0x4B4F68, cardOpacity = opacity }
 end
 
 local function text(key, value, size, color, options)
@@ -96,7 +97,8 @@ end
 
 local function card(key, colors, children)
     return view.column({ key = key, width = "fill", padding = 10, gap = 6, alignItems = "stretch",
-        style = { background = colors.card, borderColor = colors.border, borderWidth = 1, cornerRadius = 11 },
+        style = { background = colors.card, borderColor = colors.border, borderWidth = 1,
+            cornerRadius = 11, opacity = colors.cardOpacity },
         children = children })
 end
 
