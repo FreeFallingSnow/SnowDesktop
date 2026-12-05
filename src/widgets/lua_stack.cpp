@@ -29,15 +29,6 @@ bool IsMemberType(DesktopWidgetType type)
     return type == DesktopWidgetType::LuaScript || SupportsStorageRenderer(type);
 }
 
-bool HasNativeGroup(const std::vector<DesktopWidget>& widgets, const DesktopWidget& widget)
-{
-    using Type = DesktopWidgetType;
-    if (widget.type == Type::Collection)
-        return widget_groups::FindParent(widgets, widget.id, Type::CollectionGroup).has_value();
-    if (widget.type == Type::FileCategories || widget.type == Type::FolderMapping)
-        return widget_groups::FindParent(widgets, widget.id, Type::FileGroup).has_value();
-    return false;
-}
 }
 
 bool IsSurface(DesktopWidgetType type) noexcept
@@ -268,8 +259,8 @@ bool CanCombine(const std::vector<DesktopWidget>& widgets, size_t source, size_t
         !IsDesktopSurface(widgets[source].type) || !IsDesktopSurface(widgets[target].type) ||
         (!IsSurface(widgets[source].type) && !IsSurface(widgets[target].type)) ||
         Owner(widgets, widgets[source].id) < widgets.size() ||
-        Owner(widgets, widgets[target].id) < widgets.size() || HasNativeGroup(widgets, widgets[source]) ||
-        HasNativeGroup(widgets, widgets[target])) return false;
+        Owner(widgets, widgets[target].id) < widgets.size() || widget_groups::HasNativeGroup(widgets, widgets[source]) ||
+        widget_groups::HasNativeGroup(widgets, widgets[target])) return false;
     const auto& targetPlacement = widgets[target].barPlacement;
     const bool dock = IsDockWidgetPosition(targetPlacement.position);
     if (targetPlacement.ReplacesDesktop() && !dock) return false;
@@ -401,7 +392,7 @@ void Normalize(std::vector<DesktopWidget>& widgets)
             const auto child = std::find_if(widgets.begin(), widgets.end(), [&](const auto& w) {
                 return w.id == id && IsMemberType(w.type) && !w.barPlacement.ReplacesDesktop();
             });
-            if (child == widgets.end() || HasNativeGroup(widgets, *child) || claimed.contains(id)) return true;
+            if (child == widgets.end() || widget_groups::HasNativeGroup(widgets, *child) || claimed.contains(id)) return true;
             if (IsStorageMember(*child))
             {
                 if (hasStorage || dock || child->barPlacement.OnBar()) return true;

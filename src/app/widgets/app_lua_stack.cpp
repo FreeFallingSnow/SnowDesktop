@@ -2,6 +2,7 @@
 #include "widgets/collection_renderer_binding.h"
 #include "widgets/lua_logical_slot.h"
 #include "widgets/lua_stack.h"
+#include "widgets/widget_group_membership.h"
 #include "widget/runtime/widget_engine.h"
 #include "widget/runtime/widget_instance_manifest.h"
 #include "dock/dock_stack_indicator.h"
@@ -423,13 +424,9 @@ bool DesktopApp::CommitLuaStackMemberDrag(GridCell targetCell, const snowdesktop
     moving->minGridSpan = moving->maxGridSpan = span;
     const auto order = BuildMonitorRenderOrder();
     snowdesktop::widget_displacement::Services services;
-    services.grouped = [&](const DesktopWidget& widget) {
-        if (widget.barPlacement.ReplacesDesktop()) return true;
-        if (snowdesktop::lua_stack::Owner(proposed, widget.id) < proposed.size()) return true;
-        if (widget.collectionRenderer && snowdesktop::collection_renderer::Owner(proposed, widget.id) < proposed.size())
-            return true;
-        if (SupportsStorageRenderer(widget.type) && widget.id == memberId) return false;
-        return widget.type != DesktopWidgetType::LuaScript && IsGroupedWidget(widget);
+    services.grouped = [&proposed](const DesktopWidget& widget) {
+        // A dissolved stack's remaining member reserves the former stack footprint.
+        return widget.barPlacement.ReplacesDesktop() || snowdesktop::widget_groups::HasOwner(proposed, widget);
     };
     services.owned = [this](const auto& item) { return IsItemInAnyWidget(item); };
     services.generatePageId = [this] { return GeneratePageId(); };

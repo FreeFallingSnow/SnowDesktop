@@ -52,13 +52,7 @@ size_t DesktopApp::FindFileGroupIndexForChild(
 bool DesktopApp::IsGroupedWidget(
     const DesktopWidget& widget) const
 {
-    if (widget.collectionRenderer && snowdesktop::collection_renderer::Owner(widgets_, widget.id) < widgets_.size()) return true;
-    if (snowdesktop::lua_stack::IsDesktopSurface(widget.type) &&
-        snowdesktop::lua_stack::Owner(widgets_, widget.id) < widgets_.size()) return true;
-    if (IsGroupedCollection(widget)) return true;
-    return (widget.type == DesktopWidgetType::FileCategories ||
-            widget.type == DesktopWidgetType::FolderMapping) &&
-        FindFileGroupIndexForChild(widget.id) < widgets_.size();
+    return snowdesktop::widget_groups::HasOwner(widgets_, widget);
 }
 
 DesktopWidget* DesktopApp::ResolveWidgetContentViewData(DesktopWidget* widget) const
