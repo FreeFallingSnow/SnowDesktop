@@ -379,7 +379,10 @@ struct BackupDataPagePresenter::Impl
         layoutCard.content.Children().Append(noLayoutBackups);
         layoutCard.content.Children().Append(layoutList);
 
-        InitializeCard(fullBackupCard, cardStyle, root);
+        muxc::StackPanel fullBackupAndActions;
+        fullBackupAndActions.Spacing(presenter_controls::kSettingsHeadingGap);
+        root.Children().Append(fullBackupAndActions);
+        InitializeCard(fullBackupCard, cardStyle, fullBackupAndActions);
         fullBackupCard.description.Visibility(mux::Visibility::Collapsed);
         fullBackupActionBar = NewCommandBar();
         fullBackupActionBar.HorizontalAlignment(mux::HorizontalAlignment::Right);
@@ -416,7 +419,7 @@ struct BackupDataPagePresenter::Impl
 
         muxc::StackPanel dataActions;
         dataActions.Spacing(8.0);
-        root.Children().Append(dataActions);
+        fullBackupAndActions.Children().Append(dataActions);
         InitializeCard(migrationCard, cardStyle, dataActions, false);
         migrationCard.description.Visibility(mux::Visibility::Collapsed);
         migrateButton = NewButton();

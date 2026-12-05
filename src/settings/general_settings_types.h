@@ -24,7 +24,7 @@ struct GameModeSettings
     UINT hotkeyModifiers = 0;
     UINT hotkeyVirtualKey = 0;
     bool automatic = false;
-    bool anyFullscreen = true;
+    bool anyFullscreen = false;
     bool maskDockWidgets = false;
     bool maskStatusInformation = false;
     std::vector<std::wstring> games;
