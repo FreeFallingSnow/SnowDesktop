@@ -10,16 +10,16 @@
   "license": "MIT",
   "name": "Magpie Dashboard",
   "nameKey": "lua_widget.magpie_dashboard.name",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "description": "View Magpie quotas, usage, and routing on your desktop.",
   "descriptionKey": "lua_widget.magpie_dashboard.description",
   "defaultSize": {
-    "columns": 5,
-    "rows": 5
-  },
-  "minSize": {
     "columns": 4,
     "rows": 4
+  },
+  "minSize": {
+    "columns": 2,
+    "rows": 2
   },
   "previewData": {
     "variants": [
@@ -38,6 +38,24 @@
         "storage": {
           "previewPage": "routing"
         }
+      },
+      {
+        "id": "compact",
+        "title": "Compact",
+        "titleKey": "lua_widget.magpie_dashboard.compact_size",
+        "size": {
+          "columns": 2,
+          "rows": 2
+        }
+      },
+      {
+        "id": "wide",
+        "title": "Wide",
+        "titleKey": "lua_widget.magpie_dashboard.wide_size",
+        "size": {
+          "columns": 6,
+          "rows": 2
+        }
       }
     ]
   },
@@ -45,6 +63,12 @@
     "network.internet"
   ],
   "requiredFeatures": [
+    "draw.advanced",
+    "draw.immediate",
+    "draw.text.inkAlignment",
+    "interaction.keyboard",
+    "interaction.region",
+    "interaction.tooltip",
     "l10n.basic",
     "l10n.format",
     "lifecycle.event",
@@ -68,12 +92,16 @@
     "view.keyboardNavigation.basic",
     "view.scroll",
     "view.scroll.edgeFade",
+    "view.surface.panel",
+    "view.surface.popover",
     "view.text.flow",
     "view.text.inkAlignment",
     "view.theme.tokens",
     "view.tooltip",
     "view.tree.core",
-    "widget.context"
+    "widget.context",
+    "widget.panel",
+    "widget.popover"
   ],
   "locales": {
     "en-US": {
@@ -130,7 +158,11 @@
       "lua_widget.magpie_dashboard.pace_legend": "Solid: measured remaining quota. Dashed: an even pace to reset.",
       "lua_widget.magpie_dashboard.even_at": "Even pace: {0} left",
       "lua_widget.magpie_dashboard.pace_summary": "Used {0} · Even pace {1}",
-      "lua_widget.magpie_dashboard.lasts_until_reset": "Lasts through the reset at this pace"
+      "lua_widget.magpie_dashboard.lasts_until_reset": "Lasts through the reset at this pace",
+      "lua_widget.magpie_dashboard.details": "Details",
+      "lua_widget.magpie_dashboard.close": "Close",
+      "lua_widget.magpie_dashboard.compact_size": "Compact",
+      "lua_widget.magpie_dashboard.wide_size": "Wide"
     },
     "zh-CN": {
       "lua_widget.magpie_dashboard.name": "Magpie 面板",
@@ -186,7 +218,11 @@
       "lua_widget.magpie_dashboard.pace_legend": "实线为实际剩余额度，虚线为匀速消耗参考。",
       "lua_widget.magpie_dashboard.even_at": "匀速参考剩余 {0}",
       "lua_widget.magpie_dashboard.pace_summary": "已用 {0} · 匀速参考 {1}",
-      "lua_widget.magpie_dashboard.lasts_until_reset": "按当前速度可用至重置"
+      "lua_widget.magpie_dashboard.lasts_until_reset": "按当前速度可用至重置",
+      "lua_widget.magpie_dashboard.details": "详情",
+      "lua_widget.magpie_dashboard.close": "关闭",
+      "lua_widget.magpie_dashboard.compact_size": "紧凑",
+      "lua_widget.magpie_dashboard.wide_size": "宽版"
     },
     "zh-TW": {
       "lua_widget.magpie_dashboard.name": "Magpie 面板",
@@ -242,12 +278,16 @@
       "lua_widget.magpie_dashboard.pace_legend": "實線為實際剩餘額度，虛線為均速消耗參考。",
       "lua_widget.magpie_dashboard.even_at": "均速參考剩餘 {0}",
       "lua_widget.magpie_dashboard.pace_summary": "已用 {0} · 均速參考 {1}",
-      "lua_widget.magpie_dashboard.lasts_until_reset": "按目前速度可用至重設"
+      "lua_widget.magpie_dashboard.lasts_until_reset": "按目前速度可用至重設",
+      "lua_widget.magpie_dashboard.details": "詳情",
+      "lua_widget.magpie_dashboard.close": "關閉",
+      "lua_widget.magpie_dashboard.compact_size": "精簡",
+      "lua_widget.magpie_dashboard.wide_size": "寬版"
     },
     "de-DE": {
       "lua_widget.magpie_dashboard.name": "Magpie-Übersicht",
       "lua_widget.magpie_dashboard.description": "Kontingente, Nutzung und Routing von Magpie auf dem Desktop anzeigen.",
-      "lua_widget.magpie_dashboard.quota": "Kontingente",
+      "lua_widget.magpie_dashboard.quota": "Limits",
       "lua_widget.magpie_dashboard.usage": "Nutzung",
       "lua_widget.magpie_dashboard.routing": "Routing",
       "lua_widget.magpie_dashboard.refresh": "Aktualisieren",
@@ -293,12 +333,16 @@
       "lua_widget.magpie_dashboard.card_light": "Hell",
       "lua_widget.magpie_dashboard.card_dark": "Dunkel",
       "lua_widget.magpie_dashboard.balance_trend": "Guthabenverlauf",
-      "lua_widget.magpie_dashboard.remaining_trend": "Verbleibendes Kontingent · {0}",
+      "lua_widget.magpie_dashboard.remaining_trend": "{0} · Rest",
       "lua_widget.magpie_dashboard.card_follow": "Widget-Design übernehmen",
       "lua_widget.magpie_dashboard.pace_legend": "Durchgezogen: gemessener Rest. Gestrichelt: gleichmäßiger Verbrauch.",
       "lua_widget.magpie_dashboard.even_at": "Gleichmäßig: {0} übrig",
-      "lua_widget.magpie_dashboard.pace_summary": "Verbraucht {0} · Gleichmäßig {1}",
-      "lua_widget.magpie_dashboard.lasts_until_reset": "Reicht bei diesem Tempo bis zur Erneuerung"
+      "lua_widget.magpie_dashboard.pace_summary": "Verbraucht {0} · Soll {1}",
+      "lua_widget.magpie_dashboard.lasts_until_reset": "Reicht bei diesem Tempo bis zur Erneuerung",
+      "lua_widget.magpie_dashboard.details": "Details",
+      "lua_widget.magpie_dashboard.close": "Schließen",
+      "lua_widget.magpie_dashboard.compact_size": "Kompakt",
+      "lua_widget.magpie_dashboard.wide_size": "Breit"
     },
     "es-419": {
       "lua_widget.magpie_dashboard.name": "Panel de Magpie",
@@ -354,7 +398,11 @@
       "lua_widget.magpie_dashboard.pace_legend": "Línea continua: cuota restante. Discontinua: consumo uniforme.",
       "lua_widget.magpie_dashboard.even_at": "Ritmo uniforme: queda {0}",
       "lua_widget.magpie_dashboard.pace_summary": "Usado {0} · Ritmo uniforme {1}",
-      "lua_widget.magpie_dashboard.lasts_until_reset": "A este ritmo dura hasta el reinicio"
+      "lua_widget.magpie_dashboard.lasts_until_reset": "A este ritmo dura hasta el reinicio",
+      "lua_widget.magpie_dashboard.details": "Detalles",
+      "lua_widget.magpie_dashboard.close": "Cerrar",
+      "lua_widget.magpie_dashboard.compact_size": "Compacto",
+      "lua_widget.magpie_dashboard.wide_size": "Ancho"
     },
     "es-ES": {
       "lua_widget.magpie_dashboard.name": "Panel de Magpie",
@@ -410,7 +458,11 @@
       "lua_widget.magpie_dashboard.pace_legend": "Línea continua: cuota restante. Discontinua: consumo uniforme.",
       "lua_widget.magpie_dashboard.even_at": "Ritmo uniforme: queda {0}",
       "lua_widget.magpie_dashboard.pace_summary": "Usado {0} · Ritmo uniforme {1}",
-      "lua_widget.magpie_dashboard.lasts_until_reset": "A este ritmo dura hasta el restablecimiento"
+      "lua_widget.magpie_dashboard.lasts_until_reset": "A este ritmo dura hasta el restablecimiento",
+      "lua_widget.magpie_dashboard.details": "Detalles",
+      "lua_widget.magpie_dashboard.close": "Cerrar",
+      "lua_widget.magpie_dashboard.compact_size": "Compacto",
+      "lua_widget.magpie_dashboard.wide_size": "Ancho"
     },
     "fr-FR": {
       "lua_widget.magpie_dashboard.name": "Tableau de bord Magpie",
@@ -466,7 +518,11 @@
       "lua_widget.magpie_dashboard.pace_legend": "Trait plein : quota restant. Pointillés : consommation régulière.",
       "lua_widget.magpie_dashboard.even_at": "Rythme régulier : reste {0}",
       "lua_widget.magpie_dashboard.pace_summary": "Utilisé {0} · Rythme régulier {1}",
-      "lua_widget.magpie_dashboard.lasts_until_reset": "À ce rythme, le quota tient jusqu’à la réinitialisation"
+      "lua_widget.magpie_dashboard.lasts_until_reset": "À ce rythme, le quota tient jusqu’à la réinitialisation",
+      "lua_widget.magpie_dashboard.details": "Détails",
+      "lua_widget.magpie_dashboard.close": "Fermer",
+      "lua_widget.magpie_dashboard.compact_size": "Compact",
+      "lua_widget.magpie_dashboard.wide_size": "Large"
     },
     "ja-JP": {
       "lua_widget.magpie_dashboard.name": "Magpie ダッシュボード",
@@ -522,7 +578,11 @@
       "lua_widget.magpie_dashboard.pace_legend": "実線は実測残量、破線はリセットまで均等に消費した場合の目安です。",
       "lua_widget.magpie_dashboard.even_at": "均等消費の残量 {0}",
       "lua_widget.magpie_dashboard.pace_summary": "使用済み {0} · 均等消費 {1}",
-      "lua_widget.magpie_dashboard.lasts_until_reset": "このペースならリセットまで利用できます"
+      "lua_widget.magpie_dashboard.lasts_until_reset": "このペースならリセットまで利用できます",
+      "lua_widget.magpie_dashboard.details": "詳細",
+      "lua_widget.magpie_dashboard.close": "閉じる",
+      "lua_widget.magpie_dashboard.compact_size": "コンパクト",
+      "lua_widget.magpie_dashboard.wide_size": "横長"
     },
     "ko-KR": {
       "lua_widget.magpie_dashboard.name": "Magpie 대시보드",
@@ -578,7 +638,11 @@
       "lua_widget.magpie_dashboard.pace_legend": "실선은 실제 잔여량, 점선은 초기화까지 일정하게 사용한 경우입니다.",
       "lua_widget.magpie_dashboard.even_at": "일정 사용 기준 잔여량 {0}",
       "lua_widget.magpie_dashboard.pace_summary": "사용 {0} · 일정 사용 기준 {1}",
-      "lua_widget.magpie_dashboard.lasts_until_reset": "현재 속도면 초기화까지 사용할 수 있습니다"
+      "lua_widget.magpie_dashboard.lasts_until_reset": "현재 속도면 초기화까지 사용할 수 있습니다",
+      "lua_widget.magpie_dashboard.details": "상세",
+      "lua_widget.magpie_dashboard.close": "닫기",
+      "lua_widget.magpie_dashboard.compact_size": "작게",
+      "lua_widget.magpie_dashboard.wide_size": "넓게"
     },
     "pt-BR": {
       "lua_widget.magpie_dashboard.name": "Painel do Magpie",
@@ -634,8 +698,15 @@
       "lua_widget.magpie_dashboard.pace_legend": "Linha contínua: cota restante. Tracejada: consumo uniforme.",
       "lua_widget.magpie_dashboard.even_at": "Ritmo uniforme: restam {0}",
       "lua_widget.magpie_dashboard.pace_summary": "Usado {0} · Ritmo uniforme {1}",
-      "lua_widget.magpie_dashboard.lasts_until_reset": "Neste ritmo, a cota dura até a redefinição"
+      "lua_widget.magpie_dashboard.lasts_until_reset": "Neste ritmo, a cota dura até a redefinição",
+      "lua_widget.magpie_dashboard.details": "Detalhes",
+      "lua_widget.magpie_dashboard.close": "Fechar",
+      "lua_widget.magpie_dashboard.compact_size": "Compacto",
+      "lua_widget.magpie_dashboard.wide_size": "Largo"
     }
   },
-  "preview": "workshop-preview.png"
+  "preview": "workshop-preview.png",
+  "optionalFeatures": [
+    "widget.bar"
+  ]
 }

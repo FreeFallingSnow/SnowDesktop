@@ -2,6 +2,8 @@ local api = module.require("modules/api.lua")
 local ui = module.require("modules/dashboard.lua")
 local demo = module.require("modules/preview.lua")
 local quotaCurve = module.require("modules/quota_curve.lua")
+local bar = module.require("modules/bar.lua")
+local hasBar = widget.hasFeature("widget.bar")
 
 local requests = {
     quota = { path = "/v1/magpie/quotas/cards", read = api.quota, interval = 45 },
@@ -10,7 +12,11 @@ local requests = {
     route = { path = "/v1/magpie/trace", read = api.route, interval = 4 },
     today = { path = "/v1/magpie/usage?period=today", read = api.usage, interval = 60 },
 }
-local pageSlots = { quota = { "quota", "history" }, usage = { "usage" }, routing = { "route", "today" } }
+local pageSlots = {
+    quota = { "quota", "history" },
+    usage = hasBar and { "usage", "quota" } or { "usage" },
+    routing = hasBar and { "route", "today", "quota" } or { "route", "today" },
+}
 local periods = { today = true, ["7d"] = true, ["30d"] = true, all = true }
 local historyDays = { 45, 7, 2 }
 
@@ -51,6 +57,10 @@ local function refresh(model, force)
     local allowed = widget.hasPermission("network.internet")
     local now = time.monotonic()
     local dirty = false
+    local pending = 0
+    for _, slot in pairs(model.slots) do
+        if slot.task then pending = pending + 1 end
+    end
     for _, id in ipairs(pageSlots[model.page]) do
         local slot, spec = model.slots[id], requests[id]
         if not allowed then
@@ -59,8 +69,9 @@ local function refresh(model, force)
                 model.slots[id] = { error = "permission" }
                 dirty = true
             end
-        elseif not slot.task and not slot.parse and (force or not slot.attempt
-            or now - slot.attempt >= spec.interval * 1000) then
+        elseif pending < 2 and not slot.task and not slot.parse
+            and ((force and (id ~= "quota" or model.page == "quota")) or not slot.attempt
+                or now - slot.attempt >= spec.interval * 1000) then
             local path = spec.path
             if id == "usage" then
                 path = path .. "&period=" .. model.period
@@ -76,6 +87,7 @@ local function refresh(model, force)
                 method = "GET", timeoutMs = timeout, maxBytes = api.responseLimit,
             })
             slot.task, slot.attempt = taskId, now
+            if taskId then pending = pending + 1 end
             slot.error = not taskId and status(error) or nil
             dirty = dirty or not slot.data
         end
@@ -140,8 +152,10 @@ end
 
 local function setup(context)
     local initialPage = context.preview and storage.get("previewPage") or "quota"
+    local previewDetails = context.preview and storage.get("previewDetails")
     local model = {
         preview = context.preview, page = pageSlots[initialPage] and initialPage or "quota",
+        previewDetails = previewDetails == true or previewDetails == "true",
         port = port(), cardTone = cardTone(), period = "today", provider = "", metric = "tokens",
         group = "providers",
         slots = newSlots(), providerChoices = {}, curves = {}, curveImages = {},
@@ -157,7 +171,7 @@ end
 local function switchPage(model, page)
     if not pageSlots[page] or model.page == page then return end
     for _, id in ipairs(pageSlots[model.page]) do
-        if model.slots[id].task or model.slots[id].parse then
+        if (id ~= "quota" or not hasBar) and (model.slots[id].task or model.slots[id].parse) then
             stop(model, id)
             model.slots[id].attempt = nil
         end
@@ -179,10 +193,17 @@ local function changeUsage(model)
     widget.invalidate()
 end
 
-local function action(model, event)
+local function action(context, model, event)
     local id, value = event.id, event.value
     if id == "page" then
         switchPage(model, value)
+    elseif id == "details" then
+        widget.openPopover({ anchorKey = "details", width = 456, height = 510, placement = "auto" })
+    elseif id == "details.dock" then
+        widget.openPanel({ title = l10n.tr("lua_widget.magpie_dashboard.name"), width = 456, height = 510 })
+    elseif id == "details.close" then
+        if context.surface == "panel" then widget.closePanel()
+        elseif context.surface == "popover" then widget.closePopover() end
     elseif id == "refresh" then
         refresh(model, true)
     elseif id == "period" and periods[value] and model.period ~= value then
@@ -266,7 +287,7 @@ end
 
 local function event(context, model, value)
     if value.kind == "action" then
-        action(model, value)
+        action(context, model, value)
     elseif value.kind == "task.complete" then
         complete(model, value)
     elseif value.kind == "schedule" then
@@ -304,6 +325,13 @@ return widget.define({
     showTitle = false,
     setup = setup,
     view = ui.build,
+    popover = ui.details,
+    panel = ui.details,
+    statusBar = hasBar and {
+        mode = "placement", size = bar.size, render = bar.render,
+        panelWidth = 456, panelHeight = 510, panel = ui.details,
+    } or nil,
+    dock = hasBar and { size = bar.size, render = bar.render } or nil,
     event = event,
     settings = {
         fields = {
