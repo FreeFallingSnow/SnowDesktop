@@ -10,6 +10,8 @@ namespace snowdesktop::widget_runtime
 {
 using Microsoft::WRL::ComPtr;
 constexpr std::size_t kRuntimeImageBudget = 64 * 1024 * 1024;
+constexpr std::size_t kRuntimeImageLimit = 128;
+constexpr std::size_t kRuntimeImageOwnerLimit = 16;
 constexpr std::size_t kRgbaImageBudget = 16 * 1024 * 1024;
 constexpr std::size_t kRgbaOwnerBudget = 4 * 1024 * 1024;
 constexpr std::size_t kRgbaImageLimit = 128;
@@ -128,72 +130,44 @@ std::string WidgetRuntimeImageCache::Register(const std::wstring& widgetId,
             std::move(pixels), widgetId, std::move(source), ++clipboardRevision_ });
         return boundToken;
     }
+    const bool inserting = !images_.contains(boundToken);
     std::size_t bytes = pixels->bgraPremultiplied.size();
     std::size_t imageCount = 0;
+    std::size_t ownerCount = 0;
     for (const auto& [key, resource] : images_)
         if (!resource.clipboardRevision && !resource.rgbaOwner)
         {
             ++imageCount;
+            if (resource.ownerWidgetId == widgetId) ++ownerCount;
             if (key != boundToken && resource.pixels) bytes += resource.pixels->bgraPremultiplied.size();
         }
-    if (preserveExisting && (bytes > kRuntimeImageBudget ||
-        (!images_.contains(boundToken) &&
-            (imageCount >= 128 ||
-             std::count_if(images_.begin(), images_.end(),
-                 [&widgetId](const auto& entry) {
-                     return !entry.second.clipboardRevision && !entry.second.rgbaOwner &&
-                        entry.second.ownerWidgetId == widgetId;
-                 }) >= 16))))
-        return {};
-    while (bytes > kRuntimeImageBudget)
+    // One widget can use task images on both its desktop and panel surfaces.
+    // Reclaim cold entries without dropping the rest of its live image handles.
+    while (bytes > kRuntimeImageBudget ||
+        (inserting && (imageCount >= kRuntimeImageLimit || ownerCount >= kRuntimeImageOwnerLimit)))
     {
-        auto victim = std::find_if(images_.begin(), images_.end(),
-            [&boundToken](const auto& item) {
-                return !item.second.clipboardRevision && !item.second.rgbaOwner &&
-                    item.first != boundToken;
-            });
-        if (victim == images_.end()) break;
+        if (preserveExisting) return {};
+        const bool ownerAtLimit = inserting && ownerCount >= kRuntimeImageOwnerLimit;
+        auto victim = images_.end();
+        for (auto candidate = images_.begin(); candidate != images_.end(); ++candidate)
+        {
+            const auto& image = candidate->second;
+            if (image.clipboardRevision || image.rgbaOwner || candidate->first == boundToken ||
+                (ownerAtLimit && image.ownerWidgetId != widgetId)) continue;
+            if (victim == images_.end() || image.lastUsed < victim->second.lastUsed)
+                victim = candidate;
+        }
+        if (victim == images_.end()) return {};
         if (victim->second.pixels) bytes -= victim->second.pixels->bgraPremultiplied.size();
+        if (victim->second.ownerWidgetId == widgetId) --ownerCount;
         EraseBitmap(victim->first);
         images_.erase(victim);
         --imageCount;
     }
-    const std::size_t ownerCount = static_cast<std::size_t>(std::count_if(
-        images_.begin(), images_.end(),
-        [&widgetId](const auto& item) {
-            return !item.second.clipboardRevision && item.second.ownerWidgetId == widgetId;
-        }));
-    if (!preserveExisting &&
-        ((!images_.contains(boundToken) && ownerCount >= 16) ||
-         imageCount >= 128))
-    {
-        std::vector<std::string> removed;
-        for (const auto& [key, resource] : images_)
-        {
-            if (!resource.clipboardRevision && !resource.rgbaOwner &&
-                resource.ownerWidgetId == widgetId)
-                removed.push_back(key);
-        }
-        for (const auto& key : removed)
-        {
-            images_.erase(key);
-            EraseBitmap(key);
-            --imageCount;
-        }
-    }
-    if (!images_.contains(boundToken) &&
-        imageCount >= 128)
-    {
-        const auto victim = std::find_if(images_.begin(), images_.end(),
-            [](const auto& item) {
-                return !item.second.clipboardRevision && !item.second.rgbaOwner;
-            });
-        EraseBitmap(victim->first);
-        images_.erase(victim);
-    }
     images_.insert_or_assign(
         boundToken, RuntimeImageResource{
-            std::move(pixels), widgetId, std::move(source) });
+            .pixels = std::move(pixels), .ownerWidgetId = widgetId, .source = std::move(source),
+            .lastUsed = ++imageUseRevision_ });
     return boundToken;
 }
 
@@ -273,6 +247,8 @@ ID2D1Bitmap1* WidgetRuntimeImageCache::LoadBitmap(ID2D1DeviceContext* context,
         source->second.ownerWidgetId != widgetId)
         return nullptr;
     auto& image = source->second;
+    if (!image.clipboardRevision && !image.rgbaOwner)
+        image.lastUsed = ++imageUseRevision_;
     const auto& pixels = *image.pixels;
     if (const auto cached = bitmaps_.find(key); cached != bitmaps_.end())
     {

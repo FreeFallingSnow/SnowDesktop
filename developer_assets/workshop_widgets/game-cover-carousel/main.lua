@@ -164,11 +164,9 @@ local function render(_, model)
     if not model.preview then
         model.hitLayout,model.hitCards = geometry,cards
         local firstMissing
-        if not model.online then
-            for i=#cards,1,-1 do
-                firstMissing = pending[cards[i].index]
-                if firstMissing then break end
-            end
+        for i=#cards,1,-1 do
+            firstMissing = pending[cards[i].index]
+            if firstMissing then break end
         end
         artwork.visible(model.covers,firstMissing)
     end
@@ -269,7 +267,6 @@ local function action(model, event)
         if not item then return end
         if id == "cover.search" and online.supported then
             online.cancel(model.online)
-            artwork.visible(model.covers,nil)
             model.online = online.open(item,model.hitLayout and model.hitLayout.format)
         elseif edit == "choose" then
             artwork.choose(model.covers,item.id,format)

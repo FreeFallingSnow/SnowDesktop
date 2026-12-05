@@ -74,11 +74,13 @@ private:
         std::uint64_t clipboardRevision = 0;
         lua_State* rgbaOwner = nullptr;
         bool rgbaNeedsUpload = false;
+        std::uint64_t lastUsed = 0;
     };
 
     WidgetImageSamplingCache& sampling_;
     std::uint64_t clipboardRevision_ = 0;
     std::uint64_t nextRgbaId_ = 0;
+    std::uint64_t imageUseRevision_ = 0;
     std::unordered_map<std::string, RuntimeImageResource> images_;
     std::unordered_map<std::string, Microsoft::WRL::ComPtr<ID2D1Bitmap1>> bitmaps_;
 };
