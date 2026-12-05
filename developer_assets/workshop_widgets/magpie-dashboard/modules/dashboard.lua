@@ -1,63 +1,11 @@
+local controls = module.require("modules/ui.lua")
+local readings = module.require("modules/readouts.lua")
 local M = {}
-
-local function labels()
-    return {
-        name = l10n.tr("lua_widget.magpie_dashboard.name"),
-        quota = l10n.tr("lua_widget.magpie_dashboard.quota"),
-        usage = l10n.tr("lua_widget.magpie_dashboard.usage"),
-        routing = l10n.tr("lua_widget.magpie_dashboard.routing"),
-        refresh = l10n.tr("lua_widget.magpie_dashboard.refresh"),
-        details = l10n.tr("lua_widget.magpie_dashboard.details"),
-        close = l10n.tr("lua_widget.magpie_dashboard.close"),
-        loading = l10n.tr("lua_widget.magpie_dashboard.loading"),
-        offline = l10n.tr("lua_widget.magpie_dashboard.offline"),
-        permission = l10n.tr("lua_widget.magpie_dashboard.permission"),
-        unavailable = l10n.tr("lua_widget.magpie_dashboard.unavailable"),
-        stale = l10n.tr("lua_widget.magpie_dashboard.stale"),
-        preview = l10n.tr("lua_widget.magpie_dashboard.preview"),
-        noQuota = l10n.tr("lua_widget.magpie_dashboard.no_quota"),
-        noUsage = l10n.tr("lua_widget.magpie_dashboard.no_usage"),
-        noRoutes = l10n.tr("lua_widget.magpie_dashboard.no_routes"),
-        balance = l10n.tr("lua_widget.magpie_dashboard.balance"),
-        today = l10n.tr("lua_widget.magpie_dashboard.today"),
-        ["7d"] = l10n.tr("lua_widget.magpie_dashboard.week"),
-        ["30d"] = l10n.tr("lua_widget.magpie_dashboard.month"),
-        all = l10n.tr("lua_widget.magpie_dashboard.all"),
-        tokens = l10n.tr("lua_widget.magpie_dashboard.tokens"),
-        calls = l10n.tr("lua_widget.magpie_dashboard.requests"),
-        cost = l10n.tr("lua_widget.magpie_dashboard.cost"),
-        cache = l10n.tr("lua_widget.magpie_dashboard.cache"),
-        providers = l10n.tr("lua_widget.magpie_dashboard.providers"),
-        models = l10n.tr("lua_widget.magpie_dashboard.models"),
-        allProviders = l10n.tr("lua_widget.magpie_dashboard.all_providers"),
-        localSessions = l10n.tr("lua_widget.magpie_dashboard.local_sessions"),
-        active = l10n.tr("lua_widget.magpie_dashboard.active"),
-        done = l10n.tr("lua_widget.magpie_dashboard.done"),
-        failed = l10n.tr("lua_widget.magpie_dashboard.failed"),
-        fallback = l10n.tr("lua_widget.magpie_dashboard.fallback"),
-    }
-end
-
-local function palette(context, tone)
-    local opacity = context.accessibility.highContrast and 1 or 0.76
-    if tone == "light" then
-        return { card = 0xF7FAFE, line = 0xBECBDD, tab = 0xE2ECFD, accent = 0x174BC4,
-            positive = 0x166446, warning = 0xA63E27, track = 0xC7D5E9, cardOpacity = opacity,
-            text = 0x172436, muted = 0x40536A }
-    end
-    return { card = 0x192433, line = 0x3E526B, tab = 0x294364, accent = 0xA6C6FF,
-        positive = 0x8DE0BC, warning = 0xFFAD9F, track = 0x48617D, cardOpacity = opacity,
-        text = 0xF2F7FF, muted = 0xB5C7DF }
-end
-
-local function text(key, value, size, color, options)
-    local p = options or {}
-    p.key, p.text, p.fontSize = key, value, size
-    p.width, p.height = p.width or "fill", p.height or math.ceil(size * 1.5)
-    p.style = { foreground = color or "textPrimary" }
-    p.textInkAligned = true
-    return view.text(p)
-end
+local labels, palette, text = controls.labels, controls.palette, controls.text
+local column, row, card, rule = controls.column, controls.row, controls.card, controls.rule
+local buttons, iconButton, statusCard = controls.buttons, controls.iconButton, controls.statusCard
+local number, compact, money = readings.number, readings.compact, readings.money
+local windowLabel = readings.windowLabel
 
 local function date(value, clockOnly)
     if not value then return nil end
@@ -68,89 +16,9 @@ local function date(value, clockOnly)
     return time.format(value, { dateStyle = "short", timeStyle = "short" })
 end
 
-local function number(value, precision)
-    return l10n.formatNumber(value, { maximumFractionDigits = precision or 0 })
-end
-
-local function compact(value)
-    if value >= 1e12 then return number(value / 1e12, 1) .. "T" end
-    if value >= 1e9 then return number(value / 1e9, 1) .. "B" end
-    if value >= 1e6 then return number(value / 1e6, 1) .. "M" end
-    if value >= 1e3 then return number(value / 1e3, 1) .. "K" end
-    return number(value)
-end
-
-local function money(value, unpriced)
-    if value == nil then return "—" end
-    return "$" .. number(value, 2) .. ((unpriced or 0) > 0 and "+" or "")
-end
-
 local function metric(item, field)
     if field == "cost" then return money(item.cost, item.unpriced) end
     return compact(item[field])
-end
-
-local function column(key, children, gap)
-    return view.column({ key = key, width = "fill", gap = gap or 6, alignItems = "stretch",
-        children = children })
-end
-
-local function row(key, children, gap)
-    return view.row({ key = key, width = "fill", gap = gap or 6, alignItems = "center", children = children })
-end
-
-local function card(key, colors, children, dense)
-    return view.column({ key = key, width = "fill", padding = dense and 9 or 12,
-        gap = dense and 5 or 8, alignItems = "stretch",
-        style = { background = colors.card, cornerRadius = 12, opacity = colors.cardOpacity },
-        children = children })
-end
-
-local function rule(key, colors)
-    return view.shape({ key = key, shape = "rectangle", width = "fill", height = 1,
-        style = { background = colors.line, opacity = 0.55 } })
-end
-
-local function button(key, label, id, value, selected, colors, width, height, fontSize)
-    return view.button({ key = key, label = label, width = width or "fill", height = height or 28,
-        fontSize = fontSize or 12, bold = selected, textAlign = "center", textInkAligned = true,
-        padding = { horizontal = 3 },
-        style = { background = selected and colors.tab or nil,
-            foreground = selected and colors.accent or colors.text, cornerRadius = 7, borderWidth = 0 },
-        hoverStyle = { background = colors.tab }, action = { id = id, value = value } })
-end
-
-local function iconButton(key, glyph, label, colors)
-    local size = 26
-    return view.iconButton({ key = key, glyph = utf8.char(glyph), iconFont = "fa", fontSize = 11,
-        width = size, height = size, style = { foreground = colors.muted, borderWidth = 0, cornerRadius = 7 },
-        hoverStyle = { background = colors.tab }, action = { id = key }, tooltip = label,
-        accessibility = { label = label } })
-end
-
-local function buttons(key, options, selected, copy, colors, fontSize)
-    local nodes = {}
-    for _, id in ipairs(options) do
-        nodes[#nodes + 1] = button(key .. "." .. id, copy[id], key, id, selected == id, colors,
-            "fill", 28, fontSize)
-    end
-    return row(key .. ".buttons", nodes, 3)
-end
-
-local function statusCard(copy, colors, slot, empty)
-    return card("status-card", colors, {
-        text("status-message", slot.error and copy[slot.error] or (slot.data and empty or copy.loading),
-            13, colors.muted, { height = 46, textWrap = "wrap", maxLines = 2 }),
-    })
-end
-
-local function windowLabel(label)
-    local h = label:match("^(%d+)%s+[Hh]ours?$")
-    if h then return l10n.tr("lua_widget.magpie_dashboard.hour_window", h) end
-    local d = label:match("^(%d+)%s+[Dd]ays?$")
-    if d then return l10n.tr("lua_widget.magpie_dashboard.day_window", d) end
-    if label:lower() == "month" then return l10n.tr("lua_widget.magpie_dashboard.month_window") end
-    return label
 end
 
 local function quotaWindow(key, item, colors, amountSize, showReset)
@@ -229,7 +97,7 @@ local function balanceTrend(key, trend, label, unit, colors, width, tipLimit)
     for i = 1, count do
         local at, left, right = atTime((i - 0.5) / count)
         local sample = right and right.at - at < at - left.at and right or left
-        hints[i] = label .. " · " .. format(sample.value) .. "\n" .. date(sample.at)
+        hints[i] = date(sample.at)
     end
 
     local height = 52
@@ -251,45 +119,38 @@ local function balanceTrend(key, trend, label, unit, colors, width, tipLimit)
     }, 3)
 end
 
-local function quotaPace(curve)
-    if not curve.evenUsed then return nil end
-    local used = 100 - (curve.window.left or curve.last)
-    local comparison = l10n.tr("lua_widget.magpie_dashboard.pace_summary",
-        number(used, 1) .. "%", number(curve.evenUsed, 1) .. "%")
-    return comparison, used > curve.evenUsed
+local function paceMetric(key, label, value, color, align, legend)
+    return column(key, {
+        text(key .. ".label", label, 10, nil, { height = 16, textAlign = align, tooltip = legend }),
+        text(key .. ".number", value, 17, color, { height = 23, bold = true, textAlign = align, tooltip = legend }),
+    }, 0)
+end
+
+local function quotaComparison(key, used, even, delta, colors)
+    local legend = l10n.tr("lua_widget.magpie_dashboard.pace_legend")
+    local tone = delta > 0 and colors.warning or (delta < 0 and colors.positive or colors.text)
+    return row(key, {
+        paceMetric(key .. ".used", l10n.tr("lua_widget.magpie_dashboard.pace_used"),
+            number(used, 1) .. "%", colors.text, "start", legend),
+        paceMetric(key .. ".even", l10n.tr("lua_widget.magpie_dashboard.pace_even"),
+            number(even, 1) .. "%", colors.text, "center", legend),
+        paceMetric(key .. ".gap", l10n.tr("lua_widget.magpie_dashboard.pace_delta"),
+            readings.signedPoints(delta) .. " pp", tone, "end", readings.pointsLabel(readings.signedPoints(delta))),
+    }, 6)
 end
 
 local function quotaTrend(key, curve, colors, width, tipLimit)
     local label = l10n.tr("lua_widget.magpie_dashboard.remaining_trend", windowLabel(curve.window.label))
-    local legend = l10n.tr("lua_widget.magpie_dashboard.pace_legend")
-    local points, hints = curve.points, {}
-    local count = math.min(tipLimit, 18, math.max(6, math.floor(width / 29)))
-    local span, index = curve.finish - curve.start, 1
+    local hints = {}
+    local count = math.min(tipLimit, 18, math.max(6, math.floor(width / 25)))
+    local span = curve.finish - curve.start
     for i = 1, count do
-        local at = curve.start + math.floor(span * (i - 0.5) / count)
-        while index < #points and points[index + 1].at <= at do index = index + 1 end
-        local point, nextPoint = points[index], points[index + 1]
-        if nextPoint and nextPoint.at - at < at - point.at then point = nextPoint end
-        if at < points[1].at or at > points[#points].at then
-            hints[i] = curve.reset and date(at) .. "\n" .. l10n.tr("lua_widget.magpie_dashboard.even_at",
-                number(100 * (curve.finish - at) / span, 1) .. "%") or legend
-        else
-            local tip = date(point.at) .. "\n" .. label .. " · " .. number(point.value, 1) .. "%"
-            if curve.reset then
-                tip = tip .. "\n" .. l10n.tr("lua_widget.magpie_dashboard.even_at",
-                    number(100 * (curve.finish - point.at) / span, 1) .. "%")
-            end
-            hints[i] = tip
-        end
+        hints[i] = date(curve.start + math.floor(span * (i - 0.5) / count))
     end
-
-    local pace, over = quotaPace(curve)
-    local height = 44
+    local height = 56
     local plot = view.image({ key = key .. ".line", source = curve.image, width = "fill", height = height,
-        fit = "fill", alt = label, tooltip = #hints == 0 and legend or nil })
+        fit = "fill", alt = label })
     return column(key .. ".section", {
-        text(key .. ".pace", pace or label, 12, over and colors.warning or colors.text,
-            { bold = true, tooltip = legend }),
         chartWithTips(key, height, plot, hints),
         row(key .. ".range", {
             text(key .. ".start", date(curve.start), 10, colors.muted),
@@ -298,116 +159,112 @@ local function quotaTrend(key, curve, colors, width, tipLimit)
     }, 3)
 end
 
-local function quotaPage(model, copy, colors, width, height, detailView)
-    local slot = model.slots.quota
-    if not slot.data or #slot.data == 0 then return { statusCard(copy, colors, slot, copy.noQuota) } end
-    local compactView = not detailView and width < 220 and height < 300
-    local count = compactView and 1 or #slot.data
-    -- Keep the chart hit zones within the host's region budget even with many accounts.
-    local fixedTips = 6 + count
-    for index = 1, count do
-        local account = slot.data[index]
-        fixedTips = fixedTips + #account.windows + (account.balance and 1 or 0)
-            + (account.resetCount and account.resetCount > 0 and 1 or 0)
+local function quotaBalance(key, balance, copy, colors, right, estimate)
+    local amount, unit = balance:match("^(.-%d)%s+([%a][%a ]*)$")
+    local align = right and "end" or "start"
+    local label = unit and (copy.balance .. " · " .. unit) or copy.balance
+    local children = {
+        text(key .. ".value", amount or balance, 25, colors.text,
+            { bold = true, height = right and 43 or 34, tooltip = balance, textAlign = align }),
+        text(key .. ".label", label, 11, colors.muted, { height = 16, textAlign = align, tooltip = balance }),
+    }
+    if estimate then
+        children[#children + 1] = text(key .. ".estimate", estimate, 10, colors.muted,
+            { height = 21, textAlign = align, tooltip = estimate })
     end
-    local tipLimit = math.max(0, math.floor((256 - fixedTips) / count))
-    local cards, nodes = {}, {}
-    local horizontal = not detailView and width >= 480 and height < 390
-    local cardWidth = horizontal and (width - 8) * 0.5 or width
-    local narrow = cardWidth < 250
-    for index = 1, count do
-        local account = slot.data[index]
-        local key = "quota." .. index
-        local curve, balance = model.curves[account.id], account.balanceTrend
-        local amount, unit
-        if account.balance then amount, unit = account.balance:match("^(.-%d)%s+([%a][%a ]*)$") end
-        local balanceLabel = unit and (copy.balance .. " · " .. unit) or copy.balance
-        local heading = { text(key .. ".provider", account.name, 17, colors.text,
-            { bold = true, height = 24 }) }
-        if account.plan and (detailView or not narrow) then
-            heading[#heading + 1] = text(key .. ".plan", account.plan, 11, colors.muted,
-                { width = 84, textAlign = "end" })
-        end
-        local children = { row(key .. ".heading", heading) }
-        if detailView and account.user then
-            children[#children + 1] = text(key .. ".account", account.user, 11, colors.muted, { height = 15 })
-        end
+    return column(key, children, 3)
+end
 
-        local columns = narrow and 2 or 3
-        local windowCount = compactView and math.min(columns, #account.windows) or #account.windows
-        for first = 1, windowCount, columns do
-            local windows = {}
-            for i = first, math.min(first + columns - 1, windowCount) do
-                windows[#windows + 1] = quotaWindow(key .. ".window." .. i, account.windows[i],
-                    colors, #account.windows == 1 and 34 or (narrow and 20 or 23),
-                    detailView or (#account.windows == 1 and not narrow))
-            end
-            if #account.windows == 1 and account.balance and not narrow then
-                windows[#windows + 1] = column(key .. ".balance", {
-                    text(key .. ".balance.value", amount or account.balance, 17, colors.text,
-                        { bold = true, height = 27, tooltip = account.balance }),
-                    text(key .. ".balance.label", balanceLabel, 11, colors.muted, { height = 16 }),
-                }, 2)
-            end
-            children[#children + 1] = row(key .. ".windows." .. first, windows)
-        end
-        if account.balance and (#account.windows ~= 1 or narrow) then
-            if #account.windows == 0 then
-                children[#children + 1] = column(key .. ".balance", {
-                    text(key .. ".balance.value", amount or account.balance, 23, colors.text,
-                        { bold = true, tooltip = account.balance }),
-                    text(key .. ".balance.label", balanceLabel, 11, colors.muted, { height = 16 }),
-                }, 1)
-            elseif detailView or not narrow then
-                children[#children + 1] = text(key .. ".balance.value", copy.balance .. " · " .. account.balance,
-                    12, colors.text, { tooltip = account.balance })
-            end
-        end
-        local showChart = detailView or (index == 1 and cardWidth >= 320 and height >= 410)
-        if curve then
-            if showChart then
-                children[#children + 1] = quotaTrend(key .. ".trend", curve, colors, cardWidth - 24, tipLimit)
-            else
-                local pace, over = quotaPace(curve)
-                if pace then
-                    children[#children + 1] = text(key .. ".pace", pace, 11,
-                        over and colors.warning or colors.muted, { height = 16, bold = over })
-                end
-            end
-            if showChart and curve.lasts then
-                children[#children + 1] = text(key .. ".estimate",
-                    l10n.tr("lua_widget.magpie_dashboard.lasts_until_reset"), 11, colors.muted)
-            elseif showChart and curve.emptyAt and curve.emptyAt > time.now() then
-                children[#children + 1] = text(key .. ".estimate", l10n.tr("lua_widget.magpie_dashboard.estimate",
-                    date(curve.emptyAt)), 11, colors.muted)
-            end
-        elseif balance and showChart then
-            local label = l10n.tr("lua_widget.magpie_dashboard.balance_trend")
-            local unit = balance.currency or (account.balance and account.balance:match("^%S+%s+(%a+)$")) or ""
-            local chart = balanceTrend(key .. ".trend", balance, label, unit, colors, cardWidth - 24, tipLimit)
-            if chart then children[#children + 1] = chart end
-            if balance.emptyAt and balance.emptyAt > time.now() then
-                children[#children + 1] = text(key .. ".estimate", l10n.tr("lua_widget.magpie_dashboard.estimate",
-                    date(balance.emptyAt)), 11, colors.muted)
-            end
-        end
-        if detailView and account.resetCount and account.resetCount > 0 then
-            local expiry = date(account.resetExpiry)
-            local value = l10n.tr("lua_widget.magpie_dashboard.reset_cards", number(account.resetCount))
-            if expiry then value = value .. " · " .. l10n.tr("lua_widget.magpie_dashboard.expires_at", expiry) end
-            children[#children + 1] = text(key .. ".resets", value, 11, colors.muted,
-                { height = 29, textWrap = "wrap", maxLines = 2, tooltip = value })
-        end
-        cards[#cards + 1] = card(key, colors, children, compactView)
+local function quotaCard(model, account, copy, colors, width, tipLimit, index, focus)
+    local key = "quota." .. index
+    local curve, balance = model.curves[account.id], account.balanceTrend
+    local heading = { text(key .. ".provider", account.name, 17, colors.text, { bold = true, height = 24 }) }
+    if account.plan then
+        heading[#heading + 1] = text(key .. ".plan", account.plan, 11, colors.muted,
+            { width = 84, textAlign = "end", tooltip = account.plan })
     end
-    if not horizontal then return cards end
-    for first = 1, #cards, 2 do
-        local pair = { cards[first] }
-        if cards[first + 1] then pair[2] = cards[first + 1] end
-        nodes[#nodes + 1] = view.row({ key = "quota.pair." .. first, width = "fill",
-            gap = 8, alignItems = "start", children = pair })
+    local children = {}
+    if not focus then children[1] = row(key .. ".heading", heading) end
+    local identity = account.user
+    if focus and account.plan then
+        identity = identity and identity .. " · " .. account.plan or account.plan
     end
-    return nodes
+    if identity then
+        children[#children + 1] = text(key .. ".account", identity, 11, colors.muted, { height = 15 })
+    end
+
+    local estimate
+    if curve and curve.lasts then
+        estimate = l10n.tr("lua_widget.magpie_dashboard.lasts_until_reset")
+    elseif curve and curve.emptyAt and curve.emptyAt > time.now() then
+        estimate = l10n.tr("lua_widget.magpie_dashboard.estimate", date(curve.emptyAt))
+    end
+    local balanceBesideQuota = #account.windows == 1 and account.balance ~= nil
+    local columns = width < 260 and 2 or 3
+    for first = 1, #account.windows, columns do
+        local windows = {}
+        for i = first, math.min(first + columns - 1, #account.windows) do
+            windows[#windows + 1] = quotaWindow(key .. ".window." .. i, account.windows[i],
+                colors, #account.windows == 1 and 35 or 23, true)
+        end
+        if balanceBesideQuota then
+            windows[#windows + 1] = quotaBalance(key .. ".balance", account.balance, copy, colors, true, estimate)
+        end
+        children[#children + 1] = view.row({ key = key .. ".windows." .. first, width = "fill", gap = 14,
+            alignItems = "start", children = windows })
+    end
+    if account.balance and #account.windows ~= 1 then
+        children[#children + 1] = quotaBalance(key .. ".balance", account.balance, copy, colors, false)
+    end
+
+    local _, used, even, delta = readings.quota(account, model, time.now())
+    if delta then
+        children[#children + 1] = rule(key .. ".rule", colors)
+        children[#children + 1] = quotaComparison(key .. ".comparison", used, even, delta, colors)
+    end
+    if curve then
+        children[#children + 1] = quotaTrend(key .. ".trend", curve, colors, width - 24, tipLimit)
+        if estimate and not balanceBesideQuota then
+            children[#children + 1] = text(key .. ".estimate", estimate, 11, colors.muted, { tooltip = estimate })
+        end
+    elseif focus and not balance then
+        local history = model.slots.history
+        local message = history.error and copy[history.error] or (history.data
+            and l10n.tr("lua_widget.magpie_dashboard.no_curve") or copy.loading)
+        children[#children + 1] = text(key .. ".history.status", message, 12, colors.muted, { height = 30 })
+    end
+
+    if balance then
+        local label = l10n.tr("lua_widget.magpie_dashboard.balance_trend")
+        local unit = balance.currency or (account.balance and account.balance:match("^%S+%s+(%a+)$")) or ""
+        local chart = balanceTrend(key .. ".balance.trend", balance, label, unit, colors, width - 24, tipLimit)
+        if chart then children[#children + 1] = chart end
+        if balance.emptyAt and balance.emptyAt > time.now() then
+            children[#children + 1] = text(key .. ".balance.estimate",
+                l10n.tr("lua_widget.magpie_dashboard.estimate", date(balance.emptyAt)), 11, colors.muted)
+        end
+    end
+    if account.resetCount and account.resetCount > 0 then
+        local expiry = date(account.resetExpiry)
+        local value = l10n.tr("lua_widget.magpie_dashboard.reset_cards", number(account.resetCount))
+        if expiry then value = value .. " · " .. l10n.tr("lua_widget.magpie_dashboard.expires_at", expiry) end
+        children[#children + 1] = text(key .. ".resets", value, 11, colors.muted,
+            { height = 26, textWrap = "wrap", maxLines = 2, tooltip = value })
+    end
+    return card(key, colors, children)
+end
+
+local function quotaPage(model, copy, colors, width, focus, account)
+    local slot = model.slots.quota
+    if not slot.data or (focus and not account) or #slot.data == 0 then
+        return { statusCard(copy, colors, slot, copy.noQuota) }
+    end
+    local accounts = focus and { account } or readings.accountPage(model)
+    local cards = {}
+    for index, entry in ipairs(accounts) do
+        cards[index] = quotaCard(model, entry, copy, colors, width, 14, index, focus)
+    end
+    return cards
 end
 
 local function providerName(item, copy)
@@ -442,7 +299,7 @@ local function stat(key, label, amount, detail, color, colors, size)
     }, 1)
 end
 
-local function usagePage(model, copy, colors, width, height, detailView)
+local function usagePage(model, copy, colors, width)
     local slot = model.slots.usage
     local usage = slot.data
     if not usage or usage.calls == 0 then return { statusCard(copy, colors, slot, copy.noUsage) } end
@@ -468,9 +325,6 @@ local function usagePage(model, copy, colors, width, height, detailView)
         stat("usage.cache", copy.cache, cache, nil, nil, colors, small and 17 or 21),
     }
     local summary = {}
-    if not detailView and (width < 285 or height < 270) then
-        summary[#summary + 1] = text("usage.period.caption", copy[model.period], 11, colors.muted, { height = 15 })
-    end
     if width >= 395 then
         summary[#summary + 1] = row("usage.metrics", stats, 10)
     else
@@ -478,7 +332,7 @@ local function usagePage(model, copy, colors, width, height, detailView)
         summary[#summary + 1] = row("usage.metrics.two", { stats[3], stats[4] }, 8)
     end
     local nodes = { card("usage.summary", colors, summary) }
-    if detailView then
+    do
         local chart = { buttons("metric", { "tokens", "cost", "calls" }, model.metric, copy, colors) }
         local values, hints, peak = {}, {}, 0
         for i, point in ipairs(usage.series) do
@@ -508,20 +362,16 @@ local function usagePage(model, copy, colors, width, height, detailView)
         nodes[#nodes + 1] = card("usage.trend", colors, chart)
     end
 
-    if not detailView and (width < 200 or height < 325) then return nodes end
-    local group = detailView and model.group or "providers"
-    local field = detailView and model.metric or "tokens"
+    local group, field = model.group, model.metric
     local groups = {}
     for i, entry in ipairs(usage[group]) do groups[i] = entry end
     table.sort(groups, function(a, b) return (a[field] or 0) > (b[field] or 0) end)
     local maximum = groups[1] and groups[1][field] or 0
     local list = {
-        detailView and buttons("group", { "providers", "models" }, group, copy, colors)
-            or text("usage.breakdown.title", copy.providers, 13, colors.text, { bold = true, height = 20 }),
+        buttons("group", { "providers", "models" }, group, copy, colors),
     }
-    local limit = detailView and 32 or 4
     for i, item in ipairs(groups) do
-        if i > limit then break end
+        if i > 32 then break end
         local key, label = "usage.group." .. i, providerName(item, copy)
         local value = metric(item, field)
         local children = { row(key .. ".heading", {
@@ -529,7 +379,7 @@ local function usagePage(model, copy, colors, width, height, detailView)
             text(key .. ".value", value, 13, colors.text,
                 { width = 88, textAlign = "end", bold = true, height = 21 }),
         }) }
-        if detailView and maximum and maximum > 0 then
+        if maximum > 0 then
             children[#children + 1] = view.progressBar({ key = key .. ".bar", height = 3, width = "fill",
                 value = math.max(0, math.min(1, (item[field] or 0) / maximum)),
                 style = { background = colors.track, foreground = colors.accent },
@@ -541,7 +391,7 @@ local function usagePage(model, copy, colors, width, height, detailView)
     return nodes
 end
 
-local function routePage(model, copy, colors, width, height, detailView)
+local function routePage(model, copy, colors, width)
     local slot = model.slots.route
     local nodes = {}
     local today = model.slots.today.data
@@ -560,11 +410,8 @@ local function routePage(model, copy, colors, width, height, detailView)
         nodes[#nodes + 1] = statusCard(copy, colors, slot, copy.noRoutes)
         return nodes
     end
-    if today and not detailView and width < 220 and height < 265 then return nodes end
     local entries = {}
-    local limit = detailView and 24 or (height < 315 and 1 or 4)
     for i, route in ipairs(slot.data) do
-        if i > limit then break end
         local key = "route." .. route.id
         local status = route.done and (route.failed and copy.failed or copy.done) or copy.active
         local accent = route.failed and colors.warning or (route.done and colors.positive or colors.accent)
@@ -591,53 +438,68 @@ local function routePage(model, copy, colors, width, height, detailView)
     return nodes
 end
 
-local function footer(model, copy)
+local function footer(model, copy, page)
     if model.preview then return copy.preview end
-    local slot = model.slots[model.page == "routing" and "route" or model.page]
+    local slot = model.slots[page == "routing" and "route" or page]
     if slot.error and slot.data then
         return copy.stale .. " · " .. copy[slot.error]
     end
     return ""
 end
 
-local function surfaceView(context, model, detailView)
+local function surfaceView(context, model, focus, account)
     local copy = labels()
     local chrome = palette(context, context.theme.mode)
     local colors = model.cardTone == "follow" and chrome or palette(context, model.cardTone)
-    local width, height = context.layoutSize.width - 24, context.layoutSize.height
-    local caption = detailView and copy.details or (width < 285 and "Magpie" or copy.name)
-    local entry = detailView and iconButton("details.close", 0xF00D, copy.close, chrome)
-        or button("details", copy.details, "details", nil, false, chrome, "auto", 26)
+    local width = context.layoutSize.width - 24
+    local caption = focus and account and account.name or copy.details
     local chromeNodes = {
         row("header", {
             text("name", caption, width < 230 and 16 or 18, nil, { bold = true, height = 27 }),
             iconButton("refresh", 0xF021, copy.refresh, chrome),
-            entry,
+            iconButton("details.close", 0xF00D, copy.close, chrome),
         }, 5),
-        buttons("page", { "quota", "usage", "routing" }, model.page, copy, chrome,
-            width < 215 and 10 or 12),
     }
-    local content
-    if model.page == "quota" then
-        content = quotaPage(model, copy, colors, width, height, detailView)
-    elseif model.page == "usage" then
-        if detailView or (width >= 285 and height >= 270) then
-            chromeNodes[#chromeNodes + 1] = usageTools(model, copy, chrome, width)
-        end
-        content = usagePage(model, copy, colors, width, height, detailView)
-    else
-        content = routePage(model, copy, colors, width, height, detailView)
+    if not focus then
+        chromeNodes[#chromeNodes + 1] = buttons("page", { "quota", "usage", "routing" },
+            model.page, copy, chrome, width < 215 and 10 or 12)
     end
+    local content
+    if focus or model.page == "quota" then
+        content = quotaPage(model, copy, colors, width, focus, account)
+        if not focus then
+            local _, first, last, count = readings.accountPage(model)
+            if count > 5 then
+                local nav = { text("quota.range", first .. "–" .. last .. " / " .. count, 11,
+                    chrome.muted, { height = 25, textAlign = "center" }) }
+                if first > 1 then
+                    table.insert(nav, 1, iconButton("quota.prev", 0xF053,
+                        l10n.tr("lua_widget.magpie_dashboard.quota_previous"), chrome))
+                end
+                if last < count then
+                    nav[#nav + 1] = iconButton("quota.next", 0xF054,
+                        l10n.tr("lua_widget.magpie_dashboard.quota_next"), chrome)
+                end
+                chromeNodes[#chromeNodes + 1] = row("quota.pagination", nav, 5)
+            end
+        end
+    elseif model.page == "usage" then
+        chromeNodes[#chromeNodes + 1] = usageTools(model, copy, chrome, width)
+        content = usagePage(model, copy, colors, width)
+    else
+        content = routePage(model, copy, colors, width)
+    end
+    local pageKey = focus and "account" or model.page
     local nodes = {
         view.column({ key = "chrome", width = "fill", padding = { horizontal = 10, top = 8 },
             children = chromeNodes, gap = 6 }),
-        view.scroll({ key = "scroll." .. model.page, width = "fill", height = "fill", edgeFade = 12,
+        view.scroll({ key = "scroll." .. pageKey, width = "fill", height = "fill", edgeFade = 12,
             children = {
-                view.column({ key = "content." .. model.page, width = "fill", gap = 8, alignItems = "stretch",
+                view.column({ key = "content." .. pageKey, width = "fill", gap = 8, alignItems = "stretch",
                     padding = { left = 10, right = 14, bottom = 10 }, children = content }),
             } }),
     }
-    local status = footer(model, copy)
+    local status = footer(model, copy, focus and "quota" or model.page)
     if status ~= "" then
         nodes[#nodes + 1] = view.column({ key = "footer-area", width = "fill", padding = { horizontal = 10 },
             children = { text("footer", status, 10, "textSecondary", { height = 19 }) } })
@@ -646,12 +508,12 @@ local function surfaceView(context, model, detailView)
         alignItems = "stretch", children = nodes })
 end
 
-function M.build(context, model)
-    return surfaceView(context, model, model.previewDetails == true)
+function M.details(context, model)
+    return surfaceView(context, model, false)
 end
 
-function M.details(context, model)
-    return surfaceView(context, model, true)
+function M.account(context, model, account)
+    return surfaceView(context, model, true, account)
 end
 
 return M

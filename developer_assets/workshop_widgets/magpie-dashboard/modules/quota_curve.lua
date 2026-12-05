@@ -50,6 +50,22 @@ local function depletion(points, start, reset, now, last)
     return emptyAt, reset ~= nil and emptyAt >= reset
 end
 
+-- Use the same cycle baseline for the glance reading and the history chart.
+function M.evenUsage(window, now, resetHint, startHint)
+    local reset = window.reset or resetHint
+    if not reset or reset <= now then return nil end
+    local start
+    if resetHint and startHint and math.abs(reset - resetHint) <= slack then
+        start = startHint + reset - resetHint
+    else
+        local amount, unit = window.label:lower():match("^(%d+)%s+(%a+)$")
+        local divisor = ({ hour = 24, hours = 24, day = 1, days = 1 })[unit]
+        if amount and divisor then start = reset - tonumber(amount) * day / divisor end
+    end
+    if not start or start >= reset or start > now then return nil end
+    return 100 * (now - start) / (reset - start)
+end
+
 function M.prepare(window, records, now, readPoint)
     local newest, lastIndex
     for index = #records, 1, -1 do

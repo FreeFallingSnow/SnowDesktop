@@ -1,8 +1,11 @@
 local api = module.require("modules/api.lua")
-local ui = module.require("modules/dashboard.lua")
+local detail = module.require("modules/dashboard.lua")
 local demo = module.require("modules/preview.lua")
 local quotaCurve = module.require("modules/quota_curve.lua")
 local bar = module.require("modules/bar.lua")
+local summary = module.require("modules/summary.lua")
+local readings = module.require("modules/readouts.lua")
+local display = module.require("modules/display_settings.lua")
 local hasBar = widget.hasFeature("widget.bar")
 
 local requests = {
@@ -10,13 +13,11 @@ local requests = {
     history = { path = "/v1/magpie/quotas/history", read = api.history, interval = 300 },
     usage = { path = "/v1/magpie/usage/requests?limit=1", read = api.usage, interval = 75 },
     route = { path = "/v1/magpie/trace", read = api.route, interval = 4 },
-    today = { path = "/v1/magpie/usage?period=today", read = api.usage, interval = 60 },
+    today = { path = "/v1/magpie/usage?period=today", read = api.usageTotals, interval = 60 },
+    summary = { path = "/v1/magpie/usage/requests?limit=1&period=today", read = api.usageTotals, interval = 60 },
 }
-local pageSlots = {
-    quota = { "quota", "history" },
-    usage = hasBar and { "usage", "quota" } or { "usage" },
-    routing = hasBar and { "route", "today", "quota" } or { "route", "today" },
-}
+local pageSlots = { quota = { "quota", "history" }, usage = { "usage" }, routing = { "route", "today" } }
+
 local periods = { today = true, ["7d"] = true, ["30d"] = true, all = true }
 local historyDays = { 45, 7, 2 }
 
@@ -31,7 +32,7 @@ local function cardTone()
 end
 
 local function newSlots()
-    return { quota = {}, history = {}, usage = {}, route = {}, today = {} }
+    return { quota = {}, history = {}, usage = {}, route = {}, today = {}, summary = {} }
 end
 
 local function stop(model, id)
@@ -53,7 +54,7 @@ local function status(error, httpStatus)
 end
 
 local function refresh(model, force)
-    if model.preview then return end
+    if model.preview or model.visible == false then return end
     local allowed = widget.hasPermission("network.internet")
     local now = time.monotonic()
     local dirty = false
@@ -61,7 +62,7 @@ local function refresh(model, force)
     for _, slot in pairs(model.slots) do
         if slot.task then pending = pending + 1 end
     end
-    for _, id in ipairs(pageSlots[model.page]) do
+    for _, id in ipairs(model.needs) do
         local slot, spec = model.slots[id], requests[id]
         if not allowed then
             stop(model, id)
@@ -70,7 +71,7 @@ local function refresh(model, force)
                 dirty = true
             end
         elseif pending < 2 and not slot.task and not slot.parse
-            and ((force and (id ~= "quota" or model.page == "quota")) or not slot.attempt
+            and (force or not slot.attempt
                 or now - slot.attempt >= spec.interval * 1000) then
             local path = spec.path
             if id == "usage" then
@@ -81,45 +82,89 @@ local function refresh(model, force)
             elseif id == "history" then
                 path = path .. "?days=" .. historyDays[slot.historyDepth or 1]
             end
-            local timeout = id == "usage" and 20000 or 5000
+            local timeout = (id == "usage" or id == "summary") and 20000 or 5000
             local taskId, error = task.start("network.request", {
                 url = "http://127.0.0.1:" .. model.port .. path,
                 method = "GET", timeoutMs = timeout, maxBytes = api.responseLimit,
             })
             slot.task, slot.attempt = taskId, now
             if taskId then pending = pending + 1 end
-            slot.error = not taskId and status(error) or nil
-            dirty = dirty or not slot.data
+            if not taskId then slot.error = status(error) end
+            dirty = dirty or not slot.data or not taskId
         end
     end
     if dirty then widget.invalidate() end
 end
 
+local function detailNeedsCurves(model)
+    return model.detailOpen and (model.popupKind == "account" or model.page == "quota")
+end
+
 local function arm(model)
     if model.preview then return end
-    local interval = model.page == "routing" and 4000 or 15000
-    schedule.every("refresh", interval, { whenHidden = "pause" })
+    local needs, present = {}, {}
+    local function add(id)
+        if not present[id] then
+            needs[#needs + 1], present[id] = id, true
+        end
+    end
+    local function addReadout(id)
+        add(readings.sources[id])
+        if id == "pace" then add("history") end
+    end
+    if model.popupKind == "order" then add("quota") end
+    if model.detailOpen then
+        local page = model.popupKind == "account" and "quota" or model.page
+        for _, id in ipairs(pageSlots[page]) do add(id) end
+    end
+    if model.overviewMode == "quota" then add("quota") end
+    for _, id in ipairs(model.overviewFields[model.overviewMode]) do addReadout(id) end
+    if hasBar then
+        for index, id in ipairs(model.barReadouts) do
+            if index > 1 and model.barSeconds == 0 then break end
+            addReadout(id)
+        end
+    end
+    model.needs = needs
+    for id, slot in pairs(model.slots) do
+        if not present[id] and (slot.task or slot.parse) then
+            stop(model, id)
+            slot.attempt = nil
+        end
+    end
+    if not detailNeedsCurves(model) then schedule.cancel("quota.curve") end
+    local interval = present.route and 4000 or 10000
+    if #needs > 0 then schedule.every("refresh", interval, { whenHidden = "pause" })
+    else schedule.cancel("refresh") end
     refresh(model, false)
 end
 
-local function updateNextCurve(model)
-    local cards, history = model.slots.quota.data, model.slots.history.data
-    if model.page ~= "quota" or not cards or not history then return end
-    local index = model.curveIndex or 1
-    -- Reuse the runtime image slots across refreshes. The host allows sixteen.
-    local count = math.min(#cards, 16)
-    if index > count then return end
-    local account = cards[index]
-    local windows = history[account.id]
-    local window
-    for _, candidate in ipairs(account.windows) do
-        if candidate.chartable and candidate.left then window = candidate; break end
+local function armBar(model)
+    if model.preview or not hasBar then return end
+    if model.barSeconds > 0 and #model.barReadouts > 0 then
+        schedule.every("bar.cycle", model.barSeconds * 1000, { whenHidden = "pause" })
+    else
+        schedule.cancel("bar.cycle")
     end
+end
+
+local function updateNextCurve(model)
+    local queue, history = model.curveQueue, model.slots.history.data
+    if not detailNeedsCurves(model) or not queue or not history then return end
+    local index = model.curveIndex or 1
+    local account = queue[index]
+    if not account then return end
+    local windows = history[account.id]
+    local window = readings.window(account)
     local records = window and windows and windows[window.historyLabel]
     local curve = records and quotaCurve.prepare(window, records, time.now(), api.quotaPoint)
     if curve then
         local image = model.curveImages[index]
         local bytes = quotaCurve.rgba(curve)
+        if model.curveOwners[index] and model.curveOwners[index] ~= account.id then
+            model.curves[model.curveOwners[index]] = nil
+        end
+        model.curveOwners[index] = account.id
         if image then
             if not pcall(resource.updateImage, image, bytes) then image = nil end
         else
@@ -136,15 +181,29 @@ local function updateNextCurve(model)
     model.curveIndex = index + 1
     if not model.preview then
         widget.invalidate()
-        if index < count then schedule.after("quota.curve", 120, { whenHidden = "pause" }) end
+        if index < #queue then schedule.after("quota.curve", 120, { whenHidden = "pause" }) end
+    end
+end
+
+local function selectedAccount(model)
+    if not model.accountKey then return nil end
+    for _, account in ipairs(model.slots.quota.data or {}) do
+        if readings.orderKey(account.id) == model.accountKey then return account end
     end
 end
 
 local function requestCurves(model)
-    if model.page ~= "quota" or not model.slots.history.data or not model.slots.quota.data then return end
+    if not detailNeedsCurves(model) or not model.slots.history.data or not model.slots.quota.data then return end
+    local account = selectedAccount(model)
+    model.curveQueue = {}
+    if model.popupKind == "account" then
+        if account then model.curveQueue[1] = account end
+    else
+        model.curveQueue = readings.accountPage(model)
+    end
     model.curveIndex = 1
     if model.preview then
-        updateNextCurve(model)
+        for _ in ipairs(model.curveQueue) do updateNextCurve(model) end
     else
         schedule.after("quota.curve", 100, { whenHidden = "pause" })
     end
@@ -157,29 +216,70 @@ local function setup(context)
         preview = context.preview, page = pageSlots[initialPage] and initialPage or "quota",
         previewDetails = previewDetails == true or previewDetails == "true",
         port = port(), cardTone = cardTone(), period = "today", provider = "", metric = "tokens",
-        group = "providers",
-        slots = newSlots(), providerChoices = {}, curves = {}, curveImages = {},
+        group = "providers", quotaGroup = 1, slots = newSlots(), providerChoices = {}, needs = {},
+        curves = {}, curveImages = {}, curveOwners = {}, barIndex = 1,
     }
+    display.read(model)
     if model.preview then
         demo.populate(model, storage.get("previewState"), api)
+        local accountPreview = tonumber(storage.get("previewAccount"))
+        local account = accountPreview and model.slots.quota.data and model.slots.quota.data[accountPreview]
+        if account then
+            model.popupKind, model.accountKey = "account", readings.orderKey(account.id)
+            model.previewDetails = true
+        end
+        model.detailOpen = true
         requestCurves(model)
     end
     arm(model)
+    armBar(model)
     return model
 end
 
 local function switchPage(model, page)
     if not pageSlots[page] or model.page == page then return end
-    for _, id in ipairs(pageSlots[model.page]) do
-        if (id ~= "quota" or not hasBar) and (model.slots[id].task or model.slots[id].parse) then
-            stop(model, id)
-            model.slots[id].attempt = nil
+    model.page, model.providerOpen = page, false
+    arm(model)
+    requestCurves(model)
+    widget.invalidate()
+end
+
+local function setAccountOrder(model, selected, offset)
+    local accounts = readings.accounts(model)
+    local index
+    for position, account in ipairs(accounts) do
+        if readings.orderKey(account.id) == selected then
+            index = position
+            break
         end
     end
-    model.page, model.providerOpen = page, false
-    if page == "quota" then requestCurves(model) end
-    arm(model)
+    local target = index and index + offset
+    if not target or not accounts[index] or not accounts[target] then return end
+    local order, seen = {}, {}
+    for position, account in ipairs(accounts) do
+        local key = readings.orderKey(account.id)
+        order[position], seen[key] = key, true
+    end
+    order[index], order[target] = order[target], order[index]
+    for _, key in ipairs(model.accountOrder) do
+        if not seen[key] and #order < 72 then order[#order + 1] = key end
+    end
+    storage.set("accountOrder", order)
+    model.accountOrder = order
     widget.invalidate()
+end
+
+local function openPopover(model, kind, key, accountKey)
+    if type(key) ~= "string" then return end
+    if model.activePopoverKey == key and not model.nextPopover then return end
+    local pending = model.nextPopover
+    model.nextPopover = { key = key, kind = kind, accountKey = accountKey }
+    local width, height = 456, 510
+    if kind == "account" then width, height = 416, 400
+    elseif kind == "order" then width, height = 315, 295 end
+    if not widget.openPopover({ anchorKey = key, width = width, height = height, placement = "auto" }) then
+        model.nextPopover = pending
+    end
 end
 
 local function changeUsage(model)
@@ -197,9 +297,41 @@ local function action(context, model, event)
     local id, value = event.id, event.value
     if id == "page" then
         switchPage(model, value)
+    elseif id == "quota.prev" or id == "quota.next" then
+        local _, first, last, total = readings.accountPage(model)
+        local current = math.floor((first - 1) / 5) + 1
+        if id == "quota.prev" and first > 1 then model.quotaGroup = current - 1
+        elseif id == "quota.next" and last < total then model.quotaGroup = current + 1 end
+        requestCurves(model)
+        widget.invalidate()
+    elseif id == "summary.mode.open" then
+        model.overviewOpen = event.expanded == true
+        widget.invalidate()
+    elseif id == "summary.mode" then
+        local mode = event.selection
+        model.overviewOpen = false
+        if readings.groups[mode] and model.overviewMode ~= mode then
+            storage.set("overviewMode", mode)
+            model.overviewMode = mode
+            arm(model)
+        end
+        widget.invalidate()
+    elseif id == "summary.account" then
+        openPopover(model, "account", event.targetKey, value)
+    elseif id == "summary.order" then
+        openPopover(model, "order", "summary.order")
+    elseif id == "summary.settings" then
+        widget.openSettings()
+    elseif id == "order.up" or id == "order.down" then
+        setAccountOrder(model, value, id == "order.up" and -1 or 1)
+    elseif id == "order.reset" then
+        storage.remove("accountOrder")
+        model.accountOrder = {}
+        widget.invalidate()
     elseif id == "details" then
-        widget.openPopover({ anchorKey = "details", width = 456, height = 510, placement = "auto" })
+        openPopover(model, nil, "details")
     elseif id == "details.dock" then
+        model.nextPopover = nil
         widget.openPanel({ title = l10n.tr("lua_widget.magpie_dashboard.name"), width = 456, height = 510 })
     elseif id == "details.close" then
         if context.surface == "panel" then widget.closePanel()
@@ -288,13 +420,31 @@ end
 local function event(context, model, value)
     if value.kind == "action" then
         action(context, model, value)
+    elseif value.kind == "panel" or value.kind == "popover" then
+        if value.action == "opened" then
+            local selected = value.kind == "popover" and model.nextPopover
+            model.nextPopover = nil
+            model.activePopoverKey = selected and selected.key or nil
+            model.popupKind = selected and selected.kind or nil
+            model.accountKey = selected and selected.accountKey or nil
+            model.detailOpen = model.popupKind ~= "order"
+            arm(model)
+            requestCurves(model)
+        elseif value.action == "closed" then
+            model.detailOpen, model.popupKind, model.accountKey, model.activePopoverKey = false, nil, nil, nil
+            model.providerOpen = false
+            arm(model)
+        end
     elseif value.kind == "task.complete" then
         complete(model, value)
+        refresh(model, false)
     elseif value.kind == "schedule" then
         if value.id == "refresh" then
             refresh(model, false)
         elseif value.id == "quota.curve" then
             updateNextCurve(model)
+        elseif value.id == "bar.cycle" then
+            if bar.advance(model) then widget.invalidate() end
         else
             local id = value.id:match("^parse%.(.+)$")
             if id then parseResponse(model, id) end
@@ -305,15 +455,51 @@ local function event(context, model, value)
             for id in pairs(model.slots) do stop(model, id) end
             model.slots, model.port = newSlots(), gatewayPort
             model.provider, model.providerChoices, model.curves = "", {}, {}
-            refresh(model, true)
         end
-        model.cardTone = cardTone()
+        display.read(model)
+        model.barIndex, model.cardTone = 1, cardTone()
+        arm(model)
+        armBar(model)
         widget.invalidate()
-    elseif value.kind == "environment" or (value.kind == "visibility" and value.visible) then
+    elseif value.kind == "visibility" then
+        model.visible = value.visible
+        if value.visible then
+            refresh(model, false)
+            widget.invalidate()
+        end
+    elseif value.kind == "environment" then
         refresh(model, false)
         widget.invalidate()
     end
 end
+
+local function popup(context, model)
+    if model.popupKind == "order" then return summary.order(context, model) end
+    if model.popupKind == "account" then return detail.account(context, model, selectedAccount(model)) end
+    return detail.details(context, model)
+end
+
+local function desktop(context, model)
+    if model.previewDetails then return popup(context, model) end
+    return summary.build(context, model)
+end
+
+local fields = display.fields(hasBar)
+fields[#fields + 1] = {
+    key = "gatewayPort", type = "int", label = l10n.tr("lua_widget.magpie_dashboard.port"),
+    default = 3425, min = 1, max = 65535,
+    agentDescription = "TCP port of the local Magpie gateway. The widget sends read-only HTTP GET requests to 127.0.0.1 on this port. The default is 3425. Match the gateway address shown in Magpie if its port was changed.",
+}
+fields[#fields + 1] = {
+    key = "cardTone", type = "select", label = l10n.tr("lua_widget.magpie_dashboard.card_tone"),
+    default = "follow", options = { "follow", "light", "dark" },
+    optionLabels = {
+        l10n.tr("lua_widget.magpie_dashboard.card_follow"),
+        l10n.tr("lua_widget.magpie_dashboard.card_light"),
+        l10n.tr("lua_widget.magpie_dashboard.card_dark"),
+    },
+    agentDescription = "Color scheme of the inner cards on all three detail pages and the account popup. Follow uses the widget's resolved light or dark theme. Light and Dark override the cards' backgrounds and text colors. The outer widget follows SnowDesktop personalization.",
+}
 
 return widget.define({
     name = l10n.tr("lua_widget.magpie_dashboard.name"),
@@ -324,32 +510,14 @@ return widget.define({
     alpha = 0.91,
     showTitle = false,
     setup = setup,
-    view = ui.build,
-    popover = ui.details,
-    panel = ui.details,
+    view = desktop,
+    popover = popup,
+    panel = detail.details,
     statusBar = hasBar and {
         mode = "placement", size = bar.size, render = bar.render,
-        panelWidth = 456, panelHeight = 510, panel = ui.details,
+        panelWidth = 456, panelHeight = 510, panel = detail.details,
     } or nil,
     dock = hasBar and { size = bar.size, render = bar.render } or nil,
     event = event,
-    settings = {
-        fields = {
-            {
-                key = "gatewayPort", type = "int", label = l10n.tr("lua_widget.magpie_dashboard.port"),
-                default = 3425, min = 1, max = 65535,
-                agentDescription = "TCP port of the local Magpie gateway. The widget sends read-only HTTP GET requests to 127.0.0.1 on this port. The default is 3425. Match the gateway address shown in Magpie if its port was changed.",
-            },
-            {
-                key = "cardTone", type = "select", label = l10n.tr("lua_widget.magpie_dashboard.card_tone"),
-                default = "follow", options = { "follow", "light", "dark" },
-                optionLabels = {
-                    l10n.tr("lua_widget.magpie_dashboard.card_follow"),
-                    l10n.tr("lua_widget.magpie_dashboard.card_light"),
-                    l10n.tr("lua_widget.magpie_dashboard.card_dark"),
-                },
-                agentDescription = "Color scheme for the inner cards on all three pages. Follow uses the component's resolved light or dark theme and is the default. Light and Dark override the cards' backgrounds and text colors. The outer widget follows SnowDesktop personalization.",
-            },
-        },
-    },
+    settings = { fields = fields },
 })

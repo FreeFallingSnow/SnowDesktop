@@ -168,9 +168,13 @@ local function groups(raw)
     return result
 end
 
+function M.usageTotals(payload)
+    if number(payload.calls) ~= nil then return totals(payload) end
+end
+
 function M.usage(payload)
-    if number(payload.calls) == nil then return nil end
-    local result = totals(payload)
+    local result = M.usageTotals(payload)
+    if not result then return nil end
     local split = object(payload.by)
     result.providers = groups(split.provider)
     result.models = groups(split.model)
