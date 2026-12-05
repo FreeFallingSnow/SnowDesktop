@@ -35,7 +35,7 @@ local function title(text, x, y, width, size, alignLeft)
     draw.text(x,y,text,size,0xF5F8FF,width,true,false,height,1,nil,anchor)
 end
 
-local function paintTemplate(item, x, y, w, h, radius, front, tab, deckHorizontal)
+local function paintTemplate(item, x, y, w, h, radius, front, horizontal)
     local colors = palette(item.id)
     draw.gradientRect(x,y,w,h,colors[1],colors[2],"diagonalDown",radius)
     local short = math.min(w,h)
@@ -48,24 +48,14 @@ local function paintTemplate(item, x, y, w, h, radius, front, tab, deckHorizonta
                 x=x+w*0.92,y=y+h*0.25+offset},
         },{strokeColor=colors[3],thickness=1,alpha=0.24-0.05*line})
     end
-    local horizontal = w >= h
     local iconSize = short*(horizontal and 0.56 or 0.62)
     local iconX = horizontal and x+short*0.12+iconSize/2 or x+w/2
     local iconY = y+h*(horizontal and 0.5 or 0.44)
-    if tab then
-        local tabSize = math.min(28,short*0.13)
-        local inset = short*0.035+tabSize/2
-        local tabX = x+(deckHorizontal and inset or w/2)
-        local tabY = y+(deckHorizontal and h/2 or inset)
-        iconSize = iconSize+(tabSize-iconSize)*tab
-        iconX,iconY = iconX+(tabX-iconX)*tab,iconY+(tabY-iconY)*tab
-    end
     if item.reference then
         draw.icon(item.reference,iconX-iconSize/2,iconY-iconSize/2,iconSize)
     else
         controller(iconX,iconY,iconSize)
     end
-    if tab and tab > 0.4 then return end
     if horizontal then
         local start = iconX+iconSize/2+short*0.09
         title(item.title,start,iconY,x+w-short*0.12-start,math.min(22,short*0.16),true)
@@ -74,7 +64,20 @@ local function paintTemplate(item, x, y, w, h, radius, front, tab, deckHorizonta
     end
 end
 
-function style.paint(card, item, image, launchProgress, deckHorizontal)
+local function paintCover(card, image, x, y, w, h, radius)
+    draw.gradientRect(x,y,w,h,0x273B52,0x191D31,"diagonalDown",radius)
+    if card.originalWidth and image.width and image.height and image.width > 0 and image.height > 0 then
+        local scale = math.min(card.originalWidth/image.width,card.originalHeight/image.height)
+        local width = w*image.width*scale/card.originalWidth
+        local height = h*image.height*scale/card.originalHeight
+        draw.imageFit(image.handle,x+(w-width)/2,y+(h-height)/2,width,height,
+            "fill","center",1,"linear",0,0.5,0.5,radius)
+    else
+        draw.imageFit(image.handle,x,y,w,h,"contain","center",1,"linear",0,0.5,0.5,radius)
+    end
+end
+
+function style.paint(card, item, image, launchProgress)
     local x,y,w,h,r = card.x,card.y,card.w,card.h,card.radius
     local highlight = 0
     if launchProgress then
@@ -89,13 +92,13 @@ function style.paint(card, item, image, launchProgress, deckHorizontal)
     draw.shadow(x,y,w,h,0x111323,math.min(9-4*depth,short*0.085),
         r,0,math.min(4-2*depth,short*0.04),0.45-0.19*depth)
     if image then
-        draw.gradientRect(x,y,w,h,0x273B52,0x191D31,"diagonalDown",r)
-        draw.imageFit(image.handle,x,y,w,h,"contain","center",1,"linear",0,0.5,0.5,r)
+        paintCover(card,image,x,y,w,h,r)
         if card.caption and item.sample then
             title(item.title,x+w/2,y+h*0.81,w-r*2,math.min(20,short*0.20),false)
         end
     else
-        paintTemplate(item,x,y,w,h,r,card.caption or card.flat,card.tab,deckHorizontal)
+        local horizontal = (card.originalWidth or w) >= (card.originalHeight or h)
+        paintTemplate(item,x,y,w,h,r,card.caption or card.flat,horizontal)
     end
     if depth > 0 then
         draw.rect(x,y,w,h,0x172034,r,0.14*depth)

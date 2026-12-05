@@ -8,6 +8,7 @@ local LAUNCH_FRAME = "carousel.launch"
 local HOVER_FRAME = "carousel.hover"
 local LAUNCH_MS = 340
 local HOVER_MS = 130
+local FLIP_MS = 220
 local EDGE_FADE = widget.hasFeature("draw.clip.edgeFade")
 local HOVER_MOVE = widget.hasFeature("interaction.pointerHoverMove")
 local centerInk = {x="center",y="center"}
@@ -41,7 +42,7 @@ local function syncCollection(model)
     if model.preview then return end
     local revision, items = widget.collectionItems(model.revision)
     if revision == model.revision and not items then return end
-    local index = carousel.nearest(model.position,#model.items)
+    local index = carousel.nearest(carousel.deckSlot(model.position,model.flip),#model.items)
     local previous = index and model.items[index].id
     model.items, model.byId = items or {}, {}
     model.revision, model.clicked = revision, nil
@@ -51,14 +52,18 @@ local function syncCollection(model)
         if item.id == previous then model.position,model.target = i-1,i-1 end
     end
     model.hitCards,model.hitLayout,model.focusTransition = nil,nil,nil
+    if model.flip then
+        model.flip = nil
+        animation.cancelFrame(FRAME)
+    end
     if model.pointer and model.pointer.item and not model.byId[model.pointer.item] then
         model.pointer.item = nil
     end
     artwork.refreshItems(model.covers)
 end
 
-local function region(card, item, width, height, insetX, insetY)
-    local x,y = math.max(insetX,card.x),math.max(insetY,card.y)
+local function region(card, item, width, height)
+    local x,y = math.max(0,card.x),math.max(0,card.y)
     local w = math.min(width,card.x+card.w)-x
     local h = math.min(height,card.y+card.h)-y
     if w <= 0 or h <= 0 then return end
@@ -98,6 +103,20 @@ local function resolveFocus(model, index, offset, strength, side)
     return offset,strength,transition.snapshot,1-(1-t)^3,math.min(1,t*8)
 end
 
+local function layoutMode(model)
+    local mode = storage.get("layoutMode") or "stack"
+    if model.mode and model.mode ~= mode then
+        model.position = carousel.deckSlot(model.position,model.flip)%math.max(1,#model.items)
+        model.target,model.flip = model.position,nil
+        model.hitLayout,model.hitCards,model.focusTransition = nil,nil,nil
+        model.focusedItem,model.focusedSide,model.targetStrength = nil,nil,nil
+        animation.cancelFrame(FRAME)
+        animation.cancelFrame(HOVER_FRAME)
+    end
+    model.mode = mode
+    return mode
+end
+
 local function render(_, model)
     syncCollection(model)
     local w,h = layout.width(),layout.height()
@@ -128,7 +147,7 @@ local function render(_, model)
     local preference = storage.get("coverFormat")
     if preference ~= "portrait" and preference ~= "landscape" then preference = "auto" end
     local geometry = carousel.layout(w,h,{
-        format=preference,mode=storage.get("layoutMode"),count=count,
+        format=preference,mode=layoutMode(model),count=count,
         horizontal=storage.get("horizontalAlignment"),vertical=storage.get("verticalAlignment"),
         scale=tonumber(storage.get("coverScale")),fadeEdges=EDGE_FADE,
     })
@@ -142,7 +161,7 @@ local function render(_, model)
         defaultHover=storage.get("defaultHover") == "1",
         resolve=function(index,offset,amount,side) return resolveFocus(model,index,offset,amount,side) end,
     }
-    local cards,_,fade = carousel.cards(geometry,model.position,count,function(index)
+    local function imageAt(index)
         local item = model.items[index]
         if model.preview then
             images[index] = samples[geometry.format][item.id]
@@ -150,7 +169,8 @@ local function render(_, model)
             images[index],pending[index] = artwork.image(model.covers,item,geometry.format)
         end
         return images[index]
-    end,focus)
+    end
+    local cards,_,fade = carousel.cards(geometry,model.position,count,imageAt,focus,model.flip)
     if not model.preview then
         model.hitLayout,model.hitCards = geometry,cards
         local firstMissing
@@ -158,38 +178,51 @@ local function render(_, model)
             firstMissing = pending[cards[i].index]
             if firstMissing then break end
         end
+        if model.flip and not firstMissing and model.flip.progress < 0.5 then
+            local nextIndex = (model.position+model.flip.step)%count+1
+            imageAt(nextIndex)
+            firstMissing = pending[nextIndex]
+        end
         artwork.visible(model.covers,firstMissing)
     end
-    local insetX,insetY = 0,0
-    local clipped = fade ~= nil
-    if fade then
-        insetX,insetY = geometry.horizontal and fade.inset or 0,geometry.horizontal and 0 or fade.inset
-        draw.pushClip(insetX,insetY,w-insetX,h-insetY,fade)
-    end
+    if fade then draw.pushClip(0,0,w,h,fade) end
     for _,card in ipairs(cards) do
         local item = model.items[card.index]
         local launch = model.launch
         local progress = launch and launch.item == item.id and launch.elapsed/LAUNCH_MS or nil
-        if clipped and fade.inset > 0 and card.front and card.hovered then
-            draw.popClip()
-            insetX,insetY,clipped = 0,0,false
-        end
-        cardStyle.paint(card,item,images[card.index],progress,geometry.horizontal)
-        if not model.preview then region(card,item,w,h,insetX,insetY) end
+        cardStyle.paint(card,item,images[card.index],progress)
+        if not model.preview then region(card,item,w,h) end
     end
-    if clipped then draw.popClip() end
+    if fade then draw.popClip() end
 end
 
 local function snap(model)
     local count = #model.items
     local nearest = carousel.nearest(model.target,count)
     model.position,model.target = nearest and nearest-1 or 0,nearest and nearest-1 or 0
+    model.flip = nil
+end
+
+local function startFlip(model)
+    local distance = math.floor(model.target+0.5)-model.position
+    if distance == 0 then return end
+    if animation.requestFrame(FRAME) then
+        model.flip = {step=distance > 0 and 1 or -1,progress=0}
+    else
+        snap(model)
+    end
 end
 
 local function move(model, delta)
     local count = #model.items
     if count < 2 or delta == 0 then return end
+    local mode = layoutMode(model)
     model.target = model.target-delta/120
+    if mode == "folder" then
+        if not model.flip then startFlip(model) end
+        widget.invalidate()
+        return
+    end
     if count == 2 then model.target = math.max(0,math.min(1,model.target)) end
     model.lastWheel = time.monotonic()
     if not animation.requestFrame(FRAME) then snap(model) end
@@ -197,6 +230,23 @@ local function move(model, delta)
 end
 
 local function advance(model, event)
+    if layoutMode(model) == "folder" then
+        local flip = model.flip
+        if not flip then return end
+        flip.progress = flip.progress+math.min(50,event.deltaMs or 0)/FLIP_MS
+        if flip.progress >= 1 then
+            model.position = model.position+flip.step
+            local count = #model.items
+            local normalized = model.position%count
+            model.target = model.target-(model.position-normalized)
+            model.position,model.flip = normalized,nil
+            startFlip(model)
+        elseif not animation.requestFrame(FRAME) then
+            snap(model)
+        end
+        widget.invalidate()
+        return
+    end
     local settled = time.monotonic()-(model.lastWheel or 0) >= 110
     if settled then model.target = math.floor(model.target+0.5) end
     local remaining = model.target-model.position

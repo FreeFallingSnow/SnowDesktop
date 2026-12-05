@@ -12,11 +12,12 @@ local hoverOn,hoverOff = utf8.char(0xE448),utf8.char(0xE44E)
 
 preferences.fields = {{
     key="layoutMode",type="select",label=l10n.tr("lua_widget.game_cover_carousel.arrangement"),
+    -- Preserve the saved choice from the former folder layout.
     options={"stack","folder","flat"},default="stack",
     optionLabels={l10n.tr("lua_widget.game_cover_carousel.arrangement_stack"),
-        l10n.tr("lua_widget.game_cover_carousel.arrangement_folder"),
+        l10n.tr("lua_widget.game_cover_carousel.arrangement_deck"),
         l10n.tr("lua_widget.game_cover_carousel.arrangement_flat")},
-    agentDescription="Pyramid stacks covers around the wheel position. Folder shows a front cover with a compact group of upcoming covers peeking out on one side. Rear cards without artwork use a small icon in the exposed strip. Scrolling moves the outgoing cover through the free side. Flat keeps an equal gap between cover edges during hover. Supported hosts fade cards at the edges. The default is Pyramid stack.",
+    agentDescription="Pyramid stacks covers around the wheel position. Card stack shows one cover and flips through the collection one item at a time when scrolling. The stored value folder selects Card stack. Flat keeps an equal gap between cover edges during hover. Supported hosts fade the edges of Pyramid and Flat. The default is Pyramid stack.",
 },{
     key="horizontalAlignment",type="select",label=l10n.tr("lua_widget.game_cover_carousel.alignment_horizontal"),
     options={"center","leading","trailing"},default="center",
