@@ -35,7 +35,7 @@ local function title(text, x, y, width, size, alignLeft)
     draw.text(x,y,text,size,0xF5F8FF,width,true,false,height,1,nil,anchor)
 end
 
-local function paintTemplate(item, x, y, w, h, radius, front)
+local function paintTemplate(item, x, y, w, h, radius, front, tab, deckHorizontal)
     local colors = palette(item.id)
     draw.gradientRect(x,y,w,h,colors[1],colors[2],"diagonalDown",radius)
     local short = math.min(w,h)
@@ -52,11 +52,20 @@ local function paintTemplate(item, x, y, w, h, radius, front)
     local iconSize = short*(horizontal and 0.56 or 0.62)
     local iconX = horizontal and x+short*0.12+iconSize/2 or x+w/2
     local iconY = y+h*(horizontal and 0.5 or 0.44)
+    if tab then
+        local tabSize = math.min(28,short*0.13)
+        local inset = short*0.035+tabSize/2
+        local tabX = x+(deckHorizontal and inset or w/2)
+        local tabY = y+(deckHorizontal and h/2 or inset)
+        iconSize = iconSize+(tabSize-iconSize)*tab
+        iconX,iconY = iconX+(tabX-iconX)*tab,iconY+(tabY-iconY)*tab
+    end
     if item.reference then
         draw.icon(item.reference,iconX-iconSize/2,iconY-iconSize/2,iconSize)
     else
         controller(iconX,iconY,iconSize)
     end
+    if tab and tab > 0.4 then return end
     if horizontal then
         local start = iconX+iconSize/2+short*0.09
         title(item.title,start,iconY,x+w-short*0.12-start,math.min(22,short*0.16),true)
@@ -65,7 +74,7 @@ local function paintTemplate(item, x, y, w, h, radius, front)
     end
 end
 
-function style.paint(card, item, image, launchProgress)
+function style.paint(card, item, image, launchProgress, deckHorizontal)
     local x,y,w,h,r = card.x,card.y,card.w,card.h,card.radius
     local highlight = 0
     if launchProgress then
@@ -86,13 +95,13 @@ function style.paint(card, item, image, launchProgress)
             title(item.title,x+w/2,y+h*0.81,w-r*2,math.min(20,short*0.20),false)
         end
     else
-        paintTemplate(item,x,y,w,h,r,card.caption or card.flat)
+        paintTemplate(item,x,y,w,h,r,card.caption or card.flat,card.tab,deckHorizontal)
     end
     if depth > 0 then
         draw.rect(x,y,w,h,0x172034,r,0.14*depth)
     end
     if short > 2 then
-        draw.strokeRect(x+0.5,y+0.5,w-1,h-1,0xE4ECFF,r,1,0.46-0.23*depth)
+        draw.strokeRect(x+0.5,y+0.5,w-1,h-1,0xE4ECFF,r,1,0.46-0.23*depth+(card.hovered and 0.10 or 0))
         if highlight > 0 and short > 5 then
             draw.strokeRect(x+1,y+1,w-2,h-2,0xDAEFFF,r,2,highlight*0.88)
         end

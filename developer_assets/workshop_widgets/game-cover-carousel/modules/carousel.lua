@@ -1,31 +1,40 @@
 local carousel = {}
 local overlap = 0.36
-local folderOverlap = 0.73
+local folderOverlap = 0.78
 local depthScale = 0.10
 
-function carousel.layout(width, height, format, mode, anchor, fadeEdges)
+local function alignment(value)
+    return value == "leading" and -1 or value == "trailing" and 1 or 0
+end
+
+function carousel.layout(width, height, options)
     local horizontal = width >= height
+    local format,mode = options.format,options.mode
     local portrait = format == "portrait" or (format == "auto" and horizontal)
     local flat = mode == "flat"
     local folder = mode == "folder"
-    local alignment = anchor == "leading" and -1 or anchor == "trailing" and 1 or 0
+    local alignX,alignY = alignment(options.horizontal),alignment(options.vertical)
+    local crossAlignment = horizontal and alignY or alignX
     local ratio = portrait and 2/3 or 16/9
     local length = horizontal and width or height
     local room = length/2-math.min(12,length*0.035)
-    -- Budget for both platforms at the shared size: Epic's wider portrait and
-    -- Steam's wider landscape are the limiting covers when scrolling horizontally.
-    local reference = horizontal and (portrait and 3/4 or 920/430) or (portrait and 3/2 or 9/16)
+    -- Size the shared cross dimension from the viewport and a common cover ratio.
+    -- The viewport then determines how many neighboring cards can be seen.
+    local reference = horizontal and (portrait and 3/4 or 16/9) or (portrait and 3/2 or 9/16)
     local crossExtent = horizontal and height or width
-    local cross = math.min(crossExtent*(horizontal and 0.86 or 0.88),room*(flat and 0.50 or 0.70)/reference)
-    local inset = math.min(10,crossExtent*0.035)
-    local crossCenter = crossExtent/2+alignment*(crossExtent/2-inset-cross/2)
-    -- Reserve room for three cards and their spacing when snapped.
+    local inset = math.min(12,crossExtent*0.035)
+    local usableCross = crossExtent-2*inset
+    local scale = math.max(70,math.min(125,options.scale or 100))/100
+    local cross = math.min(usableCross,math.min(usableCross*0.94,room*1.84/reference)*scale)
+    local crossCenter = crossExtent/2+crossAlignment*(crossExtent/2-inset-cross/2)
     return {horizontal=horizontal,format=portrait and "portrait" or "landscape",
         cx=horizontal and width/2 or crossCenter,cy=horizontal and crossCenter or height/2,
         cross=cross,room=room,viewport=length/2,
-        defaultSpan=cross*(horizontal and ratio or 1/ratio),maxSpan=room*(flat and 0.56 or 0.80),
-        flat=flat,folder=folder,alignment=alignment,flatGap=math.min(8,room*0.045),
-        fadeLength=fadeEdges and math.min(44,cross*0.25,length*0.25) or 0}
+        defaultSpan=cross*(horizontal and ratio or 1/ratio),maxSpan=room*2,
+        flat=flat,folder=folder,alignment=crossAlignment,trackAlignment=horizontal and alignX or alignY,
+        short=options.count and options.count <= 2,
+        flatGap=math.min(8,room*0.045),
+        fadeLength=options.fadeEdges and math.min(44,cross*0.25,length*0.25) or 0}
 end
 
 function carousel.nearest(position, count)
@@ -94,6 +103,13 @@ local function placeFlat(cards, position, gap)
     for _,card in ipairs(cards) do card.travel = card.travel-center end
 end
 
+local function alignTrack(alignment, first, last, edge)
+    local inset = math.min(12,edge*0.07)
+    if last-first > 2*(edge-inset) then return 0 end
+    if alignment == 0 then return -(first+last)/2 end
+    return alignment < 0 and -edge+inset-first or edge-inset-last
+end
+
 local function joinEdges(cards, geometry)
     table.sort(cards,function(a,b)
         local first,second = math.abs(a.offset),math.abs(b.offset)
@@ -126,7 +142,7 @@ function carousel.cards(geometry, position, count, imageAt, focus)
     if count == 0 then return result,0,nil,0 end
     local spans, visible = {}, {}
     local fades = geometry.fadeLength > 0
-    local overscan = fades or geometry.flat
+    local overscan = fades or geometry.flat or geometry.short
     local edge = fades and geometry.viewport or geometry.room
     local travelLimit = overscan and edge+geometry.maxSpan/2 or geometry.room
     local wrapLimit = count/2+(fades and 1 or 0)
@@ -147,8 +163,17 @@ function carousel.cards(geometry, position, count, imageAt, focus)
     local anchor = math.floor(position)
     local gap = count > 1 and spacing(geometry,spanAt(anchor),spanAt(anchor+1)) or 0
     local progress = position-anchor
-    local front = geometry.folder and math.min(geometry.room*0.55,
-        (count-1)*spacing(geometry,geometry.defaultSpan,geometry.defaultSpan)/2) or 0
+    local pileRun = geometry.folder and math.min(geometry.room*0.45,geometry.defaultSpan*0.68,
+        (count-1)*spacing(geometry,geometry.defaultSpan,geometry.defaultSpan)) or 0
+    local front = pileRun/2
+    local rearEdge = -edge
+    if geometry.folder then
+        local halfCover = math.max(geometry.defaultSpan,spanAt(anchor),spanAt(anchor+1))/2
+        local rear = front-pileRun-halfCover
+        local shift = alignTrack(geometry.trackAlignment,rear,front+halfCover,edge)
+        front = front+shift
+        if count > 2 then rearEdge = math.max(rearEdge,rear+shift) end
+    end
     local center = geometry.folder and front or -progress*gap
     local function collect(slot, travel, direction)
         for _=1,128 do
@@ -167,8 +192,9 @@ function carousel.cards(geometry, position, count, imageAt, focus)
             end
             -- Visibility belongs to the wheel layout, independent of hover.
             local boundScale = geometry.flat and 1 or 1-depthScale*depthAt(offset,0)
-            local fits = overscan and math.abs(travel)-span/2 < edge
-                or not overscan and math.abs(travel)+span*boundScale/2 <= geometry.room
+            local half = span*(overscan and 1 or boundScale)/2
+            local fits = overscan and travel+half > rearEdge and travel-half < edge
+                or not overscan and travel-half >= rearEdge and travel+half <= edge
             if fits and (fades or not visible[index]) then
                 visible[index] = true
                 local outer = math.abs(travel)+span*(geometry.flat and 1-depthScale or boundScale)/2
@@ -206,35 +232,56 @@ function carousel.cards(geometry, position, count, imageAt, focus)
     local defaultHover = focus and focus.defaultHover
     if defaultHover == nil then defaultHover = not geometry.flat end
     local strength = (hovered or defaultHover) and 1 or 0
+    local previous,blend,layerBlend
     if focus and focus.resolve then
-        local offset,amount = focus.resolve(hovered and hovered.index,focalOffset,strength,hovered and hovered.wrapSide)
+        local offset,amount,snapshot,visualMix,orderMix =
+            focus.resolve(hovered and hovered.index,focalOffset,strength,hovered and hovered.wrapSide)
         focalOffset,strength = offset,amount or strength
+        previous,blend,layerBlend = snapshot,visualMix,orderMix
     end
     for _,card in ipairs(result) do
         local relative = card.offset-focalOffset
         local depth = depthAt(relative,geometry.alignment)
         local scale = 1-depthScale*(1+(depth-1)*strength)
+        local shade,distance = 0.65+(depth-0.65)*strength,math.abs(relative)
+        card.visualKey = card.wrapSide and card.wrapSide..card.index or card.index
+        local old = previous and previous[card.visualKey]
+        if old then
+            scale = old.scale+(scale-old.scale)*blend
+            shade = old.depth+(shade-old.depth)*blend
+            distance = old.distance+(distance-old.distance)*layerBlend
+        end
+        card.scale,card.depth,card.distance = scale,shade,distance
         card.displaySpan,card.displayCross = card.span*scale,geometry.cross*scale
-        card.depth = 0.65+(depth-0.65)*strength
-        card.distance,card.flat = math.abs(relative),geometry.flat
+        card.flat,card.hovered = geometry.flat,card == hovered
     end
     if geometry.flat then placeFlat(result,position,geometry.flatGap) end
+    local trackShift = 0
+    if not geometry.folder and #result > 0 and
+        (geometry.short or not reachesFade and geometry.trackAlignment ~= 0) then
+        local first,last = math.huge,-math.huge
+        for _,card in ipairs(result) do
+            first = math.min(first,card.travel-card.displaySpan/2)
+            last = math.max(last,card.travel+card.displaySpan/2)
+        end
+        trackShift = alignTrack(geometry.trackAlignment,first,last,edge)
+    end
     local horizontal = geometry.horizontal
     local leading,trailing = false,false
     local displayed = {}
     for _,card in ipairs(result) do
         local span,cross = card.displaySpan,card.displayCross
-        local travel = card.travel
+        local travel = card.travel+trackShift
         if not overscan then
             -- Keep a full-size focused cover inside the boundary on hosts without fades.
             local limit = geometry.room-span/2
             travel = math.max(-limit,math.min(limit,travel))
         end
-        local inView = fades and math.abs(travel)-span/2 < edge
-            or not fades and math.abs(travel)+span/2 <= edge
+        local start,finish = travel-span/2,travel+span/2
+        local inView = fades and finish > rearEdge and start < edge
+            or not fades and start >= rearEdge and finish <= edge
         if inView then
-            local start,finish = travel-span/2,travel+span/2
-            leading = leading or fades and start < -edge+geometry.fadeLength
+            leading = leading or fades and start < rearEdge+geometry.fadeLength
             trailing = trailing or fades and finish > edge-geometry.fadeLength
             local align = geometry.alignment*(geometry.cross-cross)/2
             local w,h = horizontal and span or cross,horizontal and cross or span
@@ -257,12 +304,19 @@ function carousel.cards(geometry, position, count, imageAt, focus)
         front.front = strength > 0
         front.caption = front.front or not geometry.flat
     end
+    if geometry.folder then
+        for _,card in ipairs(displayed) do
+            local tab = card == front and 0 or 1
+            local old = previous and previous[card.visualKey]
+            card.tab = old and old.tab and old.tab+(tab-old.tab)*blend or tab
+        end
+    end
     local fade
-    if leading or trailing then
+    if leading or trailing or fades and rearEdge > -edge then
         local strip = math.ceil(geometry.fadeLength)
         local before,after = leading and strip or 0,trailing and strip or 0
         -- A fixed strip keeps the opacity continuous as a card crosses the edge.
-        fade = {fadeLength=geometry.fadeLength,scroll={offset=before,maximum=before+after,
+        fade = {inset=rearEdge+edge,fadeLength=geometry.fadeLength,scroll={offset=before,maximum=before+after,
             orientation=horizontal and "horizontal" or "vertical"}}
     end
     return displayed,focalOffset,fade,strength

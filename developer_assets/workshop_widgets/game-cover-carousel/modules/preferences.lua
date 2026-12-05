@@ -1,9 +1,11 @@
 local preferences = {}
 local prefix = "carousel.setting."
 local submenus = widget.hasFeature("interaction.contextMenu.submenu")
+local scaleSlider = widget.hasFeature("settings.range")
 local icons = {
     layoutMode=utf8.char(0xF4CB), -- layer_20_regular
-    alignment=utf8.char(0xE025), -- align_center_horizontal_20_regular
+    horizontalAlignment=utf8.char(0xE025), -- align_center_horizontal_20_regular
+    verticalAlignment=utf8.char(0xE02B), -- align_center_vertical_20_regular
     coverFormat=utf8.char(0xF488), -- image_20_regular
 }
 local hoverOn,hoverOff = utf8.char(0xE448),utf8.char(0xE44E)
@@ -14,18 +16,27 @@ preferences.fields = {{
     optionLabels={l10n.tr("lua_widget.game_cover_carousel.arrangement_stack"),
         l10n.tr("lua_widget.game_cover_carousel.arrangement_folder"),
         l10n.tr("lua_widget.game_cover_carousel.arrangement_flat")},
-    agentDescription="Pyramid stacks covers around the wheel position. Folder shows a front cover with the upcoming covers peeking out behind it on one side. Scrolling moves the outgoing cover through the free side. Flat keeps an equal gap between cover edges during hover. Supported hosts fade cards at the viewport edges. The default is Pyramid stack.",
+    agentDescription="Pyramid stacks covers around the wheel position. Folder shows a front cover with a compact group of upcoming covers peeking out on one side. Rear cards without artwork use a small icon in the exposed strip. Scrolling moves the outgoing cover through the free side. Flat keeps an equal gap between cover edges during hover. Supported hosts fade cards at the edges. The default is Pyramid stack.",
 },{
-    key="alignment",type="select",label=l10n.tr("lua_widget.game_cover_carousel.alignment"),
+    key="horizontalAlignment",type="select",label=l10n.tr("lua_widget.game_cover_carousel.alignment_horizontal"),
     options={"center","leading","trailing"},default="center",
     optionLabels={l10n.tr("lua_widget.game_cover_carousel.align_center"),
-        l10n.tr("lua_widget.game_cover_carousel.align_leading"),
-        l10n.tr("lua_widget.game_cover_carousel.align_trailing")},
-    agentDescription="Positions the deck across the scroll direction. Center centers it in the widget. Left or top aligns it to the left when scrolling vertically and to the top when scrolling sideways. Right or bottom aligns it to the opposite edge. The default is Center.",
+        l10n.tr("lua_widget.game_cover_carousel.align_left"),l10n.tr("lua_widget.game_cover_carousel.align_right")},
+    agentDescription="Positions the deck left, centered or right in the widget. A row that extends into the scrolling edges uses the full available track.",
+},{
+    key="verticalAlignment",type="select",label=l10n.tr("lua_widget.game_cover_carousel.alignment_vertical"),
+    options={"center","leading","trailing"},default="center",
+    optionLabels={l10n.tr("lua_widget.game_cover_carousel.align_center"),
+        l10n.tr("lua_widget.game_cover_carousel.align_top"),l10n.tr("lua_widget.game_cover_carousel.align_bottom")},
+    agentDescription="Positions the deck at the top, centered or at the bottom of the widget. A column that extends into the scrolling edges uses the full available track.",
 },{
     key="defaultHover",type="bool",label=l10n.tr("lua_widget.game_cover_carousel.default_hover"),
     default=false,
-    agentDescription="Applies the hover focus to the wheel's selected cover when the pointer is away. When off, all covers use the same emphasis until the pointer picks a cover or the nearest cover from an empty area. The default is off in new instances.",
+    agentDescription="Applies the hover focus to the wheel's selected cover when the pointer is away. When off, leaving the component immediately restores the resting arrangement. Hovering a cover or its nearest empty area still moves the focus. The default is off in new instances.",
+},{
+    key="coverScale",type=scaleSlider and "range" or "int",label=l10n.tr("lua_widget.game_cover_carousel.cover_scale"),
+    min=70,max=125,step=5,default=100,
+    agentDescription="Scales the comfortable default cover size from 70 to 125 percent. The default is 100 percent and uses the widget area and cover proportions. The host surface caps the size. Higher values show fewer neighboring covers when the track is full.",
 },{
     key="coverFormat",type="select",label=l10n.tr("lua_widget.game_cover_carousel.format"),
     options={"auto","landscape","portrait"},default="auto",
@@ -35,13 +46,21 @@ preferences.fields = {{
 }}
 
 function preferences.migrate(oldVersion)
-    if oldVersion >= 2 then return end
-    local arrangement = storage.get("arrangement")
-    if arrangement == "flat" then
-        storage.set("layoutMode","flat")
-    elseif arrangement == "center" or arrangement == "leading" or arrangement == "trailing" then
-        storage.set("alignment",arrangement)
-        storage.set("defaultHover","1")
+    if oldVersion < 2 then
+        local arrangement = storage.get("arrangement")
+        if arrangement == "flat" then
+            storage.set("layoutMode","flat")
+        elseif arrangement == "center" or arrangement == "leading" or arrangement == "trailing" then
+            storage.set("alignment",arrangement)
+            storage.set("defaultHover","1")
+        end
+    end
+    if oldVersion < 3 then
+        local anchor = storage.get("alignment")
+        if anchor == "leading" or anchor == "trailing" then
+            storage.set("horizontalAlignment",anchor)
+            storage.set("verticalAlignment",anchor)
+        end
     end
 end
 
@@ -54,7 +73,7 @@ function preferences.appendMenu(entries)
                 label=field.label.."\t"..(on and l10n.tr("lua_widget.game_cover_carousel.on")
                     or l10n.tr("lua_widget.game_cover_carousel.off")),
                 icon=on and hoverOn or hoverOff,iconFont="fluent-regular"}
-        elseif submenus then
+        elseif submenus and field.options then
             local children = {}
             for i,option in ipairs(field.options) do
                 children[i] = {id=prefix..field.key.."."..option,

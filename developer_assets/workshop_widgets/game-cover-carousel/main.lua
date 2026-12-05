@@ -7,7 +7,7 @@ local FRAME = "carousel.slide"
 local LAUNCH_FRAME = "carousel.launch"
 local HOVER_FRAME = "carousel.hover"
 local LAUNCH_MS = 340
-local HOVER_MS = 190
+local HOVER_MS = 130
 local EDGE_FADE = widget.hasFeature("draw.clip.edgeFade")
 local HOVER_MOVE = widget.hasFeature("interaction.pointerHoverMove")
 local centerInk = {x="center",y="center"}
@@ -50,14 +50,15 @@ local function syncCollection(model)
         model.byId[item.id] = item
         if item.id == previous then model.position,model.target = i-1,i-1 end
     end
+    model.hitCards,model.hitLayout,model.focusTransition = nil,nil,nil
     if model.pointer and model.pointer.item and not model.byId[model.pointer.item] then
         model.pointer.item = nil
     end
     artwork.refreshItems(model.covers)
 end
 
-local function region(card, item, width, height)
-    local x,y = math.max(0,card.x),math.max(0,card.y)
+local function region(card, item, width, height, insetX, insetY)
+    local x,y = math.max(insetX,card.x),math.max(insetY,card.y)
     local w = math.min(width,card.x+card.w)-x
     local h = math.min(height,card.y+card.h)-y
     if w <= 0 or h <= 0 then return end
@@ -78,20 +79,23 @@ local function pointerAxis(geometry, pointer)
     return pointer.y and pointer.y-geometry.cy
 end
 
-local function focusOffset(model, index, offset, strength, side)
+local function resolveFocus(model, index, offset, strength, side)
     local item = index and model.items[index].id
     if item ~= model.focusedItem or strength ~= model.targetStrength or side ~= model.focusedSide then
-        local from = model.drawnFocus or 0
-        local fromStrength = model.drawnStrength or strength
         model.focusedItem,model.targetStrength,model.focusedSide = item,strength,side
-        model.focusTransition = (from ~= offset or fromStrength ~= strength)
-            and animation.requestFrame(HOVER_FRAME) and {from=from,strength=fromStrength,elapsed=0} or nil
+        if strength > 0 and model.hitCards and animation.requestFrame(HOVER_FRAME) then
+            local snapshot = {}
+            for _,card in ipairs(model.hitCards) do snapshot[card.visualKey] = card end
+            model.focusTransition = {snapshot=snapshot,started=time.monotonic()}
+        else
+            model.focusTransition = nil
+            animation.cancelFrame(HOVER_FRAME)
+        end
     end
     local transition = model.focusTransition
     if not transition then return offset,strength end
-    local t = transition.elapsed/HOVER_MS
-    local blend = t*t*(3-2*t)
-    return transition.from+(offset-transition.from)*blend,transition.strength+(strength-transition.strength)*blend
+    local t = math.min(1,(time.monotonic()-transition.started)/HOVER_MS)
+    return offset,strength,transition.snapshot,1-(1-t)^3,math.min(1,t*8)
 end
 
 local function render(_, model)
@@ -110,7 +114,7 @@ local function render(_, model)
     end
     local count = #model.items
     if count == 0 then
-        model.drawnFocus,model.drawnStrength,model.focusedItem,model.focusTransition = nil,nil,nil,nil
+        model.focusedItem,model.focusTransition = nil,nil
         model.targetStrength,model.focusedSide = nil,nil
         model.hitLayout,model.hitCards = nil,nil
         artwork.visible(model.covers,nil)
@@ -123,7 +127,11 @@ local function render(_, model)
     end
     local preference = storage.get("coverFormat")
     if preference ~= "portrait" and preference ~= "landscape" then preference = "auto" end
-    local geometry = carousel.layout(w,h,preference,storage.get("layoutMode"),storage.get("alignment"),EDGE_FADE)
+    local geometry = carousel.layout(w,h,{
+        format=preference,mode=storage.get("layoutMode"),count=count,
+        horizontal=storage.get("horizontalAlignment"),vertical=storage.get("verticalAlignment"),
+        scale=tonumber(storage.get("coverScale")),fadeEdges=EDGE_FADE,
+    })
     local images, pending = {}, {}
     if not model.preview then artwork.readPermissions(model.covers) end
     local pointer = model.pointer
@@ -132,9 +140,9 @@ local function render(_, model)
         matches=match and function(index) return model.items[index].id == match end,
         axis=pointerAxis(geometry,pointer),
         defaultHover=storage.get("defaultHover") == "1",
-        resolve=function(index,offset,amount,side) return focusOffset(model,index,offset,amount,side) end,
+        resolve=function(index,offset,amount,side) return resolveFocus(model,index,offset,amount,side) end,
     }
-    local cards,focalOffset,fade,strength = carousel.cards(geometry,model.position,count,function(index)
+    local cards,_,fade = carousel.cards(geometry,model.position,count,function(index)
         local item = model.items[index]
         if model.preview then
             images[index] = samples[geometry.format][item.id]
@@ -143,7 +151,6 @@ local function render(_, model)
         end
         return images[index]
     end,focus)
-    model.drawnFocus,model.drawnStrength = focalOffset,strength
     if not model.preview then
         model.hitLayout,model.hitCards = geometry,cards
         local firstMissing
@@ -153,15 +160,24 @@ local function render(_, model)
         end
         artwork.visible(model.covers,firstMissing)
     end
-    if fade then draw.pushClip(0,0,w,h,fade) end
+    local insetX,insetY = 0,0
+    local clipped = fade ~= nil
+    if fade then
+        insetX,insetY = geometry.horizontal and fade.inset or 0,geometry.horizontal and 0 or fade.inset
+        draw.pushClip(insetX,insetY,w-insetX,h-insetY,fade)
+    end
     for _,card in ipairs(cards) do
         local item = model.items[card.index]
         local launch = model.launch
         local progress = launch and launch.item == item.id and launch.elapsed/LAUNCH_MS or nil
-        cardStyle.paint(card,item,images[card.index],progress)
-        if not model.preview then region(card,item,w,h) end
+        if clipped and fade.inset > 0 and card.front and card.hovered then
+            draw.popClip()
+            insetX,insetY,clipped = 0,0,false
+        end
+        cardStyle.paint(card,item,images[card.index],progress,geometry.horizontal)
+        if not model.preview then region(card,item,w,h,insetX,insetY) end
     end
-    if fade then draw.popClip() end
+    if clipped then draw.popClip() end
 end
 
 local function snap(model)
@@ -215,11 +231,10 @@ local function pointerChanged(model, event)
     if model.focusedItem ~= item then widget.invalidate() end
 end
 
-local function animateHover(model, event)
+local function animateHover(model)
     local transition = model.focusTransition
     if not transition then return end
-    transition.elapsed = transition.elapsed+(event.deltaMs or 0)
-    if transition.elapsed >= HOVER_MS or not animation.requestFrame(HOVER_FRAME) then
+    if time.monotonic()-transition.started >= HOVER_MS or not animation.requestFrame(HOVER_FRAME) then
         model.focusTransition = nil
     end
     widget.invalidate()
@@ -264,7 +279,7 @@ local function event(_, model, e)
     elseif e.kind == "frame" and e.id == LAUNCH_FRAME then
         animateLaunch(model,e)
     elseif e.kind == "frame" and e.id == HOVER_FRAME then
-        animateHover(model,e)
+        animateHover(model)
     elseif e.kind == "schedule" then
         artwork.onSchedule(model.covers,e.id)
     elseif e.kind == "task.complete" then
@@ -281,8 +296,8 @@ local function event(_, model, e)
         animation.cancelFrame(FRAME)
         model.launch = nil
         animation.cancelFrame(LAUNCH_FRAME)
-        model.pointer,model.focusedItem,model.focusTransition,model.drawnFocus = nil,nil,nil,nil
-        model.drawnStrength,model.targetStrength,model.focusedSide = nil,nil,nil
+        model.pointer,model.focusedItem,model.focusTransition = nil,nil,nil
+        model.targetStrength,model.focusedSide = nil,nil
         model.hitLayout,model.hitCards = nil,nil
         animation.cancelFrame(HOVER_FRAME)
     end
