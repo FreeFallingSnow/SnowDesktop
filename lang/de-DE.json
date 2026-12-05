@@ -3142,8 +3142,10 @@
   "settings.gameMode.overlay.extreme.launchHint": "Auch ein erneuter Start von SnowDesktop stellt ihn wieder her",
   "settings.gameMode.overlay.extreme.restoreError": "Der Desktop konnte nicht wiederhergestellt werden. Tastenkürzel erneut drücken oder SnowDesktop neu starten.",
   "settings.gameMode.overview.title": "Ressourcen beim Spielen sparen",
-  "settings.gameMode.overview.defaultBehavior": "SnowDesktop pausiert das Zeichnen von Desktop-Widgets, die vollständig von einem maximierten Fenster oder Vollbildfenster verdeckt sind. Sobald sie wieder sichtbar sind, werden sie erneut gezeichnet.",
-  "settings.gameMode.overview.whenToUse": "Viele animierte oder laufend aktualisierte Widgets auf einem anderen Bildschirm können dem Spiel Ressourcen entziehen. Der Spielmodus pausiert auch diese Desktop-Widgets.",
-  "settings.gameMode.overview.pauseDesktop": "Für mehr freien Arbeits- und Grafikspeicher „Desktop pausieren“ in der Spielmodus-Einblendung wählen. Zum Wiederherstellen das Tastenkürzel verwenden, auf die Einblendung klicken oder SnowDesktop erneut starten.",
-  "settings.gameMode.overview.fullscreenProtection": "Der Vollbildschutz kann je nach Einstellung das Aufrufen des Docks und die Übernahme des Tastaturfokus einschränken, damit das Spiel im Vordergrund bleibt."
+  "settings.gameMode.overview.defaultBehavior": "Desktop-Widgets werden nicht mehr gezeichnet, wenn ein maximiertes Fenster oder ein Vollbildfenster sie ganz verdeckt. Sobald sie sichtbar sind, werden sie wieder gezeichnet.",
+  "settings.gameMode.overview.whenToUse": "Aktivieren Sie den Spielmodus, um animierte oder laufend aktualisierte Widgets auf anderen Bildschirmen zu pausieren.",
+  "settings.gameMode.overview.pauseDesktop": "Wählen Sie auf der Spielmodus-Einblendung „Desktop pausieren“, um mehr Arbeits- und Grafikspeicher freizugeben. Setzen Sie per Tastenkürzel, Klick auf die Einblendung oder erneutem Start von SnowDesktop fort.",
+  "settings.gameMode.overview.fullscreenProtection": "Die gewählte Regel schränkt ein, wann sich das Dock öffnen oder den Tastaturfokus übernehmen kann. So bleiben Vollbildspiele im Vordergrund.",
+  "settings.gameMode.overview.defaultLabel": "Automatische Optimierung",
+  "settings.gameMode.overview.whenLabel": "Wann einschalten?"
 }

@@ -3142,8 +3142,10 @@
   "settings.gameMode.overlay.extreme.launchHint": "Relancer SnowDesktop restaure aussi le bureau",
   "settings.gameMode.overlay.extreme.restoreError": "Impossible de restaurer le bureau. Réessayez le raccourci ou relancez SnowDesktop.",
   "settings.gameMode.overview.title": "Réduire la consommation de ressources en jeu",
-  "settings.gameMode.overview.defaultBehavior": "SnowDesktop suspend le rendu des composants de bureau entièrement recouverts par une fenêtre agrandie ou en plein écran. Le rendu reprend dès qu’ils redeviennent visibles.",
-  "settings.gameMode.overview.whenToUse": "Des composants animés ou souvent actualisés sur un autre écran peuvent accaparer des ressources dont le jeu a besoin. Activez le mode jeu pour les suspendre eux aussi.",
-  "settings.gameMode.overview.pauseDesktop": "Pour libérer davantage de mémoire et de mémoire vidéo, choisissez « Suspendre le bureau » dans la superposition du mode jeu. Restaurez-le avec le raccourci, en cliquant sur la superposition ou en relançant SnowDesktop.",
-  "settings.gameMode.overview.fullscreenProtection": "Selon le réglage choisi, la protection en plein écran peut limiter l’ouverture du Dock et la prise du focus clavier afin de garder le jeu au premier plan."
+  "settings.gameMode.overview.defaultBehavior": "L’affichage des widgets du bureau est suspendu lorsqu’une fenêtre agrandie ou en plein écran les recouvre entièrement. Il reprend dès qu’ils redeviennent visibles.",
+  "settings.gameMode.overview.whenToUse": "Activez le mode Jeu pour suspendre les widgets animés ou actualisés en direct sur vos autres écrans.",
+  "settings.gameMode.overview.pauseDesktop": "Choisissez « Suspendre le bureau » sur le voile du mode Jeu pour libérer davantage de mémoire vive et vidéo. Reprenez avec le raccourci, en cliquant sur le voile ou en relançant SnowDesktop.",
+  "settings.gameMode.overview.fullscreenProtection": "La règle choisie limite l’ouverture du Dock et sa prise de focus clavier pour garder le jeu en plein écran au premier plan.",
+  "settings.gameMode.overview.defaultLabel": "Optimisation automatique",
+  "settings.gameMode.overview.whenLabel": "Quand l’activer"
 }

@@ -3142,8 +3142,10 @@
   "settings.gameMode.overlay.extreme.launchHint": "También puedes volver a abrir SnowDesktop",
   "settings.gameMode.overlay.extreme.restoreError": "No se pudo restaurar el escritorio. Vuelve a usar el atajo o abre SnowDesktop de nuevo.",
   "settings.gameMode.overview.title": "Reduce el consumo de recursos al jugar",
-  "settings.gameMode.overview.defaultBehavior": "SnowDesktop pausa el dibujo de los componentes del escritorio que quedan totalmente cubiertos por una ventana maximizada o en pantalla completa. El dibujo se reanuda cuando vuelven a verse.",
-  "settings.gameMode.overview.whenToUse": "Si otra pantalla tiene muchos componentes animados o que se actualizan en vivo, pueden competir con el juego por recursos. Activa el modo de juego para pausarlos también.",
-  "settings.gameMode.overview.pauseDesktop": "Para liberar más memoria y VRAM, selecciona «Pausar escritorio» en la superposición del modo de juego. Para restaurarlo, usa el atajo, haz clic en la superposición o vuelve a abrir SnowDesktop.",
-  "settings.gameMode.overview.fullscreenProtection": "Según la opción elegida, la protección de pantalla completa puede limitar la activación del Dock o el foco del teclado, para evitar que el juego pase a segundo plano."
+  "settings.gameMode.overview.defaultBehavior": "Se pausa el dibujo de los widgets del escritorio cuando una ventana maximizada o en pantalla completa los cubre por completo. Se reanuda cuando vuelven a ser visibles.",
+  "settings.gameMode.overview.whenToUse": "Activa el modo de juego para pausar los widgets animados o con actualizaciones en tiempo real en tus otras pantallas.",
+  "settings.gameMode.overview.pauseDesktop": "Elige «Pausar escritorio» en la capa del modo de juego para liberar más RAM y memoria de video. Reanuda con el acceso directo, haciendo clic en la capa o abriendo SnowDesktop de nuevo.",
+  "settings.gameMode.overview.fullscreenProtection": "La regla elegida limita cuándo puede mostrarse el Dock o tomar el foco del teclado para que el juego permanezca en primer plano.",
+  "settings.gameMode.overview.defaultLabel": "Optimización automática",
+  "settings.gameMode.overview.whenLabel": "Cuándo activarlo"
 }

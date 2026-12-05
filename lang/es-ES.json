@@ -3142,8 +3142,10 @@
   "settings.gameMode.overlay.extreme.launchHint": "También puedes abrir SnowDesktop de nuevo",
   "settings.gameMode.overlay.extreme.restoreError": "No se ha podido restaurar el escritorio. Pulsa el atajo de nuevo o vuelve a abrir SnowDesktop.",
   "settings.gameMode.overview.title": "Reduce el consumo de recursos al jugar",
-  "settings.gameMode.overview.defaultBehavior": "SnowDesktop pausa el dibujo de los componentes del escritorio que quedan completamente cubiertos por una ventana maximizada o en pantalla completa. El dibujo se reanuda al volver a mostrarlos.",
-  "settings.gameMode.overview.whenToUse": "Si otra pantalla tiene muchos componentes animados o con actualizaciones en directo, pueden competir con el juego por recursos. Activa el modo de juego para pausarlos también.",
-  "settings.gameMode.overview.pauseDesktop": "Para liberar más memoria y VRAM, selecciona «Pausar escritorio» en la superposición del modo de juego. Para restaurarlo, usa el atajo, haz clic en la superposición o vuelve a abrir SnowDesktop.",
-  "settings.gameMode.overview.fullscreenProtection": "Según la opción elegida, la protección de pantalla completa puede limitar la activación del Dock o el foco del teclado para evitar que el juego pase a segundo plano."
+  "settings.gameMode.overview.defaultBehavior": "Se pausa el dibujado de los widgets del escritorio cuando una ventana maximizada o a pantalla completa los cubre por entero. Se reanuda al volver a ser visibles.",
+  "settings.gameMode.overview.whenToUse": "Activa el modo de juego para pausar los widgets animados o que se actualizan en directo en tus otras pantallas.",
+  "settings.gameMode.overview.pauseDesktop": "Selecciona «Pausar escritorio» en la capa del modo de juego para liberar más RAM y memoria de vídeo. Reanuda con el atajo, pulsando la capa o volviendo a abrir SnowDesktop.",
+  "settings.gameMode.overview.fullscreenProtection": "La regla elegida limita cuándo se puede mostrar el Dock o cederle el foco del teclado para que el juego siga en primer plano.",
+  "settings.gameMode.overview.defaultLabel": "Optimización automática",
+  "settings.gameMode.overview.whenLabel": "Cuándo activarlo"
 }
