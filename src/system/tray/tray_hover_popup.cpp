@@ -111,11 +111,6 @@ bool HoverPopup::Covers(HWND window) const
     });
 }
 
-bool HoverPopup::IsActivatingPreview(HWND window) const
-{
-    return IsActivatingPreviewWindow(window) && IntersectsAnchor(window);
-}
-
 bool HoverPopup::IsActivatingPreviewWindow(HWND window) const
 {
     if (!hook_ || !window || window == target_ || !IsWindowVisible(window) || IsIconic(window)) return false;

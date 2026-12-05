@@ -429,9 +429,15 @@ struct SystemPanel::Impl
         POINT point{};if(GetCursorPos(&point))pointerHover.Observe(point);
         pointerHover.Suppress();ClearPointerHover();
     }
+    bool IsTrayPreviewWindow(HWND target) const
+    {
+        if (!target) return false;
+        return (activatingTrayPreview && IsWindowVisible(activatingTrayPreview) &&
+            GetAncestor(target, GA_ROOT) == activatingTrayPreview) || trayHoverPopup.Covers(target);
+    }
     bool RetainTrayPreview(HWND next)
     {
-        if (!trayHoverPopup.IsActivatingPreview(next) ||
+        if (!IsTrayPreviewWindow(next) ||
             !SetTimer(window, kTrayPreviewFocusTimer, 50, nullptr)) return false;
         activatingTrayPreview = next;
         tooltip.Hide();
@@ -447,6 +453,7 @@ struct SystemPanel::Impl
         if (!activatingTrayPreview) return;
         const HWND foreground = GetForegroundWindow();
         if (!foreground || foreground == activatingTrayPreview) return;
+        if (foreground != window && RetainTrayPreview(foreground)) return;
         const bool previewClosed = !IsWindowVisible(activatingTrayPreview);
         ClearTrayPreviewFocus();
         if (foreground == window) return;
@@ -467,8 +474,7 @@ struct SystemPanel::Impl
             touch_input::CanHover()&&model&&input.Pressed().empty()&&!scrollbarDragging&&located)
         {
             const auto pointerWindow=WindowFromPoint(screen);
-            covered = (activatingTrayPreview && GetAncestor(pointerWindow, GA_ROOT) == activatingTrayPreview) ||
-                trayHoverPopup.Covers(pointerWindow);
+            covered = IsTrayPreviewWindow(pointerWindow);
             if (covered) node = model->View().Find(hovered);
             else if(pointerWindow==window||(calendarInputs&&calendarInputs->Contains(pointerWindow)))
             {
@@ -1613,8 +1619,9 @@ struct SystemPanel::Impl
                     self->ClearTrayPreviewFocus();
                 else if (!self->modal)
                 {
-                    const HWND next = lp ? reinterpret_cast<HWND>(lp) : GetForegroundWindow();
-                    if (!self->RetainTrayMenu(reinterpret_cast<HWND>(lp)) && !self->RetainTrayPreview(next))
+                    const HWND activated = reinterpret_cast<HWND>(lp);
+                    const HWND next = activated ? activated : GetForegroundWindow();
+                    if (!self->RetainTrayMenu(activated) && !self->RetainTrayPreview(next))
                         self->Animate(false);
                 }
             }
@@ -1637,7 +1644,11 @@ struct SystemPanel::Impl
                 if(self->context.process&&!self->modal)
                 {
                     const auto foreground=GetForegroundWindow();
-                    if(!self->RetainTrayMenu(foreground)){self->Animate(false);return 0;}
+                    if (!self->RetainTrayMenu(foreground) && !self->RetainTrayPreview(foreground))
+                    {
+                        self->Animate(false);
+                        return 0;
+                    }
                 }
                 else if(wp==kTrayMenuTimer)KillTimer(w,kTrayMenuTimer);
                 if(wp==kTrayMenuTimer)return 0;
@@ -1956,8 +1967,7 @@ bool SystemPanel::IsInputMethodOpen()const
 {return impl_->showing&&impl_->current&&impl_->current->action==StatusBarAction::InputMethodPanel;}
 bool SystemPanel::RetainsExternalTouch(HWND target, POINT screen) const
 {
-    return impl_->modal || impl_->context.ContainsPoint(screen) ||
-        (target && (target == impl_->activatingTrayPreview || impl_->trayHoverPopup.IsActivatingPreview(target)));
+    return impl_->modal || impl_->context.ContainsPoint(screen) || impl_->IsTrayPreviewWindow(target);
 }
 bool SystemPanel::IsOpenForMonitor(HMONITOR monitor)const
 {

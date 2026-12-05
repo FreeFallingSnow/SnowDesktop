@@ -164,6 +164,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **无参状态查询续证（2026-12-05）**。Task `tray-popup-child-click` 用 `scripts/build.bat status` 查看共同候选，回执展开历史账本并被截断（chunk `58c547`）。改查 `status radio-percent-20261205-a -Batch 7b2a8597474c4e40aa2fb1e4584e469c`，确认 Run `b083381868014bf6a8f79a78f3d440bc` 仍有同一源码文件的待提交修改。继续复用原候选回执和路径认领，未为反馈追加构建。
+
 - **定向测试证据续证（2026-12-05）**。Task `workshop-subscribedby-multi-account` 在中断后用 `status ID -Batch b27e116c45f74f4582fc396ceb95ce61 -Compact` 确认 Run `4a4648e6669a4d848984c69618633c48` 已通过。`evidence-list ID -Batch B -Compact` 确认两项测试通过，同时返回每项的完整依赖诊断，包括 `source-report-not-in-generated-project`。后续确认测试结果时仅投影测试名称、状态及耗时。保留完整诊断供后续排查，本轮未为此重跑。
 
 - **无参状态查询续证（2026-12-04）**。Task `media-marquee-stutter` 使用 `scripts/build.bat status` 核对现有候选，回执展开历史任务账本并被截断。改用 `status -Batch 7b840dd9fa5f4bc7ae9651e61719667d` 核对该历史批次已结束及 Run `f1e473567546481a98479327acf53a9e` 的结果。无需为此重查全量状态或重跑构建。
