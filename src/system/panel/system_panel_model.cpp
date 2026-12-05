@@ -661,7 +661,8 @@ void SystemPanelModel::Volume(std::string_view direction,float& y)
     const bool valid=state&&state->available&&!endpoint.empty()&&InRange(Number(state->value,"volume")),muted=valid&&j::Flag(state->value,"muted");
     const float volume=valid?static_cast<float>(Number(state->value,"volume")):0;
     const auto label=std::wstring(_LW(direction=="input"?"controlCenter.input":"statusBar.volume"));
-    if(!valid)
+    const bool loading=page_.empty()&&!state;
+    if(!valid&&!loading)
     {
         UnavailableControl(prefix,label,direction=="input"?L"\uE720":L"\uE992",_LW("controlCenter.unavailable"),y);
         return;
@@ -669,6 +670,14 @@ void SystemPanelModel::Volume(std::string_view direction,float& y)
     const float sliderRight=scene_.width-(page_.empty()?50.f:16.f),valueRight=scene_.width-16;
     Add(prefix+".label",ui::Role::Text,Rect(16,y,valueRight-76,22),label).fontSize=12;
     auto& number=Add(prefix+".value",ui::Role::Text,Rect(valueRight-52,y,52,22),valid?Percent(volume*100):L"—");number.fontSize=12;number.trailing=true;y+=22;
+    if(loading)
+    {
+        Add(prefix+".icon",ui::Role::Text,Rect(8,y,40,40),L"",L"\uE995").secondary=true;
+        auto& status=Add(prefix+".loading",ui::Role::Text,Rect(56,y,sliderRight-56,40),_LW("controlCenter.loading"));
+        status.fontSize=12;status.secondary=true;
+        y+=46;
+        return;
+    }
     const wchar_t* speaker=muted?L"\uE74F":volume<=0?L"\uE992":volume<.34f?L"\uE993":volume<.67f?L"\uE994":L"\uE995";
     auto& mute=Add(prefix+".mute",ui::Role::Icon,Rect(8,y,40,40),L"",direction=="input"?(muted?L"\uF781":L"\uE720"):speaker);
     mute.enabled=valid;mute.tooltip=label+L" · "+_LW(muted?"controlCenter.unmute":"controlCenter.mute");
@@ -713,21 +722,35 @@ void SystemPanelModel::Overview(float& y)
     if(settings_.audioControls)Volume("output",y);
     if(settings_.brightnessControls)
     {
-    const auto value=Current("system.display.brightness");const auto& monitors=Items(value,"monitors");
-    auto m=std::find_if(monitors.begin(),monitors.end(),[](const auto& v){return j::Flag(v,"available")&&!j::String(v,"id").empty()&&InRange(Number(v,"brightness"),100);});
-    const bool valid=m!=monitors.end();const auto id=valid?j::String(*m,"id"):std::string{};
-    if(valid)
-    {
-    const float level=valid?static_cast<float>(j::Numeric(*m,"brightness")):0;
-    Add("brightness.label",ui::Role::Text,Rect(16,y,scene_.width-144,22),_LW("statusBar.brightnessControls")).fontSize=12;
-    auto& number=Add("brightness.value",ui::Role::Text,Rect(scene_.width-68,y,52,22),valid?Percent(level):L"—");number.fontSize=12;number.trailing=true;y+=22;
-    Add("brightness.icon",ui::Role::Text,Rect(8,y,40,40),L"",L"\uE706");
-    const auto sliderId="brightness.level:"+id;
-    auto& slider=Add(sliderId,ui::Role::Slider,Rect(56,y,scene_.width-106,40));slider.enabled=valid;slider.value=level/100;slider.tooltip=slider.accessibilityLabel=_LW("statusBar.brightnessControls");
-    sliderTargets_[sliderId]=valid?id:std::string{};valueControls_["brightness.value"]=sliderId;
-    actions_[sliderId]=[this,id](auto v){const auto current=Current("system.display.brightness");const auto& displays=Items(current,"monitors");if(v&&std::any_of(displays.begin(),displays.end(),[&](const auto& d){return j::String(d,"id")==id&&j::Flag(d,"available");}))Start("system.display.setBrightness",{{"monitorId",id},{"brightness",std::to_string(*v*100)}});};
-    Add("brightness.more",ui::Role::Icon,Rect(scene_.width-44,y,36,40),L"",L"\uE76C").tooltip=_LW("statusBar.brightnessControls");Command("brightness.more",[this]{Select("brightness");});y+=48;
-    }
+        const auto state=source_.current?source_.current("system.display.brightness"):std::nullopt;
+        const JsonValue empty;
+        const auto& monitors=Items(state&&state->available?state->value:empty,"monitors");
+        const auto monitor=std::find_if(monitors.begin(),monitors.end(),[](const auto& v){return j::Flag(v,"available")&&!j::String(v,"id").empty()&&InRange(Number(v,"brightness"),100);});
+        const bool valid=monitor!=monitors.end();
+        if(valid||!state)
+        {
+            Add("brightness.label",ui::Role::Text,Rect(16,y,scene_.width-144,22),_LW("statusBar.brightnessControls")).fontSize=12;
+            const float level=valid?static_cast<float>(j::Numeric(*monitor,"brightness")):0;
+            auto& number=Add("brightness.value",ui::Role::Text,Rect(scene_.width-68,y,52,22),valid?Percent(level):L"—");number.fontSize=12;number.trailing=true;y+=22;
+            Add("brightness.icon",ui::Role::Text,Rect(8,y,40,40),L"",L"\uE706").secondary=!valid;
+            const auto sliderBounds=Rect(56,y,scene_.width-106,40);
+            if(valid)
+            {
+                const auto id=j::String(*monitor,"id"),sliderId="brightness.level:"+id;
+                auto& slider=Add(sliderId,ui::Role::Slider,sliderBounds);
+                slider.value=level/100;slider.tooltip=slider.accessibilityLabel=_LW("statusBar.brightnessControls");
+                sliderTargets_[sliderId]=id;valueControls_["brightness.value"]=sliderId;
+                actions_[sliderId]=[this,id](auto v){const auto current=Current("system.display.brightness");const auto& displays=Items(current,"monitors");if(v&&std::any_of(displays.begin(),displays.end(),[&](const auto& d){return j::String(d,"id")==id&&j::Flag(d,"available");}))Start("system.display.setBrightness",{{"monitorId",id},{"brightness",std::to_string(*v*100)}});};
+                Add("brightness.more",ui::Role::Icon,Rect(scene_.width-44,y,36,40),L"",L"\uE76C").tooltip=_LW("statusBar.brightnessControls");
+                Command("brightness.more",[this]{Select("brightness");});
+            }
+            else
+            {
+                auto& status=Add("brightness.loading",ui::Role::Text,sliderBounds,_LW("controlCenter.loading"));
+                status.fontSize=12;status.secondary=true;
+            }
+            y+=48;
+        }
     }
     QuickControls(y);
     if(settings_.powerControls||source_.nativeControls)
