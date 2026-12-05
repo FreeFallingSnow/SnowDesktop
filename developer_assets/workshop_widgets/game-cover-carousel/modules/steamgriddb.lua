@@ -118,10 +118,10 @@ local function nextThumbnail(state)
         if cover.image and not thumbnailReady(cover) then
             cover.image,cover.attempted = nil,false
         end
-        if not cover.image and not cover.attempted then
+        if cover.thumbnail and not cover.image and not cover.attempted then
             cover.attempted = true
             local id = task.start("game.artwork",{provider="steamgriddb",
-                asset=cover.thumbnail or cover.path,maxDimension=256})
+                asset=cover.thumbnail,maxDimension=256})
             if id then state.thumbnail = {id=id,cover=cover};return end
         end
     end

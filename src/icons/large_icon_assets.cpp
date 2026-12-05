@@ -270,6 +270,29 @@ std::uint32_t Accent(const std::vector<std::uint32_t>& pixels)
     return (channel(0) << 16) | (channel(1) << 8) | channel(2);
 }
 
+std::shared_ptr<LargeIconAsset> MakeAsset(const icon_image::Image& decoded,
+    std::string reference, std::string source, std::string preview = {})
+{
+    auto asset = std::make_shared<LargeIconAsset>();
+    asset->bitmap = icon_image::CreateBitmap(decoded);
+    if (!asset->bitmap) return {};
+    asset->width = decoded.width;
+    asset->height = decoded.height;
+    asset->reference = std::move(reference);
+    asset->source = std::move(source);
+    asset->previewReference = std::move(preview);
+    asset->accent = Accent(decoded.pixels);
+    auto edge = icon_beautify::DetectPlateFill(decoded.pixels, decoded.width, decoded.height);
+    if (!edge)
+        edge = icon_beautify::DetectEdgeFill(decoded.pixels, decoded.width, decoded.height);
+    if (edge)
+    {
+        asset->hasEdgeColor = true;
+        asset->edgeColor = (edge->r << 16) | (edge->g << 8) | edge->b;
+    }
+    return asset;
+}
+
 std::shared_ptr<LargeIconAsset> Decode(const std::filesystem::path& path, int target, const std::filesystem::path& output,
     std::string reference, std::string source, std::filesystem::path previewDirectory = {})
 {
@@ -292,28 +315,10 @@ std::shared_ptr<LargeIconAsset> Decode(const std::filesystem::path& path, int ta
     }
     const auto managedPath = output.empty() ? path : output;
     const auto stamp = std::filesystem::last_write_time(managedPath, ec).time_since_epoch().count();
-    const std::string preview = "preview-" + Hash(L"alpha2:" + Wide(reference) + std::to_wstring(stamp)) + "-" + std::to_string(target) + ".png";
+    std::string preview = "preview-" + Hash(L"alpha2:" + Wide(reference) + std::to_wstring(stamp)) + "-" + std::to_string(target) + ".png";
     std::string previewError;
     if (!preview_png::Save((previewDirectory.empty() ? managedPath.parent_path() : previewDirectory) / Wide(preview), width, height, pixels, previewError)) return {};
-    BITMAPINFO info{}; info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER); info.bmiHeader.biWidth = width;
-    info.bmiHeader.biHeight = -static_cast<LONG>(height); info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32;
-    void* bits = nullptr;
-    auto asset = std::make_shared<LargeIconAsset>();
-    asset->bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (!asset->bitmap || !bits) return {};
-    memcpy(bits, pixels.data(), pixels.size() * 4);
-    asset->width = width; asset->height = height;
-    asset->reference = std::move(reference); asset->source = std::move(source);
-    asset->previewReference = preview;
-    asset->accent = Accent(pixels);
-    auto edge = icon_beautify::DetectPlateFill(pixels, width, height);
-    if (!edge) edge = icon_beautify::DetectEdgeFill(pixels, width, height);
-    if (edge)
-    {
-        asset->hasEdgeColor = true;
-        asset->edgeColor = (edge->r << 16) | (edge->g << 8) | edge->b;
-    }
-    return asset;
+    return MakeAsset(decoded, std::move(reference), std::move(source), std::move(preview));
 }
 
 std::shared_ptr<LargeIconAsset> RawIcon(const LargeIconAssetRequest& request, const std::filesystem::path& output, const std::string& reference)
@@ -553,7 +558,7 @@ struct LargeIconAssets::Impl
             // Lua widgets and desktop icons share these covers. The desktop
             // ownership snapshot cannot tell whether a widget still uses one.
             const bool sharedCover = file.automatic &&
-                (name.starts_with("steamgriddb-") || name.starts_with("steam-") || name.starts_with("epic-"));
+                (name.starts_with("steamgriddb-grid-") || name.starts_with("steam-") || name.starts_with("epic-"));
             const bool orphan = collectOrphans && !sharedCover;
             const bool overBudget = file.automatic && total > limits.automaticDiskBytes;
             if (live || (!orphan && !overBudget)) continue;
@@ -592,7 +597,9 @@ struct LargeIconAssets::Impl
         }
         if (bytes() + incoming > limits.decodedBytes) { asset.reset(); return false; }
         if (!known) allocations.push_back(asset);
-        lastUse[asset->reference] = lastUse[asset->previewReference] = std::filesystem::file_time_type::clock::now();
+        const auto now = std::filesystem::file_time_type::clock::now();
+        if (!asset->reference.starts_with("steamgriddb-thumb-")) lastUse[asset->reference] = now;
+        if (!asset->previewReference.empty()) lastUse[asset->previewReference] = now;
         if (reusable) cache[key] = {asset, ++clock};
         return true;
     }
@@ -640,6 +647,14 @@ struct LargeIconAssets::Impl
     std::shared_ptr<LargeIconAsset> LoadSteamGridDb(const LargeIconAssetRequest& r,
         std::stop_token stop, const std::string& reference, std::string& error)
     {
+        const bool thumbnail = r.reference.starts_with("thumb/");
+        const auto output = directory / Wide(reference);
+        const int edge = std::clamp(r.pixels, 64, 2048);
+        icon_image::Image decoded;
+        std::string decodeError;
+        if (!thumbnail && !r.refresh && icon_image::Decode(output, edge, decoded, decodeError))
+            if (auto cached = MakeAsset(decoded, reference, "cache")) return cached;
+
         http_stream::Options options;
         options.url = std::wstring(steamgriddb::ArtworkOrigin) + Wide(r.reference);
         options.maximumResponseBytes = maxFile;
@@ -653,9 +668,17 @@ struct LargeIconAssets::Impl
                 bytes.append(reinterpret_cast<const char*>(chunk.data()), chunk.size());
                 return true;
             });
-        if (response.responseAccepted && response.error.empty() && !stop.stop_requested() && !bytes.empty())
-            if (auto asset = DecodeDownloadedCover(r, bytes, reference, "steamgriddb", error)) return asset;
-        if (error.empty()) error = "largeIcon.unavailable";
+        if (response.responseAccepted && response.error.empty() && !stop.stop_requested() &&
+            icon_image::DecodeBytes(bytes, edge, decoded, decodeError))
+        {
+            if (auto asset = MakeAsset(decoded, reference, "steamgriddb"); asset && !stop.stop_requested())
+            {
+                if (thumbnail || atomic_file::WriteAll(output, bytes)) return asset;
+                error = "largeIcon.saveFailed";
+                return {};
+            }
+        }
+        error = "largeIcon.unavailable";
         return {};
     }
 
@@ -712,12 +735,17 @@ struct LargeIconAssets::Impl
 
     std::shared_ptr<LargeIconAsset> Load(const LargeIconAssetRequest& r, std::stop_token stop, std::string& error)
     {
-        std::error_code ec;
-        std::filesystem::create_directories(directory, ec);
-        if (ec) { error = "largeIcon.saveFailed"; return {}; }
+        const bool steamGridDbArtwork = IsSteamGridDbArtwork(r);
+        if (!steamGridDbArtwork || !r.reference.starts_with("thumb/"))
+        {
+            std::error_code ec;
+            std::filesystem::create_directories(directory, ec);
+            if (ec) { error = "largeIcon.saveFailed"; return {}; }
+        }
         const auto reference = Reference(r);
         std::lock_guard sourceLock(sourceMutexes[std::hash<std::string>{}(reference) % sourceMutexes.size()]);
         if (stop.stop_requested()) return {};
+        if (steamGridDbArtwork) return LoadSteamGridDb(r, stop, reference, error);
         const auto output = directory / Wide(reference);
         if (r.content == 1 && IsIconAssetId(reference))
         {
@@ -727,8 +755,7 @@ struct LargeIconAssets::Impl
         }
         if (!r.refresh)
             if (auto cached = Decode(output, r.pixels, {}, reference,
-                r.content == 0 && !IsSteamGridDbArtwork(r) ? "original" : "cache")) return cached;
-        if (IsSteamGridDbArtwork(r)) return LoadSteamGridDb(r, stop, reference, error);
+                r.content == 0 ? "original" : "cache")) return cached;
         if (!r.importPath.empty())
         {
             auto result = Decode(r.importPath, r.pixels, output, reference, "local");
@@ -770,6 +797,7 @@ struct LargeIconAssets::Impl
                             if (!atomic_file::WriteAll(temporary, std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size())))
                             { error = "largeIcon.saveFailed"; return {}; }
                             auto asset = Decode(temporary, r.pixels, output, reference, "steam-online");
+                            std::error_code ec;
                             std::filesystem::remove(temporary, ec);
                             if (asset) { std::filesystem::remove(failure, ec); return asset; }
                         }
