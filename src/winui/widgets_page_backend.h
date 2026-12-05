@@ -44,7 +44,6 @@ struct WidgetsPageHostOperationResult
     bool succeeded = false;
     bool changed = false;
     std::wstring message;
-    bool uninstallLocally = false;
 
     [[nodiscard]] static WidgetsPageHostOperationResult Success(
         bool changed = true, std::wstring message = {});

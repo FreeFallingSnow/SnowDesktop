@@ -37,6 +37,8 @@ struct SteamWorkshopPackageMetadata
     std::string syncDiagnostic;
     bool cacheIssue = false;
     bool packageValidationFailed = false;
+    std::vector<std::string> reconciliationAffectedIds;
+    std::string reconciliationDiagnostic;
 };
 
 struct SteamWorkshopUnsubscribeResult

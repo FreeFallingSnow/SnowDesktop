@@ -180,8 +180,8 @@ SteamLibrarySubscriptions BuildSteamWorkshopLibraryHistory(
                     snapshot.explicitlyUnsubscribedPublishedFileIds.end();
         });
     }
-    // A failed uninstall must retain its origin for the next scoped retry even
-    // when Steam has already removed its detail entry from the local manifest.
+    // Per-account membership can disappear before the aggregate ACF row does.
+    // Keep known origins for installed items until local removal succeeds.
     if (const auto account = history.find(snapshot.activeSteamAccountId);
         account != history.end())
     {
@@ -190,9 +190,7 @@ SteamLibrarySubscriptions BuildSteamWorkshopLibraryHistory(
             if (package.builtin || package.development ||
                 package.source.providerId != "steam-workshop") continue;
             const auto id = SteamPublishedFileId(package.source.externalItemId);
-            if (std::find(snapshot.explicitlyUnsubscribedPublishedFileIds.begin(),
-                    snapshot.explicitlyUnsubscribedPublishedFileIds.end(), id) ==
-                    snapshot.explicitlyUnsubscribedPublishedFileIds.end()) continue;
+            if (subscribed.contains(id)) continue;
             for (const auto& [library, subscriptions] : account->second)
                 if (std::find(subscriptions.begin(), subscriptions.end(), id) != subscriptions.end())
                 {

@@ -1,6 +1,7 @@
 #include "widget_package_manager.h"
 #include "widget_package_manifest_fields.h"
 #include "widget_package_read.h"
+#include "steam/steam_workshop_subscription_history.h"
 
 #include "common/json_value.h"
 #include "data/atomic_file.h"
@@ -495,6 +496,13 @@ bool WidgetPackageManager::UpdateSteamSubscriptionHistory(
 
     auto librariesByAccount = registry_.steamLibrarySubscriptionsByAccount;
     librariesByAccount[activeAccountId] = std::move(libraries);
+    std::unordered_set<std::string> installedWorkshopItems;
+    for (const auto& [packageId, entry] : registry_.entries)
+    {
+        (void)packageId;
+        if (entry.source.providerId == "steam-workshop")
+            installedWorkshopItems.insert(SteamPublishedFileId(entry.source.externalItemId));
+    }
     for (auto& [account, previousLibraries] : librariesByAccount)
     {
         if (account == activeAccountId || !accounts.contains(account)) continue;
@@ -502,7 +510,9 @@ bool WidgetPackageManager::UpdateSteamSubscriptionHistory(
         for (auto& [library, ids] : previousLibraries)
         {
             (void)library;
-            std::erase_if(ids, [&](const auto& id) { return !attributed.contains(id); });
+            std::erase_if(ids, [&](const auto& id) {
+                return !attributed.contains(id) && !installedWorkshopItems.contains(id);
+            });
         }
     }
     if (subscriptions == registry_.steamSubscriptionsByAccount &&

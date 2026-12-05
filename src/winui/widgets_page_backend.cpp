@@ -1347,16 +1347,25 @@ struct WidgetsPageBackend::Impl final
             state->workshopSyncSeverity = WidgetsPageFeedbackSeverity::None;
             state->workshopSyncAffectedItems.clear();
             state->workshopSyncLog = Utf8ToWide(workshopMetadata.syncDiagnostic);
+            if (!workshopMetadata.reconciliationDiagnostic.empty())
+            {
+                if (!state->workshopSyncLog.empty()) state->workshopSyncLog += L"\r\n";
+                state->workshopSyncLog += Utf8ToWide(workshopMetadata.reconciliationDiagnostic);
+            }
             state->workshopSyncCacheIssue = workshopMetadata.cacheIssue;
-            state->workshopSyncPackageIssue = workshopMetadata.packageValidationFailed || !workshopInstallFailures.empty();
+            state->workshopSyncPackageIssue = workshopMetadata.packageValidationFailed ||
+                !workshopInstallFailures.empty() || !workshopMetadata.reconciliationDiagnostic.empty();
             if (workshopMetadata.syncIssue == SyncIssue::Failed)
                 state->workshopSyncSeverity = WidgetsPageFeedbackSeverity::Error;
             else if (workshopMetadata.syncIssue == SyncIssue::Partial ||
-                !workshopInstallFailures.empty())
-            {
+                state->workshopSyncPackageIssue)
                 state->workshopSyncSeverity = WidgetsPageFeedbackSeverity::Warning;
+            if (state->workshopSyncSeverity != WidgetsPageFeedbackSeverity::None)
+            {
                 std::set<std::string> affected(workshopMetadata.unverifiedPublishedFileIds.begin(),
                     workshopMetadata.unverifiedPublishedFileIds.end());
+                affected.insert(workshopMetadata.reconciliationAffectedIds.begin(),
+                    workshopMetadata.reconciliationAffectedIds.end());
                 for (const auto& failure : workshopInstallFailures)
                 {
                     const auto id = snowdesktop::widget::SteamPublishedFileId(failure.externalItemId);
@@ -1869,13 +1878,6 @@ struct WidgetsPageBackend::Impl final
                 operation.generation, operation.activation,
                 operation.taskId, generation, activation, activeTaskId))
         {
-            MaybeStartDeferredSourceDiscovery();
-            return;
-        }
-        if (result.uninstallLocally)
-        {
-            (void)UninstallLocalPackage(WideToUtf8(state->task.packageId), true,
-                std::move(result.message));
             MaybeStartDeferredSourceDiscovery();
             return;
         }
@@ -3512,8 +3514,7 @@ struct WidgetsPageBackend::Impl final
         return UninstallLocalPackage(packageId, !workshopExternalItemId.empty());
     }
 
-    bool UninstallLocalPackage(const std::string& packageId, bool deferWorkshopRestore,
-        std::wstring successMessage = {})
+    bool UninstallLocalPackage(const std::string& packageId, bool deferWorkshopRestore)
     {
         std::string error;
         if (!engine.UninstallWidgetPackage(packageId, error, deferWorkshopRestore))
@@ -3526,7 +3527,7 @@ struct WidgetsPageBackend::Impl final
                 Utf8ToWide(error)));
             return false;
         }
-        FinishTask(WidgetsPageHostOperationResult::Success(true, std::move(successMessage)),
+        FinishTask(WidgetsPageHostOperationResult::Success(),
             deferWorkshopRestore ? "settings.widgets.workshop.uninstalledOffline"
                 : "app.settings.widgets_uninstall_ok");
         return true;

@@ -987,18 +987,8 @@ std::vector<std::string> SteamWorkshopSource::FindOnlineRestores(
     const auto steamId = ReadSteamActiveUserSteamId();
     if (steamId.empty() || snapshot.activeSteamAccountId != ReadSteamActiveUserAccountId()) return {};
 
-    std::string error;
-    const auto libraries = DiscoverSteamLibraryRoots(snowdesktop::kSnowDesktopSteamAppId, error);
-    const auto current = ReadCurrentSteamWorkshopLocalCache(libraries, snowdesktop::kSnowDesktopSteamAppId);
-    if (!current.authoritative || current.partial || steamId != ReadSteamActiveUserSteamId()) return {};
-    std::erase_if(candidates, [&](const auto& id) {
-        return !std::binary_search(current.subscribedPublishedFileIds.begin(),
-            current.subscribedPublishedFileIds.end(), id);
-    });
-    if (candidates.empty()) return {};
-
     // Only pending restores request the live subscription list. Local cache
-    // writes can lag behind a successful unsubscribe.
+    // writes can lag behind subscribe, unsubscribe, or an account switch.
     static std::mutex statusMutex;
     static std::string lastAccount;
     static std::chrono::steady_clock::time_point lastQuery;
@@ -1010,7 +1000,9 @@ std::vector<std::string> SteamWorkshopSource::FindOnlineRestores(
         lastQuery = now;
     }
     BridgeResult online;
-    if (!RunBridge({ L"workshop", L"list-subscribed" }, 10, online, error) ||
+    std::string error;
+    if (!RunBridge({ L"workshop", L"list-subscribed", L"--include-locally-disabled" },
+            10, online, error) ||
         JsonUint32(online.finalObject, "protocolVersion") != 1u ||
         JsonUint32(online.finalObject, "appId") != snowdesktop::kSnowDesktopSteamAppId ||
         !JsonBoolean(online.finalObject, "authoritative").value_or(false) ||
@@ -1021,7 +1013,8 @@ std::vector<std::string> SteamWorkshopSource::FindOnlineRestores(
     std::erase_if(candidates, [items](const auto& id) {
         return std::none_of(items->array.begin(), items->array.end(), [&](const auto& item) {
             return JsonString(item, "publishedFileId").value_or("") == id &&
-                JsonBoolean(item, "subscribed").value_or(false);
+                JsonBoolean(item, "subscribed").value_or(false) &&
+                !JsonBoolean(item, "disabledLocally").value_or(true);
         });
     });
     std::sort(candidates.begin(), candidates.end());

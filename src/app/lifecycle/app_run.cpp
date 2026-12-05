@@ -1394,45 +1394,19 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 _LW("settings.widgets.source.syncFailed")));
             return;
         }
-        const auto accountId = snowdesktop::widget::ReadSteamActiveUserAccountId();
-        if (accountId.empty())
-        {
-            done({ .uninstallLocally = true });
-            return;
-        }
         auto& ownerTasks = applicationControlRuntime_->settingsOwnerTasks;
         if (!ownerTasks)
             ownerTasks = std::make_unique<snowdesktop::settings_ipc::Channel>();
-        std::thread([this, post = ownerTasks->Poster(),
-                        packageId = std::move(packageId), externalItemId = std::move(externalItemId),
-                        publishedFileId, accountId, done = std::move(done)] {
-            const auto result = WidgetEngine::UnsubscribeSteamWorkshopItem(externalItemId, accountId);
-            if (!result.succeeded)
-            {
-                if (done)
-                {
-                    if (result.errorCode == "item_not_subscribed_for_account")
-                    {
-                        done({ .message = _LW("settings.widgets.workshop.notSubscribedForAccount"),
-                            .uninstallLocally = true });
-                        return;
-                    }
-                    if (result.errorCode == "steam_not_logged_on" ||
-                        result.errorCode == "steam_init_failed")
-                    {
-                        done({ .uninstallLocally = true });
-                        return;
-                    }
-                    auto message = Utf8ToWide(result.error);
-                    if (result.errorCode == "steam_account_changed")
-                        message = _LW("settings.widgets.workshop.accountChanged");
-                    done(WidgetsPageHostOperationResult::Failure(std::move(message)));
-                }
-                return;
-            }
-            // The accepted unsubscribe must finish on the host even if the
-            // user leaves the settings page while Steam is responding.
-            const bool scheduled = post([this, packageId, publishedFileId, done] {
+        // The confirmed removal belongs to the host even if Settings closes
+        // while Steam is responding.
+        const auto removeLocally = [this, post = ownerTasks->Poster(),
+            packageId = std::move(packageId), publishedFileId, done](
+                bool unsubscribed, std::wstring successMessage) {
+            std::wstring failureMessage = unsubscribed
+                ? _LW("settings.widgets.workshop.unsubscribeNotReconciled")
+                : _LW("app.settings.widgets_error_operation_failed");
+            const bool scheduled = post([this, packageId, publishedFileId, done,
+                successMessage = std::move(successMessage), failureMessage]() mutable {
                 std::string error;
                 const bool removed = widgetEngine_ && widgetEngine_->UninstallWidgetPackage(
                     packageId, error, true, publishedFileId);
@@ -1440,17 +1414,39 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 if (settingsWindow_) settingsWindow_->RefreshWidgetsPage();
                 if (!done) return;
                 if (removed)
-                    done(WidgetsPageHostOperationResult::Success());
+                    done(WidgetsPageHostOperationResult::Success(true, std::move(successMessage)));
                 else
                 {
-                    std::wstring message = _LW("settings.widgets.workshop.unsubscribeNotReconciled");
-                    if (!error.empty()) message += L" " + Utf8ToWide(error);
-                    done(WidgetsPageHostOperationResult::Failure(std::move(message)));
+                    if (!error.empty()) failureMessage += L" " + Utf8ToWide(error);
+                    done(WidgetsPageHostOperationResult::Failure(std::move(failureMessage)));
                 }
             });
             if (!scheduled && done)
-                done(WidgetsPageHostOperationResult::Failure(
-                    _LW("settings.widgets.workshop.unsubscribeNotReconciled")));
+                done(WidgetsPageHostOperationResult::Failure(std::move(failureMessage)));
+        };
+        const auto accountId = snowdesktop::widget::ReadSteamActiveUserAccountId();
+        if (accountId.empty())
+        {
+            removeLocally(false, _LW("settings.widgets.workshop.uninstalledOffline"));
+            return;
+        }
+        std::thread([removeLocally, externalItemId = std::move(externalItemId),
+                        accountId, done = std::move(done)] {
+            const auto result = WidgetEngine::UnsubscribeSteamWorkshopItem(externalItemId, accountId);
+            if (result.succeeded)
+                removeLocally(true, {});
+            else if (result.errorCode == "item_not_subscribed_for_account")
+                removeLocally(false, _LW("settings.widgets.workshop.notSubscribedForAccount"));
+            else if (result.errorCode == "steam_not_logged_on" ||
+                     result.errorCode == "steam_init_failed")
+                removeLocally(false, _LW("settings.widgets.workshop.uninstalledOffline"));
+            else if (done)
+            {
+                auto message = Utf8ToWide(result.error);
+                if (result.errorCode == "steam_account_changed")
+                    message = _LW("settings.widgets.workshop.accountChanged");
+                done(WidgetsPageHostOperationResult::Failure(std::move(message)));
+            }
         }).detach();
     };
     // Subscription queries do not expose a cooperative abort. The WinUI page

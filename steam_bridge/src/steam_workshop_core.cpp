@@ -917,7 +917,10 @@ bool SteamWorkshopCore::SetSubscribed(std::uint64_t publishedFileId,
                     "The current Steam account changed before unsubscribe");
                 return false;
             }
-            if ((ugc->GetItemState(itemId) & k_EItemStateSubscribed) == 0)
+            // A subscription can be disabled locally and absent from the
+            // default subscribed state. Include it in the membership check.
+            const auto state = ugc->GetItemState(itemId);
+            if (!(state & (k_EItemStateSubscribed | k_EItemStateDisabledLocally)))
             {
                 SetError(error, kSteamOperationFailed, "item_not_subscribed_for_account",
                     "The current Steam account is not subscribed to this item");

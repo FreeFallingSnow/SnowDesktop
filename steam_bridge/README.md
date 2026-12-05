@@ -163,7 +163,9 @@ copy, and uses local-only removal when Steam is offline or that account has no
 subscription. Other accounts retain their subscriptions.
 
 Pending local removals are restored only after a short, rate-limited Bridge
-query verifies the subscription in the active online account. The routine
+query verifies an enabled subscription in the active online account.
+`workshop list-subscribed --include-locally-disabled` also enumerates disabled
+subscriptions and reports their `disabledLocally` state. The routine
 reconciliation of other components uses the local files. Subscribing installs the
 validated package, and updates follow the published package version.
 Background retirement uses subscription history stored per Steam `ActiveUser`

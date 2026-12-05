@@ -3430,17 +3430,14 @@ struct WidgetsPagePresenter::Impl
         if (workshopSyncSeverity == WidgetsPageFeedbackSeverity::Error)
             workshopMessage = L("app.settings.widgets_workshop_sync_read_failed",
                 L"Steam's local Workshop cache could not be read. Installed components were kept.");
-        else
+        else if (workshopSyncCacheIssue)
+            workshopMessage = L("app.settings.widgets_workshop_sync_partial",
+                L"Some local Workshop records could not be read. Readable entries still sync.");
+        if (workshopSyncPackageIssue)
         {
-            if (workshopSyncCacheIssue)
-                workshopMessage = L("app.settings.widgets_workshop_sync_partial",
-                    L"Some local Workshop records could not be read. Readable entries still sync.");
-            if (workshopSyncPackageIssue)
-            {
-                if (!workshopMessage.empty()) workshopMessage += L" ";
-                workshopMessage += L("app.settings.widgets_workshop_sync_package_issues",
-                    L"Some components were skipped during package validation or installation.");
-            }
+            if (!workshopMessage.empty()) workshopMessage += L" ";
+            workshopMessage += L("app.settings.widgets_workshop_sync_package_issues",
+                L"Some component changes or subscription records could not be applied. Copy the logs for details.");
         }
         if (!workshopSyncAffectedItems.empty())
             workshopMessage += L" " + FormatValues(L("app.settings.widgets_workshop_sync_affected_items",

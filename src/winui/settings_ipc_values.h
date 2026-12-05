@@ -74,7 +74,7 @@ SD_IPC_FIELDS(winui::InstalledWidgetPackageSnapshot,
     v.instances, v.canExportDevelopmentPackage, v.nativeHelpers, v.hasInstalledVersion,
     v.workshopSubscriberAccounts);
 SD_IPC_FIELDS(winui::WidgetsPageHostOperationResult,
-    v.succeeded, v.changed, v.message, v.uninstallLocally);
+    v.succeeded, v.changed, v.message);
 SD_IPC_FIELDS(winui::WidgetPermissionEditorRequest,
     v.packageId, v.packageName, v.version, v.sourceId,
     v.sourceExternalItemId, v.scopeFingerprint, v.permissionState, v.canRevoke,
