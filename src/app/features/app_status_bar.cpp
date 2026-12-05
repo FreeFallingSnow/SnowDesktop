@@ -1724,16 +1724,13 @@ void DesktopApp::SyncStatusBar()
         });
         statusBar_->SetDockChanged([this](bool geometry) {
             if (exitRequested_) return;
-            if (geometry)
-            {
-                ScheduleDisplayTopologyRefresh();
-                ScheduleReservedLayerCheck();
-            }
+            if (geometry) ScheduleDisplayTopologyRefresh();
             else
             {
                 UpdatePersistentDockHostVisibility();
                 InvalidateDockRects();
             }
+            ScheduleReservedLayerCheck();
         });
         statusBar_->SetInteractionSessionProvider([this](HMONITOR monitor) {
             const HWND menu = snowdesktop::modern_menu::ActiveRootWindow();

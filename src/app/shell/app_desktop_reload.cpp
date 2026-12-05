@@ -36,6 +36,8 @@
 #include "icons/large_icon_transform.h"
 #include "shell/directory_change_watch.h"
 
+#include <wtsapi32.h>
+
 // SID 字符串格式化（S-1-5-21-...），直接按 SID 内存布局解析，
 // 不依赖 sddl.h/ntsecapi，避免 PCH 环境下安全 API 声明不可用的问题。
 static std::wstring FormatSidString(PSID sid)
@@ -557,6 +559,7 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         ObserveExplorerRecovery();
         RecoverDesktopHostAfterExplorerRestart();
         TryFinishExplorerRecovery();
+        ScheduleReservedLayerSettleCheck();
         ScheduleReservedLayerCheck();
         return 0;
     }
@@ -574,9 +577,15 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         return 0;
     case WM_POWERBROADCAST:
         HandleScreenTimePower(wp, lp);
+        if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND)
+        {
+            if (statusBar_) statusBar_->NotifyWindowObservations();
+            ScheduleReservedLayerSettleCheck();
+        }
         return TRUE;
     case WM_WTSSESSION_CHANGE:
         HandleScreenTimeSession(wp);
+        if (wp == WTS_SESSION_UNLOCK) ScheduleReservedLayerSettleCheck();
         return 0;
     case WM_QUERYENDSESSION:
     case WM_ENDSESSION:

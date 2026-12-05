@@ -17,8 +17,31 @@
 #include "platform/window_support/window_support_pointer_metadata.h"
 #include "dock_input_diagnostics.h"
 #include <algorithm>
+#include <array>
 
 // Floating-Dock hotkey and edge-swipe lifecycle.
+
+void DesktopApp::ScheduleReservedLayerSettleCheck(unsigned sample)
+{
+    constexpr std::array<UINT, 7> delays{250, 500, 1000, 2000, 4000, 8000, 8000};
+    if (sample >= delays.size() || exitRequested_ || desktopStartupPresentationPending_ ||
+        (!dockAppBars_ && !statusBar_))
+        return;
+    if (sample == 0)
+    {
+        uiAnimationScheduler_.Cancel(reservedLayerSettleToken_);
+        reservedLayerStartupChecksStarted_ = true;
+    }
+
+    // Explorer and the desktop may still reorder windows after a successful
+    // early check. Sample for a bounded period without relying on user input.
+    reservedLayerSettleToken_ = uiAnimationScheduler_.ScheduleOnce(delays[sample],
+        [this, sample](snowdesktop::UiScheduleToken) {
+            reservedLayerSettleToken_ = 0;
+            ScheduleReservedLayerCheck();
+            ScheduleReservedLayerSettleCheck(sample + 1);
+        });
+}
 
 void DesktopApp::ScheduleReservedLayerCheck(bool retry)
 {
@@ -26,6 +49,7 @@ void DesktopApp::ScheduleReservedLayerCheck(bool retry)
         reservedLayerCheckToken_ || (!dockAppBars_ && !statusBar_) ||
         GetTickCount64() < reservedLayerCheckCooldownUntil_)
         return;
+    if (!reservedLayerStartupChecksStarted_) ScheduleReservedLayerSettleCheck();
 
     // Coalesce Shell and window events. A failed placement gets one delayed
     // retry, so a competing window cannot cause a continuous restack loop.
