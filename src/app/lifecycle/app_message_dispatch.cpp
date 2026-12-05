@@ -539,7 +539,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             !dragSession_.IsActive() && !dragDropController_.IsTransportActive() &&
             std::ranges::any_of(gridPages_, [&](const auto& page) { return PtInRect(&page.bounds, pt); }))
         {
-            ExitGameMode();
+            HandleDesktopGameModeMaskClick(pt);
             return 0;
         }
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt))

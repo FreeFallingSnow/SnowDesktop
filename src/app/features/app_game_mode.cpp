@@ -6,6 +6,9 @@
 #include "dock/dock_fullscreen_policy.h"
 #include "navigation/navigation_settings.h"
 #include "platform/foreground_fullscreen.h"
+#include "platform/game_mode_guard.h"
+#include "platform/operation_feedback.h"
+#include "settings/settings_window.h"
 #include "system/status_bar/status_bar.h"
 #include "ui/render/game_mode_mask.h"
 #include "ui/render/native_tooltip.h"
@@ -113,6 +116,55 @@ void DesktopApp::ExitGameMode()
     RefreshGameMode();
 }
 
+void DesktopApp::HandleDesktopGameModeMaskClick(POINT point)
+{
+    for (const auto& page : gridPages_)
+    {
+        if (!PtInRect(&page.bounds, point)) continue;
+        const auto layout = snowdesktop::GetGameModeMaskLayout(page.bounds, page.dpiX);
+        if (PtInRect(&layout.extremeButton, point))
+            EnterExtremeGameMode();
+        else
+            ExitGameMode();
+        return;
+    }
+}
+
+void DesktopApp::EnterExtremeGameMode()
+{
+    if (!gameMode_.active || exitRequested_ || preparedRestart_ || !controlHwnd_)
+        return;
+    if (settingsWindow_ && settingsWindow_->IsVisible() && !settingsWindow_->FlushPendingChanges())
+        return;
+    if (!gameMode_.active || exitRequested_ || preparedRestart_)
+        return;
+
+    const bool wasRegistered = gameMode_.hotkeyRegistered;
+    NavigationSettings shortcut{};
+    shortcut.modifiers = wasRegistered ? gameMode_.hotkeyModifiers : MOD_CONTROL | MOD_ALT;
+    shortcut.virtualKey = wasRegistered ? gameMode_.hotkeyVirtualKey : 'G';
+    const snowdesktop::game_mode_guard::Presentation presentation{
+        shortcut.modifiers, shortcut.virtualKey, CurrentPersonalization().contentTheme == 1,
+        _LW("settings.gameMode.overlay.extreme.title"),
+        _LW("settings.gameMode.overlay.extreme.reason"),
+        std::wstring(_LW("app.settings.hotkey")) + L" · " + FormatNavigationHotkey(shortcut),
+        _LW("settings.gameMode.overlay.extreme.restore"),
+        _LW("settings.gameMode.overlay.extreme.error")
+    };
+
+    const bool released = !wasRegistered || UnregisterHotKey(controlHwnd_, kGameModeHotkeyId);
+    if (released && snowdesktop::game_mode_guard::Start(presentation) == ERROR_SUCCESS)
+    {
+        CompleteExitRequest();
+        return;
+    }
+    if (released && wasRegistered)
+        gameMode_.hotkeyRegistered = RegisterHotKey(controlHwnd_, kGameModeHotkeyId,
+            shortcut.modifiers | MOD_NOREPEAT, shortcut.virtualKey) != FALSE;
+    snowdesktop::operation_feedback::ShowMessageBox(controlHwnd_, presentation.error.c_str(),
+        presentation.title.c_str(), MB_OK | MB_ICONERROR);
+}
+
 void DesktopApp::ApplyGameModePresentation(GameModeTrigger trigger)
 {
     const bool active = trigger != GameModeTrigger::None;
@@ -193,10 +245,10 @@ void DesktopApp::DrawGameModeMask(ID2D1DeviceContext* context, RECT bounds, UINT
         : D2D1::ColorF(light ? 0x333333 : 0xe8e8e8);
     DrawD2DFilledRectangle(context, bounds, fill, D2D1::ColorF(0, 0.0f));
     if (!label) return;
-    const auto titleHeight = static_cast<LONG>(36.f * scale);
-    const auto lineHeight = static_cast<LONG>(21.f * scale);
-    const auto center = bounds.top + (bounds.bottom - bounds.top) / 2;
-    RECT line{ bounds.left, center - (titleHeight + lineHeight * 3) / 2, bounds.right, 0 };
+    const auto layout = snowdesktop::GetGameModeMaskLayout(bounds, dpi);
+    const auto titleHeight = layout.titleHeight;
+    const auto lineHeight = layout.lineHeight;
+    RECT line{bounds.left, layout.titleTop, bounds.right, 0};
     const LONG iconBottom = line.top - static_cast<LONG>(4.f * scale);
     const LONG iconTop = iconBottom - static_cast<LONG>(40.f * scale);
     snowdesktop::DrawGameModeIcon(context, dwriteFactory_.Get(),
@@ -229,4 +281,11 @@ void DesktopApp::DrawGameModeMask(ID2D1DeviceContext* context, RECT bounds, UINT
         ? FormatNavigationHotkey(shortcut) : _LW("app.settings.hotkey_not_set");
     drawLine(std::wstring(_LW("app.settings.hotkey")) + L" · " + chord, lineHeight, 1.f, false);
     drawLine(_LW("settings.gameMode.overlay.dismiss"), lineHeight, 1.f, false);
+    const auto buttonFill = hc ? snowdesktop::NativeTooltipSystemColor(COLOR_WINDOW)
+        : D2D1::ColorF(light ? 0xf5f5f5 : 0x262626, .78f);
+    const auto border = hc ? ink : D2D1::ColorF(light ? 0x606060 : 0xf2f2f2, .42f);
+    DrawD2DRoundedRectangle(context, layout.extremeButton, 6.f * scale, buttonFill, border, scale);
+    DrawD2DTextEllipsis(context, _LW("settings.gameMode.overlay.extreme.enter"), layout.extremeButton,
+        GetCollectionPopupTextFormat(scale, true), ink,
+        DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
 }

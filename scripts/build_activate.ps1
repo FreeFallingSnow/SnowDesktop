@@ -113,14 +113,18 @@ function Invoke-BuiltRuntimeActivation([string]$Root,$Artifact,[scriptblock]$Che
         Initialize-BuildActivationControl
         $process=$null;$controlClock=[Diagnostics.Stopwatch]::StartNew()
         do{
-            $window=[IntPtr]::Zero
-            while($true){
-                $window=[SnowDesktop.Build.ActivationControl]::FindWindowEx([IntPtr]::Zero,$window,'SnowDesktopControlWindow','SnowDesktopControl')
-                if($window -eq [IntPtr]::Zero){break}
-                [uint32]$ownerId=0
-                [void][SnowDesktop.Build.ActivationControl]::GetWindowThreadProcessId($window,[ref]$ownerId)
-                $observed=Get-Process -Id $ownerId -ErrorAction SilentlyContinue
-                if($observed -and $observed.Path -eq $executable){$process=$observed;break}
+            foreach($className in 'SnowDesktopControlWindow','SnowDesktopExtremeGameControl'){
+                $window=[IntPtr]::Zero
+                $windowTitle=if($className -eq 'SnowDesktopControlWindow'){'SnowDesktopControl'}else{$null}
+                while($true){
+                    $window=[SnowDesktop.Build.ActivationControl]::FindWindowEx([IntPtr]::Zero,$window,$className,$windowTitle)
+                    if($window -eq [IntPtr]::Zero){break}
+                    [uint32]$ownerId=0
+                    [void][SnowDesktop.Build.ActivationControl]::GetWindowThreadProcessId($window,[ref]$ownerId)
+                    $observed=Get-Process -Id $ownerId -ErrorAction SilentlyContinue
+                    if($observed -and $observed.Path -eq $executable){$process=$observed;break}
+                }
+                if($process){break}
             }
             $waitingForControl=-not $process -and @(Get-Process SnowDesktop -ErrorAction SilentlyContinue|Where-Object Path -eq $executable).Count
             if(-not $waitingForControl -or $controlClock.Elapsed.TotalSeconds -ge 4){break}
@@ -130,12 +134,16 @@ function Invoke-BuiltRuntimeActivation([string]$Root,$Artifact,[scriptblock]$Che
         $arguments=''
         if($process){
             $result.oldPid=$ownerId
-            $command=(Get-CimInstance Win32_Process -Filter ('ProcessId = '+$ownerId) -ErrorAction Stop).CommandLine
-            $launch=[regex]::Match($command,'^\s*(?:"(?<exe>[^"]+)"|(?<exe>\S+))(?<args>.*)$')
-            if(-not $launch.Success -or [IO.Path]::GetFullPath($launch.Groups['exe'].Value) -ne $executable){throw 'Cannot preserve the running application arguments.'}
-            $arguments=$launch.Groups['args'].Value.Trim()
-            # Internal handoff handles/PIDs describe the previous launch only.
-            $arguments=([regex]::Replace($arguments,'(^|\s)--(?:wait-for-pid|watch-process-handle)=\d+(?=\s|$)',' ')).Trim()
+            if($className -eq 'SnowDesktopExtremeGameControl'){
+                $arguments='--restore-extreme-game-mode'
+            }else{
+                $command=(Get-CimInstance Win32_Process -Filter ('ProcessId = '+$ownerId) -ErrorAction Stop).CommandLine
+                $launch=[regex]::Match($command,'^\s*(?:"(?<exe>[^"]+)"|(?<exe>\S+))(?<args>.*)$')
+                if(-not $launch.Success -or [IO.Path]::GetFullPath($launch.Groups['exe'].Value) -ne $executable){throw 'Cannot preserve the running application arguments.'}
+                $arguments=$launch.Groups['args'].Value.Trim()
+                # Internal handoff arguments describe the previous launch only.
+                $arguments=([regex]::Replace($arguments,'(^|\s)--(?:(?:wait-for-pid|watch-process-handle)=\d+|restore-extreme-game-mode)(?=\s|$)',' ')).Trim()
+            }
         }elseif($waitingForControl){
             $retry='scripts/build_activate.ps1 -ArtifactRun '+$result.runId
             if($RollbackFrom){$retry+=' -RollbackFrom '+$RollbackFrom}

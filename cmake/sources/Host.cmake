@@ -87,6 +87,8 @@ set(SNOWDESKTOP_SOURCES
     src/system/tray/tray_menu_placement.h
     src/ui/render/native_tooltip.cpp
     src/ui/render/native_tooltip.h
+    src/ui/render/game_mode_guard_overlay.cpp
+    src/ui/render/game_mode_guard_overlay.h
     src/ui/render/inline_tooltip_backdrop.h
     src/ui/render/native_tooltip_content.h
     src/ui/render/native_tooltip_preferences.h
@@ -404,6 +406,8 @@ set(SNOWDESKTOP_SOURCES
     src/data/full_data_backup.cpp
     src/data/portable_data_migration.cpp
     src/platform/single_instance.cpp
+    src/platform/game_mode_guard.cpp
+    src/platform/game_mode_guard.h
     src/platform/force_restart_hotkey.cpp
     src/platform/force_restart_hotkey.h
     src/ui/input/touch_simulator.cpp

@@ -437,7 +437,7 @@ void DesktopApp::StartSteamEntitlementRegistration(bool revalidateRegistered)
         settingsWindow_->RefreshGeneralRuntimeState();
 }
 
-int DesktopApp::Run(HINSTANCE instance, int showCommand)
+int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGameMode)
 {
     (void)showCommand;
     snowdesktop::operation_feedback::Session operationFeedback(
@@ -975,6 +975,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
     snowdesktop::SoftwareDesktopHotkey().Apply(controlHwnd_, generalSettings_);
     ApplyFloatingDockHotkey();
     ApplyDesktopPassthroughHotkey();
+    if (restoringExtremeGameMode)
+        GetWindowThreadProcessId(GetForegroundWindow(), &gameMode_.suppressedProcess);
     ApplyGameModeSettings();
     ApplyWindowEdgeRevealSettings();
 

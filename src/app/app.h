@@ -305,7 +305,7 @@ public:
      * @param showCommand 窗口显示命令（来自 WinMain）
      * @return 退出码
      */
-    int Run(HINSTANCE instance, int showCommand);
+    int Run(HINSTANCE instance, int showCommand, bool restoringExtremeGameMode = false);
 
     // Transfer the prepared child before destruction; main resumes it only
     // after every DesktopApp member has finished shutting down.
@@ -1390,6 +1390,8 @@ private:
     enum class GameModeTrigger { None, Shortcut, ListedGame, Fullscreen };
     void ToggleGameModeHotkey(UINT modifiers, UINT virtualKey);
     void ExitGameMode();
+    void HandleDesktopGameModeMaskClick(POINT point);
+    void EnterExtremeGameMode();
     [[nodiscard]] GameModeTrigger GetAutomaticGameModeTrigger(HWND foreground);
     void ApplyGameModePresentation(GameModeTrigger trigger);
     void DrawGameModeMask(ID2D1DeviceContext* context, RECT bounds, UINT dpi,
