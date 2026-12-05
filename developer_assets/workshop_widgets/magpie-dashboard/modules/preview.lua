@@ -73,7 +73,7 @@ local function capturedQuota(slots, api, source)
 end
 
 function M.populate(model, state, api)
-    local slots = model.slots
+    local slots, now = model.slots, time.now()
     if state == "error" or state == "permission" or state == "loading" then
         local failure = state == "error" and "offline" or state == "permission" and "permission" or nil
         for _, slot in pairs(slots) do slot.error = failure end
@@ -87,7 +87,7 @@ function M.populate(model, state, api)
     end
     local capture = storage.get("previewCapture")
     if capture then capturedQuota(slots, api, capture)
-    else demoQuota(slots, api, time.now()) end
+    else demoQuota(slots, api, now) end
 
     local factor = ({ today = 1, ["7d"] = 7, ["30d"] = 24, all = 62 })[model.period]
     local usage = { calls = 284 * factor, input = 482000 * factor, output = 388000 * factor,

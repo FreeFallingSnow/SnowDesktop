@@ -859,7 +859,7 @@ PreviewRenderResult RenderWidgetPreview(
         resolvedStyle.theme = ThemeFromAppearance(appearance->settings);
         if (panel) engine.SetPanelTheme(appearance->settings);
     }
-    if (outline) resolvedStyle.theme.cornerRadius = 0.f;
+    if (outline || status) resolvedStyle.theme.cornerRadius = 0.f;
     const float outputScale = request.canvasSize > 0
         ? std::min(
             static_cast<float>(result.placementWidth) /
@@ -885,11 +885,11 @@ PreviewRenderResult RenderWidgetPreview(
                 request.hoverX, request.hoverY);
         }
         context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
-        if (request.canvasSize == 0 && !request.contentOnly)
+        if (request.canvasSize == 0 && !request.contentOnly && !(status && barHover))
         {
             snowdesktop::widget_preview::DrawStage(context.Get(), componentBounds,
                 { resolvedStyle.lightStage,
-                    resolvedStyle.material.glassEnabled,
+                    resolvedStyle.material.glassEnabled && !status,
                     resolvedStyle.material.glassBlurRadius,
                     std::max(0.0f,
                         resolvedStyle.theme.cornerRadius * dpiScale) }, {},
@@ -897,7 +897,8 @@ PreviewRenderResult RenderWidgetPreview(
         }
         if (!desktop)
         {
-            if (!request.contentOnly)
+            // Status items draw into the common bar background without an item frame.
+            if (!request.contentOnly && !status)
                 DrawHostBackground(context.Get(), resolvedStyle, componentBounds,
                     dpiScale, true, true, nullptr);
             bool rendered;
@@ -1015,12 +1016,12 @@ PreviewRenderResult RenderWidgetPreview(
         ComPtr<ID2D1Bitmap1> combined;
         if (SUCCEEDED(graphicsResult))
         {
-            const int gap = static_cast<int>(std::ceil(6.f * dpiScale));
+            const int tooltipGap = static_cast<int>(std::ceil(6.f * dpiScale));
             tooltip.width = static_cast<int>(std::ceil(measured.width));
             tooltip.height = static_cast<int>(std::ceil(measured.height));
-            tooltip.x = vertical ? result.componentWidth + gap : 0;
-            tooltip.y = status ? result.componentHeight + gap : 0;
-            result.placementY = dock && !vertical ? tooltip.height + gap : 0;
+            tooltip.x = vertical ? result.componentWidth + tooltipGap : 0;
+            tooltip.y = status ? result.componentHeight + tooltipGap : 0;
+            result.placementY = dock && !vertical ? tooltip.height + tooltipGap : 0;
             result.width = std::max(result.componentWidth, tooltip.x + tooltip.width);
             result.height = std::max(result.placementY + result.componentHeight,
                 tooltip.y + tooltip.height);
@@ -1089,7 +1090,7 @@ PreviewRenderResult RenderWidgetPreview(
                 canvasBounds,
                 { resolvedStyle.lightStage, false, 0.0f, 0.0f }, {},
                 background.pixels.empty() ? nullptr : &background);
-            if (resolvedStyle.material.glassEnabled)
+            if (resolvedStyle.material.glassEnabled && !status)
             {
                 const auto placementOutline = outline ?
                     engine.ResolveWidgetOutline(kPreviewWidgetId, outlineFactory.Get(),
