@@ -307,17 +307,20 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         widgetEngine_->EnsureWidgetLoaded(luaContent->id, luaContent->packageId);
         int localX = pt.x - frame.left;
         int localY = pt.y - frame.top;
-        if (widgets_[luaWidget].type == DesktopWidgetType::LuaStack)
+        const auto stack = widgets_[luaWidget].type == DesktopWidgetType::LuaStack ? luaWidget :
+            snowdesktop::lua_stack::Owner(widgets_, widgets_[luaWidget].id);
+        if (stack < widgets_.size())
         {
+            const std::wstring stackId = widgets_[stack].id;
             if (!widgetEngine_->OwnsSurfaceWheel(luaContent->id, localX, localY, delta,
                     "desktop", snowdesktop::touch_input::panHorizontal))
             {
                 if (!snowdesktop::touch_input::panHorizontal)
-                    (void)ScrollLuaWidgetStack(widgets_[luaWidget].id, delta);
+                    (void)ScrollLuaWidgetStack(stackId, delta);
                 return;
             }
             if (!snowdesktop::touch_input::panHorizontal)
-                (void)luaStackWheel_.Consume(widgets_[luaWidget].id, delta, GetTickCount64(), true);
+                (void)luaStackWheel_.Consume(stackId, delta, GetTickCount64(), true);
         }
         if (!widgetEngine_->HandleHostUiPointer(
                 luaContent->id, localX, localY,

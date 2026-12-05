@@ -248,6 +248,7 @@ void DesktopApp::RebuildContainersAndItems()
     const auto luaCount = std::ranges::count(widgets_, DesktopWidgetType::LuaScript, &DesktopWidget::type);
     widgets_.reserve(widgets_.size() + static_cast<size_t>(luaCount) *
         (snowdesktop::widget::CollectionDropCreation::MaxChildren + 1));
+    RefreshDesktopStackStorageProjection();
 
     RefreshCollectedKeysCache();
     for (auto& item : items_)
@@ -287,13 +288,14 @@ void DesktopApp::RebuildContainersAndItems()
         // times; their empty model bounds keep them off the desktop. Other
         // grouped source widgets remain hosted exclusively by their group.
         if (w.collectionRenderer && snowdesktop::collection_renderer::Owner(widgets_, w.id) < widgets_.size()) continue;
-        const bool stackedLua = w.type == DesktopWidgetType::LuaScript && IsGroupedWidget(w);
-        if (IsGroupedWidget(w) && w.type != DesktopWidgetType::Collection && !stackedLua) continue;
+        const auto stackOwner = snowdesktop::lua_stack::Owner(widgets_, w.id);
+        const bool stackMember = stackOwner < widgets_.size();
+        const bool stackedLua = w.type == DesktopWidgetType::LuaScript && stackMember;
+        if (IsGroupedWidget(w) && w.type != DesktopWidgetType::Collection && !stackMember) continue;
         if (stackedLua)
         {
-            const size_t owner = snowdesktop::lua_stack::Owner(widgets_, w.id);
-            if (owner < widgets_.size() && widgets_[owner].barPlacement.ReplacesDesktop()) continue;
-            if (snowdesktop::lua_stack::Active(widgets_, owner) != FindWidgetIndexById(w.id)) continue;
+            if (widgets_[stackOwner].barPlacement.ReplacesDesktop()) continue;
+            if (!w.collectionRenderer && snowdesktop::lua_stack::Active(widgets_, stackOwner) != FindWidgetIndexById(w.id)) continue;
         }
         const bool dockExclusive = IsDockExclusiveWidgetId(w.id);
         auto widget = CreateWidget(&w, this);
@@ -320,11 +322,13 @@ void DesktopApp::RebuildContainersAndItems()
                 {
                     w.collectionRenderer = true;
                     w.acceptsStorageSources = manifest->acceptsStorageSources;
-                    if (!stackedLua && manifest->autoCreateOnDrop)
+                    if (manifest->autoCreateOnDrop)
                         containers_.push_back(std::make_unique<snowdesktop::collection_renderer::InitialDropTarget>(
                             w, *manifest->autoCreateOnDrop, [this, id = w.id](POINT point) {
                                 const auto index = FindWidgetIndexById(id);
-                                return index < widgets_.size() && HitTestStandaloneWidgetIndex(point) == index;
+                                const auto hit = HitTestStandaloneWidgetIndex(point);
+                                return index < widgets_.size() && hit < widgets_.size() &&
+                                    ResolveLuaWidgetContent(&widgets_[hit]) == &widgets_[index];
                             }, [this](const ItemDrop& drop) {
                                 return ExecuteDropPipeline(drop.sources, drop.preview);
                             }));

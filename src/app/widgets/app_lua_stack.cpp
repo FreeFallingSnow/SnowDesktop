@@ -3,6 +3,7 @@
 #include "widgets/lua_logical_slot.h"
 #include "widgets/lua_stack.h"
 #include "widget/runtime/widget_engine.h"
+#include "widget/runtime/widget_instance_manifest.h"
 #include "dock/dock_stack_indicator.h"
 #include "common/utils.h"
 #include "common/l10n.h"
@@ -11,6 +12,7 @@
 #include "app/layout/grid_geometry.h"
 #include "layout/grid_occupancy.h"
 #include "layout/widget_displacement.h"
+#include "core/widget.h"
 
 #include <algorithm>
 #include <limits>
@@ -24,9 +26,8 @@ const DesktopWidget* DesktopApp::ResolveLuaWidgetContent(const DesktopWidget* wi
         return index < widgets_.size() && widgets_[index].collectionRenderer ? &widgets_[index] : nullptr;
     }
     if (widget->type == DesktopWidgetType::LuaScript) return widget;
-    const size_t index = FindWidgetIndexById(widget->id);
-    const size_t active = snowdesktop::lua_stack::Active(widgets_, index, &luaStackMemberDrag_);
-    return active < widgets_.size() ? &widgets_[active] : nullptr;
+    const auto* active = ResolveDesktopStackMember(*widget);
+    return active ? ResolveLuaWidgetContent(active) : nullptr;
 }
 
 DesktopWidget* DesktopApp::ResolveLuaWidgetContent(DesktopWidget* widget) const
@@ -36,6 +37,7 @@ DesktopWidget* DesktopApp::ResolveLuaWidgetContent(DesktopWidget* widget) const
 
 const DesktopWidget& DesktopApp::ResolveLuaWidgetFrameOwner(const DesktopWidget& widget) const
 {
+    if (widget.type != DesktopWidgetType::LuaScript) return widget;
     if (widget.collectionRenderer)
     {
         const auto index = snowdesktop::collection_renderer::Owner(widgets_, widget.id);
@@ -43,6 +45,101 @@ const DesktopWidget& DesktopApp::ResolveLuaWidgetFrameOwner(const DesktopWidget&
     }
     const size_t owner = snowdesktop::lua_stack::Owner(widgets_, widget.id);
     return owner < widgets_.size() ? widgets_[owner] : widget;
+}
+
+const DesktopWidget* DesktopApp::ResolveDesktopStackMember(const DesktopWidget& stack) const
+{
+    if (stack.type != DesktopWidgetType::LuaStack) return nullptr;
+    const size_t owner = FindWidgetIndexById(stack.id);
+    if (revealDesktopStackStorage_ && !stack.barPlacement.OnBar())
+    {
+        const size_t storage = snowdesktop::lua_stack::StorageMember(widgets_, stack);
+        if (storage < widgets_.size())
+        {
+            const auto& member = widgets_[storage];
+            if (SupportsStorageRenderer(member.type)) return &member;
+            const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(widgetEngine_.get(), member.id);
+            if (manifest && manifest->autoCreateOnDrop)
+                return &member;
+        }
+    }
+    const size_t active = snowdesktop::lua_stack::Active(widgets_, owner, &luaStackMemberDrag_);
+    return active < widgets_.size() ? &widgets_[active] : nullptr;
+}
+
+bool DesktopApp::IsPresentedStackStorage(const DesktopWidget& widget) const
+{
+    return SupportsStorageRenderer(widget.type) && !IsRectEmpty(&widget.bounds) &&
+        snowdesktop::lua_stack::Owner(widgets_, widget.id) < widgets_.size();
+}
+
+void DesktopApp::RefreshDesktopStackStorageProjection()
+{
+    using namespace snowdesktop::lua_stack;
+    for (auto& stack : widgets_)
+    {
+        if (stack.type != DesktopWidgetType::LuaStack || stack.barPlacement.OnBar()) continue;
+        const size_t storage = StorageMember(widgets_, stack);
+        if (storage >= widgets_.size()) continue;
+        auto& member = widgets_[storage];
+        if (!SupportsStorageRenderer(member.type)) continue;
+        const bool showing = ResolveDesktopStackMember(stack) == &member;
+        const RECT next = showing ? stack.bounds : RECT{};
+        const bool geometryChanged = !EqualRect(&member.bounds, &next) || member.cellScale != stack.cellScale;
+        member.bounds = next;
+        member.cellScale = stack.cellScale;
+        member.gridSpan = stack.gridSpan;
+        if (!geometryChanged) continue;
+        for (const auto& container : containers_)
+            if (auto* view = dynamic_cast<WidgetContainer*>(container.get()); view && view->GetWidgetData() == &member)
+            {
+                view->InvalidateSlots();
+                break;
+            }
+    }
+}
+
+void DesktopApp::SetDesktopStackStorageDrag(bool reveal)
+{
+    if (revealDesktopStackStorage_ == reveal) return;
+    if (dragSession_.IsActive()) dragSession_.UpdateTarget(nullptr, nullptr, HitRegion::None);
+    revealDesktopStackStorage_ = reveal;
+    if (!reveal)
+    {
+        const auto* popup = GetOpenPopupWidget();
+        const auto owner = popup ? snowdesktop::lua_stack::Owner(widgets_, popup->id) : widgets_.size();
+        if (owner < widgets_.size() && widgets_[owner].activeCategoryId != popup->id && !popupAnchoredToDock_)
+            CloseCollectionPopup(false, false);
+    }
+    RefreshDesktopStackStorageProjection();
+    for (const auto& stack : widgets_)
+    {
+        if (stack.type != DesktopWidgetType::LuaStack || stack.barPlacement.OnBar() || IsRectEmpty(&stack.bounds))
+            continue;
+        const size_t storage = snowdesktop::lua_stack::StorageMember(widgets_, stack);
+        if (storage >= widgets_.size() || stack.activeCategoryId == widgets_[storage].id) continue;
+        RECT dirty = GetStandaloneWidgetFrameRect(stack);
+        if (!IsRectEmpty(&dirty))
+        {
+            InflateRect(&dirty, 3, 3);
+            InvalidateRect(hwnd_, &dirty, FALSE);
+        }
+    }
+}
+
+bool DesktopApp::ResolveStackMemberGridLimits(const DesktopWidget& member, DesktopWidget& limits) const
+{
+    if (member.type != DesktopWidgetType::LuaScript && !SupportsStorageRenderer(member.type)) return false;
+    const auto* lua = ResolveLuaWidgetContent(&member);
+    limits.type = member.type;
+    ConfigureWidgetGridLimits(limits);
+    if (!lua) return member.type != DesktopWidgetType::LuaScript;
+    const auto manifest = WidgetEngine::GetWidgetManifest(lua->packageId);
+    if (!manifest.hasManifest) return false;
+    limits.minGridSpan.columns = std::max(limits.minGridSpan.columns, manifest.minColumns);
+    limits.minGridSpan.rows = std::max(limits.minGridSpan.rows, manifest.minRows);
+    limits.maxGridSpan = {manifest.maxColumns, manifest.maxRows};
+    return true;
 }
 
 bool DesktopApp::IsLuaDesktopSurface(const DesktopWidget& widget) const
@@ -54,19 +151,16 @@ bool DesktopApp::CanStackLuaWidgets(size_t source, size_t target,
     const snowdesktop::lua_stack::MemberDrag* memberDrag) const
 {
     if (!snowdesktop::lua_stack::CanCombine(widgets_, source, target, false, memberDrag)) return false;
+    if (SupportsStorageRenderer(widgets_[source].type) && IsDockExclusiveWidgetId(widgets_[source].id)) return false;
     const auto& destination = widgets_[target];
     const GridPage* page = FindGridPage(gridPages_, destination.gridCell.pageId);
     if (!page || !snowdesktop::grid_occupancy::Fits(*page, destination.gridCell, destination.gridSpan)) return false;
     const auto supportsDestination = [&](const std::wstring& id) {
         const size_t child = FindWidgetIndexById(id);
         if (child >= widgets_.size()) return false;
-        const auto manifest = WidgetEngine::GetWidgetManifest(widgets_[child].packageId);
-        // An absent package must not silently acquire an unrestricted size.
-        if (!manifest.hasManifest) return false;
         DesktopWidget limits;
-        limits.minGridSpan = {std::max(1, manifest.minColumns), std::max(1, manifest.minRows)};
-        limits.maxGridSpan = {manifest.maxColumns, manifest.maxRows};
-        return snowdesktop::lua_stack::Supports(limits, destination.gridSpan);
+        return ResolveStackMemberGridLimits(widgets_[child], limits) &&
+            snowdesktop::lua_stack::Supports(limits, destination.gridSpan);
     };
     const auto incoming = memberDrag
         ? std::vector<std::wstring>{widgets_[memberDrag->MemberIndex(widgets_)].id}
@@ -82,8 +176,14 @@ bool DesktopApp::CommitLuaWidgetStack(size_t source, size_t target,
     if (!CanStackLuaWidgets(source, target, memberDrag)) return false;
     HideLuaStackIndicator();
     auto proposed = widgets_;
-    for (auto& widget : proposed)
-        if (widget.type == DesktopWidgetType::LuaScript) ConfigureWidgetGridLimits(widget);
+    for (size_t i = 0; i < proposed.size(); ++i)
+    {
+        if (proposed[i].type == DesktopWidgetType::LuaStack) continue;
+        DesktopWidget limits;
+        if (!ResolveStackMemberGridLimits(widgets_[i], limits)) continue;
+        proposed[i].minGridSpan = limits.minGridSpan;
+        proposed[i].maxGridSpan = limits.maxGridSpan;
+    }
     if (!snowdesktop::lua_stack::Combine(proposed, source, target, MakeNewWidgetId(), memberDrag)) return false;
     // Keep the retired model alive through page mapping and container rebuild.
     widgets_.swap(proposed);
@@ -138,6 +238,9 @@ bool DesktopApp::SelectLuaStackMember(std::wstring stackId, std::wstring memberI
         widgets_[rebound].barPlacement.position != originalPosition) return false;
     const auto* old = ResolveLuaWidgetContent(&widgets_[rebound]);
     const std::wstring oldId = old ? old->id : L"";
+    const auto* previousMember = ResolveDesktopStackMember(widgets_[rebound]);
+    if (previousMember && SupportsStorageRenderer(previousMember->type) && GetOpenPopupWidget() == previousMember)
+        CloseCollectionPopup(false);
     if (luaInlineEdit_ && luaInlineEditWidgetId_ == oldId)
         CommitLuaInlineTextEdit(false);
     if (widgetEngine_)
@@ -154,7 +257,7 @@ bool DesktopApp::SelectLuaStackMember(std::wstring stackId, std::wstring memberI
     if (current >= widgets_.size() || incoming >= widgets_.size() ||
         widgets_[current].type != DesktopWidgetType::LuaStack ||
         widgets_[current].barPlacement.position != originalPosition ||
-        widgets_[incoming].type != DesktopWidgetType::LuaScript ||
+        (dock && widgets_[incoming].type != DesktopWidgetType::LuaScript) ||
         std::find(widgets_[current].childWidgetIds.begin(), widgets_[current].childWidgetIds.end(), memberId) ==
             widgets_[current].childWidgetIds.end()) return false;
     if (dock)
@@ -178,6 +281,7 @@ bool DesktopApp::SelectLuaStackMember(std::wstring stackId, std::wstring memberI
         !WidgetEngine::GetWidgetManifest(widgets_[incoming].packageId).logicalSlots.empty();
     widgets_[current].activeCategoryId = memberId;
     mouseDownWidgetIndex_ = static_cast<size_t>(-1);
+    RefreshDesktopStackStorageProjection();
     // The stack wrapper already resolves its active member when it draws.
     // Only a logical-slot change needs a rebuilt tree and a Dock rebind.
     const bool rebuild = removesLogicalSlots || addsLogicalSlots;
@@ -298,9 +402,11 @@ bool DesktopApp::CommitLuaStackMemberDrag(GridCell targetCell, const snowdesktop
     snowdesktop::widget_displacement::Services services;
     services.grouped = [&](const DesktopWidget& widget) {
         if (widget.barPlacement.ReplacesDesktop()) return true;
-        return widget.type == DesktopWidgetType::LuaScript
-            ? snowdesktop::lua_stack::Owner(proposed, widget.id) < proposed.size()
-            : IsGroupedWidget(widget);
+        if (snowdesktop::lua_stack::Owner(proposed, widget.id) < proposed.size()) return true;
+        if (widget.collectionRenderer && snowdesktop::collection_renderer::Owner(proposed, widget.id) < proposed.size())
+            return true;
+        if (SupportsStorageRenderer(widget.type) && widget.id == memberId) return false;
+        return widget.type != DesktopWidgetType::LuaScript && IsGroupedWidget(widget);
     };
     services.owned = [this](const auto& item) { return IsItemInAnyWidget(item); };
     services.generatePageId = [this] { return GeneratePageId(); };
@@ -436,6 +542,24 @@ void DesktopApp::UpdateLuaStackIndicator(POINT point, std::wstring_view changedS
         !IsPointOccludedByOpenPopup(point) && !IsLuaStackIndicatorOccluded(pointer))
         target = indicatorHover ? FindWidgetIndexById(luaStackIndicator_.stackId)
             : HitTestStandaloneWidgetIndex(point);
+    if (!dockAnchor && !indicatorHover && !IsPointOccludedByOpenPopup(point))
+    {
+        if (target < widgets_.size() && IsPresentedStackStorage(widgets_[target]))
+            target = snowdesktop::lua_stack::Owner(widgets_, widgets_[target].id);
+        else if (target >= widgets_.size() && changedStack.empty() && customDesktopVisible_ &&
+            !desktopPassthroughActive_ && !handlingFloatingDockInput_ && !IsLuaStackIndicatorOccluded(pointer))
+        {
+            for (size_t i = widgets_.size(); i-- > 0;)
+            {
+                const auto& member = widgets_[i];
+                if (!IsPresentedStackStorage(member)) continue;
+                const auto owner = snowdesktop::lua_stack::Owner(widgets_, member.id);
+                if (desktopIconsHidden_ && !widgets_[owner].keepWhenDesktopHidden) continue;
+                const RECT frame = GetStandaloneWidgetFrameRect(member);
+                if (PtInRect(&frame, point)) { target = owner; break; }
+            }
+        }
+    }
     if (target >= widgets_.size() || widgets_[target].type != DesktopWidgetType::LuaStack)
     {
         if (luaStackIndicator_.pageFeedbackTimer && IsLuaStackIndicatorVisible()) return;

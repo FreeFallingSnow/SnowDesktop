@@ -30,6 +30,7 @@
 #include "status_bar_presentation.h"
 #include "status_bar_notification.h"
 #include "ui/render/bar_widget_placement_frame.h"
+#include "ui/render/game_mode_mask.h"
 #include "ui/render/native_tooltip.h"
 #include "ui/input/touch_input.h"
 #include "ui/input/private_pointer.h"
@@ -1578,6 +1579,8 @@ struct StatusBar::Impl
             RECT screenFrame{};
             GetWindowRect(hwnd, &screenFrame);
             OffsetRect(&adjacentClient, -screenFrame.left, -screenFrame.top);
+            if (owner.gameModeInformationMasked || (owner.gameModeDockMasked && mergedDockHeight > 0))
+                DrawGameModeBarMask(context, client, 0.f, appearance.contentTheme == 1, false);
             DrawStatusBarEdge(context, client, appearance, scale, monitorLayout.position,
                 adjacentClient, softenGlassEdge, adjacentClient);
         }
@@ -3645,9 +3648,16 @@ void StatusBar::RefreshWidgets(bool dockOnly, HMONITOR monitor)
 void StatusBar::SetGameModeMasks(bool dockWidgets, bool information)
 {
     const bool informationChanged = impl_->gameModeInformationMasked != information;
-    if (!informationChanged && impl_->gameModeDockMasked == dockWidgets) return;
+    const bool dockChanged = impl_->gameModeDockMasked != dockWidgets;
+    if (!informationChanged && !dockChanged) return;
     impl_->gameModeDockMasked = dockWidgets;
     impl_->gameModeInformationMasked = information;
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (window && (informationChanged || window->mergedDockHeight))
+            window->backgroundDirty = window->paintDirty = true;
+    }
     if (informationChanged && !impl_->windows.empty()) impl_->UpdateInformationDemand();
     RefreshWidgets(!informationChanged);
 }

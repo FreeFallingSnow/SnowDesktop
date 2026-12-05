@@ -101,6 +101,11 @@ bool DesktopApp::RemoveLuaStackMember(const std::wstring& stackId, POINT screenP
     if (index >= widgets_.size() || (!expectedMemberId.empty() && widgets_[index].id != expectedMemberId))
         return false;
     const std::wstring id = widgets_[index].id;
+    if (SupportsStorageRenderer(widgets_[index].type))
+    {
+        DeleteWidgetFromContextMenu(id, widgets_[index].packageId, widgets_[index].type, screenPoint);
+        return FindWidgetIndexById(id) >= widgets_.size();
+    }
     const bool confirmation = !widgetEngine_ || widgetEngine_->RequiresRemovalConfirmation(id, widgets_[index].packageId);
     const auto approved = snowdesktop::widget_runtime::ConfirmWidgetRemoval(widgets_, index, confirmation,
         [&](const std::wstring& title) { return ShowWidgetRemovalConfirmation(hwnd_, screenPoint, title); });
@@ -657,12 +662,12 @@ void DesktopApp::ShowWidgetContextMenu(
         widgetIndex = FindWidgetIndexById(ResolveLuaWidgetFrameOwner(widgets_[widgetIndex]).id);
     if (widgets_[widgetIndex].type == DesktopWidgetType::LuaStack)
     {
-        const auto* member = ResolveLuaWidgetContent(&widgets_[widgetIndex]);
+        const auto* member = ResolveDesktopStackMember(widgets_[widgetIndex]);
         if (!member) return;
         widgetIndex = FindWidgetIndexById(member->id);
     }
-    const std::wstring stackMenuId = ResolveLuaWidgetFrameOwner(widgets_[widgetIndex]).type == DesktopWidgetType::LuaStack
-        ? ResolveLuaWidgetFrameOwner(widgets_[widgetIndex]).id : L"";
+    const auto stackOwner = snowdesktop::lua_stack::Owner(widgets_, widgets_[widgetIndex].id);
+    const std::wstring stackMenuId = stackOwner < widgets_.size() ? widgets_[stackOwner].id : L"";
     HideLuaStackIndicator();
     PrepareMenuIconsForPoint(screenPoint);
 
@@ -1113,7 +1118,7 @@ void DesktopApp::ShowWidgetContextMenu(
             AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sortMenu), _LW("app.menu.sort_by"));
     }
 
-    const auto& visibilityOwner = ResolveLuaWidgetFrameOwner(widget);
+    const auto& visibilityOwner = stackOwner < widgets_.size() ? widgets_[stackOwner] : widget;
     const UINT hoverToggleCommand = visibilityOwner.showOnHoverOnly
         ? kContextWidgetShowOnHoverOff
         : kContextWidgetShowOnHoverOn;
@@ -1196,11 +1201,12 @@ void DesktopApp::ShowWidgetContextMenu(
             {
                 if (stackSwitchChoices.size() > kLuaStackSwitchLast - kLuaStackSwitchFirst) break;
                 const size_t index = FindWidgetIndexById(memberId);
-                if (index >= widgets_.size() || widgets_[index].type != DesktopWidgetType::LuaScript)
-                    continue;
+                if (index >= widgets_.size()) continue;
                 const auto& member = widgets_[index];
                 auto title = member.title.empty()
-                    ? WidgetEngine::GetWidgetDisplayName(member.packageId) : member.title;
+                    ? (SupportsStorageRenderer(member.type)
+                        ? std::wstring(_LW(snowdesktop::collection_renderer::StorageTypeTitleKey(member.type)))
+                        : WidgetEngine::GetWidgetDisplayName(member.packageId)) : member.title;
                 std::ranges::replace(title, L'\t', L' ');
                 ++titleCounts[title];
                 stackSwitchChoices.push_back({memberId, std::move(title)});
@@ -1208,7 +1214,7 @@ void DesktopApp::ShowWidgetContextMenu(
             if (stackSwitchChoices.size() > 1)
             {
                 const HMENU switchMenu = CreatePopupMenu();
-                const auto* active = ResolveLuaWidgetContent(&visibilityOwner);
+                const auto* active = ResolveDesktopStackMember(visibilityOwner);
                 bool complete = switchMenu != nullptr;
                 for (size_t i = 0; complete && i < stackSwitchChoices.size(); ++i)
                 {
@@ -1749,7 +1755,8 @@ void DesktopApp::ShowWidgetContextMenu(
         (void)ReleaseLuaStackMember(stackMenuId, menuWidgetId);
         break;
     case kContextWidgetDelete:
-        if (!stackMenuId.empty()) (void)RemoveLuaStackMember(stackMenuId, screenPoint, menuWidgetId);
+        if (!stackMenuId.empty() && menuWidgetType == DesktopWidgetType::LuaScript)
+            (void)RemoveLuaStackMember(stackMenuId, screenPoint, menuWidgetId);
         else DeleteWidgetFromContextMenu(menuWidgetId, menuPackageId, menuWidgetType, screenPoint);
         break;
     case kContextNewMenu:

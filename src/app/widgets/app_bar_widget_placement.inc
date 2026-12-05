@@ -30,7 +30,8 @@ bool DesktopApp::IsBarWidgetPlacementDrag() const
 
 bool DesktopApp::CanDockLuaWidget(const DesktopWidget& widget) const
 {
-    if (!widgetEngine_) return false;
+    if (!widgetEngine_ || snowdesktop::lua_stack::IsStorageMember(widget) ||
+        snowdesktop::lua_stack::StorageMember(widgets_, widget) < widgets_.size()) return false;
     const auto supportsDock = [this](const std::wstring& id) {
         auto presentation = widgetEngine_->GetBarPresentation(id);
         if (!presentation)
@@ -234,11 +235,7 @@ std::vector<snowdesktop::DockWidgetItem> DesktopApp::GetDockWidgetItems(
 void DesktopApp::DrawDockWidgetItem(ID2D1DeviceContext* context, const snowdesktop::DockWidgetItem& item,
     RECT bounds, HMONITOR monitor, unsigned dpi, bool vertical)
 {
-    if (gameMode_.dockMasked)
-    {
-        DrawGameModeMask(context, bounds, dpi, CurrentDockAppearance(monitor).contentTheme, false);
-        return;
-    }
+    if (gameMode_.dockMasked) return;
     const auto index = FindWidgetIndexById(item.id);
     if (!widgetEngine_ || index >= widgets_.size()) return;
     const auto* active = ResolveDockWidgetContent(widgets_[index]);
@@ -809,7 +806,7 @@ std::wstring DesktopApp::FindBarWidgetDesktopStackTarget(const std::wstring& id,
 {
     const auto source = memberDrag ? memberDrag->OwnerIndex(widgets_) : FindWidgetIndexById(id);
     if (source >= widgets_.size() || !widgets_[source].barPlacement.ReplacesDesktop()) return {};
-    const auto target = HitTestWidgetPairTarget(point, source);
+    const auto target = HitTestWidgetPairTarget(point, source, {}, memberDrag);
     return target < widgets_.size() && CanStackLuaWidgets(source, target, memberDrag) ? widgets_[target].id : std::wstring{};
 }
 

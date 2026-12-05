@@ -528,9 +528,14 @@ WidgetHit DesktopApp::HitTestStandaloneWidget(size_t widgetIndex, POINT pt) cons
 {
     if (gameMode_.active || widgetIndex >= widgets_.size()) return WidgetHit::None;
     const DesktopWidget& widget = widgets_[widgetIndex];
-    if (desktopIconsHidden_ && !widget.keepWhenDesktopHidden)
+    const auto stackOwner = snowdesktop::lua_stack::Owner(widgets_, widget.id);
+    const auto& visibilityOwner = stackOwner < widgets_.size() ? widgets_[stackOwner] : widget;
+    if (desktopIconsHidden_ && !visibilityOwner.keepWhenDesktopHidden)
         return WidgetHit::None;
-    if (!IsLuaDesktopSurface(widget) || IsGroupedWidget(widget)) return WidgetHit::None;
+    if (!IsLuaDesktopSurface(widget) || (IsGroupedWidget(widget) && !IsPresentedStackStorage(widget)))
+        return WidgetHit::None;
+    if (const auto* member = ResolveDesktopStackMember(widget); member && SupportsStorageRenderer(member->type))
+        return WidgetHit::None;
 
     RECT frame = GetStandaloneWidgetFrameRect(widget);
     if (!PtInRect(&frame, pt)) return WidgetHit::None;
@@ -567,7 +572,9 @@ size_t DesktopApp::HitTestStandaloneWidgetIndex(POINT pt) const
     {
         size_t i = n - 1;
         const auto& widget = widgets_[i];
-        if (IsGroupedWidget(widget) || (desktopIconsHidden_ && !widget.keepWhenDesktopHidden)) continue;
+        const bool stackStorage = IsPresentedStackStorage(widget);
+        if ((IsGroupedWidget(widget) && !stackStorage) ||
+            (desktopIconsHidden_ && !stackStorage && !widget.keepWhenDesktopHidden)) continue;
         if (!IsLuaDesktopSurface(widget))
         {
             RECT frame = widget.bounds;

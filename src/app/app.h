@@ -3319,6 +3319,12 @@ private:
     DesktopWidget* ResolveLuaWidgetContent(DesktopWidget* widget) const;
     const DesktopWidget* ResolveLuaWidgetContent(const DesktopWidget* widget) const;
     const DesktopWidget& ResolveLuaWidgetFrameOwner(const DesktopWidget& widget) const;
+    const DesktopWidget* ResolveDesktopStackMember(const DesktopWidget& stack) const;
+    bool IsPresentedStackStorage(const DesktopWidget& widget) const;
+    void RefreshDesktopStackStorageProjection();
+    void UpdateDesktopStackStorageDrag();
+    void SetDesktopStackStorageDrag(bool reveal);
+    bool ResolveStackMemberGridLimits(const DesktopWidget& member, DesktopWidget& limits) const;
     bool IsLuaDesktopSurface(const DesktopWidget& widget) const;
     bool CanStackLuaWidgets(size_t source, size_t target,
         const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr) const;
@@ -3360,6 +3366,7 @@ private:
     } luaStackIndicator_;
     snowdesktop::lua_stack::WheelGesture luaStackWheel_;
     snowdesktop::lua_stack::MemberDrag luaStackMemberDrag_;
+    bool revealDesktopStackStorage_ = false;
     void BeginLuaWidgetConsent(POINT screenPoint,
         const std::wstring& packageId,
         const std::wstring& targetWidgetId, std::function<void()> createOnGrant = {});
@@ -3376,7 +3383,7 @@ private:
     bool PlaceWidgetWithDisplacement(size_t widgetIndex, GridCell targetCell, GridSpan targetSpan, bool isMove = false);
     RECT GetWidgetPlacementTargetRect(const DesktopWidget& widget) const;
     size_t HitTestWidgetPairTarget(POINT point, size_t sourceIndex,
-        std::wstring_view sourceGroupId = {}) const;
+        std::wstring_view sourceGroupId = {}, const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr) const;
     std::optional<GridSpan> GetWidgetPairGroupSpan(size_t sourceIndex, size_t targetIndex,
         std::wstring_view sourceGroupId = {}) const;
     bool CommitWidgetPairDrop(size_t sourceIndex, size_t targetIndex,

@@ -53,10 +53,20 @@ bool DesktopApp::ExecuteDropPipeline(const DragSourceList& sourceList,
         const auto creation = *manifest->autoCreateOnDrop;
         const auto targetCount = creation.children.size() + 1;
         const auto packageId = target.packageId;
-        const auto rendererIsCurrent = [this, rendererId, packageId, creation] {
+        const auto stack = snowdesktop::lua_stack::Owner(widgets_, rendererId);
+        const std::wstring stackId = stack < widgets_.size() ? widgets_[stack].id : L"";
+        const auto rendererIsCurrent = [this, rendererId, packageId, creation, stackId] {
             const size_t index = FindWidgetIndexById(rendererId);
             if (exitRequested_ || index >= widgets_.size()) return false;
             const auto& live = widgets_[index];
+            const auto owner = snowdesktop::lua_stack::Owner(widgets_, rendererId);
+            if (stackId.empty() ? owner < widgets_.size() : owner >= widgets_.size() || widgets_[owner].id != stackId)
+                return false;
+            DesktopWidget nativeLimits;
+            nativeLimits.type = creation.type;
+            ConfigureWidgetGridLimits(nativeLimits);
+            if (owner < widgets_.size() && !snowdesktop::lua_stack::Supports(nativeLimits, widgets_[owner].gridSpan))
+                return false;
             const auto* runtime = snowdesktop::widget_runtime::LoadedManifest(widgetEngine_.get(), rendererId);
             return live.packageId == packageId && live.collectionRenderer && !live.barPlacement.OnBar() &&
                 runtime && runtime->autoCreateOnDrop == creation;
@@ -109,6 +119,7 @@ bool DesktopApp::ExecuteDropPipeline(const DragSourceList& sourceList,
         if (!rendererIsCurrent() || renderer::Owner(widgets_, rendererId) < widgets_.size()) return false;
 
         const auto& live = widgets_[FindWidgetIndexById(rendererId)];
+        const auto& placement = ResolveLuaWidgetFrameOwner(live);
         const auto idBase = rendererId + L"-storage";
         auto rootId = idBase;
         const auto childId = [](const std::wstring& id, size_t index) {
@@ -131,8 +142,8 @@ bool DesktopApp::ExecuteDropPipeline(const DragSourceList& sourceList,
         }
         for (auto& model : *staged)
         {
-            model.gridCell = live.gridCell;
-            model.gridSpan = live.gridSpan;
+            model.gridCell = placement.gridCell;
+            model.gridSpan = placement.gridSpan;
             model.showFileCategories = model.type == DesktopWidgetType::FileGroup;
             ConfigureWidgetGridLimits(model);
         }

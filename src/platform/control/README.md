@@ -654,11 +654,16 @@ current contract.
 
 ### Lua widget stacks
 
-Desktop widget snapshots identify host-owned Lua stacks with `type: "luaStack"`,
-`activeMemberId`, ordered `memberIds` and `memberCount`. Each member retains its existing Lua instance ID
-and settings target; `grouped: true` marks its membership. Only the active member
-uses the stack frame for desktop input and accessibility. Stacks do not enter native
-storage-container or Dock APIs. These snapshot fields are additive; the control
-protocol version and Lua API version are unchanged. Layout files persist the
-`luaStack` type, ordered `childWidgets` and `activeCategory`; older hosts do not
-support round-trip editing of these stack layouts.
+Desktop widget snapshots identify host-owned stacks with `type: "luaStack"`,
+`activeMemberId`, ordered `memberIds` and `memberCount`. The desktop stack may
+contain one storage member alongside its Lua members. A native storage member
+uses its original storage ID, including when it has a bound Lua renderer. A Lua
+storage renderer awaiting a binding uses its Lua instance ID. Resolve each member
+ID through the widget snapshot to determine its type and settings target.
+`grouped: true` marks membership. Only the displayed member owns desktop input.
+An eligible item drag can temporarily display storage while `activeMemberId`
+continues to report the saved selection. Mixed stacks are desktop surfaces.
+The native storage member retains its existing item and storage contracts.
+The control protocol and Lua API versions are unchanged. Layout files persist
+`luaStack`, `childWidgets` and `activeCategory`. Round-trip editing of a mixed
+stack requires a host that supports storage members.

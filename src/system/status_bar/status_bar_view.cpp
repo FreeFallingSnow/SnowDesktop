@@ -1579,7 +1579,8 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
             if (activeScroll && activeScroll != itemScroll) { context->PopLayer(); activeScroll = nullptr; }
             // No glyph, separator, hover fill or focus outline for this target.
             if (item.action == StatusBarAction::ShowDesktop || IsRectEmpty(&item.bounds) ||
-                (item.widget && item.widget->id.empty()) || (!placementKey.empty() && item.key == placementKey))
+                item.gameModeMasked || (item.widget && item.widget->id.empty()) ||
+                (!placementKey.empty() && item.key == placementKey))
             {
 
                 continue;
@@ -1607,16 +1608,6 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                 static_cast<float>(bounds.right), static_cast<float>(bounds.bottom));
             const auto inset = D2D1::RoundedRect(D2D1::RectF(rect.left + 2 * scale, rect.top + 3 * scale,
                 rect.right - 2 * scale, rect.bottom - 3 * scale), 4 * scale, 4 * scale);
-            if (item.gameModeMasked)
-            {
-                if (inset.rect.right > inset.rect.left && inset.rect.bottom > inset.rect.top)
-                {
-                    brush->SetColor(hc ? palette.foreground :
-                        D2D1::ColorF(a.contentTheme == 1 ? 0xf2f2f2 : 0x252525, .75f));
-                    context->FillRoundedRectangle(inset, brush.Get());
-                }
-                continue;
-            }
             const bool hover = item.action != StatusBarAction::None && hovered &&
                 *hovered == static_cast<std::size_t>(&item - items.data());
             if (hover && hoverBrush) context->FillRoundedRectangle(inset, hoverBrush.Get());

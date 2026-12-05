@@ -512,13 +512,13 @@ void DesktopApp::OnTimer(WPARAM timerId)
             {
                 namespace pair = snowdesktop::widget_pair_drop;
                 auto action = pair::ResolveAction(pair::GetOptions(
-                    widgets_[mouseDownWidgetIndex_].type, widgets_[widgetPairTargetIndex_].type),
+                    widgets_, mouseDownWidgetIndex_, widgetPairTargetIndex_),
                     (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) != 0,
                     (snowdesktop::private_pointer::AsyncKeyState(VK_SHIFT) & 0x8000) != 0,
                     (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) != 0);
                 if ((action == pair::Action::CreateCollectionGroup ||
                      action == pair::Action::CreateFileGroup ||
-                     action == pair::Action::CreateLuaStack) &&
+                     action == pair::Action::CreateLuaStack || action == pair::Action::BindCollection) &&
                     !GetWidgetPairGroupSpan(mouseDownWidgetIndex_, widgetPairTargetIndex_))
                     action = pair::Action::None;
                 if (action != widgetPairAction_)

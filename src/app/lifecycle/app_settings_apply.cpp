@@ -2814,7 +2814,7 @@ bool DesktopApp::IsRetainedContainer(
     if (container == dockFolderPopupContainer_.get())
         return IsOpenPopupRetained();
     if (const auto* initial = dynamic_cast<const snowdesktop::collection_renderer::InitialDropTarget*>(container))
-        return initial->Renderer()->keepWhenDesktopHidden;
+        return ResolveLuaWidgetFrameOwner(*initial->Renderer()).keepWhenDesktopHidden;
     const auto* widget =
         dynamic_cast<const WidgetContainer*>(container);
     const DesktopWidget* widgetData = widget
@@ -2823,7 +2823,9 @@ bool DesktopApp::IsRetainedContainer(
     if (widgetData && popupAnchoredToDock_ &&
         GetOpenPopupWidget() == widgetData && IsOpenPopupRetained())
         return true;
-    return widgetData && widgetData->keepWhenDesktopHidden;
+    if (!widgetData) return false;
+    const auto owner = snowdesktop::lua_stack::Owner(widgets_, widgetData->id);
+    return owner < widgets_.size() ? widgets_[owner].keepWhenDesktopHidden : widgetData->keepWhenDesktopHidden;
 }
 
 bool DesktopApp::IsPointOnRetainedElement(POINT pt) const

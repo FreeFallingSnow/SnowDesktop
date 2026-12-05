@@ -423,6 +423,7 @@ HRESULT DesktopApp::HandleOleDragEnter(
     if (dragDropController_.IsSelfDragActive())
     {
         dragDropController_.MarkSelfDragReturned();
+        UpdateDesktopStackStorageDrag();
         POINT client = ScreenPointToClient(point);
         if (dragSession_.IsActive())
         {
@@ -531,7 +532,10 @@ HRESULT DesktopApp::HandleOleDragEnter(
             SetTimer(hwnd_, kNativeDragHoverRecoveryTimerId, kNativeDragHoverRecoveryIntervalMs, nullptr);
     }
     else
+    {
         dragSession_.UpdatePoint(client);
+        UpdateDesktopStackStorageDrag();
+    }
     if (!UpdateDragPageNavigation(client))
     {
         *effect = DROPEFFECT_NONE;
@@ -760,7 +764,10 @@ HRESULT DesktopApp::HandleOleDragLeave()
             dragDropController_.ClearSelfDragReturned();
         ResetDockHandoffDwell();
         if (!returningToDesktopSurface)
+        {
             CancelCollectionPopupDwell();
+            SetDesktopStackStorageDrag(false);
+        }
         CancelCollectionGroupTabDwell();
         dragSession_.UpdateTarget(nullptr, nullptr, HitRegion::None);
         dragSession_.SetVisualVisible(false);

@@ -2,6 +2,7 @@
 #include "dock.h"
 
 #include "app/app.h"
+#include "ui/render/game_mode_mask.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "app/dock/persistent_dock_host.h"
 #include "dock/dock_appbar.h"
@@ -4577,6 +4578,22 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, const RECT* d
     const auto monitor = GetMonitor();
     const auto dpi = WidgetDpi();
     const bool vertical = IsVertical();
+    if (app_->gameMode_.dockMasked)
+    {
+        if (IsMergedWithStatusBar()) return;
+        const auto appearance = app_->CurrentDockAppearance(monitor);
+        RECT mask = GetVisualIslandBounds(app_->lastMousePoint_);
+        for (const auto& region : regions)
+            if (!region.items.empty()) UnionRect(&mask, &mask, &region.viewport);
+        RECT dirty{};
+        HIGHCONTRASTW contrast{sizeof(contrast)};
+        const bool highContrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+            (contrast.dwFlags & HCF_HIGHCONTRASTON);
+        if (!damage || IntersectRect(&dirty, &mask, damage))
+            DrawGameModeBarMask(context, mask, IsEdgeAttached() ? 0.f : appearance.cornerRadius,
+                appearance.contentTheme == 1, highContrast);
+        return;
+    }
     const auto axis = vertical ? ScrollContentAxis::Vertical : ScrollContentAxis::Horizontal;
     RECT insertionFrame{};
     for (std::size_t side = 0; side < regions.size(); ++side)

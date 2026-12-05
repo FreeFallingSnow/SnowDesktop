@@ -474,8 +474,10 @@ bool DesktopApp::HandleTouchScroll(HWND window, UINT message, WPARAM pointer, LP
                     {
                         target.widgetId = owner.id;
                         target.moveWidget = !target.draggable;
-                        if (owner.type == DesktopWidgetType::LuaStack && owner.childWidgetIds.size() > 1)
-                            target.stackId = owner.id;
+                        const auto stack = owner.type == DesktopWidgetType::LuaStack ? index :
+                            snowdesktop::lua_stack::Owner(widgets_, owner.id);
+                        if (stack < widgets_.size() && widgets_[stack].childWidgetIds.size() > 1)
+                            target.stackId = widgets_[stack].id;
                     }
                 }
             }

@@ -100,7 +100,7 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
     {
         const size_t candidate = n - 1;
         if (desktopIconsHidden_ &&
-            !widgets_[candidate].keepWhenDesktopHidden)
+            !widgets_[candidate].keepWhenDesktopHidden && !IsPresentedStackStorage(widgets_[candidate]))
             continue;
         bool hit = HitTestStandaloneWidget(candidate, pt) != WidgetHit::None;
         if (!hit && !IsLuaDesktopSurface(widgets_[candidate]))
@@ -120,7 +120,8 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
         }
         if (hit)
         {
-            widgetIndex = candidate;
+            widgetIndex = IsPresentedStackStorage(widgets_[candidate])
+                ? snowdesktop::lua_stack::Owner(widgets_, widgets_[candidate].id) : candidate;
             break;
         }
     }
@@ -903,6 +904,7 @@ void DesktopApp::OnMouseMoveAt(
             }
         }
         else luaStackMemberDrag_.Reset();
+        RefreshDesktopStackStorageProjection();
         if (widgetEngine_)
         {
             widgetEngine_->BlurHostInput(false);
@@ -1032,7 +1034,7 @@ void DesktopApp::OnMouseMoveAt(
             widgetDockTargetContainer_ = nullptr;
             widgetPreviewSpan_ = widgetDragOriginalSpan_;
             if (PreviewDesktopBarWidgetDrop(widgets_[member].id, current, &luaStackMemberDrag_)) return;
-            widgetPairTargetIndex_ = HitTestWidgetPairTarget(current, owner);
+            widgetPairTargetIndex_ = HitTestWidgetPairTarget(current, owner, {}, &luaStackMemberDrag_);
             const bool overStackTarget = widgetPairTargetIndex_ < widgets_.size();
             if (!overPageCreationEdge && overStackTarget)
             {
@@ -1146,15 +1148,15 @@ void DesktopApp::OnMouseMoveAt(
         std::wstring pairHint;
         if (widgetPairTargetIndex_ < widgets_.size())
         {
-            const auto options = pair::GetOptions(movingType,
-                widgets_[widgetPairTargetIndex_].type);
+            const auto options = pair::GetOptions(widgets_, mouseDownWidgetIndex_, widgetPairTargetIndex_);
             widgetPairAction_ = rightButtonItemDrag_ ? pair::Action::None : pair::ResolveAction(options,
                 (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) != 0,
                 (snowdesktop::private_pointer::AsyncKeyState(VK_SHIFT) & 0x8000) != 0,
                 (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) != 0);
             if ((widgetPairAction_ == pair::Action::CreateCollectionGroup ||
                  widgetPairAction_ == pair::Action::CreateFileGroup ||
-                 widgetPairAction_ == pair::Action::CreateLuaStack) &&
+                 widgetPairAction_ == pair::Action::CreateLuaStack ||
+                 widgetPairAction_ == pair::Action::BindCollection) &&
                 !GetWidgetPairGroupSpan(mouseDownWidgetIndex_, widgetPairTargetIndex_))
                 widgetPairAction_ = pair::Action::None;
             if (widgetPairAction_ != pair::Action::None)

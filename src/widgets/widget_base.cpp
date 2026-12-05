@@ -530,7 +530,7 @@ RECT WidgetContainer::GetFrameRect() const
     if (hostedFrameActive_)
         return hostedFrame_;
     if (IsSingleCellIconMode()) return data_->bounds;
-    if (app_ && app_->IsGroupedWidget(*data_))
+    if (app_ && app_->IsGroupedWidget(*data_) && !app_->IsPresentedStackStorage(*data_))
         return {};
     if (drawingHoverRollSnapshot_) return GetLayoutFrameRect();
     return app_
@@ -542,7 +542,7 @@ RECT WidgetContainer::GetLayoutFrameRect() const
 {
     if (!data_) return {};
     if (hostedFrameActive_) return hostedFrame_;
-    if (app_ && app_->IsGroupedWidget(*data_)) return {};
+    if (app_ && app_->IsGroupedWidget(*data_) && !app_->IsPresentedStackStorage(*data_)) return {};
     return app_ ? app_->GetExpandedWidgetFrameRect(*data_) : data_->bounds;
 }
 
@@ -597,14 +597,14 @@ const snowdesktop::file_drop_presentation::Layout& WidgetContainer::PendingFileL
 bool WidgetContainer::IsSingleCellPresentation() const
 {
     return data_ && snowdesktop::single_cell_widget::IsDesktopSingleCell(*data_) &&
-        (!app_ || !app_->IsGroupedWidget(*data_) || IsPreviewRendering()) &&
+        (!app_ || !app_->IsGroupedWidget(*data_) || app_->IsPresentedStackStorage(*data_) || IsPreviewRendering()) &&
         !IsPopupHosted() && (!IsHosted() || IsPreviewRendering());
 }
 
 bool WidgetContainer::IsSingleCellDesktopPoint(POINT point) const
 {
     return data_ && snowdesktop::single_cell_widget::IsDesktopSingleCell(*data_) &&
-        (!app_ || !app_->IsGroupedWidget(*data_) || IsPreviewRendering()) &&
+        (!app_ || !app_->IsGroupedWidget(*data_) || app_->IsPresentedStackStorage(*data_) || IsPreviewRendering()) &&
         (!IsHosted() || IsPreviewRendering() ||
             (IsPopupHosted() && !PtInRect(&hostedFrame_, point)));
 }

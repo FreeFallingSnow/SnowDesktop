@@ -1020,45 +1020,40 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         }
     }
 
+    const auto beginWidgetGeometryDrag = [&](size_t index, WidgetHit hit) {
+        if (hit != WidgetHit::MoveHandle && hit != WidgetHit::ResizeHandle) return false;
+        if (IsPresentedStackStorage(widgets_[index]))
+            index = snowdesktop::lua_stack::Owner(widgets_, widgets_[index].id);
+        const auto& widget = widgets_[index];
+        const bool resize = hit == WidgetHit::ResizeHandle;
+        if (resize && widget.type == DesktopWidgetType::LuaStack &&
+            widget.minGridSpan.columns == widget.maxGridSpan.columns && widget.minGridSpan.rows == widget.maxGridSpan.rows)
+            return true;
+        const std::wstring ownerId = widget.id;
+        SelectWidgetOnly(index);
+        index = FindWidgetIndexById(ownerId);
+        if (index >= widgets_.size()) return true;
+        const auto& owner = widgets_[index];
+        widgetAction_ = resize ? WidgetAction::PendingResize : WidgetAction::PendingMove;
+        InvalidateDragStaticScene();
+        widgetDragOriginalCell_ = owner.gridCell;
+        widgetDragOriginalSpan_ = owner.gridSpan;
+        widgetPreviewCell_ = widgetDragOriginalCell_;
+        widgetPreviewSpan_ = widgetDragOriginalSpan_;
+        if (!resize) widgetDragAnchor_ = CaptureGridDragAnchor(owner.bounds, pt);
+        mouseDownWidgetIndex_ = index;
+        mouseDownHit_ = nullptr;
+        snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return true;
+    };
     for (size_t n = widgets_.size(); n > 0; --n)
     {
         size_t wi = n - 1;
         if (popupGroup) continue;
         WidgetHit wh = HitTestStandaloneWidget(wi, pt);
         if (wh == WidgetHit::None) continue;
-
-        if (wh == WidgetHit::ResizeHandle)
-        {
-            SelectWidgetOnly(wi);
-            widgetAction_ = WidgetAction::PendingResize;
-            InvalidateDragStaticScene();
-            widgetDragOriginalCell_ = widgets_[wi].gridCell;
-            widgetDragOriginalSpan_ = widgets_[wi].gridSpan;
-            widgetPreviewCell_ = widgetDragOriginalCell_;
-            widgetPreviewSpan_ = widgetDragOriginalSpan_;
-            mouseDownWidgetIndex_ = wi;
-            mouseDownHit_ = nullptr;
-            snowdesktop::private_pointer::SetPointerCapture(hwnd_);
-            InvalidateRect(hwnd_, nullptr, FALSE);
-            return;
-        }
-
-        if (wh == WidgetHit::MoveHandle)
-        {
-            SelectWidgetOnly(wi);
-            widgetAction_ = WidgetAction::PendingMove;
-            InvalidateDragStaticScene();
-            widgetDragOriginalCell_ = widgets_[wi].gridCell;
-            widgetDragOriginalSpan_ = widgets_[wi].gridSpan;
-            widgetPreviewCell_ = widgetDragOriginalCell_;
-            widgetPreviewSpan_ = widgetDragOriginalSpan_;
-            widgetDragAnchor_ = CaptureGridDragAnchor(widgets_[wi].bounds, pt);
-            mouseDownWidgetIndex_ = wi;
-            mouseDownHit_ = nullptr;
-            snowdesktop::private_pointer::SetPointerCapture(hwnd_);
-            InvalidateRect(hwnd_, nullptr, FALSE);
-            return;
-        }
+        if (beginWidgetGeometryDrag(wi, wh)) return;
 
         auto* luaContent = ResolveLuaWidgetContent(&widgets_[wi]);
         if (!luaContent) return;
@@ -1111,9 +1106,6 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     for (size_t wi = 0; wi < widgets_.size(); ++wi)
     {
         if (popupGroup && popupGroup->GetWidgetData() != &widgets_[wi]) continue;
-        if (desktopIconsHidden_ &&
-            !widgets_[wi].keepWhenDesktopHidden)
-            continue;
         WidgetContainer* wc = nullptr;
         for (auto& c : containers_)
         {
@@ -1121,7 +1113,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             if (wc && wc->GetWidgetData() == &widgets_[wi]) break;
             wc = nullptr;
         }
-        if (!wc) continue;
+        if (!wc || !IsRetainedContainer(wc)) continue;
 
         WidgetHit wh = wc->HitTestWidget(pt);
         if (wh == WidgetHit::None) continue;
@@ -1197,38 +1189,8 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             }
         }
 
-        if (wh == WidgetHit::ResizeHandle)
-        {
-            SelectWidgetOnly(wi);
-            widgetAction_ = WidgetAction::PendingResize;
-            InvalidateDragStaticScene();
-            widgetDragOriginalCell_ = widgets_[wi].gridCell;
-            widgetDragOriginalSpan_ = widgets_[wi].gridSpan;
-            widgetPreviewCell_ = widgetDragOriginalCell_;
-            widgetPreviewSpan_ = widgetDragOriginalSpan_;
-            mouseDownWidgetIndex_ = wi;
-            mouseDownHit_ = nullptr;
-            snowdesktop::private_pointer::SetPointerCapture(hwnd_);
-            InvalidateRect(hwnd_, nullptr, FALSE);
-            return;
-        }
-        else if (wh == WidgetHit::MoveHandle)
-        {
-            SelectWidgetOnly(wi);
-            widgetAction_ = WidgetAction::PendingMove;
-            InvalidateDragStaticScene();
-            widgetDragOriginalCell_ = widgets_[wi].gridCell;
-            widgetDragOriginalSpan_ = widgets_[wi].gridSpan;
-            widgetPreviewCell_ = widgetDragOriginalCell_;
-            widgetPreviewSpan_ = widgetDragOriginalSpan_;
-            widgetDragAnchor_ = CaptureGridDragAnchor(widgets_[wi].bounds, pt);
-            mouseDownWidgetIndex_ = wi;
-            mouseDownHit_ = nullptr;
-            snowdesktop::private_pointer::SetPointerCapture(hwnd_);
-            InvalidateRect(hwnd_, nullptr, FALSE);
-            return;
-        }
-        else if (wh == WidgetHit::SearchMoreBtn || wh == WidgetHit::CollapseToggleBtn ||
+        if (beginWidgetGeometryDrag(wi, wh)) return;
+        if (wh == WidgetHit::SearchMoreBtn || wh == WidgetHit::CollapseToggleBtn ||
                  wh == WidgetHit::GuideAddWidgetBtn ||
                  wh == WidgetHit::GuideDetailsBtn)
         {

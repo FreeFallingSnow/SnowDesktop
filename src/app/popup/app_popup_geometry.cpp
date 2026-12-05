@@ -744,8 +744,10 @@ RECT DesktopApp::GetCollectionPopupRect(const DesktopWidget& widget) const
 const GridPage* DesktopApp::ResolveCollectionPopupPage(
     const DesktopWidget& widget) const
 {
+    const auto owner = snowdesktop::lua_stack::Owner(widgets_, widget.id);
+    const auto& placement = owner < widgets_.size() ? widgets_[owner] : widget;
     const std::wstring& targetPageId = popupPageId_.empty()
-        ? widget.gridCell.pageId : popupPageId_;
+        ? placement.gridCell.pageId : popupPageId_;
     const GridPage* page = nullptr;
     for (const auto& p : gridPages_)
     {

@@ -204,6 +204,8 @@ void DesktopApp::OnRightButtonDown(
     Item* pressed = nullptr;
     mouseDownWidgetIndex_ = static_cast<size_t>(-1);
     const auto beginWidgetMove = [&](size_t index) {
+        if (index < widgets_.size() && IsPresentedStackStorage(widgets_[index]))
+            index = snowdesktop::lua_stack::Owner(widgets_, widgets_[index].id);
         if (index >= widgets_.size() || IsGroupedWidget(widgets_[index])) return;
         SelectWidgetOnly(index);
         mouseDown_ = true;
@@ -394,7 +396,7 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
     const auto* nativeDock = handleDrag ? widgetDockTargetContainer_ : nullptr;
     const auto pairChoices = pairTarget < widgets_.size() && (allowedEffects & DROPEFFECT_MOVE)
         ? snowdesktop::widget_right_drag::PairChoices(sourceType,
-            pair::GetOptions(sourceType, widgets_[pairTarget].type),
+            pair::GetOptions(widgets_, source.widgetIndex, pairTarget, source.groupId),
             GetWidgetPairGroupSpan(source.widgetIndex, pairTarget, source.groupId).has_value())
         : std::vector<snowdesktop::widget_right_drag::PairChoice>{};
     widgetPairAction_ = pair::Action::None;
@@ -555,8 +557,8 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
             const size_t reboundTarget = HitTestWidgetPairTarget(point, rebound.widgetIndex, rebound.groupId);
             if (rebound.widgetIndex >= widgets_.size() || widgets_[rebound.widgetIndex].id != sourceId ||
                 reboundTarget >= widgets_.size() || widgets_[reboundTarget].id != pairTargetId ||
-                pair::ResolveAction(pair::GetOptions(widgets_[rebound.widgetIndex].type,
-                        widgets_[reboundTarget].type), (choice.modifiers & MK_CONTROL) != 0,
+                pair::ResolveAction(pair::GetOptions(widgets_, rebound.widgetIndex,
+                        reboundTarget, rebound.groupId), (choice.modifiers & MK_CONTROL) != 0,
                     (choice.modifiers & MK_SHIFT) != 0, false) != choice.pairAction ||
                 (choice.pairAction != pair::Action::Merge &&
                     !GetWidgetPairGroupSpan(rebound.widgetIndex, reboundTarget, rebound.groupId)))

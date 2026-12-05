@@ -141,7 +141,7 @@ void DesktopApp::UpdateDesktopWidgetCoverage(std::vector<RECT> coverage)
     const auto previous = std::exchange(desktopWidgetCoverage_, std::move(coverage));
     for (const auto& widget : widgets_)
     {
-        if (IsGroupedWidget(widget)) continue;
+        if (IsGroupedWidget(widget) && !IsPresentedStackStorage(widget)) continue;
         const RECT bounds = GetStandaloneWidgetFrameRect(widget);
         const bool wasCovered = CoversDesktopWidget(previous, bounds);
         if (wasCovered == CoversDesktopWidget(desktopWidgetCoverage_, bounds)) continue;
@@ -226,8 +226,10 @@ bool DesktopApp::QueueDesktopWidgetComposition(
     const RECT bounds = GetStandaloneWidgetFrameRect(*widgetData);
     if (IsRectEmptyRect(bounds) || CoversDesktopWidget(desktopWidgetCoverage_, bounds))
         return true;
-    if (!customDesktopVisible_ ||
-        (desktopIconsHidden_ && !widgetData->keepWhenDesktopHidden))
+    const auto stackOwner = SupportsStorageRenderer(widgetData->type)
+        ? snowdesktop::lua_stack::Owner(widgets_, widgetData->id) : widgets_.size();
+    const auto& visibilityOwner = stackOwner < widgets_.size() ? widgets_[stackOwner] : *widgetData;
+    if (!customDesktopVisible_ || (desktopIconsHidden_ && !visibilityOwner.keepWhenDesktopHidden))
     {
         SetDesktopWidgetCompositionVisible(widgetId, false, bounds);
         return true;

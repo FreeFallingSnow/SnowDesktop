@@ -20,7 +20,7 @@ size_t DesktopApp::HitTestLuaFileDropTarget(POINT point) const
         HitTestStandaloneWidget(index, point) != WidgetHit::Content)
         return static_cast<size_t>(-1);
     const auto* content = ResolveLuaWidgetContent(&widgets_[index]);
-    if (!content) return static_cast<size_t>(-1);
+    if (!content || content->collectionRenderer) return static_cast<size_t>(-1);
     const RECT frame = GetStandaloneWidgetFrameRect(widgets_[index]);
     return widgetEngine_->HasFileDropTarget(content->id,
         point.x - frame.left, point.y - frame.top) ? index : static_cast<size_t>(-1);

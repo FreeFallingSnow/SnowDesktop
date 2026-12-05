@@ -1629,7 +1629,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                 const auto pairAction = rightDrop ? menuPairAction : pairTarget < widgets_.size()
                     ? snowdesktop::widget_pair_drop::ResolveAction(
                         snowdesktop::widget_pair_drop::GetOptions(
-                            widgets_[mouseDownWidgetIndex_].type, widgets_[pairTarget].type),
+                            widgets_, mouseDownWidgetIndex_, pairTarget),
                         (wp & MK_CONTROL) != 0, (wp & MK_SHIFT) != 0,
                         (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) != 0)
                     : snowdesktop::widget_pair_drop::Action::None;
@@ -1730,6 +1730,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         }
         // PendingMove/PendingResize: just cancel without displacement
         luaStackMemberDrag_.Reset();
+        RefreshDesktopStackStorageProjection();
         widgetAction_ = WidgetAction::None;
         if (std::exchange(barWidgetDesktopPreview_, false))
         {

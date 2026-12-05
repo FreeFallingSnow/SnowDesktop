@@ -917,9 +917,24 @@ void DesktopApp::BeginDragSession(Container* source, std::vector<Item*> items, D
     PrepareDockBackdropForDragTransition();
     dragSession_.Begin(source, std::move(items), std::move(sourceList), mouseDown, current);
     RevealDesktopIconsForDrag();
+    UpdateDesktopStackStorageDrag();
     if (starting)
         for (const auto& id : NativeCollectionDragPresentationOwners(containers_))
             (void)QueueDesktopWidgetComposition(id);
+}
+
+void DesktopApp::UpdateDesktopStackStorageDrag()
+{
+    const bool external = dragDropController_.IsExternalDragActive();
+    const auto& sources = dragSession_.SourceList();
+    const bool eligible = external
+        ? (externalLuaFileDropAvailable_ || dragDropController_.ExternalSummary().applicationShortcut)
+        : !SuppressDesktopWidgetDragTargets() && std::ranges::any_of(sources.entries, [](const auto& source) {
+            return !source.desktopWidgetIcon &&
+                (source.kind == DropSourceKind::DesktopIcon || source.kind == DropSourceKind::FolderEntry ||
+                 source.kind == DropSourceKind::ExternalFile || source.kind == DropSourceKind::SearchResult);
+        });
+    SetDesktopStackStorageDrag(dragSession_.HasContext() && eligible);
 }
 
 /**
@@ -946,6 +961,7 @@ void DesktopApp::EndDragSession(bool publishDragResult)
     CancelFolderPreviewDragDwell();
     DockContainer::FinishFreeOrderForDrag(*this, false);
     dragSession_.End();
+    SetDesktopStackStorageDrag(false);
     if (!releasingFileSources_.empty())
         FinishFileRemovalVisibility(std::exchange(releasingFileSources_, {}), {});
     for (const auto& request : pendingLandingCaches_)
@@ -1121,6 +1137,7 @@ void DesktopApp::CancelPointerPressWithoutCaptureRelease()
         if (revealedBarWidgets) RefreshBarWidgetPresentation();
     }
     luaStackMemberDrag_.Reset();
+    RefreshDesktopStackStorageProjection();
     snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
     middleButtonWidgetMove_ = false;
     detailColumnResizeActive_ = false;
