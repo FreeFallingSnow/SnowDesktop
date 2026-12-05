@@ -255,10 +255,19 @@ bool DesktopApp::SelectLuaStackMember(std::wstring stackId, std::wstring memberI
     if (previousMember && SupportsStorageRenderer(previousMember->type))
     {
         const auto previousId = previousMember->id;
+        const auto popupBelongsToPrevious = [&] {
+            if (const auto* host = GetFolderPreviewComponent()) return host->id == previousId;
+            if (dockFolderPopupOpen_) return dockFolderPopupMappingWidgetId_ == previousId;
+            const auto* popup = GetOpenPopupWidget();
+            return popup && popup->id == previousId;
+        };
         if (GetInlineFolderPreviewData(*previousMember)) SuspendInlineFolderPreview();
-        else if (GetOpenPopupWidget() == previousMember ||
-            (dockFolderPopupOpen_ && dockFolderPopupMappingWidgetId_ == previousId))
+        else if (popupBelongsToPrevious())
+        {
             CloseCollectionPopup(false);
+            if (popupBelongsToPrevious() && dockFolderPopupContainer_ && dockFolderPopupContainer_->IsSearchFocused())
+                dockFolderPopupContainer_->SetSearchFocused(false);
+        }
         const auto previous = FindWidgetIndexById(previousId);
         if (previous < widgets_.size())
         {

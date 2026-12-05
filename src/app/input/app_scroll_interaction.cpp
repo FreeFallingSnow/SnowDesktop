@@ -246,34 +246,34 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
                 (void)PresentDesktopForegroundComposition(presented.panel);
                 return;
             }
-            std::optional<std::pair<int, int>> searchBoundary;
+            std::optional<std::pair<int, int>> searchScroll;
+            bool appliedSearchScroll = false;
             if (auto* view = GetCategorizedPopupView())
             {
                 CategorizedPopupScope scope(view, GetCategorizedPopupFrame(popup));
                 const int offset = view->GetScrollOffset();
                 const int maximum = view->GetMaxScrollOffset();
-                if (view->UsesFolderSearch() && storage && IsPresentedStackStorage(*storage) &&
-                    (delta > 0 ? offset <= 0 : offset >= maximum))
-                    searchBoundary.emplace(offset, maximum);
-                else if (view->IsSearchActive() && view->SetFolderSearchScrollOffset(offset - delta / 2))
-                {
-                    (void)routeStorageEdge(storage, offset, maximum, delta);
-                    (void)refreshDragAfterScroll();
-                    (void)PresentDesktopForegroundComposition(presented.panel);
-                    return;
-                }
-                bool tabsChanged = false;
-                if (!searchBoundary && view->TryScrollTabs(pt, delta, &tabsChanged))
+                const bool searchAtStackEdge = view->UsesFolderSearch() && storage &&
+                    IsPresentedStackStorage(*storage) && (delta > 0 ? offset <= 0 : offset >= maximum);
+                appliedSearchScroll = !searchAtStackEdge && view->IsSearchActive() &&
+                    view->SetFolderSearchScrollOffset(offset - delta / 2);
+                if (searchAtStackEdge || appliedSearchScroll)
+                    searchScroll.emplace(offset, maximum);
+                else if (bool tabsChanged = false; view->TryScrollTabs(pt, delta, &tabsChanged))
                 {
                     if (tabsChanged) InvalidateWidgetControls(*view, true);
                     return;
                 }
             }
-            if (searchBoundary)
+            if (searchScroll)
             {
                 // A page switch can replace the popup container. Release its
                 // temporary geometry before handing the wheel to the stack.
-                (void)routeStorageEdge(storage, searchBoundary->first, searchBoundary->second, delta);
+                if (!routeStorageEdge(storage, searchScroll->first, searchScroll->second, delta) && appliedSearchScroll)
+                {
+                    (void)refreshDragAfterScroll();
+                    (void)PresentDesktopForegroundComposition(presented.panel);
+                }
                 return;
             }
             int maxScroll =
