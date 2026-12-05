@@ -3121,5 +3121,9 @@
   "settings.gameMode.fullscreenExclusions": "Lista de exclusión de pantalla completa",
   "settings.gameMode.maskDockWidgets": "Cubrir los componentes del Dock",
   "settings.gameMode.maskStatusInformation": "Cubrir la información de la barra de estado",
-  "settings.gameMode.invalidPath": "Introduce una ruta completa válida a un archivo EXE. Cada lista admite hasta 128 aplicaciones."
+  "settings.gameMode.invalidPath": "Introduce una ruta completa válida a un archivo EXE. Cada lista admite hasta 128 aplicaciones.",
+  "settings.gameMode.overlay.shortcut": "Activado con un método abreviado de teclado",
+  "settings.gameMode.overlay.listedGame": "La aplicación en primer plano está en la lista de juegos",
+  "settings.gameMode.overlay.fullscreen": "La aplicación en primer plano está en pantalla completa",
+  "settings.gameMode.overlay.dismiss": "Haz clic para salir del modo de juego"
 }

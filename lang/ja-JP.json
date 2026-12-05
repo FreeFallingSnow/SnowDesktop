@@ -3121,5 +3121,9 @@
   "settings.gameMode.fullscreenExclusions": "全画面での自動起動から除外するアプリ",
   "settings.gameMode.maskDockWidgets": "Dock のコンポーネント領域を覆う",
   "settings.gameMode.maskStatusInformation": "ステータスバーの情報領域を覆う",
-  "settings.gameMode.invalidPath": "EXE ファイルの有効なフルパスを入力してください。各一覧には最大 128 個のアプリを追加できます。"
+  "settings.gameMode.invalidPath": "EXE ファイルの有効なフルパスを入力してください。各一覧には最大 128 個のアプリを追加できます。",
+  "settings.gameMode.overlay.shortcut": "ショートカットキーで有効化",
+  "settings.gameMode.overlay.listedGame": "前面のアプリがゲーム一覧に登録されています",
+  "settings.gameMode.overlay.fullscreen": "前面のアプリが全画面表示です",
+  "settings.gameMode.overlay.dismiss": "クリックしてゲームモードを終了"
 }

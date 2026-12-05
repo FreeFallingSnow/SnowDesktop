@@ -3121,5 +3121,9 @@
   "settings.gameMode.fullscreenExclusions": "Ausschlussliste für Vollbild-Apps",
   "settings.gameMode.maskDockWidgets": "Dock-Widgets abdecken",
   "settings.gameMode.maskStatusInformation": "Infobereich der Statusleiste abdecken",
-  "settings.gameMode.invalidPath": "Geben Sie einen gültigen vollständigen Pfad zu einer EXE-Datei ein. Pro Liste sind bis zu 128 Apps möglich."
+  "settings.gameMode.invalidPath": "Geben Sie einen gültigen vollständigen Pfad zu einer EXE-Datei ein. Pro Liste sind bis zu 128 Apps möglich.",
+  "settings.gameMode.overlay.shortcut": "Per Tastenkürzel aktiviert",
+  "settings.gameMode.overlay.listedGame": "Vordergrund-App steht auf der Spieleliste",
+  "settings.gameMode.overlay.fullscreen": "Vordergrund-App ist im Vollbildmodus",
+  "settings.gameMode.overlay.dismiss": "Zum Beenden des Spielmodus klicken"
 }

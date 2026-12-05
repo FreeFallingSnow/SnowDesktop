@@ -3121,5 +3121,9 @@
   "settings.gameMode.fullscreenExclusions": "任意全屏排除名单",
   "settings.gameMode.maskDockWidgets": "遮罩 Dock 栏组件区",
   "settings.gameMode.maskStatusInformation": "遮罩状态栏信息区",
-  "settings.gameMode.invalidPath": "请输入有效的 EXE 完整路径。每张名单最多添加 128 个应用。"
+  "settings.gameMode.invalidPath": "请输入有效的 EXE 完整路径。每张名单最多添加 128 个应用。",
+  "settings.gameMode.overlay.shortcut": "通过快捷键开启",
+  "settings.gameMode.overlay.listedGame": "前台应用在游戏名单中",
+  "settings.gameMode.overlay.fullscreen": "前台应用正在全屏显示",
+  "settings.gameMode.overlay.dismiss": "点击退出游戏模式"
 }

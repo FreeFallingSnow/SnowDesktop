@@ -3121,5 +3121,9 @@
   "settings.gameMode.fullscreenExclusions": "Fullscreen exclusion list",
   "settings.gameMode.maskDockWidgets": "Mask Dock widgets",
   "settings.gameMode.maskStatusInformation": "Mask status bar information",
-  "settings.gameMode.invalidPath": "Enter a valid full path to an EXE. Each list holds up to 128 apps."
+  "settings.gameMode.invalidPath": "Enter a valid full path to an EXE. Each list holds up to 128 apps.",
+  "settings.gameMode.overlay.shortcut": "Activated by shortcut",
+  "settings.gameMode.overlay.listedGame": "Foreground app is on the game list",
+  "settings.gameMode.overlay.fullscreen": "Foreground app is fullscreen",
+  "settings.gameMode.overlay.dismiss": "Click to exit Game mode"
 }

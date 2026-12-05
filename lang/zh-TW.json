@@ -3121,5 +3121,9 @@
   "settings.gameMode.fullscreenExclusions": "任意全螢幕排除清單",
   "settings.gameMode.maskDockWidgets": "遮罩 Dock 元件區",
   "settings.gameMode.maskStatusInformation": "遮罩狀態列資訊區",
-  "settings.gameMode.invalidPath": "請輸入有效的 EXE 完整路徑。每張清單最多可加入 128 個應用程式。"
+  "settings.gameMode.invalidPath": "請輸入有效的 EXE 完整路徑。每張清單最多可加入 128 個應用程式。",
+  "settings.gameMode.overlay.shortcut": "透過快捷鍵開啟",
+  "settings.gameMode.overlay.listedGame": "前景應用程式在遊戲清單中",
+  "settings.gameMode.overlay.fullscreen": "前景應用程式正在全螢幕顯示",
+  "settings.gameMode.overlay.dismiss": "點擊退出遊戲模式"
 }
