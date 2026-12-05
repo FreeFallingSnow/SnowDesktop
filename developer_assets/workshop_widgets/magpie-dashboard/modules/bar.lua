@@ -81,18 +81,29 @@ local function syncSettings(model, automatic, copy)
     if not ok then widget.log("warning", error) end
 end
 
-local function selectionHint(items)
-    local lines, previousAccount = {}, nil
+local function quotaHint(choices)
+    local lines, resets, previousAccount = {}, {}, nil
     local now = time.now()
-    for _, item in ipairs(items) do
-        if item.account ~= previousAccount then
-            lines[#lines + 1] = item.name
-            previousAccount = item.account
+    for _, choice in ipairs(choices) do
+        if choice.account ~= previousAccount then
+            lines[#lines + 1] = choice.name
+            previousAccount = choice.account
         end
-        lines[#lines + 1] = "  " .. item.period .. " " .. item.hint
-        if item.reset and item.reset > now then
-            local at = time.format(item.reset, { dateStyle = "short", timeStyle = "short" })
-            lines[#lines + 1] = "    " .. l10n.tr("lua_widget.magpie_dashboard.reset_at", at)
+        lines[#lines + 1] = "  " .. choice.period .. " " .. choice.hint
+        if choice.reset and choice.reset > now then
+            local at = time.format(choice.reset, { dateStyle = "short", timeStyle = "short" })
+            resets[#resets + 1] = { index = #lines, text = l10n.tr("lua_widget.magpie_dashboard.reset_at", at) }
+        end
+    end
+    -- The default native tooltip can display eleven lines without clipping.
+    if #lines + #resets <= 11 then
+        for i = #resets, 1, -1 do
+            local reset = resets[i]
+            table.insert(lines, reset.index + 1, "    " .. reset.text)
+        end
+    else
+        for _, reset in ipairs(resets) do
+            lines[reset.index] = lines[reset.index] .. " · " .. reset.text
         end
     end
     return #lines > 0 and table.concat(lines, "\n") or l10n.tr("lua_widget.magpie_dashboard.no_readings")
@@ -134,7 +145,7 @@ function M.rebuild(model)
     end
     model.barItems, model.barChoices = items, choices
     model.barGroupCounts, model.barSelectionCount = groups, count
-    model.barTooltip = selectionHint(items)
+    model.barTooltip = quotaHint(choices)
     syncSettings(model, automatic, copy)
 end
 
