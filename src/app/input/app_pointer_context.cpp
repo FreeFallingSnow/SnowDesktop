@@ -298,6 +298,10 @@ void DesktopApp::OnRightButtonDown(
                 beginWidgetMove(FindWidgetIndexById(widget->GetWidgetData()->id));
                 return;
             }
+            // The Lua face owns this press. Native member slots are drag
+            // sources only when the collection is open as a native popup.
+            else if (data && data->HasCollectionRenderer() && !popupGroup)
+                return;
             else if (auto* group = dynamic_cast<FileGroup*>(widget);
                 group && hit == WidgetHit::SourceTab)
                 pressed = group->GetSourceTabItemAtPoint(point);
