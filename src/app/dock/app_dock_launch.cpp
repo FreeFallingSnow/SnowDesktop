@@ -5,6 +5,7 @@
 #include "common/utils.h"
 #include "dock/dock_launch_animation.h"
 #include "dock/dock_settings.h"
+#include "desktop/desktop_source.h"
 #include "app/shell/shell_icon_request.h"
 #include "dock_platform_helpers.h"
 #include "dock_running_app_pin_rules.h"
@@ -284,26 +285,86 @@ std::wstring DockRunningApplicationLaunchPath(const DockRunningAppInfo& app)
         return L"shell:AppsFolder\\" + appId;
     return app.executablePath;
 }
-}
 
-size_t DesktopApp::DockApplicationItemAtPoint(const DockContainer& dock, POINT point) const
+bool IsDockApplicationLaunchItem(const DesktopItem& item)
 {
-    size_t index = items_.size();
-    if (const auto* entry = dock.EntryAtPoint(point))
-    {
-        if (entry->GetEntryType() == DockEntryType::DesktopItem)
-            index = FindItemIndexByKey(entry->GetReference());
-    }
-    else if (const auto* frequent = dock.FrequentItemAtPoint(point))
-        index = frequent->GetItemIndex();
-
-    if (index >= items_.size()) return items_.size();
-    const auto& item = items_[index];
-    if (item.parsingName.empty() || !item.desktopIconClsid.empty()) return items_.size();
-    const bool application = snowdesktop::category_collection_rules::IsProgramItem(
+    if (item.parsingName.empty() || !item.desktopIconClsid.empty()) return false;
+    return snowdesktop::category_collection_rules::IsProgramItem(
         PathFindExtensionW(item.parsingName.c_str()), item.isApplicationShortcut, {}, item.shortcutTarget) ||
         snowdesktop::shortcut_application_rules::LooksLikeApplicationsParsingName(item.parsingName);
-    return application ? index : items_.size();
+}
+}
+
+std::optional<DesktopApp::DockMiddleClickEntry> DesktopApp::DockMiddleClickEntryAtPoint(
+    const DockContainer& dock, POINT point) const
+{
+    if (dock.IsSearchPoint(point)) return DockMiddleClickEntry{DockEntryType::QuickSearch, {}};
+    if (const auto* hit = dock.EntryAtPoint(point); hit && hit->GetEntryIndex() < dockEntries_.size())
+    {
+        const auto& entry = dockEntries_[hit->GetEntryIndex()];
+        if (IsWidgetDockEntryType(entry.type) || IsRecycleBinDockEntry(entry))
+            return DockMiddleClickEntry{entry.type, entry.reference};
+        if (entry.type == DockEntryType::DesktopItem)
+        {
+            const size_t index = FindItemIndexByKey(entry.reference);
+            if ((index < items_.size() &&
+                    (IsDockApplicationLaunchItem(items_[index]) || items_[index].shortcutTarget.directory)) ||
+                IsFolderDockEntry(entry))
+                return DockMiddleClickEntry{entry.type, entry.reference};
+        }
+        return std::nullopt;
+    }
+    if (const auto* frequent = dock.FrequentItemAtPoint(point))
+    {
+        const size_t index = frequent->GetItemIndex();
+        if (index < items_.size() && IsDockApplicationLaunchItem(items_[index]))
+            return DockMiddleClickEntry{DockEntryType::DesktopItem, items_[index].layoutKey};
+    }
+    return std::nullopt;
+}
+
+void DesktopApp::OpenDockMiddleClickEntry(const DockMiddleClickEntry& entry, POINT point)
+{
+    const auto& [type, reference] = entry;
+    if (type == DockEntryType::QuickSearch)
+    {
+        OpenQuickNavigation(QuickNavigationInvocationSource::DockSearch);
+        return;
+    }
+    if (type == DockEntryType::DesktopItem)
+    {
+        if (IsRecycleBinDockEntry({type, reference}))
+        {
+            LaunchPathWithShortcutPolicy(nullptr, std::wstring(L"shell:::") + kDesktopIconClsidRecycleBin);
+            return;
+        }
+        const size_t index = FindItemIndexByKey(reference);
+        if (index < items_.size())
+            LaunchDesktopItem(index, IsDockApplicationLaunchItem(items_[index]), false);
+        else if (const auto folder = ResolveDockFolderTarget({type, reference}); folder)
+            LaunchPathWithShortcutPolicy(nullptr, folder.path);
+        return;
+    }
+
+    const size_t widgetIndex = FindWidgetIndexById(reference);
+    if (widgetIndex >= widgets_.size()) return;
+    if (type == DockEntryType::FolderMapping)
+    {
+        const auto& path = widgets_[widgetIndex].sourceFolderPath;
+        if (!path.empty())
+            LaunchPathWithShortcutPolicy(nullptr, path);
+        else if (const auto hit = std::ranges::find_if(dockEntries_, [&](const DockEntry& candidate) {
+            return candidate.type == type && candidate.reference == reference;
+        }); hit != dockEntries_.end())
+            OpenDockFolderPopupAt(static_cast<size_t>(hit - dockEntries_.begin()), point);
+        return;
+    }
+    if (type == DockEntryType::DesktopFiles)
+    {
+        const auto path = snowdesktop::desktop_source::Directory();
+        if (!path.empty() && LaunchPathWithShortcutPolicy(nullptr, path)) return;
+    }
+    OpenCollectionPopupAt(widgetIndex, point);
 }
 
 void DesktopApp::BeginDockMiddleClick(DockContainer& dock, POINT point, WPARAM buttons)
@@ -313,10 +374,12 @@ void DesktopApp::BeginDockMiddleClick(DockContainer& dock, POINT point, WPARAM b
         (buttons & (MK_LBUTTON | MK_RBUTTON))) return;
 
     std::wstring runningKey;
-    std::wstring applicationKey;
+    auto entry = DockMiddleClickEntryAtPoint(dock, point);
     HWND thumbnailWindow = nullptr;
-    if (const auto* running = DockRunningAppAtPoint(dock, point, dockUnpinnedRunningApps_))
+    if (!entry)
     {
+        const auto* running = DockRunningAppAtPoint(dock, point, dockUnpinnedRunningApps_);
+        if (!running || running->identityKey.empty()) return;
         if (running->minimizedThumbnail)
         {
             if (dockSettings_.minimizeWindowsIntoApplicationIcon ||
@@ -326,10 +389,7 @@ void DesktopApp::BeginDockMiddleClick(DockContainer& dock, POINT point, WPARAM b
         }
         runningKey = running->identityKey;
     }
-    else if (const size_t index = DockApplicationItemAtPoint(dock, point); index < items_.size())
-        applicationKey = DockItemWindowKey(items_[index]);
 
-    if (runningKey.empty() && applicationKey.empty()) return;
     const auto* host = FindPersistentDockHost(&dock);
     const HWND capture = host && IsDockHostedByPersistentHost(&dock) ? host->hwnd : hwnd_;
     snowdesktop::private_pointer::SetPointerCapture(capture);
@@ -338,7 +398,7 @@ void DesktopApp::BeginDockMiddleClick(DockContainer& dock, POINT point, WPARAM b
     middleButtonWidgetMove_ = true;
     dockPressedContainer_ = &dock;
     dockPressedRunningAppKey_ = std::move(runningKey);
-    dockPressedApplicationItemKey_ = std::move(applicationKey);
+    dockPressedMiddleClickEntry_ = std::move(entry);
     dockPressedTargetWindow_ = thumbnailWindow;
 }
 
@@ -348,15 +408,14 @@ void DesktopApp::FinishDockMiddleClick(POINT point, WPARAM buttons)
     const auto* dock = hasCapture && !(buttons & (MK_LBUTTON | MK_RBUTTON))
         ? GetDockContainerAtPoint(point) : nullptr;
     WindowIdentity thumbnail;
-    std::wstring applicationKey;
+    std::optional<DockMiddleClickEntry> entry;
     std::wstring runningLaunchPath;
     if (dock && dock == dockPressedContainer_)
     {
-        if (!dockPressedApplicationItemKey_.empty())
+        if (dockPressedMiddleClickEntry_)
         {
-            const size_t index = DockApplicationItemAtPoint(*dock, point);
-            if (index < items_.size() && DockItemWindowKey(items_[index]) == dockPressedApplicationItemKey_)
-                applicationKey = std::move(dockPressedApplicationItemKey_);
+            if (DockMiddleClickEntryAtPoint(*dock, point) == dockPressedMiddleClickEntry_)
+                entry = std::move(dockPressedMiddleClickEntry_);
         }
         else if (const auto* running = DockRunningAppAtPoint(*dock, point, dockUnpinnedRunningApps_);
             running && running->identityKey == dockPressedRunningAppKey_)
@@ -374,8 +433,8 @@ void DesktopApp::FinishDockMiddleClick(POINT point, WPARAM buttons)
     ClearDockPressedState();
     if (hasCapture) ReleaseCapturePreservingPointerState();
 
-    if (!applicationKey.empty())
-        LaunchDesktopItem(FindItemIndexByKey(applicationKey), true, false);
+    if (entry)
+        OpenDockMiddleClickEntry(*entry, point);
     else if (!runningLaunchPath.empty())
     {
         DismissDockWindowPreviewUntilLeave();
