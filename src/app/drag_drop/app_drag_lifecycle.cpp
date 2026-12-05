@@ -16,6 +16,23 @@
 
 // Drag-scene invalidation, presentation and session teardown.
 
+namespace
+{
+std::vector<std::wstring> NativeCollectionDragPresentationOwners(
+    const std::vector<std::unique_ptr<Container>>& containers)
+{
+    std::vector<std::wstring> ids;
+    for (const auto& container : containers)
+    {
+        const auto* widget = dynamic_cast<const WidgetContainer*>(container.get());
+        if (widget && widget->PrefersNativeDragPresentation() &&
+            !IsRectEmptyRect(widget->GetWidgetData()->bounds))
+            ids.push_back(widget->GetWidgetData()->id);
+    }
+    return ids;
+}
+}
+
 void DesktopApp::ResetPointerInteractionDamage()
 {
     presentedPointerInteractionKind_ = PointerInteractionKind::None;
@@ -896,9 +913,13 @@ void DesktopApp::ClearPopupDragTarget()
 void DesktopApp::BeginDragSession(Container* source, std::vector<Item*> items, DragSourceList sourceList,
     POINT mouseDown, POINT current)
 {
+    const bool starting = !dragSession_.HasContext();
     PrepareDockBackdropForDragTransition();
     dragSession_.Begin(source, std::move(items), std::move(sourceList), mouseDown, current);
     RevealDesktopIconsForDrag();
+    if (starting)
+        for (const auto& id : NativeCollectionDragPresentationOwners(containers_))
+            (void)QueueDesktopWidgetComposition(id);
 }
 
 /**
@@ -947,7 +968,11 @@ void DesktopApp::EndDragSession(bool publishDragResult)
     cachedDropPreviewTarget_ = nullptr;
     cachedDropPreviewSlot_ = nullptr;
     if (hadDrag)
+    {
         RestoreDesktopIconsAfterDrag();
+        for (const auto& id : NativeCollectionDragPresentationOwners(containers_))
+            (void)QueueDesktopWidgetComposition(id);
+    }
     RestoreDesktopAfterDockDrag();
     QueueDragPageCleanup();
     if (!publishDragResult) return;

@@ -500,7 +500,7 @@ const DesktopWidget* CollectionGroup::GetDetailsSortData() const
 
 std::wstring CollectionGroup::CategoryIdAtPoint(POINT pt) const
 {
-    if (data_ && data_->HasCollectionRenderer() && !IsHosted()) return {};
+    if (data_ && data_->HasCollectionRenderer() && !IsHosted() && !UsesNativeDragPresentation()) return {};
     const size_t tabIndex =
         CollectionGroupTabIndexAtPoint(
             const_cast<CollectionGroup*>(this), pt);

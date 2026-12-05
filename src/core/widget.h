@@ -263,6 +263,8 @@ public:
     virtual WidgetHit HitTestWidget(POINT pt) const;
     WidgetHit HitTestRendererFrame(POINT pt) const;
     virtual LuaScript* DesktopRenderer() { return nullptr; }
+    bool PrefersNativeDragPresentation() const;
+    bool UsesNativeDragPresentation() const;
     std::vector<WidgetControlRegion> GetControlRegions() const;
     bool HitResizeHandle(POINT pt) const;
 
@@ -326,6 +328,7 @@ public:
     bool IsPopupHosted() const { return popupFrameActive_; }
 
 protected:
+    HitRegion HitTestDragInDesktopFrame(POINT pt, Slot*& slot);
     virtual void CollectControlRegions(std::vector<WidgetControlRegion>& regions) const;
     void AddControlRegion(std::vector<WidgetControlRegion>& regions,
         std::wstring key, std::wstring name, RECT bounds, WidgetHit hit,
@@ -1241,7 +1244,10 @@ class ScriptedStorage final : public Native
 public:
     ScriptedStorage(DesktopWidget* data, DesktopApp* app)
         : Native(data, app), renderer_(data, app, this) {}
-    LuaScript* DesktopRenderer() override { return &renderer_; }
+    LuaScript* DesktopRenderer() override
+    {
+        return this->UsesNativeDragPresentation() ? nullptr : &renderer_;
+    }
     WidgetHit HitTestWidget(POINT pt) const override
     {
         return OnHostedFrame(pt) ? Native::HitTestWidget(pt) : this->HitTestRendererFrame(pt);
@@ -1249,6 +1255,8 @@ public:
     HitRegion HitTestDrag(POINT pt, Slot*& slot) override
     {
         if (OnHostedFrame(pt)) return Native::HitTestDrag(pt, slot);
+        if (this->UsesNativeDragPresentation())
+            return this->IsHosted() ? this->HitTestDragInDesktopFrame(pt, slot) : Native::HitTestDrag(pt, slot);
         slot = nullptr;
         return this->HitTestRendererFrame(pt) == WidgetHit::None ? HitRegion::None : HitRegion::SortAfter;
     }

@@ -532,7 +532,7 @@ void DesktopApp::UpdateCollectionPopupDwell(POINT point)
         const auto* storage = dynamic_cast<WidgetContainer*>(c.get());
         const auto* data = storage ? storage->GetWidgetData() : nullptr;
         if (!data) continue;
-        const bool rendered = data->HasCollectionRenderer();
+        const bool rendered = data->HasCollectionRenderer() && !storage->UsesNativeDragPresentation();
         auto* collection = dynamic_cast<Collection*>(c.get());
         if (!rendered && !collection) continue;
 

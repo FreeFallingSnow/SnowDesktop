@@ -34,6 +34,7 @@
 #include "storage_title_bar_layout.h"
 #include "ui/menu/menu_fluent_glyphs.h"
 #include "widget/preview/widget_preview_scene.h"
+#include "widget/runtime/widget_instance_manifest.h"
 #include "widget/runtime/widget_item_layout.h"
 #include "widget/view/widget_scroll_rules.h"
 #include "layout/category_collection_rules.h"
@@ -45,6 +46,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string_view>
 
 namespace
 {
@@ -544,6 +546,22 @@ RECT WidgetContainer::GetLayoutFrameRect() const
     return app_ ? app_->GetExpandedWidgetFrameRect(*data_) : data_->bounds;
 }
 
+bool WidgetContainer::PrefersNativeDragPresentation() const
+{
+    if (!app_ || !data_ || !data_->HasCollectionRenderer()) return false;
+    const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(
+        app_->widgetEngine_.get(), data_->collectionRendererId);
+    constexpr std::string_view feature = "collection.renderer.nativeDuringDrag";
+    return manifest && manifest->extendsCollection &&
+        (std::ranges::find(manifest->optionalFeatures, feature) != manifest->optionalFeatures.end() ||
+            std::ranges::find(manifest->requiredFeatures, feature) != manifest->requiredFeatures.end());
+}
+
+bool WidgetContainer::UsesNativeDragPresentation() const
+{
+    return app_ && app_->dragSession_.HasContext() && PrefersNativeDragPresentation();
+}
+
 bool WidgetContainer::IsCollapsed() const
 {
     // A source hosted inside a file group follows its host's layout, not its
@@ -936,13 +954,16 @@ WidgetHit WidgetContainer::HitTestWidget(POINT pt) const
  * @param outSlot [out] 命中的插槽指针
  * @return 命中区域类型
  */
+HitRegion WidgetContainer::HitTestDragInDesktopFrame(POINT pt, Slot*& slot)
+{
+    ScopedDesktopFrame desktop(hostedFrameActive_, popupFrameActive_);
+    return HitTestDrag(pt, slot);
+}
+
 HitRegion WidgetContainer::HitTestDrag(POINT pt, Slot*& outSlot)
 {
     if (IsPopupHosted() && IsSingleCellDesktopPoint(pt))
-    {
-        ScopedDesktopFrame desktop(hostedFrameActive_, popupFrameActive_);
-        return HitTestDrag(pt, outSlot);
-    }
+        return HitTestDragInDesktopFrame(pt, outSlot);
     outSlot = nullptr;
     if (data_ && app_ && app_->dragSession_.IsActive() &&
         snowdesktop::widget_pair_drag::IsCapturedDesktopIcon(
@@ -3325,8 +3346,8 @@ void WidgetContainer::DrawHoverRollSnapshot(ID2D1DeviceContext* context, POINT m
 void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
 {
     if (!data_ || !context || !app_) return;
-    if (IsPopupHosted() && snowdesktop::single_cell_widget::IsDesktopSingleCell(*data_) &&
-        !app_->IsGroupedWidget(*data_))
+    if (IsPopupHosted() && !app_->IsGroupedWidget(*data_) &&
+        (snowdesktop::single_cell_widget::IsDesktopSingleCell(*data_) || UsesNativeDragPresentation()))
     {
         ScopedDesktopFrame desktop(hostedFrameActive_, popupFrameActive_);
         DrawChrome(context, mousePt);
