@@ -231,10 +231,8 @@ int WheelGesture::Consume(std::wstring_view stack, int delta, std::uint64_t now,
 
 void WheelGesture::StorageScrolled(std::wstring_view stack, std::uint64_t now)
 {
-    // A new wheel step can turn the page at the edge. Discard earlier partial
-    // wheel input while preserving the one-switch limit for the same burst.
-    (void)Consume(stack, 0, now);
-    remainder_ = 0;
+    // Storage owns the burst through its edge. A quiet gap rearms paging.
+    Hold(stack, now);
 }
 
 void WheelGesture::Hold(std::wstring_view stack, std::uint64_t now)
