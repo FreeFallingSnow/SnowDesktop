@@ -226,6 +226,37 @@ use manifest preview data and `--data-state` rather than waiting for real
 schedules. Exercise ready, empty, loading, error, stale and permission-denied
 only when those states apply to the widget.
 
+### Bars, panels and captured data
+
+| Scene | Preview arguments | Check in the render |
+| --- | --- | --- |
+| Status bar at the configured height | `--surface status-bar --bar-thickness 24 --hover-x 8 --hover-y 8` | The item is legible at the configured height. The hovered region exposes its full tooltip text |
+| Horizontal Dock | `--surface dock-horizontal --bar-thickness 40 --hover-x 16 --hover-y 16` | The item and its tooltip use the horizontal Dock render callback and hit map |
+| Vertical Dock | `--surface dock-vertical --bar-thickness 40 --hover-x 16 --hover-y 16` | The item and its tooltip use the vertical Dock render callback and hit map |
+| Status bar panel | `--surface status-panel` | The widget's `statusBar.panel` callback renders the panel |
+| Dock panel | `--surface dock-panel --panel-width 420 --panel-height 436` | The widget's `panel` callback renders within the specified content bounds in pixels |
+
+Use the actual bar thickness and DPI. The hover coordinates are pixels local
+to the item before compositing. First render without hover if the hit region
+is unknown, then pick a point inside it. A hover request on a bar fails if
+that point has no tooltip. The PNG includes the shared native tooltip text
+layout and the JSON reports its `key`, `title`, `text` and bounds. Omit
+`--canvas-size` for bar hover. Panels render the component callback within
+an offscreen frame. Check neighboring items, popup placement, focus and
+click-to-open on the live desktop.
+
+For time-sensitive data, pass `--time-ms` with the capture time in Unix
+milliseconds. Supply a scrubbed capture through the widget's preview storage
+key and use the same capture across the affected surfaces. For example, Magpie
+Dashboard accepts `--storage 'previewCapture=<compact JSON>'` with a
+`quota` object from `/v1/magpie/quotas/cards` and an optional `history`
+object from `/v1/magpie/quotas/history`. Replace user identifiers consistently
+in both responses and keep the capture time, reset timestamps and history
+timestamps aligned. Keep the compact JSON within the Windows command line
+limit. Review a quota-only account, an account with quota and balance, and a
+balance-only account. Include a mixed capture with multiple windows and a
+case where the bar selection hides some entries from rotation.
+
 Review each changed surface, including panels and other auxiliary interfaces;
 a desktop or catalog preview does not verify a different surface. If the preview
 CLI cannot render the required surface directly, an isolated temporary package

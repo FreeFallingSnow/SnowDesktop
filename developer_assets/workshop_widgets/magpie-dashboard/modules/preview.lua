@@ -1,18 +1,7 @@
 local M = {}
+local json = module.require("modules/json.lua")
 
-function M.populate(model, state, api)
-    local slots, now = model.slots, time.now()
-    if state == "error" or state == "permission" or state == "loading" then
-        local error = state == "error" and "offline" or state == "permission" and "permission" or nil
-        for _, slot in pairs(slots) do slot.error = error end
-        return
-    end
-    if state == "empty" then
-        slots.quota.data, slots.route.data = {}, {}
-        slots.usage.data = api.usage({ calls = 0 })
-        slots.summary.data, slots.today.data = api.usageTotals({ calls = 0 }), api.usageTotals({ calls = 0 })
-        return
-    end
+local function demoQuota(slots, api, now)
     local cycleStart, cycleEnd = now - 2 * 86400000, now + 5 * 86400000
     local quota = {
         { provider = "codex", name = "ChatGPT", plan = "Pro", user = "demo@example.com",
@@ -62,6 +51,44 @@ function M.populate(model, state, api)
         end
         slots.history.data[account.id] = history
     end
+end
+
+local function capturedQuota(slots, api, source)
+    local advance = json.parser(source)
+    local done, capture = advance(16384)
+    if not done or type(capture) ~= "table" or capture == json.null
+        or type(capture.quota) ~= "table" or capture.quota == json.null then
+        error("previewCapture must contain a Magpie quota response")
+    end
+    local cards = api.quota(capture.quota)
+    if not cards then error("previewCapture.quota.data must be an array") end
+    slots.quota.data = cards
+    if capture.history ~= nil then
+        if type(capture.history) ~= "table" or capture.history == json.null then
+            error("previewCapture.history must contain a Magpie history response")
+        end
+        slots.history.data = api.history(capture.history)
+        if not slots.history.data then error("previewCapture.history.data must be an array") end
+    end
+end
+
+function M.populate(model, state, api)
+    local slots = model.slots
+    if state == "error" or state == "permission" or state == "loading" then
+        local failure = state == "error" and "offline" or state == "permission" and "permission" or nil
+        for _, slot in pairs(slots) do slot.error = failure end
+        return
+    end
+    if state == "empty" then
+        slots.quota.data, slots.route.data = {}, {}
+        slots.usage.data = api.usage({ calls = 0 })
+        slots.summary.data, slots.today.data = api.usageTotals({ calls = 0 }), api.usageTotals({ calls = 0 })
+        return
+    end
+    local capture = storage.get("previewCapture")
+    if capture then capturedQuota(slots, api, capture)
+    else demoQuota(slots, api, time.now()) end
+
     local factor = ({ today = 1, ["7d"] = 7, ["30d"] = 24, all = 62 })[model.period]
     local usage = { calls = 284 * factor, input = 482000 * factor, output = 388000 * factor,
         cache_read = 6120000 * factor, cost = 8.21 * factor, errors = 3, retried = 1, unpriced = 4,

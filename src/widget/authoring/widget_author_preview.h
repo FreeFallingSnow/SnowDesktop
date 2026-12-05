@@ -1,6 +1,7 @@
 #pragma once
 
 #include "widget_author_profile.h"
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -22,15 +23,29 @@ struct PreviewRenderRequest
     std::string dataState = "ready";
     std::string surface = "desktop";
     int barThickness = 0;
+    int panelWidth = 0;
+    int panelHeight = 0;
     std::filesystem::path backgroundImage;
     int canvasSize = 0;
     int padding = 0;
     bool contentOnly = false;
-    // Private host preview input in component-local pixels; -1 disables hover.
+    // Component-local pixels; -1 disables hover.
     int hoverX = -1;
     int hoverY = -1;
+    std::optional<std::int64_t> timeMs;
     std::unordered_map<std::string, std::string> storage;
     std::optional<PreviewProfileOptions> profile;
+};
+
+struct PreviewTooltip
+{
+    std::string key;
+    std::wstring title;
+    std::wstring text;
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
 };
 
 struct PreviewRenderResult
@@ -64,6 +79,8 @@ struct PreviewRenderResult
     std::filesystem::path backgroundImage;
     bool contentOnly = false;
 
+    std::optional<PreviewTooltip> tooltip;
+    std::optional<std::int64_t> timeMs;
     std::optional<PreviewProfileResult> performance;
     std::string ToJson() const;
 };

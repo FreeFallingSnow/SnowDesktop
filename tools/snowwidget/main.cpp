@@ -55,8 +55,9 @@ void PrintUsage()
            " [--data-state ready|empty|loading|error|stale|permission-denied]"
            " [--background image-file]"
            " [--content-only]"
-           " [--surface desktop|status-bar|status-panel|dock-horizontal|dock-vertical]"
-           " [--bar-thickness 16..192]"
+           " [--surface desktop|status-bar|status-panel|dock-horizontal|dock-vertical|dock-panel]"
+           " [--bar-thickness 16..192] [--hover-x PX --hover-y PX]"
+           " [--panel-width PX] [--panel-height PX] [--time-ms UNIX_MS]"
            " [--storage key=value] [--host SnowDesktop.exe]\n"
         << "  snowwidget preview-native <collection|collection-group|file-group|file-categories|folder-mapping|calendar-panel|control-panel|tray-panel|resource-panel|status-bar|all> <output-directory>"
            " [--dpi N] [--locale CODE]"
@@ -438,7 +439,7 @@ int RunPreviewHost(const std::filesystem::path& host,
     std::wstring_view dataState,
     const std::filesystem::path& backgroundImage,
     int canvasSize, int padding,
-    bool contentOnly, std::wstring_view surface, int barThickness,
+    bool contentOnly, std::wstring_view surface, int barThickness, bool customTime,
     const std::vector<std::wstring>& storage, bool profiling = false,
     const std::vector<std::string>& profileModules = {}, unsigned inputSampleEvery = 1)
 {
@@ -532,20 +533,27 @@ int RunPreviewHost(const std::filesystem::path& host,
     const std::string json = ReadUtf8File(*resultPath);
     std::error_code removeError;
     std::filesystem::remove(*resultPath, removeError);
-    if (surface != L"desktop" && exitCode == 0)
+    if ((surface != L"desktop" || customTime) && exitCode == 0)
     {
         JsonValue value;
         std::string error;
         const bool parsed = ParseJson(json, value, &error);
         const auto* actualSurface = parsed ? value.Find("surface") : nullptr;
         const auto* actualThickness = parsed ? value.Find("barThickness") : nullptr;
-        if (!actualSurface || !actualSurface->IsString() ||
-            actualSurface->string != WideToUtf8(std::wstring(surface)) ||
+        const auto* actualTime = parsed ? value.Find("timeMs") : nullptr;
+        if ((surface != L"desktop" && (!actualSurface || !actualSurface->IsString() ||
+                actualSurface->string != WideToUtf8(std::wstring(surface)))) ||
             (barThickness > 0 && (!actualThickness || !actualThickness->IsNumber() ||
                 actualThickness->number != barThickness)))
         {
             std::cerr << "{\"ok\":false,\"stage\":\"preview.surfaceCapability\","
                 "\"error\":\"host did not confirm the requested preview surface or thickness\"}\n";
+            return 1;
+        }
+        if (customTime && (!actualTime || !actualTime->IsNumber()))
+        {
+            std::cerr << "{\"ok\":false,\"stage\":\"preview.timeCapability\","
+                "\"error\":\"host did not confirm the requested preview time\"}\n";
             return 1;
         }
     }
@@ -695,7 +703,7 @@ int wmain(int argc, wchar_t** argv)
                "\"executableApiVersions\":[2],"
                "\"gpuDiagnostics\":{\"schemaVersion\":1,\"format\":\"jsonl\"},"
                "\"performanceProfile\":{\"schemaVersion\":1,\"backend\":\"perfetto\",\"processRole\":\"widget-preview\",\"maxSeconds\":60,\"workloads\":[\"idle\",\"redraw\"],\"moduleFiltering\":true,\"inputSampling\":true,\"modules\":[\"resource\",\"lua\",\"task\",\"frame\",\"input\",\"dock\",\"popup\",\"layout\",\"render\",\"icon\",\"cache\"]},"
-               "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\"],\"barThickness\":{\"min\":16,\"max\":192}},"
+               "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\",\"dock-panel\"],\"barThickness\":{\"min\":16,\"max\":192},\"hover\":true,\"panelDimensions\":true,\"timeMs\":true},"
                "\"nativePreview\":{\"resultVersion\":2,"
                "\"contentOnly\":true,"
                "\"settings\":[\"listMode\",\"scrollContainerMode\","
@@ -1089,6 +1097,9 @@ int wmain(int argc, wchar_t** argv)
         int canvasSize = 0;
         int padding = 0;
         int barThickness = 0;
+        int hoverX = -1, hoverY = -1;
+        int panelWidth = 0, panelHeight = 0;
+        std::optional<std::wstring> timeMs;
         std::wstring surface = L"desktop";
         std::wstring locale = L"en-US";
         std::wstring theme = L"dark";
@@ -1157,7 +1168,9 @@ int wmain(int argc, wchar_t** argv)
                     option == L"--theme" || option == L"--appearance" ||
                     option == L"--data-state" ||
                     option == L"--background" || option == L"--surface" ||
-                    option == L"--bar-thickness") &&
+                    option == L"--bar-thickness" || option == L"--hover-x" ||
+                    option == L"--hover-y" || option == L"--panel-width" ||
+                    option == L"--panel-height" || option == L"--time-ms") &&
                 index + 1 >= argc)
             {
                 std::cerr << "{\"ok\":false,\"error\":\"preview option is missing its value\"}\n";
@@ -1278,7 +1291,7 @@ int wmain(int argc, wchar_t** argv)
                 surface = argv[++index];
                 if (surface != L"desktop" && surface != L"status-bar" &&
                     surface != L"status-panel" && surface != L"dock-horizontal" &&
-                    surface != L"dock-vertical")
+                    surface != L"dock-vertical" && surface != L"dock-panel")
                 {
                     std::cerr << "{\"ok\":false,\"error\":\"unknown preview surface\"}\n";
                     return 2;
@@ -1292,6 +1305,26 @@ int wmain(int argc, wchar_t** argv)
                     return 2;
                 }
             }
+            else if (option == L"--hover-x" || option == L"--hover-y")
+            {
+                int& coordinate = option == L"--hover-x" ? hoverX : hoverY;
+                if (!ParseInteger(argv[++index], 0, 8192, coordinate))
+                {
+                    std::cerr << "{\"ok\":false,\"error\":\"hover coordinate must be from 0 to 8192 pixels\"}\n";
+                    return 2;
+                }
+            }
+            else if (option == L"--panel-width" || option == L"--panel-height")
+            {
+                int& dimension = option == L"--panel-width" ? panelWidth : panelHeight;
+                if (!ParseInteger(argv[++index], 1, 8192, dimension))
+                {
+                    std::cerr << "{\"ok\":false,\"error\":\"panel dimension must be from 1 to 8192 pixels\"}\n";
+                    return 2;
+                }
+            }
+            else if (option == L"--time-ms")
+                timeMs = argv[++index];
             else if (option == L"--host")
                 explicitHost = argv[++index];
             else if (option == L"--background")
@@ -1304,12 +1337,33 @@ int wmain(int argc, wchar_t** argv)
                 return 2;
             }
         }
-        if ((profiling && surface != L"desktop") ||
-            (barThickness > 0 && (surface == L"desktop" || surface == L"status-panel")))
+        const bool bar = surface == L"status-bar" || surface == L"dock-horizontal" ||
+            surface == L"dock-vertical";
+        if ((profiling && surface != L"desktop") || (barThickness > 0 && !bar))
         {
             std::cerr << "{\"ok\":false,\"error\":\"bar thickness requires a status bar or Dock preview, and profile uses the desktop surface\"}\n";
             return 2;
         }
+        if ((hoverX >= 0) != (hoverY >= 0) ||
+            (hoverX >= 0 && (profiling || (!bar && surface != L"desktop") ||
+                (bar && canvasSize > 0))))
+        {
+            std::cerr << "{\"ok\":false,\"error\":\"hover needs both coordinates and a desktop or bar preview without square canvas on bars\"}\n";
+            return 2;
+        }
+        if ((panelWidth > 0 || panelHeight > 0) && surface != L"dock-panel")
+        {
+            std::cerr << "{\"ok\":false,\"error\":\"panel dimensions require the dock-panel surface\"}\n";
+            return 2;
+        }
+        if (hoverX >= 0)
+        {
+            storage.push_back(L"@preview.hoverX=" + std::to_wstring(hoverX));
+            storage.push_back(L"@preview.hoverY=" + std::to_wstring(hoverY));
+        }
+        if (panelWidth > 0) storage.push_back(L"@preview.panelWidth=" + std::to_wstring(panelWidth));
+        if (panelHeight > 0) storage.push_back(L"@preview.panelHeight=" + std::to_wstring(panelHeight));
+        if (timeMs) storage.push_back(L"@preview.timeMs=" + *timeMs);
         if (surface == L"desktop" && (columns < manifest.minColumns || rows < manifest.minRows ||
             (manifest.maxColumns > 0 && columns > manifest.maxColumns) ||
             (manifest.maxRows > 0 && rows > manifest.maxRows)))
@@ -1361,7 +1415,7 @@ int wmain(int argc, wchar_t** argv)
         return RunPreviewHost(*host, source, output,
             columns, rows, dpi, locale, theme, appearance,
             dataState, backgroundImage, canvasSize, padding,
-            contentOnly, surface, barThickness, storage, profiling, profileModules,
+            contentOnly, surface, barThickness, timeMs.has_value(), storage, profiling, profileModules,
             static_cast<unsigned>(profileInputSampleEvery));
     }
     if (command == L"pack")
