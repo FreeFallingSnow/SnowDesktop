@@ -213,7 +213,8 @@ public:
         const PublishProgressCallback& progress, CoreError& error);
     std::optional<WorkshopEulaStatus> GetEulaStatus(CoreError& error);
     bool SetSubscribed(std::uint64_t publishedFileId, bool subscribed,
-        std::chrono::seconds timeout, CoreError& error);
+        std::chrono::seconds timeout, CoreError& error,
+        std::optional<std::uint32_t> expectedAccountId = {});
     std::optional<PublishResult> Publish(const PublishRequest& request,
         const PublishProgressCallback& progress, CoreError& error);
     const std::filesystem::path& StagingRoot() const { return stagingRoot_; }

@@ -529,23 +529,21 @@ bool WidgetEngine::IsSteamWorkshopBridgeAvailable()
     return compatible;
 }
 
-bool WidgetEngine::UnsubscribeSteamWorkshopItem(
-    const std::string& externalItemId, std::string& error)
+snowdesktop::widget::SteamWorkshopUnsubscribeResult WidgetEngine::UnsubscribeSteamWorkshopItem(
+    const std::string& externalItemId, const std::string& expectedAccountId)
 {
     const auto source = GetWidgetPackageSources().find("steam-workshop");
     if (source == GetWidgetPackageSources().end())
     {
-        error = "Steam Workshop source is unavailable";
-        return false;
+        return { .error = "Steam Workshop source is unavailable" };
     }
     const auto workshop = std::dynamic_pointer_cast<
         snowdesktop::widget::SteamWorkshopSource>(source->second);
     if (!workshop)
     {
-        error = "Steam Workshop source is incompatible";
-        return false;
+        return { .error = "Steam Workshop source is incompatible" };
     }
-    return workshop->Unsubscribe(externalItemId, error);
+    return workshop->Unsubscribe(externalItemId, expectedAccountId);
 }
 
 snowdesktop::widget::SteamWorkshopSubscriptionSnapshot

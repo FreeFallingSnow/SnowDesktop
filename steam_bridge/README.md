@@ -151,8 +151,12 @@ SnowDesktopSteamBridge.exe workshop eula-status
 
 Discovery, voting, comments, and moderation stay on the Steam Workshop website.
 The explicit `subscribe` and `unsubscribe` commands are available to developer
-tooling and agent automation. The resident SnowDesktop process reconciles
-subscriptions from Steam's local `appworkshop_<AppId>.acf` cache and Workshop
+tooling and agent automation. For `unsubscribe`, pass `--expected-account-id`
+with the 32-bit Steam account ID to require that the client still uses that
+account and that the account currently subscribes to the item. A rejected
+check returns `steam_account_changed` or `item_not_subscribed_for_account`
+without calling Steam's unsubscribe API. The resident SnowDesktop process
+reconciles subscriptions from Steam's local `appworkshop_<AppId>.acf` cache and Workshop
 content directories; its periodic check never starts SteamAPI or the Bridge, so
 it does not repeatedly mark the application as running in Steam. The Bridge is
 started only for an actual Steam operation or creator-identity verification.

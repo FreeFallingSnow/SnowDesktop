@@ -791,8 +791,8 @@ public:
             const snowdesktop::widget::PackageQuery& query,
             std::string& error);
     static bool IsSteamWorkshopBridgeAvailable();
-    static bool UnsubscribeSteamWorkshopItem(
-        const std::string& externalItemId, std::string& error);
+    static snowdesktop::widget::SteamWorkshopUnsubscribeResult UnsubscribeSteamWorkshopItem(
+        const std::string& externalItemId, const std::string& expectedAccountId);
     static snowdesktop::widget::SteamWorkshopSubscriptionSnapshot
         QuerySteamWorkshopSubscriptions(const std::string& locale,
             std::uint64_t diagnosticQueryId = 0);

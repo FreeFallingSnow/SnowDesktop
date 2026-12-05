@@ -3040,12 +3040,12 @@ struct WidgetsPagePresenter::Impl
                 ? "app.settings.widgets_uninstall_workshop_confirm"
                 : "app.settings.widgets_uninstall_confirm",
             workshop
-                ? L"Unsubscribe and uninstall this component?"
+                ? L"Unsubscribe for the current Steam account? The component stays installed while other accounts subscribe."
                 : L"Uninstall this component? Its desktop instances will stop.");
         const std::wstring primaryButtonText = L(workshop
                 ? "app.settings.widgets_unsubscribe_and_uninstall"
                 : "app.settings.widgets_uninstall",
-            workshop ? L"Unsubscribe and Uninstall" : L"Uninstall");
+            workshop ? L"Unsubscribe" : L"Uninstall");
         const std::shared_ptr<CallbackGenerationGate> gate = callbackGate;
         const auto invoke = actions.invoke;
 

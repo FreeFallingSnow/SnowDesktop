@@ -36,6 +36,14 @@ struct SteamWorkshopPackageMetadata
     std::vector<std::string> unverifiedPublishedFileIds;
 };
 
+struct SteamWorkshopUnsubscribeResult
+{
+    bool succeeded = false;
+    bool keepComponent = true;
+    std::string error;
+    std::string errorCode;
+};
+
 struct SteamWorkshopSubscriptionSnapshot
 {
     bool authoritative = false;

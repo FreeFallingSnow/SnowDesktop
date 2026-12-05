@@ -24,6 +24,7 @@ struct SteamWorkshopSubscriptionPollState {
         std::uint64_t taskId = 0;
         std::uint64_t queryId = 0;
         std::string expectedUnsubscribedPublishedFileId;
+        std::string expectedSteamAccountId;
         std::vector<std::string> expectedRemovedPackageIds;
         // Starts on the first pending reconciliation, after any host deferral.
         std::chrono::steady_clock::time_point reconciliationDeadline{};

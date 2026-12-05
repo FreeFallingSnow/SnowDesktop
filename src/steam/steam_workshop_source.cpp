@@ -952,20 +952,49 @@ SteamWorkshopSource::QuerySubscriptionsOnline(
     return snapshot;
 }
 
-bool SteamWorkshopSource::Unsubscribe(
-    const std::string& externalItemId, std::string& error) const
+SteamWorkshopUnsubscribeResult SteamWorkshopSource::Unsubscribe(
+    const std::string& externalItemId, const std::string& expectedAccountId) const
 {
+    SteamWorkshopUnsubscribeResult outcome;
     std::string publishedFileId;
     std::string ownerSteamId;
     if (!SplitExternalItemId(
             externalItemId, publishedFileId, ownerSteamId))
     {
-        error = "invalid Steam Workshop external item identity";
-        return false;
+        outcome.error = "invalid Steam Workshop external item identity";
+        return outcome;
     }
+    if (!DigitsOnly(expectedAccountId))
+    {
+        outcome.error = "cannot confirm the current Steam account";
+        outcome.errorCode = "steam_account_changed";
+        return outcome;
+    }
+    try
+    {
+        std::string discoveryError;
+        const auto libraries = DiscoverSteamLibraryRoots(
+            snowdesktop::kSnowDesktopSteamAppId, discoveryError);
+        const auto before = ReadSteamWorkshopLocalCache(libraries, snowdesktop::kSnowDesktopSteamAppId);
+        const auto subscribers = before.subscriberAccountIds.find(publishedFileId);
+        outcome.keepComponent = !discoveryError.empty() || !before.authoritative ||
+            !before.skippedLibraries.empty() ||
+            std::binary_search(before.unverifiedPublishedFileIds.begin(),
+                before.unverifiedPublishedFileIds.end(), publishedFileId) ||
+            (subscribers != before.subscriberAccountIds.end() &&
+                std::any_of(subscribers->second.begin(), subscribers->second.end(),
+                    [&](const auto& id) { return id != expectedAccountId; }));
+    }
+    catch (...) { /* Keep the local component if its cache could not be read. */ }
+
     BridgeResult result;
-    return RunBridge({ L"workshop", L"unsubscribe", L"--item",
-        Utf8ToWide(publishedFileId).value() }, 30, result, error);
+    outcome.succeeded = RunBridge({ L"workshop", L"unsubscribe", L"--item",
+            Utf8ToWide(publishedFileId).value(), L"--expected-account-id",
+            Utf8ToWide(expectedAccountId).value() }, 30, result, outcome.error);
+    if (!outcome.succeeded)
+        if (const auto* failure = JsonField(result.finalObject, "error", JsonValue::Type::Object))
+            outcome.errorCode = JsonString(*failure, "code").value_or("");
+    return outcome;
 }
 
 std::vector<PackageDetails> SteamWorkshopSource::Query(

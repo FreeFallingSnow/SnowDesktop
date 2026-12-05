@@ -33,8 +33,8 @@ public:
         SteamWorkshopDiagnosticSink diagnostic = {});
     SteamWorkshopSubscriptionSnapshot QuerySubscriptionsOnline(
         const PackageQuery& query, std::string& error);
-    bool Unsubscribe(const std::string& externalItemId,
-        std::string& error) const;
+    SteamWorkshopUnsubscribeResult Unsubscribe(const std::string& externalItemId,
+        const std::string& expectedAccountId) const;
     std::vector<PackageDetails> Query(const PackageQuery& query,
         std::string& error) override;
     std::optional<PackageDetails> GetDetails(

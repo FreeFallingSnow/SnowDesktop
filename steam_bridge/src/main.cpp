@@ -174,7 +174,7 @@ void PrintUsage()
         << "  SnowDesktopSteamBridge.exe workshop subscribe --item ID"
            " [--timeout-seconds N]\n"
         << "  SnowDesktopSteamBridge.exe workshop unsubscribe --item ID"
-           " [--timeout-seconds N]\n"
+           " [--timeout-seconds N] [--expected-account-id ID]\n"
         << "  SnowDesktopSteamBridge.exe workshop download --item ID"
            " [--high-priority] [--timeout-seconds N]\n"
         << "  SnowDesktopSteamBridge.exe workshop eula-status\n"
@@ -1518,11 +1518,20 @@ int SetWorkshopSubscription(const ParsedOptions& options, bool subscribed)
     const int timeout = ReadTimeoutSeconds(options, 30, 300, message);
     if (timeout == 0)
         return PrintError(kInvalidArguments, "invalid_arguments", message);
+    std::optional<std::uint32_t> expectedAccountId;
+    if (const auto account = options.Value(L"--expected-account-id"))
+    {
+        std::uint64_t parsed = 0;
+        if (!ParsePositiveInteger(*account, parsed) || parsed > UINT32_MAX)
+            return PrintError(kInvalidArguments, "invalid_arguments",
+                "--expected-account-id must be a positive 32-bit Steam account ID");
+        expectedAccountId = static_cast<std::uint32_t>(parsed);
+    }
 
     snowdesktop::steam_bridge::SteamWorkshopCore core;
     snowdesktop::steam_bridge::CoreError error;
     if (!core.SetSubscribed(publishedFileId, subscribed,
-            std::chrono::seconds(timeout), error))
+            std::chrono::seconds(timeout), error, expectedAccountId))
         return PrintError(error.exitCode, error.code, error.message,
             error.steamInitResult);
 
@@ -1573,8 +1582,9 @@ int RunWorkshopCommand(const std::wstring& command,
     }
     if (command == L"subscribe" || command == L"unsubscribe")
     {
-        if (!ParseOptions(arguments,
-            { L"--item", L"--timeout-seconds" }, {}, {}, options, error))
+        std::set<std::wstring> values{ L"--item", L"--timeout-seconds" };
+        if (command == L"unsubscribe") values.insert(L"--expected-account-id");
+        if (!ParseOptions(arguments, values, {}, {}, options, error))
             return PrintError(kInvalidArguments,
                 "invalid_arguments", error);
         return SetWorkshopSubscription(options, command == L"subscribe");

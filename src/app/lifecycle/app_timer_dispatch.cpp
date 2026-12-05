@@ -269,7 +269,13 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
             // An accepted unsubscribe concerns this item, not every update in
             // the same reconciliation. A different package may need permission
             // review even though this item's package was removed successfully.
-            if (ready->snapshot.CanSynchronize() &&
+            if (!completion.expectedUnsubscribedPublishedFileId.empty() &&
+                completion.expectedSteamAccountId != ready->snapshot.activeSteamAccountId)
+            {
+                completionSucceeded = true;
+                completionMessage = _LW("settings.widgets.workshop.unsubscribedKeptComponent");
+            }
+            else if (ready->snapshot.CanSynchronize() &&
                 !completion.expectedUnsubscribedPublishedFileId.empty())
             {
                 completionSucceeded = targetRemoved(completion);
@@ -349,14 +355,14 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
     const auto state = steamWorkshopSubscriptionPollState_;
     const HWND notifyWindow = hwnd_;
     std::uint64_t queryId = 0;
-    std::vector<std::string> confirmedUnsubscriptions;
+    std::vector<std::pair<std::string, std::string>> confirmedUnsubscriptions;
     {
         std::lock_guard lock(state->mutex);
         queryId = state->nextQueryId++;
         for (const auto& completion : state->settingsCompletions)
             if (completion.queryId <= queryId &&
                 !completion.expectedUnsubscribedPublishedFileId.empty())
-                confirmedUnsubscriptions.push_back(
+                confirmedUnsubscriptions.emplace_back(completion.expectedSteamAccountId,
                     completion.expectedUnsubscribedPublishedFileId);
         state->activeQueryId = queryId;
         state->queryInFlight.store(true);
@@ -400,8 +406,15 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
             WidgetEngine::QuerySteamWorkshopSubscriptions(locale, queryId);
         // Completions are queued only after the bridge accepts the user's
         // unsubscribe, and this query began after that acknowledgement.
-        snapshot.confirmedUnsubscribedPublishedFileIds =
-            std::move(confirmedUnsubscriptions);
+        const auto activeAccount = confirmedUnsubscriptions.empty()
+            ? std::string{} : snowdesktop::widget::ReadSteamActiveUserAccountId();
+        for (const auto& [accountId, itemId] : confirmedUnsubscriptions)
+        {
+            if (accountId == activeAccount && accountId == snapshot.activeSteamAccountId &&
+                !std::binary_search(snapshot.unverifiedPublishedFileIds.begin(),
+                    snapshot.unverifiedPublishedFileIds.end(), itemId))
+                snapshot.confirmedUnsubscribedPublishedFileIds.push_back(itemId);
+        }
         snowdesktop::widget::ResolveSteamWorkshopSubscriptionRemovals(
             snapshot, subscriptionHistory, *installedPackages, libraryHistory);
         auto plan = WidgetEngine::PrepareSteamWorkshopSubscriptionArtifacts(snapshot,

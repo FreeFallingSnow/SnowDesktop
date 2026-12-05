@@ -812,7 +812,8 @@ std::optional<WorkshopEulaStatus> SteamWorkshopCore::GetEulaStatus(
 }
 
 bool SteamWorkshopCore::SetSubscribed(std::uint64_t publishedFileId,
-    bool subscribed, std::chrono::seconds timeout, CoreError& error)
+    bool subscribed, std::chrono::seconds timeout, CoreError& error,
+    std::optional<std::uint32_t> expectedAccountId)
 {
     if (publishedFileId == 0)
     {
@@ -906,6 +907,23 @@ bool SteamWorkshopCore::SetSubscribed(std::uint64_t publishedFileId,
     }
     else
     {
+        if (expectedAccountId)
+        {
+            auto* user = SteamUser();
+            if (connectionCallbacks_->sessionInvalid || !user ||
+                !user->BLoggedOn() || user->GetSteamID().GetAccountID() != *expectedAccountId)
+            {
+                SetError(error, kSteamOperationFailed, "steam_account_changed",
+                    "The current Steam account changed before unsubscribe");
+                return false;
+            }
+            if ((ugc->GetItemState(itemId) & k_EItemStateSubscribed) == 0)
+            {
+                SetError(error, kSteamOperationFailed, "item_not_subscribed_for_account",
+                    "The current Steam account is not subscribed to this item");
+                return false;
+            }
+        }
         RemoteStorageUnsubscribePublishedFileResult_t result{};
         completed = remaining() != std::chrono::milliseconds::zero() &&
             WaitForCall(ugc->UnsubscribeItem(itemId), result,
@@ -941,6 +959,7 @@ bool SteamWorkshopCore::SetSubscribed(std::uint64_t publishedFileId,
 #else
     (void)subscribed;
     (void)timeout;
+    (void)expectedAccountId;
     return false;
 #endif
 }

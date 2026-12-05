@@ -164,6 +164,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **定向测试证据续证（2026-12-05）**。Task `workshop-subscribedby-multi-account` 在中断后用 `status ID -Batch b27e116c45f74f4582fc396ceb95ce61 -Compact` 确认 Run `4a4648e6669a4d848984c69618633c48` 已通过。`evidence-list ID -Batch B -Compact` 确认两项测试通过，同时返回每项的完整依赖诊断，包括 `source-report-not-in-generated-project`。后续确认测试结果时仅投影测试名称、状态及耗时。保留完整诊断供后续排查，本轮未为此重跑。
+
 - **无参状态查询续证（2026-12-04）**。Task `media-marquee-stutter` 使用 `scripts/build.bat status` 核对现有候选，回执展开历史任务账本并被截断。改用 `status -Batch 7b840dd9fa5f4bc7ae9651e61719667d` 核对该历史批次已结束及 Run `f1e473567546481a98479327acf53a9e` 的结果。无需为此重查全量状态或重跑构建。
 
 - **本地化结果核对（2026-12-04）**。Task `fused-status-menu-scope` 的 `ready-and-wait` 精简回执已确认批次 `75c7754e29874c36a2a89552de0b94c6` 修订 0、Run `150969b098ad475db07784a26b1c2311` 构建和激活成功。为确认唯一测试名称读取完整 `coverage` 时，执行上下文和依赖明细使输出截断。改读 `coverage.completed` 后确认 `localization_contract` 通过，并匹配激活文件的 SHA-256。原回执仍记录 `source-report-not-in-generated-project`。根因待核实，本轮未复用或重跑测试。

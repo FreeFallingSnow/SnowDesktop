@@ -52,6 +52,7 @@
 #include "steam/steam_app_identity.h"
 #include "steam/steam_child_environment.h"
 #include "steam/steam_runtime_startup.h"
+#include "steam/steam_workshop_cache.h"
 #include "widget/settings/widget_engine_settings_backend.h"
 #include "widget/settings/widget_settings_service.h"
 #include "widget/data/widget_system_data_provider.h"
@@ -1399,6 +1400,13 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 _LW("settings.widgets.source.syncFailed")));
             return;
         }
+        const auto accountId = snowdesktop::widget::ReadSteamActiveUserAccountId();
+        if (accountId.empty())
+        {
+            done(snowdesktop::winui::WidgetsPageHostOperationResult::Failure(
+                _LW("settings.widgets.workshop.accountChanged")));
+            return;
+        }
         std::vector<std::string> expectedPackageIds;
         for (const auto& package : WidgetEngine::ListWidgetPackages())
         {
@@ -1417,21 +1425,35 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
             "settings.widgets.source.syncFailed");
         std::thread([generation, taskId,
                         externalItemId = std::move(externalItemId),
-                        publishedFileId,
+                        publishedFileId, accountId,
                         expectedPackageIds = std::move(expectedPackageIds),
                         pollState, notifyWindow,
                         reconciliationScheduleFailure,
                         done = std::move(done)]() mutable {
-            std::string error;
-            if (!WidgetEngine::UnsubscribeSteamWorkshopItem(
-                    externalItemId, error))
+            const auto result = WidgetEngine::UnsubscribeSteamWorkshopItem(externalItemId, accountId);
+            if (!result.succeeded)
             {
                 if (done)
                 {
+                    auto message = Utf8ToWide(result.error);
+                    if (result.errorCode == "item_not_subscribed_for_account")
+                        message = _LW("settings.widgets.workshop.notSubscribedForAccount");
+                    else if (result.errorCode == "steam_account_changed")
+                        message = _LW("settings.widgets.workshop.accountChanged");
                     done(snowdesktop::winui::
                             WidgetsPageHostOperationResult::Failure(
-                                Utf8ToWide(error)));
+                                std::move(message)));
                 }
+                return;
+            }
+            if (result.keepComponent)
+            {
+                pollState->refreshPending.store(true);
+                if (notifyWindow)
+                    PostMessageW(notifyWindow, kSteamWorkshopSubscriptionChangedMessage, 0, 0);
+                if (done)
+                    done(snowdesktop::winui::WidgetsPageHostOperationResult::Success(true,
+                        _LW("settings.widgets.workshop.unsubscribedKeptComponent")));
                 return;
             }
 
@@ -1450,6 +1472,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 completion.queryId = queryId;
                 completion.expectedUnsubscribedPublishedFileId =
                     publishedFileId;
+                completion.expectedSteamAccountId = accountId;
                 completion.expectedRemovedPackageIds =
                     std::move(expectedPackageIds);
                 completion.done = std::move(done);
