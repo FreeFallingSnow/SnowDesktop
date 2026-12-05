@@ -1270,9 +1270,20 @@ bool WidgetEngine::RollbackWidgetPackage(const std::string& packageId,
 }
 
 bool WidgetEngine::UninstallWidgetPackage(const std::string& packageId,
-    std::string& error, bool deferWorkshopRestore)
+    std::string& error, bool deferWorkshopRestore, std::string_view expectedWorkshopItem)
 {
-    return GetWidgetPackageManager().Uninstall(packageId, error, deferWorkshopRestore);
+    std::vector<std::wstring> instances;
+    for (const LuaWidget& widget : widgets_)
+        if (!widget.preview && widget.packageId == packageId)
+            instances.push_back(widget.widgetId);
+    for (const auto& instance : instances)
+        UnloadWidget(instance);
+    if (!GetWidgetPackageManager().Uninstall(
+            packageId, error, deferWorkshopRestore, expectedWorkshopItem))
+        return false;
+    if (!deferWorkshopRestore)
+        RevokeFilesystemHandlesForPackage(packageId);
+    return true;
 }
 
 bool WidgetEngine::GetWidgetDefaultSpan(const std::wstring& filename, int& columns, int& rows)

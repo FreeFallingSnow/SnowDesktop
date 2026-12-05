@@ -248,12 +248,21 @@ bool WidgetPackageManager::QuarantineInactiveVersion(
 }
 
 bool WidgetPackageManager::Uninstall(const std::string& packageId,
-    std::string& error, bool deferWorkshopRestore)
+    std::string& error, bool deferWorkshopRestore, std::string_view expectedWorkshopItem)
 {
     const auto registered = registry_.entries.find(packageId);
     if (registered == registry_.entries.end())
     {
+        if (!expectedWorkshopItem.empty()) return true;
         error = "package is not installed";
+        return false;
+    }
+    const auto& sourceRef = registered->second.source;
+    if (!expectedWorkshopItem.empty() &&
+        (sourceRef.providerId != "steam-workshop" ||
+            SteamPublishedFileId(sourceRef.externalItemId) != expectedWorkshopItem))
+    {
+        error = "the installed Workshop source changed during uninstall";
         return false;
     }
     const auto source = paths_.installed / Utf8ToWide(packageId);
@@ -261,7 +270,6 @@ bool WidgetPackageManager::Uninstall(const std::string& packageId,
         (Utf8ToWide(packageId) + L"-uninstalled-" + Utf8ToWide(Timestamp()));
     auto pending = *this;
     pending.registry_.entries.erase(packageId);
-    const auto& sourceRef = registered->second.source;
     if (deferWorkshopRestore && sourceRef.providerId == "steam-workshop")
     {
         const auto item = SteamPublishedFileId(sourceRef.externalItemId);

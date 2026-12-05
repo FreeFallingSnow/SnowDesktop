@@ -989,8 +989,8 @@ std::vector<std::string> SteamWorkshopSource::FindOnlineRestores(
     });
     if (candidates.empty()) return {};
 
-    // Only pending restores request Steam status. A reconnect for the same
-    // account is retried by the next maintenance interval.
+    // Only pending restores request the live subscription list. Local cache
+    // writes can lag behind a successful unsubscribe.
     static std::mutex statusMutex;
     static std::string lastAccount;
     static std::chrono::steady_clock::time_point lastQuery;
@@ -1001,13 +1001,21 @@ std::vector<std::string> SteamWorkshopSource::FindOnlineRestores(
         lastAccount = steamId;
         lastQuery = now;
     }
-    BridgeResult status;
-    if (!RunBridge({ L"status" }, 10, status, error) ||
-        JsonUint32(status.finalObject, "protocolVersion") != 1u ||
-        JsonUint32(status.finalObject, "appId") != snowdesktop::kSnowDesktopSteamAppId ||
-        !JsonBoolean(status.finalObject, "loggedOn").value_or(false) ||
-        JsonString(status.finalObject, "steamId").value_or("") != steamId ||
+    BridgeResult online;
+    if (!RunBridge({ L"workshop", L"list-subscribed" }, 10, online, error) ||
+        JsonUint32(online.finalObject, "protocolVersion") != 1u ||
+        JsonUint32(online.finalObject, "appId") != snowdesktop::kSnowDesktopSteamAppId ||
+        !JsonBoolean(online.finalObject, "authoritative").value_or(false) ||
+        JsonString(online.finalObject, "steamId").value_or("") != steamId ||
         steamId != ReadSteamActiveUserSteamId()) return {};
+    const auto* items = JsonField(online.finalObject, "items", JsonValue::Type::Array);
+    if (!items) return {};
+    std::erase_if(candidates, [items](const auto& id) {
+        return std::none_of(items->array.begin(), items->array.end(), [&](const auto& item) {
+            return JsonString(item, "publishedFileId").value_or("") == id &&
+                JsonBoolean(item, "subscribed").value_or(false);
+        });
+    });
     std::sort(candidates.begin(), candidates.end());
     return candidates;
 }
@@ -1030,24 +1038,6 @@ SteamWorkshopUnsubscribeResult SteamWorkshopSource::Unsubscribe(
         outcome.errorCode = "steam_account_changed";
         return outcome;
     }
-    try
-    {
-        std::string discoveryError;
-        const auto libraries = DiscoverSteamLibraryRoots(
-            snowdesktop::kSnowDesktopSteamAppId, discoveryError);
-        auto before = ReadSteamWorkshopLocalCache(libraries, snowdesktop::kSnowDesktopSteamAppId);
-        MergeSteamWorkshopAccountSubscribers(before, snowdesktop::kSnowDesktopSteamAppId);
-        const auto subscribers = before.subscriberAccountIds.find(publishedFileId);
-        outcome.keepComponent = !discoveryError.empty() || !before.authoritative ||
-            !before.skippedLibraries.empty() ||
-            std::binary_search(before.unverifiedPublishedFileIds.begin(),
-                before.unverifiedPublishedFileIds.end(), publishedFileId) ||
-            (subscribers != before.subscriberAccountIds.end() &&
-                std::any_of(subscribers->second.begin(), subscribers->second.end(),
-                    [&](const auto& id) { return id != expectedAccountId; }));
-    }
-    catch (...) { /* Keep the local component if its cache could not be read. */ }
-
     BridgeResult result;
     outcome.succeeded = RunBridge({ L"workshop", L"unsubscribe", L"--item",
             Utf8ToWide(publishedFileId).value(), L"--expected-account-id",

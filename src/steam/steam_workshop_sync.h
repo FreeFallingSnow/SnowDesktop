@@ -42,7 +42,6 @@ struct SteamWorkshopPackageMetadata
 struct SteamWorkshopUnsubscribeResult
 {
     bool succeeded = false;
-    bool keepComponent = true;
     std::string error;
     std::string errorCode;
 };
@@ -51,9 +50,6 @@ struct SteamWorkshopSubscriptionSnapshot
 {
     bool authoritative = false;
     bool partial = false;
-    // Only explicit unsubscribe operations accepted by Steam can populate
-    // this list. Missing identities in a partial scan are never confirmation.
-    std::vector<std::string> confirmedUnsubscribedPublishedFileIds;
     std::string activeSteamAccountId;
     std::vector<std::string> subscribedPublishedFileIds;
     std::unordered_map<std::string, std::vector<std::string>> subscriberAccountIds;
@@ -80,8 +76,7 @@ struct SteamWorkshopSubscriptionSnapshot
 
     bool CanSynchronize() const
     {
-        return authoritative || partial ||
-            !confirmedUnsubscribedPublishedFileIds.empty();
+        return authoritative || partial;
     }
 };
 

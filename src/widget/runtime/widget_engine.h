@@ -871,8 +871,9 @@ public:
         bool active, std::string& error);
     static bool RollbackWidgetPackage(const std::string& packageId,
         const std::string& version, std::string& error);
-    static bool UninstallWidgetPackage(const std::string& packageId,
-        std::string& error, bool deferWorkshopRestore = false);
+    bool UninstallWidgetPackage(const std::string& packageId,
+        std::string& error, bool deferWorkshopRestore = false,
+        std::string_view expectedWorkshopItem = {});
 
     /**
      * @brief 检查小部件是否拥有指定运行时权限

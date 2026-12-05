@@ -217,39 +217,6 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
                 }
             }
         }
-        snowdesktop::widget::InstalledPackageCatalog reconciledPackages;
-        const auto targetRemoved = [&](const auto& completion) {
-            const auto& expectedId = completion.expectedUnsubscribedPublishedFileId;
-            if (expectedId.empty() || std::any_of(ready->snapshot.subscribedPublishedFileIds.begin(),
-                    ready->snapshot.subscribedPublishedFileIds.end(), [&](const auto& value) {
-                        return snowdesktop::widget::SteamPublishedFileId(value) == expectedId;
-                    })) return false;
-            if (!reconciledPackages)
-            {
-                snowdesktop::performance::Scope packagesTrace("shared.maintenance", "steam.unsubscribe_packages");
-                reconciledPackages = WidgetEngine::SnapshotWidgetPackageCatalog();
-            }
-            return std::none_of(reconciledPackages->begin(), reconciledPackages->end(),
-                [&](const auto& package) {
-                    if (package.builtin || package.development) return false;
-                    return (package.source.providerId == "steam-workshop" &&
-                        snowdesktop::widget::SteamPublishedFileId(package.source.externalItemId) == expectedId) ||
-                        std::find(completion.expectedRemovedPackageIds.begin(),
-                            completion.expectedRemovedPackageIds.end(), package.manifest.id) !=
-                                completion.expectedRemovedPackageIds.end();
-                });
-        };
-        if (ready->snapshot.CanSynchronize() && !hostReloaded &&
-            std::any_of(completions.begin(), completions.end(), targetRemoved))
-        {
-            // Run the same host reconciliation pass even if the managed
-            // package was already absent. Completion means both the package
-            // registry have been coordinated. Persisted desktop instances are
-            // intentionally retained as placeholders, matching local package
-            // uninstall semantics so reinstalling can restore their layout.
-            ReloadItems(false);
-            hostReloaded = true;
-        }
         if (settingsWindow_)
         {
             snowdesktop::performance::Scope settingsTrace("shared.maintenance", "steam.settings_refresh");
@@ -259,68 +226,15 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
             "phase=poll.reconciled success=" + std::to_string(synchronizationSucceeded) +
             " hostReloaded=" + std::to_string(hostReloaded));
 
-        bool awaitingReconciliation = false;
         for (auto& completion : completions)
         {
-            if (!completion.done)
-                continue;
-            bool completionSucceeded = synchronizationSucceeded;
-            std::wstring completionMessage = synchronizationMessage;
-            // An accepted unsubscribe concerns this item, not every update in
-            // the same reconciliation. A different package may need permission
-            // review even though this item's package was removed successfully.
-            const auto& itemId = completion.expectedUnsubscribedPublishedFileId;
-            const auto subscribers = ready->snapshot.subscriberAccountIds.find(itemId);
-            const bool otherSubscribed = subscribers != ready->snapshot.subscriberAccountIds.end() &&
-                std::any_of(subscribers->second.begin(), subscribers->second.end(),
-                    [&](const auto& id) { return id != completion.expectedSteamAccountId; });
-            if (!itemId.empty() && (otherSubscribed ||
-                completion.expectedSteamAccountId != ready->snapshot.activeSteamAccountId))
-            {
-                completionSucceeded = true;
-                completionMessage = _LW("settings.widgets.workshop.unsubscribedKeptComponent");
-            }
-            else if (ready->snapshot.CanSynchronize() &&
-                !completion.expectedUnsubscribedPublishedFileId.empty())
-            {
-                completionSucceeded = targetRemoved(completion);
-                // Let the settings page use its operation-specific success
-                // message instead of reporting success for the entire sync.
-                completionMessage.clear();
-                if (!completionSucceeded)
-                {
-                    completionMessage = _LW(
-                        "settings.widgets.workshop.unsubscribeNotReconciled");
-                }
-            }
-            if (!completionSucceeded &&
-                !completion.expectedUnsubscribedPublishedFileId.empty())
-            {
-                const auto now = std::chrono::steady_clock::now();
-                if (completion.reconciliationDeadline == std::chrono::steady_clock::time_point{})
-                    completion.reconciliationDeadline = now + std::chrono::seconds(10);
-                if (now < completion.reconciliationDeadline)
-                {
-                    // Steam's accepted callback can precede its local cache
-                    // writes. Retain this operation for a fresh query; never
-                    // issue the remote unsubscribe again or spin here.
-                    std::lock_guard lock(steamWorkshopSubscriptionPollState_->mutex);
-                    completion.queryId = steamWorkshopSubscriptionPollState_->nextQueryId;
-                    steamWorkshopSubscriptionPollState_->settingsCompletions.push_back(std::move(completion));
-                    steamWorkshopSubscriptionPollState_->refreshPending.store(true);
-                    awaitingReconciliation = true;
-                    continue;
-                }
-            }
-            completion.done(completionSucceeded
-                    ? snowdesktop::winui::WidgetsPageHostOperationResult::
-                          Success(true, completionMessage)
-                    : snowdesktop::winui::WidgetsPageHostOperationResult::
-                          Failure(completionMessage));
+            if (completion.done)
+                completion.done(synchronizationSucceeded
+                        ? snowdesktop::winui::WidgetsPageHostOperationResult::
+                              Success(true, synchronizationMessage)
+                        : snowdesktop::winui::WidgetsPageHostOperationResult::
+                              Failure(synchronizationMessage));
         }
-        // The regular host timer (or a real file change) drives the next
-        // query. Do not immediately launch a fresh query from this ready event.
-        if (awaitingReconciliation) return;
     }
 
     if (steamWorkshopSubscriptionPollState_->queryInFlight.load())
@@ -361,15 +275,9 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
     const auto state = steamWorkshopSubscriptionPollState_;
     const HWND notifyWindow = hwnd_;
     std::uint64_t queryId = 0;
-    std::vector<std::pair<std::string, std::string>> confirmedUnsubscriptions;
     {
         std::lock_guard lock(state->mutex);
         queryId = state->nextQueryId++;
-        for (const auto& completion : state->settingsCompletions)
-            if (completion.queryId <= queryId &&
-                !completion.expectedUnsubscribedPublishedFileId.empty())
-                confirmedUnsubscriptions.emplace_back(completion.expectedSteamAccountId,
-                    completion.expectedUnsubscribedPublishedFileId);
         state->activeQueryId = queryId;
         state->queryInFlight.store(true);
     }
@@ -377,8 +285,7 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
         installedPackages = std::move(installedPackages),
         subscriptionHistory = std::move(subscriptionHistory),
         libraryHistory = std::move(libraryHistory), packageStaging = std::move(packageStaging),
-        offlineUninstalls = std::move(offlineUninstalls),
-        confirmedUnsubscriptions = std::move(confirmedUnsubscriptions)]() mutable
+        offlineUninstalls = std::move(offlineUninstalls)]() mutable
     {
         snowdesktop::performance::Scope queryTrace("shared.maintenance", "steam.query.worker");
         const auto trace = [queryId](std::string_view message) {
@@ -411,17 +318,6 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
         trace("phase=theme_probe.end");
         auto snapshot =
             WidgetEngine::QuerySteamWorkshopSubscriptions(locale, queryId, offlineUninstalls);
-        // Completions are queued only after the bridge accepts the user's
-        // unsubscribe, and this query began after that acknowledgement.
-        const auto activeAccount = confirmedUnsubscriptions.empty()
-            ? std::string{} : snowdesktop::widget::ReadSteamActiveUserAccountId();
-        for (const auto& [accountId, itemId] : confirmedUnsubscriptions)
-        {
-            if (accountId == activeAccount && accountId == snapshot.activeSteamAccountId &&
-                !std::binary_search(snapshot.unverifiedPublishedFileIds.begin(),
-                    snapshot.unverifiedPublishedFileIds.end(), itemId))
-                snapshot.confirmedUnsubscribedPublishedFileIds.push_back(itemId);
-        }
         snowdesktop::widget::ResolveSteamWorkshopSubscriptionRemovals(
             snapshot, subscriptionHistory, *installedPackages, libraryHistory);
         auto plan = WidgetEngine::PrepareSteamWorkshopSubscriptionArtifacts(snapshot,

@@ -1829,7 +1829,7 @@ struct WidgetsPageBackend::Impl final
     }
 
     void FinishTask(WidgetsPageHostOperationResult result,
-        std::string_view successKey = {})
+        std::string_view successKey = {}, bool notifyHost = true)
     {
         const bool uninstalling = state->task.kind == WidgetsPageTaskKind::Uninstalling;
         activeTaskId = 0;
@@ -1841,7 +1841,7 @@ struct WidgetsPageBackend::Impl final
                 message = L(successKey);
             SetFeedback(WidgetsPageFeedbackSeverity::Success,
                 std::move(message), {}, uninstalling);
-            NotifyHostStateChanged();
+            if (notifyHost) NotifyHostStateChanged();
             (void)CaptureInstalledState();
         }
         else
@@ -1880,7 +1880,8 @@ struct WidgetsPageBackend::Impl final
             return;
         }
         const bool succeeded = result.succeeded;
-        FinishTask(std::move(result), successKey);
+        FinishTask(std::move(result), successKey, operation.kind !=
+            widgets_page_backend_detail::OutstandingOperationKind::WorkshopUnsubscribe);
         if (succeeded && refreshSources && active && !closed)
             (void)StartSearch(requestedSearchRevision,
                 requestedSearchQuery, true);
@@ -3479,7 +3480,7 @@ struct WidgetsPageBackend::Impl final
             const std::weak_ptr<Impl> weak = weak_from_this();
             try
             {
-                options.unsubscribeWorkshop(taskGeneration, taskId,
+                options.unsubscribeWorkshop(packageId,
                     workshopExternalItemId,
                     [weak, operation](
                         WidgetsPageHostOperationResult result) mutable {
@@ -3514,15 +3515,8 @@ struct WidgetsPageBackend::Impl final
     bool UninstallLocalPackage(const std::string& packageId, bool deferWorkshopRestore,
         std::wstring successMessage = {})
     {
-        std::vector<std::wstring> instances;
-        for (const LuaWidget& widget : engine.GetWidgets())
-            if (!widget.preview && widget.packageId == packageId)
-                instances.push_back(widget.widgetId);
-        for (const std::wstring& instance : instances)
-            engine.UnloadWidget(instance);
-
         std::string error;
-        if (!WidgetEngine::UninstallWidgetPackage(packageId, error, deferWorkshopRestore))
+        if (!engine.UninstallWidgetPackage(packageId, error, deferWorkshopRestore))
         {
             // UnloadWidget removes runtime records, so ReloadWidget cannot
             // resurrect them directly. Ask DesktopApp to reconcile its
@@ -3532,8 +3526,6 @@ struct WidgetsPageBackend::Impl final
                 Utf8ToWide(error)));
             return false;
         }
-        if (!deferWorkshopRestore)
-            engine.RevokeFilesystemHandlesForPackage(packageId);
         FinishTask(WidgetsPageHostOperationResult::Success(true, std::move(successMessage)),
             deferWorkshopRestore ? "settings.widgets.workshop.uninstalledOffline"
                 : "app.settings.widgets_uninstall_ok");

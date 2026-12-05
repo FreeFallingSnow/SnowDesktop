@@ -151,16 +151,12 @@ struct WidgetsPageBackendOptions
         AsyncCompletion completion)> synchronizeSource;
 
     /**
-     * Steam unsubscription can block while the bridge process waits for
-     * Steam.  The host therefore performs it away from the settings STA and,
-     * after success, asks its authoritative subscription watcher to reconcile
-     * the managed package.  The backend deliberately does not uninstall the
-     * local package first: doing so would make an unsubscribe/local-delete
-     * partial failure impossible to recover consistently.
+     * The host waits for Steam away from the settings STA, then removes
+     * the local copy on its owner thread when Steam accepts the request.
+     * A local-only outcome delegates removal to the backend.
      */
     std::function<void(
-        std::uint64_t generation,
-        std::uint64_t taskId,
+        std::string packageId,
         std::string externalItemId,
         AsyncCompletion completion)> unsubscribeWorkshop;
     std::function<void(

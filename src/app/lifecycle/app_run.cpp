@@ -1357,8 +1357,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
             WidgetEngine::IsSteamWorkshopBridgeAvailable();
     };
     settingsHostOptions.widgetsPage.synchronizeSource = [this](
-        std::uint64_t generation,
-        std::uint64_t taskId,
+        std::uint64_t,
+        std::uint64_t,
         std::string sourceId,
         snowdesktop::winui::WidgetsPageBackendOptions::AsyncCompletion done) {
         if (sourceId != "steam-workshop")
@@ -1378,8 +1378,6 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 : steamWorkshopSubscriptionPollState_->nextQueryId;
             SteamWorkshopSubscriptionPollState::SettingsCompletion
                 completion;
-            completion.generation = generation;
-            completion.taskId = taskId;
             completion.queryId = queryId;
             completion.done = std::move(done);
             steamWorkshopSubscriptionPollState_->settingsCompletions.
@@ -1388,15 +1386,15 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
         PollSteamWorkshopSubscriptions(!alreadyRunning);
     };
     settingsHostOptions.widgetsPage.unsubscribeWorkshop = [this](
-        std::uint64_t generation,
-        std::uint64_t taskId,
+        std::string packageId,
         std::string externalItemId,
         snowdesktop::winui::WidgetsPageBackendOptions::AsyncCompletion done) {
+        using snowdesktop::winui::WidgetsPageHostOperationResult;
         const std::string publishedFileId = snowdesktop::widget::
             SteamPublishedFileId(externalItemId);
-        if (publishedFileId.empty())
+        if (publishedFileId.empty() || !applicationControlRuntime_)
         {
-            done(snowdesktop::winui::WidgetsPageHostOperationResult::Failure(
+            done(WidgetsPageHostOperationResult::Failure(
                 _LW("settings.widgets.source.syncFailed")));
             return;
         }
@@ -1406,29 +1404,12 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
             done({ .uninstallLocally = true });
             return;
         }
-        std::vector<std::string> expectedPackageIds;
-        for (const auto& package : WidgetEngine::ListWidgetPackages())
-        {
-            if (package.builtin || package.development ||
-                package.source.providerId != "steam-workshop" ||
-                snowdesktop::widget::SteamPublishedFileId(
-                    package.source.externalItemId) != publishedFileId)
-            {
-                continue;
-            }
-            expectedPackageIds.push_back(package.manifest.id);
-        }
-        const auto pollState = steamWorkshopSubscriptionPollState_;
-        const HWND notifyWindow = hwnd_;
-        const std::wstring reconciliationScheduleFailure = _LW(
-            "settings.widgets.source.syncFailed");
-        std::thread([generation, taskId,
-                        externalItemId = std::move(externalItemId),
-                        publishedFileId, accountId,
-                        expectedPackageIds = std::move(expectedPackageIds),
-                        pollState, notifyWindow,
-                        reconciliationScheduleFailure,
-                        done = std::move(done)]() mutable {
+        auto& ownerTasks = applicationControlRuntime_->settingsOwnerTasks;
+        if (!ownerTasks)
+            ownerTasks = std::make_unique<snowdesktop::settings_ipc::Channel>();
+        std::thread([this, post = ownerTasks->Poster(),
+                        packageId = std::move(packageId), externalItemId = std::move(externalItemId),
+                        publishedFileId, accountId, done = std::move(done)] {
             const auto result = WidgetEngine::UnsubscribeSteamWorkshopItem(externalItemId, accountId);
             if (!result.succeeded)
             {
@@ -1449,74 +1430,31 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                     auto message = Utf8ToWide(result.error);
                     if (result.errorCode == "steam_account_changed")
                         message = _LW("settings.widgets.workshop.accountChanged");
-                    done(snowdesktop::winui::
-                            WidgetsPageHostOperationResult::Failure(
-                                std::move(message)));
+                    done(WidgetsPageHostOperationResult::Failure(std::move(message)));
                 }
                 return;
             }
-            if (result.keepComponent)
-            {
-                pollState->refreshPending.store(true);
-                if (notifyWindow)
-                    PostMessageW(notifyWindow, kSteamWorkshopSubscriptionChangedMessage, 0, 0);
-                if (done)
-                    done(snowdesktop::winui::WidgetsPageHostOperationResult::Success(true,
-                        _LW("settings.widgets.workshop.unsubscribedKeptComponent")));
-                return;
-            }
-
-            std::uint64_t queryId = 0;
-            {
-                std::lock_guard lock(pollState->mutex);
-                // Always wait for a query that starts after Steam accepted
-                // the unsubscribe request. An in-flight snapshot may have
-                // been captured before the request and is not authoritative
-                // for this operation.
-                queryId = pollState->nextQueryId;
-                SteamWorkshopSubscriptionPollState::SettingsCompletion
-                    completion;
-                completion.generation = generation;
-                completion.taskId = taskId;
-                completion.queryId = queryId;
-                completion.expectedUnsubscribedPublishedFileId =
-                    publishedFileId;
-                completion.expectedSteamAccountId = accountId;
-                completion.expectedRemovedPackageIds =
-                    std::move(expectedPackageIds);
-                completion.done = std::move(done);
-                pollState->settingsCompletions.push_back(
-                    std::move(completion));
-                pollState->refreshPending.store(true);
-            }
-
-            if (notifyWindow && PostMessageW(notifyWindow,
-                    kSteamWorkshopSubscriptionChangedMessage, 0, 0))
-            {
-                return;
-            }
-
-            snowdesktop::winui::WidgetsPageBackendOptions::AsyncCompletion
-                failedCompletion;
-            {
-                std::lock_guard lock(pollState->mutex);
-                auto& pending = pollState->settingsCompletions;
-                const auto item = std::find_if(pending.begin(), pending.end(),
-                    [generation, taskId, queryId](const auto& value) {
-                        return value.generation == generation &&
-                            value.taskId == taskId &&
-                            value.queryId == queryId;
-                    });
-                if (item != pending.end())
+            // The accepted unsubscribe must finish on the host even if the
+            // user leaves the settings page while Steam is responding.
+            const bool scheduled = post([this, packageId, publishedFileId, done] {
+                std::string error;
+                const bool removed = widgetEngine_ && widgetEngine_->UninstallWidgetPackage(
+                    packageId, error, true, publishedFileId);
+                if (widgetEngine_) ReloadItems(false);
+                if (settingsWindow_) settingsWindow_->RefreshWidgetsPage();
+                if (!done) return;
+                if (removed)
+                    done(WidgetsPageHostOperationResult::Success());
+                else
                 {
-                    failedCompletion = std::move(item->done);
-                    pending.erase(item);
+                    std::wstring message = _LW("settings.widgets.workshop.unsubscribeNotReconciled");
+                    if (!error.empty()) message += L" " + Utf8ToWide(error);
+                    done(WidgetsPageHostOperationResult::Failure(std::move(message)));
                 }
-            }
-            if (failedCompletion)
-                failedCompletion(snowdesktop::winui::
-                    WidgetsPageHostOperationResult::Failure(
-                        reconciliationScheduleFailure));
+            });
+            if (!scheduled && done)
+                done(WidgetsPageHostOperationResult::Failure(
+                    _LW("settings.widgets.workshop.unsubscribeNotReconciled")));
         }).detach();
     };
     // Subscription queries do not expose a cooperative abort. The WinUI page

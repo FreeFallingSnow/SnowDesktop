@@ -129,11 +129,6 @@ std::vector<std::string> BuildSteamWorkshopSubscriptionHistory(
             remembered.insert(previous->second.begin(), previous->second.end());
     remembered.insert(snapshot.subscribedPublishedFileIds.begin(),
         snapshot.subscribedPublishedFileIds.end());
-    for (const auto& id : snapshot.confirmedUnsubscribedPublishedFileIds)
-        if (std::find(snapshot.subscribedPublishedFileIds.begin(),
-                snapshot.subscribedPublishedFileIds.end(), id) ==
-            snapshot.subscribedPublishedFileIds.end())
-            remembered.erase(id);
     if (snapshot.authoritative || snapshot.partial)
         for (const auto& id : snapshot.explicitlyUnsubscribedPublishedFileIds)
             if (std::find(snapshot.subscribedPublishedFileIds.begin(),
@@ -173,9 +168,6 @@ SteamLibrarySubscriptions BuildSteamWorkshopLibraryHistory(
                 snapshot.subscribedPublishedFileIds.end())
                 return false;
             return (snapshot.authoritative && !snapshot.partial && !subscribed.contains(id)) ||
-                std::find(snapshot.confirmedUnsubscribedPublishedFileIds.begin(),
-                    snapshot.confirmedUnsubscribedPublishedFileIds.end(), id) !=
-                    snapshot.confirmedUnsubscribedPublishedFileIds.end() ||
                 std::find(snapshot.explicitlyUnsubscribedPublishedFileIds.begin(),
                     snapshot.explicitlyUnsubscribedPublishedFileIds.end(), id) !=
                     snapshot.explicitlyUnsubscribedPublishedFileIds.end();
@@ -193,10 +185,7 @@ SteamLibrarySubscriptions BuildSteamWorkshopLibraryHistory(
             const auto id = SteamPublishedFileId(package.source.externalItemId);
             if (std::find(snapshot.explicitlyUnsubscribedPublishedFileIds.begin(),
                     snapshot.explicitlyUnsubscribedPublishedFileIds.end(), id) ==
-                    snapshot.explicitlyUnsubscribedPublishedFileIds.end() &&
-                std::find(snapshot.confirmedUnsubscribedPublishedFileIds.begin(),
-                    snapshot.confirmedUnsubscribedPublishedFileIds.end(), id) ==
-                    snapshot.confirmedUnsubscribedPublishedFileIds.end()) continue;
+                    snapshot.explicitlyUnsubscribedPublishedFileIds.end()) continue;
             for (const auto& [library, subscriptions] : account->second)
                 if (std::find(subscriptions.begin(), subscriptions.end(), id) != subscriptions.end())
                 {
@@ -220,13 +209,9 @@ SteamWorkshopSyncPlan BuildSteamWorkshopSyncPlan(
     const std::unordered_set<std::string> subscribed(
         snapshot.subscribedPublishedFileIds.begin(),
         snapshot.subscribedPublishedFileIds.end());
-    std::unordered_set<std::string> explicitlyUnsubscribed(
-        snapshot.confirmedUnsubscribedPublishedFileIds.begin(),
-        snapshot.confirmedUnsubscribedPublishedFileIds.end());
-    if (snapshot.authoritative || snapshot.partial)
-        explicitlyUnsubscribed.insert(
-            snapshot.explicitlyUnsubscribedPublishedFileIds.begin(),
-            snapshot.explicitlyUnsubscribedPublishedFileIds.end());
+    const std::unordered_set<std::string> explicitlyUnsubscribed(
+        snapshot.explicitlyUnsubscribedPublishedFileIds.begin(),
+        snapshot.explicitlyUnsubscribedPublishedFileIds.end());
     std::unordered_set<std::string> scheduledRemoval;
     for (const auto& package : installed)
     {
@@ -247,7 +232,6 @@ SteamWorkshopSyncPlan BuildSteamWorkshopSyncPlan(
         }
     }
 
-    if (!snapshot.authoritative && !snapshot.partial) return plan;
     std::unordered_set<std::string> plannedPackages;
     for (const auto& available : snapshot.installable)
     {

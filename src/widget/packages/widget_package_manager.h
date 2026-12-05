@@ -113,7 +113,7 @@ public:
     bool QuarantineInactiveVersion(const InstalledPackage& package,
         std::string& error);
     bool Uninstall(const std::string& packageId, std::string& error,
-        bool deferWorkshopRestore = false);
+        bool deferWorkshopRestore = false, std::string_view expectedWorkshopItem = {});
 
     static std::string Sha256File(const std::filesystem::path& path);
     static std::string GenerateUuid();

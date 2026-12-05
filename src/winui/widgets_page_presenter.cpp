@@ -1585,20 +1585,19 @@ struct WidgetsPagePresenter::Impl
         {
             muxc::RadioButton button;
             PackageFilter value;
-            std::string_view key;
-            std::wstring_view fallback;
+            std::wstring label;
             std::size_t count;
         } items[] = {
             {allFilterButton, PackageFilter::All,
-                "app.settings.widgets_filter_all", L"All", PackageCount()},
+                L("app.settings.widgets_filter_all", L"All"), PackageCount()},
             {installedFilterButton, PackageFilter::Installed,
-                "app.settings.widgets_filter_installed", L"Installed", InstalledPackageCount()},
+                L("app.settings.widgets_filter_installed", L"Installed"), InstalledPackageCount()},
             {disabledFilterButton, PackageFilter::Disabled,
-                "app.settings.widgets_disabled", L"Disabled", disabledCount},
+                L("app.settings.widgets_disabled", L"Disabled"), disabledCount},
             {includedFilterButton, PackageFilter::Included,
-                "app.settings.widgets_filter_builtin", L"Included", IncludedPackageCount()},
+                L("app.settings.widgets_filter_builtin", L"Included"), IncludedPackageCount()},
             {developmentFilterButton, PackageFilter::Development,
-                "app.settings.widgets_filter_development", L"Local development", DevelopmentPackageCount()},
+                L("app.settings.widgets_filter_development", L"Local development"), DevelopmentPackageCount()},
         };
         for (const auto& item : items)
             if (item.value == filter && item.count == 0)
@@ -1608,7 +1607,7 @@ struct WidgetsPagePresenter::Impl
             }
         for (const auto& item : items)
         {
-            const auto label = L(item.key, item.fallback) + L" " + std::to_wstring(item.count);
+            const auto label = item.label + L" " + std::to_wstring(item.count);
             item.button.Content(winrt::box_value(label));
             item.button.Visibility(item.count ? mux::Visibility::Visible : mux::Visibility::Collapsed);
             item.button.IsChecked(item.count != 0 && filter == item.value);
@@ -3097,7 +3096,7 @@ struct WidgetsPagePresenter::Impl
                 ? "app.settings.widgets_uninstall_workshop_confirm"
                 : "app.settings.widgets_uninstall_confirm",
             workshop
-                ? L"If the current Steam account subscribes, its subscription is canceled. The local copy stays if another account still subscribes. If Steam is offline or the current account does not subscribe, only the local copy is removed. It returns when a subscribed account signs in."
+                ? L"This removes the local copy. When Steam is online and the current account is subscribed, it also cancels that account's subscription. The component returns when a subscribed account signs in."
                 : L"Uninstall this component? Its desktop instances will stop.");
         const std::wstring primaryButtonText = L("app.settings.widgets_uninstall", L"Uninstall");
         const std::shared_ptr<CallbackGenerationGate> gate = callbackGate;
