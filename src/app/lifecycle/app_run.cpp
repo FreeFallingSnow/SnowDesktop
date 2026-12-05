@@ -1434,15 +1434,20 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
             {
                 if (done)
                 {
-                    if (result.errorCode == "steam_not_logged_on")
+                    if (result.errorCode == "item_not_subscribed_for_account")
+                    {
+                        done({ .message = _LW("settings.widgets.workshop.notSubscribedForAccount"),
+                            .uninstallLocally = true });
+                        return;
+                    }
+                    if (result.errorCode == "steam_not_logged_on" ||
+                        result.errorCode == "steam_init_failed")
                     {
                         done({ .uninstallLocally = true });
                         return;
                     }
                     auto message = Utf8ToWide(result.error);
-                    if (result.errorCode == "item_not_subscribed_for_account")
-                        message = _LW("settings.widgets.workshop.notSubscribedForAccount");
-                    else if (result.errorCode == "steam_account_changed")
+                    if (result.errorCode == "steam_account_changed")
                         message = _LW("settings.widgets.workshop.accountChanged");
                     done(snowdesktop::winui::
                             WidgetsPageHostOperationResult::Failure(

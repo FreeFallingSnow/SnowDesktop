@@ -1874,7 +1874,8 @@ struct WidgetsPageBackend::Impl final
         }
         if (result.uninstallLocally)
         {
-            (void)UninstallLocalPackage(WideToUtf8(state->task.packageId), true);
+            (void)UninstallLocalPackage(WideToUtf8(state->task.packageId), true,
+                std::move(result.message));
             MaybeStartDeferredSourceDiscovery();
             return;
         }
@@ -3510,7 +3511,8 @@ struct WidgetsPageBackend::Impl final
         return UninstallLocalPackage(packageId, !workshopExternalItemId.empty());
     }
 
-    bool UninstallLocalPackage(const std::string& packageId, bool deferWorkshopRestore)
+    bool UninstallLocalPackage(const std::string& packageId, bool deferWorkshopRestore,
+        std::wstring successMessage = {})
     {
         std::vector<std::wstring> instances;
         for (const LuaWidget& widget : engine.GetWidgets())
@@ -3532,7 +3534,7 @@ struct WidgetsPageBackend::Impl final
         }
         if (!deferWorkshopRestore)
             engine.RevokeFilesystemHandlesForPackage(packageId);
-        FinishTask(WidgetsPageHostOperationResult::Success(),
+        FinishTask(WidgetsPageHostOperationResult::Success(true, std::move(successMessage)),
             deferWorkshopRestore ? "settings.widgets.workshop.uninstalledOffline"
                 : "app.settings.widgets_uninstall_ok");
         return true;

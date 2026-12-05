@@ -565,12 +565,8 @@ struct WidgetsPagePresenter::Impl
                     L"Workshop install failed")
                 : L("app.settings.invalid", L"Invalid");
         }
-        if (package.canEnable && !package.enabled)
-            return L("app.settings.widgets_disabled", L"Disabled");
-        if (showsVersionSelector || package.development)
+        if (showsVersionSelector || package.development || package.canEnable)
             return {};
-        if (package.canEnable)
-            return L("app.settings.widgets_active", L"In use");
         return L("app.settings.valid", L"Valid");
     }
 
@@ -1551,10 +1547,6 @@ struct WidgetsPagePresenter::Impl
         if (IsInstalledPackage(package))
         {
             appendTag(L("app.settings.widgets_filter_installed", L"Installed"));
-        }
-        if (IsDisabledPackage(package))
-        {
-            appendTag(L("app.settings.widgets_disabled", L"Disabled"));
         }
         if (IsIncludedPackage(package))
         {
@@ -3105,7 +3097,7 @@ struct WidgetsPagePresenter::Impl
                 ? "app.settings.widgets_uninstall_workshop_confirm"
                 : "app.settings.widgets_uninstall_confirm",
             workshop
-                ? L"When Steam is online, this cancels the current account's subscription. While offline, it removes only the local copy and restores it when a subscribed account signs in."
+                ? L"If the current Steam account subscribes, its subscription is canceled. The local copy stays if another account still subscribes. If Steam is offline or the current account does not subscribe, only the local copy is removed. It returns when a subscribed account signs in."
                 : L"Uninstall this component? Its desktop instances will stop.");
         const std::wstring primaryButtonText = L("app.settings.widgets_uninstall", L"Uninstall");
         const std::shared_ptr<CallbackGenerationGate> gate = callbackGate;
