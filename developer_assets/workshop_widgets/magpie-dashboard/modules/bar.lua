@@ -85,16 +85,15 @@ local function selectionHint(items)
     local lines, previousAccount = {}, nil
     local now = time.now()
     for _, item in ipairs(items) do
-        local metric = item.period .. " " .. item.hint
+        local prefix = "  "
+        if item.account ~= previousAccount then
+            prefix = item.name .. " · "
+            previousAccount = item.account
+        end
+        lines[#lines + 1] = prefix .. item.period .. " " .. item.hint
         if item.reset and item.reset > now then
             local at = time.format(item.reset, { dateStyle = "short", timeStyle = "short" })
-            metric = metric .. " (" .. l10n.tr("lua_widget.magpie_dashboard.reset_at", at) .. ")"
-        end
-        if item.account == previousAccount then
-            lines[#lines] = lines[#lines] .. " · " .. metric
-        else
-            lines[#lines + 1] = item.name .. " · " .. metric
-            previousAccount = item.account
+            lines[#lines + 1] = "    " .. l10n.tr("lua_widget.magpie_dashboard.reset_at", at)
         end
     end
     return #lines > 0 and table.concat(lines, "\n") or l10n.tr("lua_widget.magpie_dashboard.no_readings")
