@@ -2,6 +2,7 @@ local carousel = module.require("modules/carousel.lua")
 local artwork = module.require("modules/artwork.lua")
 local cardStyle = module.require("modules/card_style.lua")
 local preferences = module.require("modules/preferences.lua")
+local online = module.require("modules/steamgriddb.lua")
 
 local FRAME = "carousel.slide"
 local LAUNCH_FRAME = "carousel.launch"
@@ -13,6 +14,7 @@ local HOVER_MOVE = widget.hasFeature("interaction.pointerHoverMove")
 local centerInk = {x="center",y="center"}
 local chooseCoverIcon = utf8.char(0xE71A) -- image_add_20_regular
 local clearCoverIcon = utf8.char(0xF19F) -- arrow_reset_20_regular
+local searchCoverIcon = utf8.char(0xF68F) -- search_20_regular
 local previewItems = {
     {id="harbor",title=l10n.tr("lua_widget.game_cover_carousel.preview_harbor"),sample=true},
     {id="dune",title=l10n.tr("lua_widget.game_cover_carousel.preview_dune"),sample=true},
@@ -67,7 +69,7 @@ local function region(card, item, width, height)
         shape={type="roundedRect",x=x,y=y,width=w,height=h,radius=math.min(card.radius,w/2,h/2)},
         cursor="hand", tooltip=item.title, focusable=true,
         events={click={id="cover.select",value=item.id},doubleClick={id="cover.launch",value=item.id},
-            wheel={id="carousel.wheel"},contextMenu={id="cover.menu",value=item.id},
+            wheel={id="carousel.wheel"},contextMenu={id="cover.menu",value=item.id,scope="component"},
             pointerEnter={id="carousel.pointer",value=item.id},pointerLeave={id="carousel.leave"}},
         accessibility={role="button",label=item.title},
     })
@@ -234,6 +236,12 @@ local function animateHover(model)
     widget.invalidate()
 end
 
+local function menuItem(model, id)
+    if id ~= nil then return model.byId and model.byId[id] end
+    local index = carousel.nearest(model.position,#model.items)
+    return index and model.items[index]
+end
+
 local function action(model, event)
     local id = event.id
     if id == "carousel.wheel" then
@@ -243,16 +251,25 @@ local function action(model, event)
         widget.openCollection()
     elseif id == "carousel.pointer" or id == "carousel.leave" then
         pointerChanged(model,id == "carousel.pointer" and event or nil)
+    elseif id == "cover.search" or id == "cover.choose" or id == "cover.clear" then
+        local item = menuItem(model,event.value)
+        if not item then return end
+        if id == "cover.search" and online.supported then
+            online.cancel(model.online)
+            model.online = online.open(item,model.hitLayout and model.hitLayout.format)
+        elseif id == "cover.choose" then
+            artwork.choose(model.covers,item.id)
+        elseif id == "cover.clear" then
+            artwork.clear(model.covers,item.id)
+        end
+    elseif type(id) == "string" and id:sub(1,7) == "online." then
+        online.action(model.online,event)
     elseif event.source == "contextMenu" and preferences.applyMenu(id) then
         widget.invalidate()
     else
         local item = model.byId and model.byId[event.value]
         if not item then return end
-        if id == "cover.choose" then
-            artwork.choose(model.covers,item.id)
-        elseif id == "cover.clear" then
-            artwork.clear(model.covers,item.id)
-        elseif (id == "cover.launch" and model.clicked == item.id or
+        if (id == "cover.launch" and model.clicked == item.id or
                 id == "cover.select" and event.source == "keyboard") and item.availability == "available" then
             local request = task.start("shell.openItem",{ref=item.reference})
             if request and animation.requestFrame(LAUNCH_FRAME) then
@@ -282,8 +299,25 @@ local function event(_, model, e)
             animation.cancelFrame(LAUNCH_FRAME)
             widget.invalidate()
         end
+        online.complete(model.online,e,function(id,path,value)
+            syncCollection(model)
+            return model.byId and model.byId[id] and artwork.useOnline(model.covers,id,path,value)
+        end)
         artwork.complete(model.covers,e)
+    elseif e.kind == "panel" and e.action == "closed" then
+        online.cancel(model.online)
+        model.online = nil
     elseif e.kind == "settings.changed" then
+        if model.online then
+            for _,key in ipairs(e.keys or {}) do
+                if key == online.settings.key then
+                    online.cancel(model.online)
+                    widget.closePanel()
+                    model.online = nil
+                    break
+                end
+            end
+        end
         widget.invalidate()
     elseif e.kind == "visibility" and not e.visible then
         snap(model)
@@ -298,29 +332,35 @@ local function event(_, model, e)
 end
 
 local function menu(_, model, request)
-    if not request then return end
+    if not request or request.id ~= "cover.menu" and request.id ~= "carousel.menu" then return end
     local entries = {}
-    if request.id == "cover.menu" and model.byId and model.byId[request.value] then
-        local id = request.value
-        entries[1] = {id="cover.choose",value=id,label=l10n.tr("lua_widget.game_cover_carousel.choose"),
+    local item = menuItem(model,request.value)
+    if item then
+        if online.supported then
+            entries[#entries+1] = {id="cover.search",label=l10n.tr("lua_widget.game_cover_carousel.online_search"),
+                icon=searchCoverIcon,iconFont="fluent-regular"}
+        end
+        entries[#entries+1] = {id="cover.choose",label=l10n.tr("lua_widget.game_cover_carousel.choose"),
             icon=chooseCoverIcon,iconFont="fluent-regular",enabled=widget.hasPermission("filesystem.userSelected.read")}
-        if model.covers.handles[id] then
-            entries[#entries+1] = {id="cover.clear",value=id,label=l10n.tr("lua_widget.game_cover_carousel.clear"),
+        if model.covers.handles[item.id] then
+            entries[#entries+1] = {id="cover.clear",label=l10n.tr("lua_widget.game_cover_carousel.clear"),
                 icon=clearCoverIcon,iconFont="fluent-regular"}
         end
         entries[#entries+1] = {type="separator"}
-    elseif request.id ~= "carousel.menu" then
-        return
     end
     preferences.appendMenu(entries)
     return ui.menu(entries)
 end
+
+local fields = {table.unpack(preferences.fields)}
+if online.supported then fields[#fields+1] = online.settings end
 
 return widget.define({
     name=l10n.tr("lua_widget.game_cover_carousel.name"),
     useCustomStyle=true, lockAppearance=true, followPersonalizationDefault=false, showTitle=false,
     bg=0, border=0, alpha=0, borderAlpha=0, gradientEndA=0,
     edgeHighlightEnabled=false, glassEnabled=false, acrylicEnabled=false,
-    settings={fields=preferences.fields},
+    settings={fields=fields},
     migrateStorage=preferences.migrate,setup=setup,render=render,event=event,menu=menu,
+    panel=online.supported and function(_,model) return online.panel(model.online) end or nil,
 })

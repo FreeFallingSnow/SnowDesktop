@@ -8,6 +8,7 @@
 #include "widget_native_task_executor.h"
 #include "widget_system_control_tasks.h"
 #include "platform/http_runtime.h"
+#include "icons/large_icon_steamgriddb.h"
 #include "widget/data/widget_resource_lua.h"
 #include "widget/runtime/widget_runtime_image.h"
 #include "widget/settings/widget_system_settings.h"
@@ -1398,7 +1399,8 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
             size_t length = 0;
             const char* field = lua_type(state, -2) == LUA_TSTRING ? lua_tolstring(state, -2, &length) : nullptr;
             const std::string_view key(field ? field : "", length);
-            if (key != "provider" && key != "gameId" && key != "ref" && key != "format" && key != "maxDimension")
+            if (key != "provider" && key != "gameId" && key != "ref" && key != "asset" &&
+                key != "format" && key != "maxDimension")
             {
                 lua_pop(state, 2);
                 return PushTaskStartError(state, "task.start: unsupported game.artwork argument");
@@ -1418,6 +1420,11 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
         lua_getfield(state, 2, "ref");
         const bool hasReference = !lua_isnil(state, -1);
         lua_pop(state, 1);
+        lua_getfield(state, 2, "asset");
+        const bool hasAsset = !lua_isnil(state, -1);
+        lua_pop(state, 1);
+        if (hasAsset && (hasReference || !provider || *provider != "steamgriddb"))
+            return PushTaskStartError(state, "task.start: game.artwork asset requires the steamgriddb provider");
         auto id = readString("gameId");
         if (hasReference)
         {
@@ -1432,8 +1439,18 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
                 return PushTaskStartError(state, "task.start: game.artwork ref must be a valid item reference");
             arguments.emplace("ref", *reference);
         }
-        else if (!provider || (*provider != "steam" && *provider != "epic"))
-            return PushTaskStartError(state, "task.start: game.artwork provider must be steam or epic");
+        else if (!provider || (*provider != "steam" && *provider != "epic" && *provider != "steamgriddb"))
+            return PushTaskStartError(state, "task.start: game.artwork provider must be steam, epic, or steamgriddb");
+        else if (*provider == "steamgriddb")
+        {
+            const auto asset = readString("asset");
+            lua_getfield(state, 2, "gameId");
+            const bool hasGameId = !lua_isnil(state, -1);
+            lua_pop(state, 1);
+            if (hasGameId || !asset || !snowdesktop::steamgriddb::IsArtworkPath(*asset))
+                return PushTaskStartError(state, "task.start: game.artwork requires a SteamGridDB grid or thumbnail path");
+            arguments.emplace("steamGridDbAsset", *asset);
+        }
         else if (*provider == "steam")
         {
             lua_getfield(state, 2, "gameId");

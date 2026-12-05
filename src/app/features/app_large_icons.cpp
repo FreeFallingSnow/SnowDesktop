@@ -51,6 +51,7 @@ bool DesktopApp::RequestLuaGameArtwork(std::uint64_t task, const LuaGameArtworkR
     request.parsingName = artwork.itemTarget;
     request.appId = artwork.steamAppId;
     request.epicGameKey = artwork.epicGameId;
+    request.reference = artwork.steamGridDbAsset;
     request.portrait = artwork.portrait;
     request.pixels = artwork.maxDimension;
     // Variant requests return artwork only. Desktop icons have a separate

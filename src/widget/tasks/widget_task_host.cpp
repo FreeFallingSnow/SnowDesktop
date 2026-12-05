@@ -896,6 +896,15 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
                     (void)std::from_chars(id->second.data(), id->second.data() + id->second.size(), request.steamAppId);
                 if (const auto id = action.arguments.find("epicGameId"); id != action.arguments.end())
                     request.epicGameId = id->second;
+                if (const auto asset = action.arguments.find("steamGridDbAsset"); asset != action.arguments.end())
+                {
+                    if (!WidgetDeclaresFeature(*owner, "task.game.artwork.steamGridDb"))
+                    {
+                        (void)taskBroker_->Complete(action.id, false, "featureNotDeclared");
+                        continue;
+                    }
+                    request.steamGridDbAsset = asset->second;
+                }
                 if (const auto reference = action.arguments.find("ref"); reference != action.arguments.end())
                 {
                     if (!WidgetDeclaresFeature(*owner, "task.game.artwork.fromItem"))
@@ -921,7 +930,8 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
                     (void)std::from_chars(size->second.data(), size->second.data() + size->second.size(), request.maxDimension);
                 if (const auto format = action.arguments.find("format"); format != action.arguments.end())
                     request.portrait = format->second == "portrait";
-                if ((!request.steamAppId && request.epicGameId.empty() && request.itemTarget.empty()) ||
+                if ((!request.steamAppId && request.epicGameId.empty() && request.itemTarget.empty() &&
+                    request.steamGridDbAsset.empty()) ||
                     !gameArtworkStart_ || !gameArtworkStart_(action.id, request))
                     (void)taskBroker_->Complete(action.id, false, "providerUnavailable");
             }

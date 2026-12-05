@@ -10,6 +10,7 @@
 #include "common/json_value.h"
 #include "large_icon_steam.h"
 #include "large_icon_epic.h"
+#include "large_icon_steamgriddb.h"
 #include "platform/http_runtime.h"
 #include "ui/preview/preview_png_writer.h"
 #include "icon_beautify.h"
@@ -43,6 +44,11 @@ namespace
 constexpr std::uint64_t maxFile = 16ull * 1024 * 1024;
 constexpr std::uint64_t maxPixels = 16000000;
 constexpr std::uint64_t maxMemory = 128ull * 1024 * 1024;
+
+bool IsSteamGridDbArtwork(const LargeIconAssetRequest& request)
+{
+    return request.widgetArtworkTask != 0 && steamgriddb::IsArtworkPath(request.reference);
+}
 
 bool IsGameArtworkItemLookup(const LargeIconAssetRequest& request)
 {
@@ -158,6 +164,15 @@ bool AutomaticImageName(std::wstring_view name)
         key.reserve(name.size());
         for (wchar_t ch : name) key.push_back(static_cast<char>(ch)); // The name is validated ASCII above.
         return shortcut_application_rules::ValidEpicGameKey(key);
+    }
+    if (name.starts_with(L"steamgriddb-"))
+    {
+        name.remove_prefix(12);
+        std::string path(name.begin(), name.end()); // The name is validated ASCII above.
+        const auto separator = path.find('-');
+        if (separator == path.npos) return false;
+        path[separator] = '/';
+        return steamgriddb::IsArtworkPath(path);
     }
     if (name.starts_with(L"raw-")) name.remove_prefix(4);
     else if (name.starts_with(L"preview-")) name.remove_prefix(8);
@@ -577,6 +592,12 @@ struct LargeIconAssets::Impl
     std::string Reference(const LargeIconAssetRequest& r) const
     {
         if (!r.importPath.empty()) return r.reference;
+        if (IsSteamGridDbArtwork(r))
+        {
+            auto name = r.reference;
+            name[name.find('/')] = '-';
+            return "steamgriddb-" + name + ".png";
+        }
         if (r.content == 1 && IsManagedLargeIconImage(r.reference) && !r.reference.empty()) return r.reference;
         if (r.content == kLargeIconSteamCover && r.appId) return "steam-" + std::to_string(r.appId) + (r.portrait ? "-portrait-" : "-landscape-") + r.language + ".png";
         if (r.content == kLargeIconEpicCover)
@@ -593,7 +614,7 @@ struct LargeIconAssets::Impl
     {
         return Reference(request) + ":" + std::to_string(request.pixels) + (request.localOnly ? ":local" : ":online");
     }
-    std::shared_ptr<LargeIconAsset> DecodeEpicCover(const LargeIconAssetRequest& r, std::string_view bytes,
+    std::shared_ptr<LargeIconAsset> DecodeDownloadedCover(const LargeIconAssetRequest& r, std::string_view bytes,
         const std::string& reference, const char* source, std::string& error)
     {
         const auto temporary = directory / Wide(reference + "-" + std::to_string(r.generation) + ".download");
@@ -606,6 +627,28 @@ struct LargeIconAssets::Impl
         std::error_code ec;
         std::filesystem::remove(temporary, ec);
         return asset;
+    }
+
+    std::shared_ptr<LargeIconAsset> LoadSteamGridDb(const LargeIconAssetRequest& r,
+        std::stop_token stop, const std::string& reference, std::string& error)
+    {
+        http_stream::Options options;
+        options.url = std::wstring(steamgriddb::ArtworkOrigin) + Wide(r.reference);
+        options.maximumResponseBytes = maxFile;
+        options.totalTimeoutMs = 15000;
+        options.publicHttpsOnly = true;
+        options.maxRedirects = 0;
+        std::string bytes;
+        const auto response = http_stream::StreamHttpGet(options, stop,
+            [](const auto& head) { return head.status == 200; },
+            [&](auto chunk) {
+                bytes.append(reinterpret_cast<const char*>(chunk.data()), chunk.size());
+                return true;
+            });
+        if (response.responseAccepted && response.error.empty() && !stop.stop_requested() && !bytes.empty())
+            if (auto asset = DecodeDownloadedCover(r, bytes, reference, "steamgriddb", error)) return asset;
+        if (error.empty()) error = "largeIcon.unavailable";
+        return {};
     }
 
     std::shared_ptr<LargeIconAsset> LoadEpic(const LargeIconAssetRequest& r, std::stop_token stop,
@@ -632,7 +675,7 @@ struct LargeIconAssets::Impl
                 if (status == 200 && !bytes.empty())
                 {
                     const std::string_view image(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-                    if (auto asset = DecodeEpicCover(r, image, reference, "epic-online", error))
+                    if (auto asset = DecodeDownloadedCover(r, image, reference, "epic-online", error))
                     {
                         std::error_code ec;
                         std::filesystem::remove(failure, ec);
@@ -650,7 +693,7 @@ struct LargeIconAssets::Impl
         for (const auto& image : large_icon_epic::CachedCovers(url, stop))
         {
             if (stop.stop_requested()) return {};
-            if (auto asset = DecodeEpicCover(r, image, localReference, "epic-local", error)) return asset;
+            if (auto asset = DecodeDownloadedCover(r, image, localReference, "epic-local", error)) return asset;
         }
         if (r.refresh)
             if (auto local = Decode(localPath, r.pixels, {}, localReference, "epic-local")) return local;
@@ -675,7 +718,9 @@ struct LargeIconAssets::Impl
             return result;
         }
         if (!r.refresh)
-            if (auto cached = Decode(output, r.pixels, {}, reference, r.content == 0 ? "original" : "cache")) return cached;
+            if (auto cached = Decode(output, r.pixels, {}, reference,
+                r.content == 0 && !IsSteamGridDbArtwork(r) ? "original" : "cache")) return cached;
+        if (IsSteamGridDbArtwork(r)) return LoadSteamGridDb(r, stop, reference, error);
         if (!r.importPath.empty())
         {
             auto result = Decode(r.importPath, r.pixels, output, reference, "local");

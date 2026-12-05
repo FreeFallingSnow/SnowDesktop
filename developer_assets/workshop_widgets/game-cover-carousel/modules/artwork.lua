@@ -1,12 +1,14 @@
 local artwork = {}
 local LOAD = "covers.load"
 local PERMISSION = "filesystem.userSelected.read"
+local ONLINE = "steamgriddb:"
 local EXTENSIONS = {"jpg","jpeg","png","webp","bmp","gif","tif","tiff"}
 
 function artwork.setup()
     local saved = storage.get("covers")
     return {handles=type(saved)=="table" and saved or {}, images={}, failures={}, retired={},
-        automatic={portrait={},landscape={}}, canFetch=widget.hasFeature("task.game.artwork.fromItem")}
+        automatic={portrait={},landscape={}}, canFetch=widget.hasFeature("task.game.artwork.fromItem"),
+        canLoadOnline=widget.hasFeature("task.game.artwork.steamGridDb")}
 end
 
 function artwork.refreshItems(state)
@@ -15,11 +17,18 @@ end
 
 function artwork.readPermissions(state)
     state.readable = widget.hasPermission(PERMISSION)
-    state.fetchable = state.canFetch and widget.hasPermission("network.internet")
+    state.network = widget.hasPermission("network.internet")
+    state.fetchable = state.canFetch and state.network
+end
+
+local function onlinePath(handle)
+    if type(handle) == "string" and handle:sub(1,#ONLINE) == ONLINE then
+        return handle:sub(#ONLINE+1)
+    end
 end
 
 local function retire(state, handle)
-    if not handle then return end
+    if not handle or onlinePath(handle) then return end
     state.retired[handle] = true
 end
 
@@ -63,14 +72,24 @@ local function decoded(value)
     return {handle=value.image, width=value.width, height=value.height}
 end
 
+function artwork.useOnline(state, item, path, value)
+    if not storeCover(state,item,ONLINE..path) then return false end
+    state.images[item] = decoded(value)
+    releaseNext(state)
+    widget.invalidate()
+    return true
+end
+
 function artwork.image(state, item, format)
     local id = item.id
-    local handle = state.readable and state.handles[id]
-    if handle and state.failures[id] ~= handle then
+    local handle = state.handles[id]
+    local asset = onlinePath(handle)
+    local usable = asset and state.canLoadOnline and state.network or not asset and state.readable
+    if usable and handle and state.failures[id] ~= handle then
         local image = state.images[id]
         if image and resource.status(image.handle).state ~= "error" then return image end
         state.images[id] = nil
-        return nil,{item=id,handle=handle}
+        return nil,{item=id,handle=handle,asset=asset}
     end
     if not state.fetchable or item.availability ~= "available" then return end
     local cache = state.automatic[format]
@@ -95,8 +114,14 @@ function artwork.onSchedule(state, id)
     if state.load or not nextItem then return end
     local request
     if nextItem.handle then
-        if state.handles[nextItem.item] ~= nextItem.handle or not widget.hasPermission(PERMISSION) then return end
-        request = task.start("filesystem.image",{handle=nextItem.handle,maxDimension=640})
+        if state.handles[nextItem.item] ~= nextItem.handle then return end
+        if nextItem.asset then
+            if not widget.hasPermission("network.internet") then return end
+            request = task.start("game.artwork",{provider="steamgriddb",asset=nextItem.asset,maxDimension=640})
+        else
+            if not widget.hasPermission(PERMISSION) then return end
+            request = task.start("filesystem.image",{handle=nextItem.handle,maxDimension=640})
+        end
     else
         if state.automatic[nextItem.format] ~= nextItem.cache or not widget.hasPermission("network.internet") then return end
         request = task.start("game.artwork",{ref=nextItem.ref,format=nextItem.format,maxDimension=640})

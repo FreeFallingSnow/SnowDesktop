@@ -2308,8 +2308,9 @@ function data.subscribe(topic, options) end
 ---@field timeoutMs? integer 1000-60000 startup/first-event timeout; later events or heartbeats must arrive within 30 seconds.
 
 ---@class SnowGameArtworkArguments
----@field provider? 'steam'|'epic' Required with gameId; omitted with ref.
+---@field provider? 'steam'|'epic'|'steamgriddb' Required with gameId or asset; omitted with ref.
 ---@field gameId? string|integer A Steam App ID or an Epic namespace.catalogItemId / legacy AppName. Omit with ref.
+---@field asset? string SteamGridDB CDN path in grid/ or thumb/ with a lowercase hex hash and image extension. Requires task.game.artwork.steamGridDb and excludes gameId and ref.
 ---@field ref? string An authorized host item or app reference instead of provider and gameId. Requires task.game.artwork.fromItem.
 ---@field format? 'portrait'|'landscape' Defaults to portrait.
 ---@field maxDimension? integer Longest decoded side, 64 to 1024 pixels. Defaults to 768.
@@ -2318,7 +2319,7 @@ function data.subscribe(topic, options) end
 ---@field image SnowImageResource Temporary image scoped to this widget instance.
 ---@field width integer
 ---@field height integer
----@field source 'cache'|'steam-local'|'steam-online'|'epic-local'|'epic-online'
+---@field source 'cache'|'steam-local'|'steam-online'|'epic-local'|'epic-online'|'steamgriddb'
 
 ---@class SnowNetworkRequestArguments
 ---@field retryDirect? boolean Opt in to one direct retry after transport failure or HTTP 4xx/5xx; bodyless GET/HEAD only. Requires task.network.retryDirect; defaults to false.

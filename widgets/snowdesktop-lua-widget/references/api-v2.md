@@ -3064,6 +3064,8 @@ required feature，不能承诺这些构建能够加载。低于组件 `minHostV
 
 `task.complete` 成功时返回 `value.image`、`value.width`、`value.height` 和 `value.source`。用 `draw.imageFit` 或 `view.image` 绘制临时 `image` 句柄。保存游戏 ID 以便后续重新请求，按可见内容加载封面并遵守运行时图片配额。无图时返回 `artworkUnavailable`，预览返回 `previewUnavailable`。缺少特性的旧宿主可使用组件已有图标作为回退。
 
+声明并探测 `task.game.artwork.steamGridDb` 后，`game.artwork` 支持 `provider="steamgriddb"` 和 `asset`。`asset` 使用 SteamGridDB CDN 返回的相对路径，如 `grid/<32 位小写十六进制>.png` 或 `thumb/<32 位小写十六进制>.jpg`，也支持 JPEG 和 WebP。宿主从 `cdn2.steamgriddb.com` 获取、缓存和解码图片。选择图片时可保存 `asset`，重新加载时调用同一任务；Lua 图片句柄随实例 VM 生命周期失效。此入口使用 `network.internet`，与 `ref` 或 `gameId` 互斥，`format` 不改变所选原图。搜索游戏和枚举封面可通过 `network.request` 使用用户自己的 SteamGridDB 密钥。此增量保持 API v2，缺少特性的宿主继续使用已有封面入口。
+
 `network.request` 要求 `network.internet`，支持 HTTP/HTTPS 的 `GET/HEAD/POST/PUT/PATCH/DELETE`、
 有界自定义请求头和请求体，但仍不启用 WinHTTP Cookie 或系统认证。默认可访问公网、本机和局域网服务，
 使用 Windows 系统及当前用户的代理设置，兼容 TUN 虚拟地址，不按 DNS 或连接 IP 的公网属性拦截。
