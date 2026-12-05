@@ -12,21 +12,23 @@ function M.populate(model, state, api)
         slots.usage.data, slots.today.data = api.usage({ calls = 0 }), api.usage({ calls = 0 })
         return
     end
+    local cycleStart, cycleEnd = now - 5 * 86400000, now + 2 * 86400000
     slots.quota.data = api.quota({ data = {
         { provider = "codex", name = "ChatGPT", plan = "Pro", user = "demo@example.com",
             balance = "12,480.50 credits", resets = { count = 2, ["until"] = now + 432000000 },
-            windows = { { name = "7 days", used = 59, resetsAt = now + 345600000 } } },
+            windows = { { name = "7 days", used = 59, resetsAt = cycleEnd } } },
         { provider = "example-plan", name = "OpenCode Go", windows = {
             { name = "5 hours", used = 0 }, { name = "7 days", used = 7, resetsAt = now + 172800000 },
             { name = "Month", used = 14, resetsAt = now + 864000000 },
         } },
     } })
     local points = {}
-    for i, left in ipairs({ 91, 89, 76, 76, 64, 52, 48, 41 }) do
-        points[i] = { at = now - (8 - i) * 21600000, value = left }
+    for i, left in ipairs({ 99, 89, 76, 76, 64, 52, 48, 41 }) do
+        points[i] = { at = cycleStart + (now - cycleStart) * (i - 1) / 7,
+            left = left, start = cycleStart, resetsAt = cycleEnd }
     end
     slots.history.data = {
-        [slots.quota.data[1].id] = { ["7 days"] = { points = points, emptyAt = now + 172800000 } },
+        [slots.quota.data[1].id] = { ["7 days"] = points },
     }
     local factor = ({ today = 1, ["7d"] = 7, ["30d"] = 24, all = 62 })[model.period]
     local usage = { calls = 284 * factor, input = 482000 * factor, output = 388000 * factor,

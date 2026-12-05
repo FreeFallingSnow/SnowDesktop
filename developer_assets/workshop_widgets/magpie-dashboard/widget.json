@@ -10,7 +10,7 @@
   "license": "MIT",
   "name": "Magpie Dashboard",
   "nameKey": "lua_widget.magpie_dashboard.name",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "View Magpie quotas, usage, and routing on your desktop.",
   "descriptionKey": "lua_widget.magpie_dashboard.description",
   "defaultSize": {
@@ -50,6 +50,7 @@
     "lifecycle.event",
     "lifecycle.model",
     "module.package",
+    "resource.image.rgba",
     "schedule.basic",
     "schedule.visibility",
     "settings.changeEvent",
@@ -66,6 +67,7 @@
     "view.inputControls",
     "view.keyboardNavigation.basic",
     "view.scroll",
+    "view.scroll.edgeFade",
     "view.text.flow",
     "view.text.inkAlignment",
     "view.theme.tokens",
@@ -87,7 +89,6 @@
       "lua_widget.magpie_dashboard.permission": "Allow network access in widget permissions.",
       "lua_widget.magpie_dashboard.unavailable": "This data is unavailable from the gateway.",
       "lua_widget.magpie_dashboard.stale": "Showing last update",
-      "lua_widget.magpie_dashboard.updated": "Updated {0}",
       "lua_widget.magpie_dashboard.preview": "Sample data",
       "lua_widget.magpie_dashboard.no_quota": "No quotas available",
       "lua_widget.magpie_dashboard.no_usage": "No usage in this period",
@@ -124,7 +125,12 @@
       "lua_widget.magpie_dashboard.card_light": "Light",
       "lua_widget.magpie_dashboard.card_dark": "Dark",
       "lua_widget.magpie_dashboard.balance_trend": "Balance history",
-      "lua_widget.magpie_dashboard.remaining_trend": "{0} remaining"
+      "lua_widget.magpie_dashboard.remaining_trend": "{0} remaining",
+      "lua_widget.magpie_dashboard.card_follow": "Follow widget theme",
+      "lua_widget.magpie_dashboard.pace_legend": "Solid: measured remaining quota. Dashed: an even pace to reset.",
+      "lua_widget.magpie_dashboard.even_at": "Even pace: {0} left",
+      "lua_widget.magpie_dashboard.pace_summary": "Used {0} · Even pace {1}",
+      "lua_widget.magpie_dashboard.lasts_until_reset": "Lasts through the reset at this pace"
     },
     "zh-CN": {
       "lua_widget.magpie_dashboard.name": "Magpie 面板",
@@ -139,7 +145,6 @@
       "lua_widget.magpie_dashboard.permission": "请在组件权限中允许联网。",
       "lua_widget.magpie_dashboard.unavailable": "网关暂时无法提供这项数据。",
       "lua_widget.magpie_dashboard.stale": "显示上次结果",
-      "lua_widget.magpie_dashboard.updated": "更新于 {0}",
       "lua_widget.magpie_dashboard.preview": "示例数据",
       "lua_widget.magpie_dashboard.no_quota": "暂无额度数据",
       "lua_widget.magpie_dashboard.no_usage": "此时段暂无用量",
@@ -176,7 +181,12 @@
       "lua_widget.magpie_dashboard.card_light": "浅色",
       "lua_widget.magpie_dashboard.card_dark": "深色",
       "lua_widget.magpie_dashboard.balance_trend": "余额曲线",
-      "lua_widget.magpie_dashboard.remaining_trend": "{0}剩余额度"
+      "lua_widget.magpie_dashboard.remaining_trend": "{0}剩余额度",
+      "lua_widget.magpie_dashboard.card_follow": "跟随组件主题",
+      "lua_widget.magpie_dashboard.pace_legend": "实线为实际剩余额度，虚线为匀速消耗参考。",
+      "lua_widget.magpie_dashboard.even_at": "匀速参考剩余 {0}",
+      "lua_widget.magpie_dashboard.pace_summary": "已用 {0} · 匀速参考 {1}",
+      "lua_widget.magpie_dashboard.lasts_until_reset": "按当前速度可用至重置"
     },
     "zh-TW": {
       "lua_widget.magpie_dashboard.name": "Magpie 面板",
@@ -191,7 +201,6 @@
       "lua_widget.magpie_dashboard.permission": "請在元件權限中允許連線。",
       "lua_widget.magpie_dashboard.unavailable": "閘道暫時無法提供這項資料。",
       "lua_widget.magpie_dashboard.stale": "顯示上次結果",
-      "lua_widget.magpie_dashboard.updated": "更新於 {0}",
       "lua_widget.magpie_dashboard.preview": "範例資料",
       "lua_widget.magpie_dashboard.no_quota": "暫無額度資料",
       "lua_widget.magpie_dashboard.no_usage": "此時段暫無用量",
@@ -228,7 +237,12 @@
       "lua_widget.magpie_dashboard.card_light": "淺色",
       "lua_widget.magpie_dashboard.card_dark": "深色",
       "lua_widget.magpie_dashboard.balance_trend": "餘額曲線",
-      "lua_widget.magpie_dashboard.remaining_trend": "{0}剩餘額度"
+      "lua_widget.magpie_dashboard.remaining_trend": "{0}剩餘額度",
+      "lua_widget.magpie_dashboard.card_follow": "跟隨元件主題",
+      "lua_widget.magpie_dashboard.pace_legend": "實線為實際剩餘額度，虛線為均速消耗參考。",
+      "lua_widget.magpie_dashboard.even_at": "均速參考剩餘 {0}",
+      "lua_widget.magpie_dashboard.pace_summary": "已用 {0} · 均速參考 {1}",
+      "lua_widget.magpie_dashboard.lasts_until_reset": "按目前速度可用至重設"
     },
     "de-DE": {
       "lua_widget.magpie_dashboard.name": "Magpie-Übersicht",
@@ -243,7 +257,6 @@
       "lua_widget.magpie_dashboard.permission": "Netzwerkzugriff in den Widget-Berechtigungen erlauben.",
       "lua_widget.magpie_dashboard.unavailable": "Diese Daten sind am Gateway nicht verfügbar.",
       "lua_widget.magpie_dashboard.stale": "Letzter Stand",
-      "lua_widget.magpie_dashboard.updated": "Aktualisiert um {0}",
       "lua_widget.magpie_dashboard.preview": "Beispieldaten",
       "lua_widget.magpie_dashboard.no_quota": "Keine Kontingente verfügbar",
       "lua_widget.magpie_dashboard.no_usage": "Keine Nutzung in diesem Zeitraum",
@@ -280,7 +293,12 @@
       "lua_widget.magpie_dashboard.card_light": "Hell",
       "lua_widget.magpie_dashboard.card_dark": "Dunkel",
       "lua_widget.magpie_dashboard.balance_trend": "Guthabenverlauf",
-      "lua_widget.magpie_dashboard.remaining_trend": "Verbleibendes Kontingent · {0}"
+      "lua_widget.magpie_dashboard.remaining_trend": "Verbleibendes Kontingent · {0}",
+      "lua_widget.magpie_dashboard.card_follow": "Widget-Design übernehmen",
+      "lua_widget.magpie_dashboard.pace_legend": "Durchgezogen: gemessener Rest. Gestrichelt: gleichmäßiger Verbrauch.",
+      "lua_widget.magpie_dashboard.even_at": "Gleichmäßig: {0} übrig",
+      "lua_widget.magpie_dashboard.pace_summary": "Verbraucht {0} · Gleichmäßig {1}",
+      "lua_widget.magpie_dashboard.lasts_until_reset": "Reicht bei diesem Tempo bis zur Erneuerung"
     },
     "es-419": {
       "lua_widget.magpie_dashboard.name": "Panel de Magpie",
@@ -295,7 +313,6 @@
       "lua_widget.magpie_dashboard.permission": "Permite el acceso a la red en los permisos del widget.",
       "lua_widget.magpie_dashboard.unavailable": "La puerta de enlace no puede proporcionar estos datos.",
       "lua_widget.magpie_dashboard.stale": "Última actualización",
-      "lua_widget.magpie_dashboard.updated": "Actualizado a las {0}",
       "lua_widget.magpie_dashboard.preview": "Datos de ejemplo",
       "lua_widget.magpie_dashboard.no_quota": "No hay cuotas disponibles",
       "lua_widget.magpie_dashboard.no_usage": "No hay uso en este período",
@@ -332,7 +349,12 @@
       "lua_widget.magpie_dashboard.card_light": "Claro",
       "lua_widget.magpie_dashboard.card_dark": "Oscuro",
       "lua_widget.magpie_dashboard.balance_trend": "Historial del saldo",
-      "lua_widget.magpie_dashboard.remaining_trend": "Cuota restante · {0}"
+      "lua_widget.magpie_dashboard.remaining_trend": "Cuota restante · {0}",
+      "lua_widget.magpie_dashboard.card_follow": "Seguir el tema del widget",
+      "lua_widget.magpie_dashboard.pace_legend": "Línea continua: cuota restante. Discontinua: consumo uniforme.",
+      "lua_widget.magpie_dashboard.even_at": "Ritmo uniforme: queda {0}",
+      "lua_widget.magpie_dashboard.pace_summary": "Usado {0} · Ritmo uniforme {1}",
+      "lua_widget.magpie_dashboard.lasts_until_reset": "A este ritmo dura hasta el reinicio"
     },
     "es-ES": {
       "lua_widget.magpie_dashboard.name": "Panel de Magpie",
@@ -347,7 +369,6 @@
       "lua_widget.magpie_dashboard.permission": "Permite el acceso a la red en los permisos del widget.",
       "lua_widget.magpie_dashboard.unavailable": "La pasarela no puede proporcionar estos datos.",
       "lua_widget.magpie_dashboard.stale": "Última actualización",
-      "lua_widget.magpie_dashboard.updated": "Actualizado a las {0}",
       "lua_widget.magpie_dashboard.preview": "Datos de ejemplo",
       "lua_widget.magpie_dashboard.no_quota": "No hay cuotas disponibles",
       "lua_widget.magpie_dashboard.no_usage": "No hay uso en este periodo",
@@ -384,7 +405,12 @@
       "lua_widget.magpie_dashboard.card_light": "Claro",
       "lua_widget.magpie_dashboard.card_dark": "Oscuro",
       "lua_widget.magpie_dashboard.balance_trend": "Historial del saldo",
-      "lua_widget.magpie_dashboard.remaining_trend": "Cuota restante · {0}"
+      "lua_widget.magpie_dashboard.remaining_trend": "Cuota restante · {0}",
+      "lua_widget.magpie_dashboard.card_follow": "Seguir el tema del widget",
+      "lua_widget.magpie_dashboard.pace_legend": "Línea continua: cuota restante. Discontinua: consumo uniforme.",
+      "lua_widget.magpie_dashboard.even_at": "Ritmo uniforme: queda {0}",
+      "lua_widget.magpie_dashboard.pace_summary": "Usado {0} · Ritmo uniforme {1}",
+      "lua_widget.magpie_dashboard.lasts_until_reset": "A este ritmo dura hasta el restablecimiento"
     },
     "fr-FR": {
       "lua_widget.magpie_dashboard.name": "Tableau de bord Magpie",
@@ -399,7 +425,6 @@
       "lua_widget.magpie_dashboard.permission": "Autorisez l’accès réseau dans les permissions du widget.",
       "lua_widget.magpie_dashboard.unavailable": "Ces données sont indisponibles sur la passerelle.",
       "lua_widget.magpie_dashboard.stale": "Dernière mise à jour affichée",
-      "lua_widget.magpie_dashboard.updated": "Actualisé à {0}",
       "lua_widget.magpie_dashboard.preview": "Données d’exemple",
       "lua_widget.magpie_dashboard.no_quota": "Aucun quota disponible",
       "lua_widget.magpie_dashboard.no_usage": "Aucune utilisation sur cette période",
@@ -436,7 +461,12 @@
       "lua_widget.magpie_dashboard.card_light": "Clair",
       "lua_widget.magpie_dashboard.card_dark": "Sombre",
       "lua_widget.magpie_dashboard.balance_trend": "Historique du solde",
-      "lua_widget.magpie_dashboard.remaining_trend": "Quota restant · {0}"
+      "lua_widget.magpie_dashboard.remaining_trend": "Quota restant · {0}",
+      "lua_widget.magpie_dashboard.card_follow": "Suivre le thème du widget",
+      "lua_widget.magpie_dashboard.pace_legend": "Trait plein : quota restant. Pointillés : consommation régulière.",
+      "lua_widget.magpie_dashboard.even_at": "Rythme régulier : reste {0}",
+      "lua_widget.magpie_dashboard.pace_summary": "Utilisé {0} · Rythme régulier {1}",
+      "lua_widget.magpie_dashboard.lasts_until_reset": "À ce rythme, le quota tient jusqu’à la réinitialisation"
     },
     "ja-JP": {
       "lua_widget.magpie_dashboard.name": "Magpie ダッシュボード",
@@ -451,7 +481,6 @@
       "lua_widget.magpie_dashboard.permission": "ウィジェットの権限でネットワークアクセスを許可してください。",
       "lua_widget.magpie_dashboard.unavailable": "ゲートウェイからこのデータを取得できません。",
       "lua_widget.magpie_dashboard.stale": "前回のデータを表示中",
-      "lua_widget.magpie_dashboard.updated": "{0} に更新",
       "lua_widget.magpie_dashboard.preview": "サンプルデータ",
       "lua_widget.magpie_dashboard.no_quota": "割り当てデータがありません",
       "lua_widget.magpie_dashboard.no_usage": "この期間の使用量はありません",
@@ -488,7 +517,12 @@
       "lua_widget.magpie_dashboard.card_light": "ライト",
       "lua_widget.magpie_dashboard.card_dark": "ダーク",
       "lua_widget.magpie_dashboard.balance_trend": "残高の推移",
-      "lua_widget.magpie_dashboard.remaining_trend": "{0}の残り割り当て"
+      "lua_widget.magpie_dashboard.remaining_trend": "{0}の残り割り当て",
+      "lua_widget.magpie_dashboard.card_follow": "ウィジェットのテーマに従う",
+      "lua_widget.magpie_dashboard.pace_legend": "実線は実測残量、破線はリセットまで均等に消費した場合の目安です。",
+      "lua_widget.magpie_dashboard.even_at": "均等消費の残量 {0}",
+      "lua_widget.magpie_dashboard.pace_summary": "使用済み {0} · 均等消費 {1}",
+      "lua_widget.magpie_dashboard.lasts_until_reset": "このペースならリセットまで利用できます"
     },
     "ko-KR": {
       "lua_widget.magpie_dashboard.name": "Magpie 대시보드",
@@ -503,7 +537,6 @@
       "lua_widget.magpie_dashboard.permission": "위젯 권한에서 네트워크 액세스를 허용하세요.",
       "lua_widget.magpie_dashboard.unavailable": "게이트웨이에서 이 데이터를 가져올 수 없습니다.",
       "lua_widget.magpie_dashboard.stale": "마지막 업데이트 표시 중",
-      "lua_widget.magpie_dashboard.updated": "{0}에 업데이트됨",
       "lua_widget.magpie_dashboard.preview": "예시 데이터",
       "lua_widget.magpie_dashboard.no_quota": "한도 정보 없음",
       "lua_widget.magpie_dashboard.no_usage": "이 기간의 사용량 없음",
@@ -540,7 +573,12 @@
       "lua_widget.magpie_dashboard.card_light": "밝게",
       "lua_widget.magpie_dashboard.card_dark": "어둡게",
       "lua_widget.magpie_dashboard.balance_trend": "잔액 추이",
-      "lua_widget.magpie_dashboard.remaining_trend": "남은 한도 · {0}"
+      "lua_widget.magpie_dashboard.remaining_trend": "남은 한도 · {0}",
+      "lua_widget.magpie_dashboard.card_follow": "위젯 테마 따르기",
+      "lua_widget.magpie_dashboard.pace_legend": "실선은 실제 잔여량, 점선은 초기화까지 일정하게 사용한 경우입니다.",
+      "lua_widget.magpie_dashboard.even_at": "일정 사용 기준 잔여량 {0}",
+      "lua_widget.magpie_dashboard.pace_summary": "사용 {0} · 일정 사용 기준 {1}",
+      "lua_widget.magpie_dashboard.lasts_until_reset": "현재 속도면 초기화까지 사용할 수 있습니다"
     },
     "pt-BR": {
       "lua_widget.magpie_dashboard.name": "Painel do Magpie",
@@ -555,7 +593,6 @@
       "lua_widget.magpie_dashboard.permission": "Permita o acesso à rede nas permissões do widget.",
       "lua_widget.magpie_dashboard.unavailable": "Esses dados estão indisponíveis no gateway.",
       "lua_widget.magpie_dashboard.stale": "Exibindo a última atualização",
-      "lua_widget.magpie_dashboard.updated": "Atualizado às {0}",
       "lua_widget.magpie_dashboard.preview": "Dados de exemplo",
       "lua_widget.magpie_dashboard.no_quota": "Nenhuma cota disponível",
       "lua_widget.magpie_dashboard.no_usage": "Sem uso nesse período",
@@ -592,7 +629,12 @@
       "lua_widget.magpie_dashboard.card_light": "Claro",
       "lua_widget.magpie_dashboard.card_dark": "Escuro",
       "lua_widget.magpie_dashboard.balance_trend": "Histórico do saldo",
-      "lua_widget.magpie_dashboard.remaining_trend": "Cota restante · {0}"
+      "lua_widget.magpie_dashboard.remaining_trend": "Cota restante · {0}",
+      "lua_widget.magpie_dashboard.card_follow": "Seguir o tema do widget",
+      "lua_widget.magpie_dashboard.pace_legend": "Linha contínua: cota restante. Tracejada: consumo uniforme.",
+      "lua_widget.magpie_dashboard.even_at": "Ritmo uniforme: restam {0}",
+      "lua_widget.magpie_dashboard.pace_summary": "Usado {0} · Ritmo uniforme {1}",
+      "lua_widget.magpie_dashboard.lasts_until_reset": "Neste ritmo, a cota dura até a redefinição"
     }
   },
   "preview": "workshop-preview.png"

@@ -1,23 +1,27 @@
 local api = module.require("modules/api.lua")
 local ui = module.require("modules/dashboard.lua")
 local demo = module.require("modules/preview.lua")
+local quotaCurve = module.require("modules/quota_curve.lua")
 
 local requests = {
     quota = { path = "/v1/magpie/quotas/cards", read = api.quota, interval = 45 },
-    history = { path = "/v1/magpie/quotas/history?days=2", read = api.history, interval = 300 },
+    history = { path = "/v1/magpie/quotas/history", read = api.history, interval = 300 },
     usage = { path = "/v1/magpie/usage/requests?limit=1", read = api.usage, interval = 75 },
     route = { path = "/v1/magpie/trace", read = api.route, interval = 4 },
     today = { path = "/v1/magpie/usage?period=today", read = api.usage, interval = 60 },
 }
 local pageSlots = { quota = { "quota", "history" }, usage = { "usage" }, routing = { "route", "today" } }
 local periods = { today = true, ["7d"] = true, ["30d"] = true, all = true }
+local historyDays = { 45, 7, 2 }
 
 local function port()
     return math.max(1, math.min(65535, math.floor(tonumber(storage.get("gatewayPort")) or 3425)))
 end
 
 local function cardTone()
-    return storage.get("cardTone") == "dark" and "dark" or "light"
+    local tone = storage.get("cardTone")
+    if tone == "light" or tone == "dark" then return tone end
+    return "follow"
 end
 
 local function newSlots()
@@ -63,6 +67,8 @@ local function refresh(model, force)
                 if model.provider ~= "" then path = path .. "&provider=" .. api.encoded(model.provider) end
             elseif id == "quota" and slot.useKept then
                 path = "/v1/magpie/quotas?kept=1"
+            elseif id == "history" then
+                path = path .. "?days=" .. historyDays[slot.historyDepth or 1]
             end
             local timeout = id == "usage" and 20000 or 5000
             local taskId, error = task.start("network.request", {
@@ -84,15 +90,66 @@ local function arm(model)
     refresh(model, false)
 end
 
+local function updateNextCurve(model)
+    local cards, history = model.slots.quota.data, model.slots.history.data
+    if model.page ~= "quota" or not cards or not history then return end
+    local index = model.curveIndex or 1
+    -- Reuse the runtime image slots across refreshes. The host allows sixteen.
+    local count = math.min(#cards, 16)
+    if index > count then return end
+    local account = cards[index]
+    local windows = history[account.id]
+    local window
+    for _, candidate in ipairs(account.windows) do
+        if candidate.chartable and candidate.left then window = candidate; break end
+    end
+    local records = window and windows and windows[window.historyLabel]
+    local curve = records and quotaCurve.prepare(window, records, time.now(), api.quotaPoint)
+    if curve then
+        local image = model.curveImages[index]
+        local bytes = quotaCurve.rgba(curve)
+        if image then
+            if not pcall(resource.updateImage, image, bytes) then image = nil end
+        else
+            local created, handle = pcall(resource.createImage, quotaCurve.width, quotaCurve.height, bytes)
+            if created then
+                image = handle
+                model.curveImages[index] = image
+            end
+        end
+        curve.image, curve.window = image, window
+        if not image then curve = nil end
+    end
+    model.curves[account.id] = curve
+    model.curveIndex = index + 1
+    if not model.preview then
+        widget.invalidate()
+        if index < count then schedule.after("quota.curve", 120, { whenHidden = "pause" }) end
+    end
+end
+
+local function requestCurves(model)
+    if model.page ~= "quota" or not model.slots.history.data or not model.slots.quota.data then return end
+    model.curveIndex = 1
+    if model.preview then
+        updateNextCurve(model)
+    else
+        schedule.after("quota.curve", 100, { whenHidden = "pause" })
+    end
+end
+
 local function setup(context)
     local initialPage = context.preview and storage.get("previewPage") or "quota"
     local model = {
         preview = context.preview, page = pageSlots[initialPage] and initialPage or "quota",
         port = port(), cardTone = cardTone(), period = "today", provider = "", metric = "tokens",
         group = "providers",
-        slots = newSlots(), providerChoices = {},
+        slots = newSlots(), providerChoices = {}, curves = {}, curveImages = {},
     }
-    if model.preview then demo.populate(model, storage.get("previewState"), api) end
+    if model.preview then
+        demo.populate(model, storage.get("previewState"), api)
+        requestCurves(model)
+    end
     arm(model)
     return model
 end
@@ -106,6 +163,7 @@ local function switchPage(model, page)
         end
     end
     model.page, model.providerOpen = page, false
+    if page == "quota" then requestCurves(model) end
     arm(model)
     widget.invalidate()
 end
@@ -155,8 +213,9 @@ end
 local function publish(model, id, data, error)
     local slot = model.slots[id]
     if data then
-        slot.data, slot.updated, slot.error = data, time.now(), nil
+        slot.data, slot.error = data, nil
         if id == "usage" and model.provider == "" then model.providerChoices = data.providers end
+        if id == "quota" or id == "history" then requestCurves(model) end
     else
         slot.error = error
     end
@@ -186,6 +245,13 @@ local function complete(model, event)
                 refresh(model, false)
                 return
             end
+            if id == "history" and event.error == "responseTooLarge"
+                and (slot.historyDepth or 1) < #historyDays then
+                slot.historyDepth = (slot.historyDepth or 1) + 1
+                slot.attempt = nil
+                refresh(model, false)
+                return
+            end
             if event.ok and event.value then
                 slot.parse = api.readResponse(event.value.body, requests[id].read)
                 if slot.parse then parseResponse(model, id)
@@ -206,6 +272,8 @@ local function event(context, model, value)
     elseif value.kind == "schedule" then
         if value.id == "refresh" then
             refresh(model, false)
+        elseif value.id == "quota.curve" then
+            updateNextCurve(model)
         else
             local id = value.id:match("^parse%.(.+)$")
             if id then parseResponse(model, id) end
@@ -215,7 +283,7 @@ local function event(context, model, value)
         if model.port ~= gatewayPort then
             for id in pairs(model.slots) do stop(model, id) end
             model.slots, model.port = newSlots(), gatewayPort
-            model.provider, model.providerChoices = "", {}
+            model.provider, model.providerChoices, model.curves = "", {}, {}
             refresh(model, true)
         end
         model.cardTone = cardTone()
@@ -246,12 +314,13 @@ return widget.define({
             },
             {
                 key = "cardTone", type = "select", label = l10n.tr("lua_widget.magpie_dashboard.card_tone"),
-                default = "light", options = { "light", "dark" },
+                default = "follow", options = { "follow", "light", "dark" },
                 optionLabels = {
+                    l10n.tr("lua_widget.magpie_dashboard.card_follow"),
                     l10n.tr("lua_widget.magpie_dashboard.card_light"),
                     l10n.tr("lua_widget.magpie_dashboard.card_dark"),
                 },
-                agentDescription = "Color scheme for the inner cards on all three pages. Light is the default, including when SnowDesktop uses a dark theme. Dark applies a dark background and light text inside the cards. The outer widget continues following SnowDesktop personalization.",
+                agentDescription = "Color scheme for the inner cards on all three pages. Follow uses the component's resolved light or dark theme and is the default. Light and Dark override the cards' backgrounds and text colors. The outer widget follows SnowDesktop personalization.",
             },
         },
     },

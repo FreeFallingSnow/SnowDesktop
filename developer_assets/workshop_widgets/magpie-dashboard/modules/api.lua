@@ -60,7 +60,7 @@ local function masked(value)
 end
 
 local function quotaIdentity(provider, user)
-    return (provider or "") .. "\n" .. (user or "")
+    return (provider or "") .. "\n" .. (user or ""):lower()
 end
 
 local function balanceTrend(raw)
@@ -100,11 +100,14 @@ function M.quota(payload)
             for _, rawWindow in ipairs(object(card.windows)) do
                 local window = object(rawWindow)
                 local label = text(window.name)
+                local pool = text(window.pool)
                 local left, used = percent(window.remaining), percent(window.used)
                 if not left and used then left = 100 - used end
                 if label and #entry.windows < 8 then
                     entry.windows[#entry.windows + 1] = {
                         label = label, left = left, reset = timestamp(window.resetsAt),
+                        historyLabel = pool and pool .. " · " .. label or label,
+                        chartable = window.unlimited ~= true and not text(window.family),
                     }
                 end
             end
@@ -123,39 +126,19 @@ function M.history(payload)
         for _, rawLine in ipairs(object(row.lines)) do
             local line = object(rawLine)
             local label = text(line.name)
-            if label then
-                local points, current = {}, nil
-                local samples = object(line.points)
-                for index = math.max(1, #samples - 127), #samples do
-                    local point = object(samples[index])
-                    local left, at = percent(point.left), timestamp(point.at)
-                    if at and left then
-                        current = { value = left, at = at, reset = timestamp(point.resetsAt) }
-                        points[#points + 1] = current
-                    end
-                end
-                if current then
-                    local series, earliest = {}, nil
-                    for _, point in ipairs(points) do
-                        if point.reset == current.reset and (not current.reset or point.at < current.reset) then
-                            series[#series + 1] = point
-                            if not earliest then earliest = point end
-                        end
-                    end
-                    local emptyAt
-                    if earliest and current.reset and current.at - earliest.at >= 600000
-                        and earliest.value > current.value and current.value > 0 then
-                        local projected = current.at + (current.at - earliest.at) * current.value
-                            / (earliest.value - current.value)
-                        if projected < current.reset then emptyAt = math.floor(projected) end
-                    end
-                    windows[label] = { points = series, emptyAt = emptyAt }
-                end
-            end
+            if label then windows[label] = object(line.points) end
         end
         result[quotaIdentity(text(row.provider), text(row.user))] = windows
     end
     return result
+end
+
+function M.quotaPoint(raw)
+    local point = object(raw)
+    local at, value = timestamp(point.at), percent(point.left)
+    if at and value then
+        return { at = at, value = value, start = timestamp(point.start), reset = timestamp(point.resetsAt) }
+    end
 end
 
 local function totals(raw)

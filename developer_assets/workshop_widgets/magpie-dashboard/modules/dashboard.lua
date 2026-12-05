@@ -182,20 +182,7 @@ local function chartWithTips(key, height, plot, hints)
     } })
 end
 
-local function windowTrend(account, history)
-    local flat, flatName
-    for _, window in ipairs(account.windows) do
-        local trend = history and history[window.label]
-        local points = trend and trend.points
-        if points and #points > 1 then
-            if points[1].value ~= points[#points].value then return trend, window.label end
-            if not flat then flat, flatName = trend, window.label end
-        end
-    end
-    return flat, flatName
-end
-
-local function quotaTrend(key, trend, label, unit, colors, width, tipLimit)
+local function balanceTrend(key, trend, label, unit, colors, width, tipLimit)
     local points = trend.points
     local first, last = points[1], points[#points]
     if last.at <= first.at then return nil end
@@ -204,9 +191,8 @@ local function quotaTrend(key, trend, label, unit, colors, width, tipLimit)
         minimum, maximum = math.min(minimum, point.value), math.max(maximum, point.value)
     end
     local change = maximum - minimum
-    local padding = change > 0 and change * 0.15 or (unit == "%" and 1 or 0.05)
+    local padding = change > 0 and change * 0.15 or 0.05
     local function format(value)
-        if unit == "%" then return number(value, 1) .. unit end
         if unit ~= "" then return number(value, 2) .. " " .. unit end
         return number(value, 2)
     end
@@ -254,11 +240,55 @@ local function quotaTrend(key, trend, label, unit, colors, width, tipLimit)
     }, 3)
 end
 
+local function quotaTrend(key, curve, colors, width, tipLimit)
+    local label = l10n.tr("lua_widget.magpie_dashboard.remaining_trend", windowLabel(curve.window.label))
+    local legend = l10n.tr("lua_widget.magpie_dashboard.pace_legend")
+    local points, hints = curve.points, {}
+    local count = math.min(tipLimit, 18, math.max(6, math.floor(width / 29)))
+    local span, index = curve.finish - curve.start, 1
+    for i = 1, count do
+        local at = curve.start + math.floor(span * (i - 0.5) / count)
+        while index < #points and points[index + 1].at <= at do index = index + 1 end
+        local point, nextPoint = points[index], points[index + 1]
+        if nextPoint and nextPoint.at - at < at - point.at then point = nextPoint end
+        if at < points[1].at or at > points[#points].at then
+            hints[i] = curve.reset and date(at) .. "\n" .. l10n.tr("lua_widget.magpie_dashboard.even_at",
+                number(100 * (curve.finish - at) / span, 1) .. "%") or legend
+        else
+            local tip = date(point.at) .. "\n" .. label .. " · " .. number(point.value, 1) .. "%"
+            if curve.reset then
+                tip = tip .. "\n" .. l10n.tr("lua_widget.magpie_dashboard.even_at",
+                    number(100 * (curve.finish - point.at) / span, 1) .. "%")
+            end
+            hints[i] = tip
+        end
+    end
+
+    local used = number(100 - (curve.window.left or curve.last), 1) .. "%"
+    local pace = curve.evenUsed and l10n.tr("lua_widget.magpie_dashboard.pace_summary",
+        used, number(curve.evenUsed, 1) .. "%") or number(curve.last, 1) .. "%"
+    local height = 38
+    local plot = view.image({ key = key .. ".line", source = curve.image, width = "fill", height = height,
+        fit = "fill", alt = label, tooltip = #hints == 0 and legend or nil })
+    return column(key .. ".section", {
+        row(key .. ".heading", {
+            text(key .. ".label", label, 11, colors.muted),
+            text(key .. ".pace", pace, 11, colors.text,
+                { width = 202, textAlign = "end", bold = true, tooltip = legend }),
+        }),
+        chartWithTips(key, height, plot, hints),
+        row(key .. ".range", {
+            text(key .. ".start", date(curve.start), 10, colors.muted),
+            text(key .. ".end", date(curve.finish), 10, colors.muted, { textAlign = "end" }),
+        }),
+    }, 3)
+end
+
 local function quotaPage(model, copy, colors, width)
     local slot = model.slots.quota
     if not slot.data or #slot.data == 0 then return { statusCard(copy, colors, slot, copy.noQuota) } end
     -- Keep the chart hit zones within the host's region budget even with many accounts.
-    local fixedTips = 4
+    local fixedTips = 4 + #slot.data
     for _, account in ipairs(slot.data) do
         fixedTips = fixedTips + #account.windows + (account.balance and 1 or 0)
             + (account.resetCount and account.resetCount > 0 and 1 or 0)
@@ -295,24 +325,25 @@ local function quotaPage(model, copy, colors, width)
                     { bold = true, textAlign = "end", tooltip = account.balance }),
             })
         end
-        local history = model.slots.history.data
-        history = history and history[account.id]
-        local trend, label, unit = account.balanceTrend
-        if trend then
-            label = l10n.tr("lua_widget.magpie_dashboard.balance_trend")
-            unit = trend.currency or (account.balance and account.balance:match("^%S+%s+(%a+)$")) or ""
-        else
-            local window
-            trend, window = windowTrend(account, history)
-            if window then label = l10n.tr("lua_widget.magpie_dashboard.remaining_trend", windowLabel(window)) end
-            unit = "%"
-        end
-        if trend then
-            local chart = quotaTrend(key .. ".trend", trend, label, unit, colors, width - 20, tipLimit)
-            if chart then children[#children + 1] = chart end
-            if trend.emptyAt and trend.emptyAt > time.now() then
+        local curve = model.curves[account.id]
+        local balance = account.balanceTrend
+        if curve then
+            children[#children + 1] = quotaTrend(key .. ".trend", curve, colors, width - 20, tipLimit)
+            if curve.lasts then
+                children[#children + 1] = text(key .. ".estimate",
+                    l10n.tr("lua_widget.magpie_dashboard.lasts_until_reset"), 11, colors.muted)
+            elseif curve.emptyAt and curve.emptyAt > time.now() then
                 children[#children + 1] = text(key .. ".estimate", l10n.tr("lua_widget.magpie_dashboard.estimate",
-                    date(trend.emptyAt)), 11, colors.muted)
+                    date(curve.emptyAt)), 11, colors.muted)
+            end
+        elseif balance then
+            local label = l10n.tr("lua_widget.magpie_dashboard.balance_trend")
+            local unit = balance.currency or (account.balance and account.balance:match("^%S+%s+(%a+)$")) or ""
+            local chart = balanceTrend(key .. ".trend", balance, label, unit, colors, width - 20, tipLimit)
+            if chart then children[#children + 1] = chart end
+            if balance.emptyAt and balance.emptyAt > time.now() then
+                children[#children + 1] = text(key .. ".estimate", l10n.tr("lua_widget.magpie_dashboard.estimate",
+                    date(balance.emptyAt)), 11, colors.muted)
             end
         end
         if account.resetCount and account.resetCount > 0 then
@@ -389,15 +420,22 @@ local function usagePage(model, copy, colors, width)
             row("usage.metrics.two", { stats[3], stats[4] }) }
     end
     local chart = { buttons("metric", { "tokens", "cost", "calls" }, model.metric, copy, colors) }
-    local values, hints = {}, {}
+    local values, hints, peak = {}, {}, 0
     for i, point in ipairs(usage.series) do
         values[i] = point[model.metric] or 0
+        peak = math.max(peak, values[i])
         local precise = model.metric == "cost" and money(point.cost, point.unpriced)
             or number(values[i])
         hints[i] = (point.label and point.label .. "\n" or "") .. copy[model.metric] .. " · " .. precise
     end
     if #values > 0 then
+        -- Host data-series values are bounded. Scaling all bins together
+        -- preserves their proportions while the tooltips keep exact counts.
+        if peak > 0 then
+            for i, value in ipairs(values) do values[i] = value / peak end
+        end
         local plot = view.barChart({ key = "usage.chart.bars", values = values, width = "fill", height = 77,
+            min = 0, max = 1,
             style = { foreground = colors.accent }, accessibility = { label = copy[model.metric] } })
         chart[#chart + 1] = chartWithTips("usage.chart", 77, plot, hints)
         local first, last = usage.series[1].label, usage.series[#values].label
@@ -473,15 +511,15 @@ local function footer(model, copy)
     if slot.error and slot.data then
         return copy.stale .. " · " .. copy[slot.error]
     end
-    if slot.updated then return l10n.tr("lua_widget.magpie_dashboard.updated", date(slot.updated, true)) end
     return ""
 end
 
 function M.build(context, model)
     local copy = labels()
-    local colors, chrome = palette(context, model.cardTone), palette(context, context.theme.mode)
-    local width = context.layoutSize.width - 20
-    local nodes = {
+    local chrome = palette(context, context.theme.mode)
+    local colors = model.cardTone == "follow" and chrome or palette(context, model.cardTone)
+    local width = context.layoutSize.width - 24
+    local chromeNodes = {
         row("header", {
             text("name", copy.name, 17, nil, { bold = true }),
             button("refresh", copy.refresh, "refresh", nil, false, chrome, "auto", 26),
@@ -492,16 +530,26 @@ function M.build(context, model)
     if model.page == "quota" then
         content = quotaPage(model, copy, colors, width)
     elseif model.page == "usage" then
-        nodes[#nodes + 1] = usageTools(model, copy, chrome, width)
+        chromeNodes[#chromeNodes + 1] = usageTools(model, copy, chrome, width)
         content = usagePage(model, copy, colors, width)
     else
         content = routePage(model, copy, colors)
     end
-    nodes[#nodes + 1] = view.scroll({ key = "scroll." .. model.page, width = "fill", height = "fill",
-        children = { column("content." .. model.page, content, 7) } })
+    local nodes = {
+        view.column({ key = "chrome", width = "fill", padding = { horizontal = 10, top = 10 },
+            children = chromeNodes, gap = 5 }),
+        view.scroll({ key = "scroll." .. model.page, width = "fill", height = "fill", edgeFade = 14,
+            children = {
+                view.column({ key = "content." .. model.page, width = "fill", gap = 7, alignItems = "stretch",
+                    padding = { left = 10, right = 14, bottom = 10 }, children = content }),
+            } }),
+    }
     local status = footer(model, copy)
-    if status ~= "" then nodes[#nodes + 1] = text("footer", status, 10, "textSecondary", { height = 17 }) end
-    return view.column({ key = "dashboard", width = "fill", height = "fill", padding = 10, gap = 5,
+    if status ~= "" then
+        nodes[#nodes + 1] = view.column({ key = "footer-area", width = "fill", padding = { horizontal = 10 },
+            children = { text("footer", status, 10, "textSecondary", { height = 19 }) } })
+    end
+    return view.column({ key = "dashboard", width = "fill", height = "fill", gap = 5,
         alignItems = "stretch", children = nodes })
 end
 
