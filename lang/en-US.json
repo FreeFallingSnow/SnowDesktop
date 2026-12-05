@@ -3140,5 +3140,10 @@
   "settings.gameMode.overlay.extreme.restore": "Click the overlay to restore the desktop",
   "settings.gameMode.overlay.extreme.error": "Could not pause the desktop. Game Mode has ended.",
   "settings.gameMode.overlay.extreme.launchHint": "Launching SnowDesktop again also restores it",
-  "settings.gameMode.overlay.extreme.restoreError": "Could not restore the desktop. Try the shortcut again or relaunch SnowDesktop."
+  "settings.gameMode.overlay.extreme.restoreError": "Could not restore the desktop. Try the shortcut again or relaunch SnowDesktop.",
+  "settings.gameMode.overview.title": "Reduce resource usage while gaming",
+  "settings.gameMode.overview.defaultBehavior": "SnowDesktop pauses rendering for desktop widgets fully covered by a maximized or fullscreen window. Rendering resumes when they are visible again.",
+  "settings.gameMode.overview.whenToUse": "If another display has many animated or live-updating widgets, they can still compete with your game for resources. Turn on Game Mode to pause those desktop widgets too.",
+  "settings.gameMode.overview.pauseDesktop": "For more memory and VRAM savings, click “Pause desktop” on the Game Mode overlay. Restore with the shortcut, by clicking the overlay, or by launching SnowDesktop again.",
+  "settings.gameMode.overview.fullscreenProtection": "Fullscreen protection can restrict Dock activation and keyboard focus in fullscreen apps, depending on the selected policy, so opening the Dock does not send your game to the background."
 }

@@ -3140,5 +3140,10 @@
   "settings.gameMode.overlay.extreme.restore": "Haz clic en la superposición para restaurar el escritorio",
   "settings.gameMode.overlay.extreme.error": "No se pudo pausar el escritorio. Se salió del modo de juego.",
   "settings.gameMode.overlay.extreme.launchHint": "También puedes volver a abrir SnowDesktop",
-  "settings.gameMode.overlay.extreme.restoreError": "No se pudo restaurar el escritorio. Vuelve a usar el atajo o abre SnowDesktop de nuevo."
+  "settings.gameMode.overlay.extreme.restoreError": "No se pudo restaurar el escritorio. Vuelve a usar el atajo o abre SnowDesktop de nuevo.",
+  "settings.gameMode.overview.title": "Reduce el consumo de recursos al jugar",
+  "settings.gameMode.overview.defaultBehavior": "SnowDesktop pausa el dibujo de los componentes del escritorio que quedan totalmente cubiertos por una ventana maximizada o en pantalla completa. El dibujo se reanuda cuando vuelven a verse.",
+  "settings.gameMode.overview.whenToUse": "Si otra pantalla tiene muchos componentes animados o que se actualizan en vivo, pueden competir con el juego por recursos. Activa el modo de juego para pausarlos también.",
+  "settings.gameMode.overview.pauseDesktop": "Para liberar más memoria y VRAM, selecciona «Pausar escritorio» en la superposición del modo de juego. Para restaurarlo, usa el atajo, haz clic en la superposición o vuelve a abrir SnowDesktop.",
+  "settings.gameMode.overview.fullscreenProtection": "Según la opción elegida, la protección de pantalla completa puede limitar la activación del Dock o el foco del teclado, para evitar que el juego pase a segundo plano."
 }

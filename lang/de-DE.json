@@ -3140,5 +3140,10 @@
   "settings.gameMode.overlay.extreme.restore": "Zum Wiederherstellen auf die Einblendung klicken",
   "settings.gameMode.overlay.extreme.error": "Der Desktop konnte nicht pausiert werden. Der Spielmodus wurde beendet.",
   "settings.gameMode.overlay.extreme.launchHint": "Auch ein erneuter Start von SnowDesktop stellt ihn wieder her",
-  "settings.gameMode.overlay.extreme.restoreError": "Der Desktop konnte nicht wiederhergestellt werden. Tastenkürzel erneut drücken oder SnowDesktop neu starten."
+  "settings.gameMode.overlay.extreme.restoreError": "Der Desktop konnte nicht wiederhergestellt werden. Tastenkürzel erneut drücken oder SnowDesktop neu starten.",
+  "settings.gameMode.overview.title": "Ressourcen beim Spielen sparen",
+  "settings.gameMode.overview.defaultBehavior": "SnowDesktop pausiert das Zeichnen von Desktop-Widgets, die vollständig von einem maximierten Fenster oder Vollbildfenster verdeckt sind. Sobald sie wieder sichtbar sind, werden sie erneut gezeichnet.",
+  "settings.gameMode.overview.whenToUse": "Viele animierte oder laufend aktualisierte Widgets auf einem anderen Bildschirm können dem Spiel Ressourcen entziehen. Der Spielmodus pausiert auch diese Desktop-Widgets.",
+  "settings.gameMode.overview.pauseDesktop": "Für mehr freien Arbeits- und Grafikspeicher „Desktop pausieren“ in der Spielmodus-Einblendung wählen. Zum Wiederherstellen das Tastenkürzel verwenden, auf die Einblendung klicken oder SnowDesktop erneut starten.",
+  "settings.gameMode.overview.fullscreenProtection": "Der Vollbildschutz kann je nach Einstellung das Aufrufen des Docks und die Übernahme des Tastaturfokus einschränken, damit das Spiel im Vordergrund bleibt."
 }

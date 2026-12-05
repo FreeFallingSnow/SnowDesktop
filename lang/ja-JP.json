@@ -3140,5 +3140,10 @@
   "settings.gameMode.overlay.extreme.restore": "オーバーレイをクリックしてデスクトップを復元",
   "settings.gameMode.overlay.extreme.error": "デスクトップを一時停止できませんでした。ゲーム モードを終了しました。",
   "settings.gameMode.overlay.extreme.launchHint": "SnowDesktop をもう一度起動しても復元できます",
-  "settings.gameMode.overlay.extreme.restoreError": "デスクトップを復元できませんでした。ショートカットを再度押すか、SnowDesktop をもう一度起動してください。"
+  "settings.gameMode.overlay.extreme.restoreError": "デスクトップを復元できませんでした。ショートカットを再度押すか、SnowDesktop をもう一度起動してください。",
+  "settings.gameMode.overview.title": "ゲーム中にリソースを節約する",
+  "settings.gameMode.overview.defaultBehavior": "SnowDesktop は、最大化ウィンドウや全画面ウィンドウで完全に隠れたデスクトップ ウィジェットの描画を一時停止します。再表示されると描画を再開します。",
+  "settings.gameMode.overview.whenToUse": "ほかの画面でアニメーションやリアルタイム更新を行うウィジェットが多い場合、ゲームとリソースを取り合うことがあります。ゲーム モードをオンにすると、これらのウィジェットも一時停止します。",
+  "settings.gameMode.overview.pauseDesktop": "メモリと VRAM をさらに解放するには、ゲーム モードのオーバーレイで「デスクトップを一時停止」を選びます。ショートカット、オーバーレイのクリック、または SnowDesktop の再起動で復元できます。",
+  "settings.gameMode.overview.fullscreenProtection": "全画面保護では、設定に応じて全画面アプリでの Dock の呼び出しやキーボード フォーカスの取得を制限し、ゲームを前面に保ちます。"
 }

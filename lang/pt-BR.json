@@ -3140,5 +3140,10 @@
   "settings.gameMode.overlay.extreme.restore": "Clique na sobreposição para restaurar a área de trabalho",
   "settings.gameMode.overlay.extreme.error": "Não foi possível pausar a área de trabalho. O modo de jogo foi encerrado.",
   "settings.gameMode.overlay.extreme.launchHint": "Reabrir o SnowDesktop também restaura a área de trabalho",
-  "settings.gameMode.overlay.extreme.restoreError": "Não foi possível restaurar a área de trabalho. Use o atalho novamente ou reabra o SnowDesktop."
+  "settings.gameMode.overlay.extreme.restoreError": "Não foi possível restaurar a área de trabalho. Use o atalho novamente ou reabra o SnowDesktop.",
+  "settings.gameMode.overview.title": "Reduza o uso de recursos ao jogar",
+  "settings.gameMode.overview.defaultBehavior": "O SnowDesktop pausa a renderização de componentes da área de trabalho totalmente cobertos por uma janela maximizada ou em tela cheia. A renderização volta quando eles ficam visíveis.",
+  "settings.gameMode.overview.whenToUse": "Muitos componentes animados ou atualizados em tempo real em outra tela ainda podem disputar recursos com o jogo. Ative o modo de jogo para pausá-los também.",
+  "settings.gameMode.overview.pauseDesktop": "Para liberar mais memória e VRAM, clique em “Pausar área de trabalho” na sobreposição do modo de jogo. Restaure com o atalho, clicando na sobreposição ou reabrindo o SnowDesktop.",
+  "settings.gameMode.overview.fullscreenProtection": "Conforme a opção escolhida, a proteção de tela cheia pode restringir a abertura do Dock e o foco do teclado para evitar que o jogo vá para segundo plano."
 }

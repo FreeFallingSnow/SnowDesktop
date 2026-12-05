@@ -3140,5 +3140,10 @@
   "settings.gameMode.overlay.extreme.restore": "오버레이를 클릭하여 바탕 화면 복원",
   "settings.gameMode.overlay.extreme.error": "바탕 화면을 일시 정지할 수 없어 게임 모드를 종료했습니다.",
   "settings.gameMode.overlay.extreme.launchHint": "SnowDesktop을 다시 실행해도 복원됩니다",
-  "settings.gameMode.overlay.extreme.restoreError": "바탕 화면을 복원할 수 없습니다. 단축키를 다시 누르거나 SnowDesktop을 다시 실행하세요."
+  "settings.gameMode.overlay.extreme.restoreError": "바탕 화면을 복원할 수 없습니다. 단축키를 다시 누르거나 SnowDesktop을 다시 실행하세요.",
+  "settings.gameMode.overview.title": "게임 중 리소스 사용량 줄이기",
+  "settings.gameMode.overview.defaultBehavior": "SnowDesktop은 최대화 또는 전체 화면 창에 완전히 가려진 바탕 화면 위젯의 렌더링을 일시 정지합니다. 다시 보이면 렌더링을 재개합니다.",
+  "settings.gameMode.overview.whenToUse": "다른 화면에 애니메이션이나 실시간 업데이트 위젯이 많으면 게임에 필요한 리소스를 사용할 수 있습니다. 게임 모드를 켜면 해당 위젯도 일시 정지됩니다.",
+  "settings.gameMode.overview.pauseDesktop": "메모리와 VRAM을 더 확보하려면 게임 모드 오버레이에서 ‘바탕 화면 일시 정지’를 선택하세요. 단축키를 누르거나 오버레이를 클릭하거나 SnowDesktop을 다시 실행하면 복원됩니다.",
+  "settings.gameMode.overview.fullscreenProtection": "전체 화면 보호는 선택한 방식에 따라 전체 화면에서 Dock을 열거나 Dock에 키보드 포커스를 주는 것을 제한해 게임을 전면에 유지합니다."
 }

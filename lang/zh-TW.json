@@ -3140,5 +3140,10 @@
   "settings.gameMode.overlay.extreme.restore": "點擊遮罩恢復桌面",
   "settings.gameMode.overlay.extreme.error": "無法暫停桌面，已退出遊戲模式。",
   "settings.gameMode.overlay.extreme.launchHint": "也可再次啟動 SnowDesktop 恢復",
-  "settings.gameMode.overlay.extreme.restoreError": "無法恢復桌面。請再按一次恢復快速鍵，或再次啟動 SnowDesktop。"
+  "settings.gameMode.overlay.extreme.restoreError": "無法恢復桌面。請再按一次恢復快速鍵，或再次啟動 SnowDesktop。",
+  "settings.gameMode.overview.title": "遊戲時如何減少資源用量",
+  "settings.gameMode.overview.defaultBehavior": "SnowDesktop 預設會暫停被最大化或全螢幕視窗完全遮住的桌面元件繪製。元件重新露出時會恢復。",
+  "settings.gameMode.overview.whenToUse": "如果其他螢幕上有大量動畫或即時更新的元件，它們仍可能占用遊戲需要的資源。此時可以開啟遊戲模式，暫停這些桌面元件。",
+  "settings.gameMode.overview.pauseDesktop": "想進一步釋放記憶體和顯示記憶體，可在遊戲模式遮罩上點擊「暫停桌面」。之後用恢復快速鍵、點擊遮罩或再次啟動 SnowDesktop 恢復。",
+  "settings.gameMode.overview.fullscreenProtection": "全螢幕保護可依選擇的策略限制在全螢幕時喚出 Dock 或讓 Dock 接管鍵盤焦點，避免遊戲因此切換至背景。"
 }
