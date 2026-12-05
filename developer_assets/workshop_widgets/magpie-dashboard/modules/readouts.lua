@@ -8,8 +8,8 @@ local M = {
         routing = { "route", "routeCalls", "routeTokens" },
     },
     defaults = {
-        quota = { "remaining", "pace" },
-        usage = { "tokens", "calls", "cost" },
+        quota = { "remaining", "pace", "balance" },
+        usage = { "tokens", "calls", "cost", "cache" },
         routing = { "route", "routeCalls" },
     },
     sources = {
@@ -27,7 +27,7 @@ function M.labels()
         routing = l10n.tr("lua_widget.magpie_dashboard.routing"),
         remaining = l10n.tr("lua_widget.magpie_dashboard.readout_remaining"),
         pace = l10n.tr("lua_widget.magpie_dashboard.pace_delta"),
-        balance = l10n.tr("lua_widget.magpie_dashboard.balance"),
+        balance = l10n.tr("lua_widget.magpie_dashboard.readout_balance"),
         tokens = l10n.tr("lua_widget.magpie_dashboard.readout_tokens"),
         calls = l10n.tr("lua_widget.magpie_dashboard.readout_calls"),
         cost = l10n.tr("lua_widget.magpie_dashboard.readout_cost"),
@@ -148,7 +148,7 @@ function M.quota(account, model, now, window)
     end
     local expected = quotaCurve.evenUsage(window, now, reset, start)
     local used = 100 - window.left
-    return window, used, expected, expected and used - expected
+    return window, used, expected, expected and expected - used
 end
 
 function M.pace(account, model, now)
@@ -180,8 +180,8 @@ local function quotaMetric(id, model, result, now, selectedAccount)
     for _, account in ipairs(accounts) do
         if id == "balance" and account.balance then
             result.value = account.balance
-            local amount, _, compact = M.balanceValue(account.balance)
-            result.short = compact or amount
+            local amount, unit, compact = M.balanceValue(account.balance)
+            result.short = (compact or amount) .. (unit or "")
             result.note, result.accountName = account.name, account.name
             return
         elseif id ~= "balance" then
@@ -199,22 +199,11 @@ local function quotaMetric(id, model, result, now, selectedAccount)
             elseif delta then
                 result.short = M.signedPoints(delta)
                 result.value = M.pointsLabel(result.short)
-                result.tone = delta > 0 and "warning" or (delta < 0 and "positive" or nil)
+                result.tone = delta < 0 and "warning" or (delta > 0 and "positive" or nil)
                 result.note = account.name .. " · " .. M.windowTitle(window) .. "\n"
                     .. l10n.tr("lua_widget.magpie_dashboard.pace_summary",
-                    M.number(used, 1) .. "%", M.number(expected, 1) .. "%")
+                    M.number(100 - used, 1) .. "%", M.number(100 - expected, 1) .. "%")
                 result.accountName = account.name
-                return
-            end
-        end
-    end
-    if id == "remaining" then
-        for _, account in ipairs(accounts) do
-            if account.balance then
-                local amount, _, compact = M.balanceValue(account.balance)
-                result.value, result.short = account.balance, compact or amount
-                result.label = l10n.tr("lua_widget.magpie_dashboard.balance")
-                result.note, result.accountName = account.name, account.name
                 return
             end
         end

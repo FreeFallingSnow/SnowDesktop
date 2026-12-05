@@ -500,14 +500,15 @@ local function desktop(context, model)
     return summary.build(context, model)
 end
 
-local fields = display.fields(hasBar)
+local fields, groups = display.fields(hasBar)
+local advanced = groups and "advanced" or nil
 fields[#fields + 1] = {
-    key = "gatewayPort", type = "int", label = l10n.tr("lua_widget.magpie_dashboard.port"),
+    key = "gatewayPort", type = "int", group = advanced, label = l10n.tr("lua_widget.magpie_dashboard.port"),
     default = 3425, min = 1, max = 65535,
     agentDescription = "TCP port of the local Magpie gateway. The widget sends read-only HTTP GET requests to 127.0.0.1 on this port. The default is 3425. Match the gateway address shown in Magpie if its port was changed.",
 }
 fields[#fields + 1] = {
-    key = "cardTone", type = "select", label = l10n.tr("lua_widget.magpie_dashboard.card_tone"),
+    key = "cardTone", type = "select", group = advanced, label = l10n.tr("lua_widget.magpie_dashboard.card_tone"),
     default = "follow", options = { "follow", "light", "dark" },
     optionLabels = {
         l10n.tr("lua_widget.magpie_dashboard.card_follow"),
@@ -535,5 +536,5 @@ return widget.define({
     } or nil,
     dock = hasBar and { size = bar.size, render = bar.render } or nil,
     event = event,
-    settings = { fields = fields },
+    settings = { fields = fields, groups = groups },
 })

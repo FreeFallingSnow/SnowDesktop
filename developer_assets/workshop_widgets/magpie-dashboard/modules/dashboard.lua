@@ -139,12 +139,12 @@ end
 
 local function quotaComparison(key, used, even, delta, colors)
     local legend = l10n.tr("lua_widget.magpie_dashboard.pace_legend")
-    local tone = delta > 0 and colors.warning or (delta < 0 and colors.positive or colors.text)
+    local tone = delta < 0 and colors.warning or (delta > 0 and colors.positive or colors.text)
     return row(key, {
-        paceMetric(key .. ".used", l10n.tr("lua_widget.magpie_dashboard.pace_used"),
-            number(used, 1) .. "%", colors.text, "start", legend),
-        paceMetric(key .. ".even", l10n.tr("lua_widget.magpie_dashboard.pace_even"),
-            number(even, 1) .. "%", colors.text, "center", legend),
+        paceMetric(key .. ".actual", l10n.tr("lua_widget.magpie_dashboard.pace_actual_remaining"),
+            number(100 - used, 1) .. "%", colors.text, "start", legend),
+        paceMetric(key .. ".even", l10n.tr("lua_widget.magpie_dashboard.pace_even_remaining"),
+            number(100 - even, 1) .. "%", colors.text, "center", legend),
         paceMetric(key .. ".gap", l10n.tr("lua_widget.magpie_dashboard.pace_delta"),
             readings.signedPoints(delta) .. " pp", tone, "end", readings.pointsLabel(readings.signedPoints(delta))),
     }, 6)
@@ -196,12 +196,8 @@ local function quotaCard(model, account, copy, colors, width, tipLimit, index, f
     end
     local children = {}
     if not focus then children[1] = row(key .. ".heading", heading) end
-    local identity = account.user
     if focus and account.plan then
-        identity = identity and identity .. " · " .. account.plan or account.plan
-    end
-    if identity then
-        children[#children + 1] = text(key .. ".account", identity, 11, colors.muted, { height = 15 })
+        children[#children + 1] = text(key .. ".plan", account.plan, 11, colors.muted, { height = 15 })
     end
 
     local estimate
@@ -515,7 +511,7 @@ local function surfaceView(context, model, focus, account)
         view.scroll({ key = "scroll." .. pageKey, width = "fill", height = "fill", edgeFade = 12,
             children = {
                 view.column({ key = "content." .. pageKey, width = "fill", gap = 8, alignItems = "stretch",
-                    padding = { left = 10, right = 14, bottom = 10 }, children = content }),
+                    padding = { horizontal = 10, bottom = 10 }, children = content }),
             } }),
     }
     local status = footer(model, copy, focus and "quota" or model.page)

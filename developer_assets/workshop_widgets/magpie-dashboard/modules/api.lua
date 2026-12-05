@@ -53,12 +53,6 @@ local function percent(value)
     return n and math.max(0, math.min(100, n))
 end
 
-local function masked(value)
-    if not value then return nil end
-    local first = utf8.offset(value, 2)
-    return (first and value:sub(1, first - 1) or value) .. "•••"
-end
-
 local function quotaIdentity(provider, user)
     return (provider or "") .. "\n" .. (user or ""):lower()
 end
@@ -94,7 +88,7 @@ function M.quota(payload)
             local id = identities[identity] == 1 and identity or identity .. "\n" .. identities[identity]
             local entry = {
                 id = id, historyId = quotaIdentity(provider, user),
-                name = name, user = masked(user), plan = text(card.plan),
+                name = name, plan = text(card.plan),
                 balance = text(card.balance), resetCount = number(resets.count),
                 balanceTrend = balanceTrend(card.balanceTrend),
                 resetExpiry = timestamp(resets["until"]),
