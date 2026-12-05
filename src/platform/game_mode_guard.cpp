@@ -1,5 +1,7 @@
 #include "game_mode_guard.h"
 
+#include "common/constants.h"
+#include "platform/single_instance.h"
 #include "ui/render/game_mode_guard_overlay.h"
 
 #include <shellapi.h>
@@ -26,6 +28,7 @@ constexpr wchar_t kGuardReleased[] = L"Local\\FreeFallingSnow.SnowDesktop.Extrem
 constexpr wchar_t kControllerClass[] = L"SnowDesktopExtremeGameControl";
 constexpr DWORD kPrepareTimeoutMs = 4500;
 constexpr DWORD kResumeTimeoutMs = 30000;
+constexpr DWORD kLegacyLaunchIntervalMs = 250;
 constexpr UINT kRestoreMessage = WM_APP + 1;
 constexpr int kRestoreHotkey = 1;
 
@@ -156,10 +159,23 @@ public:
         overlay_->Show();
         while (!closed_)
         {
-            const DWORD wait = MsgWaitForMultipleObjects(1, &request, FALSE, INFINITE, QS_ALLINPUT);
+            const DWORD wait = MsgWaitForMultipleObjectsEx(
+                1, &request, kLegacyLaunchIntervalMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if (wait == WAIT_OBJECT_0)
                 return ERROR_SUCCESS; // The new launcher will own desktop startup.
             if (wait == WAIT_FAILED) return GetLastError();
+            // Older releases do not know the guard's event. They take the
+            // shared host mutex or publish the stable desktop control window.
+            // Retire the mask and shortcut as soon as that startup is visible.
+            if (wait == WAIT_TIMEOUT)
+            {
+                const Handle legacyHost(OpenMutexW(SYNCHRONIZE, FALSE, single_instance::kMutexName));
+                if (legacyHost.IsValid() ||
+                    (FindWindowW(kControlWindowClassName, L"SnowDesktopControl") &&
+                        single_instance::FindExistingInstance(0).has_value()))
+                    return ERROR_SUCCESS;
+                continue;
+            }
             MSG message{};
             while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
             {
@@ -174,8 +190,12 @@ public:
                 if (WaitForSingleObject(request, 0) == WAIT_OBJECT_0)
                     return ERROR_SUCCESS;
                 if (StartRestoreProcess(executable) != ERROR_SUCCESS)
+                {
+                    active_ = false;
+                    overlay_->Clear();
                     MessageBoxW(window_, presentation_.error.c_str(), presentation_.title.c_str(),
                         MB_OK | MB_ICONERROR);
+                }
                 else
                     return ERROR_SUCCESS;
             }
@@ -265,7 +285,7 @@ DWORD Start(const Presentation& presentation)
     AppendArgument(command, std::to_wstring(presentation.virtualKey));
     AppendArgument(command, presentation.light ? L"1" : L"0");
     for (const auto& text : {presentation.title, presentation.reason, presentation.shortcut,
-            presentation.dismiss, presentation.error})
+            presentation.dismiss, presentation.launchHint, presentation.error})
         AppendArgument(command, text);
 
     STARTUPINFOEXW startup{};
@@ -310,7 +330,7 @@ std::optional<int> TryRun(HINSTANCE instance, std::wstring_view arguments)
         wchar_t** argv;
         ~ArgsScope() { if (argv) LocalFree(argv); }
     } argsScope{argv};
-    if (!argv || count != 13 || std::wstring_view(argv[1]) != kGuardArgument)
+    if (!argv || count != 14 || std::wstring_view(argv[1]) != kGuardArgument)
         return ERROR_INVALID_PARAMETER;
 
     const Handle parent(reinterpret_cast<HANDLE>(ReadNumber(argv[2])));
@@ -329,7 +349,7 @@ std::optional<int> TryRun(HINSTANCE instance, std::wstring_view arguments)
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const Presentation presentation{static_cast<UINT>(modifiers), static_cast<UINT>(key),
-        light == L"1", argv[8], argv[9], argv[10], argv[11], argv[12]};
+        light == L"1", argv[8], argv[9], argv[10], argv[11], argv[12], argv[13]};
     Signals signals;
     signals.released.Attach(CreateNewEvent(kGuardReleased));
     if (!signals.released.IsValid()) return static_cast<int>(GetLastError());

@@ -16,6 +16,7 @@ struct Presentation
     std::wstring reason;
     std::wstring shortcut;
     std::wstring dismiss;
+    std::wstring launchHint;
     std::wstring error;
 };
 

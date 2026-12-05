@@ -1390,6 +1390,8 @@ private:
     enum class GameModeTrigger { None, Shortcut, ListedGame, Fullscreen };
     void ToggleGameModeHotkey(UINT modifiers, UINT virtualKey);
     void ExitGameMode();
+    RECT GameModePauseButtonAt(POINT point) const;
+    void UpdateGameModePauseHover(std::optional<POINT> point);
     void HandleDesktopGameModeMaskClick(POINT point);
     void EnterExtremeGameMode();
     [[nodiscard]] GameModeTrigger GetAutomaticGameModeTrigger(HWND foreground);
@@ -4439,6 +4441,7 @@ private:
         bool informationMasked = false;
         bool reclaimResources = false;
         ULONGLONG reclaimAt = 0;
+        RECT hoveredPauseButton{};
         bool refreshQueued = false;
         bool hotkeyRegistered = false;
         UINT hotkeyModifiers = 0;

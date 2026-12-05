@@ -13,7 +13,7 @@ struct GameModeMaskLayout
     LONG titleTop = 0;
     LONG titleHeight = 0;
     LONG lineHeight = 0;
-    RECT extremeButton{};
+    RECT pauseButton{};
 };
 
 inline GameModeMaskLayout GetGameModeMaskLayout(RECT bounds, UINT dpi)
@@ -22,12 +22,12 @@ inline GameModeMaskLayout GetGameModeMaskLayout(RECT bounds, UINT dpi)
     const LONG titleHeight = static_cast<LONG>(36.f * scale);
     const LONG lineHeight = static_cast<LONG>(21.f * scale);
     const LONG buttonMargin = static_cast<LONG>(12.f * scale);
-    const LONG buttonHeight = static_cast<LONG>(36.f * scale);
+    const LONG buttonHeight = static_cast<LONG>(32.f * scale);
     const LONG totalHeight = titleHeight + lineHeight * 3 + buttonMargin + buttonHeight;
     const LONG titleTop = bounds.top + (bounds.bottom - bounds.top - totalHeight) / 2;
     const LONG buttonTop = titleTop + titleHeight + lineHeight * 3 + buttonMargin;
     const LONG availableWidth = std::max<LONG>(0, bounds.right - bounds.left);
-    const LONG width = std::min(availableWidth, static_cast<LONG>(280.f * scale));
+    const LONG width = std::min(availableWidth, static_cast<LONG>(184.f * scale));
     const LONG left = bounds.left + (availableWidth - width) / 2;
     return {titleTop, titleHeight, lineHeight, {left, buttonTop, left + width, buttonTop + buttonHeight}};
 }

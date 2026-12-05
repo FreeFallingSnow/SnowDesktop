@@ -11,11 +11,9 @@ namespace snowdesktop::game_mode_guard
 {
 namespace
 {
-constexpr wchar_t kDimClass[] = L"SnowDesktopExtremeGameDim";
-constexpr wchar_t kCardClass[] = L"SnowDesktopExtremeGameCard";
-constexpr int kCardId = 2;
-constexpr int kCardWidth = 440;
-constexpr int kCardHeight = 174;
+constexpr wchar_t kOverlayClass[] = L"SnowDesktopExtremeGameMask";
+constexpr int kCardWidth = 500;
+constexpr int kCardHeight = 208;
 
 struct MonitorArea
 {
@@ -61,12 +59,9 @@ bool Overlay::Prepare()
     wc.lpfnWndProc = WindowProc;
     wc.hInstance = instance_;
     wc.hCursor = LoadCursorW(nullptr, IDC_HAND);
-    for (const auto* name : {kDimClass, kCardClass})
-    {
-        wc.lpszClassName = name;
-        if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
-            return false;
-    }
+    wc.lpszClassName = kOverlayClass;
+    if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        return false;
 
     const HWND desktop = FindDesktopWindows().host;
     if (!desktop) return false;
@@ -83,33 +78,20 @@ bool Overlay::Prepare()
         const int width = bounds.right - bounds.left;
         const int height = bounds.bottom - bounds.top;
         if (width <= 0 || height <= 0) continue;
-        const HWND dim = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE, kDimClass,
+        const HWND mask = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE, kOverlayClass,
             presentation_.title.c_str(), WS_CHILD | WS_CLIPSIBLINGS,
             bounds.left, bounds.top, width, height, desktop, nullptr, instance_, this);
-        if (!dim)
+        if (!mask)
         {
             Clear();
             return false;
         }
-        windows_.push_back(dim);
-        if (!SetLayeredWindowAttributes(dim, 0, HighContrast() ? 128 : 61, LWA_ALPHA))
+        windows_.push_back(mask);
+        if (!Render(mask, width, height, monitor.dpi))
         {
             Clear();
             return false;
         }
-
-        const int cardWidth = std::min(width, MulDiv(kCardWidth, monitor.dpi, USER_DEFAULT_SCREEN_DPI));
-        const int cardHeight = std::min(height, MulDiv(kCardHeight, monitor.dpi, USER_DEFAULT_SCREEN_DPI));
-        const HWND card = CreateWindowExW(WS_EX_NOACTIVATE, kCardClass,
-            presentation_.dismiss.c_str(), WS_CHILD | WS_CLIPSIBLINGS,
-            bounds.left + (width - cardWidth) / 2, bounds.top + (height - cardHeight) / 2,
-            cardWidth, cardHeight, desktop, reinterpret_cast<HMENU>(kCardId), instance_, this);
-        if (!card)
-        {
-            Clear();
-            return false;
-        }
-        windows_.push_back(card);
     }
     return !windows_.empty();
 }
@@ -121,12 +103,68 @@ void Overlay::Show()
             SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE);
 }
 
-void Overlay::PaintCard(HWND window, HDC dc) const
+bool Overlay::Render(HWND window, int width, int height, UINT dpi) const
 {
-    RECT bounds{};
-    GetClientRect(window, &bounds);
-    const int width = bounds.right;
-    const int height = bounds.bottom;
+    const HDC dc = CreateCompatibleDC(nullptr);
+    if (!dc) return false;
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* address = nullptr;
+    const HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &address, nullptr, 0);
+    if (!bitmap)
+    {
+        DeleteDC(dc);
+        return false;
+    }
+    const HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
+    if (!oldBitmap || oldBitmap == HGDI_ERROR)
+    {
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        return false;
+    }
+    auto* pixels = static_cast<DWORD*>(address);
+    const DWORD dim = HighContrast() ? 0x80000000 : presentation_.light ? 0x3d3a3a3a : 0x3d000000;
+    std::fill_n(pixels, static_cast<std::size_t>(width) * height, dim);
+
+    const int cardWidth = std::min(width, MulDiv(kCardWidth, dpi, USER_DEFAULT_SCREEN_DPI));
+    const int cardHeight = std::min(height, MulDiv(kCardHeight, dpi, USER_DEFAULT_SCREEN_DPI));
+    const int left = (width - cardWidth) / 2;
+    const int top = (height - cardHeight) / 2;
+    const int corner = MulDiv(20, dpi, USER_DEFAULT_SCREEN_DPI);
+    const HRGN region = CreateRoundRectRgn(left, top, left + cardWidth, top + cardHeight, corner, corner);
+    if (region) SelectClipRgn(dc, region);
+    SetViewportOrgEx(dc, left, top, nullptr);
+    PaintCard(dc, cardWidth, cardHeight);
+    GdiFlush();
+    // GDI leaves the alpha channel unset. Make the card opaque and preserve
+    // the dimming pixels elsewhere in the same premultiplied surface.
+    for (int y = top; y < top + cardHeight; ++y)
+        for (int x = left; x < left + cardWidth; ++x)
+            if (!region || PtInRegion(region, x, y))
+                pixels[static_cast<std::size_t>(y) * width + x] |= 0xff000000;
+    if (region) DeleteObject(region);
+    SelectClipRgn(dc, nullptr);
+    SetViewportOrgEx(dc, 0, 0, nullptr);
+    POINT source{};
+    SIZE size{width, height};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    const bool updated = UpdateLayeredWindow(window, nullptr, nullptr, &size,
+        dc, &source, 0, &blend, ULW_ALPHA) != FALSE;
+    SelectObject(dc, oldBitmap);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    return updated;
+}
+
+void Overlay::PaintCard(HDC dc, int width, int height) const
+{
+    const RECT bounds{0, 0, width, height};
     const bool contrast = HighContrast();
     const COLORREF background = contrast ? GetSysColor(COLOR_WINDOW)
         : presentation_.light ? RGB(245, 245, 245) : RGB(36, 36, 36);
@@ -167,9 +205,10 @@ void Overlay::PaintCard(HWND window, HDC dc) const
     DeleteObject(pen);
 
     line(presentation_.title, 43, 78, 25, FW_SEMIBOLD);
-    line(presentation_.reason, 79, 105, 16, FW_NORMAL);
-    line(presentation_.shortcut, 105, 132, 16, FW_NORMAL);
-    line(presentation_.dismiss, 137, 166, 16, FW_SEMIBOLD);
+    line(presentation_.reason, 79, 106, 16, FW_NORMAL);
+    line(presentation_.shortcut, 106, 133, 16, FW_NORMAL);
+    line(presentation_.dismiss, 138, 166, 16, FW_SEMIBOLD);
+    line(presentation_.launchHint, 169, 196, 15, FW_NORMAL);
 }
 
 LRESULT CALLBACK Overlay::WindowProc(HWND window, UINT message, WPARAM wp, LPARAM lp)
@@ -190,20 +229,6 @@ LRESULT CALLBACK Overlay::WindowProc(HWND window, UINT message, WPARAM wp, LPARA
         return 0;
     case WM_ERASEBKGND:
         return 1;
-    case WM_PAINT:
-    {
-        PAINTSTRUCT paint{};
-        const HDC dc = BeginPaint(window, &paint);
-        if (GetDlgCtrlID(window) == kCardId)
-            self->PaintCard(window, dc);
-        else if (HighContrast())
-            FillRect(dc, &paint.rcPaint, GetSysColorBrush(COLOR_WINDOW));
-        else
-            FillRect(dc, &paint.rcPaint, static_cast<HBRUSH>(
-                GetStockObject(self->presentation_.light ? WHITE_BRUSH : BLACK_BRUSH)));
-        EndPaint(window, &paint);
-        return 0;
-    }
     default:
         return DefWindowProcW(window, message, wp, lp);
     }

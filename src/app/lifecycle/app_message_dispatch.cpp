@@ -348,6 +348,19 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return TRUE;
         }
         if (LOWORD(lp) != HTCLIENT) break;
+        if (hwnd == hwnd_ && gameMode_.active)
+        {
+            POINT point{};
+            if (snowdesktop::private_pointer::CursorPosition(&point) && ScreenToClient(hwnd, &point))
+            {
+                const auto button = GameModePauseButtonAt(point);
+                if (!IsRectEmpty(&button))
+                {
+                    snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_HAND));
+                    return TRUE;
+                }
+            }
+        }
         if (!largeIconSettingsPickKeys_.empty())
         {
             POINT point{};
@@ -598,6 +611,15 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const bool barPointerActive = barWidgetPointer_.window == hwnd;
         if (!snowdesktop::touch_input::CanHover() && !snowdesktop::private_pointer::Active() &&
             !(wp & (MK_LBUTTON | MK_RBUTTON)) && !touchWidgetMove && !barPointerActive) return 0;
+        if (hwnd == hwnd_ && gameMode_.active)
+        {
+            UpdateGameModePauseHover(pt);
+            if (!IsRectEmpty(&gameMode_.hoveredPauseButton))
+            {
+                TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, hwnd, 0};
+                TrackMouseEvent(&tracking);
+            }
+        }
         // The guide owns its captured gesture, including moves outside its
         // bounds. Handle it before passive-hover filtering can discard them.
         if (HandleUsageGuidePointerMove(pt)) return 0;
@@ -735,6 +757,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_MOUSELEAVE:
     {
+        if (hwnd == hwnd_ && gameMode_.active) UpdateGameModePauseHover(std::nullopt);
         // The native backdrop is a sibling HWND behind the D2D content HWND.
         // Updating its region when a hover-only glass widget appears can make
         // TrackMouseEvent report a leave even though the pointer is still on

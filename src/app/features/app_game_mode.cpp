@@ -2,6 +2,7 @@
 #include "common/l10n.h"
 #include "common/utils.h"
 #include "app/dock/dock_platform_helpers.h"
+#include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
 #include "dock/dock_fullscreen_policy.h"
 #include "navigation/navigation_settings.h"
@@ -116,18 +117,39 @@ void DesktopApp::ExitGameMode()
     RefreshGameMode();
 }
 
-void DesktopApp::HandleDesktopGameModeMaskClick(POINT point)
+RECT DesktopApp::GameModePauseButtonAt(POINT point) const
 {
+    if (!gameMode_.active || handlingFloatingPopupInput_ || handlingFloatingDockInput_)
+        return {};
     for (const auto& page : gridPages_)
     {
         if (!PtInRect(&page.bounds, point)) continue;
-        const auto layout = snowdesktop::GetGameModeMaskLayout(page.bounds, page.dpiX);
-        if (PtInRect(&layout.extremeButton, point))
-            EnterExtremeGameMode();
-        else
-            ExitGameMode();
-        return;
+        const auto button = snowdesktop::GetGameModeMaskLayout(page.bounds, page.dpiX).pauseButton;
+        if (PtInRect(&button, point) && !IsPointOccludedByOpenPopup(point) &&
+            !IsPointOccludedByLuaWidgetPanel(point))
+            return button;
+        break;
     }
+    return {};
+}
+
+void DesktopApp::UpdateGameModePauseHover(std::optional<POINT> point)
+{
+    const RECT next = point ? GameModePauseButtonAt(*point) : RECT{};
+    auto& previous = gameMode_.hoveredPauseButton;
+    if (EqualRect(&previous, &next))
+        return;
+    if (hwnd_ && !IsRectEmpty(&previous)) InvalidateRect(hwnd_, &previous, FALSE);
+    previous = next;
+    if (hwnd_ && !IsRectEmpty(&next)) InvalidateRect(hwnd_, &next, FALSE);
+}
+
+void DesktopApp::HandleDesktopGameModeMaskClick(POINT point)
+{
+    if (const auto button = GameModePauseButtonAt(point); !IsRectEmpty(&button))
+        EnterExtremeGameMode();
+    else
+        ExitGameMode();
 }
 
 void DesktopApp::EnterExtremeGameMode()
@@ -149,11 +171,14 @@ void DesktopApp::EnterExtremeGameMode()
         _LW("settings.gameMode.overlay.extreme.reason"),
         std::wstring(_LW("app.settings.hotkey")) + L" · " + FormatNavigationHotkey(shortcut),
         _LW("settings.gameMode.overlay.extreme.restore"),
-        _LW("settings.gameMode.overlay.extreme.error")
+        _LW("settings.gameMode.overlay.extreme.launchHint"),
+        _LW("settings.gameMode.overlay.extreme.restoreError")
     };
 
     const bool released = !wasRegistered || UnregisterHotKey(controlHwnd_, kGameModeHotkeyId);
-    if (released && snowdesktop::game_mode_guard::Start(presentation) == ERROR_SUCCESS)
+    const DWORD error = released ? snowdesktop::game_mode_guard::Start(presentation)
+        : ERROR_HOTKEY_NOT_REGISTERED;
+    if (error == ERROR_SUCCESS)
     {
         CompleteExitRequest();
         return;
@@ -161,7 +186,11 @@ void DesktopApp::EnterExtremeGameMode()
     if (released && wasRegistered)
         gameMode_.hotkeyRegistered = RegisterHotKey(controlHwnd_, kGameModeHotkeyId,
             shortcut.modifiers | MOD_NOREPEAT, shortcut.virtualKey) != FALSE;
-    snowdesktop::operation_feedback::ShowMessageBox(controlHwnd_, presentation.error.c_str(),
+    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, (L"Desktop suspension handoff failed, error=" +
+        std::to_wstring(error)).c_str(), DiagnosticLogLevel::Warning);
+    ExitGameMode();
+    if (hwnd_) UpdateWindow(hwnd_);
+    snowdesktop::operation_feedback::ShowMessageBox(controlHwnd_, _LW("settings.gameMode.overlay.extreme.error"),
         presentation.title.c_str(), MB_OK | MB_ICONERROR);
 }
 
@@ -185,6 +214,7 @@ void DesktopApp::ApplyGameModePresentation(GameModeTrigger trigger)
     if (!desktopChanged && !dockChanged && !informationChanged && !triggerChanged) return;
     gameMode_.trigger = trigger;
     gameMode_.active = active;
+    if (!active) gameMode_.hoveredPauseButton = {};
     gameMode_.dockMasked = dockMasked;
     gameMode_.informationMasked = informationMasked;
     if (desktopChanged || dockChanged || informationChanged) SyncBarWidgetRuntime();
@@ -281,11 +311,14 @@ void DesktopApp::DrawGameModeMask(ID2D1DeviceContext* context, RECT bounds, UINT
         ? FormatNavigationHotkey(shortcut) : _LW("app.settings.hotkey_not_set");
     drawLine(std::wstring(_LW("app.settings.hotkey")) + L" · " + chord, lineHeight, 1.f, false);
     drawLine(_LW("settings.gameMode.overlay.dismiss"), lineHeight, 1.f, false);
-    const auto buttonFill = hc ? snowdesktop::NativeTooltipSystemColor(COLOR_WINDOW)
-        : D2D1::ColorF(light ? 0xf5f5f5 : 0x262626, .78f);
-    const auto border = hc ? ink : D2D1::ColorF(light ? 0x606060 : 0xf2f2f2, .42f);
-    DrawD2DRoundedRectangle(context, layout.extremeButton, 6.f * scale, buttonFill, border, scale);
-    DrawD2DTextEllipsis(context, _LW("settings.gameMode.overlay.extreme.enter"), layout.extremeButton,
-        GetCollectionPopupTextFormat(scale, true), ink,
+    const bool hovered = EqualRect(&layout.pauseButton, &gameMode_.hoveredPauseButton);
+    const auto buttonFill = hc
+        ? snowdesktop::NativeTooltipSystemColor(hovered ? COLOR_HIGHLIGHT : COLOR_WINDOW)
+        : D2D1::ColorF(light ? 0xffffff : 0x161616, hovered ? .86f : .46f);
+    const auto buttonInk = hc && hovered ? snowdesktop::NativeTooltipSystemColor(COLOR_HIGHLIGHTTEXT) : ink;
+    const auto border = hc ? buttonInk : D2D1::ColorF(0, 0.0f);
+    DrawD2DRoundedRectangle(context, layout.pauseButton, 7.f * scale, buttonFill, border, scale);
+    DrawD2DTextEllipsis(context, _LW("settings.gameMode.overlay.extreme.enter"), layout.pauseButton,
+        GetCollectionPopupTextFormat(scale, true), buttonInk,
         DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
 }

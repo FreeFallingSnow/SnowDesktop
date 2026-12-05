@@ -21,7 +21,8 @@ public:
     void Clear();
 
 private:
-    void PaintCard(HWND window, HDC dc) const;
+    bool Render(HWND window, int width, int height, UINT dpi) const;
+    void PaintCard(HDC dc, int width, int height) const;
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wp, LPARAM lp);
 
     HINSTANCE instance_;
