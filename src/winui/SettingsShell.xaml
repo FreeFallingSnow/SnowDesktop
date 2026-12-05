@@ -189,10 +189,10 @@
                         <NavigationViewItem x:Name="IconLibraryItem" Tag="icon-library" />
                     </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
-                <NavigationViewItem x:Name="GameModeItem" Tag="game-mode" />
                 <NavigationViewItem x:Name="WidgetsItem" Tag="widgets" />
                 <NavigationViewItem x:Name="CalendarItem" Tag="calendar" />
                 <NavigationViewItem x:Name="ScreenTimeItem" Tag="screen-time" />
+                <NavigationViewItem x:Name="GameModeItem" Tag="game-mode" />
                 <NavigationViewItem x:Name="BackupItem" Tag="backup-and-data" />
                 <NavigationViewItem x:Name="AgentOperationsItem" Tag="agent-operations">
                     <NavigationViewItem.InfoBadge>

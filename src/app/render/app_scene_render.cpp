@@ -190,6 +190,12 @@ void DesktopApp::DrawStaticBackground(
          ++widgetIndex)
     {
         auto& widgetData = widgets_[widgetIndex];
+        const auto stackOwner = SupportsStorageRenderer(widgetData.type)
+            ? snowdesktop::lua_stack::Owner(widgets_, widgetData.id) : widgets_.size();
+        const auto& surfaceOwner = stackOwner < widgets_.size() ? widgets_[stackOwner] : widgetData;
+        const auto* stackMember = ResolveDesktopStackMember(widgetData);
+        const bool storageOwnsSurface = stackMember && SupportsStorageRenderer(stackMember->type);
+        const bool presentsStackStorage = stackOwner < widgets_.size() && !IsRectEmpty(&widgetData.bounds);
         const bool hasDesktopBounds =
             !IsRectEmptyRect(widgetData.bounds);
         // Dock-exclusive and grouped collections deliberately keep an empty
@@ -201,7 +207,8 @@ void DesktopApp::DrawStaticBackground(
             GetStandaloneWidgetFrameRect(widgetData);
         const bool rollAnimating = IsWidgetHoverExpansionAnimating(widgetData);
         const bool additionalRetention = &widgetData == luaPopupOwner ||
-            (stackIndicatorVisible && luaStackIndicator_.stackId == widgetData.id) ||
+            (stackIndicatorVisible && luaStackIndicator_.stackId == surfaceOwner.id) ||
+            (presentsStackStorage && (surfaceOwner.selected || revealDesktopStackStorage_)) ||
             (rollAnimating && !fadeOnHover);
         const RECT hoverFrame = rollAnimating && fadeOnHover
             ? GetExpandedWidgetFrameRect(widgetData)
@@ -210,14 +217,14 @@ void DesktopApp::DrawStaticBackground(
             (!collectionOccludesPointer || GetInlineFolderPreviewData(widgetData)) &&
             (snowdesktop::touch_input::CanHover() || snowdesktop::private_pointer::Active()) &&
             PtInRect(&hoverFrame, interactionMousePoint) != FALSE;
-        const bool interactionVisible = !widgetData.showOnHoverOnly ||
+        const bool interactionVisible = !surfaceOwner.showOnHoverOnly ||
             ShouldRevealWidgetContents(widgetData, widgetIndex, pointerInHoverFrame, additionalRetention);
         const bool surfaceAvailable =
-            !desktopPassthroughActive_ &&
+            !desktopPassthroughActive_ && !storageOwnsSurface &&
             !(widgetData.type == DesktopWidgetType::Guide &&
                 (draggingDesktopContent || temporaryDragPageGuides_.contains(widgetData.id))) &&
             snowdesktop::widget_visibility_rules::IsDesktopSurfaceVisible(
-                hiddenMode, widgetData.keepWhenDesktopHidden,
+                hiddenMode, surfaceOwner.keepWhenDesktopHidden,
                 hasDesktopBounds, true);
         const bool desktopSurfaceVisible = surfaceAvailable && interactionVisible && !gameMode_.active;
         const bool pageUnavailable =
@@ -253,9 +260,14 @@ void DesktopApp::DrawStaticBackground(
                     id == activeId && desktopSurfaceVisible,
                     id == activeId && keepTopologyHiddenPageRuntimeActive);
         }
+        if (gameMode_.active)
+        {
+            SetDesktopWidgetCompositionVisible(widgetData.id, false, widgetFrame);
+            continue;
+        }
         const bool isPreviewSource =
             mouseDownWidgetIndex_ < widgets_.size() &&
-            &widgetData == &widgets_[mouseDownWidgetIndex_];
+            &surfaceOwner == &widgets_[mouseDownWidgetIndex_];
         const bool previewSourceHidden =
             !(isPreviewSource && luaStackMemberDrag_.Armed()) &&
             snowdesktop::widget_visibility_rules::
@@ -272,21 +284,11 @@ void DesktopApp::DrawStaticBackground(
             snowdesktop::widget_composition_layer_rules::
                 ShouldPresentWidgetSurface(
                     surfaceAvailable, previewSourceHidden || iconEntranceDragged);
-        if (gameMode_.active)
-        {
-            SetDesktopWidgetCompositionVisible(widgetData.id, false, widgetFrame);
-            if (canPresentWidget && !IsGroupedWidget(widgetData) &&
-                widgetData.type != DesktopWidgetType::Guide && intersectsUpdate(widgetFrame, 2))
-                DrawGameModeMask(ctx, widgetFrame,
-                    static_cast<UINT>(std::lround(GetWidgetCellScale(widgetData) * USER_DEFAULT_SCREEN_DPI)),
-                    CurrentPersonalization().contentTheme, true);
-            continue;
-        }
         const bool wantsWidgetSurface = canPresentWidget && interactionVisible;
         const bool presentWidgetSurface = SyncDesktopWidgetPresentationVisibility(
             widgetData, widgetFrame, wantsWidgetSurface,
-            canPresentWidget && fadeOnHover && widgetData.showOnHoverOnly);
-        if (presentWidgetSurface && !IsGroupedWidget(widgetData) &&
+            canPresentWidget && fadeOnHover && surfaceOwner.showOnHoverOnly);
+        if (presentWidgetSurface && (!IsGroupedWidget(widgetData) || presentsStackStorage) &&
             SyncDesktopWidgetOcclusion(widgetData, widgetFrame))
             continue;
         if (!wantsWidgetSurface)
@@ -301,6 +303,14 @@ void DesktopApp::DrawStaticBackground(
         {
             (void)QueueDesktopWidgetComposition(widgetData.id);
         }
+    }
+
+    if (gameMode_.active)
+    {
+        const int contentTheme = CurrentPersonalization().contentTheme;
+        for (const auto& page : gridPages_)
+            if (!IsRectEmpty(&page.bounds) && intersectsUpdate(page.bounds))
+                DrawGameModeMask(ctx, page.bounds, page.dpiX, contentTheme, true);
     }
 
     if (maskDesktopPointer)

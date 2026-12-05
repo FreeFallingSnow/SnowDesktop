@@ -84,9 +84,11 @@ struct GameModePagePresenter::Impl
         protectionTitle.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
         protection.AppendTo(protectionRows);
         presenter_controls::InitializeSettingsGroup(protectionGroup, protectionTitle, protectionRows, cardStyle);
-        root.Children().Append(protectionGroup);
 
-        hotkeyRow.Initialize(hotkey.Root(), 200);
+        hotkey.Root().HorizontalAlignment(mux::HorizontalAlignment::Right);
+        hotkeyRow.Initialize(hotkey.Root());
+        hotkeyRow.SetCompactEditor();
+        hotkeyRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         modeRows.Children().Append(hotkeyRow.root);
         hotkey.SetDefaultValue({});
         hotkey.SetValidationContext(true, false);
@@ -125,6 +127,7 @@ struct GameModePagePresenter::Impl
         }
         presenter_controls::InitializeSettingsGroup(modeGroup, nullptr, modeRows, cardStyle);
         root.Children().Append(modeGroup);
+        root.Children().Append(protectionGroup);
         presenter_controls::UpdateSettingsSubrows(protectionRows, 0);
         presenter_controls::UpdateSettingsSubrows(modeRows, 0);
         RefreshText();

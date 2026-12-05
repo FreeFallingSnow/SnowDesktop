@@ -127,17 +127,7 @@ void DesktopApp::ApplyGameModePresentation(bool active)
             if (popupWidgetIndex_ < widgets_.size() && !dockFolderPopupOpen_)
                 CloseCollectionPopup();
         }
-        if (hwnd_)
-            for (const auto& widget : widgets_)
-            {
-                if (IsGroupedWidget(widget) || IsRectEmpty(&widget.bounds)) continue;
-                auto bounds = GetStandaloneWidgetFrameRect(widget);
-                if (const auto old = desktopWidgetCompositionItems_.find(widget.id);
-                    old != desktopWidgetCompositionItems_.end())
-                    UnionRect(&bounds, &bounds, &old->second.bounds);
-                InflateRect(&bounds, 2, 2);
-                InvalidateRect(hwnd_, &bounds, FALSE);
-            }
+        if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
     }
     if (dockChanged)
     {
@@ -154,15 +144,12 @@ void DesktopApp::DrawGameModeMask(ID2D1DeviceContext* context, RECT bounds, UINT
     const bool light = contentTheme == 1;
     const bool hc = snowdesktop::NativeTooltipHighContrast();
     const auto fill = hc ? snowdesktop::NativeTooltipSystemColor(COLOR_WINDOW)
-        : D2D1::ColorF(light ? 0xf2f2f2 : 0x252525, label ? .94f : .75f);
+        : D2D1::ColorF(light ? 0xf2f2f2 : 0x252525, .24f);
     const auto ink = hc ? snowdesktop::NativeTooltipSystemColor(COLOR_WINDOWTEXT)
         : D2D1::ColorF(light ? 0x333333 : 0xe8e8e8);
-    if (!label) InflateRect(&bounds, -2, -3);
-    if (IsRectEmpty(&bounds)) return;
-    DrawWidgetPanelBackground(context, bounds, (label ? 8.f : 4.f) * scale,
-        fill, ink, false, hc ? 1.f : 0.f, nullptr, false);
+    DrawD2DFilledRectangle(context, bounds, fill, D2D1::ColorF(0, 0.0f));
     if (label)
-        DrawD2DTextEllipsis(context, _LW("settings.gameMode.paused"), bounds,
-            GetCollectionPopupTextFormat(scale, false), ink, DWRITE_TEXT_ALIGNMENT_CENTER,
+        DrawD2DTextEllipsis(context, _LW("settings.gameMode.page"), bounds,
+            GetCollectionPopupTextFormat(scale * 1.5f, true), ink, DWRITE_TEXT_ALIGNMENT_CENTER,
             DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
 }
