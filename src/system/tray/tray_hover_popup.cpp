@@ -10,6 +10,13 @@ namespace snowdesktop::tray
 namespace
 {
 thread_local std::unordered_map<HWINEVENTHOOK, HoverPopup*> observers;
+
+void StopObserving(HWINEVENTHOOK hook)
+{
+    if (!hook) return;
+    observers.erase(hook);
+    UnhookWinEvent(hook);
+}
 }
 
 UINT HoverPopupChangedMessage()
@@ -26,7 +33,7 @@ HoverPopup::~HoverPopup()
 void HoverPopup::Watch(HWND receiver, HWND target, DWORD process, RECT iconBounds, RECT row,
     bool preferAbove, bool firstShowArmed, bool wpsHover)
 {
-    Reset();
+    StopWatching();
     DWORD actualProcess = 0;
     if (!receiver || !process || !GetWindowThreadProcessId(target, &actualProcess) ||
         actualProcess != process || process == GetCurrentProcessId()) return;
@@ -47,20 +54,52 @@ void HoverPopup::Watch(HWND receiver, HWND target, DWORD process, RECT iconBound
     MONITORINFO monitor{sizeof(monitor)};
     workArea_ = GetMonitorInfoW(MonitorFromRect(&iconBounds, MONITOR_DEFAULTTONEAREST), &monitor)
         ? monitor.rcWork : RECT{};
-    hook_ = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_LOCATIONCHANGE, nullptr, OnEvent,
+    hook_ = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, nullptr, OnEvent,
         process, 0, WINEVENT_OUTOFCONTEXT);
     if (hook_) observers.emplace(hook_, this);
 }
 
+void HoverPopup::EndHover()
+{
+    if (wpsHover_ && hook_)
+    {
+        const auto preview = std::find_if(shown_.begin(), shown_.end(), [this](const Popup& popup) {
+            return IsActivatingPreviewWindow(popup.window) && IntersectsAnchor(popup.window);
+        });
+        if (preview != shown_.end())
+        {
+            DWORD pid = 0;
+            const DWORD thread = GetWindowThreadProcessId(preview->window, &pid);
+            if (thread && pid == process_)
+            {
+                // The pointer can cross the tray row before reaching a live WPS card.
+                // Keep its hide observer when the icon under the pointer changes.
+                ClearRetainedPreview();
+                retained_ = {preview->window, hook_, pid, thread};
+                hook_ = nullptr;
+            }
+        }
+    }
+    StopWatching();
+}
+
 void HoverPopup::Reset()
 {
-    if (hook_)
-    {
-        observers.erase(hook_);
-        UnhookWinEvent(hook_);
-        hook_ = nullptr;
-    }
+    StopWatching();
+    ClearRetainedPreview();
+}
+
+void HoverPopup::StopWatching()
+{
+    StopObserving(hook_);
+    hook_ = nullptr;
     shown_ = {};
+}
+
+void HoverPopup::ClearRetainedPreview()
+{
+    StopObserving(retained_.hook);
+    retained_ = {};
 }
 
 bool HoverPopup::IsCandidate(HWND window) const
@@ -105,8 +144,15 @@ bool HoverPopup::Visible() const
 bool HoverPopup::Covers(HWND window) const
 {
     // A mouse-leave message can arrive before the out-of-context show event.
-    if (!hook_ || !window) return false;
+    if (!window) return false;
     const HWND root = GetAncestor(window, GA_ROOT);
+    if (retained_.window && root == retained_.window && IsWindowVisible(root))
+    {
+        DWORD pid = 0;
+        if (GetWindowThreadProcessId(root, &pid) == retained_.thread &&
+            pid == retained_.process) return true;
+    }
+    if (!hook_) return false;
     if (IsNearAnchor(root)) return true;
     return std::any_of(shown_.begin(), shown_.end(), [&](const Popup& popup) {
         return popup.window == root && popup.positionRequested && IsCandidate(root);
@@ -180,10 +226,21 @@ void CALLBACK HoverPopup::OnEvent(HWINEVENTHOOK hook, DWORD event, HWND window,
     LONG object, LONG child, DWORD, DWORD time)
 {
     if (!window || object != OBJID_WINDOW || child != CHILDID_SELF) return;
-    if (event != EVENT_OBJECT_SHOW && event != EVENT_OBJECT_HIDE && event != EVENT_OBJECT_LOCATIONCHANGE) return;
+    const bool removed = event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY;
+    if (event != EVENT_OBJECT_SHOW && !removed && event != EVENT_OBJECT_LOCATIONCHANGE) return;
     const auto observer = observers.find(hook);
     if (observer == observers.end()) return;
     auto& self = *observer->second;
+    if (hook == self.retained_.hook)
+    {
+        if (removed && window == self.retained_.window)
+        {
+            self.ClearRetainedPreview();
+            if (const UINT changed = HoverPopupChangedMessage())
+                PostMessageW(self.receiver_, changed, 0, 0);
+        }
+        return;
+    }
     if (window == self.target_ || static_cast<LONG>(time - self.started_) < 0) return;
 
     auto slot = std::find_if(self.shown_.begin(), self.shown_.end(),
@@ -200,7 +257,7 @@ void CALLBACK HoverPopup::OnEvent(HWINEVENTHOOK hook, DWORD event, HWND window,
             *slot = {window};
         }
     }
-    else if (event == EVENT_OBJECT_HIDE)
+    else if (removed)
     {
         if (slot == self.shown_.end()) return;
         *slot = {};

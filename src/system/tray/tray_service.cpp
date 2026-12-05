@@ -834,7 +834,7 @@ void Service::BeginHover(const std::string& key, HWND receiver, HWND bar, RECT b
     popup.Watch(receiver, target, identity.process, bounds, row, preferAbove,
         (armed && knownHover && surface != first_show::Surface::AppBarOnly) ||
         !CompatibilityEnabled(L"tray-disable-hover-reposition"), wpsHover);
-    if (!Activate(key, Activation::Hover, anchor, {}, {}, identity)) popup.Reset();
+    if (!Activate(key, Activation::Hover, anchor, {}, {}, identity)) popup.EndHover();
 }
 bool Service::Activate(const std::string& key, Activation action, POINT anchor, FocusOrigin origin,
     std::optional<RECT> invocationBounds, std::optional<Identity> expectedIdentity)

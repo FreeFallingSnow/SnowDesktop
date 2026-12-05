@@ -404,7 +404,7 @@ struct SystemPanel::Impl
         if (hovered == id) return;
         const auto previous = std::exchange(hovered, std::move(id));
         paintDirty = true;
-        trayHoverPopup.Reset();
+        trayHoverPopup.EndHover();
         if (!current || !current->tray) return;
         const auto service = current->tray;
         if (previous.starts_with("tray:"))
@@ -443,6 +443,13 @@ struct SystemPanel::Impl
         activatingTrayPreview = next;
         tooltip.Hide();
         return true;
+    }
+    bool RetainTrayPreviewAtPointer()
+    {
+        POINT pointer{};
+        if (!GetCursorPos(&pointer)) return false;
+        const HWND hit = WindowFromPoint(pointer);
+        return hit && RetainTrayPreview(GetAncestor(hit, GA_ROOT));
     }
     void ClearTrayPreviewFocus()
     {
@@ -1141,7 +1148,14 @@ struct SystemPanel::Impl
         if(!opening&&(closing||transition.Releasing()))return;
         // Mark the close before notifications, capture release or menu
         // dismissal can dispatch another status-bar click.
-        if(!opening){closing=true;StopResize();ClearTrayPreviewFocus();ClearPointerHover();}
+        if (!opening)
+        {
+            closing = true;
+            StopResize();
+            ClearTrayPreviewFocus();
+            ClearPointerHover();
+            trayHoverPopup.Reset();
+        }
         if(!opening)ReportTrayState(nullptr);
         if(!opening&&model){model->CancelControlInput();if(calendarInputs)calendarInputs->Sync(InputFields(),current->appearance,static_cast<UINT>(std::lround(scale*96)));}
         if(!opening){KillTimer(window,kTrayMenuTimer);EndDragFeedback();dropIndicator.reset();trayPanelPress.reset();middleTrayPress.reset();lastMiddleTray.reset();if(GetCapture()==window)ReleaseCapture();}
@@ -1178,6 +1192,7 @@ struct SystemPanel::Impl
         StopResize();
         ClearTrayPreviewFocus();
         ClearPointerHover();
+        trayHoverPopup.Reset();
         // Detach the old model/request before callbacks. Reentrant requests
         // stay queued until this guard ends and cannot be cleared below.
         auto oldModel=std::move(model);auto oldRequest=std::move(current);current.reset();
@@ -1624,7 +1639,9 @@ struct SystemPanel::Impl
                 {
                     const HWND activated = reinterpret_cast<HWND>(lp);
                     const HWND next = activated ? activated : GetForegroundWindow();
-                    if (!self->RetainTrayMenu(activated) && !self->RetainTrayPreview(next))
+                    // Cross-thread activation can arrive before the foreground HWND updates.
+                    if (!self->RetainTrayMenu(activated) && !self->RetainTrayPreview(next) &&
+                        ((next && next != w) || !self->RetainTrayPreviewAtPointer()))
                         self->Animate(false);
                 }
             }

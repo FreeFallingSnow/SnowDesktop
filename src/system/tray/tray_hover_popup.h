@@ -18,6 +18,7 @@ public:
 
     void Watch(HWND receiver, HWND target, DWORD process, RECT iconBounds, RECT row,
         bool preferAbove, bool firstShowArmed, bool wpsHover);
+    void EndHover();
     void Reset();
     bool Visible() const;
     bool Covers(HWND window) const;
@@ -29,6 +30,8 @@ private:
     bool IsActivatingPreviewWindow(HWND window) const;
     bool IntersectsAnchor(HWND window) const;
     bool IsNearAnchor(HWND window) const;
+    void StopWatching();
+    void ClearRetainedPreview();
     struct Popup
     {
         HWND window = nullptr;
@@ -48,5 +51,12 @@ private:
     bool wpsHover_ = false;
     HWINEVENTHOOK hook_ = nullptr;
     std::array<Popup, 4> shown_{};
+    struct RetainedPreview
+    {
+        HWND window = nullptr;
+        HWINEVENTHOOK hook = nullptr;
+        DWORD process = 0;
+        DWORD thread = 0;
+    } retained_;
 };
 }
