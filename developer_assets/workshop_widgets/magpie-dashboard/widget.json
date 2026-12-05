@@ -10,7 +10,7 @@
   "license": "MIT",
   "name": "Magpie Dashboard",
   "nameKey": "lua_widget.magpie_dashboard.name",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "View Magpie quotas, usage, and routing on your desktop.",
   "descriptionKey": "lua_widget.magpie_dashboard.description",
   "defaultSize": {
@@ -165,7 +165,7 @@
       "lua_widget.magpie_dashboard.readout_remaining": "Remaining",
       "lua_widget.magpie_dashboard.pace_used": "Used",
       "lua_widget.magpie_dashboard.pace_even": "Even pace",
-      "lua_widget.magpie_dashboard.pace_delta": "Pace difference",
+      "lua_widget.magpie_dashboard.pace_delta": "Pace gap",
       "lua_widget.magpie_dashboard.points_value": "{0} percentage points",
       "lua_widget.magpie_dashboard.readout_tokens": "Tokens today",
       "lua_widget.magpie_dashboard.readout_calls": "Requests today",
@@ -190,7 +190,10 @@
       "lua_widget.magpie_dashboard.bar_cycle_accounts": "Rotate quota accounts",
       "lua_widget.magpie_dashboard.no_curve": "No history for this account",
       "lua_widget.magpie_dashboard.quota_previous": "Previous accounts",
-      "lua_widget.magpie_dashboard.quota_next": "Next accounts"
+      "lua_widget.magpie_dashboard.quota_next": "Next accounts",
+      "lua_widget.magpie_dashboard.unlimited": "Unlimited",
+      "lua_widget.magpie_dashboard.no_readings": "No reading available",
+      "lua_widget.magpie_dashboard.more_windows": "+{0} windows"
     },
     "zh-CN": {
       "lua_widget.magpie_dashboard.name": "Magpie 面板",
@@ -278,7 +281,10 @@
       "lua_widget.magpie_dashboard.bar_cycle_accounts": "轮播额度账户",
       "lua_widget.magpie_dashboard.no_curve": "暂无该账户的历史曲线",
       "lua_widget.magpie_dashboard.quota_previous": "上一组账户",
-      "lua_widget.magpie_dashboard.quota_next": "下一组账户"
+      "lua_widget.magpie_dashboard.quota_next": "下一组账户",
+      "lua_widget.magpie_dashboard.unlimited": "不限额",
+      "lua_widget.magpie_dashboard.no_readings": "暂无可用读数",
+      "lua_widget.magpie_dashboard.more_windows": "另有 {0} 个窗口"
     },
     "zh-TW": {
       "lua_widget.magpie_dashboard.name": "Magpie 面板",
@@ -366,7 +372,10 @@
       "lua_widget.magpie_dashboard.bar_cycle_accounts": "輪播額度帳戶",
       "lua_widget.magpie_dashboard.no_curve": "暫無此帳戶的歷程曲線",
       "lua_widget.magpie_dashboard.quota_previous": "上一組帳戶",
-      "lua_widget.magpie_dashboard.quota_next": "下一組帳戶"
+      "lua_widget.magpie_dashboard.quota_next": "下一組帳戶",
+      "lua_widget.magpie_dashboard.unlimited": "不限額",
+      "lua_widget.magpie_dashboard.no_readings": "暫無可用讀數",
+      "lua_widget.magpie_dashboard.more_windows": "另有 {0} 個視窗"
     },
     "de-DE": {
       "lua_widget.magpie_dashboard.name": "Magpie-Übersicht",
@@ -454,7 +463,10 @@
       "lua_widget.magpie_dashboard.bar_cycle_accounts": "Limitkonten wechseln",
       "lua_widget.magpie_dashboard.no_curve": "Kein Verlauf für dieses Konto",
       "lua_widget.magpie_dashboard.quota_previous": "Vorherige Konten",
-      "lua_widget.magpie_dashboard.quota_next": "Nächste Konten"
+      "lua_widget.magpie_dashboard.quota_next": "Nächste Konten",
+      "lua_widget.magpie_dashboard.unlimited": "Unbegrenzt",
+      "lua_widget.magpie_dashboard.no_readings": "Keine Messwerte verfügbar",
+      "lua_widget.magpie_dashboard.more_windows": "Weitere Fenster: {0}"
     },
     "es-419": {
       "lua_widget.magpie_dashboard.name": "Panel de Magpie",
@@ -542,7 +554,10 @@
       "lua_widget.magpie_dashboard.bar_cycle_accounts": "Rotar cuentas con cuota",
       "lua_widget.magpie_dashboard.no_curve": "No hay historial para esta cuenta",
       "lua_widget.magpie_dashboard.quota_previous": "Cuentas anteriores",
-      "lua_widget.magpie_dashboard.quota_next": "Cuentas siguientes"
+      "lua_widget.magpie_dashboard.quota_next": "Cuentas siguientes",
+      "lua_widget.magpie_dashboard.unlimited": "Ilimitado",
+      "lua_widget.magpie_dashboard.no_readings": "No hay datos disponibles",
+      "lua_widget.magpie_dashboard.more_windows": "{0} períodos más"
     },
     "es-ES": {
       "lua_widget.magpie_dashboard.name": "Panel de Magpie",
@@ -630,7 +645,10 @@
       "lua_widget.magpie_dashboard.bar_cycle_accounts": "Rotar cuentas con cuota",
       "lua_widget.magpie_dashboard.no_curve": "No hay historial para esta cuenta",
       "lua_widget.magpie_dashboard.quota_previous": "Cuentas anteriores",
-      "lua_widget.magpie_dashboard.quota_next": "Cuentas siguientes"
+      "lua_widget.magpie_dashboard.quota_next": "Cuentas siguientes",
+      "lua_widget.magpie_dashboard.unlimited": "Ilimitado",
+      "lua_widget.magpie_dashboard.no_readings": "No hay datos disponibles",
+      "lua_widget.magpie_dashboard.more_windows": "{0} intervalos más"
     },
     "fr-FR": {
       "lua_widget.magpie_dashboard.name": "Tableau de bord Magpie",
@@ -718,7 +736,10 @@
       "lua_widget.magpie_dashboard.bar_cycle_accounts": "Faire défiler les comptes",
       "lua_widget.magpie_dashboard.no_curve": "Aucun historique pour ce compte",
       "lua_widget.magpie_dashboard.quota_previous": "Comptes précédents",
-      "lua_widget.magpie_dashboard.quota_next": "Comptes suivants"
+      "lua_widget.magpie_dashboard.quota_next": "Comptes suivants",
+      "lua_widget.magpie_dashboard.unlimited": "Illimité",
+      "lua_widget.magpie_dashboard.no_readings": "Aucune donnée disponible",
+      "lua_widget.magpie_dashboard.more_windows": "{0} périodes de plus"
     },
     "ja-JP": {
       "lua_widget.magpie_dashboard.name": "Magpie ダッシュボード",
@@ -806,7 +827,10 @@
       "lua_widget.magpie_dashboard.bar_cycle_accounts": "割り当てアカウントを切り替え",
       "lua_widget.magpie_dashboard.no_curve": "このアカウントの履歴はありません",
       "lua_widget.magpie_dashboard.quota_previous": "前のアカウント",
-      "lua_widget.magpie_dashboard.quota_next": "次のアカウント"
+      "lua_widget.magpie_dashboard.quota_next": "次のアカウント",
+      "lua_widget.magpie_dashboard.unlimited": "無制限",
+      "lua_widget.magpie_dashboard.no_readings": "利用できる値がありません",
+      "lua_widget.magpie_dashboard.more_windows": "ほか {0} 件の期間"
     },
     "ko-KR": {
       "lua_widget.magpie_dashboard.name": "Magpie 대시보드",
@@ -894,7 +918,10 @@
       "lua_widget.magpie_dashboard.bar_cycle_accounts": "한도 계정 순환",
       "lua_widget.magpie_dashboard.no_curve": "이 계정의 기록이 없습니다",
       "lua_widget.magpie_dashboard.quota_previous": "이전 계정",
-      "lua_widget.magpie_dashboard.quota_next": "다음 계정"
+      "lua_widget.magpie_dashboard.quota_next": "다음 계정",
+      "lua_widget.magpie_dashboard.unlimited": "무제한",
+      "lua_widget.magpie_dashboard.no_readings": "표시할 수 있는 값이 없습니다",
+      "lua_widget.magpie_dashboard.more_windows": "기간 {0}개 더 보기"
     },
     "pt-BR": {
       "lua_widget.magpie_dashboard.name": "Painel do Magpie",
@@ -982,7 +1009,10 @@
       "lua_widget.magpie_dashboard.bar_cycle_accounts": "Alternar contas com cota",
       "lua_widget.magpie_dashboard.no_curve": "Sem histórico para esta conta",
       "lua_widget.magpie_dashboard.quota_previous": "Contas anteriores",
-      "lua_widget.magpie_dashboard.quota_next": "Próximas contas"
+      "lua_widget.magpie_dashboard.quota_next": "Próximas contas",
+      "lua_widget.magpie_dashboard.unlimited": "Ilimitado",
+      "lua_widget.magpie_dashboard.no_readings": "Nenhum valor disponível",
+      "lua_widget.magpie_dashboard.more_windows": "Mais {0} períodos"
     }
   },
   "preview": "workshop-preview.png",

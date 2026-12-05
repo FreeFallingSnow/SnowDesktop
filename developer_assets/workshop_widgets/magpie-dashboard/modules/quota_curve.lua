@@ -55,7 +55,9 @@ function M.evenUsage(window, now, resetHint, startHint)
     local reset = window.reset or resetHint
     if not reset or reset <= now then return nil end
     local start
-    if resetHint and startHint and math.abs(reset - resetHint) <= slack then
+    if window.start and window.start < reset then
+        start = window.start
+    elseif resetHint and startHint and math.abs(reset - resetHint) <= slack then
         start = startHint + reset - resetHint
     else
         local amount, unit = window.label:lower():match("^(%d+)%s+(%a+)$")
@@ -76,8 +78,8 @@ function M.prepare(window, records, now, readPoint)
         end
     end
     if not newest then return nil end
-    local reset, start = window.reset or newest.reset, newest.start
-    if start and reset and newest.reset then start = start + (reset - newest.reset) end
+    local reset, start = window.reset or newest.reset, window.start or newest.start
+    if start and not window.start and reset and newest.reset then start = start + (reset - newest.reset) end
 
     -- Walk back to the last reset. The raster cannot resolve thousands of
     -- separate samples, so dense histories retain the most recent readings.

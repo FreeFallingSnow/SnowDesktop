@@ -81,7 +81,7 @@ end
 
 function M.quota(payload)
     if type(payload.data) ~= "table" or payload.data == json.null then return nil end
-    local cards = {}
+    local cards, identities = {}, {}
     for _, raw in ipairs(payload.data) do
         local card = object(raw)
         local provider = text(card.provider)
@@ -89,8 +89,11 @@ function M.quota(payload)
         if name and #cards < 24 then
             local resets = object(card.resets)
             local user = text(card.user)
+            local identity = quotaIdentity(provider or name, user)
+            identities[identity] = (identities[identity] or 0) + 1
+            local id = identities[identity] == 1 and identity or identity .. "\n" .. identities[identity]
             local entry = {
-                id = quotaIdentity(provider, user),
+                id = id, historyId = quotaIdentity(provider, user),
                 name = name, user = masked(user), plan = text(card.plan),
                 balance = text(card.balance), resetCount = number(resets.count),
                 balanceTrend = balanceTrend(card.balanceTrend),
@@ -105,7 +108,8 @@ function M.quota(payload)
                 if not left and used then left = 100 - used end
                 if label and #entry.windows < 8 then
                     entry.windows[#entry.windows + 1] = {
-                        label = label, left = left, reset = timestamp(window.resetsAt),
+                        label = label, left = left, reset = timestamp(window.resetsAt), start = timestamp(window.startsAt),
+                        family = text(window.family), pool = pool, unlimited = window.unlimited == true,
                         historyLabel = pool and pool .. " · " .. label or label,
                         chartable = window.unlimited ~= true and not text(window.family),
                     }

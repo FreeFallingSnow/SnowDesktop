@@ -5,7 +5,6 @@ local labels, palette, text = controls.labels, controls.palette, controls.text
 local column, row, card, rule = controls.column, controls.row, controls.card, controls.rule
 local buttons, iconButton, statusCard = controls.buttons, controls.iconButton, controls.statusCard
 local number, compact, money = readings.number, readings.compact, readings.money
-local windowLabel = readings.windowLabel
 
 local function date(value, clockOnly)
     if not value then return nil end
@@ -22,8 +21,9 @@ local function metric(item, field)
 end
 
 local function quotaWindow(key, item, colors, amountSize, showReset)
-    local label = windowLabel(item.label)
-    local percent = item.left and number(item.left, 1) .. "%" or "—"
+    local label = readings.windowTitle(item)
+    local percent = item.unlimited and l10n.tr("lua_widget.magpie_dashboard.unlimited")
+        or (item.left and number(item.left, 1) .. "%" or "—")
     local color = not item.left and colors.muted
         or (item.left < 20 and colors.warning or colors.accent)
     local hint = l10n.tr("lua_widget.magpie_dashboard.remaining_trend", label) .. " · " .. percent
@@ -35,7 +35,7 @@ local function quotaWindow(key, item, colors, amountSize, showReset)
         text(key .. ".label", l10n.tr("lua_widget.magpie_dashboard.remaining_trend", label),
             11, colors.muted, { height = 16 }),
     }
-    if item.left then
+    if item.left and not item.unlimited then
         children[#children + 1] = view.progressBar({ key = key .. ".meter", value = item.left / 100,
             width = "fill", height = 4, trackOpacity = 1,
             style = { foreground = color, background = colors.track },
@@ -69,8 +69,13 @@ local function balanceTrend(key, trend, label, unit, colors, width, tipLimit)
     for _, point in ipairs(points) do
         minimum, maximum = math.min(minimum, point.value), math.max(maximum, point.value)
     end
-    local change = maximum - minimum
-    local padding = change > 0 and change * 0.15 or 0.05
+    local scale = math.max(1, math.abs(minimum), math.abs(maximum))
+    local low, high = minimum / scale, maximum / scale
+    local span = high - low
+    local function normalize(value)
+        if span <= 0 then return 0.5 end
+        return 0.1 + 0.8 * ((value / scale - low) / span)
+    end
     local function format(value)
         if unit ~= "" then return number(value, 2) .. " " .. unit end
         return number(value, 2)
@@ -86,9 +91,10 @@ local function balanceTrend(key, trend, label, unit, colors, width, tipLimit)
     end
     for i = 1, 72 do
         local at, left, right = atTime((i - 1) / 71)
-        values[i] = left.value
+        values[i] = normalize(left.value)
         if right and right.at > left.at then
-            values[i] = left.value + (right.value - left.value) * (at - left.at) / (right.at - left.at)
+            local fraction = (at - left.at) / (right.at - left.at)
+            values[i] = values[i] + (normalize(right.value) - values[i]) * fraction
         end
     end
 
@@ -102,14 +108,19 @@ local function balanceTrend(key, trend, label, unit, colors, width, tipLimit)
 
     local height = 52
     local plot = view.lineChart({ key = key .. ".line", width = "fill", height = height,
-        values = values, min = minimum - padding, max = maximum + padding,
+        values = values, min = 0, max = 1,
         thickness = 2, trackOpacity = 0.55, style = { foreground = colors.accent },
         accessibility = { label = label } })
+    local latest, latestText = format(last.value), format(last.value)
+    if #latest > 16 then
+        local sign = last.value < 0 and "−" or ""
+        latestText = sign .. compact(math.abs(last.value)) .. (unit ~= "" and " " .. unit or "")
+    end
     return column(key .. ".section", {
         row(key .. ".heading", {
             text(key .. ".label", label, 11, colors.muted),
-            text(key .. ".latest", format(last.value), 11, colors.text,
-                { width = 112, textAlign = "end", bold = true }),
+            text(key .. ".latest", latestText, 11, colors.text,
+                { width = 130, textAlign = "end", bold = true, tooltip = latest }),
         }),
         chartWithTips(key, height, plot, hints),
         row(key .. ".range", {
@@ -140,7 +151,7 @@ local function quotaComparison(key, used, even, delta, colors)
 end
 
 local function quotaTrend(key, curve, colors, width, tipLimit)
-    local label = l10n.tr("lua_widget.magpie_dashboard.remaining_trend", windowLabel(curve.window.label))
+    local label = l10n.tr("lua_widget.magpie_dashboard.remaining_trend", readings.windowTitle(curve.window))
     local hints = {}
     local count = math.min(tipLimit, 18, math.max(6, math.floor(width / 25)))
     local span = curve.finish - curve.start
@@ -217,9 +228,17 @@ local function quotaCard(model, account, copy, colors, width, tipLimit, index, f
         children[#children + 1] = quotaBalance(key .. ".balance", account.balance, copy, colors, false)
     end
 
-    local _, used, even, delta = readings.quota(account, model, time.now())
+    local now = time.now()
+    local window, used, even, delta
+    if curve then window, used, even, delta = readings.quota(account, model, now, curve.window)
+    else window, used, even, delta = readings.pace(account, model, now) end
     if delta then
         children[#children + 1] = rule(key .. ".rule", colors)
+        if #account.windows > 1 then
+            local caption = readings.windowTitle(window)
+            children[#children + 1] = text(key .. ".comparison.period", caption, 11, colors.muted,
+                { height = 16, tooltip = caption })
+        end
         children[#children + 1] = quotaComparison(key .. ".comparison", used, even, delta, colors)
     end
     if curve then

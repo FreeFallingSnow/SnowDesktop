@@ -106,9 +106,21 @@ function M.accounts(model)
     return ordered
 end
 
-function M.accountPage(model)
-    local accounts, size = M.accounts(model), 5
-    local group = math.max(1, math.min(model.quotaGroup, math.ceil(#accounts / size)))
+function M.accountNames(model)
+    local accounts, ranks, counts, names = model.slots.quota.data or {}, {}, {}, {}
+    for _, account in ipairs(accounts) do counts[account.name] = (counts[account.name] or 0) + 1 end
+    for _, account in ipairs(accounts) do
+        local name = account.name
+        ranks[name] = (ranks[name] or 0) + 1
+        names[account.id] = counts[name] > 1 and (name .. " · " .. M.number(ranks[name])) or name
+    end
+    return names
+end
+
+function M.accountPage(model, requested, size)
+    local accounts = M.accounts(model)
+    size = size or 5
+    local group = math.max(1, math.min(requested or model.quotaGroup, math.ceil(#accounts / size)))
     local first, last = (group - 1) * size + 1, math.min(group * size, #accounts)
     local page = {}
     for index = first, last do page[#page + 1] = accounts[index] end
@@ -121,12 +133,13 @@ function M.window(account)
     end
 end
 
-function M.quota(account, model, now)
-    local window = M.window(account)
-    if not window then return nil end
+function M.quota(account, model, now, window)
+    window = window or M.window(account)
+    if not window or window.left == nil or not window.chartable then return nil end
     local prepared = model.curves[account.id]
     local history = model.slots.history.data
-    local records = history and history[account.id] and history[account.id][window.historyLabel]
+    local windows = history and history[account.historyId or account.id]
+    local records = windows and windows[window.historyLabel]
     local last = records and api.quotaPoint(records[#records])
     local reset, start = last and last.reset, last and last.start
     if prepared and prepared.window.historyLabel == window.historyLabel
@@ -138,16 +151,43 @@ function M.quota(account, model, now)
     return window, used, expected, expected and used - expected
 end
 
+function M.pace(account, model, now)
+    for _, window in ipairs(account.windows) do
+        local _, used, even, delta = M.quota(account, model, now, window)
+        if delta then return window, used, even, delta end
+    end
+end
+
+function M.windowTitle(window)
+    local period = M.windowLabel(window.label)
+    local scope = window.pool or window.family
+    return scope and (scope .. " · " .. period) or period
+end
+
+function M.balanceValue(balance)
+    local symbol, amount, unit = balance:match("^([^%d%-]*)(%-?[%d,]+%.?%d*)%s*(.-)$")
+    if not amount then return balance end
+    local value = tonumber((amount:gsub(",", "")))
+    if not value then return balance end
+    local compact = math.abs(value) >= 10000
+        and ((value < 0 and "−" or "") .. M.compact(math.abs(value))) or amount
+    local suffix = unit ~= "" and (" " .. unit) or ""
+    return symbol .. amount, suffix, symbol .. compact
+end
+
 local function quotaMetric(id, model, result, now, selectedAccount)
     local accounts = selectedAccount and { selectedAccount } or M.accounts(model)
     for _, account in ipairs(accounts) do
         if id == "balance" and account.balance then
             result.value = account.balance
-            result.short = account.balance:match("^%S+")
+            local amount, _, compact = M.balanceValue(account.balance)
+            result.short = compact or amount
             result.note, result.accountName = account.name, account.name
             return
         elseif id ~= "balance" then
-            local window, used, expected, delta = M.quota(account, model, now)
+            local window, used, expected, delta
+            if id == "pace" then window, used, expected, delta = M.pace(account, model, now)
+            else window = M.window(account) end
             if window and id == "remaining" then
                 result.value = M.number(window.left, 1) .. "%"
                 result.short = M.number(window.left) .. "%"
@@ -160,9 +200,21 @@ local function quotaMetric(id, model, result, now, selectedAccount)
                 result.short = M.signedPoints(delta)
                 result.value = M.pointsLabel(result.short)
                 result.tone = delta > 0 and "warning" or (delta < 0 and "positive" or nil)
-                result.note = account.name .. " · " .. l10n.tr("lua_widget.magpie_dashboard.pace_summary",
+                result.note = account.name .. " · " .. M.windowTitle(window) .. "\n"
+                    .. l10n.tr("lua_widget.magpie_dashboard.pace_summary",
                     M.number(used, 1) .. "%", M.number(expected, 1) .. "%")
                 result.accountName = account.name
+                return
+            end
+        end
+    end
+    if id == "remaining" then
+        for _, account in ipairs(accounts) do
+            if account.balance then
+                local amount, _, compact = M.balanceValue(account.balance)
+                result.value, result.short = account.balance, compact or amount
+                result.label = l10n.tr("lua_widget.magpie_dashboard.balance")
+                result.note, result.accountName = account.name, account.name
                 return
             end
         end

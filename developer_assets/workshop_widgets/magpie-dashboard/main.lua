@@ -154,9 +154,17 @@ local function updateNextCurve(model)
     local index = model.curveIndex or 1
     local account = queue[index]
     if not account then return end
-    local windows = history[account.id]
-    local window = readings.window(account)
-    local records = window and windows and windows[window.historyLabel]
+    local windows = history[account.historyId or account.id]
+    local window, records
+    if windows then
+        for _, candidate in ipairs(account.windows) do
+            local points = windows[candidate.historyLabel]
+            if candidate.chartable and candidate.left ~= nil and points and #points > 0 then
+                window, records = candidate, points
+                break
+            end
+        end
+    end
     local curve = records and quotaCurve.prepare(window, records, time.now(), api.quotaPoint)
     if curve then
         local image = model.curveImages[index]
@@ -304,6 +312,12 @@ local function action(context, model, event)
         elseif id == "quota.next" and last < total then model.quotaGroup = current + 1 end
         requestCurves(model)
         widget.invalidate()
+    elseif id == "summary.prev" or id == "summary.next" then
+        local _, first, last, total = readings.accountPage(model, model.overviewAccountPage or 1, 12)
+        local page = math.floor((first - 1) / 12) + 1
+        if id == "summary.prev" and first > 1 then model.overviewAccountPage = page - 1
+        elseif id == "summary.next" and last < total then model.overviewAccountPage = page + 1 end
+        widget.invalidate()
     elseif id == "summary.mode.open" then
         model.overviewOpen = event.expanded == true
         widget.invalidate()
@@ -428,12 +442,11 @@ local function event(context, model, value)
             model.popupKind = selected and selected.kind or nil
             model.accountKey = selected and selected.accountKey or nil
             model.detailOpen = model.popupKind ~= "order"
-            arm(model)
-            requestCurves(model)
+            schedule.after("panel.sync", 100, { whenHidden = "pause" })
         elseif value.action == "closed" then
             model.detailOpen, model.popupKind, model.accountKey, model.activePopoverKey = false, nil, nil, nil
             model.providerOpen = false
-            arm(model)
+            schedule.after("panel.sync", 100, { whenHidden = "pause" })
         end
     elseif value.kind == "task.complete" then
         complete(model, value)
@@ -443,6 +456,9 @@ local function event(context, model, value)
             refresh(model, false)
         elseif value.id == "quota.curve" then
             updateNextCurve(model)
+        elseif value.id == "panel.sync" then
+            arm(model)
+            requestCurves(model)
         elseif value.id == "bar.cycle" then
             if bar.advance(model) then widget.invalidate() end
         else

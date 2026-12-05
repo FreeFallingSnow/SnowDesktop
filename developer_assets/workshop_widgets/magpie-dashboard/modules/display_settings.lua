@@ -3,7 +3,7 @@ local hasMulti = widget.hasFeature("settings.multiSelect")
 local M = {}
 
 local choiceGroups = {
-    quota = { key = "quotaReadouts", agent = "Readings shown per account in the collapsed quota list. The selected readings appear in the widget's account rows. Full account data and charts remain available in the popups." },
+    quota = { key = "quotaReadouts", agent = "Readings shown per account in the collapsed quota list. Remaining shows the available quota windows or the balance for an account with no quota windows. Pace appears when a valid cycle reference is available. Full account data and charts are available in the popups." },
     usage = { key = "usageReadouts", agent = "Readings shown in the collapsed usage view. The scope is today's usage across Magpie and local sessions. This setting is independent of the detailed usage filters." },
     routing = { key = "routingReadouts", agent = "Readings shown in the collapsed routing view. Latest route and today’s gateway totals can be shown independently. Detailed route records remain available in the popup." },
     bar = { key = "barReadouts", agent = "Readings available to this widget instance's Dock or status bar display. Fixed mode shows the first selected reading in the listed order. Timed mode cycles through selected readings." },

@@ -19,12 +19,15 @@ function M.populate(model, state, api)
             balance = "12,480.50 credits", resets = { count = 2, ["until"] = now + 432000000 },
             windows = { { name = "7 days", used = 63, resetsAt = now + 5 * 86400000 } } },
         { provider = "example-plan", name = "OpenCode Go", windows = {
-            { name = "7 days", used = 7, resetsAt = now + 488678400 },
             { name = "5 hours", used = 0 },
-            { name = "Month", used = 14, resetsAt = now + 864000000 },
+            { name = "7 days", used = 7, resetsAt = now + 488678400 },
+            { name = "Month", used = 14, startsAt = now - 12 * 86400000, resetsAt = now + 18 * 86400000 },
         } },
-        { provider = "deepseek", name = "DeepSeek", windows = {
-            { name = "7 days", used = 24, resetsAt = now + 479001600 },
+        { provider = "deepseek", name = "DeepSeek", balance = "¥28.60", balanceTrend = {
+            points = {
+                { at = now - 5 * 86400000, amount = 31.24 }, { at = now - 3 * 86400000, amount = 29.72 },
+                { at = now - 2 * 86400000, amount = 31.08 }, { at = now - 3600000, amount = 28.60 },
+            },
         } },
     }
     local count = math.max(0, math.min(24, tonumber(storage.get("previewAccounts")) or #quota))
@@ -42,18 +45,22 @@ function M.populate(model, state, api)
     end
     slots.history.data = {}
     for _, account in ipairs(slots.quota.data) do
-        local window = account.windows[1]
-        local start = window.reset - 7 * 86400000
-        local series = {}
-        for i, point in ipairs(points) do
-            local fraction = (i - 1) / (#points - 1)
-            series[i] = {
-                at = start + (now - start) * fraction, left = 100 + (window.left - 100) * fraction,
-                start = start, resetsAt = window.reset,
-            }
+        local history = {}
+        for _, window in ipairs(account.windows) do
+            if window.reset and window.left ~= nil then
+                local start = window.start or window.reset - 7 * 86400000
+                local series = {}
+                for i = 1, #points do
+                    local fraction = (i - 1) / (#points - 1)
+                    series[i] = {
+                        at = start + (now - start) * fraction, left = 100 + (window.left - 100) * fraction,
+                        start = start, resetsAt = window.reset,
+                    }
+                end
+                history[window.historyLabel] = account.id == slots.quota.data[1].id and points or series
+            end
         end
-        if account.id == slots.quota.data[1].id then series = points end
-        slots.history.data[account.id] = { [window.historyLabel] = series }
+        slots.history.data[account.id] = history
     end
     local factor = ({ today = 1, ["7d"] = 7, ["30d"] = 24, all = 62 })[model.period]
     local usage = { calls = 284 * factor, input = 482000 * factor, output = 388000 * factor,
