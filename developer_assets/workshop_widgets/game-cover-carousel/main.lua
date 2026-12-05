@@ -82,29 +82,32 @@ local function render(_, model)
     end
     local preference = storage.get("coverFormat")
     if preference ~= "portrait" and preference ~= "landscape" then preference = "auto" end
-    local geometry = carousel.layout(w,h,preference,count)
-    local cards = carousel.cards(geometry,model.position,count)
-    local format = geometry.width < geometry.height and "portrait" or "landscape"
-    local firstMissing
+    local geometry = carousel.layout(w,h,preference)
+    local images, pending = {}, {}
+    if not model.preview then artwork.readPermissions(model.covers) end
+    local cards = carousel.cards(geometry,model.position,count,function(index)
+        local item = model.items[index]
+        if model.preview then
+            images[index] = samples[geometry.format][item.id]
+        else
+            images[index],pending[index] = artwork.image(model.covers,item,geometry.format)
+        end
+        return images[index]
+    end)
     if not model.preview then
-        artwork.readPermissions(model.covers)
+        local firstMissing
         for i=#cards,1,-1 do
-            local card = cards[i]
-            if card.alpha >= 0.25 then
-                local image, missing = artwork.image(model.covers,model.items[card.index],format)
-                card.image = image
-                firstMissing = firstMissing or missing
-            end
+            firstMissing = pending[cards[i].index]
+            if firstMissing then break end
         end
         artwork.visible(model.covers,firstMissing)
     end
     for _,card in ipairs(cards) do
         local item = model.items[card.index]
-        local image = model.preview and samples[format][item.id] or card.image
         local launch = model.launch
         local progress = launch and launch.item == item.id and launch.elapsed/LAUNCH_MS or nil
-        cardStyle.paint(card,item,image,progress)
-        if not model.preview and card.alpha >= 0.25 then region(card,item) end
+        cardStyle.paint(card,item,images[card.index],progress)
+        if not model.preview then region(card,item) end
     end
 end
 
@@ -222,7 +225,7 @@ return widget.define({
         options={"auto","landscape","portrait"},default="auto",
         optionLabels={l10n.tr("lua_widget.game_cover_carousel.auto"),
             l10n.tr("lua_widget.game_cover_carousel.landscape"),l10n.tr("lua_widget.game_cover_carousel.portrait")},
-        agentDescription="Sets the cover aspect ratio for this instance. Auto uses portrait covers when the widget is wider than tall, and landscape covers when it is taller than wide. A square widget uses portrait covers in Auto. Landscape and Portrait fix the card aspect ratio and requested platform artwork. The widget aspect still controls the wheel direction. A chosen local image takes priority. Images close to the card's aspect ratio fill it with a centered crop; larger mismatches preserve the whole image inside the card.",
+        agentDescription="Chooses the platform artwork orientation and the shape of cards without artwork. Auto requests portrait covers in wide or square widgets and landscape covers in tall widgets. A chosen local image takes priority. Cards share a height when scrolling sideways and a width when scrolling vertically. The other side follows the artwork aspect ratio within the widget's space limits. Very long or narrow images stay whole inside the available card.",
     }}},
     setup=setup,render=render,event=event,menu=menu,
 })

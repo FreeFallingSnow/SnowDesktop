@@ -1,23 +1,20 @@
 local carousel = {}
-local step = 0.64
+local overlap = 0.36
 
-function carousel.layout(width, height, format, count)
-    if count == 0 or width < 4 or height < 4 then return end
+function carousel.layout(width, height, format)
     local horizontal = width >= height
     local portrait = format == "portrait" or (format == "auto" and horizontal)
     local ratio = portrait and 2/3 or 16/9
-    local faceWidth = horizontal and math.min(0.86*height*ratio, 0.35*width)
-        or math.min(0.88*width, 0.35*height*ratio)
-    local faceHeight = faceWidth/ratio
-    local length, face = horizontal and width or height, horizontal and faceWidth or faceHeight
-    local margin = math.min(10, length*0.025)
-    -- Budget the full-size card and a shadow margin at the farthest visible position.
-    local room = (length/2 - margin - face/2)/(face*step)
-    local sides = math.min(math.floor((count-1)/2), math.max(1, math.floor(room-0.2)), 127)
-    local outer = math.min(room, sides+0.5, count/2)
-    if count == 2 then sides, outer = 1, math.min(room, 1.5) end
-    return {horizontal=horizontal, width=faceWidth, height=faceHeight, cx=width/2, cy=height/2,
-        sides=sides, outer=outer, stride=face*step}
+    local length = horizontal and width or height
+    local room = length/2-math.min(12,length*0.035)
+    -- Budget for both platforms at the shared size: Epic's wider portrait and
+    -- Steam's wider landscape are the limiting covers when scrolling horizontally.
+    local reference = horizontal and (portrait and 3/4 or 920/430) or (portrait and 3/2 or 9/16)
+    local cross = math.min(horizontal and height*0.86 or width*0.88,room*0.70/reference)
+    -- Three maximum-size cards fit when snapped, including the overlap and shadow margin.
+    return {horizontal=horizontal,format=portrait and "portrait" or "landscape",
+        cx=width/2,cy=height/2,cross=cross,room=room,
+        defaultSpan=cross*(horizontal and ratio or 1/ratio),maxSpan=room*0.80}
 end
 
 function carousel.nearest(position, count)
@@ -25,28 +22,55 @@ function carousel.nearest(position, count)
     return math.floor(position+0.5)%count+1
 end
 
-function carousel.cards(geometry, position, count)
+local function spacing(a, b)
+    return (a+b)/2-overlap*math.min(a,b)
+end
+
+function carousel.cards(geometry, position, count, imageAt)
     local result = {}
+    if count == 0 then return result end
+    local spans = {}
+    local function spanAt(slot)
+        local index = slot%count+1
+        local span = spans[index]
+        if span then return span end
+        local image = imageAt(index)
+        span = geometry.defaultSpan
+        if image and image.width and image.height and image.width > 0 and image.height > 0 then
+            local ratio = geometry.horizontal and image.width/image.height or image.height/image.width
+            span = math.max(geometry.cross*0.24,math.min(geometry.maxSpan,geometry.cross*ratio))
+        end
+        spans[index] = span
+        return span
+    end
     local focus = math.floor(position+0.5)
-    local first = math.ceil(position-geometry.outer)
-    local last = math.floor(position+geometry.outer)
-    if count <= 2 then first, last = math.max(0,first), math.min(count-1,last) end
-    for slot = first, last do
-        local offset = slot-position
-        local distance = math.abs(offset)
-        if distance < geometry.outer then
-            local scale = 1-0.075*math.min(distance,1.6)
-            local w, h = geometry.width*scale, geometry.height*scale
-            local travel = offset*geometry.stride
-            local x = geometry.cx+(geometry.horizontal and travel or 0)-w/2
-            local y = geometry.cy+(geometry.horizontal and 0 or travel)-h/2
-            result[#result+1] = {
-                index=slot%count+1, x=x, y=y, w=w, h=h, radius=math.min(9,w*0.075,h*0.075),
-                current=slot==focus, distance=distance,
-                alpha=math.min(1,(geometry.outer-distance)/(geometry.outer-geometry.sides)),
-            }
+    local anchor = math.floor(position)
+    local gap = count > 1 and spacing(spanAt(anchor),spanAt(anchor+1)) or 0
+    local center = -(position-anchor)*gap
+    local function collect(slot, travel, direction)
+        for _=1,128 do
+            local distance = math.abs(slot-position)
+            if math.abs(travel) >= geometry.room or
+                (count <= 2 and (slot < 0 or slot >= count)) or
+                (count > 2 and distance >= count/2) then break end
+            local span = spanAt(slot)
+            if math.abs(travel)+span/2 <= geometry.room then
+                local horizontal = geometry.horizontal
+                local w,h = horizontal and span or geometry.cross,horizontal and geometry.cross or span
+                local x = geometry.cx+(horizontal and travel or 0)-w/2
+                local y = geometry.cy+(horizontal and 0 or travel)-h/2
+                result[#result+1] = {
+                    index=slot%count+1,x=x,y=y,w=w,h=h,radius=math.min(9,w*0.075,h*0.075),
+                    current=slot==focus,distance=distance,
+                }
+            end
+            local nextSlot = slot+direction
+            travel = travel+direction*spacing(span,spanAt(nextSlot))
+            slot = nextSlot
         end
     end
+    collect(anchor,center,-1)
+    if count > 1 then collect(anchor+1,center+gap,1) end
     table.sort(result,function(a,b)
         if a.current ~= b.current then return b.current end
         return a.distance > b.distance
