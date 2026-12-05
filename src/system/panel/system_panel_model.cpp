@@ -1078,12 +1078,15 @@ void SystemPanelModel::Bluetooth(float& y)
         row.hoverGroup=card;
         row.enabled=devicePowered;
         if(supported)BindAction("bluetooth.connect:"+id,"bluetooth.connection:"+id,id,row.id,radioGroup);
-        row.detail = _LW(connected ? "controlCenter.connected" : "controlCenter.connect");
-        const auto battery = Number(d, "batteryPercent");
-        if (InRange(battery, 100))
+        if (connected)
         {
-            row.detailGlyph = ResolveStatusBarBatteryVisual(battery, false, false).glyph;
-            row.detail = Percent(battery) + L" · " + row.detail;
+            row.detail = _LW("controlCenter.connected");
+            const auto battery = Number(d, "batteryPercent");
+            if (InRange(battery, 100))
+            {
+                row.detailGlyph = ResolveStatusBarBatteryVisual(battery, false, false).glyph;
+                row.detail = Percent(battery) + L" · " + row.detail;
+            }
         }
         Command(row.id,[this,id]{bluetooth_=bluetooth_==id?std::string{}:id;});y+=54;
         if(open)
