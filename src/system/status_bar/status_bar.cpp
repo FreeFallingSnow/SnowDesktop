@@ -11,6 +11,7 @@
 #include "status_bar_appbar.h"
 #include "status_bar_fullscreen.h"
 #include "status_bar_reveal.h"
+#include "status_bar_shell_shortcut.h"
 #include "widget/data/widget_system_data_provider.h"
 #include "app/popup/popup_window_pair_z_order.h"
 #include "app/render/desktop_backdrop_compositor.h"
@@ -4345,6 +4346,15 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
     self.Demand("system.power", true, 3000);
     self.Demand("audio.output.volume", true);
     self.Demand("audio.output.default", true);
+    const bool builtInControlCenter = self.settings.controlCenter &&
+        ResolveStatusBarClick(StatusBarAction::ControlCenter, false, self.settings,
+            StatusBarSupportsSystemQuickSettings()) == StatusBarAction::ControlCenter;
+    // The panel adds its own faster subscriptions while open. These slower
+    // subscriptions keep the same provider's snapshots ready for its first frame.
+    self.Demand("system.display.brightness", builtInControlCenter && self.settings.brightnessControls, 15000);
+    self.Demand("bluetooth.devices", builtInControlCenter && self.settings.bluetoothControls, 10000);
+    self.Demand("system.power.plans", builtInControlCenter && self.settings.powerControls, 5000);
+    self.Demand("media.sessions", builtInControlCenter && self.settings.mediaControls, 5000);
     for(const auto& [id,window]:self.windows)
         if(window&&std::none_of(monitors.begin(),monitors.end(),[&](const auto& monitor){return monitor.id==id;}))
             window->EndDragFeedback();

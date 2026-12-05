@@ -669,12 +669,16 @@ void SystemPanelModel::Volume(std::string_view direction,float& y)
     }
     const float sliderRight=scene_.width-(page_.empty()?50.f:16.f),valueRight=scene_.width-16;
     Add(prefix+".label",ui::Role::Text,Rect(16,y,valueRight-76,22),label).fontSize=12;
-    auto& number=Add(prefix+".value",ui::Role::Text,Rect(valueRight-52,y,52,22),valid?Percent(volume*100):L"—");number.fontSize=12;number.trailing=true;y+=22;
+    if(valid)
+    {
+        auto& number=Add(prefix+".value",ui::Role::Text,Rect(valueRight-52,y,52,22),Percent(volume*100));
+        number.fontSize=12;number.trailing=true;
+    }
+    y+=22;
     if(loading)
     {
         Add(prefix+".icon",ui::Role::Text,Rect(8,y,40,40),L"",L"\uE995").secondary=true;
-        auto& status=Add(prefix+".loading",ui::Role::Text,Rect(56,y,sliderRight-56,40),_LW("controlCenter.loading"));
-        status.fontSize=12;status.secondary=true;
+        Add(prefix+".loading",ui::Role::Separator,Rect(66,y+20,sliderRight-76,1));
         y+=46;
         return;
     }
@@ -731,7 +735,12 @@ void SystemPanelModel::Overview(float& y)
         {
             Add("brightness.label",ui::Role::Text,Rect(16,y,scene_.width-144,22),_LW("statusBar.brightnessControls")).fontSize=12;
             const float level=valid?static_cast<float>(j::Numeric(*monitor,"brightness")):0;
-            auto& number=Add("brightness.value",ui::Role::Text,Rect(scene_.width-68,y,52,22),valid?Percent(level):L"—");number.fontSize=12;number.trailing=true;y+=22;
+            if(valid)
+            {
+                auto& number=Add("brightness.value",ui::Role::Text,Rect(scene_.width-68,y,52,22),Percent(level));
+                number.fontSize=12;number.trailing=true;
+            }
+            y+=22;
             Add("brightness.icon",ui::Role::Text,Rect(8,y,40,40),L"",L"\uE706").secondary=!valid;
             const auto sliderBounds=Rect(56,y,scene_.width-106,40);
             if(valid)
@@ -746,8 +755,7 @@ void SystemPanelModel::Overview(float& y)
             }
             else
             {
-                auto& status=Add("brightness.loading",ui::Role::Text,sliderBounds,_LW("controlCenter.loading"));
-                status.fontSize=12;status.secondary=true;
+                Add("brightness.loading",ui::Role::Separator,Rect(66,y+20,scene_.width-126,1));
             }
             y+=48;
         }
