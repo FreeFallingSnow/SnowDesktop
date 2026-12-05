@@ -27,5 +27,4 @@ struct SteamWorkshopSubscriptionPollState {
     std::optional<ReadyQuery> ready;
     std::vector<SettingsCompletion> settingsCompletions;
     std::uint64_t nextQueryId = 1;
-    std::uint64_t activeQueryId = 0;
 };

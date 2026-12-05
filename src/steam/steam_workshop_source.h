@@ -30,7 +30,7 @@ public:
     ProviderStatus Status() override;
     SteamWorkshopSubscriptionSnapshot QuerySubscriptions(
         const PackageQuery& query, std::string& error,
-        SteamWorkshopDiagnosticSink diagnostic = {});
+        SteamWorkshopDiagnosticSink diagnostic = {}, bool manualSynchronization = false);
     SteamWorkshopSubscriptionSnapshot QuerySubscriptionsOnline(
         const PackageQuery& query, std::string& error);
     std::vector<std::string> FindOnlineRestores(

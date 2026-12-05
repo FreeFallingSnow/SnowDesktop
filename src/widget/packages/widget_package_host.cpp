@@ -550,7 +550,8 @@ snowdesktop::widget::SteamWorkshopUnsubscribeResult WidgetEngine::UnsubscribeSte
 snowdesktop::widget::SteamWorkshopSubscriptionSnapshot
 WidgetEngine::QuerySteamWorkshopSubscriptions(
     const std::string& locale, std::uint64_t diagnosticQueryId,
-    const snowdesktop::widget::SteamWorkshopOfflineUninstalls& offlineUninstalls)
+    const snowdesktop::widget::SteamWorkshopOfflineUninstalls& offlineUninstalls,
+    bool manualSynchronization)
 {
     const auto trace = [diagnosticQueryId](std::string_view message) {
         snowdesktop::widget::WriteSteamWorkshopDiagnostic(diagnosticQueryId, message);
@@ -568,7 +569,7 @@ WidgetEngine::QuerySteamWorkshopSubscriptions(
         query.limit = std::numeric_limits<std::size_t>::max();
         std::string error;
         // Routine reconciliation reads only Steam's local Workshop cache.
-        snapshot = source.QuerySubscriptions(query, error, trace);
+        snapshot = source.QuerySubscriptions(query, error, trace, manualSynchronization);
         if (!error.empty()) snapshot.error = std::move(error);
     }
     catch (const std::exception& exception)
@@ -944,21 +945,23 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
     // whether each package can be applied. Persist them even when one item
     // conflicts or fails; remaining managed copies are retried from their
     // installed source bindings on the next reconciliation.
-    if (snapshot.CanSynchronize() &&
-        !snapshot.activeSteamAccountId.empty())
+    if (snapshot.CanSynchronize() && !snapshot.activeSteamAccountId.empty() &&
+        snapshot.activeSteamAccountId == snowdesktop::widget::ReadSteamActiveUserAccountId())
     {
         std::string historyError;
-        const auto [subscriptionHistory, libraryHistory] = [&] {
+        auto [subscriptionHistory, libraryHistory] = [&] {
             snowdesktop::performance::Scope historyTrace("shared.maintenance", "steam.apply.history_build");
-            return std::pair(snowdesktop::widget::BuildSteamWorkshopSubscriptionHistory(
-                    snapshot, manager.SteamSubscriptionHistory()),
+            auto accounts = snapshot.verifiedAccountSubscriptions;
+            if (!accounts.contains(snapshot.activeSteamAccountId))
+                accounts.emplace(snapshot.activeSteamAccountId, snowdesktop::widget::
+                    BuildSteamWorkshopSubscriptionHistory(snapshot, manager.SteamSubscriptionHistory()));
+            return std::pair(std::move(accounts),
                 snowdesktop::widget::BuildSteamWorkshopLibraryHistory(
                     snapshot, manager.SteamLibraryHistory(), *manager.CatalogSnapshot()));
         }();
         snowdesktop::performance::Scope historySaveTrace("shared.maintenance", "steam.apply.history_save");
-        if (!manager.UpdateSteamSubscriptionHistory(
-                snapshot.activeSteamAccountId, subscriptionHistory, historyError,
-                &libraryHistory))
+        if (!manager.UpdateSteamSubscriptionHistory(subscriptionHistory,
+                snapshot.activeSteamAccountId, std::move(libraryHistory), historyError))
         {
             result.errors.push_back(
                 "cannot save Steam subscription history: " + historyError);

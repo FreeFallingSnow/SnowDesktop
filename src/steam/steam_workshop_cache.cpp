@@ -830,20 +830,19 @@ SteamWorkshopLocalCache ReadCurrentSteamWorkshopLocalCache(
     return cache;
 }
 
-void MergeSteamWorkshopAccountSubscribers(SteamWorkshopLocalCache& cache,
+SteamWorkshopSubscriptionHistory MergeSteamWorkshopAccountSubscribers(SteamWorkshopLocalCache& cache,
     std::uint32_t appId)
 {
     const auto steam = ReadRegistryString(HKEY_CURRENT_USER,
         L"Software\\Valve\\Steam", L"SteamPath");
-    if (steam.empty()) return;
+    if (steam.empty()) return {};
     const auto activeAccount = ReadSteamActiveUserAccountId();
     const auto userdata = std::filesystem::path(steam) / L"userdata";
     const auto filename = std::to_wstring(appId) + L"_subscriptions.vdf";
-    using AccountSubscriptions = std::map<std::string, std::vector<std::string>>;
-    auto& queries = BoundedFileQuery<AccountSubscriptions>::ForProcess();
+    auto& queries = BoundedFileQuery<SteamWorkshopSubscriptionHistory>::ForProcess();
     const auto job = queries.Request(L"subscriber-accounts:" + PathKey(userdata) + L":" + filename,
         [userdata, filename, appId] {
-            AccountSubscriptions accounts;
+            SteamWorkshopSubscriptionHistory accounts;
             std::error_code error;
             for (std::filesystem::directory_iterator item(userdata, error), end;
                 !error && item != end; item.increment(error))
@@ -857,8 +856,8 @@ void MergeSteamWorkshopAccountSubscribers(SteamWorkshopLocalCache& cache,
             }
             return accounts;
         });
-    const auto accounts = queries.Wait(job, std::chrono::steady_clock::now() + std::chrono::milliseconds(750));
-    if (!accounts || accounts->empty()) return;
+    auto accounts = queries.Wait(job, std::chrono::steady_clock::now() + std::chrono::milliseconds(750));
+    if (!accounts || accounts->empty()) return {};
 
     if (!activeAccount.empty() && accounts->contains(activeAccount) &&
         activeAccount == ReadSteamActiveUserAccountId())
@@ -887,5 +886,6 @@ void MergeSteamWorkshopAccountSubscribers(SteamWorkshopLocalCache& cache,
     cache.subscribedPublishedFileIds.assign(subscribed.begin(), subscribed.end());
     std::erase_if(cache.locallyUnsubscribedPublishedFileIds,
         [&](const auto& id) { return subscribed.contains(id); });
+    return std::move(*accounts);
 }
 }

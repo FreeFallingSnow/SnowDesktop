@@ -53,6 +53,9 @@ struct SteamWorkshopSubscriptionSnapshot
     std::string activeSteamAccountId;
     std::vector<std::string> subscribedPublishedFileIds;
     std::unordered_map<std::string, std::vector<std::string>> subscriberAccountIds;
+    // Present accounts have a complete, stable userdata subscription list,
+    // including when that list contains zero subscriptions.
+    SteamWorkshopSubscriptionHistory verifiedAccountSubscriptions;
     SteamLibrarySubscriptions librarySubscriptions;
     std::vector<std::string> locallyUnsubscribedPublishedFileIds;
     std::vector<std::string> unverifiedPublishedFileIds;

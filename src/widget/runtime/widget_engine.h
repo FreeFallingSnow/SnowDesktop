@@ -797,7 +797,8 @@ public:
     static snowdesktop::widget::SteamWorkshopSubscriptionSnapshot
         QuerySteamWorkshopSubscriptions(const std::string& locale,
             std::uint64_t diagnosticQueryId = 0,
-            const snowdesktop::widget::SteamWorkshopOfflineUninstalls& offlineUninstalls = {});
+            const snowdesktop::widget::SteamWorkshopOfflineUninstalls& offlineUninstalls = {},
+            bool manualSynchronization = false);
     static snowdesktop::widget::SteamWorkshopOfflineUninstalls GetSteamWorkshopOfflineUninstalls();
     static snowdesktop::widget::SteamWorkshopSubscriptionHistory
         GetSteamWorkshopSubscriptionHistory();

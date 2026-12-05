@@ -1367,23 +1367,18 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 _LW("settings.widgets.source.syncFailed")));
             return;
         }
-        bool alreadyRunning = false;
         {
             std::lock_guard lock(
                 steamWorkshopSubscriptionPollState_->mutex);
-            alreadyRunning = steamWorkshopSubscriptionPollState_->
-                queryInFlight.load();
-            const std::uint64_t queryId = alreadyRunning
-                ? steamWorkshopSubscriptionPollState_->activeQueryId
-                : steamWorkshopSubscriptionPollState_->nextQueryId;
             SteamWorkshopSubscriptionPollState::SettingsCompletion
                 completion;
-            completion.queryId = queryId;
+            // A background query may return before package validation ends.
+            completion.queryId = steamWorkshopSubscriptionPollState_->nextQueryId;
             completion.done = std::move(done);
             steamWorkshopSubscriptionPollState_->settingsCompletions.
                 push_back(std::move(completion));
         }
-        PollSteamWorkshopSubscriptions(!alreadyRunning);
+        PollSteamWorkshopSubscriptions(true);
     };
     settingsHostOptions.widgetsPage.unsubscribeWorkshop = [this](
         std::string packageId,

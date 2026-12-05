@@ -724,7 +724,7 @@ SteamWorkshopSource::ResolveCurrent(const std::string& externalItemId,
 
 SteamWorkshopSubscriptionSnapshot SteamWorkshopSource::QuerySubscriptions(
     const PackageQuery& query, std::string& error,
-    SteamWorkshopDiagnosticSink diagnostic)
+    SteamWorkshopDiagnosticSink diagnostic, bool manualSynchronization)
 {
     const auto trace = [diagnostic](std::string_view message) {
         EmitSteamWorkshopDiagnostic(diagnostic, message);
@@ -737,7 +737,10 @@ SteamWorkshopSubscriptionSnapshot SteamWorkshopSource::QuerySubscriptions(
         snowdesktop::kSnowDesktopSteamAppId, discoveryError);
     auto cache = ReadSteamWorkshopLocalCache(
         libraries, snowdesktop::kSnowDesktopSteamAppId);
-    MergeSteamWorkshopAccountSubscribers(cache, snowdesktop::kSnowDesktopSteamAppId);
+    snapshot.verifiedAccountSubscriptions =
+        MergeSteamWorkshopAccountSubscribers(cache, snowdesktop::kSnowDesktopSteamAppId);
+    if (snapshot.activeSteamAccountId != ReadSteamActiveUserAccountId())
+        snapshot.activeSteamAccountId.clear();
     trace("phase=cache.result libraries=" + std::to_string(libraries.size()) +
         " subscribed=" + std::to_string(cache.subscribedPublishedFileIds.size()) +
         " ready=" + std::to_string(cache.readyItems.size()) +
@@ -831,8 +834,11 @@ SteamWorkshopSubscriptionSnapshot SteamWorkshopSource::QuerySubscriptions(
             }
             return validated;
         }, std::chrono::minutes(5));
-    auto validated = packageQueries.Wait(job,
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(500));
+    constexpr auto manualValidationBudget = std::chrono::seconds(30);
+    constexpr auto backgroundValidationBudget = std::chrono::milliseconds(500);
+    const auto validationBudget = manualSynchronization
+        ? manualValidationBudget : backgroundValidationBudget;
+    auto validated = packageQueries.Wait(job, std::chrono::steady_clock::now() + validationBudget);
     if (!validated)
     {
         bool failed = !job;
@@ -841,14 +847,16 @@ SteamWorkshopSubscriptionSnapshot SteamWorkshopSource::QuerySubscriptions(
             std::lock_guard lock(job->mutex);
             failed = job->done && !job->value;
         }
-        if (failed)
+        if (failed || manualSynchronization)
         {
             snapshot.packageValidationFailed = true;
             if (!snapshot.warning.empty()) snapshot.warning += " | ";
-            snapshot.warning += "Steam Workshop package validation worker failed";
+            snapshot.warning += failed ? "Steam Workshop package validation worker failed" :
+                "Steam Workshop package validation did not finish within 30 seconds";
         }
         trace(failed ? "phase=validation.wait.end result=failed" :
-            "phase=validation.wait.end result=pending");
+            manualSynchronization ? "phase=validation.wait.end result=timed_out" :
+                "phase=validation.wait.end result=pending");
         error.clear();
         return snapshot;
     }

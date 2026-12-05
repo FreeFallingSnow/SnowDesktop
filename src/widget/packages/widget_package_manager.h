@@ -45,10 +45,8 @@ public:
     const SteamWorkshopOfflineUninstalls& OfflineSteamUninstalls() const
     { return registry_.steamOfflineUninstalls; }
     bool CompleteOfflineSteamRestore(const std::string& publishedFileId, std::string& error);
-    bool UpdateSteamSubscriptionHistory(const std::string& accountId,
-        const std::vector<std::string>& publishedFileIds,
-        std::string& error,
-        const SteamLibrarySubscriptions* libraries = nullptr);
+    bool UpdateSteamSubscriptionHistory(const SteamWorkshopSubscriptionHistory& accounts,
+        const std::string& activeAccountId, SteamLibrarySubscriptions libraries, std::string& error);
     std::optional<InstalledPackage> Resolve(const std::string& packageId) const;
     // Synchronous inspection only; invalidated by any catalog mutation.
     // Callers needing ownership across callbacks must use Resolve instead.

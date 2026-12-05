@@ -463,64 +463,58 @@ WidgetPackageManager::SteamSubscriptionHistory() const
 }
 
 bool WidgetPackageManager::UpdateSteamSubscriptionHistory(
-    const std::string& accountId,
-    const std::vector<std::string>& publishedFileIds, std::string& error,
-    const SteamLibrarySubscriptions* libraries)
+    const SteamWorkshopSubscriptionHistory& accounts,
+    const std::string& activeAccountId, SteamLibrarySubscriptions libraries, std::string& error)
 {
-    if (!DecimalIdentifier(accountId) ||
-        !std::all_of(publishedFileIds.begin(), publishedFileIds.end(),
-            DecimalIdentifier) ||
-        (libraries && !std::all_of(libraries->begin(), libraries->end(),
+    if (!DecimalIdentifier(activeAccountId) ||
+        !std::all_of(accounts.begin(), accounts.end(),
+            [](const auto& entry) {
+                return DecimalIdentifier(entry.first) &&
+                    std::all_of(entry.second.begin(), entry.second.end(), DecimalIdentifier);
+            }) ||
+        !std::all_of(libraries.begin(), libraries.end(),
             [](const auto& entry) {
                 return !entry.first.empty() && std::all_of(entry.second.begin(),
                     entry.second.end(), DecimalIdentifier);
-            })))
+            }))
     {
         error = "invalid Steam subscription history identity";
         return false;
     }
 
-    std::unordered_set<std::string> subscriptions(publishedFileIds.begin(), publishedFileIds.end());
-    SteamLibrarySubscriptions nextLibraries;
-    if (libraries)
+    for (auto& [library, ids] : libraries)
     {
-        nextLibraries = *libraries;
-        for (auto& [library, ids] : nextLibraries)
+        (void)library;
+        std::sort(ids.begin(), ids.end());
+        ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+    }
+
+    auto subscriptions = registry_.steamSubscriptionsByAccount;
+    for (const auto& [account, ids] : accounts)
+        subscriptions[account] = std::unordered_set<std::string>(ids.begin(), ids.end());
+
+    auto librariesByAccount = registry_.steamLibrarySubscriptionsByAccount;
+    librariesByAccount[activeAccountId] = std::move(libraries);
+    for (auto& [account, previousLibraries] : librariesByAccount)
+    {
+        if (account == activeAccountId || !accounts.contains(account)) continue;
+        const auto& attributed = subscriptions.at(account);
+        for (auto& [library, ids] : previousLibraries)
         {
             (void)library;
-            std::sort(ids.begin(), ids.end());
-            ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+            std::erase_if(ids, [&](const auto& id) { return !attributed.contains(id); });
         }
     }
-
-    const auto previous = registry_.steamSubscriptionsByAccount.find(accountId);
-    const bool existed = previous != registry_.steamSubscriptionsByAccount.end();
-    const auto previousLibraries = registry_.steamLibrarySubscriptionsByAccount.find(accountId);
-    const bool librariesExisted = previousLibraries != registry_.steamLibrarySubscriptionsByAccount.end();
-    if (existed && previous->second == subscriptions &&
-        (!libraries || (librariesExisted && previousLibraries->second == nextLibraries)))
+    if (subscriptions == registry_.steamSubscriptionsByAccount &&
+        librariesByAccount == registry_.steamLibrarySubscriptionsByAccount)
         return true;
 
-    std::unordered_set<std::string> previousSubscriptions;
-    if (existed) previousSubscriptions = std::move(previous->second);
-    SteamLibrarySubscriptions savedLibraries;
-    if (libraries && librariesExisted) savedLibraries = std::move(previousLibraries->second);
-    registry_.steamSubscriptionsByAccount[accountId] = std::move(subscriptions);
-    if (libraries) registry_.steamLibrarySubscriptionsByAccount[accountId] = std::move(nextLibraries);
-    if (registry_.Save(paths_.registry, error)) return true;
-    if (libraries)
-    {
-        if (librariesExisted)
-            registry_.steamLibrarySubscriptionsByAccount[accountId] = std::move(savedLibraries);
-        else
-            registry_.steamLibrarySubscriptionsByAccount.erase(accountId);
-    }
-    if (existed)
-        registry_.steamSubscriptionsByAccount[accountId] =
-            std::move(previousSubscriptions);
-    else
-        registry_.steamSubscriptionsByAccount.erase(accountId);
-    return false;
+    auto pending = registry_;
+    pending.steamSubscriptionsByAccount = std::move(subscriptions);
+    pending.steamLibrarySubscriptionsByAccount = std::move(librariesByAccount);
+    if (!pending.Save(paths_.registry, error)) return false;
+    registry_ = std::move(pending);
+    return true;
 }
 
 SteamLibrarySubscriptionHistory WidgetPackageManager::SteamLibraryHistory() const

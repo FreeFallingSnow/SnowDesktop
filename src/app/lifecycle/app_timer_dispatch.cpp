@@ -156,9 +156,15 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
                         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Steam, message.c_str(), DiagnosticLogLevel::Warning);
                     }
                 }
-                synchronizationSucceeded = true;
-                synchronizationMessage = _LW(
-                    "settings.widgets.source.syncCompleted");
+                synchronizationSucceeded = warnings.empty() && !ready->snapshot.partial;
+                if (synchronizationSucceeded)
+                    synchronizationMessage = _LW("settings.widgets.source.syncCompleted");
+                else if (ready->snapshot.packageValidationFailed)
+                    synchronizationMessage = _LW("app.settings.widgets_workshop_sync_package_issues");
+                else if (ready->snapshot.partial)
+                    synchronizationMessage = _LW("app.settings.widgets_workshop_sync_partial");
+                else
+                    synchronizationMessage = Utf8ToWide(warnings);
             }
             else
             {
@@ -244,8 +250,8 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
                 true);
         return;
     }
-    bypassThrottle = bypassThrottle || steamWorkshopSubscriptionPollState_->
-        refreshPending.exchange(false);
+    const bool refreshPending = steamWorkshopSubscriptionPollState_->refreshPending.exchange(false);
+    bypassThrottle = bypassThrottle || refreshPending;
     const DWORD now = GetTickCount();
     if (!bypassThrottle && steamWorkshopSubscriptionLastQueryTick_ != 0 &&
         now - steamWorkshopSubscriptionLastQueryTick_ <
@@ -275,13 +281,17 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
     const auto state = steamWorkshopSubscriptionPollState_;
     const HWND notifyWindow = hwnd_;
     std::uint64_t queryId = 0;
+    bool manualSynchronization = false;
     {
         std::lock_guard lock(state->mutex);
         queryId = state->nextQueryId++;
-        state->activeQueryId = queryId;
+        manualSynchronization = std::any_of(state->settingsCompletions.begin(),
+            state->settingsCompletions.end(), [queryId](const auto& completion) {
+                return completion.queryId <= queryId;
+            });
         state->queryInFlight.store(true);
     }
-    std::thread([state, notifyWindow, queryId, locale = std::move(locale),
+    std::thread([state, notifyWindow, queryId, manualSynchronization, locale = std::move(locale),
         installedPackages = std::move(installedPackages),
         subscriptionHistory = std::move(subscriptionHistory),
         libraryHistory = std::move(libraryHistory), packageStaging = std::move(packageStaging),
@@ -316,8 +326,8 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
         }
         catch (...) { /* Failed/partial queries never remove installed themes. */ }
         trace("phase=theme_probe.end");
-        auto snapshot =
-            WidgetEngine::QuerySteamWorkshopSubscriptions(locale, queryId, offlineUninstalls);
+        auto snapshot = WidgetEngine::QuerySteamWorkshopSubscriptions(
+            locale, queryId, offlineUninstalls, manualSynchronization);
         snowdesktop::widget::ResolveSteamWorkshopSubscriptionRemovals(
             snapshot, subscriptionHistory, *installedPackages, libraryHistory);
         auto plan = WidgetEngine::PrepareSteamWorkshopSubscriptionArtifacts(snapshot,
@@ -326,8 +336,6 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
             std::lock_guard lock(state->mutex);
             state->ready = SteamWorkshopSubscriptionPollState::ReadyQuery{
                 queryId, std::move(snapshot), std::move(installedPackages), std::move(plan)};
-            if (state->activeQueryId == queryId)
-                state->activeQueryId = 0;
             state->queryInFlight.store(false);
         }
         trace("phase=poll.ready");
