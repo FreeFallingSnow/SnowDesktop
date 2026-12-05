@@ -321,12 +321,12 @@ struct SystemPanel::Impl
         }
         return HiddenSlideOffset() * (1.f - slide.GetVisual().opacity);
     }
-    bool ContainsClientPoint(POINT point)const
+    bool ContainsClientPoint(POINT point, std::optional<float> presentedOffset = {}) const
     {
         if(!current)return false;
         RECT client{};GetClientRect(window,&client);if(!PtInRect(&client,point))return false;
         const D2D1_POINT_2F local{static_cast<float>(point.x),static_cast<float>(point.y)};
-        const float offset=SlideOffset();
+        const float offset = presentedOffset ? *presentedOffset : SlideOffset();
         if (current->action == StatusBarAction::Tray &&
             std::adjacent_find(cards.begin(), cards.end(), [&](const RECT& upper, const RECT& lower) {
                 return !IsRectEmpty(&upper) && !IsRectEmpty(&lower) && popup_round_geometry::Contains(
@@ -387,12 +387,39 @@ struct SystemPanel::Impl
         }
         return bounds;
     }
-    void Tip(const ui::Node* node)
+    void Tip(const ui::Node* node, std::optional<RECT> presentedBounds = {})
     {
-        if(!node||!current||!model||!showing||closing||modal||slide.IsAnimating()||context.process||!pointerHover.Enabled()||
+        if(!node||!current||!model||!showing||modal||context.process||!pointerHover.Enabled()||
             (node->id.starts_with("tray:") && (activatingTrayPreview || trayHoverPopup.Visible())))
         {tooltip.Hide();return;}
-        tooltip.SetTarget(node->id,node->tooltip,ScreenBounds(*node),current->monitorLayout.position==DockPosition::Bottom?NativeTooltipPlacement::Above:NativeTooltipPlacement::Below);
+        tooltip.SetTarget(node->id,node->tooltip,presentedBounds ? *presentedBounds : ScreenBounds(*node),
+            current->monitorLayout.position==DockPosition::Bottom?NativeTooltipPlacement::Above:NativeTooltipPlacement::Below);
+    }
+    void RefreshMovingTooltip(float offset)
+    {
+        // Follow the already visible target without dispatching new hover or
+        // tray-preview events while the panel's input layout is in motion.
+        if (!tooltip.Visible()) return;
+        const auto* node = model && !hovered.empty() ? model->View().Find(hovered) : nullptr;
+        RECT viewport{};
+        POINT screen{};
+        if (node && GetWindowRect(window, &viewport) && GetCursorPos(&screen))
+        {
+            const LONG dy = std::lround(offset);
+            RECT bounds = ScreenBounds(*node);
+            OffsetRect(&bounds, 0, dy);
+            const HWND hit = ResolveNativeTooltipHoverWindow(WindowFromPoint(screen));
+            POINT client = screen;
+            if (IntersectRect(&bounds, &bounds, &viewport) && PtInRect(&bounds, screen) &&
+                (hit == window || (calendarInputs && calendarInputs->Contains(hit))) &&
+                ScreenToClient(window, &client) && ContainsClientPoint(client, offset) &&
+                (resize || model->View().Hit(ModelPoint(client.x, client.y - dy), false) == node))
+            {
+                Tip(node, bounds);
+                return;
+            }
+        }
+        tooltip.Hide();
     }
     void QueuePointerRefresh()
     {
@@ -474,12 +501,17 @@ struct SystemPanel::Impl
     }
     void RefreshPointer(bool repaint=true)
     {
+        if (slide.IsAnimating() || resize)
+        {
+            RefreshMovingTooltip(SlideOffset());
+            return;
+        }
         const ui::Node* node=nullptr;POINT screen{};
         bool covered = false;
         const auto pressed = input.Pressed();
         const bool located=GetCursorPos(&screen)!=FALSE;
         if(located)pointerHover.Observe(screen);
-        if(showing&&!closing&&!modal&&!slide.IsAnimating()&&!resize&&!context.process&&pointerHover.Enabled()&&
+        if(showing&&!closing&&!modal&&!context.process&&pointerHover.Enabled()&&
             touch_input::CanHover()&&model&&!input.Dragging()&&!scrollbarDragging&&located)
         {
             const auto pointerWindow=ResolveNativeTooltipHoverWindow(WindowFromPoint(screen));
@@ -770,6 +802,7 @@ struct SystemPanel::Impl
         {
             PublishGeometry();
             Paint(true);
+            RefreshMovingTooltip(0.f);
         }
         return true;
     }
@@ -1123,7 +1156,9 @@ struct SystemPanel::Impl
             if (elapsed < composedSlide->progress.durationMilliseconds)
             {
                 const auto sample = popup_motion_curve::Evaluate(composedSlide->progress, elapsed / 1000.0);
-                composedSlide->TrackWindowFence(window, composedSlide->travel * (1.f - static_cast<float>(sample.position)));
+                const float offset = composedSlide->travel * (1.f - static_cast<float>(sample.position));
+                composedSlide->TrackWindowFence(window, offset);
+                RefreshMovingTooltip(offset);
                 return true;
             }
             animationToken = 0;
@@ -1132,7 +1167,11 @@ struct SystemPanel::Impl
             slide.ShowImmediately();
             StopComposedSlide();
             Pose();
-            if (std::exchange(arrangeAfterSlide, false) && !Arrange()) return false;
+            if (std::exchange(arrangeAfterSlide, false))
+            {
+                if (!Arrange()) return false;
+            }
+            else RefreshPointer(false);
             if (paintDirty) Paint();
             if (accessibility) accessibility->RefreshEvents();
             return false;
@@ -1153,7 +1192,7 @@ struct SystemPanel::Impl
             closing = true;
             StopResize();
             ClearTrayPreviewFocus();
-            ClearPointerHover();
+            if (!tooltip.Visible()) ClearPointerHover();
             trayHoverPopup.Reset();
         }
         if(!opening)ReportTrayState(nullptr);
@@ -1169,7 +1208,23 @@ struct SystemPanel::Impl
         if (composed) return;
         StopComposedSlide();
         Pose();
-        animationToken=scheduler->StartAnimation(UiAnimationSurface::Popup,[this](double time){slide.Advance(static_cast<std::uint64_t>(time));Pose();if(slide.IsAnimating())return true;animationToken=0;if(slide.IsHidden())FinishClose();else if(accessibility)accessibility->RefreshEvents();return false;});
+        animationToken = scheduler->StartAnimation(UiAnimationSurface::Popup, [this](double time) {
+            slide.Advance(static_cast<std::uint64_t>(time));
+            Pose();
+            if (slide.IsAnimating())
+            {
+                RefreshMovingTooltip(SlideOffset());
+                return true;
+            }
+            animationToken = 0;
+            if (slide.IsHidden()) FinishClose();
+            else
+            {
+                RefreshPointer();
+                if (accessibility) accessibility->RefreshEvents();
+            }
+            return false;
+        });
     }
     void CloseOnEscape()
     {

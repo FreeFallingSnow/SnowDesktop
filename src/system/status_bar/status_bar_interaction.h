@@ -155,15 +155,6 @@ struct StatusBarInteraction
         }
         focused.reset();
     }
-    // Show desktop does not open a popup. A matching pointer hover can retain
-    // its tooltip through invocation, without a new delay.
-    void PrepareActionHover(const std::vector<StatusBarItem>& items, std::optional<std::size_t> index,
-        bool context, const std::function<void()>& clearHover) const
-    {
-        const bool retain = !context && index && hovered == index && *index < items.size() &&
-            !items[*index].icon && items[*index].action == StatusBarAction::ShowDesktop;
-        if (!retain && clearHover) clearHover();
-    }
     StatusBarAction Press(const std::vector<StatusBarItem>& items, POINT point, bool right, bool doubleClick = false,
         const std::function<void()>& pointerPressed = {})
     {

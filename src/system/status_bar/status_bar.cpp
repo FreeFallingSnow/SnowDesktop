@@ -2317,7 +2317,11 @@ struct StatusBar::Impl
             UpdateInteraction([&] {
                 CancelTrayMenu();
                 if (owner.tray) owner.tray->CancelFocusReturn();
-                interaction.PrepareActionHover(items, index, context, [this] { ClearHover(); });
+                POINT point{};
+                if (context || IsStatusBarContextMenuAction(invocation->action) ||
+                    !private_pointer::CursorPosition(&point) || !ScreenToClient(hwnd, &point))
+                    ClearHover();
+                else ClearHoverOutsideTarget(point);
             });
             auto onActivated = owner.activate;
             onActivated(invocation->action, hwnd, anchor);
