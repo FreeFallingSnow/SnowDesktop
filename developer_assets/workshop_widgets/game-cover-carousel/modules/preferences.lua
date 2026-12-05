@@ -7,17 +7,16 @@ local icons = {
     horizontalAlignment=utf8.char(0xE025), -- align_center_horizontal_20_regular
     verticalAlignment=utf8.char(0xE02B), -- align_center_vertical_20_regular
     coverFormat=utf8.char(0xF488), -- image_20_regular
+    uniformCardSize=utf8.char(0xF66C), -- resize_20_regular
 }
 local hoverOn,hoverOff = utf8.char(0xE448),utf8.char(0xE44E)
 
 preferences.fields = {{
     key="layoutMode",type="select",label=l10n.tr("lua_widget.game_cover_carousel.arrangement"),
-    -- Preserve the saved choice from the former folder layout.
-    options={"stack","folder","flat"},default="stack",
+    options={"stack","flat"},default="stack",
     optionLabels={l10n.tr("lua_widget.game_cover_carousel.arrangement_stack"),
-        l10n.tr("lua_widget.game_cover_carousel.arrangement_deck"),
         l10n.tr("lua_widget.game_cover_carousel.arrangement_flat")},
-    agentDescription="Pyramid stacks covers around the wheel position. Card stack shows one full cover with the backs of the stack just visible. Scrolling slides the top cover away and reveals the latest target, with one active transition. The stored value folder selects Card stack. Flat keeps an equal gap between cover edges during hover. Supported hosts fade the edges of Pyramid and Flat. The default is Pyramid stack.",
+    agentDescription="Pyramid stacks covers around the wheel position. Flat keeps an equal gap between cover edges during hover. Supported hosts fade the edges of either arrangement. The default is Pyramid stack. Saved instances of the former Card stack arrangement upgrade to Pyramid stack.",
 },{
     key="horizontalAlignment",type="select",label=l10n.tr("lua_widget.game_cover_carousel.alignment_horizontal"),
     options={"center","leading","trailing"},default="center",
@@ -43,7 +42,11 @@ preferences.fields = {{
     options={"auto","landscape","portrait"},default="auto",
     optionLabels={l10n.tr("lua_widget.game_cover_carousel.auto"),
         l10n.tr("lua_widget.game_cover_carousel.landscape"),l10n.tr("lua_widget.game_cover_carousel.portrait")},
-    agentDescription="Chooses the platform artwork orientation and the shape of cards without artwork. Auto requests portrait covers in wide or square widgets and landscape covers in tall widgets. A chosen local image takes priority. Cards use a common base height when scrolling sideways and a common base width when scrolling vertically. The other side follows the artwork aspect ratio within the widget's space limits. Cards scale with depth around the active focus. Very long or narrow images stay whole inside the available card.",
+    agentDescription="Chooses the platform artwork orientation and the aspect ratio for placeholder and uniform cards. Auto requests portrait covers in wide or square widgets and landscape covers in tall widgets. A chosen local image takes priority. With Uniform card size off, cards share a base height when scrolling sideways or a base width when scrolling vertically, and the other dimension follows the artwork within the widget's space limits.",
+},{
+    key="uniformCardSize",type="bool",label=l10n.tr("lua_widget.game_cover_carousel.uniform_card_size"),
+    default=false,
+    agentDescription="Gives covers and placeholders the same base dimensions using the selected cover orientation. Artwork fills the card with a centered, aspect-preserving crop. Hover and stacking still scale cards with depth. The default is off, which lets the other dimension follow the artwork and keeps it fully visible.",
 }}
 
 function preferences.migrate(oldVersion)
@@ -63,6 +66,9 @@ function preferences.migrate(oldVersion)
             storage.set("verticalAlignment",anchor)
         end
     end
+    if oldVersion < 4 and storage.get("layoutMode") == "folder" then
+        storage.set("layoutMode","stack")
+    end
 end
 
 function preferences.appendMenu(entries)
@@ -73,7 +79,7 @@ function preferences.appendMenu(entries)
             entries[#entries+1] = {id=prefix..field.key.."."..(on and "0" or "1"),
                 label=field.label.."\t"..(on and l10n.tr("lua_widget.game_cover_carousel.on")
                     or l10n.tr("lua_widget.game_cover_carousel.off")),
-                icon=on and hoverOn or hoverOff,iconFont="fluent-regular"}
+                icon=icons[field.key] or (on and hoverOn or hoverOff),iconFont="fluent-regular"}
         elseif submenus and field.options then
             local children = {}
             for i,option in ipairs(field.options) do
