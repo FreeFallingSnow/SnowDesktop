@@ -259,10 +259,21 @@ bool DesktopApp::SelectLuaStackMember(std::wstring stackId, std::wstring memberI
         else if (GetOpenPopupWidget() == previousMember ||
             (dockFolderPopupOpen_ && dockFolderPopupMappingWidgetId_ == previousId))
             CloseCollectionPopup(false);
-        if (keyboardNavWidgetIndex_ == FindWidgetIndexById(previousId))
+        const auto previous = FindWidgetIndexById(previousId);
+        if (previous < widgets_.size())
         {
-            keyboardNavInsideWidget_ = false;
-            keyboardNavWidgetIndex_ = static_cast<size_t>(-1);
+            if (keyboardNavWidgetIndex_ == previous)
+            {
+                keyboardNavInsideWidget_ = false;
+                keyboardNavWidgetIndex_ = static_cast<size_t>(-1);
+            }
+            for (const auto& container : containers_)
+                if (auto* view = dynamic_cast<ScrollingItemWidget*>(container.get());
+                    view && view->GetWidgetData() == &widgets_[previous] && view->IsSearchFocused())
+                {
+                    view->SetSearchFocused(false);
+                    break;
+                }
         }
     }
     if (luaInlineEdit_ && luaInlineEditWidgetId_ == oldId)
