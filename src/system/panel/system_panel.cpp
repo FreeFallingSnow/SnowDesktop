@@ -429,11 +429,11 @@ struct SystemPanel::Impl
         POINT point{};if(GetCursorPos(&point))pointerHover.Observe(point);
         pointerHover.Suppress();ClearPointerHover();
     }
-    bool IsTrayPreviewWindow(HWND target) const
+    bool IsTrayPreviewWindow(HWND candidateWindow) const
     {
-        if (!target) return false;
+        if (!candidateWindow) return false;
         return (activatingTrayPreview && IsWindowVisible(activatingTrayPreview) &&
-            GetAncestor(target, GA_ROOT) == activatingTrayPreview) || trayHoverPopup.Covers(target);
+            GetAncestor(candidateWindow, GA_ROOT) == activatingTrayPreview) || trayHoverPopup.Covers(candidateWindow);
     }
     bool RetainTrayPreview(HWND next)
     {
