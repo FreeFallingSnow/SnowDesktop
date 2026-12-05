@@ -234,6 +234,7 @@ struct SystemPanel::Impl
     std::wstring lastBackdropError;
     bool controlInputRefreshPending=false;
     bool pointerRefreshPending=false;
+    bool releasingClickCapture=false;
     NativePointerHoverState pointerHover;
     tray::HoverPopup trayHoverPopup;
     HWND activatingTrayPreview = nullptr;
@@ -468,12 +469,13 @@ struct SystemPanel::Impl
     {
         const ui::Node* node=nullptr;POINT screen{};
         bool covered = false;
+        const auto pressed = input.Pressed();
         const bool located=GetCursorPos(&screen)!=FALSE;
         if(located)pointerHover.Observe(screen);
         if(showing&&!closing&&!modal&&!slide.IsAnimating()&&!resize&&!context.process&&pointerHover.Enabled()&&
-            touch_input::CanHover()&&model&&input.Pressed().empty()&&!scrollbarDragging&&located)
+            touch_input::CanHover()&&model&&!input.Dragging()&&!scrollbarDragging&&located)
         {
-            const auto pointerWindow=WindowFromPoint(screen);
+            const auto pointerWindow=ResolveNativeTooltipHoverWindow(WindowFromPoint(screen));
             covered = IsTrayPreviewWindow(pointerWindow);
             if (covered) node = model->View().Find(hovered);
             else if(pointerWindow==window||(calendarInputs&&calendarInputs->Contains(pointerWindow)))
@@ -481,6 +483,7 @@ struct SystemPanel::Impl
                 POINT point=screen;
                 if(ScreenToClient(window,&point)&&ContainsClientPoint(point))node=model->View().Hit(ModelPoint(point.x,point.y),false);
             }
+            if (!pressed.empty() && node && (node->id != pressed || node->id != hovered)) node = nullptr;
         }
         UpdatePointerHover(node, screen);
         Tip(covered ? nullptr : node);
@@ -1777,11 +1780,14 @@ struct SystemPanel::Impl
                 self->lastMiddleTray.reset();
                 self->pointerHover.Resume();
                 const bool focusChanged=self->input.PointerInput();
-                self->context.Reset();KillTimer(w,kTrayMenuTimer);self->SyncTrayMenuLayer();self->ClearPointerHover();const auto p=self->ModelPoint(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));
+                self->context.Reset();KillTimer(w,kTrayMenuTimer);self->SyncTrayMenuLayer();
+                const auto p=self->ModelPoint(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));
+                const auto* node = self->model->View().Hit(p, false);
+                if (!node || node->id != self->hovered) self->ClearPointerHover();
                 const auto axis=self->model->ScrollbarGeometry();const auto viewport=self->model->ScrollViewport();
                 if(m==WM_LBUTTONDOWN&&axis.CanDrag()&&p.x>=self->model->View().width-12&&p.x<self->model->View().width&&p.y>=viewport.top&&p.y<viewport.bottom)
                 {
-                    self->input.Cancel();SetFocus(w);
+                    self->ClearPointerHover();self->input.Cancel();SetFocus(w);
                     if(p.y>=axis.thumbStart&&p.y<axis.thumbEnd)
                     {self->scrollbarDragging=true;self->scrollbarPointerStart=static_cast<int>(std::lround(p.y));self->scrollbarOffsetStart=static_cast<int>(std::lround(self->model->ScrollOffset()));SetCapture(w);}
                     else{self->model->Scroll((p.y<axis.thumbStart?-1.f:1.f)*(viewport.bottom-viewport.top));self->Arrange();self->Paint();}
@@ -1813,6 +1819,7 @@ struct SystemPanel::Impl
                         self->MoveDragFeedback(screen);
                         if(life->alive){self->Tip(nullptr);SetCursor(LoadCursorW(nullptr,IDC_SIZEALL));}
                     }
+                    else if (life->alive) self->RefreshPointer();
                     return 0;
                 }
                 self->RefreshPointer();TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);return 0;
@@ -1832,6 +1839,8 @@ struct SystemPanel::Impl
                         self->TrayPanelContext(*panelId, screen);
                     return 0;
                 }
+                const auto* node = self->model->View().Hit(point, false);
+                if (!node || node->id != self->hovered) self->ClearPointerHover();
                 const auto result = self->input.Release(self->model->View(), point, m == WM_RBUTTONUP);
                 const bool dragging = result.kind == ui::InputResult::Kind::Drag;
                 if (dragging)
@@ -1842,7 +1851,12 @@ struct SystemPanel::Impl
                     self->committingTrayDrop = false;
                 }
                 self->EndDragFeedback();
-                if (GetCapture() == w) ReleaseCapture();
+                if (GetCapture() == w)
+                {
+                    self->releasingClickCapture = !dragging;
+                    ReleaseCapture();
+                    self->releasingClickCapture = false;
+                }
                 if (!life->alive) return 0;
                 if (!dragging) self->Result(result, screen);
                 if (life->alive) self->Paint();
@@ -1864,6 +1878,7 @@ struct SystemPanel::Impl
             }
             if(m==WM_CAPTURECHANGED||m==WM_CANCELMODE)
             {
+                if (m == WM_CAPTURECHANGED && self->releasingClickCapture) return 0;
                 self->touchContact.Reset();
                 self->ClearPointerHover();
                 self->middleTrayPress.reset();self->lastMiddleTray.reset();

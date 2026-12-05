@@ -389,22 +389,33 @@ void DesktopApp::OnMouseLeave()
             cursorValid ? 1 : 0);
         snowdesktop::dock_taskbar_diagnostics::Record(phase);
         const POINT previousHover = lastMousePoint_;
-        // A native HWND can lose tracking when capture changes even though
-        // the pointer is still at the same point on a Lua desktop surface.
+        // A capture handoff can end HWND tracking while the pointer is still
+        // on the same Lua desktop widget. Recheck its live interaction region.
         const auto hoverWidget = widgetEngine_ && hoverPointAvailable &&
-            hoverPoint.x == previousHover.x && hoverPoint.y == previousHover.y &&
             IsBaseDesktopHoverSurfaceWindow(hoverWindow) &&
             !IsPointOccludedByOpenPopup(hoverPoint) &&
             !IsPointOccludedByLuaWidgetPanel(hoverPoint)
             ? HitTestStandaloneWidgetIndex(hoverPoint) : widgets_.size();
-        const bool retainLuaHover = hoverWidget < widgets_.size() &&
+        const auto* luaHover = hoverWidget < widgets_.size() &&
             IsLuaDesktopSurface(widgets_[hoverWidget]) &&
-            HitTestStandaloneWidget(hoverWidget, hoverPoint) == WidgetHit::Content;
-        if (!retainLuaHover)
+            HitTestStandaloneWidget(hoverWidget, previousHover) == WidgetHit::Content &&
+            HitTestStandaloneWidget(hoverWidget, hoverPoint) == WidgetHit::Content
+            ? ResolveLuaWidgetContent(&widgets_[hoverWidget]) : nullptr;
+        if (luaHover)
+        {
+            lastMousePoint_ = hoverPoint;
+            if (hoverPoint.x != previousHover.x || hoverPoint.y != previousHover.y)
+            {
+                const RECT frame = GetStandaloneWidgetFrameRect(widgets_[hoverWidget]);
+                widgetEngine_->UpdateInteractionHover(luaHover->id, hoverPoint.x - frame.left, hoverPoint.y - frame.top);
+            }
+        }
+        else
+        {
             lastMousePoint_ = { LONG_MIN, LONG_MIN };
+            if (widgetEngine_) widgetEngine_->ClearInteractionHover();
+        }
         ClearListTitleHover();
-        if (widgetEngine_ && !retainLuaHover)
-            widgetEngine_->ClearInteractionHover();
         if ((clearedDesktopHover && !GetCollectionPopupResizeTransition()) ||
             !PresentCollectionPopupHoverChange(previousHover))
         {

@@ -331,6 +331,7 @@ void DesktopApp::SyncLuaWidgetTooltip()
     std::wstring widgetId;
     std::string_view surface = "desktop";
     RECT frame{};
+    bool retainCapturedTooltip = false;
     if (!luaWidgetPanelRequest_.widgetId.empty() && luaWidgetPanelAnimation_.IsInteractive() &&
         floatingPopupHwnd_ && (hit == floatingPopupHwnd_ || IsChild(floatingPopupHwnd_, hit)))
     {
@@ -350,6 +351,11 @@ void DesktopApp::SyncLuaWidgetTooltip()
             {
                 widgetId = widget->id;
                 frame = GetStandaloneWidgetFrameRect(widgets_[index]);
+                // The down event has resolved the live region. A prior paint
+                // may have sampled an older cursor position on that same region.
+                retainCapturedTooltip = luaDesktopContentPressed_ && mouseDownWidgetIndex_ == index &&
+                    point.x == mouseDownPoint_.x && point.y == mouseDownPoint_.y &&
+                    snowdesktop::private_pointer::Capture() == hwnd_;
             }
         }
     }
@@ -376,7 +382,7 @@ void DesktopApp::SyncLuaWidgetTooltip()
         static_cast<LONG>(std::ceil(hint.right)), static_cast<LONG>(std::ceil(hint.bottom))};
     OffsetRect(&bounds, virtualLeft_, virtualTop_);
     ConfigureFixedTooltip(luaWidgetTooltip_, owner);
-    luaWidgetTooltip_.ShowAt(std::move(name), bounds, measured);
+    luaWidgetTooltip_.ShowAt(std::move(name), bounds, measured, retainCapturedTooltip && luaWidgetTooltip_.Visible());
 }
 
 void DesktopApp::ClearInlineTooltipBackdrop(std::uintptr_t ownerKey)

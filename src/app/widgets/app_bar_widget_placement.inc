@@ -1299,7 +1299,6 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         const auto* active = index < widgets_.size() ? ResolveLuaWidgetContent(&widgets_[index]) : nullptr;
         if (!active) return false;
         const std::wstring contentId = active->id;
-        if (!leftPress && widgetEngine_) widgetEngine_->UpdateBarInteractionHover(source);
         snowdesktop::private_pointer::SetPointerCapture(source);
         if (snowdesktop::private_pointer::Capture() != source) return false;
         const auto pressTime = static_cast<DWORD>(GetMessageTime());
@@ -1421,7 +1420,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
             if (!drag.doubleClick) lastBarWidgetClick_ = {source, drag.id, drag.contentId, drag.pressTime};
             invoke(drag.id, drag.doubleClick ? BarActivation::DoubleClick : BarActivation::Click, drag.contentId);
         }
-        else if (!drag.dragging && widgetEngine_)
+        else if (!drag.dragging && widgetEngine_ && (message != release || hit != drag.id))
             widgetEngine_->UpdateBarInteractionHover(source);
         return true;
     }
