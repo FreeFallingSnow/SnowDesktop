@@ -4,6 +4,7 @@
   "slug": "game-cover-carousel",
   "apiVersion": 2,
   "extends": "collection",
+  "autoCreateOnDrop": { "type": "collection" },
   "hiddenCollectionMenuItems": [
     "displayMode",
     "singleCellDisplay",
@@ -22,7 +23,7 @@
   "license": "GPL-3.0-only",
   "name": "Game Cover Carousel",
   "nameKey": "lua_widget.game_cover_carousel.name",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Scroll through one collection of overlapping game covers, and double-click to launch a game.",
   "descriptionKey": "lua_widget.game_cover_carousel.description",
   "preview": "workshop-preview.png",
@@ -235,7 +236,9 @@
   ],
   "optionalFeatures": [
     "agent.settingDescriptions",
+    "collection.renderer.autoCreateOnDrop",
     "collection.renderer.menuVisibility",
+    "collection.renderer.nativeDuringDrag",
     "task.game.artwork",
     "task.game.artwork.fromItem",
     "widget.appearance.lock"

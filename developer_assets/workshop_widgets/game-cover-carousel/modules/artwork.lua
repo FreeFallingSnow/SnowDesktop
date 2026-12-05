@@ -59,12 +59,16 @@ function artwork.clear(state, item)
     releaseNext(state)
 end
 
+local function decoded(value)
+    return {handle=value.image, width=value.width, height=value.height}
+end
+
 function artwork.image(state, item, format)
     local id = item.id
     local handle = state.readable and state.handles[id]
     if handle and state.failures[id] ~= handle then
         local image = state.images[id]
-        if image and resource.status(image).state ~= "error" then return image end
+        if image and resource.status(image.handle).state ~= "error" then return image end
         state.images[id] = nil
         return nil,{item=id,handle=handle}
     end
@@ -72,7 +76,7 @@ function artwork.image(state, item, format)
     local cache = state.automatic[format]
     local value = cache[id]
     if value == false then return end
-    if value and resource.status(value).state ~= "error" then return value end
+    if value and resource.status(value.handle).state ~= "error" then return value end
     cache[id] = nil
     return nil,{item=id,ref=item.reference,format=format,cache=cache}
 end
@@ -115,7 +119,7 @@ function artwork.complete(state, event)
         state.choice = nil
         if choice.handle then
             if event.ok and event.value.image and storeCover(state,choice.item,choice.handle) then
-                state.images[choice.item] = event.value.image
+                state.images[choice.item] = decoded(event.value)
                 widget.invalidate()
             else
                 retire(state,choice.handle)
@@ -133,14 +137,14 @@ function artwork.complete(state, event)
         state.load = nil
         if load.cache then
             if event.ok and event.value.image then
-                load.cache[load.item] = event.value.image
+                load.cache[load.item] = decoded(event.value)
             elseif event.error ~= "permissionDenied" and event.error ~= "permissionRevoked"
                 and event.error ~= "canceled" then
                 load.cache[load.item] = false
             end
         elseif state.handles[load.item] == load.handle then
             if event.ok and event.value.image then
-                state.images[load.item] = event.value.image
+                state.images[load.item] = decoded(event.value)
             elseif event.error ~= "permissionDenied" and event.error ~= "permissionRevoked" then
                 state.failures[load.item] = load.handle
             end

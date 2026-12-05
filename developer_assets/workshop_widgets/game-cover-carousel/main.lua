@@ -1,12 +1,13 @@
 local carousel = module.require("modules/carousel.lua")
 local artwork = module.require("modules/artwork.lua")
+local cardStyle = module.require("modules/card_style.lua")
 
 local FRAME = "carousel.slide"
+local LAUNCH_FRAME = "carousel.launch"
+local LAUNCH_MS = 340
 local centerInk = {x="center",y="center"}
-local palettes = {
-    {0x7188AA,0x203451}, {0xAA765F,0x482E49}, {0x619789,0x204855},
-    {0x8C779F,0x37324B}, {0x668FB5,0x1D2B50},
-}
+local chooseCoverIcon = utf8.char(0xE71A) -- image_add_20_regular
+local clearCoverIcon = utf8.char(0xF19F) -- arrow_reset_20_regular
 local previewItems = {
     {id="harbor",title=l10n.tr("lua_widget.game_cover_carousel.preview_harbor"),sample=true},
     {id="dune",title=l10n.tr("lua_widget.game_cover_carousel.preview_dune"),sample=true},
@@ -17,8 +18,12 @@ local previewItems = {
 local samples = {portrait={},landscape={}}
 for _,item in ipairs(previewItems) do
     if item.sample then
-        samples.portrait[item.id] = resource.image("preview-"..item.id.."-portrait")
-        samples.landscape[item.id] = resource.image("preview-"..item.id.."-landscape")
+        samples.portrait[item.id] = {
+            handle=resource.image("preview-"..item.id.."-portrait"),width=240,height=360,
+        }
+        samples.landscape[item.id] = {
+            handle=resource.image("preview-"..item.id.."-landscape"),width=320,height=180,
+        }
     end
 end
 
@@ -41,50 +46,6 @@ local function syncCollection(model)
         if item.id == previous then model.position,model.target = i-1,i-1 end
     end
     artwork.refreshItems(model.covers)
-end
-
-local function palette(item)
-    local hash = 0
-    for i=1,#item.id do hash = (hash*31+item.id:byte(i))%256 end
-    return palettes[hash%#palettes+1]
-end
-
-local function controller(cx, cy, size, alpha)
-    local w,h = size,size*0.52
-    draw.rect(cx-w/2,cy-h/2,w,h,0xDDE8F9,h*0.37,alpha*0.95)
-    local x, arm = cx-w*0.23,w*0.095
-    draw.rect(x-arm,cy-h*0.055,arm*2,h*0.11,0x25344B,1,alpha)
-    draw.rect(x-h*0.055,cy-arm,h*0.11,arm*2,0x25344B,1,alpha)
-    draw.circle(cx+w*0.19,cy-h*0.13,h*0.085,0x25344B,alpha)
-    draw.circle(cx+w*0.32,cy+h*0.10,h*0.085,0x25344B,alpha)
-end
-
-local function paintCard(card, item, image)
-    local x,y,w,h,r,a = card.x,card.y,card.w,card.h,card.radius,card.alpha
-    local short = math.min(w,h)
-    draw.shadow(x,y,w,h,0x131425,math.min(card.current and 7 or 5,short*0.085),
-        r,0,math.min(card.current and 3 or 2,short*0.04),a*(card.current and 0.28 or 0.17))
-    local colors = palette(item)
-    draw.gradientRect(x,y,w,h,colors[1],colors[2],"diagonalDown",r,a)
-    if image then
-        draw.imageFit(image,x,y,w,h,"contain","center",a,"linear",0,0.5,0.5,r)
-    else
-        local size, iconY = short*0.42,y+h/2
-        draw.circle(x+w/2,iconY,short*0.30,0xE2ECFF,a*0.12)
-        if item.reference then
-            draw.icon(item.reference,x+(w-size)/2,iconY-size/2,size,a)
-        else
-            controller(x+w/2,iconY,size,a)
-        end
-    end
-    local font = math.min(20,short*0.20)
-    if card.current and font >= 5 and (not image or item.sample) then
-        draw.text(x+w/2,y+h*0.84+1,item.title,font,0x18202F,w-r*2,true,true,font*1.7,a,nil,centerInk)
-        draw.text(x+w/2,y+h*0.84,item.title,font,0xF5F8FF,w-r*2,true,true,font*1.7,a,nil,centerInk)
-    end
-    if short > 2 then
-        draw.strokeRect(x+0.5,y+0.5,w-1,h-1,0xE4ECFF,r,1,a*(card.current and 0.57 or 0.28))
-    end
 end
 
 local function region(card, item)
@@ -140,7 +101,9 @@ local function render(_, model)
     for _,card in ipairs(cards) do
         local item = model.items[card.index]
         local image = model.preview and samples[format][item.id] or card.image
-        paintCard(card,item,image)
+        local launch = model.launch
+        local progress = launch and launch.item == item.id and launch.elapsed/LAUNCH_MS or nil
+        cardStyle.paint(card,item,image,progress)
         if not model.preview and card.alpha >= 0.25 then region(card,item) end
     end
 end
@@ -174,6 +137,16 @@ local function advance(model, event)
     widget.invalidate()
 end
 
+local function animateLaunch(model, event)
+    local launch = model.launch
+    if not launch then return end
+    launch.elapsed = launch.elapsed+(event.deltaMs or 0)
+    if launch.elapsed >= LAUNCH_MS or not animation.requestFrame(LAUNCH_FRAME) then
+        model.launch = nil
+    end
+    widget.invalidate()
+end
+
 local function action(model, event)
     local id = event.id
     if id == "carousel.wheel" then
@@ -190,7 +163,11 @@ local function action(model, event)
             artwork.clear(model.covers,item.id)
         elseif (id == "cover.launch" and model.clicked == item.id or
                 id == "cover.select" and event.source == "keyboard") and item.availability == "available" then
-            task.start("shell.openItem",{ref=item.reference})
+            local request = task.start("shell.openItem",{ref=item.reference})
+            if request and animation.requestFrame(LAUNCH_FRAME) then
+                model.launch = {request=request,item=item.id,elapsed=0}
+                widget.invalidate()
+            end
         elseif id == "cover.select" then
             model.clicked = item.id
         end
@@ -202,15 +179,24 @@ local function event(_, model, e)
         action(model,e)
     elseif e.kind == "frame" and e.id == FRAME then
         advance(model,e)
+    elseif e.kind == "frame" and e.id == LAUNCH_FRAME then
+        animateLaunch(model,e)
     elseif e.kind == "schedule" then
         artwork.onSchedule(model.covers,e.id)
     elseif e.kind == "task.complete" then
+        if model.launch and e.taskId == model.launch.request and not e.ok then
+            model.launch = nil
+            animation.cancelFrame(LAUNCH_FRAME)
+            widget.invalidate()
+        end
         artwork.complete(model.covers,e)
     elseif e.kind == "settings.changed" then
         widget.invalidate()
     elseif e.kind == "visibility" and not e.visible then
         snap(model)
         animation.cancelFrame(FRAME)
+        model.launch = nil
+        animation.cancelFrame(LAUNCH_FRAME)
     end
 end
 
@@ -218,9 +204,10 @@ local function menu(_, model, request)
     if not request or request.id ~= "cover.menu" or not model.byId or not model.byId[request.value] then return end
     local id = request.value
     local entries = {{id="cover.choose",value=id,label=l10n.tr("lua_widget.game_cover_carousel.choose"),
-        enabled=widget.hasPermission("filesystem.userSelected.read")}}
+        icon=chooseCoverIcon,iconFont="fluent-regular",enabled=widget.hasPermission("filesystem.userSelected.read")}}
     if model.covers.handles[id] then
-        entries[#entries+1] = {id="cover.clear",value=id,label=l10n.tr("lua_widget.game_cover_carousel.clear")}
+        entries[#entries+1] = {id="cover.clear",value=id,label=l10n.tr("lua_widget.game_cover_carousel.clear"),
+            icon=clearCoverIcon,iconFont="fluent-regular"}
     end
     return ui.menu(entries)
 end
@@ -235,7 +222,7 @@ return widget.define({
         options={"auto","landscape","portrait"},default="auto",
         optionLabels={l10n.tr("lua_widget.game_cover_carousel.auto"),
             l10n.tr("lua_widget.game_cover_carousel.landscape"),l10n.tr("lua_widget.game_cover_carousel.portrait")},
-        agentDescription="Sets the cover aspect ratio for this instance. Auto uses portrait covers when the widget is wider than tall, and landscape covers when it is taller than wide. A square widget uses portrait covers in Auto. Landscape and Portrait fix the card aspect ratio and requested platform artwork. The widget aspect still controls the wheel direction. A chosen local image takes priority and scales to fit the card.",
+        agentDescription="Sets the cover aspect ratio for this instance. Auto uses portrait covers when the widget is wider than tall, and landscape covers when it is taller than wide. A square widget uses portrait covers in Auto. Landscape and Portrait fix the card aspect ratio and requested platform artwork. The widget aspect still controls the wheel direction. A chosen local image takes priority. Images close to the card's aspect ratio fill it with a centered crop; larger mismatches preserve the whole image inside the card.",
     }}},
     setup=setup,render=render,event=event,menu=menu,
 })
