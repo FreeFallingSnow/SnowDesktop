@@ -1819,8 +1819,8 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                 luaContent->packageId);
             const auto hostAction = snowdesktop::widget_runtime::
                 HostActionFor(hostState.kind);
-            const RECT hostActionRect = GetLuaWidgetHostActionRect(
-                widgets_[mouseDownWidgetIndex_]);
+            // Use the same title-bar geometry as the renderer's placeholder.
+            const RECT hostActionRect = GetLuaWidgetHostActionRect(*luaContent);
             const bool hostActionClicked = contentClicked &&
                 PtInRect(&hostActionRect, mouseDownPoint_) &&
                 PtInRect(&hostActionRect, upPoint);
