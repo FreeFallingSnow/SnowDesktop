@@ -536,10 +536,11 @@ PreviewRenderResult RenderWidgetPreview(
     const bool panel = statusPanel || dockPanel;
     const bool vertical = request.surface == "dock-vertical";
     const bool dock = vertical || request.surface == "dock-horizontal";
+    const bool bar = status || dock;
     const bool hover = request.hoverX >= 0 && request.hoverY >= 0;
-    const bool barHover = hover && (status || dock);
-    if ((!desktop && !status && !panel && !dock) ||
-        ((desktop || panel) && request.barThickness != 0) ||
+    const bool barHover = hover && bar;
+    if ((!desktop && !bar && !panel) ||
+        (!bar && request.barThickness != 0) ||
         (request.barThickness != 0 && (request.barThickness < 16 || request.barThickness > 192)) ||
         (!desktop && request.profile) || (panel && hover) ||
         (barHover && request.canvasSize > 0) ||
@@ -549,7 +550,7 @@ PreviewRenderResult RenderWidgetPreview(
         result.error = "invalid surface, bar thickness, or preview-only options";
         return result;
     }
-    if (status || dock)
+    if (bar)
         result.barThickness = request.barThickness != 0 ? request.barThickness : (status ? 28 : 40);
 
     if (request.contentOnly && !request.backgroundImage.empty())
@@ -859,7 +860,7 @@ PreviewRenderResult RenderWidgetPreview(
         resolvedStyle.theme = ThemeFromAppearance(appearance->settings);
         if (panel) engine.SetPanelTheme(appearance->settings);
     }
-    if (outline || status) resolvedStyle.theme.cornerRadius = 0.f;
+    if (outline) resolvedStyle.theme.cornerRadius = 0.f;
     const float outputScale = request.canvasSize > 0
         ? std::min(
             static_cast<float>(result.placementWidth) /
@@ -867,7 +868,7 @@ PreviewRenderResult RenderWidgetPreview(
             static_cast<float>(result.placementHeight) /
                 result.componentHeight)
         : 1.0f;
-    result.cornerRadius = std::max(0, static_cast<int>(std::lround(
+    result.cornerRadius = bar ? 0 : std::max(0, static_cast<int>(std::lround(
         resolvedStyle.theme.cornerRadius * dpiScale * outputScale)));
     result.contentTheme = resolvedStyle.theme.contentTheme;
     result.foregroundTheme = result.contentTheme == 1 ? "dark" : "light";
@@ -885,11 +886,11 @@ PreviewRenderResult RenderWidgetPreview(
                 request.hoverX, request.hoverY);
         }
         context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
-        if (request.canvasSize == 0 && !request.contentOnly && !(status && barHover))
+        if (request.canvasSize == 0 && !request.contentOnly && !barHover)
         {
             snowdesktop::widget_preview::DrawStage(context.Get(), componentBounds,
                 { resolvedStyle.lightStage,
-                    resolvedStyle.material.glassEnabled && !status,
+                    resolvedStyle.material.glassEnabled && !bar,
                     resolvedStyle.material.glassBlurRadius,
                     std::max(0.0f,
                         resolvedStyle.theme.cornerRadius * dpiScale) }, {},
@@ -897,8 +898,8 @@ PreviewRenderResult RenderWidgetPreview(
         }
         if (!desktop)
         {
-            // Status items draw into the common bar background without an item frame.
-            if (!request.contentOnly && !status)
+            // Dock and status items draw as foreground on the shared bar background.
+            if (panel && !request.contentOnly)
                 DrawHostBackground(context.Get(), resolvedStyle, componentBounds,
                     dpiScale, true, true, nullptr);
             bool rendered;
@@ -1090,7 +1091,7 @@ PreviewRenderResult RenderWidgetPreview(
                 canvasBounds,
                 { resolvedStyle.lightStage, false, 0.0f, 0.0f }, {},
                 background.pixels.empty() ? nullptr : &background);
-            if (resolvedStyle.material.glassEnabled && !status)
+            if (resolvedStyle.material.glassEnabled && !bar)
             {
                 const auto placementOutline = outline ?
                     engine.ResolveWidgetOutline(kPreviewWidgetId, outlineFactory.Get(),

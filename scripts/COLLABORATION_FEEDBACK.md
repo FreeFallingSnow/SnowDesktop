@@ -386,6 +386,7 @@
 - **跨回合只读观察续证（2026-12-02）**。Task `task-1543c9122d7f49d5acf99014fd8711d7` 的原前台会话中断后，`scripts/build.bat wait` 观察批次 `49252ffdd837441eb8d6895673dfa8f7` 修订 0 时退出 2，原文为 `Candidate observed tools/environment changed; capture a new context. Changed fields: PATH, tools.`。一次 `status -Batch` 和原批次回执确认 Run `240ee718b4534e0f9ed860cc6e490e1c` 已归档通过。保留环境差异校验的同时，可在观察退出消息中提供已归档回执的路径。此次复用已有构建和三项测试。
 
 - **冻结输入差异续证（2026-12-03）**。Task `task-7fb6239621f74139a45fbf57cf6eea5c` 的诊断批次 `5dee825680194d41a0bf6c0bc74ad6b9` 修订 0、Run `4450b734bab740caa4111090dfa3041a` 在源码捕获前返回 `Frozen batch inputs changed before source capture.`，未编译，结果引用的批次日志尚未生成。源码核对 `New-CandidateBatchCapture` 只比较整体摘要，回执未标出差异字段或路径，因此实际变化来源待确认。对照本任务两份输入后以同一 Task 续修，批次 `66be143d55e44396bfbb47e1842b2e97`、Run `daec867e253749d893a9e464afdc09d9` 构建、激活及定向检查通过。后续可在保留摘要校验时输出有界的变化字段与现有证据路径。
+- **冻结输入差异续证（2026-12-05）**。Dock 预览 Task `task-97866e769e6e4118a8594a2846a748d0` 的批次 `4ede16a7053a4afeba2e697fe33cdab3`、Run `383fd8bd491e46438c04b39a78399be1` 在捕获前返回同一错误，未编译和激活。回执只保留原摘要与 HEAD `1d0866fe6`，没有实际差异路径。同时编辑的独立组件随后提交为 `58a6510b8`，证据不足以归因到其特定文件。审核 Dock 补丁后复用原计划续修至 `ab97b6568dfb4763add5b0d68b04c7fe`，保留首轮失败。
 
 - **跨工具会话观察续证（2026-12-04）**。Task `win10-menu-black-frame` 的原 `ready-and-wait` 工具会话失效后，`scripts/build.bat wait` 观察批次 `00f77ca7e8be4f7192b2deb9e49a4b79` 修订 0，退出 1 并返回 `Candidate observed tools/environment changed; capture a new context. Changed fields: PATH, tools.`。`status -Batch` 和已归档回执确认原 Run `8a2d766fb96c4e9e931630985b836795` 构建通过。再次出现只读续等需要另查归档结果的情况，建议在该错误上附原回执路径。沿用原构建，无需重提。
 
