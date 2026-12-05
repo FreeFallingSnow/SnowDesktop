@@ -214,8 +214,10 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
     }
     const auto& presentation = preview ? *data_ : app_->ResolveLuaWidgetFrameOwner(*data_);
     recordingPhase.emplace("widget.composition", "state.prepare", data_->id);
-    GridCell renderCell = presentation.gridCell;
-    RECT frame = preview ? rect : app_->GetStandaloneWidgetFrameRect(*data_);
+    const auto savedPageId = presentation.gridCell.pageId;
+    // A stacked collection may retain a placement on another monitor.
+    // The projected frame is also the frame used by its desktop surface.
+    const RECT frame = preview ? rect : app_->GetStandaloneWidgetFrameRect(*data_);
     if (IsRectEmptyRect(frame)) return;
 
     const bool selected = presentation.selected || state == 2;
@@ -241,7 +243,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
             (frame.left + frame.right) / 2,
             (frame.top + frame.bottom) / 2 };
         const GridPage* preloadPage = preview
-            ? FindGridPage(app_->gridPages_, renderCell.pageId)
+            ? FindGridPage(app_->gridPages_, savedPageId)
             : nullptr;
         if (!preloadPage && !preview)
         {
@@ -255,7 +257,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
             }
             if (!preloadPage)
                 preloadPage = FindGridPage(
-                    app_->gridPages_, renderCell.pageId);
+                    app_->gridPages_, savedPageId);
         }
         const int preloadCellWidth = preloadPage
             ? preloadPage->cellWidth
@@ -346,7 +348,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         if (preview)
         {
             realPage = FindGridPage(
-                app_->gridPages_, renderCell.pageId);
+                app_->gridPages_, savedPageId);
             int cellWidth = 0;
             int cellHeight = 0;
             int gapY = 0;
@@ -386,7 +388,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
             }
             if (!realPage)
                 realPage = FindGridPage(
-                    app_->gridPages_, renderCell.pageId);
+                    app_->gridPages_, savedPageId);
             if (realPage)
             {
                 engine->SetWidgetLayoutMetrics(data_->id,
@@ -397,26 +399,6 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
                     app_->GetItemFontWeight(),
                     GetGridPageCuScale(*realPage),
                     { app_->CurrentPersonalization().luaWidgetContentRowHeight });
-                if (renderCell.pageId != realPage->id)
-                {
-                    renderCell.pageId = realPage->id;
-                    RECT correctBounds = GetGridRect(
-                        app_->gridPages_, renderCell,
-                        presentation.gridSpan);
-                    const int hgx = std::max(
-                        Cu(2.0f), realPage->gapX / 2);
-                    const int hgy = std::max(
-                        Cu(2.0f), realPage->gapY / 2);
-                    frame = correctBounds;
-                    frame.left -= hgx;
-                    frame.top -= hgy;
-                    frame.right += hgx;
-                    frame.bottom += hgy;
-                    const int inset = Cu(4.0f);
-                    if (frame.right - frame.left > inset * 4 &&
-                        frame.bottom - frame.top > inset * 4)
-                        InflateRect(&frame, -inset, -inset);
-                }
             }
         }
 
