@@ -53,6 +53,18 @@ local function status(error, httpStatus)
     return "offline"
 end
 
+local function armBar(model)
+    if model.preview or not hasBar then return end
+    local seconds = #model.barItems > 1 and model.barSeconds or nil
+    if model.barTimer == seconds then return end
+    model.barTimer = seconds
+    if seconds then
+        schedule.every("bar.cycle", seconds * 1000, { whenHidden = "pause" })
+    else
+        schedule.cancel("bar.cycle")
+    end
+end
+
 local function refresh(model, force)
     if model.preview or model.visible == false then return end
     local allowed = widget.hasPermission("network.internet")
@@ -68,6 +80,10 @@ local function refresh(model, force)
             stop(model, id)
             if slot.error ~= "permission" then
                 model.slots[id] = { error = "permission" }
+                if id == "quota" then
+                    bar.rebuild(model)
+                    armBar(model)
+                end
                 dirty = true
             end
         elseif pending < 2 and not slot.task and not slot.parse
@@ -108,23 +124,18 @@ local function arm(model)
             needs[#needs + 1], present[id] = id, true
         end
     end
-    local function addReadout(id)
-        add(readings.sources[id])
-        if id == "pace" then add("history") end
-    end
     if model.popupKind == "order" then add("quota") end
     if model.detailOpen then
         local page = model.popupKind == "account" and "quota" or model.page
         for _, id in ipairs(pageSlots[page]) do add(id) end
     end
-    if model.overviewMode == "quota" then add("quota") end
-    for _, id in ipairs(model.overviewFields[model.overviewMode]) do addReadout(id) end
-    if hasBar then
-        for index, id in ipairs(model.barReadouts) do
-            if index > 1 and model.barSeconds == 0 then break end
-            addReadout(id)
-        end
+    if model.overviewMode == "quota" then
+        add("quota")
+        add("history")
+    else
+        for _, id in ipairs(readings.groups[model.overviewMode]) do add(readings.sources[id]) end
     end
+    if hasBar then add("quota") end
     model.needs = needs
     for id, slot in pairs(model.slots) do
         if not present[id] and (slot.task or slot.parse) then
@@ -137,15 +148,6 @@ local function arm(model)
     if #needs > 0 then schedule.every("refresh", interval, { whenHidden = "pause" })
     else schedule.cancel("refresh") end
     refresh(model, false)
-end
-
-local function armBar(model)
-    if model.preview or not hasBar then return end
-    if model.barSeconds > 0 and #model.barReadouts > 0 then
-        schedule.every("bar.cycle", model.barSeconds * 1000, { whenHidden = "pause" })
-    else
-        schedule.cancel("bar.cycle")
-    end
 end
 
 local function updateNextCurve(model)
@@ -239,6 +241,8 @@ local function setup(context)
         model.detailOpen = true
         requestCurves(model)
     end
+    model.barOptionsOpen = model.preview and storage.get("previewBarOptions") == "true"
+    bar.rebuild(model)
     arm(model)
     armBar(model)
     return model
@@ -274,6 +278,7 @@ local function setAccountOrder(model, selected, offset)
     end
     storage.set("accountOrder", order)
     model.accountOrder = order
+    bar.rebuild(model)
     widget.invalidate()
 end
 
@@ -293,6 +298,7 @@ end
 local function changeUsage(model)
     if model.preview then
         demo.populate(model, "ready", api)
+        bar.rebuild(model)
     else
         stop(model, "usage")
         model.slots.usage = {}
@@ -334,22 +340,31 @@ local function action(context, model, event)
         openPopover(model, "account", event.targetKey, value)
     elseif id == "summary.order" then
         openPopover(model, "order", "summary.order")
-    elseif id == "summary.settings" then
-        widget.openSettings()
     elseif id == "order.up" or id == "order.down" then
         setAccountOrder(model, value, id == "order.up" and -1 or 1)
     elseif id == "order.reset" then
         storage.remove("accountOrder")
         model.accountOrder = {}
+        bar.rebuild(model)
         widget.invalidate()
     elseif id == "details" then
         openPopover(model, nil, "details")
     elseif id == "details.dock" then
         model.nextPopover = nil
         widget.openPanel({ title = l10n.tr("lua_widget.magpie_dashboard.name"), width = 456, height = 510 })
+    elseif id == "bar.options" then
+        model.barOptionsOpen = not model.barOptionsOpen
+        widget.invalidate()
+    elseif id == "bar.account" and bar.check(model, value, event.checked) then
+        armBar(model)
+        widget.invalidate()
+    elseif id == "bar.hideName" and #model.barItems == 1 then
+        model.barHideName = event.checked == true
+        storage.set("barHideName", model.barHideName)
+        widget.invalidate()
     elseif id == "details.close" then
-        if context.surface == "panel" then widget.closePanel()
-        elseif context.surface == "popover" then widget.closePopover() end
+        if context.surface == "popover" then widget.closePopover()
+        else widget.closePanel() end
     elseif id == "refresh" then
         refresh(model, true)
     elseif id == "period" and periods[value] and model.period ~= value then
@@ -381,6 +396,10 @@ local function publish(model, id, data, error)
     local slot = model.slots[id]
     if data then
         slot.data, slot.error = data, nil
+        if id == "quota" then
+            bar.rebuild(model)
+            armBar(model)
+        end
         if id == "usage" and model.provider == "" then model.providerChoices = data.providers end
         if id == "quota" or id == "history" then requestCurves(model) end
     else
@@ -445,7 +464,7 @@ local function event(context, model, value)
             schedule.after("panel.sync", 100, { whenHidden = "pause" })
         elseif value.action == "closed" then
             model.detailOpen, model.popupKind, model.accountKey, model.activePopoverKey = false, nil, nil, nil
-            model.providerOpen = false
+            model.providerOpen, model.barOptionsOpen = false, false
             schedule.after("panel.sync", 100, { whenHidden = "pause" })
         end
     elseif value.kind == "task.complete" then
@@ -473,7 +492,8 @@ local function event(context, model, value)
             model.provider, model.providerChoices, model.curves = "", {}, {}
         end
         display.read(model)
-        model.barIndex, model.cardTone = 1, cardTone()
+        model.cardTone = cardTone()
+        bar.rebuild(model)
         arm(model)
         armBar(model)
         widget.invalidate()
@@ -529,10 +549,10 @@ return widget.define({
     setup = setup,
     view = desktop,
     popover = popup,
-    panel = detail.details,
+    panel = detail.bar,
     statusBar = hasBar and {
         mode = "placement", size = bar.size, render = bar.render,
-        panelWidth = 456, panelHeight = 510, panel = detail.details,
+        panelWidth = 456, panelHeight = 510, panel = detail.bar,
     } or nil,
     dock = hasBar and { size = bar.size, render = bar.render } or nil,
     event = event,

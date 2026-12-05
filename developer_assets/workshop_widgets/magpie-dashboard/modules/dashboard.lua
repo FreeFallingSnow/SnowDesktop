@@ -1,5 +1,6 @@
 local controls = module.require("modules/ui.lua")
 local readings = module.require("modules/readouts.lua")
+local bar = module.require("modules/bar.lua")
 local M = {}
 local labels, palette, text = controls.labels, controls.palette, controls.text
 local column, row, card, rule = controls.column, controls.row, controls.card, controls.rule
@@ -146,7 +147,7 @@ local function quotaComparison(key, used, even, delta, colors)
         paceMetric(key .. ".even", l10n.tr("lua_widget.magpie_dashboard.pace_even_remaining"),
             number(100 - even, 1) .. "%", colors.text, "center", legend),
         paceMetric(key .. ".gap", l10n.tr("lua_widget.magpie_dashboard.pace_delta"),
-            readings.signedPoints(delta) .. " pp", tone, "end", readings.pointsLabel(readings.signedPoints(delta))),
+            readings.signedPoints(delta) .. "%", tone, "end", readings.pointsLabel(readings.signedPoints(delta))),
     }, 6)
 end
 
@@ -462,19 +463,22 @@ local function footer(model, copy, page)
     return ""
 end
 
-local function surfaceView(context, model, focus, account)
+local function surfaceView(context, model, focus, account, fromBar)
     local copy = labels()
     local chrome = palette(context, context.theme.mode)
     local colors = model.cardTone == "follow" and chrome or palette(context, model.cardTone)
     local width = context.layoutSize.width - 24
     local caption = focus and account and account.name or copy.details
-    local chromeNodes = {
-        row("header", {
-            text("name", caption, width < 230 and 16 or 18, nil, { bold = true, height = 27 }),
-            iconButton("refresh", 0xF021, copy.refresh, chrome),
-            iconButton("details.close", 0xF00D, copy.close, chrome),
-        }, 5),
+    local header = {
+        text("name", caption, width < 230 and 16 or 18, nil, { bold = true, height = 27 }),
     }
+    if fromBar then
+        header[#header + 1] = controls.button("bar.options",
+            l10n.tr("lua_widget.magpie_dashboard.bar_accounts"), "bar.options", nil, false, chrome, "auto", 28)
+    end
+    header[#header + 1] = iconButton("refresh", 0xF021, copy.refresh, chrome)
+    header[#header + 1] = iconButton("details.close", 0xF00D, copy.close, chrome)
+    local chromeNodes = { row("header", header, 5) }
     if not focus then
         chromeNodes[#chromeNodes + 1] = buttons("page", { "quota", "usage", "routing" },
             model.page, copy, chrome, width < 215 and 10 or 12)
@@ -525,6 +529,11 @@ end
 
 function M.details(context, model)
     return surfaceView(context, model, false)
+end
+
+function M.bar(context, model)
+    if model.barOptionsOpen then return bar.options(context, model) end
+    return surfaceView(context, model, false, nil, true)
 end
 
 function M.account(context, model, account)

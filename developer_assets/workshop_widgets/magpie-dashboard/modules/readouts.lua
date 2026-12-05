@@ -7,13 +7,7 @@ local M = {
         usage = { "tokens", "calls", "cost", "cache" },
         routing = { "route", "routeCalls", "routeTokens" },
     },
-    defaults = {
-        quota = { "remaining", "pace", "balance" },
-        usage = { "tokens", "calls", "cost", "cache" },
-        routing = { "route", "routeCalls" },
-    },
     sources = {
-        remaining = "quota", pace = "quota", balance = "quota",
         tokens = "summary", calls = "summary", cost = "summary", cache = "summary",
         route = "route", routeCalls = "today", routeTokens = "today",
     },
@@ -25,9 +19,7 @@ function M.labels()
         quota = l10n.tr("lua_widget.magpie_dashboard.quota"),
         usage = l10n.tr("lua_widget.magpie_dashboard.usage"),
         routing = l10n.tr("lua_widget.magpie_dashboard.routing"),
-        remaining = l10n.tr("lua_widget.magpie_dashboard.readout_remaining"),
         pace = l10n.tr("lua_widget.magpie_dashboard.pace_delta"),
-        balance = l10n.tr("lua_widget.magpie_dashboard.readout_balance"),
         tokens = l10n.tr("lua_widget.magpie_dashboard.readout_tokens"),
         calls = l10n.tr("lua_widget.magpie_dashboard.readout_calls"),
         cost = l10n.tr("lua_widget.magpie_dashboard.readout_cost"),
@@ -175,48 +167,11 @@ function M.balanceValue(balance)
     return symbol .. amount, suffix, symbol .. compact
 end
 
-local function quotaMetric(id, model, result, now, selectedAccount)
-    local accounts = selectedAccount and { selectedAccount } or M.accounts(model)
-    for _, account in ipairs(accounts) do
-        if id == "balance" and account.balance then
-            result.value = account.balance
-            local amount, unit, compact = M.balanceValue(account.balance)
-            result.short = (compact or amount) .. (unit or "")
-            result.note, result.accountName = account.name, account.name
-            return
-        elseif id ~= "balance" then
-            local window, used, expected, delta
-            if id == "pace" then window, used, expected, delta = M.pace(account, model, now)
-            else window = M.window(account) end
-            if window and id == "remaining" then
-                result.value = M.number(window.left, 1) .. "%"
-                result.short = M.number(window.left) .. "%"
-                result.progress = window.left / 100
-                result.tone = window.left < 20 and "warning" or "accent"
-                result.note = account.name .. " · " .. M.windowLabel(window.label)
-                result.accountName = account.name
-                return
-            elseif delta then
-                result.short = M.signedPoints(delta)
-                result.value = M.pointsLabel(result.short)
-                result.tone = delta < 0 and "warning" or (delta > 0 and "positive" or nil)
-                result.note = account.name .. " · " .. M.windowTitle(window) .. "\n"
-                    .. l10n.tr("lua_widget.magpie_dashboard.pace_summary",
-                    M.number(100 - used, 1) .. "%", M.number(100 - expected, 1) .. "%")
-                result.accountName = account.name
-                return
-            end
-        end
-    end
-end
-
-function M.get(id, model, label, now, account)
+function M.get(id, model, label)
     local source = M.sources[id]
     local slot = model.slots[source]
     local result = { label = label, value = "—", error = slot.error, data = slot.data ~= nil }
-    if source == "quota" then
-        quotaMetric(id, model, result, now, account)
-    elseif source == "route" then
+    if source == "route" then
         local route = slot.data and slot.data[1]
         if route then
             local status

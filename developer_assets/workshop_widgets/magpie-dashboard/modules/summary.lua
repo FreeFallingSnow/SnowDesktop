@@ -27,33 +27,27 @@ local function windowEntry(window, colors, width)
 end
 
 local function accountEntries(account, model, labels, colors, width, now)
-    local chosen = {}
-    for _, field in ipairs(model.overviewFields.quota) do chosen[field] = true end
     local entries, hidden = {}, 0
-    if chosen.remaining then
-        for _, window in ipairs(account.windows) do
-            if window.unlimited or window.left ~= nil then
-                if #entries < 3 then entries[#entries + 1] = windowEntry(window, colors, width)
-                else hidden = hidden + 1 end
-            end
+    for _, window in ipairs(account.windows) do
+        if window.unlimited or window.left ~= nil then
+            if #entries < 3 then entries[#entries + 1] = windowEntry(window, colors, width)
+            else hidden = hidden + 1 end
         end
     end
-    if chosen.pace then
-        local window, used, expected, delta = readings.pace(account, model, now)
-        if delta then
-            local period = readings.windowTitle(window)
-            local signed = readings.signedPoints(delta)
-            local hint = period .. " · " .. l10n.tr("lua_widget.magpie_dashboard.pace_summary",
-                readings.number(100 - used, 1) .. "%", readings.number(100 - expected, 1) .. "%")
-                .. "\n" .. labels.pace .. " · " .. readings.pointsLabel(signed)
-            entries[#entries + 1] = {
-                label = #account.windows > 1 and (readings.windowLabel(window.label) .. " · " .. labels.pace) or labels.pace,
-                value = signed .. " pp", hint = hint, pace = true,
-                tone = delta < 0 and colors.warning or (delta > 0 and colors.positive or colors.text),
-            }
-        end
+    local window, used, expected, delta = readings.pace(account, model, now)
+    if delta then
+        local period = readings.windowTitle(window)
+        local signed = readings.signedPoints(delta)
+        local hint = period .. " · " .. l10n.tr("lua_widget.magpie_dashboard.pace_summary",
+            readings.number(100 - used, 1) .. "%", readings.number(100 - expected, 1) .. "%")
+            .. "\n" .. labels.pace .. " · " .. readings.pointsLabel(signed)
+        entries[#entries + 1] = {
+            label = #account.windows > 1 and (readings.windowLabel(window.label) .. " · " .. labels.pace) or labels.pace,
+            value = signed .. "%", hint = hint, pace = true,
+            tone = delta < 0 and colors.warning or (delta > 0 and colors.positive or colors.text),
+        }
     end
-    if account.balance and chosen.balance then
+    if account.balance then
         local amount, unit, compact = readings.balanceValue(account.balance)
         local caption = unit and unit:match("^%s*(.-)%s*$")
         entries[#entries + 1] = {
@@ -139,7 +133,7 @@ local function quotaRow(account, model, index, labels, colors, layout, now)
         end
     end
     local lines = {}
-    if #entries == 0 and not inlineReading and #model.overviewFields.quota > 0 then
+    if #entries == 0 and not inlineReading then
         lines[1] = text(key .. ".empty", l10n.tr("lua_widget.magpie_dashboard.no_readings"), 11, colors.muted,
             { height = 21, textAlign = compact and "start" or "end" })
     else
@@ -247,20 +241,14 @@ local function summaryCard(key, colors, children, height)
 end
 
 local function usageOverview(model, labels, copy, colors, width, emphasis)
-    local fields = model.overviewFields.usage
-    if #fields == 0 then
-        return { controls.card("summary.usage.empty", colors, {
-            statusLine("summary.usage.configure", l10n.tr("lua_widget.magpie_dashboard.configure_readouts"), colors),
-        }) }
-    end
     local slot = model.slots.summary
     if not slot.data then return { controls.statusCard(copy, colors, slot, copy.noUsage) } end
     local children = { text("summary.usage.today", copy.today, 13, colors.muted,
         { height = 19, bold = true }) }
     local names = { tokens = copy.tokens, calls = copy.calls, cost = copy.cost, cache = copy.cache }
-    local metrics, now = {}, time.now()
-    for _, id in ipairs(fields) do
-        local reading = readings.get(id, model, labels[id], now)
+    local metrics = {}
+    for _, id in ipairs(readings.groups.usage) do
+        local reading = readings.get(id, model, labels[id])
         if reading.value ~= "—" then
             local key = "summary.usage." .. id
             if emphasis and #children == 1 then
@@ -283,15 +271,9 @@ local function usageOverview(model, labels, copy, colors, width, emphasis)
 end
 
 local function routingOverview(model, labels, copy, colors, width, emphasis)
-    local fields = model.overviewFields.routing
-    if #fields == 0 then
-        return { controls.card("summary.routing.empty", colors, {
-            statusLine("summary.routing.configure", l10n.tr("lua_widget.magpie_dashboard.configure_readouts"), colors),
-        }) }
-    end
-    local primary, totals, error, waiting, now = nil, {}, nil, false, time.now()
-    for _, id in ipairs(fields) do
-        local reading = readings.get(id, model, labels[id], now)
+    local primary, totals, error, waiting = nil, {}, nil, false
+    for _, id in ipairs(readings.groups.routing) do
+        local reading = readings.get(id, model, labels[id])
         if id == "route" then primary = reading end
         if id ~= "route" and reading.data then totals[#totals + 1] = { id = id, value = reading } end
         error = error or reading.error
@@ -349,14 +331,13 @@ function M.build(context, model)
         events = { click = { id = "summary.mode.open" }, change = { id = "summary.mode" } },
         accessibility = { label = l10n.tr("lua_widget.magpie_dashboard.overview_mode") } })
     local needsOrder = model.overviewMode == "quota" and #(model.slots.quota.data or {}) > 1
-    local config = needsOrder and controls.button("summary.order",
-        l10n.tr("lua_widget.magpie_dashboard.order_short"), "summary.order", nil, false, colors, "auto", 28)
-        or controls.iconButton("summary.settings", 0xF013,
-            l10n.tr("lua_widget.magpie_dashboard.display_settings"), colors)
     local tools = {}
     if brand then tools[1] = text("summary.brand", "Magpie", 17, colors.text, { height = 28, bold = true }) end
     tools[#tools + 1] = mode
-    tools[#tools + 1] = config
+    if needsOrder then
+        tools[#tools + 1] = controls.button("summary.order", l10n.tr("lua_widget.magpie_dashboard.order_short"),
+            "summary.order", nil, false, colors, "auto", 28)
+    end
     tools[#tools + 1] = controls.button("details", copy.details, "details", nil, false, colors, "auto", 28)
     local content, navigation
     local emphasis = tall and math.min(230, math.floor((height - 55) * 0.58)) or nil
@@ -406,8 +387,6 @@ function M.order(context, model)
     local actions = row("order.footer", {
         controls.button("order.reset", l10n.tr("lua_widget.magpie_dashboard.order_reset"),
             "order.reset", nil, false, colors),
-        controls.button("order.settings", l10n.tr("lua_widget.magpie_dashboard.display_settings"),
-            "summary.settings", nil, false, colors),
     }, 6)
     return view.column({ key = "order", width = "fill", height = "fill", gap = 6, children = {
         view.column({ key = "order.top", width = "fill", padding = { horizontal = 10, top = 8 },
