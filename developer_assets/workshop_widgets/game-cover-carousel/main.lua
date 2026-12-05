@@ -1,12 +1,13 @@
 local carousel = module.require("modules/carousel.lua")
 local artwork = module.require("modules/artwork.lua")
 local cardStyle = module.require("modules/card_style.lua")
+local preferences = module.require("modules/preferences.lua")
 
 local FRAME = "carousel.slide"
 local LAUNCH_FRAME = "carousel.launch"
 local HOVER_FRAME = "carousel.hover"
 local LAUNCH_MS = 340
-local HOVER_MS = 110
+local HOVER_MS = 190
 local EDGE_FADE = widget.hasFeature("draw.clip.edgeFade")
 local HOVER_MOVE = widget.hasFeature("interaction.pointerHoverMove")
 local centerInk = {x="center",y="center"}
@@ -34,17 +35,6 @@ end
 local function setup(context)
     return {items=context.preview and previewItems or {}, preview=context.preview,
         covers=artwork.setup(), position=0, target=0}
-end
-
-local function migrateStorage(oldVersion)
-    if oldVersion >= 2 then return end
-    local arrangement = storage.get("arrangement")
-    if arrangement == "flat" then
-        storage.set("layoutMode","flat")
-    elseif arrangement == "center" or arrangement == "leading" or arrangement == "trailing" then
-        storage.set("alignment",arrangement)
-        storage.set("defaultHover","1")
-    end
 end
 
 local function syncCollection(model)
@@ -88,18 +78,19 @@ local function pointerAxis(geometry, pointer)
     return pointer.y and pointer.y-geometry.cy
 end
 
-local function focusOffset(model, index, offset, strength)
+local function focusOffset(model, index, offset, strength, side)
     local item = index and model.items[index].id
-    if item ~= model.focusedItem or strength ~= model.targetStrength then
+    if item ~= model.focusedItem or strength ~= model.targetStrength or side ~= model.focusedSide then
         local from = model.drawnFocus or 0
         local fromStrength = model.drawnStrength or strength
-        model.focusedItem,model.targetStrength = item,strength
+        model.focusedItem,model.targetStrength,model.focusedSide = item,strength,side
         model.focusTransition = (from ~= offset or fromStrength ~= strength)
             and animation.requestFrame(HOVER_FRAME) and {from=from,strength=fromStrength,elapsed=0} or nil
     end
     local transition = model.focusTransition
     if not transition then return offset,strength end
-    local blend = 1-(1-transition.elapsed/HOVER_MS)^3
+    local t = transition.elapsed/HOVER_MS
+    local blend = t*t*(3-2*t)
     return transition.from+(offset-transition.from)*blend,transition.strength+(strength-transition.strength)*blend
 end
 
@@ -112,6 +103,7 @@ local function render(_, model)
             key="collection.open", shape={type="rect",x=0,y=0,width=w,height=h},
             events={click={id="collection.open"},wheel={id="carousel.wheel"},
                 pointerEnter={id="carousel.pointer"},pointerLeave={id="carousel.leave"},
+                contextMenu={id="carousel.menu",scope="component"},
                 pointerMove=HOVER_MOVE and {id="carousel.pointer"} or nil},
             accessibility={role="button",label=l10n.tr("lua_widget.game_cover_carousel.open")},
         })
@@ -119,7 +111,7 @@ local function render(_, model)
     local count = #model.items
     if count == 0 then
         model.drawnFocus,model.drawnStrength,model.focusedItem,model.focusTransition = nil,nil,nil,nil
-        model.targetStrength = nil
+        model.targetStrength,model.focusedSide = nil,nil
         model.hitLayout,model.hitCards = nil,nil
         artwork.visible(model.covers,nil)
         if model.revision then
@@ -140,7 +132,7 @@ local function render(_, model)
         matches=match and function(index) return model.items[index].id == match end,
         axis=pointerAxis(geometry,pointer),
         defaultHover=storage.get("defaultHover") == "1",
-        resolve=function(index,offset,amount) return focusOffset(model,index,offset,amount) end,
+        resolve=function(index,offset,amount,side) return focusOffset(model,index,offset,amount,side) end,
     }
     local cards,focalOffset,fade,strength = carousel.cards(geometry,model.position,count,function(index)
         local item = model.items[index]
@@ -242,6 +234,8 @@ local function action(model, event)
         widget.openCollection()
     elseif id == "carousel.pointer" or id == "carousel.leave" then
         pointerChanged(model,id == "carousel.pointer" and event or nil)
+    elseif event.source == "contextMenu" and preferences.applyMenu(id) then
+        widget.invalidate()
     else
         local item = model.byId and model.byId[event.value]
         if not item then return end
@@ -288,21 +282,28 @@ local function event(_, model, e)
         model.launch = nil
         animation.cancelFrame(LAUNCH_FRAME)
         model.pointer,model.focusedItem,model.focusTransition,model.drawnFocus = nil,nil,nil,nil
-        model.drawnStrength,model.targetStrength = nil,nil
+        model.drawnStrength,model.targetStrength,model.focusedSide = nil,nil,nil
         model.hitLayout,model.hitCards = nil,nil
         animation.cancelFrame(HOVER_FRAME)
     end
 end
 
 local function menu(_, model, request)
-    if not request or request.id ~= "cover.menu" or not model.byId or not model.byId[request.value] then return end
-    local id = request.value
-    local entries = {{id="cover.choose",value=id,label=l10n.tr("lua_widget.game_cover_carousel.choose"),
-        icon=chooseCoverIcon,iconFont="fluent-regular",enabled=widget.hasPermission("filesystem.userSelected.read")}}
-    if model.covers.handles[id] then
-        entries[#entries+1] = {id="cover.clear",value=id,label=l10n.tr("lua_widget.game_cover_carousel.clear"),
-            icon=clearCoverIcon,iconFont="fluent-regular"}
+    if not request then return end
+    local entries = {}
+    if request.id == "cover.menu" and model.byId and model.byId[request.value] then
+        local id = request.value
+        entries[1] = {id="cover.choose",value=id,label=l10n.tr("lua_widget.game_cover_carousel.choose"),
+            icon=chooseCoverIcon,iconFont="fluent-regular",enabled=widget.hasPermission("filesystem.userSelected.read")}
+        if model.covers.handles[id] then
+            entries[#entries+1] = {id="cover.clear",value=id,label=l10n.tr("lua_widget.game_cover_carousel.clear"),
+                icon=clearCoverIcon,iconFont="fluent-regular"}
+        end
+        entries[#entries+1] = {type="separator"}
+    elseif request.id ~= "carousel.menu" then
+        return
     end
+    preferences.appendMenu(entries)
     return ui.menu(entries)
 end
 
@@ -311,29 +312,6 @@ return widget.define({
     useCustomStyle=true, lockAppearance=true, followPersonalizationDefault=false, showTitle=false,
     bg=0, border=0, alpha=0, borderAlpha=0, gradientEndA=0,
     edgeHighlightEnabled=false, glassEnabled=false, acrylicEnabled=false,
-    settings={fields={{
-        key="layoutMode",type="select",label=l10n.tr("lua_widget.game_cover_carousel.arrangement"),
-        options={"stack","flat"},default="stack",
-        optionLabels={l10n.tr("lua_widget.game_cover_carousel.arrangement_stack"),
-            l10n.tr("lua_widget.game_cover_carousel.arrangement_flat")},
-        agentDescription="Chooses overlapping cards or a flat row with an equal gap between card edges. The flat gap stays equal during hover. Both modes can fade covers into the viewport edges on supported hosts. The default is Stack.",
-    },{
-        key="alignment",type="select",label=l10n.tr("lua_widget.game_cover_carousel.alignment"),
-        options={"center","leading","trailing"},default="center",
-        optionLabels={l10n.tr("lua_widget.game_cover_carousel.align_center"),
-            l10n.tr("lua_widget.game_cover_carousel.align_leading"),
-            l10n.tr("lua_widget.game_cover_carousel.align_trailing")},
-        agentDescription="Positions either arrangement across the scroll direction. Center centers the deck. Left or top aligns it to the left when scrolling vertically and to the top when scrolling sideways. Right or bottom aligns it to the opposite edge. The default is Center.",
-    },{
-        key="defaultHover",type="bool",label=l10n.tr("lua_widget.game_cover_carousel.default_hover"),
-        default=false,
-        agentDescription="Applies the hover focus to the wheel's centered card when the mouse is away. Turning it off uses muted, equally emphasized cards until the pointer picks a card in the widget or its nearest card from an empty area. The switch works with either arrangement and is off by default in new instances.",
-    },{
-        key="coverFormat",type="select",label=l10n.tr("lua_widget.game_cover_carousel.format"),
-        options={"auto","landscape","portrait"},default="auto",
-        optionLabels={l10n.tr("lua_widget.game_cover_carousel.auto"),
-            l10n.tr("lua_widget.game_cover_carousel.landscape"),l10n.tr("lua_widget.game_cover_carousel.portrait")},
-        agentDescription="Chooses the platform artwork orientation and the shape of cards without artwork. Auto requests portrait covers in wide or square widgets and landscape covers in tall widgets. A chosen local image takes priority. Cards use a common base height when scrolling sideways and a common base width when scrolling vertically. The other side follows the artwork aspect ratio within the widget's space limits. Cards scale with depth around the active focus. Very long or narrow images stay whole inside the available card.",
-    }}},
-    migrateStorage=migrateStorage,setup=setup,render=render,event=event,menu=menu,
+    settings={fields=preferences.fields},
+    migrateStorage=preferences.migrate,setup=setup,render=render,event=event,menu=menu,
 })

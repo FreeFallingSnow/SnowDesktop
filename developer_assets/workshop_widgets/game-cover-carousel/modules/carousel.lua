@@ -1,11 +1,13 @@
 local carousel = {}
 local overlap = 0.36
+local folderOverlap = 0.73
 local depthScale = 0.10
 
 function carousel.layout(width, height, format, mode, anchor, fadeEdges)
     local horizontal = width >= height
     local portrait = format == "portrait" or (format == "auto" and horizontal)
     local flat = mode == "flat"
+    local folder = mode == "folder"
     local alignment = anchor == "leading" and -1 or anchor == "trailing" and 1 or 0
     local ratio = portrait and 2/3 or 16/9
     local length = horizontal and width or height
@@ -22,7 +24,7 @@ function carousel.layout(width, height, format, mode, anchor, fadeEdges)
         cx=horizontal and width/2 or crossCenter,cy=horizontal and crossCenter or height/2,
         cross=cross,room=room,viewport=length/2,
         defaultSpan=cross*(horizontal and ratio or 1/ratio),maxSpan=room*(flat and 0.56 or 0.80),
-        flat=flat,alignment=alignment,flatGap=math.min(8,room*0.045),
+        flat=flat,folder=folder,alignment=alignment,flatGap=math.min(8,room*0.045),
         fadeLength=fadeEdges and math.min(44,cross*0.25,length*0.25) or 0}
 end
 
@@ -35,7 +37,7 @@ local function spacing(geometry, a, b)
     if geometry.flat then
         return (a+b)*(1-depthScale)/2+geometry.flatGap
     end
-    return (a+b)/2-overlap*math.min(a,b)
+    return (a+b)/2-(geometry.folder and folderOverlap or overlap)*math.min(a,b)
 end
 
 local function depthAt(offset, alignment)
@@ -144,16 +146,25 @@ function carousel.cards(geometry, position, count, imageAt, focus)
     end
     local anchor = math.floor(position)
     local gap = count > 1 and spacing(geometry,spanAt(anchor),spanAt(anchor+1)) or 0
-    local center = -(position-anchor)*gap
+    local progress = position-anchor
+    local front = geometry.folder and math.min(geometry.room*0.55,
+        (count-1)*spacing(geometry,geometry.defaultSpan,geometry.defaultSpan)/2) or 0
+    local center = geometry.folder and front or -progress*gap
     local function collect(slot, travel, direction)
         for _=1,128 do
             local offset = slot-position
             local distance = math.abs(offset)
             if math.abs(travel) >= travelLimit or
                 (count <= 2 and (slot < 0 or slot >= count)) or
-                (count > 2 and distance > wrapLimit) then break end
+                (geometry.folder and (slot < anchor or slot >= anchor+count)) or
+                (not geometry.folder and count > 2 and distance > wrapLimit) then break end
             local index = slot%count+1
             local span = spanAt(slot)
+            if geometry.folder and slot == anchor and progress > 0 then
+                -- Move the outgoing cover through the free edge. The next card
+                -- advances from the pile and reaches the front on the same snap.
+                travel = front+(edge+span/2-front)*progress
+            end
             -- Visibility belongs to the wheel layout, independent of hover.
             local boundScale = geometry.flat and 1 or 1-depthScale*depthAt(offset,0)
             local fits = overscan and math.abs(travel)-span/2 < edge
@@ -164,14 +175,18 @@ function carousel.cards(geometry, position, count, imageAt, focus)
                 result[#result+1] = {index=index,slot=slot,offset=offset,travel=travel,span=span,outer=outer}
             end
             local nextSlot = slot+direction
-            travel = travel+direction*spacing(geometry,span,spanAt(nextSlot))
+            local step = spacing(geometry,span,spanAt(nextSlot))
+            travel = travel+(geometry.folder and -direction or direction)*step
             slot = nextSlot
         end
     end
     collect(anchor,center,-1)
-    if count > 1 then collect(anchor+1,center+gap,1) end
-    if fades then result,reachesFade = joinEdges(result,geometry) end
-    if not geometry.flat and not reachesFade and count > 2 then
+    if count > 1 then
+        local following = geometry.folder and front-(1-progress)*gap or center+gap
+        collect(anchor+1,following,1)
+    end
+    if fades and not geometry.folder then result,reachesFade = joinEdges(result,geometry) end
+    if not geometry.flat and not geometry.folder and not reachesFade and count > 2 then
         result = pairedStack(result,math.floor(position+0.5))
     end
     local hovered
@@ -192,7 +207,7 @@ function carousel.cards(geometry, position, count, imageAt, focus)
     if defaultHover == nil then defaultHover = not geometry.flat end
     local strength = (hovered or defaultHover) and 1 or 0
     if focus and focus.resolve then
-        local offset,amount = focus.resolve(hovered and hovered.index,focalOffset,strength)
+        local offset,amount = focus.resolve(hovered and hovered.index,focalOffset,strength,hovered and hovered.wrapSide)
         focalOffset,strength = offset,amount or strength
     end
     for _,card in ipairs(result) do
@@ -231,8 +246,10 @@ function carousel.cards(geometry, position, count, imageAt, focus)
         end
     end
     table.sort(displayed,function(a,b)
-        if (a == hovered) ~= (b == hovered) then return b == hovered end
-        if a.distance == b.distance then return a.offset < b.offset end
+        if a.distance == b.distance then
+            if (a == hovered) ~= (b == hovered) then return b == hovered end
+            return a.offset < b.offset
+        end
         return a.distance > b.distance
     end)
     local front = displayed[#displayed]
