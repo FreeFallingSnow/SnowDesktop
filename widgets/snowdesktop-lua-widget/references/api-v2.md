@@ -3564,6 +3564,16 @@ API v2 还提供以下普通值设置控件：
 
 `float` 设置的宿主滑杆和数字输入同样在省略 `step` 时使用 `0.1`；`int` 设置仍按整数调节。
 
+动态数据可用 `settings.dynamicOptions` feature。Lua 声明的 `multiSelect` 字段设置
+`dynamicOptions = true` 后，可在 setup 或事件回调中调用
+`widget.setSettingOptions(key, options, optionLabels?, defaults?) -> ok, error?`。
+选项为最多 64 个唯一稳定字符串，每个最多 128 字节。标签最多 1024 字节，可省略或与选项等长。
+默认值为选项子集，省略时为空。空选项列表会隐藏该设置行，之后可以用新列表恢复。
+更新只影响当前实例在设置界面和控制目录中的选项与默认值。原有保存值保留，
+仍须从当前选项中提交新值。需要显示已选但暂不可用的值时，可把该值及其状态标签保留在列表里。
+更新不会触发 `settings.changed`，非法更新保留上一版选项。组件可将该 feature 声明为可选，
+探测后启用原生控件，同时在旧宿主保留自己的选择界面。
+
 `url/date/time` 通过 `storage.get` 返回 string，`range` 返回 number，`multiSelect` 返回
 string[]；后两项使用 `storage.typed` 持久化，首次读取默认值、应用 preset、恢复默认以及用户修改
 保持相同 Lua 类型。无效清单或 preset 会使组件加载失败；设置页不会提交输入过程中的无效

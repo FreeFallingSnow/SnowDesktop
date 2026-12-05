@@ -1834,6 +1834,11 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
         widgetSettingsService_ = std::make_unique<
             snowdesktop::widget_runtime::WidgetSettingsService>(
                 *widgetSettingsBackend_);
+        widgetEngine_->SetWidgetSettingOptionsChangedCallback(
+            [this](const std::wstring& widgetId) {
+                if (widgetSettingsService_ && widgetSettingsService_->Snapshot(widgetId))
+                    (void)widgetSettingsService_->Load(widgetId);
+            });
         if (settingsWindow_)
         {
             settingsWindow_->SetWidgetSettingsService(

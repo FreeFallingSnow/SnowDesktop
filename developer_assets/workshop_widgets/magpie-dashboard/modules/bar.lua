@@ -29,6 +29,29 @@ local function accountReading(account)
     end
 end
 
+local function syncSettings(model, automatic)
+    if not model.nativeBarSettings then return end
+    local options, labels, seen = {}, {}, {}
+    for _, choice in ipairs(model.barChoices) do
+        options[#options + 1], labels[#labels + 1] = choice.key, choice.name
+        seen[choice.key] = true
+    end
+    if #options > 0 then
+        local missing = {}
+        for key in pairs(model.barAccounts or {}) do
+            if not seen[key] then missing[#missing + 1] = key end
+        end
+        table.sort(missing)
+        local copy = controls.labels()
+        for index, key in ipairs(missing) do
+            if #options == 64 then break end
+            options[#options + 1], labels[#labels + 1] = key, copy.unavailable .. " · " .. readings.number(index)
+        end
+    end
+    local ok, error = widget.setSettingOptions("barAccounts", options, labels, automatic and { automatic.key } or {})
+    if not ok then widget.log("warning", error) end
+end
+
 function M.rebuild(model)
     local items, choices, firstReadable = {}, {}
     local names = readings.accountNames(model)
@@ -51,6 +74,7 @@ function M.rebuild(model)
         end
     end
     model.barItems, model.barChoices = items, choices
+    syncSettings(model, automatic)
 end
 
 function M.check(model, key, checked)

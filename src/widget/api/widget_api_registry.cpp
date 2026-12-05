@@ -164,6 +164,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "settings.fileReference",
     "settings.folderHandle",
     "settings.folderReference",
+    "settings.dynamicOptions",
     "settings.groups",
     "settings.multiSelect",
     "settings.presets.showWhen",

@@ -7,6 +7,7 @@ local summary = module.require("modules/summary.lua")
 local readings = module.require("modules/readouts.lua")
 local display = module.require("modules/display_settings.lua")
 local hasBar = widget.hasFeature("widget.bar")
+local nativeBarSettings = hasBar and widget.hasFeature("settings.dynamicOptions")
 
 local requests = {
     quota = { path = "/v1/magpie/quotas/cards", read = api.quota, interval = 45 },
@@ -224,6 +225,7 @@ local function setup(context)
     local previewDetails = context.preview and storage.get("previewDetails")
     local model = {
         preview = context.preview, page = pageSlots[initialPage] and initialPage or "quota",
+        nativeBarSettings = nativeBarSettings,
         previewDetails = previewDetails == true or previewDetails == "true",
         port = port(), cardTone = cardTone(), period = "today", provider = "", metric = "tokens",
         group = "providers", quotaGroup = 1, slots = newSlots(), providerChoices = {}, needs = {},
@@ -353,8 +355,11 @@ local function action(context, model, event)
         model.nextPopover = nil
         widget.openPanel({ title = l10n.tr("lua_widget.magpie_dashboard.name"), width = 456, height = 510 })
     elseif id == "bar.options" then
-        model.barOptionsOpen = not model.barOptionsOpen
-        widget.invalidate()
+        if model.nativeBarSettings then widget.openSettings()
+        else
+            model.barOptionsOpen = not model.barOptionsOpen
+            widget.invalidate()
+        end
     elseif id == "bar.account" and bar.check(model, value, event.checked) then
         armBar(model)
         widget.invalidate()
@@ -520,7 +525,7 @@ local function desktop(context, model)
     return summary.build(context, model)
 end
 
-local fields, groups = display.fields(hasBar)
+local fields, groups = display.fields(hasBar, nativeBarSettings)
 local advanced = groups and "advanced" or nil
 fields[#fields + 1] = {
     key = "gatewayPort", type = "int", group = advanced, label = l10n.tr("lua_widget.magpie_dashboard.port"),

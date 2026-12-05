@@ -502,7 +502,8 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
     const auto appendFields = [](const auto& source, auto& destination) {
         for (const auto& field : source)
             if (!field.key.empty() &&
-                !IsReservedDeclarativeSettingKey(field.key))
+                !IsReservedDeclarativeSettingKey(field.key) &&
+                (!field.dynamicOptions || !field.options.empty()))
                 destination.push_back(
                     widget_settings_backend_detail::ConvertSetting(field));
     };

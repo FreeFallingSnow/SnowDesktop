@@ -439,6 +439,11 @@ public:
     void SetHostInputFocusCallback(HostInputFocusCallback callback) { hostInputFocusCallback_ = std::move(callback); }
     /** @brief 设置打开组件设置面板回调 */
     void SetOpenWidgetSettingsCallback(WidgetTitleCallback callback) { openWidgetSettingsCallback_ = std::move(callback); }
+    void SetWidgetSettingOptionsChangedCallback(
+        std::function<void(const std::wstring&)> callback)
+    {
+        widgetSettingOptionsChangedCallback_ = std::move(callback);
+    }
     void SetOpenWidgetPanelCallback(WidgetPanelOpenCallback callback) { openWidgetPanelCallback_ = std::move(callback); }
     void SetCloseWidgetPanelCallback(WidgetPanelCloseCallback callback) { closeWidgetPanelCallback_ = std::move(callback); }
     /** @brief 设置系统通知回调 */
@@ -1106,6 +1111,9 @@ public:
      * @param title 新标题
      */
     void RuntimeSetWidgetTitle(const std::wstring& widgetId, const std::wstring& title);
+    bool RuntimeSetSettingOptions(const std::wstring& widgetId, std::string_view key,
+        std::vector<std::string> options, std::vector<std::string> labels,
+        std::vector<std::string> defaults, std::string& error);
 
     /**
      * @brief 请求宿主重绘画布
@@ -1649,6 +1657,7 @@ private:
     ApplicationIndexStatusProvider applicationIndexStatusProvider_;
     EverythingSearchProvider everythingSearchProvider_; ///< Everything 搜索提供者回调
     WidgetTitleCallback setWidgetTitleCallback_;       ///< 设置小部件标题的回调
+    std::function<void(const std::wstring&)> widgetSettingOptionsChangedCallback_;
     WidgetTitleCallback openWidgetSettingsCallback_;   ///< 打开小部件设置面板的回调
     WidgetPanelOpenCallback openWidgetPanelCallback_;
     WidgetPanelCloseCallback closeWidgetPanelCallback_;

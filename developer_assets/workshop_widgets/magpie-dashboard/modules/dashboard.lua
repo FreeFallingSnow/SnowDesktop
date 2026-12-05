@@ -307,7 +307,12 @@ local function usageTools(model, copy, colors, width)
     return row("usage-tools", { period, selector }, 4)
 end
 
-local function stat(key, label, amount, detail, color, colors, size)
+local function stat(key, label, amount, detail, color, colors, size, cellWidth, scale)
+    if cellWidth then
+        local measured = draw.measureText(amount, size * scale, 0, true).width / scale
+        if measured <= 0 then measured = (utf8.len(amount) or #amount) * size * 0.68 end
+        size = math.max(8, math.min(size, math.floor(size * (cellWidth - 3) / measured)))
+    end
     return column(key, {
         text(key .. ".amount", amount, size, color or colors.text,
             { height = size + 8, bold = true, tooltip = detail }),
@@ -315,7 +320,7 @@ local function stat(key, label, amount, detail, color, colors, size)
     }, 1)
 end
 
-local function usagePage(model, copy, colors, width)
+local function usagePage(model, copy, colors, width, scale)
     local slot = model.slots.usage
     local usage = slot.data
     if not usage or usage.calls == 0 then return { statusCard(copy, colors, slot, copy.noUsage) } end
@@ -330,18 +335,19 @@ local function usagePage(model, copy, colors, width)
         cost = "$" .. compact(usage.cost) .. (usage.unpriced > 0 and "+" or "")
     end
     local tokenValue = compact(usage.tokens)
-    local small = width < 265
+    local small, fourAcross = width < 265, width >= 395
+    local cellWidth = fourAcross and (width - 50) / 4 or (width - 28) / 2
     local stats = {
         stat("usage.tokens", copy.tokens, tokenValue, number(usage.tokens) .. "\n" .. traffic,
-            colors.accent, colors, small and 23 or 29),
+            colors.accent, colors, small and 23 or 29, cellWidth, scale),
         stat("usage.calls", copy.calls, compact(usage.calls), number(usage.calls) .. "\n" .. errors,
-            nil, colors, small and 18 or 21),
+            nil, colors, small and 18 or 21, cellWidth, scale),
         stat("usage.cost", copy.cost, cost, exactCost .. "\n" .. unpriced,
-            nil, colors, small and 17 or 21),
-        stat("usage.cache", copy.cache, cache, nil, nil, colors, small and 17 or 21),
+            nil, colors, small and 17 or 21, cellWidth, scale),
+        stat("usage.cache", copy.cache, cache, nil, nil, colors, small and 17 or 21, cellWidth, scale),
     }
     local summary = {}
-    if width >= 395 then
+    if fourAcross then
         summary[#summary + 1] = row("usage.metrics", stats, 10)
     else
         summary[#summary + 1] = row("usage.metrics.one", { stats[1], stats[2] }, 8)
@@ -504,7 +510,7 @@ local function surfaceView(context, model, focus, account, fromBar)
         end
     elseif model.page == "usage" then
         chromeNodes[#chromeNodes + 1] = usageTools(model, copy, chrome, width)
-        content = usagePage(model, copy, colors, width)
+        content = usagePage(model, copy, colors, width, context.dpi.scaleX)
     else
         content = routePage(model, copy, colors, width)
     end

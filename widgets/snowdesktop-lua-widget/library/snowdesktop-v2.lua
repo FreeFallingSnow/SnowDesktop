@@ -118,6 +118,7 @@
 ---@field step? number Positive numeric editor increment; defaults to 0.1, or 1 for duration. Duration requires an integer step and rejects unaligned values relative to min. Integer controls use whole-number increments; declare 1 explicitly for integer range increments.
 ---@field options? string[] Stable select or multiSelect values; multiSelect accepts 1-64 unique values.
 ---@field optionLabels? string[] Localized labels parallel to stable select or multiSelect option values.
+---@field dynamicOptions? boolean Allow widget.setSettingOptions on a Lua-declared multiSelect field. Requires settings.dynamicOptions.
 ---@field extensions? string[] Up to 16 safe file extensions for fileHandle; leading dots are optional. Not accepted by folderHandle.
 
 ---@class SnowSettingGroup
@@ -1296,6 +1297,15 @@ function widget.hasPermission(permission) end
 function widget.setTitle(title) end
 
 function widget.openSettings() end
+
+--- Replace the current instance's dynamic multiSelect choices without writing its saved value.
+---@param key string
+---@param options string[]
+---@param optionLabels? string[]
+---@param defaults? string[]
+---@return boolean applied
+---@return string? error
+function widget.setSettingOptions(key, options, optionLabels, defaults) end
 
 ---Ordered membership of the native collection owning this renderer.
 ---@param knownRevision? integer

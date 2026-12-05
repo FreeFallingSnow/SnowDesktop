@@ -87,6 +87,7 @@ SNOW_WIDGET_PUBLIC_FUNCTION("widget", "context", lua_WidgetContext, 2, nullptr, 
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "hasPermission", lua_WidgetHasPermission, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "setTitle", lua_WidgetSetTitle, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "openSettings", lua_WidgetOpenSettings, 1, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("widget", "setSettingOptions", lua_WidgetSetSettingOptions, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "openPanel", lua_WidgetOpenPanel, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "openDialog", lua_WidgetOpenDialog, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "openPopover", lua_WidgetOpenPopover, 2, nullptr, 0)

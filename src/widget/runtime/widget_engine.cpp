@@ -1950,6 +1950,49 @@ void WidgetEngine::RuntimeInvalidateHost(const std::wstring& widgetId,
         invalidateCallback_, widgetId, dirtyRect, surface);
 }
 
+bool WidgetEngine::RuntimeSetSettingOptions(
+    const std::wstring& widgetId, std::string_view key,
+    std::vector<std::string> options, std::vector<std::string> labels,
+    std::vector<std::string> defaults, std::string& error)
+{
+    const int index = FindWidget(widgetId);
+    if (index < 0 ||
+        !WidgetDeclaresFeature(widgets_[index], "settings.dynamicOptions") ||
+        !RuntimeCanWriteWidgetStorage(widgetId))
+    {
+        error = "settings.dynamicOptions is unavailable in this callback";
+        return false;
+    }
+    auto& widget = widgets_[index];
+    const auto matchesKey = [&](const LuaWidgetManifest::Setting& setting) {
+        return setting.key == key && setting.dynamicOptions;
+    };
+    const auto current = std::find_if(widget.scriptSettings.begin(),
+        widget.scriptSettings.end(), matchesKey);
+    if (current == widget.scriptSettings.end())
+    {
+        error = "setting is not declared with dynamicOptions";
+        return false;
+    }
+    if (current->options == options && current->optionLabels == labels &&
+        current->defaultValues == defaults)
+        return true;
+
+    auto settings = widget.scriptSettings;
+    auto& setting = settings[static_cast<std::size_t>(
+        current - widget.scriptSettings.begin())];
+    setting.options = std::move(options);
+    setting.optionLabels = std::move(labels);
+    setting.defaultValues = std::move(defaults);
+    if (!snowdesktop::widget_runtime::ValidateWidgetSettings(widget.manifest,
+            settings, widget.scriptSettingGroups, widget.scriptPresets, error))
+        return false;
+    widget.scriptSettings = std::move(settings);
+    if (!widget.preview && widgetSettingOptionsChangedCallback_)
+        widgetSettingOptionsChangedCallback_(widgetId);
+    return true;
+}
+
 bool WidgetEngine::RuntimeNotifySettingsChanged(
     const std::wstring& widgetId, std::vector<std::string> keys,
     bool preview)

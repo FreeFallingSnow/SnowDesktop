@@ -236,6 +236,12 @@ static LuaWidgetManifest::Setting ReadLuaSettingTable(lua_State* L, int tableInd
     setting.enabledWhen = ReadLuaSettingConditionField(
         L, tableIndex, "enabledWhen");
 
+    lua_getfield(L, tableIndex, "dynamicOptions");
+    setting.dynamicOptions = lua_isboolean(L, -1) && lua_toboolean(L, -1) != 0;
+    if (!lua_isnil(L, -1) && !lua_isboolean(L, -1))
+        setting.minLength = -2;
+    lua_pop(L, 1);
+
     if (setting.type == "multiSelect")
     {
         lua_getfield(L, tableIndex, "default");
@@ -832,6 +838,11 @@ static bool ValidateOrdinaryDeclarativeSettings(
     const auto validateSettings = [&](const auto& settings) {
         for (const auto& setting : settings)
         {
+            if (setting.dynamicOptions && setting.type != "multiSelect")
+            {
+                error = "dynamicOptions requires a multiSelect setting";
+                return false;
+            }
             const bool typed = setting.type == "url" ||
                 setting.type == "date" || setting.type == "time" ||
                 setting.type == "range" || setting.type == "duration" || setting.type == "multiSelect" ||
@@ -928,14 +939,16 @@ static bool ValidateOrdinaryDeclarativeSettings(
             }
             if (setting.type == "multiSelect" &&
                 (!setting.defaultValue.empty() ||
-                    !IsValidMultiSelectSettingValue(
-                    setting.options, setting.defaultValues) ||
+                    (!(setting.dynamicOptions && setting.options.empty() &&
+                        setting.defaultValues.empty()) &&
+                        !IsValidMultiSelectSettingValue(
+                            setting.options, setting.defaultValues)) ||
                     (!setting.optionLabels.empty() &&
                         setting.optionLabels.size() !=
                             setting.options.size())))
             {
                 error = "multiSelect setting '" + setting.key +
-                    "' requires 1-64 unique options, matching labels, and valid defaults";
+                    "' requires unique options, matching labels, and valid defaults";
                 return false;
             }
         }

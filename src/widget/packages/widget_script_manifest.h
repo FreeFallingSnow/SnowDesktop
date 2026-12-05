@@ -47,6 +47,7 @@ struct LuaWidgetManifest
         int minLength = -1;
         int maxLength = -1;
         bool required = false;
+        bool dynamicOptions = false;
         std::optional<SettingCondition> showWhen;
         std::optional<SettingCondition> enabledWhen;
         std::vector<std::string> options;

@@ -59,6 +59,64 @@ static int lua_Notify(lua_State* L)
     return 0;
 }
 
+static bool ReadSettingOptionArray(lua_State* state, int index,
+    std::vector<std::string>& values, std::size_t maxBytes)
+{
+    if (lua_type(state, index) != LUA_TTABLE)
+        return false;
+    const std::size_t length = lua_rawlen(state, index);
+    if (length > 64)
+        return false;
+    values.resize(length);
+    std::size_t count = 0;
+    lua_pushnil(state);
+    while (lua_next(state, index) != 0)
+    {
+        const lua_Integer position = lua_isinteger(state, -2)
+            ? lua_tointeger(state, -2) : 0;
+        std::size_t textLength = 0;
+        const char* text = lua_type(state, -1) == LUA_TSTRING
+            ? lua_tolstring(state, -1, &textLength) : nullptr;
+        if (position < 1 || position > static_cast<lua_Integer>(length) ||
+            !text || textLength == 0 || textLength > maxBytes ||
+            std::string_view(text, textLength).find('\0') != std::string_view::npos)
+        {
+            lua_pop(state, 2);
+            return false;
+        }
+        values[static_cast<std::size_t>(position - 1)] =
+            std::string(text, textLength);
+        ++count;
+        lua_pop(state, 1);
+    }
+    return count == length;
+}
+
+static int lua_WidgetSetSettingOptions(lua_State* state)
+{
+    std::size_t keyLength = 0;
+    const char* key = lua_type(state, 1) == LUA_TSTRING
+        ? lua_tolstring(state, 1, &keyLength) : nullptr;
+    std::vector<std::string> options, labels, defaults;
+    const bool valid = key && keyLength > 0 && keyLength <= 128 &&
+        ReadSettingOptionArray(state, 2, options, 128) &&
+        (lua_isnoneornil(state, 3) || ReadSettingOptionArray(state, 3, labels, 1024)) &&
+        (lua_isnoneornil(state, 4) || ReadSettingOptionArray(state, 4, defaults, 128));
+    auto* context = GetD2D(state);
+    std::string error;
+    const bool applied = valid && context && context->engine &&
+        context->engine->RuntimeSetSettingOptions(BoundWidgetId(state),
+            std::string_view(key, keyLength), std::move(options),
+            std::move(labels), std::move(defaults), error);
+    lua_pushboolean(state, applied);
+    if (applied)
+        return 1;
+    if (error.empty())
+        error = "invalid dynamic setting options";
+    lua_pushlstring(state, error.data(), error.size());
+    return 2;
+}
+
 static int LuaReadOnlyApiWrite(lua_State* state)
 {
     return luaL_error(state, "SnowDesktop host API tables are read-only");
