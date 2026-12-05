@@ -269,8 +269,13 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
             // An accepted unsubscribe concerns this item, not every update in
             // the same reconciliation. A different package may need permission
             // review even though this item's package was removed successfully.
-            if (!completion.expectedUnsubscribedPublishedFileId.empty() &&
-                completion.expectedSteamAccountId != ready->snapshot.activeSteamAccountId)
+            const auto& itemId = completion.expectedUnsubscribedPublishedFileId;
+            const auto subscribers = ready->snapshot.subscriberAccountIds.find(itemId);
+            const bool otherSubscribed = subscribers != ready->snapshot.subscriberAccountIds.end() &&
+                std::any_of(subscribers->second.begin(), subscribers->second.end(),
+                    [&](const auto& id) { return id != completion.expectedSteamAccountId; });
+            if (!itemId.empty() && (otherSubscribed ||
+                completion.expectedSteamAccountId != ready->snapshot.activeSteamAccountId))
             {
                 completionSucceeded = true;
                 completionMessage = _LW("settings.widgets.workshop.unsubscribedKeptComponent");

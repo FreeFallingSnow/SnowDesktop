@@ -829,4 +829,63 @@ SteamWorkshopLocalCache ReadCurrentSteamWorkshopLocalCache(
     }
     return cache;
 }
+
+void MergeSteamWorkshopAccountSubscribers(SteamWorkshopLocalCache& cache,
+    std::uint32_t appId)
+{
+    const auto steam = ReadRegistryString(HKEY_CURRENT_USER,
+        L"Software\\Valve\\Steam", L"SteamPath");
+    if (steam.empty()) return;
+    const auto activeAccount = ReadSteamActiveUserAccountId();
+    const auto userdata = std::filesystem::path(steam) / L"userdata";
+    const auto filename = std::to_wstring(appId) + L"_subscriptions.vdf";
+    using AccountSubscriptions = std::map<std::string, std::vector<std::string>>;
+    auto& queries = BoundedFileQuery<AccountSubscriptions>::ForProcess();
+    const auto job = queries.Request(L"subscriber-accounts:" + PathKey(userdata) + L":" + filename,
+        [userdata, filename, appId] {
+            AccountSubscriptions accounts;
+            std::error_code error;
+            for (std::filesystem::directory_iterator item(userdata, error), end;
+                !error && item != end; item.increment(error))
+            {
+                const auto name = item->path().filename().u8string();
+                const std::string id(name.begin(), name.end());
+                if (!DigitsOnly(id)) continue;
+                SteamWorkshopLocalCache membership;
+                if (ApplySteamWorkshopAccountCache(item->path() / L"ugc" / filename, appId, membership))
+                    accounts.emplace(id, std::move(membership.subscribedPublishedFileIds));
+            }
+            return accounts;
+        });
+    const auto accounts = queries.Wait(job, std::chrono::steady_clock::now() + std::chrono::milliseconds(750));
+    if (!accounts || accounts->empty()) return;
+
+    if (!activeAccount.empty() && accounts->contains(activeAccount) &&
+        activeAccount == ReadSteamActiveUserAccountId())
+    {
+        // The current account's list replaces its aggregate ACF marker.
+        for (auto& entry : cache.subscriberAccountIds)
+            std::erase(entry.second, activeAccount);
+    }
+    std::set<std::string> subscribed(cache.subscribedPublishedFileIds.begin(),
+        cache.subscribedPublishedFileIds.end());
+    for (const auto& [account, items] : *accounts)
+    {
+        for (const auto& item : items)
+        {
+            cache.subscriberAccountIds[item].push_back(account);
+            subscribed.insert(item);
+        }
+    }
+    for (auto& entry : cache.subscriberAccountIds)
+    {
+        auto& ids = entry.second;
+        std::sort(ids.begin(), ids.end());
+        ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+    }
+    std::erase_if(cache.subscriberAccountIds, [](const auto& entry) { return entry.second.empty(); });
+    cache.subscribedPublishedFileIds.assign(subscribed.begin(), subscribed.end());
+    std::erase_if(cache.locallyUnsubscribedPublishedFileIds,
+        [&](const auto& id) { return subscribed.contains(id); });
+}
 }

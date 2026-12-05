@@ -2700,12 +2700,51 @@ struct WidgetsPagePresenter::Impl
     }
 
     std::wstring PackageMetadataText(const InstalledWidgetPackageSnapshot& package,
-        std::wstring_view packageState) const
+        std::wstring_view packageState, const muxc::TextBlock& block) const
     {
         const auto subscribers = package.workshopSubscriberAccounts.empty() ? std::wstring{} :
             FormatValues(L("app.settings.widgets_workshop_subscriber_accounts",
                 L"Subscriber accounts: %s"), {package.workshopSubscriberAccounts});
-        return JoinMetadata({package.sourceName, packageState, subscribers});
+        const std::initializer_list<std::wstring_view> parts{
+            package.sourceName, packageState, subscribers};
+        const auto full = JoinMetadata(parts);
+        if (subscribers.empty()) return full;
+        muxc::ToolTipService::SetToolTip(block, winrt::box_value(full));
+        const auto width = block.ActualWidth();
+        if (width <= 0.0) return full;
+
+        muxc::TextBlock measure;
+        measure.FontFamily(block.FontFamily());
+        measure.FontSize(block.FontSize());
+        measure.FontStretch(block.FontStretch());
+        measure.FontStyle(block.FontStyle());
+        measure.FontWeight(block.FontWeight());
+        measure.CharacterSpacing(block.CharacterSpacing());
+        measure.IsTextScaleFactorEnabled(block.IsTextScaleFactorEnabled());
+
+        std::wstring result;
+        std::wstring line;
+        for (const auto part : parts)
+        {
+            if (part.empty()) continue;
+            if (line.empty())
+            {
+                line = part;
+                continue;
+            }
+            auto joined = JoinMetadata({line, part});
+            measure.Text(joined);
+            constexpr auto unconstrained = std::numeric_limits<float>::infinity();
+            measure.Measure({unconstrained, unconstrained});
+            if (measure.DesiredSize().Width <= width)
+                line = std::move(joined);
+            else
+            {
+                result += line + L'\n';
+                line = part;
+            }
+        }
+        return result + line;
     }
 
     void AddPackageRow(
@@ -2733,7 +2772,7 @@ struct WidgetsPagePresenter::Impl
         presenter_controls::SettingRow summaryRow;
         summaryRow.Initialize(primaryActions, 0.0);
         summaryRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        summaryRow.SetText(PackageDisplayName(package), PackageMetadataText(package, packageState));
+        summaryRow.SetText(PackageDisplayName(package), PackageMetadataText(package, packageState, summaryRow.help));
         muxc::TextBlock name = summaryRow.label;
         name.FontWeight(
             winrt::Windows::UI::Text::FontWeights::SemiBold());
@@ -2757,19 +2796,34 @@ struct WidgetsPagePresenter::Impl
         muxc::Grid identity;
         identity.ColumnSpacing(12);
         muxc::ColumnDefinition identityName, identityState;
-        const bool wrapMetadata = showsVersionSelector || !package.workshopSubscriberAccounts.empty();
-        identityState.Width(wrapMetadata
-            ? mux::GridLengthHelper::FromValueAndType(1.0, mux::GridUnitType::Star)
+        const bool hasSubscribers = !package.workshopSubscriberAccounts.empty();
+        identityState.Width(showsVersionSelector || hasSubscribers
+            ? mux::GridLengthHelper::FromValueAndType(hasSubscribers ? 2.0 : 1.0, mux::GridUnitType::Star)
             : mux::GridLengthHelper::Auto());
         identity.ColumnDefinitions().Append(identityName);
         identity.ColumnDefinitions().Append(identityState);
         summaryRow.text.Children().Clear();
         identity.Children().Append(name);
         metadata.VerticalAlignment(mux::VerticalAlignment::Center);
-        metadata.TextWrapping(wrapMetadata
+        metadata.TextWrapping(showsVersionSelector && !hasSubscribers
             ? mux::TextWrapping::Wrap : mux::TextWrapping::NoWrap);
-        if (wrapMetadata)
+        if (showsVersionSelector || hasSubscribers)
             metadata.TextAlignment(mux::TextAlignment::Right);
+        if (hasSubscribers)
+        {
+            metadata.TextTrimming(mux::TextTrimming::CharacterEllipsis);
+            const auto token = metadata.SizeChanged([this, packageId = package.packageId, showsVersionSelector](
+                const winrt::Windows::Foundation::IInspectable& sender, const mux::SizeChangedEventArgs& args) {
+                if (closed || args.PreviousSize().Width == args.NewSize().Width) return;
+                if (const auto* current = FindPackage(packageId))
+                {
+                    const auto block = sender.as<muxc::TextBlock>();
+                    const auto state = PackageStateText(*current, showsVersionSelector);
+                    block.Text(PackageMetadataText(*current, state, block));
+                }
+            });
+            revokers.emplace_back([metadata, token] { metadata.SizeChanged(token); });
+        }
         muxc::Grid::SetColumn(metadata, 1);
         identity.Children().Append(metadata);
         summaryRow.text.Children().Append(identity);
@@ -3123,7 +3177,7 @@ struct WidgetsPagePresenter::Impl
             package, static_cast<bool>(binding.versionSelector));
         const std::wstring displayName = PackageDisplayName(package);
         binding.name.Text(displayName);
-        const auto metadata = PackageMetadataText(package, packageState);
+        const auto metadata = PackageMetadataText(package, packageState, binding.metadata);
         binding.metadata.Text(metadata);
         binding.metadata.Visibility(metadata.empty()
             ? mux::Visibility::Collapsed : mux::Visibility::Visible);

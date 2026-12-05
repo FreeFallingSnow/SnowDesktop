@@ -735,8 +735,9 @@ SteamWorkshopSubscriptionSnapshot SteamWorkshopSource::QuerySubscriptions(
     std::string discoveryError;
     const auto libraries = DiscoverSteamLibraryRoots(
         snowdesktop::kSnowDesktopSteamAppId, discoveryError);
-    const auto cache = ReadSteamWorkshopLocalCache(
+    auto cache = ReadSteamWorkshopLocalCache(
         libraries, snowdesktop::kSnowDesktopSteamAppId);
+    MergeSteamWorkshopAccountSubscribers(cache, snowdesktop::kSnowDesktopSteamAppId);
     trace("phase=cache.result libraries=" + std::to_string(libraries.size()) +
         " subscribed=" + std::to_string(cache.subscribedPublishedFileIds.size()) +
         " ready=" + std::to_string(cache.readyItems.size()) +
@@ -1034,7 +1035,8 @@ SteamWorkshopUnsubscribeResult SteamWorkshopSource::Unsubscribe(
         std::string discoveryError;
         const auto libraries = DiscoverSteamLibraryRoots(
             snowdesktop::kSnowDesktopSteamAppId, discoveryError);
-        const auto before = ReadSteamWorkshopLocalCache(libraries, snowdesktop::kSnowDesktopSteamAppId);
+        auto before = ReadSteamWorkshopLocalCache(libraries, snowdesktop::kSnowDesktopSteamAppId);
+        MergeSteamWorkshopAccountSubscribers(before, snowdesktop::kSnowDesktopSteamAppId);
         const auto subscribers = before.subscriberAccountIds.find(publishedFileId);
         outcome.keepComponent = !discoveryError.empty() || !before.authoritative ||
             !before.skippedLibraries.empty() ||
