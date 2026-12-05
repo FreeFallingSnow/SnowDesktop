@@ -426,6 +426,19 @@ std::vector<std::filesystem::path> DiscoverLibraries(
     return libraries;
 }
 
+bool HasNoWorkshopDataForApp(const std::filesystem::path& steamApps,
+    std::uint32_t appId)
+{
+    std::error_code error;
+    if (!std::filesystem::is_directory(steamApps, error) || error)
+        return false;
+    const auto app = std::to_wstring(appId);
+    if (std::filesystem::exists(steamApps / (L"appmanifest_" + app + L".acf"), error) || error)
+        return false;
+    return !std::filesystem::exists(steamApps / L"workshop" / L"content" / app, error)
+        && !error;
+}
+
 SteamWorkshopLocalCache ReadLocalCache(
     const std::vector<std::filesystem::path>& libraryRoots,
     std::uint32_t appId)
@@ -441,22 +454,21 @@ SteamWorkshopLocalCache ReadLocalCache(
 
     for (const auto& library : libraryRoots)
     {
-        const auto workshopRoot = library / L"steamapps" / L"workshop";
+        const auto steamApps = library / L"steamapps";
+        const auto workshopRoot = steamApps / L"workshop";
         const auto manifest = workshopRoot /
             (L"appworkshop_" + std::to_wstring(appId) + L".acf");
         std::error_code filesystemError;
-        if (!std::filesystem::is_regular_file(manifest, filesystemError))
+        const auto manifestStatus = std::filesystem::status(manifest, filesystemError);
+        if (!std::filesystem::is_regular_file(manifestStatus))
         {
-            std::error_code libraryError;
-            const bool libraryAvailable = std::filesystem::is_directory(library, libraryError);
-            const bool missingManifest = !filesystemError ||
-                filesystemError == std::errc::no_such_file_or_directory;
-            if (!libraryAvailable || libraryError || !missingManifest)
+            const bool missingManifest = manifestStatus.type() == std::filesystem::file_type::not_found;
+            if (!missingManifest || !HasNoWorkshopDataForApp(steamApps, appId))
             {
                 invalidManifest = true;
                 AppendError(result.error, "cannot access Steam Workshop library: " +
-                    (libraryError ? libraryError.message() :
-                        filesystemError ? filesystemError.message() : "library directory is unavailable"));
+                    (missingManifest ? "application Workshop manifest is missing" :
+                        filesystemError ? filesystemError.message() : "Workshop manifest is not a regular file"));
             }
             continue;
         }
@@ -581,8 +593,6 @@ SteamWorkshopLocalCache ReadLocalCache(
     }
 
     result.authoritative = foundManifest && !invalidManifest;
-    if (!foundManifest && result.error.empty())
-        result.error = "Steam Workshop cache is unavailable";
     result.subscribedPublishedFileIds.assign(
         subscribed.begin(), subscribed.end());
     result.locallyUnsubscribedPublishedFileIds.assign(
@@ -659,18 +669,15 @@ SteamWorkshopLocalCache ReadSteamWorkshopLocalCache(
             result.skippedLibraries.push_back(library + ": library query timed out");
             continue;
         }
-        if (!cache->error.empty() && cache->error != "Steam Workshop cache is unavailable")
+        if (!cache->error.empty())
         {
             complete = false;
             result.skippedLibraries.push_back(library + ": " + cache->error);
         }
-        // A readable manifest can supply valid entries even when an
-        // individual record is damaged.
+        // A readable root without this application's data contributes no
+        // memberships and does not invalidate other libraries' manifests.
         if (!cache->authoritative)
-        {
-            complete = false;
             continue;
-        }
         result.authoritative = true;
         result.librarySubscriptions.insert(cache->librarySubscriptions.begin(),
             cache->librarySubscriptions.end());
