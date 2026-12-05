@@ -3134,9 +3134,11 @@
   "settings.gameMode.resourceTier.description": "Reduce resource usage frees idle caches after about 3 seconds in game mode. Caches are rebuilt as needed when content returns.",
   "settings.gameMode.resourceTier.standard": "Standard",
   "settings.gameMode.resourceTier.low": "Reduce resource usage",
-  "settings.gameMode.overlay.extreme.enter": "Use Extreme for this session",
-  "settings.gameMode.overlay.extreme.title": "Extreme Game Mode",
-  "settings.gameMode.overlay.extreme.reason": "Started from the Game Mode overlay",
-  "settings.gameMode.overlay.extreme.restore": "Click to restore the desktop",
-  "settings.gameMode.overlay.extreme.error": "Could not switch Extreme Game Mode. Try again or launch SnowDesktop again."
+  "settings.gameMode.overlay.extreme.enter": "Pause desktop",
+  "settings.gameMode.overlay.extreme.title": "Desktop paused",
+  "settings.gameMode.overlay.extreme.reason": "Paused from Game Mode to reduce resource usage",
+  "settings.gameMode.overlay.extreme.restore": "Click the overlay to restore the desktop",
+  "settings.gameMode.overlay.extreme.error": "Could not pause the desktop. Game Mode has ended.",
+  "settings.gameMode.overlay.extreme.launchHint": "Launching SnowDesktop again also restores it",
+  "settings.gameMode.overlay.extreme.restoreError": "Could not restore the desktop. Try the shortcut again or relaunch SnowDesktop."
 }

@@ -3134,9 +3134,11 @@
   "settings.gameMode.resourceTier.description": "Das sparsame Profil gibt nach etwa 3 Sekunden im Spielmodus ungenutzte Caches frei. Bei erneuter Anzeige werden sie nach Bedarf aufgebaut.",
   "settings.gameMode.resourceTier.standard": "Standard",
   "settings.gameMode.resourceTier.low": "Ressourcen sparen",
-  "settings.gameMode.overlay.extreme.enter": "Extremmodus für diese Sitzung",
-  "settings.gameMode.overlay.extreme.title": "Extremer Spielmodus",
-  "settings.gameMode.overlay.extreme.reason": "Über das Spielmodus-Overlay gestartet",
-  "settings.gameMode.overlay.extreme.restore": "Zum Wiederherstellen des Desktops klicken",
-  "settings.gameMode.overlay.extreme.error": "Der extreme Spielmodus konnte nicht umgeschaltet werden. Erneut versuchen oder SnowDesktop neu starten."
+  "settings.gameMode.overlay.extreme.enter": "Desktop pausieren",
+  "settings.gameMode.overlay.extreme.title": "Desktop pausiert",
+  "settings.gameMode.overlay.extreme.reason": "Zum Ressourcensparen im Spielmodus pausiert",
+  "settings.gameMode.overlay.extreme.restore": "Zum Wiederherstellen auf die Einblendung klicken",
+  "settings.gameMode.overlay.extreme.error": "Der Desktop konnte nicht pausiert werden. Der Spielmodus wurde beendet.",
+  "settings.gameMode.overlay.extreme.launchHint": "Auch ein erneuter Start von SnowDesktop stellt ihn wieder her",
+  "settings.gameMode.overlay.extreme.restoreError": "Der Desktop konnte nicht wiederhergestellt werden. Tastenkürzel erneut drücken oder SnowDesktop neu starten."
 }

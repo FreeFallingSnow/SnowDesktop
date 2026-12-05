@@ -3134,9 +3134,11 @@
   "settings.gameMode.resourceTier.description": "El perfil de consumo reducido libera cachés sin uso tras unos 3 segundos en el modo de juego. Se vuelven a crear según sea necesario al mostrar el contenido.",
   "settings.gameMode.resourceTier.standard": "Estándar",
   "settings.gameMode.resourceTier.low": "Reducir el consumo",
-  "settings.gameMode.overlay.extreme.enter": "Usar modo extremo esta sesión",
-  "settings.gameMode.overlay.extreme.title": "Modo de juego extremo",
-  "settings.gameMode.overlay.extreme.reason": "Activado desde la superposición del modo de juego",
-  "settings.gameMode.overlay.extreme.restore": "Haz clic para restaurar el escritorio",
-  "settings.gameMode.overlay.extreme.error": "No se ha podido cambiar el modo de juego extremo. Vuelve a intentarlo o abre SnowDesktop de nuevo."
+  "settings.gameMode.overlay.extreme.enter": "Pausar escritorio",
+  "settings.gameMode.overlay.extreme.title": "Escritorio en pausa",
+  "settings.gameMode.overlay.extreme.reason": "En pausa desde el modo de juego para ahorrar recursos",
+  "settings.gameMode.overlay.extreme.restore": "Haz clic en la superposición para restaurar el escritorio",
+  "settings.gameMode.overlay.extreme.error": "No se ha podido pausar el escritorio. Se ha salido del modo de juego.",
+  "settings.gameMode.overlay.extreme.launchHint": "También puedes abrir SnowDesktop de nuevo",
+  "settings.gameMode.overlay.extreme.restoreError": "No se ha podido restaurar el escritorio. Pulsa el atajo de nuevo o vuelve a abrir SnowDesktop."
 }

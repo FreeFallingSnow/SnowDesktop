@@ -3134,9 +3134,11 @@
   "settings.gameMode.resourceTier.description": "減少用量模式會在遊戲模式持續約 3 秒後釋放閒置快取，恢復顯示時再依需求重建。",
   "settings.gameMode.resourceTier.standard": "標準",
   "settings.gameMode.resourceTier.low": "減少用量",
-  "settings.gameMode.overlay.extreme.enter": "本次使用極限模式",
-  "settings.gameMode.overlay.extreme.title": "極限遊戲模式",
-  "settings.gameMode.overlay.extreme.reason": "從遊戲模式遮罩手動啟用",
-  "settings.gameMode.overlay.extreme.restore": "點擊恢復桌面",
-  "settings.gameMode.overlay.extreme.error": "無法切換極限遊戲模式，請再試一次或重新啟動 SnowDesktop。"
+  "settings.gameMode.overlay.extreme.enter": "暫停桌面",
+  "settings.gameMode.overlay.extreme.title": "桌面已暫停",
+  "settings.gameMode.overlay.extreme.reason": "已從遊戲模式手動暫停 SnowDesktop 以減少資源用量",
+  "settings.gameMode.overlay.extreme.restore": "點擊遮罩恢復桌面",
+  "settings.gameMode.overlay.extreme.error": "無法暫停桌面，已退出遊戲模式。",
+  "settings.gameMode.overlay.extreme.launchHint": "也可再次啟動 SnowDesktop 恢復",
+  "settings.gameMode.overlay.extreme.restoreError": "無法恢復桌面。請再按一次恢復快速鍵，或再次啟動 SnowDesktop。"
 }

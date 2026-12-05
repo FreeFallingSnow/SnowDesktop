@@ -3134,9 +3134,11 @@
   "settings.gameMode.resourceTier.description": "リソース使用量を抑える設定では、ゲーム モードが約 3 秒続くと未使用のキャッシュを解放します。再表示時に必要なキャッシュを作り直します。",
   "settings.gameMode.resourceTier.standard": "標準",
   "settings.gameMode.resourceTier.low": "リソース使用量を抑える",
-  "settings.gameMode.overlay.extreme.enter": "今回だけ極限モードを使用",
-  "settings.gameMode.overlay.extreme.title": "極限ゲーム モード",
-  "settings.gameMode.overlay.extreme.reason": "ゲーム モードのオーバーレイから開始",
-  "settings.gameMode.overlay.extreme.restore": "クリックしてデスクトップを復元",
-  "settings.gameMode.overlay.extreme.error": "極限ゲーム モードを切り替えられませんでした。再試行するか、SnowDesktop を起動し直してください。"
+  "settings.gameMode.overlay.extreme.enter": "デスクトップを一時停止",
+  "settings.gameMode.overlay.extreme.title": "デスクトップを一時停止中",
+  "settings.gameMode.overlay.extreme.reason": "リソースを節約するため、ゲーム モードから一時停止しました",
+  "settings.gameMode.overlay.extreme.restore": "オーバーレイをクリックしてデスクトップを復元",
+  "settings.gameMode.overlay.extreme.error": "デスクトップを一時停止できませんでした。ゲーム モードを終了しました。",
+  "settings.gameMode.overlay.extreme.launchHint": "SnowDesktop をもう一度起動しても復元できます",
+  "settings.gameMode.overlay.extreme.restoreError": "デスクトップを復元できませんでした。ショートカットを再度押すか、SnowDesktop をもう一度起動してください。"
 }

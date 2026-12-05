@@ -3134,9 +3134,11 @@
   "settings.gameMode.resourceTier.description": "리소스 사용량 줄이기는 게임 모드가 약 3초간 지속되면 사용하지 않는 캐시를 해제합니다. 콘텐츠가 다시 표시되면 필요한 캐시를 재생성합니다.",
   "settings.gameMode.resourceTier.standard": "표준",
   "settings.gameMode.resourceTier.low": "리소스 사용량 줄이기",
-  "settings.gameMode.overlay.extreme.enter": "이번에만 극한 모드 사용",
-  "settings.gameMode.overlay.extreme.title": "극한 게임 모드",
-  "settings.gameMode.overlay.extreme.reason": "게임 모드 오버레이에서 시작됨",
-  "settings.gameMode.overlay.extreme.restore": "클릭하여 바탕 화면 복원",
-  "settings.gameMode.overlay.extreme.error": "극한 게임 모드를 전환할 수 없습니다. 다시 시도하거나 SnowDesktop을 다시 실행하세요."
+  "settings.gameMode.overlay.extreme.enter": "바탕 화면 일시 정지",
+  "settings.gameMode.overlay.extreme.title": "바탕 화면 일시 정지됨",
+  "settings.gameMode.overlay.extreme.reason": "리소스를 절약하기 위해 게임 모드에서 일시 정지했습니다",
+  "settings.gameMode.overlay.extreme.restore": "오버레이를 클릭하여 바탕 화면 복원",
+  "settings.gameMode.overlay.extreme.error": "바탕 화면을 일시 정지할 수 없어 게임 모드를 종료했습니다.",
+  "settings.gameMode.overlay.extreme.launchHint": "SnowDesktop을 다시 실행해도 복원됩니다",
+  "settings.gameMode.overlay.extreme.restoreError": "바탕 화면을 복원할 수 없습니다. 단축키를 다시 누르거나 SnowDesktop을 다시 실행하세요."
 }

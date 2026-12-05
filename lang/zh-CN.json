@@ -3134,9 +3134,11 @@
   "settings.gameMode.resourceTier.description": "减少占用档会在游戏模式持续约 3 秒后回收闲置缓存，恢复显示时按需重建。",
   "settings.gameMode.resourceTier.standard": "标准",
   "settings.gameMode.resourceTier.low": "减少占用",
-  "settings.gameMode.overlay.extreme.enter": "本次使用极限模式",
-  "settings.gameMode.overlay.extreme.title": "极限游戏模式",
-  "settings.gameMode.overlay.extreme.reason": "从游戏模式遮罩手动开启",
-  "settings.gameMode.overlay.extreme.restore": "点击恢复桌面",
-  "settings.gameMode.overlay.extreme.error": "无法切换极限游戏模式，请重试或再次启动 SnowDesktop。"
+  "settings.gameMode.overlay.extreme.enter": "暂停桌面",
+  "settings.gameMode.overlay.extreme.title": "桌面已暂停",
+  "settings.gameMode.overlay.extreme.reason": "已从游戏模式手动暂停 SnowDesktop 以减少占用",
+  "settings.gameMode.overlay.extreme.restore": "点击遮罩恢复桌面",
+  "settings.gameMode.overlay.extreme.error": "未能暂停桌面，已退出游戏模式。",
+  "settings.gameMode.overlay.extreme.launchHint": "也可再次启动 SnowDesktop 恢复",
+  "settings.gameMode.overlay.extreme.restoreError": "无法恢复桌面。请再按一次恢复快捷键，或再次启动 SnowDesktop。"
 }
