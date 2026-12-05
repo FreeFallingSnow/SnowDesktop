@@ -100,6 +100,7 @@ public:
     // Host startup gate: reserve and prepare geometry while the desktop's
     // first frame is hidden. Merged strips still follow Dock presentation.
     void SetPresentationEnabled(bool enabled);
+    void SetGameModeMasks(bool dockWidgets, bool information);
     // Shell Show Desktop (Win+D) transition, owned by the host's shared
     // foreground evidence. While active the bar refuses external hides and
     // keeps its presentation band instead of following the other windows.

@@ -32,6 +32,7 @@ public:
         SoftwareDesktop,
         ForceRestart,
         GridPreview,
+        GameMode,
     };
 
     enum class Action : std::uint8_t
@@ -76,6 +77,7 @@ public:
         RetrySystemTaskbarAutoHide,
         SetDockMonitorVisibility,
         SetStatusBarMonitorVisibility,
+        GetGameModeRunningApplications,
     };
 
     struct Request

@@ -1383,6 +1383,14 @@ private:
     void HandleScreenTimePower(WPARAM wp, LPARAM lp);
     void HandleScreenTimeSession(WPARAM wp);
     void FlushScreenTime();
+    void ApplyGameModeSettings();
+    void RefreshGameMode();
+    void QueueGameModeFullscreenRefresh(HWND window);
+    void ToggleGameModeHotkey(UINT modifiers, UINT virtualKey);
+    [[nodiscard]] bool GameModeAutoMatches(HWND foreground);
+    void ApplyGameModePresentation(bool active);
+    void DrawGameModeMask(ID2D1DeviceContext* context, RECT bounds, UINT dpi,
+        int contentTheme, bool label);
     /** @brief 按通用设置注册“切换桌面穿透”全局快捷键。 */
     void ApplyDesktopPassthroughHotkey();
     /** @brief 注销穿透快捷键并退出穿透状态。 */
@@ -4409,6 +4417,21 @@ private:
     HWND dragPreviewHwnd_ = nullptr;
     HWND floatingDockHotkeyHwnd_ = nullptr;
     HWND desktopPassthroughHotkeyHwnd_ = nullptr;
+    struct GameModeRuntime
+    {
+        bool manual = false;
+        bool active = false;
+        bool dockMasked = false;
+        bool informationMasked = false;
+        bool refreshQueued = false;
+        bool hotkeyRegistered = false;
+        UINT hotkeyModifiers = 0;
+        UINT hotkeyVirtualKey = 0;
+        DWORD suppressedProcess = 0;
+        HWND observedWindow = nullptr;
+        DWORD observedProcess = 0;
+        std::wstring executable;
+    } gameMode_;
     HWND floatingDockEdgeSwipeHwnd_ = nullptr;
     snowdesktop::LowLevelMouseHook floatingDockEdgeSwipeMouseHook_;
     inline static std::atomic<bool>

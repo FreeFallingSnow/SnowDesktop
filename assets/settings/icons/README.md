@@ -18,6 +18,7 @@ SnowDesktop's embedded Regular font:
 | `context-menu.svg` | Text Bullet List Square 24 Regular + Filled |
 | `calendar.svg` | Calendar 24 Regular + Filled |
 | `screen-time.svg` | Data Usage 24 Regular + Filled |
+| `game-mode.svg` | Games 24 Regular + Filled |
 | `general.svg` | Settings 24 Regular + Filled |
 | `animation-performance.svg` | Filmstrip Play 24 Regular + Filled |
 | `appearance.svg` | Paint Brush 24 Regular + Filled |

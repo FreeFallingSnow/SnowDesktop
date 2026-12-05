@@ -3011,6 +3011,7 @@ std::optional<snowdesktop::DockWidgetPlacementHit> DockContainer::WidgetDropTarg
 
 std::optional<snowdesktop::DockWidgetItemHit> DockContainer::WidgetAtPoint(POINT point) const
 {
+    if (app_->gameMode_.dockMasked) return {};
     const auto regions = LayoutWidgetRegions();
     for (const auto& region : regions)
     {

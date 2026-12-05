@@ -196,6 +196,23 @@ std::size_t WidgetDataBroker::SetPermission(
     return changedTopics.size();
 }
 
+std::size_t WidgetDataBroker::SetInstanceSamplingPaused(
+    std::string_view instanceId, bool paused, TimePoint now)
+{
+    std::unordered_set<std::string> changedTopics;
+    for (auto& [_, subscription] : subscriptions_)
+    {
+        if (subscription.instanceId != instanceId ||
+            subscription.options.hostSamplingPaused == paused) continue;
+        subscription.options.hostSamplingPaused = paused;
+        subscription.nextDelivery.reset();
+        changedTopics.insert(subscription.topic);
+    }
+    for (const auto& topic : changedTopics)
+        Reconcile(providers_.at(topic), now, DataBrokerReason::VisibilityChanged, paused);
+    return changedTopics.size();
+}
+
 bool WidgetDataBroker::MarkStarted(
     std::string_view topic, bool succeeded, std::string error)
 {
@@ -282,7 +299,7 @@ WidgetDataBroker::SubscriptionSnapshot(
     auto provider = providers_.find(subscription->second.topic);
     if (provider == providers_.end()) return std::nullopt;
     const auto& options = subscription->second.options;
-    bool eligible = !options.preview &&
+    bool eligible = !options.preview && !options.hostSamplingPaused &&
         (options.permissionGranted ||
             provider->second.descriptor.requiredPermission.empty());
     if (eligible && !options.visible &&
@@ -325,7 +342,7 @@ bool WidgetDataBroker::ConsumeUpdateDue(
     if (provider == providers_.end()) return false;
     const auto& descriptor = provider->second.descriptor;
     const auto& options = subscription.options;
-    if (options.preview ||
+    if (options.preview || options.hostSamplingPaused ||
         (!options.permissionGranted && !descriptor.requiredPermission.empty()) ||
         (!options.visible && (descriptor.highRisk ||
             options.whenHidden == DataHiddenPolicy::Pause)))
@@ -376,6 +393,7 @@ WidgetDataBroker::Eligibility WidgetDataBroker::Evaluate(
             ++result.permissionDenied;
             continue;
         }
+        if (options.hostSamplingPaused) continue;
 
         std::chrono::milliseconds interval =
             std::max(options.requestedInterval,

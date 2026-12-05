@@ -234,6 +234,11 @@ std::vector<snowdesktop::DockWidgetItem> DesktopApp::GetDockWidgetItems(
 void DesktopApp::DrawDockWidgetItem(ID2D1DeviceContext* context, const snowdesktop::DockWidgetItem& item,
     RECT bounds, HMONITOR monitor, unsigned dpi, bool vertical)
 {
+    if (gameMode_.dockMasked)
+    {
+        DrawGameModeMask(context, bounds, dpi, CurrentDockAppearance(monitor).contentTheme, false);
+        return;
+    }
     const auto index = FindWidgetIndexById(item.id);
     if (!widgetEngine_ || index >= widgets_.size()) return;
     const auto* active = ResolveDockWidgetContent(widgets_[index]);
@@ -362,6 +367,7 @@ void DesktopApp::RefreshBarWidgetPresentation()
 
 void DesktopApp::QueueBarWidgetRefresh(const std::wstring& id, bool dock)
 {
+    if (dock && gameMode_.dockMasked) return;
     (dock ? dockWidgetRefreshPending_ : statusBarRefreshPending_).insert(id);
     if (barWidgetRefreshScheduled_) return;
     barWidgetRefreshScheduled_ = true;

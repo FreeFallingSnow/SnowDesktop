@@ -190,6 +190,7 @@ bool DesktopApp::SyncDesktopWidgetOcclusion(const DesktopWidget& widget, const R
 bool DesktopApp::QueueDesktopWidgetComposition(
     const std::wstring& widgetId, std::optional<RECT> damage)
 {
+    if (gameMode_.active) return false;
     if (graphicsDeviceRecovery_.Pending()) return false;
     snowdesktop::performance::Scope performanceScope(
         "widget.composition", "queue", widgetId);
@@ -1656,7 +1657,8 @@ void DesktopApp::TrimHiddenDesktopWidgetSurfaces()
         owners.push_back(id);
         candidates.push_back({false, item.hiddenSince, bytes});
     }
-    const auto releases = retention::SelectReleases(candidates, GetTickCount64());
+    const auto releases = retention::SelectReleases(candidates, GetTickCount64(),
+        gameMode_.active ? 0 : retention::kRetentionMilliseconds);
     hiddenWidgetSurfaceMaintenancePending_ = candidates.size() > releases.size();
     bool changed = false;
     for (const auto& release : releases)

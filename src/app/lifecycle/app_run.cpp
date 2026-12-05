@@ -975,6 +975,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
     snowdesktop::SoftwareDesktopHotkey().Apply(controlHwnd_, generalSettings_);
     ApplyFloatingDockHotkey();
     ApplyDesktopPassthroughHotkey();
+    ApplyGameModeSettings();
     ApplyWindowEdgeRevealSettings();
 
     filePreview_.Start();
@@ -1576,7 +1577,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                     (surface.empty() || surface == "dock" || surface == "statusBar"))
                 {
                     const bool dock = dockMember || snowdesktop::IsDockWidgetPosition(widget.barPlacement.position);
-                    if (surface.empty() || surface == (dock ? "dock" : "statusBar"))
+                    if ((!dock || !gameMode_.dockMasked) &&
+                        (surface.empty() || surface == (dock ? "dock" : "statusBar")))
                     {
                         if (dock && surface == "dock" && requestedDirty)
                         {
@@ -1607,7 +1609,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 }
                 if (snowdesktop::widget_composition_layer_rules::
                         SurfaceIncludesDesktop(surface) &&
-                    customDesktopVisible_ &&
+                    customDesktopVisible_ && !gameMode_.active &&
                     (!desktopIconsHidden_ ||
                         ResolveLuaWidgetFrameOwner(widget).keepWhenDesktopHidden))
                 {

@@ -106,11 +106,12 @@ struct StatusBarTarget
     std::string key;
     bool tray = false;
     StatusBarAction action = StatusBarAction::None;
+    bool masked = false;
     friend bool operator==(const StatusBarTarget&, const StatusBarTarget&) = default;
 };
 inline StatusBarTarget StatusBarTargetOf(const StatusBarItem& item)
 {
-    return {item.icon ? item.icon->key : item.key, item.icon.has_value(), item.action};
+    return {item.icon ? item.icon->key : item.key, item.icon.has_value(), item.action, item.gameModeMasked};
 }
 struct StatusBarRelease
 {
@@ -134,10 +135,12 @@ struct StatusBarInteraction
         std::optional<StatusBarTarget> previous;
         if (focused && *focused < before.size()) previous = StatusBarTargetOf(before[*focused]);
         focused.reset();
-        if (previous)
+        if (previous && !previous->masked)
             for (std::size_t i = 0; i < after.size(); ++i)
                 if (StatusBarTargetOf(after[i]) == *previous) { focused = i; break; }
-        if (initial && !after.empty()) focused = 0;
+        if (initial)
+            for (std::size_t i = 0; i < after.size(); ++i)
+                if (!after[i].gameModeMasked) { focused = i; break; }
         hovered.reset();
         return true;
     }
@@ -148,7 +151,7 @@ struct StatusBarInteraction
             (*focused + (backward ? items.size() - 1 : 1)) % items.size() : backward ? items.size() - 1 : 0;
         for (std::size_t count = 0; count < items.size(); ++count)
         {
-            if (items[next].action != StatusBarAction::None && (!IsRectEmpty(&items[next].bounds) ||
+            if (!items[next].gameModeMasked && items[next].action != StatusBarAction::None && (!IsRectEmpty(&items[next].bounds) ||
                 !IsRectEmpty(&items[next].contentBounds)))
             { focused = next; return; }
             next = (next + (backward ? items.size() - 1 : 1)) % items.size();

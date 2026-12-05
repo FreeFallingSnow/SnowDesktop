@@ -109,6 +109,9 @@ SD_IPC_FIELDS(runtime_modules::Status, v.module, v.allowed, v.active, v.error, v
 SD_IPC_FIELDS(taskbar_hook::SymbolStatus, v.phase, v.received, v.total, v.error);
 SD_IPC_FIELDS(runtime_modules::Snapshot, v.policyRevision, v.modules, v.explorerSymbols, v.taskbarSymbols, v.showDesktopFallback);
 SD_IPC_FIELDS(runtime_modules::Policy, v.allowed);
+SD_IPC_FIELDS(GameModeSettings,
+    v.hotkeyModifiers, v.hotkeyVirtualKey, v.automatic, v.anyFullscreen,
+    v.maskDockWidgets, v.maskStatusInformation, v.games, v.fullscreenExclusions);
 SD_IPC_FIELDS(GeneralSettings,
     v.showAdvancedSettings, v.agentOperationsEnabled, v.steamShowRunningStatus, v.steamRoomVisible, v.runtimeModules,
     v.diagnosticLogModules, v.autoStartEnabled, v.softwareDesktopEnabled, v.demoModeEnabled, v.doubleClickHideDesktop,
@@ -128,7 +131,7 @@ SD_IPC_FIELDS(GeneralSettings,
     v.contextMenuExpandQuickActions, v.contextMenuHidePageManagement, v.contextMenuHideMoreManagement, v.tooltipFontSize,
     v.gridPreviewHotkeyEnabled, v.gridPreviewHotkeyModifiers, v.gridPreviewHotkeyVirtualKey,
     v.touchSimulationEnabled, v.touchSimulationModifiers, v.touchSimulationKey,
-    v.showDesktopOnWallpaperClick, v.nativeWindowSlideAnimationEnabled);
+    v.showDesktopOnWallpaperClick, v.nativeWindowSlideAnimationEnabled, v.gameMode);
 SD_IPC_FIELDS(CategoryRule,
     v.id, v.customLabel, v.extensions, v.enabled);
 SD_IPC_FIELDS(CategorySettings,

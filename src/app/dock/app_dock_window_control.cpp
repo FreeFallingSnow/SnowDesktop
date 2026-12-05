@@ -700,7 +700,11 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
         // Queue the desktop work before filtering for taskbar placement.
         const HWND target = dockForegroundNotificationWindow_.load();
         auto* app = target ? reinterpret_cast<DesktopApp*>(GetWindowLongPtrW(target, GWLP_USERDATA)) : nullptr;
-        if (app) app->QueueDesktopBackdropMovement(window, eventTime);
+        if (app)
+        {
+            app->QueueDesktopBackdropMovement(window, eventTime);
+            app->QueueGameModeFullscreenRefresh(window);
+        }
 
         const auto placement = snowdesktop::window_observation::ObservePlacement(window);
         if (!placement)

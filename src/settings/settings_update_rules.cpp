@@ -12,7 +12,8 @@ bool IsGeneralShortcutOnlyCommit(
     const GeneralSettings& before,
     const GeneralSettings& after) noexcept
 {
-    const bool shortcutChanged =
+    const bool shortcutOrGameModeChanged =
+        before.gameMode != after.gameMode ||
         before.forceRestartHotkeyEnabled != after.forceRestartHotkeyEnabled ||
         before.forceRestartHotkeyModifiers != after.forceRestartHotkeyModifiers ||
         before.forceRestartHotkeyVirtualKey != after.forceRestartHotkeyVirtualKey ||
@@ -41,7 +42,7 @@ bool IsGeneralShortcutOnlyCommit(
         before.gridPreviewHotkeyEnabled != after.gridPreviewHotkeyEnabled ||
         before.gridPreviewHotkeyModifiers != after.gridPreviewHotkeyModifiers ||
         before.gridPreviewHotkeyVirtualKey != after.gridPreviewHotkeyVirtualKey;
-    return shortcutChanged &&
+    return shortcutOrGameModeChanged &&
         before.agentOperationsEnabled == after.agentOperationsEnabled &&
         before.showAdvancedSettings == after.showAdvancedSettings &&
         before.steamShowRunningStatus == after.steamShowRunningStatus &&
@@ -91,6 +92,7 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
     const GeneralSettings& after) noexcept
 {
     return before.diagnosticLogModules != after.diagnosticLogModules &&
+        before.gameMode == after.gameMode &&
         before.agentOperationsEnabled == after.agentOperationsEnabled &&
         before.showAdvancedSettings == after.showAdvancedSettings &&
         before.steamShowRunningStatus == after.steamShowRunningStatus &&

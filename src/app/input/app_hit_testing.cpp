@@ -14,6 +14,7 @@
 
 bool DesktopApp::UpdateWidgetHandleCursor(POINT point)
 {
+    if (gameMode_.active) return false;
     const bool transformCursors = CurrentPersonalization().widgetTransformCursors;
     const LPCWSTR resizeCursor = transformCursors ? IDC_SIZENWSE : IDC_ARROW;
     const LPCWSTR moveCursor = transformCursors ? IDC_SIZEALL : IDC_ARROW;
@@ -216,6 +217,7 @@ bool DesktopApp::IsWidgetHoverExpansionAnimating(const DesktopWidget& widget) co
 
 void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
 {
+    if (gameMode_.active) return;
     namespace motion = snowdesktop::animation;
     const bool scrollableTitleBarOnTop = CurrentPersonalization().scrollableTitleBarOnTop;
     bool changed = false;
@@ -524,7 +526,7 @@ RECT DesktopApp::GetStandaloneWidgetResizeHandleRect(const DesktopWidget& widget
  */
 WidgetHit DesktopApp::HitTestStandaloneWidget(size_t widgetIndex, POINT pt) const
 {
-    if (widgetIndex >= widgets_.size()) return WidgetHit::None;
+    if (gameMode_.active || widgetIndex >= widgets_.size()) return WidgetHit::None;
     const DesktopWidget& widget = widgets_[widgetIndex];
     if (desktopIconsHidden_ && !widget.keepWhenDesktopHidden)
         return WidgetHit::None;
@@ -560,6 +562,7 @@ WidgetHit DesktopApp::HitTestStandaloneWidget(size_t widgetIndex, POINT pt) cons
  */
 size_t DesktopApp::HitTestStandaloneWidgetIndex(POINT pt) const
 {
+    if (gameMode_.active) return static_cast<size_t>(-1);
     for (size_t n = widgets_.size(); n > 0; --n)
     {
         size_t i = n - 1;

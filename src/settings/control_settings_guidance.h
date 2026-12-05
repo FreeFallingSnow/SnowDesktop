@@ -178,6 +178,19 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"touchSimulationKey", "Sets the Windows virtual-key code of the held trigger. Keyboard keys and the right, middle and two extended mouse buttons are supported. The default is Right Shift (161). Set the key and modifiers to zero and disable simulation to clear the binding."},
     {"showDesktopOnWallpaperClick", "Enabled by default. Lets a middle-click on empty SnowDesktop wallpaper invoke Windows Show Desktop, including while desktop icons are hidden. Open menus and collection popups can take priority. Folder previews reserve their displayed area, and empty wallpaper outside a preview remains available. Holding the Windows key while starting a wallpaper middle-click lets the gesture finish when you release the Windows key first. The middle-click can hide visible app windows or restore windows observed during Show Desktop. It does nothing when neither is available. Windows owns the shared Show Desktop state used by Win+D."},
     {"nativeWindowSlideAnimationEnabled", "Selects the animation used when Show Desktop hides or restores windows. True is the default and selects sliding through the screen edge. False follows the configured minimize animation, including the Dock effect when available. The wallpaper middle-click setting independently controls that entry. Custom effects require the animation policy, the window-minimize runtime module, and a live Explorer integration using matching Microsoft PDB symbols. Until that integration is ready, Windows handles Show Desktop with its current animation settings. The Animation and Performance page shows the symbol status. Administrator windows require current, authorized administrator window support when the desktop host runs normally."},
+    {"gameMode", "Configures transient game mode. Desktop components display static masks. Dock widget regions and status bar information can also be masked. The host pauses data subscriptions for fully masked components and reclaims hidden desktop render surfaces while preserving component state."},
+});
+
+template<>
+inline constexpr auto Fields<GameModeSettings> = std::to_array<Description>({
+    {"hotkeyModifiers", "Sets the Windows MOD_* modifier mask for toggling game mode. Set together with hotkeyVirtualKey."},
+    {"hotkeyVirtualKey", "Sets the Windows virtual key for the system-wide toggle. Zero clears the binding. A manual toggle during automatic game mode overrides it until that application loses the foreground."},
+    {"automatic", "Enables automatic game mode while a listed game or eligible fullscreen application is in the foreground."},
+    {"anyFullscreen", "Includes foreground fullscreen applications when automatic game mode is enabled. Applications in fullscreenExclusions are exempt from this trigger."},
+    {"maskDockWidgets", "Includes Dock widget regions, including their merged bar presentation, in the game-mode mask."},
+    {"maskStatusInformation", "Includes the status bar information area in the game-mode mask."},
+    {"games", "Contains up to 128 absolute Windows executable paths. A matching foreground game activates automatic game mode in any window mode. The paths must be unique and absent from fullscreenExclusions."},
+    {"fullscreenExclusions", "Contains up to 128 unique absolute Windows executable paths exempt from the anyFullscreen trigger. Use games for apps that should trigger in any window mode."},
 });
 
 template<>

@@ -327,6 +327,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/input/app_scroll_interaction.cpp
     src/app/input/app_selection_interaction.cpp
     src/app/lifecycle/app_settings_apply.cpp
+    src/app/features/app_game_mode.cpp
     src/app/input/desktop_passthrough_indicator.cpp
     src/app/input/desktop_modifier_passthrough.cpp
     src/app/render/app_text_render.cpp
@@ -465,6 +466,8 @@ set(SNOWDESKTOP_SOURCES
     src/winui/desktop_page_presenter.cpp
     src/winui/desktop_page_presenter.h
     src/winui/dock_page_presenter.cpp
+    src/winui/application_rules_editor.cpp
+    src/winui/game_mode_page_presenter.cpp
     src/winui/dock_tray_settings_editor.cpp
     src/winui/status_bar_page_presenter.cpp
     src/winui/desktop_style_page_presenter.cpp

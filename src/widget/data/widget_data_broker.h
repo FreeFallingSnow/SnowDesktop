@@ -75,6 +75,7 @@ struct DataSubscriptionOptions
     bool audioPeak = true;
     std::size_t audioWaveformPoints = 128;
     std::size_t audioSpectrumBins = 64;
+    bool hostSamplingPaused = false;
 };
 
 inline constexpr std::int64_t DataSnapshotStaleIntervalCount = 2;
@@ -144,6 +145,8 @@ public:
     bool Unsubscribe(std::uint64_t subscriptionId, TimePoint now);
     std::size_t SetInstanceVisible(std::string_view instanceId,
         bool visible, TimePoint now);
+    std::size_t SetInstanceSamplingPaused(std::string_view instanceId,
+        bool paused, TimePoint now);
     std::size_t SetPermission(std::string_view instanceId,
         std::string_view permission, bool granted, TimePoint now);
 

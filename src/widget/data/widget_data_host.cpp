@@ -645,6 +645,7 @@ WidgetEngine::RuntimeSubscribeData(
     options.whenHidden = clipboardChanges
         ? snowdesktop::widget_runtime::DataHiddenPolicy::Continue : whenHidden;
     options.visible = widget.hostVisible;
+    options.hostSamplingPaused = widget.hostSamplingPaused;
     const auto requiredPermission =
         dataBroker_->RequiredPermission(topic);
     options.permissionGranted = requiredPermission &&
@@ -1128,7 +1129,7 @@ void WidgetEngine::DrainWidgetSnapshotChanges()
         std::unordered_set<std::wstring> dirtyWidgets;
         for (const auto& widget : widgets_)
         {
-            if (!widget.valid || widget.preview) continue;
+            if (!widget.valid || widget.preview || widget.hostSamplingPaused) continue;
             if ((systemChanged && widget.usesSystemSnapshot) ||
                 (mediaChanged && widget.usesMediaSnapshot))
             {

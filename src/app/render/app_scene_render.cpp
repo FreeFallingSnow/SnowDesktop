@@ -81,7 +81,7 @@ void DesktopApp::DrawStaticBackground(
     UpdateLargeIconHover();
     // Reconcile retained hover after menus, keyboard focus or capture end,
     // even when those transitions do not deliver another mouse-move sample.
-    UpdateWidgetHoverExpansion(lastMousePoint_);
+    if (!gameMode_.active) UpdateWidgetHoverExpansion(lastMousePoint_);
     auto intersectsUpdate =
         [&](RECT bounds, int overdraw = 0) {
         if (!updateRect)
@@ -219,11 +219,11 @@ void DesktopApp::DrawStaticBackground(
             snowdesktop::widget_visibility_rules::IsDesktopSurfaceVisible(
                 hiddenMode, widgetData.keepWhenDesktopHidden,
                 hasDesktopBounds, true);
-        const bool desktopSurfaceVisible = surfaceAvailable && interactionVisible;
+        const bool desktopSurfaceVisible = surfaceAvailable && interactionVisible && !gameMode_.active;
         const bool pageUnavailable =
             !widgetData.gridCell.pageId.empty() &&
             FindGridPage(gridPages_, widgetData.gridCell.pageId) == nullptr;
-        const bool keepTopologyHiddenPageRuntimeActive =
+        const bool keepTopologyHiddenPageRuntimeActive = !gameMode_.active &&
             snowdesktop::widget_visibility_rules::
                 ShouldKeepTopologyHiddenPageRuntimeActive(
                     hiddenMode, desktopSurfaceVisible, pageUnavailable,
@@ -235,8 +235,10 @@ void DesktopApp::DrawStaticBackground(
         if (widgetEngine_ && widgetData.HasLuaRenderer() &&
             (!IsGroupedWidget(widgetData) || widgetData.HasCollectionRenderer()))
         {
-            widgetEngine_->SetWidgetDesktopVisible(
-                widgetData.HasCollectionRenderer() ? widgetData.collectionRendererId : widgetData.id, desktopSurfaceVisible,
+            const auto& id = widgetData.HasCollectionRenderer() ? widgetData.collectionRendererId : widgetData.id;
+            if (!widgetData.barPlacement.OnBar())
+                widgetEngine_->SetWidgetSamplingPaused(id, gameMode_.active);
+            widgetEngine_->SetWidgetDesktopVisible(id, desktopSurfaceVisible,
                 keepTopologyHiddenPageRuntimeActive);
         }
         else if (widgetEngine_ && widgetData.type == DesktopWidgetType::LuaStack)
@@ -270,6 +272,16 @@ void DesktopApp::DrawStaticBackground(
             snowdesktop::widget_composition_layer_rules::
                 ShouldPresentWidgetSurface(
                     surfaceAvailable, previewSourceHidden || iconEntranceDragged);
+        if (gameMode_.active)
+        {
+            SetDesktopWidgetCompositionVisible(widgetData.id, false, widgetFrame);
+            if (canPresentWidget && !IsGroupedWidget(widgetData) &&
+                widgetData.type != DesktopWidgetType::Guide && intersectsUpdate(widgetFrame, 2))
+                DrawGameModeMask(ctx, widgetFrame,
+                    static_cast<UINT>(std::lround(GetWidgetCellScale(widgetData) * USER_DEFAULT_SCREEN_DPI)),
+                    CurrentPersonalization().contentTheme, true);
+            continue;
+        }
         const bool wantsWidgetSurface = canPresentWidget && interactionVisible;
         const bool presentWidgetSurface = SyncDesktopWidgetPresentationVisibility(
             widgetData, widgetFrame, wantsWidgetSurface,

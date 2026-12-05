@@ -1221,6 +1221,7 @@ public:
             app_.SyncStatusBarWhenDesktopReady();
             snowdesktop::shell_extensions::SharedMenuService().Configure(app_.generalSettings_.shellExtensions);
             app_.ApplyDesktopPassthroughHotkey();
+            app_.ApplyGameModeSettings();
             return snowdesktop::SettingsActionResult::Success(domains);
         }
         if (domains == SettingsDomain::Dock &&
@@ -1400,6 +1401,7 @@ public:
             snowdesktop::SoftwareDesktopHotkey().Apply(app_.controlHwnd_, app_.generalSettings_);
             app_.ApplyWindowEdgeRevealSettings();
             app_.ApplyDesktopPassthroughHotkey();
+            app_.ApplyGameModeSettings();
             app_.ApplyFloatingDockHotkey();
             if (dockEnabledChanged)
             {
@@ -1541,6 +1543,7 @@ public:
                 app_.InvalidateQuickNavigationWindow();
             }
             app_.ApplyDesktopPassthroughHotkey();
+            app_.ApplyGameModeSettings();
             app_.ApplyFloatingDockHotkey();
             break;
         case Action::ApplyDock:
@@ -1580,6 +1583,33 @@ public:
                         result.dockApplications.push_back({std::filesystem::path(icon.application).filename().wstring(), icon.application});
                 }
             }
+            return result;
+        }
+        case Action::GetGameModeRunningApplications:
+        {
+            auto result = snowdesktop::SettingsActionResult::Success();
+            EnumWindows([](HWND window, LPARAM data) -> BOOL {
+                auto& apps = *reinterpret_cast<std::vector<DockFullscreenApplication>*>(data);
+                if (!IsWindowVisible(window) ||
+                    !snowdesktop::dock_window_rules::IsTaskWindowStyleEligible(
+                        GetWindowLongPtrW(window, GWL_EXSTYLE), GetWindow(window, GW_OWNER) != nullptr))
+                    return TRUE;
+                DWORD process = 0;
+                GetWindowThreadProcessId(window, &process);
+                if (!process || process == GetCurrentProcessId()) return TRUE;
+                DWORD cloaked = 0;
+                if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) &&
+                    cloaked) return TRUE;
+                auto path = snowdesktop::dock_fullscreen::NormalizeExecutable(QueryDockProcessExecutablePath(process));
+                if (path.empty() || std::any_of(apps.begin(), apps.end(), [&](const auto& app) {
+                        return snowdesktop::dock_fullscreen::SameExecutable(app.executable, path);
+                    })) return TRUE;
+                wchar_t title[512]{};
+                GetWindowTextW(window, title, static_cast<int>(std::size(title)));
+                auto name = title[0] ? std::wstring(title) : std::filesystem::path(path).stem().wstring();
+                apps.push_back({std::move(name), std::move(path)});
+                return apps.size() < GameModeSettings::MaxApplications;
+            }, reinterpret_cast<LPARAM>(&result.dockApplications));
             return result;
         }
         case Action::ApplyTaskbar:
@@ -1818,6 +1848,8 @@ private:
             return "app.settings.page_navigation_next";
         case HotkeyTarget::GridPreview:
             return "settings.pages.gridPreview";
+        case HotkeyTarget::GameMode:
+            return "settings.gameMode.hotkey";
         case HotkeyTarget::None:
         default:
             return "app.settings.hotkey";
@@ -1892,6 +1924,11 @@ private:
                 app_.generalSettings_.gridPreviewHotkeyModifiers,
                 app_.generalSettings_.gridPreviewHotkeyVirtualKey))
             return { false, HotkeyTarget::GridPreview };
+        if (conflictsWith(HotkeyTarget::GameMode,
+                app_.generalSettings_.gameMode.hotkeyVirtualKey != 0,
+                app_.generalSettings_.gameMode.hotkeyModifiers,
+                app_.generalSettings_.gameMode.hotkeyVirtualKey))
+            return { false, HotkeyTarget::GameMode };
 
         if ((target == HotkeyTarget::PagePrevious ||
                 target == HotkeyTarget::PageNext ||
@@ -1913,6 +1950,11 @@ private:
 
         switch (target)
         {
+        case HotkeyTarget::GameMode:
+            if (matches(app_.generalSettings_.gameMode.hotkeyModifiers,
+                    app_.generalSettings_.gameMode.hotkeyVirtualKey))
+                return { app_.gameMode_.hotkeyRegistered, HotkeyTarget::None };
+            break;
         case HotkeyTarget::ForceRestart:
             if (app_.generalSettings_.forceRestartHotkeyEnabled &&
                 matches(app_.generalSettings_.forceRestartHotkeyModifiers,

@@ -47,6 +47,7 @@ enum class SettingsPage : std::uint8_t
     RuntimeModules,
     AgentOperations,
     ScreenTime,
+    GameMode,
 };
 
 /**

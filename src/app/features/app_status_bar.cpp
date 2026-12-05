@@ -1657,6 +1657,7 @@ void DesktopApp::SyncStatusBar()
                     D2D1::ColorF(0, 0.f), false, 0, &fillAppearance, false, 0, scale);
                 drawing_.Reset();
              }, dockTrayService_);
+        statusBar_->SetGameModeMasks(gameMode_.dockMasked, gameMode_.informationMasked);
         statusBar_->SetWidgetCallbacks(
             [this](HMONITOR monitor, bool merged, UINT dpi, int height) {
                 return GetStatusBarWidgetItems(monitor, merged, dpi, height);

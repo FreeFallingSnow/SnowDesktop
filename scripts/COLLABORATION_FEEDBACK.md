@@ -286,6 +286,8 @@
 
 ### CF-012 观察等待默认超时导致模型轮询
 
+- **续修等待回执（2026-12-05）**。游戏模式 Task `task-2ded1b50e21f49e5bdde85f83b063b85` 在批次 `e4f9cdbc57484c1c8e192d4750fa1935` 的 Run `65e9d8d968a34029a554d96853621f21` 归档 C2338 后，首次 `repair` 返回 `Repair attempt is frozen. Observe it; no edit permission granted.`。该来源尚无续修映射。一次精简状态读取显示另一个候选 `6b2368a1bb1d4f31afa986d074095582` 正在构建，随后沿同一失败来源建立续修 `f020a018d4da4d09ba7fc6e585fd82e6`。源码确认该提示也用于当前批次封口导致的拒绝。后续可在回执中列出实际阻挡批次及等待入口。未为反馈另起构建。
+
 - **跨批次复用候选的等待限制（2026-12-03）**。Task `dock-admin-terminal-thumbnail` 核对候选 `994e83a7949d44339bae8ed153161c65` 内的 Dock 源文件与工作树哈希一致后，使用 `run wait -RunId 31a39c7d24c84d808e1ca51966f70ad1` 观察已在运行的构建。`-Seconds 0` 在 Run 仍运行时立即返回，`-Seconds 300` 被参数上限 60 拒绝，有限等待到期只返回 `terminal=false`。批次 `wait` 要求调用者属于该批次，不能观察这个未登记为成员的候选。后续可为跨批次的只读 `run wait` 提供等待至结果或需处理事件的用法，保留现有有界观察参数。
 
 - **排队期间已有候选包含同一改动（2026-12-02）**。Task `media-idle-double-click` 的批次 `2b8f1d44d7824ba5adeba150a22a8c65` 修订 0、Run `3f4ae75fecb34650b4ae41be42b09dcd` 排队时反复记录 `Candidate slot is busy; existing materialization/executor retains its files.`。前序 Run `c1a813edcab049ce9e3786a187755e3e` 完成后，后提交的 Run `1113aaf0b8d14c7d85d951870197445a` 先完成标准 Release。本任务逐一核对该候选和已激活 Run `974b771144ca41e79b0776fcbbd878b3` 的九个改动文件哈希，复用产品和现有测试程序。原等待进程返回取消回执，`productBuild=null`、`completedCount=0`。后续可在槽占用方生成产物后提示待排队任务核对可复用的构建和测试，保留各自的输入与验证证据。本次只核对任务相关文件，未判断整树等价或查明排队顺序的原因。

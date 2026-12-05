@@ -264,6 +264,7 @@ struct LuaWidget
     bool desktopOcclusionResumePending = false;
     bool HasVisibleAuxiliarySurface() const noexcept { return panelActive || barVisible; }
     bool hostVisible = false;
+    bool hostSamplingPaused = false;
     bool usesSystemSnapshot = false;
     bool usesMediaSnapshot = false;
     double lastCallbackMs = 0.0;

@@ -11,6 +11,7 @@
 #include "desktop_page_presenter.h"
 #include "desktop_style_page_presenter.h"
 #include "dock_page_presenter.h"
+#include "game_mode_page_presenter.h"
 #include "status_bar_page_presenter.h"
 #include "general_page_presenter.h"
 #include "calendar_page_presenter.h"
@@ -377,6 +378,7 @@ private:
     std::unique_ptr<snowdesktop::winui::DesktopPagePresenter> desktopPage_;
     std::unique_ptr<snowdesktop::winui::DesktopStylePagePresenter> desktopStylePage_;
     std::unique_ptr<snowdesktop::winui::DockPagePresenter> dockPage_;
+    std::unique_ptr<snowdesktop::winui::GameModePagePresenter> gameModePage_;
     std::unique_ptr<snowdesktop::winui::StatusBarPagePresenter> statusBarPage_;
     std::unique_ptr<snowdesktop::winui::AnimationPerformancePagePresenter> animationPage_;
     std::unique_ptr<snowdesktop::winui::HomeAboutPagePresenter>

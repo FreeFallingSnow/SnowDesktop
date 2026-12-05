@@ -572,6 +572,7 @@ public:
     std::optional<WidgetBarPresentation> GetBarPresentation(
         const std::wstring& widgetId) const;
     void SetWidgetBarVisible(const std::wstring& widgetId, bool visible);
+    void SetWidgetSamplingPaused(const std::wstring& widgetId, bool paused);
     bool OpenStatusBarWidgetPanel(const std::wstring& widgetId, const LuaWidgetBarPopupAnchor& anchor,
         HMONITOR monitor, UINT dpi, bool keyboard);
     int MeasureWidgetStatusBar(const std::wstring& widgetId, HMONITOR monitor,

@@ -1456,6 +1456,26 @@ struct StatusBar::Impl
                 appNameOrder ? appNameOrder->before : owner.settings.foregroundAppNameBefore,
                 appNameOrder ? appNameOrder->after : owner.settings.foregroundAppNameAfter,
                 mergedDockHeight > 0 && dockQuickSearch);
+            for (auto& item : next)
+            {
+                const bool dockWidget = item.widget && IsDockWidgetPosition(item.widget->position);
+                item.gameModeMasked = (owner.gameModeDockMasked && dockWidget) ||
+                    (owner.gameModeInformationMasked && IsStatusBarMetricOrderItem(item));
+                if (!item.gameModeMasked) continue;
+                const auto old = std::find_if(items.begin(), items.end(), [&](const auto& previous) {
+                    return previous.key == item.key && previous.action == item.action &&
+                        previous.left == item.left && previous.widget.has_value() == item.widget.has_value();
+                });
+                if (old != items.end())
+                {
+                    // Keep the existing metric footprint as its sampling stops.
+                    item.text = old->text;
+                    item.readings = old->readings;
+                    item.alternateReadingIndex = old->alternateReadingIndex;
+                    if (item.widget && old->widget->position == item.widget->position)
+                        item.widget->length = old->widget->length;
+                }
+            }
             return next;
         }
 
@@ -2290,6 +2310,7 @@ struct StatusBar::Impl
         }
         void ActivateItem(std::optional<std::size_t> index, bool context = false)
         {
+            if (index && *index < items.size() && items[*index].gameModeMasked) return;
             if (!InputAvailable()) return;
             if (index && *index < items.size() && items[*index].widget)
             {
@@ -3285,6 +3306,7 @@ struct StatusBar::Impl
     std::function<std::optional<HWND>(HMONITOR)> fullscreenSourceProvider;
     std::function<void(HRESULT)> graphicsFailure;
     StatusBarSettings settings;
+    bool gameModeDockMasked = false, gameModeInformationMasked = false;
     ApplicationWindow lastForegroundApp;
     ApplicationWindow displayedApp;
     BackgroundWork appNameWork{1, 1};
@@ -3541,6 +3563,17 @@ struct StatusBar::Impl
         if (enabled) data->StartTopic("statusBar", topic, std::chrono::milliseconds(interval));
         else data->StopTopic("statusBar", topic);
     }
+    void UpdateInformationDemand()
+    {
+        const bool enabled = !gameModeInformationMasked;
+        Demand("system.cpu", enabled && settings.cpu);
+        Demand("system.cpu.telemetry", enabled && settings.ShowsCpuDetails(), 2000);
+        Demand("system.memory", enabled && settings.memory);
+        Demand("system.gpu", enabled && settings.ShowsGpuDetails());
+        Demand("system.gpu.telemetry", enabled && settings.processorPower, 2000);
+        Demand("system.network.traffic", enabled && settings.traffic);
+        Demand("system.storage.io", enabled && settings.diskIo);
+    }
 };
 
 StatusBar::StatusBar(std::shared_ptr<widget_runtime::WidgetSystemDataProvider> data,
@@ -3607,6 +3640,16 @@ void StatusBar::RefreshWidgets(bool dockOnly, HMONITOR monitor)
             (monitor && monitor != window->monitor)) continue;
         window->Paint(false, true);
     }
+}
+
+void StatusBar::SetGameModeMasks(bool dockWidgets, bool information)
+{
+    const bool informationChanged = impl_->gameModeInformationMasked != information;
+    if (!informationChanged && impl_->gameModeDockMasked == dockWidgets) return;
+    impl_->gameModeDockMasked = dockWidgets;
+    impl_->gameModeInformationMasked = information;
+    if (informationChanged && !impl_->windows.empty()) impl_->UpdateInformationDemand();
+    RefreshWidgets(!informationChanged);
 }
 
 void StatusBar::RefreshDockWidgetFrame(HMONITOR monitor, std::wstring_view widgetId, RECT localDamage)
@@ -3941,7 +3984,7 @@ std::vector<StatusBarKeyboardTarget> StatusBar::KeyboardTargets(bool horizontal)
         for (std::size_t i = 0; i < window->items.size(); ++i)
         {
             const auto& item = window->items[i];
-            if (item.action == StatusBarAction::None || item.action == StatusBarAction::ShowDesktop ||
+            if (item.gameModeMasked || item.action == StatusBarAction::None || item.action == StatusBarAction::ShowDesktop ||
                 (item.widget && item.widget->id.empty()))
                 continue;
             RECT bounds = horizontal && focused && !IsRectEmpty(&item.contentBounds) ?
@@ -4338,13 +4381,7 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
     if (self.settings.inputMethod && !self.inputMethod)
         self.inputMethod = std::make_unique<status_bar_input_method::Service>();
     else if (!self.settings.inputMethod) self.inputMethod.reset();
-    self.Demand("system.cpu", self.settings.cpu);
-    self.Demand("system.cpu.telemetry", self.settings.ShowsCpuDetails(), 2000);
-    self.Demand("system.memory", self.settings.memory);
-    self.Demand("system.gpu", self.settings.ShowsGpuDetails());
-    self.Demand("system.gpu.telemetry", self.settings.processorPower, 2000);
-    self.Demand("system.network.traffic", self.settings.traffic);
-    self.Demand("system.storage.io", self.settings.diskIo);
+    self.UpdateInformationDemand();
     self.Demand("system.network.status", true, 3000);
     self.Demand("network.wifi", true, 3000);
     self.Demand("system.power", true, 3000);

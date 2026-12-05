@@ -166,12 +166,25 @@ void DesktopApp::SyncBarWidgetRuntime()
     if (!widgetEngine_) return;
     for (const auto& widget : widgets_)
     {
+        if (widget.HasCollectionRenderer())
+            widgetEngine_->SetWidgetSamplingPaused(widget.collectionRendererId, gameMode_.active);
         if (widget.type != DesktopWidgetType::LuaScript) continue;
         const auto& owner = ResolveLuaWidgetFrameOwner(widget);
         const bool dockMember = &owner != &widget && snowdesktop::IsDockWidgetPosition(owner.barPlacement.position);
         const bool visible = dockMember ? ResolveLuaWidgetContent(&owner) == &widget : widget.barPlacement.OnBar();
         if ((!visible && !dockMember) || widgetEngine_->EnsureWidgetLoaded(widget.id, widget.packageId))
-            widgetEngine_->SetWidgetBarVisible(widget.id, visible);
+        {
+            const bool dock = dockMember || snowdesktop::IsDockWidgetPosition(widget.barPlacement.position);
+            bool masked = dock && gameMode_.dockMasked;
+            if (visible && !dock && gameMode_.informationMasked)
+            {
+                const auto presentation = widgetEngine_->GetBarPresentation(widget.id);
+                masked = widget.barPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed ||
+                    (presentation && presentation->statusContent);
+            }
+            widgetEngine_->SetWidgetBarVisible(widget.id, visible && !masked);
+            widgetEngine_->SetWidgetSamplingPaused(widget.id, gameMode_.active && (!visible || masked));
+        }
         if (dockMember || widget.barPlacement.ReplacesDesktop())
             widgetEngine_->SetWidgetDesktopVisible(widget.id, false);
     }

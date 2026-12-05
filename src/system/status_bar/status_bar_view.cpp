@@ -901,6 +901,8 @@ namespace
 bool SameStatusBarItemPixels(const StatusBarItem& a, const StatusBarItem& b, UINT height, float scale)
 {
     if (a.key != b.key || a.left != b.left || a.action != b.action || a.icon.has_value() != b.icon.has_value()) return false;
+    if (a.gameModeMasked != b.gameModeMasked) return false;
+    if (a.gameModeMasked) return true;
     if (a.widget || b.widget)
         return a.widget && b.widget && a.widget->position == b.widget->position &&
             a.widget->length == b.widget->length && a.glyph == b.glyph &&
@@ -1605,6 +1607,16 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                 static_cast<float>(bounds.right), static_cast<float>(bounds.bottom));
             const auto inset = D2D1::RoundedRect(D2D1::RectF(rect.left + 2 * scale, rect.top + 3 * scale,
                 rect.right - 2 * scale, rect.bottom - 3 * scale), 4 * scale, 4 * scale);
+            if (item.gameModeMasked)
+            {
+                if (inset.rect.right > inset.rect.left && inset.rect.bottom > inset.rect.top)
+                {
+                    brush->SetColor(hc ? palette.foreground :
+                        D2D1::ColorF(a.contentTheme == 1 ? 0xf2f2f2 : 0x252525, .75f));
+                    context->FillRoundedRectangle(inset, brush.Get());
+                }
+                continue;
+            }
             const bool hover = item.action != StatusBarAction::None && hovered &&
                 *hovered == static_cast<std::size_t>(&item - items.data());
             if (hover && hoverBrush) context->FillRoundedRectangle(inset, hoverBrush.Get());

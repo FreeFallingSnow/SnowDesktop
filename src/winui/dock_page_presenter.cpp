@@ -1,6 +1,6 @@
 #include "pch.h"
 #include "dock/dock_settings_rules.h"
-#include "dock/dock_fullscreen_policy.h"
+#include "application_rules_editor.h"
 #include "theme/personalization.h"
 #include "icons/icon_library.h"
 #include "settings/settings_snapshot.h"
@@ -385,26 +385,7 @@ struct DockPagePresenter::Impl
     muxc::ToggleSwitch minimizeWindowsIntoApplicationIcon{nullptr};
     muxc::ToggleSwitch singleClickLaunchItems{nullptr};
     muxc::ToggleSwitch freeItemOrder{nullptr};
-    muxc::ComboBox fullscreenPolicyCombo{nullptr};
-    muxc::Button fullscreenExceptionAdd{nullptr};
-    muxc::ComboBox fullscreenRunningApps{nullptr};
-    std::vector<DockFullscreenApplication> fullscreenRunningApplications;
-    winrt::event_token fullscreenRunningOpenToken{}, fullscreenRunningSelectToken{};
-    muxc::StackPanel fullscreenExceptionList{nullptr};
-    muxc::ContentControl fullscreenExceptionListHost{nullptr};
-    muxc::Expander fullscreenExceptionsExpander{nullptr};
-    SettingRow fullscreenExceptionsRow;
-    muxc::TextBlock fullscreenExceptionsManagementTitle{nullptr};
-    winrt::event_token fullscreenExceptionAddToken{};
-    struct FullscreenExceptionRow
-    {
-        SettingRow row;
-        muxc::ComboBox policy{nullptr};
-        muxc::Button remove{nullptr};
-        winrt::event_token policyToken{}, removeToken{};
-    };
-    std::vector<FullscreenExceptionRow> fullscreenExceptionRows;
-    std::vector<DockFullscreenException> fullscreenExceptionValues;
+    std::unique_ptr<ApplicationRulesEditor> fullscreenEditor;
     muxc::Button startIconChoose, startIconRestore, searchIconChoose, searchIconRestore, startIconBeautify, searchIconBeautify;
     SettingRow startIconRow, searchIconRow;
     muxc::InfoBar iconStatus;
@@ -512,7 +493,6 @@ struct DockPagePresenter::Impl
     SettingRow minimizeWindowsIntoApplicationIconRow;
     SettingRow singleClickLaunchItemsRow;
     SettingRow freeItemOrderRow;
-    SettingRow fullscreenPolicyRow;
     SettingRow showWindowsButtonRow;
     SettingRow startMenuKeepTaskbarHiddenRow;
     SettingRow startMenuKeepTaskbarHiddenOnWinKeyRow;
@@ -579,7 +559,6 @@ struct DockPagePresenter::Impl
     winrt::event_token minimizeWindowsIntoApplicationIconToken{};
     winrt::event_token singleClickLaunchItemsToken{};
     winrt::event_token freeItemOrderToken{};
-    winrt::event_token fullscreenPolicyToken{};
     winrt::event_token showWindowsButtonToken{};
     winrt::event_token startMenuKeepTaskbarHiddenToken{};
     winrt::event_token startMenuKeepTaskbarHiddenOnWinKeyToken{};
@@ -783,7 +762,6 @@ struct DockPagePresenter::Impl
         minimizeWindowsIntoApplicationIcon = muxc::ToggleSwitch{};
         singleClickLaunchItems = muxc::ToggleSwitch{};
         freeItemOrder = muxc::ToggleSwitch{};
-        fullscreenPolicyCombo = NewCombo();
         showWindowsButtonToggle = muxc::ToggleSwitch{};
         startMenuKeepTaskbarHiddenToggle = muxc::ToggleSwitch{};
         startMenuKeepTaskbarHiddenOnWinKeyToggle = muxc::ToggleSwitch{};
@@ -821,8 +799,6 @@ struct DockPagePresenter::Impl
         singleClickLaunchItemsRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         freeItemOrderRow.Initialize(freeItemOrder);
         freeItemOrderRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        fullscreenPolicyRow.Initialize(fullscreenPolicyCombo);
-        fullscreenPolicyRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         muxc::Grid startActions, searchActions;
         for (const auto& panel : {startActions, searchActions})
         {
@@ -888,47 +864,28 @@ struct DockPagePresenter::Impl
         InitializeContinuousControl(frequentItemCount,
             ContinuousField::FrequentItemCount, 1.0, 8.0, 1.0);
         // Floating shortcut mode/hotkey is rendered once by General.
-        fullscreenCard.content.Children().Append(fullscreenPolicyRow.root);
-        fullscreenExceptionAdd = muxc::Button{};
-        fullscreenExceptionAdd.HorizontalAlignment(mux::HorizontalAlignment::Right);
-        fullscreenRunningApps = NewCombo();
-        muxc::Grid exceptionActions{};
-        muxc::ColumnDefinition runningColumn{}, browseColumn{};
-        runningColumn.Width({1, mux::GridUnitType::Star});
-        browseColumn.Width({1, mux::GridUnitType::Auto});
-        exceptionActions.ColumnDefinitions().Append(runningColumn);
-        exceptionActions.ColumnDefinitions().Append(browseColumn);
-        exceptionActions.ColumnSpacing(8);
-        exceptionActions.Children().Append(fullscreenRunningApps);
-        muxc::Grid::SetColumn(fullscreenExceptionAdd, 1);
-        exceptionActions.Children().Append(fullscreenExceptionAdd);
-        exceptionActions.MaxWidth(520);
-        exceptionActions.HorizontalAlignment(mux::HorizontalAlignment::Right);
-        exceptionActions.VerticalAlignment(mux::VerticalAlignment::Center);
-        fullscreenRunningApps.ClearValue(mux::FrameworkElement::WidthProperty());
-        fullscreenRunningApps.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
-        fullscreenExceptionsRow.Initialize(exceptionActions, 420);
-        presenter_controls::StyleSettingsSubrow(fullscreenExceptionsRow.root, true, 0);
-        fullscreenExceptionsExpander = mux::Markup::XamlReader::Load(
-            LR"(<Expander xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Background="{ThemeResource SubtleFillColorTransparentBrush}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="False" />)")
-            .as<muxc::Expander>();
-        fullscreenExceptionsManagementTitle = muxc::TextBlock{};
-        fullscreenExceptionsManagementTitle.TextWrapping(mux::TextWrapping::Wrap);
-        fullscreenExceptionsExpander.Header(fullscreenExceptionsManagementTitle);
-        fullscreenExceptionList = muxc::StackPanel{};
-        fullscreenExceptionList.Spacing(0);
-        fullscreenExceptionListHost = muxc::ContentControl{};
-        fullscreenExceptionListHost.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
-        fullscreenExceptionListHost.Content(fullscreenExceptionList);
-        fullscreenExceptionListHost.Visibility(mux::Visibility::Collapsed);
-        muxc::StackPanel exceptionManagement;
-        exceptionManagement.Spacing(0);
-        exceptionManagement.Children().Append(fullscreenExceptionsRow.root);
-        exceptionManagement.Children().Append(fullscreenExceptionListHost);
-        fullscreenExceptionsExpander.Content(exceptionManagement);
-        fullscreenExceptionsExpander.Padding({0});
-        fullscreenCard.content.Children().Append(
-            presenter_controls::SettingsDisclosureRow(fullscreenExceptionsExpander));
+        fullscreenEditor = std::make_unique<ApplicationRulesEditor>(
+            ApplicationRulesEditor::Kind::DockFullscreen,
+            [this](std::string_view key) { return L(key, L""); },
+            [this] {
+                if (!actions.invokeHost) return std::vector<DockFullscreenApplication>{};
+                SettingsHostActions::Request request;
+                request.action = SettingsHostActions::Action::GetDockRunningApplications;
+                auto result = actions.invokeHost(generation, request);
+                return result.Succeeded() ? std::move(result.dockApplications)
+                    : std::vector<DockFullscreenApplication>{};
+            },
+            [this](const std::wstring& path, std::optional<DockFullscreenPolicy> policy) {
+                EmitDock(SettingsUpdateMode::PreviewAndCommit, [path, policy](DockSettings& settings) {
+                    ApplicationRulesEditor::SetDockRule(settings.fullscreenExceptions, path, policy);
+                });
+            },
+            [this](DockFullscreenPolicy policy) {
+                EmitDock(SettingsUpdateMode::PreviewAndCommit, [policy](DockSettings& settings) {
+                    settings.fullscreenPolicy = policy;
+                });
+            });
+        fullscreenEditor->AppendTo(fullscreenCard.content);
         edgeSwipeCard.content.Children().Append(showOnlyWhenSummonedRow.root);
         edgeSwipeCard.content.Children().Append(summonOnAppMinimizeRow.root);
         edgeSwipeCard.content.Children().Append(shortcutsHost);
@@ -1530,8 +1487,6 @@ struct DockPagePresenter::Impl
             });
         floatingEdgeSwipeToken = floatingEdgeSwipeToggle.Toggled(
             [this](const auto&, const auto&) {
-                fullscreenPolicyRow.SetEnabled(
-                    dockEnabledToggle.IsOn());
                 const bool value = floatingEdgeSwipeToggle.IsOn();
                 EmitDock(SettingsUpdateMode::PreviewAndCommit,
                     [value](DockSettings& settings) {
@@ -1567,42 +1522,6 @@ struct DockPagePresenter::Impl
             const bool value = freeItemOrder.IsOn();
             EmitDock(SettingsUpdateMode::Commit,
                 [value](DockSettings& settings) { settings.freeItemOrder = value; });
-        });
-        fullscreenPolicyToken = fullscreenPolicyCombo.SelectionChanged(
-            [this](const auto&, const auto&) {
-                const int value = fullscreenPolicyCombo.SelectedIndex();
-                if (value < 0) return;
-                EmitDock(SettingsUpdateMode::PreviewAndCommit,
-                    [value](DockSettings& settings) {
-                        settings.fullscreenPolicy = snowdesktop::dock_fullscreen::Normalize(value);
-                    });
-            });
-        fullscreenExceptionAddToken = fullscreenExceptionAdd.Click([this](const auto&, const auto&) {
-            PickFullscreenException();
-        });
-        fullscreenRunningOpenToken = fullscreenRunningApps.DropDownOpened([this](const auto&, const auto&) {
-            if (!actions.invokeHost || closed || !active) return;
-            SettingsHostActions::Request request;
-            request.action = SettingsHostActions::Action::GetDockRunningApplications;
-            const auto result = actions.invokeHost(generation, request);
-            if (!result.Succeeded()) return;
-            fullscreenRunningApplications = result.dockApplications;
-            const bool previous = updatingControls;
-            updatingControls = true;
-            fullscreenRunningApps.Items().Clear();
-            fullscreenRunningApps.Items().Append(winrt::box_value(L("settings.dock.fullscreenFromRunning", L"Choose from running apps")));
-            for (const auto& application : fullscreenRunningApplications)
-                fullscreenRunningApps.Items().Append(winrt::box_value(application.name + L" — " + application.executable));
-            fullscreenRunningApps.SelectedIndex(0);
-            updatingControls = previous;
-        });
-        fullscreenRunningSelectToken = fullscreenRunningApps.SelectionChanged([this](const auto&, const auto&) {
-            if (updatingControls) return;
-            const int selected = fullscreenRunningApps.SelectedIndex();
-            if (selected <= 0 || static_cast<size_t>(selected) > fullscreenRunningApplications.size()) return;
-            const auto path = fullscreenRunningApplications[static_cast<size_t>(selected - 1)].executable;
-            fullscreenRunningApps.SelectedIndex(0);
-            AddFullscreenException(path);
         });
         suppressTaskbarToken = suppressTaskbarToggle.Toggled(
             [this](const auto&, const auto&) {
@@ -2159,13 +2078,8 @@ struct DockPagePresenter::Impl
         singleClickLaunchItems.IsOn(settings.singleClickLaunchItems);
         freeItemOrder.IsOn(settings.freeItemOrder);
         floatingShortcutToggle.IsOn(settings.floatingShortcutMode);
-        fullscreenPolicyCombo.SelectedIndex(static_cast<int>(settings.fullscreenPolicy));
+        fullscreenEditor->Apply(settings.fullscreenPolicy, settings.fullscreenExceptions);
         trayEditor->Update(settings);
-        if (fullscreenExceptionValues != settings.fullscreenExceptions)
-        {
-            fullscreenExceptionValues = settings.fullscreenExceptions;
-            RebuildFullscreenExceptions();
-        }
         floatingEdgeSwipeToggle.IsOn(
             snowdesktop::dock_settings_rules::
                 IsFloatingEdgeSwipeEnabled(
@@ -2241,9 +2155,7 @@ struct DockPagePresenter::Impl
         // ContentControl host to remove its descendants from keyboard/Tab
         // input. IsHitTestVisible on the card remains the pointer guard.
         floatingEdgeSwipeRow.SetEnabled(dockEnabled);
-        fullscreenPolicyRow.SetEnabled(dockEnabled);
-        fullscreenExceptionsRow.SetEnabled(dockEnabled);
-        fullscreenExceptionsExpander.IsEnabled(dockEnabled);
+        fullscreenEditor->SetAvailability(active, dockEnabled);
         positionRow.SetEnabled(dockEnabled);
         layoutRow.SetEnabled(dockEnabled);
         islandModeRow.root.Visibility(layoutCombo.SelectedIndex() == 0 ? mux::Visibility::Visible : mux::Visibility::Collapsed);
@@ -2582,124 +2494,6 @@ struct DockPagePresenter::Impl
             combo.SelectedIndex(std::clamp(
                 selected, 0, static_cast<int>(items.size()) - 1));
         }
-    }
-
-    void SetFullscreenChoices(const muxc::ComboBox& combo)
-    {
-        ReplaceComboItems(combo, {
-            {"settings.dock.fullscreenAllow", L"Allow"},
-            {"settings.dock.fullscreenBlockGestures", L"Block gestures only"},
-            {"settings.dock.fullscreenBlockAll", L"Full protection"}});
-    }
-
-    void ClearFullscreenExceptionRows()
-    {
-        for (auto& item : fullscreenExceptionRows)
-        {
-            item.policy.SelectionChanged(item.policyToken);
-            item.remove.Click(item.removeToken);
-        }
-        fullscreenExceptionRows.clear();
-        fullscreenExceptionList.Children().Clear();
-        fullscreenExceptionListHost.Visibility(mux::Visibility::Collapsed);
-    }
-
-    void RebuildFullscreenExceptions()
-    {
-        ClearFullscreenExceptionRows();
-        for (const auto& entry : fullscreenExceptionValues)
-        {
-            FullscreenExceptionRow item;
-            item.policy = NewCombo();
-            SetFullscreenChoices(item.policy);
-            item.policy.SelectedIndex(static_cast<int>(entry.policy));
-            item.remove = muxc::Button{};
-            item.remove.Content(winrt::box_value(L("app.settings.delete", L"Delete")));
-            muxc::Grid editors{};
-            muxc::ColumnDefinition policyColumn{}, removeColumn{};
-            policyColumn.Width({1, mux::GridUnitType::Star});
-            removeColumn.Width({1, mux::GridUnitType::Auto});
-            editors.ColumnDefinitions().Append(policyColumn);
-            editors.ColumnDefinitions().Append(removeColumn);
-            editors.ColumnSpacing(8);
-            editors.Children().Append(item.policy);
-            muxc::Grid::SetColumn(item.remove, 1);
-            editors.Children().Append(item.remove);
-            item.policy.ClearValue(mux::FrameworkElement::WidthProperty());
-            item.policy.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
-            item.remove.VerticalAlignment(mux::VerticalAlignment::Center);
-            item.row.Initialize(editors, 380);
-            presenter_controls::StyleSettingsSubrow(item.row.root, false, 0);
-            const auto name = std::filesystem::path(entry.executable).filename().wstring();
-            item.row.SetText(name, entry.executable);
-            item.row.help.FontSize(12);
-            item.row.help.TextWrapping(mux::TextWrapping::NoWrap);
-            item.row.help.TextTrimming(mux::TextTrimming::CharacterEllipsis);
-            muxc::ToolTipService::SetToolTip(
-                item.row.text, winrt::box_value(entry.executable));
-            muxa::AutomationProperties::SetName(item.policy, name + L" — " + L("settings.dock.fullscreenPolicy", L"Fullscreen protection"));
-            muxa::AutomationProperties::SetName(item.remove, L("app.settings.delete", L"Delete") + L" " + name);
-            const std::wstring path = entry.executable;
-            const auto policyControl = item.policy;
-            item.policyToken = item.policy.SelectionChanged([this, path, policyControl](const auto&, const auto&) {
-                const int selected = policyControl.SelectedIndex();
-                if (selected < 0) return;
-                EmitDock(SettingsUpdateMode::PreviewAndCommit, [path, selected](DockSettings& settings) {
-                    for (auto& exception : settings.fullscreenExceptions)
-                        if (snowdesktop::dock_fullscreen::SameExecutable(exception.executable, path))
-                            exception.policy = snowdesktop::dock_fullscreen::Normalize(selected);
-                });
-            });
-            item.removeToken = item.remove.Click([this, path](const auto&, const auto&) {
-                EmitDock(SettingsUpdateMode::PreviewAndCommit, [path](DockSettings& settings) {
-                    std::erase_if(settings.fullscreenExceptions, [&](const auto& exception) {
-                        return snowdesktop::dock_fullscreen::SameExecutable(exception.executable, path);
-                    });
-                });
-            });
-            fullscreenExceptionList.Children().Append(item.row.root);
-            fullscreenExceptionRows.push_back(std::move(item));
-        }
-        fullscreenExceptionListHost.Visibility(fullscreenExceptionRows.empty()
-            ? mux::Visibility::Collapsed : mux::Visibility::Visible);
-        fullscreenExceptionsManagementTitle.Text(
-            L("settings.dock.fullscreenExceptionManage", L"Manage application exceptions") +
-            L" (" + std::to_wstring(fullscreenExceptionRows.size()) + L")");
-    }
-
-    void PickFullscreenException()
-    {
-        const auto gate = confirmationGate;
-        const auto expectedGeneration = generation;
-        winrt::com_ptr<IFileOpenDialog> dialog;
-        if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
-                IID_PPV_ARGS(dialog.put())))) return;
-        DWORD options = 0;
-        if (FAILED(dialog->GetOptions(&options)) ||
-            FAILED(dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST))) return;
-        const std::wstring title = L("settings.dock.fullscreenExceptionAdd", L"Add application");
-        dialog->SetTitle(title.c_str());
-        const COMDLG_FILTERSPEC filter{L"*.exe", L"*.exe"};
-        if (FAILED(dialog->SetFileTypes(1, &filter)) || FAILED(dialog->Show(GetActiveWindow()))) return;
-        if (!gate->alive.load(std::memory_order_acquire) ||
-            gate->generation.load(std::memory_order_acquire) != expectedGeneration || closed || !active) return;
-        winrt::com_ptr<IShellItem> selected;
-        PWSTR raw = nullptr;
-        if (FAILED(dialog->GetResult(selected.put())) || FAILED(selected->GetDisplayName(SIGDN_FILESYSPATH, &raw))) return;
-        const auto path = snowdesktop::dock_fullscreen::NormalizeExecutable(raw);
-        CoTaskMemFree(raw);
-        if (path.empty()) return;
-        AddFullscreenException(path);
-    }
-
-    void AddFullscreenException(const std::wstring& path)
-    {
-        EmitDock(SettingsUpdateMode::PreviewAndCommit, [path](DockSettings& settings) {
-            for (const auto& exception : settings.fullscreenExceptions)
-                if (snowdesktop::dock_fullscreen::SameExecutable(exception.executable, path)) return;
-            if (settings.fullscreenExceptions.size() < 128)
-                settings.fullscreenExceptions.push_back({path, DockFullscreenPolicy::Allow});
-        });
     }
 
     void SelectChoice(
@@ -3050,30 +2844,8 @@ struct DockPagePresenter::Impl
             L("settings.dock.minimizeWindowsIntoApplicationIcon.description", L"When off, minimized windows appear as separate thumbnails in the Dock task area."));
         muxa::AutomationProperties::SetName(minimizeWindowsIntoApplicationIcon,
             minimizeWindowsIntoApplicationIconRow.label.Text());
-        fullscreenPolicyRow.SetText(
-            L("settings.dock.fullscreenDefaultPolicy", L"Default protection"),
-            L("settings.dock.fullscreenPolicy.description",
-                L"Full protection blocks Dock invocation and keyboard focus takeover. Automatic focus restoration never interrupts a foreground fullscreen app."));
-        SetFullscreenChoices(fullscreenPolicyCombo);
-        fullscreenExceptionsRow.SetText(
-            L("settings.dock.fullscreenExceptions", L"Application exceptions"),
-            L("settings.dock.fullscreenExceptions.description", L"Applies to every fullscreen window of the selected executable, including browser games."));
+        fullscreenEditor->RefreshText();
         trayEditor->RefreshText();
-        fullscreenExceptionsManagementTitle.Text(L("settings.dock.fullscreenExceptionManage", L"Manage application exceptions") +
-            L" (" + std::to_wstring(fullscreenExceptionValues.size()) + L")");
-        muxa::AutomationProperties::SetName(fullscreenExceptionsExpander, fullscreenExceptionsManagementTitle.Text());
-        fullscreenExceptionAdd.Content(winrt::box_value(L("settings.dock.fullscreenExceptionAdd", L"Add application")));
-        const bool previousFullscreenUpdate = updatingControls;
-        updatingControls = true;
-        fullscreenRunningApps.Items().Clear();
-        fullscreenRunningApplications.clear();
-        fullscreenRunningApps.Items().Append(winrt::box_value(L("settings.dock.fullscreenFromRunning", L"Choose from running apps")));
-        fullscreenRunningApps.SelectedIndex(0);
-        muxa::AutomationProperties::SetName(fullscreenRunningApps, L("settings.dock.fullscreenFromRunning", L"Choose from running apps"));
-        updatingControls = previousFullscreenUpdate;
-        RebuildFullscreenExceptions();
-        muxa::AutomationProperties::SetName(
-            fullscreenPolicyCombo, fullscreenPolicyRow.label.Text());
         allowDesktopContentOverlapRow.SetText(
             L("settings.dock.allowDesktopContentOverlap",
                 L"Keep desktop content clear of Dock"),
@@ -3462,10 +3234,10 @@ struct DockPagePresenter::Impl
         if (id == "dock.freeItemOrder") return dockTarget(freeItemOrder);
         if (id == "dock.trayApplications") return dockTarget(trayEditor->FocusTarget());
         if (id == "dock.fullscreenPolicy" || id == "dock.floatingEdgeSwipeBlockFullscreen")
-            return dockTarget(fullscreenPolicyCombo);
+            return dockTarget(fullscreenEditor->FocusTarget(true));
         if (id == "dock.fullscreenExceptions")
         {
-            return dockTarget(fullscreenExceptionAdd);
+            return dockTarget(fullscreenEditor->FocusTarget(false));
         }
         if (id == "dock.floatingEdgeSwipe" ||
             id == "dock.floatingEdgeSwipeEnabled")
@@ -3658,11 +3430,7 @@ struct DockPagePresenter::Impl
             minimizeWindowsIntoApplicationIcon.Toggled(minimizeWindowsIntoApplicationIconToken);
             singleClickLaunchItems.Toggled(singleClickLaunchItemsToken);
             freeItemOrder.Toggled(freeItemOrderToken);
-            fullscreenPolicyCombo.SelectionChanged(fullscreenPolicyToken);
-            fullscreenExceptionAdd.Click(fullscreenExceptionAddToken);
-            fullscreenRunningApps.DropDownOpened(fullscreenRunningOpenToken);
-            fullscreenRunningApps.SelectionChanged(fullscreenRunningSelectToken);
-            ClearFullscreenExceptionRows();
+            fullscreenEditor.reset();
             trayEditor.reset();
             showWindowsButtonToggle.Toggled(showWindowsButtonToken);
             startMenuKeepTaskbarHiddenToggle.Toggled(startMenuKeepTaskbarHiddenToken);
@@ -3846,6 +3614,7 @@ void DockPagePresenter::Activate() noexcept
         impl_->confirmationGate->active = true;
         try
         {
+            impl_->fullscreenEditor->SetAvailability(true, impl_->dockEnabledToggle.IsOn());
             impl_->runtimeTimer.Start();
             impl_->RefreshTaskbarRuntimeState();
             impl_->monitorOverrides->Refresh();
@@ -3881,6 +3650,7 @@ void DockPagePresenter::Deactivate() noexcept
     impl_->taskbarInputReady = false;
     impl_->active = false;
     impl_->confirmationGate->active = false;
+    impl_->fullscreenEditor->SetAvailability(false, impl_->dockEnabledToggle.IsOn());
     impl_->StopCardHighlights();
     try { impl_->runtimeTimer.Stop(); } catch (...) {}
 }

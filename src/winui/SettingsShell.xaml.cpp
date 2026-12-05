@@ -687,6 +687,11 @@ void SettingsShell::EnsurePresentersForPage(SettingsPage page)
         calendarPage_ = std::make_unique<snowdesktop::winui::CalendarPagePresenter>(localize, cardStyle());
         calendarPage_->SetActions(calendarPageActions_);
     };
+    const auto ensureGameMode = [&]() {
+        if (gameModePage_) return;
+        gameModePage_ = std::make_unique<snowdesktop::winui::GameModePagePresenter>(localize, cardStyle());
+        gameModePage_->SetActions(dockPageActions_, generalPageActions_);
+    };
     const auto ensureScreenTime = [&]() {
         if (screenTimePage_) return;
         screenTimePage_ = std::make_unique<snowdesktop::winui::ScreenTimePagePresenter>(localize, cardStyle());
@@ -781,6 +786,9 @@ void SettingsShell::EnsurePresentersForPage(SettingsPage page)
         break;
     case SettingsPage::ScreenTime:
         ensureScreenTime();
+        break;
+    case SettingsPage::GameMode:
+        ensureGameMode();
         break;
     case SettingsPage::AnimationPerformance:
         ensureAnimation();
@@ -953,6 +961,7 @@ void SettingsShell::Close() noexcept
     calendarPage_.reset();
     if (screenTimePage_) screenTimePage_->Close();
     screenTimePage_.reset();
+    gameModePage_.reset();
     if (contextMenuPage_) contextMenuPage_->Close();
     contextMenuPage_.reset();
     generalPage_.reset();
@@ -1068,6 +1077,7 @@ void SettingsShell::ReleaseSessionResources() noexcept
     calendarPage_.reset();
     if (screenTimePage_) screenTimePage_->Close();
     screenTimePage_.reset();
+    gameModePage_.reset();
     if (contextMenuPage_) contextMenuPage_->Close();
     contextMenuPage_.reset();
     generalPage_.reset();
@@ -1121,7 +1131,7 @@ void SettingsShell::RefreshLocalizedText()
     setNavigationLabel(PersonalizationItem(), Localize("settings.nav.group.appearanceInteraction"));
     for (const auto page : {SettingsPage::General, SettingsPage::QuickNavigation,
         SettingsPage::DesktopStyle, SettingsPage::AnimationPerformance, SettingsPage::Calendar,
-        SettingsPage::ScreenTime,
+        SettingsPage::ScreenTime, SettingsPage::GameMode,
         SettingsPage::ContextMenu, SettingsPage::AppearanceTheme, SettingsPage::ThemeManager, SettingsPage::IconLibrary,
         SettingsPage::AppearanceDesktopIcons, SettingsPage::AppearanceIconBeautification,
         SettingsPage::WidgetBehavior, SettingsPage::Desktop, SettingsPage::DesktopPages,
@@ -1158,6 +1168,7 @@ void SettingsShell::RefreshLocalizedText()
         generalPage_->RefreshLocalizedText();
     if (calendarPage_) calendarPage_->RefreshLocalizedText();
     if (screenTimePage_) screenTimePage_->RefreshLocalizedText();
+    if (gameModePage_) gameModePage_->RefreshText();
     if (contextMenuPage_) contextMenuPage_->RefreshLocalizedText();
     if (personalizationPage_)
         personalizationPage_->RefreshLocalizedText();
@@ -1333,6 +1344,7 @@ void SettingsShell::SetGeneralPageActions(
 {
     actions.navigate = [this](const SettingsRoute& route) { RequestRoute(route); };
     generalPageActions_ = std::move(actions);
+    if (gameModePage_) gameModePage_->SetActions(dockPageActions_, generalPageActions_);
     if (generalPage_)
         generalPage_->SetActions(generalPageActions_);
 }
@@ -1363,6 +1375,7 @@ void SettingsShell::SetDockPageActions(
         route.itemKey = std::move(target); (void)Navigate(route, true);
     };
     dockPageActions_ = std::move(actions);
+    if (gameModePage_) gameModePage_->SetActions(dockPageActions_, generalPageActions_);
     if (statusBarPage_) statusBarPage_->SetActions(dockPageActions_);
     if (desktopStylePage_) desktopStylePage_->SetActions(dockPageActions_);
     if (dockPage_)
@@ -1723,6 +1736,7 @@ bool SettingsShell::ApplyBackupDataPageSnapshot(
 bool SettingsShell::IsHotkeyCaptureActive() const noexcept
 {
     return (generalPage_ && generalPage_->IsHotkeyCaptureActive()) ||
+        (gameModePage_ && gameModePage_->IsHotkeyCaptureActive()) ||
         (homeAboutPage_ && homeAboutPage_->IsHotkeyCaptureActive());
 }
 
@@ -1734,6 +1748,8 @@ void SettingsShell::CaptureRegisteredHotkey(
         generalPage_->CaptureRegisteredHotkey(modifiers, virtualKey);
     if (homeAboutPage_)
         homeAboutPage_->CaptureRegisteredHotkey(modifiers, virtualKey);
+    if (gameModePage_ && gameModePage_->IsHotkeyCaptureActive())
+        gameModePage_->CaptureRegisteredHotkey(modifiers, virtualKey);
 }
 
 snowdesktop::widget_runtime::WidgetSettingMutationResult
@@ -1774,6 +1790,7 @@ void SettingsShell::SuspendInteraction() noexcept
             desktopPage_->Deactivate();
         if (dockPage_)
             dockPage_->Deactivate();
+        if (gameModePage_) gameModePage_->SetActive(false);
         if (animationPage_)
             animationPage_->Deactivate();
         if (calendarPage_) calendarPage_->Deactivate();
@@ -1853,6 +1870,7 @@ bool SettingsShell::ApplySnapshot(
         if (calendarPage_) calendarPage_->ApplySnapshot(snapshot);
         screenTimeEnabled_ = snapshot.values.general.screenTimeEnabled;
         if (screenTimePage_) screenTimePage_->ApplySnapshot(snapshot);
+        if (gameModePage_) gameModePage_->ApplySnapshot(snapshot);
         if (contextMenuPage_) contextMenuPage_->ApplySnapshot(snapshot);
         if (personalizationPage_)
             personalizationPage_->ApplySnapshot(snapshot);
@@ -2344,7 +2362,7 @@ void SettingsShell::HookEvents()
                      SettingsPage::DesktopCategories,
                      SettingsPage::WidgetBehavior,
                      SettingsPage::DesktopStyle, SettingsPage::QuickNavigation, SettingsPage::Dock, SettingsPage::StatusBar, SettingsPage::Taskbar,
-                     SettingsPage::Widgets, SettingsPage::Calendar, SettingsPage::ScreenTime, SettingsPage::ContextMenu,
+                     SettingsPage::Widgets, SettingsPage::Calendar, SettingsPage::ScreenTime, SettingsPage::GameMode, SettingsPage::ContextMenu,
                      SettingsPage::BackupAndData, SettingsPage::About, SettingsPage::RuntimeModules,
                      SettingsPage::DeveloperTools, SettingsPage::AgentOperations, SettingsPage::Debug})
             {
@@ -2620,6 +2638,7 @@ void SettingsShell::ApplyNavigationIcons()
         IconDescriptor{ContextMenuItem(), L"ms-appx:///Assets/Settings/Icons/context-menu.svg", L"\xE700"},
         IconDescriptor{CalendarItem(), L"ms-appx:///Assets/Settings/Icons/calendar.svg", L"\xE787"},
         IconDescriptor{ScreenTimeItem(), L"ms-appx:///Assets/Settings/Icons/screen-time.svg", L"\xE81C"},
+        IconDescriptor{GameModeItem(), L"ms-appx:///Assets/Settings/Icons/game-mode.svg", L"\xE7FC"},
         IconDescriptor{WidgetsItem(),
             L"ms-appx:///Assets/Settings/Icons/widgets.svg", L"\xECA5"},
         IconDescriptor{WidgetBehaviorItem(),
@@ -2861,6 +2880,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
         animationPage_->Deactivate();
     if (calendarPage_ && pageRoute.page != SettingsPage::Calendar) calendarPage_->Deactivate();
     if (screenTimePage_ && pageRoute.page != SettingsPage::ScreenTime) screenTimePage_->Deactivate();
+    if (gameModePage_ && pageRoute.page != SettingsPage::GameMode) gameModePage_->SetActive(false);
     if (statusBarPage_ && pageRoute.page != SettingsPage::StatusBar &&
         pageRoute.page != SettingsPage::AppearanceTheme && pageRoute.page != SettingsPage::Personalization) statusBarPage_->Deactivate();
     if (desktopStylePage_ && pageRoute.page != SettingsPage::DesktopStyle) desktopStylePage_->Deactivate();
@@ -3027,6 +3047,13 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
             PageCards().Children().Append(screenTimePage_->Content());
             screenTimePage_->RegisterFocusTargets([this](std::string id, const mux::FrameworkElement& element) { RegisterFocusTarget(std::move(id), element); });
             screenTimePage_->Activate();
+        }
+        break;
+    case SettingsPage::GameMode:
+        if (gameModePage_)
+        {
+            PageCards().Children().Append(gameModePage_->Content());
+            gameModePage_->SetActive(true);
         }
         break;
     case SettingsPage::AnimationPerformance:
@@ -3733,6 +3760,8 @@ mux::FrameworkElement SettingsShell::ResolveConditionalFocusTarget(
     const auto& focusId = route.focusId;
     prerequisite = {};
     if (focusId.empty()) return nullptr;
+    if (route.page == SettingsPage::GameMode && gameModePage_)
+        return gameModePage_->FocusTarget(focusId);
     if (route.page == SettingsPage::Widgets && widgetsPage_ &&
         (focusId != "widgets.permissions" || route.itemKey.empty()))
         return widgetsPage_->FocusTarget(focusId);
@@ -4037,6 +4066,7 @@ muxc::NavigationViewItem SettingsShell::NavigationItemForPage(
     case SettingsPage::ContextMenu: return ContextMenuItem();
     case SettingsPage::Calendar: return CalendarItem();
     case SettingsPage::ScreenTime: return ScreenTimeItem();
+    case SettingsPage::GameMode: return GameModeItem();
     case SettingsPage::AnimationPerformance: return AnimationItem();
     case SettingsPage::Personalization:
     case SettingsPage::AppearanceTheme: return AppearanceThemeItem();

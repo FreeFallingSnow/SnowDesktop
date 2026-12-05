@@ -1604,6 +1604,21 @@ void WidgetEngine::SetWidgetBarVisible(const std::wstring& widgetId, bool visibl
         widget.barVisible || widget.keepRuntimeActiveForHiddenPage);
 }
 
+void WidgetEngine::SetWidgetSamplingPaused(const std::wstring& widgetId, bool paused)
+{
+    const int index = FindWidget(widgetId);
+    if (index < 0 || !widgets_[index].valid || widgets_[index].preview) return;
+    auto& widget = widgets_[index];
+    if (widget.hostSamplingPaused == paused) return;
+    widget.hostSamplingPaused = paused;
+    if (dataBroker_)
+    {
+        (void)dataBroker_->SetInstanceSamplingPaused(WideToUtf8(widgetId), paused,
+            snowdesktop::widget_runtime::WidgetDataBroker::Clock::now());
+        ApplyWidgetDataBrokerActions();
+    }
+}
+
 void WidgetEngine::SetAllWidgetDesktopVisible(bool visible)
 {
     for (auto& widget : widgets_)

@@ -911,6 +911,8 @@ void ScrollingItemWidget::CollectControlRegions(std::vector<WidgetControlRegion>
 
 WidgetHit WidgetContainer::HitTestWidget(POINT pt) const
 {
+    if (app_ && app_->gameMode_.active && (!IsPopupHosted() || IsSingleCellDesktopPoint(pt)))
+        return WidgetHit::None;
     if (IsPopupHosted() && IsSingleCellDesktopPoint(pt))
     {
         auto* self = const_cast<WidgetContainer*>(this);
@@ -962,6 +964,11 @@ HitRegion WidgetContainer::HitTestDragInDesktopFrame(POINT pt, Slot*& slot)
 
 HitRegion WidgetContainer::HitTestDrag(POINT pt, Slot*& outSlot)
 {
+    if (app_ && app_->gameMode_.active && (!IsPopupHosted() || IsSingleCellDesktopPoint(pt)))
+    {
+        outSlot = nullptr;
+        return HitRegion::None;
+    }
     if (IsPopupHosted() && IsSingleCellDesktopPoint(pt))
         return HitTestDragInDesktopFrame(pt, outSlot);
     outSlot = nullptr;

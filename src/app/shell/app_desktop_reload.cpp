@@ -745,6 +745,11 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
             ToggleQuickNavigation();
             return 0;
         }
+        if (static_cast<int>(wp) == kGameModeHotkeyId)
+        {
+            ToggleGameModeHotkey(LOWORD(lp), HIWORD(lp));
+            return 0;
+        }
         if (static_cast<int>(wp) == kSoftwareDesktopHotkeyId)
         {
             // Ignore stale queued shortcuts and preserve active pointer/drag
@@ -778,6 +783,11 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     case WM_DESTROY:
         FlushScreenTime();
         UnregisterScreenTimeNotifications();
+        if (gameMode_.hotkeyRegistered)
+        {
+            UnregisterHotKey(hwnd, kGameModeHotkeyId);
+            gameMode_.hotkeyRegistered = false;
+        }
         KillTimer(hwnd, kDisplayTopologyRefreshTimerId);
         snowdesktop::SoftwareDesktopHotkey().Unregister();
         if (floatingDockHotkeyHwnd_ == hwnd)

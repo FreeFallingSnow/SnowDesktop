@@ -48,6 +48,7 @@ struct StatusBarItem
     std::vector<StatusBarReading> readings;
     std::size_t alternateReadingIndex = 0;
     std::optional<StatusBarWidgetItem> widget;
+    bool gameModeMasked = false;
 };
 
 inline constexpr wchar_t kStatusBarDesktopAppName[] = L"SnowDesktop";
@@ -109,7 +110,7 @@ inline std::size_t StatusBarControlPart(float localDip, bool hasBattery = true)
 inline std::optional<std::size_t> HitTestStatusBarItems(const std::vector<StatusBarItem>& items, POINT point)
 {
     for (std::size_t index = 0; index < items.size(); ++index)
-        if ((!items[index].widget || !items[index].widget->id.empty()) &&
+        if (!items[index].gameModeMasked && (!items[index].widget || !items[index].widget->id.empty()) &&
             PtInRect(&items[index].bounds, point)) return index;
     return {};
 }
