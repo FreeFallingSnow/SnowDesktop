@@ -193,6 +193,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "collection.renderer.storageSources",
     "collection.renderer.groupSources",
     "collection.renderer.nativeDuringDrag",
+    "collection.renderer.openOnMiddleClick",
     "collection.renderer.autoCreateOnDrop",
     "slots.collectionPopup",
     "slots.desktopDropTarget",

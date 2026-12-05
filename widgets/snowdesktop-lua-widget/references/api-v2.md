@@ -1505,6 +1505,8 @@ API v2 包可在 `widget.json` 中静态声明单项绑定或有界集合。当�
 
 集合渲染包可在 `optionalFeatures` 声明 `collection.renderer.nativeDuringDrag`。宿主开始桌面内部拖放或接收外部拖放时，桌面上的绑定实例立即按源组件的原生布局显示，落点和插入反馈使用原生规则。拖放结束后恢复自定义渲染。组件内的指针手势仍由组件处理。未声明此能力的渲染包以及旧宿主沿用拖到自定义表面上停留后展开原生弹窗的方式。Dock 和原生入口继续遵循各自的展开规则。
 
+集合渲染包可在 `optionalFeatures` 声明 `collection.renderer.openOnMiddleClick`。桌面上的绑定实例收到无 Ctrl 或 Shift 修饰的中键点按时，宿主在释放后打开源集合弹窗。中键拖动沿用组件移动规则。旧宿主仍支持中键拖动，可同时保留 `widget.openCollection()` 的其他触发入口。
+
 集合渲染包可在 `optionalFeatures` 声明 `collection.renderer.autoCreateOnDrop`。未绑定的桌面渲染器同时提示拖入现有收纳组件或直接拖入项目。首次成功收纳时，宿主在渲染器的位置建立并绑定清单 `autoCreateOnDrop` 指定的原生结构。取消拖放、源读取失败或文件操作未产出项目时，渲染器保持待绑定状态。旧宿主仍可手动绑定。
 
 `autoCreateOnDrop.type` 支持 `collection`、`collection-group`、`file-categories`、`folder-mapping` 和 `file-group`。省略整个字段时创建普通集合。其他类型同时声明 `collection.renderer.storageSources`。集合组的 `children` 由 `collection` 组成，文件组接受 `file-categories` 和 `folder-mapping`。每份组配置支持一至八个子组件，`dropChild` 从 1 开始，指定首批项目进入的子组件和初始活动标签。组省略 `children` 时创建一个默认子组件，省略 `dropChild` 时使用第一项。创建文件夹映射时由宿主请求用户选择目录，随后按原生映射的文件拖放规则执行。

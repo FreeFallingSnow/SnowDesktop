@@ -17,6 +17,7 @@
 #include "widget/view/widget_composition_layer_rules.h"
 #include "widget/runtime/widget_visibility_rules.h"
 #include "widget/view/widget_scroll_rules.h"
+#include "widget/view/widget_surface_host.h"
 #include "layout/popup_scrollbar_layout.h"
 #include "drag_drop/ole_drag_rules.h"
 #include "drag_drop/drag_input_rules.h"
@@ -25,7 +26,13 @@
 #include "native_item_drag_source.h"
 #include "widgets/group_tab_drag_preview.h"
 
+#include <algorithm>
+
 // Middle-button behavior and pointer-move drag updates.
+
+namespace {
+constexpr int kWidgetDragThreshold = 3;
+}
 
 void DesktopApp::ShowBarWidgetDropHint(POINT point)
 {
@@ -195,8 +202,31 @@ void DesktopApp::OnMiddleButtonUpAt(WPARAM wp, POINT point)
         InvalidateRect(hwnd_, nullptr, FALSE);
         return;
     }
+
+    std::wstring popupSourceId;
+    if (widgetEngine_ && !dragSession_.IsActive() && widgetAction_ == WidgetAction::PendingMove &&
+        !snowdesktop::touch_input::IsCurrentTouchInput() && !(wp & (MK_CONTROL | MK_SHIFT)) &&
+        mouseDownWidgetIndex_ < widgets_.size() &&
+        std::abs(point.x - mouseDownPoint_.x) <= kWidgetDragThreshold &&
+        std::abs(point.y - mouseDownPoint_.y) <= kWidgetDragThreshold)
+    {
+        const auto& pressed = widgets_[mouseDownWidgetIndex_];
+        const auto* source = pressed.type == DesktopWidgetType::LuaStack
+            ? ResolveDesktopStackMember(pressed) : &pressed;
+        if (source && source->HasCollectionRenderer() &&
+            HitTestStandaloneWidget(FindWidgetIndexById(source->id), point) != WidgetHit::None)
+        {
+            const auto& runtimes = widgetEngine_->GetWidgets();
+            const auto runtime = std::ranges::find(runtimes, source->collectionRendererId, &LuaWidget::widgetId);
+            if (runtime != runtimes.end() && runtime->valid && !runtime->preview &&
+                WidgetDeclaresFeature(*runtime, "collection.renderer.openOnMiddleClick"))
+                popupSourceId = source->id;
+        }
+    }
     middleButtonWidgetMove_ = false;
     OnLeftButtonUpAt(wp, point);
+    if (!popupSourceId.empty())
+        OpenCollectionPopupAt(FindWidgetIndexById(popupSourceId), point);
 }
 
 void DesktopApp::UpdateWidgetDragPageNavigation(POINT clientPoint)
@@ -932,8 +962,8 @@ void DesktopApp::OnMouseMoveAt(
     if (mouseDown_ && !dragSession_.IsActive()
         && (widgetAction_ == WidgetAction::PendingMove || widgetAction_ == WidgetAction::PendingResize)
         && mouseDownWidgetIndex_ < widgets_.size()
-        && (std::abs(current.x - mouseDownPoint_.x) > 3 ||
-            std::abs(current.y - mouseDownPoint_.y) > 3))
+        && (std::abs(current.x - mouseDownPoint_.x) > kWidgetDragThreshold ||
+            std::abs(current.y - mouseDownPoint_.y) > kWidgetDragThreshold))
     {
         if (widgetAction_ == WidgetAction::PendingMove)
         {
