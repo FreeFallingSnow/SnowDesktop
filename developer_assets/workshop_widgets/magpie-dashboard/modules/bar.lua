@@ -85,12 +85,11 @@ local function selectionHint(items)
     local lines, previousAccount = {}, nil
     local now = time.now()
     for _, item in ipairs(items) do
-        local prefix = "  "
         if item.account ~= previousAccount then
-            prefix = item.name .. " · "
+            lines[#lines + 1] = item.name
             previousAccount = item.account
         end
-        lines[#lines + 1] = prefix .. item.period .. " " .. item.hint
+        lines[#lines + 1] = "  " .. item.period .. " " .. item.hint
         if item.reset and item.reset > now then
             local at = time.format(item.reset, { dateStyle = "short", timeStyle = "short" })
             lines[#lines + 1] = "    " .. l10n.tr("lua_widget.magpie_dashboard.reset_at", at)
