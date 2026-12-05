@@ -1618,6 +1618,8 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
             return;
         }
         ApplyCollectionPopupBackdropAnimationFrame();
+        if (topmost && !floatingPopupModalRegion_)
+            snowdesktop::NativeTooltip::RestackHoveredAbove(floatingPopupHwnd_);
         snowdesktop::performance::Value("popup", "host.width", {}, windowWidth);
         snowdesktop::performance::Value("popup", "host.height", {}, windowHeight);
         wchar_t message[224]{};

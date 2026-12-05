@@ -644,6 +644,7 @@ struct SystemPanel::Impl
             SetForegroundWindow(window);
             SetFocus(window);
             if(!r.confirmPower.empty())FocusControlPage(false);
+            else NativeTooltip::RestackHoveredAbove(window);
         }
         SetTimer(window,1,500,nullptr);
         if(r.action==StatusBarAction::Tray&&r.tray)r.tray->SubscribeChanges(window);

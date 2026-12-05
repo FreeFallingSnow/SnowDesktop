@@ -49,6 +49,8 @@ public:
     void Invalidate();
     bool Visible() const;
     HWND Window() const;
+    // Restore the still-hovered tooltip above a popup that has just been shown.
+    static void RestackHoveredAbove(HWND popup);
     // Drag feedback remains visible throughout capture/OLE.
     void SetDragFeedback(bool enabled);
     // Menu-owned hints remain visible while the modal menu holds capture.

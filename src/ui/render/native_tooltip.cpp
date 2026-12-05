@@ -557,6 +557,25 @@ HWND ResolveNativeTooltipHoverWindow(HWND hit)
     return hit;
 }
 
+void NativeTooltip::RestackHoveredAbove(HWND popup)
+{
+    POINT pointer{};
+    RECT popupBounds{};
+    if (GetCapture() || !GetCursorPos(&pointer) || !GetWindowRect(popup, &popupBounds)) return;
+    const HWND hit = ResolveNativeTooltipHoverWindow(WindowFromPoint(pointer));
+    if (!hit || hit == popup || IsChild(popup, hit)) return;
+    for (const HWND window : nativeTooltipWindows)
+    {
+        const auto tip = reinterpret_cast<Impl*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (!tip || !tip->visible || tip->dragFeedback || tip->menuFeedback || tip->allowCapture ||
+            (hit != tip->owner && !IsChild(tip->owner, hit))) continue;
+        RECT overlap{};
+        if (!IntersectRect(&overlap, &tip->bounds, &popupBounds)) continue;
+        tip->backdrop.SetPopupWindowPairZOrder(window, HWND_TOPMOST, true, nullptr, true);
+        return;
+    }
+}
+
 void NativeTooltip::Configure(HWND owner, IDCompositionDesktopDevice* composition,
     IDWriteFactory* text, const PersonalizationSettings& appearance, DrawBackground drawBackground)
 {
