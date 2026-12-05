@@ -1,6 +1,6 @@
 local carousel = {}
 local overlap = 0.36
-local hoverScale = 1.08
+local depthScale = 0.10
 
 function carousel.layout(width, height, format, arrangement)
     local horizontal = width >= height
@@ -28,15 +28,23 @@ end
 
 local function spacing(geometry, a, b)
     if geometry.flat then
-        -- Both neighbors can be enlarged while the pointer moves between them.
-        return (a+b)*hoverScale/2+geometry.flatGap
+        return (a+b)/2+geometry.flatGap
     end
     return (a+b)/2-overlap*math.min(a,b)
 end
 
-function carousel.cards(geometry, position, count, imageAt, hoverAt)
+local function depthAt(offset, alignment)
+    local distance = math.abs(offset)
+    if alignment == 0 then return math.min(1,distance/1.6) end
+    -- With an anchored edge, the cards before the focus recede a little less.
+    -- Their free edges then read as separate layers even at equal distances.
+    local depth = distance/(distance+0.62)
+    return offset < 0 and depth*0.74 or depth
+end
+
+function carousel.cards(geometry, position, count, imageAt, focus)
     local result = {}
-    if count == 0 then return result end
+    if count == 0 then return result,0 end
     local spans, visible = {}, {}
     local function spanAt(slot)
         local index = slot%count+1
@@ -51,41 +59,28 @@ function carousel.cards(geometry, position, count, imageAt, hoverAt)
         spans[index] = span
         return span
     end
-    local focus = math.floor(position+0.5)
     local anchor = math.floor(position)
     local gap = count > 1 and spacing(geometry,spanAt(anchor),spanAt(anchor+1)) or 0
     local center = -(position-anchor)*gap
+    local hovered
     local function collect(slot, travel, direction)
         for _=1,128 do
-            local distance = math.abs(slot-position)
+            local offset = slot-position
+            local distance = math.abs(offset)
             if math.abs(travel) >= geometry.room or
                 (count <= 2 and (slot < 0 or slot >= count)) or
                 (count > 2 and distance > count/2) then break end
             local index = slot%count+1
             local span = spanAt(slot)
-            -- Keep spacing based on the shared size. Project both dimensions
-            -- together so the cover keeps its aspect ratio as it moves in depth.
-            local baseDepth = geometry.flat and 0 or math.min(1,distance/1.6)
-            local boundScale = geometry.flat and hoverScale or 1-0.10*baseDepth
+            -- Visibility belongs to the wheel layout, independent of hover.
+            local boundScale = geometry.flat and 1 or 1-depthScale*depthAt(offset,0)
             -- At the wrap seam the same item can fit on both sides. Draw one
             -- copy, or use the other side if the first would cross the boundary.
             if not visible[index] and math.abs(travel)+span*boundScale/2 <= geometry.room then
                 visible[index] = true
-                local hover,front = 0,false
-                if hoverAt then hover,front = hoverAt(index) end
-                local depth = baseDepth*(1-hover)
-                local scale = geometry.flat and 1+(hoverScale-1)*hover or 1-0.10*depth
-                scale = math.min(scale,2*(geometry.room-math.abs(travel))/span)
-                local horizontal = geometry.horizontal
-                local w = (horizontal and span or geometry.cross)*scale
-                local h = (horizontal and geometry.cross or span)*scale
-                local align = geometry.alignment*geometry.cross*(1-scale)/2
-                local x = geometry.cx+(horizontal and travel or align)-w/2
-                local y = geometry.cy+(horizontal and align or travel)-h/2
-                result[#result+1] = {
-                    index=index,x=x,y=y,w=w,h=h,radius=math.min(9,w*0.075,h*0.075),
-                    current=slot==focus,distance=distance,depth=depth,hover=hover,front=front,
-                }
+                local card = {index=index,offset=offset,travel=travel,span=span}
+                result[#result+1] = card
+                if focus and focus.matches(index) then hovered = card end
             end
             local nextSlot = slot+direction
             travel = travel+direction*spacing(geometry,span,spanAt(nextSlot))
@@ -94,12 +89,34 @@ function carousel.cards(geometry, position, count, imageAt, hoverAt)
     end
     collect(anchor,center,-1)
     if count > 1 then collect(anchor+1,center+gap,1) end
+    local focalOffset = hovered and hovered.offset or 0
+    if focus and focus.from then
+        focalOffset = focus.from+(focalOffset-focus.from)*focus.blend
+    end
+    local horizontal = geometry.horizontal
+    for _,card in ipairs(result) do
+        local relative = card.offset-focalOffset
+        local depth = depthAt(relative,geometry.alignment)
+        local scale = 1-depthScale*depth
+        local span,cross = card.span*scale,geometry.cross*scale
+        -- Keep a full-size focused cover inside the boundary at the outer slots.
+        local limit = geometry.room-span/2
+        local travel = math.max(-limit,math.min(limit,card.travel))
+        local align = geometry.alignment*(geometry.cross-cross)/2
+        local w,h = horizontal and span or cross,horizontal and cross or span
+        card.x = geometry.cx+(horizontal and travel or align)-w/2
+        card.y = geometry.cy+(horizontal and align or travel)-h/2
+        card.w,card.h,card.radius = w,h,math.min(9,w*0.075,h*0.075)
+        card.depth,card.distance = depth,math.abs(relative)
+    end
     table.sort(result,function(a,b)
-        if a.front ~= b.front then return b.front end
-        if a.current ~= b.current then return b.current end
+        if (a == hovered) ~= (b == hovered) then return b == hovered end
+        if a.distance == b.distance then return a.offset < b.offset end
         return a.distance > b.distance
     end)
-    return result
+    local front = result[#result]
+    if front then front.front = true end
+    return result,focalOffset
 end
 
 return carousel

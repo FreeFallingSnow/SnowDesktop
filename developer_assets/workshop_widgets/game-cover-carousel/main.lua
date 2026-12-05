@@ -76,6 +76,7 @@ local function render(_, model)
     end
     local count = #model.items
     if count == 0 then
+        model.drawnFocus = nil
         artwork.visible(model.covers,nil)
         if model.revision then
             local fg = widget.theme().contentTheme == 1 and 0x233247 or 0xF5F8FF
@@ -89,7 +90,13 @@ local function render(_, model)
     local geometry = carousel.layout(w,h,preference,storage.get("arrangement"))
     local images, pending = {}, {}
     if not model.preview then artwork.readPermissions(model.covers) end
-    local cards = carousel.cards(geometry,model.position,count,function(index)
+    local focus = {matches=function(index) return model.items[index].id == model.hovered end}
+    local transition = model.focusTransition
+    if transition then
+        focus.from = transition.from
+        focus.blend = 1-(1-transition.elapsed/HOVER_MS)^3
+    end
+    local cards,focalOffset = carousel.cards(geometry,model.position,count,function(index)
         local item = model.items[index]
         if model.preview then
             images[index] = samples[geometry.format][item.id]
@@ -97,12 +104,8 @@ local function render(_, model)
             images[index],pending[index] = artwork.image(model.covers,item,geometry.format)
         end
         return images[index]
-    end,function(index)
-        local id = model.items[index].id
-        local active = model.hovered == id
-        if model.hoverLevels then return model.hoverLevels[id] or 0,active end
-        return active and 1 or 0,active
-    end)
+    end,focus)
+    model.drawnFocus = focalOffset
     if not model.preview then
         local firstMissing
         for i=#cards,1,-1 do
@@ -168,35 +171,16 @@ local function hover(model, item, entered)
         if previous ~= item then return end
         model.hovered = nil
     end
-    if animation.requestFrame(HOVER_FRAME) then
-        if not model.hoverLevels then
-            model.hoverLevels = previous and {[previous]=1} or {}
-        end
-    else
-        model.hoverLevels = nil
-    end
+    model.focusTransition = animation.requestFrame(HOVER_FRAME) and {from=model.drawnFocus or 0,elapsed=0} or nil
     widget.invalidate()
 end
 
 local function animateHover(model, event)
-    local levels = model.hoverLevels
-    if not levels then return end
-    local target = model.hovered
-    local step = (event.deltaMs or 0)/HOVER_MS
-    local pending = false
-    for item,value in pairs(levels) do
-        if item ~= target then
-            local faded = math.max(0,value-step)
-            levels[item] = faded > 0 and faded or nil
-            pending = pending or faded > 0
-        end
-    end
-    if target then
-        levels[target] = math.min(1,(levels[target] or 0)+step)
-        pending = pending or levels[target] < 1
-    end
-    if not pending or not animation.requestFrame(HOVER_FRAME) then
-        model.hoverLevels = nil
+    local transition = model.focusTransition
+    if not transition then return end
+    transition.elapsed = transition.elapsed+(event.deltaMs or 0)
+    if transition.elapsed >= HOVER_MS or not animation.requestFrame(HOVER_FRAME) then
+        model.focusTransition = nil
     end
     widget.invalidate()
 end
@@ -255,7 +239,7 @@ local function event(_, model, e)
         animation.cancelFrame(FRAME)
         model.launch = nil
         animation.cancelFrame(LAUNCH_FRAME)
-        model.hovered,model.hoverLevels = nil,nil
+        model.hovered,model.focusTransition,model.drawnFocus = nil,nil,nil
         animation.cancelFrame(HOVER_FRAME)
     end
 end
@@ -282,7 +266,7 @@ return widget.define({
         options={"auto","landscape","portrait"},default="auto",
         optionLabels={l10n.tr("lua_widget.game_cover_carousel.auto"),
             l10n.tr("lua_widget.game_cover_carousel.landscape"),l10n.tr("lua_widget.game_cover_carousel.portrait")},
-        agentDescription="Chooses the platform artwork orientation and the shape of cards without artwork. Auto requests portrait covers in wide or square widgets and landscape covers in tall widgets. A chosen local image takes priority. Cards use a common base height when scrolling sideways and a common base width when scrolling vertically. The other side follows the artwork aspect ratio within the widget's space limits. Stacked cards scale with depth. Very long or narrow images stay whole inside the available card.",
+        agentDescription="Chooses the platform artwork orientation and the shape of cards without artwork. Auto requests portrait covers in wide or square widgets and landscape covers in tall widgets. A chosen local image takes priority. Cards use a common base height when scrolling sideways and a common base width when scrolling vertically. The other side follows the artwork aspect ratio within the widget's space limits. Cards scale with depth around the active focus. Very long or narrow images stay whole inside the available card.",
     },{
         key="arrangement",type="select",label=l10n.tr("lua_widget.game_cover_carousel.arrangement"),
         options={"center","leading","trailing","flat"},default="center",
@@ -290,7 +274,7 @@ return widget.define({
             l10n.tr("lua_widget.game_cover_carousel.arrangement_leading"),
             l10n.tr("lua_widget.game_cover_carousel.arrangement_trailing"),
             l10n.tr("lua_widget.game_cover_carousel.arrangement_flat")},
-        agentDescription="Controls spacing and how size changes are aligned. Centered stack overlaps cards and centers their height or width. Top or left aligned stack keeps the top edge fixed when scrolling sideways and the left edge fixed when scrolling vertically. Bottom or right aligned stack fixes the opposite edge. In every stack, hovering brings the card forward without scrolling it to the center. Flat lays out separate cards and enlarges a hovered card in its reserved space. The default is the centered stack.",
+        agentDescription="Controls spacing and how size changes are aligned. Centered stack overlaps cards and centers their height or width. Top or left aligned stack keeps the top edge fixed when scrolling sideways and the left edge fixed when scrolling vertically. Bottom or right aligned stack fixes the opposite edge. In aligned stacks, the free edge staggers slightly with depth. Flat gives individual cards their own space. All arrangements use the same foreground size, lighting and surrounding depth when the visual focus moves from the wheel center to a hovered card. Hover acts in place and preserves the scroll position. The default is the centered stack.",
     }}},
     setup=setup,render=render,event=event,menu=menu,
 })

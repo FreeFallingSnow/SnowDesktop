@@ -35,7 +35,7 @@ local function title(text, x, y, width, size, alignLeft)
     draw.text(x,y,text,size,0xF5F8FF,width,true,false,height,1,nil,anchor)
 end
 
-local function paintTemplate(item, x, y, w, h, radius, current)
+local function paintTemplate(item, x, y, w, h, radius, front)
     local colors = palette(item.id)
     draw.gradientRect(x,y,w,h,colors[1],colors[2],"diagonalDown",radius)
     local short = math.min(w,h)
@@ -60,7 +60,7 @@ local function paintTemplate(item, x, y, w, h, radius, current)
     if horizontal then
         local start = iconX+iconSize/2+short*0.09
         title(item.title,start,iconY,x+w-short*0.12-start,math.min(22,short*0.16),true)
-    elseif current then
+    elseif front then
         title(item.title,x+w/2,y+h*0.81,w*0.86,math.min(24,short*0.17),false)
     end
 end
@@ -78,21 +78,21 @@ function style.paint(card, item, image, launchProgress)
     local short = math.min(w,h)
     local depth = card.depth
     draw.shadow(x,y,w,h,0x111323,math.min(9-4*depth,short*0.085),
-        r,0,math.min(4-2*depth,short*0.04),0.45-0.19*depth+0.08*card.hover)
+        r,0,math.min(4-2*depth,short*0.04),0.45-0.19*depth)
     if image then
         draw.gradientRect(x,y,w,h,0x273B52,0x191D31,"diagonalDown",r)
         draw.imageFit(image.handle,x,y,w,h,"contain","center",1,"linear",0,0.5,0.5,r)
-        if (card.current or card.front) and item.sample then
+        if card.front and item.sample then
             title(item.title,x+w/2,y+h*0.81,w-r*2,math.min(20,short*0.20),false)
         end
     else
-        paintTemplate(item,x,y,w,h,r,card.current or card.front)
+        paintTemplate(item,x,y,w,h,r,card.front)
     end
     if depth > 0 then
         draw.rect(x,y,w,h,0x172034,r,0.14*depth)
     end
     if short > 2 then
-        draw.strokeRect(x+0.5,y+0.5,w-1,h-1,0xE4ECFF,r,1,0.46-0.23*depth+0.15*card.hover)
+        draw.strokeRect(x+0.5,y+0.5,w-1,h-1,0xE4ECFF,r,1,0.46-0.23*depth)
         if highlight > 0 and short > 5 then
             draw.strokeRect(x+1,y+1,w-2,h-2,0xDAEFFF,r,2,highlight*0.88)
         end
