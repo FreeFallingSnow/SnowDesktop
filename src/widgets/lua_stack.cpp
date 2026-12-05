@@ -198,34 +198,42 @@ size_t SurfaceOwner(const std::vector<DesktopWidget>& widgets, std::wstring_view
         ? owner : widgets.size();
 }
 
+WheelGesture::Burst& WheelGesture::RecordEvent(std::wstring_view stack, std::uint64_t now)
+{
+    std::erase_if(bursts_, [now](const Burst& burst) {
+        return now < burst.lastEvent || now - burst.lastEvent >= QuietMilliseconds;
+    });
+    const auto found = std::find_if(bursts_.begin(), bursts_.end(), [stack](const Burst& burst) {
+        return burst.stack == stack;
+    });
+    if (found != bursts_.end())
+    {
+        found->lastEvent = now;
+        return *found;
+    }
+    return bursts_.emplace_back(Burst{std::wstring(stack), now});
+}
+
 int WheelGesture::Consume(std::wstring_view stack, int delta, std::uint64_t now,
     bool controlOwnsWheel)
 {
-    if (stack_ != stack || !seen_ || now < lastEvent_ || now - lastEvent_ >= QuietMilliseconds)
-    {
-        stack_ = stack;
-        switched_ = false;
-        remainder_ = 0;
-    }
-    lastEvent_ = now;
-    seen_ = true;
     if (controlOwnsWheel)
     {
         // An internal control owns this entire burst, including its momentum
         // after reaching an edge. Only a quiet gap can rearm stack switching.
-        remainder_ = 0;
-        switched_ = true;
+        Hold(stack, now);
         return 0;
     }
-    if (switched_) return 0;
-    const std::int64_t total = static_cast<std::int64_t>(remainder_) + delta;
+    auto& burst = RecordEvent(stack, now);
+    if (burst.blocksPaging) return 0;
+    const std::int64_t total = static_cast<std::int64_t>(burst.remainder) + delta;
     if (total >= 120 || total <= -120)
     {
-        switched_ = true;
-        remainder_ = 0;
+        burst.blocksPaging = true;
+        burst.remainder = 0;
         return total > 0 ? -1 : 1;
     }
-    remainder_ = static_cast<int>(total);
+    burst.remainder = static_cast<int>(total);
     return 0;
 }
 
@@ -237,10 +245,9 @@ void WheelGesture::StorageScrolled(std::wstring_view stack, std::uint64_t now)
 
 void WheelGesture::Hold(std::wstring_view stack, std::uint64_t now)
 {
-    stack_ = stack;
-    lastEvent_ = now;
-    remainder_ = 0;
-    seen_ = switched_ = true;
+    auto& burst = RecordEvent(stack, now);
+    burst.remainder = 0;
+    burst.blocksPaging = true;
 }
 
 bool Supports(const DesktopWidget& widget, GridSpan span) noexcept

@@ -61,10 +61,15 @@ public:
     void StorageScrolled(std::wstring_view stack, std::uint64_t now);
     void Hold(std::wstring_view stack, std::uint64_t now);
 private:
-    std::wstring stack_;
-    std::uint64_t lastEvent_ = 0;
-    int remainder_ = 0;
-    bool seen_ = false;
-    bool switched_ = false;
+    struct Burst
+    {
+        std::wstring stack;
+        std::uint64_t lastEvent;
+        int remainder = 0;
+        bool blocksPaging = false;
+    };
+
+    Burst& RecordEvent(std::wstring_view stack, std::uint64_t now);
+    std::vector<Burst> bursts_;
 };
 }

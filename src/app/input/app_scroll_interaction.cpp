@@ -169,14 +169,15 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
     };
     const auto routeStorageWheel = [&](const DesktopWidget* storage, bool canScroll, int delta) {
         if (!storage || !IsPresentedStackStorage(*storage) || !delta ||
-            snowdesktop::touch_input::panHorizontal.value_or(false) || dragSession_.HasContext() ||
-            dragDropController_.IsTransportActive() || mouseDown_ || widgetAction_ != WidgetAction::None)
+            snowdesktop::touch_input::panHorizontal.value_or(false))
             return false;
         const auto owner = snowdesktop::lua_stack::Owner(widgets_, storage->id);
         const auto& stackId = widgets_[owner].id;
-        if (canScroll)
+        const bool interactionBlocksPaging = dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
+            mouseDown_ || widgetAction_ != WidgetAction::None;
+        if (canScroll || interactionBlocksPaging)
         {
-            luaStackWheel_.StorageScrolled(stackId, GetTickCount64());
+            luaStackWheel_.Hold(stackId, GetTickCount64());
             return false;
         }
         (void)ScrollLuaWidgetStack(stackId, delta);
