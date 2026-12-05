@@ -550,7 +550,13 @@ struct LargeIconAssets::Impl
                 (owned.contains(file.source) || std::any_of(prefixes.begin(), prefixes.end(), [&](const auto& prefix) { return file.source.starts_with(prefix); }))) ||
                 std::any_of(previewPrefixes.begin(), previewPrefixes.end(),
                 [&](const auto& prefix) { return name.starts_with(prefix); });
-            if (live || (!collectOrphans && (total <= limits.automaticDiskBytes || !file.automatic))) continue;
+            // Lua widgets and desktop icons share these covers. The desktop
+            // ownership snapshot cannot tell whether a widget still uses one.
+            const bool sharedCover = file.automatic &&
+                (name.starts_with("steamgriddb-") || name.starts_with("steam-") || name.starts_with("epic-"));
+            const bool orphan = collectOrphans && !sharedCover;
+            const bool overBudget = file.automatic && total > limits.automaticDiskBytes;
+            if (live || (!orphan && !overBudget)) continue;
             // Recheck immediately before deletion: an instance may have begun
             // using this source while the unlocked directory scan was running.
             std::lock_guard lock(mutex);
