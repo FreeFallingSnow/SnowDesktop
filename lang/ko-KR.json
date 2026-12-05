@@ -1856,7 +1856,6 @@
   "settings.desktopStyle.title": "레이아웃 사전 설정",
   "settings.desktopStyle.description": "여기에서 Dock, 상태 표시줄, 작업 표시줄을 직접 조정하거나 레이아웃 프리셋으로 시작할 수 있습니다.",
   "settings.desktopStyle.presets": "레이아웃 프리셋",
-  "settings.desktopStyle.adjustments": "현재 데스크톱 세부 조정",
   "settings.desktopStyle.animationPrompt.title": "권장 애니메이션을 적용할까요?",
   "settings.desktopStyle.animationPrompt.description": "레이아웃이 적용되었습니다. 아래 권장 애니메이션으로 변경할까요?",
   "settings.desktopStyle.animationPrompt.keep": "현재 애니메이션 유지",
@@ -3125,5 +3124,10 @@
   "settings.gameMode.overlay.shortcut": "단축키로 켜짐",
   "settings.gameMode.overlay.listedGame": "앞에 있는 앱이 게임 목록에 있음",
   "settings.gameMode.overlay.fullscreen": "앞에 있는 앱이 전체 화면으로 표시됨",
-  "settings.gameMode.overlay.dismiss": "클릭하여 게임 모드 종료"
+  "settings.gameMode.overlay.dismiss": "클릭하여 게임 모드 종료",
+  "settings.gameMode.activationSection": "활성화",
+  "settings.gameMode.maskSection": "가릴 영역",
+  "settings.calendar.displaySection": "달력 표시",
+  "settings.common.enableAndDisplays": "활성화 및 표시 화면",
+  "settings.screenTime.trackingSection": "사용 시간 기록"
 }

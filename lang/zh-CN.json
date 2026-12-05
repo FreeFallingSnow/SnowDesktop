@@ -1856,7 +1856,6 @@
   "settings.desktopStyle.title": "布局方案",
   "settings.desktopStyle.description": "在这里直接调节 Dock、状态栏和任务栏，也可从布局预设开始搭配。",
   "settings.desktopStyle.presets": "布局预设",
-  "settings.desktopStyle.adjustments": "微调当前桌面",
   "settings.desktopStyle.animationPrompt.title": "应用推荐动画？",
   "settings.desktopStyle.animationPrompt.description": "布局已应用。是否更换为以下推荐动画？",
   "settings.desktopStyle.animationPrompt.keep": "保留现有动画",
@@ -3125,5 +3124,10 @@
   "settings.gameMode.overlay.shortcut": "通过快捷键开启",
   "settings.gameMode.overlay.listedGame": "前台应用在游戏名单中",
   "settings.gameMode.overlay.fullscreen": "前台应用正在全屏显示",
-  "settings.gameMode.overlay.dismiss": "点击退出游戏模式"
+  "settings.gameMode.overlay.dismiss": "点击退出游戏模式",
+  "settings.gameMode.activationSection": "开启方式",
+  "settings.gameMode.maskSection": "遮罩范围",
+  "settings.calendar.displaySection": "日历显示",
+  "settings.common.enableAndDisplays": "启用与显示范围",
+  "settings.screenTime.trackingSection": "使用时间统计"
 }

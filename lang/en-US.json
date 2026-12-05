@@ -1856,7 +1856,6 @@
   "settings.desktopStyle.title": "Layout presets",
   "settings.desktopStyle.description": "Adjust Dock, the status bar and the taskbar here, or use a layout preset as a starting point.",
   "settings.desktopStyle.presets": "Layout presets",
-  "settings.desktopStyle.adjustments": "Fine-tune your desktop",
   "settings.desktopStyle.animationPrompt.title": "Apply recommended animations?",
   "settings.desktopStyle.animationPrompt.description": "Layout applied. Switch to the recommended animations below?",
   "settings.desktopStyle.animationPrompt.keep": "Keep current animations",
@@ -3125,5 +3124,10 @@
   "settings.gameMode.overlay.shortcut": "Activated by shortcut",
   "settings.gameMode.overlay.listedGame": "Foreground app is on the game list",
   "settings.gameMode.overlay.fullscreen": "Foreground app is fullscreen",
-  "settings.gameMode.overlay.dismiss": "Click to exit Game mode"
+  "settings.gameMode.overlay.dismiss": "Click to exit Game mode",
+  "settings.gameMode.activationSection": "Activation",
+  "settings.gameMode.maskSection": "Masked areas",
+  "settings.calendar.displaySection": "Calendar display",
+  "settings.common.enableAndDisplays": "Enable and choose displays",
+  "settings.screenTime.trackingSection": "Tracking"
 }

@@ -1856,7 +1856,6 @@
   "settings.desktopStyle.title": "Predefinições de layout",
   "settings.desktopStyle.description": "Ajuste aqui o Dock, a barra de status e a barra de tarefas, ou comece com um layout predefinido.",
   "settings.desktopStyle.presets": "Layouts predefinidos",
-  "settings.desktopStyle.adjustments": "Ajuste sua área de trabalho",
   "settings.desktopStyle.animationPrompt.title": "Aplicar as animações recomendadas?",
   "settings.desktopStyle.animationPrompt.description": "Layout aplicado. Deseja mudar para as animações recomendadas abaixo?",
   "settings.desktopStyle.animationPrompt.keep": "Manter as animações atuais",
@@ -3125,5 +3124,10 @@
   "settings.gameMode.overlay.shortcut": "Ativado por atalho de teclado",
   "settings.gameMode.overlay.listedGame": "O aplicativo em primeiro plano está na lista de jogos",
   "settings.gameMode.overlay.fullscreen": "O aplicativo em primeiro plano está em tela cheia",
-  "settings.gameMode.overlay.dismiss": "Clique para sair do modo de jogo"
+  "settings.gameMode.overlay.dismiss": "Clique para sair do modo de jogo",
+  "settings.gameMode.activationSection": "Ativação",
+  "settings.gameMode.maskSection": "Áreas com máscara",
+  "settings.calendar.displaySection": "Exibição do calendário",
+  "settings.common.enableAndDisplays": "Ativação e monitores",
+  "settings.screenTime.trackingSection": "Registro de uso"
 }

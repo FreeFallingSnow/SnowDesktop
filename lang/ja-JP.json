@@ -1856,7 +1856,6 @@
   "settings.desktopStyle.title": "レイアウトプリセット",
   "settings.desktopStyle.description": "Dock、ステータスバー、タスクバーをここで直接調整できます。プリセットを出発点にすることもできます。",
   "settings.desktopStyle.presets": "レイアウトプリセット",
-  "settings.desktopStyle.adjustments": "現在のデスクトップを調整",
   "settings.desktopStyle.animationPrompt.title": "推奨アニメーションを適用しますか？",
   "settings.desktopStyle.animationPrompt.description": "レイアウトを適用しました。以下の推奨アニメーションに変更しますか？",
   "settings.desktopStyle.animationPrompt.keep": "現在のアニメーションを保持",
@@ -3125,5 +3124,10 @@
   "settings.gameMode.overlay.shortcut": "ショートカットキーで有効化",
   "settings.gameMode.overlay.listedGame": "前面のアプリがゲーム一覧に登録されています",
   "settings.gameMode.overlay.fullscreen": "前面のアプリが全画面表示です",
-  "settings.gameMode.overlay.dismiss": "クリックしてゲームモードを終了"
+  "settings.gameMode.overlay.dismiss": "クリックしてゲームモードを終了",
+  "settings.gameMode.activationSection": "有効化",
+  "settings.gameMode.maskSection": "マスクする領域",
+  "settings.calendar.displaySection": "カレンダーの表示",
+  "settings.common.enableAndDisplays": "有効化と表示先",
+  "settings.screenTime.trackingSection": "使用時間の記録"
 }

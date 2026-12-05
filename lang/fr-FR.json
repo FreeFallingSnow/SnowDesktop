@@ -1856,7 +1856,6 @@
   "settings.desktopStyle.title": "Préréglages de disposition",
   "settings.desktopStyle.description": "Réglez ici le Dock, la barre d’état et la barre des tâches, ou partez d’une disposition prédéfinie.",
   "settings.desktopStyle.presets": "Dispositions prédéfinies",
-  "settings.desktopStyle.adjustments": "Affiner le bureau actuel",
   "settings.desktopStyle.animationPrompt.title": "Appliquer les animations conseillées ?",
   "settings.desktopStyle.animationPrompt.description": "La disposition a été appliquée. Passer aux animations conseillées ci-dessous ?",
   "settings.desktopStyle.animationPrompt.keep": "Conserver les animations actuelles",
@@ -3125,5 +3124,10 @@
   "settings.gameMode.overlay.shortcut": "Activé par un raccourci clavier",
   "settings.gameMode.overlay.listedGame": "L’application au premier plan figure dans la liste des jeux",
   "settings.gameMode.overlay.fullscreen": "L’application au premier plan est en plein écran",
-  "settings.gameMode.overlay.dismiss": "Cliquez pour quitter le mode jeu"
+  "settings.gameMode.overlay.dismiss": "Cliquez pour quitter le mode jeu",
+  "settings.gameMode.activationSection": "Activation",
+  "settings.gameMode.maskSection": "Zones masquées",
+  "settings.calendar.displaySection": "Affichage du calendrier",
+  "settings.common.enableAndDisplays": "Activation et écrans",
+  "settings.screenTime.trackingSection": "Suivi"
 }

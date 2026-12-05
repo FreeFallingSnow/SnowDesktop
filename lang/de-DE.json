@@ -1856,7 +1856,6 @@
   "settings.desktopStyle.title": "Layoutvorlagen",
   "settings.desktopStyle.description": "Passen Sie Dock, Statusleiste und Taskleiste direkt hier an oder beginnen Sie mit einer Layoutvorlage.",
   "settings.desktopStyle.presets": "Layoutvorlagen",
-  "settings.desktopStyle.adjustments": "Desktop anpassen",
   "settings.desktopStyle.animationPrompt.title": "Empfohlene Animationen anwenden?",
   "settings.desktopStyle.animationPrompt.description": "Das Layout wurde angewendet. Zu den folgenden empfohlenen Animationen wechseln?",
   "settings.desktopStyle.animationPrompt.keep": "Aktuelle Animationen behalten",
@@ -3125,5 +3124,10 @@
   "settings.gameMode.overlay.shortcut": "Per Tastenkürzel aktiviert",
   "settings.gameMode.overlay.listedGame": "Vordergrund-App steht auf der Spieleliste",
   "settings.gameMode.overlay.fullscreen": "Vordergrund-App ist im Vollbildmodus",
-  "settings.gameMode.overlay.dismiss": "Zum Beenden des Spielmodus klicken"
+  "settings.gameMode.overlay.dismiss": "Zum Beenden des Spielmodus klicken",
+  "settings.gameMode.activationSection": "Aktivierung",
+  "settings.gameMode.maskSection": "Abgedeckte Bereiche",
+  "settings.calendar.displaySection": "Kalenderanzeige",
+  "settings.common.enableAndDisplays": "Aktivierung und Bildschirme",
+  "settings.screenTime.trackingSection": "Erfassung"
 }

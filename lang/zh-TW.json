@@ -1856,7 +1856,6 @@
   "settings.desktopStyle.title": "配置方案",
   "settings.desktopStyle.description": "在這裡直接調整 Dock、狀態列與工作列，也可從配置預設開始搭配。",
   "settings.desktopStyle.presets": "配置預設",
-  "settings.desktopStyle.adjustments": "微調目前桌面",
   "settings.desktopStyle.animationPrompt.title": "套用建議動畫？",
   "settings.desktopStyle.animationPrompt.description": "配置已套用。是否更換為以下建議動畫？",
   "settings.desktopStyle.animationPrompt.keep": "保留現有動畫",
@@ -3125,5 +3124,10 @@
   "settings.gameMode.overlay.shortcut": "透過快捷鍵開啟",
   "settings.gameMode.overlay.listedGame": "前景應用程式在遊戲清單中",
   "settings.gameMode.overlay.fullscreen": "前景應用程式正在全螢幕顯示",
-  "settings.gameMode.overlay.dismiss": "點擊退出遊戲模式"
+  "settings.gameMode.overlay.dismiss": "點擊退出遊戲模式",
+  "settings.gameMode.activationSection": "開啟方式",
+  "settings.gameMode.maskSection": "遮罩範圍",
+  "settings.calendar.displaySection": "日曆顯示",
+  "settings.common.enableAndDisplays": "啟用與顯示範圍",
+  "settings.screenTime.trackingSection": "使用時間統計"
 }

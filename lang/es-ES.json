@@ -1856,7 +1856,6 @@
   "settings.desktopStyle.title": "Preajustes de distribución",
   "settings.desktopStyle.description": "Ajusta aquí Dock, la barra de estado y la barra de tareas, o empieza con una distribución predefinida.",
   "settings.desktopStyle.presets": "Distribuciones predefinidas",
-  "settings.desktopStyle.adjustments": "Ajusta tu escritorio",
   "settings.desktopStyle.animationPrompt.title": "¿Aplicar las animaciones recomendadas?",
   "settings.desktopStyle.animationPrompt.description": "Se ha aplicado la distribución. ¿Quieres cambiar a las siguientes animaciones recomendadas?",
   "settings.desktopStyle.animationPrompt.keep": "Conservar las animaciones actuales",
@@ -3125,5 +3124,10 @@
   "settings.gameMode.overlay.shortcut": "Activado con un método abreviado de teclado",
   "settings.gameMode.overlay.listedGame": "La aplicación en primer plano está en la lista de juegos",
   "settings.gameMode.overlay.fullscreen": "La aplicación en primer plano está en pantalla completa",
-  "settings.gameMode.overlay.dismiss": "Haz clic para salir del modo de juego"
+  "settings.gameMode.overlay.dismiss": "Haz clic para salir del modo de juego",
+  "settings.gameMode.activationSection": "Activación",
+  "settings.gameMode.maskSection": "Zonas con máscara",
+  "settings.calendar.displaySection": "Visualización del calendario",
+  "settings.common.enableAndDisplays": "Activación y pantallas",
+  "settings.screenTime.trackingSection": "Registro"
 }
