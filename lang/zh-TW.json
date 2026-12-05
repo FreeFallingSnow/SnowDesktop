@@ -137,7 +137,7 @@
   "app.settings.widgets_disable": "停用",
   "app.settings.widgets_uninstall": "解除安裝",
   "app.settings.widgets_uninstall_confirm": "確定要解除安裝此元件嗎？桌面上的對應元件會停止執行，檔案會暫時保留，以便需要時還原。",
-  "app.settings.widgets_uninstall_workshop_confirm": "要取消目前 Steam 帳號的訂閱嗎？若其他帳號仍有訂閱，元件會保留。",
+  "app.settings.widgets_uninstall_workshop_confirm": "Steam 上線時只取消目前帳號的訂閱。其他帳號仍有訂閱時會保留元件。離線時只移除本機副本，登入已有訂閱的帳號後會復原。",
   "app.settings.widgets_uninstall_workshop_ok": "已取消訂閱並解除安裝元件。",
   "app.settings.widgets_unsubscribe_and_uninstall": "取消訂閱",
   "app.settings.widgets_rollback_action": "還原此版本",
@@ -3103,11 +3103,14 @@
   "app.menu.widget_merged_bar_filter": "僅顯示適用於 Dock 或狀態列的元件",
   "app.menu.widget_bar_filter": "僅顯示適用於{0}的元件",
   "app.settings.taskbar_gpu_restart": "顯示卡裝置重設後，工作列美化未能恢復。點選這則通知重新啟動 SnowDesktop。",
-  "app.settings.widgets_workshop_subscriber_accounts": "Steam 訂閱帳號：%s",
-  "app.settings.widgets_workshop_sync_partial": "工作坊同步未全部完成。部分項目無法讀取或套用。",
+  "app.settings.widgets_workshop_subscriber_accounts": "訂閱帳號：%s",
+  "app.settings.widgets_workshop_sync_partial": "部分本機工作坊記錄無法讀取，其他項目仍可同步。",
   "app.settings.widgets_workshop_sync_read_failed": "無法讀取 Steam 工作坊的本機快取，已保留安裝的元件。",
   "app.settings.widgets_workshop_sync_affected_items": "受影響的工作坊項目：%s",
   "settings.widgets.workshop.notSubscribedForAccount": "目前的 Steam 帳號未訂閱此項目，已略過取消訂閱並保留元件。",
   "settings.widgets.workshop.accountChanged": "無法確認目前的 Steam 帳號。請確認登入的帳號後再試一次。",
-  "settings.widgets.workshop.unsubscribedKeptComponent": "已取消目前 Steam 帳號的訂閱，本機元件已保留。"
+  "settings.widgets.workshop.unsubscribedKeptComponent": "已取消目前 Steam 帳號的訂閱，本機元件已保留。",
+  "settings.widgets.workshop.uninstalledOffline": "已移除本機副本。登入已有訂閱的 Steam 帳號後會復原。",
+  "app.settings.widgets_workshop_sync_package_issues": "部分元件在驗證或安裝時被略過。",
+  "app.settings.widgets_workshop_copy_logs": "複製記錄"
 }

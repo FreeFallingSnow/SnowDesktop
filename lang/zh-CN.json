@@ -137,7 +137,7 @@
     "app.settings.widgets_disable": "禁用",
     "app.settings.widgets_uninstall": "卸载",
     "app.settings.widgets_uninstall_confirm": "确定卸载此组件吗？桌面上的对应组件会停止运行，文件会暂时保留以便恢复。",
-    "app.settings.widgets_uninstall_workshop_confirm": "取消当前 Steam 账号的订阅吗？若其他账号仍订阅，组件会保留。",
+    "app.settings.widgets_uninstall_workshop_confirm": "Steam 在线时只取消当前账号的订阅，其他账号仍订阅时会保留组件。离线时仅卸载本地副本，登录有订阅的账号后会恢复。",
     "app.settings.widgets_uninstall_workshop_ok": "已取消订阅并卸载组件。",
     "app.settings.widgets_unsubscribe_and_uninstall": "取消订阅",
     "app.settings.widgets_rollback_action": "恢复此版本",
@@ -3103,11 +3103,14 @@
   "app.menu.widget_merged_bar_filter": "仅显示适配 Dock 或状态栏的组件",
   "app.menu.widget_bar_filter": "仅显示适配{0}的组件",
   "app.settings.taskbar_gpu_restart": "显卡设备重置后，任务栏美化未能恢复。点击这条通知重启 SnowDesktop。",
-  "app.settings.widgets_workshop_subscriber_accounts": "Steam 订阅账号：%s",
-  "app.settings.widgets_workshop_sync_partial": "创意工坊同步未全部完成。部分条目无法读取或应用。",
+  "app.settings.widgets_workshop_subscriber_accounts": "订阅账号：%s",
+  "app.settings.widgets_workshop_sync_partial": "部分本地工坊记录无法读取，其他条目仍可同步。",
   "app.settings.widgets_workshop_sync_read_failed": "无法读取 Steam 创意工坊的本地缓存，已保留安装的组件。",
   "app.settings.widgets_workshop_sync_affected_items": "受影响的工坊条目：%s",
   "settings.widgets.workshop.notSubscribedForAccount": "当前 Steam 账号未订阅此条目，已跳过退订并保留组件。",
   "settings.widgets.workshop.accountChanged": "无法确认当前 Steam 账号。请核对登录账号后重试。",
-  "settings.widgets.workshop.unsubscribedKeptComponent": "已取消当前 Steam 账号的订阅，本地组件已保留。"
+  "settings.widgets.workshop.unsubscribedKeptComponent": "已取消当前 Steam 账号的订阅，本地组件已保留。",
+  "settings.widgets.workshop.uninstalledOffline": "已卸载本地副本。登录有订阅的 Steam 账号后会恢复。",
+  "app.settings.widgets_workshop_sync_package_issues": "部分组件在校验或安装时被跳过。",
+  "app.settings.widgets_workshop_copy_logs": "复制日志"
 }

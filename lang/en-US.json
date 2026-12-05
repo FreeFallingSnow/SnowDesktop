@@ -137,7 +137,7 @@
     "app.settings.widgets_disable": "Disable",
     "app.settings.widgets_uninstall": "Uninstall",
     "app.settings.widgets_uninstall_confirm": "Uninstall this component? Its desktop instances will stop, and its files will be kept temporarily in case you need to restore them.",
-    "app.settings.widgets_uninstall_workshop_confirm": "Unsubscribe for the current Steam account? The component stays installed while other accounts subscribe.",
+    "app.settings.widgets_uninstall_workshop_confirm": "Online, this cancels only the current Steam account's subscription. When another account still subscribes, the local copy stays installed. Offline, this removes the local copy until a subscribed account signs in.",
     "app.settings.widgets_uninstall_workshop_ok": "Workshop item unsubscribed and component uninstalled.",
     "app.settings.widgets_unsubscribe_and_uninstall": "Unsubscribe",
     "app.settings.widgets_rollback_action": "Restore This Version",
@@ -3103,11 +3103,14 @@
   "app.menu.widget_merged_bar_filter": "Showing components compatible with Dock or the status bar",
   "app.menu.widget_bar_filter": "Showing components compatible with {0}",
   "app.settings.taskbar_gpu_restart": "Taskbar personalization could not recover after the graphics device reset. Click this notification to restart SnowDesktop.",
-  "app.settings.widgets_workshop_subscriber_accounts": "Steam subscriber accounts: %s",
-  "app.settings.widgets_workshop_sync_partial": "Workshop sync was incomplete. Some entries could not be read or applied.",
+  "app.settings.widgets_workshop_subscriber_accounts": "Subscriber accounts: %s",
+  "app.settings.widgets_workshop_sync_partial": "Some local Workshop records could not be read. Readable entries still sync.",
   "app.settings.widgets_workshop_sync_read_failed": "Couldn't read Steam's local Workshop cache. Installed components were kept.",
   "app.settings.widgets_workshop_sync_affected_items": "Affected Workshop items: %s",
   "settings.widgets.workshop.notSubscribedForAccount": "The current Steam account does not subscribe to this item. The component was kept.",
   "settings.widgets.workshop.accountChanged": "Could not confirm the current Steam account. Check which account is signed in and try again.",
-  "settings.widgets.workshop.unsubscribedKeptComponent": "The current Steam account was unsubscribed. The local component was kept."
+  "settings.widgets.workshop.unsubscribedKeptComponent": "The current Steam account was unsubscribed. The local component was kept.",
+  "settings.widgets.workshop.uninstalledOffline": "The local copy was removed. It will return when a subscribed Steam account signs in.",
+  "app.settings.widgets_workshop_sync_package_issues": "Some components were skipped during package validation or installation.",
+  "app.settings.widgets_workshop_copy_logs": "Copy logs"
 }

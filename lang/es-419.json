@@ -137,7 +137,7 @@
   "app.settings.widgets_disable": "Deshabilitar",
   "app.settings.widgets_uninstall": "Desinstalar",
   "app.settings.widgets_uninstall_confirm": "¿Desinstalar este componente? Las instancias del escritorio se detendrán y los archivos se conservarán temporalmente por si necesitas restaurarlos.",
-  "app.settings.widgets_uninstall_workshop_confirm": "¿Cancelar la suscripción de la cuenta de Steam actual? El componente seguirá instalado mientras otras cuentas estén suscritas.",
+  "app.settings.widgets_uninstall_workshop_confirm": "Con Steam en línea, solo se cancela la suscripción de la cuenta actual. Si otra cuenta sigue suscrita, el componente se conserva. Sin conexión, se quita la copia local hasta que inicie sesión una cuenta suscrita.",
   "app.settings.widgets_uninstall_workshop_ok": "Se canceló la suscripción al Workshop y se desinstaló el componente.",
   "app.settings.widgets_unsubscribe_and_uninstall": "Cancelar suscripción",
   "app.settings.widgets_rollback_action": "Restaurar esta versión",
@@ -3103,11 +3103,14 @@
   "app.menu.widget_merged_bar_filter": "Solo componentes compatibles con el Dock o la barra de estado",
   "app.menu.widget_bar_filter": "Solo componentes compatibles con {0}",
   "app.settings.taskbar_gpu_restart": "No se pudo recuperar la personalización de la barra de tareas después del reinicio de la GPU. Haz clic en esta notificación para reiniciar SnowDesktop.",
-  "app.settings.widgets_workshop_subscriber_accounts": "Cuentas de Steam suscritas: %s",
-  "app.settings.widgets_workshop_sync_partial": "La sincronización de Workshop quedó incompleta. No se pudieron leer o aplicar algunos elementos.",
+  "app.settings.widgets_workshop_subscriber_accounts": "Cuentas suscritas: %s",
+  "app.settings.widgets_workshop_sync_partial": "No se pudieron leer algunos registros locales de Workshop. Los elementos legibles siguen sincronizándose.",
   "app.settings.widgets_workshop_sync_read_failed": "No se pudo leer la caché local de Steam Workshop. Se conservaron los componentes instalados.",
   "app.settings.widgets_workshop_sync_affected_items": "Elementos de Workshop afectados: %s",
   "settings.widgets.workshop.notSubscribedForAccount": "La cuenta de Steam actual no está suscrita a este elemento. Se conservó el componente.",
   "settings.widgets.workshop.accountChanged": "No se pudo confirmar la cuenta de Steam actual. Revisa con qué cuenta iniciaste sesión e inténtalo de nuevo.",
-  "settings.widgets.workshop.unsubscribedKeptComponent": "Se canceló la suscripción de la cuenta de Steam actual. Se conservó el componente local."
+  "settings.widgets.workshop.unsubscribedKeptComponent": "Se canceló la suscripción de la cuenta de Steam actual. Se conservó el componente local.",
+  "settings.widgets.workshop.uninstalledOffline": "Se quitó la copia local. Se restaurará cuando inicie sesión una cuenta de Steam suscrita.",
+  "app.settings.widgets_workshop_sync_package_issues": "Se omitieron algunos componentes durante la validación o la instalación del paquete.",
+  "app.settings.widgets_workshop_copy_logs": "Copiar registros"
 }

@@ -137,7 +137,7 @@
   "app.settings.widgets_disable": "Desativar",
   "app.settings.widgets_uninstall": "Desinstalar",
   "app.settings.widgets_uninstall_confirm": "Desinstalar este componente? As instâncias na área de trabalho serão interrompidas e os arquivos serão mantidos temporariamente caso você precise restaurá-los.",
-  "app.settings.widgets_uninstall_workshop_confirm": "Cancelar a inscrição da conta Steam atual? O componente continuará instalado enquanto outras contas estiverem inscritas.",
+  "app.settings.widgets_uninstall_workshop_confirm": "Com o Steam on-line, apenas a inscrição da conta atual é cancelada. Se outra conta continuar inscrita, o componente permanece instalado. Off-line, apenas a cópia local é removida até que uma conta inscrita entre.",
   "app.settings.widgets_uninstall_workshop_ok": "Assinatura da Oficina cancelada e componente desinstalado.",
   "app.settings.widgets_unsubscribe_and_uninstall": "Cancelar inscrição",
   "app.settings.widgets_rollback_action": "Restaurar esta versão",
@@ -3103,11 +3103,14 @@
   "app.menu.widget_merged_bar_filter": "Apenas componentes compatíveis com o Dock ou a barra de status",
   "app.menu.widget_bar_filter": "Apenas componentes compatíveis · {0}",
   "app.settings.taskbar_gpu_restart": "Não foi possível restaurar a personalização da barra de tarefas após a redefinição do dispositivo gráfico. Clique nesta notificação para reiniciar o SnowDesktop.",
-  "app.settings.widgets_workshop_subscriber_accounts": "Contas Steam inscritas: %s",
-  "app.settings.widgets_workshop_sync_partial": "A sincronização da Oficina ficou incompleta. Não foi possível ler ou aplicar alguns itens.",
+  "app.settings.widgets_workshop_subscriber_accounts": "Contas inscritas: %s",
+  "app.settings.widgets_workshop_sync_partial": "Não foi possível ler alguns registros locais da Oficina. Os itens legíveis continuam sendo sincronizados.",
   "app.settings.widgets_workshop_sync_read_failed": "Não foi possível ler o cache local da Oficina Steam. Os componentes instalados foram mantidos.",
   "app.settings.widgets_workshop_sync_affected_items": "Itens da Oficina afetados: %s",
   "settings.widgets.workshop.notSubscribedForAccount": "A conta Steam atual não está inscrita neste item. O componente foi mantido.",
   "settings.widgets.workshop.accountChanged": "Não foi possível confirmar a conta Steam atual. Verifique em qual conta você entrou e tente novamente.",
-  "settings.widgets.workshop.unsubscribedKeptComponent": "A inscrição da conta Steam atual foi cancelada. O componente local foi mantido."
+  "settings.widgets.workshop.unsubscribedKeptComponent": "A inscrição da conta Steam atual foi cancelada. O componente local foi mantido.",
+  "settings.widgets.workshop.uninstalledOffline": "A cópia local foi removida. Ela será restaurada quando uma conta Steam inscrita entrar.",
+  "app.settings.widgets_workshop_sync_package_issues": "Alguns componentes foram ignorados durante a validação ou instalação do pacote.",
+  "app.settings.widgets_workshop_copy_logs": "Copiar logs"
 }

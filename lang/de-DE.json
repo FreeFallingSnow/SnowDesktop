@@ -137,7 +137,7 @@
   "app.settings.widgets_disable": "Deaktivieren",
   "app.settings.widgets_uninstall": "Deinstallieren",
   "app.settings.widgets_uninstall_confirm": "Diese Komponente deinstallieren? Ihre Desktop-Instanzen werden angehalten und ihre Dateien werden vorübergehend zur Wiederherstellung aufbewahrt.",
-  "app.settings.widgets_uninstall_workshop_confirm": "Abonnement für das aktuelle Steam-Konto beenden? Die Komponente bleibt installiert, solange sie andere Konten abonniert haben.",
+  "app.settings.widgets_uninstall_workshop_confirm": "Wenn Steam online ist, endet nur das Abonnement des aktuellen Kontos. Solange andere Konten abonniert sind, bleibt die Komponente installiert. Offline wird nur die lokale Kopie entfernt, bis sich ein Konto mit Abonnement anmeldet.",
   "app.settings.widgets_uninstall_workshop_ok": "Workshop-Element abbestellt und Komponente deinstalliert.",
   "app.settings.widgets_unsubscribe_and_uninstall": "Abonnement beenden",
   "app.settings.widgets_rollback_action": "Diese Version wiederherstellen",
@@ -3103,11 +3103,14 @@
   "app.menu.widget_merged_bar_filter": "Nur Komponenten für Dock- oder Statusleiste",
   "app.menu.widget_bar_filter": "Nur Komponenten für {0}",
   "app.settings.taskbar_gpu_restart": "Die Taskleistenanpassung konnte nach dem Zurücksetzen des Grafikgeräts nicht wiederhergestellt werden. Klicken Sie auf diese Benachrichtigung, um SnowDesktop neu zu starten.",
-  "app.settings.widgets_workshop_subscriber_accounts": "Steam-Abonnentenkonten: %s",
-  "app.settings.widgets_workshop_sync_partial": "Die Workshop-Synchronisierung ist unvollständig. Einige Einträge konnten nicht gelesen oder angewendet werden.",
+  "app.settings.widgets_workshop_subscriber_accounts": "Abonnentenkonten: %s",
+  "app.settings.widgets_workshop_sync_partial": "Einige lokale Workshop-Einträge konnten nicht gelesen werden. Lesbare Einträge werden weiter synchronisiert.",
   "app.settings.widgets_workshop_sync_read_failed": "Der lokale Steam-Workshop-Cache konnte nicht gelesen werden. Installierte Komponenten wurden beibehalten.",
   "app.settings.widgets_workshop_sync_affected_items": "Betroffene Workshop-Elemente: %s",
   "settings.widgets.workshop.notSubscribedForAccount": "Das aktuelle Steam-Konto hat dieses Element nicht abonniert. Die Komponente wurde beibehalten.",
   "settings.widgets.workshop.accountChanged": "Das aktuelle Steam-Konto konnte nicht bestätigt werden. Prüfe das angemeldete Konto und versuche es erneut.",
-  "settings.widgets.workshop.unsubscribedKeptComponent": "Das Abonnement für das aktuelle Steam-Konto wurde beendet. Die lokale Komponente wurde beibehalten."
+  "settings.widgets.workshop.unsubscribedKeptComponent": "Das Abonnement für das aktuelle Steam-Konto wurde beendet. Die lokale Komponente wurde beibehalten.",
+  "settings.widgets.workshop.uninstalledOffline": "Die lokale Kopie wurde entfernt. Sie wird wiederhergestellt, sobald sich ein Steam-Konto mit Abonnement anmeldet.",
+  "app.settings.widgets_workshop_sync_package_issues": "Einige Komponenten wurden bei der Paketprüfung oder Installation übersprungen.",
+  "app.settings.widgets_workshop_copy_logs": "Protokolle kopieren"
 }

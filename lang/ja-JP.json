@@ -137,7 +137,7 @@
   "app.settings.widgets_disable": "無効化",
   "app.settings.widgets_uninstall": "アンインストール",
   "app.settings.widgets_uninstall_confirm": "このコンポーネントをアンインストールしますか？デスクトップ インスタンスは停止し、ファイルは復元する必要がある場合に備えて一時的に保存されます。",
-  "app.settings.widgets_uninstall_workshop_confirm": "現在の Steam アカウントの購読を解除しますか？ 他のアカウントが購読している間は、コンポーネントが保持されます。",
+  "app.settings.widgets_uninstall_workshop_confirm": "Steam がオンラインの場合は、現在のアカウントの購読だけを解除します。他のアカウントが購読中ならコンポーネントは残ります。オフラインの場合はローカルのコピーのみ削除し、購読中のアカウントでログインすると復元します。",
   "app.settings.widgets_uninstall_workshop_ok": "ワークショップのサブスクリプションを解除し、コンポーネントをアンインストールしました。",
   "app.settings.widgets_unsubscribe_and_uninstall": "購読を解除",
   "app.settings.widgets_rollback_action": "このバージョンを復元",
@@ -3103,11 +3103,14 @@
   "app.menu.widget_merged_bar_filter": "ドックバーまたはステータスバーに対応するコンポーネントのみ表示",
   "app.menu.widget_bar_filter": "{0}に対応するコンポーネントのみ表示",
   "app.settings.taskbar_gpu_restart": "グラフィックス デバイスのリセット後、タスクバーのカスタマイズを復元できませんでした。この通知をクリックして SnowDesktop を再起動してください。",
-  "app.settings.widgets_workshop_subscriber_accounts": "Steam の購読アカウント：%s",
-  "app.settings.widgets_workshop_sync_partial": "ワークショップの同期は一部しか完了していません。一部のアイテムを読み込めなかったか、適用できませんでした。",
+  "app.settings.widgets_workshop_subscriber_accounts": "購読アカウント：%s",
+  "app.settings.widgets_workshop_sync_partial": "一部のワークショップのローカル記録を読み込めませんでした。読み込めるアイテムは引き続き同期します。",
   "app.settings.widgets_workshop_sync_read_failed": "Steam ワークショップのローカルキャッシュを読み込めませんでした。インストール済みのコンポーネントは保持されています。",
   "app.settings.widgets_workshop_sync_affected_items": "影響を受けたワークショップアイテム：%s",
   "settings.widgets.workshop.notSubscribedForAccount": "現在の Steam アカウントはこのアイテムを購読していません。コンポーネントは保持されています。",
   "settings.widgets.workshop.accountChanged": "現在の Steam アカウントを確認できませんでした。ログイン中のアカウントを確認して、もう一度お試しください。",
-  "settings.widgets.workshop.unsubscribedKeptComponent": "現在の Steam アカウントの購読を解除しました。ローカルのコンポーネントは保持されています。"
+  "settings.widgets.workshop.unsubscribedKeptComponent": "現在の Steam アカウントの購読を解除しました。ローカルのコンポーネントは保持されています。",
+  "settings.widgets.workshop.uninstalledOffline": "ローカルのコピーを削除しました。購読中の Steam アカウントでログインすると復元します。",
+  "app.settings.widgets_workshop_sync_package_issues": "パッケージの検証またはインストール中に、一部のコンポーネントをスキップしました。",
+  "app.settings.widgets_workshop_copy_logs": "ログをコピー"
 }
