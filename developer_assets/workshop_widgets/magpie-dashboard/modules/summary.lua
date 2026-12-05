@@ -173,12 +173,15 @@ local function quotaRow(account, model, index, labels, colors, layout, now)
     return view.row(spec)
 end
 
-local function quotaRows(model, labels, copy, colors, width, height, tall)
+local function quotaRows(model, labels, copy, colors, width, bodyHeight, cardGap, tall)
     local slot = model.slots.quota
     local accounts, first, last, count = readings.accountPage(model, model.overviewAccountPage or 1, 12)
     if #accounts == 0 then return { controls.statusCard(copy, colors, slot, copy.noQuota) } end
     local nodes, names, now = {}, readings.accountNames(model), time.now()
-    local room = tall and count <= 4 and math.min(150, math.floor((height - 55 - (count - 1) * 8) / count))
+    local staleHeight = 19
+    local cardsHeight = bodyHeight - (count - 1) * cardGap
+    if slot.error then cardsHeight = cardsHeight - staleHeight - cardGap end
+    local room = tall and count <= 4 and math.min(150, math.floor(cardsHeight / count))
     if room and room < 86 then room = nil end
     for index, account in ipairs(accounts) do
         nodes[#nodes + 1] = quotaRow(account, model, index, labels, colors,
@@ -186,7 +189,7 @@ local function quotaRows(model, labels, copy, colors, width, height, tall)
     end
     if slot.error then
         nodes[#nodes + 1] = text("summary.quota.stale", copy.stale .. " · " .. copy[slot.error], 11,
-            colors.warning, { height = 19 })
+            colors.warning, { height = staleHeight })
     end
     local navigation
     if count > 12 then
@@ -320,39 +323,43 @@ function M.build(context, model)
     if context.theme.mode == "dark" then colors.card = 0x3C3C43 end
     local width, height = context.layoutSize.width - 24, context.layoutSize.height
     local tall = height >= 320 and width / height < 1.35
+    local headerInset, headerHeight, sectionGap, bottomInset = 11, 28, 8, 10
+    local cardGap = width < 220 and 5 or 8
+    local bodyHeight = height - headerInset - headerHeight - sectionGap - bottomInset
     local options = {}
     for index, mode in ipairs(readings.modes) do
         options[index] = { key = mode, label = labels[mode], value = mode }
     end
     local brand = width >= 244
-    local mode = view.select({ key = "summary.mode", width = brand and 79 or "fill", height = 28, options = options,
+    local mode = view.select({ key = "summary.mode", width = brand and 79 or "fill", height = headerHeight, options = options,
         selectedValue = model.overviewMode, expanded = model.overviewOpen == true, fontSize = 12,
         style = { foreground = colors.text, background = colors.card, cornerRadius = 8 },
         events = { click = { id = "summary.mode.open" }, change = { id = "summary.mode" } },
         accessibility = { label = l10n.tr("lua_widget.magpie_dashboard.overview_mode") } })
     local needsOrder = model.overviewMode == "quota" and #(model.slots.quota.data or {}) > 1
     local tools = {}
-    if brand then tools[1] = text("summary.brand", "Magpie", 17, colors.text, { height = 28, bold = true }) end
+    if brand then tools[1] = text("summary.brand", "Magpie", 17, colors.text, { height = headerHeight, bold = true }) end
     tools[#tools + 1] = mode
     if needsOrder then
         tools[#tools + 1] = controls.button("summary.order", l10n.tr("lua_widget.magpie_dashboard.order_short"),
-            "summary.order", nil, false, colors, "auto", 28)
+            "summary.order", nil, false, colors, "auto", headerHeight)
     end
-    tools[#tools + 1] = controls.button("details", copy.details, "details", nil, false, colors, "auto", 28)
+    tools[#tools + 1] = controls.button("details", copy.details, "details", nil, false, colors, "auto", headerHeight)
     local content, navigation
     local emphasis = tall and math.min(230, math.floor((height - 55) * 0.58)) or nil
-    if model.overviewMode == "quota" then content, navigation = quotaRows(model, labels, copy, colors, width, height, tall)
+    if model.overviewMode == "quota" then
+        content, navigation = quotaRows(model, labels, copy, colors, width, bodyHeight, cardGap, tall)
     elseif model.overviewMode == "usage" then content = usageOverview(model, labels, copy, colors, width, emphasis)
     else content = routingOverview(model, labels, copy, colors, width, emphasis) end
     local headerItems = { row("summary.header", tools, 6) }
     if navigation then headerItems[#headerItems + 1] = navigation end
     local themedHeader = view.column({ key = "summary.chrome", width = "fill",
-        padding = { left = 11, top = 11, right = 11 }, children = headerItems, gap = 5 })
+        padding = { horizontal = headerInset, top = headerInset }, children = headerItems, gap = 5 })
     local key = model.overviewMode .. "." .. (model.overviewMode == "quota" and (model.overviewAccountPage or 1) or 1)
     local body = view.scroll({ key = "summary.scroll." .. key, width = "fill", height = "fill", edgeFade = 12,
         children = { view.column({ key = "summary.content." .. key, width = "fill",
-            padding = { horizontal = 11, bottom = 10 }, children = content, gap = width < 220 and 5 or 8 }) } })
-    return view.column({ key = "summary", width = "fill", height = "fill", gap = 8,
+            padding = { horizontal = 11, bottom = bottomInset }, children = content, gap = cardGap }) } })
+    return view.column({ key = "summary", width = "fill", height = "fill", gap = sectionGap,
         children = { themedHeader, body } })
 end
 

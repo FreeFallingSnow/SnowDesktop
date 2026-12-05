@@ -19,16 +19,7 @@ function M.read(model)
 end
 
 function M.fields(hasBar)
-    local labels = readings.labels()
-    local fields = {
-        {
-            key = "overviewMode", type = "select", default = "quota", options = readings.modes,
-            group = hasGroups and "overview" or nil,
-            optionLabels = { labels.quota, labels.usage, labels.routing },
-            label = l10n.tr("lua_widget.magpie_dashboard.overview_mode"),
-            agentDescription = "Collapsed desktop view. Switches between current quotas, today's usage, and gateway routing. Each view shows every available summary metric. The full detail popup has independent navigation.",
-        },
-    }
+    local fields = {}
     if hasBar then
         local names = {}
         for index, interval in ipairs(intervals) do
@@ -44,7 +35,7 @@ function M.fields(hasBar)
     end
     local groups
     if hasGroups then
-        groups = { { id = "overview", label = l10n.tr("lua_widget.magpie_dashboard.settings_desktop") } }
+        groups = {}
         if hasBar then
             groups[#groups + 1] = { id = "bar", label = l10n.tr("lua_widget.magpie_dashboard.settings_bars"),
                 collapsible = true, defaultExpanded = true }

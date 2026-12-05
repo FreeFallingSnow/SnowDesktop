@@ -187,9 +187,10 @@ function M.render(context, model)
             local cx = left + radius + (inner and scale / 2 or 0)
             ring(cx, cy, radius, scale, progress, ink, light)
             if inner then
+                local ringValue = value:gsub("%%$", "")
                 local room = 2 * radius - 2 * scale
-                local font = valueFont * math.min(1, (room - scale) / valueWidth)
-                draw.text(cx, cy, value, font, ink, room, true, true, height, 1, nil, center)
+                local font = valueFont * math.min(1, (room - scale) / textWidth(ringValue, valueFont, true))
+                draw.text(cx, cy, ringValue, font, ink, room, true, true, height, 1, nil, center)
             end
         end
         if not inner then
