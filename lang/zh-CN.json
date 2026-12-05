@@ -3108,7 +3108,7 @@
   "settings.widgets.workshop.notSubscribedForAccount": "当前 Steam 账号未订阅此条目，已跳过退订并卸载本地副本。登录有订阅的账号后会恢复。",
   "settings.widgets.workshop.accountChanged": "无法确认当前 Steam 账号。请核对登录账号后重试。",
   "settings.widgets.workshop.uninstalledOffline": "已卸载本地副本。登录有订阅的 Steam 账号后会恢复。",
-  "app.settings.widgets_workshop_sync_package_issues": "部分组件在校验或安装时被跳过。",
+  "app.settings.widgets_workshop_sync_package_issues": "部分组件变更或订阅记录未能应用。可复制日志查看详情。",
   "app.settings.widgets_workshop_copy_logs": "复制日志",
   "app.collection_renderer.create_on_drop": "拖入项目即可新建{0}",
   "settings.gameMode.page": "游戏模式",

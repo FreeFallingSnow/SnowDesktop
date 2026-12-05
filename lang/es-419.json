@@ -3108,7 +3108,7 @@
   "settings.widgets.workshop.notSubscribedForAccount": "La cuenta de Steam actual no está suscrita. Se desinstaló la copia local sin modificar las suscripciones. Se restaurará cuando una cuenta suscrita inicie sesión.",
   "settings.widgets.workshop.accountChanged": "No se pudo confirmar la cuenta de Steam actual. Revisa con qué cuenta iniciaste sesión e inténtalo de nuevo.",
   "settings.widgets.workshop.uninstalledOffline": "Se quitó la copia local. Se restaurará cuando inicie sesión una cuenta de Steam suscrita.",
-  "app.settings.widgets_workshop_sync_package_issues": "Se omitieron algunos componentes durante la validación o la instalación del paquete.",
+  "app.settings.widgets_workshop_sync_package_issues": "No se pudieron aplicar algunos cambios de componentes o registros de suscripción. Copia el registro para ver los detalles.",
   "app.settings.widgets_workshop_copy_logs": "Copiar registros",
   "app.collection_renderer.create_on_drop": "Suelta elementos aquí para crear «{0}»",
   "settings.gameMode.page": "Modo de juego",

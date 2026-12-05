@@ -3108,7 +3108,7 @@
   "settings.widgets.workshop.notSubscribedForAccount": "現在の Steam アカウントはこのアイテムを購読していません。購読状態を変更せず、ローカルのコピーを削除しました。購読中のアカウントでサインインすると復元されます。",
   "settings.widgets.workshop.accountChanged": "現在の Steam アカウントを確認できませんでした。ログイン中のアカウントを確認して、もう一度お試しください。",
   "settings.widgets.workshop.uninstalledOffline": "ローカルのコピーを削除しました。購読中の Steam アカウントでログインすると復元します。",
-  "app.settings.widgets_workshop_sync_package_issues": "パッケージの検証またはインストール中に、一部のコンポーネントをスキップしました。",
+  "app.settings.widgets_workshop_sync_package_issues": "一部のコンポーネントの変更や購読記録を適用できませんでした。詳細を確認するにはログをコピーしてください。",
   "app.settings.widgets_workshop_copy_logs": "ログをコピー",
   "app.collection_renderer.create_on_drop": "項目をドロップして{0}を作成",
   "settings.gameMode.page": "ゲームモード",

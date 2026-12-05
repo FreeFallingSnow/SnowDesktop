@@ -3108,7 +3108,7 @@
   "settings.widgets.workshop.notSubscribedForAccount": "目前的 Steam 帳號未訂閱此項目，已略過取消訂閱並解除安裝本機副本。登入已訂閱的帳號後會恢復。",
   "settings.widgets.workshop.accountChanged": "無法確認目前的 Steam 帳號。請確認登入的帳號後再試一次。",
   "settings.widgets.workshop.uninstalledOffline": "已移除本機副本。登入已有訂閱的 Steam 帳號後會復原。",
-  "app.settings.widgets_workshop_sync_package_issues": "部分元件在驗證或安裝時被略過。",
+  "app.settings.widgets_workshop_sync_package_issues": "部分元件變更或訂閱記錄未能套用。可複製記錄以查看詳細資訊。",
   "app.settings.widgets_workshop_copy_logs": "複製記錄",
   "app.collection_renderer.create_on_drop": "拖入項目即可建立{0}",
   "settings.gameMode.page": "遊戲模式",
