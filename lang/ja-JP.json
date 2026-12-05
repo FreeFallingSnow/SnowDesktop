@@ -3129,5 +3129,9 @@
   "settings.gameMode.maskSection": "マスクする領域",
   "settings.calendar.displaySection": "カレンダーの表示",
   "settings.common.enableAndDisplays": "有効化と表示先",
-  "settings.screenTime.trackingSection": "使用時間の記録"
+  "settings.screenTime.trackingSection": "使用時間の記録",
+  "settings.gameMode.resourceTier": "リソース プロファイル",
+  "settings.gameMode.resourceTier.description": "リソース使用量を抑える設定では、ゲーム モードが約 3 秒続くと未使用のキャッシュを解放します。再表示時に必要なキャッシュを作り直します。",
+  "settings.gameMode.resourceTier.standard": "標準",
+  "settings.gameMode.resourceTier.low": "リソース使用量を抑える"
 }

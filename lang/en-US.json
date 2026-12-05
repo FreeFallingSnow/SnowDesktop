@@ -3129,5 +3129,9 @@
   "settings.gameMode.maskSection": "Masked areas",
   "settings.calendar.displaySection": "Calendar display",
   "settings.common.enableAndDisplays": "Enable and choose displays",
-  "settings.screenTime.trackingSection": "Tracking"
+  "settings.screenTime.trackingSection": "Tracking",
+  "settings.gameMode.resourceTier": "Resource profile",
+  "settings.gameMode.resourceTier.description": "Reduce resource usage frees idle caches after about 3 seconds in game mode. Caches are rebuilt as needed when content returns.",
+  "settings.gameMode.resourceTier.standard": "Standard",
+  "settings.gameMode.resourceTier.low": "Reduce resource usage"
 }

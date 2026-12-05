@@ -3129,5 +3129,9 @@
   "settings.gameMode.maskSection": "遮罩范围",
   "settings.calendar.displaySection": "日历显示",
   "settings.common.enableAndDisplays": "启用与显示范围",
-  "settings.screenTime.trackingSection": "使用时间统计"
+  "settings.screenTime.trackingSection": "使用时间统计",
+  "settings.gameMode.resourceTier": "资源优化档位",
+  "settings.gameMode.resourceTier.description": "减少占用档会在游戏模式持续约 3 秒后回收闲置缓存，恢复显示时按需重建。",
+  "settings.gameMode.resourceTier.standard": "标准",
+  "settings.gameMode.resourceTier.low": "减少占用"
 }

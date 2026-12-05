@@ -3129,5 +3129,9 @@
   "settings.gameMode.maskSection": "遮罩範圍",
   "settings.calendar.displaySection": "日曆顯示",
   "settings.common.enableAndDisplays": "啟用與顯示範圍",
-  "settings.screenTime.trackingSection": "使用時間統計"
+  "settings.screenTime.trackingSection": "使用時間統計",
+  "settings.gameMode.resourceTier": "資源最佳化等級",
+  "settings.gameMode.resourceTier.description": "減少用量模式會在遊戲模式持續約 3 秒後釋放閒置快取，恢復顯示時再依需求重建。",
+  "settings.gameMode.resourceTier.standard": "標準",
+  "settings.gameMode.resourceTier.low": "減少用量"
 }

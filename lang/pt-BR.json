@@ -3129,5 +3129,9 @@
   "settings.gameMode.maskSection": "Áreas com máscara",
   "settings.calendar.displaySection": "Exibição do calendário",
   "settings.common.enableAndDisplays": "Ativação e monitores",
-  "settings.screenTime.trackingSection": "Registro de uso"
+  "settings.screenTime.trackingSection": "Registro de uso",
+  "settings.gameMode.resourceTier": "Perfil de recursos",
+  "settings.gameMode.resourceTier.description": "O perfil de uso reduzido libera caches ociosos após cerca de 3 segundos no modo de jogo. Eles são recriados conforme necessário quando o conteúdo volta a ser exibido.",
+  "settings.gameMode.resourceTier.standard": "Padrão",
+  "settings.gameMode.resourceTier.low": "Reduzir o uso de recursos"
 }

@@ -3129,5 +3129,9 @@
   "settings.gameMode.maskSection": "Zones masquées",
   "settings.calendar.displaySection": "Affichage du calendrier",
   "settings.common.enableAndDisplays": "Activation et écrans",
-  "settings.screenTime.trackingSection": "Suivi"
+  "settings.screenTime.trackingSection": "Suivi",
+  "settings.gameMode.resourceTier": "Profil de ressources",
+  "settings.gameMode.resourceTier.description": "Le profil économe libère les caches inutilisés après environ 3 secondes en mode jeu. Ils sont recréés au besoin quand le contenu réapparaît.",
+  "settings.gameMode.resourceTier.standard": "Standard",
+  "settings.gameMode.resourceTier.low": "Réduire la consommation"
 }

@@ -3129,5 +3129,9 @@
   "settings.gameMode.maskSection": "Áreas con máscara",
   "settings.calendar.displaySection": "Visualización del calendario",
   "settings.common.enableAndDisplays": "Activación y pantallas",
-  "settings.screenTime.trackingSection": "Registro"
+  "settings.screenTime.trackingSection": "Registro",
+  "settings.gameMode.resourceTier": "Perfil de recursos",
+  "settings.gameMode.resourceTier.description": "El perfil de consumo reducido libera cachés sin uso tras unos 3 segundos en el modo de juego. Se vuelven a crear según sea necesario al mostrar el contenido.",
+  "settings.gameMode.resourceTier.standard": "Estándar",
+  "settings.gameMode.resourceTier.low": "Reducir el consumo"
 }

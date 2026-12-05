@@ -3129,5 +3129,9 @@
   "settings.gameMode.maskSection": "가릴 영역",
   "settings.calendar.displaySection": "달력 표시",
   "settings.common.enableAndDisplays": "활성화 및 표시 화면",
-  "settings.screenTime.trackingSection": "사용 시간 기록"
+  "settings.screenTime.trackingSection": "사용 시간 기록",
+  "settings.gameMode.resourceTier": "리소스 최적화 수준",
+  "settings.gameMode.resourceTier.description": "리소스 사용량 줄이기는 게임 모드가 약 3초간 지속되면 사용하지 않는 캐시를 해제합니다. 콘텐츠가 다시 표시되면 필요한 캐시를 재생성합니다.",
+  "settings.gameMode.resourceTier.standard": "표준",
+  "settings.gameMode.resourceTier.low": "리소스 사용량 줄이기"
 }

@@ -3129,5 +3129,9 @@
   "settings.gameMode.maskSection": "Abgedeckte Bereiche",
   "settings.calendar.displaySection": "Kalenderanzeige",
   "settings.common.enableAndDisplays": "Aktivierung und Bildschirme",
-  "settings.screenTime.trackingSection": "Erfassung"
+  "settings.screenTime.trackingSection": "Erfassung",
+  "settings.gameMode.resourceTier": "Ressourcenprofil",
+  "settings.gameMode.resourceTier.description": "Das sparsame Profil gibt nach etwa 3 Sekunden im Spielmodus ungenutzte Caches frei. Bei erneuter Anzeige werden sie nach Bedarf aufgebaut.",
+  "settings.gameMode.resourceTier.standard": "Standard",
+  "settings.gameMode.resourceTier.low": "Ressourcen sparen"
 }
