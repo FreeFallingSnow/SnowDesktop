@@ -30,7 +30,6 @@
 #include "status_bar_presentation.h"
 #include "status_bar_notification.h"
 #include "ui/render/bar_widget_placement_frame.h"
-#include "ui/render/game_mode_mask.h"
 #include "ui/render/native_tooltip.h"
 #include "ui/input/touch_input.h"
 #include "ui/input/private_pointer.h"
@@ -1579,8 +1578,6 @@ struct StatusBar::Impl
             RECT screenFrame{};
             GetWindowRect(hwnd, &screenFrame);
             OffsetRect(&adjacentClient, -screenFrame.left, -screenFrame.top);
-            if (owner.gameModeInformationMasked || (owner.gameModeDockMasked && mergedDockHeight > 0))
-                DrawGameModeBarMask(context, client, 0.f, appearance.contentTheme == 1, false);
             DrawStatusBarEdge(context, client, appearance, scale, monitorLayout.position,
                 adjacentClient, softenGlassEdge, adjacentClient);
         }
@@ -2932,6 +2929,20 @@ struct StatusBar::Impl
                 if (std::exchange(self->middleTrayPress, {}) && GetCapture() == window) ReleaseCapture();
                 self->lastMiddleTray.reset();
                 const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                if (message == WM_LBUTTONDOWN && self->InputAvailable() &&
+                    (self->owner.gameModeInformationMasked || self->owner.gameModeDockMasked))
+                {
+                    const auto masks = StatusBarGameModeMaskBounds(self->items);
+                    const auto mask = std::ranges::find_if(masks, [point](const RECT& bounds) {
+                        return PtInRect(&bounds, point) != FALSE;
+                    });
+                    if (mask != masks.end())
+                    {
+                        const auto onActivated = self->owner.activate;
+                        if (onActivated) onActivated(StatusBarAction::ExitGameMode, window, *mask);
+                        return 0;
+                    }
+                }
                 const bool doubleClick = message == WM_LBUTTONDBLCLK && self->interaction.IsDoubleClickTarget(self->items, point);
                 if (self->owner.tray) self->owner.tray->CancelFocusReturn();
                 if (self->interaction.Press(self->items, point, message == WM_RBUTTONDOWN, doubleClick,

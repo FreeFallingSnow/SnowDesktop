@@ -533,6 +533,15 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_LBUTTONDOWN:
     {
         const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        if (gameMode_.active && hwnd == hwnd_ && !handlingFloatingPopupInput_ &&
+            !handlingFloatingDockInput_ && !GetDockContainerAtPoint(pt) &&
+            !IsPointOccludedByOpenPopup(pt) && !IsPointOccludedByLuaWidgetPanel(pt) &&
+            !dragSession_.IsActive() && !dragDropController_.IsTransportActive() &&
+            std::ranges::any_of(gridPages_, [&](const auto& page) { return PtInRect(&page.bounds, pt); }))
+        {
+            ExitGameMode();
+            return 0;
+        }
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt))
         {
             // Hidden wallpaper bypasses the regular outside-click routing.

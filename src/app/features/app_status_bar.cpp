@@ -1639,6 +1639,11 @@ void DesktopApp::SyncStatusBar()
     {
         statusBar_ = std::make_unique<snowdesktop::StatusBar>(systemDataProvider_,
             [this](snowdesktop::StatusBarAction action, HWND owner, RECT anchor) {
+                if (action == snowdesktop::StatusBarAction::ExitGameMode)
+                {
+                    ExitGameMode();
+                    return;
+                }
                 // Sample once at the input boundary. Deferred activation must
                 // not reinterpret either an ordinary click or a Ctrl click.
                 action = snowdesktop::ResolveStatusBarClick(action, (GetKeyState(VK_CONTROL) & 0x8000) != 0,

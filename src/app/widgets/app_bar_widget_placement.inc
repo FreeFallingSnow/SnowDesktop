@@ -1502,6 +1502,11 @@ bool DesktopApp::RouteDockBarWidgetPointer(HWND source, UINT message, WPARAM key
 {
     const POINT screen{desktop.x + virtualLeft_, desktop.y + virtualTop_};
     const auto* dock = GetDockContainerAtPoint(desktop);
+    if (message == WM_LBUTTONDOWN && dock && dock->GameModeMaskContains(desktop))
+    {
+        ExitGameMode();
+        return true;
+    }
     if (dock)
         if (auto hit = dock->WidgetAtPoint(desktop))
         {

@@ -34,7 +34,7 @@ struct TrayDragFeedback
 enum class StatusBarAction { Calendar, Tray, Network, Audio, Power, ControlCenter, Settings, Menu, QuickSearch, SystemMenu, None, Notifications, Cpu, Memory, Gpu, Traffic, Dismiss, SystemControlCenter, TaskView, SystemCalendar, InputMethod, InputMethodMenu, InputMethodPanel,
     MenuTime, MenuTray, MenuNetwork, MenuAudio, MenuPower, MenuControlCenter, MenuQuickSearch, MenuSystem, MenuTaskView, MenuCpu, MenuMemory, MenuGpu, MenuTraffic, SystemInputMethodPanel, ShowDesktop,
     MenuInputMethod, MenuNotifications, MenuForegroundAppName, TrayDragHover,
-    ProcessorPower, DiskIo, MenuProcessorPower, MenuDiskIo, Widget, MenuShowDesktop };
+    ProcessorPower, DiskIo, MenuProcessorPower, MenuDiskIo, Widget, MenuShowDesktop, ExitGameMode };
 inline bool IsStatusBarContextMenuAction(StatusBarAction action)
 {
     return action == StatusBarAction::Menu || action == StatusBarAction::MenuInputMethod ||

@@ -3,6 +3,7 @@
 #include "common/utils.h"
 #include "app/dock/dock_platform_helpers.h"
 #include "dock/dock_fullscreen_policy.h"
+#include "navigation/navigation_settings.h"
 #include "platform/foreground_fullscreen.h"
 #include "system/status_bar/status_bar.h"
 #include "ui/render/native_tooltip.h"
@@ -13,9 +14,9 @@
 void DesktopApp::ApplyGameModeSettings()
 {
     const auto& settings = generalSettings_.gameMode;
-    if (controlHwnd_ && (!gameMode_.hotkeyRegistered ||
-            gameMode_.hotkeyModifiers != settings.hotkeyModifiers ||
-            gameMode_.hotkeyVirtualKey != settings.hotkeyVirtualKey))
+    const bool shortcutChanged = gameMode_.hotkeyModifiers != settings.hotkeyModifiers ||
+        gameMode_.hotkeyVirtualKey != settings.hotkeyVirtualKey;
+    if (controlHwnd_ && (!gameMode_.hotkeyRegistered || shortcutChanged))
     {
         if (gameMode_.hotkeyRegistered)
             UnregisterHotKey(controlHwnd_, kGameModeHotkeyId);
@@ -28,18 +29,20 @@ void DesktopApp::ApplyGameModeSettings()
     }
     if (!settings.automatic) gameMode_.suppressedProcess = 0;
     RefreshGameMode();
+    if (shortcutChanged && gameMode_.active && hwnd_)
+        InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
-bool DesktopApp::GameModeAutoMatches(HWND foreground)
+DesktopApp::GameModeTrigger DesktopApp::GetAutomaticGameModeTrigger(HWND foreground)
 {
     const auto& settings = generalSettings_.gameMode;
-    if (!settings.automatic || !foreground) return false;
+    if (!settings.automatic || !foreground) return GameModeTrigger::None;
     if (!IsWindowVisible(foreground) || IsIconic(foreground) ||
-        snowdesktop::fullscreen::IsShellWindow(foreground)) return false;
+        snowdesktop::fullscreen::IsShellWindow(foreground)) return GameModeTrigger::None;
 
     DWORD process = 0;
     GetWindowThreadProcessId(foreground, &process);
-    if (!process || process == GetCurrentProcessId()) return false;
+    if (!process || process == GetCurrentProcessId()) return GameModeTrigger::None;
     const auto matches = [&](const std::vector<std::wstring>& paths, const std::wstring& path) {
         return !path.empty() && std::any_of(paths.begin(), paths.end(), [&](const auto& entry) {
             return snowdesktop::dock_fullscreen::SameExecutable(entry, path);
@@ -54,9 +57,10 @@ bool DesktopApp::GameModeAutoMatches(HWND foreground)
     if (gameMode_.executable.empty() && (!settings.games.empty() || !settings.fullscreenExclusions.empty()))
         gameMode_.executable = snowdesktop::dock_fullscreen::NormalizeExecutable(QueryDockProcessExecutablePath(process));
     const auto& path = gameMode_.executable;
-    if (matches(settings.games, path)) return true;
-    return settings.anyFullscreen && !matches(settings.fullscreenExclusions, path) &&
-        snowdesktop::fullscreen::ObserveWindow(foreground).has_value();
+    if (matches(settings.games, path)) return GameModeTrigger::ListedGame;
+    if (settings.anyFullscreen && !matches(settings.fullscreenExclusions, path) &&
+        snowdesktop::fullscreen::ObserveWindow(foreground).has_value()) return GameModeTrigger::Fullscreen;
+    return GameModeTrigger::None;
 }
 
 void DesktopApp::RefreshGameMode()
@@ -66,9 +70,9 @@ void DesktopApp::RefreshGameMode()
     DWORD process = 0;
     if (foreground) GetWindowThreadProcessId(foreground, &process);
     if (process && process != gameMode_.suppressedProcess) gameMode_.suppressedProcess = 0;
-    const bool automatic = process && process != gameMode_.suppressedProcess &&
-        GameModeAutoMatches(foreground);
-    ApplyGameModePresentation(gameMode_.manual || automatic);
+    const auto automatic = process && process != gameMode_.suppressedProcess
+        ? GetAutomaticGameModeTrigger(foreground) : GameModeTrigger::None;
+    ApplyGameModePresentation(gameMode_.manual ? GameModeTrigger::Shortcut : automatic);
 }
 
 void DesktopApp::QueueGameModeFullscreenRefresh(HWND window)
@@ -86,33 +90,42 @@ void DesktopApp::ToggleGameModeHotkey(UINT modifiers, UINT virtualKey)
 {
     if (!gameMode_.hotkeyRegistered || (modifiers & ~MOD_NOREPEAT) != gameMode_.hotkeyModifiers ||
         virtualKey != gameMode_.hotkeyVirtualKey) return;
-    const HWND foreground = GetForegroundWindow();
-    const bool automatic = GameModeAutoMatches(foreground);
     if (gameMode_.active)
     {
-        gameMode_.manual = false;
-        if (automatic) GetWindowThreadProcessId(foreground, &gameMode_.suppressedProcess);
+        ExitGameMode();
+        return;
     }
-    else
-    {
-        gameMode_.suppressedProcess = 0;
-        gameMode_.manual = !automatic;
-    }
+    gameMode_.suppressedProcess = 0;
+    gameMode_.manual = GetAutomaticGameModeTrigger(GetForegroundWindow()) == GameModeTrigger::None;
     RefreshGameMode();
 }
 
-void DesktopApp::ApplyGameModePresentation(bool active)
+void DesktopApp::ExitGameMode()
 {
+    if (!gameMode_.active) return;
+    gameMode_.manual = false;
+    const HWND foreground = GetForegroundWindow();
+    if (GetAutomaticGameModeTrigger(foreground) != GameModeTrigger::None)
+        GetWindowThreadProcessId(foreground, &gameMode_.suppressedProcess);
+    RefreshGameMode();
+}
+
+void DesktopApp::ApplyGameModePresentation(GameModeTrigger trigger)
+{
+    const bool active = trigger != GameModeTrigger::None;
     const bool dockMasked = active && generalSettings_.gameMode.maskDockWidgets;
     const bool informationMasked = active && generalSettings_.gameMode.maskStatusInformation;
     const bool desktopChanged = gameMode_.active != active;
     const bool dockChanged = gameMode_.dockMasked != dockMasked;
     const bool informationChanged = gameMode_.informationMasked != informationMasked;
-    if (!desktopChanged && !dockChanged && !informationChanged) return;
+    const bool triggerChanged = gameMode_.trigger != trigger;
+    if (!desktopChanged && !dockChanged && !informationChanged && !triggerChanged) return;
+    gameMode_.trigger = trigger;
     gameMode_.active = active;
     gameMode_.dockMasked = dockMasked;
     gameMode_.informationMasked = informationMasked;
-    SyncBarWidgetRuntime();
+    if (desktopChanged || dockChanged || informationChanged) SyncBarWidgetRuntime();
+    if (triggerChanged && hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
     if (desktopChanged)
     {
         if (active)
@@ -127,7 +140,6 @@ void DesktopApp::ApplyGameModePresentation(bool active)
             if (popupWidgetIndex_ < widgets_.size() && !dockFolderPopupOpen_)
                 CloseCollectionPopup();
         }
-        if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
     }
     if (dockChanged)
     {
@@ -148,8 +160,37 @@ void DesktopApp::DrawGameModeMask(ID2D1DeviceContext* context, RECT bounds, UINT
     const auto ink = hc ? snowdesktop::NativeTooltipSystemColor(COLOR_WINDOWTEXT)
         : D2D1::ColorF(light ? 0x333333 : 0xe8e8e8);
     DrawD2DFilledRectangle(context, bounds, fill, D2D1::ColorF(0, 0.0f));
-    if (label)
-        DrawD2DTextEllipsis(context, _LW("settings.gameMode.page"), bounds,
-            GetCollectionPopupTextFormat(scale * 1.5f, true), ink, DWRITE_TEXT_ALIGNMENT_CENTER,
-            DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
+    if (!label) return;
+    const auto titleHeight = static_cast<LONG>(36.f * scale);
+    const auto lineHeight = static_cast<LONG>(21.f * scale);
+    const auto center = bounds.top + (bounds.bottom - bounds.top) / 2;
+    RECT line{ bounds.left, center - (titleHeight + lineHeight * 3) / 2, bounds.right, 0 };
+    const auto drawLine = [&](const std::wstring& text, LONG height, float fontScale, bool bold) {
+        line.bottom = line.top + height;
+        DrawD2DTextEllipsis(context, text, line, GetCollectionPopupTextFormat(scale * fontScale, bold),
+            ink, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
+        line.top = line.bottom;
+    };
+    drawLine(_LW("settings.gameMode.page"), titleHeight, 1.5f, true);
+    switch (gameMode_.trigger)
+    {
+    case GameModeTrigger::Shortcut:
+        drawLine(_LW("settings.gameMode.overlay.shortcut"), lineHeight, 1.f, false);
+        break;
+    case GameModeTrigger::ListedGame:
+        drawLine(_LW("settings.gameMode.overlay.listedGame"), lineHeight, 1.f, false);
+        break;
+    case GameModeTrigger::Fullscreen:
+        drawLine(_LW("settings.gameMode.overlay.fullscreen"), lineHeight, 1.f, false);
+        break;
+    case GameModeTrigger::None:
+        break;
+    }
+    NavigationSettings shortcut{};
+    shortcut.modifiers = generalSettings_.gameMode.hotkeyModifiers;
+    shortcut.virtualKey = generalSettings_.gameMode.hotkeyVirtualKey;
+    const auto chord = shortcut.virtualKey
+        ? FormatNavigationHotkey(shortcut) : _LW("app.settings.hotkey_not_set");
+    drawLine(std::wstring(_LW("app.settings.hotkey")) + L" · " + chord, lineHeight, 1.f, false);
+    drawLine(_LW("settings.gameMode.overlay.dismiss"), lineHeight, 1.f, false);
 }

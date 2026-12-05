@@ -3010,6 +3010,17 @@ std::optional<snowdesktop::DockWidgetPlacementHit> DockContainer::WidgetDropTarg
     return hit;
 }
 
+bool DockContainer::GameModeMaskContains(POINT point) const
+{
+    if (!app_ || !app_->gameMode_.dockMasked || IsMergedWithStatusBar()) return false;
+    const bool showGuides = app_->barWidgetDropGuides_.dock;
+    const RECT guidePanel = showGuides ? GetVisualPanelBounds(app_->lastMousePoint_) : RECT{};
+    const auto regions = LayoutWidgetRegions(true, showGuides ? &guidePanel : nullptr);
+    return std::ranges::any_of(regions, [point](const auto& region) {
+        return !region.items.empty() && PtInRect(&region.viewport, point);
+    });
+}
+
 std::optional<snowdesktop::DockWidgetItemHit> DockContainer::WidgetAtPoint(POINT point) const
 {
     if (app_->gameMode_.dockMasked) return {};
@@ -4582,16 +4593,17 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, const RECT* d
     {
         if (IsMergedWithStatusBar()) return;
         const auto appearance = app_->CurrentDockAppearance(monitor);
-        RECT mask = GetVisualIslandBounds(app_->lastMousePoint_);
-        for (const auto& region : regions)
-            if (!region.items.empty()) UnionRect(&mask, &mask, &region.viewport);
-        RECT dirty{};
         HIGHCONTRASTW contrast{sizeof(contrast)};
         const bool highContrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
             (contrast.dwFlags & HCF_HIGHCONTRASTON);
-        if (!damage || IntersectRect(&dirty, &mask, damage))
-            DrawGameModeBarMask(context, mask, IsEdgeAttached() ? 0.f : appearance.cornerRadius,
-                appearance.contentTheme == 1, highContrast);
+        for (const auto& region : regions)
+        {
+            RECT dirty{};
+            if (!region.items.empty() && (!damage || IntersectRect(&dirty, &region.viewport, damage)))
+                DrawGameModeBarMask(context, app_->dwriteFactory_.Get(), region.viewport,
+                    IsEdgeAttached() ? 0.f : appearance.cornerRadius, dpi / 96.f,
+                    appearance.contentTheme == 1, highContrast);
+        }
         return;
     }
     const auto axis = vertical ? ScrollContentAxis::Vertical : ScrollContentAxis::Horizontal;

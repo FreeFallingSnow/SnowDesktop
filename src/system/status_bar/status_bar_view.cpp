@@ -1,6 +1,7 @@
 #include "ui/render/app_font.h"
 #include "ui/render/bar_widget_placement_frame.h"
 #include "ui/render/d2d_drawing.h"
+#include "ui/render/game_mode_mask.h"
 #include "ui/render/icon_backdrop_clip.h"
 #include "status_bar_view.h"
 #include "dock/dock_widget_regions.h"
@@ -1471,6 +1472,36 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
     if (showDesktopIndex) items[*showDesktopIndex].bounds = showDesktopBounds;
     return S_OK;
 }
+std::vector<RECT> StatusBarGameModeMaskBounds(std::span<const StatusBarItem> items)
+{
+    if (std::ranges::none_of(items, &StatusBarItem::gameModeMasked)) return {};
+    std::vector<const StatusBarItem*> positioned;
+    positioned.reserve(items.size());
+    for (const auto& item : items)
+        if (!IsRectEmpty(&item.bounds)) positioned.push_back(&item);
+    std::ranges::sort(positioned, {}, [](const auto* item) { return item->bounds.left; });
+
+    std::vector<RECT> masks;
+    const StatusBarItem* previous = nullptr;
+    const auto isDockWidget = [](const auto& item) {
+        return item.widget && IsDockWidgetPosition(item.widget->position);
+    };
+    for (const auto* item : positioned)
+    {
+        if (item->gameModeMasked)
+        {
+            if (previous && previous->gameModeMasked && previous->left == item->left &&
+                isDockWidget(*previous) == isDockWidget(*item) &&
+                item->bounds.left - masks.back().right <= item->bounds.bottom - item->bounds.top)
+                UnionRect(&masks.back(), &masks.back(), &item->bounds);
+            else
+                masks.push_back(item->bounds);
+        }
+        previous = item;
+    }
+    return masks;
+}
+
 HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, std::vector<StatusBarItem>& items,
     UINT w, UINT h, float scale, const PersonalizationSettings& a, const StatusBarPalette& palette,
     std::optional<std::size_t> hovered, bool keyboardFocusVisible, std::size_t focused, bool mergedDock,
@@ -1765,6 +1796,12 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                 context->DrawRoundedRectangle(inset, brush.Get(), 1.f);
         }
         if (activeScroll) context->PopLayer();
+        for (const auto& mask : StatusBarGameModeMaskBounds(items))
+        {
+            RECT dirty{};
+            if (!updateBounds || IntersectRect(&dirty, &mask, updateBounds))
+                DrawGameModeBarMask(context, text, mask, 0.f, scale, a.contentTheme == 1, hc);
+        }
     }
     return S_OK;
 }

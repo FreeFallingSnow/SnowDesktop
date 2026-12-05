@@ -176,6 +176,7 @@ public:
     std::optional<snowdesktop::DockWidgetPlacementHit> WidgetDropTarget(
         POINT point, const std::wstring& incomingId) const;
     std::optional<snowdesktop::DockWidgetItemHit> WidgetAtPoint(POINT point) const;
+    bool GameModeMaskContains(POINT point) const;
     struct WidgetRefreshDamage
     {
         RECT bounds{};

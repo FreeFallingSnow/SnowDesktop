@@ -1386,9 +1386,11 @@ private:
     void ApplyGameModeSettings();
     void RefreshGameMode();
     void QueueGameModeFullscreenRefresh(HWND window);
+    enum class GameModeTrigger { None, Shortcut, ListedGame, Fullscreen };
     void ToggleGameModeHotkey(UINT modifiers, UINT virtualKey);
-    [[nodiscard]] bool GameModeAutoMatches(HWND foreground);
-    void ApplyGameModePresentation(bool active);
+    void ExitGameMode();
+    [[nodiscard]] GameModeTrigger GetAutomaticGameModeTrigger(HWND foreground);
+    void ApplyGameModePresentation(GameModeTrigger trigger);
     void DrawGameModeMask(ID2D1DeviceContext* context, RECT bounds, UINT dpi,
         int contentTheme, bool label);
     /** @brief 按通用设置注册“切换桌面穿透”全局快捷键。 */
@@ -4428,6 +4430,7 @@ private:
     {
         bool manual = false;
         bool active = false;
+        GameModeTrigger trigger = GameModeTrigger::None;
         bool dockMasked = false;
         bool informationMasked = false;
         bool refreshQueued = false;
