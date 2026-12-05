@@ -77,18 +77,20 @@ local function pointerAxis(geometry, pointer)
     return pointer.y and pointer.y-geometry.cy
 end
 
-local function focusOffset(model, index, offset)
+local function focusOffset(model, index, offset, flat)
     local item = index and model.items[index].id
+    local strength = item and 1 or 0
     if item ~= model.focusedItem then
         local from = model.drawnFocus or 0
+        local fromStrength = model.drawnStrength or 0
         model.focusedItem = item
-        model.focusTransition = from ~= offset and animation.requestFrame(HOVER_FRAME)
-            and {from=from,elapsed=0} or nil
+        model.focusTransition = (from ~= offset or flat and fromStrength ~= strength)
+            and animation.requestFrame(HOVER_FRAME) and {from=from,strength=fromStrength,elapsed=0} or nil
     end
     local transition = model.focusTransition
-    if not transition then return offset end
+    if not transition then return offset,strength end
     local blend = 1-(1-transition.elapsed/HOVER_MS)^3
-    return transition.from+(offset-transition.from)*blend
+    return transition.from+(offset-transition.from)*blend,transition.strength+(strength-transition.strength)*blend
 end
 
 local function render(_, model)
@@ -106,7 +108,7 @@ local function render(_, model)
     end
     local count = #model.items
     if count == 0 then
-        model.drawnFocus,model.focusedItem,model.focusTransition = nil,nil,nil
+        model.drawnFocus,model.drawnStrength,model.focusedItem,model.focusTransition = nil,nil,nil,nil
         model.hitLayout,model.hitCards = nil,nil
         artwork.visible(model.covers,nil)
         if model.revision then
@@ -122,12 +124,13 @@ local function render(_, model)
     local images, pending = {}, {}
     if not model.preview then artwork.readPermissions(model.covers) end
     local pointer = model.pointer
+    local match = pointer and (pointer.item or pointer.position == model.position and pointer.nearest)
     local focus = {
-        matches=pointer and pointer.item and function(index) return model.items[index].id == pointer.item end,
+        matches=match and function(index) return model.items[index].id == match end,
         axis=pointerAxis(geometry,pointer),
-        resolve=function(index,offset) return focusOffset(model,index,offset) end,
+        resolve=function(index,offset) return focusOffset(model,index,offset,geometry.flat) end,
     }
-    local cards,focalOffset,fade = carousel.cards(geometry,model.position,count,function(index)
+    local cards,focalOffset,fade,strength = carousel.cards(geometry,model.position,count,function(index)
         local item = model.items[index]
         if model.preview then
             images[index] = samples[geometry.format][item.id]
@@ -136,7 +139,7 @@ local function render(_, model)
         end
         return images[index]
     end,focus)
-    model.drawnFocus = focalOffset
+    model.drawnFocus,model.drawnStrength = focalOffset,strength
     if not model.preview then
         model.hitLayout,model.hitCards = geometry,cards
         local firstMissing
@@ -203,6 +206,7 @@ local function pointerChanged(model, event)
     if not item and pointer and model.hitLayout then
         local nearest = carousel.closest(model.hitCards,pointerAxis(model.hitLayout,pointer))
         item = nearest and model.items[nearest.index].id
+        pointer.nearest,pointer.position = item,model.position
     end
     if model.focusedItem ~= item then widget.invalidate() end
 end
@@ -272,6 +276,7 @@ local function event(_, model, e)
         model.launch = nil
         animation.cancelFrame(LAUNCH_FRAME)
         model.pointer,model.focusedItem,model.focusTransition,model.drawnFocus = nil,nil,nil,nil
+        model.drawnStrength = nil
         model.hitLayout,model.hitCards = nil,nil
         animation.cancelFrame(HOVER_FRAME)
     end
@@ -307,7 +312,7 @@ return widget.define({
             l10n.tr("lua_widget.game_cover_carousel.arrangement_leading"),
             l10n.tr("lua_widget.game_cover_carousel.arrangement_trailing"),
             l10n.tr("lua_widget.game_cover_carousel.arrangement_flat")},
-        agentDescription="Controls spacing and how the deck sits inside the widget. Centered stack overlaps cards around the widget's center. Top or left aligned stack places the deck near the top edge when scrolling sideways and the left edge when scrolling vertically. Bottom or right aligned stack uses the opposite edge. In aligned stacks the free edge staggers slightly with depth. Stacks show complete pairs around the settled wheel position. Flat gives cards a narrow gap and fades overflowing covers at the viewport edges on supported hosts. All arrangements shift the visual focus to the card under the pointer, or the closest card along the scroll axis in empty areas. Hover acts in place and preserves the scroll position. The default is the centered stack.",
+        agentDescription="Controls spacing and how the deck sits inside the widget. Centered stack overlaps cards around the widget's center. Top or left aligned stack places the deck near the top edge when scrolling sideways and the left edge when scrolling vertically. Bottom or right aligned stack uses the opposite edge. In aligned stacks the free edge staggers slightly with depth. Short stacks show complete pairs within the clear area. Flat has no default visual focus and keeps an equal gap between card edges during hover. All layouts fade covers into the viewport edges on supported hosts. Hover shifts visual focus to the card under the pointer, or the closest card along the scroll axis in empty areas, while preserving the wheel position. The default is the centered stack.",
     }}},
     setup=setup,render=render,event=event,menu=menu,
 })

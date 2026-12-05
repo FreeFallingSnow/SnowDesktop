@@ -86,7 +86,7 @@ function style.paint(card, item, image, launchProgress)
             title(item.title,x+w/2,y+h*0.81,w-r*2,math.min(20,short*0.20),false)
         end
     else
-        paintTemplate(item,x,y,w,h,r,card.front)
+        paintTemplate(item,x,y,w,h,r,card.front or card.flat)
     end
     if depth > 0 then
         draw.rect(x,y,w,h,0x172034,r,0.14*depth)
