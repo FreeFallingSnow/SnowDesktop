@@ -7,6 +7,8 @@ local LAUNCH_FRAME = "carousel.launch"
 local HOVER_FRAME = "carousel.hover"
 local LAUNCH_MS = 340
 local HOVER_MS = 110
+local EDGE_FADE = widget.hasFeature("draw.clip.edgeFade")
+local HOVER_MOVE = widget.hasFeature("interaction.pointerHoverMove")
 local centerInk = {x="center",y="center"}
 local chooseCoverIcon = utf8.char(0xE71A) -- image_add_20_regular
 local clearCoverIcon = utf8.char(0xF19F) -- arrow_reset_20_regular
@@ -47,20 +49,46 @@ local function syncCollection(model)
         model.byId[item.id] = item
         if item.id == previous then model.position,model.target = i-1,i-1 end
     end
-    if model.hovered and not model.byId[model.hovered] then model.hovered = nil end
+    if model.pointer and model.pointer.item and not model.byId[model.pointer.item] then
+        model.pointer.item = nil
+    end
     artwork.refreshItems(model.covers)
 end
 
-local function region(card, item)
+local function region(card, item, width, height)
+    local x,y = math.max(0,card.x),math.max(0,card.y)
+    local w = math.min(width,card.x+card.w)-x
+    local h = math.min(height,card.y+card.h)-y
+    if w <= 0 or h <= 0 then return end
     interaction.region({
         key="game."..item.id,
-        shape={type="roundedRect",x=card.x,y=card.y,width=card.w,height=card.h,radius=card.radius},
+        shape={type="roundedRect",x=x,y=y,width=w,height=h,radius=math.min(card.radius,w/2,h/2)},
         cursor="hand", tooltip=item.title, focusable=true,
         events={click={id="cover.select",value=item.id},doubleClick={id="cover.launch",value=item.id},
             wheel={id="carousel.wheel"},contextMenu={id="cover.menu",value=item.id},
-            pointerEnter={id="cover.hover",value=item.id},pointerLeave={id="cover.leave",value=item.id}},
+            pointerEnter={id="carousel.pointer",value=item.id},pointerLeave={id="carousel.leave"}},
         accessibility={role="button",label=item.title},
     })
+end
+
+local function pointerAxis(geometry, pointer)
+    if not pointer then return end
+    if geometry.horizontal then return pointer.x and pointer.x-geometry.cx end
+    return pointer.y and pointer.y-geometry.cy
+end
+
+local function focusOffset(model, index, offset)
+    local item = index and model.items[index].id
+    if item ~= model.focusedItem then
+        local from = model.drawnFocus or 0
+        model.focusedItem = item
+        model.focusTransition = from ~= offset and animation.requestFrame(HOVER_FRAME)
+            and {from=from,elapsed=0} or nil
+    end
+    local transition = model.focusTransition
+    if not transition then return offset end
+    local blend = 1-(1-transition.elapsed/HOVER_MS)^3
+    return transition.from+(offset-transition.from)*blend
 end
 
 local function render(_, model)
@@ -70,13 +98,16 @@ local function render(_, model)
     if not model.preview then
         interaction.region({
             key="collection.open", shape={type="rect",x=0,y=0,width=w,height=h},
-            events={click={id="collection.open"},wheel={id="carousel.wheel"}},
+            events={click={id="collection.open"},wheel={id="carousel.wheel"},
+                pointerEnter={id="carousel.pointer"},pointerLeave={id="carousel.leave"},
+                pointerMove=HOVER_MOVE and {id="carousel.pointer"} or nil},
             accessibility={role="button",label=l10n.tr("lua_widget.game_cover_carousel.open")},
         })
     end
     local count = #model.items
     if count == 0 then
-        model.drawnFocus = nil
+        model.drawnFocus,model.focusedItem,model.focusTransition = nil,nil,nil
+        model.hitLayout,model.hitCards = nil,nil
         artwork.visible(model.covers,nil)
         if model.revision then
             local fg = widget.theme().contentTheme == 1 and 0x233247 or 0xF5F8FF
@@ -87,16 +118,16 @@ local function render(_, model)
     end
     local preference = storage.get("coverFormat")
     if preference ~= "portrait" and preference ~= "landscape" then preference = "auto" end
-    local geometry = carousel.layout(w,h,preference,storage.get("arrangement"))
+    local geometry = carousel.layout(w,h,preference,storage.get("arrangement"),EDGE_FADE)
     local images, pending = {}, {}
     if not model.preview then artwork.readPermissions(model.covers) end
-    local focus = {matches=function(index) return model.items[index].id == model.hovered end}
-    local transition = model.focusTransition
-    if transition then
-        focus.from = transition.from
-        focus.blend = 1-(1-transition.elapsed/HOVER_MS)^3
-    end
-    local cards,focalOffset = carousel.cards(geometry,model.position,count,function(index)
+    local pointer = model.pointer
+    local focus = {
+        matches=pointer and pointer.item and function(index) return model.items[index].id == pointer.item end,
+        axis=pointerAxis(geometry,pointer),
+        resolve=function(index,offset) return focusOffset(model,index,offset) end,
+    }
+    local cards,focalOffset,fade = carousel.cards(geometry,model.position,count,function(index)
         local item = model.items[index]
         if model.preview then
             images[index] = samples[geometry.format][item.id]
@@ -107,6 +138,7 @@ local function render(_, model)
     end,focus)
     model.drawnFocus = focalOffset
     if not model.preview then
+        model.hitLayout,model.hitCards = geometry,cards
         local firstMissing
         for i=#cards,1,-1 do
             firstMissing = pending[cards[i].index]
@@ -114,13 +146,15 @@ local function render(_, model)
         end
         artwork.visible(model.covers,firstMissing)
     end
+    if fade then draw.pushClip(0,0,w,h,fade) end
     for _,card in ipairs(cards) do
         local item = model.items[card.index]
         local launch = model.launch
         local progress = launch and launch.item == item.id and launch.elapsed/LAUNCH_MS or nil
         cardStyle.paint(card,item,images[card.index],progress)
-        if not model.preview then region(card,item) end
+        if not model.preview then region(card,item,w,h) end
     end
+    if fade then draw.popClip() end
 end
 
 local function snap(model)
@@ -162,17 +196,15 @@ local function animateLaunch(model, event)
     widget.invalidate()
 end
 
-local function hover(model, item, entered)
-    local previous = model.hovered
-    if entered then
-        if previous == item then return end
-        model.hovered = item
-    else
-        if previous ~= item then return end
-        model.hovered = nil
+local function pointerChanged(model, event)
+    local pointer = event and {item=event.value,x=event.x,y=event.y} or nil
+    model.pointer = pointer
+    local item = pointer and pointer.item
+    if not item and pointer and model.hitLayout then
+        local nearest = carousel.closest(model.hitCards,pointerAxis(model.hitLayout,pointer))
+        item = nearest and model.items[nearest.index].id
     end
-    model.focusTransition = animation.requestFrame(HOVER_FRAME) and {from=model.drawnFocus or 0,elapsed=0} or nil
-    widget.invalidate()
+    if model.focusedItem ~= item then widget.invalidate() end
 end
 
 local function animateHover(model, event)
@@ -192,6 +224,8 @@ local function action(model, event)
     elseif id == "collection.open" then
         model.clicked = nil
         widget.openCollection()
+    elseif id == "carousel.pointer" or id == "carousel.leave" then
+        pointerChanged(model,id == "carousel.pointer" and event or nil)
     else
         local item = model.byId and model.byId[event.value]
         if not item then return end
@@ -199,8 +233,6 @@ local function action(model, event)
             artwork.choose(model.covers,item.id)
         elseif id == "cover.clear" then
             artwork.clear(model.covers,item.id)
-        elseif id == "cover.hover" or id == "cover.leave" then
-            hover(model,item.id,id == "cover.hover")
         elseif (id == "cover.launch" and model.clicked == item.id or
                 id == "cover.select" and event.source == "keyboard") and item.availability == "available" then
             local request = task.start("shell.openItem",{ref=item.reference})
@@ -239,7 +271,8 @@ local function event(_, model, e)
         animation.cancelFrame(FRAME)
         model.launch = nil
         animation.cancelFrame(LAUNCH_FRAME)
-        model.hovered,model.focusTransition,model.drawnFocus = nil,nil,nil
+        model.pointer,model.focusedItem,model.focusTransition,model.drawnFocus = nil,nil,nil,nil
+        model.hitLayout,model.hitCards = nil,nil
         animation.cancelFrame(HOVER_FRAME)
     end
 end
@@ -274,7 +307,7 @@ return widget.define({
             l10n.tr("lua_widget.game_cover_carousel.arrangement_leading"),
             l10n.tr("lua_widget.game_cover_carousel.arrangement_trailing"),
             l10n.tr("lua_widget.game_cover_carousel.arrangement_flat")},
-        agentDescription="Controls spacing and how size changes are aligned. Centered stack overlaps cards and centers their height or width. Top or left aligned stack keeps the top edge fixed when scrolling sideways and the left edge fixed when scrolling vertically. Bottom or right aligned stack fixes the opposite edge. In aligned stacks, the free edge staggers slightly with depth. Flat gives individual cards their own space. All arrangements use the same foreground size, lighting and surrounding depth when the visual focus moves from the wheel center to a hovered card. Hover acts in place and preserves the scroll position. The default is the centered stack.",
+        agentDescription="Controls spacing and how the deck sits inside the widget. Centered stack overlaps cards around the widget's center. Top or left aligned stack places the deck near the top edge when scrolling sideways and the left edge when scrolling vertically. Bottom or right aligned stack uses the opposite edge. In aligned stacks the free edge staggers slightly with depth. Stacks show complete pairs around the settled wheel position. Flat gives cards a narrow gap and fades overflowing covers at the viewport edges on supported hosts. All arrangements shift the visual focus to the card under the pointer, or the closest card along the scroll axis in empty areas. Hover acts in place and preserves the scroll position. The default is the centered stack.",
     }}},
     setup=setup,render=render,event=event,menu=menu,
 })
