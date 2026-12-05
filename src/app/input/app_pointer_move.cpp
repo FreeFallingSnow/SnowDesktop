@@ -78,9 +78,10 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
         return;
 
     POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-    if (quickNavigation_->open) return;
+    auto* dock = GetDockContainerAtPoint(pt);
+    if (quickNavigation_->open && !dock) return;
     if (RouteDockBarWidgetPointer(hwnd_, WM_MBUTTONDOWN, wp, pt)) return;
-    if (auto* dock = GetDockContainerAtPoint(pt))
+    if (dock)
     {
         BeginDockMiddleClick(*dock, pt, wp);
         return;

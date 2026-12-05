@@ -6,6 +6,7 @@
 #include "dock/dock_launch_animation.h"
 #include "dock/dock_settings.h"
 #include "desktop/desktop_source.h"
+#include "app/navigation/quick_navigation_state.h"
 #include "app/shell/shell_icon_request.h"
 #include "dock_platform_helpers.h"
 #include "dock_running_app_pin_rules.h"
@@ -328,7 +329,8 @@ void DesktopApp::OpenDockMiddleClickEntry(const DockMiddleClickEntry& entry, POI
     const auto& [type, reference] = entry;
     if (type == DockEntryType::QuickSearch)
     {
-        OpenQuickNavigation(QuickNavigationInvocationSource::DockSearch);
+        OpenQuickNavigation(QuickNavigationInvocationSource::DockSearch,
+            POINT{point.x + virtualLeft_, point.y + virtualTop_});
         return;
     }
     if (type == DockEntryType::DesktopItem)
@@ -432,6 +434,10 @@ void DesktopApp::FinishDockMiddleClick(POINT point, WPARAM buttons)
     middleButtonWidgetMove_ = false;
     ClearDockPressedState();
     if (hasCapture) ReleaseCapturePreservingPointerState();
+
+    const bool opensDockTarget = !runningLaunchPath.empty() ||
+        (entry && entry->first != DockEntryType::QuickSearch);
+    if (opensDockTarget && quickNavigation_->open) CloseQuickNavigation(false);
 
     if (entry)
         OpenDockMiddleClickEntry(*entry, point);
