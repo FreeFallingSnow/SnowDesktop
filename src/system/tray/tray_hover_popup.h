@@ -2,12 +2,13 @@
 
 #include <windows.h>
 #include <array>
+#include <cstddef>
 
 namespace snowdesktop::tray
 {
 UINT HoverPopupChangedMessage();
 
-// UI-thread observer for a single hovered tray icon.
+// UI-thread observer for a hovered tray icon and the previews it leaves visible.
 class HoverPopup
 {
 public:
@@ -31,12 +32,15 @@ private:
     bool IntersectsAnchor(HWND window) const;
     bool IsNearAnchor(HWND window) const;
     void StopWatching();
-    void ClearRetainedPreview();
+    void ClearRetainedPreviews();
+    static constexpr std::size_t kPopupSlots = 4;
     struct Popup
     {
         HWND window = nullptr;
         bool positionRequested = false;
+        bool observedShow = false;
     };
+    bool IsObservedPreview(const Popup& popup) const;
     void AvoidRow(Popup& popup, const RECT& bounds) const;
     HWND receiver_ = nullptr;
     HWND target_ = nullptr;
@@ -50,13 +54,17 @@ private:
     bool firstShowArmed_ = false;
     bool wpsHover_ = false;
     HWINEVENTHOOK hook_ = nullptr;
-    std::array<Popup, 4> shown_{};
-    struct RetainedPreview
+    std::array<Popup, kPopupSlots> shown_{};
+    struct PreviewIdentity
     {
         HWND window = nullptr;
+        DWORD thread = 0;
+    };
+    struct RetainedObservation
+    {
         HWINEVENTHOOK hook = nullptr;
         DWORD process = 0;
-        DWORD thread = 0;
+        std::array<PreviewIdentity, kPopupSlots> previews{};
     } retained_;
 };
 }
