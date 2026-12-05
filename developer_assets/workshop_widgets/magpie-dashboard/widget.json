@@ -10,7 +10,7 @@
   "license": "MIT",
   "name": "Magpie Dashboard",
   "nameKey": "lua_widget.magpie_dashboard.name",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "View Magpie quotas, usage, and routing on your desktop.",
   "descriptionKey": "lua_widget.magpie_dashboard.description",
   "defaultSize": {
@@ -107,7 +107,9 @@
   "locales": {
     "en-US": {
       "lua_widget.magpie_dashboard.bar_accounts": "Bar accounts",
+      "lua_widget.magpie_dashboard.bar_items_help": "Choose quota windows or balances. Select one to keep it fixed or several to rotate.",
       "lua_widget.magpie_dashboard.bar_hide_name": "Hide provider name",
+      "lua_widget.magpie_dashboard.bar_hide_name_help": "Available when all selected items belong to one account. Rotation across accounts shows provider names.",
       "lua_widget.magpie_dashboard.bar_back": "Back to details",
       "lua_widget.magpie_dashboard.bar_accounts_help": "Open Bar accounts from the Dock or status bar. Select one to keep it fixed or several to rotate.",
       "lua_widget.magpie_dashboard.name": "Magpie Dashboard",
@@ -196,7 +198,9 @@
     },
     "zh-CN": {
       "lua_widget.magpie_dashboard.bar_accounts": "栏位账户",
+      "lua_widget.magpie_dashboard.bar_items_help": "可分别勾选额度周期和余额。勾一个固定显示，勾多个按间隔轮播。",
       "lua_widget.magpie_dashboard.bar_hide_name": "隐藏供应商名称",
+      "lua_widget.magpie_dashboard.bar_hide_name_help": "所选项目属于同一个账户时可用。跨账户轮播时显示供应商名称。",
       "lua_widget.magpie_dashboard.bar_back": "返回详情",
       "lua_widget.magpie_dashboard.bar_accounts_help": "点击 Dock 或状态栏中的组件，在「栏位账户」里勾选。勾一个固定显示，勾多个按间隔轮播。",
       "lua_widget.magpie_dashboard.name": "Magpie 面板",
@@ -285,7 +289,9 @@
     },
     "zh-TW": {
       "lua_widget.magpie_dashboard.bar_accounts": "欄位帳戶",
+      "lua_widget.magpie_dashboard.bar_items_help": "可分別勾選額度週期和餘額。勾一個固定顯示，勾多個依間隔輪播。",
       "lua_widget.magpie_dashboard.bar_hide_name": "隱藏供應商名稱",
+      "lua_widget.magpie_dashboard.bar_hide_name_help": "所選項目屬於同一個帳戶時可用。跨帳戶輪播時顯示供應商名稱。",
       "lua_widget.magpie_dashboard.bar_back": "返回詳細資料",
       "lua_widget.magpie_dashboard.bar_accounts_help": "點選 Dock 或狀態列中的元件，再到「欄位帳戶」勾選。勾一個固定顯示，勾多個依間隔輪播。",
       "lua_widget.magpie_dashboard.name": "Magpie 面板",
@@ -374,7 +380,9 @@
     },
     "de-DE": {
       "lua_widget.magpie_dashboard.bar_accounts": "Leistenkonten",
+      "lua_widget.magpie_dashboard.bar_items_help": "Wähle Kontingentzeiträume oder Guthaben. Ein Eintrag bleibt fest, mehrere wechseln sich ab.",
       "lua_widget.magpie_dashboard.bar_hide_name": "Anbieternamen ausblenden",
+      "lua_widget.magpie_dashboard.bar_hide_name_help": "Verfügbar, wenn alle ausgewählten Einträge zu einem Konto gehören. Beim Wechsel zwischen Konten bleiben Anbieternamen sichtbar.",
       "lua_widget.magpie_dashboard.bar_back": "Zurück zu den Details",
       "lua_widget.magpie_dashboard.bar_accounts_help": "Öffne die Leistenkonten im Dock oder in der Statusleiste. Wähle ein Konto für eine feste Anzeige oder mehrere für den Wechsel.",
       "lua_widget.magpie_dashboard.name": "Magpie-Übersicht",
@@ -463,7 +471,9 @@
     },
     "es-419": {
       "lua_widget.magpie_dashboard.bar_accounts": "Cuentas de la barra",
+      "lua_widget.magpie_dashboard.bar_items_help": "Elige períodos de cuota o saldos. Selecciona uno para fijarlo o varios para alternarlos.",
       "lua_widget.magpie_dashboard.bar_hide_name": "Ocultar el nombre del proveedor",
+      "lua_widget.magpie_dashboard.bar_hide_name_help": "Disponible cuando todos los elementos seleccionados pertenecen a una cuenta. Al alternar entre cuentas se muestran los proveedores.",
       "lua_widget.magpie_dashboard.bar_back": "Volver a los detalles",
       "lua_widget.magpie_dashboard.bar_accounts_help": "Abre Cuentas de la barra desde el Dock o la barra de estado. Marca una cuenta para fijarla o varias para alternarlas.",
       "lua_widget.magpie_dashboard.name": "Panel de Magpie",
@@ -552,7 +562,9 @@
     },
     "es-ES": {
       "lua_widget.magpie_dashboard.bar_accounts": "Cuentas de la barra",
+      "lua_widget.magpie_dashboard.bar_items_help": "Elige períodos de cuota o saldos. Selecciona uno para fijarlo o varios para alternarlos.",
       "lua_widget.magpie_dashboard.bar_hide_name": "Ocultar el nombre del proveedor",
+      "lua_widget.magpie_dashboard.bar_hide_name_help": "Disponible cuando todos los elementos seleccionados pertenecen a una cuenta. Al alternar entre cuentas se muestran los proveedores.",
       "lua_widget.magpie_dashboard.bar_back": "Volver a los detalles",
       "lua_widget.magpie_dashboard.bar_accounts_help": "Abre Cuentas de la barra desde el Dock o la barra de estado. Selecciona una cuenta para fijarla o varias para alternarlas.",
       "lua_widget.magpie_dashboard.name": "Panel de Magpie",
@@ -641,7 +653,9 @@
     },
     "fr-FR": {
       "lua_widget.magpie_dashboard.bar_accounts": "Comptes de la barre",
+      "lua_widget.magpie_dashboard.bar_items_help": "Choisissez les périodes de quota ou les soldes. Cochez un élément pour le garder affiché ou plusieurs pour les faire défiler.",
       "lua_widget.magpie_dashboard.bar_hide_name": "Masquer le nom du fournisseur",
+      "lua_widget.magpie_dashboard.bar_hide_name_help": "Disponible si tous les éléments sélectionnés appartiennent au même compte. Le défilement entre comptes affiche le nom des fournisseurs.",
       "lua_widget.magpie_dashboard.bar_back": "Retour aux détails",
       "lua_widget.magpie_dashboard.bar_accounts_help": "Ouvrez Comptes de la barre depuis le Dock ou la barre d’état. Cochez un compte pour le garder affiché ou plusieurs pour les faire défiler.",
       "lua_widget.magpie_dashboard.name": "Tableau de bord Magpie",
@@ -730,7 +744,9 @@
     },
     "ja-JP": {
       "lua_widget.magpie_dashboard.bar_accounts": "バーのアカウント",
+      "lua_widget.magpie_dashboard.bar_items_help": "利用枠の期間または残高を選べます。1 件なら固定表示し、複数なら順番に表示します。",
       "lua_widget.magpie_dashboard.bar_hide_name": "プロバイダー名を非表示",
+      "lua_widget.magpie_dashboard.bar_hide_name_help": "選択項目が同じアカウントに属する場合に使えます。異なるアカウントを切り替える場合はプロバイダー名を表示します。",
       "lua_widget.magpie_dashboard.bar_back": "詳細に戻る",
       "lua_widget.magpie_dashboard.bar_accounts_help": "Dock またはステータスバーから「バーのアカウント」を開きます。1 件を選ぶと固定表示し、複数を選ぶと順番に表示します。",
       "lua_widget.magpie_dashboard.name": "Magpie ダッシュボード",
@@ -819,7 +835,9 @@
     },
     "ko-KR": {
       "lua_widget.magpie_dashboard.bar_accounts": "표시줄 계정",
+      "lua_widget.magpie_dashboard.bar_items_help": "한도 기간이나 잔액을 선택하세요. 하나를 선택하면 고정되고, 여러 개를 선택하면 순서대로 표시됩니다.",
       "lua_widget.magpie_dashboard.bar_hide_name": "공급자 이름 숨기기",
+      "lua_widget.magpie_dashboard.bar_hide_name_help": "선택한 항목이 모두 같은 계정에 속할 때 사용할 수 있습니다. 계정을 전환할 때는 공급자 이름을 표시합니다.",
       "lua_widget.magpie_dashboard.bar_back": "상세 정보로 돌아가기",
       "lua_widget.magpie_dashboard.bar_accounts_help": "Dock 또는 상태 표시줄에서 ‘표시줄 계정’을 여세요. 하나를 선택하면 고정되고, 여러 개를 선택하면 순서대로 표시됩니다.",
       "lua_widget.magpie_dashboard.name": "Magpie 대시보드",
@@ -908,7 +926,9 @@
     },
     "pt-BR": {
       "lua_widget.magpie_dashboard.bar_accounts": "Contas da barra",
+      "lua_widget.magpie_dashboard.bar_items_help": "Escolha períodos de cota ou saldos. Selecione um para fixá-lo ou vários para alternar entre eles.",
       "lua_widget.magpie_dashboard.bar_hide_name": "Ocultar o nome do provedor",
+      "lua_widget.magpie_dashboard.bar_hide_name_help": "Disponível quando todos os itens selecionados pertencem à mesma conta. Ao alternar entre contas, os nomes dos provedores são exibidos.",
       "lua_widget.magpie_dashboard.bar_back": "Voltar aos detalhes",
       "lua_widget.magpie_dashboard.bar_accounts_help": "Abra Contas da barra pelo Dock ou pela barra de status. Selecione uma conta para fixá-la ou várias para alternar entre elas.",
       "lua_widget.magpie_dashboard.name": "Painel do Magpie",
@@ -999,6 +1019,7 @@
   "preview": "workshop-preview.png",
   "optionalFeatures": [
     "settings.dynamicOptions",
+    "settings.multiSelect.countCondition",
     "widget.bar"
   ]
 }

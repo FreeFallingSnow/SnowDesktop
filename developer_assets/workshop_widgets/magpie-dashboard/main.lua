@@ -355,7 +355,7 @@ local function action(context, model, event)
         model.nextPopover = nil
         widget.openPanel({ title = l10n.tr("lua_widget.magpie_dashboard.name"), width = 456, height = 510 })
     elseif id == "bar.options" then
-        if model.nativeBarSettings then widget.openSettings()
+        if model.barUsesNativeSettings then widget.openSettings()
         else
             model.barOptionsOpen = not model.barOptionsOpen
             widget.invalidate()
@@ -363,7 +363,7 @@ local function action(context, model, event)
     elseif id == "bar.account" and bar.check(model, value, event.checked) then
         armBar(model)
         widget.invalidate()
-    elseif id == "bar.hideName" and #model.barItems == 1 then
+    elseif id == "bar.hideName" and model.barSelectionCount == 1 then
         model.barHideName = event.checked == true
         storage.set("barHideName", model.barHideName)
         widget.invalidate()

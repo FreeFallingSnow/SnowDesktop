@@ -167,6 +167,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "settings.dynamicOptions",
     "settings.groups",
     "settings.multiSelect",
+    "settings.multiSelect.countCondition",
     "settings.presets.showWhen",
     "settings.range",
     "settings.secretReference",

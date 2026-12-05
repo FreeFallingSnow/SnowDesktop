@@ -693,11 +693,12 @@ static bool ValidateSettingConditionsAndConstraints(
                 condition.key + "'";
             return false;
         }
-        const bool contains = condition.operation == "contains" ||
-            condition.operation == "notContains";
-        if (contains != (sourceSetting.type == "multiSelect"))
+        const bool countEquals = condition.operation == "countEquals";
+        const bool testsMultiSelect = countEquals ||
+            condition.operation == "contains" || condition.operation == "notContains";
+        if (testsMultiSelect != (sourceSetting.type == "multiSelect"))
         {
-            if (contains || (!existenceOnly &&
+            if (testsMultiSelect || (!existenceOnly &&
                     sourceSetting.type == "multiSelect"))
             {
                 error = owner + " uses an incompatible condition for '" +
@@ -705,7 +706,24 @@ static bool ValidateSettingConditionsAndConstraints(
                 return false;
             }
         }
-        if ((sourceSetting.type == "select" ||
+        if (countEquals)
+        {
+            double count = 0;
+            if (!snowdesktop::widget_runtime::ParseFiniteSettingNumber(
+                    condition.values.front(), count) ||
+                count < 0 || count > 64 || count != std::floor(count))
+            {
+                error = owner + " countEquals must use an integer from 0 through 64";
+                return false;
+            }
+            if (condition.values.size() == 2 &&
+                (condition.values[1].empty() || condition.values[1].size() > 8))
+            {
+                error = owner + " countEquals group separator must have 1 to 8 bytes";
+                return false;
+            }
+        }
+        else if ((sourceSetting.type == "select" ||
                 sourceSetting.type == "multiSelect") && !existenceOnly)
         {
             for (const auto& expected : condition.values)

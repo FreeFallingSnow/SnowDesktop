@@ -90,8 +90,8 @@
 
 ---@class SnowSettingCondition
 ---@field key string Stable key of another declared setting field.
----@field operator 'equals'|'notEquals'|'oneOf'|'notOneOf'|'contains'|'notContains'|'set'|'unset'|'truthy'|'falsy'
----@field value? string|number|boolean|(string|number|boolean)[] Required by comparison operators and omitted by set/unset/truthy/falsy.
+---@field operator 'equals'|'notEquals'|'oneOf'|'notOneOf'|'contains'|'notContains'|'countEquals'|'set'|'unset'|'truthy'|'falsy'
+---@field value? string|number|boolean|(string|number|boolean)[] Required by comparison operators and omitted by set/unset/truthy/falsy. countEquals takes an integer from 0 through 64 for a multiSelect source, or {count, separator} to count distinct value prefixes.
 
 ---@class SnowSettingField
 ---@field key string

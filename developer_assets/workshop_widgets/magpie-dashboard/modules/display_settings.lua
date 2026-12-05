@@ -1,5 +1,6 @@
 local readings = module.require("modules/readouts.lua")
 local hasGroups = widget.hasFeature("settings.groups")
+local hasCountCondition = widget.hasFeature("settings.multiSelect.countCondition")
 local M = {}
 local intervals = { "5", "10", "20", "30" }
 
@@ -49,12 +50,15 @@ function M.fields(hasBar, nativeBarSettings)
             fields[#fields + 1] = {
                 key = "barAccounts", type = "multiSelect", dynamicOptions = true, default = {},
                 group = group, label = l10n.tr("lua_widget.magpie_dashboard.bar_accounts"),
-                agentDescription = "Magpie accounts available in this instance's Dock or status bar. One selected account stays fixed; multiple accounts rotate in quota list order. An empty selection leaves the bar without a reading. Reset to use the first available account automatically.",
+                description = l10n.tr("lua_widget.magpie_dashboard.bar_items_help"),
+                agentDescription = "Magpie quota windows and balances available in this instance's Dock or status bar. Each account can have separate hourly, weekly, monthly or other windows and a balance. One selected item stays fixed; several rotate in the order shown. Clear all choices to leave the bar empty, or reset to use the first available account's primary reading.",
             }
             fields[#fields + 1] = {
                 key = "barHideName", type = "bool", default = false,
                 group = group, label = l10n.tr("lua_widget.magpie_dashboard.bar_hide_name"),
-                agentDescription = "Hide the visible provider name when exactly one account is selected. The name remains in the hover tooltip and in the rotation when several accounts are selected.",
+                description = l10n.tr("lua_widget.magpie_dashboard.bar_hide_name_help"),
+                enabledWhen = hasCountCondition and { key = "barAccounts", operator = "countEquals", value = { 1, "/" } } or nil,
+                agentDescription = "Hide the visible provider name when exactly one account is selected. With no account or several accounts this setting is unavailable and its saved value is retained. Provider names remain in hover tooltips and in multi-account rotation.",
             }
         end
         local names = {}
@@ -66,7 +70,7 @@ function M.fields(hasBar, nativeBarSettings)
             group = group,
             label = l10n.tr("lua_widget.magpie_dashboard.bar_cycle"),
             description = not nativeBarSettings and l10n.tr("lua_widget.magpie_dashboard.bar_accounts_help") or nil,
-            agentDescription = "Time between selected accounts in the Dock or status bar while visible. One account stays fixed; two or more rotate in quota list order. The bar shows remaining quota when available, otherwise the account balance.",
+            agentDescription = "Time between selected quota windows or balances in the Dock or status bar while visible. One selection stays fixed; multiple selections rotate in the order shown.",
         }
     end
     local groups

@@ -3651,6 +3651,8 @@ settings = {
 - `dependsOn="key"` 是 `enabledWhen={key="key", operator="truthy"}` 的简写，两者不能并用；
 - `showWhen` 为 false 时不渲染字段，`enabledWhen` 为 false 时保留但禁止编辑；两者都保留已有值；
 - `equals/notEquals/contains/notContains` 接收一个 `value`，`oneOf/notOneOf` 接收 1-64 个值；
+- `countEquals` 比较 `multiSelect` 的已选项数量，`value` 为 0 到 64 的整数。使用前探测 `settings.multiSelect.countCondition`。
+  `value={数量, 分隔符}` 改为按组选中计数。每个选项取第一个分隔符前的前缀，缺少分隔符时用完整值。分隔符长度为 1 到 8 字节。
 - `set/unset/truthy/falsy` 不接收 `value`；`contains/notContains` 只用于 multiSelect，select 与
   multiSelect 的比较值必须来自其稳定 `options`；
 - password、file/folder handle 与实体 reference 只能参与 `set/unset/truthy/falsy`，条件不会

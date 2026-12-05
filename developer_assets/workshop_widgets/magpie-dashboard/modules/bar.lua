@@ -3,89 +3,131 @@ local controls = module.require("modules/ui.lua")
 local M = {}
 local center = { x = "center", y = "center" }
 
-local function accountReading(account)
-    local window = readings.window(account)
-    if not window then
-        for _, candidate in ipairs(account.windows) do
-            if candidate.left ~= nil or candidate.unlimited then
-                if not window or not candidate.unlimited then window = candidate end
-                if not candidate.unlimited then break end
-            end
-        end
+local function quotaReading(window)
+    if window.unlimited then
+        return "∞", l10n.tr("lua_widget.magpie_dashboard.unlimited"), 1
     end
-    if window then
-        if window.unlimited then
-            return "∞", l10n.tr("lua_widget.magpie_dashboard.unlimited"), 1
-        end
-        local percent = window.left
-        local value = readings.number(percent) .. "%"
-        if percent > 0 and percent < 1 then value = "<1%"
-        elseif percent < 100 and percent > 99 then value = ">99%" end
-        return value, readings.windowTitle(window) .. " · " .. readings.number(percent, 1) .. "%", percent / 100
-    end
-    if account.balance then
-        local amount, unit, compact = readings.balanceValue(account.balance)
-        return (compact or amount) .. (unit or ""), account.balance
-    end
+    local percent = window.left
+    local value = readings.number(percent) .. "%"
+    if percent > 0 and percent < 1 then value = "<1%"
+    elseif percent < 100 and percent > 99 then value = ">99%" end
+    return value, readings.number(percent, 1) .. "%", percent / 100
 end
 
-local function syncSettings(model, automatic)
+local function addAccountChoices(choices, account, name, group, balanceLabel)
+    local primary, finite, unlimited
+    local preferred = readings.window(account)
+    local duplicates = {}
+    for _, window in ipairs(account.windows) do
+        if window.left ~= nil or window.unlimited then
+            local key = group .. "/q" .. readings.orderKey(window.historyLabel .. "\n" .. (window.family or ""))
+            duplicates[key] = (duplicates[key] or 0) + 1
+            local index = duplicates[key]
+            local period = readings.windowTitle(window)
+            if index > 1 then
+                key = key .. "." .. index
+                period = period .. " · " .. readings.number(index)
+            end
+            local value, hint, progress = quotaReading(window)
+            local choice = { key = key, name = name, account = group, period = period,
+                value = value, hint = hint, progress = progress }
+            choices[#choices + 1] = choice
+            if window == preferred then primary = choice end
+            if window.unlimited then unlimited = unlimited or choice
+            else finite = finite or choice end
+        end
+    end
+    local balance
+    if account.balance then
+        local amount, unit, compact = readings.balanceValue(account.balance)
+        balance = { key = group .. "/balance", name = name, account = group, period = balanceLabel,
+            value = (compact or amount) .. (unit or ""), hint = account.balance }
+        choices[#choices + 1] = balance
+    end
+    return primary or finite or unlimited or balance
+end
+
+local function saveSelection(model, selected)
+    local ids = {}
+    for id in pairs(selected) do ids[#ids + 1] = id end
+    table.sort(ids)
+    storage.set("barAccounts", ids)
+    model.barAccounts = selected
+end
+
+local function syncSettings(model, automatic, copy)
     if not model.nativeBarSettings then return end
-    local options, labels, seen = {}, {}, {}
+    local options, labels, seen, missing = {}, {}, {}, {}
     for _, choice in ipairs(model.barChoices) do
-        options[#options + 1], labels[#labels + 1] = choice.key, choice.name
+        options[#options + 1], labels[#labels + 1] = choice.key, choice.name .. " · " .. choice.period
         seen[choice.key] = true
     end
     if #options > 0 then
-        local missing = {}
         for key in pairs(model.barAccounts or {}) do
             if not seen[key] then missing[#missing + 1] = key end
         end
+    end
+    model.barUsesNativeSettings = #options + #missing <= 64
+    local defaults = automatic and { automatic.key } or {}
+    if model.barUsesNativeSettings then
         table.sort(missing)
-        local copy = controls.labels()
         for index, key in ipairs(missing) do
-            if #options == 64 then break end
             options[#options + 1], labels[#labels + 1] = key, copy.unavailable .. " · " .. readings.number(index)
         end
+    else
+        options, labels, defaults = {}, {}, {}
     end
-    local ok, error = widget.setSettingOptions("barAccounts", options, labels, automatic and { automatic.key } or {})
+    local ok, error = widget.setSettingOptions("barAccounts", options, labels, defaults)
     if not ok then widget.log("warning", error) end
 end
 
 function M.rebuild(model)
-    local items, choices, firstReadable = {}, {}
-    local names = readings.accountNames(model)
+    local items, choices, defaults = {}, {}, {}
+    local names, copy = readings.accountNames(model), controls.labels()
     local previous = model.barItems and model.barItems[model.barIndex]
     model.barIndex = 1
+    local automatic
     for _, account in ipairs(readings.accounts(model)) do
         local key = readings.orderKey(account.id)
-        local value, hint, progress = accountReading(account)
-        local choice = { key = key, name = names[account.id], value = value, hint = hint, progress = progress }
-        choices[#choices + 1] = choice
-        if value and not firstReadable then firstReadable = choice end
+        local primary = addAccountChoices(choices, account, names[account.id], key, copy.balance)
+        if primary then defaults[key], automatic = primary.key, automatic or primary end
     end
-    local automatic = firstReadable or choices[1]
+
+    if model.barAccounts then
+        local migrated, changed = {}, false
+        for key in pairs(model.barAccounts) do
+            migrated[defaults[key] or key] = true
+            changed = changed or defaults[key] ~= nil
+        end
+        if changed then saveSelection(model, migrated) end
+    end
+    local selected = model.barAccounts or (automatic and { [automatic.key] = true } or {})
+    local groups, count = {}, 0
+    for key in pairs(selected) do
+        local group = key:match("^[^/]+") or key
+        if not groups[group] then count = count + 1 end
+        groups[group] = (groups[group] or 0) + 1
+    end
     for _, choice in ipairs(choices) do
-        if (model.barAccounts and model.barAccounts[choice.key] == true)
-            or (not model.barAccounts and choice == automatic) then
+        if selected[choice.key] then
             choice.checked = true
             items[#items + 1] = choice
             if previous and previous.key == choice.key then model.barIndex = #items end
         end
     end
     model.barItems, model.barChoices = items, choices
-    syncSettings(model, automatic)
+    model.barGroupCounts, model.barSelectionCount = groups, count
+    syncSettings(model, automatic, copy)
 end
 
 function M.check(model, key, checked)
     for _, choice in ipairs(model.barChoices) do
         if choice.key == key then
             local selected = {}
-            for id, enabled in pairs(model.barAccounts or {}) do selected[id] = enabled end
+            for id in pairs(model.barAccounts or {}) do selected[id] = true end
             for _, item in ipairs(model.barItems) do selected[item.key] = true end
             selected[key] = checked and true or nil
-            storage.set("barAccounts", selected)
-            model.barAccounts = selected
+            saveSelection(model, selected)
             M.rebuild(model)
             return true
         end
@@ -120,7 +162,10 @@ local function barContent(model)
     local item = model.barItems[model.barIndex]
     if item then
         local label = item.name
-        if #model.barItems == 1 and model.barHideName then label = nil end
+        if model.barSelectionCount == 1 and model.barHideName then label = nil end
+        if model.barGroupCounts[item.account] > 1 then
+            label = label and (label .. " · " .. item.period) or item.period
+        end
         return item.value or "—", label, item
     end
     return "—"
@@ -229,7 +274,7 @@ function M.render(context, model)
     end
 
     local hint = item and item.hint or l10n.tr("lua_widget.magpie_dashboard.no_readings")
-    if item then hint = item.name .. " · " .. hint end
+    if item then hint = item.name .. " · " .. item.period .. " · " .. hint end
     local slot = model.slots.quota
     if not slot.data or slot.error then
         local copy = controls.labels()
@@ -256,7 +301,8 @@ function M.options(context, model)
     local choices = {}
     for _, choice in ipairs(model.barChoices) do
         choices[#choices + 1] = view.checkbox({
-            key = "bar.choice." .. choice.key, label = choice.name, checked = choice.checked == true,
+            key = "bar.choice." .. choice.key, label = choice.name .. " · " .. choice.period,
+            checked = choice.checked == true,
             width = "fill", height = 35, fontSize = 13, style = { foreground = colors.text },
             action = { id = "bar.account", value = choice.key },
         })
@@ -265,7 +311,7 @@ function M.options(context, model)
         or controls.statusCard(copy, colors, model.slots.quota,
             l10n.tr("lua_widget.magpie_dashboard.no_readings"))
     local rows = { body }
-    if #model.barItems == 1 then
+    if model.barSelectionCount == 1 then
         rows[#rows + 1] = controls.card("bar.name", colors, {
             view.checkbox({
                 key = "bar.hideName", label = l10n.tr("lua_widget.magpie_dashboard.bar_hide_name"),
