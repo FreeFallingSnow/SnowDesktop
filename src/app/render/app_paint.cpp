@@ -304,12 +304,16 @@ bool DesktopApp::OnPaint(const RECT* updateRect)
     if (!FlushPendingCompositionCommit())
         return false;
     compositionRenderRecoveryPending_ = false;
-    if (widgetAccessibilityProvider_)
-        widgetAccessibilityProvider_->RefreshEvents();
-    UpdateFloatingPopupWindowBounds(false);
-    SyncDockTitleTooltip();
-    SyncPageNavHotEdgeTooltip();
-    SyncLuaWidgetTooltip();
+    // Publish interaction state when the prepared desktop becomes visible.
+    if (!desktopStartupPresentationPending_)
+    {
+        if (widgetAccessibilityProvider_)
+            widgetAccessibilityProvider_->RefreshEvents();
+        UpdateFloatingPopupWindowBounds(false);
+        SyncDockTitleTooltip();
+        SyncPageNavHotEdgeTooltip();
+        SyncLuaWidgetTooltip();
+    }
     if (desktopIconsHidden_) ResetPageNotify();
     RecordShellHoverTrace(ShellHoverTraceEvent::PaintEnd);
     TraceDesktopPresentation(L"paint-queued", S_OK, updateRect);

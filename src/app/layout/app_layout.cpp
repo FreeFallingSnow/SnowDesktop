@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "platform/application_version.h"
+#include "app/lifecycle/startup_diagnostics.h"
 #include "widgets/lua_stack.h"
 #include "diagnostics/debug_profile.h"
 #include "app/navigation/quick_navigation_state.h"
@@ -87,8 +88,9 @@ void DesktopApp::LoadLayoutSlots()
     initializeGridFromWindows_ = false;
     extern inline int SlotFromCell(const std::vector<GridPage>& pages, const GridCell& cell);
     snowdesktop::layout_storage::Document document;
-    const auto loadResult = snowdesktop::layout_storage::LoadDocument(
-        GetLayoutPath(), document);
+    const auto loadResult = snowdesktop::startup_diagnostics::Call(L"Layout.ReadDocument", [&] {
+        return snowdesktop::layout_storage::LoadDocument(GetLayoutPath(), document);
+    });
     if (loadResult.status ==
         snowdesktop::layout_storage::LoadStatus::Missing)
     {
@@ -401,6 +403,7 @@ void DesktopApp::LoadLayoutSlots()
     }
 
     // Load widgets
+    snowdesktop::startup_diagnostics::Scope restoreWidgets(L"Layout.RestoreWidgets");
     for (const auto& saved : document.widgets)
     {
         const std::string titleUtf8 = saved.title.value_or("");
@@ -626,7 +629,6 @@ void DesktopApp::LoadLayoutSlots()
         for (const auto& id : saved.categoryTabOrder)
             widget.categoryTabOrder.push_back(Utf8ToWide(id));
         snowdesktop::widget_layout_codec::RestoreMembers(saved, widget, Utf8ToWide, ToUpperInvariant);
-        ConfigureWidgetGridLimits(widget);
         {
             std::unordered_set<std::wstring> seen;
             std::vector<std::wstring> unique;
@@ -711,6 +713,7 @@ void DesktopApp::LoadLayoutSlots()
     snowdesktop::lua_stack::Normalize(widgets_);
     snowdesktop::lua_stack::Dissolve(widgets_);
     for (auto& widget : widgets_) ConfigureWidgetGridLimits(widget);
+    restoreWidgets.Finish();
 
     // Ensure widget-owned items have layout records (they're not in the JSON items array)
     extern inline int SlotFromCell(const std::vector<GridPage>& pages, const GridCell& cell);

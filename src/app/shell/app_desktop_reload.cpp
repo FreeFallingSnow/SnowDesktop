@@ -1160,7 +1160,12 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         snowdesktop::startup_diagnostics::Call(L"SaveLayoutSlots", [&] { SaveLayoutSlots(); });
     if (snapshot) snapshot->saveMs = GetTickCount64() - stageStarted;
     stageStarted = GetTickCount64();
-    if (!placedDesktopOutputs)
+    // LayoutItems already rebuilt this partial desktop. Before handoff an
+    // incomplete snapshot cannot save or prune layout data, so there is no
+    // post-save model change to rebuild for this startup refresh.
+    const bool preparedPartialDesktop = incremental && desktopStartupPresentationPending_ &&
+        !desktopItemsReady_ && !reloadLayoutFromDisk && !layoutReload_.Pending() && largeIconCopies.empty();
+    if (!placedDesktopOutputs && !preparedPartialDesktop)
         RebuildContainersAndItems();
     if (snapshot) snapshot->rebuildMs = GetTickCount64() - stageStarted;
     reloading_ = false;

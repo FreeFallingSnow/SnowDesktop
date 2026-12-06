@@ -514,16 +514,19 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, message.c_str());
     };
 
+    namespace startup = snowdesktop::startup_diagnostics;
     MigrateLegacyDataPaths();
     const std::wstring startupIdentity = L"Run start version=" + Utf8ToWide(snowdesktop::ApplicationVersion()) +
         L" pid=" + std::to_wstring(GetCurrentProcessId()) +
         L" logModules=" + std::to_wstring(snowdesktop::diagnostics::enabledLogModules.load(std::memory_order_relaxed));
     WriteDiagnosticLogEntry(startupIdentity.c_str());
+    logStartupStage(L"data paths ready");
+    startup::Scope loadStartupLayout(L"LoadStartupLayout", true);
 
     {
         std::wstring langDir = GetExecutableDirectoryPath();
         langDir += L"\\lang";
-        Locale::Instance().Init(langDir.c_str());
+        startup::Call(L"InitializeLocale", [&] { Locale::Instance().Init(langDir.c_str()); });
     }
 
     const auto& deployment = snowdesktop::deployment::GetRuntimeDeploymentContext();
@@ -553,7 +556,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         ~OleUninitializeOnExit() noexcept { OleUninitialize(); }
     };
     const OleUninitializeOnExit oleUninitializeOnExit;
-    InitializeSettingsController();
+    startup::Call(L"InitializeSettingsController", [&] { InitializeSettingsController(); });
 
     if (!uiAnimationScheduler_.Initialize())
     {
@@ -566,14 +569,14 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     initialShellReadPending_ = true;
 
     // Resolve the persisted desktop mode before touching Explorer's icon layer.
-    LoadGeneralSettingsAndApply();
+    startup::Call(L"LoadGeneralSettingsAndApply", [&] { LoadGeneralSettingsAndApply(); });
 
     // Discover Explorer now, but retain its icons until our first complete
     // composition frame has been prepared. Bootstrap can take several seconds.
     // The overlay belongs above DefView in its existing parent. Requesting a
     // separate wallpaper WorkerW is unnecessary and can disturb Wallpaper
     // Engine's host before tray re-registration (issue #29).
-    desktopWindows_ = FindDesktopWindows();
+    desktopWindows_ = startup::Call(L"FindDesktopWindows", [] { return FindDesktopWindows(); });
     if (desktopWindows_.host && IsWindow(desktopWindows_.host))
         GetWindowThreadProcessId(desktopWindows_.host,
             &desktopHostExplorerProcessId_);
@@ -606,9 +609,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     virtualWidth_ = GetSystemMetrics(SM_CXVIRTUALSCREEN);
     virtualHeight_ = GetSystemMetrics(SM_CYVIRTUALSCREEN);
     BeginIconLoadGeneration();
-    LoadDockSettingsAndApply();
-    LoadDockUsageStats();
-    LoadLayoutSlots();
+    startup::Call(L"LoadDockSettingsAndApply", [&] { LoadDockSettingsAndApply(); });
+    startup::Call(L"LoadDockUsageStats", [&] { LoadDockUsageStats(); });
+    startup::Call(L"LoadLayoutSlots", [&] { LoadLayoutSlots(); });
+    loadStartupLayout.Finish();
     logStartupStage(L"layout loaded");
     if (settingsController_)
     {
@@ -937,9 +941,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     // already contains more items than the visible grids can create virtual
     // overflow pages during the initial load.
     {
-        snowdesktop::startup_diagnostics::Scope startup(L"InitialDesktopLoad", true);
-        snowdesktop::startup_diagnostics::Call(L"StartInitialShellRead", [&] { StartInitialShellRead(); });
-        snowdesktop::startup_diagnostics::Call(L"PollInitialShellRead", [&] {
+        startup::Scope initialDesktopLoad(L"InitialDesktopLoad", true);
+        startup::Call(L"StartInitialShellRead", [&] { StartInitialShellRead(); });
+        startup::Call(L"PollInitialShellRead", [&] {
             PollInitialShellRead();
         });
         if (!desktopItemsReady_)
@@ -950,7 +954,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
                 L"Startup Shell read pending; saved widgets shown, desktop items deferred");
         }
-        snowdesktop::startup_diagnostics::Call(L"StartIconLoader", [&] { StartIconLoader(); });
+        startup::Call(L"StartIconLoader", [&] { StartIconLoader(); });
     }
     logStartupStage(desktopItemsReady_
         ? L"desktop items ready" : L"desktop items deferred");
@@ -1915,13 +1919,15 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     logStartupStage(L"services ready");
     if (customDesktopVisible_)
     {
+        startup::Scope prepareFirstFrame(L"PrepareDesktopFirstFrame", true);
         // Consume only already-completed icon work, without pumping unrelated
         // commands or waiting for slow Shell providers. Bound the batch even if
         // phase-two results arrive while phase-one completions are applied.
-        PollInitialShellRead();
-        iconWork_.Drain();
-        FinishWidgetGroupTransitions();
-        if (!OnPaint() || !FlushPendingCompositionCommit())
+        startup::Call(L"PollInitialShellRead", [&] { PollInitialShellRead(); });
+        startup::Call(L"DrainReadyIcons", [&] { iconWork_.Drain(); });
+        startup::Call(L"FinishWidgetGroupTransitions", [&] { FinishWidgetGroupTransitions(); });
+        if (!startup::Call(L"PaintDesktop", [&] { return OnPaint(); }) ||
+            !startup::Call(L"FlushDesktopComposition", [&] { return FlushPendingCompositionCommit(); }))
         {
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
                 L"Startup first frame FAILED; native desktop retained",

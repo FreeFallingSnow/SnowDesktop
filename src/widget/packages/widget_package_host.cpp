@@ -1249,8 +1249,9 @@ WidgetEngine::GetWidgetPackageSource(const std::wstring& packageId)
     const std::string requestedId = WideToUtf8(packageId);
     if (requestedId.empty()) return std::nullopt;
 
+    const auto catalog = GetWidgetPackageManager().CatalogSnapshot();
     std::optional<snowdesktop::widget::PackageSourceRef> fallback;
-    for (const auto& package : GetWidgetPackageManager().ListPackages())
+    for (const auto& package : *catalog)
     {
         if (package.manifest.id != requestedId ||
             package.source.providerId.empty() ||
