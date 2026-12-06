@@ -152,22 +152,6 @@ std::optional<DockSeparatorMove> PreviewSeparatorMove(const DragSourceEntry* dra
     return std::nullopt;
 }
 
-int ClampPointerAxisToCenters(
-    int pointerAxis, std::span<const RECT> rects, bool vertical)
-{
-    if (rects.empty()) return pointerAxis;
-    int first = std::numeric_limits<int>::max();
-    int last = std::numeric_limits<int>::min();
-    for (const RECT& rect : rects)
-    {
-        const int center = vertical
-            ? (rect.top + rect.bottom) / 2 : (rect.left + rect.right) / 2;
-        first = std::min(first, center);
-        last = std::max(last, center);
-    }
-    return std::clamp(pointerAxis, first, last);
-}
-
 int FitScrollMagnificationShift(int leadingGrowth, int trailingGrowth,
     int offset, int maximum)
 {
@@ -907,7 +891,9 @@ DockContainer::WindowTitleGeometry DockContainer::LayoutWindowTitleGroup(
 {
     if (!group.Visible() || IsRectEmpty(&visual)) return {{}, visual, {}, 1.f};
     const int magnifiedIcon = GetElementIconSize(base, visual);
-    const float zoom = static_cast<float>(magnifiedIcon) / ItemIconSize();
+    // Wave packing reserves the icon's growth and keeps the text at its
+    // resting length. Leave the title's text and insets at their resting size.
+    const float zoom = MonitorLayout().hoverEffect == 2 ? 1.f : static_cast<float>(magnifiedIcon) / ItemIconSize();
     const int size = std::max(1, static_cast<int>(std::lround(magnifiedIcon * group.itemPresence)));
     const int spacing = static_cast<int>(std::lround((ItemPitch() - ItemIconSize()) * group.itemPresence));
     int padding = static_cast<int>(std::lround(WindowTitlePadding() * zoom * group.amount * group.itemPresence));
@@ -2219,7 +2205,7 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
     const bool waveExiting = IsRectEmpty(&focusRect) && IsRectEmpty(&magnificationFocusRect_) &&
         magnificationEntry_.IsAnimating();
     const RECT& waveFocus = waveExiting ? motion.focus : focusRect;
-    int pointerAxis = waveExiting ? motion.axis : (vertical ? pointer.y : pointer.x);
+    const int pointerAxis = waveExiting ? motion.axis : (vertical ? pointer.y : pointer.x);
 
     const auto separatorZone = layout.SeparatorZoneOf(baseRect);
     if (separatorZone != MagnificationZone::None)
@@ -2244,13 +2230,15 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
         return painted;
     }
 
-    if (!layout.wideItems.empty())
+    if (!single || !layout.wideItems.empty())
     {
         const RECT& owner = single ? singleMagnification_.CurrentRect() : waveFocus;
         const float scale = single ? singleMagnification_.Scale() : GetCurrentMagnificationScale();
         if (IsRectEmpty(&owner) || scale <= 1.f || (layout.edgeAnchored && zone == MagnificationZone::None))
             return baseRect;
         const bool start = hasOverflow && EqualRect(&baseRect, &layout.windowsButton);
+        if (!single && hasOverflow && start != (EqualRect(&owner, &layout.windowsButton) != FALSE))
+            return baseRect;
         const bool trailingBand = zone == MagnificationZone::Trailing;
         const auto leading = [vertical](const RECT& cell) { return vertical ? cell.top : cell.left; };
         const auto trailing = [vertical](const RECT& cell) { return vertical ? cell.bottom : cell.right; };
@@ -2312,7 +2300,7 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
         const auto cell = std::ranges::find_if(track.cells, [&](const RECT& rect) { return EqualRect(&rect, &baseRect); });
         if (cell == track.cells.end()) return baseRect;
         RECT painted = track.painted[static_cast<size_t>(cell - track.cells.begin())];
-        if (!limitAcrossDivider || start || !layout.edgeAnchored || layout.scrollsFiles ||
+        if (!single || !limitAcrossDivider || start || !layout.edgeAnchored || layout.scrollsFiles ||
             trailing(baseRect) - leading(baseRect) > pitch + 1) return painted;
 
         const int growth = GetElementIconSize(baseRect, painted) - iconSize;
@@ -2339,70 +2327,25 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
         if (cross >= growth) return painted;
         if (vertical)
         {
-            if (single || settings.position == DockPosition::Right) painted.left = baseRect.left - (single ? cross / 2 : cross);
-            if (single || settings.position == DockPosition::Left) painted.right = baseRect.right + (single ? cross - cross / 2 : cross);
+            painted.left = baseRect.left - cross / 2;
+            painted.right = baseRect.right + cross - cross / 2;
         }
         else
         {
-            if (single || settings.position == DockPosition::Bottom) painted.top = baseRect.top - (single ? cross / 2 : cross);
-            if (single || settings.position == DockPosition::Top) painted.bottom = baseRect.bottom + (single ? cross - cross / 2 : cross);
+            painted.top = baseRect.top - cross / 2;
+            painted.bottom = baseRect.bottom + cross - cross / 2;
         }
         return painted;
     }
 
-    if (single)
+    const auto geometry = GetSingleMagnificationGeometry(baseRect, layout);
+    int shift = geometry.AxisShiftFor(baseRect);
+    if (inScrollLane)
     {
-        const auto geometry = GetSingleMagnificationGeometry(baseRect, layout);
-        int shift = geometry.AxisShiftFor(baseRect);
-        if (inScrollLane)
-        {
-            const int total = geometry.leadingGrowth + geometry.trailingGrowth;
-            shift += FitScrollMagnificationShift(total / 2, total - total / 2, scrollOffset_, layout.maxScrollOffset);
-        }
-        return magnification::MagnifyRect(baseRect, settings.position, geometry.ScaleFor(baseRect, iconSize), iconSize, shift, true);
+        const int total = geometry.leadingGrowth + geometry.trailingGrowth;
+        shift += FitScrollMagnificationShift(total / 2, total - total / 2, scrollOffset_, layout.maxScrollOffset);
     }
-
-    if (IsRectEmpty(&waveFocus)) return baseRect;
-    const float focusScale = GetCurrentMagnificationScale();
-    if (focusScale <= 1.0f) return baseRect;
-    const auto center = [vertical](const RECT& rect) {
-        return vertical ? (rect.top + rect.bottom) / 2 : (rect.left + rect.right) / 2;
-    };
-    const int pitch = ItemPitch();
-    const auto scaleFor = [&](const RECT& candidate) {
-        return magnification::ScaleForAxisDistance(static_cast<float>(center(candidate) - pointerAxis), pitch, focusScale);
-    };
-    if (!layout.edgeAnchored)
-    {
-        const int shift = magnification::IslandAxisShift(settings.hoverEffect,
-            center(baseRect), center(waveFocus), pointerAxis, pitch, iconSize, focusScale);
-        return magnification::MagnifyRect(baseRect, settings.position, scaleFor(baseRect), iconSize, shift);
-    }
-
-    if (zone == MagnificationZone::None || zone != layout.ZoneOf(waveFocus)) return baseRect;
-    const bool startFocused = EqualRect(&waveFocus, &layout.windowsButton) != FALSE;
-    const auto inFocusLane = [&](const RECT& candidate) {
-        return !hasOverflow || (EqualRect(&candidate, &layout.windowsButton) != FALSE) == startFocused;
-    };
-    if (!inFocusLane(baseRect)) return baseRect;
-    const auto candidates = layout.ForZone(zone);
-    if (hasOverflow && zone == MagnificationZone::Trailing)
-        pointerAxis = ClampPointerAxisToCenters(pointerAxis, candidates, vertical);
-    std::vector<float> scales;
-    scales.reserve(candidates.size());
-    size_t baseIndex = candidates.size();
-    int totalGrowth = 0;
-    for (const RECT& candidate : candidates)
-    {
-        if (!inFocusLane(candidate)) continue;
-        if (EqualRect(&candidate, &baseRect)) baseIndex = scales.size();
-        scales.push_back(scaleFor(candidate));
-        totalGrowth += magnification::GrowthForScale(scales.back(), iconSize);
-    }
-    if (baseIndex >= scales.size()) return baseRect;
-    int shift = magnification::PackedAxisShift(scales, baseIndex, iconSize, zone == MagnificationZone::Leading);
-    if (inScrollLane) shift += FitScrollMagnificationShift(0, totalGrowth, scrollOffset_, layout.maxScrollOffset);
-    return magnification::MagnifyRect(baseRect, settings.position, scales[baseIndex], iconSize, shift);
+    return magnification::MagnifyRect(baseRect, settings.position, geometry.ScaleFor(baseRect, iconSize), iconSize, shift, true);
 }
 
 RECT DockContainer::GetElementVisualRect(

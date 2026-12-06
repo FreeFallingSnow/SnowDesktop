@@ -141,6 +141,60 @@ struct TrackCell
     float endShift = 0.f;
     float balancedEndShift = 0.f;
 };
+
+void PlaceWave(std::span<const TrackCell> cells, const VariableTrackOptions& options,
+    bool vertical, std::span<RECT> output)
+{
+    std::vector<float> growth;
+    growth.reserve(cells.size());
+    float total = 0.f;
+    float beforePointer = 0.f;
+    for (const auto& cell : cells)
+    {
+        const float length = cell.end - cell.start;
+        const float center = (cell.start + cell.end) * .5f;
+        // A title can keep its peak across its middle. Its length does not
+        // affect the height curve of any other icon.
+        const float reach = std::max(0.f, (length - options.pitch) * .5f);
+        const float distance = std::max(0.f, std::abs(center - options.pointer) - reach);
+        const float height = options.iconSize * (ScaleForAxisDistance(distance, options.pitch, options.scale) - 1.f);
+        growth.push_back(height);
+        total += height;
+        beforePointer += height * SmoothStep((options.pointer - cell.start) / length);
+    }
+    if (total <= 0.f) return;
+
+    const bool limitStart = !options.scrolls || options.atScrollStart;
+    const bool limitEnd = !options.scrolls || options.atScrollEnd;
+    const float minShift = std::min(0.f, options.safeStart - cells.front().start);
+    const float maxShift = std::max(0.f, options.safeEnd - cells.back().end);
+    const float fit = limitStart && limitEnd ? std::min(1.f, (maxShift - minShift) / total) : 1.f;
+    float offset = -beforePointer * fit;
+    if (limitStart) offset = std::max(offset, minShift);
+    if (limitEnd) offset = std::min(offset, maxShift - total * fit);
+
+    LONG startShift = std::lround(offset);
+    for (size_t i = 0; i < cells.size(); ++i)
+    {
+        const auto& cell = cells[i];
+        // Spend each icon's height increase along the track as well. Adjacent
+        // cells share the same rounded boundary shift, preserving resting gaps.
+        offset += growth[i] * fit;
+        const LONG endShift = std::lround(offset);
+        const LONG height = endShift - startShift;
+        auto& rect = output[cell.index];
+        if (vertical) { rect.top += startShift; rect.bottom += endShift; }
+        else { rect.left += startShift; rect.right += endShift; }
+        switch (options.position)
+        {
+        case DockPosition::Left: rect.right += height; break;
+        case DockPosition::Right: rect.left -= height; break;
+        case DockPosition::Top: rect.bottom += height; break;
+        case DockPosition::Bottom: rect.top -= height; break;
+        }
+        startShift = endShift;
+    }
+}
 }
 
 std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const VariableTrackOptions& options)
@@ -167,6 +221,12 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     }
     if (cells.empty()) return output;
     std::ranges::stable_sort(cells, {}, &TrackCell::start);
+    if (!options.single)
+    {
+        PlaceWave(cells, options, vertical, output);
+        return output;
+    }
+
     const float trackShoulder = SmoothStep((widest - options.pitch) / (2.f * options.pitch));
     // A single signed displacement field keeps its peak at the pointer. Its
     // slope decreases to zero at the radius, so equal-width cells farther out
@@ -182,37 +242,8 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
         const float extended = t * (7.f - square * square * square) / 6.f;
         return std::lerp(regular, extended, shoulder);
     };
-    const float radiusInItems = options.single ? 1.5f : kInfluenceRadiusInItems;
+    constexpr float radiusInItems = 1.5f;
     const float radius = radiusInItems * options.pitch;
-    float waveAxis = options.pointer;
-    float waveRadius = radius;
-    if (!options.single)
-    {
-        const auto anchor = std::ranges::find_if(cells, [&](const TrackCell& cell) {
-            return isWide(cell) &&
-                options.pointer >= cell.start && options.pointer <= cell.end;
-        });
-        if (anchor != cells.end())
-        {
-            const float width = anchor->end - anchor->start;
-            const float half = width * .5f;
-            const float center = anchor->start + half;
-            const float offset = options.pointer - center;
-            const float t = std::max(0.f, 2.f * std::abs(offset) / half - 1.f);
-            // Hold the wave at the element's center through its middle half.
-            // At the outer edges match the position and slope of raw input.
-            const float anchored = std::copysign(half * t * t * (2.5f - 1.5f * t), offset);
-            const float weight = SmoothStep((width - options.pitch) / options.pitch);
-            waveAxis = center + std::lerp(offset, anchored, weight);
-
-            // A long element can consume most of the ordinary wave radius.
-            // Give its closest neighbors some reach. The radius changes by
-            // less than one pixel per wave-axis pixel, so every normalized
-            // boundary distance still moves in a single direction.
-            const float reach = std::clamp(half + .75f * options.pitch - radius, 0.f, .55f * half);
-            waveRadius += reach * SmoothStep(1.f - std::abs(waveAxis - center) / std::max(1.f, 1.75f * reach));
-        }
-    }
     const float startRoom = options.safeStart - cells.front().start;
     const float endRoom = options.safeEnd - cells.back().end;
     const float farShift = iconPeak / (2.f * profile(.5f / radiusInItems, trackShoulder));
@@ -221,8 +252,8 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     const float maximum = options.scrolls
         ? (options.atScrollEnd ? std::clamp(endRoom, -farShift, farShift) : farShift) : std::max(0.f, endRoom);
     const auto displacement = [&](float boundary) {
-        const float distance = boundary - waveAxis;
-        const float shift = std::copysign(farShift * profile(std::abs(distance) / waveRadius, trackShoulder), distance);
+        const float distance = boundary - options.pointer;
+        const float shift = std::copysign(farShift * profile(std::abs(distance) / radius, trackShoulder), distance);
         return std::clamp(shift, minimum, maximum);
     };
 
@@ -282,21 +313,8 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
             ? std::lround(static_cast<float>(growth) * options.iconSize / visibleExtent(cell))
             : growth;
         startShift = endShift;
-        if (options.single)
-        {
-            if (vertical) { rect.left -= cross / 2; rect.right += cross - cross / 2; }
-            else { rect.top -= cross / 2; rect.bottom += cross - cross / 2; }
-        }
-        else
-        {
-            switch (options.position)
-            {
-            case DockPosition::Left: rect.right += cross; break;
-            case DockPosition::Right: rect.left -= cross; break;
-            case DockPosition::Top: rect.bottom += cross; break;
-            case DockPosition::Bottom: rect.top -= cross; break;
-            }
-        }
+        if (vertical) { rect.left -= cross / 2; rect.right += cross - cross / 2; }
+        else { rect.top -= cross / 2; rect.bottom += cross - cross / 2; }
     }
     return output;
 }

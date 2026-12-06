@@ -5,6 +5,7 @@
 #include "ui/render/smooth_corner_geometry.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <utility>
@@ -34,6 +35,73 @@ inline bool Covered(const RECT& panel, float cornerRadius, const RECT& rect)
             static_cast<float>(std::min(panel.right - panel.left, panel.bottom - panel.top)) * 0.5f)));
     return (rect.left >= panel.left + extent && rect.right <= panel.right - extent) ||
         (rect.top >= panel.top + extent && rect.bottom <= panel.bottom - extent);
+}
+
+inline RECT DockPlateSampleAnchor(RECT plate, const RECT& motionEnvelope, bool vertical)
+{
+    // Keep the islands in the same long-axis sampling space. The reserved
+    // room for the hover wave must not become part of the plate's input.
+    if (vertical)
+    {
+        plate.top = motionEnvelope.top;
+        plate.bottom = motionEnvelope.bottom;
+    }
+    else
+    {
+        plate.left = motionEnvelope.left;
+        plate.right = motionEnvelope.right;
+    }
+    return plate;
+}
+
+inline RECT VisibleIconBounds(const PanelBackdropIcon& icon)
+{
+    if (!icon.clip) return icon.frame;
+    RECT visible{};
+    IntersectRect(&visible, &icon.frame, &icon.clip->bounds);
+    return visible;
+}
+
+inline RECT VisibleBounds(RECT panel, std::span<const PanelBackdropIcon> icons)
+{
+    for (const auto& icon : icons)
+    {
+        const RECT visible = VisibleIconBounds(icon);
+        UnionRect(&panel, &panel, &visible);
+    }
+    return panel;
+}
+
+struct DockGlassSamples
+{
+    RECT plate{};
+    std::array<RECT, 4> outside{};
+};
+
+inline DockGlassSamples SplitDockGlassSamples(const RECT& plate,
+    std::span<const PanelBackdropIcon> icons, const RECT& output = {})
+{
+    DockGlassSamples samples;
+    samples.plate = plate;
+    for (const auto& icon : icons)
+    {
+        RECT visible = VisibleIconBounds(icon);
+        if (!IsRectEmpty(&output) && !IntersectRect(&visible, &visible, &output)) continue;
+        const LONG middleTop = std::max(visible.top, plate.top);
+        const LONG middleBottom = std::min(visible.bottom, plate.bottom);
+        const std::array<RECT, 4> outside{{
+            {visible.left, visible.top, visible.right, std::min(visible.bottom, plate.top)},
+            {visible.left, std::max(visible.top, plate.bottom), visible.right, visible.bottom},
+            {visible.left, middleTop, std::min(visible.right, plate.left), middleBottom},
+            {std::max(visible.left, plate.right), middleTop, visible.right, middleBottom}
+        }};
+        for (size_t side = 0; side < outside.size(); ++side)
+        {
+            const auto& part = outside[side];
+            UnionRect(&samples.outside[side], &samples.outside[side], &part);
+        }
+    }
+    return samples;
 }
 
 struct Geometry
@@ -78,16 +146,7 @@ inline HRESULT Build(ID2D1Factory& factory, const RECT& panel,
     bool extendOutline, const RECT& samplingFrame, Geometry& result, bool iconsOnly = false)
 {
     Geometry candidate;
-    candidate.visibleBounds = panel;
-    if (extendOutline)
-    {
-        for (const auto& icon : icons)
-        {
-            RECT visible = icon.frame;
-            if (icon.clip && !IntersectRect(&visible, &icon.frame, &icon.clip->bounds)) continue;
-            UnionRect(&candidate.visibleBounds, &candidate.visibleBounds, &visible);
-        }
-    }
+    candidate.visibleBounds = extendOutline ? VisibleBounds(panel, icons) : panel;
     candidate.allocation = IsRectEmpty(&samplingFrame) ? candidate.visibleBounds : samplingFrame;
     if (extendOutline)
     {

@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "common/utils.h"
 #include "app/dock/persistent_dock_host.h"
+#include "app/render/panel_blur_geometry.h"
 #include "widget/preview/widget_preview_stage.h"
 #include "theme/panel_gradient_renderer.h"
 
@@ -58,9 +59,9 @@ void DesktopApp::DrawWidgetPanelBackground(ID2D1DeviceContext* ctx, RECT frame, 
                 RECT sampleBounds{};
                 if (fixedIslandSample)
                 {
-                    // The plate and the protruding icons use one stable
-                    // sample across both axes of the Dock's motion.
-                    sampleBounds = host.sourceRect;
+                    const auto position = host.container->Position();
+                    sampleBounds = snowdesktop::panel_blur::DockPlateSampleAnchor(
+                        frame, host.sourceRect, position == DockPosition::Left || position == DockPosition::Right);
                 }
                 else if (mainPanel)
                     sampleBounds = host.container->RestingIslandBounds();

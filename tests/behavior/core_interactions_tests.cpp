@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "app/dock/persistent_dock_host.h"
+#include "app/render/panel_blur_geometry.h"
 #include "settings/settings_controller.h"
 #include "settings/settings_snapshot.h"
 #include "settings/settings_store.h"
@@ -455,6 +456,46 @@ void DockOverflow()
                 }
             }
 }
+void DockGlassSampling()
+{
+    using snowdesktop::PanelBackdropIcon;
+    using namespace snowdesktop::panel_blur;
+    for (const bool vertical : {false, true})
+    {
+        const auto rect = [vertical](LONG left, LONG top, LONG right, LONG bottom) {
+            return vertical ? RECT{top, left, bottom, right} : RECT{left, top, right, bottom};
+        };
+        const RECT plate = rect(100, 200, 900, 240);
+        const auto anchor = DockPlateSampleAnchor(plate, rect(20, 100, 1000, 250), vertical);
+        const RECT expectedPlate = rect(20, 200, 1000, 240);
+        PanelBackdropIcon icon{};
+        icon.frame = rect(120, 204, 180, 237);
+        const auto samples = [&] {
+            return SplitDockGlassSamples(anchor, std::span{&icon, 1});
+        };
+        const auto resting = samples();
+        Require(EqualRect(&resting.plate, &expectedPlate), "Dock plate excludes the reserved hover envelope");
+        for (const auto& outside : resting.outside)
+            Require(IsRectEmpty(&outside), "resting icons do not need an outside sample");
+
+        icon.frame = rect(120, 150, 180, 237);
+        icon.clip.emplace();
+        icon.clip->bounds = rect(110, 176, 190, 220);
+        const auto hovered = samples();
+        Require(EqualRect(&hovered.plate, &resting.plate), "visible icon overflow cannot change the plate input");
+        const size_t exposedSide = vertical ? 2 : 0;
+        const RECT expectedOutside = rect(120, 176, 180, 200);
+        for (size_t side = 0; side < hovered.outside.size(); ++side)
+            Require(side == exposedSide ? EqualRect(&hovered.outside[side], &expectedOutside) :
+                IsRectEmpty(&hovered.outside[side]), "outside input stops at the visible icon edge and the plate");
+
+        icon.clip->bounds = rect(190, 150, 250, 190);
+        const auto clipped = samples();
+        Require(EqualRect(&clipped.plate, &resting.plate), "clipped icon cannot change the plate input");
+        for (const auto& outside : clipped.outside)
+            Require(IsRectEmpty(&outside), "fully clipped icon does not add an outside sample");
+    }
+}
 }
 int main(int argc, char** argv)
 {
@@ -474,6 +515,7 @@ int main(int argc, char** argv)
         else if (behavior::scene == "drag-popup") behavior::DragPopup();
         else if (behavior::scene == "widget-focus") behavior::WidgetAuxiliaryFocus();
         else if (behavior::scene == "dock-overflow") behavior::DockOverflow();
+        else if (behavior::scene == "dock-glass-sampling") behavior::DockGlassSampling();
         else throw std::runtime_error("unknown behavior");
         std::cout << "PASS " << behavior::scene << '\n'; return 0;
     } catch (const std::exception& e) { std::cerr << "FAIL " << e.what() << '\n'; return 1; }

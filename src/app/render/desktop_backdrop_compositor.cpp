@@ -3396,10 +3396,12 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
                 next.allocation, displayEnvelope, next.sampleMargin, samplingOutput);
             if (fixedIslandSample)
             {
-                // Silhouettes clip the output. A single input spans the
-                // plate edge so an overflowing icon has no sampling seam.
-                next.sample.bounds = ResolveBackdropSampleBounds(samplingAnchor, {}, 0, samplingOutput);
-                next.mainSampleClip = next.visibleBounds;
+                const auto samples = blur::SplitDockGlassSamples(
+                    ResolveBackdropSampleBounds(samplingAnchor, {}, 0, samplingOutput), icons, samplingOutput);
+                next.sample.bounds = samples.plate;
+                next.mainSampleClip = samples.plate;
+                for (std::size_t index = 0; index < samples.outside.size(); ++index)
+                    next.extensions[index].bounds = samples.outside[index];
                 next.outline = geometry.outline;
             }
             else if (boundSamplesToOutline)
