@@ -1089,7 +1089,7 @@ public:
                     }
                 }
             }
-            else if (item.inlineAction)
+            else if (item.inlineAction && !item.inlinePrimary)
             {
                 const auto style = !IsTextInputEditor(popup)
                     ? menu_icon::InlineActionStyle::Plain
@@ -1447,8 +1447,8 @@ private:
         const bool compactTextRoot = popup.depth == 0 && options_.compactTextRoot;
         if ((popup.depth > 0 || compactTextRoot) && std::ranges::none_of(*popup.items,
                 [](const Item& item) {
-                    return !item.separator && !item.textInput && !item.inlineAction &&
-                        (item.checked || item.image || !item.glyph.empty());
+                    return !item.separator && !item.textInput && (item.inlinePrimary ||
+                        (!item.inlineAction && (item.checked || item.image || !item.glyph.empty())));
                 }))
             popup.rowMetrics.iconColumnWidth = 0;
         HDC screenDc = GetDC(nullptr);
@@ -1513,6 +1513,17 @@ private:
                         static_cast<int>(labelSize.cx) +
                             metrics_.outerInset * 4);
                 }
+                else if (item.inlinePrimary)
+                {
+                    auto metrics = popup.rowMetrics;
+                    metrics.minimumWidth = metrics.rowHeight;
+                    const menu_icon::ItemView view{item.label.c_str(), item.glyph.c_str(),
+                        false, !item.children.empty(), item.checked, item.quickIcon,
+                        item.image, item.builtinIcon};
+                    inlineWidths[i] = std::min(static_cast<int>(
+                        menu_icon::MeasureItem(screenDc, textFont_, view, metrics).cx),
+                        Scale(280, options_.dpi));
+                }
                 else if (item.measureInlineAction && screenDc)
                 {
                     HGDIOBJ oldFont = SelectObject(screenDc, textFont_);
@@ -1544,13 +1555,14 @@ private:
         for (size_t position = 0; position < regularIndices.size(); ++position)
         {
             const auto &item = (*popup.items)[regularIndices[position]];
-            if (!item.measureInlineAction || !item.inlineAction)
+            if ((!item.measureInlineAction && !item.inlinePrimary) || !item.inlineAction)
                 continue;
             int groupWidth = inlineWidths[regularIndices[position]];
             while (position + 1 < regularIndices.size())
             {
                 const auto &next = (*popup.items)[regularIndices[position + 1]];
-                if (!next.inlineAction || !next.measureInlineAction || next.inlineGroup != item.inlineGroup)
+                if (!next.inlineAction || (!next.measureInlineAction && !next.inlinePrimary) ||
+                    next.inlineGroup != item.inlineGroup)
                     break;
                 groupWidth += inlineWidths[regularIndices[++position]];
             }
@@ -2026,8 +2038,9 @@ private:
                 const auto tab = hovered.label.find(L'\t');
                 const bool inlineStatus = hovered.inlineAction && !IsTextInputEditor(popup) &&
                     tab != std::wstring::npos;
+                const bool inlineButton = hovered.inlineAction && !hovered.inlinePrimary;
                 const auto layout = quick ? menu_icon::LabelLayout::QuickAction
-                    : hovered.inlineAction && !inlineStatus ? menu_icon::LabelLayout::InlineAction
+                    : inlineButton && !inlineStatus ? menu_icon::LabelLayout::InlineAction
                     : menu_icon::LabelLayout::Row;
                 const menu_icon::ItemView view{hovered.label.c_str(), hovered.glyph.c_str(),
                     false, !hovered.inlineAction && !hovered.children.empty(), hovered.checked,
@@ -2036,7 +2049,7 @@ private:
                 if (const HDC dc = GetDC(popup.hwnd))
                 {
                     const bool overflow = menu_icon::LabelOverflows(dc, quick ? quickTextFont_ : textFont_,
-                        view, bounds, palette_, quick || hovered.inlineAction ? metrics_ : popup.rowMetrics, layout);
+                        view, bounds, palette_, quick || inlineButton ? metrics_ : popup.rowMetrics, layout);
                     ReleaseDC(popup.hwnd, dc);
                     if (overflow)
                     {
@@ -2077,7 +2090,7 @@ private:
         if (options_.onCommand &&
             options_.onCommand(command, rootItems_))
         {
-            if (!done_) RefreshAfterCommand(popup, command);
+            if (!done_) RefreshAfterCommand(popup, command, keyboard);
             return;
         }
 
@@ -2995,7 +3008,7 @@ private:
         return -1;
     }
 
-    void RefreshAfterCommand(Popup& commandPopup, UINT command)
+    void RefreshAfterCommand(Popup& commandPopup, UINT command, bool keyboard)
     {
         const int detachedDepth = FirstDetachedPopupDepth();
         if (detachedDepth > 0)
@@ -3010,12 +3023,25 @@ private:
             return;
         }
 
-        const bool sameAction = std::ranges::any_of(*commandPopup.items,
-            [command](const Item& item) { return item.command == command; });
-        if (!sameAction)
+        const auto& commandItems = *commandPopup.items;
+        const auto action = std::ranges::find(commandItems, command, &Item::command);
+        if (action == commandItems.end())
         {
             RefreshPopup(commandPopup);
             return;
+        }
+        int movedKeyboardItem = -1;
+        if (keyboard && static_cast<int>(action - commandItems.begin()) != commandPopup.keyboardItem)
+        {
+            auto focus = action;
+            if (!IsSelectable(*focus) && action->inlineAction && action->inlineGroup)
+            {
+                focus = std::ranges::find_if(commandItems, [&](const Item& item) {
+                    return item.inlinePrimary && item.inlineGroup == action->inlineGroup;
+                });
+            }
+            if (focus != commandItems.end() && IsSelectable(*focus))
+                movedKeyboardItem = static_cast<int>(focus - commandItems.begin());
         }
         // Value changes retain every popup HWND, pointer/keyboard selection and
         // scroll position. Parent captions may contain the updated value too.
@@ -3030,6 +3056,11 @@ private:
             };
             if (!validSelection(popup.hoveredItem)) popup.hoveredItem = -1;
             if (!validSelection(popup.keyboardItem)) popup.keyboardItem = -1;
+            if (&popup == &commandPopup && movedKeyboardItem >= 0)
+            {
+                popup.keyboardItem = movedKeyboardItem;
+                EnsureVisible(popup, movedKeyboardItem);
+            }
             SetWindowPos(popup.hwnd, nullptr,
                 popup.panelScreenOrigin.x - shadowSize_, popup.panelScreenOrigin.y - shadowSize_,
                 popup.windowWidth, popup.windowHeight, SWP_NOACTIVATE | SWP_NOZORDER);

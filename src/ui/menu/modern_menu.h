@@ -89,6 +89,8 @@ struct Item
     bool fitInlineActionToContent = false;
     // Internal transient loading subtree, replaced only by prefetched results.
     bool childrenPending = false;
+    /** The main command in an inline row keeps the regular label and checkmark layout. */
+    bool inlinePrimary = false;
     friend bool operator==(const Item&, const Item&) = default;
 };
 

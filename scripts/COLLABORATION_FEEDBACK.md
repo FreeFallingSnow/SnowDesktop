@@ -166,6 +166,8 @@
 
 ### CF-010 等待结束回执过大
 
+- **无参状态查询续证（2026-12-06）**。Task `widget-stack-menu-reorder` 用 `scripts/build.bat status` 核对共同候选，回执包含历史任务账本并被截断。随后沿用 `begin` 返回的批次 `2e407521536b46feb9ea823ec38ec469` 和定向协作回执。无参状态默认精简仍待处理，本条不追加构建。
+
 - **无参状态查询续证（2026-12-06）**。Task `task-429e8fe02d32433abf73124e190fb0ad` 运行 `scripts/build.bat status` 核对共享候选，回执展开历史任务账本并被截断（chunk `c3add4`）。后续沿用 `begin` 返回的批次 `a463ef514aa84a2ab9dc0dfe5edc0ad9` 和限定 Task 的精简查询。无参状态默认精简仍待处理，本条未增加构建。
 
 - **无参状态查询续证（2026-12-05）**。Task `tray-popup-child-click` 用 `scripts/build.bat status` 查看共同候选，回执展开历史账本并被截断（chunk `58c547`）。改查 `status radio-percent-20261205-a -Batch 7b2a8597474c4e40aa2fb1e4584e469c`，确认 Run `b083381868014bf6a8f79a78f3d440bc` 仍有同一源码文件的待提交修改。继续复用原候选回执和路径认领，未为反馈追加构建。

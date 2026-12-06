@@ -47,7 +47,8 @@ inline bool SameRootRow(const Item &left, const Item &right)
         return std::tie(i.command, i.label, i.glyph, i.enabled, i.checked, i.separator,
             i.iconFont, i.quickAction, i.quickIcon, i.inlineAction, i.inlineGroup,
             i.compactInlineAction, i.horizontalScrollAction, i.textInput, i.inputText,
-            i.image, i.accessKey, i.measureInlineAction, i.builtinIcon, i.fitInlineActionToContent);
+            i.image, i.accessKey, i.measureInlineAction, i.builtinIcon, i.fitInlineActionToContent,
+            i.inlinePrimary);
     };
     return left.children.empty() == right.children.empty() && row(left) == row(right);
 }
