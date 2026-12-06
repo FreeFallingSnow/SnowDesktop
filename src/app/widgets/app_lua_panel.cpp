@@ -111,11 +111,15 @@ void DesktopApp::OpenLuaWidgetPanel(
         luaWidgetPanelRequest_.surface == request.surface &&
         luaWidgetPanelRequest_.title == request.title &&
         luaWidgetPanelRequest_.anchorKey == request.anchorKey;
-    const bool samePanel = sameSurface &&
+    const bool sameOptions = luaWidgetPanelRequest_.showHeader == request.showHeader &&
+        luaWidgetPanelRequest_.padding == request.padding &&
+        luaWidgetPanelRequest_.dismissOnOutside == request.dismissOnOutside &&
+        luaWidgetPanelRequest_.dismissOnEscape == request.dismissOnEscape;
+    const bool samePanel = sameSurface && sameOptions &&
         luaWidgetPanelRequest_.desktopOpenerKey == request.desktopOpenerKey;
     if (request.desktopGesture && samePanel)
         return;
-    const bool sameBarOpener = sameWidget && request.barPopupEdge &&
+    const bool sameBarOpener = sameWidget && sameOptions && request.barPopupEdge &&
         request.barPopupEdge == luaWidgetPanelRequest_.barPopupEdge &&
         request.statusBarMonitor == luaWidgetPanelRequest_.statusBarMonitor &&
         request.surface == luaWidgetPanelRequest_.surface &&
@@ -265,6 +269,14 @@ void DesktopApp::RefreshLuaWidgetPanel(const LuaWidgetPanelRequest& request)
     const RECT previousLayout = GetLuaWidgetPanelLayoutRect();
     const RECT previous = luaWidgetPanelResize_
         ? luaWidgetPanelResize_->Panel(previousLayout) : previousLayout;
+    const bool insetsChanged = luaWidgetPanelRequest_.showHeader != request.showHeader ||
+        luaWidgetPanelRequest_.padding != request.padding;
+    luaWidgetPanelRequest_.showHeader = request.showHeader;
+    luaWidgetPanelRequest_.padding = request.padding;
+    luaWidgetPanelRequest_.dismissOnOutside = request.dismissOnOutside;
+    luaWidgetPanelRequest_.dismissOnEscape = request.dismissOnEscape;
+    if (insetsChanged)
+        ResetLuaWidgetPanelAnimationCache();
     luaWidgetPanelRequest_.width = request.width;
     luaWidgetPanelRequest_.height = request.height;
     if (!SamePanelSize(previousLayout, GetLuaWidgetPanelLayoutRect()))
@@ -308,7 +320,7 @@ void DesktopApp::RefreshLuaWidgetPanel(const LuaWidgetPanelRequest& request)
                 luaWidgetPanelResize_.reset();
         }
     }
-    UpdateFloatingPopupWindowBounds(false);
+    UpdateFloatingPopupWindowBounds(insetsChanged);
 }
 
 void DesktopApp::FinalizeCloseLuaWidgetPanel(

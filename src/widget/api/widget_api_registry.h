@@ -1,5 +1,7 @@
 #pragma once
 
+#include "widget_panel_options.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -13,6 +15,9 @@ extern "C" {
 
 namespace snowdesktop::widget_api
 {
+bool ReadWidgetPanelOverrides(lua_State* state, int table,
+    WidgetPanelOverrides& value, std::string& error);
+
 struct FunctionDescriptor
 {
     const char* name = nullptr;

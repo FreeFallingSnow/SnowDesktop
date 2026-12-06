@@ -679,6 +679,7 @@
 ---@field panel? fun(context: SnowWidgetContext, model: any): SnowViewNode? Draws the panel opened from the status bar entry. Omission requires widget.statusBar.optionalPanel.
 ---@field panelWidth? integer 200–720. Defaults to 360.
 ---@field panelHeight? integer 120–720. Defaults to 200.
+---@field panelOptions? SnowWidgetPanelOptions Declare and probe widget.panel.options. Width and height override panelWidth and panelHeight, with the same limits.
 
 ---@class SnowWidgetDock
 ---@field size? fun(context: SnowWidgetContext, model: any): number Desired length in logical pixels along the Dock. The measurement context is square, with both dimensions equal to the bar thickness.
@@ -926,10 +927,22 @@
 
 ---@class SnowFontResource
 
+---@class SnowWidgetPanelPadding
+---@field horizontal? integer Default for the left and right edges, 0–900 pixels.
+---@field vertical? integer Default for the top and bottom edges, 0–900 pixels.
+---@field left? integer 0–900 pixels.
+---@field top? integer 0–900 pixels, measured below any host title bar.
+---@field right? integer 0–900 pixels.
+---@field bottom? integer 0–900 pixels.
+
 ---@class SnowWidgetPanelOptions
 ---@field title? string
 ---@field width? integer
 ---@field height? integer
+---@field showHeader? boolean Declare and probe widget.panel.options. False uses a component-drawn header.
+---@field padding? integer|SnowWidgetPanelPadding Declare and probe widget.panel.options. Omitted edges inherit host insets. A single integer sets all four.
+---@field dismissOnOutside? boolean Defaults to true for nonmodal panels. Probe widget.panel.options for openPanel and statusBar.panelOptions.
+---@field dismissOnEscape? boolean Defaults to true. Probe widget.panel.options for openPanel and statusBar.panelOptions.
 
 ---@class SnowWidgetDialogOptions: SnowWidgetPanelOptions
 ---@field dismissOnOutside? boolean Defaults to false so an accidental desktop click cannot discard the dialog.
@@ -937,7 +950,7 @@
 
 ---@alias SnowWidgetPopoverPlacement 'auto'|'top'|'bottom'|'left'|'right'|'topStart'|'topEnd'|'bottomStart'|'bottomEnd'
 
----@class SnowWidgetPopoverOptions
+---@class SnowWidgetPopoverOptions: SnowWidgetPanelOptions
 ---@field anchorKey string Stable key of an enabled declarative or immediate interaction element on the desktop surface.
 ---@field title? string When omitted, the host uses compact chrome without a title bar.
 ---@field placement? SnowWidgetPopoverPlacement Defaults to auto and flips to available work-area space.

@@ -10,7 +10,7 @@
   "license": "MIT",
   "name": "Magpie Dashboard",
   "nameKey": "lua_widget.magpie_dashboard.name",
-  "version": "1.5.9",
+  "version": "1.5.10",
   "description": "View Magpie quotas, usage, and routing on your desktop.",
   "descriptionKey": "lua_widget.magpie_dashboard.description",
   "defaultSize": {
@@ -1020,6 +1020,7 @@
   "optionalFeatures": [
     "settings.dynamicOptions",
     "settings.multiSelect.countCondition",
-    "widget.bar"
+    "widget.bar",
+    "widget.panel.options"
   ]
 }

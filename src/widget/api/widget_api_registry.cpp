@@ -272,6 +272,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "widget.size.aspectRatio",
     "widget.dialog",
     "widget.panel",
+    "widget.panel.options",
     "widget.popover",
     "widget.bar",
     "widget.invalidate.dockRect",
@@ -1181,6 +1182,83 @@ std::vector<std::string> MissingFeatures(
     return result;
 }
 
+bool ReadWidgetPanelOverrides(lua_State* state, int table,
+    WidgetPanelOverrides& value, std::string& error)
+{
+    if (!lua_istable(state, table))
+    {
+        error = "panel options must be a table";
+        return false;
+    }
+    table = lua_absindex(state, table);
+    lua_getfield(state, table, "title");
+    std::size_t length = 0;
+    if (const char* title = lua_tolstring(state, -1, &length))
+        value.title = std::string(title, length);
+    lua_pop(state, 1);
+    const auto readSize = [&](const char* key, std::optional<int>& dimension) {
+        lua_getfield(state, table, key);
+        if (lua_isnumber(state, -1))
+        {
+            const auto amount = lua_tointeger(state, -1);
+            dimension = static_cast<int>(std::clamp<lua_Integer>(amount, 0, 900));
+        }
+        lua_pop(state, 1);
+    };
+    readSize("width", value.width);
+    readSize("height", value.height);
+
+    const auto readFlag = [&](const char* key, std::optional<bool>& flag, bool strict) {
+        lua_getfield(state, table, key);
+        const bool accepted = !strict || lua_isnil(state, -1) || lua_isboolean(state, -1);
+        if (accepted && !lua_isnil(state, -1))
+            flag = lua_toboolean(state, -1) != 0;
+        lua_pop(state, 1);
+        if (!accepted) error = std::string("'") + key + "' must be a boolean";
+        return accepted;
+    };
+    if (!readFlag("showHeader", value.showHeader, true) ||
+        !readFlag("dismissOnOutside", value.dismissOnOutside, false) ||
+        !readFlag("dismissOnEscape", value.dismissOnEscape, false))
+        return false;
+
+    lua_getfield(state, table, "padding");
+    const auto paddingValue = [&](std::optional<int>& edge) {
+        if (lua_isnil(state, -1)) return true;
+        const auto valueAtTop = lua_tointeger(state, -1);
+        if (!lua_isinteger(state, -1) || valueAtTop < 0 || valueAtTop > 900)
+        {
+            error = "'padding' accepts integers from 0 to 900";
+            return false;
+        }
+        edge = static_cast<int>(valueAtTop);
+        return true;
+    };
+    if (!lua_istable(state, -1))
+    {
+        std::optional<int> uniform;
+        const bool accepted = paddingValue(uniform);
+        lua_pop(state, 1);
+        if (accepted && uniform) value.padding = {uniform, uniform, uniform, uniform};
+        return accepted;
+    }
+    const int padding = lua_absindex(state, -1);
+    const auto readEdge = [&](const char* key, std::optional<int>& edge) {
+        lua_getfield(state, padding, key);
+        const bool accepted = paddingValue(edge);
+        lua_pop(state, 1);
+        return accepted;
+    };
+    std::optional<int> horizontal, vertical;
+    const bool axesAccepted = readEdge("horizontal", horizontal) && readEdge("vertical", vertical);
+    value.padding = {horizontal, vertical, horizontal, vertical};
+    const bool sidesAccepted = axesAccepted &&
+        readEdge("left", value.padding.left) && readEdge("top", value.padding.top) &&
+        readEdge("right", value.padding.right) && readEdge("bottom", value.padding.bottom);
+    lua_pop(state, 1);
+    return sidesAccepted;
+}
+
 int LuaDefineWidget(lua_State* state)
 {
     luaL_checktype(state, 1, LUA_TTABLE);
@@ -1257,6 +1335,15 @@ int LuaDefineWidget(lua_State* state)
                 return luaL_error(state, "widget.define: 'statusBar.%s' must be an integer from %d to 720", field, minimum);
             lua_pop(state, 1);
         }
+        lua_getfield(state, -1, "panelOptions");
+        if (!lua_isnil(state, -1))
+        {
+            WidgetPanelOverrides overrides;
+            std::string error;
+            if (!ReadWidgetPanelOverrides(state, -1, overrides, error))
+                return luaL_error(state, "widget.define: statusBar.panelOptions %s", error.c_str());
+        }
+        lua_pop(state, 1);
     }
     lua_pop(state, 1);
 

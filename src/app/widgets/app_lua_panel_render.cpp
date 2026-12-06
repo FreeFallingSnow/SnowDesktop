@@ -269,14 +269,19 @@ RECT DesktopApp::GetLuaWidgetPanelContentRect() const
     const RECT panel = GetLuaWidgetPanelRect();
     if (IsRectEmptyRect(panel))
         return {};
-    const bool compact =
-        luaWidgetPanelRequest_.surface == "popover";
-    const int horizontalInset = compact ? 14 : 18;
-    const int bottomInset = compact ? 14 : 18;
-    const int topInset = luaWidgetPanelRequest_.showHeader ? 56 : 14;
+    const bool showHeader = luaWidgetPanelRequest_.showHeader;
+    const bool compact = luaWidgetPanelRequest_.surface == "popover" || !showHeader;
+    const int defaultSide = compact ? 14 : 18;
+    const LONG horizontalSpace = panel.right - panel.left - 1;
+    const LONG verticalSpace = panel.bottom - panel.top - 1;
+    const auto& padding = luaWidgetPanelRequest_.padding;
+    const LONG header = std::min<LONG>(showHeader ? 50 : 0, verticalSpace);
+    const LONG left = std::min<LONG>(padding.left.value_or(defaultSide), horizontalSpace);
+    const LONG right = std::min<LONG>(padding.right.value_or(defaultSide), horizontalSpace - left);
+    const LONG top = header + std::min<LONG>(padding.top.value_or(showHeader ? 6 : 14), verticalSpace - header);
+    const LONG bottom = std::min<LONG>(padding.bottom.value_or(defaultSide), verticalSpace - top);
     return MakeRect(
-        panel.left + horizontalInset, panel.top + topInset,
-        panel.right - horizontalInset, panel.bottom - bottomInset);
+        panel.left + left, panel.top + top, panel.right - right, panel.bottom - bottom);
 }
 
 RECT DesktopApp::GetLuaWidgetPanelCloseRect() const
@@ -480,10 +485,12 @@ void DesktopApp::DrawLuaWidgetPanel(
         source->id, source->packageId);
     // Preserve Lua content metrics while letting outer tracks use host gutters.
     RECT scrollbarBounds = content;
-    scrollbarBounds.right = luaWidgetPanelRect_.right - 4;
-    scrollbarBounds.bottom = luaWidgetPanelRect_.bottom - 4;
+    scrollbarBounds.right = std::max(content.left + 1, luaWidgetPanelRect_.right - 4);
+    scrollbarBounds.bottom = std::max(content.top + 1, luaWidgetPanelRect_.bottom - 4);
+    RECT clipBounds{};
+    UnionRect(&clipBounds, &content, &scrollbarBounds);
     ctx->PushAxisAlignedClip(
-        ToD2DRect(scrollbarBounds),
+        ToD2DRect(clipBounds),
         D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     widgetEngine_->RenderWidgetPanel(
         source->id, ctx, content,

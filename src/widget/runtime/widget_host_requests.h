@@ -1,6 +1,7 @@
 #pragma once
 
 #include "widget/api/widget_logical_slot_declarations.h"
+#include "widget/api/widget_panel_options.h"
 #include "widget/view/widget_interaction_types.h"
 
 #include <windows.h>
@@ -92,6 +93,7 @@ struct LuaWidgetPanelRequest
     bool showHeader = true;
     int width = 520;
     int height = 620;
+    snowdesktop::widget_api::WidgetPanelPadding padding;
     bool dismissOnOutside = true;
     bool dismissOnEscape = true;
     bool modal = false;

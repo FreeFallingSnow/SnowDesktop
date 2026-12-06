@@ -1232,15 +1232,9 @@ public:
     LuaWidgetContextState RuntimeGetWidgetContextState(
         const std::wstring& widgetId) const;
     void RuntimeOpenWidgetSettings(const std::wstring& widgetId);
-    void RuntimeOpenWidgetPanel(const std::wstring& widgetId,
-        std::wstring title, int width, int height);
-    void RuntimeOpenWidgetDialog(const std::wstring& widgetId,
-        std::wstring title, int width, int height,
-        bool dismissOnOutside, bool dismissOnEscape);
-    bool RuntimeOpenWidgetPopover(const std::wstring& widgetId,
-        std::wstring title, std::string anchorKey,
-        std::string placement, int width, int height,
-        bool dismissOnOutside, bool dismissOnEscape);
+    void RuntimeOpenWidgetPanel(LuaWidgetPanelRequest request);
+    void RuntimeOpenWidgetDialog(LuaWidgetPanelRequest request);
+    bool RuntimeOpenWidgetPopover(LuaWidgetPanelRequest request);
     void RuntimeCloseWidgetPanel(const std::wstring& widgetId);
     void PrepareWidgetPanelFocus(const std::wstring& widgetId, bool focusOnOpen = true);
 

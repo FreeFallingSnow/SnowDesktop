@@ -7,6 +7,7 @@ local summary = module.require("modules/summary.lua")
 local readings = module.require("modules/readouts.lua")
 local display = module.require("modules/display_settings.lua")
 local hasBar = widget.hasFeature("widget.bar")
+local panelOptions = widget.hasFeature("widget.panel.options") and { showHeader = false } or nil
 local nativeBarSettings = hasBar and widget.hasFeature("settings.dynamicOptions")
 
 local requests = {
@@ -353,7 +354,8 @@ local function action(context, model, event)
         openPopover(model, nil, "details")
     elseif id == "details.dock" then
         model.nextPopover = nil
-        widget.openPanel({ title = l10n.tr("lua_widget.magpie_dashboard.name"), width = 456, height = 510 })
+        widget.openPanel({ title = l10n.tr("lua_widget.magpie_dashboard.name"),
+            width = 456, height = 510, showHeader = panelOptions and panelOptions.showHeader })
     elseif id == "bar.options" then
         if model.barUsesNativeSettings then widget.openSettings()
         else
@@ -557,7 +559,7 @@ return widget.define({
     panel = detail.bar,
     statusBar = hasBar and {
         mode = "placement", size = bar.size, render = bar.render,
-        panelWidth = 456, panelHeight = 510, panel = detail.bar,
+        panelWidth = 456, panelHeight = 510, panelOptions = panelOptions, panel = detail.bar,
     } or nil,
     dock = hasBar and { size = bar.size, render = bar.render } or nil,
     event = event,

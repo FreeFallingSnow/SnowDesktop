@@ -1247,6 +1247,21 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
                 barPresentation.panelHeight = static_cast<int>(
                     std::clamp<lua_Integer>(lua_tointeger(state, -1), 120, 720));
             lua_pop(state, 1);
+            lua_getfield(state, -1, "panelOptions");
+            if (lua_istable(state, -1))
+            {
+                snowdesktop::widget_api::WidgetPanelOverrides overrides;
+                std::string error;
+                if (snowdesktop::widget_api::ReadWidgetPanelOverrides(state, -1, overrides, error))
+                {
+                    barPresentation.panelWidth = std::clamp(
+                        overrides.width.value_or(barPresentation.panelWidth), 200, 720);
+                    barPresentation.panelHeight = std::clamp(
+                        overrides.height.value_or(barPresentation.panelHeight), 120, 720);
+                    barPresentation.panelOptions = std::move(overrides);
+                }
+            }
+            lua_pop(state, 1);
         }
         lua_pop(state, 1);
 

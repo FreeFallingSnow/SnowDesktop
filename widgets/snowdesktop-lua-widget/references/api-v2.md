@@ -216,6 +216,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 - `slots.mutation.userGesture`：binding/collection 的选择、清除、移除、撤销与重做仍要求
   当前可信用户动作；
 - `widget.panel`、`widget.dialog`、`widget.popover`：对应宿主 surface 的打开和关闭能力；
+- `widget.panel.options`：允许组件覆盖面板顶栏、内容边距和关闭行为，状态栏面板也支持同一组选项。
   surface 内返回声明式树时还应分别探测 `view.surface.panel/dialog/popover`。
 - `widget.bar`：声明状态栏前景及面板，或在 Dock 两端呈现内容。桌面入口沿用 API v2。
 - `widget.statusBar.optionalPanel`：允许声明省略 `panel` 的状态栏条目。
@@ -278,7 +279,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 在清单的 `optionalFeatures` 添加 `widget.bar`，并用 `widget.hasFeature("widget.bar")` 判断
 是否传入 `statusBar`、`dock`。旧宿主继续使用描述符的桌面 `render` 或 `view`。
 
-- `statusBar={mode?, glyph?, icon?, size?, render?, panel?, panelWidth?, panelHeight?}`。用 `glyph` 声明内置
+- `statusBar={mode?, glyph?, icon?, size?, render?, panel?, panelWidth?, panelHeight?, panelOptions?}`。用 `glyph` 声明内置
   Fluent 单字形作为栏上内容，条目可与左侧原生按钮混排，也可放入右侧图标序列。声明 `render(context, model)`
   后，条目可与监控项混合排序，`glyph` 可作为自定义绘制失败时的回退。`render` 绘制前景内容，宿主
   绘制背景材质，并在分配的矩形内裁切前景。
@@ -293,6 +294,9 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   纯展示条目可以在 `optionalFeatures` 声明并通过 `widget.hasFeature("widget.statusBar.optionalPanel")`
   探测省略面板的能力。省略 `panel` 时仍可声明自定义点击动作和右键菜单。
   `panelWidth` 默认 360，允许 200–720。`panelHeight` 默认 200，允许 120–720。
+  声明并探测 `widget.panel.options` 后，`panelOptions` 可传入下文的共用面板选项。里面的 `width`
+  和 `height` 优先于 `panelWidth` 和 `panelHeight`，范围相同。默认标题是组件名称。
+  自绘关闭按钮调用 `widget.closePopover()`。
   右键点击单字形时，宿主向 `menu(context, model, request)` 投递组件菜单请求 `component.menu`。
   自定义前景通过 `interaction.region` 声明自己的组件菜单请求。
   区域可用 `tooltip` 声明悬停详情。宿主仅在命中该区域时显示详情。
@@ -363,6 +367,20 @@ Dock 条目仍使用 `"dock"`。状态栏独立弹窗使用专用的 `statusBar.
   真实宿主的打开/关闭事件为 `{kind="panel", action="opened"|"closed"}`。
   普通 desktop preview、lint 和 quality 不会验证桌面弹窗是否出现。
   `panel` 回调无需自行维护 `opened` 门控；若门控未置为 true 并返回 nil，将没有声明式内容。
+- `title`、`width`、`height` 可覆盖各面板的默认值。普通面板默认 520×620，dialog 默认 520×420，
+  宽度限于 320–900、高度限于 280–900 像素。桌面 popover 默认 360×280，宽度限于 200–720、
+  高度限于 120–720 像素。最终尺寸还受屏幕可用空间约束。
+- 在 `optionalFeatures` 声明并用 `widget.hasFeature("widget.panel.options")` 探测共用面板选项。
+  `openPanel`、`openDialog`、`openPopover` 与 `statusBar.panelOptions` 都支持 `showHeader`、
+  `padding`、`dismissOnOutside` 和 `dismissOnEscape`。省略某个值时沿用该入口的默认值。
+  普通面板和 dialog 默认显示宿主顶栏，popover 默认随标题是否为空。非模态面板默认允许外点关闭，
+  所有入口默认允许 Escape 关闭。旧宿主沿用这些默认值及原有参数。
+- `showHeader=false` 隐藏宿主顶栏和可见关闭按钮，组件可在内容中提供自己的标题、操作和可聚焦的关闭按钮。
+  用该入口对应的 `closePanel`、`closeDialog` 或 `closePopover` 关闭。
+  此时默认四边距为 14 像素，与桌面紧凑 popover 一致。
+  `padding=0` 可取消内容边距。整数 0–900 为统一边距，或传入
+  `{horizontal=..., vertical=..., left=..., top=..., right=..., bottom=...}`。
+  单边值优先于轴向值，省略的边使用宿主默认值。顶边距从宿主标题栏下沿起算。
 
 最小 panel 定义（在 manifest 中声明上述两个 feature、`view.tree.core`、`l10n.basic`，
 并翻译 `panel.open/title/content`；仅从按钮/菜单的用户 action 打开）：
