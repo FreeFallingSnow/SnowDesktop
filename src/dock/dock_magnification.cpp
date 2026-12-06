@@ -138,8 +138,8 @@ struct TrackCell
 {
     float start, end, visibleStart, visibleEnd;
     size_t index;
-    float crossGrowth = 0.f;
-    float iconRelease = 1.f;
+    float endShift = 0.f;
+    float balancedEndShift = 0.f;
 };
 }
 
@@ -153,7 +153,6 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     std::vector<TrackCell> cells;
     cells.reserve(input.size());
     float widest = static_cast<float>(options.pitch);
-    float iconShoulder = 0.f;
     const auto isWide = [&](const TrackCell& cell) { return cell.end - cell.start > options.pitch + 1.f; };
     for (size_t i = 0; i < input.size(); ++i)
     {
@@ -165,18 +164,10 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
         const float visibleEnd = end - ((spacing + 1) / 2) * insetScale;
         cells.push_back({start, end, visibleStart, visibleEnd, i});
         widest = std::max(widest, end - start);
-        if (!options.single && isWide(cells.back()))
-        {
-            const float distance = std::max({0.f, start - options.pointer, options.pointer - end});
-            const float proximity = 1.f - SmoothStep(distance / options.pitch);
-            const float widthWeight = SmoothStep((end - start - options.pitch) / (2.f * options.pitch));
-            iconShoulder = std::max(iconShoulder, widthWeight * proximity);
-        }
     }
     if (cells.empty()) return output;
     std::ranges::stable_sort(cells, {}, &TrackCell::start);
     const float trackShoulder = SmoothStep((widest - options.pitch) / (2.f * options.pitch));
-    if (options.single) iconShoulder = trackShoulder;
     // A single signed displacement field keeps its peak at the pointer. Its
     // slope decreases to zero at the radius, so equal-width cells farther out
     // always grow less. Wide cells sample more of the same field rather than
@@ -224,98 +215,73 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     }
     const float startRoom = options.safeStart - cells.front().start;
     const float endRoom = options.safeEnd - cells.back().end;
-    const auto makeDisplacement = [&](float shoulder) {
-        const float farShift = iconPeak / (2.f * profile(.5f / radiusInItems, shoulder));
-        const float minimum = options.scrolls
-            ? (options.atScrollStart ? std::clamp(startRoom, -farShift, farShift) : -farShift) : std::min(0.f, startRoom);
-        const float maximum = options.scrolls
-            ? (options.atScrollEnd ? std::clamp(endRoom, -farShift, farShift) : farShift) : std::max(0.f, endRoom);
-        return [=](float boundary) {
-            const float distance = boundary - waveAxis;
-            const float shift = std::copysign(farShift * profile(std::abs(distance) / waveRadius, shoulder), distance);
-            return std::clamp(shift, minimum, maximum);
-        };
+    const float farShift = iconPeak / (2.f * profile(.5f / radiusInItems, trackShoulder));
+    const float minimum = options.scrolls
+        ? (options.atScrollStart ? std::clamp(startRoom, -farShift, farShift) : -farShift) : std::min(0.f, startRoom);
+    const float maximum = options.scrolls
+        ? (options.atScrollEnd ? std::clamp(endRoom, -farShift, farShift) : farShift) : std::max(0.f, endRoom);
+    const auto displacement = [&](float boundary) {
+        const float distance = boundary - waveAxis;
+        const float shift = std::copysign(farShift * profile(std::abs(distance) / waveRadius, trackShoulder), distance);
+        return std::clamp(shift, minimum, maximum);
     };
-    // Both sides of each gap share the same sample, so spacing is preserved
-    // and all edge shifts are monotone as the pointer sweeps the track.
-    const auto displacement = makeDisplacement(trackShoulder);
-    // Fade the square icon's broader wave out across the pitch by a capsule.
-    // The track keeps its fixed profile so this fade cannot reverse slot motion.
-    const auto iconDisplacement = makeDisplacement(iconShoulder);
-    const bool sameProfile = iconShoulder == trackShoulder;
-    float startGrowth = displacement(cells.front().start);
-    float iconStartGrowth = sameProfile ? startGrowth : iconDisplacement(cells.front().start);
-    size_t firstLimiter = cells.size();
-    size_t endLimiter = cells.size();
+
+    // Both sides of each gap share the same sample and retain their spacing.
+    const float firstShift = displacement(cells.front().start);
     for (size_t i = 0; i < cells.size(); ++i)
     {
         auto& cell = cells[i];
-        auto& rect = output[cells[i].index];
         const float boundary = i + 1 < cells.size()
             ? std::lerp(cell.visibleEnd, cells[i + 1].visibleStart, .5f) : cell.end;
-        const float endGrowth = displacement(boundary);
-        const float iconEndGrowth = sameProfile ? endGrowth : iconDisplacement(boundary);
-        const LONG start = static_cast<LONG>(cell.start) + std::lround(startGrowth);
-        const LONG end = static_cast<LONG>(cell.end) + std::lround(endGrowth);
-        const float extent = std::max(static_cast<float>(options.iconSize), cell.visibleEnd - cell.visibleStart);
-        const bool wide = isWide(cell);
-        const float growth = endGrowth - startGrowth;
-        // Wide capsules keep the same scale on both axes. Square icons can
-        // use less than the slot's available growth.
-        const float iconGrowth = wide ? growth : std::min(growth, iconEndGrowth - iconStartGrowth);
-        cell.crossGrowth = iconGrowth * options.iconSize / extent;
-        if (vertical) { rect.top = start; rect.bottom = end; }
-        else { rect.left = start; rect.right = end; }
-        if (wide)
-        {
-            const float distance = std::max({0.f, cell.start + startGrowth - options.pointer,
-                options.pointer - (cell.end + endGrowth)});
-            // Ease out over a full item pitch so a short icon between two
-            // wide items does not jump up as the cursor clears either edge.
-            cell.iconRelease = SmoothStep(distance / options.pitch);
-            if (cell.iconRelease < 1.f)
-            {
-                firstLimiter = std::min(firstLimiter, i);
-                endLimiter = i + 1;
-            }
-        }
-        startGrowth = endGrowth;
-        iconStartGrowth = iconEndGrowth;
+        cell.endShift = cell.balancedEndShift = displacement(boundary);
     }
 
-    // Limit the square icon's scale near a capsule, then take its unused
-    // growth out of the track. The original gaps between slots are preserved.
-    const auto limiters = std::span(cells).subspan(firstLimiter, endLimiter - firstLimiter);
-    LONG released = 0;
-    float releasedBeforeWave = 0.f;
+    const auto shiftAt = [&](size_t boundary) {
+        return boundary ? cells[boundary - 1].endShift : firstShift;
+    };
+    const auto neighbours = [&](size_t before, size_t after) {
+        return cells[after].start - cells[before].end <= .5f * options.pitch;
+    };
+    const auto visibleExtent = [&](const TrackCell& cell) {
+        return std::max(static_cast<float>(options.iconSize), cell.visibleEnd - cell.visibleStart);
+    };
+    for (size_t i = 0; i < cells.size(); ++i)
+    {
+        const auto& cell = cells[i];
+        if (!isWide(cell)) continue;
+        const bool leading = i > 0 && !isWide(cells[i - 1]) && neighbours(i - 1, i);
+        const bool trailing = i + 1 < cells.size() && !isWide(cells[i + 1]) && neighbours(i, i + 1);
+        const float leadingPart = i > 1 && isWide(cells[i - 2]) && neighbours(i - 2, i - 1) ? .5f : 1.f;
+        const float trailingPart = i + 2 < cells.size() && isWide(cells[i + 2]) && neighbours(i + 1, i + 2) ? .5f : 1.f;
+        const float leadingExtent = leading ? leadingPart * visibleExtent(cells[i - 1]) : 0.f;
+        const float trailingExtent = trailing ? trailingPart * visibleExtent(cells[i + 1]) : 0.f;
+        const float extent = leadingExtent + visibleExtent(cell) + trailingExtent;
+        const float leadingShift = leading ? std::lerp(shiftAt(i), shiftAt(i - 1), leadingPart) : shiftAt(i);
+        const float trailingShift = trailing ? std::lerp(shiftAt(i + 1), shiftAt(i + 2), trailingPart) : shiftAt(i + 1);
+        // Partition local growth by painted widths. A square between two
+        // titles shares its halves. Fixed geometric weights keep the
+        // original direction of motion as the pointer sweeps the track.
+        if (leading)
+            cells[i - 1].balancedEndShift = std::lerp(leadingShift, trailingShift, leadingExtent / extent);
+        if (trailing)
+            cells[i].balancedEndShift = std::lerp(trailingShift, leadingShift, trailingExtent / extent);
+    }
+
+    LONG startShift = std::lround(firstShift);
     for (const auto& cell : cells)
     {
         auto& rect = output[cell.index];
-        float crossGrowth = cell.crossGrowth;
-        const bool wide = isWide(cell);
-        if (!wide)
-        {
-            // Release toward this icon's own growth. A higher shared ceiling
-            // would clear small icons too quickly, especially at large scales.
-            for (const auto& limiter : limiters)
-                crossGrowth = std::min(crossGrowth,
-                    std::lerp(limiter.crossGrowth, cell.crossGrowth, limiter.iconRelease));
-        }
-        const LONG cross = std::lround(crossGrowth);
-        LONG& start = vertical ? rect.top : rect.left;
-        LONG& end = vertical ? rect.bottom : rect.right;
-        const LONG unusedGrowth = wide ? 0L : std::max(0L,
-            (end - start) - static_cast<LONG>(cell.end - cell.start) - cross);
-        if (unusedGrowth > 0)
-        {
-            const float fraction = std::clamp((waveAxis - static_cast<float>(start)) /
-                static_cast<float>(end - start), 0.f, 1.f);
-            releasedBeforeWave += static_cast<float>(unusedGrowth) * fraction;
-        }
-        start -= released;
-        released += unusedGrowth;
-        end -= released;
+        const LONG endShift = std::lround(cell.balancedEndShift);
+        const LONG start = static_cast<LONG>(cell.start) + startShift;
+        const LONG end = static_cast<LONG>(cell.end) + endShift;
+        if (vertical) { rect.top = start; rect.bottom = end; }
+        else { rect.left = start; rect.right = end; }
 
+        const LONG growth = endShift - startShift;
+        const LONG cross = isWide(cell)
+            ? std::lround(static_cast<float>(growth) * options.iconSize / visibleExtent(cell))
+            : growth;
+        startShift = endShift;
         if (options.single)
         {
             if (vertical) { rect.left -= cross / 2; rect.right += cross - cross / 2; }
@@ -332,13 +298,6 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
             }
         }
     }
-    // Keep the wave anchored after packing. At a scroll endpoint keep the
-    // corresponding viewport edge fixed; the compacted track still fits.
-    const LONG anchor = options.scrolls && options.atScrollStart ? 0L :
-        options.scrolls && options.atScrollEnd ? released : std::lround(releasedBeforeWave);
-    if (anchor != 0)
-        for (const auto& cell : cells)
-            OffsetRect(&output[cell.index], vertical ? 0 : anchor, vertical ? anchor : 0);
     return output;
 }
 
