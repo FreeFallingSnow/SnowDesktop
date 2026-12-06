@@ -70,7 +70,7 @@ bool ExecutableManifestRequestsAdministrator(
          runLevel.RunLevel == ACTCTX_RUN_LEVEL_HIGHEST_AVAILABLE);
 }
 
-std::wstring NormalizeLaunchPath(const std::wstring& path)
+std::wstring AbsoluteLaunchPath(const std::wstring& path)
 {
     wchar_t expanded[32768]{};
     const DWORD expandedLength = ExpandEnvironmentStringsW(
@@ -88,14 +88,18 @@ std::wstring NormalizeLaunchPath(const std::wstring& path)
         normalized = L"\\\\" + normalized.substr(8);
     else if (normalized.starts_with(L"\\\\?\\"))
         normalized.erase(0, 4);
+    return normalized;
+}
+
+void ExpandLongLaunchPath(std::wstring& path)
+{
     // Shell links may expand 8.3 aliases while callers still carry them.
     // Compatibility properties are keyed by the full executable path.
     wchar_t longPath[32768]{};
-    const DWORD longLength = GetLongPathNameW(normalized.c_str(), longPath,
+    const DWORD longLength = GetLongPathNameW(path.c_str(), longPath,
         static_cast<DWORD>(std::size(longPath)));
     if (longLength > 0 && longLength < std::size(longPath))
-        normalized.assign(longPath, longLength);
-    return normalized;
+        path.assign(longPath, longLength);
 }
 
 bool CompatibilityRequestsAdministrator(const std::wstring& path)
@@ -134,11 +138,31 @@ bool CompatibilityRequestsAdministrator(const std::wstring& path)
     return false;
 }
 
+bool HasAdministratorRunnableExtension(const std::wstring& path)
+{
+    std::wstring extension(PathFindExtensionW(path.c_str()));
+    CharLowerBuffW(extension.data(), static_cast<DWORD>(extension.size()));
+    return shell_launch_policy::IsAdministratorRunnableExtension(extension);
+}
+
+bool CanInspectLaunchPathInMenu(const std::wstring& path)
+{
+    if (!HasAdministratorRunnableExtension(path) ||
+        path.size() < 3 || path[1] != L':' || path[2] != L'\\')
+        return false;
+
+    // The DOS device mapping can be read without opening the volume. An
+    // offline mapped drive can stall even a drive-type or long-path query.
+    const wchar_t drive[]{path[0], L':', L'\0'};
+    wchar_t device[2048]{};
+    if (!QueryDosDeviceW(drive, device, static_cast<DWORD>(std::size(device))))
+        return false;
+    return std::wstring_view(device).starts_with(L"\\Device\\HarddiskVolume");
+}
+
 bool RunnablePathRequestsAdministrator(const std::wstring& normalized)
 {
-    std::wstring extension(PathFindExtensionW(normalized.c_str()));
-    CharLowerBuffW(extension.data(), static_cast<DWORD>(extension.size()));
-    if (!shell_launch_policy::IsAdministratorRunnableExtension(extension))
+    if (!HasAdministratorRunnableExtension(normalized))
         return false;
     const DWORD attributes = GetFileAttributesW(normalized.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
@@ -153,7 +177,9 @@ struct LaunchPolicy
     bool openShortcutByPath = false;
 };
 
-LaunchPolicy InspectLaunchPolicy(const std::wstring& path, bool checkAdministrator);
+enum class LaunchInspection { ShortcutDispatch, InteractiveOpen, ContextMenu };
+
+LaunchPolicy InspectLaunchPolicy(const std::wstring& path, LaunchInspection inspection);
 
 bool AcknowledgeOpen(bool accepted, HANDLE acceptedEvent)
 {
@@ -636,7 +662,8 @@ bool shell_launch_process::ExecuteRequestWithApi(
     const bool applyShortcutPolicy = request.action == Action::OpenWithShortcutPolicy;
     const auto policy = request.action == Action::RunAs
         ? LaunchPolicy{true, false}
-        : InspectLaunchPolicy(path, applyShortcutPolicy);
+        : InspectLaunchPolicy(path, applyShortcutPolicy
+            ? LaunchInspection::InteractiveOpen : LaunchInspection::ShortcutDispatch);
     if (!policy.runAs)
     {
         constexpr ULONG openMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_LOG_USAGE;
@@ -717,13 +744,18 @@ bool shell_launch_process::ExecuteRequestWithApi(
 
 namespace
 {
-LaunchPolicy InspectLaunchPolicy(const std::wstring& path, bool checkAdministrator)
+LaunchPolicy InspectLaunchPolicy(const std::wstring& path, LaunchInspection inspection)
 {
+    const bool checkAdministrator = inspection != LaunchInspection::ShortcutDispatch;
+    const bool menuOnly = inspection == LaunchInspection::ContextMenu;
     if (path.empty() || (!checkAdministrator &&
             _wcsicmp(PathFindExtensionW(path.c_str()), L".lnk") != 0))
         return {};
 
-    const std::wstring normalized = NormalizeLaunchPath(path);
+    auto normalized = AbsoluteLaunchPath(path);
+    if (menuOnly && !CanInspectLaunchPathInMenu(normalized))
+        return {};
+    ExpandLongLaunchPath(normalized);
     if (checkAdministrator && RunnablePathRequestsAdministrator(normalized))
         return {true, false};
     const wchar_t* extension = PathFindExtensionW(normalized.c_str());
@@ -764,10 +796,13 @@ LaunchPolicy InspectLaunchPolicy(const std::wstring& path, bool checkAdministrat
         return {};
     }
 
-    const auto target = NormalizeLaunchPath(targetPath);
+    auto target = AbsoluteLaunchPath(targetPath);
+    if (menuOnly && !CanInspectLaunchPathInMenu(target))
+        return {};
+    ExpandLongLaunchPath(target);
     if (checkAdministrator && RunnablePathRequestsAdministrator(target))
         return {true, false};
-    if (!hasFlags || (flags & SLDF_HAS_DARWINID) ||
+    if (menuOnly || !hasFlags || (flags & SLDF_HAS_DARWINID) ||
         PathIsRelativeW(path.c_str()) || PathIsRelativeW(targetPath) ||
         _wcsicmp(PathFindExtensionW(target.c_str()), L".exe") != 0)
         return {};
@@ -780,7 +815,7 @@ LaunchPolicy InspectLaunchPolicy(const std::wstring& path, bool checkAdministrat
 
 bool ShellLaunchWorker::PathRequestsAdministrator(const std::wstring& path)
 {
-    return InspectLaunchPolicy(path, true).runAs;
+    return InspectLaunchPolicy(path, LaunchInspection::ContextMenu).runAs;
 }
 
 void ShellLaunchWorker::Run(const std::shared_ptr<State>& state)
