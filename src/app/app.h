@@ -815,7 +815,7 @@ private:
     bool HasDockLaunchAnimation() const;
     DockContainer* GetDockContainerAtPoint(POINT point) const;
     void InvalidateDockContainers();
-    bool IsBarWidgetPlacementDrag() const;
+    bool IsBarWidgetPlacementDrag(bool& dockEligibilityConfirmed) const;
     bool CanDockLuaWidget(const DesktopWidget& widget) const;
     bool CanCombineDockWidgets(const std::wstring& sourceId, const std::wstring& targetId,
         const snowdesktop::lua_stack::MemberDrag* memberDrag) const;
@@ -849,9 +849,11 @@ private:
     std::optional<snowdesktop::BarWidgetDropTarget> FindBarWidgetDropTarget(
         const std::wstring& id, POINT desktopPoint,
         const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr,
-        snowdesktop::BarWidgetDropCapabilities* guides = nullptr, bool occluded = false) const;
+        snowdesktop::BarWidgetDropCapabilities* guides = nullptr, bool occluded = false,
+        bool dockEligibilityConfirmed = false) const;
     bool PreviewDesktopBarWidgetDrop(std::wstring id, POINT point,
-        const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr);
+        const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr,
+        bool dockEligibilityConfirmed = false);
     bool CommitBarWidgetDrop(const std::wstring& id, const snowdesktop::BarWidgetDropTarget& target,
         const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr);
     void CompleteStatusBarLeadingWidgetOrder(std::vector<std::string>& order,

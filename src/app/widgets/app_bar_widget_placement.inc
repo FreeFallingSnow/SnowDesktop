@@ -16,16 +16,20 @@
 #include "widgets/lua_stack.h"
 #include "layout/grid_occupancy.h"
 
-bool DesktopApp::IsBarWidgetPlacementDrag() const
+bool DesktopApp::IsBarWidgetPlacementDrag(bool& dockEligibilityConfirmed) const
 {
+    dockEligibilityConfirmed = false;
     if (barWidgetPointer_.dragging) return true;
     if (widgetAction_ != WidgetAction::Move || mouseDownWidgetIndex_ >= widgets_.size() || !widgetEngine_)
         return false;
     const auto& widget = widgets_[mouseDownWidgetIndex_];
     if (widget.HasCollectionRenderer() || widget.collectionRenderer) return false;
-    return widget.type == DesktopWidgetType::LuaStack
-        ? CanDockLuaWidget(widget)
-        : widgetEngine_->GetBarPresentation(widget.id).has_value();
+    if (widget.type == DesktopWidgetType::LuaStack)
+    {
+        dockEligibilityConfirmed = CanDockLuaWidget(widget);
+        return dockEligibilityConfirmed;
+    }
+    return widgetEngine_->GetBarPresentation(widget.id).has_value();
 }
 
 bool DesktopApp::CanDockLuaWidget(const DesktopWidget& widget) const
@@ -459,12 +463,12 @@ void DesktopApp::SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDrop
 
 std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTarget(
     const std::wstring& id, POINT desktopPoint, const snowdesktop::lua_stack::MemberDrag* memberDrag,
-    snowdesktop::BarWidgetDropCapabilities* guides, bool occluded) const
+    snowdesktop::BarWidgetDropCapabilities* guides, bool occluded, bool dockEligibilityConfirmed) const
 {
     const auto index = FindWidgetIndexById(id);
     if (!widgetEngine_ || index >= widgets_.size()) return {};
     const auto& widget = widgets_[index];
-    const bool allowDock = CanDockLuaWidget(widget);
+    const bool allowDock = dockEligibilityConfirmed || CanDockLuaWidget(widget);
     const auto data = widgetEngine_->GetBarPresentation(id);
     const snowdesktop::BarWidgetDropCapabilities allowed{
         data && !data->statusContent && !data->statusGlyph.empty(), allowDock, data && data->statusContent};
@@ -513,13 +517,16 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
 }
 
 bool DesktopApp::PreviewDesktopBarWidgetDrop(std::wstring id, POINT point,
-    const snowdesktop::lua_stack::MemberDrag* memberDrag)
+    const snowdesktop::lua_stack::MemberDrag* memberDrag, bool dockEligibilityConfirmed)
 {
     barWidgetDesktopPreview_ = true;
+    const bool wasRevealed = barWidgetRevealHidden_;
     TrackBarWidgetReveal();
     if (widgetAction_ != WidgetAction::Move || FindWidgetIndexById(id) >= widgets_.size()) return true;
     snowdesktop::BarWidgetDropCapabilities guides;
-    auto target = FindBarWidgetDropTarget(id, point, memberDrag, &guides, IsPointOccludedByOpenPopup(point));
+    // A reveal transition refreshes the bars before the drop target is resolved.
+    auto target = FindBarWidgetDropTarget(id, point, memberDrag, &guides, IsPointOccludedByOpenPopup(point),
+        dockEligibilityConfirmed && (wasRevealed == barWidgetRevealHidden_));
     SetBarWidgetDropTarget(std::move(target), guides);
     if (!barWidgetDrop_) return false;
     widgetDockTarget_ = false;

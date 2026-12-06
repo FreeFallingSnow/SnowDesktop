@@ -1086,9 +1086,12 @@ void DesktopApp::OnMouseMoveAt(
             else HideDragHintWindow();
             return;
         }
-        if (IsLuaDesktopSurface(widgets_[mouseDownWidgetIndex_]) && IsBarWidgetPlacementDrag())
+        bool dockEligibilityConfirmed = false;
+        if (IsLuaDesktopSurface(widgets_[mouseDownWidgetIndex_]) &&
+            IsBarWidgetPlacementDrag(dockEligibilityConfirmed))
         {
-            if (PreviewDesktopBarWidgetDrop(widgets_[mouseDownWidgetIndex_].id, current)) return;
+            if (PreviewDesktopBarWidgetDrop(widgets_[mouseDownWidgetIndex_].id, current, nullptr,
+                dockEligibilityConfirmed)) return;
         }
         else if (std::exchange(barWidgetDesktopPreview_, false))
         {

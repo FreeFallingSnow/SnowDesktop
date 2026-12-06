@@ -431,8 +431,11 @@ void DesktopApp::PresentPointerInteractionFrame(
         widgetDragFeedback.dockInsertIndex = widgetDockInsertIndex_;
         widgetDragFeedback.groupTargetIndex = widgetCollectionGroupTargetIndex_;
         widgetDragFeedback.groupInsertIndex = widgetCollectionGroupInsertIndex_;
-        widgetDragFeedback.pairTargetIndex = widgetPairTargetIndex_;
-        widgetDragFeedback.pairActive = widgetPairAction_ != snowdesktop::widget_pair_drop::Action::None;
+        widgetDragFeedback.pairActive = (widgetAction_ == WidgetAction::Move || itemDragActive) &&
+            widgetPairAction_ != snowdesktop::widget_pair_drop::Action::None &&
+            widgetPairTargetIndex_ < widgets_.size();
+        if (widgetDragFeedback.pairActive)
+            widgetDragFeedback.pairTargetIndex = widgetPairTargetIndex_;
     }
     widgetDragFeedback.navigationSide = navHoverSide_;
     const bool widgetDragFeedbackChanged =
