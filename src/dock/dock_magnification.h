@@ -153,6 +153,8 @@ struct VariableTrackOptions
     int iconSize = 0, pitch = 0;
     float scale = 1.f, maximumScale = 1.f, pointer = 0.f;
     float safeStart = 0.f, safeEnd = 0.f;
+    RECT entryCell{};
+    float entryPointer = 0.f;
     bool single = false;
     bool scrolls = false;
     bool atScrollStart = false, atScrollEnd = false;

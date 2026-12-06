@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
 
 namespace snowdesktop::dock_magnification
 {
@@ -170,6 +171,24 @@ public:
         extraPrefix_.push_back(0.f);
         for (const auto& cell : cells)
             extraPrefix_.push_back(extraPrefix_.back() + WaveBodyWidth(cell, options) - options.iconSize);
+        if (options.separateLane || IsRectEmpty(&options.entryCell)) return;
+        const bool vertical = options.position == DockPosition::Left || options.position == DockPosition::Right;
+        const float start = static_cast<float>(vertical ? options.entryCell.top : options.entryCell.left);
+        const float end = static_cast<float>(vertical ? options.entryCell.bottom : options.entryCell.right);
+        if (options.entryPointer < start || options.entryPointer >= end) return;
+        const auto anchor = std::ranges::find_if(cells, [&](const TrackCell& cell) {
+            return cell.start == start && cell.end == end;
+        });
+        if (anchor == cells.end()) return;
+        const size_t index = static_cast<size_t>(anchor - cells.begin());
+        const float location = static_cast<float>(index);
+        const float fraction = (options.entryPointer - start) / (end - start);
+        entryIndex_ = index;
+        // One origin for the whole hover session. At entry the occupied
+        // fraction of the target is the preferred reference.
+        entryStartShift_ = Boundary(location, index);
+        entryEndShift_ = Boundary(location, index + 1);
+        entryBias_ = -std::lerp(entryStartShift_, entryEndShift_, fraction);
     }
 
     void Paint(bool vertical, std::span<RECT> output) const
@@ -192,8 +211,9 @@ public:
             // direction of travel even at fractional pixel boundaries.
             const LONG endShift = std::lround(offset + gain * Boundary(location, i + 1));
             const auto& cell = cells_[i];
-            const LONG height = std::min(endShift - startShift,
-                std::lround(gain * UnitGrowth(location, i)));
+            const LONG width = std::max(0L, endShift - startShift);
+            const LONG height = WaveBodyWidth(cell, options_) == options_.iconSize ? width :
+                std::min(width, std::lround(gain * UnitGrowth(location, i)));
             auto& rect = output[cell.index];
             if (vertical) { rect.top += startShift; rect.bottom += endShift; }
             else { rect.left += startShift; rect.right += endShift; }
@@ -254,6 +274,21 @@ private:
             // each frame separately would move the far ends back and forth.
             const float reach = push_ + extraPrefix_.back() * .5f;
             gain = std::min(gain, (maximum_ - minimum_) / (2.f * reach));
+            if (entryIndex_)
+            {
+                const auto& cell = cells_[*entryIndex_];
+                const float left = options_.entryPointer - cell.start;
+                const float right = cell.end - 1.f - options_.entryPointer;
+                // With a tight work area, let the pointer move within the
+                // same target before reducing the wave's peak any further.
+                if (reach + entryStartShift_ > 0.f)
+                    gain = std::min(gain, (left - minimum_) / (reach + entryStartShift_));
+                if (reach - entryEndShift_ > 0.f)
+                    gain = std::min(gain, (right + maximum_) / (reach - entryEndShift_));
+                const float low = std::max(minimum_ + gain * reach, -right - gain * entryEndShift_);
+                const float high = std::min(maximum_ - gain * reach, left - gain * entryStartShift_);
+                return {gain, std::clamp(entryBias_ * gain, low, std::max(low, high))};
+            }
             const float low = minimum_ + gain * reach;
             return {gain, std::clamp(0.f, low, std::max(low, maximum_ - gain * reach))};
         }
@@ -281,6 +316,14 @@ private:
             const auto pose = Fit(location, peakGain);
             centers.push_back((cell.start + cell.end) * .5f + pose.offset +
                 (Boundary(location, i) + Boundary(location, i + 1)) * .5f * pose.gain);
+        }
+        if (entryIndex_)
+        {
+            const size_t index = *entryIndex_;
+            const float before = index ? centers[index - 1] + 1.f : cells_.front().start;
+            const float after = index + 1 < centers.size() ? centers[index + 1] - 1.f : cells_.back().end;
+            if (before <= after)
+                centers[index] = std::clamp(options_.entryPointer, before, after);
         }
 
         float axis = options_.pointer;
@@ -320,6 +363,8 @@ private:
     const float push_, minimum_, maximum_;
     const bool limitStart_, limitEnd_;
     std::vector<float> extraPrefix_;
+    std::optional<size_t> entryIndex_;
+    float entryBias_ = 0.f, entryStartShift_ = 0.f, entryEndShift_ = 0.f;
 };
 }
 

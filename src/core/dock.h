@@ -12,6 +12,7 @@
 #include "ui/render/native_tooltip_content.h"
 
 #include <array>
+#include <d2d1.h>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -352,7 +353,9 @@ private:
     bool HasMixedFolderDragSource() const;
     snowdesktop::dock_folder_rules::InsertRange GetDragInsertRange(POINT point) const;
     size_t GetInsertIndexAtPoint(POINT point, snowdesktop::dock_folder_rules::InsertRange range) const;
-    void DrawPartitionInsertionPreview(ID2D1DeviceContext* context, size_t insertIndex,
+    std::optional<size_t> InsertionPreviewIndex(Slot* slot, HitRegion region) const;
+    std::vector<D2D1_ROUNDED_RECT> ResolveInsertionPreview(size_t insertIndex) const;
+    D2D1_ROUNDED_RECT ResolvePartitionInsertionPreview(size_t insertIndex,
         snowdesktop::dock_folder_rules::InsertRange range, bool folderSource) const;
     RECT InsertionBodyBounds(const Slot& slot, RECT visual) const;
     int ItemIconSize() const;

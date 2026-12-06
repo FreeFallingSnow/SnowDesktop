@@ -559,12 +559,21 @@ void DesktopApp::ReconcileDesktopHoverState(
             detailColumnResizeActive_ ||
             luaWidgetPanelMouseDown_;
         const bool passiveHoverAllowed =
-            snowdesktop::private_pointer::Capture() == nullptr &&
+            pointerOnActiveHoverSurface && snowdesktop::private_pointer::Capture() == nullptr &&
             snowdesktop::desktop_hover_rules::
                 ShouldResamplePassiveMouseMove(
                     mouseDown_,
                     dragSession_.IsActive(),
-                    widgetInteractionActive);
+                    widgetInteractionActive) &&
+            !dragDropController_.IsTransportActive() &&
+            // GetCapture only sees this UI thread. External windows can
+            // hold the pointer while this thread still appears to be idle.
+            // In that case do not manufacture a hover move from the timer.
+            ((snowdesktop::private_pointer::AsyncKeyState(VK_LBUTTON) |
+                snowdesktop::private_pointer::AsyncKeyState(VK_RBUTTON) |
+                snowdesktop::private_pointer::AsyncKeyState(VK_MBUTTON) |
+                snowdesktop::private_pointer::AsyncKeyState(VK_XBUTTON1) |
+                snowdesktop::private_pointer::AsyncKeyState(VK_XBUTTON2)) & 0x8000) == 0;
         const bool activateHover = passiveHoverAllowed &&
             snowdesktop::desktop_hover_rules::ShouldActivateFromSurfaceSample(
                 pointerOnActiveHoverSurface, passiveHoverCleared, mode,

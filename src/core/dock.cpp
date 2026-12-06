@@ -208,7 +208,7 @@ float DockInsertionAxis(const RECT& before, const RECT& after, bool vertical, fl
     return IsRectEmpty(&after) ? fallback : start - padding;
 }
 
-void DrawDockInsertionIndicator(ID2D1DeviceContext* context,
+D2D1_ROUNDED_RECT DockInsertionIndicator(
     const RECT& base, const RECT& visual, float axis, bool vertical, int iconSize)
 {
     const float scale = DockPreviewScale(base, visual, iconSize);
@@ -220,9 +220,7 @@ void DrawDockInsertionIndicator(ID2D1DeviceContext* context,
     const D2D1_RECT_F line = vertical
         ? D2D1::RectF(center - length / 2, axis - radius, center + length / 2, axis + radius)
         : D2D1::RectF(axis - radius, center - length / 2, axis + radius, center + length / 2);
-    ComPtr<ID2D1SolidColorBrush> brush;
-    if (SUCCEEDED(context->CreateSolidColorBrush(D2D1::ColorF(0.39f, 0.66f, 1.0f, 0.95f), &brush)))
-        context->FillRoundedRectangle(D2D1::RoundedRect(line, radius, radius), brush.Get());
+    return D2D1::RoundedRect(line, radius, radius);
 }
 }
 
@@ -578,6 +576,8 @@ struct DockContainer::PresentationMotion
     {
         RECT focus{};
         int axis = 0;
+        RECT entryCell{};
+        int entryAxis = 0;
     };
 
     struct Group
@@ -2139,6 +2139,8 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer, const Magnifica
     if (app_ && pointer.x == app_->lastMousePoint_.x &&
         pointer.y == app_->lastMousePoint_.y)
     {
+        const bool startingWave = IsRectEmpty(&magnificationFocusRect_) &&
+            !magnificationEntry_.IsAnimating();
         magnificationFocusRect_ = nextFocus;
         const auto settings = MonitorLayout();
         const bool enabled = GetMaximumMagnificationScale() > 1.f;
@@ -2149,7 +2151,16 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer, const Magnifica
         auto& motion = presentationMotion_->hover;
         if (waveEnabled)
         {
-            if (!IsRectEmpty(&nextFocus)) motion = {nextFocus, pointerAxis};
+            if (!IsRectEmpty(&nextFocus))
+            {
+                if (startingWave)
+                {
+                    motion.entryCell = nextFocus;
+                    motion.entryAxis = pointerAxis;
+                }
+                motion.focus = nextFocus;
+                motion.axis = pointerAxis;
+            }
         }
         else motion = {};
         magnificationEntry_.SetHovered(waveEnabled && !IsRectEmpty(&nextFocus),
@@ -2279,6 +2290,8 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
             options.scale = scale;
             options.maximumScale = GetMaximumMagnificationScale();
             options.pointer = axis;
+            options.entryCell = motion.entryCell;
+            options.entryPointer = static_cast<float>(motion.entryAxis);
             options.safeStart = static_cast<float>(leading(area_) + spacing / 2);
             options.safeEnd = static_cast<float>(trailing(area_) - (spacing + 1) / 2);
             options.single = single;
@@ -2459,6 +2472,9 @@ RECT DockContainer::GetVisualPanelBounds(POINT pointer, const MagnificationLayou
         return panel;
 
     const bool hasOverflow = layout.maxScrollOffset > 0;
+    const bool followPaintedEnds = !hasOverflow && !IsEdgeAttached() && !IsMergedWithStatusBar() &&
+        MonitorLayout().hoverEffect == 2;
+    RECT restingCells{}, paintedCells{};
     const RECT& viewport = layout.viewport;
     const RECT& windowsButton = layout.windowsButton;
     for (const RECT& candidate : layout.candidates)
@@ -2481,10 +2497,31 @@ RECT DockContainer::GetVisualPanelBounds(POINT pointer, const MagnificationLayou
             }
             if (IsRectEmpty(&visual)) continue;
         }
-        panel = snowdesktop::dock_magnification::
-            ExtendPanelAlongDockAxis(
-                panel, visual, Position(),
-                ScaledSpacing() / 2);
+        if (followPaintedEnds)
+        {
+            UnionRect(&restingCells, &restingCells, &candidate);
+            UnionRect(&paintedCells, &paintedCells, &visual);
+        }
+        else
+        {
+            panel = snowdesktop::dock_magnification::
+                ExtendPanelAlongDockAxis(panel, visual, Position(), ScaledSpacing() / 2);
+        }
+    }
+    if (followPaintedEnds && !IsRectEmpty(&paintedCells))
+    {
+        // Retain the original end padding as the painted strip translates.
+        // Unioning the resting plate would leave an empty tail at one side.
+        if (IsVertical())
+        {
+            panel.top += paintedCells.top - restingCells.top;
+            panel.bottom += paintedCells.bottom - restingCells.bottom;
+        }
+        else
+        {
+            panel.left += paintedCells.left - restingCells.left;
+            panel.right += paintedCells.right - restingCells.right;
+        }
     }
     if (!IsMergedWithStatusBar())
         panel = snowdesktop::dock_magnification::ClipPanelToWorkArea(panel, area_);
@@ -3213,10 +3250,31 @@ DockContainer::VisualFootprint DockContainer::GetVisualFootprint(POINT pointer) 
         }
     }
     const auto& drag = app_->dragSession_;
-    if (!app_->dockRunningDrag_ && drag.IsActive() && drag.TargetContainer() == this &&
-        drag.TargetRegion() == HitRegion::Handoff)
+    if ((drag.IsActive() || app_->dragDropController_.IsExternalDragActive()) &&
+        drag.TargetContainer() == this && drag.TargetRegion() != HitRegion::None)
     {
-        if (const auto* slot = drag.TargetSlot(); slot && slot->GetItem())
+        const auto index = app_->dockRunningDrag_
+            ? (app_->dockRunningDrag_->target.area == snowdesktop::dock_running_drag::Area::None
+                ? std::nullopt : std::optional<size_t>{0})
+            : InsertionPreviewIndex(drag.TargetSlot(), drag.TargetRegion());
+        if (index)
+        {
+            // The indicator can extend above the glass between two icons.
+            // Include its painted extent in the window region, with room
+            // for antialiasing. Visual overdraw does not accept input.
+            for (const auto& indicator : ResolveInsertionPreview(*index))
+            {
+                const auto& line = indicator.rect;
+                result.visualOverdraw.push_back({
+                    static_cast<LONG>(std::floor(line.left)) - 1,
+                    static_cast<LONG>(std::floor(line.top)) - 1,
+                    static_cast<LONG>(std::ceil(line.right)) + 1,
+                    static_cast<LONG>(std::ceil(line.bottom)) + 1
+                });
+            }
+        }
+        else if (const auto* slot = drag.TargetSlot(); !app_->dockRunningDrag_ && slot && slot->GetItem() &&
+            drag.TargetRegion() == HitRegion::Handoff)
         {
             const auto preview = GetDockHandoffPreview(*this, *slot, pointer, ItemIconSize(),
                 {app_->virtualLeft_, app_->virtualTop_});
@@ -4304,13 +4362,24 @@ HitRegion DockContainer::RedirectDragToNearestInsertion(
 
 void DockContainer::DrawInsertionPreview(ID2D1DeviceContext* context, size_t insertIndex) const
 {
-    if (!context || !app_) return;
-    if (app_ && app_->dockRunningDrag_)
+    if (!context) return;
+    const auto indicators = ResolveInsertionPreview(insertIndex);
+    if (indicators.empty()) return;
+    ComPtr<ID2D1SolidColorBrush> brush;
+    if (SUCCEEDED(context->CreateSolidColorBrush(D2D1::ColorF(0.39f, 0.66f, 1.0f, 0.95f), &brush)))
+        for (const auto& indicator : indicators)
+            context->FillRoundedRectangle(indicator, brush.Get());
+}
+
+std::vector<D2D1_ROUNDED_RECT> DockContainer::ResolveInsertionPreview(size_t insertIndex) const
+{
+    if (!app_) return {};
+    if (app_->dockRunningDrag_)
     {
         namespace running = snowdesktop::dock_running_drag;
         const POINT pointer = app_->dragSession_.CurrentPoint();
         const auto target = GetRunningDragTarget(pointer);
-        if (target.area == running::Area::None) return;
+        if (target.area == running::Area::None) return {};
         const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
         const size_t count = ModelEntryCount();
         const size_t main = SortableEntryCount();
@@ -4320,8 +4389,7 @@ void DockContainer::DrawInsertionPreview(ID2D1DeviceContext* context, size_t ins
             const auto range = files ? snowdesktop::dock_folder_rules::InsertRange{main,
                 SortableFileEnd(entries_, app_->dockSettings_.freeItemOrder)} :
                 snowdesktop::dock_folder_rules::InsertRange{0, main};
-            DrawPartitionInsertionPreview(context, target.index, range, files);
-            return;
+            return {ResolvePartitionInsertionPreview(target.index, range, files)};
         }
         const size_t end = count + runningItems_.size();
         const auto next = std::ranges::find_if(runningItems_, [&](const auto& item) {
@@ -4338,17 +4406,17 @@ void DockContainer::DrawInsertionPreview(ID2D1DeviceContext* context, size_t ins
             if (DockPreviewScale(previousBase, previousVisual, ItemIconSize()) > DockPreviewScale(base, visual, ItemIconSize()))
             { base = previousBase; visual = previousVisual; }
         }
-        DrawDockInsertionIndicator(context, base, visual,
-            static_cast<float>(target.axis), IsVertical(), ItemIconSize());
-        return;
+        return {DockInsertionIndicator(base, visual,
+            static_cast<float>(target.axis), IsVertical(), ItemIconSize())};
     }
     if (HasMixedFolderDragSource())
     {
         const auto main = SortableEntryCount();
         const auto end = SortableFileEnd(entries_, false);
-        DrawPartitionInsertionPreview(context, std::min(insertIndex, main), {0, main}, false);
-        DrawPartitionInsertionPreview(context, std::clamp(insertIndex, main, end), {main, end}, true);
-        return;
+        return {
+            ResolvePartitionInsertionPreview(std::min(insertIndex, main), {0, main}, false),
+            ResolvePartitionInsertionPreview(std::clamp(insertIndex, main, end), {main, end}, true)
+        };
     }
     const POINT pointer = app_->dragSession_.HasContext() ? app_->dragSession_.CurrentPoint() : app_->lastMousePoint_;
     const auto range = GetDragInsertRange(pointer);
@@ -4361,26 +4429,21 @@ void DockContainer::DrawInsertionPreview(ID2D1DeviceContext* context, size_t ins
             const RECT base = GetSearchRect();
             const RECT visual = GetElementVisualRect(base, pointer);
             const float axis = DockInsertionAxis(visual, {}, IsVertical(), ScaledSpacing() * .5f, 0);
-            DrawDockInsertionIndicator(context, base, visual, axis, IsVertical(), ItemIconSize());
+            return {DockInsertionIndicator(base, visual, axis, IsVertical(), ItemIconSize())};
         }
-        else
-        {
-            // Anchor an existing bin at its own slot, or a new bin after the file lane.
-            const size_t begin = index < count ? index : FolderEntryBegin();
-            DrawPartitionInsertionPreview(context, index, {begin, count}, true);
-        }
-        return;
+        // Anchor an existing bin at its own slot, or a new bin after the file lane.
+        const size_t begin = index < count ? index : FolderEntryBegin();
+        return {ResolvePartitionInsertionPreview(index, {begin, count}, true)};
     }
     const bool files = app_->dockSettings_.freeItemOrder ?
         range.begin >= FolderEntryBegin() && (range.end > SortableEntryCount() || GetSectionAtPoint(pointer) == DockEntrySection::Files) :
         HasOnlyFolderDragSource();
-    DrawPartitionInsertionPreview(context, insertIndex, range, files);
+    return {ResolvePartitionInsertionPreview(insertIndex, range, files)};
 }
 
-void DockContainer::DrawPartitionInsertionPreview(ID2D1DeviceContext* context, size_t insertIndex,
+D2D1_ROUNDED_RECT DockContainer::ResolvePartitionInsertionPreview(size_t insertIndex,
     snowdesktop::dock_folder_rules::InsertRange range, bool folderSource) const
 {
-    if (!context) return;
     const size_t begin = range.begin;
     const size_t end = range.end;
     insertIndex = std::clamp(insertIndex, begin, end);
@@ -4412,8 +4475,7 @@ void DockContainer::DrawPartitionInsertionPreview(ID2D1DeviceContext* context, s
             const LONG start = FileSectionStartAtPoint(pointer);
             const LONG sectionEnd = hasFile ? axisStart(visual) : axisEnd(bounds) - ScaledSpacing() / 2;
             const float axis = start + std::max(0L, sectionEnd - start) * .5f;
-            DrawDockInsertionIndicator(context, hasFile ? firstFile : bounds, visual, axis, vertical, ItemIconSize());
-            return;
+            return DockInsertionIndicator(hasFile ? firstFile : bounds, visual, axis, vertical, ItemIconSize());
         }
 
         const RECT windows = GetWindowsButtonRect();
@@ -4438,8 +4500,7 @@ void DockContainer::DrawPartitionInsertionPreview(ID2D1DeviceContext* context, s
         }
         const float axis = start + std::clamp(divider - start, 0L, static_cast<LONG>(ScaledSeparatorGap())) * .5f;
         const RECT base = hasWindows ? windows : hasNext ? next : bounds;
-        DrawDockInsertionIndicator(context, base, hasWindows ? leading : following, axis, vertical, ItemIconSize());
-        return;
+        return DockInsertionIndicator(base, hasWindows ? leading : following, axis, vertical, ItemIconSize());
     }
     RECT base = boundary;
     RECT visual = GetElementVisualRect(base, pointer);
@@ -4498,7 +4559,7 @@ void DockContainer::DrawPartitionInsertionPreview(ID2D1DeviceContext* context, s
         base = preceding->base;
         visual = preceding->visual;
     }
-    DrawDockInsertionIndicator(context, base, visual, axis, IsVertical(), ItemIconSize());
+    return DockInsertionIndicator(base, visual, axis, IsVertical(), ItemIconSize());
 }
 
 DropPreviewList DockContainer::FilePinPreview(const DragSourceList& sources, size_t insertIndex, POINT point) const
@@ -5504,6 +5565,16 @@ std::wstring DockContainer::GetDragHint(Slot* slot, HitRegion region,
     return hint;
 }
 
+std::optional<size_t> DockContainer::InsertionPreviewIndex(Slot* slot, HitRegion region) const
+{
+    if (!slot || region == HitRegion::None || region == HitRegion::Blocked) return std::nullopt;
+    const auto& slots = const_cast<DockContainer*>(this)->GetSlots();
+    if (!slots.empty() && slot == slots.back().get())
+        return GetDragInsertRange(app_->dragSession_.CurrentPoint()).end;
+    if (region == HitRegion::Handoff) return std::nullopt;
+    return InsertIndexFor(slot, region);
+}
+
 void DockContainer::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion region)
 {
     if (app_ && app_->dockRunningDrag_)
@@ -5512,12 +5583,9 @@ void DockContainer::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegi
         return;
     }
     if (!slot || !ctx || region == HitRegion::Blocked) return;
-    const auto& slots = GetSlots();
-    if (!slots.empty() && slot == slots.back().get())
+    if (const auto index = InsertionPreviewIndex(slot, region))
     {
-        DrawInsertionPreview(
-            ctx,
-            GetDragInsertRange(app_->dragSession_.CurrentPoint()).end);
+        DrawInsertionPreview(ctx, *index);
         return;
     }
     if (region == HitRegion::Handoff)
@@ -5529,8 +5597,6 @@ void DockContainer::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegi
             D2D1::ColorF(0.28f, 0.90f, 0.52f, 0.88f), 2.0f * scale);
         return;
     }
-    DrawInsertionPreview(
-        ctx, InsertIndexFor(slot, region));
 }
 
 RECT DockContainer::GetSearchRect() const
