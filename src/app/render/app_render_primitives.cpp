@@ -58,19 +58,9 @@ void DesktopApp::DrawWidgetPanelBackground(ID2D1DeviceContext* ctx, RECT frame, 
                 RECT sampleBounds{};
                 if (fixedIslandSample)
                 {
-                    // Each island sees the stable motion allocation along
-                    // the Dock axis. Its visible plate still clips its output.
-                    sampleBounds = frame;
-                    if (layout.position == DockPosition::Left || layout.position == DockPosition::Right)
-                    {
-                        sampleBounds.top = host.sourceRect.top;
-                        sampleBounds.bottom = host.sourceRect.bottom;
-                    }
-                    else
-                    {
-                        sampleBounds.left = host.sourceRect.left;
-                        sampleBounds.right = host.sourceRect.right;
-                    }
+                    // The plate and the protruding icons use one stable
+                    // sample across both axes of the Dock's motion.
+                    sampleBounds = host.sourceRect;
                 }
                 else if (mainPanel)
                     sampleBounds = host.container->RestingIslandBounds();

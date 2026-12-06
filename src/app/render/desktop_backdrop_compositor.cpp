@@ -601,6 +601,7 @@ struct DesktopBackdropCompositor::Impl
             int configuredIconRadius = 0;
             BlurSample sample;
             std::array<BlurSample, 4> extensions{};
+            Microsoft::WRL::ComPtr<ID2D1Geometry> outline;
             wuc::CompositionPathGeometry clip{nullptr};
         };
         IconRegions iconRegions;
@@ -923,11 +924,11 @@ struct DesktopBackdropCompositor::Impl
     {
         struct Outline
         {
-            RECT frame{};
-            float radius = 0.f;
+            RECT allocation{};
+            Microsoft::WRL::ComPtr<ID2D1Geometry> shape;
             bool operator==(const Outline& other) const
             {
-                return radius == other.radius && EqualRect(&frame, &other.frame);
+                return shape.Get() == other.shape.Get() && EqualRect(&allocation, &other.allocation);
             }
         };
         wuc::ContainerVisual viewport{nullptr};
@@ -1930,7 +1931,7 @@ struct DesktopBackdropCompositor::Impl
             if (!staged.fixedIslandSample) continue;
             const auto panel = FindPanel(staged.frame, staged.ownerKey);
             if (panel == panels.end() || !panel->iconRegionsApplied || panel->sharedGlass ||
-                staged.transformed || staged.opacity != 1.f)
+                staged.transformed || staged.opacity != 1.f || !panel->iconRegions.outline)
             {
                 members.clear();
                 break;
@@ -1952,7 +1953,7 @@ struct DesktopBackdropCompositor::Impl
             // sample. Carry them with the shared brush when present.
             if (!input.masks.empty()) brushPanel = &*panel;
             members.push_back(&*panel);
-            outlines.push_back({panel->frame, panel->cornerRadius});
+            outlines.push_back({panel->iconRegions.allocation, panel->iconRegions.outline});
         }
 
         try
@@ -1968,12 +1969,11 @@ struct DesktopBackdropCompositor::Impl
                     Microsoft::WRL::ComPtr<ID2D1Geometry> clip;
                     for (const auto& plate : outlines)
                     {
-                        const auto shape = snowdesktop::smooth_corners::Geometry(factory.get(),
-                            D2D1::RectF(static_cast<float>(plate.frame.left - bounds.left),
-                                static_cast<float>(plate.frame.top - bounds.top),
-                                static_cast<float>(plate.frame.right - bounds.left),
-                                static_cast<float>(plate.frame.bottom - bounds.top)), plate.radius);
-                        if (!shape) winrt::throw_hresult(E_FAIL);
+                        Microsoft::WRL::ComPtr<ID2D1TransformedGeometry> shape;
+                        winrt::check_hresult(factory->CreateTransformedGeometry(plate.shape.Get(),
+                            D2D1::Matrix3x2F::Translation(
+                                static_cast<float>(plate.allocation.left - bounds.left),
+                                static_cast<float>(plate.allocation.top - bounds.top)), &shape));
                         winrt::check_hresult(snowdesktop::panel_blur::Union(*factory.get(), clip, *shape.Get()));
                     }
                     winrt::com_ptr<ID2D1Geometry> source;
@@ -3394,21 +3394,24 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
             // display-local input. Ancestor clips only limit the drawn result.
             next.sample.bounds = ResolveBackdropSampleBounds(
                 next.allocation, displayEnvelope, next.sampleMargin, samplingOutput);
-            if (boundSamplesToOutline)
+            if (fixedIslandSample)
+            {
+                // Silhouettes clip the output. A single input spans the
+                // plate edge so an overflowing icon has no sampling seam.
+                next.sample.bounds = ResolveBackdropSampleBounds(samplingAnchor, {}, 0, samplingOutput);
+                next.mainSampleClip = next.visibleBounds;
+                next.outline = geometry.outline;
+            }
+            else if (boundSamplesToOutline)
             {
                 // Hard-border blur reflects pixels at the backdrop input edge.
                 RECT outlineSamples{};
                 if (IntersectRect(&outlineSamples, &next.sample.bounds, &next.visibleBounds))
                     next.sample.bounds = outlineSamples;
                 RECT overlap{};
-                const RECT& mainOutput = fixedIslandSample ? next.base : samplingAnchor;
-                if (IntersectRect(&overlap, &outlineSamples, &mainOutput))
+                if (IntersectRect(&overlap, &outlineSamples, &samplingAnchor))
                 {
-                    // The island's input spans both ends of its motion. Clip
-                    // its output at the moving plate so the icon overflow still
-                    // uses the disjoint samples below.
                     next.sample.bounds = ResolveBackdropSampleBounds(samplingAnchor, {}, 0, samplingOutput);
-                    if (fixedIslandSample) next.mainSampleClip = overlap;
                     const auto& outside = outlineSamples;
                     next.extensions[0].bounds = {outside.left, outside.top, outside.right, overlap.top};
                     next.extensions[1].bounds = {outside.left, overlap.bottom, outside.right, outside.bottom};

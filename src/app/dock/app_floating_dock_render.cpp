@@ -614,14 +614,14 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
         {
             const HWND hitWindow = snowdesktop::private_pointer::WindowAtPoint(cursorScreen);
             POINT desktopCursor = cursorScreen;
+            const bool dockPointKnown = hwnd_ && ScreenToClient(hwnd_, &desktopCursor);
+            const bool pointerInDockInput = dockPointKnown &&
+                (host.presentedFootprint.ContainsPoint(desktopCursor) || PtInRect(&host.popupRect, desktopCursor));
             const bool pointerOnBaseDesktopDockSurface =
-                ShouldShowPersistentDockHost(host) &&
-                hitWindow == hwnd_ &&
-                ScreenToClient(hwnd_, &desktopCursor) &&
-                PtInRect(&host.dockRect, desktopCursor);
+                pointerInDockInput && hitWindow == hwnd_ && ShouldShowPersistentDockHost(host);
             if (snowdesktop::desktop_hover_rules::RetainDockSurfaceMouseLeave(
-                    hitWindow == hwnd,
-                    host.backdrop.IsBackdropWindow(hitWindow),
+                    pointerInDockInput && hitWindow == hwnd,
+                    pointerInDockInput && host.backdrop.IsBackdropWindow(hitWindow),
                     pointerOnBaseDesktopDockSurface,
                     [this, hwnd, &host, cursorScreen](bool trackDockContent) {
                         if (!snowdesktop::desktop_hover_rules::TryRearmRetainedDockLeave(
@@ -650,8 +650,18 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
                     hitWindow);
                 return 0;
             }
+            // The gaps between protruding icons are transparent to input.
+            // Give the next native move a chance to cross that gap without
+            // restarting the zoom. The Dock pointer timer clears a real exit.
+            if (!pointerInDockInput && dockPointKnown && host.container &&
+                floatingDockHoverTargetOwner_ == host.container &&
+                PtInRect(&host.dockRect, desktopCursor) &&
+                floatingDockEdgeSwipeHwnd_ && !snowdesktop::private_pointer::Active() &&
+                snowdesktop::touch_input::CanHover() && !mouseDown_ &&
+                !snowdesktop::private_pointer::Capture())
+                return 0;
             snowdesktop::dock_taskbar_diagnostics::Record(
-                L"Dock mouse-leave outside content/backdrop", hitWindow);
+                L"Dock mouse-leave outside interactive surface", hitWindow);
         }
         if (rightButtonDownDockHost_ == &host)
             rightButtonDownDockHost_ = nullptr;

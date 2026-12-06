@@ -1,4 +1,5 @@
 #include "ui/input/private_pointer.h"
+#include "ui/input/touch_input.h"
 #include "dock/dock_fullscreen_policy.h"
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
@@ -781,6 +782,29 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
     {
         desktopPoint.x -= virtualLeft_;
         desktopPoint.y -= virtualTop_;
+    }
+
+    // A retained native leave can end tracking before the next HWND sees a
+    // move. Reconcile an active Dock hover using this already sampled point.
+    if (floatingDockHoverTargetOwner_ && lastMousePoint_.x != LONG_MIN &&
+        (desktopPoint.x != lastMousePoint_.x || desktopPoint.y != lastMousePoint_.y) &&
+        buttonsDown == 0 && !pointerPressed && !externalTouchPress &&
+        snowdesktop::touch_input::CanHover() && !snowdesktop::private_pointer::Active() &&
+        !mouseDown_ && !dragSession_.HasContext() && !dragDropController_.IsTransportActive() &&
+        !IsDockStartMenuActive() && !HasActiveContextMenuSession() &&
+        !snowdesktop::private_pointer::Capture())
+    {
+        const auto* dock = GetDockContainerAtPoint(desktopPoint);
+        const auto* host = dock ? FindPersistentDockHost(dock) : nullptr;
+        const HWND hit = dock ? snowdesktop::private_pointer::WindowAtPoint(cursor) : nullptr;
+        if (!dock || (!IsBaseDesktopHoverSurfaceWindow(hit) &&
+                !(host && (hit == host->hwnd || host->backdrop.IsBackdropWindow(hit)))))
+        {
+            OnMouseLeave();
+            if (lastMousePoint_.x == LONG_MIN)
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
+                    L"Cleared stale Dock hover from the live pointer sample", DiagnosticLogLevel::Debug);
+        }
     }
 
     if (dockStartMenu_ && dockStartMenu_->Active())
