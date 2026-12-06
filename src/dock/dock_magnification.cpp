@@ -1,8 +1,10 @@
 #include "dock_magnification.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
+#include <numeric>
 #include <optional>
 
 namespace snowdesktop::dock_magnification
@@ -151,6 +153,149 @@ float WaveBodyWidth(const TrackCell& cell, const VariableTrackOptions& options)
 
 constexpr float kWaveReach = 2.4f;
 constexpr float kWaveAngle = std::numbers::pi_v<float> / (2.f * kWaveReach);
+
+float CompactWaveKernel(float distance)
+{
+    const float t = distance / kWaveReach;
+    const float weight = std::max(0.f, 1.f - t * t);
+    return weight * weight;
+}
+
+class CompactWaveShares
+{
+public:
+    CompactWaveShares(std::span<const TrackCell> cells, const VariableTrackOptions& options, float location)
+    {
+        location = std::clamp(location, 0.f, static_cast<float>(cells.size() - 1));
+        first_ = std::max(0, static_cast<int>(std::ceil(location - kWaveReach)));
+        last_ = std::min(static_cast<int>(cells.size()),
+            static_cast<int>(std::floor(location + kWaveReach)) + 1);
+        for (int i = first_; i < last_; ++i)
+        {
+            const auto index = static_cast<size_t>(i - first_);
+            prefix_[index + 1] = prefix_[index] +
+                WaveBodyWidth(cells[static_cast<size_t>(i)], options) *
+                CompactWaveKernel(static_cast<float>(i) - location);
+        }
+    }
+
+    float Before(size_t boundary) const
+    {
+        const auto index = std::clamp(static_cast<int>(boundary), first_, last_) - first_;
+        return prefix_[index] / prefix_[last_ - first_];
+    }
+
+private:
+    // A radius of 2.4 covers at most five cells.
+    std::array<float, 6> prefix_{};
+    int first_ = 0, last_ = 0;
+};
+
+void PaintCompactWave(std::span<const TrackCell> cells, const VariableTrackOptions& options,
+    bool vertical, std::span<RECT> output)
+{
+    const float peak = std::max(options.maximumScale, options.scale) - 1.f;
+    const float strength = std::clamp((options.scale - 1.f) / peak, 0.f, 1.f);
+    const float leadingRoom = std::max(0.f, cells.front().start - options.safeStart);
+    const float trailingRoom = std::max(0.f, options.safeEnd - cells.back().end);
+    const size_t count = cells.size();
+    const float icon = static_cast<float>(options.iconSize);
+
+    float endWeight = 0.f;
+    for (size_t i = 0; i < std::min(count, size_t{3}); ++i)
+        endWeight += CompactWaveKernel(static_cast<float>(i));
+    float budget = std::min(icon * peak * endWeight, leadingRoom + trailingRoom);
+
+    const auto edge = [&](size_t i) {
+        if (i == 0) return cells.front().start;
+        if (i == count) return cells.back().end;
+        return std::midpoint(cells[i - 1].end, cells[i].start);
+    };
+    // Calculate the screen coordinate of each handoff with the wave centered
+    // on that handoff. A shared budget keeps their order even with wide titles.
+    std::vector<float> handoffShares(count + 1);
+    for (size_t i = 0; i <= count; ++i)
+    {
+        const CompactWaveShares atBoundary(cells, options, static_cast<float>(i) - .5f);
+        handoffShares[i] = atBoundary.Before(i);
+        if (i > 0 && handoffShares[i - 1] > handoffShares[i])
+            budget = std::min(budget, std::max(0.f, edge(i) - edge(i - 1) - 1.f) /
+                (handoffShares[i - 1] - handoffShares[i]));
+    }
+
+    float preferredLeading = budget / 2.f;
+    float lowerLeading = 0.f, upperLeading = leadingRoom;
+    if (!IsRectEmpty(&options.entryCell))
+    {
+        const float start = static_cast<float>(vertical ? options.entryCell.top : options.entryCell.left);
+        const float end = static_cast<float>(vertical ? options.entryCell.bottom : options.entryCell.right);
+        const auto entry = std::ranges::find_if(cells, [&](const TrackCell& cell) {
+            return cell.start == start && cell.end == end;
+        });
+        if (entry != cells.end() && options.entryPointer >= start && options.entryPointer < end)
+        {
+            const size_t i = static_cast<size_t>(entry - cells.begin());
+            const float left = options.entryPointer - start;
+            const float right = end - 1.f - options.entryPointer;
+            if (handoffShares[i] > 0.f)
+                budget = std::min(budget, (leadingRoom + left) / handoffShares[i]);
+            if (handoffShares[i + 1] < 1.f)
+                budget = std::min(budget, (trailingRoom + right) / (1.f - handoffShares[i + 1]));
+            const float fraction = left / (end - start);
+            const CompactWaveShares atEntry(cells, options, static_cast<float>(i) + fraction - .5f);
+            preferredLeading = budget * std::lerp(atEntry.Before(i), atEntry.Before(i + 1), fraction);
+            lowerLeading = std::max(0.f, budget * handoffShares[i] - left);
+            upperLeading = std::min(leadingRoom, budget * handoffShares[i + 1] + right);
+        }
+    }
+
+    lowerLeading = std::max(lowerLeading, budget - trailingRoom);
+    upperLeading = std::min(upperLeading, budget);
+    const float leading = strength * std::clamp(preferredLeading, lowerLeading, std::max(lowerLeading, upperLeading));
+    budget *= strength;
+    const auto handoff = [&](size_t i) { return edge(i) - leading + budget * handoffShares[i]; };
+    size_t peakIndex = 0;
+    while (peakIndex + 1 < count && options.pointer >= handoff(peakIndex + 1))
+        ++peakIndex;
+    const float location = static_cast<float>(peakIndex) - .5f +
+        std::clamp((options.pointer - handoff(peakIndex)) / std::max(1.f, handoff(peakIndex + 1) - handoff(peakIndex)),
+            0.f, 1.f);
+    const CompactWaveShares shares(cells, options, location);
+
+    // One rounded coordinate for each shared gap. Resolve the vertical growth
+    // from the unrounded scale, then constrain the pixel heights from the peak
+    // outward so rounding cannot introduce a secondary maximum.
+    std::vector<LONG> growth(count);
+    LONG startShift = std::lround(-leading);
+    float previousShare = 0.f;
+    for (size_t i = 0; i < count; ++i)
+    {
+        const float share = shares.Before(i + 1);
+        const LONG endShift = std::lround(-leading + budget * share);
+        auto& rect = output[cells[i].index];
+        if (vertical) { rect.top += startShift; rect.bottom += endShift; }
+        else { rect.left += startShift; rect.right += endShift; }
+        growth[i] = std::clamp(std::lround(budget * (share - previousShare) *
+            icon / WaveBodyWidth(cells[i], options)), 0L, endShift - startShift);
+        previousShare = share;
+        startShift = endShift;
+    }
+    for (size_t i = peakIndex; i > 0; --i)
+        growth[i - 1] = std::min(growth[i - 1], growth[i]);
+    for (size_t i = peakIndex + 1; i < count; ++i)
+        growth[i] = std::min(growth[i], growth[i - 1]);
+    for (size_t i = 0; i < count; ++i)
+    {
+        auto& rect = output[cells[i].index];
+        switch (options.position)
+        {
+        case DockPosition::Left: rect.right += growth[i]; break;
+        case DockPosition::Right: rect.left -= growth[i]; break;
+        case DockPosition::Top: rect.bottom += growth[i]; break;
+        case DockPosition::Bottom: rect.top -= growth[i]; break;
+        }
+    }
+}
 
 float WavePush(float iconSize)
 {
@@ -400,7 +545,10 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     std::ranges::stable_sort(cells, {}, &TrackCell::start);
     if (!options.single)
     {
-        WaveTrack(cells, options).Paint(vertical, output);
+        if (!options.separateLane && !options.scrolls && options.waveAnchor == WaveTrackAnchor::Pointer)
+            PaintCompactWave(cells, options, vertical, output);
+        else
+            WaveTrack(cells, options).Paint(vertical, output);
         return output;
     }
 

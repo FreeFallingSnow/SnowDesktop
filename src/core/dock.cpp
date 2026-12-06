@@ -1978,6 +1978,7 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer, const Magnifica
     const bool magnificationActive = !IsRectEmpty(&magnificationFocusRect_);
     const bool wave = MonitorLayout().hoverEffect == 2;
     const bool fixedWave = hasOverflow && wave;
+    const bool compactWave = wave && !layout.edgeAnchored;
     const auto* host = magnificationActive ? app_->FindPersistentDockHost(this) : nullptr;
     const bool inHoverBridge = host && host->active && host->frameReady &&
         host->presentedFootprint.ContainsHoverBridge(pointer);
@@ -2011,16 +2012,24 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer, const Magnifica
             int nearestAxisDistance = std::numeric_limits<int>::max();
             const bool vertical = IsVertical();
             const int axis = vertical ? pointer.y : pointer.x;
+            const bool inCrossBand = vertical
+                ? pointer.x >= layout.bounds.left && pointer.x < layout.bounds.right
+                : pointer.y >= layout.bounds.top && pointer.y < layout.bounds.bottom;
+            const bool lookAlongPaintedRow = wave && (inHoverBridge || (compactWave && inCrossBand));
+            int first = std::numeric_limits<int>::max();
+            int last = std::numeric_limits<int>::min();
             for (const RECT& candidate : candidates)
             {
                 if (!pointerVisibleFor(candidate)) continue;
                 const RECT painted = MagnifyElementRect(candidate, *previous, pointer, layout);
                 if (PtInRect(&painted, pointer)) return candidate;
-                if (!wave || !inHoverBridge || IsRectEmpty(&painted)) continue;
+                if (!lookAlongPaintedRow || IsRectEmpty(&painted)) continue;
                 // At the exposed edge, the pointer can be higher than the
                 // next icon. Use the animated intervals along the Dock.
                 const int start = vertical ? painted.top : painted.left;
                 const int end = vertical ? painted.bottom : painted.right;
+                first = std::min(first, start);
+                last = std::max(last, end);
                 const int distance = std::max({0, start - axis, axis - end + 1});
                 if (distance < nearestAxisDistance)
                 {
@@ -2028,7 +2037,11 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer, const Magnifica
                     best = candidate;
                 }
             }
-            if (!IsRectEmpty(&best)) return best;
+            if (!IsRectEmpty(&best) && (!compactWave || (axis >= first && axis < last))) return best;
+            // After acquisition the compact track owns its live footprint.
+            // Resting slots or a side widget cannot keep the wave open after
+            // the pointer leaves the painted application lane.
+            if (compactWave) return RECT{};
         }
         for (const RECT& candidate : candidates)
         {
@@ -2143,7 +2156,7 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer, const Magnifica
             if (PtInRect(&retention, pointer) || inHoverBridge)
                 nextFocus = *previous;
         }
-        else if (!(wave && inHoverBridge) && layout.wideItems.empty() &&
+        else if (!compactWave && !(wave && inHoverBridge) && layout.wideItems.empty() &&
             layout.ZoneOf(*previous) == layout.ZoneOf(nextFocus) &&
             (!hasOverflow || (EqualRect(&*previous, &windowsButton) != FALSE) ==
                 (EqualRect(&nextFocus, &windowsButton) != FALSE)))
