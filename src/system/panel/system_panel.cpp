@@ -240,15 +240,19 @@ struct SystemPanel::Impl
     HWND activatingTrayPreview = nullptr;
     bool scrollbarDragging=false;int scrollbarPointerStart=0,scrollbarOffsetStart=0;
     std::optional<tray::Identity> middleTrayPress,lastMiddleTray;
+    std::string lastLeftTray;
+    bool trayDoublePress = false;
     bool trayPreview=false, committingTrayDrop=false;
     std::optional<int> trayPanelPress;
     std::optional<D2D1_RECT_F> dropIndicator;
     DWORD trayLayerTraceStarted=0,trayLayerTraceLast=0;unsigned trayLayerTraceCount=0;
     std::vector<RECT> cards;float scale=1,preferredScale=1;int width=0,height=0;bool showing=false,closing=false,modal=false,destroying=false;tray::MenuRetentionSession context;WPARAM closeGeneration=0;
     touch_input::Contact touchContact;
+    touch_input::TapSequence trayTaps;
+    std::string touchTray;
     float touchStartScroll = 0;
     touch_input::GestureAction touchAction = touch_input::GestureAction::Pending;
-    bool touchDraggable = false, touchPanHorizontal = false;
+    bool touchPanHorizontal = false;
     LONG touchPanLastX = 0;
     Impl(SettingsChanged c,SystemCalendarActions dates,std::function<bool(std::string_view,POINT)> drop,UiAnimationScheduler* timing,IDCompositionDesktopDevice* graphics,IDWriteFactory* fonts,Background draw)
         :changed(std::move(c)),calendar(std::move(dates)),dropOutside(std::move(drop)),background(std::move(draw)),scheduler(timing),composition(graphics),text(fonts){}
@@ -1191,6 +1195,7 @@ struct SystemPanel::Impl
         if (!opening)
         {
             closing = true;
+            ResetTrayClicks();
             StopResize();
             ClearTrayPreviewFocus();
             if (!tooltip.Visible()) ClearPointerHover();
@@ -1258,6 +1263,7 @@ struct SystemPanel::Impl
         trayPanelPress.reset();committingTrayDrop=false;
         middleTrayPress.reset();lastMiddleTray.reset();
         touchContact.Reset();
+        ResetTrayClicks();
         if(scheduler)scheduler->Cancel(animationToken);animationToken=0;input.Cancel();scrollbarDragging=false;if(GetCapture()==window)ReleaseCapture();
         if(calendarInputs)calendarInputs->Clear();if(oldModel)oldModel->Close();CancelPrompt();
         if(window){KillTimer(window,1);KillTimer(window,kTrayMenuTimer);backdrop.HidePopupWindowPair(window);backdrop.SetPopupTopmost(false);ShowWindow(window,SW_HIDE);}
@@ -1598,7 +1604,35 @@ struct SystemPanel::Impl
             {bar,source,current->monitorLayout.position==DockPosition::Bottom},{},identity);
         if(life->alive&&!accepted)context.Reset();
     }
-    void Result(ui::InputResult result,POINT screen,bool keyboard=false)
+    void ResetTrayClicks()
+    {
+        lastLeftTray.clear();
+        trayDoublePress = false;
+        trayTaps.Reset();
+    }
+    void RouteTouchTap(POINT origin, POINT screen, bool held)
+    {
+        const auto id = std::exchange(touchTray, {});
+        if (held || id.empty())
+        {
+            trayTaps.Reset();
+            touch_input::RouteClick(window, origin, held);
+            return;
+        }
+        POINT start = origin;
+        ScreenToClient(window, &start);
+        ScreenToClient(window, &screen);
+        const auto* node = model->View().Hit(ModelPoint(start.x, start.y));
+        if (!node || node->id != id || node != model->View().Hit(ModelPoint(screen.x, screen.y)))
+        {
+            trayTaps.Reset();
+            return;
+        }
+        if (lastLeftTray != id) trayTaps.Reset();
+        if (trayTaps.Complete(window)) touch_input::RouteDoubleClick(window, origin);
+        else touch_input::RouteClick(window, origin, false);
+    }
+    void Result(ui::InputResult result,POINT screen,bool keyboard=false,bool doubleClick=false)
     {
         if(result.kind==ui::InputResult::Kind::None||!model||!current||modal||closing)return;
         if(result.id.starts_with("tray:")&&current->tray)
@@ -1610,7 +1644,16 @@ struct SystemPanel::Impl
             bool accepted=false;
             const tray::FocusOrigin origin{bar,source,current->monitorLayout.position==DockPosition::Bottom};
             if(keyboard)accepted=service->Activate(key,result.kind==ui::InputResult::Kind::Context?tray::Activation::ContextKeyboard:tray::Activation::Keyboard,screen,origin);
-            else{const bool right=result.kind==ui::InputResult::Kind::Context;const bool down=service->Activate(key,right?tray::Activation::RightDown:tray::Activation::LeftDown,screen,origin);accepted=service->Activate(key,right?tray::Activation::RightUp:tray::Activation::LeftUp,screen,origin)||down;}
+            else
+            {
+                // Dispatch the completed pair together: a double-click can
+                // hand foreground ownership to the application immediately.
+                const bool right = result.kind == ui::InputResult::Kind::Context;
+                const auto press = right ? tray::Activation::RightDown :
+                    doubleClick ? tray::Activation::DoubleClick : tray::Activation::LeftDown;
+                const bool down = service->Activate(key, press, screen, origin);
+                accepted = service->Activate(key, right ? tray::Activation::RightUp : tray::Activation::LeftUp, screen, origin) || down;
+            }
             if(life->alive&&!accepted)context.Reset();return;
         }
         if(result.kind==ui::InputResult::Kind::Context){CalendarContext(result.id,screen);return;}
@@ -1770,17 +1813,20 @@ struct SystemPanel::Impl
                         contact.Begin(wp, screen);
                         self->touchStartScroll = self->model->ScrollOffset();
                         self->touchAction = TouchAction::Pending;
-                        self->touchDraggable = draggable;
+                        self->touchTray = draggable ? node->id : std::string{};
+                        if (!draggable) self->trayTaps.Reset();
                         self->touchPanHorizontal = false;
                         self->touchPanLastX = screen.x;
                         return 0;
                     }
+                    self->trayTaps.Reset();
                 }
                 if (contact.Owns(wp))
                 {
                     if (m == WM_POINTERCAPTURECHANGED || touch_input::IsCanceled(wp))
                     {
                         contact.Reset();
+                        self->trayTaps.Reset();
                         if (self->touchAction == TouchAction::Drag) SendMessageW(w, WM_CANCELMODE, 0, 0);
                         return 0;
                     }
@@ -1790,13 +1836,14 @@ struct SystemPanel::Impl
                         const int delta = screen.y - contact.start.y;
                         if (self->touchAction == TouchAction::Pending && contact.Moved(screen, slop))
                         {
+                            self->trayTaps.Reset();
                             POINT start = contact.start;
                             ScreenToClient(w, &start);
                             const bool horizontal = std::abs(screen.x - contact.start.x) > std::abs(delta);
                             const bool scroll = horizontal
                                 ? self->model->CanScrollTrayHorizontally(self->ModelPoint(start.x, start.y))
                                 : self->model->MaximumScroll() > 0;
-                            if (self->touchDraggable && (contact.Held() || !scroll))
+                            if (!self->touchTray.empty() && (contact.Held() || !scroll))
                             {
                                 self->touchAction = TouchAction::Drag;
                                 touch_input::RouteMouse(w, WM_LBUTTONDOWN, contact.start, MK_LBUTTON);
@@ -1836,7 +1883,7 @@ struct SystemPanel::Impl
                             const POINT origin = contact.start;
                             contact.Reset();
                             if (action == TouchAction::Drag) touch_input::RouteMouse(w, WM_LBUTTONUP, screen);
-                            else if (action == TouchAction::Pending) touch_input::RouteClick(w, origin, held);
+                            else if (action == TouchAction::Pending) self->RouteTouchTap(origin, screen, held);
                         }
                     }
                     return 0;
@@ -1845,20 +1892,35 @@ struct SystemPanel::Impl
             if(self->calendarInputs&&self->calendarInputs->HandlePointer(m,wp,{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}))
             {self->Paint();return 0;}
             if(m==WM_MBUTTONDOWN||m==WM_MBUTTONUP||m==WM_MBUTTONDBLCLK)
-            {self->TrayMiddleMouse(m,{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});return 0;}
-            if(m==WM_LBUTTONDOWN||m==WM_RBUTTONDOWN)
             {
+                if (m != WM_MBUTTONUP)
+                {
+                    self->lastLeftTray.clear();
+                    self->trayTaps.Reset();
+                }
+                self->TrayMiddleMouse(m,{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});return 0;
+            }
+            if(m==WM_LBUTTONDOWN||m==WM_RBUTTONDOWN||m==WM_LBUTTONDBLCLK)
+            {
+                if (!touch_input::routingTouch) self->trayTaps.Reset();
                 self->trayPanelPress.reset();
                 if(std::exchange(self->middleTrayPress,{})&&GetCapture()==w)ReleaseCapture();
                 self->lastMiddleTray.reset();
+                self->trayDoublePress = false;
+                const auto previousTray = std::exchange(self->lastLeftTray, {});
                 self->pointerHover.Resume();
                 const bool focusChanged=self->input.PointerInput();
                 self->context.Reset();KillTimer(w,kTrayMenuTimer);self->SyncTrayMenuLayer();
                 const auto p=self->ModelPoint(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));
                 const auto* node = self->model->View().Hit(p, false);
+                if (m == WM_LBUTTONDBLCLK && (!node || !node->id.starts_with("tray:")))
+                {
+                    if (focusChanged) self->Paint();
+                    return 0;
+                }
                 if (!node || node->id != self->hovered) self->ClearPointerHover();
                 const auto axis=self->model->ScrollbarGeometry();const auto viewport=self->model->ScrollViewport();
-                if(m==WM_LBUTTONDOWN&&axis.CanDrag()&&p.x>=self->model->View().width-12&&p.x<self->model->View().width&&p.y>=viewport.top&&p.y<viewport.bottom)
+                if(m!=WM_RBUTTONDOWN&&axis.CanDrag()&&p.x>=self->model->View().width-12&&p.x<self->model->View().width&&p.y>=viewport.top&&p.y<viewport.bottom)
                 {
                     self->ClearPointerHover();self->input.Cancel();SetFocus(w);
                     if(p.y>=axis.thumbStart&&p.y<axis.thumbEnd)
@@ -1867,7 +1929,11 @@ struct SystemPanel::Impl
                     if(focusChanged)self->Paint();return 0;
                 }
                 if(self->input.Press(self->model->View(),p,m==WM_RBUTTONDOWN))
-                {SetCapture(w);SetFocus(w);self->Paint();}
+                {
+                    self->trayDoublePress = m == WM_LBUTTONDBLCLK && !previousTray.empty() &&
+                        self->input.Pressed() == previousTray;
+                    SetCapture(w);SetFocus(w);self->Paint();
+                }
                 else
                 {
                     if (m == WM_RBUTTONDOWN)
@@ -1915,6 +1981,10 @@ struct SystemPanel::Impl
                 const auto* node = self->model->View().Hit(point, false);
                 if (!node || node->id != self->hovered) self->ClearPointerHover();
                 const auto result = self->input.Release(self->model->View(), point, m == WM_RBUTTONUP);
+                const bool clickedTray = m == WM_LBUTTONUP && result.kind == ui::InputResult::Kind::Invoke &&
+                    result.id.starts_with("tray:");
+                const bool doubleClick = std::exchange(self->trayDoublePress, false) && clickedTray;
+                self->lastLeftTray = clickedTray && !doubleClick ? result.id : std::string{};
                 const bool dragging = result.kind == ui::InputResult::Kind::Drag;
                 if (dragging)
                 {
@@ -1931,28 +2001,15 @@ struct SystemPanel::Impl
                     self->releasingClickCapture = false;
                 }
                 if (!life->alive) return 0;
-                if (!dragging) self->Result(result, screen);
+                if (!dragging) self->Result(result, screen, false, doubleClick);
                 if (life->alive) self->Paint();
-                return 0;
-            }
-            if(m==WM_LBUTTONDBLCLK)
-            {
-                if(self->input.PointerInput())self->Paint();
-                const auto* node=self->model->View().Hit(self->ModelPoint(GET_X_LPARAM(lp),GET_Y_LPARAM(lp)));
-                if(node&&node->id.starts_with("tray:")&&self->current->tray)
-                {
-                    POINT screen{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ClientToScreen(w,&screen);
-                    const auto key=node->id.substr(5);const auto service=self->current->tray;const auto owner=self->current->owner;
-                    const tray::FocusOrigin origin{owner,w,self->current->monitorLayout.position==DockPosition::Bottom};
-                    self->PublishGeometry();self->ArmContext(key);const bool accepted=service->Activate(key,tray::Activation::DoubleClick,screen,origin);
-                    if(life->alive&&!accepted)self->context.Reset();
-                }
                 return 0;
             }
             if(m==WM_CAPTURECHANGED||m==WM_CANCELMODE)
             {
                 if (m == WM_CAPTURECHANGED && self->releasingClickCapture) return 0;
                 self->touchContact.Reset();
+                self->ResetTrayClicks();
                 self->ClearPointerHover();
                 self->middleTrayPress.reset();self->lastMiddleTray.reset();
                 self->trayPanelPress.reset();
@@ -1965,6 +2022,7 @@ struct SystemPanel::Impl
             {
                 const bool dragging = self->input.Dragging();
                 if (self->scrollbarDragging || (!dragging && !self->input.Pressed().empty())) return 0;
+                self->ResetTrayClicks();
                 self->pointerHover.Resume();
                 self->paintDirty |= self->input.PointerInput();
                 const POINT screen{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};

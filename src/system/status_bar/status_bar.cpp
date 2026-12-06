@@ -418,8 +418,9 @@ struct StatusBar::Impl
         std::string pressedTray;
         std::optional<tray::Identity> middleTrayPress, lastMiddleTray;
         touch_input::Contact trayTouch;
+        touch_input::TapSequence trayTaps;
         touch_input::GestureAction trayTouchAction = touch_input::GestureAction::Pending;
-        bool trayTouchDraggable = false;
+        std::string trayTouchKey;
         std::string trayMenuKey;
         tray::MenuRetentionSession trayMenu;
         POINT trayPress{};
@@ -2568,6 +2569,30 @@ struct StatusBar::Impl
             if (GetAsyncKeyState(primaryButton) < 0) MoveOrderPress(point, false);
             else FinishOrderPress(point);
         }
+        void RouteTrayTap(const touch_input::Contact& contact, POINT screen)
+        {
+            const auto key = std::exchange(trayTouchKey, {});
+            const bool held = contact.Held();
+            if (held || key.empty())
+            {
+                trayTaps.Reset();
+                touch_input::RouteClick(hwnd, contact.start, held);
+                return;
+            }
+            POINT origin = contact.start;
+            ScreenToClient(hwnd, &origin);
+            ScreenToClient(hwnd, &screen);
+            const auto hit = HitTestStatusBarItems(items, origin);
+            if (!hit || hit != HitTestStatusBarItems(items, screen) ||
+                !items[*hit].icon || items[*hit].icon->key != key)
+            {
+                trayTaps.Reset();
+                return;
+            }
+            if (!interaction.IsDoubleClickTarget(items, origin)) trayTaps.Reset();
+            if (trayTaps.Complete(hwnd)) touch_input::RouteDoubleClick(hwnd, contact.start);
+            else touch_input::RouteClick(hwnd, contact.start, false);
+        }
         bool HandleTrayTouch(UINT message, WPARAM pointer, LPARAM position, bool touched)
         {
             if (!touch_input::IsPointerMessage(message)) return false;
@@ -2576,10 +2601,18 @@ struct StatusBar::Impl
             if (message == WM_POINTERDOWN && touched && IS_POINTER_PRIMARY_WPARAM(pointer))
             {
                 POINT point = screen;
-                if (!ScreenToClient(hwnd, &point) || !PtInRect(&contentLayout.tray.viewport, point)) return false;
+                if (!InputAvailable() || !ScreenToClient(hwnd, &point) || !PtInRect(&contentLayout.tray.viewport, point))
+                {
+                    trayTaps.Reset();
+                    return false;
+                }
                 const auto hit = HitTestStatusBarItems(items, point);
-                trayTouchDraggable = hit && items[*hit].icon;
-                if (!trayTouchDraggable && !contentLayout.tray.Maximum()) return false;
+                trayTouchKey = hit && items[*hit].icon ? items[*hit].icon->key : std::string{};
+                if (trayTouchKey.empty())
+                {
+                    trayTaps.Reset();
+                    if (!contentLayout.tray.Maximum()) return false;
+                }
                 trayTouch.Begin(pointer, screen);
                 trayTouchAction = Action::Pending;
                 return true;
@@ -2588,6 +2621,7 @@ struct StatusBar::Impl
             if (message == WM_POINTERCAPTURECHANGED || touch_input::IsCanceled(pointer))
             {
                 trayTouch.Reset();
+                trayTaps.Reset();
                 if (trayTouchAction == Action::Drag) SendMessageW(hwnd, WM_CANCELMODE, 0, 0);
                 return true;
             }
@@ -2595,9 +2629,10 @@ struct StatusBar::Impl
             const int slop = touch_input::Dips(8, dpi);
             if (trayTouchAction == Action::Pending && trayTouch.Moved(screen, slop))
             {
+                trayTaps.Reset();
                 const bool scroll = contentLayout.tray.Maximum() > 0 &&
                     std::abs(screen.x - trayTouch.start.x) >= std::abs(screen.y - trayTouch.start.y);
-                if (trayTouchDraggable && (trayTouch.Held() || !scroll))
+                if (!trayTouchKey.empty() && (trayTouch.Held() || !scroll))
                 {
                     trayTouchAction = Action::Drag;
                     touch_input::RouteMouse(hwnd, WM_LBUTTONDOWN, trayTouch.start, MK_LBUTTON);
@@ -2617,7 +2652,7 @@ struct StatusBar::Impl
                 trayTouch.Reset();
                 if (trayTouchAction == Action::Drag) touch_input::RouteMouse(hwnd, WM_LBUTTONUP, screen);
                 else if (trayTouchAction == Action::Pending)
-                    touch_input::RouteClick(hwnd, released.start, released.Held());
+                    RouteTrayTap(released, screen);
             }
             return true;
         }
@@ -2925,6 +2960,7 @@ struct StatusBar::Impl
             case WM_LBUTTONDBLCLK:
             case WM_RBUTTONDOWN:
             {
+                if (!touch_input::routingTouch) self->trayTaps.Reset();
                 if (message == WM_RBUTTONDOWN && self->orderPress) return 0;
                 if (std::exchange(self->middleTrayPress, {}) && GetCapture() == window) ReleaseCapture();
                 self->lastMiddleTray.reset();
@@ -2976,6 +3012,7 @@ struct StatusBar::Impl
             case WM_MBUTTONUP:
             case WM_MBUTTONDBLCLK:
             {
+                if (message != WM_MBUTTONUP) self->trayTaps.Reset();
                 const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 if (self->widgetPress)
                 {
@@ -3285,6 +3322,7 @@ struct StatusBar::Impl
                 if (message == WM_CAPTURECHANGED && self->releasingClickCapture) return 0;
                 if (self->CancelWidgetPress(message)) return 0;
                 self->trayTouch.Reset();
+                self->trayTaps.Reset();
                 self->UpdateInteraction([&] {
                     self->EndDragFeedback();
                     self->CancelOrderPress();

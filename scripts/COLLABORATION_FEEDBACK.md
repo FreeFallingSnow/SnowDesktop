@@ -463,6 +463,8 @@
 
 ### CF-016 候选回收与人工验收登记存在竞争
 
+- **外露托盘鼠标双击的事后验收（2026-12-06）**。用户确认 `55664f96e` 的原场景，随后报告外露触屏双击仍失效。后继 Task `task-7d171d42703743619c9a85a638f91b6f` 对批次 `a463ef514aa84a2ab9dc0dfe5edc0ad9` 修订 0 执行 `acceptance-record`，返回 `Saved runtime was retired by the retention policy`。Run `7adb1ca7c4094d77a91719affad73ba3` 的激活回执仍可查，原路径的运行文件已更新。以 `d86fd4ec2` 保存用户对鼠标入口的反馈，未重建原候选。本轮触屏与溢出面板验证计划声明候选保留期。
+
 - **控制中心滑出期间的提示验收（2026-12-05）**。用户在收到状态栏音量图标原地点击复测步骤后回复「没问题了」。后继任务 `task-7d6a393374dc476fb612e969bf7c659f` 在登记前读得 `.build/Release/SnowDesktop.exe` 的 SHA-256 与 Run `cf4cb18024e34ea8b9181432d1854ed8` 激活回执一致。随后对原批次 `b3ad8236b8d04afba3d779bde84dadea` 修订 1 执行 `acceptance-record`，返回 `Saved runtime was retired by the retention policy`，原 Run 保留 `superseded-runtime` 回执。以 `verify` 保存用户反馈和已核对的激活身份。下一次需要实机回填的候选在原计划声明保留期。
 
 - **显示桌面反向的分项验收（2026-12-03）**。Task `show-desktop-slow-slide-completion-dec03` 的批次 `f23cbac74c9945a1b5c4e835a81c5fd6` 修订 0、Run `6e1034b711f3420ebf3547de898fd9dd` 通过构建与六项共享检查。用户对 16:42:28 构建确认跟随最小化可原位反向，同时报告边缘提前中断和最终层级闪动。随后运行 `acceptance-record`，返回 `Saved runtime was retired by the retention policy`。用户反馈和采样保存在本任务记录及忽略目录，未为补登记重建。续修计划声明验收保留期。
