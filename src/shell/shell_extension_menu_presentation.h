@@ -162,9 +162,21 @@ class Presentation
         // the service completes valid in-flight work for the next opening.
         for (auto image : images_) DeleteObject(image);
     }
-    void Attach(std::vector<modern_menu::Item> &items, modern_menu::Options &options, UINT moreCommand)
+    void Attach(std::vector<modern_menu::Item> &items, modern_menu::Options &options, UINT moreCommand,
+                UINT openCommand, std::wstring openWithLabel)
     {
         imageDpi_ = options.dpi ? options.dpi : USER_DEFAULT_SCREEN_DPI;
+        if (!source_.background && source_.paths.size() == 1 &&
+            std::any_of(items.begin(), items.end(), [openCommand](const auto &item) {
+                return item.command == openCommand && item.enabled;
+            }))
+        {
+            Request request;
+            request.paths = source_.paths;
+            request.openWithOnly = true;
+            try { openWith_ = std::make_unique<Session>(request); }
+            catch (...) { /* Windows commands are optional when the helper is unavailable. */ }
+        }
         MoveMoreToBottom(items, moreCommand);
         if (cached_) UpdateNormal(items, cached_->entries, moreCommand, false, cachedOriginal_);
         if (!normalDone_)
@@ -172,12 +184,14 @@ class Presentation
             const auto view = service_.MenuDisplay(normalSource_, prefs_, true);
             ShowRoots(items, view, moreCommand);
         }
-        if ((!normalDone_ || !startDone_) && !source_.paths.empty())
+        if (!normalDone_ || !startDone_ || openWith_)
         {
-            options.pollItemsFinished = [this] { return normalDone_ && startDone_; };
+            openWithDone_ = !openWith_;
+            options.pollItemsFinished = [this] { return normalDone_ && startDone_ && openWithDone_; };
             options.pollItemsStablePrefix = true;
             options.pollPrefetchedSubmenus = true;
-            options.pollItems = [this, moreCommand](const auto &current, bool canApply) -> std::optional<std::vector<modern_menu::Item>> {
+            options.pollItems = [this, moreCommand, openCommand, label = std::move(openWithLabel)](
+                const auto &current, bool canApply) -> std::optional<std::vector<modern_menu::Item>> {
                 if (!canApply)
                 {
                     // The existing query continues while UI changes are held.
@@ -186,6 +200,15 @@ class Presentation
                 }
                 auto updated = current;
                 bool progressed = false;
+                if (!openWithDone_)
+                {
+                    if (auto reply = openWith_->Poll())
+                    {
+                        openWithDone_ = true;
+                        progressed = InsertOpenWith(updated, openCommand, label, *reply);
+                        if (!progressed) openWith_.reset();
+                    }
+                }
                 if (!normalDone_)
                 {
                     auto view = service_.MenuDisplay(normalSource_, prefs_, true);
@@ -228,6 +251,12 @@ class Presentation
     }
     bool Invoke(UINT command, POINT point, HWND owner = nullptr)
     {
+        if (const auto found = openWithTokens_.find(command); found != openWithTokens_.end())
+        {
+            try { openWith_->Invoke(found->second, point, owner); }
+            catch (...) { if (completed_) completed_(false); }
+            return true;
+        }
         const auto found = commands_.find(command);
         if (found == commands_.end()) return false;
         const auto *pair = found->second.empty() ? nullptr : StatePairForVerb(std::get<1>(found->second.back()));
@@ -239,6 +268,32 @@ class Presentation
     }
 
   private:
+    bool InsertOpenWith(std::vector<modern_menu::Item> &items, UINT openCommand, const std::wstring &label,
+                        const Reply &reply)
+    {
+        if (!reply.ok || reply.entries.size() != 1 || !reply.entries.front().enabled) return false;
+        const auto anchor = std::find_if(items.begin(), items.end(), [openCommand](const auto &item) {
+            return item.command == openCommand && item.enabled;
+        });
+        if (anchor == items.end()) return false;
+        const auto &entry = reply.entries.front();
+        if (entry.children.empty() && !entry.token) return false;
+
+        auto rows = Convert(reply.entries, {}, false, true);
+        auto row = std::move(rows.front());
+        if (row.children.empty())
+        {
+            // Windows supplies just the chooser for an unassociated file.
+            modern_menu::Item submenu;
+            submenu.command = ++nextCommand_;
+            submenu.children.push_back(std::move(row));
+            row = std::move(submenu);
+        }
+        row.label = label;
+        row.glyph = presentation_detail::CommandGlyph("openwith");
+        items.insert(std::next(anchor), std::move(row));
+        return true;
+    }
     bool ShowRoots(std::vector<modern_menu::Item> &items, const MenuView &view, UINT moreCommand)
     {
         if (cached_ || !view.roots || view.roots->entries.empty() || rootRevision_ == view.revision) return false;
@@ -397,23 +452,31 @@ class Presentation
             if (rowEntries_.contains(item.command)) item = std::move(*root++);
     }
     std::vector<modern_menu::Item> Convert(const std::vector<Entry> &entries,
-                                           const CommandReference &parent = {}, bool original = false)
+                                           const CommandReference &parent = {}, bool original = false, bool openWith = false)
     {
         std::vector<modern_menu::Item> result;
         for (const auto &e : entries)
         {
             modern_menu::Item item;
-            const auto reference = AppendReference(parent, e);
             item.command = ++nextCommand_;
-            commands_[item.command] = reference;
-            if (original) originalCommands_.insert(item.command);
-            else originalCommands_.erase(item.command);
+            CommandReference reference;
+            if (openWith)
+            {
+                if (e.enabled && e.token) openWithTokens_.emplace(item.command, e.token);
+            }
+            else
+            {
+                reference = AppendReference(parent, e);
+                commands_[item.command] = reference;
+                if (original) originalCommands_.insert(item.command);
+                else originalCommands_.erase(item.command);
+            }
             item.label = e.label;
             item.accessKey = e.accessKey;
             item.enabled = e.enabled;
             item.checked = e.checked;
             item.separator = e.separator;
-            item.children = Convert(e.children, reference, original);
+            item.children = Convert(e.children, reference, original, openWith);
             if (e.width > 0 && e.height > 0 && e.width <= 128 && e.height <= 128 &&
                 e.pixels.size() == static_cast<size_t>(e.width * e.height * 4))
             {
@@ -465,6 +528,9 @@ class Presentation
     Request normalSource_, originalSource_;
     MenuService &service_;
     std::function<void(bool)> completed_;
+    std::unique_ptr<Session> openWith_;
+    std::map<UINT, UINT> openWithTokens_;
+    bool openWithDone_ = true;
     unsigned contexts_ = 0;
     UINT nextCommand_ = FirstCommand;
     UINT imageDpi_ = USER_DEFAULT_SCREEN_DPI;

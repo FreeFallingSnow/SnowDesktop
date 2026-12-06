@@ -42,6 +42,8 @@ struct Request
     // Settings command inspection retains roots, never a complete popup/click
     // snapshot. Installed-extension management uses catalogueOnly on Inspect.
     bool rootMetadataOnly = false;
+    // Internal live query of the Windows Open With handler for one file.
+    bool openWithOnly = false;
     friend bool operator==(const Request &, const Request &) = default;
 };
 struct Entry
@@ -185,7 +187,8 @@ template <> struct Fields<shell_extensions::Request>
     template <class T> static auto Tie(T &v)
     {
         return std::tie(v.paths, v.background, v.catalogueOnly, v.extended, v.context, v.sourceClsid, v.sourceKey,
-                        v.startPinOnly, v.originalShortcutOnly, v.omitNvidiaCompatibility, v.visibleMenuProviders, v.rootMetadataOnly);
+                        v.startPinOnly, v.originalShortcutOnly, v.omitNvidiaCompatibility, v.visibleMenuProviders, v.rootMetadataOnly,
+                        v.openWithOnly);
     }
 };
 template <> struct Fields<shell_extensions::Entry>

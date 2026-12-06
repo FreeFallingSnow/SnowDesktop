@@ -799,7 +799,8 @@ UINT DesktopApp::ShowModernMenu(
             [owner = controlHwnd_](bool succeeded) {
                 if (!succeeded && owner) PostMessageW(owner, RegisterWindowMessageW(L"SnowDesktop.MenuUnavailable"), 0, 0);
             });
-        extensions->Attach(items, options, kContextMoreCommand);
+        extensions->Attach(items, options, kContextMoreCommand, kContextOpenCommand,
+            _LW("preview.contextMenu.openWith"));
     }
     // A status-bar session may use a floating host as its native z-order owner.
     // Retain that exact owner so hiding a different monitor never dismisses it.

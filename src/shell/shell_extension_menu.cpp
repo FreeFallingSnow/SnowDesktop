@@ -45,6 +45,7 @@ constexpr size_t kMaximumEntries = 2048;
 constexpr std::uint64_t kMenuSignatureSeed = 14695981039346656037ull;
 std::atomic<unsigned> sessions{0};
 std::atomic<unsigned> startPinSessions{0};
+std::atomic<unsigned> openWithSessions{0};
 std::atomic<unsigned> metadataSessions{0};
 constexpr unsigned kMaximumMetadataSessions = 3;
 constexpr ULONGLONG kWorkerLifetimeMs = 300000;
@@ -745,7 +746,7 @@ struct Host
             // Without SYNCCASCADEMENU, even a readable popup may still need
             // its initialization message before it supplies the complete tree.
             // Send To retains the synchronous query path above this reader.
-            if (request && !NeedsSynchronousCascades(*request))
+            if (request && (request->openWithOnly || !NeedsSynchronousCascades(*request)))
                 MenuMessage(source, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(child), MAKELPARAM(index, FALSE));
             if (depth < 8 && InspectPopup(child) == PopupContents::Deferred)
             {
@@ -803,7 +804,8 @@ struct Host
             entry.checked = (item.fState & MFS_CHECKED) != 0;
             const auto verb = Verb(source, item.wID);
             entry.key = Utf8(verb);
-            if (OwnedVerb(verb) && IsRootMenuCommand(source.menu, item.wID))
+            if ((depth == 0 && request && !request->openWithOnly && lstrcmpiW(verb.c_str(), L"openas") == 0) ||
+                (OwnedVerb(verb) && IsRootMenuCommand(source.menu, item.wID)))
                 continue;
             const bool deferred = item.hSubMenu && InspectPopup(item.hSubMenu) == PopupContents::Deferred;
             if (depth == 0 && deferred)
@@ -854,7 +856,7 @@ struct Host
                 CallbackBitmap(entry, source, menu, item);
             // Fill resource-backed artwork before publishing root headers.
             // The same helper/cache serves previews and complete menus.
-            if (depth == 0 && request && !request->startPinOnly)
+            if (depth == 0 && request && !request->startPinOnly && !request->openWithOnly)
                 RegisteredBitmap(entry, *request);
             if (depth == 0 && prepareRootIcon) prepareRootIcon(entry);
             omitted.push_back(false); entries.push_back(std::move(entry));
@@ -1176,6 +1178,54 @@ struct Host
         IdentifyEntries(reply.entries); reply.ok = true;
         return reply;
     }
+    Reply QueryOpenWith(const Request &request)
+    {
+        const Reply unavailable{true, {}, {}};
+        if (request.background || request.paths.size() != 1)
+            return unavailable;
+        const auto &path = request.paths.front();
+        const DWORD attributes = GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY))
+            return unavailable;
+
+        // Use the registered Windows handler so the Shell supplies its
+        // eligibility rules, application list, icons and chooser command.
+        constexpr auto handler = L"{09799AFB-AD67-11D1-ABCD-00C04FC30936}";
+        const auto registered = RegistryString(L"*\\shellex\\ContextMenuHandlers\\Open With");
+        if (lstrcmpiW(registered.c_str(), handler) != 0 || !HandlerEnabled(handler))
+            return unavailable;
+
+        auto native = std::make_unique<Native>();
+        native->paths = request.paths;
+        native->directory = std::filesystem::path(path).parent_path().wstring();
+        Pidl id;
+        PCUITEMID_CHILD child = nullptr;
+        if (!native->menu || FAILED(SHParseDisplayName(path.c_str(), nullptr, &id.value, 0, nullptr)) ||
+            FAILED(SHBindToParent(id.value, IID_PPV_ARGS(&native->folder), &child)))
+            return unavailable;
+        // Explorer offers this command for the file itself, including files
+        // with unknown types. Shortcut objects have their own Shell menu.
+        SFGAOF shellAttributes = SFGAO_LINK;
+        if (FAILED(native->folder->GetAttributesOf(1, &child, &shellAttributes)) || (shellAttributes & SFGAO_LINK))
+            return unavailable;
+
+        CLSID clsid{};
+        ComPtr<IDataObject> data;
+        ComPtr<IShellExtInit> initialize;
+        if (FAILED(CLSIDFromString(handler, &clsid)) ||
+            FAILED(native->folder->GetUIObjectOf(window, 1, &child, IID_IDataObject, nullptr,
+                reinterpret_cast<void **>(data.GetAddressOf()))) ||
+            FAILED(CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&native->context))) ||
+            FAILED(native->context.As(&initialize)) || FAILED(initialize->Initialize(nullptr, data.Get(), nullptr)) ||
+            FAILED(native->context->QueryContextMenu(native->menu, 0, 1, 0x7fff, CMF_ITEMMENU)))
+            return unavailable;
+
+        // The handler uses the same ID for the cascade and its chooser.
+        // Read initializes the cascade, then preserves each live child token.
+        auto entries = Read(*native, native->menu, "", 0, L"Open With", &request);
+        menus.push_back(std::move(native));
+        return {true, std::move(entries), {}};
+    }
     Reply Query(const Request &request)
     {
         if (!request.startPinOnly)
@@ -1194,10 +1244,12 @@ struct Host
             return {};
         for (const auto &path : request.paths)
             if (path.empty() || path.size() > 32767 || path.find(L'\0') != std::wstring::npos ||
-                GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
+                (!request.openWithOnly && GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES))
                 return {};
         if (request.background && request.paths.size() != 1)
             return {};
+        if (request.openWithOnly)
+            return QueryOpenWith(request);
         if (request.startPinOnly && (request.background || request.catalogueOnly || request.paths.size() != 1 ||
             !request.sourceClsid.empty() || !request.sourceKey.empty())) return {};
         if (request.originalShortcutOnly && !CanQueryOriginalShortcutObjects(request)) return {};
@@ -1764,7 +1816,7 @@ struct Host
                 state.fMask = MIIM_ID | MIIM_STATE | MIIM_SUBMENU;
                 if (!GetMenuItemInfoW(menu, i, TRUE, &state))
                     continue;
-                if (state.wID == command.offset + 1)
+                if (!state.hSubMenu && state.wID == command.offset + 1)
                     return (state.fState & (MFS_DISABLED | MFS_GRAYED)) == 0;
                 if (state.hSubMenu && enabled(state.hSubMenu, depth + 1))
                     return true;
@@ -1837,7 +1889,7 @@ void InvalidateMenuCache()
 
 struct Session::Impl
 {
-    // Bounded ordinary workers and a separate system Start worker per STA.
+    // Bounded workers. System commands have their own query slots.
     static thread_local std::vector<std::unique_ptr<Impl>> idle;
     settings_ipc::Channel channel;
     std::shared_ptr<settings_ipc::SettingsProcess> process = std::make_shared<settings_ipc::SettingsProcess>();
@@ -1852,7 +1904,7 @@ struct Session::Impl
     std::uint64_t generation = 0;
     DWORD timeout = 8000;
     bool delivered = false, detached = false, succeeded = false, startPinOnly = false;
-    bool reusableQuery = false, rootMetadataOnly = false;
+    bool reusableQuery = false, rootMetadataOnly = false, openWithOnly = false;
     unsigned queryUses = 0;
     unsigned maximumQueryUses = kMaximumWarmQueries;
     bool ownsSessionSlot = false, preparationOnly = false, preparationReady = false, preparationFailed = false;
@@ -1880,7 +1932,9 @@ struct Session::Impl
         if (!detached) process->Stop();
         RemoveSample();
         RemoveRetiredSamples();
-        if (ownsSessionSlot) (startPinOnly ? startPinSessions : rootMetadataOnly ? metadataSessions : sessions).fetch_sub(1);
+        if (ownsSessionSlot)
+            (openWithOnly ? openWithSessions : startPinOnly ? startPinSessions :
+                rootMetadataOnly ? metadataSessions : sessions).fetch_sub(1);
     }
 };
 thread_local std::vector<std::unique_ptr<Session::Impl>> Session::Impl::idle;
@@ -1932,8 +1986,10 @@ void Session::ReleasePreparedMenuWorker()
 Session::Session(const Request &request, DWORD queryTimeoutMs, bool usePreparedWorker)
 {
     MenuTiming timing("helper_start");
-    auto &counter = request.startPinOnly ? startPinSessions : request.rootMetadataOnly ? metadataSessions : sessions;
-    const auto limit = request.startPinOnly ? 1u : request.rootMetadataOnly ? kMaximumMetadataSessions : 2u;
+    auto &counter = request.openWithOnly ? openWithSessions : request.startPinOnly ? startPinSessions :
+        request.rootMetadataOnly ? metadataSessions : sessions;
+    const auto limit = request.openWithOnly || request.startPinOnly ? 1u :
+        request.rootMetadataOnly ? kMaximumMetadataSessions : 2u;
     bool acquiredSlot = false;
     try
     {
@@ -1944,10 +2000,11 @@ Session::Session(const Request &request, DWORD queryTimeoutMs, bool usePreparedW
             return worker->generation != generation || !worker->process->Running() ||
                 GetTickCount64() - worker->born >= kWorkerLifetimeMs ||
                 (!worker->startPinOnly && worker->queryUses >= worker->maximumQueryUses) ||
-                (!request.startPinOnly && !usePreparedWorker && !worker->startPinOnly && !worker->preparationOnly &&
+                (!request.openWithOnly && !request.startPinOnly && !usePreparedWorker && !worker->startPinOnly && !worker->preparationOnly &&
                     worker->rootMetadataOnly == request.rootMetadataOnly);
         });
         const auto available = std::find_if(idle.begin(), idle.end(), [&](const auto &worker) {
+            if (request.openWithOnly) return false;
             if (request.startPinOnly) return worker->startPinOnly;
             if (!usePreparedWorker || worker->startPinOnly || worker->rootMetadataOnly != request.rootMetadataOnly) return false;
             if (!worker->preparationOnly) return worker->reusableQuery;
@@ -1975,6 +2032,7 @@ Session::Session(const Request &request, DWORD queryTimeoutMs, bool usePreparedW
         }
         if (!impl_) impl_ = std::make_unique<Impl>();
         impl_->startPinOnly = request.startPinOnly;
+        impl_->openWithOnly = request.openWithOnly;
         impl_->reusableQuery = usePreparedWorker && !request.startPinOnly;
         impl_->rootMetadataOnly = request.rootMetadataOnly;
         impl_->maximumQueryUses = MaximumWorkerQueries(request);
@@ -2388,7 +2446,7 @@ std::optional<int> TryRunHelper(QueryExecutor query, InvokeExecutor invoke, Star
             actualQueryReceived = true;
             lastQuery = GetTickCount64();
             auto reply = query ? query(request) : host.Query(request);
-            if (reply.ok)
+            if (reply.ok && !request.openWithOnly)
             {
                 unsigned contexts = 0;
                 if (request.background || request.context == Context::Desktop)
