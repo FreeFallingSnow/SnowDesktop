@@ -145,12 +145,15 @@ bool DesktopApp::BeginDockRunningDrag(POINT point)
     state->visual = std::make_unique<DockRunningItem>(this, nullptr,
         static_cast<size_t>(found - dockUnpinnedRunningApps_.begin()));
     const RECT bounds = mouseDownHit_->GetBounds();
+    const RECT visualBounds = IsRectEmpty(&dockPressedVisualBounds_) ? bounds : dockPressedVisualBounds_;
+    state->visualMonitor = dockPressedContainer_ ? dockPressedContainer_->GetMonitor() : nullptr;
+    state->visualIconSize = dockPressedRunningIconSize_;
     state->visual->SetBounds(bounds);
     dockRunningDrag_ = state;
     // This is a Dock application gesture, not a filesystem/OLE payload.
     // Its owned wrapper survives slot and monitor-host rebuilds.
     BeginDragSession(nullptr, {state->visual.get()}, {}, mouseDownPoint_, point);
-    dragSession_.SetVisualItemBounds({bounds}, 0);
+    dragSession_.SetVisualItemBounds({visualBounds}, 0);
     dragGroupOriginX_ = bounds.left;
     dragGroupOriginY_ = bounds.top;
     mouseDownHit_ = nullptr;

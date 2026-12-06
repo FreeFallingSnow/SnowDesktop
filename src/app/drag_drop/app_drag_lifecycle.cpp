@@ -1017,6 +1017,8 @@ void DesktopApp::ClearDockPressedState()
     dockPressedTargetWindow_ = nullptr;
     dockPressedTitleWindow_ = nullptr;
     dockPressedContainer_ = nullptr;
+    dockPressedVisualBounds_ = {};
+    dockPressedRunningIconSize_ = 0;
     dockPressedClosedCollectionPopup_ = false;
 }
 

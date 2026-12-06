@@ -813,6 +813,10 @@ void DesktopApp::OnMouseMoveAt(
             {
                 RECT bounds = fanDrag ? GetCollectionPopupFanDragBounds(item) :
                     (item ? item->GetBounds() : RECT{});
+                // Keep the point grabbed on the animated Dock cell when the
+                // drag crosses its threshold and the Dock changes layout.
+                if (dockItem && item == mouseDownHit_ && !IsRectEmptyRect(dockPressedVisualBounds_))
+                    bounds = dockPressedVisualBounds_;
                 if (dragIconsOnly_ && !fanDrag && !IsRectEmptyRect(bounds))
                     bounds = GetItemIconRect(bounds);
                 // Previously selected offscreen members still belong to the

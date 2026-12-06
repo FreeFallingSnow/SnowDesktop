@@ -304,6 +304,8 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         interactionCaptureHwnd =
             floatingPopupHwnd_;
     dockPressedContainer_ = pointDock;
+    dockPressedVisualBounds_ = {};
+    dockPressedRunningIconSize_ = 0;
     // Dock is an app switcher: do not move focus away from the current app before
     // deciding whether this click should minimize or restore it. The decision
     // itself is captured from the indicator state during hit testing below.
@@ -906,6 +908,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                     }
                 }
                 mouseDownHit_ = dockItem;
+                dockPressedVisualBounds_ = dock->GetElementVisualRect(dockItem->GetBounds(), pt);
                 snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
                 // The Dock HWND presents its press. Desktop pixels only change if
                 // the press also removed a selection or keyboard focus elsewhere.
@@ -946,6 +949,11 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                         : windowRules::ResolveDockClickAction(true, minimized, foreground));
                 }
                 mouseDownHit_ = runningItem;
+                const RECT base = runningItem->GetBounds();
+                const RECT visual = dock->GetElementVisualRect(base, pt);
+                dockPressedVisualBounds_ = dock->WindowTitleIconRect(base, visual,
+                    dock->RunningTitleGroup(runningItem->GetRunningIndex()));
+                dockPressedRunningIconSize_ = dock->GetElementIconSize(base, visual);
                 snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
                 InvalidateRect(hwnd_, nullptr, FALSE);
                 return;
@@ -972,6 +980,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                         state == DockWindowVisualState::Foreground));
                 }
                 mouseDownHit_ = frequentItem;
+                dockPressedVisualBounds_ = dock->GetElementVisualRect(frequentItem->GetBounds(), pt);
                 snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
                 InvalidateRect(hwnd_, nullptr, FALSE);
                 return;

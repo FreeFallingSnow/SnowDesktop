@@ -8,6 +8,8 @@ struct DesktopApp::DockRunningDragState
 {
     DockRunningAppInfo running;
     std::unique_ptr<DockRunningItem> visual;
+    HMONITOR visualMonitor = nullptr;
+    int visualIconSize = 0;
     std::shared_ptr<DockRunningPinTarget> application;
     std::shared_ptr<DockRunningPinTarget> folder;
     bool explorer = false;

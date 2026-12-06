@@ -188,6 +188,7 @@ void DesktopApp::OnRightButtonDown(
         widgetAction_ != WidgetAction::None ||
         IsPointInUsageGuide(point))
         return;
+    dockPressedVisualBounds_ = {};
     if (!luaWidgetPanelRequest_.widgetId.empty() &&
         luaWidgetPanelAnimation_.IsInteractive())
     {
@@ -275,6 +276,7 @@ void DesktopApp::OnRightButtonDown(
         {
             pressed = dock->EntryAtPoint(point);
             if (!pressed) return; // Running-app and search buttons are actions.
+            dockPressedVisualBounds_ = dock->GetElementVisualRect(pressed->GetBounds(), point);
         }
     }
     if (!pressed)

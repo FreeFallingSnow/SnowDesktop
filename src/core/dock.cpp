@@ -50,23 +50,36 @@ namespace
 constexpr LONG kDockTooltipWorkAreaMargin = 6;
 
 std::optional<std::array<POINT, 4>> DockIconHoverBridge(
-    const RECT& before, const RECT& after, bool vertical, int maxGap)
+    const RECT& before, const RECT& after, bool vertical, int maxGap, const RECT& hoverBand,
+    bool connectPaintedGap)
 {
     if (IsRectEmpty(&before) || IsRectEmpty(&after)) return std::nullopt;
     if (vertical)
     {
         const LONG gap = after.top - before.bottom;
-        if (gap <= 0 || gap > maxGap ||
+        if (gap < 0 || gap > maxGap ||
             std::max(before.left, after.left) >= std::min(before.right, after.right))
             return std::nullopt;
+        const LONG top = std::max(hoverBand.top, before.top);
+        const LONG bottom = std::min(hoverBand.bottom, after.bottom);
+        if (top < bottom && hoverBand.left < hoverBand.right)
+            return std::array<POINT, 4>{{{hoverBand.left, top}, {hoverBand.right, top},
+                {hoverBand.right, bottom}, {hoverBand.left, bottom}}};
+        if (!connectPaintedGap || gap == 0) return std::nullopt;
         return std::array<POINT, 4>{{
             {before.left, before.bottom}, {before.right, before.bottom},
             {after.right, after.top}, {after.left, after.top}}};
     }
     const LONG gap = after.left - before.right;
-    if (gap <= 0 || gap > maxGap ||
+    if (gap < 0 || gap > maxGap ||
         std::max(before.top, after.top) >= std::min(before.bottom, after.bottom))
         return std::nullopt;
+    const LONG left = std::max(hoverBand.left, before.left);
+    const LONG right = std::min(hoverBand.right, after.right);
+    if (left < right && hoverBand.top < hoverBand.bottom)
+        return std::array<POINT, 4>{{{left, hoverBand.top}, {right, hoverBand.top},
+            {right, hoverBand.bottom}, {left, hoverBand.bottom}}};
+    if (!connectPaintedGap || gap == 0) return std::nullopt;
     return std::array<POINT, 4>{{
         {before.right, before.top}, {after.left, after.top},
         {after.left, after.bottom}, {before.right, before.bottom}}};
@@ -304,9 +317,11 @@ void DockRunningItem::Draw(ID2D1DeviceContext* context, RECT rect, int state)
         const auto& running = app_->dockUnpinnedRunningApps_[index];
         const auto titles = dock ? dock->RunningTitleGroup(index) : DockContainer::WindowTitleGroup{};
         const RECT icon = titles.Visible() ? dock->DrawWindowTitleGroup(context, bounds_, rect, titles) : rect;
-        const int iconSize = dock ? dock->GetElementIconSize(bounds_, rect) : 0;
+        const auto* drag = app_->dockRunningDrag_.get();
+        const bool dragVisual = drag && drag->visual.get() == this;
+        const int iconSize = dock ? dock->GetElementIconSize(bounds_, rect) : dragVisual ? drag->visualIconSize : 0;
         app_->DrawDockRunningApp(context, running, icon, state,
-            iconSize, dock ? dock->GetMonitor() : nullptr,
+            iconSize, dock ? dock->GetMonitor() : dragVisual ? drag->visualMonitor : nullptr,
             dock ? dock->RunningItemPresence(running) : running.presence.Amount());
     }
 }
@@ -1963,6 +1978,9 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer, const Magnifica
     const bool magnificationActive = !IsRectEmpty(&magnificationFocusRect_);
     const bool wave = MonitorLayout().hoverEffect == 2;
     const bool fixedWave = hasOverflow && wave;
+    const auto* host = magnificationActive ? app_->FindPersistentDockHost(this) : nullptr;
+    const bool inHoverBridge = host && host->active && host->frameReady &&
+        host->presentedFootprint.ContainsHoverBridge(pointer);
 
     auto centerDistanceSquared = [&](const RECT& rect) {
         const long long dx = static_cast<long long>(pointer.x) -
@@ -1990,12 +2008,27 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer, const Magnifica
         {
             // The current item can extend over its resting neighbors.
             // Match the painted cells while the pointer is inside the Dock.
+            int nearestAxisDistance = std::numeric_limits<int>::max();
+            const bool vertical = IsVertical();
+            const int axis = vertical ? pointer.y : pointer.x;
             for (const RECT& candidate : candidates)
             {
                 if (!pointerVisibleFor(candidate)) continue;
                 const RECT painted = MagnifyElementRect(candidate, *previous, pointer, layout);
                 if (PtInRect(&painted, pointer)) return candidate;
+                if (!wave || !inHoverBridge || IsRectEmpty(&painted)) continue;
+                // At the exposed edge, the pointer can be higher than the
+                // next icon. Use the animated intervals along the Dock.
+                const int start = vertical ? painted.top : painted.left;
+                const int end = vertical ? painted.bottom : painted.right;
+                const int distance = std::max({0, start - axis, axis - end + 1});
+                if (distance < nearestAxisDistance)
+                {
+                    nearestAxisDistance = distance;
+                    best = candidate;
+                }
             }
+            if (!IsRectEmpty(&best)) return best;
         }
         for (const RECT& candidate : candidates)
         {
@@ -2107,12 +2140,11 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer, const Magnifica
                 snowdesktop::dock_magnification::
                     ExpandFocusRetentionBounds(
                         previousVisual);
-            const auto* host = app_->FindPersistentDockHost(this);
-            if (PtInRect(&retention, pointer) || (host && host->active && host->frameReady &&
-                    host->presentedFootprint.ContainsHoverBridge(pointer)))
+            if (PtInRect(&retention, pointer) || inHoverBridge)
                 nextFocus = *previous;
         }
-        else if (layout.wideItems.empty() && layout.ZoneOf(*previous) == layout.ZoneOf(nextFocus) &&
+        else if (!(wave && inHoverBridge) && layout.wideItems.empty() &&
+            layout.ZoneOf(*previous) == layout.ZoneOf(nextFocus) &&
             (!hasOverflow || (EqualRect(&*previous, &windowsButton) != FALSE) ==
                 (EqualRect(&nextFocus, &windowsButton) != FALSE)))
         {
@@ -3305,6 +3337,32 @@ DockContainer::VisualFootprint DockContainer::GetVisualFootprint(POINT pointer) 
     const int pitch = ItemPitch();
     const int maxBridgeGap = std::max(ScaledSpacing() * 2, pitch / 2);
     const bool bridgeHover = !IsRectEmpty(&focus);
+    const float waveScale = bridgeHover && settings.hoverEffect == 2 ? GetCurrentMagnificationScale() : 1.f;
+    const bool waveHover = waveScale > 1.f;
+    RECT hoverBand{};
+    if (waveHover)
+    {
+        // Keep the wave's cross-axis reach while passing the next few cells.
+        // Limit the invisible input area to the neighborhood of the active cell.
+        // This band only joins adjacent cells and never starts a hover.
+        hoverBand = snowdesktop::dock_magnification::ExpandPerpendicularBounds(
+            panel, position, ItemIconSize(), waveScale);
+        const RECT activeCell = MagnifyElementRect(focus, focus, pointer, layout);
+        if (vertical)
+        {
+            if (position == DockPosition::Left) hoverBand.left = panel.right;
+            else hoverBand.right = panel.left;
+            hoverBand.top = activeCell.top - 2 * pitch;
+            hoverBand.bottom = activeCell.bottom + 2 * pitch;
+        }
+        else
+        {
+            if (position == DockPosition::Top) hoverBand.top = panel.bottom;
+            else hoverBand.bottom = panel.top;
+            hoverBand.left = activeCell.left - 2 * pitch;
+            hoverBand.right = activeCell.right + 2 * pitch;
+        }
+    }
     RECT previousBody{};
     bool previousOverflow = false;
     for (size_t index = 0; index < layout.candidates.size(); ++index)
@@ -3412,9 +3470,12 @@ DockContainer::VisualFootprint DockContainer::GetVisualFootprint(POINT pointer) 
             UnionRect(&body, &titleGeometry.plate, &icon);
             body = clipToViewport(body);
             const bool overflows = titleOverflows || iconOverflows;
-            if (previousOverflow || overflows)
-                if (const auto bridge = DockIconHoverBridge(previousBody, body, vertical, maxBridgeGap))
+            if (waveHover || previousOverflow || overflows)
+            {
+                if (const auto bridge = DockIconHoverBridge(previousBody, body, vertical, maxBridgeGap,
+                    hoverBand, previousOverflow || overflows))
                     result.hoverBridges.push_back(*bridge);
+            }
             previousBody = body;
             previousOverflow = overflows;
         }

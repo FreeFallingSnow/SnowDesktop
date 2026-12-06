@@ -4279,6 +4279,8 @@ private:
     std::unordered_map<HMONITOR, BarMonitorRole> barMonitorRoles_;
     bool dockWorkAreaReservationApplied_ = false;
     DockContainer* dockPressedContainer_ = nullptr;
+    RECT dockPressedVisualBounds_{};
+    int dockPressedRunningIconSize_ = 0;
     size_t dockPressedEntry_ = static_cast<size_t>(-1);
     size_t dockPressedFrequentItem_ = static_cast<size_t>(-1);
     std::wstring dockPressedRunningAppKey_;
