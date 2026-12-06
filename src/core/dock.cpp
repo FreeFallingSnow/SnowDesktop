@@ -3256,7 +3256,8 @@ DockContainer::VisualFootprint DockContainer::GetVisualFootprint(POINT pointer) 
     const int pitch = ItemPitch();
     const int maxBridgeGap = std::max(ScaledSpacing() * 2, pitch / 2);
     const bool bridgeHover = !IsRectEmpty(&focus);
-    RECT previousOverflowIcon{};
+    RECT previousBody{};
+    bool previousOverflow = false;
     for (size_t index = 0; index < layout.candidates.size(); ++index)
     {
         const RECT& base = layout.candidates[index];
@@ -3335,26 +3336,38 @@ DockContainer::VisualFootprint DockContainer::GetVisualFootprint(POINT pointer) 
                 static_cast<LONG>(std::ceil(centerX + (icon.right - centerX) * pulse + offsetX)),
                 static_cast<LONG>(std::ceil(centerY + (icon.bottom - centerY) * pulse + offsetY))};
         }
-        const auto appendOverflow = [&](RECT bounds, std::vector<RECT>& target) {
+        const auto clipToViewport = [&](RECT bounds) {
             if (clipped) IntersectRect(&bounds, &bounds, &visualViewport);
-            RECT covered{};
-            IntersectRect(&covered, &bounds, &main);
-            if (IsRectEmpty(&bounds) || EqualRect(&covered, &bounds)) return RECT{};
-            target.push_back(bounds);
             return bounds;
         };
-        appendOverflow(titleGeometry.plate, result.overflowIcons);
+        const auto appendOverflow = [&](RECT bounds, std::vector<RECT>& target) {
+            bounds = clipToViewport(bounds);
+            RECT covered{};
+            IntersectRect(&covered, &bounds, &main);
+            if (IsRectEmpty(&bounds) || EqualRect(&covered, &bounds)) return false;
+            target.push_back(bounds);
+            return true;
+        };
+        const bool titleOverflows = appendOverflow(titleGeometry.plate, result.overflowIcons);
         if (!EqualRect(&paintedIcon, &icon))
         {
             IntersectRect(&icon, &icon, &paintedIcon);
             appendOverflow(paintedIcon, result.visualOverdraw);
         }
-        const RECT overflowIcon = appendOverflow(icon, result.overflowIcons);
+        const bool iconOverflows = appendOverflow(icon, result.overflowIcons);
         if (bridgeHover)
         {
-            if (const auto bridge = DockIconHoverBridge(previousOverflowIcon, overflowIcon, vertical, maxBridgeGap))
-                result.hoverBridges.push_back(*bridge);
-            previousOverflowIcon = overflowIcon;
+            // The title plate is the long item's outer edge. A neighbour
+            // inside the main panel can still be the other end of the bridge.
+            RECT body{};
+            UnionRect(&body, &titleGeometry.plate, &icon);
+            body = clipToViewport(body);
+            const bool overflows = titleOverflows || iconOverflows;
+            if (previousOverflow || overflows)
+                if (const auto bridge = DockIconHoverBridge(previousBody, body, vertical, maxBridgeGap))
+                    result.hoverBridges.push_back(*bridge);
+            previousBody = body;
+            previousOverflow = overflows;
         }
         if (drawShadows)
         {

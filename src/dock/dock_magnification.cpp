@@ -283,14 +283,17 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
         iconStartGrowth = iconEndGrowth;
     }
 
-    // The slot's along-track position carries the wave. Its square icon can
-    // use less of that slot near a wide item, whose art keeps its own ratio.
+    // Limit the square icon's scale near a capsule, then take its unused
+    // growth out of the track. The original gaps between slots are preserved.
     const auto limiters = std::span(cells).subspan(firstLimiter, endLimiter - firstLimiter);
+    LONG released = 0;
+    float releasedBeforeWave = 0.f;
     for (const auto& cell : cells)
     {
         auto& rect = output[cell.index];
         float crossGrowth = cell.crossGrowth;
-        if (!isWide(cell))
+        const bool wide = isWide(cell);
+        if (!wide)
         {
             // Release toward this icon's own growth. A higher shared ceiling
             // would clear small icons too quickly, especially at large scales.
@@ -299,6 +302,20 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
                     std::lerp(limiter.crossGrowth, cell.crossGrowth, limiter.iconRelease));
         }
         const LONG cross = std::lround(crossGrowth);
+        LONG& start = vertical ? rect.top : rect.left;
+        LONG& end = vertical ? rect.bottom : rect.right;
+        const LONG unusedGrowth = wide ? 0L : std::max(0L,
+            (end - start) - static_cast<LONG>(cell.end - cell.start) - cross);
+        if (unusedGrowth > 0)
+        {
+            const float fraction = std::clamp((waveAxis - static_cast<float>(start)) /
+                static_cast<float>(end - start), 0.f, 1.f);
+            releasedBeforeWave += static_cast<float>(unusedGrowth) * fraction;
+        }
+        start -= released;
+        released += unusedGrowth;
+        end -= released;
+
         if (options.single)
         {
             if (vertical) { rect.left -= cross / 2; rect.right += cross - cross / 2; }
@@ -315,6 +332,13 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
             }
         }
     }
+    // Keep the wave anchored after packing. At a scroll endpoint keep the
+    // corresponding viewport edge fixed; the compacted track still fits.
+    const LONG anchor = options.scrolls && options.atScrollStart ? 0L :
+        options.scrolls && options.atScrollEnd ? released : std::lround(releasedBeforeWave);
+    if (anchor != 0)
+        for (const auto& cell : cells)
+            OffsetRect(&output[cell.index], vertical ? 0 : anchor, vertical ? anchor : 0);
     return output;
 }
 
