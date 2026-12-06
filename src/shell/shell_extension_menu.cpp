@@ -741,14 +741,15 @@ struct Host
         std::vector<bool> omitted;
         struct Cascade { size_t entry; HMENU menu; UINT index; std::wstring verb; };
         std::vector<Cascade> cascades;
+        const bool openWithMenu = request && request->openWithOnly;
         const bool previewRoots = rootPreview && request && CanPreviewPopupRoots(*request, depth);
         const auto readCascade = [&](Entry &entry, HMENU child, UINT index, const std::wstring &verb) {
             // Without SYNCCASCADEMENU, even a readable popup may still need
             // its initialization message before it supplies the complete tree.
             // Send To retains the synchronous query path above this reader.
-            if (request && (request->openWithOnly || !NeedsSynchronousCascades(*request)))
+            if (request && (openWithMenu || !NeedsSynchronousCascades(*request)))
                 MenuMessage(source, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(child), MAKELPARAM(index, FALSE));
-            if (depth < 8 && InspectPopup(child) == PopupContents::Deferred)
+            if (!openWithMenu && depth < 8 && InspectPopup(child) == PopupContents::Deferred)
             {
                 progress("initialize deferred popup: " + Utf8(entry.label));
                 auto *previous = tracking;
@@ -762,14 +763,17 @@ struct Host
                 }, PopupNeedsInitialView(verb));
                 tracking = previous;
             }
-            if (!RequiresNativePopup(child)) entry.children = Read(source, child, provider, depth + 1, entry.label, request);
+            if (openWithMenu || !RequiresNativePopup(child))
+                entry.children = Read(source, child, provider, depth + 1, entry.label, request);
             const bool placeholder = entry.children.empty() ||
                 std::all_of(entry.children.begin(), entry.children.end(), [](const auto &e) {
                     return e.separator || (!e.token && e.children.empty());
                 });
             if (placeholder)
             {
-                entry.children.clear(); entry.native = true; entry.token = next++;
+                entry.children.clear();
+                if (openWithMenu) return;
+                entry.native = true; entry.token = next++;
                 commands[entry.token] = {&source, 0, true, child};
             }
         };
@@ -804,8 +808,9 @@ struct Host
             entry.checked = (item.fState & MFS_CHECKED) != 0;
             const auto verb = Verb(source, item.wID);
             entry.key = Utf8(verb);
-            if ((depth == 0 && request && !request->openWithOnly && lstrcmpiW(verb.c_str(), L"openas") == 0) ||
-                (OwnedVerb(verb) && IsRootMenuCommand(source.menu, item.wID)))
+            if (depth == 0 && request && openWithMenu != (lstrcmpiW(verb.c_str(), L"openas") == 0))
+                continue;
+            if (OwnedVerb(verb) && IsRootMenuCommand(source.menu, item.wID))
                 continue;
             const bool deferred = item.hSubMenu && InspectPopup(item.hSubMenu) == PopupContents::Deferred;
             if (depth == 0 && deferred)
@@ -826,6 +831,7 @@ struct Host
             }
             if (item.fType & MFT_OWNERDRAW || (!entry.separator && entry.label.empty()))
             {
+                if (openWithMenu) continue;
                 entry.native = true;
                 entry.label = entry.label.empty() ? L"…" : entry.label;
                 entry.token = next++;
@@ -1203,21 +1209,30 @@ struct Host
         if (!native->menu || FAILED(SHParseDisplayName(path.c_str(), nullptr, &id.value, 0, nullptr)) ||
             FAILED(SHBindToParent(id.value, IID_PPV_ARGS(&native->folder), &child)))
             return unavailable;
-        // Explorer offers this command for the file itself, including files
-        // with unknown types. Shortcut objects have their own Shell menu.
         SFGAOF shellAttributes = SFGAO_LINK;
-        if (FAILED(native->folder->GetAttributesOf(1, &child, &shellAttributes)) || (shellAttributes & SFGAO_LINK))
+        if (FAILED(native->folder->GetAttributesOf(1, &child, &shellAttributes)))
             return unavailable;
-
-        CLSID clsid{};
-        ComPtr<IDataObject> data;
-        ComPtr<IShellExtInit> initialize;
-        if (FAILED(CLSIDFromString(handler, &clsid)) ||
-            FAILED(native->folder->GetUIObjectOf(window, 1, &child, IID_IDataObject, nullptr,
-                reinterpret_cast<void **>(data.GetAddressOf()))) ||
-            FAILED(CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&native->context))) ||
-            FAILED(native->context.As(&initialize)) || FAILED(initialize->Initialize(nullptr, data.Get(), nullptr)) ||
-            FAILED(native->context->QueryContextMenu(native->menu, 0, 1, 0x7fff, CMF_ITEMMENU)))
+        if (shellAttributes & SFGAO_LINK)
+        {
+            // ShellLink can expose the target document's Open With command.
+            // Keep the original link selection so the aggregate owns its token.
+            if (FAILED(native->folder->GetUIObjectOf(window, 1, &child, IID_IContextMenu, nullptr,
+                    reinterpret_cast<void **>(native->context.GetAddressOf()))))
+                return unavailable;
+        }
+        else
+        {
+            CLSID clsid{};
+            ComPtr<IDataObject> data;
+            ComPtr<IShellExtInit> initialize;
+            if (FAILED(CLSIDFromString(handler, &clsid)) ||
+                FAILED(native->folder->GetUIObjectOf(window, 1, &child, IID_IDataObject, nullptr,
+                    reinterpret_cast<void **>(data.GetAddressOf()))) ||
+                FAILED(CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&native->context))) ||
+                FAILED(native->context.As(&initialize)) || FAILED(initialize->Initialize(nullptr, data.Get(), nullptr)))
+                return unavailable;
+        }
+        if (FAILED(native->context->QueryContextMenu(native->menu, 0, 1, 0x7fff, CMF_ITEMMENU)))
             return unavailable;
 
         // The handler uses the same ID for the cascade and its chooser.

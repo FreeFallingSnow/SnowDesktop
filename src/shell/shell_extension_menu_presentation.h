@@ -204,9 +204,8 @@ class Presentation
                 {
                     if (auto reply = openWith_->Poll())
                     {
-                        openWithDone_ = true;
-                        progressed = InsertOpenWith(updated, openCommand, label, *reply);
-                        if (!progressed) openWith_.reset();
+                        if (!InsertOpenWith(updated, openCommand, label, *reply)) openWith_.reset();
+                        openWithDone_ = progressed = true;
                     }
                 }
                 if (!normalDone_)
@@ -281,6 +280,7 @@ class Presentation
 
         auto rows = Convert(reply.entries, {}, false, true);
         auto row = std::move(rows.front());
+        presentation_detail::RemoveEmptySeparators(row.children);
         if (row.children.empty())
         {
             // Windows supplies just the chooser for an unassociated file.
