@@ -113,10 +113,11 @@ void snowdesktop::folder_preview::TargetReads::ReadShortcutTarget(const std::wst
         return;
     }
 
-    const auto lane = storedPath.empty() ? selectLane(path, true) : selectLane(storedPath, false);
-    if (!lane.network || storedPath.empty())
+    const bool hasAbsoluteTarget = std::filesystem::path(storedPath).is_absolute();
+    const auto lane = hasAbsoluteTarget ? selectLane(storedPath, false) : selectLane(path, true);
+    if (!lane.network || !hasAbsoluteTarget)
     {
-        // Let the Shell resolve local shortcuts and shortcuts with no stored file-system path.
+        // Let the Shell resolve local shortcuts and paths relative to the shortcut file.
         if (!QueueRead(lane.worker, sourceKey, path, false, window, message)) Complete(sourceKey, {});
         return;
     }
