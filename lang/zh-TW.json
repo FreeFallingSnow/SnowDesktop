@@ -3147,5 +3147,12 @@
   "settings.gameMode.overview.pauseDesktop": "在遊戲模式遮罩上按一下「暫停桌面」，進一步釋放記憶體和顯示記憶體。可用快速鍵、按一下遮罩或重新啟動 SnowDesktop 來恢復。",
   "settings.gameMode.overview.fullscreenProtection": "依所選策略限制喚出 Dock 或讓它接管鍵盤焦點，協助全螢幕遊戲維持在前景。",
   "settings.gameMode.overview.defaultLabel": "預設最佳化",
-  "settings.gameMode.overview.whenLabel": "何時開啟"
+  "settings.gameMode.overview.whenLabel": "何時開啟",
+  "app.windowOperation.pinFailed": "無法將視窗置頂。",
+  "app.windowOperation.unpinFailed": "無法取消視窗置頂。",
+  "app.windowOperation.minimizeFailed": "無法最小化視窗。",
+  "app.windowOperation.restoreFailed": "無法還原視窗。",
+  "app.windowOperation.closeFailed": "無法關閉視窗。",
+  "app.windowOperation.configureFailed": "無法設定視窗互動增強功能。",
+  "app.windowOperation.revokeFailed": "無法撤銷視窗互動增強功能的授權。"
 }

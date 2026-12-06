@@ -3147,5 +3147,12 @@
   "settings.gameMode.overview.pauseDesktop": "Selecione “Pausar área de trabalho” na sobreposição do modo de jogo para liberar mais RAM e memória de vídeo. Retome pelo atalho, clicando na sobreposição ou abrindo o SnowDesktop novamente.",
   "settings.gameMode.overview.fullscreenProtection": "A regra escolhida limita quando o Dock pode aparecer ou assumir o foco do teclado, mantendo o jogo em primeiro plano.",
   "settings.gameMode.overview.defaultLabel": "Otimização automática",
-  "settings.gameMode.overview.whenLabel": "Quando ativar"
+  "settings.gameMode.overview.whenLabel": "Quando ativar",
+  "app.windowOperation.pinFailed": "Não foi possível fixar a janela.",
+  "app.windowOperation.unpinFailed": "Não foi possível desafixar a janela.",
+  "app.windowOperation.minimizeFailed": "Não foi possível minimizar a janela.",
+  "app.windowOperation.restoreFailed": "Não foi possível restaurar a janela.",
+  "app.windowOperation.closeFailed": "Não foi possível fechar a janela.",
+  "app.windowOperation.configureFailed": "Não foi possível configurar as interações de janela aprimoradas.",
+  "app.windowOperation.revokeFailed": "Não foi possível revogar a autorização das interações de janela aprimoradas."
 }

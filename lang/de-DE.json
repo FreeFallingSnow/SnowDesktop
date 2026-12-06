@@ -3147,5 +3147,12 @@
   "settings.gameMode.overview.pauseDesktop": "Wählen Sie auf der Spielmodus-Einblendung „Desktop pausieren“, um mehr Arbeits- und Grafikspeicher freizugeben. Setzen Sie per Tastenkürzel, Klick auf die Einblendung oder erneutem Start von SnowDesktop fort.",
   "settings.gameMode.overview.fullscreenProtection": "Die gewählte Regel schränkt ein, wann sich das Dock öffnen oder den Tastaturfokus übernehmen kann. So bleiben Vollbildspiele im Vordergrund.",
   "settings.gameMode.overview.defaultLabel": "Automatische Optimierung",
-  "settings.gameMode.overview.whenLabel": "Wann einschalten?"
+  "settings.gameMode.overview.whenLabel": "Wann einschalten?",
+  "app.windowOperation.pinFailed": "Das Fenster konnte nicht angeheftet werden.",
+  "app.windowOperation.unpinFailed": "Die Fensteranheftung konnte nicht aufgehoben werden.",
+  "app.windowOperation.minimizeFailed": "Das Fenster konnte nicht minimiert werden.",
+  "app.windowOperation.restoreFailed": "Das Fenster konnte nicht wiederhergestellt werden.",
+  "app.windowOperation.closeFailed": "Das Fenster konnte nicht geschlossen werden.",
+  "app.windowOperation.configureFailed": "Die erweiterte Fensterinteraktion konnte nicht konfiguriert werden.",
+  "app.windowOperation.revokeFailed": "Die Autorisierung für die erweiterte Fensterinteraktion konnte nicht widerrufen werden."
 }

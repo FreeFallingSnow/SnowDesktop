@@ -3147,5 +3147,12 @@
   "settings.gameMode.overview.pauseDesktop": "Choisissez « Suspendre le bureau » sur le voile du mode Jeu pour libérer davantage de mémoire vive et vidéo. Reprenez avec le raccourci, en cliquant sur le voile ou en relançant SnowDesktop.",
   "settings.gameMode.overview.fullscreenProtection": "La règle choisie limite l’ouverture du Dock et sa prise de focus clavier pour garder le jeu en plein écran au premier plan.",
   "settings.gameMode.overview.defaultLabel": "Optimisation automatique",
-  "settings.gameMode.overview.whenLabel": "Quand l’activer"
+  "settings.gameMode.overview.whenLabel": "Quand l’activer",
+  "app.windowOperation.pinFailed": "Impossible d’épingler la fenêtre.",
+  "app.windowOperation.unpinFailed": "Impossible de désépingler la fenêtre.",
+  "app.windowOperation.minimizeFailed": "Impossible de réduire la fenêtre.",
+  "app.windowOperation.restoreFailed": "Impossible de restaurer la fenêtre.",
+  "app.windowOperation.closeFailed": "Impossible de fermer la fenêtre.",
+  "app.windowOperation.configureFailed": "Impossible de configurer les interactions améliorées des fenêtres.",
+  "app.windowOperation.revokeFailed": "Impossible de révoquer l’autorisation des interactions améliorées des fenêtres."
 }

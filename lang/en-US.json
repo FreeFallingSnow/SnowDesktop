@@ -3147,5 +3147,12 @@
   "settings.gameMode.overview.pauseDesktop": "Select ‘Pause desktop’ on the Game Mode overlay to free more RAM and VRAM. Resume with the shortcut, by clicking the overlay, or by relaunching SnowDesktop.",
   "settings.gameMode.overview.fullscreenProtection": "The selected policy limits when the Dock can appear or take keyboard focus, helping fullscreen games stay in the foreground.",
   "settings.gameMode.overview.defaultLabel": "Automatic optimization",
-  "settings.gameMode.overview.whenLabel": "When to use it"
+  "settings.gameMode.overview.whenLabel": "When to use it",
+  "app.windowOperation.pinFailed": "Could not pin the window.",
+  "app.windowOperation.unpinFailed": "Could not unpin the window.",
+  "app.windowOperation.minimizeFailed": "Could not minimize the window.",
+  "app.windowOperation.restoreFailed": "Could not restore the window.",
+  "app.windowOperation.closeFailed": "Could not close the window.",
+  "app.windowOperation.configureFailed": "Could not configure enhanced window interactions.",
+  "app.windowOperation.revokeFailed": "Could not revoke authorization for enhanced window interactions."
 }

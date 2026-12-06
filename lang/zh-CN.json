@@ -3147,5 +3147,12 @@
   "settings.gameMode.overview.pauseDesktop": "在游戏模式遮罩上点「暂停桌面」，进一步释放内存和显存。可用快捷键、点击遮罩或再次启动 SnowDesktop 恢复。",
   "settings.gameMode.overview.fullscreenProtection": "按所选策略限制唤出 Dock 或让它接管键盘焦点，帮助全屏游戏保持在前台。",
   "settings.gameMode.overview.defaultLabel": "默认优化",
-  "settings.gameMode.overview.whenLabel": "何时开启"
+  "settings.gameMode.overview.whenLabel": "何时开启",
+  "app.windowOperation.pinFailed": "未能置顶窗口。",
+  "app.windowOperation.unpinFailed": "未能取消窗口置顶。",
+  "app.windowOperation.minimizeFailed": "未能最小化窗口。",
+  "app.windowOperation.restoreFailed": "未能还原窗口。",
+  "app.windowOperation.closeFailed": "未能关闭窗口。",
+  "app.windowOperation.configureFailed": "未能配置窗口交互增强。",
+  "app.windowOperation.revokeFailed": "未能撤销窗口交互增强的授权。"
 }

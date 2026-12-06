@@ -3147,5 +3147,12 @@
   "settings.gameMode.overview.pauseDesktop": "Elige «Pausar escritorio» en la capa del modo de juego para liberar más RAM y memoria de video. Reanuda con el acceso directo, haciendo clic en la capa o abriendo SnowDesktop de nuevo.",
   "settings.gameMode.overview.fullscreenProtection": "La regla elegida limita cuándo puede mostrarse el Dock o tomar el foco del teclado para que el juego permanezca en primer plano.",
   "settings.gameMode.overview.defaultLabel": "Optimización automática",
-  "settings.gameMode.overview.whenLabel": "Cuándo activarlo"
+  "settings.gameMode.overview.whenLabel": "Cuándo activarlo",
+  "app.windowOperation.pinFailed": "No se pudo fijar la ventana.",
+  "app.windowOperation.unpinFailed": "No se pudo desfijar la ventana.",
+  "app.windowOperation.minimizeFailed": "No se pudo minimizar la ventana.",
+  "app.windowOperation.restoreFailed": "No se pudo restaurar la ventana.",
+  "app.windowOperation.closeFailed": "No se pudo cerrar la ventana.",
+  "app.windowOperation.configureFailed": "No se pudo configurar la interacción avanzada con ventanas.",
+  "app.windowOperation.revokeFailed": "No se pudo revocar la autorización de la interacción avanzada con ventanas."
 }

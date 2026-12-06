@@ -3147,5 +3147,12 @@
   "settings.gameMode.overview.pauseDesktop": "ゲームモードのオーバーレイで「デスクトップを一時停止」を選ぶと、メモリとビデオメモリをさらに解放できます。ショートカット、オーバーレイのクリック、SnowDesktop の再起動で復帰できます。",
   "settings.gameMode.overview.fullscreenProtection": "選んだ設定に応じて Dock の表示やキーボードフォーカスの取得を制限し、全画面のゲームを最前面に保ちます。",
   "settings.gameMode.overview.defaultLabel": "標準の最適化",
-  "settings.gameMode.overview.whenLabel": "オンにする目安"
+  "settings.gameMode.overview.whenLabel": "オンにする目安",
+  "app.windowOperation.pinFailed": "ウィンドウを最前面に固定できませんでした。",
+  "app.windowOperation.unpinFailed": "ウィンドウの最前面固定を解除できませんでした。",
+  "app.windowOperation.minimizeFailed": "ウィンドウを最小化できませんでした。",
+  "app.windowOperation.restoreFailed": "ウィンドウを元のサイズに戻せませんでした。",
+  "app.windowOperation.closeFailed": "ウィンドウを閉じられませんでした。",
+  "app.windowOperation.configureFailed": "ウィンドウ操作の拡張を設定できませんでした。",
+  "app.windowOperation.revokeFailed": "ウィンドウ操作の拡張の許可を取り消せませんでした。"
 }
