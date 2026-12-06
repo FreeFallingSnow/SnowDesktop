@@ -3029,22 +3029,32 @@ struct StatusBar::Impl
                 {
                     const auto key = std::exchange(self->pressedTray, {});
                     const bool dragging = std::exchange(self->trayDragging, false);
-                    POINT screen{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}; ClientToScreen(window, &screen);
-                    bool dropped = false;
+                    const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                    POINT screen = point;
+                    ClientToScreen(window, &screen);
+                    bool clicked = false;
                     self->UpdateInteraction([&] {
-                        if (dragging) dropped = self->owner.Drop(key, screen);
                         // A cross-surface drop must see the tray's add card
                         // before ending the drag removes it.
-                        if (dragging && !dropped && self->owner.dropOutside)
+                        if (dragging && !self->owner.Drop(key, screen) && self->owner.dropOutside)
                             self->owner.dropOutside(key, screen);
-                        self->EndDragFeedback(); ReleaseCapture(); self->interaction.CancelPointer();
+                        self->EndDragFeedback();
+                        if (!dragging && self->owner.tray)
+                        {
+                            const auto released = self->interaction.Release(self->items, point, false);
+                            clicked = released.item && self->items[*released.item].icon &&
+                                self->items[*released.item].icon->key == key;
+                        }
+                        if (GetCapture() == window)
+                        {
+                            self->releasingClickCapture = clicked;
+                            ReleaseCapture();
+                            self->releasingClickCapture = false;
+                        }
+                        if (clicked) self->ClearHover();
+                        else self->interaction.CancelPointer();
                     });
-                    if (!dragging && self->owner.tray && std::any_of(self->items.begin(), self->items.end(), [&](const auto& item) {
-                        return item.icon && item.icon->key == key && PtInRect(&item.bounds, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
-                    }))
-                    {
-                        self->ActivateTray(key, tray::Activation::LeftUp, screen, true);
-                    }
+                    if (clicked) self->ActivateTray(key, tray::Activation::LeftUp, screen, true);
                     return 0;
                 }
                 if (self->keyboardFocusVisible)
