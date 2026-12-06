@@ -590,7 +590,7 @@ struct DockContainer::PresentationMotion
     std::unordered_map<std::wstring, snowdesktop::dock_running_animation::Presence> runningMonitorPresence;
     std::unique_ptr<Item> retiredPressedItem;
     std::uint64_t layoutRevision = 0;
-    LONG widestItemExtra = 0;
+    LONG widestItemExtra = 0, titleExtra = 0;
     HoverMotion hover;
     bool primed = false;
     snowdesktop::ScrollAnchor<std::wstring> scrollAnchor;
@@ -891,9 +891,7 @@ DockContainer::WindowTitleGeometry DockContainer::LayoutWindowTitleGroup(
 {
     if (!group.Visible() || IsRectEmpty(&visual)) return {{}, visual, {}, 1.f};
     const int magnifiedIcon = GetElementIconSize(base, visual);
-    // Wave packing reserves the icon's growth and keeps the text at its
-    // resting length. Leave the title's text and insets at their resting size.
-    const float zoom = MonitorLayout().hoverEffect == 2 ? 1.f : static_cast<float>(magnifiedIcon) / ItemIconSize();
+    const float zoom = static_cast<float>(magnifiedIcon) / ItemIconSize();
     const int size = std::max(1, static_cast<int>(std::lround(magnifiedIcon * group.itemPresence)));
     const int spacing = static_cast<int>(std::lround((ItemPitch() - ItemIconSize()) * group.itemPresence));
     int padding = static_cast<int>(std::lround(WindowTitlePadding() * zoom * group.amount * group.itemPresence));
@@ -1963,6 +1961,8 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer, const Magnifica
     // A pin/reorder can move every cell before this sample. Its old focus
     // still owns hover retention even though no new cell has that rectangle.
     const bool magnificationActive = !IsRectEmpty(&magnificationFocusRect_);
+    const bool wave = MonitorLayout().hoverEffect == 2;
+    const bool fixedWave = hasOverflow && wave;
 
     auto centerDistanceSquared = [&](const RECT& rect) {
         const long long dx = static_cast<long long>(pointer.x) -
@@ -1974,7 +1974,19 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer, const Magnifica
     const auto resolveRawFocus = [&]() {
         RECT best{};
         long long bestDistance = std::numeric_limits<long long>::max();
-        if (!layout.wideItems.empty() && previous != candidates.end())
+        if (fixedWave && previous != candidates.end())
+        {
+            // The fixed controls paint over the scroll viewport. Honor their
+            // existing wave bounds before looking for a resting application.
+            const RECT start = MagnifyElementRect(windowsButton, *previous, pointer, layout);
+            if (PtInRect(&start, pointer)) return windowsButton;
+            for (const RECT& candidate : layout.ForZone(MagnificationZone::Trailing))
+            {
+                const RECT painted = MagnifyElementRect(candidate, *previous, pointer, layout);
+                if (PtInRect(&painted, pointer)) return candidate;
+            }
+        }
+        if ((wave || !layout.wideItems.empty()) && previous != candidates.end())
         {
             // The current item can extend over its resting neighbors.
             // Match the painted cells while the pointer is inside the Dock.
@@ -2237,8 +2249,6 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
         if (IsRectEmpty(&owner) || scale <= 1.f || (layout.edgeAnchored && zone == MagnificationZone::None))
             return baseRect;
         const bool start = hasOverflow && EqualRect(&baseRect, &layout.windowsButton);
-        if (!single && hasOverflow && start != (EqualRect(&owner, &layout.windowsButton) != FALSE))
-            return baseRect;
         const bool trailingBand = zone == MagnificationZone::Trailing;
         const auto leading = [vertical](const RECT& cell) { return vertical ? cell.top : cell.left; };
         const auto trailing = [vertical](const RECT& cell) { return vertical ? cell.bottom : cell.right; };
@@ -2267,10 +2277,29 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
             options.iconSize = iconSize;
             options.pitch = pitch;
             options.scale = scale;
+            options.maximumScale = GetMaximumMagnificationScale();
             options.pointer = axis;
             options.safeStart = static_cast<float>(leading(area_) + spacing / 2);
             options.safeEnd = static_cast<float>(trailing(area_) - (spacing + 1) / 2);
             options.single = single;
+            options.separateLane = layout.edgeAnchored;
+            if (!single && hasOverflow)
+            {
+                if (start)
+                    options.waveAnchor = magnification::WaveTrackAnchor::Leading;
+                else if (trailingBand)
+                {
+                    options.waveAnchor = magnification::WaveTrackAnchor::Trailing;
+                    options.safeEnd = static_cast<float>(trailing(*std::ranges::max_element(track.cells, {}, trailing)));
+                }
+                else
+                {
+                    // Fade the scroll lane in across its resting boundary.
+                    // A switch of hit owner must not reset the rest of the wave.
+                    const float distance = axis - leading(layout.viewport);
+                    options.scale = std::lerp(1.f, scale, magnification::SmoothStep(2.f * distance / pitch));
+                }
+            }
             if (layout.edgeAnchored && !hasOverflow)
             {
                 const auto firstBand = layout.ForZone(MagnificationZone::Leading);
@@ -3099,12 +3128,31 @@ RECT DockContainer::GetMainInteractiveBounds(bool withInsertion) const
         BoundsForRunningUnits(RunningSlotUnits(), false));
     if (IsMagnificationSuppressed())
         return bounds;
+    namespace magnification = snowdesktop::dock_magnification;
     const float scale = GetMaximumMagnificationScale();
-    RECT expanded = snowdesktop::dock_magnification::ExpandInteractionBounds(
-        bounds, Position(), ItemIconSize(), scale, MonitorLayout().hoverEffect == 1);
-    const int itemReach = static_cast<int>(std::ceil(presentationMotion_->widestItemExtra * (scale - 1.f)));
-    if (!IsEdgeAttached() && itemReach > 0)
-        InflateRect(&expanded, IsVertical() ? 0 : itemReach, IsVertical() ? itemReach : 0);
+    const int hoverEffect = MonitorLayout().hoverEffect;
+    RECT expanded = magnification::ExpandInteractionBounds(
+        bounds, Position(), ItemIconSize(), scale, hoverEffect == 1);
+    if (hoverEffect == 2)
+    {
+        const int reach = magnification::MaximumWaveAxisShift(ItemIconSize(), presentationMotion_->titleExtra, scale);
+        const bool vertical = IsVertical();
+        if (vertical)
+        {
+            expanded.top = std::min(expanded.top, std::max(area_.top, bounds.top - 2 * reach));
+            expanded.bottom = std::max(expanded.bottom, std::min(area_.bottom, bounds.bottom + 2 * reach));
+        }
+        else
+        {
+            expanded.left = std::min(expanded.left, std::max(area_.left, bounds.left - 2 * reach));
+            expanded.right = std::max(expanded.right, std::min(area_.right, bounds.right + 2 * reach));
+        }
+    }
+    else if (!IsEdgeAttached())
+    {
+        const int reach = static_cast<int>(std::ceil(presentationMotion_->widestItemExtra * (scale - 1.f)));
+        InflateRect(&expanded, IsVertical() ? 0 : reach, IsVertical() ? reach : 0);
+    }
     return expanded;
 }
 
@@ -3751,6 +3799,7 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
     entryRemovalCells_.clear();
     ++transitions.layoutRevision;
     transitions.widestItemExtra = 0;
+    transitions.titleExtra = 0;
     const RECT bounds = GetBounds();
     const float runningUnits = RunningSlotUnits();
     const auto scroll = ResolveScrollLayout(bounds, runningUnits);
@@ -3956,6 +4005,7 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
         const RECT cell = slot->GetBounds();
         const LONG extent = vertical ? cell.bottom - cell.top : cell.right - cell.left;
         transitions.widestItemExtra = std::max(transitions.widestItemExtra, extent - pitch);
+        transitions.titleExtra += std::max(0L, extent - pitch);
     }
     transitions.primed = true;
     std::erase_if(transitions.groups, [&](const auto& entry) {

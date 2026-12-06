@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace snowdesktop::dock_magnification
 {
@@ -142,59 +143,190 @@ struct TrackCell
     float balancedEndShift = 0.f;
 };
 
-void PlaceWave(std::span<const TrackCell> cells, const VariableTrackOptions& options,
-    bool vertical, std::span<RECT> output)
+float WaveBodyWidth(const TrackCell& cell, const VariableTrackOptions& options)
 {
-    std::vector<float> growth;
-    growth.reserve(cells.size());
-    float total = 0.f;
-    float beforePointer = 0.f;
-    for (const auto& cell : cells)
-    {
-        const float length = cell.end - cell.start;
-        const float center = (cell.start + cell.end) * .5f;
-        // A title can keep its peak across its middle. Its length does not
-        // affect the height curve of any other icon.
-        const float reach = std::max(0.f, (length - options.pitch) * .5f);
-        const float distance = std::max(0.f, std::abs(center - options.pointer) - reach);
-        const float height = options.iconSize * (ScaleForAxisDistance(distance, options.pitch, options.scale) - 1.f);
-        growth.push_back(height);
-        total += height;
-        beforePointer += height * SmoothStep((options.pointer - cell.start) / length);
-    }
-    if (total <= 0.f) return;
-
-    const bool limitStart = !options.scrolls || options.atScrollStart;
-    const bool limitEnd = !options.scrolls || options.atScrollEnd;
-    const float minShift = std::min(0.f, options.safeStart - cells.front().start);
-    const float maxShift = std::max(0.f, options.safeEnd - cells.back().end);
-    const float fit = limitStart && limitEnd ? std::min(1.f, (maxShift - minShift) / total) : 1.f;
-    float offset = -beforePointer * fit;
-    if (limitStart) offset = std::max(offset, minShift);
-    if (limitEnd) offset = std::min(offset, maxShift - total * fit);
-
-    LONG startShift = std::lround(offset);
-    for (size_t i = 0; i < cells.size(); ++i)
-    {
-        const auto& cell = cells[i];
-        // Spend each icon's height increase along the track as well. Adjacent
-        // cells share the same rounded boundary shift, preserving resting gaps.
-        offset += growth[i] * fit;
-        const LONG endShift = std::lround(offset);
-        const LONG height = endShift - startShift;
-        auto& rect = output[cell.index];
-        if (vertical) { rect.top += startShift; rect.bottom += endShift; }
-        else { rect.left += startShift; rect.right += endShift; }
-        switch (options.position)
-        {
-        case DockPosition::Left: rect.right += height; break;
-        case DockPosition::Right: rect.left -= height; break;
-        case DockPosition::Top: rect.bottom += height; break;
-        case DockPosition::Bottom: rect.top -= height; break;
-        }
-        startShift = endShift;
-    }
+    return std::max(static_cast<float>(options.iconSize), cell.visibleEnd - cell.visibleStart);
 }
+
+constexpr float kWaveReach = 2.4f;
+constexpr float kWaveAngle = std::numbers::pi_v<float> / (2.f * kWaveReach);
+
+float WavePush(float iconSize)
+{
+    return iconSize / (2.f * std::sin(kWaveAngle * .5f));
+}
+
+class WaveTrack
+{
+public:
+    WaveTrack(std::span<const TrackCell> cells, const VariableTrackOptions& options)
+        : cells_(cells), options_(options), push_(WavePush(static_cast<float>(options.iconSize))),
+          minimum_(std::min(0.f, options.safeStart - cells.front().start)),
+          maximum_(std::max(0.f, options.safeEnd - cells.back().end)),
+          limitStart_(!options.scrolls || options.atScrollStart),
+          limitEnd_(!options.scrolls || options.atScrollEnd)
+    {
+        extraPrefix_.reserve(cells.size() + 1);
+        extraPrefix_.push_back(0.f);
+        for (const auto& cell : cells)
+            extraPrefix_.push_back(extraPrefix_.back() + WaveBodyWidth(cell, options) - options.iconSize);
+    }
+
+    void Paint(bool vertical, std::span<RECT> output) const
+    {
+        const float peakGain = std::max(options_.maximumScale, options_.scale) - 1.f;
+        const float location = PointerLocation(peakGain);
+        float strength = (options_.scale - 1.f) / peakGain;
+        if (options_.separateLane && options_.waveAnchor == WaveTrackAnchor::Pointer && !options_.scrolls)
+        {
+            const float distance = std::max(cells_.front().start - options_.pointer, options_.pointer - cells_.back().end);
+            strength *= 1.f - SmoothStep(distance / (options_.pitch * kWaveReach));
+        }
+        const auto pose = Fit(location, peakGain);
+        const float gain = strength * pose.gain;
+        const float offset = strength * pose.offset;
+        LONG startShift = std::lround(offset + gain * Boundary(location, 0));
+        for (size_t i = 0; i < cells_.size(); ++i)
+        {
+            // One rounded displacement per gap preserves spacing and the
+            // direction of travel even at fractional pixel boundaries.
+            const LONG endShift = std::lround(offset + gain * Boundary(location, i + 1));
+            const auto& cell = cells_[i];
+            const LONG height = std::min(endShift - startShift,
+                std::lround(gain * UnitGrowth(location, i)));
+            auto& rect = output[cell.index];
+            if (vertical) { rect.top += startShift; rect.bottom += endShift; }
+            else { rect.left += startShift; rect.right += endShift; }
+            switch (options_.position)
+            {
+            case DockPosition::Left: rect.right += height; break;
+            case DockPosition::Right: rect.left -= height; break;
+            case DockPosition::Top: rect.bottom += height; break;
+            case DockPosition::Bottom: rect.top -= height; break;
+            }
+            startShift = endShift;
+        }
+    }
+
+private:
+    float Field(float boundary, float location) const
+    {
+        return push_ * std::sin(kWaveAngle * std::clamp(boundary - location, -kWaveReach, kWaveReach));
+    }
+
+    float UnitGrowth(float location, size_t index) const
+    {
+        const float middle = static_cast<float>(index);
+        return Field(middle + .5f, location) - Field(middle - .5f, location);
+    }
+
+    float Boundary(float location, size_t boundary) const
+    {
+        const int count = static_cast<int>(cells_.size());
+        const int passed = std::clamp(static_cast<int>(std::ceil(location)), 0, count);
+        // Every crossed title contributes the same offset to both sides once
+        // it is outside the wave. Only titles inside the wave change the
+        // width between their edges, so evaluating a boundary is bounded.
+        float shift = Field(static_cast<float>(boundary) - .5f, location) +
+            extraPrefix_.back() * .5f - extraPrefix_[passed];
+        const int first = std::max(0, static_cast<int>(std::ceil(location - kWaveReach - .5f)));
+        const int last = std::min(count - 1, static_cast<int>(std::floor(location + kWaveReach + .5f)));
+        for (int i = first; i <= last; ++i)
+        {
+            const float title = extraPrefix_[i + 1] - extraPrefix_[i];
+            if (title <= 0.f) continue;
+            const bool beforeBoundary = static_cast<size_t>(i) < boundary;
+            if (beforeBoundary == (i < passed))
+            {
+                const float extra = title * UnitGrowth(location, static_cast<size_t>(i)) / options_.iconSize;
+                shift += beforeBoundary ? extra : -extra;
+            }
+        }
+        return shift;
+    }
+
+    struct Pose { float gain, offset; };
+    Pose Fit(float location, float gain) const
+    {
+        if (options_.waveAnchor == WaveTrackAnchor::Pointer && limitStart_ && limitEnd_)
+        {
+            // Fix the available scale and origin for the full sweep. Fitting
+            // each frame separately would move the far ends back and forth.
+            const float reach = push_ + extraPrefix_.back() * .5f;
+            gain = std::min(gain, (maximum_ - minimum_) / (2.f * reach));
+            const float low = minimum_ + gain * reach;
+            return {gain, std::clamp(0.f, low, std::max(low, maximum_ - gain * reach))};
+        }
+
+        const float from = Boundary(location, 0);
+        const float to = Boundary(location, cells_.size());
+        if (limitStart_ && limitEnd_ && from < to)
+            gain = std::min(gain, (maximum_ - minimum_) / (to - from));
+        float offset = 0.f;
+        if (options_.waveAnchor == WaveTrackAnchor::Leading) offset = -from * gain;
+        if (options_.waveAnchor == WaveTrackAnchor::Trailing) offset = -to * gain;
+        if (limitStart_) offset = std::max(offset, minimum_ - from * gain);
+        if (limitEnd_) offset = std::min(offset, maximum_ - to * gain);
+        return {gain, offset};
+    }
+
+    float PointerLocation(float peakGain) const
+    {
+        std::vector<float> centers;
+        centers.reserve(cells_.size());
+        for (size_t i = 0; i < cells_.size(); ++i)
+        {
+            const auto& cell = cells_[i];
+            const float location = static_cast<float>(i);
+            const auto pose = Fit(location, peakGain);
+            centers.push_back((cell.start + cell.end) * .5f + pose.offset +
+                (Boundary(location, i) + Boundary(location, i + 1)) * .5f * pose.gain);
+        }
+
+        float axis = options_.pointer;
+        for (size_t i = 0; i < cells_.size(); ++i)
+        {
+            const float width = WaveBodyWidth(cells_[i], options_);
+            if (width <= options_.iconSize + 1.f) continue;
+            // Use painted centers, keeping adjacent title capture ranges
+            // disjoint. This mapping meets raw pointer motion at each edge.
+            const float reach = std::min(i ? centers[i] - centers[i - 1] : width,
+                i + 1 < centers.size() ? centers[i + 1] - centers[i] : width);
+            const float half = .5f * std::min(width * (1.f + peakGain), .98f * reach);
+            const float distance = std::abs(axis - centers[i]);
+            if (distance >= half) continue;
+            const float rest = .42f * half;
+            const float t = std::max(0.f, (distance - rest) / (half - rest));
+            axis = centers[i] + std::copysign(t * t *
+                (half * (3.f - 2.f * t) + (half - rest) * (t - 1.f)), axis - centers[i]);
+            break;
+        }
+        if (axis < centers.front())
+        {
+            // Fixed Files grow toward the application viewport. Their
+            // exposed leading half must remain part of the hover handoff.
+            const float reach = options_.waveAnchor == WaveTrackAnchor::Trailing
+                ? options_.iconSize * peakGain * .5f : 0.f;
+            return std::min(0.f, (axis - centers.front() + reach) / options_.pitch);
+        }
+        for (size_t i = 1; i < centers.size(); ++i)
+            if (axis < centers[i])
+                return static_cast<float>(i - 1) + (axis - centers[i - 1]) / std::max(1.f, centers[i] - centers[i - 1]);
+        return static_cast<float>(centers.size() - 1) + (axis - centers.back()) / options_.pitch;
+    }
+
+    std::span<const TrackCell> cells_;
+    const VariableTrackOptions& options_;
+    const float push_, minimum_, maximum_;
+    const bool limitStart_, limitEnd_;
+    std::vector<float> extraPrefix_;
+};
+}
+
+int MaximumWaveAxisShift(int iconSize, LONG titleExtra, float scale)
+{
+    const float gain = ResolveFocusScale(2, scale, true) - 1.f;
+    return static_cast<int>(std::ceil((WavePush(static_cast<float>(iconSize)) + titleExtra * .5f) * gain));
 }
 
 std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const VariableTrackOptions& options)
@@ -223,7 +355,7 @@ std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const Variab
     std::ranges::stable_sort(cells, {}, &TrackCell::start);
     if (!options.single)
     {
-        PlaceWave(cells, options, vertical, output);
+        WaveTrack(cells, options).Paint(vertical, output);
         return output;
     }
 
@@ -796,7 +928,8 @@ void HoverEntryAnimation::SetHovered(bool hovered, double now, double durationSc
     started_ = now;
     from_ = progress_;
     const float target = hovered_ ? 1.0f : 0.0f;
-    duration_ = kDurationMilliseconds * std::max(0.01, durationScale) * std::abs(target - from_);
+    const double duration = hovered ? kDurationMilliseconds : kExitDurationMilliseconds;
+    duration_ = duration * std::max(0.01, durationScale) * std::abs(target - from_);
 }
 
 bool HoverEntryAnimation::IsAnimating() const
