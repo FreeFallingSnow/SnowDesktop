@@ -752,7 +752,7 @@ void DesktopApp::BeginCollectionPopupClose(bool clearSelection)
     if (!IsCollectionPopupHostedByFloatingWindow()) return;
     collectionPopupKeyboardReturn_ = {};
     CancelRenameClick();
-    folderReadWork_.Cancel(snowdesktop::folder_preview::kResolveWorkKey);
+    folderPreviewTargetReads_.CancelPreview();
     if (popupAnimation_.IsClosing())
         return;
 

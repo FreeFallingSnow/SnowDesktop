@@ -66,6 +66,18 @@ public:
         std::erase_if(state_->ready, [&](const auto& entry) { return entry.key.starts_with(prefix); });
     }
 
+    // Leave an executing job and its completion available to a new consumer.
+    bool CancelQueued(const std::wstring& key)
+    {
+        std::lock_guard lock(state_->mutex);
+        const auto job = std::find_if(state_->queue.begin(), state_->queue.end(),
+            [&](const auto& entry) { return entry.key == key; });
+        if (job == state_->queue.end()) return false;
+        state_->live.erase(key);
+        state_->queue.erase(job);
+        return true;
+    }
+
     void Stop()
     {
         std::lock_guard lock(state_->mutex);

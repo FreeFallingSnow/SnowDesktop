@@ -82,7 +82,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     ClearPopupDragTarget();
     pendingWidgetButtonAction_ = WidgetHit::None;
     pendingWidgetButtonClosedPopup_ = false;
-    folderReadWork_.Cancel(snowdesktop::folder_preview::kResolveWorkKey);
+    folderPreviewTargetReads_.CancelPreview();
     if (HandleUsageGuidePointerDown(pt)) return;
     {
         snowdesktop::InteractiveLayoutSave save(this);

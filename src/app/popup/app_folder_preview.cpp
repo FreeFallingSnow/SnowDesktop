@@ -2,7 +2,9 @@
 #include "app/dock/dock_folder_popup_read.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "app/shell/shell_icon_request.h"
+#include "folder_preview_session.h"
 
+#include "common/background_work.h"
 #include "common/l10n.h"
 #include "common/utils.h"
 #include "layout/collection_popup_layout.h"
@@ -64,6 +66,54 @@ POINT ItemCenter(RECT bounds)
 }
 }
 
+bool snowdesktop::folder_preview::TargetReads::Submit(
+    BackgroundWork& worker, std::wstring path, const std::wstring& stamp,
+    bool dockLaunch, Completion complete, HWND window, UINT message)
+{
+    CancelPreview();
+    const auto key = L"folder-preview:resolve:" + shell_refresh::FolderKey(path) + stamp;
+    const auto [read, inserted] = pending_.try_emplace(key);
+    if (dockLaunch)
+        read->second.dockLaunch = std::move(complete);
+    else
+    {
+        previewKey_ = key;
+        read->second.preview = std::move(complete);
+    }
+    if (!inserted) return true;
+
+    read->second.worker = &worker;
+    if (worker.Submit(key, [path = std::move(path)] {
+        return item_location::ResolveFolderTarget(path);
+    }, [this, key](item_location::FolderTarget result) {
+        auto callbacks = pending_.extract(key);
+        if (callbacks.empty()) return;
+        const auto revision = previewRevision_;
+        const bool isCurrentPreview = previewKey_ == key;
+        if (isCurrentPreview) previewKey_.clear();
+        if (callbacks.mapped().dockLaunch) callbacks.mapped().dockLaunch(result);
+        if (isCurrentPreview && revision == previewRevision_ && callbacks.mapped().preview)
+            callbacks.mapped().preview(result);
+    }, window, message))
+        return true;
+
+    if (previewKey_ == key) previewKey_.clear();
+    pending_.erase(read);
+    return false;
+}
+
+void snowdesktop::folder_preview::TargetReads::CancelPreview()
+{
+    ++previewRevision_;
+    if (const auto read = pending_.find(previewKey_); read != pending_.end())
+    {
+        read->second.preview = {};
+        if (!read->second.dockLaunch && read->second.worker->CancelQueued(read->first))
+            pending_.erase(read);
+    }
+    previewKey_.clear();
+}
+
 std::optional<DesktopApp::FolderPreviewTarget> DesktopApp::FindFolderPreviewTarget(
     POINT point, bool keyboard, bool duringDrag)
 {
@@ -80,12 +130,14 @@ std::optional<DesktopApp::FolderPreviewTarget> DesktopApp::FindFolderPreviewTarg
         !browsingPreview && dockFolderPopupMappingWidgetId_.empty();
     const auto setDesktopItem = [&](const DesktopItem& item) {
         target.path = item.parsingName;
+        target.sourceStamp = snowdesktop::shell_icon_request::Stamp(item);
         target.desktopKey = item.layoutKey;
         target.knownFile = item.fileSize.has_value();
         target.directoryShortcut = item.shortcutTarget.directory;
     };
     const auto setFolderEntry = [&](const FolderEntry& entry) {
         target.path = entry.fullPath;
+        target.sourceStamp = snowdesktop::shell_icon_request::Stamp(entry);
         target.knownDirectory = entry.isDirectory;
         target.knownFile = !entry.isDirectory;
         target.directoryShortcut = entry.shortcutTarget.directory;
@@ -301,6 +353,7 @@ bool DesktopApp::OpenStorageRendererMember(const std::wstring& rendererId, std::
         const auto& entries = member->source->folderEntries;
         if (member->folderIndex < entries.size() && entries[member->folderIndex].fullPath == member->key)
         {
+            target.sourceStamp = snowdesktop::shell_icon_request::Stamp(entries[member->folderIndex]);
             target.knownDirectory = entries[member->folderIndex].isDirectory;
             target.knownFile = !target.knownDirectory;
         }
@@ -311,6 +364,7 @@ bool DesktopApp::OpenStorageRendererMember(const std::wstring& rendererId, std::
         if (desktopItem >= items_.size()) return false;
         const auto& item = items_[desktopItem];
         target.path = item.parsingName;
+        target.sourceStamp = snowdesktop::shell_icon_request::Stamp(item);
         target.desktopKey = item.layoutKey;
         target.knownFile = item.fileSize.has_value();
     }
@@ -354,7 +408,7 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
     const auto finish = [this, target, point, expectedPopupPath, forcePreview, clearTriggerSelection, fromMenu, keyboard,
                             dockFolderSourceId, popupGeneration, duringDrag, dragRequest, touchActivation,
                             dockCollectionActivation, dockItemStamp, interaction]
-        (snowdesktop::item_location::FolderTarget resolved) {
+        (const snowdesktop::item_location::FolderTarget& resolved) {
         const auto& sourceId = target.sourceId;
         const auto& hostId = target.hostId;
         const auto& inlineBounds = target.inlineBounds;
@@ -524,21 +578,17 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
             PresentPointerInteractionFrame();
         }
     };
-    folderReadWork_.Cancel(kResolveWorkKey);
     if (target.knownDirectory)
     {
+        folderPreviewTargetReads_.CancelPreview();
         finish({target.path, snowdesktop::item_location::FolderTargetKind::Directory, true});
         return true;
     }
     // A Dock shortcut may resolve to an application after its popup has
-    // automatically closed. Keep this launch distinct from hover preview work.
-    const auto requestKey = dockCollectionActivation
-        ? L"dock-collection-open:" + std::to_wstring(popupGeneration) + L":" +
-            std::to_wstring(interaction) + L":" + target.desktopKey
-        : kResolveWorkKey;
-    return folderReadWork_.Submit(requestKey, [path = target.path] {
-        return snowdesktop::item_location::ResolveFolderTarget(path);
-    }, finish, hwnd_, kBackgroundShellReadyMessage);
+    // automatically closed. Its completion survives preview cancellation.
+    auto& worker = FolderReadWorkerForPath(target.path, true);
+    return folderPreviewTargetReads_.Submit(worker, std::move(target.path), target.sourceStamp,
+        dockCollectionActivation, finish, hwnd_, kBackgroundShellReadyMessage);
 }
 
 void DesktopApp::CancelFolderPreviewDragDwell()
@@ -781,7 +831,7 @@ bool DesktopApp::NavigateFolderPreviewBack(bool keyboard)
 {
     using namespace snowdesktop::folder_preview;
     if (!folderPreview_) return false;
-    folderReadWork_.Cancel(kResolveWorkKey);
+    folderPreviewTargetReads_.CancelPreview();
     if (renameController_.IsActive()) CommitRename(false);
     if (!folderPreview_) return false;
     if (folderPreview_->pages.size() <= 1)
@@ -798,7 +848,7 @@ bool DesktopApp::NavigateFolderPreviewBack(bool keyboard)
 
 void DesktopApp::OpenFolderPreviewPath(const std::wstring& path, bool fromFan, bool keyboard)
 {
-    folderReadWork_.Cancel(snowdesktop::folder_preview::kResolveWorkKey);
+    folderPreviewTargetReads_.CancelPreview();
     if (!folderPreview_->pages.empty())
     {
         if (snowdesktop::shell_refresh::FolderKey(path) ==
@@ -826,7 +876,7 @@ void DesktopApp::RestoreFolderPreviewHome(bool present)
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Menus, L"Could not clear folder preview state", DiagnosticLogLevel::Warning);
     }
     else SaveFolderPreviewView();
-    folderReadWork_.Cancel(snowdesktop::folder_preview::kResolveWorkKey);
+    folderPreviewTargetReads_.CancelPreview();
     const auto previousPopup = present && !folderPreview_->inlineBounds
         ? std::optional{GetPresentedCollectionPopupGeometry()} : std::nullopt;
     const auto* component = present ? GetFolderPreviewComponent() : nullptr;
@@ -928,7 +978,7 @@ void DesktopApp::RestoreFolderPreviewHome(bool present)
 
 void DesktopApp::DiscardFolderPreview()
 {
-    folderReadWork_.Cancel(snowdesktop::folder_preview::kResolveWorkKey);
+    folderPreviewTargetReads_.CancelPreview();
     if (!folderPreview_) return;
     if (folderPreview_->inlineBounds)
     {
@@ -1072,7 +1122,7 @@ void DesktopApp::SuspendInlineFolderPreview()
     folderPreview_->keyboardFocused = false;
     ClearFolderPreviewHeaderFocus();
     if (dockFolderPopupContainer_) dockFolderPopupContainer_->SetSearchFocused(false);
-    folderReadWork_.Cancel(snowdesktop::folder_preview::kResolveWorkKey);
+    folderPreviewTargetReads_.CancelPreview();
     PreserveDockFolderPopupDragSourceForTransition();
     ClearPopupMouseDownItem();
     ClearPopupDragTarget();

@@ -2931,6 +2931,7 @@ private:
     struct FolderPreviewTarget
     {
         std::wstring path;
+        std::wstring sourceStamp;
         std::wstring desktopKey;
         std::wstring sourceId;
         std::wstring hostId;
@@ -5176,6 +5177,7 @@ private:
     std::unique_ptr<Item> popupMouseDownItem_;
     bool dockFolderPopupOpen_ = false;
     std::optional<snowdesktop::folder_preview::Session> folderPreview_;
+    snowdesktop::folder_preview::TargetReads folderPreviewTargetReads_;
     snowdesktop::folder_preview::DragDwell folderPreviewDragDwell_;
     std::unordered_map<std::wstring, snowdesktop::folder_preview::InlinePreview> inactiveInlineFolderPreviews_;
     std::shared_ptr<snowdesktop::popup_resize_transition::Transition> folderPreviewPopupResize_;
@@ -5313,6 +5315,7 @@ private:
     snowdesktop::BackgroundWork shellModelWork_{4};
     snowdesktop::BackgroundWork appIndexWork_{1};
     snowdesktop::BackgroundWork folderReadWork_{4};
+    snowdesktop::BackgroundWork networkFolderReadWork_{2};
     snowdesktop::BackgroundWork clipboardReadWork_{1};
     std::vector<snowdesktop::DesktopNamespaceRegistration> trayNamespaceRegistrations_;
     void RefreshTrayNamespaceRegistrations();
@@ -5320,6 +5323,7 @@ private:
     std::unordered_set<std::wstring> folderReadsPending_;
     snowdesktop::shell_refresh::FolderReadRetries folderReadRetries_;
     snowdesktop::shell_refresh::FolderReadDelivery folderReadDelivery_;
+    snowdesktop::BackgroundWork& FolderReadWorkerForPath(const std::wstring& path, bool inspectShortcut = false);
     bool QueueFolderRead(const std::wstring& path);
     void RetryFolderReads();
     void QueueIconTask(IconLoadTask task);

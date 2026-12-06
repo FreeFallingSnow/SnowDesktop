@@ -11,11 +11,15 @@
 #include "app/lifecycle/startup_diagnostics.h"
 #include "diagnostics/performance_trace.h"
 #include "shell/shell_file_history.h"
+#include "shell/shortcut_category_target.h"
 
 #include <atomic>
+#include <iterator>
 #include <new>
 #include <shldisp.h>
 #include <shlobj.h>
+#include <shlwapi.h>
+#include <string_view>
 #include <utility>
 #include <filesystem>
 
@@ -23,6 +27,20 @@
 
 namespace
 {
+bool HasLocalFolderDrive(std::wstring_view path)
+{
+    if (path.starts_with(L"\\\\?\\"))
+        path.remove_prefix(4);
+    if (path.size() < 3 || path[1] != L':' || (path[2] != L'\\' && path[2] != L'/'))
+        return false;
+
+    // A drive-type query can wait for a disconnected mapped drive.
+    const wchar_t drive[]{path[0], L':', L'\0'};
+    wchar_t device[2048]{};
+    return QueryDosDeviceW(drive, device, static_cast<DWORD>(std::size(device))) &&
+        std::wstring_view(device).starts_with(L"\\Device\\HarddiskVolume");
+}
+
 // The Shell can cancel or skip individual members. Observe the source names
 // on the worker before posting completion, including for opaque IDropTarget
 // handoffs that do not return per-item receipts.
@@ -624,6 +642,26 @@ void DesktopApp::RequestFolderRefresh(const std::vector<std::wstring>& paths)
     }
 }
 
+snowdesktop::BackgroundWork& DesktopApp::FolderReadWorkerForPath(
+    const std::wstring& path, bool inspectShortcut)
+{
+    if (!HasLocalFolderDrive(path)) return networkFolderReadWork_;
+    if (!inspectShortcut || lstrcmpiW(PathFindExtensionW(path.c_str()), L".lnk") != 0)
+        return folderReadWork_;
+
+    // The stored link path selects a queue. The worker resolves the live
+    // target, so a disconnected share is never opened from this preflight.
+    const auto link = snowdesktop::category_collection_rules::LoadFileShellLink(path);
+    wchar_t target[32768]{};
+    if (!link || link->GetPath(target, static_cast<int>(std::size(target)), nullptr, SLGP_RAWPATH) != S_OK ||
+        !target[0])
+        return networkFolderReadWork_;
+    wchar_t expanded[32768]{};
+    const DWORD size = ExpandEnvironmentStringsW(target, expanded, static_cast<DWORD>(std::size(expanded)));
+    return size && size <= std::size(expanded) && HasLocalFolderDrive(expanded)
+        ? folderReadWork_ : networkFolderReadWork_;
+}
+
 bool DesktopApp::QueueFolderRead(const std::wstring& path)
 {
     if (exitRequested_ || path.empty()) return false;
@@ -635,7 +673,7 @@ bool DesktopApp::QueueFolderRead(const std::wstring& path)
     }
     const auto version = folderReadVersions_[key];
     const bool hidden = AreExplorerHiddenItemsVisible();
-    if (!folderReadWork_.Submit(L"folder:" + key, [path, hidden] {
+    if (!FolderReadWorkerForPath(path).Submit(L"folder:" + key, [path, hidden] {
         auto snapshot = std::make_shared<snowdesktop::shell_refresh::Snapshot>();
         snapshot->foldersOnly = snapshot->desktopComplete = true;
         const auto started = GetTickCount64();

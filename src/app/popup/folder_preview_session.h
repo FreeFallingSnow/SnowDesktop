@@ -8,16 +8,45 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
+
+namespace snowdesktop
+{
+class BackgroundWork;
+namespace item_location { struct FolderTarget; }
+}
 
 namespace snowdesktop::folder_preview
 {
 struct NavigationRow;
-inline constexpr wchar_t kResolveWorkKey[] = L"folder-preview:resolve";
+
+// Owned by the presentation thread. A physical read is reusable while its
+// preview and Dock launch completions retain their separate lifetimes.
+class TargetReads
+{
+public:
+    using Completion = std::function<void(const item_location::FolderTarget&)>;
+    bool Submit(BackgroundWork& worker, std::wstring path, const std::wstring& stamp,
+        bool dockLaunch, Completion complete, HWND window, UINT message);
+    void CancelPreview();
+
+private:
+    struct Pending
+    {
+        BackgroundWork* worker = nullptr;
+        Completion preview;
+        Completion dockLaunch;
+    };
+    std::unordered_map<std::wstring, Pending> pending_;
+    std::wstring previewKey_;
+    std::uint64_t previewRevision_ = 0;
+};
 
 inline bool Supports(DesktopWidgetType type)
 {

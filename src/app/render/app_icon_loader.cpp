@@ -301,6 +301,7 @@ void DesktopApp::DrainBackgroundShellWork()
     // Directory results can fill a newly opened drop destination while the
     // pointer is still held. The delivery mailbox defers all source/model edits.
     folderReadWork_.Drain();
+    networkFolderReadWork_.Drain();
     RetryFolderReads();
     const bool fileOperationActive = shellFileOperationInFlight_ > 0;
     const bool pointerInteraction = dragSession_.HasContext() || dragDropController_.IsTransportActive() || mouseDown_;
@@ -726,6 +727,7 @@ void DesktopApp::StopIconLoader()
     shellVisualWork_.Stop();
     shellModelWork_.Stop();
     folderReadWork_.Stop();
+    networkFolderReadWork_.Stop();
     folderReadRetries_.Clear();
     folderReadDelivery_.Clear();
     clipboardReadWork_.Stop();
