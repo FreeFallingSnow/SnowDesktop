@@ -52,7 +52,6 @@ function Open-VisibleTask($Ledger, [string]$Id, [string]$Name, [string]$Adapter,
         if ($found[0].phase -in 'completed','cancelled') { throw 'Task ID is closed; use a new ID for a new task.' }
         return $found[0]
     }
-    if (@($Ledger.tasks).Count -ge 2000) { throw 'Task ledger is full; archive through a reviewed migration. No task was removed.' }
     if ([string]::IsNullOrWhiteSpace($Name)) { $Name=$Id }
     $now=[DateTime]::UtcNow.ToString('o')
     $task=[pscustomobject]@{id=$Id; displayName=$Name; phase='investigating'; revision=[long]0; requirementsRevision=[long]0;

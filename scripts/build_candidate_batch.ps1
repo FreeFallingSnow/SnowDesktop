@@ -36,7 +36,6 @@ function New-CandidateBatchCapture([string]$Root,$Request,$Record,[scriptblock]$
         Set-Field $batch 'candidateBinding' $binding
         Set-Field $batch 'capturedUtc' $binding.createdUtc
         Set-Field $state 'activeCandidates' (@($active)+@($batch));$state.current=$null
-        if([Text.Encoding]::UTF8.GetByteCount(($state|ConvertTo-Json -Depth 30)) -gt 6MB){throw 'Candidate registry exceeds the metadata budget; no editing window was released.'}
         Write-RunJson $state (Join-Path $Root '.build/collaboration/state.json')
     }finally{$metadata.Dispose()}
     Set-Field $Record 'candidateBinding' $binding

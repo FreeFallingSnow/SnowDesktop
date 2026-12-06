@@ -91,7 +91,6 @@ function Write-AtomicJson($Value, [string]$Path) {
     $temporary = $Path + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
     try {
         $bytes = $utf8.GetBytes((ConvertTo-Json -InputObject $Value -Depth 20))
-        if($Path -eq $statePath -and $bytes.Length -gt 6MB){throw 'Collaboration metadata reached its byte budget; preserve state and archive through a reviewed migration. No event or task was discarded.'}
         $stream = [IO.File]::Open($temporary, 'CreateNew', 'Write', 'None')
         try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) }
         finally { $stream.Dispose() }
