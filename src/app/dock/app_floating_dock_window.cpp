@@ -1454,7 +1454,7 @@ bool DesktopApp::ApplyFloatingDockWindowRegion(PersistentDockHost& host,
         : appearance.widgetBorderWidth, kMinimumWidgetBorderWidth, kMaximumWidgetBorderWidth);
     const int radius = static_cast<int>(std::round(footprint.panelRadius));
     HRGN region = snowdesktop::floating_dock_rules::CreateHostWindowRegion(
-        footprint.panels, footprint.overflowIcons, footprint.visualOverdraw, host.popupRect,
+        footprint.panels, footprint.overflowIcons, footprint.hoverBridges, footprint.visualOverdraw, host.popupRect,
         host.sourceRect, radius, borderWidth);
     if (host.mergedPresentationActive && host.mergedAnimation.IsAnimating())
     {

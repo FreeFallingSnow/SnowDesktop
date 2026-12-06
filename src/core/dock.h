@@ -192,9 +192,12 @@ public:
         std::array<RECT, 3> panels{}; // Main, leading and trailing.
         float panelRadius = 0.f;
         std::vector<RECT> overflowIcons;
+        std::vector<std::array<POINT, 4>> hoverBridges;
         std::vector<RECT> visualOverdraw;
 
         bool ContainsPoint(POINT point) const;
+        bool ContainsHoverBridge(POINT point) const;
+        bool ContainsPaintedInputPoint(POINT point) const;
         bool operator==(const VisualFootprint& other) const;
     };
     VisualFootprint GetVisualFootprint(POINT pointer) const;

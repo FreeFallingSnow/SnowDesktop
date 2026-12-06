@@ -49,6 +49,29 @@ namespace
 {
 constexpr LONG kDockTooltipWorkAreaMargin = 6;
 
+std::optional<std::array<POINT, 4>> DockIconHoverBridge(
+    const RECT& before, const RECT& after, bool vertical, int maxGap)
+{
+    if (IsRectEmpty(&before) || IsRectEmpty(&after)) return std::nullopt;
+    if (vertical)
+    {
+        const LONG gap = after.top - before.bottom;
+        if (gap <= 0 || gap > maxGap ||
+            std::max(before.left, after.left) >= std::min(before.right, after.right))
+            return std::nullopt;
+        return std::array<POINT, 4>{{
+            {before.left, before.bottom}, {before.right, before.bottom},
+            {after.right, after.top}, {after.left, after.top}}};
+    }
+    const LONG gap = after.left - before.right;
+    if (gap <= 0 || gap > maxGap ||
+        std::max(before.top, after.top) >= std::min(before.bottom, after.bottom))
+        return std::nullopt;
+    return std::array<POINT, 4>{{
+        {before.right, before.top}, {after.left, after.top},
+        {after.left, after.bottom}, {before.right, before.bottom}}};
+}
+
 int WidgetRegionEndPadding(int itemGap)
 {
     return itemGap + std::max(1, (itemGap + 1) / 2);
@@ -2086,7 +2109,9 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer, const Magnifica
                 snowdesktop::dock_magnification::
                     ExpandFocusRetentionBounds(
                         previousVisual);
-            if (PtInRect(&retention, pointer))
+            const auto* host = app_->FindPersistentDockHost(this);
+            if (PtInRect(&retention, pointer) || (host && host->active && host->frameReady &&
+                    host->presentedFootprint.ContainsHoverBridge(pointer)))
                 nextFocus = *previous;
         }
         else if (layout.wideItems.empty() && layout.ZoneOf(*previous) == layout.ZoneOf(nextFocus) &&
@@ -2783,7 +2808,11 @@ bool DockContainer::IsFocusedElementRect(const RECT& baseRect, POINT pointer,
     if (EqualRect(&baseRect, &focus) == FALSE)
         return false;
     const RECT visualRect = MagnifyElementRect(baseRect, focus, pointer, layout);
-    return PtInRect(&visualRect, pointer) != FALSE;
+    if (!PtInRect(&visualRect, pointer)) return false;
+    const auto* host = app_ ? app_->FindPersistentDockHost(this) : nullptr;
+    return !host || !host->active || !host->frameReady ||
+        !host->presentedFootprint.ContainsHoverBridge(pointer) ||
+        host->presentedFootprint.ContainsPaintedInputPoint(pointer);
 }
 
 std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(bool withInsertion,
@@ -3062,6 +3091,28 @@ std::optional<snowdesktop::DockWidgetItemHit> DockContainer::WidgetAtPoint(POINT
 
 bool DockContainer::VisualFootprint::ContainsPoint(POINT point) const
 {
+    return ContainsPaintedInputPoint(point) || ContainsHoverBridge(point);
+}
+
+bool DockContainer::VisualFootprint::ContainsHoverBridge(POINT point) const
+{
+    return std::ranges::any_of(hoverBridges, [&](const auto& bridge) {
+        for (size_t index = 0; index < bridge.size(); ++index)
+        {
+            const auto& start = bridge[index];
+            const auto& end = bridge[(index + 1) % bridge.size()];
+            // The vertices wind clockwise in screen coordinates. Use the
+            // pixel center, like the rounded panel hit test.
+            const auto cross = (end.x - start.x) * (2LL * (point.y - start.y) + 1) -
+                (end.y - start.y) * (2LL * (point.x - start.x) + 1);
+            if (cross < 0) return false;
+        }
+        return true;
+    });
+}
+
+bool DockContainer::VisualFootprint::ContainsPaintedInputPoint(POINT point) const
+{
     return std::ranges::any_of(panels, [&](const RECT& bounds) {
         return PtInRect(&bounds, point) && snowdesktop::smooth_corners::Contains(
             D2D1::RectF(static_cast<float>(bounds.left), static_cast<float>(bounds.top),
@@ -3076,8 +3127,14 @@ bool DockContainer::VisualFootprint::ContainsPoint(POINT point) const
 bool DockContainer::VisualFootprint::operator==(const VisualFootprint& other) const
 {
     const auto sameRect = [](const RECT& a, const RECT& b) { return EqualRect(&a, &b) != FALSE; };
+    const auto sameBridge = [](const auto& a, const auto& b) {
+        return std::ranges::equal(a, b, [](POINT left, POINT right) {
+            return left.x == right.x && left.y == right.y;
+        });
+    };
     return panelRadius == other.panelRadius && std::ranges::equal(panels, other.panels, sameRect) &&
         std::ranges::equal(overflowIcons, other.overflowIcons, sameRect) &&
+        std::ranges::equal(hoverBridges, other.hoverBridges, sameBridge) &&
         std::ranges::equal(visualOverdraw, other.visualOverdraw, sameRect);
 }
 
@@ -3197,6 +3254,9 @@ DockContainer::VisualFootprint DockContainer::GetVisualFootprint(POINT pointer) 
             visualViewport, position, launchPadding, 2.0f);
     const bool vertical = IsVertical();
     const int pitch = ItemPitch();
+    const int maxBridgeGap = std::max(ScaledSpacing() * 2, pitch / 2);
+    const bool bridgeHover = !IsRectEmpty(&focus);
+    RECT previousOverflowIcon{};
     for (size_t index = 0; index < layout.candidates.size(); ++index)
     {
         const RECT& base = layout.candidates[index];
@@ -3279,8 +3339,9 @@ DockContainer::VisualFootprint DockContainer::GetVisualFootprint(POINT pointer) 
             if (clipped) IntersectRect(&bounds, &bounds, &visualViewport);
             RECT covered{};
             IntersectRect(&covered, &bounds, &main);
-            if (!IsRectEmpty(&bounds) && !EqualRect(&covered, &bounds))
-                target.push_back(bounds);
+            if (IsRectEmpty(&bounds) || EqualRect(&covered, &bounds)) return RECT{};
+            target.push_back(bounds);
+            return bounds;
         };
         appendOverflow(titleGeometry.plate, result.overflowIcons);
         if (!EqualRect(&paintedIcon, &icon))
@@ -3288,7 +3349,13 @@ DockContainer::VisualFootprint DockContainer::GetVisualFootprint(POINT pointer) 
             IntersectRect(&icon, &icon, &paintedIcon);
             appendOverflow(paintedIcon, result.visualOverdraw);
         }
-        appendOverflow(icon, result.overflowIcons);
+        const RECT overflowIcon = appendOverflow(icon, result.overflowIcons);
+        if (bridgeHover)
+        {
+            if (const auto bridge = DockIconHoverBridge(previousOverflowIcon, overflowIcon, vertical, maxBridgeGap))
+                result.hoverBridges.push_back(*bridge);
+            previousOverflowIcon = overflowIcon;
+        }
         if (drawShadows)
         {
             const float scale = app_->GetItemLayoutScale(paintedIcon);
