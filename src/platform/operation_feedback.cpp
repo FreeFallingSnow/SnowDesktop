@@ -194,6 +194,7 @@ struct Session::State
             L": " + failure.detail + L" (error " + std::to_wstring(failure.error) + L")";
         WriteDiagnosticLogEntry(description.c_str(), failure.warning
             ? DiagnosticLogLevel::Warning : DiagnosticLogLevel::Error);
+        if (failure.presentation == Presentation::LogOnly) return;
         std::lock_guard lock(mutex);
         if (closed) return;
         const auto now = GetTickCount64();
@@ -243,7 +244,16 @@ struct Session::State
                 failure = std::move(pending.front());
                 pending.pop_front();
             }
-            if (failure.warning && notifyWarning)
+            if (failure.presentation == Presentation::Notification)
+            {
+                if (notifyWarning)
+                    QueueWarning([this, notification = std::move(failure)] {
+                        if (!ShouldPresent(notification)) return true;
+                        const auto message = Locale::Instance().TrW(notification.messageKey.c_str());
+                        return notifyWarning(L"SnowDesktop", message, WarningAction::None);
+                    });
+            }
+            else if (failure.warning && notifyWarning)
             {
                 QueueWarning([this, warning = std::move(failure)] {
                     return !ShouldPresent(warning) ||

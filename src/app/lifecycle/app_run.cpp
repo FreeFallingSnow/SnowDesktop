@@ -1068,9 +1068,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         return snowdesktop::window_support::WindowSupport().Status();
     };
     settingsHostOptions.configureWindowSupport = [](bool enabled, HWND owner) {
-        snowdesktop::window_support::WindowSupport().Configure(enabled, owner, [](DWORD error) {
+        using namespace snowdesktop::window_support;
+        WindowSupport().Configure(enabled, owner, [enabled](DWORD error) {
             if (error && error != ERROR_CANCELLED)
-                snowdesktop::operation_feedback::Report({"settings.general.windowSupport.operationFailed", {}, error});
+                NotifyWindowActionFailure(enabled ? WindowAction::ConfigureSupport : WindowAction::RevokeSupport, error);
         });
     };
     settingsHostOptions.advancedFeatureStatus = [this]() {

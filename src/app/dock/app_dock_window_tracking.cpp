@@ -5,6 +5,7 @@
 #include "dock/dock_window_preview.h"
 #include "dock/dock_window_transition.h"
 #include "platform/runtime_module_policy.h"
+#include "platform/window_support/window_support_runtime.h"
 #include "diagnostics/diagnostic_log.h"
 #include "common/utils.h"
 #include "icons/shell_icon_bitmap.h"
@@ -28,6 +29,8 @@
 
 namespace
 {
+
+namespace window_support = snowdesktop::window_support;
 
 constexpr UINT kDockWindowActivationObservationIntervalMs = 100;
 
@@ -1563,6 +1566,7 @@ bool DesktopApp::ActivateOrToggleDockItem(
         bool transitionStarted = false;
         if (shouldMinimize)
         {
+            window_support::WindowSupport().ObserveWindowAction(window_support::WindowAction::Minimize, target);
             PrepareDockWindowMinimize(target, L"dock-minimize");
             CancelDockWindowActivationObservation(target);
         }
@@ -1590,6 +1594,8 @@ bool DesktopApp::ActivateOrToggleDockItem(
             transitionActiveForTarget &&
             activeTransitionDirection ==
                 DockWindowTransitionDirection::Minimize;
+        if (minimized || reverseMinimize)
+            window_support::WindowSupport().ObserveWindowAction(window_support::WindowAction::Restore, target);
         if (action == DockClickAction::Restore &&
             (minimized || reverseMinimize) &&
             dockWindowTransition_ &&
@@ -1702,6 +1708,7 @@ bool DesktopApp::ActivateOrToggleDockWindow(
         bool transitionStarted = false;
         if (shouldMinimize)
         {
+            window_support::WindowSupport().ObserveWindowAction(window_support::WindowAction::Minimize, target);
             PrepareDockWindowMinimize(target, L"dock-minimize");
             CancelDockWindowActivationObservation(target);
         }
@@ -1727,6 +1734,8 @@ bool DesktopApp::ActivateOrToggleDockWindow(
             transitionActiveForTarget &&
             activeTransitionDirection ==
                 DockWindowTransitionDirection::Minimize;
+        if (minimized || reverseMinimize)
+            window_support::WindowSupport().ObserveWindowAction(window_support::WindowAction::Restore, target);
         const bool animateRestore =
             snowdesktop::dock_window_rules::
                 ShouldAnimateDockWindowRestore(
@@ -1901,6 +1910,8 @@ void DesktopApp::ActivateDockWindowFromPreview(HWND window)
     }
 
     const bool minimized = restoring;
+    if (minimized)
+        window_support::WindowSupport().ObserveWindowAction(window_support::WindowAction::Restore, target);
     const DockWindowActivationOutcome outcome =
         RequestDockWindowActivation(target, minimized);
     UpdateDockWindowActivationState(

@@ -4,6 +4,7 @@
 #include "ui/input/touch_input.h"
 #include "dock/dock_window_transition.h"
 #include "common/utils.h"
+#include "platform/window_support/window_support_runtime.h"
 #include "dock_platform_helpers.h"
 #include "dock_document_proxies.h"
 #include "dock_taskbar_diagnostics.h"
@@ -122,11 +123,15 @@ bool DesktopApp::RequestTrackedDockWindowClose(
         root = window;
 
     CancelDockWindowActivationObservation(root);
+    const auto target = snowdesktop::window_support::protocol::Capture(root);
     dockPendingCloseWindows_[root] = GetTickCount64();
     if (RequestDockWindowClose(root))
         return true;
 
+    const DWORD error = GetLastError();
     dockPendingCloseWindows_.erase(root);
+    using namespace snowdesktop::window_support;
+    NotifyWindowActionFailure(WindowAction::Close, error ? error : ERROR_GEN_FAILURE, target);
     return false;
 }
 

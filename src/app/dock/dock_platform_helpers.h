@@ -559,7 +559,10 @@ inline bool ShouldSkipSynchronousWindowActivation(HWND window)
 inline bool RequestDockWindowClose(HWND window)
 {
     if (!window || !IsWindow(window))
+    {
+        SetLastError(ERROR_INVALID_WINDOW_HANDLE);
         return false;
+    }
     auto& support = snowdesktop::window_support::WindowSupport();
     if (support.Resolve(snowdesktop::window_support::Capability::WindowControl, window).provider == snowdesktop::window_support::Provider::Helper)
     {
@@ -570,6 +573,7 @@ inline bool RequestDockWindowClose(HWND window)
     }
     const BOOL accepted =
         PostMessageW(window, WM_CLOSE, 0, 0);
+    const DWORD error = accepted ? ERROR_SUCCESS : GetLastError();
     if (snowdesktop::dock_window_rules::
             NeedsDockCloseSystemCommandFallback(
                 accepted != FALSE))
@@ -578,8 +582,9 @@ inline bool RequestDockWindowClose(HWND window)
             window, WM_SYSCOMMAND,
             SC_CLOSE, 0);
     }
-    return accepted != FALSE ||
-        !IsWindow(window);
+    if (accepted || !IsWindow(window)) return true;
+    SetLastError(error ? error : ERROR_GEN_FAILURE);
+    return false;
 }
 
 inline std::wstring DockWindowPreviewIdentityKey(

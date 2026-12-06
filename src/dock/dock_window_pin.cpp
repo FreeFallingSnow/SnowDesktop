@@ -65,6 +65,13 @@ bool ChangeTopmost(HWND window, bool pinned)
         0, 0, 0, 0, kPositionFlags) != FALSE;
 }
 
+void LogPinMaintenanceFailure(DWORD error)
+{
+    using namespace snowdesktop::operation_feedback;
+    Report({"settings.general.windowSupport.operationFailed", L"Maintaining the topmost state",
+        error, false, {}, WarningAction::None, Presentation::LogOnly});
+}
+
 // A cross-queue TOPMOST request may arrive after its owner has gone away.
 // A preallocated message-only operation window keeps the cancellation alive
 // independently of its visual and State. One target cannot acquire another
@@ -266,7 +273,7 @@ struct DockWindowPin::State
                     snowdesktop::window_support::WindowSupport().RecordFailure(
                         snowdesktop::window_support::Capability::WindowPin, target,
                         snowdesktop::window_support::Provider::InProcess, ERROR_TIMEOUT);
-                    snowdesktop::operation_feedback::Report({"settings.general.windowSupport.operationFailed", {}, ERROR_TIMEOUT});
+                    LogPinMaintenanceFailure(ERROR_TIMEOUT);
                     return false;
                 }
                 if (!ChangeTopmost(target, true))
@@ -275,7 +282,7 @@ struct DockWindowPin::State
                     snowdesktop::window_support::WindowSupport().RecordFailure(
                         snowdesktop::window_support::Capability::WindowPin, target,
                         snowdesktop::window_support::Provider::InProcess, error);
-                    snowdesktop::operation_feedback::Report({"settings.general.windowSupport.operationFailed", {}, error});
+                    LogPinMaintenanceFailure(error);
                     return false;
                 }
                 requestPending = !IsTopmost(target);
@@ -673,21 +680,31 @@ void DockWindowPin::Clear()
 
 bool DockWindowPin::Toggle(HWND window)
 {
+    using namespace snowdesktop::window_support;
     const ScopedPhysicalCoordinates physicalCoordinates;
     if (!IsWindow(window) || GetAncestor(window, GA_ROOT) != window) return false;
-    const auto route = snowdesktop::window_support::WindowSupport().Resolve(
-        snowdesktop::window_support::Capability::WindowPin, window);
-    if (route.provider == snowdesktop::window_support::Provider::Helper)
+    auto& support = WindowSupport();
+    const auto target = protocol::Capture(window);
+    const auto action = IsPinned(window) ? WindowAction::Unpin : WindowAction::Pin;
+    const auto submitToHelper = [&] {
+        protocol::Request request;
+        request.command = protocol::Command::TogglePin;
+        request.target = target;
+        if (!support.Submit(request)) return false;
+        support.ObserveWindowAction(action, window);
+        return true;
+    };
+    const auto route = support.Resolve(Capability::WindowPin, window);
+    if (route.provider == Provider::Helper)
     {
-        snowdesktop::window_support::protocol::Request request;
-        request.command = snowdesktop::window_support::protocol::Command::TogglePin;
-        request.target = snowdesktop::window_support::protocol::Capture(window);
-        return snowdesktop::window_support::WindowSupport().Submit(request);
+        if (submitToHelper()) return true;
+        NotifyWindowActionFailure(action, ERROR_NOT_CONNECTED, target);
+        return false;
     }
     if (!route.Available())
     {
-        if (snowdesktop::window_support::WindowSupport().RequestPinAuthorization(window)) return true;
-        snowdesktop::operation_feedback::Report({"settings.general.windowSupport.operationFailed", {}, ERROR_NOT_SUPPORTED});
+        if (support.RequestPinAuthorization(window)) return true;
+        NotifyWindowActionFailure(action, ERROR_NOT_SUPPORTED, target);
         return false;
     }
     const bool accepted = [&]() -> bool {
@@ -794,21 +811,19 @@ bool DockWindowPin::Toggle(HWND window)
     state_->Subscribe();
     return true;
     }();
-    if (accepted) return true;
-    const DWORD error = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
-    if (error == ERROR_BUSY) return false;
-    auto& support = snowdesktop::window_support::WindowSupport();
-    support.RecordFailure(snowdesktop::window_support::Capability::WindowPin, window,
-        snowdesktop::window_support::Provider::InProcess, error);
-    if (support.Resolve(snowdesktop::window_support::Capability::WindowPin, window).provider ==
-            snowdesktop::window_support::Provider::Helper)
+    if (accepted)
     {
-        snowdesktop::window_support::protocol::Request request;
-        request.command = snowdesktop::window_support::protocol::Command::TogglePin;
-        request.target = snowdesktop::window_support::protocol::Capture(window);
-        if (support.Submit(request)) return true;
+        support.ObserveWindowAction(action, window, kPinConfirmationTimeoutMs);
+        return true;
     }
-    snowdesktop::operation_feedback::Report({"settings.general.windowSupport.operationFailed", {}, error});
+    const DWORD error = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
+    if (error != ERROR_BUSY)
+    {
+        support.RecordFailure(Capability::WindowPin, window, Provider::InProcess, error);
+        if (support.Resolve(Capability::WindowPin, window).provider == Provider::Helper &&
+            submitToHelper()) return true;
+    }
+    NotifyWindowActionFailure(action, error, target);
     SetLastError(error);
     return false;
 }

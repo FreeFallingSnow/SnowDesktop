@@ -18,9 +18,76 @@
 #include <span>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace snowdesktop::window_support
 {
+namespace
+{
+bool IsPinAction(WindowAction action) noexcept
+{
+    return action == WindowAction::Pin || action == WindowAction::Unpin;
+}
+
+bool ActionStillPending(WindowAction action, const protocol::WindowIdentity& target) noexcept
+{
+    if (!protocol::Current(target)) return false;
+    const HWND window = protocol::Window(target);
+    switch (action)
+    {
+    case WindowAction::Pin: return (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0;
+    case WindowAction::Unpin: return (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    case WindowAction::Minimize: return !IsIconic(window);
+    case WindowAction::Restore: return IsIconic(window) || !IsWindowVisible(window);
+    case WindowAction::Close: return IsWindowVisible(window) && IsWindowEnabled(window);
+    default: return false;
+    }
+}
+
+void LogWindowSupportFailure(std::wstring detail, DWORD error)
+{
+    using namespace operation_feedback;
+    Report({"settings.general.windowSupport.operationFailed", std::move(detail), error, false,
+        {}, WarningAction::None, Presentation::LogOnly});
+}
+
+void ReportHelperRequestFailure(protocol::Command command, const protocol::WindowIdentity& target,
+    std::uint64_t sequence, DWORD error)
+{
+    if (command == protocol::Command::CloseWindow)
+        NotifyWindowActionFailure(WindowAction::Close, error, target);
+    else if (command != protocol::Command::Poll)
+        LogWindowSupportFailure(L"Window helper request " +
+            std::to_wstring(static_cast<std::uint32_t>(command)) +
+            L", sequence " + std::to_wstring(sequence), error);
+}
+}
+
+void NotifyWindowActionFailure(WindowAction action, DWORD error, protocol::WindowIdentity target)
+{
+    using namespace operation_feedback;
+    const char* messageKey = nullptr;
+    switch (action)
+    {
+    case WindowAction::Pin: messageKey = "app.windowOperation.pinFailed"; break;
+    case WindowAction::Unpin: messageKey = "app.windowOperation.unpinFailed"; break;
+    case WindowAction::Minimize: messageKey = "app.windowOperation.minimizeFailed"; break;
+    case WindowAction::Restore: messageKey = "app.windowOperation.restoreFailed"; break;
+    case WindowAction::Close: messageKey = "app.windowOperation.closeFailed"; break;
+    case WindowAction::ConfigureSupport: messageKey = "app.windowOperation.configureFailed"; break;
+    case WindowAction::RevokeSupport: messageKey = "app.windowOperation.revokeFailed"; break;
+    }
+    if (!messageKey) return;
+    Failure failure{messageKey, {}, error, false, {}, WarningAction::None, Presentation::Notification};
+    if (target.window)
+    {
+        failure.detail = L"Window " + std::to_wstring(target.window) +
+            L", process " + std::to_wstring(target.process);
+        failure.stillRelevant = [action, target] { return ActionStillPending(action, target); };
+    }
+    Report(std::move(failure));
+}
+
 ShowDesktopCompletion::ShowDesktopCompletion() : event_(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {}
 ShowDesktopCompletion::~ShowDesktopCompletion()
 {
@@ -66,6 +133,7 @@ struct Runtime::Impl
         std::shared_ptr<ShowDesktopCompletion> completion;
     };
     struct Configuration { bool enabled; protocol::WindowIdentity owner; std::function<void(DWORD)> completion; };
+    struct WindowObservation { WindowAction action; protocol::WindowIdentity target; ULONGLONG deadline; };
     mutable std::mutex mutex;
     std::condition_variable wake;
     std::thread worker;
@@ -78,6 +146,8 @@ struct Runtime::Impl
     std::deque<std::pair<std::function<void(DWORD)>, DWORD>> configured;
     std::deque<protocol::PointerEvent> remotePointer;
     std::deque<Completion> animationCompletions;
+    // Explicit actions only. The UI thread samples the requested window state.
+    std::vector<WindowObservation> windowObservations;
     PointerCallback pointerCallback;
     std::function<void()> authorizationRequest;
     std::function<void()> statusChanged;
@@ -97,6 +167,7 @@ struct Runtime::Impl
 
     void Disconnect(DWORD error)
     {
+        if (error) LogWindowSupportFailure(L"Window helper connection", error);
         std::lock_guard guard(mutex);
         status.capabilities.helper = 0;
         status.capabilities.helperState = error ? ProviderState::Failed : ProviderState::Absent;
@@ -116,11 +187,9 @@ struct Runtime::Impl
             protocol::Response response;
             response.sequence = request.request.sequence;
             response.error = error ? error : ERROR_NOT_CONNECTED;
-            const auto command = request.request.command;
-            finished.push_back({{}, [completion = std::move(request.completion), response, command](const auto&) {
-                if (command == protocol::Command::TogglePin || command == protocol::Command::CloseWindow ||
-                    command == protocol::Command::MinimizeWindow || command == protocol::Command::StartMinimize)
-                    operation_feedback::Report({"settings.general.windowSupport.operationFailed", {}, response.error});
+            finished.push_back({{}, [completion = std::move(request.completion), response,
+                command = request.request.command, target = request.request.target](const auto&) {
+                ReportHelperRequestFailure(command, target, response.sequence, response.error);
                 if (completion) completion(response);
             }});
         }
@@ -213,7 +282,7 @@ struct Runtime::Impl
     void Publish(const protocol::Response& response)
     {
         if (response.asynchronousError)
-            operation_feedback::Report({"settings.general.windowSupport.operationFailed", {}, response.asynchronousError});
+            LogWindowSupportFailure(L"Window helper asynchronous operation", response.asynchronousError);
         std::lock_guard guard(mutex);
         if (status.capabilities.helperState != ProviderState::Ready)
         {
@@ -434,8 +503,9 @@ struct Runtime::Impl
                 std::lock_guard guard(mutex);
                 failures.Record(current.request.target, capability, Provider::Helper, response.error, GetTickCount64());
             }
-            if (response.error && response.error != ERROR_BUSY && current.request.command != protocol::Command::Poll)
-                operation_feedback::Report({"settings.general.windowSupport.operationFailed", {}, response.error});
+            if (response.error)
+                ReportHelperRequestFailure(current.request.command, current.request.target,
+                    current.request.sequence, response.error);
             if (current.completion)
             {
                 std::lock_guard guard(mutex);
@@ -508,6 +578,7 @@ void Runtime::Stop()
     impl_->statusChanged = {};
     impl_->publishedStatus.reset();
     impl_->pendingPin.reset();
+    impl_->windowObservations.clear();
     impl_->finished.clear();
     impl_->configured.clear();
 }
@@ -620,11 +691,18 @@ void Runtime::Poll()
         if (!impl_->recentPointerEvents.Accept(event, GetTickCount())) continue;
         impl_->currentPointer = event;
         try { if (callback) callback(event); }
-        catch (...) { operation_feedback::Report({"settings.general.windowSupport.operationFailed", {}, ERROR_GEN_FAILURE}); }
+        catch (...) { LogWindowSupportFailure(L"Window pointer callback", ERROR_GEN_FAILURE); }
         impl_->currentPointer.reset();
     }
     for (auto& item : finished) if (item.completion) item.completion({});
     for (auto& item : configured) if (item.first) item.first(item.second);
+    const auto now = GetTickCount64();
+    std::erase_if(impl_->windowObservations, [now](const auto& observation) {
+        if (!ActionStillPending(observation.action, observation.target)) return true;
+        if (now < observation.deadline) return false;
+        NotifyWindowActionFailure(observation.action, ERROR_TIMEOUT, observation.target);
+        return true;
+    });
     const auto currentStatus = Status();
     std::function<void()> changed;
     {
@@ -636,7 +714,7 @@ void Runtime::Poll()
         }
     }
     try { if (changed) changed(); }
-    catch (...) { operation_feedback::Report({"settings.general.windowSupport.operationFailed", {}, ERROR_GEN_FAILURE}); }
+    catch (...) { LogWindowSupportFailure(L"Window support status callback", ERROR_GEN_FAILURE); }
     std::optional<protocol::WindowIdentity> pin;
     {
         std::lock_guard guard(impl_->mutex);
@@ -646,10 +724,14 @@ void Runtime::Poll()
     }
     if (pin && protocol::Current(*pin))
     {
+        const HWND window = protocol::Window(*pin);
+        const auto action = (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST)
+            ? WindowAction::Unpin : WindowAction::Pin;
         protocol::Request request;
         request.command = protocol::Command::TogglePin;
         request.target = *pin;
-        Submit(request);
+        if (Submit(request)) ObserveWindowAction(action, window);
+        else NotifyWindowActionFailure(action, ERROR_NOT_CONNECTED, *pin);
     }
 }
 void Runtime::SetPointerCallback(PointerCallback callback)
@@ -699,6 +781,16 @@ bool Runtime::RequestPinAuthorization(HWND target)
     }
     handler();
     return true;
+}
+void Runtime::ObserveWindowAction(WindowAction action, HWND target, DWORD timeoutMs)
+{
+    if (!impl_->running || !IsWindow(target)) return;
+    const auto identity = protocol::Capture(target);
+    std::erase_if(impl_->windowObservations, [&](const auto& observation) {
+        return observation.target.window == identity.window &&
+            IsPinAction(observation.action) == IsPinAction(action);
+    });
+    impl_->windowObservations.push_back({action, identity, GetTickCount64() + timeoutMs});
 }
 bool Runtime::Submit(protocol::Request request, Completion completion)
 {

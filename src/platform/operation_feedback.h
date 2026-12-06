@@ -15,6 +15,7 @@ struct IModalWindow;
 namespace snowdesktop::operation_feedback
 {
 enum class WarningAction { None, RestartApplication };
+enum class Presentation { Default, Notification, LogOnly };
 
 // Internal operation results. Workers report values; only the host UI displays
 // them. A cancelled operation is not an error and must not produce a dialog.
@@ -28,6 +29,7 @@ struct Failure
     // displayed. Evaluate this only on the presentation thread.
     std::function<bool()> stillRelevant;
     WarningAction warningAction = WarningAction::None;
+    Presentation presentation = Presentation::Default;
 };
 inline bool ShouldPresent(const Failure& failure) noexcept
 {
