@@ -91,21 +91,23 @@ inline ShortcutTarget ClassifyInternetShortcut(std::wstring_view url)
     return result;
 }
 
-inline ShortcutTarget ReadShortcutTarget(const std::wstring& path)
+inline Microsoft::WRL::ComPtr<IShellLinkW> LoadFileShellLink(const std::wstring& path)
 {
-    namespace rules = snowdesktop::shortcut_application_rules;
-    ShortcutTarget result;
-    if (rules::HasExtension(path, L".url")) return ClassifyInternetShortcut(ReadInternetShortcutUrl(path));
-    if (!rules::HasExtension(path, L".lnk")) return result;
     Microsoft::WRL::ComPtr<IShellLinkW> link;
     Microsoft::WRL::ComPtr<IPersistFile> file;
     if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
             IID_PPV_ARGS(&link))) || FAILED(link.As(&file)) ||
         FAILED(file->Load(path.c_str(), STGM_READ)))
-    {
-        result.classified = true;
-        return result;
-    }
+        return {};
+    return link;
+}
+
+inline ShortcutTarget ReadShortcutTarget(const std::wstring& path)
+{
+    namespace rules = snowdesktop::shortcut_application_rules;
+    if (rules::HasExtension(path, L".url")) return ClassifyInternetShortcut(ReadInternetShortcutUrl(path));
+    if (!rules::HasExtension(path, L".lnk")) return {};
+    const auto link = LoadFileShellLink(path);
     return ReadShellLinkTarget(link.Get());
 }
 }

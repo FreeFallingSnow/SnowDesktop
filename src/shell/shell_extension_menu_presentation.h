@@ -6,6 +6,7 @@
 #include "shell_extension_menu_rows.h"
 #include "shortcut_category_target.h"
 #include <algorithm>
+#include <iterator>
 #include <set>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -272,9 +273,15 @@ class Presentation
         if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY)) return false;
         if (lstrcmpiW(extension, L".lnk") != 0) return true;
 
-        const auto target = category_collection_rules::ReadShortcutTarget(path);
-        return !target.directory && (!target.application || !target.extension.empty()) &&
-            eligibleType(target.extension.c_str());
+        // Use only the path and attributes stored in the shortcut. The live
+        // Shell query runs in the helper, where an offline target can wait.
+        const auto link = category_collection_rules::LoadFileShellLink(path);
+        wchar_t target[32768]{};
+        WIN32_FIND_DATAW saved{};
+        if (!link || link->GetPath(target, static_cast<int>(std::size(target)), &saved, SLGP_RAWPATH) != S_OK ||
+            !target[0] || (saved.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            return false;
+        return eligibleType(PathFindExtensionW(saved.cFileName[0] ? saved.cFileName : target));
     }
     void PrepareOpenWith(std::vector<modern_menu::Item> &items, UINT openCommand, std::wstring label)
     {
