@@ -67,14 +67,17 @@ POINT ItemCenter(RECT bounds)
 }
 
 bool snowdesktop::folder_preview::TargetReads::Submit(
-    BackgroundWork& worker, std::wstring path, const std::wstring& stamp,
+    SelectLane selectLane, std::wstring path, const std::wstring& stamp,
     bool dockLaunch, Completion complete, HWND window, UINT message)
 {
     CancelPreview();
     const auto key = L"folder-preview:resolve:" + shell_refresh::FolderKey(path) + stamp;
     const auto [read, inserted] = pending_.try_emplace(key);
     if (dockLaunch)
+    {
         read->second.dockLaunch = std::move(complete);
+        read->second.dockRevision = previewRevision_;
+    }
     else
     {
         previewKey_ = key;
@@ -82,24 +85,81 @@ bool snowdesktop::folder_preview::TargetReads::Submit(
     }
     if (!inserted) return true;
 
-    read->second.worker = &worker;
-    if (worker.Submit(key, [path = std::move(path)] {
-        return item_location::ResolveFolderTarget(path);
-    }, [this, key](item_location::FolderTarget result) {
-        auto callbacks = pending_.extract(key);
-        if (callbacks.empty()) return;
-        const auto revision = previewRevision_;
-        const bool isCurrentPreview = previewKey_ == key;
-        if (isCurrentPreview) previewKey_.clear();
-        if (callbacks.mapped().dockLaunch) callbacks.mapped().dockLaunch(result);
-        if (isCurrentPreview && revision == previewRevision_ && callbacks.mapped().preview)
-            callbacks.mapped().preview(result);
-    }, window, message))
+    if (_wcsicmp(std::filesystem::path(path).extension().c_str(), L".lnk") == 0)
+    {
+        read->second.worker = &shortcutReads_;
+        if (shortcutReads_.Submit(key, [path] { return item_location::ReadStoredShortcutPath(path); },
+            [this, key, path, selectLane = std::move(selectLane), window, message](std::wstring storedPath) {
+                ReadShortcutTarget(key, path, std::move(storedPath), selectLane, window, message);
+            }, window, message))
+            return true;
+    }
+    else if (QueueRead(selectLane(path, false).worker, key, path, false, window, message))
         return true;
 
     if (previewKey_ == key) previewKey_.clear();
     pending_.erase(read);
     return false;
+}
+
+void snowdesktop::folder_preview::TargetReads::ReadShortcutTarget(const std::wstring& sourceKey,
+    const std::wstring& path, std::wstring storedPath, const SelectLane& selectLane, HWND window, UINT message)
+{
+    const auto source = pending_.find(sourceKey);
+    if (source == pending_.end()) return;
+    if (!source->second.preview && !source->second.dockLaunch)
+    {
+        pending_.erase(source);
+        return;
+    }
+
+    const auto lane = storedPath.empty() ? selectLane(path, true) : selectLane(storedPath, false);
+    if (!lane.network || storedPath.empty())
+    {
+        // Let the Shell resolve local shortcuts and shortcuts with no stored file-system path.
+        if (!QueueRead(lane.worker, sourceKey, path, false, window, message)) Complete(sourceKey, {});
+        return;
+    }
+
+    // Check a known network directory once, even when several .lnk files point to it.
+    auto callbacks = pending_.extract(source);
+    const auto targetKey = L"folder-preview:target:" + shell_refresh::FolderKey(storedPath);
+    auto [target, inserted] = pending_.try_emplace(targetKey);
+    if (previewKey_ == sourceKey)
+    {
+        previewKey_ = targetKey;
+        target->second.preview = std::move(callbacks.mapped().preview);
+    }
+    if (callbacks.mapped().dockRevision > target->second.dockRevision)
+    {
+        target->second.dockLaunch = std::move(callbacks.mapped().dockLaunch);
+        target->second.dockRevision = callbacks.mapped().dockRevision;
+    }
+    if (inserted && !QueueRead(lane.worker, targetKey, std::move(storedPath), true, window, message))
+        Complete(targetKey, {});
+}
+
+bool snowdesktop::folder_preview::TargetReads::QueueRead(BackgroundWork& worker,
+    const std::wstring& key, std::wstring path, bool storedTarget, HWND window, UINT message)
+{
+    pending_.at(key).worker = &worker;
+    return worker.Submit(key, [path = std::move(path), storedTarget] {
+        return storedTarget ? item_location::ProbeFolderTarget(path, item_location::FolderTargetKind::Shortcut)
+                            : item_location::ResolveFolderTarget(path);
+    }, [this, key](item_location::FolderTarget result) { Complete(key, result); }, window, message);
+}
+
+void snowdesktop::folder_preview::TargetReads::Complete(const std::wstring& key,
+    const item_location::FolderTarget& result)
+{
+    auto callbacks = pending_.extract(key);
+    if (callbacks.empty()) return;
+    const auto revision = previewRevision_;
+    const bool isCurrentPreview = previewKey_ == key;
+    if (isCurrentPreview) previewKey_.clear();
+    if (callbacks.mapped().dockLaunch) callbacks.mapped().dockLaunch(result);
+    if (isCurrentPreview && revision == previewRevision_ && callbacks.mapped().preview)
+        callbacks.mapped().preview(result);
 }
 
 void snowdesktop::folder_preview::TargetReads::CancelPreview()
@@ -586,8 +646,11 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
     }
     // A Dock shortcut may resolve to an application after its popup has
     // automatically closed. Its completion survives preview cancellation.
-    auto& worker = FolderReadWorkerForPath(target.path, true);
-    return folderPreviewTargetReads_.Submit(worker, std::move(target.path), target.sourceStamp,
+    const auto selectLane = [this](const std::wstring& path, bool inspectShortcut) {
+        auto& worker = FolderReadWorkerForPath(path, inspectShortcut);
+        return TargetReads::ReadLane{worker, &worker == &networkFolderReadWork_};
+    };
+    return folderPreviewTargetReads_.Submit(selectLane, std::move(target.path), target.sourceStamp,
         dockCollectionActivation, finish, hwnd_, kBackgroundShellReadyMessage);
 }
 

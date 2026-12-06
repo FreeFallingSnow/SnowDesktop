@@ -16,9 +16,10 @@
 #include <utility>
 #include <vector>
 
+#include "common/background_work.h"
+
 namespace snowdesktop
 {
-class BackgroundWork;
 namespace item_location { struct FolderTarget; }
 }
 
@@ -32,9 +33,18 @@ class TargetReads
 {
 public:
     using Completion = std::function<void(const item_location::FolderTarget&)>;
-    bool Submit(BackgroundWork& worker, std::wstring path, const std::wstring& stamp,
+    struct ReadLane
+    {
+        BackgroundWork& worker;
+        bool network;
+    };
+    using SelectLane = std::function<ReadLane(const std::wstring&, bool)>;
+
+    bool Submit(SelectLane selectLane, std::wstring path, const std::wstring& stamp,
         bool dockLaunch, Completion complete, HWND window, UINT message);
     void CancelPreview();
+    void Drain() { shortcutReads_.Drain(); }
+    void Stop() { shortcutReads_.Stop(); }
 
 private:
     struct Pending
@@ -42,10 +52,18 @@ private:
         BackgroundWork* worker = nullptr;
         Completion preview;
         Completion dockLaunch;
+        std::uint64_t dockRevision = 0;
     };
+    void ReadShortcutTarget(const std::wstring& sourceKey, const std::wstring& path,
+        std::wstring storedPath, const SelectLane& selectLane, HWND window, UINT message);
+    bool QueueRead(BackgroundWork& worker, const std::wstring& key, std::wstring path,
+        bool storedTarget, HWND window, UINT message);
+    void Complete(const std::wstring& key, const item_location::FolderTarget& result);
+
     std::unordered_map<std::wstring, Pending> pending_;
     std::wstring previewKey_;
     std::uint64_t previewRevision_ = 0;
+    BackgroundWork shortcutReads_{2};
 };
 
 inline bool Supports(DesktopWidgetType type)

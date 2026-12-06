@@ -36,7 +36,7 @@ std::wstring ExpandEnvironmentPath(const std::wstring& path)
     return expanded.data();
 }
 
-std::wstring ResolveShellLinkTarget(const std::wstring& linkPath)
+ComPtr<IShellLinkW> LoadShellLink(const std::wstring& linkPath)
 {
     ComPtr<IShellLinkW> shellLink;
     if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
@@ -49,22 +49,31 @@ std::wstring ResolveShellLinkTarget(const std::wstring& linkPath)
         FAILED(persistFile->Load(linkPath.c_str(), STGM_READ)))
         return {};
 
+    return shellLink;
+}
+
+std::wstring ReadRawShellLinkPath(IShellLinkW& shellLink)
+{
+    std::vector<wchar_t> target(32768);
+    if (shellLink.GetPath(target.data(), static_cast<int>(target.size()),
+            nullptr, SLGP_RAWPATH) != S_OK)
+        return {};
+    return ExpandEnvironmentPath(target.data());
+}
+
+std::wstring ResolveShellLinkTarget(const std::wstring& linkPath)
+{
+    const auto shellLink = LoadShellLink(linkPath);
+    if (!shellLink) return {};
+
     // Keep the stored path for stale links without letting the Shell search
     // local volumes for a missing target. SLR_NO_UI alone still uses the
     // default three-second resolution timeout.
     shellLink->Resolve(nullptr,
         SLR_NO_UI | SLR_NOUPDATE | SLR_NOSEARCH | SLR_NOTRACK);
 
-    std::vector<wchar_t> target(32768);
-    WIN32_FIND_DATAW findData{};
-    if (SUCCEEDED(shellLink->GetPath(target.data(),
-            static_cast<int>(target.size()), &findData, SLGP_RAWPATH)) &&
-        target[0] != L'\0')
-    {
-        std::wstring expanded = ExpandEnvironmentPath(target.data());
-        if (!expanded.empty())
-            return expanded;
-    }
+    if (auto path = ReadRawShellLinkPath(*shellLink.Get()); !path.empty())
+        return path;
 
     PIDLIST_ABSOLUTE targetPidl = nullptr;
     if (SUCCEEDED(shellLink->GetIDList(&targetPidl)) && targetPidl)
@@ -81,6 +90,12 @@ std::wstring ResolveShellLinkTarget(const std::wstring& linkPath)
 }
 
 } // namespace
+
+std::wstring ReadStoredShortcutPath(const std::wstring& path)
+{
+    const auto link = LoadShellLink(path);
+    return link ? ReadRawShellLinkPath(*link.Get()) : std::wstring{};
+}
 
 std::wstring ResolveRevealPath(const std::wstring& path)
 {
@@ -103,28 +118,25 @@ FolderTarget ResolveFolderTarget(const std::wstring& path)
     if (path.empty())
         return {};
 
-    const bool shortcut = HasLinkExtension(path);
-    const std::wstring candidate = shortcut
-        ? ResolveShellLinkTarget(path)
-        : path;
-    if (candidate.empty())
+    if (HasLinkExtension(path))
+        return ProbeFolderTarget(ResolveShellLinkTarget(path), FolderTargetKind::Shortcut);
+    return ProbeFolderTarget(path, FolderTargetKind::Directory);
+}
+
+FolderTarget ProbeFolderTarget(const std::wstring& path, FolderTargetKind kind)
+{
+    if (path.empty())
         return {};
 
-    const DWORD attributes = GetFileAttributesW(candidate.c_str());
+    const DWORD attributes = GetFileAttributesW(path.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES &&
-        !shortcut)
+        kind != FolderTargetKind::Shortcut)
         return {};
     if (attributes != INVALID_FILE_ATTRIBUTES &&
         (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
         return {};
 
-    return {
-        candidate,
-        shortcut
-            ? FolderTargetKind::Shortcut
-            : FolderTargetKind::Directory,
-        attributes != INVALID_FILE_ATTRIBUTES,
-    };
+    return {path, kind, attributes != INVALID_FILE_ATTRIBUTES};
 }
 
 bool CanReveal(const std::wstring& path)

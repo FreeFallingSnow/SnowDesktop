@@ -300,6 +300,7 @@ void DesktopApp::DrainBackgroundShellWork()
     snowdesktop::performance::Scope deliveryScope("shell.refresh", "delivery");
     // Directory results can fill a newly opened drop destination while the
     // pointer is still held. The delivery mailbox defers all source/model edits.
+    folderPreviewTargetReads_.Drain();
     folderReadWork_.Drain();
     networkFolderReadWork_.Drain();
     RetryFolderReads();
@@ -726,6 +727,7 @@ void DesktopApp::StopIconLoader()
     dockIdentityWork_.Stop();
     shellVisualWork_.Stop();
     shellModelWork_.Stop();
+    folderPreviewTargetReads_.Stop();
     folderReadWork_.Stop();
     networkFolderReadWork_.Stop();
     folderReadRetries_.Clear();

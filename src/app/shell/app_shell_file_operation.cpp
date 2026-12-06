@@ -11,14 +11,12 @@
 #include "app/lifecycle/startup_diagnostics.h"
 #include "diagnostics/performance_trace.h"
 #include "shell/shell_file_history.h"
-#include "shell/shortcut_category_target.h"
 
 #include <atomic>
 #include <iterator>
 #include <new>
 #include <shldisp.h>
 #include <shlobj.h>
-#include <shlwapi.h>
 #include <string_view>
 #include <utility>
 #include <filesystem>
@@ -645,21 +643,9 @@ void DesktopApp::RequestFolderRefresh(const std::vector<std::wstring>& paths)
 snowdesktop::BackgroundWork& DesktopApp::FolderReadWorkerForPath(
     const std::wstring& path, bool inspectShortcut)
 {
-    if (!HasLocalFolderDrive(path)) return networkFolderReadWork_;
-    if (!inspectShortcut || lstrcmpiW(PathFindExtensionW(path.c_str()), L".lnk") != 0)
-        return folderReadWork_;
-
-    // The stored link path selects a queue. The worker resolves the live
-    // target, so a disconnected share is never opened from this preflight.
-    const auto link = snowdesktop::category_collection_rules::LoadFileShellLink(path);
-    wchar_t target[32768]{};
-    if (!link || link->GetPath(target, static_cast<int>(std::size(target)), nullptr, SLGP_RAWPATH) != S_OK ||
-        !target[0])
-        return networkFolderReadWork_;
-    wchar_t expanded[32768]{};
-    const DWORD size = ExpandEnvironmentStringsW(target, expanded, static_cast<DWORD>(std::size(expanded)));
-    return size && size <= std::size(expanded) && HasLocalFolderDrive(expanded)
-        ? folderReadWork_ : networkFolderReadWork_;
+    // A shortcut with no known target can still resolve to a network location.
+    return inspectShortcut || !HasLocalFolderDrive(path)
+        ? networkFolderReadWork_ : folderReadWork_;
 }
 
 bool DesktopApp::QueueFolderRead(const std::wstring& path)
