@@ -8,6 +8,7 @@
 #include "drag_drop/drag_input_rules.h"
 #include "widgets/single_cell_widget_rules.h"
 #include "widgets/lua_logical_slot.h"
+#include "widgets/collection_renderer_drop_target.h"
 #include "ui/input/private_pointer.h"
 
 // Selection projection, keyboard focus sync and marquee selection.
@@ -212,14 +213,23 @@ std::wstring DesktopApp::GetPopupSelectionScope() const
 
 size_t DesktopApp::GetSelectionWidgetIndex() const
 {
+    const auto contentIndex = [&](size_t index) {
+        const auto* member = ResolveDesktopStackMember(widgets_[index]);
+        return member && IsPresentedStackStorage(*member) ? FindWidgetIndexById(member->id) : index;
+    };
     if (keyboardNavInsideWidget_ && keyboardNavWidgetIndex_ < widgets_.size())
-        return keyboardNavWidgetIndex_;
+    {
+        const auto& focused = widgets_[keyboardNavWidgetIndex_];
+        if (!SupportsStorageRenderer(focused.type) || IsPresentedStackStorage(focused) ||
+            snowdesktop::lua_stack::Owner(widgets_, focused.id) >= widgets_.size())
+            return contentIndex(keyboardNavWidgetIndex_);
+    }
     for (size_t index = 0; index < widgets_.size(); ++index)
-        if (!IsGroupedWidget(widgets_[index]) &&
+        if ((!IsGroupedWidget(widgets_[index]) || IsPresentedStackStorage(widgets_[index])) &&
             (!snowdesktop::single_cell_widget::IsIconMode(widgets_[index]) ||
                 (IsCollectionPopupInteractive() && popupWidgetIndex_ == index)) &&
             (widgets_[index].selected || HasSelectedFilesInWidget(index)))
-            return index;
+            return contentIndex(index);
     return static_cast<size_t>(-1);
 }
 
@@ -615,7 +625,7 @@ void DesktopApp::SyncKeyboardNavFromSelection()
     for (size_t wi = 0; wi < widgets_.size(); ++wi)
     {
         const auto& w = widgets_[wi];
-        if (IsGroupedWidget(w))
+        if (IsGroupedWidget(w) && !IsPresentedStackStorage(w))
             continue;
         for (const auto& container : containers_)
             if (const auto* view = dynamic_cast<const ScrollingItemWidget*>(container.get()); view && view->GetWidgetData() == &w && view->UsesFolderSearch())
@@ -1120,6 +1130,8 @@ bool DesktopApp::SelectWidgetOnly(size_t index)
 
 std::wstring DesktopApp::GetContainerWidgetId(const Container* target)
 {
+    if (const auto* initial = dynamic_cast<const snowdesktop::collection_renderer::InitialDropTarget*>(target))
+        return initial->Renderer()->id;
     if (!target) return {};
     if (const auto* logical = dynamic_cast<const LuaLogicalSlotContainer*>(target))
         return logical->WidgetId();

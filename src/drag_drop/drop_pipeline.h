@@ -59,6 +59,7 @@ struct Services
     std::function<bool()> confirmPrograms;
     std::function<bool()> exiting;
     std::function<bool(Container*)> runtimeLive;
+    std::function<bool(const DesktopWidget*)> stagedTargetIsCurrent;
     std::function<ConvertedView(DesktopWidget*)> createConvertedView;
     std::function<void()> saveLayout;
     std::function<void()> convertedLayout;
@@ -88,6 +89,8 @@ inline bool CurrentTarget(const TargetSnapshot& snapshot, const std::vector<Desk
     if (services.exiting()) return false;
     const auto current = std::find_if(widgets.begin(), widgets.end(),
         [&](const auto& widget) { return widget.id == snapshot.id; });
+    if (current == widgets.end() && services.stagedTargetIsCurrent)
+        return services.stagedTargetIsCurrent(snapshot.pointer) && services.runtimeLive(sources.origin);
     if (current == widgets.end() || &*current != snapshot.pointer || current->type != snapshot.type)
         return false;
     return services.runtimeLive(sources.origin) && services.runtimeLive(preview.targetContainer);

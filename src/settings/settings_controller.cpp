@@ -6,6 +6,7 @@
 #include "category_settings.h"
 #include "settings_controller.h"
 #include "settings_snapshot.h"
+#include "bar_settings_rules.h"
 #include "settings_store.h"
 #include "dock/dock_settings.h"
 #include "desktop/desktop_style_presets.h"
@@ -62,12 +63,6 @@ SettingsActionResult ExternalReplacementPendingResult()
 {
     return SettingsActionResult::Busy(
         L"An external data replacement is pending application restart.");
-}
-
-bool IsTerminalHostAction(SettingsHostActions::Action action) noexcept
-{
-    return action == SettingsHostActions::Action::RestartApplication ||
-        action == SettingsHostActions::Action::ExitApplication;
 }
 
 } // namespace
@@ -328,6 +323,7 @@ void SettingsController::UpdateGeneral(
 {
     if (state_->externalReplacementPending_) return;
     NormalizeGeneralAnimationSettings(settings);
+    NormalizeGameModeSettings(settings.gameMode);
     settings.desktopIdleHideDelaySeconds = desktop_idle_hide::NormalizeDelay(settings.desktopIdleHideDelaySeconds);
     NormalizeStatusBarSettings(settings.statusBar);
     calendar::Normalize(settings.calendarDisplay);
@@ -572,10 +568,40 @@ void SettingsController::PrepareForExternalDataReplacement()
 SettingsActionResult SettingsController::InvokeHostAction(
     const SettingsHostActions::Request& request)
 {
+    using Action = SettingsHostActions::Action;
     if (state_->externalReplacementPending_ &&
-        !IsTerminalHostAction(request.action))
+        request.action != Action::RestartApplication)
     {
         return ExternalReplacementPendingResult();
+    }
+    if (request.action == Action::SetDockMonitorVisibility || request.action == Action::SetStatusBarMonitorVisibility)
+    {
+        const int selected = request.barMonitorVisibility;
+        if (selected < 0 || selected > kAllBarMonitorRoles)
+            return SettingsActionResult::Failure(L"Invalid monitor selection.");
+        auto& general = state_->values_.general;
+        auto domains = SettingsDomain::General;
+        if (request.action == Action::SetDockMonitorVisibility)
+        {
+            if (selected == 0 && general.dockEnabled && !request.boolValue)
+                return SettingsActionResult::Busy(L"Confirm before disabling Dock.");
+            auto& dock = state_->values_.dock;
+            const bool wasEnabled = general.dockEnabled;
+            const auto previousScope = dock.monitorScope;
+            const int previousVisibility = dock.monitorVisibility;
+            SetBarMonitorVisibility(selected, dock.monitorScope, dock.monitorVisibility, general.dockEnabled);
+            domains = wasEnabled != general.dockEnabled ? SettingsDomain::General : SettingsDomain::None;
+            if (previousScope != dock.monitorScope || previousVisibility != dock.monitorVisibility)
+                domains |= SettingsDomain::Dock;
+        }
+        else
+        {
+            auto& bar = general.statusBar;
+            SetBarMonitorVisibility(selected, bar.monitorScope, bar.monitorVisibility, bar.enabled);
+        }
+        if (domains != SettingsDomain::None)
+            MarkChanged(domains, SettingsUpdateMode::Commit);
+        return SettingsActionResult::Success(domains);
     }
     if (request.action == SettingsHostActions::Action::ApplyDesktopStylePreset ||
         request.action == SettingsHostActions::Action::ApplyDesktopStyleAnimations)

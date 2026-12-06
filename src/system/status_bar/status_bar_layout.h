@@ -1,12 +1,14 @@
 #pragma once
 #include <windows.h>
 #include "dock/dock_layout_settings.h"
+#include "layout/scroll_anchor.h"
 #include <algorithm>
 #include <cmath>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace snowdesktop
@@ -20,19 +22,27 @@ inline RECT StatusBarShowDesktopTarget(LONG width, LONG height, float scale)
 }
 
 // Per-monitor, transient state. Neither scrolling nor resizing changes the
-// persisted pinned identities or their ordering.
-struct StatusBarTrayScroll
+// persisted item identities or their ordering.
+struct StatusBarHorizontalScroll
 {
     RECT viewport{};
     LONG contentWidth = 0, offset = 0;
     int wheelRemainder = 0;
+    ScrollAnchor<std::string> anchor;
 
     LONG Maximum() const { return std::max(0L, contentWidth - (viewport.right - viewport.left)); }
-    void Arrange(RECT bounds, LONG content)
+    void Arrange(RECT bounds, LONG content, std::vector<ScrollAnchor<std::string>::Item> items,
+        bool preserveAnchor)
     {
         viewport = bounds; contentWidth = std::max(0L, content);
-        offset = IsRectEmpty(&viewport) ? 0 : std::clamp(offset, 0L, Maximum());
-        if (!Maximum()) wheelRemainder = 0;
+        const LONG maximum = Maximum();
+        if (preserveAnchor)
+            offset = anchor.Arrange(static_cast<int>(offset),
+                IsRectEmpty(&viewport) ? 0 : static_cast<int>(viewport.right - viewport.left),
+                IsRectEmpty(&viewport) ? 0 : static_cast<int>(maximum), std::move(items));
+        else
+            offset = IsRectEmpty(&viewport) ? 0 : std::clamp(offset, 0L, maximum);
+        if (!maximum) wheelRemainder = 0;
     }
     bool Move(LONG distance)
     {
@@ -64,19 +74,73 @@ struct StatusBarTrayScroll
     }
 };
 
+using StatusBarTrayScroll = StatusBarHorizontalScroll;
+
+struct StatusBarContentLayout
+{
+    StatusBarHorizontalScroll left;
+    StatusBarTrayScroll tray;
+    RECT dockContent{}; // Resting Dock hit footprint, in strip coordinates.
+    RECT dockCenter{}; // Center excluded from status-bar content after arrangement.
+    StatusBarHorizontalScroll statusRight;
+    StatusBarHorizontalScroll dockRight;
+    bool previewingOrder = false;
+};
+
+struct StatusBarRightBandWidths
+{
+    LONG tray = 0, status = 0, dock = 0;
+};
+
+inline StatusBarRightBandWidths AllocateStatusBarRightBands(LONG available, LONG iconWidth,
+    LONG tray, LONG status, LONG dock)
+{
+    auto remaining = std::max(0L, available);
+    const auto take = [&](LONG extent) {
+        const LONG amount = std::min(remaining, extent);
+        remaining -= amount;
+        return amount;
+    };
+    StatusBarRightBandWidths widths;
+    widths.tray = take(std::min(tray, 2 * iconWidth));
+    widths.status = take(std::min(status, iconWidth));
+    widths.dock = take(std::min(dock, iconWidth));
+    widths.status += take(status - widths.status);
+    widths.dock += take(dock - widths.dock);
+    widths.tray += take(tray - widths.tray);
+    return widths;
+}
+
+inline std::optional<DockPosition> ResolveStatusBarDockContact(RECT frame, RECT dock)
+{
+    if (IsRectEmpty(&frame) || IsRectEmpty(&dock)) return {};
+    if (dock.left >= frame.left && dock.right <= frame.right)
+    {
+        if (frame.bottom == dock.top) return DockPosition::Top;
+        if (frame.top == dock.bottom) return DockPosition::Bottom;
+    }
+    if (dock.top >= frame.top && dock.bottom <= frame.bottom)
+    {
+        if (frame.right == dock.left) return DockPosition::Left;
+        if (frame.left == dock.right) return DockPosition::Right;
+    }
+    return {};
+}
+
+inline bool StatusBarTouchesDock(RECT frame, DockPosition position, RECT dock)
+{
+    return ResolveStatusBarDockContact(frame, dock) == position;
+}
+
 // Clip only the shared edge. Corners and panels separated by a gap keep it.
 inline std::vector<RECT> StatusBarEdgeSegments(RECT frame, DockPosition position, RECT dock)
 {
+    if (!StatusBarTouchesDock(frame, position, dock)) return {frame};
     const bool horizontal = position == DockPosition::Top || position == DockPosition::Bottom;
-    const bool touching = !IsRectEmpty(&dock) &&
-        (position == DockPosition::Top ? std::abs(frame.bottom - dock.top) <= 1 :
-         position == DockPosition::Bottom ? std::abs(frame.top - dock.bottom) <= 1 :
-         position == DockPosition::Left ? std::abs(frame.right - dock.left) <= 1 : std::abs(frame.left - dock.right) <= 1);
     const LONG begin = horizontal ? frame.left : frame.top;
     const LONG end = horizontal ? frame.right : frame.bottom;
     const LONG cutBegin = std::max(begin, horizontal ? dock.left : dock.top);
     const LONG cutEnd = std::min(end, horizontal ? dock.right : dock.bottom);
-    if (!touching || cutBegin >= cutEnd) return {frame};
     std::vector<RECT> segments;
     if (cutBegin > begin)
     {
@@ -105,21 +169,20 @@ inline std::wstring StatusBarClockDisplay(std::wstring_view value, bool twoLineC
             result = result.substr(separator + 3) + L"\n" + result.substr(0, separator);
     return result;
 }
-inline RECT StatusBarCompactTarget(RECT bounds, float scale, bool twoLineClock)
+inline RECT StatusBarCompactTarget(RECT bounds, float scale, bool twoLines)
 {
     if (IsRectEmpty(&bounds)) return bounds;
     const LONG height = (std::min)(bounds.bottom - bounds.top,
-        static_cast<LONG>(std::ceil((twoLineClock ? 40.f : 32.f) * scale)));
+        static_cast<LONG>(std::ceil((twoLines ? 40.f : 32.f) * scale)));
     bounds.top += (bounds.bottom - bounds.top - height) / 2;
     bounds.bottom = bounds.top + height;
     return bounds;
 }
-// Keep the center symmetric. Overflowing side items are omitted whole by the
-// normal layout, while the Dock uses its existing horizontal scrolling.
+// A fixed maximum independent of the content on either side of the Dock.
 inline RECT MergedStatusBarCenter(LONG width, LONG height, float scale)
 {
-    const auto side = static_cast<LONG>(std::clamp(480.f * scale, width * .22f, width * .42f));
-    return {side, 0, std::max(side, width - side), height};
+    const auto side = static_cast<LONG>(std::clamp(420.f * scale, width * .20f, width * .40f));
+    return {side, 0, width - side, height};
 }
 // Center the clock on the monitor. Preserve rightmost controls at narrow
 // widths; omit whole overflow items instead of partial, ambiguous targets.
@@ -171,10 +234,23 @@ struct MergedStatusBarLayout
 inline MergedStatusBarLayout LayoutRightStatusBar(LONG width, LONG height, float scale,
     LONG padding, LONG clockWidth, LONG notificationWidth, std::span<const LONG> rightWidths,
     std::optional<std::size_t> controlIndex, bool merged = false, LONG trailingInset = 0,
-    LONG standaloneCenterWidth = 0)
+    LONG standaloneCenterWidth = 0, RECT mergedDockContent = {})
 {
     MergedStatusBarLayout result;
-    if (merged) result.center = MergedStatusBarCenter(width, height, scale);
+    if (merged)
+    {
+        result.center = MergedStatusBarCenter(width, height, scale);
+        // Use the real Dock footprint whenever it belongs to this strip.
+        // Keep the exclusion centered and bounded by the Dock's own limit.
+        if (!IsRectEmpty(&mergedDockContent) &&
+            mergedDockContent.left <= width / 2 && mergedDockContent.right >= width / 2)
+        {
+            const LONG freeSide = std::min(mergedDockContent.left, width - mergedDockContent.right);
+            const LONG side = std::max(result.center.left, freeSide);
+            result.center.left = side;
+            result.center.right = width - side;
+        }
+    }
     const LONG centerWidth = merged ? result.center.right - result.center.left : standaloneCenterWidth;
     clockWidth = std::max(0L, clockWidth);
     notificationWidth = std::max(0L, notificationWidth);

@@ -57,6 +57,7 @@ private:
     bool minimized_ = false;
     bool liveDwmFrame_ = false;
     bool foreground_ = false;
+    bool windowCaptureAttempted_ = false;
     bool pending_ = false;
     bool sessionRead_ = false;
     bool sessionWritePending_ = false;

@@ -10,6 +10,7 @@
 #include "core/drag_source_rebind.h"
 #include "core/transient_drag_slot.h"
 #include "drag_drop/file_source_eligibility.h"
+#include "ui/input/private_pointer.h"
 #include <map>
 #include <tuple>
 
@@ -24,6 +25,7 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
     }
     if (HitTestLuaFileDropTarget(clientPoint) < widgets_.size())
     {
+        ResetDockHandoffDwell();
         dragSession_.UpdateTarget(nullptr, nullptr, HitRegion::None);
         return;
     }
@@ -144,6 +146,8 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
 
     if (auto* dock = dynamic_cast<DockContainer*>(target.container))
         target.region = dock->ResolveFreeOrderPreviewTarget(clientPoint, target.slot, target.region);
+    else
+        ResetDockHandoffDwell();
     if (target.region == HitRegion::Handoff && target.slot &&
         dragSession_.KeepsPlacementAfterViewChange(target.container))
     {
@@ -155,7 +159,16 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
         target.region = snowdesktop::popup_drag_rules::IsAfterInsertionMidpoint(bounds, clientPoint, vertical)
             ? HitRegion::SortAfter : HitRegion::SortBefore;
     }
-    dragSession_.UpdateTarget(target.container, target.slot, target.region);
+    float itemPad = 0.f;
+    if (popupHit && target.slot &&
+        (target.region == HitRegion::SortBefore || target.region == HitRegion::SortAfter))
+    {
+        const auto role = target.slot->GetFeedbackIdentity().role;
+        if (role == SlotFeedbackRole::None || role == SlotFeedbackRole::FileGroupHosted)
+            if (auto* group = GetGroupPopupView(); group && group == target.container)
+                itemPad = group->GetDropInsertionPad(target.slot, target.region);
+    }
+    dragSession_.UpdateTarget(target.container, target.slot, target.region, itemPad);
 }
 
 void DesktopApp::RefreshDragTargetAt(POINT clientPoint, int mods)
@@ -951,6 +964,83 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
     return true;
 }
 
+bool DesktopApp::CanAppendPageDuringDrag() const
+{
+    if (desktopIconsHidden_ || gridPages_.empty() || savedPageIds_.size() >= 9999 ||
+        dockRunningDrag_ || !temporaryDragPageGuides_.empty() || pageOffset_ != MaxPageOffset()) return false;
+    if (widgetAction_ == WidgetAction::Move)
+        return mouseDownWidgetIndex_ < widgets_.size() &&
+            widgets_[mouseDownWidgetIndex_].type != DesktopWidgetType::Guide;
+    if (barWidgetPointer_.dragging) return CanMoveBarWidgetToDesktopPage();
+    if (!dragSession_.IsActive() || SuppressDesktopWidgetDragTargets()) return false;
+    return std::none_of(dragSession_.SourceList().entries.begin(),
+        dragSession_.SourceList().entries.end(), [](const auto& entry) {
+            return entry.fromDock && IsDockLayoutEntry(entry.dockEntryType);
+        });
+}
+
+bool DesktopApp::UpdateDragPageCreationHover(POINT point)
+{
+    if (CanAppendPageDuringDrag())
+    {
+        RECT previous{}, next{};
+        GetNavHotEdgeRects(previous, next);
+        if (PtInRect(&next, point) && !IsPointOccludedByOpenPopup(point) &&
+            !IsPointOccludedByLuaWidgetPanel(point))
+        {
+            lastMousePoint_ = point;
+            navAutoFlipDir_ = 0;
+            navAutoFlipTick_ = 0;
+            SetPageNavHotEdgeHover(1);
+            return true;
+        }
+    }
+    if (navHotEdgeCreatesPage_) SetPageNavHotEdgeHover(0);
+    return false;
+}
+
+void DesktopApp::AppendPageFromDragEdge()
+{
+    POINT point{};
+    const bool movingWidget = widgetAction_ == WidgetAction::Move;
+    const bool movingBarWidget = barWidgetPointer_.dragging;
+    const HWND capture = snowdesktop::private_pointer::Capture();
+    const bool widgetCapture = movingBarWidget ? capture && capture == barWidgetPointer_.window
+        : movingWidget && IsOwnedPointerCaptureWindow(capture);
+    const int button = movingBarWidget && barWidgetPointer_.buttonMask == MK_MBUTTON
+        ? VK_MBUTTON : PointerGestureVirtualKey();
+    const bool gestureHeld = dragDropController_.IsTransportActive() ||
+        (snowdesktop::private_pointer::AsyncKeyState(button) & 0x8000) != 0;
+    // Captured components already route pointer samples in desktop coordinates.
+    // Their own drag adornments can be the top window at the end of a dwell.
+    const bool pointKnown = gestureHeld && ((movingWidget || movingBarWidget)
+        ? widgetCapture && snowdesktop::private_pointer::CursorPosition(&point) && ScreenToClient(hwnd_, &point) &&
+            !IsExternalDropWindowAt(point)
+        : TryGetNativeDragHoverPointFromCursor(point));
+    if (!pointKnown || HasActiveContextMenuSession() || !UpdateDragPageCreationHover(point))
+    {
+        SetPageNavHotEdgeHover(0);
+        return;
+    }
+
+    AddNewPage(true, true);
+    RefreshPageNavHotEdgeHoverAt(point);
+    InvalidateDragStaticScene();
+    cachedDropPreview_ = {};
+    cachedDropPreviewPoint_ = {-1, -1};
+    if (widgetAction_ == WidgetAction::Move)
+        OnMouseMoveAt(0, point);
+    else if (barWidgetPointer_.dragging)
+    {
+        barWidgetPointer_.lastPoint = {point.x + virtualLeft_, point.y + virtualTop_};
+        UpdateBarWidgetPointerDrop();
+    }
+    else if (dragSession_.IsActive())
+        RefreshDragTargetAt(point, DropActionToMods(dragSession_.Action()));
+    if (dragDropController_.IsTransportActive()) PresentOleDragInteractionFrame();
+    else PresentPointerInteractionFrame();
+}
+
 /**
  * @brief 更新拖拽翻页热边的悬停和自动翻页状态
  * @param clientPoint 当前鼠标客户端坐标
@@ -973,6 +1063,7 @@ bool DesktopApp::UpdateDragPageNavigation(POINT clientPoint)
         navAutoFlipTick_ = 0;
         return false;
     }
+    if (UpdateDragPageCreationHover(clientPoint)) return true;
 
     RECT prevEdge{}, nextEdge{};
     GetNavHotEdgeRects(prevEdge, nextEdge);
@@ -988,11 +1079,7 @@ bool DesktopApp::UpdateDragPageNavigation(POINT clientPoint)
         navSide = 0;
     SetPageNavHotEdgeHover(navSide);
 
-    // 自动翻页仅在可操作方向触发
-    const bool navEnabled =
-        (navSide == -1 && pageOffset_ > 0) ||
-        (navSide == 1 && pageOffset_ < MaxPageOffset());
-    if (navSide == 0 || !navEnabled)
+    if (navSide == 0)
     {
         navAutoFlipDir_ = 0;
         navAutoFlipTick_ = 0;
@@ -1006,7 +1093,7 @@ bool DesktopApp::UpdateDragPageNavigation(POINT clientPoint)
         navAutoFlipTick_ = now;
         return true;
     }
-    if (now - navAutoFlipTick_ <= 500)
+    if (now - navAutoFlipTick_ <= snowdesktop::page_navigation_rules::kHotEdgeHintDelayMs)
         return true;
 
     const int newOffset = NextNonEmptyOffset(pageOffset_, navSide);

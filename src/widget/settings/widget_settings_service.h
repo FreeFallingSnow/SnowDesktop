@@ -40,6 +40,7 @@ struct WidgetSettingsBackendDescriptor
     std::vector<WidgetSettingPresetSchema> manifestPresets;
     std::vector<WidgetSettingPresetSchema> scriptPresets;
     WidgetHostAppearanceState hostAppearance;
+    bool hasContentThemeOverride = false;
 };
 
 enum class WidgetSettingsBackendStatus

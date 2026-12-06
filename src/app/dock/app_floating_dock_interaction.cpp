@@ -4,6 +4,7 @@
 #include "diagnostics/diagnostic_log.h"
 #include "shell/native_start_menu.h"
 #include "app/dock/persistent_dock_host.h"
+#include "app/navigation/quick_navigation_state.h"
 #include "platform/window_support/window_support_runtime.h"
 #include "dock_platform_helpers.h"
 #include "dock_input_diagnostics.h"
@@ -606,6 +607,15 @@ void DesktopApp::CloseAllFloatingDocks(
     FloatingDockCloseFocusPolicy focusPolicy)
 {
     floatingDockOutsidePress_.Cancel();
+    if (focusPolicy == FloatingDockCloseFocusPolicy::PreserveCurrent && quickNavigationDockHost_ &&
+        (quickNavigation_->open || quickNavigation_->animation.IsClosing()))
+    {
+        // The outside press dismisses both surfaces. Keep the Dock and glass
+        // above the navigation animation until it reaches the search icon.
+        quickNavigation_->dismissFloatingDocksOnClose = true;
+        if (quickNavigation_->open) CloseQuickNavigation(false);
+        return;
+    }
     rightButtonDownDockHost_ = nullptr;
     const bool endKeyboardSession =
         floatingDockKeyboardSessionActive_;

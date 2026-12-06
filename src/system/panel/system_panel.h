@@ -2,6 +2,7 @@
 #include "system/status_bar/status_bar.h"
 #include "ui/render/ui_animation_scheduler.h"
 #include <dcomp.h>
+#include <optional>
 
 namespace snowdesktop
 {
@@ -17,14 +18,14 @@ public:
     SystemPanel(SettingsChanged,SystemCalendarActions,std::function<bool(std::string_view,POINT)>,
         UiAnimationScheduler*,IDCompositionDesktopDevice*,IDWriteFactory*,Background);
     ~SystemPanel();
-    void Show(StatusBarAction,HWND,RECT,const PersonalizationSettings&,const StatusBarSettings&,
+    void Show(StatusBarAction,HWND,RECT,const PersonalizationSettings&,const StatusBarSettings&,StatusBarMonitorLayout,
         std::shared_ptr<tray::Service>,std::shared_ptr<widget_runtime::WidgetSystemDataProvider>, bool clockAtRight=false,
-        std::function<void()> keyboardFocusReturn = {});
+        std::function<void()> keyboardFocusReturn = {}, HWND trayDragCapture = nullptr);
     void ShowInputMethod(SystemPanelInputMethodActions,HWND,RECT,const PersonalizationSettings&,
-        const StatusBarSettings&,std::shared_ptr<widget_runtime::WidgetSystemDataProvider>,
+        const StatusBarSettings&,StatusBarMonitorLayout,std::shared_ptr<widget_runtime::WidgetSystemDataProvider>,
         std::function<void()> keyboardFocusReturn = {});
     // Standalone system-menu confirmation: cancel/success dismisses this panel.
-    void ShowPowerConfirmation(std::string task,HWND,RECT,const PersonalizationSettings&,const StatusBarSettings&,
+    void ShowPowerConfirmation(std::string task,HWND,RECT,const PersonalizationSettings&,const StatusBarSettings&,StatusBarMonitorLayout,
         std::shared_ptr<widget_runtime::WidgetSystemDataProvider>);
     void Hide();
     void HideTray();
@@ -35,6 +36,7 @@ public:
     bool IsOpenForMonitor(HMONITOR monitor) const;
     // Includes visible cards and the active prompt/retained tray menu.
     bool ContainsPoint(POINT screen) const;
+    std::optional<RECT> TrayRowAtPoint(POINT screen) const;
     bool RetainsExternalTouch(HWND target, POINT screen) const;
     void UpdateSettings(const StatusBarSettings&);
     void SetAppearance(const PersonalizationSettings&);
@@ -42,7 +44,9 @@ public:
     bool DropTrayIcon(std::string_view,POINT);
     bool PreviewTrayDrop(std::string_view,POINT);
     void SetTrayDragFeedback(TrayDragFeedback);
+    void SetTrayPanelMenuHandler(std::function<UINT(POINT, HWND, bool, bool)>);
     void SetTrayStateChanged(std::function<void(HMONITOR,bool)>);
+    void SetGpuSelectionChanged(std::function<void(std::string)>);
     void SetNativeControlsHandler(std::function<void(HWND,RECT)>);
     void SetShortcutHandler(std::function<void(SystemPanelShortcut,HWND)>);
     void SetCalendarMenuHandler(std::function<UINT(POINT,HWND,CalendarMenuKind)>);

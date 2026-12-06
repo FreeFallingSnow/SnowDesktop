@@ -11,6 +11,7 @@
 #include <dcomp.h>
 #include <d2d1_1.h>
 #include <shellscalingapi.h>
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 
@@ -118,20 +119,24 @@ struct NativeTooltip::Impl
     DesktopBackdropCompositor backdrop;
     PersonalizationSettings appearance;
     DrawBackground drawBackground;
+    OnPanelPlaced onPanelPlaced;
     NativeTooltipState state;
     NativeTooltipTextLayout measured;
     RECT anchor{}, bounds{}, fixedPanel{};
     NativeTooltipTextLayout fixedLayout;
+    std::optional<POINT> hoverPosition;
     bool allowCapture = false;
     float opacity = 1.0f;
     NativeTooltipPlacement placement = NativeTooltipPlacement::Below;
+    std::optional<int> visibleGapDip;
     UINT dpi = 96;
     UINT width = 0, height = 0;
     float measuredWidth = 0, measuredHeight = 0;
     bool contentDirty = true, paintDirty = true, highContrast = false, visible = false;
+    bool backdropDirty = true;
     bool dragFeedback = false, menuFeedback = false, hidingWindow = false;
     HRESULT lastError = S_OK;
-    std::shared_ptr<AccessibleState> accessible = std::make_shared<AccessibleState>();
+    std::shared_ptr<AccessibleState> accessible;
     ComPtr<IRawElementProviderSimple> provider;
 
     LONG SurfaceInset() const
@@ -157,8 +162,9 @@ struct NativeTooltip::Impl
         if (!window) return false;
         ExcludeDesktopWindowFromPeek(window);
         nativeTooltipWindows.push_back(window);
+        accessible = std::make_shared<AccessibleState>();
+        accessible->window = window;
         provider.Attach(new TooltipProvider(accessible));
-        { std::lock_guard guard(accessible->mutex); accessible->window = window; }
         return true;
     }
     void ReleaseGraphics()
@@ -176,26 +182,34 @@ struct NativeTooltip::Impl
         if (wasVisible)
         {
             backdrop.HidePopupWindowPair(window);
-            { std::lock_guard guard(accessible->mutex); accessible->visible = false; }
-            if (provider && UiaClientsAreListening()) UiaRaiseAutomationEvent(provider.Get(), UIA_ToolTipClosedEventId);
+            if (accessible)
+            {
+                std::lock_guard guard(accessible->mutex);
+                accessible->visible = false;
+            }
+            if (const auto closedProvider = provider; closedProvider && UiaClientsAreListening())
+                UiaRaiseAutomationEvent(closedProvider.Get(), UIA_ToolTipClosedEventId);
         }
         // No hidden popup keeps a glass composition target alive.
         backdrop.Reset();
         paintDirty = true;
         hidingWindow = false;
     }
-    void Hide() { HideWindow(); state.Leave(); fixedPanel = {}; fixedLayout = {}; allowCapture = false; }
+    void Hide()
+    {
+        HideWindow();
+        state.Leave();
+        onPanelPlaced = {};
+        fixedPanel = {};
+        fixedLayout = {};
+        hoverPosition.reset();
+        allowCapture = false;
+    }
     void Close()
     {
         Hide();
-        if (window)
-        {
-            UiaReturnRawElementProvider(window, 0, 0, nullptr);
-            { std::lock_guard guard(accessible->mutex); accessible->window = nullptr; }
-            std::erase(nativeTooltipWindows, window);
-            DestroyWindow(window); window = nullptr;
-        }
-        provider.Reset(); ReleaseGraphics(); measured = {}; format.Reset();
+        if (window) DestroyWindow(window);
+        ReleaseGraphics(); measured = {}; format.Reset();
         composition.Reset(); text.Reset(); owner = nullptr;
     }
     void Error(HRESULT result)
@@ -210,17 +224,19 @@ struct NativeTooltip::Impl
     }
     void PublishName()
     {
+        if (!accessible || !window) return;
         const auto name = state.title.empty() ? state.text : state.title + L"\n" + state.text;
         std::wstring previous;
         { std::lock_guard guard(accessible->mutex); previous = std::exchange(accessible->name, name); }
         if (previous == name) return;
         SetWindowTextW(window, name.c_str());
-        if (visible && provider && UiaClientsAreListening())
+        if (const auto nameProvider = provider; visible && nameProvider && UiaClientsAreListening())
         {
             VARIANT oldValue{}, newValue{};
             oldValue.vt = newValue.vt = VT_BSTR;
             oldValue.bstrVal = SysAllocString(previous.c_str()); newValue.bstrVal = SysAllocString(name.c_str());
-            UiaRaiseAutomationPropertyChangedEvent(provider.Get(), UIA_NamePropertyId, oldValue, newValue);
+            if (oldValue.bstrVal && newValue.bstrVal)
+                UiaRaiseAutomationPropertyChangedEvent(nameProvider.Get(), UIA_NamePropertyId, oldValue, newValue);
             VariantClear(&oldValue); VariantClear(&newValue);
         }
     }
@@ -306,6 +322,16 @@ struct NativeTooltip::Impl
         result = composition->Commit();
         return FAILED(result) || backdrop.CommitSrgbContent() ? result : E_FAIL;
     }
+    bool KeepsHoverDuringCapture(HWND capture, POINT pointer, bool hasPointer) const
+    {
+        if (!visible || !hoverPosition || !hasPointer ||
+            (capture != owner && !IsChild(owner, capture)))
+            return false;
+        const int toleranceX = std::max(1, GetSystemMetricsForDpi(SM_CXDRAG, dpi) / 2);
+        const int toleranceY = std::max(1, GetSystemMetricsForDpi(SM_CYDRAG, dpi) / 2);
+        return std::abs(pointer.x - hoverPosition->x) <= toleranceX &&
+            std::abs(pointer.y - hoverPosition->y) <= toleranceY;
+    }
     void Sync(bool show)
     {
         GUITHREADINFO input{sizeof(input)};
@@ -313,7 +339,12 @@ struct NativeTooltip::Impl
             (input.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE));
         if (state.key.empty() || state.text.empty() || !owner || !IsWindowVisible(owner) || !composition || !text)
         { Hide(); return; }
-        if ((!dragFeedback && !menuFeedback && !allowCapture && GetCapture()) || (!menuFeedback && inMenu)) { Hide(); return; }
+        const HWND capture = GetCapture();
+        POINT pointer{};
+        const bool hasPointer = !dragFeedback && GetCursorPos(&pointer) != FALSE;
+        const bool blockedByCapture = !dragFeedback && !menuFeedback && !allowCapture &&
+            capture && !KeepsHoverDuringCapture(capture, pointer, hasPointer);
+        if (blockedByCapture || (!menuFeedback && inMenu)) { Hide(); return; }
         if (!EnsureWindow()) return;
         MONITORINFO monitor{sizeof(monitor)};
         const auto handle = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
@@ -351,10 +382,21 @@ struct NativeTooltip::Impl
                 measuredWidth = maximumWidth; measuredHeight = maximumHeight;
                 contentDirty = false; paintDirty = true;
             }
+            const LONG inset = SurfaceInset();
+            auto placementArea = work;
+            LONG gap = static_cast<LONG>(std::ceil(6.f * scale));
+            if (visibleGapDip)
+            {
+                gap = static_cast<LONG>(std::ceil(static_cast<float>(*visibleGapDip) * scale)) - inset;
+                // Allow the transparent border to extend to the AppBar, while
+                // keeping the measured panel in the work area and the HWND on this monitor.
+                InflateRect(&placementArea, inset, inset);
+                IntersectRect(&placementArea, &placementArea, &monitor.rcMonitor);
+            }
             next = PlaceNativeTooltip(anchor,
-                {static_cast<LONG>(std::ceil(measured.width * scale)) + 2 * SurfaceInset(),
-                    static_cast<LONG>(std::ceil(measured.height * scale)) + 2 * SurfaceInset()},
-                work, placement, static_cast<LONG>(std::ceil(6 * scale)), static_cast<LONG>(std::ceil(4 * scale)));
+                {static_cast<LONG>(std::ceil(measured.width * scale)) + 2 * inset,
+                    static_cast<LONG>(std::ceil(measured.height * scale)) + 2 * inset},
+                placementArea, placement, gap, static_cast<LONG>(std::ceil(4.f * scale)));
         }
         if (dragFeedback)
         {
@@ -364,24 +406,30 @@ struct NativeTooltip::Impl
                 static_cast<LONG>(std::ceil(22 * scale)), static_cast<LONG>(std::ceil(4 * scale)));
             next = {point.x, point.y, point.x + w, point.y + h};
         }
+        const bool glass = appearance.glassEnabled && !highContrast;
         const bool moved = !EqualRect(&next, &bounds);
+        bool raisedWithMove = false;
         if (moved)
         {
             paintDirty = paintDirty || (next.right - next.left != bounds.right - bounds.left) ||
                 (next.bottom - next.top != bounds.bottom - bounds.top);
             bounds = next;
-            SetWindowPos(window, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
-                bounds.bottom - bounds.top, SWP_NOACTIVATE | SWP_NOZORDER);
+            // Drag feedback has no paired glass to restack. Move and raise its
+            // visible window in one operation while preserving its owner order.
+            const bool raiseOnMove = dragFeedback && visible && !glass;
+            const BOOL positioned = SetWindowPos(window, raiseOnMove ? HWND_TOPMOST : nullptr,
+                bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
+                SWP_NOACTIVATE | (raiseOnMove ? SWP_NOOWNERZORDER : SWP_NOZORDER));
+            raisedWithMove = raiseOnMove && positioned;
         }
-        const bool glass = appearance.glassEnabled && !highContrast;
         if (!glass) backdrop.ResetBackdrop();
-        else if (moved || environmentChanged || paintDirty || !backdrop.IsAvailable())
+        else if (moved || environmentChanged || backdropDirty || !backdrop.IsAvailable())
         {
             if (!backdrop.IsAvailable()) backdrop.InitializePopup(window, true, false);
             backdrop.Reattach(window); backdrop.BeginFrame(true);
             const LONG inset = SurfaceInset();
             const RECT frame{inset, inset, bounds.right - bounds.left - inset, bounds.bottom - bounds.top - inset};
-            backdrop.AddPanel(frame, NativeTooltipCornerRadius(appearance,
+            backdropDirty = !backdrop.AddPanel(frame, NativeTooltipCornerRadius(appearance,
                 static_cast<float>(frame.right - frame.left), static_cast<float>(frame.bottom - frame.top), scale),
                 appearance.glassBlurRadius * scale, reinterpret_cast<std::uintptr_t>(this));
             backdrop.EndFrame(false);
@@ -395,7 +443,7 @@ struct NativeTooltip::Impl
             paintDirty = false; lastError = S_OK;
         }
         PublishName();
-        if ((show || visible) && (!visible || moved))
+        if ((show || visible) && (!visible || (moved && !raisedWithMove)))
         {
             // A reused tooltip can already be paired in the TOPMOST band
             // behind a newer popup. Pair synchronization preserves that
@@ -404,15 +452,27 @@ struct NativeTooltip::Impl
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
             backdrop.SetPopupWindowPairZOrder(window, HWND_TOPMOST, true);
         }
-        if (show && !visible)
+        const bool firstShow = show && !visible;
+        if (firstShow)
         {
             KillTimer(window, kHoverTimer);
             backdrop.ShowPopupWindowPair(window);
             visible = IsWindowVisible(window) != FALSE;
             { std::lock_guard guard(accessible->mutex); accessible->visible = visible; }
-            if (visible && provider && UiaClientsAreListening()) UiaRaiseAutomationEvent(provider.Get(), UIA_ToolTipOpenedEventId);
+            if (const auto openedProvider = provider; visible && openedProvider && UiaClientsAreListening())
+                UiaRaiseAutomationEvent(openedProvider.Get(), UIA_ToolTipOpenedEventId);
         }
         else if (visible && glass) backdrop.SetVisible(true);
+        if (visible && !capture && hasPointer)
+            hoverPosition = pointer;
+        if (visible && onPanelPlaced && (firstShow || moved))
+        {
+            RECT panel = bounds;
+            const LONG inset = SurfaceInset();
+            InflateRect(&panel, -inset, -inset);
+            auto callback = onPanelPlaced;
+            callback(panel);
+        }
     }
     static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM wp, LPARAM lp)
     {
@@ -433,13 +493,26 @@ struct NativeTooltip::Impl
             if ((reinterpret_cast<WINDOWPOS*>(lp)->flags & SWP_HIDEWINDOW) && !self->hidingWindow)
                 self->Hide();
             break;
+        case WM_DESTROY:
+            // An owner-driven destroy follows the same UIA cleanup as Close.
+            // Remove the provider first so a reentrant WM_GETOBJECT cannot
+            // register it again while UIA clears the raised-event map.
+            if (auto provider = std::move(self->provider))
+            {
+                {
+                    std::lock_guard guard(self->accessible->mutex);
+                    self->accessible->window = nullptr;
+                    self->accessible->visible = false;
+                }
+                UiaReturnRawElementProvider(window, 0, 0, nullptr);
+            }
+            break;
         case WM_NCDESTROY:
-            // The owner can destroy its owned windows before Close is called.
             self->window = nullptr;
             self->Hide();
-            { std::lock_guard guard(self->accessible->mutex); self->accessible->window = nullptr; }
             std::erase(nativeTooltipWindows, window);
-            self->provider.Reset(); self->ReleaseGraphics();
+            self->accessible.reset();
+            self->ReleaseGraphics();
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
             break;
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
@@ -451,8 +524,8 @@ struct NativeTooltip::Impl
             BeginPaint(window, &paint); EndPaint(window, &paint); return 0;
         }
         case WM_GETOBJECT:
-            if (static_cast<LONG>(lp) == UiaRootObjectId && self->provider)
-                return UiaReturnRawElementProvider(window, wp, lp, self->provider.Get());
+            if (const auto provider = self->provider; static_cast<LONG>(lp) == UiaRootObjectId && provider)
+                return UiaReturnRawElementProvider(window, wp, lp, provider.Get());
             break;
         case WM_TIMER:
             if (wp == kHoverTimer) { KillTimer(window, kHoverTimer); self->Sync(true); }
@@ -461,13 +534,13 @@ struct NativeTooltip::Impl
         case WM_DISPLAYCHANGE:
         case WM_THEMECHANGED:
         case WM_SETTINGCHANGE:
-            self->paintDirty = true;
+            self->paintDirty = self->backdropDirty = true;
             if (self->visible) self->Sync(true);
             return 0;
         case kNativeTooltipPreferencesChanged:
             if (!self->dragFeedback) self->appearance = NativeTooltipAppearance();
             self->format.Reset(); self->measured = {};
-            self->contentDirty = self->paintDirty = true;
+            self->contentDirty = self->paintDirty = self->backdropDirty = true;
             if (self->visible) self->Sync(true);
             return 0;
         }
@@ -477,6 +550,32 @@ struct NativeTooltip::Impl
 
 NativeTooltip::NativeTooltip() : impl_(std::make_unique<Impl>()) {}
 NativeTooltip::~NativeTooltip() { Close(); }
+HWND ResolveNativeTooltipHoverWindow(HWND hit)
+{
+    if (hit && std::find(nativeTooltipWindows.begin(), nativeTooltipWindows.end(), hit) != nativeTooltipWindows.end())
+        if (const HWND owner = GetWindow(hit, GW_OWNER)) return owner;
+    return hit;
+}
+
+void NativeTooltip::RestackHoveredAbove(HWND popup)
+{
+    POINT pointer{};
+    RECT popupBounds{};
+    if (GetCapture() || !GetCursorPos(&pointer) || !GetWindowRect(popup, &popupBounds)) return;
+    const HWND hit = ResolveNativeTooltipHoverWindow(WindowFromPoint(pointer));
+    if (!hit || hit == popup || IsChild(popup, hit)) return;
+    for (const HWND window : nativeTooltipWindows)
+    {
+        const auto tip = reinterpret_cast<Impl*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (!tip || !tip->visible || tip->dragFeedback || tip->menuFeedback || tip->allowCapture ||
+            (hit != tip->owner && !IsChild(tip->owner, hit))) continue;
+        RECT overlap{};
+        if (!IntersectRect(&overlap, &tip->bounds, &popupBounds)) continue;
+        tip->backdrop.SetPopupWindowPairZOrder(window, HWND_TOPMOST, true, nullptr, true);
+        return;
+    }
+}
+
 void NativeTooltip::Configure(HWND owner, IDCompositionDesktopDevice* composition,
     IDWriteFactory* text, const PersonalizationSettings& appearance, DrawBackground drawBackground)
 {
@@ -484,13 +583,16 @@ void NativeTooltip::Configure(HWND owner, IDCompositionDesktopDevice* compositio
     if (self.owner != owner) self.Close();
     if (self.composition.Get() != composition) self.ReleaseGraphics();
     if (self.text.Get() != text) { self.format.Reset(); self.measured = {}; self.contentDirty = true; }
-    if (self.appearance != appearance) self.paintDirty = true;
+    if (self.appearance != appearance) self.paintDirty = self.backdropDirty = true;
     self.owner = owner; self.composition = composition; self.text = text;
     self.appearance = appearance; self.drawBackground = std::move(drawBackground);
-    if (self.visible && !self.fixedLayout.layout) self.Sync(true);
+    // Drag feedback immediately calls SetTarget with its latest anchor.
+    // Present the updated appearance and placement together there.
+    if (self.visible && !self.fixedLayout.layout && !self.dragFeedback) self.Sync(true);
 }
 void NativeTooltip::SetTarget(std::string key, std::wstring body, RECT screenAnchor,
-    NativeTooltipPlacement placement, bool immediate, std::wstring title)
+    NativeTooltipPlacement placement, bool immediate, std::wstring title,
+    std::optional<int> visibleGapDip, OnPanelPlaced onPlaced)
 {
     auto& self = *impl_;
     if (key.empty() || body.empty() || IsRectEmpty(&screenAnchor)) { self.Hide(); return; }
@@ -499,7 +601,8 @@ void NativeTooltip::SetTarget(std::string key, std::wstring body, RECT screenAnc
     const bool targetChanged = self.state.Enter(std::move(key), std::move(body), std::move(title), GetTickCount64(), kHoverDelay);
     if (targetChanged) self.HideWindow();
     self.contentDirty = self.contentDirty || contentChanged;
-    self.anchor = screenAnchor; self.placement = placement;
+    self.anchor = screenAnchor; self.placement = placement; self.visibleGapDip = visibleGapDip;
+    self.onPanelPlaced = std::move(onPlaced);
     if (!self.window && !self.dragFeedback)
         if (const auto current = nativeTooltipAppearance.load()) self.appearance = *current;
     if (!self.EnsureWindow()) return;
@@ -519,6 +622,7 @@ void NativeTooltip::ShowAt(std::wstring body, RECT screenBounds,
     self.state.Enter("fixed", std::move(body));
     self.anchor = self.fixedPanel = screenBounds;
     self.fixedLayout = measured;
+    self.onPanelPlaced = {};
     self.allowCapture = allowCapture;
     self.Sync(true);
 }

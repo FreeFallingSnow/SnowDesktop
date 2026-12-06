@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <cstddef>
+#include <span>
 
 namespace snowdesktop::floating_dock_rules
 {
@@ -377,10 +378,10 @@ RECT DesktopRectToWindowRect(
     RECT desktopRect, const RECT& desktopSourceRect);
 
 // Returns an owned region; SetWindowRgn takes ownership only on success.
-// Use the animation envelope for visibility, independently of mouse targets.
+// The source rectangle only allocates space. The region follows the painted shapes.
 HRGN CreateHostWindowRegion(
-    const RECT& dockRect, const RECT& animationVisualRect, const RECT& popupRect,
-    const RECT& tooltipRect, const RECT& sourceRect,
+    std::span<const RECT> panels, std::span<const RECT> overflowIcons,
+    std::span<const RECT> visualOverdraw, const RECT& popupRect, const RECT& sourceRect,
     int radius, float dockBorderWidth);
 
 RECT DockAssociatedPopupInteractionRect(
@@ -403,6 +404,4 @@ bool IsPointInVisibleLayer(
     const RECT& tooltipRect);
 
 // Called for points inside the HWND's visual region, including overdraw.
-bool IsVisualOnlyPoint(
-    POINT desktopPoint, const RECT& dockRect, const RECT& popupRect);
 } // namespace snowdesktop::floating_dock_rules

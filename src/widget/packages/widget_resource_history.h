@@ -17,6 +17,20 @@ struct WidgetResourcePoint
     std::optional<double> primary, secondary;
     bool operator==(const WidgetResourcePoint&) const = default;
 };
+
+enum class WidgetResourceHistoryScope { Unsupported, System, Adapter };
+
+inline WidgetResourceHistoryScope ResourceHistoryScope(std::string_view topic)
+{
+    using Scope = WidgetResourceHistoryScope;
+    if (topic == "system.gpu" || topic == "system.gpu.telemetry") return Scope::Adapter;
+    if (topic == "system.cpu" || topic == "system.cpu.telemetry" || topic == "system.memory" ||
+        topic == "system.network.traffic" || topic == "system.storage.io" || topic == "system.storage.volumes" ||
+        topic == "system.power")
+        return Scope::System;
+    return Scope::Unsupported;
+}
+
 // Host-internal history, fed by the existing shared sampling worker. At most
 // one point per second and 61 points per stream; missing values stay missing.
 class WidgetResourceHistory

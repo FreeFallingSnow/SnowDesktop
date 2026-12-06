@@ -1,6 +1,8 @@
 #pragma once
 
 #include "common/types.h"
+#include "collection_renderer_binding.h"
+#include "lua_stack.h"
 #include "desktop/desktop_membership_recovery.h"
 
 #include <algorithm>
@@ -16,6 +18,7 @@ enum class Action
     CreateCollectionGroup,
     CreateFileGroup,
     CreateLuaStack,
+    BindCollection,
 };
 
 struct Options
@@ -28,6 +31,8 @@ struct Options
 
 constexpr Options GetOptions(DesktopWidgetType source, DesktopWidgetType target)
 {
+    if (SupportsStorageRenderer(source) && target == DesktopWidgetType::LuaScript)
+        return {false, Action::BindCollection};
     if ((source == DesktopWidgetType::LuaScript || source == DesktopWidgetType::LuaStack) &&
         (target == DesktopWidgetType::LuaScript || target == DesktopWidgetType::LuaStack))
         return {false, Action::CreateLuaStack};
@@ -45,10 +50,35 @@ constexpr Options GetOptions(DesktopWidgetType source, DesktopWidgetType target)
     return {};
 }
 
+inline size_t BindingTarget(const std::vector<DesktopWidget>& widgets, size_t source, size_t target)
+{
+    if (source >= widgets.size() || target >= widgets.size() || !SupportsStorageRenderer(widgets[source].type))
+        return widgets.size();
+    const auto& surface = widgets[target];
+    if (surface.type == DesktopWidgetType::LuaStack)
+    {
+        if (surface.barPlacement.OnBar()) return widgets.size();
+        target = lua_stack::StorageMember(widgets, surface);
+    }
+    return collection_renderer::CanBind(widgets, source, target) ? target : widgets.size();
+}
+
+inline Options GetOptions(const std::vector<DesktopWidget>& widgets, size_t source, size_t target,
+    std::wstring_view sourceGroupId = {})
+{
+    if (source >= widgets.size() || target >= widgets.size() || source == target) return {};
+    if (BindingTarget(widgets, source, target) < widgets.size()) return {false, Action::BindCollection};
+    const auto fallback = GetOptions(widgets[source].type, widgets[target].type);
+    if (fallback.group == Action::CreateLuaStack || fallback.group == Action::BindCollection || !fallback.Available())
+        return sourceGroupId.empty() && lua_stack::CanCombine(widgets, source, target, false)
+            ? Options{false, Action::CreateLuaStack} : Options{};
+    return fallback;
+}
+
 constexpr Action ResolveAction(Options options, bool control, bool shift, bool alt)
 {
-    if (options.group == Action::CreateLuaStack)
-        return !control && !shift && !alt ? Action::CreateLuaStack : Action::None;
+    if (options.group == Action::CreateLuaStack || options.group == Action::BindCollection)
+        return !control && !shift && !alt ? options.group : Action::None;
     // Ambiguous combinations never arm a merge or a new group.
     if (alt || control == shift) return Action::None;
     if (control) return options.group;
@@ -86,12 +116,14 @@ inline bool CanPair(const std::vector<DesktopWidget>& widgets,
         return false;
     const auto& source = widgets[sourceIndex];
     const auto& target = widgets[targetIndex];
-    if (source.id.empty() || target.id.empty() || source.id == target.id ||
-        !GetOptions(source.type, target.type).Available())
+    const auto options = GetOptions(widgets, sourceIndex, targetIndex, sourceGroupId);
+    if (source.id.empty() || target.id.empty() || source.id == target.id || !options.Available())
         return false;
     // Only an explicitly dragged label can release a child from its current
     // owner. Targets remain standalone; stale or ambiguous ownership rejects.
     if (!CanUseSource(widgets, sourceIndex, sourceGroupId)) return false;
+    if (options.group != Action::BindCollection && options.group != Action::CreateLuaStack &&
+        (target.collectionRenderer || source.collectionRenderer)) return false;
     for (const auto& widget : widgets)
         for (const auto& child : widget.childWidgetIds)
             if (child == target.id) return false;
@@ -165,7 +197,13 @@ bool Apply(std::vector<DesktopWidget>& widgets, std::vector<DockEntry>& dock,
         group.childWidgetIds = {targetId, sourceId};
         group.activeCategoryId = targetId;
         group.dissolveWhenSingle = true;
+        // Only the drop destination can adopt the new group as its source.
+        const bool transferRenderer = collection_renderer::CanTransfer(widgets, targetIndex, group);
+        if (transferRenderer)
+            group.collectionRendererId = widgets[targetIndex].collectionRendererId;
         widgets.push_back(std::move(group));
+        if (transferRenderer)
+            widgets[targetIndex].collectionRendererId.clear();
         DetachGroupedSource(widgets, sourceId, sourceOwnerId);
         widgets[sourceIndex].selected = false;
         widgets[targetIndex].selected = false;
@@ -193,7 +231,7 @@ inline bool Dissolve(std::vector<DesktopWidget>& widgets, size_t groupIndex,
 {
     if (groupIndex >= widgets.size() || !ShouldDissolve(widgets[groupIndex]))
         return false;
-    const auto& group = widgets[groupIndex];
+    auto& group = widgets[groupIndex];
     if (!group.childWidgetIds.empty())
     {
         const auto child = std::find_if(widgets.begin(), widgets.end(),
@@ -211,6 +249,8 @@ inline bool Dissolve(std::vector<DesktopWidget>& widgets, size_t groupIndex,
                 return false;
         child->gridCell = std::move(landing);
         child->gridSpan = group.gridSpan;
+        if (collection_renderer::CanTransfer(widgets, groupIndex, *child))
+            child->collectionRendererId = std::move(group.collectionRendererId);
     }
     widgets.erase(widgets.begin() + static_cast<std::ptrdiff_t>(groupIndex));
     return true;

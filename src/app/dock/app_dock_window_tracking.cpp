@@ -230,9 +230,26 @@ DesktopApp::RequestDockWindowActivation(
         outcome.restored = !wasMinimized;
         return outcome;
     }
-    BeginDockWindowActivationObservation(
-        target, wasMinimized);
-    RequestDockWindowShow(target, wasMinimized);
+    BeginDockWindowActivationObservation(target, wasMinimized);
+    if (wasMinimized && IsIconic(target) && DockRestoreShowCommand(target) == SW_RESTORE)
+    {
+        using namespace snowdesktop::dock_window_rules;
+        const HWND previousForeground = ReadDockRestoreForeground();
+        SetLastError(ERROR_SUCCESS);
+        const BOOL posted = PostMessageW(target, WM_SYSCOMMAND, SC_RESTORE, 0);
+        const DWORD error = posted ? ERROR_SUCCESS : GetLastError();
+        LogDockWindowActivation(target, L"native-restore-request", SC_RESTORE, posted, error);
+        if (posted)
+        {
+            // Let the window procedure finish restoring and selecting foreground.
+            if (auto observation = dockWindowActivationObservations_.find(target);
+                observation != dockWindowActivationObservations_.end())
+                observation->second.foregroundBeforeNativeRestore = previousForeground;
+            return {};
+        }
+    }
+    if (!wasMinimized || IsIconic(target))
+        RequestDockWindowShow(target, wasMinimized);
     const DockWindowActivationOutcome outcome =
         ActivateDockWindowAfterShow(target, wasMinimized);
     UpdateDockWindowActivationObservation(target, outcome);
@@ -370,15 +387,26 @@ void DesktopApp::OnDockWindowActivationObservationTimer(
             IsDockWindowActivationForeground(target, target);
         const bool rootWindowSafe = valid &&
             !ShouldSkipSynchronousWindowActivation(target);
+        const bool iconic = valid && IsIconic(target);
+        const bool closePending = valid && IsDockWindowClosePending(target);
+        const auto& nativeForeground = found->second.foregroundBeforeNativeRestore;
+        if (valid && !closePending && nativeForeground &&
+            snowdesktop::dock_window_rules::HasDockRestoreForegroundHandoff(target, *nativeForeground))
+        {
+            LogDockWindowActivation(target, L"native-restore-handoff");
+            UpdateDockWindowActivationState(target, !iconic, !iconic);
+            CancelDockWindowActivationObservation(target);
+            continue;
+        }
         const bool retryExpired = found->second.Expired(now);
         const auto action =
             snowdesktop::dock_window_rules::
                 ResolveDockWindowActivationObservationAction(
                     valid,
-                    valid && IsDockWindowClosePending(target),
+                    closePending,
                     rootWindowSafe,
                     found->second.awaitingRestore,
-                    valid && IsIconic(target),
+                    iconic,
                     foreground,
                     retryExpired);
         if (action == snowdesktop::dock_window_rules::
@@ -1177,6 +1205,16 @@ void DesktopApp::RefreshDockRunningWindows(
             snowdesktop::dock_window_order::Current().SortWindows(candidate.trackedWindows);
         info.trackedWindows = std::move(candidate.trackedWindows);
         info.documentWindows = std::move(candidate.documentWindows);
+        info.windowMonitors.reserve(info.trackedWindows.size() + info.documentWindows.size());
+        for (const HWND window : info.trackedWindows)
+            info.windowMonitors.emplace_back(window, MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST));
+        for (const HWND document : info.documentWindows)
+        {
+            const HWND frame = snowdesktop::dock_document_proxies::ResolveFrame(document, info.trackedWindows);
+            if (const auto host = std::ranges::find(info.windowMonitors, frame, &std::pair<HWND, HMONITOR>::first);
+                host != info.windowMonitors.end())
+                info.windowMonitors.emplace_back(document, host->second);
+        }
         if (candidate.thumbnail)
             info.minimizedThumbnail = dockWindowThumbnails_.Find(info.window);
         bool refineIdentityArtwork = false;
@@ -1189,6 +1227,12 @@ void DesktopApp::RefreshDockRunningWindows(
                 std::find(old.trackedWindows.begin(), old.trackedWindows.end(), info.window) !=
                     old.trackedWindows.end();
             if (reused[i] || (old.identityKey != info.identityKey && !sameWindow)) continue;
+            if (animatePresence && dockSettings_.runningAreaCurrentMonitorOnly &&
+                old.identityKey == info.identityKey && old.presence.Visible() &&
+                old.windowMonitors != info.windowMonitors)
+                for (const auto& container : containers_)
+                    if (auto* dock = dynamic_cast<DockContainer*>(container.get()))
+                        dock->AnimateRunningMonitorChange(old, info, animationNow);
             info.presence = old.presence;
             info.thumbnailMotion = old.thumbnailMotion;
             refineIdentityArtwork = (old.appUserModelId != info.appUserModelId &&
@@ -1307,6 +1351,7 @@ void DesktopApp::RefreshDockRunningWindows(
             const DockRunningAppInfo& old = dockUnpinnedRunningApps_[i];
             const DockRunningAppInfo& current = runningApps[i];
             if (old.identityKey != current.identityKey ||
+                (dockSettings_.runningAreaCurrentMonitorOnly && old.windowMonitors != current.windowMonitors) ||
                 (dockSettings_.showWindowTitles && (old.trackedWindows != current.trackedWindows ||
                     old.documentWindows != current.documentWindows)))
                 runningLayoutChanged = true;
@@ -1823,13 +1868,12 @@ void DesktopApp::ActivateOrToggleDockTaskWindow(HWND window, RECT anchorScreen)
     HWND target = GetAncestor(window, GA_ROOT);
     if (!target)
         target = window;
-    const bool windowForeground =
-        ResolveDockSemanticForegroundWindow() == target;
-    const auto action =
-        snowdesktop::dock_window_rules::
-            ResolveDockWindowPreviewClickAction(
-                IsIconic(target) != FALSE,
-                windowForeground);
+    namespace windowRules = snowdesktop::dock_window_rules;
+    const auto action = dockWindowTransition_ && dockWindowTransition_->IsActiveFor(target)
+        ? windowRules::ResolveDockTransitionClickAction(windowRules::DockClickAction::None, true,
+            dockWindowTransition_->GetDirection() == DockWindowTransitionDirection::Restore)
+        : windowRules::ResolveDockWindowPreviewClickAction(
+            IsIconic(target) != FALSE, ResolveDockSemanticForegroundWindow() == target);
     const auto anchor = IsRectEmpty(&anchorScreen) ? std::nullopt : std::optional{anchorScreen};
     if (!ActivateOrToggleDockWindow(window, action, nullptr, anchor))
         ActivateDockWindowFromPreview(window);
@@ -2041,6 +2085,7 @@ bool DesktopApp::AdvanceDockRunningAnimations(double nowMilliseconds)
             card.minimized = true;
             card.identityKey = snowdesktop::dock_window_thumbnail::WindowIdentity::Capture(movingWindow).Key();
             card.trackedWindows.push_back(movingWindow);
+            card.windowMonitors.emplace_back(movingWindow, MonitorFromWindow(movingWindow, MONITOR_DEFAULTTONEAREST));
             wchar_t title[512]{};
             GetWindowTextW(movingWindow, title, static_cast<int>(std::size(title)));
             card.title = title;
@@ -2103,10 +2148,10 @@ bool DesktopApp::AdvanceDockRunningAnimations(double nowMilliseconds)
             };
             const float target = restoring ? 0.0f : 1.0f;
             const double progress = windowMotion->progress;
-            // Make room before landing and collapse as the window expands.
-            // The thumbnail picture and card scale together.
+            // Make room before landing, and finish collapsing with the
+            // restored window. The thumbnail picture and card scale together.
             const float amount = std::lerp(app.thumbnailMotion->fromAmount, target,
-                smooth(progress / (restoring ? 0.70 : 0.82)));
+                smooth(restoring ? progress : progress / 0.82));
             // The helper can clear its clock before the host receives its
             // inactive status. Keep the already displayed size on that tick.
             app.presence.SetTransitionAmount(restoring ? std::min(previousAmount, amount)
@@ -2116,7 +2161,8 @@ bool DesktopApp::AdvanceDockRunningAnimations(double nowMilliseconds)
         {
             const bool minimized = generalSettings_.dockEnabled &&
                 !dockSettings_.minimizeWindowsIntoApplicationIcon && IsIconic(app.window);
-            app.presence.SetVisible(minimized, nowMilliseconds, false);
+            app.presence.SetVisible(minimized, nowMilliseconds, animationsEnabled,
+                snowdesktop::animation::RuntimeDurationScale());
             app.thumbnailMotion.reset();
             changed = true;
             dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);

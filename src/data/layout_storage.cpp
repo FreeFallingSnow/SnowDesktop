@@ -84,7 +84,7 @@ JsonValue NumberValue(double value)
     return encoded;
 }
 
-JsonValue EncodeDockLayout(const DockLayoutSettings& settings)
+JsonValue EncodeDockLayout(const DockLayoutSettings& settings, int monitorVisibility = kDefaultBarMonitorVisibility)
 {
     JsonValue encoded;
     encoded.type = JsonValue::Type::Object;
@@ -92,8 +92,10 @@ JsonValue EncodeDockLayout(const DockLayoutSettings& settings)
         {"position", NumberValue(static_cast<int>(settings.position))},
         {"edgeAttached", BooleanValue(settings.edgeAttached)},
         {"edgeCentered", BooleanValue(settings.edgeCentered)},
+        {"singleIsland", BooleanValue(settings.singleIsland)},
         {"edgeDistanceScale", NumberValue(settings.edgeDistanceScale)},
         {"monitorScope", NumberValue(static_cast<int>(settings.monitorScope))},
+        {"monitorVisibility", NumberValue(monitorVisibility)},
         {"showWindowsButton", BooleanValue(settings.showWindowsButton)},
         {"showQuickSearchButton", BooleanValue(settings.showQuickSearchButton)},
         {"showFrequentItems", BooleanValue(settings.showFrequentItems)},
@@ -442,12 +444,18 @@ bool DecodeWidgets(const JsonValue& root, Document& document,
                 path + ".demoIconCategory", record.demoIconCategory,
                 error) ||
             !ReadString(object, "dockIconAssetId", path + ".dockIconAssetId", record.dockIconAssetId, error) ||
+            !ReadInteger(object, "barPosition", path + ".barPosition", record.barPosition, error) ||
+            !ReadInteger(object, "barOrder", path + ".barOrder", record.barOrder, error) ||
+            !ReadInteger(object, "barVisibility", path + ".barVisibility", record.barVisibility, error) ||
+            !ReadBoolean(object, "barShortcut", path + ".barShortcut", record.barShortcut, error) ||
             !ReadString(object, "sourceFolderPath",
                 path + ".sourceFolderPath", record.sourceFolderPath,
                 error) ||
             !ReadString(object, "sourceDesktopItemKey",
                 path + ".sourceDesktopItemKey", record.sourceDesktopItemKey,
                 error) ||
+            !ReadString(object, "collectionRendererId", path + ".collectionRendererId", record.collectionRendererId, error) ||
+            !ReadBoolean(object, "collectionRenderer", path + ".collectionRenderer", record.collectionRenderer, error) ||
             !ReadString(object, "packageId", path + ".packageId",
                 record.packageId, error) ||
             !ReadString(object, "packageSourceProvider",
@@ -658,6 +666,7 @@ bool DecodeDockLayout(const JsonValue& root, Document& document,
         !ReadOptionalFloat(*value, "mergedIconScale", "dockLayout.mergedIconScale", mergedIconScale, error) ||
         !ReadBoolean(*value, "edgeAttached", "dockLayout.edgeAttached", decoded.edgeAttached, error) ||
         !ReadBoolean(*value, "edgeCentered", "dockLayout.edgeCentered", decoded.edgeCentered, error) ||
+        !ReadBoolean(*value, "singleIsland", "dockLayout.singleIsland", decoded.singleIsland, error) ||
         !ReadBoolean(*value, "showWindowsButton", "dockLayout.showWindowsButton", decoded.showWindowsButton, error) ||
         !ReadBoolean(*value, "showQuickSearchButton", "dockLayout.showQuickSearchButton", decoded.showQuickSearchButton, error) ||
         !ReadBoolean(*value, "showFrequentItems", "dockLayout.showFrequentItems", decoded.showFrequentItems, error) ||
@@ -687,6 +696,15 @@ bool DecodeDockLayout(const JsonValue& root, Document& document,
         return Fail(error, "dockLayout.mergedIconScale", "is outside the supported range");
     decoded.position = static_cast<DockPosition>(position);
     decoded.monitorScope = static_cast<DockMonitorScope>(monitorScope);
+    if (value->Find("monitorVisibility"))
+    {
+        int mask = kDefaultBarMonitorVisibility;
+        if (!ReadInteger(*value, "monitorVisibility", "dockLayout.monitorVisibility", mask, error))
+            return false;
+        if (mask < kDefaultBarMonitorVisibility || mask > kAllBarMonitorRoles)
+            return Fail(error, "dockLayout.monitorVisibility", "must be between -1 and 7");
+        document.dockMonitorVisibility = mask;
+    }
     document.dockLayout = decoded;
     return true;
 }
@@ -1060,12 +1078,12 @@ bool NeedsGridInitialization(const Document& document) noexcept
         document.widgets.empty() && document.dockEntries.empty();
 }
 
-std::string SerializeDockLayout(const DockLayoutSettings& settings)
+std::string SerializeDockLayout(const DockLayoutSettings& settings, int monitorVisibility)
 {
     std::ostringstream output;
     output.imbue(std::locale::classic());
     output << std::setprecision(std::numeric_limits<float>::max_digits10);
-    WriteJsonValue(output, EncodeDockLayout(settings));
+    WriteJsonValue(output, EncodeDockLayout(settings, monitorVisibility));
     return output.str();
 }
 

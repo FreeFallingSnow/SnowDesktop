@@ -61,9 +61,7 @@ void InitializeCard(
     card.content.Spacing(10.0);
     card.content.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
     card.title = muxc::TextBlock{};
-    card.title.FontWeight(
-        winrt::Windows::UI::Text::FontWeights::SemiBold());
-    card.title.TextWrapping(mux::TextWrapping::Wrap);
+    presenter_controls::StyleSettingsSectionHeading(card.title);
     card.description = muxc::TextBlock{};
     card.description.Opacity(0.72);
     card.description.FontSize(12);
@@ -323,6 +321,8 @@ struct WidgetsPagePresenter::Impl
     mux::DataTemplate fontAwesomeGlyphTemplate{nullptr};
     muxc::StackPanel root{nullptr};
     muxc::InfoBar feedbackBar{nullptr};
+    muxc::InfoBar workshopSyncBar{nullptr};
+    muxc::Button workshopCopyLogs{nullptr};
     muxc::StackPanel controlRoot{nullptr};
     muxc::TextBlock controlIntroTitle{nullptr};
     muxc::TextBlock controlIntroDescription{nullptr};
@@ -425,6 +425,12 @@ struct WidgetsPagePresenter::Impl
     std::vector<WidgetSourceGroupSnapshot> sources;
     WidgetsPageTaskSnapshot task;
     WidgetsPageFeedbackSnapshot feedback;
+    WidgetsPageFeedbackSnapshot renderedFeedback;
+    WidgetsPageFeedbackSeverity workshopSyncSeverity = WidgetsPageFeedbackSeverity::None;
+    std::wstring workshopSyncAffectedItems;
+    std::wstring workshopSyncLog;
+    bool workshopSyncCacheIssue = false;
+    bool workshopSyncPackageIssue = false;
     std::wstring query;
     std::wstring permissionPackage;
     std::wstring developmentWorkspace;
@@ -452,6 +458,7 @@ struct WidgetsPagePresenter::Impl
     std::vector<std::function<void()>> debugRevokers;
 
     winrt::event_token searchChangedToken{};
+    winrt::event_token workshopCopyLogsToken{};
     winrt::event_token searchCompositionStartedToken{};
     winrt::event_token searchCompositionEndedToken{};
     winrt::event_token allFilterToken{};
@@ -556,12 +563,8 @@ struct WidgetsPagePresenter::Impl
                     L"Workshop install failed")
                 : L("app.settings.invalid", L"Invalid");
         }
-        if (package.canEnable && !package.enabled)
-            return L("app.settings.widgets_disabled", L"Disabled");
-        if (showsVersionSelector || package.development)
+        if (showsVersionSelector || package.development || package.canEnable)
             return {};
-        if (package.canEnable)
-            return L("app.settings.widgets_active", L"In use");
         return L("app.settings.valid", L"Valid");
     }
 
@@ -690,6 +693,14 @@ struct WidgetsPagePresenter::Impl
         feedbackBar.IsOpen(false);
         presenter_controls::BindInfoBarVisibility(feedbackBar);
         root.Children().Append(feedbackBar);
+        workshopSyncBar = muxc::InfoBar{};
+        workshopSyncBar.IsClosable(false);
+        workshopSyncBar.IsOpen(false);
+        workshopCopyLogs = muxc::Button{};
+        workshopCopyLogs.HorizontalAlignment(mux::HorizontalAlignment::Right);
+        workshopSyncBar.ActionButton(workshopCopyLogs);
+        presenter_controls::BindInfoBarVisibility(workshopSyncBar);
+        root.Children().Append(workshopSyncBar);
 
         managementActions = muxc::Grid{};
         managementActions.HorizontalAlignment(mux::HorizontalAlignment::Right);
@@ -820,33 +831,25 @@ struct WidgetsPagePresenter::Impl
         controlRoot = muxc::StackPanel{};
         controlRoot.Spacing(24.0);
         controlRoot.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
-        muxc::StackPanel controlHeader;
-        controlHeader.Spacing(8.0);
-        controlRoot.Children().Append(controlHeader);
         muxc::Border controlIntroCard;
         muxc::StackPanel controlIntroContent;
-        controlIntroContent.Spacing(4.0);
         controlIntroTitle = muxc::TextBlock{};
-        controlIntroTitle.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
-        controlIntroTitle.TextWrapping(mux::TextWrapping::Wrap);
-        muxa::AutomationProperties::SetHeadingLevel(controlIntroTitle,
-            muxa::Peers::AutomationHeadingLevel::Level2);
+        presenter_controls::StyleSettingsSectionHeading(controlIntroTitle);
         controlIntroDescription = MakeSecondaryText(L"");
-        controlIntroContent.Children().Append(controlIntroTitle);
-        controlIntroContent.Children().Append(controlIntroDescription);
-        presenter_controls::InitializeSettingsGroup(
-            controlIntroCard, nullptr, controlIntroContent, cardStyle, true);
-        controlHeader.Children().Append(controlIntroCard);
-
-        muxc::Border agentAccessCard;
-        muxc::StackPanel agentAccessRows;
+        muxc::StackPanel description;
+        description.Spacing(4.0);
+        description.Children().Append(controlIntroTitle);
+        description.Children().Append(controlIntroDescription);
+        muxc::Border descriptionRow;
+        descriptionRow.Child(description);
+        controlIntroContent.Children().Append(descriptionRow);
         agentAccessToggle = muxc::ToggleSwitch{};
         agentAccessRow.Initialize(agentAccessToggle);
-        agentAccessRows.Children().Append(agentAccessRow.root);
-        presenter_controls::UpdateSettingsSubrows(agentAccessRows, 0.0);
+        controlIntroContent.Children().Append(agentAccessRow.root);
+        presenter_controls::UpdateSettingsSubrows(controlIntroContent, 0.0);
         presenter_controls::InitializeSettingsGroup(
-            agentAccessCard, nullptr, agentAccessRows, cardStyle);
-        controlHeader.Children().Append(agentAccessCard);
+            controlIntroCard, nullptr, controlIntroContent, cardStyle);
+        controlRoot.Children().Append(controlIntroCard);
 
         InitializeCard(controlSkillCard, cardStyle, controlRoot);
         controlSkillApplyButton = muxc::Button{};
@@ -1070,6 +1073,14 @@ struct WidgetsPagePresenter::Impl
 
     void HookStaticEvents()
     {
+        workshopCopyLogsToken = workshopCopyLogs.Click([this](const auto&, const auto&) {
+            if (closed || !active || workshopSyncLog.empty()) return;
+            const auto label = CopyText(workshopSyncLog)
+                ? L("app.settings.widgets_cli_copied", L"Copied.")
+                : L("quickNav.copyFailed", L"Copy failed; try again");
+            workshopCopyLogs.Content(winrt::box_value(label));
+            SetAutomation(workshopCopyLogs, label);
+        });
         agentAccessToken = agentAccessToggle.Toggled(
             [this](const auto&, const auto&) {
                 if (!updatingControls && !closed && active && agentAccessChanged)
@@ -1527,10 +1538,6 @@ struct WidgetsPagePresenter::Impl
         {
             appendTag(L("app.settings.widgets_filter_installed", L"Installed"));
         }
-        if (IsDisabledPackage(package))
-        {
-            appendTag(L("app.settings.widgets_disabled", L"Disabled"));
-        }
         if (IsIncludedPackage(package))
         {
             appendTag(L("app.settings.widgets_filter_builtin", L"Included"));
@@ -1568,20 +1575,19 @@ struct WidgetsPagePresenter::Impl
         {
             muxc::RadioButton button;
             PackageFilter value;
-            std::string_view key;
-            std::wstring_view fallback;
+            std::wstring label;
             std::size_t count;
         } items[] = {
             {allFilterButton, PackageFilter::All,
-                "app.settings.widgets_filter_all", L"All", PackageCount()},
+                L("app.settings.widgets_filter_all", L"All"), PackageCount()},
             {installedFilterButton, PackageFilter::Installed,
-                "app.settings.widgets_filter_installed", L"Installed", InstalledPackageCount()},
+                L("app.settings.widgets_filter_installed", L"Installed"), InstalledPackageCount()},
             {disabledFilterButton, PackageFilter::Disabled,
-                "app.settings.widgets_disabled", L"Disabled", disabledCount},
+                L("app.settings.widgets_disabled", L"Disabled"), disabledCount},
             {includedFilterButton, PackageFilter::Included,
-                "app.settings.widgets_filter_builtin", L"Included", IncludedPackageCount()},
+                L("app.settings.widgets_filter_builtin", L"Included"), IncludedPackageCount()},
             {developmentFilterButton, PackageFilter::Development,
-                "app.settings.widgets_filter_development", L"Local development", DevelopmentPackageCount()},
+                L("app.settings.widgets_filter_development", L"Local development"), DevelopmentPackageCount()},
         };
         for (const auto& item : items)
             if (item.value == filter && item.count == 0)
@@ -1591,7 +1597,7 @@ struct WidgetsPagePresenter::Impl
             }
         for (const auto& item : items)
         {
-            const auto label = L(item.key, item.fallback) + L" " + std::to_wstring(item.count);
+            const auto label = item.label + L" " + std::to_wstring(item.count);
             item.button.Content(winrt::box_value(label));
             item.button.Visibility(item.count ? mux::Visibility::Visible : mux::Visibility::Collapsed);
             item.button.IsChecked(item.count != 0 && filter == item.value);
@@ -2674,6 +2680,54 @@ struct WidgetsPagePresenter::Impl
         return displayName;
     }
 
+    std::wstring PackageMetadataText(const InstalledWidgetPackageSnapshot& package,
+        std::wstring_view packageState, const muxc::TextBlock& block) const
+    {
+        const auto subscribers = package.workshopSubscriberAccounts.empty() ? std::wstring{} :
+            FormatValues(L("app.settings.widgets_workshop_subscriber_accounts",
+                L"Subscriber accounts: %s"), {package.workshopSubscriberAccounts});
+        const std::initializer_list<std::wstring_view> parts{
+            package.sourceName, packageState, subscribers};
+        const auto full = JoinMetadata(parts);
+        if (subscribers.empty()) return full;
+        muxc::ToolTipService::SetToolTip(block, winrt::box_value(full));
+        const auto width = block.ActualWidth();
+        if (width <= 0.0) return full;
+
+        muxc::TextBlock measure;
+        measure.FontFamily(block.FontFamily());
+        measure.FontSize(block.FontSize());
+        measure.FontStretch(block.FontStretch());
+        measure.FontStyle(block.FontStyle());
+        measure.FontWeight(block.FontWeight());
+        measure.CharacterSpacing(block.CharacterSpacing());
+        measure.IsTextScaleFactorEnabled(block.IsTextScaleFactorEnabled());
+
+        std::wstring result;
+        std::wstring line;
+        for (const auto part : parts)
+        {
+            if (part.empty()) continue;
+            if (line.empty())
+            {
+                line = part;
+                continue;
+            }
+            auto joined = JoinMetadata({line, part});
+            measure.Text(joined);
+            constexpr auto unconstrained = std::numeric_limits<float>::infinity();
+            measure.Measure({unconstrained, unconstrained});
+            if (measure.DesiredSize().Width <= width)
+                line = std::move(joined);
+            else
+            {
+                result += line + L'\n';
+                line = part;
+            }
+        }
+        return result + line;
+    }
+
     void AddPackageRow(
         const InstalledWidgetPackageSnapshot& package,
         const muxc::StackPanel& targetRows)
@@ -2699,8 +2753,7 @@ struct WidgetsPagePresenter::Impl
         presenter_controls::SettingRow summaryRow;
         summaryRow.Initialize(primaryActions, 0.0);
         summaryRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        summaryRow.SetText(PackageDisplayName(package), JoinMetadata(
-            {package.sourceName, packageState}));
+        summaryRow.SetText(PackageDisplayName(package), PackageMetadataText(package, packageState, summaryRow.help));
         muxc::TextBlock name = summaryRow.label;
         name.FontWeight(
             winrt::Windows::UI::Text::FontWeights::SemiBold());
@@ -2724,18 +2777,34 @@ struct WidgetsPagePresenter::Impl
         muxc::Grid identity;
         identity.ColumnSpacing(12);
         muxc::ColumnDefinition identityName, identityState;
-        identityState.Width(showsVersionSelector
-            ? mux::GridLengthHelper::FromValueAndType(1.0, mux::GridUnitType::Star)
+        const bool hasSubscribers = !package.workshopSubscriberAccounts.empty();
+        identityState.Width(showsVersionSelector || hasSubscribers
+            ? mux::GridLengthHelper::FromValueAndType(hasSubscribers ? 2.0 : 1.0, mux::GridUnitType::Star)
             : mux::GridLengthHelper::Auto());
         identity.ColumnDefinitions().Append(identityName);
         identity.ColumnDefinitions().Append(identityState);
         summaryRow.text.Children().Clear();
         identity.Children().Append(name);
         metadata.VerticalAlignment(mux::VerticalAlignment::Center);
-        metadata.TextWrapping(showsVersionSelector
+        metadata.TextWrapping(showsVersionSelector && !hasSubscribers
             ? mux::TextWrapping::Wrap : mux::TextWrapping::NoWrap);
-        if (showsVersionSelector)
+        if (showsVersionSelector || hasSubscribers)
             metadata.TextAlignment(mux::TextAlignment::Right);
+        if (hasSubscribers)
+        {
+            metadata.TextTrimming(mux::TextTrimming::CharacterEllipsis);
+            const auto token = metadata.SizeChanged([this, packageId = package.packageId, showsVersionSelector](
+                const winrt::Windows::Foundation::IInspectable& sender, const mux::SizeChangedEventArgs& args) {
+                if (closed || args.PreviousSize().Width == args.NewSize().Width) return;
+                if (const auto* current = FindPackage(packageId))
+                {
+                    const auto block = sender.as<muxc::TextBlock>();
+                    const auto state = PackageStateText(*current, showsVersionSelector);
+                    block.Text(PackageMetadataText(*current, state, block));
+                }
+            });
+            revokers.emplace_back([metadata, token] { metadata.SizeChanged(token); });
+        }
         muxc::Grid::SetColumn(metadata, 1);
         identity.Children().Append(metadata);
         summaryRow.text.Children().Append(identity);
@@ -2960,8 +3029,7 @@ struct WidgetsPagePresenter::Impl
                     if (!current)
                         return;
                     RequestUninstall(packageId, PackageDisplayName(*current),
-                        workshopAvailable &&
-                            !current->workshopExternalItemId.empty());
+                        !current->workshopExternalItemId.empty());
                 },
                 revokers);
             detailsBody.Children().Append(uninstall);
@@ -3018,12 +3086,9 @@ struct WidgetsPagePresenter::Impl
                 ? "app.settings.widgets_uninstall_workshop_confirm"
                 : "app.settings.widgets_uninstall_confirm",
             workshop
-                ? L"Unsubscribe and uninstall this component?"
+                ? L"This removes the local copy. When Steam is online and the current account is subscribed, it also cancels that account's subscription. The component returns when a subscribed account signs in."
                 : L"Uninstall this component? Its desktop instances will stop.");
-        const std::wstring primaryButtonText = L(workshop
-                ? "app.settings.widgets_unsubscribe_and_uninstall"
-                : "app.settings.widgets_uninstall",
-            workshop ? L"Unsubscribe and Uninstall" : L"Uninstall");
+        const std::wstring primaryButtonText = L("app.settings.widgets_uninstall", L"Uninstall");
         const std::shared_ptr<CallbackGenerationGate> gate = callbackGate;
         const auto invoke = actions.invoke;
 
@@ -3093,7 +3158,7 @@ struct WidgetsPagePresenter::Impl
             package, static_cast<bool>(binding.versionSelector));
         const std::wstring displayName = PackageDisplayName(package);
         binding.name.Text(displayName);
-        const auto metadata = JoinMetadata({package.sourceName, packageState});
+        const auto metadata = PackageMetadataText(package, packageState, binding.metadata);
         binding.metadata.Text(metadata);
         binding.metadata.Visibility(metadata.empty()
             ? mux::Visibility::Collapsed : mux::Visibility::Visible);
@@ -3339,9 +3404,43 @@ struct WidgetsPagePresenter::Impl
             bar.Severity(ToInfoBarSeverity(feedback.severity));
             bar.Title(title);
             bar.Message(feedback.message);
-            bar.IsOpen(visible);
+            if (feedback != renderedFeedback)
+                bar.IsOpen(visible && (!feedback.managementOnly || bar == feedbackBar));
             SetAutomation(bar, title, feedback.message);
         }
+        renderedFeedback = feedback;
+
+        if (workshopSyncSeverity == WidgetsPageFeedbackSeverity::None)
+        {
+            workshopSyncBar.IsOpen(false);
+            return;
+        }
+        const auto workshopTitle = L("app.settings.widgets_source_steam", L"Steam Workshop");
+        std::wstring workshopMessage;
+        if (workshopSyncSeverity == WidgetsPageFeedbackSeverity::Error)
+            workshopMessage = L("app.settings.widgets_workshop_sync_read_failed",
+                L"Steam's local Workshop cache could not be read. Installed components were kept.");
+        else if (workshopSyncCacheIssue)
+            workshopMessage = L("app.settings.widgets_workshop_sync_partial",
+                L"Some local Workshop records could not be read. Readable entries still sync.");
+        if (workshopSyncPackageIssue)
+        {
+            if (!workshopMessage.empty()) workshopMessage += L" ";
+            workshopMessage += L("app.settings.widgets_workshop_sync_package_issues",
+                L"Some component changes or subscription records could not be applied. Copy the logs for details.");
+        }
+        if (!workshopSyncAffectedItems.empty())
+            workshopMessage += L" " + FormatValues(L("app.settings.widgets_workshop_sync_affected_items",
+                L"Affected Workshop items: %s"), {workshopSyncAffectedItems});
+        workshopSyncBar.Severity(ToInfoBarSeverity(workshopSyncSeverity));
+        workshopSyncBar.Title(workshopTitle);
+        workshopSyncBar.Message(workshopMessage);
+        const auto copyLabel = L("app.settings.widgets_workshop_copy_logs", L"Copy logs");
+        workshopCopyLogs.Content(winrt::box_value(copyLabel));
+        workshopCopyLogs.Visibility(workshopSyncLog.empty() ? mux::Visibility::Collapsed : mux::Visibility::Visible);
+        SetAutomation(workshopCopyLogs, copyLabel);
+        workshopSyncBar.IsOpen(true);
+        SetAutomation(workshopSyncBar, workshopTitle, workshopMessage);
     }
 
     bool ApplySnapshot(const WidgetsPageSnapshot& snapshot)
@@ -3403,6 +3502,11 @@ struct WidgetsPagePresenter::Impl
         diagnostics = snapshot.diagnostics;
         task = snapshot.task;
         feedback = snapshot.feedback;
+        workshopSyncSeverity = snapshot.workshopSyncSeverity;
+        workshopSyncAffectedItems = snapshot.workshopSyncAffectedItems;
+        workshopSyncLog = snapshot.workshopSyncLog;
+        workshopSyncCacheIssue = snapshot.workshopSyncCacheIssue;
+        workshopSyncPackageIssue = snapshot.workshopSyncPackageIssue;
         developerOverridesVisible = snapshot.developerOverridesVisible;
         const bool acceptSearch =
             snapshot.searchRevision >= searchRevision &&
@@ -3768,6 +3872,7 @@ struct WidgetsPagePresenter::Impl
         {
             managementToolbar.SizeChanged(managementToolbarSizeToken);
             searchBox.TextChanged(searchChangedToken);
+            workshopCopyLogs.Click(workshopCopyLogsToken);
             searchBox.TextCompositionStarted(searchCompositionStartedToken);
             searchBox.TextCompositionEnded(searchCompositionEndedToken);
             allFilterButton.Checked(allFilterToken);

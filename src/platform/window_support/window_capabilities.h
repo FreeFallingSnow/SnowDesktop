@@ -13,6 +13,9 @@ enum class Capability : std::uint32_t
     WindowPin = 1u << 1,
     WindowControl = 1u << 2,
     MinimizeAnimation = 1u << 3,
+    ShowDesktopAnimation = 1u << 4,
+    ShowDesktopLayerOrder = 1u << 5,
+    ShowDesktopStagedDock = 1u << 6,
 };
 using CapabilityMask = std::uint32_t;
 constexpr CapabilityMask Mask(Capability capability) noexcept

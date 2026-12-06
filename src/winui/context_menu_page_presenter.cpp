@@ -104,7 +104,9 @@ struct ContextMenuPagePresenter::Impl : std::enable_shared_from_this<Impl>
     }
     explicit Impl(LocalizeCallback l, const mux::Style &style) : localize(std::move(l)), cardStyle(style)
     {
-        root.Spacing(24); root.Margin({0, 0, 0, 12}); content.Spacing(12);
+        root.Spacing(presenter_controls::kSettingsSectionSpacing);
+        root.Margin({0, 0, 0, 12});
+        content.Spacing(12);
         groups.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
         groups.ItemsSource(cardItems);
         groups.Layout(muxc::StackLayout());
@@ -179,7 +181,7 @@ struct ContextMenuPagePresenter::Impl : std::enable_shared_from_this<Impl>
             });
         });
         revoke.push_back([c = expandAllExtensions, allChanged] { c.Toggled(allChanged); });
-        heading.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
+        presenter_controls::StyleSettingsSectionHeading(heading);
         heading.VerticalAlignment(mux::VerticalAlignment::Center);
         muxc::StackPanel titleRow; titleRow.Orientation(muxc::Orientation::Horizontal); titleRow.Spacing(12);
         titleRow.Children().Append(heading);
@@ -190,7 +192,7 @@ struct ContextMenuPagePresenter::Impl : std::enable_shared_from_this<Impl>
         refreshStatus.FontSize(12); refreshStatus.Opacity(0.7); refreshStatus.VerticalAlignment(mux::VerticalAlignment::Center);
         refreshIndicator.Children().Append(refreshRing); refreshIndicator.Children().Append(refreshStatus);
         titleRow.Children().Append(refreshIndicator);
-        managementSection.Spacing(8);
+        managementSection.Spacing(presenter_controls::kSettingsHeadingGap);
         managementSection.Children().Append(titleRow);
         SetRefreshing(false);
         tabs.Items().Append(objectsTab); tabs.Items().Append(backgroundTab); tabs.SelectedItem(objectsTab);

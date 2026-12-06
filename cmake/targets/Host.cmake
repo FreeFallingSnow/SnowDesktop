@@ -1,5 +1,10 @@
 add_subdirectory(third_party/libical EXCLUDE_FROM_ALL)
 
+list(APPEND SNOWDESKTOP_SOURCES
+    src/widget/runtime/widget_shared_work.cpp
+    src/widget/runtime/widget_shared_work_host.cpp
+)
+
 add_executable(SnowDesktop WIN32
     ${SNOWDESKTOP_SOURCES}
     src/resources/resource.rc
@@ -100,6 +105,8 @@ function(snowdesktop_configure_host target)
             "${CMAKE_SOURCE_DIR}/third_party/libical/LICENSES/MPL-2.0.txt" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/libical-LICENSE.txt"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/puff/puff.h" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/puff-LICENSE.txt"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/third_party/intel-dptf/LICENSE.txt" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/Intel-DPTF-LICENSE.txt"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/html2md/COPYING" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/html2md-LICENSE.txt")
 endfunction()

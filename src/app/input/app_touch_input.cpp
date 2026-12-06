@@ -82,6 +82,7 @@ struct ScrollTarget
     bool lua = false;
     bool moveWidget = false;
     bool directWidgetDrag = false;
+    bool verticalStackSwipeOnly = false;
     std::optional<bool> fanScrollTarget;
     std::wstring widgetId;
     std::wstring stackId;
@@ -149,6 +150,8 @@ void DesktopApp::ObserveDesktopTouch(HWND window, UINT message, WPARAM pointer, 
 {
     if (snowdesktop::private_pointer::Active() || touchOle::IsRelayMouseMessage(message)) return;
     const bool touched = touch::Observe(message, pointer);
+    if (touched && message == WM_POINTERDOWN && IS_POINTER_PRIMARY_WPARAM(pointer))
+        snowdesktop::modern_menu::ResetMenuTouchTap();
     static thread_local bool visualTouchMode = false;
     if (visualTouchMode != touch::touchMode)
     {
@@ -349,6 +352,11 @@ bool DesktopApp::HandleTouchScroll(HWND window, UINT message, WPARAM pointer, LP
         if (!ScreenToClient(hwnd_, &desktop)) return false;
         if (window == hwnd_) ActivateInlineFolderPreviewAtPoint(desktop);
         ScrollTarget target;
+        const auto bindNativeStack = [&](const DesktopWidget& widget) {
+            if (!IsPresentedStackStorage(widget)) return;
+            const auto stack = snowdesktop::lua_stack::Owner(widgets_, widget.id);
+            target.stackId = widgets_[stack].id;
+        };
         const auto nativeTarget = [&](WidgetContainer& view, bool desktopOwner = false) {
             const auto& owner = *view.GetWidgetData();
             target.widgetId = GetContainerWidgetId(&view);
@@ -365,6 +373,7 @@ bool DesktopApp::HandleTouchScroll(HWND window, UINT message, WPARAM pointer, LP
             if (hit != WidgetHit::Content || target.horizontal) return;
             const RECT viewport = view.GetContentViewportRect();
             if (!PtInRect(&viewport, desktop)) return;
+            if (desktopOwner) bindNativeStack(owner);
             target.vertical = view.GetMaxScrollOffset() > 0;
             const auto& slots = view.GetSlots();
             target.draggable = std::any_of(slots.begin(), slots.end(), [&](const auto& slot) {
@@ -408,6 +417,8 @@ bool DesktopApp::HandleTouchScroll(HWND window, UINT message, WPARAM pointer, LP
             CategorizedPopupScope scope(categorized, GetCategorizedPopupFrame(bounds));
             if (categorized) nativeTarget(*categorized);
             else if (const auto* component = GetFolderPreviewComponent()) target.widgetId = component->id;
+            else if (dockFolderPopupOpen_ && dockFolderPopupContainer_)
+                target.widgetId = GetContainerWidgetId(dockFolderPopupContainer_.get());
             else target.widgetId = popup->id;
             const RECT content = GetCollectionPopupContentRect(bounds);
             if (folderPreview_ && folderPreview_->inlineBounds &&
@@ -429,6 +440,12 @@ bool DesktopApp::HandleTouchScroll(HWND window, UINT message, WPARAM pointer, LP
             }
             if (!target.horizontal && (fan || PtInRect(&content, desktop)))
             {
+                if (const auto owner = FindWidgetIndexById(target.widgetId);
+                    owner < widgets_.size() && !popupAnchoredToDock_ && IsCollectionPopupInteractive())
+                {
+                    bindNativeStack(widgets_[owner]);
+                    target.verticalStackSwipeOnly = !target.stackId.empty();
+                }
                 const bool popupScrolls = fan
                     ? snowdesktop::collection_popup_layout::FanMaximumScroll(
                         FileDropMemberLayout(*popup, nullptr).Count(GetPopupItemCount(*popup)),
@@ -472,8 +489,10 @@ bool DesktopApp::HandleTouchScroll(HWND window, UINT message, WPARAM pointer, LP
                     {
                         target.widgetId = owner.id;
                         target.moveWidget = !target.draggable;
-                        if (owner.type == DesktopWidgetType::LuaStack && owner.childWidgetIds.size() > 1)
-                            target.stackId = owner.id;
+                        const auto stack = owner.type == DesktopWidgetType::LuaStack ? index :
+                            snowdesktop::lua_stack::Owner(widgets_, owner.id);
+                        if (stack < widgets_.size() && widgets_[stack].childWidgetIds.size() > 1)
+                            target.stackId = widgets_[stack].id;
                     }
                 }
             }
@@ -522,7 +541,8 @@ bool DesktopApp::HandleTouchScroll(HWND window, UINT message, WPARAM pointer, LP
         taps.Reset();
         gesture.horizontal = std::abs(dx) > std::abs(dy);
         const bool ownsScroll = gesture.horizontal ? gesture.target.horizontal : gesture.target.vertical;
-        const bool changesPage = !ownsScroll && !gesture.target.stackId.empty();
+        const bool changesPage = !ownsScroll && !gesture.target.stackId.empty() &&
+            (!gesture.horizontal || !gesture.target.verticalStackSwipeOnly);
         const bool dragItem = gesture.target.draggable &&
             (contact.Held() || (!ownsScroll && !changesPage));
         if (dragItem || gesture.target.directWidgetDrag || (gesture.target.moveWidget && contact.Held()))
@@ -547,10 +567,16 @@ bool DesktopApp::HandleTouchScroll(HWND window, UINT message, WPARAM pointer, LP
         const int pixels = gesture.horizontal ? screen.x - contact.last.x : screen.y - contact.last.y;
         if (pixels)
         {
-            const touch::RoutedTouch scope(contact.start, 0, gesture.target.lua
+            const auto stack = FindWidgetIndexById(gesture.target.stackId);
+            const std::wstring active = stack < widgets_.size() ? widgets_[stack].activeCategoryId : L"";
+            const auto stackId = gesture.target.stackId;
+            const touch::RoutedTouch scope(contact.start, 0, gesture.target.lua || !stackId.empty()
                 ? std::optional<bool>(gesture.horizontal) : std::nullopt);
             OnMouseWheel(touch::PanWheel(pixels), MAKELPARAM(contact.start.x, contact.start.y),
                 gesture.target.fanScrollTarget);
+            const auto rebound = FindWidgetIndexById(stackId);
+            if (rebound < widgets_.size() && widgets_[rebound].activeCategoryId != active)
+                gesture.action = Action::Consumed;
         }
     }
     contact.last = screen;

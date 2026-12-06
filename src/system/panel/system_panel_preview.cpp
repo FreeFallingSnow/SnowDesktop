@@ -4,6 +4,7 @@
 #include "system_panel_model.h"
 #include "system/calendar/system_calendar_editor.h"
 #include "system/controls/system_control_prompt.h"
+#include "system/status_bar/status_bar_settings.h"
 #include "system/calendar/calendar_display.h"
 #include "common/l10n.h"
 #include "ui/preview/preview_png_writer.h"
@@ -79,9 +80,13 @@ struct PreviewState
     StatusBarSettings savedTraySettings;
     tray::Snapshot tray;
     wr::WidgetCpuDataSnapshot cpu;
+    std::optional<wr::WidgetCpuTelemetryDataSnapshot> cpuTelemetry;
     wr::WidgetMemoryDataSnapshot memory;
     wr::WidgetGpuDataSnapshot gpu;
+    wr::WidgetGpuTelemetryDataSnapshot gpuTelemetry;
+    std::string gpuPreference;
     wr::WidgetNetworkTrafficDataSnapshot traffic;
+    wr::WidgetStorageIoDataSnapshot diskIo;
     wr::WidgetResourceHistory history;
     std::int64_t now = 100000;
 };
@@ -126,22 +131,32 @@ void FillResourceFixture(PreviewState& state, std::string_view preset)
 {
     state.cpu.available = true; state.cpu.warmingUp = false; state.cpu.usagePercent = preset == "idle" ? 0 : 13;
     state.cpu.logicalProcessors = 24; state.cpu.name = "Example 24-thread processor";
+    if (preset != "warming" && preset != "unavailable")
+        state.cpuTelemetry = wr::WidgetCpuTelemetryDataSnapshot{{58., 3750., 32.6}, state.now};
     state.memory.available = true; state.memory.totalBytes = 32ull << 30; state.memory.usedBytes = 12ull << 30;
     state.memory.freeBytes = 20ull << 30; state.memory.commitUsedBytes = 18ull << 30; state.memory.commitLimitBytes = 48ull << 30;
     state.traffic.available = true; state.traffic.warmingUp = false; state.traffic.connected = true;
     state.traffic.downloadBytesPerSecond = 2560000; state.traffic.uploadBytesPerSecond = 128000;
     state.traffic.receivedBytes = 12ull << 30; state.traffic.sentBytes = 1ull << 30;
-    state.gpu.available = true; state.gpu.warmingUp = false;
+    state.diskIo.available = true; state.diskIo.warmingUp = false; state.diskIo.timestampMs = state.now;
+    state.diskIo.readBytesPerSecond = 4ull << 20; state.diskIo.writeBytesPerSecond = 2ull << 20;
+    state.gpu.available = true; state.gpu.warmingUp = false; state.gpu.timestampMs = state.now;
     for (int i = 0; i < 2; ++i)
     {
         wr::WidgetGpuAdapterDataSnapshot adapter;
         adapter.id = "gpu-preview-" + std::to_string(i);
+        adapter.persistentId = "physical-preview-" + std::to_string(i);
         adapter.name = i ? "Example integrated GPU" : "Example discrete GPU";
         adapter.usageAvailable = adapter.dedicatedUsageAvailable = adapter.sharedUsageAvailable = !(i && preset == "gpu-partial");
-        adapter.usagePercent = i ? 61 : 23; adapter.dedicatedMemoryBytes = i ? 0 : 8ull << 30;
-        adapter.dedicatedUsedBytes = i ? 0 : 2ull << 30; adapter.sharedUsedBytes = (i ? 512ull : 128ull) << 20;
+        adapter.usagePercent = i ? 61 : 23;
+        const bool dedicated = !i && preset != "memory-no-vram";
+        adapter.dedicatedMemoryBytes = dedicated ? 8ull << 30 : 0;
+        adapter.dedicatedUsedBytes = dedicated ? 2ull << 30 : 0;
+        adapter.sharedUsedBytes = (i ? 512ull : 128ull) << 20;
+        adapter.temperatureCelsius = i ? 45. : 62.;
         state.gpu.adapters.push_back(std::move(adapter));
     }
+    state.gpuTelemetry = {{{"gpu-preview-0", 48.2, 2137.}}, state.now};
     for (int i = 0; i <= 60; ++i)
     {
         const auto time = state.now - 60000 + i * 1000;
@@ -155,7 +170,12 @@ void FillResourceFixture(PreviewState& state, std::string_view preset)
             i == 60 ? 128000. : 60000. + (i % 8) * 10000});
         for (int gpu = 0; gpu < 2; ++gpu)
             state.history.Append("system.gpu", "gpu-preview-" + std::to_string(gpu), {time,
-                preset == "gpu-partial" && gpu ? std::nullopt : std::optional<double>(gpu ? 61 : 23), {}});
+                preset == "gpu-partial" && gpu ? std::nullopt : std::optional<double>(gpu ? 61 : 23),
+                gpu || preset == "memory-no-vram" ? std::nullopt : std::optional<double>(i == 60 ? 25. : 18. + i % 7)});
+        state.history.Append("system.cpu.telemetry", {}, {time, i == 60 ? 32.6 : 19. + i % 9 * 2.3, 58.});
+        state.history.Append("system.gpu.telemetry", "gpu-preview-0", {time, i == 60 ? 48.2 : 32. + i % 7 * 3.7, 2137.});
+        state.history.Append("system.storage.io", {}, {time,
+            i == 60 ? 4194304. : 524288. * (1 + i % 7), i == 60 ? 2097152. : 262144. * (1 + i % 5)});
     }
     if (preset == "warming" || preset == "unavailable")
     {
@@ -259,9 +279,13 @@ SystemPanelSource FixtureSource(const std::shared_ptr<PreviewState>& state)
     };
     source.artwork = [] { return std::optional<wr::WidgetMediaArtworkDataSnapshot>{}; };
     source.cpu = [state] { ++state->reads; return state->cpu; };
+    source.cpuTelemetry = [state] { ++state->reads; return state->cpuTelemetry; };
     source.memory = [state] { ++state->reads; return state->memory; };
     source.gpu = [state] { ++state->reads; return state->gpu; };
+    source.gpuTelemetry = [state] { ++state->reads; return state->gpuTelemetry; };
+    source.gpuSelectionChanged = [state](std::string id) { state->gpuPreference = std::move(id); };
     source.traffic = [state] { ++state->reads; return state->traffic; };
+    source.diskIo = [state] { ++state->reads; return state->diskIo; };
     source.history = [state](auto topic, auto identity) { ++state->reads; return state->history.Read(topic, identity); };
     source.now = [state] { return state->now; };
     source.tray = [state] { ++state->reads; return state->tray; };
@@ -2642,7 +2666,7 @@ native_component_preview::Result ExportSystemPanelPreview(const native_component
             std::vector<std::string>{"overview","bluetooth-off","audio","brightness","wifi","bluetooth","media","power","power-actions","unavailable","projection","hotspot","awake","vpn","quick-manage",
                 "audio-many","wifi-many","bluetooth-many","media-empty","overview-bottom","audio-many-bottom","system-menu","system-menu-confirmation"} :
             trayPanel ? std::vector<std::string>{"grid","updated","manage","empty","connecting","unavailable"} :
-            resources ? std::vector<std::string>{"cpu","memory","gpu","traffic","idle","warming","unavailable","gap","gpu-partial"} :
+            resources ? std::vector<std::string>{"cpu","memory","memory-no-vram","gpu","processor-power","traffic","disk-io","idle","warming","unavailable","gap","gpu-partial"} :
             std::vector<std::string>{"empty","agenda"};
         const auto trayFixture = trayPanel ? TrayFixture() : tray::Snapshot{};
         for (const auto& outputPreset : presets)
@@ -2675,8 +2699,9 @@ native_component_preview::Result ExportSystemPanelPreview(const native_component
                 }
             }
             const auto action = systemMenu ? StatusBarAction::SystemMenu : controls ? StatusBarAction::ControlCenter : trayPanel ? StatusBarAction::Tray :
-                calendarPanel ? StatusBarAction::Calendar : preset == "memory" ? StatusBarAction::Memory :
+                calendarPanel ? StatusBarAction::Calendar : preset.starts_with("memory") ? StatusBarAction::Memory :
                 preset == "gpu" || preset == "gpu-partial" ? StatusBarAction::Gpu :
+                preset == "processor-power" ? StatusBarAction::ProcessorPower : preset == "disk-io" ? StatusBarAction::DiskIo :
                 preset == "traffic" ? StatusBarAction::Traffic : StatusBarAction::Cpu;
             SystemPanelModel model(FixtureSource(state),settings,action);std::string renderedHover;
             model.Refresh(available,availableWidth);
@@ -2761,18 +2786,47 @@ native_component_preview::Result ExportSystemPanelPreview(const native_component
             if (resources)
             {
                 const bool missing = preset == "warming" || preset == "unavailable" || preset == "gpu-partial";
+                const bool noVram = preset == "memory-no-vram";
                 const auto& chart = Node(scene,"resource.chart");
-                Require(chart.paths.size() == (missing ? 0u : preset == "gap" ? 3u : preset == "traffic" ? 2u : 1u),
+                const bool paired = action == StatusBarAction::Memory || action == StatusBarAction::ProcessorPower ||
+                    action == StatusBarAction::Traffic || action == StatusBarAction::DiskIo;
+                Require(chart.paths.size() == (missing ? 0u : preset == "gap" ? 3u : paired && !noVram ? 2u : 1u),
                     "resource graph bridged unavailable samples or omitted a valid trace");
                 Require(chart.bounds.left==0&&chart.bounds.top==0&&chart.bounds.right==scene.width&&chart.fillPaths&&
                     Node(scene,"resource.title").bounds.top>=chart.bounds.bottom&&chart.dashedPaths.size()==chart.paths.size(),
                     "resource chart lost its full-width top position, fill or per-segment channel style");
-                if(preset=="traffic")Require(!chart.dashedPaths.front()&&chart.dashedPaths.back()&&
-                    Node(scene,"resource.legend:1").dashedPaths==std::vector<bool>{true},"upload trace or its legend is not dashed");
+                if (paired)
+                    Require(!chart.dashedPaths.front() && (noVram || chart.dashedPaths.back()) &&
+                        Node(scene,"resource.legend:1").dashedPaths == std::vector<bool>{true} &&
+                        Node(scene,"resource.legend:1.label").bounds.top == Node(scene,"resource.title").bounds.top &&
+                        std::abs(Node(scene,"resource.legend:1.label").bounds.right - (scene.width - 16.f)) < .1f &&
+                        chart.paths.front().size() > 1 && chart.paths.back().size() > 1,
+                        "paired traces must use a right-aligned same-row solid and dashed legend");
+                if (noVram)
+                    Require(Node(scene,"resource.card:4").text == L"—" && Node(scene,"resource.card:5").text == L"—",
+                        "an adapter without dedicated VRAM must not invent capacity or usage");
+                if (preset == "gpu")
+                {
+                    const auto& selector = Node(scene,"gpu.select");
+                    Require(selector.bounds.left > Node(scene,"resource.title").bounds.right + 10.f &&
+                        selector.bounds.right == scene.width - 16.f && selector.tooltip == selector.text,
+                        "the GPU selector frame must fit its short model name and stay right aligned");
+                }
                 const auto value = Node(scene,"resource.card:0").text;
                 Require((!missing || value == L"—") && (preset != "idle" || value == L"0%"),
                     "resource panel conflated a valid zero with unavailable data");
-                Require(state->subscriptions.size() == 1, "resource preview subscribed to unrelated sampling topics");
+                std::set<std::string> topics;
+                switch (action)
+                {
+                case StatusBarAction::Cpu: topics = {"system.cpu", "system.cpu.telemetry"}; break;
+                case StatusBarAction::Gpu: topics = {"system.gpu", "system.gpu.telemetry"}; break;
+                case StatusBarAction::Memory: topics = {"system.memory", "system.gpu"}; break;
+                case StatusBarAction::ProcessorPower: topics = {"system.cpu.telemetry", "system.gpu.telemetry", "system.gpu"}; break;
+                case StatusBarAction::DiskIo: topics = {"system.storage.io"}; break;
+                default: topics = {"system.network.traffic"}; break;
+                }
+                Require(state->subscriptions == topics,
+                    "resource preview subscribed to unrelated sampling topics");
             }
             const int width = static_cast<int>(std::ceil(scene.width*scale));
             const int height = static_cast<int>(std::ceil(scene.height*scale));
@@ -2823,8 +2877,28 @@ native_component_preview::Result ExportSystemPanelPreview(const native_component
             if (calendarPanel && preset == "agenda") CheckCalendarResponsive();
             if (calendarPanel && preset == "agenda") {CheckTimePickerInput();CheckCalendarManagement();CheckCalendarSeriesManagement();CheckCalendarPageVisuals(device,text,request,result,appearance,background,stage);}
             if (resources && preset == "gpu")
+            {
                 Require(model.Invoke("gpu.select") && model.Invoke("gpu:gpu-preview-1") &&
-                    Node(model.View(),"resource.card:0").text == L"61%", "GPU selection did not switch reading and history");
+                    Node(model.View(),"resource.card:0").text == L"61%" &&
+                    state->gpuPreference == "physical-preview-1", "GPU selection did not switch readings and save the device preference");
+                auto reopenedState = std::make_shared<PreviewState>();
+                FillResourceFixture(*reopenedState, preset);
+                auto& adapter = reopenedState->gpu.adapters[1];
+                adapter.id = "gpu-preview-reenumerated";
+                reopenedState->history.Append("system.gpu", adapter.id, {reopenedState->now, 61.0, {}});
+                auto restoredSettings = settings;
+                restoredSettings.gpuAdapterId = state->gpuPreference;
+                JsonValue stored;
+                StatusBarSettings decodedSettings;
+                Require(ParseJson(EncodeStatusBarSettings(restoredSettings), stored) &&
+                    DecodeStatusBarSettings(stored, decodedSettings) &&
+                    decodedSettings.gpuAdapterId == state->gpuPreference, "GPU selection did not round-trip through settings");
+                SystemPanelModel reopened(FixtureSource(reopenedState), decodedSettings, StatusBarAction::Gpu);
+                reopened.Refresh(available);
+                Require(Node(reopened.View(),"resource.card:0").text == L"61%" &&
+                    reopened.Invoke("gpu.select") && reopened.Invoke("gpu.auto") && reopenedState->gpuPreference.empty(),
+                    "the saved GPU preference did not survive re-enumeration or could not be cleared");
+            }
             if(resources&&preset=="cpu")CheckChartAndSwitchPixels(device,text,request,appearance,background);
             model.Close(); const auto reads = state->reads; model.Refresh(available); model.Close();
             Require(state->subscriptions.empty() && state->closes == 1 && state->reads == reads,

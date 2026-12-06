@@ -64,6 +64,7 @@ public:
         std::vector<std::wstring> images, ContentDigest digest);
     bool PrewarmPending();
     std::size_t PreparedBytes() const noexcept;
+    void DiscardPreparedImages();
 
     // A replacement Lua VM has its own budget until it takes over.
     void RegisterInstance(const void* vm, bool ignoreQuota);
@@ -97,6 +98,7 @@ public:
     // that surface's demands; a static cached surface retains its last demand.
     void BeginFrame(const std::string& owner);
     void ForgetOwner(const std::string& prefix);
+    bool HasRenderDemand(const std::string& key) const noexcept;
     const PackageImageSource* Request(const std::string& key,
         const std::string& owner, double rasterScale,
         Clock::time_point now = Clock::now(), bool synchronous = false);

@@ -5,12 +5,22 @@
 #include "common/json_value.h"
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
 #include <locale>
+#include <set>
 #include <sstream>
 #include <utility>
 
 namespace snowdesktop
 {
+namespace
+{
+bool ValidStatusBarReadoutMode(StatusBarReadoutMode mode, const StatusBarReadoutField& field)
+{
+    return mode >= StatusBarReadoutMode::Adaptive && static_cast<int>(mode) < field.ChoiceCount();
+}
+}
+
 void NormalizeStatusBarSettings(StatusBarSettings& value)
 {
     // Earlier development builds accepted side bars. Retain their other
@@ -28,20 +38,58 @@ void NormalizeStatusBarSettings(StatusBarSettings& value)
             monitor->scale = std::isfinite(*monitor->scale) ? std::clamp(*monitor->scale, .75f, 3.f) : 1.f;
         if (monitor->edgeRevealGesture)
             monitor->edgeRevealGesture = *monitor->edgeRevealGesture == 0 ? 0 : 1;
+        for (const auto* field : kStatusBarReadoutFields)
+        {
+            auto& mode = monitor->*(field->overrideMember);
+            if (mode && !ValidStatusBarReadoutMode(*mode, *field)) mode.reset();
+        }
     }
     const StatusBarSettings defaults;
-    const auto normalizeOrder = [](auto& items, const auto& supported) {
+    using WidgetKeyFilter = bool (*)(std::string_view) noexcept;
+    const auto normalizeOrder = [](auto& items, const auto& supported, WidgetKeyFilter widgetKey = nullptr) {
         std::vector<std::string> result;
+        auto widgetSlots = kMaxStatusBarOrderEntries - supported.size();
         for (const auto& item : items)
-            if (std::find(supported.begin(), supported.end(), item) != supported.end() &&
-                std::find(result.begin(), result.end(), item) == result.end()) result.push_back(item);
+        {
+            if (std::find(result.begin(), result.end(), item) != result.end()) continue;
+            if (std::find(supported.begin(), supported.end(), item) != supported.end())
+                result.push_back(item);
+            else if (widgetKey && widgetSlots && widgetKey(item))
+            {
+                result.push_back(item);
+                --widgetSlots;
+            }
+        }
         for (const auto& item : supported)
             if (std::find(result.begin(), result.end(), item) == result.end()) result.push_back(item);
         items = std::move(result);
     };
-    normalizeOrder(value.leftOrder, defaults.leftOrder);
+    normalizeOrder(value.leftOrder, defaults.leftOrder, IsStatusBarLeadingWidgetKey);
     normalizeOrder(value.rightOrder, defaults.rightOrder);
-    normalizeOrder(value.metricOrder, defaults.metricOrder);
+    normalizeOrder(value.metricOrder, defaults.metricOrder, IsStatusBarMetricWidgetKey);
+    const auto validAppNameAnchor = [&](std::string_view key) {
+        return std::ranges::find(defaults.leftOrder, key) != defaults.leftOrder.end() ||
+            std::ranges::find(defaults.metricOrder, key) != defaults.metricOrder.end() ||
+            IsStatusBarLeadingWidgetKey(key) || IsStatusBarMetricWidgetKey(key);
+    };
+    for (auto* anchor : {&value.foregroundAppNameBefore, &value.foregroundAppNameAfter})
+        if (!anchor->empty() && !validAppNameAnchor(*anchor)) anchor->clear();
+    if (value.foregroundAppNameAfter == value.foregroundAppNameBefore)
+        value.foregroundAppNameAfter.clear();
+    for (const auto& field : kStatusBarItemMonitorVisibilityFields)
+    {
+        int& selection = value.itemMonitorVisibility.*(field.member);
+        if (selection <= 0 || selection > kAllBarMonitorRoles)
+            selection = kAllBarMonitorRoles;
+    }
+    for (const auto* field : kStatusBarReadoutFields)
+    {
+        auto& mode = value.*(field->member);
+        if (!ValidStatusBarReadoutMode(mode, *field)) mode = StatusBarReadoutMode::Adaptive;
+    }
+    if (value.gpuAdapterId.size() > 64 || std::any_of(value.gpuAdapterId.begin(), value.gpuAdapterId.end(), [](char ch) {
+        return !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-');
+    })) value.gpuAdapterId.clear();
     // Quick controls are opted into through the control-center visibility
     // editor. Never append a supported-but-missing control: new controls stay
     // hidden instead of appearing in every existing layout.
@@ -66,6 +114,23 @@ void NormalizeStatusBarSettings(StatusBarSettings& value)
                 normalized.push_back(item);
         *items = std::move(normalized);
     }
+    std::set<std::string> assigned(value.pinnedTrayItems.begin(), value.pinnedTrayItems.end());
+    std::set<int> panelIds;
+    std::size_t assignedCount = 0;
+    std::vector<TrayPanelSettings> panels;
+    for (auto& panel : value.trayPanels)
+    {
+        if (panel.id <= 0 || panel.id > kMaxTrayPanelId || !panelIds.insert(panel.id).second) continue;
+        std::erase_if(panel.items, [&](const std::string& item) {
+            if (item.empty() || item.size() > 4096 || assignedCount >= kMaxGroupedTrayItems ||
+                !assigned.insert(item).second)
+                return true;
+            ++assignedCount;
+            return false;
+        });
+        if (!panel.items.empty()) panels.push_back(std::move(panel));
+    }
+    value.trayPanels = std::move(panels);
 }
 
 bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
@@ -73,9 +138,17 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
     if (!input.IsObject()) return false;
     StatusBarSettings value;
     if (!ReadBarMonitorOverride(input, "lastMonitorOverride", value.lastMonitorOverride) ||
-        !ReadBarMonitorOverride(input, "otherMonitorOverride", value.otherMonitorOverride))
+        !ReadBarMonitorOverride(input, "otherMonitorOverride", value.otherMonitorOverride) ||
+        !DecodeBarMonitorThemes(input, "lastMonitorThemes", value.lastMonitorThemes, true) ||
+        !DecodeBarMonitorThemes(input, "otherMonitorThemes", value.otherMonitorThemes, true))
         return false;
     bool valid = true;
+    for (const auto* monitor : {&value.lastMonitorOverride, &value.otherMonitorOverride})
+        for (const auto* field : kStatusBarReadoutFields)
+        {
+            const auto& mode = monitor->*(field->overrideMember);
+            if (mode && !ValidStatusBarReadoutMode(*mode, *field)) valid = false;
+        }
     int sceneVersion = 1;
     if (const auto* version = input.Find("sceneRulesVersion"))
     {
@@ -90,6 +163,28 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
             else value.*member = field->boolean;
         }
     });
+    for (const auto* field : kStatusBarReadoutFields)
+        if (const auto* stored = input.Find(field->key))
+        {
+            if (!stored->IsNumber() || stored->number < 0 || stored->number >= field->ChoiceCount() ||
+                std::floor(stored->number) != stored->number) valid = false;
+            else value.*(field->member) = static_cast<StatusBarReadoutMode>(static_cast<int>(stored->number));
+        }
+    if (const auto* field = input.Find("gpuAdapterId"))
+    {
+        if (!field->IsString()) return false;
+        value.gpuAdapterId = field->string;
+    }
+    if (const auto* field = input.Find("foregroundAppNameBefore"))
+    {
+        if (!field->IsString()) return false;
+        value.foregroundAppNameBefore = field->string;
+    }
+    if (const auto* field = input.Find("foregroundAppNameAfter"))
+    {
+        if (!field->IsString()) return false;
+        value.foregroundAppNameAfter = field->string;
+    }
     if (const auto* field = input.Find("position"))
     {
         if (!field->IsNumber() || field->number < 0 || field->number > 3 ||
@@ -107,6 +202,18 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
         if (!field->IsNumber() || field->number < 0 || field->number > kAllBarMonitorRoles ||
             std::floor(field->number) != field->number) return false;
         value.monitorVisibility = static_cast<int>(field->number);
+    }
+    if (const auto* scopes = input.Find("itemMonitorVisibility"))
+    {
+        if (!scopes->IsObject()) return false;
+        for (const auto& field : kStatusBarItemMonitorVisibilityFields)
+        {
+            const auto* selection = scopes->Find(field.key);
+            if (!selection) continue;
+            if (!selection->IsNumber() || selection->number < 1 || selection->number > kAllBarMonitorRoles ||
+                std::floor(selection->number) != selection->number) return false;
+            value.itemMonitorVisibility.*(field.member) = static_cast<int>(selection->number);
+        }
     }
     if (const auto* field = input.Find("scale"))
     {
@@ -142,8 +249,8 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
         value.appWindow = {true, value.theme};
         value.theme = value.noWindow.theme;
     }
-    const auto readList = [&](const char* key, auto& list) {
-        if (const auto* field = input.Find(key))
+    const auto readList = [&](const JsonValue& object, const char* key, auto& list) {
+        if (const auto* field = object.Find(key))
         {
             if (!field->IsArray() || field->array.size() > 512) { valid = false; return; }
             list.clear();
@@ -152,19 +259,43 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
                 else list.push_back(item.string);
         }
     };
-    readList("pinnedTrayItems", value.pinnedTrayItems);
-    readList("trayOrder", value.trayOrder);
-    readList("quickControlOrder", value.quickControlOrder);
+    readList(input, "pinnedTrayItems", value.pinnedTrayItems);
+    readList(input, "trayOrder", value.trayOrder);
+    if (const auto* horizontal = input.Find("trayHorizontalScroll"))
+    {
+        if (!horizontal->IsBoolean()) return false;
+        value.trayHorizontalScroll = horizontal->boolean;
+    }
+    if (const auto* panels = input.Find("trayPanels"))
+    {
+        if (!panels->IsArray() || panels->array.size() > kMaxTrayPanelId) return false;
+        for (const auto& entry : panels->array)
+        {
+            if (!entry.IsObject()) return false;
+            const auto* id = entry.Find("id");
+            const auto* horizontal = entry.Find("horizontalScroll");
+            const auto* items = entry.Find("items");
+            if (!id || !id->IsNumber() || id->number < 1 || id->number > kMaxTrayPanelId ||
+                std::floor(id->number) != id->number || !horizontal || !horizontal->IsBoolean() || !items)
+                return false;
+            TrayPanelSettings panel{static_cast<int>(id->number), horizontal->boolean, {}};
+            readList(entry, "items", panel.items);
+            value.trayPanels.push_back(std::move(panel));
+        }
+    }
+    readList(input, "quickControlOrder", value.quickControlOrder);
     // The intermediate VPN try build appended "vpn" to every saved quick-control
     // order automatically and never let the management page add it, while the
     // current schema stops writing "vpnControls". Migrate such legacy files back
     // to the default-hidden state; an order from a current-schema file (no
     // "vpnControls" key) lists "vpn" only after the user added it there.
     if (input.Find("vpnControls")) std::erase(value.quickControlOrder, std::string("vpn"));
-    readList("hiddenQuickControls", value.hiddenQuickControls);
-    readList("leftOrder", value.leftOrder);
-    readList("rightOrder", value.rightOrder);
-    readList("metricOrder", value.metricOrder);
+    readList(input, "hiddenQuickControls", value.hiddenQuickControls);
+    readList(input, "leftOrder", value.leftOrder);
+    readList(input, "rightOrder", value.rightOrder);
+    readList(input, "metricOrder", value.metricOrder);
+    if (!input.Find("processorPower"))
+        value.processorPower = (value.cpu && value.cpuPower) || (value.gpu && value.gpuPower);
     NormalizeStatusBarSettings(value);
     if (valid) output = std::move(value);
     return valid;
@@ -183,10 +314,21 @@ std::string EncodeStatusBarSettings(StatusBarSettings value)
          << ",\"scale\":" << value.scale << ",\"theme\":" << theme;
     if (value.monitorVisibility != kDefaultBarMonitorVisibility)
         text << ",\"monitorVisibility\":" << value.monitorVisibility;
+    text << ",\"itemMonitorVisibility\":{";
+    for (const auto& field : kStatusBarItemMonitorVisibilityFields)
+    {
+        if (&field != kStatusBarItemMonitorVisibilityFields) text << ',';
+        text << '"' << field.key << "\":" << value.itemMonitorVisibility.*(field.member);
+    }
+    text << '}';
     text << ",\"lastMonitorOverride\":";
     WriteBarMonitorOverride(text, value.lastMonitorOverride);
     text << ",\"otherMonitorOverride\":";
     WriteBarMonitorOverride(text, value.otherMonitorOverride);
+    const auto lastMonitorThemes = EncodeBarMonitorThemes(value.lastMonitorThemes, true);
+    const auto otherMonitorThemes = EncodeBarMonitorThemes(value.otherMonitorThemes, true);
+    if (lastMonitorThemes.empty() || otherMonitorThemes.empty()) return {};
+    text << ",\"lastMonitorThemes\":" << lastMonitorThemes << ",\"otherMonitorThemes\":" << otherMonitorThemes;
     bool valid = true;
     VisitStatusBarStoredAppearanceRules([&](const char* key, auto member) {
         const auto& rule = value.*member;
@@ -199,6 +341,13 @@ std::string EncodeStatusBarSettings(StatusBarSettings value)
     VisitStatusBarFlags([&](const char* key, auto member) {
         text << ",\"" << key << "\":" << (value.*member ? "true" : "false");
     });
+    for (const auto* field : kStatusBarReadoutFields)
+        text << ",\"" << field->key << "\":" << static_cast<int>(value.*(field->member));
+    if (!value.gpuAdapterId.empty()) text << ",\"gpuAdapterId\":\"" << value.gpuAdapterId << '"';
+    if (!value.foregroundAppNameBefore.empty())
+        text << ",\"foregroundAppNameBefore\":" << std::quoted(value.foregroundAppNameBefore);
+    if (!value.foregroundAppNameAfter.empty())
+        text << ",\"foregroundAppNameAfter\":" << std::quoted(value.foregroundAppNameAfter);
     const auto writeList = [&](const char* key, const auto& list) {
         text << ",\"" << key << "\":[";
         bool first = true;
@@ -223,6 +372,19 @@ std::string EncodeStatusBarSettings(StatusBarSettings value)
     };
     writeList("pinnedTrayItems", value.pinnedTrayItems);
     writeList("trayOrder", value.trayOrder);
+    text << ",\"trayHorizontalScroll\":" << (value.trayHorizontalScroll ? "true" : "false")
+         << ",\"trayPanels\":[";
+    bool firstPanel = true;
+    for (const auto& panel : value.trayPanels)
+    {
+        if (!firstPanel) text << ',';
+        firstPanel = false;
+        text << "{\"id\":" << panel.id << ",\"horizontalScroll\":"
+             << (panel.horizontalScroll ? "true" : "false");
+        writeList("items", panel.items);
+        text << '}';
+    }
+    text << ']';
     writeList("quickControlOrder", value.quickControlOrder);
     writeList("hiddenQuickControls", value.hiddenQuickControls);
     writeList("leftOrder", value.leftOrder);

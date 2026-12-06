@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/drag_drop/desktop_drop_feedback.h"
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
 #include "desktop/desktop_source.h"
@@ -22,6 +23,20 @@ namespace
 {
 using DirectoryPathSet = std::unordered_set<std::wstring>;
 namespace content = snowdesktop::external_drop_content;
+
+void UpdateSelfOleDragFeedback(DragSession& session, POINT client, DWORD keyState, HWND window)
+{
+    session.SetVisualVisible(false);
+    session.UpdatePoint(client);
+    const bool wasMove = session.IsMoveAction();
+    session.UpdateActionFromMods(static_cast<int>(keyState & (MK_CONTROL | MK_ALT | MK_SHIFT)));
+    session.UpdateTarget(nullptr, nullptr, HitRegion::None);
+    // The foreground-only handoff can keep the background only while the
+    // move/copy state that controls the source icons stays the same.
+    if (window && wasMove != session.IsMoveAction() &&
+        snowdesktop::desktop_drop_feedback::HasSuspendedDesktopIconPreview(session))
+        InvalidateRect(window, nullptr, FALSE);
+}
 
 bool IsApplicationShortcutTarget(const Container* desktop, const Container* target,
     HitRegion region, bool desktopIconsHidden)
@@ -408,6 +423,7 @@ HRESULT DesktopApp::HandleOleDragEnter(
     if (dragDropController_.IsSelfDragActive())
     {
         dragDropController_.MarkSelfDragReturned();
+        UpdateDesktopStackStorageDrag();
         POINT client = ScreenPointToClient(point);
         if (dragSession_.IsActive())
         {
@@ -415,12 +431,7 @@ HRESULT DesktopApp::HandleOleDragEnter(
             // Showing the native ghost here leaves both the Shell cursor and
             // our preview active, and its top-level HWND can also become the
             // next stale OLE hit target.
-            dragSession_.SetVisualVisible(false);
-            dragSession_.UpdatePoint(client);
-            dragSession_.UpdateActionFromMods(static_cast<int>(
-                keyState & (MK_CONTROL | MK_ALT | MK_SHIFT)));
-            dragSession_.UpdateTarget(
-                nullptr, nullptr, HitRegion::None);
+            UpdateSelfOleDragFeedback(dragSession_, client, keyState, hwnd_);
         }
         ResetDockHandoffDwell();
         UpdateCollectionPopupDwell(client);
@@ -516,13 +527,15 @@ HRESULT DesktopApp::HandleOleDragEnter(
     POINT client = ScreenPointToClient(point);
     if (!dragSession_.IsActive() || !dragSession_.Items().empty())
     {
-        PrepareDockBackdropForDragTransition();
-        dragSession_.Begin(nullptr, {}, {}, client, client);
+        BeginDragSession(nullptr, {}, {}, client, client);
         if (hwnd_)
             SetTimer(hwnd_, kNativeDragHoverRecoveryTimerId, kNativeDragHoverRecoveryIntervalMs, nullptr);
     }
     else
+    {
         dragSession_.UpdatePoint(client);
+        UpdateDesktopStackStorageDrag();
+    }
     if (!UpdateDragPageNavigation(client))
     {
         *effect = DROPEFFECT_NONE;
@@ -621,12 +634,7 @@ HRESULT DesktopApp::HandleOleDragOver(
             // DragEnter requested a native hand-back. Keep this callback
             // cheap and keep both custom feedback HWNDs hidden while OLE is
             // still deciding whether to leave its nested loop.
-            dragSession_.SetVisualVisible(false);
-            dragSession_.UpdatePoint(client);
-            dragSession_.UpdateActionFromMods(static_cast<int>(
-                keyState & (MK_CONTROL | MK_ALT | MK_SHIFT)));
-            dragSession_.UpdateTarget(
-                nullptr, nullptr, HitRegion::None);
+            UpdateSelfOleDragFeedback(dragSession_, client, keyState, hwnd_);
         }
         UpdateCollectionPopupDwell(client);
         HideDragHintWindow();
@@ -649,8 +657,7 @@ HRESULT DesktopApp::HandleOleDragOver(
     POINT client = ScreenPointToClient(point);
     if (!dragSession_.IsActive() || !dragSession_.Items().empty())
     {
-        PrepareDockBackdropForDragTransition();
-        dragSession_.Begin(nullptr, {}, {}, client, client);
+        BeginDragSession(nullptr, {}, {}, client, client);
         if (hwnd_)
             SetTimer(hwnd_, kNativeDragHoverRecoveryTimerId, kNativeDragHoverRecoveryIntervalMs, nullptr);
     }
@@ -757,7 +764,10 @@ HRESULT DesktopApp::HandleOleDragLeave()
             dragDropController_.ClearSelfDragReturned();
         ResetDockHandoffDwell();
         if (!returningToDesktopSurface)
+        {
             CancelCollectionPopupDwell();
+            SetDesktopStackStorageDrag(false);
+        }
         CancelCollectionGroupTabDwell();
         dragSession_.UpdateTarget(nullptr, nullptr, HitRegion::None);
         dragSession_.SetVisualVisible(false);

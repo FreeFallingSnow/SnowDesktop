@@ -151,16 +151,25 @@ SnowDesktopSteamBridge.exe workshop eula-status
 
 Discovery, voting, comments, and moderation stay on the Steam Workshop website.
 The explicit `subscribe` and `unsubscribe` commands are available to developer
-tooling and agent automation. The resident SnowDesktop process reconciles
-subscriptions from Steam's local `appworkshop_<AppId>.acf` cache and Workshop
-content directories; its periodic check never starts SteamAPI or the Bridge, so
-it does not repeatedly mark the application as running in Steam. The Bridge is
-started only for an actual Steam operation or creator-identity verification.
-Subscribing installs the validated package, updates follow the published package
-version, and an item removed from the same Steam account's previous subscription
-snapshot removes the managed package. Subscription history is stored per Steam
-`ActiveUser`, so switching to a newly observed account cannot remove another
-account's components, and a component remembered by any account remains local.
+tooling and agent automation. For `unsubscribe`, pass `--expected-account-id`
+with the 32-bit Steam account ID to require that the client still uses that
+account and that the account currently subscribes to the item. A rejected
+check returns `steam_account_changed` or `item_not_subscribed_for_account`
+without calling Steam's unsubscribe API. The resident SnowDesktop process
+reconciles subscriptions from Steam's local `appworkshop_<AppId>.acf` cache,
+account subscription caches and Workshop content directories. The component
+manager confirms the current account's unsubscribe before removing the local
+copy, and uses local-only removal when Steam is offline or that account has no
+subscription. Other accounts retain their subscriptions.
+
+Pending local removals are restored only after a short, rate-limited Bridge
+query verifies an enabled subscription in the active online account.
+`workshop list-subscribed --include-locally-disabled` also enumerates disabled
+subscriptions and reports their `disabledLocally` state. The routine
+reconciliation of other components uses the local files. Subscribing installs the
+validated package, and updates follow the published package version.
+Background retirement uses subscription history stored per Steam `ActiveUser`
+and preserves components subscribed to by another known account.
 Layouts and per-instance storage are retained across unsubscription. Missing,
 partially written, or in-progress cache states never trigger automatic removal.
 

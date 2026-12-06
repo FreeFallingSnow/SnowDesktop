@@ -1,5 +1,6 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
+#include "system/status_bar/status_bar.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
 #include "dock/dock_window_rules.h"
 #include "widget/runtime/widget_engine.h"
@@ -10,9 +11,27 @@
 #include "layout/page_navigation_rules.h"
 #include "ui/render/ui_animation_scheduler.h"
 #include "widget/runtime/widget_visibility_rules.h"
+#include "widgets/group_tab_drag_preview.h"
 #include "widgets/single_cell_widget_rules.h"
 
 // Drag-scene invalidation, presentation and session teardown.
+
+namespace
+{
+std::vector<std::wstring> NativeCollectionDragPresentationOwners(
+    const std::vector<std::unique_ptr<Container>>& containers)
+{
+    std::vector<std::wstring> ids;
+    for (const auto& container : containers)
+    {
+        const auto* widget = dynamic_cast<const WidgetContainer*>(container.get());
+        if (widget && widget->PrefersNativeDragPresentation() &&
+            !IsRectEmptyRect(widget->GetWidgetData()->bounds))
+            ids.push_back(widget->GetWidgetData()->id);
+    }
+    return ids;
+}
+}
 
 void DesktopApp::ResetPointerInteractionDamage()
 {
@@ -20,6 +39,15 @@ void DesktopApp::ResetPointerInteractionDamage()
     presentedPointerInteractionBounds_ = {};
     presentedPointerInteractionBoundsReliable_ = false;
     presentedPointerInteractionHidden_ = false;
+}
+
+bool DesktopApp::IsDraggingOnGridOutsideSettledPopup() const
+{
+    return dragSession_.IsActive() && !dragDropController_.IsTransportActive() &&
+        snowdesktop::desktop_drop_feedback::Target(dragSession_) &&
+        IsCollectionPopupHostedByFloatingWindow() && IsCollectionPopupInteractive() &&
+        !popupAnimation_.IsAnimating() && !GetCollectionPopupResizeTransition() &&
+        !IsPointOccludedByOpenPopup(lastMousePoint_);
 }
 
 bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
@@ -33,13 +61,25 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
         if (IsRectEmpty(&result)) result = bounds;
         else UnionRect(&result, &result, &bounds);
     };
-    // Popup transforms and source-specific release planners retain their
-    // complete path until their complete old/new footprint is established.
-    if (GetOpenPopupWidget() || ShouldShowFloatingPopupWindow() ||
-        !luaWidgetPanelRequest_.widgetId.empty() || largeIconGesture_ ||
+    if (!luaWidgetPanelRequest_.widgetId.empty() || largeIconGesture_ ||
         IsUsageGuideVisible() ||
         dockBounceAnimationFrameToken_ || dockRunningAnimationFrameToken_ ||
         dockMagnificationAnimationFrameToken_) return false;
+
+    const auto* openPopup = GetOpenPopupWidget();
+    if ((openPopup || ShouldShowFloatingPopupWindow()) && !IsDraggingOnGridOutsideSettledPopup())
+    {
+        // A settled floating popup owns its drop indicator and pointer hover.
+        // The desktop footprint is empty while both stay inside that popup.
+        const auto* target = dynamic_cast<const ScrollingItemWidget*>(dragSession_.TargetContainer());
+        return openPopup && target && target->GetWidgetData() == openPopup && dragSession_.IsActive() &&
+            !dragDropController_.IsTransportActive() && widgetAction_ == WidgetAction::None && !marqueeActive_ &&
+            widgetPairAction_ == snowdesktop::widget_pair_drop::Action::None &&
+            !snowdesktop::group_tab_drag_preview::CarriesTabs(dragSession_.SourceList()) &&
+            IsCollectionPopupHostedByFloatingWindow() && IsCollectionPopupInteractive() &&
+            !popupAnimation_.IsAnimating() && !GetCollectionPopupResizeTransition() &&
+            IsPointOccludedByOpenPopup(lastMousePoint_);
+    }
 
     // Resizing affordances are a separate foreground overlay and can change
     // with the pointer even when their icon is not part of the selection.
@@ -58,7 +98,7 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
     if ((widgetPreview && marqueeActive_) ||
         (widgetPreview && dragSession_.IsActive()) ||
         (marqueeActive_ && dragSession_.IsActive())) return false;
-    if (widgetPreview)
+    if (widgetPreview && !barWidgetDrop_)
     {
         if (mouseDownWidgetIndex_ >= widgets_.size()) return false;
         const bool pair = (widgetAction_ == WidgetAction::Move || dragSession_.IsActive()) &&
@@ -73,11 +113,7 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
              widgets_[index].type == DesktopWidgetType::FileGroup);
         if (pair || group)
         {
-            RECT target = widgets_[index].bounds;
-            for (const auto& container : containers_)
-                if (const auto* widget = dynamic_cast<WidgetContainer*>(container.get());
-                    widget && widget->GetWidgetData() == &widgets_[index])
-                { target = widget->GetFrameRect(); break; }
+            const RECT target = GetWidgetPlacementTargetRect(widgets_[index]);
             // The renderer inflates group targets before its empty check.
             // Missing owner geometry is unknown rather than an empty overlay.
             if (IsRectEmpty(&target)) return false;
@@ -85,11 +121,11 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
         }
         else if (widgetDockTarget_)
         {
-            // Insertion can sit at either end of a scrolled Dock. Cover its
-            // owner rather than approximating an insertion from the pointer.
+            // A persistent host owns its insertion marker. The desktop has
+            // no new marker here and only needs to erase its old footprint.
+            // An embedded Dock can insert at either end of its scrolled run.
             if (widgetDockTargetContainer_ &&
-                IsDockHostedByPersistentHost(widgetDockTargetContainer_)) return false;
-            if (widgetDockTargetContainer_)
+                !IsDockHostedByPersistentHost(widgetDockTargetContainer_))
             {
                 const RECT target = widgetDockTargetContainer_->GetInteractiveBounds();
                 if (IsRectEmpty(&target)) return false;
@@ -160,9 +196,33 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
     else if (dragSession_.IsActive())
     {
         auto* desktop = snowdesktop::desktop_drop_feedback::Target(dragSession_);
-        if (!desktop) return false;
         if (widgetPairAction_ != snowdesktop::widget_pair_drop::Action::None)
             return false;
+        if (!desktop)
+        {
+            // A native icon drag handed to OLE has no new desktop marker.
+            // Retain the last reliable footprint so the caller can erase it.
+            if (snowdesktop::desktop_drop_feedback::HasSuspendedDesktopIconPreview(dragSession_))
+                return true;
+            if (dragDropController_.IsTransportActive()) return false;
+            const auto* target = dragSession_.TargetContainer();
+            if (const auto* dock = dynamic_cast<const DockContainer*>(target))
+            {
+                // The persistent host draws the indicator. Keep the desktop's
+                // paint path when its own icon or widget hover can change.
+                return IsDockHostedByPersistentHost(dock) && GetDockContainerAtPoint(lastMousePoint_) == dock &&
+                    (SuppressDesktopWidgetDragTargets() ||
+                        (!IsPointOverWidgetChrome(lastMousePoint_) && !HitTestIcon(lastMousePoint_)));
+            }
+            const auto* widget = dynamic_cast<const ScrollingItemWidget*>(target);
+            const auto* data = widget ? widget->GetWidgetData() : nullptr;
+            if (!data || widget->IsPopupHosted() ||
+                snowdesktop::group_tab_drag_preview::CarriesTabs(dragSession_.SourceList())) return false;
+            const RECT frame = widget->GetFrameRect();
+            if (!PtInRect(&frame, lastMousePoint_)) return false;
+            add(frame, std::max(8, ScaleWidgetCu(8.0f, data->cellScale)));
+            return true;
+        }
         const auto region = dragSession_.TargetRegion();
         Slot* slot = dragSession_.TargetSlot();
         if (region == HitRegion::Handoff)
@@ -311,10 +371,7 @@ void DesktopApp::PresentPointerInteractionFrame(
         widgetAction_ == WidgetAction::Move ||
         widgetAction_ == WidgetAction::Resize;
     const bool itemDragActive = dragSession_.IsActive();
-    const bool pageNavDragActive =
-        widgetAction_ == WidgetAction::Move ||
-        itemDragActive ||
-        dragDropController_.IsTransportActive();
+    const bool pageNavDragActive = IsPageNavDragActive();
     const int pageNavDragHintSide =
         pageNavDragActive && navHotEdgeHover_ &&
             (navHoverSide_ == -1 || navHoverSide_ == 1)
@@ -359,30 +416,35 @@ void DesktopApp::PresentPointerInteractionFrame(
     snowdesktop::widget_composition_layer_rules::
         WidgetDragFeedbackState widgetDragFeedback{};
     widgetDragFeedback.active = widgetPreviewActive;
-    widgetDragFeedback.resize =
-        widgetAction_ == WidgetAction::Resize;
-    widgetDragFeedback.pageId = widgetPreviewCell_.pageId;
-    widgetDragFeedback.column = widgetPreviewCell_.column;
-    widgetDragFeedback.row = widgetPreviewCell_.row;
-    widgetDragFeedback.columns = widgetPreviewSpan_.columns;
-    widgetDragFeedback.rows = widgetPreviewSpan_.rows;
-    widgetDragFeedback.dockTarget = widgetDockTarget_;
-    widgetDragFeedback.dockOwner = reinterpret_cast<std::uintptr_t>(
-        widgetDockTargetContainer_);
-    widgetDragFeedback.dockInsertIndex = widgetDockInsertIndex_;
-    widgetDragFeedback.groupTargetIndex =
-        widgetCollectionGroupTargetIndex_;
-    widgetDragFeedback.groupInsertIndex =
-        widgetCollectionGroupInsertIndex_;
-    widgetDragFeedback.pairTargetIndex = widgetPairTargetIndex_;
-    widgetDragFeedback.pairActive = widgetPairAction_ !=
-        snowdesktop::widget_pair_drop::Action::None;
+    // A bar target owns the marker. Compare against an empty desktop
+    // preview so the previous grid or stack highlight is cleared on entry.
+    if (widgetPreviewActive && !barWidgetDrop_)
+    {
+        widgetDragFeedback.resize = widgetAction_ == WidgetAction::Resize;
+        widgetDragFeedback.pageId = widgetPreviewCell_.pageId;
+        widgetDragFeedback.column = widgetPreviewCell_.column;
+        widgetDragFeedback.row = widgetPreviewCell_.row;
+        widgetDragFeedback.columns = widgetPreviewSpan_.columns;
+        widgetDragFeedback.rows = widgetPreviewSpan_.rows;
+        widgetDragFeedback.dockTarget = widgetDockTarget_;
+        widgetDragFeedback.dockOwner = reinterpret_cast<std::uintptr_t>(widgetDockTargetContainer_);
+        widgetDragFeedback.dockInsertIndex = widgetDockInsertIndex_;
+        widgetDragFeedback.groupTargetIndex = widgetCollectionGroupTargetIndex_;
+        widgetDragFeedback.groupInsertIndex = widgetCollectionGroupInsertIndex_;
+        widgetDragFeedback.pairTargetIndex = widgetPairTargetIndex_;
+        widgetDragFeedback.pairActive = widgetPairAction_ != snowdesktop::widget_pair_drop::Action::None;
+    }
     widgetDragFeedback.navigationSide = navHoverSide_;
     const bool widgetDragFeedbackChanged =
         snowdesktop::widget_composition_layer_rules::
             NeedsWidgetDragFeedbackPresent(
                 presentedWidgetDragFeedback_,
                 widgetDragFeedback);
+    // The initial widget drag frame can change Dock hover visuals. After
+    // that, a desktop-only placement change has no Dock insertion to paint.
+    const bool widgetDockFeedbackChanged = widgetDragFeedbackChanged &&
+        (!presentedWidgetDragFeedback_.active ||
+         presentedWidgetDragFeedback_.dockTarget || widgetDragFeedback.dockTarget);
     if (!widgetPreviewActive)
         presentedWidgetDragFeedback_ = {};
     const bool immediateDesktopPresent =
@@ -403,6 +465,7 @@ void DesktopApp::PresentPointerInteractionFrame(
     bool currentInteractionBoundsReliable = false;
     bool currentInteractionBoundsCollected = false;
     bool currentInteractionHidden = false;
+    bool interactionForegroundNarrowed = false;
     const auto collectInteractionBounds = [&] {
         currentInteractionKind = pointerInteractionKind();
         currentInteractionHidden = desktopIconsHidden_;
@@ -435,6 +498,7 @@ void DesktopApp::PresentPointerInteractionFrame(
             EqualRect(&desktopOutputClientBounds_, &client) &&
             std::all_of(desktopOutputCompositions_.begin(), desktopOutputCompositions_.end(),
                 [](const auto& output) { return output.foreground.initialized; });
+        interactionForegroundNarrowed = canNarrow;
         if (canNarrow)
         {
             dirty = {};
@@ -454,13 +518,31 @@ void DesktopApp::PresentPointerInteractionFrame(
         return IsRectEmpty(&dirty) || PresentDesktopForegroundComposition(dirty);
     };
 
-    bool itemInteractionPresented = false;
-    if (itemDragFeedbackChanged && !firstItemDragFeedback &&
+    const bool canUpdateItemFeedback = itemDragFeedbackChanged && !firstItemDragFeedback &&
         !desktopBackdropFullCollectionPending_ && !desktopIconsHidden_ &&
         !widgetPreviewActive && !marqueeActive_ && navHoverSide_ == 0 &&
-        snowdesktop::desktop_drop_feedback::Target(dragSession_) &&
-        !GetOpenPopupWidget() && !ShouldShowFloatingPopupWindow() &&
-        hwnd_ && IsWindow(hwnd_))
+        hwnd_ && IsWindow(hwnd_);
+    const bool desktopGridFeedback = canUpdateItemFeedback &&
+        snowdesktop::desktop_drop_feedback::Target(dragSession_);
+    // Invalidate the old popup marker on handoff once. Subsequent cell changes
+    // belong to the desktop foreground until the pointer enters another surface.
+    const bool gridOutsidePopup = IsDraggingOnGridOutsideSettledPopup();
+    const bool continuingOnGrid = gridOutsidePopup && presentedGridOutsidePopup_ && !firstItemDragFeedback;
+    presentedGridOutsidePopup_ = gridOutsidePopup;
+    bool itemInteractionPresented = false;
+    bool desktopIconGridFeedbackPresentedLocally = false;
+    bool localDockFeedback = false;
+    const bool suspendedDesktopIconPreview =
+        snowdesktop::desktop_drop_feedback::HasSuspendedDesktopIconPreview(dragSession_);
+    if (suspendedDesktopIconPreview && (!itemDragFeedbackChanged || canUpdateItemFeedback))
+    {
+        // Flush pending hover/source damage, then retire the old marker on
+        // the foreground before the nested OLE loop takes over feedback.
+        PresentDesktopPointerUpdate();
+        if (itemDragFeedbackChanged)
+            itemInteractionPresented = presentInteractionForeground();
+    }
+    else if (desktopGridFeedback && (continuingOnGrid || (!GetOpenPopupWidget() && !ShouldShowFloatingPopupWindow())))
     {
         // Keep pending hover/model invalidations synchronous, then update the
         // transparent drop-feedback layer without repainting every icon.
@@ -469,6 +551,35 @@ void DesktopApp::PresentPointerInteractionFrame(
         PresentDesktopPointerUpdate();
         itemInteractionPresented =
             presentInteractionForeground();
+        // A persistent Dock marker has an empty or unknown desktop footprint.
+        // Preserve synchronous handoff out of that surface. Between desktop
+        // placements, only the participating Dock hover surfaces can change.
+        desktopIconGridFeedbackPresentedLocally = itemInteractionPresented &&
+            interactionForegroundNarrowed && !dragDropController_.IsTransportActive() &&
+            dragSession_.Source() == GetDesktopGrid() &&
+            !IsRectEmpty(&presentedPointerInteractionBounds_) && !IsRectEmpty(&currentInteractionBounds);
+    }
+    else if (canUpdateItemFeedback && !desktopGridFeedback && !pageNavDragHintChanged &&
+        presentedPointerInteractionKind_ == PointerInteractionKind::Item &&
+        presentedPointerInteractionBoundsReliable_ && !presentedPointerInteractionHidden_ &&
+        startupInitializationComplete_ && !compositionPaintInProgress_ && !desktopPointerPresentPending_ &&
+        !desktopWidgetCompositionFailurePending_ && !graphicsDeviceRecovery_.Pending() &&
+        !compositionRenderRecoveryPending_ && !handlingFloatingDockInput_ && !handlingFloatingPopupInput_)
+    {
+        collectInteractionBounds();
+        if (currentInteractionBoundsReliable &&
+            EqualRect(&currentInteractionBounds, &presentedPointerInteractionBounds_))
+        {
+            // On the same surface, repaint only the widget and its indicator.
+            // Independent Dock/popup surfaces leave no desktop damage here.
+            if (!IsRectEmpty(&currentInteractionBounds))
+                InvalidateRect(hwnd_, &currentInteractionBounds, FALSE);
+            PresentDesktopPointerUpdate();
+            itemInteractionPresented = true;
+            localDockFeedback = IsRectEmpty(&currentInteractionBounds) &&
+                dynamic_cast<const DockContainer*>(dragSession_.TargetContainer());
+        }
+        else currentInteractionBoundsCollected = false;
     }
     bool widgetInteractionPresented = false;
     if (widgetPreviewActive && hwnd_ && IsWindow(hwnd_))
@@ -610,8 +721,9 @@ void DesktopApp::PresentPointerInteractionFrame(
     }
 
     const bool immediateFloatingDockPresent =
-        immediateDesktopPresent &&
-        (!widgetPreviewActive || widgetDragFeedbackChanged);
+        immediateDesktopPresent && !continuingOnGrid &&
+        !desktopIconGridFeedbackPresentedLocally &&
+        (!widgetPreviewActive || widgetDockFeedbackChanged);
     if (floatingDockHostActive_)
     {
         const void* hoverOwner = nullptr;
@@ -658,7 +770,9 @@ void DesktopApp::PresentPointerInteractionFrame(
         const bool pointerMoved =
             lastMousePoint_.x != floatingDockLastPointerPresentPoint_.x ||
             lastMousePoint_.y != floatingDockLastPointerPresentPoint_.y;
-        const bool needsPointerFrame = immediateFloatingDockPresent ||
+        const bool runningDockPointerFrame = dockRunningDrag_ && (hoverOwner || previousHoverOwner);
+        const bool immediateDockFrame = immediateFloatingDockPresent || runningDockPointerFrame;
+        const bool needsPointerFrame = immediateDockFrame ||
             hoverTargetChanged ||
             (hoverOwner && pointerMoved);
         // Use the same monotonic clock as the scheduled tail frame. The
@@ -670,7 +784,7 @@ void DesktopApp::PresentPointerInteractionFrame(
                 ShouldPresentDockPointerFrame(
                     now,
                     floatingDockLastPointerPresentTick_,
-                    immediateFloatingDockPresent,
+                    immediateDockFrame,
                     hoverOwnerChanged);
         if (presentNow)
         {
@@ -683,7 +797,7 @@ void DesktopApp::PresentPointerInteractionFrame(
             floatingDockLastPointerPresentTick_ = now;
             floatingDockLastPointerPresentPoint_ = lastMousePoint_;
             PresentFloatingDockPointerHosts(
-                previousHoverOwner, immediateFloatingDockPresent);
+                previousHoverOwner, immediateFloatingDockPresent && !localDockFeedback && !dockRunningDrag_);
         }
         else if (needsPointerFrame && !floatingDockHoverTailToken_)
         {
@@ -710,7 +824,7 @@ void DesktopApp::PresentPointerInteractionFrame(
                     });
         }
     }
-    if (ShouldShowFloatingPopupWindow() &&
+    if (!continuingOnGrid && ShouldShowFloatingPopupWindow() &&
         (!itemDragActive ||
          itemDragFeedbackChanged) &&
         (!widgetPreviewActive ||
@@ -796,11 +910,42 @@ void DesktopApp::ClearPopupDragTarget()
     popupDragTarget_.Reset();
 }
 
+void DesktopApp::BeginDragSession(Container* source, std::vector<Item*> items, DragSourceList sourceList,
+    POINT mouseDown, POINT current)
+{
+    const bool starting = !dragSession_.HasContext();
+    PrepareDockBackdropForDragTransition();
+    dragSession_.Begin(source, std::move(items), std::move(sourceList), mouseDown, current);
+    RevealDesktopIconsForDrag();
+    UpdateDesktopStackStorageDrag();
+    if (starting)
+        for (const auto& id : NativeCollectionDragPresentationOwners(containers_))
+            (void)QueueDesktopWidgetComposition(id);
+}
+
+void DesktopApp::UpdateDesktopStackStorageDrag()
+{
+    const bool external = dragDropController_.IsExternalDragActive();
+    const auto& sources = dragSession_.SourceList();
+    const bool componentDrag = widgetAction_ == WidgetAction::Move || barWidgetPointer_.dragging ||
+        (!external && dragSession_.HasContext() && (sources.hasWidgets || sources.hasCollectionGroupEntries ||
+            sources.hasFileGroupEntries || sources.hasFileGroupSourceLabels));
+    const bool eligible = external
+        ? (externalLuaFileDropAvailable_ || dragDropController_.ExternalSummary().applicationShortcut)
+        : !SuppressDesktopWidgetDragTargets() && std::ranges::any_of(sources.entries, [](const auto& source) {
+            return !source.desktopWidgetIcon &&
+                (source.kind == DropSourceKind::DesktopIcon || source.kind == DropSourceKind::FolderEntry ||
+                 source.kind == DropSourceKind::ExternalFile || source.kind == DropSourceKind::SearchResult);
+        });
+    SetDesktopStackStorageDrag(componentDrag || (dragSession_.HasContext() && eligible), componentDrag);
+}
+
 /**
  * @brief 结束当前拖拽会话，重置拖拽渲染缓存
  */
 void DesktopApp::EndDragSession(bool publishDragResult)
 {
+    const bool hadDrag = dragSession_.HasContext();
     ResetPointerInteractionDamage();
     externalFileDropPaths_.clear();
     externalOwnedContent_ = false;
@@ -819,6 +964,7 @@ void DesktopApp::EndDragSession(bool publishDragResult)
     CancelFolderPreviewDragDwell();
     DockContainer::FinishFreeOrderForDrag(*this, false);
     dragSession_.End();
+    SetDesktopStackStorageDrag(false);
     if (!releasingFileSources_.empty())
         FinishFileRemovalVisibility(std::exchange(releasingFileSources_, {}), {});
     for (const auto& request : pendingLandingCaches_)
@@ -827,6 +973,7 @@ void DesktopApp::EndDragSession(bool publishDragResult)
     dragIconsOnly_ = false;
     ClearPopupDragTarget();
     presentedDragFeedbackRevision_ = 0;
+    presentedGridOutsidePopup_ = false;
     presentedDragNavHoverSide_ = 0;
     HideDragPreviewWindow();
     const bool hadPreviewSurface = !!dragPreviewDcompSurface_;
@@ -839,7 +986,14 @@ void DesktopApp::EndDragSession(bool publishDragResult)
     cachedDropPreviewPoint_ = { -1, -1 };
     cachedDropPreviewTarget_ = nullptr;
     cachedDropPreviewSlot_ = nullptr;
+    if (hadDrag)
+    {
+        RestoreDesktopIconsAfterDrag();
+        for (const auto& id : NativeCollectionDragPresentationOwners(containers_))
+            (void)QueueDesktopWidgetComposition(id);
+    }
     RestoreDesktopAfterDockDrag();
+    QueueDragPageCleanup();
     if (!publishDragResult) return;
     // Publish the committed Dock geometry/pixels after all source wrappers
     // have been released, including drops outside every Dock host window.
@@ -854,6 +1008,7 @@ void DesktopApp::ClearDockPressedState()
     dockPressedEntry_ = static_cast<size_t>(-1);
     dockPressedFrequentItem_ = static_cast<size_t>(-1);
     dockPressedRunningAppKey_.clear();
+    dockPressedMiddleClickEntry_.reset();
     dockPressedWindowAction_ =
         snowdesktop::dock_window_rules::DockClickAction::None;
     dockPressedTargetWindow_ = nullptr;
@@ -901,12 +1056,24 @@ bool DesktopApp::CanCancelPointerPressAfterCaptureLoss() const
     return expectedCaptureReleaseDepth_ == 0 &&
         !dragDropController_.IsTransportActive() &&
         !retainedDropCommit &&
-        HasCancelablePointerPressState();
+        (HasCancelablePointerPressState() || !barWidgetPointer_.id.empty());
 }
 
 void DesktopApp::CancelPointerPressWithoutCaptureRelease()
 {
+    const bool cancelBarWidgetDrag = barWidgetPointer_.dragging;
+    const bool revealedBarWidgets = StopBarWidgetRevealTracking();
+    SetBarWidgetDesktopDropPreview({});
+    PreviewDockStackMemberRemoval(nullptr);
+    barWidgetPointer_ = {};
+    if (cancelBarWidgetDrag)
+    {
+        SetBarWidgetDropTarget({});
+        HideDragHintWindow();
+        if (revealedBarWidgets) RefreshBarWidgetPresentation();
+    }
     desktopCollectionOpenPressHandled_ = false;
+    luaDesktopContentPressed_ = false;
     const bool inlinePreviewMarquee = folderPreview_ && folderPreview_->inlineBounds &&
         marqueeActive_ && marqueeDockFolderPopup_;
     luaPanelOutsidePressGeneration_ = 0;
@@ -967,7 +1134,14 @@ void DesktopApp::CancelPointerPressWithoutCaptureRelease()
         }
     }
     widgetAction_ = WidgetAction::None;
+    if (std::exchange(barWidgetDesktopPreview_, false))
+    {
+        SetBarWidgetDropTarget({});
+        if (revealedBarWidgets) RefreshBarWidgetPresentation();
+    }
     luaStackMemberDrag_.Reset();
+    SetDesktopStackStorageDrag(false);
+    RefreshDesktopStackStorageProjection();
     snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
     middleButtonWidgetMove_ = false;
     detailColumnResizeActive_ = false;
@@ -992,6 +1166,11 @@ void DesktopApp::CancelPointerPressWithoutCaptureRelease()
     KillTimer(hwnd_, kNativeDragHoverRecoveryTimerId);
     if (dragSession_.IsActive())
         EndDragSession();
+    else if (cancelBarWidgetDrag)
+        RestoreDesktopAfterBarWidgetDrag();
+    else if (!dragSession_.HasContext())
+        RestoreDesktopIconsAfterDrag();
+    QueueDragPageCleanup();
     // End the session before destroying popup-owned Item/Slot wrappers that
     // may still be referenced by its source or target lists.
     ClearPopupMouseDownItem();

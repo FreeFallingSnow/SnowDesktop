@@ -10,6 +10,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -151,18 +152,28 @@ int lua_DrawText(lua_State* L)
         const float maxHeight = maxWidth <= 0 ? 200.0f :
             (requestedHeight > 0 ? requestedHeight :
                 (singleLine ? std::max(size * 1.35f, size + 4.0f) : 5000.0f));
-        s->dwrite->CreateTextLayout(wtext.c_str(), static_cast<UINT32>(wtext.size() - 1),
-            format, maxWidth > 0 ? maxWidth : 800.0f, maxHeight, &layout);
-        if (layout && maxWidth > 0 && (singleLine || requestedHeight > 0))
-        {
-            ComPtr<IDWriteInlineObject> ellipsis;
-            if (SUCCEEDED(s->dwrite->CreateEllipsisTrimmingSign(format, &ellipsis)) && ellipsis)
+        const bool trim = maxWidth > 0 && (singleLine || requestedHeight > 0);
+        const WidgetTextLayoutCache::Options options{.width = maxWidth > 0 ? maxWidth : 800.0f,
+            .height = maxHeight, .overflow = trim ? ViewTextOverflow::Ellipsis : ViewTextOverflow::Clip};
+        const auto create = [&]() {
+            ComPtr<IDWriteTextLayout> created;
+            s->dwrite->CreateTextLayout(wtext.data(), static_cast<UINT32>(wtext.size() - 1),
+                format, options.width, options.height, &created);
+            if (created && trim)
             {
-                DWRITE_TRIMMING trimming{};
-                trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
-                layout->SetTrimming(&trimming, ellipsis.Get());
+                ComPtr<IDWriteInlineObject> ellipsis;
+                if (SUCCEEDED(s->dwrite->CreateEllipsisTrimmingSign(format, &ellipsis)) && ellipsis)
+                {
+                    DWRITE_TRIMMING trimming{};
+                    trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
+                    created->SetTrimming(&trimming, ellipsis.Get());
+                }
             }
-        }
+            return created;
+        };
+        layout = CurrentWidgetSurface(s) == "dock" ?
+            s->textLayoutCache.Resolve(s->currentWidgetId, "dock.text", text, format, options,
+                std::wstring_view(wtext.data(), wtext.size() - 1), {}, create) : create();
         if (layout)
         {
             D2D1_RECT_F ink{};
@@ -593,7 +604,8 @@ static DrawMarqueeError TryDrawMarqueeText(
     if (wideText.empty()) return DrawMarqueeError::Layout;
     const WidgetTextLayoutCache::Options options{
         .width = 100'000.0f, .height = std::max(height, size * 1.5f)};
-    auto layout = d2d->textLayoutCache.Resolve(d2d->currentWidgetId, "desktop.marquee", key,
+    const auto surface = CurrentWidgetSurface(d2d) == "dock" ? "dock.marquee" : "desktop.marquee";
+    auto layout = d2d->textLayoutCache.Resolve(d2d->currentWidgetId, surface, key,
         format, options, wideText, {}, [&]() {
             ComPtr<IDWriteTextLayout> created;
             if (FAILED(d2d->dwrite->CreateTextLayout(wideText.data(), static_cast<UINT32>(wideText.size()),
@@ -928,42 +940,94 @@ int lua_DrawPath(lua_State* state)
     return 0;
 }
 
+namespace
+{
+constexpr std::size_t kMaximumGradientStops = 32;
+
+bool IsPlainGradientArray(lua_State* state, int index)
+{
+    std::string error;
+    return LuaTableIsContiguousArray(state, index, "gradient stops", error);
+}
+
+D2D1_COLOR_F GradientStopColor(int value, float alpha)
+{
+    return D2D1::ColorF(((value >> 16) & 0xFF) / 255.0f,
+        ((value >> 8) & 0xFF) / 255.0f,
+        (value & 0xFF) / 255.0f, alpha);
+}
+
+void ReadGradientStops(lua_State* state, std::span<D2D1_GRADIENT_STOP> stops,
+    float alpha)
+{
+    if (!IsPlainGradientArray(state, 5))
+        luaL_error(state, "draw.gradientRect: stops must be a plain contiguous array");
+    float previous = -1.0f;
+    for (std::size_t index = 0; index < stops.size(); ++index)
+    {
+        lua_rawgeti(state, 5, static_cast<lua_Integer>(index + 1));
+        if (!lua_istable(state, -1) || lua_rawlen(state, -1) != 2 ||
+            !IsPlainGradientArray(state, -1))
+            luaL_error(state, "draw.gradientRect: every stop must contain {offset, color}");
+        lua_rawgeti(state, -1, 1);
+        lua_rawgeti(state, -2, 2);
+        const double offset = luaL_checknumber(state, -2);
+        const float position = static_cast<float>(offset);
+        if (!std::isfinite(offset) || offset < 0.0 || offset > 1.0 ||
+            position <= previous)
+            luaL_error(state,
+                "draw.gradientRect: stop offsets must strictly increase within 0 to 1");
+        if (lua_isnil(state, -1))
+            luaL_error(state, "draw.gradientRect: stop color is required");
+        stops[index] = {position, GradientStopColor(
+            LuaDrawColor(state, -1, 0, "draw.gradientRect"), alpha)};
+        previous = position;
+        lua_pop(state, 3);
+    }
+}
+}
+
 int lua_DrawGradientRect(lua_State* state)
 {
-    const float x = static_cast<float>(luaL_checknumber(state, 1));
-    const float y = static_cast<float>(luaL_checknumber(state, 2));
-    const float width = static_cast<float>(luaL_checknumber(state, 3));
-    const float height = static_cast<float>(luaL_checknumber(state, 4));
-    const int startColor = LuaDrawColor(
-        state, 5, 0xFFFFFF, "draw.gradientRect");
-    const int endColor = LuaDrawColor(
-        state, 6, 0x000000, "draw.gradientRect");
-    const char* directionRaw = luaL_optstring(state, 7, "vertical");
-    const std::string direction = directionRaw ? directionRaw : "";
-    const float radius = static_cast<float>(
-        luaL_optnumber(state, 8, 0.0));
-    const float alpha = LuaDrawAlpha(state, 9, "draw.gradientRect");
-    if (!std::isfinite(x) || !std::isfinite(y) ||
-        !std::isfinite(width) || !std::isfinite(height) ||
-        width <= 0.0f || height <= 0.0f || width > 100000.0f ||
-        height > 100000.0f || std::abs(x) > 1000000.0f ||
-        std::abs(y) > 1000000.0f ||
-        std::abs(x + width) > 1000000.0f ||
-        std::abs(y + height) > 1000000.0f ||
-        !std::isfinite(radius) || radius < 0.0f ||
-        radius > std::min(width, height) * 0.5f)
+    const DrawRect bounds{
+        static_cast<float>(luaL_checknumber(state, 1)),
+        static_cast<float>(luaL_checknumber(state, 2)),
+        static_cast<float>(luaL_checknumber(state, 3)),
+        static_cast<float>(luaL_checknumber(state, 4)),
+    };
+    const bool multiStop = lua_istable(state, 5);
+    const int directionArg = multiStop ? 6 : 7;
+    const std::string_view direction = luaL_optstring(state, directionArg, "vertical");
+    const float radius = static_cast<float>(luaL_optnumber(state, directionArg + 1, 0.0));
+    const float alpha = LuaDrawAlpha(state, directionArg + 2, "draw.gradientRect");
+    if (!IsValidDrawRect(bounds) || !std::isfinite(radius) || radius < 0.0f ||
+        radius > std::min(bounds.width, bounds.height) * 0.5f)
         return luaL_error(state,
             "draw.gradientRect: geometry must be positive and bounded");
     if (direction != "horizontal" && direction != "vertical" &&
         direction != "diagonalDown" && direction != "diagonalUp")
-        return luaL_error(state,
-            "draw.gradientRect: unsupported direction");
+        return luaL_error(state, "draw.gradientRect: unsupported direction");
+
+    std::array<D2D1_GRADIENT_STOP, kMaximumGradientStops> stops;
+    const std::size_t count = multiStop ? lua_rawlen(state, 5) : 2;
+    if (count < 2 || count > stops.size())
+        return luaL_error(state, "draw.gradientRect: expected 2 to 32 stops");
+    if (multiStop)
+        ReadGradientStops(state, std::span(stops).first(count), alpha);
+    else
+    {
+        stops[0] = {0.0f, GradientStopColor(
+            LuaDrawColor(state, 5, 0xFFFFFF, "draw.gradientRect"), alpha)};
+        stops[1] = {1.0f, GradientStopColor(
+            LuaDrawColor(state, 6, 0x000000, "draw.gradientRect"), alpha)};
+    }
+
     auto* d2d = GetLuaDrawContext(state);
     if (!d2d || !d2d->ctx) return 0;
     const D2D1_RECT_F rect = D2D1::RectF(
-        d2d->widgetRect.left + x, d2d->widgetRect.top + y,
-        d2d->widgetRect.left + x + width,
-        d2d->widgetRect.top + y + height);
+        d2d->widgetRect.left + bounds.x, d2d->widgetRect.top + bounds.y,
+        d2d->widgetRect.left + bounds.x + bounds.width,
+        d2d->widgetRect.top + bounds.y + bounds.height);
     D2D1_POINT_2F startPoint = D2D1::Point2F(rect.left, rect.top);
     D2D1_POINT_2F endPoint = D2D1::Point2F(rect.left, rect.bottom);
     if (direction == "horizontal")
@@ -975,18 +1039,11 @@ int lua_DrawGradientRect(lua_State* state)
         startPoint = D2D1::Point2F(rect.left, rect.bottom);
         endPoint = D2D1::Point2F(rect.right, rect.top);
     }
-    const auto color = [alpha](int value) {
-        return D2D1::ColorF(((value >> 16) & 0xFF) / 255.0f,
-            ((value >> 8) & 0xFF) / 255.0f,
-            (value & 0xFF) / 255.0f, alpha);
-    };
-    const D2D1_GRADIENT_STOP stops[] = {
-        { 0.0f, color(startColor) }, { 1.0f, color(endColor) }
-    };
     ComPtr<ID2D1GradientStopCollection> collection;
     ComPtr<ID2D1LinearGradientBrush> brush;
     if (FAILED(d2d->ctx->CreateGradientStopCollection(
-            stops, 2, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP,
+            stops.data(), static_cast<UINT32>(count), D2D1_GAMMA_2_2,
+            D2D1_EXTEND_MODE_CLAMP,
             &collection)) || !collection ||
         FAILED(d2d->ctx->CreateLinearGradientBrush(
             D2D1::LinearGradientBrushProperties(startPoint, endPoint),
@@ -1268,6 +1325,53 @@ int lua_DrawImageFit(lua_State* state)
     };
     if (const char* error = TryDrawImageFit(state, options))
         return luaL_error(state, "draw.imageFit: %s", error);
+    return 0;
+}
+
+int lua_DrawImageRegion(lua_State* state)
+{
+    const double sourceX = static_cast<double>(luaL_checkinteger(state, 2));
+    const double sourceY = static_cast<double>(luaL_checkinteger(state, 3));
+    const double sourceWidth = static_cast<double>(luaL_checkinteger(state, 4));
+    const double sourceHeight = static_cast<double>(luaL_checkinteger(state, 5));
+    if (sourceX < 0 || sourceY < 0 || sourceWidth <= 0 || sourceHeight <= 0)
+        return luaL_error(state, "draw.imageRegion: invalid source rectangle");
+    const DrawRect bounds{
+        static_cast<float>(luaL_checknumber(state, 6)),
+        static_cast<float>(luaL_checknumber(state, 7)),
+        static_cast<float>(luaL_checknumber(state, 8)),
+        static_cast<float>(luaL_checknumber(state, 9)),
+    };
+    const float alpha = LuaDrawAlpha(state, 10, "draw.imageRegion");
+    if (!IsValidDrawRect(bounds))
+        return luaL_error(state, "draw.imageRegion: invalid destination rectangle");
+    auto* draw = GetLuaDrawContext(state);
+    if (!draw || !draw->ctx || !draw->services) return 0;
+    D2D1_SIZE_F original{};
+    const auto image = draw->services->resolveImage(state, 1, bounds.width,
+        bounds.height, DrawImageFit::Fill, &original, true);
+    if (image.error)
+        return luaL_error(state, "draw.imageRegion: %s", image.error);
+    if (original.width > 0 && original.height > 0 &&
+        (sourceX + sourceWidth > original.width ||
+         sourceY + sourceHeight > original.height))
+        return luaL_error(state, "draw.imageRegion: source rectangle is outside the image");
+    if (!image.bitmap) return 0;
+
+    const auto bitmapSize = image.bitmap->GetSize();
+    const double scaleX = bitmapSize.width / static_cast<double>(original.width);
+    const double scaleY = bitmapSize.height / static_cast<double>(original.height);
+    const D2D1_RECT_F source = D2D1::RectF(
+        static_cast<float>(sourceX * scaleX),
+        static_cast<float>(sourceY * scaleY),
+        static_cast<float>((sourceX + sourceWidth) * scaleX),
+        static_cast<float>((sourceY + sourceHeight) * scaleY));
+    const float left = draw->widgetRect.left + bounds.x;
+    const float top = draw->widgetRect.top + bounds.y;
+    const D2D1_RECT_F destination =
+        D2D1::RectF(left, top, left + bounds.width, top + bounds.height);
+    draw->ctx->DrawBitmap(image.bitmap, destination, alpha,
+        D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, source);
     return 0;
 }
 

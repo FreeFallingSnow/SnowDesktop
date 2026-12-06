@@ -4,11 +4,13 @@
 #include "icon_bitmap_pixels.h"
 #include "icon_render_rules.h"
 #include "shell/shortcut_application_rules.h"
+#include "shell/shortcut_category_target.h"
 #include "shortcut_icon_resource.h"
 #include "large_icon_config.h"
 #include "common/json_value.h"
 #include "large_icon_steam.h"
 #include "large_icon_epic.h"
+#include "large_icon_steamgriddb.h"
 #include "platform/http_runtime.h"
 #include "ui/preview/preview_png_writer.h"
 #include "icon_beautify.h"
@@ -16,7 +18,9 @@
 
 #include <shobjidl.h>
 #include <shlobj.h>
+#include <shellapi.h>
 #include <cwctype>
+#include <cwchar>
 #include <cstring>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -40,6 +44,80 @@ namespace
 constexpr std::uint64_t maxFile = 16ull * 1024 * 1024;
 constexpr std::uint64_t maxPixels = 16000000;
 constexpr std::uint64_t maxMemory = 128ull * 1024 * 1024;
+
+bool IsSteamGridDbArtwork(const LargeIconAssetRequest& request)
+{
+    return request.widgetArtworkTask != 0 && steamgriddb::IsArtworkPath(request.reference);
+}
+
+bool IsGameArtworkItemLookup(const LargeIconAssetRequest& request)
+{
+    return request.widgetArtworkTask != 0 && request.content == 0 && !request.parsingName.empty();
+}
+
+bool UseGameLaunchUrl(LargeIconAssetRequest& request, std::wstring_view url)
+{
+    if (const auto appId = large_icon_steam::AppId(url))
+    {
+        request.appId = *appId;
+        request.content = kLargeIconSteamCover;
+        return true;
+    }
+    auto epic = shortcut_application_rules::EpicGameKey(url);
+    if (epic.empty()) return false;
+    request.epicGameKey = std::move(epic);
+    request.content = kLargeIconEpicCover;
+    return true;
+}
+
+bool IsLocalShortcutPath(const std::wstring& path)
+{
+    if (path.size() < 4 || path[1] != L':' || (path[2] != L'\\' && path[2] != L'/'))
+        return false;
+    const auto drive = GetDriveTypeW((path.substr(0, 2) + L"\\").c_str());
+    return drive == DRIVE_FIXED || drive == DRIVE_REMOVABLE || drive == DRIVE_RAMDISK || drive == DRIVE_CDROM;
+}
+
+bool ResolveGameArtworkItem(LargeIconAssetRequest& request)
+{
+    const auto& path = request.parsingName;
+    if (UseGameLaunchUrl(request, path)) return true;
+    if (!IsLocalShortcutPath(path)) return false;
+    if (shortcut_application_rules::HasExtension(path, L".url"))
+        return UseGameLaunchUrl(request, category_collection_rules::ReadInternetShortcutUrl(path));
+    if (!shortcut_application_rules::HasExtension(path, L".lnk")) return false;
+
+    ComPtr<IShellLinkW> link;
+    ComPtr<IPersistFile> file;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))) ||
+        FAILED(link.As(&file)) || FAILED(file->Load(path.c_str(), STGM_READ)))
+        return false;
+
+    // Read the saved link fields on the asset worker. Never resolve or launch the shortcut.
+    std::array<wchar_t, 32768> buffer{};
+    if (FAILED(link->GetPath(buffer.data(), static_cast<int>(buffer.size()), nullptr, SLGP_RAWPATH)))
+        return false;
+    const std::wstring target(buffer.data());
+    if (UseGameLaunchUrl(request, target)) return true;
+    if (shortcut_application_rules::HasExtension(target, L".url") && IsLocalShortcutPath(target))
+        return UseGameLaunchUrl(request, category_collection_rules::ReadInternetShortcutUrl(target));
+    if (FAILED(link->GetArguments(buffer.data(), static_cast<int>(buffer.size())))) return false;
+
+    const auto executable = std::filesystem::path(target).filename().wstring();
+    int count = 0;
+    const auto line = std::wstring(L"shortcut ") + buffer.data();
+    const std::unique_ptr<LPWSTR, decltype(&LocalFree)> args(CommandLineToArgvW(line.c_str(), &count), LocalFree);
+    if (!args || count < 2) return false;
+    if (_wcsicmp(executable.c_str(), L"EpicGamesLauncher.exe") == 0)
+        return UseGameLaunchUrl(request, args.get()[1]);
+    if (_wcsicmp(executable.c_str(), L"steam.exe") != 0 || count < 3 ||
+        _wcsicmp(args.get()[1], L"-applaunch") != 0) return false;
+    const std::wstring_view appId(args.get()[2]);
+    if (appId.empty() || !std::all_of(appId.begin(), appId.end(), [](wchar_t ch) { return ch >= L'0' && ch <= L'9'; }))
+        return false;
+    return UseGameLaunchUrl(request, std::wstring(L"steam://run/") + args.get()[2]);
+}
+
 std::wstring Wide(std::string_view value) { return {value.begin(), value.end()}; }
 std::string Hash(std::wstring_view value)
 {
@@ -86,6 +164,17 @@ bool AutomaticImageName(std::wstring_view name)
         key.reserve(name.size());
         for (wchar_t ch : name) key.push_back(static_cast<char>(ch)); // The name is validated ASCII above.
         return shortcut_application_rules::ValidEpicGameKey(key);
+    }
+    if (name.starts_with(L"steamgriddb-"))
+    {
+        name.remove_prefix(12);
+        std::string path;
+        path.reserve(name.size());
+        for (const wchar_t ch : name) path.push_back(static_cast<char>(ch)); // The name is validated ASCII above.
+        const auto separator = path.find('-');
+        if (separator == path.npos) return false;
+        path[separator] = '/';
+        return steamgriddb::IsArtworkPath(path);
     }
     if (name.starts_with(L"raw-")) name.remove_prefix(4);
     else if (name.starts_with(L"preview-")) name.remove_prefix(8);
@@ -181,6 +270,29 @@ std::uint32_t Accent(const std::vector<std::uint32_t>& pixels)
     return (channel(0) << 16) | (channel(1) << 8) | channel(2);
 }
 
+std::shared_ptr<LargeIconAsset> MakeAsset(const icon_image::Image& decoded,
+    std::string reference, std::string source, std::string preview = {})
+{
+    auto asset = std::make_shared<LargeIconAsset>();
+    asset->bitmap = icon_image::CreateBitmap(decoded);
+    if (!asset->bitmap) return {};
+    asset->width = decoded.width;
+    asset->height = decoded.height;
+    asset->reference = std::move(reference);
+    asset->source = std::move(source);
+    asset->previewReference = std::move(preview);
+    asset->accent = Accent(decoded.pixels);
+    auto edge = icon_beautify::DetectPlateFill(decoded.pixels, decoded.width, decoded.height);
+    if (!edge)
+        edge = icon_beautify::DetectEdgeFill(decoded.pixels, decoded.width, decoded.height);
+    if (edge)
+    {
+        asset->hasEdgeColor = true;
+        asset->edgeColor = (edge->r << 16) | (edge->g << 8) | edge->b;
+    }
+    return asset;
+}
+
 std::shared_ptr<LargeIconAsset> Decode(const std::filesystem::path& path, int target, const std::filesystem::path& output,
     std::string reference, std::string source, std::filesystem::path previewDirectory = {})
 {
@@ -203,28 +315,10 @@ std::shared_ptr<LargeIconAsset> Decode(const std::filesystem::path& path, int ta
     }
     const auto managedPath = output.empty() ? path : output;
     const auto stamp = std::filesystem::last_write_time(managedPath, ec).time_since_epoch().count();
-    const std::string preview = "preview-" + Hash(L"alpha2:" + Wide(reference) + std::to_wstring(stamp)) + "-" + std::to_string(target) + ".png";
+    std::string preview = "preview-" + Hash(L"alpha2:" + Wide(reference) + std::to_wstring(stamp)) + "-" + std::to_string(target) + ".png";
     std::string previewError;
     if (!preview_png::Save((previewDirectory.empty() ? managedPath.parent_path() : previewDirectory) / Wide(preview), width, height, pixels, previewError)) return {};
-    BITMAPINFO info{}; info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER); info.bmiHeader.biWidth = width;
-    info.bmiHeader.biHeight = -static_cast<LONG>(height); info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32;
-    void* bits = nullptr;
-    auto asset = std::make_shared<LargeIconAsset>();
-    asset->bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (!asset->bitmap || !bits) return {};
-    memcpy(bits, pixels.data(), pixels.size() * 4);
-    asset->width = width; asset->height = height;
-    asset->reference = std::move(reference); asset->source = std::move(source);
-    asset->previewReference = preview;
-    asset->accent = Accent(pixels);
-    auto edge = icon_beautify::DetectPlateFill(pixels, width, height);
-    if (!edge) edge = icon_beautify::DetectEdgeFill(pixels, width, height);
-    if (edge)
-    {
-        asset->hasEdgeColor = true;
-        asset->edgeColor = (edge->r << 16) | (edge->g << 8) | edge->b;
-    }
-    return asset;
+    return MakeAsset(decoded, std::move(reference), std::move(source), std::move(preview));
 }
 
 std::shared_ptr<LargeIconAsset> RawIcon(const LargeIconAssetRequest& request, const std::filesystem::path& output, const std::string& reference)
@@ -461,7 +555,13 @@ struct LargeIconAssets::Impl
                 (owned.contains(file.source) || std::any_of(prefixes.begin(), prefixes.end(), [&](const auto& prefix) { return file.source.starts_with(prefix); }))) ||
                 std::any_of(previewPrefixes.begin(), previewPrefixes.end(),
                 [&](const auto& prefix) { return name.starts_with(prefix); });
-            if (live || (!collectOrphans && (total <= limits.automaticDiskBytes || !file.automatic))) continue;
+            // Lua widgets and desktop icons share these covers. The desktop
+            // ownership snapshot cannot tell whether a widget still uses one.
+            const bool sharedCover = file.automatic &&
+                (name.starts_with("steamgriddb-grid-") || name.starts_with("steam-") || name.starts_with("epic-"));
+            const bool orphan = collectOrphans && !sharedCover;
+            const bool overBudget = file.automatic && total > limits.automaticDiskBytes;
+            if (live || (!orphan && !overBudget)) continue;
             // Recheck immediately before deletion: an instance may have begun
             // using this source while the unlocked directory scan was running.
             std::lock_guard lock(mutex);
@@ -497,7 +597,9 @@ struct LargeIconAssets::Impl
         }
         if (bytes() + incoming > limits.decodedBytes) { asset.reset(); return false; }
         if (!known) allocations.push_back(asset);
-        lastUse[asset->reference] = lastUse[asset->previewReference] = std::filesystem::file_time_type::clock::now();
+        const auto now = std::filesystem::file_time_type::clock::now();
+        if (!asset->reference.starts_with("steamgriddb-thumb-")) lastUse[asset->reference] = now;
+        if (!asset->previewReference.empty()) lastUse[asset->previewReference] = now;
         if (reusable) cache[key] = {asset, ++clock};
         return true;
     }
@@ -505,6 +607,12 @@ struct LargeIconAssets::Impl
     std::string Reference(const LargeIconAssetRequest& r) const
     {
         if (!r.importPath.empty()) return r.reference;
+        if (IsSteamGridDbArtwork(r))
+        {
+            auto name = r.reference;
+            name[name.find('/')] = '-';
+            return "steamgriddb-" + name + ".png";
+        }
         if (r.content == 1 && IsManagedLargeIconImage(r.reference) && !r.reference.empty()) return r.reference;
         if (r.content == kLargeIconSteamCover && r.appId) return "steam-" + std::to_string(r.appId) + (r.portrait ? "-portrait-" : "-landscape-") + r.language + ".png";
         if (r.content == kLargeIconEpicCover)
@@ -517,7 +625,11 @@ struct LargeIconAssets::Impl
         // changes when a Shell association changes without touching the file.
         return RawSourcePrefix(r) + std::to_string(r.pixels) + ".png";
     }
-    std::shared_ptr<LargeIconAsset> DecodeEpicCover(const LargeIconAssetRequest& r, std::string_view bytes,
+    std::string CacheKey(const LargeIconAssetRequest& request) const
+    {
+        return Reference(request) + ":" + std::to_string(request.pixels) + (request.localOnly ? ":local" : ":online");
+    }
+    std::shared_ptr<LargeIconAsset> DecodeDownloadedCover(const LargeIconAssetRequest& r, std::string_view bytes,
         const std::string& reference, const char* source, std::string& error)
     {
         const auto temporary = directory / Wide(reference + "-" + std::to_string(r.generation) + ".download");
@@ -530,6 +642,44 @@ struct LargeIconAssets::Impl
         std::error_code ec;
         std::filesystem::remove(temporary, ec);
         return asset;
+    }
+
+    std::shared_ptr<LargeIconAsset> LoadSteamGridDb(const LargeIconAssetRequest& r,
+        std::stop_token stop, const std::string& reference, std::string& error)
+    {
+        const bool thumbnail = r.reference.starts_with("thumb/");
+        const auto output = directory / Wide(reference);
+        const int edge = std::clamp(r.pixels, 64, 2048);
+        icon_image::Image decoded;
+        std::string decodeError;
+        if (!thumbnail && !r.refresh && icon_image::Decode(output, edge, decoded, decodeError))
+            if (auto cached = MakeAsset(decoded, reference, "cache")) return cached;
+
+        http_stream::Options options;
+        options.url = std::wstring(steamgriddb::ArtworkOrigin) + Wide(r.reference);
+        options.maximumResponseBytes = maxFile;
+        options.totalTimeoutMs = 15000;
+        options.publicHttpsOnly = true;
+        options.maxRedirects = 0;
+        std::string bytes;
+        const auto response = http_stream::StreamHttpGet(options, stop,
+            [](const auto& head) { return head.status == 200; },
+            [&](auto chunk) {
+                bytes.append(reinterpret_cast<const char*>(chunk.data()), chunk.size());
+                return true;
+            });
+        if (response.responseAccepted && response.error.empty() && !stop.stop_requested() &&
+            icon_image::DecodeBytes(bytes, edge, decoded, decodeError))
+        {
+            if (auto asset = MakeAsset(decoded, reference, "steamgriddb"); asset && !stop.stop_requested())
+            {
+                if (thumbnail || atomic_file::WriteAll(output, bytes)) return asset;
+                error = "largeIcon.saveFailed";
+                return {};
+            }
+        }
+        error = "largeIcon.unavailable";
+        return {};
     }
 
     std::shared_ptr<LargeIconAsset> LoadEpic(const LargeIconAssetRequest& r, std::stop_token stop,
@@ -556,7 +706,7 @@ struct LargeIconAssets::Impl
                 if (status == 200 && !bytes.empty())
                 {
                     const std::string_view image(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-                    if (auto asset = DecodeEpicCover(r, image, reference, "epic-online", error))
+                    if (auto asset = DecodeDownloadedCover(r, image, reference, "epic-online", error))
                     {
                         std::error_code ec;
                         std::filesystem::remove(failure, ec);
@@ -574,7 +724,7 @@ struct LargeIconAssets::Impl
         for (const auto& image : large_icon_epic::CachedCovers(url, stop))
         {
             if (stop.stop_requested()) return {};
-            if (auto asset = DecodeEpicCover(r, image, localReference, "epic-local", error)) return asset;
+            if (auto asset = DecodeDownloadedCover(r, image, localReference, "epic-local", error)) return asset;
         }
         if (r.refresh)
             if (auto local = Decode(localPath, r.pixels, {}, localReference, "epic-local")) return local;
@@ -585,12 +735,17 @@ struct LargeIconAssets::Impl
 
     std::shared_ptr<LargeIconAsset> Load(const LargeIconAssetRequest& r, std::stop_token stop, std::string& error)
     {
-        std::error_code ec;
-        std::filesystem::create_directories(directory, ec);
-        if (ec) { error = "largeIcon.saveFailed"; return {}; }
+        const bool steamGridDbArtwork = IsSteamGridDbArtwork(r);
+        if (!steamGridDbArtwork || !r.reference.starts_with("thumb/"))
+        {
+            std::error_code ec;
+            std::filesystem::create_directories(directory, ec);
+            if (ec) { error = "largeIcon.saveFailed"; return {}; }
+        }
         const auto reference = Reference(r);
         std::lock_guard sourceLock(sourceMutexes[std::hash<std::string>{}(reference) % sourceMutexes.size()]);
         if (stop.stop_requested()) return {};
+        if (steamGridDbArtwork) return LoadSteamGridDb(r, stop, reference, error);
         const auto output = directory / Wide(reference);
         if (r.content == 1 && IsIconAssetId(reference))
         {
@@ -599,7 +754,8 @@ struct LargeIconAssets::Impl
             return result;
         }
         if (!r.refresh)
-            if (auto cached = Decode(output, r.pixels, {}, reference, r.content == 0 ? "original" : "cache")) return cached;
+            if (auto cached = Decode(output, r.pixels, {}, reference,
+                r.content == 0 ? "original" : "cache")) return cached;
         if (!r.importPath.empty())
         {
             auto result = Decode(r.importPath, r.pixels, output, reference, "local");
@@ -641,6 +797,7 @@ struct LargeIconAssets::Impl
                             if (!atomic_file::WriteAll(temporary, std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size())))
                             { error = "largeIcon.saveFailed"; return {}; }
                             auto asset = Decode(temporary, r.pixels, output, reference, "steam-online");
+                            std::error_code ec;
                             std::filesystem::remove(temporary, ec);
                             if (asset) { std::filesystem::remove(failure, ec); return asset; }
                         }
@@ -715,7 +872,25 @@ struct LargeIconAssets::Impl
             std::string error;
             std::shared_ptr<LargeIconAsset> asset;
             std::vector<LargeIconAssetRequest> listeners;
-            try { if (!requestStop.stop_requested()) asset = Load(request, requestStop, error); }
+            auto cacheKey = key;
+            try
+            {
+                if (!requestStop.stop_requested())
+                {
+                    if (!IsGameArtworkItemLookup(request))
+                        asset = Load(request, requestStop, error);
+                    else if (ResolveGameArtworkItem(request))
+                    {
+                        cacheKey = CacheKey(request);
+                        {
+                            std::lock_guard lock(mutex);
+                            if (const auto cached = cache.find(cacheKey); cached != cache.end())
+                                asset = cached->second.asset;
+                        }
+                        if (!asset) asset = Load(request, requestStop, error);
+                    }
+                }
+            }
             catch (...) { error = "largeIcon.unavailable"; }
             {
                 std::lock_guard lock(mutex);
@@ -738,7 +913,7 @@ struct LargeIconAssets::Impl
                         continue;
                     }
                 }
-                if (asset && !StoreLocked(asset, key, error.empty())) error = "largeIcon.unavailable";
+                if (asset && !StoreLocked(asset, cacheKey, error.empty())) error = "largeIcon.unavailable";
                 listeners = std::move(pending.at(key).listeners);
                 pending.erase(key);
             }
@@ -809,7 +984,9 @@ void LargeIconAssets::Request(LargeIconAssetRequest request)
         std::lock_guard lock(impl_->mutex);
         if (impl_->stopped) return;
         impl_->currentRequests[Impl::ListenerKey(request)] = request.generation;
-        const std::string key = impl_->Reference(request) + ":" + std::to_string(request.pixels) + (request.localOnly ? ":local" : ":online");
+        // Resolve a mutable shortcut on the worker before using its platform cache key.
+        const std::string key = IsGameArtworkItemLookup(request)
+            ? "game-item:" + std::to_string(request.widgetArtworkTask) : impl_->CacheKey(request);
         auto cached = impl_->cache.find(key);
         if (!request.refresh && cached != impl_->cache.end())
         {

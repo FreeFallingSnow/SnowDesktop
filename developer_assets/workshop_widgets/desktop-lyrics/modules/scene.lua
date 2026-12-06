@@ -1,9 +1,11 @@
 local M={}
 local function intersects(a,b)return a.x<a.x+a.w and a.y<a.y+a.h and a.x<b.x+b.w and a.x+a.w>b.x and a.y<b.y+b.h and a.y+a.h>b.y end
-function M.new(width,height,label)
-    local root={type="stack",key="lyrics",width=width,height=height,overflow="clip",children={},
+function M.root(width,height,label)
+    return {type="stack",key="lyrics",width=width,height=height,overflow="clip",children={},
         events={contextMenu={id="lyrics.menu",scope="component"}},accessibility={role="text",label=label}}
-    local frames={{node=root,x=0,y=0,w=width,h=height}};local serial=0;local metadata={}
+end
+function M.painter(root)
+    local frames={{node=root,x=0,y=0,w=root.width,h=root.height}};local serial=0;local metadata={}
     local paint={}
     local function key()serial=serial+1;return "lyrics.draw."..serial end
     function paint.text(x,y,value,font,color,boxWidth,bold,_,boxHeight,alpha)
@@ -42,8 +44,6 @@ function M.new(width,height,label)
             end
         end
     end
-    function paint.add(node)root.children[#root.children+1]=node end
-    function paint.finish()return root end
     return paint
 end
 return M

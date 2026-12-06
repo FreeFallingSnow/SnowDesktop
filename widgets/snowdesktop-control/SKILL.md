@@ -9,11 +9,12 @@ description: Use SnowDesktop on Windows to set up or organize a desktop, improve
 
 Use SnowDesktop on Windows to set up or organize the desktop, make apps and files easier to reach, change its appearance and interaction, configure Dock, the status bar, Quick Navigation and widgets, or record and replay SnowDesktop interactions. The Skill operates the running app through local IPC.
 
-Read [Understand SnowDesktop](CAPABILITIES.md) when choosing components or answering product questions. It covers what the app offers and how each of the five desktop storage components works.
+Read [Understand SnowDesktop](CAPABILITIES.md) for product capabilities and details about the five desktop storage components.
 
 ## Task guidance
 
 Follow [Task guidance](TASK.md) to understand the requested result, choose the relevant controls and verify what was delivered.
+For desktop organization, start by [choosing components for the items and sources](TASK.md#choose-components-for-desktop-organization).
 
 ## References
 

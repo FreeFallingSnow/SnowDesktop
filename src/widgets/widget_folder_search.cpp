@@ -465,6 +465,19 @@ Item* ScrollingItemWidget::FolderSearchItem(size_t index, bool dragCache) const
     return raw;
 }
 
+std::unique_ptr<Item> ScrollingItemWidget::CopyMemberForPress(const Item& item)
+{
+    // A search hit also owns the backing entry. Preserve that ownership when
+    // the search replaces its rows and the popup rebuilds its slots.
+    if (const auto* search = dynamic_cast<const SearchFolderIcon*>(&item))
+        return std::make_unique<SearchFolderIcon>(*search);
+    if (const auto* desktop = dynamic_cast<const DesktopIcon*>(&item))
+        return std::make_unique<DesktopIcon>(*desktop);
+    if (const auto* folder = dynamic_cast<const FolderEntryIcon*>(&item))
+        return std::make_unique<FolderEntryIcon>(*folder);
+    return nullptr;
+}
+
 std::vector<std::unique_ptr<Slot>> ScrollingItemWidget::BuildFolderSearchSlots()
 {
     slotItemCache_.clear();
@@ -617,8 +630,7 @@ void ScrollingItemWidget::DrawFolderSearch(ID2D1DeviceContext* context)
     DrawDetailsHeader(context, content);
     const bool light = UsesLightContentTheme();
     const auto subtle = light ? D2D1::ColorF(0, 0, 0, 0.72f) : D2D1::ColorF(1, 1, 1, 0.52f);
-    const bool privacy = data_->privacyMode && !app_->dragSession_.IsActive() &&
-        !app_->dragDropController_.IsExternalDragActive() && !PtInRect(&data_->bounds, app_->lastMousePoint_);
+    const bool privacy = IsPrivacyActive();
     const snowdesktop::ScrollContentClip clip(context, scrollContentFadeCache_, content,
         GetScrollOffset(), GetTotalContentHeight(), static_cast<float>(Cu(16.0f)));
     if (FolderSearchCount() == 0)

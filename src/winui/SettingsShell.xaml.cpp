@@ -3,11 +3,13 @@
 #include "settings/settings_snapshot.h"
 
 #include "SettingsShell.xaml.h"
+#include "widget/view/widget_host_placeholder.h"
 #include "ui/render/app_font.h"
 #include "platform/usage_guide.h"
 #include "settings/settings_page_catalog.h"
 #include "settings_focus_feedback.h"
 #include "settings_presenter_controls.h"
+#include "shell_symbol_notice.h"
 #if __has_include("SettingsShell.g.cpp")
 #include "SettingsShell.g.cpp"
 #endif
@@ -42,6 +44,18 @@ using snowdesktop::SettingsPage;
 using snowdesktop::SettingsRoute;
 using snowdesktop::SettingsSearchEntryKind;
 using Module = snowdesktop::runtime_modules::Module;
+using SymbolFile = snowdesktop::taskbar_hook::SymbolFile;
+
+std::optional<SymbolFile> SettingsPageSymbolFile(SettingsPage page)
+{
+    switch (page)
+    {
+    case SettingsPage::AnimationPerformance: return SymbolFile::Explorer;
+    case SettingsPage::Dock:
+    case SettingsPage::StatusBar: return SymbolFile::Taskbar;
+    default: return std::nullopt;
+    }
+}
 
 constexpr std::uint32_t ModuleBit(Module module) noexcept
 {
@@ -673,6 +687,11 @@ void SettingsShell::EnsurePresentersForPage(SettingsPage page)
         calendarPage_ = std::make_unique<snowdesktop::winui::CalendarPagePresenter>(localize, cardStyle());
         calendarPage_->SetActions(calendarPageActions_);
     };
+    const auto ensureGameMode = [&]() {
+        if (gameModePage_) return;
+        gameModePage_ = std::make_unique<snowdesktop::winui::GameModePagePresenter>(localize, cardStyle());
+        gameModePage_->SetActions(dockPageActions_, generalPageActions_);
+    };
     const auto ensureScreenTime = [&]() {
         if (screenTimePage_) return;
         screenTimePage_ = std::make_unique<snowdesktop::winui::ScreenTimePagePresenter>(localize, cardStyle());
@@ -767,6 +786,9 @@ void SettingsShell::EnsurePresentersForPage(SettingsPage page)
         break;
     case SettingsPage::ScreenTime:
         ensureScreenTime();
+        break;
+    case SettingsPage::GameMode:
+        ensureGameMode();
         break;
     case SettingsPage::AnimationPerformance:
         ensureAnimation();
@@ -939,6 +961,7 @@ void SettingsShell::Close() noexcept
     calendarPage_.reset();
     if (screenTimePage_) screenTimePage_->Close();
     screenTimePage_.reset();
+    gameModePage_.reset();
     if (contextMenuPage_) contextMenuPage_->Close();
     contextMenuPage_.reset();
     generalPage_.reset();
@@ -1054,6 +1077,7 @@ void SettingsShell::ReleaseSessionResources() noexcept
     calendarPage_.reset();
     if (screenTimePage_) screenTimePage_->Close();
     screenTimePage_.reset();
+    gameModePage_.reset();
     if (contextMenuPage_) contextMenuPage_->Close();
     contextMenuPage_.reset();
     generalPage_.reset();
@@ -1107,7 +1131,7 @@ void SettingsShell::RefreshLocalizedText()
     setNavigationLabel(PersonalizationItem(), Localize("settings.nav.group.appearanceInteraction"));
     for (const auto page : {SettingsPage::General, SettingsPage::QuickNavigation,
         SettingsPage::DesktopStyle, SettingsPage::AnimationPerformance, SettingsPage::Calendar,
-        SettingsPage::ScreenTime,
+        SettingsPage::ScreenTime, SettingsPage::GameMode,
         SettingsPage::ContextMenu, SettingsPage::AppearanceTheme, SettingsPage::ThemeManager, SettingsPage::IconLibrary,
         SettingsPage::AppearanceDesktopIcons, SettingsPage::AppearanceIconBeautification,
         SettingsPage::WidgetBehavior, SettingsPage::Desktop, SettingsPage::DesktopPages,
@@ -1144,6 +1168,7 @@ void SettingsShell::RefreshLocalizedText()
         generalPage_->RefreshLocalizedText();
     if (calendarPage_) calendarPage_->RefreshLocalizedText();
     if (screenTimePage_) screenTimePage_->RefreshLocalizedText();
+    if (gameModePage_) gameModePage_->RefreshText();
     if (contextMenuPage_) contextMenuPage_->RefreshLocalizedText();
     if (personalizationPage_)
         personalizationPage_->RefreshLocalizedText();
@@ -1319,6 +1344,7 @@ void SettingsShell::SetGeneralPageActions(
 {
     actions.navigate = [this](const SettingsRoute& route) { RequestRoute(route); };
     generalPageActions_ = std::move(actions);
+    if (gameModePage_) gameModePage_->SetActions(dockPageActions_, generalPageActions_);
     if (generalPage_)
         generalPage_->SetActions(generalPageActions_);
 }
@@ -1349,6 +1375,7 @@ void SettingsShell::SetDockPageActions(
         route.itemKey = std::move(target); (void)Navigate(route, true);
     };
     dockPageActions_ = std::move(actions);
+    if (gameModePage_) gameModePage_->SetActions(dockPageActions_, generalPageActions_);
     if (statusBarPage_) statusBarPage_->SetActions(dockPageActions_);
     if (desktopStylePage_) desktopStylePage_->SetActions(dockPageActions_);
     if (dockPage_)
@@ -1575,10 +1602,81 @@ bool SettingsShell::ApplyWidgetSettingsSnapshot(
     if (!alreadyApplied && !widgetSettingsPage_->ApplySnapshot(snapshot))
         return false;
 
+    unavailableWidgetSettings_.reset();
     renderedPageRoute_.reset();
+    RenderPageHeading();
     RenderPageCards(true);
     ScheduleFocus();
     return true;
+}
+
+bool SettingsShell::HasUnavailableWidgetSettings() const noexcept
+{
+    const auto& route = navigation_.Route();
+    return unavailableWidgetSettings_ && route.page == SettingsPage::WidgetSettings &&
+        route.widgetInstanceId == unavailableWidgetSettings_->instanceId;
+}
+
+void SettingsShell::ShowUnavailableWidgetSettings(std::wstring instanceId,
+    std::optional<snowdesktop::winui::WidgetSettingsRuntimeStatus> status,
+    std::function<void(snowdesktop::widget_runtime::WidgetHostAction)> recover)
+{
+    const auto& route = navigation_.Route();
+    if (closed_ || ownerThreadId_ != GetCurrentThreadId() ||
+        route.page != SettingsPage::WidgetSettings || route.widgetInstanceId != instanceId)
+        return;
+
+    if (widgetSettingsPage_)
+        widgetSettingsPage_->Deactivate();
+    unavailableWidgetSettings_ = UnavailableWidgetSettings{
+        std::move(instanceId), std::move(status), std::move(recover)};
+    RenderPageHeading();
+    RenderPageCards(true);
+}
+
+mux::UIElement SettingsShell::RenderUnavailableWidgetSettings()
+{
+    using namespace snowdesktop::widget_runtime;
+    const auto& status = unavailableWidgetSettings_->status;
+    const auto kind = status ? status->kind : WidgetHostStateKind::Ready;
+    const auto text = WidgetHostPlaceholderTextFor(kind,
+        status ? status->imageQuota : PackageImageQuota::None);
+    const auto nativeAction = HostActionFor(kind);
+    const auto action = nativeAction == WidgetHostAction::RequestPermission ||
+        nativeAction == WidgetHostAction::OpenPackageSource
+        ? nativeAction : WidgetHostAction::Reload;
+    const auto button = action == WidgetHostAction::RequestPermission
+        ? "app.widget.placeholder.reauthorize"
+        : action == WidgetHostAction::OpenPackageSource
+            ? "settings.nav.widgets" : "app.widget.placeholder.reload";
+
+    muxc::InfoBar problem;
+    problem.IsClosable(false);
+    problem.Severity(muxc::InfoBarSeverity::Warning);
+    problem.Title(Localize(text.title));
+    if (*text.message)
+        problem.Message(Localize(text.message));
+    if (action == WidgetHostAction::OpenPackageSource || unavailableWidgetSettings_->recover)
+    {
+        muxc::Button fix;
+        fix.Content(winrt::box_value(Localize(button)));
+        muxa::AutomationProperties::SetAutomationId(fix, L"WidgetSettingsRecovery");
+        fix.Click([weak = get_weak(), action,
+                    instanceId = unavailableWidgetSettings_->instanceId](
+                       const auto&, const auto&) {
+            const auto self = weak.get();
+            if (!self || self->closed_ || !self->HasUnavailableWidgetSettings() ||
+                self->navigation_.Route().widgetInstanceId != instanceId)
+                return;
+            if (action == WidgetHostAction::OpenPackageSource)
+                self->RequestRoute(SettingsRoute::ForPage(SettingsPage::Widgets));
+            else if (auto recover = self->unavailableWidgetSettings_->recover)
+                recover(action);
+        });
+        problem.ActionButton(fix);
+    }
+    problem.IsOpen(true);
+    return problem;
 }
 
 void SettingsShell::SetWidgetsPageActions(
@@ -1638,6 +1736,7 @@ bool SettingsShell::ApplyBackupDataPageSnapshot(
 bool SettingsShell::IsHotkeyCaptureActive() const noexcept
 {
     return (generalPage_ && generalPage_->IsHotkeyCaptureActive()) ||
+        (gameModePage_ && gameModePage_->IsHotkeyCaptureActive()) ||
         (homeAboutPage_ && homeAboutPage_->IsHotkeyCaptureActive());
 }
 
@@ -1649,6 +1748,8 @@ void SettingsShell::CaptureRegisteredHotkey(
         generalPage_->CaptureRegisteredHotkey(modifiers, virtualKey);
     if (homeAboutPage_)
         homeAboutPage_->CaptureRegisteredHotkey(modifiers, virtualKey);
+    if (gameModePage_ && gameModePage_->IsHotkeyCaptureActive())
+        gameModePage_->CaptureRegisteredHotkey(modifiers, virtualKey);
 }
 
 snowdesktop::widget_runtime::WidgetSettingMutationResult
@@ -1661,7 +1762,7 @@ SettingsShell::FlushPendingWidgetSettings()
         return {WidgetSettingMutationStatus::Unavailable,
             navigation_.Generation(), 0, "settingsShellClosed", {}};
     }
-    if (!widgetSettingsPage_ ||
+    if (!widgetSettingsPage_ || HasUnavailableWidgetSettings() ||
         navigation_.Route().page != SettingsPage::WidgetSettings)
     {
         return {WidgetSettingMutationStatus::Unchanged,
@@ -1689,6 +1790,7 @@ void SettingsShell::SuspendInteraction() noexcept
             desktopPage_->Deactivate();
         if (dockPage_)
             dockPage_->Deactivate();
+        if (gameModePage_) gameModePage_->SetActive(false);
         if (animationPage_)
             animationPage_->Deactivate();
         if (calendarPage_) calendarPage_->Deactivate();
@@ -1768,6 +1870,7 @@ bool SettingsShell::ApplySnapshot(
         if (calendarPage_) calendarPage_->ApplySnapshot(snapshot);
         screenTimeEnabled_ = snapshot.values.general.screenTimeEnabled;
         if (screenTimePage_) screenTimePage_->ApplySnapshot(snapshot);
+        if (gameModePage_) gameModePage_->ApplySnapshot(snapshot);
         if (contextMenuPage_) contextMenuPage_->ApplySnapshot(snapshot);
         if (personalizationPage_)
             personalizationPage_->ApplySnapshot(snapshot);
@@ -2259,7 +2362,7 @@ void SettingsShell::HookEvents()
                      SettingsPage::DesktopCategories,
                      SettingsPage::WidgetBehavior,
                      SettingsPage::DesktopStyle, SettingsPage::QuickNavigation, SettingsPage::Dock, SettingsPage::StatusBar, SettingsPage::Taskbar,
-                     SettingsPage::Widgets, SettingsPage::Calendar, SettingsPage::ScreenTime, SettingsPage::ContextMenu,
+                     SettingsPage::Widgets, SettingsPage::Calendar, SettingsPage::ScreenTime, SettingsPage::GameMode, SettingsPage::ContextMenu,
                      SettingsPage::BackupAndData, SettingsPage::About, SettingsPage::RuntimeModules,
                      SettingsPage::DeveloperTools, SettingsPage::AgentOperations, SettingsPage::Debug})
             {
@@ -2535,6 +2638,7 @@ void SettingsShell::ApplyNavigationIcons()
         IconDescriptor{ContextMenuItem(), L"ms-appx:///Assets/Settings/Icons/context-menu.svg", L"\xE700"},
         IconDescriptor{CalendarItem(), L"ms-appx:///Assets/Settings/Icons/calendar.svg", L"\xE787"},
         IconDescriptor{ScreenTimeItem(), L"ms-appx:///Assets/Settings/Icons/screen-time.svg", L"\xE81C"},
+        IconDescriptor{GameModeItem(), L"ms-appx:///Assets/Settings/Icons/game-mode.svg", L"\xE7FC"},
         IconDescriptor{WidgetsItem(),
             L"ms-appx:///Assets/Settings/Icons/widgets.svg", L"\xECA5"},
         IconDescriptor{WidgetBehaviorItem(),
@@ -2708,6 +2812,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
     {
         moduleLoadNoticeTimer_.Stop();
         moduleLoadNotice_ = nullptr;
+        shellSymbolNotice_ = nullptr;
         if (desktopPage_)
             desktopPage_->SetCategoryPageActive(false);
         PageCards().Children().Clear();
@@ -2775,6 +2880,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
         animationPage_->Deactivate();
     if (calendarPage_ && pageRoute.page != SettingsPage::Calendar) calendarPage_->Deactivate();
     if (screenTimePage_ && pageRoute.page != SettingsPage::ScreenTime) screenTimePage_->Deactivate();
+    if (gameModePage_ && pageRoute.page != SettingsPage::GameMode) gameModePage_->SetActive(false);
     if (statusBarPage_ && pageRoute.page != SettingsPage::StatusBar &&
         pageRoute.page != SettingsPage::AppearanceTheme && pageRoute.page != SettingsPage::Personalization) statusBarPage_->Deactivate();
     if (desktopStylePage_ && pageRoute.page != SettingsPage::DesktopStyle) desktopStylePage_->Deactivate();
@@ -2808,6 +2914,8 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
         pageRoute.page != SettingsPage::WidgetSettings;
     if (leavingWidgetSettings && widgetSettingsPage_)
         widgetSettingsPage_->Deactivate();
+    if (unavailableWidgetSettings_ && !HasUnavailableWidgetSettings())
+        unavailableWidgetSettings_.reset();
     const bool leavingWidgets = renderedPageRoute_ &&
         IsWidgetsBackendPage(renderedPageRoute_->page) &&
         !IsWidgetsBackendPage(pageRoute.page);
@@ -2840,6 +2948,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
     moduleNotice_.ActionButton(moduleManage);
     PageCards().Children().Append(moduleNotice_);
     moduleLoadNotice_ = nullptr;
+    shellSymbolNotice_ = nullptr;
     if (SettingsPageModules(pageRoute.page))
     {
         moduleLoadNotice_ = muxc::InfoBar{};
@@ -2848,6 +2957,14 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
         moduleLoadNotice_.IsClosable(false);
         snowdesktop::winui::presenter_controls::BindInfoBarVisibility(moduleLoadNotice_);
         PageCards().Children().Append(moduleLoadNotice_);
+    }
+    if (SettingsPageSymbolFile(pageRoute.page))
+    {
+        shellSymbolNotice_ = muxc::InfoBar{};
+        shellSymbolNotice_.IsClosable(false);
+        shellSymbolNotice_.IsOpen(false);
+        snowdesktop::winui::presenter_controls::BindInfoBarVisibility(shellSymbolNotice_);
+        PageCards().Children().Append(shellSymbolNotice_);
     }
     const auto addPlaceholder = [this](
                                     std::string focusId,
@@ -2900,7 +3017,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
     case SettingsPage::ContextMenu:
     {
         muxc::StackPanel menuSection;
-        menuSection.Spacing(8);
+        menuSection.Spacing(snowdesktop::winui::presenter_controls::kSettingsHeadingGap);
         if (personalizationPage_)
         {
             menuSection.Children().Append(personalizationPage_->MenuContent());
@@ -2930,6 +3047,13 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
             PageCards().Children().Append(screenTimePage_->Content());
             screenTimePage_->RegisterFocusTargets([this](std::string id, const mux::FrameworkElement& element) { RegisterFocusTarget(std::move(id), element); });
             screenTimePage_->Activate();
+        }
+        break;
+    case SettingsPage::GameMode:
+        if (gameModePage_)
+        {
+            PageCards().Children().Append(gameModePage_->Content());
+            gameModePage_->SetActive(true);
         }
         break;
     case SettingsPage::AnimationPerformance:
@@ -3223,6 +3347,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
                 "dock.startIcon", "dock.searchIcon",
                 "dock.showWindowsButton", "dock.startMenuKeepTaskbarHidden", "dock.startMenuKeepTaskbarHiddenOnWinKey", "dock.showQuickSearchButton", "dock.showFrequentItems",
                 "dock.frequentItemCount", "dock.keepWhenDesktopHidden",
+                "dock.runningAreaCurrentMonitorOnly",
                 "dock.allowDesktopContentOverlap", "dock.reserveScreenSpace", "dock.blurReservedSpace",
                 "dock.showOnlyWhenSummoned"});
             generalPage_->Activate();
@@ -3277,7 +3402,11 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
         }
         break;
     case SettingsPage::WidgetSettings:
-        if (widgetSettingsPage_ &&
+        if (HasUnavailableWidgetSettings())
+        {
+            PageCards().Children().Append(RenderUnavailableWidgetSettings());
+        }
+        else if (widgetSettingsPage_ &&
             widgetSettingsPage_->WidgetId() ==
                 navigation_.Route().widgetInstanceId)
         {
@@ -3425,7 +3554,6 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
         muxc::Border group;
         muxc::TextBlock heading;
         heading.Text(Localize("settings.common.relatedSettings"));
-        heading.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
         muxc::StackPanel rows;
         const auto style = Resources().Lookup(winrt::box_value(L"SettingsShellCardStyle")).as<mux::Style>();
         controls::InitializeSettingsGroup(group, heading, rows, style);
@@ -3466,7 +3594,8 @@ void SettingsShell::RefreshModuleLoadNotice()
     try
     {
         runtimeModulesQuery_(RuntimeModulesQueryScope::Status,
-            [weak = get_weak(), notice = moduleLoadNotice_,
+            [weak = get_weak(), notice = moduleLoadNotice_, symbolNotice = shellSymbolNotice_,
+             symbolFile = SettingsPageSymbolFile(navigation_.Route().page),
              relevant = SettingsPageModules(navigation_.Route().page)](modules::Snapshot snapshot) {
                 const auto self = weak.get();
                 if (!self) return;
@@ -3490,6 +3619,17 @@ void SettingsShell::RefreshModuleLoadNotice()
                     message += L"\n" + self->Localize("modules.dllBlockedByPolicy");
                 if (std::wstring_view(notice.Message()) != message) notice.Message(message);
                 notice.IsOpen(!message.empty());
+                if (symbolNotice && symbolFile && self->shellSymbolNotice_ == symbolNotice)
+                {
+                    const bool explorer = *symbolFile == SymbolFile::Explorer;
+                    const auto& status = explorer ? snapshot.explorerSymbols : snapshot.taskbarSymbols;
+                    const bool systemFallback = explorer && snapshot.showDesktopFallback;
+                    if (status.phase == snowdesktop::taskbar_hook::SymbolPhase::Ready && !systemFallback)
+                        symbolNotice.IsOpen(false);
+                    else
+                        snowdesktop::winui::UpdateShellSymbolNotice(symbolNotice,
+                            [self](auto key) { return self->Localize(key); }, *symbolFile, status, systemFallback);
+                }
             });
     }
     catch (...)
@@ -3619,6 +3759,8 @@ mux::FrameworkElement SettingsShell::ResolveConditionalFocusTarget(
     const auto& focusId = route.focusId;
     prerequisite = {};
     if (focusId.empty()) return nullptr;
+    if (route.page == SettingsPage::GameMode && gameModePage_)
+        return gameModePage_->FocusTarget(focusId);
     if (route.page == SettingsPage::Widgets && widgetsPage_ &&
         (focusId != "widgets.permissions" || route.itemKey.empty()))
         return widgetsPage_->FocusTarget(focusId);
@@ -3886,9 +4028,14 @@ std::wstring SettingsShell::PageSubjectName(SettingsPage page) const
     if (page != route.page) return {};
     if (page == SettingsPage::LargeIcon && largeIconPage_)
         return std::wstring(largeIconPage_->NameForKey(route.itemKey));
-    if (page == SettingsPage::WidgetSettings && widgetSettingsPage_ &&
-        widgetSettingsPage_->WidgetId() == route.widgetInstanceId)
-        return std::wstring(winrt::to_hstring(widgetSettingsPage_->WidgetName()));
+    if (page == SettingsPage::WidgetSettings)
+    {
+        if (HasUnavailableWidgetSettings())
+            return unavailableWidgetSettings_->status
+                ? unavailableWidgetSettings_->status->name : std::wstring{};
+        if (widgetSettingsPage_ && widgetSettingsPage_->WidgetId() == route.widgetInstanceId)
+            return std::wstring(winrt::to_hstring(widgetSettingsPage_->WidgetName()));
+    }
     return {};
 }
 
@@ -3918,6 +4065,7 @@ muxc::NavigationViewItem SettingsShell::NavigationItemForPage(
     case SettingsPage::ContextMenu: return ContextMenuItem();
     case SettingsPage::Calendar: return CalendarItem();
     case SettingsPage::ScreenTime: return ScreenTimeItem();
+    case SettingsPage::GameMode: return GameModeItem();
     case SettingsPage::AnimationPerformance: return AnimationItem();
     case SettingsPage::Personalization:
     case SettingsPage::AppearanceTheme: return AppearanceThemeItem();

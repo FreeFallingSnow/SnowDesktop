@@ -21,7 +21,8 @@ inline int RadiusKey(float radius) noexcept
 inline bool SameIcon(const PanelBackdropIcon& a, const PanelBackdropIcon& b)
 {
     return EqualRect(&a.frame, &b.frame) && a.shape == b.shape &&
-        RadiusKey(a.blurRadius) == RadiusKey(b.blurRadius) && SameIconBackdropClip(a.clip, b.clip);
+        RadiusKey(a.blurRadius) == RadiusKey(b.blurRadius) && a.opacity == b.opacity &&
+        SameIconBackdropClip(a.clip, b.clip);
 }
 
 inline bool Covered(const RECT& panel, float cornerRadius, const RECT& rect)
@@ -37,10 +38,16 @@ inline bool Covered(const RECT& panel, float cornerRadius, const RECT& rect)
 
 struct Geometry
 {
+    struct Mask
+    {
+        struct Layer { ComPtr<ID2D1Geometry> outline; float opacity; };
+        ComPtr<ID2D1Geometry> opaque;
+        std::vector<Layer> translucent;
+    };
     RECT allocation{};
     RECT visibleBounds{};
     ComPtr<ID2D1Geometry> outline;
-    std::map<int, ComPtr<ID2D1Geometry>> strongerMasks;
+    std::map<int, Mask> strongerMasks;
 };
 
 inline HRESULT Union(ID2D1Factory& factory, ComPtr<ID2D1Geometry>& destination,
@@ -68,7 +75,7 @@ inline HRESULT Union(ID2D1Factory& factory, ComPtr<ID2D1Geometry>& destination,
 
 inline HRESULT Build(ID2D1Factory& factory, const RECT& panel,
     float cornerRadius, int panelRadius, std::span<const PanelBackdropIcon> icons,
-    bool extendOutline, const RECT& samplingFrame, Geometry& result)
+    bool extendOutline, const RECT& samplingFrame, Geometry& result, bool iconsOnly = false)
 {
     Geometry candidate;
     candidate.visibleBounds = panel;
@@ -99,7 +106,7 @@ inline HRESULT Build(ID2D1Factory& factory, const RECT& panel,
     {
         const int radius = RadiusKey(icon.blurRadius);
         const bool extends = extendOutline && !Covered(panel, cornerRadius, icon.frame);
-        if (!extends && radius <= panelRadius) continue;
+        if (!extends && !iconsOnly && radius <= panelRadius) continue;
         RECT visible{};
         if (IsRectEmpty(&icon.frame) ||
             (icon.clip && !IntersectRect(&visible, &icon.frame, &icon.clip->bounds))) continue;
@@ -127,10 +134,16 @@ inline HRESULT Build(ID2D1Factory& factory, const RECT& panel,
             status = Union(factory, candidate.outline, *local.Get());
             if (FAILED(status)) return status;
         }
-        if (radius > panelRadius)
+        if (iconsOnly || radius > panelRadius)
         {
-            status = Union(factory, candidate.strongerMasks[radius], *local.Get());
-            if (FAILED(status)) return status;
+            auto& mask = candidate.strongerMasks[radius];
+            if (icon.opacity < 1.0f)
+                mask.translucent.push_back({std::move(local), icon.opacity});
+            else
+            {
+                status = Union(factory, mask.opaque, *local.Get());
+                if (FAILED(status)) return status;
+            }
         }
     }
     result = std::move(candidate);

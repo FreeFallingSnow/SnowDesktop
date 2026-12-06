@@ -16,11 +16,11 @@ size_t DesktopApp::HitTestLuaFileDropTarget(POINT point) const
     if (!widgetEngine_ || IsPointOccludedByOpenPopup(point))
         return static_cast<size_t>(-1);
     const auto index = HitTestStandaloneWidgetIndex(point);
-    if (index >= widgets_.size() || !IsLuaDesktopSurface(widgets_[index]) ||
+    if (index >= widgets_.size() || (widgets_[index].HasCollectionRenderer() || widgets_[index].collectionRenderer) || !IsLuaDesktopSurface(widgets_[index]) ||
         HitTestStandaloneWidget(index, point) != WidgetHit::Content)
         return static_cast<size_t>(-1);
     const auto* content = ResolveLuaWidgetContent(&widgets_[index]);
-    if (!content) return static_cast<size_t>(-1);
+    if (!content || content->collectionRenderer) return static_cast<size_t>(-1);
     const RECT frame = GetStandaloneWidgetFrameRect(widgets_[index]);
     return widgetEngine_->HasFileDropTarget(content->id,
         point.x - frame.left, point.y - frame.top) ? index : static_cast<size_t>(-1);
@@ -98,8 +98,8 @@ ScrollingItemWidget* DesktopApp::FindNativeSearchTextDropSurface(
     {
         auto* container = dynamic_cast<WidgetContainer*>(it->get());
         const auto* widget = container ? container->GetWidgetData() : nullptr;
-        if (!widget || IsGroupedWidget(*widget) ||
-            (desktopIconsHidden_ && !widget->keepWhenDesktopHidden))
+        if (!widget || (IsGroupedWidget(*widget) && !IsPresentedStackStorage(*widget)) ||
+            !IsRetainedContainer(container))
             continue;
         const RECT frame = container->GetFrameRect();
         if (PtInRect(&frame, point))
@@ -362,7 +362,7 @@ bool DesktopApp::TryStartWidgetContentDrag(POINT point, WPARAM keys)
         if (luaWidgetPanelMouseDown_)
             image = widgetEngine_->TakeInteractionImageDrag(
                 luaWidgetPanelRequest_.widgetId, luaWidgetPanelRequest_.surface);
-        else if (mouseDownWidgetIndex_ < widgets_.size() &&
+        else if (luaDesktopContentPressed_ && mouseDownWidgetIndex_ < widgets_.size() &&
             IsLuaDesktopSurface(widgets_[mouseDownWidgetIndex_]))
         {
             if (const auto* content = ResolveLuaWidgetContent(&widgets_[mouseDownWidgetIndex_]))
@@ -379,6 +379,7 @@ bool DesktopApp::TryStartWidgetContentDrag(POINT point, WPARAM keys)
     mouseDown_ = false;
     mouseDownHit_ = nullptr;
     mouseDownWidgetIndex_ = static_cast<size_t>(-1);
+    luaDesktopContentPressed_ = false;
     luaWidgetPanelMouseDown_ = false;
     luaWidgetPanelCaptureHwnd_ = nullptr;
     ReleaseCapturePreservingPointerState();
@@ -496,7 +497,8 @@ bool DesktopApp::TryGetDesktopHoverPointFromCursor(
         !snowdesktop::private_pointer::CursorPosition(&screenPoint))
         return false;
     if (!IsDesktopInteractionSurfaceWindow(
-            snowdesktop::private_pointer::WindowAtPoint(screenPoint)))
+            snowdesktop::ResolveNativeTooltipHoverWindow(
+                snowdesktop::private_pointer::WindowAtPoint(screenPoint))))
         return false;
 
     point = screenPoint;
@@ -511,8 +513,8 @@ bool DesktopApp::TryGetNativeDragHoverPointFromCursor(
         !snowdesktop::private_pointer::CursorPosition(&screenPoint))
         return false;
 
-    const HWND hit =
-        ResolveWindowBelowDragPreviewAt(screenPoint);
+    const HWND hit = snowdesktop::ResolveNativeTooltipHoverWindow(
+        ResolveWindowBelowDragPreviewAt(screenPoint));
     if (!IsDesktopInteractionSurfaceWindow(hit))
         return false;
 
@@ -577,7 +579,7 @@ bool DesktopApp::IsExternalDropWindowAt(POINT clientPoint) const
     if (snowdesktop::private_pointer::Active()) return false;
     POINT screenPoint = clientPoint;
     ClientToScreen(hwnd_, &screenPoint);
-    HWND hit = ResolveWindowBelowDragPreviewAt(screenPoint);
+    HWND hit = snowdesktop::ResolveNativeTooltipHoverWindow(ResolveWindowBelowDragPreviewAt(screenPoint));
     if (!hit) return false;
     HWND root = GetAncestor(hit, GA_ROOT);
     if (!root) root = hit;

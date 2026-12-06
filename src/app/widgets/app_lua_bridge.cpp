@@ -3,6 +3,7 @@
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "widget/runtime/widget_engine.h"
+#include "widget/tasks/widget_app_task_executor.h"
 #include "common/utils.h"
 #include "ui/input/text_input_window.h"
 #include "navigation/everything_search.h"
@@ -12,7 +13,107 @@
 #include "navigation/search_match.h"
 #include "shell/shell_item_display_name.h"
 
+#include <algorithm>
+
 // Lua widget data conversion and application-service bridge.
+
+namespace {
+const std::vector<std::wstring>& VisibleGroupSources(const ScrollingItemWidget& group)
+{
+    if (const auto* files = dynamic_cast<const FileGroup*>(&group)) return files->GetVisibleSourceIds();
+    return static_cast<const CollectionGroup&>(group).GetVisibleCollectionIds();
+}
+
+std::string GroupSourceReference(const std::wstring& id)
+{
+    return snowdesktop::widget_runtime::MakeWidgetItemReference("collection.group-source", WideToUtf8(id));
+}
+}
+
+ScrollingItemWidget* DesktopApp::FindLuaCollectionGroup(const std::wstring& rendererId) const
+{
+    const size_t index = FindWidgetIndexById(rendererId);
+    if (index >= widgets_.size() || widgets_[index].type != DesktopWidgetType::LuaScript) return nullptr;
+    const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[index]);
+    if (owner.collectionRendererId != rendererId || !IsGroupWidgetType(owner.type)) return nullptr;
+    for (const auto& container : containers_)
+        if (auto* group = dynamic_cast<ScrollingItemWidget*>(container.get());
+            group && group->GetWidgetData() == &owner) return group;
+    return nullptr;
+}
+
+std::vector<LuaCollectionSource> DesktopApp::GetLuaCollectionSources(const std::wstring& rendererId) const
+{
+    const auto* group = FindLuaCollectionGroup(rendererId);
+    if (!group) return {};
+    const auto* files = dynamic_cast<const FileGroup*>(group);
+    const auto active = files ? files->GetActiveSourceId() : static_cast<const CollectionGroup*>(group)->GetActiveCollectionId();
+    const auto& ids = VisibleGroupSources(*group);
+    std::vector<LuaCollectionSource> sources;
+    sources.reserve(ids.size());
+    for (const auto& id : ids)
+        if (const auto index = FindWidgetIndexById(id); index < widgets_.size())
+            sources.push_back({GroupSourceReference(id), WideToUtf8(widgets_[index].title), id == active});
+    return sources;
+}
+
+bool DesktopApp::SelectLuaCollectionSource(const std::wstring& rendererId, std::uint64_t token, std::string_view reference)
+{
+    if (exitRequested_ || dragSession_.HasContext() || dragDropController_.IsTransportActive()) return false;
+    uiAnimationScheduler_.ScheduleOnce(0, [this, rendererId, token, reference = std::string(reference)](auto) {
+        if (exitRequested_ || dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
+            !widgetEngine_ || !widgetEngine_->CollectionPresentation(rendererId, token)) return;
+        auto* group = FindLuaCollectionGroup(rendererId);
+        if (!group) return;
+        const auto& sources = VisibleGroupSources(*group);
+        const auto selected = std::ranges::find_if(sources, [&](const auto& id) { return GroupSourceReference(id) == reference; });
+        auto* owner = group->GetWidgetData();
+        if (selected == sources.end() || owner->activeCategoryId == *selected) return;
+        owner->activeCategoryId = *selected;
+        owner->scrollOffset = 0;
+        group->SetFolderSearchScrollOffset(0);
+        if (auto* files = dynamic_cast<FileGroup*>(group)) files->InvalidateHostedView();
+        else static_cast<CollectionGroup*>(group)->InvalidateFilterCache();
+        if (GetOpenPopupWidget() == owner && IsCollectionPopupInteractive())
+        {
+            popupScrollOffset_ = 0;
+            InvalidateCollectionPopupContent();
+            RefreshOpenCollectionPopupGeometry();
+            InvalidateCollectionPopupControls();
+        }
+        (void)QueueDesktopWidgetComposition(owner->id);
+        RequestLayoutSave();
+    });
+    return true;
+}
+
+std::optional<DesktopApp::StorageRendererMember> DesktopApp::FindStorageRendererMember(
+    size_t widgetIndex, std::string_view reference) const
+{
+    if (widgetIndex >= widgets_.size()) return std::nullopt;
+    const auto& owner = widgets_[widgetIndex];
+    if (!owner.HasCollectionRenderer()) return std::nullopt;
+    for (const auto& container : containers_)
+    {
+        const auto* view = dynamic_cast<const WidgetContainer*>(container.get());
+        if (!view || view->GetWidgetData() != &owner) continue;
+        const auto* model = view->GetContentViewData();
+        if (!model) break;
+        const auto rows = view->VisibleDropMembers(*model);
+        for (size_t row = 0; row < rows.Count(); ++row)
+        {
+            const auto& key = rows.KeyAt(row);
+            if (snowdesktop::widget_runtime::MakeWidgetItemReference("collection.renderer", WideToUtf8(key)) != reference)
+                continue;
+            const auto* source = rows.search ? (*rows.search)[row].owner : model;
+            if (!source) break;
+            const auto index = rows.search ? (*rows.search)[row].index : rows.indices ? (*rows.indices)[row] : row;
+            return StorageRendererMember{source, key, index};
+        }
+        break;
+    }
+    return std::nullopt;
+}
 
 std::string LuaWidgetWideToUtf8(const std::wstring& value)
 {
@@ -272,15 +373,16 @@ bool DesktopApp::OpenLuaLogicalSlotPicker(
     const LogicalSlotPickerRequest& incoming)
 {
     auto request = incoming;
-    if (request.widgetId.empty() || request.slotId.empty() ||
-        request.accepts.empty() || !widgetEngine_ ||
+    const bool native = request.showCollection && request.slotId.empty();
+    if (request.widgetId.empty() || (!native && (request.slotId.empty() || request.accepts.empty())) || !widgetEngine_ ||
         (!request.referenceType.empty() &&
             request.referenceType != "file" &&
             request.referenceType != "folder"))
         return false;
     const size_t widgetIndex = FindWidgetIndexById(request.widgetId);
     if (widgetIndex >= widgets_.size() ||
-        widgets_[widgetIndex].type != DesktopWidgetType::LuaScript)
+        widgets_[widgetIndex].type != DesktopWidgetType::LuaScript ||
+        (native && !ResolveLuaWidgetFrameOwner(widgets_[widgetIndex]).HasCollectionRenderer()))
         return false;
 
     const auto& runtimes = widgetEngine_->GetWidgets();
@@ -291,6 +393,36 @@ bool DesktopApp::OpenLuaLogicalSlotPicker(
         return false;
     request.ownerToken = runtime->runtimeToken;
 
+    if (native)
+    {
+        const POINT anchor = lastMousePoint_;
+        const auto popupGeneration = IsCollectionPopupForRenderer(ResolveLuaWidgetFrameOwner(widgets_[widgetIndex]))
+            ? std::optional{floatingPopupMouseHookGeneration_} : std::nullopt;
+        uiAnimationScheduler_.ScheduleOnce(0, [this, request, anchor, popupGeneration](auto) {
+            const auto index = FindWidgetIndexById(request.widgetId);
+            if (exitRequested_ || index >= widgets_.size() || !widgetEngine_ ||
+                !widgetEngine_->CollectionPresentation(request.widgetId, request.ownerToken)) return;
+            const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[index]);
+            if (owner.collectionRendererId != request.widgetId) return;
+            if (snowdesktop::lua_stack::Owner(widgets_, owner.id) < widgets_.size() &&
+                !IsPresentedStackStorage(owner)) return;
+            // A background click can request a toggle before its pointer
+            // handler closes the open popup. Do not reopen it on the next tick.
+            if (popupGeneration && (*popupGeneration != floatingPopupMouseHookGeneration_ ||
+                !IsCollectionPopupForRenderer(owner))) return;
+            OpenCollectionPopupAt(FindWidgetIndexById(owner.id), anchor);
+        });
+        return true;
+    }
+    if (request.showCollection)
+    {
+        POINT anchor = lastMousePoint_;
+        ClientToScreen(hwnd_, &anchor);
+        uiAnimationScheduler_.ScheduleOnce(0, [this, request, anchor](auto) {
+            if (!exitRequested_) ShowLogicalCollectionPopup(request, anchor);
+        });
+        return true;
+    }
     if (quickNavigation_->open)
     {
         const auto& open = quickNavigation_->slotPickerRequest;
@@ -524,7 +656,7 @@ void DesktopApp::LuaSetWidgetTitle(const std::wstring& widgetId, const std::wstr
     {
         if (widget.id != widgetId) continue;
         widget.scriptTitle = title;
-        if (!widget.customTitle.empty()) return;
+        if (widget.collectionRenderer || !widget.customTitle.empty()) return;
         if (widget.title == title) return;
         widget.title = title;
         SaveLayoutSlots();

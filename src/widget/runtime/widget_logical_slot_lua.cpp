@@ -266,6 +266,23 @@ static int lua_LogicalSlotPick(lua_State* state)
     return 1;
 }
 
+static int lua_LogicalSlotOpen(lua_State* state)
+{
+    auto kind = snowdesktop::widget_runtime::LogicalSlotKind::Collection;
+    const auto* handle = CheckLogicalSlotHandle(state, &kind);
+    auto* host = BoundWidgetEngine(state);
+    std::string error;
+    if (!host || !host->RuntimeOpenHostLogicalSlotPicker(BoundWidgetId(state),
+            handle->ownerToken, handle->id.data(), error, true))
+    {
+        lua_pushboolean(state, 0);
+        lua_pushstring(state, host ? error.c_str() : "hostUnavailable");
+        return 2;
+    }
+    lua_pushboolean(state, 1);
+    return 1;
+}
+
 // Keep the owning snapshot in a native frame so an undeclared slot
 // can raise a Lua error without unwinding its temporary through the C API.
 __declspec(noinline) bool IsDeclaredLogicalSlot(WidgetEngine& host,
@@ -318,6 +335,7 @@ void PushLogicalSlotHandle(lua_State* state,
             { "remove", lua_LogicalSlotRemove },
             { "move", lua_LogicalSlotMove },
             { "pick", lua_LogicalSlotPick },
+            { "open", lua_LogicalSlotOpen },
             { nullptr, nullptr },
         };
         luaL_setfuncs(state, methods, 0);
@@ -328,6 +346,72 @@ void PushLogicalSlotHandle(lua_State* state,
     lua_setmetatable(state, -2);
 }
 
+}
+
+int lua_CollectionItems(lua_State* state)
+{
+    if (!RequirePermission(state, "desktop.read")) return 0;
+    const auto knownRevision = luaL_optinteger(state, 1, -1);
+    const auto* host = BoundWidgetEngine(state);
+    const auto* snapshot = host ? host->CollectionPresentation(BoundWidgetId(state), BoundWidgetRuntimeToken(state)) : nullptr;
+    if (!snapshot) return 0;
+    lua_pushinteger(state, static_cast<lua_Integer>(snapshot->revision));
+    if (knownRevision >= 0 && static_cast<std::uint64_t>(knownRevision) == snapshot->revision) return 1;
+    lua_createtable(state, static_cast<int>(snapshot->items.size()), 0);
+    lua_Integer index = 0;
+    for (const auto& item : snapshot->items)
+    {
+        PushLogicalSlotItem(state, item);
+        lua_rawseti(state, -2, ++index);
+    }
+    return 2;
+}
+
+int lua_OpenCollection(lua_State* state)
+{
+    auto* host = BoundWidgetEngine(state);
+    std::string error;
+    if (host && host->OpenNativeCollection(BoundWidgetId(state), BoundWidgetRuntimeToken(state), error))
+    {
+        lua_pushboolean(state, 1);
+        return 1;
+    }
+    lua_pushboolean(state, 0);
+    lua_pushstring(state, host ? error.c_str() : "hostUnavailable");
+    return 2;
+}
+
+int lua_CollectionSources(lua_State* state)
+{
+    if (!RequirePermission(state, "desktop.read")) return 0;
+    const auto* host = BoundWidgetEngine(state);
+    if (!host) return 0;
+    const auto sources = host->NativeCollectionSources(BoundWidgetId(state), BoundWidgetRuntimeToken(state));
+    lua_createtable(state, static_cast<int>(sources.size()), 0);
+    lua_Integer index = 0;
+    for (const auto& source : sources)
+    {
+        lua_createtable(state, 0, 3);
+        lua_pushlstring(state, source.reference.data(), source.reference.size());
+        lua_setfield(state, -2, "reference");
+        lua_pushlstring(state, source.title.data(), source.title.size());
+        lua_setfield(state, -2, "title");
+        lua_pushboolean(state, source.active);
+        lua_setfield(state, -2, "active");
+        lua_rawseti(state, -2, ++index);
+    }
+    return 1;
+}
+
+int lua_SelectCollectionSource(lua_State* state)
+{
+    size_t length = 0;
+    const auto* reference = luaL_checklstring(state, 1, &length);
+    const auto allowed = RequirePermission(state, "desktop.action") && RequirePermission(state, "desktop.read");
+    auto* host = BoundWidgetEngine(state);
+    lua_pushboolean(state, allowed && host && host->SelectNativeCollectionSource(
+        BoundWidgetId(state), BoundWidgetRuntimeToken(state), {reference, length}));
+    return 1;
 }
 
 int lua_SlotsBinding(lua_State* state)

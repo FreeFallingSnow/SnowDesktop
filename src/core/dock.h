@@ -8,8 +8,11 @@
 #include "dock/dock_running_drag_rules.h"
 #include "dock/dock_folder_rules.h"
 #include "dock/dock_entry_removal.h"
+#include "dock/dock_widget_regions.h"
 #include "ui/render/native_tooltip_content.h"
 
+#include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -18,6 +21,7 @@
 
 struct DragSourceList;
 struct DropPreviewList;
+struct DockRunningAppInfo;
 
 class DesktopApp;
 namespace snowdesktop { class NativeTooltip; }
@@ -125,6 +129,7 @@ public:
     DropReceipt OnItemsDropped(const ItemDrop& drop) override;
     void DrawChrome(ID2D1DeviceContext* context, POINT mousePt) override;
     void DrawContents(ID2D1DeviceContext* context) override;
+    void DrawContents(ID2D1DeviceContext* context, const RECT* damage);
     RECT GetBounds() const override;
     BarStyle GetInsertionStyle() const override;
     std::vector<Item*> GetSelectedItems() const override;
@@ -140,19 +145,21 @@ public:
     size_t Capacity() const;
     bool HasCapacity(size_t additional) const;
     bool ScrollByWheelDelta(POINT pointer, int wheelDelta);
-    bool CanScrollAt(POINT pointer) const
-    {
-        return IsPointInScrollViewport(pointer) && GetMaxScrollOffset(GetBounds()) > 0;
-    }
+    // A consumed event returns the changed region, or an empty rectangle when nothing moved.
+    std::optional<RECT> RouteWidgetRegionWheel(POINT pointer, int wheelDelta,
+        const std::function<bool()>& routeStack);
+    bool CanScrollAt(POINT pointer) const;
     struct KeyboardTarget
     {
-        enum class Kind { Start, Search, Entry, Running, Frequent, WindowTitle };
+        enum class Kind { Start, Search, Entry, Running, Frequent, WindowTitle, WidgetRegion };
         Kind kind;
         size_t index;
         std::wstring key;
         RECT bounds;
         bool focused;
         bool scrollable;
+        std::wstring widgetId;
+        std::string regionKey;
     };
     std::vector<KeyboardTarget> KeyboardTargets(bool alongDock = false);
     std::optional<KeyboardTarget> FocusedKeyboardTarget();
@@ -166,14 +173,39 @@ public:
     RECT GetWindowsButtonRect() const;
     RECT GetSearchRect() const;
     RECT GetInteractiveBounds() const;
+    std::optional<snowdesktop::DockWidgetPlacementHit> WidgetDropTarget(
+        POINT point, const std::wstring& incomingId) const;
+    std::optional<snowdesktop::DockWidgetItemHit> WidgetAtPoint(POINT point) const;
+    bool GameModeMaskContains(POINT point) const;
+    struct WidgetRefreshDamage
+    {
+        RECT bounds{};
+        bool layoutChanged = false;
+    };
+    std::optional<RECT> ProjectWidgetDamage(const std::wstring& id, RECT local) const;
+    WidgetRefreshDamage MeasureWidgetRefreshDamage(const DesktopWidget& widget, bool contentChanged) const;
     RECT GetMinimizedThumbnailAnchor(HWND window, POINT pointer, bool restoring) const;
     HMONITOR GetMonitor() const;
     RECT GetAnimationVisualBounds(bool reserveForLaunch = false) const;
-    std::vector<RECT> GetOcclusionRects(POINT pointer) const;
+    struct VisualFootprint
+    {
+        std::array<RECT, 3> panels{}; // Main, leading and trailing.
+        float panelRadius = 0.f;
+        std::vector<RECT> overflowIcons;
+        std::vector<RECT> visualOverdraw;
+
+        bool ContainsPoint(POINT point) const;
+        bool operator==(const VisualFootprint& other) const;
+    };
+    VisualFootprint GetVisualFootprint(POINT pointer) const;
     bool ContainsInteractivePoint(POINT pt) const;
     RECT GetElementVisualRect(RECT baseRect, POINT pointer) const;
     int GetElementIconSize(const RECT& baseRect, const RECT& visualRect) const;
     RECT GetVisualPanelBounds(POINT pointer) const;
+    RECT GetVisualIslandBounds(POINT pointer) const;
+    RECT RestingIslandBounds() const;
+    RECT AdjoiningStatusBarBounds(const RECT& dockBounds, const PersonalizationSettings& appearance) const;
+    bool UsesSingleIsland() const;
     void ShowHoveredTitle(POINT pointer, HWND owner, snowdesktop::NativeTooltip& tooltip) const;
     RECT GetDesktopItemVisualRect(
         size_t itemIndex, POINT pointer) const;
@@ -181,6 +213,10 @@ public:
     DockMonitorLayout MonitorLayout() const;
     DockPosition Position() const;
     bool ShowsRunningArea() const;
+    HWND RunningWindowForMonitor(const DockRunningAppInfo& running) const;
+    float RunningItemPresence(const DockRunningAppInfo& running) const;
+    void AnimateRunningMonitorChange(const DockRunningAppInfo& previous,
+        const DockRunningAppInfo& current, double nowMilliseconds);
     struct WindowTitleGroup
     {
         std::span<const HWND> windows;
@@ -201,6 +237,7 @@ public:
     bool SharesStatusBarAppearance() const;
     bool IsMagnificationAnimating() const;
     bool IsTitleTransitioning() const;
+    bool IsRunningMonitorTransitioning() const;
     bool AdvanceMagnificationAnimation(double nowMilliseconds);
     void PrepareEntryRemoval(size_t entryIndex);
     void CancelEntryRemoval(const DockEntry& entry);
@@ -220,6 +257,7 @@ public:
         std::shared_ptr<EntryRemovalTimeline> removals;
         std::shared_ptr<PresentationMotion> motion;
         std::wstring keyboardFocusKey;
+        std::array<int, 2> widgetScrollOffsets{};
     };
     PresentationState CapturePresentationState() const;
     bool RestorePresentationState(const PresentationState& state);
@@ -236,6 +274,31 @@ public:
     void DrawInsertionPreview(ID2D1DeviceContext* context, size_t insertIndex) const;
 
 private:
+    RECT GetMainInteractiveBounds(bool withInsertion = true) const;
+    unsigned WidgetDpi() const;
+    int WidgetPadding() const;
+    int WidgetGap() const;
+    std::vector<snowdesktop::DockWidgetItem> GetWidgetItems(int thickness, unsigned dpi, bool vertical,
+        bool withInsertion) const;
+    struct WidgetLayoutFrame
+    {
+        struct Item
+        {
+            int length = 0;
+            RECT visibleBounds{};
+            RECT contentBounds{};
+        };
+        int thickness = 0;
+        unsigned dpi = 0;
+        bool vertical = false;
+        std::unordered_map<std::wstring, Item> items;
+    };
+    std::array<snowdesktop::DockWidgetRegion, 2> LayoutWidgetRegions(bool withInsertion = true,
+        const RECT* visualPanel = nullptr, WidgetLayoutFrame* frame = nullptr,
+        bool forWheel = false) const;
+    RECT WidgetDropZone(const snowdesktop::DockWidgetRegion& region, RECT panel, bool trailing) const;
+    void DrawWidgetRegions(ID2D1DeviceContext* context, const RECT* damage);
+
     enum class MagnificationZone
     {
         None,
@@ -275,15 +338,17 @@ private:
     size_t ModelEntryCount() const;
     bool HasImplicitSearchSlot() const;
     RECT FirstVisibleFileSlot() const;
+    LONG FileSectionStartAtPoint(POINT point) const;
     size_t SortableEntryCount() const;
     size_t FolderEntryCount() const;
     size_t FolderEntryBegin() const;
-    size_t EmptyRunningDragFixedSlots() const;
-    size_t EmptyRunningDragFileSlots() const;
+    float EmptyRunningDragFixedUnits() const;
+    bool IsRecycleBinDrag() const;
     bool HasOnlyFolderDragSource() const;
     bool IsFolderDragSource(Item* source) const;
     bool HasMixedFolderDragSource() const;
     snowdesktop::dock_folder_rules::InsertRange GetDragInsertRange(POINT point) const;
+    size_t GetInsertIndexAtPoint(POINT point, snowdesktop::dock_folder_rules::InsertRange range) const;
     void DrawPartitionInsertionPreview(ID2D1DeviceContext* context, size_t insertIndex,
         snowdesktop::dock_folder_rules::InsertRange range, bool folderSource) const;
     RECT InsertionBodyBounds(const Slot& slot, RECT visual) const;
@@ -291,11 +356,15 @@ private:
     int ItemPitch() const;
     size_t PendingFileCount(bool folders) const;
     float AdditionalSlotUnits(bool folders) const;
-    std::vector<std::pair<RECT, std::shared_ptr<FolderEntry>>> pendingFileCells_;
+    std::array<std::vector<std::pair<RECT, std::shared_ptr<FolderEntry>>>, 2> pendingFileCells_;
     int ScaledSpacing() const;
     int ScaledSeparatorGap() const;
     float RunningSlotUnits() const;
-    RECT BoundsForRunningUnits(float runningUnits) const;
+    float RunningDividerAmount() const;
+    auto RunningAppIndices() const;
+    bool RunningAppMatchesMonitor(const DockRunningAppInfo& running, HMONITOR monitor) const;
+    bool RunningItemInteractive(size_t index) const;
+    RECT BoundsForRunningUnits(float runningUnits, bool withInsertion = true) const;
     std::vector<std::wstring> EntryRemovalKeys() const;
     void ReconcileEntryRemovals() const;
     float EntryRemovalUnits(bool folder) const;
@@ -309,17 +378,18 @@ private:
     RECT MagnifyElementRect(const RECT& baseRect, const RECT& focusRect,
         POINT pointer, const MagnificationLayout& layout, bool limitAcrossDivider = true) const;
     RECT GetVisualPanelBounds(POINT pointer, const MagnificationLayout& layout, const RECT& focus) const;
-    RECT GetHoveredTitleBounds(POINT pointer) const;
+    RECT GetHoveredTitleBounds(POINT pointer, std::wstring& stackId) const;
     float TitleTooltipScale() const;
     RECT CalculateTitleTooltipBounds(
         const std::wstring& title,
+        const std::wstring& body,
         const RECT& hoveredBounds,
-        IDWriteTextFormat* measurementFormat =
-            nullptr) const;
+        const RECT& placementArea) const;
     RECT PositionTitleTooltipBounds(
         const RECT& hoveredBounds,
         int tooltipWidth,
-        int tooltipHeight) const;
+        int tooltipHeight,
+        const RECT& placementArea) const;
     bool IsFocusedElementRect(const RECT& baseRect, POINT pointer) const;
     bool IsFocusedElementRect(const RECT& baseRect, POINT pointer,
         const MagnificationLayout& layout, const RECT& focus) const;
@@ -355,12 +425,16 @@ private:
     mutable size_t folderSeparatorCount_ = 0;
     mutable size_t quickSearchEntryIndex_ = static_cast<size_t>(-1);
     mutable int scrollOffset_ = 0;
+    mutable std::array<int, 2> widgetScrollOffsets_{};
+    WidgetLayoutFrame widgetLayoutFrame_;
     std::wstring keyboardFocusKey_;
     // Cache the measured tooltip size separately from its visual anchor so
     // pointer-driven magnification can move the chip without rebuilding a
     // DirectWrite layout for every WM_MOUSEMOVE.
     mutable std::wstring hoveredTitleBoundsCacheText_;
+    mutable std::wstring hoveredTitleBoundsCacheBody_;
     mutable RECT hoveredTitleBoundsCacheAnchor_{};
+    mutable RECT hoveredTitleBoundsCacheArea_{};
     mutable RECT hoveredTitleBoundsCache_{};
     mutable int hoveredTitleBoundsCachePosition_ = -1;
     mutable bool hoveredTitleBoundsCacheLightTheme_ = false;

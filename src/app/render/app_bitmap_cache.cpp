@@ -1,5 +1,6 @@
 #include "icons/icon_hbitmap_pixels.h"
 #include "icons/icon_bitmap_renderer.h"
+#include "icons/icon_backdrop_geometry.h"
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/utils.h"
@@ -8,6 +9,7 @@
 #include "app/dock/persistent_dock_host.h"
 #include "desktop_backdrop_update_rules.h"
 #include "diagnostics/performance_trace.h"
+#include <d2d1effects.h>
 
 // HBITMAP analysis, icon beautification and Direct2D bitmap caching.
 
@@ -618,7 +620,7 @@ ID2D1Bitmap* DesktopApp::GetOrCreateManagedD2DBitmap(ID2D1RenderTarget* target, 
 
 void DesktopApp::DrawIconBitmap(ID2D1RenderTarget* target,
     ID2D1Bitmap* bitmap, RECT destination, float opacity,
-    std::uintptr_t ownerKey, bool preserveAspectRatio)
+    std::uintptr_t ownerKey, bool preserveAspectRatio, bool shareWidgetBackdrop)
 {
     if (!target || !bitmap || IsRectEmptyRect(destination))
         return;
@@ -635,13 +637,13 @@ void DesktopApp::DrawIconBitmap(ID2D1RenderTarget* target,
     const auto& style = styled == iconBitmapStyles_.end() ? iconBeautifySettings_ : styled->second;
     const bool translucentMaterial = glass != iconGlassBackdrop_.end() && glass->second &&
         style.enabled && style.glassEnabled;
-    if (translucentMaterial) RegisterIconBackdrop(target, plan.bounds, opacity, ownerKey, &style);
+    if (translucentMaterial) RegisterIconBackdrop(target, plan.bounds, opacity, ownerKey, &style, shareWidgetBackdrop);
     snowdesktop::icon_bitmap_renderer::Draw(target, bitmap, plan, opacity, translucentMaterial);
     (void)snowdesktop::icon_shadow::SubjectScope::Draw(target, bitmap, ToD2DRect(plan.bounds), opacity);
 }
 
 void DesktopApp::RegisterIconBackdrop(ID2D1RenderTarget* target, RECT frame,
-    float opacity, std::uintptr_t ownerKey, const snowdesktop::IconBeautifySettings* style)
+    float opacity, std::uintptr_t ownerKey, const snowdesktop::IconBeautifySettings* style, bool shareWidgetBackdrop)
 {
     if (drawingIconAppearanceSource_ || dragPreviewCompositionPaintInProgress_ ||
         target == iconShadowRecorder_.Get()) return;
@@ -656,6 +658,13 @@ void DesktopApp::RegisterIconBackdrop(ID2D1RenderTarget* target, RECT frame,
     const bool parentSuppliesGlass = desktopWidgetCompositionDrawInProgress_ &&
         desktopWidgetBackdropRequestedDuringDraw_;
     auto contentClip = snowdesktop::ScopedIconBackdropClip::Current(target);
+    if (shareWidgetBackdrop && !parentSuppliesGlass)
+    {
+        if (desktopWidgetIconBackdropsDrawing_ && opacity > 0.f)
+            desktopWidgetIconBackdropsDrawing_->CollectShared({frame, appearance.shape,
+                appearance.glassBlurRadius, std::move(contentClip), opacity});
+        return;
+    }
     if (desktopWidgetIconBackdropsDrawing_)
     {
         if (opacity > 0.0f)
@@ -725,6 +734,189 @@ ID2D1Bitmap* DesktopApp::GetTargetIconBitmap(ID2D1RenderTarget* context, HBITMAP
     std::wstring_view identity, bool media)
 {
     return GetStyledD2DBitmap(context, bitmap, ResolveIconAppearance(identity, media));
+}
+
+namespace
+{
+template<class Paint>
+ComPtr<ID2D1CommandList> RecordIconScene(ID2D1DeviceContext* recorder, Paint paint)
+{
+    ComPtr<ID2D1Image> previous;
+    recorder->GetTarget(&previous);
+    if (previous) return {};
+    ComPtr<ID2D1CommandList> recording;
+    if (FAILED(recorder->CreateCommandList(&recording))) return {};
+    D2D1_MATRIX_3X2_F transform{};
+    recorder->GetTransform(&transform);
+    recorder->SetTarget(recording.Get());
+    recorder->SetTransform(D2D1::Matrix3x2F::Identity());
+    recorder->BeginDraw();
+    paint();
+    const HRESULT draw = recorder->EndDraw();
+    recorder->SetTarget(nullptr);
+    recorder->SetTransform(transform);
+    return SUCCEEDED(draw) && SUCCEEDED(recording->Close()) ? recording : nullptr;
+}
+
+bool IconSceneOverlaps(const RECT& a, const RECT& b)
+{
+    return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
+ComPtr<ID2D1Effect> CreateIconSceneBlur(ID2D1DeviceContext* context, ID2D1Image* ink, int radius, bool cached)
+{
+    ComPtr<ID2D1Effect> effect;
+    if (!ink || FAILED(context->CreateEffect(CLSID_D2D1GaussianBlur, &effect))) return {};
+    effect->SetInput(0, ink);
+    (void)effect->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, static_cast<float>(radius));
+    (void)effect->SetValue(D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION, D2D1_GAUSSIANBLUR_OPTIMIZATION_SPEED);
+    if (cached) (void)effect->SetValue(D2D1_PROPERTY_CACHED, TRUE);
+    return effect;
+}
+}
+
+void snowdesktop::WidgetIconBackdrops::ClearRearScene()
+{
+    rearIcons_.clear();
+    rearBounds_ = {};
+    rearInk_.Reset();
+    rearBlurs_.clear();
+}
+
+void snowdesktop::WidgetIconBackdrops::CollectRearIcon(ID2D1Bitmap* bitmap,
+    const RECT& bounds, float opacity, bool depthSorted)
+{
+    if (!bitmap || IsRectEmpty(&bounds) || opacity <= 0.f) return;
+    if (rearInk_ && !depthSorted) return; // The legacy sample pass follows the rear icon pass.
+    rearIcons_.push_back({bitmap, bounds, opacity});
+    UnionRect(&rearBounds_, &rearBounds_, &bounds);
+}
+
+void snowdesktop::WidgetIconBackdrops::DrawRearIconSample(ID2D1DeviceContext* context,
+    ID2D1DeviceContext* recorder, const RECT& bounds, const RECT& clip, IconBeautifyShape shape,
+    float blurRadius, float opacity, bool depthSorted)
+{
+    if (!recorder || recorder == context || rearIcons_.empty() || opacity <= 0.f) return;
+    const int radius = static_cast<int>(std::lround(std::clamp(blurRadius, 0.f, 48.f)));
+    RECT visible{};
+    if (!radius || !IntersectRect(&visible, &bounds, &clip)) return;
+
+    const auto recordInk = [&](const RECT* area) {
+        return RecordIconScene(recorder, [&] {
+            if (area) recorder->PushAxisAlignedClip(ToD2DRect(*area), D2D1_ANTIALIAS_MODE_ALIASED);
+            for (const auto& icon : rearIcons_)
+                if (!area || IconSceneOverlaps(*area, icon.bounds))
+                    recorder->DrawBitmap(icon.bitmap.Get(), ToD2DRect(icon.bounds), icon.opacity,
+                        D2D1_INTERPOLATION_MODE_LINEAR);
+            if (area) recorder->PopAxisAlignedClip();
+        });
+    };
+
+    ComPtr<ID2D1Effect> blur;
+    if (depthSorted)
+    {
+        if (!IconSceneOverlaps(visible, rearBounds_) ||
+            std::none_of(rearIcons_.begin(), rearIcons_.end(), [&](const auto& icon) {
+                return IconSceneOverlaps(visible, icon.bounds);
+            })) return;
+        // Record only the neighborhood sampled by the glass under this icon.
+        // Later icons sample a new prefix of the depth-ordered scene.
+        RECT padded = visible, sampling{};
+        InflateRect(&padded, radius*3, radius*3);
+        if (!IntersectRect(&sampling, &padded, &clip)) return;
+        const auto ink = recordInk(&sampling);
+        blur = CreateIconSceneBlur(context, ink.Get(), radius, false);
+    }
+    else
+    {
+        RECT padded = rearBounds_;
+        InflateRect(&padded, radius*3, radius*3);
+        if (!IconSceneOverlaps(visible, padded)) return;
+        if (!rearInk_) rearInk_ = recordInk(nullptr);
+        auto& cached = rearBlurs_[radius];
+        if (!cached) cached = CreateIconSceneBlur(context, rearInk_.Get(), radius, true);
+        blur = cached;
+    }
+    if (!blur) return;
+    ComPtr<ID2D1Factory> factory;
+    context->GetFactory(&factory);
+    ComPtr<ID2D1Geometry> local;
+    const IconBackdropClip viewport{clip, {}};
+    if (FAILED(CreateIconBackdropGeometry(factory.Get(), shape, bounds, &viewport, local))) return;
+    ComPtr<ID2D1TransformedGeometry> geometry;
+    if (FAILED(factory->CreateTransformedGeometry(local.Get(), D2D1::Matrix3x2F::Translation(
+            static_cast<float>(bounds.left), static_cast<float>(bounds.top)), &geometry))) return;
+    ComPtr<ID2D1SolidColorBrush> coverage;
+    if (FAILED(recorder->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White, opacity), &coverage))) return;
+    const auto mask = RecordIconScene(recorder, [&] { recorder->FillGeometry(geometry.Get(), coverage.Get()); });
+    if (!mask) return;
+
+    ComPtr<ID2D1Effect> sample;
+    if (FAILED(context->CreateEffect(CLSID_D2D1Composite, &sample)) ||
+        FAILED(sample->SetValue(D2D1_COMPOSITE_PROP_MODE, D2D1_COMPOSITE_MODE_DESTINATION_IN))) return;
+    sample->SetInputEffect(0, blur.Get());
+    sample->SetInput(1, mask.Get());
+    const auto destination = D2D1::Point2F(static_cast<float>(visible.left), static_cast<float>(visible.top));
+    const auto source = ToD2DRect(visible);
+    // Blend from the sharp scene to the blurred rear ink using the same
+    // silhouette on both terms. The forward icon is painted after this pass.
+    context->DrawImage(mask.Get(), destination, source, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_DESTINATION_OUT);
+    context->DrawImage(sample.Get(), destination, source, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_COMPOSITE_MODE_PLUS);
+}
+
+bool DesktopApp::DrawLuaCollectionIcon(ID2D1DeviceContext* context, const LuaCollectionIconSource& source,
+    RECT bounds, RECT clip, float opacity, LuaCollectionIconPass pass, ID2D1Bitmap* fallback)
+{
+    if (!iconBeautifySettings_.enabled || IsRectEmpty(&bounds)) return false;
+    auto* scene = desktopWidgetIconBackdropsDrawing_;
+    const bool depthSorted = pass == LuaCollectionIconPass::Depth;
+    if (fallback)
+    {
+        if (scene && (depthSorted || pass == LuaCollectionIconPass::Rear))
+            scene->CollectRearIcon(fallback, bounds, opacity, depthSorted);
+        return false;
+    }
+    if (pass == LuaCollectionIconPass::Sample && !scene) return true;
+    HBITMAP sourceBitmap = nullptr;
+    bool media = false;
+    if (!source.folderWidgetId.empty())
+    {
+        const auto index = FindWidgetIndexById(source.folderWidgetId);
+        if (index >= widgets_.size() || source.folderIndex >= widgets_[index].folderEntries.size()) return false;
+        const auto& entry = widgets_[index].folderEntries[source.folderIndex];
+        if (entry.fullPath != source.key) return false;
+        sourceBitmap = entry.iconBitmap;
+        media = entry.iconIsMediaThumbnail;
+    }
+    else if (const auto index = FindItemIndexByKey(source.key); index < items_.size())
+    {
+        sourceBitmap = items_[index].iconBitmap;
+        media = items_[index].iconIsMediaThumbnail;
+    }
+    auto* bitmap = GetSmallCustomIcon(context, source.key, bounds.right - bounds.left);
+    if (!bitmap && sourceBitmap) bitmap = GetTargetIconBitmap(context, sourceBitmap, source.key, media);
+    if (!bitmap) return false;
+    if (scene && pass != LuaCollectionIconPass::Paint)
+    {
+        const auto size = bitmap->GetPixelSize();
+        const auto plan = snowdesktop::icon_bitmap_renderer::Prepare(
+            static_cast<int>(size.width), static_cast<int>(size.height), bounds, true);
+        if (pass == LuaCollectionIconPass::Rear) scene->CollectRearIcon(bitmap, plan.bounds, opacity);
+        else
+        {
+            const auto glass = iconGlassBackdrop_.find(bitmap);
+            const auto styled = iconBitmapStyles_.find(bitmap);
+            const auto& style = styled == iconBitmapStyles_.end() ? iconBeautifySettings_ : styled->second;
+            if (glass != iconGlassBackdrop_.end() && glass->second && style.enabled && style.glassEnabled)
+                scene->DrawRearIconSample(context, GetIconShadowRecorder(), plan.bounds, clip,
+                    style.shape, style.glassBlurRadius, opacity, depthSorted);
+            if (!depthSorted) return true;
+            scene->CollectRearIcon(bitmap, plan.bounds, opacity, true);
+        }
+    }
+    const snowdesktop::ScopedIconBackdropClip materialClip(context, clip);
+    DrawIconBitmap(context, bitmap, bounds, opacity, 0, true, true);
+    return true;
 }
 
 namespace

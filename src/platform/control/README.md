@@ -543,13 +543,13 @@ is independent of the Lua component `apiVersion`.
 | `app.getState` | `{}` | Host PID, locale, desktop visibility, popup/navigation state and animation flags |
 | `desktop.getLayout` | `{}` | Desktop grid page geometry, widget instances and `layoutRevision` |
 | `desktop.inspect` | `{}` | Editable layout revision, current desktop items and collection membership, and creatable component types |
-| `desktop.previewEdits` | `{ifLayoutRevision,addWidgets?,moveWidgets?,setCollections?,moveIcons?}` | Validate all requested changes and return placements and collection capacity |
+| `desktop.previewEdits` | `{ifLayoutRevision,addWidgets?,moveWidgets?,setCollections?,moveIcons?}` | Validate all requested changes and return placements and collection capacity. `moveWidgets` requires a desktop placement, which includes widgets with a retained status bar shortcut. |
 | `desktop.applyEdits` | Same as `desktop.previewEdits` | Revalidate and apply the plan on the desktop thread, then queue layout persistence |
 | `widgets.list` | `{}` | Same layout snapshot, including widget IDs and placement |
 | `widgets.get` | `{id}` | One widget and the current layout revision |
 | `widgets.agentActions` | `{id}` | English descriptions and argument types of actions declared by the loaded Lua instance |
 | `widgets.invokeAgentAction` | `{id,action,arguments?}` | Validate the named action and arguments, then deliver an untrusted `agent.action` event to that instance |
-| `widgets.place` | `{id,pageId,column,row,columns,rows,ifLayoutRevision}` | Move/resize using the existing placement and displacement rules |
+| `widgets.place` | `{id,pageId,column,row,columns,rows,ifLayoutRevision}` | Move or resize a desktop component using the existing displacement rules. Bar-only components have no desktop placement. |
 | `widgets.open` | `{id}` | Request a standalone native storage widget's popup |
 | `widgets.close` | `{}` | Request closing the current storage popup |
 | `navigation.open` | `{}` | Open Quick Navigation |
@@ -654,11 +654,16 @@ current contract.
 
 ### Lua widget stacks
 
-Desktop widget snapshots identify host-owned Lua stacks with `type: "luaStack"`,
-`activeMemberId`, ordered `memberIds` and `memberCount`. Each member retains its existing Lua instance ID
-and settings target; `grouped: true` marks its membership. Only the active member
-uses the stack frame for desktop input and accessibility. Stacks do not enter native
-storage-container or Dock APIs. These snapshot fields are additive; the control
-protocol version and Lua API version are unchanged. Layout files persist the
-`luaStack` type, ordered `childWidgets` and `activeCategory`; older hosts do not
-support round-trip editing of these stack layouts.
+Desktop widget snapshots identify host-owned stacks with `type: "luaStack"`,
+`activeMemberId`, ordered `memberIds` and `memberCount`. The desktop stack may
+contain one storage member alongside its Lua members. A native storage member
+uses its original storage ID, including when it has a bound Lua renderer. A Lua
+storage renderer awaiting a binding uses its Lua instance ID. Resolve each member
+ID through the widget snapshot to determine its type and settings target.
+`grouped: true` marks membership. Only the displayed member owns desktop input.
+An eligible item drag can temporarily display storage while `activeMemberId`
+continues to report the saved selection. Mixed stacks are desktop surfaces.
+The native storage member retains its existing item and storage contracts.
+The control protocol and Lua API versions are unchanged. Layout files persist
+`luaStack`, `childWidgets` and `activeCategory`. Round-trip editing of a mixed
+stack requires a host that supports storage members.

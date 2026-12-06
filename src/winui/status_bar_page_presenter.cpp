@@ -1,10 +1,14 @@
 #include "pch.h"
+#include <array>
 #include <cmath>
 #include "theme/surface_theme.h"
 #include "settings/settings_snapshot.h"
 #include "status_bar_page_presenter.h"
+#include "bar_monitor_theme_editor.h"
 #include "bar_monitor_overrides_editor.h"
+#include "bar_monitor_visibility_editor.h"
 #include "settings_presenter_controls.h"
+#include "system/status_bar/status_bar_settings_types.h"
 #include "system/status_bar/status_bar_shell_shortcut.h"
 #include "panel_appearance_editor.h"
 #include "theme_library_controls.h"
@@ -23,6 +27,7 @@ struct StatusBarPagePresenter::Impl
     std::function<void(SettingsRoute)> navigate;
     std::unique_ptr<MergedBarHeightEditor> mergedHeight;
     std::unique_ptr<BarMonitorOverridesEditor<StatusBarMonitorOverride, StatusBarMonitorLayout>> monitorOverrides;
+    std::unique_ptr<BarMonitorThemeEditor> monitorThemes;
     BarSettingsAvailability availability;
     int monitorCount = 0;
     muxc::TextBlock relatedTitle;
@@ -37,16 +42,18 @@ struct StatusBarPagePresenter::Impl
     muxc::StackPanel independentBody;
     muxc::StackPanel root, basic, leftItems, infoItems, appearanceRoot;
     bool centralizedAppearance = false;
-    muxc::Expander mergedSection, leftSection, infoSection, controlCenterSection, rulesSection;
-    muxc::TextBlock layoutTitle, mergedTitle, clickTitle, visibilityTitle;
-    muxc::ComboBox edge, monitors, clockPanel, controlPanel, inputPanel, timeNotificationPosition, controlDisplay, edgeRevealGesture;
+    muxc::Expander mergedSection, leftSection, infoSection, controlCenterSection, itemMonitorSection, rulesSection;
+    muxc::TextBlock basicTitle, layoutTitle, mergedTitle, clickTitle, visibilityTitle;
+    muxc::ComboBox edge, clockPanel, controlPanel, inputPanel, timeNotificationPosition, controlDisplay, edgeRevealGesture;
+    BarMonitorVisibilityEditor monitors;
+    std::array<BarMonitorVisibilityEditor, std::size(kStatusBarItemMonitorVisibilityFields)> itemMonitors;
     muxc::ComboBox foregroundAppNamePosition;
     SettingRow foregroundAppNamePositionRow;
     SettingRow edgeRevealGestureRow;
     muxc::Slider scale;
     muxc::NumberBox scaleNumber;
     muxc::Button scaleReset;
-    SettingRow edgeRow, monitorsRow, scaleRow, clockPanelRow, controlPanelRow, inputPanelRow, timeNotificationPositionRow, controlDisplayRow;
+    SettingRow edgeRow, scaleRow, clockPanelRow, controlPanelRow, inputPanelRow, timeNotificationPositionRow, controlDisplayRow;
     muxc::TextBlock defaultThemeTitle, rulesTitle, rulesHint;
     const bool systemQuickSettings = StatusBarSupportsSystemQuickSettings();
     struct ThemeControl
@@ -56,14 +63,12 @@ struct StatusBarPagePresenter::Impl
         SettingRow row;
         std::shared_ptr<PanelAppearanceEditor> editor;
         std::unique_ptr<ThemeLibraryControls> themes;
+        bool scene = false;
     };
     struct RuleControl
     {
         std::string key, focus;
         StatusBarAppearanceRule StatusBarSettings::* member;
-        muxc::TextBlock title;
-        muxc::ToggleSwitch enabled;
-        SettingRow enabledRow;
         ThemeControl theme;
     };
     ThemeControl defaultTheme;
@@ -71,11 +76,25 @@ struct StatusBarPagePresenter::Impl
     PersonalizationSettings globalAppearance;
     struct Toggle
     {
-        std::string key, focus, item;
+        std::string key, focus;
         bool StatusBarSettings::* member;
         muxc::ToggleSwitch control;
         SettingRow row;
+        bool showStateText = true;
     };
+    struct ReadoutModeControl
+    {
+        const StatusBarReadoutField& field;
+        muxc::ComboBox combo;
+    };
+    std::array<ReadoutModeControl, 6> readoutModes{{
+        {kStatusBarCpuReadout, {}},
+        {kStatusBarMemoryReadout, {}},
+        {kStatusBarGpuReadout, {}},
+        {kStatusBarTrafficReadout, {}},
+        {kStatusBarPowerReadout, {}},
+        {kStatusBarDiskIoReadout, {}},
+    }};
     std::vector<std::unique_ptr<Toggle>> toggles;
     std::vector<std::function<void()>> revoke;
     StatusBarSettings value;
@@ -83,12 +102,14 @@ struct StatusBarPagePresenter::Impl
     bool syncing = false, closed = false, active = false, scaleDirty = false, hasSnapshot = false;
     presenter_controls::CoalescedPreviewTimer<double> scalePreview;
     std::wstring L(std::string_view key) const { return localize ? localize(key) : std::wstring{}; }
-    muxc::StackPanel Card(const mux::Style& style, mux::FrameworkElement heading = nullptr)
+    muxc::StackPanel Card(const mux::Style& style, mux::FrameworkElement heading = nullptr,
+        const muxc::StackPanel& parent = nullptr)
     {
         muxc::Border border;
         muxc::StackPanel panel;
         presenter_controls::InitializeSettingsGroup(border, heading, panel, style);
-        root.Children().Append(border); return panel;
+        (parent ? parent : root).Children().Append(border);
+        return panel;
     }
     void Emit(std::function<void(StatusBarSettings&)> edit, bool commit = true)
     {
@@ -103,10 +124,10 @@ struct StatusBarPagePresenter::Impl
         return member ? (settings.*member).theme : settings.theme;
     }
     void InitializeTheme(ThemeControl& control, muxc::StackPanel parent,
-        StatusBarAppearanceRule StatusBarSettings::* member = nullptr)
+        StatusBarAppearanceRule StatusBarSettings::* member = nullptr, bool first = true)
     {
+        control.scene = member != nullptr;
         control.root.Spacing(0);
-        if (member) control.root.Margin({16, 0, 0, 0});
         control.combo.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
         control.combo.MaxWidth(520);
         control.editor = PanelAppearanceEditor::Create(localize,
@@ -119,10 +140,15 @@ struct StatusBarPagePresenter::Impl
             }, false, true);
         const std::string target = member == &StatusBarSettings::appWindow ? "statusBar/appWindow" :
             member == &StatusBarSettings::maximizedWindow ? "statusBar/maximizedWindow" : "statusBar";
-        control.themes = std::make_unique<ThemeLibraryControls>(localize, target, false, control.combo, 10, 9);
-        if (member) control.themes->SetInlineSurface();
+        control.themes = std::make_unique<ThemeLibraryControls>(localize, target, false, control.combo,
+            static_cast<int>(kStatusBarThemeChoices.size()) + control.scene, StatusBarThemeSelection(4) + control.scene);
+        if (member)
+        {
+            control.themes->SetInlineSurface();
+            control.themes->SetNoOverrideChoice(0);
+        }
         control.row.Initialize(control.themes->SelectionContent());
-        presenter_controls::StyleSettingsSubrow(control.row.root, true, 0);
+        presenter_controls::StyleSettingsSubrow(control.row.root, first, 0);
         control.root.Children().Append(control.row.root);
         control.root.Children().Append(control.themes->Content());
         control.root.Children().Append(control.editor->Content());
@@ -136,12 +162,15 @@ struct StatusBarPagePresenter::Impl
             if (syncing || closed || !active) return;
             if (themes->ApplySelection()) return;
             const int index = combo.SelectedIndex();
-            if (index < 0 || index >= static_cast<int>(StatusBarThemeModes.size())) return;
+            const int themeIndex = index - (member != nullptr);
+            if (index < 0 || themeIndex >= static_cast<int>(kStatusBarThemeChoices.size())) return;
             editor->Flush();
             const auto global = globalAppearance;
-            Emit([member, index, global](auto& settings) {
+            Emit([member, themeIndex, global](auto& settings) {
+                if (member) (settings.*member).enabled = themeIndex >= 0;
+                if (themeIndex < 0) return;
                 auto& theme = Theme(settings, member);
-                const int mode = StatusBarThemeModes[static_cast<std::size_t>(index)];
+                const int mode = kStatusBarThemeChoices[static_cast<std::size_t>(themeIndex)].mode;
                 SelectSurfaceThemeMode(theme, mode, ResolveStatusBarAppearance(theme, global));
             });
         });
@@ -149,38 +178,38 @@ struct StatusBarPagePresenter::Impl
     }
     static void Title(muxc::TextBlock title)
     {
-        title.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
-        title.TextWrapping(mux::TextWrapping::Wrap);
+        presenter_controls::StyleSettingsSectionHeading(title);
     }
     void InitializeRule(muxc::StackPanel parent, const char* key, const char* focus,
         StatusBarAppearanceRule StatusBarSettings::* member)
     {
         auto rule = std::make_unique<RuleControl>();
         rule->key = key; rule->focus = focus; rule->member = member;
-        Title(rule->title);
-        rule->enabledRow.Initialize(rule->enabled);
-        presenter_controls::StyleSettingsSubrow(rule->enabledRow.root, rules.empty(), 0);
-        rule->enabledRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        parent.Children().Append(rule->enabledRow.root);
-        InitializeTheme(rule->theme, parent, member);
-        rule->theme.root.Visibility(mux::Visibility::Collapsed);
-        const auto control = rule->enabled;
-        const auto editor = rule->theme.editor;
-        const auto token = control.Toggled([this, member, control, editor](const auto&, const auto&) {
-            if (syncing || closed || !active) return;
-            const bool enabled = control.IsOn();
-            editor->Flush();
-            Emit([member, enabled](auto& settings) { (settings.*member).enabled = enabled; });
-        });
-        revoke.push_back([control, token] { control.Toggled(token); });
+        InitializeTheme(rule->theme, parent, member, rules.empty());
         rules.push_back(std::move(rule));
     }
-    void ToggleRow(muxc::StackPanel panel, const char* key, const char* focus, bool StatusBarSettings::* member)
+    SettingRow& ToggleRow(muxc::StackPanel panel, const char* key, const char* focus,
+        bool StatusBarSettings::* member, const muxc::ComboBox& readout = nullptr)
     {
         auto toggle = std::make_unique<Toggle>();
         toggle->key = key; toggle->focus = focus; toggle->member = member;
         toggle->control.MinWidth(0);
-        toggle->row.Initialize(toggle->control);
+        if (readout)
+        {
+            toggle->showStateText = false;
+            toggle->control.OnContent(nullptr);
+            toggle->control.OffContent(nullptr);
+            muxc::StackPanel controls;
+            controls.Orientation(muxc::Orientation::Horizontal);
+            controls.Spacing(8);
+            readout.Width(176);
+            readout.VerticalAlignment(mux::VerticalAlignment::Center);
+            toggle->control.VerticalAlignment(mux::VerticalAlignment::Center);
+            controls.Children().Append(readout);
+            controls.Children().Append(toggle->control);
+            toggle->row.Initialize(controls, 236);
+        }
+        else toggle->row.Initialize(toggle->control);
         toggle->row.SetControlAlignment(mux::HorizontalAlignment::Right);
         panel.Children().Append(toggle->row.root);
         auto control = toggle->control;
@@ -189,6 +218,19 @@ struct StatusBarPagePresenter::Impl
         });
         revoke.push_back([control, token] { control.Toggled(token); });
         toggles.push_back(std::move(toggle));
+        return toggles.back()->row;
+    }
+    void BindReadoutMode(ReadoutModeControl& mode)
+    {
+        const auto combo = mode.combo;
+        const auto member = mode.field.member;
+        const int count = mode.field.ChoiceCount();
+        const auto token = combo.SelectionChanged([this, combo, member, count](const auto&, const auto&) {
+            const int index = combo.SelectedIndex();
+            if (index >= 0 && index < count)
+                Emit([member, index](auto& settings) { settings.*member = static_cast<StatusBarReadoutMode>(index); });
+        });
+        revoke.push_back([combo, token] { combo.SelectionChanged(token); });
     }
     void ScaleChanged(double percent)
     {
@@ -201,16 +243,21 @@ struct StatusBarPagePresenter::Impl
         std::function<void(SettingsRoute)> navigateCallback)
         : localize(std::move(callback)), navigate(std::move(navigateCallback))
     {
-        root.Spacing(8);
-        appearanceRoot.Spacing(8);
-        basic = Card(style);
+        root.Spacing(presenter_controls::kSettingsSectionSpacing);
+        appearanceRoot.Spacing(presenter_controls::kSettingsSectionSpacing);
+        basic = Card(style, basicTitle);
         ToggleRow(basic, "statusBar.enabled", "statusBar.enable", &StatusBarSettings::enabled);
+        monitors.Initialize([this](int selected) {
+            if (syncing || closed || !active || !generation || !actions.invokeHost) return;
+            actions.invokeHost(generation, {.action = SettingsHostActions::Action::SetStatusBarMonitorVisibility,
+                .barMonitorVisibility = selected});
+        });
+        basic.Children().Append(monitors.row.root);
         Title(layoutTitle);
         auto layout = Card(style, layoutTitle);
-        edgeRow.Initialize(edge); monitorsRow.Initialize(monitors);
-        edge.Width(200); monitors.Width(200);
+        edgeRow.Initialize(edge);
+        edge.Width(200);
         edgeRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        monitorsRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         muxc::Grid editor; editor.ColumnSpacing(8);
         for (int index = 0; index < 4; ++index)
         {
@@ -229,7 +276,7 @@ struct StatusBarPagePresenter::Impl
         muxc::Grid::SetColumn(unit, 2); editor.Children().Append(unit);
         muxc::Grid::SetColumn(scaleReset, 3); editor.Children().Append(scaleReset);
         scaleRow.Initialize(editor);
-        for (auto row : {edgeRow.root, monitorsRow.root, scaleRow.root}) layout.Children().Append(row);
+        for (auto row : {edgeRow.root, scaleRow.root}) layout.Children().Append(row);
         monitorOverrides = std::make_unique<BarMonitorOverridesEditor<StatusBarMonitorOverride, StatusBarMonitorLayout>>(
             localize, actions, [this](BarMonitorRole role, auto edit) {
                 Emit([role, edit = std::move(edit)](StatusBarSettings& settings) {
@@ -244,17 +291,33 @@ struct StatusBarPagePresenter::Impl
         monitorOverrides->AddToggle("settings.dock.showOnlyWhenSummoned", &Override::showOnlyWhenSummoned, &Layout::showOnlyWhenSummoned);
         monitorOverrides->AddChoice<int>("settings.dock.edgeRevealGesture", &Override::edgeRevealGesture, &Layout::edgeRevealGesture,
             {{0, "settings.dock.gestureSwipe"}, {1, "settings.dock.gestureHover"}});
-        layout.Children().Append(monitorOverrides->Content());
+        monitorOverrides->AddChoice<bool>("statusBar.controlCenterDisplay",
+            &Override::controlCenterSingleIcon, &Layout::controlCenterSingleIcon,
+            {{false, "app.interact.shown"}, {true, "statusBar.controlCenterSingleIcon"}});
+        for (const auto& mode : readoutModes)
+        {
+            const auto& field = mode.field;
+            std::vector<std::pair<StatusBarReadoutMode, const char*>> choices;
+            for (int index = 0; index < field.ChoiceCount(); ++index)
+                choices.emplace_back(static_cast<StatusBarReadoutMode>(index), field.ChoiceLabel(index));
+            monitorOverrides->AddChoice<StatusBarReadoutMode>(field.label, field.overrideMember,
+                field.layoutMember, std::move(choices));
+        }
+        basic.Children().Append(monitorOverrides->Content());
         mergedHeight = std::make_unique<MergedBarHeightEditor>(localize);
         muxc::StackPanel mergedContent;
         mergedContent.Children().Append(mergedHeight->Content());
-        Title(mergedTitle);
+        mergedTitle.FontWeight(winrt::Windows::UI::Text::FontWeights::Normal());
+        mergedTitle.TextWrapping(mux::TextWrapping::Wrap);
         mergedSection.Header(mergedTitle);
         mergedSection.Content(mergedContent);
         mergedSection.Visibility(mux::Visibility::Collapsed);
         root.Children().Append(mergedSection);
         Title(visibilityTitle);
-        auto visibility = Card(style, visibilityTitle);
+        muxc::StackPanel visibilitySection;
+        visibilitySection.Spacing(presenter_controls::kSettingsHeadingGap);
+        root.Children().Append(visibilitySection);
+        auto visibility = Card(style, visibilityTitle, visibilitySection);
         ToggleRow(visibility, "settings.dock.showOnlyWhenSummoned", "statusBar.showOnlyWhenSummoned",
             &StatusBarSettings::showOnlyWhenSummoned);
         edgeRevealGesture.Width(200);
@@ -266,18 +329,39 @@ struct StatusBarPagePresenter::Impl
             if (selected >= 0 && selected <= 1) Emit([selected](auto& settings) { settings.edgeRevealGesture = selected; });
         });
         revoke.push_back([control = edgeRevealGesture, revealSelection] { control.SelectionChanged(revealSelection); });
-        for (auto section : {mergedSection, leftSection, infoSection, controlCenterSection})
+        for (auto section : {mergedSection, leftSection, infoSection, controlCenterSection, itemMonitorSection})
         {
+            presenter_controls::StyleSettingsExpanderHeader(section);
             section.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
             section.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
             section.Padding({0, 0, 0, 0});
             section.IsExpanded(false);
         }
-        root.Children().Append(leftSection);
+        visibilitySection.Children().Append(leftSection);
         Title(clickTitle);
-        auto clickBehavior = Card(style, clickTitle);
-        root.Children().Append(controlCenterSection);
-        root.Children().Append(infoSection);
+        muxc::StackPanel itemSettings;
+        itemSettings.Spacing(presenter_controls::kSettingsHeadingGap);
+        root.Children().Append(itemSettings);
+        auto clickBehavior = Card(style, clickTitle, itemSettings);
+        itemSettings.Children().Append(controlCenterSection);
+        itemSettings.Children().Append(infoSection);
+        muxc::StackPanel itemMonitorRows;
+        itemMonitorSection.Content(itemMonitorRows);
+        for (std::size_t index = 0; index < itemMonitors.size(); ++index)
+        {
+            auto& visibilityEditor = itemMonitors[index];
+            const auto member = kStatusBarItemMonitorVisibilityFields[index].member;
+            visibilityEditor.Initialize([this, member](int requested) {
+                const int current = value.itemMonitorVisibility.*member;
+                const int available = AvailableBarMonitorRoles(value.monitorScope, value.monitorVisibility,
+                    static_cast<std::size_t>(monitorCount));
+                if (CanChangeBarItemMonitorVisibility(current, requested, available))
+                    Emit([member, requested](auto& settings) { settings.itemMonitorVisibility.*member = requested; });
+            });
+            itemMonitorRows.Children().Append(visibilityEditor.row.root);
+        }
+        presenter_controls::UpdateSettingsSubrows(itemMonitorRows, 0);
+        itemSettings.Children().Append(itemMonitorSection);
         root.Children().Append(appearanceRoot);
         Title(relatedTitle);
         presenter_controls::InitializeSettingsGroup(relatedAppearance, relatedTitle, relatedContent, style);
@@ -304,10 +388,13 @@ struct StatusBarPagePresenter::Impl
         revoke.push_back([control = foregroundAppNamePosition, foregroundPositionSelection] {
             control.SelectionChanged(foregroundPositionSelection);
         });
-        ToggleRow(infoItems, "statusBar.cpu", "statusBar.cpu", &StatusBarSettings::cpu);
-        ToggleRow(infoItems, "statusBar.memory", "statusBar.memory", &StatusBarSettings::memory);
-        ToggleRow(infoItems, "statusBar.gpu", "statusBar.gpu", &StatusBarSettings::gpu);
-        ToggleRow(infoItems, "statusBar.traffic", "statusBar.traffic", &StatusBarSettings::traffic);
+        ToggleRow(infoItems, "statusBar.cpu", "statusBar.cpu", &StatusBarSettings::cpu, readoutModes[0].combo);
+        ToggleRow(infoItems, "statusBar.gpu", "statusBar.gpu", &StatusBarSettings::gpu, readoutModes[2].combo);
+        ToggleRow(infoItems, "statusBar.memoryAndVram", "statusBar.memory", &StatusBarSettings::memory, readoutModes[1].combo);
+        ToggleRow(infoItems, "statusBar.processorPower", "statusBar.processorPower", &StatusBarSettings::processorPower, readoutModes[4].combo);
+        ToggleRow(infoItems, "statusBar.traffic", "statusBar.traffic", &StatusBarSettings::traffic, readoutModes[3].combo);
+        ToggleRow(infoItems, "statusBar.diskIo", "statusBar.diskIo", &StatusBarSettings::diskIo, readoutModes[5].combo);
+        for (auto& mode : readoutModes) BindReadoutMode(mode);
         auto timeNotification = leftItems;
         muxc::StackPanel controlCenter; controlCenter.Spacing(2);
         controlCenterSection.Content(controlCenter);
@@ -400,9 +487,18 @@ struct StatusBarPagePresenter::Impl
         rulesSection.Padding({0, 0, 0, 0});
         rulesSection.IsExpanded(false);
         appearance.Children().Append(presenter_controls::SettingsDisclosureRow(rulesSection));
+        monitorThemes = std::make_unique<BarMonitorThemeEditor>(localize, true,
+            [this](const auto& target, auto theme, bool commit) {
+                Emit([target, theme = std::move(theme)](auto& settings) {
+                    auto& profile = target.role == BarMonitorRole::Last ?
+                        settings.lastMonitorThemes : settings.otherMonitorThemes;
+                    profile.At(target.scene) = theme;
+                }, commit);
+            });
+        appearance.Children().Append(monitorThemes->Content());
         rulesHint.TextWrapping(mux::TextWrapping::Wrap); rulesHint.Opacity(.72); rulesHint.FontSize(12);
         InitializeRule(scenarios, "app.settings.taskbar_dynamic_maximized_window", "statusBar.maximizedWindow", &StatusBarSettings::maximizedWindow);
-        rules.front()->enabledRow.text.Children().Append(rulesHint);
+        rules.front()->theme.row.text.Children().Append(rulesHint);
         InitializeRule(scenarios, "app.settings.taskbar_dynamic_visible_window", "statusBar.appWindow", &StatusBarSettings::appWindow);
         calendarLinkRow.Initialize(calendarLink);
         relatedContent.Children().Append(calendarLinkRow.root);
@@ -419,14 +515,6 @@ struct StatusBarPagePresenter::Impl
             if (selected >= 0) Emit([selected](auto& settings) { settings.position = static_cast<DockPosition>(selected); });
         });
         revoke.push_back([control = edge, token] { control.SelectionChanged(token); });
-        token = monitors.SelectionChanged([this](const auto&, const auto&) {
-            const auto selected = monitors.SelectedIndex();
-            if (selected >= 0) Emit([selected](auto& settings) {
-                settings.monitorScope = static_cast<DockMonitorScope>(selected);
-                settings.monitorVisibility = kDefaultBarMonitorVisibility;
-            });
-        });
-        revoke.push_back([control = monitors, token] { control.SelectionChanged(token); });
         scalePreview.Initialize([this](double percent) {
             Emit([percent](auto& settings) { settings.scale = static_cast<float>(percent / 100.); }, false);
         });
@@ -451,17 +539,19 @@ struct StatusBarPagePresenter::Impl
     {
         defaultTheme.editor->Flush();
         for (auto& rule : rules) rule->theme.editor->Flush();
+        monitorThemes->Flush();
         if (!scaleDirty) return;
         scalePreview.Cancel(); scaleDirty = false;
         const auto percent = scale.Value();
         Emit([percent](auto& settings) { settings.scale = static_cast<float>(percent / 100.); });
     }
-    void SyncTheme(ThemeControl& control, const SurfaceTheme& theme, bool force)
+    void SyncTheme(ThemeControl& control, const SurfaceTheme& theme, bool force, bool enabled = true)
     {
-        control.combo.SelectedIndex(StatusBarThemeSelection(theme.mode));
+        control.combo.SelectedIndex(enabled ? StatusBarThemeSelection(theme.mode) + control.scene : 0);
         control.editor->SetValue(ResolveStatusBarAppearance(theme, globalAppearance), force);
-        control.editor->Content().Visibility(theme.mode == 4 ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-        control.themes->SaveContent().Visibility(control.editor->Content().Visibility());
+        const auto editorVisibility = enabled && theme.mode == 4 ? mux::Visibility::Visible : mux::Visibility::Collapsed;
+        control.editor->Content().Visibility(editorVisibility);
+        control.themes->SaveContent().Visibility(editorVisibility);
     }
     void SyncBehaviorHint()
     {
@@ -491,8 +581,15 @@ struct StatusBarPagePresenter::Impl
         syncing = true;
         for (auto& toggle : toggles) toggle->control.IsOn(value.*(toggle->member));
         edge.SelectedIndex(static_cast<int>(value.position));
-        monitors.PlaceholderText(L("app.settings.custom"));
-        monitors.SelectedIndex(value.monitorVisibility == kDefaultBarMonitorVisibility ? static_cast<int>(value.monitorScope) : -1);
+        for (auto& mode : readoutModes)
+            mode.combo.SelectedIndex(static_cast<int>(value.*(mode.field.member)));
+        monitors.SetSelection(value.enabled ? BarMonitorVisibility(value.monitorScope, value.monitorVisibility) : 0);
+        for (std::size_t index = 0; index < itemMonitors.size(); ++index)
+        {
+            auto& editor = itemMonitors[index];
+            editor.SetSelection(value.itemMonitorVisibility.*(kStatusBarItemMonitorVisibilityFields[index].member));
+            editor.row.SetEnabled(value.enabled);
+        }
         edgeRevealGesture.SelectedIndex(value.edgeRevealGesture);
         clockPanel.SelectedIndex(value.clockSystemPanel ? 1 : 0);
         controlPanel.SelectedIndex(systemQuickSettings && value.controlCenterSystemPanel ? 1 : 0);
@@ -511,11 +608,9 @@ struct StatusBarPagePresenter::Impl
         for (auto& rule : rules)
         {
             const auto& current = value.*(rule->member);
-            rule->enabled.IsOn(current.enabled);
-            rule->theme.root.Visibility(current.enabled ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-            SyncTheme(rule->theme, current.theme, force);
+            SyncTheme(rule->theme, current.theme, force, current.enabled);
         }
-        edgeRow.SetEnabled(value.enabled); monitorsRow.SetEnabled(value.enabled);
+        edgeRow.SetEnabled(value.enabled);
         scaleRow.SetEnabled(value.enabled);
         edgeRevealGestureRow.SetEnabled(value.enabled);
         clockPanelRow.SetEnabled(value.enabled); controlPanelRow.SetEnabled(value.enabled);
@@ -524,8 +619,7 @@ struct StatusBarPagePresenter::Impl
         timeNotificationPositionRow.SetEnabled(value.enabled && !centeredAppName);
         controlDisplayRow.SetEnabled(value.enabled);
         for (auto& toggle : toggles)
-            toggle->row.SetEnabled(toggle->member == &StatusBarSettings::enabled ||
-                value.enabled);
+            toggle->row.SetEnabled(toggle->member == &StatusBarSettings::enabled || value.enabled);
         independentHost.IsEnabled(value.enabled);
         independentHost.Opacity(value.enabled ? 1.0 : .62);
         SyncAppearanceContext();
@@ -537,10 +631,9 @@ struct StatusBarPagePresenter::Impl
         control.row.SetText(L(labelKey));
         mux::Automation::AutomationProperties::SetName(control.combo, control.row.label.Text());
         control.combo.Items().Clear();
-        for (const auto key : {"app.settings.taskbar_follow_global", "app.settings.dark", "app.settings.light",
-            "app.settings.dark_glass", "app.settings.light_glass", "app.settings.dark_acrylic",
-            "app.settings.light_acrylic", "statusBar.transparentDarkText", "statusBar.transparentLightText", "app.settings.custom"})
-            control.combo.Items().Append(winrt::box_value(L(key)));
+        if (control.scene) control.combo.Items().Append(winrt::box_value(L("appearance.scene.noOverride")));
+        for (const auto& theme : kStatusBarThemeChoices)
+            control.combo.Items().Append(winrt::box_value(L(theme.label)));
         control.editor->RefreshLocalizedText();
     }
     void Localize()
@@ -553,11 +646,23 @@ struct StatusBarPagePresenter::Impl
         {
             toggle->row.SetText(L(toggle->key), toggle->member == &StatusBarSettings::showOnlyWhenSummoned
                 ? L("statusBar.showOnlyWhenSummoned.description") : L"");
-            toggle->control.OnContent(on);
-            toggle->control.OffContent(off);
+            if (toggle->showStateText)
+            {
+                toggle->control.OnContent(on);
+                toggle->control.OffContent(off);
+            }
             mux::Automation::AutomationProperties::SetName(toggle->control, toggle->row.label.Text());
             mux::Automation::AutomationProperties::SetHelpText(toggle->control, toggle->row.help.Text());
         }
+        for (auto& mode : readoutModes)
+        {
+            const auto& field = mode.field;
+            mux::Automation::AutomationProperties::SetName(mode.combo, L(field.label));
+            mode.combo.Items().Clear();
+            for (int index = 0; index < field.ChoiceCount(); ++index)
+                mode.combo.Items().Append(winrt::box_value(L(field.ChoiceLabel(index))));
+        }
+        basicTitle.Text(L("settings.common.enableAndDisplays"));
         layoutTitle.Text(L("statusBar.layout"));
         mergedTitle.Text(L("settings.bars.mergedSettings"));
         mux::Automation::AutomationProperties::SetName(mergedSection, mergedTitle.Text());
@@ -603,7 +708,19 @@ struct StatusBarPagePresenter::Impl
         presenter_controls::ConfigureRestoreDefaultButton(scaleReset, L("app.settings.restore_default"));
         mux::Automation::AutomationProperties::SetName(scale, L("statusBar.scale"));
         mux::Automation::AutomationProperties::SetName(scaleNumber, L("statusBar.scale"));
-        edgeRow.SetText(L("statusBar.position")); monitorsRow.SetText(L("settings.dock.monitor"));
+        edgeRow.SetText(L("statusBar.position"));
+        monitors.RefreshLocalizedText(localize);
+        itemMonitorSection.Header(winrt::box_value(L("settings.dock.monitor")));
+        for (std::size_t index = 0; index < itemMonitors.size(); ++index)
+        {
+            auto& editor = itemMonitors[index];
+            const auto label = L(kStatusBarItemMonitorVisibilityFields[index].label);
+            editor.RefreshLocalizedText(localize);
+            editor.row.SetText(label);
+            for (std::size_t role = 0; role < std::size(kBarMonitorRoleLabels); ++role)
+                mux::Automation::AutomationProperties::SetName(editor.FocusTarget(static_cast<BarMonitorRole>(role)),
+                    label + L" / " + L(kBarMonitorRoleLabels[role]));
+        }
         scaleRow.SetText(L("statusBar.scale"));
         relatedTitle.Text(L("settings.common.relatedSettings"));
         calendarLinkRow.SetText(L("settings.calendar.page"), L("settings.related.calendar"));
@@ -614,21 +731,16 @@ struct StatusBarPagePresenter::Impl
         rulesTitle.Text(L("settings.taskbar.scenarioOverrides"));
         mux::Automation::AutomationProperties::SetName(rulesSection, rulesTitle.Text());
         rulesHint.Text(L("statusBar.scenarioOverrides.description"));
+        monitorThemes->LocalizeText();
         LocalizeTheme(defaultTheme);
         mux::Automation::AutomationProperties::SetName(defaultTheme.combo, defaultThemeTitle.Text());
         for (auto& rule : rules)
         {
-            rule->title.Text(L(rule->key));
-            rule->enabledRow.SetText(L(rule->key));
-            mux::Automation::AutomationProperties::SetName(rule->enabled, rule->title.Text());
-            mux::Automation::AutomationProperties::SetHelpText(rule->enabled, rulesHint.Text());
-            LocalizeTheme(rule->theme, "app.settings.taskbar_dynamic_theme");
-            mux::Automation::AutomationProperties::SetName(rule->theme.combo,
-                L(rule->key) + L" / " + L("app.settings.taskbar_dynamic_theme"));
+            LocalizeTheme(rule->theme, rule->key.c_str());
+            mux::Automation::AutomationProperties::SetHelpText(rule->theme.combo, rulesHint.Text());
         }
-        edge.Items().Clear(); monitors.Items().Clear();
+        edge.Items().Clear();
         for (auto key : {"app.dock.bottom", "app.dock.top"}) edge.Items().Append(winrt::box_value(L(key)));
-        for (auto key : {"app.dock.first_screen", "app.dock.last_screen", "app.dock.all_screens"}) monitors.Items().Append(winrt::box_value(L(key)));
         syncing = false; Sync();
     }
     void Close()
@@ -636,6 +748,9 @@ struct StatusBarPagePresenter::Impl
         if (closed) return;
         mergedHeight->Flush(); mergedHeight->Close();
         Flush(); closed = true;
+        monitorThemes.reset();
+        monitors.Close();
+        for (auto& editor : itemMonitors) editor.Close();
         scalePreview.Close();
         defaultTheme.themes->Close();
         for (auto& rule : rules) rule->theme.themes->Close();
@@ -652,20 +767,24 @@ StatusBarPagePresenter::~StatusBarPagePresenter() { Close(); }
 void StatusBarPagePresenter::SetActions(DockPageActions actions)
 {
     impl_->mergedHeight->SetActions(actions); impl_->actions = std::move(actions);
-    const auto configure = [state = impl_.get()](ThemeLibraryControls& themes) {
-        themes.SetChanged([state] {
-            state->defaultTheme.themes->Refresh();
-            for (auto& rule : state->rules) rule->theme.themes->Refresh();
-        });
-        themes.SetActions(state->actions.themeLibrary, state->actions.themeAsync, [state] {
-            if (!state->active || state->closed || !state->hasSnapshot) return false;
-            state->Flush(); state->defaultTheme.editor->Flush();
-            for (auto& rule : state->rules) rule->theme.editor->Flush();
-            return true;
-        });
+    const auto flush = [state = impl_.get()] {
+        if (!state->active || state->closed || !state->hasSnapshot) return false;
+        state->Flush();
+        return true;
+    };
+    const auto changed = [state = impl_.get()] {
+        state->defaultTheme.themes->Refresh();
+        for (auto& rule : state->rules) rule->theme.themes->Refresh();
+        state->monitorThemes->Refresh();
+    };
+    const auto configure = [&](ThemeLibraryControls& themes) {
+        themes.SetChanged(changed);
+        themes.SetActions(impl_->actions.themeLibrary, impl_->actions.themeAsync, flush);
     };
     configure(*impl_->defaultTheme.themes);
     for (auto& rule : impl_->rules) configure(*rule->theme.themes);
+    impl_->monitorThemes->SetActions(impl_->actions.themeLibrary, impl_->actions.themeAsync,
+        impl_->actions.advancedFeatureStatus, impl_->actions.openAdvancedFeatureUnlock, flush, changed);
 }
 mux::UIElement StatusBarPagePresenter::Content() const
 {
@@ -715,11 +834,15 @@ void StatusBarPagePresenter::ApplySnapshot(const SettingsSnapshot& snapshot)
         ? mux::Visibility::Visible : mux::Visibility::Collapsed);
     impl_->dockRevision = snapshot.domainRevisions.dock;
     impl_->globalAppearance = snapshot.values.personalization;
+    impl_->monitorThemes->Update(snapshot);
     impl_->Sync(replaceSession);
     impl_->syncing = true;
     impl_->defaultTheme.themes->SyncSelection(StatusBarThemeSelection(impl_->value.theme.mode), snapshot.values);
     for (auto& rule : impl_->rules)
-        rule->theme.themes->SyncSelection(StatusBarThemeSelection((impl_->value.*rule->member).theme.mode), snapshot.values);
+    {
+        const auto& current = impl_->value.*rule->member;
+        rule->theme.themes->SyncSelection(current.enabled ? StatusBarThemeSelection(current.theme.mode) + 1 : 0, snapshot.values);
+    }
     impl_->syncing = false;
     impl_->generalRevision = snapshot.domainRevisions.general;
     impl_->personalizationRevision = snapshot.domainRevisions.personalization;
@@ -733,10 +856,16 @@ void StatusBarPagePresenter::RefreshLocalizedText()
 void StatusBarPagePresenter::Activate(std::string_view focusId)
 {
     impl_->active = true;
+    impl_->monitorThemes->Refresh();
     impl_->monitorOverrides->Refresh();
     impl_->defaultTheme.themes->Refresh();
     for (auto& rule : impl_->rules) rule->theme.themes->Refresh();
-    (void)focusId;
+    if (focusId == "statusBar.cpu" || focusId == "statusBar.gpu" ||
+        focusId == "statusBar.memory" || focusId == "statusBar.traffic" ||
+        focusId == "statusBar.processorPower" || focusId == "statusBar.diskIo")
+        impl_->infoSection.IsExpanded(true);
+    for (const auto& mode : impl_->readoutModes)
+        if (mode.field.label == focusId) impl_->infoSection.IsExpanded(true);
 }
 void StatusBarPagePresenter::Deactivate() { impl_->mergedHeight->Flush(); impl_->Flush(); impl_->active = false; }
 void StatusBarPagePresenter::Close() { impl_->Close(); }
@@ -767,7 +896,7 @@ mux::FrameworkElement StatusBarPagePresenter::FocusTarget(
     };
     // Sync disables these rows through their ContentControl hosts. Inspect the
     // same model prerequisites, rather than IsEnabled on the non-Control row.
-    if (focusId != "statusBar.enable" && !impl_->value.enabled)
+    if (focusId != "statusBar.enable" && focusId != "statusBar.monitor" && !impl_->value.enabled)
         return enablingTarget(&StatusBarSettings::enabled);
     if (focusId == "statusBar.inputMethodPanel" && !impl_->value.inputMethod)
         return enablingTarget(&StatusBarSettings::inputMethod);
@@ -785,7 +914,7 @@ mux::FrameworkElement StatusBarPagePresenter::FocusTarget(
 }
 void StatusBarPagePresenter::RegisterFocusTargets(const std::function<void(std::string, const mux::FrameworkElement&)>& target) const
 {
-    target("statusBar.position", impl_->edgeRow.root); target("statusBar.monitor", impl_->monitorsRow.root);
+    target("statusBar.position", impl_->edgeRow.root); target("statusBar.monitor", impl_->monitors.FocusTarget());
     target("statusBar.scale", impl_->scaleRow.root);
     target("statusBar.edgeRevealGesture", impl_->edgeRevealGestureRow.root);
     target("statusBar.mergedBarHeight", impl_->availability.anyMerged
@@ -797,7 +926,8 @@ void StatusBarPagePresenter::RegisterFocusTargets(const std::function<void(std::
     target("statusBar.controlCenterDisplay", impl_->controlDisplayRow.root);
     if (impl_->systemQuickSettings) target("statusBar.controlCenterPanel", impl_->controlPanelRow.root);
     target("statusBar.theme", impl_->defaultTheme.row.root);
-    for (auto& rule : impl_->rules) target(rule->focus, rule->enabledRow.root);
+    for (auto& rule : impl_->rules) target(rule->focus, rule->theme.combo);
     for (auto& toggle : impl_->toggles) target(toggle->focus, toggle->row.root);
+    for (auto& mode : impl_->readoutModes) target(mode.field.label, mode.combo);
 }
 }

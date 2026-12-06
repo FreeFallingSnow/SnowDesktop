@@ -141,7 +141,7 @@ void DesktopApp::UpdateDesktopWidgetCoverage(std::vector<RECT> coverage)
     const auto previous = std::exchange(desktopWidgetCoverage_, std::move(coverage));
     for (const auto& widget : widgets_)
     {
-        if (IsGroupedWidget(widget)) continue;
+        if (IsGroupedWidget(widget) && !IsPresentedStackStorage(widget)) continue;
         const RECT bounds = GetStandaloneWidgetFrameRect(widget);
         const bool wasCovered = CoversDesktopWidget(previous, bounds);
         if (wasCovered == CoversDesktopWidget(desktopWidgetCoverage_, bounds)) continue;
@@ -160,8 +160,7 @@ void DesktopApp::UpdateDesktopWidgetCoverage(std::vector<RECT> coverage)
 bool DesktopApp::SyncDesktopWidgetOcclusion(const DesktopWidget& widget, const RECT& bounds)
 {
     const bool covered = CoversDesktopWidget(desktopWidgetCoverage_, bounds);
-    if (widgetEngine_ && (widget.type == DesktopWidgetType::LuaScript ||
-            widget.type == DesktopWidgetType::LuaStack))
+    if (widgetEngine_ && IsLuaDesktopSurface(widget))
     {
         if (const auto* content = ResolveLuaWidgetContent(&widget))
             widgetEngine_->SetWidgetDesktopOccluded(content->id, covered);
@@ -191,6 +190,7 @@ bool DesktopApp::SyncDesktopWidgetOcclusion(const DesktopWidget& widget, const R
 bool DesktopApp::QueueDesktopWidgetComposition(
     const std::wstring& widgetId, std::optional<RECT> damage)
 {
+    if (gameMode_.active) return false;
     if (graphicsDeviceRecovery_.Pending()) return false;
     snowdesktop::performance::Scope performanceScope(
         "widget.composition", "queue", widgetId);
@@ -226,8 +226,10 @@ bool DesktopApp::QueueDesktopWidgetComposition(
     const RECT bounds = GetStandaloneWidgetFrameRect(*widgetData);
     if (IsRectEmptyRect(bounds) || CoversDesktopWidget(desktopWidgetCoverage_, bounds))
         return true;
-    if (!customDesktopVisible_ ||
-        (desktopIconsHidden_ && !widgetData->keepWhenDesktopHidden))
+    const auto stackOwner = SupportsStorageRenderer(widgetData->type)
+        ? snowdesktop::lua_stack::Owner(widgets_, widgetData->id) : widgets_.size();
+    const auto& visibilityOwner = stackOwner < widgets_.size() ? widgets_[stackOwner] : *widgetData;
+    if (!customDesktopVisible_ || (desktopIconsHidden_ && !visibilityOwner.keepWhenDesktopHidden))
     {
         SetDesktopWidgetCompositionVisible(widgetId, false, bounds);
         return true;
@@ -651,6 +653,15 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
             continue;
         }
 
+        const bool ownsInlinePreview = GetInlineFolderPreviewData(*widgetData) != nullptr;
+        const bool presentsInlinePreview = ownsInlinePreview || inactiveInlineFolderPreviews_.contains(widgetId);
+        // A stored preview retains its native content while another surface
+        // owns input. Its desktop surface must match the projected hit regions.
+        if (widgetContainer && !presentsInlinePreview && widgetContainer->DesktopRenderer())
+        {
+            widgetItem = widgetContainer->DesktopRenderer();
+            widgetContainer = nullptr;
+        }
         auto* luaWidget = dynamic_cast<LuaScript*>(widgetItem);
         const auto* content = luaWidget ? ResolveLuaWidgetContent(widgetData) : nullptr;
         const std::wstring contentId = content ? content->id : widgetId;
@@ -710,7 +721,8 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
             surfaceLeft + static_cast<LONG>(width), surfaceTop + static_cast<LONG>(height)};
         const POINT interactionPoint = lastMousePoint_;
         const POINT paintPointer = SuppressDesktopWidgetDragTargets() ||
-            (IsCollectionPopupHostedByFloatingWindow() && IsPointOccludedByOpenPopup(interactionPoint))
+            IsPointOccludedByLuaWidgetPanel(interactionPoint) ||
+            (!ownsInlinePreview && IsPointOccludedByOpenPopup(interactionPoint))
             ? POINT{LONG_MIN, LONG_MIN} : interactionPoint;
         RECT dirty{};
         if (damage && luaWidget && widgetEngine_ && item.surface && item.contentVisible &&
@@ -840,7 +852,7 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
         DesktopBackdropCompositor::PreparedImageSpin spin;
         DesktopBackdropCompositor::PreparedMarquees marquees;
         desktopWidgetCompositionDrawInProgress_ = true;
-        item.iconBackdrops.BeginDraw();
+        item.iconBackdrops.BeginDraw(contentFrame);
         snowdesktop::SystemIconPlaceholderDemand::Paint placeholderPaint(systemIconDemand_,
             snowdesktop::SystemIconPlaceholderDemand::Host::Widget, widgetData, widgetId);
         desktopWidgetIconBackdropsDrawing_ = &item.iconBackdrops;
@@ -1647,7 +1659,8 @@ void DesktopApp::TrimHiddenDesktopWidgetSurfaces()
         owners.push_back(id);
         candidates.push_back({false, item.hiddenSince, bytes});
     }
-    const auto releases = retention::SelectReleases(candidates, GetTickCount64());
+    const auto releases = retention::SelectReleases(candidates, GetTickCount64(),
+        gameMode_.active ? 0 : retention::kRetentionMilliseconds);
     hiddenWidgetSurfaceMaintenancePending_ = candidates.size() > releases.size();
     bool changed = false;
     for (const auto& release : releases)

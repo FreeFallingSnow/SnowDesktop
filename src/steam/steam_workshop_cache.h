@@ -26,9 +26,12 @@ struct SteamWorkshopLocalCache
     // manifest's authority. An entirely unreadable scan is not authoritative.
     bool partial = false;
     std::vector<std::string> subscribedPublishedFileIds;
+    // Nonzero account IDs recorded in subscribedby, keyed by PublishedFileId.
+    std::unordered_map<std::string, std::vector<std::string>> subscriberAccountIds;
     // Only successfully parsed manifests appear here, including empty manifests.
     std::unordered_map<std::string, std::vector<std::string>> librarySubscriptions;
     std::vector<std::string> locallyUnsubscribedPublishedFileIds;
+    std::vector<std::string> unverifiedPublishedFileIds;
     std::vector<SteamWorkshopCachedItem> readyItems;
     std::vector<std::string> skippedLibraries;
     std::string error;

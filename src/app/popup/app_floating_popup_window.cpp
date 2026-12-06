@@ -38,6 +38,7 @@ constexpr unsigned kPopupPresentationRetryLimit = 5;
 constexpr UINT kRefreshPopupBoundsMessage = WM_APP + 0x477;
 constexpr UINT kTouchPopupDeactivatedMessage = WM_APP + 0x478;
 constexpr wchar_t kTouchPopupActivation[] = L"SnowDesktop.TouchPopupActivation";
+constexpr DWORD kCollectionMenuFocusHandoffMs = 150;
 
 RECT UnionRects(const RECT& first, const RECT& second)
 {
@@ -195,7 +196,8 @@ bool DesktopApp::ShouldShowFloatingPopupWindow() const
 LRESULT CALLBACK DesktopApp::FloatingPopupMouseHookProc(
     int code, WPARAM message, LPARAM data)
 {
-    if (code == HC_ACTION &&
+    const LRESULT next = CallNextHookEx(nullptr, code, message, data);
+    if (!next && code == HC_ACTION &&
         (message == WM_LBUTTONDOWN ||
          message == WM_RBUTTONDOWN ||
          message == WM_MBUTTONDOWN ||
@@ -216,14 +218,16 @@ LRESULT CALLBACK DesktopApp::FloatingPopupMouseHookProc(
             const std::uint64_t screenPointPayload =
                 snowdesktop::floating_popup_rules::
                     PackScreenPoint(event->pt);
+            const DWORD touchTime = message == WM_LBUTTONDOWN &&
+                snowdesktop::touch_input::IsPromotedTouch(event->dwExtraInfo) ? event->time : 0;
             PostMessageW(
                 notificationWindow,
                 kFloatingPopupExternalPointerMessage,
-                static_cast<WPARAM>(generation),
+                (static_cast<WPARAM>(touchTime) << 32) | generation,
                 std::bit_cast<LPARAM>(screenPointPayload));
         }
     }
-    return CallNextHookEx(nullptr, code, message, data);
+    return next;
 }
 
 bool DesktopApp::StartFloatingPopupOutsideClickMonitor()
@@ -282,7 +286,9 @@ void DesktopApp::StopFloatingPopupOutsideClickMonitor()
 
 void DesktopApp::AdvanceFloatingPopupContentGeneration()
 {
+    dockCollectionMouseLeaveGeneration_.reset();
     floatingPopupPointerGenerationStartedAt_ = GetTickCount();
+    collectionPopupMenuReturnForeground_ = nullptr;
     floatingPopupPresentationRetryCount_ = 0;
     if (floatingPopupHwnd_)
         KillTimer(floatingPopupHwnd_, kPopupPresentationRetryTimerId);
@@ -432,8 +438,25 @@ void DesktopApp::DismissTouchPopupsOnExternalActivation(HWND foreground, DWORD t
         static_cast<LONG>(tick - floatingPopupPointerGenerationStartedAt_) <= 0) return;
     if (IsCollectionPopupHostedByFloatingWindow() && !filePreview_.IsPreviewWindow(foreground))
     {
-        pendingCollectionPopupOpen_.reset();
-        CloseCollectionPopup();
+        // User32 can restore the application that was behind a touch menu
+        // while its command is presenting the collection. That focus change
+        // belongs to the last tap. A real outside press still closes through
+        // the pointer observer.
+        const DWORD age = tick - floatingPopupPointerGenerationStartedAt_;
+        if (foreground == collectionPopupMenuReturnForeground_ && age <= kCollectionMenuFocusHandoffMs)
+        {
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Menus,
+                L"Popup input trace: retained collection during menu foreground handoff",
+                DiagnosticLogLevel::Debug);
+        }
+        else
+        {
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Menus,
+                L"Popup input trace: collection dismissed by external activation",
+                DiagnosticLogLevel::Debug);
+            pendingCollectionPopupOpen_.reset();
+            CloseCollectionPopup();
+        }
     }
     if (IsLuaPanelHostedByFloatingWindow() && luaWidgetPanelRequest_.dismissOnOutside)
         CloseLuaWidgetPanel(luaWidgetPanelRequest_.widgetId, "external-activation");
@@ -1192,11 +1215,27 @@ void DesktopApp::ApplyCollectionPopupBackdropAnimationFrame(bool submit)
         const auto visual = luaWidgetPanelAnimation_.GetVisual();
         const bool animatingNatively = luaWidgetPanelAnimationCompositorDriven_ &&
             luaWidgetPanelAnimation_.IsAnimating();
-        const POINT anchor = GetLuaWidgetPanelAnimationAnchor(GetLuaWidgetPanelRect());
-        collectionPopupBackdropCompositor_.SetPopupPanelTransform(
-            reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_),
-            visual.scale, visual.visible ? visual.opacity : 0.0f,
-            anchor, animatingNatively);
+        const RECT panel = GetLuaWidgetPanelRect();
+        const POINT anchor = GetLuaWidgetPanelAnimationAnchor(panel);
+        const auto key = reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_);
+        if (luaWidgetPanelRequest_.barPopupEdge)
+        {
+            const POINT offset = GetLuaWidgetPanelSlideOffset(panel);
+            const RECT projected = GetLuaWidgetPanelVisualRect();
+            bool translatedVisible = false;
+            if (visual.visible && !IsRectEmpty(&projected))
+            {
+                const auto transform = D2D1::Matrix4x4F::Translation(
+                    static_cast<float>(offset.x), static_cast<float>(offset.y), 0.0f);
+                translatedVisible = collectionPopupBackdropCompositor_.SetPanelTransform(key, transform, projected) &&
+                    collectionPopupBackdropCompositor_.SetPopupPanelSlideClip(key, offset, projected);
+            }
+            collectionPopupBackdropCompositor_.SetPopupPanelTransform(
+                key, 1.0f, translatedVisible ? 1.0f : 0.0f, anchor, false);
+        }
+        else
+            collectionPopupBackdropCompositor_.SetPopupPanelTransform(
+                key, visual.scale, visual.visible ? visual.opacity : 0.0f, anchor, animatingNatively);
         visible = visible || animatingNatively || visual.visible;
     }
     collectionPopupBackdropCompositor_.SetVisible(
@@ -1326,9 +1365,8 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
         addPanel(GetLuaWidgetPanelRect(), kLuaWidgetPanelCornerRadius, &luaWidgetPanelAnimation_);
     if (stackGlass)
     {
-        const auto& stack = widgets_[FindWidgetIndexById(luaStackIndicator_.stackId)];
         addPanel(luaStackIndicator_.bounds,
-            static_cast<float>(ScaleWidgetCu(12.0f, GetWidgetCellScale(stack))), &luaStackIndicator_);
+            static_cast<float>(ScaleWidgetCu(12.0f, luaStackIndicator_.scale)), &luaStackIndicator_);
     }
     // Include geometry and the current pose in one backdrop transaction.
     collectionPopupBackdropCompositor_.EndFrame(false);
@@ -1389,7 +1427,7 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
     if (IsLuaPanelHostedByFloatingWindow())
     {
         nextLuaPanelRegion = nextModalRegion
-            ? nextBounds : GetLuaWidgetPanelRect();
+            ? nextBounds : GetLuaWidgetPanelVisualRect();
     }
     const bool regionChanged =
         !EqualRect(
@@ -1519,12 +1557,8 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
             floatingPopupLuaPanelRegion_,
             floatingPopupModalRegion_ ? 0.f : kLuaWidgetPanelCornerRadius);
         if (!IsRectEmpty(&floatingStackIndicatorRegion_))
-        {
-            const size_t index = FindWidgetIndexById(luaStackIndicator_.stackId);
-            if (index < widgets_.size())
-                appendRegion(floatingStackIndicatorRegion_,
-                    static_cast<float>(ScaleWidgetCu(12.0f, GetWidgetCellScale(widgets_[index]))));
-        }
+            appendRegion(floatingStackIndicatorRegion_,
+                static_cast<float>(ScaleWidgetCu(12.0f, luaStackIndicator_.scale)));
         if (!regionReady || !SetWindowRgn(floatingPopupHwnd_, windowRegion, FALSE))
         {
             if (windowRegion) DeleteObject(windowRegion);
@@ -1558,6 +1592,11 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
     if (snowdesktop::floating_popup_rules::ShouldRevealHost(
             wasVisible, immediatePresent) && ShouldShowFloatingPopupWindow())
     {
+        if (popupAnchoredToDock_ && collectionPopupDockHost_)
+        {
+            RepairReservedLayers(collectionPopupDockHost_->monitor);
+            ScheduleReservedLayerCheck();
+        }
         const MenuHostZOrderSnapshot menuZOrderBefore =
             CaptureMenuHostZOrder(floatingPopupHwnd_);
         const BOOL positioned = SetWindowPos(
@@ -1579,6 +1618,8 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
             return;
         }
         ApplyCollectionPopupBackdropAnimationFrame();
+        if (topmost && !floatingPopupModalRegion_)
+            snowdesktop::NativeTooltip::RestackHoveredAbove(floatingPopupHwnd_);
         snowdesktop::performance::Value("popup", "host.width", {}, windowWidth);
         snowdesktop::performance::Value("popup", "host.height", {}, windowHeight);
         wchar_t message[224]{};
@@ -1648,7 +1689,8 @@ void DesktopApp::PresentFloatingPopupPointerFrame(
         !luaWidgetPanelAnimation_.IsAnimating();
     // Pointer mutation already queued any changed content. Still reconcile
     // geometry, native regions and layer policy before the synchronous paint.
-    UpdateFloatingPopupWindowBounds(false, !stableCategorizedInput);
+    const bool gridOwnsFeedback = presentedGridOutsidePopup_ && IsDraggingOnGridOutsideSettledPopup();
+    UpdateFloatingPopupWindowBounds(false, !stableCategorizedInput && !gridOwnsFeedback);
     PresentPointerInteractionFrame(dragPreviewAlreadySynced);
 }
 
@@ -1717,7 +1759,7 @@ void DesktopApp::UpdatePopupCloseOnMouseLeave(POINT point)
     // drag. The existing close transition snapshots a Dock-folder source and
     // detaches only the outgoing popup target; keep the drag selection intact.
     popupMouseLeaveController_.Reset();
-    CloseCollectionPopup(!dragging);
+    CloseCollectionPopup(!dragging, false, CollectionPopupCloseReason::MouseLeave);
 }
 
 void DesktopApp::PaintFloatingPopupWindow(HWND hwnd)
@@ -1803,12 +1845,18 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_ACTIVATE:
-        if (LOWORD(wp) == WA_INACTIVE && GetPropW(hwnd, kTouchPopupActivation))
-            PostMessageW(hwnd, kTouchPopupDeactivatedMessage, floatingPopupMouseHookGeneration_, 0);
+        if (LOWORD(wp) == WA_INACTIVE && lp && floatingPopupMouseHookGeneration_ &&
+            GetPropW(hwnd, kTouchPopupActivation) ==
+                reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(floatingPopupMouseHookGeneration_)))
+        {
+            const WPARAM notification = (static_cast<WPARAM>(GetTickCount()) << 32) |
+                floatingPopupMouseHookGeneration_;
+            PostMessageW(hwnd, kTouchPopupDeactivatedMessage, notification, lp);
+        }
         break;
     case kTouchPopupDeactivatedMessage:
-        if (wp == floatingPopupMouseHookGeneration_ && GetForegroundWindow() != hwnd)
-            DismissTouchPopupsOnExternalActivation(GetForegroundWindow(), GetTickCount());
+        if (static_cast<DWORD>(wp) == floatingPopupMouseHookGeneration_)
+            DismissTouchPopupsOnExternalActivation(reinterpret_cast<HWND>(lp), static_cast<DWORD>(wp >> 32));
         return 0;
     case WM_POINTERACTIVATE:
         return PA_NOACTIVATE;
@@ -1835,10 +1883,16 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
         break;
     }
     case kFloatingPopupExternalPointerMessage:
+    {
+        const auto pointPayload = std::bit_cast<std::uint64_t>(lp);
+        const auto touchTime = static_cast<DWORD>(wp >> 32);
+        if (touchTime && snowdesktop::modern_menu::RetainsObservedTouchPress(
+            snowdesktop::floating_popup_rules::UnpackScreenPoint(pointPayload), touchTime, false))
+            return 0;
         HandleFloatingPopupExternalPointerDown(
-            static_cast<std::uint32_t>(wp),
-            std::bit_cast<std::uint64_t>(lp));
+            static_cast<std::uint32_t>(wp), pointPayload);
         return 0;
+    }
     case kRefreshPopupBoundsMessage:
         UpdateFloatingPopupWindowBounds(true);
         return 0;
@@ -1924,17 +1978,21 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
                         desktopBackdropCompositor_.IsBackdropWindow(hit);
                     const bool onFloatingPopup = IsSameWindowTree(floatingPopupHwnd_, hit) ||
                         collectionPopupBackdropCompositor_.IsBackdropWindow(hit);
-                    if (!onDesktop && !onFloatingPopup) HideLuaStackIndicator();
+                    const auto& dock = luaStackIndicator_.dockAnchor;
+                    const bool dockBridge = dock && PtInRect(&luaStackIndicator_.bridge, point);
+                    const bool onDock = dock && IsSameWindowTree(dock->owner, hit);
+                    if (!onDesktop && !onFloatingPopup && !onDock && !dockBridge) HideLuaStackIndicator();
                     else
                     {
                         const size_t owner = FindWidgetIndexById(luaStackIndicator_.stackId);
                         const RECT frame = owner < widgets_.size() ? GetStandaloneWidgetFrameRect(widgets_[owner]) : RECT{};
-                        const bool onOwner = onDesktop && PtInRect(&frame, point) &&
-                            HitTestStandaloneWidgetIndex(point) == owner;
+                        const bool onOwner = dock ? onDock && PtInRect(&dock->bounds, point) :
+                            onDesktop && PtInRect(&frame, point) && HitTestStandaloneWidgetIndex(point) == owner;
                         const bool onIndicator = PtInRect(&luaStackIndicator_.bounds, point) ||
                             PtInRect(&luaStackIndicator_.bridge, point);
                         const RECT cursor{point.x, point.y, point.x + 1, point.y + 1};
-                        if (IsLuaStackIndicatorVisible() && (onOwner || onIndicator) &&
+                        if (!IsLuaStackIndicatorVisible()) HideLuaStackIndicator();
+                        else if ((onOwner || onIndicator) &&
                             !IsLuaStackIndicatorOccluded(cursor))
                             luaStackIndicator_.hideAfter = 0;
                         else UpdateLuaStackIndicator(point);

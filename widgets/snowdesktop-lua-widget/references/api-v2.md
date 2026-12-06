@@ -149,8 +149,8 @@ VM。
 
 event 覆盖宿主 surface 级事件：`visibility`、`resize`、`timer`、
 `schedule`、`action`、`selection`、`environment`、`settings.changed`、`panel`、`dialog`、`popover`、
-`data.change` 和
-`task.complete`。
+`data.change`、`task.complete`，以及共享流程的 `shared.run`、`shared.cancel` 和
+`shared.change`。
 使用 `render`/即时绘制的 surface 还会收到原始 `pointer` 生命周期事件，其中包含
 `action`、`surface`、`x/y`、`button`、`delta`，命中 region 时还包含 `targetKey`。
 声明式 `view` surface 不投递这条通用高频事件；作者应在节点 `events.pointer*` 中显式
@@ -202,6 +202,9 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   纵向跨度缓慢增长，横向跨度不影响；
 - `settings.changeEvent`：宿主设置界面改变已声明设置或宿主外观后发送结构化
   `settings.changed` 生命周期事件；
+- `draw.imageRegion`：按源像素矩形绘制图集或图片局部。
+- `draw.gradientRect.stops`：`draw.gradientRect` 支持多色标调用形式。
+- `resource.image.rgba`：创建和更新当前实例的 RGBA 位图。
 - `draw.imageFit.roundedClip`：允许即时绘制的 `draw.imageFit` 通过可选
   `cornerRadius` 对目标矩形执行抗锯齿圆角裁切；
 - `module.package`：安全包内模块；`resource.package`：包内图片、字体和资源状态；
@@ -214,11 +217,15 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   当前可信用户动作；
 - `widget.panel`、`widget.dialog`、`widget.popover`：对应宿主 surface 的打开和关闭能力；
   surface 内返回声明式树时还应分别探测 `view.surface.panel/dialog/popover`。
+- `widget.bar`：声明状态栏前景及面板，或在 Dock 两端呈现内容。桌面入口沿用 API v2。
+- `widget.statusBar.optionalPanel`：允许声明省略 `panel` 的状态栏条目。
+- `widget.menuItemVisibility`：作者可用 `ui.menu` 菜单项的 `visibleOn` 声明显示位置。
 
 ### `widget`
 
 - `widget.define(definition)`：校验并返回 v2 描述符。`render` 与 `view` 必须二选一，可选
-  `backgroundLayer`、`setup`、`panel`、`dialog`、`popover`、`event`、`menu` 和 `dispose`。
+  `backgroundLayer`、`setup`、`panel`、`dialog`、`popover`、`statusBar`、`dock`、`event`、`menu` 和 `dispose`。
+  `useCustomStyle=true, lockAppearance=true` 固定为定义声明的宿主外壳样式，忽略已保存的外观覆盖和全局跟随选项。宿主隐藏外观控件并拒绝外观写入，组件自身的声明式设置仍可修改。通过 `widget.appearance.lock` 探测支持。旧宿主沿用普通的自定义样式。
   `backgroundLayer={render,opacity?,blurRadius?}` 要求 feature `widget.backgroundLayer`，只为
   desktop surface 绘制非交互装饰层。它复用现有 `draw.*` 图元和图片句柄，但不能注册
   `interaction.region` 或原生 marquee。宿主将其离屏录制并按圆角裁切，合成顺序为原生
@@ -265,6 +272,66 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   由宿主在左下角显示紧凑移动手柄、右下角显示缩放手柄，其余桌面 surface 均由组件内容和
   指针交互使用。
   `bottomBarHover` 只控制已启用底栏是否仅悬停显示。
+
+#### 状态栏和 Dock
+
+在清单的 `optionalFeatures` 添加 `widget.bar`，并用 `widget.hasFeature("widget.bar")` 判断
+是否传入 `statusBar`、`dock`。旧宿主继续使用描述符的桌面 `render` 或 `view`。
+
+- `statusBar={mode?, glyph?, icon?, size?, render?, panel?, panelWidth?, panelHeight?}`。用 `glyph` 声明内置
+  Fluent 单字形作为栏上内容，条目可与左侧原生按钮混排，也可放入右侧图标序列。声明 `render(context, model)`
+  后，条目可与监控项混合排序，`glyph` 可作为自定义绘制失败时的回退。`render` 绘制前景内容，宿主
+  绘制背景材质，并在分配的矩形内裁切前景。
+  前景 `context.surface` 为 `"statusBar"`，可用 `layout.width()` 和 `layout.height()` 获取实际尺寸。
+  自定义前景可用 `size(context, model)` 返回逻辑像素宽度，测量上下文的两个维度均为状态栏厚度，默认宽度为 28。
+  纯图标采用与原生状态栏按钮相同的尺寸。`icon(context, model)` 可在这个按钮槽内绘制前景，仍须声明 `glyph`。
+  支持此回调的宿主使用自定义图形，旧宿主和绘制失败时使用 `glyph`。需要自定义宽度时使用 `render` 与 `size`。
+  两种条目都支持 `mode="placement"`（默认）和 `mode="shortcut"`。前者将桌面实例移到状态栏，后者保留
+  桌面卡片并添加状态栏入口。声明 `panel` 时，点击图标或未绑定动作的自定义前景会以该条目为锚点打开独立面板，
+  并执行专用的 `panel(context, model)`。回调中的 `context.surface` 为 `"popover"`。可以即时绘制，
+  或探测 `view.surface.popover` 后返回视图树。
+  纯展示条目可以在 `optionalFeatures` 声明并通过 `widget.hasFeature("widget.statusBar.optionalPanel")`
+  探测省略面板的能力。省略 `panel` 时仍可声明自定义点击动作和右键菜单。
+  `panelWidth` 默认 360，允许 200–720。`panelHeight` 默认 200，允许 120–720。
+  右键点击单字形时，宿主向 `menu(context, model, request)` 投递组件菜单请求 `component.menu`。
+  自定义前景通过 `interaction.region` 声明自己的组件菜单请求。
+  区域可用 `tooltip` 声明悬停详情。宿主仅在命中该区域时显示详情。
+- `dock={size?, render}`。可选的 `size(context, model)` 返回主轴长度，单位为逻辑像素。
+  测量时 `context.logicalSize` 的两个维度均为栏厚，`context.orientation` 给出
+  `"horizontal"` 或 `"vertical"`。省略尺寸时宿主按栏厚分配主轴长度。
+  `render(context, model)` 使用实际分配的 `layout.width()`、`layout.height()` 即时绘制。
+  Dock 绘制和交互的 `context.surface` 为 `"dock"`。使用 `interaction.region` 提交点击和组件菜单区域。
+  声明并探测 `view.surface.dock` 后，`dock.render(context, model)` 可以返回声明式布局树。
+  例如返回 `view.button({key="play", label="▶", action={id="play"}})`，或继续用即时绘制。
+  可聚焦的点击区域支持方向键移入、Tab / Shift+Tab 在组件内切换、Enter / 空格激活及 Escape 退出。
+  键盘激活沿用点击动作，事件的 `source` 为 `"keyboard"`。
+  声明并探测 `widget.invalidate.dockRect` 后，可用 `widget.invalidate({surface="dock",x=0,y=0,width=w,height=h})`
+  刷新指定内容。坐标以组件左上角为原点，单位和绘图 API 一致。内容尺寸变化仍调用无参 `widget.invalidate()`。
+  可见的桌面和栏组件随宿主维护周期检查入口脚本修改，热重载后保留原实例与栏位。
+  每个显示器分别裁剪到组件可见区域，融合状态栏可合并刷新。旧宿主使用既有即时绘制和无参刷新。
+  宿主将点击投递为现有的 `action` 事件，并使用现有的 `menu` 回调构建右键菜单。
+
+两个栏位的 `interaction.region` 都可绑定 `events.doubleClick`。鼠标双击时第一次释放按单击处理。
+第二次释放优先使用命中区域的双击绑定，投递 `action="doubleClick"` 和 `clickCount=2`。
+命中区域未绑定双击时，第二次释放仍按单击处理。尚未支持栏位双击的较早宿主对两次释放都按单击处理。
+
+`statusBar` 和 `dock` 可以直接引用同一对 `size`、`render` 函数。两个回调的参数都是 `context, model`，
+测量时 `context.logicalSize` 和 `context.pixelSize` 分别提供逻辑像素和物理像素的栏厚，两轴均相等。
+`size` 返回主轴逻辑长度，`render` 使用实际分配的物理像素矩形。状态栏的 `context.orientation` 固定为
+`"horizontal"`。只有栏特有的行为才需要判断 `context.surface`，例如薄状态栏采用紧凑绘制。融合栏中的
+Dock 条目仍使用 `"dock"`。状态栏独立弹窗使用专用的 `statusBar.panel`。
+宽度依赖组件数据时，在数据变化后调用 `widget.invalidate()`。宿主按显示器、栏厚、DPI 和方向复用当前测量结果。
+
+多块屏幕上的同一组件共享 `model` 和存储。排列顺序、显示范围和拖拽预览由宿主管理。
+
+作者工具的 `preview --surface` 使用包的真实呈现方式。状态栏图标和自定义前景都用 `status-bar`，
+点击后打开的独立面板用 `status-panel`，横向和纵向 Dock 用 `dock-horizontal` 和 `dock-vertical`。
+`--bar-thickness` 适用于状态栏前景和 Dock，以逻辑像素指定栏厚。省略时，状态栏为 28，Dock 为 40。
+选择 `--content-only` 可查看真实前景的透明像素。有关尺寸和布局的示例见
+[栏组件开发](layout-system.md#status-bar-and-dock-widgets)。
+
+### 实例上下文与操作
+
 - `widget.apiInfo()`：返回当前 API 版本、支持版本和 feature ID。
 - `widget.hasFeature(id)`：探测 feature。
 - `widget.context()`：返回逻辑/像素尺寸、DPI、网格跨度、显示器范围、主题、
@@ -1422,6 +1489,44 @@ API v2 包可在 `widget.json` 中静态声明单项绑定或有界集合。当�
 }
 ```
 
+一个 collection 可选设定 `desktopDropTarget: true`（feature `slots.desktopDropTarget`），将桌面组件的可见矩形作为追加引用的原生投放区，适用于即时绘制或自定义布局。每包只允许一个整面投放区。这个槽位使用整面投放几何，条目点击和旋转等手势仍由组件处理。
+
+桌面渲染包可在清单根声明 `"extends": "collection"` 并将 `collection.renderer` 加入 `requiredFeatures`。宿主创建空的渲染组件并显示拖入集合的提示。用户拖入已有集合作为内容来源。集合保留原 ID、名称、成员、顺序、快捷导航分类、Dock 引用和集合组能力；Lua 仅绘制绑定后的桌面表面。宿主菜单可释放集合，删除渲染组件也会释放集合。可信用户动作中调用 `widget.openCollection()` 可打开原生集合弹窗，返回是否接收及可选的错误原因。
+
+清单可在 `optionalFeatures` 或 `requiredFeatures` 中声明 `collection.renderer.storageSources`，允许桌面文件、映射文件夹、文件组和集合组也作为来源。桌面视图读取原生容器当前分类、活动标签或搜索结果中的有序文件。打开的是原组件的完整弹窗，文件复制或移动、拖出、排序及标签切换沿用该来源的规则。手动释放或删除渲染组件会恢复原生外观。使用可选声明时，早期 1.0.19.0 构建仍可绑定普通集合。
+
+声明并探测可选特性 `collection.renderer.groupSources` 后，可用 `widget.collectionSources()` 枚举当前绑定文件组或集合组的可见子项。数组按原生顺序返回，各项含 `reference`、`title` 和 `active`。普通来源、无绑定和预览返回空数组。读取需 `desktop.read`。从可信用户动作调用 `widget.selectCollectionSource(reference)`，需 `desktop.read` 和 `desktop.action`，返回宿主是否接收切换请求。引用只对当前绑定组中仍可见的子项有效。宿主在交互结束后更新原生组，球面与已展开弹窗从同一活动子项读取内容。较早的宿主构建继续使用原生弹窗的切换入口。
+
+渲染包声明 `collection.renderer.menuVisibility` 后，可通过清单根字段 `hiddenCollectionMenuItems` 隐藏绑定对象桌面右键菜单中的原生显示项。值为互不重复的字符串数组，省略或空数组保留全部菜单。支持 `displayMode`（大文件夹／滚动容器）、`singleCellDisplay`（一格图标／组件）、`contentView`（列表／网格）、`listColumns`、`listDetails`、`largeFolderTitleless`、`expandOnHover`（标题栏展开）、`demoIconCategory` 和 `fileFilters`（分类、搜索框、日期分组的显示开关）。设置仅影响桌面菜单，展开后的弹窗及原生配置继续可用。此能力可选声明以兼容旧宿主，旧构建显示原菜单。
+
+渲染包可选声明 `collection.renderer.itemMenu`。用户在绑定的桌面内容上右键时，`menu(ctx, model, request)` 的 `request.x/y` 与指针动作使用相同的局部坐标。用与单击一致的命中规则选中并高亮成员，返回 `ui.menu({collectionItem=成员.reference})`，即可交给宿主显示该成员的原生右键菜单。宿主复核当前实例成员与原生数据源。空白处可照常返回组件菜单。Dock、弹窗背景、菜单刷新和旧宿主省略这两个坐标。
+
+渲染包同时声明 `collection.renderer.itemMenuAnchor` 后，可在上面的菜单结果中增加 `collectionItemAnchor = {left, top, right, bottom}`。四个数使用同一桌面组件局部坐标。宿主裁剪矩形并核对菜单的命中点，用它定位该成员的重命名编辑框。省略或提交无效矩形时，宿主使用右键触发位置。旧宿主继续使用原有成员菜单。
+
+集合渲染包可在 `optionalFeatures` 声明 `collection.renderer.nativeDuringDrag`。宿主开始桌面内部拖放或接收外部拖放时，桌面上的绑定实例立即按源组件的原生布局显示，落点和插入反馈使用原生规则。拖放结束后恢复自定义渲染。组件内的指针手势仍由组件处理。未声明此能力的渲染包以及旧宿主沿用拖到自定义表面上停留后展开原生弹窗的方式。Dock 和原生入口继续遵循各自的展开规则。
+
+集合渲染包可在 `optionalFeatures` 声明 `collection.renderer.openOnMiddleClick`。桌面上的绑定实例收到无 Ctrl 或 Shift 修饰的中键点按时，宿主在释放后打开源集合弹窗。中键拖动沿用组件移动规则。旧宿主仍支持中键拖动，可同时保留 `widget.openCollection()` 的其他触发入口。
+
+集合渲染包可在 `optionalFeatures` 声明 `collection.renderer.autoCreateOnDrop`。未绑定的桌面渲染器同时提示拖入现有收纳组件或直接拖入项目。首次成功收纳时，宿主在渲染器的位置建立并绑定清单 `autoCreateOnDrop` 指定的原生结构。取消拖放、源读取失败或文件操作未产出项目时，渲染器保持待绑定状态。旧宿主仍可手动绑定。
+
+`autoCreateOnDrop.type` 支持 `collection`、`collection-group`、`file-categories`、`folder-mapping` 和 `file-group`。省略整个字段时创建普通集合。其他类型同时声明 `collection.renderer.storageSources`。集合组的 `children` 由 `collection` 组成，文件组接受 `file-categories` 和 `folder-mapping`。每份组配置支持一至八个子组件，`dropChild` 从 1 开始，指定首批项目进入的子组件和初始活动标签。组省略 `children` 时创建一个默认子组件，省略 `dropChild` 时使用第一项。创建文件夹映射时由宿主请求用户选择目录，随后按原生映射的文件拖放规则执行。
+
+```json
+{
+  "extends": "collection",
+  "optionalFeatures": ["collection.renderer.autoCreateOnDrop", "collection.renderer.storageSources"],
+  "autoCreateOnDrop": {
+    "type": "collection-group",
+    "children": ["collection", "collection"],
+    "dropChild": 2
+  }
+}
+```
+
+在 render 中使用 `local revision, items = widget.collectionItems(previousRevision)` 读取当前实例的有序成员，需 `desktop.read` 权限。首次省略修订号；修订相同时仅返回修订号。绑定来源变更会更新修订号，即使成员保持相同。每项含 `id/reference/title/kind/source/type/availability`。引用可用于 `draw.icon` 和已授权的 `shell.openItem` 任务。当前宿主打开这类成员时沿用原生打开及文件夹预览设置，预览面板由宿主显示。组件预览使用空集合，普通 Lua 实例没有原生集合时返回 nil。原生集合遵循宿主的成员容量与多选规则。
+
+探测 `slots.collectionPopup` 后，可信用户动作中可调用 `slots.collection(id):open()`。返回 true 表示已请求打开，拒绝返回 false 和错误原因。宿主弹窗提供添加、单击打开、拖动改变顺序及右键条目操作。按住成员拖出弹窗可向 Windows Shell 目标提供复制或链接，应用引用仅提供链接。取消拖出或成功放置均保留原槽位成员。启动遵守原应用或桌面操作权限，目标决定接纳的拖放效果。预览不打开弹窗。
+
 每包最多声明 16 个槽位，集合容量为 1–64。`slots.binding(id)` 与
 `slots.collection(id)` 只接受 manifest 中同 kind 的 ID。读取方法 `id/revision/state/
 capacity/item/items` 可在 view 中调用；`bind/add/clear/remove/move` 会持久化宿主管理模型，
@@ -1570,13 +1675,22 @@ shape 首版支持 `rect`、`roundedRect` 和 `circle`；cursor 支持 `default`
 动作 `value` 会被深拷贝，只允许 nil、布尔、有限数字、字符串、连续数组和字符串键
 对象，限制 8 层、256 个节点和合计 16 KiB 字符串。普通 hover/click 不需要权限。
 
+在清单声明 `interaction.pointerHoverMove` 后，桌面命中区域即使没有按下鼠标也会收到绑定的
+`pointerMove`。事件给出与点击相同的局部坐标，不授予可信手势。按住指针时沿用原有捕获路径，
+宿主不会为无变化的悬停移动安排额外重绘。
+
 探测 `interaction.pointerCapture` 后，即时 region 也可声明 `capturePointer=true`，并同时绑定
 `pointerMove` 或 `pointerUp`。其主指针捕获、终止条件和不合成越界 click 的规则与声明式节点一致。
 
 探测 `interaction.tooltip` 后，region 可声明最多 4096 UTF-8 字节的字符串 `tooltip`；探测
 `interaction.tooltip.rich` 后也可使用与声明式节点相同的 `{title?, text}`。两者都由宿主在命中区域内
-触发显示，不是任意 markup 或窗口。气泡锚定区域可见边界，在下方居中；底部空间不足时翻到上方，
-并限制在组件范围内。同一区域内的鼠标位置不改变气泡锚点；声明式节点的 tooltip 使用相同定位规则。
+触发显示。气泡锚定区域可见边界，优先在下方居中，底部空间不足时尝试翻到上方。独立桌面组件的气泡
+可以伸出组件边界，在指针所在显示器的屏幕范围内定位。集合渲染器、内联预览和辅助面板的气泡以其
+各自表面为边界。同一区域内的鼠标位置不改变气泡锚点。声明式节点的 tooltip 使用相同定位规则。
+探测 `interaction.tooltip.anchor` 后，即时 region 可为桌面原生提示另设 `tooltipAnchor={x,y,width,height}`。
+该矩形使用组件局部坐标，宽高须为有限正数，并且必须同时提供非空 `tooltip`。它仅改变气泡位置，
+命中、点击和指针捕获仍使用 `shape`。独立桌面组件使用显式锚点时，竖向组件优先在侧面显示，
+宿主为内容留出空间。无效锚点与旧宿主沿用区域默认位置。
 探测 `interaction.keyboard` 后，region 可声明
 `focusable`、`tabIndex=-1..32767` 及 `events.keyDown/keyUp`。默认仍从受控类型、click 或文本输入
 role 推导焦点；显式 `focusable=false` 会退出焦点，key 观察目标必须可聚焦。按键事件与声明式
@@ -1667,6 +1781,13 @@ end
 移除入口合并。该 API 不要求 `ui.contextMenu` 权限；对应 feature 为
 `interaction.region`、`interaction.pointerActions` 和 `interaction.contextMenu`；嵌套菜单另需
 `interaction.contextMenu.submenu`，包内图片另需 `interaction.contextMenu.resourceImage`。
+
+作者可在普通菜单项、子菜单父项或分隔线上设置 `visibleOn`，例如
+`{ id = "item.pin", label = pinTitle, visibleOn = { "statusBar", "dock" } }`。
+列表可包含 `desktop`、`statusBar`、`dock`、`panel`、`dialog` 和 `popover`，每个名称最多出现一次。
+省略时在所有原有位置显示，空列表在所有位置隐藏。父项隐藏时其整组隐藏，宿主也会省略过滤后无选项的子菜单。
+该字段只作用于作者在 `ui.menu` 返回的项目。旧宿主忽略它，需要兼容时可用
+`widget.hasFeature("widget.menuItemVisibility")` 探测，或按回调的 `request.surface` 构造项目列表。
 
 探测 `interaction.contextMenu.keepOpen` 后，叶子项可设 `keepOpen = true`。
 宿主先同步投递这次动作，再用同一目标调用 `menu`，刷新文字、图标、启用和勾选状态。
@@ -1830,7 +1951,7 @@ ID 必须是 1–128 字节有效 UTF-8；同名请求在同一帧内合并，�
 
 ### `data`
 
-按需数据源包括 `system.cpu`、`system.memory`、`process.summary`、`system.gpu`、`system.power`、`system.screenTime`、
+按需数据源包括 `system.cpu`、`system.cpu.telemetry`、`system.memory`、`process.summary`、`system.gpu`、`system.power`、`system.screenTime`、
 `system.network.status`、`system.network.traffic`、`system.storage.volumes`、
 `system.storage.io`、`system.display.topology`、`system.display.current`、
 `audio.output.default`、`audio.output.volume`、`audio.output.analysis`、
@@ -1883,6 +2004,32 @@ end
 差分采样可能暂时 `warmingUp=true`；无电池设备返回
 `available=false,error="notPresent"`。`handle:unsubscribe()` 主动释放；卸载、
 热重载和关闭也会自动释放。
+
+`system.cpu.telemetry` 对应功能标记 `data.system.cpu.telemetry`，沿用 `system.performance.read` 权限，
+最快每 2 秒采样一次。字段按设备支持情况分别返回。`temperatureCelsius` 读取已安装兼容 Intel 平台驱动公开的
+处理器域温度，多处理器域取有效读数的最高值。`frequencyMHz` 来自 Windows 处理器频率计数器。
+`packagePowerWatts` 为 Windows 所公开 RAPL CPU 封装计数器的瓦数之和。
+全部字段不可用时返回 `available=false,error="notPresent"`。普通 `system.cpu` 订阅继续提供使用率，
+无需启用此采样。预览返回固定的模拟读数。
+
+`data.system.power.details` 在 `system.power` 中追加按设备可用性返回的电池字段。
+`powerWatts` 是电池端充放电功率，充电为正，放电为负。`voltageVolts` 是电池端电压。
+功率与电压均可用时，`currentAmps` 由两者相除得到，并保留方向。
+其余可选字段为 `temperatureCelsius`、`remainingMilliwattHours`、
+`fullMilliwattHours`、`designMilliwattHours` 和 `cycleCount`。
+这些详情来自 Windows 电池设备接口。宿主在识别出单个系统电池时提供逐设备字段，
+设备未上报字段时省略。相对容量或相对速率不换算为绝对单位。
+
+`data.system.network.traffic.interfaces` 在 `system.network.traffic` 中追加 `interfaces[]`。
+每项包含会话内标识 `id`、Windows 显示名称 `name`，以及可用时的
+`downloadBytesPerSecond` 和 `uploadBytesPerSecond`。新接入或计数重置的接口须先建立基线。
+`observedReceivedBytes` 和 `observedSentBytes` 是当前宿主进程实际采样到的有效增量之和，
+同一进程内单调递增。宿主重启会清零，暂停采样的时段可能缺失。原有总速率字段继续汇总已连接接口。
+
+`data.system.storage.io.disks` 在 `system.storage.io` 中追加 `disks[]`，每项含当前拓扑中的
+磁盘编号 `id`（字符串）、显示名称 `name`，以及可用时的 `readBytesPerSecond`、
+`writeBytesPerSecond`、`busyPercent` 和 `temperatureCelsius`。移除磁盘或重启后编号可能重新分配。
+温度来自 Windows 存储设备查询，设备未上报时省略。原有速率字段仍是总量，忙碌率仍取最忙物理磁盘。
 
 能力 `data.subscription.history` 为订阅句柄增加只读 `handle:history(options?)`，API 版本仍为 2。
 支持 `system.cpu`、`system.memory`、`system.gpu` 和 `system.network.traffic`，
@@ -1973,6 +2120,9 @@ API v2、原有权限和采样频率不变，普通订阅保持上述整体有�
   `id`，无别名时为空。拓扑刷新后仍保留已观察到的别名；最后一个 GPU 消费者释放采样器
   或宿主退出后清除，不承诺跨重启或未观察过的旧 ID 能被映射。预热不清除此身份信息。
 
+- `temperatureCelsius`：支持 `data.system.gpu.temperature` 且可读取当前单物理显卡的
+  WDDM 主温度传感器时返回，单位为摄氏度。
+
 这些新增字段只在 includeDetails=true 时出现。新组件设置 `minHostVersion="1.0.8.0"`，
 并将 feature 列入 optionalFeatures 后检测；缺少能力时使用旧订阅，不传新参数。
 指定 GPU 应先精确匹配 `id`，没有匹配时再检查可选 `aliasIds`，成功后可把已保存的
@@ -1983,6 +2133,12 @@ API v2、原有权限和采样频率不变，普通订阅保持上述整体有�
 全部 GPU 的占用是所有有效适配器的最大值，显存是有效适配器的 used／容量之和；有缺失项时应明确标记部分数据。
 详情订阅不增加 PDH 查询或采样线程；物理身份只在既有拓扑刷新时查询，不随每个订阅或
 每次计数采样重复枚举。原始计数器和状态码使用独立 gpu-diagnostics CLI 导出。
+
+`system.gpu.telemetry` 需要 `system.performance.read` 和可选能力
+`data.system.gpu.telemetry`，最快每 2 秒采样一次。有订阅时读取已安装的兼容
+NVIDIA 驱动。返回的 `adapters` 通过 `id` 与 `system.gpu` 对应，提供各自可选的
+`powerWatts`（瓦）和 `frequencyMHz`（图形核心时钟，兆赫）。驱动未提供任何适用读数时，
+数组为空。温度仍通过 `system.gpu` 的详情读取。
 
 网络 status value 包含 `connectivity`（`none/local/internet`）、`transport`
 （`none/ethernet/wifi/cellular/other`）、`costKnown/metered/roaming/overLimit`。
@@ -2893,6 +3049,23 @@ Windows 自身可能返回 IP 或默认位置；组件不能把这些来源写�
 声明为可选权限也会拒绝加载；依赖此权限的组件必须声明 `task.location.current` 为
 required feature，不能承诺这些构建能够加载。低于组件 `minHostVersion` 的宿主也会拒绝加载。
 
+声明并探测 `task.game.artwork` 后，可调用 `task.start("game.artwork", options)` 异步读取指定的 Steam 或 Epic 游戏封面。请求需 `network.internet`，通过宿主已有的本地封面缓存和对应平台获取图片。
+
+| 参数 | 取值 |
+| --- | --- |
+| `provider` | `"steam"` 或 `"epic"` |
+| `gameId` | Steam App ID 可传正整数或十进制字符串。Epic 使用小写 `namespace.catalogItemId` 或旧版 AppName。 |
+| `format` | `"portrait"` 或 `"landscape"`，默认 `"portrait"`。 |
+| `maxDimension` | 最长输出边 64–1024 像素，默认 768。保持源图比例。 |
+
+也可声明并探测 `task.game.artwork.fromItem`，以 `ref` 代替 `provider` 和 `gameId`。例如，`task.start("game.artwork", {ref=item.reference,format="landscape"})`。支持同一实例从原生集合、桌面搜索、Everything 搜索、应用搜索、宿主绑定槽和有授权的剪贴板文件引用取得的有效项目。宿主在排队时复核来源授权与引用，不向 Lua 返回路径、启动参数或 URI。
+
+支持 Steam/Epic 游戏启动 URI、包含该 URI 的本地 `.url` 文件，以及保存相应启动目标的本地 `.lnk`。Steam 的 `steam.exe -applaunch <App ID>` 和 Epic 启动器的游戏 URI 参数也可识别。普通程序、网络位置的快捷方式和无法识别的平台目标返回 `artworkUnavailable`；失效引用返回 `invalidReference`。同时传入 `ref` 与显式游戏参数会被拒绝。两种入口都要求 `network.internet`。无该能力的旧宿主可继续按显式 ID 请求或使用本地选择的封面与通用模板。
+
+`task.complete` 成功时返回 `value.image`、`value.width`、`value.height` 和 `value.source`。用 `draw.imageFit` 或 `view.image` 绘制临时 `image` 句柄。保存游戏 ID 以便后续重新请求，按可见内容加载封面并遵守运行时图片配额。无图时返回 `artworkUnavailable`，预览返回 `previewUnavailable`。缺少特性的旧宿主可使用组件已有图标作为回退。
+
+声明并探测 `task.game.artwork.steamGridDb` 后，`game.artwork` 支持 `provider="steamgriddb"` 和 `asset`。`asset` 使用 SteamGridDB CDN 返回的相对路径，如 `grid/<32 位小写十六进制>.png` 或 `thumb/<32 位小写十六进制>.jpg`，也支持 JPEG 和 WebP。宿主从 `cdn2.steamgriddb.com` 获取、缓存和解码图片。选择图片时可保存 `asset`，重新加载时调用同一任务；Lua 图片句柄随实例 VM 生命周期失效。此入口使用 `network.internet`，与 `ref` 或 `gameId` 互斥，`format` 不改变所选原图。搜索游戏和枚举封面可通过 `network.request` 使用用户自己的 SteamGridDB 密钥。此增量保持 API v2，缺少特性的宿主继续使用已有封面入口。
+
 `network.request` 要求 `network.internet`，支持 HTTP/HTTPS 的 `GET/HEAD/POST/PUT/PATCH/DELETE`、
 有界自定义请求头和请求体，但仍不启用 WinHTTP Cookie 或系统认证。默认可访问公网、本机和局域网服务，
 使用 Windows 系统及当前用户的代理设置，兼容 TUN 虚拟地址，不按 DNS 或连接 IP 的公网属性拦截。
@@ -3041,6 +3214,7 @@ HTTPS URL；`http:`、`file:`、自定义 scheme、localhost、局域网和 IP �
 - `draw.arc(cx, cy, radius, startDegrees, sweepDegrees, thickness?, color?, alpha?)`
 - `draw.path(commands, options?)`
 - `draw.gradientRect(x, y, width, height, startColor?, endColor?, direction?, radius?, alpha?)`
+- `draw.gradientRect(x, y, width, height, stops, direction?, radius?, alpha?)`
 - `draw.shadow(x, y, width, height, color?, blur?, radius?, offsetX?, offsetY?, alpha?)`
 - `draw.sparkline(values, x, y, width, height, color?, thickness?, min?, max?, alpha?)`
 - `draw.pushClip(x, y, width, height, options?)`、`draw.popClip()`
@@ -3050,17 +3224,19 @@ HTTPS URL；`http:`、`file:`、自定义 scheme、localhost、局域网和 IP �
   `"fluent-regular"` 或 `"fa"`。旧宿主可用 `draw.fluent` 或 `draw.fa` 降级。
 - `draw.image(imageHandle, x, y, width, height, alpha?)`
 - `draw.imageFit(imageHandle, x, y, width, height, fit?, alignment?, alpha?, interpolation?, rotationDegrees?, originX?, originY?, cornerRadius?)`
-- `draw.icon(ref, x, y, size?, alpha?)`：要求 `desktop.read`，只接受当前实例由
-  `app.search`、`desktop.search` 或 `everything.search` 返回且仍有效的不透明 ref；
-  不接受路径、v1 项目表或其他实例的引用。
+- `draw.imageRegion(imageHandle, sourceX, sourceY, sourceWidth, sourceHeight, x, y, width, height, alpha?)`
+- `draw.icon(ref, x, y, size?, alpha?, options?)`：要求 `desktop.read`，接受当前实例由
+  `app.search`、`desktop.search`、`everything.search` 或 `widget.collectionItems()` 返回且仍有效的不透明引用。
+  声明并探测 `draw.icon.desktopAppearance` 后，设置 `options.desktopAppearance=true`，可在已绑定收纳组件的桌面渲染中使用宿主图标美化。宿主模块开启且原生图标可用时应用相应样式。毛玻璃使用组件共享的背景采样，按图标形状和 `alpha` 合成。其他情形回退普通图标绘制。
+  已声明并探测可选特性 `draw.icon.sceneBackdrop` 时，先用 `backdropPass="rear"` 绘制要参与取样的后层图标，再用 `backdropPass="sample"` 提交前层玻璃区域，最后以普通 `desktopAppearance=true` 绘制前层图标。`sample` 仅模糊同一次渲染中已提交的后层图标，由前层图标的玻璃形状及透明度限定，玻璃关闭时不出图。缺少特性时用原有单次绘制。
+  声明并探测可选特性 `draw.icon.depthBackdrop` 后，在透明区域按从远到近的顺序对每个原生图标调用 `draw.icon(..., {desktopAppearance=true, backdropPass="depth"})`。每次调用先按图标的玻璃形状局部取样已绘制且相互重叠的图标，再把当前图标绘制并纳入后续取样。需要避开取样的装饰应在图标之后绘制。旧版本可继续用 `rear` 和 `sample` 组合。
 
-颜色是 `0xRRGGBB`，透明度单独传入。`draw.image` 在 v2 中只接受
-`resource.image()` 返回的不透明句柄；字体句柄可传给 `draw.text` 和
-`draw.measureText`。
+颜色是 `0xRRGGBB`，透明度单独传入。`draw.image` 在 v2 中接受当前实例的
+图片句柄。字体句柄可传给 `draw.text` 和 `draw.measureText`。
 
 `draw.marqueeText` 用于持续横向滚动的单行溢出文字，对应 feature
 `draw.marqueeText`。组件必须在 `requiredFeatures` 或 `optionalFeatures` 中声明该
-feature，并且只能在桌面 surface 的 `render()` 中调用。`key` 必须在一次 render 中
+feature。桌面在 `render()` 中调用；Dock 声明并探测 `draw.marqueeText.dock` 后，在 `dock.render()` 中调用。`key` 必须在一次 render 中
 唯一且稳定；同一 key 在数据刷新或重新布局后会尽量保留滚动相位。`width/height` 定义
 裁剪视口，文字在视口内纵向居中；文字宽度不超过视口时返回 `false` 并静态绘制，否则
 返回 `true`。`speed` 的基础值默认每秒 24 个逻辑像素，宿主动画速度倍率按前述规则调整实际
@@ -3085,8 +3261,11 @@ feature，并且只能在桌面 surface 的 `render()` 中调用。`key` 必须�
   拒绝未知字段、元表和稀疏数组。`options` 只接受 `fillColor/strokeColor/thickness/
   alpha/fillRule`，其中 `fillRule` 为 `alternate` 或 `winding`。没有指定填充或描边时
   默认使用白色描边。
-- `gradientRect` 是两色线性渐变，方向为 `horizontal`、`vertical`、
-  `diagonalDown` 或 `diagonalUp`；圆角不能超过短边一半。
+- `gradientRect` 绘制线性渐变。方向为 `horizontal`、`vertical`（默认）、
+  `diagonalDown` 或 `diagonalUp`，圆角不能超过短边一半。
+  探测 `draw.gradientRect.stops` 后，第五个参数可改为 2–32 项的连续数组，
+  每项为 `{offset, color}`。色标位置须在 0–1 内严格递增，首尾之外延用最近色标的颜色。
+  `alpha` 统一作用于所有色标。旧的两色调用可用作回退。
 - `imageFit` 仍只接受当前实例的图片句柄。`fit` 为 `fill/contain/cover/none`，
   `alignment` 为 `start/center/end` 并同时作用于两轴，采样为 `linear/nearest`；
   `cover` 由宿主计算源图裁切，不向 Lua 暴露资源路径或像素。可选旋转角限制为
@@ -3100,6 +3279,12 @@ feature，并且只能在桌面 surface 的 `render()` 中调用。`key` 必须�
 - `sparkline` 接受 1–512 个有限数值。`min/max` 必须成对提供且严格递增；省略时宿主
   自动计算范围，越界样本裁到绘图区。所有宽高、坐标、线宽、颜色和透明度都经过有限值
   与上限检查，不会因一次调用创建无界工作量。
+
+探测 `draw.imageRegion` 后，可将当前实例图片的一部分拉伸到指定目标矩形。源坐标
+以可绘制图片左上角的像素 (0, 0) 为原点，四项均为整数，矩形必须完全落在图片内。
+包内图片和自建 RGBA 位图使用原始像素尺寸。目标坐标和宽高沿用组件绘制坐标，
+使用最近邻采样并保留像素透明度。`alpha` 可在 0–1 内再调整整体透明度，默认 1。
+旧宿主可在清单额度内把所需区域另存为透明 PNG，并用 `draw.imageFit` 的 `nearest` 绘制。
 
 ### `layout`
 
@@ -3200,6 +3385,93 @@ storage 值，预览中该键始终未设置。
 metatable、混合数组/对象以及超出深度、节点、字符串或 256-key 实例配额的值会
 被拒绝。真实变化会合并成宿主失效信号；它不会写盘，热重载或卸载后丢失。
 
+### `shared` 同包实例共享
+
+`shared.work` 是 API v2 的可选 feature。可降级的组件在 `optionalFeatures` 中声明，并用
+`widget.hasFeature("shared.work")` 决定是否启用，缺少时沿用实例自己的缓存或流程。依赖共享
+才能运行的组件在 `requiredFeatures` 中声明。同版本的
+早期宿主可能没有此能力，依赖该接口的 Workshop 包应在支持它的宿主发布后分发。
+
+同一个已加载包中，有效权限和已授权网络域相同的实例用同一组 `topic` 和 `key` 共享最新
+内存快照，也可以请求执行一次更新。宿主按包标识、所在目录、版本、可用的包内容摘要及
+实际加载的入口和模块内容确定包身份。选择会改变结果的数据作为 `key` 的组成部分，例如天气服务商、
+地点和请求语言。实例仍各自维护显示样式、布局和其他个性化状态。快照存放在当前宿主
+会话的内存里。使用默认缓存策略时，最后一个订阅离开后，新订阅可在 10 分钟内复用快照，
+宿主可为容量提前淘汰空闲快照。组件只应共享可复制的数据，密钥、文件或秘密引用、任务 ID 等
+凭据应留在当前实例。
+
+| 调用 | 行为 |
+| --- | --- |
+| `shared.subscribe(topic, key) -> id` 或 `nil, error` | 创建当前实例的订阅，返回正整数 ID，同一实例重复订阅同一组 `topic` 和 `key` 时返回原 ID。订阅后可主动读取已有快照，需要更新时另行调用 `shared.request`。`topic` 为 1–64 ASCII 字节，字符限 `A–Z`、`a–z`、`0–9`、`_`、`.`、`-`。`key` 为 1–512 个 UTF-8 字节，不能包含 NUL。 |
+| `shared.value(id) -> payload, revision, running` 或 `nil, error` | 读取最新字节串，没有快照时 `payload` 为 `nil`。`revision` 是条目的状态修订号，从 0 开始，执行状态和内容变化均可推进它。`running` 在请求等待分配或正在执行时为 `true`。 |
+| `shared.request(id, maxAgeMs?) -> true` 或 `nil, error` | 请求更新。默认 `maxAgeMs=0`，即便已有快照也要求刷新。正值允许复用最大年龄内的快照，上限为 600000 毫秒。同键已有等待执行或正在执行的请求时合并。 |
+| `shared.publish(id, runId, payload, complete?) -> true` 或 `nil, error` | 由持有本次执行的实例发布，数据为最多 1 MiB 的字节串。`complete` 默认 `true`，`false` 可在执行中发布阶段快照，此时必须传字节串。`payload=nil` 且 `complete=true` 时结束执行，保留最新快照及其原有时间。 |
+| `shared.unsubscribe(id) -> boolean` | 取消当前实例的订阅，成功返回 `true`，其余情况返回 `false`。宿主在实例退出时自动解除订阅。 |
+
+宿主异步投递以下事件，组件可以在 setup 中订阅，在事件回调中提交请求、启动任务和处理结果。
+
+这些事件由宿主异步派发，不携带可信用户手势。
+
+- `shared.run` 携带 `subscriptionId` 和 `runId`。每组 `topic` 和 `key` 同时由一个可见实例执行；
+  暂时没有可见订阅者时，请求可以等待分配。
+- `shared.cancel` 携带 `subscriptionId` 和 `runId`。执行实例隐藏或退出时，宿主可将工作交给
+  其他可见订阅者。收到取消的实例应停止本次工作，后续回调继续携带原 `runId`，以便宿主拒绝
+  已失效的发布。
+- `shared.change` 携带 `subscriptionId`，发布者也可能收到。收到通知后调用
+  `shared.value(subscriptionId)` 读取状态。快照、请求状态发生变化或新订阅加入已有条目时均可能
+  收到通知，多次变化可以合并成一次通知。
+
+成功刷新应以一次带字节串的完成发布收尾，只有完成发布才重置 `maxAgeMs` 使用的年龄。发布
+阶段快照后，下一轮请求仍需等待成功完成才能按年龄复用该快照。初始化或任务失败时，生产者应
+调用 `shared.publish(id, runId, nil)` 结束本次执行。作者可在快照中加入错误状态，供其他实例
+按需显示。
+
+例如，同地点的多个天气实例可在初始化时订阅同一查询。首次显示先读取现有快照，再调用
+`shared.request(id, maxAgeMs)` 按新鲜度请求刷新。收到 `shared.run` 的实例执行网络查询和解析，
+在任务完成时用该事件的 `runId` 发布结果。其他实例收到 `shared.change` 后读取结果并各自绘制。
+发起任务仍遵循现有的权限和生命周期规则。预览和试加载期间共享操作不可用，`snowwidget test`
+的纯 Lua 沙箱没有 `shared` 库。组件应在 `setup` 或事件处理等允许副作用的回调中更改订阅或执行状态。
+
+宿主当前限制每个实例 16 个订阅、每组 `topic` 和 `key` 32 个订阅、全局 1024 个订阅。
+同一已加载包和权限范围最多保留 64 个条目与 8 MiB 快照，全局最多保留 256 个条目与
+32 MiB 快照。额度紧张时先释放空闲条目，仍超额则拒绝新增订阅或发布。
+
+返回 `nil, error` 的接口使用稳定的错误码：
+
+- `invalidArguments` 表示实参类型、数量或范围无效。
+- `featureRequired` 表示清单缺少所用接口要求的 feature。`unavailable` 表示运行时未能建立共享作用域。
+- `previewUnavailable` 表示当前是预览、试加载或隔离存储覆盖环境。`renderReadOnly` 表示组件在渲染阶段尝试修改共享状态。
+- `quotaExceeded` 表示订阅、快照或读取快照所需的 Lua 内存超出额度。
+- `invalidSubscription` 表示订阅不存在或不属于当前实例。`staleRun` 表示本次发布的执行 ID 已失效或不属于当前订阅。
+
+#### `shared.work.recentCache` 最近成功快照
+
+此 feature 扩展 API v2。组件须同时声明 `shared.work` 和 `shared.work.recentCache`，并以
+`widget.hasFeature("shared.work.recentCache")` 探测宿主支持。在只支持 `shared.work` 的宿主上，
+使用原有接口参数和 10 分钟的默认空闲缓存策略。依赖新能力的 Workshop 包应在支持它的宿主发布后分发。
+
+- `shared.subscribe(topic, key, recentEntries)` 为当前共享作用域内的 `topic` 设置最近成功快照
+  容量。`recentEntries` 是 1–32 的整数，活跃键和空闲键的保留快照共用这些名额。同一 `topic`
+  存续期间，后续订阅应使用同一策略。若请求的策略与已有策略冲突，例如容量不同或混用默认与最近缓存，
+  宿主返回 `nil, "cachePolicyConflict"`。
+- `shared.publish(id, runId, payload, complete?, retain?)` 的 `retain` 默认 `false`。最近缓存主题
+  可用 `retain=true` 标记应保留的成功结果，此时必须完成本次执行并提供字节串。阶段发布和失败结果
+  可以更新当前订阅者看到的快照，之前保留的成功快照仍留在缓存中。
+- `shared.value(id)` 对最近缓存主题额外返回第四项 `retained`。当前返回的快照属于保留成功结果时
+  为 `true`，其余情况为 `false`。使用默认缓存策略的主题继续返回原有三项。
+
+最后一个订阅离开某个键时，宿主恢复该键保留的成功结果供新订阅读取。如果该键没有保留的成功结果，
+宿主释放该条目。保留快照可跨越同一次宿主运行中的长时间空闲。达到主题容量时，宿主优先淘汰最久未用
+的保留快照。读取或按年龄命中保留快照，以及成功保留新快照，都会更新最近使用顺序。已有的作用域和全局
+键数、字节额度仍适用，宿主可因此提前淘汰保留快照。活跃键失去保留名额时，当前订阅者仍可读取该键的
+现有快照，但 `retained` 变为 `false`。
+
+对最近缓存主题，只有明确保留的成功完成发布会为当前快照开始计龄。同一份成功快照从最近缓存淘汰后，
+活跃订阅仍可按其原有成功时间判断 `maxAgeMs`。随后发布未保留的字节串会清除当前快照的成功时间。
+
+例如，天气实例可把查询条件作为键，成功获取预报时调用 `shared.publish(id, runId, forecast, true, true)`。
+从长沙切换到武汉再切回长沙时，实例可以先显示缓存中的长沙预报，再按 `maxAgeMs` 请求刷新。
+
 ### `system` 与 `time`
 
 - `system.info()`：Windows、架构、宿主版本和部署模式。
@@ -3296,6 +3568,16 @@ API v2 还提供以下普通值设置控件：
 
 `float` 设置的宿主滑杆和数字输入同样在省略 `step` 时使用 `0.1`；`int` 设置仍按整数调节。
 
+动态数据可用 `settings.dynamicOptions` feature。Lua 声明的 `multiSelect` 字段设置
+`dynamicOptions = true` 后，可在 setup 或事件回调中调用
+`widget.setSettingOptions(key, options, optionLabels?, defaults?) -> ok, error?`。
+选项为最多 64 个唯一稳定字符串，每个最多 128 字节。标签最多 1024 字节，可省略或与选项等长。
+默认值为选项子集，省略时为空。空选项列表会隐藏该设置行，之后可以用新列表恢复。
+更新只影响当前实例在设置界面和控制目录中的选项与默认值。原有保存值保留，
+仍须从当前选项中提交新值。需要显示已选但暂不可用的值时，可把该值及其状态标签保留在列表里。
+更新不会触发 `settings.changed`，非法更新保留上一版选项。组件可将该 feature 声明为可选，
+探测后启用原生控件，同时在旧宿主保留自己的选择界面。
+
 `url/date/time` 通过 `storage.get` 返回 string，`range` 返回 number，`multiSelect` 返回
 string[]；后两项使用 `storage.typed` 持久化，首次读取默认值、应用 preset、恢复默认以及用户修改
 保持相同 Lua 类型。无效清单或 preset 会使组件加载失败；设置页不会提交输入过程中的无效
@@ -3373,6 +3655,8 @@ settings = {
 - `dependsOn="key"` 是 `enabledWhen={key="key", operator="truthy"}` 的简写，两者不能并用；
 - `showWhen` 为 false 时不渲染字段，`enabledWhen` 为 false 时保留但禁止编辑；两者都保留已有值；
 - `equals/notEquals/contains/notContains` 接收一个 `value`，`oneOf/notOneOf` 接收 1-64 个值；
+- `countEquals` 比较 `multiSelect` 的已选项数量，`value` 为 0 到 64 的整数。使用前探测 `settings.multiSelect.countCondition`。
+  `value={数量, 分隔符}` 改为按组选中计数。每个选项取第一个分隔符前的前缀，缺少分隔符时用完整值。分隔符长度为 1 到 8 字节。
 - `set/unset/truthy/falsy` 不接收 `value`；`contains/notContains` 只用于 multiSelect，select 与
   multiSelect 的比较值必须来自其稳定 `options`；
 - password、file/folder handle 与实体 reference 只能参与 `set/unset/truthy/falsy`，条件不会
@@ -3534,6 +3818,8 @@ view.text({ key = "title", text = "SnowDesktop", font = display })
 超过额度会暂停该实例，桌面显示具体原因。用户可在暂停卡片选择「始终忽略」并重新加载；
 此选择仅适用于该实例，宿主重启后仍然有效。
 
+#### 图片加载与解码策略
+
 需要懒解码时，先探测 `resource.image.lazy`，在入口加载期显式选择：
 
 ```lua
@@ -3576,6 +3862,27 @@ local sky = lazy and resource.image("sky", {lazy=true}) or resource.image("sky")
 
 该能力属于 API v2 增量扩展。组件可在 manifest 中声明 `resource.image.onDemand`，
 或者先通过 `widget.hasFeature("resource.image.onDemand")` 探测，并在旧宿主上选择可用的素材和加载方式。
+
+#### 运行时 RGBA 图片
+
+探测 `resource.image.rgba` 后，`resource.createImage(width, height, rgba)` 创建
+当前 Lua 实例的图片句柄，`resource.updateImage(image, rgba)` 替换同一张图的全部像素。
+宽高各为 1–512 的整数，创建后固定。`rgba` 是自上而下、每行从左到右的二进制字符串，
+每像素依次为 R、G、B、A 四字节，使用直通 alpha，行之间无填充，长度必须等于宽 × 高 × 4。
+可以在入口或 `setup` 预建少量句柄，并在动画帧或其他绘制之外的事件中更新。
+更新后由调用方按需要调用 `widget.invalidate()`，宿主在下次绘制时上传最新像素。
+
+同一实例最多保留 16 张且合计 4 MiB，整个宿主最多 128 张且合计 16 MiB，按像素字节计。
+加载失败、热重载或卸载会释放该 VM 的句柄。句柄可传给 `resource.status`、`draw.image`、
+`draw.imageFit`、`draw.imageRegion` 或 `view.image`，只在创建它的实例中使用，勿写入 `storage`。
+创建和更新在参数或资源错误时抛出 Lua 错误。`invalidDimensions` 表示宽高超出范围，`invalidDataLength` 表示字节数不匹配，`invalidHandle` 表示更新目标不是当前 VM 创建的 RGBA 图片，`quotaExceeded` 表示创建会超出额度。活动绘制期间创建和更新返回 `renderReadOnly` 错误。旧宿主可加载包内 PNG。
+
+```lua
+local sprite = resource.createImage(2, 1, string.char(255, 80, 20, 255, 0, 0, 0, 0))
+-- In an event outside rendering:
+resource.updateImage(sprite, string.char(24, 200, 255, 255, 0, 0, 0, 0))
+widget.invalidate()
+```
 
 ## 添加预设（`widget.creationPresets`）
 

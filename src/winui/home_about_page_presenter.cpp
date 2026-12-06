@@ -101,6 +101,8 @@ struct HomeAboutPagePresenter::Impl
     muxc::StackPanel aboutRoot{nullptr};
     muxc::StackPanel debugRoot{nullptr};
     muxc::Expander credits{nullptr};
+    muxc::HyperlinkButton fullNotices{nullptr};
+    winrt::event_token fullNoticesToken{};
 
     Section advancedSection;
     controls::SettingRow advancedRow;
@@ -262,40 +264,73 @@ struct HomeAboutPagePresenter::Impl
         HomeAboutLink target,
         std::wstring label,
         std::wstring license,
-        std::wstring copyright,
-        std::wstring modification = {})
+        std::wstring copyright)
     {
         muxc::StackPanel group;
         group.Spacing(2.0);
-        muxc::StackPanel heading;
-        heading.Orientation(muxc::Orientation::Horizontal);
-        heading.Spacing(8.0);
-        (void)AddLink(heading, target, {}, std::move(label));
-        muxc::TextBlock licenseTextBlock = MakeBodyText(0.68);
-        licenseTextBlock.Text(std::move(license));
-        licenseTextBlock.VerticalAlignment(mux::VerticalAlignment::Center);
-        heading.Children().Append(licenseTextBlock);
-        group.Children().Append(heading);
-        muxc::TextBlock copyrightBlock = MakeBodyText(0.68);
-        copyrightBlock.Text(std::move(copyright));
-        copyrightBlock.Margin(mux::Thickness{12.0, 0.0, 0.0, 0.0});
-        group.Children().Append(copyrightBlock);
-        if (!modification.empty())
-        {
-            muxc::TextBlock modificationBlock = MakeBodyText(0.68);
-            modificationBlock.Text(std::move(modification));
-            modificationBlock.Margin(
-                mux::Thickness{12.0, 0.0, 0.0, 0.0});
-            group.Children().Append(modificationBlock);
-        }
+        (void)AddLink(group, target, {}, std::move(label));
+        auto attribution = MakeBodyText(0.68);
+        attribution.Text(license + L" · " + copyright);
+        attribution.Margin({12.0, 0.0, 0.0, 0.0});
+        group.Children().Append(attribution);
         section.content.Children().Append(group);
+    }
+
+    void AddThirdPartyCredits()
+    {
+        // Mirror the project names, licenses and attribution in THIRD_PARTY_NOTICES.md.
+        // Keep the full legal text and distribution scope in the notice document.
+        using Link = HomeAboutLink;
+        AddAttribution(thirdPartySection, Link::IntelDptf, L"Intel Dynamic Platform and Thermal Framework",
+            L"Apache-2.0", L"Copyright (c) 2013-2023 Intel Corporation");
+        AddAttribution(thirdPartySection, Link::Html2Md, L"html2md", L"MIT", L"Copyright (c) 2022 Tim Gromeyer");
+        AddAttribution(thirdPartySection, Link::Libical, L"libical", L"MPL-2.0", L"Eric Busboom and the libical contributors");
+        AddAttribution(thirdPartySection, Link::WindowsAppSdk, L"Microsoft Windows App SDK",
+            L"Microsoft Software License Terms", L"Copyright (c) Microsoft Corporation");
+        AddAttribution(thirdPartySection, Link::WindowsMl, L"Microsoft Windows ML Runtime",
+            L"Microsoft Software License Terms", L"Copyright (c) Microsoft Corporation");
+        AddAttribution(thirdPartySection, Link::WebView2, L"Microsoft Edge WebView2 SDK",
+            L"BSD 3-Clause", L"Copyright (c) Microsoft Corporation");
+        AddAttribution(thirdPartySection, Link::CppWinRt, L"Microsoft.Windows.CppWinRT",
+            L"MIT", L"Copyright (c) Microsoft Corporation");
+        AddAttribution(thirdPartySection, Link::EverythingSdk, L"Everything SDK",
+            L"MIT", L"Copyright (C) 2016, 2022 David Carpenter");
+        AddAttribution(thirdPartySection, Link::DearImGui, L"Dear ImGui",
+            L"MIT", L"Copyright (c) 2014-2025 Omar Cornut and contributors");
+        AddAttribution(thirdPartySection, Link::Lua, L"Lua", L"MIT", L"Copyright (C) 1994-2024 Lua.org, PUC-Rio");
+        AddAttribution(thirdPartySection, Link::Libwebp, L"libwebp", L"BSD 3-Clause", L"Copyright (c) 2010 Google Inc.");
+        AddAttribution(thirdPartySection, Link::Puff, L"puff", L"zlib", L"Copyright (C) 2002-2013 Mark Adler, all rights reserved");
+        AddAttribution(thirdPartySection, Link::MinHook, L"MinHook", L"BSD 2-Clause", L"Copyright (C) 2009-2017 Tsuda Kageyu");
+        AddAttribution(thirdPartySection, Link::Perfetto, L"Perfetto SDK", L"Apache-2.0", L"The Android Open Source Project");
+        AddAttribution(thirdPartySection, Link::SteamworksSdk, L"Steamworks SDK · SnowDesktop Steam Bridge",
+            L"Steamworks SDK Access Agreement", L"Valve Corporation");
+        AddAttribution(dataSection, Link::PinyinData, L"pinyin-data", L"MIT", L"Copyright (c) 2016 mozillazg");
+        AddAttribution(dataSection, Link::WinUiAcrylicNoise, L"WinUI Acrylic Noise",
+            L"MIT", L"Copyright (c) Microsoft Corporation. All rights reserved.");
+        AddAttribution(fontSection, Link::FontAwesome, L"Font Awesome Free Solid",
+            L"SIL Open Font License 1.1", L"Copyright (c) Font Awesome");
+        AddAttribution(fontSection, Link::FluentSystemIcons, L"Fluent System Icons",
+            L"MIT", L"Copyright (c) 2020 Microsoft Corporation");
+        AddAttribution(fontSection, Link::MiSans, L"MiSans Regular", L"MiSans font intellectual property license",
+            L"Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co., Ltd.");
+        AddAttribution(fontSection, Link::HarmonyOsSans, L"HarmonyOS Sans SC", L"HarmonyOS Sans Fonts License Agreement",
+            L"Copyright 2021 Huawei Device Co., Ltd.");
+        AddAttribution(referenceSection, Link::Yasb, L"YASB", L"MIT",
+            L"Copyright (c) 2024 amnweb · Copyright (c) 2021 denBot");
+        AddAttribution(referenceSection, Link::GraphicsEffect, L"OpenHarmony GraphicsEffect",
+            L"Apache-2.0", L"Copyright (c) 2025-2026 Huawei Device Co., Ltd.");
+        AddAttribution(referenceSection, Link::AttractionEffect, L"OpenHarmony RSAttractionEffectFilter",
+            L"Apache-2.0", L"Copyright (c) 2024 Huawei Device Co., Ltd.");
+        AddAttribution(referenceSection, Link::TranslucentTb, L"TranslucentTB", L"GPL-3.0-only", L"TranslucentTB contributors");
+        AddAttribution(referenceSection, Link::DeskMakeover, L"DeskMakeover", L"MIT", L"Copyright (c) 2026 Jinming Yang");
+        AddAttribution(referenceSection, Link::LiteMonitor, L"LiteMonitor", L"MIT", L"Diorser");
     }
 
     void BuildControls()
     {
 
         aboutRoot = muxc::StackPanel{};
-        aboutRoot.Spacing(8.0);
+        aboutRoot.Spacing(controls::kSettingsSectionSpacing);
         InitializeSection(introductionSection, cardStyle, aboutRoot);
         introductionText = MakeBodyText(0.78);
         introductionSection.content.Children().Append(introductionText);
@@ -335,7 +370,6 @@ struct HomeAboutPagePresenter::Impl
             "app.settings.join_qq", L"Join QQ Group: 976422547");
 
         InitializeSection(versionSection, cardStyle, aboutRoot);
-        versionSection.title.Visibility(mux::Visibility::Collapsed);
         versionControls = muxc::StackPanel{};
         versionControls.Spacing(7.0);
         versionControls.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
@@ -361,34 +395,25 @@ struct HomeAboutPagePresenter::Impl
         InitializeSection(dataSection, cardStyle, aboutRoot);
         InitializeSection(fontSection, cardStyle, aboutRoot);
         InitializeSection(referenceSection, cardStyle, aboutRoot);
-        AddAttribution(thirdPartySection, HomeAboutLink::EverythingSdk, L"Everything SDK",
-            L"(MIT)", L"Copyright (C) 2016 David Carpenter");
-        AddAttribution(thirdPartySection, HomeAboutLink::DearImGui, L"Dear ImGui", L"(MIT)",
-            L"Copyright (c) 2014-2025 Omar Cornut");
-        AddAttribution(thirdPartySection, HomeAboutLink::Lua, L"Lua", L"(MIT)",
-            L"Copyright (C) 1994-2024 Lua.org, PUC-Rio");
-        AddAttribution(dataSection, HomeAboutLink::PinyinData, L"pinyin-data", L"(MIT)",
-            L"Copyright (c) 2016 mozillazg");
-        AddAttribution(fontSection, HomeAboutLink::MiSans, L"MiSans Regular · 4.009", L"(MiSans font license)",
-            L"Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co., Ltd.", L"SnowDesktop uses MiSans as an optional interface font; original font file unchanged.");
-        AddAttribution(fontSection, HomeAboutLink::HarmonyOsSans, L"HarmonyOS Sans SC · 1.0", L"(HarmonyOS Sans Fonts License Agreement)",
-            L"Copyright 2021 Huawei Device Co., Ltd.", L"SnowDesktop uses HarmonyOS Sans as an optional interface font; original font files unchanged.");
-        AddAttribution(referenceSection, HomeAboutLink::Yasb, L"YASB · d6d1e6d553b0", L"(MIT)",
-            L"Copyright (c) 2024 amnweb · Copyright (c) 2021 denBot");
-        AddAttribution(referenceSection, HomeAboutLink::TranslucentTb,
-            L"TranslucentTB (modified portions)", L"(GPL-3.0-only)",
-            L"Copyright (c) TranslucentTB contributors",
-            L"Modified for SnowDesktop from upstream commit 322e2b7");
+        AddThirdPartyCredits();
 
         // Version/update and support are the frequent About-page tasks.
         // Keep legal notices available in one explicitly named disclosure.
         aboutRoot.Children().Clear();
         for (const auto& section : {versionSection.root, introductionSection.root,
                  projectSection.root, communitySection.root, authorSection.root,
-                 profileSection.root, copyrightSection.root})
+                 profileSection.root})
             aboutRoot.Children().Append(section);
+        muxc::StackPanel lowerCards;
+        lowerCards.Spacing(controls::kSettingsHeadingGap);
+        lowerCards.Children().Append(copyrightSection.root);
+        aboutRoot.Children().Append(lowerCards);
         muxc::StackPanel creditGroups;
         creditGroups.Spacing(24);
+        fullNotices = muxc::HyperlinkButton{};
+        fullNotices.HorizontalAlignment(mux::HorizontalAlignment::Left);
+        fullNotices.UseSystemFocusVisuals(true);
+        creditGroups.Children().Append(fullNotices);
         for (const auto* section : {&thirdPartySection, &dataSection,
                  &fontSection, &referenceSection})
         {
@@ -402,8 +427,8 @@ struct HomeAboutPagePresenter::Impl
         credits.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
         credits.IsExpanded(false);
         credits.Content(creditGroups);
-        aboutRoot.Children().Append(credits);
-        InitializeSection(advancedSection, cardStyle, aboutRoot);
+        lowerCards.Children().Append(credits);
+        InitializeSection(advancedSection, cardStyle, lowerCards);
         advancedSection.title.Visibility(mux::Visibility::Collapsed);
         advancedToggle = muxc::ToggleSwitch{};
         advancedToggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
@@ -411,9 +436,8 @@ struct HomeAboutPagePresenter::Impl
         advancedSection.content.Children().Append(advancedRow.root);
 
         debugRoot = muxc::StackPanel{};
-        debugRoot.Spacing(8.0);
+        debugRoot.Spacing(controls::kSettingsSectionSpacing);
         InitializeSection(forceRestartSection, cardStyle, debugRoot);
-        forceRestartSection.title.Visibility(mux::Visibility::Collapsed);
         forceRestartToggle = muxc::ToggleSwitch{};
         forceRestartToggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
         forceRestartToggleRow.Initialize(forceRestartToggle);
@@ -562,6 +586,9 @@ struct HomeAboutPagePresenter::Impl
 
     void HookEvents()
     {
+        fullNoticesToken = fullNotices.Click([this](const auto&, const auto&) {
+            Invoke(HomeAboutCommand::OpenThirdPartyNotices);
+        });
         for (LinkEntry& link : links)
         {
             const HomeAboutLink target = link.target;
@@ -884,6 +911,9 @@ struct HomeAboutPagePresenter::Impl
             return;
         advancedRow.SetText(L("modules.showAdvanced"), L("modules.showAdvancedDescription"));
         credits.Header(winrt::box_value(L("settings.about.licensesAndCredits", L"Third-party notices and credits")));
+        const auto noticeLabel = L("settings.about.thirdparty", L"Third-party notices");
+        fullNotices.Content(winrt::box_value(noticeLabel));
+        SetAutomation(fullNotices, noticeLabel);
 
         SetSectionTitle(introductionSection,
             "app.settings.about_snowdesktop", L"About SnowDesktop");
@@ -901,7 +931,7 @@ struct HomeAboutPagePresenter::Impl
         SetSectionTitle(communitySection,
             "app.settings.community", L"Community");
         SetSectionTitle(versionSection,
-            "app.settings.version", L"Version");
+            "settings.about.version", L"Version and updates");
         versionRow.SetText(L("app.settings.version", L"Version"));
         SetSectionTitle(thirdPartySection,
             "app.settings.third_party_libs", L"Libraries and SDKs");
@@ -931,6 +961,7 @@ struct HomeAboutPagePresenter::Impl
             muxa::AutomationProperties::SetAutomationId(entry.toggle,
                 winrt::to_hstring("debug.logs." + std::string(entry.descriptor.id)));
         }
+        SetSectionTitle(forceRestartSection, "app.settings.hotkey", L"Shortcut");
         forceRestartToggleRow.SetText(L("settings.debug.forceRestartHotkey"),
             L("settings.debug.forceRestartHotkey.description"));
         SetAutomation(forceRestartToggle, forceRestartToggleRow.label.Text(),
@@ -1108,7 +1139,7 @@ struct HomeAboutPagePresenter::Impl
             if (focusId == "about.project") return link(HomeAboutLink::SourceRepository);
             if (focusId == "about.website") return link(HomeAboutLink::OfficialWebsite);
             if (focusId == "about.community") return link(HomeAboutLink::QqGroup);
-            if (focusId == "about.thirdparty") return link(HomeAboutLink::EverythingSdk);
+            if (focusId == "about.thirdparty") return credits;
             return versionButton;
         }
         if (page == SettingsPage::Debug)
@@ -1147,6 +1178,7 @@ struct HomeAboutPagePresenter::Impl
         {
             for (LinkEntry& link : links)
                 link.button.Click(link.clickToken);
+            fullNotices.Click(fullNoticesToken);
             advancedToggle.Toggled(advancedToken);
             checkUpdateButton.Click(checkUpdateToken);
             versionButton.Click(versionClickToken);

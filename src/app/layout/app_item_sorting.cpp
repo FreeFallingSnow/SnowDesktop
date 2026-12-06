@@ -6,6 +6,7 @@
 #include "app/lifecycle/startup_diagnostics.h"
 #include "diagnostics/diagnostic_log.h"
 #include "layout/desktop_item_sort_rules.h"
+#include "layout/grid_occupancy.h"
 #include "shell/item_sort_metadata.h"
 #include "settings/control_native_widget_settings.h"
 
@@ -102,7 +103,7 @@ void DesktopApp::SortIcons(int mode, bool ascending)
         for (const auto& widget : widgets_)
             if (!IsGroupedWidget(widget) &&
                 widget.gridCell.pageId == page.id)
-                MarkGridArea(usedSlots, widget.gridCell, widget.gridSpan);
+                snowdesktop::grid_occupancy::MarkWidget(usedSlots, widget);
 
         std::vector<PendingGridMove> placements;
         placements.reserve(order.size());

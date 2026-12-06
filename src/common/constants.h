@@ -202,6 +202,8 @@ constexpr UINT kContextPreviewFileCategoryWidget = 41431;
 constexpr UINT kContextPreviewFolderMappingWidget = 41432;
 constexpr UINT kContextPreviewCollectionGroupWidget = 41433;
 constexpr UINT kContextPreviewFileGroupWidget = 41434;
+constexpr UINT kContextBarAddWidgetMenu = 41435;
+constexpr UINT kContextBarAddWidgetFilterNote = 41436;
 constexpr UINT kContextPreviewLuaWidgetFirst = 41440;
 constexpr UINT kContextPagePrev = 41407;
 constexpr UINT kContextPageNext = 41408;
@@ -261,6 +263,7 @@ constexpr UINT kWidgetConsentResolvedMessage = WM_APP + 13;
 constexpr UINT kWidgetConsentOpenedMessage = WM_APP + 14;
 constexpr UINT kWidgetAudioAnalysisWakeMessage = WM_APP + 15;
 constexpr UINT kWidgetTaskWakeMessage = WM_APP + 21;
+constexpr UINT kWidgetPackageCatalogChangedMessage = WM_APP + 27;
 constexpr UINT kDesktopPassthroughExitMessage = WM_APP + 22;
 constexpr UINT kFloatingPopupExternalPointerMessage = WM_APP + 16;
 constexpr UINT kQuickNavigationEverythingSearchMessage = WM_APP + 17;
@@ -324,6 +327,7 @@ constexpr int kFloatingDockHotkeyId = 102;
 constexpr int kDesktopPassthroughHotkeyId = 103;
 constexpr int kSettingsHotkeyProbeId = 104;
 constexpr int kSoftwareDesktopHotkeyId = 105;
+constexpr int kGameModeHotkeyId = 106;
 // DoDragDrop owns a nested message loop, so the waitable animation timer in
 // the outer application pump needs a WM_TIMER bridge while a local drag is
 // visiting another process.

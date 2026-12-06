@@ -182,6 +182,7 @@ private:
     std::uint64_t slideToken_ = 0;
     POINT slideOffset_{};
     bool slideClosing_ = false;
+    bool slideArrived_ = false;
     RECT panelRect_{};
     std::vector<DockWindowPreviewItem> items_;
     std::unique_ptr<snowdesktop::thumbnail_toolbar::Client> toolbarClient_;

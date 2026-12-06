@@ -20,14 +20,14 @@
         <Style x:Key="SettingsShellCardButtonStyle" TargetType="Button">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="Padding" Value="16" />
+            <Setter Property="Padding" Value="16,14,16,14" />
             <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
             <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
         </Style>
         <Style x:Key="SettingsShellCardStyle" TargetType="Border">
-            <Setter Property="Padding" Value="16" />
+            <Setter Property="Padding" Value="16,14,16,14" />
             <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
             <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
             <Setter Property="BorderThickness" Value="1" />
@@ -64,34 +64,6 @@
                                  Key="F"
                                  Modifiers="Control" />
         </Grid.KeyboardAccelerators>
-        <VisualStateManager.VisualStateGroups>
-            <VisualStateGroup x:Name="WindowWidthStates">
-                <VisualState x:Name="CompactContent">
-                    <VisualState.StateTriggers>
-                        <AdaptiveTrigger MinWindowWidth="0" />
-                    </VisualState.StateTriggers>
-                    <VisualState.Setters>
-                        <Setter Target="PageSurface.Margin" Value="20,12,20,32" />
-                        <Setter Target="GuideReturnBanner.Margin" Value="20,8,20,0" />
-                        <Setter Target="PageTitle.FontSize" Value="28" />
-                        <Setter Target="PageHeaderIconHost.Width" Value="40" />
-                        <Setter Target="PageHeaderIconHost.Height" Value="40" />
-                    </VisualState.Setters>
-                </VisualState>
-                <VisualState x:Name="WideContent">
-                    <VisualState.StateTriggers>
-                        <AdaptiveTrigger MinWindowWidth="1008" />
-                    </VisualState.StateTriggers>
-                    <VisualState.Setters>
-                        <Setter Target="PageSurface.Margin" Value="20,16,20,48" />
-                        <Setter Target="GuideReturnBanner.Margin" Value="20,8,20,0" />
-                        <Setter Target="PageTitle.FontSize" Value="32" />
-                        <Setter Target="PageHeaderIconHost.Width" Value="44" />
-                        <Setter Target="PageHeaderIconHost.Height" Value="44" />
-                    </VisualState.Setters>
-                </VisualState>
-            </VisualStateGroup>
-        </VisualStateManager.VisualStateGroups>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -192,6 +164,7 @@
                 <NavigationViewItem x:Name="WidgetsItem" Tag="widgets" />
                 <NavigationViewItem x:Name="CalendarItem" Tag="calendar" />
                 <NavigationViewItem x:Name="ScreenTimeItem" Tag="screen-time" />
+                <NavigationViewItem x:Name="GameModeItem" Tag="game-mode" />
                 <NavigationViewItem x:Name="BackupItem" Tag="backup-and-data" />
                 <NavigationViewItem x:Name="AgentOperationsItem" Tag="agent-operations">
                     <NavigationViewItem.InfoBadge>
@@ -309,8 +282,8 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <ContentControl x:Name="PageHeaderIconHost"
-                                                    Width="36"
-                                                    Height="36"
+                                                    Width="44"
+                                                    Height="44"
                                                     IsTabStop="False"
                                                     HorizontalContentAlignment="Stretch"
                                                     VerticalContentAlignment="Stretch"
@@ -331,7 +304,7 @@
                                                    HorizontalAlignment="Left" />
                                     </StackPanel>
                                 </Grid>
-                                <StackPanel x:Name="PageCards" Spacing="24" />
+                                <StackPanel x:Name="PageCards" Spacing="24" Margin="0,8,0,0" />
                             </StackPanel>
                             <Canvas x:Name="FocusHighlightLayer" IsHitTestVisible="False" Visibility="Collapsed">
                                 <Grid x:Name="FocusHighlight" Opacity="0">

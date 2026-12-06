@@ -444,7 +444,7 @@ void DesktopApp::DrawCollectionPopup(
     if (motion) content = motion->Content(content, popupRect_);
     auto* hostedFolderView = GetHostedFolderMappingPopupView(popupRect_);
     if (auto* view = hostedFolderView;
-        view && (!folderPreview_ || (!dockFolderPopupLoading_ && dockFolderPopupAvailable_)))
+        view && !dockFolderPopupLoading_ && (!folderPreview_ || dockFolderPopupAvailable_))
     {
         if (!inlinePreview && motion) view = GetHostedFolderMappingPopupView(presentedPanel);
         const RECT frame = view->GetLayoutFrameRect();
@@ -479,6 +479,7 @@ void DesktopApp::DrawCollectionPopup(
     }
     if (auto* group = GetGroupPopupView())
     {
+        const auto insertion = dragSession_.ItemInsertionFeedback(group);
         const RECT frame = GetCategorizedPopupFrame(presentedPanel);
         group->SetPopupFrame(&frame);
         const snowdesktop::ScopedIconBackdropClip highlightClip(ctx, frame);
@@ -486,7 +487,34 @@ void DesktopApp::DrawCollectionPopup(
         group->DrawContent(ctx, frame);
         DrawFileDropPlaceholders(ctx, &widget, group);
         if (dragSession_.TargetContainer() == group)
-            group->DrawDropPreview(ctx, dragSession_.TargetSlot(), dragSession_.TargetRegion());
+        {
+            if (insertion)
+            {
+                // Use the native slot renderer with the same neighboring-gap
+                // compensation used when the hit was resolved.
+                const Slot marker(group, insertion->bounds, insertion->index);
+                marker.DrawDropIndicator(ctx, insertion->region, insertion->itemPad);
+            }
+            else
+            {
+                auto* slot = dragSession_.TargetSlot();
+                const auto region = dragSession_.TargetRegion();
+                group->DrawDropPreview(ctx, slot, region);
+                const RECT viewport = group->GetContentViewportRect();
+                // An empty hosted member grid can accept an append before it
+                // has drawable slots. Present the first cell in that case.
+                if (!slot && (region == HitRegion::SortAfter || region == HitRegion::Empty) &&
+                    PtInRect(&viewport, dragSession_.CurrentPoint()))
+                {
+                    const bool list = group->GetInsertionStyle() == BarStyle::HBar;
+                    const RECT cell{viewport.left, viewport.top,
+                        list ? viewport.right : std::min(viewport.right, viewport.left + std::max(group->GetItemWidth(), popupMetrics.cellWidth)),
+                        std::min(viewport.bottom, viewport.top + std::max(group->GetItemHeight(), popupMetrics.cellHeight))};
+                    const Slot append(group, cell, group->GetSlotCount());
+                    append.DrawDropIndicator(ctx, HitRegion::Empty);
+                }
+            }
+        }
         ctx->PopAxisAlignedClip();
         group->DrawScrollbar(ctx, PtInRect(&presentedPanel, pointer) != FALSE);
         if (animationApplied) ctx->SetTransform(previousTransform);

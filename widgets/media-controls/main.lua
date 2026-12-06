@@ -2,15 +2,24 @@
 local mediaCurrent
 local mediaArtwork
 local launcherBinding
+local hasBar = widget.hasFeature("widget.bar")
+local hasInkAlignment = widget.hasFeature("draw.text.inkAlignment")
+local hasTitleScroll = widget.hasFeature("animation.frame") and widget.hasFeature("time.basic")
+local titleFrame = "media.dock.title"
+local titleStart = "media.dock.title.start"
+local nativeDockTitle = widget.hasFeature("draw.marqueeText.dock")
+local titleDelay = nativeDockTitle and widget.hasFeature("schedule.basic")
 
 local fluent = {
     settings = utf8.char(0xF6A9),
     clear = utf8.char(0xF369), -- dismiss_20_regular
+    display = utf8.char(0xE5F2), -- eye_20_regular
 }
 
 local fontAwesome = {
     music = utf8.char(0xF001),
 }
+local statusGlyph = utf8.char(0xE854)
 
 local palettes = {
     dark = {
@@ -40,7 +49,7 @@ local settings = {
         },
         {
             key = "launcherReference",
-            agentDescription = "Binds the player that can be opened from the inactive media card. Set it through the application reference picker.",
+            agentDescription = "Choose the app to launch. Double-click the desktop card when no media session is active, or the Dock or status bar widget when nothing is playing.",
             label = l10n.tr("lua_widget.media_control.select_launcher"),
             type = "appReference",
             binding = "idlePlayer",
@@ -50,6 +59,40 @@ local settings = {
         },
     },
 }
+
+local barDisplaySettings = {
+    {
+        key = "showTitle",
+        label = l10n.tr("lua_widget.media_control.show_title"),
+        agentDescription = "Shows the media title in the Dock, status bar and status bar panel. The horizontal Dock reserves a compact fixed title area, and an overflowing Dock title scrolls when frame animation is available.",
+    },
+    {
+        key = "showPrevious",
+        label = l10n.tr("lua_widget.media_control.show_previous"),
+        agentDescription = "Shows the previous-track button in the Dock and in the status bar panel.",
+    },
+    {
+        key = "showPlayPause",
+        label = l10n.tr("lua_widget.media_control.show_play_pause"),
+        agentDescription = "Shows the play or pause button in the Dock and in the status bar panel.",
+    },
+    {
+        key = "showNext",
+        label = l10n.tr("lua_widget.media_control.show_next"),
+        agentDescription = "Shows the next-track button in the Dock and in the status bar panel.",
+    },
+}
+if hasBar then
+    for _, field in ipairs(barDisplaySettings) do
+        field.type = "bool"
+        field.default = true
+        settings.fields[#settings.fields + 1] = field
+    end
+end
+
+local function displays(key)
+    return storage.get(key) ~= "0"
+end
 
 local function getPalette()
     local theme = widget.theme()
@@ -199,6 +242,18 @@ local function horizontalArtworkInset(width, height)
     return math.min(width * 0.025, height * 0.055)
 end
 
+local function playbackState(model, session)
+    local playing = session ~= nil and session.playbackStatus == "playing"
+    if model.pendingState == "playing" then
+        if playing then model.pendingState = nil end
+        return true
+    elseif model.pendingState == "paused" then
+        if not playing then model.pendingState = nil end
+        return false
+    end
+    return playing
+end
+
 local function render(_context, model)
     local width = layout.width()
     local height = layout.height()
@@ -211,14 +266,7 @@ local function render(_context, model)
     local artwork = showArtwork and currentArtwork(session) or nil
     local launcher = currentLauncher()
 
-    local isPlaying = available and session.playbackStatus == "playing"
-    if model.pendingState == "playing" then
-        if isPlaying then model.pendingState = nil end
-        isPlaying = true
-    elseif model.pendingState == "paused" then
-        if not isPlaying then model.pendingState = nil end
-        isPlaying = false
-    end
+    local isPlaying = playbackState(model, session)
 
     local title = available and session.title ~= "" and session.title or
         l10n.tr("lua_widget.media_control.not_playing")
@@ -440,7 +488,437 @@ local function render(_context, model)
         palette)
 end
 
+local function barButtons(model, session)
+    local playing = playbackState(model, session)
+    local controls = session and session.controls or {}
+    local permitted = widget.hasPermission("media.action")
+    local buttons = {}
+    if displays("showPrevious") then
+        buttons[#buttons + 1] = {
+            id = "media.previous", glyph = utf8.char(0xF048),
+            label = l10n.tr("lua_widget.media_control.previous"),
+            enabled = permitted and controls.canPrevious,
+        }
+    end
+    if displays("showPlayPause") then
+        buttons[#buttons + 1] = {
+            id = "media.toggle", glyph = utf8.char(playing and 0xF04C or 0xF04B),
+            label = playing and l10n.tr("lua_widget.media_control.pause") or
+                l10n.tr("lua_widget.media_control.play"),
+            enabled = permitted and controls.canPlayPause,
+            pendingState = playing and "paused" or "playing",
+        }
+    end
+    if displays("showNext") then
+        buttons[#buttons + 1] = {
+            id = "media.next", glyph = utf8.char(0xF051),
+            label = l10n.tr("lua_widget.media_control.next"),
+            enabled = permitted and controls.canNext,
+        }
+    end
+    return buttons
+end
+
+local function canLaunchFromBar(session)
+    return not session or session.playbackStatus ~= "playing"
+end
+
+local function registerBarInteraction(width, height, inlineControls, launchOnDoubleClick)
+    local events = { contextMenu = { id = "media.menu", scope = "component" } }
+    if inlineControls then events.click = { id = "media.inline" } end
+    if launchOnDoubleClick then events.doubleClick = { id = "launcher.open" } end
+    interaction.region({
+        key = "media.bar",
+        shape = { type = "rect", x = 0, y = 0, width = width, height = height },
+        events = events,
+        accessibility = { role = "group", label = l10n.tr("lua_widget.media_control.name") },
+    })
+end
+
+local function drawBarArtwork(session, x, y, size, palette)
+    local artwork = currentArtwork(session)
+    if not artwork then
+        drawArtworkPlaceholder(x, y, size, palette)
+        return
+    end
+    if widget.hasFeature("draw.imageFit.roundedClip") then
+        draw.imageFit(artwork.image, x, y, size, size, "cover", "center",
+            1.0, "linear", 0, 0.5, 0.5, size * 0.10)
+    else
+        draw.imageFit(artwork.image, x, y, size, size, "cover", "center",
+            1.0, "linear")
+    end
+end
+
+local function mediaTitle(session)
+    local title = session and session.title ~= "" and session.title or
+        l10n.tr("lua_widget.media_control.not_playing")
+    return (title:gsub("[\r\n\t]+", " "))
+end
+
+local function barInsets(thickness, scale)
+    local padding = math.min(math.max(scale, thickness * 0.12), 7 * scale)
+    local gap = math.min(math.max(scale, thickness * 0.08), 5 * scale)
+    return padding, gap, math.max(1, thickness - 2 * padding)
+end
+
+local lastBarLabel
+local function measureBarLabel(text, font, bold)
+    if not lastBarLabel or lastBarLabel.text ~= text or lastBarLabel.font ~= font or
+        lastBarLabel.bold ~= bold then
+        local metrics = draw.measureText(text, font, 0, bold)
+        if metrics.width <= 0 then return metrics end
+        lastBarLabel = {text = text, font = font, bold = bold, metrics = metrics}
+    end
+    return lastBarLabel.metrics
+end
+
+local function textWidth(text, font, bold, maximum, scale)
+    local measured = measureBarLabel(text, font, bold)
+    return math.min(maximum, math.ceil(measured.width + 2 * scale))
+end
+
+local function drawCenteredLabel(centerX, centerY, text, font, color, width, bold)
+    if width < 1 then return end
+    if hasInkAlignment then
+        draw.text(centerX, centerY, text, font, color, width, bold, true,
+            nil, nil, nil, { x = "center", y = "center" })
+    else
+        local measured = measureBarLabel(text, font, bold)
+        local left = centerX - math.min(width, measured.width) / 2
+        draw.text(left, centerY - measured.height / 2, text, font, color, width, bold, true)
+    end
+end
+
+local function controlsLength(count, size, gap)
+    return count > 0 and (count * size + (count - 1) * gap) or 0
+end
+
+local function drawBarButton(model, button, x, y, size, palette)
+    drawButton(model, button.id, button.id, button.glyph, button.label,
+        x, y, size, button.enabled, palette, button.pendingState)
+end
+
+local function drawBarControls(model, buttons, x, y, size, gap, vertical, palette)
+    if size < 1 then return end
+    for index, button in ipairs(buttons) do
+        local offset = (index - 1) * (size + gap)
+        drawBarButton(model, button,
+            x + (vertical and 0 or offset), y + (vertical and offset or 0),
+            size, palette)
+    end
+end
+
+local function verticalControls(usable, scale, button, gap, count)
+    if count <= 1 then
+        return "row", controlsLength(count, button, gap), button
+    end
+    local rowButton = math.min(button, (usable - (count - 1) * gap) / count)
+    if rowButton >= (count == 3 and 24 or 20) * scale then
+        return "row", rowButton, rowButton
+    end
+    local skipButton = math.min(button * 0.8, (usable - gap) / 2)
+    if count == 3 and skipButton >= 16 * scale then
+        return "split", button + gap + skipButton, button, skipButton
+    end
+    return "stack", controlsLength(count, button, gap), button
+end
+
+local function drawDockTitle(context, model, title, x, y, width, height, font, color)
+    if width < 1 then return end
+    local measured = measureBarLabel(title, font, true)
+    if nativeDockTitle and measured.width > width and #title <= 4096 then
+        local scale = context.dpi.scaleX
+        local scroll = model.dockTitle
+        if not scroll or scroll.title ~= title then
+            model.dockTitleRevision = (model.dockTitleRevision or 0) + 1
+            scroll = {title = title, key = "title." .. model.dockTitleRevision,
+                ready = context.preview or not titleDelay}
+            model.dockTitle = scroll
+            if not scroll.ready then schedule.after(titleStart, 800) end
+        end
+        if scroll.ready then
+            draw.marqueeText({key = scroll.key, text = title, x = x, y = y, width = width,
+                height = height, size = font, color = color, bold = true,
+                inkCentered = hasInkAlignment, speed = 24 * scale, gap = 24 * scale})
+        else
+            local ink = hasInkAlignment and {y = "center"} or nil
+            local top = y + (hasInkAlignment and height or height - measured.height) / 2
+            draw.pushClip(x, y, width, height)
+            draw.text(x, top, title, font, color, math.ceil(measured.width + 2 * scale),
+                true, true, nil, nil, nil, ink)
+            draw.popClip()
+        end
+        return
+    end
+    local canScroll = measured.width > width and hasTitleScroll and not context.preview
+    if canScroll and animation.requestFrame(titleFrame) then
+        local now = time.monotonic()
+        local scroll = model.dockTitle
+        if not scroll or scroll.title ~= title then
+            scroll = {title = title, started = now}
+            model.dockTitle = scroll
+        end
+        local scale = context.dpi.scaleX
+        local cycle = measured.width + 24 * scale
+        local offset = (math.max(0, now - scroll.started - 800) * 0.024 * scale) % cycle
+        local left = x - offset
+        local function paint(at)
+            local ink = hasInkAlignment and {y = "center"} or nil
+            local top = y + (hasInkAlignment and height or height - measured.height) / 2
+            draw.text(at, top, title, font, color, math.ceil(measured.width + 2 * scale),
+                true, true, nil, nil, nil, ink)
+        end
+        draw.pushClip(x, y, width, height)
+        paint(left)
+        if left + cycle < x + width then paint(left + cycle) end
+        draw.popClip()
+        return
+    end
+    if model.dockTitle and model.dockTitle.title ~= title then model.dockTitle = nil end
+    drawCenteredLabel(x + width / 2, y + height / 2, title, font, color, width, true)
+end
+
+local function drawHorizontalBarTitle(context, model, title, x, y, width, height, font, color)
+    if context.surface == "dock" then
+        drawDockTitle(context, model, title, x, y, width, height, font, color)
+    else
+        drawCenteredLabel(x + width / 2, y + height / 2, title, font, color, width, true)
+    end
+end
+
+local function mediaBarMetrics(thickness, scale, vertical, title, count, statusBar)
+    local padding, gap, usable = barInsets(thickness, scale)
+    local horizontalDock = not vertical and not statusBar
+    local endPadding = horizontalDock and math.min(padding, 3 * scale) or padding
+    local twoRows = not vertical and thickness >= 48 * scale and title ~= nil and count > 0
+    local singleStatusRow = statusBar and not twoRows
+    local contentHeight = singleStatusRow and usable * 0.86 or usable
+    local titleHeight = title and math.min((singleStatusRow and 16 or 18) * scale, contentHeight) or 0
+    local titleFont = math.min((singleStatusRow and 12 or 13) * scale, titleHeight * 0.76)
+    local titleWidth = 0
+    if title then
+        if vertical then titleWidth = usable
+        elseif statusBar then titleWidth = textWidth(title, titleFont, true, 180 * scale, scale)
+        else titleWidth = 84 * scale end
+    end
+    local cover = displays("showArtwork") and math.min((singleStatusRow and 29 or 36) * scale, contentHeight) or 0
+    local button = math.min((vertical and 28 or singleStatusRow and 22 or 26) * scale,
+        twoRows and math.max(1, usable - titleHeight - gap) or contentHeight)
+    local controlLayout, skipButton
+    local controlLength = controlsLength(count, button, gap)
+    if vertical then
+        controlLayout, controlLength, button, skipButton = verticalControls(usable, scale, button, gap, count)
+    end
+    local detailsGap = title and count > 0 and gap or 0
+    local details
+    if vertical then
+        details = controlLength + titleHeight + detailsGap
+    else
+        details = twoRows and math.max(titleWidth, controlLength) or
+            titleWidth + controlLength + detailsGap
+    end
+    local artworkGap = (vertical or horizontalDock) and gap or (2 * gap + scale)
+    local length = cover + details + (cover > 0 and details > 0 and artworkGap or 0)
+    return {
+        padding = endPadding, gap = gap, artworkGap = artworkGap, cover = cover, titleFont = titleFont,
+        titleHeight = titleHeight, titleWidth = titleWidth, button = button, twoRows = twoRows,
+        controlLayout = controlLayout, skipButton = skipButton,
+        length = math.max(length + 2 * endPadding, usable + 2 * padding),
+    }
+end
+
+local function useCompactStatusBar(context, thickness)
+    if context.surface ~= "statusBar" then return false end
+    local scale = context.dpi.scaleX
+    local _, _, usable = barInsets(thickness, scale)
+    return usable < 24 * scale
+end
+
+local function compactStatusFont(thickness, scale)
+    return math.min(11 * scale, thickness * 0.48)
+end
+
+local function measureBar(context, _model)
+    local size = context.pixelSize
+    local vertical = context.orientation == "vertical"
+    local thickness = vertical and size.width or size.height
+    local scale = context.dpi.scaleX
+    local statusBar = context.surface == "statusBar"
+    local title = displays("showTitle") and (statusBar and mediaTitle(currentSession()) or "") or nil
+    if useCompactStatusBar(context, thickness) then
+        if not title then return 28 end
+        local width = textWidth(title, compactStatusFont(thickness, scale), false, 180 * scale, scale)
+        return 33 + width / scale
+    end
+    local count = (displays("showPrevious") and 1 or 0) +
+        (displays("showPlayPause") and 1 or 0) +
+        (displays("showNext") and 1 or 0)
+    return mediaBarMetrics(thickness, scale, vertical, title, count, statusBar).length / scale
+end
+
+local function renderMediaBar(context, model, width, height, session)
+    local vertical = context.orientation == "vertical"
+    local scale = context.dpi.scaleX
+    local palette = getPalette()
+    local title = displays("showTitle") and mediaTitle(session) or nil
+    local buttons = barButtons(model, session)
+    local count = #buttons
+    local statusBar = context.surface == "statusBar"
+    local metrics = mediaBarMetrics(vertical and width or height, scale, vertical, title, count, statusBar)
+    local padding, gap, cover, size = metrics.padding, metrics.gap, metrics.cover, metrics.button
+    local titleHeight, titleFont = metrics.titleHeight, metrics.titleFont
+
+    if not title then model.dockTitle = nil end
+    if not title and count == 0 then
+        if cover > 0 then
+            drawBarArtwork(session, (width - cover) / 2, (height - cover) / 2, cover, palette)
+        else
+            draw.glyph(fontAwesome.music, width / 2, height / 2,
+                math.min(width, height) * 0.45, palette.title, "fa")
+        end
+        return
+    end
+
+    local cursor = padding
+    if cover > 0 then
+        local x, y = cursor, (height - cover) / 2
+        if vertical then x, y = (width - cover) / 2, cursor end
+        drawBarArtwork(session, x, y, cover, palette)
+        cursor = cursor + cover + metrics.artworkGap
+    end
+
+    if vertical then
+        if title then
+            drawDockTitle(context, model, title, padding, cursor, metrics.titleWidth,
+                titleHeight, titleFont, palette.title)
+            cursor = cursor + titleHeight + gap
+        end
+        if metrics.controlLayout == "split" then
+            drawBarButton(model, buttons[2], (width - size) / 2, cursor, size, palette)
+            local skipSize = metrics.skipButton
+            local skipX = (width - controlsLength(2, skipSize, gap)) / 2
+            local skipY = cursor + size + gap
+            drawBarButton(model, buttons[1], skipX, skipY, skipSize, palette)
+            drawBarButton(model, buttons[3], skipX + skipSize + gap, skipY, skipSize, palette)
+        elseif metrics.controlLayout == "stack" then
+            drawBarControls(model, buttons, (width - size) / 2, cursor, size, gap, true, palette)
+        else
+            local controlWidth = controlsLength(count, size, gap)
+            drawBarControls(model, buttons, (width - controlWidth) / 2, cursor, size, gap, false, palette)
+        end
+        return
+    end
+
+    local available = math.max(0, width - cursor - padding)
+    if count > 0 then
+        gap = math.min(gap, available / (2 * count))
+        size = math.min(size, (available - (count - 1) * gap) / count)
+    end
+    local controlsWidth = controlsLength(count, size, gap)
+    local center = cursor + available / 2
+    if metrics.twoRows then
+        local top = (height - titleHeight - gap - size) / 2
+        local titleWidth = statusBar and available or math.min(metrics.titleWidth, available)
+        drawHorizontalBarTitle(context, model, title, center - titleWidth / 2, top,
+            titleWidth, titleHeight, titleFont, palette.title)
+        drawBarControls(model, buttons, center - controlsWidth / 2,
+            top + titleHeight + gap, size, gap, false, palette)
+        return
+    end
+    local titleWidth = math.min(metrics.titleWidth,
+        math.max(0, available - controlsWidth - (count > 0 and gap or 0)))
+    local joinGap = titleWidth >= 1 and count > 0 and gap or 0
+    local left = center - (titleWidth + joinGap + controlsWidth) / 2
+    if title then
+        drawHorizontalBarTitle(context, model, title, left, (height - titleHeight) / 2,
+            titleWidth, titleHeight, titleFont, palette.title)
+    end
+    drawBarControls(model, buttons, left + titleWidth + joinGap,
+        (height - size) / 2, size, gap, false, palette)
+end
+
+local function renderStatusPanel(_context, model)
+    local width, height = layout.width(), layout.height()
+    local session = currentSession()
+    local palette = getPalette()
+    local buttons = barButtons(model, session)
+    local showTitle = displays("showTitle")
+    local inset = math.min(width * 0.05, height * 0.08)
+    local contentX = inset
+    registerBarInteraction(width, height)
+    if displays("showArtwork") then
+        local cover = math.min(width * 0.29, height - 2 * inset)
+        local coverX = not showTitle and #buttons == 0 and (width - cover) / 2 or inset
+        drawBarArtwork(session, coverX, (height - cover) / 2, cover, palette)
+        contentX = contentX + cover + inset
+    end
+
+    local availableWidth = math.max(1, width - contentX - inset)
+    local center = contentX + availableWidth / 2
+    local font = math.min(19, height * 0.16)
+    local subtitle = session and (session.artist ~= "" and session.artist or session.sourceName) or ""
+    local lineHeight = font * 1.35
+    local titleBlock = showTitle and (subtitle ~= "" and lineHeight * 2 or lineHeight) or 0
+    local size = #buttons > 0 and math.min(34, height * 0.28, availableWidth / (#buttons * 1.25)) or 0
+    local gap = titleBlock > 0 and size > 0 and inset or 0
+    local y = (height - titleBlock - gap - size) / 2
+    if showTitle then
+        drawCenteredLabel(center, y + lineHeight / 2, mediaTitle(session), font,
+            palette.title, availableWidth, true)
+        if subtitle ~= "" then
+            drawCenteredLabel(center, y + lineHeight * 1.5, subtitle, font * 0.76, palette.subtitle,
+                availableWidth, false)
+        end
+    end
+    if titleBlock == 0 and size == 0 and contentX == inset then
+        draw.glyph(fontAwesome.music, width / 2, height / 2,
+            math.min(width, height) * 0.28, palette.title, "fa")
+    end
+    local controlGap = size * 0.25
+    local controlWidth = controlsLength(#buttons, size, controlGap)
+    drawBarControls(model, buttons, center - controlWidth / 2, y + titleBlock + gap,
+        size, controlGap, false, palette)
+end
+
+local function renderBar(context, model)
+    local width, height = layout.width(), layout.height()
+    local session = currentSession()
+    local compact = useCompactStatusBar(context, height)
+    registerBarInteraction(width, height, context.surface == "statusBar" and not compact,
+        canLaunchFromBar(session))
+    if not compact then
+        renderMediaBar(context, model, width, height, session)
+        return
+    end
+    local scale = context.dpi.scaleX
+    local palette = getPalette()
+    local iconWidth = math.min(width, 28 * scale)
+    draw.glyph(statusGlyph, iconWidth / 2, height / 2,
+        math.min(15 * scale, height * 0.7), palette.title, "fluent")
+    if displays("showTitle") and width > iconWidth + 5 * scale then
+        local available = width - iconWidth - 5 * scale
+        drawCenteredLabel(iconWidth + available / 2, height / 2, mediaTitle(session),
+            compactStatusFont(height, scale), palette.title, available, false)
+    end
+end
+
 local function event(_context, model, value)
+    if value.kind == "environment" then lastBarLabel = nil end
+    if value.kind == "schedule" and value.id == titleStart then
+        if model.dockTitle then
+            model.dockTitle.ready = true
+            widget.invalidate()
+        end
+        return
+    end
+    if value.kind == "frame" and value.id == titleFrame then
+        widget.invalidate()
+        return
+    end
+    if value.kind == "visibility" and not value.visible then
+        model.dockTitle = nil
+    end
     if value.kind == "task.complete" then
         if value.taskId == model.launchTask then
             model.launchTask = nil
@@ -463,6 +941,20 @@ local function event(_context, model, value)
     end
 
     if value.kind ~= "action" then return end
+    if hasBar then
+        if value.id == "display.showArtwork" then
+            storage.set("showArtwork", displays("showArtwork") and "0" or "1")
+            widget.invalidate()
+            return
+        end
+        for _, field in ipairs(barDisplaySettings) do
+            if value.id == "display." .. field.key then
+                storage.set(field.key, displays(field.key) and "0" or "1")
+                widget.invalidate()
+                return
+            end
+        end
+    end
     if value.id == "media.previous" then
         startMediaAction(model, "media.previous")
     elseif value.id == "media.toggle" then
@@ -471,7 +963,9 @@ local function event(_context, model, value)
     elseif value.id == "media.next" then
         startMediaAction(model, "media.next")
     elseif value.id == "launcher.open" then
-        if not currentSession() then startLauncher(model) end
+        local session = currentSession()
+        local onBar = value.surface == "dock" or value.surface == "statusBar"
+        if not session or (onBar and canLaunchFromBar(session)) then startLauncher(model) end
     elseif value.id == "launcher.configure" then
         chooseLauncher()
     elseif value.id == "launcher.clear" then
@@ -500,6 +994,28 @@ local function menu(_context, _model, request)
             iconFont = "fluent",
         }
     end
+    if hasBar then
+        local options = {
+            {
+                id = "display.showArtwork",
+                label = l10n.tr("lua_widget.media_control.show_artwork"),
+                checked = displays("showArtwork"),
+            },
+        }
+        for _, field in ipairs(barDisplaySettings) do
+            options[#options + 1] = {
+                id = "display." .. field.key,
+                label = field.label,
+                checked = displays(field.key),
+            }
+        end
+        items[#items + 1] = {
+            label = l10n.tr("lua_widget.media_control.display"),
+            icon = fluent.display,
+            iconFont = "fluent",
+            children = options,
+        }
+    end
     return ui.menu(items)
 end
 
@@ -523,6 +1039,16 @@ return widget.define({
     settings = settings,
     setup = setup,
     render = render,
+    statusBar = hasBar and {
+        mode = "placement",
+        glyph = statusGlyph,
+        size = measureBar,
+        render = renderBar,
+        panelWidth = 370,
+        panelHeight = 170,
+        panel = renderStatusPanel,
+    } or nil,
+    dock = hasBar and { size = measureBar, render = renderBar } or nil,
     event = event,
     menu = menu,
     migrateStorage = migrateStorage,

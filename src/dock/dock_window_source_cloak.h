@@ -151,6 +151,8 @@ struct RestoreCloakContext
     HWND source;
     Owner owner;
     int command;
+    bool useSystemRestore;
+    HWND previousForeground;
     bool called = false;
     HRESULT result = E_ABORT;
 };
@@ -160,14 +162,25 @@ inline LRESULT CALLBACK CloakBeforeRestore(int code, WPARAM wp, LPARAM lp) noexc
 {
     auto* context = restoreCloakContext;
     if (code != HCBT_MINMAX || !context || context->called ||
-        reinterpret_cast<HWND>(wp) != context->source || LOWORD(lp) != context->command)
+        reinterpret_cast<HWND>(wp) != context->source ||
+        (context->useSystemRestore ? !dock_minimize::IsRestoreCommand(LOWORD(lp)) : LOWORD(lp) != context->command))
         return CallNextHookEx(nullptr, code, wp, lp);
     context->called = true;
     const LRESULT next = CallNextHookEx(nullptr, code, wp, lp);
-    if (next) return next;
+    if (next)
+    {
+        if (context->useSystemRestore) context->result = S_FALSE;
+        return next;
+    }
     if (!SameOwner(context->source, context->owner) || !IsLiveOwner(context->owner) ||
         GetPropW(context->source, RecoveryProperty) == context->owner.token || !IsIconic(context->source))
         return 1;
+    if (context->useSystemRestore && dock_window_rules::HasDockRestoreForegroundHandoff(
+            context->source, context->previousForeground))
+    {
+        context->result = S_FALSE;
+        return 0;
+    }
     const BOOL cloak = TRUE;
     context->result = DwmSetWindowAttribute(context->source, DWMWA_CLOAK, &cloak, sizeof(cloak));
     if (SUCCEEDED(context->result) && GetPropW(context->source, RecoveryProperty) == context->owner.token)
@@ -190,8 +203,11 @@ inline HRESULT RestoreWithCloak(HWND source, Owner owner) noexcept
     }
     WINDOWPLACEMENT placement{sizeof(placement)};
     if (!GetWindowPlacement(source, &placement)) return E_FAIL;
-    RestoreCloakContext context{source, owner,
-        dock_window_rules::ResolveDockRestoreShowCommand(placement.flags, placement.showCmd)};
+    const int command = dock_window_rules::ResolveDockRestoreShowCommand(placement.flags, placement.showCmd);
+    const bool useSystemRestore = command == SW_RESTORE &&
+        owner.process != ULongToHandle(GetCurrentProcessId());
+    RestoreCloakContext context{source, owner, command, useSystemRestore,
+        dock_window_rules::ReadDockRestoreForeground()};
     const HHOOK hook = SetWindowsHookExW(WH_CBT, CloakBeforeRestore, nullptr, GetCurrentThreadId());
     if (!hook) return HRESULT_FROM_WIN32(GetLastError() ? GetLastError() : ERROR_GEN_FAILURE);
     // A reversal can retain a lease from the preceding minimize. Uncloak only
@@ -203,10 +219,16 @@ inline HRESULT RestoreWithCloak(HWND source, Owner owner) noexcept
     if (SUCCEEDED(hr))
     {
         restoreCloakContext = &context;
-        ShowWindow(source, context.command);
+        // This runs on the target thread. Use its window procedure just as the
+        // direct restore does. An app may restore another window on this thread
+        // or queue its own work without entering this window's CBT callback.
+        if (useSystemRestore)
+            SendMessageW(source, WM_SYSCOMMAND, SC_RESTORE, 0);
+        else
+            ShowWindow(source, context.command);
         restoreCloakContext = nullptr;
-        hr = context.result;
-        if (SUCCEEDED(hr) && (!SameOwner(source, owner) ||
+        hr = useSystemRestore && !context.called ? S_FALSE : context.result;
+        if (hr == S_OK && (!SameOwner(source, owner) ||
             GetPropW(source, RecoveryProperty) == owner.token || IsIconic(source))) hr = E_ABORT;
     }
     UnhookWindowsHookEx(hook);

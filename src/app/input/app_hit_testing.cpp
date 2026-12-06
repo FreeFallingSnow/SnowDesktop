@@ -14,12 +14,14 @@
 
 bool DesktopApp::UpdateWidgetHandleCursor(POINT point)
 {
+    if (gameMode_.active) return false;
     const bool transformCursors = CurrentPersonalization().widgetTransformCursors;
     const LPCWSTR resizeCursor = transformCursors ? IDC_SIZENWSE : IDC_ARROW;
     const LPCWSTR moveCursor = transformCursors ? IDC_SIZEALL : IDC_ARROW;
     LPCWSTR cursor = nullptr;
     if (widgetAction_ == WidgetAction::Resize) cursor = resizeCursor;
     else if (widgetAction_ == WidgetAction::Move) cursor = moveCursor;
+    else if (IsPointOccludedByLuaWidgetPanel(point)) return false;
     else if (folderPreview_ && folderPreview_->inlineBounds &&
         !dragSession_.IsActive() && !HasActiveContextMenuSession() && IsCollectionPopupInteractive() &&
         (PtInRect(&folderPreview_->inlineResizeHandle, point) ||
@@ -32,7 +34,8 @@ bool DesktopApp::UpdateWidgetHandleCursor(POINT point)
     {
         if (PtInRect(&folderPreview_->inlineTitle, point)) cursor = IDC_HAND;
     }
-    if (!cursor && !dragSession_.IsActive() && !HasActiveContextMenuSession() && !IsPointOccludedByOpenPopup(point))
+    if (!cursor && !dragSession_.IsActive() && !HasActiveContextMenuSession() &&
+        !IsPointOccludedByOpenPopup(point))
     {
         if (const auto* host = FindInactiveInlineFolderPreviewHostAtPoint(point))
         {
@@ -189,7 +192,7 @@ bool DesktopApp::CanFoldWidget(const DesktopWidget& widget) const
         CurrentPersonalization().scrollableTitleBarOnTop,
         // Keep the target expanded through synchronous drop submission too.
         dragSession_.HasContext(), dragDropController_.IsExternalDragActive(),
-        widgetAction_ == WidgetAction::Move);
+        widgetAction_ == WidgetAction::Move || barWidgetPointer_.dragging);
 }
 
 float DesktopApp::GetWidgetExpansionProgress(const DesktopWidget& widget) const
@@ -214,9 +217,9 @@ bool DesktopApp::IsWidgetHoverExpansionAnimating(const DesktopWidget& widget) co
 
 void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
 {
+    if (gameMode_.active) return;
     namespace motion = snowdesktop::animation;
-    const bool pointerAvailable = !HasActiveContextMenuSession() &&
-        !(IsCollectionPopupHostedByFloatingWindow() && IsPointOccludedByOpenPopup(point));
+    const bool scrollableTitleBarOnTop = CurrentPersonalization().scrollableTitleBarOnTop;
     bool changed = false;
     bool suppressionStillInside = false;
     bool needsFullPaint = false;
@@ -235,12 +238,14 @@ void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
     for (size_t index = 0; index < widgets_.size(); ++index)
     {
         const auto& widget = widgets_[index];
+        const bool stackStorage = IsPresentedStackStorage(widget);
+        const auto& visibilityOwner = stackStorage
+            ? widgets_[snowdesktop::lua_stack::Owner(widgets_, widget.id)] : widget;
         const bool eligible = widget.titleBarCollapsed && widget.titleBarExpandOnHover &&
-            snowdesktop::storage_title_bar::UsesTop(widget,
-                CurrentPersonalization().scrollableTitleBarOnTop) &&
+            snowdesktop::storage_title_bar::UsesTop(widget, scrollableTitleBarOnTop) &&
             customDesktopVisible_ && !desktopPassthroughActive_ &&
-            (!desktopIconsHidden_ || widget.keepWhenDesktopHidden) &&
-            !IsRectEmptyRect(widget.bounds) && !IsGroupedWidget(widget);
+            (!desktopIconsHidden_ || visibilityOwner.keepWhenDesktopHidden) &&
+            !IsRectEmptyRect(widget.bounds) && (!IsGroupedWidget(widget) || stackStorage);
         if (!eligible)
         {
             if (widgetHoverExpansion_.erase(widget.id) != 0)
@@ -275,7 +280,11 @@ void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
                 }
             }
         }
-        const bool pointerInFrame = pointerAvailable && inFrame;
+        const bool ownsInlinePreview = folderPreview_ && folderPreview_->inlineBounds &&
+            folderPreview_->hostWidgetId == widget.id;
+        const bool pointerInFrame = inFrame && !HasActiveContextMenuSession() &&
+            !IsPointOccludedByLuaWidgetPanel(point) &&
+            (ownsInlinePreview || !IsPointOccludedByOpenPopup(point));
         const bool selectedFilesRetain = wasExpanded && !suppressed && !pointerInFrame &&
             !widget.selected && !retained && HasSelectedFilesInWidget(index);
         const bool expand = snowdesktop::storage_title_bar::ExpandOnHover(eligible, wasExpanded,
@@ -520,11 +529,16 @@ RECT DesktopApp::GetStandaloneWidgetResizeHandleRect(const DesktopWidget& widget
  */
 WidgetHit DesktopApp::HitTestStandaloneWidget(size_t widgetIndex, POINT pt) const
 {
-    if (widgetIndex >= widgets_.size()) return WidgetHit::None;
+    if (gameMode_.active || widgetIndex >= widgets_.size()) return WidgetHit::None;
     const DesktopWidget& widget = widgets_[widgetIndex];
-    if (desktopIconsHidden_ && !widget.keepWhenDesktopHidden)
+    const auto stackOwner = snowdesktop::lua_stack::Owner(widgets_, widget.id);
+    const auto& visibilityOwner = stackOwner < widgets_.size() ? widgets_[stackOwner] : widget;
+    if (desktopIconsHidden_ && !visibilityOwner.keepWhenDesktopHidden)
         return WidgetHit::None;
-    if (!IsLuaDesktopSurface(widget) || IsGroupedWidget(widget)) return WidgetHit::None;
+    if (!IsLuaDesktopSurface(widget) || (IsGroupedWidget(widget) && !IsPresentedStackStorage(widget)))
+        return WidgetHit::None;
+    if (const auto* member = ResolveDesktopStackMember(widget); member && SupportsStorageRenderer(member->type))
+        return WidgetHit::None;
 
     RECT frame = GetStandaloneWidgetFrameRect(widget);
     if (!PtInRect(&frame, pt)) return WidgetHit::None;
@@ -556,11 +570,14 @@ WidgetHit DesktopApp::HitTestStandaloneWidget(size_t widgetIndex, POINT pt) cons
  */
 size_t DesktopApp::HitTestStandaloneWidgetIndex(POINT pt) const
 {
+    if (gameMode_.active) return static_cast<size_t>(-1);
     for (size_t n = widgets_.size(); n > 0; --n)
     {
         size_t i = n - 1;
         const auto& widget = widgets_[i];
-        if (IsGroupedWidget(widget) || (desktopIconsHidden_ && !widget.keepWhenDesktopHidden)) continue;
+        const bool stackStorage = IsPresentedStackStorage(widget);
+        if ((IsGroupedWidget(widget) && !stackStorage) ||
+            (desktopIconsHidden_ && !stackStorage && !widget.keepWhenDesktopHidden)) continue;
         if (!IsLuaDesktopSurface(widget))
         {
             RECT frame = widget.bounds;

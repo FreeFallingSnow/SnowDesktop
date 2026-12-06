@@ -4,10 +4,17 @@ local codec=module.require("modules/lyric_codec.lua")
 local M={}
 function M.new(d)
     local self={key=nil,lines={},state="idle",cache={},order={},nextTry=0,failures=0,enabled=true}
-    function self:clear()
+    function self:stopLookup()
         if self.request then d.cancel(self.request) end
-        self.request=nil;self.deferred=nil;self.phase=nil;self.decodeJob=nil;self.lines={};self.offset=0;self.state="idle";self.best=nil
+        self.request=nil;self.deferred=nil;self.phase=nil;self.decodeJob=nil;self.best=nil
         self.providerIndex=0;self.providerState=nil;self.instrumental=false;self.networkFailure=false
+    end
+    function self:clear()
+        self:stopLookup()
+        self.lines={};self.offset=0;self.state="idle";self.hasTranslation=false;self.hasRomanization=false
+    end
+    function self:busy()
+        return self.request~=nil or self.deferred~=nil or self.decodeJob~=nil
     end
     function self:requestStep(step)
         if not self.song or self.request or self.disposed then return end
@@ -40,19 +47,29 @@ function M.new(d)
         else self:failed(self.networkFailure and "network" or "not_found") end
     end
     function self:begin()
-        if not self.song or self.request or self.deferred or self.decodeJob or self.disposed then return end
+        if not self.song or self:busy() or self.disposed then return end
         self.providerIndex=0;self.best=nil;self.instrumental=false;self.networkFailure=false;self:nextProvider()
+    end
+    function self:restoreOrBegin()
+        local cached=self.cache[self.key]
+        if cached then self:accept(cached,true) else self:begin() end
     end
     function self:setSong(song)
         local key=song and song.key
         local same=song and self.song and lyrics.normal(lyrics.title(song.title))==lyrics.normal(lyrics.title(self.song.title)) and
             lyrics.normal(song.artist)==lyrics.normal(self.song.artist) and math.abs(song.duration-self.song.duration)<=3000
-        if key==self.key or same then self.song=song;return end
+        if self.sharedWork then
+            if same then
+                local album,previousAlbum=lyrics.normal(song.album),lyrics.normal(self.song.album)
+                if lyrics.normal(song.artist)=="" or (album~="" and previousAlbum~="") then
+                    same=album==previousAlbum
+                end
+            end
+            if same or (not song and not self.song) then self.song=song;return end
+            self.sharedWork:leave()
+        elseif key==self.key or same then self.song=song;return end
         self:clear();self.key=key;self.song=song;self.failures=0;self.nextTry=0
-        if not song then return end
-        local cached=self.cache[key]
-        if cached then self:accept(cached,true)
-        else self:begin() end
+        if song and not self.sharedWork then self:restoreOrBegin() end
     end
     function self:accept(result,cache)
         if not result or #result.lines==0 then return false end
@@ -112,10 +129,15 @@ function M.new(d)
         self:receive(phase,ok and body or nil);return true
     end
     function self:retry(force)
-        if not self.song or self.request or self.deferred or self.decodeJob or not self.enabled then return end
-        if force or (self.state~="ready" and d.monotonic()>=self.nextTry) then self:begin() end
+        if not self.song or self:busy() or not self.enabled then return end
+        if not force and (self.state=="ready" or d.monotonic()<self.nextTry) then return end
+        if self.sharedWork and self.sharedWork:request(force) then return end
+        if not force and self.state=="idle" then self:restoreOrBegin() else self:begin() end
     end
-    function self:dispose() self:clear();self.disposed=true end
+    function self:dispose()
+        if self.sharedWork then self.sharedWork:leave() end
+        self:clear();self.disposed=true
+    end
     return self
 end
 return M

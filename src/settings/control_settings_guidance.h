@@ -123,8 +123,8 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"autoStartEnabled", "Reports the Windows logon-task state. Use the set-auto-start action to change it."},
     {"softwareDesktopEnabled", "Enables SnowDesktop's desktop presentation. Turning it off restores normal Windows desktop operation."},
     {"demoModeEnabled", "Uses synthetic presentation data for demos. This setting changes what the desktop can display."},
-    {"doubleClickHideDesktop", "Lets a double-click on free desktop space toggle desktop item visibility."},
-    {"desktopIdleHideEnabled", "Hides desktop items after the configured idle delay. Review the Windows-visibility pause preference before changing the threshold."},
+    {"doubleClickHideDesktop", "Lets a double-click on free desktop space toggle desktop item visibility. A placement drag temporarily shows hidden items and restores manual hiding when the drag ends."},
+    {"desktopIdleHideEnabled", "Hides desktop items after the configured idle delay. Placement drags show hidden items and restart the idle countdown after the drag. Review the Windows-visibility pause preference before changing the threshold."},
     {"desktopIdleHideDelaySeconds", "Sets the inactivity time in seconds before the enabled idle-hide rule takes effect."},
     {"desktopIdleHidePauseWithWindows", "Pauses desktop idle hiding while qualifying windows are present. Applies only when idle hiding is enabled."},
     {"screenTimeEnabled", "Collects local screen-time statistics. Turning it off stops collection and preserves history."},
@@ -137,6 +137,7 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"desktopPassthroughHotkeyEnabled", "Enables the shortcut that switches desktop and Dock input temporarily to passthrough. The active state is transient."},
     {"desktopPassthroughHotkeyModifiers", "Sets the Windows modifier mask for the passthrough shortcut."},
     {"desktopPassthroughHotkeyVirtualKey", "Sets the Windows virtual key for the passthrough shortcut."},
+    {"desktopPassthroughHoldAltEnabled", "Defaults to off. Hold Left Alt on an empty wallpaper area to let Windows deliver mouse input to the desktop underneath. SnowDesktop, its widgets, and Dock remain visible. Items and drags that started on SnowDesktop keep their usual input. This operates independently of the desktop passthrough toggle shortcut."},
     {"pageNavigationKeyboardEnabled", "Enables desktop page-switching keyboard shortcuts."},
     {"pageNavigationPreviousModifiers", "Sets the Windows modifier mask for switching to the previous desktop page."},
     {"pageNavigationPreviousVirtualKey", "Sets the Windows virtual key for switching to the previous desktop page."},
@@ -144,7 +145,7 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"pageNavigationNextVirtualKey", "Sets the Windows virtual key for switching to the next desktop page."},
     {"quickNavTheme", "Sets the legacy Quick Navigation theme selection used by the surface resolver. 0 is dark, 1 light, 2 dark acrylic and 3 light acrylic."},
     {"collectionPopupTheme", "Sets the legacy collection popup theme selection used by the surface resolver. 0 is dark, 1 light, 2 dark acrylic and 3 light acrylic."},
-    {"dockEnabled", "Turns the SnowDesktop Dock on or off. This is the writable source for the desktop.dockEnabled projection."},
+    {"dockEnabled", "Turns the SnowDesktop Dock on or off. This is the writable source for the desktop.dockEnabled projection. Clearing all display-scope checkboxes turns Dock off after confirmation. Turning Dock back on with this switch restores the saved selection."},
     {"widgetDeveloperToolsEnabled", "Shows the Component Development Tools entry in Settings."},
     {"calendarDisplay", "Configures the calendar shown by built-in calendar displays and compatible Lua component data."},
     {"language", "Sets the UI language to an installed locale or system. The AI guidance remains in English."},
@@ -175,6 +176,22 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"touchSimulationEnabled", "Enables system-wide mouse-to-touch simulation while the binding is held. Physical mouse movement and buttons are intercepted during conversion. Aim with the separate pointer, click or drag with the left button for touch, and scroll to pinch. The enabled setting is restored at startup."},
     {"touchSimulationModifiers", "Sets the Windows MOD_* mask of modifiers to hold with the main key or mouse button. A standalone modifier is recorded as the virtual key itself, so its own mask bit must be omitted. Change together with touchSimulationKey when replacing a binding."},
     {"touchSimulationKey", "Sets the Windows virtual-key code of the held trigger. Keyboard keys and the right, middle and two extended mouse buttons are supported. The default is Right Shift (161). Set the key and modifiers to zero and disable simulation to clear the binding."},
+    {"showDesktopOnWallpaperClick", "Enabled by default. Lets a middle-click on empty SnowDesktop wallpaper invoke Windows Show Desktop, including while desktop icons are hidden. Open menus and collection popups can take priority. Folder previews reserve their displayed area, and empty wallpaper outside a preview remains available. Holding the Windows key while starting a wallpaper middle-click lets the gesture finish when you release the Windows key first. The middle-click can hide visible app windows or restore windows observed during Show Desktop. It does nothing when neither is available. Windows owns the shared Show Desktop state used by Win+D."},
+    {"nativeWindowSlideAnimationEnabled", "Selects the animation used when Show Desktop hides or restores windows. True is the default and selects sliding through the screen edge. False follows the configured minimize animation, including the Dock effect when available. The wallpaper middle-click setting independently controls that entry. Custom effects require the animation policy, the window-minimize runtime module, and a live Explorer integration using matching Microsoft PDB symbols. Until that integration is ready, Windows handles Show Desktop with its current animation settings. The Animation and Performance page shows the symbol status. Administrator windows require current, authorized administrator window support when the desktop host runs normally."},
+    {"gameMode", "Configures transient game mode. Desktop components display static masks. Dock widget regions and status bar information can also be masked. The host pauses data subscriptions for fully masked components and reclaims hidden desktop render surfaces while preserving component state."},
+});
+
+template<>
+inline constexpr auto Fields<GameModeSettings> = std::to_array<Description>({
+    {"hotkeyModifiers", "Sets the Windows MOD_* modifier mask for toggling game mode. Set together with hotkeyVirtualKey."},
+    {"hotkeyVirtualKey", "Sets the Windows virtual key for the system-wide toggle. Zero clears the binding. A manual toggle during automatic game mode overrides it until that application loses the foreground."},
+    {"automatic", "Enables automatic game mode while a listed game or eligible fullscreen application is in the foreground. Defaults to off."},
+    {"anyFullscreen", "Includes foreground fullscreen applications when automatic game mode is enabled. Applications in fullscreenExclusions are exempt from this trigger. Defaults to off."},
+    {"maskDockWidgets", "Enabled by default. Pauses Dock widgets and masks their regions in game mode, including in a merged bar."},
+    {"maskStatusInformation", "Enabled by default. Pauses status bar information and masks its regions in game mode. Adjacent masked information and Dock widget regions on the left of a merged bar share one clickable mask."},
+    {"games", "Contains up to 128 absolute Windows executable paths. A matching foreground game activates automatic game mode in any window mode. The paths must be unique and absent from fullscreenExclusions."},
+    {"fullscreenExclusions", "Contains up to 128 unique absolute Windows executable paths exempt from the anyFullscreen trigger. Use games for apps that should trigger in any window mode."},
+    {"reclaimResources", "Selects Reduce resource usage when true, or Standard when false. Defaults to false. After game mode stays active for about three seconds, the host discards unused widget render caches and asks Direct2D to release unused resources. With both bar masks enabled it also trims unused DXGI driver buffers. Widget state and live image sources are retained. The next draw may rebuild caches."},
 });
 
 template<>
@@ -225,7 +242,7 @@ inline constexpr auto Fields<PersonalizationSettings> = std::to_array<Descriptio
 
 template<>
 inline constexpr auto Fields<snowdesktop::SurfaceTheme> = std::to_array<Description>({
-    {"mode", "Selects the surface resolver mode. -1 follows the global binding and 4 applies independent appearance. The status bar also accepts dedicated glass and transparent modes. Use the target's enum and surface-specific options."},
+    {"mode", "Selects the surface resolver mode. -1 follows the global binding and 4 applies independent appearance. The status bar also accepts dedicated glass modes, including 9 for transparent glass, and 7 and 8 for transparent backgrounds without glass blur. Use the target's surface-specific options."},
     {"customized", "Records whether this surface has its own appearance settings for the resolver."},
     {"appearance", "Stores independent material values used when the surface mode selects them."},
 });
@@ -234,6 +251,19 @@ template<>
 inline constexpr auto Fields<PopupAppearanceRule> = std::to_array<Description>({
     {"enabled", "Applies this surface override when on. Turning it off returns to the appearance inherited by that surface."},
     {"theme", "Defines the resolved appearance used by the enabled override."},
+});
+
+template<>
+inline constexpr auto Fields<BarMonitorTheme> = std::to_array<Description>({
+    {"preset", "Selects the screen theme. -2 uses this screen's default and applies only to window scenes. -1 follows the global theme. 0 and 1 select dark and light, 6 and 7 dark and light glass, 9 custom, and 10 and 11 dark and light acrylic. 13 selects transparent glass. The standalone status bar also supports 14 and 15 for a transparent background with dark or light text."},
+    {"appearance", "Defines the material and text for custom preset 9. Dock corner radius follows the existing Dock corner-radius setting."},
+});
+
+template<>
+inline constexpr auto Fields<BarMonitorThemes> = std::to_array<Description>({
+    {"defaultTheme", "Applies when no window scene matches, or when the matching screen scene explicitly uses this screen's default. Null follows the first screen's default."},
+    {"appWindow", "Applies while an app window is visible on this screen. Null inherits whether the first screen's app-window rule is enabled and which theme it uses."},
+    {"maximizedWindow", "Applies ahead of the app-window rule while this screen has a maximized or fullscreen app window. Null inherits the first screen's maximized-window rule."},
 });
 
 template<>
@@ -283,12 +313,13 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"floatingHotkeyModifiers", "Sets the Windows modifier mask for summoning the floating Dock."},
     {"floatingHotkeyVirtualKey", "Sets the Windows virtual key for summoning the floating Dock."},
     {"floatingEdgeSwipeEnabled", "Enables gesture-based invocation of the floating Dock subject to the fullscreen and monitor rules."},
-    {"summonOnAppMinimize", "Allows the window-action path to summon the Dock when an application window is minimized."},
+    {"summonOnAppMinimize", "Allows minimization of an individual application window to summon the Dock. Show Desktop uses the Dock's current visibility and layer."},
     {"edgeRevealGesture", "Selects the reveal trigger at the eligible screen edge. 0 uses swipe and 1 uses hover."},
     {"edgeHoverDelayMs", "Sets the dwell time in milliseconds for the hover reveal gesture."},
     {"fullscreenPolicy", "Controls Dock behavior in fullscreen. 0 permits it, 1 blocks gesture invocation, and 2 applies full protection. Per-executable exceptions can override it."},
     {"fullscreenExceptions", "Overrides Dock fullscreen protection for individual executables."},
-    {"monitorScope", "Selects the eligible monitor scope. 0 is the first monitor, 1 the last, and 2 all eligible monitors. Writing this field replaces custom visibility created by a scoped layout preset."},
+    {"monitorScope", "Selects a display preset. 0 is the first monitor, 1 the last, and 2 all eligible monitors. Writing this field clears the explicit monitorVisibility selection and leaves general.dockEnabled as set."},
+    {"monitorVisibility", "Saved selection of monitor roles. Add 1 for first, 2 for last and 4 for other monitors. A single monitor is both first and last. -1 follows monitorScope, and 0 selects no monitors. general.dockEnabled governs whether Dock is active."},
     {"showWindowsButton", "Shows the Windows or Start button in the Dock."},
     {"showQuickSearchButton", "Shows the Quick Navigation button in the Dock."},
     {"startIconBorder", "Adds a border and insets the default Dock Start icon while icon beautification is off for it. Turn off to draw the default icon at the full Dock icon size. Defaults to on."},
@@ -298,9 +329,9 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"showWindowPreviews", "Opens a larger preview of an application's windows when hovering over its Dock icon or title capsule, or swiping from the icon toward the screen content. Moving beyond the hover tolerance within a title capsule restarts the delay before its preview opens. Clicking an icon with multiple windows opens the picker even when this setting is off."},
     {"minimizeWindowsIntoApplicationIcon", "On groups minimized windows under their application icons. Off keeps the application icons and shows a separate thumbnail for each eligible minimized window in the Dock task area. The thumbnails anchor minimize and restore animations. Primary-click restores the window, and middle-click requests that window to close. Drag a thumbnail for an unpinned app to a Dock insertion point to pin the app. The thumbnail remains associated with its window. An encrypted cache can reuse the last available image for the same window if SnowDesktop restarts within the same Windows session. The showWindowPreviews setting controls larger previews from the application icons independently."},
     {"singleClickLaunchItems", "Enables launching ordinary Dock items with a single click."},
-    {"freeItemOrder", "Lets entries move between the pinned and file sections. Quick Search is sortable within the file section, including relative to Recycle Bin and separators. Off returns ordinary entries to their default sections, keeps separators in their current sections, and locks Quick Search and Recycle Bin in the last two positions of the file section in that order. The resulting order becomes the current layout and is used when free item order is turned on again. When the file section exceeds 40 percent of a Dock's available length, its items join the shared application scroll track."},
-    {"startMenuKeepTaskbarHidden", "Keeps the Windows taskbar hidden for the applicable Start menu invocation path."},
-    {"startMenuKeepTaskbarHiddenOnWinKey", "Extends taskbar hiding to the Windows-key Start menu path when applicable."},
+    {"freeItemOrder", "Lets entries move between the pinned and file sections. Quick Search is sortable within the file section, including relative to Recycle Bin and separators. Off returns ordinary entries to their default sections, keeps separators in their current sections, and places Quick Search followed by Recycle Bin at the end of the file section. Recycle Bin can still be dragged to the desktop. While dragging Recycle Bin over the Dock, press Space to preview free item order and drop it to apply the setting. The grouped order becomes the current layout and is used when free item order is turned on again. When the file section exceeds 40 percent of a Dock's available length, its items join the shared application scroll track."},
+    {"startMenuKeepTaskbarHidden", "Keeps an auto-hidden or always-hidden Windows taskbar hidden while opening Start from an active persistent Dock. Requires Start menu and taskbar integration. Defaults to on for a new profile and also enables the Windows-key option to take effect."},
+    {"startMenuKeepTaskbarHiddenOnWinKey", "Keeps an auto-hidden or always-hidden Windows taskbar hidden when the Windows key opens Start. Requires Start menu and taskbar integration, an enabled Dock with its Start button visible, and startMenuKeepTaskbarHidden. Desktop passthrough bypasses this behavior. Defaults to on for a new profile."},
     {"showFrequentItems", "Displays frequently used items along with the Dock's other entries. frequentItemCount limits their count. Dragging a frequent item to a Dock insertion point moves the desktop entry into the Dock. Hold Ctrl while dropping to keep the desktop entry and create a Dock mapping."},
     {"keepWhenDesktopHidden", "Keeps the Dock eligible when SnowDesktop hides desktop items."},
     {"allowDesktopContentOverlap", "Allows desktop content to occupy the Dock area where the layout otherwise avoids it."},
@@ -322,7 +353,7 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"systemTaskbarVisibleWindow", "Overrides taskbar appearance when an applicable window is visible."},
     {"systemTaskbarMaximizedWindow", "Overrides taskbar appearance for the maximized-window scene."},
     {"systemTaskbarShellUi", "Overrides taskbar appearance while eligible Windows shell UI is active."},
-    {"hoverEffect", "Selects the Dock icon hover effect. It runs only under the active animation policy."},
+    {"hoverEffect", "Selects the Dock icon hover effect. 0 is off, 1 magnifies one icon, and 2 uses wave magnification. The wave eases back to the original size when hover ends. The active animation policy controls whether the effect runs."},
     {"hoverScale", "Sets the magnification ceiling for the relevant Dock icon hover effect."},
     {"launchEffect", "Selects the animation for a Dock entry when launched. The active animation policy can suppress it."},
     {"windowEffect", "Selects the Dock-integrated window minimize and restore effect. 3 is the macOS-style Genie effect, which falls back to Scale when Genie cannot run. Availability depends on the window and current animation policy."},
@@ -339,10 +370,14 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"maximizedWindow", "Defines the Dock appearance override for a maximized application window."},
     {"appWindow", "Defines the Dock appearance override for the normal application-window scene."},
     {"edgeCentered", "When edgeAttached is enabled, groups Dock contents at the center while the background spans the screen edge. False spreads the contents across the same edge."},
+    {"singleIsland", "When edgeAttached is false, true places both Dock widget regions inside the main island and centers the whole group. False uses separate side islands and is the default. This preference has no effect while the Dock is edge-attached or merged."},
     {"showWindowTitles", "Shows one title per eligible window or recognized taskbar document beside its application icon on Docks with a running area. With free arrangement, this also applies to running applications placed in the Files area. Long titles fade at the clipped edge and loop while hovered. Clicking selects the window or document and can restore or minimize its application window. Capsule titles replace the floating text tooltip. Hovering shows the shared thumbnail preview when window previews are enabled."},
     {"windowTitlesOnlyMultiple", "Limits Dock titles to applications with at least two eligible windows or taskbar documents when showWindowTitles is enabled. New settings default to true. False shows titles for single-window applications as well. The choice is saved even while titles are off and applies to every Dock with a running area."},
     {"lastMonitorOverride", "Overrides selected Dock fields for the last monitor in SnowDesktop's monitor order. Null fields follow the first monitor's settings. Editing requires Advanced Features."},
     {"otherMonitorOverride", "Overrides selected Dock fields for every monitor between the first and the last. Null fields follow the first monitor's settings. Editing requires Advanced Features."},
+    {"lastMonitorThemes", "Overrides the default and two window-scene themes for the last screen. A status bar merged with the Dock on this screen shares its appearance. Adding overrides requires Advanced Features."},
+    {"otherMonitorThemes", "Overrides the default and two window-scene themes for screens between the first and last. Each screen matches window scenes independently. Adding overrides requires Advanced Features."},
+    {"runningAreaCurrentMonitorOnly", "Filters the running area of every Dock by the monitor containing each window. False lists windows from all monitors. True lists windows from the Dock's own monitor and routes windows from monitors without a running area to the primary monitor's Dock when available. Per-monitor showRunningArea overrides still control whether an area is visible. Fixed launchers keep their normal behavior."},
 });
 
 template<>
@@ -350,6 +385,7 @@ inline constexpr auto Fields<DockMonitorOverride> = std::to_array<Description>({
     {"position", "Places this role's Dock on the bottom, top, left or right using values 0 through 3. Null inherits the first monitor."},
     {"edgeAttached", "Selects an edge-attached Dock when true or an island when false. Null inherits the first monitor."},
     {"edgeCentered", "Centers the contents of an edge-attached Dock while retaining the full edge background. False spreads the contents along the edge. Null inherits the first monitor."},
+    {"singleIsland", "Selects one centered island containing the Dock and both widget regions when true. False uses separate widget islands. Null inherits the first monitor. Applies only to an island Dock."},
     {"thicknessScale", "Scales the standalone Dock on this role from 0.5 through 2. Null inherits the first monitor."},
     {"showOnlyWhenSummoned", "Hides the Dock until invoked on this role. Its standalone Dock reserves no work area while using this setting. Null inherits the first monitor."},
     {"allowDesktopContentOverlap", "Allows desktop content to occupy the Dock area on this role. Null inherits the first monitor."},
@@ -357,7 +393,7 @@ inline constexpr auto Fields<DockMonitorOverride> = std::to_array<Description>({
     {"showFrequentItems", "Shows the Dock entries for frequently used items on this role. Null inherits the first monitor."},
     {"keepWhenDesktopHidden", "Keeps this role's Dock visible when SnowDesktop hides desktop items. Null inherits the first monitor."},
     {"showRunningArea", "Shows running application entries, their window titles and separate minimized thumbnails on this role. False keeps the Dock's launcher entries. Null follows the first monitor, where the running area is always enabled."},
-    {"hoverEffect", "Chooses the Dock hover effect for this role. 0 is off, 1 magnifies one icon, and 2 uses wave magnification. Null inherits the first monitor."},
+    {"hoverEffect", "Chooses the Dock hover effect for this role. 0 is off, 1 magnifies one icon, and 2 uses wave magnification. The wave eases back to the original size when hover ends. The active animation policy controls whether the effect runs. Null inherits the first monitor."},
     {"hoverScale", "Sets the maximum wave magnification from 1 through 2. Null inherits the first monitor."},
     {"launchEffect", "Selects the application launch effect displayed on this role's Dock. 0 is off, 1 is bounce, and 2 is gentle scale. Null inherits the first monitor."},
     {"windowEffect", "Selects this Dock's minimize and restore animation when it is the animation destination. The supported values match dock.windowEffect. Null inherits the first monitor. Runtime animation policy and window support determine availability."},
@@ -373,7 +409,7 @@ inline constexpr auto Fields<DockAppearanceRule> = std::to_array<Description>({
 template<>
 inline constexpr auto Fields<SystemTaskbarDynamicRule> = std::to_array<Description>({
     {"enabled", "Enables the taskbar backdrop override for this window or shell scene."},
-    {"themeMode", "Selects this scene's material. 0 native, 1 global, 2 dark, 3 light, 4 dark glass, 5 light glass, 6 dark acrylic, 7 light acrylic, 8 custom, and 9 transparent."},
+    {"themeMode", "Selects this scene's material. 0 native, 1 global, 2 dark, 3 light, 4 dark glass, 5 light glass, 6 dark acrylic, 7 light acrylic, 8 custom, 9 transparent without blur, and 10 transparent glass."},
     {"contentTheme", "Sets the foreground contrast for this override. -1 leaves the preset's foreground theme in effect."},
     {"appearance", "Supplies independent material values when this rule selects the custom theme."},
 });
@@ -465,11 +501,38 @@ inline constexpr auto Fields<calendar::DisplayPreferences> = std::to_array<Descr
 
 
 template<>
+inline constexpr auto Fields<TrayPanelSettings> = std::to_array<Description>({
+    {"id", "Identifies the additional tray panel across settings updates."},
+    {"horizontalScroll", "Shows this panel as one horizontally scrolling row. When disabled, icons wrap in a tiled grid."},
+    {"items", "Associates persistent tray IDs with this panel. The first group claiming an ID wins unless it is pinned to the bar. Use trayOrder to order the icons."},
+});
+
+template<>
+inline constexpr auto Fields<StatusBarItemMonitorVisibility> = std::to_array<Description>({
+    {"menu", "Selects the monitor roles for the system menu button."},
+    {"cpu", "Selects the monitor roles for the CPU readout."},
+    {"memory", "Selects the monitor roles for the memory and VRAM readout."},
+    {"gpu", "Selects the monitor roles for the GPU readout."},
+    {"processorPower", "Selects the monitor roles for the processor power readout."},
+    {"traffic", "Selects the monitor roles for the network traffic readout."},
+    {"diskIo", "Selects the monitor roles for the disk read and write readout."},
+    {"tray", "Selects the monitor roles for the whole tray, including its icons and overflow button."},
+    {"controlCenter", "Selects the monitor roles for the control-center entry, its system indicators, the input method indicator and the keyboard layout button. Their individual visibility settings still apply."},
+    {"clock", "Selects the monitor roles on which the date and time appear in the status bar."},
+    {"notifications", "Selects the monitor roles on which the notification center button appears."},
+    {"quickSearch", "Selects the monitor roles for the status-bar Quick Search button."},
+    {"taskView", "Selects the monitor roles for the Task View button."},
+    {"foregroundAppName", "Selects the monitor roles for the foreground application name in either the leading or centered position."},
+    {"showDesktop", "Selects the monitor roles with a clickable Show Desktop target at the right edge of the status bar. The Show Desktop setting still controls whether the target is enabled. Windows keeps its own Win+D shortcut."},
+});
+
+template<>
 inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
-    {"enabled", "Shows the SnowDesktop status bar on the selected monitor scope. Its merged layout depends on the active desktop style and Dock."},
-    {"position", "Places the standalone status bar at the bottom with 0 or top with 1. Merged positioning follows the combined bar."},
-    {"monitorScope", "Chooses first, last or all eligible monitors with values 0, 1 or 2. Writing this field replaces custom visibility created by a scoped layout preset."},
-    {"scale", "Scales standalone status bar presentation. The merged bar height comes from dock.mergedBarHeight."},
+    {"enabled", "Shows the SnowDesktop status bar on the selected monitors. Clearing all display-scope checkboxes turns it off. Turning it back on with this switch restores the saved selection. It merges with Dock where both bars use the same attached edge."},
+    {"position", "Places the standalone status bar at the bottom with 0 or top with 1. Merged positioning follows the combined bar. Built-in status bar panels open inward from the effective edge on their source monitor."},
+    {"monitorScope", "Selects a display preset. 0 is the first monitor, 1 the last, and 2 all eligible monitors. Writing this field clears the explicit monitorVisibility selection and leaves enabled as set."},
+    {"monitorVisibility", "Saved selection of monitor roles. Add 1 for first, 2 for last and 4 for other monitors. A single monitor is both first and last. -1 follows monitorScope, and 0 selects no monitors. enabled governs whether the status bar is active."},
+    {"scale", "Scales the standalone status bar and newly opened built-in status bar panels on the source monitor. Panels shrink further if needed to fit its work area. The merged bar height comes from dock.mergedBarHeight."},
     {"theme", "Selects the base status bar appearance when no enabled scene override applies."},
     {"clock", "Shows the status bar clock and its click target."},
     {"tray", "Enables the status bar tray presentation. Which icons can be pinned depends on the tray runtime and visible shell entries."},
@@ -477,9 +540,9 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"volume", "Includes the volume indicator in the control-center display."},
     {"battery", "Includes the battery indicator when battery information is available."},
     {"controlCenter", "Shows the control-center entry point and its configured indicators."},
-    {"cpu", "Displays sampled CPU utilization when the counter is available."},
-    {"memory", "Displays used physical memory as a share of total memory when memory data is available."},
-    {"gpu", "Displays the highest available utilization across sampled GPU adapters."},
+    {"cpu", "Shows CPU utilization and temperature in the status bar. Missing telemetry appears as a dash."},
+    {"memory", "Shows physical memory and the selected adapter's dedicated graphics memory utilization. Clicking opens the combined memory panel."},
+    {"gpu", "Shows utilization and temperature for the selected GPU in the status bar. Automatic selection prefers the adapter with the most dedicated memory."},
     {"traffic", "Displays sampled download and upload rates when available."},
     {"audioControls", "Includes audio controls in the built-in control-center panel."},
     {"brightnessControls", "Includes supported display brightness controls in the built-in control-center panel."},
@@ -495,7 +558,7 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"clockSystemPanel", "Uses the Windows panel for the clock click behavior instead of the built-in calendar panel."},
     {"controlCenterSystemPanel", "Uses the Windows panel for the control-center click behavior instead of the built-in panel."},
     {"inputMethodSystemPanel", "Uses the Windows panel for the input-method click behavior."},
-    {"leftOrder", "Stores the configured ordering of leading status bar items."},
+    {"leftOrder", "Orders the leading quick-action buttons and leading Lua status-bar icons in one sequence. Use menu, quickSearch, taskView or widget: followed by the UTF-8 widget instance identifier. Unlisted leading icons keep their placement order after the configured sequence. Each item's own visibility and display scope still apply."},
     {"rightOrder", "Stores the configured ordering for trailing status bar items."},
     {"legacyShellUi", "Retired scene retained to round-trip existing saved settings."},
     {"maximizedWindow", "Overrides the bar's appearance for an eligible maximized window when enabled."},
@@ -513,19 +576,48 @@ inline constexpr auto Fields<StatusBarSettings> = std::to_array<Description>({
     {"showOnlyWhenSummoned", "Keeps an eligible independent status bar hidden without reserving screen space. A touch swipe inward from its screen edge can reveal it. A merged bar follows the Dock."},
     {"edgeRevealGesture", "Chooses swipe with 0 or hover with 1 for an eligible independent status bar reveal."},
     {"foregroundAppName", "Displays the name of the active application when available."},
-    {"foregroundAppNameCentered", "Centers the foreground application name. The clock and notification layout adjusts around it."},
+    {"foregroundAppNameCentered", "Centers the foreground application name on a standalone status bar, adjusting the clock and notification layout. Merged bars keep the name in the leading section."},
     {"appWindow", "Overrides the bar appearance for the eligible non-maximized application-window scene when enabled."},
-    {"metricOrder", "Orders the CPU, memory, GPU and traffic counters. Only enabled counters appear."},
+    {"metricOrder", "Orders enabled information groups and mixed status-bar components in one shared row. Native identifiers are cpu, gpu, memory, processorPower, traffic and diskIo. A component uses bar-widget: followed by its UTF-8 instance identifier. Each item's monitor scope determines where it appears."},
     {"lastMonitorOverride", "Overrides selected status bar fields for the last monitor. Null fields follow the first monitor's settings. Editing requires Advanced Features."},
     {"otherMonitorOverride", "Overrides selected status bar fields for all monitors between the first and last. Null fields follow the first monitor's settings. Editing requires Advanced Features."},
+    {"lastMonitorThemes", "Overrides the standalone status bar's default and window-scene themes for the last screen. A merged bar follows its screen's Dock theme. Adding overrides requires Advanced Features."},
+    {"otherMonitorThemes", "Overrides the standalone status bar's default and window-scene themes for screens between the first and last. Each screen matches window scenes independently. Adding overrides requires Advanced Features."},
+    {"trayHorizontalScroll", "Shows the default overflow panel as a single horizontally scrolling row when enabled, or as a tiled grid when disabled."},
+    {"trayPanels", "Lists additional overflow panels in display order, starting at the status bar. Each entry has a unique integer id from 1 to 512, a horizontalScroll flag, and items containing persistent tray IDs. Pinned IDs stay on the status bar. Unassigned IDs appear in the default panel. Empty groups are removed, while an offline item's assignment is retained."},
+    {"cpuTemperature", "Retained for old configurations. cpuReadoutMode controls temperature visibility for the CPU group."},
+    {"cpuPower", "Legacy inline CPU power preference. Older saved layouts without processorPower use it during migration."},
+    {"cpuFrequency", "Retained for old configurations. Frequency is now shown in the CPU detail panel."},
+    {"gpuTemperature", "Retained for old configurations. gpuReadoutMode controls temperature visibility for the GPU group."},
+    {"gpuPower", "Legacy inline GPU power preference. Older saved layouts without processorPower use it during migration."},
+    {"gpuFrequency", "Retained for old configurations. Frequency is now shown in the GPU detail panel."},
+    {"gpuAdapterId", "Stores the opaque adapter selected in the native GPU panel. An empty string restores automatic selection. If the saved adapter is missing, the bar uses an available adapter and retains the preference."},
+    {"cpuReadoutMode", "Controls the enabled CPU group. 0 stacks both readings in tall bars and otherwise alternates every three seconds. 1 shows both on one line. 2 always alternates. 3 shows utilization only and 4 shows temperature only. Single-reading modes show a dash when the selected reading is unavailable. Monitor role overrides take precedence."},
+    {"memoryReadoutMode", "Controls the enabled memory group. 0 stacks both readings in tall bars and otherwise alternates every three seconds. 1 shows both on one line. 2 always alternates. 3 shows RAM only and 4 shows dedicated VRAM only. Single-reading modes show a dash when the selected reading is unavailable. Monitor role overrides take precedence."},
+    {"gpuReadoutMode", "Controls the enabled GPU group. 0 stacks both readings in tall bars and otherwise alternates every three seconds. 1 shows both on one line. 2 always alternates. 3 shows utilization only and 4 shows temperature only. Single-reading modes show a dash when the selected reading is unavailable. Monitor role overrides take precedence."},
+    {"trafficReadoutMode", "Chooses the network rate counter's presentation while it is shown. 0 shows download and upload on separate rows if the bar is tall enough and otherwise shows both on one line. 1 always displays both rates on one line. 2 alternates the rates every three seconds."},
+    {"processorPower", "Shows CPU package and selected GPU power when supported. Clicking opens the combined power panel."},
+    {"diskIo", "Shows aggregate physical disk read and write throughput. Clicking opens the disk throughput panel."},
+    {"processorPowerReadoutMode", "Controls the enabled power group. 0 stacks both readings in tall bars and otherwise alternates every three seconds. 1 shows both on one line. 2 always alternates. 3 shows CPU package watts only and 4 shows selected GPU watts only. Single-reading modes show a dash when the selected reading is unavailable. Monitor role overrides take precedence."},
+    {"diskIoReadoutMode", "0 stacks read and write rates in tall bars and otherwise shows both on one line. 1 always shows both on one line. 2 alternates every three seconds."},
+    {"itemMonitorVisibility", "Sets the display scope of individual status-bar items. For each item, add 1 for first, 2 for last and 4 for other monitors. The default is 7. A sole monitor is both first and last. If the selection has no status bar, the item temporarily appears on the first available status bar. The item's own visibility and the status bar enable setting still apply."},
+    {"foregroundAppNameBefore", "Places the leading foreground application name before a neighboring item key. When that item is absent, foregroundAppNameAfter can restore the position. A leading icon uses widget: followed by its UTF-8 instance identifier, while a mixed readout widget uses bar-widget: followed by its identifier."},
+    {"foregroundAppNameAfter", "Places the leading foreground application name after a neighboring item key when foregroundAppNameBefore is unavailable. Empty or unavailable anchors leave the name after the quick-action buttons. These anchors are saved while the name is centered."},
 });
 
 template<>
 inline constexpr auto Fields<StatusBarMonitorOverride> = std::to_array<Description>({
-    {"position", "Places this role's status bar at the bottom with 0 or at the top with 1. An attached Dock on the same edge merges with it. Null inherits the first monitor."},
-    {"scale", "Scales this role's standalone status bar from 0.75 through 3. A merged bar uses the common merged height. Null inherits the first monitor."},
+    {"position", "Places this role's status bar at the bottom with 0 or at the top with 1 and makes its built-in panels open inward from that edge. An attached Dock on the same edge merges with it. Null inherits the first monitor."},
+    {"scale", "Scales this role's standalone status bar and newly opened built-in status bar panels from 0.75 through 3. Panels can shrink to fit the work area. A merged bar uses the common merged height. Null inherits the first monitor."},
     {"showOnlyWhenSummoned", "Hides this role's standalone status bar until summoned. A merged status bar follows the Dock. Null inherits the first monitor."},
     {"edgeRevealGesture", "Chooses swipe with 0 or hover with 1 for the standalone status bar on this role. Null inherits the first monitor."},
+    {"controlCenterSingleIcon", "Displays a single control-center icon when true and the group of indicators when false. Null inherits the first monitor. Global control-center visibility and the control center's item display scope still apply."},
+    {"cpuReadoutMode", "Selects adaptive, single-line or alternating CPU readings with 0, 1 or 2, utilization only with 3, or temperature only with 4. Null inherits the first monitor. The group's visibility and monitor scope still apply."},
+    {"memoryReadoutMode", "Selects adaptive, single-line or alternating memory readings with 0, 1 or 2, RAM only with 3, or dedicated VRAM only with 4. Null inherits the first monitor. The group's visibility and monitor scope still apply."},
+    {"gpuReadoutMode", "Selects adaptive, single-line or alternating GPU readings with 0, 1 or 2, utilization only with 3, or temperature only with 4. Null inherits the first monitor. The group's visibility and monitor scope still apply."},
+    {"trafficReadoutMode", "Selects adaptive, single-line or alternating download and upload rates with 0, 1 or 2. Null inherits the first monitor."},
+    {"processorPowerReadoutMode", "Selects adaptive, single-line or alternating power readings with 0, 1 or 2, CPU package power only with 3, or selected GPU power only with 4. Null inherits the first monitor. The group's visibility and monitor scope still apply."},
+    {"diskIoReadoutMode", "Selects adaptive, single-line or alternating disk read and write rates with 0, 1 or 2. Null inherits the first monitor."},
 });
 
 template<>

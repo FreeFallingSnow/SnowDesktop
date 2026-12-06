@@ -4,6 +4,7 @@
 #include "settings/bar_settings_rules.h"
 #include "settings/settings_snapshot.h"
 #include "desktop_style_page_presenter.h"
+#include "bar_monitor_visibility_editor.h"
 #include "settings_presenter_controls.h"
 #include "desktop/desktop_style_presets.h"
 #include "dock/dock_collection_icon_rules.h"
@@ -183,7 +184,7 @@ struct DesktopStylePagePresenter::Impl
     muxc::StackPanel companionOptions;
     muxc::ComboBox companionPosition, companionForm;
     SettingRow companionPositionRow, companionFormRow;
-    muxc::TextBlock presetChanges, adjustmentTitle;
+    muxc::TextBlock presetChanges, presetsTitle;
     muxc::Button apply;
     muxc::Expander changes;
     muxc::StackPanel presetDetails;
@@ -201,6 +202,7 @@ struct DesktopStylePagePresenter::Impl
     std::vector<std::unique_ptr<Section>> sections;
     std::vector<std::unique_ptr<Toggle>> toggles;
     std::vector<std::unique_ptr<Choice>> choices;
+    BarMonitorVisibilityEditor dockMonitors, statusBarMonitors;
     std::vector<RelatedLink> relatedLinks;
     std::vector<std::function<void()>> revoke;
     std::shared_ptr<ConfirmationGate> gate = std::make_shared<ConfirmationGate>();
@@ -234,7 +236,7 @@ struct DesktopStylePagePresenter::Impl
         muxc::StackPanel content;
         content.Spacing(16);
         border.Child(content);
-        root.Children().Append(border);
+        root.Children().Append(presenter_controls::SettingsSection(presetsTitle, border));
         return content;
     }
     muxc::StackPanel AddSection(const mux::Style& style, const char* key)
@@ -358,7 +360,7 @@ struct DesktopStylePagePresenter::Impl
     Impl(LocalizeCallback callback, const mux::Style& style, ApplyPresetCallback applyCallback)
         : localize(std::move(callback)), applyPreset(std::move(applyCallback))
     {
-        root.Spacing(12);
+        root.Spacing(presenter_controls::kSettingsSectionSpacing);
         const auto presetCard = Card(style);
         presets.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
         presets.SelectionMode(muxc::ListViewSelectionMode::Single);
@@ -425,11 +427,6 @@ struct DesktopStylePagePresenter::Impl
                     companionForm.SelectedIndex() == 1);
         });
         revoke.push_back([control = apply, token] { control.Click(token); });
-        ConfigureText(adjustmentTitle, true);
-        adjustmentTitle.FontSize(18);
-        adjustmentTitle.Margin({0, 12, 0, 0});
-        root.Children().Append(adjustmentTitle);
-
         const auto dockCard = AddSection(style, "settings.dock.dock");
         AddToggle(dockCard, "app.dock.enable", "", "desktopStyle.dock.enable", DockEnabled,
             [this](bool enabled) {
@@ -444,16 +441,15 @@ struct DesktopStylePagePresenter::Impl
             {"app.dock.island", "app.dock.edge"},
             [](const auto&, const auto& value) { return value.edgeAttached ? 1 : 0; },
             [this](int index) { EmitDock([index](auto& value) { value.edgeAttached = index == 1; }); }, DockEnabled);
-        const std::vector<std::string> monitorOptions{
-            "app.dock.first_screen", "app.dock.last_screen", "app.dock.all_screens"};
-        AddChoice(dockCard, "settings.dock.monitor", "", "desktopStyle.dock.monitor", monitorOptions,
-            [](const auto&, const auto& value) {
-                return value.monitorVisibility == kDefaultBarMonitorVisibility ? static_cast<int>(value.monitorScope) : -1;
-            },
-            [this](int index) { EmitDock([index](auto& value) {
-                value.monitorScope = static_cast<DockMonitorScope>(index);
-                value.monitorVisibility = kDefaultBarMonitorVisibility;
-            }); }, DockEnabled);
+        dockMonitors.Initialize([this](int selected) {
+            if (!CanEdit() || !actions.invokeHost) return;
+            if (selected == 0)
+                ConfirmDisableDock();
+            else
+                actions.invokeHost(generation, {.action = SettingsHostActions::Action::SetDockMonitorVisibility,
+                    .barMonitorVisibility = selected});
+        });
+        dockCard.Children().Append(dockMonitors.row.root);
 
         AddDockToggle(dockCard, "settings.dock.reserveScreenSpace", "settings.dock.reserveScreenSpace.description",
             "desktopStyle.dock.reserveScreenSpace", &DockSettings::reserveScreenSpace,
@@ -481,15 +477,12 @@ struct DesktopStylePagePresenter::Impl
             {"app.dock.bottom", "app.dock.top"},
             [](const auto& value, const auto&) { return static_cast<int>(value.statusBar.position); },
             [this](int index) { EmitGeneral([index](auto& value) { value.statusBar.position = static_cast<DockPosition>(index); }); }, BarEnabled);
-        AddChoice(barCard, "settings.dock.monitor", "", "desktopStyle.statusBar.monitor", monitorOptions,
-            [](const auto& value, const auto&) {
-                const auto& bar = value.statusBar;
-                return bar.monitorVisibility == kDefaultBarMonitorVisibility ? static_cast<int>(bar.monitorScope) : -1;
-            },
-            [this](int index) { EmitGeneral([index](auto& value) {
-                value.statusBar.monitorScope = static_cast<DockMonitorScope>(index);
-                value.statusBar.monitorVisibility = kDefaultBarMonitorVisibility;
-            }); }, BarEnabled);
+        statusBarMonitors.Initialize([this](int selected) {
+            if (!CanEdit() || !actions.invokeHost) return;
+            actions.invokeHost(generation, {.action = SettingsHostActions::Action::SetStatusBarMonitorVisibility,
+                .barMonitorVisibility = selected});
+        });
+        barCard.Children().Append(statusBarMonitors.row.root);
 
         const auto taskbarCard = AddSection(style, "settings.nav.taskbar");
         AddChoice(taskbarCard, "settings.bars.taskbarMode", "", "desktopStyle.taskbar.displayMode",
@@ -947,6 +940,11 @@ struct DesktopStylePagePresenter::Impl
             choice->row.SetEnabled(hasSnapshot && (!choice->enabled || choice->enabled(general, dock)));
         }
         apply.IsEnabled(hasSnapshot);
+        dockMonitors.row.SetEnabled(hasSnapshot);
+        statusBarMonitors.row.SetEnabled(hasSnapshot);
+        dockMonitors.SetSelection(general.dockEnabled ? BarMonitorVisibility(dock.monitorScope, dock.monitorVisibility) : 0);
+        const auto& bar = general.statusBar;
+        statusBarMonitors.SetSelection(bar.enabled ? BarMonitorVisibility(bar.monitorScope, bar.monitorVisibility) : 0);
         syncing = previous;
         UpdatePreset();
         RefreshPreviews();
@@ -956,6 +954,8 @@ struct DesktopStylePagePresenter::Impl
         if (closed) return;
         const bool previous = syncing;
         syncing = true;
+        dockMonitors.RefreshLocalizedText(localize);
+        statusBarMonitors.RefreshLocalizedText(localize);
         for (std::size_t i = 0; i < presetCards.size(); ++i)
         {
             auto& card = presetCards[i];
@@ -981,7 +981,7 @@ struct DesktopStylePagePresenter::Impl
         localizeDraft(companionForm, companionFormRow, "app.dock.layout", {"app.dock.island", "app.dock.edge"});
         apply.Content(winrt::box_value(L("settings.desktopStyle.applyLayout")));
         changes.Header(winrt::box_value(L("settings.desktopStyle.changes")));
-        adjustmentTitle.Text(L("settings.desktopStyle.adjustments"));
+        presetsTitle.Text(L("settings.desktopStyle.presets"));
         for (const auto& section : sections) section->title.Text(L(section->key));
         for (auto& link : relatedLinks)
         {
@@ -1016,6 +1016,8 @@ struct DesktopStylePagePresenter::Impl
         gate->alive = false;
         gate->active = false;
         ++gate->serial;
+        dockMonitors.Close();
+        statusBarMonitors.Close();
         for (const auto& remove : revoke)
         {
             try { remove(); } catch (...) {}
@@ -1117,6 +1119,8 @@ void DesktopStylePagePresenter::RegisterFocusTargets(const std::function<void(st
     for (const auto preset : kPresets) target("desktopStyle." + std::string(preset), impl_->presets);
     for (const auto& toggle : impl_->toggles) target(toggle->focus, toggle->control);
     for (const auto& choice : impl_->choices) target(choice->focus, choice->control);
+    target("desktopStyle.dock.monitor", impl_->dockMonitors.FocusTarget());
+    target("desktopStyle.statusBar.monitor", impl_->statusBarMonitors.FocusTarget());
     for (const auto& link : impl_->relatedLinks)
         for (const auto& id : link.focusIds) target(id, link.control);
 }

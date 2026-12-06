@@ -5,7 +5,9 @@
 #include "desktop/desktop_idle_hide_preferences.h"
 
 #include <string>
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 #include "animation_preferences.h"
 #include "ui/render/app_font_types.h"
 #include "ui/render/native_tooltip_settings.h"
@@ -15,6 +17,22 @@
 #include "theme/surface_theme_types.h"
 #include "shell_extension_settings_types.h"
 #include "system/status_bar/status_bar_settings_types.h"
+
+struct GameModeSettings
+{
+    static constexpr std::size_t MaxApplications = 128;
+    UINT hotkeyModifiers = 0;
+    UINT hotkeyVirtualKey = 0;
+    bool automatic = false;
+    bool anyFullscreen = false;
+    bool maskDockWidgets = true;
+    bool maskStatusInformation = true;
+    bool reclaimResources = false;
+    std::vector<std::wstring> games;
+    std::vector<std::wstring> fullscreenExclusions;
+
+    bool operator==(const GameModeSettings&) const = default;
+};
 
 struct GeneralSettings
 {
@@ -40,17 +58,23 @@ struct GeneralSettings
     std::uint32_t diagnosticLogModules = 0;
     bool demoModeEnabled = false;
     bool doubleClickHideDesktop = false;
+    static constexpr bool kDefaultShowDesktopOnWallpaperClick = true;
+    static constexpr bool kDefaultNativeWindowSlideAnimationEnabled = true;
+    bool showDesktopOnWallpaperClick = kDefaultShowDesktopOnWallpaperClick;
+    bool nativeWindowSlideAnimationEnabled = kDefaultNativeWindowSlideAnimationEnabled;
     bool desktopIdleHideEnabled = false;
     int desktopIdleHideDelaySeconds = snowdesktop::desktop_idle_hide::kDefaultDelaySeconds;
     bool desktopIdleHidePauseWithWindows = false;
     // Missing values stay enabled so an upgrade starts collecting. The
     // settings page can turn collection off without deleting history.
     bool screenTimeEnabled = true;
+    GameModeSettings gameMode;
     // The shortcut toggles temporary desktop/Dock passthrough; only this
     // shortcut preference is persisted, never the active passthrough state.
     bool desktopPassthroughHotkeyEnabled = false;
     UINT desktopPassthroughHotkeyModifiers = MOD_CONTROL | MOD_ALT;
     UINT desktopPassthroughHotkeyVirtualKey = VK_OEM_3;
+    bool desktopPassthroughHoldAltEnabled = false;
     bool pageNavigationKeyboardEnabled = true;
     UINT pageNavigationPreviousModifiers = 0;
     UINT pageNavigationPreviousVirtualKey = VK_PRIOR;

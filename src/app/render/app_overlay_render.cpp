@@ -12,6 +12,8 @@
 #include "ui/menu/modern_menu.h"
 #include "dock/floating_dock_rules.h"
 
+#include <utility>
+
 // Transient page, privacy and widget-positioning overlays.
 
 void DesktopApp::DrawUsageGuideHintOverlay(ID2D1DeviceContext* ctx, const RECT* updateRect)
@@ -261,12 +263,12 @@ void DesktopApp::SyncDockTitleTooltip()
 {
     POINT screen{};
     if (!hwnd_ || !dcompDevice_ || !dwriteFactory_ || HasActiveContextMenuSession() ||
-        !GetCursorPos(&screen))
+        barWidgetPointer_.dragging || !GetCursorPos(&screen))
     {
         dockTitleTooltip_.Hide();
         return;
     }
-    const HWND hit = snowdesktop::private_pointer::WindowAtPoint(screen);
+    const HWND hit = snowdesktop::ResolveNativeTooltipHoverWindow(snowdesktop::private_pointer::WindowAtPoint(screen));
     POINT point = screen;
     ScreenToClient(hwnd_, &point);
     for (const auto& host : persistentDockHosts_)
@@ -290,8 +292,28 @@ void DesktopApp::SyncDockTitleTooltip()
     dockTitleTooltip_.Hide();
 }
 
+DesktopApp::LuaTooltipPressScope::LuaTooltipPressScope(DesktopApp& app)
+    : app_(app)
+{
+    ++app_.luaTooltipPressDepth_;
+}
+
+DesktopApp::LuaTooltipPressScope::~LuaTooltipPressScope()
+{
+    if (--app_.luaTooltipPressDepth_ == 0 &&
+        std::exchange(app_.luaTooltipSyncPending_, false))
+        app_.SyncLuaWidgetTooltip();
+}
+
 void DesktopApp::SyncLuaWidgetTooltip()
 {
+    // A click can present several intermediate frames while the selection
+    // and pointer capture are changing. Update the tooltip from the final one.
+    if (luaTooltipPressDepth_)
+    {
+        luaTooltipSyncPending_ = true;
+        return;
+    }
     POINT screen{};
     if (!widgetEngine_ || !hwnd_ || !dcompDevice_ || !dwriteFactory_ || desktopIconsHidden_ ||
         HasActiveContextMenuSession() || dragSession_.IsActive() ||
@@ -302,13 +324,14 @@ void DesktopApp::SyncLuaWidgetTooltip()
         return;
     }
 
-    const HWND hit = snowdesktop::private_pointer::WindowAtPoint(screen);
+    const HWND hit = snowdesktop::ResolveNativeTooltipHoverWindow(snowdesktop::private_pointer::WindowAtPoint(screen));
     POINT point = screen;
     ScreenToClient(hwnd_, &point);
     HWND owner = hwnd_;
     std::wstring widgetId;
     std::string_view surface = "desktop";
     RECT frame{};
+    bool retainCapturedTooltip = false;
     if (!luaWidgetPanelRequest_.widgetId.empty() && luaWidgetPanelAnimation_.IsInteractive() &&
         floatingPopupHwnd_ && (hit == floatingPopupHwnd_ || IsChild(floatingPopupHwnd_, hit)))
     {
@@ -317,7 +340,8 @@ void DesktopApp::SyncLuaWidgetTooltip()
         widgetId = luaWidgetPanelRequest_.widgetId;
         surface = luaWidgetPanelRequest_.surface;
     }
-    else if (IsBaseDesktopHoverSurfaceWindow(hit) && !IsPointOccludedByOpenPopup(point))
+    else if (IsBaseDesktopHoverSurfaceWindow(hit) && !IsPointOccludedByOpenPopup(point) &&
+        !IsPointOccludedByLuaWidgetPanel(point))
     {
         const size_t index = HitTestStandaloneWidgetIndex(point);
         if (index < widgets_.size() && IsLuaDesktopSurface(widgets_[index]) &&
@@ -327,6 +351,11 @@ void DesktopApp::SyncLuaWidgetTooltip()
             {
                 widgetId = widget->id;
                 frame = GetStandaloneWidgetFrameRect(widgets_[index]);
+                // The down event has resolved the live region. A prior paint
+                // may have sampled an older cursor position on that same region.
+                retainCapturedTooltip = luaDesktopContentPressed_ && mouseDownWidgetIndex_ == index &&
+                    point.x == mouseDownPoint_.x && point.y == mouseDownPoint_.y &&
+                    snowdesktop::private_pointer::Capture() == hwnd_;
             }
         }
     }
@@ -334,8 +363,16 @@ void DesktopApp::SyncLuaWidgetTooltip()
     snowdesktop::NativeTooltipTextLayout measured;
     D2D1_RECT_F hint{};
     std::wstring name;
+    std::optional<RECT> monitorBounds;
+    MONITORINFO monitor{sizeof(monitor)};
+    if (surface == "desktop" && !widgetId.empty() &&
+        GetMonitorInfoW(MonitorFromPoint(screen, MONITOR_DEFAULTTONEAREST), &monitor))
+    {
+        monitorBounds = monitor.rcMonitor;
+        OffsetRect(&*monitorBounds, -virtualLeft_, -virtualTop_);
+    }
     if (widgetId.empty() || !PtInRect(&frame, point) ||
-        !widgetEngine_->MeasureHoveredInteractionTooltip(widgetId, surface, frame, measured, hint, name))
+        !widgetEngine_->MeasureHoveredInteractionTooltip(widgetId, surface, frame, measured, hint, name, monitorBounds))
     {
         luaWidgetTooltip_.Hide();
         return;
@@ -343,10 +380,9 @@ void DesktopApp::SyncLuaWidgetTooltip()
 
     RECT bounds{static_cast<LONG>(std::floor(hint.left)), static_cast<LONG>(std::floor(hint.top)),
         static_cast<LONG>(std::ceil(hint.right)), static_cast<LONG>(std::ceil(hint.bottom))};
-    IntersectRect(&bounds, &bounds, &frame);
     OffsetRect(&bounds, virtualLeft_, virtualTop_);
     ConfigureFixedTooltip(luaWidgetTooltip_, owner);
-    luaWidgetTooltip_.ShowAt(std::move(name), bounds, measured);
+    luaWidgetTooltip_.ShowAt(std::move(name), bounds, measured, retainCapturedTooltip && luaWidgetTooltip_.Visible());
 }
 
 void DesktopApp::ClearInlineTooltipBackdrop(std::uintptr_t ownerKey)

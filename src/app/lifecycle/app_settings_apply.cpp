@@ -1,5 +1,6 @@
 #include "platform/force_restart_hotkey.h"
 #include "ui/input/touch_simulator.h"
+#include "ui/input/private_pointer.h"
 #include "platform/application_version.h"
 #include "dock/dock_fullscreen_applications.h"
 #include "dock/dock_fullscreen_policy.h"
@@ -16,6 +17,7 @@
 #include "ui/render/native_tooltip_preferences.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
+#include "widgets/collection_renderer_drop_target.h"
 #include "settings/settings_snapshot.h"
 #include "settings/settings_store.h"
 #include "settings/general_settings.h"
@@ -1039,11 +1041,18 @@ public:
             // Preview animation and surface appearance only; other General fields
             // retain their commit side effects and old-value comparisons.
             const auto& general = snapshot.values.general;
-            const bool statusBarChanged = app_.generalSettings_.statusBar != general.statusBar;
+            auto& statusBar = app_.generalSettings_.statusBar;
+            auto barPreview = general.statusBar;
+            // Multi-monitor placement is discrete. Keep the currently applied
+            // visibility until commit can also rebuild the Dock layout.
+            barPreview.enabled = statusBar.enabled;
+            barPreview.monitorScope = statusBar.monitorScope;
+            barPreview.monitorVisibility = statusBar.monitorVisibility;
+            const bool statusBarChanged = statusBar != barPreview;
             app_.generalSettings_.tooltipFontSize = general.tooltipFontSize;
             app_.generalSettings_.animationMode = general.animationMode;
             if (statusBarChanged)
-                app_.generalSettings_.statusBar = general.statusBar;
+                statusBar = std::move(barPreview);
             app_.generalSettings_.popupAnimationEffect = general.popupAnimationEffect;
             app_.generalSettings_.widgetHoverExpandEffect = general.widgetHoverExpandEffect;
             app_.generalSettings_.widgetHoverVisibilityEffect = general.widgetHoverVisibilityEffect;
@@ -1059,7 +1068,7 @@ public:
             app_.generalSettings_.barPanelAppearanceOverride = general.barPanelAppearanceOverride;
             app_.ApplyQuickNavigationAppearance();
             app_.ApplyCollectionPopupAppearance();
-            if (statusBarChanged) app_.SyncStatusBar();
+            if (statusBarChanged) app_.SyncStatusBarWhenDesktopReady();
             app_.ApplyAnimationPreferences();
             if (app_.widgetEngine_)
                 app_.widgetEngine_->SetCalendarDisplayPreferences(app_.generalSettings_.calendarDisplay);
@@ -1072,7 +1081,7 @@ public:
             app_.ApplyQuickNavigationAppearance();
             app_.ApplyCollectionPopupAppearance();
             app_.ApplyPersistentDockHostAppearance();
-            app_.SyncStatusBar();
+            app_.SyncStatusBarWhenDesktopReady();
             if (app_.dockSettings_.systemTaskbarFollowPersonalization)
                 app_.RefreshSystemTaskbarAppearance(false);
             app_.InvalidateAllWidgetSlots();
@@ -1099,7 +1108,7 @@ public:
             app_.dockSettings_.suppressSystemTaskbar = committedTaskbarSuppression;
             app_.dockSettings_.suppressSystemTaskbarAllMonitors = committedTaskbarSuppressionAllMonitors;
             app_.ApplyPersistentDockHostAppearance();
-            app_.SyncStatusBar();
+            app_.SyncStatusBarWhenDesktopReady();
             NormalizeDockSettings(app_.dockSettings_);
             app_.ApplyAnimationPreferences();
             if (app_.widgetEngine_)
@@ -1208,9 +1217,11 @@ public:
             snowdesktop::EmergencyRestartHotkey().Apply(app_.generalSettings_.forceRestartHotkeyEnabled,
                 app_.generalSettings_.forceRestartHotkeyModifiers, app_.generalSettings_.forceRestartHotkeyVirtualKey);
             snowdesktop::SoftwareDesktopHotkey().Apply(app_.controlHwnd_, app_.generalSettings_);
-            app_.SyncStatusBar();
+            app_.ApplyWindowEdgeRevealSettings();
+            app_.SyncStatusBarWhenDesktopReady();
             snowdesktop::shell_extensions::SharedMenuService().Configure(app_.generalSettings_.shellExtensions);
             app_.ApplyDesktopPassthroughHotkey();
+            app_.ApplyGameModeSettings();
             return snowdesktop::SettingsActionResult::Success(domains);
         }
         if (domains == SettingsDomain::Dock &&
@@ -1220,7 +1231,7 @@ public:
         {
             app_.dockSettings_ = snapshot.values.dock;
             app_.ApplyPersistentDockHostAppearance();
-            app_.SyncStatusBar();
+            app_.SyncStatusBarWhenDesktopReady();
             NormalizeDockSettings(app_.dockSettings_);
             app_.ApplyFloatingDockHotkey();
             return snowdesktop::SettingsActionResult::Success(domains);
@@ -1278,6 +1289,12 @@ public:
 
         const bool dockEnabledChanged = generalCommitted &&
             app_.generalSettings_.dockEnabled != snapshot.values.general.dockEnabled;
+        const auto& oldBar = app_.generalSettings_.statusBar;
+        const auto& newBar = snapshot.values.general.statusBar;
+        const bool statusBarVisibilityChanged = generalCommitted &&
+            (oldBar.enabled != newBar.enabled || (newBar.enabled &&
+                BarMonitorVisibility(oldBar.monitorScope, oldBar.monitorVisibility) !=
+                BarMonitorVisibility(newBar.monitorScope, newBar.monitorVisibility)));
         const bool languageChanged = generalCommitted && std::strcmp(
             app_.generalSettings_.language, snapshot.values.general.language) != 0;
         // Publish both domain mirrors before any layout, surface or hotkey
@@ -1289,11 +1306,19 @@ public:
             const bool windowTitlesChanged = requestedDockSettings.showWindowTitles != app_.dockSettings_.showWindowTitles ||
                 (requestedDockSettings.showWindowTitles &&
                  requestedDockSettings.windowTitlesOnlyMultiple != app_.dockSettings_.windowTitlesOnlyMultiple);
+            const auto& previousDock = app_.dockSettings_;
+            const bool runningAreaChanged =
+                requestedDockSettings.runningAreaCurrentMonitorOnly != previousDock.runningAreaCurrentMonitorOnly ||
+                requestedDockSettings.lastMonitorOverride.showRunningArea != previousDock.lastMonitorOverride.showRunningArea ||
+                requestedDockSettings.otherMonitorOverride.showRunningArea != previousDock.otherMonitorOverride.showRunningArea ||
+                (requestedDockSettings.runningAreaCurrentMonitorOnly &&
+                    (requestedDockSettings.monitorScope != previousDock.monitorScope ||
+                     requestedDockSettings.monitorVisibility != previousDock.monitorVisibility));
             if (windowTitlesChanged || (requestedDockSettings.showWindowTitles && app_.dockTaskWindowTitles_.empty()))
                 app_.dockWindowListChangedTick_.fetch_add(1, std::memory_order_relaxed);
             RefreshDockMinimizedWindowMode(requestedDockSettings.minimizeWindowsIntoApplicationIcon);
             app_.dockSettings_ = requestedDockSettings;
-            if (windowTitlesChanged)
+            if (windowTitlesChanged || runningAreaChanged)
             {
                 app_.HideDockWindowPreview();
                 app_.InvalidateDockContainers();
@@ -1325,28 +1350,25 @@ public:
             app_.ApplyQuickNavigationAppearance();
             app_.ApplyCollectionPopupAppearance();
             app_.ApplyPersistentDockHostAppearance();
-            app_.SyncStatusBar();
+            app_.SyncStatusBarWhenDesktopReady();
             app_.RefreshSystemTaskbarAppearance(false);
             app_.InvalidateAllWidgetSlots();
         }
-        if (dockCommitted)
+        // A combined commit rebuilds and presents Dock hosts from the
+        // new geometry in the General layout pass below.
+        if (dockCommitted && !generalCommitted)
         {
             app_.ApplyPersistentDockHostAppearance();
-            // A combined commit runs these shared effects in General below,
-            // including Dock entry restoration before the single layout pass.
-            if (!generalCommitted)
-            {
-                app_.SyncStatusBar();
-                app_.ApplyAnimationPreferences();
-                if (app_.widgetEngine_)
-                    app_.widgetEngine_->SetCalendarDisplayPreferences(app_.generalSettings_.calendarDisplay);
-                app_.ApplyFloatingDockHotkey();
-                app_.UpdateLayoutWorkArea();
-                app_.LayoutItems();
-                app_.SaveLayoutSlots();
-                app_.InvalidateDragStaticScene();
-                app_.RefreshSystemTaskbarAppearance(true);
-            }
+            app_.SyncStatusBarWhenDesktopReady();
+            app_.ApplyAnimationPreferences();
+            if (app_.widgetEngine_)
+                app_.widgetEngine_->SetCalendarDisplayPreferences(app_.generalSettings_.calendarDisplay);
+            app_.ApplyFloatingDockHotkey();
+            app_.UpdateLayoutWorkArea();
+            app_.LayoutItems();
+            app_.SaveLayoutSlots();
+            app_.InvalidateDragStaticScene();
+            app_.RefreshSystemTaskbarAppearance(true);
         }
         if (HasSettingsDomain(domains, SettingsDomain::Navigation))
         {
@@ -1365,7 +1387,7 @@ public:
         {
             app_.UpdateSteamPresence();
             app_.ApplyRuntimeModulePolicy();
-            app_.SyncStatusBar();
+            app_.SyncStatusBarWhenDesktopReady();
             snowdesktop::shell_extensions::SharedMenuService().Configure(app_.generalSettings_.shellExtensions);
             Locale::Instance().SetLanguage(app_.generalSettings_.language);
             app_.ApplyAnimationPreferences();
@@ -1377,7 +1399,9 @@ public:
             snowdesktop::EmergencyRestartHotkey().Apply(app_.generalSettings_.forceRestartHotkeyEnabled,
                 app_.generalSettings_.forceRestartHotkeyModifiers, app_.generalSettings_.forceRestartHotkeyVirtualKey);
             snowdesktop::SoftwareDesktopHotkey().Apply(app_.controlHwnd_, app_.generalSettings_);
+            app_.ApplyWindowEdgeRevealSettings();
             app_.ApplyDesktopPassthroughHotkey();
+            app_.ApplyGameModeSettings();
             app_.ApplyFloatingDockHotkey();
             if (dockEnabledChanged)
             {
@@ -1393,13 +1417,14 @@ public:
                         std::move(desktop));
                 }
             }
-            if (dockCommitted || dockEnabledChanged)
+            if (dockCommitted || dockEnabledChanged || statusBarVisibilityChanged)
             {
                 app_.UpdateLayoutWorkArea();
                 if (dockEnabledChanged && !app_.generalSettings_.dockEnabled)
                     app_.RestoreDockEntriesToDesktop();
                 app_.LayoutItems();
-                app_.SaveLayoutSlots();
+                if (dockCommitted || dockEnabledChanged)
+                    app_.SaveLayoutSlots();
                 app_.InvalidateDragStaticScene();
             }
             app_.ApplyQuickNavigationAppearance();
@@ -1507,6 +1532,7 @@ public:
             snowdesktop::EmergencyRestartHotkey().Apply(app_.generalSettings_.forceRestartHotkeyEnabled,
                 app_.generalSettings_.forceRestartHotkeyModifiers, app_.generalSettings_.forceRestartHotkeyVirtualKey);
             snowdesktop::SoftwareDesktopHotkey().Apply(app_.controlHwnd_, app_.generalSettings_);
+            app_.ApplyWindowEdgeRevealSettings();
             app_.ApplyNavigationHotkey();
             app_.EnsureQuickNavTextFormats();
             app_.EnsureQuickNavigationSearchEdit();
@@ -1517,6 +1543,7 @@ public:
                 app_.InvalidateQuickNavigationWindow();
             }
             app_.ApplyDesktopPassthroughHotkey();
+            app_.ApplyGameModeSettings();
             app_.ApplyFloatingDockHotkey();
             break;
         case Action::ApplyDock:
@@ -1556,6 +1583,33 @@ public:
                         result.dockApplications.push_back({std::filesystem::path(icon.application).filename().wstring(), icon.application});
                 }
             }
+            return result;
+        }
+        case Action::GetGameModeRunningApplications:
+        {
+            auto result = snowdesktop::SettingsActionResult::Success();
+            EnumWindows([](HWND window, LPARAM data) -> BOOL {
+                auto& apps = *reinterpret_cast<std::vector<DockFullscreenApplication>*>(data);
+                if (!IsWindowVisible(window) ||
+                    !snowdesktop::dock_window_rules::IsTaskWindowStyleEligible(
+                        GetWindowLongPtrW(window, GWL_EXSTYLE), GetWindow(window, GW_OWNER) != nullptr))
+                    return TRUE;
+                DWORD process = 0;
+                GetWindowThreadProcessId(window, &process);
+                if (!process || process == GetCurrentProcessId()) return TRUE;
+                DWORD cloaked = 0;
+                if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) &&
+                    cloaked) return TRUE;
+                auto path = snowdesktop::dock_fullscreen::NormalizeExecutable(QueryDockProcessExecutablePath(process));
+                if (path.empty() || std::any_of(apps.begin(), apps.end(), [&](const auto& app) {
+                        return snowdesktop::dock_fullscreen::SameExecutable(app.executable, path);
+                    })) return TRUE;
+                wchar_t title[512]{};
+                GetWindowTextW(window, title, static_cast<int>(std::size(title)));
+                auto name = title[0] ? std::wstring(title) : std::filesystem::path(path).stem().wstring();
+                apps.push_back({std::move(name), std::move(path)});
+                return apps.size() < GameModeSettings::MaxApplications;
+            }, reinterpret_cast<LPARAM>(&result.dockApplications));
             return result;
         }
         case Action::ApplyTaskbar:
@@ -1616,7 +1670,7 @@ public:
             }
             break;
         case Action::RestartExplorer:
-            if (!RestartWindowsExplorer())
+            if (!app_.RestartExplorerWithRecovery())
             {
                 return snowdesktop::SettingsActionResult::Failure(
                     _LW("app.interact.restart_explorer_fail"));
@@ -1628,9 +1682,6 @@ public:
                 return snowdesktop::SettingsActionResult::Failure(
                     _LW("app.run.restart_failed"));
             }
-            break;
-        case Action::ExitApplication:
-            app_.RequestExit();
             break;
         case Action::OpenDataDirectory:
         {
@@ -1797,6 +1848,8 @@ private:
             return "app.settings.page_navigation_next";
         case HotkeyTarget::GridPreview:
             return "settings.pages.gridPreview";
+        case HotkeyTarget::GameMode:
+            return "settings.gameMode.hotkey";
         case HotkeyTarget::None:
         default:
             return "app.settings.hotkey";
@@ -1871,6 +1924,11 @@ private:
                 app_.generalSettings_.gridPreviewHotkeyModifiers,
                 app_.generalSettings_.gridPreviewHotkeyVirtualKey))
             return { false, HotkeyTarget::GridPreview };
+        if (conflictsWith(HotkeyTarget::GameMode,
+                app_.generalSettings_.gameMode.hotkeyVirtualKey != 0,
+                app_.generalSettings_.gameMode.hotkeyModifiers,
+                app_.generalSettings_.gameMode.hotkeyVirtualKey))
+            return { false, HotkeyTarget::GameMode };
 
         if ((target == HotkeyTarget::PagePrevious ||
                 target == HotkeyTarget::PageNext ||
@@ -1892,6 +1950,11 @@ private:
 
         switch (target)
         {
+        case HotkeyTarget::GameMode:
+            if (matches(app_.generalSettings_.gameMode.hotkeyModifiers,
+                    app_.generalSettings_.gameMode.hotkeyVirtualKey))
+                return { app_.gameMode_.hotkeyRegistered, HotkeyTarget::None };
+            break;
         case HotkeyTarget::ForceRestart:
             if (app_.generalSettings_.forceRestartHotkeyEnabled &&
                 matches(app_.generalSettings_.forceRestartHotkeyModifiers,
@@ -2021,16 +2084,6 @@ void DesktopApp::ShowSettingsWindow(snowdesktop::SettingsRoute route)
     TryShowPendingSettingsWindow();
 }
 
-void DesktopApp::ShowSettingsExitConfirmation()
-{
-    settingsWindowOpenRequest_.Request(
-        snowdesktop::SettingsRoute::ForPage(
-            snowdesktop::SettingsPage::General),
-        snowdesktop::settings_window_open_rules::PostOpenAction::
-            ShowExitConfirmation);
-    TryShowPendingSettingsWindow();
-}
-
 bool DesktopApp::IsSettingsApplicationWindow(HWND window) const noexcept
 {
     if (!window || !settingsWindow_)
@@ -2058,6 +2111,64 @@ void DesktopApp::TryShowPendingSettingsWindow()
         settingsWindowOpenRequest_.Route();
     const auto revision = settingsWindowOpenRequest_.Revision();
     CloseQuickNavigation(false);
+    if (settingsWindow_ && !settingsWindow_->HostOptions().widgetSettingsRuntimeStatus)
+    {
+        using snowdesktop::widget_runtime::WidgetHostAction;
+        using snowdesktop::winui::WidgetSettingsRuntimeStatus;
+        settingsWindow_->SetWidgetSettingsRecovery(
+            [this](std::wstring_view id) -> std::optional<WidgetSettingsRuntimeStatus> {
+                const auto index = FindWidgetIndexById(std::wstring(id));
+                if (!widgetEngine_ || index >= widgets_.size() ||
+                    widgets_[index].type != DesktopWidgetType::LuaScript)
+                    return std::nullopt;
+                const auto& widget = widgets_[index];
+                const auto state = widgetEngine_->GetWidgetHostState(widget.id, widget.packageId);
+                auto name = widget.title.empty()
+                    ? WidgetEngine::GetWidgetDisplayName(widget.packageId) : widget.title;
+                return WidgetSettingsRuntimeStatus{std::move(name), state.kind, state.imageQuota};
+            },
+            [this](std::wstring_view id, WidgetHostAction action) {
+                const auto index = FindWidgetIndexById(std::wstring(id));
+                if (!widgetEngine_ || index >= widgets_.size() ||
+                    widgets_[index].type != DesktopWidgetType::LuaScript)
+                    return false;
+                const auto widgetId = widgets_[index].id;
+                const auto packageId = widgets_[index].packageId;
+                const auto state = widgetEngine_->GetWidgetHostState(widgetId, packageId);
+                const auto currentAction = snowdesktop::widget_runtime::HostActionFor(state.kind);
+                if (action == WidgetHostAction::RequestPermission && action == currentAction)
+                {
+                    POINT screen{};
+                    if (!snowdesktop::private_pointer::CursorPosition(&screen))
+                    {
+                        RECT bounds{};
+                        if (GetWindowRect(settingsWindow_->Window(), &bounds))
+                            screen = {bounds.left + (bounds.right - bounds.left) / 2,
+                                bounds.top + (bounds.bottom - bounds.top) / 2};
+                    }
+                    BeginLuaWidgetConsent(screen, packageId, widgetId);
+                    return true;
+                }
+                if (action == WidgetHostAction::Reload &&
+                    (currentAction == WidgetHostAction::Reload ||
+                        currentAction == WidgetHostAction::IgnorePackageImageQuota))
+                {
+                    (void)widgetEngine_->RetryWidget(widgetId, packageId);
+                    const auto current = FindWidgetIndexById(widgetId);
+                    if (current < widgets_.size())
+                    {
+                        const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[current]);
+                        if (owner.barPlacement.OnBar())
+                        {
+                            QueueBarWidgetRefresh(widgetId,
+                                snowdesktop::IsDockWidgetPosition(owner.barPlacement.position));
+                            SyncBarWidgetRuntime();
+                        }
+                    }
+                }
+                return false;
+            });
+    }
     settingsWindowOpening_ = true;
     if (!settingsWindow_ || !settingsWindow_->Open(route,
         [this, route, revision](bool shown) {
@@ -2070,8 +2181,7 @@ void DesktopApp::CompleteSettingsWindowOpen(const snowdesktop::SettingsRoute& ro
     std::uint64_t revision, bool shown)
 {
     settingsWindowOpening_ = false;
-    // A later click owns both its destination and its post-open action. An
-    // older acknowledgement must not consume an exit confirmation or route.
+    // Only acknowledge the settings route from the latest request.
     if (!settingsWindowOpenRequest_.IsCurrent(revision))
     {
         TryShowPendingSettingsWindow();
@@ -2082,8 +2192,7 @@ void DesktopApp::CompleteSettingsWindowOpen(const snowdesktop::SettingsRoute& ro
         if (route.page == snowdesktop::SettingsPage::General &&
             route.focusId.starts_with("start."))
             usageGuideWelcomePending_ = false;
-        const auto postOpenAction =
-            settingsWindowOpenRequest_.MarkShown();
+        settingsWindowOpenRequest_.MarkShown();
         if (controlHwnd_ && IsWindow(controlHwnd_))
             KillTimer(controlHwnd_, kSettingsWindowRetryTimerId);
         RefreshDockRunningWindows();
@@ -2097,14 +2206,6 @@ void DesktopApp::CompleteSettingsWindowOpen(const snowdesktop::SettingsRoute& ro
             foregroundHwnd,
             settingsHwnd && foregroundHwnd == settingsHwnd ? 1 : 0);
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Settings, message);
-        if (postOpenAction ==
-                snowdesktop::settings_window_open_rules::PostOpenAction::
-                    ShowExitConfirmation &&
-            !settingsWindow_->ShowExitConfirm())
-        {
-            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Settings,
-                L"SettingsWindow exit confirmation failed after show", DiagnosticLogLevel::Warning);
-        }
         return;
     }
 
@@ -2232,6 +2333,7 @@ void DesktopApp::ToggleDesktopPassthrough()
         return;
     }
 
+    desktopModifierPassthrough_.Restore();
     desktopPassthroughActive_ = true;
     if (quickNavigation_->open)
     {
@@ -2322,7 +2424,7 @@ void DesktopApp::LoadGeneralSettingsAndApply()
     ApplyRuntimeModulePolicy();
     snowdesktop::diagnostics::SetLogModules(settings.diagnosticLogModules);
     snowdesktop::app_fonts::Select(settings.font, std::filesystem::path(GetExecutableDirectoryPath()) / L"Assets", GetDataDirectoryPath());
-    SyncStatusBar();
+    SyncStatusBarWhenDesktopReady();
     snowdesktop::shell_extensions::SharedMenuService().Configure(generalSettings_.shellExtensions);
     if (widgetEngine_) widgetEngine_->SetCalendarDisplayPreferences(generalSettings_.calendarDisplay);
     ApplyAnimationPreferences();
@@ -2417,19 +2519,10 @@ PersonalizationSettings DesktopApp::ResolveSystemTaskbarAppearance(
 
 PersonalizationSettings DesktopApp::CurrentDockAppearance(HMONITOR monitor) const
 {
-    const auto& global = CurrentPersonalization();
-    if (monitor)
-    {
-        const auto observed = observedMonitorWindows_.find(monitor);
-        if (observed != observedMonitorWindows_.end())
-        {
-            if (dockSettings_.maximizedWindow.enabled && observed->second.MaximizedOrFullscreen())
-                return ResolveDockRuleAppearance(dockSettings_, dockSettings_.maximizedWindow, global);
-            if (dockSettings_.appWindow.enabled && observed->second.visible)
-                return ResolveDockRuleAppearance(dockSettings_, dockSettings_.appWindow, global);
-        }
-    }
-    return ResolveDockAppearance(dockSettings_, global);
+    const auto observed = observedMonitorWindows_.find(monitor);
+    const bool known = monitor && observed != observedMonitorWindows_.end();
+    return ResolveDockMonitorAppearance(dockSettings_, CurrentPersonalization(), BarRoleForMonitor(monitor),
+        known && observed->second.visible, known && observed->second.MaximizedOrFullscreen());
 }
 
 void DesktopApp::LoadDockSettingsAndApply()
@@ -2518,6 +2611,7 @@ void DesktopApp::LoadCategorySettingsAndApply()
 
 void DesktopApp::ApplyLanguageChange()
 {
+    QueueBarWidgetMenuCatalogueUpdate();
     LoadCategorySettingsAndApply();
     const bool widgetRuntimeReloadAllowed = !settingsWindow_ ||
         settingsWindow_->PrepareLanguageChange();
@@ -2607,9 +2701,18 @@ void DesktopApp::ApplyLanguageChange()
 
 void DesktopApp::ToggleDesktopIconsVisibility(bool automatic)
 {
-    if (!automatic) desktopIdleHide_.Reset(GetTickCount64());
+    if (!automatic)
+    {
+        if (IsDesktopPlacementDragActive()) return;
+        desktopIdleHide_.Reset(GetTickCount64());
+    }
     if (layoutScrollSave_.Pending()) SaveLayoutSlots();
-    desktopIconsHidden_ = !desktopIconsHidden_;
+    SetDesktopIconsHidden(!desktopIconsHidden_);
+}
+
+void DesktopApp::SetDesktopIconsHidden(bool hidden)
+{
+    desktopIconsHidden_ = hidden;
     // The control-window timer also maintains the Explorer taskbar hook and
     // the blurred desktop background. Keep it alive while icons are hidden.
     ClearHiddenHint();
@@ -2664,13 +2767,20 @@ bool DesktopApp::IsOpenPopupRetained() const
         return GetOpenPopupWidget() != nullptr;
     if (!GetOpenPopupWidget())
         return false;
+    const auto retainedOnDesktop = [&](size_t index) {
+        if (index >= widgets_.size()) return false;
+        const auto stack = snowdesktop::lua_stack::Owner(widgets_, widgets_[index].id);
+        return widgets_[stack < widgets_.size() ? stack : index].keepWhenDesktopHidden;
+    };
     if (folderPreview_ && !popupAnchoredToDock_)
     {
         if (folderPreview_->IsTemporary()) return false;
         const size_t host = FindWidgetIndexById(folderPreview_->hostWidgetId.empty()
             ? folderPreview_->sourceWidgetId : folderPreview_->hostWidgetId);
-        return host < widgets_.size() && widgets_[host].keepWhenDesktopHidden;
+        return retainedOnDesktop(host);
     }
+    if (dockFolderPopupOpen_ && !popupAnchoredToDock_ && !dockFolderPopupMappingWidgetId_.empty())
+        return retainedOnDesktop(FindWidgetIndexById(dockFolderPopupMappingWidgetId_));
     if (dockFolderPopupOpen_ || popupAnchoredToDock_)
     {
         if (collectionPopupDockHost_)
@@ -2679,8 +2789,7 @@ bool DesktopApp::IsOpenPopupRetained() const
         const POINT screen{popupAnchorPoint_.x + virtualLeft_, popupAnchorPoint_.y + virtualTop_};
         return DockLayoutForMonitor(MonitorFromPoint(screen, MONITOR_DEFAULTTONEAREST)).keepWhenDesktopHidden;
     }
-    return popupWidgetIndex_ < widgets_.size() &&
-        widgets_[popupWidgetIndex_].keepWhenDesktopHidden;
+    return retainedOnDesktop(popupWidgetIndex_);
 }
 
 bool DesktopApp::IsRetainedContainer(
@@ -2710,6 +2819,8 @@ bool DesktopApp::IsRetainedContainer(
         return dock->MonitorLayout().keepWhenDesktopHidden || IsDockContainerEffectivelyFloating(dock);
     if (container == dockFolderPopupContainer_.get())
         return IsOpenPopupRetained();
+    if (const auto* initial = dynamic_cast<const snowdesktop::collection_renderer::InitialDropTarget*>(container))
+        return ResolveLuaWidgetFrameOwner(*initial->Renderer()).keepWhenDesktopHidden;
     const auto* widget =
         dynamic_cast<const WidgetContainer*>(container);
     const DesktopWidget* widgetData = widget
@@ -2718,7 +2829,9 @@ bool DesktopApp::IsRetainedContainer(
     if (widgetData && popupAnchoredToDock_ &&
         GetOpenPopupWidget() == widgetData && IsOpenPopupRetained())
         return true;
-    return widgetData && widgetData->keepWhenDesktopHidden;
+    if (!widgetData) return false;
+    const auto owner = snowdesktop::lua_stack::Owner(widgets_, widgetData->id);
+    return owner < widgets_.size() ? widgets_[owner].keepWhenDesktopHidden : widgetData->keepWhenDesktopHidden;
 }
 
 bool DesktopApp::IsPointOnRetainedElement(POINT pt) const

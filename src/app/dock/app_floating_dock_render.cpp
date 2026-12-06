@@ -19,15 +19,33 @@
 
 // Floating-Dock paint and window-message dispatch.
 
+void DesktopApp::PersistentDockHost::QueueWidgetPaint(RECT desktopDamage)
+{
+    if (!hwnd) return;
+    OffsetRect(&desktopDamage, -sourceRect.left, -sourceRect.top);
+    RECT client{}, clipped{};
+    if (!GetClientRect(hwnd, &client) || !IntersectRect(&clipped, &client, &desktopDamage)) return;
+    const bool pending = !IsRectEmpty(&pendingWidgetDamage);
+    UnionRect(&pendingWidgetDamage, &pendingWidgetDamage, &clipped);
+    // Keep the content damage separate from geometry and Windows exposure damage.
+    // An internal WM_PAINT coalesces several widget requests without dirtying the whole HWND.
+    if (!pending && !RedrawWindow(hwnd, nullptr, nullptr, RDW_INTERNALPAINT | RDW_NOCHILDREN))
+        InvalidateRect(hwnd, &clipped, FALSE);
+}
+
 bool DesktopApp::RenderFloatingDockCompositionFrame(
     PersistentDockHost& host)
 {
+    const RECT requestedDamage = std::exchange(host.paintDamage, RECT{});
+    const bool widgetContentPaint = std::exchange(host.widgetContentPaint, false);
     snowdesktop::startup_diagnostics::Scope startup(L"Dock.RenderFrame");
     snowdesktop::performance::Scope performanceScope("dock", "floating.paint");
     if (graphicsDeviceRecovery_.Pending())
         return false;
     if (host.compositionPaintInProgress)
         return false;
+    // A direct full presentation also satisfies widget requests queued before it.
+    host.pendingWidgetDamage = {};
     host.compositionPaintInProgress = true;
     struct FloatingPaintScope final
     {
@@ -72,6 +90,13 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     const bool preserveExistingFrame =
         host.frameReady && host.dcompSurface &&
         host.dcompVisual;
+    MONITORINFO monitor{sizeof(monitor)};
+    if (host.backdrop.IsAvailable() && GetMonitorInfoW(host.monitor, &monitor) &&
+        !host.backdrop.SetPopupWindowPadding({}, monitor.rcMonitor))
+    {
+        RecoverFloatingDockCompositionFailure(host, L"Backdrop display clip", E_FAIL, preserveExistingFrame);
+        return false;
+    }
     const bool stagedBackdrop = host.backdrop.BeginStagedFrame();
     struct BackdropCandidateScope
     {
@@ -104,64 +129,74 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     const bool replacingSurface =
         frameSurface.Get() != host.dcompSurface.Get();
 
-    ID2D1DeviceContext* rawContext = nullptr;
-    POINT updateOffset{};
-    // IDCompositionSurface rejects partial BeginDraw rectangles on this
-    // HWND-backed path with E_INVALIDARG. Redraw the complete compact surface;
-    // a resized replacement remains detached until this frame is finished.
-    hr = snowdesktop::startup_diagnostics::Call(L"Dock.BeginDraw", [&] {
-        return frameSurface->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext),
-            reinterpret_cast<void**>(&rawContext), &updateOffset);
-    });
-    if (FAILED(hr) || !rawContext)
+    // The DirectComposition layer carries live thumbnails underneath the
+    // precomposed Dock. Its foreground stays transparent for this surface's lifetime.
+    if (replacingSurface)
     {
-        RecoverFloatingDockCompositionFailure(
-            host, L"BeginDraw",
-            FAILED(hr) ? hr : E_FAIL,
-            preserveExistingFrame && replacingSurface);
-        return false;
+        snowdesktop::performance::Scope initializeSurface("dock", "floating.initialize_transparent_surface");
+        ComPtr<ID2D1DeviceContext> emptySurface;
+        POINT offset{};
+        hr = frameSurface->BeginDraw(nullptr, IID_PPV_ARGS(&emptySurface), &offset);
+        if (SUCCEEDED(hr))
+        {
+            if (emptySurface) emptySurface->Clear(D2D1::ColorF(0, 0.f));
+            const bool cleared = static_cast<bool>(emptySurface);
+            emptySurface.Reset();
+            hr = frameSurface->EndDraw();
+            if (SUCCEEDED(hr) && !cleared) hr = E_POINTER;
+        }
+        if (FAILED(hr))
+        {
+            RecoverFloatingDockCompositionFailure(host, L"Initialize transparent surface",
+                hr, preserveExistingFrame);
+            return false;
+        }
     }
 
-    struct SurfaceDrawScope
-    {
-        IDCompositionSurface* surface;
-        HRESULT Finish() noexcept
-        {
-            auto* pending = std::exchange(surface, nullptr);
-            return pending ? pending->EndDraw() : S_OK;
-        }
-        ~SurfaceDrawScope() { (void)Finish(); }
-    } surfaceDrawScope{frameSurface.Get()};
-    ComPtr<ID2D1DeviceContext> context;
-    context.Attach(rawContext);
     RECT contentFrame{};
     GetClientRect(host.hwnd, &contentFrame);
-    context->SetDpi(96.0f, 96.0f);
-    context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
-    context->SetTransform(
-        D2D1::Matrix3x2F::Translation(
-            static_cast<float>(
-                updateOffset.x -
-                host.sourceRect.left),
-            static_cast<float>(
-                updateOffset.y -
-                host.sourceRect.top)));
-    context->SetAntialiasMode(
-        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    context->Clear(
-        D2D1::ColorF(0, 0, 0, 0));
-    DesktopBackdropCompositor::SrgbSceneRecording scene(context.Get());
-
+    RECT patch{};
+    const bool canPatch = preserveExistingFrame && !replacingSurface && !recoveringBackdrop &&
+        !host.windowRegionPending && !host.compositionRenderRecoveryPending &&
+        !host.presentationMerged && !host.mergedPresentationActive &&
+        IntersectRect(&patch, &contentFrame, &requestedDamage) && !EqualRect(&patch, &contentFrame);
+    DockContainer::VisualFootprint footprint;
+    const bool reuseFootprint = widgetContentPaint && canPatch;
+    if (!reuseFootprint && host.container)
+    {
+        footprint = host.container->GetVisualFootprint(lastMousePoint_);
+        if (!(footprint == host.presentedFootprint))
+            host.windowRegionPending = true;
+    }
+    // A pending window region can expose pixels outside the paint damage.
+    // Prepare the complete scene before applying the new region.
+    const bool partial = canPatch && !host.windowRegionPending;
+    RECT drawBounds = partial ? patch : contentFrame;
+    OffsetRect(&drawBounds, host.sourceRect.left, host.sourceRect.top);
+    const auto srgbKey = reinterpret_cast<std::uintptr_t>(&host);
     host.liveThumbnails.BeginFrame();
     host.drawLiveThumbnails = false;
     drawing_.Reset();
-    renderingFloatingDock_ = true;
-    try
-    {
+    const auto draw = [&](ID2D1DeviceContext* context, POINT origin) -> HRESULT {
+        context->SetDpi(96.f, 96.f);
+        context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
+        context->SetTransform(D2D1::Matrix3x2F::Translation(
+            static_cast<float>(origin.x - drawBounds.left),
+            static_cast<float>(origin.y - drawBounds.top)));
+        context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        context->PushAxisAlignedClip(D2D1::RectF(static_cast<float>(drawBounds.left),
+            static_cast<float>(drawBounds.top), static_cast<float>(drawBounds.right),
+            static_cast<float>(drawBounds.bottom)), D2D1_ANTIALIAS_MODE_ALIASED);
+        struct SurfaceClip
+        {
+            ID2D1DeviceContext* context;
+            ~SurfaceClip() { context->PopAxisAlignedClip(); }
+        } surfaceClip{context};
+        context->Clear(D2D1::ColorF(0, 0.f));
         if (host.container)
         {
             snowdesktop::startup_diagnostics::Call(L"Dock.DrawChrome", [&] {
-                host.container->DrawChrome(context.Get(), lastMousePoint_);
+                host.container->DrawChrome(context, lastMousePoint_);
             });
             snowdesktop::startup_diagnostics::Call(L"Dock.DrawContents", [&] {
                 host.collectingPanelIcons = true;
@@ -170,7 +205,7 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
                     bool& collecting;
                     ~CollectionScope() { collecting = false; }
                 } collection{host.collectingPanelIcons};
-                host.container->DrawContents(context.Get());
+                host.container->DrawContents(context, partial ? &drawBounds : nullptr);
             });
         }
         if (host.explicitDismissAvailable && !IsRectEmpty(&host.explicitDismissRect))
@@ -203,43 +238,39 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
                 context->DrawLine(D2D1::Point2F(right, top), D2D1::Point2F(left, bottom), closeBrush.Get(), size / 16.f);
             }
         }
-        DrawDynamicOverlays(context.Get());
+        DrawDynamicOverlays(context);
+        return S_OK;
+    };
+
+    bool staged = false;
+    renderingFloatingDock_ = true;
+    try
+    {
+        if (partial)
+        {
+            snowdesktop::performance::Scope patchScope("dock", "floating.paint_damage");
+            staged = SUCCEEDED(host.backdrop.UpdateSrgbScene(srgbKey, patch, draw));
+        }
+        else
+            staged = host.backdrop.StageSrgbSceneFrame(
+                host.hwnd, srgbKey, contentFrame, d2dDevice_.Get(), draw);
     }
     catch (...)
     {
-        (void)scene.Finish();
-        context.Reset();
-        drawing_.Reset();
-        const HRESULT finish = surfaceDrawScope.Finish();
-        RecoverFloatingDockCompositionFailure(host, L"Draw candidate",
-            FAILED(finish) ? finish : E_FAIL, preserveExistingFrame && replacingSurface);
-        return false;
+        staged = false;
     }
     renderingFloatingDock_ = false;
-
-    const HRESULT sceneResult = scene.Finish();
-    const auto srgbKey = reinterpret_cast<std::uintptr_t>(&host);
-    const bool srgbPresented = SUCCEEDED(sceneResult) && host.backdrop.PublishSrgbScene(
-        host.hwnd, srgbKey, contentFrame, context.Get(), updateOffset, scene.Scene(),
-        host.presentationMerged ? host.mergedPresentation.opacity : 1.f);
-    context->SetTransform(
-        D2D1::Matrix3x2F::Identity());
-    context.Reset();
     drawing_.Reset();
-
-    hr = snowdesktop::startup_diagnostics::Call(L"Dock.EndDraw", [&] { return surfaceDrawScope.Finish(); });
-    if (FAILED(sceneResult)) hr = sceneResult;
-    if (SUCCEEDED(hr) && !srgbPresented) hr = E_FAIL;
-    if (FAILED(hr))
+    const bool srgbPresented = staged && (partial || host.backdrop.PublishSrgbContent(srgbKey,
+        host.presentationMerged ? host.mergedPresentation.opacity : 1.f));
+    if (!srgbPresented)
     {
-        RecoverFloatingDockCompositionFailure(
-            host, L"EndDraw", hr,
-            preserveExistingFrame && replacingSurface);
+        host.backdropRecoveryPending = true;
+        RecoverFloatingDockCompositionFailure(host, L"Draw precomposed frame",
+            E_FAIL, preserveExistingFrame && !recoveringBackdrop);
         return false;
     }
-    // SetContent only after the replacement surface contains a complete
-    // frame. The following composition commit then publishes the pixels and
-    // the content switch atomically instead of exposing an empty surface.
+    // Attach the initialized foreground after the sRGB candidate is ready.
     hr = host.backdrop.SetDirectContentForSrgb(srgbKey, srgbPresented, dcompDevice_.Get(),
         host.dcompContentVisual.Get(), frameSurface.Get());
     if (SUCCEEDED(hr))
@@ -267,18 +298,22 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
             host, L"Queue Commit", E_FAIL);
         return false;
     }
-    if (!ApplyFloatingDockWindowRegion(host))
+    if (!ApplyFloatingDockWindowRegion(host, reuseFootprint ? host.presentedFootprint : footprint))
     {
         RecoverFloatingDockCompositionFailure(host, L"Window region", E_FAIL, true);
         return false;
     }
+    if (!reuseFootprint)
+        host.presentedFootprint = std::move(footprint);
     // Both backends now have complete candidate data. Publish from this same
     // synchronous presentation endpoint, including native/menu message loops;
     // do not leave content queued until the outer message pump returns.
     // These independent devices cannot guarantee one common DWM display frame.
     if (!FlushPendingCompositionCommit()) return false;
     host.backdrop.OnDirectContentCommitted(dcompDevice_.Get());
-    if (stagedBackdrop)
+    // A widget-only patch changes foreground pixels inside an existing slot. Keep
+    // the committed backdrop panels and their icon masks until a scene paint.
+    if (stagedBackdrop && !(partial && widgetContentPaint))
     {
         snowdesktop::performance::Scope backdropScope("dock", "floating.backdrop_apply", diagnosticOwner, revision);
         if (!host.backdrop.ApplyStagedFrame(d2dDevice_.Get()))
@@ -351,16 +386,24 @@ void DesktopApp::PaintFloatingDockWindow(
     PersistentDockHost& host,
     HWND hwnd)
 {
+    RECT windowDamage{};
+    const bool windowDirty = GetUpdateRect(hwnd, &windowDamage, FALSE) != FALSE;
     PAINTSTRUCT paint{};
     HDC dc = BeginPaint(hwnd, &paint);
     if (!dc)
         return;
-    const bool mayRender =
-        snowdesktop::floating_dock_rules::
-            ShouldRenderFloatingDockFrame(
-                host.active);
-    const bool rendered = mayRender &&
-        RenderFloatingDockCompositionFrame(host);
+    const RECT widgetDamage = host.pendingWidgetDamage;
+    const bool active = snowdesktop::floating_dock_rules::ShouldRenderFloatingDockFrame(host.active);
+    const bool mayRender = active && (windowDirty || !IsRectEmpty(&widgetDamage));
+    if (!active) host.pendingWidgetDamage = {};
+    bool rendered = false;
+    if (mayRender)
+    {
+        if (windowDirty) UnionRect(&windowDamage, &windowDamage, &paint.rcPaint);
+        UnionRect(&host.paintDamage, &windowDamage, &widgetDamage);
+        host.widgetContentPaint = !windowDirty && !IsRectEmpty(&widgetDamage) && !host.windowRegionPending;
+        rendered = RenderFloatingDockCompositionFrame(host);
+    }
     EndPaint(hwnd, &paint);
     if (mayRender && !rendered)
         InvalidateRect(hwnd, nullptr, FALSE);
@@ -449,8 +492,24 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     switch (msg)
     {
     case WM_WINDOWPOSCHANGED:
-        if (host.promoted && !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST))
-            snowdesktop::dock_input_diagnostics::RecordLayer(L"observed-low-while-promoted", hwnd, host.promoted);
+        if (lp && IsWindowVisible(hwnd))
+        {
+            const UINT flags = reinterpret_cast<const WINDOWPOS*>(lp)->flags;
+            if (((flags & SWP_SHOWWINDOW) || !(flags & SWP_NOZORDER)) &&
+                (host.ShouldKeepReservedFloatingLayer() ||
+                    (host.presentationMerged && statusBar_ && statusBar_->RegisteredAppBarWindow(host.monitor))))
+                ScheduleReservedLayerCheck();
+        }
+        if ((host.topmostLayerExpected || host.promoted) &&
+            !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST))
+        {
+            // ApplyFloatingDockLayerPolicy checks the result of its own
+            // transaction. Defer external demotions to the existing retry.
+            if (host.topmostLayerExpected && !dockWindowTransitionLayerUpdateActive_)
+                host.desktopLayerRestorePending = true;
+            if (host.promoted)
+                snowdesktop::dock_input_diagnostics::RecordLayer(L"observed-low-while-promoted", hwnd, host.promoted);
+        }
         break;
     case WM_WINDOWPOSCHANGING:
         if (lp)
@@ -469,20 +528,13 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
             GET_X_LPARAM(lp),
             GET_Y_LPARAM(lp)
         };
-        if (hwnd_ && IsWindow(hwnd_) &&
-            ScreenToClient(hwnd_, &hitDesktopPoint) &&
-            snowdesktop::floating_dock_rules::
-                IsVisualOnlyPoint(
-                    hitDesktopPoint,
-                    host.dockRect,
-                    host.popupRect))
+        if (!hwnd_ || !ScreenToClient(hwnd_, &hitDesktopPoint))
         {
-            // Titles, launch overdraw and border padding are visual only.
-            // Expanding the visible region must not enlarge the Dock's
-            // hover, click or drag target.
-            return HTTRANSPARENT;
+            hitDesktopPoint.x -= virtualLeft_;
+            hitDesktopPoint.y -= virtualTop_;
         }
-        return HTCLIENT;
+        return host.presentedFootprint.ContainsPoint(hitDesktopPoint) ||
+            PtInRect(&host.popupRect, hitDesktopPoint) ? HTCLIENT : HTTRANSPARENT;
     }
     case WM_ERASEBKGND:
         return 1;
@@ -492,7 +544,7 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     case WM_MOUSEMOVE:
     {
         if (!snowdesktop::touch_input::CanHover() && !snowdesktop::private_pointer::Active() &&
-            !(wp & (MK_LBUTTON | MK_RBUTTON))) return 0;
+            !(wp & (MK_LBUTTON | MK_RBUTTON)) && barWidgetPointer_.window != hwnd) return 0;
         snowdesktop::performance::Scope pointerScope("dock.input", "mouse.move");
         POINT livePointer{};
         const bool cursorKnown = snowdesktop::private_pointer::CursorPosition(&livePointer) != FALSE;
@@ -603,6 +655,7 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
         }
         if (rightButtonDownDockHost_ == &host)
             rightButtonDownDockHost_ = nullptr;
+        RouteBarWidgetPointer(hwnd, WM_MOUSELEAVE, 0, {}, {}, {});
         OnMouseLeave();
         return 0;
     }
@@ -663,6 +716,7 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     }
     case WM_CANCELMODE:
     case WM_CAPTURECHANGED:
+        if (RouteDockBarWidgetPointer(hwnd, msg, wp, desktopPoint())) return 0;
         if (msg == WM_CANCELMODE) CancelRenameClick();
         if (snowdesktop::floating_popup_rules::ShouldCancelPointerPressForHostMessage(
                 msg == WM_CANCELMODE, hwnd, snowdesktop::private_pointer::Capture(),
@@ -695,10 +749,12 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     case WM_MBUTTONDOWN:
     case WM_MBUTTONDBLCLK:
         SelectPersistentDockHost(&host);
+        if (RouteDockBarWidgetPointer(hwnd, WM_MBUTTONDOWN, wp, desktopPoint())) return 0;
         OnMiddleButtonDown(wp, desktopLParam());
         return 0;
     case WM_MBUTTONUP:
         SelectPersistentDockHost(&host);
+        if (RouteDockBarWidgetPointer(hwnd, msg, wp, desktopPoint())) return 0;
         OnMiddleButtonUpAt(wp, desktopPoint());
         return 0;
     case WM_RBUTTONDOWN:

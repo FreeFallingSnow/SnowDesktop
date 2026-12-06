@@ -9,6 +9,8 @@ local fluent={
 -- Reserve the fixed controls plus three complete city results in the panel.
 local cityPanelRows=14
 local lazyImages=widget.hasFeature("resource.image.lazy")
+local hasStatusBar=widget.hasFeature("widget.bar") and widget.hasFeature("widget.statusBar.optionalPanel")
+    and widget.hasFeature("draw.glyph")
 local function skyImage(name)
     if lazyImages then return resource.image(name,{lazy=true}) end
     return resource.image(name)
@@ -141,6 +143,95 @@ local function glyph(kind,x,y,s)
             draw.line(x-s*0.3,y+s*0.43,x+s*0.4,y+s*0.43,s*0.055,0xD7E9FC,0.7)
         end
     end
+end
+local statusWeatherIcons = {
+    sun = utf8.char(0xF8A1), -- weather_sunny_20_regular
+    moon = utf8.char(0xF87D), -- weather_moon_20_regular
+    cloudSun = utf8.char(0xF880), -- weather_partly_cloudy_day_20_regular
+    cloudMoon = utf8.char(0xF883), -- weather_partly_cloudy_night_20_regular
+    cloud = utf8.char(0xF86E), -- weather_cloudy_20_regular
+    fog = utf8.char(0xF874), -- weather_fog_20_regular
+    rain = utf8.char(0xF886), -- weather_rain_20_regular
+    rainHeavy = utf8.char(0xF886),
+    snow = utf8.char(0xF892), -- weather_snow_20_regular
+    thunder = utf8.char(0xF8A4), -- weather_thunderstorm_20_regular
+    unknown = utf8.char(0xED81), -- time_and_weather_20_regular
+}
+local statusThermometer = utf8.char(0xF78F) -- temperature_20_regular
+local function statusWeatherMetrics(context, model, thickness)
+    local scale = context.dpi.scaleX
+    local data = model.weather.weather
+    local conditionKey, kind = weather.condition(data and data.code, data and data.night)
+    local condition = l10n.tr(conditionKey)
+    local unit = storage.get("unit") == "f" and "f" or "c"
+    local temperature = weather.temperature(data and data.temp, unit)
+    if data then
+        local suffix = l10n.tr(unit == "f" and "lua_widget.sky_weather.fahrenheit" or "lua_widget.sky_weather.celsius")
+        temperature = temperature:gsub("°$", suffix)
+    end
+    local primary, secondary = temperature, nil
+    if data and thickness >= 40 * context.dpi.scaleY then
+        primary = temperature .. "  " .. condition
+        local today = weather.currentDays(data)
+        if today and weather.finite(today.high) and weather.finite(today.low) then
+            secondary = weather.temperature(today.high, unit) .. "/" .. weather.temperature(today.low, unit)
+        end
+    end
+    local textSize = math.min(12 * scale, thickness * 0.58)
+    local detailSize = 11 * scale
+    local first = draw.measureText(primary, textSize, 0, false)
+    local second = secondary and draw.measureText(secondary, detailSize, 0, false)
+    local iconSize = math.min(17 * scale, thickness * 0.78)
+    local gap = math.min(4 * scale, thickness * 0.16)
+    local padding = math.min(5 * scale, thickness * 0.17)
+    local textWidth = math.min(152 * scale, math.ceil(math.max(first.width, second and second.width or 0) + scale))
+    return {kind = kind, temperature = temperature, condition = condition, primary = primary, secondary = secondary,
+        textSize = textSize, detailSize = detailSize, first = first, second = second, iconSize = iconSize, gap = gap,
+        padding = padding, textWidth = textWidth, extent = 2 * padding + iconSize + gap + textWidth}
+end
+local function measureStatusWeather(context, model)
+    return statusWeatherMetrics(context, model, context.pixelSize.height).extent / context.dpi.scaleX
+end
+local function renderStatusWeather(context, model)
+    local width, height = layout.width(), layout.height()
+    local row = statusWeatherMetrics(context, model, height)
+    local color = widget.theme().contentTheme == 1 and 0x202020 or 0xFFFFFF
+    local columnWidth = math.min(row.textWidth, width - 2 * row.padding - row.iconSize - row.gap)
+    local showText = columnWidth >= row.textSize * 1.5
+    local contentWidth = row.iconSize + (showText and row.gap + columnWidth or 0)
+    local left = (width - contentWidth) * 0.5
+    local iconX = left + row.iconSize * 0.5
+    local lineStep = showText and row.secondary and row.textSize * 1.25 or 0
+    local firstY = (height - lineStep) * 0.5
+    draw.glyph(statusWeatherIcons[row.kind], iconX, firstY, row.iconSize, color, "fluent")
+    if showText then
+        local x = left + row.iconSize + row.gap
+        textAtInkCenter(x, firstY, row.primary, row.textSize, color, columnWidth, false, row.first)
+        if row.secondary then
+            local secondY = firstY + lineStep
+            draw.glyph(statusThermometer, iconX, secondY, row.iconSize, color, "fluent")
+            textAtInkCenter(x, secondY, row.secondary, row.detailSize, color, columnWidth, false, row.second)
+        end
+    end
+    local data = model.weather.weather
+    local tooltip
+    if data and widget.hasFeature("interaction.tooltip") then
+        local unit = storage.get("unit") == "f" and "f" or "c"
+        local details = row.condition .. " " .. row.temperature
+        if weather.finite(data.feels) then
+            details = details .. "\n" .. l10n.tr("lua_widget.sky_weather.feels", weather.temperature(data.feels, unit))
+        end
+        if row.secondary then details = details .. "\n" .. row.secondary end
+        tooltip = {title = model.weather.city or config().cityName or "", text = details}
+    end
+    interaction.region({
+        key = "weather.statusBar",
+        shape = { type = "rect", x = 0, y = 0, width = width, height = height },
+        events = { contextMenu = { id = "weather.menu", scope = "component" } },
+        tooltip = tooltip,
+        accessibility = { role = "group", label = row.condition .. " " .. row.temperature ..
+            (row.secondary and " " .. row.secondary or "") },
+    })
 end
 local function background(_context,m)
     if not skyBackgroundEnabled() then return end
@@ -523,6 +614,7 @@ local function dispose(_context,m)
 end
 return widget.define({name=l10n.tr("lua_widget.sky_weather.name"),useCustomStyle=true,followPersonalizationDefault=true,showTitle=false,
     backgroundLayer={render=background,blurRadius=0},render=render,panel=panel,setup=setup,event=event,dispose=dispose,
+    statusBar=hasStatusBar and {mode="shortcut",size=measureStatusWeather,render=renderStatusWeather} or nil,
     menu=function() return ui.menu({{id="cities",label=l10n.tr("lua_widget.sky_weather.choose_city"),icon=fluent.city,iconFont="fluent"},
         {id="refresh",label=l10n.tr("lua_widget.sky_weather.refresh"),icon=fluent.refresh,iconFont="fluent"},
         {id="settings",label=l10n.tr("lua_widget.sky_weather.settings"),icon=fluent.settings,iconFont="fluent"}}) end,

@@ -3,6 +3,7 @@
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_rules.h"
+#include "dock/dock_window_transition.h"
 #include "layout/collection_popup_layout.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
@@ -45,8 +46,11 @@ bool NextDetailsSortAscending(
 }
 }
 
-void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
+void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
 {
+    POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+    if (snowdesktop::modern_menu::IsMouseReplayFromMenuTouch(hwnd_, pt)) return;
+    const LuaTooltipPressScope tooltipPress(*this);
     selectionController_.BeginInteraction();
     pendingPlainSelectionScope_.clear();
     const bool touchPress = !snowdesktop::private_pointer::Active() && snowdesktop::touch_input::IsCurrentTouchInput();
@@ -60,6 +64,9 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
     // context stays alive until the menu loop returns. Do not replace it.
     if (rightButtonItemDrag_ ||
         (HasActiveContextMenuSession() && dragSession_.HasContext())) return;
+    luaDesktopContentPressed_ = false;
+    if (!handlingFloatingPopupInput_ && RouteDockBarWidgetPointer(handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_,
+        message, wp, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return;
     CancelPopupHover(true);
     BeginRenameClick(wp, POINT{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
     dockPressedClosedCollectionPopup_ = false;
@@ -75,7 +82,6 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
     ClearPopupDragTarget();
     pendingWidgetButtonAction_ = WidgetHit::None;
     pendingWidgetButtonClosedPopup_ = false;
-    POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
     folderReadWork_.Cancel(snowdesktop::folder_preview::kResolveWorkKey);
     if (HandleUsageGuidePointerDown(pt)) return;
     {
@@ -277,6 +283,13 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                 popupWidgetIndex_,
                 pressedDockCollectionWidgetIndex,
                 popupOwnedByPointDock);
+    // The renderer distinguishes its icons from its background on click. Let
+    // the owner handle that press while the native popup is still open.
+    const auto rendererPopupOwner = dockFolderPopupOpen_ ? FindWidgetIndexById(dockFolderPopupMappingWidgetId_) : popupWidgetIndex_;
+    const bool pressedOpenPopupRenderer = !pointDock && IsCollectionPopupInteractive() &&
+        rendererPopupOwner < widgets_.size() && widgets_[rendererPopupOwner].HasCollectionRenderer() &&
+        !IsPointOccludedByOpenPopup(pt) && HitTestStandaloneWidgetIndex(pt) == rendererPopupOwner &&
+        HitTestStandaloneWidget(rendererPopupOwner, pt) == WidgetHit::Content;
     bool collectionPopupClosedByPointerDown = false;
     HWND interactionCaptureHwnd = hwnd_;
     if (handlingFloatingDockInput_ &&
@@ -382,7 +395,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
         popupWidgetIndex_ < widgets_.size())
     {
         RECT popup = GetCollectionPopupRect(widgets_[popupWidgetIndex_]);
-        if (snowdesktop::floating_dock_rules::
+        if (!pressedOpenPopupRenderer && snowdesktop::floating_dock_rules::
                 ShouldCloseCollectionPopupOnPointerDown(
                     popupWidgetIndex_,
                     pressedDockCollectionWidgetIndex,
@@ -419,7 +432,11 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
         quickNavigationWasOpen &&
         !quickNavigation_->open;
 
-    if (HandlePageNavClick(pt)) return;
+    if (HandlePageNavClick(pt))
+    {
+        mouseDown_ = false;
+        return;
+    }
 
     bool ctrl = (wp & MK_CONTROL) != 0;
     const bool shift = (wp & MK_SHIFT) != 0;
@@ -437,7 +454,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
         else if (popupWidgetIndex_ < widgets_.size())
         {
             popupWidget = &widgets_[popupWidgetIndex_];
-            pressedPopupToggle = pressedOpenPopupDockToggle;
+            pressedPopupToggle = pressedOpenPopupDockToggle || pressedOpenPopupRenderer;
         }
         if (popupWidget && !pressedPopupToggle && !GetGroupPopupView())
         {
@@ -667,7 +684,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
     if (IsCollectionPopupInteractive() &&
         popupWidgetIndex_ < widgets_.size() &&
         !GetGroupPopupView() &&
-        !pressedOpenPopupDockToggle)
+        !pressedOpenPopupDockToggle && !pressedOpenPopupRenderer)
     {
         RECT popup = GetCollectionPopupRect(widgets_[popupWidgetIndex_]);
 
@@ -766,7 +783,9 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
             mouseDownHit_ = nullptr;
         marqueeWidgetIndex_ = popupWidgetIndex_;
         marqueeInitialScrollOffset_ = popupScrollOffset_;
-        mouseDownWidgetIndex_ = popupWidgetIndex_;
+        // The popup owns this press. Its item and marquee already carry the
+        // collection owner; the desktop renderer must not receive move or up.
+        mouseDownWidgetIndex_ = static_cast<size_t>(-1);
         snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
         InvalidateRect(hwnd_, nullptr, FALSE);
         SyncKeyboardNavFromSelection();
@@ -792,6 +811,19 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
     {
         if (dock->ContainsInteractivePoint(pt))
         {
+            namespace windowRules = snowdesktop::dock_window_rules;
+            using windowRules::DockClickAction;
+            const auto rememberWindowAction = [&](DockClickAction idleAction) {
+                // The real window can still report the state it had before
+                // its current transition. Lock the opposite intent at press.
+                if (dockWindowTransition_ && dockWindowTransition_->IsActiveFor(dockPressedTargetWindow_))
+                {
+                    dockPressedWindowAction_ = windowRules::ResolveDockTransitionClickAction(
+                        DockClickAction::None, true,
+                        dockWindowTransition_->GetDirection() == DockWindowTransitionDirection::Restore);
+                }
+                else dockPressedWindowAction_ = idleAction;
+            };
             if (const HWND title = dock->WindowTitleAtPoint(pt))
             {
                 dockPressedTitleWindow_ = title;
@@ -861,18 +893,16 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                     if (itemIndex < items_.size())
                     {
                         const DockWindowVisualState state = GetDockWindowVisualState(itemIndex);
-                        dockPressedWindowAction_ =
-                            snowdesktop::dock_window_rules::
-                                ResolveDockClickAction(
-                                    state != DockWindowVisualState::Closed,
-                                    state == DockWindowVisualState::Minimized,
-                                    state == DockWindowVisualState::Foreground);
                         const auto running = dockRunningWindows_.find(
                             DockItemWindowKey(items_[itemIndex]));
                         if (running != dockRunningWindows_.end() &&
                             IsWindow(running->second.window))
                             dockPressedTargetWindow_ =
                                 running->second.window;
+                        rememberWindowAction(windowRules::ResolveDockClickAction(
+                            state != DockWindowVisualState::Closed,
+                            state == DockWindowVisualState::Minimized,
+                            state == DockWindowVisualState::Foreground));
                     }
                 }
                 mouseDownHit_ = dockItem;
@@ -900,20 +930,20 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                     });
                 if (running != dockUnpinnedRunningApps_.end())
                 {
+                    const HWND target = dock->RunningWindowForMonitor(*running);
                     const bool hasLiveWindow =
-                        IsWindow(running->window) != FALSE;
+                        IsWindow(target) != FALSE;
                     const bool minimized =
                         hasLiveWindow
-                        ? IsIconic(running->window) != FALSE
+                        ? IsIconic(target) != FALSE
                         : running->minimized;
-                    using snowdesktop::dock_window_rules::DockClickAction;
-                    dockPressedWindowAction_ = running->minimizedThumbnail
-                        ? (minimized ? DockClickAction::Restore : DockClickAction::Activate)
-                        : snowdesktop::dock_window_rules::ResolveDockClickAction(
-                            true, minimized, running->foreground);
                     if (hasLiveWindow)
-                        dockPressedTargetWindow_ =
-                            running->window;
+                        dockPressedTargetWindow_ = target;
+                    const bool foreground = dockSettings_.runningAreaCurrentMonitorOnly
+                        ? target && target == ResolveDockSemanticForegroundWindow() : running->foreground;
+                    rememberWindowAction(running->minimizedThumbnail
+                        ? (minimized ? DockClickAction::Restore : DockClickAction::Activate)
+                        : windowRules::ResolveDockClickAction(true, minimized, foreground));
                 }
                 mouseDownHit_ = runningItem;
                 snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
@@ -929,12 +959,6 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                 if (dockPressedFrequentItem_ < items_.size())
                 {
                     const DockWindowVisualState state = GetDockWindowVisualState(dockPressedFrequentItem_);
-                    dockPressedWindowAction_ =
-                        snowdesktop::dock_window_rules::
-                            ResolveDockClickAction(
-                                state != DockWindowVisualState::Closed,
-                                state == DockWindowVisualState::Minimized,
-                                state == DockWindowVisualState::Foreground);
                     const auto running = dockRunningWindows_.find(
                         DockItemWindowKey(
                             items_[dockPressedFrequentItem_]));
@@ -942,6 +966,10 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
                         IsWindow(running->second.window))
                         dockPressedTargetWindow_ =
                             running->second.window;
+                    rememberWindowAction(windowRules::ResolveDockClickAction(
+                        state != DockWindowVisualState::Closed,
+                        state == DockWindowVisualState::Minimized,
+                        state == DockWindowVisualState::Foreground));
                 }
                 mouseDownHit_ = frequentItem;
                 snowdesktop::private_pointer::SetPointerCapture(interactionCaptureHwnd);
@@ -992,45 +1020,40 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
         }
     }
 
+    const auto beginWidgetGeometryDrag = [&](size_t index, WidgetHit hit) {
+        if (hit != WidgetHit::MoveHandle && hit != WidgetHit::ResizeHandle) return false;
+        if (IsPresentedStackStorage(widgets_[index]))
+            index = snowdesktop::lua_stack::Owner(widgets_, widgets_[index].id);
+        const auto& widget = widgets_[index];
+        const bool resize = hit == WidgetHit::ResizeHandle;
+        if (resize && widget.type == DesktopWidgetType::LuaStack &&
+            widget.minGridSpan.columns == widget.maxGridSpan.columns && widget.minGridSpan.rows == widget.maxGridSpan.rows)
+            return true;
+        const std::wstring ownerId = widget.id;
+        SelectWidgetOnly(index);
+        index = FindWidgetIndexById(ownerId);
+        if (index >= widgets_.size()) return true;
+        const auto& owner = widgets_[index];
+        widgetAction_ = resize ? WidgetAction::PendingResize : WidgetAction::PendingMove;
+        InvalidateDragStaticScene();
+        widgetDragOriginalCell_ = owner.gridCell;
+        widgetDragOriginalSpan_ = owner.gridSpan;
+        widgetPreviewCell_ = widgetDragOriginalCell_;
+        widgetPreviewSpan_ = widgetDragOriginalSpan_;
+        if (!resize) widgetDragAnchor_ = CaptureGridDragAnchor(owner.bounds, pt);
+        mouseDownWidgetIndex_ = index;
+        mouseDownHit_ = nullptr;
+        snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return true;
+    };
     for (size_t n = widgets_.size(); n > 0; --n)
     {
         size_t wi = n - 1;
         if (popupGroup) continue;
         WidgetHit wh = HitTestStandaloneWidget(wi, pt);
         if (wh == WidgetHit::None) continue;
-
-        if (wh == WidgetHit::ResizeHandle)
-        {
-            SelectWidgetOnly(wi);
-            widgetAction_ = WidgetAction::PendingResize;
-            InvalidateDragStaticScene();
-            widgetDragOriginalCell_ = widgets_[wi].gridCell;
-            widgetDragOriginalSpan_ = widgets_[wi].gridSpan;
-            widgetPreviewCell_ = widgetDragOriginalCell_;
-            widgetPreviewSpan_ = widgetDragOriginalSpan_;
-            mouseDownWidgetIndex_ = wi;
-            mouseDownHit_ = nullptr;
-            snowdesktop::private_pointer::SetPointerCapture(hwnd_);
-            InvalidateRect(hwnd_, nullptr, FALSE);
-            return;
-        }
-
-        if (wh == WidgetHit::MoveHandle)
-        {
-            SelectWidgetOnly(wi);
-            widgetAction_ = WidgetAction::PendingMove;
-            InvalidateDragStaticScene();
-            widgetDragOriginalCell_ = widgets_[wi].gridCell;
-            widgetDragOriginalSpan_ = widgets_[wi].gridSpan;
-            widgetPreviewCell_ = widgetDragOriginalCell_;
-            widgetPreviewSpan_ = widgetDragOriginalSpan_;
-            widgetDragAnchor_ = CaptureGridDragAnchor(widgets_[wi].bounds, pt);
-            mouseDownWidgetIndex_ = wi;
-            mouseDownHit_ = nullptr;
-            snowdesktop::private_pointer::SetPointerCapture(hwnd_);
-            InvalidateRect(hwnd_, nullptr, FALSE);
-            return;
-        }
+        if (beginWidgetGeometryDrag(wi, wh)) return;
 
         auto* luaContent = ResolveLuaWidgetContent(&widgets_[wi]);
         if (!luaContent) return;
@@ -1057,6 +1080,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
         snowdesktop::private_pointer::SetPointerCapture(hwnd_);
         if (widgetEngine_ && IsLuaDesktopSurface(widgets_[wi]))
         {
+            luaDesktopContentPressed_ = true;
             if (IsRectEmptyRect(luaFrame))
                 luaFrame = GetStandaloneWidgetFrameRect(widgets_[wi]);
             int localX = pt.x - luaFrame.left;
@@ -1082,9 +1106,6 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
     for (size_t wi = 0; wi < widgets_.size(); ++wi)
     {
         if (popupGroup && popupGroup->GetWidgetData() != &widgets_[wi]) continue;
-        if (desktopIconsHidden_ &&
-            !widgets_[wi].keepWhenDesktopHidden)
-            continue;
         WidgetContainer* wc = nullptr;
         for (auto& c : containers_)
         {
@@ -1092,7 +1113,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
             if (wc && wc->GetWidgetData() == &widgets_[wi]) break;
             wc = nullptr;
         }
-        if (!wc) continue;
+        if (!wc || !IsRetainedContainer(wc)) continue;
 
         WidgetHit wh = wc->HitTestWidget(pt);
         if (wh == WidgetHit::None) continue;
@@ -1168,38 +1189,8 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
             }
         }
 
-        if (wh == WidgetHit::ResizeHandle)
-        {
-            SelectWidgetOnly(wi);
-            widgetAction_ = WidgetAction::PendingResize;
-            InvalidateDragStaticScene();
-            widgetDragOriginalCell_ = widgets_[wi].gridCell;
-            widgetDragOriginalSpan_ = widgets_[wi].gridSpan;
-            widgetPreviewCell_ = widgetDragOriginalCell_;
-            widgetPreviewSpan_ = widgetDragOriginalSpan_;
-            mouseDownWidgetIndex_ = wi;
-            mouseDownHit_ = nullptr;
-            snowdesktop::private_pointer::SetPointerCapture(hwnd_);
-            InvalidateRect(hwnd_, nullptr, FALSE);
-            return;
-        }
-        else if (wh == WidgetHit::MoveHandle)
-        {
-            SelectWidgetOnly(wi);
-            widgetAction_ = WidgetAction::PendingMove;
-            InvalidateDragStaticScene();
-            widgetDragOriginalCell_ = widgets_[wi].gridCell;
-            widgetDragOriginalSpan_ = widgets_[wi].gridSpan;
-            widgetPreviewCell_ = widgetDragOriginalCell_;
-            widgetPreviewSpan_ = widgetDragOriginalSpan_;
-            widgetDragAnchor_ = CaptureGridDragAnchor(widgets_[wi].bounds, pt);
-            mouseDownWidgetIndex_ = wi;
-            mouseDownHit_ = nullptr;
-            snowdesktop::private_pointer::SetPointerCapture(hwnd_);
-            InvalidateRect(hwnd_, nullptr, FALSE);
-            return;
-        }
-        else if (wh == WidgetHit::SearchMoreBtn || wh == WidgetHit::CollapseToggleBtn ||
+        if (beginWidgetGeometryDrag(wi, wh)) return;
+        if (wh == WidgetHit::SearchMoreBtn || wh == WidgetHit::CollapseToggleBtn ||
                  wh == WidgetHit::GuideAddWidgetBtn ||
                  wh == WidgetHit::GuideDetailsBtn)
         {
@@ -1280,15 +1271,12 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
 
             if (memberItem)
             {
-                if (popupGroup == wc && widgets_[wi].type == DesktopWidgetType::CollectionGroup)
+                if (popupGroup == wc)
                 {
                     // The popup can rebuild the group's slots during this press.
-                    // Keep the icon binding alive until the popup press is cleared.
-                    if (auto* icon = dynamic_cast<DesktopIcon*>(memberItem))
-                    {
-                        popupMouseDownItem_ = std::make_unique<DesktopIcon>(*icon);
-                        memberItem = popupMouseDownItem_.get();
-                    }
+                    popupMouseDownItem_ = ScrollingItemWidget::CopyMemberForPress(*memberItem);
+                    if (!popupMouseDownItem_) return;
+                    memberItem = popupMouseDownItem_.get();
                 }
                 const std::wstring selectionScope = GetWidgetSelectionScope(wi);
                 const std::wstring selectionKey = GetItemSelectionKey(memberItem);
@@ -1340,7 +1328,8 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp)
         else if (wh == WidgetHit::CollectionOpenBtn)
         {
             const bool desktopCollection = !handlingFloatingPopupInput_ && !handlingFloatingDockInput_ &&
-                widgets_[wi].type == DesktopWidgetType::Collection && !IsGroupedWidget(widgets_[wi]) &&
+                widgets_[wi].type == DesktopWidgetType::Collection &&
+                (!IsGroupedWidget(widgets_[wi]) || IsPresentedStackStorage(widgets_[wi])) &&
                 !dragSession_.HasContext() && !dragDropController_.IsTransportActive() &&
                 widgetAction_ == WidgetAction::None && !marqueeActive_;
             if (desktopCollection)

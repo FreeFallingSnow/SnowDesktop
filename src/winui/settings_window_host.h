@@ -4,7 +4,6 @@
 #include "settings/settings_fwd.h"
 #include "settings_window_host_options.h"
 
-#include <functional>
 #include <memory>
 #include <string>
 
@@ -78,8 +77,6 @@ public:
 
     [[nodiscard]] bool IsHotkeyCaptureActive() const noexcept;
     void CaptureRegisteredHotkey(UINT modifiers, UINT virtualKey);
-
-    void ShowExitConfirmation(std::function<void(bool)> completed);
 
     [[nodiscard]] bool IsInitialized() const noexcept;
     [[nodiscard]] bool IsVisible() const noexcept;

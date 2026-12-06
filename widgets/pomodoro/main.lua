@@ -3,14 +3,23 @@ local sound = resource.audio("sound")
 -- pomodoro/main.lua - API v2 Pomodoro timer with background deadlines
 local DEFAULT_WORK_COLOR = 0xFF6347
 local DEFAULT_BREAK_COLOR = 0x4ECDC4
+local PANEL_WIDTH = 380
+local PANEL_HEIGHT = 280
+local hasBar = widget.hasFeature("widget.bar")
+local hasBarDrawing = hasBar and widget.hasFeature("draw.glyph") and
+    widget.hasFeature("draw.text.inkAlignment")
+local hasDockPanel = hasBarDrawing and widget.hasFeature("widget.panel") and
+    widget.hasFeature("view.surface.panel")
 
 local fluent = {
     speaker = utf8.char(0xEB42), -- speaker_2_20_regular
     play = utf8.char(0xF605),
-    pause = utf8.char(0xF8AE),
+    pause = utf8.char(0xF5A1),
     stop = utf8.char(0xF72A),
     next = utf8.char(0xF569),
     reset = utf8.char(0xF19F),
+    timer = utf8.char(0xED88),
+    coffee = utf8.char(0xF3C4),
 }
 
 local descriptor
@@ -392,6 +401,84 @@ local function stateLabel(state)
     return l10n.tr("lua_widget.pomodoro.state_idle")
 end
 
+local function primaryAction(state)
+    if state == "idle" then
+        return "pomodoro.start", l10n.tr("lua_widget.pomodoro.start"), fluent.play
+    elseif state == "paused" then
+        return "pomodoro.resume", l10n.tr("lua_widget.pomodoro.resume"), fluent.play
+    end
+    return "pomodoro.pause", l10n.tr("lua_widget.pomodoro.pause"), fluent.pause
+end
+
+local function barSize(context)
+    local thickness = context.logicalSize.height
+    if context.orientation == "vertical" then
+        return math.max(thickness, 32)
+    end
+    return math.max(thickness, 56 + math.min(thickness, 48) * 0.5)
+end
+
+local function renderBar(context)
+    local width, height = layout.width(), layout.height()
+    local vertical = context.orientation == "vertical"
+    local thickness = vertical and width or height
+    local scale = context.dpi.scaleX
+    local state = getState()
+    local dock = context.surface == "dock"
+    local timeText = formatTime(remainingSeconds(loadConfig(), nowSeconds()))
+    local color = widget.theme().contentTheme == 1 and 0x202020 or 0xFFFFFF
+    local icon = state == "paused" and fluent.pause or
+        (state == "break" and fluent.coffee or fluent.timer)
+    local action, actionLabel, actionIcon = primaryAction(state)
+    if dock then icon = actionIcon end
+
+    local iconSize = math.min(16 * scale, thickness * (vertical and 0.40 or 0.58))
+    local font = math.min(13 * scale, thickness * (vertical and 0.37 or 0.54))
+    local inset = math.min(6 * scale, width * 0.12)
+    local left = vertical and inset or inset * 2 + iconSize
+    local textWidth = math.max(1, width - left - inset)
+    local measured = draw.measureText(timeText, font, 0, true).width
+    font = font * math.min(1, textWidth / math.max(1, measured + scale))
+    draw.glyph(icon, vertical and width / 2 or inset + iconSize / 2,
+        vertical and height * 0.29 or height / 2, iconSize, color, "fluent")
+    draw.text(left + textWidth / 2, vertical and height * 0.73 or height / 2,
+        timeText, font, color, textWidth, true, true, nil, nil, nil,
+        { x = "center", y = "center" })
+
+    local hasTooltip = widget.hasFeature("interaction.tooltip")
+    local stateText = stateLabel(state) .. " · " .. timeText
+    local function registerRegion(key, x, y, w, h, click, label, tooltip)
+        interaction.region({
+            key = key,
+            shape = { type = "rect", x = x, y = y, width = w, height = h },
+            cursor = "hand",
+            events = {
+                click = click and { id = click } or nil,
+                contextMenu = { id = "pomodoro.menu", scope = "component" },
+            },
+            accessibility = label and { role = "button", label = label } or nil,
+            tooltip = hasTooltip and tooltip or nil,
+        })
+    end
+
+    if dock and hasDockPanel then
+        local splitX = vertical and 0 or math.min(left, width * 0.45)
+        local splitY = vertical and height * 0.48 or 0
+        registerRegion("pomodoro.bar.quickAction", 0, 0,
+            vertical and width or splitX, vertical and splitY or height,
+            action, actionLabel, actionLabel)
+        local panelLabel = l10n.tr("lua_widget.pomodoro.open_panel")
+        registerRegion("pomodoro.bar.openPanel", splitX, splitY,
+            width - splitX, height - splitY,
+            "pomodoro.openPanel", panelLabel, panelLabel .. " · " .. stateText)
+    elseif dock then
+        registerRegion("pomodoro.bar", 0, 0, width, height,
+            action, actionLabel, actionLabel .. " · " .. stateText)
+    else
+        registerRegion("pomodoro.bar", 0, 0, width, height, nil, nil, stateText)
+    end
+end
+
 local function buildView(context)
     loadStyle()
     local config = loadConfig()
@@ -414,7 +501,9 @@ local function buildView(context)
         completedInSet = config.longBreakInterval
     end
 
-    local vertical = height > width * 1.05
+    local inPanel = context.surface == "panel" or context.surface == "popover"
+    local panelInkAligned = inPanel and widget.hasFeature("view.text.inkAlignment") or nil
+    local vertical = inPanel or height > width * 1.05
     local short = math.min(width, height)
     local padding = short * 0.06
     local availableWidth = width - padding * 2
@@ -422,9 +511,9 @@ local function buildView(context)
     local majorGap = short * 0.07
     local buttonGap = short * 0.03
     local statusHeight = short * 0.14
-    local timeFont = short * 0.20
+    local timeFont = short * (inPanel and 0.24 or 0.20)
     local progressHeight = short * 0.025
-    local buttonHeight = short * 0.22
+    local buttonHeight = short * (inPanel and 0.20 or 0.22)
 
     local subline = ""
     if activePhase == "work" then
@@ -448,6 +537,10 @@ local function buildView(context)
             fontSize = actionFont,
             bold = primary,
             textAlign = "center",
+            verticalAlign = inPanel and "center" or nil,
+            textInkAligned = panelInkAligned,
+            textWrap = inPanel and "wrap" or nil,
+            maxLines = inPanel and 2 or nil,
             action = { id = id },
             events = {
                 contextMenu = { id = "pomodoro.menu", scope = "component" },
@@ -466,21 +559,15 @@ local function buildView(context)
         })
     end
 
-    local primaryAction
+    local primaryId, primaryLabel = primaryAction(state)
     local secondaryAction
     if state == "idle" then
-        primaryAction = { "pomodoro.start",
-            l10n.tr("lua_widget.pomodoro.start") }
         secondaryAction = { "pomodoro.reset",
             l10n.tr("lua_widget.pomodoro.reset_count") }
     elseif state == "paused" then
-        primaryAction = { "pomodoro.resume",
-            l10n.tr("lua_widget.pomodoro.resume") }
         secondaryAction = { "pomodoro.stop",
             l10n.tr("lua_widget.pomodoro.stop") }
     else
-        primaryAction = { "pomodoro.pause",
-            l10n.tr("lua_widget.pomodoro.pause") }
         secondaryAction = { "pomodoro.skip",
             l10n.tr("lua_widget.pomodoro.skip") }
     end
@@ -508,7 +595,8 @@ local function buildView(context)
     infoWidth = math.max(infoWidth, requiredTimeWidth)
     local timeHeight = timeFont * 1.18
     local statusFont = math.min(short * 0.055, infoWidth * 0.075)
-    actionFont = math.min(short * 0.065, actionWidth * 0.15)
+    local buttonWidth = inPanel and (actionWidth - buttonGap) / 2 or actionWidth
+    actionFont = math.min(short * 0.065, buttonWidth * 0.15)
     local progressWidth = infoWidth * 0.76
 
     local status = view.badge({
@@ -520,6 +608,8 @@ local function buildView(context)
         fontSize = statusFont,
         bold = true,
         textAlign = "center",
+        verticalAlign = inPanel and "center" or nil,
+        textInkAligned = panelInkAligned,
         style = {
             background = palette.statusSurface,
             foreground = accent,
@@ -536,6 +626,8 @@ local function buildView(context)
         fontSize = timeFont,
         bold = true,
         textAlign = "center",
+        verticalAlign = inPanel and "center" or nil,
+        textInkAligned = panelInkAligned,
         textWrap = "noWrap",
         overflowText = "clip",
         letterSpacing = timeLetterSpacing,
@@ -572,26 +664,29 @@ local function buildView(context)
         justifyContent = "center",
         children = { status, timer, progressBar },
     })
-    local actions = view.column({
+    local actionLayout = inPanel and view.row or view.column
+    local actions = actionLayout({
         key = "pomodoro.actions",
         width = actionWidth,
-        height = buttonHeight * 2 + buttonGap,
+        height = inPanel and buttonHeight or buttonHeight * 2 + buttonGap,
         gap = buttonGap,
         alignItems = "stretch",
         justifyContent = "center",
         children = {
-            actionButton(primaryAction[1], primaryAction[2], buttonHeight,
+            actionButton(primaryId, primaryLabel, buttonHeight,
                 accent, palette.text, true),
             actionButton(secondaryAction[1], secondaryAction[2], buttonHeight,
                 palette.button, palette.muted, false),
         },
     })
 
+    -- The popup header already moves the content area below the frame center.
+    -- Leave a little extra room below the controls to center the countdown.
     local content = {
         key = "pomodoro.surface",
         width = "fill",
         height = "fill",
-        padding = padding,
+        padding = inPanel and { horizontal = padding, top = padding, bottom = padding + infoGap } or padding,
         gap = majorGap,
         alignItems = "center",
         justifyContent = "center",
@@ -630,12 +725,17 @@ local function event(_context, model, value)
         updateTitle()
         return
     end
-    if value.kind == "action" and value.id == "pomodoro.sound" then
+    if value.kind ~= "action" then return end
+    if value.id == "pomodoro.openPanel" and hasDockPanel then
+        widget.openPanel({
+            title = l10n.tr("lua_widget.pomodoro.name"),
+            width = PANEL_WIDTH,
+            height = PANEL_HEIGHT,
+        })
+    elseif value.id == "pomodoro.sound" then
         storage.set("soundEnabled", not soundEnabled())
         widget.invalidate()
-        return
-    end
-    if value.kind == "action" then
+    else
         dispatchAction(model, value.id)
     end
 end
@@ -735,6 +835,16 @@ descriptor = {
     settings = settings,
     setup = setup,
     view = buildView,
+    panel = hasDockPanel and buildView or nil,
+    statusBar = hasBarDrawing and widget.hasFeature("view.surface.popover") and {
+        glyph = fluent.timer,
+        size = barSize,
+        render = renderBar,
+        panel = buildView,
+        panelWidth = PANEL_WIDTH,
+        panelHeight = PANEL_HEIGHT,
+    } or nil,
+    dock = hasBarDrawing and { size = barSize, render = renderBar } or nil,
     event = event,
     menu = menu,
     migrateStorage = migrateStorage,

@@ -125,9 +125,16 @@ LRESULT CALLBACK DesktopPassthroughIndicator::WindowProc(HWND window,
     case WM_MOUSEMOVE:
         if (self)
         {
+            RECT client{};
+            GetClientRect(window, &client);
+            POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            if (!PtInRect(&client, point))
+            {
+                self->tooltip_.Hide();
+                return 0;
+            }
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
             snowdesktop::private_pointer::TrackLeave(&track);
-            POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
             ClientToScreen(window, &point);
             self->tooltip_.Configure(window, self->composition_.Get(), self->text_.Get(), NativeTooltipAppearance());
             self->tooltip_.SetTarget("passthrough-edge", self->hint_, {point.x, point.y, point.x + 1, point.y + 1});
@@ -137,7 +144,6 @@ LRESULT CALLBACK DesktopPassthroughIndicator::WindowProc(HWND window,
         if (self) self->tooltip_.Hide();
         return 0;
     case WM_LBUTTONDOWN:
-        if (self) self->tooltip_.Hide();
         snowdesktop::private_pointer::SetPointerCapture(window);
         return 0;
     case WM_LBUTTONUP:

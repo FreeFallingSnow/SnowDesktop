@@ -2,6 +2,7 @@
 
 #include "window_capabilities.h"
 #include "window_support_protocol.h"
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -10,6 +11,21 @@
 
 namespace snowdesktop::window_support
 {
+class ShowDesktopCompletion final
+{
+public:
+    ~ShowDesktopCompletion();
+    bool Wait(DWORD timeout, bool dispatchSentMessages = false) const;
+
+private:
+    friend class Runtime;
+    ShowDesktopCompletion();
+    void Complete(bool prepared);
+
+    HANDLE event_ = nullptr;
+    std::atomic_bool prepared_ = false;
+};
+
 // One instance belongs to the real desktop host. Settings processes receive
 // the status over existing settings IPC and never inspect their own token.
 class Runtime final
@@ -43,6 +59,8 @@ public:
     void SetStatusChangedHandler(std::function<void()> handler);
     bool RequestPinAuthorization(HWND target);
     bool Submit(protocol::Request request, Completion completion = {});
+    std::shared_ptr<ShowDesktopCompletion> PrepareShowDesktop(
+        protocol::ShowDesktopPreparation preparation, bool alignOnly = false);
     void Configure(bool enabled, HWND owner, std::function<void(DWORD)> completion);
     protocol::Response HelperSnapshot() const;
 private:

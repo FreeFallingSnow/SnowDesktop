@@ -1,19 +1,23 @@
 #pragma once
 #include "status_bar_appearance.h"
+#include "status_bar_widgets.h"
 #include "dock/merged_dock_presentation.h"
 #include <windows.h>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 #include <optional>
+#include <span>
 
 struct IDCompositionDesktopDevice;
 struct IDCompositionAnimation;
 struct IDWriteFactory;
 struct ID2D1DeviceContext;
 struct ID2D1Device;
+class DesktopBackdropCompositor;
 namespace snowdesktop
 {
 struct PanelBackdropIcon;
@@ -29,11 +33,14 @@ struct TrayDragFeedback
 };
 enum class StatusBarAction { Calendar, Tray, Network, Audio, Power, ControlCenter, Settings, Menu, QuickSearch, SystemMenu, None, Notifications, Cpu, Memory, Gpu, Traffic, Dismiss, SystemControlCenter, TaskView, SystemCalendar, InputMethod, InputMethodMenu, InputMethodPanel,
     MenuTime, MenuTray, MenuNetwork, MenuAudio, MenuPower, MenuControlCenter, MenuQuickSearch, MenuSystem, MenuTaskView, MenuCpu, MenuMemory, MenuGpu, MenuTraffic, SystemInputMethodPanel, ShowDesktop,
-    MenuInputMethod, MenuNotifications, MenuForegroundAppName };
+    MenuInputMethod, MenuNotifications, MenuForegroundAppName, TrayDragHover,
+    ProcessorPower, DiskIo, MenuProcessorPower, MenuDiskIo, Widget, MenuShowDesktop, ExitGameMode };
 inline bool IsStatusBarContextMenuAction(StatusBarAction action)
 {
     return action == StatusBarAction::Menu || action == StatusBarAction::MenuInputMethod ||
         action == StatusBarAction::MenuNotifications || action == StatusBarAction::MenuForegroundAppName ||
+        action == StatusBarAction::MenuProcessorPower || action == StatusBarAction::MenuDiskIo ||
+        action == StatusBarAction::MenuShowDesktop ||
         (action >= StatusBarAction::MenuTime && action <= StatusBarAction::MenuTraffic);
 }
 struct StatusBarMonitor
@@ -51,7 +58,11 @@ struct StatusBarDockState
     HWND window = nullptr; // Visible merged content window, never owned by bar.
     RECT inputBounds{}; // Screen pixels, only for a visible merged Dock.
     bool interacting = false; // This monitor's bar-owned activation/menu/panel.
-    RECT adjacentDockBounds{}; // Visible separate edge Dock panel, in screen pixels.
+    RECT adjacentDockBounds{}; // Compatible registered Dock, in screen pixels.
+    DesktopBackdropCompositor* adjacentBackdrop = nullptr;
+    std::uintptr_t adjacentBackdropOwner = 0;
+    ID2D1Device* adjacentBackdropDevice = nullptr;
+    RECT mergedDockBounds{}; // Resting content bounds of the merged Dock, in screen pixels.
 };
 struct StatusBarKeyboardTarget
 {
@@ -70,6 +81,9 @@ public:
     using Error = std::function<void(const std::wstring&)>;
     using DrawBackground = std::function<void(ID2D1DeviceContext*, RECT,
         const PersonalizationSettings&, float)>;
+    using WidgetItemsProvider = std::function<std::vector<StatusBarWidgetItem>(HMONITOR, bool, UINT, int)>;
+    using WidgetPointerHandler = std::function<bool(HWND, UINT, WPARAM, POINT, std::wstring_view, RECT, RECT)>;
+    using WidgetDropMeasure = std::function<LONG(WidgetBarPosition, HMONITOR, UINT, int)>;
     StatusBar(std::shared_ptr<widget_runtime::WidgetSystemDataProvider> data,
         Activate activate, Hidden hidden, Error error, DrawBackground drawBackground,
         std::shared_ptr<tray::Service> sharedTray = {});
@@ -81,11 +95,12 @@ public:
         const std::vector<StatusBarMonitor>& monitors,
         IDCompositionDesktopDevice* composition, IDWriteFactory* text,
         const PersonalizationSettings* tooltipAppearance = nullptr,
-        DrawBackground drawTooltipBackground = {});
+        DrawBackground drawTooltipBackground = {}, std::size_t physicalMonitorCount = 0);
     void Close();
     // Host startup gate: reserve and prepare geometry while the desktop's
     // first frame is hidden. Merged strips still follow Dock presentation.
     void SetPresentationEnabled(bool enabled);
+    void SetGameModeMasks(bool dockWidgets, bool information);
     // Shell Show Desktop (Win+D) transition, owned by the host's shared
     // foreground evidence. While active the bar refuses external hides and
     // keeps its presentation band instead of following the other windows.
@@ -143,10 +158,23 @@ public:
     void SetSharedTray(std::shared_ptr<tray::Service> service);
     void SetTrayDragHandlers(std::function<void(const StatusBarSettings&)> changed,
         std::function<bool(std::string_view, POINT)> dropOutside);
-    void SetMetricOrderChanged(std::function<void(std::vector<std::string>)> changed);
+    using OrderChanged = std::function<void(std::vector<std::string>, std::optional<StatusBarAppNameAnchors>)>;
+    void SetMetricOrderChanged(OrderChanged changed);
+    void SetLeftOrderChanged(OrderChanged changed);
+    void SetAppNameOrderChanged(std::function<void(std::string before, std::string after)> changed);
+    void SetOrderDragHint(std::function<void(std::optional<POINT>, bool revealHidden)> hint);
     bool DropTrayIcon(std::string_view key, POINT screen);
     bool PreviewTrayDrop(std::string_view key, POINT screen);
+    bool IsTrayDragCapture(HWND capture) const;
     void SetTrayDragFeedback(TrayDragFeedback feedback);
+    void SetWidgetCallbacks(WidgetItemsProvider items, std::function<bool()> revealActive, WidgetPointerHandler pointer);
+    void RefreshWidgets(bool dockOnly = false, HMONITOR monitor = nullptr);
+    void RefreshDockWidgetFrame(HMONITOR monitor, std::wstring_view widgetId, RECT localDamage);
+    bool IsMetricOrderRevealActive() const;
+    std::optional<BarWidgetDropTarget> FindWidgetDropTarget(POINT screen,
+        std::wstring_view sourceId, BarWidgetDropCapabilities allowed, const WidgetDropMeasure& measure = {}) const;
+    void SetWidgetDropPreview(const BarWidgetDropTarget* target, std::wstring_view sourceId = {},
+        BarWidgetDropCapabilities guides = {});
     // Actual panel visibility, not the last click; monitor-local and UI-thread only.
     void SetTrayExpanded(HMONITOR monitor, bool expanded);
     std::optional<RECT> MergedDockArea(HMONITOR monitor) const;
@@ -156,6 +184,10 @@ public:
     void ApplyMergedDockIconGlass(HMONITOR monitor, ID2D1Device* drawDevice,
         std::vector<PanelBackdropIcon>& screenIcons);
     void SetDockChanged(std::function<void(bool geometry)> changed);
+    bool RepairReservedLayers(HMONITOR monitor, bool reenterBand);
+    void SetMergedDockContentBounds(HMONITOR monitor, RECT screenBounds);
+    void RefreshAdjacentDockEdge(HMONITOR monitor);
+    HWND RegisteredAppBarWindow(HMONITOR monitor) const;
     // Host-private selection boundary for pointer presses, including tray icons
     // and merged blank background. Does not activate the no-activate bar.
     void SetPointerPressed(std::function<void()> pressed);

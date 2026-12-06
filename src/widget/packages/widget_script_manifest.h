@@ -47,6 +47,7 @@ struct LuaWidgetManifest
         int minLength = -1;
         int maxLength = -1;
         bool required = false;
+        bool dynamicOptions = false;
         std::optional<SettingCondition> showWhen;
         std::optional<SettingCondition> enabledWhen;
         std::vector<std::string> options;
@@ -73,6 +74,10 @@ struct LuaWidgetManifest
         std::optional<SettingCondition> showWhen;
     };
     bool hasManifest = false;          ///< 是否存在清单文件
+    bool extendsCollection = false;
+    bool acceptsStorageSources = false;
+    snowdesktop::widget::CollectionMenuVisibility collectionMenu;
+    std::optional<snowdesktop::widget::CollectionDropCreation> autoCreateOnDrop;
     int schemaVersion = 0;             ///< 组件包清单版本
     std::string packageId;             ///< 不可变组件包 UUID
     std::string slug;                  ///< 人类可读短名称

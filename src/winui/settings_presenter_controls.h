@@ -10,6 +10,7 @@
 #include <winrt/Microsoft.UI.Xaml.h>
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.h>
+#include <winrt/Windows.UI.Text.h>
 
 #include <algorithm>
 #include <chrono>
@@ -35,6 +36,8 @@ inline constexpr double kSettingResetWidth = 32.0;
 inline constexpr double kSettingControlGap = 8.0;
 inline constexpr double kSettingLabelMinWidth = 180.0;
 inline constexpr double kSettingColumnGap = 24.0;
+inline constexpr double kSettingsSectionSpacing = 24.0;
+inline constexpr double kSettingsHeadingGap = 8.0;
 inline constexpr std::chrono::milliseconds kContinuousPreviewInterval{33};
 
 // A closed InfoBar hides its template but still participates in StackPanel
@@ -114,8 +117,8 @@ template <typename Surface>
 inline void StyleSettingsCard(const Surface& surface)
 {
     surface.Resources().Insert(winrt::box_value(L"SnowDesktopSettingsCard"), winrt::box_value(true));
-    surface.Padding({16.0, 16.0, 16.0, 16.0});
-    surface.MinHeight(68.0);
+    surface.Padding({16.0, 14.0, 16.0, 14.0});
+    surface.MinHeight(64.0);
     surface.CornerRadius({4.0, 4.0, 4.0, 4.0});
     surface.BorderThickness({1.0, 1.0, 1.0, 1.0});
     surface.ClearValue(surface.template try_as<muxc::Grid>()
@@ -139,8 +142,8 @@ inline void StyleSettingsSubrow(const Surface& surface,
 {
     const auto cardKey = winrt::box_value(L"SnowDesktopSettingsCard");
     if (surface.Resources().HasKey(cardKey)) surface.Resources().Remove(cardKey);
-    surface.Padding({16.0 + indent, 8.0, 16.0, 8.0});
-    surface.MinHeight(52.0);
+    surface.Padding({16.0 + indent, 7.0, 16.0, 7.0});
+    surface.MinHeight(50.0);
     surface.CornerRadius({0.0});
     surface.BorderThickness({0.0, first ? 0.0 : 1.0, 0.0, 0.0});
     surface.ClearValue(surface.template try_as<muxc::Grid>()
@@ -195,26 +198,72 @@ inline void UpdateSettingsSubrows(const muxc::StackPanel& panel,
 // PowerToys SettingsGroup separates the section heading from the surface.
 // Keep the stable outer element for visibility/focus ownership; only the body
 // is a card. Rows inside it share one surface and one horizontal inset.
+inline void StyleSettingsSectionHeading(const muxc::TextBlock& heading)
+{
+    heading.FontSize(14.0);
+    heading.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
+    heading.TextWrapping(mux::TextWrapping::Wrap);
+    heading.Margin({0.0});
+    muxa::AutomationProperties::SetHeadingLevel(heading,
+        muxa::Peers::AutomationHeadingLevel::Level2);
+}
+
+inline muxc::StackPanel SettingsSection(const mux::FrameworkElement& heading, const mux::UIElement& body)
+{
+    muxc::StackPanel group;
+    group.Spacing(kSettingsHeadingGap);
+    if (heading)
+    {
+        if (const auto text = heading.try_as<muxc::TextBlock>())
+            StyleSettingsSectionHeading(text);
+        else
+            heading.Margin({0.0});
+        group.Children().Append(heading);
+    }
+    group.Children().Append(body);
+    return group;
+}
+
 inline muxc::Border InitializeSettingsGroup(const muxc::Border& root,
     const mux::FrameworkElement& heading, const muxc::StackPanel& body,
     const mux::Style& style, bool paddedBody = false)
 {
-    muxc::StackPanel group;
-    group.Spacing(8.0);
-    if (heading)
-    {
-        heading.Margin({0.0, 0.0, 0.0, 0.0});
-        muxa::AutomationProperties::SetHeadingLevel(heading,
-            muxa::Peers::AutomationHeadingLevel::Level2);
-        group.Children().Append(heading);
-    }
     muxc::Border surface;
     if (style) surface.Style(style);
     if (!paddedBody) surface.Padding({0.0, 0.0, 0.0, 0.0});
     surface.Child(body);
-    group.Children().Append(surface);
-    root.Child(group);
+    root.Child(SettingsSection(heading, surface));
     return surface;
+}
+
+inline void StyleSettingsExpanderHeader(const muxc::Expander& expander, bool inlineSurface = false)
+{
+    expander.Loaded([inlineSurface](const auto& sender, const auto&) {
+        const auto disclosure = sender.template as<muxc::Expander>();
+        (void)disclosure.ApplyTemplate();
+        const auto normal = winrt::Windows::UI::Text::FontWeights::Normal();
+        const auto style = [inlineSurface, normal](const auto& self, const mux::DependencyObject& node, bool inHeader) -> void {
+            if (const auto border = node.try_as<muxc::Border>(); border && border.Name() == L"ExpanderContent")
+            {
+                if (inlineSurface)
+                {
+                    border.BorderThickness({0, 0, 0, 0});
+                    border.Background(nullptr);
+                }
+                return;
+            }
+            if (const auto header = node.try_as<muxc::Control>(); header && header.Name() == L"ExpanderHeader")
+            {
+                header.FontWeight(normal);
+                inHeader = true;
+            }
+            if (inHeader)
+                if (const auto text = node.try_as<muxc::TextBlock>()) text.FontWeight(normal);
+            for (int index = 0; index < muxm::VisualTreeHelper::GetChildrenCount(node); ++index)
+                self(self, muxm::VisualTreeHelper::GetChild(node, index), inHeader);
+        };
+        style(style, disclosure, false);
+    });
 }
 
 // A disclosure embedded in an existing settings surface keeps native keyboard
@@ -232,17 +281,7 @@ inline void StyleInlineSettingsExpander(const muxc::Expander& expander)
         L"ExpanderHeaderBorderPointerOverBrush", L"ExpanderHeaderBorderPressedBrush",
         L"ExpanderHeaderDisabledBorderBrush"})
         expander.Resources().Insert(winrt::box_value(key), transparent);
-    expander.Loaded([](const auto& sender, const auto&) {
-        const auto disclosure = sender.template as<muxc::Expander>();
-        (void)disclosure.ApplyTemplate();
-        const auto flatten = [](const auto& self, const mux::DependencyObject& node) -> void {
-            if (const auto border = node.try_as<muxc::Border>(); border && border.Name() == L"ExpanderContent")
-            { border.BorderThickness({0, 0, 0, 0}); border.Background(nullptr); return; }
-            for (int index = 0; index < muxm::VisualTreeHelper::GetChildrenCount(node); ++index)
-                self(self, muxm::VisualTreeHelper::GetChild(node, index));
-        };
-        flatten(flatten, disclosure);
-    });
+    StyleSettingsExpanderHeader(expander, true);
 }
 
 // A straight divider belongs to the parent card, outside the native Expander

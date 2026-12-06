@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <functional>
 #include <filesystem>
+#include <optional>
 #include <string_view>
 
 namespace snowdesktop::window_support
@@ -16,6 +17,13 @@ struct AuthorizationResult
 };
 std::string_view HelperImplementationId() noexcept;
 bool HelperImplementationChanged(const std::filesystem::path& installedDirectory) noexcept;
+struct InstalledDockHookImages
+{
+    std::filesystem::path native;
+    std::filesystem::path wow64;
+};
+std::optional<InstalledDockHookImages> ReadInstalledDockHookImages(const std::filesystem::path& directory);
+bool IsDockHookImageName(std::wstring_view name, bool wow64) noexcept;
 AuthorizationResult QueryAuthorization() noexcept;
 DWORD StartAuthorizedHelper() noexcept;
 bool AuthorizationTaskUserMatches(std::wstring_view user) noexcept;

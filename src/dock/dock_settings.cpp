@@ -8,6 +8,7 @@
 #include "dock_fullscreen_policy.h"
 #include "dock_tray_rules.h"
 #include "platform/runtime_module_policy.h"
+#include "platform/explorer_shell_launch.h"
 #include "settings/animation_settings.h"
 #include <cmath>
 #include "theme/personalization.h"
@@ -30,6 +31,7 @@
 #include "diagnostics/diagnostic_log.h"
 #include "platform/operation_feedback.h"
 #include "diagnostics/performance_trace.h"
+#include "ui/render/graphics_device_recovery.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -101,6 +103,26 @@ PersonalizationSettings ResolveDockRuleAppearance(const DockSettings& settings,
         rule.appearancePreset == kAppearancePresetCustom ? rule.appearance : MakeAppearancePreset(rule.appearancePreset);
     value.cornerRadius = settings.followComponentCornerRadius ? global.cornerRadius : settings.cornerRadius;
     return value;
+}
+
+PersonalizationSettings ResolveDockMonitorAppearance(const DockSettings& settings,
+    const PersonalizationSettings& global, BarMonitorRole role, bool appWindow, bool maximized)
+{
+    using namespace snowdesktop;
+    static const BarMonitorThemes first;
+    const auto& themes = role == BarMonitorRole::First ? first :
+        role == BarMonitorRole::Last ? settings.lastMonitorThemes : settings.otherMonitorThemes;
+    const auto scene = ActiveBarThemeScene(themes, appWindow, maximized,
+        settings.appWindow.enabled, settings.maximizedWindow.enabled);
+    const auto& selection = themes.At(scene);
+    if (!selection && scene != BarThemeScene::Default)
+        return ResolveDockRuleAppearance(settings,
+            scene == BarThemeScene::MaximizedWindow ? settings.maximizedWindow : settings.appWindow, global);
+    const auto& theme = BarThemeUsesScreenDefault(selection) ? themes.defaultTheme : selection;
+    if (!theme) return ResolveDockAppearance(settings, global);
+    auto appearance = ResolveBarMonitorTheme(*theme, global);
+    appearance.cornerRadius = settings.followComponentCornerRadius ? global.cornerRadius : settings.cornerRadius;
+    return appearance;
 }
 
 void SelectDockAppearance(DockSettings& settings, bool followGlobal,
@@ -213,7 +235,7 @@ void ReadDynamicRule(const std::string& text, const char* prefix,
     if (ReadDoubleField(text, key("Mode").c_str(), value))
     {
         rule.themeMode = static_cast<SystemTaskbarThemeMode>(
-            std::clamp(static_cast<int>(value), 0, 9));
+            std::clamp(static_cast<int>(value), 0, kSystemTaskbarThemeModeCount - 1));
     }
     if (ReadDoubleField(text, key("ContentTheme").c_str(), value))
         rule.contentTheme = std::clamp(static_cast<int>(value), -1, 1);
@@ -659,24 +681,31 @@ public:
         if (primaryTaskbar)
             GetWindowThreadProcessId(primaryTaskbar, &explorerProcessId);
 
-        // TAP can fail after the native attach acknowledged. Surface that
-        // asynchronous failure even when the settings page is not open.
+        // TAP can fail after the native attach acknowledged.
+        const DWORD appearanceError = static_cast<DWORD>(state_->lastError);
         if (hookEnabled && appearanceEnabled && state_->enabled && state_->appearanceEnabled &&
             state_->status == snowdesktop::taskbar_hook::kStatusFailed &&
             state_->ownerProcessId == GetCurrentProcessId() &&
             state_->explorerProcessId == explorerProcessId &&
             (!appearanceFailureReported_ || reportedFailureExplorer_ != explorerProcessId ||
-                reportedFailureError_ != static_cast<DWORD>(state_->lastError)))
+                reportedFailureError_ != appearanceError))
         {
             const std::wstring diagnostic = L"[TaskbarAppearance] failed; explorerPid=" + std::to_wstring(explorerProcessId) +
-                L" stage=" + std::to_wstring(state_->diagnosticStage) + L" error=" + std::to_wstring(state_->lastError);
+                L" stage=" + std::to_wstring(state_->diagnosticStage) + L" error=" +
+                std::to_wstring(static_cast<HRESULT>(appearanceError));
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Taskbar, diagnostic.c_str(), DiagnosticLogLevel::Error);
-            appearanceFailureReported_ = true; reportedFailureExplorer_ = explorerProcessId;
-            reportedFailureError_ = static_cast<DWORD>(state_->lastError);
+            appearanceFailureReported_ = true;
+            reportedFailureExplorer_ = explorerProcessId;
+            reportedFailureError_ = appearanceError;
             const snowdesktop::taskbar_hook::AppearanceFailureKey failure{
-                GetCurrentProcessId(), explorerProcessId, reportedFailureError_};
-            snowdesktop::operation_feedback::Report({"app.settings.taskbar_connect_failed", {},
-                reportedFailureError_, true, [failure] { return failure.IsCurrent(); }});
+                GetCurrentProcessId(), explorerProcessId, appearanceError};
+            using snowdesktop::operation_feedback::WarningAction;
+            const bool deviceLost = snowdesktop::GraphicsDeviceRecovery::IsDeviceFailure(
+                static_cast<HRESULT>(appearanceError), S_OK);
+            snowdesktop::operation_feedback::Report({
+                deviceLost ? "app.settings.taskbar_gpu_restart" : "app.settings.taskbar_connect_failed",
+                {}, appearanceError, true, [failure] { return failure.IsCurrent(); },
+                deviceLost ? WarningAction::RestartApplication : WarningAction::None});
         }
         if (!hookEnabled || !appearanceEnabled || state_->status == snowdesktop::taskbar_hook::kStatusApplied)
             appearanceFailureReported_ = false;
@@ -1349,13 +1378,15 @@ bool RequestWindowsSystemLightThemeEnabled(bool enabled)
     return GetWindowsShellSettingsController().RequestSystemTheme(enabled);
 }
 
-bool RestartWindowsExplorer()
+bool RestartWindowsExplorer(DWORD expectedExplorerProcessId)
 {
-    HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    HWND taskbar = snowdesktop::ExplorerTaskbarWindow();
     DWORD explorerProcessId = 0;
     if (!taskbar || !GetWindowThreadProcessId(taskbar, &explorerProcessId) ||
         explorerProcessId == 0)
-        return false;
+        return snowdesktop::LaunchWindowsExplorerIfMissing();
+    if (explorerProcessId != expectedExplorerProcessId)
+        return true;
 
     HANDLE explorerProcess = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE,
         FALSE, explorerProcessId);
@@ -1386,24 +1417,7 @@ bool RestartWindowsExplorer()
     if (waitResult != WAIT_OBJECT_0)
         return false;
 
-    wchar_t explorerPath[MAX_PATH]{};
-    const UINT windowsPathLength = GetWindowsDirectoryW(
-        explorerPath, static_cast<UINT>(std::size(explorerPath)));
-    if (!windowsPathLength || windowsPathLength >= std::size(explorerPath))
-        return false;
-    if (explorerPath[windowsPathLength - 1] != L'\\')
-        wcscat_s(explorerPath, L"\\");
-    wcscat_s(explorerPath, L"explorer.exe");
-
-    STARTUPINFOW startupInfo{};
-    startupInfo.cb = sizeof(startupInfo);
-    PROCESS_INFORMATION processInfo{};
-    if (!CreateProcessW(explorerPath, nullptr, nullptr, nullptr, FALSE, 0,
-        nullptr, nullptr, &startupInfo, &processInfo))
-        return false;
-    CloseHandle(processInfo.hThread);
-    CloseHandle(processInfo.hProcess);
-    return true;
+    return snowdesktop::LaunchWindowsExplorerIfMissing();
 }
 
 SystemTaskbarBackdropRuntimeState GetSystemTaskbarBackdropRuntimeState()
@@ -1501,9 +1515,12 @@ bool LoadDockSettings(const wchar_t* path, DockSettings& settings)
         settings.position = static_cast<DockPosition>(static_cast<int>(std::clamp(field->number, 0.0, 3.0)));
     readBaseBool("edgeAttached", settings.edgeAttached);
     readBaseBool("edgeCentered", settings.edgeCentered);
+    if (!readBaseBool("singleIsland", settings.singleIsland))
+        settings.singleIsland = false;
     readBaseBool("showWindowTitles", settings.showWindowTitles);
     if (!readBaseBool("windowTitlesOnlyMultiple", settings.windowTitlesOnlyMultiple))
         settings.windowTitlesOnlyMultiple = !settings.showWindowTitles; // Preserve the earlier behavior of enabled titles.
+    readBaseBool("runningAreaCurrentMonitorOnly", settings.runningAreaCurrentMonitorOnly);
     settings.monitorVisibility = kDefaultBarMonitorVisibility;
     if (readBaseNumber("monitorVisibility", value) && value >= 0 &&
         value <= kAllBarMonitorRoles && std::floor(value) == value)
@@ -1652,6 +1669,9 @@ bool LoadDockSettings(const wchar_t* path, DockSettings& settings)
     if (!snowdesktop::ReadBarMonitorOverride(gradientDocument, "lastMonitorOverride", settings.lastMonitorOverride) ||
         !snowdesktop::ReadBarMonitorOverride(gradientDocument, "otherMonitorOverride", settings.otherMonitorOverride))
         return false;
+    if (!snowdesktop::DecodeBarMonitorThemes(gradientDocument, "lastMonitorThemes", settings.lastMonitorThemes, false) ||
+        !snowdesktop::DecodeBarMonitorThemes(gradientDocument, "otherMonitorThemes", settings.otherMonitorThemes, false))
+        return false;
     if (!snowdesktop::ReadTaskbarMaterials(gradientDocument, settings)) return false;
     if (taskbarStyle.backgroundPreset == kAppearancePresetTaskbarTransparent)
         taskbarStyle = MakeTransparentTaskbarAppearance();
@@ -1735,13 +1755,19 @@ bool SaveDockSettings(const wchar_t* path, const DockSettings& settings)
     file << "  \"edgeAttached\": "
          << (settings.edgeAttached ? "true" : "false") << ",\n";
     file << "  \"edgeCentered\": " << (settings.edgeCentered ? "true" : "false") << ",\n";
+    file << "  \"singleIsland\": " << (settings.singleIsland ? "true" : "false") << ",\n";
     file << "  \"showWindowTitles\": " << (settings.showWindowTitles ? "true" : "false") << ",\n";
     file << "  \"windowTitlesOnlyMultiple\": " << (settings.windowTitlesOnlyMultiple ? "true" : "false") << ",\n";
+    file << "  \"runningAreaCurrentMonitorOnly\": " << (settings.runningAreaCurrentMonitorOnly ? "true" : "false") << ",\n";
     file << "  \"lastMonitorOverride\": ";
     snowdesktop::WriteBarMonitorOverride(file, settings.lastMonitorOverride);
     file << ",\n  \"otherMonitorOverride\": ";
     snowdesktop::WriteBarMonitorOverride(file, settings.otherMonitorOverride);
-    file << ",\n";
+    const auto lastMonitorThemes = snowdesktop::EncodeBarMonitorThemes(settings.lastMonitorThemes, false);
+    const auto otherMonitorThemes = snowdesktop::EncodeBarMonitorThemes(settings.otherMonitorThemes, false);
+    if (lastMonitorThemes.empty() || otherMonitorThemes.empty()) return false;
+    file << ",\n  \"lastMonitorThemes\": " << lastMonitorThemes
+         << ",\n  \"otherMonitorThemes\": " << otherMonitorThemes << ",\n";
     file << "  \"floatingShortcutMode\": "
          << (settings.floatingShortcutMode ? "true" : "false") << ",\n";
     file << "  \"floatingHotkeyModifiers\": "

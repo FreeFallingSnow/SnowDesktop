@@ -40,6 +40,11 @@ inline void PushWidgetGpuAdapters(lua_State* state,
         bytes("sharedUsedBytes", adapter.sharedUsedBytes);
         if (includeDetails)
         {
+            if (adapter.temperatureCelsius)
+            {
+                lua_pushnumber(state, *adapter.temperatureCelsius);
+                lua_setfield(state, -2, "temperatureCelsius");
+            }
             lua_createtable(state, static_cast<int>(adapter.aliasIds.size()), 0);
             int aliasIndex = 1;
             for (const auto& id : adapter.aliasIds)

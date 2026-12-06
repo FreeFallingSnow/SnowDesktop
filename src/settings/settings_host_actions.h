@@ -32,6 +32,7 @@ public:
         SoftwareDesktop,
         ForceRestart,
         GridPreview,
+        GameMode,
     };
 
     enum class Action : std::uint8_t
@@ -48,8 +49,8 @@ public:
         ReloadWidgetInstance,
         RestartExplorer,
         RestartApplication,
-        ExitApplication,
-        OpenDataDirectory,
+        // Value 12 belonged to the removed exit confirmation action.
+        OpenDataDirectory = 13,
         SetAutoStartEnabled,
         CheckForUpdates,
         // Value 16 belonged to the removed network-update cancellation.
@@ -74,6 +75,9 @@ public:
         RenameDebugEnvironment,
         ClearScreenTime,
         RetrySystemTaskbarAutoHide,
+        SetDockMonitorVisibility,
+        SetStatusBarMonitorVisibility,
+        GetGameModeRunningApplications,
     };
 
     struct Request
@@ -90,6 +94,7 @@ public:
         bool desktopStyleDockAttached = false;
         std::optional<BarMonitorRole> desktopStyleMonitorRole;
         std::size_t desktopStyleMonitorCount = 0;
+        int barMonitorVisibility = 0;
     };
 
     virtual ~SettingsHostActions() = default;

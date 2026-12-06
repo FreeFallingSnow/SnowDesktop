@@ -183,6 +183,8 @@ std::string NormalizeWidgetSurface(std::string_view surface)
     if (surface == "dialog") return "dialog";
     if (surface == "popover") return "popover";
     if (surface == "panel") return "panel";
+    if (surface == "dock") return "dock";
+    if (surface == "statusBar") return "statusBar";
     return "desktop";
 }
 
@@ -518,13 +520,15 @@ ID2D1Bitmap1* LoadRuntimeImageBitmap(D2DState* state,
     return state->runtimeImageCache.LoadBitmap(state->ctx, widgetId, token);
 }
 
-void DrainShellIconResults(D2DState* state)
+static void DrainShellIconResults(D2DState* state)
 {
-    if (!state || !state->ctx || !state->shellIconLoader)
-        return;
-    EnsureBitmapCachesForCurrentDevice(state);
     for (auto& result : state->shellIconLoader->Drain())
     {
+        if (result.revision != state->shellIconRevision)
+        {
+            if (result.bitmap) DeleteObject(result.bitmap);
+            continue;
+        }
         if (!result.bitmap)
         {
             state->shellIconFailures.insert(result.path);
@@ -539,13 +543,34 @@ void DrainShellIconResults(D2DState* state)
             state->shellIconFailures.insert(result.path);
             continue;
         }
-        if (state->shellIconCache.size() >= 512)
-            ClearShellIconBitmaps(state);
         if (const auto old = state->shellIconCache.find(result.path);
             old != state->shellIconCache.end())
-            state->imageSamplingCache.Remove(old->second.Get());
-        state->shellIconCache[result.path] = std::move(bitmap);
+            state->imageSamplingCache.Remove(old->second.bitmap.Get());
+        else if (state->shellIconCache.size() >= 512)
+        {
+            const auto oldest = std::min_element(state->shellIconCache.begin(), state->shellIconCache.end(),
+                [](const auto& left, const auto& right) { return left.second.lastUsed < right.second.lastUsed; });
+            state->imageSamplingCache.Remove(oldest->second.bitmap.Get());
+            state->shellIconCache.erase(oldest);
+        }
+        state->shellIconCache.insert_or_assign(result.path,
+            D2DState::ShellIconBitmap{std::move(bitmap), result.revision, ++state->shellIconUse});
     }
+}
+
+ID2D1Bitmap1* LoadWidgetShellIcon(D2DState* state, const std::wstring& path)
+{
+    EnsureBitmapCachesForCurrentDevice(state);
+    if (state->shellIconLoader) DrainShellIconResults(state);
+    const auto cached = state->shellIconCache.find(path);
+    const bool hasBitmap = cached != state->shellIconCache.end();
+    if (state->shellIconLoader && (!hasBitmap || cached->second.revision != state->shellIconRevision) &&
+        !state->shellIconFailures.contains(path))
+        state->shellIconLoader->Request(path, state->currentWidgetId,
+            CurrentWidgetSurface(state), state->shellIconRevision);
+    if (!hasBitmap) return nullptr;
+    cached->second.lastUsed = ++state->shellIconUse;
+    return cached->second.bitmap.Get();
 }
 
 ComPtr<ID2D1Bitmap1> BitmapFromHBitmap(ID2D1DeviceContext* ctx, HBITMAP hbm)
@@ -778,9 +803,15 @@ static int LuaWidgetContextWithDeferredError(lua_State* caller)
             lua_pushboolean(L, state.preview); lua_setfield(L, -2, "preview");
             lua_pushboolean(L, state.focused); lua_setfield(L, -2, "focused");
             lua_pushboolean(L, state.selected); lua_setfield(L, -2, "selected");
-            lua_pushstring(L, state.preview ? "preview" :
-                (d2d && d2d->surfaceKind ? d2d->surfaceKind : "desktop"));
+            const char* surface = d2d && d2d->surfaceKind ? d2d->surfaceKind : "desktop";
+            lua_pushstring(L, state.preview && std::string_view(surface) == "desktop"
+                ? "preview" : surface);
             lua_setfield(L, -2, "surface");
+            if (d2d && d2d->barSurface)
+            {
+                lua_pushstring(L, d2d->barSurface->vertical ? "vertical" : "horizontal");
+                lua_setfield(L, -2, "orientation");
+            }
             return 1;
         }, &arguments, 1, error);
     return pushed ? 1 : DeferLuaError(caller, error);
@@ -889,14 +920,7 @@ public:
 
     ID2D1Bitmap1* LoadShellIcon(const std::wstring& path) const override
     {
-        EnsureBitmapCachesForCurrentDevice(state_);
-        if (state_->shellIconFailures.contains(path)) return nullptr;
-        if (const auto cached = state_->shellIconCache.find(path);
-            cached != state_->shellIconCache.end())
-            return cached->second.Get();
-        if (state_->shellIconLoader)
-            state_->shellIconLoader->Request(path, state_->currentWidgetId);
-        return nullptr;
+        return LoadWidgetShellIcon(state_, path);
     }
 
 private:
@@ -921,13 +945,15 @@ void DrawWidgetSelectOverlays(D2DState* state, const ViewNode& node,
         state, EngineWidgetViewHost(state), node, regions, focusedKey, viewportHeight);
 }
 
-void DrawWidgetViewTooltip(D2DState* state, const WidgetInteractionRegions& regions)
+void DrawWidgetViewTooltip(D2DState* state, const WidgetInteractionRegions& regions,
+    bool inlineDesktopTooltip = false)
 {
     if (!state || !state->ctx || !state->dwrite) return;
     const auto context = state->engine
         ? state->engine->RuntimeGetWidgetContextState(state->currentWidgetId)
         : LuaWidgetContextState{};
-    if (state->engine && state->engine->UsesHostedInteractionTooltips() && !context.preview)
+    if (state->engine && state->engine->UsesHostedInteractionTooltips() &&
+        !context.preview && !inlineDesktopTooltip)
         return;
     const float scale = static_cast<float>(context.surface.dpiX) / 96.f;
     snowdesktop::widget_runtime::DrawWidgetViewTooltip(state, regions, scale);
@@ -936,7 +962,7 @@ void DrawWidgetViewTooltip(D2DState* state, const WidgetInteractionRegions& regi
 
 bool WidgetEngine::MeasureHoveredInteractionTooltip(const std::wstring& widgetId,
     std::string_view surface, RECT frame, snowdesktop::NativeTooltipTextLayout& measured,
-    D2D1_RECT_F& bounds, std::wstring& name) const
+    D2D1_RECT_F& bounds, std::wstring& name, std::optional<RECT> monitorBounds) const
 {
     const int index = FindWidget(widgetId);
     if (index < 0 || !d2dState_ || !d2dState_->dwrite) return false;
@@ -944,13 +970,18 @@ bool WidgetEngine::MeasureHoveredInteractionTooltip(const std::wstring& widgetId
     if (!widget.valid || widget.preview || (IsPanelSurface(surface)
         ? (!widget.panelActive || widget.panelSurface != surface)
         : !widget.desktopVisible)) return false;
+    // Collection renderers publish their desktop tooltip in the same
+    // surface as the icon. Panel tooltips keep their separate host window.
+    if (surface == "desktop" && widget.nativeCollectionAttached) return false;
     const auto& regions = InteractionRegionsForSurface(widget, surface);
     const auto context = RuntimeGetWidgetContextState(widgetId);
     const float scale = static_cast<float>(context.surface.dpiX) / 96.f;
+    if (surface == "desktop" && !monitorBounds) return false;
     return snowdesktop::widget_runtime::MeasureWidgetViewTooltip(d2dState_->dwrite,
         D2D1::RectF(static_cast<float>(frame.left), static_cast<float>(frame.top),
             static_cast<float>(frame.right), static_cast<float>(frame.bottom)),
-        regions, scale, measured, bounds, name);
+        regions, scale, d2dState_->hostedTooltipLayout, measured, bounds, name,
+        surface == "desktop" ? monitorBounds : std::nullopt);
 }
 
 static LuaWidget::HostControl BuildViewScrollHostControl(
@@ -1201,7 +1232,7 @@ static void CommitNativeMarqueeCapture(D2DState* state,
     ComPtr<ID2D1CommandList> commands)
 {
     const auto now = std::chrono::steady_clock::now();
-    if (surface.compositionManaged) StepNativeMarqueeOffsets(surface, now);
+    if (surface.lastAdvance.time_since_epoch().count()) StepNativeMarqueeOffsets(surface, now);
     for (auto& pending : surface.pendingMarquees)
     {
         const auto previous = std::find_if(surface.marquees.begin(),
@@ -1247,7 +1278,7 @@ static void DrawNativeMarqueeSurface(D2DState* state,
         state->ctx->DrawTextLayout(D2D1::Point2F(
                 firstX, marquee.originY),
             marquee.layout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-        if (marquee.scrolling && !reducedMotion)
+        if (marquee.scrolling && !reducedMotion && firstX + marquee.textWidth + marquee.gap < marquee.viewport.right)
         {
             state->ctx->DrawTextLayout(D2D1::Point2F(
                     firstX + marquee.textWidth + marquee.gap,
@@ -1449,7 +1480,8 @@ bool WidgetEngine::RenderWidgetBackgroundLayer(
                     return static_cast<ID2D1Bitmap*>(item.second.Get()) == bitmap;
                 });
             };
-            return contains(d2dState_->imageCache) || d2dState_->runtimeImageCache.ContainsBitmap(bitmap) ||
+            return contains(d2dState_->imageCache) ||
+                d2dState_->runtimeImageCache.ContainsImmutableBitmap(bitmap) ||
                 d2dState_->imageSamplingCache.Contains(bitmap);
         });
     using CacheOutcome = snowdesktop::widget_runtime::WidgetBackgroundCache::Outcome;
@@ -1567,20 +1599,6 @@ void WidgetEngine::RenderWidget(const std::wstring& widgetId, const std::wstring
     PreviewExecutionScope previewScope(
         found && found->preview ? &found->previewStorage : nullptr);
 
-    // Hot-reload: check if file changed or deleted
-    if (!found->preview)
-    {
-        WIN32_FILE_ATTRIBUTE_DATA attr{};
-        bool exists = GetFileAttributesExW(found->filePath.c_str(), GetFileExInfoStandard, &attr) != 0;
-        if (!exists) { found->valid = false; return; }
-        if (CompareFileTime(&attr.ftLastWriteTime, &found->lastModified) != 0)
-        {
-            if (!ReloadWidget(widgetId)) return;
-            idx = FindWidget(widgetId);
-            if (idx < 0) return;
-            found = &widgets_[idx];
-        }
-    }
     if (!found->valid) return;
 
     lua_State* state = found->state;
@@ -1590,7 +1608,6 @@ void WidgetEngine::RenderWidget(const std::wstring& widgetId, const std::wstring
     snowdesktop::lua_runtime::StackGuard stackGuard(state);
 
     d2dState_->ctx = context;
-    DrainShellIconResults(d2dState_);
     const RECT previousBounds = found->lastBounds;
     const auto previousPaintRevision = std::exchange(found->desktopPaintRevision, 0);
     auto* surfacePaint = d2dState_->desktopSurfacePaint;
@@ -1642,7 +1659,7 @@ void WidgetEngine::RenderWidget(const std::wstring& widgetId, const std::wstring
         DrawHostViewInteractionOverlays(*found,
             found->interactionRegions,
             found->viewKeyboardFocusKey, true);
-        DrawWidgetViewTooltip(d2dState_, found->interactionRegions);
+        DrawWidgetViewTooltip(d2dState_, found->interactionRegions, found->nativeCollectionAttached);
         snowdesktop::widget_runtime::PopWidgetClips(*d2dState_);
         if (transitionActive || found->viewIndeterminateProgressActive)
             (void)ScheduleAnimationFrame(*found);
@@ -1664,7 +1681,7 @@ void WidgetEngine::RenderWidget(const std::wstring& widgetId, const std::wstring
             DrawHostViewInteractionOverlays(*found,
                 found->interactionRegions,
                 found->viewKeyboardFocusKey, true);
-            DrawWidgetViewTooltip(d2dState_, found->interactionRegions);
+            DrawWidgetViewTooltip(d2dState_, found->interactionRegions, found->nativeCollectionAttached);
             (void)ScheduleAnimationFrame(*found);
             return;
         }
@@ -1920,7 +1937,7 @@ void WidgetEngine::RenderWidget(const std::wstring& widgetId, const std::wstring
                 found->interactionRegions,
                 found->viewKeyboardFocusKey, true);
             DrawWidgetViewTooltip(
-                d2dState_, found->interactionRegions);
+                d2dState_, found->interactionRegions, found->nativeCollectionAttached);
             if (transitionActive ||
                 found->viewIndeterminateProgressActive)
                 (void)ScheduleAnimationFrame(*found);
@@ -2103,15 +2120,310 @@ void WidgetEngine::RenderWidget(const std::wstring& widgetId, const std::wstring
             current.viewKeyboardFocusKey, true);
         // Immediate-mode regions carry the same tooltip contract as view nodes.
         // Paint after the component's clips and cached content have been restored.
-        DrawWidgetViewTooltip(d2dState_, current.interactionRegions);
+        DrawWidgetViewTooltip(d2dState_, current.interactionRegions, current.nativeCollectionAttached);
     }
     lua_pop(state, 1);
+}
+
+namespace
+{
+// Resolve callbacks under the normal budget even when a component returns a
+// descriptor with Lua metatables.
+bool PushBarSurfaceCallback(lua_State* state, int descriptorRef, const char* surface,
+    const char* field,
+    std::string& error)
+{
+    struct Arguments { int ref; const char* surface; const char* field; };
+    Arguments input{descriptorRef, surface, field};
+    return snowdesktop::lua_runtime::ProtectedHostCall(state,
+        +[](lua_State* inner) {
+            const auto& arguments = *static_cast<Arguments*>(lua_touserdata(inner, 1));
+            lua_rawgeti(inner, LUA_REGISTRYINDEX, arguments.ref);
+            lua_getfield(inner, -1, arguments.surface);
+            if (lua_istable(inner, -1))
+                lua_getfield(inner, -1, arguments.field);
+            else
+                lua_pushnil(inner);
+            return 1;
+        }, &input, 1, error);
+}
+
+void PushBarCallbackContext(lua_State* state)
+{
+    (void)lua_WidgetContext(state);
+}
+}
+
+int WidgetEngine::MeasureWidgetStatusBar(const std::wstring& widgetId, HMONITOR monitor,
+    UINT dpi, int thicknessPx)
+{
+    return MeasureWidgetBar(widgetId, monitor, dpi, thicknessPx, false, false);
+}
+
+int WidgetEngine::MeasureWidgetDock(const std::wstring& widgetId, HMONITOR monitor,
+    UINT dpi, int thicknessPx, bool vertical)
+{
+    return MeasureWidgetBar(widgetId, monitor, dpi, thicknessPx, vertical, true);
+}
+
+int WidgetEngine::MeasureWidgetBar(const std::wstring& widgetId, HMONITOR monitor,
+    UINT dpi, int thicknessPx, bool vertical, bool dock)
+{
+    const int index = FindWidget(widgetId);
+    if (index < 0 || thicknessPx <= 0 || !d2dState_)
+        return 0;
+    auto& widget = widgets_[index];
+    if (!monitor && !widget.preview) return 0;
+    const auto& presentation = widget.barPresentation;
+    if (!widget.valid || !widget.state || (dock ? !presentation.dock :
+            !presentation.statusContent && presentation.statusGlyph.empty()))
+        return 0;
+
+    const UINT effectiveDpi = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
+    const int fallback = dock ? std::min(thicknessPx, 4096)
+        : MulDiv(28, static_cast<int>(effectiveDpi), USER_DEFAULT_SCREEN_DPI);
+    auto& measurements = dock ? widget.dockMeasurements : widget.statusBarMeasurements;
+    auto& measured = measurements[monitor];
+    const auto revision = dock ? presentation.dockRevision : presentation.statusRevision;
+    if (!widget.preview && measured.revision == revision && measured.dpi == effectiveDpi &&
+        measured.thickness == thicknessPx && measured.vertical == vertical && measured.length > 0)
+        return measured.length;
+    const auto remember = [&](int length) {
+        measured = {revision, effectiveDpi, thicknessPx, vertical, length};
+        return length;
+    };
+    auto* state = widget.state;
+    PreviewExecutionScope previewScope(widget.preview ? &widget.previewStorage : nullptr);
+    snowdesktop::lua_runtime::StackGuard stackGuard(state);
+    WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
+    const char* surface = dock ? "dock" : "statusBar";
+    const WidgetBarSurfaceContext bar{monitor, effectiveDpi, vertical};
+    WidgetSurfaceScope surfaceScope(d2dState_, surface, false, {}, &bar);
+    d2dState_->ctx = nullptr;
+    SetWidgetRectContext(d2dState_, {0, 0, thicknessPx, thicknessPx});
+    std::string error;
+    if (!PushBarSurfaceCallback(state, widget.ref, surface, "size", error))
+    {
+        RuntimeRecordError(widgetId, error);
+        return fallback;
+    }
+    if (!lua_isfunction(state, -1))
+        return remember(fallback);
+    if (!widget.lifecycle.PushRenderArguments(state, PushBarCallbackContext))
+        return fallback;
+    if (snowdesktop::lua_runtime::ProtectedCall(state, 2, 1) != LUA_OK)
+    {
+        const char* message = lua_tostring(state, -1);
+        RuntimeRecordError(widgetId, message ? message : std::string(surface) + ".size() failed");
+        return fallback;
+    }
+    const double extent = lua_type(state, -1) == LUA_TNUMBER
+        ? lua_tonumber(state, -1) : 0.0;
+    if (!std::isfinite(extent) || extent <= 0.0)
+        return remember(fallback);
+    return remember(static_cast<int>(std::ceil(std::clamp(extent, 1.0, 1024.0) *
+        effectiveDpi / USER_DEFAULT_SCREEN_DPI)));
+}
+
+bool WidgetEngine::RenderWidgetDock(const std::wstring& widgetId,
+    ID2D1DeviceContext* context, RECT bounds, HMONITOR monitor, UINT dpi,
+    bool vertical, int contentTheme)
+{
+    snowdesktop::performance::Scope scope("widget.bar", "dock", widgetId);
+    return RenderWidgetBar(widgetId, context, bounds, monitor, dpi, vertical, contentTheme, true);
+}
+
+bool WidgetEngine::RenderWidgetStatusBar(const std::wstring& widgetId,
+    ID2D1DeviceContext* context, RECT bounds, HMONITOR monitor, UINT dpi, int contentTheme)
+{
+    if (RenderWidgetBar(widgetId, context, bounds, monitor, dpi, false, contentTheme, false))
+        return true;
+    const int index = FindWidget(widgetId);
+    if (index < 0 || !context || !d2dState_ || IsRectEmpty(&bounds)) return false;
+    auto& widget = widgets_[index];
+    const auto& glyph = widget.barPresentation.statusGlyph;
+    if (!widget.valid || (!monitor && !widget.preview) || glyph.size() != 1) return false;
+    if (!widget.barPresentation.statusContent && !widget.preview)
+    {
+        auto& frame = widget.statusBarFrames[monitor];
+        frame.bounds = bounds;
+        frame.dpi = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
+        frame.contentTheme = contentTheme;
+        snowdesktop::widget_runtime::InteractionRegion menuRegion;
+        menuRegion.key = "__statusBarGlyph";
+        menuRegion.shape.width = static_cast<float>(bounds.right - bounds.left);
+        menuRegion.shape.height = static_cast<float>(bounds.bottom - bounds.top);
+        snowdesktop::widget_runtime::InteractionAction menu;
+        menu.id = "component.menu";
+        menu.contextMenuScope = snowdesktop::widget_runtime::InteractionAction::ContextMenuScope::Component;
+        menuRegion.events.emplace("contextMenu", std::move(menu));
+        frame.regions.BeginFrame();
+        std::string error;
+        if (frame.regions.Submit(std::move(menuRegion), error))
+            (void)frame.regions.CommitFrame();
+        else
+            frame.regions.AbortFrame();
+    }
+    WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
+    d2dState_->ctx = context;
+    const int ink = (contentTheme < 0 ? widget.theme.contentTheme : contentTheme) == 1
+        ? 0x202020 : 0xffffff;
+    auto* brush = snowdesktop::widget_runtime::GetCachedBrush(d2dState_, ink);
+    if (!brush) return false;
+    WidgetPanelContentClip contentClip(context, bounds);
+    const float width = static_cast<float>(bounds.right - bounds.left);
+    const float glyphSize = widget.barPresentation.statusContent
+        ? 15.f * (dpi ? dpi : USER_DEFAULT_SCREEN_DPI) / USER_DEFAULT_SCREEN_DPI
+        : 18.f * width / 28.f; // Native status-bar glyph size relative to its button width.
+    const float size = std::min({glyphSize, width, static_cast<float>(bounds.bottom - bounds.top)});
+    return d2dState_->DrawCenteredGlyph(static_cast<std::uint32_t>(glyph.front()), true,
+        (bounds.left + bounds.right) * .5f, (bounds.top + bounds.bottom) * .5f, size, *brush);
+}
+
+bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
+    ID2D1DeviceContext* context, RECT bounds, HMONITOR monitor, UINT dpi,
+    bool vertical, int contentTheme, bool dock)
+{
+    const int index = FindWidget(widgetId);
+    if (index < 0 || !context || IsRectEmpty(&bounds) || !d2dState_)
+        return false;
+    auto& widget = widgets_[index];
+    if (!monitor && !widget.preview) return false;
+    if (!widget.valid || !widget.state ||
+        (dock ? !widget.barPresentation.dock : !widget.barPresentation.statusContent && !widget.barPresentation.statusIcon))
+        return false;
+
+    auto* state = widget.state;
+    PreviewExecutionScope previewScope(widget.preview ? &widget.previewStorage : nullptr);
+    snowdesktop::lua_runtime::StackGuard stackGuard(state);
+    WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
+    const UINT effectiveDpi = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
+    const char* surface = dock ? "dock" : "statusBar";
+    auto& frames = dock ? widget.dockFrames : widget.statusBarFrames;
+    auto& frame = frames[monitor];
+    const WidgetBarSurfaceContext bar{monitor, effectiveDpi, vertical,
+        &frame.regions, contentTheme};
+    WidgetSurfaceScope surfaceScope(d2dState_, surface, false, {}, &bar);
+    d2dState_->ctx = context;
+    BeginImageFrame(d2dState_);
+    SetWidgetRectContext(d2dState_, bounds);
+    WidgetPanelContentClip contentClip(context, bounds);
+    std::string error;
+    const bool nativeDock = dock && WidgetDeclaresFeature(widget, "draw.marqueeText.dock");
+    const bool dockView = dock && WidgetDeclaresFeature(widget, "view.surface.dock");
+    const bool staticMotion = widget.preview || !widgetTimerRequestCallback_ || HostManagedAnimationsSuppressed();
+    const auto revision = widget.barPresentation.dockRevision;
+    if (nativeDock)
+    {
+        if (!frame.marquee) frame.marquee.emplace();
+        EnsureBitmapCachesForCurrentDevice(d2dState_);
+        auto& marquee = *frame.marquee;
+        if (!marquee.requiresLuaRender && marquee.staticCommands &&
+            marquee.commandDevice.Get() == d2dState_->bitmapDevice.Get() &&
+            frame.contentRevision == revision && EqualRect(&frame.bounds, &bounds) &&
+            frame.dpi == effectiveDpi && frame.vertical == vertical && frame.contentTheme == contentTheme)
+        {
+            snowdesktop::performance::Scope replay("widget.bar", "dock.marquee.replay", widgetId);
+            marquee.framePending = false;
+            DrawNativeMarqueeSurface(d2dState_, marquee, staticMotion);
+            if (frame.view)
+                DrawWidgetViewTree(d2dState_, frame.view->tree, frame.regions, frame.focusedKey, frame.view->transitions, true, &contentClip);
+            (void)ScheduleAnimationFrame(widget);
+            return true;
+        }
+    }
+    const bool icon = !dock && widget.barPresentation.statusIcon;
+    if (!PushBarSurfaceCallback(state, widget.ref, surface, icon ? "icon" : "render", error) ||
+        !lua_isfunction(state, -1) ||
+        !widget.lifecycle.PushRenderArguments(state, PushBarCallbackContext))
+    {
+        frame.regions.Reset();
+        if (!error.empty()) RuntimeRecordError(widgetId, error);
+        return false;
+    }
+    frame.regions.BeginFrame();
+    if (icon && !widget.preview)
+    {
+        snowdesktop::widget_runtime::InteractionRegion region;
+        region.key = "__statusBarGlyph";
+        region.shape.width = static_cast<float>(bounds.right - bounds.left);
+        region.shape.height = static_cast<float>(bounds.bottom - bounds.top);
+        snowdesktop::widget_runtime::InteractionAction menu;
+        menu.id = "component.menu";
+        menu.contextMenuScope = snowdesktop::widget_runtime::InteractionAction::ContextMenuScope::Component;
+        region.events.emplace("contextMenu", std::move(menu));
+        (void)frame.regions.Submit(std::move(region), error);
+    }
+    d2dState_->widgetClipDepth = 0;
+    snowdesktop::widget_runtime::WidgetCommandCapture capture;
+    const bool recording = nativeDock && BeginNativeMarqueeCapture(d2dState_, *frame.marquee, capture);
+    const bool accepted = [&] {
+        snowdesktop::performance::Scope scope("widget.bar", dock ? "dock.lua" : "statusBar.lua", widgetId);
+        return snowdesktop::lua_runtime::ProtectedCall(state, 2, dockView ? 1 : 0) == LUA_OK;
+    }();
+    snowdesktop::widget_runtime::PopWidgetClips(*d2dState_);
+    if (recording) frame.marquee->collecting = false;
+    if (!accepted)
+    {
+        if (recording) capture.Abort();
+        if (frame.marquee) frame.marquee.reset();
+        frame.regions.Reset();
+        const char* message = lua_tostring(state, -1);
+        RuntimeRecordError(widgetId, message ? message : std::string(surface) + ".render() failed");
+        return false;
+    }
+    if (dockView && !lua_isnil(state, -1))
+    {
+        using namespace snowdesktop::widget_runtime;
+        if (!frame.view) frame.view = std::make_unique<LuaWidget::BarView>();
+        WidgetViewFrame viewFrame;
+        auto code = PrepareWidgetViewFrame(state, -1, d2dState_, EngineWidgetViewHost(d2dState_),
+            widget.logicalSlots, frame.view->offsets,
+            [&](ViewNode& tree, std::string& diagnostic) {
+                return frame.view->layout.ValidateAndLayout(tree, static_cast<float>(bounds.right - bounds.left),
+                    static_cast<float>(bounds.bottom - bounds.top), diagnostic);
+            }, viewFrame, error);
+        if (code.empty() && !viewFrame.SubmitRegions(frame.regions, error)) code = "view.interaction";
+        if (!code.empty())
+        {
+            if (recording) capture.Abort();
+            frame.marquee.reset();
+            frame.regions.AbortFrame();
+            RuntimeRecordError(widgetId, FormatViewValidationDiagnostic(code, "dock.render(): " + error));
+            return false;
+        }
+        frame.view->tree = std::move(viewFrame.tree);
+    }
+    else frame.view.reset();
+    if (recording)
+    {
+        if (FAILED(capture.FinishDraw()) || FAILED(capture.Close()))
+        {
+            frame.marquee.reset();
+            frame.regions.AbortFrame();
+            RuntimeRecordError(widgetId, "dock.render(): could not record drawing commands");
+            return false;
+        }
+        CommitNativeMarqueeCapture(d2dState_, *frame.marquee, capture.TakeCommands());
+        DrawNativeMarqueeSurface(d2dState_, *frame.marquee, staticMotion);
+        if (!staticMotion && HasActiveNativeMarquee(*frame.marquee)) (void)ScheduleAnimationFrame(widget);
+    }
+    frame.contentRevision = revision;
+    frame.bounds = bounds;
+    frame.dpi = effectiveDpi;
+    frame.vertical = vertical;
+    frame.contentTheme = contentTheme;
+    (void)frame.regions.CommitFrame();
+    if (frame.view)
+        DrawWidgetViewTree(d2dState_, frame.view->tree, frame.regions, frame.focusedKey, frame.view->transitions, true, &contentClip);
+    return true;
 }
 
 bool WidgetEngine::RenderWidgetPanel(
     const std::wstring& widgetId,
     ID2D1DeviceContext* context, RECT bounds,
-    std::string_view surface, const RECT* scrollbarBounds)
+    std::string_view surface, const RECT* scrollbarBounds, bool statusBarPanel,
+    HMONITOR statusBarMonitor, UINT statusBarDpi)
 {
     snowdesktop::performance::Scope performanceScope("widget.render", surface, widgetId);
     snowdesktop::performance::DrawLink(surface, widgetId, true);
@@ -2128,11 +2440,12 @@ bool WidgetEngine::RenderWidgetPanel(
         NormalizeWidgetSurface(surface);
     if (!IsPanelSurface(normalizedSurface))
         return false;
-    const std::string callbackName =
+    const std::string callbackName = statusBarPanel ? "statusBar.panel" :
         normalizedSurface == "dialog" ? "dialog" :
         normalizedSurface == "popover" ? "popover" :
         "panel";
 
+    PreviewExecutionScope previewScope(widget.preview ? &widget.previewStorage : nullptr);
     WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
     WidgetSurfaceScope surfaceScope(
         d2dState_, normalizedSurface.c_str());
@@ -2141,13 +2454,14 @@ bool WidgetEngine::RenderWidgetPanel(
 
     d2dState_->ctx = context;
     WidgetPanelContentClip contentClip(context, bounds);
-    DrainShellIconResults(d2dState_);
     const RECT previousPanelBounds = widget.panelBounds;
     const std::string previousPanelSurface = widget.panelSurface;
     const bool panelWasActive = widget.panelActive;
     widget.panelBounds = bounds;
     widget.panelSurface = normalizedSurface;
     widget.panelActive = true;
+    widget.statusBarPanelMonitor = statusBarMonitor;
+    widget.statusBarPanelDpi = statusBarDpi;
     SetWidgetRectContext(d2dState_, bounds);
     ApplyWidgetHostVisibility(widget, true);
     const auto drawPanelView = [this, &normalizedSurface, &contentClip](LuaWidget& current) {
@@ -2215,7 +2529,19 @@ bool WidgetEngine::RenderWidgetPanel(
         lua_pop(state, 1);
         return false;
     }
-    lua_getfield(state, -1, callbackName.c_str());
+    if (statusBarPanel)
+    {
+        std::string error;
+        if (!PushBarSurfaceCallback(state, widget.ref, "statusBar", "panel", error))
+        {
+            widget.panelInteractionRegions.AbortFrame();
+            restorePanelControls();
+            RuntimeRecordError(widgetId, error);
+            return false;
+        }
+    }
+    else
+        lua_getfield(state, -1, callbackName.c_str());
     if (!lua_isfunction(state, -1))
     {
         widget.panelInteractionRegions.AbortFrame();

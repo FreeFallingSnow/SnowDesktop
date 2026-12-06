@@ -236,6 +236,12 @@ static LuaWidgetManifest::Setting ReadLuaSettingTable(lua_State* L, int tableInd
     setting.enabledWhen = ReadLuaSettingConditionField(
         L, tableIndex, "enabledWhen");
 
+    lua_getfield(L, tableIndex, "dynamicOptions");
+    setting.dynamicOptions = lua_isboolean(L, -1) && lua_toboolean(L, -1) != 0;
+    if (!lua_isnil(L, -1) && !lua_isboolean(L, -1))
+        setting.minLength = -2;
+    lua_pop(L, 1);
+
     if (setting.type == "multiSelect")
     {
         lua_getfield(L, tableIndex, "default");
@@ -687,11 +693,12 @@ static bool ValidateSettingConditionsAndConstraints(
                 condition.key + "'";
             return false;
         }
-        const bool contains = condition.operation == "contains" ||
-            condition.operation == "notContains";
-        if (contains != (sourceSetting.type == "multiSelect"))
+        const bool countEquals = condition.operation == "countEquals";
+        const bool testsMultiSelect = countEquals ||
+            condition.operation == "contains" || condition.operation == "notContains";
+        if (testsMultiSelect != (sourceSetting.type == "multiSelect"))
         {
-            if (contains || (!existenceOnly &&
+            if (testsMultiSelect || (!existenceOnly &&
                     sourceSetting.type == "multiSelect"))
             {
                 error = owner + " uses an incompatible condition for '" +
@@ -699,7 +706,24 @@ static bool ValidateSettingConditionsAndConstraints(
                 return false;
             }
         }
-        if ((sourceSetting.type == "select" ||
+        if (countEquals)
+        {
+            double count = 0;
+            if (!snowdesktop::widget_runtime::ParseFiniteSettingNumber(
+                    condition.values.front(), count) ||
+                count < 0 || count > 64 || count != std::floor(count))
+            {
+                error = owner + " countEquals must use an integer from 0 through 64";
+                return false;
+            }
+            if (condition.values.size() == 2 &&
+                (condition.values[1].empty() || condition.values[1].size() > 8))
+            {
+                error = owner + " countEquals group separator must have 1 to 8 bytes";
+                return false;
+            }
+        }
+        else if ((sourceSetting.type == "select" ||
                 sourceSetting.type == "multiSelect") && !existenceOnly)
         {
             for (const auto& expected : condition.values)
@@ -832,6 +856,11 @@ static bool ValidateOrdinaryDeclarativeSettings(
     const auto validateSettings = [&](const auto& settings) {
         for (const auto& setting : settings)
         {
+            if (setting.dynamicOptions && setting.type != "multiSelect")
+            {
+                error = "dynamicOptions requires a multiSelect setting";
+                return false;
+            }
             const bool typed = setting.type == "url" ||
                 setting.type == "date" || setting.type == "time" ||
                 setting.type == "range" || setting.type == "duration" || setting.type == "multiSelect" ||
@@ -928,14 +957,16 @@ static bool ValidateOrdinaryDeclarativeSettings(
             }
             if (setting.type == "multiSelect" &&
                 (!setting.defaultValue.empty() ||
-                    !IsValidMultiSelectSettingValue(
-                    setting.options, setting.defaultValues) ||
+                    (!(setting.dynamicOptions && setting.options.empty() &&
+                        setting.defaultValues.empty()) &&
+                        !IsValidMultiSelectSettingValue(
+                            setting.options, setting.defaultValues)) ||
                     (!setting.optionLabels.empty() &&
                         setting.optionLabels.size() !=
                             setting.options.size())))
             {
                 error = "multiSelect setting '" + setting.key +
-                    "' requires 1-64 unique options, matching labels, and valid defaults";
+                    "' requires unique options, matching labels, and valid defaults";
                 return false;
             }
         }

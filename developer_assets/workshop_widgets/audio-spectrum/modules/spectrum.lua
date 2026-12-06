@@ -177,14 +177,12 @@ end
 function M.smooth(previous, values, sensitivity, count, reset, sourceLimit)
     local target = M.normalize(values, sensitivity, count, sourceLimit)
     local source = type(previous) == "table" and previous or {}
-    local result = {}
     for index = 1, #target do
         local before = reset and 0 or M.clamp(source[index], 0, 1, 0)
         local coefficient = target[index] >= before and ATTACK or RELEASE
-        result[index] = M.clamp(
-            before + (target[index] - before) * coefficient, 0, 1, 0)
+        target[index] = before + (target[index] - before) * coefficient
     end
-    return result
+    return target
 end
 
 function M.display(values, count)
@@ -196,6 +194,15 @@ function M.display(values, count)
             M.clamp(source[index], 0, 1, 0))
     end
     return result
+end
+
+function M.dockValues(values, count, length, scale)
+    local requested = M.binCount(count)
+    -- Keep the full frequency range while leaving room for readable gaps.
+    local fitting = math.floor(length / (2 * scale * BIN_STEP)) * BIN_STEP
+    local visible = math.min(requested, math.max(MIN_BINS, fitting))
+    if visible < requested then values = M.normalize(values, 1, visible) end
+    return M.display(values, visible)
 end
 
 function M.negate(values)

@@ -571,12 +571,12 @@ void DesktopApp::DrawBeautifiedIconPlate(ID2D1RenderTarget* ctx, RECT rect,
 }
 
 void DesktopApp::DrawPrivacyFaIcon(
-    ID2D1DeviceContext* ctx, RECT rect, bool directory)
+    ID2D1DeviceContext* ctx, RECT rect, bool directory, bool useBitmap)
 {
     if (!ctx || IsRectEmptyRect(rect)) return;
     ComPtr<ID2D1Bitmap1>& cached = directory
         ? privacyFolderIconBitmap_ : privacyFileIconBitmap_;
-    if (!cached)
+    if (useBitmap && !cached)
     {
         constexpr int bitmapSize = kIconBitmapSize;
         BITMAPINFO bitmapInfo{};
@@ -642,7 +642,7 @@ void DesktopApp::DrawPrivacyFaIcon(
         ReleaseDC(nullptr, screenDc);
     }
 
-    if (cached)
+    if (useBitmap && cached)
     {
         // Upload already applies the selected style and its content inset.
         DrawIconBitmap(ctx, cached.Get(), rect, 1.0f, 0, false);
@@ -756,38 +756,79 @@ void DesktopApp::DrawQuickNavSysIcon(ID2D1RenderTarget* ctx, int sysIconIndex, R
     DrawQuickNavResultBitmap(ctx, cached->second.Get(), dstRect);
 }
 
+namespace
+{
+std::shared_ptr<snowdesktop::BackgroundBitmap> LoadSystemImageListBitmap(
+    int index, int size, int imageListSize)
+{
+    auto result = std::make_shared<snowdesktop::BackgroundBitmap>();
+    ComPtr<IImageList> list;
+    if (FAILED(SHGetImageList(imageListSize, IID_PPV_ARGS(&list))) || !list)
+        SHGetImageList(SHIL_LARGE, IID_PPV_ARGS(&list));
+    HICON icon = nullptr;
+    if (list && SUCCEEDED(list->GetIcon(index, ILD_TRANSPARENT | ILD_PRESERVEALPHA, &icon)) && icon)
+    {
+        result->bitmap = CreateAlphaBitmapFromIcon(icon, size, size, result->size);
+        DestroyIcon(icon);
+    }
+    return result;
+}
+}
+
 void DesktopApp::DrawQuickNavAppIcon(
     ID2D1RenderTarget* ctx,
     const QuickNavigationAppEntry& entry,
     RECT dstRect)
 {
-    if (ctx && entry.iconBitmap &&
-        !entry.iconCacheIdentity.empty())
+    if (!ctx || IsRectEmpty(&dstRect)) return;
+    const auto& identity = entry.iconCacheIdentity;
+    auto& cache = quickNavigation_->appIconCache;
+    if (const auto cached = cache.find(identity); cached != cache.end())
     {
-        auto cached = quickNavigation_->appIconCache.find(
-            entry.iconCacheIdentity);
-        if (cached == quickNavigation_->appIconCache.end())
-        {
-            ComPtr<ID2D1Bitmap1> iconBitmap =
-                CreateD2DBitmapFromHBitmap(
-                    entry.iconBitmap,
-                    iconBeautifySettings_.enabled);
-            ComPtr<ID2D1Bitmap> bitmap;
-            if (iconBitmap &&
-                SUCCEEDED(iconBitmap.As(&bitmap)) && bitmap)
-            {
-                cached = quickNavigation_->appIconCache.emplace(
-                    entry.iconCacheIdentity,
-                    std::move(bitmap)).first;
-            }
-        }
-        if (cached != quickNavigation_->appIconCache.end())
-        {
+        if (cached->second)
             DrawQuickNavResultBitmap(ctx, cached->second.Get(), dstRect);
+        else
+            DrawQuickNavSysIcon(ctx, entry.systemIconIndex, dstRect);
+        return;
+    }
+    if (!identity.empty() && entry.iconBitmap)
+    {
+        if (auto bitmap = CreateD2DBitmapFromHBitmap(entry.iconBitmap, iconBeautifySettings_.enabled))
+        {
+            cache.emplace(identity, bitmap);
+            DrawQuickNavResultBitmap(ctx, bitmap.Get(), dstRect);
             return;
         }
     }
-
+    else if (!identity.empty() && entry.absolutePidl.get() && entry.iconSourcePixels > 0)
+    {
+        // Explorer can recycle its image-list slots. Resolve the current slot
+        // from the indexed application's PIDL on the Shell worker.
+        const auto pidl = std::make_shared<Pidl>(ILCloneFull(entry.absolutePidl.get()));
+        if (pidl->get())
+        {
+            shellVisualWork_.Submit(L"quick-app:" + identity, [pidl, size = entry.iconSourcePixels] {
+                SHFILEINFOW info{};
+                if (!SHGetFileInfoW(reinterpret_cast<LPCWSTR>(pidl->get()), 0, &info, sizeof(info),
+                        SHGFI_PIDL | SHGFI_SYSICONINDEX | SHGFI_SMALLICON))
+                    return std::shared_ptr<snowdesktop::BackgroundBitmap>{};
+                return LoadSystemImageListBitmap(info.iIcon, size, SHIL_EXTRALARGE);
+            }, [this, identity](auto result) {
+                if (!quickNavigation_->hwnd) return;
+                // A failed Shell lookup falls back to the system icon until
+                // the index or the graphics cache is rebuilt.
+                if (!result || !result->bitmap)
+                    quickNavigation_->appIconCache.try_emplace(identity);
+                else if (auto bitmap = CreateD2DBitmapFromHBitmap(result->bitmap, iconBeautifySettings_.enabled))
+                    quickNavigation_->appIconCache.insert_or_assign(identity, std::move(bitmap));
+                else
+                    return;
+                InvalidateQuickNavigationWindow();
+            }, hwnd_, kBackgroundShellReadyMessage);
+            DrawPlaceholderIcon(ctx, -1, dstRect, 1.0f);
+            return;
+        }
+    }
     DrawQuickNavSysIcon(
         ctx, entry.systemIconIndex, dstRect);
 }
@@ -871,18 +912,7 @@ void DesktopApp::QueueSystemIconBitmap(int index, int size, bool beautify,
 {
     const bool queued = shellVisualWork_.Submit((quick ? L"quick-system:" : L"system:") + std::to_wstring(key),
         [index, size, quick] {
-            auto result = std::make_shared<snowdesktop::BackgroundBitmap>();
-            ComPtr<IImageList> list;
-            if (FAILED(SHGetImageList(quick ? SHIL_EXTRALARGE : SHIL_JUMBO,
-                    IID_PPV_ARGS(&list))) || !list)
-                SHGetImageList(SHIL_LARGE, IID_PPV_ARGS(&list));
-            HICON icon = nullptr;
-            if (list && SUCCEEDED(list->GetIcon(index, ILD_TRANSPARENT | ILD_PRESERVEALPHA, &icon)) && icon)
-            {
-                result->bitmap = CreateAlphaBitmapFromIcon(icon, size, size, result->size);
-                DestroyIcon(icon);
-            }
-            return result;
+            return LoadSystemImageListBitmap(index, size, quick ? SHIL_EXTRALARGE : SHIL_JUMBO);
         }, [this, key, quick, beautify](auto result) {
             auto bitmap = result && result->bitmap ? CreateD2DBitmapFromHBitmap(result->bitmap, beautify) : nullptr;
             ComPtr<ID2D1Bitmap> converted;

@@ -12,7 +12,8 @@ bool IsGeneralShortcutOnlyCommit(
     const GeneralSettings& before,
     const GeneralSettings& after) noexcept
 {
-    const bool shortcutChanged =
+    const bool shortcutOrGameModeChanged =
+        before.gameMode != after.gameMode ||
         before.forceRestartHotkeyEnabled != after.forceRestartHotkeyEnabled ||
         before.forceRestartHotkeyModifiers != after.forceRestartHotkeyModifiers ||
         before.forceRestartHotkeyVirtualKey != after.forceRestartHotkeyVirtualKey ||
@@ -41,7 +42,7 @@ bool IsGeneralShortcutOnlyCommit(
         before.gridPreviewHotkeyEnabled != after.gridPreviewHotkeyEnabled ||
         before.gridPreviewHotkeyModifiers != after.gridPreviewHotkeyModifiers ||
         before.gridPreviewHotkeyVirtualKey != after.gridPreviewHotkeyVirtualKey;
-    return shortcutChanged &&
+    return shortcutOrGameModeChanged &&
         before.agentOperationsEnabled == after.agentOperationsEnabled &&
         before.showAdvancedSettings == after.showAdvancedSettings &&
         before.steamShowRunningStatus == after.steamShowRunningStatus &&
@@ -52,6 +53,9 @@ bool IsGeneralShortcutOnlyCommit(
         before.diagnosticLogModules == after.diagnosticLogModules &&
         before.demoModeEnabled == after.demoModeEnabled &&
         before.doubleClickHideDesktop == after.doubleClickHideDesktop &&
+        before.desktopPassthroughHoldAltEnabled == after.desktopPassthroughHoldAltEnabled &&
+        before.showDesktopOnWallpaperClick == after.showDesktopOnWallpaperClick &&
+        before.nativeWindowSlideAnimationEnabled == after.nativeWindowSlideAnimationEnabled &&
         before.desktopIdleHideEnabled == after.desktopIdleHideEnabled &&
         before.desktopIdleHideDelaySeconds == after.desktopIdleHideDelaySeconds &&
         before.desktopIdleHidePauseWithWindows == after.desktopIdleHidePauseWithWindows &&
@@ -88,6 +92,7 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
     const GeneralSettings& after) noexcept
 {
     return before.diagnosticLogModules != after.diagnosticLogModules &&
+        before.gameMode == after.gameMode &&
         before.agentOperationsEnabled == after.agentOperationsEnabled &&
         before.showAdvancedSettings == after.showAdvancedSettings &&
         before.steamShowRunningStatus == after.steamShowRunningStatus &&
@@ -106,6 +111,8 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.touchSimulationKey == after.touchSimulationKey &&
         before.demoModeEnabled == after.demoModeEnabled &&
         before.doubleClickHideDesktop == after.doubleClickHideDesktop &&
+        before.showDesktopOnWallpaperClick == after.showDesktopOnWallpaperClick &&
+        before.nativeWindowSlideAnimationEnabled == after.nativeWindowSlideAnimationEnabled &&
         before.desktopIdleHideEnabled == after.desktopIdleHideEnabled &&
         before.desktopIdleHideDelaySeconds == after.desktopIdleHideDelaySeconds &&
         before.desktopIdleHidePauseWithWindows == after.desktopIdleHidePauseWithWindows &&
@@ -113,6 +120,7 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.desktopPassthroughHotkeyEnabled == after.desktopPassthroughHotkeyEnabled &&
         before.desktopPassthroughHotkeyModifiers == after.desktopPassthroughHotkeyModifiers &&
         before.desktopPassthroughHotkeyVirtualKey == after.desktopPassthroughHotkeyVirtualKey &&
+        before.desktopPassthroughHoldAltEnabled == after.desktopPassthroughHoldAltEnabled &&
         before.pageNavigationKeyboardEnabled == after.pageNavigationKeyboardEnabled &&
         before.pageNavigationPreviousModifiers == after.pageNavigationPreviousModifiers &&
         before.pageNavigationPreviousVirtualKey == after.pageNavigationPreviousVirtualKey &&

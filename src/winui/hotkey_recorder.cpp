@@ -476,6 +476,9 @@ void UpdateVisuals(const std::shared_ptr<HotkeyRecorderState>& state)
     state->restoreDefault.Visibility(state->hasDefaultValue
             ? mux::Visibility::Visible
             : mux::Visibility::Collapsed);
+    state->restoreDefault.IsEnabled(state->rules.Active() &&
+        state->hasDefaultValue && (committed != state->defaultValue ||
+            candidate != state->defaultValue));
     state->clear.Visibility(state->rules.Active() &&
         (!candidate.Empty() || !committed.Empty())
             ? mux::Visibility::Visible

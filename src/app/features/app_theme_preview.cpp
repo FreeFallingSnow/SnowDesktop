@@ -125,9 +125,11 @@ snowdesktop::native_component_preview::Result DesktopApp::ExportThemeSurfacePrev
             context->SetTransform(D2D1::Matrix3x2F::Translation(static_cast<float>(frame.left), static_cast<float>(frame.top)));
             StatusBarSettings settings; settings.position = merged ? DockPosition::Bottom : DockPosition::Top;
             auto entries = BuildStatusBarItems(settings, statusData());
+            StatusBarContentLayout layout;
             require(DrawStatusBarContent(context.Get(), dwriteFactory_.Get(), entries,
-                frame.right - frame.left, frame.bottom - frame.top, 1, appearance, {}, {}, false, 0, merged));
+                frame.right - frame.left, frame.bottom - frame.top, 1, appearance, {}, {}, false, 0, merged, false, &layout));
             context->SetTransform(D2D1::Matrix3x2F::Identity());
+            return layout.dockCenter;
         };
         const auto stripMaterial = [&](RECT frame, DockPosition position) {
             material(frame, appearance, 0);
@@ -369,8 +371,8 @@ snowdesktop::native_component_preview::Result DesktopApp::ExportThemeSurfacePrev
                 if (row == 2 && !windowTitles)
                 {
                     const RECT strip{left, y + 68, left + width, y + 132};
-                    stripMaterial(strip, DockPosition::Bottom); statusContent(strip, true);
-                    area = MergedStatusBarCenter(width, strip.bottom - strip.top, 1);
+                    stripMaterial(strip, DockPosition::Bottom);
+                    area = statusContent(strip, true);
                     OffsetRect(&area, left, strip.top);
                     // The live merged strip paints chrome once. Reuse the
                     // Dock's content renderer inside the same central reservation.

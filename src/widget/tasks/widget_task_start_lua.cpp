@@ -8,12 +8,14 @@
 #include "widget_native_task_executor.h"
 #include "widget_system_control_tasks.h"
 #include "platform/http_runtime.h"
+#include "icons/large_icon_steamgriddb.h"
 #include "widget/data/widget_resource_lua.h"
 #include "widget/runtime/widget_runtime_image.h"
 #include "widget/settings/widget_system_settings.h"
 #include "widget/storage/widget_secret_store.h"
 #include "system/calendar/calendar_service.h"
 #include "widget_multiplayer_wire.h"
+#include "shell/shortcut_application_rules.h"
 
 extern "C" {
 #include <lauxlib.h>
@@ -28,6 +30,7 @@ extern "C" {
 #include <cstdint>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <string_view>
 #include <system_error>
 #include <unordered_set>
@@ -1387,6 +1390,97 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
                     "task.start: notification.schedule atMs must be a positive epoch millisecond integer");
             arguments.emplace("atMs", std::to_string(atMs));
         }
+    }
+    else if (taskName == "game.artwork")
+    {
+        if (!hasArguments) return PushTaskStartError(state, "task.start: game.artwork requires arguments");
+        for (lua_pushnil(state); lua_next(state, 2) != 0; lua_pop(state, 1))
+        {
+            size_t length = 0;
+            const char* field = lua_type(state, -2) == LUA_TSTRING ? lua_tolstring(state, -2, &length) : nullptr;
+            const std::string_view key(field ? field : "", length);
+            if (key != "provider" && key != "gameId" && key != "ref" && key != "asset" &&
+                key != "format" && key != "maxDimension")
+            {
+                lua_pop(state, 2);
+                return PushTaskStartError(state, "task.start: unsupported game.artwork argument");
+            }
+        }
+        const auto readString = [state](const char* key) {
+            lua_getfield(state, 2, key);
+            size_t length = 0;
+            const char* value = lua_type(state, -1) == LUA_TSTRING ? lua_tolstring(state, -1, &length) : nullptr;
+            std::optional<std::string> result;
+            if (value) result.emplace(value, length);
+            lua_pop(state, 1);
+            return result;
+        };
+        const auto provider = readString("provider");
+        const auto reference = readString("ref");
+        lua_getfield(state, 2, "ref");
+        const bool hasReference = !lua_isnil(state, -1);
+        lua_pop(state, 1);
+        lua_getfield(state, 2, "asset");
+        const bool hasAsset = !lua_isnil(state, -1);
+        lua_pop(state, 1);
+        if (hasAsset && (hasReference || !provider || *provider != "steamgriddb"))
+            return PushTaskStartError(state, "task.start: game.artwork asset requires the steamgriddb provider");
+        auto id = readString("gameId");
+        if (hasReference)
+        {
+            lua_getfield(state, 2, "provider");
+            lua_getfield(state, 2, "gameId");
+            const bool hasExplicitGame = !lua_isnil(state, -1) || !lua_isnil(state, -2);
+            lua_pop(state, 2);
+            if (hasExplicitGame)
+                return PushTaskStartError(state, "task.start: game.artwork accepts ref or provider and gameId");
+            if (!reference || reference->empty() || reference->size() > 128 ||
+                !host.isValidUtf8(*reference) || reference->find('\0') != std::string::npos)
+                return PushTaskStartError(state, "task.start: game.artwork ref must be a valid item reference");
+            arguments.emplace("ref", *reference);
+        }
+        else if (!provider || (*provider != "steam" && *provider != "epic" && *provider != "steamgriddb"))
+            return PushTaskStartError(state, "task.start: game.artwork provider must be steam, epic, or steamgriddb");
+        else if (*provider == "steamgriddb")
+        {
+            const auto asset = readString("asset");
+            lua_getfield(state, 2, "gameId");
+            const bool hasGameId = !lua_isnil(state, -1);
+            lua_pop(state, 1);
+            if (hasGameId || !asset || !snowdesktop::steamgriddb::IsArtworkPath(*asset))
+                return PushTaskStartError(state, "task.start: game.artwork requires a SteamGridDB grid or thumbnail path");
+            arguments.emplace("steamGridDbAsset", *asset);
+        }
+        else if (*provider == "steam")
+        {
+            lua_getfield(state, 2, "gameId");
+            if (lua_isinteger(state, -1)) id = std::to_string(lua_tointeger(state, -1));
+            lua_pop(state, 1);
+            std::uint32_t appId = 0;
+            if (!id || id->size() > 10) return PushTaskStartError(state, "task.start: invalid Steam App ID");
+            const auto parsed = std::from_chars(id->data(), id->data() + id->size(), appId);
+            if (parsed.ec != std::errc{} || parsed.ptr != id->data() + id->size() || appId == 0)
+                return PushTaskStartError(state, "task.start: invalid Steam App ID");
+            arguments.emplace("steamAppId", std::to_string(appId));
+        }
+        else
+        {
+            if (!id || !snowdesktop::shortcut_application_rules::ValidEpicGameKey(*id))
+                return PushTaskStartError(state, "task.start: invalid Epic game ID");
+            arguments.emplace("epicGameId", std::move(*id));
+        }
+        lua_getfield(state, 2, "format");
+        const bool defaultFormat = lua_isnil(state, -1);
+        lua_pop(state, 1);
+        const auto format = readString("format");
+        if (!defaultFormat && (!format || (*format != "portrait" && *format != "landscape")))
+            return PushTaskStartError(state, "task.start: game.artwork format must be portrait or landscape");
+        arguments.emplace("format", format.value_or("portrait"));
+        lua_getfield(state, 2, "maxDimension");
+        const auto size = lua_isnil(state, -1) ? 768 : lua_isinteger(state, -1) ? lua_tointeger(state, -1) : 0;
+        lua_pop(state, 1);
+        if (size < 64 || size > 1024) return PushTaskStartError(state, "task.start: game.artwork maxDimension must be 64 to 1024");
+        arguments.emplace("maxDimension", std::to_string(size));
     }
     else if (taskName == "network.request")
     {

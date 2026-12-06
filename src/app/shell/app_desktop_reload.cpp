@@ -21,7 +21,9 @@
 #include "shell/win_key_start_tap.h"
 #include "drag_drop/drag_input_rules.h"
 #include "layout/popup_icon_load_rules.h"
+#include "layout/grid_occupancy.h"
 #include "dock/dock_minimize_protocol.h"
+#include "taskbar_hook/show_desktop_hook_protocol.h"
 #include "platform/window_support/window_support_pointer_metadata.h"
 #include "platform/window_support/window_support_runtime.h"
 #include "ui/input/touch_simulator.h"
@@ -33,6 +35,8 @@
 #include "icons/large_icon_shape_geometry.h"
 #include "icons/large_icon_transform.h"
 #include "shell/directory_change_watch.h"
+
+#include <wtsapi32.h>
 
 // SID 字符串格式化（S-1-5-21-...），直接按 SID 内存布局解析，
 // 不依赖 sddl.h/ntsecapi，避免 PCH 环境下安全 API 声明不可用的问题。
@@ -411,7 +415,9 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         return HandleMessage(hwnd, msg, wp, lp);
     if (msg >= 0xC000 &&
         (msg == snowdesktop::dock_minimize::RequestMessage() ||
+         msg == snowdesktop::dock_minimize::RestoreRequestMessage() ||
          msg == snowdesktop::dock_minimize::CancelMessage() ||
+         msg == snowdesktop::taskbar_hook::show_desktop::PrepareMessage() ||
          msg == snowdesktop::window_support::BeforeNativeMinimizeMessage()))
         return HandleMessage(hwnd, msg, wp, lp);
     static const UINT winKeyStart = RegisterWindowMessageW(snowdesktop::kWinKeyStartTapMessage);
@@ -533,6 +539,7 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     }
     if (taskbarRestartMsg_ && msg == taskbarRestartMsg_)
     {
+        trayIconController_.RequestRestore();
         NotifySystemTaskbarCreated();
         statusBarTaskViewTransition_.Reset();
         systemTaskbarBackdropRefreshTick_ = 0;
@@ -549,7 +556,11 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         if (!currentExplorerProcessId ||
             currentExplorerProcessId != desktopHostExplorerProcessId_)
             explorerDesktopRecreatePending_ = true;
+        ObserveExplorerRecovery();
         RecoverDesktopHostAfterExplorerRestart();
+        TryFinishExplorerRecovery();
+        ScheduleReservedLayerSettleCheck();
+        ScheduleReservedLayerCheck();
         return 0;
     }
     switch (msg)
@@ -566,9 +577,15 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         return 0;
     case WM_POWERBROADCAST:
         HandleScreenTimePower(wp, lp);
+        if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND)
+        {
+            if (statusBar_) statusBar_->NotifyWindowObservations();
+            ScheduleReservedLayerSettleCheck();
+        }
         return TRUE;
     case WM_WTSSESSION_CHANGE:
         HandleScreenTimeSession(wp);
+        if (wp == WTS_SESSION_UNLOCK) ScheduleReservedLayerSettleCheck();
         return 0;
     case WM_QUERYENDSESSION:
     case WM_ENDSESSION:
@@ -586,11 +603,15 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         HandleDockForegroundInteractionChanged(
             reinterpret_cast<HWND>(wp), static_cast<DWORD>(lp));
         return 0;
+    case kDesktopBackdropMovementMessage:
+        DispatchDesktopBackdropMovement();
+        return 0;
     case snowdesktop::touch_simulation::TouchPressMessage:
         snowdesktop::window_support::WindowSupport().QueueSimulatedTouchPress(
             {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}, static_cast<DWORD>(wp));
         return 0;
     case kDockWindowListChangedMessage:
+        ObserveWindowEdgeRevealEvent(reinterpret_cast<HWND>(lp), static_cast<DWORD>(wp));
         if (generalSettings_.dockEnabled && !reloading_)
             HandleDockWindowListChanged(reinterpret_cast<HWND>(lp), static_cast<DWORD>(wp));
         return 0;
@@ -641,6 +662,7 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         ShowSettingsWindow();
         return 0;
     case WM_DISPLAYCHANGE:
+        ResetWindowEdgeReveal();
         ScheduleDisplayTopologyRefresh();
         return 0;
     case WM_SETTINGCHANGE:
@@ -723,6 +745,11 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
             ToggleQuickNavigation();
             return 0;
         }
+        if (static_cast<int>(wp) == kGameModeHotkeyId)
+        {
+            ToggleGameModeHotkey(LOWORD(lp), HIWORD(lp));
+            return 0;
+        }
         if (static_cast<int>(wp) == kSoftwareDesktopHotkeyId)
         {
             // Ignore stale queued shortcuts and preserve active pointer/drag
@@ -756,6 +783,11 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     case WM_DESTROY:
         FlushScreenTime();
         UnregisterScreenTimeNotifications();
+        if (gameMode_.hotkeyRegistered)
+        {
+            UnregisterHotKey(hwnd, kGameModeHotkeyId);
+            gameMode_.hotkeyRegistered = false;
+        }
         KillTimer(hwnd, kDisplayTopologyRefreshTimerId);
         snowdesktop::SoftwareDesktopHotkey().Unregister();
         if (floatingDockHotkeyHwnd_ == hwnd)
@@ -920,7 +952,7 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
                 MarkGridArea(usedSlots, record.cell, record.span);
     for (const auto& w : widgets_)
         if (!IsGroupedWidget(w))
-            MarkGridArea(usedSlots, w.gridCell, w.gridSpan);
+            snowdesktop::grid_occupancy::MarkWidget(usedSlots, w);
 
     // Mark items with valid existing positions as used; flag unslotted items
     const auto pendingNewPaths = PendingDesktopNewItemPaths();

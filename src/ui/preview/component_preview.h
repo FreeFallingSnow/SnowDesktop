@@ -2,6 +2,7 @@
 
 #include "ui/menu/modern_menu.h"
 #include "widget/preview/widget_preview_stage.h"
+#include "widget/runtime/widget_bar_placement.h"
 
 #include <windows.h>
 
@@ -10,8 +11,8 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
-#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -80,6 +81,7 @@ struct ApplySettings
     std::string creationPresetId;
     /// Keeps the selected authored size so adding can resolve the current page again.
     std::string sizeVariantId;
+    WidgetBarPosition barPosition = WidgetBarPosition::Desktop;
 };
 
 enum class OptionSetting
@@ -90,6 +92,7 @@ enum class OptionSetting
     DateHeaders,
     ShowFileCategories,
     ShowSearchBox,
+    BarSide,
 };
 
 /** A same-size setting rendered as a two-choice control under the preview. */
@@ -126,8 +129,10 @@ struct Card
     bool lightStage = false;
     /// Optional fixed stage shared by the full card and component crop.
     std::shared_ptr<const widget_preview::Wallpaper> stageWallpaper;
-    /// Recreate the current static Windows wallpaper behind the preview card.
+    /// Use the current Windows wallpaper for the card or the bar material.
     bool useDesktopWallpaperStage = false;
+    /// Screen coordinates of the source bar sample, when the card previews a bar.
+    std::optional<RECT> barBackdropBounds;
     /// Includes component/mode/DPI/menu theme/personalization identity.
     std::wstring cacheKey;
     /// Called only after the exact final card viewport is known.
@@ -136,6 +141,7 @@ struct Card
         const ApplySettings& settings, bool hovered)> render;
     ApplySettings applySettings;
     std::vector<Option> options;
+    std::wstring applyLabel;
 };
 
 struct Model
@@ -225,8 +231,8 @@ private:
     bool RenderCurrent();
     WallpaperBackdropLoadResult LoadDesktopWallpaperBackdrop();
     void StartWallpaperEngineBackdropCapture(const RECT& monitorBounds);
-    void FinishWallpaperEngineBackdropCapture(std::uint64_t generation);
-    void CancelWallpaperEngineBackdropCapture(bool wait);
+    void FinishWallpaperEngineBackdropCapture(UINT_PTR generation);
+    void CancelWallpaperEngineBackdropCapture();
     void SelectRelative(int delta);
     void SetOption(OptionSetting setting, bool value);
     void ApplyCurrent();
@@ -294,13 +300,12 @@ private:
         widget_preview::Wallpaper wallpaper;
         RECT requestedBounds{};
         RECT desktopBounds{};
-        std::uint64_t generation = 0;
+        ULONGLONG deadline = 0;
+        UINT_PTR generation = 0;
         bool completed = false;
     };
     std::shared_ptr<WallpaperEngineCaptureState>
         wallpaperEngineCaptureState_;
-    std::thread wallpaperEngineCaptureThread_;
-    std::uint64_t wallpaperEngineCaptureGeneration_ = 0;
     WallpaperBackdropCaptureHandler wallpaperBackdropCaptureHandler_;
     std::shared_ptr<const widget_preview::Wallpaper>
         wallpaperEngineCache_;

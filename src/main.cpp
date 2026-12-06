@@ -27,6 +27,7 @@
 #include "platform/application_crash_watchdog.h"
 #include "platform/application_restart_policy.h"
 #include "platform/crash_restart_history.h"
+#include "platform/game_mode_guard.h"
 #include "data/data_paths.h"
 #include "diagnostics/debug_profile.h"
 #include "platform/deployment_context.h"
@@ -429,6 +430,9 @@ void ShowStartupFailure(const snowdesktop::operation_feedback::Failure& failure)
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCommand)
 {
+    const std::wstring_view arguments = commandLine ? commandLine : L"";
+    if (const auto result = snowdesktop::game_mode_guard::TryRun(instance, arguments))
+        return *result;
     if (const auto result = snowdesktop::animation_test::TryRun(instance))
         return *result;
     if (const auto result = snowdesktop::widget_authoring::TryRunWidgetAuthorInstallCommand())
@@ -534,6 +538,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
                     return ConfirmStartupRecovery(key, {}, failed.error);
                 });
         return static_cast<int>(result.error);
+    }
+
+    const auto gameModeHandoff = snowdesktop::game_mode_guard::PrepareHostLaunch(arguments);
+    if (gameModeHandoff.error != ERROR_SUCCESS)
+    {
+        InitializeStartupLocale();
+        ShowStartupFailure({"settings.gameMode.overlay.extreme.error", {}, gameModeHandoff.error});
+        return static_cast<int>(gameModeHandoff.error);
     }
 
     const DWORD predecessor =
@@ -651,7 +663,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
     std::unique_ptr<snowdesktop::single_instance::PreparedRestart> restart;
     {
         DesktopApp app;
-        result = app.Run(instance, showCommand);
+        result = app.Run(instance, showCommand, gameModeHandoff.restoring);
         restart = app.TakeRestart();
         WriteDiagnosticLogEntry(L"Application run returned; releasing host resources");
     }

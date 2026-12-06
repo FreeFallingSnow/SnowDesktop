@@ -284,6 +284,12 @@ subscribe/unsubscribe/download commands. The host validates and transactionally
 installs completed whole packages without applying them. Old widget callers
 continue to consume the existing additive response fields.
 
+The optional `list-subscribed --include-locally-disabled` flag enumerates the
+active account's full subscription membership. In this mode each item reports
+`subscribed: true` and a boolean `disabledLocally`. The raw `state` bitmask
+retains Steamworks semantics. The host restores a pending local Workshop widget
+only when the same online account has an enabled subscription.
+
 This protocol does not authorize an unattended online publication, agreement
 acceptance or credential handling. Offline tests replace only Steam boundary
 calls; live ownership, creation, download and Settings UI behavior require a

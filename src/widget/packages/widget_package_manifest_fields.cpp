@@ -4,11 +4,13 @@
 #include "widget_size_rules.h"
 
 #include "common/json_value.h"
+#include "widgets/widget_group_drop.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <limits>
 #include <set>
 #include <sstream>
@@ -141,6 +143,119 @@ std::vector<std::string> ReadStringArray(const JsonValue& object,
         result.push_back(item.string);
     }
     return result;
+}
+
+std::string ReadCollectionMenuVisibility(const JsonValue& root, CollectionMenuVisibility& output)
+{
+    output = {};
+    const auto* items = root.Find("hiddenCollectionMenuItems");
+    if (!items) return {};
+    const auto* base = root.Find("extends");
+    if (!base || !base->IsString() || base->string != "collection")
+        return "hiddenCollectionMenuItems requires a collection renderer";
+    const auto declaresFeature = [&](const char* name) {
+        const auto* features = root.Find(name);
+        return features && features->IsArray() &&
+            std::any_of(features->array.begin(), features->array.end(), [](const auto& feature) {
+                return feature.IsString() && feature.string == "collection.renderer.menuVisibility";
+            });
+    };
+    if (!declaresFeature("requiredFeatures") && !declaresFeature("optionalFeatures"))
+        return "hiddenCollectionMenuItems requires the collection.renderer.menuVisibility feature";
+    if (!items->IsArray()) return "hiddenCollectionMenuItems must be an array";
+
+    using Menu = CollectionMenuVisibility;
+    static constexpr std::pair<std::string_view, bool Menu::*> fields[] = {
+        {"displayMode", &Menu::displayMode},
+        {"singleCellDisplay", &Menu::singleCellDisplay},
+        {"contentView", &Menu::contentView},
+        {"listColumns", &Menu::listColumns},
+        {"listDetails", &Menu::listDetails},
+        {"fileFilters", &Menu::fileFilters},
+        {"largeFolderTitleless", &Menu::largeFolderTitleless},
+        {"expandOnHover", &Menu::expandOnHover},
+        {"demoIconCategory", &Menu::demoIconCategory},
+    };
+    Menu candidate;
+    for (const auto& item : items->array)
+    {
+        if (!item.IsString()) return "hiddenCollectionMenuItems entries must be strings";
+        const auto* field = std::find_if(std::begin(fields), std::end(fields),
+            [&](const auto& entry) { return entry.first == item.string; });
+        if (field == std::end(fields)) return "Unknown collection menu item: " + item.string;
+        if (!(candidate.*field->second)) return "Duplicate collection menu item: " + item.string;
+        candidate.*field->second = false;
+    }
+    output = candidate;
+    return {};
+}
+
+std::string ReadCollectionDropCreation(const JsonValue& root, std::optional<CollectionDropCreation>& output)
+{
+    output.reset();
+    const auto* value = root.Find("autoCreateOnDrop");
+    const auto declares = [&](std::string_view feature) {
+        for (const char* key : {"requiredFeatures", "optionalFeatures"})
+            if (const auto* features = root.Find(key); features && features->IsArray() &&
+                std::ranges::any_of(features->array, [feature](const auto& entry) {
+                    return entry.IsString() && entry.string == feature;
+                })) return true;
+        return false;
+    };
+    if (!declares(kAutoCreateOnDrop))
+        return value ? "autoCreateOnDrop requires collection.renderer.autoCreateOnDrop" : std::string{};
+    const auto* base = root.Find("extends");
+    if (!base || !base->IsString() || base->string != "collection")
+        return "collection.renderer.autoCreateOnDrop requires a collection renderer";
+
+    const auto typeOf = [](const JsonValue* entry) {
+        using Type = DesktopWidgetType;
+        if (!entry || !entry->IsString()) return Type::Count;
+        if (entry->string == "collection") return Type::Collection;
+        if (entry->string == "collection-group") return Type::CollectionGroup;
+        if (entry->string == "file-categories") return Type::FileCategories;
+        if (entry->string == "folder-mapping") return Type::FolderMapping;
+        if (entry->string == "file-group") return Type::FileGroup;
+        return Type::Count;
+    };
+    CollectionDropCreation plan{DesktopWidgetType::Collection, {}, 0};
+    if (!value)
+    {
+        output = std::move(plan);
+        return {};
+    }
+    if (!value->IsObject()) return "autoCreateOnDrop must be an object";
+    plan.type = typeOf(value->Find("type"));
+    if (!SupportsStorageRenderer(plan.type)) return "autoCreateOnDrop.type must name a native storage component";
+    if (plan.type != DesktopWidgetType::Collection && !declares("collection.renderer.storageSources"))
+        return "This autoCreateOnDrop.type requires collection.renderer.storageSources";
+    const auto* children = value->Find("children");
+    const auto* dropChild = value->Find("dropChild");
+    if (!IsGroupWidgetType(plan.type) && (children || dropChild))
+        return "autoCreateOnDrop.children and dropChild require a group";
+    if (children)
+    {
+        if (!children->IsArray() || children->array.empty() || children->array.size() > CollectionDropCreation::MaxChildren)
+            return "autoCreateOnDrop.children must list one to eight child types";
+        for (const auto& child : children->array)
+        {
+            const auto type = typeOf(&child);
+            if (!snowdesktop::widget_group_drop::AcceptsChild(plan.type, type))
+                return "autoCreateOnDrop.children contains a type that the group cannot hold";
+            plan.children.push_back(type);
+        }
+    }
+    else if (IsGroupWidgetType(plan.type))
+        plan.children.push_back(plan.type == DesktopWidgetType::CollectionGroup
+            ? DesktopWidgetType::Collection : DesktopWidgetType::FileCategories);
+
+    int index = 0;
+    if (dropChild && (!ReadInteger(*value, "dropChild", index) || index < 1 ||
+            static_cast<size_t>(index) > plan.children.size()))
+        return "autoCreateOnDrop.dropChild must be a one-based index into children";
+    if (dropChild) plan.dropChild = static_cast<size_t>(index - 1);
+    output = std::move(plan);
+    return {};
 }
 
 void ReadSize(const JsonValue& root, const char* name, int& columns, int& rows)

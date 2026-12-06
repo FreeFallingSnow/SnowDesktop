@@ -41,6 +41,8 @@
 #include "widget_lua_binding_context.h"
 #include "widget_menu_catalogue.h"
 #include "widget_module_lua.h"
+#include "widget_shared_work.h"
+#include "widget_shared_work_host.h"
 #include "widget_multiplayer.h"
 #include "widget_timer_dispatch.h"
 #include "widgets/widget_chrome_rules.h"
@@ -102,14 +104,15 @@ bool WidgetEngine::Init(ID2D1DeviceContext* d2dContext, IDWriteFactory* dwriteFa
     d2dState_->engine = this;
     d2dState_->shellIconLoader =
         std::make_unique<AsyncShellIconLoader>(
-            [this](const std::wstring& widgetId) {
-                RuntimeInvalidateHost(widgetId);
+            [this](const std::wstring& widgetId, std::string_view surface) {
+                if (FindWidget(widgetId) >= 0)
+                    RuntimeInvalidateHost(widgetId, std::nullopt, surface);
             });
 
-    // Warm the validated package catalogue and this UI thread's menu metadata
-    // before loading layouts, so the first Add Widget popup only probes changes.
+    // Publish the catalogue before menus and layouts can use it.
     TrimWidgetPackageHistory(GetWidgetPackageManager());
     (void)ListAvailableMenuEntries();
+    while (MaintainBarMenuCatalogue()) {}
     PrewarmWidgetPackageResources(d2dState_);
 
     InitializeWidgetStorage();
@@ -202,10 +205,13 @@ void WidgetEngine::ResetGraphicsResources(ID2D1DeviceContext* context)
 
 void WidgetEngine::Shutdown()
 {
+    barMenuCatalogue_.reset();
     if (d2dState_) d2dState_->scriptReadAhead.Stop();
     ResetFocusedHostInput();
     if (taskBroker_)
         taskBroker_->Shutdown();
+    if (sharedWork_) sharedWork_->Clear();
+    sharedWorkWakePending_ = false;
     if (notificationCenter_)
         notificationCenter_->Clear(notifyCallback_);
     if (d2dState_)
@@ -313,6 +319,7 @@ void WidgetEngine::RetireWidgetRuntime(const std::wstring& widgetId,
         InvokeSimpleCallback(widgets_[idx], "onHidden");
     ClearNativeMarqueeComposition(widgets_[idx]);
     DisposeWidgetLifecycle(widgets_[idx], "unload");
+    ReleaseSharedWork(widgets_[idx]);
     ReleaseWidgetDataSubscriptions(widgets_[idx]);
     ReleaseWidgetTasks(widgets_[idx],
         snowdesktop::widget_runtime::TaskBrokerCancelReason::InstanceDisposed);
@@ -501,8 +508,9 @@ bool WidgetEngine::InvokeLifecycleEvent(LuaWidget& widget,
         widget.preview ? &widget.previewStorage : nullptr);
     WidgetExecutionContextGuard contextGuard(d2dState_, widget.widgetId);
     snowdesktop::lua_runtime::StackGuard stackGuard(widget.state);
-    SetWidgetRectContext(d2dState_, BoundsForSurface(
-        widget, CurrentWidgetSurface(d2dState_)));
+    if (!d2dState_ || !d2dState_->barSurface)
+        SetWidgetRectContext(d2dState_, BoundsForSurface(
+            widget, CurrentWidgetSurface(d2dState_)));
     bool invoked = false;
     std::string error;
     struct EventArguments
@@ -643,7 +651,8 @@ bool WidgetEngine::EnsureWidgetLoaded(const std::wstring& widgetId, const std::w
             return false;
         widgetHostFailures_.erase(failure);
     }
-    if (const auto package = GetWidgetPackage(packageId))
+    if (const auto package = GetWidgetPackage(packageId);
+        package && !snowdesktop::widget_runtime::IsDryLoad())
     {
         const auto grant = snowdesktop::widget::WidgetPermissionBroker::
             Evaluate(package->permissionState,
@@ -690,8 +699,12 @@ bool WidgetEngine::EnsureWidgetPreviewLoaded(
         return widgets_[index].preview &&
             widgets_[index].packageId == WideToUtf8(packageId);
     const std::wstring path = ResolveWidgetPath(packageId);
-    return !path.empty() && LoadWidget(
-        path, widgetId, true, &storageOverrides);
+    if (path.empty()) return false;
+    const auto id = WideToUtf8(packageId);
+    auto& manager = GetWidgetPackageManager();
+    const auto package = snowdesktop::widget_runtime::IsDryLoad()
+        ? manager.ResolveSelected(id) : manager.Resolve(id);
+    return LoadWidget(path, widgetId, true, &storageOverrides, package ? &package->root : nullptr);
 }
 
 bool WidgetEngine::EnsureWidgetDirectoryPreviewLoaded(
@@ -758,6 +771,57 @@ bool WidgetEngine::IsPreviewWidget(const std::wstring& widgetId) const
     return index >= 0 && widgets_[index].preview;
 }
 
+void WidgetEngine::SetPageIndicatorState(PageIndicatorState state)
+{
+    if (pageIndicatorState_ == state) return;
+    pageIndicatorState_ = std::move(state);
+    ++pageIndicatorRevision_;
+    for (const auto& widget : widgets_)
+        if (widget.usePageIndicatorHost) RuntimeInvalidateHost(widget.widgetId);
+}
+
+void WidgetEngine::PushPageIndicatorHost(lua_State* state)
+{
+    lua_createtable(state, 0, 3);
+    lua_pushlightuserdata(state, this);
+    lua_pushcclosure(state, +[](lua_State* lua) {
+        const auto* engine = static_cast<WidgetEngine*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        const auto& view = engine->pageIndicatorState_;
+        lua_pushinteger(lua, static_cast<lua_Integer>(view.pageNames.size()));
+        lua_pushinteger(lua, static_cast<lua_Integer>(view.fixedCount));
+        lua_pushinteger(lua, view.pageNames.empty() ? 0 : static_cast<lua_Integer>(view.activeIndex + 1));
+        lua_pushinteger(lua, static_cast<lua_Integer>(engine->pageIndicatorRevision_));
+        return 4;
+    }, 1);
+    lua_setfield(state, -2, "state");
+
+    lua_pushlightuserdata(state, this);
+    lua_pushcclosure(state, +[](lua_State* lua) {
+        const auto* engine = static_cast<WidgetEngine*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        const auto index = static_cast<std::size_t>(luaL_checkinteger(lua, 1));
+        const auto& names = engine->pageIndicatorState_.pageNames;
+        if (!index || index > names.size()) return 0;
+        const auto name = WideToUtf8(names[index - 1]);
+        lua_pushlstring(lua, name.data(), name.size());
+        return 1;
+    }, 1);
+    lua_setfield(state, -2, "name");
+
+    lua_pushlightuserdata(state, this);
+    lua_pushcclosure(state, +[](lua_State* lua) {
+        auto* engine = static_cast<WidgetEngine*>(lua_touserdata(lua, lua_upvalueindex(1)));
+        const auto index = static_cast<std::size_t>(luaL_checkinteger(lua, 1));
+        const auto revision = static_cast<std::uint64_t>(luaL_checkinteger(lua, 2));
+        const auto& view = engine->pageIndicatorState_;
+        if (engine->trustedGestureState_.Active() && engine->pageIndicatorJump_ &&
+            revision == engine->pageIndicatorRevision_ &&
+            index > view.fixedCount && index <= view.pageNames.size() && index - 1 != view.activeIndex)
+            engine->pageIndicatorJump_(index - 1, revision);
+        return 0;
+    }, 1);
+    lua_setfield(state, -2, "jump");
+}
+
 bool WidgetEngine::LoadWidget(const std::wstring& path,
     const std::wstring& widgetId, bool preview,
     const std::unordered_map<std::string, std::string>*
@@ -772,7 +836,9 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     LuaWidget pending;
     pending.widgetId = widgetId;
     pending.filePath = path;
-    pending.manifest = GetWidgetManifest(path);
+    pending.manifest = packageRootOverride
+        ? snowdesktop::widget_runtime::ReadWidgetScriptManifest(path, *packageRootOverride)
+        : GetWidgetManifest(path);
     pending.packageId = pending.manifest.packageId;
     pending.preview = preview;
     if (!snowdesktop::widget::IsExecutablePackageContract(
@@ -818,7 +884,14 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     if (packageRootOverride)
         pending.packageRoot = *packageRootOverride;
     else if (const auto package = ResolveWidgetEntryPackage(path))
+    {
         pending.packageRoot = package->root;
+        // The selected built-in entry receives a private binding. An installed
+        // or development package with the same ID does not inherit it.
+        pending.usePageIndicatorHost = !preview && !snowdesktop::widget_runtime::IsDryLoad() &&
+            package->builtin && package->root.filename() == L"page-indicator" &&
+            pending.packageId == "8ba28ec0-5c97-4196-9382-cc75f1b874ff";
+    }
     else
         pending.packageRoot = std::filesystem::path(path).parent_path();
     if (pending.packageId.empty())
@@ -839,6 +912,10 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
             pending.manifest.minHostVersion + " or newer");
         return false;
     }
+    std::string sharedPackageHash;
+    const bool trackSharedWork = !preview &&
+        !snowdesktop::widget_runtime::IsDryLoad() &&
+        snowdesktop::widget_runtime::DeclaresSharedWork(pending);
     auto grant = snowdesktop::widget::WidgetPermissionBroker::
         GrantForIsolatedExecution(
             pending.manifest.permissions,
@@ -849,6 +926,7 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
         if (const auto package =
             GetWidgetPackageManager().Resolve(pending.packageId))
         {
+            if (trackSharedWork) sharedPackageHash = package->sha256;
             grant = snowdesktop::widget::WidgetPermissionBroker::Evaluate(
                 package->permissionState,
                 pending.manifest.permissions,
@@ -1000,6 +1078,8 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     lua_setfield(state, LUA_REGISTRYINDEX, "__widget_default_rows");
     lua_pushboolean(state, 1);
     lua_setfield(state, LUA_REGISTRYINDEX, "__widget_loading");
+    if (trackSharedWork)
+        snowdesktop::widget_runtime::BindSharedWorkModuleTracking(state);
     if (d2dState_)
     {
         d2dState_->currentWidgetId = widgetId;
@@ -1064,8 +1144,9 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     else
     {
         // Execute the chunk
+        if (pending.usePageIndicatorHost) PushPageIndicatorHost(state);
         const int status = snowdesktop::lua_runtime::ProtectedCall(
-            state, 0, 1, 1000000, std::chrono::milliseconds(100));
+            state, pending.usePageIndicatorHost ? 1 : 0, 1, 1000000, std::chrono::milliseconds(100));
         if (pauseIfImageQuotaExceeded()) return false;
         if (status != LUA_OK)
         {
@@ -1113,6 +1194,10 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
         customStyle = lua_toboolean(state, -1) != 0;
     lua_pop(state, 1);
 
+    lua_getfield(state, -1, "lockAppearance");
+    const bool lockAppearance = customStyle && lua_isboolean(state, -1) && lua_toboolean(state, -1);
+    lua_pop(state, 1);
+
     bool followPersonalizationDefault = false;
     lua_getfield(state, -1, "followPersonalizationDefault");
     if (!lua_isnil(state, -1))
@@ -1122,6 +1207,53 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     lua_getfield(state, -1, "backgroundLayer");
     const bool hasBackgroundLayer = lua_istable(state, -1);
     lua_pop(state, 1);
+
+    WidgetBarPresentation barPresentation;
+    barPresentation.title = Utf8ToWide(name);
+    const auto declaresBar = [](const auto& features) {
+        return std::find(features.begin(), features.end(), "widget.bar") != features.end();
+    };
+    if (declaresBar(pending.manifest.requiredFeatures) ||
+        declaresBar(pending.manifest.optionalFeatures))
+    {
+        lua_getfield(state, -1, "statusBar");
+        if (lua_istable(state, -1))
+        {
+            lua_getfield(state, -1, "glyph");
+            if (lua_type(state, -1) == LUA_TSTRING)
+                barPresentation.statusGlyph = Utf8ToWide(lua_tostring(state, -1));
+            lua_pop(state, 1);
+            lua_getfield(state, -1, "render");
+            barPresentation.statusContent = lua_isfunction(state, -1);
+            lua_pop(state, 1);
+            lua_getfield(state, -1, "icon");
+            barPresentation.statusIcon = !barPresentation.statusContent &&
+                !barPresentation.statusGlyph.empty() && lua_isfunction(state, -1);
+            lua_pop(state, 1);
+            lua_getfield(state, -1, "panel");
+            barPresentation.statusPanel = lua_isfunction(state, -1);
+            lua_pop(state, 1);
+            lua_getfield(state, -1, "mode");
+            if (lua_type(state, -1) == LUA_TSTRING)
+                barPresentation.statusShortcut = std::string_view(lua_tostring(state, -1)) == "shortcut";
+            lua_pop(state, 1);
+            lua_getfield(state, -1, "panelWidth");
+            if (lua_isinteger(state, -1))
+                barPresentation.panelWidth = static_cast<int>(
+                    std::clamp<lua_Integer>(lua_tointeger(state, -1), 200, 720));
+            lua_pop(state, 1);
+            lua_getfield(state, -1, "panelHeight");
+            if (lua_isinteger(state, -1))
+                barPresentation.panelHeight = static_cast<int>(
+                    std::clamp<lua_Integer>(lua_tointeger(state, -1), 120, 720));
+            lua_pop(state, 1);
+        }
+        lua_pop(state, 1);
+
+        lua_getfield(state, -1, "dock");
+        barPresentation.dock = lua_istable(state, -1);
+        lua_pop(state, 1);
+    }
 
     lua_getfield(state, -1, "showTitle");
     const bool showTitle = !lua_isnil(state, -1) &&
@@ -1178,6 +1310,10 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
         w.runtimeToken = ++nextWidgetRuntimeToken_;
     w.packageId = pending.packageId;
     w.packageRoot = pending.packageRoot;
+    if (trackSharedWork)
+        w.sharedWorkScope = snowdesktop::widget_runtime::CaptureSharedWorkScope(
+            state, pending, source, sharedPackageHash, grant.permissions,
+            grant.networkDomains);
     w.state = stateGuard.release();
     lua_pushinteger(w.state,
         static_cast<lua_Integer>(w.runtimeToken));
@@ -1193,8 +1329,11 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     w.ref = ref;
     w.valid = true;
     w.customStyle = customStyle;
+    w.lockAppearance = lockAppearance;
     w.followPersonalizationDefault = followPersonalizationDefault;
     w.hasBackgroundLayer = hasBackgroundLayer;
+    barPresentation.statusRevision = barPresentation.dockRevision = ++barRevision_;
+    w.barPresentation = std::move(barPresentation);
     w.outline = std::move(outline);
     if (preview && previewConfiguration)
     {
@@ -1238,6 +1377,7 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     if (!InitializeWidgetLifecycle(widgets_.back()))
     {
         LuaWidget& failed = widgets_.back();
+        ReleaseSharedWork(failed);
         ReleaseWidgetDataSubscriptions(failed);
         ReleaseWidgetTasks(failed,
             snowdesktop::widget_runtime::TaskBrokerCancelReason::InstanceDisposed);
@@ -1293,11 +1433,59 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     return true;
 }
 
+void WidgetEngine::RefreshChangedWidgetSources()
+{
+    const auto now = GetTickCount64();
+    if (now < nextSourceCheck_) return;
+    nextSourceCheck_ = now + 1000;
+    std::unordered_map<std::wstring, std::optional<FILETIME>> timestamps;
+    std::vector<std::wstring> reload, missing;
+    for (auto& widget : widgets_)
+    {
+        if (widget.preview || widget.filePath.empty() ||
+            (!widget.desktopVisible && !widget.HasVisibleAuxiliarySurface())) continue;
+        auto [it, first] = timestamps.try_emplace(widget.filePath);
+        if (first)
+        {
+            WIN32_FILE_ATTRIBUTE_DATA data{};
+            if (GetFileAttributesExW(widget.filePath.c_str(), GetFileExInfoStandard, &data))
+                it->second = data.ftLastWriteTime;
+            else if (const DWORD error = GetLastError(); error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+            {
+                timestamps.erase(it);
+                continue;
+            }
+        }
+        if (!it->second)
+        {
+            if (!widget.sourceMissing) missing.push_back(widget.widgetId);
+            widget.sourceMissing = true;
+            widget.valid = false;
+            widget.lastReloadAttempt.reset();
+        }
+        else if ((widget.sourceMissing || CompareFileTime(&*it->second, &widget.lastModified) != 0) &&
+            (!widget.lastReloadAttempt || CompareFileTime(&*it->second, &*widget.lastReloadAttempt) != 0))
+        {
+            widget.lastReloadAttempt = it->second;
+            reload.push_back(widget.widgetId);
+        }
+    }
+    for (const auto& id : missing) RuntimeInvalidateHost(id);
+    for (const auto& id : reload)
+        if (ReloadWidget(id)) RuntimeInvalidateHost(id);
+}
+
 void WidgetEngine::TickRuntime()
 {
+    RefreshChangedWidgetSources();
+    DrainSharedWork();
     DrainPackageImageChanges();
     if (d2dState_ && d2dState_->shellIconLoader)
+    {
+        snowdesktop::widget_runtime::WidgetInvalidationBatch::Scope
+            invalidationScope(invalidationBatch_, invalidateCallback_);
         d2dState_->shellIconLoader->Pump();
+    }
     const auto healthNow = snowdesktop::widget_runtime::
         RuntimeHealth::Clock::now();
     std::vector<std::wstring> recoveryTargets;
@@ -1305,7 +1493,7 @@ void WidgetEngine::TickRuntime()
     {
         const bool memoryQuotaExceeded = widget.quota &&
             widget.quota->memoryExceeded;
-        if (widget.preview || widget.valid || memoryQuotaExceeded ||
+        if (widget.preview || widget.sourceMissing || widget.valid || memoryQuotaExceeded ||
             !widget.health.BeginRecovery(healthNow))
         {
             continue;
@@ -1335,6 +1523,11 @@ void WidgetEngine::ApplyWidgetHostVisibility(
         return;
 
     widget.hostVisible = visible;
+    if (sharedWork_ && !widget.sharedWorkScope.empty())
+    {
+        sharedWork_->SetVisible(widget.runtimeToken, visible);
+        WakeSharedWork();
+    }
     if (!visible && d2dState_)
     {
         d2dState_->backgroundCache.Erase(widget.widgetId);
@@ -1384,8 +1577,80 @@ void WidgetEngine::SetWidgetDesktopVisible(
     if (!visible)
         ClearNativeMarqueeComposition(widget);
     ApplyWidgetHostVisibility(
-        widget, widget.desktopVisible || widget.panelActive ||
+        widget, widget.desktopVisible || widget.panelActive || widget.barVisible ||
             widget.keepRuntimeActiveForHiddenPage);
+}
+
+void WidgetEngine::SetWidgetBarVisible(const std::wstring& widgetId, bool visible)
+{
+    const int index = FindWidget(widgetId);
+    if (index < 0 || !widgets_[index].valid || widgets_[index].preview) return;
+    auto& widget = widgets_[index];
+    if (widget.barVisible == visible) return;
+    widget.barVisible = visible;
+    if (visible && widget.hostVisible)
+        (void)ScheduleAnimationFrame(widget);
+    if (!visible)
+    {
+        widget.dockFrames.clear();
+        widget.statusBarFrames.clear();
+        widget.dockMeasurements.clear();
+        widget.statusBarMeasurements.clear();
+        if (d2dState_)
+            for (const char* surface : {"dock", "statusBar"})
+                d2dState_->packageImageCache.ForgetOwner(WideToUtf8(widgetId) + "|" + surface);
+    }
+    ApplyWidgetHostVisibility(widget, widget.desktopVisible || widget.panelActive ||
+        widget.barVisible || widget.keepRuntimeActiveForHiddenPage);
+}
+
+void WidgetEngine::SetWidgetSamplingPaused(const std::wstring& widgetId, bool paused)
+{
+    const int index = FindWidget(widgetId);
+    if (index < 0 || !widgets_[index].valid || widgets_[index].preview) return;
+    auto& widget = widgets_[index];
+    if (widget.hostSamplingPaused == paused) return;
+    widget.hostSamplingPaused = paused;
+    if (dataBroker_)
+    {
+        (void)dataBroker_->SetInstanceSamplingPaused(WideToUtf8(widgetId), paused,
+            snowdesktop::widget_runtime::WidgetDataBroker::Clock::now());
+        ApplyWidgetDataBrokerActions();
+    }
+}
+
+void WidgetEngine::TrimHiddenRenderCaches()
+{
+    if (!d2dState_) return;
+    auto& render = *d2dState_;
+    render.packageImageCache.DiscardPreparedImages();
+    bool hasVisibleWidget = false;
+    for (const auto& widget : widgets_)
+    {
+        if (!widget.valid) continue;
+        if (widget.hostVisible)
+        {
+            hasVisibleWidget = true;
+            continue;
+        }
+        render.backgroundCache.Erase(widget.widgetId);
+        render.runtimeImageCache.ClearWidgetBitmaps(widget.widgetId);
+    }
+
+    std::erase_if(render.imageCache, [&](const auto& entry) {
+        const auto& [key, bitmap] = entry;
+        if (render.packageImageCache.HasRenderDemand(key)) return false;
+        render.imageSamplingCache.Remove(bitmap.Get());
+        render.imageCacheRevisions.erase(key);
+        return true;
+    });
+    if (!hasVisibleWidget)
+    {
+        render.textLayoutCache.Clear();
+        render.textGlowCache.Clear();
+        render.imageSamplingCache.Clear();
+        ClearShellIconBitmaps(&render);
+    }
 }
 
 void WidgetEngine::SetAllWidgetDesktopVisible(bool visible)
@@ -1404,7 +1669,7 @@ void WidgetEngine::SetAllWidgetDesktopVisible(bool visible)
         if (!visible)
             ClearNativeMarqueeComposition(widget);
         ApplyWidgetHostVisibility(
-            widget, widget.desktopVisible || widget.panelActive);
+            widget, widget.desktopVisible || widget.panelActive || widget.barVisible);
     }
 }
 
@@ -1420,7 +1685,7 @@ void WidgetEngine::SetWidgetDesktopOccluded(const std::wstring& widgetId, bool o
     PauseNativeMarqueeClock(widget.desktopMarquee);
     widget.viewTransitions.Clear();
     widget.viewTransitionFramePending = false;
-    if (widget.panelActive) return;
+    if (widget.HasVisibleAuxiliarySurface()) return;
     if (widget.animationTimerId && widgetTimerKillCallback_)
         widgetTimerKillCallback_(widget.animationTimerId);
     widget.animationTimerId = 0;
@@ -1475,6 +1740,7 @@ bool WidgetEngine::ReloadWidget(const std::wstring& widgetId,
         }
     }
     const auto layoutMetrics = widgets_[idx].layoutMetrics;
+    const bool barVisible = widgets_[idx].barVisible;
     std::wstring path = ResolveWidgetPath(
         Utf8ToWide(packageId));
     if (path.empty())
@@ -1505,6 +1771,7 @@ bool WidgetEngine::ReloadWidget(const std::wstring& widgetId,
     if (old.hostVisible)
         InvokeSimpleCallback(old, "onHidden");
     DisposeWidgetLifecycle(old, "hotReload");
+    ReleaseSharedWork(old);
     ReleaseWidgetDataSubscriptions(old);
     ReleaseWidgetTasks(old,
         snowdesktop::widget_runtime::TaskBrokerCancelReason::InstanceDisposed);
@@ -1524,6 +1791,7 @@ bool WidgetEngine::ReloadWidget(const std::wstring& widgetId,
         old.state = nullptr;
     }
     widgets_.erase(widgets_.begin() + static_cast<std::ptrdiff_t>(oldIndex));
+    if (barVisible) SetWidgetBarVisible(widgetId, true);
     return true;
 }
 
@@ -1694,7 +1962,7 @@ void WidgetEngine::RuntimeInvalidateHost(const std::wstring& widgetId,
     {
         const std::string_view currentSurface =
             CurrentWidgetSurface(d2dState_);
-        if (IsPanelSurface(currentSurface))
+        if (IsPanelSurface(currentSurface) || (d2dState_ && d2dState_->barSurface))
             surface = currentSurface;
     }
     snowdesktop::performance::DrawLink(
@@ -1707,9 +1975,56 @@ void WidgetEngine::RuntimeInvalidateHost(const std::wstring& widgetId,
             widget.desktopMarquee.requiresLuaRender = true;
         if (surface.empty() || IsPanelSurface(surface))
             widget.panelMarquee.requiresLuaRender = true;
+        if (surface.empty() || surface == "statusBar")
+            widget.barPresentation.statusRevision = ++barRevision_;
+        if (surface.empty() || surface == "dock")
+            widget.barPresentation.dockRevision = ++barRevision_;
     }
     invalidationBatch_.Invalidate(
         invalidateCallback_, widgetId, dirtyRect, surface);
+}
+
+bool WidgetEngine::RuntimeSetSettingOptions(
+    const std::wstring& widgetId, std::string_view key,
+    std::vector<std::string> options, std::vector<std::string> labels,
+    std::vector<std::string> defaults, std::string& error)
+{
+    const int index = FindWidget(widgetId);
+    if (index < 0 ||
+        !WidgetDeclaresFeature(widgets_[index], "settings.dynamicOptions") ||
+        !RuntimeCanWriteWidgetStorage(widgetId))
+    {
+        error = "settings.dynamicOptions is unavailable in this callback";
+        return false;
+    }
+    auto& widget = widgets_[index];
+    const auto matchesKey = [&](const LuaWidgetManifest::Setting& setting) {
+        return setting.key == key && setting.dynamicOptions;
+    };
+    const auto current = std::find_if(widget.scriptSettings.begin(),
+        widget.scriptSettings.end(), matchesKey);
+    if (current == widget.scriptSettings.end())
+    {
+        error = "setting is not declared with dynamicOptions";
+        return false;
+    }
+    if (current->options == options && current->optionLabels == labels &&
+        current->defaultValues == defaults)
+        return true;
+
+    auto settings = widget.scriptSettings;
+    auto& setting = settings[static_cast<std::size_t>(
+        current - widget.scriptSettings.begin())];
+    setting.options = std::move(options);
+    setting.optionLabels = std::move(labels);
+    setting.defaultValues = std::move(defaults);
+    if (!snowdesktop::widget_runtime::ValidateWidgetSettings(widget.manifest,
+            settings, widget.scriptSettingGroups, widget.scriptPresets, error))
+        return false;
+    widget.scriptSettings = std::move(settings);
+    if (!widget.preview && widgetSettingOptionsChangedCallback_)
+        widgetSettingOptionsChangedCallback_(widgetId);
+    return true;
 }
 
 bool WidgetEngine::RuntimeNotifySettingsChanged(

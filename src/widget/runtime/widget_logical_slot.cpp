@@ -122,6 +122,7 @@ bool ParseLogicalSlotDeclarations(const JsonValue* value,
             "slots cannot contain more than 16 declarations");
     }
 
+    bool hasDesktopDropTarget = false;
     for (const auto& [id, raw] : value->object)
     {
         if (!ValidIdentifier(id))
@@ -137,7 +138,7 @@ bool ParseLogicalSlotDeclarations(const JsonValue* value,
         }
         static const std::set<std::string, std::less<>> fields{
             "kind", "accepts", "operation", "replacePolicy",
-            "allowClear", "capacity"
+            "allowClear", "capacity", "desktopDropTarget"
         };
         for (const auto& [name, ignored] : raw.object)
         {
@@ -159,6 +160,18 @@ bool ParseLogicalSlotDeclarations(const JsonValue* value,
         declaration.kind = kind == "binding"
             ? LogicalSlotKind::Binding : LogicalSlotKind::Collection;
 
+        if (const auto* target = raw.Find("desktopDropTarget"))
+        {
+            if (!target->IsBoolean() || declaration.kind != LogicalSlotKind::Collection)
+                AddError(errors, "manifest.slotDropTarget", "desktopDropTarget requires a boolean on a collection: " + id);
+            else if (target->boolean)
+            {
+                if (hasDesktopDropTarget)
+                    AddError(errors, "manifest.slotDropTarget", "only one desktopDropTarget is allowed");
+                declaration.desktopDropTarget = true;
+                hasDesktopDropTarget = true;
+            }
+        }
         const JsonValue* accepts = raw.Find("accepts");
         if (!accepts || !accepts->IsArray() || accepts->array.empty())
         {
@@ -273,7 +286,11 @@ std::string SerializeLogicalSlotDeclarations(
                 << "\", \"allowClear\": "
                 << (declaration.allowClear ? "true" : "false");
         }
-        else output << ", \"capacity\": " << declaration.capacity;
+        else
+        {
+            output << ", \"capacity\": " << declaration.capacity;
+            if (declaration.desktopDropTarget) output << ", \"desktopDropTarget\": true";
+        }
         output << '}';
     }
     if (!declarations.empty()) output << '\n' << "  ";

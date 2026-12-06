@@ -1,8 +1,11 @@
 #include "app/app.h"
+#include "widgets/collection_renderer_binding.h"
+#include "widgets/collection_renderer_drop_target.h"
 #include "widgets/lua_stack.h"
 #include "widget/runtime/widget_engine.h"
 #include "widget/runtime/widget_instance_manifest.h"
 #include "layout/widget_displacement.h"
+#include "layout/grid_occupancy.h"
 #include "common/utils.h"
 #include "app/dock/persistent_dock_host.h"
 #include "app/dock/dock_taskbar_diagnostics.h"
@@ -21,7 +24,7 @@ void DesktopApp::LayoutItems()
     // Guide is a temporary empty-page placeholder. Do not mutate the model
     // during a live drag preview; the committed layout pass removes it once
     // another visible item or standalone widget actually occupies the page.
-    if (!dragSession_.IsActive() && widgetAction_ == WidgetAction::None)
+    if (!dragSession_.IsActive() && widgetAction_ == WidgetAction::None && !barWidgetPointer_.dragging)
         RemoveRedundantGuideWidgets();
 
     for (auto& item : items_)
@@ -56,7 +59,8 @@ void DesktopApp::LayoutItems()
                     if (&other != &item && !IsItemInAnyWidget(other))
                         MarkGridArea(occupied, other.gridCell, other.gridSpan);
                 for (const auto& widget : widgets_)
-                    if (!IsGroupedWidget(widget)) MarkGridArea(occupied, widget.gridCell, widget.gridSpan);
+                    if (!IsGroupedWidget(widget) && !widget.barPlacement.ReplacesDesktop())
+                        snowdesktop::grid_occupancy::MarkWidget(occupied, widget);
                 if (!AreGridSlotsMarked(occupied, anchor, desired))
                 {
                     item.gridSpan = desired;
@@ -77,10 +81,19 @@ void DesktopApp::LayoutItems()
     for (auto& widget : widgets_)
         if (widget.type == DesktopWidgetType::LuaStack) ConfigureWidgetGridLimits(widget);
 
+    // If a package instance was removed externally, the collection returns to its native appearance.
+    for (auto& collection : widgets_) if (collection.HasCollectionRenderer())
+    {
+        const auto index = FindWidgetIndexById(collection.collectionRendererId);
+        if (index >= widgets_.size() || !widgets_[index].collectionRenderer ||
+            snowdesktop::collection_renderer::Owner(widgets_, collection.collectionRendererId) != FindWidgetIndexById(collection.id))
+            collection.collectionRendererId.clear();
+    }
+
     // Layout widgets
     for (auto& widget : widgets_)
     {
-        if (IsGroupedWidget(widget))
+        if (IsGroupedWidget(widget) || widget.barPlacement.ReplacesDesktop())
         {
             widget.bounds = {};
             widget.cellScale = 1.0f;
@@ -122,7 +135,9 @@ void DesktopApp::LayoutItems()
             std::unordered_set<std::wstring> occupied;
             for (const auto& other : items_)
                 if (&other != &item && !IsItemInAnyWidget(other)) MarkGridArea(occupied, other.gridCell, other.gridSpan);
-            for (const auto& widget : widgets_) if (!IsGroupedWidget(widget)) MarkGridArea(occupied, widget.gridCell, widget.gridSpan);
+            for (const auto& widget : widgets_)
+                if (!IsGroupedWidget(widget) && !widget.barPlacement.ReplacesDesktop())
+                        snowdesktop::grid_occupancy::MarkWidget(occupied, widget);
             if (AreGridSlotsMarked(occupied, item.gridCell, item.gridSpan)) { largeIconCollision = true; break; }
         }
     if (largeIconCollision)
@@ -134,7 +149,8 @@ void DesktopApp::LayoutItems()
             item.bounds = GetGridRect(gridPages_, item.gridCell, item.gridSpan);
         }
         for (auto& widget : widgets_)
-            widget.bounds = IsGroupedWidget(widget) ? RECT{} : GetGridRect(gridPages_, widget.gridCell, widget.gridSpan);
+            widget.bounds = IsGroupedWidget(widget) || widget.barPlacement.ReplacesDesktop() ?
+                RECT{} : GetGridRect(gridPages_, widget.gridCell, widget.gridSpan);
     }
     RebuildContainersAndItems();
 }
@@ -145,6 +161,35 @@ void DesktopApp::LayoutItems()
  * 根据 items_ 和 widgets_ 数据重建运行时的 Container 和 Item 对象，
  * 并重新绑定拖拽源。
  */
+void DesktopApp::SyncBarWidgetRuntime()
+{
+    if (!widgetEngine_) return;
+    for (const auto& widget : widgets_)
+    {
+        if (widget.HasCollectionRenderer())
+            widgetEngine_->SetWidgetSamplingPaused(widget.collectionRendererId, gameMode_.active);
+        if (widget.type != DesktopWidgetType::LuaScript) continue;
+        const auto& owner = ResolveLuaWidgetFrameOwner(widget);
+        const bool dockMember = &owner != &widget && snowdesktop::IsDockWidgetPosition(owner.barPlacement.position);
+        const bool visible = dockMember ? ResolveLuaWidgetContent(&owner) == &widget : widget.barPlacement.OnBar();
+        if ((!visible && !dockMember) || widgetEngine_->EnsureWidgetLoaded(widget.id, widget.packageId))
+        {
+            const bool dock = dockMember || snowdesktop::IsDockWidgetPosition(widget.barPlacement.position);
+            bool masked = dock && gameMode_.dockMasked;
+            if (visible && !dock && gameMode_.informationMasked)
+            {
+                const auto presentation = widgetEngine_->GetBarPresentation(widget.id);
+                masked = widget.barPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed ||
+                    (presentation && presentation->statusContent);
+            }
+            widgetEngine_->SetWidgetBarVisible(widget.id, visible && !masked);
+            widgetEngine_->SetWidgetSamplingPaused(widget.id, gameMode_.active && (!visible || masked));
+        }
+        if (dockMember || widget.barPlacement.ReplacesDesktop())
+            widgetEngine_->SetWidgetDesktopVisible(widget.id, false);
+    }
+}
+
 void DesktopApp::RebuildContainersAndItems()
 {
     CancelRenameClick();
@@ -198,7 +243,13 @@ void DesktopApp::RebuildContainersAndItems()
     containers_.clear();
     items_oo_.clear();
 
-    // Collect keys of items that belong to widgets.
+    // A first drop can publish a group and its children. Reserve before
+    // constructing containers that borrow the models' addresses.
+    const auto luaCount = std::ranges::count(widgets_, DesktopWidgetType::LuaScript, &DesktopWidget::type);
+    widgets_.reserve(widgets_.size() + static_cast<size_t>(luaCount) *
+        (snowdesktop::widget::CollectionDropCreation::MaxChildren + 1));
+    RefreshDesktopStackStorageProjection();
+
     RefreshCollectedKeysCache();
     for (auto& item : items_)
         if (item.largeIcon && (snowdesktop::folder_mapping_visibility::HasExplicitOwner(
@@ -223,19 +274,28 @@ void DesktopApp::RebuildContainersAndItems()
         items_oo_.push_back(std::move(icon));
     }
 
+    SyncBarWidgetRuntime();
     // Widgets
     for (auto& w : widgets_)
     {
+        if (w.barPlacement.ReplacesDesktop())
+        {
+            w.bounds = {};
+            continue;
+        }
         // Collection popups need their WidgetContainer for selection, sorting
         // and drops. Keep grouped collections in the runtime tree at all
         // times; their empty model bounds keep them off the desktop. Other
         // grouped source widgets remain hosted exclusively by their group.
-        const bool stackedLua = w.type == DesktopWidgetType::LuaScript && IsGroupedWidget(w);
-        if (IsGroupedWidget(w) && w.type != DesktopWidgetType::Collection && !stackedLua) continue;
+        if (w.collectionRenderer && snowdesktop::collection_renderer::Owner(widgets_, w.id) < widgets_.size()) continue;
+        const auto stackOwner = snowdesktop::lua_stack::Owner(widgets_, w.id);
+        const bool stackMember = stackOwner < widgets_.size();
+        const bool stackedLua = w.type == DesktopWidgetType::LuaScript && stackMember;
+        if (IsGroupedWidget(w) && w.type != DesktopWidgetType::Collection && !stackMember) continue;
         if (stackedLua)
         {
-            const size_t owner = snowdesktop::lua_stack::Owner(widgets_, w.id);
-            if (snowdesktop::lua_stack::Active(widgets_, owner) != FindWidgetIndexById(w.id)) continue;
+            if (widgets_[stackOwner].barPlacement.ReplacesDesktop()) continue;
+            if (!w.collectionRenderer && snowdesktop::lua_stack::Active(widgets_, stackOwner) != FindWidgetIndexById(w.id)) continue;
         }
         const bool dockExclusive = IsDockExclusiveWidgetId(w.id);
         auto widget = CreateWidget(&w, this);
@@ -258,6 +318,22 @@ void DesktopApp::RebuildContainersAndItems()
             {
                 const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(widgetEngine_.get(), w.id);
                 if (!manifest) continue;
+                if (manifest->extendsCollection)
+                {
+                    w.collectionRenderer = true;
+                    w.acceptsStorageSources = manifest->acceptsStorageSources;
+                    if (manifest->autoCreateOnDrop)
+                        containers_.push_back(std::make_unique<snowdesktop::collection_renderer::InitialDropTarget>(
+                            w, *manifest->autoCreateOnDrop, [this, id = w.id](POINT point) {
+                                const auto index = FindWidgetIndexById(id);
+                                const auto hit = HitTestStandaloneWidgetIndex(point);
+                                return index < widgets_.size() && hit < widgets_.size() &&
+                                    ResolveLuaWidgetContent(&widgets_[hit]) == &widgets_[index];
+                            }, [this](const ItemDrop& drop) {
+                                return ExecuteDropPipeline(drop.sources, drop.preview);
+                            }));
+                    continue;
+                }
                 for (const auto& [slotId, declaration] :
                     manifest->logicalSlots)
                 {

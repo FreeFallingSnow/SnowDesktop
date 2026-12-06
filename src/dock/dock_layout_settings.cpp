@@ -37,6 +37,7 @@ DockLayoutSettings ApplyDockMonitorOverride(DockLayoutSettings base, const DockM
     base.position = value.position.value_or(base.position);
     base.edgeAttached = value.edgeAttached.value_or(base.edgeAttached);
     base.edgeCentered = value.edgeCentered.value_or(base.edgeCentered);
+    base.singleIsland = value.singleIsland.value_or(base.singleIsland);
     base.thicknessScale = ClampDockScale(value.thicknessScale.value_or(base.thicknessScale));
     base.showOnlyWhenSummoned = value.showOnlyWhenSummoned.value_or(base.showOnlyWhenSummoned);
     base.allowDesktopContentOverlap = value.allowDesktopContentOverlap.value_or(base.allowDesktopContentOverlap);

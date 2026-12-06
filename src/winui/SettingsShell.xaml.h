@@ -11,6 +11,7 @@
 #include "desktop_page_presenter.h"
 #include "desktop_style_page_presenter.h"
 #include "dock_page_presenter.h"
+#include "game_mode_page_presenter.h"
 #include "status_bar_page_presenter.h"
 #include "general_page_presenter.h"
 #include "calendar_page_presenter.h"
@@ -26,6 +27,7 @@
 #include "settings_shell_navigation.h"
 #include "settings_focus_feedback.h"
 #include "widget_settings_presenter.h"
+#include "widget_settings_runtime_status.h"
 #include "widgets_page_presenter.h"
 
 #include <winrt/Microsoft.UI.Xaml.Media.h>
@@ -159,6 +161,10 @@ struct SettingsShell : SettingsShellT<SettingsShell>
     /** Bind a current component snapshot; replaying the bound revision is safe. */
     [[nodiscard]] bool ApplyWidgetSettingsSnapshot(
         const snowdesktop::widget_runtime::WidgetSettingsSnapshot& snapshot);
+    void ShowUnavailableWidgetSettings(std::wstring instanceId,
+        std::optional<snowdesktop::winui::WidgetSettingsRuntimeStatus> status,
+        std::function<void(snowdesktop::widget_runtime::WidgetHostAction)> recover);
+    [[nodiscard]] bool HasUnavailableWidgetSettings() const noexcept;
     void SetWidgetsPageActions(
         snowdesktop::winui::WidgetsPageActions actions);
     [[nodiscard]] bool ApplyWidgetsPageSnapshot(
@@ -262,6 +268,7 @@ private:
     snowdesktop::runtime_modules::Policy runtimeModulePolicy_;
     winrt::Microsoft::UI::Xaml::Controls::InfoBar moduleNotice_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::InfoBar moduleLoadNotice_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::InfoBar shellSymbolNotice_{nullptr};
     winrt::Microsoft::UI::Xaml::DispatcherTimer moduleLoadNoticeTimer_;
     bool moduleLoadNoticePending_ = false;
     std::vector<std::pair<winrt::weak_ref<winrt::Microsoft::UI::Xaml::Controls::Control>, bool>> moduleRestrictedControls_;
@@ -283,6 +290,7 @@ private:
     void RenderPageHeading();
     void RenderBreadcrumb();
     void RenderPageCards(bool forcePageCards = false);
+    [[nodiscard]] winrt::Microsoft::UI::Xaml::UIElement RenderUnavailableWidgetSettings();
     void EnsurePresentersForPage(snowdesktop::SettingsPage page);
     void ApplyDesktopStyle(std::string preset, bool animations,
         DockPosition companionPosition = DockPosition::Bottom, bool companionAttached = false);
@@ -370,6 +378,7 @@ private:
     std::unique_ptr<snowdesktop::winui::DesktopPagePresenter> desktopPage_;
     std::unique_ptr<snowdesktop::winui::DesktopStylePagePresenter> desktopStylePage_;
     std::unique_ptr<snowdesktop::winui::DockPagePresenter> dockPage_;
+    std::unique_ptr<snowdesktop::winui::GameModePagePresenter> gameModePage_;
     std::unique_ptr<snowdesktop::winui::StatusBarPagePresenter> statusBarPage_;
     std::unique_ptr<snowdesktop::winui::AnimationPerformancePagePresenter> animationPage_;
     std::unique_ptr<snowdesktop::winui::HomeAboutPagePresenter>
@@ -380,6 +389,13 @@ private:
         widgetSettingsService_ = nullptr;
     std::unique_ptr<snowdesktop::winui::WidgetSettingsPresenter>
         widgetSettingsPage_;
+    struct UnavailableWidgetSettings
+    {
+        std::wstring instanceId;
+        std::optional<snowdesktop::winui::WidgetSettingsRuntimeStatus> status;
+        std::function<void(snowdesktop::widget_runtime::WidgetHostAction)> recover;
+    };
+    std::optional<UnavailableWidgetSettings> unavailableWidgetSettings_;
     std::unique_ptr<snowdesktop::winui::WidgetsPagePresenter>
         widgetsPage_;
     std::unique_ptr<snowdesktop::winui::BackupDataPagePresenter>

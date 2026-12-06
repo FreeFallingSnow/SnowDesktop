@@ -10,6 +10,13 @@ namespace snowdesktop::tray
 namespace
 {
 thread_local std::unordered_map<HWINEVENTHOOK, HoverPopup*> observers;
+
+void StopObserving(HWINEVENTHOOK hook)
+{
+    if (!hook) return;
+    observers.erase(hook);
+    UnhookWinEvent(hook);
+}
 }
 
 UINT HoverPopupChangedMessage()
@@ -23,9 +30,10 @@ HoverPopup::~HoverPopup()
     Reset();
 }
 
-void HoverPopup::Watch(HWND receiver, HWND target, DWORD process, RECT iconBounds, RECT row, bool preferAbove, bool firstShowArmed)
+void HoverPopup::Watch(HWND receiver, HWND target, DWORD process, RECT iconBounds, RECT row,
+    bool preferAbove, bool firstShowArmed, bool wpsHover)
 {
-    Reset();
+    StopWatching();
     DWORD actualProcess = 0;
     if (!receiver || !process || !GetWindowThreadProcessId(target, &actualProcess) ||
         actualProcess != process || process == GetCurrentProcessId()) return;
@@ -41,27 +49,71 @@ void HoverPopup::Watch(HWND receiver, HWND target, DWORD process, RECT iconBound
     row_ = row;
     preferAbove_ = preferAbove;
     firstShowArmed_ = firstShowArmed;
+    wpsHover_ = wpsHover;
     gap_ = MulDiv(6, dpi, USER_DEFAULT_SCREEN_DPI);
     MONITORINFO monitor{sizeof(monitor)};
     workArea_ = GetMonitorInfoW(MonitorFromRect(&iconBounds, MONITOR_DEFAULTTONEAREST), &monitor)
         ? monitor.rcWork : RECT{};
-    hook_ = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_LOCATIONCHANGE, nullptr, OnEvent,
+    hook_ = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, nullptr, OnEvent,
         process, 0, WINEVENT_OUTOFCONTEXT);
     if (hook_) observers.emplace(hook_, this);
 }
 
-void HoverPopup::Reset()
+void HoverPopup::EndHover()
 {
     if (hook_)
     {
-        observers.erase(hook_);
-        UnhookWinEvent(hook_);
-        hook_ = nullptr;
+        RetainedObservation ended;
+        for (std::size_t index = 0; index < shown_.size(); ++index)
+        {
+            const auto& popup = shown_[index];
+            if (!IsObservedPreview(popup)) continue;
+            DWORD pid = 0;
+            const DWORD thread = GetWindowThreadProcessId(popup.window, &pid);
+            if (thread && pid == process_)
+            {
+                ended.previews[index] = {popup.window, thread};
+                ended.hook = hook_;
+            }
+        }
+        if (ended.hook)
+        {
+            // The pointer can cross the tray row before reaching a live preview.
+            // Keep watching the windows seen during that hover until they hide.
+            ClearRetainedPreviews();
+            ended.process = process_;
+            retained_ = ended;
+            hook_ = nullptr;
+        }
     }
+    StopWatching();
+}
+
+void HoverPopup::Reset()
+{
+    StopWatching();
+    ClearRetainedPreviews();
+}
+
+void HoverPopup::StopWatching()
+{
+    StopObserving(hook_);
+    hook_ = nullptr;
     shown_ = {};
 }
 
+void HoverPopup::ClearRetainedPreviews()
+{
+    StopObserving(retained_.hook);
+    retained_ = {};
+}
+
 bool HoverPopup::IsCandidate(HWND window) const
+{
+    return IsRepositionablePopup(window) || IsActivatingPreviewWindow(window);
+}
+
+bool HoverPopup::IsRepositionablePopup(HWND window) const
 {
     DWORD process = 0;
     if (!window || window == target_ || !IsWindowVisible(window) ||
@@ -77,32 +129,54 @@ bool HoverPopup::IsCandidate(HWND window) const
         (extended & overlay) == overlay;
 }
 
-bool HoverPopup::IsNearAnchor(HWND window) const
+bool HoverPopup::IntersectsAnchor(HWND window) const
 {
-    if (!IsCandidate(window)) return false;
     RECT bounds{}, intersection{};
     return GetWindowRect(window, &bounds) && IntersectRect(&intersection, &bounds, &vicinity_);
+}
+
+bool HoverPopup::IsNearAnchor(HWND window) const
+{
+    return IsCandidate(window) && IntersectsAnchor(window);
+}
+
+bool HoverPopup::IsObservedPreview(const Popup& popup) const
+{
+    return IsCandidate(popup.window) && (popup.positionRequested || IntersectsAnchor(popup.window));
 }
 
 bool HoverPopup::Visible() const
 {
     return std::any_of(shown_.begin(), shown_.end(), [this](const Popup& popup) {
-        return popup.positionRequested ? IsCandidate(popup.window) : IsNearAnchor(popup.window);
+        return IsObservedPreview(popup);
     });
 }
 
 bool HoverPopup::Covers(HWND window) const
 {
     // A mouse-leave message can arrive before the out-of-context show event.
-    if (!hook_ || !window) return false;
+    if (!window) return false;
     const HWND root = GetAncestor(window, GA_ROOT);
+    if (!root) return false;
+    if (retained_.hook)
+    {
+        const auto preview = std::find_if(retained_.previews.begin(), retained_.previews.end(),
+            [root](const PreviewIdentity& entry) { return root == entry.window; });
+        if (preview != retained_.previews.end() && IsWindowVisible(root))
+        {
+            DWORD pid = 0;
+            if (GetWindowThreadProcessId(root, &pid) == preview->thread &&
+                pid == retained_.process) return true;
+        }
+    }
+    if (!hook_) return false;
     if (IsNearAnchor(root)) return true;
     return std::any_of(shown_.begin(), shown_.end(), [&](const Popup& popup) {
         return popup.window == root && popup.positionRequested && IsCandidate(root);
     });
 }
 
-bool HoverPopup::IsActivatingPreview(HWND window) const
+bool HoverPopup::IsActivatingPreviewWindow(HWND window) const
 {
     if (!hook_ || !window || window == target_ || !IsWindowVisible(window) || IsIconic(window)) return false;
     DWORD process = 0, targetProcess = 0;
@@ -114,16 +188,22 @@ bool HoverPopup::IsActivatingPreview(HWND window) const
     const auto extended = GetWindowLongPtrW(window, GWL_EXSTYLE);
     if ((style & (WS_CHILD | WS_THICKFRAME)) || (style & WS_CAPTION) == WS_CAPTION ||
         !(extended & WS_EX_TOOLWINDOW) || (extended & (WS_EX_APPWINDOW | WS_EX_TRANSPARENT))) return false;
-    RECT bounds{}, intersection{};
-    if (!GetWindowRect(window, &bounds) || !IntersectRect(&intersection, &bounds, &vicinity_)) return false;
+
+    wchar_t previewClass[96]{};
+    GetClassNameW(window, previewClass, static_cast<int>(std::size(previewClass)));
+    const std::wstring_view preview(previewClass);
+    // The WPS card can use an overlapped window style. Match the same
+    // ownerless Qt tool window as first-show placement on its tray thread.
+    if (wpsHover_)
+        return preview == L"Qt5QWindowToolSaveBits" &&
+            !(style & WS_SYSMENU) && !GetWindow(window, GW_OWNER);
 
     // The Weixin tray receiver and its activating preview use the same
     // versioned Qt class prefix. The right-click menu uses PopupSaveBits.
-    wchar_t receiverClass[96]{}, previewClass[96]{};
+    wchar_t receiverClass[96]{};
     GetClassNameW(target_, receiverClass, static_cast<int>(std::size(receiverClass)));
-    GetClassNameW(window, previewClass, static_cast<int>(std::size(previewClass)));
     constexpr std::wstring_view traySuffix = L"WxTrayIconMessageWindowClass";
-    std::wstring_view prefix(receiverClass), preview(previewClass);
+    std::wstring_view prefix(receiverClass);
     if (!prefix.starts_with(L"Qt5") || !prefix.ends_with(traySuffix)) return false;
     prefix.remove_suffix(traySuffix.size());
     return preview.starts_with(prefix) && preview.substr(prefix.size()) == L"QWindowToolSaveBits";
@@ -152,7 +232,7 @@ void HoverPopup::AvoidRow(Popup& popup, const RECT& bounds) const
         return point.x >= workArea_.left && point.x <= workArea_.right - width &&
             point.y >= workArea_.top && point.y <= workArea_.bottom - height;
     });
-    if (position == positions.end() || !IsCandidate(popup.window)) return;
+    if (position == positions.end() || !IsRepositionablePopup(popup.window)) return;
     // One attempt per show. Apps may reject the request or lay out again.
     popup.positionRequested = true;
     SetWindowPos(popup.window, nullptr, position->x, position->y, 0, 0,
@@ -163,36 +243,58 @@ void CALLBACK HoverPopup::OnEvent(HWINEVENTHOOK hook, DWORD event, HWND window,
     LONG object, LONG child, DWORD, DWORD time)
 {
     if (!window || object != OBJID_WINDOW || child != CHILDID_SELF) return;
-    if (event != EVENT_OBJECT_SHOW && event != EVENT_OBJECT_HIDE && event != EVENT_OBJECT_LOCATIONCHANGE) return;
+    const bool removed = event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY;
+    if (event != EVENT_OBJECT_SHOW && !removed && event != EVENT_OBJECT_LOCATIONCHANGE) return;
     const auto observer = observers.find(hook);
     if (observer == observers.end()) return;
     auto& self = *observer->second;
+    if (hook == self.retained_.hook)
+    {
+        if (!removed) return;
+        auto& previews = self.retained_.previews;
+        const auto preview = std::find_if(previews.begin(), previews.end(),
+            [window](const PreviewIdentity& entry) { return window == entry.window; });
+        if (preview != previews.end())
+        {
+            *preview = {};
+            if (std::none_of(previews.begin(), previews.end(),
+                [](const PreviewIdentity& entry) { return entry.window != nullptr; }))
+                self.ClearRetainedPreviews();
+            if (const UINT changed = HoverPopupChangedMessage())
+                PostMessageW(self.receiver_, changed, 0, 0);
+        }
+        return;
+    }
     if (window == self.target_ || static_cast<LONG>(time - self.started_) < 0) return;
 
     auto slot = std::find_if(self.shown_.begin(), self.shown_.end(),
         [window](const Popup& popup) { return popup.window == window; });
-    if (event == EVENT_OBJECT_SHOW)
+    if (removed)
     {
-        // The window can become visible off-screen, then move beside the icon.
-        if (!self.IsCandidate(window)) return;
+        if (slot == self.shown_.end()) return;
+        *slot = {};
+    }
+    else
+    {
+        if (event == EVENT_OBJECT_SHOW && !self.IsCandidate(window)) return;
         if (slot == self.shown_.end())
         {
+            // Some visible staging windows move onto the screen without a new
+            // show. Accept a move only on the notifying icon's thread and nearby.
+            if (event == EVENT_OBJECT_LOCATIONCHANGE &&
+                (GetWindowThreadProcessId(window, nullptr) != GetWindowThreadProcessId(self.target_, nullptr) ||
+                    !self.IsNearAnchor(window))) return;
             slot = std::find_if(self.shown_.begin(), self.shown_.end(),
                 [&](const Popup& popup) { return !self.IsCandidate(popup.window); });
             if (slot == self.shown_.end()) return;
             *slot = {window};
         }
+        if (event == EVENT_OBJECT_SHOW) slot->observedShow = true;
     }
-    else if (event == EVENT_OBJECT_HIDE)
-    {
-        if (slot == self.shown_.end()) return;
-        *slot = {};
-    }
-    else if (slot == self.shown_.end()) return;
 
     const UINT changed = HoverPopupChangedMessage();
     if (changed) PostMessageW(self.receiver_, changed, 0, 0);
     RECT bounds{};
-    if (slot->window && GetWindowRect(window, &bounds)) self.AvoidRow(*slot, bounds);
+    if (slot->observedShow && GetWindowRect(window, &bounds)) self.AvoidRow(*slot, bounds);
 }
 }

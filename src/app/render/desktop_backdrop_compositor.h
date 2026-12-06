@@ -32,6 +32,7 @@ struct PanelBackdropIcon
     IconBeautifyShape shape{};
     float blurRadius = 0;
     std::optional<IconBackdropClip> clip;
+    float opacity = 1.0f;
 
     void Offset(LONG x, LONG y)
     {
@@ -76,11 +77,13 @@ public:
      * @param contentInsertAfter 内容窗口应插入到其后的窗口或特殊 HWND 值。
      * @param topmost 操作完成后窗口对是否位于 TOPMOST 带。
      * @param preserveAboveWindow 已在内容窗口上方且不可被本次刷新越过的窗口。
+     * @param raiseToBandFront 将窗口对实际移到置顶带前端，即使此前已经处于置顶带。
      * @return 请求的配对定位是否成功；失败后的置顶带回退不计为定位成功。
      */
     bool SetPopupWindowPairZOrder(
         HWND contentWindow, HWND contentInsertAfter,
-        bool topmost, HWND preserveAboveWindow = nullptr);
+        bool topmost, HWND preserveAboveWindow = nullptr,
+        bool raiseToBandFront = false);
     /** @brief 临时切换顶层 popup backdrop 所在的 Z 序带。 */
     void SetPopupTopmost(bool topmost);
     /** @brief 内容窗口更换桌面宿主后，同步 backdrop 窗口的 parent 和层级。 */
@@ -151,12 +154,23 @@ public:
     void DiscardStagedFrame();
     // Dock's content pass contributes silhouettes to the already staged chrome.
     bool CollectStagedPanelIcon(std::uintptr_t ownerKey, snowdesktop::PanelBackdropIcon icon);
-    // Apply regions to the existing rounded panel, sampling its backdrop once.
+    // The island anchor is the fixed blur input. The current panel frame clips its output.
+    void SetStagedPanelSampleAnchor(std::uintptr_t ownerKey, const RECT& frame, bool fixedIslandSample);
+    // Apply icon materials and regional blur to the existing rounded panel.
     bool SetPanelIconRegions(std::uintptr_t ownerKey, ID2D1Device* drawDevice,
         std::span<const snowdesktop::PanelBackdropIcon> icons, bool extendOutline,
         float configuredIconBlur = 0.0f, bool iconsOnly = false);
-    // Extra popup allocation for shared Dock icons, with a fixed screen-space display clip.
-    bool SetPopupWindowPadding(const RECT& padding, const RECT& displayBounds);
+    enum class PopupSampling { BlurKernel, PanelBounds };
+    // Extra popup allocation with a fixed screen-space display clip.
+    // PanelBounds reflects blur at the glass boundary rather than the allocation.
+    bool SetPopupWindowPadding(const RECT& padding, const RECT& displayBounds,
+        PopupSampling sampling = PopupSampling::BlurKernel);
+    // Compose one real backdrop across the contact between two popup panels.
+    // Both frames describe the displayed glass in screen pixels.
+    bool JoinPopupBackdrop(std::uintptr_t owner, const RECT& frame,
+        DesktopBackdropCompositor& other, std::uintptr_t otherOwner, const RECT& otherFrame,
+        ID2D1Device* drawDevice);
+    void ClearJoinedPopupBackdrop() noexcept;
     // Translate scene coordinates into the popup content HWND at presentation.
     POINT PopupSceneOffset() const noexcept;
     bool SetPopupSceneOffset(POINT offset);
@@ -260,6 +274,8 @@ public:
     /** @brief Apply a local card matrix and its projected window region in this frame's transaction. */
     bool SetPanelTransform(std::uintptr_t ownerKey,
         const D2D1_MATRIX_4X4_F& matrix, const RECT& projectedFrame);
+    // Clip the translated glass output without changing its rounded shape or blur sampling.
+    bool SetPopupPanelSlideClip(std::uintptr_t ownerKey, POINT offset, const RECT& visible);
     // Reserve the full footprint of an animating desktop widget in the HWND
     // region. The panel's visual clip still owns the visible contour.
     // An empty frame restores the normal panel fence.
@@ -308,6 +324,7 @@ public:
     bool IsAvailable() const;
     /** @brief 判断窗口是否为该实例创建的 backdrop 辅助窗口。 */
     bool IsBackdropWindow(HWND window) const;
+    HWND PopupBackdropWindow() const noexcept;
     std::size_t PanelCount() const;
     std::size_t BlurFactoryCount() const;
     const std::wstring& LastError() const;

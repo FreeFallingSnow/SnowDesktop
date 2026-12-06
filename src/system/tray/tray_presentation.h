@@ -4,6 +4,11 @@
 
 namespace snowdesktop::tray
 {
+inline const std::wstring& TooltipText(const Icon& icon)
+{
+    return icon.tip.empty() ? icon.applicationName : icon.tip;
+}
+
 // Windows system-icon identities, also used by YASB's pinned systray.py.
 // Presentation only: keep collecting these icons and preserve saved pins.
 inline bool DuplicatesControlCenter(const Icon& icon)

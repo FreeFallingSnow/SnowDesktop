@@ -28,6 +28,16 @@ delivered package and document their limits. Record runtime checks or user
 observations for claims about pointer or keyboard input, context menus,
 declarative events, multi-monitor DPI or permission prompts.
 
+For a bar component, use the [bar surface preview commands](layout-system.md#status-bar-and-dock-widgets)
+to render the status icon or custom foreground, the independent status panel,
+and the supported Dock orientations. Use a SnowDesktop preview host from the
+same build as `snowwidget` when selecting a bar surface. Check thin and thick
+Dock sizes, frequent content states, and optional controls both enabled and
+disabled. In the Add Component menu, preview the desired position and verify
+that the preset places an icon in the chosen icon sequence or custom foreground
+among the monitoring items. For a status shortcut, verify that its desktop card
+remains available.
+
 ## Deliver an installable archive
 
 Generate or refresh the catalog cover if it is missing or the existing one no

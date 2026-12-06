@@ -178,35 +178,6 @@ size_t FileGroupSourceTabIndexAtPoint(
     return static_cast<size_t>(-1);
 }
 
-float ResolveInsertionItemPad(
-    Container* container, Slot* slot, HitRegion region)
-{
-    if (!container || !slot) return 0.0f;
-    const bool verticalBar =
-        container->GetInsertionStyle() == BarStyle::VBar;
-    const auto& slots = container->GetSlots();
-    for (size_t i = 0; i < slots.size(); ++i)
-    {
-        if (slots[i].get() != slot) continue;
-        if (region == HitRegion::SortBefore && i > 0)
-        {
-            return snowdesktop::widget_item_layout::
-                InsertionBoundaryPad(
-                    slots[i - 1]->GetBounds(),
-                    slots[i]->GetBounds(), verticalBar);
-        }
-        if (region == HitRegion::SortAfter && i + 1 < slots.size())
-        {
-            return snowdesktop::widget_item_layout::
-                InsertionBoundaryPad(
-                    slots[i]->GetBounds(),
-                    slots[i + 1]->GetBounds(), verticalBar);
-        }
-        break;
-    }
-    return 0.0f;
-}
-
 struct FileGroupButtonRects
 {
     RECT date{};
@@ -984,6 +955,7 @@ RECT FileGroup::GetSearchBoxRect() const
 
 std::wstring FileGroup::SourceIdAtPoint(POINT pt) const
 {
+    if (data_ && data_->HasCollectionRenderer() && !IsHosted() && !UsesNativeDragPresentation()) return {};
     const size_t index = FileGroupSourceTabIndexAtPoint(
         const_cast<FileGroup*>(this), pt);
     const auto& sources = GetVisibleSourceIds();
@@ -1711,8 +1683,7 @@ HitRegion FileGroup::HitTestDrag(
             searchSlot->GetBounds();
         dropPreviewIndex_ =
             searchSlot->GetIndex();
-        dropPreviewItemPad_ = ResolveInsertionItemPad(
-            this, searchSlot, result);
+        dropPreviewItemPad_ = WidgetContainer::GetDropInsertionPad(searchSlot, result);
         dropPreviewValid_ = true;
         outSlot = BindTransientDragSlot(
             hostedDropSlot_, this,
@@ -1742,8 +1713,7 @@ HitRegion FileGroup::HitTestDrag(
     }
     dropPreviewBounds_ = sourceSlot->GetBounds();
     dropPreviewIndex_ = sourceSlot->GetIndex();
-    dropPreviewItemPad_ = ResolveInsertionItemPad(
-        source, sourceSlot, result);
+    dropPreviewItemPad_ = source->GetDropInsertionPad(sourceSlot, result);
     dropPreviewValid_ = true;
     outSlot = BindTransientDragSlot(
         hostedDropSlot_, this,
@@ -1751,6 +1721,13 @@ HitRegion FileGroup::HitTestDrag(
         SlotFeedbackRole::FileGroupHosted,
         hostedDropItem_.get());
     return result;
+}
+
+float FileGroup::GetDropInsertionPad(Slot* slot, HitRegion region)
+{
+    if (slot && slot == hostedDropSlot_.get() && dropPreviewValid_)
+        return dropPreviewItemPad_;
+    return WidgetContainer::GetDropInsertionPad(slot, region);
 }
 
 void FileGroup::DrawDropPreview(
@@ -1930,13 +1907,7 @@ void FileGroup::DrawContent(
             return;
         }
 
-        const bool privacyActive =
-            data_->privacyMode &&
-            !app_->dragSession_.IsActive() &&
-            !app_->dragDropController_.IsExternalDragActive() &&
-            !PtInRect(
-                &data_->bounds,
-                app_->lastMousePoint_);
+        const bool privacyActive = IsPrivacyActive();
         const snowdesktop::ScrollContentClip contentClip(
             context, scrollContentFadeCache_, content,
             GetScrollOffset(), GetTotalContentHeight(), static_cast<float>(Cu(16.0f)));

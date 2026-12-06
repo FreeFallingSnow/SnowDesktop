@@ -35,6 +35,8 @@ SD_IPC_FIELDS(PersonalizationSettings,
     v.windowPinBorderEnabled, v.windowPinBorderR, v.windowPinBorderG, v.windowPinBorderB,
     v.windowPinBorderWidth, v.windowPinBorderOpacity, v.folderDoubleClickPreview);
 SD_IPC_FIELDS(SurfaceTheme, v.mode, v.customized, v.appearance);
+SD_IPC_FIELDS(BarMonitorTheme, v.preset, v.appearance);
+SD_IPC_FIELDS(BarMonitorThemes, v.defaultTheme, v.appWindow, v.maximizedWindow);
 SD_IPC_FIELDS(StatusBarAppearanceRule, v.enabled, v.theme);
 SD_IPC_FIELDS(SystemTaskbarDynamicRule,
     v.enabled, v.themeMode, v.contentTheme, v.appearance);
@@ -42,14 +44,16 @@ SD_IPC_FIELDS(DockAppearanceRule, v.enabled, v.appearancePreset, v.appearance);
 SD_IPC_FIELDS(DockFullscreenException, v.executable, v.policy);
 SD_IPC_FIELDS(DockFullscreenApplication, v.name, v.executable);
 SD_IPC_FIELDS(DockTrayRule, v.executable, v.matchPath, v.enabled, v.doubleClick);
-SD_IPC_FIELDS(DockMonitorOverride, v.position, v.edgeAttached, v.edgeCentered, v.thicknessScale,
+SD_IPC_FIELDS(DockMonitorOverride, v.position, v.edgeAttached, v.edgeCentered, v.singleIsland, v.thicknessScale,
     v.showOnlyWhenSummoned, v.allowDesktopContentOverlap, v.reserveScreenSpace,
     v.showFrequentItems, v.keepWhenDesktopHidden, v.showRunningArea,
     v.hoverEffect, v.hoverScale, v.launchEffect, v.windowEffect);
-SD_IPC_FIELDS(StatusBarMonitorOverride, v.position, v.scale, v.showOnlyWhenSummoned, v.edgeRevealGesture);
+SD_IPC_FIELDS(StatusBarMonitorOverride, v.position, v.scale, v.showOnlyWhenSummoned, v.edgeRevealGesture,
+    v.controlCenterSingleIcon, v.cpuReadoutMode, v.memoryReadoutMode, v.gpuReadoutMode, v.trafficReadoutMode,
+    v.processorPowerReadoutMode, v.diskIoReadoutMode);
 SD_IPC_FIELDS(DockSettings,
     v.position, v.edgeAttached, v.edgeDistanceScale, v.floatingShortcutMode, v.floatingHotkeyModifiers,
-    v.floatingHotkeyVirtualKey, v.floatingEdgeSwipeEnabled, v.summonOnAppMinimize, v.edgeRevealGesture, v.edgeHoverDelayMs, v.fullscreenPolicy, v.fullscreenExceptions, v.monitorScope, v.showWindowsButton,
+    v.floatingHotkeyVirtualKey, v.floatingEdgeSwipeEnabled, v.summonOnAppMinimize, v.edgeRevealGesture, v.edgeHoverDelayMs, v.fullscreenPolicy, v.fullscreenExceptions, v.monitorScope, v.monitorVisibility, v.showWindowsButton,
     v.showQuickSearchButton, v.startIconBorder, v.quickSearchIconBorder, v.recycleBinIconBorder,
     v.showRunningApps, v.showWindowPreviews, v.minimizeWindowsIntoApplicationIcon, v.singleClickLaunchItems, v.freeItemOrder, v.startMenuKeepTaskbarHidden, v.startMenuKeepTaskbarHiddenOnWinKey, v.showFrequentItems, v.keepWhenDesktopHidden,
     v.allowDesktopContentOverlap, v.showOnlyWhenSummoned, v.reserveScreenSpace, v.lastMonitorUseHomeSize, v.mergedBarHeight, v.frequentItemCount, v.thicknessScale, v.mergedIconScale,
@@ -59,7 +63,8 @@ SD_IPC_FIELDS(DockSettings,
     v.followComponentAppearance, v.customAppearance, v.appearancePreset, v.classicTaskbarSystemTheme, v.trayApplications,
     v.followComponentCornerRadius, v.cornerRadius, v.attentionDotSizeScale, v.attentionDotOffset,
     v.blurReservedSpace, v.maximizedWindow, v.appWindow,
-    v.edgeCentered, v.showWindowTitles, v.windowTitlesOnlyMultiple, v.lastMonitorOverride, v.otherMonitorOverride);
+    v.edgeCentered, v.singleIsland, v.showWindowTitles, v.windowTitlesOnlyMultiple, v.lastMonitorOverride, v.otherMonitorOverride,
+    v.lastMonitorThemes, v.otherMonitorThemes, v.runningAreaCurrentMonitorOnly);
 SD_IPC_FIELDS(NavigationSettings,
     v.enabled, v.modifiers, v.virtualKey, v.desktopViewMode, v.lastCollapsed, v.layout, v.prefixes, v.defaultEngine, v.engines, v.colors,
     v.mappingViewMode, v.widgetSortByInitial, v.appSuggestionsEnabled, v.favoritesEnabled, v.favorites);
@@ -75,8 +80,12 @@ SD_IPC_FIELDS(shell_extensions::HiddenItem, v.id, v.context);
 SD_IPC_FIELDS(shell_extensions::Rule, v.id, v.category, v.shown);
 SD_IPC_FIELDS(shell_extensions::LocationOverride, v.id, v.context, v.visibility);
 SD_IPC_FIELDS(shell_extensions::Preferences, v.enabled, v.selections, v.hidden, v.shown, v.rulesVersion, v.rules, v.overrides, v.showAll);
+SD_IPC_FIELDS(TrayPanelSettings, v.id, v.horizontalScroll, v.items);
+SD_IPC_FIELDS(StatusBarItemMonitorVisibility,
+    v.menu, v.cpu, v.memory, v.gpu, v.processorPower, v.traffic, v.diskIo, v.tray, v.controlCenter,
+    v.clock, v.notifications, v.quickSearch, v.taskView, v.foregroundAppName, v.showDesktop);
 SD_IPC_FIELDS(StatusBarSettings,
-    v.enabled, v.position, v.monitorScope, v.scale, v.theme,
+    v.enabled, v.position, v.monitorScope, v.monitorVisibility, v.scale, v.theme,
     v.clock, v.tray, v.network, v.volume, v.battery, v.controlCenter,
     v.cpu, v.memory, v.gpu, v.traffic, v.audioControls, v.brightnessControls,
     v.wifiControls, v.bluetoothControls, v.mediaControls, v.powerControls,
@@ -86,14 +95,23 @@ SD_IPC_FIELDS(StatusBarSettings,
     v.quickControlOrder, v.hiddenQuickControls, v.clockShowSeconds, v.timeNotificationRightAligned, v.batteryPercentage, v.showDesktop,
     v.controlCenterSingleIcon, v.notifications, v.showOnlyWhenSummoned, v.edgeRevealGesture,
     v.foregroundAppName, v.foregroundAppNameCentered, v.appWindow, v.metricOrder,
-    v.lastMonitorOverride, v.otherMonitorOverride);
+    v.lastMonitorOverride, v.otherMonitorOverride, v.lastMonitorThemes, v.otherMonitorThemes,
+    v.trayHorizontalScroll, v.trayPanels,
+    v.cpuTemperature, v.cpuPower, v.cpuFrequency, v.gpuTemperature, v.gpuPower, v.gpuFrequency, v.gpuAdapterId,
+    v.cpuReadoutMode, v.memoryReadoutMode, v.gpuReadoutMode, v.trafficReadoutMode,
+    v.processorPower, v.diskIo, v.processorPowerReadoutMode, v.diskIoReadoutMode, v.itemMonitorVisibility,
+    v.foregroundAppNameBefore, v.foregroundAppNameAfter);
 SD_IPC_FIELDS(app_fonts::Selection, v.package, v.family);
 SD_IPC_FIELDS(PopupAppearanceRule, v.enabled, v.theme);
 SD_IPC_FIELDS(runtime_modules::Target, v.process, v.name, v.explorer, v.access, v.hook32);
 SD_IPC_FIELDS(runtime_modules::SkippedWindow, v.process, v.name, v.title);
 SD_IPC_FIELDS(runtime_modules::Status, v.module, v.allowed, v.active, v.error, v.residencyKnown, v.targets, v.administratorTargets, v.fullscreenSkipped);
-SD_IPC_FIELDS(runtime_modules::Snapshot, v.policyRevision, v.modules);
+SD_IPC_FIELDS(taskbar_hook::SymbolStatus, v.phase, v.received, v.total, v.error);
+SD_IPC_FIELDS(runtime_modules::Snapshot, v.policyRevision, v.modules, v.explorerSymbols, v.taskbarSymbols, v.showDesktopFallback);
 SD_IPC_FIELDS(runtime_modules::Policy, v.allowed);
+SD_IPC_FIELDS(GameModeSettings,
+    v.hotkeyModifiers, v.hotkeyVirtualKey, v.automatic, v.anyFullscreen,
+    v.maskDockWidgets, v.maskStatusInformation, v.games, v.fullscreenExclusions, v.reclaimResources);
 SD_IPC_FIELDS(GeneralSettings,
     v.showAdvancedSettings, v.agentOperationsEnabled, v.steamShowRunningStatus, v.steamRoomVisible, v.runtimeModules,
     v.diagnosticLogModules, v.autoStartEnabled, v.softwareDesktopEnabled, v.demoModeEnabled, v.doubleClickHideDesktop,
@@ -101,7 +119,8 @@ SD_IPC_FIELDS(GeneralSettings,
     v.screenTimeEnabled,
     v.softwareDesktopHotkeyEnabled, v.softwareDesktopHotkeyModifiers, v.softwareDesktopHotkeyVirtualKey,
     v.forceRestartHotkeyEnabled, v.forceRestartHotkeyModifiers, v.forceRestartHotkeyVirtualKey,
-    v.desktopPassthroughHotkeyEnabled, v.desktopPassthroughHotkeyModifiers, v.desktopPassthroughHotkeyVirtualKey, v.pageNavigationKeyboardEnabled,
+    v.desktopPassthroughHotkeyEnabled, v.desktopPassthroughHotkeyModifiers, v.desktopPassthroughHotkeyVirtualKey,
+    v.desktopPassthroughHoldAltEnabled, v.pageNavigationKeyboardEnabled,
     v.pageNavigationPreviousModifiers, v.pageNavigationPreviousVirtualKey, v.pageNavigationNextModifiers, v.pageNavigationNextVirtualKey,
     v.quickNavTheme, v.collectionPopupTheme, v.dockEnabled, v.widgetDeveloperToolsEnabled,
     v.calendarDisplay, v.language, v.font, v.animationMode, v.popupAnimationEffect, v.animationSpeed,
@@ -111,7 +130,8 @@ SD_IPC_FIELDS(GeneralSettings,
     v.globalCollectionPopupAppearance, v.tooltipAppearanceOverride, v.barPanelAppearanceOverride, v.shellExtensions, v.statusBar,
     v.contextMenuExpandQuickActions, v.contextMenuHidePageManagement, v.contextMenuHideMoreManagement, v.tooltipFontSize,
     v.gridPreviewHotkeyEnabled, v.gridPreviewHotkeyModifiers, v.gridPreviewHotkeyVirtualKey,
-    v.touchSimulationEnabled, v.touchSimulationModifiers, v.touchSimulationKey);
+    v.touchSimulationEnabled, v.touchSimulationModifiers, v.touchSimulationKey,
+    v.showDesktopOnWallpaperClick, v.nativeWindowSlideAnimationEnabled, v.gameMode);
 SD_IPC_FIELDS(CategoryRule,
     v.id, v.customLabel, v.extensions, v.enabled);
 SD_IPC_FIELDS(CategorySettings,
@@ -149,7 +169,7 @@ SD_IPC_FIELDS(IconLibraryEntry, v.id, v.format, v.name, v.previewPath, v.width, 
     v.source, v.packageId, v.packageVersion, v.packageEntryId, v.uses, v.groupIds, v.localOwned, v.groupNames);
 SD_IPC_FIELDS(IconLibraryRequest, v.action, v.ids, v.paths, v.name, v.destination, v.target, v.format, v.session, v.revision, v.groupId, v.title, v.description, v.license, v.coverPath, v.rightsConfirmed, v.preparationId, v.operationId);
 SD_IPC_FIELDS(IconLibrarySnapshot, v.groups, v.entries, v.imported, v.importedGroupId, v.failures, v.revision, v.session, v.busy, v.succeeded,
-    v.error, v.target, v.targetName, v.workshopAvailable, v.coverPath, v.preparationId, v.publishedUrl, v.completedAction, v.operationId, v.progress);
+    v.error, v.target, v.targetName, v.workshopAvailable, v.coverPath, v.preparationId, v.publishedUrl, v.completedAction, v.operationId, v.progress, v.hasOverride);
 SD_IPC_FIELDS(LargeIconSettingsSnapshot, v.key, v.name, v.imagePath, v.session, v.revision,
     v.available, v.editable, v.succeeded, v.maxColumns, v.maxRows, v.config, v.error,
     v.landscapePath, v.portraitPath, v.source, v.landscapeSource, v.portraitSource, v.accent, v.gameCoverContent,
@@ -171,7 +191,7 @@ SD_IPC_FIELDS(SettingsSnapshot,
 SD_IPC_FIELDS(SettingsHostActions::Request,
     v.action, v.widgetInstanceId, v.value, v.boolValue,
     v.hotkeyTarget, v.modifiers, v.virtualKey,
-    v.desktopStyleDockPosition, v.desktopStyleDockAttached);
+    v.desktopStyleDockPosition, v.desktopStyleDockAttached, v.barMonitorVisibility);
 SD_IPC_FIELDS(PageLayoutEntry,
     v.id, v.name, v.columns, v.rows, v.itemCount,
     v.widgetCount, v.guideCount, v.role, v.monitorOrdinal, v.visible,
@@ -238,7 +258,7 @@ SD_IPC_FIELDS(widget_runtime::WidgetSettingFieldState,
 SD_IPC_FIELDS(widget_runtime::WidgetSettingsSnapshot,
     v.widgetId, v.packageId, v.widgetName, v.generation,
     v.revision, v.preview, v.customStyle, v.fields,
-    v.groups, v.presets, v.defaultPresetId, v.hostAppearance);
+    v.groups, v.presets, v.defaultPresetId, v.hostAppearance, v.defaultPresetWouldChange);
 SD_IPC_FIELDS(widget_runtime::WidgetSettingMutationGuard,
     v.widgetId, v.generation, v.revision);
 SD_IPC_FIELDS(widget_runtime::WidgetSettingMutationResult,

@@ -206,9 +206,9 @@ void WidgetEngine::RecordPerformanceResources() const noexcept
             const auto size = bitmap->GetPixelSize();
             return std::size_t(size.width) * size.height * 4;
         };
-        const auto cacheBytes = [&](const auto& cache) {
+        const auto cacheBytes = [&](const auto& cache, const auto& bitmapForEntry) {
             std::size_t bytes = 0;
-            for (const auto& [key, bitmap] : cache) bytes += bitmapBytes(bitmap.Get());
+            for (const auto& [key, entry] : cache) bytes += bitmapBytes(bitmapForEntry(entry));
             return bytes;
         };
         for (const auto& [id, usage] : imageUsage.owners)
@@ -227,10 +227,12 @@ void WidgetEngine::RecordPerformanceResources() const noexcept
         shared("package_image_decoded_bytes", d2dState_->packageImageCache.Bytes());
         shared("package_image_encoded_bytes", d2dState_->packageImageCache.EncodedBytes());
         shared("package_image_sources", d2dState_->packageImageCache.Size());
-        shared("package_bitmap_bgra_bytes_estimate", cacheBytes(d2dState_->imageCache));
+        shared("package_bitmap_bgra_bytes_estimate",
+            cacheBytes(d2dState_->imageCache, [](const auto& bitmap) { return bitmap.Get(); }));
         shared("image_sampling_bgra_bytes_estimate", d2dState_->imageSamplingCache.RetainedBytes());
         shared("image_sampling_entries", d2dState_->imageSamplingCache.Size());
-        shared("shell_icon_bgra_bytes_estimate", cacheBytes(d2dState_->shellIconCache));
+        shared("shell_icon_bgra_bytes_estimate",
+            cacheBytes(d2dState_->shellIconCache, [](const auto& entry) { return entry.bitmap.Get(); }));
         shared("shell_icon_count", d2dState_->shellIconCache.size());
         const auto resourceCounts = d2dState_->ResourceCounts();
         shared("text_format_count", resourceCounts.textFormats);

@@ -72,8 +72,10 @@ void WidgetEngine::DispatchInteractionAction(LuaWidget& widget,
     const std::string eventSource = source && *source ? source : "pointer";
     const std::string eventSurface =
         NormalizeWidgetSurface(surface);
-    auto& interactionRegions =
-        InteractionRegionsForSurface(widget, eventSurface);
+    const auto* bar = d2dState_ && CurrentWidgetSurface(d2dState_) == eventSurface
+        ? d2dState_->barSurface : nullptr;
+    auto& interactionRegions = bar && bar->regions
+        ? *bar->regions : InteractionRegionsForSurface(widget, eventSurface);
     if (requestedSelectedKeys)
     {
         const auto* region = interactionRegions.Find(targetKey);
@@ -138,7 +140,7 @@ void WidgetEngine::DispatchInteractionAction(LuaWidget& widget,
         trustedGestureState_, trustedGesture);
     const std::string popupOpener = trustedGesture && eventSurface == "desktop"
         ? targetKey : std::string{};
-    WidgetSurfaceScope surfaceScope(d2dState_, eventSurface.c_str(), false, popupOpener);
+    WidgetSurfaceScope surfaceScope(d2dState_, eventSurface.c_str(), false, popupOpener, bar);
     (void)InvokeLifecycleEvent(widget, "action",
         [&action, &targetKey, &resolvedEventName,
             previousChecked, checked, previousIndeterminate, indeterminate,
@@ -486,19 +488,89 @@ void WidgetEngine::UpdateInteractionHover(
     {
         auto& interactionRegions =
             InteractionRegionsForSurface(widget, surface);
-        const auto transition = widget.widgetId == widgetId
+        const bool receivesPointer = widget.widgetId == widgetId;
+        const auto transition = receivesPointer
             ? interactionRegions.UpdateHover(
                 static_cast<float>(x), static_cast<float>(y))
             : interactionRegions.ClearHover();
-        if (!transition.Changed()) continue;
-        const bool transitionHasAction =
-            interactionRegions.HasTransitionAction(transition);
-        DispatchInteractionTransition(widget, transition, x, y, surface);
-        if (HasDeclarativeViewForSurface(widget, surface) &&
-            !transitionHasAction)
-            QueueDeclarativeVisualFrame(widget, surface);
-        RuntimeInvalidateHost(widget.widgetId);
+        if (transition.Changed())
+        {
+            const bool transitionHasAction = interactionRegions.HasTransitionAction(transition);
+            DispatchInteractionTransition(widget, transition, x, y, surface);
+            if (HasDeclarativeViewForSurface(widget, surface) && !transitionHasAction)
+                QueueDeclarativeVisualFrame(widget, surface);
+            RuntimeInvalidateHost(widget.widgetId);
+        }
+        // A single interaction region may contain several moving visual items.
+        // Only opt-in widgets observe motion between enter and leave.
+        if (receivesPointer && surface == "desktop" && interactionRegions.PressedKey().empty() &&
+            !interactionRegions.HoveredKey().empty() && WidgetDeclaresFeature(widget, "interaction.pointerHoverMove"))
+        {
+            const auto key = interactionRegions.HoveredKey();
+            DispatchInteractionAction(widget, key, "pointerMove", x, y, 0, 0, 0, false, "pointer", 0,
+                std::nullopt, std::nullopt, surface);
+        }
     }
+}
+
+bool WidgetEngine::GetBarInteractionTooltip(const std::wstring& widgetId, HMONITOR monitor, bool dock,
+    LONG x, LONG y, std::string& key, std::wstring& title, std::wstring& text) const
+{
+    const int index = FindWidget(widgetId);
+    if (index < 0) return false;
+    const auto& widget = widgets_[index];
+    const auto& frames = dock ? widget.dockFrames : widget.statusBarFrames;
+    const auto frame = frames.find(monitor);
+    if (frame == frames.end()) return false;
+    const auto& regions = frame->second.regions;
+    key = regions.TargetAt(static_cast<float>(x), static_cast<float>(y));
+    const auto* region = key.empty() ? nullptr : regions.Find(key);
+    if (!region || region->tooltip.empty()) return false;
+    title = Utf8ToWide(region->tooltipTitle);
+    text = Utf8ToWide(region->tooltip);
+    return true;
+}
+
+void WidgetEngine::UpdateBarInteractionHover(HWND source, std::wstring_view widgetId,
+    HMONITOR monitor, int x, int y, bool dock)
+{
+    if (!source || !d2dState_ ||
+        (widgetId.empty() && barInteractionHover_.source != source))
+        return;
+
+    const auto dispatch = [&](const BarInteractionHover& target, bool pointerPresent) {
+        const int index = FindWidget(target.widgetId);
+        if (index < 0) return;
+        auto& widget = widgets_[index];
+        auto& frames = target.dock ? widget.dockFrames : widget.statusBarFrames;
+        const auto found = frames.find(target.monitor);
+        if (found == frames.end()) return;
+        auto& frame = found->second;
+        const auto transition = pointerPresent
+            ? frame.regions.UpdateHover(static_cast<float>(x), static_cast<float>(y))
+            : frame.regions.ClearHover();
+        if (!transition.Changed()) return;
+        const char* surface = target.dock ? "dock" : "statusBar";
+        WidgetExecutionContextGuard contextGuard(d2dState_, widget.widgetId);
+        const WidgetBarSurfaceContext bar{target.monitor, frame.dpi, frame.vertical,
+            &frame.regions, frame.contentTheme};
+        WidgetSurfaceScope surfaceScope(d2dState_, surface, false, {}, &bar);
+        SetWidgetRectContext(d2dState_, frame.bounds);
+        DispatchInteractionTransition(widget, transition,
+            pointerPresent ? x : 0, pointerPresent ? y : 0, surface);
+        RuntimeInvalidateHost(widget.widgetId, {}, surface);
+    };
+
+    if (barInteractionHover_.source != source ||
+        barInteractionHover_.widgetId != widgetId ||
+        barInteractionHover_.monitor != monitor || barInteractionHover_.dock != dock)
+    {
+        auto previous = std::exchange(barInteractionHover_, widgetId.empty()
+            ? BarInteractionHover{} : BarInteractionHover{source, std::wstring(widgetId), monitor, dock});
+        if (previous.source) dispatch(previous, false);
+    }
+    if (barInteractionHover_.source == source)
+        dispatch(barInteractionHover_, true);
 }
 
 void WidgetEngine::SetDesktopTouchHover(const std::wstring& widgetId, int x, int y)

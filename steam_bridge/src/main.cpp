@@ -166,7 +166,7 @@ void PrintUsage()
         << "  SnowDesktopSteamBridge.exe status\n"
         << "  SnowDesktopSteamBridge.exe entitlement status\n"
         << "  SnowDesktopSteamBridge.exe presence --parent-handle HANDLE --stop-handle HANDLE\n"
-        << "  SnowDesktopSteamBridge.exe workshop list-subscribed [--details]\n"
+        << "  SnowDesktopSteamBridge.exe workshop list-subscribed [--details] [--include-locally-disabled]\n"
         << "  SnowDesktopSteamBridge.exe workshop list-published [--page N]\n"
         << "  SnowDesktopSteamBridge.exe workshop item-details --item ID\n"
         << "  SnowDesktopSteamBridge.exe workshop item-state --item ID\n"
@@ -174,7 +174,7 @@ void PrintUsage()
         << "  SnowDesktopSteamBridge.exe workshop subscribe --item ID"
            " [--timeout-seconds N]\n"
         << "  SnowDesktopSteamBridge.exe workshop unsubscribe --item ID"
-           " [--timeout-seconds N]\n"
+           " [--timeout-seconds N] [--expected-account-id ID]\n"
         << "  SnowDesktopSteamBridge.exe workshop download --item ID"
            " [--high-priority] [--timeout-seconds N]\n"
         << "  SnowDesktopSteamBridge.exe workshop eula-status\n"
@@ -495,11 +495,12 @@ InstallInfo GetInstallInfo(ISteamUGC& ugc, PublishedFileId_t itemId)
     return result;
 }
 
-void WriteItemState(std::ostream& output, std::uint32_t state)
+void WriteItemState(std::ostream& output, std::uint32_t state,
+    bool enumeratedSubscription = false)
 {
     output << "\"state\":" << state
            << ",\"subscribed\":"
-           << ((state & k_EItemStateSubscribed) ? "true" : "false")
+           << ((enumeratedSubscription || (state & k_EItemStateSubscribed)) ? "true" : "false")
            << ",\"installed\":"
            << ((state & k_EItemStateInstalled) ? "true" : "false")
            << ",\"needsUpdate\":"
@@ -657,11 +658,13 @@ int ListSubscribedWorkshopItems(const ParsedOptions& options)
             "steam_not_logged_on",
             "Steam is offline; subscription state is not authoritative");
 
-    const std::uint32_t count = ugc->GetNumSubscribedItems();
+    const std::uint64_t steamId = user->GetSteamID().ConvertToUint64();
+    const bool includeLocallyDisabled = options.HasFlag(L"--include-locally-disabled");
+    const std::uint32_t count = ugc->GetNumSubscribedItems(includeLocallyDisabled);
     std::vector<PublishedFileId_t> itemIds(count);
     const std::uint32_t returned = itemIds.empty() ? 0 :
-        ugc->GetSubscribedItems(itemIds.data(), count);
-    if (returned != count || ugc->GetNumSubscribedItems() != count)
+        ugc->GetSubscribedItems(itemIds.data(), count, includeLocallyDisabled);
+    if (returned != count || ugc->GetNumSubscribedItems(includeLocallyDisabled) != count)
         return PrintError(kSteamOperationFailed, "subscriptions_incomplete", "Subscription enumeration changed; keep installed contents");
     itemIds.resize(returned);
 
@@ -671,10 +674,13 @@ int ListSubscribedWorkshopItems(const ParsedOptions& options)
         !QueryWorkshopDetails(*ugc, itemIds, details, error))
         return PrintError(kSteamOperationFailed,
             "workshop_query_failed", error);
+    if (!user->BLoggedOn() || user->GetSteamID().ConvertToUint64() != steamId)
+        return PrintError(kSteamOperationFailed, "steam_account_changed",
+            "The Steam session changed during subscription enumeration");
 
     std::cout << "{\"ok\":true,\"protocolVersion\":1,\"appId\":"
               << utils->GetAppID() << ",\"authoritative\":true,\"steamId\":\""
-              << static_cast<std::uint64_t>(SteamUser()->GetSteamID().ConvertToUint64()) << "\",\"items\":[";
+              << steamId << "\",\"items\":[";
     for (std::size_t index = 0; index < itemIds.size(); ++index)
     {
         if (index != 0) std::cout << ',';
@@ -687,7 +693,10 @@ int ListSubscribedWorkshopItems(const ParsedOptions& options)
             itemId, &downloaded, &total);
         std::cout << "{\"publishedFileId\":\""
                   << static_cast<std::uint64_t>(itemId) << "\",";
-        WriteItemState(std::cout, state);
+        WriteItemState(std::cout, state, includeLocallyDisabled);
+        if (includeLocallyDisabled)
+            std::cout << ",\"disabledLocally\":"
+                      << ((state & k_EItemStateDisabledLocally) ? "true" : "false");
         std::cout << ",\"downloadInfo\":{\"available\":"
                   << (hasDownload ? "true" : "false")
                   << ",\"downloaded\":" << downloaded
@@ -1518,11 +1527,20 @@ int SetWorkshopSubscription(const ParsedOptions& options, bool subscribed)
     const int timeout = ReadTimeoutSeconds(options, 30, 300, message);
     if (timeout == 0)
         return PrintError(kInvalidArguments, "invalid_arguments", message);
+    std::optional<std::uint32_t> expectedAccountId;
+    if (const auto account = options.Value(L"--expected-account-id"))
+    {
+        std::uint64_t parsed = 0;
+        if (!ParsePositiveInteger(*account, parsed) || parsed > UINT32_MAX)
+            return PrintError(kInvalidArguments, "invalid_arguments",
+                "--expected-account-id must be a positive 32-bit Steam account ID");
+        expectedAccountId = static_cast<std::uint32_t>(parsed);
+    }
 
     snowdesktop::steam_bridge::SteamWorkshopCore core;
     snowdesktop::steam_bridge::CoreError error;
     if (!core.SetSubscribed(publishedFileId, subscribed,
-            std::chrono::seconds(timeout), error))
+            std::chrono::seconds(timeout), error, expectedAccountId))
         return PrintError(error.exitCode, error.code, error.message,
             error.steamInitResult);
 
@@ -1539,7 +1557,7 @@ int RunWorkshopCommand(const std::wstring& command,
     std::string error;
     if (command == L"list-subscribed")
     {
-        if (!ParseOptions(arguments, {}, {}, { L"--details" },
+        if (!ParseOptions(arguments, {}, {}, { L"--details", L"--include-locally-disabled" },
             options, error))
             return PrintError(kInvalidArguments,
                 "invalid_arguments", error);
@@ -1573,8 +1591,9 @@ int RunWorkshopCommand(const std::wstring& command,
     }
     if (command == L"subscribe" || command == L"unsubscribe")
     {
-        if (!ParseOptions(arguments,
-            { L"--item", L"--timeout-seconds" }, {}, {}, options, error))
+        std::set<std::wstring> values{ L"--item", L"--timeout-seconds" };
+        if (command == L"unsubscribe") values.insert(L"--expected-account-id");
+        if (!ParseOptions(arguments, values, {}, {}, options, error))
             return PrintError(kInvalidArguments,
                 "invalid_arguments", error);
         return SetWorkshopSubscription(options, command == L"subscribe");

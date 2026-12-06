@@ -35,10 +35,10 @@ void DesktopApp::ClearPopupMouseDownItem()
 bool DesktopApp::HandlePageNavClick(POINT point)
 {
     if (gridPages_.empty()) return false;
-    if (MaxPageOffset() <= 0) return false;   // 无溢出页时不处理
 
+    const int maxOffset = MaxPageOffset();
     const bool hasPrev = pageOffset_ > 0;
-    const bool hasNext = pageOffset_ < MaxPageOffset();
+    const bool hasNext = pageOffset_ < maxOffset;
 
     RECT prevEdge{};
     RECT nextEdge{};
@@ -55,8 +55,10 @@ bool DesktopApp::HandlePageNavClick(POINT point)
     if (!directionAvailable)
         return false;
 
-    int newOffset = NextNonEmptyOffset(pageOffset_, delta);
-    if (newOffset == pageOffset_) return false;
+    // The current page can lose its last item before page mapping catches up.
+    // The left rail can still return to a valid page in that interval.
+    if (pageOffset_ <= maxOffset && NextNonEmptyOffset(pageOffset_, delta) == pageOffset_)
+        return false;
 
     NavigatePageOffset(delta);
     RefreshPageNavHotEdgeHoverAt(point);
@@ -202,6 +204,8 @@ void DesktopApp::OnRightButtonDown(
     Item* pressed = nullptr;
     mouseDownWidgetIndex_ = static_cast<size_t>(-1);
     const auto beginWidgetMove = [&](size_t index) {
+        if (index < widgets_.size() && IsPresentedStackStorage(widgets_[index]))
+            index = snowdesktop::lua_stack::Owner(widgets_, widgets_[index].id);
         if (index >= widgets_.size() || IsGroupedWidget(widgets_[index])) return;
         SelectWidgetOnly(index);
         mouseDown_ = true;
@@ -254,7 +258,6 @@ void DesktopApp::OnRightButtonDown(
                         if (!widget || widget->GetWidgetData() != popupWidget) continue;
                         popupMouseDownItem_ = std::make_unique<DesktopIcon>(
                             &items_[index], widget, this);
-                        mouseDownWidgetIndex_ = popupWidgetIndex_;
                         break;
                     }
                 }
@@ -295,6 +298,10 @@ void DesktopApp::OnRightButtonDown(
                 beginWidgetMove(FindWidgetIndexById(widget->GetWidgetData()->id));
                 return;
             }
+            // The Lua face owns this press. Native member slots are drag
+            // sources only when the collection is open as a native popup.
+            else if (data && data->HasCollectionRenderer() && !popupGroup)
+                return;
             else if (auto* group = dynamic_cast<FileGroup*>(widget);
                 group && hit == WidgetHit::SourceTab)
                 pressed = group->GetSourceTabItemAtPoint(point);
@@ -312,6 +319,11 @@ void DesktopApp::OnRightButtonDown(
                         pressed = slot->GetItem();
                         break;
                     }
+                }
+                if (pressed && popupGroup == widget)
+                {
+                    popupMouseDownItem_ = ScrollingItemWidget::CopyMemberForPress(*pressed);
+                    pressed = popupMouseDownItem_.get();
                 }
             }
             if (widget->GetWidgetData())
@@ -345,6 +357,7 @@ void DesktopApp::OnRightButtonDown(
     pendingWidgetButtonAction_ = WidgetHit::None;
     mouseDownHit_ = pressed;
     mouseDownPoint_ = point;
+    luaDesktopContentPressed_ = false;
     rightButtonItemDrag_ = true;
     const HWND capture = dockHost ? dockHost->hwnd :
         handlingFloatingPopupInput_ ? floatingPopupHwnd_ : hwnd_;
@@ -387,7 +400,7 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
     const auto* nativeDock = handleDrag ? widgetDockTargetContainer_ : nullptr;
     const auto pairChoices = pairTarget < widgets_.size() && (allowedEffects & DROPEFFECT_MOVE)
         ? snowdesktop::widget_right_drag::PairChoices(sourceType,
-            pair::GetOptions(sourceType, widgets_[pairTarget].type),
+            pair::GetOptions(widgets_, source.widgetIndex, pairTarget, source.groupId),
             GetWidgetPairGroupSpan(source.widgetIndex, pairTarget, source.groupId).has_value())
         : std::vector<snowdesktop::widget_right_drag::PairChoice>{};
     widgetPairAction_ = pair::Action::None;
@@ -548,8 +561,8 @@ bool DesktopApp::ChooseRightDragDropAction(POINT point, DWORD& keyState,
             const size_t reboundTarget = HitTestWidgetPairTarget(point, rebound.widgetIndex, rebound.groupId);
             if (rebound.widgetIndex >= widgets_.size() || widgets_[rebound.widgetIndex].id != sourceId ||
                 reboundTarget >= widgets_.size() || widgets_[reboundTarget].id != pairTargetId ||
-                pair::ResolveAction(pair::GetOptions(widgets_[rebound.widgetIndex].type,
-                        widgets_[reboundTarget].type), (choice.modifiers & MK_CONTROL) != 0,
+                pair::ResolveAction(pair::GetOptions(widgets_, rebound.widgetIndex,
+                        reboundTarget, rebound.groupId), (choice.modifiers & MK_CONTROL) != 0,
                     (choice.modifiers & MK_SHIFT) != 0, false) != choice.pairAction ||
                 (choice.pairAction != pair::Action::Merge &&
                     !GetWidgetPairGroupSpan(rebound.widgetIndex, reboundTarget, rebound.groupId)))
@@ -586,6 +599,8 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
         ReleaseCapturePreservingPointerState();
     }
     if (consumeRelease) return;
+    if (!handlingFloatingPopupInput_ && RouteDockBarWidgetPointer(rightButtonPressDockHost ? rightButtonPressDockHost->hwnd : hwnd_,
+        WM_RBUTTONUP, 0, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return;
     // A right click cancels placement as one complete press/release gesture.
     // Preserve surface ownership on press, then consume release without a menu.
     if (HasLargeIconInteraction()) { CancelLargeIconGesture(); return; }
@@ -863,6 +878,16 @@ void DesktopApp::OnRightButtonUp(LPARAM lp)
 
     if (popupOccludesPoint)
         popupFanActionFocused_ = false;
+    else if (standaloneInputWidget < widgets_.size() && widgets_[standaloneInputWidget].HasCollectionRenderer())
+    {
+        if (IsCollectionPopupForRenderer(widgets_[standaloneInputWidget]))
+            CloseCollectionPopup(false);
+        const RECT frame = GetStandaloneWidgetFrameRect(widgets_[standaloneInputWidget]);
+        SelectWidgetOnly(standaloneInputWidget);
+        const bool chrome = HitTestStandaloneWidget(standaloneInputWidget, pt) != WidgetHit::Content;
+        ShowWidgetContextMenu(screenPt, standaloneInputWidget, {}, POINT{pt.x-frame.left, pt.y-frame.top}, "desktop", chrome);
+        return;
+    }
 
     const auto findSearchInput = [&]() -> ScrollingItemWidget* {
         if (IsPointOccludedByOpenPopup(pt))

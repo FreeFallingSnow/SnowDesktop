@@ -31,6 +31,19 @@ inline constexpr std::int64_t PreviewWallClockMilliseconds =
 inline constexpr std::int64_t PreviewMonotonicMilliseconds =
     123'456'789LL;
 
+class PreviewWallClockScope final
+{
+public:
+    explicit PreviewWallClockScope(std::int64_t milliseconds) noexcept;
+    ~PreviewWallClockScope();
+
+    PreviewWallClockScope(const PreviewWallClockScope&) = delete;
+    PreviewWallClockScope& operator=(const PreviewWallClockScope&) = delete;
+
+private:
+    std::int64_t previous_;
+};
+
 class StorageOverlayScope final
 {
 public:

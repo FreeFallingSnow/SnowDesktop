@@ -49,6 +49,7 @@ namespace snowdesktop::text_input { enum class MenuCommand : UINT; struct MenuSt
 namespace snowdesktop::widget_runtime { struct WidgetSurfacePaint; }
 namespace snowdesktop::popup_resize_transition { class Transition; }
 class WidgetEngine;
+class LuaScript;
 namespace snowdesktop { struct WidgetFolderSearchState; }
 struct GridPage;
 namespace snowdesktop
@@ -229,6 +230,7 @@ public:
     bool IsSingleCellDesktopPoint(POINT point) const;
     bool IsSingleCellIconMode() const;
     bool IsLargeFolderMode() const;
+    bool IsPrivacyActive() const;
     // A large-folder Collection draws its name inside the final grid cell once
     // that cell becomes the Show all mosaic. Only then may the chrome bottom
     // bar omit the title; otherwise the bottom title remains the collection's
@@ -259,6 +261,10 @@ public:
 
     // ── Hit testing ──────────────────────────────────────
     virtual WidgetHit HitTestWidget(POINT pt) const;
+    WidgetHit HitTestRendererFrame(POINT pt) const;
+    virtual LuaScript* DesktopRenderer() { return nullptr; }
+    bool PrefersNativeDragPresentation() const;
+    bool UsesNativeDragPresentation() const;
     std::vector<WidgetControlRegion> GetControlRegions() const;
     bool HitResizeHandle(POINT pt) const;
 
@@ -273,6 +279,7 @@ public:
     std::wstring GetDragHint(Slot* slot, HitRegion region,
         const std::vector<Item*>& sourceItems, Container* origin, int mods) const override;
     void DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion region) override;
+    virtual float GetDropInsertionPad(Slot* slot, HitRegion region);
     bool NeedsShellReloadAfterDrop() const override { return true; }
 
     // ── Member access — subclasses override ──────────────
@@ -321,6 +328,7 @@ public:
     bool IsPopupHosted() const { return popupFrameActive_; }
 
 protected:
+    HitRegion HitTestDragInDesktopFrame(POINT pt, Slot*& slot);
     virtual void CollectControlRegions(std::vector<WidgetControlRegion>& regions) const;
     void AddControlRegion(std::vector<WidgetControlRegion>& regions,
         std::wstring key, std::wstring name, RECT bounds, WidgetHit hit,
@@ -494,6 +502,7 @@ public:
     int FolderSearchContentHeight() const;
     int GetFolderSearchScrollOffset() const;
     bool SetFolderSearchScrollOffset(int offset);
+    static std::unique_ptr<Item> CopyMemberForPress(const Item& item);
     std::vector<std::unique_ptr<Slot>> BuildFolderSearchSlots();
     Item* FolderSearchItem(size_t index, bool dragCache) const;
     std::vector<size_t> FolderSearchSelectedIndices() const;
@@ -1080,6 +1089,7 @@ public:
     HitRegion HitTestDrag(POINT pt, Slot*& outSlot) override;
     void DrawDropPreview(ID2D1DeviceContext* context, Slot* slot,
         HitRegion region) override;
+    float GetDropInsertionPad(Slot* slot, HitRegion region) override;
     std::wstring GetDragHint(Slot* slot, HitRegion region,
         const std::vector<Item*>& sourceItems, Container* origin,
         int mods) const override;
@@ -1188,6 +1198,8 @@ class LuaScript : public Widget
 {
 public:
     using Widget::Widget;
+    LuaScript(DesktopWidget* data, DesktopApp* app, WidgetContainer* storage)
+        : Widget(data, app), storage_(storage) {}
     void Draw(ID2D1DeviceContext* context, RECT rect, int state) override;
     void DrawCompositionSurface(
         ID2D1DeviceContext* context, RECT rect, int state,
@@ -1196,6 +1208,8 @@ public:
         const snowdesktop::WidgetRenderOptions& options) override;
 
 private:
+    WidgetContainer* storage_ = nullptr;
+    void SyncStoragePresentation(WidgetEngine& engine);
     struct WidgetLoadResult { bool ok = false; bool customStyle = false; };
     WidgetLoadResult SafeLoadWidget(WidgetEngine* engine,
         const std::wstring& id, const std::wstring& scriptPath,
@@ -1220,6 +1234,46 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Geometry> cachedClipGeometry_;
     RECT cachedClipFrame_{ -1, -1, -1, -1 };
     float cachedClipRadius_ = 0.0f;
+};
+
+// Only the standalone face is replaced. Hosted popups and group tabs keep
+// their concrete native container, selection, slots and drop implementation.
+template<typename Native>
+class ScriptedStorage final : public Native
+{
+public:
+    ScriptedStorage(DesktopWidget* data, DesktopApp* app)
+        : Native(data, app), renderer_(data, app, this) {}
+    LuaScript* DesktopRenderer() override
+    {
+        return this->UsesNativeDragPresentation() ? nullptr : &renderer_;
+    }
+    WidgetHit HitTestWidget(POINT pt) const override
+    {
+        return OnHostedFrame(pt) ? Native::HitTestWidget(pt) : this->HitTestRendererFrame(pt);
+    }
+    HitRegion HitTestDrag(POINT pt, Slot*& slot) override
+    {
+        if (OnHostedFrame(pt)) return Native::HitTestDrag(pt, slot);
+        if (this->UsesNativeDragPresentation())
+            return this->IsHosted() ? this->HitTestDragInDesktopFrame(pt, slot) : Native::HitTestDrag(pt, slot);
+        slot = nullptr;
+        return this->HitTestRendererFrame(pt) == WidgetHit::None ? HitRegion::None : HitRegion::SortAfter;
+    }
+    void DrawPreview(ID2D1DeviceContext* context, RECT frame,
+        const snowdesktop::WidgetRenderOptions& options) override
+    {
+        if (this->IsHosted()) Native::DrawPreview(context, frame, options);
+        else renderer_.DrawPreview(context, frame, options);
+    }
+private:
+    bool OnHostedFrame(POINT pt) const
+    {
+        if (!this->IsHosted()) return false;
+        const RECT frame = this->GetFrameRect();
+        return PtInRect(&frame, pt) != FALSE;
+    }
+    LuaScript renderer_;
 };
 
 /**

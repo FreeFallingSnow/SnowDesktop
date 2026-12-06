@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "system/status_bar/status_bar.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
@@ -13,10 +14,10 @@
 #include "layout/collection_titleless_rules.h"
 #include "app/dock/persistent_dock_host.h"
 #include "dock/dock_magnification.h"
-#include "dock/dock_window_thumbnail.h"
 #include "widget/view/widget_composition_layer_rules.h"
 #include "widget/runtime/widget_visibility_rules.h"
 #include "widget/view/widget_scroll_rules.h"
+#include "widget/view/widget_surface_host.h"
 #include "layout/popup_scrollbar_layout.h"
 #include "drag_drop/ole_drag_rules.h"
 #include "drag_drop/drag_input_rules.h"
@@ -25,20 +26,45 @@
 #include "native_item_drag_source.h"
 #include "widgets/group_tab_drag_preview.h"
 
+#include <algorithm>
+
 // Middle-button behavior and pointer-move drag updates.
 
-namespace
-{
-const DockRunningAppInfo* MinimizedDockThumbnailAtPoint(const DockContainer& dock, POINT point,
-    const std::vector<DockRunningAppInfo>& apps)
-{
-    const auto* item = dock.RunningItemAtPoint(point);
-    if (!item || item->GetRunningIndex() >= apps.size()) return nullptr;
-    const auto& app = apps[item->GetRunningIndex()];
-    if (!app.minimizedThumbnail || !IsIconic(app.window)) return nullptr;
-    const auto identity = snowdesktop::dock_window_thumbnail::WindowIdentity::Capture(app.window);
-    return identity.IsCurrent() && identity.Key() == app.identityKey ? &app : nullptr;
+namespace {
+constexpr int kWidgetDragThreshold = 3;
 }
+
+void DesktopApp::ShowBarWidgetDropHint(POINT point)
+{
+    std::wstring hint;
+    bool highlighted = barWidgetRevealHidden_;
+    if (barWidgetDrop_)
+    {
+        hint = snowdesktop::IsDockWidgetPosition(barWidgetDrop_->position)
+            ? _LW("settings.nav.dock") : _LW("settings.nav.statusBar");
+        if (!barWidgetDrop_->stackTarget.empty())
+        {
+            hint += L" · ";
+            hint += _LW("core.drag.create_lua_stack");
+        }
+        hint += L" · ";
+        hint += _LW("core.drag.bar_show_hidden_hint");
+    }
+    else if (!barWidgetDesktopStackTarget_.empty())
+    {
+        hint = _LW("core.drag.create_lua_stack");
+        highlighted = true;
+    }
+    else if (barWidgetDesktopDropCell_) hint = _LW("core.drag.move_widget");
+    else { HideDragHintWindow(); return; }
+
+    const auto source = barWidgetPointer_.dragging ? FindWidgetIndexById(barWidgetPointer_.id) : mouseDownWidgetIndex_;
+    if (!rightButtonItemDrag_ && source < widgets_.size() && widgets_[source].type == DesktopWidgetType::LuaStack)
+    {
+        hint += L" · ";
+        hint += _LW("core.drag.lua_stack_detach_hint");
+    }
+    ShowDragHintWindow(point, hint, highlighted);
 }
 
 void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
@@ -59,27 +85,12 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
         return;
 
     POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-    if (quickNavigation_->open) return;
-    if (auto* dock = GetDockContainerAtPoint(pt))
+    auto* dock = GetDockContainerAtPoint(pt);
+    if (quickNavigation_->open && !dock) return;
+    if (RouteDockBarWidgetPointer(hwnd_, WM_MBUTTONDOWN, wp, pt)) return;
+    if (dock)
     {
-        if (dockSettings_.minimizeWindowsIntoApplicationIcon || HasActiveContextMenuSession() ||
-            dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
-            snowdesktop::touch_input::routingTouch || (wp & (MK_LBUTTON | MK_RBUTTON)))
-            return;
-        const auto* card = MinimizedDockThumbnailAtPoint(*dock, pt, dockUnpinnedRunningApps_);
-        if (!card || IsDockWindowClosePending(card->window)) return;
-        const HWND target = card->window;
-        auto identity = card->identityKey;
-        const auto* host = FindPersistentDockHost(dock);
-        const HWND capture = host && IsDockHostedByPersistentHost(dock) ? host->hwnd : hwnd_;
-        snowdesktop::private_pointer::SetPointerCapture(capture);
-        if (snowdesktop::private_pointer::Capture() != capture) return;
-        // Use the existing middle-button capture and its cancellation path.
-        // Record window identity so a moving Dock cannot retarget this press.
-        middleButtonWidgetMove_ = true;
-        dockPressedContainer_ = dock;
-        dockPressedRunningAppKey_ = std::move(identity);
-        dockPressedTargetWindow_ = target;
+        BeginDockMiddleClick(*dock, pt, wp);
         return;
     }
     if (IsCollectionPopupInteractive() &&
@@ -96,7 +107,7 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
     {
         const size_t candidate = n - 1;
         if (desktopIconsHidden_ &&
-            !widgets_[candidate].keepWhenDesktopHidden)
+            !widgets_[candidate].keepWhenDesktopHidden && !IsPresentedStackStorage(widgets_[candidate]))
             continue;
         bool hit = HitTestStandaloneWidget(candidate, pt) != WidgetHit::None;
         if (!hit && !IsLuaDesktopSurface(widgets_[candidate]))
@@ -116,7 +127,8 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
         }
         if (hit)
         {
-            widgetIndex = candidate;
+            widgetIndex = IsPresentedStackStorage(widgets_[candidate])
+                ? snowdesktop::lua_stack::Owner(widgets_, widgets_[candidate].id) : candidate;
             break;
         }
     }
@@ -173,23 +185,11 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
 
 void DesktopApp::OnMiddleButtonUpAt(WPARAM wp, POINT point)
 {
+    if (barWidgetPointer_.window == hwnd_ && RouteDockBarWidgetPointer(hwnd_, WM_MBUTTONUP, wp, point)) return;
     if (!middleButtonWidgetMove_) return;
-    if (dockPressedContainer_ && dockPressedTargetWindow_)
+    if (dockPressedContainer_ && !mouseDown_)
     {
-        const bool hasCapture = IsOwnedPointerCaptureWindow(snowdesktop::private_pointer::Capture());
-        const auto* dock = hasCapture ? GetDockContainerAtPoint(point) : nullptr;
-        const auto* card = dock && dock == dockPressedContainer_ &&
-            !dockSettings_.minimizeWindowsIntoApplicationIcon && !(wp & (MK_LBUTTON | MK_RBUTTON))
-            ? MinimizedDockThumbnailAtPoint(*dock, point, dockUnpinnedRunningApps_) : nullptr;
-        const auto target = card && card->window == dockPressedTargetWindow_ &&
-            card->identityKey == dockPressedRunningAppKey_
-            ? snowdesktop::dock_window_thumbnail::WindowIdentity::Capture(card->window)
-            : snowdesktop::dock_window_thumbnail::WindowIdentity{};
-        middleButtonWidgetMove_ = false;
-        ClearDockPressedState();
-        if (hasCapture) ReleaseCapturePreservingPointerState();
-        if (target.IsCurrent() && IsIconic(target.window) && !IsDockWindowClosePending(target.window))
-            CloseDockWindowFromPreview(target.window);
+        FinishDockMiddleClick(point, wp);
         return;
     }
     if (!dragSession_.IsActive() && widgetAction_ == WidgetAction::None)
@@ -202,16 +202,38 @@ void DesktopApp::OnMiddleButtonUpAt(WPARAM wp, POINT point)
         InvalidateRect(hwnd_, nullptr, FALSE);
         return;
     }
+
+    std::wstring popupSourceId;
+    if (widgetEngine_ && !dragSession_.IsActive() && widgetAction_ == WidgetAction::PendingMove &&
+        !snowdesktop::touch_input::IsCurrentTouchInput() && !(wp & (MK_CONTROL | MK_SHIFT)) &&
+        mouseDownWidgetIndex_ < widgets_.size() &&
+        std::abs(point.x - mouseDownPoint_.x) <= kWidgetDragThreshold &&
+        std::abs(point.y - mouseDownPoint_.y) <= kWidgetDragThreshold)
+    {
+        const auto& pressed = widgets_[mouseDownWidgetIndex_];
+        const auto* source = pressed.type == DesktopWidgetType::LuaStack
+            ? ResolveDesktopStackMember(pressed) : &pressed;
+        if (source && source->HasCollectionRenderer() &&
+            HitTestStandaloneWidget(FindWidgetIndexById(source->id), point) != WidgetHit::None)
+        {
+            const auto& runtimes = widgetEngine_->GetWidgets();
+            const auto runtime = std::ranges::find(runtimes, source->collectionRendererId, &LuaWidget::widgetId);
+            if (runtime != runtimes.end() && runtime->valid && !runtime->preview &&
+                WidgetDeclaresFeature(*runtime, "collection.renderer.openOnMiddleClick"))
+                popupSourceId = source->id;
+        }
+    }
     middleButtonWidgetMove_ = false;
     OnLeftButtonUpAt(wp, point);
+    if (!popupSourceId.empty())
+        OpenCollectionPopupAt(FindWidgetIndexById(popupSourceId), point);
 }
 
 void DesktopApp::UpdateWidgetDragPageNavigation(POINT clientPoint)
 {
+    lastMousePoint_ = clientPoint;
     int navSide = 0;
-    int maximumOffset = 0;
-    if (!gridPages_.empty() &&
-        savedPageIds_.size() > gridPages_.size())
+    if (!desktopIconsHidden_ && !gridPages_.empty())
     {
         RECT previousEdge{};
         RECT nextEdge{};
@@ -223,21 +245,16 @@ void DesktopApp::UpdateWidgetDragPageNavigation(POINT clientPoint)
             PointerTargetDirection(target);
         if (navSide != 0)
         {
-            maximumOffset = MaxPageOffset();
             const bool directionAvailable =
                 (navSide == -1 && pageOffset_ > 0) ||
-                (navSide == 1 &&
-                    pageOffset_ < maximumOffset);
-            if (maximumOffset <= 0 || !directionAvailable)
+                (navSide == 1 && pageOffset_ < MaxPageOffset());
+            if (!directionAvailable)
                 navSide = 0;
         }
     }
     SetPageNavHotEdgeHover(navSide);
 
-    const bool navEnabled =
-        (navSide == -1 && pageOffset_ > 0) ||
-        (navSide == 1 && pageOffset_ < maximumOffset);
-    if (navSide == 0 || !navEnabled)
+    if (navSide == 0)
     {
         navAutoFlipDir_ = 0;
         navAutoFlipTick_ = 0;
@@ -279,6 +296,8 @@ bool DesktopApp::OnNativeMouseMoveAt(
 {
     if (dragPreviewSynced)
         *dragPreviewSynced = false;
+    if (!barWidgetPointer_.id.empty() && (barWidgetPointer_.window == hwnd_ || handlingFloatingDockInput_) &&
+        RouteDockBarWidgetPointer(barWidgetPointer_.window, WM_MOUSEMOVE, wp, current)) return true;
     constexpr WPARAM mouseButtons = MK_LBUTTON | MK_RBUTTON | MK_MBUTTON |
         MK_XBUTTON1 | MK_XBUTTON2;
     const HWND captured = snowdesktop::private_pointer::Capture();
@@ -456,9 +475,17 @@ void DesktopApp::OnMouseMoveAt(
             bool interactionHoverRouted = false;
             const bool luaPanelInteractive = !luaWidgetPanelRequest_.widgetId.empty() &&
                 luaWidgetPanelAnimation_.IsInteractive();
-            const RECT luaPanel = luaPanelInteractive ? GetLuaWidgetPanelRect() : RECT{};
-            if (luaPanelInteractive &&
-                (luaWidgetPanelRequest_.modal || PtInRect(&luaPanel, current)))
+            const bool luaPanelOccludesPoint = IsPointOccludedByLuaWidgetPanel(current);
+            const bool popupOccludesPoint = luaPanelOccludesPoint || IsPointOccludedByOpenPopup(current);
+            if (!handlingFloatingPopupInput_ && passivePointerMove)
+            {
+                const HWND source = handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_;
+                if (popupOccludesPoint)
+                    widgetEngine_->UpdateBarInteractionHover(source);
+                else
+                    RouteDockBarWidgetPointer(source, WM_MOUSEMOVE, wp, current);
+            }
+            if (luaPanelInteractive && luaPanelOccludesPoint)
             {
                 widgetEngine_->ClearInteractionHover("desktop");
                 const RECT content = GetLuaWidgetPanelContentRect();
@@ -475,7 +502,7 @@ void DesktopApp::OnMouseMoveAt(
                 else
                     widgetEngine_->ClearInteractionHover(surface);
             }
-            else
+            else if (!popupOccludesPoint)
             {
                 if (luaPanelInteractive)
                     widgetEngine_->ClearInteractionHover(luaWidgetPanelRequest_.surface);
@@ -681,7 +708,7 @@ void DesktopApp::OnMouseMoveAt(
 
     if (widgetAction_ != WidgetAction::None) UpdateWidgetHandleCursor(current);
 
-    if (!dragSession_.IsActive() && widgetAction_ == WidgetAction::None &&
+    if (luaDesktopContentPressed_ && !dragSession_.IsActive() && widgetAction_ == WidgetAction::None &&
         mouseDownWidgetIndex_ < widgets_.size() &&
         IsLuaDesktopSurface(widgets_[mouseDownWidgetIndex_]) &&
         widgetEngine_)
@@ -796,8 +823,7 @@ void DesktopApp::OnMouseMoveAt(
             }
             const size_t primaryVisualIndex = static_cast<size_t>(std::distance(
                 sourceItems.begin(), std::find(sourceItems.begin(), sourceItems.end(), mouseDownHit_)));
-            PrepareDockBackdropForDragTransition();
-            dragSession_.Begin(source, std::move(sourceItems), std::move(sourceList),
+            BeginDragSession(source, std::move(sourceItems), std::move(sourceList),
                 mouseDownPoint_, current);
             if (rightButtonItemDrag_)
                 suppressRightButtonUp_ = true;
@@ -908,6 +934,7 @@ void DesktopApp::OnMouseMoveAt(
             }
         }
         else luaStackMemberDrag_.Reset();
+        RefreshDesktopStackStorageProjection();
         if (widgetEngine_)
         {
             widgetEngine_->BlurHostInput(false);
@@ -935,12 +962,14 @@ void DesktopApp::OnMouseMoveAt(
     if (mouseDown_ && !dragSession_.IsActive()
         && (widgetAction_ == WidgetAction::PendingMove || widgetAction_ == WidgetAction::PendingResize)
         && mouseDownWidgetIndex_ < widgets_.size()
-        && (std::abs(current.x - mouseDownPoint_.x) > 3 ||
-            std::abs(current.y - mouseDownPoint_.y) > 3))
+        && (std::abs(current.x - mouseDownPoint_.x) > kWidgetDragThreshold ||
+            std::abs(current.y - mouseDownPoint_.y) > kWidgetDragThreshold))
     {
         if (widgetAction_ == WidgetAction::PendingMove)
         {
             widgetAction_ = WidgetAction::Move;
+            RevealDesktopIconsForDrag();
+            UpdateDesktopStackStorageDrag();
             if (rightButtonItemDrag_) suppressRightButtonUp_ = true;
             if (pendingWidgetButtonAction_ == WidgetHit::CollectionOpenBtn)
                 pendingWidgetButtonAction_ = WidgetHit::None;
@@ -1004,6 +1033,9 @@ void DesktopApp::OnMouseMoveAt(
         widgetPairTargetIndex_ = static_cast<size_t>(-1);
         widgetPairAction_ = pair::Action::None;
         if (!syncMemberDragMode()) return;
+        // A drop target at the edge still owns its preview and release, while
+        // the edge tracks a held pointer independently of that target.
+        const bool overPageCreationEdge = UpdateDragPageCreationHover(current);
         if (memberDragModeChanged)
         {
             const std::wstring sourceId = widgets_[mouseDownWidgetIndex_].id;
@@ -1019,7 +1051,8 @@ void DesktopApp::OnMouseMoveAt(
         if (luaStackMemberDrag_.Armed())
         {
             const size_t owner = luaStackMemberDrag_.OwnerIndex(widgets_);
-            if (owner >= widgets_.size() || luaStackMemberDrag_.MemberIndex(widgets_) >= widgets_.size())
+            const size_t member = luaStackMemberDrag_.MemberIndex(widgets_);
+            if (owner >= widgets_.size() || member >= widgets_.size())
             {
                 CancelPointerPressWithoutCaptureRelease();
                 snowdesktop::private_pointer::ReleasePointerCapture();
@@ -1031,15 +1064,16 @@ void DesktopApp::OnMouseMoveAt(
             widgetDockTarget_ = false;
             widgetDockTargetContainer_ = nullptr;
             widgetPreviewSpan_ = widgetDragOriginalSpan_;
-            widgetPairTargetIndex_ = HitTestWidgetPairTarget(current, owner);
+            if (PreviewDesktopBarWidgetDrop(widgets_[member].id, current, &luaStackMemberDrag_)) return;
+            widgetPairTargetIndex_ = HitTestWidgetPairTarget(current, owner, {}, &luaStackMemberDrag_);
             const bool overStackTarget = widgetPairTargetIndex_ < widgets_.size();
-            if (overStackTarget)
+            if (!overPageCreationEdge && overStackTarget)
             {
                 SetPageNavHotEdgeHover(0);
                 navAutoFlipDir_ = 0;
                 navAutoFlipTick_ = 0;
             }
-            else UpdateWidgetDragPageNavigation(current);
+            else if (!overPageCreationEdge) UpdateWidgetDragPageNavigation(current);
             widgetPreviewCell_ = ResolveGridSpanDragCell(gridPages_, current,
                 widgetDragAnchor_, widgetDragOriginalSpan_, GetFirstPageGridPage());
             if (!overStackTarget)
@@ -1051,6 +1085,15 @@ void DesktopApp::OnMouseMoveAt(
             }
             else HideDragHintWindow();
             return;
+        }
+        if (IsLuaDesktopSurface(widgets_[mouseDownWidgetIndex_]) && IsBarWidgetPlacementDrag())
+        {
+            if (PreviewDesktopBarWidgetDrop(widgets_[mouseDownWidgetIndex_].id, current)) return;
+        }
+        else if (std::exchange(barWidgetDesktopPreview_, false))
+        {
+            SetBarWidgetDropTarget({});
+            if (StopBarWidgetRevealTracking()) RefreshBarWidgetPresentation();
         }
         const auto movingPayload = snowdesktop::slot_contract::
             PayloadForWidgetType(movingType);
@@ -1092,21 +1135,21 @@ void DesktopApp::OnMouseMoveAt(
             widgetCollectionGroupTargetIndex_ = groupTarget;
             widgetCollectionGroupInsertIndex_ =
                 static_cast<size_t>(-1);
-            for (auto& container : containers_)
+            // The renderer's canvas replaces the group's desktop tabs.
+            if (!widgets_[groupTarget].HasCollectionRenderer() || GetOpenPopupWidget() == &widgets_[groupTarget])
             {
-                auto* group =
-                    dynamic_cast<WidgetContainer*>(
-                        container.get());
-                if (!group ||
-                    group->GetWidgetData() != &widgets_[groupTarget])
-                    continue;
-                Slot* slot = nullptr;
-                HitRegion region = group->HitTestDrag(current, slot);
-                if (snowdesktop::group_tab_drag_preview::IsTabInsertion(slot, region))
-                    widgetCollectionGroupInsertIndex_ =
-                        std::min(group->GetDropInsertIndex(slot, region),
-                            widgets_[groupTarget].childWidgetIds.size());
-                break;
+                for (auto& container : containers_)
+                {
+                    auto* group = dynamic_cast<WidgetContainer*>(container.get());
+                    if (!group || group->GetWidgetData() != &widgets_[groupTarget]) continue;
+                    Slot* slot = nullptr;
+                    const HitRegion region = group->HitTestDrag(current, slot);
+                    if (snowdesktop::group_tab_drag_preview::IsTabInsertion(slot, region))
+                        widgetCollectionGroupInsertIndex_ =
+                            std::min(group->GetDropInsertIndex(slot, region),
+                                widgets_[groupTarget].childWidgetIds.size());
+                    break;
+                }
             }
             widgetDockTarget_ = false;
             widgetDockTargetContainer_ = nullptr;
@@ -1136,25 +1179,29 @@ void DesktopApp::OnMouseMoveAt(
         std::wstring pairHint;
         if (widgetPairTargetIndex_ < widgets_.size())
         {
-            const auto options = pair::GetOptions(movingType,
-                widgets_[widgetPairTargetIndex_].type);
+            const auto options = pair::GetOptions(widgets_, mouseDownWidgetIndex_, widgetPairTargetIndex_);
             widgetPairAction_ = rightButtonItemDrag_ ? pair::Action::None : pair::ResolveAction(options,
                 (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) != 0,
                 (snowdesktop::private_pointer::AsyncKeyState(VK_SHIFT) & 0x8000) != 0,
                 (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) != 0);
             if ((widgetPairAction_ == pair::Action::CreateCollectionGroup ||
                  widgetPairAction_ == pair::Action::CreateFileGroup ||
-                 widgetPairAction_ == pair::Action::CreateLuaStack) &&
+                 widgetPairAction_ == pair::Action::CreateLuaStack ||
+                 widgetPairAction_ == pair::Action::BindCollection) &&
                 !GetWidgetPairGroupSpan(mouseDownWidgetIndex_, widgetPairTargetIndex_))
                 widgetPairAction_ = pair::Action::None;
             if (widgetPairAction_ != pair::Action::None)
             {
                 widgetDockTarget_ = false;
                 widgetDockTargetContainer_ = nullptr;
-                SetPageNavHotEdgeHover(0);
-                navAutoFlipDir_ = 0;
-                navAutoFlipTick_ = 0;
-                const char* key = widgetPairAction_ == pair::Action::Merge
+                if (!overPageCreationEdge)
+                {
+                    SetPageNavHotEdgeHover(0);
+                    navAutoFlipDir_ = 0;
+                    navAutoFlipTick_ = 0;
+                }
+                const char* key = widgetPairAction_ == pair::Action::BindCollection ? (movingType == DesktopWidgetType::Collection ? "app.collection_renderer.bind" : "app.storage_renderer.bind") :
+                    widgetPairAction_ == pair::Action::Merge
                     ? (movingType == DesktopWidgetType::Collection
                         ? "core.drag.merge_collections" : "core.drag.merge_desktop_files")
                     : (widgetPairAction_ == pair::Action::CreateCollectionGroup
@@ -1168,7 +1215,8 @@ void DesktopApp::OnMouseMoveAt(
                 ShowDragHintWindow(current, _LW(key), true);
                 return;
             }
-            pairHint = options.group == pair::Action::CreateLuaStack ? _LW("core.drag.lua_stack_hint") : _LW(options.merge
+            pairHint = options.group == pair::Action::BindCollection ? (movingType == DesktopWidgetType::Collection ? _LW("app.collection_renderer.bind") : _LW("app.storage_renderer.bind")) :
+                options.group == pair::Action::CreateLuaStack ? _LW("core.drag.lua_stack_hint") : _LW(options.merge
                 ? (movingType == DesktopWidgetType::Collection
                     ? "core.drag.collection_pair_hint" : "core.drag.desktop_files_pair_hint")
                 : "core.drag.file_source_pair_hint");
@@ -1196,7 +1244,7 @@ void DesktopApp::OnMouseMoveAt(
         widgetDockTargetContainer_ = nullptr;
         widgetDockInsertIndex_ = 0;
 
-        UpdateWidgetDragPageNavigation(current);
+        if (!overPageCreationEdge) UpdateWidgetDragPageNavigation(current);
 
         // Preview and button-up sampling share this target-sized grab anchor.
         GridCell cell = ResolveGridSpanDragCell(gridPages_, current,
@@ -1282,6 +1330,14 @@ void DesktopApp::OnMouseMoveAt(
                 dragSession_.SetVisualVisible(false);
                 dragSession_.UpdateTarget(
                     nullptr, nullptr, HitRegion::None);
+                if (snowdesktop::desktop_drop_feedback::HasSuspendedDesktopIconPreview(dragSession_))
+                {
+                    for (POINT hoverPoint : {oldMouse, current})
+                    {
+                        const RECT dirty = GetDesktopHoverDamage(hoverPoint, GetDockContainerAtPoint(hoverPoint));
+                        if (!IsRectEmpty(&dirty)) InvalidateRect(hwnd_, &dirty, FALSE);
+                    }
+                }
                 PresentOleDragInteractionFrame();
 
                 bool oleUiPumpStarted =
@@ -1652,8 +1708,9 @@ void DesktopApp::OnMouseMoveAt(
                 a.index == b.index;
         };
         auto findHoverVisual = [&](POINT point) -> MouseHoverVisual {
-            const bool coveredByWindow = IsCollectionPopupHostedByFloatingWindow() && IsPointOccludedByOpenPopup(point);
-            const auto* inactiveHost = coveredByWindow ? nullptr : FindInactiveInlineFolderPreviewHostAtPoint(point);
+            if (IsPointOccludedByLuaWidgetPanel(point)) return {};
+            const bool collectionOccludesPoint = IsPointOccludedByOpenPopup(point);
+            const auto* inactiveHost = collectionOccludesPoint ? nullptr : FindInactiveInlineFolderPreviewHostAtPoint(point);
             const InlineFolderPreviewProjection projection(inactiveHost ? this : nullptr,
                 inactiveHost ? inactiveHost->id : std::wstring{});
             if (const DesktopWidget* popupWidget =
@@ -1699,6 +1756,8 @@ void DesktopApp::OnMouseMoveAt(
                 return {
                     hoverOwner, hoverOwner, 2, 0, true, previewHost, popupRect_, layer };
             }
+
+            if (collectionOccludesPoint) return {};
 
             if (DockContainer* dock = GetDockContainerAtPoint(point))
             {
@@ -2028,10 +2087,12 @@ void DesktopApp::OnMouseMoveAt(
                     continue;
                 const RECT frame = GetDesktopWidgetHoverFrameRect(
                     w, GetStandaloneWidgetFrameRect(w));
-                const bool pointerWasInside =
-                    PtInRect(&frame, oldMouse) != FALSE;
-                const bool pointerIsInside =
-                    PtInRect(&frame, current) != FALSE;
+                const bool ownsInlinePreview = GetInlineFolderPreviewData(w) != nullptr;
+                const auto pointerInFrame = [&](POINT point) {
+                    return PtInRect(&frame, point) != FALSE &&
+                        !IsPointOccludedByLuaWidgetPanel(point) &&
+                        (ownsInlinePreview || !IsPointOccludedByOpenPopup(point));
+                };
                 const bool interactionRetained =
                     popupWidgetIndex_ == widgetIndex ||
                     RetainsInlineFolderPreview(w) ||
@@ -2055,8 +2116,8 @@ void DesktopApp::OnMouseMoveAt(
                             interactionRetained,
                             pointerInside);
                 };
-                if (shouldRender(pointerWasInside) ==
-                    shouldRender(pointerIsInside))
+                if (shouldRender(pointerInFrame(oldMouse)) ==
+                    shouldRender(pointerInFrame(current)))
                     continue;
                 hoverOnlyVisibilityChanged = true;
                 break;

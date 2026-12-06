@@ -196,7 +196,9 @@ struct GeneralPagePresenter::Impl
     steam_room::Command steamRoomPrimaryCommand = steam_room::Command::Query;
     bool steamRoomVisible = false;
     bool steamRoomListening = false;
-    SettingsCard desktopBehaviorCard;
+    SettingsCard softwareDesktopCard;
+    SettingsCard showDesktopCard;
+    SettingsCard desktopItemsVisibilityCard;
     SettingsCard languageCard;
     SettingsCard quickNavigationCard;
     SettingsCard pageNavigationCard;
@@ -233,6 +235,7 @@ struct GeneralPagePresenter::Impl
     muxc::ToggleSwitch softwareDesktopHotkeyToggle{nullptr};
     HotkeyRecorder softwareDesktopHotkey;
     muxc::ToggleSwitch doubleClickHideToggle{nullptr};
+    muxc::ToggleSwitch showDesktopOnWallpaperClickToggle{nullptr};
     muxc::ToggleSwitch idleHideToggle{nullptr};
     muxc::ToggleSwitch idleHidePauseToggle{nullptr};
     muxc::NumberBox idleHideDelay{nullptr};
@@ -248,6 +251,7 @@ struct GeneralPagePresenter::Impl
     muxc::ToggleSwitch gridPreviewToggle{nullptr};
     HotkeyRecorder gridPreviewHotkey;
     muxc::ToggleSwitch desktopPassthroughToggle{nullptr};
+    muxc::ToggleSwitch desktopPassthroughHoldAltToggle{nullptr};
     muxc::TextBlock desktopPassthroughHotkeyLabel{nullptr};
     HotkeyRecorder desktopPassthroughHotkey;
     muxc::ToggleSwitch floatingDockToggle{nullptr};
@@ -260,6 +264,7 @@ struct GeneralPagePresenter::Impl
     SettingRow softwareDesktopHotkeyToggleRow;
     HotkeySettingRow softwareDesktopHotkeyRow;
     SettingRow doubleClickHideRow;
+    SettingRow showDesktopOnWallpaperClickRow;
     SettingRow idleHideRow, idleHideDelayRow, idleHidePauseRow;
     SettingRow languageRow;
     SettingRow quickNavigationToggleRow;
@@ -270,6 +275,7 @@ struct GeneralPagePresenter::Impl
     SettingRow gridPreviewToggleRow;
     HotkeySettingRow gridPreviewHotkeyRow;
     SettingRow desktopPassthroughToggleRow;
+    SettingRow desktopPassthroughHoldAltRow;
     HotkeySettingRow desktopPassthroughHotkeyRow;
     SettingRow floatingDockToggleRow;
     HotkeySettingRow floatingDockHotkeyRow;
@@ -296,12 +302,14 @@ struct GeneralPagePresenter::Impl
     winrt::event_token softwareDesktopToken{};
     winrt::event_token softwareDesktopHotkeyToken{};
     winrt::event_token doubleClickHideToken{};
+    winrt::event_token showDesktopOnWallpaperClickToken{};
     winrt::event_token idleHideToken{}, idleHideDelayToken{}, idleHidePauseToken{};
     winrt::event_token languageSelectionToken{};
     winrt::event_token quickNavigationToken{};
     winrt::event_token pageNavigationToken{};
     winrt::event_token gridPreviewToken{};
     winrt::event_token desktopPassthroughToken{};
+    winrt::event_token desktopPassthroughHoldAltToken{};
     winrt::event_token floatingDockToken{};
 
     [[nodiscard]] std::wstring L(std::string_view key) const
@@ -312,7 +320,7 @@ struct GeneralPagePresenter::Impl
     void BuildControls()
     {
         root = muxc::StackPanel{};
-        root.Spacing(8.0);
+        root.Spacing(presenter_controls::kSettingsHeadingGap);
         desktopRoot = muxc::StackPanel{};
         desktopRoot.Spacing(24.0);
         pageNavigationRoot = muxc::StackPanel{};
@@ -326,7 +334,7 @@ struct GeneralPagePresenter::Impl
         if (const auto guide = onboarding->Content().try_as<muxc::Expander>())
         {
             guide.CornerRadius({4, 4, 4, 4});
-            guide.MinHeight(68.0);
+            guide.MinHeight(64.0);
             guide.Style(mux::Markup::XamlReader::Load(LR"(<Style
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Expander">
  <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
@@ -624,7 +632,7 @@ struct GeneralPagePresenter::Impl
         });
         advancedFeaturesCard.content.Children().Append(advancedFeatureErrorExpander);
 
-        InitializeCard(desktopBehaviorCard, cardStyle, desktopRoot);
+        InitializeCard(softwareDesktopCard, cardStyle, desktopRoot);
         softwareDesktopToggle = muxc::ToggleSwitch{};
         softwareDesktopToggle.HorizontalAlignment(
             mux::HorizontalAlignment::Right);
@@ -635,19 +643,27 @@ struct GeneralPagePresenter::Impl
         doubleClickHideRow.Initialize(doubleClickHideToggle);
         softwareDesktopRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         doubleClickHideRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        desktopBehaviorCard.content.Children().Append(softwareDesktopRow.root);
+        softwareDesktopCard.content.Children().Append(softwareDesktopRow.root);
         softwareDesktopHotkeyToggle = muxc::ToggleSwitch{};
         softwareDesktopHotkeyToggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
         softwareDesktopHotkeyToggleRow.Initialize(softwareDesktopHotkeyToggle);
         softwareDesktopHotkeyToggleRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        desktopBehaviorCard.content.Children().Append(softwareDesktopHotkeyToggleRow.root);
+        softwareDesktopCard.content.Children().Append(softwareDesktopHotkeyToggleRow.root);
         softwareDesktopHotkeyRow.Initialize(softwareDesktopHotkey);
-        desktopBehaviorCard.content.Children().Append(softwareDesktopHotkeyRow.row.root);
-        desktopBehaviorCard.content.Children().Append(doubleClickHideRow.root);
+        softwareDesktopCard.content.Children().Append(softwareDesktopHotkeyRow.row.root);
+
+        InitializeCard(showDesktopCard, cardStyle, desktopRoot);
+        showDesktopOnWallpaperClickToggle = muxc::ToggleSwitch{};
+        showDesktopOnWallpaperClickRow.Initialize(showDesktopOnWallpaperClickToggle);
+        showDesktopOnWallpaperClickRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        showDesktopCard.content.Children().Append(showDesktopOnWallpaperClickRow.root);
+
+        InitializeCard(desktopItemsVisibilityCard, cardStyle, desktopRoot);
+        desktopItemsVisibilityCard.content.Children().Append(doubleClickHideRow.root);
         idleHideToggle = muxc::ToggleSwitch{};
         idleHideRow.Initialize(idleHideToggle);
         idleHideRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        desktopBehaviorCard.content.Children().Append(idleHideRow.root);
+        desktopItemsVisibilityCard.content.Children().Append(idleHideRow.root);
         idleHideDelay = muxc::NumberBox{};
         idleHideDelay.Minimum(1);
         idleHideDelay.Maximum(snowdesktop::desktop_idle_hide::kMaxDelaySeconds);
@@ -657,11 +673,11 @@ struct GeneralPagePresenter::Impl
         idleHideDelay.Width(140);
         idleHideDelayRow.Initialize(idleHideDelay);
         idleHideDelayRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        desktopBehaviorCard.content.Children().Append(idleHideDelayRow.root);
+        desktopItemsVisibilityCard.content.Children().Append(idleHideDelayRow.root);
         idleHidePauseToggle = muxc::ToggleSwitch{};
         idleHidePauseRow.Initialize(idleHidePauseToggle);
         idleHidePauseRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        desktopBehaviorCard.content.Children().Append(idleHidePauseRow.root);
+        desktopItemsVisibilityCard.content.Children().Append(idleHidePauseRow.root);
 
         InitializeCard(languageCard, cardStyle, root);
         languageCombo = muxc::ComboBox{};
@@ -701,7 +717,8 @@ struct GeneralPagePresenter::Impl
             UpdateSteamRoom(steam_room::Command::Leave);
         });
 
-        quickRoot = muxc::StackPanel{}; quickRoot.Spacing(8);
+        quickRoot = muxc::StackPanel{};
+        quickRoot.Spacing(presenter_controls::kSettingsHeadingGap);
         InitializeCard(quickNavigationCard, cardStyle, quickRoot);
         quickNavigationToggle = muxc::ToggleSwitch{};
         quickNavigationToggle.HorizontalAlignment(
@@ -758,6 +775,10 @@ struct GeneralPagePresenter::Impl
         desktopPassthroughHotkeyRow.Initialize(desktopPassthroughHotkey);
         desktopPassthroughCard.content.Children().Append(
             desktopPassthroughHotkeyRow.row.root);
+        desktopPassthroughHoldAltToggle = muxc::ToggleSwitch{};
+        desktopPassthroughHoldAltRow.Initialize(desktopPassthroughHoldAltToggle);
+        desktopPassthroughHoldAltRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        desktopPassthroughCard.content.Children().Append(desktopPassthroughHoldAltRow.root);
         floatingDockToggle = muxc::ToggleSwitch{};
         floatingDockToggle.HorizontalAlignment(
             mux::HorizontalAlignment::Right);
@@ -782,7 +803,8 @@ struct GeneralPagePresenter::Impl
             row.Margin({0.0, 0.0, 0.0, 0.0});
             presenter_controls::StyleSettingsSubrow(row, false, 16.0);
         }
-        for (const auto* card : {&startupCard, &desktopBehaviorCard, &languageCard,
+        for (const auto* card : {&startupCard, &softwareDesktopCard, &showDesktopCard,
+                 &desktopItemsVisibilityCard, &languageCard,
                  &quickNavigationCard, &pageNavigationCard, &gridPreviewCard, &desktopPassthroughCard})
             presenter_controls::UpdateSettingsSubrows(card->content, 0.0);
         for (const auto& row : {softwareDesktopHotkeyRow.row.root, quickNavigationHotkeyRow.row.root,
@@ -880,6 +902,12 @@ struct GeneralPagePresenter::Impl
                     settings.doubleClickHideDesktop = enabled;
                 });
             });
+        showDesktopOnWallpaperClickToken = showDesktopOnWallpaperClickToggle.Toggled([this](const auto&, const auto&) {
+            const bool enabled = showDesktopOnWallpaperClickToggle.IsOn();
+            CommitGeneral([enabled](GeneralSettings& settings) {
+                settings.showDesktopOnWallpaperClick = enabled;
+            });
+        });
         idleHideToken = idleHideToggle.Toggled([this](const auto&, const auto&) {
             UpdateDependentEnabledStates();
             const bool enabled = idleHideToggle.IsOn();
@@ -941,6 +969,13 @@ struct GeneralPagePresenter::Impl
                 const bool enabled = desktopPassthroughToggle.IsOn();
                 CommitGeneral([enabled](GeneralSettings& settings) {
                     settings.desktopPassthroughHotkeyEnabled = enabled;
+                });
+            });
+        desktopPassthroughHoldAltToken = desktopPassthroughHoldAltToggle.Toggled(
+            [this](const auto&, const auto&) {
+                const bool enabled = desktopPassthroughHoldAltToggle.IsOn();
+                CommitGeneral([enabled](GeneralSettings& settings) {
+                    settings.desktopPassthroughHoldAltEnabled = enabled;
                 });
             });
         gridPreviewToken = gridPreviewToggle.Toggled(
@@ -1083,6 +1118,7 @@ struct GeneralPagePresenter::Impl
         softwareDesktopHotkey.SetValue(Chord(settings.softwareDesktopHotkeyModifiers,
             settings.softwareDesktopHotkeyVirtualKey), generation);
         doubleClickHideToggle.IsOn(settings.doubleClickHideDesktop);
+        showDesktopOnWallpaperClickToggle.IsOn(settings.showDesktopOnWallpaperClick);
         idleHideToggle.IsOn(settings.desktopIdleHideEnabled);
         const double idleSeconds = snowdesktop::desktop_idle_hide::NormalizeDelay(settings.desktopIdleHideDelaySeconds);
         if (number_box_update_rules::ShouldWriteValue(idleHideDelay.Value(), idleSeconds))
@@ -1101,6 +1137,7 @@ struct GeneralPagePresenter::Impl
             settings.gridPreviewHotkeyVirtualKey), generation);
         desktopPassthroughToggle.IsOn(
             settings.desktopPassthroughHotkeyEnabled);
+        desktopPassthroughHoldAltToggle.IsOn(settings.desktopPassthroughHoldAltEnabled);
         desktopPassthroughHotkey.SetValue(Chord(
             settings.desktopPassthroughHotkeyModifiers,
             settings.desktopPassthroughHotkeyVirtualKey), generation);
@@ -1293,7 +1330,9 @@ struct GeneralPagePresenter::Impl
         SetCardText(advancedFeaturesCard,
             "settings.general.advancedFeatures");
         ApplySteamRoom(steamRoomState);
-        SetCardText(desktopBehaviorCard, "settings.desktop.behavior");
+        SetCardText(softwareDesktopCard, "settings.desktop.behavior.softwareDesktop");
+        SetCardText(showDesktopCard, "settings.desktop.behavior.showDesktop");
+        SetCardText(desktopItemsVisibilityCard, "settings.desktop.behavior.itemsVisibility");
         SetCardText(languageCard, "app.settings.language");
         languageCard.title.Visibility(mux::Visibility::Collapsed);
         SetCardText(quickNavigationCard, "app.settings.quick_navigation");
@@ -1339,6 +1378,8 @@ struct GeneralPagePresenter::Impl
         muxa::AutomationProperties::SetName(softwareDesktopHotkeyToggle,
             softwareDesktopHotkeyToggleRow.label.Text());
         doubleClickHideRow.SetText(L("app.settings.double_click_hide"));
+        showDesktopOnWallpaperClickRow.SetText(L("settings.desktop.showDesktopOnWallpaperClick"));
+        muxa::AutomationProperties::SetName(showDesktopOnWallpaperClickToggle, showDesktopOnWallpaperClickRow.label.Text());
         idleHideRow.SetText(L("settings.desktop.idleHide"), L("settings.desktop.idleHide.description"));
         idleHideDelayRow.SetText(L("settings.desktop.idleHide.delay"));
         idleHidePauseRow.SetText(L("settings.desktop.idleHide.pauseWithWindows"));
@@ -1362,6 +1403,9 @@ struct GeneralPagePresenter::Impl
         desktopPassthroughToggleRow.SetText(
             L("app.settings.desktop_passthrough_hotkey"),
             L("app.settings.desktop_passthrough_hotkey_hint"));
+        desktopPassthroughHoldAltRow.SetText(
+            L("app.settings.desktop_passthrough_hold_alt"),
+            L("app.settings.desktop_passthrough_hold_alt_hint"));
         desktopPassthroughHotkeyRow.row.SetText(
             L("app.settings.hotkey"));
         floatingDockToggleRow.SetText(
@@ -1402,6 +1446,8 @@ struct GeneralPagePresenter::Impl
         muxa::AutomationProperties::SetName(
             desktopPassthroughToggle,
             desktopPassthroughToggleRow.label.Text());
+        muxa::AutomationProperties::SetName(desktopPassthroughHoldAltToggle,
+            desktopPassthroughHoldAltRow.label.Text());
         muxa::AutomationProperties::SetName(
             floatingDockToggle, floatingDockToggleRow.label.Text());
         muxa::AutomationProperties::SetName(
@@ -1823,6 +1869,7 @@ struct GeneralPagePresenter::Impl
             softwareDesktopToggle.Toggled(softwareDesktopToken);
             softwareDesktopHotkeyToggle.Toggled(softwareDesktopHotkeyToken);
             doubleClickHideToggle.Toggled(doubleClickHideToken);
+            showDesktopOnWallpaperClickToggle.Toggled(showDesktopOnWallpaperClickToken);
             idleHideToggle.Toggled(idleHideToken);
             idleHideDelay.ValueChanged(idleHideDelayToken);
             idleHidePauseToggle.Toggled(idleHidePauseToken);
@@ -1831,6 +1878,7 @@ struct GeneralPagePresenter::Impl
             pageNavigationToggle.Toggled(pageNavigationToken);
             gridPreviewToggle.Toggled(gridPreviewToken);
             desktopPassthroughToggle.Toggled(desktopPassthroughToken);
+            desktopPassthroughHoldAltToggle.Toggled(desktopPassthroughHoldAltToken);
             floatingDockToggle.Toggled(floatingDockToken);
         }
         catch (...)
@@ -1957,6 +2005,7 @@ void GeneralPagePresenter::RegisterFocusTargets(
     registerAliases(impl_->desktopPassthroughToggle,
         {"desktop.passthrough", "general.desktopPassthrough",
             "general.desktopPassthrough.enabled"});
+    registerAliases(impl_->desktopPassthroughHoldAltToggle, {"desktop.passthrough.holdAlt"});
     registerAliases(impl_->desktopPassthroughHotkey.FocusTarget(),
         {"desktop.passthrough.hotkey",
             "general.desktopPassthrough.hotkey"});
@@ -1968,6 +2017,7 @@ void GeneralPagePresenter::RegisterFocusTargets(
             "general.floatingDock.hotkey"});
     registerAliases(impl_->doubleClickHideToggle,
         {"desktop.doubleClickHide", "general.doubleClickHide"});
+    registerAliases(impl_->showDesktopOnWallpaperClickToggle, {"desktop.showDesktopOnWallpaperClick"});
     registerAliases(impl_->idleHideToggle, {"desktop.idleHide"});
     registerAliases(impl_->idleHideDelay, {"desktop.idleHide.delay"});
     registerAliases(impl_->idleHidePauseToggle, {"desktop.idleHide.pauseWithWindows"});

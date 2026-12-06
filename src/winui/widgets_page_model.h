@@ -259,6 +259,7 @@ struct InstalledWidgetPackageSnapshot
     std::wstring sourceExternalItemId;
     /** Provider item identity used to open the package's Workshop page. */
     std::wstring workshopExternalItemId;
+    std::wstring workshopSubscriberAccounts;
     /** Exact identity reviewed by the permission editor. */
     std::wstring permissionScopeFingerprint;
     std::vector<WidgetNativeHelperSnapshot> nativeHelpers;
@@ -403,6 +404,8 @@ struct WidgetsPageFeedbackSnapshot
     std::string titleKey;
     std::wstring title;
     std::wstring message;
+    bool managementOnly = false;
+    bool operator==(const WidgetsPageFeedbackSnapshot&) const = default;
 };
 
 /**
@@ -439,6 +442,11 @@ struct WidgetsPageSnapshot
     std::vector<WidgetSourceGroupSnapshot> sources;
     WidgetsPageTaskSnapshot task;
     WidgetsPageFeedbackSnapshot feedback;
+    WidgetsPageFeedbackSeverity workshopSyncSeverity = WidgetsPageFeedbackSeverity::None;
+    std::wstring workshopSyncAffectedItems;
+    std::wstring workshopSyncLog;
+    bool workshopSyncCacheIssue = false;
+    bool workshopSyncPackageIssue = false;
     bool developerOverridesVisible = false;
 };
 

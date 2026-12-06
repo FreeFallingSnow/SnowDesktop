@@ -1,4 +1,5 @@
 #include "surface_theme.h"
+#include "bar_monitor_themes.h"
 #include "personalization.h"
 #include "edge_light_codec.h"
 #include "common/json_value.h"
@@ -8,6 +9,99 @@
 
 namespace snowdesktop
 {
+PersonalizationSettings ResolveBarMonitorTheme(const BarMonitorTheme& theme, const PersonalizationSettings& global)
+{
+    if (theme.preset < 0) return global;
+    if (theme.preset == kAppearancePresetCustom) return theme.appearance;
+    if (theme.preset == kBarThemeTransparentDarkText || theme.preset == kBarThemeTransparentLightText)
+    {
+        auto appearance = MakeAppearancePreset(theme.preset == kBarThemeTransparentDarkText ?
+            kAppearancePresetLight : kAppearancePresetDark);
+        appearance.backgroundPreset = kAppearancePresetTaskbarTransparent;
+        appearance.widgetBgR = appearance.widgetBgG = appearance.widgetBgB = appearance.widgetAlpha = 0;
+        appearance.widgetBorderR = appearance.widgetBorderG = appearance.widgetBorderB = appearance.widgetBorderAlpha = 0;
+        appearance.gradientEndA = 0;
+        appearance.glassEnabled = appearance.acrylicEnabled = appearance.widgetEdgeHighlightEnabled = false;
+        appearance.panelGradient.enabled = false;
+        return appearance;
+    }
+    return MakeAppearancePreset(theme.preset);
+}
+
+namespace
+{
+bool ValidBarMonitorPreset(int preset, BarThemeScene scene, bool statusBar)
+{
+    switch (preset)
+    {
+    case kBarThemeUseScreenDefault: return scene != BarThemeScene::Default;
+    case kBarThemeTransparentDarkText:
+    case kBarThemeTransparentLightText: return statusBar;
+    case kBarThemeFollowGlobal:
+    case kAppearancePresetDark:
+    case kAppearancePresetLight:
+    case kAppearancePresetGlassDark:
+    case kAppearancePresetGlassLight:
+    case kAppearancePresetGlassTransparent:
+    case kAppearancePresetAcrylicDark:
+    case kAppearancePresetAcrylicLight:
+    case kAppearancePresetCustom: return true;
+    default: return false;
+    }
+}
+}
+
+bool DecodeBarMonitorThemes(const JsonValue& input, const char* key, BarMonitorThemes& output, bool statusBar)
+{
+    const auto* field = input.Find(key);
+    if (!field) return true;
+    if (!field->IsObject()) return false;
+    BarMonitorThemes result;
+    for (auto scene : kBarThemeScenes)
+    {
+        const auto* entry = field->Find(BarThemeSceneKey(scene));
+        if (!entry || entry->IsNull()) continue;
+        if (!entry->IsObject()) return false;
+        const auto* preset = entry->Find("preset");
+        if (!preset || !preset->IsNumber() || preset->number < kBarThemeUseScreenDefault ||
+            preset->number > kBarThemeTransparentLightText || std::floor(preset->number) != preset->number)
+            return false;
+        BarMonitorTheme value;
+        value.preset = static_cast<int>(preset->number);
+        if (!ValidBarMonitorPreset(value.preset, scene, statusBar)) return false;
+        if (const auto* appearance = entry->Find("appearance"))
+            if (!DecodePanelAppearance(*appearance, value.appearance, true)) return false;
+        value.appearance.backgroundPreset = kAppearancePresetCustom;
+        result.At(scene) = std::move(value);
+    }
+    output = std::move(result);
+    return true;
+}
+
+std::string EncodeBarMonitorThemes(const BarMonitorThemes& themes, bool statusBar)
+{
+    std::string result = "{";
+    for (auto scene : kBarThemeScenes)
+    {
+        const auto& value = themes.At(scene);
+        if (!value) continue;
+        if (!ValidBarMonitorPreset(value->preset, scene, statusBar)) return {};
+        if (result.size() > 1) result += ',';
+        result += '"';
+        result += BarThemeSceneKey(scene);
+        result += "\":{\"preset\":" + std::to_string(value->preset);
+        if (value->preset == kAppearancePresetCustom)
+        {
+            const auto appearance = EncodePanelAppearance(value->appearance, true);
+            if (appearance.empty()) return {};
+            result += ",\"appearance\":" + appearance;
+        }
+        result += '}';
+    }
+    result += '}';
+    return result;
+}
+
 void SelectSurfaceThemeMode(SurfaceTheme& theme, int mode,
     const PersonalizationSettings& effectiveAppearance)
 {
@@ -152,7 +246,7 @@ bool DecodeSurfaceTheme(const JsonValue& input, SurfaceTheme& output, bool inclu
     SurfaceTheme value;
     if (const auto* mode = input.Find("mode"))
     {
-        if (!mode->IsNumber() || mode->number < -2 || mode->number > (includeStatusBarPresets ? 8 : 4) || std::floor(mode->number) != mode->number) return false;
+        if (!mode->IsNumber() || mode->number < -2 || mode->number > (includeStatusBarPresets ? kStatusBarThemeTransparentGlass : 4) || std::floor(mode->number) != mode->number) return false;
         value.mode = static_cast<int>(mode->number);
     }
     if (const auto* customized = input.Find("customized"))
@@ -169,7 +263,7 @@ bool DecodeSurfaceTheme(const JsonValue& input, SurfaceTheme& output, bool inclu
 std::string EncodeSurfaceTheme(const SurfaceTheme& value, bool includeStatusBarPresets)
 {
     const auto appearance = EncodePanelAppearance(value.appearance, true);
-    if (value.mode < -2 || value.mode > (includeStatusBarPresets ? 8 : 4) || appearance.empty()) return {};
+    if (value.mode < -2 || value.mode > (includeStatusBarPresets ? kStatusBarThemeTransparentGlass : 4) || appearance.empty()) return {};
     return "{\"mode\":" + std::to_string(value.mode) + ",\"customized\":" + (value.customized ? "true" : "false") + ",\"appearance\":" + appearance + '}';
 }
 }

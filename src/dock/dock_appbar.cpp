@@ -20,6 +20,7 @@ struct DockAppBars::Window
     DockAppBarReservation applied;
     UINT taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     bool placing = false, closing = false, queued = false;
+    bool displayChanged = false;
 
     explicit Window(DockAppBars& value) : owner(value) {}
     ~Window()
@@ -52,9 +53,22 @@ struct DockAppBars::Window
         placing = true;
         const RECT previous = appbar.Bounds();
         const bool registered = appbar.Registered();
-        if (appbar.Place(hwnd, kShellCallback, desired.edge, desired.thickness, desired.bounds))
+        const auto previousRequest = applied;
+        HMONITOR registeredMonitor = nullptr;
+        MONITORINFO monitor{sizeof(monitor)};
+        // The Shell timer can fire before the desktop resamples a hot-plug.
+        // Release a stale strip instead of negotiating it on a different display.
+        const bool reassertPosition = displayChanged;
+        displayChanged = false;
+        if (!GetMonitorInfoW(desired.monitor, &monitor) || !EqualRect(&monitor.rcMonitor, &desired.bounds))
+        {
+            appbar.Remove();
+            applied = {};
+        }
+        else if (appbar.Place(hwnd, kShellCallback, desired.edge, desired.thickness, monitor.rcMonitor, reassertPosition))
         {
             applied = desired;
+            if (!registered) registeredMonitor = applied.monitor;
             const RECT rect = appbar.Bounds();
             RECT windowBounds{};
             if (!GetWindowRect(hwnd, &windowBounds) || !EqualRect(&windowBounds, &rect))
@@ -63,8 +77,8 @@ struct DockAppBars::Window
         }
         placing = false;
         const RECT current = appbar.Bounds();
-        if ((registered != appbar.Registered() || !EqualRect(&previous, &current)) && owner.changed_)
-            owner.changed_();
+        if (registered != appbar.Registered() || !(previousRequest == applied) || !EqualRect(&previous, &current))
+            owner.NotifyLayoutChanged(registeredMonitor);
     }
     static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM wp, LPARAM lp)
     {
@@ -86,14 +100,23 @@ struct DockAppBars::Window
             return 0;
         }
         if (message == WM_TIMER && wp == kPlacementTimer) { self->Place(); return 0; }
-        if (message == WM_DISPLAYCHANGE) self->Queue();
+        if (message == WM_DISPLAYCHANGE)
+        {
+            self->displayChanged = true;
+            self->Queue();
+        }
         if (message == WM_WINDOWPOSCHANGED && !self->placing) self->appbar.Notify(ABM_WINDOWPOSCHANGED);
         return DefWindowProcW(window, message, wp, lp);
     }
 };
 
-DockAppBars::DockAppBars(std::function<void()> changed) : changed_(std::move(changed)) {}
+DockAppBars::DockAppBars(std::function<void(HMONITOR)> changed) : changed_(std::move(changed)) {}
 DockAppBars::~DockAppBars() { changed_ = {}; windows_.clear(); }
+void DockAppBars::NotifyLayoutChanged(HMONITOR registeredMonitor)
+{
+    ++layoutRevision_;
+    if (changed_) changed_(registeredMonitor);
+}
 void DockAppBars::Configure(const std::vector<DockAppBarReservation>& reservations)
 {
     bool removed = false;
@@ -126,15 +149,14 @@ void DockAppBars::Configure(const std::vector<DockAppBarReservation>& reservatio
         else if (!(*it)->appbar.Registered() || !((*it)->applied == request))
             (*it)->Queue(); // A later layout may retry a transient Shell rejection.
     }
-    if (removed && changed_) changed_();
+    if (removed) NotifyLayoutChanged();
 }
-RECT DockAppBars::RestoreWorkArea(HMONITOR monitor, RECT work) const
+RECT DockAppBars::RestoreWorkArea(HMONITOR monitor, const RECT& monitorBounds, RECT work) const
 {
     for (const auto& window : windows_)
     {
-        if (window->applied.monitor != monitor || !window->appbar.Registered()) continue;
-        const RECT reserved = window->appbar.Bounds();
-        work = RestoreAppBarWorkArea(work, reserved, window->appbar.Edge());
+        if (window->applied.monitor == monitor && EqualRect(&window->applied.bounds, &monitorBounds))
+            return window->appbar.RestoreWorkArea(work);
     }
     return work;
 }

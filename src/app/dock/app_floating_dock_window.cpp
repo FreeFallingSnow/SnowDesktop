@@ -127,7 +127,8 @@ bool DesktopApp::PersistentDockHost::ShouldKeepReservedFloatingLayer() const
 {
     const auto settings = owner->DockLayoutForMonitor(monitor);
     return settings.reserveScreenSpace && owner->generalSettings_.dockEnabled &&
-        !owner->desktopStartupPresentationPending_ && container && !container->IsMergedWithStatusBar() &&
+        !owner->desktopStartupPresentationPending_ && !owner->ExplorerRecoveryActive() &&
+        container && !container->IsMergedWithStatusBar() &&
         snowdesktop::floating_dock_rules::ShouldShowPersistentDockHost(
             active, false, settings.showOnlyWhenSummoned, owner->customDesktopVisible_,
             owner->desktopIconsHidden_, settings.keepWhenDesktopHidden, owner->desktopPassthroughActive_);
@@ -136,6 +137,8 @@ bool DesktopApp::PersistentDockHost::ShouldKeepReservedFloatingLayer() const
 bool DesktopApp::ShouldShowPersistentDockHost(
     const PersistentDockHost& host) const
 {
+    if (ExplorerRecoveryActive())
+        return false;
     if (host.container && host.container->IsMergedWithStatusBar())
         return statusBar_ && host.monitor && statusBar_->MergedDockArea(host.monitor) &&
             snowdesktop::floating_dock_rules::ShouldShowMergedStatusBarDockHost(
@@ -252,7 +255,7 @@ bool DesktopApp::EnterOccludedFloatingPresentation(
 bool DesktopApp::IsDockContainerInteractionVisible(
     const DockContainer* container) const
 {
-    if (desktopPassthroughActive_)
+    if (desktopPassthroughActive_ || ExplorerRecoveryActive())
         return false;
     const PersistentDockHost* host =
         FindPersistentDockHost(container);
@@ -307,7 +310,8 @@ bool DesktopApp::IsPointOnPromotedDock(
     {
         if (host &&
             (IsPersistentDockHostPromoted(*host) || (host->active && host->passivelyRevealed)) &&
-            (PtInRect(&host->dockRect, point) || snowdesktop::floating_dock_rules::
+            (PtInRect(&host->dockRect, point) || IsPointOnLuaDockStackIndicator(point, host->monitor) ||
+                snowdesktop::floating_dock_rules::
                 IsPointOnExplicitDismiss(host->explicitDismissRect, point)))
         {
             return true;
@@ -323,7 +327,8 @@ bool DesktopApp::IsPointInPromotedDockLayer(
     {
         if (host &&
             (IsPersistentDockHostPromoted(*host) || (host->active && host->passivelyRevealed)) &&
-            (snowdesktop::floating_dock_rules::IsPointOnExplicitDismiss(host->explicitDismissRect, point) || snowdesktop::floating_dock_rules::
+            (snowdesktop::floating_dock_rules::IsPointOnExplicitDismiss(host->explicitDismissRect, point) ||
+                IsPointOnLuaDockStackIndicator(point, host->monitor) || snowdesktop::floating_dock_rules::
                 IsPointInVisibleLayer(
                     point,
                     host->dockRect,
@@ -443,6 +448,7 @@ bool DesktopApp::SyncPersistentDockHosts()
             host->dockRect = {};
             host->animationVisualRect = {};
             host->popupRect = {};
+            host->presentedFootprint = {};
         }
     }
 
@@ -593,14 +599,26 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
 {
     if (!host.hwnd || !IsWindow(host.hwnd))
         return;
-    if (host.updatingMergedPresentation || host.revealPending) return;
+    if (host.updatingMergedPresentation) return;
+    if (ExplorerRecoveryActive())
+    {
+        host.updatingMergedPresentation = true;
+        ResetMergedDockPresentation(host);
+        host.backdrop.HidePopupWindowPair(host.hwnd);
+        host.updatingMergedPresentation = false;
+        return;
+    }
+    if (host.revealPending) return;
     struct PromotionInputScope
     {
         DesktopApp& app; HWND window;
         ~PromotionInputScope()
         {
             if (auto* current = app.FindPersistentDockHost(window))
+            {
                 app.RefreshFloatingDockPromotionInput(*current);
+                if (app.statusBar_) app.statusBar_->RefreshAdjacentDockEdge(current->monitor);
+            }
         }
     } promotionInput{*this, host.hwnd};
     const bool merged = host.container && host.container->IsMergedWithStatusBar();
@@ -898,6 +916,7 @@ void DesktopApp::ApplyMergedDockPresentationFrame(PersistentDockHost& host)
         }
     }
     else host.backdrop.HidePopupWindowPair(host.hwnd);
+    if (!host.presentationMerged && statusBar_) statusBar_->RefreshAdjacentDockEdge(host.monitor);
     host.backdrop.CommitVisualChanges();
     (void)host.backdrop.CommitSrgbContent();
     CommitCompositionAnimationFrame();
@@ -956,6 +975,7 @@ void DesktopApp::ResetFloatingDockCompositionResources(
 {
     ResetMergedDockPresentation(host);
     host.frameReady = false;
+    host.pendingWidgetDamage = {};
     drawing_.Reset();
     host.liveThumbnails.Reset(host.dcompVisual.Get());
     if (host.dcompContentVisual)
@@ -1093,7 +1113,7 @@ CalculateFloatingDockStableSourceRect(
         snowdesktop::floating_dock_rules::ExpandForBorderOverdraw(host.explicitDismissRect));
 }
 
-std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects() const
+std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects(const RECT& dockAnchor, bool showDesktop) const
 {
     std::vector<RECT> result;
     if (!generalSettings_.dockEnabled || !hwnd_ || !IsWindowVisible(hwnd_))
@@ -1104,10 +1124,18 @@ std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects() const
         MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&guide), 2);
         result.push_back(guide);
     }
+    // Show Desktop follows the Dock's real layer. A rectangle cut out of
+    // the moving image would also erase the pixels under transparent glass.
+    if (showDesktop) return result;
+
+    const HMONITOR targetMonitor = MonitorFromRect(&dockAnchor, MONITOR_DEFAULTTONEAREST);
+    namespace zOrder = snowdesktop::popup_window_pair_z_order;
+    // Only the Dock at the icon or thumbnail endpoint needs a cutout.
+    // Other Docks keep their window order as the animation passes by.
     for (const auto& container : containers_)
     {
         const auto* dock = dynamic_cast<const DockContainer*>(container.get());
-        if (!dock)
+        if (!dock || dock->GetMonitor() != targetMonitor || !IsDockContainerInteractionVisible(dock))
             continue;
         if (IsDockHostedByPersistentHost(dock))
         {
@@ -1118,27 +1146,31 @@ std::vector<RECT> DesktopApp::GetDockWindowTransitionOcclusionRects() const
                 continue;
             const HWND next = GetWindow(host->hwnd, GW_HWNDNEXT);
             const HWND pairEnd = host->backdrop.IsBackdropWindow(next) ? next : host->hwnd;
-            if (snowdesktop::popup_window_pair_z_order::IsTopmost(pairEnd) &&
-                snowdesktop::popup_window_pair_z_order::IsAbove(pairEnd, transition))
+            // A real Dock above the animation already supplies occlusion,
+            // including its transparent areas. A second cutout erases them.
+            if (zOrder::IsTopmost(pairEnd) && zOrder::IsAbove(pairEnd, transition))
                 continue;
             // If Windows refused to restack an independent Host, mask just its
             // visible content instead of sinking the whole effect to desktop.
         }
         else if ((!customDesktopVisible_ || desktopIconsHidden_) && !dock->MonitorLayout().keepWhenDesktopHidden)
             continue;
-        const auto appearance = CurrentDockAppearance(dock->GetMonitor());
+        const auto appearance = CurrentDockAppearance(targetMonitor);
         const float borderWidth = appearance.widgetEdgeHighlightEnabled
             ? std::max(appearance.widgetBorderWidth, appearance.widgetEdgeHighlightWidth)
             : appearance.widgetBorderWidth;
-        const auto visualRects = dock->GetOcclusionRects(lastMousePoint_);
-        for (size_t index = 0; index < visualRects.size(); ++index)
-        {
+        const auto footprint = dock->GetVisualFootprint(lastMousePoint_);
+        const auto appendOcclusion = [&](RECT bounds, float width) {
+            if (IsRectEmpty(&bounds)) return;
             RECT screenRect = snowdesktop::floating_dock_rules::
-                ExpandForBorderOverdraw(visualRects[index], index == 0 ? borderWidth : 1.0f);
+                ExpandForBorderOverdraw(bounds, width);
             OffsetRect(&screenRect, virtualLeft_, virtualTop_);
-            if (!IsRectEmpty(&screenRect))
-                result.push_back(screenRect);
-        }
+            result.push_back(screenRect);
+        };
+        for (const RECT& panel : footprint.panels)
+            appendOcclusion(panel, borderWidth);
+        for (const RECT& icon : footprint.overflowIcons)
+            appendOcclusion(icon, 1.0f);
     }
     return result;
 }
@@ -1177,8 +1209,9 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
     DesktopBackdropCompositor&
         floatingDockBackdropCompositor_ =
             host.backdrop;
+    const bool merged = host.container->IsMergedWithStatusBar();
     const bool floatingLayerTopmost =
-        host.container->IsMergedWithStatusBar() ||
+        merged ||
         snowdesktop::floating_dock_rules::
             ShouldFloatingDockBeTopmost(
                 promoted,
@@ -1186,6 +1219,12 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
 
     const RECT nextDockRect =
         host.container->GetInteractiveBounds();
+    if (merged && statusBar_)
+    {
+        auto dockScreenBounds = nextDockRect;
+        OffsetRect(&dockScreenBounds, virtualLeft_, virtualTop_);
+        statusBar_->SetMergedDockContentBounds(host.monitor, dockScreenBounds);
+    }
     const RECT nextAnimationVisualRect =
         host.container->GetAnimationVisualBounds();
     const RECT nextPopupRect{};
@@ -1196,7 +1235,7 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
         OffsetRect(&dismissMonitor.rcMonitor, -virtualLeft_, -virtualTop_);
         const float scale = static_cast<float>(GetDpiForWindow(host.hwnd)) / 96.f;
         nextDismissRect = snowdesktop::floating_dock_rules::ExplicitDismissBounds(
-            host.container->GetVisualPanelBounds(lastMousePoint_), dismissMonitor.rcMonitor,
+            host.container->GetVisualIslandBounds(lastMousePoint_), dismissMonitor.rcMonitor,
             static_cast<int>(std::ceil(24.f * scale)));
     }
     const bool dismissRegionChanged = !EqualRect(&nextDismissRect, &host.explicitDismissRect);
@@ -1260,9 +1299,11 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
     {
         // Content can change at identical bounds (opacity, running marker,
         // icon pixels). The caller's synchronous presentation still matters.
-        if (refreshUnchangedContent || host.windowRegionPending ||
-            GetUpdateRect(dockHostHwnd, nullptr, FALSE))
+        if (refreshUnchangedContent || host.windowRegionPending)
             InvalidateFloatingDockWindow(host, immediatePresent);
+        else if (immediatePresent && !host.immediatePaintDeferred && !host.compositionPaintInProgress &&
+            GetUpdateRect(dockHostHwnd, nullptr, FALSE))
+            UpdateWindow(dockHostHwnd);
         return;
     }
     host.guideOcclusionRect = guideOcclusion;
@@ -1314,14 +1355,20 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
     {
         // Resize within the current Z band. Popup-only changes normally keep
         // the stable allocation, while a larger data set can expand it.
-        SetWindowPos(
-            dockHostHwnd, nullptr,
-            floatingDockSourceRect_.left +
-                virtualLeft_,
-            floatingDockSourceRect_.top +
-                virtualTop_,
-            width, height,
-            SWP_NOZORDER | SWP_NOACTIVATE);
+        RECT expectedWindowRect = floatingDockSourceRect_;
+        OffsetRect(&expectedWindowRect, virtualLeft_, virtualTop_);
+        RECT currentWindowRect{};
+        // A visible island can reflow within the already allocated HWND.
+        const bool keepIslandWindow = !sourceRectChanged &&
+            !host.container->MonitorLayout().edgeAttached &&
+            GetWindowRect(dockHostHwnd, &currentWindowRect) &&
+            EqualRect(&currentWindowRect, &expectedWindowRect);
+        if (!keepIslandWindow)
+        {
+            SetWindowPos(dockHostHwnd, nullptr,
+                expectedWindowRect.left, expectedWindowRect.top,
+                width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
     }
     bool renderedResizeFrame = false;
     if (!firstReveal && sourceRectChanged && !floatingDockRevealPending_)
@@ -1397,16 +1444,17 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
         dockWindowTransition_->RefreshOcclusion();
 }
 
-bool DesktopApp::ApplyFloatingDockWindowRegion(PersistentDockHost& host)
+bool DesktopApp::ApplyFloatingDockWindowRegion(PersistentDockHost& host,
+    const DockContainer::VisualFootprint& footprint)
 {
     if (!host.windowRegionPending) return true;
     const auto appearance = CurrentDockAppearance(host.monitor);
     const float borderWidth = std::clamp(appearance.widgetEdgeHighlightEnabled
         ? std::max(appearance.widgetBorderWidth, appearance.widgetEdgeHighlightWidth)
         : appearance.widgetBorderWidth, kMinimumWidgetBorderWidth, kMaximumWidgetBorderWidth);
-    const int radius = std::max(1, static_cast<int>(std::round(appearance.cornerRadius)));
+    const int radius = static_cast<int>(std::round(footprint.panelRadius));
     HRGN region = snowdesktop::floating_dock_rules::CreateHostWindowRegion(
-        host.dockRect, host.animationVisualRect, host.popupRect, RECT{},
+        footprint.panels, footprint.overflowIcons, footprint.visualOverdraw, host.popupRect,
         host.sourceRect, radius, borderWidth);
     if (host.mergedPresentationActive && host.mergedAnimation.IsAnimating())
     {
@@ -1434,6 +1482,18 @@ bool DesktopApp::ApplyFloatingDockWindowRegion(PersistentDockHost& host)
         HRGN excluded = CreateRectRgnIndirect(&guide);
         const bool clipped = excluded && CombineRgn(region, region, excluded, RGN_DIFF) != ERROR;
         if (excluded) DeleteObject(excluded);
+        if (!clipped) { DeleteObject(region); return false; }
+    }
+    MONITORINFO monitor{sizeof(monitor)};
+    if (GetMonitorInfoW(host.monitor, &monitor))
+    {
+        // The animation moves inside the stable HWND. Its viewport stays at
+        // the physical screen edge even when another monitor touches it.
+        OffsetRect(&monitor.rcMonitor, -virtualLeft_ - host.sourceRect.left,
+            -virtualTop_ - host.sourceRect.top);
+        HRGN viewport = CreateRectRgnIndirect(&monitor.rcMonitor);
+        const bool clipped = viewport && CombineRgn(region, region, viewport, RGN_AND) != ERROR;
+        if (viewport) DeleteObject(viewport);
         if (!clipped) { DeleteObject(region); return false; }
     }
     if (!SetWindowRgn(host.hwnd, region, FALSE))

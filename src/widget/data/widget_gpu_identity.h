@@ -1,8 +1,11 @@
 #pragma once
 #include "widget_gpu_sampler.h"
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <map>
 #include <set>
+#include <string_view>
 #include <utility>
 
 namespace snowdesktop::widget_runtime
@@ -49,6 +52,7 @@ public:
             // Keep capacities and PDH ownership from the representative LUID;
             // adding logical aliases would count the same physical GPU twice.
             auto adapter = entries[selected].adapter;
+            if (!key.empty()) adapter.persistentId = PersistentId(key);
             adapter.aliasIds.clear();
             const auto history = history_.find(key);
             if (history != history_.end())
@@ -68,6 +72,21 @@ public:
     }
 
 private:
+    static std::string PersistentId(std::wstring_view key)
+    {
+        // The PnP key is case-normalized by the sampler. Save an opaque digest,
+        // so preferences never contain the device's registry path.
+        std::uint64_t hash = 14695981039346656037ull;
+        for (const wchar_t codeUnit : key)
+        {
+            hash ^= static_cast<std::uint16_t>(codeUnit);
+            hash *= 1099511628211ull;
+        }
+        std::array<char, 16> hex{};
+        const auto end = std::to_chars(hex.data(), hex.data() + hex.size(), hash, 16).ptr;
+        return "physical-" + std::string(hex.data(), end);
+    }
+
     static bool Preferred(const WidgetGpuTopologyEntry& candidate, const WidgetGpuTopologyEntry& current)
     {
         const auto rank = [](const WidgetGpuAdapterIdentity& identity) {

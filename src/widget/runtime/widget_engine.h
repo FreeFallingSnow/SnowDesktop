@@ -20,7 +20,7 @@
  */
 #pragma once
 
-namespace snowdesktop::widget_runtime { struct WidgetMultiplayer; }
+namespace snowdesktop::widget_runtime { struct WidgetMultiplayer; class WidgetSharedWork; }
 #include "steam/steam_room_status.h"
 #include "ui/input/text_input_state.h"
 #include "widget_host_requests.h"
@@ -79,7 +79,7 @@ namespace snowdesktop::widget_runtime { struct WidgetMultiplayer; }
 #include "widget/storage/widget_secret_store.h"
 
 namespace snowdesktop { struct NativeTooltipTextLayout; }
-namespace snowdesktop::widget_menu { struct Entry; }
+namespace snowdesktop::widget_menu { struct Entry; struct BarEntry; struct BarCatalogue; }
 
 namespace snowdesktop::widget_runtime
 {
@@ -140,6 +140,7 @@ struct LuaWidgetMenuItem
     std::string surface = "desktop";
     snowdesktop::widget_runtime::InteractionValue contextValue;
     std::uint64_t runtimeToken = 0;
+    HMONITOR barMonitor = nullptr;
     std::vector<LuaWidgetMenuItem> children; ///< 子菜单；仅叶子项投递动作
 };
 
@@ -278,6 +279,13 @@ struct LogicalSlotHostSurface
 
 
 
+struct LuaCollectionSource
+{
+    std::string reference;
+    std::string title;
+    bool active = false;
+};
+
 class WidgetEngine
 {
 public:
@@ -331,6 +339,11 @@ public:
         const std::wstring&, const std::vector<LuaWidget::NativeMarqueeText>&,
         bool)>;
     using DesktopPathAction = std::function<bool(const std::wstring&)>;
+    using StorageMemberOpen = std::function<bool(const std::wstring&, std::string_view)>;
+    using CollectionIconPaint = std::function<bool(ID2D1DeviceContext*, const LuaCollectionIconSource&,
+        RECT, RECT, float, LuaCollectionIconPass, ID2D1Bitmap*)>;
+    using GameArtworkStart = std::function<bool(std::uint64_t, const LuaGameArtworkRequest&)>;
+    using GameArtworkCancel = std::function<bool(std::uint64_t)>;
     using DesktopRefreshCallback = std::function<void()>;
     using InlineTextEditCallback = std::function<void(const LuaInlineTextEditRequest&)>;
     using WidgetPanelOpenCallback = std::function<void(const LuaWidgetPanelRequest&)>;
@@ -342,6 +355,9 @@ public:
         const LuaWidgetFilePickerRequest&)>;
     using LogicalSlotPickerCallback =
         std::function<bool(const LogicalSlotPickerRequest&)>;
+    using CollectionSourcesCallback = std::function<std::vector<LuaCollectionSource>(const std::wstring&)>;
+    using SelectCollectionSourceCallback =
+        std::function<bool(const std::wstring&, std::uint64_t, std::string_view)>;
     using WidgetTimerRequestCallback = std::function<UINT_PTR(const std::wstring& widgetId, UINT intervalMs)>;
     using WidgetTimerKillCallback = std::function<void(UINT_PTR timerId)>;
     using AudioAnalysisWakeCallback = std::function<void()>;
@@ -388,11 +404,31 @@ public:
     }
     /** @brief 设置桌面文件打开回调 */
     void SetDesktopOpenCallback(DesktopPathAction callback) { desktopOpenCallback_ = std::move(callback); }
+    void SetStorageMemberOpenCallback(StorageMemberOpen callback) { storageMemberOpenCallback_ = std::move(callback); }
+    void SetCollectionIconPaint(CollectionIconPaint callback) { collectionIconPaint_ = std::move(callback); }
+    void SetGameArtworkCallbacks(GameArtworkStart start, GameArtworkCancel cancel)
+    {
+        gameArtworkStart_ = std::move(start);
+        gameArtworkCancel_ = std::move(cancel);
+    }
+    void CompleteGameArtworkTask(std::uint64_t id, HBITMAP bitmap, std::string source);
     using HostSettingsPageCallback = std::function<bool(std::string_view)>;
     void SetHostSettingsPageCallback(HostSettingsPageCallback callback)
     {
         hostSettingsPageCallback_ = std::move(callback);
     }
+    struct PageIndicatorState
+    {
+        std::vector<std::wstring> pageNames;
+        std::size_t fixedCount = 0;
+        std::size_t activeIndex = 0;
+        std::uint64_t mappingRevision = 0;
+        bool operator==(const PageIndicatorState&) const = default;
+    };
+    using PageIndicatorJump = std::function<void(std::size_t, std::uint64_t)>;
+    void SetPageIndicatorJump(PageIndicatorJump jump) { pageIndicatorJump_ = std::move(jump); }
+    void SetPageIndicatorState(PageIndicatorState state);
+    std::uint64_t PageIndicatorRevision() const noexcept { return pageIndicatorRevision_; }
     /** @brief 设置桌面文件揭示回调（在资源管理器中定位） */
     void SetDesktopRevealCallback(DesktopPathAction callback) { desktopRevealCallback_ = std::move(callback); }
     /** @brief 设置桌面刷新回调 */
@@ -403,6 +439,11 @@ public:
     void SetHostInputFocusCallback(HostInputFocusCallback callback) { hostInputFocusCallback_ = std::move(callback); }
     /** @brief 设置打开组件设置面板回调 */
     void SetOpenWidgetSettingsCallback(WidgetTitleCallback callback) { openWidgetSettingsCallback_ = std::move(callback); }
+    void SetWidgetSettingOptionsChangedCallback(
+        std::function<void(const std::wstring&)> callback)
+    {
+        widgetSettingOptionsChangedCallback_ = std::move(callback);
+    }
     void SetOpenWidgetPanelCallback(WidgetPanelOpenCallback callback) { openWidgetPanelCallback_ = std::move(callback); }
     void SetCloseWidgetPanelCallback(WidgetPanelCloseCallback callback) { closeWidgetPanelCallback_ = std::move(callback); }
     /** @brief 设置系统通知回调 */
@@ -418,6 +459,11 @@ public:
     void SetLogicalSlotPickerCallback(LogicalSlotPickerCallback callback)
     {
         logicalSlotPickerCallback_ = std::move(callback);
+    }
+    void SetCollectionSourceCallbacks(CollectionSourcesCallback sources, SelectCollectionSourceCallback select)
+    {
+        collectionSourcesCallback_ = std::move(sources);
+        selectCollectionSourceCallback_ = std::move(select);
     }
     /** @brief 设置组件刷新截止时间请求回调（宿主返回统一调度令牌） */
     void SetWidgetTimerRequestCallback(WidgetTimerRequestCallback callback) { widgetTimerRequestCallback_ = std::move(callback); }
@@ -526,7 +572,31 @@ public:
     bool RenderWidgetPanel(const std::wstring& widgetId,
         ID2D1DeviceContext* context, RECT bounds,
         std::string_view surface = "panel",
-        const RECT* scrollbarBounds = nullptr);
+        const RECT* scrollbarBounds = nullptr, bool statusBarPanel = false,
+        HMONITOR statusBarMonitor = nullptr, UINT statusBarDpi = 0);
+    std::optional<WidgetBarPresentation> GetBarPresentation(
+        const std::wstring& widgetId) const;
+    void SetWidgetBarVisible(const std::wstring& widgetId, bool visible);
+    void SetWidgetSamplingPaused(const std::wstring& widgetId, bool paused);
+    void TrimHiddenRenderCaches();
+    bool OpenStatusBarWidgetPanel(const std::wstring& widgetId, const LuaWidgetBarPopupAnchor& anchor,
+        HMONITOR monitor, UINT dpi, bool keyboard);
+    int MeasureWidgetStatusBar(const std::wstring& widgetId, HMONITOR monitor,
+        UINT dpi, int thicknessPx);
+    bool RenderWidgetStatusBar(const std::wstring& widgetId, ID2D1DeviceContext* context,
+        RECT bounds, HMONITOR monitor, UINT dpi, int contentTheme = -1);
+    int MeasureWidgetDock(const std::wstring& widgetId, HMONITOR monitor,
+        UINT dpi, int thicknessPx, bool vertical);
+    bool RenderWidgetDock(const std::wstring& widgetId, ID2D1DeviceContext* context,
+        RECT bounds, HMONITOR monitor, UINT dpi, bool vertical, int contentTheme = -1);
+    struct DockFocusTarget { std::string key; RECT bounds; };
+    std::vector<DockFocusTarget> DockFocusTargets(const std::wstring& widgetId, HMONITOR monitor) const;
+    void SetDockRegionFocus(const std::wstring& widgetId, HMONITOR monitor, std::string_view key);
+    bool RuntimeInvalidateDockContent(const std::wstring& widgetId, RECT local);
+    enum class BarActivation { Click, DoubleClick, Keyboard };
+    bool InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR monitor,
+        int localX, int localY, bool dock, const LuaWidgetBarPopupAnchor& popupAnchor,
+        BarActivation activation, std::string_view keyboardKey = {});
     void TickRuntime();
     /** @brief 在 UI 线程消费一次已合并的音频分析更新。 */
     void OnAudioAnalysisWake();
@@ -606,10 +676,12 @@ public:
         const std::wstring& widgetId, int x = -1, int y = -1,
         std::string_view surface = "desktop",
         bool componentScopeOnly = false,
-        const LuaWidgetMenuItem* refreshTarget = nullptr);
+        const LuaWidgetMenuItem* refreshTarget = nullptr,
+        HMONITOR barMonitor = nullptr, std::string* collectionItem = nullptr,
+        std::optional<RECT>* collectionItemAnchor = nullptr);
 
     bool InvokeMenu(const std::wstring& widgetId,
-        const LuaWidgetMenuItem& menuItem);
+        const LuaWidgetMenuItem& menuItem, const LuaWidgetBarPopupAnchor* popupAnchor = nullptr);
 
     /**
      * @brief 通知引擎桌面内容已变更
@@ -676,6 +748,8 @@ public:
      * @return 按组件 ID 排序的名称、搜索文本及来源
      */
     static std::vector<snowdesktop::widget_menu::Entry> ListAvailableMenuEntries();
+    const std::vector<snowdesktop::widget_menu::BarEntry>& BarMenuEntries() const;
+    bool MaintainBarMenuCatalogue();
 
     /**
      * @brief 获取小部件的显示名称
@@ -725,11 +799,14 @@ public:
             const snowdesktop::widget::PackageQuery& query,
             std::string& error);
     static bool IsSteamWorkshopBridgeAvailable();
-    static bool UnsubscribeSteamWorkshopItem(
-        const std::string& externalItemId, std::string& error);
+    static snowdesktop::widget::SteamWorkshopUnsubscribeResult UnsubscribeSteamWorkshopItem(
+        const std::string& externalItemId, const std::string& expectedAccountId);
     static snowdesktop::widget::SteamWorkshopSubscriptionSnapshot
         QuerySteamWorkshopSubscriptions(const std::string& locale,
-            std::uint64_t diagnosticQueryId = 0);
+            std::uint64_t diagnosticQueryId = 0,
+            const snowdesktop::widget::SteamWorkshopOfflineUninstalls& offlineUninstalls = {},
+            bool manualSynchronization = false);
+    static snowdesktop::widget::SteamWorkshopOfflineUninstalls GetSteamWorkshopOfflineUninstalls();
     static snowdesktop::widget::SteamWorkshopSubscriptionHistory
         GetSteamWorkshopSubscriptionHistory();
     static snowdesktop::widget::SteamLibrarySubscriptionHistory
@@ -738,9 +815,10 @@ public:
     static snowdesktop::widget::SteamWorkshopSyncPlan PrepareSteamWorkshopSubscriptionArtifacts(
         snowdesktop::widget::SteamWorkshopSubscriptionSnapshot& snapshot,
         const std::vector<snowdesktop::widget::InstalledPackage>& installed,
-        const std::filesystem::path& stagingRoot);
-    static std::unordered_map<std::string, std::string>
-        CachedSteamWorkshopPackageAssociations();
+        const std::filesystem::path& stagingRoot,
+        const snowdesktop::widget::SteamWorkshopOfflineUninstalls& offlineUninstalls = {});
+    static snowdesktop::widget::SteamWorkshopPackageMetadata
+        CachedSteamWorkshopPackageMetadata();
     static std::vector<snowdesktop::widget::SteamWorkshopInstallFailure>
         CachedSteamWorkshopInstallFailures();
     snowdesktop::widget::SteamWorkshopSyncResult
@@ -768,6 +846,7 @@ public:
     static snowdesktop::widget::PackagePaths GetWidgetPackagePaths();
     // Owner-thread discovery for package UI; does not reload live Lua instances.
     static bool RefreshWidgetPackages(std::string& error);
+    static void SetWidgetPackageCatalogChangeCallback(std::function<void(bool)> callback);
     static std::vector<snowdesktop::widget::InstalledPackage>
         ListWidgetPackages();
     static std::vector<snowdesktop::widget::InvalidPackage>
@@ -800,8 +879,9 @@ public:
         bool active, std::string& error);
     static bool RollbackWidgetPackage(const std::string& packageId,
         const std::string& version, std::string& error);
-    static bool UninstallWidgetPackage(const std::string& packageId,
-        std::string& error);
+    bool UninstallWidgetPackage(const std::string& packageId,
+        std::string& error, bool deferWorkshopRestore = false,
+        std::string_view expectedWorkshopItem = {});
 
     /**
      * @brief 检查小部件是否拥有指定运行时权限
@@ -850,6 +930,18 @@ public:
      * @return 桌面项目信息列表
      */
     std::vector<LuaDesktopItemInfo> RuntimeDesktopItems() const;
+    void SyncCollectionPresentation(const std::wstring& id, const std::wstring& ownerId,
+        size_t count, std::uint64_t layoutRevision,
+        const std::function<const std::wstring&(size_t)>& keyAt,
+        const std::function<LuaDesktopItemInfo(size_t, const std::wstring&, LuaCollectionIconSource&)>& resolve);
+    bool DrawNativeCollectionIcon(const std::wstring& id, std::uint64_t token, const std::string& reference,
+        ID2D1DeviceContext* context, RECT bounds, RECT clip, float opacity,
+        LuaCollectionIconPass pass, ID2D1Bitmap* fallback = nullptr) const;
+    const snowdesktop::widget_runtime::LogicalSlotSnapshot* CollectionPresentation(
+        const std::wstring& id, std::uint64_t token) const;
+    bool OpenNativeCollection(const std::wstring& id, std::uint64_t token, std::string& error);
+    std::vector<LuaCollectionSource> NativeCollectionSources(const std::wstring& id, std::uint64_t token) const;
+    bool SelectNativeCollectionSource(const std::wstring& id, std::uint64_t token, std::string_view reference);
 
     /**
      * @brief 获取当前桌面选中项快照
@@ -938,7 +1030,9 @@ public:
         std::string_view source = "host.drop");
     bool RuntimeOpenHostLogicalSlotPicker(const std::wstring& widgetId,
         std::uint64_t ownerToken, std::string_view slotId,
-        std::string& error);
+        std::string& error, bool showCollection = false);
+    bool ActivateHostCollectionItem(const std::wstring& widgetId,
+        std::uint64_t ownerToken, const snowdesktop::widget_runtime::LogicalSlotItem& item);
     bool RuntimeRemoveHostLogicalSlotItem(const std::wstring& widgetId,
         std::string_view slotId, std::string_view itemId,
         snowdesktop::widget_runtime::LogicalSlotChange& change,
@@ -1018,6 +1112,9 @@ public:
      * @param title 新标题
      */
     void RuntimeSetWidgetTitle(const std::wstring& widgetId, const std::wstring& title);
+    bool RuntimeSetSettingOptions(const std::wstring& widgetId, std::string_view key,
+        std::vector<std::string> options, std::vector<std::string> labels,
+        std::vector<std::string> defaults, std::string& error);
 
     /**
      * @brief 请求宿主重绘画布
@@ -1042,13 +1139,17 @@ public:
     void UpdateInteractionHover(const std::wstring& widgetId, int x, int y,
         std::string_view surface = "desktop");
     void ClearInteractionHover(std::string_view surface = {});
+    bool GetBarInteractionTooltip(const std::wstring& widgetId, HMONITOR monitor, bool dock,
+        LONG x, LONG y, std::string& key, std::wstring& title, std::wstring& text) const;
+    void UpdateBarInteractionHover(HWND source, std::wstring_view widgetId = {},
+        HMONITOR monitor = nullptr, int x = 0, int y = 0, bool dock = false);
     void SetDesktopTouchHover(const std::wstring& widgetId, int x, int y);
     bool ClearDesktopTouchHoverUnless(std::wstring_view widgetId = {});
     void EnableHostedInteractionTooltips() { hostedInteractionTooltips_ = true; }
     bool UsesHostedInteractionTooltips() const { return hostedInteractionTooltips_; }
     bool MeasureHoveredInteractionTooltip(const std::wstring& widgetId,
         std::string_view surface, RECT frame, snowdesktop::NativeTooltipTextLayout& measured,
-        D2D1_RECT_F& bounds, std::wstring& name) const;
+        D2D1_RECT_F& bounds, std::wstring& name, std::optional<RECT> monitorWork) const;
     std::string InteractionCursorAt(const std::wstring& widgetId,
         int x, int y, std::string_view surface = "desktop") const;
     bool RuntimeCanWriteWidgetStorage(
@@ -1141,7 +1242,7 @@ public:
         std::string placement, int width, int height,
         bool dismissOnOutside, bool dismissOnEscape);
     void RuntimeCloseWidgetPanel(const std::wstring& widgetId);
-    void PrepareWidgetPanelFocus(const std::wstring& widgetId);
+    void PrepareWidgetPanelFocus(const std::wstring& widgetId, bool focusOnOpen = true);
 
     /**
      * @brief 发送系统通知
@@ -1307,6 +1408,10 @@ public:
         std::string_view surface = {});
 
 private:
+    int MeasureWidgetBar(const std::wstring& widgetId, HMONITOR monitor, UINT dpi,
+        int thicknessPx, bool vertical, bool dock);
+    bool RenderWidgetBar(const std::wstring& widgetId, ID2D1DeviceContext* context,
+        RECT bounds, HMONITOR monitor, UINT dpi, bool vertical, int contentTheme, bool dock);
     void ReconcileHostViewKeyboardFocus(LuaWidget& widget, std::string_view surface);
     void RevealHostViewKeyboardFocus(LuaWidget& widget, std::string_view surface);
     friend class snowdesktop::widget_runtime::WidgetEngineSettingsBackend;
@@ -1388,6 +1493,7 @@ private:
             previewConfiguration = nullptr,
         bool* deterministicFailure = nullptr);
     bool IsPreviewWidget(const std::wstring& widgetId) const;
+    void PushPageIndicatorHost(lua_State* state);
 
     /**
      * @brief 向 Lua 状态机注册绘制 API
@@ -1409,7 +1515,25 @@ private:
      */
     bool hostedInteractionTooltips_ = false;
     std::wstring desktopTouchHoverWidgetId_;
+    struct BarInteractionHover
+    {
+        HWND source = nullptr;
+        std::wstring widgetId;
+        HMONITOR monitor = nullptr;
+        bool dock = false;
+    };
+    BarInteractionHover barInteractionHover_;
     int FindWidget(const std::wstring& widgetId) const;
+    static WidgetEngine* SharedWorkContext(lua_State* state, bool write,
+        LuaWidget*& owner, const char*& error);
+    static int LuaSharedSubscribe(lua_State* state);
+    static int LuaSharedValue(lua_State* state);
+    static int LuaSharedRequest(lua_State* state);
+    static int LuaSharedPublish(lua_State* state);
+    static int LuaSharedUnsubscribe(lua_State* state);
+    void WakeSharedWork();
+    void DrainSharedWork();
+    void ReleaseSharedWork(const LuaWidget& widget);
     bool PackageImageQuotaIgnored(const std::wstring& widgetId) const;
     bool PersistPackageImageQuotaOverride(const std::wstring& widgetId);
     void RetireWidgetRuntime(const std::wstring& widgetId,
@@ -1520,6 +1644,7 @@ private:
     ComPtr<ID2D1DeviceContext> d2dContext_;            ///< Direct2D 设备上下文
     ComPtr<IDWriteFactory> dwriteFactory_;             ///< DirectWrite 工厂接口
     std::vector<LuaWidget> widgets_;                   ///< 已加载的小部件实例列表
+    std::unique_ptr<snowdesktop::widget_menu::BarCatalogue> barMenuCatalogue_;
     std::unordered_map<std::wstring,
         snowdesktop::widget_runtime::WidgetHostState>
         widgetHostFailures_;
@@ -1533,14 +1658,22 @@ private:
     ApplicationIndexStatusProvider applicationIndexStatusProvider_;
     EverythingSearchProvider everythingSearchProvider_; ///< Everything 搜索提供者回调
     WidgetTitleCallback setWidgetTitleCallback_;       ///< 设置小部件标题的回调
+    std::function<void(const std::wstring&)> widgetSettingOptionsChangedCallback_;
     WidgetTitleCallback openWidgetSettingsCallback_;   ///< 打开小部件设置面板的回调
     WidgetPanelOpenCallback openWidgetPanelCallback_;
     WidgetPanelCloseCallback closeWidgetPanelCallback_;
     InvalidateCallback invalidateCallback_;            ///< 请求宿主重绘的回调
+    void RefreshChangedWidgetSources();
+    ULONGLONG nextSourceCheck_ = 0;
+    std::uint64_t barRevision_ = 0;
     snowdesktop::widget_runtime::WidgetInvalidationBatch invalidationBatch_;
     NativeMarqueeSyncCallback nativeMarqueeSyncCallback_;
     DesktopPathAction desktopOpenCallback_;            ///< 打开桌面路径的回调
+    StorageMemberOpen storageMemberOpenCallback_;
     HostSettingsPageCallback hostSettingsPageCallback_;
+    PageIndicatorState pageIndicatorState_;
+    std::uint64_t pageIndicatorRevision_ = 0;
+    PageIndicatorJump pageIndicatorJump_;
     DesktopPathAction applicationLaunchCallback_;      ///< 启动已解析应用引用的回调
     DesktopPathAction desktopRevealCallback_;          ///< 在资源管理器中定位路径的回调
     DesktopRefreshCallback desktopRefreshCallback_;    ///< 刷新桌面的回调
@@ -1549,6 +1682,11 @@ private:
     NotifyCallback notifyCallback_;                     ///< 系统通知回调
     FilePickerCallback filePickerCallback_;             ///< 系统文件选择器回调
     LogicalSlotPickerCallback logicalSlotPickerCallback_;
+    CollectionIconPaint collectionIconPaint_;
+    GameArtworkStart gameArtworkStart_;
+    GameArtworkCancel gameArtworkCancel_;
+    CollectionSourcesCallback collectionSourcesCallback_;
+    SelectCollectionSourceCallback selectCollectionSourceCallback_;
     WidgetTimerRequestCallback widgetTimerRequestCallback_; ///< 请求宿主为 widget 开独立 timer
     WidgetTimerRequestCallback widgetAnimationTimerRequestCallback_;
     WidgetTimerKillCallback widgetTimerKillCallback_;   ///< 请求宿主关闭 widget 独立 timer
@@ -1633,6 +1771,9 @@ private:
     const snowdesktop::widget_runtime::HostInputSubmitFocusScope*
         hostInputSubmitFocus_ = nullptr;
     std::uint64_t nextWidgetRuntimeToken_ = 0;
+    std::unique_ptr<snowdesktop::widget_runtime::WidgetSharedWork> sharedWork_;
+    bool sharedWorkWakePending_ = false;
+    bool dispatchingSharedWork_ = false;
     std::shared_ptr<snowdesktop::widget_runtime::WidgetSystemDataProvider>
         widgetSystemDataProvider_;
     std::unique_ptr<snowdesktop::widget_runtime::WidgetAudioAnalysisProvider>

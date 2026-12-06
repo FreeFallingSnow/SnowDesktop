@@ -60,6 +60,13 @@
 | [CF-034](#cf-034-首次激活时宿主控制窗口不可用) | P2 | 构建通过后，运行中的宿主暂时无法通过控制窗口正常退出 | 已加限时等待和同 Run 补切指令 |
 | [CF-035](#cf-035-共同-run-的验收入口未提示按批次绑定) | P2 | 共同 Run 的参与者无法直接从 Run 入口绑定验收 | 已解析成员检查点或提示原批次 |
 | [CF-036](#cf-036-codex-跨对话等待返回通用错误) | P2 | 统筹对话无法通过 Codex 应用等待多个已登记对话 | 当前即时复测成功；原间歇错误根因未定 |
+| [CF-037](#cf-037-旧需求修订随续修继承后阻塞冻结) | P1 | 续修继承其他成员过期的需求修订，冻结错误缺少成员信息 | 原批次已恢复，诊断改进待处理 |
+| [CF-038](#cf-038-同批其他测试失败阻止登记实机反馈) | P2 | 本任务的构建、定向测试与实机均有证据，其他成员的测试失败使验收入口无法记录 | 已用独立 `verify` 归档，验收入口待调整 |
+| [CF-039](#cf-039-续修成员缺少本轮计划时返回属性错误) | P2 | 已有编辑登记的成员再次调用关联过的续修时，缺少计划会返回属性错误 | 已复用登记和失败来源，CLI 提示待改进 |
+| [CF-040](#cf-040-产物已保存后激活时无法定位公共-git-目录) | P1 | 标准构建保存产物后，激活前的 Git 查询失败，跳过后续定向测试 | 已保存原编译检查点，根因待核实 |
+| [CF-042](#cf-042-续修成员通过验证后缺少-git-检查点) | P2 | 同一续修候选通过后，未修改源码的成员需要另开编辑窗口才能提交 | 复用原构建，补齐提交检查点 |
+| [CF-043](#cf-043-切换候选时追踪等待失去已保存结果) | P2 | 激活切换宿主时性能追踪等待超时，需按 Session 从缓存取回 | 已取回原追踪，等待入口待改进 |
+| [CF-044](#cf-044-共用本地化检查捕获独立组件中间态) | P2 | 独立组件尚在编辑时被宿主候选捕获，本地化检查报告该组件的中间状态 | 后续组件提交已补齐引用，合并到既有共同续修复验 |
 
 ### 2026-11-21 处理与证据
 
@@ -158,6 +165,28 @@
 
 ### CF-010 等待结束回执过大
 
+- **无参状态查询续证（2026-12-05）**。Task `tray-popup-child-click` 用 `scripts/build.bat status` 查看共同候选，回执展开历史账本并被截断（chunk `58c547`）。改查 `status radio-percent-20261205-a -Batch 7b2a8597474c4e40aa2fb1e4584e469c`，确认 Run `b083381868014bf6a8f79a78f3d440bc` 仍有同一源码文件的待提交修改。继续复用原候选回执和路径认领，未为反馈追加构建。
+
+- **定向测试证据续证（2026-12-05）**。Task `workshop-subscribedby-multi-account` 在中断后用 `status ID -Batch b27e116c45f74f4582fc396ceb95ce61 -Compact` 确认 Run `4a4648e6669a4d848984c69618633c48` 已通过。`evidence-list ID -Batch B -Compact` 确认两项测试通过，同时返回每项的完整依赖诊断，包括 `source-report-not-in-generated-project`。后续确认测试结果时仅投影测试名称、状态及耗时。保留完整诊断供后续排查，本轮未为此重跑。
+
+- **无参状态查询续证（2026-12-04）**。Task `media-marquee-stutter` 使用 `scripts/build.bat status` 核对现有候选，回执展开历史任务账本并被截断。改用 `status -Batch 7b840dd9fa5f4bc7ae9651e61719667d` 核对该历史批次已结束及 Run `f1e473567546481a98479327acf53a9e` 的结果。无需为此重查全量状态或重跑构建。
+
+- **本地化结果核对（2026-12-04）**。Task `fused-status-menu-scope` 的 `ready-and-wait` 精简回执已确认批次 `75c7754e29874c36a2a89552de0b94c6` 修订 0、Run `150969b098ad475db07784a26b1c2311` 构建和激活成功。为确认唯一测试名称读取完整 `coverage` 时，执行上下文和依赖明细使输出截断。改读 `coverage.completed` 后确认 `localization_contract` 通过，并匹配激活文件的 SHA-256。原回执仍记录 `source-report-not-in-generated-project`。根因待核实，本轮未复用或重跑测试。
+
+- **候选核对续证（2026-12-03）**。Task `remove-exit-confirmation` 初次用 `scripts/build.bat status` 核对候选 `c8d576e8a8944cfb877707df9b76afde` 时，历史任务账本使工具回执截断。之后沿 `begin` 返回的批次 `67ac548d74764069967a0eca00b9fad1` 操作，后续核对使用指定批次回执。保留无参状态默认精简的处理项，无需为反馈重跑。
+
+- **中断恢复的输出续证（2026-12-03）**。Task `dock-single-window-reversal-dec03` 的批次 `c97e9ec760754e06bfa847a427bd39cb`、Run `86daf815c3dd48269217f605342368a0` 在 Windows 报告 D 盘意外移除时中断。重启后 `run status` 的精简回执确认旧 owner 已退出且产品未执行，`recover -Batch … -ConfirmStopped` 正常归档，但输出 426 行，包括两个成员的完整冻结计划和校验。后续是否进入续修只需归档状态、Run 和原件路径，可让 `recover` 沿用已有精简约定。实际续修按原未执行计划推进，未为反馈追加构建。
+
+- **全局状态输出续证（2026-12-03）**：Task `drag-preview-hover-navigation` 接入批次 `98d98ff30b5f43598904365d2a3a14fa` 前，`scripts/build.bat status` 输出包含任务账本历史，工具按上限截断。同一批次的 `status -Batch 98d98ff30b5f43598904365d2a3a14fa` 精简回执足以确认当前成员和候选；后续沿用批次入口。Task `island-edge-inset-20261203` 核对候选 `e51863f6ea29446b9d49fc9ea6179989` 时同样截断，后续直接使用登记返回的批次编号。无需为此重跑构建。下一步让无参状态默认返回精简回执，完整账本仍可按需查询。
+
+- **定向验证证据续证（2026-12-02）** Task `task-c60ed34ee7d3440698319167eff026e1` 的 `ready-and-wait` 精简回执已确认批次 `23deccec74844622952909919bc3f347` 修订 2、Run `8f542bce06644542b63a0569c2a6f569` 的产品构建、激活和三项测试均通过。后续按通配属性投影 `coverage` 时，内嵌的执行上下文和 `source-report-not-in-generated-project` 明细再次使输出截断（chunk `49f14b`）。直接读取 `coverage.completed` 即确认测试名称和结果。无需重跑。后续查询应直接选这三个字段，依赖来源诊断保留在原回执中。
+
+- **状态栏拖拽任务的全局状态输出（2026-12-02）**：Task `task-5e417e7919a34485a3139ab97398eff9` 初次为核对共同编辑窗口调用未限定范围的 `scripts/build.bat status`，回执包含任务账本历史，工具因输出上限截断。随后沿用 Task 定向状态和现有批次，未另开构建。此例保留全局入口与 Task 精简入口的区别。
+
+- **无参状态查询（2026-12-02）**：Task `statusbar-percent-width` 在接入共同批次前执行 `scripts/build.bat status` 核对当前批次。回执包含整个任务历史，工具截断输出（chunk `8e62a7`）。后续用 `status statusbar-percent-width -Batch 53715c1c41a74814bbbee592e1e1c2e7` 的精简回执核对本任务和候选，未为此追加构建。无参调用的回执范围仍可收敛，完整历史可由 `-FullResult` 取得。
+
+- **依赖观察续证（2026-12-01）** Task `task-464bf9246e6f4bb19a194ebfc92a2a9f` 批次 `2bb23e758f3b4599b01a040f541fc2fa` 修订 0、Run `9c6aecd7809e4b7489b31884faf97934` 的 `ready-and-wait` 精简回执正常。随后 Agent 为核对产物而投影整个 `coverage`，其中多个定向测试的 `source-report-not-in-generated-project` 明细使工具输出截断。缩小到产物哈希、激活字段和 `coverage.completed` 后确认标准 Release 和三项测试结果，未重复执行。依赖报告的归属原因仍待核实，后续可沿现有精简回执直接读取这三个窄字段。
+
 - **语言键提交回执续证（2026-11-28）** Task `dock-monitor-profiles-window-titles` 在批次 `2abe74f6be4b498697f23067d98501df`、Run `a38a8b67819f4e22a5ad8468d63051f2` 用 `scripts/build.bat commit -ResourceRequests …` 成功保存 10 种语言。工具返回 838 行，逐个展开 160 个 `resourceKeys` 条目，客户端截断输出。通常只需提交哈希、文件数、键数和完整回执位置。资源提交精简投影待补，原命令和完整回执可用于审计。
 
 - **构建与测试的验证字段（2026-11-20）**：Task `large-icon-help-path`、批次 `c4a3cb381983459c9fdbff318af30b72` 修订 0、Run `95d055f943c04757b323f8426ce2450e`。精简回执显示本地化契约测试通过。为核对 Release 和激活，Agent 随后投影批次结果中的整个 `coverage`，内嵌执行上下文使输出截断。仅读取 `productBuild.exitCode`、`activation.status` 和 `coverage.completed` 后确认构建、激活及一次测试通过。该测试的依赖报告仍含 `source-report-not-in-generated-project`，本轮未尝试复用测试证据。
@@ -181,6 +210,7 @@
 - **等待非空批次释放租约（2026-11-15）**：Task `dock-liquid-glass-preset` 为批次 `158b9cbde5fb4b9ca6ceb0c948f73303` 等待现有执行者，用 `scripts/build.bat run wait -RunId 8cbc6a26035240dfaee1ecec50caeda5 -Seconds 45` 得到尚在运行的回执。工具捕获 2897 行请求、runner 文件和阶段记录后截断（chunk `cfd4f3`）。后续仅投影 Run 状态和终态字段，未提交新的执行请求。Run 等待的默认精简回执仍待处理。
 
 - **Run 中断后的诊断回执（2026-11-13）**：Task `tray-menu-hover-popup`，批次 `1d39d51bf35648e784acdb91b9203d8c` 修订 0，Run `bf51917ebf3c41d8aadfca35dfadfd85`。工具会话失效后续接 `wait` 没有返回终态，`run status` 确认 `interrupted`、`ownerState: exited`，同时输出 4058 行并截断。已按原回执 `recover`，由续修批次 `ca7b49ddd3dd42b7978a3833698a3969` 复用候选编译槽。执行者退出原因待确认。Run 终态摘要和批次观察如何提示该终态仍待改进，未为反馈重现或另建 Run。
+- **候选中断与等待续证（2026-12-03）**：Task `collection-renderer-menu-visibility-dec02`、批次 `36b770e2f95c4382bf43cfc66517a115`、Run `e44b4cd42371491dbcc813c83e1e1bdd`。原前台工具会话失效后，重接 `wait` 仍在等，`run status` 已返回精简的 `interrupted`、`ownerState: exited`。原产品日志 0 字节，Windows 进程查询确认记录中的所有者和构建入口均已退出。用 `recover` 保留原批次并通过 `repair` 恢复到 `23ad4c6a5e4843d99141fdc6507a8acb`。执行者退出机制待确认。下一步让批次等待报告已知的 Run 中断与原回执，减少额外查询。
 
 - **定向测试结果的读取范围（2026-11-12）**：Task `fix-hidden-desktop-selection`、批次 `a0636dc6f15b469cbf6118978b822e68` 修订 0、Run `bff864dba7214013b178a708042df590`。`ready-and-wait` 的精简回执正常返回一项测试通过。随后 Agent 从批次 JSON 读取完整 `coverage` 并执行 `ConvertTo-Json -Depth 4`，内嵌的执行上下文和 `source-report-not-in-generated-project` 明细导致输出截断。核对状态时直接读取 `coverage.completed`，产物另读 `productBuild.exitCode` 与 `activation`。窄字段摘要可同时覆盖测试和产品构建。本次没有重复构建或测试，依赖报告的根因待核实。
 
@@ -202,6 +232,8 @@
 
 ### CF-011 独立检查等待共享编辑屏障
 
+- **联合毛玻璃续修等待封闭批次（2026-12-02）**：Task `task-3fcaf2f75309417197b67efa82bcd410` 的 `begin` 返回 `Waiting for batch 650c8f82d3fd49efa16a33a4965c3e1e: editing phase; editing peers collection-widget-storage-dec02.`。源码确认协议 v4 已封闭成员，先在任务忽略目录准备补丁并核对合成 API，原等待进程随后进入批次 `bd07227421644e79825e2c76773f380c`。本任务的 `scripts/test.bat list` 同样提示检出缺少 `BUILD_TESTING` 清单，改用既有回执与 CMake 声明确认测试。沿用共同批次完成后续验证，未为等待或清单另行配置、编译或重复提交。
+
 - **宿主预检包含仍在编辑的同行路径（2026-11-20）**：Task `statusbar-metric-reorder`、批次 `291917aceadd426ebfb021a72d04440b` 修订 0 的 `ready-and-wait` 在轻量检查 `900c47332e4b4569b09ba6697fecd33d` 报 `widgets/snowdesktop-lua-widget/library/snowdesktop-v2.lua:3015: new blank line at EOF.`。本任务两处认领路径的 `git diff --check` 已通过，同批 Lua 文件仍在编辑。首次失败未启动 Run，保留原批次等待路径修正。后续可评估就绪时先检查各自认领路径，再在共同冻结时检查完整差异。
 
 - **宿主局部改动错过共同批次（2026-11-19）**：Task `statusbar-fullscreen-reveal` 的 `begin` 返回 `Waiting for batch 7cf8d6d16e3240e29b6bee9d8896ee3f: editing phase; editing peers version-compile-scope.`。源码与状态确认，先就绪的成员封闭了批次，状态栏路径与已有成员声明的写入范围分离，仍须等 Run `6f3c12a43971472391d0240801254b26` 捕获后才能进入批次 `5094c9fa1bef4af39f4017281d863dc3`。沿用原等待进程，另行编译的成本未测。P2，后续可评估在冻结前允许依赖范围明确、写入无冲突的新成员加入。同任务的 `scripts/test.bat list` 因检出缺少启用 `BUILD_TESTING` 的生成清单返回 1，改查 CMake 声明确认 `foreground_fullscreen`，未为查询配置。可评估缺少清单时提供声明级查询。
@@ -212,6 +244,8 @@
 
 - 2026-11-30，任务 `dock-local-hover-wave` 的 `scripts/test.bat list` 仍缺少启用 `BUILD_TESTING` 的生成清单。本次从 CMake 声明和既有回执核对 `behavior_dock`、`behavior_dock-overflow`，未为查询另行配置。
 
+- 2026-12-02，任务 `dock-first-cross-section-drop` 的 `scripts/test.bat list` 在缺少生成清单时已输出 `cmake/testing/Tests.cmake` 的测试声明，同时提示标签与实际可用性需由 CTest 确认。已据此选择 Dock 和拖放检查，未为枚举另行配置。声明级枚举在此环境可用。
+
 - **工具检查晚于产品同行就绪（2026-11-19）**：Task `task-28099fa5e95f43ada8803915dff41370` 在批次 `a7803f4dc2394a50832f7057081330f3` 修订 0 申报 `tool/none -Independent`。候选路径 CLI 与看板日志夹具已通过，另一成员已 `finished`，因此 `ready-and-wait` 按已有行为进入 Run `5228547cd7684d9eaddc9ffd40a80297` 的共享等待。冻结计划只执行另一成员的产品构建和测试，工具计划未添加构建或 CTest。新 Run 的 `pathProjection` 已经由新版看板用真实记录核对。工具按冻结检查点提交为 `32c7b9b5`。后续仍可让已通过自身检查的空计划独立归档，同时保留产品成员的同一 Run。
 
 - **同行已就绪时文档仍进入共享构建（2026-11-18）**：Task `task-52a0430b03e04412805a1170dfe1fa6a` 在绘制拆分 Run `7c5575df6d844771abc5af4a8ace0132` 通过后，只认领 `CODE_HEALTH.md`，批次 `1505fb5e92a1467b9c5865ff51cf0635` 修订 0 声明 `docs/none -Independent`。冻结计划的两方输入与认领路径无交集，回执仍随布局转场 Run `a2512aaf58bc43c4bab491588fcca955` 发布，独立回执字段为空。本轮沿用原等待会话和两次既有构建结果。源码确认 `build_manager.ps1` 仅在仍有成员处于 editing 时尝试独立发布。下一步让已通过轻量检查且输入无交集的空计划也能独立闭合，保留原构建与测试计划。
@@ -220,8 +254,11 @@
 
 - **非空计划冻结遇到共享租约（2026-11-15）**：Task `dock-liquid-glass-preset` 的批次 `158b9cbde5fb4b9ca6ceb0c948f73303` 修订 0 声明 `module/selected`，轻量检查通过，`ready-and-wait` 在冻结前返回 1，原文为 `Unexpected occupied build lease; inspect status without clearing registrations.`。只读状态确认本批次仍是就绪成员，无本批次 Run；执行租约归批次 `52ec2edf1f404ddf9767db3f29d482f9` 的 Run `8cbc6a26035240dfaee1ecec50caeda5`。源码确认非空计划在冻结时尝试 `build.lock`，租约已用时会结束前台等待。本次保留同批次，等待正常释放后继续，不清除登记或开启额外构建槽。下一步是在合法竞争时等待冻结租约并保留原观察进程。
 - **执行槽有候选时冻结提前返回（2026-11-27）**：Task `task-de8ccad35e8842a6b5b2eafc26ccc1de`、批次 `8df73f213e574a34a7c5fa4076dfcdf1` 修订 0 的 `ready-and-wait` 再次返回 `Unexpected occupied build lease; inspect status without clearing registrations.`，退出码 1。只读回执确认本次轻量检查通过、无本批次 Run，并列出正在构建的候选 `c9f83276237947acb1ec456d0840cd97`、Run `4ee6daa7760549b4b8123e961a13231c`。用户此时调整范围，同一编辑批次重开修订 1，旧方案未构建。合法竞争时继续等待冻结租约的处理仍待实现。
+- **状态未列出候选的冻结退出（2026-12-05）**：Task `task-7cdf00a7537c4f0281dd1d19941bb26f`、批次 `b3ad8236b8d04afba3d779bde84dadea` 修订 0 的 `ready-and-wait` 返回 1，原文为 `Unexpected occupied build lease; inspect status without clearing registrations.`。`status` 显示轻量检查通过、当前成员已就绪、无本批次 Run 且无活动候选，未能确认租约持有人。保留原登记，在同批次重开记录证据并继续原构建范围。此次失败没有启动构建。下一步让前台等待保留原观察进程，并提供可核对的占用来源。
 - **候选已排队时 Git 事务结束前台等待（2026-11-19）**：Task `task-40977fc85edd4847b361a242933a430d` 在续修批次 `89f6725f38da4e7089d5ad6b0e8523e1` 修订 2 运行 `ready-and-wait`，先确认 Run `c2b0ea11ae3243b78a31ef0fb20efbe4` 已排队，后以退出码 1 返回 `A Git transaction is running; retry after its receipt is durable.`。通过同一批次与修订的 `wait` 取得原 Run 的编译失败回执，未重新提交。候选已排队后的前台等待仍有可复现缺口，待核对 Git 事务发生的具体阶段并沿用原观察会话。
 - **测试目标生成后的续证（2026-11-28）**：Task `dock-edge-folder-layout`、批次 `5e9fe51819564a7ea5611f21dee03e16` 修订 0、Run `6b3650ea98dd4e50a1be5f49e8fac01d` 的 `ready-and-wait` 最后报告 `latest stage end test-target-build`，随后以退出码 1 返回 `A Git transaction is running; retry after its receipt is durable.`。一次 `status -Compact` 确认原 Run 已归档，随后同批 `wait` 取得 Release 激活与五项测试通过的回执。这次恢复未重交构建。后续核对从测试进入结果归档时的 Git 繁忙处理，使原等待可续到同一回执。
+
+- **编辑入口续证（2026-12-03）**：Task `task-e6900086b1fc493296c0070d54806e2f` 的 `begin` 等待已封口的批次 `1a004c0b400148798b9c1046214db146`，遇到合作 Git 事务后以退出码 1 返回 `A Git transaction is running; retry after its receipt is durable.`。一次重试收到相同错误。后续 `begin` 观察到原批次 Run `e75fc48ccb9845f08355846073a0c88c` 排队，原批次释放编辑窗口后成功进入 `d24232994ab1498fa8f88a920f2e4f2a`。命令没有提前取得编辑权，也未提交重复构建。可以让已处于等待中的 `begin` 保留原等待期，待 Git 事务结束后继续竞争编辑窗口。
 
 - **按依赖拆分（2026-11-08）**：Task `collab-dependency-split-20261108` 接入 `plan -Independent`。明确豁免宿主构建和测试的成员通过自身路径检查、核对实际认领后可提前归档。临时 Git 夹具验证了构建锁占用、其他成员无关空白错误、原修订提交与关闭、共同结果发布后仍能读取独立回执，以及路径重叠和未认领时继续等待。使用原批次和现有执行槽，未启动构建或测试 Run。
 
@@ -249,6 +286,14 @@
 - **本次等待证据**：Task `remove-tool-tests-20261104` 的 `begin` 等待已封闭批次 `c2e847c94366496eb443eef167f37cf5`，当时编辑者为 `task-d5e30970e8544fdca7461e632368ad5b`。原生工具测试删除不需要产品编译，仍需等待编辑窗口；其两处待删测试源码也有该任务的在编修改，须等归属闭合后接手。沿用原等待 session，不创建候选或重复提交，不估填等待成本。
 
 ### CF-012 观察等待默认超时导致模型轮询
+
+- **续修等待回执（2026-12-05）**。游戏模式 Task `task-2ded1b50e21f49e5bdde85f83b063b85` 在批次 `e4f9cdbc57484c1c8e192d4750fa1935` 的 Run `65e9d8d968a34029a554d96853621f21` 归档 C2338 后，首次 `repair` 返回 `Repair attempt is frozen. Observe it; no edit permission granted.`。该来源尚无续修映射。一次精简状态读取显示另一个候选 `6b2368a1bb1d4f31afa986d074095582` 正在构建，随后沿同一失败来源建立续修 `f020a018d4da4d09ba7fc6e585fd82e6`。源码确认该提示也用于当前批次封口导致的拒绝。后续可在回执中列出实际阻挡批次及等待入口。未为反馈另起构建。
+
+- **跨批次复用候选的等待限制（2026-12-03）**。Task `dock-admin-terminal-thumbnail` 核对候选 `994e83a7949d44339bae8ed153161c65` 内的 Dock 源文件与工作树哈希一致后，使用 `run wait -RunId 31a39c7d24c84d808e1ca51966f70ad1` 观察已在运行的构建。`-Seconds 0` 在 Run 仍运行时立即返回，`-Seconds 300` 被参数上限 60 拒绝，有限等待到期只返回 `terminal=false`。批次 `wait` 要求调用者属于该批次，不能观察这个未登记为成员的候选。后续可为跨批次的只读 `run wait` 提供等待至结果或需处理事件的用法，保留现有有界观察参数。
+
+- **排队期间已有候选包含同一改动（2026-12-02）**。Task `media-idle-double-click` 的批次 `2b8f1d44d7824ba5adeba150a22a8c65` 修订 0、Run `3f4ae75fecb34650b4ae41be42b09dcd` 排队时反复记录 `Candidate slot is busy; existing materialization/executor retains its files.`。前序 Run `c1a813edcab049ce9e3786a187755e3e` 完成后，后提交的 Run `1113aaf0b8d14c7d85d951870197445a` 先完成标准 Release。本任务逐一核对该候选和已激活 Run `974b771144ca41e79b0776fcbbd878b3` 的九个改动文件哈希，复用产品和现有测试程序。原等待进程返回取消回执，`productBuild=null`、`completedCount=0`。后续可在槽占用方生成产物后提示待排队任务核对可复用的构建和测试，保留各自的输入与验证证据。本次只核对任务相关文件，未判断整树等价或查明排队顺序的原因。
+
+- **排队候选被新需求替代（2026-12-02）**。Task `task-f9da87b6692f4b58970f56063e80ff21` 的批次 `19a17673384c43138e37c7bbff9d7790` 修订 0、Run `61d16db747a24e2597decbb75294c98e` 报 `Candidate slot is busy; existing materialization/executor retains its files.`。同一观察进程等待期间收到新的排序与范围要求。核对该 Run 仍在排队且没有产品阶段后，按所属 Task 请求取消并等到终态，回执 `productBuild=null`、`completedCount=0`。后继批次 `fa80f7f819bd41819d194a0887dab488` 合并新需求，避免旧输入先占用一次产品构建。当前流程需要分别确认排队、取消并重新登记，可补充保持原证据的仅自有排队候选修订入口。
 
 - **大图标文案候选排队（2026-11-20）**：Task `large-icon-help-path` 的批次 `c4a3cb381983459c9fdbff318af30b72` 修订 0、Run `95d055f943c04757b323f8426ce2450e`。原 `ready-and-wait` 会话 38238 在同一排队阶段多次报告 `Candidate slot is busy; existing materialization/executor retains its files.` 和 `Waiting for the collaboration state transaction.`。继续原会话后进入执行，Release 和本地化契约测试通过。重复提示仍可按排队原因及阶段去重。
 
@@ -281,6 +326,25 @@
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
 
+- **暂停桌面译文提交续证（2026-12-05）**。Task `game-mode-extreme-guard` 的批次 `dad90efb4f0a4db58ffd136b1ef10dae` 修订 0、Run `be1cc525c1b74956ac96717712be4bbc` 已完成 Release、激活及本地化契约。第一次 `commit -ResourceRequests` 返回 `[Errno 32] Collaboration lease is occupied`，指向 `.build/collaboration/state.lock`。保留原请求并重试成功保存译文为 `ab19210ed`。已通过的构建和测试直接复用，未为键级提交再编译。
+  同日，游戏模式说明的批次 `23538f398ba040a7a8938d9f2e0b5d70`、Run `0f56afcb31e645789dd28420c383c7ce` 完成 Release、激活和 8 项检查。源码保存为 `76eee43e0` 后，原批次的语言键提交两次返回同一 `state.lock` 错误。因说明卡需求确实变化而开始后继批次 `952cf579ee3b4902908a9d13707aeb78` 后，沿用原批次和十份请求成功保存 `4ada9377a`，没有为语言键提交重跑验证。
+
+- **游戏模式档位文案提交续证（2026-12-05）**。Task `game-mode-resource-tier` 的批次 `0e9b392ccf3449b181089e5362431cd1` 修订 2、Run `049af9c346ca4777a79400fb895a0fb0` 已完成 Release、激活及本地化契约。第一次 `commit -ResourceRequests` 返回 `[Errno 32] Collaboration lease is occupied`，指向 `.build/collaboration/state.lock`。先保存源码 `ed89903ab`，随后沿用该批次、修订和十份原语言请求重试，保存 40 个键为 `61747b13a`，回执确认其他暂存项保持原状。多执行了一次语言提交，沿用已通过的构建和检查。
+
+- **退出确认文案提交续证（2026-12-03）**。Task `remove-exit-confirmation` 的批次 `67ac548d74764069967a0eca00b9fad1` 修订 0、Run `ca8a1f63924d4b699cb8eee2b6aad8a4` 完成 Release、激活与本地化契约后，源码保存为 `9337b64e7`。相同 `commit -ResourceRequests` 两次返回 `[Errno 32] Collaboration lease is occupied` 并指向 `state.lock`，当时另一共同 Run `c5fa54d586d14d5880b246acb95b4789` 正在执行。随后复用同批、原修订和十份请求保存 `494668f4f`，保留工作区原有语言文件差异并沿用产品验证结果。源码确认键级提交持有 `git.lock` 时单次尝试 `state.lock`，有界退避宜在释放 Git 租约后重试。
+
+- **壁纸单击文案提交续证（2026-12-03）**。Task `task-99b3870097d94e86b0cf1361fcbdd2e2` 的批次 `f23cbac74c9945a1b5c4e835a81c5fd6`、修订 0、Run `6e1034b711f3420ebf3547de898fd9dd` 通过 Release 与本地化契约后，`commit -ResourceRequests` 先返回 `HEAD or staged index changed while preparing language commit`，随后返回 `[Errno 32] Collaboration lease is occupied`，路径为 `.build/collaboration/state.lock`。当时暂存区可见其他任务的组件文件。先保存源码 `19fc34383`，再用同一批次和原十份请求保存二十条语言键 `cd4fc9ad0`。两次额外提交调用延长收尾，期间复用原构建与测试结果。保留索引变化检查，键级提交可区分外部索引变化与短时协调锁争用，并为后者提供有界退避。
+
+- **启动器文案提交续证（2026-12-02）**。Task `launcher-integrity-notice-1202` 的批次 `9a81a47ef9944a57abdce3f45deaab62`、修订 0、Run `c4fd37e852684060bde31eebf6739e65` 完成产品构建与测试后，`commit -ResourceRequests` 四次返回 `[Errno 32] Collaboration lease is occupied`，路径为 `.build/collaboration/state.lock`。同一修订保留十份请求，短时退避后成功写入 `0ca399cec`，随后保存源码 `c5b52af71`。本次未为提交重跑构建。键级提交的登记复核仍只尝试一次租约，后续可在保持锁顺序的前提下增加有界退避。
+
+- **栏组件拖拽译文提交续证（2026-12-01）**。Task `task-f9da87b6692f4b58970f56063e80ff21` 的批次 `224badf22fa34a40919b2f7bffa754ab` 修订 6、Run `dcab90e603544f98a973b9e2783e8a1c` 已保存源码 `6d37ecd5a`。定向测试期间，两次键级提交返回 `[Errno 32] Collaboration lease is occupied`，路径为 `.build/collaboration/state.lock`。随后用户将提示键从 Ctrl 改为空格，下一编辑批次写入新的十种语言请求，未重复尝试提交过时的请求，也未为提交单独重跑构建。
+
+- **分屏主题语言键锁续证（2026-12-01）**。Task task-09e6c9a0a4214f89b01b92e4a5382189 在批次 217ede9e413d4a3084bbcf28c9284923、Run 259495484efd49dba5602c6e7edce41b 的 Release 与本地化契约通过后，从同一冻结修订执行 commit -ResourceRequests 多次返回 [Errno 32] Collaboration lease is occupied，路径为 .build/collaboration/state.lock。先保存源码 a473cbb15，原十份请求后续同批、同修订重试成功，提交 2d32a637f。未为语言提交另跑构建。源码核对 build_resource_commit.py 对登记复核使用一次 lease(state.lock)，常规协调器 Lock-State 会等短时元数据锁。下一步在键级提交保留锁顺序并验证有界退避。
+
+- **冻结检查点提交续证（2026-12-01）**。Task `task-ad047f6385d943b88fcf95935786ab24` 的批次 `217ede9e413d4a3084bbcf28c9284923` 修订 0、Run `259495484efd49dba5602c6e7edce41b` 已通过并激活。提交最终三种语言的退出按钮时，多次收到 `[Errno 32] Collaboration lease is occupied`，均指向 `state.lock`，期间另一共享 Run `718b1b3efd284410a69f5f67dd130a22` 在执行。该 Run 结束后，按同一冻结检查点和原请求提交成功（`dc1a4ba4`），无需重开编辑或构建。源码中 `build_resource_commit.py` 的 `assert_registration` 对状态锁只尝试一次，可以在不持有 Git 租约等待的前提下复用有界重试。
+
+- **语言键锁续证（2026-12-01）**。Task `status-bar-two-readings` 的 Run `c169fba6c8b44fb2984617c55ca021cb` 通过本地化契约。在编译和结果归档附近经源批次及后继登记调用 `commit -ResourceRequests` 多次收到 `[Errno 32] Collaboration lease is occupied`，这次错误明确指出 `state.lock`。沿后继批次 `e4d77ab991514af598c44d891233a88d` 修订 0 按原请求有界重试，提交 `b936287a7` 保存十种语言的增删键。未启动额外构建；可在键级提交中区分或短时重试这段元数据事务。
+
 - **大图标使用路径译文续证（2026-11-20）**：Task `large-icon-help-path` 的批次 `c4a3cb381983459c9fdbff318af30b72` 修订 0、Run `95d055f943c04757b323f8426ce2450e` 通过后，首次 `commit -ResourceRequests` 退出码为 2，返回 `[Errno 32] Wait worker lease is occupied`（`0d19da`）。内置英文提示经路径提交保存为 `ff96b6f4` 后，原十个请求重试成功，保存为 `c8982e7a`。本轮沿用原构建结果，具体占用的租约仍未识别。
 
 - **广色域显示补偿文案续证（2026-11-19）** Task `wgc-shadow-layering` 在批次 `0a379e1719334cb19f1d00861a7f0aa5` 修订 0、Run `890dcb8903ee46f5b4153a6c1231c403` 排队期间，`commit -ResourceRequests` 返回 `[Errno 32] Wait worker lease is occupied`。原 Run 通过后沿用十份回执提交 `080f33588`，没有为提交重跑构建。错误仍未指出实际占用的租约。
@@ -312,6 +376,8 @@
 
 - **控制目录条目的续证（2026-11-27）**：Task `task-e1342d88d140425e8982d15edc760f8f` 与 `dock-free-order-separators` 分别需要更新 `src/settings/control_settings_guidance.h` 中不同的字段。批次 `ee3c330d9bbe40f6b360cdcf62d0d7d0` 的 `claim` 先返回 `Active file edit conflicts`，前序就绪后又返回 `Newly claimed paths already have changes`。续修 Run `f6df782874c04a15b06b511ac0003ffe` 的产品和七项检查通过，前序文件提交 `61f414b21` 后才认领并在批次 `14469975a1954577920480c7602bb913` 补两条英文说明。界面语言使用现有键级事务一次合入。当前按路径保护 C++ 内容，额外候选只覆盖控制目录变化。后续可评估是否将可独立验证的目录说明按字段拆分，避免放宽一般源码的归属边界。
 
+- **键级提交争用（2026-12-03）**。Task `collection-renderer-menu-visibility-dec02` 在批次 `f1cd94dc867447199bf78764ff813c47` 的十语言提交首次返回 `[Errno 32] Collaboration lease is occupied: ...state.lock`。重试原命令完成提交 `c3ed6b42d`，保留其他键。可将该已知短时争用接入前台提交的租约等待。
+
 ### CF-014 候选环境失配没有字段差异
 
 - **反馈来源**：`fav-nav-bar` 事件1065（2026-11-04T11:36:20Z）。原产品成功后，候选 `b0578947517d459c8859dc0dc1018b19` 的补验Run `6834bb89369943c3b162a4027e8e47fd` 返回 `Candidate observed tools/environment changed; capture a new context`，未开始编译；反馈称回执没有列出精确变化字段。
@@ -319,6 +385,13 @@
 - **下一步**：核对原观测记录，在有界回执中给出变化字段及旧/新摘要，保留完整记录路径；不为收录反馈重跑构建或打印全量环境。该诊断改进尚未实现。
 - **只读等待续证（2026-11-16）**：Task `dock-thumbnail-hover-delay` 通过 `scripts/build.bat wait` 观察前序批次 `cb8e98ab754e46d1bd8e7c029dd0a583` 修订 2、Run `0b81da26d37f4c9f8a538e380b977882`。观察进程沿用默认工具集，候选产品日志记录 `19.50.35740.0`。等待结束返回 `Candidate observed environment/tools changed.`，须另读原批次 JSON 才取得已归档的通过结果。后续可在保留环境复验的同时输出归档结果路径、观察方的核对状态及差异字段。本次复用原结果，未重交运行。
 - **应用全量续证（2026-11-17）**：Task `latest-release-msix-20261117` 先以 `run start -Action tests -Mode full` 获得 Run `ba6d5004972e40709c39950722ce42e5`，原检出 CMake 缓存指向已不存在的 Visual Studio 实例版本 `18.5.11723.231`，配置失败。随后 `run start -Action candidate -Snapshot d27bd211d61047b6a7ffc3c1c4eb4c9a -CandidateAction tests -Mode full` 的 Run `9f5cff79e08f4c1a8bbe1fd5716c8304` 报 `Candidate observed tools/environment changed; capture a new context.`，两次均未执行测试。只读对照定位到两个选择器 `CMAKE_GENERATOR` 和 `CMAKE_GENERATOR_TOOLSET`。按原候选缓存恢复 `Visual Studio 18 2026` 和 `version=14.52.37025` 后，完整上下文摘要匹配，同一快照的全量执行 Run 为 `95f8e9dcb5ea4c048eb308848e0d7548`。路径由原 Run 记录保留。后续诊断可直接给出不匹配字段名和已记录选择器的恢复依据，继续保留摘要校验。
+
+- **跨回合只读观察续证（2026-12-02）**。Task `task-1543c9122d7f49d5acf99014fd8711d7` 的原前台会话中断后，`scripts/build.bat wait` 观察批次 `49252ffdd837441eb8d6895673dfa8f7` 修订 0 时退出 2，原文为 `Candidate observed tools/environment changed; capture a new context. Changed fields: PATH, tools.`。一次 `status -Batch` 和原批次回执确认 Run `240ee718b4534e0f9ed860cc6e490e1c` 已归档通过。保留环境差异校验的同时，可在观察退出消息中提供已归档回执的路径。此次复用已有构建和三项测试。
+
+- **冻结输入差异续证（2026-12-03）**。Task `task-7fb6239621f74139a45fbf57cf6eea5c` 的诊断批次 `5dee825680194d41a0bf6c0bc74ad6b9` 修订 0、Run `4450b734bab740caa4111090dfa3041a` 在源码捕获前返回 `Frozen batch inputs changed before source capture.`，未编译，结果引用的批次日志尚未生成。源码核对 `New-CandidateBatchCapture` 只比较整体摘要，回执未标出差异字段或路径，因此实际变化来源待确认。对照本任务两份输入后以同一 Task 续修，批次 `66be143d55e44396bfbb47e1842b2e97`、Run `daec867e253749d893a9e464afdc09d9` 构建、激活及定向检查通过。后续可在保留摘要校验时输出有界的变化字段与现有证据路径。
+- **冻结输入差异续证（2026-12-05）**。Dock 预览 Task `task-97866e769e6e4118a8594a2846a748d0` 的批次 `4ede16a7053a4afeba2e697fe33cdab3`、Run `383fd8bd491e46438c04b39a78399be1` 在捕获前返回同一错误，未编译和激活。回执只保留原摘要与 HEAD `1d0866fe6`，没有实际差异路径。同时编辑的独立组件随后提交为 `58a6510b8`，证据不足以归因到其特定文件。审核 Dock 补丁后复用原计划续修至 `ab97b6568dfb4763add5b0d68b04c7fe`，保留首轮失败。
+
+- **跨工具会话观察续证（2026-12-04）**。Task `win10-menu-black-frame` 的原 `ready-and-wait` 工具会话失效后，`scripts/build.bat wait` 观察批次 `00f77ca7e8be4f7192b2deb9e49a4b79` 修订 0，退出 1 并返回 `Candidate observed tools/environment changed; capture a new context. Changed fields: PATH, tools.`。`status -Batch` 和已归档回执确认原 Run `8a2d766fb96c4e9e931630985b836795` 构建通过。再次出现只读续等需要另查归档结果的情况，建议在该错误上附原回执路径。沿用原构建，无需重提。
 
 ### CF-015 模块计划无法声明临时定向验证
 
@@ -385,6 +458,18 @@
 - **独立动画夹具续证（2026-11-20）**：Task `task-fa8531d0618049c2844f061172e54d85`、批次 `896766e553fb40baae8e503d689e0fac` 修订 0。只改宿主私有夹具，实测由可重放计划执行。该批次的 `module/manual` 被拒为非法 suite，`module/none` 被拒为超出允许 scope。改用一项焦点隔离 CTest，复用上一候选 Run `ba0e54777f2a49619b0029ca4dea4d9c` 已完成的相关产品验证。仍待为宿主模块表达标准 Release 加已声明的独立实测。本条不增加编译或用例。
 
 ### CF-016 候选回收与人工验收登记存在竞争
+
+- **控制中心滑出期间的提示验收（2026-12-05）**。用户在收到状态栏音量图标原地点击复测步骤后回复「没问题了」。后继任务 `task-7d6a393374dc476fb612e969bf7c659f` 在登记前读得 `.build/Release/SnowDesktop.exe` 的 SHA-256 与 Run `cf4cb18024e34ea8b9181432d1854ed8` 激活回执一致。随后对原批次 `b3ad8236b8d04afba3d779bde84dadea` 修订 1 执行 `acceptance-record`，返回 `Saved runtime was retired by the retention policy`，原 Run 保留 `superseded-runtime` 回执。以 `verify` 保存用户反馈和已核对的激活身份。下一次需要实机回填的候选在原计划声明保留期。
+
+- **显示桌面反向的分项验收（2026-12-03）**。Task `show-desktop-slow-slide-completion-dec03` 的批次 `f23cbac74c9945a1b5c4e835a81c5fd6` 修订 0、Run `6e1034b711f3420ebf3547de898fd9dd` 通过构建与六项共享检查。用户对 16:42:28 构建确认跟随最小化可原位反向，同时报告边缘提前中断和最终层级闪动。随后运行 `acceptance-record`，返回 `Saved runtime was retired by the retention policy`。用户反馈和采样保存在本任务记录及忽略目录，未为补登记重建。续修计划声明验收保留期。
+
+- **单窗最小化复核回填（2026-12-03）**。Task `show-desktop-slide-timing-dec03` 的批次 `98d98ff30b5f43598904365d2a3a14fa` 修订 0、Run `2d75197fa2934d478bdef9c14984f775` 声明 `-AcceptanceRetentionHours 24`。滑出与首击层级回执已保存。后续共同候选换版后，单窗最小化的 `acceptance-record` 返回 `Saved runtime was retired by the retention policy`，旧 Run 的 `retention.json` 记录 `superseded-runtime`。用户反馈与本机动画日志保存在 `e449b6f12`，没有为登记重建旧候选。
+
+- **显示桌面失败事后登记（2026-12-03）**。Task `show-desktop-slide-timing-dec03` 的批次 `c495e503e0f944978c98d833a67bbaf9` 修订 0、Run `32e334e8925c4aa98a392074a39be359` 已激活。用户确认 09:55:06 构建仍需第二次左击壁纸，Win+D 仍只有系统收起动画。调用 `acceptance-record -AcceptanceOutcome failed` 返回 `Saved runtime was retired by the retention policy`。后续激活回执的 `previousRunId` 仍对应原 Run，保留原失败证据，未为登记重建候选。本轮计划为后续用户验收声明保留期。
+
+- **状态栏与 Dock 四项实测（2026-12-02）**。用户逐项确认 `3dfb7ee37` 的两个屏幕边缘入口、应用名前后落位、堆叠返回桌面，以及双屏高频刷新与输入操作均「没问题」。后继 Task `task-a0eeff2d534749f784db5cecefcf33a3` 对批次 `423bd582514c4e7898cb4762fbeee08d` 修订 0 执行 `acceptance-record -SourceTask task-bar-review-fixes-20261202`，返回 `Saved runtime was retired by the retention policy`。Run `0ae520d1880a4081a92531a85b424b38` 激活记录和 `superseded-runtime` 回收记录均保留。此次以 `verify` 记录用户反馈，未绑定验收 ID，也未独立测量输入延迟。原候选未重建。新落位提示候选计划保留 24 小时供实测。
+
+- **Dock 插拔显示器实测（2026-12-02）**。用户对 `a710e79f0` 交付的原场景回复「没问题了」。后继 Task `task-28d155a253d1401fa153c539924ef95d` 对批次 `692d4099c4924975aacaa7f4ddb287d8` 修订 0 执行 `acceptance-record -SourceTask dock-hotplug-workarea`，返回 `Saved runtime was retired by the retention policy`。Run `fd9a56c609484c1ab4080d319cddf989` 的激活回执保留主程序哈希，登记时本地 Release 文件已更换。此次以 `verify` 保存用户对 Dock 位置的反馈。后续需要候选级人工验收时，可在原计划声明验收保留期。
 
 - **事后验收回填（2026-11-23）**：Task `task-ee5042349ebc49aeb916e72a076037b1` 按用户截图对上一版加载细弧调用 `acceptance-record -SourceTask task-efa4868c9e9544fca882189ad6154b8f -Batch 4bc943e2305c4b4ca9873fd9972fa087 -Revision 0`，返回 `Saved runtime was retired by the retention policy; its manifest and validation evidence are preserved. Select a retained build or build again.`。Run `b561dd7c67564c50a3c9266a767bc1a7` 的 `retention.json` 记录 `runtimeRemoved=true`、`reason=superseded-runtime`，原计划未申请验收保留。这次回填未能登记，用户截图与原候选回执仍可追溯。B 方案的新候选申请 24 小时验收保留。后续可评估用保留的清单、激活身份及原始反馈绑定事后失败记录的条件。本次未重建旧候选。
 
@@ -497,6 +582,8 @@
 
 ### CF-024 同一候选槽的局部续修重编多个宿主模块
 
+- **弹窗输入遮挡续证（2026-11-30）**：Task `widget-popup-input`、批次 `b7d2d483ad954d02839e065591beec98`、Run `480c3503b2604186a195607d8db3fbae`，入口为 `ready-and-wait`。本任务在 `app/app.h` 增加一处私有遮挡判断声明。产品日志 `b7d2d483ad954d02839e065591beec98.log.product.log` 记录候选槽生成 `SnowDesktopHostPch.lib`，并编译本任务未修改的 `app_clipboard_interaction.cpp` 和 `app_menu_icons.cpp`。沿用原 Run，Release 和两项定向测试通过。公共 PCH 的单独重编成本待测。后续可评估将纯弹窗几何判定移到使用文件的依赖范围。
+
 - **触屏模拟绑定头文件续证（2026-11-27）**：Task `task-0ab8bb1df6694336a217d1407668edd0`、批次 `5ba98de0e12d47eca3af365af2682fbe`、Run `ccdbc03c510d4129a0c3d4999f5bbdab` 以 `ready-and-wait` 在候选槽 `a32a06cfeb995ec8-batches` 构建。产品日志记录了未改动的 `app_drag_preview_window.cpp` 和 `app_file_drop_presentation.cpp` 参与编译。源码确认 `app/app.h` 经 `settings/general_settings_types.h` 引入 `ui/input/touch_simulator.h`，通用设置类型为默认键常量引入的头还承载模拟器校验、运行入口和录入标记。后续可把通用设置对该头的依赖收窄到绑定默认值。本轮未单独测量重编成本，续修仅由原 Run 的 C2397 触发。
 
 - **组件局部刷新候选续证（2026-11-20）**：Task `task-edbf89c2988e40f28ac1cdb235b8c253`、批次 `b1a733fa04d6491280d13c55e4ec35e9` 修订 0、Run `dfc45d351d544a51814850d071891989`。改动涉及 `app/app.h` 和其包含的 `composition_state_types.h`。产品日志 `b1a733fa04d6491280d13c55e4ec35e9.log.product.log` 记录重新生成 `SnowDesktopHostPch.lib`，随后编译本任务未修改的 `app_clipboard_interaction.cpp` 和 `app_menu_icons.cpp`。源码确认这些编译单元共用宿主 PCH，额外成本未单独测量。沿用原 Run，后续评估将局部绘制状态与组合根头的依赖收窄。
@@ -515,6 +602,12 @@
 
 ### CF-025 文件观察提前结束
 
+- **Dock 编译警告跨批次续证（2026-12-04）**。滚动锚定 Task `task-c713887c30d0494c93feed46655f5724` 的 Run `91506305d54a4475af7f12995a2b320a` 在 `src/core/dock.cpp` 报 C4456，新增的局部 `start` 遮蔽已有同名变量。第一次重开时下一批已等待其他编辑者，随后返回 `A Git transaction is running; retry after its receipt is durable.`。该文件由 `dock-drop-indicator-20261204` 编辑并冻结，第二个共享 Run `c8a4535288e9465eb1b8bfe917a1a0c7` 因其独立改动再次编译该文件，复现同一警告。警告修正等待其路径提交后接入下一共同批次；已通过的行为测试可按对应输入和结果复用。可评估在冻结前提供按补丁范围交接已定位的编译诊断，减少同一源码警告跨批次重编。
+
+- **同批菜单输入续证（2026-12-04）**。Task `task-be8a87a3dbe148dfb92c1a7d3a203988` 在批次 `d6189ad122f44be4bab18279e430ec92` 修订 0 更新了已认领的菜单源码。同批 `bar-widget-catalogue-maintenance-dec04` 的就绪计划包含该源码，`ready-and-wait` 冻结前返回 `Declared inputs changed after ready for bar-widget-catalogue-maintenance-dec04; reopen and update plan.`。保留交接 `f26878f30ec04f9185b5a807aeeae546`。来源任务重报修订 1 后，原批次启动 Run `ea2530af4f9e4e588b2022cb41bb2cfd`。定向事件 1082 已写入，首次冻结拒绝没有创建 Run。此次通过重新声明恢复共享编译。后续可在保持输入校验的前提下提前提示仍在编辑的读入路径。
+
+- **状态栏拖拽与右键菜单交接（2026-12-02）**：Task `statusbar-drop-indicator` 在批次 `ce5b8b8086c1452797f5d3563bc1c5af` 修订 0 的首次 `claim` 返回 `Active file edit conflicts with task-f9da87b6692f4b58970f56063e80ff21: src/app/features/app_status_bar.cpp / src/app/features/app_status_bar.cpp.` 路径查询也确认同一编辑者持有 `src/system/status_bar/status_bar.cpp`。先实现八个无冲突源码路径和逐键语言更新，再经用户授权用定向事件 1081 和聊天消息移交两文件的接线补丁。原认领者已在共同批次接入，保留对应源码归属。交接记录为 `e248461e105e4e65b8e5e97896ac5f3c`。
+
 - **交接后计划输入再次变更（2026-11-28）**：Task `dock-monitor-profiles-window-titles`、批次 `2164b91d5c5a4e009d4c33ea7d637563` 修订 0。已就绪来源交接 `src/core/dock.cpp` 后，同批成员另一次就绪计划仍把该文件列为读入依赖。接手方完成合法编辑，首次共同冻结返回 `Declared inputs changed after ready for dock-edge-folder-layout; reopen and update plan.`，未创建 Run。来源成员重开修订并重报计划后，同一批次产生 Run `62751a034269475499a9fde5de1996cf`。保留交接问题 `f932d98d86c446cc91866ab5058bbbb6`。后续评估就绪计划声明读入仍在编辑的交接文件时，能否保留冻结前自动复核并提前提示。未开额外编译槽。
 
 - **桌面落位续证（2026-11-24）**：Task `desktop-icon-drop-edge` 首次在 `349720808e0f4fb98eff77d3602bf38a` 修订 0 认领 `app_internal_drop_release.cpp`，因前序 Run `ae7256273f10455ea111b272e9f44f74` 的改动待提交，收到 `Newly claimed paths already have changes; review/adopt them explicitly with -AdoptExistingChanges. No claim was changed.`。文件票据 `45b8c443ec5e8040d7e3b08c3f46a283` 在前序提交后返回 `eligible`，随后同一文件被 `large-icon-drag-copy` 认领以修正 C4456，第二次认领因活动冲突被拒。两次均撤回本任务的空编辑登记，避免阻塞共享批次。警告修订 Run `820a4fe7f0ef43019f11df693798f314` 完成后，另用只读 Git 观察等到 `e1bee0329` 写入，再安全认领；文件观察目前仍无法等待前序已冻结改动提交。
@@ -524,6 +617,10 @@
 - **Dock 设置说明交接续证（2026-11-27）**：Task `task-de8ccad35e8842a6b5b2eafc26ccc1de` 与 `dock-free-order-separators` 在批次 `b9eb9891e100492a9d9fcdc0eff60bfa` 修订 0 分别等待 `src/settings/control_settings_guidance.h` 和 `src/core/dock.cpp`。前者的 `claim -Add` 返回 `Active file edit conflicts with dock-free-order-separators`，本地交接记于 issue `7535d730dc024ca0a1a582ce899c8339`。票据 `ad92614c39a04c6ae2d4e7971705adac` 返回 `eligible` 后，本任务核对对方已撤回、目标文件与 HEAD 一致，重新认领成功。未接手对方差异或重复构建。后续可评估对互等路径提供显式交接，保留各自变更和归属记录。
 
 - **Dock 冻结提交交接续证（2026-11-27）** Task `dock-free-order-separators` 的批次 `8e8003920f5245248c9d280f853ce467` 修订 0、Run `a6bce9f75b604da495762e80ea85dbb7` 构建、激活和 5 项检查均通过。随后设置说明文件在批次 `eb20c4c8701f45f2acc70d5259dae31e` 被另一任务认领，原批次 `commit` 返回 `Checkpoint scope was handed off after ready; commit through the current owner.`。本任务补录认领未变的 Dock 模型并保存为 `cb78817c0`，沿用原验证。共享说明按当前归属收尾。后续可评估将冻结提交的交接保护限定到本次选择的路径。
+
+- **托盘冻结提交交接续证（2026-11-30）**：Task `multi-tray-panels` 的批次 `68e91bbf67e84181a47c67cd73ddd4c3` 修订 3、Run `665a9293f0c249f8a54cc70e1acedeaf` 已通过。另一个成员接手本反馈文件后，只选择托盘源码的 `commit -Files` 仍返回 `Checkpoint scope was handed off after ready; commit through the current owner.`。同 Task 在批次 `f03958387df54025bc2a4bc4f452c733` 重新认领未变的源码并提交 `bc873e546`，沿用原证据。交接保护仍基于整个检查点范围。
+
+- **桌面渲染文件交接续证（2026-12-05）**。Task `task-2b907f26f62042e6b3c27749961df0b6` 在批次 `62bd14061371491baa301aef5bf5c17f` 修订 0 就绪后，将 `src/app/render/app_scene_render.cpp` 交接给同批的游戏模式任务。Run `9f54f0a7b4b4434db98b71d53619b981` 的 Release 构建、激活和 15 项定向回归通过。来源 Task 的冻结 `commit -Files` 返回 `Claimed source changed after ready; frozen Git checkpoint refused.`。按候选清单核对原认领的 37 个文件，当前字节摘要全部匹配，差异发生在来源 Git 检查点与交接后的冻结输入之间。接手方在 `0e1cd5a99` 保存渲染文件，来源 Task 在 `6ebd5eb392ad4334bd63f827ffe82898` 重新认领并提交其余路径为 `41b9f320b`。首次续提遇到 `.git/index.lock` 占用，锁释放后重试成功。沿用原候选结果，未重复构建。后续可按本次选定文件核对归属及冻结摘要，继续保护已交接路径。
 
 - **Dock 层级修复续证（2026-11-20）**：Task `dock-reserve-stay-awake` 的 `watch wait --condition files` 票据 `68703a138607be8614812c5feae02916` 对 `src/app/shell/app_shell_menu.cpp` 返回 `eligible`，Git 仍显示前序 DSH 任务的未提交修改，批次 `c425238ece434a098799197476e18115`、Run `8defbaff90b44d84a3f2aafef62cc329` 当时仍在构建。沿原 Run 等待结果，用户授权接手后复用原验证回执提交 `eb4e3fa5`，再认领本次续修路径。文件票据仍需反映未提交的前序改动。
 
@@ -556,6 +653,7 @@
 - **续证（2026-11-18）**：Task `code-health-20261118` 在剪贴板批次 `565e44309195466e9b02ff255cbe2c40` 已冻结期间，以 `watch wait --condition files --files src/app/app.h` 获得票据 `307f0fccdea4ecc3790b442b43fdafbc` 和 `eligible`。`git status` 与 `task-list.sourceChanges` 显示该路径仍有前序任务的未提交改动。没有重新认领或启动验证，得到用户授权后由文件所有者补齐声明，两项任务合用续修 Run `672af510c8b6475a85ffb8ed27dfbe08`。文件可安全认领的等待条件仍待处理。
 
 - **视图树续证（2026-11-18）**：Task `code-health-03` 的文件票据 `e07811479072ae97f1ab95430430a2e4` 返回 `eligible` 后，Git 复核发现前序 Run `341657452b4841f2a3ee2a8a4359453b` 对 `cmake/sources/Host.cmake` 的修改仍待提交。本任务保留前序归属，以只读进程观察该路径与 HEAD 一致，再取得执行和编辑权。没有接手前序修改或为此重复构建。现有文件票据仍需补充等待待提交改动的条件。
+- **栏组件编辑窗口续证（2026-12-01）**：Task `task-f9da87b6692f4b58970f56063e80ff21` 在批次 `d638c74cd1da4a93a80fd08b9a492eba` 修订 0 可编辑独立路径，`claim -Add` 对 `src/app/app.h` 返回 `Newly claimed paths already have changes; review/adopt them explicitly with -AdoptExistingChanges. No claim was changed.`。该文件由已就绪的 Explorer 任务认领，状态栏模型与显示文件由同批状态栏任务认领。本任务把 33 个跟踪路径和 5 个新文件分别保存成可恢复补丁与校验副本，仅撤回自己的编辑成员，让前序候选先冻结、提交。等待票据 `49a6cdb2ee52be41dac3c8b8797ab471` 观察原有重叠路径。沿用既有归属和构建执行权，待评估能否让有待交接路径的新任务在捕获前暂停自身编辑并保留空闲路径上的未验证代码，减少手工保存和恢复。
 
 ### CF-026 打包脚本变更阻止复验已保存候选
 
@@ -581,6 +679,7 @@
 - **实测**：2026-11-12，Task `task-8fea9da64f544f1c87c7b78d5944c644`，批次 `4e6ca21b417744518f859d8fc4941043` 修订 0。`scripts/build.bat resource apply` 对请求 `4e3f7ba01163b976c9f2e08763de5f7c` 写入 `lang/ja-JP.json` 时，临时文件原子替换报 `[WinError 5]`，当时尚未提交构建。
 - **源码确认与处理**：`reconcile_resource_write` 比对磁盘内容和键归属，确认未发布后允许沿用原请求。按原参数重试，回执为 `applied`，继续其余语言。
 - **影响与下一步**：首次错误缺少请求标识和恢复指引，批量应用脚本中断，需要读取事务回执、补续剩余条目。后续可在原子替换错误中打印同请求重试命令，保留现有端点校验。WinError 5 的底层来源待核实。
+- **恢复续证（2026-12-03）**：Task `task-7fb6239621f74139a45fbf57cf6eea5c`，批次 `7f573cbd142a4bd8a01ff24746395348` 修订 0，`resource apply` 替换 `lang/es-ES.json` 遇到 `[WinError 5]`。回执保留请求 `4c4b6341d97ed6e602ba2188b7d2632b` 并打印了原参数。按回执重试后成功，继续其余语言。批量应用仍会在首个 I/O 错误处暂停；错误来源未核实。
 
 ### CF-030 链接中断后复用不完整的候选程序
 
@@ -605,15 +704,29 @@
 
 ### CF-033 候选重编已知失败的共享源码
 
+- **触屏菜单编译续证（2026-12-04）**。批次 `d6189ad122f44be4bab18279e430ec92` 的 Run `ea2530af4f9e4e588b2022cb41bb2cfd` 与 PDB 提示 Task `task-5a28870ba288499bb11b01f19817827f` 的批次 `4f961572437c4d58bd91acf9daa55848` 修订 0、Run `4582328423734cc79ad7e1ea12e3b2c8`，都在 `src/ui/menu/modern_menu.cpp:81` 和第 85 行报 C2513、C2678。冻结清单中该文件 SHA-256 同为 `58c03d2ed14237a038972d80ad0f2a46522e266b3e45cbdab617ea28a8260319`。第二批未能运行设置宿主测试，交接记录 `437b0200083c403f9cb213eb88ad2c1e`。菜单认领人已重命名与 Windows 宏冲突的 `near`，共享续修 Run `fcc3ba11f85c488e81344d8ffdbb1c5c` 的冻结输入含修正后的菜单和同字节的 PDB 设置改动。复用该 Run 核对结果，避免为同一改动另开编译。原始诊断保留在各批次产品日志。
+
+- **Dock 缩略图任务续证（2026-12-03）**。批次 `ef8ed3ed554c45aeadad9954a5413b2b` 的 Run `76ccda3fc28b4dfabcfcbb9defa1a075` 和 Task `dock-admin-terminal-thumbnail` 的批次 `8db5b211efc5416b9a88ab96f0af6511`、Run `3172dfafe48e455f9618807aa7838b19` 均在 `control_settings_values.h:303` 报 C2338。原件确认后者在前者结果归档前冻结，两个失败输入的设置文件字节是否相同尚未核实。设置诊断已登记交接 `4a00f4501a6a41c5a9f1568b737641e8`。后续候选 `994e83a7949d44339bae8ed153161c65` 的 Run `31a39c7d24c84d808e1ca51966f70ad1` 产品编译退出码为 0，核对其 Dock 绘制文件的 SHA-256 后已复用该结果，未为这份记录再编译。下一步仍是候选开跑前核对已归档失败依赖，提示合批修复。
+
 - **实测（2026-11-18）**：`code-health-20261118` 的批次 `df547424901b493b8d712f19a4311e36` / Run `2c77c63416304840915950ae07250aea` 首次报告 `app.h` 的 `IconLibrarySnapshot` 与 `IconLibraryRequest` 编译错误 C2039。随后 `task-6c5683a0092945dba05fdd04d901325f` 的批次 `565e44309195466e9b02ff255cbe2c40` 修订 0 / Run `b22db32355fa4780bde1e23c03e282f4` 经 `ready-and-wait` 运行标准 Release，再次报告同一错误。两次原始诊断保存在各自的 `.log.product.log`。
 - **源码与影响**：相邻任务的全树快照均包含同一未修正的类型可见性问题。第二轮再次配置和编译后失败，且修复所需的 `app.h` 由剪贴板任务认领。两任务将声明和调用方分开认领，共用续修批次 `db1f743709e343fcab58855ace19e930`。
 - **复现（2026-11-27）**：Dock 批次 `9765ada44a2041a0bc7ef0b72a0d1c6e` / Run `40c8c3cb1ad4470d9e0a2ee4fe3c3ccf` 与 `touch-group-tab-drag-20261127` 批次 `bbe81579d52748c4a3e90e6acccab09b` / Run `528a95d6efc44652bfcf40addb3cf561` 均在产品编译报告 `app_dock_render.cpp:742` 的 `verticalDock` C2065、`app_dock_window_tracking.cpp:963` 的 C2665 和 `RunningWindowCandidate.thumbnail` C2039。两批的 `.log.product.log` 保留原始诊断。第二次编译再次被同一组错误阻断，未运行测试。触屏任务的定向语法检查通过，已登记 Issue `4449b3e54607481f9d898ce9aaad5576` 并沿续修批次 `30654924871948258fb023b718b63438` 验证。
+- **双屏 Dock 续证（2026-11-30）**：Task `dock-monitor-edge-animation` 的批次 `d0b607e143b94a76aa0772a0e3cb2c94` / Run `8386033695ca423fb42fac8c09f8f672` 与已接收追加需求的批次 `7ec041a66e214241a01b0ef018e7de89` / Run `6093d55e37f3470ea18363e10eead1db` 均因 `StatusBarSettings` 绑定与说明顺序触发 C2338，保留两份产品日志。后一个快照在定位首个失败前已经冻结。尝试用 `repair` 导入第二个失败来源，返回 `This requester already has another active registration; use its current batch/revision instead of reopening it from another parent.`。复用活跃续修批次 `68e91bbf67e84181a47c67cd73ddd4c3` 修订 2，集中重报两批范围；Run `665a9293f0c249f8a54cc70e1acedeaf` 构建、激活和两项共享检查通过。交接见 `36261e0b8ab24ce89036efa3190a0091`，本次只补记既有结果。
+- **集合隐私续证（2026-12-01）**。`monitor-scope-checkboxes` 等任务的批次 `f09cdeab7dff416f948506192d3860af` / Run `b66399ac87d74006b8c75b7c888e4b52` 与 `privacy-tile-appearance` 的批次 `e8f7149a81034261b548d91a52204c2f` / Run `419ea45e9a974bd1b894bd100359dd84` 的产品日志均报设置绑定说明断言 C2338。后批在前批归档之前冻结，两批输入字节是否相同待核对。后批也报本任务独立的 C3861。设置诊断登记协作问题 `22857e2485114598b32162b6270fd060`，隐私改动并入续修批次 `1a8a869b936f410f8b3ddd9aaba74e22`。
 - **下一步**：检查排队候选的失败依赖指纹能否与已保存的编译诊断匹配，在启动前提供共享续修提示。保留快照边界与原失败证据。依赖匹配能力待评估。
 
 ### CF-034 首次激活时宿主控制窗口不可用
 
 - 2026-11-18，Task `code-health-03` 的批次 `eeb100d8c50e4edf80b7a061bc44ce0c` 修订 0、Run `47ceb61e103e4252b6ddce9637e73efc` 构建与定向回归通过，批次回执的首次激活错误为 `The target application is running without its control window; runtime was retained.`
 - 同一 Run 经 `scripts/build_activate.ps1 -ArtifactRun` 补切成功，已核对本机 EXE 与保存产物的 SHA-256。多执行一次激活，保留首次失败和恢复回执。原因待核实，后续可评估在控制窗口暂不可用时直接返回同一候选的补切指令。
+
+- **正常退出超时续证（2026-12-02）**。同一 Task `task-1543c9122d7f49d5acf99014fd8711d7` 的批次 `49252ffdd837441eb8d6895673dfa8f7` 和 Run `240ee718b4534e0f9ed860cc6e490e1c` 记录首次自动激活错误 `Application did not exit gracefully; runtime was retained.`，替换文件数为零。源码表明这条错误在已发出退出消息但 15 秒内进程仍未退出时返回。本次执行一次 `scripts/build_activate.ps1 -ArtifactRun 240ee718b4534e0f9ed860cc6e490e1c` 后激活，并核对已安装 EXE 的 SHA-256。超时根因未确认，可评估在该错误上附同 Run 的补切命令。首次失败与补切结果分别保留。
+
+- **启动后的续证（2026-12-03）**。Task `collection-renderer-menu-visibility-dec02` 的 Run `c3c6299c92b645ef976f61d101aa34f1` 产品及 12 项测试通过。批次首次激活记录 `New application exited during startup: 0` 并恢复旧文件；同一 Run 的后续激活回执为 `activated`，运行文件哈希相符。首次退出的原因尚未确认。可在汇总回执中链接同一 Run 的最新激活状态，避免重复替换、重启或构建。
+
+- **正常退出超时续证（2026-12-03）**。Task `icon-sphere-click-tooltip-dec03` 在批次 `efc9af45222149bb9d1ad844ab101135` 修订 0、Run `ac57565586a4413ea72b35fb352aca7b` 完成 Release 和 3 项定向测试。自动激活与首次补切均返回 `Application did not exit gracefully; runtime was retained.`，两次均未替换文件。旧宿主随后被观察为无响应。用户要求重试后，`scripts/build_activate.ps1 -ArtifactRun ac57565586a4413ea72b35fb352aca7b` 从另一个正在运行的宿主进程正常切换，核对了启动进程及 EXE 哈希，整个恢复复用了同一候选。旧进程无响应的原因待查。
+
+- **正常退出超时续证（2026-12-04）**。Task `win10-menu-black-frame` 的批次 `00f77ca7e8be4f7192b2deb9e49a4b79`、Run `8a2d766fb96c4e9e931630985b836795` 成功编译并导出 Release 产物。自动激活返回 `Application did not exit gracefully; runtime was retained.`，替换文件数为零。原 PID `572` 已退出后，用 `scripts/build_activate.ps1 -ArtifactRun 8a2d766fb96c4e9e931630985b836795` 成功将新的宿主进程 `16868` 切换为 `5136`，核对了运行路径与 EXE 哈希。原超时原因待查，复用同一产物完成切换。
 
 ### CF-035 共同 Run 的验收入口未提示按批次绑定
 
@@ -626,3 +739,52 @@
 
 - **实测**：2026-11-19，Task `architecture-first-six-coordination`，批次 `ae006c2d60d146e0b697fc0ab11f5eca` 修订 0。六个 `create_thread` 均返回本地主机和对话 ID，协调器确认六个实现任务入批。用这些 ID 调用 `codex_app/wait_threads` 获取即时快照（0 ms）和有界等待（50,000 ms），两次均返回 `Mcp error: -32000: Codex app tool request failed`。同批单个 `read_thread` 和定向发送成功。
 - **影响与处理**：统筹用工作区交接记录、协调器状态和原批次前台等待继续，增加了读取步骤。问题涉及 Codex 原生对话等待。本轮沿用一个共同候选，未为定位该错误新增构建。后续应由该入口返回失败阶段，便于区分不支持多目标、连接和单个对话身份问题。根因待核实。
+
+### CF-037 旧需求修订随续修继承后阻塞冻结
+
+- **实测（2026-11-30）**：Task `multi-tray-panels` 首轮 Run `8386033695ca423fb42fac8c09f8f672` 编译失败后进入续修批次 `68e91bbf67e84181a47c67cd73ddd4c3`。编辑修订 2 的 `ready-and-wait` 通过成员检查，冻结返回 `Requirements changed after planning; reopen and update the declared plan before execution.`。`status -FullResult` 显示本任务计划和当前需求均为 1，继承成员 `dock-monitor-edge-animation` 的 `repair-carried` 计划为 0，当前需求为 1。
+- **处理与下一步**：错误缺少成员和修订信息，需额外查询才能识别责任方，交接记于 `df7e1478f89c4cf3acce288137e67e56`。责任成员重报修订 1 后，同一续修批次生成 Run `665a9293f0c249f8a54cc70e1acedeaf` 并通过。应在继承或冻结时列出受影响成员、计划和当前版本，保留原计划义务。
+
+### CF-038 同批其他测试失败阻止登记实机反馈
+
+- **证据（2026-12-01）**。`popup-occlusion-followup` 在批次 `5ebfe21922dc475c999ac3edc53242c0` 修订 3 的 Run `e100bff6b85f49288ddd383c8ab89e6e` 完成标准 Release、激活及本任务三项定向测试。`monitor-scope-checkboxes` 的 `localization_contract` 失败。用户回复「没问题了」，本地 `SnowDesktop.exe` 的 SHA-256 与该 Run 的激活回执一致。
+- **源码与影响**。`Start-TaskAcceptance` 要求批次整体 `outcome=passed`，`Get-RunAcceptanceArtifact` 同样要求 Run 通过。本次由后继 Task `task-4b3aef2ccb8e48408ed7631663b85c9f` 用 `verify` 提交和 `.codex-probes/popup-occlusion-followup/manual-acceptance.json` 保存观察并绑定原候选，复用原构建及定向结果。
+- **新增证据（2026-12-05）**。Task `task-32bb326a6b4742879dbfa2af953762df` 在批次 `6d3827d755fe47e9ad149153a1aee64e` 的 Run `5c3007e086a4436a9bdb8608132cba4f` 完成 Release 构建和激活，四项成员定向检查均通过。另一成员的本地化检查报未使用的 `app.settings.widgets_unsubscribe_and_uninstall`，整批失败。用户确认原滚轮问题已通过，同次激活的 EXE 哈希已核对。按当前源码的整批通过判据，未另启正式验收流程。反馈与文件身份保存在任务证据，源码和实测结论记录在 `96eaf0306`。
+- **下一步**。评估已有稳定产物且成员计划通过时，能否独立登记该成员的人工观察。保留整批失败、逐项证据及发布门禁。
+
+### CF-039 续修成员缺少本轮计划时返回属性错误
+
+- **实测（2026-12-01）**。Task `status-bar-two-readings` 在首次 Run `ad7f2679ec004cca92dece8877b8f2c9` 冻结后，进入编辑批次 `d638c74cd1da4a93a80fd08b9a492eba` 修订 0 做预览夹具续修。同批另一成员已把失败批次 `347843e651154405889d6539d85f66ea` 关联到该编辑批次。本任务对失败批次修订 1 再调用 `repair`，返回 `The property 'editRevision' cannot be found on this object. Verify that the property exists and can be set.`。
+- **源码与影响**。`scripts/build_manager.ps1` 的 `repair` 分支重开尚未标为主动续修的成员后，直接写该成员的 `testPlan.editRevision`，当前编辑登记尚未有自己的测试计划。原失败映射和继承需求已经存在。本次用现有修订认领并重报计划，保留首轮证据和一份共同续修构建。
+- **下一步**。让已编辑且继承了同源失败的成员沿用当前修订，或在修改计划前明确提示该成员先声明计划。
+
+### CF-040 产物已保存后激活时无法定位公共 Git 目录
+
+- **实测（2026-12-02）**。Task `task-f9da87b6692f4b58970f56063e80ff21` 的批次 `644f53649881473c8921645353f82f78` 修订 0、Run `74d2e1e2021a406abcdb40ab1ae0a2c7` 记录 `productBuild.exitCode=0`、`artifact.publicationComplete=true`，随后以 `Candidate Git resource scope is unavailable.` 结束。激活回执为空，未记录定向测试。原始结果和产品日志保留在 `.build/collaboration/`。
+- **源码和影响**。共享批次在运行测试前从原仓库重新读取已发布的产物和候选清单。`Get-CandidateStore` 在 Git 查询失败或未返回绝对路径时抛出同一错误，回执缺少可区分的退出码和 Git 诊断。在原检出目录手工执行同一 `git rev-parse` 成功，不能据此判定原进程的失败原因。
+- **处理与下一步**。已保留 `9ba72cd6c` 的编译检查点和问题 `b35e3e8d1e924c9080dc08d010b87958`，与待交付 Dock 改动同批续修。建议回执带上失败阶段、根路径、Git 退出码和诊断，并区分产品已构建与激活失败，方便使用合规的候选恢复入口。
+- **激活后、定向测试前再次发生（2026-12-04）**。Task `dock-stack-remove-render-dec04` 批次 `d5a3664128974797bd464dad85707c56` 修订 0、Run `472dfa2eeb934e9c9ef8f0369b4cfc82` 的产品构建和激活均成功，随后定向测试前以同一错误结束，两项测试没有结果。原始回执、编译检查点 `6cd300c3b` 和问题 `77703f7209d041c185fd339df7c49e95` 已保留，后续验证随新需求进入同一任务的续修批次。
+
+### CF-041 已冻结候选激活时覆盖较新的内置组件验证文件
+
+- **实测（2026-12-02）**。Task `compact-dock-media-gaps` 的组件批次 `3d151401c17a4ab9974246e09930312a` 已检查并提交 `2bc7342fb`。本地 Release Run `bacbc05f25a54bb4a9fbcca1fb13c641` 手动同步了标题区域为 84 个逻辑像素的内置媒体脚本。Run `d06eebea21ea43458200831e8fcb8ce3` 在 23:19 冻结、23:29 激活，恢复了提交 `66552322f` 的 96 像素脚本。激活备份中的文件 SHA-256 与 84 像素版一致，激活后读取的运行文件与 96 像素版一致。
+- **源码和影响**。激活按候选捕获时间与上次激活高水位比较，再按候选清单替换运行文件。组件验证手动同步发生在两次激活之间，没有进入该候选及激活回执。用户需要重新观察组件，交付方需要再次核对并同步目标文件。
+- **当前处理与后续**。Task `dock-runtime-sync-regression` 使用已验证 Release、输出租约及精确包路径恢复 84 像素脚本并核对哈希，复用既有构建。可以为已验证的内置组件同步记录文件哈希与来源时间，在后续候选将覆盖它时明确提示并保留核对证据。
+
+### CF-042 续修成员通过验证后缺少 Git 检查点
+
+- **实测（2026-12-03）**。Task `icon-sphere-glass-rear-dec03` 将原样源码和定向计划带入第三次共同候选。批次 `fde8eebd3272465885e34eafdf0e2a0e` 修订 4、Run `0b10b47a8634499b920c1d934fb83a29` 的 Release 已激活，15 项检查通过。对原认领路径执行 `commit` 返回 `This frozen registration predates Git checkpoints; begin/claim reviewed changes in a new editing window.`
+- **源码和影响**。批次回执中该成员缺少 `commitIdentity`，同批负责窗口助手续修的成员有该字段。`Assert-CommitIdentity` 拒绝从原冻结登记保存 Git 提交。按提示在批次 `5ba0feecf0e6457e80cff7f8fec0019f` 开启仅提交的编辑窗口并重新认领。复用原 Run，不追加构建和测试。
+- **后续**。核对继承认领且无源码修改的续修成员进入就绪时是否能生成检查点，保持提交时的文件内容校验和路径归属保护。
+
+### CF-043 切换候选时追踪等待失去已保存结果
+
+- **实测（2026-12-04）**。Task `task-7fc3432819c4461da8a09ff2a64a6f23` 的批次 `0bca09a0792b400680ec0e5f8de28fe3` 修订 0、Run `750f988459be4b93b48bba20130546df` 激活期间，`profile.ps1 wait -TargetProcessId 41572 -Session 2d642305bbb749c7b8c1d83ab50413d9 -Generation 2 -NoAnalyze` 返回 `The operation has timed out.`。旧宿主退出前在托管诊断目录正常保存了 84.128 秒追踪。按 Session 找到 `session.json` 和 `trace.pftrace` 后，核对完成状态、宿主 PID、二进制与追踪哈希，复用该文件完成分析。
+- **源码与影响**。`Wait-Capture` 在原宿主的命名管道查询终态。传输超时会在复制输出前结束等待，回执缺少已有诊断目录的定位提示。本次先误判未保存并提出重录，原追踪找回后停止重录。构建、激活和原有测试结果均可继续使用。
+- **后续**。考虑在原宿主不可达时按 Session 和已绑定的宿主身份检查托管清单，返回经过校验的完成文件，或明确区分缓存尚未完成与等待连接中断。
+
+### CF-044 共用本地化检查捕获独立组件中间态
+
+- **实测（2026-12-05）**。Magpie 预览 Task `task-854985353cdc4aa4a39771f02004cd73` 的批次 `6ba4ebeefcff453e8643745eb0297d43`、Run `2d5c2e6cecb84ebd84e981ab6b4ec689` 于 12:59:26 UTC 捕获。Release 构建激活成功，`localization_contract` 仅报独立游戏封面轮播包的 30 条缺键。日志首条是 `locale de-DE missing referenced key lua_widget.game_cover_carousel.arrangement_folder`。轮播 Task `game-cover-carousel-folder-stack` 的提交 `b640d295b` 于 13:05:35 UTC 完成，含 10 种语言的三个所需键和更新后的菜单引用。
+- **影响和处理**。保留首轮失败。续修调查重复核对了包路径归属、提交时间与已补齐的语言键。后续直接复用因预览源码改动而提交的共同续修 `0e9b392ccf3449b181089e5362431cd1` 检查本地化，无额外编译或单独重提。
+- **后续**。评估按独立组件的已提交版本执行宿主批次的全局包检查，并保留独立组件任务读取自身工作版本的入口。比较结果时标记包来源和快照身份。

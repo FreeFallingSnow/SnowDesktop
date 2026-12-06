@@ -54,6 +54,10 @@ LuaWidgetDataSnapshot BuildPreviewDataSnapshot(const DataSubscriptionSnapshot& b
         result.cpu.name = _L("app.widget_preview.api.cpu");
         result.cpu.timestampMs = timestampNow;
     }
+    else if (result.topic == "system.cpu.telemetry")
+    {
+        result.cpuTelemetry = {58.0, 3100.0, 24.0};
+    }
     else if (result.topic == "system.memory")
     {
         result.memory.available = true;
@@ -143,7 +147,12 @@ LuaWidgetDataSnapshot BuildPreviewDataSnapshot(const DataSubscriptionSnapshot& b
         adapter.usageAvailable = true;
         adapter.dedicatedUsageAvailable = true;
         adapter.sharedUsageAvailable = true;
+        adapter.temperatureCelsius = 52.0;
         adapter.engines = { { 0, 0, "3D", 38.0, 38.0, 2 }, { 0, 1, "Copy", 4.0, 4.0, 1 } };
+    }
+    else if (result.topic == "system.gpu.telemetry")
+    {
+        result.gpuTelemetry = { { {"adapter-1", 48.2, 2137.0} }, timestampNow };
     }
     else if (result.topic == "system.storage.volumes")
     {
@@ -429,6 +438,19 @@ bool PopulatePlatformDataSnapshot(LuaWidgetDataSnapshot& result,
             result.warmingUp = true;
         }
     }
+    else if (result.topic == "system.cpu.telemetry")
+    {
+        if (const auto snapshot = system.CpuTelemetry())
+        {
+            result.cpuTelemetry = snapshot->metrics;
+            result.available = result.cpuTelemetry.temperatureCelsius.has_value() ||
+                result.cpuTelemetry.frequencyMHz.has_value() || result.cpuTelemetry.packagePowerWatts.has_value();
+            if (!result.available) result.error = "notPresent";
+            setFreshness(snapshot->timestampMs);
+        }
+        else
+            result.warmingUp = true;
+    }
     else if (result.topic == "system.memory")
     {
         const auto snapshot = system.Memory();
@@ -520,6 +542,16 @@ bool PopulatePlatformDataSnapshot(LuaWidgetDataSnapshot& result,
         {
             result.warmingUp = true;
         }
+    }
+    else if (result.topic == "system.gpu.telemetry")
+    {
+        if (const auto snapshot = system.GpuTelemetry())
+        {
+            result.gpuTelemetry = *snapshot;
+            result.available = true;
+            setFreshness(snapshot->timestampMs);
+        }
+        else result.warmingUp = true;
     }
     else if (result.topic == "system.storage.volumes")
     {

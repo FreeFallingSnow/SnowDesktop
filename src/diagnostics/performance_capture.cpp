@@ -29,6 +29,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace snowdesktop::performance
@@ -491,6 +492,24 @@ std::string Manifest(const Record& record, bool complete)
         << ",\"drawPending\":" << record.quality.drawPending << "}}";
     return out.str();
 }
+class CaptureInstrumentation
+{
+public:
+    explicit CaptureInstrumentation(TraceQuality& quality) noexcept : quality_(&quality) {}
+    ~CaptureInstrumentation() { Stop(); }
+    CaptureInstrumentation(const CaptureInstrumentation&) = delete;
+    CaptureInstrumentation& operator=(const CaptureInstrumentation&) = delete;
+
+    void Stop() noexcept
+    {
+        if (auto* quality = std::exchange(quality_, nullptr))
+            *quality = DeactivateTrace();
+    }
+
+private:
+    TraceQuality* quality_;
+};
+
 void Worker(std::shared_ptr<Record> record) noexcept
 {
     std::string error;
@@ -563,6 +582,8 @@ void Worker(std::shared_ptr<Record> record) noexcept
             throw std::runtime_error("captureIdentityRandomFailed");
         ActivateTrace(record->snapshot.generation, salt, record->options.selectedInstances,
             record->options.inputSampleEvery, record->options.scopeCpu);
+        // On failure, disable probes before the SDK session stops unwinding.
+        CaptureInstrumentation instrumentation(record->quality);
         for (const auto& instance : record->options.selectedInstances) record->selectedOwners.push_back(OwnerId(instance));
         record->firstTraceNs = native_trace::TrackEvent::GetTraceTimeNs();
         {
@@ -585,6 +606,7 @@ void Worker(std::shared_ptr<Record> record) noexcept
                 std::unique_lock lock(state.mutex);
                 state.wake.wait_until(lock, std::min(deadline, Clock::now() + std::chrono::seconds(1)), [] { return state.stopRequested.load(); });
                 lock.unlock();
+                if (state.stopRequested.load()) break;
                 SampleProcess(); SampleIo();
                 processResources.Sample(record->options.processRole == CaptureProcessRole::Host);
                 if (compositor) compositor->Sample();
@@ -600,7 +622,7 @@ void Worker(std::shared_ptr<Record> record) noexcept
         }
         { Scope marker("profiler", "capture.stop"); }
         record->lastTraceNs = native_trace::TrackEvent::GetTraceTimeNs();
-        record->quality = DeactivateTrace();
+        instrumentation.Stop();
         {
             std::lock_guard lock(state.mutex);
             record->snapshot.elapsedMs = static_cast<double>(record->lastTraceNs - record->firstTraceNs) / 1e6;
@@ -622,7 +644,6 @@ void Worker(std::shared_ptr<Record> record) noexcept
     }
     catch (...) { error = "captureWorkerFailed"; }
     if (gpuDemandStarted) { try { record->gpuDemand(false); } catch (...) { error = "captureGpuCleanupFailed"; } }
-    if (Enabled()) record->quality = DeactivateTrace();
     {
         std::lock_guard lock(state.mutex);
         record->snapshot.error = error;

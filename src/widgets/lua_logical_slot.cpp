@@ -230,7 +230,7 @@ LuaLogicalSlotContainer::BuildSlotsForSurface(
         if (surface.itemCount < surface.capacity)
         {
             slots.push_back(std::make_unique<Slot>(
-                this, surface.bounds, surface.items.size(),
+                this, surface.bounds, surface.itemCount,
                 SlotLifetime::ContainerCache, feedbackIdentity));
         }
     }

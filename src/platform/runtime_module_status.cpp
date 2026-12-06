@@ -1,4 +1,8 @@
 #include "runtime_module_status.h"
+#include "common/constants.h"
+#include "dock/dock_minimize_protocol.h"
+#include "taskbar_hook/taskbar_symbol_resolver.h"
+#include "window_support/window_support_authorization.h"
 
 #include <tlhelp32.h>
 #include <iterator>
@@ -83,6 +87,13 @@ Snapshot Inspect(bool includeResidency)
 {
     Snapshot result;
     result.policyRevision = policyRevision.load(std::memory_order_acquire);
+    using taskbar_hook::SymbolFile;
+    result.explorerSymbols = taskbar_hook::InspectSymbolStatus(SymbolFile::Explorer);
+    result.taskbarSymbols = taskbar_hook::InspectSymbolStatus(SymbolFile::Taskbar);
+    const HWND control = FindWindowW(kControlWindowClassName, L"SnowDesktopControl");
+    result.showDesktopFallback = control &&
+        dock_minimize::CurrentShowDesktopMode(control) != dock_minimize::ShowDesktopMode::Disabled &&
+        !taskbar_hook::show_desktop::HasObserver(control);
     for (std::size_t i = 0; i < kCount; ++i)
     {
         Status status;
@@ -149,8 +160,8 @@ Snapshot Inspect(bool includeResidency)
             entryImage |= _wcsicmp(module.szModule, L"SnowDesktopHookEntry.dll") == 0;
             entry32 |= _wcsicmp(module.szModule, L"SnowDesktopHookEntry32.dll") == 0;
             taskbarImage |= _wcsicmp(module.szModule, L"SnowDesktopTaskbarHook.dll") == 0;
-            windowImage |= _wcsicmp(module.szModule, L"SnowDesktopDockMinimizeHook.dll") == 0;
-            window32 |= _wcsicmp(module.szModule, L"SnowDesktopDockMinimizeHook32.dll") == 0;
+            windowImage |= window_support::IsDockHookImageName(module.szModule, false);
+            window32 |= window_support::IsDockHookImageName(module.szModule, true);
             wallpaperImage |= _wcsnicmp(module.szModule, L"SnowDesktopWallpaperHook", 24) == 0;
         } while (Module32NextW(modules, &module));
         CloseHandle(modules);

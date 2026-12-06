@@ -4,12 +4,29 @@
 #include "widget/data/widget_system_data_provider.h"
 #include <winrt/base.h>
 #include <cmath>
+#include <cwchar>
 #include <optional>
 #include <span>
 #include <string>
 
 namespace snowdesktop
 {
+inline std::wstring StatusBarBatteryTooltip(
+    const widget_runtime::WidgetPowerDataSnapshot& power, const char* status, std::wstring percent)
+{
+    std::wstring text = std::wstring(_LW(status)) + L"  " + percent;
+    const auto rate = power.battery.powerWatts;
+    if (rate && std::isfinite(*rate) && *rate != 0)
+    {
+        wchar_t watts[32]{};
+        if (std::abs(*rate) < 0.05) wcscpy_s(watts, L"<0.1 W");
+        else swprintf_s(watts, L"%.1f W", std::abs(*rate));
+        text += L"\n";
+        text += _LFW(*rate > 0 ? "statusBar.chargingPower" : "statusBar.dischargingPower", watts);
+    }
+    return text;
+}
+
 inline std::wstring StatusBarNetworkTooltip(
     std::span<const widget_runtime::WidgetNetworkConnectionDataSnapshot> connections,
     std::wstring fallback)

@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace snowdesktop::dock_window_thumbnail { class Thumbnail; }
@@ -45,6 +46,7 @@ struct DockWindowPreviewTarget
     RECT actionAnchorScreen{};
     bool floatingLayer = false;
     bool windowTitleCapsule = false;
+    HMONITOR runningAreaMonitor = nullptr;
     // Borrowed from the running snapshot for synchronous toolbar prefetch.
     std::span<const HWND> trackedWindows;
 };
@@ -86,4 +88,5 @@ struct DockRunningAppInfo
     std::optional<ThumbnailMotion> thumbnailMotion;
     std::vector<HWND> trackedWindows;
     std::vector<HWND> documentWindows;
+    std::vector<std::pair<HWND, HMONITOR>> windowMonitors;
 };

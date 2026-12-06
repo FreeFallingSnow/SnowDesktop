@@ -1,5 +1,6 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
+#include "app/menus/bar_monitor_visibility_menu.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "settings/settings_snapshot.h"
@@ -31,10 +32,11 @@ constexpr UINT kDockAddSeparator = 41896;
 constexpr UINT kDockRemoveSeparator = 41897;
 constexpr UINT kDockFreeItemOrder = 41898;
 constexpr UINT kDockMinimizeWindowsIntoApplicationIcon = 41899;
-constexpr UINT kDockMonitorScopeFirst = 41830;
 constexpr UINT kDockEdgeSpread = 41937, kDockEdgeCenter = 41938, kDockRunningArea = 41939;
 constexpr UINT kDockShowWindowTitles = 41940;
 constexpr UINT kDockWindowTitleScope = 41941;
+constexpr UINT kDockMultiIsland = 41942, kDockSingleIsland = 41943;
+constexpr UINT kDockRunningAreaScope = 41944, kDockRunningAreaAll = 41945, kDockRunningAreaCurrent = 41946;
 constexpr UINT kDockScaleFirst = 41840;
 constexpr int kDockScalePercent[]{50, 75, 100, 125, 150, 175, 200};
 constexpr UINT kMergedDockScaleFirst = 41850;
@@ -109,6 +111,41 @@ bool ConfirmBarMenuAction(HWND owner, const wchar_t* title, const wchar_t* messa
 }
 }
 
+bool snowdesktop::BarMonitorVisibilityMenu::Toggle(
+    UINT command, std::vector<modern_menu::Item>& items, SettingsController* controller)
+{
+    if (!Handles(command)) return false;
+    const auto snapshot = controller ? controller->Snapshot() : nullptr;
+    if (!snapshot) return true;
+    const auto& values = snapshot->values;
+    const bool dock = firstCommand_ == kDockMonitorVisibilityFirst;
+    const auto& bar = values.general.statusBar;
+    const bool enabled = dock ? values.general.dockEnabled : bar.enabled;
+    const int current = !enabled ? 0 : dock
+        ? BarMonitorVisibility(values.dock.monitorScope, values.dock.monitorVisibility)
+        : BarMonitorVisibility(bar.monitorScope, bar.monitorVisibility);
+    SettingsHostActions::Request request;
+    using Action = SettingsHostActions::Action;
+    request.action = dock ? Action::SetDockMonitorVisibility : Action::SetStatusBarMonitorVisibility;
+    request.barMonitorVisibility = current ^ BarMonitorRoleBit(static_cast<BarMonitorRole>(command - firstCommand_));
+    // Hiding the Dock on its last selected display explicitly turns it off.
+    request.boolValue = dock && request.barMonitorVisibility == 0;
+    auto result = controller->InvokeHostAction(request);
+    if (result.Succeeded()) result = controller->FlushPending();
+    if (!result.Succeeded())
+    {
+        MessageBeep(MB_ICONWARNING);
+        return true;
+    }
+    selected_ = request.barMonitorVisibility;
+    modern_menu::VisitItems(items, [&](auto& item) {
+        if (!Handles(item.command)) return;
+        const UINT index = item.command - firstCommand_;
+        item.label = Label(index, IsVisible(index));
+    });
+    return true;
+}
+
 bool DesktopApp::BarMonitorOverrideAvailable() const
 {
     return steamEntitlementService_ && steamEntitlementService_->Current().bridgeAvailable;
@@ -151,8 +188,9 @@ DesktopApp::BarMonitorEditTarget DesktopApp::ConfirmBarMonitorOverride(HMONITOR 
     return Target::Cancel;
 }
 
-HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor)
+HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor, HMENU* mergedPositionMenu)
 {
+    using namespace snowdesktop::menu_fluent_glyphs;
     const auto role = BarRoleForMonitor(monitor);
     const auto layout = DockLayoutForMonitor(monitor);
     const bool canShowLayout = role == BarMonitorRole::First || BarMonitorOverrideAvailable();
@@ -176,18 +214,18 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor)
     }
 
     const auto addChoice = [&](HMENU target, UINT command, const wchar_t* title,
-                              bool selected, const wchar_t* glyph) {
+                              bool selected, const wchar_t* glyph = nullptr) {
         std::wstring label = title;
         if (selected) { label += L"\t"; label += _LW("statusBar.menu.current"); }
         AppendMenuW(target, MF_STRING, command, label.c_str());
-        SetMenuItemIcon(target, command, glyph, MenuIconFont::FluentRegular);
+        if (glyph) SetMenuItemIcon(target, command, glyph, MenuIconFont::FluentRegular);
     };
     const auto addDesktopStyles = [&](HMENU parent) {
         const HMENU styles = CreatePopupMenu();
         if (!styles) return;
         if (!AppendMenuW(parent, MF_POPUP, reinterpret_cast<UINT_PTR>(styles), _LW("settings.desktopStyle.title")))
         { DestroyMenu(styles); return; }
-        SetMenuItemIcon(parent, reinterpret_cast<UINT_PTR>(styles), L"\uF359", MenuIconFont::FluentRegular);
+        SetMenuItemIcon(parent, reinterpret_cast<UINT_PTR>(styles), L"\U000F06AA", MenuIconFont::FluentRegular); // window_brush_20
         for (UINT index = 0; index < std::size(kDesktopStyles); ++index)
         {
             AppendMenuW(styles, MF_STRING, kDesktopStyleFirst + index, _LW(kDesktopStyleLabels[index]));
@@ -197,8 +235,13 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor)
     addChoice(positionMenu, kContextDockPositionTop, _LW("app.dock.top"), layout.position == DockPosition::Top, L"\uF19B");
     addChoice(positionMenu, kContextDockPositionLeft, _LW("app.dock.left"), layout.position == DockPosition::Left, L"\uF15B");
     addChoice(positionMenu, kContextDockPositionRight, _LW("app.dock.right"), layout.position == DockPosition::Right, L"\uF181");
-    addChoice(layoutMenu, kContextDockLayoutIsland, _LW("app.dock.island"), !layout.edgeAttached, L"\uF8B5");
-    addChoice(layoutMenu, kContextDockLayoutEdge, _LW("app.dock.edge"), false, L"\uF359");
+    addChoice(layoutMenu, kContextDockLayoutIsland, _LW("app.dock.island"), false, L"\uE4D0"); // dock_20
+    AppendMenuW(layoutMenu, MF_STRING, kDockMultiIsland, _LW("settings.dock.multiIsland"));
+    AppendMenuW(layoutMenu, MF_STRING, kDockSingleIsland, _LW("settings.dock.singleIsland"));
+    SetMenuItemInlineAction(layoutMenu, kContextDockLayoutIsland, kDockMultiIsland);
+    SetMenuItemInlineAction(layoutMenu, kDockMultiIsland, kDockMultiIsland, true, false, true);
+    SetMenuItemInlineAction(layoutMenu, kDockSingleIsland, kDockMultiIsland, true, false, true);
+    addChoice(layoutMenu, kContextDockLayoutEdge, _LW("app.dock.edge"), false, L"\uE8AC"); // panel_bottom_20
     AppendMenuW(layoutMenu, MF_STRING, kDockEdgeSpread, _LW("settings.dock.edgeSpread"));
     AppendMenuW(layoutMenu, MF_STRING, kDockEdgeCenter, _LW("settings.dock.edgeCenter"));
     SetMenuItemInlineAction(layoutMenu, kContextDockLayoutEdge, kDockEdgeSpread);
@@ -206,38 +249,34 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor)
     SetMenuItemInlineAction(layoutMenu, kDockEdgeCenter, kDockEdgeSpread, true, false, true);
     if (layout.edgeAttached)
         CheckMenuItem(layoutMenu, layout.edgeCentered ? kDockEdgeCenter : kDockEdgeSpread, MF_BYCOMMAND | MF_CHECKED);
+    else
+        CheckMenuItem(layoutMenu, layout.singleIsland ? kDockSingleIsland : kDockMultiIsland, MF_BYCOMMAND | MF_CHECKED);
 
     if (canShowLayout)
     {
         AppendMenuW(independentMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(positionMenu), _LW("app.dock.position"));
         AppendMenuW(independentMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(layoutMenu), _LW("app.dock.layout"));
     }
-    AppendMenuW(independentMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(monitorMenu), _LW("settings.dock.monitor"));
     if (canShowLayout) AppendMenuW(independentMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(scaleMenu), _LW("app.settings.dock_thickness"));
+    AppendMenuW(independentMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(monitorMenu), _LW("settings.dock.monitor"));
+    if (!includeStatusBar || canShowLayout) AppendMenuW(independentMenu, MF_SEPARATOR, 0, nullptr);
     const bool edgeRevealEnabled = snowdesktop::dock_settings_rules::IsFloatingEdgeSwipeEnabled(
         layout.showOnlyWhenSummoned, dockSettings_.floatingEdgeSwipeEnabled);
     const HMENU revealParent = includeStatusBar && !edgeRevealEnabled ? independentMenu : menu;
     AppendMenuW(revealParent, MF_POPUP,
         reinterpret_cast<UINT_PTR>(revealMenu), _LW("settings.dock.edgeRevealGesture"));
     addChoice(revealMenu, kDockRevealGestureFirst, _LW("settings.dock.gestureSwipe"),
-        dockSettings_.edgeRevealGesture == 0, L"\uF8E5");
+        dockSettings_.edgeRevealGesture == 0, kBarEdgeGesture);
     addChoice(revealMenu, kDockRevealGestureFirst + 1, _LW("settings.dock.gestureHover"),
-        dockSettings_.edgeRevealGesture == 1, L"\uE5F2");
-    const char* monitorLabels[]{"app.dock.first_screen", "app.dock.last_screen", "app.dock.all_screens"};
-    for (UINT index = 0; index < std::size(monitorLabels); ++index)
-    {
-        addChoice(monitorMenu, kDockMonitorScopeFirst + index, _LW(monitorLabels[index]),
-            dockSettings_.monitorVisibility == kDefaultBarMonitorVisibility &&
-                static_cast<UINT>(dockSettings_.monitorScope) == index,
-            index == 2 ? L"\uEB96" : L"\uF359");
-    }
+        dockSettings_.edgeRevealGesture == 1, kBarHover);
+    snowdesktop::BarMonitorVisibilityMenu(snowdesktop::kDockMonitorVisibilityFirst, generalSettings_.dockEnabled,
+        dockSettings_.monitorScope, dockSettings_.monitorVisibility).Append(monitorMenu);
     for (UINT index = 0; index < std::size(kDockScalePercent); ++index)
     {
         const auto label = std::to_wstring(kDockScalePercent[index]) + L"%";
         addChoice(scaleMenu, kDockScaleFirst + index, label.c_str(),
-            std::abs(layout.thicknessScale * 100 - kDockScalePercent[index]) < .5f, L"\uF8C4");
+            std::abs(layout.thicknessScale * 100 - kDockScalePercent[index]) < .5f);
     }
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     auto toggleLabel = [](const wchar_t* title, bool enabled) {
         std::wstring label = title;
         label += L"\t";
@@ -246,9 +285,6 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor)
             : _LW("app.interact.off");
         return label;
     };
-    const std::wstring frequentLabel = toggleLabel(
-        _LW("app.dock.show_frequent"),
-        layout.showFrequentItems);
     std::vector<std::pair<UINT_PTR, const wchar_t*>> dockActionIcons;
     const auto addToggle = [&](HMENU target, UINT command, const wchar_t* title, bool enabled,
                                const wchar_t* glyph, bool available = true, bool visibility = false) {
@@ -258,6 +294,20 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor)
         if (target == menu) dockActionIcons.emplace_back(command, glyph);
         else SetMenuItemIcon(target, command, glyph, MenuIconFont::FluentRegular);
     };
+    if (canShowLayout)
+    {
+        const UINT keepToggleCommand = layout.keepWhenDesktopHidden
+            ? kContextDockKeepWhenHiddenOff : kContextDockKeepWhenHiddenOn;
+        addToggle(menu, kContextDockShowOnlyWhenSummoned, _LW("settings.dock.showOnlyWhenSummoned"),
+            layout.showOnlyWhenSummoned, L"\uE5F2"); // eye_20
+        addToggle(menu, keepToggleCommand, _LW("app.dock.keep_when_hidden"),
+            layout.keepWhenDesktopHidden, kKeepWhenDesktopHidden);
+        addToggle(independentMenu, kDockReserveDesktop, _LW("settings.dock.allowDesktopContentOverlap"),
+            !layout.allowDesktopContentOverlap, L"\uE490"); // desktop_edit_20
+        addToggle(independentMenu, kDockReserveMaximized, _LW("settings.dock.reserveScreenSpace"),
+            layout.reserveScreenSpace, L"\uE8AD"); // panel_bottom_contract_20
+    }
+    if (revealParent == menu || canShowLayout) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     const auto addIconPersonalization = [&](UINT change, UINT restore, const wchar_t* target,
         const wchar_t* title, UINT border, bool withBorder) {
         const HMENU submenu=CreatePopupMenu(); if(!submenu)return submenu;
@@ -292,42 +342,34 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor)
     if (searchIconMenu) AppendMenuW(menu, MF_STRING, kDockQuickSearchButton,
         _LW(dockSettings_.showQuickSearchButton ? "app.interact.shown" : "app.interact.hidden"));
     else addToggle(menu, kDockQuickSearchButton, _LW("app.dock.quick_search"), dockSettings_.showQuickSearchButton,
-        L"\uF690", true, true); // search_20
+        L"\uF68F", true, true); // search_20
+    if (canShowLayout) addToggle(menu, kContextDockShowFrequentItems, _LW("app.dock.show_frequent"),
+        layout.showFrequentItems, layout.showFrequentItems ? kShowFrequent : kHideFrequent);
     addToggle(menu, kContextDockSingleClickLaunch, _LW("app.dock.single_click_launch"),
         dockSettings_.singleClickLaunchItems, L"\uE445"); // cursor_click_20
     addToggle(menu, kDockFreeItemOrder, _LW("settings.dock.freeItemOrder"),
         dockSettings_.freeItemOrder, L"\uF18D", settingsController_ != nullptr); // arrow_swap_20_regular
-    if (canShowLayout) addToggle(menu, kContextDockShowOnlyWhenSummoned, _LW("settings.dock.showOnlyWhenSummoned"),
-        layout.showOnlyWhenSummoned, L"\uE5F2"); // eye_20
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    if (role != BarMonitorRole::First && (canShowLayout || !layout.showRunningArea))
+        addToggle(menu, kDockRunningArea, _LW("settings.dock.showRunningArea"),
+            layout.showRunningArea, L"\uF8BC", settingsController_ != nullptr, true); // window_multiple_20
+    const auto runningAreaFlags = MF_STRING | (settingsController_ ? 0 : MF_GRAYED);
+    const auto runningAreaLabel = std::wstring(_LW("settings.dock.runningAreaScope")) + L"\t";
+    AppendMenuW(menu, runningAreaFlags, kDockRunningAreaScope, runningAreaLabel.c_str());
+    AppendMenuW(menu, runningAreaFlags | (dockSettings_.runningAreaCurrentMonitorOnly ? 0 : MF_CHECKED),
+        kDockRunningAreaAll, _LW("settings.dock.runningAreaScope.all"));
+    AppendMenuW(menu, runningAreaFlags | (dockSettings_.runningAreaCurrentMonitorOnly ? MF_CHECKED : 0),
+        kDockRunningAreaCurrent, _LW("settings.dock.runningAreaScope.current"));
+    dockActionIcons.emplace_back(kDockRunningAreaScope, kBarDisplayScope);
     const auto windowTitleFlags = MF_STRING | (settingsController_ ? 0 : MF_GRAYED);
     const auto windowTitlesLabel = toggleLabel(_LW("settings.dock.showWindowTitles"), dockSettings_.showWindowTitles);
     AppendMenuW(menu, windowTitleFlags, kDockShowWindowTitles, windowTitlesLabel.c_str());
     AppendMenuW(menu, windowTitleFlags, kDockWindowTitleScope,
         _LW(dockSettings_.windowTitlesOnlyMultiple ? "settings.dock.windowTitles.multiple" : "settings.dock.windowTitles.all"));
-    dockActionIcons.emplace_back(kDockShowWindowTitles, snowdesktop::menu_fluent_glyphs::kContentLayout);
+    dockActionIcons.emplace_back(kDockShowWindowTitles, L"\uE05E"); // app_title_20
     addToggle(menu, kDockMinimizeWindowsIntoApplicationIcon,
         _LW("settings.dock.minimizeWindowsIntoApplicationIcon"), dockSettings_.minimizeWindowsIntoApplicationIcon,
         L"\uF165", settingsController_ != nullptr); // arrow_minimize_20_regular
-    if (canShowLayout) addToggle(independentMenu, kDockReserveDesktop, _LW("settings.dock.allowDesktopContentOverlap"),
-        !layout.allowDesktopContentOverlap, L"\uF359");
-    if (canShowLayout) addToggle(independentMenu, kDockReserveMaximized, _LW("settings.dock.reserveScreenSpace"),
-        layout.reserveScreenSpace, L"\uF8B5");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    if (canShowLayout) AppendMenuW(menu, MF_STRING,
-        kContextDockShowFrequentItems, frequentLabel.c_str());
-
-    const UINT keepToggleCommand =
-        layout.keepWhenDesktopHidden
-            ? kContextDockKeepWhenHiddenOff
-            : kContextDockKeepWhenHiddenOn;
-    const std::wstring keepLabel = toggleLabel(
-        _LW("app.dock.keep_when_hidden"),
-        layout.keepWhenDesktopHidden);
-    if (canShowLayout) AppendMenuW(menu, MF_STRING,
-        keepToggleCommand, keepLabel.c_str());
-    if (role != BarMonitorRole::First && (canShowLayout || !layout.showRunningArea))
-        addToggle(menu, kDockRunningArea, _LW("settings.dock.showRunningArea"),
-            layout.showRunningArea, L"\uF8B5");
 
     if (!includeStatusBar)
     {
@@ -338,9 +380,9 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor)
     }
     if (canShowLayout)
     {
-        SetMenuItemIcon(independentMenu, reinterpret_cast<UINT_PTR>(positionMenu), L"\uF8E5", MenuIconFont::FluentRegular);
-        SetMenuItemIcon(independentMenu, reinterpret_cast<UINT_PTR>(layoutMenu), L"\uF587", MenuIconFont::FluentRegular);
-        SetMenuItemIcon(independentMenu, reinterpret_cast<UINT_PTR>(scaleMenu), L"\uF8C4", MenuIconFont::FluentRegular);
+        SetMenuItemIcon(independentMenu, reinterpret_cast<UINT_PTR>(positionMenu), kBarPosition, MenuIconFont::FluentRegular);
+        SetMenuItemIcon(independentMenu, reinterpret_cast<UINT_PTR>(layoutMenu), L"\U000F0A29", MenuIconFont::FluentRegular); // layout_dynamic_20
+        SetMenuItemIcon(independentMenu, reinterpret_cast<UINT_PTR>(scaleMenu), L"\uF66C", MenuIconFont::FluentRegular); // resize_20
     }
     else
     {
@@ -348,19 +390,17 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor)
         DestroyMenu(layoutMenu);
         DestroyMenu(scaleMenu);
     }
-    SetMenuItemIcon(independentMenu, reinterpret_cast<UINT_PTR>(monitorMenu), L"\uF359", MenuIconFont::FluentRegular);
-    SetMenuItemIcon(revealParent, reinterpret_cast<UINT_PTR>(revealMenu), L"\uE445", MenuIconFont::FluentRegular);
-    dockActionIcons.emplace_back(kContextDockShowFrequentItems,
-        layout.showFrequentItems
-            ? snowdesktop::menu_fluent_glyphs::kShowFrequent
-            : snowdesktop::menu_fluent_glyphs::kHideFrequent);
-    dockActionIcons.emplace_back(keepToggleCommand,
-        snowdesktop::menu_fluent_glyphs::kKeepWhenDesktopHidden);
+    SetMenuItemIcon(independentMenu, reinterpret_cast<UINT_PTR>(monitorMenu), kBarDisplayScope, MenuIconFont::FluentRegular);
+    if (revealParent != menu)
+        SetMenuItemIcon(revealParent, reinterpret_cast<UINT_PTR>(revealMenu), kBarEdgeGesture, MenuIconFont::FluentRegular);
     const auto bindFinalDockPresentation = [&] {
         // The merged bar inserts rows before the Dock actions. Both icons and
         // inline groups are stored by position and must use the final indices.
         SetMenuItemInlineAction(menu, kDockShowWindowTitles, kDockShowWindowTitles, false, false, true);
         SetMenuItemInlineAction(menu, kDockWindowTitleScope, kDockShowWindowTitles, true, false, true);
+        SetMenuItemInlineAction(menu, kDockRunningAreaScope, kDockRunningAreaScope);
+        SetMenuItemInlineAction(menu, kDockRunningAreaAll, kDockRunningAreaScope, true, false, true);
+        SetMenuItemInlineAction(menu, kDockRunningAreaCurrent, kDockRunningAreaScope, true, false, true);
         SetMenuItemInlineAction(menu, kDockStartButton, kDockStartButton, startIconMenu != nullptr, false, startIconMenu != nullptr);
         if (startIconMenu)
         {
@@ -371,12 +411,12 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor)
         if (searchIconMenu)
         {
             SetMenuItemInlineAction(menu, reinterpret_cast<UINT_PTR>(searchIconMenu), kDockQuickSearchButton);
-            SetMenuItemIcon(menu, reinterpret_cast<UINT_PTR>(searchIconMenu), L"\uF690", MenuIconFont::FluentRegular);
+            SetMenuItemIcon(menu, reinterpret_cast<UINT_PTR>(searchIconMenu), L"\uF68F", MenuIconFont::FluentRegular);
         }
         for (const auto& [command, glyph] : dockActionIcons)
             SetMenuItemIcon(menu, command, glyph, MenuIconFont::FluentRegular);
         if (revealParent == menu)
-            SetMenuItemIcon(menu, reinterpret_cast<UINT_PTR>(revealMenu), L"\uE445", MenuIconFont::FluentRegular);
+            SetMenuItemIcon(menu, reinterpret_cast<UINT_PTR>(revealMenu), kBarEdgeGesture, MenuIconFont::FluentRegular);
     };
     if (includeStatusBar)
     {
@@ -386,57 +426,82 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor)
         AppendMenuW(root, MF_SEPARATOR, 0, nullptr);
         // Dock actions belong directly to the merged bar's settings level.
         const HMENU mergedMenu = menu;
-        const HMENU appearanceMenu = CreatePopupMenu();
-        if (!appearanceMenu)
-        {
-            DestroyMenu(menu); DestroyMenu(independentMenu); DestroyMenu(root); return nullptr;
-        }
         if (!AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(mergedMenu), _LW("settings.bars.mergedBar")))
-        { DestroyMenu(appearanceMenu); DestroyMenu(menu); DestroyMenu(independentMenu); DestroyMenu(root); return nullptr; }
+        { DestroyMenu(menu); DestroyMenu(independentMenu); DestroyMenu(root); return nullptr; }
         SetMenuItemIcon(root, kDockTaskManagerCommand, L"\uE49D", MenuIconFont::FluentRegular);
-        SetMenuItemIcon(root, reinterpret_cast<UINT_PTR>(mergedMenu), L"\uF587", MenuIconFont::FluentRegular);
-        if (!InsertMenuW(mergedMenu, 0, MF_BYPOSITION | MF_POPUP,
-            reinterpret_cast<UINT_PTR>(appearanceMenu), _LW("settings.bars.positionAndAppearance")))
-        { DestroyMenu(appearanceMenu); DestroyMenu(independentMenu); DestroyMenu(root); return nullptr; }
-        if (edgeRevealEnabled)
-            InsertMenuW(mergedMenu, 1, MF_BYPOSITION | MF_SEPARATOR, 0, nullptr);
-        SetMenuItemIcon(mergedMenu, reinterpret_cast<UINT_PTR>(appearanceMenu), L"\uF592", MenuIconFont::FluentRegular);
+        SetMenuItemIcon(root, reinterpret_cast<UINT_PTR>(mergedMenu), kMergedBar, MenuIconFont::FluentRegular);
+        AppendBarAddWidgetMenu(root);
         addDesktopStyles(root);
-        const HMENU heightMenu = CreatePopupMenu();
-        const HMENU iconMenu = CreatePopupMenu();
-        if (!heightMenu || !iconMenu)
-        {
-            if (heightMenu) DestroyMenu(heightMenu);
-            if (iconMenu) DestroyMenu(iconMenu);
-            DestroyMenu(independentMenu);
-            DestroyMenu(root);
-            return nullptr;
-        }
-        AppendMenuW(appearanceMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(heightMenu), _LW("settings.bars.height"));
-        AppendMenuW(appearanceMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(iconMenu), _LW("settings.bars.iconSize"));
+        UINT firstGroupCount = 0;
+        const auto insertMergedSubmenu = [&](const char* label, const wchar_t* glyph) -> HMENU {
+            const HMENU child = CreatePopupMenu();
+            if (!child) return nullptr;
+            if (!InsertMenuW(mergedMenu, firstGroupCount, MF_BYPOSITION | MF_POPUP,
+                reinterpret_cast<UINT_PTR>(child), _LW(label)))
+            { DestroyMenu(child); return nullptr; }
+            ++firstGroupCount;
+            SetMenuItemIcon(mergedMenu, reinterpret_cast<UINT_PTR>(child), glyph, MenuIconFont::FluentRegular);
+            return child;
+        };
+        const HMENU edgeMenu = mergedPositionMenu && canShowLayout
+            ? insertMergedSubmenu("statusBar.position", kBarPosition) : nullptr;
+        const HMENU heightMenu = insertMergedSubmenu("settings.bars.height", L"\uF66C"); // resize_20
+        const HMENU iconMenu = insertMergedSubmenu("settings.bars.iconSize", L"\uF462"); // grid_20
+        if (!heightMenu || !iconMenu || (mergedPositionMenu && canShowLayout && !edgeMenu))
+        { DestroyMenu(independentMenu); DestroyMenu(root); return nullptr; }
+        InsertMenuW(mergedMenu, firstGroupCount, MF_BYPOSITION | MF_SEPARATOR, 0, nullptr);
         for (UINT index = 0; index < std::size(kMergedBarHeights); ++index)
         {
             const auto label = std::to_wstring(kMergedBarHeights[index]);
             addChoice(heightMenu, kMergedBarHeightFirst + index, label.c_str(),
-                dockSettings_.mergedBarHeight == kMergedBarHeights[index], L"\uF8C4");
+                dockSettings_.mergedBarHeight == kMergedBarHeights[index]);
         }
         for (UINT index = 0; index < 3; ++index)
         {
             const auto label = std::to_wstring(kDockScalePercent[index]) + L"%";
             addChoice(iconMenu, kMergedDockScaleFirst + index, label.c_str(),
-                std::abs(dockSettings_.mergedIconScale * 100 - kDockScalePercent[index]) < .5f, L"\uF8C4");
+                std::abs(dockSettings_.mergedIconScale * 100 - kDockScalePercent[index]) < .5f);
         }
         AppendMenuW(mergedMenu, MF_SEPARATOR, 0, nullptr);
         if (!AppendMenuW(mergedMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(independentMenu), _LW("app.settings.dock_bar")))
         { DestroyMenu(independentMenu); DestroyMenu(root); return nullptr; }
-        SetMenuItemIcon(mergedMenu, reinterpret_cast<UINT_PTR>(independentMenu), L"\uF133", MenuIconFont::FluentRegular);
-        SetMenuItemIcon(appearanceMenu, reinterpret_cast<UINT_PTR>(heightMenu), L"\uF8C4", MenuIconFont::FluentRegular);
-        SetMenuItemIcon(appearanceMenu, reinterpret_cast<UINT_PTR>(iconMenu), L"\uF133", MenuIconFont::FluentRegular);
+        SetMenuItemIcon(mergedMenu, reinterpret_cast<UINT_PTR>(independentMenu), kDockBar, MenuIconFont::FluentRegular);
         bindFinalDockPresentation();
+        if (mergedPositionMenu) *mergedPositionMenu = edgeMenu;
         return root;
     }
     bindFinalDockPresentation();
     return menu;
+}
+
+bool DesktopApp::AppendDockSettingsSubmenu(HMENU parent, HMONITOR monitor)
+{
+    const HMENU settings = CreateDockContextMenu(false, monitor);
+    if (!settings) return false;
+    const auto id = reinterpret_cast<UINT_PTR>(settings);
+    if (!AppendMenuW(parent, MF_POPUP, id, _LW("app.settings.dock_bar")))
+    {
+        DestroyMenu(settings);
+        return false;
+    }
+    SetMenuItemIcon(parent, id, snowdesktop::menu_fluent_glyphs::kDockBar, MenuIconFont::FluentRegular);
+    return true;
+}
+
+bool DesktopApp::KeepDockContextMenuCommand(UINT command,
+    std::vector<snowdesktop::modern_menu::Item>& items, HMONITOR monitor)
+{
+    snowdesktop::BarMonitorVisibilityMenu visibility(snowdesktop::kDockMonitorVisibilityFirst,
+        generalSettings_.dockEnabled, dockSettings_.monitorScope, dockSettings_.monitorVisibility);
+    return visibility.Toggle(command, items, settingsController_.get()) ||
+        ApplyDockVisibilityMenuCommand(command, items, monitor);
+}
+
+bool DesktopApp::ExecuteDockSettingsSubmenuCommand(UINT command, HWND owner, HMONITOR monitor)
+{
+    if (command < kContextDockPositionBottom || command > kDockRunningAreaCurrent) return false;
+    ExecuteDockContextMenuCommand(command, owner, monitor);
+    return true;
 }
 
 void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
@@ -477,6 +542,16 @@ void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
     const HMONITOR monitor = MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST);
     HMENU menu = CreateDockContextMenu(merged, monitor);
     if (!menu) { ClearMenuIcons(); return; }
+    if (dock && !merged)
+    {
+        const bool hasDetailedSettings = RemoveMenu(menu, kContextDockDetailedSettings, MF_BYCOMMAND) != FALSE;
+        AppendBarAddWidgetMenu(menu);
+        if (hasDetailedSettings)
+        {
+            AppendMenuW(menu, MF_STRING, kContextDockDetailedSettings, _LW("app.dock.detailed"));
+            SetMenuItemIcon(menu, kContextDockDetailedSettings, L"\uF6A9", MenuIconFont::FluentRegular);
+        }
+    }
     const bool horizontalDivider = dock && dock->GetInsertionStyle() == BarStyle::HBar;
     if (separatorPosition || !separatorId.empty()) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     if (separatorPosition)
@@ -501,7 +576,14 @@ void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
         menu = root;
     }
     RestoreInteractionInputFocus();
-    const UINT command = ShowModernMenu(menu, screenPoint, hwnd_, true);
+    std::function<void()> applyWidget;
+    const UINT command = ShowBarWidgetContextMenu(menu, screenPoint, hwnd_,
+        merged ? AddWidgetSurface::MergedBar : AddWidgetSurface::Dock, monitor, true,
+        [&](UINT choice, auto& items) { return KeepDockContextMenuCommand(choice, items, monitor); },
+        applyWidget, nullptr, [this](auto& options) {
+            // Scope changes can remove the Dock window over which the menu opened.
+            if (controlHwnd_) options.zOrderOwner = controlHwnd_;
+        });
     DestroyMenu(menu);
     ClearMenuIcons();
     if (!merged) RestoreDesktopWindowLayer();
@@ -533,12 +615,100 @@ void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
         RequestLayoutSave();
         return;
     }
+    if (applyWidget) { applyWidget(); return; }
     if (!powerUserMenu || !snowdesktop::power_user_menu::Execute(command, ShellLaunchOwnerHwnd(hwnd_)))
         ExecuteDockContextMenuCommand(command, hwnd_, monitor);
 }
 
+bool DesktopApp::ApplyDockVisibilityMenuCommand(UINT command,
+    std::vector<snowdesktop::modern_menu::Item>& items, HMONITOR monitor)
+{
+    if (command >= kDockRunningAreaScope && command <= kDockRunningAreaCurrent)
+    {
+        ExecuteDockContextMenuCommand(command, hwnd_, monitor);
+        snowdesktop::modern_menu::VisitItems(items, [&](auto& item) {
+            if (item.command == kDockRunningAreaAll) item.checked = !dockSettings_.runningAreaCurrentMonitorOnly;
+            if (item.command == kDockRunningAreaCurrent) item.checked = dockSettings_.runningAreaCurrentMonitorOnly;
+        });
+        return true;
+    }
+    bool DockLayoutSettings::* layoutFlag = nullptr;
+    bool DockSettings::* sharedFlag = nullptr;
+    const char* enabledLabel = "app.interact.on";
+    const char* disabledLabel = "app.interact.off";
+    UINT action = command;
+    const auto role = BarRoleForMonitor(monitor);
+    switch (command)
+    {
+    case kDockStartButton:
+    case kDockQuickSearchButton:
+        layoutFlag = command == kDockStartButton ? &DockLayoutSettings::showWindowsButton :
+            &DockLayoutSettings::showQuickSearchButton;
+        enabledLabel = "app.interact.shown";
+        disabledLabel = "app.interact.hidden";
+        break;
+    case kDockShowWindowTitles:
+        sharedFlag = &DockSettings::showWindowTitles;
+        break;
+    case kDockWindowTitleScope:
+        sharedFlag = &DockSettings::windowTitlesOnlyMultiple;
+        enabledLabel = "settings.dock.windowTitles.multiple";
+        disabledLabel = "settings.dock.windowTitles.all";
+        break;
+    case kContextDockShowFrequentItems:
+    case kContextDockShowOnlyWhenSummoned:
+        if (role != BarMonitorRole::First) return false; // Existing monitor confirmation opens a dialog.
+        layoutFlag = command == kContextDockShowFrequentItems ? &DockLayoutSettings::showFrequentItems :
+            &DockLayoutSettings::showOnlyWhenSummoned;
+        break;
+    case kContextDockKeepWhenHiddenOn:
+    case kContextDockKeepWhenHiddenOff:
+        if (role != BarMonitorRole::First) return false;
+        layoutFlag = &DockLayoutSettings::keepWhenDesktopHidden;
+        // Use the live value for repeated toggles and keep the menu row's identity stable.
+        action = dockSettings_.keepWhenDesktopHidden ? kContextDockKeepWhenHiddenOff : kContextDockKeepWhenHiddenOn;
+        break;
+    case kDockRunningArea:
+        if (role == BarMonitorRole::First || DockLayoutForMonitor(monitor).showRunningArea) return false;
+        layoutFlag = &DockLayoutSettings::showRunningArea;
+        enabledLabel = "app.interact.shown";
+        disabledLabel = "app.interact.hidden";
+        break;
+    default:
+        return false;
+    }
+
+    ExecuteDockContextMenuCommand(action, hwnd_, monitor);
+    const bool value = layoutFlag ? DockLayoutForMonitor(monitor).*layoutFlag : dockSettings_.*sharedFlag;
+    const auto* label = _LW(value ? enabledLabel : disabledLabel);
+    snowdesktop::modern_menu::VisitItems(items, [&](auto& item) {
+        if (item.command != command) return;
+        const auto tab = item.label.find(L'\t');
+        if (tab == std::wstring::npos) item.label = label;
+        else item.label.replace(tab + 1, std::wstring::npos, label);
+        if (command == kContextDockShowFrequentItems)
+            item.glyph = value ? snowdesktop::menu_fluent_glyphs::kShowFrequent :
+                snowdesktop::menu_fluent_glyphs::kHideFrequent;
+    });
+    return true;
+}
+
 void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITOR monitor)
 {
+    if (command >= kDockRunningAreaScope && command <= kDockRunningAreaCurrent)
+    {
+        if (!settingsController_) return;
+        auto dock = settingsController_->Snapshot()->values.dock;
+        const bool currentOnly = command == kDockRunningAreaScope
+            ? !dock.runningAreaCurrentMonitorOnly : command == kDockRunningAreaCurrent;
+        if (dock.runningAreaCurrentMonitorOnly == currentOnly) return;
+        dock.runningAreaCurrentMonitorOnly = currentOnly;
+        settingsController_->UpdateDock(std::move(dock), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+        const auto result = settingsController_->FlushPending();
+        if (!result.Succeeded())
+            snowdesktop::operation_feedback::ShowMessageBox(owner, result.message.c_str(), L"SnowDesktop", MB_OK | MB_ICONERROR);
+        return;
+    }
     bool DockSettings::* setting = nullptr;
     switch (command)
     {
@@ -665,11 +835,27 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
             if (layout.position != position) set(_LW("app.dock.position"), &DockMonitorOverride::position, &DockLayoutSettings::position, position);
             return;
         }
-        if (command == kContextDockLayoutIsland || command == kContextDockLayoutEdge ||
-            command == kDockEdgeSpread || command == kDockEdgeCenter)
+        if (command == kDockMultiIsland || command == kDockSingleIsland)
         {
-            const bool attached = command != kContextDockLayoutIsland;
-            const bool chooseAlignment = command == kDockEdgeSpread || command == kDockEdgeCenter;
+            const bool single = command == kDockSingleIsland;
+            const bool changeAttachment = layout.edgeAttached;
+            const bool changeIslandMode = layout.singleIsland != single;
+            if (changeAttachment || changeIslandMode)
+            {
+                const auto setIslandMode = [=](auto& row) {
+                    if (changeAttachment) row.edgeAttached = false;
+                    if (changeIslandMode) row.singleIsland = single;
+                };
+                const bool inherited = (!changeAttachment || !stored.edgeAttached) &&
+                    (!changeIslandMode || !stored.singleIsland);
+                choose(_LW("settings.dock.islandMode"), inherited, setIslandMode, setIslandMode);
+            }
+            return;
+        }
+        const bool chooseAlignment = command == kDockEdgeSpread || command == kDockEdgeCenter;
+        if (chooseAlignment || command == kContextDockLayoutIsland || command == kContextDockLayoutEdge)
+        {
+            const bool attached = chooseAlignment || command == kContextDockLayoutEdge;
             const bool centered = command == kDockEdgeCenter;
             if (layout.edgeAttached != attached || (chooseAlignment && layout.edgeCentered != centered))
             {
@@ -733,8 +919,11 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
         layoutChanged = updated.position != dockSettings_.position;
         break;
     case kContextDockLayoutIsland:
+    case kDockMultiIsland:
+    case kDockSingleIsland:
         updated.edgeAttached = false;
-        layoutChanged = updated.edgeAttached != dockSettings_.edgeAttached;
+        if (command != kContextDockLayoutIsland) updated.singleIsland = command == kDockSingleIsland;
+        layoutChanged = updated.edgeAttached != dockSettings_.edgeAttached || updated.singleIsland != dockSettings_.singleIsland;
         break;
     case kContextDockLayoutEdge:
     case kDockEdgeSpread:
@@ -800,13 +989,6 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
         {
             updated.edgeRevealGesture = static_cast<int>(command - kDockRevealGestureFirst);
             layoutChanged = updated.edgeRevealGesture != dockSettings_.edgeRevealGesture;
-        }
-        else if (command >= kDockMonitorScopeFirst && command < kDockMonitorScopeFirst + 3)
-        {
-            updated.monitorScope = static_cast<DockMonitorScope>(command - kDockMonitorScopeFirst);
-            updated.monitorVisibility = kDefaultBarMonitorVisibility;
-            layoutChanged = updated.monitorScope != dockSettings_.monitorScope ||
-                updated.monitorVisibility != dockSettings_.monitorVisibility;
         }
         else if (command >= kDockScaleFirst && command < kDockScaleFirst + std::size(kDockScalePercent))
         {

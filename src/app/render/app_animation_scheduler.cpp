@@ -25,20 +25,19 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
     NormalizeGeneralAnimationSettings(generalSettings_);
     NormalizeDockSettings(dockSettings_);
     if (systemChanged) (void)motion::SystemAnimationsEnabled(true);
-    const bool transitionChanged = systemChanged ||
-        motion::detail::mode.load() != generalSettings_.animationMode ||
-        motion::detail::popupEffect.load() != generalSettings_.popupAnimationEffect ||
-        motion::detail::speed.load() != generalSettings_.animationSpeed;
-    const bool windowChanged = transitionChanged ||
-        motion::RuntimeWindowEffect() != dockSettings_.windowEffect;
-    const bool pageNotifyPolicyChanged =
-        motion::detail::mode.load() != generalSettings_.animationMode ||
-        motion::detail::popupEffect.load() != generalSettings_.popupAnimationEffect ||
-        motion::detail::speed.load() != generalSettings_.animationSpeed;
+    const bool modeChanged = motion::detail::mode.load() != generalSettings_.animationMode;
+    const bool popupChanged = motion::detail::popupEffect.load() != generalSettings_.popupAnimationEffect;
+    const bool speedChanged = motion::detail::speed.load() != generalSettings_.animationSpeed;
+    const bool frameLimitChanged = motion::detail::frameLimit.load() != generalSettings_.animationFrameLimit;
+    const int windowEffect = snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::WindowMinimize)
+        ? dockSettings_.windowEffect : 0;
+    const bool windowBehaviorChanged = systemChanged || modeChanged || motion::RuntimeWindowEffect() != windowEffect;
+    const bool pageNotifyPolicyChanged = modeChanged || popupChanged || speedChanged;
+    const bool transitionChanged = systemChanged || pageNotifyPolicyChanged;
     motion::SetRuntimePreferences(generalSettings_.animationMode,
         generalSettings_.popupAnimationEffect, generalSettings_.animationSpeed,
         generalSettings_.animationFrameLimit, generalSettings_.animationEnergySaver,
-        generalSettings_.animationOnBattery, (snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::WindowMinimize) ? dockSettings_.windowEffect : 0),
+        generalSettings_.animationOnBattery, windowEffect,
         static_cast<int>(dockSettings_.position));
 
     const bool fade = generalSettings_.popupAnimationEffect == motion::Fade;
@@ -47,7 +46,7 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
     popupAnimation_.Configure(fade, durationScale *
         (popupWidget && UsesCollectionPopupFan(*popupWidget) ? 2.4 : 1.0),
         !(popupWidget && UsesCollectionPopupFan(*popupWidget)));
-    luaWidgetPanelAnimation_.Configure(fade, durationScale, true);
+    luaWidgetPanelAnimation_.Configure(fade && !luaWidgetPanelRequest_.barPopupEdge, durationScale, true);
 
     // Finish the old timeline when its duration/effect changes.
     // Closing finalizers also preserve queued actions and pending popup opens.
@@ -73,7 +72,7 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
             }
         }
     }
-    if (windowChanged)
+    if (transitionChanged || windowBehaviorChanged)
     {
         if (quickNavigation_->animation.IsAnimating())
         {
@@ -90,8 +89,13 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
     ConfigureQuickNavigationAnimation();
     if (widgetEngine_)
         widgetEngine_->ApplyHostAnimationPreferences();
-    if (windowChanged && dockWindowTransition_)
+    if (windowBehaviorChanged && dockWindowTransition_)
         dockWindowTransition_->CompleteImmediately();
+    if (windowEdgeReveal_)
+    {
+        if (windowBehaviorChanged) ResetWindowEdgeReveal();
+        if (windowBehaviorChanged || speedChanged || frameLimitChanged) UpdateDockExternalMinimizeTargets();
+    }
     if (!motion::RuntimeAnimationsEnabled() || !HasDockLaunchAnimation())
     {
         dockLaunchBounces_.clear();
@@ -215,6 +219,8 @@ void DesktopApp::EnsureUiAnimationFrame()
                             InvalidateRect(hwnd_, &dirty, FALSE);
                             UpdateFloatingPopupWindowBounds(true);
                         }
+                        else if (luaWidgetPanelRequest_.barPopupEdge)
+                            UpdateFloatingPopupWindowBounds(true);
                         else if (
                             UpdateLuaWidgetPanelCompositionAnimation(false))
                         {
@@ -293,7 +299,9 @@ void DesktopApp::EnsureUiAnimationFrame()
                     auto* dock = dynamic_cast<DockContainer*>(container.get());
                     if (!dock || !dock->IsMagnificationAnimating()) continue;
                     const bool hosted = FindPersistentDockHost(dock) != nullptr;
-                    const RECT previous = !hosted && dock->IsTitleTransitioning() ? dock->GetInteractiveBounds() : RECT{};
+                    const RECT previous = !hosted &&
+                        (dock->IsTitleTransitioning() || dock->IsRunningMonitorTransitioning() || dock->UsesSingleIsland())
+                        ? dock->GetInteractiveBounds() : RECT{};
                     if (!dock->AdvanceMagnificationAnimation(nowMilliseconds)) continue;
                     if (hosted)
                     {
@@ -397,6 +405,8 @@ void DesktopApp::EnsureUiAnimationFrame()
                                 floatingDockHwnd_, &update, FALSE))
                         {
                             ValidateRect(floatingDockHwnd_, &update);
+                            UnionRect(&floatingDockHost_->paintDamage, &update,
+                                &floatingDockHost_->pendingWidgetDamage);
                             if (!RenderFloatingDockCompositionFrame(
                                     *floatingDockHost_))
                             {
@@ -459,6 +469,7 @@ void DesktopApp::UpdateListTitleHover()
     const auto* open = GetOpenPopupWidget();
     if (!PtInRect(&listTitleHoverRect_, lastMousePoint_) || dragSession_.IsActive() ||
         HasActiveContextMenuSession() || renameController_.IsActive() ||
+        IsPointOccludedByLuaWidgetPanel(lastMousePoint_) ||
         !snowdesktop::animation::RuntimeAnimationsEnabled() ||
         (listTitleHoverPopup_ ? (!IsCollectionPopupInteractive() || !open || open->id != listTitleHoverOwner_) :
             (FindWidgetIndexById(listTitleHoverOwner_) >= widgets_.size() ||
@@ -473,6 +484,7 @@ std::optional<float> DesktopApp::ResolveListTitleHover(const std::wstring& owner
     if (owner.empty() || !PtInRect(&viewport, lastMousePoint_)) return std::nullopt;
     if (textWidth <= width + 0.5f || dragSession_.IsActive() || HasActiveContextMenuSession() ||
         renameController_.IsActive() || !snowdesktop::animation::RuntimeAnimationsEnabled() ||
+        IsPointOccludedByLuaWidgetPanel(lastMousePoint_) ||
         (popup ? !IsCollectionPopupInteractive() : IsPointOccludedByOpenPopup(lastMousePoint_)))
     {
         if (listTitleHoverOwner_ == owner && listTitleHoverPopup_ == popup) ClearListTitleHover();

@@ -5,6 +5,8 @@
 struct lua_State;
 
 int lua_ResourceImage(lua_State* state);
+int lua_ResourceCreateImage(lua_State* state);
+int lua_ResourceUpdateImage(lua_State* state);
 int lua_ResourceFont(lua_State* state);
 int lua_ResourceStatus(lua_State* state);
 int lua_DrawIcon(lua_State* state);

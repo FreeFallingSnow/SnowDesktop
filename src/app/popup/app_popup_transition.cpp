@@ -234,7 +234,7 @@ ClearDockFolderPopupDragSourceSnapshot()
 
 void DesktopApp::OpenCollectionPopupAt(size_t widgetIndex,
     POINT anchorPoint, const std::wstring& categoryId,
-    bool closingStartedByCurrentPress)
+    bool closingStartedByCurrentPress, HWND menuReturnForeground)
 {
     {
         wchar_t message[320]{};
@@ -305,6 +305,8 @@ void DesktopApp::OpenCollectionPopupAt(size_t widgetIndex,
                 widgets_[widgetIndex].id,
                 anchorPoint,
                 categoryId,
+                {},
+                menuReturnForeground,
             };
         ContinueCollectionPopupSwitch();
         return;
@@ -312,6 +314,7 @@ void DesktopApp::OpenCollectionPopupAt(size_t widgetIndex,
         ExistingSourceAction::ReopenExisting:
         pendingCollectionPopupOpen_.reset();
         AdvanceFloatingPopupContentGeneration();
+        collectionPopupMenuReturnForeground_ = menuReturnForeground;
         StartCollectionPopupAnimation(true);
         InvalidateCollectionPopupAnimation(true);
         return;
@@ -333,6 +336,7 @@ void DesktopApp::OpenCollectionPopupAt(size_t widgetIndex,
     // press which requested this popup cannot dismiss the newly published
     // content after its release handler returns.
     AdvanceFloatingPopupContentGeneration();
+    collectionPopupMenuReturnForeground_ = menuReturnForeground;
 
     HMONITOR deferredDockPromotion = nullptr;
     if (DockContainer* dock =

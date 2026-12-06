@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lua_runtime.h"
+#include "widget_host_requests.h"
 #include "widget_layout_context.h"
 #include "widget_logical_slot.h"
 #include "widget_lua_lifecycle.h"
@@ -37,6 +38,21 @@ extern "C" {
 #include <utility>
 #include <vector>
 
+struct WidgetBarPresentation
+{
+    std::wstring statusGlyph;
+    std::wstring title;
+    bool statusShortcut = false;
+    bool statusContent = false;
+    bool statusIcon = false;
+    bool statusPanel = false;
+    bool dock = false;
+    int panelWidth = 360;
+    int panelHeight = 200;
+    std::uint64_t statusRevision = 0;
+    std::uint64_t dockRevision = 0;
+};
+
 /**
  * @struct LuaWidget
  * @brief 运行时小部件实例的完整状态描述
@@ -50,6 +66,49 @@ extern "C" {
  */
 struct LuaWidget
 {
+    using NativeMarqueeText = snowdesktop::widget_runtime::NativeMarqueeText;
+
+    struct NativeMarqueeSurface
+    {
+        Microsoft::WRL::ComPtr<ID2D1Device> commandDevice;
+        Microsoft::WRL::ComPtr<ID2D1CommandList> staticCommands;
+        std::vector<NativeMarqueeText> marquees;
+        std::vector<NativeMarqueeText> pendingMarquees;
+        std::chrono::steady_clock::time_point lastAdvance{};
+        bool collecting = false;
+        bool framePending = false;
+        bool requiresLuaRender = true;
+        bool compositionManaged = false;
+    };
+    struct BarMeasurement
+    {
+        std::uint64_t revision = 0;
+        UINT dpi = 0;
+        int thickness = 0;
+        bool vertical = false;
+        int length = 0;
+    };
+    struct BarView
+    {
+        snowdesktop::widget_runtime::ViewNode tree;
+        snowdesktop::widget_runtime::ViewLayoutCache layout;
+        snowdesktop::widget_runtime::ViewTransitionRuntime transitions;
+        std::unordered_map<std::string, int> offsets;
+    };
+
+    struct BarFrame
+    {
+        RECT bounds{};
+        UINT dpi = USER_DEFAULT_SCREEN_DPI;
+        bool vertical = false;
+        snowdesktop::widget_runtime::WidgetInteractionRegions regions;
+        int contentTheme = -1;
+        std::optional<NativeMarqueeSurface> marquee;
+        std::unique_ptr<BarView> view;
+        std::string focusedKey;
+        std::uint64_t contentRevision = 0;
+    };
+
     struct ApplicationReference
     {
         std::string catalogId;
@@ -157,20 +216,6 @@ struct LuaWidget
         std::string itemId;
     };
 
-    using NativeMarqueeText = snowdesktop::widget_runtime::NativeMarqueeText;
-
-    struct NativeMarqueeSurface
-    {
-        Microsoft::WRL::ComPtr<ID2D1Device> commandDevice;
-        Microsoft::WRL::ComPtr<ID2D1CommandList> staticCommands;
-        std::vector<NativeMarqueeText> marquees;
-        std::vector<NativeMarqueeText> pendingMarquees;
-        std::chrono::steady_clock::time_point lastAdvance{};
-        bool collecting = false;
-        bool framePending = false;
-        bool requiresLuaRender = true;
-        bool compositionManaged = false;
-    };
     std::wstring widgetId;               ///< 小部件实例唯一 ID
     std::string packageId;                ///< 组件包 UUID
     std::filesystem::path packageRoot;    ///< 已校验组件包根目录
@@ -187,16 +232,26 @@ struct LuaWidget
     int ref = LUA_NOREF;                 ///< Lua 注册表引用，LUA_NOREF 表示无效
     bool valid = false;                  ///< 是否已成功加载且可执行
     bool customStyle = false;            ///< 是否启用了自定义主题样式
+    bool lockAppearance = false;
     bool followPersonalizationDefault = false; ///< 尚未保存外观状态时是否默认跟随全局
     bool hasBackgroundLayer = false;     ///< 是否声明桌面装饰背景层
+    WidgetBarPresentation barPresentation;
+    std::unordered_map<HMONITOR, BarFrame> dockFrames;
+    std::unordered_map<HMONITOR, BarFrame> statusBarFrames;
+    std::unordered_map<HMONITOR, BarMeasurement> dockMeasurements, statusBarMeasurements;
+    bool barVisible = false;
     snowdesktop::widget_runtime::WidgetOutline outline;
     LuaWidgetTheme theme;                ///< 自定义主题配置（当 customStyle 为 true 时生效）
     LuaWidgetPreviewDataState previewDataState =
         LuaWidgetPreviewDataState::Ready; ///< 作者预览的确定性数据状态
     LuaWidgetSurfaceContext surfaceContext; ///< 当前显示器、工作区与 DPI 摘要
+    HMONITOR statusBarPanelMonitor = nullptr;
+    UINT statusBarPanelDpi = 0;
     std::vector<LuaWidgetManifest::Setting> scriptSettings; ///< Lua 顶层声明式设置
     std::vector<LuaWidgetManifest::SettingGroup> scriptSettingGroups; ///< Lua 顶层设置分组
     std::vector<LuaWidgetManifest::SettingPreset> scriptPresets; ///< Lua 顶层声明式预设
+    bool sourceMissing = false;
+    std::optional<FILETIME> lastReloadAttempt;
     FILETIME lastModified = {};          ///< 脚本文件最后修改时间，用于变更检测
     RECT lastBounds{};                   ///< 最后一次渲染时的边界矩形
     RECT panelBounds{};                  ///< 最后一次面板渲染时的边界矩形
@@ -207,7 +262,9 @@ struct LuaWidget
     bool keepRuntimeActiveForHiddenPage = false;
     bool desktopOccluded = false;
     bool desktopOcclusionResumePending = false;
+    bool HasVisibleAuxiliarySurface() const noexcept { return panelActive || barVisible; }
     bool hostVisible = false;
+    bool hostSamplingPaused = false;
     bool usesSystemSnapshot = false;
     bool usesMediaSnapshot = false;
     double lastCallbackMs = 0.0;
@@ -233,6 +290,14 @@ struct LuaWidget
     std::unordered_map<std::string, ApplicationReference>
         applicationReferences;
     std::unordered_map<std::string, ItemReference> itemReferences;
+    // Read-only render projection of DesktopWidget::itemKeys. Never persisted by Lua.
+    std::vector<std::wstring> collectionKeys;
+    std::wstring collectionOwnerId;
+    bool nativeCollectionAttached = false;
+    std::uint64_t collectionLayoutRevision = 0;
+    std::uint64_t collectionShellRevision = 0;
+    snowdesktop::widget_runtime::LogicalSlotSnapshot collectionPresentation;
+    std::unordered_map<std::string, LuaCollectionIconSource> collectionIcons;
     std::vector<std::pair<std::string, std::string>> clipboardPathReferences;
     snowdesktop::widget_runtime::LogicalSlotModel logicalSlots;
     snowdesktop::widget_runtime::LogicalSlotHistory logicalSlotHistory;
@@ -264,7 +329,9 @@ struct LuaWidget
     bool panelFrameOpen = false;
     std::string backgroundLayerError;
     std::uint64_t runtimeToken = 0;
+    std::string sharedWorkScope;
     bool preview = false;
+    bool usePageIndicatorHost = false;
     std::unordered_map<std::string, std::string> previewStorage;
     snowdesktop::widget_runtime::WidgetLuaLifecycle lifecycle;
 };

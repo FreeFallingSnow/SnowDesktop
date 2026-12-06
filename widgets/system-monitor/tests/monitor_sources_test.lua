@@ -30,15 +30,22 @@ return {
         assert(f.created["system.gpu"] == 1)
         assert(f.handles.gpu.options.whenHidden == "pause")
         assert(f.handles.gpu.options.includeDetails == true)
+        assert(not f.handles.gpuTelemetry)
         f.cards.gpu = false
         f.reconcile()
         assert(f.handles.gpu and not f.removed["system.gpu"])
         f.cards.vram = false
         f.reconcile()
         assert(not f.handles.gpu and f.removed["system.gpu"] == 1)
+        f.cards.gpu_temperature = true
+        f.reconcile()
+        assert(f.handles.gpu and f.handles.gpuTelemetry)
+        assert(f.handles.gpuTelemetry.options.whenHidden == "pause")
+        f.cards.gpu_temperature = false
+        f.reconcile()
         f.cards.gpu = true
         f.reconcile()
-        assert(f.created["system.gpu"] == 2)
+        assert(f.created["system.gpu"] == 3 and f.removed["system.gpu.telemetry"] == 1)
     end,
     ["hidden cards do not acquire sources and network releases both topics"] = function()
         local f = fixture()

@@ -214,7 +214,7 @@ function Get-CandidateRuntimeFiles($Context,[string]$Action) {
             $relative=if($file.PSObject.Properties['buildPath'] -and $file.buildPath){$file.buildPath}else{$file.path}
             [void]$files.Add((Get-CandidateRelativePath $relative))
         }
-        foreach($name in @('SnowDesktop.exe','snowwidget.exe','SnowDesktop.deployment.json')){
+        foreach($name in @('SnowDesktop.exe','snowwidget.exe','SnowDesktop.deployment.json','THIRD_PARTY_NOTICES.md')){
             if(-not [IO.File]::Exists((Resolve-CandidatePath $output $name))){throw 'Completed product build is missing its required runtime.'}
             [void]$files.Add($name)
         }

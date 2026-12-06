@@ -189,6 +189,8 @@ void DesktopApp::LoadLayoutSlots()
         generalSettings_.dockEnabled = *document.dockEnabled;
     if (document.dockLayout)
         static_cast<DockLayoutSettings&>(dockSettings_) = *document.dockLayout;
+    if (document.dockMonitorVisibility)
+        dockSettings_.monitorVisibility = *document.dockMonitorVisibility;
 
     const std::optional<float> savedItemFontSizeCu =
         snowdesktop::font_cu_rules::ResolveStoredSize(
@@ -418,6 +420,13 @@ void DesktopApp::LoadLayoutSlots()
         widget.sourceFolderPath = Utf8ToWide(saved.sourceFolderPath);
         widget.sourceDesktopItemKey = Utf8ToWide(saved.sourceDesktopItemKey);
         widget.packageId = Utf8ToWide(saved.packageId);
+        if (widget.type == DesktopWidgetType::LuaScript)
+        {
+            const auto manifest = widget.packageId.empty() ? LuaWidgetManifest{} : WidgetEngine::GetWidgetManifest(widget.packageId);
+            widget.collectionRenderer = saved.collectionRenderer || manifest.extendsCollection;
+            widget.acceptsStorageSources = manifest.acceptsStorageSources;
+        }
+        if (SupportsStorageRenderer(widget.type)) widget.collectionRendererId = Utf8ToWide(saved.collectionRendererId);
         widget.packageSourceProvider = Utf8ToWide(
             saved.packageSourceProvider);
         widget.packageSourceExternalItemId = Utf8ToWide(
@@ -1070,10 +1079,16 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
         savedPageRows_[page.id] = page.rows;
     }
 
+    std::unordered_set<std::wstring> unusedDragPages;
+    if (!temporaryDragPageGuides_.empty())
+        for (const auto& widget : widgets_)
+            if (temporaryDragPageGuides_.contains(widget.id) &&
+                !savedPageNames_.contains(widget.gridCell.pageId) && !PageHasContent(widget.gridCell.pageId, false))
+                unusedDragPages.insert(widget.gridCell.pageId);
     std::vector<std::wstring> pagesToWrite;
     pagesToWrite.reserve(savedPageIds_.size());
     for (const auto& pageId : savedPageIds_)
-        if (!pageId.empty() && pageId != kDockPageId)
+        if (!pageId.empty() && pageId != kDockPageId && !unusedDragPages.contains(pageId))
             pagesToWrite.push_back(pageId);
     if (pagesToWrite.empty() && !gridPages_.empty())
     {
@@ -1116,7 +1131,7 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
          << ",\n  \"firstPageMonitor\": \"" << JsonEscapeUtf8(firstPageMonitorId_)
          << "\",\n  \"lastPageMonitor\": \""  << JsonEscapeUtf8(lastPageMonitorId_)
          << "\",\n  \"dockEnabled\": " << (generalSettings_.dockEnabled ? "true" : "false")
-         << ",\n  \"dockLayout\": " << snowdesktop::layout_storage::SerializeDockLayout(dockSettings_)
+         << ",\n  \"dockLayout\": " << snowdesktop::layout_storage::SerializeDockLayout(dockSettings_, dockSettings_.monitorVisibility)
          << ",\n  \"iconOverrides\": " << overrides.str()
          << ",\n  \"iconBeautifyOverrides\": " << appearances.str()
          << ",\n  \"missingIconTargets\": " << snowdesktop::layout_storage::SerializeMissingIconTargets(missingIcons)
@@ -1237,12 +1252,15 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background)
     snowdesktop::widget_source_capture::CaptureForSave(widgets_,
         WidgetEngine::ListWidgetPackages, WideToUtf8, Utf8ToWide,
         snowdesktop::SnowDesktopSteamCommunityItemUrl);
-    for (size_t i = 0; i < widgets_.size(); ++i)
+    bool firstWidget = true;
+    for (const auto& widget : widgets_)
     {
-        const DesktopWidget& w = widgets_[i];
-        snowdesktop::widget_layout_codec::Write(file, w, JsonEscapeUtf8, WideToUtf8);
-        file << (i + 1 == widgets_.size() ? "\n" : ",\n");
+        if (temporaryDragPageGuides_.contains(widget.id)) continue;
+        if (!firstWidget) file << ",\n";
+        firstWidget = false;
+        snowdesktop::widget_layout_codec::Write(file, widget, JsonEscapeUtf8, WideToUtf8);
     }
+    if (!firstWidget) file << "\n";
     file << "  ],\n  \"dockEntries\": [\n";
     auto orderedDockEntries = snowdesktop::dock_folder_rules::EntriesInUserOrder(dockEntries_);
     if (dragSession_.DockOrderPreview() == DragSession::DockFreeOrderPreview::AddedQuickSearch)

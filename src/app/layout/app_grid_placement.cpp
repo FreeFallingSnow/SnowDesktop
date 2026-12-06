@@ -135,6 +135,7 @@ void DesktopApp::RelayoutDisplacedItems()
     for (size_t i = 0; i < widgets_.size(); ++i)
     {
         auto& widget = widgets_[i];
+        if (!snowdesktop::grid_occupancy::ReservesCells(widget) || widget.barPlacement.ReplacesDesktop()) continue;
         const bool dockExclusive =
             IsDockExclusiveWidgetId(widget.id);
         if (!snowdesktop::item_layout_rules::

@@ -77,7 +77,15 @@ void ContinuousNumberBinding::Bind(const muxc::Slider& slider,
             callbacks_.update(SettingsUpdateMode::Preview, value);
     });
 
-    sliderChanged_ = slider_.ValueChanged([this](const auto&, const auto&) {
+    const auto refreshReset = [this, defaultValue] {
+        if (reset_)
+            reset_.IsEnabled(std::isfinite(defaultValue) &&
+                slider_.Value() != QuantizeNumericValue(defaultValue,
+                    slider_.Minimum(), slider_.Maximum(), slider_.StepFrequency()));
+    };
+    refreshReset();
+    sliderChanged_ = slider_.ValueChanged([this, refreshReset](const auto&, const auto&) {
+        refreshReset();
         if (!CanSynchronize()) return;
         const double value = slider_.Value();
         *synchronizingPair_ = true;

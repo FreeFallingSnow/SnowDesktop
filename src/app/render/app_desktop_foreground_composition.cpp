@@ -173,10 +173,8 @@ bool DesktopApp::RenderDesktopForegroundComposition(
         dcompUpdate = &clippedUpdate;
     }
 
-    // A popup close may reveal a tooltip outside the requested Dock/popup
-    // area. Discover that content in the normal draw, then repair the surface
-    // before the caller commits content and native glass. Existing tooltips
-    // are included up front, so ordinary pointer paints remain one pass.
+    // Tooltips and bar widget placement can change outside the requested
+    // update. Repair the old and new overlay pixels before the scene commits.
     for (int pass = 0; pass < 3; ++pass)
     {
         desktopForegroundTooltipDamage_.BeginDraw();

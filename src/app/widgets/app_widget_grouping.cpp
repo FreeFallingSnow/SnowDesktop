@@ -1,4 +1,6 @@
 #include "app/app.h"
+#include "widgets/collection_renderer_binding.h"
+#include "widgets/storage_folder_picker.h"
 #include "widgets/lua_stack.h"
 #include "widgets/widget_group_membership.h"
 #include "common/l10n.h"
@@ -16,6 +18,7 @@
 #include "steam/steam_app_identity.h"
 #include "drag_drop/desktop_widget_icon_drop_rules.h"
 #include "widgets/widget_group_drop.h"
+#include "layout/grid_occupancy.h"
 #include "layout/widget_displacement.h"
 
 #include <objbase.h>
@@ -49,11 +52,7 @@ size_t DesktopApp::FindFileGroupIndexForChild(
 bool DesktopApp::IsGroupedWidget(
     const DesktopWidget& widget) const
 {
-    if (widget.type == DesktopWidgetType::LuaScript && snowdesktop::lua_stack::Owner(widgets_, widget.id) < widgets_.size()) return true;
-    if (IsGroupedCollection(widget)) return true;
-    return (widget.type == DesktopWidgetType::FileCategories ||
-            widget.type == DesktopWidgetType::FolderMapping) &&
-        FindFileGroupIndexForChild(widget.id) < widgets_.size();
+    return snowdesktop::widget_groups::HasOwner(widgets_, widget);
 }
 
 DesktopWidget* DesktopApp::ResolveWidgetContentViewData(DesktopWidget* widget) const
@@ -81,7 +80,7 @@ std::wstring DesktopApp::MakeNewWidgetId() const
 
 void DesktopApp::CaptureWidgetPackageSource(DesktopWidget& widget) const
 {
-    if (widget.type != DesktopWidgetType::LuaScript ||
+    if (!widget.HasLuaRenderer() ||
         widget.packageId.empty())
         return;
     const auto source = WidgetEngine::GetWidgetPackageSource(
@@ -90,33 +89,36 @@ void DesktopApp::CaptureWidgetPackageSource(DesktopWidget& widget) const
         WideToUtf8, Utf8ToWide, snowdesktop::SnowDesktopSteamCommunityItemUrl);
 }
 
+bool DesktopApp::ResolveLuaStackGridLimits(DesktopWidget& widget) const
+{
+    widget.minGridSpan = { 1, 1 };
+    widget.maxGridSpan = { 0, 0 };
+    int maxC = (std::numeric_limits<int>::max)(), maxR = maxC;
+    for (const auto& id : widget.childWidgetIds)
+    {
+        const size_t child = FindWidgetIndexById(id);
+        if (child >= widgets_.size()) return false;
+        DesktopWidget limits;
+        if (!ResolveStackMemberGridLimits(widgets_[child], limits)) return false;
+        widget.minGridSpan.columns = std::max(widget.minGridSpan.columns, limits.minGridSpan.columns);
+        widget.minGridSpan.rows = std::max(widget.minGridSpan.rows, limits.minGridSpan.rows);
+        if (limits.maxGridSpan.columns) maxC = std::min(maxC, limits.maxGridSpan.columns);
+        if (limits.maxGridSpan.rows) maxR = std::min(maxR, limits.maxGridSpan.rows);
+    }
+    if (maxC < widget.minGridSpan.columns || maxR < widget.minGridSpan.rows) return false;
+    widget.maxGridSpan = {maxC == (std::numeric_limits<int>::max)() ? 0 : maxC,
+        maxR == (std::numeric_limits<int>::max)() ? 0 : maxR};
+    return true;
+}
+
 void DesktopApp::ConfigureWidgetGridLimits(DesktopWidget& widget) const
 {
     widget.minGridSpan = { 1, 1 };
     widget.maxGridSpan = { 0, 0 };
-
     if (widget.type == DesktopWidgetType::LuaStack)
     {
-        int maxC = (std::numeric_limits<int>::max)(), maxR = maxC;
-        bool available = true;
-        for (const auto& id : widget.childWidgetIds)
-        {
-            const size_t child = FindWidgetIndexById(id);
-            if (child >= widgets_.size()) { available = false; continue; }
-            const auto& member = widgets_[child];
-            const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(widgetEngine_.get(), id);
-            std::optional<LuaWidgetManifest> unloaded;
-            if (!manifest) manifest = &unloaded.emplace(WidgetEngine::GetWidgetManifest(member.packageId));
-            if (!manifest->hasManifest) { available = false; continue; }
-            widget.minGridSpan.columns = std::max(widget.minGridSpan.columns, manifest->minColumns);
-            widget.minGridSpan.rows = std::max(widget.minGridSpan.rows, manifest->minRows);
-            if (manifest->maxColumns) maxC = std::min(maxC, manifest->maxColumns);
-            if (manifest->maxRows) maxR = std::min(maxR, manifest->maxRows);
-        }
-        if (!available || maxC < widget.minGridSpan.columns || maxR < widget.minGridSpan.rows)
+        if (!ResolveLuaStackGridLimits(widget))
             widget.minGridSpan = widget.maxGridSpan = widget.gridSpan;
-        else widget.maxGridSpan = {maxC == (std::numeric_limits<int>::max)() ? 0 : maxC,
-            maxR == (std::numeric_limits<int>::max)() ? 0 : maxR};
         return;
     }
 
@@ -127,7 +129,7 @@ void DesktopApp::ConfigureWidgetGridLimits(DesktopWidget& widget) const
     {
         widget.minGridSpan = { 2, 2 };
     }
-    else if (widget.type == DesktopWidgetType::LuaScript && !widget.packageId.empty())
+    else if (widget.HasLuaRenderer() && !widget.packageId.empty())
     {
         LuaWidgetManifest manifest = WidgetEngine::GetWidgetManifest(widget.packageId);
         widget.minGridSpan = {
@@ -139,6 +141,20 @@ void DesktopApp::ConfigureWidgetGridLimits(DesktopWidget& widget) const
             std::max(0, manifest.maxRows)
         };
     }
+}
+
+std::optional<GridSpan> DesktopApp::ResolveBarWidgetDesktopSpan(const DesktopWidget& widget, const GridPage* page) const
+{
+    if (widget.type != DesktopWidgetType::LuaStack ||
+        !snowdesktop::IsDockWidgetPosition(widget.barPlacement.position)) return widget.gridSpan;
+    DesktopWidget limits;
+    limits.type = DesktopWidgetType::LuaStack;
+    limits.childWidgetIds = widget.childWidgetIds;
+    if (!ResolveLuaStackGridLimits(limits)) return {};
+    const int columns = page ? page->columns : (std::numeric_limits<int>::max)();
+    const int rows = page ? page->rows : (std::numeric_limits<int>::max)();
+    if (columns < limits.minGridSpan.columns || rows < limits.minGridSpan.rows) return {};
+    return snowdesktop::widget_displacement::ClampSpan(limits, widget.gridSpan, columns, rows);
 }
 
 GridSpan DesktopApp::ClampWidgetGridSpan(const DesktopWidget& widget, GridSpan span,
@@ -192,10 +208,8 @@ void DesktopApp::AddWidgetToGrid(DesktopWidget&& widget, GridSpan span)
 
     std::unordered_set<std::wstring> usedSlots;
     for (const auto& w : widgets_)
-        if (!IsGroupedWidget(w) &&
-            !(w.type == DesktopWidgetType::Guide &&
-                w.gridCell.pageId == cell.pageId))
-            MarkGridArea(usedSlots, w.gridCell, w.gridSpan);
+        if (!IsGroupedWidget(w))
+            snowdesktop::grid_occupancy::MarkWidget(usedSlots, w);
     for (const auto& item : items_)
     {
         if (item.name.empty() || IsItemInAnyWidget(item) ||
@@ -267,6 +281,9 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
 {
     using snowdesktop::component_preview::ApplyKind;
     if (settings.kind == ApplyKind::None) return {};
+    const bool directBar = settings.barPosition != snowdesktop::WidgetBarPosition::Desktop;
+    if (directBar && (settings.kind != ApplyKind::LuaScript || settings.packageId.empty() ||
+        !widgetEngine_ || DeferBarWidgetPreviewApply(screenPoint, settings))) return {};
 
     lastContextMenuScreenPoint_ = screenPoint;
     GridSpan span{
@@ -297,50 +314,16 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
     case ApplyKind::FileGroup: buildNativeStorage(DesktopWidgetType::FileGroup); break;
     case ApplyKind::FileCategories: buildNativeStorage(DesktopWidgetType::FileCategories); break;
     case ApplyKind::FolderMapping:
-    {
-        std::wstring folderPath;
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        IFileOpenDialog* dialog = nullptr;
-        if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr,
-                CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
-        {
-            dialog->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-            dialog->SetTitle(_LW("app.interact.select_folder"));
-            if (SUCCEEDED(snowdesktop::operation_feedback::ShowModalWindow(dialog, hwnd_)))
-            {
-                IShellItem* item = nullptr;
-                if (SUCCEEDED(dialog->GetResult(&item)))
-                {
-                    PWSTR path = nullptr;
-                    if (SUCCEEDED(item->GetDisplayName(
-                            SIGDN_FILESYSPATH, &path)))
-                    {
-                        folderPath = path;
-                        CoTaskMemFree(path);
-                    }
-                    item->Release();
-                }
-            }
-            dialog->Release();
-        }
-        CoUninitialize();
-        if (folderPath.empty()) return {};
-
-        std::wstring title = folderPath;
-        if (!title.empty() && title.back() == L'\\') title.pop_back();
-        const size_t lastSeparator = title.find_last_of(L"\\/");
-        if (lastSeparator != std::wstring::npos)
-            title = title.substr(lastSeparator + 1);
-        widget.type = DesktopWidgetType::FolderMapping;
-        widget.title = title;
-        widget.showTitle = true;
-        widget.sourceFolderPath = folderPath;
+        if (!snowdesktop::storage_folder_picker::ConfigureMapping(widget, hwnd_)) return {};
         break;
-    }
     case ApplyKind::LuaScript:
         if (settings.packageId.empty()) return {};
         {
             const auto manifest = WidgetEngine::GetWidgetManifest(settings.packageId);
+            widget.type = DesktopWidgetType::LuaScript;
+            widget.collectionRenderer = manifest.extendsCollection;
+            widget.acceptsStorageSources = manifest.acceptsStorageSources;
+            if (manifest.extendsCollection && directBar) return {};
             const snowdesktop::widget::PreviewVariant* variant = nullptr;
             if (!settings.sizeVariantId.empty())
                 for (const auto& candidate : manifest.previewVariants)
@@ -371,7 +354,6 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
         }
         if (!settings.creationPresetId.empty() &&
             (!widgetEngine_ || !widgetSettingsService_ || !widgetSettingsBackend_)) return {};
-        widget.type = DesktopWidgetType::LuaScript;
         widget.packageId = settings.packageId;
         CaptureWidgetPackageSource(widget);
         widget.title = WidgetEngine::GetWidgetDisplayName(settings.packageId);
@@ -382,7 +364,11 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
             // Ordinary adds retain permission/error placeholders without a Lua
             // runtime. Only a creation preset requires a live settings model.
             if (!widgetEngine_->EnsureWidgetLoaded(widget.id, settings.packageId) &&
-                !settings.creationPresetId.empty()) return {};
+                (directBar || !settings.creationPresetId.empty()))
+            {
+                if (directBar) widgetEngine_->DeleteWidgetInstance(widget.id);
+                return {};
+            }
             if (!settings.creationPresetId.empty())
             {
                 const auto manifest = WidgetEngine::GetWidgetManifest(settings.packageId);
@@ -429,6 +415,51 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
     const bool enumerateFolder =
         widget.type == DesktopWidgetType::FolderMapping;
     const std::wstring createdId = widget.id;
+    if (directBar)
+    {
+        const bool dock = snowdesktop::IsDockWidgetPosition(settings.barPosition);
+        const auto presentation = widgetEngine_->GetBarPresentation(createdId);
+        if (!presentation || (dock ? !presentation->dock :
+            (!presentation->statusContent && presentation->statusGlyph.empty())) ||
+            BarWidgetMonitors(dock).empty())
+        {
+            widgetEngine_->DeleteWidgetInstance(createdId);
+            return {};
+        }
+        if (!dock && presentation->statusShortcut)
+        {
+            AddWidgetToGrid(std::move(widget), span);
+        }
+        else
+        {
+            const GridPage* page = GridPageFromScreenPoint(screenPoint);
+            if (!page) page = GetFirstPageGridPage();
+            if (!page)
+            {
+                widgetEngine_->DeleteWidgetInstance(createdId);
+                return {};
+            }
+            POINT local = screenPoint;
+            ScreenToClient(hwnd_, &local);
+            ConfigureWidgetGridLimits(widget);
+            widget.gridSpan = ClampWidgetGridSpan(widget, span, page->columns, page->rows);
+            widget.gridCell = {page->id,
+                std::clamp(GetGridAxisIndexFromPoint(*page, local.x, true), 0,
+                    (std::max)(0, page->columns - widget.gridSpan.columns)),
+                std::clamp(GetGridAxisIndexFromPoint(*page, local.y, false), 0,
+                    (std::max)(0, page->rows - widget.gridSpan.rows))};
+            widgets_.push_back(std::move(widget));
+        }
+        if (CommitBarWidgetDrop(createdId, {settings.barPosition, widgets_.size(), {}}))
+            return createdId;
+        if (std::erase_if(widgets_, [&](const auto& entry) { return entry.id == createdId; }))
+        {
+            LayoutItems();
+            RequestLayoutSave();
+        }
+        widgetEngine_->DeleteWidgetInstance(createdId);
+        return {};
+    }
     AddWidgetToGrid(std::move(widget), span);
     // LayoutItems may remove an empty-page Guide during this insertion.
     // Confirm the created instance rather than comparing vector sizes.
@@ -479,8 +510,18 @@ void DesktopApp::AddFileGroupWidgetAt(POINT screenPoint)
     ApplyWidgetPreviewSettings(screenPoint, settings);
 }
 
+RECT DesktopApp::GetWidgetPlacementTargetRect(const DesktopWidget& widget) const
+{
+    if (IsLuaDesktopSurface(widget)) return GetStandaloneWidgetFrameRect(widget);
+    for (const auto& container : containers_)
+        if (const auto* target = dynamic_cast<WidgetContainer*>(container.get());
+            target && target->GetWidgetData() == &widget)
+            return target->GetFrameRect();
+    return widget.bounds;
+}
+
 size_t DesktopApp::HitTestWidgetPairTarget(POINT point, size_t sourceIndex,
-    std::wstring_view sourceGroupId) const
+    std::wstring_view sourceGroupId, const snowdesktop::lua_stack::MemberDrag* memberDrag) const
 {
     if (sourceIndex >= widgets_.size() ||
         IsPointOccludedByOpenPopup(point) || IsExternalDropWindowAt(point))
@@ -493,7 +534,7 @@ size_t DesktopApp::HitTestWidgetPairTarget(POINT point, size_t sourceIndex,
         InflateRect(&center, -16, -10);
         if (!PtInRect(&center, point)) return static_cast<size_t>(-1);
         const size_t target = FindWidgetIndexById(item->GetReference());
-        return snowdesktop::widget_pair_drop::CanPair(widgets_, sourceIndex, target, sourceGroupId)
+        return !memberDrag && snowdesktop::widget_pair_drop::CanPair(widgets_, sourceIndex, target, sourceGroupId)
             ? target : static_cast<size_t>(-1);
     }
     for (size_t i = widgets_.size(); i-- > 0;)
@@ -501,20 +542,12 @@ size_t DesktopApp::HitTestWidgetPairTarget(POINT point, size_t sourceIndex,
         if (i == sourceIndex || IsGroupedWidget(widgets_[i]) ||
             (desktopIconsHidden_ && !widgets_[i].keepWhenDesktopHidden))
             continue;
-        RECT frame = widgets_[i].bounds;
-        for (const auto& container : containers_)
-        {
-            const auto* widget = dynamic_cast<WidgetContainer*>(container.get());
-            if (widget && widget->GetWidgetData() == &widgets_[i])
-            {
-                frame = widget->GetFrameRect();
-                break;
-            }
-        }
+        const RECT frame = GetWidgetPlacementTargetRect(widgets_[i]);
         if (IsRectEmptyRect(frame) || !PtInRect(&frame, point)) continue;
         // An incompatible foreground component blocks targets behind it.
-        return snowdesktop::widget_pair_drop::CanPair(widgets_, sourceIndex, i, sourceGroupId)
-            ? i : static_cast<size_t>(-1);
+        const bool compatible = memberDrag ? CanStackLuaWidgets(sourceIndex, i, memberDrag) :
+            snowdesktop::widget_pair_drop::CanPair(widgets_, sourceIndex, i, sourceGroupId);
+        return compatible ? i : static_cast<size_t>(-1);
     }
     return static_cast<size_t>(-1);
 }
@@ -524,8 +557,17 @@ std::optional<GridSpan> DesktopApp::GetWidgetPairGroupSpan(
 {
     if (!snowdesktop::widget_pair_drop::CanPair(widgets_, sourceIndex, targetIndex, sourceGroupId))
         return std::nullopt;
+    namespace pair = snowdesktop::widget_pair_drop;
     const auto& target = widgets_[targetIndex];
-    if (IsLuaDesktopSurface(widgets_[sourceIndex]))
+    const auto options = pair::GetOptions(widgets_, sourceIndex, targetIndex, sourceGroupId);
+    if (options.group == pair::Action::BindCollection)
+    {
+        DesktopWidget limits;
+        return target.type != DesktopWidgetType::LuaStack ||
+            (ResolveStackMemberGridLimits(widgets_[sourceIndex], limits) && snowdesktop::lua_stack::Supports(limits, target.gridSpan))
+            ? std::optional<GridSpan>{target.gridSpan} : std::nullopt;
+    }
+    if (options.group == pair::Action::CreateLuaStack)
         return CanStackLuaWidgets(sourceIndex, targetIndex) ? std::optional<GridSpan>{target.gridSpan} : std::nullopt;
     DesktopWidget group;
     group.type = DesktopWidgetType::FileGroup;
@@ -540,7 +582,8 @@ std::optional<GridSpan> DesktopApp::GetWidgetPairGroupSpan(
     for (size_t i = 0; i < widgets_.size(); ++i)
     {
         const auto& other = widgets_[i];
-        if (i == sourceIndex || i == targetIndex || IsGroupedWidget(other) ||
+        if (i == sourceIndex || i == targetIndex || !snowdesktop::grid_occupancy::ReservesCells(other) ||
+            IsGroupedWidget(other) ||
             other.gridCell.pageId != target.gridCell.pageId)
             continue;
         if (target.gridCell.column < other.gridCell.column + other.gridSpan.columns &&
@@ -558,6 +601,35 @@ bool DesktopApp::CommitWidgetPairDrop(size_t sourceIndex, size_t targetIndex,
     namespace pair = snowdesktop::widget_pair_drop;
     if (action == pair::Action::CreateLuaStack) return sourceGroupId.empty() && CommitLuaWidgetStack(sourceIndex, targetIndex);
     if (!pair::CanPair(widgets_, sourceIndex, targetIndex, sourceGroupId)) return false;
+    if (action == pair::Action::BindCollection)
+    {
+        const std::wstring sourceId = widgets_[sourceIndex].id;
+        const std::wstring targetId = widgets_[targetIndex].id;
+        if (GetOpenPopupWidget())
+        {
+            CloseCollectionPopup();
+            FinalizeCloseCollectionPopup();
+            sourceIndex = FindWidgetIndexById(sourceId);
+            targetIndex = FindWidgetIndexById(targetId);
+            if (!pair::CanPair(widgets_, sourceIndex, targetIndex, sourceGroupId)) return false;
+        }
+        if (!GetWidgetPairGroupSpan(sourceIndex, targetIndex, sourceGroupId)) return false;
+        const auto binding = pair::BindingTarget(widgets_, sourceIndex, targetIndex);
+        if (binding >= widgets_.size()) return false;
+        auto& collection = widgets_[sourceIndex];
+        auto& renderer = widgets_[binding];
+        pair::DetachGroupedSource(widgets_, collection.id, sourceGroupId);
+        snowdesktop::collection_renderer::Bind(collection, renderer);
+        // The collection now occupies the renderer's desktop slot.
+        std::erase_if(dockEntries_, [&](const auto& entry) {
+            return IsWidgetDockEntryType(entry.type) && entry.reference == sourceId;
+        });
+        mouseDownWidgetIndex_ = static_cast<size_t>(-1);
+        LayoutItems();
+        RequestLayoutSave();
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return true;
+    }
     const std::wstring targetId = widgets_[targetIndex].id;
     const std::wstring sourceId = widgets_[sourceIndex].id;
     const auto targetDock = std::find_if(dockEntries_.begin(), dockEntries_.end(),
@@ -647,20 +719,25 @@ bool DesktopApp::UpdateWidgetPairDragHint(POINT point, int mods)
     if (widgetPairTargetIndex_ < widgets_.size())
     {
         const auto type = widgets_[source.widgetIndex].type;
-        const auto options = pair::GetOptions(type, widgets_[widgetPairTargetIndex_].type);
+        const auto options = pair::GetOptions(widgets_, source.widgetIndex, widgetPairTargetIndex_, source.groupId);
         widgetPairAction_ = pair::ResolveAction(options,
             (mods & MK_CONTROL) != 0, (mods & MK_SHIFT) != 0, (mods & MK_ALT) != 0);
         if ((widgetPairAction_ == pair::Action::CreateCollectionGroup ||
-             widgetPairAction_ == pair::Action::CreateFileGroup) &&
+             widgetPairAction_ == pair::Action::CreateFileGroup ||
+             widgetPairAction_ == pair::Action::BindCollection ||
+             widgetPairAction_ == pair::Action::CreateLuaStack) &&
             !GetWidgetPairGroupSpan(source.widgetIndex, widgetPairTargetIndex_, source.groupId))
             widgetPairAction_ = pair::Action::None;
-        const char* key = widgetPairAction_ == pair::Action::Merge
+        const char* key = options.group == pair::Action::BindCollection ? (type == DesktopWidgetType::Collection ? "app.collection_renderer.bind" : "app.storage_renderer.bind") :
+            widgetPairAction_ == pair::Action::Merge
             ? (type == DesktopWidgetType::Collection
                 ? "core.drag.merge_collections" : "core.drag.merge_desktop_files")
             : widgetPairAction_ == pair::Action::CreateCollectionGroup
                 ? "core.drag.create_collection_group"
             : widgetPairAction_ == pair::Action::CreateFileGroup
                 ? "core.drag.create_file_group"
+            : options.group == pair::Action::CreateLuaStack
+                ? "core.drag.lua_stack_hint"
             : options.merge
                 ? (type == DesktopWidgetType::Collection
                     ? "core.drag.collection_pair_hint" : "core.drag.desktop_files_pair_hint")
@@ -729,13 +806,15 @@ void DesktopApp::DissolveSingleItemWidgetGroups()
         const size_t index = FindWidgetIndexById(id);
         if (index >= widgets_.size() || !pair::ShouldDissolve(widgets_[index])) continue;
         const auto& group = widgets_[index];
-        GridCell landing = group.gridCell;
+        const auto stack = snowdesktop::lua_stack::Owner(widgets_, id);
+        const std::wstring stackId = stack < widgets_.size() ? widgets_[stack].id : L"";
+        GridCell landing = stackId.empty() ? group.gridCell : widgets_[stack].gridCell;
         const auto dock = std::find_if(dockEntries_.begin(), dockEntries_.end(),
             [&](const DockEntry& entry) { return IsGroupDockEntryType(entry.type) && entry.reference == id; });
         const bool dockHosted = dock != dockEntries_.end();
         const std::wstring survivingChild = group.childWidgetIds.empty() ? L"" : group.childWidgetIds.front();
         const size_t dockIndex = static_cast<size_t>(std::distance(dockEntries_.begin(), dock));
-        if (!group.childWidgetIds.empty())
+        if (!group.childWidgetIds.empty() && stackId.empty())
         {
             const size_t child = FindWidgetIndexById(group.childWidgetIds.front());
             if (child >= widgets_.size() || IsDockExclusiveWidgetId(widgets_[child].id)) continue;
@@ -744,7 +823,7 @@ void DesktopApp::DissolveSingleItemWidgetGroups()
             for (size_t i = 0; i < widgets_.size(); ++i)
                 if (i != index && i != child && !IsGroupedWidget(widgets_[i]) &&
                     widgets_[i].gridCell.pageId != kDockPageId)
-                    MarkGridArea(used, widgets_[i].gridCell, widgets_[i].gridSpan);
+                    snowdesktop::grid_occupancy::MarkWidget(used, widgets_[i]);
             for (const auto& item : items_)
                 if (!item.name.empty() && item.gridCell.pageId != kDockPageId && !IsItemInAnyWidget(item))
                     MarkGridArea(used, item.gridCell, item.gridSpan);
@@ -761,6 +840,13 @@ void DesktopApp::DissolveSingleItemWidgetGroups()
         }
         if (pair::Dissolve(widgets_, index, landing))
         {
+            const auto owner = FindWidgetIndexById(stackId);
+            if (!stackId.empty() && owner < widgets_.size() && !survivingChild.empty())
+            {
+                auto& wrapper = widgets_[owner];
+                std::ranges::replace(wrapper.childWidgetIds, id, survivingChild);
+                if (wrapper.activeCategoryId == id) wrapper.activeCategoryId = survivingChild;
+            }
             if (dockHosted)
             {
                 const size_t child = FindWidgetIndexById(survivingChild);
@@ -807,12 +893,8 @@ size_t DesktopApp::HitTestCollectionGroupIndex(
         if (i == excludeWidgetIndex ||
             widgets_[i].type != DesktopWidgetType::CollectionGroup)
             continue;
-        RECT bounds = widgets_[i].bounds;
-        if (popupWidgetIndex_ == i && GetGroupPopupView()) bounds = GetGroupPopupView()->GetFrameRect();
-        else for (const auto& container : containers_)
-            if (const auto* group = dynamic_cast<WidgetContainer*>(container.get());
-                group && group->GetWidgetData() == &widgets_[i])
-            { bounds = group->GetFrameRect(); break; }
+        const auto* popup = popupWidgetIndex_ == i ? GetGroupPopupView() : nullptr;
+        const RECT bounds = popup ? popup->GetFrameRect() : GetWidgetPlacementTargetRect(widgets_[i]);
         if (!IsRectEmptyRect(bounds) && PtInRect(&bounds, point))
             return i;
     }
@@ -842,12 +924,8 @@ size_t DesktopApp::HitTestFileGroupIndex(
         if (i == excludeWidgetIndex ||
             widgets_[i].type != DesktopWidgetType::FileGroup)
             continue;
-        RECT bounds = widgets_[i].bounds;
-        if (popupWidgetIndex_ == i && GetGroupPopupView()) bounds = GetGroupPopupView()->GetFrameRect();
-        else for (const auto& container : containers_)
-            if (const auto* group = dynamic_cast<WidgetContainer*>(container.get());
-                group && group->GetWidgetData() == &widgets_[i])
-            { bounds = group->GetFrameRect(); break; }
+        const auto* popup = popupWidgetIndex_ == i ? GetGroupPopupView() : nullptr;
+        const RECT bounds = popup ? popup->GetFrameRect() : GetWidgetPlacementTargetRect(widgets_[i]);
         if (!IsRectEmptyRect(bounds) && PtInRect(&bounds, point))
             return i;
     }
@@ -1072,9 +1150,7 @@ std::optional<GridCell> DesktopApp::FindFileGroupReleaseLanding(
         {
             if (i == childIndex || IsGroupedWidget(widgets_[i]))
                 continue;
-            MarkGridArea(
-                usedSlots, widgets_[i].gridCell,
-                widgets_[i].gridSpan);
+            snowdesktop::grid_occupancy::MarkWidget(usedSlots, widgets_[i]);
         }
         for (const auto& item : items_)
         {
@@ -1152,7 +1228,7 @@ bool DesktopApp::ReleaseCollectionFromGroup(
             std::unordered_set<std::wstring> usedSlots;
             for (size_t index = 0; index < widgets_.size(); ++index)
                 if (index != childIndex && !IsGroupedWidget(widgets_[index]))
-                    MarkGridArea(usedSlots, widgets_[index].gridCell, widgets_[index].gridSpan);
+                    snowdesktop::grid_occupancy::MarkWidget(usedSlots, widgets_[index]);
             for (const auto& item : items_)
                 if (!item.name.empty() && !IsItemInAnyWidget(item))
                     MarkGridArea(usedSlots, item.gridCell, item.gridSpan);
@@ -1188,8 +1264,7 @@ void DesktopApp::ReleaseCollectionGroupChildren(size_t groupIndex)
             childSet.contains(widgets_[i].id) ||
             IsGroupedWidget(widgets_[i]))
             continue;
-        MarkGridArea(usedSlots,
-            widgets_[i].gridCell, widgets_[i].gridSpan);
+        snowdesktop::grid_occupancy::MarkWidget(usedSlots, widgets_[i]);
     }
     for (const auto& item : items_)
     {
@@ -1245,9 +1320,7 @@ void DesktopApp::ReleaseFileGroupChildren(size_t groupIndex)
             childSet.contains(widgets_[i].id) ||
             IsGroupedWidget(widgets_[i]))
             continue;
-        MarkGridArea(
-            usedSlots, widgets_[i].gridCell,
-            widgets_[i].gridSpan);
+        snowdesktop::grid_occupancy::MarkWidget(usedSlots, widgets_[i]);
     }
     for (const auto& item : items_)
     {
@@ -1360,9 +1433,7 @@ void DesktopApp::ReleaseDesktopItemsFromWidget(
         if (i == widgetIndex ||
             IsGroupedWidget(widgets_[i]))
             continue;
-        MarkGridArea(
-            usedSlots, widgets_[i].gridCell,
-            widgets_[i].gridSpan);
+        snowdesktop::grid_occupancy::MarkWidget(usedSlots, widgets_[i]);
     }
     for (const auto& item : items_)
     {

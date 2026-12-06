@@ -12,8 +12,22 @@ template<class Decode>
 inline void RestorePlacement(const layout_storage::WidgetRecord& saved,
     DesktopWidget& widget, Decode decode)
 {
-    widget.gridCell = {decode(saved.page), saved.column, saved.row};
     widget.gridSpan = {std::max(1, saved.width), std::max(1, saved.height)};
+    const auto barPosition = static_cast<WidgetBarPosition>(saved.barPosition);
+    const bool dock = IsDockWidgetPosition(barPosition);
+    if ((widget.type == DesktopWidgetType::LuaScript &&
+            saved.barPosition > static_cast<int>(WidgetBarPosition::Desktop) &&
+            saved.barPosition <= static_cast<int>(WidgetBarPosition::StatusMixed)) ||
+        (widget.type == DesktopWidgetType::LuaStack && dock))
+    {
+        widget.barPlacement.position = barPosition;
+        widget.barPlacement.order = std::max(0, saved.barOrder);
+        if (saved.barVisibility >= 1 && saved.barVisibility <= kAllBarMonitorRoles)
+            widget.barPlacement.visibility = saved.barVisibility;
+        widget.barPlacement.shortcut = saved.barShortcut && !dock;
+    }
+    widget.gridCell = widget.barPlacement.ReplacesDesktop()
+        ? GridCell{} : GridCell{decode(saved.page), saved.column, saved.row};
 }
 
 template<class Decode, class NormalizeKey>
@@ -91,6 +105,8 @@ template<class Escape, class Encode>
 inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Encode encode)
 {
     const bool hasCustomTitle = !w.customTitle.empty();
+    // An empty page denotes no desktop placement in the existing layout format.
+    const GridCell gridCell = w.barPlacement.ReplacesDesktop() ? GridCell{} : w.gridCell;
     file << "    { \"id\": \"" << escape(w.id)
          << "\", \"type\": \"" << escape(TypeName(w.type))
          << "\", \"title\": \"" << escape(w.title)
@@ -109,12 +125,19 @@ inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Enc
          << "\", \"packageSourceUrl\": \""
          << escape(w.packageSourceUrl)
          << "\", \"activeCategory\": \"" << escape(w.activeCategoryId)
-         << "\", \"page\": \"" << escape(w.gridCell.pageId)
-         << "\", \"x\": " << w.gridCell.column
-         << ", \"y\": " << w.gridCell.row
+         << "\", \"page\": \"" << escape(gridCell.pageId)
+         << "\", \"x\": " << gridCell.column
+         << ", \"y\": " << gridCell.row
          << ", \"w\": " << std::max(1, w.gridSpan.columns)
-         << ", \"h\": " << std::max(1, w.gridSpan.rows)
-         << ", \"autoCollect\": " << (w.autoCollect ? "true" : "false")
+         << ", \"h\": " << std::max(1, w.gridSpan.rows);
+    if (w.collectionRenderer) file << ", \"collectionRenderer\": true";
+    if (w.HasCollectionRenderer()) file << ", \"collectionRendererId\": \"" << escape(w.collectionRendererId) << "\"";
+    if (w.barPlacement.OnBar())
+        file << ", \"barPosition\": " << static_cast<int>(w.barPlacement.position)
+             << ", \"barOrder\": " << w.barPlacement.order
+             << ", \"barVisibility\": " << w.barPlacement.visibility
+             << ", \"barShortcut\": " << (w.barPlacement.shortcut ? "true" : "false");
+    file << ", \"autoCollect\": " << (w.autoCollect ? "true" : "false")
          << ", \"dissolveWhenSingle\": " << (w.dissolveWhenSingle ? "true" : "false")
          << ", \"listMode\": " << (w.listMode ? "true" : "false")
          << ", \"listColumns\": " << snowdesktop::list_detail_rules::ListColumns(w)

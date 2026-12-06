@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/drop_model.h"
+#include "grid_occupancy.h"
 #include "selected_grid_move.h"
 #include "widgets/single_cell_widget_rules.h"
 #include "widgets/collection_group_rules.h"
@@ -96,6 +97,7 @@ inline bool Occupied(State state, const GridCell& cell, GridSpan span, const Ser
     for (size_t index = 0; index < widgets_.size(); ++index)
     {
         const auto& w = widgets_[index];
+        if (!grid_occupancy::ReservesCells(w)) continue;
         if (ignored ? ignored->widgets[index] : w.selected && snowdesktop::single_cell_widget::IsIconMode(w) &&
             !services.grouped(w)) continue;
         if (!snowdesktop::collection_group_rules::

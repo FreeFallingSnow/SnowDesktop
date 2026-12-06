@@ -25,7 +25,8 @@ return {
     end,
     ["partial duplicated and unknown saved identities cannot lose a card"] = function()
         local order = preferences.order("network,network,unknown,cpu")
-        assert(table.concat(order, ",") == "network,cpu,memory,gpu,vram,battery,storage,disk_io,uptime")
+        assert(table.concat(order, ",") == "network,cpu,memory,gpu,vram,battery,storage,disk_io,uptime," ..
+            "cpu_temperature,gpu_temperature")
         assert(not preferences.customOrder({ "network" }))
         assert(not preferences.customOrder(nil))
         assert(preferences.customOrder("network"))

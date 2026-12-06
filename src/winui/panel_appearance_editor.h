@@ -121,6 +121,11 @@ private:
         c::Grid::SetColumn(restore, 1); group.Children().Append(restore);
         std::weak_ptr<PanelAppearanceEditor> weak = shared_from_this();
         restore.Click([weak, reset](auto const&, auto const&) { if (auto self = weak.lock()) self->Apply(reset, true); });
+        sync_.push_back([this, restore, reset] {
+            auto restored = value_;
+            reset(restored);
+            restore.IsEnabled(restored != value_);
+        });
         presenter_controls::SettingRow row; row.Initialize(group);
         row.SetCompactEditor(control.try_as<c::ToggleSwitch>() || control.try_as<c::Button>());
         if (control.try_as<c::ToggleSwitch>() || control.try_as<c::Button>())

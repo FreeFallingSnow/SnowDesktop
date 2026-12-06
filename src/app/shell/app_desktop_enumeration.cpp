@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "desktop/desktop_icon_settings.h"
+#include "dock/dock_appbar.h"
 #include "diagnostics/diagnostic_log.h"
 #include "app/shell/icon_load_task.h"
 #include "common/utils.h"
@@ -435,14 +436,15 @@ void DesktopApp::LoadDesktopItems(snowdesktop::shell_refresh::Snapshot* snapshot
 /**
  * @brief 捕获当前活动显示器拓扑的稳定签名。
  *
- * 签名包含虚拟桌面范围，以及每台活动显示器的设备名、屏幕范围、
- * 工作区、主屏标记和有效 DPI。排序后再拼接，避免枚举顺序变化导致误判。
+ * 签名包含虚拟桌面范围、Dock 预留修订，以及每台活动显示器的设备名、
+ * 句柄、屏幕范围、工作区、主屏标记和有效 DPI。按显示器排序后再拼接。
  */
 std::wstring DesktopApp::CaptureDisplayTopologySignature() const
 {
     struct DisplayRecord
     {
         std::wstring deviceName;
+        HMONITOR handle = nullptr;
         RECT monitor{};
         RECT work{};
         DWORD flags = 0;
@@ -463,6 +465,7 @@ std::wstring DesktopApp::CaptureDisplayTopologySignature() const
 
         DisplayRecord record;
         record.deviceName = info.szDevice;
+        record.handle = monitor;
         record.monitor = info.rcMonitor;
         record.work = info.rcWork;
         record.flags = info.dwFlags;
@@ -486,11 +489,15 @@ std::wstring DesktopApp::CaptureDisplayTopologySignature() const
         std::to_wstring(GetSystemMetrics(SM_YVIRTUALSCREEN)) + L"," +
         std::to_wstring(GetSystemMetrics(SM_CXVIRTUALSCREEN)) + L"," +
         std::to_wstring(GetSystemMetrics(SM_CYVIRTUALSCREEN));
+    // Shell can approve our strip after rcWork already reflects it. Rebuild
+    // the provisional Dock and grid layout even if the monitor metrics match.
+    signature += L"/" + std::to_wstring(dockAppBars_ ? dockAppBars_->LayoutRevision() : 0);
 
     for (const auto& record : records)
     {
         signature += L"|";
         signature += record.deviceName;
+        signature += L":" + std::to_wstring(reinterpret_cast<UINT_PTR>(record.handle));
         signature += L":" + std::to_wstring(record.monitor.left);
         signature += L"," + std::to_wstring(record.monitor.top);
         signature += L"," + std::to_wstring(record.monitor.right);
@@ -690,7 +697,7 @@ void DesktopApp::RefreshDisplayTopologyIfChanged()
         // Bind the complete strip to the replacement HWND before the topology
         // signature is committed; an unchanged follow-up cannot repair it.
         LayoutItems();
-        SyncStatusBar();
+        SyncStatusBarWhenDesktopReady();
     }
     else if (hwnd_ && IsWindow(hwnd_))
     {

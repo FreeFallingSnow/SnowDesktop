@@ -36,7 +36,7 @@ void Presence::SetVisible(bool visible, double now, bool animate, double duratio
         animating_ = false;
         return;
     }
-    if (to_ == target) return;
+    if (to_ == target && (animating_ || amount_ == target)) return;
     from_ = amount_;
     to_ = target;
     started_ = now;

@@ -1,12 +1,15 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/dock/persistent_dock_host.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
 #include "app/popup/categorized_popup_scope.h"
 #include "navigation/quick_navigation_rules.h"
 #include "widgets/single_cell_widget_rules.h"
+
+#include <functional>
 
 // Mouse-wheel routing across active drag, popup and widget containers.
 
@@ -35,7 +38,7 @@ void DesktopApp::InvalidateWidgetControls(const WidgetContainer& owner, bool imm
     const bool popupOwner = data == GetOpenPopupWidget();
     const auto index = FindWidgetIndexById(data->id);
     if (index < widgets_.size() && &widgets_[index] == data &&
-        !IsGroupedWidget(*data) && !IsRectEmpty(&data->bounds) &&
+        (!IsGroupedWidget(*data) || IsPresentedStackStorage(*data)) && !IsRectEmpty(&data->bounds) &&
         !snowdesktop::single_cell_widget::IsDesktopSingleCell(*data))
     {
         // A shared popup view can temporarily be laid out in popup coordinates.
@@ -61,7 +64,6 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
 
     POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
     ScreenToClient(hwnd_, &pt);
-    ActivateInlineFolderPreviewAtPoint(pt);
     int currentMods = 0;
     if (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) currentMods |= MK_CONTROL;
     if (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000)    currentMods |= MK_ALT;
@@ -74,13 +76,14 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
 
     const bool overStackIndicator = IsLuaStackIndicatorVisible() &&
         PtInRect(&luaStackIndicator_.bounds, pt);
-    if (!overStackIndicator && !luaWidgetPanelRequest_.widgetId.empty() &&
-        luaWidgetPanelAnimation_.IsInteractive())
+    if (!overStackIndicator && IsPointOccludedByLuaWidgetPanel(pt))
     {
+        if (!luaWidgetPanelAnimation_.IsInteractive()) return;
+        const RECT panel = GetLuaWidgetPanelRect();
+        if (!PtInRect(&panel, pt)) return;
         const RECT content =
             GetLuaWidgetPanelContentRect();
-        if (!PtInRect(&content, pt) &&
-            PtInRect(&luaWidgetPanelRect_, pt))
+        if (!PtInRect(&content, pt))
         {
             if (widgetEngine_ && widgetEngine_->HandleHostUiPointer(
                     luaWidgetPanelRequest_.widgetId,
@@ -91,37 +94,24 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
                     GetLuaWidgetPanelRect());
             return;
         }
-        if (PtInRect(&content, pt))
+        const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+        const int localX = pt.x - content.left;
+        const int localY = pt.y - content.top;
+        const std::string& surface = luaWidgetPanelRequest_.surface;
+        if (widgetEngine_ &&
+            !widgetEngine_->HandleHostUiPointer(
+                luaWidgetPanelRequest_.widgetId,
+                localX, localY, delta, true, surface, snowdesktop::touch_input::panHorizontal) &&
+            !snowdesktop::touch_input::panHorizontal.value_or(false))
         {
-            const int delta =
-                GET_WHEEL_DELTA_WPARAM(wp);
-            const int localX =
-                pt.x - content.left;
-            const int localY =
-                pt.y - content.top;
-            const std::string& surface =
-                luaWidgetPanelRequest_.surface;
-            if (!widgetEngine_ ||
-                !widgetEngine_->HandleHostUiPointer(
-                    luaWidgetPanelRequest_.widgetId,
-                    localX, localY, delta, true, surface, snowdesktop::touch_input::panHorizontal))
-            {
-                if (widgetEngine_ && !snowdesktop::touch_input::panHorizontal.value_or(false))
-                {
-                    const char* eventName = surface == "dialog"
-                        ? "onDialogWheel"
-                        : (surface == "popover"
-                            ? "onPopoverWheel" : "onPanelWheel");
-                    widgetEngine_->InvokeMouseEvent(
-                        luaWidgetPanelRequest_.widgetId,
-                        eventName,
-                        localX, localY, 0, delta);
-                }
-            }
-            UpdateHostInputImePosition();
-            (void)PresentDesktopForegroundComposition(GetLuaWidgetPanelRect());
-            return;
+            const char* eventName = surface == "dialog"
+                ? "onDialogWheel"
+                : (surface == "popover" ? "onPopoverWheel" : "onPanelWheel");
+            widgetEngine_->InvokeMouseEvent(
+                luaWidgetPanelRequest_.widgetId, eventName, localX, localY, 0, delta);
         }
+        UpdateHostInputImePosition();
+        (void)PresentDesktopForegroundComposition(GetLuaWidgetPanelRect());
         return;
     }
 
@@ -168,6 +158,8 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         }
     }
 
+    if (!IsPointOccludedByOpenPopup(pt))
+        ActivateInlineFolderPreviewAtPoint(pt);
     const auto refreshDragAfterScroll = [&]() -> bool
     {
         if (!dragSession_.IsActive()) return false;
@@ -175,7 +167,33 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         InvalidateDragStaticScene();
         return true;
     };
+    const auto routeStorageWheel = [&](const DesktopWidget* storage, bool canScroll, int delta) {
+        if (!storage || !IsPresentedStackStorage(*storage) || !delta ||
+            snowdesktop::touch_input::panHorizontal.value_or(false))
+            return false;
+        const auto owner = snowdesktop::lua_stack::Owner(widgets_, storage->id);
+        const auto& stackId = widgets_[owner].id;
+        const bool interactionBlocksPaging = dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
+            mouseDown_ || widgetAction_ != WidgetAction::None;
+        if (canScroll || interactionBlocksPaging)
+        {
+            luaStackWheel_.Hold(stackId, GetTickCount64());
+            return false;
+        }
+        (void)ScrollLuaWidgetStack(stackId, delta);
+        return true;
+    };
+    const auto routeStorageEdge = [&](const DesktopWidget* storage, int offset, int maximum, int delta) {
+        return routeStorageWheel(storage, delta > 0 ? offset > 0 : offset < maximum, delta);
+    };
     auto* popupWidget = GetOpenPopupWidget();
+    const auto popupStorage = [&]() -> const DesktopWidget* {
+        if (popupAnchoredToDock_) return nullptr;
+        if (!dockFolderPopupOpen_) return popupWidget;
+        if (const auto* component = GetFolderPreviewComponent()) return component;
+        const size_t mapping = FindWidgetIndexById(dockFolderPopupMappingWidgetId_);
+        return mapping < widgets_.size() ? &widgets_[mapping] : nullptr;
+    };
     const bool popupInteractive = popupWidget && IsCollectionPopupInteractive() &&
         (!desktopIconsHidden_ || IsOpenPopupRetained());
     const bool fan = popupInteractive && UsesCollectionPopupFan(*popupWidget);
@@ -185,68 +203,14 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
     {
         if (fan)
         {
-            const double steps = static_cast<double>(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;
+            const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+            const double steps = static_cast<double>(delta) / WHEEL_DELTA;
+            const double previous = popupFanScroll_.target;
             ScrollCollectionPopupFan(snowdesktop::touch_input::routingTouch ? steps : -steps);
+            if (routeStorageWheel(popupStorage(), popupFanScroll_.target != previous, delta)) return;
             (void)refreshDragAfterScroll();
         }
         return;
-    }
-
-    if (overStackIndicator)
-    {
-        (void)ScrollLuaWidgetStack(luaStackIndicator_.stackId, GET_WHEEL_DELTA_WPARAM(wp));
-        return;
-    }
-    size_t luaWidget = HitTestStandaloneWidgetIndex(pt);
-    if (luaWidget != static_cast<size_t>(-1) &&
-        IsLuaDesktopSurface(widgets_[luaWidget]) &&
-        HitTestStandaloneWidget(luaWidget, pt) == WidgetHit::Content &&
-        widgetEngine_)
-    {
-        auto* luaContent = ResolveLuaWidgetContent(&widgets_[luaWidget]);
-        if (!luaContent) return;
-        int delta = GET_WHEEL_DELTA_WPARAM(wp);
-        RECT frame = GetStandaloneWidgetFrameRect(widgets_[luaWidget]);
-        widgetEngine_->EnsureWidgetLoaded(luaContent->id, luaContent->packageId);
-        int localX = pt.x - frame.left;
-        int localY = pt.y - frame.top;
-        if (widgets_[luaWidget].type == DesktopWidgetType::LuaStack)
-        {
-            if (!widgetEngine_->OwnsSurfaceWheel(luaContent->id, localX, localY, delta,
-                    "desktop", snowdesktop::touch_input::panHorizontal))
-            {
-                if (!snowdesktop::touch_input::panHorizontal)
-                    (void)ScrollLuaWidgetStack(widgets_[luaWidget].id, delta);
-                return;
-            }
-            if (!snowdesktop::touch_input::panHorizontal)
-                (void)luaStackWheel_.Consume(widgets_[luaWidget].id, delta, GetTickCount64(), true);
-        }
-        if (!widgetEngine_->HandleHostUiPointer(
-                luaContent->id, localX, localY,
-                delta, true, "desktop", snowdesktop::touch_input::panHorizontal))
-        {
-            if (!snowdesktop::touch_input::panHorizontal.value_or(false))
-                widgetEngine_->InvokeMouseEvent(luaContent->id, "onWheel", localX, localY, 0, delta);
-        }
-        else
-            UpdateHostInputImePosition();
-        (void)QueueDesktopWidgetComposition(luaContent->id);
-        return;
-    }
-
-    const bool insideFolderPreview = folderPreview_ && IsPointInsideOpenPopup(pt);
-    if (DockContainer* dock = insideFolderPreview ? nullptr : GetDockContainerAtPoint(pt))
-    {
-        const int delta = GET_WHEEL_DELTA_WPARAM(wp);
-        if (dock->ScrollByWheelDelta(pt, delta))
-        {
-            (void)refreshDragAfterScroll();
-            RECT dirty = dock->GetVisualPanelBounds(pt);
-            InflateRect(&dirty, 4, 4);
-            (void)PresentDesktopForegroundComposition(dirty);
-            return;
-        }
     }
 
     if (popupInteractive && !fan && !touchFanTarget.has_value())
@@ -257,6 +221,7 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         if (PtInRect(&presented.panel, pt))
         {
             int delta = GET_WHEEL_DELTA_WPARAM(wp);
+            const auto* storage = popupStorage();
             if (auto* group = GetGroupPopupView())
             {
                 const RECT frame = GetCategorizedPopupFrame(popup);
@@ -271,7 +236,10 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
                     }
                     return;
                 }
-                const int next = std::clamp(group->GetScrollOffset() - delta / 2, 0, group->GetMaxScrollOffset());
+                const int offset = group->GetScrollOffset();
+                const int maximum = group->GetMaxScrollOffset();
+                if (routeStorageEdge(storage, offset, maximum, delta)) return;
+                const int next = std::clamp(offset - delta / 2, 0, maximum);
                 if (!group->SetFolderSearchScrollOffset(next)) group->GetWidgetData()->scrollOffset = next;
                 if (auto* files = dynamic_cast<FileGroup*>(group)) files->InvalidateHostedView();
                 else group->InvalidateSlots();
@@ -279,25 +247,40 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
                 (void)PresentDesktopForegroundComposition(presented.panel);
                 return;
             }
+            std::optional<std::pair<int, int>> searchScroll;
+            bool appliedSearchScroll = false;
             if (auto* view = GetCategorizedPopupView())
             {
                 CategorizedPopupScope scope(view, GetCategorizedPopupFrame(popup));
-                if (view->IsSearchActive() && view->SetFolderSearchScrollOffset(view->GetScrollOffset() - delta / 2))
-                {
-                    (void)refreshDragAfterScroll();
-                    (void)PresentDesktopForegroundComposition(presented.panel);
-                    return;
-                }
-                bool tabsChanged = false;
-                if (view->TryScrollTabs(pt, delta, &tabsChanged))
+                const int offset = view->GetScrollOffset();
+                const int maximum = view->GetMaxScrollOffset();
+                const bool searchAtStackEdge = view->UsesFolderSearch() && storage &&
+                    IsPresentedStackStorage(*storage) && (delta > 0 ? offset <= 0 : offset >= maximum);
+                appliedSearchScroll = !searchAtStackEdge && view->IsSearchActive() &&
+                    view->SetFolderSearchScrollOffset(offset - delta / 2);
+                if (searchAtStackEdge || appliedSearchScroll)
+                    searchScroll.emplace(offset, maximum);
+                else if (bool tabsChanged = false; view->TryScrollTabs(pt, delta, &tabsChanged))
                 {
                     if (tabsChanged) InvalidateWidgetControls(*view, true);
                     return;
                 }
             }
+            if (searchScroll)
+            {
+                // A page switch can replace the popup container. Release its
+                // temporary geometry before handing the wheel to the stack.
+                if (!routeStorageEdge(storage, searchScroll->first, searchScroll->second, delta) && appliedSearchScroll)
+                {
+                    (void)refreshDragAfterScroll();
+                    (void)PresentDesktopForegroundComposition(presented.panel);
+                }
+                return;
+            }
             int maxScroll =
                 GetCollectionPopupMaxScrollOffset(
                     *popupWidget, popup);
+            if (routeStorageEdge(storage, popupScrollOffset_, maxScroll, delta)) return;
             popupScrollOffset_ = std::clamp(popupScrollOffset_ - delta / 2, 0, maxScroll);
             if (marqueeActive_ &&
                 ((dockFolderPopupOpen_ &&
@@ -315,6 +298,95 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         }
     }
 
+    // The visible popup owns this point even while it cannot scroll.
+    if (IsPointOccludedByOpenPopup(pt)) return;
+
+    if (overStackIndicator)
+    {
+        (void)ScrollLuaWidgetStack(luaStackIndicator_.stackId, GET_WHEEL_DELTA_WPARAM(wp));
+        return;
+    }
+
+    if (DockContainer* dock = GetDockContainerAtPoint(pt))
+    {
+        const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+        const HWND owner = handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_;
+        const auto routeStack = [&] {
+            return RouteDockBarWidgetPointer(owner, WM_MOUSEWHEEL, wp, pt);
+        };
+        const auto refreshStackIndicator = [&] {
+            if (luaStackIndicator_.dockAnchor && luaStackIndicator_.dockAnchor->owner == owner)
+                RouteDockBarWidgetPointer(owner, WM_MOUSEMOVE, GET_KEYSTATE_WPARAM(wp), pt);
+        };
+        if (const auto dirty = dock->RouteWidgetRegionWheel(pt, delta, std::cref(routeStack)))
+        {
+            if (!IsRectEmpty(&*dirty))
+            {
+                refreshStackIndicator();
+                (void)refreshDragAfterScroll();
+                (void)PresentDesktopForegroundComposition(*dirty);
+            }
+            return;
+        }
+        if (dock->ScrollByWheelDelta(pt, delta))
+        {
+            refreshStackIndicator();
+            (void)refreshDragAfterScroll();
+            RECT dirty = dock->GetVisualPanelBounds(pt);
+            InflateRect(&dirty, 4, 4);
+            (void)PresentDesktopForegroundComposition(dirty);
+            return;
+        }
+    }
+    const size_t luaWidget = HitTestStandaloneWidgetIndex(pt);
+    if (luaWidget < widgets_.size() &&
+        IsLuaDesktopSurface(widgets_[luaWidget]) &&
+        HitTestStandaloneWidget(luaWidget, pt) == WidgetHit::Content &&
+        widgetEngine_)
+    {
+        auto* luaContent = ResolveLuaWidgetContent(&widgets_[luaWidget]);
+        if (!luaContent) return;
+        int delta = GET_WHEEL_DELTA_WPARAM(wp);
+        if (delta != 0 && !snowdesktop::touch_input::panHorizontal.value_or(false) &&
+            !dragSession_.HasContext() && !dragDropController_.IsTransportActive() &&
+            IsCollectionPopupForRenderer(widgets_[luaWidget]))
+            CloseCollectionPopup(false);
+        RECT frame = GetStandaloneWidgetFrameRect(widgets_[luaWidget]);
+        widgetEngine_->EnsureWidgetLoaded(luaContent->id, luaContent->packageId);
+        int localX = pt.x - frame.left;
+        int localY = pt.y - frame.top;
+        const auto stack = widgets_[luaWidget].type == DesktopWidgetType::LuaStack ? luaWidget :
+            snowdesktop::lua_stack::Owner(widgets_, widgets_[luaWidget].id);
+        if (stack < widgets_.size())
+        {
+            const std::wstring stackId = widgets_[stack].id;
+            const bool storage = luaContent->collectionRenderer;
+            if (!widgetEngine_->OwnsSurfaceWheel(luaContent->id, localX, localY, delta,
+                    "desktop", snowdesktop::touch_input::panHorizontal))
+            {
+                if (!snowdesktop::touch_input::panHorizontal ||
+                    (storage && !snowdesktop::touch_input::panHorizontal.value_or(false)))
+                    (void)ScrollLuaWidgetStack(stackId, delta);
+                return;
+            }
+            if (storage && !snowdesktop::touch_input::panHorizontal.value_or(false))
+                luaStackWheel_.StorageScrolled(stackId, GetTickCount64());
+            else if (!snowdesktop::touch_input::panHorizontal)
+                (void)luaStackWheel_.Consume(stackId, delta, GetTickCount64(), true);
+        }
+        if (!widgetEngine_->HandleHostUiPointer(
+                luaContent->id, localX, localY,
+                delta, true, "desktop", snowdesktop::touch_input::panHorizontal))
+        {
+            if (!snowdesktop::touch_input::panHorizontal.value_or(false))
+                widgetEngine_->InvokeMouseEvent(luaContent->id, "onWheel", localX, localY, 0, delta);
+        }
+        else
+            UpdateHostInputImePosition();
+        (void)QueueDesktopWidgetComposition(luaContent->id);
+        return;
+    }
+
     // Scroll widgets with overflow content
     for (auto& c : containers_)
     {
@@ -325,10 +397,14 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         if (!wc || !wc->GetWidgetData()) continue;
         RECT frame = wc->GetFrameRect();
         if (!PtInRect(&frame, pt)) continue;
-        if (wc->IsCollapsed()) return;
 
         int delta = GET_WHEEL_DELTA_WPARAM(wp);
         DesktopWidget* data = wc->GetWidgetData();
+        if (wc->IsCollapsed())
+        {
+            (void)routeStorageEdge(data, 0, 0, delta);
+            return;
+        }
 
         // File category tabs use horizontal wheel scrolling.
         if (data->type == DesktopWidgetType::FileCategories ||
@@ -353,11 +429,13 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
             }
         }
 
-        int maxScroll = wc->GetMaxScrollOffset();
+        const int offset = wc->GetScrollOffset();
+        const int maxScroll = wc->GetMaxScrollOffset();
+        if (routeStorageEdge(data, offset, maxScroll, delta)) return;
         if (maxScroll <= 0) continue;
 
-        const int nextScroll = std::clamp(wc->GetScrollOffset() - delta / 2, 0, maxScroll);
-        if (nextScroll == wc->GetScrollOffset()) return;
+        const int nextScroll = std::clamp(offset - delta / 2, 0, maxScroll);
+        if (nextScroll == offset) return;
         auto* search = dynamic_cast<ScrollingItemWidget*>(wc);
         if (!search || !search->SetFolderSearchScrollOffset(nextScroll)) data->scrollOffset = nextScroll;
         if (auto* group =

@@ -109,6 +109,7 @@ PendingLandingCache DesktopApp::TakeFileDropVisual(std::uint64_t id)
     fileDropLayouts_.clear();
     cache.waitingForFiles = false;
     InvalidateFileDropVisual(cache, true);
+    QueueDragPageCleanup();
     return cache;
 }
 
@@ -162,7 +163,8 @@ void DesktopApp::InvalidateFileDropVisual(const PendingLandingCache& cache, bool
     if (popup && folderPreview_ && folderPreview_->inlineBounds) owners.insert(folderPreview_->hostWidgetId);
     for (const auto& owner : owners)
     {
-        const auto group = FindCollectionGroupIndexForChild(owner);
+        auto group = FindCollectionGroupIndexForChild(owner);
+        if (group >= widgets_.size()) group = FindFileGroupIndexForChild(owner);
         const auto index = group < widgets_.size() ? group : FindWidgetIndexById(owner);
         if (index >= widgets_.size()) continue;
         const auto& widget = widgets_[index];
@@ -218,7 +220,8 @@ void DesktopApp::DrawFileDropPlaceholders(ID2D1DeviceContext* context, const Des
     const bool light = popup ? collectionPopupLightTheme_ : view->UsesLightContentTheme();
     const bool list = popup ? UsesCollectionPopupList(*widget) :
         view->GetContentViewData() && view->GetContentViewData()->listMode;
-    const bool privateView = widget->privacyMode && !PtInRect(&viewport, lastMousePoint_);
+    const bool privateView = popup ? IsWidgetPrivacyActive(*widget, *popup, lastMousePoint_) :
+        view->IsPrivacyActive();
     context->PushAxisAlignedClip(ToD2DRect(viewport), D2D1_ANTIALIAS_MODE_ALIASED);
     for (const auto& gap : layout.gaps)
     {
@@ -403,6 +406,7 @@ bool DesktopApp::ApplyPendingPlacement(bool desktopOnly, std::vector<std::wstrin
     for (auto& cache : pendingLandingCaches_)
         changed = ApplyPendingPlacement(cache, claimed, largeIconCopies) || changed;
     std::erase_if(pendingLandingCaches_, [](const auto& cache) { return !cache.active; });
+    QueueDragPageCleanup();
     return changed;
 }
 

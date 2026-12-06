@@ -20,8 +20,11 @@
 #include <bcrypt.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
+#include <new>
 #include <span>
+#include <string_view>
 #include <utility>
 
 using snowdesktop::widget_runtime::BoundWidgetId;
@@ -134,6 +137,7 @@ void ReleasePackageImageResources(D2DState* state, lua_State* luaState,
     const std::wstring& widgetId)
 {
     if (!state || !luaState) return;
+    state->runtimeImageCache.RemoveRgbaImages(luaState);
     state->packageImageCache.ForgetOwner(WideToUtf8(widgetId) + "|");
     for (const auto& key : state->packageImageCache.ReleaseInstance(luaState))
     {
@@ -227,6 +231,86 @@ int lua_ResourceImage(lua_State* state)
     return snowdesktop::widget_runtime::LoadLuaPackageImage(state, kLuaResourceHost);
 }
 
+namespace
+{
+using snowdesktop::widget_runtime::WidgetRuntimeImageCache;
+
+const char* CreateLuaRgbaImage(lua_State* state, D2DState& host,
+    std::uint32_t width, std::uint32_t height, std::string_view rgba,
+    snowdesktop::widget_runtime::LuaResourceHandle& handle)
+{
+    try
+    {
+        const auto token = host.runtimeImageCache.CreateRgbaImage(
+            state, BoundWidgetId(state), width, height, rgba);
+        if (token.empty()) return "quotaExceeded";
+        std::copy(token.begin(), token.end(), handle.name);
+        return nullptr;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return "outOfMemory";
+    }
+}
+
+const char* UpdateLuaRgbaImage(lua_State* state, D2DState& host,
+    const char* token, std::string_view rgba)
+{
+    try
+    {
+        return host.runtimeImageCache.UpdateRgbaImage(state, token, rgba);
+    }
+    catch (const std::bad_alloc&)
+    {
+        return "outOfMemory";
+    }
+}
+}
+
+int lua_ResourceCreateImage(lua_State* state)
+{
+    const auto width = luaL_checkinteger(state, 1);
+    const auto height = luaL_checkinteger(state, 2);
+    if (width <= 0 || height <= 0 ||
+        width > WidgetRuntimeImageCache::MaximumRgbaDimension ||
+        height > WidgetRuntimeImageCache::MaximumRgbaDimension)
+        return luaL_error(state, "resource.createImage: invalidDimensions");
+    luaL_checktype(state, 3, LUA_TSTRING);
+    std::size_t length = 0;
+    const char* rgba = lua_tolstring(state, 3, &length);
+    if (length != static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4)
+        return luaL_error(state, "resource.createImage: invalidDataLength");
+    auto* d2d = GetD2D(state);
+    if (!d2d) return luaL_error(state, "resource.createImage: hostUnavailable");
+    if (d2d->ctx) return luaL_error(state, "resource.createImage: renderReadOnly");
+
+    // Allocate the Lua result first so Lua quota failure cannot strand a native image.
+    snowdesktop::widget_runtime::PushResourceHandle(state, LuaResourceType::Image, {});
+    auto& handle = *static_cast<snowdesktop::widget_runtime::LuaResourceHandle*>(
+        lua_touserdata(state, -1));
+    const char* error = CreateLuaRgbaImage(state, *d2d,
+        static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height),
+        {rgba, length}, handle);
+    if (error) return luaL_error(state, "resource.createImage: %s", error);
+    return 1;
+}
+
+int lua_ResourceUpdateImage(lua_State* state)
+{
+    const auto* handle = TestResourceHandle(state, 1);
+    if (!handle || handle->type != LuaResourceType::Image)
+        return luaL_error(state, "resource.updateImage: invalidHandle");
+    luaL_checktype(state, 2, LUA_TSTRING);
+    std::size_t length = 0;
+    const char* rgba = lua_tolstring(state, 2, &length);
+    auto* d2d = GetD2D(state);
+    if (!d2d) return luaL_error(state, "resource.updateImage: hostUnavailable");
+    if (d2d->ctx) return luaL_error(state, "resource.updateImage: renderReadOnly");
+    if (const char* error = UpdateLuaRgbaImage(state, *d2d, handle->name, {rgba, length}))
+        return luaL_error(state, "resource.updateImage: %s", error);
+    return 0;
+}
+
 int lua_ResourceFont(lua_State* state)
 {
     return snowdesktop::widget_runtime::LoadLuaPackageFont(state, kLuaResourceHost);
@@ -282,29 +366,55 @@ int lua_DrawIcon(lua_State* L)
     float alpha = static_cast<float>(luaL_optnumber(L, 5, 1.0));
     if (!s || !s->ctx || path.empty()) return 0;
 
+    bool appearance = false;
+    auto pass = LuaCollectionIconPass::Paint;
+    if (lua_istable(L, 6))
+    {
+        lua_getfield(L, 6, "desktopAppearance");
+        appearance = lua_isboolean(L, -1) && lua_toboolean(L, -1);
+        lua_pop(L, 1);
+        if (appearance)
+        {
+            lua_getfield(L, 6, "backdropPass");
+            const char* mode = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : nullptr;
+            if (mode && std::string_view(mode) == "rear") pass = LuaCollectionIconPass::Rear;
+            if (mode && std::string_view(mode) == "sample") pass = LuaCollectionIconPass::Sample;
+            if (mode && std::string_view(mode) == "depth") pass = LuaCollectionIconPass::Depth;
+            lua_pop(L, 1);
+        }
+    }
     if (s->engine && s->engine->IsPreviewOnly())
     {
-        DrawSimulatedPreviewIcon(s, path,
-            ReadLuaPreviewIconTitle(L, 1, path),
-            x, y, size, alpha);
+        if (pass != LuaCollectionIconPass::Sample)
+            DrawSimulatedPreviewIcon(s, path, ReadLuaPreviewIconTitle(L, 1, path), x, y, size, alpha);
         return 0;
     }
 
-    EnsureBitmapCachesForCurrentDevice(s);
-    if (s->shellIconFailures.contains(path))
-        return 0;
-    auto cached = s->shellIconCache.find(path);
-    if (cached == s->shellIconCache.end())
+    const bool native = appearance && s->engine && std::string_view(s->surfaceKind) == "desktop" &&
+        std::isfinite(x) && std::isfinite(y) && std::isfinite(size) && std::isfinite(alpha) &&
+        std::abs(x) <= 65536.f && std::abs(y) <= 65536.f && size > 0.f && size <= 65536.f;
+    RECT bounds{}, clip{};
+    if (native)
     {
-        if (s->shellIconLoader)
-            s->shellIconLoader->Request(
-                path, BoundWidgetId(L));
-        return 0;
+        const auto& frame = s->widgetRect;
+        bounds = {std::lround(frame.left + x), std::lround(frame.top + y),
+            std::lround(frame.left + x + size), std::lround(frame.top + y + size)};
+        clip = {std::lround(frame.left), std::lround(frame.top),
+            std::lround(frame.right), std::lround(frame.bottom)};
+        if (s->engine->DrawNativeCollectionIcon(BoundWidgetId(L), BoundWidgetRuntimeToken(L), reference,
+                s->ctx, bounds, clip, std::clamp(alpha, 0.0f, 1.0f), pass)) return 0;
     }
+    if (pass == LuaCollectionIconPass::Sample) return 0;
+
+    auto* bitmap = LoadWidgetShellIcon(s, path);
+    if (!bitmap) return 0;
+    if (native && (pass == LuaCollectionIconPass::Rear || pass == LuaCollectionIconPass::Depth))
+        (void)s->engine->DrawNativeCollectionIcon(BoundWidgetId(L), BoundWidgetRuntimeToken(L), reference,
+            s->ctx, bounds, clip, std::clamp(alpha, 0.0f, 1.0f), pass, bitmap);
     D2D1_RECT_F dst = D2D1::RectF(x + s->widgetRect.left, y + s->widgetRect.top,
         x + s->widgetRect.left + size, y + s->widgetRect.top + size);
     s->ctx->DrawBitmap(
-        cached->second.Get(), dst, alpha,
+        bitmap, dst, alpha,
         D2D1_INTERPOLATION_MODE_LINEAR);
     return 0;
 }

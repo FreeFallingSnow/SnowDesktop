@@ -64,8 +64,12 @@ inline bool Place(State state, size_t widgetIndex, GridCell targetCell, GridSpan
         page->columns - targetCell.column, page->rows - targetCell.row);
     if (!grid_occupancy::Fits(*page, targetCell, targetSpan)) return false;
     for (size_t index = 0; index < state.widgets.size(); ++index)
-        if (index != widgetIndex && !services.grouped(state.widgets[index]) &&
-            Overlaps(targetCell, targetSpan, state.widgets[index].gridCell, state.widgets[index].gridSpan)) return false;
+    {
+        const auto& other = state.widgets[index];
+        if (index != widgetIndex && grid_occupancy::ReservesCells(other) &&
+            !services.grouped(other) && Overlaps(targetCell, targetSpan, other.gridCell, other.gridSpan))
+            return false;
+    }
 
     struct Position { GridCell cell; int slot; };
     std::vector<Position> positions;
@@ -83,7 +87,7 @@ inline bool Place(State state, size_t widgetIndex, GridCell targetCell, GridSpan
     grid_occupancy::Slots used;
     for (size_t index = 0; index < state.widgets.size(); ++index)
         if (index != widgetIndex && !services.grouped(state.widgets[index]))
-            grid_occupancy::Mark(used, state.widgets[index].gridCell, state.widgets[index].gridSpan);
+            grid_occupancy::MarkWidget(used, state.widgets[index]);
     grid_occupancy::Mark(used, targetCell, targetSpan);
     for (size_t index = 0; index < state.items.size(); ++index)
     {

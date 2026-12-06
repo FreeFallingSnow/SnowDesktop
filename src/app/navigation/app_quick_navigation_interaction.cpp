@@ -419,7 +419,7 @@ bool DesktopApp::HandleQuickNavigationClick(POINT point)
         }
         const std::wstring launchPath =
             everythingEntry.path;
-        CloseQuickNavigationThen(
+        CloseQuickNavigationThenLaunch(
             [this, launchPath]() {
                 LaunchPathWithShortcutPolicy(
                     nullptr, launchPath);
@@ -451,7 +451,7 @@ bool DesktopApp::HandleQuickNavigationClick(POINT point)
             entry.itemIndex != static_cast<size_t>(-1) && entry.itemIndex < items_.size())
         {
             const auto key = items_[entry.itemIndex].layoutKey;
-            CloseQuickNavigationThen(
+            CloseQuickNavigationThenLaunch(
                 [this, key]() {
                     const auto currentIndex = FindItemIndexByKey(key);
                     if (currentIndex < items_.size())
@@ -461,7 +461,7 @@ bool DesktopApp::HandleQuickNavigationClick(POINT point)
         else if (entry.kind == QuickNavigationEntry::Kind::FolderEntry && !entry.path.empty())
         {
             const std::wstring launchPath = entry.path;
-            CloseQuickNavigationThen(
+            CloseQuickNavigationThenLaunch(
                 [this, launchPath]() {
                     LaunchPathWithShortcutPolicy(
                         nullptr, launchPath);
@@ -471,7 +471,7 @@ bool DesktopApp::HandleQuickNavigationClick(POINT point)
             !entry.path.empty())
         {
             const std::wstring launchPath = entry.path;
-            CloseQuickNavigationThen(
+            CloseQuickNavigationThenLaunch(
                 [this, launchPath]() {
                     LaunchPathWithShortcutPolicy(
                         nullptr, launchPath);
@@ -889,6 +889,16 @@ bool DesktopApp::CreateDesktopShortcutForPath(
     return CreateDesktopShortcutForShellLink(stem, nullptr, path, workingDirectory);
 }
 
+void DesktopApp::CloseQuickNavigationThenRunAsAdministrator(const std::wstring& path)
+{
+    if (!IsAdministratorRunnablePath(path))
+        return;
+
+    CloseQuickNavigationThenLaunch([this, path]() {
+        snowdesktop::ShellLaunchWorker::ExecuteRunAsAdministrator(ShellLaunchOwnerHwnd(), path, nullptr);
+    });
+}
+
 void DesktopApp::ShowQuickNavigationAppContextMenu(
     const QuickNavigationAppEntry& entry, POINT screenPoint)
 {
@@ -955,15 +965,7 @@ void DesktopApp::ShowQuickNavigationAppContextMenu(
     }
     case kAppRunAsAdministrator:
         if (administratorLaunch)
-        {
-            const std::wstring launchPath =
-                entry.parsingName;
-            CloseQuickNavigationThen(
-                [this, launchPath]() {
-                    RunPathAsAdministratorAfterMenu(
-                        launchPath);
-                });
-        }
+            CloseQuickNavigationThenRunAsAdministrator(entry.parsingName);
         break;
     case kAppCreateShortcut:
         CreateDesktopShortcutForApp(entry);
@@ -1054,23 +1056,15 @@ void DesktopApp::ShowQuickNavigationEverythingContextMenu(
         if (administratorLaunch)
             break;
         const std::wstring launchPath = entry.path;
-        CloseQuickNavigationThen(
+        CloseQuickNavigationThenLaunch(
             [this, launchPath]() {
-                shellLaunchWorker_.Enqueue(
-                    nullptr, launchPath);
+                LaunchPathWithShortcutPolicy(nullptr, launchPath);
             });
         break;
     }
     case kEverythingRunAsAdministrator:
         if (administratorLaunch)
-        {
-            const std::wstring launchPath = entry.path;
-            CloseQuickNavigationThen(
-                [this, launchPath]() {
-                    RunPathAsAdministratorAfterMenu(
-                        launchPath);
-                });
-        }
+            CloseQuickNavigationThenRunAsAdministrator(entry.path);
         break;
     case kEverythingReveal:
         snowdesktop::item_location::Reveal(

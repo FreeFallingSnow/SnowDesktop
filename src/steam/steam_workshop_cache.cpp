@@ -37,6 +37,26 @@ bool DigitsOnly(std::string_view value)
         });
 }
 
+std::optional<std::vector<std::string>> ParseSubscriberAccountIds(
+    std::string_view marker)
+{
+    std::vector<std::string> accounts;
+    for (;;)
+    {
+        const auto separator = marker.find(',');
+        auto token = marker.substr(0, separator);
+        const auto first = token.find_first_not_of(" \t");
+        if (first == std::string_view::npos) return std::nullopt;
+        token = token.substr(first, token.find_last_not_of(" \t") - first + 1);
+        if (!DigitsOnly(token)) return std::nullopt;
+        const auto nonzero = token.find_first_not_of('0');
+        if (nonzero != std::string_view::npos)
+            accounts.emplace_back(token.substr(nonzero));
+        if (separator == std::string_view::npos) return accounts;
+        marker.remove_prefix(separator + 1);
+    }
+}
+
 std::string LowerAscii(std::string value)
 {
     std::transform(value.begin(), value.end(), value.begin(),
@@ -406,6 +426,19 @@ std::vector<std::filesystem::path> DiscoverLibraries(
     return libraries;
 }
 
+bool HasNoWorkshopDataForApp(const std::filesystem::path& steamApps,
+    std::uint32_t appId)
+{
+    std::error_code error;
+    if (!std::filesystem::is_directory(steamApps, error) || error)
+        return false;
+    const auto app = std::to_wstring(appId);
+    if (std::filesystem::exists(steamApps / (L"appmanifest_" + app + L".acf"), error) || error)
+        return false;
+    return !std::filesystem::exists(steamApps / L"workshop" / L"content" / app, error)
+        && !error;
+}
+
 SteamWorkshopLocalCache ReadLocalCache(
     const std::vector<std::filesystem::path>& libraryRoots,
     std::uint32_t appId)
@@ -414,28 +447,28 @@ SteamWorkshopLocalCache ReadLocalCache(
     const std::string expectedAppId = std::to_string(appId);
     std::set<std::string> subscribed;
     std::set<std::string> unsubscribed;
+    std::set<std::string> unverified;
     std::map<std::string, std::filesystem::path> ready;
     bool foundManifest = false;
     bool invalidManifest = false;
 
     for (const auto& library : libraryRoots)
     {
-        const auto workshopRoot = library / L"steamapps" / L"workshop";
+        const auto steamApps = library / L"steamapps";
+        const auto workshopRoot = steamApps / L"workshop";
         const auto manifest = workshopRoot /
             (L"appworkshop_" + std::to_wstring(appId) + L".acf");
         std::error_code filesystemError;
-        if (!std::filesystem::is_regular_file(manifest, filesystemError))
+        const auto manifestStatus = std::filesystem::status(manifest, filesystemError);
+        if (!std::filesystem::is_regular_file(manifestStatus))
         {
-            std::error_code libraryError;
-            const bool libraryAvailable = std::filesystem::is_directory(library, libraryError);
-            const bool missingManifest = !filesystemError ||
-                filesystemError == std::errc::no_such_file_or_directory;
-            if (!libraryAvailable || libraryError || !missingManifest)
+            const bool missingManifest = manifestStatus.type() == std::filesystem::file_type::not_found;
+            if (!missingManifest || !HasNoWorkshopDataForApp(steamApps, appId))
             {
                 invalidManifest = true;
                 AppendError(result.error, "cannot access Steam Workshop library: " +
-                    (libraryError ? libraryError.message() :
-                        filesystemError ? filesystemError.message() : "library directory is unavailable"));
+                    (missingManifest ? "application Workshop manifest is missing" :
+                        filesystemError ? filesystemError.message() : "Workshop manifest is not a regular file"));
             }
             continue;
         }
@@ -464,6 +497,12 @@ SteamWorkshopLocalCache ReadLocalCache(
         const VdfObject* details =
             FindObject(*app, "workshopitemdetails");
         std::vector<std::string> librarySubscriptions;
+        bool incomplete = false;
+        const auto skipEntry = [&](const VdfEntry& entry, std::string_view error) {
+            incomplete = true;
+            if (DigitsOnly(entry.key)) unverified.insert(entry.key);
+            AppendError(result.error, error);
+        };
 
         std::map<std::string, std::string> installedManifests;
         if (installed)
@@ -472,8 +511,7 @@ SteamWorkshopLocalCache ReadLocalCache(
             {
                 if (!DigitsOnly(entry.key) || !entry.object)
                 {
-                    invalidManifest = true;
-                    AppendError(result.error,
+                    skipEntry(entry,
                         "Steam Workshop cache contains an invalid installed item");
                     continue;
                 }
@@ -490,31 +528,31 @@ SteamWorkshopLocalCache ReadLocalCache(
             {
                 if (!DigitsOnly(entry.key) || !entry.object)
                 {
-                    invalidManifest = true;
-                    AppendError(result.error,
+                    skipEntry(entry,
                         "Steam Workshop cache contains an invalid item detail");
                     continue;
                 }
                 const auto subscribedBy =
                     FindValue(*entry.object, "subscribedby");
-                if (subscribedBy && !DigitsOnly(*subscribedBy))
+                if (subscribedBy || FindObject(*entry.object, "subscribedby"))
                 {
-                    invalidManifest = true;
-                    AppendError(result.error,
-                        "Steam Workshop cache contains an invalid subscription marker");
-                    continue;
-                }
-                // Current Steam clients persist item details after an
-                // unsubscribe. A zero subscribedby marker is therefore not a
-                // subscription, even if the old content is still installed.
-                // Older cache formats omit the marker, so keep accepting those
-                // detail entries for compatibility.
-                if (subscribedBy && std::all_of(subscribedBy->begin(),
-                    subscribedBy->end(),
-                    [](char value) { return value == '0'; }))
-                {
-                    unsubscribed.insert(entry.key);
-                    continue;
+                    const auto accounts = subscribedBy
+                        ? ParseSubscriberAccountIds(*subscribedBy) : std::nullopt;
+                    if (!accounts)
+                    {
+                        skipEntry(entry,
+                            "Steam Workshop cache contains an invalid subscription marker");
+                        continue;
+                    }
+                    // Steam can retain details and downloaded files after the
+                    // last subscriber is gone. Legacy entries can omit the key.
+                    if (accounts->empty())
+                    {
+                        unsubscribed.insert(entry.key);
+                        continue;
+                    }
+                    auto& itemAccounts = result.subscriberAccountIds[entry.key];
+                    itemAccounts.insert(itemAccounts.end(), accounts->begin(), accounts->end());
                 }
                 subscribed.insert(entry.key);
                 librarySubscriptions.push_back(entry.key);
@@ -541,21 +579,25 @@ SteamWorkshopLocalCache ReadLocalCache(
                 !filesystemError)
                 ready[publishedFileId] = content;
         }
-        const auto key = std::filesystem::path(PathKey(library)).generic_u8string();
-        std::sort(librarySubscriptions.begin(), librarySubscriptions.end());
-        librarySubscriptions.erase(std::unique(librarySubscriptions.begin(),
-            librarySubscriptions.end()), librarySubscriptions.end());
-        result.librarySubscriptions.emplace(std::string(key.begin(), key.end()),
-            std::move(librarySubscriptions));
+        // Only a complete library scan can prove that a previously seen item
+        // disappeared. Valid entries still contribute subscriptions and files.
+        if (!incomplete)
+        {
+            const auto key = std::filesystem::path(PathKey(library)).generic_u8string();
+            std::sort(librarySubscriptions.begin(), librarySubscriptions.end());
+            librarySubscriptions.erase(std::unique(librarySubscriptions.begin(),
+                librarySubscriptions.end()), librarySubscriptions.end());
+            result.librarySubscriptions.emplace(std::string(key.begin(), key.end()),
+                std::move(librarySubscriptions));
+        }
     }
 
     result.authoritative = foundManifest && !invalidManifest;
-    if (!foundManifest && result.error.empty())
-        result.error = "Steam Workshop cache is unavailable";
     result.subscribedPublishedFileIds.assign(
         subscribed.begin(), subscribed.end());
     result.locallyUnsubscribedPublishedFileIds.assign(
         unsubscribed.begin(), unsubscribed.end());
+    result.unverifiedPublishedFileIds.assign(unverified.begin(), unverified.end());
     for (auto& [publishedFileId, contentDirectory] : ready)
         result.readyItems.push_back(
             { std::move(publishedFileId), std::move(contentDirectory) });
@@ -614,6 +656,7 @@ SteamWorkshopLocalCache ReadSteamWorkshopLocalCache(
     bool complete = true;
     std::set<std::string> subscribed;
     std::set<std::string> unsubscribed;
+    std::set<std::string> unverified;
     std::map<std::string, std::filesystem::path> ready;
     for (std::size_t index = 0; index < jobs.size(); ++index)
     {
@@ -626,25 +669,29 @@ SteamWorkshopLocalCache ReadSteamWorkshopLocalCache(
             result.skippedLibraries.push_back(library + ": library query timed out");
             continue;
         }
-        if (!cache->error.empty() && cache->error != "Steam Workshop cache is unavailable")
+        if (!cache->error.empty())
         {
             complete = false;
             result.skippedLibraries.push_back(library + ": " + cache->error);
         }
-        // Only a fully parsed individual library contributes identities and
-        // downloads. A corrupt manifest cannot contaminate healthy results.
+        // A readable root without this application's data contributes no
+        // memberships and does not invalidate other libraries' manifests.
         if (!cache->authoritative)
-        {
-            complete = false;
             continue;
-        }
         result.authoritative = true;
         result.librarySubscriptions.insert(cache->librarySubscriptions.begin(),
             cache->librarySubscriptions.end());
         unsubscribed.insert(cache->locallyUnsubscribedPublishedFileIds.begin(),
             cache->locallyUnsubscribedPublishedFileIds.end());
+        unverified.insert(cache->unverifiedPublishedFileIds.begin(),
+            cache->unverifiedPublishedFileIds.end());
         subscribed.insert(cache->subscribedPublishedFileIds.begin(),
             cache->subscribedPublishedFileIds.end());
+        for (const auto& [item, accounts] : cache->subscriberAccountIds)
+        {
+            auto& itemAccounts = result.subscriberAccountIds[item];
+            itemAccounts.insert(itemAccounts.end(), accounts.begin(), accounts.end());
+        }
         for (const auto& item : cache->readyItems)
             ready[item.publishedFileId] = item.contentDirectory;
     }
@@ -661,6 +708,12 @@ SteamWorkshopLocalCache ReadSteamWorkshopLocalCache(
     result.subscribedPublishedFileIds.assign(subscribed.begin(), subscribed.end());
     result.locallyUnsubscribedPublishedFileIds.assign(
         unsubscribed.begin(), unsubscribed.end());
+    result.unverifiedPublishedFileIds.assign(unverified.begin(), unverified.end());
+    for (auto& [item, accounts] : result.subscriberAccountIds)
+    {
+        std::sort(accounts.begin(), accounts.end());
+        accounts.erase(std::unique(accounts.begin(), accounts.end()), accounts.end());
+    }
     for (auto& [id, directory] : ready)
         result.readyItems.push_back({std::move(id), std::move(directory)});
     return result;
@@ -782,5 +835,64 @@ SteamWorkshopLocalCache ReadCurrentSteamWorkshopLocalCache(
         cache.error = "Steam account subscription cache is unavailable or changed";
     }
     return cache;
+}
+
+SteamWorkshopSubscriptionHistory MergeSteamWorkshopAccountSubscribers(SteamWorkshopLocalCache& cache,
+    std::uint32_t appId)
+{
+    const auto steam = ReadRegistryString(HKEY_CURRENT_USER,
+        L"Software\\Valve\\Steam", L"SteamPath");
+    if (steam.empty()) return {};
+    const auto activeAccount = ReadSteamActiveUserAccountId();
+    const auto userdata = std::filesystem::path(steam) / L"userdata";
+    const auto filename = std::to_wstring(appId) + L"_subscriptions.vdf";
+    auto& queries = BoundedFileQuery<SteamWorkshopSubscriptionHistory>::ForProcess();
+    const auto job = queries.Request(L"subscriber-accounts:" + PathKey(userdata) + L":" + filename,
+        [userdata, filename, appId] {
+            SteamWorkshopSubscriptionHistory accounts;
+            std::error_code error;
+            for (std::filesystem::directory_iterator item(userdata, error), end;
+                !error && item != end; item.increment(error))
+            {
+                const auto name = item->path().filename().u8string();
+                const std::string id(name.begin(), name.end());
+                if (!DigitsOnly(id)) continue;
+                SteamWorkshopLocalCache membership;
+                if (ApplySteamWorkshopAccountCache(item->path() / L"ugc" / filename, appId, membership))
+                    accounts.emplace(id, std::move(membership.subscribedPublishedFileIds));
+            }
+            return accounts;
+        });
+    auto accounts = queries.Wait(job, std::chrono::steady_clock::now() + std::chrono::milliseconds(750));
+    if (!accounts || accounts->empty()) return {};
+
+    if (!activeAccount.empty() && accounts->contains(activeAccount) &&
+        activeAccount == ReadSteamActiveUserAccountId())
+    {
+        // The current account's list replaces its aggregate ACF marker.
+        for (auto& entry : cache.subscriberAccountIds)
+            std::erase(entry.second, activeAccount);
+    }
+    std::set<std::string> subscribed(cache.subscribedPublishedFileIds.begin(),
+        cache.subscribedPublishedFileIds.end());
+    for (const auto& [account, items] : *accounts)
+    {
+        for (const auto& item : items)
+        {
+            cache.subscriberAccountIds[item].push_back(account);
+            subscribed.insert(item);
+        }
+    }
+    for (auto& entry : cache.subscriberAccountIds)
+    {
+        auto& ids = entry.second;
+        std::sort(ids.begin(), ids.end());
+        ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+    }
+    std::erase_if(cache.subscriberAccountIds, [](const auto& entry) { return entry.second.empty(); });
+    cache.subscribedPublishedFileIds.assign(subscribed.begin(), subscribed.end());
+    std::erase_if(cache.locallyUnsubscribedPublishedFileIds,
+        [&](const auto& id) { return subscribed.contains(id); });
+    return std::move(*accounts);
 }
 }

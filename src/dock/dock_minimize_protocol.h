@@ -14,6 +14,11 @@ inline constexpr wchar_t kPresentationPendingProperty[] = L"SnowDesktop.Dock.Min
 inline constexpr wchar_t kPresentationDeadlineProperty[] = L"SnowDesktop.Dock.MinimizeDeadline.v1";
 inline constexpr wchar_t kRequestMessage[] = L"SnowDesktop.Dock.BeforeMinimize.v1";
 inline constexpr wchar_t kCancelMessage[] = L"SnowDesktop.Dock.CancelMinimize.v1";
+inline constexpr wchar_t kRestoreRequestMessage[] = L"SnowDesktop.Dock.BeforeNativeRestore.v1";
+inline constexpr wchar_t kShowDesktopActionProperty[] = L"SnowDesktop.Dock.ShowDesktopAction.v1";
+inline constexpr wchar_t kShowDesktopSlideEnabledProperty[] = L"SnowDesktop.Dock.ShowDesktopSlideEnabled.v1";
+inline constexpr wchar_t kShowDesktopStateOwnerProperty[] = L"SnowDesktop.Dock.ShowDesktopStateOwner.v1";
+enum class ShowDesktopMode : ULONG { Disabled = 0, FollowMinimize = 2, ScreenEdge = 3 };
 inline constexpr DWORD kRequestTimeoutMs = 180;
 
 inline bool HasLiveOwner(HWND receiver) noexcept
@@ -36,6 +41,35 @@ constexpr bool RequestIsCurrent(DWORD deadline, DWORD now) noexcept
     return RemainingRequestTime(deadline, now) != 0;
 }
 
+inline constexpr DWORD kShowDesktopActionTimeoutMs = 650;
+
+inline DWORD CurrentShowDesktopAction(HWND receiver) noexcept
+{
+    if (!receiver) return 0;
+    const DWORD deadline = HandleToULong(GetPropW(receiver, kShowDesktopActionProperty));
+    const DWORD remaining = deadline - GetTickCount();
+    return deadline && remaining && remaining <= kShowDesktopActionTimeoutMs ? deadline : 0;
+}
+
+inline HWND ShowDesktopStateWindow(HWND receiver) noexcept
+{
+    const HWND host = reinterpret_cast<HWND>(GetPropW(receiver, kShowDesktopStateOwnerProperty));
+    return host ? host : receiver;
+}
+
+inline ShowDesktopMode CurrentShowDesktopMode(HWND host) noexcept
+{
+    return static_cast<ShowDesktopMode>(HandleToULong(GetPropW(host, kShowDesktopSlideEnabledProperty)));
+}
+
+inline void ArmShowDesktopAction(HWND receiver) noexcept
+{
+    if (!receiver) return;
+    DWORD deadline = GetTickCount() + kShowDesktopActionTimeoutMs;
+    if (!deadline) --deadline;
+    SetPropW(receiver, kShowDesktopActionProperty, ULongToHandle(deadline));
+}
+
 inline DWORD CloakSendBudget(HWND owner, DWORD maximum) noexcept
 {
     const auto marker = GetPropW(owner, kPresentationDeadlineProperty);
@@ -50,6 +84,12 @@ constexpr bool IsMinimizeCommand(UINT command) noexcept
         command == SW_SHOWMINNOACTIVE || command == SW_FORCEMINIMIZE;
 }
 
+constexpr bool IsRestoreCommand(UINT command) noexcept
+{
+    return command == SW_RESTORE || command == SW_SHOWNORMAL ||
+        command == SW_SHOWMAXIMIZED || command == SW_SHOWNOACTIVATE;
+}
+
 inline UINT RequestMessage() noexcept
 {
     static const UINT message = RegisterWindowMessageW(kRequestMessage);
@@ -59,6 +99,12 @@ inline UINT RequestMessage() noexcept
 inline UINT CancelMessage() noexcept
 {
     static const UINT message = RegisterWindowMessageW(kCancelMessage);
+    return message;
+}
+
+inline UINT RestoreRequestMessage() noexcept
+{
+    static const UINT message = RegisterWindowMessageW(kRestoreRequestMessage);
     return message;
 }
 }

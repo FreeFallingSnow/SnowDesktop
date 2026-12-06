@@ -4,6 +4,7 @@
 #include "common/l10n.h"
 #include "layout/page_navigation_rules.h"
 #include "layout/page_mapping.h"
+#include "widget/runtime/widget_engine.h"
 #include "widgets/collection_group_rules.h"
 #include "widgets/guide_widget_rules.h"
 #include <commctrl.h>
@@ -298,6 +299,7 @@ bool DesktopApp::CommitPageMutation(const std::function<void()>& change,
     ApplyDockWorkAreaReservation();
     RebuildContainersAndItems();
     LayoutItems();
+    RefreshPageIndicator();
     RefreshIconBitmapResolution();
     InvalidateDragStaticScene();
     if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
@@ -1334,6 +1336,11 @@ void DesktopApp::SetIconBeautifySettings(
     quickNavigation_->appIconCache.clear();
     privacyFileIconBitmap_.Reset();
     privacyFolderIconBitmap_.Reset();
+    // Retained Lua storage surfaces own their icon glass requests. Refresh
+    // them alongside the desktop cache when the shared material changes.
+    for (const auto& widget : widgets_)
+        if (widget.HasCollectionRenderer())
+            (void)QueueDesktopWidgetComposition(widget.id);
     InvalidateDragStaticScene();
     if (updateKind == snowdesktop::IconBeautifyUpdateKind::Commit)
         SaveLayoutSlots();
@@ -1490,14 +1497,16 @@ const GridPage* DesktopApp::GetFirstPageGridPage() const
  * @param pageId 页面 ID。
  * @return 有内容返回 true，否则 false。
  */
-bool DesktopApp::PageHasContent(const std::wstring& pageId) const
+bool DesktopApp::PageHasContent(const std::wstring& pageId, bool includeGuide) const
 {
     if (pageId.empty() || pageId == kDockPageId) return false;
     return snowdesktop::page_navigation_rules::HasContent(
         pageId, items_, widgets_,
         [this](const DesktopItem& item) { return IsItemInAnyWidget(item); },
-        [this](const DesktopWidget& widget) {
-            return IsGroupedWidget(widget) || IsDockExclusiveWidgetId(widget.id);
+        [this, includeGuide](const DesktopWidget& widget) {
+            return widget.barPlacement.ReplacesDesktop() ||
+                IsGroupedWidget(widget) || IsDockExclusiveWidgetId(widget.id) ||
+                (!includeGuide && widget.type == DesktopWidgetType::Guide);
         });
 }
 
@@ -1606,55 +1615,161 @@ void DesktopApp::JumpToPageOffset(int targetOffset)
     RestoreDesktopWindowLayer();
 }
 
-void DesktopApp::AddNewPage(bool notifyFailure)
+void DesktopApp::RefreshPageIndicator()
+{
+    if (!widgetEngine_) return;
+    WidgetEngine::PageIndicatorState state;
+    const auto order = BuildMonitorRenderOrder();
+    if (!order.empty() && savedPageIds_.size() >= order.size())
+    {
+        const auto active = std::ranges::find(savedPageIds_, gridPages_[order.back()].id);
+        if (active != savedPageIds_.end())
+        {
+            state.fixedCount = order.size() - 1;
+            state.activeIndex = static_cast<std::size_t>(active - savedPageIds_.begin());
+            state.mappingRevision = pageMutationRevision_;
+            for (const auto index : order)
+                MixPageLayoutHash(state.mappingRevision, gridPages_[index].monitorId);
+            state.pageNames.reserve(savedPageIds_.size());
+            for (const auto& id : savedPageIds_)
+            {
+                MixPageLayoutHash(state.mappingRevision, id);
+                const auto found = savedPageNames_.find(id);
+                state.pageNames.push_back(found == savedPageNames_.end() ? L"" : found->second);
+            }
+        }
+    }
+    widgetEngine_->SetPageIndicatorState(std::move(state));
+}
+
+void DesktopApp::JumpFromPageIndicator(std::size_t index, std::uint64_t revision)
+{
+    // A page switch can hide the originating instance. Finish dispatching its
+    // input event before rebuilding the desktop layout and its hit regions.
+    uiAnimationScheduler_.ScheduleOnce(0, [this, index, revision](auto) {
+        if (exitRequested_ || !widgetEngine_ || widgetEngine_->PageIndicatorRevision() != revision ||
+            !desktopItemsReady_ || layoutReload_.Pending() || pageMutationActive_ ||
+            dragSession_.HasContext() || draggingWidget_ || resizingWidget_ ||
+            widgetAction_ != WidgetAction::None || barWidgetPointer_.dragging ||
+            gridPages_.empty() || index >= savedPageIds_.size() || index < gridPages_.size() - 1 ||
+            !PageIsNavigable(savedPageIds_[index])) return;
+        const int offset = static_cast<int>(index - (gridPages_.size() - 1));
+        if (offset != pageOffset_ && offset <= MaxPageOffset()) JumpToPageOffset(offset);
+    });
+}
+
+void DesktopApp::AddNewPage(bool notifyFailure, bool appendDuringDrag)
 {
     if (gridPages_.empty()) return;
-    const size_t N = gridPages_.size();
-
-    // 1. 从前到后遍历，找第一个"空且当前正显示在某个显示器上"的页，直接放 Guide 占位。
-    //    槽位页(index < N) 总是显示在前 N 个显示器上；末屏显示 savedPageIds_[N-1+pageOffset_]。
-    const size_t lastDisplayedIdx = (N >= 1)
-        ? (N - 1 + static_cast<size_t>(std::max(0, pageOffset_)))
-        : 0;
-    for (size_t i = 0; i < savedPageIds_.size(); ++i)
+    std::wstring pageId;
+    if (!appendDuringDrag)
     {
-        const bool isDisplayed = (i < N) || (i == lastDisplayedIdx);
-        if (isDisplayed && !PageIsNavigable(savedPageIds_[i]))
+        const size_t monitorCount = gridPages_.size();
+        const size_t lastDisplayedIndex = monitorCount - 1 + static_cast<size_t>(std::max(0, pageOffset_));
+        for (size_t i = 0; i < savedPageIds_.size(); ++i)
         {
-            PlaceGuideWidgetOnPage(savedPageIds_[i], notifyFailure);   // PlaceGuideWidgetOnPage 内部已 SaveLayoutSlots
-            ApplyPageMapping();
-            LayoutItems();
-            ShowPageNotify(GetPageDisplayName(static_cast<int>(i)));
-            if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
-            return;
+            const bool displayed = i < monitorCount || i == lastDisplayedIndex;
+            if (displayed && !PageIsNavigable(savedPageIds_[i]))
+            {
+                pageId = savedPageIds_[i];
+                break;
+            }
         }
     }
 
-    // 2. 没有空显示页，在末尾新建溢出页
-    auto monitorOrder = BuildMonitorRenderOrder();
-    const GridPage& lastPage = gridPages_[monitorOrder.back()];
+    const bool append = pageId.empty();
+    if (append)
+    {
+        if (savedPageIds_.size() >= 9999) return;
+        const auto* lastPage = GetPageNavigationGridPage();
+        if (!lastPage) return;
+        pageId = GeneratePageId();
+        savedPageColumns_[pageId] = lastPage->columns;
+        savedPageRows_[pageId] = lastPage->rows;
+        RememberSavedPageId(pageId);
+    }
 
-    std::wstring newPageId = GeneratePageId();
-    savedPageIds_.push_back(newPageId);
-    savedPageColumns_[newPageId] = lastPage.columns;
-    savedPageRows_[newPageId] = lastPage.rows;
-    RememberSavedPageId(newPageId);
+    auto guide = MakePageGuide(pageId);
+    ConfigureWidgetGridLimits(guide);
+    if (appendDuringDrag) temporaryDragPageGuides_.insert(guide.id);
+    std::vector<DesktopWidget> previousWidgets;
+    if (widgets_.size() == widgets_.capacity())
+    {
+        // Existing containers keep pointers to these records until the layout rebuilds them.
+        auto expanded = widgets_;
+        expanded.push_back(std::move(guide));
+        previousWidgets.swap(widgets_);
+        widgets_.swap(expanded);
+    }
+    else
+    {
+        widgets_.push_back(std::move(guide));
+    }
 
-    PlaceGuideWidgetOnPage(newPageId, notifyFailure);   // Guide 占位 → 非空 → 不被清理
-
-    pageOffset_ = MaxPageOffset();       // 跳到新页
+    if (append) pageOffset_ = MaxPageOffset();
     ApplyPageMapping();
     LayoutItems();
+    if (!appendDuringDrag) SaveLayoutSlots(notifyFailure);
 
-    // 显式触发换页通知（ApplyPageMapping 内的变化检测可能因 lastMonitorPageId_ 被清空而失效）
-    auto it = std::ranges::find(savedPageIds_, newPageId);
+    const auto it = std::ranges::find(savedPageIds_, pageId);
     if (it != savedPageIds_.end())
         ShowPageNotify(GetPageDisplayName(static_cast<int>(it - savedPageIds_.begin())));
 
     if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
-void DesktopApp::PlaceGuideWidgetOnPage(const std::wstring& pageId, bool notifyFailure)
+void DesktopApp::QueueDragPageCleanup()
+{
+    if (temporaryDragPageGuides_.empty() || dragPageCleanupToken_) return;
+    dragPageCleanupToken_ = uiAnimationScheduler_.ScheduleOnce(0, [this](auto token) {
+        if (dragPageCleanupToken_ != token) return;
+        dragPageCleanupToken_ = 0;
+        ReconcileDragPages();
+    });
+}
+
+void DesktopApp::ReconcileDragPages()
+{
+    if (temporaryDragPageGuides_.empty() || exitRequested_ ||
+        dragSession_.HasContext() || widgetAction_ != WidgetAction::None || barWidgetPointer_.dragging) return;
+
+    std::unordered_set<std::wstring> unusedGuides;
+    std::unordered_set<std::wstring> emptyPages;
+    for (const auto& widget : widgets_)
+    {
+        if (!temporaryDragPageGuides_.contains(widget.id) ||
+            PageHasContent(widget.gridCell.pageId, false) || savedPageNames_.contains(widget.gridCell.pageId))
+            continue;
+        unusedGuides.insert(widget.id);
+        emptyPages.insert(widget.gridCell.pageId);
+    }
+
+    // Keep pending file destinations valid until their placement is reconciled.
+    if (!emptyPages.empty() && std::ranges::any_of(pendingLandingCaches_, [&](const auto& cache) {
+        return cache.active && std::ranges::any_of(cache.entries, [&](const auto& entry) {
+            return entry.kind == DropLandingKind::DesktopCell && emptyPages.contains(entry.cell.pageId);
+        });
+    })) return;
+
+    temporaryDragPageGuides_.clear();
+    if (unusedGuides.empty()) return;
+    const std::wstring popupId = popupWidgetIndex_ < widgets_.size() ? widgets_[popupWidgetIndex_].id : L"";
+    const std::wstring keyboardWidgetId = keyboardNavWidgetIndex_ < widgets_.size()
+        ? widgets_[keyboardNavWidgetIndex_].id : L"";
+    // Rebuild before releasing the widget records that current containers reference.
+    auto nextWidgets = widgets_;
+    std::erase_if(nextWidgets, [&](const auto& widget) { return unusedGuides.contains(widget.id); });
+    widgets_.swap(nextWidgets);
+    if (!popupId.empty()) popupWidgetIndex_ = FindWidgetIndexById(popupId);
+    if (!keyboardWidgetId.empty()) keyboardNavWidgetIndex_ = FindWidgetIndexById(keyboardWidgetId);
+    ApplyPageMapping();
+    LayoutItems();
+    RequestLayoutSave();
+    InvalidateDragStaticScene();
+    if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+DesktopWidget DesktopApp::MakePageGuide(const std::wstring& pageId)
 {
     extern inline const GridPage* FindGridPage(const std::vector<GridPage>& pages, const std::wstring& pageId);
 
@@ -1684,35 +1799,21 @@ void DesktopApp::PlaceGuideWidgetOnPage(const std::wstring& pageId, bool notifyF
             ow.gridCell.pageId == pageId)
             MarkGridArea(used, ow.gridCell, ow.gridSpan);
 
-    w.gridCell.pageId = pageId;
-    {
-        GridCell centered{
-            pageId,
-            std::max(0, (cols - w.gridSpan.columns) / 2),
-            std::max(0, (rows - w.gridSpan.rows) / 2),
-        };
-        if (!AreGridSlotsMarked(used, centered, w.gridSpan))
-        {
-            w.gridCell = centered;
-            goto placed;
-        }
-    }
-    for (int r = 0; r < rows; ++r)
-        for (int c = 0; c < cols; ++c)
+    w.gridCell = {pageId, std::max(0, (cols - w.gridSpan.columns) / 2),
+        std::max(0, (rows - w.gridSpan.rows) / 2)};
+    if (!AreGridSlotsMarked(used, w.gridCell, w.gridSpan)) return w;
+    for (int r = 0; r + w.gridSpan.rows <= rows; ++r)
+        for (int c = 0; c + w.gridSpan.columns <= cols; ++c)
         {
             GridCell cell{ pageId, c, r };
             if (!AreGridSlotsMarked(used, cell, w.gridSpan))
             {
                 w.gridCell = cell;
-                goto placed;
+                return w;
             }
         }
     w.gridCell = { pageId, 0, 0 };
-placed:
-    widgets_.push_back(std::move(w));
-    ConfigureWidgetGridLimits(widgets_.back());
-    RebuildContainersAndItems();
-    SaveLayoutSlots(notifyFailure);
+    return w;
 }
 
 /**
@@ -1800,6 +1901,7 @@ void DesktopApp::MapPagesToMonitors()
 void DesktopApp::ApplyPageMapping()
 {
     snowdesktop::page_mapping::Apply(PageMappingState(), PageMappingServices());
+    RefreshPageIndicator();
 }
 
 /**

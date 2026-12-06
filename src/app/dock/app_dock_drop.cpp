@@ -4,6 +4,7 @@
 #include "desktop/desktop_source.h"
 #include "dock/dock_drop_model.h"
 #include "dock/dock_desktop_return.h"
+#include "layout/grid_occupancy.h"
 #include "settings/settings_controller.h"
 #include "settings/settings_snapshot.h"
 
@@ -26,7 +27,7 @@ bool DockContainer::PreviewFreeOrderForDrag(DesktopApp& app)
     const POINT point = session.CurrentPoint();
     const bool overFiles = dock->GetSectionAtPoint(point) == DockEntrySection::Files;
     const bool belongsToFiles = dock->HasOnlyFolderDragSource();
-    if (overFiles == belongsToFiles && !dock->HasMixedFolderDragSource()) return false;
+    if (!dock->IsRecycleBinDrag() && overFiles == belongsToFiles && !dock->HasMixedFolderDragSource()) return false;
 
     const bool hadQuickSearch = std::any_of(app.dockEntries_.begin(), app.dockEntries_.end(),
         [](const auto& entry) { return entry.type == DockEntryType::QuickSearch; });
@@ -442,7 +443,7 @@ void DesktopApp::RestoreDockEntriesToDesktop()
     for (const auto& widget : widgets_)
         if (!IsGroupedWidget(widget) &&
             widget.gridCell.pageId != kDockPageId)
-            MarkGridArea(usedSlots, widget.gridCell, widget.gridSpan);
+            snowdesktop::grid_occupancy::MarkWidget(usedSlots, widget);
     for (const auto& item : items_)
         if (!item.name.empty() && item.gridCell.pageId != kDockPageId && !IsItemInAnyWidget(item))
             MarkGridArea(usedSlots, item.gridCell, item.gridSpan);

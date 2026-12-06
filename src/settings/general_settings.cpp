@@ -1,5 +1,7 @@
 #include "ui/render/native_tooltip_settings.h"
 #include "common/json_value.h"
+#include "common/utils.h"
+#include "dock/dock_fullscreen_policy.h"
 #include "diagnostics/diagnostic_log_modules.h"
 #include "animation_preferences.h"
 #include "shell_extension_settings.h"
@@ -23,6 +25,33 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+
+void NormalizeGameModeSettings(GameModeSettings& settings)
+{
+    settings.hotkeyModifiers &= MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_WIN;
+    if (settings.hotkeyVirtualKey > 254) settings.hotkeyVirtualKey = 0;
+    if (!settings.hotkeyVirtualKey) settings.hotkeyModifiers = 0;
+
+    using namespace snowdesktop::dock_fullscreen;
+    const auto normalize = [](std::vector<std::wstring>& paths) {
+        std::vector<std::wstring> unique;
+        for (auto& path : paths)
+        {
+            if (unique.size() == GameModeSettings::MaxApplications) break;
+            auto executable = NormalizeExecutable(std::move(path));
+            if (!executable.empty() && std::none_of(unique.begin(), unique.end(),
+                    [&](const auto& existing) { return SameExecutable(existing, executable); }))
+                unique.push_back(std::move(executable));
+        }
+        paths = std::move(unique);
+    };
+    normalize(settings.games);
+    normalize(settings.fullscreenExclusions);
+    std::erase_if(settings.fullscreenExclusions, [&](const auto& path) {
+        return std::any_of(settings.games.begin(), settings.games.end(),
+            [&](const auto& game) { return SameExecutable(game, path); });
+    });
+}
 
 void NormalizeGeneralAnimationSettings(GeneralSettings& settings) noexcept
 {
@@ -133,6 +162,16 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
         settings.demoModeEnabled = val;
     if (ReadBoolField(text, "doubleClickHideDesktop", val))
         settings.doubleClickHideDesktop = val;
+    bool previousRevealEnabled = false;
+    bool previousRevealClick = true;
+    const bool hasLegacyReveal = ReadBoolField(text, "windowEdgeRevealEnabled", previousRevealEnabled);
+    const bool hasLegacyClick = ReadBoolField(text, "windowEdgeRevealOnDesktopClick", previousRevealClick);
+    settings.showDesktopOnWallpaperClick = (hasLegacyReveal || hasLegacyClick)
+        ? previousRevealEnabled && previousRevealClick
+        : GeneralSettings::kDefaultShowDesktopOnWallpaperClick;
+    ReadBoolField(text, "showDesktopOnWallpaperClick", settings.showDesktopOnWallpaperClick);
+    settings.nativeWindowSlideAnimationEnabled = GeneralSettings::kDefaultNativeWindowSlideAnimationEnabled;
+    ReadBoolField(text, "nativeWindowSlideAnimationEnabled", settings.nativeWindowSlideAnimationEnabled);
     settings.desktopIdleHideEnabled = false;
     settings.desktopIdleHideDelaySeconds = snowdesktop::desktop_idle_hide::kDefaultDelaySeconds;
     settings.desktopIdleHidePauseWithWindows = false;
@@ -144,6 +183,8 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     ReadBoolField(text, "screenTimeEnabled", settings.screenTimeEnabled);
     if (ReadBoolField(text, "desktopPassthroughHotkeyEnabled", val))
         settings.desktopPassthroughHotkeyEnabled = val;
+    if (ReadBoolField(text, "desktopPassthroughHoldAltEnabled", val))
+        settings.desktopPassthroughHoldAltEnabled = val;
     if (ReadBoolField(text, "pageNavigationKeyboardEnabled", val))
         settings.pageNavigationKeyboardEnabled = val;
     ReadBoolField(text, "gridPreviewHotkeyEnabled", settings.gridPreviewHotkeyEnabled);
@@ -249,6 +290,35 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     settings.collectionPopupAppearance.mode = -2;
     JsonValue appearanceDocument;
     if (!ParseJson(text, appearanceDocument)) return false;
+    settings.gameMode = {};
+    if (const auto* gameMode = appearanceDocument.Find("gameMode"); gameMode && gameMode->IsObject())
+    {
+        const auto boolean = [&](const char* key, bool& field) {
+            if (const auto* value = gameMode->Find(key); value && value->IsBoolean())
+                field = value->boolean;
+        };
+        const auto keyCode = [&](const char* key, UINT& field) {
+            if (const auto* value = gameMode->Find(key); value && value->IsNumber() &&
+                value->number >= 0 && value->number <= 254)
+                field = static_cast<UINT>(value->number);
+        };
+        const auto paths = [&](const char* key, std::vector<std::wstring>& field) {
+            if (const auto* value = gameMode->Find(key); value && value->IsArray())
+                for (const auto& entry : value->array)
+                    if (entry.IsString()) field.push_back(Utf8ToWide(entry.string));
+        };
+        auto& game = settings.gameMode;
+        boolean("automatic", game.automatic);
+        boolean("anyFullscreen", game.anyFullscreen);
+        boolean("maskDockWidgets", game.maskDockWidgets);
+        boolean("maskStatusInformation", game.maskStatusInformation);
+        boolean("reclaimResources", game.reclaimResources);
+        keyCode("hotkeyModifiers", game.hotkeyModifiers);
+        keyCode("hotkeyVirtualKey", game.hotkeyVirtualKey);
+        paths("games", game.games);
+        paths("fullscreenExclusions", game.fullscreenExclusions);
+        NormalizeGameModeSettings(game);
+    }
     if (const auto* value = appearanceDocument.Find("quickNavigationAppearance"))
         if (!snowdesktop::DecodeSurfaceTheme(*value, settings.quickNavigationAppearance)) return false;
     if (const auto* value = appearanceDocument.Find("collectionPopupAppearance"))
@@ -323,6 +393,29 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
     file << "  \"font\": {\"package\":" << quote(settings.font.package)
          << ",\"family\":" << quote(settings.font.family) << "},\n";
     file << "  \"statusBar\": " << statusBar << ",\n";
+    const auto writePaths = [&](const std::vector<std::wstring>& paths) {
+        file << '[';
+        const char* separator = "";
+        for (const auto& path : paths)
+        {
+            file << separator << quote(WideToUtf8(path));
+            separator = ",";
+        }
+        file << ']';
+    };
+    const auto& game = settings.gameMode;
+    file << "  \"gameMode\": {\"hotkeyModifiers\":" << game.hotkeyModifiers
+         << ",\"hotkeyVirtualKey\":" << game.hotkeyVirtualKey
+         << ",\"automatic\":" << (game.automatic ? "true" : "false")
+         << ",\"anyFullscreen\":" << (game.anyFullscreen ? "true" : "false")
+         << ",\"maskDockWidgets\":" << (game.maskDockWidgets ? "true" : "false")
+         << ",\"maskStatusInformation\":" << (game.maskStatusInformation ? "true" : "false")
+         << ",\"reclaimResources\":" << (game.reclaimResources ? "true" : "false")
+         << ",\"games\":";
+    writePaths(game.games);
+    file << ",\"fullscreenExclusions\":";
+    writePaths(game.fullscreenExclusions);
+    file << "},\n";
     file << "  \"shellExtensions\": " << snowdesktop::shell_extensions::WritePreferences(settings.shellExtensions) << ",\n";
     file << "  \"contextMenuExpandQuickActions\": "
          << (settings.contextMenuExpandQuickActions ? "true" : "false") << ",\n";
@@ -368,6 +461,8 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
     file << "  \"demoModeEnabled\": "
          << (settings.demoModeEnabled ? "true" : "false") << ",\n";
     file << "  \"doubleClickHideDesktop\": " << (settings.doubleClickHideDesktop ? "true" : "false") << ",\n";
+    file << "  \"showDesktopOnWallpaperClick\": " << (settings.showDesktopOnWallpaperClick ? "true" : "false") << ",\n";
+    file << "  \"nativeWindowSlideAnimationEnabled\": " << (settings.nativeWindowSlideAnimationEnabled ? "true" : "false") << ",\n";
     file << "  \"desktopIdleHideEnabled\": " << (settings.desktopIdleHideEnabled ? "true" : "false") << ",\n";
     file << "  \"desktopIdleHideDelaySeconds\": " << snowdesktop::desktop_idle_hide::NormalizeDelay(settings.desktopIdleHideDelaySeconds) << ",\n";
     file << "  \"desktopIdleHidePauseWithWindows\": " << (settings.desktopIdleHidePauseWithWindows ? "true" : "false") << ",\n";
@@ -379,6 +474,8 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
          << settings.desktopPassthroughHotkeyModifiers << ",\n";
     file << "  \"desktopPassthroughHotkeyVirtualKey\": "
          << settings.desktopPassthroughHotkeyVirtualKey << ",\n";
+    file << "  \"desktopPassthroughHoldAltEnabled\": "
+         << (settings.desktopPassthroughHoldAltEnabled ? "true" : "false") << ",\n";
     file << "  \"pageNavigationKeyboardEnabled\": "
          << (settings.pageNavigationKeyboardEnabled ? "true" : "false")
          << ",\n";

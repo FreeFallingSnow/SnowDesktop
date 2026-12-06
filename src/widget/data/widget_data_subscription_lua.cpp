@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <type_traits>
 #include <unordered_set>
 #include <utility>
 
@@ -300,6 +301,18 @@ static void PushDataSnapshotEnvelope(lua_State* state,
         return;
     }
 
+    const auto optionalNumber = [state](const char* name, const auto& value) {
+        if (!value) return;
+        if constexpr (std::is_integral_v<typename std::remove_cvref_t<decltype(value)>::value_type>)
+            lua_pushinteger(state, static_cast<lua_Integer>(*value));
+        else
+            lua_pushnumber(state, static_cast<lua_Number>(*value));
+        lua_setfield(state, -2, name);
+    };
+    const auto setString = [state](const char* key, const std::string& value) {
+        lua_pushlstring(state, value.data(), value.size());
+        lua_setfield(state, -2, key);
+    };
     lua_createtable(state, 0, 6);
     if (snapshot->topic == "system.cpu")
     {
@@ -311,6 +324,13 @@ static void PushDataSnapshotEnvelope(lua_State* state,
         lua_pushlstring(state, snapshot->cpu.name.data(),
             snapshot->cpu.name.size());
         lua_setfield(state, -2, "name");
+    }
+    else if (snapshot->topic == "system.cpu.telemetry")
+    {
+        const auto& telemetry = snapshot->cpuTelemetry;
+        optionalNumber("temperatureCelsius", telemetry.temperatureCelsius);
+        optionalNumber("frequencyMHz", telemetry.frequencyMHz);
+        optionalNumber("packagePowerWatts", telemetry.packagePowerWatts);
     }
     else if (snapshot->topic == "system.memory")
     {
@@ -380,6 +400,15 @@ static void PushDataSnapshotEnvelope(lua_State* state,
                 snapshot->power.estimatedRemainingSeconds));
             lua_setfield(state, -2, "estimatedRemainingSeconds");
         }
+        const auto& battery = snapshot->power.battery;
+        optionalNumber("powerWatts", battery.powerWatts);
+        optionalNumber("voltageVolts", battery.voltageVolts);
+        optionalNumber("currentAmps", battery.currentAmps);
+        optionalNumber("temperatureCelsius", battery.temperatureCelsius);
+        optionalNumber("remainingMilliwattHours", battery.remainingMilliwattHours);
+        optionalNumber("fullMilliwattHours", battery.fullMilliwattHours);
+        optionalNumber("designMilliwattHours", battery.designMilliwattHours);
+        optionalNumber("cycleCount", battery.cycleCount);
     }
     else if (snapshot->topic == "system.screenTime")
     {
@@ -452,10 +481,43 @@ static void PushDataSnapshotEnvelope(lua_State* state,
         lua_pushinteger(state, static_cast<lua_Integer>(
             snapshot->networkTraffic.uploadBytesPerSecond));
         lua_setfield(state, -2, "uploadBytesPerSecond");
+        const auto& traffic = snapshot->networkTraffic;
+        lua_pushinteger(state, static_cast<lua_Integer>(traffic.observedReceivedBytes));
+        lua_setfield(state, -2, "observedReceivedBytes");
+        lua_pushinteger(state, static_cast<lua_Integer>(traffic.observedSentBytes));
+        lua_setfield(state, -2, "observedSentBytes");
+        lua_createtable(state, static_cast<int>(traffic.interfaces.size()), 0);
+        lua_Integer interfaceIndex = 1;
+        for (const auto& entry : traffic.interfaces)
+        {
+            lua_createtable(state, 0, 4);
+            setString("id", std::to_string(entry.luid));
+            setString("name", entry.name);
+            optionalNumber("downloadBytesPerSecond", entry.downloadBytesPerSecond);
+            optionalNumber("uploadBytesPerSecond", entry.uploadBytesPerSecond);
+            lua_rawseti(state, -2, interfaceIndex++);
+        }
+        lua_setfield(state, -2, "interfaces");
     }
     else if (snapshot->topic == "system.gpu")
     {
         snowdesktop::widget_runtime::PushWidgetGpuAdapters(state, snapshot->gpu, includeGpuDetails);
+        lua_setfield(state, -2, "adapters");
+    }
+    else if (snapshot->topic == "system.gpu.telemetry")
+    {
+        const auto& readings = snapshot->gpuTelemetry.adapters;
+        lua_createtable(state, static_cast<int>(readings.size()), 0);
+        int index = 1;
+        for (const auto& reading : readings)
+        {
+            lua_createtable(state, 0, 3);
+            lua_pushlstring(state, reading.id.data(), reading.id.size());
+            lua_setfield(state, -2, "id");
+            optionalNumber("powerWatts", reading.powerWatts);
+            optionalNumber("frequencyMHz", reading.frequencyMHz);
+            lua_rawseti(state, -2, index++);
+        }
         lua_setfield(state, -2, "adapters");
     }
     else if (snapshot->topic == "system.storage.volumes")
@@ -502,6 +564,21 @@ static void PushDataSnapshotEnvelope(lua_State* state,
         lua_setfield(state, -2, "writeBytesPerSecond");
         lua_pushnumber(state, snapshot->storageIo.busyPercent);
         lua_setfield(state, -2, "busyPercent");
+        const auto& disks = snapshot->storageIo.disks;
+        lua_createtable(state, static_cast<int>(disks.size()), 0);
+        lua_Integer diskIndex = 1;
+        for (const auto& disk : disks)
+        {
+            lua_createtable(state, 0, 6);
+            setString("id", disk.id);
+            setString("name", disk.name);
+            optionalNumber("readBytesPerSecond", disk.readBytesPerSecond);
+            optionalNumber("writeBytesPerSecond", disk.writeBytesPerSecond);
+            optionalNumber("busyPercent", disk.busyPercent);
+            optionalNumber("temperatureCelsius", disk.temperatureCelsius);
+            lua_rawseti(state, -2, diskIndex++);
+        }
+        lua_setfield(state, -2, "disks");
     }
     else if (snapshot->topic == "system.display.topology")
     {

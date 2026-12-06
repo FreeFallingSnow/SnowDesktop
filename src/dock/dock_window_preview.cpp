@@ -6,6 +6,7 @@
 
 #include "ui/menu/menu_fluent_glyphs.h"
 #include "ui/render/ui_animation_scheduler.h"
+#include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
 #include "settings/animation_settings.h"
 #include <commctrl.h>
@@ -1218,6 +1219,7 @@ void DockWindowPreview::UpdateAnchor(
 void DockWindowPreview::StartSlide(POINT destination)
 {
     if (slideToken_) scheduler_->Cancel(std::exchange(slideToken_, 0));
+    slideArrived_ = false;
     if (slideOffset_.x == destination.x && slideOffset_.y == destination.y)
     {
         if (slideClosing_) Hide();
@@ -1244,9 +1246,17 @@ void DockWindowPreview::StartSlide(POINT destination)
                 slideOffset_ = offset;
                 MoveSlideCards();
             }
-            if (offset.x != destination.x || offset.y != destination.y) return true;
+            if (progress < 1.0) return true;
+            // The scheduler copies callbacks before dispatch. The endpoint
+            // belongs to the preview and must persist across those copies.
+            if (slideClosing_ && !std::exchange(slideArrived_, true)) return true;
             slideToken_ = 0;
-            if (slideClosing_) Hide();
+            if (slideClosing_)
+            {
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
+                    L"Dock preview: closing slide finished", DiagnosticLogLevel::Debug);
+                Hide();
+            }
             else RefreshPointerTracking();
             return false;
         });
@@ -1266,6 +1276,7 @@ void DockWindowPreview::StopSlide()
 {
     if (slideToken_) scheduler_->Cancel(std::exchange(slideToken_, 0));
     slideOffset_ = {};
+    slideArrived_ = false;
 }
 
 void DockWindowPreview::SetSlideClosing(bool closing)
@@ -1423,11 +1434,10 @@ void DockWindowPreview::Dismiss()
     ClearToolbarTooltips();
     pressedToolbar_.reset();
     const POINT towardDock = PreviewOffsetTowardDock(dockPosition_, dpi_);
-    POINT openingOffset = PreviewSlideOutOffset(panelRect_, transitionOriginScreen_, dockPosition_, dpi_);
-    if (!openingOffset.x && !openingOffset.y) openingOffset = towardDock;
-    // During a rapid switch, retrace the reveal axis from the current card position.
-    StartSlide({towardDock.x ? openingOffset.x : slideOffset_.x,
-        towardDock.y ? openingOffset.y : slideOffset_.y});
+    // Closing cards no longer take input, so they can complete the full
+    // distance toward the Dock without the opening pointer clearance.
+    StartSlide({towardDock.x ? towardDock.x : slideOffset_.x,
+        towardDock.y ? towardDock.y : slideOffset_.y});
 }
 
 void DockWindowPreview::ScheduleHide()

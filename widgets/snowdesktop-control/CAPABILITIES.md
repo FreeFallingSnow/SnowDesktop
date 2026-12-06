@@ -8,7 +8,7 @@ SnowDesktop supports Windows 10 and 11. [SnowDesktop website](https://snowdeskto
 
 Use a Collection component to organize office, design, gaming and other apps by purpose, so you do not have to search through a screen full of icons. When you have more groups, use a Collection Group component to bring several Collections together. Switch between tabs to access different groups of apps in the same area of your desktop.
 
-Use the Desktop Files component to display documents, images and other files by type. For folders you use often, Folder Mapping displays their contents directly on the desktop. View reference material and open documents without repeatedly navigating into folders; the files stay in their original locations.
+Use Desktop Files to organize loose desktop files and folders by purpose. For a folder you want to browse in place, Folder Mapping displays its contents directly on the desktop. Use a File Group when several Desktop Files components or folder mappings should share a tabbed entry.
 
 ### Collection
 
@@ -24,7 +24,7 @@ Create an empty Collection Group and add existing Collections. You can also drag
 
 ### Desktop Files
 
-Add a Desktop Files component to bring documents, images and archives together. Drag files into it, or use its context menu to collect desktop items. Enable automatic collection for all items or only selected file types when needed.
+Add or reuse a Desktop Files component for each purpose you want to keep separate. Drag the selected desktop files and folders into the appropriate component. Use its context menu for bulk collection when the collection rules match the requested scope. Automatic collection can use all eligible items or selected file categories.
 
 Filter by type or enter part of a filename to find an item. The context menu can show the category bar and search field, or switch to a list with file details.
 
@@ -36,7 +36,7 @@ A small mapping opens its contents in a popup. Enlarge it to display the content
 
 ### File Group
 
-A File Group combines Desktop Files and Folder Mapping components, with tabs for switching between sources such as downloads, project material and desktop documents.
+A File Group can combine multiple Desktop Files components, multiple Folder Mappings, or both. Tabs switch between sources such as downloads, project material and desktop documents.
 
 Create an empty File Group and add components, or drag the bottom of one file component onto another, hold Ctrl, and release the mouse.
 

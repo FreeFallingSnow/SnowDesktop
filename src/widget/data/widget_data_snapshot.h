@@ -31,6 +31,7 @@ struct LuaWidgetDataSnapshot
     std::int64_t timestampMs = 0;
     std::string error;
     snowdesktop::widget_runtime::WidgetCpuDataSnapshot cpu;
+    snowdesktop::SystemCpuTelemetry cpuTelemetry;
     snowdesktop::widget_runtime::WidgetMemoryDataSnapshot memory;
     snowdesktop::widget_runtime::WidgetProcessSummaryDataSnapshot
         processSummary;
@@ -41,6 +42,7 @@ struct LuaWidgetDataSnapshot
     snowdesktop::widget_runtime::WidgetNetworkTrafficDataSnapshot
         networkTraffic;
     snowdesktop::widget_runtime::WidgetGpuDataSnapshot gpu;
+    snowdesktop::widget_runtime::WidgetGpuTelemetryDataSnapshot gpuTelemetry;
     snowdesktop::widget_runtime::WidgetStorageVolumesDataSnapshot
         storageVolumes;
     snowdesktop::widget_runtime::WidgetStorageIoDataSnapshot storageIo;

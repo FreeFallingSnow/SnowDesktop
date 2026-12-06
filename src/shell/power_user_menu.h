@@ -11,6 +11,7 @@ HMENU Create(HMENU dockMenu, const IconSetter& setIcon);
 bool IsRootMenu(HMENU menu) noexcept;
 // Returns false for commands belonging to the nested Dock menu.
 bool Execute(UINT command, HWND owner);
+DWORD ToggleDesktop();
 // Shared host entry for the status-bar system menu; owner must be durable.
 bool OpenTerminal(HWND owner, bool administrator);
 }

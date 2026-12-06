@@ -13,6 +13,7 @@
 #include "layout/category_collection_types.h"
 #include "layout/folder_sort_types.h"
 #include "layout/list_detail_types.h"
+#include "widget/runtime/widget_bar_placement.h"
 
 #include <cstdint>
 #include <optional>
@@ -131,6 +132,13 @@ enum class DesktopWidgetType
     LuaStack,        /**< 宿主管理的 Lua 组件堆叠 */
     Count,           /**< 组件类型注册表边界；不得用于持久化 */
 };
+
+constexpr bool SupportsStorageRenderer(DesktopWidgetType type)
+{
+    return type == DesktopWidgetType::Collection || type == DesktopWidgetType::CollectionGroup ||
+        type == DesktopWidgetType::FileCategories || type == DesktopWidgetType::FolderMapping ||
+        type == DesktopWidgetType::FileGroup;
+}
 
 // ── PIDL Wrapper ───────────────────────────
 
@@ -509,6 +517,7 @@ struct DesktopWidget
     GridCell gridCell;
     GridSpan gridSpan;
     GridSpan minGridSpan{ 1, 1 };
+    snowdesktop::WidgetBarPlacement barPlacement;
     GridSpan maxGridSpan{ 0, 0 }; // 0 means unrestricted (up to the current grid page)
     RECT bounds{};
     float cellScale = 1.0f; // Runtime layout cache; recalculated by LayoutItems().
@@ -544,6 +553,12 @@ struct DesktopWidget
     bool folderSortAscending = true;
     std::wstring activeCategoryId;
     std::vector<std::wstring> categoryTabOrder;
+    bool collectionRenderer = false; // Lua package accepts an existing native collection.
+    bool acceptsStorageSources = false; // Runtime package capability for new bindings.
+    std::wstring collectionRendererId; // Native collection -> renderer instance, independent of its package.
+    bool HasCollectionRenderer() const { return SupportsStorageRenderer(type) && !collectionRendererId.empty(); }
+    bool HasLuaRenderer() const { return type == DesktopWidgetType::LuaScript || HasCollectionRenderer(); }
+
     std::wstring packageId;        ///< Lua package UUID used by layouts/runtime
     std::wstring packageSourceProvider; ///< Package provider captured for recovery
     std::wstring packageSourceExternalItemId; ///< Provider item identity captured for recovery

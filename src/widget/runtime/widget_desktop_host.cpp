@@ -373,12 +373,14 @@ void WidgetEngine::NotifyDesktopChanged(const std::string& reason)
                 RuntimeInvalidateHost(widget.widgetId);
         }
     }
-    RefreshLogicalSlotAvailability();
     if (d2dState_)
     {
-        ClearShellIconBitmaps(d2dState_);
+        // Readers continue using their last good icon while the new revision
+        // is resolved on demand. Shell changes don't invalidate GPU resources.
+        ++d2dState_->shellIconRevision;
         d2dState_->shellIconFailures.clear();
     }
+    RefreshLogicalSlotAvailability();
     std::vector<std::wstring> targets;
     for (const auto& widget : widgets_)
     {

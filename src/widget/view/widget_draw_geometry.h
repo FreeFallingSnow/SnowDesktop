@@ -24,6 +24,8 @@ struct DrawRect
     bool operator==(const DrawRect&) const = default;
 };
 
+bool IsValidDrawRect(const DrawRect& rect) noexcept;
+
 enum class DrawImageFit
 {
     Fill,

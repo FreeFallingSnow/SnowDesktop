@@ -2,10 +2,13 @@
 #include "dock/dock_settings_rules.h"
 #include "platform/runtime_module_policy.h"
 #include "diagnostics/diagnostic_log.h"
+#include "desktop/window_edge_reveal.h"
 #include "shell/native_start_menu.h"
 #include "theme/taskbar_appearance.h"
 #include "dock/dock_external_minimize.h"
+#include "dock/dock_minimize_protocol.h"
 #include "dock/dock_minimize_target_policy.h"
+#include "dock/dock_task_window_actions.h"
 #include "taskbar_dynamic/search_visibility_detector.h"
 #include "dock/dock_settings.h"
 #include "app/dock/dock_taskbar_diagnostics.h"
@@ -72,7 +75,7 @@ void DesktopApp::StartDockForegroundMonitor()
             systemTaskbarWindowEventHooks_.push_back(hook);
     };
     addHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND);
-    addHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE);
+    addHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_REORDER);
     addHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE);
     addHook(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE);
 #ifdef EVENT_OBJECT_CLOAKED
@@ -165,12 +168,54 @@ bool DesktopApp::IsShellDesktopForegroundWindow(HWND window) const
 
 void DesktopApp::HandleDockForegroundInteractionChanged(HWND window, DWORD eventTime)
 {
+    RefreshGameMode();
     DismissTouchPopupsOnExternalActivation(window, eventTime);
     if (window && statusBar_) statusBar_->ObserveForeground(window, eventTime);
     ClearSelectionForExternalWindow(GetForegroundWindow());
     ReconcileDesktopHoverState();
+    const bool showDesktopWasActive = systemShowDesktopLayerGuardActive_;
     UpdateSystemShowDesktopLayerGuard();
+    if (IsShellDesktopForegroundWindow(window))
+    {
+        // Explorer can raise its desktop view without changing our parent.
+        // Recheck the pointer surface after the Shell's foreground settles.
+        uiAnimationScheduler_.ScheduleOnce(64, [this](snowdesktop::UiScheduleToken) {
+            if (IsShellDesktopForegroundWindow(GetForegroundWindow()))
+                WatchDesktopHost();
+        });
+    }
+    else if (window && (showDesktopWasActive || snowdesktop::dock_minimize::CurrentShowDesktopAction(controlHwnd_)))
+    {
+        // Repair the pointer target as soon as the restored window takes
+        // foreground. The delayed check covers subsequent Shell rearranging.
+        if (window == GetForegroundWindow()) WatchDesktopHost();
+        uiAnimationScheduler_.ScheduleOnce(200, [this](snowdesktop::UiScheduleToken) { WatchDesktopHost(); });
+    }
     RefreshDockForegroundState();
+    ScheduleReservedLayerCheck();
+
+    namespace minimize = snowdesktop::dock_minimize;
+    const DWORD desktopAction = minimize::CurrentShowDesktopAction(controlHwnd_);
+    if (!windowEdgeReveal_ || (!desktopAction && !windowEdgeReveal_->HasRestorableWindows()) ||
+        !window || window != GetForegroundWindow()) return;
+    const HWND task = GetAncestor(window, GA_ROOTOWNER);
+    if (!IsDockTaskWindow(task) || IsIconic(task)) return;
+
+    namespace wire = snowdesktop::window_support::protocol;
+    const auto clear = [this, window, identity = wire::Capture(task), desktopAction](snowdesktop::UiScheduleToken) {
+        if (!windowEdgeReveal_ || exitRequested_ || window != GetForegroundWindow() || !wire::Current(identity)) return;
+        const DWORD current = minimize::CurrentShowDesktopAction(controlHwnd_);
+        if ((current && current != desktopAction) || IsIconic(wire::Window(identity)) ||
+            !IsDockTaskWindow(wire::Window(identity))) return;
+        if (!windowEdgeReveal_->ClearPendingRestore(desktopAction)) return;
+        if (generalSettings_.dockEnabled) InvalidateDockRects();
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
+            L"Show Desktop: pending restore cleared by foreground application", DiagnosticLogLevel::Debug);
+    };
+    // Explorer can briefly foreground the next member while minimizing the
+    // group. A surviving application foreground ends the pending restore state.
+    if (desktopAction) uiAnimationScheduler_.ScheduleOnce(120, clear);
+    else clear(0);
 }
 
 void DesktopApp::UpdateSystemShowDesktopLayerGuard()
@@ -220,6 +265,11 @@ void DesktopApp::UpdateSystemShowDesktopLayerGuard()
                 now,
                 systemShowDesktopLastProtectedForegroundTick_);
     if (action == GuardAction::None)
+        return;
+    // Give the active Show Desktop images time to hand off to the restored
+    // windows before moving the Dock's content and glass back a band.
+    if (action == GuardAction::Stop && generalSettings_.dockEnabled && floatingDockHostActive_ &&
+        windowEdgeReveal_ && windowEdgeReveal_->IsAnimating())
         return;
 
     systemShowDesktopLayerGuardActive_ =

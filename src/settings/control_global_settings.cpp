@@ -83,7 +83,7 @@ void Enrich(Value& schema, const std::string& path)
         Choices(schema, "mode", path == "desktop.iconBeautify" ? std::initializer_list<int>{0, 1} : std::initializer_list<int>{0, 1, 2});
         Choices(schema, "gradientDirection", {0, 1, 2, 3}); Choices(schema, "backgroundSource", {0, 1, 2}); Choices(schema, "filterMode", {0, 1, 2});
     }
-    if (Child(schema, "appearance") && Child(schema, "mode")) Range(schema, "mode", -2, path.find("statusBar") != path.npos ? 8 : 4);
+    if (Child(schema, "appearance") && Child(schema, "mode")) Range(schema, "mode", -2, path.find("statusBar") != path.npos ? kStatusBarThemeTransparentGlass : 4);
     if (path == "general.tooltipAppearanceOverride.theme" || path == "general.barPanelAppearanceOverride.theme")
         Choices(schema, "mode", {-1, 0, 1, 2, 3, 4});
     if (Child(schema, "appearance") && Child(schema, "themeMode") && Child(schema, "contentTheme"))
@@ -92,6 +92,7 @@ void Enrich(Value& schema, const std::string& path)
         Choices(schema, "appearancePreset", {-1, 0, 1, 6, 7, 9, 10, 11, 13});
     if (path == "dock")
     {
+        ReadOnly(schema, "monitorVisibility", "Set a screen combination in the Dock display-scope checkboxes, or write monitorScope for a preset.");
         Range(schema, "edgeDistanceScale", kDockMinimumEdgeDistanceScale, kDockMaximumEdgeDistanceScale);
         Range(schema, "thicknessScale", .5, 2); Range(schema, "mergedIconScale", .5, 1);
         Range(schema, "hoverScale", 1, 2); Range(schema, "cornerRadius", 0, 28);
@@ -111,6 +112,16 @@ void Enrich(Value& schema, const std::string& path)
         Choices(schema, "hoverEffect", {0, 1, 2});
         Choices(schema, "launchEffect", {0, 1, 2});
         Choices(schema, "windowEffect", {0, 1, 2, 3, 4});
+    }
+    if (path.find("MonitorThemes.") != std::string::npos)
+    {
+        const bool scene = !path.ends_with(".defaultTheme");
+        if (path.starts_with("general.statusBar"))
+            Choices(schema, "preset", scene ? std::initializer_list<int>{-2, -1, 0, 1, 6, 7, 9, 10, 11, 13, 14, 15} :
+                std::initializer_list<int>{-1, 0, 1, 6, 7, 9, 10, 11, 13, 14, 15});
+        else
+            Choices(schema, "preset", scene ? std::initializer_list<int>{-2, -1, 0, 1, 6, 7, 9, 10, 11, 13} :
+                std::initializer_list<int>{-1, 0, 1, 6, 7, 9, 10, 11, 13});
     }
     if (path == "general.statusBar.lastMonitorOverride" || path == "general.statusBar.otherMonitorOverride")
     {
@@ -140,10 +151,35 @@ void Enrich(Value& schema, const std::string& path)
     }
     if (path == "general.statusBar")
     {
+        ReadOnly(schema, "monitorVisibility", "Set a screen combination in the status bar display-scope checkboxes, or write monitorScope for a preset.");
         Choices(schema, "position", {0, 1}); Choices(schema, "edgeRevealGesture", {0, 1}); Range(schema, "scale", .75, 3);
+        if (auto* adapter = Child(schema, "gpuAdapterId")) adapter->object["maxLength"] = Number(64);
+        for (const auto* key : {"foregroundAppNameBefore", "foregroundAppNameAfter"})
+            if (auto* anchor = Child(schema, key)) anchor->object["maxLength"] = Number(4096);
         ReadOnly(schema, "noWindow", "Retired scene retained for persistence");
         ReadOnly(schema, "legacyShellUi", "Retired scene retained for persistence"); ReadOnly(schema, "legacyVisibleWindow", "Retired scene retained for persistence");
     }
+    if (path == "general.statusBar" || path == "general.statusBar.lastMonitorOverride" ||
+        path == "general.statusBar.otherMonitorOverride")
+        for (const auto* field : kStatusBarReadoutFields)
+        {
+            if (field->firstOnlyLabel) Choices(schema, field->key, {0, 1, 2, 3, 4});
+            else Choices(schema, field->key, {0, 1, 2});
+        }
+    if (path == "general.statusBar.trayPanels")
+        schema.object["maxItems"] = Number(kMaxTrayPanelId);
+    if (path == "general.statusBar.itemMonitorVisibility")
+    {
+        for (const auto& field : kStatusBarItemMonitorVisibilityFields)
+            Range(schema, field.key, 1, kAllBarMonitorRoles);
+    }
+    if (path == "general.statusBar.trayPanels[]")
+    {
+        Range(schema, "id", 1, kMaxTrayPanelId);
+        if (auto* items = Child(schema, "items")) items->object["maxItems"] = Number(512);
+    }
+    if (path == "general.statusBar.trayPanels[].items[]")
+        schema.object["maxLength"] = Number(4096);
     if (path == "desktop")
     {
         ReadOnly(schema, "dockEnabled", "Shared enable switch; edit general.dockEnabled");
@@ -180,6 +216,8 @@ void ValidatePatch(const Value& patch, const Value& schema, const std::string& p
 {
     if (const auto* readOnly = schema.Find("readOnly"); readOnly && readOnly->boolean)
         throw Error("read_only", path + " is not directly writable");
+    if (const auto* nullable = schema.Find("nullable"); patch.IsNull() && nullable && nullable->boolean)
+        return;
     if (const auto* choices = schema.Find("enum"); choices && !choices->array.empty() &&
         std::none_of(choices->array.begin(), choices->array.end(), [&](const auto& item) { return Serialize(item) == Serialize(patch); }))
         throw Error("invalid_params", path + " has an unsupported value", -32602);
@@ -261,10 +299,17 @@ void CheckCorrelatedValues(const SettingsValues& values, const Value& changes, c
         if (!ValidatePanelGradient(value.panelGradient) || !ValidateEdgeLight(value.edgeLight))
             throw Error("invalid_params", "Invalid panel gradient or edge-light configuration", -32602);
     };
+    const auto checkMonitorThemes = [&](const auto& bar) {
+        for (const auto* profile : {&bar.lastMonitorThemes, &bar.otherMonitorThemes})
+            for (const auto scene : kBarThemeScenes)
+                if (const auto& theme = profile->At(scene); theme)
+                    checkAppearance(theme->appearance);
+    };
     if (changes.Find("personalization")) checkAppearance(values.personalization);
     if (changes.Find("general"))
     {
         const auto& general = values.general;
+        checkMonitorThemes(general.statusBar);
         for (const auto* surface : {&general.quickNavigationAppearance, &general.collectionPopupAppearance,
                 &general.globalQuickNavigationAppearance, &general.globalCollectionPopupAppearance,
                 &general.tooltipAppearanceOverride.theme, &general.barPanelAppearanceOverride.theme,
@@ -273,6 +318,7 @@ void CheckCorrelatedValues(const SettingsValues& values, const Value& changes, c
     }
     if (changes.Find("dock"))
     {
+        checkMonitorThemes(values.dock);
         checkAppearance(values.dock.customAppearance); checkAppearance(values.dock.systemTaskbarAppearance);
         checkAppearance(values.dock.maximizedWindow.appearance);
         checkAppearance(values.dock.appWindow.appearance);
@@ -292,6 +338,7 @@ void CheckCorrelatedValues(const SettingsValues& values, const Value& changes, c
     if (changes.Find("general"))
     {
         NormalizeGeneralAnimationSettings(normalized.general);
+        NormalizeGameModeSettings(normalized.general.gameMode);
         NormalizeStatusBarSettings(normalized.general.statusBar);
         shell_extensions::Normalize(normalized.general.shellExtensions);
         calendar::Normalize(normalized.general.calendarDisplay);
@@ -407,7 +454,7 @@ Value HandleGlobalSettings(std::string_view method, const Value& params, const T
     {
         const auto addingOverride = [](const Value* domain) {
             if (!domain) return false;
-            for (const auto* name : {"lastMonitorOverride", "otherMonitorOverride"})
+            for (const auto* name : {"lastMonitorOverride", "otherMonitorOverride", "lastMonitorThemes", "otherMonitorThemes"})
                 if (const auto* row = domain->Find(name); row && row->IsObject())
                     for (const auto& [key, field] : row->object)
                         if (!field.IsNull()) return true;

@@ -206,6 +206,8 @@ bool IsValidSettingCondition(std::string_view operation,
     if (operation == "equals" || operation == "notEquals" ||
         operation == "contains" || operation == "notContains")
         return valueCount == 1;
+    if (operation == "countEquals")
+        return valueCount == 1 || valueCount == 2;
     if (operation == "oneOf" || operation == "notOneOf")
         return valueCount >= 1 && valueCount <= 64;
     return false;
@@ -233,6 +235,18 @@ bool EvaluateSettingCondition(std::string_view operation,
     if (operation == "truthy") return truthy;
     if (operation == "falsy") return !truthy;
     if (expected.empty()) return false;
+    if (operation == "countEquals")
+    {
+        double count = 0;
+        if (!ParseFiniteSettingNumber(expected.front(), count)) return false;
+        if (expected.size() == 1)
+            return static_cast<double>(current.size()) == count;
+
+        std::unordered_set<std::string_view> groups;
+        for (const std::string_view value : current)
+            groups.insert(value.substr(0, value.find(expected[1])));
+        return static_cast<double>(groups.size()) == count;
+    }
     if (operation == "equals" || operation == "notEquals")
     {
         const bool equals = current.size() == 1 &&

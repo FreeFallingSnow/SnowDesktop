@@ -255,6 +255,7 @@ struct WidgetSettingsSnapshot
     std::vector<WidgetSettingPresetSchema> presets;
     std::string defaultPresetId;
     WidgetHostAppearanceState hostAppearance;
+    bool defaultPresetWouldChange = false;
 
     bool operator==(const WidgetSettingsSnapshot&) const = default;
 };

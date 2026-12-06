@@ -6,6 +6,7 @@ set(SNOWDESKTOP_SYSTEM_CONTROL_SOURCES
     src/system/controls/system_control_windows.cpp
     src/system/controls/system_control_audio.cpp
     src/system/controls/system_control_power.cpp
+    src/system/controls/system_battery_details.cpp
     src/system/controls/system_control_brightness.cpp
     src/system/controls/system_control_wifi.cpp
     src/system/controls/system_control_bluetooth.cpp
@@ -86,6 +87,8 @@ set(SNOWDESKTOP_SOURCES
     src/system/tray/tray_menu_placement.h
     src/ui/render/native_tooltip.cpp
     src/ui/render/native_tooltip.h
+    src/ui/render/game_mode_guard_overlay.cpp
+    src/ui/render/game_mode_guard_overlay.h
     src/ui/render/inline_tooltip_backdrop.h
     src/ui/render/native_tooltip_content.h
     src/ui/render/native_tooltip_preferences.h
@@ -194,14 +197,18 @@ set(SNOWDESKTOP_SOURCES
     src/app/widgets/app_lua_panel.cpp
     src/app/widgets/app_lua_panel_render.cpp
     src/app/widgets/app_lua_bridge.cpp
+    src/app/widgets/app_logical_collection_popup.cpp
     src/app/widgets/widget_reference_picker.h
     src/app/menus/app_menu_icons.cpp
     src/app/menus/background_menu_order.h
+    src/app/menus/bar_monitor_visibility_menu.h
     src/app/menus/tray_context_menu_placement.h
+    src/app/tray/desktop_icon_visibility_menu.h
     src/app/lifecycle/app_message_dispatch.cpp
     src/shell/shell_context_menu_site.cpp
     src/shell/shell_new_menu.h
     src/desktop/windows_desktop_layout.cpp
+    src/desktop/window_edge_reveal.cpp
     src/shell/shell_launch_worker.cpp
     src/shell/file_preview.cpp
     src/shell/shell_launch_process.cpp
@@ -312,6 +319,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/lifecycle/app_run.cpp
     src/app/features/app_usage_guide.cpp
     src/app/features/app_desktop_idle_hide.cpp
+    src/app/features/app_window_edge_reveal.cpp
     src/platform/usage_guide.cpp
     src/platform/usage_guide.h
     src/app/shell/app_shell_context_menu.cpp
@@ -321,7 +329,9 @@ set(SNOWDESKTOP_SOURCES
     src/app/input/app_scroll_interaction.cpp
     src/app/input/app_selection_interaction.cpp
     src/app/lifecycle/app_settings_apply.cpp
+    src/app/features/app_game_mode.cpp
     src/app/input/desktop_passthrough_indicator.cpp
+    src/app/input/desktop_modifier_passthrough.cpp
     src/app/render/app_text_render.cpp
     src/platform/runtime_module_policy.h
     src/platform/runtime_module_status.h
@@ -352,6 +362,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/widgets/widget_notification_presenter.cpp
     src/app/render/desktop_backdrop_compositor.cpp
     src/app/lifecycle/startup_animation.cpp
+    src/app/lifecycle/app_explorer_recovery.cpp
     src/app/features/wallpaper_engine_capture.cpp
     src/data/atomic_file.cpp
     src/data/folder_preview_sort.cpp
@@ -395,6 +406,8 @@ set(SNOWDESKTOP_SOURCES
     src/data/full_data_backup.cpp
     src/data/portable_data_migration.cpp
     src/platform/single_instance.cpp
+    src/platform/game_mode_guard.cpp
+    src/platform/game_mode_guard.h
     src/platform/force_restart_hotkey.cpp
     src/platform/force_restart_hotkey.h
     src/ui/input/touch_simulator.cpp
@@ -457,6 +470,8 @@ set(SNOWDESKTOP_SOURCES
     src/winui/desktop_page_presenter.cpp
     src/winui/desktop_page_presenter.h
     src/winui/dock_page_presenter.cpp
+    src/winui/application_rules_editor.cpp
+    src/winui/game_mode_page_presenter.cpp
     src/winui/dock_tray_settings_editor.cpp
     src/winui/status_bar_page_presenter.cpp
     src/winui/desktop_style_page_presenter.cpp
@@ -468,6 +483,7 @@ set(SNOWDESKTOP_SOURCES
     src/system/panel/system_panel.h
     src/system/panel/system_panel_backdrop_placement.h
     src/system/panel/system_panel_model.cpp
+    src/system/panel/system_panel_tray.cpp
     src/system/panel/system_panel_model.h
     src/system/calendar/system_calendar_editor.cpp
     src/system/calendar/system_calendar_editor.h
@@ -486,6 +502,7 @@ set(SNOWDESKTOP_SOURCES
     src/winui/animation_performance_page_presenter.h
     src/winui/dock_page_presenter.h
     src/winui/dock_tray_settings_editor.h
+    src/winui/bar_monitor_visibility_editor.h
     src/winui/SettingsShell.xaml
     src/winui/SettingsShell.xaml.cpp
     src/winui/SettingsShell.xaml.h
@@ -790,6 +807,8 @@ set(SNOWDESKTOP_SOURCES
     src/steam/steam_workshop_source.cpp
     src/steam/steam_workshop_sync.cpp
     src/system/system_snapshot.cpp
+    src/system/system_cpu_telemetry.cpp
+    src/system/intel_cpu_temperature.cpp
     src/platform/http_runtime.cpp
     src/widgets/widget_drop_members.cpp
     src/widgets/widget_folder_search.cpp

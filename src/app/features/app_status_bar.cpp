@@ -1,4 +1,6 @@
 #include "app/app.h"
+#include "app/menus/bar_monitor_visibility_menu.h"
+#include "ui/menu/menu_fluent_glyphs.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "platform/runtime_module_policy.h"
@@ -27,9 +29,18 @@
 #include "platform/taskbar_monitor.h"
 #include "taskbar_hook/taskbar_native.h"
 #include <shellscalingapi.h>
+#include <utility>
 
 namespace
 {
+thread_local HWND applyingStatusBarMenu = nullptr;
+
+struct StatusBarMenuUpdate
+{
+    HWND previous = std::exchange(applyingStatusBarMenu, snowdesktop::modern_menu::ActiveRootWindow());
+    ~StatusBarMenuUpdate() { applyingStatusBarMenu = previous; }
+};
+
 void TraceStatusBarShellActivation(snowdesktop::StatusBarAction action,
     std::uint64_t generation, const wchar_t* phase, double started,
     const wchar_t* result = L"-", double callMilliseconds = 0,
@@ -80,6 +91,7 @@ struct DesktopApp::StatusBarActivationHold
     snowdesktop::StatusBarAction shortcutAction = snowdesktop::StatusBarAction::None;
     std::uint64_t shortcutGeneration = 0;
     bool shortcutFinished = false;
+    HWND trayDragCapture = nullptr;
     ~StatusBarActivationHold()
     {
         if (release) release();
@@ -96,6 +108,7 @@ snowdesktop::TrayDragFeedback DesktopApp::MakeStatusBarTrayDragFeedback()
             return BeginTrayDragPreview(owner, icon, screen, size);
         },
         [this](std::string_view key, POINT screen) {
+            if (trayDragPreview_) UpdateTrayDragPreview(screen, trayDragPreview_->accepted);
             const bool bar = statusBar_ && statusBar_->PreviewTrayDrop(key, screen);
             const bool panel = systemPanel_ && systemPanel_->PreviewTrayDrop(key, screen);
             UpdateTrayDragPreview(screen, bar || panel);
@@ -110,15 +123,17 @@ snowdesktop::TrayDragFeedback DesktopApp::MakeStatusBarTrayDragFeedback()
 void DesktopApp::CancelStatusBarActivation(HMONITOR monitor, bool immediate)
 {
     if (statusBar_) statusBar_->CancelTrayMenuSession(monitor);
-    if (!monitor || monitor == statusBarActivationMonitor_)
+    const HWND menu = snowdesktop::modern_menu::ActiveRootWindow();
+    const bool applyingMenuChange = menu && menu == applyingStatusBarMenu;
+    if (!applyingMenuChange && (!monitor || monitor == statusBarActivationMonitor_))
     {
         ++*statusBarActivationGeneration_;
+        pendingNativeBarPanelOpen_ = {};
         uiAnimationScheduler_.Cancel(statusBarActivationToken_);
         statusBarActivationToken_ = 0;
         statusBarActivationMonitor_ = nullptr;
     }
-    const HWND menu = snowdesktop::modern_menu::ActiveRootWindow();
-    if ((!monitor || monitor == statusBarMenuMonitor_) && statusBarMenuOwner_ &&
+    if (!applyingMenuChange && (!monitor || monitor == statusBarMenuMonitor_) && statusBarMenuOwner_ &&
         menu && GetWindow(menu, GW_OWNER) == statusBarMenuOwner_)
         snowdesktop::modern_menu::DismissActive();
     if ((!monitor || monitor == statusBarQuickNavigationMonitor_) &&
@@ -136,6 +151,13 @@ void DesktopApp::CancelStatusBarActivation(HMONITOR monitor, bool immediate)
 void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND owner, RECT anchor)
 {
     using Action = snowdesktop::StatusBarAction;
+    HWND trayDragCapture = nullptr;
+    if (action == Action::TrayDragHover)
+    {
+        trayDragCapture = GetCapture();
+        if (!statusBar_ || !statusBar_->IsTrayDragCapture(trayDragCapture)) return;
+        action = Action::Tray;
+    }
     if (action == Action::Tray && !snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::Tray)) return;
     if (action == Action::SystemControlCenter && !snowdesktop::StatusBarSupportsSystemQuickSettings())
         action = Action::ControlCenter;
@@ -170,6 +192,11 @@ void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND own
         quickNavigation_->postCloseAction = {};
         DismissActiveContextMenuForPopupTransition();
         if (systemPanel_) systemPanel_->Hide();
+        pendingNativeBarPanelOpen_ = {};
+        if (pendingLuaWidgetPanelOpen_ && pendingLuaWidgetPanelOpen_->barPopupEdge)
+            pendingLuaWidgetPanelOpen_.reset();
+        if (luaWidgetPanelRequest_.barPopupEdge)
+            CloseLuaWidgetPanel(luaWidgetPanelRequest_.widgetId, "bar-dismiss");
         CloseQuickNavigation();
         statusBarActivationMonitor_ = nullptr;
         if (dismissDock && floatingDockVisible_)
@@ -195,10 +222,11 @@ void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND own
     hold->shortcutStartedMilliseconds = shortcutStarted;
     hold->shortcutAction = action;
     hold->shortcutGeneration = generation;
+    hold->trayDragCapture = trayDragCapture;
     const auto keyboardTargets = statusBar_->KeyboardTargets(false);
     const auto keyboardSource = std::find_if(keyboardTargets.begin(), keyboardTargets.end(),
         [owner](const auto& target) { return target.window == owner && target.focused; });
-    if (keyboardSource != keyboardTargets.end())
+    if (!trayDragCapture && keyboardSource != keyboardTargets.end())
     {
         hold->keyboardFocusReturn = [this, lifetime, generation, source = *keyboardSource,
             monitor = statusBarActivationMonitor_] {
@@ -229,12 +257,14 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
     const std::weak_ptr<std::uint64_t> lifetime = statusBarActivationGeneration_;
     // Queued callbacks share the hold, including callbacks discarded by an
     // outside click. Open surfaces subsequently own their interaction lifetime.
-    const auto current = [this, lifetime, generation, action, owner, monitor] {
+    const auto current = [this, lifetime, generation, action, owner, monitor, trayDragCapture = hold->trayDragCapture] {
         const auto state = lifetime.lock();
         return state && *state == generation && !exitRequested_ &&
-            generalSettings_.statusBar.enabled && (action != Action::ShowDesktop || generalSettings_.statusBar.showDesktop) &&
+            generalSettings_.statusBar.enabled &&
+            ((action != Action::ShowDesktop && action != Action::MenuShowDesktop) || generalSettings_.statusBar.showDesktop) &&
             (action != Action::MenuForegroundAppName || generalSettings_.statusBar.foregroundAppName) &&
             statusBar_ && IsWindow(owner) &&
+            (!trayDragCapture || statusBar_->IsTrayDragCapture(trayDragCapture)) &&
             IsWindowVisible(owner) && MonitorFromWindow(owner, MONITOR_DEFAULTTONULL) == monitor &&
             statusBar_->IsInteractionAvailable(monitor);
     };
@@ -249,6 +279,8 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 // a concurrent settings-page edit with its old snapshot.
                 settings.statusBar.pinnedTrayItems = changed.pinnedTrayItems;
                 settings.statusBar.trayOrder = changed.trayOrder;
+                settings.statusBar.trayHorizontalScroll = changed.trayHorizontalScroll;
+                settings.statusBar.trayPanels = changed.trayPanels;
                 settings.statusBar.quickControlOrder = changed.quickControlOrder;
                 settings.statusBar.hiddenQuickControls = changed.hiddenQuickControls;
                 settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
@@ -385,6 +417,49 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
             return command;
         });
         systemPanel_->SetTrayDragFeedback(MakeStatusBarTrayDragFeedback());
+        systemPanel_->SetGpuSelectionChanged([this](std::string adapterId) {
+            if (!settingsController_) return;
+            auto settings = settingsController_->Snapshot()->values.general;
+            if (settings.statusBar.gpuAdapterId == adapterId) return;
+            settings.statusBar.gpuAdapterId = std::move(adapterId);
+            settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+            uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
+                if (settingsController_) (void)settingsController_->FlushPending();
+            });
+        });
+        systemPanel_->SetTrayPanelMenuHandler([this](POINT screen, HWND owner, bool horizontal, bool canRemove) -> UINT {
+            if (exitRequested_) return 0;
+            HMENU menu = CreatePopupMenu();
+            if (!menu) return 0;
+            UINT command = 0;
+            try
+            {
+                PrepareMenuIconsForPoint(screen);
+                const auto append = [&](UINT id, const char* key, const wchar_t* glyph, bool selected) {
+                    std::wstring label = _LW(key);
+                    if (selected)
+                    {
+                        label += L'\t';
+                        label += _LW("statusBar.menu.current");
+                    }
+                    if (AppendMenuW(menu, MF_STRING, id, label.c_str()))
+                        SetMenuItemIcon(menu, id, glyph, MenuIconFont::FluentRegular);
+                };
+                append(1, "statusBar.trayPanelTiled", L"\uF462", !horizontal);
+                append(2, "statusBar.trayPanelHorizontal", L"\U000F02A1", horizontal);
+                if (canRemove)
+                {
+                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+                    append(3, "statusBar.trayPanelDelete", L"\uF34C", false);
+                }
+                command = ShowModernMenu(menu, screen, owner, false, false, nullptr,
+                    {}, {}, {}, nullptr, {}, true);
+            }
+            catch (...) { DestroyMenu(menu); ClearMenuIcons(); throw; }
+            DestroyMenu(menu);
+            ClearMenuIcons();
+            return command;
+        });
         systemPanel_->SetShortcutHandler([this](snowdesktop::SystemPanelShortcut shortcut, HWND source) {
             if(exitRequested_||!systemPanel_)return;
             const HWND launchOwner=ShellLaunchOwnerHwnd(source);
@@ -401,6 +476,10 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
         });
         systemPanel_->SetTrayStateChanged([this](HMONITOR monitor,bool expanded) {
             if(statusBar_)statusBar_->SetTrayExpanded(monitor,expanded);
+            if (expanded && statusBar_ && trayDragPreview_ && IsWindowVisible(dragPreviewHwnd_) &&
+                statusBar_->IsTrayDragCapture(trayDragPreview_->captureOwner))
+                SetWindowPos(dragPreviewHwnd_, HWND_TOPMOST, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
         });
         if (snowdesktop::StatusBarSupportsSystemQuickSettings())
             systemPanel_->SetNativeControlsHandler([this](HWND source, RECT location) {
@@ -444,6 +523,17 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
         TraceStatusBarShellActivation(action, generation, L"wait-quick-navigation", hold->shortcutStartedMilliseconds);
         quickNavigation_->postCloseAction = resume;
         if (quickNavigation_->open) CloseQuickNavigation();
+        return;
+    }
+    const bool opensNativePanel = snowdesktop::IsStatusBarMetric(action) ||
+        action == Action::SystemMenu || action == Action::Calendar || action == Action::Tray ||
+        action == Action::Network || action == Action::Audio || action == Action::Power ||
+        action == Action::ControlCenter || action == Action::InputMethodPanel;
+    if (opensNativePanel && luaWidgetPanelRequest_.barPopupEdge)
+    {
+        pendingLuaWidgetPanelOpen_.reset();
+        pendingNativeBarPanelOpen_ = resume;
+        CloseLuaWidgetPanel(luaWidgetPanelRequest_.widgetId, "bar-handoff");
         return;
     }
     if (action == Action::InputMethodPanel && systemPanel_ && systemPanel_->IsInputMethodOpen())
@@ -557,7 +647,8 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 };
                 systemPanel_->ShowInputMethod(std::move(actions), owner, anchor,
                     snowdesktop::ResolvePopupRuleTheme(generalSettings_.barPanelAppearanceOverride, collectionPopupAppearance_),
-                    generalSettings_.statusBar, systemDataProvider_, hold->keyboardFocusReturn);
+                    generalSettings_.statusBar, generalSettings_.statusBar.MonitorLayout(BarRoleForMonitor(monitor)),
+                    systemDataProvider_, hold->keyboardFocusReturn);
                 TraceStatusBarShellActivation(snowdesktop::StatusBarAction::InputMethodPanel, generation,
                     L"finished", hold->shortcutStartedMilliseconds, L"panel-requested");
                 statusBarActivationMonitor_ = nullptr;
@@ -747,403 +838,7 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
     }
     else if (snowdesktop::IsStatusBarContextMenuAction(action))
     {
-        if (systemPanel_) systemPanel_->Hide();
-        PrepareMenuIconsForPoint({anchor.left,anchor.bottom});
-        const bool merged = statusBar_ && statusBar_->MergedStripBounds(monitor).has_value();
-        POINT dockPoint{anchor.left, anchor.top};
-        const DockContainer* contextDock = merged && hwnd_ && ScreenToClient(hwnd_, &dockPoint)
-            ? GetDockContainerAtPoint(dockPoint) : nullptr;
-        const bool powerUserMenu = contextDock && contextDock->IsWindowsButtonPoint(dockPoint);
-        HMENU menu = merged ? CreateDockContextMenu(true, monitor) : CreatePopupMenu();
-        if (!menu) { ClearMenuIcons(); return; }
-        if (!merged)
-        {
-            AppendMenuW(menu, MF_STRING, 1, _LW("statusBar.menu.settings"));
-            AppendMenuW(menu, MF_STRING, 2, _LW("statusBar.taskManager"));
-            SetMenuItemIcon(menu,1,L"\uF6A9",MenuIconFont::FluentRegular);
-            SetMenuItemIcon(menu,2,snowdesktop::system_menu_icon::taskManager,MenuIconFont::FluentRegular);
-        }
-        // Use the clicked item's identity for direct quick settings. All changes
-        // go through the same controller as the settings window, after dismissal.
-        using Settings = snowdesktop::StatusBarSettings;
-        struct Flag { const char* key; bool Settings::* member; Action context; const wchar_t* glyph; };
-        // Official Fluent Regular 20 glyphs from the embedded font's pinned upstream commit.
-        const Flag flags[]{
-            {"statusBar.menu", &Settings::menu, Action::MenuSystem, L"\uF133"}, // apps
-            {"statusBar.quickSearch", &Settings::quickSearch, Action::MenuQuickSearch, L"\uF68F"}, // search
-            {"statusBar.taskView", &Settings::taskView, Action::MenuTaskView, L"\uE05D"}, // app_recent
-            {"statusBar.foregroundAppName", &Settings::foregroundAppName, Action::MenuForegroundAppName, L"\uF133"}, // apps
-            {"statusBar.cpu", &Settings::cpu, Action::MenuCpu, L"\uE4AC"}, // developer_board
-            {"statusBar.memory", &Settings::memory, Action::MenuMemory, L"\uE9F3"}, // ram
-            {"statusBar.gpu", &Settings::gpu, Action::MenuGpu, L"\uF359"}, // desktop
-            {"statusBar.traffic", &Settings::traffic, Action::MenuTraffic, L"\uE45F"}, // data_usage
-            {"statusBar.clock", &Settings::clock, Action::MenuTime, L"\uE24E"}, // calendar_ltr
-            {"statusBar.clockShowSeconds", &Settings::clockShowSeconds, Action::MenuTime, L"\uF2DD"}, // clock
-            {"statusBar.notifications", &Settings::notifications, Action::MenuNotifications, L"\uF114"}, // alert
-            {"statusBar.inputMethod", &Settings::inputMethod, Action::MenuInputMethod, L"\uF4B8"}, // keyboard
-            {"statusBar.batteryPercentage", &Settings::batteryPercentage, Action::MenuControlCenter, L"\uF1CD"}, // battery_9_20
-            {"statusBar.audioControls", &Settings::audioControls, Action::MenuControlCenter, L"\uEB42"}, // speaker_2
-            {"statusBar.brightnessControls", &Settings::brightnessControls, Action::MenuControlCenter, L"\uF8A1"}, // weather_sunny
-            {"statusBar.wifiControls", &Settings::wifiControls, Action::MenuControlCenter, L"\uF8AC"}, // wifi_1
-            {"statusBar.bluetoothControls", &Settings::bluetoothControls, Action::MenuControlCenter, L"\uF1DE"}, // bluetooth
-            {"statusBar.mediaControls", &Settings::mediaControls, Action::MenuControlCenter, L"\uF605"}, // play
-            {"statusBar.powerControls", &Settings::powerControls, Action::MenuControlCenter, L"\uF60E"}}; // power
-        constexpr UINT positionBase = 42000, monitorBase = 42010, scaleBase = 42020;
-        constexpr UINT flagBase = 42100, clockBase = 42200, timePositionBase = 42210, controlBase = 42220, inputPanelBase = 42230,
-            controlDisplayBase = 42240, summonOnlyCommand = 42250, revealGestureBase = 42260, appNamePositionBase = 42270;
-        constexpr std::size_t controlFlagsBegin = 13;
-        const Settings currentSettings = generalSettings_.statusBar;
-        const auto monitorRole = BarRoleForMonitor(monitor);
-        const auto barLayout = currentSettings.MonitorLayout(monitorRole);
-        const bool canShowMonitorLayout = monitorRole == BarMonitorRole::First || BarMonitorOverrideAvailable();
-        const auto addChoice = [&](HMENU target, UINT command, const wchar_t* label, bool selected, bool disabled = false) {
-            std::wstring text = label;
-            if (selected) { text += L"\t"; text += _LW("statusBar.menu.current"); }
-            AppendMenuW(target, MF_STRING | (disabled ? MF_GRAYED : 0), command, text.c_str());
-            const wchar_t* glyph = L"\uF587"; // options_20
-            if (command == positionBase) glyph = L"\uF19B"; // arrow_up_20
-            else if (command == positionBase + 1) glyph = L"\uF148"; // arrow_down_20
-            else if (command >= monitorBase && command < monitorBase + 3)
-                glyph = command == monitorBase + 2 ? L"\uEB96" : L"\uF359"; // square_multiple / desktop_20
-            else if (command >= scaleBase && command < scaleBase + 6) glyph = L"\uF8C4"; // zoom_in_20
-            else if (command == summonOnlyCommand || command == revealGestureBase + 1) glyph = L"\uE5F2"; // eye_20
-            else if (command == revealGestureBase) glyph = L"\uF8E5"; // arrow_move_20
-            else if (command == clockBase || command == clockBase + 1) glyph = L"\uE24E"; // calendar_ltr_20
-            else if (command == appNamePositionBase) glyph = L"\uF8E5"; // arrow_move_20
-            else if (command == timePositionBase || command == appNamePositionBase + 1) glyph = L"\uE025"; // align_center_horizontal_20
-            else if (command == timePositionBase + 1) glyph = L"\uE039"; // align_right_20
-            SetMenuItemIcon(target, command, glyph, MenuIconFont::FluentRegular);
-        };
-        const auto addFlag = [&](HMENU target, std::size_t index) {
-            const auto command = flagBase + static_cast<UINT>(index);
-            std::wstring label = _LW(flags[index].key);
-            label += L"\t";
-            label += _LW(currentSettings.*(flags[index].member) ? "app.interact.shown" : "app.interact.hidden");
-            AppendMenuW(target, MF_STRING, command, label.c_str());
-            SetMenuItemIcon(target, command, flags[index].glyph, MenuIconFont::FluentRegular);
-        };
-        const auto submenu = [&](HMENU parent, const char* label) {
-            const auto child = CreatePopupMenu();
-            if (!child) return static_cast<HMENU>(nullptr);
-            if (!AppendMenuW(parent, MF_POPUP, reinterpret_cast<UINT_PTR>(child), _LW(label)))
-            { DestroyMenu(child); return static_cast<HMENU>(nullptr); }
-            const std::string_view key(label);
-            const wchar_t* glyph = L"\uF587"; // options_20
-            if (key == "statusBar.position" || key == "statusBar.timeNotificationPosition" || key == "statusBar.foregroundAppNamePosition")
-                glyph = L"\uF8E5"; // arrow_move_20
-            else if (key == "statusBar.leftItems") glyph = L"\uF133"; // apps_20
-            else if (key == "statusBar.information") glyph = L"\uE45F"; // data_usage_20
-            else if (key == "statusBar.timeAndNotificationArea") glyph = L"\uF2DD"; // clock_20
-            else if (key == "statusBar.clockPanel") glyph = L"\uE24E"; // calendar_ltr_20
-            else if (key == "settings.dock.monitor") glyph = L"\uF359"; // desktop_20
-            else if (key == "statusBar.scale") glyph = L"\uF8C4"; // zoom_in_20
-            else if (key == "settings.dock.visibilityAndSummon") glyph = L"\uE5F2"; // eye_20
-            else if (key == "settings.dock.edgeRevealGesture") glyph = L"\uF8E5"; // arrow_move_20
-            SetMenuItemIcon(parent, reinterpret_cast<UINT_PTR>(child), glyph, MenuIconFont::FluentRegular);
-            return child;
-        };
-        const auto addTimePositionChoices = [&](HMENU target) {
-            if (currentSettings.foregroundAppName && currentSettings.foregroundAppNameCentered) return;
-            if (const auto position = submenu(target, "statusBar.timeNotificationPosition"))
-            {
-                addChoice(position, timePositionBase, _LW("app.settings.taskbar_center"), !currentSettings.timeNotificationRightAligned);
-                addChoice(position, timePositionBase + 1, _LW("app.dock.right"), currentSettings.timeNotificationRightAligned);
-            }
-        };
-        const auto addAppNamePositionChoices = [&](HMENU target) {
-            if (merged || !currentSettings.foregroundAppName) return;
-            if (const auto position = submenu(target, "statusBar.foregroundAppNamePosition"))
-            {
-                addChoice(position, appNamePositionBase, _LW("statusBar.foregroundAppNameHead"), !currentSettings.foregroundAppNameCentered);
-                addChoice(position, appNamePositionBase + 1, _LW("app.settings.taskbar_center"), currentSettings.foregroundAppNameCentered);
-            }
-        };
-        const auto addTimeChoices = [&](HMENU target, HMENU independentTarget = nullptr) {
-            if (const auto panel = submenu(target, "statusBar.clockPanel"))
-            {
-                addChoice(panel, clockBase, _LW("statusBar.panelCustom"), !currentSettings.clockSystemPanel);
-                addChoice(panel, clockBase + 1, _LW(snowdesktop::StatusBarSupportsSystemQuickSettings() ?
-                    "statusBar.panelSystemCalendar" : "statusBar.panelSystemDateTime"), currentSettings.clockSystemPanel);
-            }
-            if (!merged || independentTarget) addTimePositionChoices(independentTarget ? independentTarget : target);
-        };
-        const auto addInputChoices = [&](HMENU target) {
-            if (const auto panel = submenu(target, "statusBar.inputMethodPanel"))
-            {
-                addChoice(panel, inputPanelBase, _LW("statusBar.panelCustom"), !currentSettings.inputMethodSystemPanel);
-                addChoice(panel, inputPanelBase + 1, _LW("statusBar.panelSystemInput"), currentSettings.inputMethodSystemPanel);
-            }
-        };
-        const auto addControlChoices = [&](HMENU target) {
-            if (const auto display = submenu(target, "statusBar.controlCenterDisplay"))
-            {
-                const int selected = !currentSettings.controlCenter ? 2 : currentSettings.controlCenterSingleIcon ? 1 : 0;
-                const char* labels[]{"app.interact.shown", "statusBar.controlCenterSingleIcon", "app.interact.hidden"};
-                for (UINT index = 0; index < std::size(labels); ++index)
-                    addChoice(display, controlDisplayBase + index, _LW(labels[index]), static_cast<UINT>(selected) == index);
-            }
-            if (snowdesktop::StatusBarSupportsSystemQuickSettings())
-                if (const auto panel = submenu(target, "statusBar.controlCenterPanel"))
-                {
-                    addChoice(panel, controlBase, _LW("statusBar.panelCustom"), !currentSettings.controlCenterSystemPanel);
-                    addChoice(panel, controlBase + 1, _LW("statusBar.panelSystemControls"), currentSettings.controlCenterSystemPanel);
-                }
-        };
-        if (action != Action::Menu)
-        {
-            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-            // Keep quick settings scoped to the clicked control. The general
-            // bar settings remain available through the settings submenu below.
-            if (action == Action::MenuControlCenter) addControlChoices(menu);
-            for (std::size_t index = 0; index < controlFlagsBegin; ++index)
-                if (flags[index].context == action) addFlag(menu, index);
-            if (action == Action::MenuForegroundAppName) addAppNamePositionChoices(menu);
-            if (action == Action::MenuTime) addTimeChoices(menu);
-            if (action == Action::MenuNotifications && !merged) addTimePositionChoices(menu);
-            if (action == Action::MenuInputMethod) addInputChoices(menu);
-            if (action == Action::MenuControlCenter)
-                if (const auto contents = submenu(menu, "statusBar.controlCenterContent"))
-                    for (std::size_t index = controlFlagsBegin; index < std::size(flags); ++index) addFlag(contents, index);
-        }
-        HMENU settingsMenu = nullptr;
-        HMENU independentDock = nullptr;
-        if (merged)
-        {
-            // The merged root has one settings popup. Reuse it, keeping active
-            // settings on this level and editable standalone preferences below.
-            for (int index = 0; index < GetMenuItemCount(menu) && !settingsMenu; ++index)
-                settingsMenu = GetSubMenu(menu, index);
-            if (settingsMenu)
-            {
-                const int last = GetMenuItemCount(settingsMenu) - 1;
-                independentDock = GetSubMenu(settingsMenu, last);
-                if (independentDock && !RemoveMenu(settingsMenu, static_cast<UINT>(last), MF_BYPOSITION))
-                    independentDock = nullptr;
-            }
-        }
-        else
-        {
-            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-            settingsMenu = submenu(menu, "settings.nav.statusBar");
-        }
-        if (settingsMenu)
-        {
-            const HMENU positionAndAppearance = merged ? GetSubMenu(settingsMenu, 0) : settingsMenu;
-            if (const auto edge = canShowMonitorLayout && positionAndAppearance ? submenu(positionAndAppearance, "statusBar.position") : nullptr)
-            {
-                addChoice(edge, positionBase, _LW("app.dock.top"), barLayout.position == DockPosition::Top);
-                addChoice(edge, positionBase + 1, _LW("app.dock.bottom"), barLayout.position == DockPosition::Bottom);
-            }
-            if (const auto scope = positionAndAppearance ? submenu(positionAndAppearance, "settings.dock.monitor") : nullptr)
-            {
-                const char* labels[]{"app.dock.first_screen", "app.dock.last_screen", "app.dock.all_screens"};
-                for (UINT index = 0; index < std::size(labels); ++index)
-                    addChoice(scope, monitorBase + index, _LW(labels[index]),
-                        currentSettings.monitorVisibility == kDefaultBarMonitorVisibility &&
-                        static_cast<UINT>(currentSettings.monitorScope) == index);
-            }
-            HMENU independentStatus = merged ? CreatePopupMenu() : settingsMenu;
-            if (const auto visibility = canShowMonitorLayout && independentStatus ? submenu(independentStatus, "settings.dock.visibilityAndSummon") : nullptr)
-            {
-                const std::wstring label = std::wstring(_LW("settings.dock.showOnlyWhenSummoned")) + L"\t" +
-                    _LW(barLayout.showOnlyWhenSummoned ? "app.interact.on" : "app.interact.off");
-                AppendMenuW(visibility, MF_STRING, summonOnlyCommand, label.c_str());
-                SetMenuItemIcon(visibility, summonOnlyCommand, L"\uE5F2", MenuIconFont::FluentRegular);
-                if (const auto gesture = submenu(visibility, "settings.dock.edgeRevealGesture"))
-                {
-                    addChoice(gesture, revealGestureBase, _LW("settings.dock.gestureSwipe"), barLayout.edgeRevealGesture == 0);
-                    addChoice(gesture, revealGestureBase + 1, _LW("settings.dock.gestureHover"), barLayout.edgeRevealGesture == 1);
-                }
-            }
-            if (const auto scale = canShowMonitorLayout && independentStatus ? submenu(independentStatus, "statusBar.scale") : nullptr)
-                for (UINT index = 0; index < 6; ++index)
-                {
-                    constexpr int percent[]{75, 100, 125, 150, 200, 300};
-                    const auto label = std::to_wstring(percent[index]) + L"%";
-                    addChoice(scale, scaleBase + index, label.c_str(), std::abs(barLayout.scale * 100 - percent[index]) < .5f);
-                }
-            if (!merged) AppendMenuW(settingsMenu, MF_SEPARATOR, 0, nullptr);
-            const char* labels[]{"statusBar.barItems", "statusBar.controlCenterContent"};
-            const std::size_t boundaries[]{0, controlFlagsBegin, std::size(flags)};
-            for (std::size_t group = 0; group < std::size(labels); ++group)
-                if (const auto section = submenu(settingsMenu, labels[group]))
-                {
-                    for (auto index = boundaries[group]; index < boundaries[group + 1]; ++index)
-                    {
-                        addFlag(section, index);
-                    }
-                    if (group == 0)
-                    {
-                        addAppNamePositionChoices(section);
-                        addTimeChoices(section, merged ? independentStatus : nullptr);
-                        addInputChoices(section);
-                        addControlChoices(section);
-                    }
-                }
-            if (merged)
-            {
-                AppendMenuW(settingsMenu, MF_SEPARATOR, 0, nullptr);
-                if (independentDock)
-                {
-                    if (!AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(independentDock), _LW("app.settings.dock_bar")))
-                        DestroyMenu(independentDock);
-                    else SetMenuItemIcon(settingsMenu, reinterpret_cast<UINT_PTR>(independentDock), L"\uF133", MenuIconFont::FluentRegular);
-                }
-                if (independentStatus)
-                {
-                    if (!AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(independentStatus), _LW("settings.nav.statusBar")))
-                        DestroyMenu(independentStatus);
-                    else SetMenuItemIcon(settingsMenu, reinterpret_cast<UINT_PTR>(independentStatus), L"\uF587", MenuIconFont::FluentRegular);
-                }
-            }
-            AppendMenuW(settingsMenu, MF_SEPARATOR, 0, nullptr);
-            const UINT detailedCommand = merged ? 41869 : 1;
-            AppendMenuW(settingsMenu, MF_STRING, detailedCommand, _LW("statusBar.menu.detailed"));
-            SetMenuItemIcon(settingsMenu, detailedCommand, L"\uF6A9", MenuIconFont::FluentRegular);
-        }
-        if (powerUserMenu)
-        {
-            const HMENU root = snowdesktop::power_user_menu::Create(menu,
-                [this](HMENU parent, UINT_PTR command, const wchar_t* glyph) {
-                    SetMenuItemIcon(parent, command, glyph, MenuIconFont::FluentRegular);
-                });
-            if (!root) { DestroyMenu(menu); ClearMenuIcons(); return; }
-            menu = root;
-        }
-        statusBarMenuMonitor_ = monitor;
-        statusBarMenuOwner_ = owner;
-        statusBarMenuAction_ = action;
-        auto reason = snowdesktop::modern_menu::ExitReason::None;
-        const UINT command = ShowModernMenu(menu, {anchor.left, anchor.bottom}, owner,
-            false, false, nullptr, {}, {}, {}, nullptr, {}, false, 0, 0, {}, false, &reason);
-        statusBarMenuMonitor_ = nullptr;
-        statusBarMenuOwner_ = nullptr;
-        statusBarMenuAction_ = Action::None;
-        DestroyMenu(menu);
-        ClearMenuIcons();
-        if (!current()) return;
-        if (reason == snowdesktop::modern_menu::ExitReason::Escape && hold->keyboardFocusReturn)
-        {
-            hold->keyboardFocusReturn();
-            return;
-        }
-        if (snowdesktop::power_user_menu::Execute(command, ShellLaunchOwnerHwnd(owner))) return;
-        if (settingsController_)
-        {
-            auto settings = settingsController_->Snapshot()->values.general;
-            auto& bar = settings.statusBar;
-            const auto currentLayout = bar.MonitorLayout(monitorRole);
-            if (monitorRole != BarMonitorRole::First)
-            {
-                using Override = snowdesktop::StatusBarMonitorOverride;
-                const auto& stored = monitorRole == BarMonitorRole::Last ? bar.lastMonitorOverride : bar.otherMonitorOverride;
-                const auto set = [&](const wchar_t* title, auto member, auto sharedMember, auto value) {
-                    using Target = BarMonitorEditTarget;
-                    const auto target = ConfirmBarMonitorOverride(monitor, monitorRole, !(stored.*member).has_value(), title);
-                    if (target == Target::Cancel) return;
-                    auto general = settingsController_->Snapshot()->values.general;
-                    auto& layout = monitorRole == BarMonitorRole::Last ?
-                        general.statusBar.lastMonitorOverride : general.statusBar.otherMonitorOverride;
-                    if (target == Target::Shared) general.statusBar.*sharedMember = value;
-                    else layout.*member = value;
-                    if constexpr (std::is_same_v<decltype(value), DockPosition>)
-                        if (merged)
-                        {
-                            auto dock = settingsController_->Snapshot()->values.dock;
-                            auto& dockOverride = monitorRole == BarMonitorRole::Last ? dock.lastMonitorOverride : dock.otherMonitorOverride;
-                            if (target == Target::Shared) dock.position = value;
-                            else dockOverride.position = value;
-                            settingsController_->UpdateDock(std::move(dock), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
-                        }
-                    settingsController_->UpdateGeneral(std::move(general), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
-                    (void)settingsController_->FlushPending();
-                };
-                if (command == positionBase || command == positionBase + 1)
-                {
-                    const auto position = command == positionBase ? DockPosition::Top : DockPosition::Bottom;
-                    if (position != currentLayout.position)
-                        set(_LW("statusBar.position"), &Override::position, &snowdesktop::StatusBarSettings::position, position);
-                    return;
-                }
-                if (command >= scaleBase && command < scaleBase + 6)
-                {
-                    constexpr float scales[]{.75f, 1.f, 1.25f, 1.5f, 2.f, 3.f};
-                    if (scales[command - scaleBase] != currentLayout.scale)
-                        set(_LW("statusBar.scale"), &Override::scale, &snowdesktop::StatusBarSettings::scale, scales[command - scaleBase]);
-                    return;
-                }
-                if (command == summonOnlyCommand)
-                {
-                    set(_LW("settings.dock.showOnlyWhenSummoned"), &Override::showOnlyWhenSummoned, &snowdesktop::StatusBarSettings::showOnlyWhenSummoned, !currentLayout.showOnlyWhenSummoned);
-                    return;
-                }
-                if (command == revealGestureBase || command == revealGestureBase + 1)
-                {
-                    const int gesture = static_cast<int>(command - revealGestureBase);
-                    if (gesture != currentLayout.edgeRevealGesture)
-                        set(_LW("settings.dock.edgeRevealGesture"), &Override::edgeRevealGesture, &snowdesktop::StatusBarSettings::edgeRevealGesture, gesture);
-                    return;
-                }
-            }
-            bool changed = true;
-            if (command >= flagBase && command < flagBase + std::size(flags))
-            {
-                const auto member = flags[command - flagBase].member;
-                bar.*member = !(bar.*member);
-            }
-            else if (command == positionBase || command == positionBase + 1)
-                bar.position = command == positionBase ? DockPosition::Top : DockPosition::Bottom;
-            else if (command >= monitorBase && command < monitorBase + 3)
-            {
-                bar.monitorScope = static_cast<DockMonitorScope>(command - monitorBase);
-                bar.monitorVisibility = kDefaultBarMonitorVisibility;
-            }
-            else if (command >= scaleBase && command < scaleBase + 6)
-            {
-                constexpr float scales[]{.75f, 1.f, 1.25f, 1.5f, 2.f, 3.f};
-                bar.scale = scales[command - scaleBase];
-            }
-            else if (command == summonOnlyCommand) bar.showOnlyWhenSummoned = !bar.showOnlyWhenSummoned;
-            else if (command == revealGestureBase || command == revealGestureBase + 1)
-                bar.edgeRevealGesture = static_cast<int>(command - revealGestureBase);
-            else if (command == clockBase || command == clockBase + 1) bar.clockSystemPanel = command == clockBase + 1;
-            else if (command == inputPanelBase || command == inputPanelBase + 1) bar.inputMethodSystemPanel = command == inputPanelBase + 1;
-            else if (command == timePositionBase || command == timePositionBase + 1)
-                bar.timeNotificationRightAligned = command == timePositionBase + 1;
-            else if (!merged && bar.foregroundAppName && (command == appNamePositionBase || command == appNamePositionBase + 1))
-                bar.foregroundAppNameCentered = command == appNamePositionBase + 1;
-            else if ((command == controlBase || command == controlBase + 1) && snowdesktop::StatusBarSupportsSystemQuickSettings())
-                bar.controlCenterSystemPanel = command == controlBase + 1;
-            else if (command >= controlDisplayBase && command < controlDisplayBase + 3)
-            {
-                bar.controlCenter = command != controlDisplayBase + 2;
-                bar.controlCenterSingleIcon = command == controlDisplayBase + 1;
-            }
-            else changed = false;
-            if (changed)
-            {
-                if (merged && (command == positionBase || command == positionBase + 1 ||
-                    (command >= monitorBase && command < monitorBase + 3)))
-                {
-                    // Queue both domains before the controller applies its
-                    // pending snapshot, preserving fusion on every monitor.
-                    auto dock = settingsController_->Snapshot()->values.dock;
-                    if (command == positionBase || command == positionBase + 1) dock.position = bar.position;
-                    else
-                    {
-                        dock.monitorScope = bar.monitorScope;
-                        dock.monitorVisibility = kDefaultBarMonitorVisibility;
-                    }
-                    settingsController_->UpdateDock(std::move(dock), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
-                }
-                settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
-                uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
-                    if (settingsController_) (void)settingsController_->FlushPending();
-                });
-                return;
-            }
-        }
-        ExecuteDockContextMenuCommand(command, owner, monitor);
+        ShowStatusBarContextMenu(action, owner, anchor, monitor, current, hold->keyboardFocusReturn);
     }
     else if (action == Action::QuickSearch)
     {
@@ -1164,14 +859,661 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
         ensureSystemPanel();
         const auto& settings = generalSettings_.statusBar;
         const bool clockAtRight = action == Action::Calendar &&
-            (settings.timeNotificationRightAligned ||
-                (settings.foregroundAppName && settings.foregroundAppNameCentered) ||
+            (settings.timeNotificationRightAligned || IsStatusBarAppNameCentered(monitor, settings) ||
                 statusBar_->MergedStripBounds(monitor).has_value());
         systemPanel_->Show(action, owner, anchor,
             snowdesktop::ResolvePopupRuleTheme(generalSettings_.barPanelAppearanceOverride, collectionPopupAppearance_), settings,
+            settings.MonitorLayout(BarRoleForMonitor(monitor)),
             action == Action::Tray ? EnsureDockTrayService() : statusBar_->Tray(),
-            systemDataProvider_, clockAtRight, hold->keyboardFocusReturn);
+            systemDataProvider_, clockAtRight, hold->keyboardFocusReturn, hold->trayDragCapture);
     }
+}
+
+bool DesktopApp::IsStatusBarAppNameCentered(HMONITOR monitor, const snowdesktop::StatusBarSettings& settings) const
+{
+    if (!statusBar_ || !settings.foregroundAppName || !settings.foregroundAppNameCentered ||
+        statusBar_->MergesDock(monitor)) return false;
+    const auto monitors = BarWidgetMonitors(false);
+    return !monitors.empty() &&
+        snowdesktop::StatusBarItemMonitorVisible(settings.itemMonitorVisibility, "foregroundAppName",
+            snowdesktop::MonitorRoleMask(BarRoleForMonitor(monitor), gridPages_.size()),
+            BarWidgetAvailableRoles(monitors), monitor == monitors.front());
+}
+
+void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, HWND owner, RECT anchor,
+    HMONITOR monitor, const std::function<bool()>& current, const std::function<void()>& keyboardFocusReturn,
+    const StatusBarMenuTracker& track)
+{
+    using Action = snowdesktop::StatusBarAction;
+    using namespace snowdesktop::menu_fluent_glyphs;
+    if (!track)
+    {
+        if (systemPanel_) systemPanel_->Hide();
+        PrepareMenuIconsForPoint({anchor.left, anchor.bottom});
+    }
+    const bool merged = statusBar_ && statusBar_->MergedStripBounds(monitor).has_value();
+    POINT dockPoint{anchor.left, anchor.top};
+    const DockContainer* contextDock = merged && hwnd_ && ScreenToClient(hwnd_, &dockPoint)
+        ? GetDockContainerAtPoint(dockPoint) : nullptr;
+    const bool powerUserMenu = !track && contextDock && contextDock->IsWindowsButtonPoint(dockPoint);
+    HMENU mergedPositionMenu = nullptr;
+    HMENU menu = merged ? CreateDockContextMenu(true, monitor, &mergedPositionMenu) : CreatePopupMenu();
+    if (!menu) { if (!track) ClearMenuIcons(); return; }
+    if (!merged)
+    {
+        if (action != Action::Menu && action != Action::MenuShowDesktop)
+        {
+            AppendMenuW(menu, MF_STRING, 1, _LW("statusBar.menu.settings"));
+            SetMenuItemIcon(menu,1,L"\uF6A9",MenuIconFont::FluentRegular);
+        }
+        AppendMenuW(menu, MF_STRING, 2, _LW("statusBar.taskManager"));
+        SetMenuItemIcon(menu,2,snowdesktop::system_menu_icon::taskManager,MenuIconFont::FluentRegular);
+    }
+    // Use the clicked item's identity for direct quick settings.
+    using Settings = snowdesktop::StatusBarSettings;
+    struct Flag { const char* key; bool Settings::* member; Action context; const wchar_t* glyph; };
+    // Official Fluent Regular 20 glyphs from the embedded font's pinned upstream commit.
+    const Flag flags[]{
+        {"statusBar.menu", &Settings::menu, Action::MenuSystem, L"\uF133"}, // apps
+        {"statusBar.quickSearch", &Settings::quickSearch, Action::MenuQuickSearch, L"\uF68F"}, // search
+        {"statusBar.taskView", &Settings::taskView, Action::MenuTaskView, L"\uE05D"}, // app_recent
+        {"statusBar.foregroundAppName", &Settings::foregroundAppName, Action::MenuForegroundAppName, L"\uE05E"}, // app_title
+        {"statusBar.cpu", &Settings::cpu, Action::MenuCpu, L"\uE4AC"}, // developer_board
+        {"statusBar.memoryAndVram", &Settings::memory, Action::MenuMemory, L"\uE9F3"}, // ram
+        {"statusBar.gpu", &Settings::gpu, Action::MenuGpu, L"\uE4A2"}, // desktop_signal
+        {"statusBar.traffic", &Settings::traffic, Action::MenuTraffic, L"\uE45F"}, // data_usage
+        {"statusBar.processorPower", &Settings::processorPower, Action::MenuProcessorPower, L"\uE4AD"}, // developer_board_lightning
+        {"statusBar.diskIo", &Settings::diskIo, Action::MenuDiskIo, L"\uE6E3"},
+        {"statusBar.clock", &Settings::clock, Action::MenuTime, L"\uE24E"}, // calendar_ltr
+        {"statusBar.clockShowSeconds", &Settings::clockShowSeconds, Action::MenuTime, L"\uF2DD"}, // clock
+        {"statusBar.notifications", &Settings::notifications, Action::MenuNotifications, L"\uF114"}, // alert
+        {"statusBar.inputMethod", &Settings::inputMethod, Action::MenuInputMethod, L"\uF4B8"}, // keyboard
+        {"statusBar.batteryPercentage", &Settings::batteryPercentage, Action::MenuControlCenter, L"\uF1CD"}, // battery_9_20
+        {"statusBar.audioControls", &Settings::audioControls, Action::MenuControlCenter, L"\uEB42"}, // speaker_2
+        {"statusBar.brightnessControls", &Settings::brightnessControls, Action::MenuControlCenter, L"\uF8A1"}, // weather_sunny
+        {"statusBar.wifiControls", &Settings::wifiControls, Action::MenuControlCenter, L"\uF8AC"}, // wifi_1
+        {"statusBar.bluetoothControls", &Settings::bluetoothControls, Action::MenuControlCenter, L"\uF1DE"}, // bluetooth
+        {"statusBar.mediaControls", &Settings::mediaControls, Action::MenuControlCenter, L"\uF605"}, // play
+        {"statusBar.powerControls", &Settings::powerControls, Action::MenuControlCenter, L"\uF60E"}}; // power
+    constexpr UINT positionBase = 42000, mergedPositionBase = 42002, scaleBase = 42020;
+    constexpr UINT flagBase = 42100, clockBase = 42200, timePositionBase = 42210, controlBase = 42220, inputPanelBase = 42230,
+        controlDisplayBase = 42240, summonOnlyCommand = 42250, revealGestureBase = 42260, appNamePositionBase = 42270,
+        readoutBase = 42280, readoutFollow = 42285, itemMonitorBase = 42290, controlDisplayFollow = 42243;
+    using ItemMonitorVisibility = snowdesktop::StatusBarItemMonitorVisibility;
+    const auto itemMonitorMember = [action]() -> int ItemMonitorVisibility::* {
+        switch (action)
+        {
+        case Action::MenuSystem: return &ItemMonitorVisibility::menu;
+        case Action::MenuQuickSearch: return &ItemMonitorVisibility::quickSearch;
+        case Action::MenuTaskView: return &ItemMonitorVisibility::taskView;
+        case Action::MenuForegroundAppName: return &ItemMonitorVisibility::foregroundAppName;
+        case Action::MenuCpu: return &ItemMonitorVisibility::cpu;
+        case Action::MenuMemory: return &ItemMonitorVisibility::memory;
+        case Action::MenuGpu: return &ItemMonitorVisibility::gpu;
+        case Action::MenuProcessorPower: return &ItemMonitorVisibility::processorPower;
+        case Action::MenuTraffic: return &ItemMonitorVisibility::traffic;
+        case Action::MenuDiskIo: return &ItemMonitorVisibility::diskIo;
+        case Action::MenuTray: return &ItemMonitorVisibility::tray;
+        case Action::MenuTime: return &ItemMonitorVisibility::clock;
+        case Action::MenuNotifications: return &ItemMonitorVisibility::notifications;
+        case Action::MenuShowDesktop: return &ItemMonitorVisibility::showDesktop;
+        case Action::MenuNetwork: case Action::MenuAudio: case Action::MenuPower:
+        case Action::MenuControlCenter: case Action::MenuInputMethod:
+            return &ItemMonitorVisibility::controlCenter;
+        default: return nullptr;
+        }
+    }();
+    constexpr std::size_t readoutFlagsBegin = 4, systemFlagsBegin = 10, controlFlagsBegin = 15;
+    using ReadoutMode = snowdesktop::StatusBarReadoutMode;
+    const auto* readoutChoice = [action]() -> const snowdesktop::StatusBarReadoutField* {
+        switch (action)
+        {
+        case Action::MenuCpu: return &snowdesktop::kStatusBarCpuReadout;
+        case Action::MenuMemory: return &snowdesktop::kStatusBarMemoryReadout;
+        case Action::MenuGpu: return &snowdesktop::kStatusBarGpuReadout;
+        case Action::MenuTraffic: return &snowdesktop::kStatusBarTrafficReadout;
+        case Action::MenuProcessorPower: return &snowdesktop::kStatusBarPowerReadout;
+        case Action::MenuDiskIo: return &snowdesktop::kStatusBarDiskIoReadout;
+        default: return nullptr;
+        }
+    }();
+    const auto readoutCount = readoutChoice ? static_cast<UINT>(readoutChoice->ChoiceCount()) : 0u;
+    const Settings currentSettings = generalSettings_.statusBar;
+    snowdesktop::BarMonitorVisibilityMenu statusVisibility(snowdesktop::kStatusBarMonitorVisibilityFirst,
+        currentSettings.enabled, currentSettings.monitorScope, currentSettings.monitorVisibility);
+    snowdesktop::BarMonitorVisibilityMenu dockVisibility(snowdesktop::kDockMonitorVisibilityFirst,
+        generalSettings_.dockEnabled, dockSettings_.monitorScope, dockSettings_.monitorVisibility);
+    const auto monitorRole = BarRoleForMonitor(monitor);
+    const auto barLayout = currentSettings.MonitorLayout(monitorRole);
+    const bool canShowMonitorLayout = monitorRole == BarMonitorRole::First || BarMonitorOverrideAvailable();
+    const bool independentPresentation = monitorRole != BarMonitorRole::First;
+    const auto& presentationOverride = monitorRole == BarMonitorRole::Last
+        ? currentSettings.lastMonitorOverride : currentSettings.otherMonitorOverride;
+    const auto choiceLabel = [](const wchar_t* label, bool selected) {
+        std::wstring text = label;
+        if (selected) { text += L"\t"; text += _LW("statusBar.menu.current"); }
+        return text;
+    };
+    const auto addChoice = [&](HMENU target, UINT command, const wchar_t* label, bool selected,
+        const wchar_t* glyph = nullptr, bool disabled = false) {
+        const auto text = choiceLabel(label, selected);
+        AppendMenuW(target, MF_STRING | (disabled ? MF_GRAYED : 0), command, text.c_str());
+        if (glyph) SetMenuItemIcon(target, command, glyph, MenuIconFont::FluentRegular);
+    };
+    const auto flagLabel = [&](std::size_t index, bool visible) {
+        std::wstring label = _LW(flags[index].key);
+        label += L"\t";
+        label += _LW(visible ? "app.interact.shown" : "app.interact.hidden");
+        return label;
+    };
+    const auto addFlag = [&](HMENU target, std::size_t index) {
+        const auto command = flagBase + static_cast<UINT>(index);
+        const auto label = flagLabel(index, currentSettings.*(flags[index].member));
+        AppendMenuW(target, MF_STRING, command, label.c_str());
+        SetMenuItemIcon(target, command, flags[index].glyph, MenuIconFont::FluentRegular);
+    };
+    const auto addFlags = [&](HMENU target, std::size_t first, std::size_t end) {
+        for (auto index = first; index < end; ++index) addFlag(target, index);
+    };
+    const auto submenu = [&](HMENU parent, const char* label, const wchar_t* glyph) {
+        const auto child = CreatePopupMenu();
+        if (!child) return static_cast<HMENU>(nullptr);
+        if (!AppendMenuW(parent, MF_POPUP, reinterpret_cast<UINT_PTR>(child), _LW(label)))
+        { DestroyMenu(child); return static_cast<HMENU>(nullptr); }
+        SetMenuItemIcon(parent, reinterpret_cast<UINT_PTR>(child), glyph, MenuIconFont::FluentRegular);
+        return child;
+    };
+    const auto availableItemMonitorRoles = [&](const Settings& settings) {
+        return snowdesktop::AvailableBarMonitorRoles(settings.monitorScope, settings.monitorVisibility,
+            BuildMonitorRenderOrder().size());
+    };
+    const auto updateItemMonitorRows = [&](auto& items, const Settings& settings) {
+        if (!itemMonitorMember) return;
+        const int selection = settings.itemMonitorVisibility.*itemMonitorMember;
+        const int available = availableItemMonitorRoles(settings);
+        snowdesktop::modern_menu::VisitItems(items, [&](auto& item) {
+            if (item.command < itemMonitorBase || item.command - itemMonitorBase >= std::size(kBarMonitorRoleLabels))
+                return;
+            const UINT index = item.command - itemMonitorBase;
+            const int bit = BarMonitorRoleBit(static_cast<BarMonitorRole>(index));
+            item.label = snowdesktop::BarMonitorVisibilityMenu::Label(index, (selection & bit) != 0);
+            item.enabled = snowdesktop::CanChangeBarItemMonitorVisibility(selection, selection ^ bit, available);
+        });
+    };
+    const auto addTimePositionChoices = [&](HMENU target) {
+        if (IsStatusBarAppNameCentered(monitor, currentSettings)) return;
+        if (const auto position = submenu(target, "statusBar.timeNotificationPosition", L"\uE039"))
+        {
+            addChoice(position, timePositionBase, _LW("app.settings.taskbar_center"), !currentSettings.timeNotificationRightAligned, L"\uE025");
+            addChoice(position, timePositionBase + 1, _LW("app.dock.right"), currentSettings.timeNotificationRightAligned, L"\uE039");
+        }
+    };
+    const auto addAppNamePositionChoices = [&](HMENU target) {
+        if (merged || !currentSettings.foregroundAppName) return;
+        if (const auto position = submenu(target, "statusBar.foregroundAppNamePosition", L"\uE05E"))
+        {
+            addChoice(position, appNamePositionBase, _LW("statusBar.foregroundAppNameHead"), !currentSettings.foregroundAppNameCentered, L"\uF15B");
+            addChoice(position, appNamePositionBase + 1, _LW("app.settings.taskbar_center"), currentSettings.foregroundAppNameCentered, L"\uE025");
+        }
+    };
+    const auto addTimeChoices = [&](HMENU target) {
+        if (const auto panel = submenu(target, "statusBar.clockPanel", L"\uF235")) // calendar_settings_20
+        {
+            addChoice(panel, clockBase, _LW("statusBar.panelCustom"), !currentSettings.clockSystemPanel, L"\uE5C2");
+            addChoice(panel, clockBase + 1, _LW(snowdesktop::StatusBarSupportsSystemQuickSettings() ?
+                "statusBar.panelSystemCalendar" : "statusBar.panelSystemDateTime"), currentSettings.clockSystemPanel, L"\uE24E");
+        }
+        if (!merged) addTimePositionChoices(target);
+    };
+    const auto addInputChoices = [&](HMENU target) {
+        if (const auto panel = submenu(target, "statusBar.inputMethodPanel", L"\uE495")) // desktop_keyboard_20
+        {
+            addChoice(panel, inputPanelBase, _LW("statusBar.panelCustom"), !currentSettings.inputMethodSystemPanel, L"\uE5C2");
+            addChoice(panel, inputPanelBase + 1, _LW("statusBar.panelSystemInput"), currentSettings.inputMethodSystemPanel, L"\uF4B8");
+        }
+    };
+    constexpr const char* controlDisplayLabels[]{"app.interact.shown", "statusBar.controlCenterSingleIcon", "app.interact.hidden"};
+    constexpr const wchar_t* controlDisplayGlyphs[]{L"\uE5F2", L"\uE41B", L"\uE5F5"}; // eye, control_button, eye_off
+    const auto addControlChoices = [&](HMENU target) {
+        const bool inherited = !presentationOverride.controlCenterSingleIcon.has_value();
+        if (canShowMonitorLayout || !inherited)
+            if (const auto display = submenu(target, "statusBar.controlCenterDisplay", L"\uE41B"))
+            {
+                const int selected = !independentPresentation && !currentSettings.controlCenter
+                    ? 2 : barLayout.controlCenterSingleIcon ? 1 : 0;
+                if (canShowMonitorLayout)
+                    for (UINT index = 0; index < (independentPresentation ? 2u : 3u); ++index)
+                        addChoice(display, controlDisplayBase + index, _LW(controlDisplayLabels[index]),
+                            static_cast<UINT>(selected) == index, controlDisplayGlyphs[index]);
+                if (independentPresentation)
+                    addChoice(display, controlDisplayFollow, _LW("settings.bar.monitorOverrides.follow"),
+                        inherited, L"\uF190", inherited);
+            }
+        if (snowdesktop::StatusBarSupportsSystemQuickSettings())
+            if (const auto panel = submenu(target, "statusBar.controlCenterPanel", L"\uE8AC")) // panel_bottom_20
+            {
+                addChoice(panel, controlBase, _LW("statusBar.panelCustom"), !currentSettings.controlCenterSystemPanel, L"\uE5C2");
+                addChoice(panel, controlBase + 1, _LW("statusBar.panelSystemControls"), currentSettings.controlCenterSystemPanel, L"\uF587");
+            }
+    };
+    const auto addControlContents = [&](HMENU target) {
+        if (const auto contents = submenu(target, "statusBar.controlCenterContent", L"\uF587")) // options_20
+        {
+            constexpr std::size_t networkFlagsBegin = 17, mediaFlagsBegin = 19;
+            addFlags(contents, controlFlagsBegin, networkFlagsBegin);
+            AppendMenuW(contents, MF_SEPARATOR, 0, nullptr);
+            addFlags(contents, networkFlagsBegin, mediaFlagsBegin);
+            AppendMenuW(contents, MF_SEPARATOR, 0, nullptr);
+            addFlags(contents, mediaFlagsBegin, std::size(flags));
+        }
+    };
+    if (action != Action::Menu)
+    {
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        for (std::size_t index = 0; index < controlFlagsBegin; ++index)
+            if (flags[index].context == action) addFlag(menu, index);
+        if (readoutChoice)
+        {
+            const bool inherited = !(presentationOverride.*(readoutChoice->overrideMember)).has_value();
+            if (canShowMonitorLayout || !inherited)
+                if (const auto choices = submenu(menu, readoutChoice->label, L"\uF57D")) // number_symbol_20
+                {
+                    if (canShowMonitorLayout)
+                        for (UINT index = 0; index < readoutCount; ++index)
+                        {
+                            const bool selected = barLayout.*(readoutChoice->layoutMember) == static_cast<ReadoutMode>(index);
+                            addChoice(choices, readoutBase + index,
+                                _LW(readoutChoice->ChoiceLabel(static_cast<int>(index))), selected);
+                        }
+                    if (independentPresentation)
+                    {
+                        if (canShowMonitorLayout) AppendMenuW(choices, MF_SEPARATOR, 0, nullptr);
+                        addChoice(choices, readoutFollow, _LW("settings.bar.monitorOverrides.follow"), inherited, nullptr, inherited);
+                    }
+                }
+        }
+        if (action == Action::MenuForegroundAppName) addAppNamePositionChoices(menu);
+        if (action == Action::MenuTime) addTimeChoices(menu);
+        if (action == Action::MenuNotifications && !merged) addTimePositionChoices(menu);
+        if (action == Action::MenuInputMethod) addInputChoices(menu);
+        if (action == Action::MenuControlCenter)
+        {
+            addControlChoices(menu);
+            addControlContents(menu);
+        }
+        // This scope belongs to the clicked item. The bar-wide scope is in the settings submenu.
+        if (itemMonitorMember)
+            if (const auto scope = submenu(menu, "settings.dock.monitor", kBarDisplayScope))
+            {
+                const int selection = currentSettings.itemMonitorVisibility.*itemMonitorMember;
+                const int available = availableItemMonitorRoles(currentSettings);
+                for (UINT index = 0; index < std::size(kBarMonitorRoleLabels); ++index)
+                {
+                    const int bit = BarMonitorRoleBit(static_cast<BarMonitorRole>(index));
+                    const bool editable = snowdesktop::CanChangeBarItemMonitorVisibility(selection, selection ^ bit, available);
+                    const auto label = snowdesktop::BarMonitorVisibilityMenu::Label(index, (selection & bit) != 0);
+                    AppendMenuW(scope, MF_STRING | (editable ? 0 : MF_GRAYED), itemMonitorBase + index, label.c_str());
+                }
+            }
+    }
+    HMENU settingsMenu = nullptr;
+    HMENU independentDock = nullptr;
+    if (merged)
+    {
+        // Reuse the merged settings popup, keeping active
+        // settings on this level and editable standalone preferences below.
+        for (int index = 0; index < GetMenuItemCount(menu) && !settingsMenu; ++index)
+            settingsMenu = GetSubMenu(menu, index);
+        if (settingsMenu)
+        {
+            const int last = GetMenuItemCount(settingsMenu) - 1;
+            independentDock = GetSubMenu(settingsMenu, last);
+            if (independentDock && !RemoveMenu(settingsMenu, static_cast<UINT>(last), MF_BYPOSITION))
+                independentDock = nullptr;
+        }
+    }
+    else
+    {
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        settingsMenu = submenu(menu, "settings.nav.statusBar", kStatusBar);
+        if (!track) AppendBarAddWidgetMenu(menu);
+    }
+    if (settingsMenu)
+    {
+        const auto addEdgeChoices = [&](HMENU edge, UINT base) {
+            if (!edge) return;
+            addChoice(edge, base, _LW("app.dock.top"), barLayout.position == DockPosition::Top, L"\uF19B");
+            addChoice(edge, base + 1, _LW("app.dock.bottom"), barLayout.position == DockPosition::Bottom, L"\uF148");
+        };
+        const HMENU independentStatus = merged ? CreatePopupMenu() : settingsMenu;
+        if (merged) addEdgeChoices(mergedPositionMenu, mergedPositionBase);
+        if (canShowMonitorLayout && independentStatus)
+        {
+            addEdgeChoices(submenu(independentStatus, "statusBar.position", kBarPosition), positionBase);
+            if (const auto scale = submenu(independentStatus, "statusBar.scale", L"\uF8C4")) // zoom_in_20
+                for (UINT index = 0; index < 6; ++index)
+                {
+                    constexpr int percent[]{75, 100, 125, 150, 200, 300};
+                    const auto label = std::to_wstring(percent[index]) + L"%";
+                    addChoice(scale, scaleBase + index, label.c_str(), std::abs(barLayout.scale * 100 - percent[index]) < .5f);
+                }
+        }
+        if (independentStatus)
+            if (const auto scope = submenu(independentStatus, "settings.dock.monitor", kBarDisplayScope))
+                statusVisibility.Append(scope);
+        if (const auto visibility = canShowMonitorLayout && independentStatus
+            ? submenu(independentStatus, "settings.dock.visibilityAndSummon", L"\uE5F2") : nullptr)
+        {
+            const std::wstring label = std::wstring(_LW("settings.dock.showOnlyWhenSummoned")) + L"\t" +
+                _LW(barLayout.showOnlyWhenSummoned ? "app.interact.on" : "app.interact.off");
+            AppendMenuW(visibility, MF_STRING, summonOnlyCommand, label.c_str());
+            SetMenuItemIcon(visibility, summonOnlyCommand, L"\uE5F2", MenuIconFont::FluentRegular);
+            if (const auto gesture = submenu(visibility, "settings.dock.edgeRevealGesture", kBarEdgeGesture))
+            {
+                addChoice(gesture, revealGestureBase, _LW("settings.dock.gestureSwipe"), barLayout.edgeRevealGesture == 0, kBarEdgeGesture);
+                addChoice(gesture, revealGestureBase + 1, _LW("settings.dock.gestureHover"), barLayout.edgeRevealGesture == 1, kBarHover);
+            }
+        }
+        if (!merged) AppendMenuW(settingsMenu, MF_SEPARATOR, 0, nullptr);
+        if (const auto section = submenu(settingsMenu, "statusBar.barItems", kContentLayout))
+        {
+            addFlags(section, 0, readoutFlagsBegin);
+            addAppNamePositionChoices(section);
+            AppendMenuW(section, MF_SEPARATOR, 0, nullptr);
+            addFlags(section, readoutFlagsBegin, systemFlagsBegin);
+            AppendMenuW(section, MF_SEPARATOR, 0, nullptr);
+            constexpr std::size_t notificationsFlag = 12;
+            addFlags(section, systemFlagsBegin, notificationsFlag);
+            addTimeChoices(section);
+            addFlags(section, notificationsFlag, controlFlagsBegin);
+            addInputChoices(section);
+            addControlChoices(section);
+        }
+        addControlContents(settingsMenu);
+        if (merged)
+        {
+            AppendMenuW(settingsMenu, MF_SEPARATOR, 0, nullptr);
+            if (independentStatus)
+            {
+                if (!AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(independentStatus), _LW("settings.nav.statusBar")))
+                    DestroyMenu(independentStatus);
+                else SetMenuItemIcon(settingsMenu, reinterpret_cast<UINT_PTR>(independentStatus), kStatusBar, MenuIconFont::FluentRegular);
+            }
+            if (independentDock)
+            {
+                if (!AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(independentDock), _LW("app.settings.dock_bar")))
+                    DestroyMenu(independentDock);
+                else SetMenuItemIcon(settingsMenu, reinterpret_cast<UINT_PTR>(independentDock), kDockBar, MenuIconFont::FluentRegular);
+            }
+        }
+        AppendMenuW(settingsMenu, MF_SEPARATOR, 0, nullptr);
+        const UINT detailedCommand = merged ? 41869 : 1;
+        AppendMenuW(settingsMenu, MF_STRING, detailedCommand, _LW("statusBar.menu.detailed"));
+        SetMenuItemIcon(settingsMenu, detailedCommand, L"\uF6A9", MenuIconFont::FluentRegular);
+    }
+    if (powerUserMenu)
+    {
+        const HMENU root = snowdesktop::power_user_menu::Create(menu,
+            [this](HMENU parent, UINT_PTR command, const wchar_t* glyph) {
+                SetMenuItemIcon(parent, command, glyph, MenuIconFont::FluentRegular);
+            });
+        if (!root) { DestroyMenu(menu); ClearMenuIcons(); return; }
+        menu = root;
+    }
+    statusBarMenuMonitor_ = monitor;
+    statusBarMenuOwner_ = owner;
+    statusBarMenuAction_ = track ? Action::None : action;
+    const StatusBarMenuCommandHandler keepOpen = [&](UINT choice, auto& items) {
+        const StatusBarMenuUpdate updateScope;
+        if (statusVisibility.Toggle(choice, items, settingsController_.get()) ||
+            dockVisibility.Toggle(choice, items, settingsController_.get()))
+        {
+            if (settingsController_)
+                updateItemMonitorRows(items, settingsController_->Snapshot()->values.general.statusBar);
+            return true;
+        }
+        if (merged && ApplyDockVisibilityMenuCommand(choice, items, monitor))
+            return true;
+        if (itemMonitorMember && choice >= itemMonitorBase && choice - itemMonitorBase < std::size(kBarMonitorRoleLabels))
+        {
+            if (!settingsController_) return true;
+            auto settings = settingsController_->Snapshot()->values.general;
+            const int available = availableItemMonitorRoles(settings.statusBar);
+            const int previous = settings.statusBar.itemMonitorVisibility.*itemMonitorMember;
+            const int selection = previous ^ BarMonitorRoleBit(static_cast<BarMonitorRole>(choice - itemMonitorBase));
+            if (!snowdesktop::CanChangeBarItemMonitorVisibility(previous, selection, available)) return true;
+            settings.statusBar.itemMonitorVisibility.*itemMonitorMember = selection;
+            settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::Commit);
+            if (!settingsController_->FlushPending().Succeeded())
+            {
+                MessageBeep(MB_ICONWARNING);
+                return true;
+            }
+            updateItemMonitorRows(items, settingsController_->Snapshot()->values.general.statusBar);
+            return true;
+        }
+        if (!independentPresentation && choice >= controlDisplayBase &&
+            choice - controlDisplayBase < std::size(controlDisplayLabels))
+        {
+            if (!settingsController_) return true;
+            auto settings = settingsController_->Snapshot()->values.general;
+            settings.statusBar.controlCenter = choice != controlDisplayBase + 2;
+            settings.statusBar.controlCenterSingleIcon = choice == controlDisplayBase + 1;
+            settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::Commit);
+            if (!settingsController_->FlushPending().Succeeded())
+            {
+                MessageBeep(MB_ICONWARNING);
+                return true;
+            }
+            const auto applied = settingsController_->Snapshot();
+            const auto& status = applied->values.general.statusBar;
+            const UINT selected = !status.controlCenter ? 2u : status.controlCenterSingleIcon ? 1u : 0u;
+            snowdesktop::modern_menu::VisitItems(items, [&](auto& item) {
+                if (item.command >= controlDisplayBase &&
+                    item.command - controlDisplayBase < std::size(controlDisplayLabels))
+                    item.label = choiceLabel(_LW(controlDisplayLabels[item.command - controlDisplayBase]),
+                        item.command == controlDisplayBase + selected);
+            });
+            return true;
+        }
+        if (choice < flagBase || choice - flagBase >= std::size(flags)) return false;
+        if (!settingsController_) return true;
+        const auto index = choice - flagBase;
+        const auto member = flags[index].member;
+        auto settings = settingsController_->Snapshot()->values.general;
+        const bool visible = !(settings.statusBar.*member);
+        settings.statusBar.*member = visible;
+        settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::Commit);
+        if (!settingsController_->FlushPending().Succeeded())
+        {
+            MessageBeep(MB_ICONWARNING);
+            return true;
+        }
+        snowdesktop::modern_menu::VisitItems(items, [&](auto& item) {
+            if (item.command == choice) item.label = flagLabel(index, visible);
+        });
+        return true;
+    };
+    auto reason = snowdesktop::modern_menu::ExitReason::None;
+    std::function<void()> applyWidget;
+    UINT command = 0;
+    if (track)
+    {
+        HMENU child = nullptr;
+        // The tracker owns the detached settings subtree.
+        for (int index = 0; settingsMenu && index < GetMenuItemCount(menu); ++index)
+            if (GetSubMenu(menu, index) == settingsMenu)
+            {
+                if (RemoveMenu(menu, static_cast<UINT>(index), MF_BYPOSITION)) child = settingsMenu;
+                break;
+            }
+        if (controlHwnd_) statusBarMenuOwner_ = controlHwnd_;
+        command = track(child, keepOpen, merged);
+    }
+    else
+    {
+        command = ShowBarWidgetContextMenu(menu, {anchor.left, anchor.bottom}, owner,
+            merged ? AddWidgetSurface::MergedBar : AddWidgetSurface::StatusBar, monitor, false,
+            keepOpen, applyWidget, &reason,
+            [this, owner](auto& options) {
+                if (controlHwnd_)
+                {
+                    // A visibility toggle can destroy the source status bar.
+                    options.zOrderOwner = controlHwnd_;
+                    options.topmost = options.topmost || (GetWindowLongPtrW(owner, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+                    statusBarMenuOwner_ = controlHwnd_;
+                }
+            });
+    }
+    statusBarMenuMonitor_ = nullptr;
+    statusBarMenuOwner_ = nullptr;
+    statusBarMenuAction_ = Action::None;
+    DestroyMenu(menu);
+    if (!track) ClearMenuIcons();
+    if (!current()) return;
+    if (reason == snowdesktop::modern_menu::ExitReason::Escape && keyboardFocusReturn)
+    {
+        keyboardFocusReturn();
+        return;
+    }
+    if (applyWidget) { applyWidget(); return; }
+    if (!command) return;
+    if (track && !IsWindow(owner)) owner = controlHwnd_ ? controlHwnd_ : hwnd_;
+    if (snowdesktop::power_user_menu::Execute(command, ShellLaunchOwnerHwnd(owner))) return;
+    if (settingsController_)
+    {
+        const bool mergedEdge = merged && (command == mergedPositionBase || command == mergedPositionBase + 1);
+        const bool statusEdge = command == positionBase || command == positionBase + 1;
+        const auto requestedEdge = command == positionBase || command == mergedPositionBase ?
+            DockPosition::Top : DockPosition::Bottom;
+        auto settings = settingsController_->Snapshot()->values.general;
+        auto& bar = settings.statusBar;
+        const auto currentLayout = bar.MonitorLayout(monitorRole);
+        if (monitorRole != BarMonitorRole::First)
+        {
+            using Override = snowdesktop::StatusBarMonitorOverride;
+            auto& stored = monitorRole == BarMonitorRole::Last ? bar.lastMonitorOverride : bar.otherMonitorOverride;
+            const auto followFirst = [&](auto member) {
+                if (BarRoleForMonitor(monitor) != monitorRole || !(stored.*member)) return;
+                (stored.*member).reset();
+                settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+                (void)settingsController_->FlushPending();
+            };
+            const auto set = [&](const wchar_t* title, auto member, auto sharedMember, auto value) {
+                using Target = BarMonitorEditTarget;
+                const auto target = ConfirmBarMonitorOverride(monitor, monitorRole, !(stored.*member).has_value(), title);
+                if (target == Target::Cancel) return;
+                auto general = settingsController_->Snapshot()->values.general;
+                auto& layout = monitorRole == BarMonitorRole::Last ?
+                    general.statusBar.lastMonitorOverride : general.statusBar.otherMonitorOverride;
+                if (target == Target::Shared) general.statusBar.*sharedMember = value;
+                else layout.*member = value;
+                if constexpr (std::is_same_v<decltype(value), DockPosition>)
+                    if (mergedEdge)
+                    {
+                        auto dock = settingsController_->Snapshot()->values.dock;
+                        auto& dockOverride = monitorRole == BarMonitorRole::Last ? dock.lastMonitorOverride : dock.otherMonitorOverride;
+                        if (target == Target::Shared) dock.position = value;
+                        else dockOverride.position = value;
+                        settingsController_->UpdateDock(std::move(dock), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+                    }
+                settingsController_->UpdateGeneral(std::move(general), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+                (void)settingsController_->FlushPending();
+            };
+            if (command == controlDisplayFollow)
+            {
+                followFirst(&Override::controlCenterSingleIcon);
+                return;
+            }
+            if (command >= controlDisplayBase && command < controlDisplayBase + 2)
+            {
+                const bool singleIcon = command == controlDisplayBase + 1;
+                if (singleIcon != currentLayout.controlCenterSingleIcon)
+                    set(_LW("statusBar.controlCenterDisplay"), &Override::controlCenterSingleIcon,
+                        &Settings::controlCenterSingleIcon, singleIcon);
+                return;
+            }
+            if (readoutChoice)
+            {
+                if (command == readoutFollow)
+                {
+                    followFirst(readoutChoice->overrideMember);
+                    return;
+                }
+                if (command >= readoutBase && command - readoutBase < readoutCount)
+                {
+                    const auto mode = static_cast<ReadoutMode>(command - readoutBase);
+                    if (mode != currentLayout.*(readoutChoice->layoutMember))
+                        set(_LW(readoutChoice->label), readoutChoice->overrideMember, readoutChoice->member, mode);
+                    return;
+                }
+            }
+            if (statusEdge || mergedEdge)
+            {
+                if (requestedEdge != currentLayout.position)
+                    set(_LW("statusBar.position"), &Override::position, &snowdesktop::StatusBarSettings::position, requestedEdge);
+                return;
+            }
+            if (command >= scaleBase && command < scaleBase + 6)
+            {
+                constexpr float scales[]{.75f, 1.f, 1.25f, 1.5f, 2.f, 3.f};
+                if (scales[command - scaleBase] != currentLayout.scale)
+                    set(_LW("statusBar.scale"), &Override::scale, &snowdesktop::StatusBarSettings::scale, scales[command - scaleBase]);
+                return;
+            }
+            if (command == summonOnlyCommand)
+            {
+                set(_LW("settings.dock.showOnlyWhenSummoned"), &Override::showOnlyWhenSummoned, &snowdesktop::StatusBarSettings::showOnlyWhenSummoned, !currentLayout.showOnlyWhenSummoned);
+                return;
+            }
+            if (command == revealGestureBase || command == revealGestureBase + 1)
+            {
+                const int gesture = static_cast<int>(command - revealGestureBase);
+                if (gesture != currentLayout.edgeRevealGesture)
+                    set(_LW("settings.dock.edgeRevealGesture"), &Override::edgeRevealGesture, &snowdesktop::StatusBarSettings::edgeRevealGesture, gesture);
+                return;
+            }
+        }
+        bool changed = true;
+        if (statusEdge || mergedEdge)
+            bar.position = requestedEdge;
+        else if (command >= scaleBase && command < scaleBase + 6)
+        {
+            constexpr float scales[]{.75f, 1.f, 1.25f, 1.5f, 2.f, 3.f};
+            bar.scale = scales[command - scaleBase];
+        }
+        else if (command == summonOnlyCommand) bar.showOnlyWhenSummoned = !bar.showOnlyWhenSummoned;
+        else if (command == revealGestureBase || command == revealGestureBase + 1)
+            bar.edgeRevealGesture = static_cast<int>(command - revealGestureBase);
+        else if (command == clockBase || command == clockBase + 1) bar.clockSystemPanel = command == clockBase + 1;
+        else if (command == inputPanelBase || command == inputPanelBase + 1) bar.inputMethodSystemPanel = command == inputPanelBase + 1;
+        else if (readoutChoice && command >= readoutBase && command - readoutBase < readoutCount)
+            bar.*(readoutChoice->member) = static_cast<ReadoutMode>(command - readoutBase);
+        else if (command == timePositionBase || command == timePositionBase + 1)
+            bar.timeNotificationRightAligned = command == timePositionBase + 1;
+        else if (!merged && bar.foregroundAppName && (command == appNamePositionBase || command == appNamePositionBase + 1))
+            bar.foregroundAppNameCentered = command == appNamePositionBase + 1;
+        else if ((command == controlBase || command == controlBase + 1) && snowdesktop::StatusBarSupportsSystemQuickSettings())
+            bar.controlCenterSystemPanel = command == controlBase + 1;
+        else changed = false;
+        if (changed)
+        {
+            if (mergedEdge)
+            {
+                // Queue both domains before the controller applies its
+                // pending snapshot, preserving fusion on every monitor.
+                auto dock = settingsController_->Snapshot()->values.dock;
+                dock.position = bar.position;
+                settingsController_->UpdateDock(std::move(dock), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+            }
+            settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+            uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
+                if (settingsController_) (void)settingsController_->FlushPending();
+            });
+            return;
+        }
+    }
+    ExecuteDockContextMenuCommand(command, owner, monitor);
 }
 
 void DesktopApp::HandleStatusBarPointerPressed()
@@ -1297,6 +1639,11 @@ void DesktopApp::SyncStatusBar()
     {
         statusBar_ = std::make_unique<snowdesktop::StatusBar>(systemDataProvider_,
             [this](snowdesktop::StatusBarAction action, HWND owner, RECT anchor) {
+                if (action == snowdesktop::StatusBarAction::ExitGameMode)
+                {
+                    ExitGameMode();
+                    return;
+                }
                 // Sample once at the input boundary. Deferred activation must
                 // not reinterpret either an ordinary click or a Ctrl click.
                 action = snowdesktop::ResolveStatusBarClick(action, (GetKeyState(VK_CONTROL) & 0x8000) != 0,
@@ -1315,6 +1662,16 @@ void DesktopApp::SyncStatusBar()
                     D2D1::ColorF(0, 0.f), false, 0, &fillAppearance, false, 0, scale);
                 drawing_.Reset();
              }, dockTrayService_);
+        statusBar_->SetGameModeMasks(gameMode_.dockMasked, gameMode_.informationMasked);
+        statusBar_->SetWidgetCallbacks(
+            [this](HMONITOR monitor, bool merged, UINT dpi, int height) {
+                return GetStatusBarWidgetItems(monitor, merged, dpi, height);
+            },
+            [this] { return barWidgetRevealHidden_; },
+            [this](HWND window, UINT message, WPARAM keys, POINT point,
+                std::wstring_view hit, RECT bounds, RECT visibleBounds) {
+                return RouteBarWidgetPointer(window, message, keys, point, hit, bounds, visibleBounds);
+            });
         statusBar_->SetPointerPressed([this] {
             HandleStatusBarPointerPressed();
         });
@@ -1323,6 +1680,7 @@ void DesktopApp::SyncStatusBar()
             auto settings = settingsController_->Snapshot()->values.general;
             settings.statusBar.pinnedTrayItems = changed.pinnedTrayItems;
             settings.statusBar.trayOrder = changed.trayOrder;
+            settings.statusBar.trayPanels = changed.trayPanels;
             settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
             uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
                 if (settingsController_) (void)settingsController_->FlushPending();
@@ -1330,14 +1688,45 @@ void DesktopApp::SyncStatusBar()
         }, [this](std::string_view key, POINT screen) {
             return systemPanel_ && systemPanel_->DropTrayIcon(key, screen);
         });
-        statusBar_->SetMetricOrderChanged([this](auto order) {
+        const auto commitStatusBarOrder = [this](auto update) {
             if (!settingsController_) return;
             auto settings = settingsController_->Snapshot()->values.general;
-            settings.statusBar.metricOrder = std::move(order);
+            update(settings.statusBar);
             settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
             uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
                 if (settingsController_) (void)settingsController_->FlushPending();
             });
+        };
+        const auto applyAppName = [](auto& bar, auto& appName) {
+            if (!appName) return;
+            bar.foregroundAppNameBefore = std::move(appName->before);
+            bar.foregroundAppNameAfter = std::move(appName->after);
+        };
+        statusBar_->SetMetricOrderChanged([commitStatusBarOrder, applyAppName](auto order, auto appName) {
+            commitStatusBarOrder([&](auto& bar) {
+                bar.metricOrder = std::move(order);
+                applyAppName(bar, appName);
+            });
+        });
+        statusBar_->SetLeftOrderChanged([this, commitStatusBarOrder, applyAppName](auto order, auto appName) {
+            CompleteStatusBarLeadingWidgetOrder(order);
+            commitStatusBarOrder([&](auto& bar) {
+                bar.leftOrder = std::move(order);
+                applyAppName(bar, appName);
+            });
+        });
+        statusBar_->SetAppNameOrderChanged([commitStatusBarOrder](auto before, auto after) {
+            commitStatusBarOrder([&](auto& bar) {
+                bar.foregroundAppNameBefore = std::move(before);
+                bar.foregroundAppNameAfter = std::move(after);
+            });
+        });
+        statusBar_->SetOrderDragHint([this](std::optional<POINT> screen, bool revealHidden) {
+            if (!screen) { HideDragHintWindow(); return; }
+            std::wstring hint = _LW("settings.nav.statusBar");
+            hint += L" · ";
+            hint += _LW("core.drag.bar_show_hidden_hint");
+            ShowDragHintWindowScreen(*screen, hint, revealHidden);
         });
         statusBar_->SetDockChanged([this](bool geometry) {
             if (exitRequested_) return;
@@ -1347,6 +1736,7 @@ void DesktopApp::SyncStatusBar()
                 UpdatePersistentDockHostVisibility();
                 InvalidateDockRects();
             }
+            ScheduleReservedLayerCheck();
         });
         statusBar_->SetInteractionSessionProvider([this](HMONITOR monitor) {
             const HWND menu = snowdesktop::modern_menu::ActiveRootWindow();
@@ -1356,6 +1746,8 @@ void DesktopApp::SyncStatusBar()
                 (statusBarQuickNavigationMonitor_ == monitor &&
                     quickNavigation_->invocationSource == QuickNavigationInvocationSource::StatusBar &&
                     (quickNavigation_->open || !quickNavigation_->animation.IsHidden())) ||
+                (luaWidgetPanelRequest_.barPopupEdge && luaWidgetPanelRequest_.statusBarMonitor == monitor &&
+                    !luaWidgetPanelAnimation_.IsHidden()) ||
                 (systemPanel_ && systemPanel_->IsOpenForMonitor(monitor)) ||
                 (statusBar_ && statusBar_->HasTrayMenuSession(monitor));
         });
@@ -1368,17 +1760,26 @@ void DesktopApp::SyncStatusBar()
                 if (!host || !host->active || host->monitor != monitor || !host->container ||
                     !host->hwnd || !IsWindow(host->hwnd)) continue;
                 state.promoted = host->promoted;
-                if (host->container->MonitorLayout().edgeAttached && !host->container->IsMergedWithStatusBar() &&
-                    IsWindowVisible(host->hwnd) && IsDockContainerInteractionVisible(host->container))
+                if (host->frameReady && IsWindowVisible(host->hwnd) && host->backdrop.IsAvailable())
                 {
-                    state.adjacentDockBounds = host->container->GetVisualPanelBounds(lastMousePoint_);
-                    OffsetRect(&state.adjacentDockBounds, virtualLeft_, virtualTop_);
+                    auto dock = host->container->RestingIslandBounds();
+                    const auto bar = host->container->AdjoiningStatusBarBounds(dock, CurrentDockAppearance(monitor));
+                    if (!IsRectEmpty(&bar))
+                    {
+                        OffsetRect(&dock, virtualLeft_, virtualTop_);
+                        state.adjacentDockBounds = dock;
+                        state.adjacentBackdrop = &host->backdrop;
+                        state.adjacentBackdropOwner = reinterpret_cast<std::uintptr_t>(host->container);
+                        state.adjacentBackdropDevice = d2dDevice_.Get();
+                    }
                 }
                 if (host->container->IsMergedWithStatusBar() && IsWindowVisible(host->hwnd))
                 {
                     state.window = host->hwnd;
                     state.inputBounds = host->container->GetInteractiveBounds();
                     OffsetRect(&state.inputBounds, virtualLeft_, virtualTop_);
+                    state.mergedDockBounds = host->container->GetBounds();
+                    OffsetRect(&state.mergedDockBounds, virtualLeft_, virtualTop_);
                 }
                 break;
             }
@@ -1394,9 +1795,7 @@ void DesktopApp::SyncStatusBar()
         });
         statusBar_->SetSceneProvider([this](HMONITOR monitor) {
             snowdesktop::StatusBarSceneState scene;
-            const auto& settings = generalSettings_.statusBar;
-            if (!settings.appWindow.enabled && !settings.maximizedWindow.enabled)
-                return scene;
+            scene.role = BarRoleForMonitor(monitor);
             // Empty entries are published only after successful window and
             // monitor observations. A missing entry remains unknown/default.
             if (const auto found = observedMonitorWindows_.find(monitor);
@@ -1448,7 +1847,7 @@ void DesktopApp::SyncStatusBar()
                 D2D1::ColorF(appearance.widgetBorderR, appearance.widgetBorderG, appearance.widgetBorderB, appearance.widgetBorderAlpha),
                 false, appearance.widgetBorderWidth * scale, &appearance, false, 0, scale);
             drawing_.Reset();
-        });
+        }, order.size());
     // Re-apply the host-owned Show Desktop guard to bars created or replaced
     // by this configuration pass.
     statusBar_->SetSystemShowDesktopActive(systemShowDesktopLayerGuardActive_);

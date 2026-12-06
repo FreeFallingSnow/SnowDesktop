@@ -14,6 +14,8 @@ struct IModalWindow;
 
 namespace snowdesktop::operation_feedback
 {
+enum class WarningAction { None, RestartApplication };
+
 // Internal operation results. Workers report values; only the host UI displays
 // them. A cancelled operation is not an error and must not produce a dialog.
 struct Failure
@@ -25,6 +27,7 @@ struct Failure
     // Recoverable background failures may become obsolete while queued or
     // displayed. Evaluate this only on the presentation thread.
     std::function<bool()> stillRelevant;
+    WarningAction warningAction = WarningAction::None;
 };
 inline bool ShouldPresent(const Failure& failure) noexcept
 {
@@ -79,10 +82,12 @@ INT_PTR ShowDialog(HINSTANCE instance, const DLGTEMPLATE* dialog, HWND owner,
 class Session
 {
 public:
+    using WarningNotifier = std::function<bool(const std::wstring&, const std::wstring&, WarningAction)>;
     // Bind dialog presentation to the host UI thread. A default session still
     // supports startup/standalone callers without an animation scheduler.
     explicit Session(UiAnimationScheduler* animations = nullptr,
-        std::function<void()> flushPresentation = {});
+        std::function<void()> flushPresentation = {},
+        WarningNotifier warningNotifier = {});
     ~Session();
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;

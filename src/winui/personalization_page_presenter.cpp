@@ -7,6 +7,7 @@
 #include "ui/render/app_font.h"
 
 #include "personalization_page_presenter.h"
+#include "bar_monitor_theme_editor.h"
 #include "settings_presenter_controls.h"
 #include "panel_gradient_editor.h"
 #include "appearance_sections.h"
@@ -230,15 +231,15 @@ struct PersonalizationPagePresenter::Impl
         DockAppearanceRule DockSettings::* member;
         const char* target;
         const char* label;
-        SettingRow toggleRow, themeRow;
-        muxc::ToggleSwitch toggle;
+        SettingRow themeRow;
         muxc::StackPanel body;
         muxc::ComboBox combo;
         std::shared_ptr<PanelAppearanceEditor> editor;
         std::unique_ptr<ThemeLibraryControls> themes;
-        winrt::event_token toggled, selected;
+        winrt::event_token selected;
     };
     muxc::Expander dockScenesSection;
+    std::unique_ptr<BarMonitorThemeEditor> dockMonitorThemes;
     std::array<DockSceneControl, 2> dockScenes{{
         {&DockSettings::maximizedWindow, "dock/maximizedWindow", "app.settings.taskbar_dynamic_maximized_window"},
         {&DockSettings::appWindow, "dock/appWindow", "app.settings.taskbar_dynamic_visible_window"}
@@ -253,13 +254,12 @@ struct PersonalizationPagePresenter::Impl
         const char* target;
         const char* label;
         const wchar_t* fallback;
-        SettingRow toggleRow, themeRow;
-        muxc::ToggleSwitch toggle;
+        SettingRow themeRow;
         muxc::StackPanel body;
         muxc::ComboBox combo;
         std::shared_ptr<PanelAppearanceEditor> editor;
         std::unique_ptr<ThemeLibraryControls> themes;
-        winrt::event_token toggled, selected;
+        winrt::event_token selected;
     };
     muxc::Expander popupScenesSection;
     std::array<PopupSceneControl, 2> popupScenes{{
@@ -303,7 +303,13 @@ struct PersonalizationPagePresenter::Impl
     AppearanceSections appearanceSections;
     std::shared_ptr<PanelGradientEditor> panelGradientEditor;
     std::shared_ptr<EdgeLightEditor> edgeLightEditor;
-    std::vector<std::pair<SettingRow*, muxc::Button>> appearanceResets;
+    struct AppearanceRestore
+    {
+        SettingRow* row;
+        muxc::Button button;
+        std::function<void(PersonalizationSettings&)> apply;
+    };
+    std::vector<AppearanceRestore> appearanceResets;
     bool panelGradientEnabled = false;
 
     muxc::ComboBox presetCombo{nullptr};
@@ -596,10 +602,12 @@ struct PersonalizationPagePresenter::Impl
         presenter_controls::UpdateSettingsSubrows(pinBorderCard.content, 0.0);
 
         const auto reset = [this](SettingRow& row, auto action) {
-            appearanceResets.emplace_back(&row, presenter_controls::AddRestoreDefaultAction(row,
+            const auto button = presenter_controls::AddRestoreDefaultAction(row,
                 L("app.settings.restore_default", L"Restore default"), [this, action] {
                     Emit(SettingsUpdateMode::PreviewAndCommit, action);
-                }));
+                });
+            button.IsEnabled(false);
+            appearanceResets.push_back({&row, button, action});
         };
         for (auto* color : colorControls)
             reset(color->editor.row, [color](auto& value) {
@@ -723,6 +731,16 @@ struct PersonalizationPagePresenter::Impl
         dockThemeCard.content.Children().Append(dockAppearanceEditor->Content());
         dockThemeCard.content.Children().Append(dockThemes->SaveContent());
         InitializeDockScenes();
+        dockMonitorThemes = std::make_unique<BarMonitorThemeEditor>(localize, false,
+            [this](const auto& target, auto theme, bool commit) {
+                EmitDockAppearance(commit ? SettingsUpdateMode::PreviewAndCommit : SettingsUpdateMode::Preview,
+                    [target, theme = std::move(theme)](auto& settings) {
+                        auto& profile = target.role == BarMonitorRole::Last ?
+                            settings.lastMonitorThemes : settings.otherMonitorThemes;
+                        profile.At(target.scene) = theme;
+                    });
+            });
+        dockThemeCard.content.Children().Append(dockMonitorThemes->Content());
         presenter_controls::JoinSettingsSections(dockThemeCard.content);
         muxc::StackPanel dockCornerRows;
         presenter_controls::InitializeSettingsGroup(dockCornerCard, nullptr, dockCornerRows, cardStyle);
@@ -825,7 +843,6 @@ struct PersonalizationPagePresenter::Impl
         fontError.Visibility(mux::Visibility::Collapsed);
         fontCard.content.Children().Append(fontError);
         fontCard.content.Children().Append(tooltipFontSizeRow.root);
-        managementRoot.Spacing(12);
         themeTransfers = std::make_unique<ThemeLibraryControls>(localize, "global", true, nullptr, 0, -1, cardStyle);
         managementRoot.Children().Append(themeTransfers->Content());
         globalThemes->SetCustomContent({widgetAppearanceCard.root});
@@ -1079,19 +1096,14 @@ struct PersonalizationPagePresenter::Impl
         dockThemeCard.content.Children().Append(presenter_controls::SettingsDisclosureRow(dockScenesSection));
         for (auto& scene : dockScenes)
         {
-            scene.toggleRow.Initialize(scene.toggle);
-            presenter_controls::StyleSettingsSubrow(scene.toggleRow.root, &scene == &dockScenes.front(), 0);
-            scene.toggleRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-            rows.Children().Append(scene.toggleRow.root);
-
             scene.body.Spacing(0);
-            scene.body.Margin({16, 0, 0, 0});
             scene.combo.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
             scene.combo.MaxWidth(520);
-            scene.themes = std::make_unique<ThemeLibraryControls>(localize, scene.target, false, scene.combo, 9, 8);
+            scene.themes = std::make_unique<ThemeLibraryControls>(localize, scene.target, false, scene.combo, 10, 9);
             scene.themes->SetInlineSurface();
+            scene.themes->SetNoOverrideChoice(0);
             scene.themeRow.Initialize(scene.themes->SelectionContent());
-            presenter_controls::StyleSettingsSubrow(scene.themeRow.root, true, 0);
+            presenter_controls::StyleSettingsSubrow(scene.themeRow.root, &scene == &dockScenes.front(), 0);
             scene.body.Children().Append(scene.themeRow.root);
             scene.body.Children().Append(scene.themes->Content());
             scene.editor = PanelAppearanceEditor::Create(localize,
@@ -1103,28 +1115,20 @@ struct PersonalizationPagePresenter::Impl
             scene.body.Children().Append(scene.themes->SaveContent());
             presenter_controls::JoinSettingsSections(scene.body);
             scene.themes->SetCustomContent({scene.editor->Content()});
-            scene.body.Visibility(mux::Visibility::Collapsed);
             rows.Children().Append(scene.body);
 
             auto* control = &scene;
-            scene.toggled = scene.toggle.Toggled([this, control](const auto&, const auto&) {
-                if (!CanEmit()) return;
-                const bool enabled = control->toggle.IsOn();
-                control->editor->Flush();
-                EmitDockAppearance(SettingsUpdateMode::PreviewAndCommit,
-                    [member = control->member, enabled](auto& settings) {
-                        (settings.*member).enabled = enabled;
-                    });
-            });
             scene.selected = scene.combo.SelectionChanged([this, control](const auto&, const auto&) {
                 if (!CanEmit() || control->themes->ApplySelection()) return;
                 const int index = control->combo.SelectedIndex();
-                if (index < 0 || index > static_cast<int>(kPresetIds.size())) return;
+                if (index < 0 || index > static_cast<int>(kPresetIds.size()) + 1) return;
                 control->editor->Flush();
-                const int preset = index == 0 ? -1 : kPresetIds[static_cast<std::size_t>(index - 1)];
                 EmitDockAppearance(SettingsUpdateMode::PreviewAndCommit,
-                    [member = control->member, preset, global = currentGlobalAppearance](auto& settings) {
+                    [member = control->member, index, global = currentGlobalAppearance](auto& settings) {
                         auto& rule = settings.*member;
+                        rule.enabled = index > 0;
+                        if (!rule.enabled) return;
+                        const int preset = index == 1 ? -1 : kPresetIds[static_cast<std::size_t>(index - 2)];
                         if (preset == kAppearancePresetCustom && rule.appearancePreset != preset)
                         {
                             rule.appearance = ResolveDockRuleAppearance(settings, rule, global);
@@ -1147,19 +1151,14 @@ struct PersonalizationPagePresenter::Impl
         popupThemeCard.content.Children().Append(presenter_controls::SettingsDisclosureRow(popupScenesSection));
         for (auto& scene : popupScenes)
         {
-            scene.toggleRow.Initialize(scene.toggle);
-            scene.toggleRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-            presenter_controls::StyleSettingsSubrow(scene.toggleRow.root, &scene == &popupScenes.front(), 0);
-            rows.Children().Append(scene.toggleRow.root);
-
             scene.body.Spacing(0);
-            scene.body.Margin({16, 0, 0, 0});
             scene.combo.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
             scene.combo.MaxWidth(520);
-            scene.themes = std::make_unique<ThemeLibraryControls>(localize, scene.target, false, scene.combo, 6, 5);
+            scene.themes = std::make_unique<ThemeLibraryControls>(localize, scene.target, false, scene.combo, 7, 6);
             scene.themes->SetInlineSurface();
+            scene.themes->SetNoOverrideChoice(0);
             scene.themeRow.Initialize(scene.themes->SelectionContent());
-            presenter_controls::StyleSettingsSubrow(scene.themeRow.root, true, 0);
+            presenter_controls::StyleSettingsSubrow(scene.themeRow.root, &scene == &popupScenes.front(), 0);
             scene.body.Children().Append(scene.themeRow.root);
             scene.body.Children().Append(scene.themes->Content());
             scene.editor = PanelAppearanceEditor::Create(localize,
@@ -1173,28 +1172,22 @@ struct PersonalizationPagePresenter::Impl
             scene.body.Children().Append(scene.themes->SaveContent());
             presenter_controls::JoinSettingsSections(scene.body);
             scene.themes->SetCustomContent({scene.editor->Content()});
-            scene.body.Visibility(mux::Visibility::Collapsed);
             rows.Children().Append(scene.body);
 
             auto* control = &scene;
-            scene.toggled = scene.toggle.Toggled([this, control](const auto&, const auto&) {
-                if (!CanEmit()) return;
-                const bool enabled = control->toggle.IsOn();
-                control->editor->Flush();
-                EmitGeneral(SettingsUpdateMode::PreviewAndCommit,
-                    [member = control->member, enabled](auto& settings) { (settings.*member).enabled = enabled; });
-            });
             scene.selected = scene.combo.SelectionChanged([this, control](const auto&, const auto&) {
                 if (!CanEmit() || control->themes->ApplySelection()) return;
                 const int index = control->combo.SelectedIndex();
-                if (index < 0 || index > 5) return;
+                if (index < 0 || index > 6) return;
                 control->editor->Flush();
                 EmitGeneral(SettingsUpdateMode::PreviewAndCommit,
                     [member = control->member, index, global = currentGlobalAppearance](auto& settings) {
                         auto& rule = settings.*member;
+                        rule.enabled = index > 0;
+                        if (!rule.enabled) return;
                         const auto shared = ResolveSurfaceTheme(settings.collectionPopupAppearance, global,
                             settings.collectionPopupTheme, false, &settings.globalCollectionPopupAppearance);
-                        SelectSurfaceThemeMode(rule.theme, index - 1, ResolvePopupOverrideTheme(rule.theme, shared));
+                        SelectSurfaceThemeMode(rule.theme, index - 2, ResolvePopupOverrideTheme(rule.theme, shared));
                     });
             });
         }
@@ -1209,15 +1202,18 @@ struct PersonalizationPagePresenter::Impl
 
     void ConfigureThemes()
     {
+        const auto flush = [this] {
+            if (!CanEmit()) return false;
+            CommitContinuousEdits(); CommitOpenColorEditors();
+            return true;
+        };
         for (auto* form : ThemeForms())
         {
             form->SetChanged([this] { RefreshThemes(); });
-            form->SetActions(actions.themeLibrary, actions.themeAsync, [this] {
-                if (!CanEmit()) return false;
-                CommitContinuousEdits(); CommitOpenColorEditors();
-                return true;
-            });
+            form->SetActions(actions.themeLibrary, actions.themeAsync, flush);
         }
+        dockMonitorThemes->SetActions(actions.themeLibrary, actions.themeAsync,
+            actions.advancedFeatureStatus, actions.openAdvancedFeatureUnlock, flush, [this] { RefreshThemes(); });
         globalThemes->SetBindingChanged([this](const themes::Theme& theme) { ApplyBoundDraft(theme); });
         for (auto* form : {quickThemes.get(), popupThemes.get()})
         {
@@ -1252,6 +1248,7 @@ struct PersonalizationPagePresenter::Impl
         for (auto* form : ThemeForms())
         { form->SetGeneration(generation); form->Refresh(); }
         PatchInheritedCustom();
+        dockMonitorThemes->Refresh();
     }
 
     void HookEvents()
@@ -1562,6 +1559,12 @@ struct PersonalizationPagePresenter::Impl
 
     void Patch(const PersonalizationSettings& settings)
     {
+        for (const auto& restore : appearanceResets)
+        {
+            auto restored = settings;
+            restore.apply(restored);
+            restore.button.IsEnabled(restored != settings);
+        }
         const int normalized = NormalizeAppearancePresetId(
             settings.backgroundPreset);
         if (currentBackgroundPreset != normalized && normalized == kAppearancePresetCustom)
@@ -1842,6 +1845,7 @@ struct PersonalizationPagePresenter::Impl
     void RefreshLocalizedText()
     {
         for (auto* form : ThemeForms()) form->LocalizeText();
+        dockMonitorThemes->LocalizeText();
         edgeLightEditor->RefreshLocalizedText();
         appearanceSections.RefreshLocalizedText([this](auto key) { return L(key, L""); });
         if (panelGradientEditor) panelGradientEditor->RefreshLocalizedText();
@@ -1923,12 +1927,10 @@ struct PersonalizationPagePresenter::Impl
         {
             const auto label = L(scene.label, scene.member == &DockSettings::maximizedWindow
                 ? L"When this display has a maximized or fullscreen app window" : L"When this display has an app window");
-            const auto themeLabel = L("app.settings.taskbar_dynamic_theme", L"Override theme");
-            scene.toggleRow.SetText(label);
-            scene.themeRow.SetText(themeLabel);
-            muxa::AutomationProperties::SetName(scene.toggle, label);
-            muxa::AutomationProperties::SetName(scene.combo, label + L" / " + themeLabel);
+            scene.themeRow.SetText(label);
+            muxa::AutomationProperties::SetName(scene.combo, label);
             populateDockThemes(scene.combo);
+            scene.combo.Items().InsertAt(0, winrt::box_value(L("appearance.scene.noOverride", L"No override")));
             scene.editor->RefreshLocalizedText();
         }
         quickAppearanceEditor->RefreshLocalizedText(); popupAppearanceEditor->RefreshLocalizedText(); dockAppearanceEditor->RefreshLocalizedText();
@@ -1985,12 +1987,10 @@ struct PersonalizationPagePresenter::Impl
         for (auto& scene : popupScenes)
         {
             const auto label = L(scene.label, scene.fallback);
-            const auto themeLabel = L("app.settings.taskbar_dynamic_theme", L"Override theme");
-            scene.toggleRow.SetText(label);
-            scene.themeRow.SetText(themeLabel);
-            muxa::AutomationProperties::SetName(scene.toggle, label);
-            muxa::AutomationProperties::SetName(scene.combo, label + L" / " + themeLabel);
+            scene.themeRow.SetText(label);
+            muxa::AutomationProperties::SetName(scene.combo, label);
             ReplaceComboItems(scene.combo, {
+                {"appearance.scene.noOverride", L"No override"},
                 {"appearance.popupScene.followShared", L"Follow shared popup theme"},
                 {"app.settings.dark", L"Dark"}, {"app.settings.light", L"Light"},
                 {"app.settings.dark_acrylic", L"Dark Acrylic"}, {"app.settings.light_acrylic", L"Light Acrylic"},
@@ -2106,7 +2106,9 @@ struct PersonalizationPagePresenter::Impl
             gradientToggle, gradientToggleRow.label.Text());
         const auto explain = [](auto& row, const std::wstring& text) { row.SetText(std::wstring(row.label.Text().c_str()), text); };
         explain(glassRow, L("appearance.glassHelp", L""));
-        for (auto const& [row, button] : appearanceResets) presenter_controls::ConfigureRestoreDefaultButton(button, L("app.settings.restore_default", L"Restore default") + L" · " + std::wstring(row->label.Text()));
+        for (const auto& restore : appearanceResets)
+            presenter_controls::ConfigureRestoreDefaultButton(restore.button,
+                L("app.settings.restore_default", L"Restore default") + L" · " + std::wstring(restore.row->label.Text()));
         muxa::AutomationProperties::SetName(
             edgeHighlightToggle, edgeHighlightRow.label.Text());
         muxa::AutomationProperties::SetName(
@@ -2137,6 +2139,7 @@ struct PersonalizationPagePresenter::Impl
         const bool generalChanged = newGeneration ||
             snapshot.domainRevisions.general != generalRevision;
         const bool dockChanged = newGeneration || snapshot.domainRevisions.dock != dockRevision;
+        if (dockChanged || personalizationChanged) dockMonitorThemes->Update(snapshot);
         const bool navigationChanged = newGeneration || snapshot.domainRevisions.navigation != navigationRevision;
         if (!personalizationChanged && !generalChanged && !dockChanged && !navigationChanged)
         {
@@ -2206,12 +2209,10 @@ struct PersonalizationPagePresenter::Impl
         for (auto& scene : popupScenes)
         {
             const auto& rule = general.*scene.member;
-            scene.toggle.IsOn(rule.enabled);
-            scene.body.Visibility(rule.enabled ? mux::Visibility::Visible : mux::Visibility::Collapsed);
             if (generalChanged || personalizationChanged)
                 scene.editor->SetValue(ResolvePopupOverrideTheme(rule.theme, sharedPopup), newGeneration);
             scene.themes->SetGeneration(generation);
-            scene.themes->SyncSelection(rule.theme.mode + 1, snapshot.values);
+            scene.themes->SyncSelection(rule.enabled ? rule.theme.mode + 2 : 0, snapshot.values);
         }
         for (auto& scene : dockScenes)
         {
@@ -2220,12 +2221,10 @@ struct PersonalizationPagePresenter::Impl
             const auto found = std::find(kPresetIds.begin(), kPresetIds.end(), rule.appearancePreset);
             const int index = rule.appearancePreset == -1 ? 0 : found == kPresetIds.end()
                 ? static_cast<int>(kPresetIds.size()) : static_cast<int>(found - kPresetIds.begin()) + 1;
-            scene.toggle.IsOn(rule.enabled);
-            scene.body.Visibility(rule.enabled ? mux::Visibility::Visible : mux::Visibility::Collapsed);
             if (dockChanged || personalizationChanged)
                 scene.editor->SetValue(ResolveDockRuleAppearance(dock, rule, currentGlobalAppearance), newGeneration);
             scene.themes->SetGeneration(generation);
-            scene.themes->SyncSelection(index, snapshot.values);
+            scene.themes->SyncSelection(rule.enabled ? index + 1 : 0, snapshot.values);
         }
         quickFollowsGlobal = snapshot.values.general.quickNavigationAppearance.mode == -1;
         popupFollowsGlobal = snapshot.values.general.collectionPopupAppearance.mode == -1;
@@ -2296,7 +2295,7 @@ struct PersonalizationPagePresenter::Impl
         if (id == "dock.maximizedWindow" || id == "dock.appWindow")
         {
             if (reveal) dockScenesSection.IsExpanded(true);
-            return dockScenes[id == "dock.maximizedWindow" ? 0 : 1].toggle;
+            return dockScenes[id == "dock.maximizedWindow" ? 0 : 1].combo;
         }
         if (id == "dock.followComponentCornerRadius") return dockFollowCornerRadius;
         if (id == "dock.cornerRadius")
@@ -2412,6 +2411,7 @@ struct PersonalizationPagePresenter::Impl
         {
             quickAppearanceEditor->Flush(); popupAppearanceEditor->Flush(); dockAppearanceEditor->Flush();
             for (auto& scene : dockScenes) scene.editor->Flush();
+            dockMonitorThemes->Flush();
             for (auto& scene : popupScenes) scene.editor->Flush();
             if (panelGradientEditor) panelGradientEditor->Flush();
             if (edgeLightEditor) edgeLightEditor->Flush();
@@ -2427,6 +2427,7 @@ struct PersonalizationPagePresenter::Impl
     {
         if (closed)
             return;
+        dockMonitorThemes.reset();
         for (auto* form : ThemeForms()) form->Close();
         CommitOpenColorEditors();
         if (active)
@@ -2437,13 +2438,11 @@ struct PersonalizationPagePresenter::Impl
         for (auto& scene : dockScenes)
         {
             scene.editor->Close();
-            scene.toggle.Toggled(scene.toggled);
             scene.combo.SelectionChanged(scene.selected);
         }
         for (auto& scene : popupScenes)
         {
             scene.editor->Close();
-            scene.toggle.Toggled(scene.toggled);
             scene.combo.SelectionChanged(scene.selected);
         }
         quickAppearanceOptions->Close();

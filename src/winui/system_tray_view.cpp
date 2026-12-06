@@ -21,9 +21,7 @@ namespace
 {
 std::wstring DisplayName(const tray::Icon& icon)
 {
-    if (!icon.tip.empty()) return icon.tip;
-    const auto separator = icon.application.find_last_of(L"\\/");
-    auto name = separator == std::wstring::npos ? icon.application : icon.application.substr(separator + 1);
+    const auto& name = tray::TooltipText(icon);
     return name.empty() ? _LW("statusBar.trayUnknown") : name;
 }
 void Subtle(const c::Button& button)

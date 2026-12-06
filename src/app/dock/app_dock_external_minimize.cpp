@@ -1,5 +1,8 @@
 #include "app/app.h"
 #include "dock/dock_window_transition.h"
+#include "data/data_paths.h"
+#include "desktop/window_edge_reveal.h"
+#include "shell/win_key_start_tap.h"
 #include "platform/runtime_module_policy.h"
 #include "platform/runtime_module_status.h"
 #include "diagnostics/diagnostic_log.h"
@@ -10,8 +13,61 @@
 #include "dock/dock_minimize_target_policy.h"
 #include "diagnostics/performance_trace.h"
 #include "platform/deployment_context.h"
+#include "platform/hook_entry_protocol.h"
 #include "settings/animation_settings.h"
+#include "taskbar_hook/taskbar_symbol_resolver.h"
 #include "platform/window_support/window_support_runtime.h"
+
+namespace
+{
+constexpr wchar_t kShowDesktopObserverFailedAt[] = L"SnowDesktop.Shell.ShowDesktop.InstallFailedAt";
+constexpr DWORD kShowDesktopObserverRetryMs = 10000;
+
+DWORD ConnectShowDesktopObserver(HWND taskbar, HWND receiver,
+    const snowdesktop::taskbar_hook::show_desktop::Adapter& adapter)
+{
+    namespace show = snowdesktop::taskbar_hook::show_desktop;
+    namespace entry = snowdesktop::hook_entry;
+    const auto owner = GetCurrentProcessId();
+    DWORD receiverProcess = 0;
+    if (taskbar != FindWindowW(L"Shell_TrayWnd", nullptr) ||
+        !GetWindowThreadProcessId(receiver, &receiverProcess) || receiverProcess != owner ||
+        !GetPropW(receiver, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty))
+        return ERROR_CANCELLED;
+    DWORD shellProcess = 0;
+    const DWORD shellThread = GetWindowThreadProcessId(taskbar, &shellProcess);
+    DWORD desktopProcess = 0;
+    if (!shellThread || !GetWindowThreadProcessId(GetShellWindow(), &desktopProcess) ||
+        shellProcess != desktopProcess)
+        return ERROR_INVALID_WINDOW_HANDLE;
+    struct Handle { HANDLE value; ~Handle() { if (value) CloseHandle(value); } };
+    const Handle mapping{CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
+        static_cast<DWORD>(sizeof(show::Request)), show::MappingName(owner).c_str())};
+    if (!mapping.value) return GetLastError();
+    if (GetLastError() == ERROR_ALREADY_EXISTS) return ERROR_BUSY;
+    auto* shared = static_cast<show::Request*>(MapViewOfFile(mapping.value, FILE_MAP_WRITE, 0, 0, sizeof(show::Request)));
+    if (!shared) return GetLastError();
+    *shared = {receiver, adapter};
+    UnmapViewOfFile(shared);
+
+    const auto path = snowdesktop::deployment::GetTaskbarHookPath();
+    const HMODULE module = path.empty() ? nullptr : LoadLibraryW(path.c_str());
+    if (!module) return GetLastError() ? GetLastError() : ERROR_MOD_NOT_FOUND;
+    struct Module { HMODULE value; ~Module() { FreeLibrary(value); } } retained{module};
+    const auto procedure = reinterpret_cast<HOOKPROC>(GetProcAddress(module, "SnowDesktopTaskbarHookProc"));
+    if (!procedure) return ERROR_PROC_NOT_FOUND;
+    if (!SetPropW(taskbar, entry::kOwnerProperty, ULongToHandle(owner))) return GetLastError();
+    const HHOOK hook = SetWindowsHookExW(WH_CALLWNDPROC, procedure, module, shellThread);
+    if (!hook) return GetLastError();
+    struct Hook { HHOOK value; ~Hook() { UnhookWindowsHookEx(value); } } attached{hook};
+    const UINT message = RegisterWindowMessageW(show::kInstallMessage);
+    DWORD_PTR ignored = 0;
+    if (!message || !SendMessageTimeoutW(taskbar, message, owner, 0,
+            SMTO_ABORTIFHUNG | SMTO_BLOCK, 500, &ignored))
+        return GetLastError() ? GetLastError() : ERROR_TIMEOUT;
+    return show::HasObserver(receiver) ? ERROR_SUCCESS : ERROR_NOT_SUPPORTED;
+}
+}
 
 void DesktopApp::UpdateDockExternalMinimizeTargets()
 {
@@ -21,7 +77,72 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
     const bool animate = moduleAllowed && generalSettings_.dockEnabled && dockWindowTransition_ &&
         snowdesktop::animation::RuntimeAnimationsEnabled() &&
         HasDockWindowAnimation();
-    if (!moduleAllowed || (!protectTaskbar && !animate))
+    const bool nativeSlide = moduleAllowed && generalSettings_.nativeWindowSlideAnimationEnabled && windowEdgeReveal_ &&
+        snowdesktop::animation::RuntimeAnimationsEnabled();
+    const bool showDesktopHandoff = nativeSlide || (animate && windowEdgeReveal_);
+    const HWND receiver = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : hwnd_;
+    if (receiver)
+    {
+        constexpr auto property = snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty;
+        namespace show = snowdesktop::taskbar_hook::show_desktop;
+        if (showDesktopHandoff)
+        {
+            using Mode = snowdesktop::dock_minimize::ShowDesktopMode;
+            SetPropW(receiver, property, ULongToHandle(static_cast<ULONG>(
+                nativeSlide ? Mode::ScreenEdge : Mode::FollowMinimize)));
+            const HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+            const DWORD failedAt = HandleToULong(GetPropW(receiver, kShowDesktopObserverFailedAt));
+            const bool retryDue = failedAt && GetTickCount() - failedAt >= kShowDesktopObserverRetryMs;
+            if (taskbar && !show::HasObserver(receiver) &&
+                (GetPropW(receiver, show::kAttemptProperty) != taskbar || retryDue))
+            {
+                const auto cache = std::filesystem::path(GetDataDirectoryPath()) / L"ShellHookSymbols";
+                // An obsolete request may still be finishing for the previous
+                // Explorer window. Deduplicate work for each taskbar separately.
+                const auto requestKey = L"show-desktop-shell-observer:" +
+                    std::to_wstring(reinterpret_cast<UINT_PTR>(taskbar));
+                if (shellModelWork_.Submit(requestKey, [taskbar, receiver, cache] {
+                    wchar_t executable[32768]{};
+                    const auto capacity = static_cast<DWORD>(std::size(executable));
+                    const DWORD length = GetModuleFileNameW(nullptr, executable, capacity);
+                    if (!length || length >= capacity) return static_cast<DWORD>(ERROR_BAD_PATHNAME);
+                    const auto resolved = snowdesktop::taskbar_hook::RunTaskbarSymbolHelper(
+                        executable, cache, nullptr, snowdesktop::taskbar_hook::SymbolFile::Explorer,
+                        [taskbar, receiver] {
+                            return !IsWindow(receiver) || taskbar != FindWindowW(L"Shell_TrayWnd", nullptr) ||
+                                !GetPropW(receiver, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty);
+                        });
+                    return resolved.error ? resolved.error : ConnectShowDesktopObserver(taskbar, receiver, resolved.showDesktop);
+                }, [taskbar, receiver](DWORD result) {
+                    if (GetPropW(receiver, show::kAttemptProperty) == taskbar)
+                    {
+                        if (result == ERROR_CANCELLED || show::HasObserver(receiver))
+                            RemovePropW(receiver, show::kAttemptProperty);
+                        else
+                        {
+                            const DWORD now = GetTickCount();
+                            SetPropW(receiver, kShowDesktopObserverFailedAt, ULongToHandle(now ? now : MAXDWORD));
+                        }
+                    }
+                    const auto message = L"Desktop slide: Explorer observer result=" + std::to_wstring(result);
+                    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock, message.c_str(), DiagnosticLogLevel::Debug);
+                }, receiver, kBackgroundShellReadyMessage))
+                {
+                    RemovePropW(receiver, kShowDesktopObserverFailedAt);
+                    SetPropW(receiver, show::kAttemptProperty, taskbar);
+                }
+            }
+        }
+        else
+        {
+            RemovePropW(receiver, property);
+            RemovePropW(receiver, show::kAttemptProperty);
+            RemovePropW(receiver, kShowDesktopObserverFailedAt);
+        }
+    }
+    snowdesktop::SyncWinKeyShowDesktopObserver(
+        showDesktopHandoff || generalSettings_.showDesktopOnWallpaperClick ? receiver : nullptr);
+    if (!moduleAllowed || (!protectTaskbar && !animate && !nativeSlide))
     {
         snowdesktop::window_support::protocol::Request clear;
         clear.command = snowdesktop::window_support::protocol::Command::ConfigureTargets;
@@ -33,8 +154,8 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
     }
     // The current target already owns its hook. Process-bitness checks, hook
     // synchronization and stale-lease recovery can wait for the next idle tick.
-    if (dockWindowTransition_ && dockWindowTransition_->IsActive()) return;
-    const HWND receiver = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : hwnd_;
+    if ((dockWindowTransition_ && dockWindowTransition_->IsActive()) ||
+        (windowEdgeReveal_ && windowEdgeReveal_->IsAnimating())) return;
     if (!receiver) return;
     if (!dockExternalMinimize_)
     {
@@ -63,7 +184,7 @@ void DesktopApp::UpdateDockExternalMinimizeTargets()
         windows.push_back(state.window);
         windows.insert(windows.end(), state.trackedWindows.begin(), state.trackedWindows.end());
     }
-    if (protectTaskbar)
+    if (protectTaskbar || nativeSlide)
     {
         // Protection also covers applications omitted from the Dock model,
         // including screens without a Dock and configurations without animations.
@@ -152,8 +273,28 @@ bool DesktopApp::HandleDockExternalMinimize(HWND window, DWORD deadline)
         !dockExternalMinimize_ || !dockExternalMinimize_->OwnsTarget(window) ||
         !IsWindowVisible(window) || IsIconic(window) ||
         snowdesktop::dock_minimize::UsesNativeTransition(window)) return false;
+    const HWND receiver = controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : hwnd_;
+    const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(receiver);
+    const bool customShowDesktop = showDesktop &&
+        GetPropW(receiver, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty);
+    if (customShowDesktop && !snowdesktop::taskbar_hook::show_desktop::HasObserver(receiver))
+        return false;
     floatingDockOutsidePress_.Cancel(window);
     dockSystemMinimizeStartedTick_.store(GetTickCount64());
+    if (customShowDesktop && windowEdgeReveal_)
+    {
+        const bool started = !reloading_ && !graphicsDeviceRecovery_.Pending() &&
+            !dragSession_.HasContext() && (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)) &&
+            windowEdgeReveal_->Start(window, snowdesktop::WindowEdgeReveal::Phase::BeforeMinimize,
+                deadline, showDesktop, d2dDevice_.Get(), dcompDevice_.Get(),
+                generalSettings_.nativeWindowSlideAnimationEnabled);
+        // Prepare the outgoing image before the taskbar can use the CBT time
+        // budget. Its own protection still observes the same deadline.
+        if (!expired(L"native-slide-taskbar"))
+            PrepareDockWindowMinimize(window, L"application-minimize", deadline);
+        // Group preparation owns the selected animation for this action.
+        return started;
+    }
     PrepareDockWindowMinimize(window, L"application-minimize", deadline);
     if (expired(L"external-taskbar") ||
         !generalSettings_.dockEnabled || reloading_ || dragSession_.HasContext() ||

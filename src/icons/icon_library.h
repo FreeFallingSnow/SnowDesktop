@@ -63,6 +63,7 @@ struct IconLibrarySnapshot
     std::string preparationId, publishedUrl, completedAction;
     std::uint64_t operationId = 0;
     unsigned progress = 0; // 0 idle, 1 preparing package, 2 rendering cover, 3 publishing, 4 synchronizing
+    bool hasOverride = false;
 };
 struct IconPackDownload
 {

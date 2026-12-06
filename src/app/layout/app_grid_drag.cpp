@@ -157,7 +157,7 @@ bool DesktopApp::UpdateLayoutWorkArea(bool preserveActiveDimensions)
         {
             RECT screen = page.bounds; OffsetRect(&screen, virtualLeft_, virtualTop_);
             RECT available = page.workArea; OffsetRect(&available, virtualLeft_, virtualTop_);
-            available = dockAppBars_->RestoreWorkArea(MonitorFromRect(&screen, MONITOR_DEFAULTTONULL), available);
+            available = dockAppBars_->RestoreWorkArea(MonitorFromRect(&screen, MONITOR_DEFAULTTONULL), screen, available);
             OffsetRect(&available, -virtualLeft_, -virtualTop_);
             page.workArea = available;
         }

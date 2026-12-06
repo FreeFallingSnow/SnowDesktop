@@ -6,6 +6,7 @@
 #include "steam/steam_workshop_subscription_history.h"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -28,6 +29,9 @@ public:
     bool Initialize(std::string& error);
     // Host UI discovery; preserve the last catalog if scanning/persistence fails.
     bool RefreshCatalog(std::string& error);
+    // A file change wakes the owner to refresh. A publication wakes readers.
+    // The observer must post to the owner thread from either callback.
+    void SetCatalogChangeCallback(std::function<void(bool filesChanged)> callback);
     const PackagePaths& Paths() const { return paths_; }
     std::vector<InstalledPackage> ListPackages() const;
     // Capture on the manager's owner thread. The published catalog can be
@@ -38,10 +42,11 @@ public:
     std::unordered_map<std::string, std::vector<std::string>>
         SteamSubscriptionHistory() const;
     SteamLibrarySubscriptionHistory SteamLibraryHistory() const;
-    bool UpdateSteamSubscriptionHistory(const std::string& accountId,
-        const std::vector<std::string>& publishedFileIds,
-        std::string& error,
-        const SteamLibrarySubscriptions* libraries = nullptr);
+    const SteamWorkshopOfflineUninstalls& OfflineSteamUninstalls() const
+    { return registry_.steamOfflineUninstalls; }
+    bool CompleteOfflineSteamRestore(const std::string& publishedFileId, std::string& error);
+    bool UpdateSteamSubscriptionHistory(const SteamWorkshopSubscriptionHistory& accounts,
+        const std::string& activeAccountId, SteamLibrarySubscriptions libraries, std::string& error);
     std::optional<InstalledPackage> Resolve(const std::string& packageId) const;
     // Synchronous inspection only; invalidated by any catalog mutation.
     // Callers needing ownership across callbacks must use Resolve instead.
@@ -105,7 +110,8 @@ public:
     bool TrimInstalledVersions(std::string& error, std::string_view packageId = {});
     bool QuarantineInactiveVersion(const InstalledPackage& package,
         std::string& error);
-    bool Uninstall(const std::string& packageId, std::string& error);
+    bool Uninstall(const std::string& packageId, std::string& error,
+        bool deferWorkshopRestore = false, std::string_view expectedWorkshopItem = {});
 
     static std::string Sha256File(const std::filesystem::path& path);
     static std::string GenerateUuid();
@@ -153,6 +159,7 @@ private:
         std::unordered_map<std::string, std::unordered_set<std::string>>
             steamSubscriptionsByAccount;
         SteamLibrarySubscriptionHistory steamLibrarySubscriptionsByAccount;
+        SteamWorkshopOfflineUninstalls steamOfflineUninstalls;
     };
 
     struct CatalogScan;

@@ -6,6 +6,7 @@
 #include "settings_values.h"
 #include "dock/dock_settings.h"
 #include "personalization_initialization.h"
+#include "profile_initialization.h"
 
 #include "common/l10n.h"
 #include "theme/theme_library_settings.h"
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <utility>
 
 namespace snowdesktop
 {
@@ -65,12 +67,25 @@ public:
         }
 
         const std::wstring dockPath = GetDockSettingsPath();
-        if (!LoadDockSettings(dockPath.c_str(), values.dock) &&
-            fileExists(dockPath, SettingsDomain::Dock))
+        if (!LoadDockSettings(dockPath.c_str(), values.dock))
         {
-            recordLoadFailure(
-                SettingsDomain::Dock,
-                L"Failed to read Dock settings.");
+            if (fileExists(dockPath, SettingsDomain::Dock))
+            {
+                recordLoadFailure(
+                    SettingsDomain::Dock,
+                    L"Failed to read Dock settings.");
+            }
+            else if (IsNewSettingsProfile(personalizationPath))
+            {
+                // Save before the appearance migration or desktop startup creates profile files.
+                auto initialDock = values.dock;
+                initialDock.startMenuKeepTaskbarHidden = true;
+                initialDock.startMenuKeepTaskbarHiddenOnWinKey = true;
+                if (::SaveDockSettings(dockPath.c_str(), initialDock))
+                    values.dock = std::move(initialDock);
+                else
+                    recordLoadFailure(SettingsDomain::Dock, L"Failed to save initial Dock settings.");
+            }
         }
         NormalizeDockSettings(values.dock);
 

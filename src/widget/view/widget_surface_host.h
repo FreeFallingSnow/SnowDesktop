@@ -56,7 +56,7 @@ ID2D1Bitmap1* LoadImageBitmap(
 ID2D1Bitmap1* LoadRuntimeImageBitmap(D2DState* state,
     const std::wstring& widgetId, std::string_view token);
 
-void DrainShellIconResults(D2DState* state);
+ID2D1Bitmap1* LoadWidgetShellIcon(D2DState* state, const std::wstring& path);
 
 Microsoft::WRL::ComPtr<ID2D1Bitmap1> BitmapFromHBitmap(
     ID2D1DeviceContext* ctx, HBITMAP hbm);

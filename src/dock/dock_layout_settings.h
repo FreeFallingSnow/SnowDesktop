@@ -34,6 +34,11 @@ enum class DockMonitorScope
 
 enum class BarMonitorRole { First, Last, Other };
 
+inline constexpr const char* kBarMonitorRoleLabels[]{
+    "settings.bars.monitorScope.first",
+    "settings.bars.monitorScope.last",
+    "settings.bars.monitorScope.other",
+};
 inline constexpr int kDefaultBarMonitorVisibility = -1;
 inline constexpr int kAllBarMonitorRoles = 7;
 
@@ -56,8 +61,10 @@ constexpr int BarMonitorVisibility(DockMonitorScope scope, int mask) noexcept
 constexpr bool BarMonitorVisible(DockMonitorScope scope, int mask, BarMonitorRole role,
     std::size_t monitorCount) noexcept
 {
-    return (mask == kDefaultBarMonitorVisibility && monitorCount == 1) ||
-        (BarMonitorVisibility(scope, mask) & BarMonitorRoleBit(role)) != 0;
+    const int roles = monitorCount == 1
+        ? BarMonitorRoleBit(BarMonitorRole::First) | BarMonitorRoleBit(BarMonitorRole::Last)
+        : BarMonitorRoleBit(role);
+    return (BarMonitorVisibility(scope, mask) & roles) != 0;
 }
 
 constexpr BarMonitorRole GetBarMonitorRole(std::size_t index, std::size_t count) noexcept
@@ -75,6 +82,7 @@ struct DockLayoutSettings
     DockPosition position = DockPosition::Bottom;
     bool edgeAttached = false;
     bool edgeCentered = false;
+    bool singleIsland = false;
     // Island-only multiplier; 100% preserves the desktop component margin.
     float edgeDistanceScale = 1.0f;
     DockMonitorScope monitorScope = DockMonitorScope::First;
@@ -99,7 +107,7 @@ struct DockMonitorOverride
 {
     bool operator==(const DockMonitorOverride&) const = default;
     std::optional<DockPosition> position;
-    std::optional<bool> edgeAttached, edgeCentered;
+    std::optional<bool> edgeAttached, edgeCentered, singleIsland;
     std::optional<float> thicknessScale;
     std::optional<bool> showOnlyWhenSummoned, allowDesktopContentOverlap, reserveScreenSpace;
     std::optional<bool> showFrequentItems, keepWhenDesktopHidden, showRunningArea;
@@ -112,6 +120,7 @@ struct DockMonitorOverride
         visit("position", value.position);
         visit("edgeAttached", value.edgeAttached);
         visit("edgeCentered", value.edgeCentered);
+        visit("singleIsland", value.singleIsland);
         visit("thicknessScale", value.thicknessScale);
         visit("showOnlyWhenSummoned", value.showOnlyWhenSummoned);
         visit("allowDesktopContentOverlap", value.allowDesktopContentOverlap);

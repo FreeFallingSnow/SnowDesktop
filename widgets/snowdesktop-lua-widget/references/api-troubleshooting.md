@@ -43,6 +43,36 @@ and preserves honest degraded behavior. Never reach for removed globals,
 native binaries, arbitrary filesystem access or fabricated preview data to
 hide an API failure.
 
+## Shared resource history
+
+Use the existing `data.subscription.history` capability and call
+`handle:history()` on a permitted subscription. The host returns up to 61
+sampled points from the last 60 seconds. Consumers of the same topic share the
+samples while at least one subscription keeps it active.
+
+| Topic | `value` | `secondary` |
+| --- | --- | --- |
+| `system.cpu` | CPU usage in percent | |
+| `system.memory` | Physical memory used in percent | |
+| `system.gpu` | GPU usage in percent | Dedicated memory used in percent |
+| `system.cpu.telemetry` | CPU package power in watts | CPU temperature in °C |
+| `system.gpu.telemetry` | GPU power in watts | GPU frequency in MHz |
+| `system.network.traffic` | Download bytes per second | Upload bytes per second |
+| `system.storage.io` | Read bytes per second | Write bytes per second |
+| `system.storage.volumes` | Used capacity across the available volumes in percent | |
+| `system.power` | Battery charge in percent | |
+
+Pass `{ adapterId = id }` to GPU history. A `system.gpu` subscription also
+needs `includeDetails = true`. Match the selected source when drawing a chart:
+the network and storage rate histories are aggregate samples. Use
+`time.monotonic() - point.ageMs` for the horizontal position. Missing values
+leave gaps in the curve.
+
+Older API v2 builds may return `historyUnavailable` for a newer topic or omit
+the VRAM channel. A package can keep its own history in those cases. An empty
+array is valid when the shared sampler has no cached points, including during
+preview.
+
 ## Ask the user to report a confirmed problem
 
 When the evidence still indicates a SnowDesktop API defect or documentation /

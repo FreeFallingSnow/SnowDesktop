@@ -3,6 +3,8 @@
 #include "dock/dock_tray_rules.h"
 #include "dock/floating_dock_rules.h"
 #include "app/app.h"
+#include "app/drag_drop/desktop_drop_feedback.h"
+#include "system/status_bar/status_bar.h"
 #include "dock/dock_window_rules.h"
 #include "dock/dock_window_preview.h"
 #include "diagnostics/diagnostic_log.h"
@@ -283,7 +285,8 @@ void DesktopApp::OnMouseLeave()
     POINT hoverScreenPoint = hoverPoint;
     const HWND hoverWindow = hoverPointAvailable &&
         ClientToScreen(hwnd_, &hoverScreenPoint)
-        ? snowdesktop::private_pointer::WindowAtPoint(hoverScreenPoint) : nullptr;
+        ? snowdesktop::ResolveNativeTooltipHoverWindow(
+            snowdesktop::private_pointer::WindowAtPoint(hoverScreenPoint)) : nullptr;
     const HWND hoverRoot = hoverWindow
         ? GetAncestor(hoverWindow, GA_ROOT) : nullptr;
     // A leave belongs to an HWND, not the logical Dock. Capture release or
@@ -324,9 +327,14 @@ void DesktopApp::OnMouseLeave()
     const int previousNavSide = navHoverSide_;
     const bool clearedDesktopHover = previousNavSide != 0 || navHotEdgeHover_ ||
         (!listTitleHoverPopup_ && !listTitleHoverOwner_.empty());
-    SetPageNavHotEdgeHover(0);
-    navAutoFlipDir_ = 0;
-    navAutoFlipTick_ = 0;
+    // A leave from the Dock or an overlay can arrive after the captured
+    // pointer has entered the desktop edge. Keep the live dwell in that case.
+    if (!navHotEdgeCreatesPage_ || !hoverPointAvailable || !UpdateDragPageCreationHover(hoverPoint))
+    {
+        SetPageNavHotEdgeHover(0);
+        navAutoFlipDir_ = 0;
+        navAutoFlipTick_ = 0;
+    }
 
     POINT retainedDragPoint{};
     const bool preserveDragDwell =
@@ -369,6 +377,7 @@ void DesktopApp::OnMouseLeave()
             mouseDown_,
             dragSession_.IsActive(),
             widgetAction_ != WidgetAction::None ||
+                barWidgetPointer_.dragging ||
                 middleButtonWidgetMove_ ||
                 detailColumnResizeActive_ ||
                 luaWidgetPanelMouseDown_);
@@ -380,10 +389,33 @@ void DesktopApp::OnMouseLeave()
             cursorValid ? 1 : 0);
         snowdesktop::dock_taskbar_diagnostics::Record(phase);
         const POINT previousHover = lastMousePoint_;
-        lastMousePoint_ = { LONG_MIN, LONG_MIN };
+        // A capture handoff can end HWND tracking while the pointer is still
+        // on the same Lua desktop widget. Recheck its live interaction region.
+        const auto hoverWidget = widgetEngine_ && hoverPointAvailable &&
+            IsBaseDesktopHoverSurfaceWindow(hoverWindow) &&
+            !IsPointOccludedByOpenPopup(hoverPoint) &&
+            !IsPointOccludedByLuaWidgetPanel(hoverPoint)
+            ? HitTestStandaloneWidgetIndex(hoverPoint) : widgets_.size();
+        const auto* luaHover = hoverWidget < widgets_.size() &&
+            IsLuaDesktopSurface(widgets_[hoverWidget]) &&
+            HitTestStandaloneWidget(hoverWidget, previousHover) == WidgetHit::Content &&
+            HitTestStandaloneWidget(hoverWidget, hoverPoint) == WidgetHit::Content
+            ? ResolveLuaWidgetContent(&widgets_[hoverWidget]) : nullptr;
+        if (luaHover)
+        {
+            lastMousePoint_ = hoverPoint;
+            if (hoverPoint.x != previousHover.x || hoverPoint.y != previousHover.y)
+            {
+                const RECT frame = GetStandaloneWidgetFrameRect(widgets_[hoverWidget]);
+                widgetEngine_->UpdateInteractionHover(luaHover->id, hoverPoint.x - frame.left, hoverPoint.y - frame.top);
+            }
+        }
+        else
+        {
+            lastMousePoint_ = { LONG_MIN, LONG_MIN };
+            if (widgetEngine_) widgetEngine_->ClearInteractionHover();
+        }
         ClearListTitleHover();
-        if (widgetEngine_)
-            widgetEngine_->ClearInteractionHover();
         if ((clearedDesktopHover && !GetCollectionPopupResizeTransition()) ||
             !PresentCollectionPopupHoverChange(previousHover))
         {
@@ -409,7 +441,17 @@ void DesktopApp::OnMouseLeave()
         }
     }
     else if (hwnd_)
-        InvalidateRect(hwnd_, nullptr, FALSE);
+    {
+        if (dragDropController_.IsSelfDragActive() &&
+            snowdesktop::desktop_drop_feedback::HasSuspendedDesktopIconPreview(dragSession_))
+        {
+            // The handoff erased the drag marker. A subsequent WM_MOUSELEAVE
+            // can still change hover chrome at the last desktop pointer.
+            const RECT dirty = GetDesktopHoverDamage(lastMousePoint_, GetDockContainerAtPoint(lastMousePoint_));
+            if (!IsRectEmpty(&dirty)) InvalidateRect(hwnd_, &dirty, FALSE);
+        }
+        else InvalidateRect(hwnd_, nullptr, FALSE);
+    }
     RecordShellHoverTrace(
         ShellHoverTraceEvent::MouseLeaveEnd);
 }
@@ -604,6 +646,7 @@ void DesktopApp::ReconcileDesktopHoverState(
             mouseDown_,
             dragSession_.IsActive(),
             widgetAction_ != WidgetAction::None ||
+                barWidgetPointer_.dragging ||
                 middleButtonWidgetMove_ ||
                 detailColumnResizeActive_ ||
                 luaWidgetPanelMouseDown_))
@@ -657,29 +700,9 @@ std::uint64_t DesktopApp::HoverOnlyVisibleMask() const
         const auto& widget = widgets_[widgetIndex];
         if (!widget.showOnHoverOnly)
             continue;
-        const bool interactionRetained =
-            popupWidgetIndex_ == widgetIndex ||
-            RetainsInlineFolderPreview(widget) ||
-            (!interactionPinnedWidgetId_.empty() &&
-                interactionPinnedWidgetId_ == widget.id) ||
-            snowdesktop::widget_visibility_rules::
-                ShouldRetainForKeyboardNavigation(
-                    keyboardNavVisualFocus_,
-                    keyboardNavInsideWidget_,
-                    keyboardNavWidgetIndex_,
-                    widgetIndex);
         const RECT frame = GetDesktopWidgetHoverFrameRect(
             widget, GetStandaloneWidgetFrameRect(widget));
-        if (snowdesktop::widget_visibility_rules::
-                ShouldRenderWidget(
-                    true,
-                    dragSession_.IsActive(),
-                    dragDropController_.IsExternalDragActive(),
-                    widgetAction_ == WidgetAction::Move,
-                    widget.selected,
-                    HasSelectedFilesInWidget(widgetIndex),
-                    interactionRetained,
-                    PtInRect(&frame, lastMousePoint_) != FALSE))
+        if (ShouldRevealWidgetContents(widget, widgetIndex, PtInRect(&frame, lastMousePoint_) != FALSE))
         {
             mask |= std::uint64_t{ 1 } << bit;
         }
@@ -1013,16 +1036,18 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
             dockPendingDoubleClickFrequentItem_ = static_cast<size_t>(-1);
             dockPendingDoubleClickTick_ = 0;
             if (snowdesktop::dock_tray::ResolveClick(false, trayTargetCount, dockSettings_.singleClickLaunchItems, true) ==
-                snowdesktop::dock_tray::ClickAction::ActivateTray)
-                TryActivateDockTray(ResolveDockAppIdentity(appItemIndex), appItemIndex, pressedAnchorScreen);
+                    snowdesktop::dock_tray::ClickAction::ActivateTray &&
+                !TryActivateDockTray(ResolveDockAppIdentity(appItemIndex), appItemIndex, pressedAnchorScreen))
+                LaunchDesktopItem(appItemIndex, true, false);
             return true;
         }
         dockPendingDoubleClickEntry_ = pressedEntryIndex;
         dockPendingDoubleClickFrequentItem_ = pressedFrequentItemIndex;
         dockPendingDoubleClickTick_ = GetTickCount();
         const auto trayClick = snowdesktop::dock_tray::ResolveClick(false, trayTargetCount, dockSettings_.singleClickLaunchItems, false);
-        if (trayClick == snowdesktop::dock_tray::ClickAction::ActivateTray || trayClick == snowdesktop::dock_tray::ClickAction::OpenPicker)
-            TryActivateDockTray(ResolveDockAppIdentity(appItemIndex), appItemIndex, pressedAnchorScreen);
+        if ((trayClick == snowdesktop::dock_tray::ClickAction::ActivateTray || trayClick == snowdesktop::dock_tray::ClickAction::OpenPicker) &&
+            !TryActivateDockTray(ResolveDockAppIdentity(appItemIndex), appItemIndex, pressedAnchorScreen))
+            LaunchDesktopItem(appItemIndex, true, false);
         return true;
     }
     if (matchingPendingDoubleClick &&
@@ -1103,10 +1128,15 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
             });
         if (running != dockUnpinnedRunningApps_.end())
         {
-            const HWND runningWindow = running->window;
-            ActivateOrToggleDockWindow(
-                runningWindow, pressedWindowAction,
-                pressedTargetWindow, pressedAnchorScreen);
+            if (dockSettings_.runningAreaCurrentMonitorOnly)
+            {
+                if (const HWND window = dock->RunningWindowForMonitor(*running))
+                    ActivateOrToggleDockWindow(window,
+                        pressedTargetWindow == window ? std::optional{pressedWindowAction} : std::nullopt,
+                        window, pressedAnchorScreen);
+            }
+            else
+                ActivateOrToggleDockWindow(running->window, pressedWindowAction, pressedTargetWindow, pressedAnchorScreen);
         }
     }
     else if (frequentItemIndex < items_.size())
@@ -1168,12 +1198,18 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
 void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
     bool rightButtonRelease)
 {
+    if (!rightButtonRelease &&
+        snowdesktop::modern_menu::IsMouseReplayFromMenuTouch(hwnd_, upPoint)) return;
+    const LuaTooltipPressScope tooltipPress(*this);
     const bool openedCollectionOnPress = !rightButtonRelease &&
         std::exchange(desktopCollectionOpenPressHandled_, false);
     const auto outsidePanelGeneration = std::exchange(luaPanelOutsidePressGeneration_, 0);
     const bool rightDrop = rightButtonItemDrag_;
     if (!snowdesktop::drag_input_rules::IsItemDragRelease(
             rightDrop, rightButtonRelease)) return;
+    const bool luaDesktopContentPressed = std::exchange(luaDesktopContentPressed_, false);
+    if (!rightButtonRelease && !barWidgetPointer_.id.empty() &&
+        RouteDockBarWidgetPointer(barWidgetPointer_.window, WM_LBUTTONUP, wp, upPoint)) return;
     if (!rightButtonRelease && dockPressedTitleWindow_)
     {
         const HWND title = dockPressedTitleWindow_;
@@ -1557,7 +1593,15 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             const bool commitMove = !rightDrop || ChooseRightDragDropAction(upPoint,
                 menuKeyState, DROPEFFECT_MOVE | DROPEFFECT_COPY, false);
             const auto menuPairAction = widgetPairAction_;
-            if (commitMove && mouseDownWidgetIndex_ < widgets_.size() && luaStackMemberDrag_.Armed())
+            if (commitMove && mouseDownWidgetIndex_ < widgets_.size() && barWidgetDrop_)
+            {
+                // The preview owns the stable source ID, which is the selected
+                // member for a Ctrl gesture and the wrapper for a whole stack.
+                const auto target = *barWidgetDrop_;
+                const auto* member = luaStackMemberDrag_.Armed() ? &luaStackMemberDrag_ : nullptr;
+                if (!CommitBarWidgetDrop(target.draggedId, target, member)) MessageBeep(MB_ICONWARNING);
+            }
+            else if (commitMove && mouseDownWidgetIndex_ < widgets_.size() && luaStackMemberDrag_.Armed())
             {
                 widgetAction_ = WidgetAction::None;
                 bool committed = false;
@@ -1585,7 +1629,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                 const auto pairAction = rightDrop ? menuPairAction : pairTarget < widgets_.size()
                     ? snowdesktop::widget_pair_drop::ResolveAction(
                         snowdesktop::widget_pair_drop::GetOptions(
-                            widgets_[mouseDownWidgetIndex_].type, widgets_[pairTarget].type),
+                            widgets_, mouseDownWidgetIndex_, pairTarget),
                         (wp & MK_CONTROL) != 0, (wp & MK_SHIFT) != 0,
                         (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) != 0)
                     : snowdesktop::widget_pair_drop::Action::None;
@@ -1657,10 +1701,14 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                     Widget dockSource(&widgets_[mouseDownWidgetIndex_], this);
                     int mods = rightDrop ? static_cast<int>(wp & MK_CONTROL) :
                         (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) ? MK_CONTROL : 0;
-                    CommitDockDrop({ &dockSource }, nullptr, dock,
+                    const auto receipt = CommitDockDrop({ &dockSource }, nullptr, dock,
                         widgetDockInsertIndex_, mods);
-                    RequestLayoutSave();
-                    LayoutItems();
+                    if (receipt.Effect())
+                    {
+                        ApplyPageMapping();
+                        LayoutItems();
+                        RequestLayoutSave();
+                    }
                 }
                 else
                     PlaceWidgetWithDisplacement(mouseDownWidgetIndex_, widgetPreviewCell_, widgetPreviewSpan_, true);
@@ -1683,6 +1731,14 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         // PendingMove/PendingResize: just cancel without displacement
         luaStackMemberDrag_.Reset();
         widgetAction_ = WidgetAction::None;
+        SetDesktopStackStorageDrag(false);
+        RefreshDesktopStackStorageProjection();
+        if (std::exchange(barWidgetDesktopPreview_, false))
+        {
+            const bool revealed = StopBarWidgetRevealTracking();
+            SetBarWidgetDropTarget({});
+            if (revealed) RefreshBarWidgetPresentation();
+        }
         rightButtonItemDrag_ = false;
         snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
         UpdateWidgetHandleCursor(upPoint);
@@ -1701,6 +1757,14 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         mouseDownHit_ = nullptr;
         mouseDownWidgetIndex_ = static_cast<size_t>(-1);
         snowdesktop::private_pointer::ReleasePointerCapture();
+        if (completedWidgetAction == WidgetAction::Move)
+        {
+            SetPageNavHotEdgeHover(0);
+            navAutoFlipDir_ = 0;
+            navAutoFlipTick_ = 0;
+            RestoreDesktopIconsAfterDrag();
+            QueueDragPageCleanup();
+        }
         InvalidateRect(hwnd_, nullptr, FALSE);
         return;
     }
@@ -1712,6 +1776,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         const bool previewMarquee = folderPreview_ && marqueeActive_ && marqueeDockFolderPopup_;
         if (previewMarquee) UpdateMarqueeSelection(upPoint);
         bool inlinePreviewSelected = false;
+        std::wstring inlinePreviewPopupOwner;
         if (!marqueeActive_ && marqueeDockFolderPopup_ && mouseDown_ && !mouseDownHit_ &&
             folderPreview_ && folderPreview_->inlineBounds && !rightButtonRelease &&
             !(wp & (MK_CONTROL | MK_SHIFT)))
@@ -1723,6 +1788,8 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                 SelectWidgetOnly(host);
                 (void)QueueDesktopWidgetComposition(widgets_[host].id);
                 inlinePreviewSelected = true;
+                if (widgets_[host].HasCollectionRenderer())
+                    inlinePreviewPopupOwner = widgets_[host].id;
             }
         }
         const bool otherSelectionDamage = collapsedSelection || inlinePreviewSelected || marqueeActive_ || dockPressedContainer_ ||
@@ -1734,7 +1801,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             !dragSession_.HasContext() && !dragDropController_.IsTransportActive() && !outsidePanelGeneration;
         ClearDockPressedState();
         RECT luaDamage{};
-        if (mouseDownWidgetIndex_ < widgets_.size() &&
+        if (luaDesktopContentPressed && mouseDownWidgetIndex_ < widgets_.size() &&
             IsLuaDesktopSurface(widgets_[mouseDownWidgetIndex_]) &&
             widgetEngine_)
         {
@@ -1752,8 +1819,8 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                 luaContent->packageId);
             const auto hostAction = snowdesktop::widget_runtime::
                 HostActionFor(hostState.kind);
-            const RECT hostActionRect = GetLuaWidgetHostActionRect(
-                widgets_[mouseDownWidgetIndex_]);
+            // Use the same title-bar geometry as the renderer's placeholder.
+            const RECT hostActionRect = GetLuaWidgetHostActionRect(*luaContent);
             const bool hostActionClicked = contentClicked &&
                 PtInRect(&hostActionRect, mouseDownPoint_) &&
                 PtInRect(&hostActionRect, upPoint);
@@ -1791,6 +1858,9 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             else if (loaded)
             {
                 luaDamage = frame;
+                const bool dismissCollection =
+                    IsCollectionPopupForRenderer(widgets_[mouseDownWidgetIndex_]);
+                const auto popupGeneration = floatingPopupMouseHookGeneration_;
                 const bool pointerCaptured =
                     widgetEngine_->HasInteractionPointerCapture(
                         luaContent->id);
@@ -1816,6 +1886,10 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                             upPoint.y - frame.top);
                     }
                 }
+                if (dismissCollection &&
+                    popupGeneration == floatingPopupMouseHookGeneration_ &&
+                    IsCollectionPopupInteractive())
+                    CloseCollectionPopup(false);
             }
         }
         if (outsidePanelGeneration && outsidePanelGeneration == floatingPopupMouseHookGeneration_ &&
@@ -1846,6 +1920,11 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         ++expectedCaptureReleaseDepth_;
         snowdesktop::private_pointer::ReleasePointerCapture();
         --expectedCaptureReleaseDepth_;
+        if (!inlinePreviewPopupOwner.empty())
+        {
+            OpenCollectionPopupAt(FindWidgetIndexById(inlinePreviewPopupOwner), upPoint);
+            return;
+        }
         if (previewMarquee && folderPreview_ && folderPreview_->inlineBounds)
             (void)QueueDesktopWidgetComposition(folderPreview_->hostWidgetId);
         else if (previewMarquee && ShouldShowFloatingPopupWindow())

@@ -91,6 +91,7 @@ struct AppEntry
     Pidl absolutePidl;
     HBITMAP iconBitmap = nullptr;
     SIZE iconBitmapSize{};
+    int iconSourcePixels = 0;
     int systemIconIndex = -1;
 
     AppEntry() = default;
@@ -107,6 +108,7 @@ struct AppEntry
           absolutePidl(std::move(other.absolutePidl)),
           iconBitmap(other.iconBitmap),
           iconBitmapSize(other.iconBitmapSize),
+          iconSourcePixels(other.iconSourcePixels),
           systemIconIndex(other.systemIconIndex)
     {
         other.iconBitmap = nullptr;
@@ -127,6 +129,7 @@ struct AppEntry
         absolutePidl = std::move(other.absolutePidl);
         iconBitmap = other.iconBitmap;
         iconBitmapSize = other.iconBitmapSize;
+        iconSourcePixels = other.iconSourcePixels;
         systemIconIndex = other.systemIconIndex;
         other.iconBitmap = nullptr;
         other.iconBitmapSize = {};

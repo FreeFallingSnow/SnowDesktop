@@ -70,9 +70,12 @@ struct SystemPanelSource
     std::function<std::optional<widget_runtime::WidgetMediaSessionsDataSnapshot>()> media;
     std::function<std::optional<widget_runtime::WidgetMediaArtworkDataSnapshot>()> artwork;
     std::function<std::optional<widget_runtime::WidgetCpuDataSnapshot>()> cpu;
+    std::function<std::optional<widget_runtime::WidgetCpuTelemetryDataSnapshot>()> cpuTelemetry;
     std::function<std::optional<widget_runtime::WidgetMemoryDataSnapshot>()> memory;
     std::function<std::optional<widget_runtime::WidgetGpuDataSnapshot>()> gpu;
+    std::function<std::optional<widget_runtime::WidgetGpuTelemetryDataSnapshot>()> gpuTelemetry;
     std::function<std::optional<widget_runtime::WidgetNetworkTrafficDataSnapshot>()> traffic;
+    std::function<std::optional<widget_runtime::WidgetStorageIoDataSnapshot>()> diskIo;
     std::function<std::vector<widget_runtime::WidgetResourcePoint>(std::string_view,std::string_view)> history;
     std::function<std::int64_t()> now;
     std::function<tray::Snapshot()> tray;
@@ -82,6 +85,7 @@ struct SystemPanelSource
     std::function<bool(std::uint64_t)> cancel;
     SystemPanelInputMethodActions inputMethod;
     std::function<void(SystemPanelShortcut)> launchShortcut;
+    std::function<void(std::string)> gpuSelectionChanged;
 };
 SystemPanelSource LiveSystemPanelSource(std::shared_ptr<widget_runtime::WidgetSystemDataProvider>);
 native_ui::Palette SystemPanelPalette(const PersonalizationSettings&, bool highContrast = false);
@@ -96,6 +100,13 @@ public:
     bool Invoke(std::string_view id, std::optional<float> value = {});
     bool Drop(std::string_view key, D2D1_POINT_2F);
     std::optional<D2D1_RECT_F> TrayDropIndicator(std::string_view key, D2D1_POINT_2F) const;
+    bool SetTrayDropPreview(bool dragging);
+    std::optional<int> TrayPanelAt(D2D1_POINT_2F) const;
+    std::optional<bool> TrayPanelHorizontal(int panelId) const;
+    bool SetTrayPanelHorizontal(int panelId, bool horizontal);
+    bool RemoveTrayPanel(int panelId);
+    bool CanScrollTrayHorizontally(D2D1_POINT_2F) const;
+    bool ScrollTrayHorizontally(D2D1_POINT_2F, float delta);
     void Scroll(float delta);
     bool Reveal(std::string_view id);
     native_ui::InputResult HandleKey(native_ui::Input&, unsigned key, bool shift);
@@ -246,6 +257,19 @@ private:
     void Resources();
     void Tray();
     void InputMethod();
+    struct TrayPanelLayout
+    {
+        int id = 0;
+        D2D1_RECT_F bounds{}, visible{}, iconViewport{};
+        float maximumHorizontalScroll = 0;
+    };
+    std::vector<TrayPanelLayout> trayPanelLayout_;
+    std::map<int, float> trayHorizontalOffsets_;
+    D2D1_RECT_F trayAddBounds_{};
+    bool trayDropPreview_ = false;
+    const TrayPanelLayout* TrayLayoutAt(D2D1_POINT_2F) const;
+    bool RevealTrayIcon(const native_ui::Node&);
+    void SaveTraySettings(StatusBarSettings);
     struct TrayDropTarget { StatusBarSettings settings; D2D1_RECT_F indicator{}; };
     std::optional<TrayDropTarget> ResolveTrayDrop(std::string_view, D2D1_POINT_2F) const;
     void Radio(std::string_view, D2D1_RECT_F, bool compact);

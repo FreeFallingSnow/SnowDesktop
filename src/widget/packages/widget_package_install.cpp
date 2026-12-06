@@ -166,7 +166,11 @@ bool WidgetPackageManager::CommitStagedPackage(
         error = "package updates cannot downgrade the active version; use rollback";
         return false;
     }
-    if (existing != registry_.entries.end() && !allowPermissionExpansion)
+    const bool workshopUpdate = existing != registry_.entries.end() &&
+        existing->second.source == sourceRef &&
+        sourceRef.providerId == "steam-workshop";
+    if (existing != registry_.entries.end() && !allowPermissionExpansion &&
+        !workshopUpdate)
     {
         std::vector<std::string> currentRequired;
         std::vector<std::string> currentDeclared;
@@ -277,6 +281,13 @@ bool WidgetPackageManager::CommitStagedPackage(
         entry.grantedNetworkDomains = manifest.networkDomains;
     }
     entry.enabled = registry_.IsEnabled(manifest.id);
+    if (sourceRef.providerId == "steam-workshop")
+    {
+        const auto offline = registry_.steamOfflineUninstalls.find(
+            SteamPublishedFileId(sourceRef.externalItemId));
+        if (offline != registry_.steamOfflineUninstalls.end())
+            entry.enabled = offline->second;
+    }
     auto candidate = *this;
     candidate.registry_.disabledDevelopmentIds.erase(manifest.id);
     candidate.registry_.entries[manifest.id] = entry;

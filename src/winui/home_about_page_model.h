@@ -19,7 +19,7 @@ private:
     bool unlocked_ = false;
 };
 
-/** Every external link from the legacy About page, without raw URLs in UI. */
+/** External links from the About page, including the third-party credits. */
 enum class HomeAboutLink : std::uint8_t
 {
     Bilibili,
@@ -37,6 +37,9 @@ enum class HomeAboutLink : std::uint8_t
     OfficialWebsite,
     Yasb,
     MiSans, HarmonyOsSans,
+    IntelDptf, Html2Md, Libical, WindowsAppSdk, WindowsMl, WebView2, CppWinRt,
+    Libwebp, Puff, MinHook, FontAwesome, FluentSystemIcons, WinUiAcrylicNoise,
+    Perfetto, GraphicsEffect, AttractionEffect, DeskMakeover, LiteMonitor, SteamworksSdk,
 };
 
 [[nodiscard]] constexpr std::wstring_view HomeAboutLinkUri(
@@ -75,6 +78,44 @@ enum class HomeAboutLink : std::uint8_t
     case HomeAboutLink::HarmonyOsSans: return L"https://developer.huawei.com/consumer/cn/design/resource/";
     case HomeAboutLink::Yasb:
         return L"https://github.com/amnweb/yasb/tree/d6d1e6d553b0aac34fd5fb34928d3ca82b8d055f";
+    case HomeAboutLink::IntelDptf:
+        return L"https://github.com/intel/dptf/tree/468699545442788999071d0a8ccb71b35332cdf1";
+    case HomeAboutLink::Html2Md:
+        return L"https://github.com/tim-gromeyer/html2md/tree/b07e348ccea18fd9231b30ebd575047363d37301";
+    case HomeAboutLink::Libical:
+        return L"https://github.com/libical/libical/tree/v4.0.5";
+    case HomeAboutLink::WindowsAppSdk:
+        return L"https://github.com/microsoft/WindowsAppSDK";
+    case HomeAboutLink::WindowsMl:
+        return L"https://learn.microsoft.com/windows/ai/new-windows-ml/";
+    case HomeAboutLink::WebView2:
+        return L"https://developer.microsoft.com/microsoft-edge/webview2/";
+    case HomeAboutLink::CppWinRt:
+        return L"https://github.com/microsoft/cppwinrt";
+    case HomeAboutLink::Libwebp:
+        return L"https://developers.google.com/speed/webp";
+    case HomeAboutLink::Puff:
+        return L"https://github.com/madler/zlib/tree/v1.3.1/contrib/puff";
+    case HomeAboutLink::MinHook:
+        return L"https://github.com/TsudaKageyu/minhook";
+    case HomeAboutLink::FontAwesome:
+        return L"https://fontawesome.com/license/free";
+    case HomeAboutLink::FluentSystemIcons:
+        return L"https://github.com/microsoft/fluentui-system-icons";
+    case HomeAboutLink::WinUiAcrylicNoise:
+        return L"https://github.com/microsoft/microsoft-ui-xaml";
+    case HomeAboutLink::Perfetto:
+        return L"https://github.com/google/perfetto/releases/tag/v58.2";
+    case HomeAboutLink::GraphicsEffect:
+        return L"https://github.com/openharmony/graphic_graphics_effect/tree/da8e11652a705ea2141c35de1a1fff501148740e";
+    case HomeAboutLink::AttractionEffect:
+        return L"https://github.com/openharmony/graphic_graphic_2d/tree/e72069008cd4762ddd150d164861c43f8183e439";
+    case HomeAboutLink::DeskMakeover:
+        return L"https://github.com/nicepkg/deskmakeover";
+    case HomeAboutLink::LiteMonitor:
+        return L"https://github.com/Diorser/LiteMonitor";
+    case HomeAboutLink::SteamworksSdk:
+        return L"https://partner.steamgames.com/doc/sdk/api";
     }
     return {};
 }

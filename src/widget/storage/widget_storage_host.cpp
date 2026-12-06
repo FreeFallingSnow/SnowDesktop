@@ -267,6 +267,11 @@ std::string WidgetEngine::RuntimeGetStorageValue(const std::wstring& widgetId, c
     const std::string prefix = WideToUtf8(widgetId);
     const std::string fullKey = prefix + "." + key;
     int idx = FindWidget(widgetId);
+    if (idx >= 0 && widgets_[idx].lockAppearance)
+    {
+        if (key == "followPersonalization") return "0";
+        if (key == "__contentTheme") return {};
+    }
     auto& storage = idx >= 0 && widgets_[idx].preview
         ? widgets_[idx].previewStorage : ReadStorage();
     auto it = storage.find(fullKey);

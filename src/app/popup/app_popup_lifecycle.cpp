@@ -612,6 +612,7 @@ void DesktopApp::FinalizeCloseCollectionPopup()
     auto pendingOpen =
         std::move(pendingCollectionPopupOpen_);
     pendingCollectionPopupOpen_.reset();
+    collectionPopupMenuReturnForeground_ = nullptr;
     RECT dirty = GetCollectionPopupDesktopFootprint(previewBounds);
     UnionRect(&dirty, &dirty, &sourceFrame);
     popupAnimation_.ResetHidden();
@@ -685,7 +686,9 @@ void DesktopApp::FinalizeCloseCollectionPopup()
             OpenCollectionPopupAt(
                 widgetIndex,
                 pendingOpen->anchorPoint,
-                pendingOpen->categoryId);
+                pendingOpen->categoryId,
+                false,
+                pendingOpen->menuReturnForeground);
         }
     }
     else
@@ -710,8 +713,12 @@ void DesktopApp::ClearDockFolderPopupEntries()
 }
 
 void DesktopApp::CloseCollectionPopup(
-    bool clearSelection, bool returnKeyboardFocus)
+    bool clearSelection, bool returnKeyboardFocus, CollectionPopupCloseReason reason)
 {
+    if (reason == CollectionPopupCloseReason::MouseLeave && IsDockCollectionPopup())
+        dockCollectionMouseLeaveGeneration_ = floatingPopupMouseHookGeneration_;
+    else
+        dockCollectionMouseLeaveGeneration_.reset();
     auto restore = std::exchange(collectionPopupKeyboardReturn_, {});
     if (returnKeyboardFocus) pendingCollectionPopupOpen_.reset();
     CancelPopupHover(true);

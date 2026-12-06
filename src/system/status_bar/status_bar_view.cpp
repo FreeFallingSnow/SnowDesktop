@@ -1,6 +1,10 @@
 #include "ui/render/app_font.h"
+#include "ui/render/bar_widget_placement_frame.h"
+#include "ui/render/d2d_drawing.h"
+#include "ui/render/game_mode_mask.h"
 #include "ui/render/icon_backdrop_clip.h"
 #include "status_bar_view.h"
+#include "dock/dock_widget_regions.h"
 #include "diagnostics/performance_trace.h"
 #include "status_bar_glyphs.h"
 #include "status_bar_battery.h"
@@ -11,7 +15,7 @@
 #include "system/tray/tray_presentation.h"
 #include "common/l10n.h"
 #include "common/utils.h"
-#include <dwrite.h>
+#include <dwrite_1.h>
 #include <dcomp.h>
 #include <shellapi.h>
 #include <wrl/client.h>
@@ -26,6 +30,78 @@ using Microsoft::WRL::ComPtr;
 namespace
 {
 constexpr float kTextInset = 4.f;
+constexpr std::wstring_view kReadoutDigits = L"0123456789";
+bool IsReadoutDigit(wchar_t c)
+{
+    return c >= L'0' && c <= L'9';
+}
+
+bool SameReadoutFields(const StatusBarItem& a, const StatusBarItem& b)
+{
+    return std::equal(a.readings.begin(), a.readings.end(), b.readings.begin(), b.readings.end(),
+        [](const auto& left, const auto& right) { return left.label == right.label; });
+}
+
+bool SameReadoutWidths(const StatusBarItem& a, const StatusBarItem& b)
+{
+    return std::equal(a.readings.begin(), a.readings.end(), b.readings.begin(), b.readings.end(),
+        [](const auto& left, const auto& right) {
+            return left.label == right.label &&
+                std::equal(left.value.begin(), left.value.end(), right.value.begin(), right.value.end(),
+                    [](wchar_t x, wchar_t y) { return x == y || (IsReadoutDigit(x) && IsReadoutDigit(y)); });
+        });
+}
+
+bool HasBalancedReadoutUnits(const StatusBarItem& item)
+{
+    return (item.action == StatusBarAction::Cpu || item.action == StatusBarAction::Gpu) &&
+        item.readoutMode != StatusBarReadoutMode::SingleLine && item.readings.size() == 2 &&
+        item.readings.front().value.ends_with(L"%") && item.readings.back().value.ends_with(L" °C");
+}
+
+float MeasureReadoutDigitAdvance(IDWriteFactory* factory, IDWriteTextFormat* format)
+{
+    constexpr std::wstring_view sample = L"0 1 2 3 4 5 6 7 8 9";
+    ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(factory->CreateTextLayout(sample.data(), static_cast<UINT32>(sample.size()),
+            format, 2000.f, 200.f, &layout))) return 0.f;
+    std::array<DWRITE_CLUSTER_METRICS, sample.size()> clusters{};
+    UINT32 count = 0;
+    if (FAILED(layout->GetClusterMetrics(clusters.data(), static_cast<UINT32>(clusters.size()), &count))) return 0.f;
+    float advance = 0.f;
+    std::size_t position = 0;
+    for (UINT32 i = 0; i < count && position < sample.size(); ++i)
+    {
+        if (IsReadoutDigit(sample[position])) advance = std::max(advance, clusters[i].width);
+        position += clusters[i].length;
+    }
+    return advance;
+}
+
+bool StatusBarAlternatesReadings(const StatusBarItem& item, UINT height, float scale)
+{
+    return item.readoutMode == StatusBarReadoutMode::Alternating ||
+        (item.readoutMode == StatusBarReadoutMode::Adaptive &&
+            item.action != StatusBarAction::Traffic && item.action != StatusBarAction::DiskIo &&
+            !StatusBarMetricUsesTwoLines(item, height, scale));
+}
+
+std::span<const StatusBarReading> VisibleReadouts(const StatusBarItem& item, UINT height, float scale)
+{
+    const auto readings = std::span<const StatusBarReading>(item.readings);
+    if (readings.size() <= 1 || StatusBarMetricUsesTwoLines(item, height, scale)) return readings;
+    const auto available = [](const StatusBarReading& reading) {
+        return !reading.value.empty() && reading.value != L"—";
+    };
+    const bool first = available(readings.front());
+    const bool second = available(readings[1]);
+    if (first && second)
+        return StatusBarAlternatesReadings(item, height, scale)
+            ? readings.subspan(item.alternateReadingIndex, 1) : readings;
+    if (first) return readings.first(1);
+    if (second) return readings.subspan(1, 1);
+    return readings.first(0);
+}
 
 // Microsoft Fluent System Icons: Alert 24 Filled, MIT.
 // Copyright (c) Microsoft Corporation. All rights reserved.
@@ -82,9 +158,36 @@ bool DrawNotificationBell(ID2D1RenderTarget* context, ID2D1SolidColorBrush* brus
     return true;
 }
 
-void DrawCenteredBarText(ID2D1RenderTarget* context, IDWriteFactory* factory, IDWriteTextFormat* format,
+struct ReadoutSpacing
+{
+    float digits = 0.f, percentGap = 0.f, percentTail = 0.f, celsiusGap = 0.f;
+};
+
+HRESULT ApplyReadoutSpacing(IDWriteTextLayout* layout, std::wstring_view text, ReadoutSpacing spacing)
+{
+    auto result = ApplyStatusBarReadoutDigitSpacing(layout, text, spacing.digits);
+    if (FAILED(result) || (spacing.percentGap <= 0.f && spacing.percentTail <= 0.f && spacing.celsiusGap <= 0.f)) return result;
+    ComPtr<IDWriteTextLayout1> fitted;
+    result = layout->QueryInterface(IID_PPV_ARGS(&fitted));
+    if (FAILED(result)) return result;
+    const auto pad = [&](std::wstring_view unit, float before, float after) {
+        if (before <= 0.f && after <= 0.f) return;
+        for (auto start = text.find(unit); start != std::wstring_view::npos && SUCCEEDED(result);
+            start = text.find(unit, start + unit.size()))
+        {
+            if (start == 0 || !IsReadoutDigit(text[start - 1])) continue;
+            result = fitted->SetCharacterSpacing(before, after, 0.f, {static_cast<UINT32>(start), 1});
+        }
+    };
+    pad(L"%", spacing.percentGap, spacing.percentTail);
+    pad(L" °C", spacing.celsiusGap, 0.f);
+    return result;
+}
+
+void DrawBarText(ID2D1RenderTarget* context, IDWriteFactory* factory, IDWriteTextFormat* format,
     std::wstring_view value, D2D1_RECT_F bounds, ID2D1Brush* brush, bool fixedInformationBaseline = false,
-    bool rightAligned = false, bool* frameReusable = nullptr, bool trim = false)
+    DWRITE_TEXT_ALIGNMENT alignment = DWRITE_TEXT_ALIGNMENT_CENTER,
+    bool* frameReusable = nullptr, bool trim = false, ReadoutSpacing spacing = {})
 {
     ComPtr<IDWriteTextLayout> layout;
     if (FAILED(factory->CreateTextLayout(value.data(), static_cast<UINT32>(value.size()), format,
@@ -97,7 +200,9 @@ void DrawCenteredBarText(ID2D1RenderTarget* context, IDWriteFactory* factory, ID
         if (SUCCEEDED(factory->CreateEllipsisTrimmingSign(format, &ellipsis)))
             layout->SetTrimming(&trimming, ellipsis.Get());
     }
-    if (rightAligned) layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+    if (FAILED(ApplyReadoutSpacing(layout.Get(), value, spacing)) && frameReusable)
+        *frameReusable = false;
+    if (alignment != DWRITE_TEXT_ALIGNMENT_CENTER) layout->SetTextAlignment(alignment);
     auto origin = D2D1::Point2F(bounds.left, bounds.top);
     if (fixedInformationBaseline)
     {
@@ -106,7 +211,6 @@ void DrawCenteredBarText(ID2D1RenderTarget* context, IDWriteFactory* factory, ID
         const float size = format->GetFontSize();
         if (FAILED(layout->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, size * 4.f / 3.f, size)))
         { if (frameReusable) *frameReusable = false; return; }
-        origin.y += size / 12.f;
     }
     else
     {
@@ -121,6 +225,63 @@ void DrawCenteredBarText(ID2D1RenderTarget* context, IDWriteFactory* factory, ID
     context->PushAxisAlignedClip(bounds, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     context->DrawTextLayout(origin, layout.Get(), brush);
     context->PopAxisAlignedClip();
+}
+
+float MeasureBarTextWidth(IDWriteFactory* factory, IDWriteTextFormat* format, std::wstring_view reading,
+    float height, ReadoutSpacing spacing, bool* frameReusable)
+{
+    ComPtr<IDWriteTextLayout> layout;
+    DWRITE_TEXT_METRICS metrics{};
+    if (SUCCEEDED(factory->CreateTextLayout(reading.data(), static_cast<UINT32>(reading.size()),
+        format, 2000.f, height, &layout)))
+    {
+        const auto spaced = ApplyReadoutSpacing(layout.Get(), reading, spacing);
+        if ((FAILED(layout->GetMetrics(&metrics)) || FAILED(spaced)) && frameReusable) *frameReusable = false;
+    }
+    else if (frameReusable) *frameReusable = false;
+    return metrics.widthIncludingTrailingWhitespace;
+}
+
+ReadoutSpacing MeasureReadoutSpacing(IDWriteFactory* factory, IDWriteTextFormat* format,
+    const StatusBarItem& item, float digits, bool* frameReusable)
+{
+    if (!HasBalancedReadoutUnits(item)) return {digits};
+    const auto& usage = item.readings.front().value;
+    const auto& temperature = item.readings.back().value;
+    const float percent = MeasureBarTextWidth(factory, format, usage, 200.f, {digits}, frameReusable);
+    const float celsius = MeasureBarTextWidth(factory, format, temperature, 200.f, {digits}, frameReusable);
+    const auto digitDifference = std::count_if(temperature.begin(), temperature.end(), IsReadoutDigit) -
+        std::count_if(usage.begin(), usage.end(), IsReadoutDigit);
+    // Reserve one digit before % at equal digit counts. Extra digits consume
+    // that space, and any remaining width goes after % to keep the gap bounded.
+    const float preferred = percent + (1.f + static_cast<float>(digitDifference)) * digits;
+    const float width = std::max({percent, celsius, preferred});
+    const float percentPadding = width - percent;
+    const float percentGap = std::min(digits, percentPadding);
+    return {digits, percentGap, percentPadding - percentGap, width - celsius};
+}
+
+void DrawStatusBarReadoutRows(ID2D1RenderTarget* context, IDWriteFactory* text, IDWriteTextFormat* format,
+    ID2D1Brush* brush, ReadoutSpacing spacing, const StatusBarItem& item,
+    D2D1_RECT_F bounds, float scale, bool* frameReusable)
+{
+    // Trailing alignment places spare width before the value and aligns the units.
+    spacing.percentTail = 0.f;
+    const float lineHeight = format->GetFontSize() * 4.f / 3.f;
+    const float middle = (bounds.top + bounds.bottom) / 2.f;
+    float top = middle - lineHeight;
+    for (const auto& reading : item.readings)
+    {
+        const auto row = D2D1::RectF(bounds.left, top, bounds.right, top + lineHeight);
+        DrawBarText(context, text, format, reading.label, row, brush, true,
+            DWRITE_TEXT_ALIGNMENT_LEADING, frameReusable);
+        auto value = row;
+        value.left += MeasureBarTextWidth(text, format, reading.label, lineHeight, {}, frameReusable) + kTextInset * scale;
+        if (value.left < value.right)
+            DrawBarText(context, text, format, reading.value, value, brush, true,
+                DWRITE_TEXT_ALIGNMENT_TRAILING, frameReusable, false, spacing);
+        top += lineHeight;
+    }
 }
 
 bool DrawCenteredBarGlyph(ID2D1RenderTarget* context, IDWriteFontFace* face, std::wstring_view value,
@@ -227,8 +388,10 @@ std::pair<std::wstring, std::wstring> NetworkVisual(const StatusBarSnapshot& sna
 }
 }
 std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const StatusBarSnapshot& snapshot,
-    std::span<const std::string> previewMetricOrder)
+    std::span<const std::string> previewMetricOrder, const StatusBarMonitorLayout* monitorLayout,
+    std::span<const std::string> previewLeftOrder)
 {
+    const auto presentation = monitorLayout ? *monitorLayout : s.MonitorLayout(BarMonitorRole::First);
     std::vector<StatusBarItem> items;
     using namespace status_bar_glyphs;
     const auto add = [&](const char* key, std::wstring text, StatusBarAction action,
@@ -241,6 +404,14 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
     if (s.menu) add("menu", L"", StatusBarAction::SystemMenu, kMenu, true);
     if (s.quickSearch) add("quickSearch", L"", StatusBarAction::QuickSearch, kSearch, true);
     if (s.taskView) add("taskView", L"", StatusBarAction::TaskView, kTaskView, true);
+    const auto leftOrder = previewLeftOrder.empty() ? std::span<const std::string>(s.leftOrder) : previewLeftOrder;
+    if (items.size() > 1 && !leftOrder.empty())
+    {
+        const auto buttonRank = [&](const auto& item) { return std::find(leftOrder.begin(), leftOrder.end(), item.key); };
+        std::stable_sort(items.begin(), items.end(), [&](const auto& left, const auto& right) {
+            return buttonRank(left) < buttonRank(right);
+        });
+    }
     if (s.foregroundAppName && !snapshot.foregroundAppName.empty())
         items.push_back({snapshot.foregroundAppName,
             StatusBarAction::MenuForegroundAppName, {}, {}, "foregroundAppName", {}, {}, !s.foregroundAppNameCentered});
@@ -265,47 +436,89 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
         items.back().tip = _LW(notificationTip);
     }
     const auto metricStart = items.size();
+    const auto addMetric = [&](const char* key, StatusBarAction action, StatusBarReadoutMode mode,
+        StatusBarReading first, StatusBarReading second) {
+        const auto text = [](const StatusBarReading& reading) { return reading.label + L" " + reading.value; };
+        const bool showFirst = mode != StatusBarReadoutMode::SecondOnly;
+        const bool showSecond = mode != StatusBarReadoutMode::FirstOnly;
+        auto label = showFirst ? text(first) : text(second);
+        if (showFirst && showSecond) label += L"  " + text(second);
+        add(key, std::move(label), action, L"", true);
+        auto& item = items.back();
+        item.readoutMode = mode;
+        item.readings.reserve(showFirst && showSecond ? 2 : 1);
+        if (showFirst) item.readings.push_back(std::move(first));
+        if (showSecond) item.readings.push_back(std::move(second));
+        item.tip = item.text;
+    };
+    const auto* primary = snapshot.gpu ? StatusBarPreferredGpu(snapshot.gpu->adapters, s) : nullptr;
+    const bool gpuReady = snapshot.gpu && !snapshot.gpu->warmingUp && primary;
     if (s.cpu)
     {
-        const auto value = snapshot.cpu;
+        const auto& value = snapshot.cpu;
         const auto usage = value && value->available && !value->warmingUp ? Percent(value->usagePercent) : L"—";
-        add("cpu", L"CPU " + usage, StatusBarAction::Cpu, L"", true);
-        items.back().tip = std::wstring(_LW("statusBar.cpu")) + L"  " + usage;
-    }
-    if (s.memory)
-    {
-        const auto value = snapshot.memory;
-        const auto usage = value && value->available && value->totalBytes ?
-            Percent(100. * value->usedBytes / value->totalBytes) : L"—";
-        add("memory", L"RAM " + usage, StatusBarAction::Memory, L"", true);
-        items.back().tip = std::wstring(_LW("statusBar.memory")) + L"  " + usage;
+        const auto temperature = snapshot.cpuTelemetry ? snapshot.cpuTelemetry->metrics.temperatureCelsius : std::nullopt;
+        addMetric("cpu", StatusBarAction::Cpu, presentation.cpuReadoutMode,
+            {L"CPU", usage}, {L"CPU", StatusBarHardwareQuantity(temperature, L"°C", 0)});
     }
     if (s.gpu)
     {
-        const auto value = snapshot.gpu;
-        std::optional<double> maximum;
-        if (value && !value->warmingUp) for (const auto& adapter : value->adapters)
-            if (adapter.usageAvailable && std::isfinite(adapter.usagePercent) && adapter.usagePercent >= 0 && adapter.usagePercent <= 100)
-                maximum = maximum ? std::max(*maximum, adapter.usagePercent) : adapter.usagePercent;
-        const auto usage = maximum ? Percent(*maximum) : L"—";
-        add("gpu", L"GPU " + usage, StatusBarAction::Gpu, L"", true);
-        items.back().tip = std::wstring(_LW("statusBar.gpu")) + L"  " + usage;
+        const auto usage = gpuReady && primary->usageAvailable ? Percent(primary->usagePercent) : L"—";
+        const auto temperature = gpuReady ? primary->temperatureCelsius : std::nullopt;
+        addMetric("gpu", StatusBarAction::Gpu, presentation.gpuReadoutMode,
+            {L"GPU", usage}, {L"GPU", StatusBarHardwareQuantity(temperature, L"°C", 0)});
+    }
+    if (s.memory)
+    {
+        const auto& value = snapshot.memory;
+        const auto ram = value && value->available && value->totalBytes
+            ? Percent(100. * value->usedBytes / value->totalBytes) : L"—";
+        const auto vram = gpuReady && primary->dedicatedUsageAvailable && primary->dedicatedMemoryBytes
+            ? Percent(100. * primary->dedicatedUsedBytes / primary->dedicatedMemoryBytes) : L"—";
+        addMetric("memory", StatusBarAction::Memory, presentation.memoryReadoutMode,
+            {L"RAM", ram}, {L"VRAM", vram});
+    }
+    if (s.processorPower)
+    {
+        const auto cpu = snapshot.cpuTelemetry ? snapshot.cpuTelemetry->metrics.packagePowerWatts : std::nullopt;
+        std::optional<double> gpu;
+        if (gpuReady && snapshot.gpuTelemetry)
+        {
+            const auto& samples = snapshot.gpuTelemetry->adapters;
+            const auto found = std::find_if(samples.begin(), samples.end(), [&](const auto& sample) {
+                return sample.id == primary->id;
+            });
+            if (found != samples.end()) gpu = found->powerWatts;
+        }
+        addMetric("processorPower", StatusBarAction::ProcessorPower, presentation.processorPowerReadoutMode,
+            {L"CPU", StatusBarHardwareQuantity(cpu, L"W", 1)},
+            {L"GPU", StatusBarHardwareQuantity(gpu, L"W", 1)});
     }
     if (s.traffic)
     {
-        const auto value = snapshot.traffic;
-        add("traffic", value && value->available && !value->warmingUp ?
-            L"↓ " + StatusBarRate(value->downloadBytesPerSecond) +
-             L" ↑ " + StatusBarRate(value->uploadBytesPerSecond) : L"↓ — ↑ —", StatusBarAction::Traffic, L"", true);
+        const auto& value = snapshot.traffic;
+        const bool ready = value && value->available && !value->warmingUp;
+        addMetric("traffic", StatusBarAction::Traffic, presentation.trafficReadoutMode,
+            {L"↓", ready ? StatusBarRate(value->downloadBytesPerSecond) : L"—"},
+            {L"↑", ready ? StatusBarRate(value->uploadBytesPerSecond) : L"—"});
+    }
+    if (s.diskIo)
+    {
+        const auto& value = snapshot.diskIo;
+        const bool ready = value && value->available && !value->warmingUp;
+        addMetric("diskIo", StatusBarAction::DiskIo, presentation.diskIoReadoutMode,
+            {_LW("resourcePanel.diskRead"), ready ? StatusBarRate(value->readBytesPerSecond) : L"—"},
+            {_LW("resourcePanel.diskWrite"), ready ? StatusBarRate(value->writeBytesPerSecond) : L"—"});
     }
     const auto firstMetric = items.begin() + static_cast<std::ptrdiff_t>(metricStart);
+    for (auto item = firstMetric; item != items.end(); ++item)
+        if (item->readings.size() > 1)
+            item->alternateReadingIndex = snapshot.readoutPhase % item->readings.size();
     const auto metricOrder = previewMetricOrder.empty() ? std::span<const std::string>(s.metricOrder) : previewMetricOrder;
     const auto metricRank = [&](const StatusBarItem& item) {
         return std::find(metricOrder.begin(), metricOrder.end(), item.key) - metricOrder.begin();
     };
     std::stable_sort(firstMetric, items.end(), [&](const auto& a, const auto& b) { return metricRank(a) < metricRank(b); });
-    const auto traffic = std::find_if(firstMetric, items.end(), [](const auto& item) { return item.action == StatusBarAction::Traffic; });
-    if (traffic != items.end()) traffic->reserveTrafficWidth = std::next(traffic) != items.end();
     {
         if (!snapshot.tray.empty())
         {
@@ -339,7 +552,7 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
         items.back().tip = std::wstring(_LW("statusBar.inputMethodPanel"));
         if (!input.description.empty()) items.back().tip += L"  " + input.description;
     }
-    if (s.controlCenter && s.controlCenterSingleIcon)
+    if (s.controlCenter && presentation.controlCenterSingleIcon)
         add("controlCenter", L"", StatusBarAction::ControlCenter, kControls);
     else if (s.controlCenter)
     {
@@ -364,7 +577,7 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
         control.controlTips[1] = StatusBarVolumeTooltip(snapshot.audioDevice, audio);
         if (hasBattery)
         {
-            control.controlTips[2] = std::wstring(_LW(battery.label)) + L"  " + Percent(power->batteryPercent);
+            control.controlTips[2] = StatusBarBatteryTooltip(*power, battery.label, Percent(power->batteryPercent));
             if (s.batteryPercentage) control.batteryPercentageText = Percent(power->batteryPercent);
         }
     }
@@ -376,32 +589,354 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
     return items;
 }
 
+void ApplyStatusBarAppNameOrder(std::vector<StatusBarItem>& items, std::string_view before, std::string_view after,
+    bool hideDuplicateQuickSearch)
+{
+    const auto appName = std::find_if(items.begin(), items.end(), [](const auto& item) {
+        return item.left && item.action == StatusBarAction::MenuForegroundAppName;
+    });
+    if (appName == items.end()) return;
+    const auto findAnchor = [&](std::string_view key) {
+        if (key.empty()) return items.end();
+        return std::find_if(items.begin(), items.end(), [&](const auto& item) {
+            return item.key == key && IsStatusBarAppNameOrderAnchor(item) &&
+                (!hideDuplicateQuickSearch || item.action != StatusBarAction::QuickSearch);
+        });
+    };
+    auto target = findAnchor(before);
+    if (target == items.end())
+    {
+        const auto previous = findAnchor(after);
+        if (previous != items.end()) target = std::next(previous);
+        else
+        {
+            const auto button = std::find_if(items.rbegin(), items.rend(), [&](const auto& item) {
+                return IsStatusBarLeadingButton(item) &&
+                    (!hideDuplicateQuickSearch || item.action != StatusBarAction::QuickSearch);
+            });
+            target = button == items.rend() ? items.begin() : button.base();
+        }
+    }
+    if (target < appName) std::rotate(target, appName, std::next(appName));
+    else if (target > appName) std::rotate(appName, std::next(appName), target);
+}
+
+void AppendStatusBarWidgetItems(std::vector<StatusBarItem>& items,
+    std::vector<StatusBarWidgetItem> widgets, bool merged, std::span<const std::string> metricOrder,
+    std::span<const std::string> leftOrder)
+{
+    if (widgets.empty()) return;
+    const auto right = std::find_if(items.begin(), items.end(), [](const auto& item) {
+        return item.key == "inputMethod" || item.key == "inputMethodLayout" ||
+            item.key == "controlCenter" || item.action == StatusBarAction::ShowDesktop;
+    });
+    const auto tray = std::find_if(items.begin(), right, [](const auto& item) { return item.key == "tray"; });
+    const auto metrics = std::find_if(items.begin(), tray, [](const auto& item) {
+        return IsStatusBarMetric(item.action);
+    });
+    const auto afterMetrics = std::find_if_not(metrics, tray, [](const auto& item) {
+        return IsStatusBarMetric(item.action);
+    });
+    std::vector<StatusBarItem> arranged;
+    arranged.reserve(items.size() + widgets.size());
+    const auto append = [&](WidgetBarPosition position) {
+        for (auto& widget : widgets)
+        {
+            if (widget.position != position) continue;
+            StatusBarItem item{};
+            const auto prefix = position == WidgetBarPosition::StatusMixed
+                ? kStatusBarMetricWidgetPrefix : kStatusBarLeadingWidgetPrefix;
+            item.key = std::string(prefix) + WideToUtf8(widget.id);
+            item.action = StatusBarAction::Widget;
+            item.left = !IsTrailingWidgetPosition(position);
+            item.glyph = widget.glyph;
+            item.tip = widget.title;
+            item.widget = std::move(widget);
+            arranged.push_back(std::move(item));
+        }
+    };
+    for (auto at = items.begin();; ++at)
+    {
+        if (at == metrics)
+        {
+            append(WidgetBarPosition::StatusLeading);
+            const auto firstReadout = arranged.size();
+            for (; at != afterMetrics; ++at)
+                arranged.push_back(std::move(*at));
+            append(WidgetBarPosition::StatusMixed);
+
+            const auto rank = [&](const auto& item) {
+                return std::find(metricOrder.begin(), metricOrder.end(), item.key);
+            };
+            std::stable_sort(arranged.begin() + static_cast<std::ptrdiff_t>(firstReadout),
+                arranged.end(), [&](const auto& left, const auto& right) { return rank(left) < rank(right); });
+        }
+        if (merged && at == tray)
+        {
+            append(WidgetBarPosition::DockLeading);
+            append(WidgetBarPosition::DockTrailing);
+        }
+        if (at == right) append(WidgetBarPosition::StatusTrailing);
+        if (at == items.end()) break;
+        arranged.push_back(std::move(*at));
+    }
+    if (!leftOrder.empty())
+    {
+        std::vector<StatusBarItem*> destinations;
+        std::vector<StatusBarItem> leading;
+        for (auto& item : arranged)
+            if (IsStatusBarLeadingOrderItem(item))
+            {
+                destinations.push_back(&item);
+                leading.push_back(std::move(item));
+            }
+        const auto rank = [&](const auto& item) { return std::find(leftOrder.begin(), leftOrder.end(), item.key); };
+        std::stable_sort(leading.begin(), leading.end(), [&](const auto& left, const auto& right) {
+            return rank(left) < rank(right);
+        });
+        for (std::size_t index = 0; index < leading.size(); ++index)
+            *destinations[index] = std::move(leading[index]);
+    }
+    items = std::move(arranged);
+}
+
+bool StatusBarAppNameBordersOrderLane(std::span<const StatusBarItem> items,
+    std::size_t appName, bool buttons)
+{
+    const auto at = items.begin() + static_cast<std::ptrdiff_t>(appName);
+    const auto next = std::find_if(std::next(at), items.end(), IsStatusBarAppNameOrderAnchor);
+    const auto previous = std::find_if(std::make_reverse_iterator(at), items.rend(), IsStatusBarAppNameOrderAnchor);
+    const auto inLane = buttons ? IsStatusBarLeadingOrderItem : IsStatusBarMetricOrderItem;
+    if (previous == items.rend() && next == items.end()) return true;
+    return (previous != items.rend() && inLane(*previous)) || (next != items.end() && inLane(*next));
+}
+
+std::optional<BarWidgetDropTarget> ResolveStatusBarWidgetDropTarget(std::span<const StatusBarItem> items,
+    POINT point, const StatusBarContentLayout& layout, WidgetBarPosition dropPosition)
+{
+    using Position = WidgetBarPosition;
+    std::optional<BarWidgetDropTarget> target;
+    LONG nearest = 0;
+    std::size_t count = 0;
+
+    // Keep real neighbors to preserve stored order even when other cells are clipped.
+    for (const auto& item : items)
+    {
+        const auto position = item.widget ? item.widget->position :
+            IsStatusBarLeadingButton(item) ? Position::StatusLeading :
+            IsStatusBarMetric(item.action) ? Position::StatusMixed : Position::Desktop;
+        if (position != dropPosition) continue;
+        const auto index = count++;
+        if (IsRectEmpty(&item.bounds)) continue;
+
+        const LONG distance = std::max({0L, item.bounds.left - point.x, point.x - item.bounds.right + 1L});
+        if (target && nearest <= distance) continue;
+
+        const auto& bounds = IsRectEmpty(&item.contentBounds) ? item.bounds : item.contentBounds;
+        const bool after = point.x >= bounds.left + (bounds.right - bounds.left) / 2;
+        const LONG edge = std::clamp(after ? bounds.right : bounds.left, item.bounds.left, item.bounds.right);
+        BarWidgetDropTarget next{position, index + (after ? 1 : 0), {edge, 0, edge, 0},
+            item.widget ? item.widget->id : std::wstring{}, after,
+            position == Position::StatusMixed ? item.key : std::string{}};
+        if (position == Position::StatusLeading) next.leftNeighbor = item.key;
+        if (IsDockWidgetPosition(position) && item.widget && !item.widget->id.empty() &&
+            IsDockWidgetStackPoint(item.bounds, point, false))
+        {
+            next.stackTarget = item.widget->id;
+            next.stackFrame = item.bounds;
+        }
+        nearest = distance;
+        target = std::move(next);
+    }
+
+    if (!target)
+    {
+        LONG boundary = layout.left.viewport.right;
+        switch (dropPosition)
+        {
+        case Position::StatusLeading:
+        case Position::StatusMixed:
+            for (const auto& item : items)
+                if (!IsRectEmpty(&item.bounds) &&
+                    ((item.widget && item.widget->position == Position::DockLeading) ||
+                     (dropPosition == Position::StatusLeading && IsStatusBarMetricOrderItem(item))))
+                    boundary = std::min(boundary, item.bounds.left);
+            break;
+        case Position::StatusTrailing: boundary = layout.statusRight.viewport.left; break;
+        case Position::DockTrailing: boundary = layout.dockRight.viewport.left; break;
+        case Position::DockLeading: break;
+        default: return {};
+        }
+        target = BarWidgetDropTarget{dropPosition, count, {boundary, 0, boundary, 0}};
+    }
+    if (target && (target->position == Position::StatusLeading || target->position == Position::StatusMixed))
+    {
+        const auto name = std::ranges::find_if(items, IsStatusBarLeadingAppName);
+        if (name != items.end() && !IsRectEmpty(&name->bounds) && StatusBarAppNameBordersOrderLane(
+                items, static_cast<std::size_t>(name - items.begin()), target->position == Position::StatusLeading))
+        {
+            const auto visibleAnchor = [](const auto& item) {
+                return IsStatusBarAppNameOrderAnchor(item) && !IsRectEmpty(&item.bounds);
+            };
+            const auto next = std::find_if(std::next(name), items.end(), visibleAnchor);
+            const auto previous = std::find_if(std::make_reverse_iterator(name), items.rend(), visibleAnchor);
+            const auto midpoint = [](const auto& item) {
+                const auto& bounds = IsRectEmpty(&item.contentBounds) ? item.bounds : item.contentBounds;
+                return bounds.left + (bounds.right - bounds.left) / 2;
+            };
+            if ((previous == items.rend() || point.x >= midpoint(*previous)) &&
+                (next == items.end() || point.x < midpoint(*next)))
+            {
+                const bool after = point.x >= midpoint(*name);
+                target->afterAppName = after;
+                target->marker.left = target->marker.right = after ? name->bounds.right : name->bounds.left;
+            }
+        }
+    }
+    return target;
+}
+
+std::size_t InsertStatusBarWidgetDropPreview(std::vector<StatusBarItem>& items,
+    const BarWidgetDropTarget& target, std::wstring_view sourceId)
+{
+    using Position = WidgetBarPosition;
+    const auto position = target.position;
+    const auto inLane = [position](const StatusBarItem& item) {
+        if (position == Position::StatusLeading) return IsStatusBarLeadingOrderItem(item);
+        return item.widget ? item.widget->position == position :
+            position == Position::StatusMixed && IsStatusBarMetric(item.action);
+    };
+    const auto neighbor = std::find_if(items.begin(), items.end(), [&](const auto& item) {
+        if (!inLane(item)) return false;
+        if (!target.leftNeighbor.empty()) return item.key == target.leftNeighbor;
+        if (!target.mixedNeighbor.empty()) return item.key == target.mixedNeighbor;
+        return !target.neighbor.empty() && item.widget && item.widget->id == target.neighbor;
+    });
+    auto insertion = items.end();
+    if (neighbor != items.end())
+        insertion = neighbor + (target.afterNeighbor ? 1 : 0);
+    else
+    {
+        std::size_t rank = 0;
+        for (auto item = items.begin(); item != items.end(); ++item)
+        {
+            if (!inLane(*item)) continue;
+            if (rank++ == target.index) { insertion = item; break; }
+            insertion = item + 1;
+        }
+        if (rank == 0 && (position == Position::StatusLeading || position == Position::StatusMixed))
+            insertion = std::find_if(items.begin(), items.end(), [&](const auto& item) {
+                return (position == Position::StatusLeading && IsStatusBarMetricOrderItem(item)) ||
+                    (item.widget && item.widget->position == Position::DockLeading);
+            });
+    }
+
+    auto index = static_cast<std::size_t>(insertion - items.begin());
+    if (!sourceId.empty())
+    {
+        const auto source = std::find_if(items.begin(), items.end(), [&](const auto& item) {
+            return item.widget && item.widget->id == sourceId;
+        });
+        if (source != items.end())
+        {
+            if (static_cast<std::size_t>(source - items.begin()) < index) --index;
+            items.erase(source);
+        }
+    }
+    StatusBarItem gap{};
+    gap.key = kStatusBarWidgetDropPreviewKey;
+    if (!sourceId.empty() && (position == Position::StatusLeading || position == Position::StatusMixed))
+    {
+        const auto prefix = position == Position::StatusLeading ? kStatusBarLeadingWidgetPrefix : kStatusBarMetricWidgetPrefix;
+        gap.key = std::string(prefix) + WideToUtf8(std::wstring(sourceId));
+    }
+    gap.action = StatusBarAction::None;
+    gap.left = !IsTrailingWidgetPosition(position);
+    gap.widget.emplace();
+    gap.widget->position = position;
+    gap.widget->length = static_cast<int>(target.requestedExtent);
+    items.insert(items.begin() + static_cast<std::ptrdiff_t>(index), std::move(gap));
+    return index;
+}
+
+HRESULT ApplyStatusBarReadoutDigitSpacing(IDWriteTextLayout* layout, std::wstring_view reading, float digitAdvance)
+{
+    auto start = reading.find_first_of(kReadoutDigits);
+    if (digitAdvance <= 0.f || start == std::wstring_view::npos) return S_OK;
+    ComPtr<IDWriteTextLayout1> spacing;
+    auto result = layout->QueryInterface(IID_PPV_ARGS(&spacing));
+    if (FAILED(result)) return result;
+    result = spacing->SetPairKerning(FALSE, {0, static_cast<UINT32>(reading.size())});
+    for (; start != std::wstring_view::npos && SUCCEEDED(result);)
+    {
+        const auto end = std::min(reading.size(), reading.find_first_not_of(kReadoutDigits, start));
+        result = spacing->SetCharacterSpacing(0.f, 0.f, digitAdvance,
+            {static_cast<UINT32>(start), static_cast<UINT32>(end - start)});
+        start = reading.find_first_of(kReadoutDigits, end);
+    }
+    return result;
+}
+
+bool StatusBarMetricUsesTwoLines(const StatusBarItem& item, UINT height, float scale)
+{
+    return item.readoutMode == StatusBarReadoutMode::Adaptive && item.readings.size() == 2 &&
+        height >= std::ceil(40.f * scale);
+}
+
+std::wstring StatusBarDisplayText(const StatusBarItem& item, UINT height, float scale, bool mergedDock)
+{
+    if (item.key == "clock") return StatusBarClockDisplay(item.text, StatusBarUsesTwoLineClock(mergedDock));
+    if (item.readings.empty()) return item.text;
+    const auto visible = VisibleReadouts(item, height, scale);
+    std::wstring displayed;
+    for (const auto& reading : visible)
+    {
+        if (!displayed.empty()) displayed += StatusBarMetricUsesTwoLines(item, height, scale) ? L"\n" : L"  ";
+        displayed += reading.label + L" " + reading.value;
+    }
+    return displayed;
+}
+
 namespace
 {
-bool SameStatusBarItemPixels(const StatusBarItem& a, const StatusBarItem& b)
+bool SameStatusBarItemPixels(const StatusBarItem& a, const StatusBarItem& b, UINT height, float scale)
 {
     if (a.key != b.key || a.left != b.left || a.action != b.action || a.icon.has_value() != b.icon.has_value()) return false;
+    if (a.gameModeMasked != b.gameModeMasked) return false;
+    if (a.gameModeMasked) return true;
+    if (a.widget || b.widget)
+        return a.widget && b.widget && a.widget->position == b.widget->position &&
+            a.widget->length == b.widget->length && a.glyph == b.glyph &&
+            a.widget->contentRevision == b.widget->contentRevision &&
+            (a.widget->contentRevision || (!a.widget->render && !b.widget->render));
     // Pinned tray items paint only their pixels; text is tooltip metadata.
     // Keep refreshing that metadata without invalidating the DComp surface.
     if (a.icon) return a.icon->key == b.icon->key && a.icon->width == b.icon->width &&
         a.icon->height == b.icon->height && a.icon->pixels == b.icon->pixels;
-    return a.text == b.text && a.glyph == b.glyph && a.controlGlyphs == b.controlGlyphs &&
+    if ((HasBalancedReadoutUnits(a) || HasBalancedReadoutUnits(b)) && !SameReadoutWidths(a, b)) return false;
+    const auto visibleA = VisibleReadouts(a, height, scale);
+    const auto visibleB = VisibleReadouts(b, height, scale);
+    const bool sameText = a.readings.empty() && b.readings.empty() ? a.text == b.text :
+        std::equal(visibleA.begin(), visibleA.end(), visibleB.begin(), visibleB.end(),
+            [](const auto& left, const auto& right) { return left.label == right.label && left.value == right.value; });
+    return sameText && a.glyph == b.glyph && a.controlGlyphs == b.controlGlyphs &&
         a.batteryTone == b.batteryTone && a.batteryLevel == b.batteryLevel && a.batteryPluggedIn == b.batteryPluggedIn &&
         a.flipGlyph == b.flipGlyph && a.inputIcon == b.inputIcon &&
-        a.batteryPercentageText == b.batteryPercentageText && a.reserveTrafficWidth == b.reserveTrafficWidth;
+        a.batteryPercentageText == b.batteryPercentageText &&
+        a.readoutMode == b.readoutMode && SameReadoutFields(a, b);
 }
-std::wstring StatusBarReservedText(const StatusBarItem& item, bool mergedDock)
+std::wstring StatusBarMeasureText(const StatusBarItem& item, bool mergedDock)
 {
-    if (item.key == "cpu") return L"CPU 100%";
-    if (item.key == "memory") return L"RAM 100%";
-    if (item.key == "gpu") return L"GPU 100%";
-    if (item.reserveTrafficWidth) return L"↓ 888.8 MiB/s  ↑ 888.8 MiB/s";
-    auto reserved = item.key == "clock" ? StatusBarClockDisplay(item.text, StatusBarUsesTwoLineClock(mergedDock)) : item.text;
-    if (item.key == "clock") for (auto& c : reserved) if (c >= L'0' && c <= L'9') c = L'8';
+    auto reserved = StatusBarDisplayText(item, 0, 1.f, mergedDock);
+    if (item.key == "clock")
+        std::replace_if(reserved.begin(), reserved.end(), IsReadoutDigit, L'8');
     return reserved;
 }
 bool SameStatusBarExtentInput(const StatusBarItem& a, const StatusBarItem& b, bool mergedDock)
 {
+    if (a.widget || b.widget)
+        return a.widget && b.widget && a.widget->position == b.widget->position &&
+            a.widget->length == b.widget->length;
     if (a.action == StatusBarAction::ShowDesktop) return true;
     if (a.key == "controlCenter")
         return a.glyph.empty() == b.glyph.empty() &&
@@ -411,13 +946,16 @@ bool SameStatusBarExtentInput(const StatusBarItem& a, const StatusBarItem& b, bo
     const bool shortA = a.icon || a.inputIcon || a.text.empty();
     const bool shortB = b.icon || b.inputIcon || b.text.empty();
     if (shortA || shortB) return shortA == shortB;
+    if (!a.readings.empty() || !b.readings.empty())
+        return a.readoutMode == b.readoutMode && a.alternateReadingIndex == b.alternateReadingIndex && SameReadoutWidths(a, b);
     return a.glyph.empty() == b.glyph.empty() &&
-        StatusBarReservedText(a, mergedDock) == StatusBarReservedText(b, mergedDock);
+        StatusBarMeasureText(a, mergedDock) == StatusBarMeasureText(b, mergedDock);
 }
 RECT StatusBarItemPaintBounds(const StatusBarItem& item, float scale, RECT trayViewport)
 {
     RECT result = item.bounds;
-    if (IsRectEmpty(&result) || item.action == StatusBarAction::ShowDesktop) return {};
+    if (IsRectEmpty(&result) || item.action == StatusBarAction::ShowDesktop ||
+        (item.widget && item.widget->id.empty())) return {};
     if (item.icon)
     {
         // The 18-DIP image is centered by its alpha>=16 ink, so a low-alpha
@@ -445,9 +983,12 @@ void AddStatusBarDamage(std::vector<RECT>& regions, RECT region)
     regions.push_back(region);
 }
 }
-bool SameStatusBarContent(const std::vector<StatusBarItem>& left, const std::vector<StatusBarItem>& right)
+bool SameStatusBarContent(const std::vector<StatusBarItem>& left, const std::vector<StatusBarItem>& right,
+    UINT height, float scale)
 {
-    return left.size() == right.size() && std::equal(left.begin(), left.end(), right.begin(), SameStatusBarItemPixels);
+    return left.size() == right.size() && std::equal(left.begin(), left.end(), right.begin(), [&](const auto& a, const auto& b) {
+        return SameStatusBarItemPixels(a, b, height, scale);
+    });
 }
 bool SameStatusBarPalette(const StatusBarPalette& a, const StatusBarPalette& b)
 {
@@ -488,7 +1029,7 @@ std::vector<RECT> StatusBarContentDamage(const std::vector<StatusBarItem>& items
     {
         const auto& before = previous[i];
         const auto& after = items[i];
-        if (SameStatusBarItemPixels(after, before) &&
+        if (SameStatusBarItemPixels(after, before, height, scale) &&
             (!previousTrayViewport || (EqualRect(&after.bounds, &before.bounds) &&
                 EqualRect(&after.contentBounds, &before.contentBounds) && !(viewportChanged && after.icon))))
             continue;
@@ -538,6 +1079,7 @@ void StatusBarDrawResources::Reset()
     factory.Reset(); format.Reset(); iconFormat.Reset(); batteryFormat.Reset(); iconFace.Reset();
     fontSelection.reset(); device.Reset(); bitmaps.clear();
     scale = dpiX = dpiY = 0;
+    readoutDigitAdvance = 0.f;
 }
 void StatusBarDrawResources::RetainIcons(const std::vector<StatusBarItem>& items)
 {
@@ -585,6 +1127,7 @@ HRESULT StatusBarDrawResources::PrepareText(IDWriteFactory* text, float value)
         nextFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         nextFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         format = nextFormat; iconFormat = nextIconFormat; batteryFormat = nextBatteryFormat;
+        readoutDigitAdvance = MeasureReadoutDigitAdvance(text, nextFormat.Get());
         iconFace.Reset(); factory = text; scale = value;
         fontRevision = nextRevision; fontSelection = nextSelection;
         ++fontBuilds;
@@ -640,9 +1183,9 @@ StatusBarDrawResources::Bitmap StatusBarDrawResources::BitmapFor(ID2D1DeviceCont
     return result;
 }
 
-HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
+HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format, float readoutDigitAdvance,
     std::vector<StatusBarItem>& items, UINT w, UINT h, float scale, bool mergedDock,
-    bool timeNotificationRightAligned, StatusBarTrayScroll& scrolling, bool dockQuickSearch, bool* frameReusable)
+    bool timeNotificationRightAligned, StatusBarContentLayout& contentLayout, bool dockQuickSearch, bool* frameReusable)
 {
     if (frameReusable) *frameReusable = false;
     if (!text || !format || !w || !h || !std::isfinite(scale) || scale <= 0) return E_INVALIDARG;
@@ -662,30 +1205,51 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         { if (frameReusable) *frameReusable = false; return E_FAIL; }
         percentageWidth = percentageMetrics.widthIncludingTrailingWhitespace + 4.f * scale;
     }
+    const auto isWidgetIcon = [](const StatusBarItem& item) {
+        return item.widget && (item.widget->position == WidgetBarPosition::StatusLeading ||
+            item.widget->position == WidgetBarPosition::StatusTrailing);
+    };
     const auto extentOf = [&](const StatusBarItem& item) {
+        if (isWidgetIcon(item)) return 28.f * scale;
+        if (item.widget) return item.widget->length > 0
+            ? static_cast<float>(item.widget->length) : 28.f * scale;
         if (item.key == "controlCenter")
             return item.glyph.empty() ? (item.controlGlyphs[2].empty() ? 56.f : 84.f) * scale +
                 (item.batteryPercentageText.empty() ? 0.f : percentageWidth) : 28.f * scale;
         if (const float fixed = StatusBarFixedWidth(item.key); fixed > 0) return fixed * scale;
         if (item.icon || item.inputIcon || item.text.empty()) return 28.f * scale;
-        const auto reserved = StatusBarReservedText(item, mergedDock);
-        ComPtr<IDWriteTextLayout> layout;
-        DWRITE_TEXT_METRICS metrics{};
-        const auto created = text->CreateTextLayout(reserved.c_str(), static_cast<UINT32>(reserved.size()),
-            format, 2000.f, static_cast<float>(h), &layout);
-        if (SUCCEEDED(created))
+        if (!item.readings.empty())
         {
-            const auto measured = layout->GetMetrics(&metrics);
-            if (FAILED(measured) && frameReusable) *frameReusable = false;
+            const auto measure = [&](std::wstring_view value, ReadoutSpacing spacing) {
+                return MeasureBarTextWidth(text, format, value, static_cast<float>(h), spacing, frameReusable);
+            };
+            const float gap = kTextInset * scale;
+            const auto spacing = MeasureReadoutSpacing(text, format, item, readoutDigitAdvance, frameReusable);
+            float width = 0.f;
+            if (StatusBarMetricUsesTwoLines(item, h, scale))
+            {
+                for (const auto& reading : item.readings)
+                    width = std::max(width, measure(reading.label, {}) + gap + measure(reading.value, spacing));
+            }
+            else
+            {
+                const auto displayed = StatusBarDisplayText(item, h, scale, mergedDock);
+                if (displayed.empty()) return 0.f;
+                width = measure(displayed, spacing);
+            }
+            return width + 2.f * gap + scale;
         }
-        else if (frameReusable) *frameReusable = false;
+        const float width = MeasureBarTextWidth(text, format, StatusBarMeasureText(item, mergedDock),
+            static_cast<float>(h), {}, frameReusable);
         const float paddingDip = item.key == "clock" && !mergedDock ? 0.f : item.glyph.empty() ? 2.f * kTextInset : 28.f;
         const bool leadingText = item.left || (mergedDock && item.key == "foregroundAppName");
         const float minimum = leadingText ? paddingDip : 28.f;
-        return std::clamp(metrics.widthIncludingTrailingWhitespace + paddingDip * scale, minimum * scale, 260.f * scale);
+        return std::clamp(width + paddingDip * scale, minimum * scale, 260.f * scale);
     };
-    std::optional<std::size_t> clockIndex, notificationIndex, controlRightIndex, showDesktopIndex, appNameIndex;
+    std::optional<std::size_t> clockIndex, notificationIndex, controlRightIndex, showDesktopIndex, appNameIndex, trayButton;
     std::vector<std::size_t> leftIndices, rightIndices, trayIndices;
+    std::array<std::vector<std::size_t>, 2> widgetRightIndices;
+    std::array<LONG, 2> widgetRightWidths{};
     std::vector<LONG> widths(items.size()), rightWidths;
     LONG clockWidth = 0, notificationWidth = 0, controlWidth = 0, trayWidth = 0;
     LONG leftWidth = 0, shortcutWidth = 0;
@@ -697,6 +1261,7 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         // merged entry, including its spacing, pointer and keyboard target.
         if (mergedDock && dockQuickSearch && item.key == "quickSearch") continue;
         widths[i] = static_cast<LONG>(std::ceil(extentOf(item)));
+        if (!widths[i] && IsStatusBarMetric(item.action)) continue;
         if (item.key == "foregroundAppName")
         {
             appNameIndex = i;
@@ -707,8 +1272,15 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         else if (item.action == StatusBarAction::Notifications) { notificationIndex = i; notificationWidth = widths[i]; }
         else if (item.left) { leftIndices.push_back(i); leftWidth += widths[i]; }
         else if (item.icon) { trayIndices.push_back(i); trayWidth += widths[i]; }
+        else if (item.widget)
+        {
+            const std::size_t band = item.widget->position == WidgetBarPosition::StatusTrailing ? 0 : 1;
+            widgetRightIndices[band].push_back(i);
+            widgetRightWidths[band] += widths[i];
+        }
         else
         {
+            if (item.key == "tray") trayButton = i;
             if (item.key == "controlCenter")
             { controlWidth = widths[i]; controlRightIndex = rightWidths.size(); }
             rightIndices.push_back(i); rightWidths.push_back(widths[i]);
@@ -718,6 +1290,7 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
     const RECT showDesktopBounds = showDesktopIndex ? StatusBarShowDesktopTarget(viewportWidth, viewportHeight, scale) : RECT{};
     const LONG trailingInset = showDesktopBounds.right - showDesktopBounds.left;
     const LONG edgePadding = static_cast<LONG>(padding);
+    const LONG dockGap = static_cast<LONG>(std::ceil(6.f * scale));
     const LONG minAppNameWidth = static_cast<LONG>(std::ceil(28.f * scale));
     const bool centeredAppName = appNameIndex && !mergedDock && !items[*appNameIndex].left;
     timeNotificationRightAligned |= centeredAppName;
@@ -736,16 +1309,18 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         clockWidth + 2 * notificationWidth + 2 * (edgePadding + controlWidth) > viewportWidth)
         clockWidth = 0;
     LONG leftLimit = 0, trayMinimum = edgePadding;
+    contentLayout.dockCenter = {};
     if (mergedDock || timeNotificationRightAligned)
     {
         const auto layout = LayoutRightStatusBar(viewportWidth, viewportHeight, scale,
             edgePadding, clockWidth, notificationWidth, rightWidths, controlRightIndex, mergedDock, trailingInset,
-            appNameCenterWidth);
+            appNameCenterWidth, contentLayout.dockContent);
+        if (mergedDock) contentLayout.dockCenter = layout.center;
         if (clockIndex) items[*clockIndex].bounds = layout.clock;
         if (notificationIndex) items[*notificationIndex].bounds = layout.notifications;
         for (std::size_t i = 0; i < rightIndices.size(); ++i)
             items[rightIndices[i]].bounds = layout.right[i];
-        if (mergedDock) leftLimit = layout.center.left - edgePadding;
+        if (mergedDock) leftLimit = layout.center.left - dockGap;
         else
         {
             leftLimit = viewportWidth - edgePadding;
@@ -761,7 +1336,7 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
                 trayMinimum = layout.center.right + edgePadding;
             }
         }
-        if (mergedDock) trayMinimum = layout.center.right + edgePadding;
+        if (mergedDock) trayMinimum = layout.center.right + dockGap;
     }
     else
     {
@@ -790,23 +1365,57 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
     }
     if (!mergedDock && timeNotificationRightAligned && !appNameCenterWidth && trayWidth > 0)
         leftLimit -= std::min(trayWidth, static_cast<LONG>(std::ceil(56 * scale))) + edgePadding;
+    if (!mergedDock && !appNameCenterWidth &&
+        (timeNotificationRightAligned || (!clockWidth && !notificationWidth)) && widgetRightWidths[0] > 0)
+        leftLimit -= std::min(widgetRightWidths[0], static_cast<LONG>(std::ceil(28.f * scale))) + edgePadding;
     if (appNameIndex && !centeredAppName)
     {
         auto& nameWidth = widths[*appNameIndex];
         const LONG minimum = std::min(nameWidth, minAppNameWidth);
         LONG available = leftLimit - leftWidth - edgePadding;
-        // Keep the shortcuts and name visible when the readouts need to overflow.
+        // Leave a readable minimum for the name when the leading row needs to scroll.
         if (available < minimum) available = leftLimit - shortcutWidth - edgePadding;
-        nameWidth = available >= minimum ? std::min(nameWidth, available) : 0;
+        nameWidth = available >= minimum ? std::min(nameWidth, available) : minimum;
     }
-    LONG leftCursor = edgePadding;
+    LONG leftContentWidth = 0;
+    for (const auto i : leftIndices) leftContentWidth += widths[i];
+    const RECT leftViewport{edgePadding, 0,
+        edgePadding + std::clamp(leftLimit - edgePadding, 0L, leftContentWidth), viewportHeight};
+    const auto arrangeScroll = [&](StatusBarHorizontalScroll& scroll, RECT viewport, LONG contentWidth,
+        const std::vector<std::size_t>& indices) {
+        std::vector<ScrollAnchor<std::string>::Item> anchors;
+        if (!contentLayout.previewingOrder && !IsRectEmpty(&viewport) && contentWidth > viewport.right - viewport.left)
+        {
+            anchors.reserve(indices.size());
+            int start = 0;
+            for (const auto i : indices)
+            {
+                const int end = start + static_cast<int>(widths[i]);
+                if (end > start)
+                    anchors.push_back({items[i].icon ? items[i].icon->key : items[i].key, start, end});
+                start = end;
+            }
+        }
+        scroll.Arrange(viewport, contentWidth, std::move(anchors), !contentLayout.previewingOrder);
+    };
+    arrangeScroll(contentLayout.left, leftViewport, leftContentWidth, leftIndices);
+    LONG leftCursor = leftViewport.left - contentLayout.left.offset;
     for (const auto i : leftIndices)
-        if (widths[i] > 0 && leftCursor + widths[i] <= leftLimit)
-        { items[i].bounds = {leftCursor, 0, leftCursor + widths[i], viewportHeight}; leftCursor += widths[i]; }
-    // Without a central clock/notification group the pinned tray can use
-    // the center too, but must still leave the left controls their space.
+    {
+        auto& item = items[i];
+        if (!IsRectEmpty(&leftViewport))
+        {
+            item.contentBounds = {leftCursor, 0, leftCursor + widths[i], viewportHeight};
+            if (mergedDock && (!item.widget || isWidgetIcon(item)))
+                item.contentBounds = StatusBarCompactTarget(item.contentBounds, scale, StatusBarMetricUsesTwoLines(item, h, scale));
+            IntersectRect(&item.bounds, &item.contentBounds, &leftViewport);
+        }
+        leftCursor += widths[i];
+    }
+    // When there is no central barrier, reserve the visible left viewport
+    // before allowing the pinned tray to borrow the remaining space.
     if (!mergedDock && (timeNotificationRightAligned || (!clockWidth && !notificationWidth)))
-        trayMinimum = std::max(trayMinimum, leftCursor + edgePadding);
+        trayMinimum = std::max(trayMinimum, leftViewport.right + edgePadding);
     LONG trayEnd = viewportWidth - edgePadding;
     for (const auto i : rightIndices)
         if (!IsRectEmpty(&items[i].bounds)) trayEnd = std::min(trayEnd, items[i].bounds.left);
@@ -815,11 +1424,20 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         if (clockIndex && !IsRectEmpty(&items[*clockIndex].bounds)) trayEnd = std::min(trayEnd, items[*clockIndex].bounds.left);
         if (notificationIndex && !IsRectEmpty(&items[*notificationIndex].bounds)) trayEnd = std::min(trayEnd, items[*notificationIndex].bounds.left);
     }
-    const LONG visibleWidth = std::min(trayWidth, std::max(0L, trayEnd - trayMinimum));
-    RECT trayViewport{trayEnd - visibleWidth, 0, trayEnd, viewportHeight};
+    const auto bands = AllocateStatusBarRightBands(trayEnd - trayMinimum,
+        static_cast<LONG>(std::ceil(28.f * scale)), trayWidth, widgetRightWidths[0], widgetRightWidths[1]);
+    LONG statusEnd = trayEnd;
+    if (trayButton && !IsRectEmpty(&items[*trayButton].bounds))
+    {
+        auto& button = items[*trayButton].bounds;
+        statusEnd = button.right;
+        if (bands.status) OffsetRect(&button, -bands.status, 0);
+    }
+    trayEnd -= bands.status;
+    RECT trayViewport{trayEnd - bands.tray, 0, trayEnd, viewportHeight};
     if (mergedDock) trayViewport = StatusBarCompactTarget(trayViewport, scale, false);
-    scrolling.Arrange(trayViewport, trayWidth);
-    LONG trayCursor = trayViewport.left - scrolling.offset;
+    arrangeScroll(contentLayout.tray, trayViewport, trayWidth, trayIndices);
+    LONG trayCursor = trayViewport.left - contentLayout.tray.offset;
     for (const auto i : trayIndices)
     {
         auto& item = items[i];
@@ -830,27 +1448,74 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
         }
         trayCursor += widths[i];
     }
+    const auto arrangeWidgets = [&](std::size_t band, RECT viewport, StatusBarHorizontalScroll& scrolling) {
+        arrangeScroll(scrolling, viewport, widgetRightWidths[band], widgetRightIndices[band]);
+        LONG cursor = viewport.left - scrolling.offset;
+        for (const auto i : widgetRightIndices[band])
+        {
+            auto& item = items[i];
+            item.contentBounds = {cursor, 0, cursor + widths[i], viewportHeight};
+            if (mergedDock && isWidgetIcon(item))
+                item.contentBounds = StatusBarCompactTarget(item.contentBounds, scale, false);
+            IntersectRect(&item.bounds, &item.contentBounds, &viewport);
+            cursor += widths[i];
+        }
+    };
+    arrangeWidgets(0, {statusEnd - bands.status, 0, statusEnd, viewportHeight}, contentLayout.statusRight);
+    arrangeWidgets(1, {trayViewport.left - bands.dock, 0, trayViewport.left, viewportHeight}, contentLayout.dockRight);
     if (mergedDock)
         for (auto& item : items)
-            item.bounds = StatusBarCompactTarget(item.bounds, scale, item.key == "clock" && twoLineClock);
+            if (!item.widget)
+                item.bounds = StatusBarCompactTarget(item.bounds, scale,
+                    (item.key == "clock" && twoLineClock) || StatusBarMetricUsesTwoLines(item, h, scale));
     // Keep the edge target full-height, including a tall merged Dock strip.
     if (showDesktopIndex) items[*showDesktopIndex].bounds = showDesktopBounds;
     return S_OK;
 }
+std::vector<RECT> StatusBarGameModeMaskBounds(std::span<const StatusBarItem> items, bool mergedDock)
+{
+    if (std::ranges::none_of(items, &StatusBarItem::gameModeMasked)) return {};
+    std::vector<const StatusBarItem*> positioned;
+    positioned.reserve(items.size());
+    for (const auto& item : items)
+        if (!IsRectEmpty(&item.bounds)) positioned.push_back(&item);
+    std::ranges::sort(positioned, {}, [](const auto* item) { return item->bounds.left; });
+
+    std::vector<RECT> masks;
+    const StatusBarItem* previous = nullptr;
+    const auto isDockWidget = [](const auto& item) {
+        return item.widget && IsDockWidgetPosition(item.widget->position);
+    };
+    for (const auto* item : positioned)
+    {
+        if (item->gameModeMasked)
+        {
+            const bool continuesMask = previous && previous->gameModeMasked && previous->left == item->left;
+            if (continuesMask && ((mergedDock && item->left) ||
+                (isDockWidget(*previous) == isDockWidget(*item) &&
+                    item->bounds.left - masks.back().right <= item->bounds.bottom - item->bounds.top)))
+                UnionRect(&masks.back(), &masks.back(), &item->bounds);
+            else
+                masks.push_back(item->bounds);
+        }
+        previous = item;
+    }
+    return masks;
+}
+
 HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, std::vector<StatusBarItem>& items,
     UINT w, UINT h, float scale, const PersonalizationSettings& a, const StatusBarPalette& palette,
     std::optional<std::size_t> hovered, bool keyboardFocusVisible, std::size_t focused, bool mergedDock,
-    bool timeNotificationRightAligned, StatusBarTrayScroll* trayScroll, bool dockQuickSearch, const RECT* updateBounds,
-    StatusBarDrawResources* resources, bool keepPreparedText, bool* frameReusable)
+    bool timeNotificationRightAligned, StatusBarContentLayout* contentLayout, bool dockQuickSearch, const RECT* updateBounds,
+    StatusBarDrawResources* resources, bool keepPreparedText, bool* frameReusable, std::string_view placementKey)
 {
     if (!context || !text || !w || !h || !std::isfinite(scale) || scale <= 0) return E_INVALIDARG;
-    if (updateBounds && !trayScroll) return E_INVALIDARG;
+    if (updateBounds && !contentLayout) return E_INVALIDARG;
     if (resources)
     {
         const auto prepared = resources->Prepare(context, text, scale, items, keepPreparedText);
         if (FAILED(prepared)) return prepared;
     }
-    const bool twoLineClock = StatusBarUsesTwoLineClock(mergedDock);
     const bool hc = palette.highContrast;
     ComPtr<ID2D1SolidColorBrush> brush;
     context->CreateSolidColorBrush(hc ? palette.foreground :
@@ -885,53 +1550,69 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
         std::wstring_view reference = {}) {
         if (!DrawCenteredBarGlyph(context, iconFace.Get(), glyph, glyphFormat->GetFontSize(), bounds, brush.Get(), reference, frameReusable))
         {
-            DrawCenteredBarText(context, text, glyphFormat, glyph, bounds, brush.Get(), false, false, frameReusable);
+            DrawBarText(context, text, glyphFormat, glyph, bounds, brush.Get(), false, DWRITE_TEXT_ALIGNMENT_CENTER, frameReusable);
         }
     };
     format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    const auto readoutDigitAdvance = resources ? resources->readoutDigitAdvance : MeasureReadoutDigitAdvance(text, format.Get());
     if (format && brush)
     {
         format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        StatusBarTrayScroll localScroll;
-        auto& scrolling = trayScroll ? *trayScroll : localScroll;
+        StatusBarContentLayout localLayout;
+        auto& layout = contentLayout ? *contentLayout : localLayout;
         if (!updateBounds)
         {
-            const auto arranged = ArrangeStatusBarContent(text, format.Get(), items, w, h, scale,
-                mergedDock, timeNotificationRightAligned, scrolling, dockQuickSearch, frameReusable);
+            const auto arranged = ArrangeStatusBarContent(text, format.Get(), readoutDigitAdvance, items, w, h, scale,
+                mergedDock, timeNotificationRightAligned, layout, dockQuickSearch, frameReusable);
             if (FAILED(arranged)) return arranged;
         }
-        const RECT trayViewport = scrolling.viewport;
-        const LONG visibleWidth = trayViewport.right - trayViewport.left;
+        const RECT trayViewport = layout.tray.viewport;
         ComPtr<ID2D1SolidColorBrush> hoverBrush;
         context->CreateSolidColorBrush(hc ? palette.highlight :
             D2D1::ColorF(a.contentTheme == 1 ? 0x000000 : 0xffffff, .08f), &hoverBrush);
         if (!hoverBrush && frameReusable) *frameReusable = false;
-        // Mask only icon content, leaving the actual glass/background visible.
-        ComPtr<ID2D1LinearGradientBrush> trayMask;
-        if (!hc && visibleWidth > 0 && scrolling.Maximum() > 0)
-        {
-            const float length = std::min(12.f * scale, visibleWidth * .25f);
-            const float leading = std::min(length, static_cast<float>(scrolling.offset));
-            const float trailing = std::min(length, static_cast<float>(scrolling.Maximum() - scrolling.offset));
+        // Scroll masks affect the section's content inside the same scene,
+        // leaving the continuous glass and background untouched.
+        const auto createScrollMask = [&](const StatusBarHorizontalScroll& scrolling, bool rightSide,
+            ComPtr<ID2D1LinearGradientBrush>& mask) -> HRESULT {
+            const LONG visibleWidth = scrolling.viewport.right - scrolling.viewport.left;
+            if (hc || visibleWidth <= 0 || !scrolling.Maximum()) return S_OK;
+            const float outerFade = std::min(12.f * scale, visibleWidth * .25f);
+            const float innerFade = mergedDock ? std::min(8.f * scale, outerFade) : outerFade;
+            const float leading = std::min(rightSide ? innerFade : outerFade, static_cast<float>(scrolling.offset));
+            const float trailing = std::min(rightSide ? outerFade : innerFade, static_cast<float>(scrolling.Maximum() - scrolling.offset));
             const D2D1_GRADIENT_STOP stops[]{
                 {0, D2D1::ColorF(1, 1, 1, leading > 0 ? 0.f : 1.f)},
                 {leading / visibleWidth, D2D1::ColorF(1, 1, 1, 1)},
                 {1 - trailing / visibleWidth, D2D1::ColorF(1, 1, 1, 1)},
                 {1, D2D1::ColorF(1, 1, 1, trailing > 0 ? 0.f : 1.f)}};
             ComPtr<ID2D1GradientStopCollection> collection;
-            HRESULT hr = context->CreateGradientStopCollection(stops, 4, D2D1_GAMMA_1_0, D2D1_EXTEND_MODE_CLAMP, &collection);
-            if (SUCCEEDED(hr)) hr = context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(
-                D2D1::Point2F(static_cast<float>(trayViewport.left), 0),
-                D2D1::Point2F(static_cast<float>(trayViewport.right), 0)), collection.Get(), &trayMask);
+            const auto hr = context->CreateGradientStopCollection(stops, 4, D2D1_GAMMA_1_0,
+                D2D1_EXTEND_MODE_CLAMP, &collection);
             if (FAILED(hr)) return hr;
-        }
-        bool trayLayer = false;
+            return context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(
+                D2D1::Point2F(static_cast<float>(scrolling.viewport.left), 0),
+                D2D1::Point2F(static_cast<float>(scrolling.viewport.right), 0)), collection.Get(), &mask);
+        };
+        ComPtr<ID2D1LinearGradientBrush> trayMask, leftMask, statusRightMask, dockRightMask;
+        auto maskResult = createScrollMask(layout.tray, true, trayMask);
+        if (SUCCEEDED(maskResult)) maskResult = createScrollMask(layout.left, false, leftMask);
+        if (SUCCEEDED(maskResult)) maskResult = createScrollMask(layout.statusRight, true, statusRightMask);
+        if (SUCCEEDED(maskResult)) maskResult = createScrollMask(layout.dockRight, true, dockRightMask);
+        if (FAILED(maskResult)) return maskResult;
+        const StatusBarHorizontalScroll* activeScroll = nullptr;
         for (auto& item : items)
         {
-            if (trayLayer && !item.icon) { context->PopLayer(); trayLayer = false; }
+            const auto* itemScroll = item.icon ? &layout.tray :
+                !IsRectEmpty(&item.contentBounds) ? &layout.left : nullptr;
+            if (item.widget && !item.left)
+                itemScroll = item.widget->position == WidgetBarPosition::StatusTrailing ? &layout.statusRight : &layout.dockRight;
+            if (activeScroll && activeScroll != itemScroll) { context->PopLayer(); activeScroll = nullptr; }
             // No glyph, separator, hover fill or focus outline for this target.
-            if (item.action == StatusBarAction::ShowDesktop || IsRectEmpty(&item.bounds))
+            if (item.action == StatusBarAction::ShowDesktop || IsRectEmpty(&item.bounds) ||
+                item.gameModeMasked || (item.widget && item.widget->id.empty()) ||
+                (!placementKey.empty() && item.key == placementKey))
             {
 
                 continue;
@@ -942,15 +1623,19 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                 const auto painted = StatusBarItemPaintBounds(item, scale, trayViewport);
                 if (!IntersectRect(&intersection, &painted, updateBounds)) continue;
             }
-            if (item.icon && !trayLayer)
+            if (itemScroll && !activeScroll && (item.icon || itemScroll->Maximum()))
             {
-                const auto clip = D2D1::RectF(static_cast<float>(trayViewport.left), static_cast<float>(trayViewport.top),
-                    static_cast<float>(trayViewport.right), static_cast<float>(trayViewport.bottom));
+                const auto viewport = itemScroll->viewport;
+                const auto clip = D2D1::RectF(static_cast<float>(viewport.left), static_cast<float>(viewport.top),
+                    static_cast<float>(viewport.right), static_cast<float>(viewport.bottom));
+                auto* mask = itemScroll == &layout.tray ? trayMask.Get() :
+                    itemScroll == &layout.statusRight ? statusRightMask.Get() :
+                    itemScroll == &layout.dockRight ? dockRightMask.Get() : leftMask.Get();
                 context->PushLayer(D2D1::LayerParameters1(clip, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                    D2D1::Matrix3x2F::Identity(), 1.f, trayMask.Get()), nullptr);
-                trayLayer = true;
+                    D2D1::Matrix3x2F::Identity(), 1.f, mask), nullptr);
+                activeScroll = itemScroll;
             }
-            const auto bounds = item.icon ? item.contentBounds : item.bounds;
+            const auto bounds = itemScroll ? item.contentBounds : item.bounds;
             const auto rect = D2D1::RectF(static_cast<float>(bounds.left), static_cast<float>(bounds.top),
                 static_cast<float>(bounds.right), static_cast<float>(bounds.bottom));
             const auto inset = D2D1::RoundedRect(D2D1::RectF(rect.left + 2 * scale, rect.top + 3 * scale,
@@ -960,7 +1645,9 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
             if (hover && hoverBrush) context->FillRoundedRectangle(inset, hoverBrush.Get());
             brush->SetColor(hc && hover ? palette.highlightText : hc ? palette.foreground :
                 D2D1::ColorF(a.contentTheme == 1 ? 0x202020 : 0xf4f4f4));
-            if (item.icon || item.inputIcon)
+            if (item.widget && item.widget->render)
+                item.widget->render(context, bounds);
+            else if (item.icon || item.inputIcon)
             {
                 bool bitmapDrawn = false;
                 const auto width = item.icon ? item.icon->width : item.inputIcon->width;
@@ -1048,9 +1735,9 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                         brush->SetColor(color);
                     }
                     if (!item.batteryPercentageText.empty())
-                        DrawCenteredBarText(context, text, format.Get(), item.batteryPercentageText,
+                        DrawBarText(context, text, format.Get(), item.batteryPercentageText,
                             D2D1::RectF(rect.left + 84.f * scale, rect.top, rect.right - 4.f * scale, rect.bottom),
-                            brush.Get(), true, false, frameReusable);
+                            brush.Get(), true, DWRITE_TEXT_ALIGNMENT_CENTER, frameReusable);
                 }
                 else if (!item.glyph.empty() && iconFormat)
                 {
@@ -1093,16 +1780,29 @@ HRESULT DrawStatusBarContent(ID2D1DeviceContext* context, IDWriteFactory* text, 
                         textRect.left += kTextInset * scale;
                         textRect.right -= kTextInset * scale;
                     }
-                    const auto displayed = item.key == "clock" ? StatusBarClockDisplay(item.text, twoLineClock) : item.text;
-                    DrawCenteredBarText(context, text, format.Get(), displayed, textRect, brush.Get(),
-                        appName || item.key == "clock" || item.key == "cpu" || item.key == "memory" ||
-                        item.key == "gpu" || item.key == "traffic", mergedClock, frameReusable, appName);
+                    const bool metric = !item.readings.empty();
+                    const auto spacing = metric ? MeasureReadoutSpacing(text, format.Get(), item, readoutDigitAdvance, frameReusable)
+                        : ReadoutSpacing{};
+                    if (StatusBarMetricUsesTwoLines(item, h, scale))
+                        DrawStatusBarReadoutRows(context, text, format.Get(), brush.Get(), spacing,
+                            item, textRect, scale, frameReusable);
+                    else
+                        DrawBarText(context, text, format.Get(), StatusBarDisplayText(item, h, scale, mergedDock),
+                            textRect, brush.Get(), metric || appName || item.key == "clock",
+                            metric ? DWRITE_TEXT_ALIGNMENT_LEADING : mergedClock ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_CENTER,
+                            frameReusable, appName, spacing);
                 }
             }
             if (keyboardFocusVisible && &item == &items[std::min(focused, items.size() - 1)])
                 context->DrawRoundedRectangle(inset, brush.Get(), 1.f);
         }
-        if (trayLayer) context->PopLayer();
+        if (activeScroll) context->PopLayer();
+        for (const auto& mask : StatusBarGameModeMaskBounds(items, mergedDock))
+        {
+            RECT dirty{};
+            if (!updateBounds || IntersectRect(&dirty, &mask, updateBounds))
+                DrawGameModeBarMask(context, text, mask, 0.f, scale, a.contentTheme == 1, hc);
+        }
     }
     return S_OK;
 }
@@ -1173,9 +1873,24 @@ RECT StatusBarTrayScrollDamage(const std::vector<StatusBarItem>& items,
 }
 
 void DrawStatusBarDropIndicator(ID2D1DeviceContext* context, const std::optional<RECT>& indicator,
-    const PersonalizationSettings& appearance, const StatusBarPalette& palette, UINT dpi)
+    const PersonalizationSettings& appearance, const StatusBarPalette& palette, UINT dpi,
+    StatusBarDropIndicatorStyle indicatorStyle)
 {
     if (!context || !indicator) return;
+    if (indicatorStyle == StatusBarDropIndicatorStyle::WidgetStack && !palette.highContrast)
+    {
+        DrawBarWidgetStackPlacementFrame(context, *indicator, dpi);
+        return;
+    }
+    if (indicatorStyle != StatusBarDropIndicatorStyle::Tray)
+    {
+        const bool filled = indicatorStyle == StatusBarDropIndicatorStyle::Widget ||
+            indicatorStyle == StatusBarDropIndicatorStyle::WidgetStack;
+        DrawBarWidgetPlacementFrame(context, *indicator, dpi,
+            palette.highContrast ? palette.highlight : kBarWidgetPlacementStroke,
+            filled ? kBarWidgetPlacementFillOpacity : 0.f);
+        return;
+    }
     ComPtr<ID2D1SolidColorBrush> brush;
     if (SUCCEEDED(context->CreateSolidColorBrush(palette.highContrast ? palette.highlight :
         D2D1::ColorF(appearance.contentTheme == 1 ? 0x202020 : 0xf4f4f4), &brush)))
@@ -1192,8 +1907,9 @@ HRESULT DrawStatusBarContentRegion(ID2D1DeviceContext* context, POINT offset, ID
     std::vector<StatusBarItem>& items, const RECT& region, UINT width, UINT height, float scale,
     const PersonalizationSettings& appearance, const StatusBarPalette& palette,
     std::optional<std::size_t> hovered, bool keyboardFocusVisible, std::size_t focused,
-    bool mergedDock, StatusBarTrayScroll& trayScroll, const std::optional<RECT>& indicator, UINT dpi,
-    StatusBarDrawResources* resources, bool* frameReusable, bool keepPreparedText)
+    bool mergedDock, StatusBarContentLayout& contentLayout, const std::optional<RECT>& indicator, UINT dpi,
+    StatusBarDrawResources* resources, bool* frameReusable, bool keepPreparedText,
+    StatusBarDropIndicatorStyle indicatorStyle, std::string_view placementKey)
 {
     context->SetDpi(96, 96);
     context->SetTransform(D2D1::Matrix3x2F::Translation(
@@ -1204,8 +1920,9 @@ HRESULT DrawStatusBarContentRegion(ID2D1DeviceContext* context, POINT offset, ID
         static_cast<float>(region.right), static_cast<float>(region.bottom)), D2D1_ANTIALIAS_MODE_ALIASED);
     context->Clear(D2D1::ColorF(0, 0.f));
     const auto result = DrawStatusBarContent(context, text, items, width, height, scale,
-        appearance, palette, hovered, keyboardFocusVisible, focused, mergedDock, false, &trayScroll, true, &region, resources, keepPreparedText, frameReusable);
-    DrawStatusBarDropIndicator(context, indicator, appearance, palette, dpi);
+        appearance, palette, hovered, keyboardFocusVisible, focused, mergedDock, false, &contentLayout, true,
+        &region, resources, keepPreparedText, frameReusable, placementKey);
+    DrawStatusBarDropIndicator(context, indicator, appearance, palette, dpi, indicatorStyle);
     context->PopAxisAlignedClip();
     return result;
 }
@@ -1214,7 +1931,7 @@ HRESULT DrawStatusBarContentUpdate(IDCompositionSurface* surface, IDWriteFactory
     std::vector<StatusBarItem>& items, RECT region, UINT width, UINT height, float scale,
     const PersonalizationSettings& appearance, const StatusBarPalette& palette,
     std::optional<std::size_t> hovered, bool keyboardFocusVisible, std::size_t focused,
-    bool mergedDock, StatusBarTrayScroll& trayScroll, const std::optional<RECT>& indicator, UINT dpi,
+    bool mergedDock, StatusBarContentLayout& contentLayout, const std::optional<RECT>& indicator, UINT dpi,
     StatusBarDrawResources* resources, bool* frameReusable, bool keepPreparedText)
 {
     if (!surface) return E_INVALIDARG;
@@ -1225,7 +1942,7 @@ HRESULT DrawStatusBarContentUpdate(IDCompositionSurface* surface, IDWriteFactory
         ? "surface.begin.success" : "surface.begin.failure", {}, 1);
     if (FAILED(begin)) return begin;
     const auto result = DrawStatusBarContentRegion(context.Get(), offset, text, items, region, width, height,
-        scale, appearance, palette, hovered, keyboardFocusVisible, focused, mergedDock, trayScroll,
+        scale, appearance, palette, hovered, keyboardFocusVisible, focused, mergedDock, contentLayout,
         indicator, dpi, resources, frameReusable, keepPreparedText);
     context.Reset();
     const auto ended = surface->EndDraw();
@@ -1238,14 +1955,14 @@ HRESULT DrawStatusBarContentUpdates(IDCompositionSurface* surface, IDWriteFactor
     std::vector<StatusBarItem>& items, std::span<const RECT> damage, UINT width, UINT height, float scale,
     const PersonalizationSettings& appearance, const StatusBarPalette& palette,
     std::optional<std::size_t> hovered, bool keyboardFocusVisible, std::size_t focused,
-    bool mergedDock, StatusBarTrayScroll& trayScroll, const std::optional<RECT>& indicator, UINT dpi,
+    bool mergedDock, StatusBarContentLayout& contentLayout, const std::optional<RECT>& indicator, UINT dpi,
     StatusBarDrawResources* resources, bool* frameReusable)
 {
     if (!surface) return E_INVALIDARG;
     for (const auto& region : damage)
     {
         const auto result = DrawStatusBarContentUpdate(surface, text, items, region, width, height, scale,
-            appearance, palette, hovered, keyboardFocusVisible, focused, mergedDock, trayScroll,
+            appearance, palette, hovered, keyboardFocusVisible, focused, mergedDock, contentLayout,
             indicator, dpi, resources, frameReusable, true);
         if (FAILED(result)) return result;
     }
@@ -1255,14 +1972,14 @@ HRESULT DrawStatusBarHoverUpdate(IDCompositionSurface* surface, IDWriteFactory* 
     std::vector<StatusBarItem>& items, const std::array<RECT, 2>& damage,
     UINT width, UINT height, float scale, const PersonalizationSettings& appearance,
     const StatusBarPalette& palette, std::optional<std::size_t> hovered,
-    bool keyboardFocusVisible, std::size_t focused, bool mergedDock, StatusBarTrayScroll& trayScroll,
+    bool keyboardFocusVisible, std::size_t focused, bool mergedDock, StatusBarContentLayout& contentLayout,
     StatusBarDrawResources* resources, bool* frameReusable)
 {
     if (!surface) return E_INVALIDARG;
     for (const RECT& region : damage)
     {
         const auto result = DrawStatusBarContentUpdate(surface, text, items, region, width, height, scale,
-            appearance, palette, hovered, keyboardFocusVisible, focused, mergedDock, trayScroll, {}, 96, resources, frameReusable);
+            appearance, palette, hovered, keyboardFocusVisible, focused, mergedDock, contentLayout, {}, 96, resources, frameReusable);
         if (FAILED(result)) return result;
     }
     return S_OK;
@@ -1276,25 +1993,92 @@ PersonalizationSettings StatusBarFillAppearance(const PersonalizationSettings& a
     fill.widgetEdgeHighlightEnabled = false;
     return fill;
 }
+namespace
+{
+void DrawStatusBarGlassEdgeTint(ID2D1DeviceContext* context, RECT frame,
+    const PersonalizationSettings& appearance, float scale, widget_preview::HighlightEdge edge,
+    const std::vector<RECT>& segments)
+{
+    if (segments.empty() || appearance.panelGradient.enabled || appearance.glassBlurRadius <= 0.f) return;
+
+    // Fade in the existing dark tint where the neighboring window contributes
+    // most strongly. Bright tints would add to the light band.
+    const float tintLuminance = 0.2126f * appearance.widgetBgR + 0.7152f * appearance.widgetBgG +
+        0.0722f * appearance.widgetBgB;
+    const float opacity = std::min(appearance.widgetAlpha, 0.24f) *
+        (1.f - std::clamp(tintLuminance, 0.f, 1.f));
+    if (opacity <= 0.001f) return;
+
+    const D2D1_RECT_F bounds = ToD2DRect(frame);
+    using widget_preview::HighlightEdge;
+    const bool vertical = edge == HighlightEdge::Left || edge == HighlightEdge::Right;
+    const float thickness = vertical ? bounds.right - bounds.left : bounds.bottom - bounds.top;
+    const float depth = std::min(14.f * scale, thickness / 2.f);
+    if (depth <= 0.f) return;
+
+    D2D1_POINT_2F start{}, end{};
+    switch (edge)
+    {
+    case HighlightEdge::Top: start.y = bounds.top; end.y = bounds.top + depth; break;
+    case HighlightEdge::Right: start.x = bounds.right; end.x = bounds.right - depth; break;
+    case HighlightEdge::Left: start.x = bounds.left; end.x = bounds.left + depth; break;
+    default: start.y = bounds.bottom; end.y = bounds.bottom - depth; break;
+    }
+
+    const D2D1_GRADIENT_STOP colors[]{
+        {0.f, D2D1::ColorF(appearance.widgetBgR, appearance.widgetBgG, appearance.widgetBgB, opacity)},
+        {1.f, D2D1::ColorF(appearance.widgetBgR, appearance.widgetBgG, appearance.widgetBgB, 0.f)}};
+    ComPtr<ID2D1GradientStopCollection> stops;
+    if (FAILED(context->CreateGradientStopCollection(colors, 2, &stops))) return;
+    ComPtr<ID2D1LinearGradientBrush> tint;
+    if (FAILED(context->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(start, end), stops.Get(), &tint))) return;
+    for (const auto& segment : segments)
+        context->FillRectangle(ToD2DRect(segment), tint.Get());
+}
+}
+
 void DrawStatusBarEdge(ID2D1DeviceContext* context, RECT frame, const PersonalizationSettings& appearance,
-    float scale, DockPosition position, RECT adjacentDock)
+    float scale, DockPosition position, RECT adjacentDock, bool softenGlassEdge, RECT dockLighting)
 {
     if (!context || IsRectEmpty(&frame)) return;
     const auto segments = StatusBarEdgeSegments(frame, position, adjacentDock);
+    using widget_preview::HighlightEdge;
+    const auto edge = position == DockPosition::Bottom ? HighlightEdge::Top :
+        position == DockPosition::Left ? HighlightEdge::Right :
+        position == DockPosition::Right ? HighlightEdge::Left : HighlightEdge::Bottom;
+    if (softenGlassEdge)
+        DrawStatusBarGlassEdgeTint(context, frame, appearance, scale, edge, segments);
     if (appearance.widgetEdgeHighlightEnabled && appearance.widgetEdgeHighlightStrength > .0005f)
     {
-        using widget_preview::HighlightEdge;
-        const auto edge = position == DockPosition::Bottom ? HighlightEdge::Top :
-            position == DockPosition::Left ? HighlightEdge::Right :
-            position == DockPosition::Right ? HighlightEdge::Left : HighlightEdge::Bottom;
-        for (const auto& segment : segments)
+        RECT lightingBounds{};
+        if (StatusBarTouchesDock(frame, position, dockLighting))
+            UnionRect(&lightingBounds, &frame, &dockLighting);
+        const bool touches = StatusBarTouchesDock(frame, position, adjacentDock);
+        const bool vertical = edge == HighlightEdge::Left || edge == HighlightEdge::Right;
+        for (auto segment : segments)
         {
+            if (touches)
+            {
+                // The perpendicular rim is drawn inside the adjoining Dock.
+                // Carry this rim one physical pixel past the cut to meet it.
+                if (vertical && adjacentDock.bottom - adjacentDock.top > 1)
+                {
+                    if (segment.top > frame.top) --segment.top;
+                    if (segment.bottom < frame.bottom) ++segment.bottom;
+                }
+                if (!vertical && adjacentDock.right - adjacentDock.left > 1)
+                {
+                    if (segment.left > frame.left) --segment.left;
+                    if (segment.right < frame.right) ++segment.right;
+                }
+            }
             const ScopedIconBackdropClip highlightClip(context, segment);
             context->PushAxisAlignedClip(D2D1::RectF(static_cast<float>(segment.left), static_cast<float>(segment.top),
                 static_cast<float>(segment.right), static_cast<float>(segment.bottom)), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             (void)widget_preview::DrawEdgeHighlight(context, frame, 0,
                 D2D1::ColorF(appearance.widgetBgR, appearance.widgetBgG, appearance.widgetBgB, appearance.widgetAlpha),
-                appearance.widgetEdgeHighlightWidth * scale, appearance.widgetEdgeHighlightStrength, appearance.edgeLight, edge);
+                appearance.widgetEdgeHighlightWidth * scale, appearance.widgetEdgeHighlightStrength,
+                appearance.edgeLight, edge, true, &lightingBounds);
             context->PopAxisAlignedClip();
         }
     }

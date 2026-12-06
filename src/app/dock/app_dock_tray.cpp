@@ -123,9 +123,17 @@ bool DesktopApp::IsDockCollectionPopup() const
     return type == DesktopWidgetType::Collection || type == DesktopWidgetType::CollectionGroup;
 }
 
-bool DesktopApp::TryActivateDockCollectionTray(size_t itemIndex, POINT point, bool closeAfterLaunch)
+bool DesktopApp::IsDockCollectionLaunchSource(std::uint32_t generation) const
 {
-    if (!IsDockCollectionPopup() || itemIndex >= items_.size() || !dockTrayService_ ||
+    return (IsDockCollectionPopup() && generation == floatingPopupMouseHookGeneration_) ||
+        dockCollectionMouseLeaveGeneration_ == generation;
+}
+
+bool DesktopApp::TryActivateDockCollectionTray(size_t itemIndex, POINT point, bool closeAfterLaunch,
+    std::optional<std::uint32_t> collectionGeneration)
+{
+    const auto generation = collectionGeneration.value_or(floatingPopupMouseHookGeneration_);
+    if (!IsDockCollectionLaunchSource(generation) || itemIndex >= items_.size() || !dockTrayService_ ||
         !generalSettings_.dockEnabled || exitRequested_) return false;
     const auto& item = items_[itemIndex];
     const auto* extension = PathFindExtensionW(item.parsingName.c_str());
@@ -139,7 +147,7 @@ bool DesktopApp::TryActivateDockCollectionTray(size_t itemIndex, POINT point, bo
     const POINT screenPoint{point.x + virtualLeft_, point.y + virtualTop_};
     const auto lookup = dockAppIdentityCache_.Read(sourceKey, stamp);
     if (lookup.value && lookup.sameSourceVersion)
-        return TryActivateDockTray(*lookup.value, itemIndex, {}, screenPoint, closeAfterLaunch);
+        return TryActivateDockTray(*lookup.value, itemIndex, {}, screenPoint, closeAfterLaunch, generation);
     const auto snapshot = dockTrayService_->Current();
     // A path rule can name the launcher while the icon belongs to its payload.
     const bool mayMatchPayload = std::ranges::any_of(dockSettings_.trayApplications, [](const auto& rule) {
@@ -151,7 +159,6 @@ bool DesktopApp::TryActivateDockCollectionTray(size_t itemIndex, POINT point, bo
             !(icon.state & NIS_HIDDEN) && icon.callback && icon.identity.window && icon.identity.process;
     })) return false;
 
-    const auto generation = floatingPopupMouseHookGeneration_;
     const auto interaction = selectionController_.InteractionRevision();
     return dockIdentityWork_.Submit(L"dock-tray-collection:" + std::to_wstring(generation) + L":" +
         std::to_wstring(interaction) + L":" + sourceKey,
@@ -161,12 +168,15 @@ bool DesktopApp::TryActivateDockCollectionTray(size_t itemIndex, POINT point, bo
             const size_t index = FindItemIndexByKey(key);
             if (index >= items_.size() || items_[index].parsingName != path ||
                 snowdesktop::shell_icon_request::Stamp(items_[index]) != stamp) return;
-            if (!dockAppIdentityCache_.Publish(sourceKey, ticket, identity) ||
-                exitRequested_ || !IsDockCollectionPopup() ||
-                generation != floatingPopupMouseHookGeneration_ ||
+            const bool identityCurrent = dockAppIdentityCache_.Publish(sourceKey, ticket, identity);
+            if (exitRequested_ || !IsDockCollectionLaunchSource(generation) ||
                 interaction != selectionController_.InteractionRevision() || HasActiveContextMenuSession()) return;
-            if (!TryActivateDockTray(identity, index, {}, screenPoint, closeAfterLaunch) &&
-                LaunchDesktopItem(index) && closeAfterLaunch)
+            // Refresh can retire the identity cache independently of this
+            // launch request. The current item still has a normal Shell open.
+            if (identityCurrent && TryActivateDockTray(identity, index, {}, screenPoint, closeAfterLaunch, generation))
+                return;
+            if (LaunchDesktopItem(index) && closeAfterLaunch &&
+                IsDockCollectionPopup() && generation == floatingPopupMouseHookGeneration_)
             {
                 ClearSelection();
                 CloseCollectionPopup();
@@ -174,32 +184,39 @@ bool DesktopApp::TryActivateDockCollectionTray(size_t itemIndex, POINT point, bo
         }, hwnd_, kBackgroundShellReadyMessage);
 }
 
-bool DesktopApp::ActivateDockTrayTarget(const tray::Icon& target, const DockAppIdentity& identity,
+tray::ActivationDelivery DesktopApp::ActivateDockTrayTarget(const tray::Icon& target, const DockAppIdentity& identity,
     size_t itemIndex, RECT anchor, bool context, bool animateDockLaunch)
 {
     const auto service = dockTrayService_;
     if (exitRequested_ || !generalSettings_.dockEnabled || !service ||
-        !rules::IsCurrentTarget(service->Current(), target)) return false;
+        !rules::IsCurrentTarget(service->Current(), target)) return tray::ActivationDelivery::None;
     const auto* current = rules::TargetRule(dockSettings_.trayApplications, identity.executablePath,
         target.application, identity.validatedPayloadPaths);
-    if (!current || !current->enabled) return false;
+    if (!current || !current->enabled) return tray::ActivationDelivery::None;
     const POINT point = Center(anchor);
     if (context)
     {
         const HWND owner = ShellLaunchOwnerHwnd();
-        return service->Activate(target.key, tray::Activation::RightDown, point, {owner, owner}, anchor, target.identity) &&
-            service->Activate(target.key, tray::Activation::RightUp, point, {owner, owner}, anchor, target.identity);
+        if (!service->Activate(target.key, tray::Activation::RightDown, point, {owner, owner}, anchor, target.identity))
+            return tray::ActivationDelivery::None;
+        return service->Activate(target.key, tray::Activation::RightUp, point, {owner, owner}, anchor, target.identity)
+            ? tray::ActivationDelivery::Complete : tray::ActivationDelivery::Partial;
     }
-    if (animateDockLaunch) StartDockLaunchBounce(itemIndex);
-    const bool accepted = service->ActivatePrimary(target.key, current->doubleClick, point, {}, anchor, target.identity);
-    if (accepted) RecordDockItemUsage(itemIndex);
-    return accepted;
+    const auto delivery = service->ActivatePrimary(target.key, current->doubleClick, point, {}, anchor, target.identity);
+    if (delivery == tray::ActivationDelivery::Complete)
+    {
+        if (animateDockLaunch) StartDockLaunchBounce(itemIndex);
+        RecordDockItemUsage(itemIndex);
+    }
+    return delivery;
 }
 
 bool DesktopApp::TryActivateDockTray(const DockAppIdentity& identity, size_t itemIndex,
-    std::optional<RECT> dockAnchor, std::optional<POINT> collectionPoint, bool closeCollectionAfterLaunch)
+    std::optional<RECT> dockAnchor, std::optional<POINT> collectionPoint, bool closeCollectionAfterLaunch,
+    std::optional<std::uint32_t> collectionGeneration)
 {
     const bool directDockItem = !collectionPoint;
+    const auto generation = collectionGeneration.value_or(floatingPopupMouseHookGeneration_);
     const auto* rule = rules::FindRule(dockSettings_.trayApplications, identity.executablePath);
     if (itemIndex >= items_.size() || !generalSettings_.dockEnabled || exitRequested_ || !rule || !rule->enabled ||
         !snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::Tray)) return false;
@@ -242,7 +259,8 @@ bool DesktopApp::TryActivateDockTray(const DockAppIdentity& identity, size_t ite
         anchor = {point.x, point.y, point.x + 1, point.y + 1};
     }
     const auto closeAfterLaunch = [&](bool accepted) {
-        if (accepted && closeCollectionAfterLaunch)
+        if (accepted && closeCollectionAfterLaunch && IsDockCollectionPopup() &&
+            generation == floatingPopupMouseHookGeneration_)
         {
             ClearSelection();
             CloseCollectionPopup();
@@ -250,14 +268,14 @@ bool DesktopApp::TryActivateDockTray(const DockAppIdentity& identity, size_t ite
     };
     if (targets.size() == 1)
     {
-        closeAfterLaunch(ActivateDockTrayTarget(targets.front(), identity, itemIndex, anchor, false, directDockItem));
-        return true;
+        const auto delivery = ActivateDockTrayTarget(targets.front(), identity, itemIndex, anchor, false, directDockItem);
+        closeAfterLaunch(delivery == tray::ActivationDelivery::Complete);
+        return delivery != tray::ActivationDelivery::None;
     }
 
     const auto itemKey = DockItemWindowKey(items_[itemIndex]);
     const auto launchPath = items_[itemIndex].parsingName;
     const auto stamp = snowdesktop::shell_icon_request::Stamp(items_[itemIndex]);
-    const auto generation = floatingPopupMouseHookGeneration_;
     const auto fallback = items_[itemIndex].name.empty() ? rules::ExecutableName(identity.executablePath) : items_[itemIndex].name;
 
     const POINT point = Center(anchor);
@@ -336,8 +354,7 @@ bool DesktopApp::TryActivateDockTray(const DockAppIdentity& identity, size_t ite
     DestroyMenu(accountMenu);
     ClearMenuIcons();
 
-    if (!command || exitRequested_ || (!directDockItem &&
-        (!IsDockCollectionPopup() || generation != floatingPopupMouseHookGeneration_))) return true;
+    if (!command || exitRequested_ || (!directDockItem && !IsDockCollectionLaunchSource(generation))) return true;
     const size_t currentItem = FindItemIndexByKey(itemKey);
     if (currentItem >= items_.size() || items_[currentItem].parsingName != launchPath ||
         snowdesktop::shell_icon_request::Stamp(items_[currentItem]) != stamp) return true;
@@ -353,9 +370,15 @@ bool DesktopApp::TryActivateDockTray(const DockAppIdentity& identity, size_t ite
         ActivateOrToggleDockItem(currentItem);
     else
     {
-        const bool accepted = ActivateDockTrayTarget(targets[selected - kFirstAccount], identity,
+        const auto delivery = ActivateDockTrayTarget(targets[selected - kFirstAccount], identity,
             currentItem, context ? contextAnchor : anchor, context, directDockItem);
-        if (!context) closeAfterLaunch(accepted);
+        if (!context)
+        {
+            const bool accepted = delivery == tray::ActivationDelivery::None
+                ? LaunchDesktopItem(currentItem, directDockItem, false)
+                : delivery == tray::ActivationDelivery::Complete;
+            closeAfterLaunch(accepted);
+        }
     }
     return true;
 }

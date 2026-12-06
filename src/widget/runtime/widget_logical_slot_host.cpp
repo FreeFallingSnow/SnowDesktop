@@ -1,4 +1,5 @@
 #include "widget/runtime/widget_engine.h"
+#include "widget/tasks/widget_app_task_executor.h"
 #include "widget/view/widget_render_host_context.h"
 #include "widget/view/widget_host_input_support.h"
 #include "widget/view/widget_surface_host.h"
@@ -128,8 +129,7 @@ WidgetEngine::RuntimeLogicalSlotSurface(const std::wstring& widgetId,
         [&widgetId](const LuaWidget& candidate) {
             return candidate.widgetId == widgetId;
         });
-    if (widget == widgets_.end() || widget->preview || !widget->valid ||
-        !widget->viewTree)
+    if (widget == widgets_.end() || widget->preview || !widget->valid)
         return std::nullopt;
 
     const auto declaration = widget->logicalSlots.Declarations().find(slotId);
@@ -149,6 +149,13 @@ WidgetEngine::RuntimeLogicalSlotSurface(const std::wstring& widgetId,
     result.accepts = declaration->second.accepts;
     result.replacePolicy = declaration->second.replacePolicy;
 
+    if (declaration->second.desktopDropTarget)
+    {
+        if (!widget->desktopVisible || IsRectEmpty(&widget->lastBounds)) return std::nullopt;
+        result.bounds = widget->lastBounds;
+        return result;
+    }
+    if (!widget->viewTree) return std::nullopt;
     const auto collect = [&](const auto& self,
         const ViewNode& node) -> bool {
         if (!node.visible || node.visibility ==
@@ -287,9 +294,133 @@ bool WidgetEngine::RuntimeBindHostLogicalSlot(
     return true;
 }
 
+const snowdesktop::widget_runtime::LogicalSlotSnapshot* WidgetEngine::CollectionPresentation(
+    const std::wstring& id, std::uint64_t token) const
+{
+    const auto at = FindWidget(id);
+    if (at < 0) return nullptr;
+    const auto& widget = widgets_[at];
+    return widget.runtimeToken == token && widget.manifest.extendsCollection && (widget.nativeCollectionAttached || widget.preview)
+        ? &widget.collectionPresentation : nullptr;
+}
+
+void WidgetEngine::SyncCollectionPresentation(const std::wstring& id, const std::wstring& ownerId,
+    size_t count, std::uint64_t layoutRevision,
+    const std::function<const std::wstring&(size_t)>& keyAt,
+    const std::function<LuaDesktopItemInfo(size_t, const std::wstring&, LuaCollectionIconSource&)>& resolve)
+{
+    const auto at = FindWidget(id);
+    if (at < 0) return;
+    auto& widget = widgets_[at];
+    if (!widget.manifest.extendsCollection || widget.preview) return;
+    widget.nativeCollectionAttached = true;
+    const bool ownerChanged = widget.collectionOwnerId != ownerId;
+    if (!ownerChanged && widget.collectionLayoutRevision == layoutRevision &&
+        widget.collectionShellRevision == desktopDataRevision_ &&
+        widget.collectionKeys.size() == count)
+    {
+        size_t row = 0;
+        while (row < count && widget.collectionKeys[row] == keyAt(row)) ++row;
+        if (row == count) return;
+    }
+    if (ownerChanged) widget.collectionOwnerId = ownerId;
+    widget.collectionLayoutRevision = layoutRevision;
+    widget.collectionShellRevision = desktopDataRevision_;
+    widget.collectionKeys.clear();
+    widget.collectionKeys.reserve(count);
+    widget.collectionIcons.clear();
+    const bool styled = WidgetDeclaresFeature(widget, "draw.icon.desktopAppearance");
+    if (styled) widget.collectionIcons.reserve(count);
+    std::vector<snowdesktop::widget_runtime::LogicalSlotItem> members;
+    members.reserve(count);
+    for (size_t row = 0; row < count; ++row)
+    {
+        const auto& key = keyAt(row);
+        widget.collectionKeys.push_back(key);
+        LuaCollectionIconSource icon;
+        const auto info = resolve(row, key, icon);
+        if (info.path.empty()) continue;
+        const auto ref = snowdesktop::widget_runtime::MakeWidgetItemReference("collection.renderer", WideToUtf8(key));
+        if (styled)
+        {
+            icon.key = key;
+            widget.collectionIcons.try_emplace(ref, std::move(icon));
+        }
+        members.push_back({ref, ref, "desktop.item", info.title, "collection", info.type, info.path, true});
+    }
+    auto& snapshot = widget.collectionPresentation;
+    if (!ownerChanged && snapshot.items == members) return;
+    for (const auto& previous : snapshot.items) widget.itemReferences.erase(previous.reference);
+    snapshot.items = std::move(members);
+    ++snapshot.revision;
+    for (const auto& member : snapshot.items)
+        widget.itemReferences.insert_or_assign(member.reference, LuaWidget::ItemReference{
+            member.target, "collection.renderer", snapshot.revision, member.title,
+            member.source, member.type, member.kind, false, true});
+}
+
+bool WidgetEngine::DrawNativeCollectionIcon(const std::wstring& id, std::uint64_t token, const std::string& reference,
+    ID2D1DeviceContext* context, RECT bounds, RECT clip, float opacity,
+    LuaCollectionIconPass pass, ID2D1Bitmap* fallback) const
+{
+    if (!collectionIconPaint_) return false;
+    const auto index = FindWidget(id);
+    if (index < 0 || widgets_[index].runtimeToken != token || widgets_[index].preview) return false;
+    const auto& widget = widgets_[index];
+    if (pass == LuaCollectionIconPass::Depth)
+    {
+        if (!WidgetDeclaresFeature(widget, "draw.icon.depthBackdrop")) return false;
+    }
+    else if (pass != LuaCollectionIconPass::Paint && !WidgetDeclaresFeature(widget, "draw.icon.sceneBackdrop"))
+    {
+        return false;
+    }
+    const auto& icons = widget.collectionIcons;
+    const auto icon = icons.find(reference);
+    return icon != icons.end() && collectionIconPaint_(context, icon->second, bounds, clip, opacity, pass, fallback);
+}
+
+bool WidgetEngine::OpenNativeCollection(const std::wstring& id, std::uint64_t token, std::string& error)
+{
+    const auto index = FindWidget(id);
+    if (!CollectionPresentation(id, token)) error = "collectionRequired";
+    else if (widgets_[index].preview || previewOnly_) error = "previewReadOnly";
+    else if (!trustedGestureState_.Active()) error = "userGestureRequired";
+    else
+    {
+        LogicalSlotPickerRequest request;
+        request.widgetId = id;
+        request.ownerToken = token;
+        request.showCollection = true;
+        if (logicalSlotPickerCallback_ && logicalSlotPickerCallback_(request)) return true;
+        error = "hostUnavailable";
+    }
+    return false;
+}
+
+std::vector<LuaCollectionSource> WidgetEngine::NativeCollectionSources(
+    const std::wstring& id, std::uint64_t token) const
+{
+    const auto index = FindWidget(id);
+    if (index < 0 || previewOnly_ || !collectionSourcesCallback_) return {};
+    const auto& widget = widgets_[index];
+    if (!widget.valid || widget.preview || widget.runtimeToken != token || !widget.nativeCollectionAttached ||
+        !widget.manifest.extendsCollection ||
+        !WidgetDeclaresFeature(widget, "collection.renderer.groupSources")) return {};
+    return collectionSourcesCallback_(id);
+}
+
+bool WidgetEngine::SelectNativeCollectionSource(const std::wstring& id, std::uint64_t token, std::string_view reference)
+{
+    if (!trustedGestureState_.Active() || !selectCollectionSourceCallback_ || reference.empty()) return false;
+    const auto sources = NativeCollectionSources(id, token);
+    return std::ranges::any_of(sources, [reference](const auto& source) { return source.reference == reference; }) &&
+        selectCollectionSourceCallback_(id, token, reference);
+}
+
 bool WidgetEngine::RuntimeOpenHostLogicalSlotPicker(
     const std::wstring& widgetId, std::uint64_t ownerToken,
-    std::string_view slotId, std::string& error)
+    std::string_view slotId, std::string& error, bool showCollection)
 {
     error.clear();
     auto widget = std::find_if(widgets_.begin(), widgets_.end(),
@@ -315,7 +446,12 @@ bool WidgetEngine::RuntimeOpenHostLogicalSlotPicker(
         error = "logical slot is not declared";
         return false;
     }
-    if (snapshot->kind == LogicalSlotKind::Collection &&
+    if (showCollection && snapshot->kind != LogicalSlotKind::Collection)
+    {
+        error = "collectionRequired";
+        return false;
+    }
+    if (!showCollection && snapshot->kind == LogicalSlotKind::Collection &&
         snapshot->items.size() >= snapshot->capacity)
     {
         error = "logical slot is full";
@@ -330,6 +466,7 @@ bool WidgetEngine::RuntimeOpenHostLogicalSlotPicker(
     LogicalSlotPickerRequest request;
     request.widgetId = widgetId;
     request.ownerToken = ownerToken;
+    request.showCollection = showCollection;
     request.slotId = std::string(slotId);
     request.kind = snapshot->kind;
     request.accepts = declaration->second.accepts;
@@ -341,6 +478,15 @@ bool WidgetEngine::RuntimeOpenHostLogicalSlotPicker(
         return false;
     }
     return true;
+}
+
+bool WidgetEngine::ActivateHostCollectionItem(const std::wstring& widgetId,
+    std::uint64_t ownerToken, const snowdesktop::widget_runtime::LogicalSlotItem& item)
+{
+    snowdesktop::widget_runtime::WidgetTrustedGestureScope gesture(trustedGestureState_, true);
+    const auto task = RuntimeStartTask(widgetId, ownerToken,
+        item.kind == "app.reference" ? "app.launch" : "shell.openItem", {{"ref", item.reference}});
+    return static_cast<bool>(task);
 }
 
 void WidgetEngine::DispatchHostLogicalSlotChange(LuaWidget& widget,

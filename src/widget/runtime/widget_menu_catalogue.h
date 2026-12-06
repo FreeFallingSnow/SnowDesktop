@@ -1,6 +1,7 @@
 #pragma once
 
 #include "widget/packages/widget_package_catalog_snapshot.h"
+#include "widget/runtime/widget_bar_placement.h"
 
 #include <windows.h>
 #include <algorithm>
@@ -9,6 +10,8 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+
+class WidgetEngine;
 
 namespace snowdesktop::widget_menu
 {
@@ -30,6 +33,49 @@ struct Metadata
     std::wstring publisher;
     bool compatible = true;
     bool valid = false;
+};
+
+struct BarTargets
+{
+    std::optional<WidgetBarPosition> status;
+    bool dock = false;
+};
+
+struct BarEntry
+{
+    Entry menu;
+    BarTargets targets;
+};
+
+// Maintained on the host UI thread, between menu sessions. Menu consumers
+// only read the published entries. The catalog owns the queued package pointers.
+struct BarCatalogue
+{
+    ~BarCatalogue();
+
+    struct Key
+    {
+        std::filesystem::path entry;
+        std::filesystem::file_time_type scriptTime, manifestTime;
+        std::string version, digest, language;
+        widget::InstalledPackageCatalog developmentCatalog;
+        bool operator==(const Key&) const = default;
+    };
+    struct Known { Key key; BarTargets targets; };
+    struct Pending
+    {
+        Entry menu;
+        const widget::InstalledPackage* package;
+        std::optional<Key> key;
+    };
+
+    widget::InstalledPackageCatalog catalog;
+    std::string language;
+    std::unordered_map<std::wstring, Known> known;
+    std::vector<Pending> pending;
+    size_t next = 0;
+    std::vector<BarEntry> entries;
+    std::unique_ptr<WidgetEngine> engine;
 };
 
 // UI-thread menu metadata only: runtime loading and permission validation must

@@ -4,34 +4,65 @@
 
 namespace snowdesktop
 {
-inline bool IsStatusBarMetric(StatusBarAction action)
-{
-    using Action = StatusBarAction;
-    return action == Action::Cpu || action == Action::Memory || action == Action::Gpu || action == Action::Traffic;
-}
 struct StatusBarMetricSlot
 {
     std::string key;
     LONG midpoint;
 };
-inline std::optional<std::vector<std::string>> PreviewStatusBarMetricOrder(
+struct StatusBarOrderPreview
+{
+    std::vector<std::string> order;
+    std::optional<StatusBarAppNameAnchors> appName;
+    bool operator==(const StatusBarOrderPreview&) const = default;
+};
+
+inline std::optional<StatusBarOrderPreview> PreviewStatusBarMetricOrder(
     const std::vector<std::string>& savedOrder, const std::vector<StatusBarMetricSlot>& slots,
     const std::string& source, LONG x)
 {
     if (slots.size() < 2) return {};
-    // Use the initial cell midpoints for the whole gesture. With live
-    // bounds, a reorder or a wider traffic cell could move its own target.
+    // Use the initial content-space midpoints for the whole gesture. A
+    // viewport scroll can reveal new cells without moving the drag targets.
     const auto before = std::find_if(slots.begin(), slots.end(), [&](const auto& slot) { return x < slot.midpoint; });
     if ((before != slots.end() && before->key == source) ||
         (before != slots.begin() && std::prev(before)->key == source)) return {};
-    const bool append = before == slots.end();
-    const auto& targetKey = append ? slots.back().key : before->key;
+    constexpr std::string_view appNameKey = "foregroundAppName";
+    const bool beforeAppName = before != slots.end() && before->key == appNameKey;
+    const bool afterAppName = before != slots.begin() && std::prev(before)->key == appNameKey;
+    const auto next = beforeAppName ? std::next(before) : before;
+    const bool append = next == slots.end();
+    auto target = append ? std::prev(slots.end()) : next;
+    if (append && target->key == appNameKey) --target;
+    const auto& targetKey = target->key;
     auto order = savedOrder;
+    // A placed widget can appear before its saved order has been recovered.
+    for (const auto& slot : slots)
+        if ((IsStatusBarMetricWidgetKey(slot.key) || IsStatusBarLeadingWidgetKey(slot.key)) &&
+            std::find(order.begin(), order.end(), slot.key) == order.end())
+            order.push_back(slot.key);
     if (!std::erase(order, source)) return {};
-    const auto target = std::find(order.begin(), order.end(), targetKey);
-    if (target == order.end()) return {};
-    order.insert(append ? std::next(target) : target, source);
-    return order;
+    if (const auto entry = std::find(order.begin(), order.end(), targetKey); entry != order.end())
+        order.insert(append ? std::next(entry) : entry, source);
+    else if (targetKey == source && (beforeAppName || afterAppName))
+        order = savedOrder;
+    else return {};
+    StatusBarOrderPreview result{std::move(order), {}};
+    if (beforeAppName || afterAppName)
+        result.appName = StatusBarAppNameBeside(source, afterAppName);
+    return result;
+}
+inline std::optional<StatusBarAppNameAnchors> PreviewStatusBarAppNameOrder(
+    const std::vector<StatusBarMetricSlot>& slots, std::string_view source, LONG x)
+{
+    if (slots.size() < 2 || std::none_of(slots.begin(), slots.end(), [&](const auto& slot) {
+        return slot.key == source;
+    })) return {};
+    const auto before = std::find_if(slots.begin(), slots.end(), [&](const auto& slot) { return x < slot.midpoint; });
+    const auto after = before == slots.begin() ? slots.end() : std::prev(before);
+    if ((before != slots.end() && before->key == source) ||
+        (after != slots.end() && after->key == source)) return {};
+    return StatusBarAppNameAnchors{before == slots.end() ? std::string{} : before->key,
+        after == slots.end() ? std::string{} : after->key};
 }
 
 struct StatusBarTrayDrop
@@ -75,11 +106,12 @@ struct StatusBarTarget
     std::string key;
     bool tray = false;
     StatusBarAction action = StatusBarAction::None;
+    bool masked = false;
     friend bool operator==(const StatusBarTarget&, const StatusBarTarget&) = default;
 };
 inline StatusBarTarget StatusBarTargetOf(const StatusBarItem& item)
 {
-    return {item.icon ? item.icon->key : item.key, item.icon.has_value(), item.action};
+    return {item.icon ? item.icon->key : item.key, item.icon.has_value(), item.action, item.gameModeMasked};
 }
 struct StatusBarRelease
 {
@@ -103,10 +135,12 @@ struct StatusBarInteraction
         std::optional<StatusBarTarget> previous;
         if (focused && *focused < before.size()) previous = StatusBarTargetOf(before[*focused]);
         focused.reset();
-        if (previous)
+        if (previous && !previous->masked)
             for (std::size_t i = 0; i < after.size(); ++i)
                 if (StatusBarTargetOf(after[i]) == *previous) { focused = i; break; }
-        if (initial && !after.empty()) focused = 0;
+        if (initial)
+            for (std::size_t i = 0; i < after.size(); ++i)
+                if (!after[i].gameModeMasked) { focused = i; break; }
         hovered.reset();
         return true;
     }
@@ -117,30 +151,20 @@ struct StatusBarInteraction
             (*focused + (backward ? items.size() - 1 : 1)) % items.size() : backward ? items.size() - 1 : 0;
         for (std::size_t count = 0; count < items.size(); ++count)
         {
-            if (items[next].action != StatusBarAction::None && (!IsRectEmpty(&items[next].bounds) ||
-                (items[next].icon && !IsRectEmpty(&items[next].contentBounds))))
+            if (!items[next].gameModeMasked && items[next].action != StatusBarAction::None && (!IsRectEmpty(&items[next].bounds) ||
+                !IsRectEmpty(&items[next].contentBounds)))
             { focused = next; return; }
             next = (next + (backward ? items.size() - 1 : 1)) % items.size();
         }
         focused.reset();
     }
-    // Show desktop does not open a popup. A matching pointer hover can retain
-    // its tooltip through both button-down and invocation, without a new delay.
-    void PrepareActionHover(const std::vector<StatusBarItem>& items, std::optional<std::size_t> index,
-        bool context, const std::function<void()>& clearHover) const
-    {
-        const bool retain = !context && index && hovered == index && *index < items.size() &&
-            !items[*index].icon && items[*index].action == StatusBarAction::ShowDesktop;
-        if (!retain && clearHover) clearHover();
-    }
     StatusBarAction Press(const std::vector<StatusBarItem>& items, POINT point, bool right, bool doubleClick = false,
-        const std::function<void()>& pointerPressed = {}, const std::function<void()>& clearHover = {})
+        const std::function<void()>& pointerPressed = {})
     {
         // Notify before any blank-area, double-click or native tray early return.
         // These no-activate surfaces cannot clear host selection via focus loss.
         if (pointerPressed) pointerPressed();
         const auto hit = HitTestStatusBarItems(items, point);
-        PrepareActionHover(items, hit, right, clearHover);
         // A Task View double-click is one opening request. Do not re-arm its
         // second release while Shell may be taking over the foreground.
         if (!right && doubleClick && hit && !items[*hit].icon &&
@@ -223,6 +247,7 @@ inline std::optional<StatusBarInvocation> ResolveStatusBarInvocation(
         case Action::InputMethodPanel: case Action::SystemInputMethodPanel: action = Action::MenuInputMethod; break;
         case Action::Calendar: case Action::SystemCalendar: action = Action::MenuTime; break;
         case Action::Notifications: action = Action::MenuNotifications; break;
+        case Action::ShowDesktop: action = Action::MenuShowDesktop; break;
         case Action::Tray: action = Action::MenuTray; break;
         case Action::Network: action = Action::MenuNetwork; break;
         case Action::Audio: action = Action::MenuAudio; break;
@@ -236,6 +261,8 @@ inline std::optional<StatusBarInvocation> ResolveStatusBarInvocation(
         case Action::Memory: action = Action::MenuMemory; break;
         case Action::Gpu: action = Action::MenuGpu; break;
         case Action::Traffic: action = Action::MenuTraffic; break;
+        case Action::ProcessorPower: action = Action::MenuProcessorPower; break;
+        case Action::DiskIo: action = Action::MenuDiskIo; break;
         default: action = Action::Menu; break;
         }
     }
@@ -329,13 +356,15 @@ struct StatusBarInteractionVisualState
 {
     std::optional<std::size_t> hovered, focused;
     std::optional<RECT> indicator;
+    StatusBarDropIndicatorStyle indicatorStyle = StatusBarDropIndicatorStyle::Tray;
 };
 
 inline StatusBarInteractionVisualState StatusBarInteractionVisual(
     const StatusBarInteraction& interaction, bool keyboardVisible, bool hasFocus,
-    const std::optional<RECT>& indicator)
+    const std::optional<RECT>& indicator, StatusBarDropIndicatorStyle indicatorStyle = StatusBarDropIndicatorStyle::Tray)
 {
-    return {interaction.hovered, keyboardVisible && hasFocus ? interaction.focused : std::nullopt, indicator};
+    return {interaction.hovered, keyboardVisible && hasFocus ? interaction.focused : std::nullopt,
+        indicator, indicatorStyle};
 }
 
 inline void AddStatusBarInteractionDamage(std::vector<RECT>& regions, RECT bounds)
@@ -371,7 +400,8 @@ inline std::vector<RECT> StatusBarInteractionDamageRegions(const std::vector<Sta
     if (before.hovered != after.hovered) { item(before.hovered); item(after.hovered); }
     if (before.focused != after.focused) { item(before.focused); item(after.focused); }
     const bool sameIndicator = before.indicator.has_value() == after.indicator.has_value() &&
-        (!before.indicator || EqualRect(&*before.indicator, &*after.indicator));
+        (!before.indicator || (before.indicatorStyle == after.indicatorStyle &&
+            EqualRect(&*before.indicator, &*after.indicator)));
     if (!sameIndicator)
         for (const auto& indicator : {before.indicator, after.indicator}) if (indicator)
         {

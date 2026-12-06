@@ -8,6 +8,7 @@
 #include "common/utils.h"
 #include "steam_app_identity.h"
 #include "steam_child_environment.h"
+#include "steam_workshop_account_cache.h"
 #include "steam_workshop_cache.h"
 #include "steam_workshop_validation_cache.h"
 #include "widget/packages/widget_package_manager.h"
@@ -23,6 +24,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <mutex>
 #include <string_view>
 #include <thread>
 #include <unordered_set>
@@ -722,7 +724,7 @@ SteamWorkshopSource::ResolveCurrent(const std::string& externalItemId,
 
 SteamWorkshopSubscriptionSnapshot SteamWorkshopSource::QuerySubscriptions(
     const PackageQuery& query, std::string& error,
-    SteamWorkshopDiagnosticSink diagnostic)
+    SteamWorkshopDiagnosticSink diagnostic, bool manualSynchronization)
 {
     const auto trace = [diagnostic](std::string_view message) {
         EmitSteamWorkshopDiagnostic(diagnostic, message);
@@ -733,8 +735,12 @@ SteamWorkshopSubscriptionSnapshot SteamWorkshopSource::QuerySubscriptions(
     std::string discoveryError;
     const auto libraries = DiscoverSteamLibraryRoots(
         snowdesktop::kSnowDesktopSteamAppId, discoveryError);
-    const auto cache = ReadSteamWorkshopLocalCache(
+    auto cache = ReadSteamWorkshopLocalCache(
         libraries, snowdesktop::kSnowDesktopSteamAppId);
+    snapshot.verifiedAccountSubscriptions =
+        MergeSteamWorkshopAccountSubscribers(cache, snowdesktop::kSnowDesktopSteamAppId);
+    if (snapshot.activeSteamAccountId != ReadSteamActiveUserAccountId())
+        snapshot.activeSteamAccountId.clear();
     trace("phase=cache.result libraries=" + std::to_string(libraries.size()) +
         " subscribed=" + std::to_string(cache.subscribedPublishedFileIds.size()) +
         " ready=" + std::to_string(cache.readyItems.size()) +
@@ -761,9 +767,11 @@ SteamWorkshopSubscriptionSnapshot SteamWorkshopSource::QuerySubscriptions(
     }
     snapshot.subscribedPublishedFileIds =
         cache.subscribedPublishedFileIds;
+    snapshot.subscriberAccountIds = cache.subscriberAccountIds;
     snapshot.librarySubscriptions = cache.librarySubscriptions;
     snapshot.locallyUnsubscribedPublishedFileIds =
         cache.locallyUnsubscribedPublishedFileIds;
+    snapshot.unverifiedPublishedFileIds = cache.unverifiedPublishedFileIds;
     if (!snapshot.CanSynchronize())
     {
         error = discoveryError.empty() ? cache.error : discoveryError;
@@ -826,15 +834,29 @@ SteamWorkshopSubscriptionSnapshot SteamWorkshopSource::QuerySubscriptions(
             }
             return validated;
         }, std::chrono::minutes(5));
-    auto validated = packageQueries.Wait(job,
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(500));
+    constexpr auto manualValidationBudget = std::chrono::seconds(30);
+    constexpr auto backgroundValidationBudget = std::chrono::milliseconds(500);
+    const auto validationBudget = manualSynchronization
+        ? manualValidationBudget : backgroundValidationBudget;
+    auto validated = packageQueries.Wait(job, std::chrono::steady_clock::now() + validationBudget);
     if (!validated)
     {
-        // Package readiness is independent of subscriptions already read
-        // from ACF. A slow archive must not block local unsubscribe sync.
-        if (!snapshot.warning.empty()) snapshot.warning += " | ";
-        snapshot.warning += "Steam Workshop package validation query timed out; packages skipped";
-        trace("phase=validation.wait.end result=pending");
+        bool failed = !job;
+        if (job)
+        {
+            std::lock_guard lock(job->mutex);
+            failed = job->done && !job->value;
+        }
+        if (failed || manualSynchronization)
+        {
+            snapshot.packageValidationFailed = true;
+            if (!snapshot.warning.empty()) snapshot.warning += " | ";
+            snapshot.warning += failed ? "Steam Workshop package validation worker failed" :
+                "Steam Workshop package validation did not finish within 30 seconds";
+        }
+        trace(failed ? "phase=validation.wait.end result=failed" :
+            manualSynchronization ? "phase=validation.wait.end result=timed_out" :
+                "phase=validation.wait.end result=pending");
         error.clear();
         return snapshot;
     }
@@ -950,20 +972,81 @@ SteamWorkshopSource::QuerySubscriptionsOnline(
     return snapshot;
 }
 
-bool SteamWorkshopSource::Unsubscribe(
-    const std::string& externalItemId, std::string& error) const
+std::vector<std::string> SteamWorkshopSource::FindOnlineRestores(
+    const SteamWorkshopSubscriptionSnapshot& snapshot,
+    const SteamWorkshopOfflineUninstalls& offlineUninstalls) const
 {
+    if (offlineUninstalls.empty() || snapshot.activeSteamAccountId.empty()) return {};
+    std::vector<std::string> candidates;
+    for (const auto& package : snapshot.installable)
+    {
+        auto item = SteamPublishedFileId(package.source.externalItemId);
+        if (offlineUninstalls.contains(item)) candidates.push_back(std::move(item));
+    }
+    if (candidates.empty()) return {};
+    const auto steamId = ReadSteamActiveUserSteamId();
+    if (steamId.empty() || snapshot.activeSteamAccountId != ReadSteamActiveUserAccountId()) return {};
+
+    // Only pending restores request the live subscription list. Local cache
+    // writes can lag behind subscribe, unsubscribe, or an account switch.
+    static std::mutex statusMutex;
+    static std::string lastAccount;
+    static std::chrono::steady_clock::time_point lastQuery;
+    {
+        std::lock_guard lock(statusMutex);
+        const auto now = std::chrono::steady_clock::now();
+        if (lastAccount == steamId && now - lastQuery < std::chrono::minutes(1)) return {};
+        lastAccount = steamId;
+        lastQuery = now;
+    }
+    BridgeResult online;
+    std::string error;
+    if (!RunBridge({ L"workshop", L"list-subscribed", L"--include-locally-disabled" },
+            10, online, error) ||
+        JsonUint32(online.finalObject, "protocolVersion") != 1u ||
+        JsonUint32(online.finalObject, "appId") != snowdesktop::kSnowDesktopSteamAppId ||
+        !JsonBoolean(online.finalObject, "authoritative").value_or(false) ||
+        JsonString(online.finalObject, "steamId").value_or("") != steamId ||
+        steamId != ReadSteamActiveUserSteamId()) return {};
+    const auto* items = JsonField(online.finalObject, "items", JsonValue::Type::Array);
+    if (!items) return {};
+    std::erase_if(candidates, [items](const auto& id) {
+        return std::none_of(items->array.begin(), items->array.end(), [&](const auto& item) {
+            return JsonString(item, "publishedFileId").value_or("") == id &&
+                JsonBoolean(item, "subscribed").value_or(false) &&
+                !JsonBoolean(item, "disabledLocally").value_or(true);
+        });
+    });
+    std::sort(candidates.begin(), candidates.end());
+    return candidates;
+}
+
+SteamWorkshopUnsubscribeResult SteamWorkshopSource::Unsubscribe(
+    const std::string& externalItemId, const std::string& expectedAccountId) const
+{
+    SteamWorkshopUnsubscribeResult outcome;
     std::string publishedFileId;
     std::string ownerSteamId;
     if (!SplitExternalItemId(
             externalItemId, publishedFileId, ownerSteamId))
     {
-        error = "invalid Steam Workshop external item identity";
-        return false;
+        outcome.error = "invalid Steam Workshop external item identity";
+        return outcome;
+    }
+    if (!DigitsOnly(expectedAccountId))
+    {
+        outcome.error = "cannot confirm the current Steam account";
+        outcome.errorCode = "steam_account_changed";
+        return outcome;
     }
     BridgeResult result;
-    return RunBridge({ L"workshop", L"unsubscribe", L"--item",
-        Utf8ToWide(publishedFileId).value() }, 30, result, error);
+    outcome.succeeded = RunBridge({ L"workshop", L"unsubscribe", L"--item",
+            Utf8ToWide(publishedFileId).value(), L"--expected-account-id",
+            Utf8ToWide(expectedAccountId).value() }, 30, result, outcome.error);
+    if (!outcome.succeeded)
+        if (const auto* failure = JsonField(result.finalObject, "error", JsonValue::Type::Object))
+            outcome.errorCode = JsonString(*failure, "code").value_or("");
+    return outcome;
 }
 
 std::vector<PackageDetails> SteamWorkshopSource::Query(

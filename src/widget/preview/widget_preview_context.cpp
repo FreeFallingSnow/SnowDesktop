@@ -9,6 +9,7 @@ namespace
 thread_local StorageMap* g_storageOverlay = nullptr;
 thread_local bool g_dryLoad = false;
 thread_local bool g_previewExecution = false;
+thread_local std::int64_t g_previewWallClock = PreviewWallClockMilliseconds;
 }
 
 bool IsDryLoad() noexcept
@@ -39,7 +40,7 @@ StorageMap& ActiveStorage(StorageMap& persistentStorage) noexcept
 std::int64_t CurrentWallClockMilliseconds() noexcept
 {
     if (g_previewExecution)
-        return PreviewWallClockMilliseconds;
+        return g_previewWallClock;
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
 }
@@ -50,6 +51,17 @@ std::int64_t CurrentMonotonicMilliseconds() noexcept
         return PreviewMonotonicMilliseconds;
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+PreviewWallClockScope::PreviewWallClockScope(std::int64_t milliseconds) noexcept
+    : previous_(g_previewWallClock)
+{
+    g_previewWallClock = milliseconds;
+}
+
+PreviewWallClockScope::~PreviewWallClockScope()
+{
+    g_previewWallClock = previous_;
 }
 
 StorageOverlayScope::StorageOverlayScope(

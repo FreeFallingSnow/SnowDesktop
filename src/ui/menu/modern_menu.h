@@ -100,6 +100,7 @@ struct HoverInfo
     HWND popupWindow = nullptr;
     int depth = 0;
     bool keyboard = false;
+    std::wstring clippedTitle;
 };
 
 /**
@@ -175,6 +176,10 @@ struct Options
     std::optional<WrappedLabels> wrappedRootLabels;
     /** 返回 true 时应用命令并保持根菜单打开。 */
     std::function<bool(UINT, std::vector<Item>&)> onCommand;
+    // A draggable row resolves to an application command after the menu closes.
+    // A zero target means the pointer crossed the popup boundary while held.
+    std::function<bool(UINT)> canDragRow;
+    std::function<UINT(UINT, UINT)> rowDropCommand;
     /** Maps an optional right-click or context-key action to a command. */
     std::function<UINT(UINT, RECT)> secondaryCommand;
     /** 菜单内文本变化；回调可重建 rootItems 中受筛选的条目。 */
@@ -234,8 +239,21 @@ Result Show(const std::vector<Item>& items, const Options& options);
 /** Whether a modern popup menu is currently running in this process. */
 bool IsActive();
 
+/** Whether this middle press dismissed the menu before dispatch reached its host. */
+bool ConsumeOutsideMiddlePress(DWORD messageTime, POINT screenPoint);
+
 /** Active root menu HWND for internal diagnostics; null outside Show(). */
 HWND ActiveRootWindow();
+
+/** Whether a queued touch press belongs to the menu or a touch it already handled. */
+bool RetainsObservedTouchPress(POINT screenPoint, DWORD pressTime, bool directPress);
+
+/** Host pointer-observer entry point, including presses queued before menu activation. */
+bool ActiveMenuOpenedAfterObservedPress(DWORD pressTime);
+
+/** Whether a native compatibility mouse message mirrors a completed menu touch. */
+bool IsMouseReplayFromMenuTouch(HWND window, POINT clientPoint);
+void ResetMenuTouchTap();
 
 /** Close the currently active menu without activating a command. */
 void DismissActive();

@@ -10,11 +10,15 @@
 #include "widget/runtime/widget_menu_catalogue.h"
 #include "widget/packages/widget_package_host.h"
 #include "widget/packages/widget_package_manager.h"
+#include "widget/packages/widget_script_manifest.h"
 #include "widget/data/widget_resource_lua.h"
 #include "widget/api/widget_api_registry.h"
 #include "widget/view/widget_interaction_lua_value.h"
+#include "diagnostics/performance_trace.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <utility>
 
 using snowdesktop::widget_runtime::TestResourceHandle;
@@ -60,11 +64,57 @@ static bool PushProtectedMenuField(lua_State* state, int tableIndex,
         }, &arguments, 1, error, tableIndex);
 }
 
+static bool ReadMenuItemVisibility(lua_State* state, std::string_view surface,
+    bool& visible, std::string& error)
+{
+    if (lua_isnil(state, -1)) return true;
+    constexpr std::array<std::string_view, 6> surfaces{
+        "desktop", "statusBar", "dock", "panel", "dialog", "popover"};
+    const auto invalid = [&] {
+        error = "Widget menu visibleOn must be a dense array of unique surface names";
+        return false;
+    };
+    if (!lua_istable(state, -1)) return invalid();
+    const int table = lua_absindex(state, -1);
+    const auto length = lua_rawlen(state, table);
+    if (length > surfaces.size()) return invalid();
+
+    snowdesktop::lua_runtime::StackGuard stackGuard(state);
+    std::size_t count = 0;
+    unsigned seen = 0;
+    visible = false;
+    lua_pushnil(state);
+    while (lua_next(state, table))
+    {
+        if (!lua_isinteger(state, -2) || lua_type(state, -1) != LUA_TSTRING)
+            return invalid();
+        const auto index = lua_tointeger(state, -2);
+        if (index < 1 || index > static_cast<lua_Integer>(length))
+            return invalid();
+        std::size_t nameLength = 0;
+        const char* name = lua_tolstring(state, -1, &nameLength);
+        const std::string_view value{name, nameLength};
+        const auto found = std::find(surfaces.begin(), surfaces.end(), value);
+        if (found == surfaces.end()) return invalid();
+        const unsigned bit = 1u << static_cast<unsigned>(found - surfaces.begin());
+        if (seen & bit) return invalid();
+        seen |= bit;
+        visible = visible || value == surface;
+        ++count;
+        lua_pop(state, 1);
+    }
+    if (count != length) return invalid();
+    return true;
+}
+
 std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
     const std::wstring& widgetId, int x, int y,
     std::string_view surface, bool componentScopeOnly,
-    const LuaWidgetMenuItem* refreshTarget)
+    const LuaWidgetMenuItem* refreshTarget, HMONITOR barMonitor, std::string* collectionItem,
+    std::optional<RECT>* collectionItemAnchor)
 {
+    if (collectionItem) collectionItem->clear();
+    if (collectionItemAnchor) collectionItemAnchor->reset();
     std::vector<LuaWidgetMenuItem> result;
     int idx = FindWidget(widgetId);
     if (idx < 0) return result;
@@ -73,9 +123,18 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
     if (!state) return result;
     const std::string normalizedSurface =
         NormalizeWidgetSurface(surface);
+    LuaWidget::BarFrame* barFrame = nullptr;
+    if (normalizedSurface == "dock" || normalizedSurface == "statusBar")
+    {
+        if (refreshTarget) barMonitor = refreshTarget->barMonitor;
+        auto& frames = normalizedSurface == "dock" ? w.dockFrames : w.statusBarFrames;
+        const auto frame = frames.find(barMonitor);
+        if (frame == frames.end()) return result;
+        barFrame = &frame->second;
+    }
 
         auto& interactionRegions =
-            InteractionRegionsForSurface(w, surface);
+            barFrame ? barFrame->regions : InteractionRegionsForSurface(w, surface);
         std::string targetKey;
         const snowdesktop::widget_runtime::InteractionAction* requestActionPointer;
         if (refreshTarget)
@@ -101,18 +160,27 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
         if (!requestActionPointer || targetKey.empty()) return result;
         const auto requestAction = *requestActionPointer;
         WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
+        const WidgetBarSurfaceContext bar = barFrame
+            ? WidgetBarSurfaceContext{barMonitor, barFrame->dpi, barFrame->vertical,
+                &barFrame->regions, barFrame->contentTheme}
+            : WidgetBarSurfaceContext{};
         WidgetSurfaceScope surfaceScope(d2dState_,
-            normalizedSurface.c_str());
+            normalizedSurface.c_str(), false, {}, barFrame ? &bar : nullptr);
         snowdesktop::lua_runtime::StackGuard stackGuard(state);
-        SetWidgetRectContext(d2dState_, BoundsForSurface(w, surface));
+        SetWidgetRectContext(d2dState_, barFrame ? barFrame->bounds : BoundsForSurface(w, surface));
         bool invoked = false;
         std::string error;
+        const bool pickMember = collectionItem && !componentScopeOnly && !refreshTarget && surface == "desktop" &&
+            w.nativeCollectionAttached && w.manifest.extendsCollection &&
+            WidgetDeclaresFeature(w, "collection.renderer.itemMenu");
         struct MenuRequestArguments
         {
             const snowdesktop::widget_runtime::InteractionAction* action;
             const std::string* targetKey;
             std::string_view surface;
-        } arguments{&requestAction, &targetKey, surface};
+            bool pickMember;
+            int x, y;
+        } arguments{&requestAction, &targetKey, surface, pickMember, x, y};
         if (!snowdesktop::lua_runtime::ProtectedHostCall(state,
                 +[](lua_State* inner) {
                     const auto& input = *static_cast<MenuRequestArguments*>(lua_touserdata(inner, 1));
@@ -131,6 +199,11 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
                         snowdesktop::widget_runtime::InteractionAction::ContextMenuScope::Component
                             ? "component" : "element");
                     lua_setfield(inner, -2, "scope");
+                    if (input.pickMember)
+                    {
+                        lua_pushinteger(inner, input.x); lua_setfield(inner, -2, "x");
+                        lua_pushinteger(inner, input.y); lua_setfield(inner, -2, "y");
+                    }
                     return 1;
                 }, &arguments, 1, error))
         {
@@ -164,6 +237,45 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
         const auto pushField = [&](int index, const char* field) {
             return PushProtectedMenuField(state, index, field, descriptorDeadline, menuError);
         };
+        if (pickMember)
+        {
+            if (!pushField(-1, "collectionItem"))
+            {
+                RuntimeRecordError(widgetId, menuError);
+                return result;
+            }
+            if (lua_type(state, -1) == LUA_TSTRING)
+            {
+                size_t length = 0;
+                const auto* value = lua_tolstring(state, -1, &length);
+                const std::string_view requested(value, length);
+                const auto& items = w.collectionPresentation.items;
+                const auto item = std::find_if(items.begin(), items.end(),
+                    [&](const auto& entry) { return entry.available && entry.reference == requested; });
+                if (item == items.end()) return result;
+                *collectionItem = item->reference;
+                lua_pop(state, 1);
+                if (collectionItemAnchor && WidgetDeclaresFeature(w, "collection.renderer.itemMenuAnchor") &&
+                    pushField(-1, "collectionItemAnchor") && lua_istable(state, -1) && lua_rawlen(state, -1) == 4)
+                {
+                    std::array<double, 4> bounds{};
+                    for (size_t i = 0; i < bounds.size(); ++i)
+                    {
+                        lua_rawgeti(state, -1, static_cast<lua_Integer>(i + 1));
+                        const bool number = lua_type(state, -1) == LUA_TNUMBER;
+                        bounds[i] = lua_tonumber(state, -1);
+                        lua_pop(state, 1);
+                        if (!number || !std::isfinite(bounds[i]) || std::abs(bounds[i]) > 32768.0) return result;
+                    }
+                    if (bounds[0] < bounds[2] && bounds[1] < bounds[3])
+                        *collectionItemAnchor = RECT{static_cast<LONG>(std::floor(bounds[0])),
+                            static_cast<LONG>(std::floor(bounds[1])), static_cast<LONG>(std::ceil(bounds[2])),
+                            static_cast<LONG>(std::ceil(bounds[3]))};
+                }
+                return result;
+            }
+            lua_pop(state, 1);
+        }
         std::function<bool(int, int, std::vector<LuaWidgetMenuItem>&)>
             parseMenuItems;
         parseMenuItems = [&](int tableIndex, int depth,
@@ -186,6 +298,12 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
                 }
                 ++descriptorCount;
 
+                bool visible = true;
+                if (!pushField(-1, "visibleOn") ||
+                    !ReadMenuItemVisibility(state, normalizedSurface, visible, menuError))
+                    return false;
+                lua_pop(state, 1);
+
                 LuaWidgetMenuItem item;
                 if (!pushField(-1, "type")) return false;
                 item.separator = lua_isstring(state, -1) &&
@@ -193,7 +311,8 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
                 lua_pop(state, 1);
                 if (item.separator)
                 {
-                    output.push_back(std::move(item));
+                    if (visible && !output.empty() && !output.back().separator)
+                        output.push_back(std::move(item));
                     lua_pop(state, 1);
                     continue;
                 }
@@ -309,10 +428,13 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
                     item.surface = normalizedSurface;
                     item.contextValue = requestAction.value;
                     item.runtimeToken = w.runtimeToken;
+                    item.barMonitor = barMonitor;
                 }
-                output.push_back(std::move(item));
+                if (visible && (!hasChildren || !item.children.empty()))
+                    output.push_back(std::move(item));
                 lua_pop(state, 1);
             }
+            if (!output.empty() && output.back().separator) output.pop_back();
             return true;
         };
         if (!parseMenuItems(-1, 0, result))
@@ -326,13 +448,21 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
 }
 
 bool WidgetEngine::InvokeMenu(const std::wstring& widgetId,
-    const LuaWidgetMenuItem& menuItem)
+    const LuaWidgetMenuItem& menuItem, const LuaWidgetBarPopupAnchor* popupAnchor)
 {
     const int index = FindWidget(widgetId);
     if (index < 0) return false;
     auto& widget = widgets_[index];
-    auto& interactionRegions = InteractionRegionsForSurface(
-        widget, menuItem.surface);
+    LuaWidget::BarFrame* barFrame = nullptr;
+    if (menuItem.surface == "dock" || menuItem.surface == "statusBar")
+    {
+        auto& frames = menuItem.surface == "dock" ? widget.dockFrames : widget.statusBarFrames;
+        const auto frame = frames.find(menuItem.barMonitor);
+        if (frame == frames.end()) return false;
+        barFrame = &frame->second;
+    }
+    auto& interactionRegions = barFrame
+        ? barFrame->regions : InteractionRegionsForSurface(widget, menuItem.surface);
     if (menuItem.actionId.empty() ||
         !snowdesktop::widget_runtime::IsWidgetMenuSelectionCurrent(
             interactionRegions, menuItem.targetKey,
@@ -351,7 +481,14 @@ bool WidgetEngine::InvokeMenu(const std::wstring& widgetId,
     }
     snowdesktop::widget_runtime::WidgetTrustedGestureScope gestureScope(
         trustedGestureState_, true);
-    WidgetSurfaceScope surfaceScope(d2dState_, menuItem.surface.c_str());
+    WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
+    const WidgetBarSurfaceContext bar = barFrame
+        ? WidgetBarSurfaceContext{menuItem.barMonitor, barFrame->dpi, barFrame->vertical,
+            &barFrame->regions, barFrame->contentTheme, popupAnchor}
+        : WidgetBarSurfaceContext{};
+    WidgetSurfaceScope surfaceScope(d2dState_, menuItem.surface.c_str(), false, {},
+        barFrame ? &bar : nullptr);
+    if (barFrame) SetWidgetRectContext(d2dState_, barFrame->bounds);
     return InvokeLifecycleEvent(widget, "action",
         [&menuItem](lua_State* eventState) {
             lua_pushlstring(eventState, menuItem.actionId.data(),
@@ -372,19 +509,18 @@ bool WidgetEngine::InvokeMenu(const std::wstring& widgetId,
         });
 }
 
-// Menu metadata cache is separate from runtime manifest/permission loading.
-std::vector<snowdesktop::widget_menu::Entry> WidgetEngine::ListAvailableMenuEntries()
+namespace
 {
-    static thread_local snowdesktop::widget_menu::Catalogue catalogue;
-    std::string refreshError;
-    if (!RefreshWidgetPackages(refreshError))
-        OutputDebugStringW((L"Widget catalog refresh failed: " +
-            Utf8ToWide(refreshError) + L"\n").c_str());
-    const auto packages = GetWidgetPackageManager().ListPackages();
-    return catalogue.Build(packages, Locale::Instance().GetEffectiveLanguage(),
+using namespace snowdesktop::widget_menu;
+
+std::vector<Entry> BuildMenuRows(const snowdesktop::widget::InstalledPackageCatalog& packages,
+    const std::string& language)
+{
+    static thread_local Catalogue catalogue;
+    return catalogue.Build(*packages, language,
         [](const snowdesktop::widget::InstalledPackage& package) {
-            const auto manifest = GetWidgetManifest((package.root /
-                Utf8ToWide(package.manifest.entry)).wstring());
+            const auto manifest = snowdesktop::widget_runtime::ReadWidgetScriptManifest(
+                (package.root / Utf8ToWide(package.manifest.entry)).wstring(), package.root);
             return snowdesktop::widget_menu::Metadata{
                 Utf8ToWide(package.manifest.id),
                 Utf8ToWide(manifest.name),
@@ -394,4 +530,128 @@ std::vector<snowdesktop::widget_menu::Entry> WidgetEngine::ListAvailableMenuEntr
                     snowdesktop::ApplicationVersion(), manifest.minHostVersion),
                 manifest.hasManifest};
         });
+}
+
+std::optional<BarCatalogue::Key> ReadBarKey(const snowdesktop::widget::InstalledPackage& package,
+    const BarCatalogue& state)
+{
+    const auto entry = package.root / Utf8ToWide(package.manifest.entry);
+    std::error_code error;
+    const auto scriptTime = std::filesystem::last_write_time(entry, error);
+    if (error) return {};
+    const auto manifestTime = std::filesystem::last_write_time(package.root / L"widget.json", error);
+    if (error) return {};
+    return BarCatalogue::Key{entry, scriptTime, manifestTime, package.manifest.version,
+        package.sha256, state.language, package.development ? state.catalog : nullptr};
+}
+
+void PrepareBarRows(BarCatalogue& state, snowdesktop::widget::InstalledPackageCatalog catalog,
+    std::string language)
+{
+    snowdesktop::performance::Scope trace("widget.catalogue", "bar.index.prepare");
+    state.pending.clear();
+    state.entries.clear();
+    state.next = 0;
+    state.catalog = std::move(catalog);
+    state.language = std::move(language);
+    std::unordered_map<std::wstring, const snowdesktop::widget::InstalledPackage*> packages;
+    for (const auto& package : *state.catalog)
+        if (package.active && package.enabled)
+            packages.emplace(Utf8ToWide(package.manifest.id), &package);
+    std::erase_if(state.known, [&](const auto& row) { return !packages.contains(row.first); });
+    for (auto& entry : BuildMenuRows(state.catalog, state.language))
+    {
+        const auto package = packages.find(entry.packageId);
+        if (package == packages.end()) continue;
+        auto key = ReadBarKey(*package->second, state);
+        const auto known = state.known.find(entry.packageId);
+        if (key && known != state.known.end() && known->second.key == *key)
+        {
+            const auto& targets = known->second.targets;
+            if (targets.dock || targets.status)
+                state.entries.push_back({std::move(entry), targets});
+        }
+        else
+            state.pending.push_back({std::move(entry), package->second, std::move(key)});
+    }
+}
+}
+
+snowdesktop::widget_menu::BarCatalogue::~BarCatalogue() = default;
+
+// Menu metadata is shared across the component pickers. The bar picker reads
+// the published index while the standalone desktop picker can refresh metadata.
+std::vector<snowdesktop::widget_menu::Entry> WidgetEngine::ListAvailableMenuEntries()
+{
+    std::string refreshError;
+    if (!RefreshWidgetPackages(refreshError))
+        OutputDebugStringW((L"Widget catalog refresh failed: " +
+            Utf8ToWide(refreshError) + L"\n").c_str());
+    return BuildMenuRows(SnapshotWidgetPackageCatalog(), Locale::Instance().GetEffectiveLanguage());
+}
+
+const std::vector<snowdesktop::widget_menu::BarEntry>& WidgetEngine::BarMenuEntries() const
+{
+    static const std::vector<snowdesktop::widget_menu::BarEntry> empty;
+    return barMenuCatalogue_ ? barMenuCatalogue_->entries : empty;
+}
+
+bool WidgetEngine::MaintainBarMenuCatalogue()
+{
+    using namespace snowdesktop::widget_menu;
+    if (previewOnly_ || !d2dContext_ || !dwriteFactory_) return false;
+    if (!barMenuCatalogue_) barMenuCatalogue_ = std::make_unique<BarCatalogue>();
+    auto& state = *barMenuCatalogue_;
+    auto catalog = SnapshotWidgetPackageCatalog();
+    auto language = Locale::Instance().GetEffectiveLanguage();
+    if (state.catalog != catalog || state.language != language)
+        PrepareBarRows(state, std::move(catalog), std::move(language));
+    if (state.next >= state.pending.size())
+    {
+        state.engine.reset();
+        return false;
+    }
+
+    snowdesktop::performance::Scope trace("widget.catalogue", "bar.index.probe");
+    if (!state.engine)
+    {
+        ComPtr<ID2D1Device> device;
+        d2dContext_->GetDevice(&device);
+        ComPtr<ID2D1DeviceContext> context;
+        if (!device || FAILED(device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &context))) return false;
+        auto engine = std::make_unique<WidgetEngine>();
+        if (!engine->InitPreview(context.Get(), dwriteFactory_.Get())) return false;
+        state.engine = std::move(engine);
+    }
+    auto& row = state.pending[state.next++];
+    const auto manifest = GetWidgetManifest(row.menu.packageId);
+    const std::unordered_map<std::string, std::string> emptyStorage;
+    const auto& storage = manifest.previewVariants.empty() ? emptyStorage : manifest.previewVariants.front().storage;
+    constexpr auto instance = L"catalog-bar-filter";
+    const bool loaded = !manifest.extendsCollection &&
+        state.engine->EnsureWidgetPreviewLoaded(instance, row.menu.packageId, storage);
+    BarTargets targets;
+    if (loaded)
+        if (const auto presentation = state.engine->GetBarPresentation(instance))
+        {
+            targets.dock = presentation->dock;
+            if (presentation->statusContent)
+                targets.status = snowdesktop::WidgetBarPosition::StatusMixed;
+            else if (!presentation->statusGlyph.empty())
+                targets.status = snowdesktop::WidgetBarPosition::StatusLeading;
+        }
+    state.engine->UnloadWidget(instance);
+    if (row.key && (loaded || manifest.extendsCollection) && ReadBarKey(*row.package, state) == row.key)
+        state.known.insert_or_assign(row.menu.packageId, BarCatalogue::Known{*row.key, targets});
+    if (targets.dock || targets.status)
+    {
+        const auto position = std::ranges::lower_bound(state.entries, row.menu.packageId, {},
+            [](const BarEntry& entry) -> const auto& { return entry.menu.packageId; });
+        state.entries.insert(position, BarEntry{std::move(row.menu), targets});
+    }
+    if (state.next < state.pending.size()) return true;
+    state.pending.clear();
+    state.next = 0;
+    state.engine.reset();
+    return false;
 }

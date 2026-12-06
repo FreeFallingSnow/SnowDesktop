@@ -38,7 +38,7 @@ public:
         {
             winrt::Microsoft::UI::Xaml::Controls::Button resetLayout;
             ConfigureGroupReset(resetLayout,"quickNav.layout");
-            resetLayout.Click([this](auto&&,auto&&) {commit_([](auto& value) {value.layout = QuickNavigationLayout{};});});
+            BindGroupReset(resetLayout, [](auto& value) { value.layout = QuickNavigationLayout{}; });
             auto layoutHeader = Header("quickNav.layout",resetLayout);
             presenter_controls::StyleSettingsSubrow(layoutHeader, false, 0);
             root_.Children().Append(layoutHeader); focus_.emplace("quickNav.layout",layoutHeader);
@@ -89,7 +89,7 @@ public:
             });
             presenter_controls::StyleSettingsCard(rowStorage_.back()->root);
             root_.Children().Append(suggestions);
-            auto prefixes = Group("quickNav.prefixes", [this] {commit_([](auto& value) {value.prefixes = NavigationSettings{}.prefixes;});}, "quickNav.prefixes.hint");
+            auto prefixes = Group("quickNav.prefixes", [](auto& value) { value.prefixes = NavigationSettings{}.prefixes; }, "quickNav.prefixes.hint");
             constexpr const char* typeKeys[] = {"quickNav.type.app", "quickNav.type.file", "quickNav.type.web", "quickNav.type.settings", "quickNav.type.run", "quickNav.type.calculator"};
             for (size_t i = 0; i < prefixes_.size(); ++i)
             {
@@ -128,7 +128,11 @@ public:
             Panel engineActions; engineActions.Orientation(winrt::Microsoft::UI::Xaml::Controls::Orientation::Horizontal); engineActions.Spacing(8);
             winrt::Microsoft::UI::Xaml::Controls::Button resetEngines;
             ConfigureGroupReset(resetEngines,"quickNav.engines.manage");
-            resetEngines.Click([this](auto&&,auto&&) {commit_([](auto& value) {value.engines = NavigationSettings{}.engines; value.defaultEngine = "bing";});});
+            BindGroupReset(resetEngines, [](auto& value) {
+                const NavigationSettings defaults;
+                value.engines = defaults.engines;
+                value.defaultEngine = defaults.defaultEngine;
+            });
             engineActions.Children().Append(addEngine_); engineActions.Children().Append(resetEngines);
             auto managementHeading = Header("quickNav.engines.manage", engineActions);
             Panel managementBody;
@@ -156,12 +160,12 @@ public:
                 const std::string name(key);
                 const std::string area = name.starts_with("search") || name.starts_with("type") ? "search" :
                     name.starts_with("tab") || name.starts_with("header") ? "navigation" : "results";
-                if (!colorGroups.contains(area)) colorGroups.emplace(area, Group("quickNav.colors." + area, [this, area] {
-                    commit_([area](auto& value) {std::erase_if(value.colors, [&](auto& color) {
+                if (!colorGroups.contains(area)) colorGroups.emplace(area, Group("quickNav.colors." + area, [area](auto& value) {
+                    std::erase_if(value.colors, [&](auto& color) {
                         const auto& key = color.first;
                         const std::string owner = key.starts_with("search") || key.starts_with("type") ? "search" : key.starts_with("tab") || key.starts_with("header") ? "navigation" : "results";
                         return owner == area;
-                    });});
+                    });
                 }));
                 auto color = std::make_unique<Color>(); color->key = name;
                 color->editor = std::make_unique<presenter_controls::ColorFlyoutEditor>();
@@ -174,7 +178,9 @@ public:
                 current->editor->picker.IsAlphaSliderVisible(true);
                 current->editor->picker.IsAlphaTextInputVisible(true);
                 current->editor->SetText(L(std::string("quickNav.color.") + name), {}, L("app.settings.cancel"));
-                presenter_controls::AddRestoreDefaultAction(current->editor->row, L("app.settings.restore_default"), [this, name] {commit_([name](auto& value) {value.colors.erase(name);});});
+                current->restore = presenter_controls::AddRestoreDefaultAction(current->editor->row,
+                    L("app.settings.restore_default"), [this, name] {commit_([name](auto& value) {value.colors.erase(name);});});
+                current->restore.IsEnabled(false);
                 colorGroups.at(area).Children().Append(current->editor->row.root);
                 focus_.emplace("quickNav.color." + name,current->editor->row.root);
                 colors_.push_back(std::move(color));
@@ -199,14 +205,18 @@ public:
             for (size_t i = 0; i < values.engines.size(); ++i) if (values.engines[i].id == values.defaultEngine) defaultEngine_.SelectedIndex(static_cast<int>(i));
         }
         for (const auto& number : numbers_) presenter_controls::SyncNumberBoxValue(number->box, values.layout.*number->field);
+        for (const auto& refresh : refreshResets_) refresh();
         const auto theme = ResolveQuickNavTheme(light, values, glass);
         for (const auto& color : colors_)
+        {
+            color->restore.IsEnabled(values.colors.contains(color->key));
             for (const auto& [name, field] : kQuickNavColorFields) if (color->key == name)
             {
                 const auto value = theme.*field;
                 color->editor->SetColor({static_cast<std::uint8_t>(std::lround(value.alpha * 255.f)),
                     GetRValue(value.rgb), GetGValue(value.rgb), GetBValue(value.rgb)});
             }
+        }
         sync_ = false;
     }
     void RefreshText()
@@ -242,14 +252,29 @@ public:
 private:
     using Panel = winrt::Microsoft::UI::Xaml::Controls::StackPanel;
     using NumberBox = winrt::Microsoft::UI::Xaml::Controls::NumberBox;
+    using Button = winrt::Microsoft::UI::Xaml::Controls::Button;
     struct Number {std::string key; int QuickNavigationLayout::*field; NumberBox box;};
-    struct Color {std::string key; std::unique_ptr<presenter_controls::ColorFlyoutEditor> editor;};
+    struct Color {std::string key; std::unique_ptr<presenter_controls::ColorFlyoutEditor> editor; Button restore{nullptr};};
     std::wstring L(std::string_view key) const {return localize_(key);}
     void ConfigureGroupReset(const winrt::Microsoft::UI::Xaml::Controls::Button& button, const std::string& key)
     {
         presenter_controls::ConfigureRestoreDefaultButton(button, L("app.settings.restore_default") + L" · " + L(key));
         button.VerticalAlignment(winrt::Microsoft::UI::Xaml::VerticalAlignment::Center);
         groupResets_.emplace_back(key, button);
+    }
+    void TrackReset(const Button& button, Edit reset)
+    {
+        button.IsEnabled(false);
+        refreshResets_.push_back([this, button, reset = std::move(reset)] {
+            auto restored = values_;
+            reset(restored);
+            button.IsEnabled(restored != values_);
+        });
+    }
+    void BindGroupReset(const Button& button, Edit reset)
+    {
+        button.Click([this, reset](auto&&, auto&&) { commit_(reset); });
+        TrackReset(button, std::move(reset));
     }
     bool Accept(const NavigationSettings& candidate)
     {
@@ -267,16 +292,18 @@ private:
         if (number) control.Width(presenter_controls::kSettingNumberWidth);
         row->SetText(L(key));
         if (compact) row->SetControlAlignment(winrt::Microsoft::UI::Xaml::HorizontalAlignment::Right);
-        presenter_controls::AddRestoreDefaultAction(*row, L("app.settings.restore_default"), [this, reset] {commit_(reset);});
+        const auto button = presenter_controls::AddRestoreDefaultAction(*row,
+            L("app.settings.restore_default"), [this, reset] {commit_(reset);});
+        TrackReset(button, std::move(reset));
         panel.Children().Append(row->root); focus_.emplace(key, control);
         rows_.emplace_back(key, row.get()); rowStorage_.push_back(std::move(row));
     }
-    Panel Group(std::string key, std::function<void()> reset, std::string hint = {})
+    Panel Group(std::string key, Edit reset, std::string hint = {})
     {
         Panel panel; panel.Padding({0,0,0,8});
         winrt::Microsoft::UI::Xaml::Controls::Button button; ConfigureGroupReset(button,key);
         button.HorizontalAlignment(winrt::Microsoft::UI::Xaml::HorizontalAlignment::Right);
-        button.Click([reset](auto&&, auto&&) {reset();});
+        BindGroupReset(button, std::move(reset));
         if (!hint.empty())
         {
             winrt::Microsoft::UI::Xaml::Controls::TextBlock text;
@@ -292,11 +319,9 @@ private:
     }
     Panel LayoutGroup(std::string key, std::initializer_list<int QuickNavigationLayout::*> members)
     {
-        return Group(std::move(key), [this, fields = std::vector<int QuickNavigationLayout::*>(members)] {
-            commit_([fields](auto& value) {
-                const QuickNavigationLayout defaults;
-                for (const auto field : fields) value.layout.*field = defaults.*field;
-            });
+        return Group(std::move(key), [fields = std::vector<int QuickNavigationLayout::*>(members)](auto& value) {
+            const QuickNavigationLayout defaults;
+            for (const auto field : fields) value.layout.*field = defaults.*field;
         });
     }
     winrt::Microsoft::UI::Xaml::Controls::Grid Header(const std::string& key,
@@ -327,8 +352,11 @@ private:
         std::map<std::string,bool> expanded;
         for (const auto& [id, expander] : engineExpanders_) expanded[id] = expander.IsExpanded();
         engineExpanders_.clear(); engineRows_.Children().Clear(); defaultEngine_.Items().Clear(); engineRows_.Spacing(0);
+        const NavigationSettings defaults;
         for (const auto& engine : values_.engines)
         {
+            const auto builtin = std::ranges::find(defaults.engines, engine.id, &QuickNavigationSearchEngine::id);
+            const auto& baseline = builtin == defaults.engines.end() ? engine : *builtin;
             defaultEngine_.Items().Append(winrt::box_value(winrt::to_hstring(engine.name)));
             Panel group;
             const auto id = engine.id;
@@ -360,12 +388,11 @@ private:
                 });
                 presenter_controls::SettingRow row; row.Initialize(input);
                 row.SetText(L(field == 0 ? "quickNav.engine.name" : field == 1 ? "quickNav.engine.prefix" : "quickNav.engine.url"));
-                presenter_controls::AddRestoreDefaultAction(row,L("app.settings.restore_default"),[this,id,field,original = engine] {
-                    const NavigationSettings defaults; auto baseline = original;
-                    for (const auto& builtin : defaults.engines) if (builtin.id == id) baseline = builtin;
-                    const auto text = field == 0 ? baseline.name : field == 1 ? baseline.prefix : baseline.url;
+                const auto text = field == 0 ? baseline.name : field == 1 ? baseline.prefix : baseline.url;
+                const auto restore = presenter_controls::AddRestoreDefaultAction(row, L("app.settings.restore_default"), [this,id,field,text] {
                     commit_([id,field,text](auto& value) {for (auto& current : value.engines) if (current.id == id) (field == 0 ? current.name : field == 1 ? current.prefix : current.url) = text;});
                 });
+                restore.IsEnabled(input.Text() != winrt::to_hstring(text));
                 group.Children().Append(row.root);
             }
             winrt::Microsoft::UI::Xaml::Controls::TextBlock inputHint;
@@ -405,6 +432,7 @@ private:
     std::vector<std::pair<std::string,presenter_controls::SettingRow*>> rows_;
     std::vector<std::pair<std::string,winrt::Microsoft::UI::Xaml::Controls::TextBlock>> labels_;
     std::vector<std::pair<std::string,winrt::Microsoft::UI::Xaml::Controls::Button>> groupResets_;
+    std::vector<std::function<void()>> refreshResets_;
     std::map<std::string,winrt::Microsoft::UI::Xaml::FrameworkElement> focus_;
 };
 }

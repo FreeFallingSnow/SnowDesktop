@@ -176,6 +176,11 @@ bool OpenTerminal(HWND owner, bool administrator)
     return error == ERROR_SUCCESS;
 }
 
+DWORD ToggleDesktop()
+{
+    return ShellCommand(Desktop);
+}
+
 bool Execute(UINT command, HWND owner)
 {
     if (command < InstalledApps || command > Desktop) return false;

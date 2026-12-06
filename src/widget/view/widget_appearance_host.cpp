@@ -59,15 +59,15 @@ bool WidgetEngine::ReadCustomAppearance(const std::wstring& widgetId,
 {
     const int index = FindWidget(widgetId);
     if (index < 0) return false;
-    const auto selection = RuntimeGetStorageValue(widgetId, "__preset");
     const auto& widget = widgets_[index];
+    const auto selection = widget.lockAppearance ? std::string{} : RuntimeGetStorageValue(widgetId, "__preset");
     const auto findPreset = [&](const auto& presets) -> const LuaWidgetManifest::SettingPreset* {
         const auto found = std::find_if(presets.begin(), presets.end(),
             [&](const auto& preset) { return preset.id == selection; });
         return found == presets.end() ? nullptr : &*found;
     };
-    const auto* authored = findPreset(widget.manifest.presets);
-    if (!authored) authored = findPreset(widget.scriptPresets);
+    const auto* authored = widget.lockAppearance ? nullptr : findPreset(widget.manifest.presets);
+    if (!authored && !widget.lockAppearance) authored = findPreset(widget.scriptPresets);
     const int fallbackContentTheme = appearance.contentTheme;
     if (!ReadCustomColors(widgetId,
             appearance.widgetBgR, appearance.widgetBgG, appearance.widgetBgB, appearance.widgetAlpha,
@@ -165,7 +165,7 @@ bool WidgetEngine::ReadCustomColors(const std::wstring& widgetId,
         kDefaultEdgeHighlightStrength);
 
     const auto readStorage = [&](const char* key) {
-        return includeStoredValues ? RuntimeGetStorageValue(widgetId, key) : std::string{};
+        return includeStoredValues && !w.lockAppearance ? RuntimeGetStorageValue(widgetId, key) : std::string{};
     };
     auto readStoredColor = [&](const char* key, float& r, float& g,
                                float& b) {

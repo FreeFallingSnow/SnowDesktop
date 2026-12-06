@@ -1,14 +1,29 @@
 # 第三方声明 / Third-Party Notices
 
-SnowDesktop 使用或随附下列第三方软件和资源。各条目仅适用于所列组件；核心采用 GNU GPL v3.0。
+SnowDesktop 使用、随附或参考下列第三方项目和资源。各条目仅适用于所列项目；核心采用 GNU GPL v3.0。
 
-SnowDesktop uses or redistributes the third-party software and assets listed below. Each notice applies to its named component. The core is licensed under GNU GPL v3.0.
+SnowDesktop uses, redistributes, or references the third-party projects and assets listed below. Each notice applies to its named project. The core is licensed under GNU GPL v3.0.
 
 ## 对应源码 / Corresponding source
 
 对应源码（包括第三方修改与构建脚本）可从 [官方仓库](https://github.com/FreeFallingSnow/SnowDesktop) 免费获取。构建说明和固定依赖版本见 `README.md`、`README.en.md`、`CMakeLists.txt`、`CMakePresets.json` 和 `scripts/README.md`。条目中的上游链接标明来源，项目改编内容包含在对应源码中。
 
 The corresponding source, including third-party modifications and build scripts, is available free of charge from the [official repository](https://github.com/FreeFallingSnow/SnowDesktop). Build instructions and pinned dependencies are documented in `README.md`, `README.en.md`, `CMakeLists.txt`, `CMakePresets.json`, and `scripts/README.md`. Upstream links identify origins; project adaptations are included in the corresponding source.
+
+<a id="intel-dptf"></a>
+
+## Intel Dynamic Platform and Thermal Framework
+
+`third_party/intel-dptf/ipf_cpu_interface.h` 根据 Intel 发布的用户态 IPC 接口定义改编，保留了只读 CPU 温度查询所需的 ABI。宿主从 Windows Driver Store 加载系统已安装的 Intel 驱动库。发行包包含 `licenses/Intel-DPTF-LICENSE.txt`。
+
+`third_party/intel-dptf/ipf_cpu_interface.h` adapts Intel's published user-mode IPC declarations and retains the ABI needed to read CPU temperature. The host loads the system's installed Intel driver library from the Windows Driver Store. Release packages include `licenses/Intel-DPTF-LICENSE.txt`.
+
+| 项目 / Field | 内容 / Value |
+| --- | --- |
+| 上游 / Upstream | [intel/dptf](https://github.com/intel/dptf/tree/468699545442788999071d0a8ccb71b35332cdf1) |
+| 版本或提交 / Version or revision | `468699545442788999071d0a8ccb71b35332cdf1` |
+| 版权 / Copyright | Copyright (c) 2013-2023 Intel Corporation |
+| 许可证 / License | Apache-2.0 |
 
 <a id="html2md"></a>
 
@@ -651,6 +666,21 @@ Adapts normalized shape control points and continuous corner geometry from `dm-i
 本文附有完整 MIT 许可原文。
 
 The complete original MIT license is reproduced below.
+
+<a id="litemonitor"></a>
+
+## LiteMonitor
+
+CPU、GPU 硬件指标及电池详情的功能设计参考。SnowDesktop 在宿主内通过 Windows 和设备厂商接口采集读数。
+
+Design reference for CPU and GPU hardware metrics and battery details. SnowDesktop samples readings in its host through Windows and device-vendor interfaces.
+
+| 项目 / Field | 内容 / Value |
+| --- | --- |
+| 上游 / Upstream | [Diorser/LiteMonitor](https://github.com/Diorser/LiteMonitor) |
+| 作者 / Author | Diorser |
+| 许可证 / License | [MIT（上游 README） / MIT (upstream README)](https://github.com/Diorser/LiteMonitor/blob/master/README.en.md#-license) |
+| 分发 / Distribution | 仅列致谢 / Attribution only |
 
 <a id="steam-bridge"></a>
 

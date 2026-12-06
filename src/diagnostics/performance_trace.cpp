@@ -8,8 +8,10 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <mutex>
+#include <new>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -43,7 +45,16 @@ namespace
 {
 std::atomic<bool> active{ false };
 std::atomic<std::uint64_t> activeGeneration{0};
-std::atomic<std::shared_ptr<detail::TraceContext>> context;
+auto& TraceContextSlot()
+{
+    // The capture worker's shutdown may run during CRT teardown in another
+    // translation unit. The slot must outlive that worker and all probes.
+    // Each recording still releases its context when it deactivates.
+    using ContextSlot = std::atomic<std::shared_ptr<detail::TraceContext>>;
+    alignas(ContextSlot) static std::byte storage[sizeof(ContextSlot)];
+    static auto* const slot = ::new (storage) ContextSlot{};
+    return *slot;
+}
 thread_local std::uint64_t currentOwner = 0, currentOperation = 0, currentGeneration = 0;
 thread_local std::uint64_t inputGeneration = 0, inputSalt = 0, inputOperation = 0;
 thread_local bool inputSelected = true;
@@ -188,7 +199,7 @@ bool Enabled() noexcept { return active.load(std::memory_order_relaxed); }
 std::uint64_t OwnerId(std::wstring_view owner) noexcept
 {
     if (!Enabled()) return 0;
-    const auto state = context.load();
+    const auto state = TraceContextSlot().load();
     if (!state) return 0;
     try { return RegisterOwner(*state, owner); }
     catch (...) { ++state->probeErrors; return 0; }
@@ -197,7 +208,7 @@ Scope::Scope(std::string_view module, std::string_view phase,
     std::wstring_view owner, std::uint64_t correlation) noexcept
 {
     if (!Enabled()) return;
-    context_ = context.load();
+    context_ = TraceContextSlot().load();
     if (!context_) return;
     previousOwner_ = currentOwner;
     previousOperation_ = currentOperation;
@@ -239,7 +250,7 @@ Scope::~Scope()
     if (!context_) return;
     try
     {
-        if (open_ && Enabled() && context.load() == context_)
+        if (open_ && Enabled() && TraceContextSlot().load() == context_)
         {
             std::uint64_t cpu = 0;
             ULONG64 cycles = 0;
@@ -262,7 +273,7 @@ void Value(std::string_view module, std::string_view name, std::wstring_view own
     double value, std::uint64_t correlation) noexcept
 {
     if (!Enabled()) return;
-    const auto state = context.load();
+    const auto state = TraceContextSlot().load();
     if (!state) return;
     try
     {
@@ -326,7 +337,7 @@ void Value(std::string_view module, std::string_view name, std::wstring_view own
 void DrawLink(std::string_view surface, std::wstring_view owner, bool consume) noexcept
 {
     if (!Enabled()) return;
-    const auto state = context.load();
+    const auto state = TraceContextSlot().load();
     if (!state) return;
     if (!RecordCategory(*state, Category::Frame)) return;
     try
@@ -342,7 +353,7 @@ void DrawLink(std::string_view surface, std::wstring_view owner, bool consume) n
         bool first = false;
         {
             std::lock_guard lock(state->drawMutex);
-            if (!Enabled() || context.load() != state) return;
+            if (!Enabled() || TraceContextSlot().load() != state) return;
             const auto found = state->origins.find(key);
             if (consume)
             {
@@ -379,7 +390,7 @@ void DrawLink(std::string_view surface, std::wstring_view owner, bool consume) n
 void TaskQueued(std::uint64_t id, std::string_view instanceUtf8) noexcept
 {
     if (!Enabled() || !id) return;
-    const auto state = context.load(); if (!state) return;
+    const auto state = TraceContextSlot().load(); if (!state) return;
     if (!RecordCategory(*state, Category::Task)) return;
     try
     {
@@ -403,7 +414,7 @@ void TaskQueued(std::uint64_t id, std::string_view instanceUtf8) noexcept
 void TaskCompleted(std::uint64_t id, bool success) noexcept
 {
     if (!Enabled()) return;
-    const auto state = context.load(); if (!state) return;
+    const auto state = TraceContextSlot().load(); if (!state) return;
     try
     {
         detail::TraceContext::TaskOrigin origin;
@@ -420,7 +431,7 @@ void TaskCompleted(std::uint64_t id, bool success) noexcept
 TaskExecution::TaskExecution(std::uint64_t id, std::string_view worker) noexcept
 {
     if (!Enabled()) return;
-    context_ = context.load(); if (!context_) return;
+    context_ = TraceContextSlot().load(); if (!context_) return;
     if (!RecordCategory(*context_, Category::Task)) return;
     try
     {
@@ -438,7 +449,7 @@ TaskExecution::TaskExecution(std::uint64_t id, std::string_view worker) noexcept
 }
 TaskExecution::~TaskExecution()
 {
-    if (flow_ && Enabled() && context.load() == context_)
+    if (flow_ && Enabled() && TraceContextSlot().load() == context_)
         TRACE_EVENT_INSTANT("snow.task", "task.execute.end", perfetto::Flow::ProcessScoped(flow_), "operation", operation_, "owner", owner_);
 }
 void ActivateTrace(std::uint64_t generation, std::uint64_t salt, const std::vector<std::wstring>& selected,
@@ -450,7 +461,7 @@ void ActivateTrace(std::uint64_t generation, std::uint64_t salt, const std::vect
     state->inputSampleEvery = (std::max)(1U, inputSampleEvery);
     state->scopeCpu = scopeCpu;
     for (const auto& owner : selected) state->selected.push_back(RegisterOwner(*state, owner));
-    context.store(std::move(state));
+    TraceContextSlot().store(std::move(state));
     active.store(true, std::memory_order_release);
     activeGeneration.store(generation, std::memory_order_release);
 }
@@ -458,7 +469,7 @@ TraceQuality DeactivateTrace() noexcept
 {
     active.store(false, std::memory_order_release);
     activeGeneration.store(0, std::memory_order_release);
-    const auto state = context.exchange(nullptr);
+    const auto state = TraceContextSlot().exchange(nullptr);
     if (!state) return {};
     std::lock_guard lock(state->drawMutex);
     TraceQuality quality{ state->droppedOwners.load(), state->droppedCounters.load(), state->droppedLinks.load(), state->probeErrors.load(), state->droppedTracks.load(),
@@ -472,7 +483,7 @@ TraceQuality DeactivateTrace() noexcept
 std::vector<TraceOwnerDescription> DescribeTraceOwners()
 {
     std::vector<TraceOwnerDescription> result;
-    const auto state = context.load();
+    const auto state = TraceContextSlot().load();
     if (!state) return result;
     std::lock_guard lock(state->identityMutex);
     result.reserve(state->owners.size());
@@ -481,7 +492,7 @@ std::vector<TraceOwnerDescription> DescribeTraceOwners()
 }
 std::uint64_t OperationId(std::uint64_t correlation) noexcept
 {
-    const auto state = context.load();
+    const auto state = TraceContextSlot().load();
     if (!state || !correlation) return 0;
     auto value = correlation ^ state->salt;
     value ^= value >> 30; value *= 0xbf58476d1ce4e5b9ULL;
@@ -493,7 +504,7 @@ std::uint64_t CaptureGeneration() noexcept { return activeGeneration.load(std::m
 std::uint64_t ReserveAnimationTrack() noexcept
 {
     if (!Enabled()) return 0;
-    const auto state = context.load(); if (!state) return 0;
+    const auto state = TraceContextSlot().load(); if (!state) return 0;
     if (!RecordCategory(*state, Category::Frame)) return 0;
     if (state->animationTracks.fetch_add(1) >= 1024) { ++state->droppedTracks; return 0; }
     return OperationId(state->nextOperation.fetch_add(1));

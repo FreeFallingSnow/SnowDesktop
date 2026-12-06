@@ -1,0 +1,455 @@
+#include "window_edge_reveal.h"
+
+#include "dock/dock_minimize_protocol.h"
+#include "dock/dock_minimize_target_policy.h"
+#include "dock/dock_task_window_actions.h"
+#include "dock/dock_window_source_cloak.h"
+#include "dock/dock_window_transition.h"
+#include "platform/window_support/window_support_protocol.h"
+#include "settings/animation_settings.h"
+
+#include <algorithm>
+#include <cwchar>
+#include <utility>
+
+namespace snowdesktop
+{
+namespace
+{
+namespace wire = window_support::protocol;
+constexpr UINT kCleanupIntervalMs = 32;
+constexpr ULONGLONG kSlideOutLateJoinMs = 48;
+constexpr wchar_t kOutgoingDockActionProperty[] = L"SnowDesktop.Dock.ShowDesktopPresentationAction";
+
+bool HasVisibleAppWindow()
+{
+    bool visible = false;
+    EnumWindows([](HWND window, LPARAM value) -> BOOL {
+        if (IsIconic(window) || !IsDockTaskWindow(window)) return TRUE;
+        *reinterpret_cast<bool*>(value) = true;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&visible));
+    return visible;
+}
+}
+
+struct WindowEdgeReveal::Entry
+{
+    wire::WindowIdentity identity;
+    DockWindowTransition transition;
+};
+
+struct WindowEdgeReveal::Route
+{
+    wire::WindowIdentity identity;
+    HMONITOR monitor = nullptr;
+    window_edge_slide::Edge edge = window_edge_slide::Edge::Bottom;
+    DWORD action = 0;
+    double tangent = 0.0;
+    std::optional<DockAnimationTarget> dock;
+};
+
+WindowEdgeReveal::WindowEdgeReveal(HINSTANCE instance, UiAnimationScheduler& scheduler,
+    OcclusionProvider occlusions, DiagnosticCallback diagnostics, DockAnimationProvider dockAnimation,
+    WindowEligibility eligible)
+    : instance_(instance), scheduler_(scheduler), occlusions_(std::move(occlusions)),
+      diagnostics_(std::move(diagnostics)), dockAnimation_(std::move(dockAnimation)), eligible_(std::move(eligible)) {}
+
+WindowEdgeReveal::~WindowEdgeReveal()
+{
+    Reset();
+}
+
+bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD showDesktopAction,
+    ID2D1Device* d2d, IDCompositionDesktopDevice* composition, bool slideToEdge, LARGE_INTEGER groupBegin)
+{
+    const bool restoring = phase == Phase::BeforeRestore;
+    if (resetting_ || !showDesktopAction || !composition || !IsWindowVisible(window) ||
+        (IsIconic(window) != FALSE) != restoring ||
+        !eligible_(window) ||
+        !animation::RuntimeAnimationsEnabled() ||
+        !dock_minimize::RequestIsCurrent(deadline, GetTickCount()) ||
+        dock_minimize::UsesNativeTransition(window))
+        return false;
+
+    if (showDesktopAction_ != showDesktopAction)
+    {
+        outgoingBeginTime_ = {};
+        outgoingGroupStartedAt_ = 0;
+        if (!restoring)
+            std::erase_if(routes_, [this](const Route& route) {
+                return std::ranges::none_of(entries_, [&route](const auto& entry) {
+                    return wire::Window(entry->identity) == wire::Window(route.identity) &&
+                        entry->transition.IsActive();
+                });
+            });
+        showDesktopAction_ = showDesktopAction;
+        showDesktopRestoring_ = restoring;
+    }
+    else if (showDesktopRestoring_ != restoring) return false;
+
+    const auto isWindowRoute = [window](const Route& route) { return wire::Window(route.identity) == window; };
+    std::erase_if(routes_, [](const Route& route) { return !wire::Current(route.identity); });
+    const auto previous = std::ranges::find_if(routes_, isWindowRoute);
+    if (previous != routes_.end() && previous->action == showDesktopAction) return true;
+    if (!restoring && !slideToEdge && dockBoundaryAction_ == showDesktopAction && !preparingDockStack_)
+        return false;
+    if (restoring && previous != routes_.end()) slideToEdge = !previous->dock.has_value();
+    if (slideToEdge && !restoring && outgoingGroupStartedAt_ &&
+        GetTickCount64() - outgoingGroupStartedAt_ > kSlideOutLateJoinMs)
+        return false;
+    const auto isSameWindow = [window](const auto& entry) { return wire::Window(entry->identity) == window; };
+    if (auto existing = std::ranges::find_if(entries_, isSameWindow); existing != entries_.end())
+    {
+        auto& transition = (*existing)->transition;
+        if (transition.IsFinishing()) return false;
+        if (previous != routes_.end())
+        {
+            auto route = *previous;
+            const auto direction = restoring ? DockWindowTransitionDirection::Restore : DockWindowTransitionDirection::Minimize;
+            // The keyboard hint and Explorer can publish different action
+            // numbers for one native operation. Keep a matching active image.
+            const bool sameMode = slideToEdge != route.dock.has_value();
+            if (sameMode && transition.GetDirection() == direction && transition.IsActive() &&
+                wire::Current((*existing)->identity))
+            {
+                const bool stagedDock = transition.IsWaitingForShowDesktopDockStack();
+                if (stagedDock && !PrepareOutgoingTransition(window, transition, false, showDesktopAction, groupBegin))
+                    return false;
+                previous->action = showDesktopAction;
+                return !stagedDock || preparingDockStack_ || AlignOutgoingDockStack(deadline, showDesktopAction);
+            }
+            if (transition.ReverseShowDesktop(direction, deadline, slideToEdge))
+            {
+                if (!restoring && !PrepareOutgoingTransition(window, transition, slideToEdge, showDesktopAction, groupBegin))
+                {
+                    transition.Cancel();
+                    return false;
+                }
+                if (showDesktopAction_ != showDesktopAction) return false;
+                route.action = showDesktopAction;
+                std::erase_if(routes_, isWindowRoute);
+                routes_.push_back(route);
+                if (diagnostics_)
+                {
+                    wchar_t message[192]{};
+                    swprintf_s(message, L"Show Desktop: reversed action=%lu hwnd=%p presentation=%p mode=%ls direction=%ls",
+                        showDesktopAction, static_cast<void*>(window), static_cast<void*>(transition.GetPresentationWindow()),
+                        slideToEdge ? L"edge" : L"minimize",
+                        restoring ? L"restore" : L"minimize");
+                    diagnostics_(message);
+                }
+                if (restoring || preparingDockStack_) return true;
+                const bool aligned = AlignOutgoingDockStack(deadline, showDesktopAction);
+                return slideToEdge || aligned;
+            }
+        }
+        existing = std::ranges::find_if(entries_, isSameWindow);
+        if (existing != entries_.end()) RetireEntry(existing);
+        if (showDesktopAction_ != showDesktopAction || std::ranges::any_of(entries_, isSameWindow))
+            return false;
+    }
+    std::optional<DockAnimationTarget> dock;
+    const auto remembered = std::ranges::find_if(routes_, isWindowRoute);
+    if (!slideToEdge)
+    {
+        if (restoring && remembered != routes_.end()) dock = remembered->dock;
+        else if (!restoring && dockAnimation_) dock = dockAnimation_(window);
+        if (!dock || !dock->effect) return false;
+    }
+    window_edge_slide::Preferences preferred;
+    if (restoring && remembered != routes_.end())
+    {
+        preferred.preferredEdge = remembered->edge;
+        preferred.preferredTangent = remembered->tangent;
+    }
+    auto entry = std::make_unique<Entry>();
+    entry->identity = wire::Capture(window);
+    auto& transition = entry->transition;
+    if (!wire::Current(entry->identity) || !transition.Initialize(instance_, &scheduler_, d2d, composition))
+        return false;
+
+    transition.SetOcclusionRectsProvider(occlusions_);
+    transition.SetDiagnosticCallback(diagnostics_);
+    transition.SetAnimationPreferencesProvider([dock](const RECT&) {
+        return dock ? DockWindowTransition::AnimationPreferences{dock->effect, dock->position} :
+            DockWindowTransition::AnimationPreferences{DockWindowTransition::DesktopEdgeSlideEffect, 0};
+    });
+    Route route{entry->identity, nullptr, window_edge_slide::Edge::Bottom, showDesktopAction, 0.0, dock};
+    const auto chooseDestination = [this, &route, preferred](RECT frame, std::span<const RECT> monitors) {
+        route.monitor = MonitorFromRect(&frame, MONITOR_DEFAULTTONEAREST);
+        auto preferences = preferred;
+        for (const auto& other : routes_)
+            if (other.action == route.action && other.monitor == route.monitor)
+                ++preferences.edgeUses[static_cast<std::size_t>(other.edge)];
+        const auto destination = window_edge_slide::ResolveDestination(frame, monitors, preferences);
+        if (destination)
+        {
+            route.edge = destination->edge;
+            route.tangent = destination->tangent;
+        }
+        return destination;
+    };
+    const RECT dockRect = dock ? dock->anchor : RECT{};
+    const HWND keepBelow = dockBoundaryAction_ == showDesktopAction ? dockBoundary_ : nullptr;
+    using DestinationProvider = DockWindowTransition::DesktopSlideDestinationProvider;
+    const auto destination = slideToEdge ? DestinationProvider{chooseDestination} : DestinationProvider{};
+    const bool started = restoring ? transition.StartExternalRestore(window, deadline, destination, dockRect) :
+        transition.StartExternalMinimize(window, dockRect, deadline, keepBelow, destination, !slideToEdge);
+    if (!started || showDesktopAction_ != showDesktopAction) return false;
+
+    if (!restoring && !PrepareOutgoingTransition(window, transition, slideToEdge, showDesktopAction, groupBegin))
+        return false;
+    if (!cleanupToken_)
+        cleanupToken_ = scheduler_.ScheduleInterval(kCleanupIntervalMs, [this](UiScheduleToken) { Prune(); });
+    if (!cleanupToken_) return false;
+    std::erase_if(routes_, isWindowRoute);
+    routes_.push_back(route);
+    entries_.push_back(std::move(entry));
+    if (!restoring && !preparingDockStack_)
+    {
+        const bool aligned = AlignOutgoingDockStack(deadline, showDesktopAction);
+        return slideToEdge || aligned;
+    }
+    return true;
+}
+
+bool WindowEdgeReveal::PrepareOutgoingTransition(HWND window, DockWindowTransition& transition, bool slideToEdge,
+    DWORD action, LARGE_INTEGER groupBegin)
+{
+    if (!SetPropW(transition.GetPresentationWindow(), kOutgoingDockActionProperty, ULongToHandle(action))) return false;
+    if (!slideToEdge) return true;
+
+    // The first ready image takes the next compositor frame. Additional
+    // windows use the same clock, including images changing direction.
+    const auto begin = transition.BeginDesktopSlideOut(outgoingBeginTime_.QuadPart ? outgoingBeginTime_ : groupBegin);
+    if (!begin || showDesktopAction_ != action) return false;
+    if (!outgoingBeginTime_.QuadPart)
+    {
+        outgoingBeginTime_ = *begin;
+        outgoingGroupStartedAt_ = GetTickCount64();
+    }
+    if (diagnostics_)
+    {
+        wchar_t message[176]{};
+        swprintf_s(message, L"Desktop slide out: action=%lu hwnd=%p beginQpc=%lld presentation=%p",
+            action, static_cast<void*>(window), begin->QuadPart, static_cast<void*>(transition.GetPresentationWindow()));
+        diagnostics_(message);
+    }
+    return true;
+}
+
+void WindowEdgeReveal::CancelMinimize(HWND window, DWORD deadline)
+{
+    const auto entry = std::ranges::find_if(entries_, [window](const auto& item) {
+        return wire::Window(item->identity) == window;
+    });
+    if (entry != entries_.end() && !(*entry)->transition.IsFinishing())
+        (*entry)->transition.CancelExternalMinimize(window, deadline);
+}
+
+bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, bool slideToEdge, ID2D1Device* d2d,
+    IDCompositionDesktopDevice* composition, LARGE_INTEGER groupBegin, HWND dockBoundary, bool deferDockStack)
+{
+    const auto started = GetTickCount();
+    dockBoundary_ = dockBoundary;
+    dockBoundaryAction_ = action;
+    preparingDockStack_ = true;
+    unsigned attempted = 0, prepared = 0;
+    for (HWND window = GetTopWindow(nullptr); window && dock_minimize::RequestIsCurrent(deadline, GetTickCount());)
+    {
+        // Read the next source before the presentation adds a window to the stack.
+        const HWND next = GetWindow(window, GW_HWNDNEXT);
+        // Explorer can minimize a regular application even when it is pinned above others.
+        if (!IsIconic(window) && IsDockTaskWindow(window) && eligible_(window))
+        {
+            ++attempted;
+            if (Start(window, Phase::BeforeMinimize, deadline, action, d2d, composition, slideToEdge, groupBegin))
+                ++prepared;
+        }
+        window = next;
+    }
+    preparingDockStack_ = false;
+    if (prepared && !deferDockStack) AlignOutgoingDockStack(deadline, action);
+    if (diagnostics_)
+    {
+        wchar_t message[170]{};
+        swprintf_s(message, L"Show Desktop: Explorer hide action=%lu mode=%ls prepared=%u attempted=%u elapsedMs=%lu",
+            action, slideToEdge ? L"edge" : L"minimize", prepared, attempted, GetTickCount() - started);
+        diagnostics_(message);
+    }
+    return prepared != 0;
+}
+
+bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, DWORD peerProcess) const
+{
+    if (!action || showDesktopAction_ != action || showDesktopRestoring_) return false;
+    const HANDLE ownProcess = ULongToHandle(GetCurrentProcessId());
+    const HANDLE allowedPeer = ULongToHandle(peerProcess);
+    std::vector<dock_source_cloak::Owner> ordered;
+    for (HWND source = GetTopWindow(nullptr); source && dock_minimize::RequestIsCurrent(deadline, GetTickCount());
+         source = GetWindow(source, GW_HWNDNEXT))
+    {
+        const auto owner = dock_source_cloak::ReadOwner(source);
+        // The helper may also move overlays belonging to its authenticated host.
+        // The source lease and action tag identify the prepared overlays.
+        if ((owner.process == ownProcess || (allowedPeer && owner.process == allowedPeer)) &&
+            dock_source_cloak::IsLiveOwner(owner) &&
+            GetPropW(owner.window, kOutgoingDockActionProperty) == ULongToHandle(action))
+            ordered.push_back(owner);
+    }
+
+    HWND previous = dockBoundaryAction_ == action ? dockBoundary_ : nullptr;
+    std::vector<HWND> ready;
+    unsigned peerFrames = 0;
+    for (const auto& owner : ordered)
+    {
+        if (!dock_minimize::RequestIsCurrent(deadline, GetTickCount())) break;
+        if (!dock_source_cloak::IsLiveOwner(owner)) continue;
+        // Promote front to back. A lower image can never overtake one still
+        // waiting at its native position, even if a compositor frame intervenes.
+        const HWND anchor = ResolveDockWindowTransitionInsertAfter(previous, false);
+        if (SetWindowPos(owner.window, anchor, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER))
+        {
+            previous = owner.window;
+            ready.push_back(owner.window);
+            if (owner.process != ownProcess) ++peerFrames;
+        }
+    }
+    unsigned started = 0;
+    for (const HWND window : ready)
+        if (SetPropW(window, DockWindowTransition::DesktopDockStackReadyProperty, ULongToHandle(action)))
+            ++started;
+    if (diagnostics_)
+    {
+        wchar_t message[140]{};
+        swprintf_s(message, L"Show Desktop: outgoing stack action=%lu aligned=%zu attempted=%zu peerFrames=%u",
+            action, static_cast<std::size_t>(started), ordered.size(), peerFrames);
+        diagnostics_(message);
+    }
+    return !ordered.empty() && started == ordered.size();
+}
+
+bool WindowEdgeReveal::ObserveWindow(HWND window, DWORD event)
+{
+    bool changed = false;
+    if (event == EVENT_SYSTEM_MINIMIZEEND || event == EVENT_OBJECT_DESTROY ||
+        (event == EVENT_OBJECT_HIDE && !IsIconic(window)))
+    {
+        changed = std::erase_if(systemMinimizedWindows_, [window](const wire::WindowIdentity& identity) {
+            return wire::Window(identity) == window;
+        }) != 0;
+    }
+    if (event == EVENT_OBJECT_DESTROY)
+        std::erase_if(routes_, [window](const Route& route) { return wire::Window(route.identity) == window; });
+    if ((event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY) &&
+        std::any_of(entries_.begin(), entries_.end(), [window](const auto& entry) {
+            return wire::Window(entry->identity) == window;
+        }))
+        Prune();
+    return changed;
+}
+
+bool WindowEdgeReveal::RecordSystemMinimize(HWND window, DWORD showDesktopAction)
+{
+    if (!showDesktopAction || showDesktopAction == abandonedSystemMinimizeAction_ ||
+        !IsIconic(window) || !IsWindowVisible(window)) return false;
+    const auto identity = wire::Capture(window);
+    if (!wire::Current(identity)) return false;
+    if (systemMinimizeAction_ != showDesktopAction)
+    {
+        systemMinimizeAction_ = showDesktopAction;
+        systemMinimizedWindows_.clear();
+    }
+    if (std::ranges::any_of(systemMinimizedWindows_, [window](const wire::WindowIdentity& item) {
+        return wire::Window(item) == window;
+    })) return false;
+    systemMinimizedWindows_.push_back(identity);
+    return true;
+}
+
+bool WindowEdgeReveal::ClearPendingRestore(DWORD showDesktopAction)
+{
+    abandonedSystemMinimizeAction_ = showDesktopAction ? showDesktopAction : systemMinimizeAction_;
+    systemMinimizeAction_ = 0;
+    const bool changed = !systemMinimizedWindows_.empty();
+    systemMinimizedWindows_.clear();
+    return changed;
+}
+
+bool WindowEdgeReveal::HasPendingRestore(HWND window, std::span<const HWND> related) const
+{
+    return std::ranges::any_of(systemMinimizedWindows_, [&](const wire::WindowIdentity& identity) {
+        const HWND source = wire::Window(identity);
+        return (source == window || std::ranges::find(related, source) != related.end()) &&
+            wire::Current(identity) && IsWindowVisible(source) && IsIconic(source);
+    });
+}
+
+bool WindowEdgeReveal::HasRestorableWindows() const
+{
+    return std::ranges::any_of(systemMinimizedWindows_, [](const wire::WindowIdentity& identity) {
+        return wire::Current(identity) && IsWindowVisible(wire::Window(identity)) && IsIconic(wire::Window(identity));
+    });
+}
+
+bool WindowEdgeReveal::CanToggleFromWallpaper() const
+{
+    // The Shell owns the window state. Local observations only let an empty
+    // desktop click reach its toggle when there are windows to restore.
+    return HasRestorableWindows() || HasVisibleAppWindow();
+}
+
+void WindowEdgeReveal::RetireEntry(std::vector<std::unique_ptr<Entry>>::iterator entry)
+{
+    // Releasing the source cloak and destroying the overlay can dispatch
+    // messages back into this controller. Publish the new list first.
+    auto retired = std::move(*entry);
+    entries_.erase(entry);
+}
+
+void WindowEdgeReveal::Prune()
+{
+    if (resetting_) return;
+    for (;;)
+    {
+        const auto entry = std::ranges::find_if(entries_, [](const auto& item) {
+            return !item->transition.IsFinishing() &&
+                (!item->transition.IsActive() || !item->transition.HasDesktopSlideSource());
+        });
+        if (entry == entries_.end()) break;
+        RetireEntry(entry);
+    }
+    if (entries_.empty() && cleanupToken_)
+        scheduler_.Cancel(std::exchange(cleanupToken_, 0));
+}
+
+void WindowEdgeReveal::Reset()
+{
+    if (std::exchange(resetting_, true)) return;
+    routes_.clear();
+    outgoingBeginTime_ = {};
+    outgoingGroupStartedAt_ = 0;
+    showDesktopAction_ = 0;
+    dockBoundaryAction_ = 0;
+    dockBoundary_ = nullptr;
+    preparingDockStack_ = false;
+    for (;;)
+    {
+        const auto entry = std::ranges::find_if(entries_, [](const auto& item) {
+            return !item->transition.IsFinishing();
+        });
+        if (entry == entries_.end()) break;
+        RetireEntry(entry);
+    }
+    if (entries_.empty() && cleanupToken_) scheduler_.Cancel(std::exchange(cleanupToken_, 0));
+    resetting_ = false;
+}
+
+bool WindowEdgeReveal::IsAnimating() const noexcept
+{
+    return std::any_of(entries_.begin(), entries_.end(),
+        [](const auto& entry) { return entry->transition.IsActive(); });
+}
+}

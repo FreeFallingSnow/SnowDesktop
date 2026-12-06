@@ -322,6 +322,8 @@ bool WidgetInteractionRegions::Submit(
         error = "interaction tooltip title/body must contain at most 256/4096 bytes";
         return false;
     }
+    if (region.tooltipAnchor && (region.tooltip.empty() || !IsValidShape(*region.tooltipAnchor)))
+        region.tooltipAnchor.reset();
     if (region.accessibilityRole.size() > 128 ||
         region.accessibilityLabel.size() > 4096 ||
         region.accessibilityValue.size() > 4096 ||
@@ -779,6 +781,27 @@ const InteractionAction* WidgetInteractionRegions::ActionAt(
     if (targetKey) *targetKey = region->key;
     const auto action = region->events.find(eventName);
     return action == region->events.end() ? nullptr : &action->second;
+}
+
+const InteractionAction* WidgetInteractionRegions::FullFrameClickAction(
+    float width, float height, std::string* targetKey) const
+{
+    if (width <= 0.f || height <= 0.f) return nullptr;
+    const auto covers = [width, height](const auto& bounds) {
+        return bounds.x <= 0.f && bounds.y <= 0.f &&
+            bounds.x + bounds.width >= width && bounds.y + bounds.height >= height;
+    };
+    for (auto region = active_.rbegin(); region != active_.rend(); ++region)
+    {
+        if (!region->enabled || region->shape.type != InteractionShapeType::Rect ||
+            !region->hitFragments.empty() || region->hitTransform || !covers(region->shape) ||
+            (region->clip && !covers(*region->clip))) continue;
+        const auto action = region->events.find("click");
+        if (action == region->events.end()) continue;
+        if (targetKey) *targetKey = region->key;
+        return &action->second;
+    }
+    return nullptr;
 }
 
 const InteractionAction* WidgetInteractionRegions::FileDropActionAt(

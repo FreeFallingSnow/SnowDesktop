@@ -79,7 +79,8 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         for (const auto& container : containers_)
         {
             auto* widget = dynamic_cast<WidgetContainer*>(container.get());
-            if (!widget || !widget->GetWidgetData() || IsGroupedWidget(*widget->GetWidgetData())) continue;
+            if (!widget || !widget->GetWidgetData() ||
+                (IsGroupedWidget(*widget->GetWidgetData()) && !IsPresentedStackStorage(*widget->GetWidgetData()))) continue;
             const auto* data = widget->GetWidgetData();
             const std::string root = "widget/" + Key(data->id);
             const RECT frame = widget->GetFrameRect();

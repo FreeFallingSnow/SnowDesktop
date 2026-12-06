@@ -23,6 +23,7 @@
 #include "widget/preview/widget_preview_scene.h"
 #include "layout/item_render_layer_rules.h"
 #include "layout/collection_titleless_rules.h"
+#include "ui/render/d2d_drawing.h"
 #include "widget/runtime/widget_item_layout.h"
 #include "storage_title_bar_layout.h"
 #include "single_cell_widget_rules.h"
@@ -453,10 +454,7 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
     };
     const bool lt = app_->IsLightContentTheme();
 
-    bool privacyActive = data_->privacyMode &&
-        !app_->dragSession_.IsActive() &&
-        !app_->dragDropController_.IsExternalDragActive() &&
-        !PtInRect(&data_->bounds, GetRenderPointer());
+    const bool privacyActive = IsPrivacyActive();
 
     // ── Scroll container mode (like FolderMapping) ───────────
     if (data_->scrollContainerMode)
@@ -632,6 +630,7 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
             for (size_t j = 0; j < icons.size(); ++j)
             {
                 RECT tile = GetCollectionCompactSlotRect(this, j, mosaicRect, 0);
+                if (IsRectEmptyRect(tile)) continue;
 
                 if (const auto* gap = gaps[j])
                 {
@@ -648,7 +647,20 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
                 else if (const auto* item = icons[j])
                 {
                     if (privacyActive)
-                        DrawPrivacyPlaceholder(context, tile, item->name, false, false);
+                    {
+                        // Paint the glyph at thumbnail size in the recorded scene.
+                        const RECT iconRect = GetThumbnailIconRect(tile);
+                        context->PushAxisAlignedClip(
+                            snowdesktop::ToD2DRect(tile), D2D1_ANTIALIAS_MODE_ALIASED);
+                        app_->DrawIconWithShadows(context, iconRect, app_->GetItemLayoutScale(tile),
+                            IsPopupHosted() ? app_->iconShadows_.PopupStrength()
+                                            : app_->iconShadows_.WidgetStrength(),
+                            [&](auto* drawing) {
+                                app_->DrawPrivacyFaIcon(drawing, iconRect,
+                                    /*directory=*/false, /*useBitmap=*/false);
+                            });
+                        context->PopAxisAlignedClip();
+                    }
                     else
                         DrawThumbnail(context, *item, tile, item->selected);
                 }

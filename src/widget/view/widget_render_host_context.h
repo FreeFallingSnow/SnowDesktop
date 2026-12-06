@@ -8,7 +8,9 @@
 #include "widget/view/widget_background_cache.h"
 #include "widget/view/widget_layout_lua.h"
 #include "widget/view/widget_runtime_image_cache.h"
+#include "widget/view/widget_view_renderer.h"
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -20,26 +22,53 @@
 
 class WidgetEngine;
 struct lua_State;
+struct LuaWidgetBarPopupAnchor;
+namespace snowdesktop::widget_runtime { class WidgetInteractionRegions; }
+
+struct WidgetBarSurfaceContext
+{
+    HMONITOR monitor = nullptr;
+    UINT dpi = USER_DEFAULT_SCREEN_DPI;
+    bool vertical = false;
+    snowdesktop::widget_runtime::WidgetInteractionRegions* regions = nullptr;
+    int contentTheme = -1;
+    const LuaWidgetBarPopupAnchor* popupAnchor = nullptr;
+    std::string_view popupOpenerKey{};
+    bool keyboardPopup = false;
+};
 
 class AsyncShellIconLoader
 {
 public:
-    struct Result { std::wstring path; HBITMAP bitmap = nullptr; };
-    using ReadyCallback = std::function<void(const std::wstring&)>;
+    struct Result
+    {
+        std::wstring path;
+        std::uint64_t revision;
+        HBITMAP bitmap = nullptr;
+    };
+    using ReadyCallback = std::function<void(const std::wstring&, std::string_view)>;
     explicit AsyncShellIconLoader(ReadyCallback readyCallback) : ready_(std::move(readyCallback)) {}
     ~AsyncShellIconLoader();
-    void Request(const std::wstring& path, const std::wstring& widgetId);
+    void Request(const std::wstring& path, const std::wstring& widgetId,
+        std::string_view surface, std::uint64_t revision);
     void Pump() { work_.Drain(); }
     std::vector<Result> Drain();
 private:
+    struct Consumer
+    {
+        std::wstring widgetId;
+        std::string surface;
+    };
     snowdesktop::BackgroundWork work_{2, 128};
     ReadyCallback ready_;
+    std::unordered_map<std::wstring, std::vector<Consumer>> pending_;
     std::vector<Result> completed_;
 };
 
 struct D2DState : snowdesktop::widget_runtime::WidgetLayoutContext
 {
     WidgetEngine* engine = nullptr;
+    const WidgetBarSurfaceContext* barSurface = nullptr;
     std::string storagePrefix;
     std::string_view desktopPopupOpenerKey;
     bool openingFocusAllowed = false;
@@ -48,14 +77,23 @@ struct D2DState : snowdesktop::widget_runtime::WidgetLayoutContext
     std::uint64_t nextDesktopPaintRevision = 0;
     Microsoft::WRL::ComPtr<ID2D1Device> bitmapDevice;
     Microsoft::WRL::ComPtr<ID2D1DeviceContext> immediateCommandContext;
+    snowdesktop::widget_runtime::WidgetTooltipLayoutCache hostedTooltipLayout;
     snowdesktop::widget_runtime::WidgetBackgroundCache backgroundCache;
     snowdesktop::widget_runtime::WidgetScriptReadAhead scriptReadAhead;
     std::unordered_map<std::string, Microsoft::WRL::ComPtr<ID2D1Bitmap1>> imageCache;
     std::unordered_map<std::string, std::uint64_t> imageCacheRevisions;
     snowdesktop::widget_runtime::WidgetPackageImageCache packageImageCache;
     snowdesktop::widget_runtime::WidgetRuntimeImageCache runtimeImageCache{imageSamplingCache};
-    std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<ID2D1Bitmap1>> shellIconCache;
+    struct ShellIconBitmap
+    {
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap;
+        std::uint64_t revision;
+        std::uint64_t lastUsed;
+    };
+    std::unordered_map<std::wstring, ShellIconBitmap> shellIconCache;
     std::unordered_set<std::wstring> shellIconFailures;
+    std::uint64_t shellIconRevision = 0;
+    std::uint64_t shellIconUse = 0;
     std::unique_ptr<AsyncShellIconLoader> shellIconLoader;
 };
 
@@ -92,7 +130,8 @@ class WidgetSurfaceScope
 {
 public:
     WidgetSurfaceScope(D2DState* state, const char* surfaceKind,
-        bool allowOpeningFocus = false, std::string_view desktopPopupOpenerKey = {});
+        bool allowOpeningFocus = false, std::string_view desktopPopupOpenerKey = {},
+        const WidgetBarSurfaceContext* barSurface = nullptr);
     ~WidgetSurfaceScope();
 
     WidgetSurfaceScope(const WidgetSurfaceScope&) = delete;
@@ -101,6 +140,7 @@ public:
 private:
     D2DState* state_ = nullptr;
     const char* previous_ = "desktop";
+    const WidgetBarSurfaceContext* previousBarSurface_ = nullptr;
     std::string_view previousPopupOpenerKey_;
     bool previousOpeningFocus_ = false;
 };

@@ -8,8 +8,10 @@
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
 #include "steam/steam_entitlement.h"
+#include "steam/steam_workshop_cache.h"
 #include "steam/steam_workshop_diagnostics.h"
 #include "steam/steam_workshop_source.h"
+#include "widget/permissions/widget_permission_broker.h"
 #include "widget/preview/widget_preview_context.h"
 #include "widget/runtime/widget_engine.h"
 #include "widget/storage/widget_storage_runtime.h"
@@ -76,7 +78,7 @@ struct SteamWorkshopPackageAssociationCache
         std::string error;
     };
     std::mutex mutex;
-    std::unordered_map<std::string, std::string> associations;
+    snowdesktop::widget::SteamWorkshopPackageMetadata metadata;
     std::vector<snowdesktop::widget::SteamWorkshopInstallFailure>
         installFailures;
     std::unordered_map<std::string, RejectedArchive> rejectedArchives;
@@ -290,6 +292,24 @@ bool WidgetEngine::VerifyInstalledWidgetPackage(const std::string& packageId,
     for (const auto& widget : widgets_)
         if (selected->enabled && widget.packageId == packageId)
             liveInstances.push_back(widget.widgetId);
+
+    if ((previousVersion || !liveInstances.empty()) && !IsDryLoad())
+    {
+        const auto grant = snowdesktop::widget::WidgetPermissionBroker::Evaluate(
+            selected->permissionState, selected->manifest.permissions,
+            selected->manifest.optionalPermissions, selected->manifest.networkDomains,
+            selected->grantedPermissions, selected->grantedNetworkDomains);
+        if (grant.runtimeBlock != snowdesktop::widget::PermissionRuntimeBlock::None)
+        {
+            // The packaged update is installed. Resume its instances and migrate
+            // their storage through the normal load path after authorization.
+            for (const auto& widgetId : liveInstances)
+                RetireWidgetRuntime(widgetId, false);
+            error.clear();
+            trace("phase=verify.end result=awaiting_permissions");
+            return true;
+        }
+    }
 
     std::unordered_map<std::string, std::string> migratedStorage = PersistentStorage();
     std::vector<std::wstring> updatedInstances;
@@ -510,28 +530,28 @@ bool WidgetEngine::IsSteamWorkshopBridgeAvailable()
     return compatible;
 }
 
-bool WidgetEngine::UnsubscribeSteamWorkshopItem(
-    const std::string& externalItemId, std::string& error)
+snowdesktop::widget::SteamWorkshopUnsubscribeResult WidgetEngine::UnsubscribeSteamWorkshopItem(
+    const std::string& externalItemId, const std::string& expectedAccountId)
 {
     const auto source = GetWidgetPackageSources().find("steam-workshop");
     if (source == GetWidgetPackageSources().end())
     {
-        error = "Steam Workshop source is unavailable";
-        return false;
+        return { .error = "Steam Workshop source is unavailable" };
     }
     const auto workshop = std::dynamic_pointer_cast<
         snowdesktop::widget::SteamWorkshopSource>(source->second);
     if (!workshop)
     {
-        error = "Steam Workshop source is incompatible";
-        return false;
+        return { .error = "Steam Workshop source is incompatible" };
     }
-    return workshop->Unsubscribe(externalItemId, error);
+    return workshop->Unsubscribe(externalItemId, expectedAccountId);
 }
 
 snowdesktop::widget::SteamWorkshopSubscriptionSnapshot
 WidgetEngine::QuerySteamWorkshopSubscriptions(
-    const std::string& locale, std::uint64_t diagnosticQueryId)
+    const std::string& locale, std::uint64_t diagnosticQueryId,
+    const snowdesktop::widget::SteamWorkshopOfflineUninstalls& offlineUninstalls,
+    bool manualSynchronization)
 {
     const auto trace = [diagnosticQueryId](std::string_view message) {
         snowdesktop::widget::WriteSteamWorkshopDiagnostic(diagnosticQueryId, message);
@@ -548,19 +568,9 @@ WidgetEngine::QuerySteamWorkshopSubscriptions(
         query.locale = locale;
         query.limit = std::numeric_limits<std::size_t>::max();
         std::string error;
-        // Runtime subscription reconciliation is deliberately local-only.
-        // Steam's ACF is the subscription authority and content/<appid> is the
-        // download authority; SteamAPI is reserved for explicit user actions.
-        snapshot = source.QuerySubscriptions(query, error, trace);
+        // Routine reconciliation reads only Steam's local Workshop cache.
+        snapshot = source.QuerySubscriptions(query, error, trace, manualSynchronization);
         if (!error.empty()) snapshot.error = std::move(error);
-        if (snapshot.authoritative)
-        {
-            auto associations = snowdesktop::widget::
-                BuildSteamWorkshopPackageAssociations(snapshot);
-            auto& cache = GetSteamWorkshopPackageAssociationCache();
-            std::lock_guard lock(cache.mutex);
-            cache.associations = std::move(associations);
-        }
     }
     catch (const std::exception& exception)
     {
@@ -572,6 +582,41 @@ WidgetEngine::QuerySteamWorkshopSubscriptions(
     {
         snapshot = {};
         snapshot.error = "Steam Workshop subscription query failed";
+    }
+    if (!offlineUninstalls.empty() && snapshot.CanSynchronize())
+    {
+        try
+        {
+            snowdesktop::widget::SteamWorkshopSource source;
+            snapshot.onlineRestorePublishedFileIds = source.FindOnlineRestores(snapshot, offlineUninstalls);
+        }
+        catch (...) { trace("phase=offline_restore.status_unavailable"); }
+    }
+    {
+        using SyncIssue = snowdesktop::widget::SteamWorkshopPackageMetadata::SyncIssue;
+        auto& cache = GetSteamWorkshopPackageAssociationCache();
+        std::lock_guard lock(cache.mutex);
+        if (snapshot.authoritative)
+            cache.metadata.packageAssociations = snowdesktop::widget::
+                BuildSteamWorkshopPackageAssociations(snapshot);
+        cache.metadata.subscriberAccountIds = snapshot.subscriberAccountIds;
+        cache.metadata.unverifiedPublishedFileIds = snapshot.unverifiedPublishedFileIds;
+        cache.metadata.syncIssue = SyncIssue::None;
+        if (snapshot.CanSynchronize() && !snapshot.warning.empty())
+            cache.metadata.syncIssue = SyncIssue::Partial;
+        else if (!snapshot.error.empty() &&
+            snapshot.error != "Steam installation path is unavailable" &&
+            snowdesktop::widget::SteamWorkshopQueryFailureLogLevel(snapshot.error) ==
+                DiagnosticLogLevel::Error)
+            cache.metadata.syncIssue = SyncIssue::Failed;
+        cache.metadata.syncDiagnostic.clear();
+        cache.metadata.cacheIssue = snapshot.partial && !snapshot.warning.empty();
+        cache.metadata.packageValidationFailed = snapshot.packageValidationFailed;
+        if (cache.metadata.syncIssue != SyncIssue::None)
+        {
+            cache.metadata.syncDiagnostic = "[WorkshopSync] query=" + std::to_string(diagnosticQueryId) +
+                "\r\n" + (snapshot.error.empty() ? snapshot.warning : snapshot.error);
+        }
     }
     snapshot.diagnosticQueryId = diagnosticQueryId;
     trace("phase=query.end subscribed=" + std::to_string(snapshot.subscribedPublishedFileIds.size()) +
@@ -598,14 +643,20 @@ snowdesktop::widget::InstalledPackageCatalog WidgetEngine::SnapshotWidgetPackage
     return GetWidgetPackageManager().CatalogSnapshot();
 }
 
+snowdesktop::widget::SteamWorkshopOfflineUninstalls WidgetEngine::GetSteamWorkshopOfflineUninstalls()
+{
+    return GetWidgetPackageManager().OfflineSteamUninstalls();
+}
+
 snowdesktop::widget::SteamWorkshopSyncPlan WidgetEngine::PrepareSteamWorkshopSubscriptionArtifacts(
     snowdesktop::widget::SteamWorkshopSubscriptionSnapshot& snapshot,
     const std::vector<snowdesktop::widget::InstalledPackage>& installed,
-    const std::filesystem::path& stagingRoot)
+    const std::filesystem::path& stagingRoot,
+    const snowdesktop::widget::SteamWorkshopOfflineUninstalls& offlineUninstalls)
 {
     if (!snapshot.CanSynchronize()) return {};
     auto plan = snowdesktop::widget::BuildSteamWorkshopSyncPlan(
-        installed, snapshot);
+        installed, snapshot, offlineUninstalls);
     const auto trace = [&](std::string_view message) {
         snowdesktop::widget::WriteSteamWorkshopDiagnostic(snapshot.diagnosticQueryId, message);
     };
@@ -701,12 +752,12 @@ snowdesktop::widget::SteamWorkshopSyncPlan WidgetEngine::PrepareSteamWorkshopSub
     return plan;
 }
 
-std::unordered_map<std::string, std::string>
-WidgetEngine::CachedSteamWorkshopPackageAssociations()
+snowdesktop::widget::SteamWorkshopPackageMetadata
+WidgetEngine::CachedSteamWorkshopPackageMetadata()
 {
     auto& cache = GetSteamWorkshopPackageAssociationCache();
     std::lock_guard lock(cache.mutex);
-    return cache.associations;
+    return cache.metadata;
 }
 
 std::vector<snowdesktop::widget::SteamWorkshopInstallFailure>
@@ -729,7 +780,8 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
     if (currentCatalog != preparedCatalog)
     {
         snowdesktop::performance::Scope planTrace("shared.maintenance", "steam.apply.plan");
-        updatedPlan.emplace(snowdesktop::widget::BuildSteamWorkshopSyncPlan(*currentCatalog, snapshot));
+        updatedPlan.emplace(snowdesktop::widget::BuildSteamWorkshopSyncPlan(*currentCatalog, snapshot,
+            manager.OfflineSteamUninstalls()));
     }
     const auto& plan = updatedPlan ? *updatedPlan : preparedPlan;
     const auto trace = [&](std::string_view message) {
@@ -749,6 +801,26 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
     }
     result.errors.insert(result.errors.end(),
         snapshot.preparationErrors.begin(), snapshot.preparationErrors.end());
+    std::vector<std::string> reconciliationAffectedIds;
+    std::string reconciliationDiagnostic;
+    const auto recordReconciliationError = [&](std::string_view operation,
+        const std::string& itemId, const std::string& error) {
+        result.errors.push_back(error);
+        if (reconciliationDiagnostic.empty())
+            reconciliationDiagnostic = "[Workshop apply] query=" +
+                std::to_string(snapshot.diagnosticQueryId);
+        reconciliationDiagnostic += "\r\n" + std::string(operation);
+        if (!itemId.empty())
+        {
+            reconciliationAffectedIds.push_back(itemId);
+            reconciliationDiagnostic += " item=" + itemId;
+        }
+        reconciliationDiagnostic += " error=" + error;
+    };
+    const auto isCurrentAccount = [&] {
+        return !snapshot.activeSteamAccountId.empty() &&
+            snapshot.activeSteamAccountId == snowdesktop::widget::ReadSteamActiveUserAccountId();
+    };
     for (const auto& action : plan.actions)
     {
         snowdesktop::performance::Scope actionTrace("shared.maintenance", "steam.apply.package_action");
@@ -764,16 +836,30 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
             failure.error = std::move(error);
             result.installFailures.push_back(std::move(failure));
         };
+        const std::string publishedFileId = snowdesktop::widget::
+            SteamPublishedFileId(action.externalItemId);
         if (action.kind ==
             snowdesktop::widget::SteamWorkshopSyncActionKind::Uninstall)
         {
+            if (!isCurrentAccount())
+            {
+                result.warnings.push_back("Steam account changed before applying Workshop removals");
+                break;
+            }
             std::vector<std::wstring> instances;
             for (const auto& widget : widgets_)
                 if (widget.packageId == action.packageId)
                     instances.push_back(widget.widgetId);
             for (const auto& instance : instances) UnloadWidget(instance);
+            if (!isCurrentAccount())
+            {
+                for (const auto& instance : instances)
+                    (void)EnsureWidgetLoaded(instance, Utf8ToWide(action.packageId));
+                result.warnings.push_back("Steam account changed before applying Workshop removals");
+                break;
+            }
             std::string error;
-            if (manager.Uninstall(action.packageId, error))
+            if (manager.Uninstall(action.packageId, error, false, publishedFileId))
             {
                 if (filesystemHandleStore_)
                 {
@@ -787,13 +873,15 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
             {
                 for (const auto& instance : instances)
                     (void)EnsureWidgetLoaded(instance, Utf8ToWide(action.packageId));
-                result.errors.push_back(action.packageId + ": " + error);
+                recordReconciliationError("uninstall", publishedFileId,
+                    action.packageId + ": " + error);
             }
             continue;
         }
 
-        const std::string publishedFileId = snowdesktop::widget::
-            SteamPublishedFileId(action.externalItemId);
+        const bool restoring = manager.OfflineSteamUninstalls().contains(publishedFileId);
+        if (restoring && !isCurrentAccount())
+            continue;
         if (const auto rejected = RejectedSteamWorkshopArchive(snapshot, publishedFileId))
         {
             result.errors.push_back(action.packageId + ": " + *rejected);
@@ -836,6 +924,13 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
         if (installedOk && verified)
         {
             ForgetRejectedSteamWorkshopArchive(publishedFileId);
+            if (restoring)
+            {
+                std::string restoreRecordError;
+                if (!manager.CompleteOfflineSteamRestore(publishedFileId, restoreRecordError))
+                    recordReconciliationError("save_offline_restore", publishedFileId,
+                        action.packageId + ": " + restoreRecordError);
+            }
             if (action.kind ==
                 snowdesktop::widget::SteamWorkshopSyncActionKind::Install)
                 ++result.installed;
@@ -884,23 +979,24 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
     // whether each package can be applied. Persist them even when one item
     // conflicts or fails; remaining managed copies are retried from their
     // installed source bindings on the next reconciliation.
-    if (snapshot.CanSynchronize() &&
-        !snapshot.activeSteamAccountId.empty())
+    if (snapshot.CanSynchronize() && isCurrentAccount())
     {
         std::string historyError;
-        const auto [subscriptionHistory, libraryHistory] = [&] {
+        auto [subscriptionHistory, libraryHistory] = [&] {
             snowdesktop::performance::Scope historyTrace("shared.maintenance", "steam.apply.history_build");
-            return std::pair(snowdesktop::widget::BuildSteamWorkshopSubscriptionHistory(
-                    snapshot, manager.SteamSubscriptionHistory()),
+            auto accounts = snapshot.verifiedAccountSubscriptions;
+            if (!accounts.contains(snapshot.activeSteamAccountId))
+                accounts.emplace(snapshot.activeSteamAccountId, snowdesktop::widget::
+                    BuildSteamWorkshopSubscriptionHistory(snapshot, manager.SteamSubscriptionHistory()));
+            return std::pair(std::move(accounts),
                 snowdesktop::widget::BuildSteamWorkshopLibraryHistory(
                     snapshot, manager.SteamLibraryHistory(), *manager.CatalogSnapshot()));
         }();
         snowdesktop::performance::Scope historySaveTrace("shared.maintenance", "steam.apply.history_save");
-        if (!manager.UpdateSteamSubscriptionHistory(
-                snapshot.activeSteamAccountId, subscriptionHistory, historyError,
-                &libraryHistory))
+        if (!manager.UpdateSteamSubscriptionHistory(subscriptionHistory,
+                snapshot.activeSteamAccountId, std::move(libraryHistory), historyError))
         {
-            result.errors.push_back(
+            recordReconciliationError("save_subscription_history", {},
                 "cannot save Steam subscription history: " + historyError);
         }
     }
@@ -908,6 +1004,8 @@ WidgetEngine::ApplySteamWorkshopSubscriptions(
     {
         auto& cache = GetSteamWorkshopPackageAssociationCache();
         std::lock_guard lock(cache.mutex);
+        cache.metadata.reconciliationAffectedIds = std::move(reconciliationAffectedIds);
+        cache.metadata.reconciliationDiagnostic = std::move(reconciliationDiagnostic);
         if (snapshot.authoritative)
             cache.installFailures = result.installFailures;
         else
@@ -1078,6 +1176,10 @@ bool WidgetEngine::InstallAndVerifyWidgetPackageFromSource(
         {
             ForgetRejectedSteamWorkshopArchive(workshopItem);
             ClearSteamWorkshopInstallFailure(installed.manifest.id);
+            std::string restoreRecordError;
+            if (!manager.CompleteOfflineSteamRestore(workshopItem, restoreRecordError))
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Steam,
+                    Utf8ToWide(restoreRecordError).c_str(), DiagnosticLogLevel::Warning);
         }
         else
         {
@@ -1114,6 +1216,11 @@ snowdesktop::widget::PackagePaths WidgetEngine::GetWidgetPackagePaths()
 bool WidgetEngine::RefreshWidgetPackages(std::string& error)
 {
     return GetWidgetPackageManager().RefreshCatalog(error);
+}
+
+void WidgetEngine::SetWidgetPackageCatalogChangeCallback(std::function<void(bool)> callback)
+{
+    GetWidgetPackageManager().SetCatalogChangeCallback(std::move(callback));
 }
 
 std::vector<snowdesktop::widget::InstalledPackage>
@@ -1201,9 +1308,20 @@ bool WidgetEngine::RollbackWidgetPackage(const std::string& packageId,
 }
 
 bool WidgetEngine::UninstallWidgetPackage(const std::string& packageId,
-    std::string& error)
+    std::string& error, bool deferWorkshopRestore, std::string_view expectedWorkshopItem)
 {
-    return GetWidgetPackageManager().Uninstall(packageId, error);
+    std::vector<std::wstring> instances;
+    for (const LuaWidget& widget : widgets_)
+        if (!widget.preview && widget.packageId == packageId)
+            instances.push_back(widget.widgetId);
+    for (const auto& instance : instances)
+        UnloadWidget(instance);
+    if (!GetWidgetPackageManager().Uninstall(
+            packageId, error, deferWorkshopRestore, expectedWorkshopItem))
+        return false;
+    if (!deferWorkshopRestore)
+        RevokeFilesystemHandlesForPackage(packageId);
+    return true;
 }
 
 bool WidgetEngine::GetWidgetDefaultSpan(const std::wstring& filename, int& columns, int& rows)

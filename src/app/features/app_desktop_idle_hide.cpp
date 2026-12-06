@@ -1,6 +1,35 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
+#include <utility>
+
+bool DesktopApp::IsDesktopPlacementDragActive() const
+{
+    return dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
+        widgetAction_ == WidgetAction::Move || barWidgetPointer_.dragging ||
+        restoreDesktopIconsHiddenAfterDrag_.has_value();
+}
+
+void DesktopApp::RevealDesktopIconsForDrag()
+{
+    if (!desktopIconsHidden_ || !customDesktopVisible_ || desktopPassthroughActive_)
+        return;
+
+    restoreDesktopIconsHiddenAfterDrag_ = !desktopIdleHide_.AutoHidden();
+    desktopIdleHide_.Reset(GetTickCount64());
+    SetDesktopIconsHidden(false);
+}
+
+void DesktopApp::RestoreDesktopIconsAfterDrag()
+{
+    const auto restoreHidden = std::exchange(restoreDesktopIconsHiddenAfterDrag_, std::nullopt);
+    if (!restoreHidden.has_value())
+        return;
+
+    desktopIdleHide_.Reset(GetTickCount64());
+    if (*restoreHidden && customDesktopVisible_)
+        SetDesktopIconsHidden(true);
+}
 
 void DesktopApp::UpdateDesktopIdleHide()
 {
@@ -17,8 +46,7 @@ void DesktopApp::UpdateDesktopIdleHide()
     sample.desktopHidden = desktopIconsHidden_;
     sample.suspended = !customDesktopVisible_ || desktopPassthroughActive_ ||
         reloading_ || !desktopItemsReady_ || !hwnd_ || !IsWindow(hwnd_);
-    sample.interactionBusy = mouseDown_ || dragSession_.HasContext() ||
-        dragDropController_.IsTransportActive() ||
+    sample.interactionBusy = mouseDown_ || IsDesktopPlacementDragActive() ||
         widgetAction_ != WidgetAction::None || largeIconGesture_ ||
         middleButtonWidgetMove_ || detailColumnResizeActive_ ||
         widgetScrollbarDragging_ || popupScrollbarDragging_ || renameController_.IsActive() ||

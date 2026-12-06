@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -92,6 +93,9 @@ constexpr wchar_t kPreviewWindowClass[] =
     L"SnowDesktop.ComponentPreviewPopup";
 constexpr UINT kWallpaperEngineFrameReady = WM_APP + 0x349;
 constexpr DWORD kWallpaperEngineCaptureTimeoutMs = 2500;
+constexpr UINT_PTR kWallpaperEngineCaptureTimer = static_cast<UINT_PTR>(-1);
+std::atomic_flag wallpaperCaptureInFlight;
+std::atomic<UINT_PTR> wallpaperCaptureGeneration{};
 
 struct ScopedComApartment
 {
@@ -544,6 +548,7 @@ bool OptionValue(const ApplySettings& settings, OptionSetting setting)
     case OptionSetting::ShowFileCategories:
         return settings.showFileCategories;
     case OptionSetting::ShowSearchBox: return settings.showSearchBox;
+    case OptionSetting::BarSide: return IsTrailingWidgetPosition(settings.barPosition);
     }
     return false;
 }
@@ -578,6 +583,11 @@ void SetOptionValue(ApplySettings& settings,
         settings.showFileCategories = value; break;
     case OptionSetting::ShowSearchBox:
         settings.showSearchBox = value; break;
+    case OptionSetting::BarSide:
+        settings.barPosition = IsDockWidgetPosition(settings.barPosition)
+            ? (value ? WidgetBarPosition::DockTrailing : WidgetBarPosition::DockLeading)
+            : (value ? WidgetBarPosition::StatusTrailing : WidgetBarPosition::StatusLeading);
+        break;
     }
 }
 
@@ -591,6 +601,7 @@ std::wstring SettingsCacheSuffix(
         (settings.dateHeaders ? L"1" : L"0") +
         (settings.showFileCategories ? L"1" : L"0") +
         (settings.showSearchBox ? L"1" : L"0") +
+        L":bar:" + std::to_wstring(static_cast<int>(settings.barPosition)) +
         (hovered ? L":hover" : L":idle");
 }
 
@@ -816,7 +827,7 @@ void Window::Hide()
 void Window::Close()
 {
     CancelHoverTransition();
-    CancelWallpaperEngineBackdropCapture(true);
+    CancelWallpaperEngineBackdropCapture();
     if (hwnd_ && IsWindow(hwnd_)) DestroyWindow(hwnd_);
     hwnd_ = nullptr;
     width_ = 0;
@@ -869,13 +880,14 @@ Window::LoadDesktopWallpaperBackdrop()
 {
     if (!runtime_modules::Allowed(runtime_modules::Module::WallpaperPreview))
     {
-        CancelWallpaperEngineBackdropCapture(true);
+        CancelWallpaperEngineBackdropCapture();
         wallpaperEngineCache_.reset();
         desktopWallpaperEngineFrame_.reset();
     }
+    const RECT sample = model_.cards[currentCard_].barBackdropBounds.value_or(anchor_.popupScreenRect);
     const POINT anchor{
-        (anchor_.popupScreenRect.left + anchor_.popupScreenRect.right) / 2,
-        (anchor_.popupScreenRect.top + anchor_.popupScreenRect.bottom) / 2,
+        (sample.left + sample.right) / 2,
+        (sample.top + sample.bottom) / 2,
     };
     const HMONITOR selectedMonitor = MonitorFromPoint(anchor,
         MONITOR_DEFAULTTONEAREST);
@@ -888,17 +900,7 @@ Window::LoadDesktopWallpaperBackdrop()
         return WallpaperBackdropLoadResult::Ready;
 
     if (wallpaperEngineCaptureState_)
-    {
-        bool completed = false;
-        std::uint64_t generation = 0;
-        {
-            std::lock_guard lock(wallpaperEngineCaptureState_->mutex);
-            completed = wallpaperEngineCaptureState_->completed;
-            generation = wallpaperEngineCaptureState_->generation;
-        }
-        if (completed)
-            FinishWallpaperEngineBackdropCapture(generation);
-    }
+        FinishWallpaperEngineBackdropCapture(wallpaperEngineCaptureState_->generation);
 
     if (wallpaperEngineCache_ &&
         EqualRect(&wallpaperEngineCacheBounds_, &monitor.rcMonitor))
@@ -908,20 +910,9 @@ Window::LoadDesktopWallpaperBackdrop()
         return WallpaperBackdropLoadResult::Ready;
     }
 
-    if (wallpaperEngineCaptureState_)
-    {
-        bool completed = false;
-        RECT requestedBounds{};
-        {
-            std::lock_guard lock(wallpaperEngineCaptureState_->mutex);
-            completed = wallpaperEngineCaptureState_->completed;
-            requestedBounds =
-                wallpaperEngineCaptureState_->requestedBounds;
-        }
-        if (!completed &&
-            EqualRect(&requestedBounds, &monitor.rcMonitor))
-            return WallpaperBackdropLoadResult::WaitingForCapture;
-    }
+    if (wallpaperEngineCaptureState_ &&
+        EqualRect(&wallpaperEngineCaptureState_->requestedBounds, &monitor.rcMonitor))
+        return WallpaperBackdropLoadResult::WaitingForCapture;
 
     StaticWallpaperSettings settings = ReadLegacyWallpaperSettings();
     ScopedComApartment com;
@@ -1042,77 +1033,87 @@ void Window::StartWallpaperEngineBackdropCapture(
 #endif
     if (!captureHandler)
         return;
-    if (wallpaperEngineCaptureThread_.joinable())
+    if (wallpaperEngineCaptureState_)
     {
-        bool completed = false;
+        FinishWallpaperEngineBackdropCapture(wallpaperEngineCaptureState_->generation);
         if (wallpaperEngineCaptureState_)
-        {
-            std::lock_guard lock(wallpaperEngineCaptureState_->mutex);
-            completed = wallpaperEngineCaptureState_->completed;
-        }
-        if (!completed)
             return;
-        wallpaperEngineCaptureThread_.join();
-        wallpaperEngineCaptureState_.reset();
     }
 
     auto state = std::make_shared<WallpaperEngineCaptureState>();
     state->policyRevision = runtime_modules::Revision(runtime_modules::Module::WallpaperPreview);
-    state->generation = ++wallpaperEngineCaptureGeneration_;
+    state->generation = ++wallpaperCaptureGeneration;
     state->requestedBounds = monitorBounds;
+    state->deadline = GetTickCount64() + kWallpaperEngineCaptureTimeoutMs;
+
+    // The driver can outlive a cancelled request. Permit only one outstanding
+    // worker across preview windows so reopening cannot overlap GPU sessions.
+    if (wallpaperCaptureInFlight.test_and_set())
+        return;
+    if (!SetTimer(hwnd_, kWallpaperEngineCaptureTimer, kWallpaperEngineCaptureTimeoutMs, nullptr))
+    {
+        wallpaperCaptureInFlight.clear();
+        return;
+    }
+
     wallpaperEngineCaptureState_ = state;
     const HWND notifyWindow = hwnd_;
-    wallpaperEngineCaptureThread_ = std::thread(
-        [state, monitorBounds, notifyWindow,
-            captureHandler = std::move(captureHandler)] {
-            auto result = captureHandler(
-                monitorBounds, kWallpaperEngineCaptureTimeoutMs,
-                &state->cancelled);
+    try
+    {
+        std::thread([state, monitorBounds, notifyWindow,
+                        captureHandler = std::move(captureHandler)] {
+            WallpaperBackdropCaptureResult result;
+            try
             {
-                std::lock_guard lock(state->mutex);
-                if (!state->cancelled.load(std::memory_order_relaxed) &&
-                    !result.wallpaper.pixels.empty())
-                {
-                    state->wallpaper = std::move(result.wallpaper);
-                    state->desktopBounds = result.desktopBounds;
-                }
-                state->completed = true;
+                result = captureHandler(monitorBounds, kWallpaperEngineCaptureTimeoutMs,
+                    &state->cancelled);
             }
-            PostMessageW(notifyWindow, kWallpaperEngineFrameReady,
-                static_cast<WPARAM>(state->generation), 0);
-        });
+            catch (...)
+            {
+                // Let the preview use its static backdrop if capture fails.
+            }
+            std::lock_guard lock(state->mutex);
+            state->completed = true;
+            wallpaperCaptureInFlight.clear();
+            if (!state->cancelled.load(std::memory_order_relaxed))
+            {
+                state->wallpaper = std::move(result.wallpaper);
+                state->desktopBounds = result.desktopBounds;
+                PostMessageW(notifyWindow, kWallpaperEngineFrameReady, state->generation, 0);
+            }
+        }).detach();
+    }
+    catch (...)
+    {
+        wallpaperCaptureInFlight.clear();
+        CancelWallpaperEngineBackdropCapture();
+    }
 }
 
-void Window::FinishWallpaperEngineBackdropCapture(
-    std::uint64_t generation)
+void Window::FinishWallpaperEngineBackdropCapture(UINT_PTR generation)
 {
     if (!wallpaperEngineCaptureState_ ||
         wallpaperEngineCaptureState_->generation != generation)
         return;
     widget_preview::Wallpaper wallpaper;
     RECT desktopBounds{};
-    bool apply = false;
     {
-        std::lock_guard lock(wallpaperEngineCaptureState_->mutex);
-        apply = runtime_modules::Allowed(runtime_modules::Module::WallpaperPreview) &&
-            wallpaperEngineCaptureState_->policyRevision == runtime_modules::Revision(runtime_modules::Module::WallpaperPreview) &&
-            wallpaperEngineCaptureState_->completed &&
-            !wallpaperEngineCaptureState_->cancelled.load(
-                std::memory_order_relaxed) &&
-            !wallpaperEngineCaptureState_->wallpaper.pixels.empty();
-        if (apply)
+        auto& state = *wallpaperEngineCaptureState_;
+        std::lock_guard lock(state.mutex);
+        if (!state.completed && GetTickCount64() < state.deadline)
+            return;
+        if (state.completed &&
+            runtime_modules::Allowed(runtime_modules::Module::WallpaperPreview) &&
+            state.policyRevision == runtime_modules::Revision(runtime_modules::Module::WallpaperPreview))
         {
-            wallpaper = std::move(
-                wallpaperEngineCaptureState_->wallpaper);
-            desktopBounds = wallpaperEngineCaptureState_->desktopBounds;
+            wallpaper = std::move(state.wallpaper);
+            desktopBounds = state.desktopBounds;
         }
     }
-    if (wallpaperEngineCaptureThread_.joinable())
-        wallpaperEngineCaptureThread_.join();
-    wallpaperEngineCaptureState_.reset();
+    CancelWallpaperEngineBackdropCapture();
     const bool waitingForFrame = waitingForWallpaperEngineFrame_;
     waitingForWallpaperEngineFrame_ = false;
-    if (apply)
+    if (!wallpaper.pixels.empty())
     {
         auto sharedWallpaper =
             std::make_shared<widget_preview::Wallpaper>(
@@ -1138,27 +1139,16 @@ void Window::FinishWallpaperEngineBackdropCapture(
         ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
 }
 
-void Window::CancelWallpaperEngineBackdropCapture(bool wait)
+void Window::CancelWallpaperEngineBackdropCapture()
 {
-    if (wallpaperEngineCaptureState_)
-        wallpaperEngineCaptureState_->cancelled.store(
-            true, std::memory_order_relaxed);
-    if (!wallpaperEngineCaptureThread_.joinable())
-    {
-        wallpaperEngineCaptureState_.reset();
+    auto state = std::exchange(wallpaperEngineCaptureState_, {});
+    if (!state)
         return;
-    }
-    bool completed = false;
-    if (wallpaperEngineCaptureState_)
-    {
-        std::lock_guard lock(wallpaperEngineCaptureState_->mutex);
-        completed = wallpaperEngineCaptureState_->completed;
-    }
-    if (wait || completed)
-    {
-        wallpaperEngineCaptureThread_.join();
-        wallpaperEngineCaptureState_.reset();
-    }
+    KillTimer(hwnd_, kWallpaperEngineCaptureTimer);
+    // Serialize with the worker posting completion to this HWND. The worker
+    // never holds this lock while calling the capture backend.
+    std::lock_guard lock(state->mutex);
+    state->cancelled.store(true, std::memory_order_relaxed);
 }
 
 bool Window::RenderCurrent()
@@ -1166,9 +1156,10 @@ bool Window::RenderCurrent()
     if (!hwnd_ || model_.Empty() || currentCard_ >= model_.cards.size())
         return false;
     Card& card = model_.cards[currentCard_];
+    const bool barPreview = card.applySettings.barPosition != WidgetBarPosition::Desktop;
     const int padding = Scale(16, dpi_);
     const int gap = Scale(8, dpi_);
-    const int previewInset = Scale(8, dpi_);
+    const int previewInset = barPreview ? 0 : Scale(8, dpi_);
     const int titleHeight = Scale(24, dpi_);
     const int pagerHeight = model_.cards.size() > 1 ? Scale(28, dpi_) : 0;
     const int optionHeight = Scale(30, dpi_);
@@ -1209,7 +1200,8 @@ bool Window::RenderCurrent()
     const bool hasCardHeader = HasVisibleText(card.title) ||
         HasVisibleText(card.sizeLabel);
     const bool hasDescription = HasVisibleText(card.description);
-    const bool hasApplyButton = HasVisibleText(model_.applyLabel);
+    const auto& applyLabel = card.applyLabel.empty() ? model_.applyLabel : card.applyLabel;
+    const bool hasApplyButton = HasVisibleText(applyLabel);
     const int cardHeaderHeight = hasCardHeader ? Scale(21, dpi_) : 0;
     const int descriptionHeight = MeasureTextHeight(measureDc, bodyFont,
         card.description, textWidth,
@@ -1308,68 +1300,72 @@ bool Window::RenderCurrent()
     const int previewLeft = (width_ - previewWidth) / 2;
     previewRect_ = { previewLeft, cardTop + previewInset,
         previewLeft + previewWidth, cardTop + previewInset + previewHeight };
-    cardRect_ = { padding, cardTop, width_ - padding,
+    cardRect_ = barPreview ? previewRect_ : RECT{ padding, cardTop, width_ - padding,
         previewRect_.bottom + previewInset };
     const int cardWidth = cardRect_.right - cardRect_.left;
     const int cardHeight = cardRect_.bottom - cardRect_.top;
     const int cardRadius = Scale(std::min(8, panelRadiusDip_), dpi_);
     snowdesktop::widget_preview::Wallpaper wallpaper;
-    const widget_preview::Wallpaper* desktopWallpaper =
-        desktopWallpaperEngineFrame_
-        ? desktopWallpaperEngineFrame_.get()
-        : &desktopWallpaper_;
-    if (card.useDesktopWallpaperStage &&
-        !desktopWallpaper->pixels.empty())
+    bool lightStage = card.lightStage;
+    const widget_preview::Wallpaper* desktopWallpaper = desktopWallpaperEngineFrame_
+        ? desktopWallpaperEngineFrame_.get() : &desktopWallpaper_;
+    if (!barPreview)
     {
-        RECT screenCard = cardRect_;
-        OffsetRect(&screenCard, destination.x, destination.y);
-        wallpaper = snowdesktop::widget_preview::CropWallpaper(
-            *desktopWallpaper, desktopWallpaperBounds_, screenCard);
-    }
-    if (wallpaper.pixels.empty() && card.stageWallpaper &&
-        !card.stageWallpaper->pixels.empty())
-    {
-        wallpaper = snowdesktop::widget_preview::GenerateWallpaper(
-            *card.stageWallpaper, cardWidth, cardHeight);
-    }
-    if (wallpaper.pixels.empty())
-    {
-        wallpaper = snowdesktop::widget_preview::GenerateWallpaper(
-            cardWidth, cardHeight, card.lightStage);
-    }
-    const bool lightStage = card.useDesktopWallpaperStage
-        ? snowdesktop::widget_preview::WallpaperIsLight(wallpaper)
-        : card.lightStage;
-    const auto cardPalette = menu_icon::ResolvePalette(lightStage);
-    Bitmap cardStage;
-    cardStage.width = wallpaper.width;
-    cardStage.height = wallpaper.height;
-    cardStage.pixels = wallpaper.pixels;
-    for (int y = 0; y < cardStage.height; ++y)
-    {
-        for (int x = 0; x < cardStage.width; ++x)
+        if (card.useDesktopWallpaperStage && !desktopWallpaper->pixels.empty())
         {
-            const float coverage = detail::RoundedRectangleCoverage(
-                static_cast<float>(x) + 0.5f,
-                static_cast<float>(y) + 0.5f,
-                0.0f, 0.0f,
-                static_cast<float>(cardStage.width),
-                static_cast<float>(cardStage.height),
-                static_cast<float>(cardRadius));
-            ApplyPremultipliedCoverage(cardStage.pixels[
-                static_cast<size_t>(y) * cardStage.width + x], coverage);
+            RECT screenCard = cardRect_;
+            OffsetRect(&screenCard, destination.x, destination.y);
+            wallpaper = snowdesktop::widget_preview::CropWallpaper(
+                *desktopWallpaper, desktopWallpaperBounds_, screenCard);
         }
+        if (wallpaper.pixels.empty() && card.stageWallpaper && !card.stageWallpaper->pixels.empty())
+            wallpaper = snowdesktop::widget_preview::GenerateWallpaper(
+                *card.stageWallpaper, cardWidth, cardHeight);
+        if (wallpaper.pixels.empty())
+            wallpaper = snowdesktop::widget_preview::GenerateWallpaper(
+                cardWidth, cardHeight, card.lightStage);
+        if (card.useDesktopWallpaperStage)
+            lightStage = snowdesktop::widget_preview::WallpaperIsLight(wallpaper);
+        Bitmap cardStage{wallpaper.width, wallpaper.height, wallpaper.pixels};
+        for (int y = 0; y < cardStage.height; ++y)
+        {
+            for (int x = 0; x < cardStage.width; ++x)
+            {
+                const float coverage = detail::RoundedRectangleCoverage(
+                    static_cast<float>(x) + 0.5f,
+                    static_cast<float>(y) + 0.5f,
+                    0.0f, 0.0f,
+                    static_cast<float>(cardStage.width),
+                    static_cast<float>(cardStage.height),
+                    static_cast<float>(cardRadius));
+                ApplyPremultipliedCoverage(cardStage.pixels[
+                    static_cast<size_t>(y) * cardStage.width + x], coverage);
+            }
+        }
+        DrawBitmap(dc, cardStage, cardRect_);
+        RoundedOutline(pixels, width_, height_, previewRect_, Scale(6, dpi_),
+            menu_icon::ResolvePalette(lightStage).separator);
     }
-    DrawBitmap(dc, cardStage, cardRect_);
 
-    const StagePlacement stagePlacement{
+    StagePlacement stagePlacement{
         cardWidth, cardHeight,
         previewRect_.left - cardRect_.left,
         previewRect_.top - cardRect_.top,
         lightStage,
-        &wallpaper };
-    RoundedOutline(pixels, width_, height_, previewRect_, Scale(6, dpi_),
-        cardPalette.separator);
+        barPreview ? nullptr : &wallpaper, barPreview };
+    if (barPreview && card.barBackdropBounds && !desktopWallpaper->pixels.empty())
+    {
+        const RECT& bounds = *card.barBackdropBounds;
+        const POINT center{(bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2};
+        if (PtInRect(&desktopWallpaperBounds_, center))
+        {
+            stagePlacement.canvasWidth = desktopWallpaper->width;
+            stagePlacement.canvasHeight = desktopWallpaper->height;
+            stagePlacement.offsetX = bounds.left - desktopWallpaperBounds_.left;
+            stagePlacement.offsetY = bounds.top - desktopWallpaperBounds_.top;
+            stagePlacement.wallpaper = desktopWallpaper;
+        }
+    }
 
     std::wstring frameCacheKey = card.cacheKey.empty()
         ? std::wstring{}
@@ -1383,8 +1379,8 @@ bool Window::RenderCurrent()
             std::to_wstring(stagePlacement.offsetY) +
             (stagePlacement.lightTheme ? L":light" : L":dark") + L":" +
             std::to_wstring(
-                snowdesktop::widget_preview::WallpaperFingerprint(
-                    wallpaper));
+                stagePlacement.wallpaper ? snowdesktop::widget_preview::WallpaperFingerprint(
+                    *stagePlacement.wallpaper) : 0);
     }
     Bitmap rendered;
     if (!frameCacheKey.empty())
@@ -1428,8 +1424,9 @@ bool Window::RenderCurrent()
         }
     }
     DrawBitmap(dc, rendered, previewRect_);
-    RoundedOutline(pixels, width_, height_, cardRect_, cardRadius,
-        cardPalette.separator);
+    if (!barPreview)
+        RoundedOutline(pixels, width_, height_, cardRect_, cardRadius,
+            menu_icon::ResolvePalette(lightStage).separator);
 
     int controlsY = cardRect_.bottom;
     previousButton_ = {};
@@ -1557,7 +1554,7 @@ bool Window::RenderCurrent()
         RoundedBox(pixels, width_, height_, applyRect_, Scale(8, dpi_),
             palette.accent, palette.accent, controlCoverage.data());
         DrawCenteredText(dc, cardTitleFont, RGB(255, 255, 255),
-            model_.applyLabel, applyRect_);
+            applyLabel, applyRect_);
     }
 
     if (titleFont) DeleteObject(titleFont);
@@ -1630,6 +1627,18 @@ void Window::SelectRelative(int delta)
     if (next == static_cast<int>(currentCard_)) return;
     currentCard_ = static_cast<size_t>(next);
     componentHovered_ = false;
+    const Card& nextCard = model_.cards[currentCard_];
+    const RECT sample = nextCard.barBackdropBounds.value_or(anchor_.popupScreenRect);
+    const POINT center{(sample.left + sample.right) / 2, (sample.top + sample.bottom) / 2};
+    if (nextCard.useDesktopWallpaperStage && !PtInRect(&desktopWallpaperBounds_, center))
+    {
+        desktopWallpaperEngineFrame_.reset();
+        if (LoadDesktopWallpaperBackdrop() == WallpaperBackdropLoadResult::WaitingForCapture)
+        {
+            waitingForWallpaperEngineFrame_ = true;
+            return;
+        }
+    }
     RenderCurrent();
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
 }
@@ -1870,7 +1879,9 @@ LRESULT CALLBACK Window::WindowProc(
             self->ApplyCurrent();
         return 0;
     case WM_TIMER:
-        if (wParam == self->hoverTimer_ && self->hoverTimer_)
+        if (wParam == kWallpaperEngineCaptureTimer && self->wallpaperEngineCaptureState_)
+            self->FinishWallpaperEngineBackdropCapture(self->wallpaperEngineCaptureState_->generation);
+        else if (wParam == self->hoverTimer_ && self->hoverTimer_)
         {
             Model model = std::move(self->pendingModel_);
             const auto anchor = self->pendingAnchor_;
@@ -1888,8 +1899,7 @@ LRESULT CALLBACK Window::WindowProc(
         }
         return 0;
     case kWallpaperEngineFrameReady:
-        self->FinishWallpaperEngineBackdropCapture(
-            static_cast<std::uint64_t>(wParam));
+        self->FinishWallpaperEngineBackdropCapture(wParam);
         return 0;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
@@ -1901,6 +1911,8 @@ LRESULT CALLBACK Window::WindowProc(
         private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
         return TRUE;
     case WM_NCDESTROY:
+        self->CancelWallpaperEngineBackdropCapture();
+        self->hwnd_ = nullptr;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         break;
     default:

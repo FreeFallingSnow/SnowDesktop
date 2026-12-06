@@ -25,6 +25,7 @@
 #include <ws2ipdef.h>
 #include <iphlpapi.h>
 #include <netioapi.h>
+#include <winioctl.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Media.Control.h>
@@ -36,6 +37,7 @@
 #include <cmath>
 #include <cwctype>
 #include <limits>
+#include <map>
 #include <unordered_map>
 #include <utility>
 
@@ -44,6 +46,7 @@ namespace snowdesktop::widget_runtime
 namespace
 {
 constexpr std::string_view CpuTopic = "system.cpu";
+constexpr std::string_view CpuTelemetryTopic = "system.cpu.telemetry";
 constexpr std::string_view MemoryTopic = "system.memory";
 constexpr std::string_view ProcessSummaryTopic = "process.summary";
 constexpr std::string_view PowerTopic = "system.power";
@@ -51,6 +54,7 @@ constexpr std::string_view ScreenTimeTopic = "system.screenTime";
 constexpr std::string_view NetworkStatusTopic = "system.network.status";
 constexpr std::string_view NetworkTrafficTopic = "system.network.traffic";
 constexpr std::string_view GpuTopic = "system.gpu";
+constexpr std::string_view GpuTelemetryTopic = "system.gpu.telemetry";
 constexpr std::string_view StorageVolumesTopic = "system.storage.volumes";
 constexpr std::string_view StorageIoTopic = "system.storage.io";
 constexpr std::string_view DisplayTopologyTopic = "system.display.topology";
@@ -745,11 +749,11 @@ WidgetSystemDataProvider::~WidgetSystemDataProvider()
 bool WidgetSystemDataProvider::SupportsTopic(
     std::string_view topic) noexcept
 {
-    return system_control::SupportsTopic(topic) || topic == CpuTopic || topic == MemoryTopic ||
+    return system_control::SupportsTopic(topic) || topic == CpuTopic || topic == CpuTelemetryTopic || topic == MemoryTopic ||
         topic == ProcessSummaryTopic ||
         topic == PowerTopic || topic == ScreenTimeTopic ||
         topic == NetworkStatusTopic ||
-        topic == NetworkTrafficTopic || topic == GpuTopic ||
+        topic == NetworkTrafficTopic || topic == GpuTopic || topic == GpuTelemetryTopic ||
         topic == StorageVolumesTopic || topic == StorageIoTopic ||
         topic == DisplayTopologyTopic || topic == DisplayCurrentTopic ||
         topic == AudioOutputDefaultTopic || topic == AudioOutputVolumeTopic ||
@@ -866,6 +870,11 @@ bool WidgetSystemDataProvider::StopTopic(
         if (topic == MediaArtworkTopic) mediaArtwork_.reset();
         if (topic == ProcessSummaryTopic) processSummary_.reset();
         if (topic == CpuTopic) resetCpuBaseline_.store(true);
+        if (topic == CpuTelemetryTopic)
+        {
+            cpuTelemetry_.reset();
+            closeCpuTelemetryRequested_.store(true);
+        }
         if (topic == ProcessSummaryTopic)
             resetProcessBaseline_.store(true);
         if (topic == NetworkTrafficTopic)
@@ -879,6 +888,12 @@ bool WidgetSystemDataProvider::StopTopic(
         {
             gpuDetails_.reset();
             closeGpuRequested_.store(true);
+        }
+        if (topic == GpuTelemetryTopic)
+        {
+            gpuTelemetry_.reset();
+            closeGpuTelemetryRequested_.store(true);
+            if (!schedules_.contains(std::string(GpuTopic))) closeGpuRequested_.store(true);
         }
         if (topic == StorageIoTopic)
             closeStorageIoRequested_.store(true);
@@ -932,9 +947,12 @@ void WidgetSystemDataProvider::StopAll()
         mediaArtwork_.reset();
         processSummary_.reset();
         gpuDetails_.reset();
+        gpuTelemetry_.reset();
+        cpuTelemetry_.reset();
         ++configurationGeneration_;
     }
     resetCpuBaseline_.store(true);
+    closeCpuTelemetryRequested_.store(true);
     resetProcessBaseline_.store(true);
     resetNetworkBaseline_.store(true);
     resetGpuBaseline_.store(true);
@@ -950,6 +968,7 @@ void WidgetSystemDataProvider::StopAll()
     previousIdle_ = 0;
     previousKernel_ = 0;
     previousUser_ = 0;
+    cpuTelemetrySampler_.Reset();
     previousProcessCpuTimes_.clear();
     previousProcessSample_ = {};
     networkTrafficSampler_.Reset();
@@ -969,6 +988,12 @@ WidgetSystemDataProvider::Cpu() const
 {
     std::scoped_lock lock(mutex_);
     return cpu_;
+}
+
+std::optional<WidgetCpuTelemetryDataSnapshot> WidgetSystemDataProvider::CpuTelemetry() const
+{
+    std::scoped_lock lock(mutex_);
+    return cpuTelemetry_;
 }
 
 std::optional<WidgetMemoryDataSnapshot>
@@ -1060,6 +1085,12 @@ WidgetSystemDataProvider::Gpu(bool includeDetails) const
 {
     std::scoped_lock lock(mutex_);
     return includeDetails ? gpuDetails_ : gpu_;
+}
+
+std::optional<WidgetGpuTelemetryDataSnapshot> WidgetSystemDataProvider::GpuTelemetry() const
+{
+    std::scoped_lock lock(mutex_);
+    return gpuTelemetry_;
 }
 
 std::optional<WidgetStorageVolumesDataSnapshot>
@@ -1185,8 +1216,12 @@ void WidgetSystemDataProvider::WorkerMain(std::stop_token stopToken)
     }
     while (!stopToken.stop_requested())
     {
+        if (closeCpuTelemetryRequested_.exchange(false))
+            cpuTelemetrySampler_.Reset();
         if (closeGpuRequested_.exchange(false))
             CloseGpuResources();
+        if (closeGpuTelemetryRequested_.exchange(false))
+            gpuSampler_.ResetTelemetry();
         if (closeStorageIoRequested_.exchange(false))
             CloseStorageIoQuery();
         if (closeNetworkStatusRequested_.exchange(false))
@@ -1226,18 +1261,14 @@ void WidgetSystemDataProvider::WorkerMain(std::stop_token stopToken)
             }
         }
 
-        const bool mediaDue = std::any_of(
-            dueTopics.begin(), dueTopics.end(), [](const auto& topic) {
-                return topic == MediaSessionsTopic ||
-                    topic == MediaCurrentTopic ||
-                    topic == MediaTimelineTopic ||
-                    topic == MediaArtworkTopic;
-            });
+        MediaTopicsDue media{};
         for (const std::string& topic : dueTopics)
         {
             if (stopToken.stop_requested()) break;
             if (topic == CpuTopic)
                 PublishCpu(SampleCpu());
+            else if (topic == CpuTelemetryTopic)
+                PublishCpuTelemetry({cpuTelemetrySampler_.Sample(), TimestampMilliseconds()});
             else if (topic == MemoryTopic)
                 PublishMemory(SampleMemory());
             else if (topic == ProcessSummaryTopic)
@@ -1252,6 +1283,8 @@ void WidgetSystemDataProvider::WorkerMain(std::stop_token stopToken)
                 PublishNetworkTraffic(SampleNetworkTraffic());
             else if (topic == GpuTopic)
                 PublishGpu(SampleGpu());
+            else if (topic == GpuTelemetryTopic)
+                PublishGpuTelemetry(gpuSampler_.SampleTelemetry());
             else if (topic == StorageVolumesTopic)
                 PublishStorageVolumes(SampleStorageVolumes());
             else if (topic == StorageIoTopic)
@@ -1260,27 +1293,30 @@ void WidgetSystemDataProvider::WorkerMain(std::stop_token stopToken)
                 PublishDisplayTopology(SampleDisplayTopology());
             else if (topic == DisplayCurrentTopic)
                 PublishDisplayCurrent(SampleDisplayTopology());
+            else if (topic == MediaSessionsTopic)
+                media.sessions = true;
+            else if (topic == MediaCurrentTopic)
+                media.current = true;
+            else if (topic == MediaTimelineTopic)
+                media.timeline = true;
+            else if (topic == MediaArtworkTopic)
+                media.artwork = true;
         }
-        if (mediaDue && !stopToken.stop_requested())
+        if ((media.sessions || media.current || media.timeline || media.artwork) && !stopToken.stop_requested())
         {
-            const bool artworkDue = std::find(
-                dueTopics.begin(), dueTopics.end(),
-                MediaArtworkTopic) != dueTopics.end();
-            const auto snapshot = SampleMediaSessions(artworkDue, stopToken);
+            const auto snapshot = SampleMediaSessions(media, stopToken);
             if (stopToken.stop_requested()) break;
-            if (std::find(dueTopics.begin(), dueTopics.end(),
-                    MediaSessionsTopic) != dueTopics.end())
+            if (media.sessions)
                 PublishMediaSessions(snapshot);
-            if (std::find(dueTopics.begin(), dueTopics.end(),
-                    MediaCurrentTopic) != dueTopics.end())
+            if (media.current)
                 PublishMediaCurrent(snapshot);
-            if (std::find(dueTopics.begin(), dueTopics.end(),
-                    MediaTimelineTopic) != dueTopics.end())
+            if (media.timeline)
                 PublishMediaTimeline(snapshot);
-            if (artworkDue)
+            if (media.artwork)
                 PublishMediaArtwork(snapshot);
         }
     }
+    cpuTelemetrySampler_.Reset();
     CloseGpuResources();
     CloseStorageIoQuery();
     networkStatusCache_.reset();
@@ -1518,6 +1554,7 @@ WidgetPowerDataSnapshot WidgetSystemDataProvider::SamplePower()
         snapshot.estimatedRemainingSeconds =
             static_cast<std::int64_t>(status.BatteryLifeTime);
     }
+    snapshot.battery = system_control::ReadSystemBatteryDetails();
     return snapshot;
 }
 
@@ -1662,11 +1699,11 @@ WidgetSystemDataProvider::SampleNetworkTraffic()
             row.MediaConnectState != MediaConnectStateConnected)
             continue;
         interfaces.push_back({ row.InterfaceLuid.Value,
-            row.InOctets, row.OutOctets });
+            row.InOctets, row.OutOctets, WideToUtf8(row.Alias) });
     }
     FreeMibTable(table);
 
-    const auto traffic = networkTrafficSampler_.Sample(interfaces, sampleTime);
+    auto traffic = networkTrafficSampler_.Sample(interfaces, sampleTime);
     snapshot.available = !traffic.warmingUp;
     snapshot.connected = traffic.connected;
     snapshot.warmingUp = traffic.warmingUp;
@@ -1674,6 +1711,9 @@ WidgetSystemDataProvider::SampleNetworkTraffic()
     snapshot.sentBytes = traffic.sentBytes;
     snapshot.downloadBytesPerSecond = traffic.downloadBytesPerSecond;
     snapshot.uploadBytesPerSecond = traffic.uploadBytesPerSecond;
+    snapshot.observedReceivedBytes = traffic.observedReceivedBytes;
+    snapshot.observedSentBytes = traffic.observedSentBytes;
+    snapshot.interfaces = std::move(traffic.interfaces);
     return snapshot;
 }
 
@@ -1687,7 +1727,7 @@ WidgetGpuDataSnapshot WidgetSystemDataProvider::SampleGpu()
 {
     performance::Scope performanceScope("shared.system", "SampleGpu");
     if (gpuSampleSource_) return gpuSampleSource_(resetGpuBaseline_.exchange(false));
-    auto snapshot = gpuSampler_.Sample(resetGpuBaseline_.exchange(false));
+    auto snapshot = gpuSampler_.Sample(resetGpuBaseline_.exchange(false), false, true);
     gpuResourcesActive_.store(gpuSampler_.Active());
     return snapshot;
 }
@@ -1765,6 +1805,64 @@ WidgetSystemDataProvider::SampleStorageVolumes()
     return snapshot;
 }
 
+namespace
+{
+void ReadDiskCounters(void* counter, const auto& consume)
+{
+    if (!counter) return;
+    DWORD bytes = 0, count = 0;
+    const auto handle = reinterpret_cast<HCOUNTER>(counter);
+    if (PdhGetFormattedCounterArrayW(handle, PDH_FMT_DOUBLE, &bytes, &count, nullptr) != PDH_MORE_DATA ||
+        bytes == 0 || bytes > 1024 * 1024)
+        return;
+    std::vector<std::byte> buffer(bytes);
+    auto* items = reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(buffer.data());
+    if (PdhGetFormattedCounterArrayW(handle, PDH_FMT_DOUBLE, &bytes, &count, items) != ERROR_SUCCESS)
+        return;
+    for (DWORD index = 0; index < count; ++index)
+    {
+        const auto& item = items[index];
+        if (item.szName && (item.FmtValue.CStatus == PDH_CSTATUS_VALID_DATA ||
+                item.FmtValue.CStatus == PDH_CSTATUS_NEW_DATA) &&
+            std::isfinite(item.FmtValue.doubleValue) && item.FmtValue.doubleValue >= 0.0)
+            consume(std::wstring_view(item.szName), item.FmtValue.doubleValue);
+    }
+}
+
+std::optional<double> ReadDiskTemperature(std::wstring_view instance)
+{
+    const auto end = instance.find_first_not_of(L"0123456789");
+    if (instance.empty() || end == 0 || (end != instance.npos && instance[end] != L' '))
+        return std::nullopt;
+    const std::wstring path = L"\\\\.\\PhysicalDrive" + std::wstring(instance.substr(0, end));
+    const auto device = CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (device == INVALID_HANDLE_VALUE) return std::nullopt;
+    STORAGE_PROPERTY_QUERY query{};
+    query.PropertyId = StorageDeviceTemperatureProperty;
+    query.QueryType = PropertyStandardQuery;
+    alignas(STORAGE_TEMPERATURE_DATA_DESCRIPTOR) std::array<std::byte, 4096> buffer{};
+    DWORD bytes = 0;
+    const bool read = DeviceIoControl(device, IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof(query),
+        buffer.data(), static_cast<DWORD>(buffer.size()), &bytes, nullptr) != FALSE;
+    CloseHandle(device);
+    constexpr auto headerBytes = offsetof(STORAGE_TEMPERATURE_DATA_DESCRIPTOR, TemperatureInfo);
+    if (!read || bytes < headerBytes) return std::nullopt;
+    const auto* result = reinterpret_cast<const STORAGE_TEMPERATURE_DATA_DESCRIPTOR*>(buffer.data());
+    const auto count = std::min<std::size_t>(result->InfoCount,
+        (bytes - headerBytes) / sizeof(STORAGE_TEMPERATURE_INFO));
+    std::optional<double> temperature;
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        const auto& sensor = result->TemperatureInfo[index];
+        if (sensor.Temperature < -50 || sensor.Temperature > 150) continue;
+        if (sensor.Index == 0) return sensor.Temperature;
+        if (!temperature) temperature = sensor.Temperature;
+    }
+    return temperature;
+}
+}
+
 bool WidgetSystemDataProvider::InitializeStorageIoQuery()
 {
     CloseStorageIoQuery();
@@ -1784,6 +1882,13 @@ bool WidgetSystemDataProvider::InitializeStorageIoQuery()
         PdhAddEnglishCounterW(query,
             L"\\PhysicalDisk(*)\\% Idle Time",
             0, &busyCounter) == ERROR_SUCCESS;
+    HCOUNTER diskReadCounter = nullptr;
+    HCOUNTER diskWriteCounter = nullptr;
+    if (countersAdded)
+    {
+        PdhAddEnglishCounterW(query, L"\\PhysicalDisk(*)\\Disk Read Bytes/sec", 0, &diskReadCounter);
+        PdhAddEnglishCounterW(query, L"\\PhysicalDisk(*)\\Disk Write Bytes/sec", 0, &diskWriteCounter);
+    }
     if (!countersAdded || PdhCollectQueryData(query) != ERROR_SUCCESS)
     {
         if (busyCounter) PdhRemoveCounter(busyCounter);
@@ -1796,6 +1901,8 @@ bool WidgetSystemDataProvider::InitializeStorageIoQuery()
     storageReadCounter_ = readCounter;
     storageWriteCounter_ = writeCounter;
     storageBusyCounter_ = busyCounter;
+    storagePerDiskReadCounter_ = diskReadCounter;
+    storagePerDiskWriteCounter_ = diskWriteCounter;
     storageIoResourcesActive_.store(true);
     return true;
 }
@@ -1822,6 +1929,10 @@ void WidgetSystemDataProvider::CloseStorageIoQuery()
         PdhCloseQuery(reinterpret_cast<HQUERY>(storageIoQuery_));
         storageIoQuery_ = nullptr;
     }
+    storagePerDiskReadCounter_ = nullptr;
+    storagePerDiskWriteCounter_ = nullptr;
+    storageTemperatures_.clear();
+    nextStorageTemperatureSample_ = {};
     storageIoResourcesActive_.store(false);
 }
 
@@ -1866,28 +1977,38 @@ WidgetStorageIoDataSnapshot WidgetSystemDataProvider::SampleStorageIo()
     double readBytes = 0.0;
     double writeBytes = 0.0;
     WidgetStorageBusyAccumulator busy;
-    DWORD bufferBytes = 0, itemCount = 0;
-    PDH_STATUS status = PdhGetFormattedCounterArrayW(
-        reinterpret_cast<HCOUNTER>(storageBusyCounter_),
-        PDH_FMT_DOUBLE, &bufferBytes, &itemCount, nullptr);
-    if (status == PDH_MORE_DATA && bufferBytes > 0)
+    std::map<std::wstring, WidgetPhysicalDiskDataSnapshot, std::less<>> disks;
+    const auto isDisk = [](std::wstring_view name) {
+        return !name.empty() && name.front() >= L'0' && name.front() <= L'9';
+    };
+    ReadDiskCounters(storageBusyCounter_, [&](std::wstring_view name, double value) {
+        busy.AddIdleSample(name, value);
+        if (isDisk(name)) disks[std::wstring(name)].busyPercent = 100.0 - std::min(value, 100.0);
+    });
+    ReadDiskCounters(storagePerDiskReadCounter_, [&](std::wstring_view name, double value) {
+        if (isDisk(name) && value < static_cast<double>((std::numeric_limits<std::int64_t>::max)()))
+            disks[std::wstring(name)].readBytesPerSecond = static_cast<std::uint64_t>(value);
+    });
+    ReadDiskCounters(storagePerDiskWriteCounter_, [&](std::wstring_view name, double value) {
+        if (isDisk(name) && value < static_cast<double>((std::numeric_limits<std::int64_t>::max)()))
+            disks[std::wstring(name)].writeBytesPerSecond = static_cast<std::uint64_t>(value);
+    });
+    const auto now = Clock::now();
+    if (now >= nextStorageTemperatureSample_)
     {
-        std::vector<std::byte> buffer(bufferBytes);
-        auto* items = reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(buffer.data());
-        status = PdhGetFormattedCounterArrayW(
-            reinterpret_cast<HCOUNTER>(storageBusyCounter_),
-            PDH_FMT_DOUBLE, &bufferBytes, &itemCount, items);
-        if (status == ERROR_SUCCESS)
-        {
-            for (DWORD index = 0; index < itemCount; ++index)
-            {
-                if (items[index].szName &&
-                    (items[index].FmtValue.CStatus == PDH_CSTATUS_VALID_DATA ||
-                        items[index].FmtValue.CStatus == PDH_CSTATUS_NEW_DATA))
-                    busy.AddIdleSample(items[index].szName,
-                        items[index].FmtValue.doubleValue);
-            }
-        }
+        storageTemperatures_.clear();
+        for (const auto& [name, disk] : disks)
+            storageTemperatures_.emplace(name, ReadDiskTemperature(name));
+        nextStorageTemperatureSample_ = now + std::chrono::seconds(10);
+    }
+    for (auto& [name, disk] : disks)
+    {
+        disk.name = WideToUtf8(name.c_str());
+        disk.id = disk.name.substr(0, disk.name.find_first_not_of("0123456789"));
+        if (const auto temperature = storageTemperatures_.find(name);
+            temperature != storageTemperatures_.end())
+            disk.temperatureCelsius = temperature->second;
+        snapshot.disks.push_back(std::move(disk));
     }
     const auto busyPercent = busy.BusyPercent();
     if (!readCounter(storageReadCounter_, readBytes) ||
@@ -2021,7 +2142,7 @@ WidgetSystemDataProvider::SampleDisplayTopology()
 }
 
 WidgetMediaSessionsDataSnapshot
-WidgetSystemDataProvider::SampleMediaSessions(bool includeArtwork, std::stop_token stopToken)
+WidgetSystemDataProvider::SampleMediaSessions(const MediaTopicsDue& topics, std::stop_token stopToken)
 {
     performance::Scope performanceScope("shared.system", "SampleMediaSessions");
     using namespace winrt::Windows::Media::Control;
@@ -2044,7 +2165,9 @@ WidgetSystemDataProvider::SampleMediaSessions(bool includeArtwork, std::stop_tok
         }
 
         const auto currentSession = manager.GetCurrentSession();
-        const auto sessions = SnapshotMediaSessionInventory(manager);
+        // Reconcile every session for stable control IDs. Only the session-list
+        // topic consumes playback properties from background players.
+        const auto sessions = SnapshotMediaSessionInventory(manager, currentSession);
         const auto appendSession = [&](const auto& entry, bool current) {
             const auto& session = entry.session;
             if (cancel.Stop()) throw winrt::hresult_canceled();
@@ -2131,45 +2254,47 @@ WidgetSystemDataProvider::SampleMediaSessions(bool includeArtwork, std::stop_tok
                         .time_since_epoch()).count();
             value.timeline.timestampMs = snapshot.timestampMs;
 
-            try
+            if (topics.sessions || topics.current || topics.artwork)
             {
-                if (cancel.Stop()) throw winrt::hresult_canceled();
-                const auto properties = system_control::windows::Await(
-                    session.TryGetMediaPropertiesAsync(), cancel);
-                value.title = BoundedMediaString(properties.Title());
-                value.artist = BoundedMediaString(properties.Artist());
-                value.album = BoundedMediaString(properties.AlbumTitle());
-                if (current && includeArtwork)
+                try
                 {
                     if (cancel.Stop()) throw winrt::hresult_canceled();
-                    const std::uint64_t mediaIdentity = MediaArtworkIdentity(
-                        value.id, value.title, value.artist, value.album);
-                    const auto previous = MediaArtwork();
-                    if (previous && previous->available &&
-                        previous->mediaIdentity == mediaIdentity)
+                    const auto properties = system_control::windows::Await(
+                        session.TryGetMediaPropertiesAsync(), cancel);
+                    value.title = BoundedMediaString(properties.Title());
+                    value.artist = BoundedMediaString(properties.Artist());
+                    value.album = BoundedMediaString(properties.AlbumTitle());
+                    if (current && topics.artwork)
                     {
-                        snapshot.artwork = *previous;
-                        snapshot.artwork.timestampMs = snapshot.timestampMs;
-                    }
-                    else
-                    {
-                        snapshot.artwork = DecodeMediaArtwork(
-                            properties.Thumbnail(), value.id,
-                            snapshot.timestampMs, cancel);
-                        snapshot.artwork.mediaIdentity = mediaIdentity;
+                        if (cancel.Stop()) throw winrt::hresult_canceled();
+                        const std::uint64_t mediaIdentity = MediaArtworkIdentity(
+                            value.id, value.title, value.artist, value.album);
+                        const auto previous = MediaArtwork();
+                        if (previous && previous->available &&
+                            previous->mediaIdentity == mediaIdentity)
+                        {
+                            snapshot.artwork = *previous;
+                            snapshot.artwork.timestampMs = snapshot.timestampMs;
+                        }
+                        else
+                        {
+                            snapshot.artwork = DecodeMediaArtwork(
+                                properties.Thumbnail(), value.id,
+                                snapshot.timestampMs, cancel);
+                            snapshot.artwork.mediaIdentity = mediaIdentity;
+                        }
                     }
                 }
-            }
-            catch (...)
-            {
-                if (cancel.Stop()) throw;
-                // One source may withhold metadata without invalidating the
-                // session list, playback state, controls, or timeline.
-                if (current && includeArtwork)
+                catch (...)
                 {
-                    snapshot.artwork.sessionId = value.id;
-                    snapshot.artwork.timestampMs = snapshot.timestampMs;
-                    snapshot.artwork.error = "artworkQueryFailed";
+                    if (cancel.Stop()) throw;
+                    // A source may withhold metadata while its controls and timeline remain usable.
+                    if (current && topics.artwork)
+                    {
+                        snapshot.artwork.sessionId = value.id;
+                        snapshot.artwork.timestampMs = snapshot.timestampMs;
+                        snapshot.artwork.error = "artworkQueryFailed";
+                    }
                 }
             }
             if (current) snapshot.currentSessionId = value.id;
@@ -2180,18 +2305,19 @@ WidgetSystemDataProvider::SampleMediaSessions(bool includeArtwork, std::stop_tok
         {
             if (snapshot.sessions.size() >=
                 MaximumExposedMediaSessions) break;
-            appendSession(entry, SameMediaSession(entry.session, currentSession));
+            const bool current = SameMediaSession(entry.session, currentSession);
+            if (topics.sessions || current) appendSession(entry, current);
         }
         if (cancel.Stop()) throw winrt::hresult_canceled();
         snapshot.available = true;
-        if (includeArtwork && snapshot.artwork.error.empty() &&
+        if (topics.artwork && snapshot.artwork.error.empty() &&
             !snapshot.artwork.available)
             snapshot.artwork.error = "notPresent";
     }
     catch (...)
     {
         snapshot.error = "mediaSessionQueryFailed";
-        if (includeArtwork)
+        if (topics.artwork)
             snapshot.artwork.error = "mediaSessionQueryFailed";
     }
     return snapshot;
@@ -2209,6 +2335,16 @@ void WidgetSystemDataProvider::PublishCpu(
     snapshot.revision = cpu_ ? cpu_->revision + 1 : 1;
     cpu_ = std::move(snapshot);
     changedTopics_.insert(std::string(CpuTopic));
+}
+
+void WidgetSystemDataProvider::PublishCpuTelemetry(WidgetCpuTelemetryDataSnapshot snapshot)
+{
+    std::scoped_lock lock(mutex_);
+    if (!schedules_.contains(std::string(CpuTelemetryTopic))) return;
+    resourceHistory_.Append(CpuTelemetryTopic, {}, {snapshot.timestampMs,
+        snapshot.metrics.packagePowerWatts, snapshot.metrics.temperatureCelsius});
+    cpuTelemetry_ = std::move(snapshot);
+    changedTopics_.insert(std::string(CpuTelemetryTopic));
 }
 
 void WidgetSystemDataProvider::PublishMemory(
@@ -2256,6 +2392,8 @@ void WidgetSystemDataProvider::PublishPower(
 {
     std::scoped_lock lock(mutex_);
     if (!schedules_.contains(std::string(PowerTopic))) return;
+    resourceHistory_.Append(PowerTopic, {}, {snapshot.timestampMs,
+        snapshot.available ? std::optional<double>(snapshot.batteryPercent) : std::nullopt, {}});
     snapshot = StabilizeWidgetDataEnvelope(std::move(snapshot), power_,
         semanticDebouncers_[std::string(PowerTopic)]);
     snapshot.revision = power_ ? power_->revision + 1 : 1;
@@ -2301,7 +2439,10 @@ void WidgetSystemDataProvider::PublishGpu(
     {
         identities.push_back(adapter.id);
         resourceHistory_.Append(GpuTopic, adapter.id, {snapshot.timestampMs,
-            adapter.usageAvailable && !snapshot.warmingUp ? std::optional<double>(adapter.usagePercent) : std::nullopt, {}});
+            adapter.usageAvailable && !snapshot.warmingUp ? std::optional<double>(adapter.usagePercent) : std::nullopt,
+            adapter.dedicatedUsageAvailable && !snapshot.warmingUp && adapter.dedicatedMemoryBytes &&
+                adapter.dedicatedUsedBytes <= adapter.dedicatedMemoryBytes
+                ? std::optional<double>(100. * adapter.dedicatedUsedBytes / adapter.dedicatedMemoryBytes) : std::nullopt});
     }
     resourceHistory_.Retain(GpuTopic, identities);
     // Detailed consumers must see this sample's validity, including the first
@@ -2315,11 +2456,37 @@ void WidgetSystemDataProvider::PublishGpu(
     changedTopics_.insert(std::string(GpuTopic));
 }
 
+void WidgetSystemDataProvider::PublishGpuTelemetry(WidgetGpuTelemetryDataSnapshot snapshot)
+{
+    std::scoped_lock lock(mutex_);
+    if (!schedules_.contains(std::string(GpuTelemetryTopic))) return;
+    std::vector<std::string> identities;
+    for (const auto& adapter : snapshot.adapters)
+    {
+        identities.push_back(adapter.id);
+        resourceHistory_.Append(GpuTelemetryTopic, adapter.id,
+            {snapshot.timestampMs, adapter.powerWatts, adapter.frequencyMHz});
+    }
+    if (!identities.empty()) resourceHistory_.Retain(GpuTelemetryTopic, identities);
+    gpuTelemetry_ = std::move(snapshot);
+    changedTopics_.insert(std::string(GpuTelemetryTopic));
+}
+
 void WidgetSystemDataProvider::PublishStorageVolumes(
     WidgetStorageVolumesDataSnapshot snapshot)
 {
     std::scoped_lock lock(mutex_);
     if (!schedules_.contains(std::string(StorageVolumesTopic))) return;
+    double capacity = 0., used = 0.;
+    for (const auto& volume : snapshot.volumes)
+    {
+        if (!snapshot.available || !volume.capacityAvailable || !volume.capacityBytes ||
+            volume.freeBytes > volume.capacityBytes) continue;
+        capacity += static_cast<double>(volume.capacityBytes);
+        used += static_cast<double>(volume.capacityBytes - volume.freeBytes);
+    }
+    resourceHistory_.Append(StorageVolumesTopic, {}, {snapshot.timestampMs,
+        capacity > 0. ? std::optional<double>(100. * used / capacity) : std::nullopt, {}});
     snapshot = StabilizeWidgetDataEnvelope(std::move(snapshot),
         storageVolumes_,
         semanticDebouncers_[std::string(StorageVolumesTopic)]);
@@ -2333,6 +2500,10 @@ void WidgetSystemDataProvider::PublishStorageIo(
 {
     std::scoped_lock lock(mutex_);
     if (!schedules_.contains(std::string(StorageIoTopic))) return;
+    const bool valid = snapshot.available && !snapshot.warmingUp;
+    resourceHistory_.Append(StorageIoTopic, {}, {snapshot.timestampMs,
+        valid ? std::optional<double>(static_cast<double>(snapshot.readBytesPerSecond)) : std::nullopt,
+        valid ? std::optional<double>(static_cast<double>(snapshot.writeBytesPerSecond)) : std::nullopt});
     snapshot = StabilizeWidgetDataEnvelope(std::move(snapshot), storageIo_,
         semanticDebouncers_[std::string(StorageIoTopic)]);
     snapshot.revision = storageIo_ ? storageIo_->revision + 1 : 1;

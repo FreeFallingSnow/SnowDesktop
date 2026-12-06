@@ -16,6 +16,7 @@ struct ThemeLibraryRequest
     std::vector<std::string> tags;
     bool chooseCover = false;
     bool chooseBackground = false;
+    bool activateScenario = false;
 };
 struct ThemeLibraryResult
 {

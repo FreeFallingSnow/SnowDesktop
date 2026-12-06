@@ -235,6 +235,7 @@ struct WidgetFieldControl
     muxc::Grid editorRow{nullptr};
     muxc::StackPanel editorHost{nullptr};
     muxc::Button restoreDefault{nullptr};
+    winrt::hstring defaultText;
     muxc::TextBlock validation{nullptr};
     muxc::TextBlock diagnostic{nullptr};
 
@@ -260,6 +261,7 @@ struct WidgetFieldControl
     std::array<winrt::event_token, 3> durationKeyTokens{};
     std::array<winrt::event_token, 3> durationUnitSizeTokens{};
     std::array<winrt::hstring, 3> durationObservedText;
+    long long defaultDuration = 0;
     bool durationDirty = false;
     muxc::AutoSuggestBox search{nullptr};
     muxc::ProgressRing searchProgress{nullptr};
@@ -477,7 +479,13 @@ struct WidgetSettingsPresenter::Impl
     AppearanceSections appearanceSections;
     std::shared_ptr<PanelGradientEditor> panelGradientEditor;
     std::shared_ptr<EdgeLightEditor> edgeLightEditor;
-    std::vector<std::pair<presenter_controls::SettingRow*, muxc::Button>> appearanceResets;
+    struct AppearanceRestore
+    {
+        presenter_controls::SettingRow* row;
+        muxc::Button button;
+        std::function<bool(const wr::WidgetHostAppearanceState&)> differs;
+    };
+    std::vector<AppearanceRestore> appearanceResets;
     presenter_controls::SettingRow restoreBackgroundRow;
     muxc::Button restoreBackground{nullptr};
     std::unique_ptr<presenter_controls::ColorFlyoutEditor>
@@ -504,6 +512,8 @@ struct WidgetSettingsPresenter::Impl
     muxc::Button restoreScriptDefault{nullptr};
     muxc::TextBlock scriptSettingsTitle{nullptr};
     muxc::StackPanel fieldsHost{nullptr};
+    muxc::StackPanel fieldsSection{nullptr}, appearanceSection{nullptr};
+    muxc::StackPanel actionsSection{nullptr};
     SettingsCard ungroupedCard;
     SettingsCard relatedCard;
     muxc::TextBlock relatedTitle;
@@ -591,12 +601,7 @@ struct WidgetSettingsPresenter::Impl
     muxc::TextBlock MakeSectionTitle()
     {
         muxc::TextBlock title{};
-        title.FontSize(18.0);
-        title.FontWeight(
-            winrt::Windows::UI::Text::FontWeights::SemiBold());
-        title.TextWrapping(mux::TextWrapping::Wrap);
-        muxa::AutomationProperties::SetHeadingLevel(title,
-            muxa::Peers::AutomationHeadingLevel::Level2);
+        presenter_controls::StyleSettingsSectionHeading(title);
         return title;
     }
 
@@ -727,16 +732,15 @@ struct WidgetSettingsPresenter::Impl
     void BuildStaticControls()
     {
         root = muxc::StackPanel{};
-        root.Spacing(8.0);
+        root.Spacing(presenter_controls::kSettingsSectionSpacing);
 
         // Instance content comes first; authored field/group order is retained
         // by RebuildFields. Appearance remains a separate conditional section.
         scriptSettingsTitle = MakeSectionTitle();
-        scriptSettingsTitle.Margin({4.0, 8.0, 4.0, 0.0});
-        root.Children().Append(scriptSettingsTitle);
         fieldsHost = muxc::StackPanel{};
-        fieldsHost.Spacing(8.0);
-        root.Children().Append(fieldsHost);
+        fieldsHost.Spacing(presenter_controls::kSettingsHeadingGap);
+        fieldsSection = presenter_controls::SettingsSection(scriptSettingsTitle, fieldsHost);
+        root.Children().Append(fieldsSection);
 
         InitializeCard(appearanceCard);
         appearanceCard.root.Style(nullptr);
@@ -744,8 +748,6 @@ struct WidgetSettingsPresenter::Impl
         appearanceCard.root.BorderThickness({0, 0, 0, 0});
         appearanceCard.root.Background(nullptr);
         appearanceTitle = MakeSectionTitle();
-        appearanceTitle.Margin({4.0, 8.0, 4.0, 0.0});
-        root.Children().Append(appearanceTitle);
 
         followGlobal = muxc::ToggleSwitch{};
         followGlobal.HorizontalAlignment(mux::HorizontalAlignment::Right);
@@ -767,6 +769,7 @@ struct WidgetSettingsPresenter::Impl
         appearanceCard.content.Children().Append(appearanceThemeRow.root);
 
         restoreBackground = muxc::Button{};
+        restoreBackground.IsEnabled(false);
         restoreBackground.HorizontalAlignment(mux::HorizontalAlignment::Right);
         restoreBackground.Click([this](auto const&, auto const&) {
             if (!CanMutate()) return;
@@ -887,27 +890,36 @@ struct WidgetSettingsPresenter::Impl
         appearanceSections.text.Children().Append(contentThemeRow.root);
         contentThemeRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         contentTheme.HorizontalAlignment(mux::HorizontalAlignment::Right);
-        const auto addAppearanceRestore = [this](presenter_controls::SettingRow& row, auto action) {
-            appearanceResets.emplace_back(&row, presenter_controls::AddRestoreDefaultAction(row,
-                L("app.settings.restore_default", L"Restore default"), [this, action] {
+        const auto addAppearanceRestore = [this](presenter_controls::SettingRow& row, auto patchField, auto stateField) {
+            const auto defaultValue = wr::WidgetHostAppearanceState{}.*stateField;
+            const auto button = presenter_controls::AddRestoreDefaultAction(row,
+                L("app.settings.restore_default", L"Restore default"), [this, patchField, defaultValue] {
                     if (!CanMutate()) return;
-                    wr::WidgetHostAppearancePatch patch; action(patch, wr::WidgetHostAppearanceState{});
+                    wr::WidgetHostAppearancePatch patch;
+                    patch.*patchField = defaultValue;
                     RunAppearancePatch(std::move(patch));
-                }));
+                });
+            button.IsEnabled(false);
+            appearanceResets.push_back({&row, button, [stateField, defaultValue](const auto& state) {
+                return state.*stateField != defaultValue;
+            }});
         };
-        addAppearanceRestore(backgroundColorEditor->row, [](auto& patch, auto const& value) { patch.backgroundColor = value.backgroundColor; });
-        addAppearanceRestore(borderColorEditor->row, [](auto& patch, auto const& value) { patch.borderColor = value.borderColor; });
-        addAppearanceRestore(backgroundOpacity.row, [](auto& patch, auto const& value) { patch.backgroundOpacity = value.backgroundOpacity; });
-        addAppearanceRestore(borderOpacity.row, [](auto& patch, auto const& value) { patch.borderOpacity = value.borderOpacity; });
-        addAppearanceRestore(borderWidth.row, [](auto& patch, auto const& value) { patch.borderWidth = value.borderWidth; });
-        addAppearanceRestore(edgeHighlightRow, [](auto& patch, auto const& value) { patch.edgeHighlightEnabled = value.edgeHighlightEnabled; });
-        addAppearanceRestore(edgeHighlightWidth.row, [](auto& patch, auto const& value) { patch.edgeHighlightWidth = value.edgeHighlightWidth; });
-        addAppearanceRestore(edgeHighlightStrength.row, [](auto& patch, auto const& value) { patch.edgeHighlightStrength = value.edgeHighlightStrength; });
-        addAppearanceRestore(gradientEndOpacity.row, [](auto& patch, auto const& value) { patch.gradientEndOpacity = value.gradientEndOpacity; });
-        addAppearanceRestore(glassRow, [](auto& patch, auto const& value) { patch.glassEnabled = value.glassEnabled; });
-        addAppearanceRestore(acrylicRow, [](auto& patch, auto const& value) { patch.acrylicEnabled = value.acrylicEnabled; });
-        addAppearanceRestore(contentThemeRow, [](auto& patch, auto const& value) { patch.contentTheme = value.contentTheme; });
-        root.Children().Append(appearanceCard.root);
+        using Patch = wr::WidgetHostAppearancePatch;
+        using Appearance = wr::WidgetHostAppearanceState;
+        addAppearanceRestore(backgroundColorEditor->row, &Patch::backgroundColor, &Appearance::backgroundColor);
+        addAppearanceRestore(borderColorEditor->row, &Patch::borderColor, &Appearance::borderColor);
+        addAppearanceRestore(backgroundOpacity.row, &Patch::backgroundOpacity, &Appearance::backgroundOpacity);
+        addAppearanceRestore(borderOpacity.row, &Patch::borderOpacity, &Appearance::borderOpacity);
+        addAppearanceRestore(borderWidth.row, &Patch::borderWidth, &Appearance::borderWidth);
+        addAppearanceRestore(edgeHighlightRow, &Patch::edgeHighlightEnabled, &Appearance::edgeHighlightEnabled);
+        addAppearanceRestore(edgeHighlightWidth.row, &Patch::edgeHighlightWidth, &Appearance::edgeHighlightWidth);
+        addAppearanceRestore(edgeHighlightStrength.row, &Patch::edgeHighlightStrength, &Appearance::edgeHighlightStrength);
+        addAppearanceRestore(gradientEndOpacity.row, &Patch::gradientEndOpacity, &Appearance::gradientEndOpacity);
+        addAppearanceRestore(glassRow, &Patch::glassEnabled, &Appearance::glassEnabled);
+        addAppearanceRestore(acrylicRow, &Patch::acrylicEnabled, &Appearance::acrylicEnabled);
+        addAppearanceRestore(contentThemeRow, &Patch::contentTheme, &Appearance::contentTheme);
+        appearanceSection = presenter_controls::SettingsSection(appearanceTitle, appearanceCard.root);
+        root.Children().Append(appearanceSection);
 
         InitializeCard(stylePreviewCard);
         stylePreviewCard.root.Style(nullptr);
@@ -922,6 +934,7 @@ struct WidgetSettingsPresenter::Impl
         presetRow.Initialize(presetCombo);
         stylePreviewCard.content.Children().Append(presetRow.root);
         restoreScriptDefault = muxc::Button{};
+        restoreScriptDefault.IsEnabled(false);
         restoreScriptDefault.HorizontalAlignment(
             mux::HorizontalAlignment::Right);
         restoreScriptDefault.VerticalAlignment(
@@ -934,6 +947,8 @@ struct WidgetSettingsPresenter::Impl
         presenter_controls::UpdateSettingsSubrows(stylePreviewCard.content, 0.0);
         root.Children().Append(stylePreviewCard.root);
 
+        actionsSection = muxc::StackPanel{};
+        actionsSection.Spacing(presenter_controls::kSettingsHeadingGap);
         InitializeCard(relatedCard);
         relatedCard.root.Style(nullptr);
         relatedCard.root.Child(nullptr);
@@ -956,10 +971,11 @@ struct WidgetSettingsPresenter::Impl
         permissionsRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         relatedCard.content.Children().Append(permissionsRow.root);
         relatedCard.root.Visibility(mux::Visibility::Collapsed);
-        root.Children().Append(relatedCard.root);
+        actionsSection.Children().Append(relatedCard.root);
 
         InitializeCard(resetCard);
         reset = muxc::Button{};
+        reset.IsEnabled(false);
         reset.HorizontalAlignment(mux::HorizontalAlignment::Right);
         reset.VerticalAlignment(mux::VerticalAlignment::Center);
         resetRow.Initialize(reset);
@@ -969,7 +985,8 @@ struct WidgetSettingsPresenter::Impl
         muxa::AutomationProperties::SetAutomationId(resetRow.root, L"WidgetResetRow");
         resetRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         resetCard.content.Children().Append(resetRow.root);
-        root.Children().Append(resetCard.root);
+        actionsSection.Children().Append(resetCard.root);
+        root.Children().Append(actionsSection);
         const auto equalizeActionRows = [permissions = winrt::make_weak(permissionsRow.root),
             restore = winrt::make_weak(resetRow.root), permissionText = winrt::make_weak(permissionsRow.text),
             restoreText = winrt::make_weak(resetRow.text), permissionControl = winrt::make_weak(permissionsRow.controlHost),
@@ -989,10 +1006,18 @@ struct WidgetSettingsPresenter::Impl
         resetRow.root.SizeChanged(equalizeActionRows);
 
         appearanceCard.root.Visibility(mux::Visibility::Collapsed);
-        appearanceTitle.Visibility(mux::Visibility::Collapsed);
+        appearanceSection.Visibility(mux::Visibility::Collapsed);
         stylePreviewCard.root.Visibility(mux::Visibility::Collapsed);
-        scriptSettingsTitle.Visibility(mux::Visibility::Collapsed);
+        fieldsSection.Visibility(mux::Visibility::Collapsed);
         resetCard.root.Visibility(mux::Visibility::Collapsed);
+        UpdateActionsSectionVisibility();
+    }
+
+    void UpdateActionsSectionVisibility()
+    {
+        const bool showActions = relatedCard.root.Visibility() == mux::Visibility::Visible ||
+            resetCard.root.Visibility() == mux::Visibility::Visible;
+        actionsSection.Visibility(showActions ? mux::Visibility::Visible : mux::Visibility::Collapsed);
     }
 
     void HookStaticEvents()
@@ -1255,11 +1280,7 @@ struct WidgetSettingsPresenter::Impl
                 header.Spacing(2.0);
                 muxc::TextBlock title;
                 title.Text(ToText(schema.label));
-                title.FontWeight(
-                    winrt::Windows::UI::Text::FontWeights::SemiBold());
-                title.TextWrapping(mux::TextWrapping::Wrap);
-                muxa::AutomationProperties::SetHeadingLevel(title,
-                    muxa::Peers::AutomationHeadingLevel::Level2);
+                presenter_controls::StyleSettingsSectionHeading(title);
                 header.Children().Append(title);
                 if (!schema.description.empty())
                 {
@@ -1285,11 +1306,7 @@ struct WidgetSettingsPresenter::Impl
                 container.Spacing(4.0);
                 muxc::TextBlock title;
                 title.Text(ToText(schema.label));
-                title.FontWeight(
-                    winrt::Windows::UI::Text::FontWeights::SemiBold());
-                title.TextWrapping(mux::TextWrapping::Wrap);
-                muxa::AutomationProperties::SetHeadingLevel(title,
-                    muxa::Peers::AutomationHeadingLevel::Level2);
+                presenter_controls::StyleSettingsSectionHeading(title);
                 container.Children().Append(title);
                 if (!schema.description.empty())
                 {
@@ -1407,7 +1424,8 @@ struct WidgetSettingsPresenter::Impl
                 if (value == field.textObservedValue) return;
                 field.textObservedValue = value;
                 field.textDirty = true;
-                if (field.restoreDefault) field.restoreDefault.IsEnabled(field.enabled);
+                if (field.restoreDefault)
+                    field.restoreDefault.IsEnabled(field.enabled && value != field.defaultText);
                 field.draftError.clear();
                 RefreshFieldValidation(field);
                 field.idleCommitTimer.Stop();
@@ -1932,7 +1950,8 @@ struct WidgetSettingsPresenter::Impl
                     {
                         field.durationObservedText[index] = text;
                         field.durationDirty = true;
-                        if (field.restoreDefault) field.restoreDefault.IsEnabled(field.enabled);
+                        if (field.restoreDefault)
+                            field.restoreDefault.IsEnabled(field.enabled && DurationDraftDiffers(field));
                         field.draftError.clear();
                         RefreshFieldValidation(field);
                         field.idleCommitTimer.Stop();
@@ -2405,7 +2424,6 @@ struct WidgetSettingsPresenter::Impl
         presetCombo.SelectedIndex(-1);
         appearanceTheme.IsEnabled(cachedCustomStyle);
         presetCombo.IsEnabled(!cachedPresets.empty());
-        restoreScriptDefault.IsEnabled(!defaultPresetId.empty());
         updatingControls = oldUpdating;
     }
 
@@ -2508,7 +2526,7 @@ struct WidgetSettingsPresenter::Impl
         appearanceCard.root.Visibility(snapshot.customStyle
             ? mux::Visibility::Visible
             : mux::Visibility::Collapsed);
-        appearanceTitle.Visibility(appearanceCard.root.Visibility());
+        appearanceSection.Visibility(appearanceCard.root.Visibility());
         stylePreviewCard.root.Visibility(
             !snapshot.customStyle && !cachedPresets.empty()
                 ? mux::Visibility::Visible
@@ -2516,14 +2534,13 @@ struct WidgetSettingsPresenter::Impl
         fieldsHost.Visibility(snapshot.fields.empty()
             ? mux::Visibility::Collapsed
             : mux::Visibility::Visible);
-        scriptSettingsTitle.Visibility(snapshot.fields.empty()
-            ? mux::Visibility::Collapsed
-            : mux::Visibility::Visible);
+        fieldsSection.Visibility(fieldsHost.Visibility());
         resetCard.root.Visibility(snapshot.fields.empty()
             ? mux::Visibility::Collapsed
             : mux::Visibility::Visible);
         relatedCard.root.Visibility(!packageId.empty() && callbacks.openPackagePermissions
             ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        UpdateActionsSectionVisibility();
 
         followGlobal.IsOn(snapshot.hostAppearance.followPersonalization);
         int selectedTheme = -1;
@@ -2565,6 +2582,12 @@ struct WidgetSettingsPresenter::Impl
         if (showCustomAppearance && customAppearanceHost.Visibility() != mux::Visibility::Visible)
             appearanceSections.CollapseAll();
         restoreBackgroundRow.root.Visibility(showCustomAppearance ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        wr::WidgetHostAppearanceState defaults;
+        defaults.followPersonalization = snapshot.hostAppearance.followPersonalization;
+        defaults.presetId = snapshot.hostAppearance.presetId;
+        restoreBackground.IsEnabled(showCustomAppearance && snapshot.hostAppearance != defaults);
+        for (const auto& restore : appearanceResets)
+            restore.button.IsEnabled(showCustomAppearance && restore.differs(snapshot.hostAppearance));
         appearanceTheme.IsEnabled(snapshot.customStyle &&
             !snapshot.hostAppearance.followPersonalization);
         customAppearanceHost.Visibility(
@@ -2620,11 +2643,16 @@ struct WidgetSettingsPresenter::Impl
         restoreScriptDefaultRow.root.Visibility(defaultPresetId.empty()
             ? mux::Visibility::Collapsed
             : mux::Visibility::Visible);
+        restoreScriptDefault.IsEnabled(snapshot.defaultPresetWouldChange);
         appearanceSections.UpdateRows();
     }
 
     void PatchFields(const wr::WidgetSettingsSnapshot& snapshot)
     {
+        reset.IsEnabled(std::ranges::any_of(snapshot.fields, [](const auto& state) {
+            return state.schema.Channel() == wr::WidgetSettingValueChannel::Ordinary &&
+                FieldDiffersFromDefault(state);
+        }));
         std::unordered_map<std::string_view, const wr::WidgetSettingFieldState*> states;
         states.reserve(snapshot.fields.size());
         for (const auto& state : snapshot.fields)
@@ -2698,6 +2726,15 @@ struct WidgetSettingsPresenter::Impl
             if (found != fieldsByKey.end())
                 PatchField(*found->second, state);
         }
+        presenter_controls::UpdateSettingsSubrows(ungroupedCard.content, 0.0);
+        const bool visibleUngrouped = std::any_of(fields.begin(), fields.end(),
+            [this](const auto& field) {
+                return field->visible && (field->schema.group.empty() ||
+                    !groupPanels.contains(field->schema.group));
+            });
+        ungroupedCard.root.Visibility(visibleUngrouped
+            ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        bool hasPrecedingCard = visibleUngrouped;
         for (auto& group : groups)
         {
             const bool anyVisible = std::any_of(
@@ -2708,22 +2745,19 @@ struct WidgetSettingsPresenter::Impl
             group.root.Visibility(anyVisible
                 ? mux::Visibility::Visible
                 : mux::Visibility::Collapsed);
+            const double headingMargin = hasPrecedingCard && !group.schema.collapsible
+                ? presenter_controls::kSettingsSectionSpacing - presenter_controls::kSettingsHeadingGap
+                : 0.0;
+            group.root.Margin({0, headingMargin, 0, 0});
+            hasPrecedingCard = hasPrecedingCard || anyVisible;
             presenter_controls::UpdateSettingsSubrows(
                 group.content, 0.0);
         }
-        presenter_controls::UpdateSettingsSubrows(ungroupedCard.content, 0.0);
-        const bool visibleUngrouped = std::any_of(fields.begin(), fields.end(),
-            [this](const auto& field) {
-                return field->visible && (field->schema.group.empty() ||
-                    !groupPanels.contains(field->schema.group));
-            });
-        ungroupedCard.root.Visibility(visibleUngrouped
-            ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         const bool anyVisible = std::any_of(fields.begin(), fields.end(),
             [](const auto& field) { return field->visible; });
         fieldsHost.Visibility(anyVisible
             ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-        scriptSettingsTitle.Visibility(fieldsHost.Visibility());
+        fieldsSection.Visibility(fieldsHost.Visibility());
     }
 
     void PatchField(
@@ -2905,12 +2939,14 @@ struct WidgetSettingsPresenter::Impl
                 : state.opaque.canClear || (field.password && !field.password.Password().empty())));
         if (field.restoreDefault)
         {
-            const bool differsFromDefault =
-                state.currentValue != state.defaultValue ||
-                (state.schema.Kind() == wr::WidgetSettingKind::AppSearch &&
-                    !state.searchQuery.empty());
-            field.restoreDefault.IsEnabled(
-                state.enabled && (differsFromDefault || field.textDirty || field.durationDirty));
+            if (field.text) field.defaultText = ToText(StringValue(state.defaultValue));
+            if (field.durationParts[0]) field.defaultDuration = state.defaultValue.integer;
+            bool differsFromDefault = FieldDiffersFromDefault(state);
+            if (field.text && field.textDirty)
+                differsFromDefault = field.text.Text() != field.defaultText;
+            if (field.durationDirty)
+                differsFromDefault = DurationDraftDiffers(field);
+            field.restoreDefault.IsEnabled(state.enabled && differsFromDefault);
         }
 
         field.diagnostic.Text(state.diagnosticCode.empty()
@@ -2975,6 +3011,12 @@ struct WidgetSettingsPresenter::Impl
         RefreshFieldValidation(field);
     }
 
+    static bool FieldDiffersFromDefault(const wr::WidgetSettingFieldState& state)
+    {
+        return state.currentValue != state.defaultValue ||
+            (state.schema.Kind() == wr::WidgetSettingKind::AppSearch && !state.searchQuery.empty());
+    }
+
     void SetFieldEnabled(WidgetFieldControl& field, bool enabled)
     {
         if (field.text) field.text.IsEnabled(enabled);
@@ -2995,7 +3037,6 @@ struct WidgetSettingsPresenter::Impl
         for (const auto& number : field.durationParts) if (number) number.IsEnabled(enabled);
         if (field.search) field.search.IsEnabled(enabled);
         if (field.searchResults) field.searchResults.IsEnabled(enabled);
-        if (field.restoreDefault) field.restoreDefault.IsEnabled(enabled);
     }
 
     [[nodiscard]] bool CanMutateField(
@@ -3350,27 +3391,42 @@ struct WidgetSettingsPresenter::Impl
         return result;
     }
 
+    static std::optional<long long> ReadDurationDraft(const WidgetFieldControl& field,
+        std::array<winrt::hstring, 3>& draft)
+    {
+        std::array<long long, 3> values{};
+        for (std::size_t index = 0; index < field.durationParts.size(); ++index)
+            if (const auto number = field.durationParts[index])
+            {
+                draft[index] = field.durationInputs[index] ? field.durationInputs[index].Text() : number.Text();
+                if (!wr::ReadWidgetSettingInteger(ToUtf8(draft[index]), values[index]) ||
+                    values[index] < 0 || values[index] > (index == 0 ? 99 : 59))
+                    return std::nullopt;
+            }
+        const int scale = wr::DurationSettingUnitSeconds(field.schema.durationUnit);
+        const auto seconds = values[0] * 3600 + values[1] * 60 + values[2];
+        if (!scale || seconds % scale != 0) return std::nullopt;
+        const auto value = seconds / scale;
+        if (!wr::IsValidDurationSettingValue(static_cast<double>(value),
+                field.schema.durationUnit, field.schema.minimum, field.schema.maximum, field.schema.step))
+            return std::nullopt;
+        return value;
+    }
+
+    static bool DurationDraftDiffers(const WidgetFieldControl& field)
+    {
+        std::array<winrt::hstring, 3> draft;
+        return ReadDurationDraft(field, draft) != field.defaultDuration;
+    }
+
     [[nodiscard]] wr::WidgetSettingMutationResult CommitDuration(WidgetFieldControl& field)
     {
         if (field.idleCommitTimer) field.idleCommitTimer.Stop();
         if (!field.durationDirty) return UnchangedResult();
         if (!CanFinalizeField(field)) return {wr::WidgetSettingMutationStatus::Disabled, generation, revision, "editorUnavailable", {}};
         std::array<winrt::hstring, 3> draft;
-        std::array<long long, 3> values{};
-        bool valid = true;
-        for (std::size_t index = 0; index < field.durationParts.size(); ++index)
-            if (const auto number = field.durationParts[index])
-            {
-                draft[index] = field.durationInputs[index] ? field.durationInputs[index].Text() : number.Text();
-                valid = valid && wr::ReadWidgetSettingInteger(ToUtf8(draft[index]), values[index]) &&
-                    values[index] >= 0 && values[index] <= (index == 0 ? 99 : 59);
-            }
-        const int scale = wr::DurationSettingUnitSeconds(field.schema.durationUnit);
-        const auto seconds = valid ? values[0] * 3600 + values[1] * 60 + values[2] : 0;
-        const long long value = scale ? seconds / scale : 0;
-        valid = valid && scale && seconds % scale == 0 && wr::IsValidDurationSettingValue(
-            static_cast<double>(value), field.schema.durationUnit, field.schema.minimum, field.schema.maximum, field.schema.step);
-        if (!valid)
+        const auto value = ReadDurationDraft(field, draft);
+        if (!value)
         {
             const auto message = L("app.widget.duration_picker.invalid", L"Enter a valid duration within the allowed range");
             field.draftError = ToUtf8(winrt::hstring(message));
@@ -3379,7 +3435,7 @@ struct WidgetSettingsPresenter::Impl
         }
         const auto key = field.schema.key;
         field.durationDirty = false;
-        const auto result = RunMutation(key, [this, key, value](const auto& guard) {
+        const auto result = RunMutation(key, [this, key, value = *value](const auto& guard) {
             return service.SetOrdinary(guard, key, wr::MakeWidgetSettingInteger(value));
         }, false);
         if (!result.Succeeded())
@@ -3901,7 +3957,9 @@ struct WidgetSettingsPresenter::Impl
 
         const auto explain = [](auto& row, const std::wstring& text) { row.SetText(std::wstring(row.label.Text().c_str()), text); };
         explain(glassRow, L("appearance.glassHelp", L""));
-        for (auto const& [row, button] : appearanceResets) presenter_controls::ConfigureRestoreDefaultButton(button, L("app.settings.restore_default", L"Restore default") + L" · " + std::wstring(row->label.Text()));
+        for (const auto& restore : appearanceResets)
+            presenter_controls::ConfigureRestoreDefaultButton(restore.button,
+                L("app.settings.restore_default", L"Restore default") + L" · " + std::wstring(restore.row->label.Text()));
         RebuildPresetItems();
         for (auto& field : fields)
             SetFieldLocalizedText(*field);
@@ -4342,6 +4400,7 @@ void WidgetSettingsPresenter::SetCallbacks(
     impl_->relatedCard.root.Visibility(
         impl_->hasSnapshot && !impl_->packageId.empty() && impl_->callbacks.openPackagePermissions
             ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+    impl_->UpdateActionsSectionVisibility();
     impl_->ReportDiagnostics();
 }
 

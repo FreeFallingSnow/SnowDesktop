@@ -1,9 +1,12 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
+#include "app/dock/persistent_dock_host.h"
 #include "dock/dock_window_rules.h"
+#include "dock/dock_window_transition.h"
 #include "common/utils.h"
 #include "diagnostics/crashlog.h"
 #include "widget/runtime/widget_item_layout.h"
+#include "widget/runtime/widget_engine.h"
 #include "app/layout/grid_geometry.h"
 #include "app/navigation/quick_navigation_state.h"
 #include <algorithm>
@@ -370,6 +373,23 @@ bool DesktopApp::ActivateDesktopSurfaceKeyboardFocus(bool repeated)
         using Kind = DockContainer::KeyboardTarget::Kind;
         switch (focused->kind)
         {
+        case Kind::WidgetRegion:
+        {
+            if (!widgetEngine_ || focused->index >= widgets_.size()) break;
+            const auto* content = ResolveLuaWidgetContent(&widgets_[focused->index]);
+            if (!content || content->id != focused->widgetId) break;
+            const RECT region = focused->bounds;
+            POINT screen{(region.left + region.right) / 2 + virtualLeft_, (region.top + region.bottom) / 2 + virtualTop_};
+            const auto* host = FindPersistentDockHost(dock);
+            const auto hit = dock->WidgetAtPoint({screen.x - virtualLeft_, screen.y - virtualTop_});
+            if (!hit || hit->id != widgets_[focused->index].id) break;
+            RECT slot = hit->contentBounds;
+            OffsetRect(&slot, virtualLeft_, virtualTop_);
+            const auto popup = GetBarWidgetPopupAnchor(host ? host->hwnd : hwnd_, dock->GetMonitor(), screen, slot);
+            widgetEngine_->InvokeWidgetBarAction(content->id, dock->GetMonitor(), screen.x - slot.left,
+                screen.y - slot.top, true, popup, WidgetEngine::BarActivation::Keyboard, focused->regionKey);
+            break;
+        }
         case Kind::Start:
             ToggleWindowsStartMenu(dock);
             break;
@@ -382,11 +402,18 @@ bool DesktopApp::ActivateDesktopSurfaceKeyboardFocus(bool repeated)
             if (focused->index < dockUnpinnedRunningApps_.size())
             {
                 const auto& app = dockUnpinnedRunningApps_[focused->index];
+                const HWND window = dock->RunningWindowForMonitor(app);
+                if (!window) break;
                 std::optional<snowdesktop::dock_window_rules::DockClickAction> action;
-                if (app.minimizedThumbnail)
+                if ((app.minimizedThumbnail || dockSettings_.runningAreaCurrentMonitorOnly) &&
+                    (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)))
+                {
+                    const bool foreground = dockSettings_.runningAreaCurrentMonitorOnly
+                        ? window == ResolveDockSemanticForegroundWindow() : app.foreground;
                     action = snowdesktop::dock_window_rules::ResolveDockClickAction(
-                        true, IsIconic(app.window) != FALSE, app.foreground);
-                ActivateOrToggleDockWindow(app.window, action, nullptr, anchor);
+                        true, IsIconic(window) != FALSE, foreground);
+                }
+                ActivateOrToggleDockWindow(window, action, nullptr, anchor);
             }
             break;
         case Kind::Frequent:

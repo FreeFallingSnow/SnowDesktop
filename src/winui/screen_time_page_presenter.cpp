@@ -122,10 +122,7 @@ muxc::TextBlock SmallLabel(const std::wstring& value)
 muxc::TextBlock SectionTitle()
 {
     muxc::TextBlock title;
-    title.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
-    title.TextWrapping(mux::TextWrapping::Wrap);
-    muxa::AutomationProperties::SetHeadingLevel(title,
-        muxa::Peers::AutomationHeadingLevel::Level2);
+    presenter_controls::StyleSettingsSectionHeading(title);
     return title;
 }
 
@@ -373,6 +370,7 @@ struct ScreenTimePagePresenter::Impl : std::enable_shared_from_this<Impl>
     mux::Style accentStyle{nullptr};
     mux::Style dividerStyle{nullptr};
     muxc::StackPanel root{nullptr};
+    muxc::TextBlock trackingTitle{nullptr};
     muxc::TextBlock overviewTitle{nullptr};
     muxc::TextBlock appsTitle{nullptr};
     muxc::TextBlock paused{nullptr};
@@ -418,7 +416,7 @@ struct ScreenTimePagePresenter::Impl : std::enable_shared_from_this<Impl>
     void Build()
     {
         root = muxc::StackPanel{};
-        root.Spacing(12);
+        root.Spacing(presenter_controls::kSettingsSectionSpacing);
         accentStyle = BorderFillStyle(L"AccentFillColorDefaultBrush");
         dividerStyle = BorderFillStyle(L"DividerStrokeColorDefaultBrush");
 
@@ -430,8 +428,9 @@ struct ScreenTimePagePresenter::Impl : std::enable_shared_from_this<Impl>
         body.Children().Append(enabledRow.root);
 
         muxc::Border card;
+        trackingTitle = muxc::TextBlock{};
         presenter_controls::InitializeSettingsGroup(
-            card, nullptr, body, cardStyle);
+            card, trackingTitle, body, cardStyle);
         presenter_controls::UpdateSettingsSubrows(body, 0);
         root.Children().Append(card);
 
@@ -445,13 +444,18 @@ struct ScreenTimePagePresenter::Impl : std::enable_shared_from_this<Impl>
         overviewTitle.VerticalAlignment(mux::VerticalAlignment::Center);
         header.Children().Append(overviewTitle);
         range = muxc::SelectorBar{};
+        range.Padding({0});
+        range.VerticalAlignment(mux::VerticalAlignment::Center);
         dayItem = muxc::SelectorBarItem{};
         weekItem = muxc::SelectorBarItem{};
-        range.Items().Append(dayItem);
-        range.Items().Append(weekItem);
+        for (const auto& item : {dayItem, weekItem})
+        {
+            item.Padding({12, 5, 12, 3});
+            item.MinHeight(32);
+            range.Items().Append(item);
+        }
         muxc::Grid::SetColumn(range, 1);
         header.Children().Append(range);
-        overview.Children().Append(header);
 
         muxc::Grid summary;
         summary.ColumnSpacing(8);
@@ -485,12 +489,11 @@ struct ScreenTimePagePresenter::Impl : std::enable_shared_from_this<Impl>
         if (cardStyle) overviewCard.Style(cardStyle);
         overviewCard.Padding({16, 6, 16, 16});
         overviewCard.Child(overview);
-        root.Children().Append(overviewCard);
+        root.Children().Append(presenter_controls::SettingsSection(header, overviewCard));
 
         muxc::StackPanel apps;
         apps.Spacing(6);
         appsTitle = SectionTitle();
-        apps.Children().Append(appsTitle);
         appsHost = muxc::Border{};
         apps.Children().Append(appsHost);
         moreApps = muxc::Button{};
@@ -500,7 +503,9 @@ struct ScreenTimePagePresenter::Impl : std::enable_shared_from_this<Impl>
         if (cardStyle) appsCard.Style(cardStyle);
         appsCard.Padding({16, 12, 16, 8});
         appsCard.Child(apps);
-        root.Children().Append(appsCard);
+        muxc::StackPanel reportActions;
+        reportActions.Spacing(presenter_controls::kSettingsHeadingGap);
+        reportActions.Children().Append(presenter_controls::SettingsSection(appsTitle, appsCard));
 
         clear = muxc::Button{};
         clearRow.Initialize(clear);
@@ -509,7 +514,8 @@ struct ScreenTimePagePresenter::Impl : std::enable_shared_from_this<Impl>
         muxc::Border dataCard;
         presenter_controls::InitializeSettingsGroup(dataCard, nullptr, dataActions, cardStyle);
         presenter_controls::UpdateSettingsSubrows(dataActions, 0);
-        root.Children().Append(dataCard);
+        reportActions.Children().Append(dataCard);
+        root.Children().Append(reportActions);
 
         timer = mux::DispatcherTimer{};
         timer.Interval(std::chrono::seconds(15));
@@ -908,6 +914,7 @@ void ScreenTimePagePresenter::SetCollectionState(
 
 void ScreenTimePagePresenter::RefreshLocalizedText()
 {
+    impl_->trackingTitle.Text(impl_->L("settings.screenTime.trackingSection"));
     impl_->enabledRow.SetText(impl_->L("settings.screenTime.enabled"),
         impl_->L("settings.screenTime.enabledHint"));
     impl_->enabled.OnContent(winrt::box_value(impl_->L("app.interact.on")));

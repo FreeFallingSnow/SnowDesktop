@@ -525,42 +525,47 @@ void DesktopApp::UpdateCollectionPopupDwell(POINT point)
 
     for (auto& c : containers_)
     {
-        if (hoveredCollection < widgets_.size()) break;
+        if (hoveredDock) break;
         if (desktopIconsHidden_ &&
             !IsRetainedContainer(c.get()))
             continue;
+        const auto* storage = dynamic_cast<WidgetContainer*>(c.get());
+        const auto* data = storage ? storage->GetWidgetData() : nullptr;
+        if (!data) continue;
+        const bool rendered = data->HasCollectionRenderer() && !storage->UsesNativeDragPresentation();
         auto* collection = dynamic_cast<Collection*>(c.get());
-        if (!collection) continue;
+        if (!rendered && !collection) continue;
 
-        const RECT collectionBounds = collection->GetBounds();
+        const RECT collectionBounds = storage->GetBounds();
         if (!IsRectEmptyRect(collectionBounds) &&
             PtInRect(&collectionBounds, point))
             hoverHit = L"desktop-collection-frame";
 
-        RECT buttonRect = collection->GetAllButtonRect();
-        if (IsRectEmptyRect(buttonRect) || !PtInRect(&buttonRect, point))
+        const RECT opener = rendered ? GetStandaloneWidgetFrameRect(*data) : collection->GetAllButtonRect();
+        if (!PtInRect(&opener, point))
             continue;
-
-        hoverHit = L"desktop-collection-opener";
-
-        DesktopWidget* data = collection->GetWidgetData();
-        for (size_t wi = 0; wi < widgets_.size(); ++wi)
+        // A rendered collection uses its visible face as the opener. Respect
+        // occlusion and custom outlines just as a press on that face would.
+        const size_t standalone = HitTestStandaloneWidgetIndex(point);
+        if (standalone < widgets_.size())
         {
-            if (&widgets_[wi] == data)
-            {
-                hoveredCollection = wi;
-                break;
-            }
+            if (&widgets_[standalone] != data) continue;
+            hoveredCollection = standalone;
         }
+        else if (!rendered)
+            hoveredCollection = FindWidgetIndexById(data->id);
+        else
+            continue;
+        hoverHit = rendered ? L"desktop-rendered-collection" : L"desktop-collection-opener";
         break;
     }
 
     const bool samePopupSource =
-        hoveredCollection == popupWidgetIndex_ &&
+        hoveredCollection < widgets_.size() && (dockFolderPopupOpen_ ?
+            widgets_[hoveredCollection].id == dockFolderPopupMappingWidgetId_ : hoveredCollection == popupWidgetIndex_) &&
         collectionPopupDockHost_ ==
             FindPersistentDockHost(hoveredDock);
-    if (hoveredCollection == static_cast<size_t>(-1) ||
-        samePopupSource)
+    if (hoveredCollection >= widgets_.size() || samePopupSource)
     {
         TraceCollectionPopupDwell(
             samePopupSource
@@ -645,11 +650,11 @@ bool DesktopApp::TryOpenDwellCollectionPopup(DWORD now,
     DockContainer* candidateDock =
         GetDockContainerAtPoint(lastMousePoint_);
     const bool samePopupSource =
-        candidate == popupWidgetIndex_ &&
+        (dockFolderPopupOpen_ ? widgets_[candidate].id == dockFolderPopupMappingWidgetId_ : candidate == popupWidgetIndex_) &&
         collectionPopupDockHost_ ==
             FindPersistentDockHost(candidateDock);
     if (samePopupSource ||
-        (widgets_[candidate].type != DesktopWidgetType::Collection &&
+        (!widgets_[candidate].HasCollectionRenderer() && widgets_[candidate].type != DesktopWidgetType::Collection &&
          widgets_[candidate].type != DesktopWidgetType::FileCategories))
     {
         TraceCollectionPopupDwell(

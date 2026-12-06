@@ -19,6 +19,62 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopTrayHookProc(int co
 }
 #endif
 
+namespace
+{
+void NotifyDockMinimizeHost(HWND window, bool minimizing, bool showDesktopOnly = false) noexcept
+{
+    namespace minimize = snowdesktop::dock_minimize;
+    static thread_local bool notifying = false;
+    static thread_local HWND preparedWindow = nullptr;
+    static thread_local DWORD preparedAction = 0;
+    if (notifying || !IsWindowVisible(window) || (IsIconic(window) != FALSE) == minimizing)
+        return;
+
+    DWORD process = 0;
+    GetWindowThreadProcessId(window, &process);
+    const HWND receiver = reinterpret_cast<HWND>(GetPropW(window, minimize::kTargetProperty));
+    if (process != GetCurrentProcessId() || !minimize::HasLiveOwner(receiver)) return;
+    const HWND stateWindow = minimize::ShowDesktopStateWindow(receiver);
+    const DWORD action = minimize::CurrentShowDesktopAction(stateWindow);
+    const bool showDesktopSlide = action && GetPropW(stateWindow, minimize::kShowDesktopSlideEnabledProperty);
+    if (showDesktopOnly && !showDesktopSlide) return;
+    if (minimizing && showDesktopSlide && preparedWindow == window && preparedAction == action) return;
+    const auto* dockRestore = snowdesktop::dock_source_cloak::restoreCloakContext;
+    if (!minimizing && (!action || (dockRestore && dockRestore->source == window))) return;
+
+    notifying = true;
+    const UINT message = minimizing ? minimize::RequestMessage() : minimize::RestoreRequestMessage();
+    DWORD deadline = GetTickCount() + minimize::kRequestTimeoutMs;
+    if (!deadline) --deadline; // Zero is reserved for an absent deadline property.
+    DWORD_PTR result = 0;
+    // Leave this thread available for the host's bounded source-cloak request.
+    const bool sent = message && SendMessageTimeoutW(receiver, message, reinterpret_cast<WPARAM>(window),
+        static_cast<LPARAM>(deadline), SMTO_ABORTIFHUNG, minimize::kRequestTimeoutMs, &result);
+    if (minimizing && showDesktopSlide && sent && result)
+    {
+        preparedWindow = window;
+        preparedAction = action;
+    }
+    const HANDLE pending = minimizing && sent && result ?
+        GetPropW(window, minimize::kPresentationPendingProperty) : nullptr;
+    while (pending && GetPropW(window, minimize::kPresentationPendingProperty) == pending &&
+        GetPropW(window, minimize::kTargetProperty) == receiver && minimize::HasLiveOwner(receiver) &&
+        IsWindow(reinterpret_cast<HWND>(pending)) && minimize::RequestIsCurrent(deadline, GetTickCount()))
+    {
+        // Service only sent messages before continuing the original request.
+        MSG ignored{};
+        PeekMessageW(&ignored, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+        MsgWaitForMultipleObjectsEx(0, nullptr, 2, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE);
+    }
+    if (!sent || (pending && GetPropW(window, minimize::kPresentationPendingProperty) == pending))
+    {
+        const UINT cancel = minimize::CancelMessage();
+        if (cancel) PostMessageW(receiver, cancel, reinterpret_cast<WPARAM>(window), static_cast<LPARAM>(deadline));
+    }
+    notifying = false;
+}
+}
+
 extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopDockSourceCloakHook(
     int code, WPARAM wParam, LPARAM lParam)
 {
@@ -42,8 +98,23 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopDockSourceCloakHook
                 snowdesktop::dock_source_cloak::HandleCommand(
                     message->hwnd, request);
         }
+        else if (message->message == WM_SYSCOMMAND && (message->wParam & 0xfff0u) == SC_MINIMIZE)
+        {
+            // For Show Desktop, a sent minimize command can announce the
+            // action before the later CBT callback or system observation.
+            NotifyDockMinimizeHost(message->hwnd, true, true);
+        }
     }
     return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+extern "C" __declspec(dllexport) void CALLBACK SnowDesktopShowDesktopMinimizeEvent(
+    HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG child, DWORD eventThread, DWORD)
+{
+    // Out-of-context delivery is already too late for an animation handoff.
+    if (event == EVENT_SYSTEM_MINIMIZESTART && object == OBJID_WINDOW && child == CHILDID_SELF &&
+        eventThread == GetCurrentThreadId())
+        NotifyDockMinimizeHost(window, true, true);
 }
 
 // Runs only in the marked application's window thread. Source cloaking retains
@@ -51,56 +122,17 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopDockSourceCloakHook
 extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopDockMinimizeHook(
     int code, WPARAM wParam, LPARAM lParam)
 {
-    if (code != HCBT_MINMAX ||
-        !snowdesktop::dock_minimize::IsMinimizeCommand(LOWORD(lParam)))
+    if (code != HCBT_MINMAX)
         return CallNextHookEx(nullptr, code, wParam, lParam);
 
-    const HWND window = reinterpret_cast<HWND>(wParam);
-    DWORD process = 0;
-    GetWindowThreadProcessId(window, &process);
-    const HWND receiver = reinterpret_cast<HWND>(
-        GetPropW(window, snowdesktop::dock_minimize::kTargetProperty));
-    static thread_local bool notifying = false;
-    if (!notifying && process == GetCurrentProcessId() &&
-        snowdesktop::dock_minimize::HasLiveOwner(receiver) &&
-        IsWindowVisible(window) && !IsIconic(window))
-    {
-        notifying = true;
-        const UINT message = snowdesktop::dock_minimize::RequestMessage();
-        DWORD deadline = GetTickCount() + snowdesktop::dock_minimize::kRequestTimeoutMs;
-        if (!deadline) --deadline; // Zero is reserved for an absent deadline property.
-        DWORD_PTR result = 0;
-        const bool sent = message && SendMessageTimeoutW(receiver, message, wParam,
-                // Allow the host's bounded source-cloak command back into this
-                // thread while it prepares the image. notifying prevents a
-                // reentrant minimize from creating another host request.
-                static_cast<LPARAM>(deadline), SMTO_ABORTIFHUNG,
-                snowdesktop::dock_minimize::kRequestTimeoutMs, &result);
-        const HANDLE pending = sent && result ?
-            GetPropW(window, snowdesktop::dock_minimize::kPresentationPendingProperty) : nullptr;
-        while (pending && GetPropW(window, snowdesktop::dock_minimize::kPresentationPendingProperty) == pending &&
-            GetPropW(window, snowdesktop::dock_minimize::kTargetProperty) == receiver &&
-            snowdesktop::dock_minimize::HasLiveOwner(receiver) &&
-            IsWindow(reinterpret_cast<HWND>(pending)) &&
-            snowdesktop::dock_minimize::RequestIsCurrent(deadline, GetTickCount()))
-        {
-            // Preserve the original request on this source thread and its
-            // original timeout. Pump only sent messages, as SendMessageTimeout
-            // already did, so the host can apply its bounded source cloak.
-            // Never remove posted input, timers or another minimize command.
-            MSG ignored{};
-            PeekMessageW(&ignored, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
-            MsgWaitForMultipleObjectsEx(0, nullptr, 2, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE);
-        }
-        if (!sent || (pending &&
-            GetPropW(window, snowdesktop::dock_minimize::kPresentationPendingProperty) == pending))
-        {
-            const UINT cancel = snowdesktop::dock_minimize::CancelMessage();
-            if (cancel)
-                PostMessageW(receiver, cancel, wParam, static_cast<LPARAM>(deadline));
-        }
-        notifying = false;
-    }
+    namespace minimize = snowdesktop::dock_minimize;
+    const UINT command = LOWORD(lParam);
+    const bool minimizing = minimize::IsMinimizeCommand(command);
+    const bool restoring = minimize::IsRestoreCommand(command);
+    if (!minimizing && !restoring)
+        return CallNextHookEx(nullptr, code, wParam, lParam);
+
+    NotifyDockMinimizeHost(reinterpret_cast<HWND>(wParam), minimizing);
     // Never swallow the original request, even on timeout or host shutdown.
     return CallNextHookEx(nullptr, code, wParam, lParam);
 }

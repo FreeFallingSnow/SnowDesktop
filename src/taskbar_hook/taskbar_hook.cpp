@@ -16,8 +16,12 @@
 #include "taskbar_hook_lifecycle.h"
 #include "taskbar_xaml_readiness.h"
 #include "taskview_visibility.h"
+#include "show_desktop_hook_protocol.h"
+#include "../dock/dock_minimize_protocol.h"
+#include "../platform/hook_entry_protocol.h"
 #include "../shell/shell_start_pin_command.h"
 
+#include <MinHook.h>
 #include <windows.h>
 #include <commctrl.h>
 #include <d2d1_1.h>
@@ -1957,9 +1961,128 @@ void StartTaskbarTapIfNeeded()
 }
 }
 
+namespace
+{
+using RaiseDesktop = void(__cdecl*)(void*, int);
+RaiseDesktop originalRaiseDesktop = nullptr;
+std::atomic<HWND> showDesktopTaskbar = nullptr;
+
+void __cdecl BeforeRaiseDesktop(void* tray, int flags)
+{
+    namespace show = snowdesktop::taskbar_hook::show_desktop;
+    namespace minimize = snowdesktop::dock_minimize;
+    // Explorer passes 3 to minimize the group and 2 to restore it.
+    static thread_local bool preparing = false;
+    const DWORD lastError = GetLastError();
+    if ((flags == 3 || flags == 2) && !preparing)
+    {
+        const HWND taskbar = showDesktopTaskbar.load();
+        const HWND receiver = reinterpret_cast<HWND>(GetPropW(taskbar, show::kReceiverProperty));
+        DWORD process = 0;
+        if (GetWindowThreadProcessId(receiver, &process) &&
+            GetPropW(taskbar, snowdesktop::hook_entry::kOwnerProperty) == ULongToHandle(process) &&
+            GetPropW(receiver, minimize::kShowDesktopSlideEnabledProperty))
+        {
+            if (flags == 2) minimize::ArmShowDesktopAction(receiver);
+            else if (const UINT message = show::PrepareMessage())
+            {
+                DWORD_PTR ignored = 0;
+                DWORD deadline = GetTickCount() + show::kPrepareBudgetMs;
+                if (!deadline) --deadline;
+                preparing = true;
+                SendMessageTimeoutW(receiver, message, reinterpret_cast<WPARAM>(taskbar),
+                    static_cast<LPARAM>(deadline), SMTO_ABORTIFHUNG, show::kPrepareBudgetMs, &ignored);
+                preparing = false;
+            }
+        }
+    }
+    SetLastError(lastError);
+    originalRaiseDesktop(tray, flags);
+}
+
+void AttachShowDesktopObserver(const CWPSTRUCT& message)
+{
+    namespace show = snowdesktop::taskbar_hook::show_desktop;
+    namespace minimize = snowdesktop::dock_minimize;
+    if (message.hwnd != FindWindowW(L"Shell_TrayWnd", nullptr) || !IsExplorerProcess()) return;
+    const DWORD owner = static_cast<DWORD>(message.wParam);
+    if (!owner || GetPropW(message.hwnd, snowdesktop::hook_entry::kOwnerProperty) != ULongToHandle(owner))
+        return;
+    const HANDLE mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, show::MappingName(owner).c_str());
+    if (!mapping) return;
+    const auto* shared = static_cast<const show::Request*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0,
+        sizeof(show::Request)));
+    show::Request request;
+    if (shared)
+    {
+        request = *shared;
+        UnmapViewOfFile(shared);
+    }
+    CloseHandle(mapping);
+    DWORD process = 0;
+    if (!GetWindowThreadProcessId(request.receiver, &process) || process != owner ||
+        !GetPropW(request.receiver, minimize::kShowDesktopSlideEnabledProperty))
+        return;
+    if (GetPropW(message.hwnd, show::kHookProperty))
+    {
+        SetPropW(message.hwnd, show::kReceiverProperty, request.receiver);
+        return;
+    }
+    if (showDesktopTaskbar.load())
+    {
+        SetPropW(message.hwnd, show::kHookProperty, g_module);
+        SetPropW(message.hwnd, show::kReceiverProperty, request.receiver);
+        showDesktopTaskbar.store(message.hwnd);
+        return;
+    }
+
+    auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+    MEMORY_BASIC_INFORMATION region{};
+    if (!base || !VirtualQuery(base, &region, sizeof(region)) || region.RegionSize < 4096) return;
+    const AutoHideImageView header({base, 4096});
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    if (!header.Read(0, dos) || dos.e_lfanew <= 0 || !header.Read(static_cast<std::size_t>(dos.e_lfanew), nt) ||
+        nt.OptionalHeader.SizeOfImage != request.adapter.image.imageSize) return;
+    const AutoHideImageView image({base, nt.OptionalHeader.SizeOfImage});
+    const auto identity = image.Identity();
+    if (!identity || *identity != request.adapter.image) return;
+    const auto function = image.Function(request.adapter.raiseDesktop.begin);
+    if (!function || function->end != request.adapter.raiseDesktop.end ||
+        function->entry != request.adapter.raiseDesktop.entry) return;
+
+    HMODULE pinned = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+            reinterpret_cast<LPCWSTR>(&BeforeRaiseDesktop), &pinned)) return;
+    const auto init = MH_Initialize();
+    if (init != MH_OK && init != MH_ERROR_ALREADY_INITIALIZED) return;
+    void* address = base + function->begin;
+    if (MH_CreateHook(address, reinterpret_cast<void*>(&BeforeRaiseDesktop),
+            reinterpret_cast<void**>(&originalRaiseDesktop)) != MH_OK) return;
+    if (MH_EnableHook(address) != MH_OK)
+    {
+        MH_RemoveHook(address);
+        return;
+    }
+    showDesktopTaskbar.store(message.hwnd);
+    SetPropW(message.hwnd, show::kHookProperty, pinned);
+    SetPropW(message.hwnd, show::kReceiverProperty, request.receiver);
+}
+}
+
 extern "C" __declspec(dllexport) LRESULT CALLBACK
 SnowDesktopTaskbarHookProc(int code, WPARAM wParam, LPARAM lParam)
 {
+    if (code >= 0 && lParam)
+    {
+        const auto& message = *reinterpret_cast<const CWPSTRUCT*>(lParam);
+        if (message.message == RegisterWindowMessageW(show_desktop::kInstallMessage))
+        {
+            try { AttachShowDesktopObserver(message); }
+            catch (...) { /* Keep Explorer's original Show Desktop available. */ }
+            return CallNextHookEx(nullptr, code, wParam, lParam);
+        }
+    }
     if (code >= 0 && lParam && IsExplorerProcess() && OpenSharedState())
     {
         const auto* message = reinterpret_cast<const CWPSTRUCT*>(lParam);

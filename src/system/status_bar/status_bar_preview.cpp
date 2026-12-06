@@ -62,9 +62,19 @@ StatusBarSnapshot Fixture()
     data.memory.emplace(); data.memory->available = true; data.memory->totalBytes = 32ull << 30; data.memory->usedBytes = 12ull << 30;
     data.gpu.emplace(); data.gpu->available = true; data.gpu->warmingUp = false;
     widget_runtime::WidgetGpuAdapterDataSnapshot adapter; adapter.usagePercent = 8; adapter.usageAvailable = true;
+    adapter.id = "adapter-1";
+    adapter.persistentId = "physical-preview";
+    adapter.temperatureCelsius = 61.0;
+    adapter.dedicatedUsageAvailable = true;
+    adapter.dedicatedMemoryBytes = 8ull << 30;
+    adapter.dedicatedUsedBytes = 2ull << 30;
+    data.cpuTelemetry = widget_runtime::WidgetCpuTelemetryDataSnapshot{{72.0, 2300.0, 51.7}, 0};
+    data.gpuTelemetry = widget_runtime::WidgetGpuTelemetryDataSnapshot{{{"adapter-1", 40.7, 2170.0}}, 0};
     data.gpu->adapters.push_back(adapter);
     data.traffic.emplace(); data.traffic->available = true; data.traffic->warmingUp = false;
     data.traffic->downloadBytesPerSecond = 2500; data.traffic->uploadBytesPerSecond = 800;
+    data.diskIo.emplace(); data.diskIo->available = true; data.diskIo->warmingUp = false;
+    data.diskIo->readBytesPerSecond = 4ull << 20; data.diskIo->writeBytesPerSecond = 2ull << 20;
     data.network.emplace(); data.network->available = true; data.network->connectivity = "internet"; data.network->transport = "wifi";
     data.wifi = WifiFixture(true, 86);
     data.notifications.quiet = false; data.notifications.unreadCount = 0;
@@ -103,7 +113,8 @@ const StatusBarItem& Item(const std::vector<StatusBarItem>& items, std::string_v
     Require(found != items.end(), "a required status bar item is missing");
     return *found;
 }
-void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, int width, int height, float scale, bool merged,
+void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, const StatusBarContentLayout& contentLayout,
+    int width, int height, float scale, bool merged,
     bool expectNotification = true, bool rightAligned = false, bool dockQuickSearch = true) try
 {
     const auto clock = std::find_if(items.begin(), items.end(), [](const auto& item) { return item.key == "clock"; });
@@ -150,10 +161,9 @@ void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, 
     const auto& control = Item(items, "controlCenter");
     const bool hasBattery = !control.controlGlyphs[2].empty();
     std::vector<RECT> rectangles;
-    ComPtr<IDWriteTextFormat> font;
-    Require(snowdesktop::app_fonts::CreateTextFormat(text, L"Segoe UI", DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
-        DWRITE_FONT_STRETCH_NORMAL, 12.f * scale, L"", &font));
-    font->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    StatusBarDrawResources textResources;
+    Require(textResources.PrepareText(text, scale));
+    const auto& font = textResources.format;
     float controlsWidth = (hasBattery ? 84.f : 56.f) * scale;
     if (!control.batteryPercentageText.empty())
     {
@@ -195,20 +205,19 @@ void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, 
         }
         if (merged)
         {
-            const auto center = MergedStatusBarCenter(width, height, scale); RECT overlap{};
-            Require(!IntersectRect(&overlap, &r, &center), "merged bar controls cover the Dock center");
+            RECT overlap{};
+            Require(!IntersectRect(&overlap, &r, &contentLayout.dockCenter), "merged bar controls cover the Dock center");
         }
-        if (item.key == "cpu" || item.key == "memory" || item.key == "gpu" || item.key == "traffic")
+        if (IsStatusBarMetric(item.action))
         {
-            const LONG informationEnd = merged ? MergedStatusBarCenter(width, height, scale).left :
-                dateVisible ? clock->bounds.left : notification.left;
-            Require(item.left && r.right < informationEnd && r.left >= launchEnd,
+            Require(item.left && r.right <= contentLayout.left.viewport.right && r.left >= launchEnd,
                 "system information must follow the launch buttons on the left");
         }
         Require(r.left >= 0 && r.top >= 0 && r.right <= width && r.bottom <= height, "status bar item escaped its viewport");
+        const bool twoLineMetric = StatusBarMetricUsesTwoLines(item, static_cast<UINT>(height), scale);
         if (merged && !showDesktop)
         {
-            Require(r.bottom - r.top <= std::ceil((item.key == "clock" ? 40.f : 32.f) * scale) &&
+            Require(r.bottom - r.top <= std::ceil((item.key == "clock" || twoLineMetric ? 40.f : 32.f) * scale) &&
                 std::abs(r.top + r.bottom - height) <= 1,
                 "merged hover and hit targets must remain compact and vertically centered");
             if (r.top > 0) Require(!HitTestStatusBarItems(items, {(r.left + r.right) / 2, r.top - 1}),
@@ -222,18 +231,22 @@ void CheckLayout(IDWriteFactory* text, const std::vector<StatusBarItem>& items, 
         if (item.text.empty() || item.icon || item.key == "foregroundAppName") continue;
         ComPtr<IDWriteTextLayout> layout;
         const bool twoLineClock = StatusBarUsesTwoLineClock(merged);
-        const auto displayed = item.key == "clock" ? StatusBarClockDisplay(item.text, twoLineClock) : item.text;
+        const auto displayed = StatusBarDisplayText(item, static_cast<UINT>(height), scale, merged);
         Require(text->CreateTextLayout(displayed.c_str(), static_cast<UINT32>(displayed.size()), font.Get(), 4000, 400, &layout));
+        if (IsStatusBarMetric(item.action))
+            Require(ApplyStatusBarReadoutDigitSpacing(layout.Get(), displayed, textResources.readoutDigitAdvance));
         DWRITE_TEXT_METRICS metrics{}; Require(layout->GetMetrics(&metrics));
         if (merged && item.key == "clock")
             Require(metrics.lineCount == (twoLineClock ? 2u : 1u) && metrics.height <= r.bottom - r.top + 1,
                 "merged date and time must fit the bar's available height");
+        if (twoLineMetric)
+            Require(metrics.lineCount == 2 && metrics.height <= r.bottom - r.top + 1,
+                "the monitoring rows must fit the available height");
+        const float textWidth = metrics.widthIncludingTrailingWhitespace;
         const float reserved = item.key == "controlCenter" ? 84.f * scale : 0.f;
-        Require(metrics.widthIncludingTrailingWhitespace <= r.right - r.left - reserved + 1,
+        const auto& cell = item.left && !IsRectEmpty(&item.contentBounds) ? item.contentBounds : r;
+        Require(textWidth <= cell.right - cell.left - reserved + 1,
             "status bar item clips visible text");
-        if (item.key == "traffic")
-            Require(r.right - r.left <= std::ceil(metrics.widthIncludingTrailingWhitespace + 8.f * scale),
-                "network throughput must reserve only its measured text and padding");
     }
     Require(!HitTestStatusBarItems(items, {0, height / 2}), "blank bar padding must route to dismissal");
 }
@@ -276,20 +289,46 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
         { stage.width = request.canvasWidth; stage.height = request.canvasHeight; stage.pixels.resize(static_cast<std::size_t>(stage.width) * stage.height); }
         Require(!stage.pixels.empty(), "cannot create status bar preview background");
         for (const std::string preset : {"normal", "information", "updated", "hover", "full", "charging", "charging-low", "low-battery", "wifi-off", "offline", "unavailable", "bottom", "narrow", "scaled", "high-contrast", "repeat", "merged", "input-icon", "volume-low", "volume-zero", "volume-muted",
-            "percentage", "percentage-zero", "percentage-full", "percentage-charging", "percentage-unknown", "percentage-unavailable", "percentage-narrow", "percentage-scaled", "percentage-merged"})
+            "percentage", "percentage-zero", "percentage-full", "percentage-charging", "percentage-unknown", "percentage-unavailable", "percentage-narrow", "percentage-scaled", "percentage-merged",
+            "missing-readouts", "merged-missing-readouts"})
         {
             auto data = source; StatusBarSettings settings;
             settings.foregroundAppName = preset == "information" || preset == "updated" || preset == "scaled" || preset == "merged";
             if (settings.foregroundAppName) data.foregroundAppName = L"SnowDesktop Preview";
             settings.batteryPercentage = preset.starts_with("percentage");
-            const bool merged = preset == "merged" || preset == "percentage-merged";
+            const bool missingReadouts = preset.ends_with("missing-readouts");
+            const bool merged = preset == "merged" || preset == "percentage-merged" || preset == "merged-missing-readouts";
             settings.foregroundAppNameCentered = merged || preset == "scaled";
             const bool narrow = preset == "narrow" || preset == "percentage-narrow";
             if (preset == "volume-low") data.audio->volume = .45;
             if (preset == "volume-zero") data.audio->volume = 0;
             if (preset == "volume-muted") data.audio->muted = true;
             settings.cpu = settings.memory = settings.gpu = settings.traffic =
-                preset == "information" || preset == "updated" || narrow || merged;
+                preset == "information" || preset == "updated" || narrow || merged || missingReadouts;
+            settings.processorPower = settings.diskIo = preset == "information" || preset == "updated" || preset == "merged" || missingReadouts;
+            if (settings.gpu)
+                settings.gpuAdapterId = "physical-preview";
+            if (preset == "percentage-merged")
+            {
+                settings.cpuReadoutMode = StatusBarReadoutMode::Alternating;
+                settings.memoryReadoutMode = StatusBarReadoutMode::SingleLine;
+                settings.trafficReadoutMode = StatusBarReadoutMode::Alternating;
+                data.readoutPhase = 1;
+                data.cpu->usagePercent = 26;
+            }
+            if (missingReadouts)
+            {
+                data.gpu->adapters.front().dedicatedMemoryBytes = 0;
+                data.gpu->adapters.front().temperatureCelsius.reset();
+                data.cpuTelemetry->metrics.temperatureCelsius.reset();
+                data.traffic->available = data.diskIo->available = false;
+                data.readoutPhase = 1;
+                if (!merged)
+                {
+                    settings.gpuReadoutMode = StatusBarReadoutMode::Alternating;
+                    settings.memoryReadoutMode = StatusBarReadoutMode::SingleLine;
+                }
+            }
             settings.pinnedTrayItems = {"bar-preview-0", "bar-preview-1"};
             if (preset == "scaled" || preset == "percentage-scaled") settings.scale = 1.5f;
             if (preset == "percentage-zero") data.power->batteryPercent = 0;
@@ -308,12 +347,21 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                     for (unsigned x = 2; x < 13; ++x) icon.pixels[y * 24 + x] = 0xff0055ff;
             }
             if (preset == "bottom") settings.position = DockPosition::Bottom;
+            if (preset == "information" || preset == "updated")
+            {
+                data.cpuTelemetry->metrics.packagePowerWatts = 106.3;
+                data.traffic->downloadBytesPerSecond = 176 * 1024 + 819;
+                data.traffic->uploadBytesPerSecond = 157 * 1024 + 922;
+            }
             if (preset == "updated")
             {
                 data.trayExpanded = true;
-                data.cpu->usagePercent = 100; data.memory->usedBytes = data.memory->totalBytes;
-                data.gpu->adapters[0].usagePercent = 100;
-                data.traffic->downloadBytesPerSecond = data.traffic->uploadBytesPerSecond = 999ull << 40;
+                data.cpu->usagePercent = 6; data.memory->usedBytes = data.memory->totalBytes / 2;
+                data.gpu->adapters[0].usagePercent = 5;
+                data.cpuTelemetry->metrics.temperatureCelsius = 78.0;
+                data.cpuTelemetry->metrics.packagePowerWatts = 109.8;
+                data.traffic->downloadBytesPerSecond = 193 * 1024 + 102;
+                data.traffic->uploadBytesPerSecond = 171 * 1024 + 410;
                 data.clock = L"2026/09/26   11:59";
             }
             if (preset == "full")
@@ -336,6 +384,68 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             Require(height + 2 * request.padding <= request.canvasHeight, "status bar preview canvas is too short");
             const int left = (request.canvasWidth - width) / 2, top = (request.canvasHeight - height) / 2;
             auto items = BuildStatusBarItems(settings, data);
+            if (missingReadouts)
+            {
+                const auto display = [&](const char* key) {
+                    return StatusBarDisplayText(Item(items, key), height, scale, merged);
+                };
+                if (merged)
+                    Require(display("memory") == L"RAM 38%\nVRAM —" && display("cpu") == L"CPU 9%\nCPU —",
+                        "two-row readouts must identify unavailable channels");
+                else
+                {
+                    Require(display("memory") == L"RAM 38%" && display("cpu") == L"CPU 9%" && display("gpu") == L"GPU 8%" &&
+                        display("traffic").empty() && display("diskIo").empty(),
+                        "compact and alternating readouts must omit unavailable channels and empty items");
+                    auto otherPhase = data;
+                    otherPhase.readoutPhase = 0;
+                    settings.processorPower = false;
+                    Require(SameStatusBarContent(BuildStatusBarItems(settings, data), BuildStatusBarItems(settings, otherPhase),
+                        height, scale), "alternating a missing channel must leave the surviving reading in place");
+                    settings.processorPower = true;
+                }
+            }
+            if (preset == "merged")
+            {
+                struct ReadoutSample { const char* key; const wchar_t* rows; const wchar_t* first; const wchar_t* second; };
+                const ReadoutSample readouts[]{
+                    {"cpu", L"CPU 9%\nCPU 72 °C", L"CPU 9%", L"CPU 72 °C"},
+                    {"gpu", L"GPU 8%\nGPU 61 °C", L"GPU 8%", L"GPU 61 °C"},
+                    {"memory", L"RAM 38%\nVRAM 25%", L"RAM 38%", L"VRAM 25%"}};
+                for (const auto& [key, rows, first, second] : readouts)
+                {
+                    const auto& item = Item(items, key);
+                    const auto compactHeight = static_cast<UINT>(std::ceil(40.f * scale)) - 1;
+                    Require(StatusBarDisplayText(item, height, scale, merged) == rows &&
+                        StatusBarDisplayText(item, compactHeight, scale, merged) == first,
+                        "adaptive processor and memory readouts must pair each value with its label");
+                    auto following = item;
+                    following.alternateReadingIndex = 1;
+                    Require(StatusBarDisplayText(following, compactHeight, scale, merged) == second &&
+                        SameStatusBarContent({item}, {following}, height, scale) &&
+                        !SameStatusBarContent({item}, {following}, compactHeight, scale),
+                        "adaptive processor readouts must rotate only at compact heights");
+                }
+            }
+            if (preset == "information")
+            {
+                const auto& power = Item(items, "processorPower").readings;
+                Require(power[0].value == L"106.3 W" && power[1].value == L"40.7 W",
+                    "the power readout must show CPU package and selected GPU power");
+                const auto& disk = Item(items, "diskIo");
+                Require(disk.readings[0].value == StatusBarRate(4ull << 20) &&
+                    disk.readings[1].value == StatusBarRate(2ull << 20) &&
+                    StatusBarDisplayText(disk, height, scale, merged).ends_with(disk.readings[1].value),
+                    "a compact adaptive disk readout must show both rates on one line");
+                const auto traffic = StatusBarDisplayText(Item(items, "traffic"), height, scale, merged);
+                Require(traffic == L"↓ 176.8 KiB/s  ↑ 157.9 KiB/s",
+                    "a compact adaptive network readout must show both rates on the same line");
+            }
+            if (preset == "percentage-merged")
+            {
+                Require(StatusBarDisplayText(Item(items, "gpu"), height, scale, merged) == L"GPU 8%\nGPU 61 °C",
+                    "the GPU readout must stack usage and temperature");
+            }
             auto disabledEdge = settings; disabledEdge.showDesktop = false;
             const auto disabledItems = BuildStatusBarItems(disabledEdge, data);
             Require(std::none_of(disabledItems.begin(), disabledItems.end(), [](const auto& item) {
@@ -494,16 +604,16 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                     "unavailable sampling must not retain a stale full charging icon");
                 auto gpuSettings = settings; gpuSettings.gpu = true;
                 auto gpuData = data; gpuData.gpu->available = false;
-                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").text == L"GPU 8%",
+                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").readings.front().value == L"8%",
                     "a missing memory channel must not hide valid GPU utilization");
                 gpuData.gpu->adapters.front().usageAvailable = false;
-                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").text.find(L"—") != std::wstring::npos,
+                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").readings.front().value == L"—",
                     "missing GPU utilization must not manufacture zero percent");
                 gpuData.gpu->adapters.front().usageAvailable = true; gpuData.gpu->adapters.front().usagePercent = 0;
-                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").text == L"GPU 0%",
+                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").readings.front().value == L"0%",
                     "a measured idle GPU must remain distinguishable from a missing sample");
                 gpuData.gpu->adapters.front().usagePercent = std::numeric_limits<double>::quiet_NaN();
-                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").text.find(L"—") != std::wstring::npos,
+                Require(Item(BuildStatusBarItems(gpuSettings, gpuData), "gpu").readings.front().value == L"—",
                     "a nonfinite GPU sample must not be promoted to a valid zero");
                 auto changedNetwork = data; changedNetwork.wifi.reset();
                 Require(Item(BuildStatusBarItems(settings, changedNetwork), "controlCenter").controlGlyphs[0] == status_bar_glyphs::kUnknown,
@@ -570,10 +680,53 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                 context->FillRectangle(D2D1::RectF(0, 0, static_cast<float>(width), static_cast<float>(height)), brush.Get());
             }
             else if (!request.contentOnly) background(context.Get(), {0, 0, width, height}, appearance, scale, settings.position);
+            StatusBarContentLayout contentLayout;
+            if (preset == "merged")
+            {
+                // The native bar preview has no Dock window. Supply the
+                // same input as a short centered Dock for this composition.
+                const LONG halfDock = static_cast<LONG>(std::lround(144.f * scale));
+                contentLayout.dockContent = {width / 2 - halfDock, 0, width / 2 + halfDock, height};
+            }
             const auto contentResult = DrawStatusBarContent(context.Get(), text, items, static_cast<UINT>(width), static_cast<UINT>(height),
-                scale, appearance, palette, hover, false, 0, merged, settings.foregroundAppNameCentered);
+                scale, appearance, palette, hover, false, 0, merged, settings.foregroundAppNameCentered, &contentLayout);
             const auto drawResult = context->EndDraw(); context->SetTarget(nullptr); Require(contentResult); Require(drawResult);
-            CheckLayout(text, items, width, height, scale, merged, true, settings.foregroundAppNameCentered);
+            CheckLayout(text, items, contentLayout, width, height, scale, merged, true, settings.foregroundAppNameCentered);
+            if (missingReadouts && !merged)
+                Require(IsRectEmpty(&Item(items, "diskIo").bounds) && IsRectEmpty(&Item(items, "traffic").bounds),
+                    "unavailable compact rates must leave no blank layout cells or hit targets");
+            if (preset == "percentage-merged")
+            {
+                auto percentItems = items;
+                const auto cpu = static_cast<std::size_t>(&Item(items, "cpu") - items.data());
+                percentItems[cpu].alternateReadingIndex = 0;
+                StatusBarDrawResources typography;
+                Require(typography.PrepareText(text, scale));
+                const auto arrange = [&](std::vector<StatusBarItem>& samples) {
+                    auto comparison = contentLayout;
+                    Require(ArrangeStatusBarContent(text, typography.format.Get(), typography.readoutDigitAdvance,
+                        samples, static_cast<UINT>(width), static_cast<UINT>(height), scale, merged,
+                        settings.foregroundAppNameCentered, comparison, true));
+                    const auto bounds = samples[cpu].contentBounds;
+                    return bounds.right - bounds.left;
+                };
+                arrange(percentItems);
+                Require(EqualRect(&Item(items, "cpu").contentBounds, &Item(percentItems, "cpu").contentBounds),
+                    "percentage and Celsius units must take the same space at equal digit counts");
+                auto threeDigits = items;
+                threeDigits[cpu].readings.front().value = L"100%";
+                Require(!SameStatusBarContent(items, threeDigits, height, scale),
+                    "a change in the hidden reading's width must update the shared gap");
+                auto percentOnly = threeDigits, temperatureOnly = threeDigits;
+                percentOnly[cpu].readings.back().value = L"—";
+                temperatureOnly[cpu].readings.front().value = L"—";
+                const auto minimumWidth = std::max(arrange(percentOnly), arrange(temperatureOnly));
+                Require(arrange(threeDigits) == minimumWidth,
+                    "a longer percentage in alternating mode must consume compensation before growing the group");
+                threeDigits[cpu].alternateReadingIndex = 0;
+                Require(arrange(threeDigits) == minimumWidth,
+                    "the longer percentage may not move the next group when it becomes visible");
+            }
             if(preset=="normal")
             {
                 // The production rendered rectangles feed the same resolver
@@ -629,16 +782,17 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                     for (std::size_t i = 0; i < compact.size(); ++i)
                         if (compact[i].action == StatusBarAction::ShowDesktop) desktopIndex = i;
                     Require(desktopIndex.has_value() == showDesktop, "show-desktop target must respect the setting");
+                    StatusBarContentLayout compactPlacement;
                     const auto content = DrawStatusBarContent(context.Get(), text, compact, testWidth, testHeight,
                         testScale, appearance, palette, desktopIndex, desktopIndex.has_value(), desktopIndex.value_or(0),
                         merged, compactSettings.timeNotificationRightAligned,
-                        nullptr, dockQuickSearch);
+                        &compactPlacement, dockQuickSearch);
                     const auto end = context->EndDraw(); context->SetTarget(nullptr); Require(content); Require(end);
-                    const auto dockCenter = MergedStatusBarCenter(static_cast<LONG>(testWidth), static_cast<LONG>(testHeight), testScale);
+                    const auto dockCenter = compactPlacement.dockCenter;
                     const auto& controls = Item(compact, "controlCenter").bounds;
                     const bool notificationFits = !merged || static_cast<LONG>(testWidth) - dockCenter.right >=
                         static_cast<LONG>(std::ceil(28.f * testScale)) + controls.right - controls.left;
-                    CheckLayout(text, compact, static_cast<int>(testWidth), static_cast<int>(testHeight), testScale, merged,
+                    CheckLayout(text, compact, compactPlacement, static_cast<int>(testWidth), static_cast<int>(testHeight), testScale, merged,
                         notificationFits, rightAligned, dockQuickSearch);
                     if (desktopIndex)
                     {
@@ -729,7 +883,7 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                     }
             }
             if (preset == "information" && width >= 1800 * scale)
-                for (const auto* key : {"cpu", "memory", "gpu", "traffic"})
+                for (const auto* key : {"cpu", "memory", "gpu", "traffic", "processorPower", "diskIo"})
                     Require(!IsRectEmpty(&Item(items, key).bounds), "information disappeared despite sufficient status bar width");
             if (settings.memory)
                 Require(Item(items, "memory").text.starts_with(L"RAM "),
@@ -738,16 +892,22 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
             if (preset == "updated")
             {
                 Require(infoItems.size() == items.size(), "sample changed status bar item count");
+                auto restored = BuildStatusBarItems(settings, data);
+                Require(RestoreStatusBarContentLayout(restored, infoItems, merged, true),
+                    "equal digit counts and units must retain measured positions");
+                auto differentWidth = data;
+                differentWidth.cpu->usagePercent = 100;
+                auto reflow = BuildStatusBarItems(settings, differentWidth);
+                Require(!RestoreStatusBarContentLayout(reflow, infoItems, merged, true),
+                    "a changed digit count must remeasure the metric");
                 for (std::size_t i = 0; i < items.size(); ++i)
                 {
                     const auto& item = items[i];
                     const auto& before = infoItems[i].bounds;
                     if (!item.left)
                         Require(EqualRect(&before, &item.bounds) != FALSE, "left readout changes shifted a center or right item");
-                    else if ((item.key == "cpu" || item.key == "memory" || item.key == "gpu") &&
-                        !IsRectEmpty(&before) && !IsRectEmpty(&item.bounds))
-                        Require(before.right - before.left == item.bounds.right - item.bounds.left,
-                            "resource readout width changed with its percentage");
+                    else if (IsStatusBarMetric(item.action))
+                        Require(EqualRect(&before, &item.bounds), "equal-width monitoring digits shifted a readout");
                 }
             }
             ComPtr<ID2D1Bitmap1> readback;
@@ -825,8 +985,7 @@ native_component_preview::Result ExportStatusBarPreview(const native_component_p
                     if (item.icon || item.key == "controlCenter" || item.action == StatusBarAction::ShowDesktop) continue;
                     centeredInk(item.bounds, item.key,
                         item.key == "notifications" && item.glyph != status_bar_glyphs::kUnknown,
-                        item.key == "foregroundAppName" || item.key == "clock" || item.key == "cpu" || item.key == "memory" ||
-                        item.key == "gpu" || item.key == "traffic");
+                        item.key == "foregroundAppName" || item.key == "clock" || IsStatusBarMetric(item.action));
                 }
                 const auto& controls = Item(items, "controlCenter");
                 for (int part = 0; part < 3; ++part)

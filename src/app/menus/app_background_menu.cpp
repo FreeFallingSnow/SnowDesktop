@@ -3,12 +3,21 @@
 #include "layout/page_management_rules.h"
 #include "layout/desktop_item_sort_rules.h"
 #include "common/l10n.h"
+#include "diagnostics/performance_trace.h"
 #include "ui/preview/component_preview.h"
 #include "ui/render/native_tooltip_preferences.h"
+#include "ui/render/smooth_corner_geometry.h"
 #include "widget/runtime/widget_engine.h"
 #include "widget/view/widget_outline.h"
 #include "common/utils.h"
 #include "desktop/desktop_source.h"
+#include "dock/dock_drop_model.h"
+#include "dock/dock_separator.h"
+#include "dock/dock_widget_regions.h"
+#include "dock/merged_dock_presentation.h"
+#include "system/status_bar/status_bar_monitor_visibility.h"
+#include "system/status_bar/status_bar_presentation.h"
+#include "system/status_bar/status_bar_view.h"
 #include "widget/packages/widget_package.h"
 #include "widget/packages/widget_size_rules.h"
 #include "widget/preview/widget_preview_scene.h"
@@ -26,8 +35,10 @@
 #include "widget/runtime/widget_menu_catalogue.h"
 #include "shell/shell_file_history.h"
 
+#include <cmath>
 #include <cstring>
 #include <functional>
+#include <numeric>
 #include <unordered_map>
 #include <utility>
 
@@ -100,6 +111,15 @@ std::vector<LuaWidgetMenuEntry> BuildLuaWidgetMenuEntries()
     return WidgetEngine::ListAvailableMenuEntries();
 }
 
+std::optional<snowdesktop::WidgetBarPosition> GetWidgetMenuStatusPosition(
+    const WidgetBarPresentation& presentation)
+{
+    using Position = snowdesktop::WidgetBarPosition;
+    if (presentation.statusContent) return Position::StatusMixed;
+    if (!presentation.statusGlyph.empty()) return Position::StatusLeading;
+    return std::nullopt;
+}
+
 bool LuaWidgetMenuSourceMatches(
     LuaWidgetMenuSource source, LuaWidgetMenuFilter filter)
 {
@@ -115,6 +135,57 @@ bool LuaWidgetMenuSourceMatches(
     default:
         return true;
     }
+}
+
+std::vector<int> DockPreviewIconGroups(DockContainer& dock, std::span<const DockEntry> entries,
+    std::span<const DockRunningAppInfo> running, const snowdesktop::dock_drop_model::Services& services)
+{
+    using Kind = DockContainer::KeyboardTarget::Kind;
+    using snowdesktop::dock_folder_rules::EntryGroup;
+    enum class Group { Start, Fixed, Running, Minimized, Frequent, Files };
+
+    auto targets = dock.KeyboardTargets();
+    std::erase_if(targets, [](const auto& target) {
+        return target.kind == Kind::WidgetRegion || target.kind == Kind::WindowTitle;
+    });
+    const auto position = dock.Position();
+    const bool vertical = position == DockPosition::Left || position == DockPosition::Right;
+    std::ranges::stable_sort(targets, {}, [vertical](const auto& target) {
+        return snowdesktop::DockWidgetAxisStart(target.bounds, vertical);
+    });
+    const auto groupOf = [&](const auto& target) {
+        switch (target.kind)
+        {
+        case Kind::Start: return Group::Start;
+        case Kind::Running:
+            return target.index < running.size() && running[target.index].minimizedThumbnail
+                ? Group::Minimized : Group::Running;
+        case Kind::Frequent: return Group::Frequent;
+        case Kind::Search: return Group::Files;
+        default:
+            return target.index < entries.size() &&
+                snowdesktop::dock_drop_model::GroupOf(entries[target.index], services) == EntryGroup::Folder
+                ? Group::Files : Group::Fixed;
+        }
+    };
+    std::vector<int> groups;
+    const DockContainer::KeyboardTarget* previous = nullptr;
+    for (const auto& target : targets)
+    {
+        bool separator = !previous || groupOf(*previous) != groupOf(target);
+        if (!separator && previous->kind == Kind::Entry && target.kind == Kind::Entry)
+        {
+            const auto [first, last] = std::minmax(previous->index, target.index);
+            if (first < last && last < entries.size())
+                separator = std::ranges::any_of(entries.subspan(first + 1, last - first - 1), [](const auto& entry) {
+                    return entry.type == DockEntryType::Separator;
+                });
+        }
+        if (separator) groups.push_back(1);
+        else groups.back() = std::min(2, groups.back() + 1);
+        previous = &target;
+    }
+    return groups;
 }
 
 std::optional<LuaWidgetMenuFilter> LuaWidgetMenuFilterForCommand(
@@ -180,11 +251,12 @@ std::vector<snowdesktop::modern_menu::Item> BuildAddWidgetMenuItems(
     const std::vector<LuaWidgetMenuEntry>& allLuaWidgets,
     const std::vector<LuaWidgetMenuEntry>& luaWidgets, size_t page,
     const std::wstring& search, LuaWidgetMenuFilter filter,
-    bool workshopAvailable)
+    bool workshopAvailable, std::wstring_view barFilter = {})
 {
     using snowdesktop::modern_menu::Item;
 
     std::vector<Item> items;
+    const bool desktop = barFilter.empty();
     auto appendWorkshopAction = [&]() {
         if (!workshopAvailable) return;
         items.push_back({ 0, L"", L"", false, false, true });
@@ -214,43 +286,42 @@ std::vector<snowdesktop::modern_menu::Item> BuildAddWidgetMenuItems(
         preview.compactInlineAction = true;
         items.push_back(std::move(preview));
     };
-    appendPair(kContextAddCollectionWidget,
-        kContextPreviewCollectionWidget,
-        _LW("app.menu.collection"),
-        snowdesktop::menu_fluent_glyphs::kCollection, BuiltinIcon::Collection);
-    appendPair(kContextAddFileCategoryWidget,
-        kContextPreviewFileCategoryWidget,
-        _LW("app.menu.file_categories"),
-        snowdesktop::menu_fluent_glyphs::kDesktopFiles, BuiltinIcon::DesktopFiles);
-    appendPair(kContextAddFolderMappingWidget,
-        kContextPreviewFolderMappingWidget,
-        _LW("app.menu.folder_mapping"),
-        snowdesktop::menu_fluent_glyphs::kFolderMapping, BuiltinIcon::FolderMapping);
-    appendPair(kContextAddCollectionGroupWidget,
-        kContextPreviewCollectionGroupWidget,
-        _LW("app.menu.collection_group"),
-        snowdesktop::menu_fluent_glyphs::kCollectionGroup, BuiltinIcon::CollectionGroup);
-    appendPair(kContextAddFileGroupWidget,
-        kContextPreviewFileGroupWidget,
-        _LW("app.menu.file_group"),
-        snowdesktop::menu_fluent_glyphs::kFileGroup, BuiltinIcon::FileGroup);
+    if (desktop)
+    {
+        appendPair(kContextAddCollectionWidget, kContextPreviewCollectionWidget,
+            _LW("app.menu.collection"), snowdesktop::menu_fluent_glyphs::kCollection, BuiltinIcon::Collection);
+        appendPair(kContextAddFileCategoryWidget, kContextPreviewFileCategoryWidget,
+            _LW("app.menu.file_categories"), snowdesktop::menu_fluent_glyphs::kDesktopFiles, BuiltinIcon::DesktopFiles);
+        appendPair(kContextAddFolderMappingWidget, kContextPreviewFolderMappingWidget,
+            _LW("app.menu.folder_mapping"), snowdesktop::menu_fluent_glyphs::kFolderMapping, BuiltinIcon::FolderMapping);
+        appendPair(kContextAddCollectionGroupWidget, kContextPreviewCollectionGroupWidget,
+            _LW("app.menu.collection_group"), snowdesktop::menu_fluent_glyphs::kCollectionGroup, BuiltinIcon::CollectionGroup);
+        appendPair(kContextAddFileGroupWidget, kContextPreviewFileGroupWidget,
+            _LW("app.menu.file_group"), snowdesktop::menu_fluent_glyphs::kFileGroup, BuiltinIcon::FileGroup);
+    }
 
-    if (allLuaWidgets.empty())
+    if (desktop && allLuaWidgets.empty())
     {
         appendWorkshopAction();
         return items;
     }
 
-    items.push_back({ 0, L"", L"", false, false, true });
+    if (desktop) items.push_back({ 0, L"", L"", false, false, true });
 
     Item searchItem;
-    searchItem.command = kContextAddLuaWidgetSearch;
-    searchItem.label = _LW("app.settings.widgets_search_hint");
+    searchItem.enabled = !allLuaWidgets.empty();
+    searchItem.command = searchItem.enabled ? kContextAddLuaWidgetSearch : kContextBarAddWidgetFilterNote;
+    searchItem.label = desktop ? std::wstring(_LW("app.settings.widgets_search_hint")) : std::wstring(barFilter);
     searchItem.glyph = L"\uF68F";
     searchItem.builtinIcon = BuiltinIcon::Search;
     searchItem.textInput = true;
     searchItem.inputText = search;
     items.push_back(std::move(searchItem));
+    if (allLuaWidgets.empty())
+    {
+        items.push_back({kContextAddLuaWidgetEmpty, _LW("app.settings.widgets_filter_empty"), {}, false});
+        return items;
+    }
 
     const auto sourceCount = [&](LuaWidgetMenuSource source) {
         return static_cast<int>(std::ranges::count_if(allLuaWidgets,
@@ -639,7 +710,8 @@ DesktopApp::RenderWidgetMenuPreview(
     const std::unordered_map<std::string, std::string>& previewStorage,
     int width, int height, UINT dpi,
     const snowdesktop::component_preview::StagePlacement& stage,
-    bool hovered, std::string_view creationPresetId)
+    bool hovered, std::string_view creationPresetId, snowdesktop::WidgetBarPosition barPosition,
+    bool dockVertical, HMONITOR barMonitor, int dockPadding)
 {
     using snowdesktop::component_preview::Bitmap;
     Bitmap result;
@@ -679,12 +751,14 @@ DesktopApp::RenderWidgetMenuPreview(
     context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
 
     data->selected = false;
+    const bool barPreview = barPosition != snowdesktop::WidgetBarPosition::Desktop;
+    const bool dockPreview = snowdesktop::IsDockWidgetPosition(barPosition);
     const bool iconMode = data->singleCellIconMode && data->gridSpan.columns == 1 && data->gridSpan.rows == 1;
     const RECT desktopFrame = iconMode
         ? data->bounds : GetStandaloneWidgetFrameRect(*data);
-    if (IsRectEmptyRect(desktopFrame) ||
+    if (!barPreview && (IsRectEmptyRect(desktopFrame) ||
         desktopFrame.right - desktopFrame.left != width ||
-        desktopFrame.bottom - desktopFrame.top != height)
+        desktopFrame.bottom - desktopFrame.top != height))
         return {};
     std::unique_ptr<WidgetEngine> previewEngine;
     if (data->type == DesktopWidgetType::LuaScript)
@@ -720,13 +794,14 @@ DesktopApp::RenderWidgetMenuPreview(
                     data->id, data->packageId, effective)) return {};
         }
     }
-    std::unique_ptr<Widget> widget = CreateWidget(data, this);
-    if (!widget) return {};
+    std::unique_ptr<Widget> widget;
+    if (!barPreview) widget = CreateWidget(data, this);
+    if ((!barPreview && !widget) || (barPreview && !previewEngine)) return {};
 
     const PersonalizationSettings globalAppearance = CurrentPersonalization();
     PersonalizationSettings stageAppearance = globalAppearance;
     bool customStyle = false;
-    if (previewEngine)
+    if (previewEngine && !barPreview)
     {
         customStyle = previewEngine->HasCustomStyle(data->id);
         if (customStyle)
@@ -779,7 +854,7 @@ DesktopApp::RenderWidgetMenuPreview(
     context->BeginDraw();
     context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
     const RECT stageBounds{ 0, 0, width, height };
-    if (!stage.transparent)
+    if (!barPreview && !stage.transparent)
     {
         // Desktop icon entrances have no full-cell panel backdrop. Their
         // shared Dock renderer owns the icon material and its outline.
@@ -825,24 +900,285 @@ DesktopApp::RenderWidgetMenuPreview(
             }
         }
     }
-    context->SetTransform(D2D1::Matrix3x2F::Translation(
-        static_cast<float>(-desktopFrame.left),
-        static_cast<float>(-desktopFrame.top)));
-    snowdesktop::WidgetRenderOptions options;
-    options.previewScene = scene.get();
-    options.luaEngine = previewEngine.get();
-    options.pointer = hovered
-        ? (iconMode ? POINT{ (desktopFrame.left + desktopFrame.right) / 2,
-            (desktopFrame.top + desktopFrame.bottom) / 2 }
-            : POINT{ desktopFrame.left + 1, desktopFrame.top + 1 })
-        : POINT{ -32000, -32000 };
-    options.frame = desktopFrame;
-    options.dpi = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
-    options.interactive = true;
-    options.registerBackdrop = false;
+    bool rendered = true;
+    if (barPreview)
     {
-        // An offscreen preview must never publish its icon glass to the live
-        // desktop compositor. Its wallpaper/material was drawn locally above.
+        const UINT previewDpi = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
+        const bool vertical = dockPreview && dockVertical;
+        const int barLength = vertical ? height : width;
+        const int crossSize = vertical ? width : height;
+        const int crossPadding = dockPreview ? std::min(dockPadding, (crossSize - 1) / 2) : 0;
+        const int thickness = crossSize - 2 * crossPadding;
+        const bool merged = statusBar_ && statusBar_->MergesDock(barMonitor);
+        const bool strip = !dockPreview || merged;
+        const auto dockLayout = DockLayoutForMonitor(barMonitor);
+        const auto& statusSettings = generalSettings_.statusBar;
+        const auto statusLayout = statusSettings.MonitorLayout(BarRoleForMonitor(barMonitor));
+        const auto barAppearance = strip && statusBar_ ? statusBar_->AppearanceForMonitor(barMonitor) :
+            dockPreview ? CurrentDockAppearance(barMonitor) : globalAppearance;
+        const bool edgeAttached = strip || dockLayout.edgeAttached;
+        const auto fill = edgeAttached ? snowdesktop::StatusBarFillAppearance(barAppearance) : barAppearance;
+        const float scale = static_cast<float>(previewDpi) / USER_DEFAULT_SCREEN_DPI;
+        const float statusScale = scale * (merged ? 1.f : statusLayout.scale);
+        const float effectScale = strip ? statusScale : 1.f;
+        const auto drawPanel = [&](RECT panel) {
+            if (IsRectEmpty(&panel)) return;
+            const LONG shortSide = std::min(panel.right - panel.left, panel.bottom - panel.top);
+            const float radius = edgeAttached ? 0.f : std::min(barAppearance.cornerRadius, shortSide * 0.5f);
+            if (stage.wallpaper && (fill.glassEnabled || fill.widgetAlpha < 1.f || fill.panelGradient.enabled))
+            {
+                ComPtr<ID2D1Factory> factory;
+                context->GetFactory(&factory);
+                const auto clip = snowdesktop::smooth_corners::Geometry(factory.Get(), ToD2DRect(panel), radius);
+                if (radius <= 0.f || clip)
+                {
+                    if (clip) context->PushLayer(D2D1::LayerParameters(ToD2DRect(panel), clip.Get()), nullptr);
+                    snowdesktop::widget_preview::DrawStage(context.Get(), panel,
+                        {fill.contentTheme == 1, fill.glassEnabled, fill.glassBlurRadius, radius},
+                        {stage.canvasWidth, stage.canvasHeight, stage.offsetX + static_cast<int>(panel.left),
+                            stage.offsetY + static_cast<int>(panel.top)},
+                        stage.wallpaper);
+                    if (clip) context->PopLayer();
+                }
+            }
+            DrawWidgetPanelBackground(context.Get(), panel, radius,
+                D2D1::ColorF(fill.widgetBgR, fill.widgetBgG, fill.widgetBgB, fill.widgetAlpha),
+                D2D1::ColorF(fill.widgetBorderR, fill.widgetBorderG, fill.widgetBorderB, fill.widgetBorderAlpha),
+                false, fill.widgetBorderWidth * effectScale, &fill, false, 0, effectScale);
+            if (edgeAttached)
+                snowdesktop::DrawStatusBarEdge(context.Get(), panel, barAppearance, effectScale,
+                    strip ? statusLayout.position : dockLayout.position);
+        };
+
+        const int contentTheme = barAppearance.contentTheme;
+        using namespace snowdesktop;
+        RECT targetBounds{};
+        DockContainer* dock = nullptr;
+        if (dockPreview || merged)
+            for (const auto& container : containers_)
+                if (auto* bar = dynamic_cast<DockContainer*>(container.get()); bar && bar->GetMonitor() == barMonitor)
+                {
+                    dock = bar;
+                    break;
+                }
+        const auto dockGroups = dock ? DockPreviewIconGroups(*dock, dockEntries_, dockUnpinnedRunningApps_, DockDropServices())
+            : std::vector<int>{};
+        const float dockScale = ResolveDockScale(dockLayout, merged);
+        const int spacing = std::max(1, static_cast<int>(std::lround(kDockSpacing * dockScale)));
+        const int separatorGap = std::max(1, static_cast<int>(std::lround(kDockSeparatorGap * dockScale)));
+        const int iconSize = std::max(1, merged ? static_cast<int>(std::lround(
+            (crossSize - 2 * MergedDockVerticalPadding(crossSize, spacing)) *
+            ClampMergedDockIconScale(dockLayout.mergedIconScale))) : crossSize - 2 * spacing);
+        const auto& sampleIcons = scene->Items();
+        const auto fitDockIcons = [&](int available) {
+            auto groups = dockGroups;
+            int iconCount = std::accumulate(groups.begin(), groups.end(), 0);
+            const auto extent = [&] {
+                if (groups.empty()) return 0;
+                const int groupCount = static_cast<int>(groups.size());
+                return 2 * spacing + iconCount * iconSize + (iconCount - groupCount) * spacing +
+                    (groupCount - 1) * separatorGap;
+            };
+            while (!groups.empty() && (iconCount > static_cast<int>(sampleIcons.size()) || extent() > available))
+            {
+                auto longest = std::ranges::max_element(groups);
+                if (*longest > 1) --*longest;
+                else groups.pop_back();
+                --iconCount;
+            }
+            const int length = extent();
+            return std::pair{std::move(groups), length};
+        };
+        const auto drawDockIcons = [&](const std::vector<int>& groups, int axisStart) {
+            const int cross = (crossSize - iconSize) / 2;
+            const RECT iconCrossBounds = vertical ? RECT{cross, 0, cross + iconSize, 0}
+                : RECT{0, cross, 0, cross + iconSize};
+            int axis = axisStart + spacing;
+            size_t itemIndex = 0;
+            for (const int count : groups)
+            {
+                if (itemIndex)
+                {
+                    const float divider = axis + separatorGap * 0.5f;
+                    DrawDockSeparator(context.Get(), vertical ? crossSize * 0.5f : divider,
+                        vertical ? divider : crossSize * 0.5f, vertical, contentTheme == 1, 1.f);
+                    axis += separatorGap;
+                }
+                for (int index = 0; index < count; ++index)
+                {
+                    if (index) axis += spacing;
+                    if (const auto* item = scene->FindDesktopItem(sampleIcons[itemIndex].key))
+                        DrawIconBitmap(context.Get(), GetTargetIconBitmap(context.Get(), item->iconBitmap, item->layoutKey),
+                            DockWidgetAxisRect(iconCrossBounds, vertical, axis, axis + iconSize));
+                    axis += iconSize;
+                    ++itemIndex;
+                }
+            }
+        };
+        if (dockPreview && !merged)
+        {
+            const int endPadding = std::min(crossPadding + std::max(1, (crossPadding + 1) / 2), barLength / 4);
+            const int islandGap = vertical ? std::max(1, crossPadding / 2) : std::max(4, spacing);
+            const int measured = previewEngine->MeasureWidgetDock(data->id, barMonitor, previewDpi, thickness, vertical);
+            const int reservedWidget = std::max(1, std::min(measured, barLength / 2));
+            const bool detached = !edgeAttached && !dockLayout.singleIsland;
+            const int split = detached ? islandGap : 0;
+            const auto [groups, appLength] = fitDockIcons(barLength - split - reservedWidget - 2 * endPadding);
+            const int gap = appLength ? split : 0;
+            const int length = std::clamp(measured, 0, barLength - 2 * endPadding - appLength - gap);
+            const int widgetPanelLength = length + 2 * endPadding;
+            const int total = widgetPanelLength + gap + appLength;
+            const bool trailing = IsTrailingWidgetPosition(barPosition);
+            const int centered = (barLength - total) / 2;
+            const int widgetAxis = edgeAttached ? (trailing ? barLength - widgetPanelLength : 0)
+                : centered + (trailing ? appLength + gap : 0);
+            const int appsAxis = edgeAttached ? std::clamp((barLength - appLength) / 2,
+                trailing ? 0 : widgetPanelLength, trailing ? barLength - widgetPanelLength - appLength : barLength - appLength)
+                : centered + (trailing ? 0 : widgetPanelLength + gap);
+            if (edgeAttached) drawPanel(stageBounds);
+            else if (detached)
+            {
+                drawPanel(DockWidgetAxisRect(stageBounds, vertical, widgetAxis, widgetAxis + widgetPanelLength));
+                drawPanel(DockWidgetAxisRect(stageBounds, vertical, appsAxis, appsAxis + appLength));
+            }
+            else drawPanel(DockWidgetAxisRect(stageBounds, vertical, centered, centered + total));
+
+            RECT contentBounds = stageBounds;
+            InflateRect(&contentBounds, vertical ? -crossPadding : 0, vertical ? 0 : -crossPadding);
+            const int start = widgetAxis + endPadding;
+            const RECT frame = DockWidgetAxisRect(contentBounds, vertical, start, start + length);
+            rendered = length > 0 && previewEngine->RenderWidgetDock(data->id, context.Get(), frame,
+                barMonitor, previewDpi, vertical, contentTheme);
+            targetBounds = frame;
+            drawDockIcons(groups, appsAxis);
+        }
+        else
+        {
+            drawPanel(stageBounds);
+            StatusBarSnapshot snapshot;
+            SYSTEMTIME time{};
+            GetLocalTime(&time);
+            snapshot.clock = StatusBarClockText(time, statusSettings.clockShowSeconds);
+            snapshot.notifications = status_bar_notification::Current();
+            if (systemDataProvider_)
+            {
+                snapshot.cpu = systemDataProvider_->Cpu();
+                snapshot.memory = systemDataProvider_->Memory();
+                snapshot.gpu = systemDataProvider_->Gpu(true);
+                snapshot.traffic = systemDataProvider_->NetworkTraffic();
+                snapshot.network = systemDataProvider_->NetworkStatus();
+                snapshot.audio = systemDataProvider_->AudioOutputVolume();
+                snapshot.power = systemDataProvider_->Power();
+                if (statusSettings.diskIo) snapshot.diskIo = systemDataProvider_->StorageIo();
+            }
+            if (statusBar_)
+                if (const auto tray = statusBar_->Tray()) snapshot.tray = tray->Current().icons;
+            auto items = BuildStatusBarItems(statusSettings, snapshot, {}, &statusLayout);
+            bool dockQuickSearch = false;
+            if (merged)
+            {
+                for (auto& item : items)
+                    if (item.action == StatusBarAction::MenuForegroundAppName) item.left = true;
+                dockQuickSearch = dock && !IsRectEmptyRect(dock->GetSearchRect());
+            }
+            const auto monitors = BarWidgetMonitors(false);
+            const int role = MonitorRoleMask(BarRoleForMonitor(barMonitor), gridPages_.size());
+            const int availableRoles = BarWidgetAvailableRoles(monitors);
+            const bool first = !monitors.empty() && barMonitor == monitors.front();
+            std::erase_if(items, [&](const auto& item) {
+                return !StatusBarItemMonitorVisible(statusSettings.itemMonitorVisibility, item.key, role, availableRoles, first);
+            });
+            const auto presentation = previewEngine->GetBarPresentation(data->id);
+            const bool content = presentation && (dockPreview ? presentation->dock : presentation->statusContent);
+            bool drewContent = false;
+            StatusBarWidgetItem widgetItem;
+            widgetItem.id = data->id;
+            widgetItem.title = data->title;
+            widgetItem.position = barPosition;
+            if (content)
+            {
+                widgetItem.length = dockPreview
+                    ? previewEngine->MeasureWidgetDock(data->id, barMonitor, previewDpi, thickness, false)
+                    : previewEngine->MeasureWidgetStatusBar(data->id, barMonitor, previewDpi, thickness);
+                widgetItem.render = [&](ID2D1DeviceContext* target, RECT frame) {
+                    drewContent = dockPreview
+                        ? previewEngine->RenderWidgetDock(data->id, target, frame, barMonitor, previewDpi, false, contentTheme)
+                        : previewEngine->RenderWidgetStatusBar(data->id, target, frame, barMonitor, previewDpi, contentTheme);
+                };
+            }
+            else if (presentation) widgetItem.glyph = presentation->statusGlyph;
+            AppendStatusBarWidgetItems(items, {std::move(widgetItem)}, merged, statusSettings.metricOrder, statusSettings.leftOrder);
+            ApplyStatusBarAppNameOrder(items, statusSettings.foregroundAppNameBefore, statusSettings.foregroundAppNameAfter, dockQuickSearch);
+            const bool timeRight = statusSettings.timeNotificationRightAligned || merged;
+            StatusBarDrawResources resources;
+            StatusBarContentLayout layout;
+            if (merged)
+            {
+                const int dockExtent = fitDockIcons(width / 3).second;
+                const int start = width / 2 - dockExtent / 2;
+                layout.dockContent = RECT{start, 0, start + dockExtent, height};
+            }
+            const auto previewItem = std::ranges::find_if(items, [&](const auto& item) {
+                return item.widget && item.widget->id == data->id;
+            });
+            if (SUCCEEDED(resources.PrepareText(dwriteFactory_.Get(), statusScale)) &&
+                SUCCEEDED(ArrangeStatusBarContent(dwriteFactory_.Get(), resources.format.Get(), resources.readoutDigitAdvance,
+                    items, width, height, statusScale, merged, timeRight, layout, dockQuickSearch)))
+            {
+                if (previewItem != items.end())
+                {
+                    // Bring the proposed component into view in an overflowing lane.
+                    auto& lane = barPosition == WidgetBarPosition::DockTrailing ? layout.dockRight :
+                        barPosition == WidgetBarPosition::StatusTrailing ? layout.statusRight : layout.left;
+                    const LONG length = std::min(lane.viewport.right - lane.viewport.left,
+                        previewItem->contentBounds.right - previewItem->contentBounds.left);
+                    const LONG itemLeft = previewItem->contentBounds.left;
+                    const LONG shift = itemLeft < lane.viewport.left ? itemLeft - lane.viewport.left :
+                        std::max(0L, itemLeft + length - lane.viewport.right);
+                    lane.offset = std::clamp(lane.offset + shift, 0L, lane.Maximum());
+                }
+            }
+            rendered = SUCCEEDED(DrawStatusBarContent(context.Get(), dwriteFactory_.Get(), items,
+                width, height, statusScale, barAppearance, {}, {}, false, 0, merged, timeRight,
+                &layout, dockQuickSearch, nullptr, &resources)) && (content ? drewContent : presentation.has_value());
+            if (previewItem != items.end()) targetBounds = previewItem->bounds;
+            if (merged && !IsRectEmpty(&layout.dockCenter))
+            {
+                const int centerWidth = layout.dockCenter.right - layout.dockCenter.left;
+                const auto [groups, dockExtent] = fitDockIcons(centerWidth);
+                drawDockIcons(groups, layout.dockCenter.left + (centerWidth - dockExtent) / 2);
+            }
+        }
+        if (rendered && !IsRectEmpty(&targetBounds))
+        {
+            const auto marker = ToD2DRect(targetBounds);
+            const float inset = std::max(1.f, scale);
+            const auto outline = D2D1::RectF(marker.left + inset, marker.top + inset,
+                marker.right - inset, marker.bottom - inset);
+            if (outline.right > outline.left && outline.bottom > outline.top)
+                DrawD2DRoundedRectangle(context.Get(), outline, 4.f * scale, D2D1::ColorF(0, 0.f),
+                    D2D1::ColorF(contentTheme == 1 ? 0x005FB8 : 0x75BEFF), std::max(1.5f, 1.5f * scale));
+        }
+        drawing_.Reset();
+    }
+    else
+    {
+        context->SetTransform(D2D1::Matrix3x2F::Translation(
+            static_cast<float>(-desktopFrame.left),
+            static_cast<float>(-desktopFrame.top)));
+        snowdesktop::WidgetRenderOptions options;
+        options.previewScene = scene.get();
+        options.luaEngine = previewEngine.get();
+        options.pointer = hovered
+            ? (iconMode ? POINT{ (desktopFrame.left + desktopFrame.right) / 2,
+                (desktopFrame.top + desktopFrame.bottom) / 2 }
+                : POINT{ desktopFrame.left + 1, desktopFrame.top + 1 })
+            : POINT{ -32000, -32000 };
+        options.frame = desktopFrame;
+        options.dpi = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
+        options.interactive = true;
+        options.registerBackdrop = false;
+        // The preview samples its own backdrop and draws offscreen.
         snowdesktop::WidgetIconBackdrops previewIconBackdrops;
         const auto previousIconBackdrops = desktopWidgetIconBackdropsDrawing_;
         desktopWidgetIconBackdropsDrawing_ = &previewIconBackdrops;
@@ -859,7 +1195,7 @@ DesktopApp::RenderWidgetMenuPreview(
         if (FolderEntry* entry = scene->FindFolderEntry(sample.key))
             EraseD2DIconCacheForBitmap(entry->iconBitmap);
     }
-    if (FAILED(drawResult))
+    if (!rendered || FAILED(drawResult))
     {
         result = {};
         return result;
@@ -899,7 +1235,7 @@ DesktopApp::RenderWidgetMenuPreview(
 
 snowdesktop::component_preview::Model
 DesktopApp::BuildAddWidgetMenuPreview(
-    UINT command, const std::wstring& packageId)
+    UINT command, const std::wstring& packageId, std::optional<snowdesktop::WidgetBarPosition> barTarget)
 {
     using snowdesktop::component_preview::Card;
     using snowdesktop::component_preview::Model;
@@ -907,7 +1243,8 @@ DesktopApp::BuildAddWidgetMenuPreview(
     using snowdesktop::component_preview::Option;
     using snowdesktop::component_preview::OptionSetting;
     Model model;
-    model.resizeHint = _LW("app.widget_preview.resize_hint");
+    const bool desktop = !barTarget;
+    if (desktop) model.resizeHint = _LW("app.widget_preview.resize_hint");
     model.applyLabel = _LW("app.widget_preview.add_to_desktop");
 
     POINT previewPoint = lastContextMenuScreenPoint_;
@@ -926,6 +1263,80 @@ DesktopApp::BuildAddWidgetMenuPreview(
     }
 
     const PersonalizationSettings appearance = CurrentPersonalization();
+    const HMONITOR previewMonitor = MonitorFromPoint(lastContextMenuScreenPoint_, MONITOR_DEFAULTTONEAREST);
+    const int previewDpi = menuIconDpi_ ? static_cast<int>(menuIconDpi_) : USER_DEFAULT_SCREEN_DPI;
+    const int minimumBarLength = MulDiv(200, previewDpi, 96);
+    const int maximumBarLength = MulDiv(320, previewDpi, 96);
+    const auto statusMonitors = packageId.empty() ? std::vector<HMONITOR>{} : BarWidgetMonitors(false);
+    const auto dockMonitors = packageId.empty() ? std::vector<HMONITOR>{} : BarWidgetMonitors(true);
+    struct BarPreviewGeometry
+    {
+        HMONITOR monitor = nullptr;
+        RECT screen{};
+        RECT bounds{};
+        UINT dpi = USER_DEFAULT_SCREEN_DPI;
+        bool vertical = false;
+        bool merged = false;
+        int padding = 0;
+        int fallbackThickness = 0;
+    };
+    const auto barGeometry = [&](bool dock) {
+        const auto& monitors = dock ? dockMonitors : statusMonitors;
+        BarPreviewGeometry geometry;
+        geometry.monitor = !monitors.empty() && std::ranges::find(monitors, previewMonitor) == monitors.end()
+            ? monitors.front() : previewMonitor;
+        MONITORINFO monitorInfo{sizeof(monitorInfo)};
+        GetMonitorInfoW(geometry.monitor, &monitorInfo);
+        geometry.screen = monitorInfo.rcMonitor;
+        const POINT center{(geometry.screen.left + geometry.screen.right) / 2,
+            (geometry.screen.top + geometry.screen.bottom) / 2};
+        const auto* barPage = GridPageFromScreenPoint(center);
+        geometry.dpi = barPage && barPage->dpiX ? barPage->dpiX : static_cast<UINT>(previewDpi);
+        const auto dockLayout = DockLayoutForMonitor(geometry.monitor);
+        const bool merged = statusBar_ && statusBar_->MergesDock(geometry.monitor);
+        geometry.merged = merged;
+        if (!dock || merged)
+        {
+            if (statusBar_)
+            {
+                if (const auto strip = statusBar_->MergedStripBounds(geometry.monitor))
+                    geometry.bounds = *strip;
+                else
+                    for (const auto& rect : statusBar_->InputBounds())
+                        if (MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) == geometry.monitor)
+                        {
+                            geometry.bounds = rect;
+                            break;
+                        }
+            }
+            const auto statusLayout = generalSettings_.statusBar.MonitorLayout(BarRoleForMonitor(geometry.monitor));
+            geometry.fallbackThickness = merged
+                ? MulDiv(std::clamp(dockLayout.mergedBarHeight, 32, 96), static_cast<int>(geometry.dpi), 96)
+                : static_cast<int>(std::lround(32.f * statusLayout.scale * geometry.dpi / 96.f));
+            return geometry;
+        }
+        DockPosition position = dockLayout.position;
+        for (const auto& container : containers_)
+        {
+            const auto* bar = dynamic_cast<const DockContainer*>(container.get());
+            if (!bar || bar->GetMonitor() != geometry.monitor) continue;
+            position = bar->Position();
+            geometry.bounds = geometry.monitor == previewMonitor
+                ? bar->GetVisualIslandBounds(previewPoint) : bar->RestingIslandBounds();
+            if (!IsRectEmpty(&geometry.bounds)) OffsetRect(&geometry.bounds, virtualLeft_, virtualTop_);
+            break;
+        }
+        geometry.vertical = position == DockPosition::Left || position == DockPosition::Right;
+        const float scale = ResolveDockScale(dockLayout, false);
+        const int spacing = std::max(1, static_cast<int>(std::lround(kDockSpacing * scale)));
+        geometry.padding = std::max(1, spacing / 2);
+        const int icon = barPage ? GetDockPageItemIconSize(*barPage) : MulDiv(kIconSize, static_cast<int>(geometry.dpi), 96);
+        geometry.fallbackThickness = std::max(1, static_cast<int>(std::lround(icon * scale))) + 2 * spacing;
+        return geometry;
+    };
+    const auto previewLength = [minimumBarLength, maximumBarLength](int length) {
+        return length > 0 ? std::clamp(length, minimumBarLength, maximumBarLength) : maximumBarLength;
+    };
     const std::wstring appearanceKey =
         std::to_wstring(menuIconDpi_) + L":" +
         std::to_wstring(menuLightTheme_) + L":" +
@@ -1178,6 +1589,7 @@ DesktopApp::BuildAddWidgetMenuPreview(
         }
         singleCellPreviewSources.push_back({scene, rootId, storage});
         model.cards.push_back(std::move(card));
+        return rootId;
     };
     const auto appendSingleCellPresets = [&]() {
         if (singleCellPreviewSources.empty() || model.cards.empty()) return;
@@ -1473,11 +1885,27 @@ DesktopApp::BuildAddWidgetMenuPreview(
     }
     auto presets = manifest.creationPresets;
     if (presets.empty()) presets.emplace_back();
+    const auto barPresentation = [&]() -> std::optional<WidgetBarPresentation> {
+        if (barTarget || manifest.extendsCollection || !d2dDevice_ || !dwriteFactory_) return {};
+        ComPtr<ID2D1DeviceContext> context;
+        if (FAILED(d2dDevice_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &context)) || !context)
+            return {};
+        WidgetEngine engine;
+        constexpr auto id = L"catalog-bar-preview";
+        if (!engine.InitPreview(context.Get(), dwriteFactory_.Get()) ||
+            !engine.EnsureWidgetPreviewLoaded(id, packageId, variants.front().storage)) return {};
+        return engine.GetBarPresentation(id);
+    }();
+    const auto statusGeometry = barGeometry(false);
+    const auto dockGeometry = barGeometry(true);
     for (const auto& variant : variants)
     {
+        if (barTarget && &variant != &variants.front()) continue;
         for (const auto& preset : presets)
         {
-            auto scene = makeScene();
+            const bool needsDockIcons = barTarget ? snowdesktop::IsDockWidgetPosition(*barTarget) || statusGeometry.merged
+                : barPresentation && (barPresentation->dock || statusGeometry.merged);
+            auto scene = makeScene(needsDockIcons);
             DesktopWidget root;
             root.type = DesktopWidgetType::LuaScript;
             root.packageId = packageId;
@@ -1494,28 +1922,247 @@ DesktopApp::BuildAddWidgetMenuPreview(
                                         : Utf8ToWide(variant.title));
             const std::wstring modeKey = L"lua:" + packageId + L":" +
                 Utf8ToWide(variant.id) + L":" + Utf8ToWide(preset.id);
-            addCard("app.widget_preview.default_mode", nullptr, modeKey,
+            const auto rootId = addCard("app.widget_preview.default_mode", nullptr, modeKey,
                 scene, std::move(root), variant.storage);
             model.cards.back().title = title;
             model.cards.back().description = Utf8ToWide(variant.description);
             model.cards.back().applySettings.creationPresetId = preset.id;
             model.cards.back().applySettings.sizeVariantId = variant.id;
+            if (&variant != &variants.front() || (!barTarget && !barPresentation)) continue;
+
+            const Card baseCard = model.cards.back();
+            if (!desktop) model.cards.pop_back();
+            const auto appendBar = [&](snowdesktop::WidgetBarPosition position, const char* label) {
+                Card card = baseCard;
+                const bool dock = snowdesktop::IsDockWidgetPosition(position);
+                const auto& geometry = dock ? dockGeometry : statusGeometry;
+                const RECT barBounds = geometry.bounds;
+                const bool vertical = geometry.vertical;
+                const bool visible = !IsRectEmpty(&barBounds);
+                const RECT extent = visible ? barBounds : geometry.screen;
+                const int width = extent.right - extent.left;
+                const int height = extent.bottom - extent.top;
+                const int thickness = std::max(1, visible ? (vertical ? width : height) : geometry.fallbackThickness);
+                const int length = dock && !geometry.merged ? previewLength(vertical ? height : width)
+                    : std::clamp(width, minimumBarLength, MulDiv(460, previewDpi, 96));
+                card.previewWidth = vertical ? thickness : length;
+                card.previewHeight = vertical ? length : thickness;
+                if (visible)
+                {
+                    const POINT center{(barBounds.left + barBounds.right) / 2,
+                        (barBounds.top + barBounds.bottom) / 2};
+                    const POINT focus = PtInRect(&barBounds, lastContextMenuScreenPoint_)
+                        ? lastContextMenuScreenPoint_ : center;
+                    const auto origin = [](LONG axisCenter, LONG size, LONG first, LONG last) {
+                        return std::clamp(axisCenter - size / 2, first, std::max(first, last - size));
+                    };
+                    const LONG left = origin(vertical ? center.x : focus.x, card.previewWidth,
+                        geometry.screen.left, geometry.screen.right);
+                    const LONG top = origin(vertical ? focus.y : center.y, card.previewHeight,
+                        geometry.screen.top, geometry.screen.bottom);
+                    card.barBackdropBounds = RECT{left, top, left + card.previewWidth, top + card.previewHeight};
+                }
+                card.useDesktopWallpaperStage = card.barBackdropBounds.has_value();
+                if (label)
+                {
+                    card.title += L" · ";
+                    card.title += _LW(label);
+                }
+                card.sizeLabel.clear();
+                card.cacheKey += (dock ? L":dock:" : L":status-bar:") +
+                    std::to_wstring(card.previewWidth) + L"x" + std::to_wstring(card.previewHeight) +
+                    L":" + std::to_wstring(geometry.padding) + L":" + std::to_wstring(geometry.dpi) +
+                    (geometry.merged ? L":merged" : L"");
+                card.render = [this, scene, rootId, storage = variant.storage, geometry](
+                    int width, int height, UINT, const snowdesktop::component_preview::StagePlacement& stage,
+                    const snowdesktop::component_preview::ApplySettings& settings, bool hovered) {
+                    return RenderWidgetMenuPreview(scene, rootId, storage, width, height, geometry.dpi, stage,
+                        hovered, settings.creationPresetId, settings.barPosition, geometry.vertical,
+                        geometry.monitor, geometry.padding);
+                };
+                card.applyLabel = _LW("app.menu.add_widget");
+                card.applySettings.barPosition = position;
+                if (desktop && position != snowdesktop::WidgetBarPosition::StatusMixed)
+                {
+                    card.options.push_back({OptionSetting::BarSide,
+                        _LW("app.settings.dock_position"),
+                        _LW(vertical ? "app.dock.top" : "app.dock.left"),
+                        _LW(vertical ? "app.dock.bottom" : "app.dock.right")});
+                }
+                model.cards.push_back(std::move(card));
+            };
+            if (barTarget)
+                appendBar(*barTarget, snowdesktop::IsDockWidgetPosition(*barTarget) ? "settings.nav.dock" : "settings.nav.statusBar");
+            else
+            {
+                const auto statusPosition = GetWidgetMenuStatusPosition(*barPresentation);
+                if (statusPosition && !statusMonitors.empty())
+                    appendBar(*statusPosition, "settings.nav.statusBar");
+                if (barPresentation->dock && !dockMonitors.empty())
+                    appendBar(snowdesktop::WidgetBarPosition::DockLeading, "settings.nav.dock");
+            }
         }
     }
 
     return model;
 }
 
-/**
- * @brief 打开保留原结构、支持 Lua 分页与显式预览操作的添加组件菜单。
- */
+void DesktopApp::AppendBarAddWidgetMenu(HMENU menu)
+{
+    HMENU child = CreatePopupMenu();
+    if (!child) return;
+    AppendMenuW(child, MF_STRING | MF_GRAYED, kContextAddLuaWidgetEmpty, _LW("app.settings.widgets_filter_empty"));
+    MENUITEMINFOW item{sizeof(item)};
+    item.fMask = MIIM_ID | MIIM_STRING | MIIM_SUBMENU;
+    item.wID = kContextBarAddWidgetMenu;
+    std::wstring label = _LW("app.menu.add_widget");
+    item.dwTypeData = label.data();
+    item.hSubMenu = child;
+    if (!InsertMenuItemW(menu, static_cast<UINT>(GetMenuItemCount(menu)), TRUE, &item))
+    {
+        DestroyMenu(child);
+        return;
+    }
+    SetMenuItemIcon(menu, kContextBarAddWidgetMenu, L"\uF136", MenuIconFont::FluentRegular, BuiltinIcon::Widgets);
+}
+
+UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND owner,
+    AddWidgetSurface surface, HMONITOR monitor, bool placeOutsideDock,
+    std::function<bool(UINT, std::vector<snowdesktop::modern_menu::Item>&)> keepOpen,
+    std::function<void()>& applyWidget, snowdesktop::modern_menu::ExitReason* exitReason,
+    const std::function<void(snowdesktop::modern_menu::Options&)>& configure)
+{
+    using namespace snowdesktop;
+    using component_preview::ApplySettings;
+    std::vector<LuaWidgetMenuEntry> allLuaWidgets, luaWidgets;
+    std::unordered_map<std::wstring, widget_menu::BarTargets> barPositions;
+    std::wstring search;
+    LuaWidgetMenuFilter filter = LuaWidgetMenuFilter::All;
+    size_t page = 0;
+    bool cataloguePublished = false;
+    const auto barFilter = surface == AddWidgetSurface::MergedBar
+        ? std::wstring(_LW("app.menu.widget_merged_bar_filter"))
+        : _LFW("app.menu.widget_bar_filter", _LW(surface == AddWidgetSurface::Dock
+            ? "app.settings.dock_bar" : "settings.nav.statusBar"));
+    const auto buildItems = [&] {
+        return BuildAddWidgetMenuItems(allLuaWidgets, luaWidgets, page, search, filter, false, barFilter);
+    };
+    POINT widgetPoint = screenPoint;
+    MONITORINFO info{sizeof(info)};
+    if (GetMonitorInfoW(monitor, &info))
+    {
+        widgetPoint.x = std::clamp(widgetPoint.x, info.rcMonitor.left, info.rcMonitor.right - 1);
+        widgetPoint.y = std::clamp(widgetPoint.y, info.rcMonitor.top, info.rcMonitor.bottom - 1);
+    }
+    std::optional<ApplySettings> selected;
+    WidgetMenuPreview preview(hwnd_, menuIconDpi_, menuLightTheme_,
+        static_cast<modern_menu::Appearance>(menuAppearanceStyle_),
+        [&](UINT command, const std::wstring& packageId) {
+            const auto target = barPositions.find(packageId);
+            if (target == barPositions.end()) return component_preview::Model{};
+            lastContextMenuScreenPoint_ = widgetPoint;
+            component_preview::Model model;
+            if (target->second.status)
+                model = BuildAddWidgetMenuPreview(command, packageId, target->second.status);
+            if (target->second.dock)
+            {
+                auto dock = BuildAddWidgetMenuPreview(command, packageId, WidgetBarPosition::DockLeading);
+                if (model.Empty()) return dock;
+                for (auto& card : dock.cards) model.cards.push_back(std::move(card));
+            }
+            return model;
+        },
+        [&](const ApplySettings& settings) {
+            selected = settings;
+            modern_menu::DismissActive();
+        });
+    const auto isAvailable = [&](bool dock) {
+        const auto monitors = BarWidgetMonitors(dock);
+        return std::ranges::find(monitors, monitor) != monitors.end();
+    };
+    const auto prepare = [&](UINT command, std::vector<modern_menu::Item>& children) {
+        if (command != kContextBarAddWidgetMenu || cataloguePublished) return;
+        performance::Scope trace("widget.menu", "catalogue.read");
+        const bool allowDock = surface != AddWidgetSurface::StatusBar && isAvailable(true);
+        const bool allowStatus = surface != AddWidgetSurface::Dock && isAvailable(false);
+        if (widgetEngine_ && (allowDock || allowStatus))
+            for (const auto& row : widgetEngine_->BarMenuEntries())
+            {
+                auto targets = row.targets;
+                if (!allowStatus) targets.status.reset();
+                targets.dock = targets.dock && allowDock;
+                if (targets.status || targets.dock)
+                {
+                    barPositions.emplace(row.menu.packageId, targets);
+                    allLuaWidgets.push_back(row.menu);
+                }
+            }
+        luaWidgets = allLuaWidgets;
+        children = buildItems();
+        cataloguePublished = true;
+        if (!luaWidgets.empty()) preview.window.PrefetchDesktopWallpaperBackdrop(hwnd_, widgetPoint);
+    };
+    const auto refresh = [&](std::vector<modern_menu::Item>& items) {
+        preview.Reset();
+        modern_menu::VisitItems(items, [&](auto& item) {
+            if (item.command == kContextBarAddWidgetMenu) item.children = buildItems();
+        });
+    };
+    const UINT command = ShowModernMenu(menu, screenPoint, owner, placeOutsideDock, false, nullptr,
+        [&](UINT choice, auto& items) {
+            if (preview.Activate(choice, luaWidgets, page)) return true;
+            if (const auto nextFilter = LuaWidgetMenuFilterForCommand(choice))
+            {
+                filter = *nextFilter;
+                page = 0;
+                luaWidgets = FilterLuaWidgetMenuEntries(allLuaWidgets, search, filter);
+            }
+            else if (choice == kContextAddLuaWidgetPreviousPage && page > 0) --page;
+            else if (choice == kContextAddLuaWidgetNextPage && page + 1 < LuaWidgetMenuPageCount(luaWidgets.size())) ++page;
+            else return keepOpen && keepOpen(choice, items);
+            refresh(items);
+            return true;
+        },
+        [&](const auto& hover) { preview.OnHover(hover, luaWidgets, page); },
+        [&](UINT input, const std::wstring& text, auto& items) {
+            if (input != kContextAddLuaWidgetSearch) return;
+            search = text;
+            page = 0;
+            luaWidgets = FilterLuaWidgetMenuEntries(allLuaWidgets, search, filter);
+            refresh(items);
+        }, nullptr, [&] { return preview.window.Handle(); }, false, 0, 0,
+        prepare, false, exitReason, configure);
+    preview.window.Close();
+    if (!selected && command >= kContextAddLuaWidgetFirst &&
+        command < kContextAddLuaWidgetFirst + static_cast<UINT>(kLuaWidgetMenuPageSize))
+    {
+        const size_t index = page * kLuaWidgetMenuPageSize + command - kContextAddLuaWidgetFirst;
+        if (index < luaWidgets.size())
+        {
+            const auto& packageId = luaWidgets[index].packageId;
+            if (const auto target = barPositions.find(packageId); target != barPositions.end())
+            {
+                auto& settings = selected.emplace();
+                settings.kind = component_preview::ApplyKind::LuaScript;
+                settings.packageId = packageId;
+                settings.barPosition = target->second.status.value_or(WidgetBarPosition::DockLeading);
+                WidgetEngine::GetWidgetDefaultSpan(packageId, settings.columns, settings.rows);
+            }
+        }
+    }
+    if (selected)
+        applyWidget = [this, widgetPoint, settings = std::move(*selected)] {
+            ApplyWidgetPreviewSettings(widgetPoint, settings);
+        };
+    return command;
+}
+
 void DesktopApp::ShowAddWidgetMenu(POINT screenPoint)
 {
     lastContextMenuScreenPoint_ = screenPoint;
     PrepareMenuIconsForPoint(screenPoint);
     const auto allLuaWidgets = BuildLuaWidgetMenuEntries();
-    const bool workshopAvailable =
-        WidgetEngine::IsSteamWorkshopBridgeAvailable();
+    const bool workshopAvailable = WidgetEngine::IsSteamWorkshopBridgeAvailable();
     std::wstring luaSearch;
     LuaWidgetMenuFilter luaFilter = LuaWidgetMenuFilter::All;
     auto luaWidgets = FilterLuaWidgetMenuEntries(

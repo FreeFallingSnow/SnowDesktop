@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "platform/application_version.h"
 #include "app/app.h"
+#include "app/tray/desktop_icon_visibility_menu.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_transition.h"
 #include "dock/dock_settings.h"
@@ -155,9 +156,15 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
                         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Steam, message.c_str(), DiagnosticLogLevel::Warning);
                     }
                 }
-                synchronizationSucceeded = true;
-                synchronizationMessage = _LW(
-                    "settings.widgets.source.syncCompleted");
+                synchronizationSucceeded = warnings.empty() && !ready->snapshot.partial;
+                if (synchronizationSucceeded)
+                    synchronizationMessage = _LW("settings.widgets.source.syncCompleted");
+                else if (ready->snapshot.packageValidationFailed)
+                    synchronizationMessage = _LW("app.settings.widgets_workshop_sync_package_issues");
+                else if (ready->snapshot.partial)
+                    synchronizationMessage = _LW("app.settings.widgets_workshop_sync_partial");
+                else
+                    synchronizationMessage = Utf8ToWide(warnings);
             }
             else
             {
@@ -216,39 +223,6 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
                 }
             }
         }
-        snowdesktop::widget::InstalledPackageCatalog reconciledPackages;
-        const auto targetRemoved = [&](const auto& completion) {
-            const auto& expectedId = completion.expectedUnsubscribedPublishedFileId;
-            if (expectedId.empty() || std::any_of(ready->snapshot.subscribedPublishedFileIds.begin(),
-                    ready->snapshot.subscribedPublishedFileIds.end(), [&](const auto& value) {
-                        return snowdesktop::widget::SteamPublishedFileId(value) == expectedId;
-                    })) return false;
-            if (!reconciledPackages)
-            {
-                snowdesktop::performance::Scope packagesTrace("shared.maintenance", "steam.unsubscribe_packages");
-                reconciledPackages = WidgetEngine::SnapshotWidgetPackageCatalog();
-            }
-            return std::none_of(reconciledPackages->begin(), reconciledPackages->end(),
-                [&](const auto& package) {
-                    if (package.builtin || package.development) return false;
-                    return (package.source.providerId == "steam-workshop" &&
-                        snowdesktop::widget::SteamPublishedFileId(package.source.externalItemId) == expectedId) ||
-                        std::find(completion.expectedRemovedPackageIds.begin(),
-                            completion.expectedRemovedPackageIds.end(), package.manifest.id) !=
-                                completion.expectedRemovedPackageIds.end();
-                });
-        };
-        if (ready->snapshot.CanSynchronize() && !hostReloaded &&
-            std::any_of(completions.begin(), completions.end(), targetRemoved))
-        {
-            // Run the same host reconciliation pass even if the managed
-            // package was already absent. Completion means both the package
-            // registry have been coordinated. Persisted desktop instances are
-            // intentionally retained as placeholders, matching local package
-            // uninstall semantics so reinstalling can restore their layout.
-            ReloadItems(false);
-            hostReloaded = true;
-        }
         if (settingsWindow_)
         {
             snowdesktop::performance::Scope settingsTrace("shared.maintenance", "steam.settings_refresh");
@@ -258,57 +232,15 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
             "phase=poll.reconciled success=" + std::to_string(synchronizationSucceeded) +
             " hostReloaded=" + std::to_string(hostReloaded));
 
-        bool awaitingReconciliation = false;
         for (auto& completion : completions)
         {
-            if (!completion.done)
-                continue;
-            bool completionSucceeded = synchronizationSucceeded;
-            std::wstring completionMessage = synchronizationMessage;
-            // An accepted unsubscribe concerns this item, not every update in
-            // the same reconciliation. A different package may need permission
-            // review even though this item's package was removed successfully.
-            if (ready->snapshot.CanSynchronize() &&
-                !completion.expectedUnsubscribedPublishedFileId.empty())
-            {
-                completionSucceeded = targetRemoved(completion);
-                // Let the settings page use its operation-specific success
-                // message instead of reporting success for the entire sync.
-                completionMessage.clear();
-                if (!completionSucceeded)
-                {
-                    completionMessage = _LW(
-                        "settings.widgets.workshop.unsubscribeNotReconciled");
-                }
-            }
-            if (!completionSucceeded &&
-                !completion.expectedUnsubscribedPublishedFileId.empty())
-            {
-                const auto now = std::chrono::steady_clock::now();
-                if (completion.reconciliationDeadline == std::chrono::steady_clock::time_point{})
-                    completion.reconciliationDeadline = now + std::chrono::seconds(10);
-                if (now < completion.reconciliationDeadline)
-                {
-                    // Steam's accepted callback can precede its local cache
-                    // writes. Retain this operation for a fresh query; never
-                    // issue the remote unsubscribe again or spin here.
-                    std::lock_guard lock(steamWorkshopSubscriptionPollState_->mutex);
-                    completion.queryId = steamWorkshopSubscriptionPollState_->nextQueryId;
-                    steamWorkshopSubscriptionPollState_->settingsCompletions.push_back(std::move(completion));
-                    steamWorkshopSubscriptionPollState_->refreshPending.store(true);
-                    awaitingReconciliation = true;
-                    continue;
-                }
-            }
-            completion.done(completionSucceeded
-                    ? snowdesktop::winui::WidgetsPageHostOperationResult::
-                          Success(true, completionMessage)
-                    : snowdesktop::winui::WidgetsPageHostOperationResult::
-                          Failure(completionMessage));
+            if (completion.done)
+                completion.done(synchronizationSucceeded
+                        ? snowdesktop::winui::WidgetsPageHostOperationResult::
+                              Success(true, synchronizationMessage)
+                        : snowdesktop::winui::WidgetsPageHostOperationResult::
+                              Failure(synchronizationMessage));
         }
-        // The regular host timer (or a real file change) drives the next
-        // query. Do not immediately launch a fresh query from this ready event.
-        if (awaitingReconciliation) return;
     }
 
     if (steamWorkshopSubscriptionPollState_->queryInFlight.load())
@@ -318,8 +250,8 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
                 true);
         return;
     }
-    bypassThrottle = bypassThrottle || steamWorkshopSubscriptionPollState_->
-        refreshPending.exchange(false);
+    const bool refreshPending = steamWorkshopSubscriptionPollState_->refreshPending.exchange(false);
+    bypassThrottle = bypassThrottle || refreshPending;
     const DWORD now = GetTickCount();
     if (!bypassThrottle && steamWorkshopSubscriptionLastQueryTick_ != 0 &&
         now - steamWorkshopSubscriptionLastQueryTick_ <
@@ -343,28 +275,27 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
         return std::pair(WidgetEngine::GetSteamWorkshopSubscriptionHistory(),
             WidgetEngine::GetSteamWorkshopLibrarySubscriptionHistory());
     }();
+    auto offlineUninstalls = WidgetEngine::GetSteamWorkshopOfflineUninstalls();
     auto packageStaging =
         WidgetEngine::GetWidgetPackagePaths().staging;
     const auto state = steamWorkshopSubscriptionPollState_;
     const HWND notifyWindow = hwnd_;
     std::uint64_t queryId = 0;
-    std::vector<std::string> confirmedUnsubscriptions;
+    bool manualSynchronization = false;
     {
         std::lock_guard lock(state->mutex);
         queryId = state->nextQueryId++;
-        for (const auto& completion : state->settingsCompletions)
-            if (completion.queryId <= queryId &&
-                !completion.expectedUnsubscribedPublishedFileId.empty())
-                confirmedUnsubscriptions.push_back(
-                    completion.expectedUnsubscribedPublishedFileId);
-        state->activeQueryId = queryId;
+        manualSynchronization = std::any_of(state->settingsCompletions.begin(),
+            state->settingsCompletions.end(), [queryId](const auto& completion) {
+                return completion.queryId <= queryId;
+            });
         state->queryInFlight.store(true);
     }
-    std::thread([state, notifyWindow, queryId, locale = std::move(locale),
+    std::thread([state, notifyWindow, queryId, manualSynchronization, locale = std::move(locale),
         installedPackages = std::move(installedPackages),
         subscriptionHistory = std::move(subscriptionHistory),
         libraryHistory = std::move(libraryHistory), packageStaging = std::move(packageStaging),
-        confirmedUnsubscriptions = std::move(confirmedUnsubscriptions)]() mutable
+        offlineUninstalls = std::move(offlineUninstalls)]() mutable
     {
         snowdesktop::performance::Scope queryTrace("shared.maintenance", "steam.query.worker");
         const auto trace = [queryId](std::string_view message) {
@@ -374,8 +305,8 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
             " registered=" +
             std::to_string(installedPackages->size()));
         trace("phase=theme_probe.begin");
-        // Background reconciliation consumes only Steam's local manifests and
-        // completed downloads. It must never start a Steam API process.
+        // Theme reconciliation consumes only Steam's local manifests and
+        // completed downloads.
         try
         {
             using namespace snowdesktop;
@@ -395,22 +326,16 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
         }
         catch (...) { /* Failed/partial queries never remove installed themes. */ }
         trace("phase=theme_probe.end");
-        auto snapshot =
-            WidgetEngine::QuerySteamWorkshopSubscriptions(locale, queryId);
-        // Completions are queued only after the bridge accepts the user's
-        // unsubscribe, and this query began after that acknowledgement.
-        snapshot.confirmedUnsubscribedPublishedFileIds =
-            std::move(confirmedUnsubscriptions);
+        auto snapshot = WidgetEngine::QuerySteamWorkshopSubscriptions(
+            locale, queryId, offlineUninstalls, manualSynchronization);
         snowdesktop::widget::ResolveSteamWorkshopSubscriptionRemovals(
             snapshot, subscriptionHistory, *installedPackages, libraryHistory);
         auto plan = WidgetEngine::PrepareSteamWorkshopSubscriptionArtifacts(snapshot,
-            *installedPackages, packageStaging);
+            *installedPackages, packageStaging, offlineUninstalls);
         {
             std::lock_guard lock(state->mutex);
             state->ready = SteamWorkshopSubscriptionPollState::ReadyQuery{
                 queryId, std::move(snapshot), std::move(installedPackages), std::move(plan)};
-            if (state->activeQueryId == queryId)
-                state->activeQueryId = 0;
             state->queryInFlight.store(false);
         }
         trace("phase=poll.ready");
@@ -461,6 +386,31 @@ void DesktopApp::RefreshDwellDragTarget(POINT clientPoint)
         keyState,
         POINTL{ screenPoint.x, screenPoint.y },
         &effect);
+}
+
+void DesktopApp::QueueBarWidgetMenuCatalogueUpdate(bool filesChanged, UINT delay)
+{
+    barWidgetCatalogueFilesChanged_ |= filesChanged;
+    if (!widgetEngine_ || barWidgetCatalogueTask_ || exitRequested_) return;
+    barWidgetCatalogueTask_ = uiAnimationScheduler_.ScheduleOnce(delay, [this](auto) {
+        barWidgetCatalogueTask_ = 0;
+        if (!widgetEngine_ || exitRequested_) return;
+        if (HasActiveContextMenuSession() || mouseDown_ || barWidgetPointer_.dragging ||
+            widgetAction_ != WidgetAction::None || dragSession_.HasContext() ||
+            dragDropController_.IsTransportActive())
+        {
+            QueueBarWidgetMenuCatalogueUpdate(false, 150);
+            return;
+        }
+        if (std::exchange(barWidgetCatalogueFilesChanged_, false))
+        {
+            std::string error;
+            if (!WidgetEngine::RefreshWidgetPackages(error))
+                OutputDebugStringW((L"Widget catalog refresh failed: " + Utf8ToWide(error) + L"\n").c_str());
+        }
+        if (widgetEngine_->MaintainBarMenuCatalogue())
+            QueueBarWidgetMenuCatalogueUpdate();
+    });
 }
 
 void DesktopApp::OnTimer(WPARAM timerId)
@@ -562,13 +512,13 @@ void DesktopApp::OnTimer(WPARAM timerId)
             {
                 namespace pair = snowdesktop::widget_pair_drop;
                 auto action = pair::ResolveAction(pair::GetOptions(
-                    widgets_[mouseDownWidgetIndex_].type, widgets_[widgetPairTargetIndex_].type),
+                    widgets_, mouseDownWidgetIndex_, widgetPairTargetIndex_),
                     (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) != 0,
                     (snowdesktop::private_pointer::AsyncKeyState(VK_SHIFT) & 0x8000) != 0,
                     (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) != 0);
                 if ((action == pair::Action::CreateCollectionGroup ||
                      action == pair::Action::CreateFileGroup ||
-                     action == pair::Action::CreateLuaStack) &&
+                     action == pair::Action::CreateLuaStack || action == pair::Action::BindCollection) &&
                     !GetWidgetPairGroupSpan(mouseDownWidgetIndex_, widgetPairTargetIndex_))
                     action = pair::Action::None;
                 if (action != widgetPairAction_)
@@ -620,17 +570,24 @@ void DesktopApp::OnTimer(WPARAM timerId)
             snowdesktop::drag_input_rules::ShouldDeferModelReload(
                 dragSession_.HasContext(),
                 dragDropController_.IsTransportActive());
+        const bool contextMenuActive = HasActiveContextMenuSession();
+        const bool trayIconRefresh = contextMenuActive && !layoutReload_.Pending() &&
+            pendingRenames_.empty() && !nativeMenuSession_ && shellPopupMenuLayerDepth_ == 0 &&
+            snowdesktop::tray_context_menu::AllowsDesktopIconRefresh(snowdesktop::modern_menu::ActiveRootWindow());
         if (mouseDown_ || reloading_ || deferForDrag ||
-            renameController_.IsActive() || HasActiveContextMenuSession() ||
+            renameController_.IsActive() || (contextMenuActive && !trayIconRefresh) ||
             (dockWindowTransition_ && dockWindowTransition_->IsActive()))
         {
             SetTimer(hwnd_, kShellChangeTimerId,
                 kShellChangeDebounceMs, nullptr);
             return;
         }
-        ApplyPendingRenames();
-        if (shellDockFolderPopupRefreshPending_)
-            RefreshDockFolderPopup();
+        if (!contextMenuActive)
+        {
+            ApplyPendingRenames();
+            if (shellDockFolderPopupRefreshPending_)
+                RefreshDockFolderPopup();
+        }
         if (shellReloadPending_)
             RefreshShellItemsAsync();
     }
@@ -720,6 +677,9 @@ void DesktopApp::OnTimer(WPARAM timerId)
                 break;
             }
         }
+        // Retry registration independently of desktop window attachment.
+        if (startupInitializationComplete_ && !desktopStartupPresentationPending_ && !exitRequested_)
+            AddTrayIcon();
         // Restore the Explorer-owned desktop host first. Hook injection can
         // take time while the new taskbar XAML tree is still starting up.
         WatchDesktopHost();
@@ -795,6 +755,7 @@ void DesktopApp::OnTimer(WPARAM timerId)
             snowdesktop::performance::Scope trace("shared.maintenance", "hidden_surfaces.trim");
             TrimHiddenDesktopWidgetSurfaces();
         }
+        ReclaimGameModeResourcesIfDue();
         if (uiAnimationScheduler_.DiagnosticsEnabled())
         {
             snowdesktop::performance::Scope trace("shared.maintenance", "diagnostics.publish");
@@ -885,7 +846,7 @@ void DesktopApp::OnTimer(WPARAM timerId)
         const bool observeDesktopWindows = customDesktopVisible_ ||
             generalSettings_.statusBar.enabled ||
             (generalSettings_.dockEnabled &&
-                (dockSettings_.appWindow.enabled || dockSettings_.maximizedWindow.enabled));
+                dockSettings_.HasAppearanceScenes());
         const bool taskbarObserverActive = IsSystemTaskbarHookRequired(dockSettings_);
         const bool windowStateRefreshDue =
             windowStateChanged &&
@@ -979,14 +940,16 @@ void DesktopApp::OnTimer(WPARAM timerId)
         {
             const POINT dwellPoint =
                 widgetAction_ == WidgetAction::Move ? lastMousePoint_ : dragSession_.CurrentPoint();
-            DockContainer* dock =
-                GetDockContainerAtPoint(
-                    dwellPoint);
+            DockContainer* dock = widgetAction_ == WidgetAction::Move
+                ? GetDockContainerAtPoint(dwellPoint)
+                : dynamic_cast<DockContainer*>(dragSession_.TargetContainer());
+            if (!dock || !IsDockContainerInteractionVisible(dock))
+            {
+                ResetDockHandoffDwell();
+                return;
+            }
             DockEntryItem* dockItem =
-                dock
-                    ? dock->EntryAtPoint(
-                        dwellPoint)
-                    : nullptr;
+                dock->EntryAtPoint(dwellPoint);
             const size_t entryIndex =
                 dockItem
                     ? dockItem->

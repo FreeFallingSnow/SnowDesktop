@@ -21,11 +21,13 @@
 #include <shlwapi.h>
 #include <d2d1_1.h>
 #include <dwrite_3.h>
+#include <objbase.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <mutex>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -481,23 +483,30 @@ std::wstring ToUpperInvariant(std::wstring value)
 }
 
 /**
- * @brief 从解析名中提取 CLSID（花括号内的 GUID 文本）。
- *
- * 在字符串中查找 '{' 和 '}' 之间的内容并转为大写返回。
- *
- * @param parsingName 包含 CLSID 的解析名字符串。
- * @return 找到时返回大写的 CLSID 字符串（含花括号），未找到时返回空字符串。
+ * @brief 从 Shell 命名空间解析名中提取大写的 CLSID。
  */
 std::wstring ExtractClsidText(const std::wstring& parsingName)
 {
-    size_t open = parsingName.find(L'{');
-    size_t close = parsingName.find(L'}', open == std::wstring::npos ? 0 : open);
-    if (open == std::wstring::npos || close == std::wstring::npos || close <= open)
-    {
-        return {};
-    }
+    std::wstring_view name = parsingName;
+    constexpr int shellSchemeLength = 6;
+    if (name.size() >= shellSchemeLength && CompareStringOrdinal(name.data(), shellSchemeLength,
+            L"shell:", shellSchemeLength, TRUE) == CSTR_EQUAL)
+        name.remove_prefix(shellSchemeLength);
 
-    return ToUpperInvariant(parsingName.substr(open, close - open + 1));
+    if (!name.starts_with(L"::{"))
+        return {};
+    name.remove_prefix(2);
+
+    constexpr size_t clsidLength = 38;
+    if (name.size() < clsidLength || name[clsidLength - 1] != L'}')
+        return {};
+
+    std::wstring clsid(name.substr(0, clsidLength));
+    CLSID parsed{};
+    if (FAILED(IIDFromString(clsid.c_str(), &parsed)))
+        return {};
+
+    return ToUpperInvariant(std::move(clsid));
 }
 
 /**

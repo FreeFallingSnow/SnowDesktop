@@ -1,6 +1,7 @@
 #include "ui/render/app_font.h"
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
+#include "dock/dock_minimize_protocol.h"
 #include "dock/dock_window_transition.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
@@ -470,8 +471,10 @@ void DesktopApp::InitializeDockWindowTransition()
                 // The observer retains the Dock selected by the original
                 // action, including a click on a different monitor. Reuse it
                 // for native animations instead of resolving from the source.
+                const HWND receiver = controlHwnd_ ? controlHwnd_ : hwnd_;
                 if (generalSettings_.dockEnabled && !reloading_ &&
                     dockSettings_.summonOnAppMinimize &&
+                    !snowdesktop::dock_minimize::CurrentShowDesktopAction(receiver) &&
                     !RecheckFullscreenSource(target.monitor).has_value())
                 {
                     for (const auto& host : persistentDockHosts_)
@@ -508,8 +511,8 @@ void DesktopApp::InitializeDockWindowTransition()
                         }
                     });
             });
-        dockWindowTransition_->SetOcclusionRectsProvider([this] {
-            return GetDockWindowTransitionOcclusionRects();
+        dockWindowTransition_->SetOcclusionRectsProvider([this](const RECT& dockAnchor) {
+            return GetDockWindowTransitionOcclusionRects(dockAnchor, false);
         });
         dockWindowTransition_->SetPresentationCallback([this](HWND presentation) {
             if (!presentation) ReleaseTemporaryDockActionPromotion();
@@ -549,6 +552,7 @@ bool DesktopApp::RequestGraphicsDeviceRecovery(const wchar_t* stage, HRESULT hr)
 
 void DesktopApp::ReleaseGraphicsDeviceResources()
 {
+    ResetWindowEdgeReveal();
     snowdesktop::window_support::WindowSupport().SetNativeCapability(
         snowdesktop::window_support::Capability::MinimizeAnimation, false);
     // Run only at the outer message-pump boundary, after every BeginDraw has
@@ -660,6 +664,7 @@ void DesktopApp::ProcessGraphicsDeviceRecovery()
     if (widgetEngine_) widgetEngine_->ResetGraphicsResources(d2dContext_.Get());
     InitializeDockWindowTransition();
     desktopBackdropFullCollectionPending_ = true;
+    AddTrayIcon(true);
     if (rebuildDesktopWindow)
     {
         // This restores OLE registration, Shell notifications, widget timers,
@@ -670,13 +675,18 @@ void DesktopApp::ProcessGraphicsDeviceRecovery()
             ? L"Graphics recovery desktop HWND recreated"
             : L"Graphics recovery waiting for desktop host recreation");
     }
-    SyncStatusBar();
+    SyncStatusBarWhenDesktopReady();
+    // Desktop teardown also removes the Dock HWNDs. Rebuild them against the
+    // restored status-bar layout so the first frame can present the merged strip.
+    const bool dockHostsRebuilt = rebuildDesktopWindow && hwnd_ && IsWindow(hwnd_) &&
+        !ExplorerRecoveryActive() && SyncPersistentDockHosts();
     const auto repaint = [](HWND window) {
         if (window && IsWindow(window)) InvalidateRect(window, nullptr, FALSE);
     };
     repaint(hwnd_);
-    for (const auto& host : persistentDockHosts_)
-        if (host) repaint(host->hwnd);
+    if (!dockHostsRebuilt)
+        for (const auto& host : persistentDockHosts_)
+            if (host) repaint(host->hwnd);
     // A failed popup frame now hides its native input surface. Hidden windows
     // cannot recover through WM_PAINT alone after the bounded retry expires.
     if (ShouldShowFloatingPopupWindow()) UpdateFloatingPopupWindowBounds(true);

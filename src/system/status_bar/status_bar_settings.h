@@ -48,6 +48,14 @@ template<class Visitor> void VisitStatusBarFlags(Visitor visit)
     visit("memory", &StatusBarSettings::memory);
     visit("gpu", &StatusBarSettings::gpu);
     visit("traffic", &StatusBarSettings::traffic);
+    visit("processorPower", &StatusBarSettings::processorPower);
+    visit("diskIo", &StatusBarSettings::diskIo);
+    visit("cpuTemperature", &StatusBarSettings::cpuTemperature);
+    visit("cpuPower", &StatusBarSettings::cpuPower);
+    visit("cpuFrequency", &StatusBarSettings::cpuFrequency);
+    visit("gpuTemperature", &StatusBarSettings::gpuTemperature);
+    visit("gpuPower", &StatusBarSettings::gpuPower);
+    visit("gpuFrequency", &StatusBarSettings::gpuFrequency);
     visit("audioControls", &StatusBarSettings::audioControls);
     visit("brightnessControls", &StatusBarSettings::brightnessControls);
     visit("wifiControls", &StatusBarSettings::wifiControls);

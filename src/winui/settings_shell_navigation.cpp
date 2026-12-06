@@ -99,6 +99,7 @@ bool SettingsShellPageVisibility::Allows(SettingsPage page) const noexcept
     case SettingsPage::LargeIcon:
     case SettingsPage::Calendar:
     case SettingsPage::ScreenTime:
+    case SettingsPage::GameMode:
     case SettingsPage::ContextMenu:
         return true;
     default:

@@ -500,6 +500,7 @@ const DesktopWidget* CollectionGroup::GetDetailsSortData() const
 
 std::wstring CollectionGroup::CategoryIdAtPoint(POINT pt) const
 {
+    if (data_ && data_->HasCollectionRenderer() && !IsHosted() && !UsesNativeDragPresentation()) return {};
     const size_t tabIndex =
         CollectionGroupTabIndexAtPoint(
             const_cast<CollectionGroup*>(this), pt);
@@ -1056,12 +1057,7 @@ void CollectionGroup::DrawContent(
     const auto* contentView = GetContentViewData();
     const bool light = UsesLightContentTheme();
     const RECT frame = GetFrameRect();
-    const bool privacyActive =
-        data_->privacyMode &&
-        !app_->dragSession_.IsActive() &&
-        !app_->dragDropController_.IsExternalDragActive() &&
-        !PtInRect(
-            &frame, app_->lastMousePoint_);
+    const bool privacyActive = IsPrivacyActive();
     DrawSearchBox(context);
 
     const auto& children = GetVisibleCollectionIds();

@@ -5,6 +5,7 @@
 #include "dock_fullscreen_types.h"
 #include "dock_tray_types.h"
 #include "dock_settings_defaults.h"
+#include "theme/bar_monitor_themes.h"
 #include "theme/personalization_types.h"
 
 #include <windows.h>
@@ -22,8 +23,10 @@ enum class SystemTaskbarThemeMode
     AcrylicDark = 6,
     AcrylicLight = 7,
     Custom = 8,
-    Transparent = 9
+    Transparent = 9,
+    GlassTransparent = 10
 };
+inline constexpr int kSystemTaskbarThemeModeCount = static_cast<int>(SystemTaskbarThemeMode::GlassTransparent) + 1;
 
 struct SystemTaskbarDynamicRule
 {
@@ -48,9 +51,11 @@ struct DockAppearanceRule
 struct DockSettings : DockLayoutSettings
 {
     DockMonitorOverride lastMonitorOverride, otherMonitorOverride;
+    snowdesktop::BarMonitorThemes lastMonitorThemes, otherMonitorThemes;
     int monitorVisibility = kDefaultBarMonitorVisibility;
     bool showWindowTitles = false;
     bool windowTitlesOnlyMultiple = true;
+    bool runningAreaCurrentMonitorOnly = false;
 
     [[nodiscard]] bool ShowsWindowTitles(std::size_t windowCount) const noexcept
     {
@@ -67,6 +72,12 @@ struct DockSettings : DockLayoutSettings
             value.windowEffect.value_or(windowEffect)};
     }
     bool operator==(const DockSettings&) const = default;
+
+    [[nodiscard]] bool HasAppearanceScenes() const noexcept
+    {
+        return appWindow.enabled || maximizedWindow.enabled || lastMonitorThemes.appWindow ||
+            lastMonitorThemes.maximizedWindow || otherMonitorThemes.appWindow || otherMonitorThemes.maximizedWindow;
+    }
 
     [[nodiscard]] bool UsesReservedSpaceBackdrop(BarMonitorRole role = BarMonitorRole::First) const noexcept
     {

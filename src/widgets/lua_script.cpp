@@ -20,6 +20,7 @@
 #include "widget/runtime/widget_engine.h"
 #include "widget/view/widget_outline.h"
 #include "widget/runtime/widget_instance_manifest.h"
+#include "collection_renderer_binding.h"
 #include "widget/preview/widget_preview_scene.h"
 #include "diagnostics/performance_trace.h"
 #include "ui/input/private_pointer.h"
@@ -160,6 +161,42 @@ void LuaScript::DrawPreview(ID2D1DeviceContext* context, RECT frame,
     renderOptions_ = previous;
 }
 
+void LuaScript::SyncStoragePresentation(WidgetEngine& engine)
+{
+    const auto* boundOwner = storage_->GetWidgetData();
+    const auto* source = storage_->GetContentViewData();
+    if (!boundOwner || !source) return;
+    const auto rows = storage_->VisibleDropMembers(*source);
+    engine.SyncCollectionPresentation(data_->id, boundOwner->id, rows.Count(), app_->layoutPassRevision_,
+        [&](size_t row) -> const std::wstring& { return rows.KeyAt(row); },
+        [&](size_t row, const std::wstring& key, LuaCollectionIconSource& icon) {
+            LuaDesktopItemInfo info;
+            const auto* owner = rows.search ? (*rows.search)[row].owner : source;
+            if (owner && owner->type == DesktopWidgetType::FolderMapping)
+            {
+                const auto index = rows.search ? (*rows.search)[row].index : rows.indices ? (*rows.indices)[row] : row;
+                const auto* file = index < owner->folderEntries.size() ? &owner->folderEntries[index] : nullptr;
+                info.path = WideToUtf8(key);
+                if (file && file->fullPath == key)
+                {
+                    icon.folderWidgetId = owner->id;
+                    icon.folderIndex = index;
+                    info.title = WideToUtf8(file->DisplayName());
+                    info.type = WideToUtf8(file->typeName);
+                }
+                else info.title = WideToUtf8(app_->FileNameFromPath(key));
+            }
+            else if (const auto index = app_->FindItemIndexByKey(key); index < app_->items_.size())
+            {
+                const auto& item = app_->items_[index];
+                info.title = WideToUtf8(item.name);
+                info.path = WideToUtf8(item.parsingName.empty() ? item.layoutKey : item.parsingName);
+                info.type = WideToUtf8(item.typeName);
+            }
+            return info;
+        });
+}
+
 void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
     int state, WidgetEngine* engine, bool preview,
     bool registerBackdrop, snowdesktop::widget_runtime::WidgetSurfacePaint* surfacePaint)
@@ -169,15 +206,18 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
     std::optional<snowdesktop::performance::Scope> recordingPhase;
 
     struct RestoreData { DesktopWidget*& data; DesktopWidget* previous; ~RestoreData() { data = previous; } } restore{data_, data_};
-    if (data_->type == DesktopWidgetType::LuaStack)
+    const auto* boundCollection = data_->HasCollectionRenderer() ? data_ : nullptr;
+    if (boundCollection || data_->type == DesktopWidgetType::LuaStack)
     {
         data_ = app_->ResolveLuaWidgetContent(data_);
         if (!data_) return;
     }
     const auto& presentation = preview ? *data_ : app_->ResolveLuaWidgetFrameOwner(*data_);
     recordingPhase.emplace("widget.composition", "state.prepare", data_->id);
-    GridCell renderCell = presentation.gridCell;
-    RECT frame = preview ? rect : app_->GetStandaloneWidgetFrameRect(*data_);
+    const auto savedPageId = presentation.gridCell.pageId;
+    // A stacked collection may retain a placement on another monitor.
+    // The projected frame is also the frame used by its desktop surface.
+    const RECT frame = preview ? rect : app_->GetStandaloneWidgetFrameRect(*data_);
     if (IsRectEmptyRect(frame)) return;
 
     const bool selected = presentation.selected || state == 2;
@@ -203,7 +243,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
             (frame.left + frame.right) / 2,
             (frame.top + frame.bottom) / 2 };
         const GridPage* preloadPage = preview
-            ? FindGridPage(app_->gridPages_, renderCell.pageId)
+            ? FindGridPage(app_->gridPages_, savedPageId)
             : nullptr;
         if (!preloadPage && !preview)
         {
@@ -217,7 +257,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
             }
             if (!preloadPage)
                 preloadPage = FindGridPage(
-                    app_->gridPages_, renderCell.pageId);
+                    app_->gridPages_, savedPageId);
         }
         const int preloadCellWidth = preloadPage
             ? preloadPage->cellWidth
@@ -257,6 +297,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
             engine, data_->id, data_->packageId, preview);
         widgetOk = loadResult.ok;
         customStyle = loadResult.customStyle;
+        if (widgetOk && !preview && boundCollection && storage_) SyncStoragePresentation(*engine);
 
         if (customStyle && widgetOk)
         {
@@ -307,7 +348,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         if (preview)
         {
             realPage = FindGridPage(
-                app_->gridPages_, renderCell.pageId);
+                app_->gridPages_, savedPageId);
             int cellWidth = 0;
             int cellHeight = 0;
             int gapY = 0;
@@ -347,7 +388,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
             }
             if (!realPage)
                 realPage = FindGridPage(
-                    app_->gridPages_, renderCell.pageId);
+                    app_->gridPages_, savedPageId);
             if (realPage)
             {
                 engine->SetWidgetLayoutMetrics(data_->id,
@@ -358,26 +399,6 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
                     app_->GetItemFontWeight(),
                     GetGridPageCuScale(*realPage),
                     { app_->CurrentPersonalization().luaWidgetContentRowHeight });
-                if (renderCell.pageId != realPage->id)
-                {
-                    renderCell.pageId = realPage->id;
-                    RECT correctBounds = GetGridRect(
-                        app_->gridPages_, renderCell,
-                        presentation.gridSpan);
-                    const int hgx = std::max(
-                        Cu(2.0f), realPage->gapX / 2);
-                    const int hgy = std::max(
-                        Cu(2.0f), realPage->gapY / 2);
-                    frame = correctBounds;
-                    frame.left -= hgx;
-                    frame.top -= hgy;
-                    frame.right += hgx;
-                    frame.bottom += hgy;
-                    const int inset = Cu(4.0f);
-                    if (frame.right - frame.left > inset * 4 &&
-                        frame.bottom - frame.top > inset * 4)
-                        InflateRect(&frame, -inset, -inset);
-                }
             }
         }
 
@@ -517,7 +538,24 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         context->PushLayer(D2D1::LayerParameters1(contentBounds, contentClip), nullptr);
     else
         context->PushAxisAlignedClip(contentBounds, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    if (engine && widgetOk)
+    if (engine && widgetOk && !preview && data_->collectionRenderer && !boundCollection)
+    {
+        std::wstring hint = data_->acceptsStorageSources ? _LW("app.storage_renderer.bind") : _LW("app.collection_renderer.bind");
+        const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(engine, data_->id);
+        if (manifest && manifest->autoCreateOnDrop)
+        {
+            hint += L"\n\n";
+            hint += _LFW("app.collection_renderer.create_on_drop",
+                _LW(snowdesktop::collection_renderer::StorageTypeTitleKey(manifest->autoCreateOnDrop->type)));
+        }
+        RECT hintBounds = frame;
+        if (hintBounds.right - hintBounds.left > Cu(24.0f)) InflateRect(&hintBounds, -Cu(12.0f), 0);
+        app_->DrawD2DText(context, hint, hintBounds,
+            GetCuTextFormatWeight(14.0f, DWRITE_FONT_WEIGHT_NORMAL, true),
+            lightTheme ? D2D1::ColorF(0.09f, 0.12f, 0.17f) : D2D1::ColorF(0.96f, 0.98f, 1.0f),
+            DWRITE_WORD_WRAPPING_WRAP);
+    }
+    else if (engine && widgetOk)
     {
         widgetOk = SafeRenderWidget(
             data_->id, data_->packageId, engine, context, frame,

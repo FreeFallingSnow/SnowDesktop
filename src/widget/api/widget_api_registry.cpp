@@ -79,26 +79,39 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "data.media.timeline",
     "data.process.summary",
     "data.system.cpu",
+    "data.system.cpu.telemetry",
     "data.system.display.topology",
     "data.system.display.current",
     "data.system.gpu",
     "data.system.gpu.details",
     "data.system.gpu.history",
     "data.system.gpu.identity",
+    "data.system.gpu.telemetry",
+    "data.system.gpu.temperature",
     "data.system.memory",
     "data.system.memory.history",
     "data.system.network.status",
     "data.system.network.traffic",
+    "data.system.network.traffic.interfaces",
     "data.system.power",
+    "data.system.power.details",
     "data.system.screenTime",
     "data.system.screenTime.appIcons",
     "data.system.storage.volumes",
     "data.system.storage.io",
+    "data.system.storage.io.disks",
     "draw.advanced",
     "draw.imageFit.roundedClip",
+    "draw.imageRegion",
+    "draw.gradientRect.stops",
+    "draw.icon.desktopAppearance",
+    "draw.icon.sceneBackdrop",
+    "draw.icon.depthBackdrop",
+    "widget.appearance.lock",
     "draw.immediate",
     "draw.clip.edgeFade",
     "draw.marqueeText",
+    "draw.marqueeText.dock",
     "draw.textInkMetrics",
     "draw.text.inkAlignment",
     "draw.glyph",
@@ -115,11 +128,13 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "interaction.fileDrop.async",
     "interaction.keyboard",
     "interaction.pointerActions",
+    "interaction.pointerHoverMove",
     "interaction.pointerCapture",
     "interaction.region",
     "interaction.scroll",
     "interaction.scroll.orientation",
     "interaction.tooltip",
+    "interaction.tooltip.anchor",
     "interaction.tooltip.rich",
     "lifecycle.event",
     "lifecycle.model",
@@ -132,6 +147,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "resource.package",
     "resource.image.lazy",
     "resource.image.onDemand",
+    "resource.image.rgba",
     "schedule.absolute",
     "schedule.basic",
     "schedule.timeline",
@@ -148,8 +164,10 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "settings.fileReference",
     "settings.folderHandle",
     "settings.folderReference",
+    "settings.dynamicOptions",
     "settings.groups",
     "settings.multiSelect",
+    "settings.multiSelect.countCondition",
     "settings.presets.showWhen",
     "settings.range",
     "settings.secretReference",
@@ -168,8 +186,21 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "slots.event.changed",
     "slots.history",
     "slots.hostHistory",
+    "collection.renderer",
+    "collection.renderer.itemMenu",
+    "collection.renderer.itemMenuAnchor",
+    "collection.renderer.menuVisibility",
+    "collection.renderer.storageSources",
+    "collection.renderer.groupSources",
+    "collection.renderer.nativeDuringDrag",
+    "collection.renderer.openOnMiddleClick",
+    "collection.renderer.autoCreateOnDrop",
+    "slots.collectionPopup",
+    "slots.desktopDropTarget",
     "slots.hostPicker",
     "state.transient",
+    "shared.work",
+    "shared.work.recentCache",
     "storage.typed",
     "storage.transaction",
     "storage.writeBudget",
@@ -179,6 +210,9 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "task.desktop.refresh",
     "task.desktop.search",
     "task.everything.search",
+    "task.game.artwork",
+    "task.game.artwork.fromItem",
+    "task.game.artwork.steamGridDb",
     "task.location.current",
     "task.network.request",
     "task.network.largeResponse",
@@ -239,6 +273,10 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "widget.dialog",
     "widget.panel",
     "widget.popover",
+    "widget.bar",
+    "widget.invalidate.dockRect",
+    "widget.statusBar.optionalPanel",
+    "widget.menuItemVisibility",
     "view.actionControls",
     "view.accessibility.metadata",
     "view.checkbox.indeterminate",
@@ -299,6 +337,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "view.styledText.basic",
     "view.styledText.inlineIcons",
     "view.surface.dialog",
+    "view.surface.dock",
     "view.surface.panel",
     "view.surface.popover",
     "view.text.flow",
@@ -386,7 +425,7 @@ kSystemFunctionContracts = {{
         kFormatRelativeTimeParameters, "string" },
     { "l10n.formatList", "l10n.format", kFormatListParameters, "string" },
 }};
-constexpr std::array<SystemDataTopicContract, 33>
+constexpr std::array<SystemDataTopicContract, 35>
 kSystemDataTopicContracts = {{
     { "audio.devices", "data.audio.devices", "audio.devices.read",
         1000, 10000, 2000, false, false, "SnowDataSubscribeOptions",
@@ -409,6 +448,9 @@ kSystemDataTopicContracts = {{
     { "system.cpu", "data.system.cpu", "system.performance.read",
         500, 5000, 2000, false, false, "SnowDataSubscribeOptions",
         "SnowCpuDataValue" },
+    { "system.cpu.telemetry", "data.system.cpu.telemetry", "system.performance.read",
+        2000, 10000, 2000, false, false, "SnowDataSubscribeOptions",
+        "SnowCpuTelemetryDataValue" },
     { "system.memory", "data.system.memory", "system.performance.read",
         1000, 5000, 2000, false, false, "SnowDataSubscribeOptions",
         "SnowMemoryDataValue" },
@@ -418,6 +460,9 @@ kSystemDataTopicContracts = {{
     { "system.gpu", "data.system.gpu", "system.performance.read",
         1000, 5000, 2000, false, false, "SnowGpuSubscribeOptions",
         "SnowGpuDataValue" },
+    { "system.gpu.telemetry", "data.system.gpu.telemetry", "system.performance.read",
+        2000, 10000, 2000, false, false, "SnowDataSubscribeOptions",
+        "SnowGpuTelemetryDataValue" },
     { "system.power", "data.system.power", "system.power.read",
         2000, 10000, 2000, false, false, "SnowDataSubscribeOptions",
         "SnowPowerDataValue" },
@@ -490,7 +535,7 @@ kSystemDataTopicContracts = {{
         "SnowFilesystemWatchSubscribeOptions",
         "SnowFilesystemWatchDataValue" },
 }};
-constexpr std::array<SystemTaskContract, 85> kSystemTaskContracts = {{
+constexpr auto kSystemTaskContracts = std::to_array<SystemTaskContract>({
     { "audio.play", "task.audio.playback", "audio.playback", false, 8, "SnowAudioPlayArguments", "SnowAudioPlayValue" },
     { "audio.pause", "task.audio.playback", "audio.playback", false, 8, "SnowAudioPlaybackArguments", "SnowAcceptedTaskValue" },
     { "audio.resume", "task.audio.playback", "audio.playback", false, 8, "SnowAudioPlaybackArguments", "SnowAcceptedTaskValue" },
@@ -526,6 +571,8 @@ constexpr std::array<SystemTaskContract, 85> kSystemTaskContracts = {{
         true, 1, "SnowLocationArguments", "SnowLocationTaskValue" },
     { "network.request", "task.network.request", "network.internet",
         false, 2, "SnowNetworkRequestArguments", "SnowNetworkTaskValue" },
+    { "game.artwork", "task.game.artwork", "network.internet",
+        false, 4, "SnowGameArtworkArguments", "SnowGameArtworkTaskValue" },
     { "notification.show", "task.notification.show", "notification.post",
         false, 2, "SnowNotificationShowArguments",
         "SnowNotificationTaskValue" },
@@ -667,9 +714,9 @@ constexpr std::array<SystemTaskContract, 85> kSystemTaskContracts = {{
     { "system.openSettings", "task.system.openSettings", "shell.launch",
         true, 1, "SnowSystemSettingsArguments",
         "SnowSystemSettingsTaskValue" },
-}};
-constexpr std::array<std::string_view, 24> kV2SandboxLibraries = {
-    "string", "table", "math", "utf8", "draw", "layout", "storage",
+});
+constexpr std::array<std::string_view, 25> kV2SandboxLibraries = {
+    "string", "table", "math", "utf8", "draw", "layout", "storage", "shared",
     "state", "schedule", "animation", "widget", "system", "time", "module",
     "resource", "data", "task", "interaction", "control", "calendar",
     "ui", "l10n", "view", "slots",
@@ -1163,6 +1210,68 @@ int LuaDefineWidget(lua_State* state)
         return luaL_error(state,
             "widget.define: unsupported host feature 'view.tree'");
     }
+
+    lua_getfield(state, descriptor, "statusBar");
+    if (!lua_isnil(state, -1))
+    {
+        if (!lua_istable(state, -1))
+            return luaL_error(state, "widget.define: 'statusBar' must be a table");
+        const int statusBar = lua_absindex(state, -1);
+        if (!FieldIsNilOrFunction(state, statusBar, "panel"))
+            return luaL_error(state, "widget.define: 'statusBar.panel' must be a function when present");
+        if (!FieldIsNilOrFunction(state, statusBar, "render") ||
+            !FieldIsNilOrFunction(state, statusBar, "size"))
+            return luaL_error(state, "widget.define: 'statusBar.render' and 'statusBar.size' must be functions");
+        const bool hasStatusRender = HasNonNilField(state, statusBar, "render");
+        lua_getfield(state, -1, "glyph");
+        std::size_t length = 0;
+        const char* glyph = lua_type(state, -1) == LUA_TSTRING
+            ? lua_tolstring(state, -1, &length) : nullptr;
+        const auto* bytes = reinterpret_cast<const unsigned char*>(glyph);
+        // The native bar uses the bundled Fluent face's private-use range.
+        const bool validGlyph = length == 3 && bytes[0] >= 0xee && bytes[0] <= 0xef &&
+            (bytes[0] != 0xef || bytes[1] <= 0xa3) &&
+            bytes[1] >= 0x80 && bytes[1] <= 0xbf &&
+            bytes[2] >= 0x80 && bytes[2] <= 0xbf;
+        if (!(validGlyph || (lua_isnil(state, -1) && hasStatusRender)))
+            return luaL_error(state, "widget.define: 'statusBar' requires one Fluent glyph or a render callback");
+        lua_pop(state, 1);
+        lua_getfield(state, -1, "mode");
+        if (!lua_isnil(state, -1))
+        {
+            std::size_t modeLength = 0;
+            const char* mode = lua_type(state, -1) == LUA_TSTRING
+                ? lua_tolstring(state, -1, &modeLength) : nullptr;
+            if (!mode || (std::string_view(mode, modeLength) != "placement" &&
+                std::string_view(mode, modeLength) != "shortcut"))
+                return luaL_error(state, "widget.define: 'statusBar.mode' must be 'placement' or 'shortcut'");
+        }
+        lua_pop(state, 1);
+        for (const char* field : {"panelWidth", "panelHeight"})
+        {
+            const int minimum = std::strcmp(field, "panelWidth") == 0 ? 200 : 120;
+            lua_getfield(state, -1, field);
+            if (!lua_isnil(state, -1) &&
+                (!lua_isinteger(state, -1) ||
+                    lua_tointeger(state, -1) < minimum || lua_tointeger(state, -1) > 720))
+                return luaL_error(state, "widget.define: 'statusBar.%s' must be an integer from %d to 720", field, minimum);
+            lua_pop(state, 1);
+        }
+    }
+    lua_pop(state, 1);
+
+    lua_getfield(state, descriptor, "dock");
+    if (!lua_isnil(state, -1))
+    {
+        if (!lua_istable(state, -1))
+            return luaL_error(state, "widget.define: 'dock' must be a table");
+        const int dock = lua_absindex(state, -1);
+        if (!HasNonNilField(state, dock, "render") ||
+            !FieldIsNilOrFunction(state, dock, "render") ||
+            !FieldIsNilOrFunction(state, dock, "size"))
+            return luaL_error(state, "widget.define: 'dock.render' and optional 'dock.size' must be functions");
+    }
+    lua_pop(state, 1);
 
     lua_getfield(state, descriptor, "backgroundLayer");
     if (!lua_isnil(state, -1))

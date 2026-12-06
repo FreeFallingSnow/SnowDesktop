@@ -1,5 +1,7 @@
 #pragma once
 #include "system/controls/system_controls.h"
+#include "system/controls/system_battery_details.h"
+#include "system/system_cpu_telemetry.h"
 
 #include "widget_data_semantic_debounce.h"
 #include "widget_network_traffic.h"
@@ -36,6 +38,12 @@ struct WidgetCpuDataSnapshot
     std::int64_t timestampMs = 0;
     std::uint64_t revision = 0;
     std::string error;
+};
+
+struct WidgetCpuTelemetryDataSnapshot
+{
+    SystemCpuTelemetry metrics;
+    std::int64_t timestampMs = 0;
 };
 
 struct WidgetMemoryDataSnapshot
@@ -108,6 +116,7 @@ struct WidgetPowerDataSnapshot
     std::int64_t timestampMs = 0;
     std::uint64_t revision = 0;
     std::string error;
+    system_control::SystemBatteryDetails battery;
 };
 
 // Native hover metadata; the component network-status payload is unchanged.
@@ -165,6 +174,9 @@ struct WidgetNetworkTrafficDataSnapshot
     std::int64_t timestampMs = 0;
     std::uint64_t revision = 0;
     std::string error;
+    std::uint64_t observedReceivedBytes = 0;
+    std::uint64_t observedSentBytes = 0;
+    std::vector<WidgetNetworkInterfaceTraffic> interfaces;
 };
 
 struct WidgetStorageVolumeDataSnapshot
@@ -189,6 +201,16 @@ struct WidgetStorageVolumesDataSnapshot
     std::string error;
 };
 
+struct WidgetPhysicalDiskDataSnapshot
+{
+    std::string id;
+    std::string name;
+    std::optional<std::uint64_t> readBytesPerSecond;
+    std::optional<std::uint64_t> writeBytesPerSecond;
+    std::optional<double> busyPercent;
+    std::optional<double> temperatureCelsius;
+};
+
 struct WidgetStorageIoDataSnapshot
 {
     bool available = false;
@@ -199,6 +221,7 @@ struct WidgetStorageIoDataSnapshot
     std::int64_t timestampMs = 0;
     std::uint64_t revision = 0;
     std::string error;
+    std::vector<WidgetPhysicalDiskDataSnapshot> disks;
 };
 
 struct WidgetDisplayRectDataSnapshot
@@ -404,6 +427,7 @@ public:
     std::shared_ptr<system_control::Service> Controls() const { return controls_; }
 
     std::optional<WidgetCpuDataSnapshot> Cpu() const;
+    std::optional<WidgetCpuTelemetryDataSnapshot> CpuTelemetry() const;
     std::optional<WidgetMemoryDataSnapshot> Memory() const;
     std::optional<WidgetProcessSummaryDataSnapshot> ProcessSummary() const;
     std::optional<WidgetPowerDataSnapshot> Power() const;
@@ -414,6 +438,7 @@ public:
     std::optional<WidgetNetworkStatusDataSnapshot> NetworkStatus() const;
     std::optional<WidgetNetworkTrafficDataSnapshot> NetworkTraffic() const;
     std::optional<WidgetGpuDataSnapshot> Gpu(bool includeDetails = false) const;
+    std::optional<WidgetGpuTelemetryDataSnapshot> GpuTelemetry() const;
     std::vector<WidgetResourcePoint> ResourceHistory(std::string_view topic, std::string_view adapterId = {}) const;
     std::optional<WidgetStorageVolumesDataSnapshot> StorageVolumes() const;
     std::optional<WidgetStorageIoDataSnapshot> StorageIo() const;
@@ -454,9 +479,17 @@ private:
     WidgetStorageVolumesDataSnapshot SampleStorageVolumes();
     WidgetStorageIoDataSnapshot SampleStorageIo();
     WidgetDisplayTopologyDataSnapshot SampleDisplayTopology();
+    struct MediaTopicsDue
+    {
+        bool sessions;
+        bool current;
+        bool timeline;
+        bool artwork;
+    };
     WidgetMediaSessionsDataSnapshot SampleMediaSessions(
-        bool includeArtwork, std::stop_token stopToken);
+        const MediaTopicsDue& topics, std::stop_token stopToken);
     void PublishCpu(WidgetCpuDataSnapshot snapshot);
+    void PublishCpuTelemetry(WidgetCpuTelemetryDataSnapshot snapshot);
     void PublishMemory(WidgetMemoryDataSnapshot snapshot);
     void PublishProcessSummary(WidgetProcessSummaryDataSnapshot snapshot);
     void PublishPower(WidgetPowerDataSnapshot snapshot);
@@ -465,6 +498,7 @@ private:
     void PublishNetworkStatus(WidgetNetworkStatusDataSnapshot snapshot);
     void PublishNetworkTraffic(WidgetNetworkTrafficDataSnapshot snapshot);
     void PublishGpu(WidgetGpuDataSnapshot snapshot);
+    void PublishGpuTelemetry(WidgetGpuTelemetryDataSnapshot snapshot);
     void PublishStorageVolumes(WidgetStorageVolumesDataSnapshot snapshot);
     void PublishStorageIo(WidgetStorageIoDataSnapshot snapshot);
     void PublishDisplayTopology(WidgetDisplayTopologyDataSnapshot snapshot);
@@ -489,6 +523,7 @@ private:
     std::unordered_map<std::string, WidgetDataSemanticDebouncer>
         semanticDebouncers_;
     std::optional<WidgetCpuDataSnapshot> cpu_;
+    std::optional<WidgetCpuTelemetryDataSnapshot> cpuTelemetry_;
     std::optional<WidgetMemoryDataSnapshot> memory_;
     std::optional<WidgetProcessSummaryDataSnapshot> processSummary_;
     std::optional<WidgetPowerDataSnapshot> power_;
@@ -502,6 +537,7 @@ private:
     std::optional<WidgetNetworkTrafficDataSnapshot> networkTraffic_;
     std::optional<WidgetGpuDataSnapshot> gpu_;
     std::optional<WidgetGpuDataSnapshot> gpuDetails_;
+    std::optional<WidgetGpuTelemetryDataSnapshot> gpuTelemetry_;
     WidgetResourceHistory resourceHistory_;
     std::optional<WidgetStorageVolumesDataSnapshot> storageVolumes_;
     std::optional<WidgetStorageIoDataSnapshot> storageIo_;
@@ -515,6 +551,8 @@ private:
     std::uint64_t configurationGeneration_ = 0;
     std::jthread worker_;
     std::atomic<bool> resetCpuBaseline_{ true };
+    std::atomic<bool> closeCpuTelemetryRequested_{ false };
+    std::atomic<bool> closeGpuTelemetryRequested_{ false };
     std::atomic<bool> resetProcessBaseline_{ true };
     std::atomic<bool> resetNetworkBaseline_{ true };
     std::atomic<bool> resetGpuBaseline_{ true };
@@ -527,6 +565,7 @@ private:
     std::uint64_t previousIdle_ = 0;
     std::uint64_t previousKernel_ = 0;
     std::uint64_t previousUser_ = 0;
+    SystemCpuTelemetrySampler cpuTelemetrySampler_;
     std::unordered_map<std::string, std::uint64_t> previousProcessCpuTimes_;
     Clock::time_point previousProcessSample_{};
     WidgetNetworkTrafficSampler networkTrafficSampler_;
@@ -536,5 +575,9 @@ private:
     void* storageReadCounter_ = nullptr;
     void* storageWriteCounter_ = nullptr;
     void* storageBusyCounter_ = nullptr;
+    void* storagePerDiskReadCounter_ = nullptr;
+    void* storagePerDiskWriteCounter_ = nullptr;
+    Clock::time_point nextStorageTemperatureSample_{};
+    std::unordered_map<std::wstring, std::optional<double>> storageTemperatures_;
 };
 }

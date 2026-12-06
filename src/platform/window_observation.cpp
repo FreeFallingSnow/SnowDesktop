@@ -63,6 +63,48 @@ bool IsBehindDesktop(HWND window, HWND desktopRoot, const RECT& monitor) noexcep
     return false;
 }
 
+bool IsReservedLayerOrdered(HMONITOR monitor, HWND content, HWND backdrop, HWND dockAnchor) noexcept
+{
+    if (!monitor || !IsWindowVisible(content) || IsIconic(content) ||
+        !(GetWindowLongPtrW(content, GWL_EXSTYLE) & WS_EX_TOPMOST))
+        return false;
+    const bool hasVisibleBackdrop = backdrop && IsWindowVisible(backdrop);
+    if (hasVisibleBackdrop && (!(GetWindowLongPtrW(backdrop, GWL_EXSTYLE) & WS_EX_TOPMOST) ||
+        GetWindow(backdrop, GW_HWNDPREV) != content))
+        return false;
+    if (dockAnchor && (!IsWindowVisible(dockAnchor) ||
+        !(GetWindowLongPtrW(dockAnchor, GWL_EXSTYLE) & WS_EX_TOPMOST)))
+        return false;
+
+    // Walk from the desktop's front, including windows before a surface
+    // whose TOPMOST style no longer agrees with its native position.
+    bool anchorSeen = !dockAnchor;
+    const DWORD ownProcess = GetCurrentProcessId();
+    const HWND last = hasVisibleBackdrop ? backdrop : content;
+    HWND window = GetTopWindow(nullptr);
+    for (unsigned visited = 0; window && visited < 4096; ++visited, window = GetWindow(window, GW_HWNDNEXT))
+    {
+        if (window == dockAnchor) anchorSeen = true;
+        if (window == last) return anchorSeen;
+        if (!IsWindowVisible(window) || IsIconic(window) ||
+            MonitorFromWindow(window, MONITOR_DEFAULTTONULL) != monitor)
+            continue;
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        const LONG_PTR extended = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        if (process && process != ownProcess &&
+            !(extended & (WS_EX_TOPMOST | WS_EX_NOACTIVATE)) &&
+            IsAppWindow(window, extended) && !fullscreen::IsShellWindow(window))
+        {
+            DWORD cloaked = 0;
+            if (FAILED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) ||
+                !cloaked)
+                return false;
+        }
+    }
+    return false;
+}
+
 std::optional<WindowPlacement> ObservePlacement(HWND window) noexcept
 {
     if (!window || !IsWindowVisible(window) || IsIconic(window) ||

@@ -385,7 +385,7 @@ void WidgetEngine::DrainAudioAnalysisChanges()
                 dataBroker_->ConsumeUpdateDue(id, now))
                 due = true;
         }
-        if (!due || (widget.desktopOccluded && !widget.panelActive)) continue;
+        if (!due || (widget.desktopOccluded && !widget.HasVisibleAuxiliarySurface())) continue;
         snowdesktop::performance::DrawLink("desktop", widget.widgetId, false);
         // Audio is asynchronous data, so share an existing animation deadline
         // or request one host frame. Pointer invalidation remains synchronous.
@@ -645,6 +645,7 @@ WidgetEngine::RuntimeSubscribeData(
     options.whenHidden = clipboardChanges
         ? snowdesktop::widget_runtime::DataHiddenPolicy::Continue : whenHidden;
     options.visible = widget.hostVisible;
+    options.hostSamplingPaused = widget.hostSamplingPaused;
     const auto requiredPermission =
         dataBroker_->RequiredPermission(topic);
     options.permissionGranted = requiredPermission &&
@@ -710,16 +711,17 @@ WidgetEngine::RuntimeGetDataHistory(std::uint64_t subscriptionId, std::string& e
     if (!binding) { error = "unsubscribed"; return {}; }
     if (previewOnly_ || binding->options.preview) return {};
     if (!binding->options.permissionGranted) { error = "permissionDenied"; return {}; }
-    if (binding->topic != "system.cpu" && binding->topic != "system.memory" &&
-        binding->topic != "system.gpu" && binding->topic != "system.network.traffic")
+    using snowdesktop::widget_runtime::WidgetResourceHistoryScope;
+    const auto scope = snowdesktop::widget_runtime::ResourceHistoryScope(binding->topic);
+    if (scope == WidgetResourceHistoryScope::Unsupported)
     {
         error = "historyUnavailable";
         return {};
     }
     if (!widgetSystemDataProvider_) { error = "providerUnavailable"; return {}; }
-    if (binding->topic == "system.gpu")
+    if (scope == WidgetResourceHistoryScope::Adapter)
     {
-        if (!includeGpuDetails) { error = "detailsRequired"; return {}; }
+        if (binding->topic == "system.gpu" && !includeGpuDetails) { error = "detailsRequired"; return {}; }
         if (adapterId.empty()) { error = "adapterRequired"; return {}; }
         const auto snapshot = widgetSystemDataProvider_->Gpu(true);
         if (snapshot)
@@ -728,6 +730,13 @@ WidgetEngine::RuntimeGetDataHistory(std::uint64_t subscriptionId, std::string& e
                 if (adapter.id == adapterId ||
                     std::find(adapter.aliasIds.begin(), adapter.aliasIds.end(), adapterId) != adapter.aliasIds.end())
                     return widgetSystemDataProvider_->ResourceHistory(binding->topic, adapter.id);
+        }
+        if (binding->topic == "system.gpu.telemetry")
+        {
+            const auto telemetry = widgetSystemDataProvider_->GpuTelemetry();
+            if (telemetry && std::any_of(telemetry->adapters.begin(), telemetry->adapters.end(),
+                [&](const auto& adapter) { return adapter.id == adapterId; }))
+                return widgetSystemDataProvider_->ResourceHistory(binding->topic, adapterId);
         }
         error = "adapterNotFound";
         return {};
@@ -1120,7 +1129,7 @@ void WidgetEngine::DrainWidgetSnapshotChanges()
         std::unordered_set<std::wstring> dirtyWidgets;
         for (const auto& widget : widgets_)
         {
-            if (!widget.valid || widget.preview) continue;
+            if (!widget.valid || widget.preview || widget.hostSamplingPaused) continue;
             if ((systemChanged && widget.usesSystemSnapshot) ||
                 (mediaChanged && widget.usesMediaSnapshot))
             {

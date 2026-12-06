@@ -1,6 +1,8 @@
 -- screen-time/main.lua - today's foreground app usage
 local usage
 local hourly = false
+local hasDock = widget.hasFeature("widget.bar") and widget.hasFeature("widget.panel") and
+    widget.hasFeature("draw.text.inkAlignment")
 
 local function payload()
     if not usage then return nil end
@@ -163,11 +165,12 @@ local function drawViewSwitch(x, y, hitSize, unit, colors)
     interaction.region(region)
 end
 
-local function drawReport(data, width, height, colors)
+local function drawReport(data, width, height, colors, inPanel)
     local unit = math.max(0.72, math.min(1.5, width / 216, height / 156))
-    local pad = math.min(14 * unit, width / 10)
-    local topPad = math.min(8 * unit, height / 8)
-    local bottomPad = math.min(8 * unit, height / 8)
+    -- The panel host already reserves the outer margins.
+    local pad = math.min((inPanel and 4 or 14) * unit, width / 10)
+    local topPad = inPanel and 0 or math.min(8 * unit, height / 8)
+    local bottomPad = inPanel and math.min(3 * unit, height / 8) or topPad
     local innerWidth = width - 2 * pad
     local usableHeight = height - topPad - bottomPad
     local sectionGap = 6 * unit
@@ -245,6 +248,7 @@ local function render()
     local width, height = layout.width(), layout.height()
     local context = widget.hasFeature("widget.context") and widget.context() or nil
     local content = context and context.layoutSize
+    local inPanel = context and (context.surface == "panel" or context.surface == "popover")
     interaction.region({
         key = "screenTime.open",
         shape = { type = "rect", x = 0, y = 0, width = width, height = height },
@@ -254,11 +258,11 @@ local function render()
         },
     })
     drawReport(available and data or nil, content and content.width or width,
-        content and content.height or height, palette(context))
+        content and content.height or height, palette(context), inPanel)
 end
 
 local function menu(_, _, request)
-    if request.id ~= "screenTime.menu" then return nil end
+    if request.id ~= "screenTime.menu" and request.id ~= "component.menu" then return nil end
     return ui.menu({
         {
             id = "screenTime.open",
@@ -276,7 +280,79 @@ local function event(_, _, value)
         widget.invalidate()
     elseif value.id == "screenTime.open" and widget.hasFeature("task.system.openSettings") then
         task.start("system.openSettings", { page = "screenTime" })
+    elseif value.id == "screenTime.openBarPanel" then
+        widget.openPanel({
+            title = l10n.tr("lua_widget.screen_time.name"),
+            width = 380,
+            height = 280,
+        })
     end
+end
+
+local function drawUsageIcon(centerX, centerY, scale, color)
+    local left = centerX - 7 * scale
+    local bottom = centerY + 8 * scale
+    for index, length in ipairs({11, 16, 7}) do
+        draw.rect(left + (index - 1) * 5.5 * scale, bottom - length * scale,
+            3 * scale, length * scale, color, 1.5 * scale)
+    end
+end
+
+local function renderStatusIcon(context)
+    local width, height = layout.width(), layout.height()
+    local scale = math.min(context.dpi.scaleX, width / 20, height / 20)
+    local color = widget.theme().contentTheme == 1 and 0x202020 or 0xFFFFFF
+    drawUsageIcon(width / 2, height / 2, scale, color)
+end
+
+local function dockSize(context)
+    local thickness = context.logicalSize.height
+    if context.orientation == "vertical" then return math.max(thickness, 32) end
+    return math.max(thickness, 67)
+end
+
+local function renderDock(context)
+    local width, height = layout.width(), layout.height()
+    local vertical = context.orientation == "vertical"
+    local thickness = vertical and width or height
+    local scale = context.dpi.scaleX
+    local data, available = payload()
+    local text = "—"
+    local tooltip = l10n.tr("lua_widget.screen_time.waiting")
+    if available and data then
+        local seconds = math.max(0, math.floor(tonumber(data.totalSeconds) or 0))
+        text = string.format("%d:%02d", seconds // 3600, seconds // 60 % 60)
+        tooltip = duration(seconds)
+        if data.enabled == false then
+            tooltip = tooltip .. " · " .. l10n.tr("lua_widget.screen_time.paused")
+        end
+    end
+    local color = widget.theme().contentTheme == 1 and 0x202020 or 0xFFFFFF
+    local iconScale = math.min(scale, thickness * (vertical and 0.40 or 0.58) / 16)
+    local inset = math.min(5 * scale, width * 0.10)
+    local left = vertical and inset or inset * 2 + 16 * iconScale
+    local textWidth = math.max(1, width - left - inset)
+    local font = math.min(13 * scale, thickness * (vertical and 0.37 or 0.54))
+    local measured = draw.measureText(text, font, 0, true).width
+    font = font * math.min(1, textWidth / math.max(1, measured + scale))
+    drawUsageIcon(vertical and width / 2 or inset + 8 * iconScale,
+        vertical and height * 0.29 or height / 2, iconScale, color)
+    draw.text(left + textWidth / 2, vertical and height * 0.73 or height / 2,
+        text, font, color, textWidth, true, true, nil, nil, nil,
+        { x = "center", y = "center" })
+
+    interaction.region({
+        key = "screenTime.dock",
+        shape = { type = "rect", x = 0, y = 0, width = width, height = height },
+        events = {
+            click = { id = "screenTime.openBarPanel" },
+            contextMenu = { id = "screenTime.menu", scope = "component" },
+        },
+        accessibility = widget.hasFeature("interaction.accessibility.metadata") and {
+            role = "button", label = l10n.tr("lua_widget.screen_time.name"),
+        } or nil,
+        tooltip = widget.hasFeature("interaction.tooltip") and tooltip or nil,
+    })
 end
 
 return widget.define({
@@ -289,6 +365,16 @@ return widget.define({
     gradientEndA = 0.28,
     setup = setup,
     render = render,
+    panel = render,
+    dock = hasDock and { size = dockSize, render = renderDock } or nil,
+    statusBar = widget.hasFeature("widget.bar") and {
+        mode = "placement",
+        icon = renderStatusIcon,
+        glyph = utf8.char(0xF74B), -- tab_desktop_clock_20_regular
+        panel = render,
+        panelWidth = 380,
+        panelHeight = 260,
+    } or nil,
     event = event,
     menu = menu,
 })

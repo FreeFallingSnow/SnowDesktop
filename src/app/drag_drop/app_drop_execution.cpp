@@ -8,6 +8,9 @@
 #include "settings/settings_controller.h"
 #include "drag_drop/pending_drop_completion.h"
 #include "widgets/collection_group_rules.h"
+#include "widgets/collection_renderer_binding.h"
+#include "widgets/storage_folder_picker.h"
+#include "widget/runtime/widget_instance_manifest.h"
 #include "widgets/folder_member_order.h"
 #include "widgets/widget_group_drop.h"
 #include "layout/folder_self_drop_rules.h"
@@ -36,9 +39,173 @@ bool DesktopApp::ExecuteDropPipeline(const DragSourceList& sourceList,
     const DropPreviewList& requestedPreview,
     FileOperationCompletion completion,
     bool executeSynchronously,
-    std::shared_ptr<snowdesktop::ShellFileOperationResult> result)
+    std::shared_ptr<snowdesktop::ShellFileOperationResult> result,
+    const std::function<bool(const DesktopWidget*)>& stagedTargetIsCurrent)
 {
+    if (requestedPreview.targetWidget && requestedPreview.targetWidget->type == DesktopWidgetType::LuaScript)
+    {
+        namespace renderer = snowdesktop::collection_renderer;
+        const auto& target = *requestedPreview.targetWidget;
+        const auto rendererId = target.id;
+        const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(widgetEngine_.get(), rendererId);
+        if (exitRequested_ || requestedPreview.Empty() || sourceList.Empty() || !target.collectionRenderer ||
+            !manifest || !manifest->autoCreateOnDrop) return false;
+        const auto creation = *manifest->autoCreateOnDrop;
+        const auto targetCount = creation.children.size() + 1;
+        const auto packageId = target.packageId;
+        const auto stack = snowdesktop::lua_stack::Owner(widgets_, rendererId);
+        const std::wstring stackId = stack < widgets_.size() ? widgets_[stack].id : L"";
+        const auto rendererIsCurrent = [this, rendererId, packageId, creation, stackId] {
+            const size_t index = FindWidgetIndexById(rendererId);
+            if (exitRequested_ || index >= widgets_.size()) return false;
+            const auto& live = widgets_[index];
+            const auto owner = snowdesktop::lua_stack::Owner(widgets_, rendererId);
+            if (stackId.empty() ? owner < widgets_.size() : owner >= widgets_.size() || widgets_[owner].id != stackId)
+                return false;
+            DesktopWidget nativeLimits;
+            nativeLimits.type = creation.type;
+            ConfigureWidgetGridLimits(nativeLimits);
+            if (owner < widgets_.size() && !snowdesktop::lua_stack::Supports(nativeLimits, widgets_[owner].gridSpan))
+                return false;
+            const auto* runtime = snowdesktop::widget_runtime::LoadedManifest(widgetEngine_.get(), rendererId);
+            return live.packageId == packageId && live.collectionRenderer && !live.barPlacement.OnBar() &&
+                runtime && runtime->autoCreateOnDrop == creation;
+        };
+
+        DropPreviewList preview = requestedPreview;
+        const auto retarget = [&](DesktopWidget& destination, Container* view, size_t insertIndex) {
+            const bool mapping = destination.type == DesktopWidgetType::FolderMapping;
+            preview.targetKind = mapping ? DropTargetKind::FolderMapping : DropTargetKind::KeyedWidget;
+            preview.fileBacked = preview.fileBacked || mapping;
+            preview.targetWidget = &destination;
+            preview.targetContainer = view;
+            preview.insertIndex = insertIndex;
+            for (size_t i = 0; i < preview.landings.size(); ++i)
+            {
+                auto& landing = preview.landings[i];
+                landing.kind = mapping ? DropLandingKind::Folder : DropLandingKind::WidgetIndex;
+                landing.widget = &destination;
+                landing.widgetId = destination.id;
+                landing.cell = destination.gridCell;
+                landing.insertIndex = insertIndex + i;
+            }
+        };
+        const size_t owner = renderer::Owner(widgets_, rendererId);
+        if (owner < widgets_.size())
+        {
+            // A delayed read can finish after another first drop has built the structure.
+            const auto& root = widgets_[owner];
+            if (!preview.fileBacked || root.type != creation.type) return false;
+            const size_t dest = creation.children.empty() ? owner : creation.dropChild < root.childWidgetIds.size()
+                ? FindWidgetIndexById(root.childWidgetIds[creation.dropChild]) : widgets_.size();
+            if (dest >= widgets_.size() || widgets_[dest].type != creation.ItemDestination()) return false;
+            auto& destination = widgets_[dest];
+            if (destination.type == DesktopWidgetType::FolderMapping &&
+                IsSelfContainedFolderDrop(sourceList.FilePaths(), destination.sourceFolderPath)) return false;
+            retarget(destination, nullptr, destination.type == DesktopWidgetType::FolderMapping
+                ? destination.folderEntries.size() : destination.itemKeys.size());
+            return ExecuteDropPipeline(sourceList, preview, std::move(completion), executeSynchronously, std::move(result));
+        }
+        if (target.barPlacement.OnBar() || targetCount > widgets_.capacity() - widgets_.size()) return false;
+
+        auto staged = std::make_shared<std::vector<DesktopWidget>>();
+        staged->reserve(targetCount);
+        staged->push_back(BuildNativeStorageWidget(creation.type));
+        for (const auto type : creation.children)
+            staged->push_back(BuildNativeStorageWidget(type));
+        for (auto& model : *staged)
+            if (model.type == DesktopWidgetType::FolderMapping &&
+                !snowdesktop::storage_folder_picker::ConfigureMapping(model, hwnd_)) return false;
+        if (!rendererIsCurrent() || renderer::Owner(widgets_, rendererId) < widgets_.size()) return false;
+
+        const auto& live = widgets_[FindWidgetIndexById(rendererId)];
+        const auto& placement = ResolveLuaWidgetFrameOwner(live);
+        const auto idBase = rendererId + L"-storage";
+        auto rootId = idBase;
+        const auto childId = [](const std::wstring& id, size_t index) {
+            return id + L"-member-" + std::to_wstring(index);
+        };
+        for (size_t suffix = 2;; ++suffix)
+        {
+            auto& root = staged->front();
+            root.id = rootId;
+            root.childWidgetIds.clear();
+            for (size_t i = 1; i < staged->size(); ++i)
+            {
+                (*staged)[i].id = childId(rootId, i);
+                root.childWidgetIds.push_back((*staged)[i].id);
+            }
+            if (std::ranges::none_of(*staged, [&](const auto& model) {
+                    return FindWidgetIndexById(model.id) < widgets_.size();
+                })) break;
+            rootId = idBase + L"-" + std::to_wstring(suffix);
+        }
+        for (auto& model : *staged)
+        {
+            model.gridCell = placement.gridCell;
+            model.gridSpan = placement.gridSpan;
+            model.showFileCategories = model.type == DesktopWidgetType::FileGroup;
+            ConfigureWidgetGridLimits(model);
+        }
+        auto& destination = (*staged)[creation.children.empty() ? 0 : creation.dropChild + 1];
+        if (!creation.children.empty()) staged->front().activeCategoryId = destination.id;
+        if (destination.type == DesktopWidgetType::FolderMapping &&
+            IsSelfContainedFolderDrop(sourceList.FilePaths(), destination.sourceFolderPath)) return false;
+
+        const auto destinationId = destination.id;
+        const auto publish = [this, staged, rendererId, rendererIsCurrent, rootId] {
+            if (!rendererIsCurrent()) return false;
+            const size_t existing = renderer::Owner(widgets_, rendererId);
+            if (existing < widgets_.size()) return widgets_[existing].id == rootId;
+            auto& current = widgets_[FindWidgetIndexById(rendererId)];
+            auto& root = staged->front();
+            if (!renderer::CanAcceptBinding(root, current) || staged->size() > widgets_.capacity() - widgets_.size() ||
+                std::ranges::any_of(*staged, [&](const auto& model) { return FindWidgetIndexById(model.id) < widgets_.size(); })) return false;
+            std::vector<std::wstring> folders;
+            root.keepWhenDesktopHidden = current.keepWhenDesktopHidden;
+            renderer::Bind(root, current);
+            for (auto& model : *staged)
+            {
+                if (model.type == DesktopWidgetType::FolderMapping) folders.push_back(model.sourceFolderPath);
+                widgets_.push_back(std::move(model));
+            }
+            EnsureNavTabOrder();
+            LayoutItems();
+            if (!folders.empty()) RequestFolderRefresh(folders);
+            RequestLayoutSave();
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return true;
+        };
+        const auto stagedIsCurrent = [this, rendererIsCurrent, rendererId, planned = &destination](const DesktopWidget* model) {
+            return model == planned && rendererIsCurrent() && renderer::Owner(widgets_, rendererId) == widgets_.size();
+        };
+
+        retarget(destination, nullptr, 0);
+        if (preview.fileBacked)
+        {
+            if (!result) result = std::make_shared<snowdesktop::ShellFileOperationResult>();
+            auto finished = [publish, outputs = result, completion = std::move(completion)](bool succeeded) {
+                const bool attached = !outputs->outputs.empty() && publish();
+                if (completion) completion(succeeded && attached);
+            };
+            return ExecuteDropPipeline(sourceList, preview, std::move(finished), executeSynchronously,
+                std::move(result), stagedIsCurrent);
+        }
+
+        auto view = CreateWidget(&destination, this);
+        preview.targetContainer = dynamic_cast<WidgetContainer*>(view.get());
+        auto sources = sourceList;
+        sources.dropSelectionRevision.reset();
+        const bool submitted = ExecuteDropPipeline(sources, preview, {}, false, {}, stagedIsCurrent);
+        const bool attached = submitted && !destination.itemKeys.empty() && publish();
+        if (attached && sourceList.dropSelectionRevision)
+            SelectInternalDropResults(sourceList, preview, destinationId);
+        if (completion) completion(attached);
+        return attached;
+    }
+
     snowdesktop::drop_pipeline::Services services;
+    services.stagedTargetIsCurrent = stagedTargetIsCurrent;
     services.runtimeLive = [this](Container* candidate) {
         if (!candidate || candidate == dockFolderPopupContainer_.get()) return true;
         for (const auto& container : containers_)

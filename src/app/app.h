@@ -56,6 +56,7 @@
 #include "core/container.h"
 #include "core/desktop.h"
 #include "core/dock.h"
+#include "system/status_bar/status_bar_widgets.h"
 #include "core/widget.h"
 #include "widgets/widget_pair_drop.h"
 #include "widgets/lua_stack.h"
@@ -76,6 +77,8 @@
 #include "icons/large_icon_motion.h"
 class SettingsWindow;
 class WidgetEngine;
+struct LuaCollectionSource;
+struct LuaWidgetMenuItem;
 struct LuaApplicationCatalogSnapshot;
 class DockExternalMinimize;
 class DockWindowTransition;
@@ -101,6 +104,7 @@ namespace snowdesktop::quick_navigation { struct State; }
 namespace snowdesktop::dock_process_discovery { struct Snapshot; }
 namespace snowdesktop::usage_guide { enum class Topic; }
 namespace snowdesktop { struct QuickNavigationEverythingSearchResult; }
+namespace snowdesktop { class ExplorerRecoveryOverlay; }
 namespace snowdesktop::page_management { struct RemovalPlan; }
 namespace snowdesktop::page_mapping { struct State; struct Services; }
 namespace snowdesktop::app_control { struct Runtime; }
@@ -116,13 +120,14 @@ namespace winrt { struct fire_and_forget; }
 namespace snowdesktop::dock_desktop_return { struct Services; struct Landing; }
 namespace snowdesktop::large_icon_renderer { struct CardResources; }
 namespace snowdesktop::widget_runtime { struct PackageImageSource; class WidgetSystemDataProvider; }
-namespace snowdesktop::tray { struct Icon; class Service; }
+namespace snowdesktop::tray { enum class ActivationDelivery; struct Icon; class Service; }
 #include "navigation/navigation_settings_types.h"
 #include "settings/general_settings_types.h"
 #include "theme/personalization_types.h"
 #include "system/status_bar/status_bar.h"
 #include "system/status_bar/status_bar_shell_shortcut.h"
 #include "app/input/desktop_passthrough_indicator.h"
+#include "app/input/desktop_modifier_passthrough.h"
 #include "shell/shell_extension_menu.h"
 #include "desktop/display_topology_refresh.h"
 #include "desktop/explorer_icon_visibility.h"
@@ -190,6 +195,8 @@ namespace snowdesktop::demo_collection_rules { struct Category; }
 #include "app/tray/tray_icon_controller.h"
 #include "app/widgets/widget_notification_presenter.h"
 #include "ui/render/ui_animation_scheduler.h"
+
+namespace snowdesktop { class WindowEdgeReveal; }
 #include "platform/auto_start_rules.h"
 #include "layout/page_layout_settings.h"
 
@@ -298,7 +305,7 @@ public:
      * @param showCommand 窗口显示命令（来自 WinMain）
      * @return 退出码
      */
-    int Run(HINSTANCE instance, int showCommand);
+    int Run(HINSTANCE instance, int showCommand, bool restoringExtremeGameMode = false);
 
     // Transfer the prepared child before destruction; main resumes it only
     // after every DesktopApp member has finished shutting down.
@@ -512,6 +519,12 @@ private:
     void RecoverDesktopHostAfterExplorerRestart();
     /** @brief 监听桌面宿主窗口状态，检测 Explorer 重启事件。 */
     void WatchDesktopHost();
+    bool RestartExplorerWithRecovery();
+    bool BeginExplorerRecovery(DWORD restartProcessId);
+    void ObserveExplorerRecovery();
+    void TryFinishExplorerRecovery();
+    bool ExplorerRecoveryActive() const noexcept;
+    void SyncStatusBarWhenDesktopReady();
     /** @brief 捕获当前活动显示器拓扑的稳定签名。 */
     std::wstring CaptureDisplayTopologySignature() const;
     /** @brief 防抖调度一次显示器拓扑复查。 */
@@ -528,6 +541,17 @@ private:
     bool InitGraphics();
     HRESULT InitGraphicsDevices();
     void InitializeDockWindowTransition();
+    void ApplyWindowEdgeRevealSettings();
+    void ResetWindowEdgeReveal();
+    void ToggleWindowEdgeReveal();
+    bool BeginWindowEdgeRevealPress(POINT point, WPARAM buttons);
+    bool FinishWindowEdgeRevealPress(POINT point, WPARAM buttons);
+    void CancelWindowEdgeRevealClick();
+    bool MatchesWindowEdgeRevealHotkey(UINT modifiers, UINT virtualKey) const;
+    bool IsDesktopWallpaperPoint(POINT point, WPARAM buttons, bool allowAlt = false) const;
+    void ObserveDesktopModifierPassthrough();
+    void ObserveWindowEdgeRevealEvent(HWND window, DWORD event);
+    bool OwnsWindowEdgeMinimize(HWND window) const;
     bool RequestGraphicsDeviceRecovery(const wchar_t* stage, HRESULT hr);
     void ProcessGraphicsDeviceRecovery();
     void ReleaseGraphicsDeviceResources();
@@ -585,6 +609,17 @@ private:
     void SyncDockTitleTooltip();
     void ConfigureFixedTooltip(snowdesktop::NativeTooltip& tooltip, HWND owner);
     void SyncLuaWidgetTooltip();
+    class LuaTooltipPressScope
+    {
+    public:
+        explicit LuaTooltipPressScope(DesktopApp& app);
+        ~LuaTooltipPressScope();
+        LuaTooltipPressScope(const LuaTooltipPressScope&) = delete;
+        LuaTooltipPressScope& operator=(const LuaTooltipPressScope&) = delete;
+
+    private:
+        DesktopApp& app_;
+    };
     void ResetPageNotify();
     std::wstring GetPageNavHotEdgeHintText(int side) const;
     /** @brief 绘制隐藏状态提示（双击取消隐藏）。 */
@@ -632,6 +667,11 @@ private:
         snowdesktop::NativeTooltipTextLayout* layout = nullptr) const;
     /** @brief 更新翻页热边悬停方向并管理延迟文字提示。 */
     void SetPageNavHotEdgeHover(int side);
+    bool IsPageNavDragActive() const;
+    bool CanMoveBarWidgetToDesktopPage() const;
+    bool CanAppendPageDuringDrag() const;
+    bool UpdateDragPageCreationHover(POINT point);
+    void AppendPageFromDragEdge();
     /** @brief 按当前指针位置和翻页边界重新计算热边悬停。 */
     void RefreshPageNavHotEdgeHoverAt(POINT point);
     /** @brief 使拖拽静态场景缓存失效，下次拖拽时重建缓存。 */
@@ -642,6 +682,8 @@ private:
     void ResetCompactCollectionHandoffDwell();
     /** @brief 驻留结束后按当前拖拽传输路径刷新目标。 */
     void RefreshDwellDragTarget(POINT clientPoint);
+    void BeginDragSession(Container* source, std::vector<Item*> items, DragSourceList sourceList,
+        POINT mouseDown, POINT current);
     /** @brief 结束当前拖拽会话，清理拖拽状态。 */
     void EndDragSession(bool publishDragResult = true);
     /** @brief 解除弹窗拖拽目标引用，再释放其有界成员缓存。 */
@@ -754,6 +796,12 @@ private:
     struct StatusBarActivationHold;
     void ContinueStatusBarActivation(snowdesktop::StatusBarAction action, HWND owner, RECT anchor,
         std::uint64_t generation, std::shared_ptr<StatusBarActivationHold> hold);
+    bool IsStatusBarAppNameCentered(HMONITOR, const snowdesktop::StatusBarSettings&) const;
+    using StatusBarMenuCommandHandler = std::function<bool(UINT, std::vector<snowdesktop::modern_menu::Item>&)>;
+    using StatusBarMenuTracker = std::function<UINT(HMENU, const StatusBarMenuCommandHandler&, bool merged)>;
+    void ShowStatusBarContextMenu(snowdesktop::StatusBarAction, HWND, RECT, HMONITOR,
+        const std::function<bool()>& current, const std::function<void()>& keyboardFocusReturn,
+        const StatusBarMenuTracker& track = {});
     void CancelStatusBarActivation(HMONITOR monitor = nullptr, bool immediate = true);
     snowdesktop::TrayDragFeedback MakeStatusBarTrayDragFeedback();
     /** @brief 将已重算的预留区域应用到现有 Dock 容器。 */
@@ -767,12 +815,75 @@ private:
     bool HasDockLaunchAnimation() const;
     DockContainer* GetDockContainerAtPoint(POINT point) const;
     void InvalidateDockContainers();
-    void InvalidateDockRects(BOOL erase = FALSE, bool immediate = true);
+    bool IsBarWidgetPlacementDrag() const;
+    bool CanDockLuaWidget(const DesktopWidget& widget) const;
+    bool CanCombineDockWidgets(const std::wstring& sourceId, const std::wstring& targetId,
+        const snowdesktop::lua_stack::MemberDrag* memberDrag) const;
+    bool CommitDockWidgetStack(const std::wstring& sourceId, const std::wstring& targetId,
+        const snowdesktop::lua_stack::MemberDrag* memberDrag);
+    bool SplitDockWidgetStack(const std::wstring& stackId, const std::wstring& memberId);
+    void SyncBarWidgetRuntime();
+    void CollectStatusOrderEntries(const DesktopWidget& widget, std::vector<std::wstring>& entries) const;
+    void TrackBarWidgetReveal();
+    bool UpdateBarWidgetReveal();
+    bool StopBarWidgetRevealTracking();
+    void UpdateBarWidgetPointerDrop();
+    void PreviewDockStackMemberRemoval(const snowdesktop::lua_stack::MemberDrag* removal);
+    void RestoreDesktopAfterBarWidgetDrag();
+    void ShowBarWidgetDropHint(POINT point);
+    std::vector<HMONITOR> BarWidgetMonitors(bool dock) const;
+    int BarWidgetAvailableRoles(const std::vector<HMONITOR>& monitors) const;
+    std::vector<const DesktopWidget*> GetBarWidgets(HMONITOR monitor, bool dock) const;
+    const DesktopWidget* ResolveDockWidgetContent(const DesktopWidget& widget) const;
+    int MeasureDockWidgetLength(const DesktopWidget& widget, HMONITOR monitor,
+        int thickness, unsigned dpi, bool vertical) const;
+    std::vector<snowdesktop::DockWidgetItem> GetDockWidgetItems(
+        HMONITOR monitor, int thickness, unsigned dpi, bool vertical) const;
+    void DrawDockWidgetItem(ID2D1DeviceContext* context, const snowdesktop::DockWidgetItem& item,
+        RECT bounds, HMONITOR monitor, unsigned dpi, bool vertical);
+    std::vector<snowdesktop::StatusBarWidgetItem> GetStatusBarWidgetItems(
+        HMONITOR monitor, bool merged, UINT dpi, int height);
+    void RefreshBarWidgetPresentation();
+    void QueueBarWidgetRefresh(const std::wstring& id, bool dock);
+    void RefreshDockWidgetContent(const std::unordered_set<std::wstring>& changed);
+    std::optional<snowdesktop::BarWidgetDropTarget> FindBarWidgetDropTarget(
+        const std::wstring& id, POINT desktopPoint,
+        const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr,
+        snowdesktop::BarWidgetDropCapabilities* guides = nullptr, bool occluded = false) const;
+    bool PreviewDesktopBarWidgetDrop(std::wstring id, POINT point,
+        const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr);
+    bool CommitBarWidgetDrop(const std::wstring& id, const snowdesktop::BarWidgetDropTarget& target,
+        const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr);
+    void CompleteStatusBarLeadingWidgetOrder(std::vector<std::string>& order,
+        std::wstring_view except = {}) const;
+    void UpdateBarWidgetStatusOrder(std::wstring_view id, const snowdesktop::BarWidgetDropTarget* target,
+        std::span<const std::wstring> removedEntries = {});
+    std::optional<GridCell> FindBarWidgetDesktopDropCell(const std::wstring& id, POINT desktopPoint,
+        bool detaching = false) const;
+    std::optional<GridCell> FindBarWidgetReturnCell(const DesktopWidget& widget,
+        std::optional<POINT> desktopPoint, std::optional<GridSpan> span = {});
+    std::wstring FindBarWidgetDesktopStackTarget(const std::wstring& id, POINT point,
+        const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr) const;
+    void SetBarWidgetDesktopDropPreview(std::optional<GridCell> cell, std::wstring stackTarget = {},
+        bool presentImmediately = false);
+    bool RemoveBarWidgetPlacement(const std::wstring& id, std::optional<GridCell> desktopCell,
+        std::optional<POINT> desktopPoint = {});
+    void SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDropTarget> target,
+        snowdesktop::BarWidgetDropCapabilities guides = {});
+    void ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT screen, RECT bounds);
+    LuaWidgetBarPopupAnchor GetBarWidgetPopupAnchor(HWND source, HMONITOR monitor, POINT screen, RECT bounds) const;
+    bool RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, POINT screen,
+        std::wstring_view hit, RECT bounds, RECT visibleBounds = {});
+    bool RouteDockBarWidgetPointer(HWND source, UINT message, WPARAM keys, POINT desktop);
+    std::optional<snowdesktop::DockWidgetInsertionPreview> GetDockWidgetInsertionPreview(HMONITOR monitor) const;
+    RECT BarWidgetDropMarker() const;
+    void InvalidateDockRects(BOOL erase = FALSE, bool immediate = true, bool widgetAxis = false);
     /** @brief 在当前输入消息内同步呈现已失效的桌面指针反馈。 */
     void PresentDesktopPointerUpdate();
     /** @brief 同步呈现桌面拖动及浮动 Dock 指针反馈。 */
     void PresentPointerInteractionFrame(
         bool dragPreviewAlreadySynced = false);
+    bool IsDraggingOnGridOutsideSettledPopup() const;
     void ResetPointerInteractionDamage();
     bool CollectPointerInteractionBounds(RECT& bounds);
     void PresentFloatingDockPointerHosts(
@@ -921,7 +1032,8 @@ private:
     void InvalidateFloatingDockWindow(
         PersistentDockHost& host,
         bool immediate = false);
-    bool ApplyFloatingDockWindowRegion(PersistentDockHost& host);
+    bool ApplyFloatingDockWindowRegion(PersistentDockHost& host,
+        const DockContainer::VisualFootprint& footprint);
     void InvalidatePersistentDockHosts(bool immediate = false);
     HRESULT CreateOrResizeFloatingDockCompositionSurface(
         PersistentDockHost& host,
@@ -1003,16 +1115,23 @@ private:
     void SelectDockDropResults(const std::vector<DockEntry>& destinations,
         std::optional<std::uint64_t> selectionRevision);
     bool CanPinExistingDesktopPaths(const std::vector<std::wstring>& paths) const;
+    using DockMiddleClickEntry = std::pair<DockEntryType, std::wstring>;
+    std::optional<DockMiddleClickEntry> DockMiddleClickEntryAtPoint(const DockContainer& dock, POINT point) const;
+    void OpenDockMiddleClickEntry(const DockMiddleClickEntry& entry, POINT point);
+    void BeginDockMiddleClick(DockContainer& dock, POINT point, WPARAM buttons);
+    void FinishDockMiddleClick(POINT point, WPARAM buttons);
     bool LaunchDesktopItem(
         size_t itemIndex, bool animateDockLaunch = false, bool allowDockTray = true);
     std::shared_ptr<snowdesktop::tray::Service> EnsureDockTrayService();
     size_t DockTrayTargetCount(size_t itemIndex);
     bool IsDockCollectionPopup() const;
-    bool TryActivateDockCollectionTray(size_t itemIndex, POINT point, bool closeAfterLaunch);
+    bool IsDockCollectionLaunchSource(std::uint32_t generation) const;
+    bool TryActivateDockCollectionTray(size_t itemIndex, POINT point, bool closeAfterLaunch,
+        std::optional<std::uint32_t> collectionGeneration = {});
     bool TryActivateDockTray(const DockAppIdentity& identity, size_t itemIndex,
         std::optional<RECT> dockAnchor = {}, std::optional<POINT> collectionPoint = {},
-        bool closeCollectionAfterLaunch = false);
-    bool ActivateDockTrayTarget(const snowdesktop::tray::Icon& target,
+        bool closeCollectionAfterLaunch = false, std::optional<std::uint32_t> collectionGeneration = {});
+    snowdesktop::tray::ActivationDelivery ActivateDockTrayTarget(const snowdesktop::tray::Icon& target,
         const DockAppIdentity& identity, size_t itemIndex, RECT anchor, bool context,
         bool animateDockLaunch);
     /** @brief Open a path, honoring its shortcut, manifest and compatibility elevation marks. */
@@ -1023,7 +1142,7 @@ private:
         size_t itemIndex, int iconSize, HMONITOR monitor = nullptr) const;
     float GetDockLaunchPulseScale(size_t itemIndex, HMONITOR monitor = nullptr) const;
     void ApplyAnimationPreferences(bool systemChanged = false);
-    std::vector<RECT> GetDockWindowTransitionOcclusionRects() const;
+    std::vector<RECT> GetDockWindowTransitionOcclusionRects(const RECT& dockAnchor, bool showDesktop) const;
     void OnDockLaunchBounceTimer();
     void InvalidateDockLaunchBounceRects();
     bool ActivateOrToggleDockItem(size_t itemIndex,
@@ -1096,7 +1215,9 @@ private:
     std::vector<DockWindowPreviewItem> CollectDockWindowPreviewItems(
         const DockAppIdentity& identity,
         bool includeCloaked = false,
-        bool preferTaskbarDocumentProxies = true);
+        bool preferTaskbarDocumentProxies = true,
+        HMONITOR runningAreaMonitor = nullptr);
+    HMONITOR DockRunningAreaMonitor(HMONITOR windowMonitor) const;
     void CloseDockWindowFromPreview(HWND window);
     void CloseDockApplicationWindows(
         const DockAppIdentity& identity);
@@ -1127,8 +1248,15 @@ private:
     PersonalizationSettings ResolveSystemTaskbarDynamicAppearance(
         const SystemTaskbarDynamicRule& rule) const;
     void RefreshWindowObservations();
+    static constexpr UINT kDesktopBackdropMovementMessage = WM_APP + 98;
+    void QueueDesktopBackdropMovement(HWND window, DWORD eventTime);
+    void DispatchDesktopBackdropMovement();
+    bool CanRefreshDesktopBackdrop(HWND desktop) const;
     void RefreshExposedDesktopBackdrop(HWND desktop,
         std::unordered_map<HWND, RECT> occluders);
+    void PresentDesktopBackdropExposure(HWND desktop,
+        std::span<DesktopBackdropCompositor::BackdropExposure> exposure,
+        std::optional<DWORD> eventAgeMs = std::nullopt);
     bool RefreshSystemTaskbarShellUiState();
     std::optional<HWND> ObservedFullscreenSource(HMONITOR monitor) const;
     std::optional<snowdesktop::fullscreen::WindowSnapshot> RecheckFullscreenSource(HMONITOR monitor) const;
@@ -1169,7 +1297,7 @@ private:
         bool keepOnDesktop = false);
     void AdoptDockRunningPresentation(const std::wstring& runningKey, size_t itemIndex);
     std::vector<size_t> GetFrequentDockItemIndices();
-    std::vector<size_t> GetFrequentDockItemIndices(const DockLayoutSettings& layout);
+    std::vector<size_t> GetFrequentDockItemIndices(const DockLayoutSettings& layout, HMONITOR monitor = nullptr);
     bool SuppressDesktopWidgetDragTargets() const;
     std::wstring GetDockDragOutRemovalHint(POINT point) const;
     bool FindDockReturnCell(std::unordered_set<std::wstring>& usedSlots,
@@ -1195,8 +1323,6 @@ private:
         snowdesktop::SettingsRoute route =
             snowdesktop::SettingsRoute::ForPage(
                 snowdesktop::SettingsPage::General));
-    /** Open settings through the recoverable path, then show exit confirmation. */
-    void ShowSettingsExitConfirmation();
     /** Treat the settings host and its owned XAML surfaces as an app window. */
     [[nodiscard]] bool IsSettingsApplicationWindow(
         HWND window) const noexcept;
@@ -1257,6 +1383,21 @@ private:
     void HandleScreenTimePower(WPARAM wp, LPARAM lp);
     void HandleScreenTimeSession(WPARAM wp);
     void FlushScreenTime();
+    void ApplyGameModeSettings();
+    void ReclaimGameModeResourcesIfDue();
+    void RefreshGameMode();
+    void QueueGameModeFullscreenRefresh(HWND window);
+    enum class GameModeTrigger { None, Shortcut, ListedGame, Fullscreen };
+    void ToggleGameModeHotkey(UINT modifiers, UINT virtualKey);
+    void ExitGameMode();
+    RECT GameModePauseButtonAt(POINT point) const;
+    void UpdateGameModePauseHover(std::optional<POINT> point);
+    void HandleDesktopGameModeMaskClick(POINT point);
+    void EnterExtremeGameMode();
+    [[nodiscard]] GameModeTrigger GetAutomaticGameModeTrigger(HWND foreground);
+    void ApplyGameModePresentation(GameModeTrigger trigger);
+    void DrawGameModeMask(ID2D1DeviceContext* context, RECT bounds, UINT dpi,
+        int contentTheme, bool label);
     /** @brief 按通用设置注册“切换桌面穿透”全局快捷键。 */
     void ApplyDesktopPassthroughHotkey();
     /** @brief 注销穿透快捷键并退出穿透状态。 */
@@ -1311,6 +1452,10 @@ private:
     PersonalizationSettings CurrentDockAppearance(HMONITOR monitor = nullptr) const;
     /** @brief 切换桌面图标可见性（双击空白处隐藏/恢复）。 */
     void ToggleDesktopIconsVisibility(bool automatic = false);
+    void SetDesktopIconsHidden(bool hidden);
+    bool IsDesktopPlacementDragActive() const;
+    void RevealDesktopIconsForDrag();
+    void RestoreDesktopIconsAfterDrag();
     void UpdateDesktopIdleHide();
     /** @brief 判断隐藏桌面时该点是否位于保留元素（组件/Dock）上。 */
     bool IsPointOnRetainedElement(POINT pt) const;
@@ -1344,6 +1489,8 @@ private:
     /** @brief 关闭动画完成后执行动作。 */
     void CloseQuickNavigationThen(
         std::function<void()> action);
+    void CloseQuickNavigationThenLaunch(std::function<void()> launch);
+    void CloseQuickNavigationThenRunAsAdministrator(const std::wstring& path);
     /** @brief 将快速导航动画的当前视觉状态同步到内容、毛玻璃和搜索框。 */
     void ApplyQuickNavigationAnimationFrame();
     void ConfigureQuickNavigationAnimation();
@@ -1603,6 +1750,9 @@ private:
     int HitTestItem(POINT pt) const;
     /** @brief 判断组件或其分组子组件中是否包含选中的文件。 */
     bool HasSelectedFilesInWidget(size_t widgetIndex) const;
+    bool ShouldRevealWidgetContents(const DesktopWidget& widget, size_t widgetIndex,
+        bool pointerInside, bool additionalRetention = false) const;
+    bool IsWidgetPrivacyActive(const DesktopWidget& widget, const RECT& frame, POINT pointer) const;
     /** @brief 判断可滚动组件是否承载当前组件键盘导航表面。 */
     bool OwnsWidgetKeyboardNavigation(
         const ScrollingItemWidget* widget) const;
@@ -1623,7 +1773,7 @@ private:
     /** @brief 鼠标进入其他窗口时清理所有悬浮状态。 */
     void OnMouseLeave();
     /** @brief 处理鼠标左键按下消息。 @param wp WPARAM @param lp LPARAM */
-    void OnLeftButtonDown(WPARAM wp, LPARAM lp);
+    void OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message = WM_LBUTTONDOWN);
     /** @brief 清理弹窗临时按下项及所有指向它的交互裸指针。 */
     void ClearPopupMouseDownItem();
     /** @brief 处理鼠标左键释放消息。 @param wp WPARAM @param point 完整客户端坐标 */
@@ -1718,6 +1868,7 @@ private:
     void ScrollWidgetToMember(size_t widgetIndex, int memberIndex);
     /** @brief 处理定时器事件。 @param timerId 定时器标识 */
     void OnTimer(WPARAM timerId);
+    void QueueBarWidgetMenuCatalogueUpdate(bool filesChanged = false, UINT delay = 16);
     void PollSteamWorkshopSubscriptions(bool bypassThrottle = false);
     std::unique_ptr<snowdesktop::steam_presence::Service> steamPresenceService_;
     void UpdateSteamPresence();
@@ -1851,11 +2002,21 @@ private:
     // ── Context menus ───────────────────────────────────────
     /** @brief 显示桌面背景上下文菜单。 @param screenPoint 屏幕坐标 */
     void ShowBackgroundContextMenu(POINT screenPoint);
+    enum class AddWidgetSurface { Dock, StatusBar, MergedBar };
     /** @brief 显示精简的“添加组件”菜单。 @param screenPoint 菜单锚点 */
     void ShowAddWidgetMenu(POINT screenPoint);
+    void AppendBarAddWidgetMenu(HMENU menu);
+    UINT ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND owner,
+        AddWidgetSurface surface, HMONITOR monitor, bool placeOutsideDock,
+        std::function<bool(UINT, std::vector<snowdesktop::modern_menu::Item>&)> keepOpen,
+        std::function<void()>& applyWidget, snowdesktop::modern_menu::ExitReason* exitReason,
+        const std::function<void(snowdesktop::modern_menu::Options&)>& configure);
     snowdesktop::component_preview::Model BuildAddWidgetMenuPreview(
-        UINT command, const std::wstring& packageId = {});
+        UINT command, const std::wstring& packageId = {},
+        std::optional<snowdesktop::WidgetBarPosition> barTarget = std::nullopt);
     std::wstring ApplyWidgetPreviewSettings(POINT screenPoint,
+        const snowdesktop::component_preview::ApplySettings& settings);
+    bool DeferBarWidgetPreviewApply(POINT screenPoint,
         const snowdesktop::component_preview::ApplySettings& settings);
     snowdesktop::component_preview::Bitmap RenderWidgetMenuPreview(
         const std::shared_ptr<snowdesktop::WidgetPreviewScene>& scene,
@@ -1863,10 +2024,17 @@ private:
         const std::unordered_map<std::string, std::string>& previewStorage,
         int width, int height, UINT dpi,
         const snowdesktop::component_preview::StagePlacement& stage,
-        bool hovered, std::string_view creationPresetId = {});
+        bool hovered, std::string_view creationPresetId = {},
+        snowdesktop::WidgetBarPosition barPosition = snowdesktop::WidgetBarPosition::Desktop,
+        bool dockVertical = false, HMONITOR barMonitor = nullptr, int dockPadding = 0);
     /** @brief 显示 Dock 栏体上下文菜单。 @param screenPoint 屏幕坐标 */
     void ShowDockContextMenu(POINT screenPoint, bool powerUserMenu = false);
-    HMENU CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor);
+    HMENU CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor, HMENU* mergedPositionMenu = nullptr);
+    bool AppendDockSettingsSubmenu(HMENU parent, HMONITOR monitor);
+    bool KeepDockContextMenuCommand(UINT command, std::vector<snowdesktop::modern_menu::Item>& items, HMONITOR monitor);
+    bool ExecuteDockSettingsSubmenuCommand(UINT command, HWND owner, HMONITOR monitor);
+    bool ApplyDockVisibilityMenuCommand(UINT command, std::vector<snowdesktop::modern_menu::Item>& items,
+        HMONITOR monitor);
     void ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITOR monitor);
     bool BarMonitorOverrideAvailable() const;
     bool CanEditBarMonitorOverrides() const;
@@ -1885,6 +2053,21 @@ private:
         std::optional<POINT> luaLocalPoint = std::nullopt,
         std::string_view luaSurface = "desktop",
         bool forceComponentMenu = false);
+    struct StorageRendererMember
+    {
+        const DesktopWidget* source;
+        std::wstring key;
+        size_t folderIndex;
+    };
+    struct RendererRenameAnchor
+    {
+        RECT bounds;
+        std::wstring ownerId;
+    };
+    std::optional<StorageRendererMember> FindStorageRendererMember(size_t widgetIndex, std::string_view reference) const;
+    bool OpenStorageRendererMember(const std::wstring& rendererId, std::string_view reference);
+    void ShowStorageMemberContextMenu(POINT screenPoint, size_t widgetIndex,
+        const std::string& reference, RECT anchorClient);
     bool ShowHostInputContextMenu(POINT screenPoint,
         const std::wstring& widgetId, POINT localPoint,
         std::string_view surface = "desktop");
@@ -1901,7 +2084,8 @@ private:
         size_t itemIndex, size_t itemCount, bool canRemove);
     /** @brief 显示文件夹条目上下文菜单。 @param screenPoint 屏幕坐标 @param widgetIndex 部件索引 @param memberIndex 成员索引 */
     void ShowFolderEntryContextMenu(POINT screenPoint, size_t widgetIndex,
-        size_t memberIndex, bool keepQuickNavigationOpen = false);
+        size_t memberIndex, bool keepQuickNavigationOpen = false,
+        std::optional<RendererRenameAnchor> rendererAnchor = std::nullopt);
     /** @brief 显示桌面项上下文菜单。 @param screenPoint 屏幕坐标 @param itemIndex 桌面项索引 @param dockFrequentItem 是否来自 Dock 常用区 */
     void ShowItemContextMenu(POINT screenPoint, int itemIndex,
         bool dockFrequentItem = false,
@@ -1911,18 +2095,21 @@ private:
             std::nullopt,
         bool dockApplicationItem = false,
         std::optional<size_t> dockEntryIndex =
-            std::nullopt);
+            std::nullopt,
+        std::optional<RendererRenameAnchor> rendererAnchor = std::nullopt);
     /** @brief 显示外壳扩展上下文菜单。 @param screenPoint 屏幕坐标 @param itemIndex 桌面项索引（可选，-1 表示背景） */
     void ShowShellContextMenu(POINT screenPoint, int itemIndex = -1,
         bool keepQuickNavigationOpen = false,
         std::optional<RECT> dockRenameAnchor = std::nullopt,
         std::optional<size_t> dockMappingEntryIndex =
-            std::nullopt);
+            std::nullopt,
+        std::optional<RendererRenameAnchor> rendererAnchor = std::nullopt);
     void ShowIsolatedShellMenu(snowdesktop::shell_extensions::Request request, POINT point,
         const std::wstring& renameKey = {}, bool keepQuickNavigationOpen = false,
         std::optional<RECT> renameAnchor = std::nullopt,
         std::optional<size_t> dockMappingEntryIndex = std::nullopt,
-        snowdesktop::shell_extensions::NativeMenuSelection selection = {});
+        snowdesktop::shell_extensions::NativeMenuSelection selection = {},
+        std::optional<RendererRenameAnchor> rendererAnchor = std::nullopt);
     struct NewItemTarget
     {
         enum class Surface { Desktop, FileCategories, FolderMapping, FolderPopup };
@@ -1963,7 +2150,7 @@ private:
     void ShowShellContextMenuForPath(const std::wstring& folderPath, POINT screenPoint);
     void ShowShellItemContextMenuForPaths(
         const std::vector<std::wstring>& itemPaths,
-        POINT screenPoint);
+        POINT screenPoint, std::optional<RendererRenameAnchor> rendererAnchor = std::nullopt);
     UINT TrackShellPopupMenuWithDesktopPump(
         HMENU menu,
         UINT flags,
@@ -2000,6 +2187,12 @@ private:
             snowdesktop::menu_icon::BuiltinIcon::None);
     void SetMenuItemImage(HMENU menu, UINT_PTR command,
         const snowdesktop::widget_runtime::PackageImageSource& source);
+    void SetLuaWidgetMenuItemIcon(HMENU menu, UINT_PTR command,
+        const std::wstring& widgetId, const LuaWidgetMenuItem& item);
+    void AppendWidgetContextMenuQuickAction(HMENU menu, UINT command,
+        const wchar_t* label, const wchar_t* glyph);
+    bool AppendLuaWidgetContextMenuItems(HMENU menu, const std::wstring& widgetId,
+        const std::vector<LuaWidgetMenuItem>& items, std::vector<LuaWidgetMenuItem>& actions);
     /** @brief 将根菜单项移到 Windows 11 风格的顶部快捷操作区。 */
     void SetMenuItemQuickAction(HMENU menu, UINT_PTR command);
     void AppendClipboardMenuActions(HMENU menu);
@@ -2047,6 +2240,9 @@ private:
     void RestoreDesktopWindowLayer();
     /** @brief 按当前可见性和原生菜单会话统一应用悬浮 Dock 层级。 */
     void ApplyFloatingDockLayerPolicy();
+    void ScheduleReservedLayerCheck(bool retry = false);
+    void ScheduleReservedLayerSettleCheck(unsigned sample = 0);
+    bool RepairReservedLayers(HMONITOR monitor = nullptr, bool reenterBand = false);
     void ApplyFloatingDockLayerPolicy(
         PersistentDockHost& host);
     bool ShouldKeepFloatingPopupTopmostForShellMenu() const;
@@ -2202,6 +2398,8 @@ private:
     snowdesktop::page_mapping::State PageMappingState();
     snowdesktop::page_mapping::Services PageMappingServices();
     void ApplyPageMapping();
+    void RefreshPageIndicator();
+    void JumpFromPageIndicator(std::size_t index, std::uint64_t revision);
     /** @brief 清理溢出区空页（保留前 N-1 槽位页与末屏当前显示的空页）。 */
     void PruneEmptyOverflowPages();
     /** @brief 删除所在页面已经出现其他可见内容的 Guide 占位组件。 */
@@ -2219,7 +2417,7 @@ private:
      * @param pageId 页面标识
      * @return 有内容返回 true
      */
-    bool PageHasContent(const std::wstring& pageId) const;
+    bool PageHasContent(const std::wstring& pageId, bool includeGuide = true) const;
     /**
      * @brief 从起始偏移沿指定方向查找下一个非空页面。
      * @param fromOffset 起始偏移
@@ -2232,9 +2430,10 @@ private:
     /** @brief 跳转到指定的页面偏移量。 @param targetOffset 目标偏移 */
     void JumpToPageOffset(int targetOffset);
     /** @brief 新增空白分页，放置指南组件并自动跳转。 */
-    void AddNewPage(bool notifyFailure = true);
-    /** @brief 在指定页面上放置分页指南组件。 @param pageId 页面标识 */
-    void PlaceGuideWidgetOnPage(const std::wstring& pageId, bool notifyFailure = true);
+    void AddNewPage(bool notifyFailure = true, bool appendDuringDrag = false);
+    DesktopWidget MakePageGuide(const std::wstring& pageId);
+    void QueueDragPageCleanup();
+    void ReconcileDragPages();
     /** @brief 生成唯一的 __page:N 格式页面 ID。 */
     std::wstring GeneratePageId() const;
     /** @brief 每次加载布局时将页面 ID 重新规整为 __page:1, __page:2... 顺序。 */
@@ -2409,7 +2608,8 @@ private:
         const DropPreviewList& preview,
         FileOperationCompletion completion = {},
         bool executeSynchronously = false,
-        std::shared_ptr<snowdesktop::ShellFileOperationResult> result = {});
+        std::shared_ptr<snowdesktop::ShellFileOperationResult> result = {},
+        const std::function<bool(const DesktopWidget*)>& stagedTargetIsCurrent = {});
     /**
      * @brief 执行内部拖拽放置计划。
      * @param sourceList 拖拽源列表
@@ -2698,9 +2898,13 @@ private:
     void PublishCollectionPopupFanBackdrops();
     RECT GetLuaWidgetPanelLayoutRect() const;
     RECT GetLuaWidgetPanelRect() const;
+    bool IsPointOccludedByLuaWidgetPanel(POINT point) const;
     RECT GetLuaWidgetPanelReservedRect() const;
     static constexpr float kLuaWidgetPanelCornerRadius = 18.0f;
     POINT GetLuaWidgetPanelAnimationAnchor(const RECT& panel) const;
+    RECT GetLuaWidgetPanelSlideViewport(RECT panel) const;
+    POINT GetLuaWidgetPanelSlideOffset(const RECT& panel) const;
+    RECT GetLuaWidgetPanelVisualRect() const;
     RECT GetLuaWidgetPanelContentRect() const;
     RECT GetLuaWidgetPanelCloseRect() const;
     void DrawLuaWidgetPanel(
@@ -2730,6 +2934,7 @@ private:
         std::wstring desktopKey;
         std::wstring sourceId;
         std::wstring hostId;
+        std::wstring rendererId;
         std::optional<RECT> inlineBounds;
         POINT anchor{};
         bool knownDirectory = false;
@@ -2744,7 +2949,7 @@ private:
     void AppendFolderPreviewOpenMenuItem(HMENU menu, POINT point, const std::wstring& path);
     bool TryFolderPreviewDoubleClick(POINT point, WPARAM keyState, const std::wstring& menuPath = {});
     bool TryFolderPreviewActivation(POINT point, WPARAM keyState, const std::wstring& menuPath, bool keyboard,
-        std::uint64_t dragRequest = 0);
+        std::uint64_t dragRequest = 0, std::optional<FolderPreviewTarget> rendererTarget = {});
     bool UpdateFolderPreviewDragDwell(POINT point);
     void CancelFolderPreviewDragDwell();
     void ResolveFolderPreviewOverflowDrop(POINT point);
@@ -2897,19 +3102,21 @@ private:
     void OnDockFolderIconLoaded(const std::wstring& iconCacheKey,
         std::uint64_t ticket, HBITMAP source, bool refined);
     void RegisterIconBackdrop(ID2D1RenderTarget* target, RECT frame,
-        float opacity, std::uintptr_t ownerKey, const snowdesktop::IconBeautifySettings* style = nullptr);
+        float opacity, std::uintptr_t ownerKey, const snowdesktop::IconBeautifySettings* style = nullptr,
+        bool shareWidgetBackdrop = false);
     void DrawBeautifiedIconPlate(ID2D1RenderTarget* ctx, RECT rect,
         D2D1_COLOR_F fill, D2D1_COLOR_F border, float strokeWidth, std::uintptr_t ownerKey = 0,
         bool roundedRectangle = false, float opacity = 1.0f);
-    void DrawPrivacyFaIcon(ID2D1DeviceContext* ctx, RECT rect, bool directory);
+    void DrawPrivacyFaIcon(ID2D1DeviceContext* ctx, RECT rect, bool directory,
+        bool useBitmap = true);
     bool DrawDockControlBackground(ID2D1DeviceContext* ctx, RECT rect, int state,
         bool forceWhiteStyle = false, std::uintptr_t ownerKey = 0, HMONITOR dockMonitor = nullptr,
         bool titleGroup = false, float opacity = 1.0f);
     void DrawDockSelectionIndicator(
         ID2D1DeviceContext* ctx, RECT iconRect, bool lightTheme, HMONITOR monitor = nullptr);
     void DrawDockRunningApp(ID2D1DeviceContext* ctx,
-        const DockRunningAppInfo& app, RECT rect, int state, int requestedIconSize = 0,
-        HMONITOR dockMonitor = nullptr);
+        const DockRunningAppInfo& app, RECT rect, int state, int requestedIconSize,
+        HMONITOR dockMonitor, float presence);
     void DrawDockAttentionDot(ID2D1DeviceContext* ctx, RECT iconRect, float opacity = 1.0f);
     /** @brief 将 RECT 转换为 D2D1_RECT_F。 @param r 输入矩形 @return D2D 矩形 */
     static D2D1_RECT_F ToD2DRect(const RECT& r);
@@ -3009,7 +3216,9 @@ private:
     }
     void DrawIconBitmap(ID2D1RenderTarget* target, ID2D1Bitmap* bitmap,
         RECT destination, float opacity = 1.0f,
-        std::uintptr_t ownerKey = 0, bool preserveAspectRatio = true);
+        std::uintptr_t ownerKey = 0, bool preserveAspectRatio = true, bool shareWidgetBackdrop = false);
+    bool DrawLuaCollectionIcon(ID2D1DeviceContext* context, const LuaCollectionIconSource& source,
+        RECT bounds, RECT clip, float opacity, LuaCollectionIconPass pass, ID2D1Bitmap* fallback);
     std::uintptr_t GetD2DIconCacheKey(HBITMAP hbm, bool beautified) const;
     void EraseD2DIconCacheForBitmap(HBITMAP hbm);
     bool ShouldBeautifyIconBitmap(bool iconIsMediaThumbnail) const;
@@ -3090,6 +3299,8 @@ private:
     bool CanRenameWidget(const DesktopWidget& widget) const;
     /** @brief 根据组件类型或 Lua 清单初始化网格尺寸限制。 */
     void ConfigureWidgetGridLimits(DesktopWidget& widget) const;
+    bool ResolveLuaStackGridLimits(DesktopWidget& widget) const;
+    std::optional<GridSpan> ResolveBarWidgetDesktopSpan(const DesktopWidget& widget, const GridPage* page = nullptr) const;
     void CaptureWidgetPackageSource(DesktopWidget& widget) const;
     DesktopWidget BuildNativeStorageWidget(DesktopWidgetType type) const;
     /** @brief 将组件跨度限制在组件声明和当前页面允许的范围内。 */
@@ -3115,6 +3326,12 @@ private:
     DesktopWidget* ResolveLuaWidgetContent(DesktopWidget* widget) const;
     const DesktopWidget* ResolveLuaWidgetContent(const DesktopWidget* widget) const;
     const DesktopWidget& ResolveLuaWidgetFrameOwner(const DesktopWidget& widget) const;
+    const DesktopWidget* ResolveDesktopStackMember(const DesktopWidget& stack) const;
+    bool IsPresentedStackStorage(const DesktopWidget& widget) const;
+    void RefreshDesktopStackStorageProjection();
+    void UpdateDesktopStackStorageDrag();
+    void SetDesktopStackStorageDrag(bool reveal, bool componentDrag = false);
+    bool ResolveStackMemberGridLimits(const DesktopWidget& member, DesktopWidget& limits) const;
     bool IsLuaDesktopSurface(const DesktopWidget& widget) const;
     bool CanStackLuaWidgets(size_t source, size_t target,
         const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr) const;
@@ -3124,12 +3341,16 @@ private:
     bool SelectLuaStackMember(std::wstring stackId, std::wstring memberId);
     bool ScrollLuaWidgetStack(const std::wstring& stackId, int delta);
     bool StepLuaWidgetStack(const std::wstring& stackId, int step);
-    bool ReleaseLuaStackMember(const std::wstring& stackId);
-    bool CommitLuaStackMemberDrag(GridCell targetCell);
-    bool RemoveLuaStackMember(const std::wstring& stackId, POINT screenPoint);
+    bool ReleaseLuaStackMember(const std::wstring& stackId, std::wstring_view expectedMemberId);
+    bool CommitLuaStackMemberDrag(GridCell targetCell, const snowdesktop::lua_stack::MemberDrag* barMember = nullptr);
+    bool RemoveLuaStackMember(const std::wstring& stackId, POINT screenPoint,
+        std::wstring_view expectedMemberId = {});
     bool IsLuaStackIndicatorVisible() const;
+    void PlaceDockStackIndicatorBeyondTooltip(std::wstring_view stackId, RECT screenTooltip);
     bool IsLuaStackIndicatorOccluded(const RECT& bounds) const;
-    void UpdateLuaStackIndicator(POINT point, std::wstring_view changedStack = {});
+    bool IsPointOnLuaDockStackIndicator(POINT point, HMONITOR monitor = nullptr) const;
+    void UpdateLuaStackIndicator(POINT point, std::wstring_view changedStack = {},
+        std::optional<LuaWidgetBarPopupAnchor> dockAnchor = {});
     void HideLuaStackIndicator();
     void InvalidateLuaStackHoverVisibility(const std::wstring& stackId);
     bool HandleLuaStackIndicatorPointer(POINT point, bool pressed);
@@ -3140,6 +3361,9 @@ private:
         std::wstring pressedMember;
         RECT bounds{};
         RECT bridge{};
+        RECT dockTooltip{};
+        std::optional<LuaWidgetBarPopupAnchor> dockAnchor;
+        float scale = 1.f;
         size_t first = 0;
         size_t visibleCount = 0;
         int pitch = 16;
@@ -3149,9 +3373,11 @@ private:
     } luaStackIndicator_;
     snowdesktop::lua_stack::WheelGesture luaStackWheel_;
     snowdesktop::lua_stack::MemberDrag luaStackMemberDrag_;
+    bool revealDesktopStackStorage_ = false;
+    bool revealUnboundStackStorage_ = false;
     void BeginLuaWidgetConsent(POINT screenPoint,
         const std::wstring& packageId,
-        const std::wstring& targetWidgetId);
+        const std::wstring& targetWidgetId, std::function<void()> createOnGrant = {});
     void NotifyLuaWidgetConsentDialogOpened(
         WPARAM sessionId, LPARAM dialogWindow);
     void CompleteLuaWidgetConsent(WPARAM choice, LPARAM sessionId);
@@ -3162,9 +3388,10 @@ private:
      * @param targetSpan 目标跨度
      * @param isMove 是否为移动操作
      */
-    void PlaceWidgetWithDisplacement(size_t widgetIndex, GridCell targetCell, GridSpan targetSpan, bool isMove = false);
+    bool PlaceWidgetWithDisplacement(size_t widgetIndex, GridCell targetCell, GridSpan targetSpan, bool isMove = false);
+    RECT GetWidgetPlacementTargetRect(const DesktopWidget& widget) const;
     size_t HitTestWidgetPairTarget(POINT point, size_t sourceIndex,
-        std::wstring_view sourceGroupId = {}) const;
+        std::wstring_view sourceGroupId = {}, const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr) const;
     std::optional<GridSpan> GetWidgetPairGroupSpan(size_t sourceIndex, size_t targetIndex,
         std::wstring_view sourceGroupId = {}) const;
     bool CommitWidgetPairDrop(size_t sourceIndex, size_t targetIndex,
@@ -3233,7 +3460,8 @@ private:
      */
     void OpenCollectionPopupAt(size_t widgetIndex, POINT anchorPoint,
         const std::wstring& categoryId = L"",
-        bool closingStartedByCurrentPress = false);
+        bool closingStartedByCurrentPress = false,
+        HWND menuReturnForeground = nullptr);
     void OpenDockFolderPopupAt(size_t entryIndex, POINT anchorPoint,
         size_t mappingWidgetIndex = static_cast<size_t>(-1));
     void ClearDockFolderPopupEntries();
@@ -3267,6 +3495,7 @@ private:
     }
     DesktopWidget* GetOpenPopupWidget();
     const DesktopWidget* GetOpenPopupWidget() const;
+    bool IsCollectionPopupForRenderer(const DesktopWidget& owner) const;
     size_t GetPopupItemCount(const DesktopWidget& widget) const;
     ScrollingItemWidget* GetCategorizedPopupView() const;
     ScrollingItemWidget* GetGroupPopupView() const;
@@ -3329,8 +3558,10 @@ private:
         std::optional<size_t> memberIndex =
             std::nullopt);
     /** @brief 关闭集合弹出面板。 */
+    enum class CollectionPopupCloseReason { Dismiss, MouseLeave };
     void CloseCollectionPopup(
-        bool clearSelection = true, bool returnKeyboardFocus = false);
+        bool clearSelection = true, bool returnKeyboardFocus = false,
+        CollectionPopupCloseReason reason = CollectionPopupCloseReason::Dismiss);
     /** Start closing while retaining a passive hover request for revalidation. */
     void BeginCollectionPopupClose(bool clearSelection);
     void FinalizeCloseCollectionPopup();
@@ -3515,6 +3746,9 @@ private:
     size_t HitTestStandaloneWidgetIndex(POINT pt) const;
     /** @brief 显示部件编辑器宿主窗口。 @param widgetIndex 部件索引 */
     void ShowWidgetEditorHost(size_t widgetIndex);
+    void DeleteWidgetFromContextMenu(const std::wstring& widgetId, const std::wstring& packageId,
+        DesktopWidgetType type, POINT screenPoint,
+        std::optional<snowdesktop::WidgetBarPosition> requiredBarPosition = {});
     /**
      * @brief 构建 Lua 桌面快照信息列表。
      * @param selectedOnly 是否仅包含选中项
@@ -3530,6 +3764,10 @@ private:
         const std::string& slotId, const std::vector<Item*>& sourceItems,
         std::size_t targetIndex);
     bool OpenLuaLogicalSlotPicker(const LogicalSlotPickerRequest& request);
+    ScrollingItemWidget* FindLuaCollectionGroup(const std::wstring& rendererId) const;
+    std::vector<LuaCollectionSource> GetLuaCollectionSources(const std::wstring& rendererId) const;
+    bool SelectLuaCollectionSource(const std::wstring& rendererId, std::uint64_t token, std::string_view reference);
+    void ShowLogicalCollectionPopup(const LogicalSlotPickerRequest& request, POINT screenPoint);
     bool IsLuaLogicalSlotPickerOpen() const;
     bool LuaLogicalSlotPickerAccepts(std::string_view kind) const;
     bool LuaLogicalSlotPickerAcceptsType(std::string_view type) const;
@@ -3581,7 +3819,8 @@ private:
      */
     RECT GetFolderEntryRenameRect(size_t widgetIndex, size_t memberIndex) const;
     /** @brief 开始重命名文件夹条目。 @param widgetIndex 部件索引 @param memberIndex 成员索引 */
-    void BeginRenameFolderEntry(size_t widgetIndex, size_t memberIndex);
+    void BeginRenameFolderEntry(size_t widgetIndex, size_t memberIndex,
+        std::optional<RendererRenameAnchor> rendererAnchor = std::nullopt);
     void BeginRenameSearchResult(const std::wstring& path);
     void BeginFolderEntryRenameEditor(const FolderEntry& entry, RECT rect, size_t owner, bool listMode);
     void BeginRenameDockFolderPopupEntry(size_t memberIndex);
@@ -3673,6 +3912,8 @@ private:
     std::unordered_map<std::wstring, std::optional<RECT>> popupDeferredWidgetUpdates_;
     snowdesktop::UiScheduleToken popupDeferredWidgetToken_ = 0;
     bool widgetRuntimeMaintenanceActive_ = false;
+    snowdesktop::UiScheduleToken barWidgetCatalogueTask_ = 0;
+    bool barWidgetCatalogueFilesChanged_ = false;
     std::vector<RECT> desktopWidgetCoverage_;
     std::vector<std::wstring> desktopWidgetCompositionZOrder_;
     std::unordered_map<std::wstring,
@@ -3767,6 +4008,10 @@ private:
             snowdesktop::MenuQuickIcon::FontGlyph;
     };
     std::vector<std::unique_ptr<MenuIconEntry>> menuIconPool_;
+    bool RefreshLuaWidgetContextMenuItems(const std::wstring& widgetId,
+        const std::vector<LuaWidgetMenuItem>& previous, const std::vector<LuaWidgetMenuItem>& updated,
+        std::vector<LuaWidgetMenuItem>& actions, std::vector<std::unique_ptr<MenuIconEntry>>& refreshIcons,
+        std::vector<snowdesktop::modern_menu::Item>& visibleItems);
     class SettingsHostActionsAdapter;
     std::unique_ptr<snowdesktop::SettingsHostActions> settingsHostActions_;
     std::unique_ptr<snowdesktop::SettingsController> settingsController_;
@@ -3793,6 +4038,10 @@ private:
     std::vector<std::wstring> largeIconSettingsKeys_;
     std::uint64_t largeIconSessionSerial_ = 0;
     std::unique_ptr<snowdesktop::LargeIconAssets> largeIconAssets_;
+    std::unordered_map<std::uint64_t, std::uint64_t> luaGameArtworkRequests_;
+    snowdesktop::LargeIconAssets& LargeIconAssetService();
+    bool RequestLuaGameArtwork(std::uint64_t task, const LuaGameArtworkRequest& artwork);
+    bool CancelLuaGameArtwork(std::uint64_t task);
     std::shared_ptr<IconLibraryHostState> iconLibraryState_;
     struct LargeIconRuntime
     {
@@ -3855,6 +4104,7 @@ private:
         std::vector<std::string> requestedNetworkDomains;
         ULONGLONG startedAt = 0;
         HWND dialogWindow = nullptr;
+        std::function<void()> createOnGrant;
     };
     std::optional<PendingLuaWidgetConsent> pendingLuaWidgetConsent_;
     std::uint64_t nextLuaWidgetConsentSessionId_ = 0;
@@ -3882,6 +4132,8 @@ private:
     PersonalizationSettings collectionPopupAppearance_ =
         MakeCollectionPopupAppearancePreset(kAppearancePresetDark);
     bool desktopIconsHidden_ = false;
+    // Engaged while a drag temporarily shows hidden desktop items.
+    std::optional<bool> restoreDesktopIconsHiddenAfterDrag_;
     snowdesktop::desktop_idle_hide::State desktopIdleHide_;
     bool showHiddenHint_ = false;
     DWORD hiddenHintStartTick_ = 0;
@@ -3939,6 +4191,8 @@ private:
     std::unique_ptr<DockWindowPreview> dockWindowPreview_;
     std::unique_ptr<DockWindowTransition>
         dockWindowTransition_;
+    std::unique_ptr<snowdesktop::WindowEdgeReveal> windowEdgeReveal_;
+    std::optional<POINT> windowEdgeRevealPress_;
     std::unique_ptr<DockExternalMinimize> dockExternalMinimize_;
     bool dockWindowTransitionLayerUpdateActive_ = false;
     struct DockLaunchBounceState
@@ -3953,6 +4207,7 @@ private:
     DockPreviewHoverController dockWindowPreviewHover_;
     std::wstring dockWindowPreviewKey_;
     DockAppIdentity dockWindowPreviewIdentity_;
+    HMONITOR dockWindowPreviewRunningAreaMonitor_ = nullptr;
     RECT dockWindowPreviewAnchorScreen_{};
     RECT dockWindowPreviewActionAnchorScreen_{};
     DWORD systemTaskbarBackdropRefreshTick_ = 0;
@@ -3977,6 +4232,9 @@ private:
     bool windowObservationInProgress_ = false;
     HWND desktopOcclusionWindow_ = nullptr;
     std::unordered_map<HWND, RECT> desktopOccluders_;
+    std::unordered_map<HWND, DWORD> pendingDesktopBackdropMoves_;
+    bool desktopBackdropMovementPosted_ = false;
+    ULONGLONG lastDesktopBackdropTraceTick_ = 0;
     std::uint64_t monitorSceneRevision_ = 0;
     std::uint64_t taskbarAppliedMonitorSceneRevision_ = 0;
     DWORD taskbarObservedShellRevision_ = 0;
@@ -3986,6 +4244,11 @@ private:
     DWORD dockRunningWindowsRefreshTick_ = 0;
     snowdesktop::dock_window_thumbnail::ThumbnailCache dockWindowThumbnails_;
     snowdesktop::UiScheduleToken dockDiscoveryRetryToken_ = 0;
+    snowdesktop::UiScheduleToken reservedLayerCheckToken_ = 0;
+    snowdesktop::UiScheduleToken reservedLayerSettleToken_ = 0;
+    bool reservedLayerStartupChecksStarted_ = false;
+    ULONGLONG reservedLayerCheckCooldownUntil_ = 0;
+    bool reservedLayerCheckActive_ = false;
     double dockDiscoveryDeferUntil_ = 0.0;
     bool dockProcessSnapshotPending_ = false;
     double dockProcessSnapshotTime_ = 0.0;
@@ -4016,6 +4279,7 @@ private:
     size_t dockPressedEntry_ = static_cast<size_t>(-1);
     size_t dockPressedFrequentItem_ = static_cast<size_t>(-1);
     std::wstring dockPressedRunningAppKey_;
+    std::optional<DockMiddleClickEntry> dockPressedMiddleClickEntry_;
     std::shared_ptr<DockRunningDragState> dockRunningDrag_;
     std::uint64_t dockRunningDragSerial_ = 0;
     snowdesktop::dock_window_rules::DockClickAction
@@ -4107,11 +4371,16 @@ private:
     bool keyboardNavFileGroupCategoryTabs_ = false;
     int navHoverSide_ = 0;
     bool navHotEdgeHover_ = false;
+    bool navHotEdgeCreatesPage_ = false;
+    std::unordered_set<std::wstring> temporaryDragPageGuides_;
+    snowdesktop::UiScheduleToken dragPageCleanupToken_ = 0;
     bool navHotEdgeHintVisible_ = false;
     snowdesktop::NativeTooltip navHotEdgeTooltip_;
     snowdesktop::NativeTooltip dockTitleTooltip_;
     snowdesktop::NativeTooltip pageNotifyTooltip_;
     snowdesktop::NativeTooltip luaWidgetTooltip_;
+    unsigned luaTooltipPressDepth_ = 0;
+    bool luaTooltipSyncPending_ = false;
     snowdesktop::InlineTooltipBackdrop hiddenHintBackdrop_;
     snowdesktop::InlineTooltipBackdrop widgetAddedHintBackdrop_;
     snowdesktop::UiScheduleToken navHotEdgeHintToken_ = 0;
@@ -4163,6 +4432,25 @@ private:
     HWND dragPreviewHwnd_ = nullptr;
     HWND floatingDockHotkeyHwnd_ = nullptr;
     HWND desktopPassthroughHotkeyHwnd_ = nullptr;
+    struct GameModeRuntime
+    {
+        bool manual = false;
+        bool active = false;
+        GameModeTrigger trigger = GameModeTrigger::None;
+        bool dockMasked = false;
+        bool informationMasked = false;
+        bool reclaimResources = false;
+        ULONGLONG reclaimAt = 0;
+        RECT hoveredPauseButton{};
+        bool refreshQueued = false;
+        bool hotkeyRegistered = false;
+        UINT hotkeyModifiers = 0;
+        UINT hotkeyVirtualKey = 0;
+        DWORD suppressedProcess = 0;
+        HWND observedWindow = nullptr;
+        DWORD observedProcess = 0;
+        std::wstring executable;
+    } gameMode_;
     HWND floatingDockEdgeSwipeHwnd_ = nullptr;
     snowdesktop::LowLevelMouseHook floatingDockEdgeSwipeMouseHook_;
     inline static std::atomic<bool>
@@ -4288,7 +4576,9 @@ private:
     bool floatingPopupDropTargetRegistered_ = false;
     snowdesktop::LowLevelMouseHook floatingPopupMouseHook_;
     std::uint32_t floatingPopupMouseHookGeneration_ = 0;
+    std::optional<std::uint32_t> dockCollectionMouseLeaveGeneration_;
     DWORD floatingPopupPointerGenerationStartedAt_ = 0;
+    HWND collectionPopupMenuReturnForeground_ = nullptr;
     inline static std::atomic<HWND>
         floatingPopupMouseHookNotificationWindow_{ nullptr };
     inline static std::atomic<std::uint32_t>
@@ -4306,7 +4596,10 @@ private:
     // and its DirectComposition target after TaskbarCreated instead of
     // trusting a child HWND that Windows may have reparented automatically.
     bool explorerDesktopRecreatePending_ = false;
+    bool desktopHostRecoveryInProgress_ = false;
     DWORD desktopHostExplorerProcessId_ = 0;
+    DWORD observedExplorerProcessId_ = 0;
+    std::unique_ptr<snowdesktop::ExplorerRecoveryOverlay> explorerRecovery_;
     bool exitRequested_ = false;
     std::unique_ptr<snowdesktop::single_instance::PreparedRestart> preparedRestart_;
     bool startupInitializationComplete_ = false;
@@ -4323,6 +4616,7 @@ private:
     bool desktopPassthroughHotkeyRegistered_ = false;
     bool desktopPassthroughActive_ = false;
     snowdesktop::DesktopPassthroughIndicator desktopPassthroughIndicator_;
+    snowdesktop::DesktopModifierPassthrough desktopModifierPassthrough_;
     bool updatingDisplayTopology_ = false;
     bool displayTopologyWindowSyncPending_ = false;
     std::wstring displayTopologySignature_;
@@ -4374,6 +4668,50 @@ private:
 
     /** @name 拖拽状态 */
     /** @{ */
+    struct BarWidgetPointerPress
+    {
+        std::wstring id;
+        HWND window = nullptr;
+        POINT start{};
+        UINT buttonMask = 0;
+        bool dragging = false;
+        POINT lastPoint{};
+        std::wstring contentId;
+        snowdesktop::lua_stack::MemberDrag memberDrag{};
+        snowdesktop::lua_stack::MemberDrag desktopMemberDrag{};
+        // Engaged during a split preview, even if its replacement cannot be loaded.
+        std::optional<std::wstring> retainedStackMemberId{};
+        DWORD pressTime = 0;
+        bool doubleClick = false;
+
+        const std::wstring& DraggedId() const { return memberDrag.Armed() ? contentId : id; }
+        const snowdesktop::lua_stack::MemberDrag* Member() const { return memberDrag.Armed() ? &memberDrag : nullptr; }
+        const std::wstring& DesktopDraggedId() const { return DesktopMember() ? contentId : id; }
+        const snowdesktop::lua_stack::MemberDrag* DesktopMember() const
+        {
+            if (const auto* member = Member()) return member;
+            return desktopMemberDrag.Armed() ? &desktopMemberDrag : nullptr;
+        }
+    };
+    BarWidgetPointerPress barWidgetPointer_;
+    struct BarWidgetClick
+    {
+        HWND window = nullptr;
+        std::wstring id;
+        std::wstring contentId;
+        DWORD pressTime = 0;
+    };
+    BarWidgetClick lastBarWidgetClick_;
+    std::optional<snowdesktop::BarWidgetDropTarget> barWidgetDrop_;
+    snowdesktop::BarWidgetDropCapabilities barWidgetDropGuides_;
+    std::optional<GridCell> barWidgetDesktopDropCell_;
+    std::wstring barWidgetDesktopStackTarget_;
+    bool barWidgetDesktopPreview_ = false;
+    bool barWidgetRevealHidden_ = false;
+    snowdesktop::UiScheduleToken barWidgetRevealTracker_ = 0;
+    bool barWidgetRefreshScheduled_ = false;
+    std::unordered_set<std::wstring> dockWidgetRefreshPending_;
+    std::unordered_set<std::wstring> statusBarRefreshPending_;
     DragSession dragSession_;
     bool dragIconsOnly_ = false;
     DragDropController dragDropController_{dragSession_};
@@ -4381,6 +4719,7 @@ private:
     mutable snowdesktop::desktop_drop_cache::
         BestCellEntry bestDropCellCache_;
     std::uint64_t presentedDragFeedbackRevision_ = 0;
+    bool presentedGridOutsidePopup_ = false;
     int presentedDragNavHoverSide_ = 0;
     int presentedDragNavHintSide_ = 0;
     RECT presentedDragNavHintBounds_{};
@@ -4408,6 +4747,8 @@ private:
     /** @name 部件拖拽/缩放状态 */
     /** @{ */
     size_t mouseDownWidgetIndex_ = static_cast<size_t>(-1);
+    // Native group popups share the owner's index with the Lua desktop face.
+    bool luaDesktopContentPressed_ = false;
     bool draggingWidget_ = false;
     bool resizingWidget_ = false;
     enum class WidgetAction { None, PendingMove, PendingResize, Move, Resize };
@@ -4679,10 +5020,12 @@ private:
     std::wstring interactionPinnedWidgetId_;
     /** @brief 开始重命名选中的项。 */
     void BeginRenameSelected(
-        std::optional<RECT> dockRenameAnchor = std::nullopt);
-    bool BeginDockAnchoredRename(
+        std::optional<RECT> dockRenameAnchor = std::nullopt,
+        std::optional<RendererRenameAnchor> rendererAnchor = std::nullopt);
+    enum class RenameAnchorSide { Dock, Above, Below };
+    bool BeginAdjacentRename(
         const std::wstring& text, RECT anchorClient,
-        int selectionEnd);
+        int selectionEnd, RenameAnchorSide side = RenameAnchorSide::Dock, const std::wstring& ownerId = {});
     /** @brief 提交或取消重命名操作。 @param cancel true 取消，false 提交 */
     void CommitRename(bool cancel);
     bool QueueRename(snowdesktop::ShellRenameRequest request);
@@ -4826,6 +5169,7 @@ private:
         POINT anchorPoint{};
         std::wstring categoryId;
         std::wstring dockSourceId;
+        HWND menuReturnForeground = nullptr;
     };
     std::optional<PendingCollectionPopupOpenRequest>
         pendingCollectionPopupOpen_;
@@ -4896,6 +5240,7 @@ private:
     bool luaWidgetPanelFinalizing_ = false;
     std::optional<LuaWidgetPanelRequest>
         pendingLuaWidgetPanelOpen_;
+    std::function<void()> pendingNativeBarPanelOpen_;
     /** @} */
 
     /** @name 快速导航 */

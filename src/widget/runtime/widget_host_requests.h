@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,25 @@ struct LuaDesktopItemInfo
     bool selected = false;  ///< 当前是否处于选中状态
 };
 
+struct LuaGameArtworkRequest
+{
+    std::uint32_t steamAppId = 0;
+    std::string epicGameId;
+    std::string steamGridDbAsset;
+    std::wstring itemTarget;
+    bool portrait = true;
+    int maxDimension = 768;
+};
+
+struct LuaCollectionIconSource
+{
+    std::wstring key;
+    std::wstring folderWidgetId;
+    std::size_t folderIndex = 0;
+};
+
+enum class LuaCollectionIconPass { Paint, Rear, Sample, Depth };
+
 /**
  * @struct LuaInlineTextEditRequest
  * @brief 内联文本编辑请求，由 Lua 脚本发起，宿主编排文本输入
@@ -49,6 +69,15 @@ struct LuaInlineTextEditRequest
     float fontSize = 15.0f;  ///< 编辑框字号（像素，默认 15）
 };
 
+enum class DockPosition;
+
+struct LuaWidgetBarPopupAnchor
+{
+    RECT bounds{}; // Desktop client pixels.
+    DockPosition edge{};
+    HWND owner = nullptr;
+};
+
 struct LuaWidgetPanelRequest
 {
     std::wstring widgetId;
@@ -57,6 +86,7 @@ struct LuaWidgetPanelRequest
     std::string placement = "auto";
     std::string anchorKey;
     std::string desktopOpenerKey;
+    std::string barOpenerKey;
     RECT anchorRect{};
     bool hasAnchor = false;
     bool showHeader = true;
@@ -67,6 +97,12 @@ struct LuaWidgetPanelRequest
     bool modal = false;
     bool desktopGesture = false;
     bool panelGesture = false;
+    bool focusOnOpen = true;
+    bool statusBarPanel = false;
+    HMONITOR statusBarMonitor = nullptr;
+    UINT statusBarDpi = 0;
+    std::optional<DockPosition> barPopupEdge;
+    HWND barPopupOwner = nullptr;
 };
 
 struct LogicalSlotPickerRequest
@@ -79,6 +115,7 @@ struct LogicalSlotPickerRequest
     std::vector<std::string> accepts;
     std::string referenceType;
     std::size_t targetIndex = 0;
+    bool showCollection = false;
 };
 
 namespace snowdesktop::widget_runtime

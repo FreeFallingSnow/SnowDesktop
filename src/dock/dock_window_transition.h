@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "ui/render/ui_animation_scheduler.h"
+#include "desktop/window_edge_slide_geometry.h"
 #include "dock_genie_rules.h"
 #include "dock_window_shared_thumbnail.h"
 
@@ -132,8 +133,20 @@ public:
         HWND sourceWindow, RECT dockRect,
         RestoreCallback restoreCallback,
         HWND keepBelowWindow = nullptr);
+    static constexpr int DesktopEdgeSlideEffect = 5;
+    inline static constexpr wchar_t DesktopDockStackReadyProperty[] = L"SnowDesktop.Dock.DesktopStackReady";
+    using DesktopSlideDestinationProvider = std::function<
+        std::optional<snowdesktop::window_edge_slide::Destination>(RECT, std::span<const RECT>)>;
     bool StartExternalMinimize(HWND sourceWindow, RECT dockRect, DWORD deadline,
-        HWND keepBelowWindow = nullptr);
+        HWND keepBelowWindow = nullptr, const DesktopSlideDestinationProvider& desktopDestination = {},
+        bool prepareForShowDesktop = false);
+    bool StartExternalRestore(HWND sourceWindow, DWORD deadline,
+        const DesktopSlideDestinationProvider& desktopDestination, RECT dockRect = {});
+    bool ReverseShowDesktop(DockWindowTransitionDirection direction, DWORD deadline, bool slideToEdge);
+    bool IsWaitingForShowDesktopDockStack() const noexcept { return awaitingShowDesktopDockStack_; }
+    std::optional<LARGE_INTEGER> BeginDesktopSlideOut(LARGE_INTEGER beginTime);
+    bool HasDesktopSlideSource() const;
+    bool WithdrawPendingMinimize();
     struct AnimationPreferences { int effect, position; };
     void SetAnimationPreferencesProvider(std::function<AnimationPreferences(const RECT&)> provider)
     {
@@ -151,7 +164,7 @@ public:
     {
         presentationCallback_ = std::move(callback);
     }
-    void SetOcclusionRectsProvider(std::function<std::vector<RECT>()> provider)
+    void SetOcclusionRectsProvider(std::function<std::vector<RECT>(const RECT&)> provider)
     {
         occlusionRectsProvider_ = std::move(provider);
     }
@@ -167,6 +180,7 @@ public:
     // Settings changes must preserve pending native minimize/restore intent.
     void CompleteImmediately();
     bool IsActive() const;
+    bool IsFinishing() const noexcept { return finishing_; }
     bool RequiresNativeAnimationFallback() const noexcept { return nativeFallbackRequested_; }
     bool IsActiveFor(HWND window) const;
     bool IsPresentationWindow(HWND window) const noexcept;
@@ -190,7 +204,7 @@ private:
     struct PresentationBarrier;
     struct RestoreCloak;
     struct RetiredScene;
-    enum class RestorePresentationPhase { None, PreparedImage, AlignedImage, ExposedSource, TransparentOverlay };
+    enum class RestorePresentationPhase { None, BuildingImage, PreparedImage, AlignedImage, ExposedSource, TransparentOverlay };
     static constexpr ULONGLONG kAnimationDurationMs = 240;
     static constexpr ULONGLONG
         kMinimumReverseDurationMs = 80;
@@ -209,30 +223,36 @@ private:
         HWND sourceWindow, RECT dockRect,
         DockWindowTransitionDirection direction,
         RestoreCallback restoreCallback,
-        HWND keepBelowWindow);
+        HWND keepBelowWindow, DWORD nativeDeadline = 0,
+        const DesktopSlideDestinationProvider& desktopDestination = {},
+        bool prepareForShowDesktop = false);
     bool Reverse(
         DockWindowTransitionDirection direction,
-        RestoreCallback restoreCallback);
+        RestoreCallback restoreCallback, DWORD showDesktopDeadline = 0, bool restoredGeometryReady = false);
+    bool BeginRestoreReversal(RestoreCallback restoreCallback, DWORD showDesktopDeadline = 0);
+    bool AwaitReverseGeometry(double now);
+    bool ScheduleShowDesktopDockStack(DWORD deadline);
     bool ResolveVisibleWindowRect(HWND window, RECT& rect) const;
+    RECT ResolveTransitionAnchor() const noexcept;
     bool ResolveRestoreWindowRect(HWND window, RECT& rect) const;
     bool EnsureCompositionVisuals();
-    bool CreateSharedWindowImage();
+    bool CreateSharedWindowImage(bool staged = false);
     bool UsesCompositionImage() const noexcept
     {
         return compositionSharedWindowActive_;
     }
-    bool CreateGenieStrips();
-    bool CreateAttractionMesh();
+    bool CreateGenieStrips(double deadline);
+    bool CreateAttractionMesh(double deadline);
     bool ApplyGenieFrame(double progress, BYTE opacity);
     bool ApplyAttractionFrame(double collapsed, BYTE opacity);
     void ClearGenieStrips();
     bool StartGenieTimeline();
     bool StartAttractionTimeline();
     RECT ResolveImageHostRect() const;
-    bool StartCompositionTimeline(bool opacityOnly = false);
-    bool CommitCompositionTimeline(std::span<IDCompositionAnimation* const> animations);
-    bool ScheduleAnimationWake();
-    bool ApplyFrame(double progress);
+    bool StartCompositionTimeline(bool opacityOnly, LARGE_INTEGER beginTime);
+    bool CommitCompositionTimeline(std::span<IDCompositionAnimation* const> animations, LARGE_INTEGER beginTime = {});
+    bool ScheduleAnimationWake(LARGE_INTEGER beginTime = {});
+    bool ApplyFrame(double progress, bool render = true);
     bool ApplyOcclusion(const RECT& hostBounds);
     void LogPresentation(int requestedEffect,
         const wchar_t* fallbackStage);
@@ -240,8 +260,9 @@ private:
     bool OnAnimationFrame(double nowMilliseconds);
     void RequestRestoreForAnimation();
     bool PrepareRestoredWindow(double nowMilliseconds);
+    void AdvanceRestoreImageBuild(double nowMilliseconds);
     bool BeginPresentationBarrier(RestorePresentationPhase phase);
-    bool AcquireSourceCloak();
+    bool AcquireSourceCloak(bool nativeRestorePending = false);
     bool BeginRestoreCloak();
     static void CALLBACK RunRestoreCloak(PTP_CALLBACK_INSTANCE instance, void* context);
     bool PrepareMinimizePresentation(double nowMilliseconds);
@@ -265,13 +286,15 @@ private:
     snowdesktop::UiScheduleToken animationToken_ = 0;
     HWND hwnd_ = nullptr;
     bool presenting_ = false;
+    bool finishing_ = false;
+    bool followSourceStack_ = false;
     std::function<void(HWND)> presentationCallback_;
     MinimizeTargetProvider minimizeTargetProvider_;
     std::function<void(const MinimizeTarget&)> minimizeCompletedCallback_;
     snowdesktop::dock_minimize_completion::Pending pendingMinimizes_;
     snowdesktop::UiScheduleToken minimizeObservationToken_ = 0;
     bool pollingMinimizeObservation_ = false;
-    std::function<std::vector<RECT>()> occlusionRectsProvider_;
+    std::function<std::vector<RECT>(const RECT&)> occlusionRectsProvider_;
     std::function<void(const wchar_t*)> diagnosticCallback_;
     RECT occlusionHostBounds_{};
     std::vector<RECT> occlusionRects_;
@@ -317,9 +340,19 @@ private:
     RECT toRect_{};
     RECT windowRect_{};
     RECT dockRect_{};
+    RECT desktopSlideAnchor_{};
+    double desktopSlideTangent_ = 0.0;
     std::vector<RECT> animationMonitorRects_;
     bool nativeFallbackRequested_ = false;
     bool externalMinimize_ = false;
+    bool awaitingSlideOutPresentation_ = false;
+    bool awaitingShowDesktopDockStack_ = false;
+    struct PendingRestoreReversal
+    {
+        DWORD showDesktopDeadline = 0;
+        std::optional<std::function<void(HWND)>> minimizeRequest;
+    };
+    std::optional<PendingRestoreReversal> pendingRestoreReversal_;
     bool awaitingMinimizePresentation_ = false;
     bool pendingExternalRestore_ = false;
     RECT minimizeSourceWindowRect_{};

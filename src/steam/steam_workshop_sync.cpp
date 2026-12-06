@@ -6,29 +6,11 @@
 #include "steam_workshop_sync.h"
 
 #include <algorithm>
+#include <iterator>
 #include <unordered_set>
 
 namespace snowdesktop::widget
 {
-namespace
-{
-bool DigitsOnly(std::string_view value)
-{
-    return !value.empty() && std::all_of(value.begin(), value.end(),
-        [](unsigned char character)
-        {
-            return character >= '0' && character <= '9';
-        });
-}
-}
-
-std::string SteamPublishedFileId(std::string_view externalItemId)
-{
-    const std::size_t separator = externalItemId.find('@');
-    const std::string_view id = externalItemId.substr(0, separator);
-    return DigitsOnly(id) ? std::string(id) : std::string{};
-}
-
 std::unordered_map<std::string, std::string>
 BuildSteamWorkshopPackageAssociations(
     const SteamWorkshopSubscriptionSnapshot& snapshot)
@@ -78,10 +60,16 @@ void ResolveSteamWorkshopSubscriptionRemovals(
     const std::unordered_set<std::string> current(
         snapshot.subscribedPublishedFileIds.begin(),
         snapshot.subscribedPublishedFileIds.end());
+    const std::unordered_set<std::string> unverified(
+        snapshot.unverifiedPublishedFileIds.begin(),
+        snapshot.unverifiedPublishedFileIds.end());
     std::unordered_set<std::string> subscribedByOtherAccounts;
     for (const auto& [accountId, itemIds] : history)
     {
-        if (accountId == snapshot.activeSteamAccountId) continue;
+        // Complete lists already contribute to the current aggregate. A stale
+        // history for a readable account must not veto removal.
+        if (accountId == snapshot.activeSteamAccountId ||
+            snapshot.verifiedAccountSubscriptions.contains(accountId)) continue;
         subscribedByOtherAccounts.insert(itemIds.begin(), itemIds.end());
     }
     // Once this account has a baseline, recover managed identities omitted by
@@ -116,6 +104,7 @@ void ResolveSteamWorkshopSubscriptionRemovals(
     for (const auto& publishedFileId : candidates)
     {
         if (!current.contains(publishedFileId) &&
+            !unverified.contains(publishedFileId) &&
             !subscribedByOtherAccounts.contains(publishedFileId) &&
             ((snapshot.authoritative && !snapshot.partial) ||
                 (readableRemovals.contains(publishedFileId) &&
@@ -137,24 +126,18 @@ std::vector<std::string> BuildSteamWorkshopSubscriptionHistory(
     const SteamWorkshopSubscriptionSnapshot& snapshot,
     const SteamWorkshopSubscriptionHistory& history)
 {
+    const auto account = snapshot.verifiedAccountSubscriptions.find(snapshot.activeSteamAccountId);
+    if (account != snapshot.verifiedAccountSubscriptions.end())
+        return account->second;
+
     std::unordered_set<std::string> remembered;
-    if (!snapshot.authoritative || snapshot.partial)
-        if (const auto previous = history.find(snapshot.activeSteamAccountId);
-            previous != history.end())
-            remembered.insert(previous->second.begin(), previous->second.end());
-    remembered.insert(snapshot.subscribedPublishedFileIds.begin(),
-        snapshot.subscribedPublishedFileIds.end());
-    for (const auto& id : snapshot.confirmedUnsubscribedPublishedFileIds)
-        if (std::find(snapshot.subscribedPublishedFileIds.begin(),
-                snapshot.subscribedPublishedFileIds.end(), id) ==
-            snapshot.subscribedPublishedFileIds.end())
-            remembered.erase(id);
-    if (snapshot.authoritative || snapshot.partial)
-        for (const auto& id : snapshot.explicitlyUnsubscribedPublishedFileIds)
-            if (std::find(snapshot.subscribedPublishedFileIds.begin(),
-                    snapshot.subscribedPublishedFileIds.end(), id) ==
-                snapshot.subscribedPublishedFileIds.end())
-                remembered.erase(id);
+    if (const auto previous = history.find(snapshot.activeSteamAccountId); previous != history.end())
+        remembered.insert(previous->second.begin(), previous->second.end());
+    for (const auto& [id, accounts] : snapshot.subscriberAccountIds)
+        if (std::find(accounts.begin(), accounts.end(), snapshot.activeSteamAccountId) != accounts.end())
+            remembered.insert(id);
+    for (const auto& id : snapshot.explicitlyUnsubscribedPublishedFileIds)
+        remembered.erase(id);
     std::vector<std::string> result(remembered.begin(), remembered.end());
     std::sort(result.begin(), result.end());
     return result;
@@ -173,31 +156,32 @@ SteamLibrarySubscriptions BuildSteamWorkshopLibraryHistory(
     if (snapshot.authoritative && !snapshot.partial &&
         !snapshot.librarySubscriptions.empty())
         result.clear();
-    for (const auto& [library, subscriptions] : snapshot.librarySubscriptions)
-        result[library] = subscriptions;
     const auto current = BuildSteamWorkshopSubscriptionHistory(snapshot, {});
     const std::unordered_set<std::string> subscribed(current.begin(), current.end());
+    for (const auto& [library, subscriptions] : snapshot.librarySubscriptions)
+    {
+        auto& attributed = result[library];
+        attributed.clear();
+        std::copy_if(subscriptions.begin(), subscriptions.end(), std::back_inserter(attributed),
+            [&](const auto& id) { return subscribed.contains(id); });
+    }
+    const bool verified = snapshot.verifiedAccountSubscriptions.contains(snapshot.activeSteamAccountId);
     // Explicit removals clear all remembered origins, including a library that
     // is currently unavailable. Complete global queries also retire stale IDs.
     for (auto& [library, subscriptions] : result)
     {
         (void)library;
         std::erase_if(subscriptions, [&](const auto& id) {
-            if (std::find(snapshot.subscribedPublishedFileIds.begin(),
-                    snapshot.subscribedPublishedFileIds.end(), id) !=
-                snapshot.subscribedPublishedFileIds.end())
+            if (subscribed.contains(id))
                 return false;
-            return (snapshot.authoritative && !snapshot.partial && !subscribed.contains(id)) ||
-                std::find(snapshot.confirmedUnsubscribedPublishedFileIds.begin(),
-                    snapshot.confirmedUnsubscribedPublishedFileIds.end(), id) !=
-                    snapshot.confirmedUnsubscribedPublishedFileIds.end() ||
+            return verified || (snapshot.authoritative && !snapshot.partial) ||
                 std::find(snapshot.explicitlyUnsubscribedPublishedFileIds.begin(),
                     snapshot.explicitlyUnsubscribedPublishedFileIds.end(), id) !=
                     snapshot.explicitlyUnsubscribedPublishedFileIds.end();
         });
     }
-    // A failed uninstall must retain its origin for the next scoped retry even
-    // when Steam has already removed its detail entry from the local manifest.
+    // Per-account membership can disappear before the aggregate ACF row does.
+    // Keep known origins for installed items until local removal succeeds.
     if (const auto account = history.find(snapshot.activeSteamAccountId);
         account != history.end())
     {
@@ -206,12 +190,7 @@ SteamLibrarySubscriptions BuildSteamWorkshopLibraryHistory(
             if (package.builtin || package.development ||
                 package.source.providerId != "steam-workshop") continue;
             const auto id = SteamPublishedFileId(package.source.externalItemId);
-            if (std::find(snapshot.explicitlyUnsubscribedPublishedFileIds.begin(),
-                    snapshot.explicitlyUnsubscribedPublishedFileIds.end(), id) ==
-                    snapshot.explicitlyUnsubscribedPublishedFileIds.end() &&
-                std::find(snapshot.confirmedUnsubscribedPublishedFileIds.begin(),
-                    snapshot.confirmedUnsubscribedPublishedFileIds.end(), id) ==
-                    snapshot.confirmedUnsubscribedPublishedFileIds.end()) continue;
+            if (subscribed.contains(id)) continue;
             for (const auto& [library, subscriptions] : account->second)
                 if (std::find(subscriptions.begin(), subscriptions.end(), id) != subscriptions.end())
                 {
@@ -226,7 +205,8 @@ SteamLibrarySubscriptions BuildSteamWorkshopLibraryHistory(
 
 SteamWorkshopSyncPlan BuildSteamWorkshopSyncPlan(
     const std::vector<InstalledPackage>& installed,
-    const SteamWorkshopSubscriptionSnapshot& snapshot)
+    const SteamWorkshopSubscriptionSnapshot& snapshot,
+    const SteamWorkshopOfflineUninstalls& offlineUninstalls)
 {
     SteamWorkshopSyncPlan plan;
     if (!snapshot.CanSynchronize()) return plan;
@@ -234,13 +214,9 @@ SteamWorkshopSyncPlan BuildSteamWorkshopSyncPlan(
     const std::unordered_set<std::string> subscribed(
         snapshot.subscribedPublishedFileIds.begin(),
         snapshot.subscribedPublishedFileIds.end());
-    std::unordered_set<std::string> explicitlyUnsubscribed(
-        snapshot.confirmedUnsubscribedPublishedFileIds.begin(),
-        snapshot.confirmedUnsubscribedPublishedFileIds.end());
-    if (snapshot.authoritative || snapshot.partial)
-        explicitlyUnsubscribed.insert(
-            snapshot.explicitlyUnsubscribedPublishedFileIds.begin(),
-            snapshot.explicitlyUnsubscribedPublishedFileIds.end());
+    const std::unordered_set<std::string> explicitlyUnsubscribed(
+        snapshot.explicitlyUnsubscribedPublishedFileIds.begin(),
+        snapshot.explicitlyUnsubscribedPublishedFileIds.end());
     std::unordered_set<std::string> scheduledRemoval;
     for (const auto& package : installed)
     {
@@ -261,7 +237,6 @@ SteamWorkshopSyncPlan BuildSteamWorkshopSyncPlan(
         }
     }
 
-    if (!snapshot.authoritative && !snapshot.partial) return plan;
     std::unordered_set<std::string> plannedPackages;
     for (const auto& available : snapshot.installable)
     {
@@ -269,6 +244,10 @@ SteamWorkshopSyncPlan BuildSteamWorkshopSyncPlan(
             SteamPublishedFileId(available.source.externalItemId);
         if (available.source.providerId != "steam-workshop" ||
             publishedFileId.empty() || !subscribed.contains(publishedFileId))
+            continue;
+        if (offlineUninstalls.contains(publishedFileId) &&
+            !std::binary_search(snapshot.onlineRestorePublishedFileIds.begin(),
+                snapshot.onlineRestorePublishedFileIds.end(), publishedFileId))
             continue;
         if (!plannedPackages.insert(available.manifest.id).second)
         {

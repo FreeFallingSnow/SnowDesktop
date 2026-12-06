@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/tray/desktop_icon_visibility_menu.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_transition.h"
 #include "diagnostics/diagnostic_log.h"
@@ -275,10 +276,20 @@ void DesktopApp::DrainBackgroundShellWork()
 {
     layoutSaveQueue_.Drain();
     if (exitRequested_ || compositionPaintInProgress_ || floatingPopupCompositionPaintInProgress_ || reloading_ ||
-        HasActiveContextMenuSession() ||
         !pendingRenames_.empty() ||
         (dockWindowTransition_ && dockWindowTransition_->IsActive()))
         return; // The maintenance timer retries after the interaction fence.
+    if (HasActiveContextMenuSession())
+    {
+        if (snowdesktop::tray_context_menu::AllowsDesktopIconRefresh(snowdesktop::modern_menu::ActiveRootWindow()))
+        {
+            // The tray menu's refresh timer can submit a read while open.
+            // Deliver that read and desktop icon pixels through the same fence.
+            shellModelWork_.Drain(std::chrono::milliseconds(4), L"desktop-read");
+            iconWork_.DrainImages(std::to_wstring(iconLoadSerial_) + L"\nD\n");
+        }
+        return;
+    }
     if (renameController_.IsActive())
     {
         // Pixels can update in place while shortcut classification and folder
@@ -755,6 +766,7 @@ void DesktopApp::SetSoftwareDesktopEnabled(bool enabled, bool persist)
 {
     const bool wasEnabled = customDesktopVisible_;
     dockDragDesktopRevealed_ = false; // An explicit setting supersedes a temporary reveal.
+    restoreDesktopIconsHiddenAfterDrag_.reset();
     generalSettings_.softwareDesktopEnabled = enabled;
     if (persist)
         SaveGeneralSettings(GetGeneralSettingsPath().c_str(), generalSettings_);
@@ -838,10 +850,17 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
 void DesktopApp::RevealSoftwareDesktopForDockDrag(POINT clientPoint)
 {
     if (customDesktopVisible_ || desktopPassthroughActive_ ||
-        explorerDesktopRecreatePending_ || !dragSession_.IsActive()) return;
-    auto* source = dragSession_.Source();
+        explorerDesktopRecreatePending_) return;
+    bool fromDockBarWidget = false;
+    if (CanMoveBarWidgetToDesktopPage())
+    {
+        const auto owner = FindWidgetIndexById(barWidgetPointer_.id);
+        fromDockBarWidget = owner < widgets_.size() &&
+            snowdesktop::IsDockWidgetPosition(widgets_[owner].barPlacement.position);
+    }
+    auto* source = dragSession_.IsActive() ? dragSession_.Source() : nullptr;
     auto* widgetSource = dynamic_cast<WidgetContainer*>(source);
-    const bool fromDock = dynamic_cast<DockContainer*>(source) ||
+    const bool fromDock = fromDockBarWidget || dynamic_cast<DockContainer*>(source) ||
         (source && source == dockFolderPopupContainer_.get()) ||
         (source && source == dockFolderPopupDragSourceContainer_.get()) ||
         (widgetSource && collectionPopupDockHost_ && popupWidgetIndex_ < widgets_.size() &&

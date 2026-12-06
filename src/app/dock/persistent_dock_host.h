@@ -24,6 +24,7 @@ struct DesktopApp::PersistentDockHost
     RECT animationVisualRect{};
     RECT popupRect{};
     RECT guideOcclusionRect{};
+    DockContainer::VisualFootprint presentedFootprint;
     bool active = false;
     bool ShouldKeepReservedFloatingLayer() const;
     bool HasActiveAssociatedSurface() const;
@@ -53,6 +54,10 @@ struct DesktopApp::PersistentDockHost
     ULONGLONG passiveLeaveStartTick = 0;
     bool revealPending = false;
     bool frameReady = false;
+    RECT pendingWidgetDamage{}; // Client pixels accumulated until the next paint.
+    RECT paintDamage{};
+    bool widgetContentPaint = false;
+    void QueueWidgetPaint(RECT desktopDamage);
     snowdesktop::quick_navigation_animation_rules::State mergedAnimation;
     snowdesktop::UiScheduleToken mergedAnimationToken = 0;
     snowdesktop::StatusBarDockPresentation mergedPresentation;
@@ -112,6 +117,8 @@ struct DesktopApp::PersistentDockHost
     PopupReleasePresentation* popupReleasePresentation = nullptr;
     bool windowRegionPending = false;
     bool backdropRecoveryPending = false;
+    bool reservedLayerRestackPending = true;
+    bool topmostLayerExpected = false;
     bool desktopLayerRestorePending = false;
     ULONGLONG desktopLayerRestoreRetryTick = 0;
     HWND desktopLayerForegroundWindow = nullptr;

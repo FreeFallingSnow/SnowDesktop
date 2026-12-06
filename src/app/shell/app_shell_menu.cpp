@@ -468,10 +468,20 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     };
     const bool desktopRestoreWasPending = host.desktopLayerRestorePending;
+    host.topmostLayerExpected = false;
     host.desktopLayerRestorePending = false;
     host.desktopLayerRestoreRetryTick = GetTickCount64() +
         snowdesktop::floating_dock_rules::kDesktopLayerRestoreRetryMs;
     host.desktopLayerForegroundWindow = snowdesktop::private_pointer::ForegroundWindow();
+    const auto applyTopmostLayer = [&](bool reserved) {
+        host.topmostLayerExpected = true;
+        const bool restack = reserved && host.frameReady && host.reservedLayerRestackPending;
+        const bool deferRestack = restack && HasActiveContextMenuSession();
+        const bool placed = host.backdrop.SetPopupWindowPairZOrder(
+            host.hwnd, HWND_TOPMOST, true, nullptr, restack && !deferRestack);
+        if (restack && !deferRestack && placed) host.reservedLayerRestackPending = false;
+        host.desktopLayerRestorePending = !placed || deferRestack;
+    };
     if (merged)
     {
         host.hiddenForFullscreenLayer = false;
@@ -511,8 +521,7 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
         floating && ShouldShowPersistentDockHost(host) && IsWindowVisible(host.hwnd))
     {
         // Keep the presentation below a Dock already in the floating band.
-        if (!merged) host.backdrop.SetPopupWindowPairZOrder(
-            host.hwnd, HWND_TOPMOST, true);
+        if (!merged) applyTopmostLayer(keepReservedLayer);
         if (!wasTopmost)
             snowdesktop::dock_taskbar_diagnostics::Record(
                 L"dock-promoted-for-animation", host.hwnd);
@@ -730,13 +739,12 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
             ShouldFloatingDockBeTopmost(
                 promoted,
                 shellPopupMenuLayerDepth_);
-    host.backdrop.SetPopupWindowPairZOrder(
-        host.hwnd,
-        shouldBeTopmost
-            ? HWND_TOPMOST : HWND_NOTOPMOST,
-        shouldBeTopmost);
+    if (shouldBeTopmost)
+        applyTopmostLayer(keepReservedLayer && !reservedFullscreen);
+    else
+        host.backdrop.SetPopupWindowPairZOrder(host.hwnd, HWND_NOTOPMOST, false);
     releaseFullscreenLayerHide();
-    if (wasTopmost != shouldBeTopmost)
+    if (wasTopmost != snowdesktop::popup_window_pair_z_order::IsTopmost(host.hwnd))
         snowdesktop::dock_taskbar_diagnostics::Record(
             systemShowDesktopGuard ? L"dock-show-desktop-band" : L"dock-normal-layer-policy",
             host.hwnd);
@@ -845,9 +853,10 @@ void DesktopApp::ShowShellContextMenuForPath(const std::wstring& folderPath, POI
 }
 
 void DesktopApp::ShowShellItemContextMenuForPaths(
-    const std::vector<std::wstring>& itemPaths, POINT screenPoint)
+    const std::vector<std::wstring>& itemPaths, POINT screenPoint,
+    std::optional<RendererRenameAnchor> rendererAnchor)
 {
     snowdesktop::shell_extensions::Request request;
     request.paths = itemPaths;
-    ShowIsolatedShellMenu(std::move(request), screenPoint);
+    ShowIsolatedShellMenu(std::move(request), screenPoint, {}, false, {}, {}, {}, rendererAnchor);
 }

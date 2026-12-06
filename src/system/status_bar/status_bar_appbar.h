@@ -21,7 +21,8 @@ public:
     StatusBarAppBar(const StatusBarAppBar&) = delete;
     StatusBarAppBar& operator=(const StatusBarAppBar&) = delete;
 
-    bool Place(HWND window, UINT callback, UINT edge, int thickness, RECT monitor)
+    bool Place(HWND window, UINT callback, UINT edge, int thickness, RECT monitor,
+        bool reassertPosition = false)
     {
         if (!window || edge > ABE_BOTTOM || thickness <= 0 || IsRectEmpty(&monitor)) return false;
         data_.cbSize = sizeof(data_);
@@ -38,7 +39,7 @@ public:
         SetThickness(data_.rc, edge, thickness);
         send_(ABM_QUERYPOS, data_);
         SetThickness(data_.rc, edge, thickness);
-        if (!positioned_ || edge != edge_ || !EqualRect(&data_.rc, &approved_))
+        if (reassertPosition || !positioned_ || edge != edge_ || !EqualRect(&data_.rc, &approved_))
         {
             send_(ABM_SETPOS, data_);
             approved_ = data_.rc;

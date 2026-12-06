@@ -72,17 +72,48 @@ int ItemTextInset(const Metrics& metrics)
         ? metrics.iconColumnWidth + metrics.textGap : 0);
 }
 
+RECT ItemLabelBounds(RECT bounds, const Metrics& metrics, bool hasSubmenu)
+{
+    bounds.left += ItemTextInset(metrics);
+    bounds.right -= metrics.rightPadding + (hasSubmenu ? metrics.arrowColumnWidth : 0);
+    return bounds;
+}
+
+RECT InlineLabelBounds(RECT bounds, const Metrics& metrics, bool hasGlyph)
+{
+    bounds.left += hasGlyph
+        ? metrics.leftPadding + metrics.iconColumnWidth + metrics.textGap
+        : metrics.outerInset * 2;
+    bounds.right -= metrics.outerInset * 2;
+    return bounds;
+}
+
+RECT QuickLabelBounds(RECT bounds, const Metrics& metrics)
+{
+    bounds.left += metrics.outerInset;
+    bounds.right -= metrics.outerInset;
+    bounds.top += metrics.outerInset + metrics.quickActionIconHeight + metrics.quickActionLabelGap;
+    bounds.bottom -= metrics.outerInset;
+    return bounds;
+}
+
 constexpr UINT kWrappedLabelFlags = DT_LEFT | DT_NOPREFIX | DT_WORDBREAK | DT_EDITCONTROL;
 
-int WrappedLabelHeight(HDC dc, std::wstring_view text, int width, int maxLines)
+int WrappedLabelHeight(HDC dc, std::wstring_view text, int width, int maxLines, bool* overflow = nullptr)
 {
-    if (text.empty() || width <= 0) return 0;
+    if (text.empty() || width <= 0)
+    {
+        if (overflow) *overflow = !text.empty();
+        return 0;
+    }
     RECT bounds{0, 0, width, 0};
     const int height = DrawTextW(dc, text.data(), static_cast<int>(text.size()),
         &bounds, kWrappedLabelFlags | DT_CALCRECT);
     TEXTMETRICW font{};
-    return GetTextMetricsW(dc, &font)
+    const int visibleHeight = GetTextMetricsW(dc, &font)
         ? std::min(height, static_cast<int>(font.tmHeight) * maxLines) : height;
+    if (overflow) *overflow = height > visibleHeight || bounds.right > width;
+    return visibleHeight;
 }
 
 void FillSolidRect(HDC dc, const RECT& bounds, COLORREF color)
@@ -912,6 +943,40 @@ int MeasureItemHeight(HDC dc, HFONT textFont, const ItemView& item,
     return std::max(metrics.rowHeight, height + metrics.outerInset * 2);
 }
 
+bool LabelOverflows(HDC dc, HFONT textFont, const ItemView& item, const RECT& bounds,
+    const Palette& palette, const Metrics& metrics, LabelLayout layout)
+{
+    if (!dc || !item.label || !*item.label || item.separator) return false;
+    const std::wstring_view label(item.label);
+    const auto primary = label.substr(0, label.find(L'\t'));
+    if (primary.empty()) return false;
+
+    RECT textBounds{};
+    switch (layout)
+    {
+    case LabelLayout::InlineAction:
+        textBounds = InlineLabelBounds(bounds, metrics,
+            (item.glyph && *item.glyph) || ResolveItemImage(item, palette, metrics));
+        break;
+    case LabelLayout::QuickAction:
+        textBounds = QuickLabelBounds(bounds, metrics);
+        break;
+    case LabelLayout::Row:
+        textBounds = ItemLabelBounds(bounds, metrics, item.hasSubmenu);
+        break;
+    }
+    const auto oldFont = SelectObject(dc,
+        textFont ? static_cast<HGDIOBJ>(textFont) : GetStockObject(DEFAULT_GUI_FONT));
+    const int width = textBounds.right - textBounds.left;
+    bool overflow = false;
+    if (layout == LabelLayout::Row && metrics.maximumLabelLines > 1)
+        WrappedLabelHeight(dc, label, width, metrics.maximumLabelLines, &overflow);
+    else
+        overflow = MeasureText(dc, primary.data(), static_cast<int>(primary.size())).cx > width;
+    if (oldFont) SelectObject(dc, oldFont);
+    return overflow;
+}
+
 bool DrawItem(HDC dc, HFONT textFont, HFONT iconFont,
     const ItemView& item, const RECT& bounds, UINT itemState,
     const Palette& palette, const Metrics& metrics, HFONT submenuArrowFont)
@@ -997,10 +1062,7 @@ bool DrawItem(HDC dc, HFONT textFont, HFONT iconFont,
     HGDIOBJ oldFont = SelectObject(dc,
         textFont ? static_cast<HGDIOBJ>(textFont)
                  : GetStockObject(DEFAULT_GUI_FONT));
-    RECT textBounds = bounds;
-    textBounds.left += ItemTextInset(metrics);
-    textBounds.right -= metrics.rightPadding +
-        (item.hasSubmenu ? metrics.arrowColumnWidth : 0);
+    RECT textBounds = ItemLabelBounds(bounds, metrics, item.hasSubmenu);
 
     const std::wstring_view label = item.label ? item.label : L"";
     if (metrics.maximumLabelLines > 1)
@@ -1105,11 +1167,7 @@ bool DrawQuickAction(HDC dc, HFONT textFont, HFONT iconFont,
     oldFont = SelectObject(dc,
         textFont ? static_cast<HGDIOBJ>(textFont)
                  : GetStockObject(DEFAULT_GUI_FONT));
-    RECT labelBounds = bounds;
-    labelBounds.left += metrics.outerInset;
-    labelBounds.right -= metrics.outerInset;
-    labelBounds.top = iconBounds.bottom + metrics.quickActionLabelGap;
-    labelBounds.bottom -= metrics.outerInset;
+    RECT labelBounds = QuickLabelBounds(bounds, metrics);
     std::wstring_view label = item.label ? item.label : L"";
     const size_t tab = label.find(L'\t');
     std::wstring primary(label.substr(0, tab));
@@ -1221,12 +1279,7 @@ bool DrawInlineAction(HDC dc, HFONT textFont, HFONT iconFont,
         HGDIOBJ oldFont = SelectObject(dc,
             textFont ? static_cast<HGDIOBJ>(textFont)
                      : GetStockObject(DEFAULT_GUI_FONT));
-        RECT labelBounds = bounds;
-        labelBounds.left += hasGlyph
-            ? metrics.leftPadding + metrics.iconColumnWidth +
-                metrics.textGap
-            : metrics.outerInset * 2;
-        labelBounds.right -= metrics.outerInset * 2;
+        RECT labelBounds = InlineLabelBounds(bounds, metrics, hasGlyph);
         OpticallyCenterTextBounds(dc, item.label, labelBounds);
         DrawTextW(dc, item.label, -1, &labelBounds,
             (hasGlyph ? DT_LEFT : DT_CENTER) |
@@ -1315,7 +1368,7 @@ bool DrawTextInput(HDC dc, HFONT textFont, HFONT iconFont,
         displayCursor = compositionStart + std::min(
             input.compositionCursor, composition.size());
     }
-    const bool showingPlaceholder = display.empty() && !input.focused;
+    const bool showingPlaceholder = display.empty();
     const std::wstring visibleText = showingPlaceholder
         ? std::wstring(item.label ? item.label : L"") : display;
     const RECT textBounds = TextInputTextBounds(bounds, metrics,

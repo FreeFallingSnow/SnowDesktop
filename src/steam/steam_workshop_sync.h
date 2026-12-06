@@ -26,18 +26,43 @@ struct SteamWorkshopInstallFailure
     std::string error;
 };
 
+struct SteamWorkshopPackageMetadata
+{
+    enum class SyncIssue { None, Partial, Failed };
+
+    std::unordered_map<std::string, std::string> packageAssociations;
+    std::unordered_map<std::string, std::vector<std::string>> subscriberAccountIds;
+    SyncIssue syncIssue = SyncIssue::None;
+    std::vector<std::string> unverifiedPublishedFileIds;
+    std::string syncDiagnostic;
+    bool cacheIssue = false;
+    bool packageValidationFailed = false;
+    std::vector<std::string> reconciliationAffectedIds;
+    std::string reconciliationDiagnostic;
+};
+
+struct SteamWorkshopUnsubscribeResult
+{
+    bool succeeded = false;
+    std::string error;
+    std::string errorCode;
+};
+
 struct SteamWorkshopSubscriptionSnapshot
 {
     bool authoritative = false;
     bool partial = false;
-    // Only explicit unsubscribe operations accepted by Steam can populate
-    // this list. Missing identities in a partial scan are never confirmation.
-    std::vector<std::string> confirmedUnsubscribedPublishedFileIds;
     std::string activeSteamAccountId;
     std::vector<std::string> subscribedPublishedFileIds;
+    std::unordered_map<std::string, std::vector<std::string>> subscriberAccountIds;
+    // Present accounts have a complete, stable userdata subscription list,
+    // including when that list contains zero subscriptions.
+    SteamWorkshopSubscriptionHistory verifiedAccountSubscriptions;
     SteamLibrarySubscriptions librarySubscriptions;
     std::vector<std::string> locallyUnsubscribedPublishedFileIds;
+    std::vector<std::string> unverifiedPublishedFileIds;
     std::vector<std::string> explicitlyUnsubscribedPublishedFileIds;
+    std::vector<std::string> onlineRestorePublishedFileIds;
     std::vector<PackageDetails> installable;
     // Query workers resolve and validate these paths off the UI thread. Before
     // reconciliation, packages that need applying are copied into the local
@@ -48,6 +73,7 @@ struct SteamWorkshopSubscriptionSnapshot
     std::unordered_map<std::string, std::filesystem::path> preparedArtifacts;
     std::vector<std::string> preparationErrors;
     std::vector<SteamWorkshopInstallFailure> discoveryFailures;
+    bool packageValidationFailed = false;
     std::string warning;
     std::string error;
     // Host-local correlation only; never persisted or sent to Steam.
@@ -55,8 +81,7 @@ struct SteamWorkshopSubscriptionSnapshot
 
     bool CanSynchronize() const
     {
-        return authoritative || partial ||
-            !confirmedUnsubscribedPublishedFileIds.empty();
+        return authoritative || partial;
     }
 };
 
@@ -98,7 +123,6 @@ struct SteamWorkshopSyncResult
     }
 };
 
-std::string SteamPublishedFileId(std::string_view externalItemId);
 std::unordered_map<std::string, std::string>
 BuildSteamWorkshopPackageAssociations(
     const SteamWorkshopSubscriptionSnapshot& snapshot);
@@ -116,5 +140,6 @@ SteamLibrarySubscriptions BuildSteamWorkshopLibraryHistory(
     const std::vector<InstalledPackage>& remainingInstalled = {});
 SteamWorkshopSyncPlan BuildSteamWorkshopSyncPlan(
     const std::vector<InstalledPackage>& installed,
-    const SteamWorkshopSubscriptionSnapshot& snapshot);
+    const SteamWorkshopSubscriptionSnapshot& snapshot,
+    const SteamWorkshopOfflineUninstalls& offlineUninstalls = {});
 }

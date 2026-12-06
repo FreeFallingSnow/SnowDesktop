@@ -34,6 +34,7 @@
 #include "storage_title_bar_layout.h"
 #include "ui/menu/menu_fluent_glyphs.h"
 #include "widget/preview/widget_preview_scene.h"
+#include "widget/runtime/widget_instance_manifest.h"
 #include "widget/runtime/widget_item_layout.h"
 #include "widget/view/widget_scroll_rules.h"
 #include "layout/category_collection_rules.h"
@@ -45,6 +46,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string_view>
 
 namespace
 {
@@ -528,7 +530,7 @@ RECT WidgetContainer::GetFrameRect() const
     if (hostedFrameActive_)
         return hostedFrame_;
     if (IsSingleCellIconMode()) return data_->bounds;
-    if (app_ && app_->IsGroupedWidget(*data_))
+    if (app_ && app_->IsGroupedWidget(*data_) && !app_->IsPresentedStackStorage(*data_))
         return {};
     if (drawingHoverRollSnapshot_) return GetLayoutFrameRect();
     return app_
@@ -540,8 +542,24 @@ RECT WidgetContainer::GetLayoutFrameRect() const
 {
     if (!data_) return {};
     if (hostedFrameActive_) return hostedFrame_;
-    if (app_ && app_->IsGroupedWidget(*data_)) return {};
+    if (app_ && app_->IsGroupedWidget(*data_) && !app_->IsPresentedStackStorage(*data_)) return {};
     return app_ ? app_->GetExpandedWidgetFrameRect(*data_) : data_->bounds;
+}
+
+bool WidgetContainer::PrefersNativeDragPresentation() const
+{
+    if (!app_ || !data_ || !data_->HasCollectionRenderer()) return false;
+    const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(
+        app_->widgetEngine_.get(), data_->collectionRendererId);
+    constexpr std::string_view feature = "collection.renderer.nativeDuringDrag";
+    return manifest && manifest->extendsCollection &&
+        (std::ranges::find(manifest->optionalFeatures, feature) != manifest->optionalFeatures.end() ||
+            std::ranges::find(manifest->requiredFeatures, feature) != manifest->requiredFeatures.end());
+}
+
+bool WidgetContainer::UsesNativeDragPresentation() const
+{
+    return app_ && app_->dragSession_.HasContext() && PrefersNativeDragPresentation();
 }
 
 bool WidgetContainer::IsCollapsed() const
@@ -550,6 +568,15 @@ bool WidgetContainer::IsCollapsed() const
     // own saved standalone collapse preference. Previews also stay expanded.
     return !drawingHoverRollSnapshot_ && !hostedFrameActive_ &&
         data_ && app_ && app_->IsWidgetCollapsed(*data_);
+}
+
+bool WidgetContainer::IsPrivacyActive() const
+{
+    if (!data_ || !app_ || !data_->privacyMode) return false;
+    const auto pointer = GetRenderPointer();
+    const RECT frame = GetFrameRect();
+    if (IsPreviewRendering()) return !PtInRect(&frame, pointer);
+    return app_->IsWidgetPrivacyActive(*data_, frame, pointer);
 }
 
 RECT WidgetContainer::PresentedSlotBounds(size_t index, RECT bounds) const
@@ -570,14 +597,14 @@ const snowdesktop::file_drop_presentation::Layout& WidgetContainer::PendingFileL
 bool WidgetContainer::IsSingleCellPresentation() const
 {
     return data_ && snowdesktop::single_cell_widget::IsDesktopSingleCell(*data_) &&
-        (!app_ || !app_->IsGroupedWidget(*data_) || IsPreviewRendering()) &&
+        (!app_ || !app_->IsGroupedWidget(*data_) || app_->IsPresentedStackStorage(*data_) || IsPreviewRendering()) &&
         !IsPopupHosted() && (!IsHosted() || IsPreviewRendering());
 }
 
 bool WidgetContainer::IsSingleCellDesktopPoint(POINT point) const
 {
     return data_ && snowdesktop::single_cell_widget::IsDesktopSingleCell(*data_) &&
-        (!app_ || !app_->IsGroupedWidget(*data_) || IsPreviewRendering()) &&
+        (!app_ || !app_->IsGroupedWidget(*data_) || app_->IsPresentedStackStorage(*data_) || IsPreviewRendering()) &&
         (!IsHosted() || IsPreviewRendering() ||
             (IsPopupHosted() && !PtInRect(&hostedFrame_, point)));
 }
@@ -634,9 +661,7 @@ void WidgetContainer::DrawSingleCellContents(ID2D1DeviceContext* context, RECT b
         }
     else append(*data_);
 
-    const POINT pointer = IsPreviewRendering() ? GetRenderPointer() : app_->lastMousePoint_;
-    const bool privateContents = data_->privacyMode && !PtInRect(&body, pointer) &&
-        !app_->dragSession_.IsActive() && !app_->dragDropController_.IsExternalDragActive();
+    const bool privateContents = IsPrivacyActive();
     for (size_t index = 0; index < entries.size(); ++index)
     {
         RECT tile = snowdesktop::single_cell_widget::ThumbnailCell(body, index, Cu(6.0f));
@@ -886,6 +911,8 @@ void ScrollingItemWidget::CollectControlRegions(std::vector<WidgetControlRegion>
 
 WidgetHit WidgetContainer::HitTestWidget(POINT pt) const
 {
+    if (app_ && app_->gameMode_.active && (!IsPopupHosted() || IsSingleCellDesktopPoint(pt)))
+        return WidgetHit::None;
     if (IsPopupHosted() && IsSingleCellDesktopPoint(pt))
     {
         auto* self = const_cast<WidgetContainer*>(this);
@@ -929,13 +956,21 @@ WidgetHit WidgetContainer::HitTestWidget(POINT pt) const
  * @param outSlot [out] 命中的插槽指针
  * @return 命中区域类型
  */
+HitRegion WidgetContainer::HitTestDragInDesktopFrame(POINT pt, Slot*& slot)
+{
+    ScopedDesktopFrame desktop(hostedFrameActive_, popupFrameActive_);
+    return HitTestDrag(pt, slot);
+}
+
 HitRegion WidgetContainer::HitTestDrag(POINT pt, Slot*& outSlot)
 {
-    if (IsPopupHosted() && IsSingleCellDesktopPoint(pt))
+    if (app_ && app_->gameMode_.active && (!IsPopupHosted() || IsSingleCellDesktopPoint(pt)))
     {
-        ScopedDesktopFrame desktop(hostedFrameActive_, popupFrameActive_);
-        return HitTestDrag(pt, outSlot);
+        outSlot = nullptr;
+        return HitRegion::None;
     }
+    if (IsPopupHosted() && IsSingleCellDesktopPoint(pt))
+        return HitTestDragInDesktopFrame(pt, outSlot);
     outSlot = nullptr;
     if (data_ && app_ && app_->dragSession_.IsActive() &&
         snowdesktop::widget_pair_drag::IsCapturedDesktopIcon(
@@ -1155,30 +1190,36 @@ void WidgetContainer::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRe
         return;
     }
     if (!slot || !ctx) return;
+    slot->DrawDropIndicator(ctx, region, GetDropInsertionPad(slot, region));
+}
+
+float WidgetContainer::GetDropInsertionPad(Slot* slot, HitRegion region)
+{
+    if (!slot || (region != HitRegion::SortBefore && region != HitRegion::SortAfter))
+        return 0.f;
     const bool verticalBar =
         GetInsertionStyle() == BarStyle::VBar;
-    float itemPad = 0.0f;
-    auto& slots = GetSlots();
+    const auto& slots = GetSlots();
     for (size_t i = 0; i < slots.size(); ++i)
     {
         if (slots[i].get() != slot) continue;
         if (region == HitRegion::SortBefore && i > 0)
         {
-            itemPad = snowdesktop::widget_item_layout::
+            return snowdesktop::widget_item_layout::
                 InsertionBoundaryPad(
                     slots[i - 1]->GetBounds(),
                     slots[i]->GetBounds(), verticalBar);
         }
         else if (region == HitRegion::SortAfter && i + 1 < slots.size())
         {
-            itemPad = snowdesktop::widget_item_layout::
+            return snowdesktop::widget_item_layout::
                 InsertionBoundaryPad(
                     slots[i]->GetBounds(),
                     slots[i + 1]->GetBounds(), verticalBar);
         }
         break;
     }
-    slot->DrawDropIndicator(ctx, region, itemPad);
+    return 0.f;
 }
 
 DropReceipt WidgetContainer::OnItemsDropped(const ItemDrop& drop)
@@ -2574,11 +2615,6 @@ RECT ScrollingItemWidget::ApplyDetailsHeaderToViewport(
 {
     if (IsRectEmptyRect(viewport))
         return viewport;
-    const auto* popup = app_ ? app_->GetOpenPopupWidget() : nullptr;
-    if (IsPopupHosted() && ((data_ && IsGroupWidgetType(data_->type)) ||
-            (popup && IsGroupWidgetType(popup->type))))
-        viewport = snowdesktop::popup_scrollbar_layout::ReserveContent(
-            GetFrameRect(), viewport, Cu(14.0f));
     if (IsDetailsVisible())
         viewport.top = std::min<LONG>(
             viewport.bottom, viewport.top + GetDetailsHeaderHeight());
@@ -3317,8 +3353,8 @@ void WidgetContainer::DrawHoverRollSnapshot(ID2D1DeviceContext* context, POINT m
 void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
 {
     if (!data_ || !context || !app_) return;
-    if (IsPopupHosted() && snowdesktop::single_cell_widget::IsDesktopSingleCell(*data_) &&
-        !app_->IsGroupedWidget(*data_))
+    if (IsPopupHosted() && (!app_->IsGroupedWidget(*data_) || app_->IsPresentedStackStorage(*data_)) &&
+        (snowdesktop::single_cell_widget::IsDesktopSingleCell(*data_) || UsesNativeDragPresentation()))
     {
         ScopedDesktopFrame desktop(hostedFrameActive_, popupFrameActive_);
         DrawChrome(context, mousePt);
@@ -3395,52 +3431,21 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
         app_->IsCollectionPopupHostedByFloatingWindow() &&
         (app_->GetOpenPopupWidget() == data_ ||
             (app_->dockFolderPopupOpen_ && app_->dockFolderPopupMappingWidgetId_ == data_->id));
-    const bool retainSelectionOutline = data_->showOnHoverOnly ||
+    const bool retainSelectionOutline = data_->showOnHoverOnly || data_->privacyMode ||
         (app_->keyboardNavVisualFocus_ && !app_->keyboardNavInsideWidget_);
     const bool drawFocusOutline = !IsPreviewRendering() &&
         (ownsPopup || (selected && retainSelectionOutline));
     const bool hovered = IsPreviewInteractive() &&
         PtInRect(&frame, mousePt) != FALSE;
-    const bool fixedGuideAppearance =
-        data_->type == DesktopWidgetType::Guide;
-    const bool lightTheme = fixedGuideAppearance
-        ? true : UsesLightContentTheme();
+    const bool lightTheme = UsesLightContentTheme();
 
-    D2D1::ColorF fillColor(0.08f, 0.10f, 0.13f, 0.36f);
-    D2D1::ColorF borderColor(1.0f, 1.0f, 1.0f, 0.40f);
-    float gradientEndA = 0.65f;
-    float cornerRadiusCu = 12.0f;
-    PersonalizationSettings guideAppearance;
-    const PersonalizationSettings* appearanceOverride = nullptr;
-    if (fixedGuideAppearance)
-    {
-        guideAppearance = PersonalizationSettings::AcrylicLightPreset();
-        appearanceOverride = &guideAppearance;
-        fillColor = D2D1::ColorF(
-            guideAppearance.widgetBgR,
-            guideAppearance.widgetBgG,
-            guideAppearance.widgetBgB,
-            guideAppearance.widgetAlpha);
-        borderColor = D2D1::ColorF(
-            guideAppearance.widgetBorderR,
-            guideAppearance.widgetBorderG,
-            guideAppearance.widgetBorderB,
-            guideAppearance.widgetBorderAlpha);
-        gradientEndA = guideAppearance.gradientEndA;
-        cornerRadiusCu = guideAppearance.cornerRadius;
-    }
-    else if (app_)
-    {
-        const auto& p = app_->CurrentPersonalization();
-        fillColor = D2D1::ColorF(p.widgetBgR, p.widgetBgG, p.widgetBgB, p.widgetAlpha);
-        borderColor = D2D1::ColorF(p.widgetBorderR, p.widgetBorderG, p.widgetBorderB, p.widgetBorderAlpha);
-        gradientEndA = p.gradientEndA;
-        cornerRadiusCu = p.cornerRadius;
-    }
-
-    float radius = static_cast<float>(Cu(cornerRadiusCu));
-    const PersonalizationSettings& borderAppearance = appearanceOverride
-        ? *appearanceOverride : app_->CurrentPersonalization();
+    const auto& borderAppearance = app_->CurrentPersonalization();
+    const D2D1::ColorF fillColor(borderAppearance.widgetBgR, borderAppearance.widgetBgG,
+        borderAppearance.widgetBgB, borderAppearance.widgetAlpha);
+    const D2D1::ColorF borderColor(borderAppearance.widgetBorderR, borderAppearance.widgetBorderG,
+        borderAppearance.widgetBorderB, borderAppearance.widgetBorderAlpha);
+    const float gradientEndA = borderAppearance.gradientEndA;
+    const float radius = static_cast<float>(Cu(borderAppearance.cornerRadius));
     const float configuredStroke = std::clamp(
         borderAppearance.widgetBorderWidth,
         kMinimumWidgetBorderWidth, kMaximumWidgetBorderWidth);
@@ -3681,6 +3686,18 @@ void WidgetContainer::DrawPreview(ID2D1DeviceContext* context, RECT frame,
     renderOptions_ = previous;
 }
 
+WidgetHit WidgetContainer::HitTestRendererFrame(POINT pt) const
+{
+    return app_->HitTestStandaloneWidget(app_->FindWidgetIndexById(data_->id), pt);
+}
+
+template<typename Native>
+static std::unique_ptr<Widget> CreateStorageWidget(DesktopWidget* data, DesktopApp* app)
+{
+    if (data->HasCollectionRenderer()) return std::make_unique<ScriptedStorage<Native>>(data, app);
+    return std::make_unique<Native>(data, app);
+}
+
 // ── Factory ─────────────────────────────────────────────────
 
 /**
@@ -3695,15 +3712,15 @@ std::unique_ptr<Widget> CreateWidget(DesktopWidget* data, DesktopApp* app)
     switch (data->type)
     {
     case DesktopWidgetType::Collection:
-        return std::make_unique<Collection>(data, app);
+        return CreateStorageWidget<Collection>(data, app);
     case DesktopWidgetType::CollectionGroup:
-        return std::make_unique<CollectionGroup>(data, app);
+        return CreateStorageWidget<CollectionGroup>(data, app);
     case DesktopWidgetType::FileGroup:
-        return std::make_unique<FileGroup>(data, app);
+        return CreateStorageWidget<FileGroup>(data, app);
     case DesktopWidgetType::FileCategories:
-        return std::make_unique<FileCategories>(data, app);
+        return CreateStorageWidget<FileCategories>(data, app);
     case DesktopWidgetType::FolderMapping:
-        return std::make_unique<FolderMapping>(data, app);
+        return CreateStorageWidget<FolderMapping>(data, app);
     case DesktopWidgetType::LuaScript:
     case DesktopWidgetType::LuaStack:
         return std::make_unique<LuaScript>(data, app);

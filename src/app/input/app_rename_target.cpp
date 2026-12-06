@@ -195,8 +195,8 @@ void DesktopApp::OnRenameClickTimer()
 bool DesktopApp::CanRenameWidget(
     const DesktopWidget& widget) const
 {
-    return widget.type != DesktopWidgetType::LuaScript ||
-        widget.showTitle;
+    return widget.type != DesktopWidgetType::Guide &&
+        (widget.type != DesktopWidgetType::LuaScript || widget.showTitle);
 }
 
 size_t DesktopApp::ResolveRenameVisibilityWidgetIndex(

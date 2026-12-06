@@ -10,6 +10,7 @@
 #include <vector>
 #include "ui/render/app_font_types.h"
 #include "theme_library_actions.h"
+#include "general_advanced_feature_status.h"
 #include "shell/shell_extension_service.h"
 
 namespace snowdesktop::winui
@@ -44,6 +45,8 @@ struct PersonalizationPageActions
     std::function<app_fonts::Selection()> appliedFont;
     std::function<std::vector<app_fonts::Choice>(bool folder, std::string& error)> importFonts;
     std::function<void(std::uint64_t generation)> restartApplication;
+    std::function<GeneralAdvancedFeatureStatus()> advancedFeatureStatus;
+    std::function<void()> openAdvancedFeatureUnlock;
     std::function<ThemeLibraryResult(std::uint64_t, const ThemeLibraryRequest&)> themeLibrary;
     std::function<void(std::uint64_t, ThemeLibraryRequest, std::function<void(ThemeLibraryResult)>)> themeAsync;
 };

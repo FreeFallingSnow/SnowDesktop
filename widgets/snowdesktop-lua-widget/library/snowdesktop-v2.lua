@@ -1,7 +1,7 @@
 ---@meta SnowDesktop API v2
 
 ---@alias SnowWidgetSizeClass 'small'|'medium'|'large'
----@alias SnowWidgetSurfaceKind 'desktop'|'panel'|'dialog'|'popover'|'preview'
+---@alias SnowWidgetSurfaceKind 'desktop'|'panel'|'dialog'|'popover'|'dock'|'statusBar'|'preview'
 ---@alias SnowResourceState 'pending'|'ready'|'error'
 ---@alias SnowResourceLoadError 'loadPhaseRequired'|'invalidName'|'notDeclared'|'typeMismatch'|'hostUnavailable'|'unavailable'|'quotaExceeded'|'decodeFailed'|'deviceUnavailable'|'fontLoadFailed'|'invalidHandle'
 ---@alias SnowDateStyle 'none'|'short'|'long'
@@ -70,6 +70,7 @@
 ---@field focused boolean Whether any host-managed input or declarative element on this surface owns focus.
 ---@field selected boolean
 ---@field surface SnowWidgetSurfaceKind
+---@field orientation? 'horizontal'|'vertical' Present in status bar and Dock callbacks.
 
 ---@class SnowWidgetInfo
 ---@field id string
@@ -89,8 +90,8 @@
 
 ---@class SnowSettingCondition
 ---@field key string Stable key of another declared setting field.
----@field operator 'equals'|'notEquals'|'oneOf'|'notOneOf'|'contains'|'notContains'|'set'|'unset'|'truthy'|'falsy'
----@field value? string|number|boolean|(string|number|boolean)[] Required by comparison operators and omitted by set/unset/truthy/falsy.
+---@field operator 'equals'|'notEquals'|'oneOf'|'notOneOf'|'contains'|'notContains'|'countEquals'|'set'|'unset'|'truthy'|'falsy'
+---@field value? string|number|boolean|(string|number|boolean)[] Required by comparison operators and omitted by set/unset/truthy/falsy. countEquals takes an integer from 0 through 64 for a multiSelect source, or {count, separator} to count distinct value prefixes.
 
 ---@class SnowSettingField
 ---@field key string
@@ -117,6 +118,7 @@
 ---@field step? number Positive numeric editor increment; defaults to 0.1, or 1 for duration. Duration requires an integer step and rejects unaligned values relative to min. Integer controls use whole-number increments; declare 1 explicitly for integer range increments.
 ---@field options? string[] Stable select or multiSelect values; multiSelect accepts 1-64 unique values.
 ---@field optionLabels? string[] Localized labels parallel to stable select or multiSelect option values.
+---@field dynamicOptions? boolean Allow widget.setSettingOptions on a Lua-declared multiSelect field. Requires settings.dynamicOptions.
 ---@field extensions? string[] Up to 16 safe file extensions for fileHandle; leading dots are optional. Not accepted by folderHandle.
 
 ---@class SnowSettingGroup
@@ -524,6 +526,7 @@
 ---@field pick fun(self: SnowLogicalBinding): boolean Opens the manifest-filtered host picker; requires a trusted user gesture.
 
 ---@class SnowLogicalCollection
+---@field open fun(self: SnowLogicalCollection): boolean, string? Opens the host collection popup from a trusted action. Probe slots.collectionPopup.
 ---@field id fun(self: SnowLogicalCollection): string
 ---@field revision fun(self: SnowLogicalCollection): integer
 ---@field state fun(self: SnowLogicalCollection): 'empty'|'bound'|'unavailable'
@@ -573,6 +576,7 @@
 ---@field cursor? 'default'|'hand'|'text'|'crosshair'
 ---@field dragImage? SnowImageResource Live runtime image for a native copy drag from this region. Requires interaction.dragImage.
 ---@field tooltip? string|SnowTooltipDescriptor Bounded host tooltip; descriptor form additionally requires interaction.tooltip.rich.
+---@field tooltipAnchor? {x:number, y:number, width:number, height:number} Optional desktop tooltip rectangle in widget-local coordinates, independent of interaction hit testing. Requires interaction.tooltip.anchor.
 ---@field capturePointer? boolean Keep primary-pointer move/up routed to this stable key until release or host cancellation; requires interaction.pointerCapture plus pointerMove or pointerUp.
 ---@field events? SnowInteractionEvents
 ---@field accessibility? SnowInteractionAccessibility
@@ -632,13 +636,17 @@
 ---@field placeholderWhenWhitespace? boolean Show the placeholder for unfocused whitespace-only values.
 ---@field maxBytes? integer UTF-8 limit from 1..65536; defaults to 65536.
 
+---@alias SnowMenuSurface 'desktop'|'statusBar'|'dock'|'panel'|'dialog'|'popover'
+
 ---@class SnowMenuRequest
 ---@field id string The region contextMenu binding ID.
 ---@field value? SnowStateValue The region contextMenu binding payload.
 ---@field targetKey string
----@field surface 'desktop'|'panel'|'dialog'|'popover'
+---@field surface SnowMenuSurface
 ---@field source 'pointer'
 ---@field scope 'element'|'component'
+---@field x? integer Local pointer X for a bound collection renderer with collection.renderer.itemMenu.
+---@field y? integer Local pointer Y for a bound collection renderer with collection.renderer.itemMenu.
 
 ---@class SnowMenuItem
 ---@field id? string Required for actionable leaves; omitted for separators and submenus.
@@ -646,18 +654,35 @@
 ---@field type? 'separator'
 ---@field enabled? boolean
 ---@field checked? boolean
+---@field visibleOn? SnowMenuSurface[] Display this authored row only on the listed surfaces. Requires widget.menuItemVisibility. Omit for all surfaces.
 ---@field keepOpen? boolean Keep this action's menu open and refresh its rows after dispatch. Requires interaction.contextMenu.keepOpen and a stable menu structure.
 ---@field icon? string Optional host glyph.
 ---@field iconFont? 'fa'|'fluent'|'fluent-regular'
 ---@field image? SnowImageResource Optional declared package image; mutually exclusive with icon and requires interaction.contextMenu.resourceImage.
 ---@field children? SnowMenuItem[] Nested items; requires interaction.contextMenu.submenu and cannot be combined with id.
 
----@alias SnowMenuModel SnowMenuItem[]
+---@class SnowCollectionItemMenu
+---@field collectionItem string An available member reference from widget.collectionItems(). Opens that member's native menu.
+
+---@alias SnowMenuModel SnowMenuItem[]|SnowCollectionItemMenu
 
 ---@class SnowWidgetBackgroundLayer
 ---@field render fun(context: SnowWidgetContext, model: any) Draws a decorative, non-interactive desktop layer above the host material tint and below foreground content with the immediate draw API.
 ---@field opacity? number Composited opacity from 0..1; defaults to 1.
 ---@field blurRadius? number Explicit host-scaled blur radius from 0..48. Omit to inherit the glass material radius, or zero when glass is disabled.
+
+---@class SnowWidgetStatusBar
+---@field mode? 'placement'|'shortcut' Placement moves the instance into the bar. Shortcut keeps its desktop card.
+---@field glyph? string One glyph from the bundled Fluent icon face. Required when there is no render callback.
+---@field size? fun(context: SnowWidgetContext, model: any): number Desired width of the custom status bar foreground in logical pixels. Glyph-only entries use the native button width.
+---@field render? fun(context: SnowWidgetContext, model: any) Draws foreground content on the host's status bar material within the assigned slot.
+---@field panel? fun(context: SnowWidgetContext, model: any): SnowViewNode? Draws the panel opened from the status bar entry. Omission requires widget.statusBar.optionalPanel.
+---@field panelWidth? integer 200–720. Defaults to 360.
+---@field panelHeight? integer 120–720. Defaults to 200.
+
+---@class SnowWidgetDock
+---@field size? fun(context: SnowWidgetContext, model: any): number Desired length in logical pixels along the Dock. The measurement context is square, with both dimensions equal to the bar thickness.
+---@field render fun(context: SnowWidgetContext, model: any): SnowViewNode? Draw immediately or return a view tree with view.surface.dock.
 
 ---@class SnowWidgetOutlineCondition
 ---@field setting string String setting or storage key, up to 128 bytes.
@@ -678,12 +703,15 @@
 ---@field panel? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the host-owned auxiliary panel surface opened with widget.openPanel. Return a declarative view after probing view.surface.panel, or nil for immediate drawing.
 ---@field dialog? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the non-blocking modal surface opened with widget.openDialog. Return a declarative view after probing view.surface.dialog, or nil for immediate drawing.
 ---@field popover? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the element-anchored surface opened with widget.openPopover. Return a declarative view after probing view.surface.popover, or nil for immediate drawing.
+---@field statusBar? SnowWidgetStatusBar Registers status bar foreground and an optional panel. Requires widget.bar.
+---@field dock? SnowWidgetDock Registers rendering at the leading or trailing Dock end. Requires widget.bar.
 ---@field setup? fun(context: SnowWidgetContext): any Runs once and returns the instance model passed to render and dispose.
 ---@field event? fun(context: SnowWidgetContext, model: any, event: SnowWidgetEvent) Receives host surface and declarative action events.
 ---@field menu? fun(context: SnowWidgetContext, model: any, request: SnowMenuRequest): SnowMenuModel? Builds an immediate-region context menu synchronously.
 ---@field dispose? fun(context: SnowWidgetContext, model: any, reason: 'unload'|'hotReload'|'shutdown'|string) Runs at most once before the instance VM is released.
 ---@field migrateStorage? fun(oldVersion: integer, newVersion: integer) Runs before setup when persisted storage must be upgraded.
 ---@field useCustomStyle? boolean
+---@field lockAppearance? boolean Keep the definition's host panel style fixed when useCustomStyle is true.
 ---@field followPersonalizationDefault? boolean
 ---@field showTitle? boolean Enables the host bottom move bar and displays the component title; false reserves only compact lower-left move and lower-right resize handles while hovering and leaves the remaining desktop surface to component content.
 ---@field bottomBarHover? boolean Shows an enabled host bottom bar only while hovering; defaults to true and has no effect when showTitle is false.
@@ -697,7 +725,7 @@
 
 ---@class SnowWidgetEvent Lifecycle event. Raw pointer events are emitted only for immediate render surfaces; declarative views use explicit node pointer actions and host-owned visual state.
 ---@field items? SnowFilesystemPickerTaskValue[] fileDrop selections: opaque read handles, basenames and kinds; no absolute paths.
----@field kind 'visibility'|'resize'|'pointer'|'timer'|'schedule'|'frame'|'action'|'selection'|'environment'|'settings.changed'|'panel'|'dialog'|'popover'|'data.change'|'task.complete'|'native.event'|'audio.state'|'audio.command'|'slot.changed'|'notification.delivered'|'notification.action'
+---@field kind 'visibility'|'resize'|'pointer'|'timer'|'schedule'|'frame'|'action'|'selection'|'environment'|'settings.changed'|'panel'|'dialog'|'popover'|'data.change'|'task.complete'|'native.event'|'audio.state'|'audio.command'|'slot.changed'|'notification.delivered'|'notification.action'|'shared.run'|'shared.cancel'|'shared.change'
 ---@field action? 'click'|'change'|'selectionChange'|'focus'|'blur'|'submit'|'doubleClick'|'pointerDown'|'pointerMove'|'pointerUp'|'wheel'|'keyDown'|'keyUp'|'opened'|'closed'|string
 ---@field id? string
 ---@field name? string
@@ -750,6 +778,8 @@
 ---@field topic? string Updated data subscription topic for data.change.
 ---@field revision? integer Monotonic provider revision for data.change.
 ---@field clipboard? SnowClipboardChangeValue Content for the clipboard.changes topic.
+---@field subscriptionId? integer Instance-owned subscription for shared.run, shared.cancel, or shared.change.
+---@field runId? integer Execution identity carried by shared.run and shared.cancel.
 ---@field slotId? string Manifest logical-slot ID for slot.changed.
 ---@field slotKind? 'binding'|'collection' Logical slot model kind for slot.changed.
 ---@field operation? 'bound'|'replaced'|'added'|'removed'|'moved'|'transferred'|'cleared'|'availability'|'undone'|'redone' Logical slot transaction for slot.changed.
@@ -1268,6 +1298,42 @@ function widget.setTitle(title) end
 
 function widget.openSettings() end
 
+--- Replace the current instance's dynamic multiSelect choices without writing its saved value.
+---@param key string
+---@param options string[]
+---@param optionLabels? string[]
+---@param defaults? string[]
+---@return boolean applied
+---@return string? error
+function widget.setSettingOptions(key, options, optionLabels, defaults) end
+
+---Ordered membership of the native collection owning this renderer.
+---@param knownRevision? integer
+---@return integer? revision
+---@return table[]? members Omitted when the revision matches.
+function widget.collectionItems(knownRevision) end
+
+---@class SnowDesktopCollectionSource
+---@field reference string Opaque reference scoped to the current bound group.
+---@field title string Native source title.
+---@field active boolean Whether this source is currently active.
+
+---Visible sources of the bound native file or collection group, in native order.
+---Requires `collection.renderer.groupSources` and `desktop.read`.
+---@return SnowDesktopCollectionSource[]?
+function widget.collectionSources() end
+
+---Requests a switch on the bound native group from a trusted user action.
+---Requires `collection.renderer.groupSources`, `desktop.read` and `desktop.action`.
+---@param reference string
+---@return boolean accepted
+function widget.selectCollectionSource(reference) end
+
+---Open the owner's native collection popup from a trusted user gesture.
+---@return boolean accepted
+---@return string? error
+function widget.openCollection() end
+
 ---@param options? SnowWidgetPanelOptions
 ---The first successful panel scene automatically receives keyboard focus unless the opening action explicitly calls control.focus().
 function widget.openPanel(options) end
@@ -1287,7 +1353,8 @@ function widget.openPopover(options) end
 
 function widget.closePopover() end
 
-function widget.invalidate() end
+---@param options? {surface:"dock",x:number,y:number,width:number,height:number} Slot-local pixels for a content-only repaint. Requires widget.invalidate.dockRect.
+function widget.invalidate(options) end
 
 ---@param level 'debug'|'info'|'warn'|'error'
 ---@param message string
@@ -1382,6 +1449,11 @@ function animation.cancelFrame(id) end
 ---@field logicalProcessors integer
 ---@field name string
 
+---@class SnowCpuTelemetryDataValue
+---@field temperatureCelsius? number Highest available processor-domain reading from a compatible Intel platform driver.
+---@field frequencyMHz? number CPU frequency reported by the Windows processor counter in megahertz.
+---@field packagePowerWatts? number Total power for the CPU package counters reported by Windows, in watts.
+
 ---@class SnowMemoryDataValue
 ---@field totalBytes integer
 ---@field usedBytes integer
@@ -1416,6 +1488,7 @@ function animation.cancelFrame(id) end
 ---@field sharedUsageAvailable? boolean With includeDetails: whether sharedUsedBytes is valid independently of dedicated memory.
 ---@field engines? SnowGpuEngineDataValue[] With includeDetails: valid engine intervals, empty when usage is unavailable or warming up.
 ---@field aliasIds? string[] With includeDetails and data.system.gpu.identity (host 1.0.8.0): other opaque IDs proven to represent this same single physical GPU during the current shared sampler lifetime. Excludes id; may be empty. Match id first, then aliasIds. No PnP path or persistent hardware ID is exposed.
+---@field temperatureCelsius? number With includeDetails and data.system.gpu.temperature: the display driver's main sensor for this physical GPU, when available.
 
 ---@class SnowGpuEngineDataValue
 ---@field physicalIndex integer Physical GPU index within this adapter.
@@ -1429,12 +1502,28 @@ function animation.cancelFrame(id) end
 ---@class SnowGpuDataValue
 ---@field adapters SnowGpuAdapterDataValue[] Logical aliases are merged only when the host proves the same single physical GPU. Same-model distinct devices and unknown/linked mappings remain separate. Older hosts can return duplicate physical devices; never deduplicate by name or unavailable counters.
 
+---@class SnowGpuTelemetryReading
+---@field id string Opaque adapter ID from system.gpu.
+---@field powerWatts? number Driver-reported GPU power draw in watts.
+---@field frequencyMHz? number Current graphics core clock in MHz.
+
+---@class SnowGpuTelemetryDataValue
+---@field adapters SnowGpuTelemetryReading[] Adapters with supported readings. Empty when no compatible driver reports readings.
+
 ---@class SnowPowerDataValue
 ---@field acPower boolean
 ---@field charging boolean
 ---@field saver boolean
 ---@field batteryPercent number
 ---@field estimatedRemainingSeconds? integer
+---@field powerWatts? number Battery-terminal charge rate in watts. Positive charges, negative discharges. Requires data.system.power.details and an absolute reading.
+---@field voltageVolts? number Battery-terminal voltage in volts.
+---@field currentAmps? number Signed current calculated from battery-terminal power and voltage.
+---@field temperatureCelsius? number Battery temperature when reported by the driver.
+---@field remainingMilliwattHours? integer Current charge in milliwatt-hours.
+---@field fullMilliwattHours? integer Current full-charge capacity in milliwatt-hours.
+---@field designMilliwattHours? integer Design capacity in milliwatt-hours.
+---@field cycleCount? integer Charge/discharge cycle count when known.
 
 ---@class SnowNetworkStatusDataValue
 ---@field connectivity 'none'|'local'|'internet'
@@ -1450,6 +1539,15 @@ function animation.cancelFrame(id) end
 ---@field sentBytes integer
 ---@field downloadBytesPerSecond integer Sum of per-interface rates; new or reset interfaces establish a baseline first.
 ---@field uploadBytesPerSecond integer Sum of per-interface rates; includes connected virtual interfaces.
+---@field observedReceivedBytes? integer Monotonic valid download increments since host start; resets when the host restarts. Requires data.system.network.traffic.interfaces.
+---@field observedSentBytes? integer Monotonic valid upload increments since host start.
+---@field interfaces? SnowNetworkInterfaceTraffic[] Connected interfaces used for the aggregate.
+
+---@class SnowNetworkInterfaceTraffic
+---@field id string Opaque identifier scoped to the Windows session.
+---@field name string Windows interface alias.
+---@field downloadBytesPerSecond? integer Omitted while the interface establishes a baseline.
+---@field uploadBytesPerSecond? integer Omitted while the interface establishes a baseline.
 
 ---@class SnowStorageVolumeDataValue
 ---@field id string Opaque volume identifier; never a filesystem path.
@@ -1469,6 +1567,15 @@ function animation.cancelFrame(id) end
 ---@field readBytesPerSecond integer Aggregate physical-disk read rate.
 ---@field writeBytesPerSecond integer Aggregate physical-disk write rate.
 ---@field busyPercent number Busiest physical disk's non-idle percentage (0-100); throughput fields remain totals across disks.
+---@field disks? SnowPhysicalDiskDataValue[] Physical disk readings where available. Requires data.system.storage.io.disks.
+
+---@class SnowPhysicalDiskDataValue
+---@field id string Windows disk index for the current topology. May be reassigned after removal or a restart.
+---@field name string Windows disk counter display name.
+---@field readBytesPerSecond? integer
+---@field writeBytesPerSecond? integer
+---@field busyPercent? number Percentage of non-idle time (0-100).
+---@field temperatureCelsius? number Device temperature in Celsius when reported by Windows.
 
 ---@class SnowDisplayRect
 ---@field x number
@@ -1786,6 +1893,8 @@ data = {}
 
 ---Subscribe to a host-shared on-demand data topic.
 ---@overload fun(topic: 'system.cpu', options?: SnowDataSubscribeOptions): SnowDataSubscription<SnowCpuDataValue>
+---@overload fun(topic: 'system.cpu.telemetry', options?: SnowDataSubscribeOptions): SnowDataSubscription<SnowCpuTelemetryDataValue>
+---@overload fun(topic: 'system.gpu.telemetry', options?: SnowDataSubscribeOptions): SnowDataSubscription<SnowGpuTelemetryDataValue>
 ---@overload fun(topic: 'system.memory', options?: SnowDataSubscribeOptions): SnowDataSubscription<SnowMemoryDataValue>
 ---@overload fun(topic: 'process.summary', options?: SnowDataSubscribeOptions): SnowDataSubscription<SnowProcessSummaryDataValue>
 ---@overload fun(topic: 'system.gpu', options?: SnowGpuSubscribeOptions): SnowDataSubscription<SnowGpuDataValue>
@@ -2198,6 +2307,20 @@ function data.subscribe(topic, options) end
 ---@field payload? string JSON object encoded as UTF-8, at most 8192 bytes.
 ---@field timeoutMs? integer 1000-60000 startup/first-event timeout; later events or heartbeats must arrive within 30 seconds.
 
+---@class SnowGameArtworkArguments
+---@field provider? 'steam'|'epic'|'steamgriddb' Required with gameId or asset; omitted with ref.
+---@field gameId? string|integer A Steam App ID or an Epic namespace.catalogItemId / legacy AppName. Omit with ref.
+---@field asset? string SteamGridDB CDN path in grid/ or thumb/ with a lowercase hex hash and image extension. Requires task.game.artwork.steamGridDb and excludes gameId and ref.
+---@field ref? string An authorized host item or app reference instead of provider and gameId. Requires task.game.artwork.fromItem.
+---@field format? 'portrait'|'landscape' Defaults to portrait.
+---@field maxDimension? integer Longest decoded side, 64 to 1024 pixels. Defaults to 768.
+
+---@class SnowGameArtworkTaskValue
+---@field image SnowImageResource Temporary image scoped to this widget instance.
+---@field width integer
+---@field height integer
+---@field source 'cache'|'steam-local'|'steam-online'|'epic-local'|'epic-online'|'steamgriddb'
+
 ---@class SnowNetworkRequestArguments
 ---@field retryDirect? boolean Opt in to one direct retry after transport failure or HTTP 4xx/5xx; bodyless GET/HEAD only. Requires task.network.retryDirect; defaults to false.
 ---@field url string HTTP/HTTPS URL including local services; optional widget.json networkDomains narrows it to exact declared hostnames. Requires task.network.standardHttp for HTTP/local targets and system proxy support.
@@ -2355,6 +2478,7 @@ task = {}
 ---@overload fun(name: 'native.request', arguments: SnowNativeRequestArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'native.watch', arguments: SnowNativeWatchArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'network.request', arguments: SnowNetworkRequestArguments): taskId: integer?, error: string?
+---@overload fun(name: 'game.artwork', arguments: SnowGameArtworkArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'shell.openUri', arguments: SnowShellOpenUriArguments): taskId: integer?, error: string?
 ---@param name 'audio.play'|'audio.pause'|'audio.resume'|'audio.stop'|'audio.seek'|'audio.setVolume'|'audio.setLoop'|'audio.setPlaybackRate'|'audio.setPlaybackMode'|'media.play'|'media.pause'|'media.toggle'|'media.stop'|'media.next'|'media.previous'|'media.seek'|'media.setRate'|'media.setShuffle'|'media.setRepeat'|'audio.output.setVolume'|'audio.output.setMute'|'audio.output.selectDevice'|'audio.input.selectDevice'|'audio.input.setVolume'|'audio.input.setMute'|'system.display.setBrightness'|'network.wifi.setRadio'|'network.wifi.scan'|'network.wifi.connect'|'network.wifi.disconnect'|'network.wifi.forget'|'bluetooth.setRadio'|'bluetooth.connect'|'bluetooth.disconnect'|'system.power.setPlan'|'system.power.setMode'|'system.power.lock'|'system.power.sleep'|'system.power.restart'|'system.power.shutdown'|'system.openSettings'|'clipboard.read'|'clipboard.write'|'clipboard.clear'|'filesystem.pickOpen'|'filesystem.pickSave'|'filesystem.pickFolder'|'filesystem.stat'|'filesystem.list'|'filesystem.image'|'filesystem.read'|'filesystem.write'|'filesystem.release'|'app.search'|'app.launch'|'desktop.search'|'everything.search'|'shell.openItem'|'shell.revealItem'|'desktop.refresh'|'notification.show'|'notification.update'|'notification.dismiss'|'notification.schedule'|'notification.cancel'|'calendar.create'|'calendar.update'|'calendar.remove'|'network.request'|'native.request'|'native.watch'|'shell.openUri'
 ---@param arguments? table Strict task-specific argument table.
@@ -2537,6 +2661,18 @@ function resource.exists(name) end
 ---@return SnowImageResource
 function resource.image(name, options) end
 
+---Create a VM-owned image outside rendering. Requires resource.image.rgba.
+---@param width integer From 1 through 512.
+---@param height integer From 1 through 512.
+---@param rgba string Row-major straight RGBA8. Exactly width * height * 4 bytes.
+---@return SnowImageResource
+function resource.createImage(width, height, rgba) end
+
+---Replace all pixels of an image created by resource.createImage. Call outside rendering.
+---@param image SnowImageResource A generated image from this Lua instance.
+---@param rgba string Same dimensions and format as the original bytes.
+function resource.updateImage(image, rgba) end
+
 ---Create a declared package-private font handle synchronously during entry evaluation. Failure raises `resource.font: <SnowResourceLoadError>`.
 ---@param name string
 ---@return SnowFontResource
@@ -2572,7 +2708,7 @@ function draw.text(x, y, text, size, color, maxWidth, bold, singleLine, maxHeigh
 ---@field x? 'start'|'center'|'end' Anchor x to the visual left edge, midpoint or right edge.
 ---@field y? 'start'|'center'|'end' Anchor y to the visual top edge, midpoint or bottom edge.
 
----Draw single-line overflow text with a host-native continuous marquee. Requires draw.marqueeText and a declared required/optional feature. The host caches the remaining immediate drawing and advances visible desktop frames without re-entering Lua.
+---Draw single-line overflow text with a host-native continuous marquee. Declare draw.marqueeText for desktop render or draw.marqueeText.dock for dock.render. The host replays the other drawing commands for native animation frames.
 ---@param options SnowMarqueeTextOptions
 ---@return boolean scrolling True when text exceeds the viewport; reduced-motion and preview surfaces still render it statically.
 function draw.marqueeText(options) end
@@ -2608,6 +2744,19 @@ function draw.image(image, x, y, width, height, alpha) end
 ---@param originY? number Normalized vertical rotation origin from 0 through 1; defaults to 0.5.
 ---@param cornerRadius? number Rounded destination clip radius; requires draw.imageFit.roundedClip when supplied.
 function draw.imageFit(image, x, y, width, height, fit, alignment, alpha, interpolation, rotationDegrees, originX, originY, cornerRadius) end
+
+---Draw an in-bounds source rectangle with nearest-neighbor sampling. Requires draw.imageRegion.
+---@param image SnowImageResource
+---@param sourceX integer Zero-based image pixel coordinate.
+---@param sourceY integer Zero-based image pixel coordinate.
+---@param sourceWidth integer Positive width in image pixels.
+---@param sourceHeight integer Positive height in image pixels.
+---@param x number Destination X in drawing coordinates.
+---@param y number Destination Y in drawing coordinates.
+---@param width number Destination width in drawing coordinates.
+---@param height number Destination height in drawing coordinates.
+---@param alpha? number Overall opacity from 0 through 1.
+function draw.imageRegion(image, sourceX, sourceY, sourceWidth, sourceHeight, x, y, width, height, alpha) end
 
 ---@param x number
 ---@param y number
@@ -2666,7 +2815,10 @@ function draw.arc(centerX, centerY, radius, startDegrees, sweepDegrees, thicknes
 ---@param options? SnowDrawPathOptions
 function draw.path(commands, options) end
 
----Fill a bounded rectangle with a two-stop linear gradient. Requires draw.advanced.
+---@alias SnowDrawGradientStop [number, integer]
+
+---Fill a bounded rectangle with a linear gradient. The 2–32 stop overload requires draw.gradientRect.stops.
+---@overload fun(x: number, y: number, width: number, height: number, stops: SnowDrawGradientStop[], direction?: SnowDrawGradientDirection, radius?: number, alpha?: number)
 ---@param x number
 ---@param y number
 ---@param width number
@@ -2742,7 +2894,8 @@ function draw.glyph(glyph, centerX, centerY, size, color, iconFont, alpha) end
 ---@param y number
 ---@param size? number
 ---@param alpha? number
-function draw.icon(reference, x, y, size, alpha) end
+---@param options? { desktopAppearance?: boolean, backdropPass?: 'rear'|'sample'|'depth' } Use `draw.icon.sceneBackdrop` for rear/sample and `draw.icon.depthBackdrop` for depth.
+function draw.icon(reference, x, y, size, alpha, options) end
 
 ---@class snow.interaction
 interaction = {}
@@ -2975,6 +3128,46 @@ function state.keys() end
 
 ---@return boolean changed
 function state.clear() end
+
+---Share a bounded in-memory byte string and one active refresh by topic and key
+---among instances of the same loaded package and permission scope. Requires shared.work.
+---@class snow.shared
+shared = {}
+
+---@alias SnowSharedWorkError 'invalidArguments'|'unavailable'|'previewUnavailable'|'featureRequired'|'renderReadOnly'|'quotaExceeded'|'invalidSubscription'|'staleRun'|'cachePolicyConflict'
+
+---@param topic string 1–64 ASCII bytes using letters, digits, underscore, dot, or hyphen.
+---@param key string 1–512 valid UTF-8 bytes without NUL.
+---@param recentEntries? integer Successful snapshots to retain for this topic and scope, 1–32. Requires shared.work.recentCache and must match the existing topic policy.
+---@return integer? id Positive instance-owned subscription ID. An identical subscription in this instance returns the same ID.
+---@return SnowSharedWorkError? error
+function shared.subscribe(topic, key, recentEntries) end
+
+---@param id integer
+---@return string? payload Latest byte string, or nil before the first publication.
+---@return integer|SnowSharedWorkError revisionOrError Entry state revision, initially zero, or the error code on failure.
+---@return boolean? running True while a refresh is pending or executing.
+---@return boolean? retained Present for a recent-cache topic. True if the returned snapshot is a retained success for this key.
+function shared.value(id) end
+
+---@param id integer
+---@param maxAgeMs? integer Maximum age of a completed snapshot, 0–600000. Defaults to 0 to request a refresh.
+---@return true|nil accepted
+---@return SnowSharedWorkError? error
+function shared.request(id, maxAgeMs) end
+
+---@param id integer
+---@param runId integer Execution identity from shared.run.
+---@param payload string? Up to 1 MiB of bytes. Nil is only valid on completion and preserves the snapshot and its original age.
+---@param complete? boolean Defaults to true. Use false to publish an intermediate snapshot.
+---@param retain? boolean Defaults to false. Requires shared.work.recentCache. True preserves a successful completed byte string in the topic's recent cache.
+---@return true|nil accepted
+---@return SnowSharedWorkError? error
+function shared.publish(id, runId, payload, complete, retain) end
+
+---@param id integer
+---@return boolean removed
+function shared.unsubscribe(id) end
 
 ---@type string
 widgetId = ''

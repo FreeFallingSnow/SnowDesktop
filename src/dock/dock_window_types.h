@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <optional>
+
 namespace snowdesktop::dock_window_rules
 {
 enum class DockClickAction
@@ -54,6 +56,7 @@ struct DockWindowActivationObservation
     ULONGLONG deadline = 0;
     DWORD processId = 0;
     DWORD threadId = 0;
+    std::optional<HWND> foregroundBeforeNativeRestore;
 
     void Begin(bool restoring, ULONGLONG now, DWORD process, DWORD thread) noexcept;
 

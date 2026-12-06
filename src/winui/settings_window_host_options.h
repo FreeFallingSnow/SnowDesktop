@@ -17,10 +17,12 @@
 #include "page_layout_page_actions.h"
 #include "calendar_page_actions.h"
 #include "widgets_page_backend.h"
+#include "widget_settings_runtime_status.h"
 
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -65,6 +67,10 @@ struct SettingsWindowHostOptions
      * package lookup needed by WidgetEngine::EnsureWidgetLoaded. */
     std::function<bool(std::wstring_view instanceId)>
         ensureWidgetSettingsInstance;
+    std::function<std::optional<WidgetSettingsRuntimeStatus>(std::wstring_view)>
+        widgetSettingsRuntimeStatus;
+    std::function<bool(std::wstring_view, widget_runtime::WidgetHostAction)>
+        recoverWidgetSettingsInstance;
 
     /** Application-owned seams used by the page backends. UI ownership,
      * dispatch and snapshot publication are supplied by SettingsWindowHost. */

@@ -2,6 +2,11 @@
 
 #include "core/widget.h"
 
+#include <array>
+#include <cstdint>
+#include <string>
+#include <wrl/client.h>
+
 /**
  * @class GuideWidget
  * @brief 分页系统使用指南组件
@@ -33,10 +38,33 @@ public:
     DropReceipt OnItemsDropped(const ItemDrop&) override { return {}; }
     std::vector<Item*> GetSelectedItems() const override { return {}; }
     void ToggleDetails() { detailsExpanded_ = !detailsExpanded_; }
-    // Shared drawing, hit testing and internal automation geometry.
-    RECT GetPrimaryButtonRect(RECT body) const;
-    RECT GetSecondaryButtonRect(RECT body) const;
 
 private:
+    struct TextLine
+    {
+        Microsoft::WRL::ComPtr<IDWriteTextLayout> text;
+        RECT bounds{};
+        LONG height = 0;
+    };
+
+    struct Layout
+    {
+        RECT body{};
+        std::uint64_t revision = 0;
+        float fontScale = 0;
+        std::string language;
+        bool details = false;
+        TextLine title;
+        TextLine status;
+        std::array<TextLine, 3> descriptions;
+        TextLine footer;
+        TextLine primaryLabel;
+        TextLine secondaryLabel;
+        RECT primaryButton{};
+        RECT secondaryButton{};
+    };
+
+    const Layout& GetLayout(RECT body) const;
+    mutable Layout layout_;
     bool detailsExpanded_ = false;
 };

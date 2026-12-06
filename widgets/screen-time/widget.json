@@ -10,7 +10,7 @@
   "license": "GPL-3.0-only",
   "name": "Screen Time",
   "nameKey": "lua_widget.screen_time.name",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "description": "Shows today's foreground app usage.",
   "descriptionKey": "lua_widget.screen_time.description",
   "preview": "preview.png",
@@ -172,8 +172,11 @@
     "task.system.openSettings"
   ],
   "optionalFeatures": [
+    "widget.bar",
     "widget.context",
+    "widget.panel",
     "data.system.screenTime.appIcons",
+    "draw.text.inkAlignment",
     "interaction.accessibility.metadata",
     "interaction.keyboard",
     "interaction.tooltip",

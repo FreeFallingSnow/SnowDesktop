@@ -943,7 +943,8 @@ constexpr SettingsPage pages[] = {
     SettingsPage::AppearanceTheme, SettingsPage::AppearanceDesktopIcons, SettingsPage::AppearanceIconBeautification,
     SettingsPage::IconLibrary, SettingsPage::RuntimeModules, SettingsPage::AgentOperations,
     SettingsPage::AnimationPerformance, SettingsPage::ContextMenu, SettingsPage::ThemeManager,
-    SettingsPage::Widgets, SettingsPage::Calendar, SettingsPage::ScreenTime, SettingsPage::BackupAndData, SettingsPage::About,
+    SettingsPage::Widgets, SettingsPage::Calendar, SettingsPage::ScreenTime, SettingsPage::GameMode,
+    SettingsPage::BackupAndData, SettingsPage::About,
     SettingsPage::DeveloperTools, SettingsPage::Debug, SettingsPage::WidgetSettings, SettingsPage::LargeIcon,
     // Revisit editors after the centralized theme page to verify reattachment.
     SettingsPage::Dock, SettingsPage::StatusBar, SettingsPage::Taskbar, SettingsPage::QuickNavigation};
@@ -1492,6 +1493,12 @@ void Export(const std::filesystem::path& output, std::string_view selected, bool
         snapshot.values.general.dockEnabled = !disabled;
         snapshot.values.general.statusBar.enabled = !disabled;
         snapshot.values.general.statusBar.batteryPercentage = expanded;
+        if (expanded && page == SettingsPage::StatusBar)
+        {
+            auto& status = snapshot.values.general.statusBar;
+            status.cpu = status.gpu = true;
+            status.cpuTemperature = status.gpuPower = true;
+        }
         snapshot.values.personalization.groupTabHoverSwitch = expanded;
         snapshot.values.personalization.categoryTabHoverSwitch = expanded;
         snapshot.values.personalization.popupHoverOpen = expanded;

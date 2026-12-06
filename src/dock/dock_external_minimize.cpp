@@ -133,7 +133,8 @@ void DockExternalMinimize::UpdateTargets(std::span<const HWND> windows)
         else threads.push_back(thread);
     }
     processBitness_.EndUpdate();
-    hooks_.Sync(threads);
+    hooks_.Sync(threads, GetPropW(snowdesktop::dock_minimize::ShowDesktopStateWindow(receiver_),
+        snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty) != nullptr);
     for (const HWND window : windows)
         if (const DWORD thread = OwnedTargetThread(window); thread && hooks_.HasThread(thread))
         {

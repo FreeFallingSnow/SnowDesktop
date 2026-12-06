@@ -516,6 +516,13 @@ scripts\build.bat acceptance-commit ID -TaskRevision T -AcceptanceId A -MessageF
 `capture -Seconds 60` 采集并生成 JSON/CSV，`start` / `stop -Session ...`
 支持异步自动化控制，`report` / `compare` 支持离线分析。
 
+已安装本机按需任务 `SnowDesktop-GPU-Trace` 时，可在普通终端运行
+`schtasks /run /tn SnowDesktop-GPU-Trace`，用 WPR 同时记录 20 秒 CPU 采样与 GPU 队列。
+任务没有定时触发器。读取 `%ProgramData%\SnowDesktop GPU Trace\state.json`，
+待本次新 `id` 的 `phase` 为 `completed` 后，将同目录的 `latest.etl` 复制到本次任务的
+`.codex-probes/` 目录，用 WPA 或 GPUView 按宿主 PID 分析。再次运行会轮换最近两份 ETL。
+ETL 包含同一录制窗口内的系统活动；应用内的组件、绘制和提交范围由 `profile.bat` 同步采集。
+
 ### 独立宿主动画测试
 
 在已生成 Release 后，用 PowerShell 7 运行。每次选择一个新输出目录，默认保存在 `.codex-probes/`。

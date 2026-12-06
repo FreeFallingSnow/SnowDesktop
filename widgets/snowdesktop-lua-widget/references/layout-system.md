@@ -45,6 +45,98 @@ A visually composed desktop does not make its management form proportional
 artwork. An auxiliary artwork surface can still choose the visual model. Mix
 models only for an intentional overlay with explicit boundaries.
 
+### Status bar and Dock widgets
+
+Use `widget.hasFeature("widget.bar")` before declaring bar surfaces. Continue
+to provide the desktop `render` or `view` for older hosts.
+
+- **Status bar.** Use a `glyph` as the bar content for a compact icon. Users
+  can order it among the leading native buttons or in the trailing icon
+  sequence. Provide `render` to draw custom
+  foreground content. The host lets the user sort that entry among monitoring
+  items and draws the bar material. For either kind, choose `shortcut` to keep
+  the desktop card or `placement` to move the instance onto the bar. Icons use
+  the host's native button size. Give a clicked panel its own `panel` callback
+  and layout. For a readout that needs no panel, probe `widget.statusBar.optionalPanel`
+  before registering an entry without `panel`.
+- **Dock.** Use `context.orientation` to select the main axis. A horizontal
+  Dock has limited height and grows in width. A vertical Dock has limited
+  width and grows in height. In `dock.size`, measure in logical pixels and invalidate
+  the surface when the data that controls its length changes. In
+  `dock.render`, use the given local `layout.width()` and `layout.height()`
+  for drawing and pointer hit regions. Use consistent size decisions in the
+  two callbacks. Fit controls and text to the cross-axis thickness and place
+  optional content along the main axis.
+- **Visibility.** Multiple screens show the same instance model. Persist
+  instance preferences in storage and handle presentation-only measurements
+  inside each callback. The host manages bar positions and screen scope.
+
+Assign the same `size` and `render` functions to both declarations when they
+share a layout. In both callbacks the host provides the surface, orientation,
+and DPI. A status bar is always horizontal. A Dock entry keeps `surface = "dock"`
+in the combined bar. The measurement context is square, with both sides equal
+to the bar thickness. Return a logical length along the main axis and use the
+allocated pixel bounds when drawing. Use `context.surface` for behavior specific
+to one surface, such as a compact label on a thin status bar.
+
+The built-in Media Controls uses a single pair of callbacks. It shows a glyph
+and track title in a thin status bar. A thicker status bar and a horizontal Dock
+use the same artwork, title, and controls layout, with room for two rows when
+especially tall. A vertical Dock stacks the controls. The status bar panel uses
+its own callback.
+
+This example uses the same functions for both bar declarations. The existing
+desktop definition's model supplies `shortLabel` and `label`, and the status
+panel displays its own detail text.
+
+```lua
+local function barPlan(context, model)
+    local vertical = context.orientation == "vertical"
+    local size = context.logicalSize
+    local thickness = vertical and size.width or size.height
+    local compact = context.surface == "statusBar" and thickness < 32
+    local label = (compact or vertical) and model.shortLabel or model.label
+    local font = math.min(13, thickness * 0.46) * context.dpi.scaleX
+    return vertical, label, font, draw.measureText(label, font, 0, true)
+end
+
+local function barSize(context, model)
+    local vertical, _, _, text = barPlan(context, model)
+    local contentLength = vertical and text.height or text.width
+    return math.min(180, math.ceil(contentLength / context.dpi.scaleX) + 12)
+end
+
+local function renderBar(context, model)
+    local _, label, font, text = barPlan(context, model)
+    local width = math.max(1, math.min(text.width + 2, layout.width() - 6 * context.dpi.scaleX))
+    draw.text((layout.width() - width) / 2, (layout.height() - text.height) / 2,
+        label, font, context.theme.mode == "light" and 0x202020 or 0xFFFFFF, width, true, true)
+end
+
+local function renderStatusPanel(context, model)
+    draw.text(12, 12, model.label, 18,
+        context.theme.mode == "light" and 0x202020 or 0xFFFFFF, layout.width() - 24)
+end
+
+if widget.hasFeature("widget.bar") then
+    definition.statusBar = { size = barSize, render = renderBar, panel = renderStatusPanel }
+    definition.dock = { size = barSize, render = renderBar }
+end
+```
+
+Use the matching host and author tool to compare these allocations. The
+`status-bar` preview shows the package's glyph or custom foreground. Use
+`status-panel` for the independent panel.
+
+```powershell
+& $SnowWidget preview $Widget $StatusPng --surface status-bar --bar-thickness 28
+& $SnowWidget preview $Widget $TallStatusPng --surface status-bar --bar-thickness 56
+& $SnowWidget preview $Widget $PanelPng --surface status-panel
+& $SnowWidget preview $Widget $ShortDockPng --surface dock-horizontal --bar-thickness 36
+& $SnowWidget preview $Widget $TallDockPng --surface dock-horizontal --bar-thickness 56
+& $SnowWidget preview $Widget $VerticalDockPng --surface dock-vertical --bar-thickness 48
+```
+
 ### Proportional visual
 
 Read `layout.contentWidth()` and `layout.contentHeight()` in the current callback.

@@ -7,6 +7,20 @@
 namespace snowdesktop
 {
 
+void SetBarMonitorVisibility(int selected, DockMonitorScope& legacyScope, int& visibility, bool& enabled)
+{
+    enabled = selected != 0;
+    if (!enabled) return; // Keep the saved selection for the enable switch.
+    for (const auto scope : {DockMonitorScope::First, DockMonitorScope::Last, DockMonitorScope::All})
+    {
+        if (selected != BarMonitorVisibility(scope, kDefaultBarMonitorVisibility)) continue;
+        legacyScope = scope;
+        visibility = kDefaultBarMonitorVisibility;
+        return;
+    }
+    visibility = selected;
+}
+
 BarSettingsAvailability ResolveBarSettingsAvailability(bool dockEnabled,
     const DockSettings& dock, const StatusBarSettings& bar, int monitorCount)
 {

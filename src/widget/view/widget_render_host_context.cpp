@@ -2,8 +2,10 @@
 
 #include "common/utils.h"
 #include "icons/shell_icon_bitmap.h"
+#include "shell/shortcut_application_rules.h"
 #include "widget/runtime/widget_engine.h"
 
+#include <algorithm>
 #include <shlobj.h>
 
 AsyncShellIconLoader::~AsyncShellIconLoader()
@@ -12,27 +14,48 @@ AsyncShellIconLoader::~AsyncShellIconLoader()
     for (auto& result : completed_) if (result.bitmap) DeleteObject(result.bitmap);
 }
 
-void AsyncShellIconLoader::Request(const std::wstring& path, const std::wstring& widgetId)
+void AsyncShellIconLoader::Request(
+    const std::wstring& path, const std::wstring& widgetId,
+    std::string_view surface, std::uint64_t revision)
 {
     if (path.empty()) return;
-    work_.Submit(path, [path] {
+    const auto [waiting, firstRequest] = pending_.try_emplace(path);
+    auto& consumers = waiting->second;
+    if (std::ranges::none_of(consumers, [&](const Consumer& consumer) {
+        return consumer.widgetId == widgetId && consumer.surface == surface;
+    })) consumers.push_back({widgetId, std::string(surface)});
+    if (!firstRequest) return;
+
+    const bool submitted = work_.Submit(path, [path] {
         auto result = std::make_shared<snowdesktop::BackgroundBitmap>();
         PIDLIST_ABSOLUTE pidl = nullptr;
-        if (SUCCEEDED(SHParseDisplayName(path.c_str(), nullptr, &pidl, 0, nullptr)) && pidl)
+        namespace shortcuts = snowdesktop::shortcut_application_rules;
+        const bool applicationLike = shortcuts::ShouldUseShellIconOnly(path);
+        SFGAOF attributes{};
+        if (SUCCEEDED(SHParseDisplayName(path.c_str(), nullptr, &pidl,
+                applicationLike ? SFGAO_FOLDER : 0, &attributes)) && pidl)
         {
-            result->bitmap = GetHighResolutionShellIconBitmap(pidl, -1, result->size);
+            const bool shortcut = shortcuts::HasExtension(path, L".lnk") || shortcuts::HasExtension(path, L".url");
+            // The generic Shell image canvas can frame low-resolution artwork.
+            // Use the same application and shortcut source as native desktop icons.
+            result->bitmap = GetHighResolutionShellIconBitmap(pidl, -1, result->size,
+                false, kIconBitmapSize, applicationLike && !(attributes & SFGAO_FOLDER), shortcut, path);
             CoTaskMemFree(pidl);
         }
         return result;
-    }, [this, path, widgetId](auto result) {
-        completed_.push_back({path, result ? std::exchange(result->bitmap, nullptr) : nullptr});
-        if (ready_) ready_(widgetId); // UI only; never inspect widgets on the worker.
+    }, [this, path, revision](auto result) {
+        const auto request = pending_.extract(path);
+        completed_.push_back({path, revision, result ? std::exchange(result->bitmap, nullptr) : nullptr});
+        // Wake every consumer, including those waiting to retry a newer revision.
+        if (ready_)
+            for (const auto& consumer : request.mapped())
+                ready_(consumer.widgetId, consumer.surface);
     }, nullptr, 0);
+    if (!submitted) pending_.erase(waiting);
 }
 
 std::vector<AsyncShellIconLoader::Result> AsyncShellIconLoader::Drain()
 {
-    Pump();
     return std::exchange(completed_, {});
 }
 
@@ -93,14 +116,17 @@ WidgetExecutionContextGuard::~WidgetExecutionContextGuard()
 }
 
 WidgetSurfaceScope::WidgetSurfaceScope(D2DState* state, const char* surfaceKind,
-    bool allowOpeningFocus, std::string_view desktopPopupOpenerKey)
+    bool allowOpeningFocus, std::string_view desktopPopupOpenerKey,
+    const WidgetBarSurfaceContext* barSurface)
     : state_(state)
 {
     if (!state_) return;
     previous_ = state_->surfaceKind;
+    previousBarSurface_ = state_->barSurface;
     previousPopupOpenerKey_ = state_->desktopPopupOpenerKey;
     previousOpeningFocus_ = state_->openingFocusAllowed;
     state_->surfaceKind = surfaceKind ? surfaceKind : "desktop";
+    state_->barSurface = barSurface;
     state_->desktopPopupOpenerKey = desktopPopupOpenerKey;
     state_->openingFocusAllowed = allowOpeningFocus;
 }
@@ -109,14 +135,15 @@ WidgetSurfaceScope::~WidgetSurfaceScope()
 {
     if (!state_) return;
     state_->surfaceKind = previous_;
+    state_->barSurface = previousBarSurface_;
     state_->desktopPopupOpenerKey = previousPopupOpenerKey_;
     state_->openingFocusAllowed = previousOpeningFocus_;
 }
 
 void ClearShellIconBitmaps(D2DState* state)
 {
-    for (const auto& [path, bitmap] : state->shellIconCache)
-        state->imageSamplingCache.Remove(bitmap.Get());
+    for (const auto& [path, entry] : state->shellIconCache)
+        state->imageSamplingCache.Remove(entry.bitmap.Get());
     state->shellIconCache.clear();
 }
 

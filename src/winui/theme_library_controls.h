@@ -291,6 +291,7 @@ public:
     void SetBindingChanged(std::function<void(const themes::Theme&)> changed) { bindingChanged_ = std::move(changed); }
     bool Synchronizing() const { return syncing_ || busy_; }
     void SetNativeChoiceCount(int count) { modeCount_ = count; }
+    void SetNoOverrideChoice(int index) { noOverrideIndex_ = index; }
     int NativeSelection() const { return Selected() ? customIndex_ : choice_.SelectedIndex(); }
     // The controller values and last successful library reference are authoritative.
     void SyncSelection(int nativeIndex, const SettingsValues& values)
@@ -298,6 +299,19 @@ public:
         nativeIndex_ = nativeIndex;
         current_ = themes::CaptureTarget(target_, values);
         Refresh();
+    }
+    void SyncSelection(int nativeIndex, const SettingsValues& values, const ThemeLibraryResult& result)
+    {
+        nativeIndex_ = nativeIndex;
+        current_ = themes::CaptureTarget(target_, values);
+        if (result.succeeded)
+        {
+            library_ = result.library;
+            sharing_ = result.sharingAvailable;
+            workshop_ = result.workshopAvailable;
+            publishedUrls_ = result.publishedUrls;
+        }
+        RefreshChoices();
     }
     bool ApplySelection()
     {
@@ -321,7 +335,8 @@ public:
             if (enteringCustom && source.theme && themes::Builtin(source.theme->id)) source.Reset();
             else if (!enteringCustom) source.Reset();
             const auto reference = library_.references.find(target_);
-            if (reference != library_.references.end() && !reference->second.id.empty() && action_)
+            if (choice_.SelectedIndex() != noOverrideIndex_ &&
+                reference != library_.references.end() && !reference->second.id.empty() && action_)
             {
                 ThemeLibraryRequest request; request.command = ThemeLibraryCommand::Detach; request.target = target_;
                 const auto result = action_(generation_, request);
@@ -400,7 +415,7 @@ private:
     Localize localize_;
     std::string target_;
     bool transfer_ = false, syncing_ = false, busy_ = false, sharing_ = false, workshop_ = false, closed_ = false;
-    int modeCount_ = 0, customIndex_ = -1, nativeIndex_ = -1;
+    int modeCount_ = 0, customIndex_ = -1, nativeIndex_ = -1, noOverrideIndex_ = -1;
     std::optional<themes::Theme> current_;
     std::uint64_t generation_ = 0;
     ThemeLibraryAction action_;
@@ -977,6 +992,7 @@ private:
         const bool bound = EditingBound();
         ThemeLibraryRequest request; request.command = command; request.target = target_; request.replacement = std::move(replacement);
         request.tags = std::move(tags); request.chooseCover = chooseCover; request.chooseBackground = chooseBackground;
+        request.activateScenario = command == ThemeLibraryCommand::Apply && noOverrideIndex_ >= 0;
         const auto selected = Selected(); request.id = id.empty() && selected ? selected->id : std::move(id);
         if (transfer_ && command == ThemeLibraryCommand::Apply)
             if (const auto applied = themes::Find(library_.themes, request.id))

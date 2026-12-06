@@ -498,11 +498,12 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
     descriptor.widgetName = widget.name;
     descriptor.generation = widget.runtimeToken;
     descriptor.preview = widget.preview;
-    descriptor.customStyle = widget.customStyle;
+    descriptor.customStyle = widget.customStyle && !widget.lockAppearance;
     const auto appendFields = [](const auto& source, auto& destination) {
         for (const auto& field : source)
             if (!field.key.empty() &&
-                !IsReservedDeclarativeSettingKey(field.key))
+                !IsReservedDeclarativeSettingKey(field.key) &&
+                (!field.dynamicOptions || !field.options.empty()))
                 destination.push_back(
                     widget_settings_backend_detail::ConvertSetting(field));
     };
@@ -512,12 +513,13 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
         descriptor.manifestGroups.push_back(ConvertGroup(group));
     for (const auto& group : widget.scriptSettingGroups)
         descriptor.scriptGroups.push_back(ConvertGroup(group));
-    for (const auto& preset : widget.manifest.presets)
-        descriptor.manifestPresets.push_back(
-            ConvertPreset(preset, widget));
-    for (const auto& preset : widget.scriptPresets)
-        descriptor.scriptPresets.push_back(
-            ConvertPreset(preset, widget));
+    if (!widget.lockAppearance)
+    {
+        for (const auto& preset : widget.manifest.presets)
+            descriptor.manifestPresets.push_back(ConvertPreset(preset, widget));
+        for (const auto& preset : widget.scriptPresets)
+            descriptor.scriptPresets.push_back(ConvertPreset(preset, widget));
+    }
 
     WidgetHostAppearanceState& appearance = descriptor.hostAppearance;
     float bgR = 21.0f / 255.0f;
@@ -580,6 +582,7 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
     appearance.glassEnabled = glassEnabled;
     appearance.acrylicEnabled = acrylicEnabled;
     appearance.contentTheme = std::clamp(material.contentTheme, 0, 1);
+    if (widget.lockAppearance) return Success(false);
 
     const auto& storage = widget.preview
         ? widget.previewStorage
@@ -594,6 +597,7 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
     appearance.followPersonalization = follow.empty()
         ? widget.followPersonalizationDefault
         : follow == "1" || follow == "true";
+    descriptor.hasContentThemeOverride = !stored("__contentTheme").empty();
     appearance.presetId = std::string(stored("__preset"));
     if (appearance.presetId.empty())
     {
@@ -939,6 +943,8 @@ WidgetEngineSettingsBackend::ApplyHostAppearanceTransactionImpl(
                 "previewCommitRequired");
     }
     if (writes.empty() && appearance.Empty()) return Success(false);
+    if (widget.lockAppearance && !appearance.Empty())
+        return BackendResult(WidgetSettingsBackendStatus::InvalidValue, "customStyleUnavailable");
     if (appearance.contentTheme && appearance.clearContentTheme)
         return BackendResult(WidgetSettingsBackendStatus::InvalidValue,
             "ambiguousContentThemeWrite");

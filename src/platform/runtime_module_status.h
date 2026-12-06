@@ -1,5 +1,6 @@
 #pragma once
 #include "runtime_module_policy.h"
+#include "taskbar_hook/taskbar_symbol_status.h"
 #include <windows.h>
 #include <span>
 #include <string>
@@ -38,6 +39,9 @@ struct Snapshot
 {
     std::uint64_t policyRevision = 0;
     std::vector<Status> modules;
+    taskbar_hook::SymbolStatus explorerSymbols;
+    taskbar_hook::SymbolStatus taskbarSymbols;
+    bool showDesktopFallback = false;
 };
 void SetWindowMinimizeTargets(std::span<const HWND> administrator, std::span<const HWND> fullscreenSkipped);
 

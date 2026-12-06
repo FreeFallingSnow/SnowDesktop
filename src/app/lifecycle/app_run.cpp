@@ -52,6 +52,7 @@
 #include "steam/steam_app_identity.h"
 #include "steam/steam_child_environment.h"
 #include "steam/steam_runtime_startup.h"
+#include "steam/steam_workshop_cache.h"
 #include "widget/settings/widget_engine_settings_backend.h"
 #include "widget/settings/widget_settings_service.h"
 #include "widget/data/widget_system_data_provider.h"
@@ -436,13 +437,20 @@ void DesktopApp::StartSteamEntitlementRegistration(bool revalidateRegistered)
         settingsWindow_->RefreshGeneralRuntimeState();
 }
 
-int DesktopApp::Run(HINSTANCE instance, int showCommand)
+int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGameMode)
 {
     (void)showCommand;
     snowdesktop::operation_feedback::Session operationFeedback(
         &uiAnimationScheduler_, [this] {
             FlushPendingCompositionCommit();
             FlushPendingQuickNavigationCompositionCommit();
+        }, [this](const std::wstring& title, const std::wstring& message,
+            snowdesktop::operation_feedback::WarningAction action) {
+            if (exitRequested_ || !startupInitializationComplete_ || desktopStartupPresentationPending_)
+                return false;
+            if (action == snowdesktop::operation_feedback::WarningAction::RestartApplication)
+                return trayIconController_.ShowRestartNotification(controlHwnd_, title, message);
+            return trayIconController_.ShowBalloon(controlHwnd_, {}, title, message);
         });
     snowdesktop::text_input::SetMenuHandler(
         [this](HWND window, POINT point, const snowdesktop::text_input::MenuState& state,
@@ -812,6 +820,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
         if (snowdesktop::private_pointer::Active()) return;
         floatingDockEdgeSwipeMouseActivity_.store(true, std::memory_order_relaxed);
         const bool touchPress = (event.flags & snowdesktop::window_support::PointerTouchPress) != 0;
+        // A touch can replace its menu before the global observer delivers the press.
+        if (touchPress && snowdesktop::modern_menu::ActiveMenuOpenedAfterObservedPress(event.time))
+            return;
         // Local events only wake the original live sampler. Replaying their
         // queued positions/buttons can turn a completed gesture into a fresh
         // outside click. Remote events supply otherwise inaccessible input.
@@ -866,7 +877,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
         if (dockStartMenu_ && dockStartMenu_->Active()) dockStartMenu_->Cancel(true);
         ClearSelectionForExternalWindow(target);
     });
-    uiAnimationScheduler_.ScheduleInterval(25, [](snowdesktop::UiScheduleToken) {
+    uiAnimationScheduler_.ScheduleInterval(25, [this](snowdesktop::UiScheduleToken) {
+        ObserveDesktopModifierPassthrough();
         snowdesktop::window_support::WindowSupport().Poll();
     });
     uiAnimationScheduler_.ScheduleInterval(400, [this](snowdesktop::UiScheduleToken) {
@@ -963,6 +975,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
     snowdesktop::SoftwareDesktopHotkey().Apply(controlHwnd_, generalSettings_);
     ApplyFloatingDockHotkey();
     ApplyDesktopPassthroughHotkey();
+    if (restoringExtremeGameMode)
+        GetWindowThreadProcessId(GetForegroundWindow(), &gameMode_.suppressedProcess);
+    ApplyGameModeSettings();
+    ApplyWindowEdgeRevealSettings();
 
     filePreview_.Start();
 
@@ -1344,8 +1360,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
             WidgetEngine::IsSteamWorkshopBridgeAvailable();
     };
     settingsHostOptions.widgetsPage.synchronizeSource = [this](
-        std::uint64_t generation,
-        std::uint64_t taskId,
+        std::uint64_t,
+        std::uint64_t,
         std::string sourceId,
         snowdesktop::winui::WidgetsPageBackendOptions::AsyncCompletion done) {
         if (sourceId != "steam-workshop")
@@ -1354,125 +1370,85 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 _LW("settings.widgets.source.syncFailed")));
             return;
         }
-        bool alreadyRunning = false;
         {
             std::lock_guard lock(
                 steamWorkshopSubscriptionPollState_->mutex);
-            alreadyRunning = steamWorkshopSubscriptionPollState_->
-                queryInFlight.load();
-            const std::uint64_t queryId = alreadyRunning
-                ? steamWorkshopSubscriptionPollState_->activeQueryId
-                : steamWorkshopSubscriptionPollState_->nextQueryId;
             SteamWorkshopSubscriptionPollState::SettingsCompletion
                 completion;
-            completion.generation = generation;
-            completion.taskId = taskId;
-            completion.queryId = queryId;
+            // A background query may return before package validation ends.
+            completion.queryId = steamWorkshopSubscriptionPollState_->nextQueryId;
             completion.done = std::move(done);
             steamWorkshopSubscriptionPollState_->settingsCompletions.
                 push_back(std::move(completion));
         }
-        PollSteamWorkshopSubscriptions(!alreadyRunning);
+        PollSteamWorkshopSubscriptions(true);
     };
     settingsHostOptions.widgetsPage.unsubscribeWorkshop = [this](
-        std::uint64_t generation,
-        std::uint64_t taskId,
+        std::string packageId,
         std::string externalItemId,
         snowdesktop::winui::WidgetsPageBackendOptions::AsyncCompletion done) {
+        using snowdesktop::winui::WidgetsPageHostOperationResult;
         const std::string publishedFileId = snowdesktop::widget::
             SteamPublishedFileId(externalItemId);
-        if (publishedFileId.empty())
+        if (publishedFileId.empty() || !applicationControlRuntime_)
         {
-            done(snowdesktop::winui::WidgetsPageHostOperationResult::Failure(
+            done(WidgetsPageHostOperationResult::Failure(
                 _LW("settings.widgets.source.syncFailed")));
             return;
         }
-        std::vector<std::string> expectedPackageIds;
-        for (const auto& package : WidgetEngine::ListWidgetPackages())
+        auto& ownerTasks = applicationControlRuntime_->settingsOwnerTasks;
+        if (!ownerTasks)
+            ownerTasks = std::make_unique<snowdesktop::settings_ipc::Channel>();
+        // The confirmed removal belongs to the host even if Settings closes
+        // while Steam is responding.
+        const auto removeLocally = [this, post = ownerTasks->Poster(),
+            packageId = std::move(packageId), publishedFileId, done](
+                bool unsubscribed, std::wstring successMessage) {
+            std::wstring failureMessage = unsubscribed
+                ? _LW("settings.widgets.workshop.unsubscribeNotReconciled")
+                : _LW("app.settings.widgets_error_operation_failed");
+            const bool scheduled = post([this, packageId, publishedFileId, done,
+                successMessage = std::move(successMessage), failureMessage]() mutable {
+                std::string error;
+                const bool removed = widgetEngine_ && widgetEngine_->UninstallWidgetPackage(
+                    packageId, error, true, publishedFileId);
+                if (widgetEngine_) ReloadItems(false);
+                if (settingsWindow_) settingsWindow_->RefreshWidgetsPage();
+                if (!done) return;
+                if (removed)
+                    done(WidgetsPageHostOperationResult::Success(true, std::move(successMessage)));
+                else
+                {
+                    if (!error.empty()) failureMessage += L" " + Utf8ToWide(error);
+                    done(WidgetsPageHostOperationResult::Failure(std::move(failureMessage)));
+                }
+            });
+            if (!scheduled && done)
+                done(WidgetsPageHostOperationResult::Failure(std::move(failureMessage)));
+        };
+        const auto accountId = snowdesktop::widget::ReadSteamActiveUserAccountId();
+        if (accountId.empty())
         {
-            if (package.builtin || package.development ||
-                package.source.providerId != "steam-workshop" ||
-                snowdesktop::widget::SteamPublishedFileId(
-                    package.source.externalItemId) != publishedFileId)
-            {
-                continue;
-            }
-            expectedPackageIds.push_back(package.manifest.id);
+            removeLocally(false, _LW("settings.widgets.workshop.uninstalledOffline"));
+            return;
         }
-        const auto pollState = steamWorkshopSubscriptionPollState_;
-        const HWND notifyWindow = hwnd_;
-        const std::wstring reconciliationScheduleFailure = _LW(
-            "settings.widgets.source.syncFailed");
-        std::thread([generation, taskId,
-                        externalItemId = std::move(externalItemId),
-                        publishedFileId,
-                        expectedPackageIds = std::move(expectedPackageIds),
-                        pollState, notifyWindow,
-                        reconciliationScheduleFailure,
-                        done = std::move(done)]() mutable {
-            std::string error;
-            if (!WidgetEngine::UnsubscribeSteamWorkshopItem(
-                    externalItemId, error))
+        std::thread([removeLocally, externalItemId = std::move(externalItemId),
+                        accountId, done = std::move(done)] {
+            const auto result = WidgetEngine::UnsubscribeSteamWorkshopItem(externalItemId, accountId);
+            if (result.succeeded)
+                removeLocally(true, {});
+            else if (result.errorCode == "item_not_subscribed_for_account")
+                removeLocally(false, _LW("settings.widgets.workshop.notSubscribedForAccount"));
+            else if (result.errorCode == "steam_not_logged_on" ||
+                     result.errorCode == "steam_init_failed")
+                removeLocally(false, _LW("settings.widgets.workshop.uninstalledOffline"));
+            else if (done)
             {
-                if (done)
-                {
-                    done(snowdesktop::winui::
-                            WidgetsPageHostOperationResult::Failure(
-                                Utf8ToWide(error)));
-                }
-                return;
+                auto message = Utf8ToWide(result.error);
+                if (result.errorCode == "steam_account_changed")
+                    message = _LW("settings.widgets.workshop.accountChanged");
+                done(WidgetsPageHostOperationResult::Failure(std::move(message)));
             }
-
-            std::uint64_t queryId = 0;
-            {
-                std::lock_guard lock(pollState->mutex);
-                // Always wait for a query that starts after Steam accepted
-                // the unsubscribe request. An in-flight snapshot may have
-                // been captured before the request and is not authoritative
-                // for this operation.
-                queryId = pollState->nextQueryId;
-                SteamWorkshopSubscriptionPollState::SettingsCompletion
-                    completion;
-                completion.generation = generation;
-                completion.taskId = taskId;
-                completion.queryId = queryId;
-                completion.expectedUnsubscribedPublishedFileId =
-                    publishedFileId;
-                completion.expectedRemovedPackageIds =
-                    std::move(expectedPackageIds);
-                completion.done = std::move(done);
-                pollState->settingsCompletions.push_back(
-                    std::move(completion));
-                pollState->refreshPending.store(true);
-            }
-
-            if (notifyWindow && PostMessageW(notifyWindow,
-                    kSteamWorkshopSubscriptionChangedMessage, 0, 0))
-            {
-                return;
-            }
-
-            snowdesktop::winui::WidgetsPageBackendOptions::AsyncCompletion
-                failedCompletion;
-            {
-                std::lock_guard lock(pollState->mutex);
-                auto& pending = pollState->settingsCompletions;
-                const auto item = std::find_if(pending.begin(), pending.end(),
-                    [generation, taskId, queryId](const auto& value) {
-                        return value.generation == generation &&
-                            value.taskId == taskId &&
-                            value.queryId == queryId;
-                    });
-                if (item != pending.end())
-                {
-                    failedCompletion = std::move(item->done);
-                    pending.erase(item);
-                }
-            }
-            if (failedCompletion)
-                failedCompletion(snowdesktop::winui::
-                    WidgetsPageHostOperationResult::Failure(
-                        reconciliationScheduleFailure));
         }).detach();
     };
     // Subscription queries do not expose a cooperative abort. The WinUI page
@@ -1592,9 +1568,46 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
             {
                 if (widget.id != widgetId || widget.type != DesktopWidgetType::LuaScript)
                     continue;
+                const auto& frameOwner = ResolveLuaWidgetFrameOwner(widget);
+                const bool dockMember = &frameOwner != &widget &&
+                    snowdesktop::IsDockWidgetPosition(frameOwner.barPlacement.position);
+                if ((widget.barPlacement.OnBar() || dockMember) &&
+                    (surface.empty() || surface == "dock" || surface == "statusBar"))
+                {
+                    const bool dock = dockMember || snowdesktop::IsDockWidgetPosition(widget.barPlacement.position);
+                    if ((!dock || !gameMode_.dockMasked) &&
+                        (surface.empty() || surface == (dock ? "dock" : "statusBar")))
+                    {
+                        if (dock && surface == "dock" && requestedDirty)
+                        {
+                            if (const auto* active = ResolveLuaWidgetContent(&frameOwner); active && active->id == widgetId)
+                            {
+                                for (const auto& candidate : containers_)
+                                {
+                                    auto* strip = dynamic_cast<DockContainer*>(candidate.get());
+                                    if (!strip) continue;
+                                    if (strip->IsMergedWithStatusBar())
+                                    {
+                                        if (statusBar_) statusBar_->RefreshDockWidgetFrame(
+                                            strip->GetMonitor(), frameOwner.id, *requestedDirty);
+                                        continue;
+                                    }
+                                    auto dirty = strip->ProjectWidgetDamage(frameOwner.id, *requestedDirty);
+                                    if (!dirty || IsRectEmpty(&*dirty)) continue;
+                                    if (auto* host = FindPersistentDockHost(strip); host && host->active)
+                                    {
+                                        host->QueueWidgetPaint(*dirty);
+                                    }
+                                    else InvalidateRect(hwnd_, &*dirty, FALSE);
+                                }
+                            }
+                        }
+                        else QueueBarWidgetRefresh(widgetId, dock);
+                    }
+                }
                 if (snowdesktop::widget_composition_layer_rules::
                         SurfaceIncludesDesktop(surface) &&
-                    customDesktopVisible_ &&
+                    customDesktopVisible_ && !gameMode_.active &&
                     (!desktopIconsHidden_ ||
                         ResolveLuaWidgetFrameOwner(widget).keepWhenDesktopHidden))
                 {
@@ -1634,12 +1647,19 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
         widgetEngine_->SetDesktopOpenCallback([this](const std::wstring& path) {
             return LuaOpenPath(path);
         });
+        widgetEngine_->SetStorageMemberOpenCallback([this](const std::wstring& rendererId, std::string_view reference) {
+            return OpenStorageRendererMember(rendererId, reference);
+        });
         widgetEngine_->SetHostSettingsPageCallback([this](std::string_view page) {
             if (page != "screen-time") return false;
             ShowSettingsWindow(snowdesktop::SettingsRoute::ForPage(
                 snowdesktop::SettingsPage::ScreenTime, "screenTime.enabled"));
             return true;
         });
+        widgetEngine_->SetPageIndicatorJump([this](std::size_t index, std::uint64_t revision) {
+            JumpFromPageIndicator(index, revision);
+        });
+        RefreshPageIndicator();
         widgetEngine_->SetDesktopRevealCallback([this](const std::wstring& path) {
             return LuaRevealPath(path);
         });
@@ -1715,6 +1735,19 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
             [this](const LogicalSlotPickerRequest& request) {
                 return OpenLuaLogicalSlotPicker(request);
             });
+        widgetEngine_->SetCollectionSourceCallbacks(
+            [this](const std::wstring& id) { return GetLuaCollectionSources(id); },
+            [this](const std::wstring& id, std::uint64_t token, std::string_view reference) {
+                return SelectLuaCollectionSource(id, token, reference);
+            });
+        widgetEngine_->SetCollectionIconPaint([this](ID2D1DeviceContext* context,
+            const LuaCollectionIconSource& source, RECT bounds, RECT clip, float opacity,
+            LuaCollectionIconPass pass, ID2D1Bitmap* fallback) {
+            return DrawLuaCollectionIcon(context, source, bounds, clip, opacity, pass, fallback);
+        });
+        widgetEngine_->SetGameArtworkCallbacks(
+            [this](std::uint64_t id, const LuaGameArtworkRequest& request) { return RequestLuaGameArtwork(id, request); },
+            [this](std::uint64_t id) { return CancelLuaGameArtwork(id); });
         const HWND widgetAudioWakeWindow =
             controlHwnd_ ? controlHwnd_ : hwnd_;
         widgetEngine_->SetTaskWakeCallback(
@@ -1803,6 +1836,11 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
         widgetSettingsService_ = std::make_unique<
             snowdesktop::widget_runtime::WidgetSettingsService>(
                 *widgetSettingsBackend_);
+        widgetEngine_->SetWidgetSettingOptionsChangedCallback(
+            [this](const std::wstring& widgetId) {
+                if (widgetSettingsService_ && widgetSettingsService_->Snapshot(widgetId))
+                    (void)widgetSettingsService_->Load(widgetId);
+            });
         if (settingsWindow_)
         {
             settingsWindow_->SetWidgetSettingsService(
@@ -1858,6 +1896,14 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
             return accepted;
         });
     widgetAccessibilityProvider_->AttachWindow(hwnd_);
+    SyncBarWidgetRuntime();
+    if (widgetEngine_)
+    {
+        WidgetEngine::SetWidgetPackageCatalogChangeCallback([window = hwnd_](bool filesChanged) {
+            PostMessageW(window, kWidgetPackageCatalogChangedMessage, filesChanged ? 1 : 0, 0);
+        });
+        QueueBarWidgetMenuCatalogueUpdate();
+    }
     StartSteamWorkshopWatcher();
 
     // Expose the tray menu only after SettingsWindow and all of its callbacks
@@ -1925,6 +1971,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
     }
     desktopStartupPresentationPending_ = false;
     if (statusBar_) statusBar_->SetPresentationEnabled(true);
+    ScheduleReservedLayerCheck();
     AddTrayIcon();
     SetSoftwareDesktopEnabled(customDesktopVisible_, false);
     if (customDesktopVisible_)
@@ -2020,6 +2067,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 IsMarqueePointerGesturePendingOrActive();
             const bool widgetActionActive =
                 widgetAction_ != WidgetAction::None;
+            const bool trayDragMove = msg.message == WM_MOUSEMOVE && trayDragPreview_ &&
+                msg.hwnd == trayDragPreview_->captureOwner && (msg.wParam & MK_LBUTTON) != 0;
+            const bool barWidgetDragMove = msg.message == WM_MOUSEMOVE && barWidgetPointer_.dragging &&
+                msg.hwnd == barWidgetPointer_.window && (msg.wParam & barWidgetPointer_.buttonMask) != 0;
             const bool latencySensitivePointerActive =
                 snowdesktop::drag_input_rules::
                     IsLatencySensitivePointerGesture(
@@ -2050,9 +2101,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                 const std::size_t coalesced = snowdesktop::drag_input_rules::
                     CoalesceQueuedMouseMoves(
                         snowdesktop::desktop_hover_rules::ShouldProbeMouseMoveQueue(
-                            latencySensitivePointerActive, passivePointerMove,
+                            latencySensitivePointerActive || trayDragMove || barWidgetDragMove, passivePointerMove,
                             (HIWORD(GetQueueStatus(QS_ALLPOSTMESSAGE)) & QS_ALLPOSTMESSAGE) != 0),
-                        pointerMessageSurface,
+                        pointerMessageSurface || trayDragMove || barWidgetDragMove,
                         msg,
                         [](MSG& next) {
                             return PeekMessageW(
@@ -2064,9 +2115,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand)
                                 &next, nullptr, 0, 0,
                                 PM_REMOVE) != FALSE;
                         },
-                        [passivePointerMove](const MSG& left, const MSG& right) {
+                        [preserveModifiers = passivePointerMove || trayDragMove || barWidgetDragMove](
+                            const MSG& left, const MSG& right) {
                             return left.hwnd == right.hwnd &&
-                                (!passivePointerMove || left.wParam == right.wParam);
+                                (!preserveModifiers || left.wParam == right.wParam);
                         },
                         [](const MSG& message) {
                             return message.message == WM_MOUSEMOVE;

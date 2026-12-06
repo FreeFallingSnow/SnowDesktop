@@ -37,16 +37,22 @@ bool CanInjectCaptureHook(DWORD processId, std::wstring& error)
     _snwprintf_s(legacyName, 128, _TRUNCATE,
         L"Local\\SnowDesktop.WallpaperEngine.DxgiHook.v3.%lu",
         static_cast<unsigned long>(processId));
-    HANDLE legacy = OpenFileMappingW(FILE_MAP_READ, FALSE, legacyName);
-    const DWORD openError = legacy ? ERROR_SUCCESS : GetLastError();
-    if (legacy)
-        CloseHandle(legacy);
-    if (!legacy && openError == ERROR_FILE_NOT_FOUND)
-        return true;
-    // A failed access check also cannot prove that the old hook has exited.
-    error = L"An older Wallpaper Engine hook may still be loaded; restart the "
-        L"Wallpaper Engine renderer before capturing again";
-    return false;
+    wchar_t mappingName[128]{};
+    snow::wallpaper_hook::MakeMappingName(processId, mappingName);
+    // Start has already rejected an incompatible or inaccessible mapping.
+    // Reusing the published name keeps the older, pinned hook exclusive.
+    for (const wchar_t* name : {legacyName, mappingName})
+    {
+        HANDLE mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, name);
+        if (!mapping && GetLastError() == ERROR_FILE_NOT_FOUND)
+            continue;
+        if (mapping)
+            CloseHandle(mapping);
+        error = L"An older Wallpaper Engine hook may still be loaded; restart the "
+            L"Wallpaper Engine renderer before capturing again";
+        return false;
+    }
+    return true;
 }
 
 namespace
