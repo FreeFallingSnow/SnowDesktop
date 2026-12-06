@@ -197,18 +197,18 @@ local function updateNextCurve(model)
     end
 end
 
-local function selectedAccount(model)
-    if not model.accountKey then return nil end
+local function selectedAccount(model, key)
+    if not key then return nil end
     for _, account in ipairs(model.slots.quota.data or {}) do
-        if readings.orderKey(account.id) == model.accountKey then return account end
+        if readings.orderKey(account.id) == key then return account end
     end
 end
 
 local function requestCurves(model)
     if not detailNeedsCurves(model) or not model.slots.history.data or not model.slots.quota.data then return end
-    local account = selectedAccount(model)
     model.curveQueue = {}
     if model.popupKind == "account" then
+        local account = selectedAccount(model, model.accountKey)
         if account then model.curveQueue[1] = account end
     else
         model.curveQueue = readings.accountPage(model)
@@ -287,7 +287,7 @@ end
 
 local function openPopover(model, kind, key, accountKey)
     if type(key) ~= "string" then return end
-    if model.activePopoverKey == key and not model.nextPopover then return end
+    if model.activePopoverKey == key then return end
     local pending = model.nextPopover
     model.nextPopover = { key = key, kind = kind, accountKey = accountKey }
     local width, height = 456, 510
@@ -517,8 +517,15 @@ local function event(context, model, value)
 end
 
 local function popup(context, model)
-    if model.popupKind == "order" then return summary.order(context, model) end
-    if model.popupKind == "account" then return detail.account(context, model, selectedAccount(model)) end
+    -- The host captures the opening frame before sending the opened event.
+    -- An active popover still needs its own content for the closing frame.
+    local opening = not model.activePopoverKey and model.nextPopover
+    local kind = opening and opening.kind or model.popupKind
+    if kind == "order" then return summary.order(context, model) end
+    if kind == "account" then
+        local key = opening and opening.accountKey or model.accountKey
+        return detail.account(context, model, selectedAccount(model, key))
+    end
     return detail.details(context, model)
 end
 
