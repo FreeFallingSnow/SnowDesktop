@@ -183,9 +183,11 @@ void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen)
     if (!keepMenuOpen && snowdesktop::windows_desktop_layout::HasMultipleSavedIconLayouts())
         ShowBalloonNotification(L"SnowDesktop", _LW("app.interact.native_layout_multiple"));
 
-    const bool byRows = generalSettings_.nativeDesktopArrangeByRows;
-    const bool startGroupsOnNewLine = generalSettings_.nativeDesktopArrangeStartNewLine;
-    const auto cellOrder = [this, byRows](const GridCell& cell) {
+    const snowdesktop::windows_desktop_layout::ArrangeOptions options{
+        .byRows = generalSettings_.nativeDesktopArrangeByRows,
+        .splitRows = generalSettings_.nativeDesktopArrangeSplitRows,
+        .startGroupsOnNewLine = generalSettings_.nativeDesktopArrangeStartNewLine};
+    const auto cellOrder = [this, byRows = options.byRows](const GridCell& cell) {
         const auto page = std::ranges::find(savedPageIds_, cell.pageId);
         return std::tuple{page - savedPageIds_.begin(),
             byRows ? cell.row : cell.column, byRows ? cell.column : cell.row};
@@ -269,8 +271,8 @@ void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen)
     const HWND receiver = controlHwnd_ ? controlHwnd_ : hwnd_;
     nativeDesktopArrangeInFlight_ = true;
     if (!shellModelWork_.Submit(kNativeDesktopArrangeWorkKey,
-            [groups = std::move(groups), byRows, startGroupsOnNewLine]() -> std::optional<HRESULT> {
-                return snowdesktop::windows_desktop_layout::ArrangeIcons(groups, byRows, startGroupsOnNewLine);
+            [groups = std::move(groups), options]() -> std::optional<HRESULT> {
+                return snowdesktop::windows_desktop_layout::ArrangeIcons(groups, options);
             }, complete, receiver, kBackgroundShellReadyMessage))
         complete(std::nullopt);
 }

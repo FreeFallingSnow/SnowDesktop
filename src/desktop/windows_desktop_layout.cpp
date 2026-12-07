@@ -582,7 +582,7 @@ GridSpan GridDimensions(const GridPage& page, POINT spacing) noexcept
 }
 
 HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
-    bool byRows, bool startGroupsOnNewLine)
+    ArrangeOptions options)
 {
     const DesktopDpiScope dpiScope;
     const wchar_t* stage = nullptr;
@@ -610,13 +610,31 @@ HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
         return std::tuple{!left.isPrimary, left.bounds.left, left.bounds.top} <
             std::tuple{!right.isPrimary, right.bounds.left, right.bounds.top};
     });
+    struct Section
+    {
+        const GridPage& page;
+        int firstColumn;
+        int columns;
+    };
+    std::vector<Section> sections;
     for (auto& page : pages)
     {
         page.cellWidth = MonitorSpacing(spacing.x, viewDpi, page.dpiX);
         page.cellHeight = MonitorSpacing(spacing.y, viewDpi, page.dpiY);
         page.columns = AxisCount(page.workArea.right - page.workArea.left, page.cellWidth);
         page.rows = AxisCount(page.workArea.bottom - page.workArea.top, page.cellHeight);
+        if (page.columns == 0 || page.rows == 0) continue;
+        if (options.byRows && options.splitRows && page.columns >= 3)
+        {
+            const int leftColumns = (page.columns - 1) / 2;
+            const int rightStart = leftColumns + 1;
+            sections.push_back({page, 0, leftColumns});
+            sections.push_back({page, rightStart, page.columns - rightStart});
+        }
+        else
+            sections.push_back({page, 0, page.columns});
     }
+    if (sections.empty()) return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
 
     ComPtr<IShellFolder> folder;
     status = view->GetFolder(IID_PPV_ARGS(&folder));
@@ -660,8 +678,8 @@ HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
         entries.push_back({std::move(owner), position,
             found == ranks.end() ? Rank{groups.size(), 0} : found->second,
             {static_cast<size_t>(page - pages.begin()),
-                byRows ? screenPosition.y : screenPosition.x,
-                byRows ? screenPosition.x : screenPosition.y}});
+                options.byRows ? screenPosition.y : screenPosition.x,
+                options.byRows ? screenPosition.x : screenPosition.y}});
     }
     if (!anyMatch) return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
 
@@ -672,30 +690,32 @@ HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
     std::vector<POINT> destinations;
     pidls.reserve(entries.size());
     destinations.reserve(entries.size());
-    size_t pageIndex = 0;
+    size_t sectionIndex = 0;
     int nextSlot = 0;
     for (size_t index = 0; index < entries.size(); ++index)
     {
         const auto& entry = entries[index];
-        if (startGroupsOnNewLine && index > 0 && entry.rank.first != entries[index - 1].rank.first)
+        if (options.startGroupsOnNewLine && index > 0 && entry.rank.first != entries[index - 1].rank.first)
         {
-            const auto& page = pages[pageIndex];
-            const int stride = byRows ? page.columns : page.rows;
+            const auto& section = sections[sectionIndex];
+            const int stride = options.byRows ? section.columns : section.page.rows;
             nextSlot = ((nextSlot + stride - 1) / stride) * stride;
         }
-        while (pageIndex < pages.size() && nextSlot >= pages[pageIndex].columns * pages[pageIndex].rows)
+        while (sectionIndex < sections.size() &&
+            nextSlot >= sections[sectionIndex].columns * sections[sectionIndex].page.rows)
         {
-            ++pageIndex;
+            ++sectionIndex;
             nextSlot = 0;
         }
-        if (pageIndex == pages.size()) return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
-        const auto& page = pages[pageIndex];
-        const int stride = byRows ? page.columns : page.rows;
+        if (sectionIndex == sections.size()) return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
+        const auto& section = sections[sectionIndex];
+        const auto& page = section.page;
+        const int stride = options.byRows ? section.columns : page.rows;
         const int major = nextSlot / stride;
         const int minor = nextSlot % stride;
         ++nextSlot;
-        POINT slot{page.workArea.left + (byRows ? minor : major) * page.cellWidth,
-            page.workArea.top + (byRows ? major : minor) * page.cellHeight};
+        POINT slot{page.workArea.left + (section.firstColumn + (options.byRows ? minor : major)) * page.cellWidth,
+            page.workArea.top + (options.byRows ? major : minor) * page.cellHeight};
         if (!ScreenToClient(window, &slot)) return E_FAIL;
         if (entry.position.x == slot.x && entry.position.y == slot.y) continue;
         pidls.push_back(entry.pidl.get());

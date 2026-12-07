@@ -47,10 +47,17 @@ Snapshot CaptureGridMetrics();
 std::vector<POINT> GridSpacingForMonitors(std::span<const GridPage> pages, const Snapshot& snapshot);
 GridSpan GridDimensions(const GridPage& page, POINT spacing) noexcept;
 
+struct ArrangeOptions
+{
+    bool byRows = false;
+    bool splitRows = false;
+    bool startGroupsOnNewLine = true;
+};
+
 // Run on a Shell STA. Only items already present in the desktop view can be
 // positioned. S_FALSE indicates that the desktop is in Auto Arrange mode.
 HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
-    bool byRows, bool startGroupsOnNewLine);
+    ArrangeOptions options);
 
 // Persist a single SnowDesktop snapshot for the native desktop. The restore
 // runs on a Shell STA after Explorer and its desktop work areas are ready.

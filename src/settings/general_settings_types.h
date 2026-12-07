@@ -47,6 +47,7 @@ struct GeneralSettings
     snowdesktop::runtime_modules::Policy runtimeModules;
     bool softwareDesktopEnabled = true;
     bool nativeDesktopArrangeByRows = false;
+    bool nativeDesktopArrangeSplitRows = false;
     bool nativeDesktopArrangeStartNewLine = true;
     bool softwareDesktopHotkeyEnabled = false;
     UINT softwareDesktopHotkeyModifiers = MOD_CONTROL | MOD_ALT;

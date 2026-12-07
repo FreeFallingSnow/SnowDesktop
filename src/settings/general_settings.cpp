@@ -155,6 +155,8 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
         settings.softwareDesktopEnabled = val;
     if (ReadBoolField(text, "nativeDesktopArrangeByRows", val))
         settings.nativeDesktopArrangeByRows = val;
+    if (ReadBoolField(text, "nativeDesktopArrangeSplitRows", val))
+        settings.nativeDesktopArrangeSplitRows = val;
     if (ReadBoolField(text, "nativeDesktopArrangeStartNewLine", val))
         settings.nativeDesktopArrangeStartNewLine = val;
     if (ReadBoolField(text, "softwareDesktopHotkeyEnabled", val))
@@ -448,6 +450,8 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
          << (settings.softwareDesktopEnabled ? "true" : "false") << ",\n";
     file << "  \"nativeDesktopArrangeByRows\": "
          << (settings.nativeDesktopArrangeByRows ? "true" : "false") << ",\n";
+    file << "  \"nativeDesktopArrangeSplitRows\": "
+         << (settings.nativeDesktopArrangeSplitRows ? "true" : "false") << ",\n";
     file << "  \"nativeDesktopArrangeStartNewLine\": "
          << (settings.nativeDesktopArrangeStartNewLine ? "true" : "false") << ",\n";
     file << "  \"forceRestartHotkeyEnabled\": "
