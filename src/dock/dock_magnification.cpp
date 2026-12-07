@@ -191,6 +191,219 @@ private:
     int first_ = 0, last_ = 0;
 };
 
+constexpr double kLegacyPeak = kFocusScale - 1.f;
+constexpr double kLegacyShoulder = kFirstNeighborScale - 1.f;
+constexpr double kLegacyTail = kSecondNeighborScale - 1.f;
+constexpr std::array kLegacyGains{kLegacyPeak, kLegacyShoulder, kLegacyTail};
+constexpr std::array kLegacyTotals{0., kLegacyPeak, kLegacyPeak + kLegacyShoulder,
+    kLegacyPeak + 2 * kLegacyShoulder, kLegacyPeak + 2 * kLegacyShoulder + kLegacyTail,
+    kLegacyPeak + 2 * (kLegacyShoulder + kLegacyTail)};
+
+struct WaveProfile
+{
+    size_t first, last;
+    std::array<float, 6> prefix{};
+
+    float Before(size_t boundary) const
+    {
+        return prefix[std::clamp(boundary, first, last) - first];
+    }
+};
+
+struct WaveConstraint
+{
+    struct Term { size_t index; double coefficient; };
+    std::array<Term, 10> terms{};
+    size_t count = 0;
+    double limit = 0., norm = 0.;
+    bool equality = false;
+
+    double Project(std::span<double> shares) const
+    {
+        double error = -limit;
+        for (size_t i = 0; i < count; ++i)
+            error += terms[i].coefficient * shares[terms[i].index];
+        if (!equality && error <= 0.) return 0.;
+        const double step = error / norm;
+        for (size_t i = 0; i < count; ++i)
+            shares[terms[i].index] -= step * terms[i].coefficient;
+        return std::abs(error);
+    }
+};
+
+class LegacyWaveProfiles
+{
+public:
+    bool Resolve(std::span<const TrackCell> cells, const VariableTrackOptions& options)
+    {
+        const auto width = [&](const TrackCell& cell) { return WaveBodyWidth(cell, options); };
+        if (icon_ != options.iconSize || !std::ranges::equal(cells, widths_, {}, width))
+        {
+            icon_ = options.iconSize;
+            widths_.clear();
+            for (const auto& cell : cells) widths_.push_back(width(cell));
+            ready_ = Fit();
+        }
+        return ready_;
+    }
+
+    float Before(float location, size_t boundary) const
+    {
+        location = std::clamp(location, 0.f, static_cast<float>(profiles_.size() - 1));
+        const auto first = static_cast<size_t>(location);
+        const auto second = std::min(first + 1, profiles_.size() - 1);
+        const float blend = SmoothStep(location - static_cast<float>(first));
+        return std::lerp(profiles_[first].Before(boundary), profiles_[second].Before(boundary), blend);
+    }
+
+private:
+    bool Fit()
+    {
+        constexpr size_t cellsPerProfile = 5;
+        constexpr double tolerance = 1.e-9;
+        const size_t count = widths_.size();
+        const double budget = kLegacyTotals[std::min(count, cellsPerProfile)];
+        profiles_.clear();
+        for (size_t focus = 0; focus < count; ++focus)
+            profiles_.push_back({focus < 2 ? 0 : focus - 2, std::min(count, focus + 3)});
+
+        std::vector<double> shares(count * cellsPerProfile);
+        std::vector<bool> fixed(shares.size(), false);
+        const auto index = [&](size_t focus, size_t cell) {
+            return focus * cellsPerProfile + cell - profiles_[focus].first;
+        };
+        const auto relativeWidth = [&](size_t cell) { return static_cast<double>(widths_[cell]) / icon_; };
+        const auto growth = [](size_t focus, size_t cell) {
+            return kLegacyGains[std::max(cell, focus) - std::min(cell, focus)];
+        };
+
+        for (size_t focus = 0; focus < count; ++focus)
+        {
+            const auto first = profiles_[focus].first, last = profiles_[focus].last;
+            const double peak = std::min(1., kLegacyPeak * relativeWidth(focus) / budget);
+            const bool shortRun = last - first == cellsPerProfile &&
+                std::all_of(widths_.begin() + first, widths_.begin() + last,
+                    [&](float value) { return value == static_cast<float>(icon_); });
+            if (shortRun || peak == 1.)
+            {
+                for (size_t cell = first; cell < last; ++cell)
+                {
+                    const auto i = index(focus, cell);
+                    shares[i] = shortRun ? growth(focus, cell) / budget : (cell == focus ? 1. : 0.);
+                    fixed[i] = true;
+                }
+                continue;
+            }
+
+            // Start with the old shoulders. Narrow them when wider cards use more of the
+            // width budget, then fit the neighbouring profiles to the same boundaries.
+            const auto weight = [&](size_t cell, double power) {
+                return relativeWidth(cell) * std::pow(growth(focus, cell) / kLegacyPeak, power);
+            };
+            const auto mass = [&](double power) {
+                double total = 0.;
+                for (size_t cell = first; cell < last; ++cell) total += weight(cell, power);
+                return total;
+            };
+            double low = .1, high = 24.;
+            for (int step = 0; step < 16; ++step)
+            {
+                const double middle = std::midpoint(low, high);
+                if (mass(middle) > budget / kLegacyPeak) low = middle;
+                else high = middle;
+            }
+            const double power = std::midpoint(low, high), total = mass(power);
+            for (size_t cell = first; cell < last; ++cell)
+                shares[index(focus, cell)] = weight(cell, power) / total;
+            shares[index(focus, focus)] = peak;
+            fixed[index(focus, focus)] = true;
+        }
+
+        std::vector<WaveConstraint> constraints;
+        constraints.reserve(count * 15);
+        bool valid = true;
+        const auto addTerm = [&](WaveConstraint& constraint, size_t i, double coefficient) {
+            if (fixed[i]) constraint.limit -= coefficient * shares[i];
+            else
+            {
+                constraint.terms[constraint.count++] = {i, coefficient};
+                constraint.norm += coefficient * coefficient;
+            }
+        };
+        const auto addConstraint = [&](const WaveConstraint& constraint) {
+            if (constraint.count) constraints.push_back(constraint);
+            else if ((constraint.equality ? std::abs(constraint.limit) : -constraint.limit) > tolerance)
+                valid = false;
+        };
+        for (size_t focus = 0; focus < count; ++focus)
+        {
+            const auto first = profiles_[focus].first, last = profiles_[focus].last;
+            WaveConstraint total{.limit = 1., .equality = true};
+            for (size_t cell = first; cell < last; ++cell)
+            {
+                const auto i = index(focus, cell);
+                addTerm(total, i, 1.);
+
+                WaveConstraint positive;
+                addTerm(positive, i, -1.);
+                addConstraint(positive);
+                if (cell == focus) continue;
+                const size_t closer = cell < focus ? cell + 1 : cell - 1;
+                WaveConstraint shoulder;
+                addTerm(shoulder, i, 1. / relativeWidth(cell));
+                addTerm(shoulder, index(focus, closer), -1. / relativeWidth(closer));
+                addConstraint(shoulder);
+            }
+            addConstraint(total);
+
+            if (focus == 0) continue;
+            const auto previous = focus - 1;
+            // Each shared edge can move in only one direction while focus moves right.
+            for (size_t boundary = std::max<size_t>(1, first); boundary < std::min(count, last); ++boundary)
+            {
+                WaveConstraint edge;
+                for (size_t cell = first; cell < boundary; ++cell)
+                    addTerm(edge, index(focus, cell), 1.);
+                for (size_t cell = profiles_[previous].first; cell < std::min(boundary, profiles_[previous].last); ++cell)
+                    addTerm(edge, index(previous, cell), -1.);
+                addConstraint(edge);
+            }
+        }
+        if (!valid) return false;
+
+        // Each projection touches only neighbouring shares. Pinned peaks eliminate
+        // most constraints in ordinary runs and in the middle of broad titles.
+        for (int pass = 0; pass < 512; ++pass)
+        {
+            double error = 0.;
+            for (const auto& constraint : constraints)
+                error = std::max(error, constraint.Project(shares));
+            if (error > tolerance) continue;
+            for (size_t focus = 0; focus < count; ++focus)
+            {
+                auto& profile = profiles_[focus];
+                double prefix = 0.;
+                for (size_t cell = profile.first; cell < profile.last; ++cell)
+                {
+                    prefix += std::max(0., shares[index(focus, cell)]);
+                    const size_t boundary = cell + 1;
+                    float value = static_cast<float>(std::clamp(prefix, 0., 1.));
+                    if (focus > 0) value = std::min(value, profiles_[focus - 1].Before(boundary));
+                    profile.prefix[boundary - profile.first] = value;
+                }
+                profile.prefix[profile.last - profile.first] = 1.f;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    int icon_ = 0;
+    bool ready_ = false;
+    std::vector<float> widths_;
+    std::vector<WaveProfile> profiles_;
+};
+
 void PaintCompactWave(std::span<const TrackCell> cells, const VariableTrackOptions& options,
     bool vertical, std::span<RECT> output)
 {
@@ -201,10 +414,20 @@ void PaintCompactWave(std::span<const TrackCell> cells, const VariableTrackOptio
     const size_t count = cells.size();
     const float icon = static_cast<float>(options.iconSize);
 
-    float endWeight = 0.f;
-    for (size_t i = 0; i < std::min(count, size_t{3}); ++i)
-        endWeight += CompactWaveKernel(static_cast<float>(i));
-    float budget = std::min(icon * peak * endWeight, leadingRoom + trailingRoom);
+    thread_local LegacyWaveProfiles profiles;
+    const bool legacy = profiles.Resolve(cells, options);
+    const auto shareAt = [&](float location, size_t boundary) {
+        return legacy ? profiles.Before(location, boundary) :
+            CompactWaveShares(cells, options, location).Before(boundary);
+    };
+    float widthPerPeak = static_cast<float>(kLegacyTotals[std::min<size_t>(count, 5)] / kLegacyPeak);
+    if (!legacy)
+    {
+        widthPerPeak = 0.f;
+        for (size_t i = 0; i < std::min(count, size_t{3}); ++i)
+            widthPerPeak += CompactWaveKernel(static_cast<float>(i));
+    }
+    float budget = std::min(icon * peak * widthPerPeak, leadingRoom + trailingRoom);
 
     const auto edge = [&](size_t i) {
         if (i == 0) return cells.front().start;
@@ -216,8 +439,7 @@ void PaintCompactWave(std::span<const TrackCell> cells, const VariableTrackOptio
     std::vector<float> handoffShares(count + 1);
     for (size_t i = 0; i <= count; ++i)
     {
-        const CompactWaveShares atBoundary(cells, options, static_cast<float>(i) - .5f);
-        handoffShares[i] = atBoundary.Before(i);
+        handoffShares[i] = shareAt(static_cast<float>(i) - .5f, i);
         if (i > 0 && handoffShares[i - 1] > handoffShares[i])
             budget = std::min(budget, std::max(0.f, edge(i) - edge(i - 1) - 1.f) /
                 (handoffShares[i - 1] - handoffShares[i]));
@@ -242,8 +464,8 @@ void PaintCompactWave(std::span<const TrackCell> cells, const VariableTrackOptio
             if (handoffShares[i + 1] < 1.f)
                 budget = std::min(budget, (trailingRoom + right) / (1.f - handoffShares[i + 1]));
             const float fraction = left / (end - start);
-            const CompactWaveShares atEntry(cells, options, static_cast<float>(i) + fraction - .5f);
-            preferredLeading = budget * std::lerp(atEntry.Before(i), atEntry.Before(i + 1), fraction);
+            const float location = static_cast<float>(i) + fraction - .5f;
+            preferredLeading = budget * std::lerp(shareAt(location, i), shareAt(location, i + 1), fraction);
             lowerLeading = std::max(0.f, budget * handoffShares[i] - left);
             upperLeading = std::min(leadingRoom, budget * handoffShares[i + 1] + right);
         }
@@ -257,10 +479,16 @@ void PaintCompactWave(std::span<const TrackCell> cells, const VariableTrackOptio
     size_t peakIndex = 0;
     while (peakIndex + 1 < count && options.pointer >= handoff(peakIndex + 1))
         ++peakIndex;
-    const float location = static_cast<float>(peakIndex) - .5f +
-        std::clamp((options.pointer - handoff(peakIndex)) / std::max(1.f, handoff(peakIndex + 1) - handoff(peakIndex)),
-            0.f, 1.f);
-    const CompactWaveShares shares(cells, options, location);
+    const float focus = static_cast<float>(peakIndex);
+    const float left = handoff(peakIndex), right = handoff(peakIndex + 1);
+    const auto& cell = cells[peakIndex];
+    const float restCenter = std::midpoint(cell.start, cell.end);
+    const float centerShift = budget * std::midpoint(shareAt(focus, peakIndex), shareAt(focus, peakIndex + 1));
+    const float inset = std::min(.5f, (right - left) * .25f);
+    const float center = std::clamp(restCenter - leading + centerShift, left + inset, right - inset);
+    const float location = options.pointer < center
+        ? focus - .5f * std::clamp((center - options.pointer) / std::max(.001f, center - left), 0.f, 1.f)
+        : focus + .5f * std::clamp((options.pointer - center) / std::max(.001f, right - center), 0.f, 1.f);
 
     // One rounded coordinate for each shared gap. Resolve the vertical growth
     // from the unrounded scale, then constrain the pixel heights from the peak
@@ -270,7 +498,7 @@ void PaintCompactWave(std::span<const TrackCell> cells, const VariableTrackOptio
     float previousShare = 0.f;
     for (size_t i = 0; i < count; ++i)
     {
-        const float share = shares.Before(i + 1);
+        const float share = shareAt(location, i + 1);
         const LONG endShift = std::lround(-leading + budget * share);
         auto& rect = output[cells[i].index];
         if (vertical) { rect.top += startShift; rect.bottom += endShift; }
@@ -516,7 +744,9 @@ private:
 int MaximumWaveAxisShift(int iconSize, LONG titleExtra, float scale)
 {
     const float gain = ResolveFocusScale(2, scale, true) - 1.f;
-    return static_cast<int>(std::ceil((WavePush(static_cast<float>(iconSize)) + titleExtra * .5f) * gain));
+    const float compactReach = static_cast<float>(iconSize) * static_cast<float>(kLegacyTotals.back() / (2. * kLegacyPeak));
+    const float edgeReach = WavePush(static_cast<float>(iconSize)) + titleExtra * .5f;
+    return static_cast<int>(std::ceil(std::max(compactReach, edgeReach) * gain));
 }
 
 std::vector<RECT> ResolveVariableTrack(std::span<const RECT> input, const VariableTrackOptions& options)
