@@ -540,8 +540,12 @@ HRESULT DesktopApp::HandleOleDragEnter(
         externalSummary.fileCount = 1;
         externalSummary.hasShortcut = true;
         externalOwnedContent_ = false;
-        if (auto path = snowdesktop::FindDesktopApplicationShortcut(*application, items_, collectedKeysCache_);
-            !path.empty())
+        if (const auto* pinned = snowdesktop::FindPinnedApplicationShortcut(*application, dockEntries_))
+        {
+            if (pinned->keepOnDesktop) externalFileDropPaths_.push_back(pinned->reference);
+        }
+        else if (auto path = snowdesktop::FindDesktopApplicationShortcut(*application, items_, collectedKeysCache_);
+                 !path.empty())
             externalFileDropPaths_.push_back(std::move(path));
     }
     if (!externalLuaFileDropAvailable_ && !externalOwnedContent_ && !externalSummary.applicationShortcut)

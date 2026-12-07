@@ -191,6 +191,11 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
     if (exitRequested_) return false;
     if (!preview.pinMaterializedItemsToDock && preview.landings.empty()) return false;
     // Match again on release in case the desktop model changed during hover.
+    if (preview.pinMaterializedItemsToDock && snowdesktop::FindPinnedApplicationShortcut(source, dockEntries_))
+    {
+        if (completion) completion(true);
+        return true;
+    }
     const auto existing = snowdesktop::FindDesktopApplicationShortcut(source, items_, collectedKeysCache_);
     if (preview.pinMaterializedItemsToDock)
     {
@@ -217,7 +222,7 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
         if (completion) completion(pinned);
         return pinned;
     }
-    if (!existing.empty())
+    if (!existing.empty() || snowdesktop::FindPinnedApplicationShortcut(source, dockEntries_))
     {
         if (completion) completion(true);
         return true;
@@ -636,6 +641,15 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
                     entry.desktopKey = items_[itemIndex].layoutKey;
                     entry.filePath = existing;
                     entry.displayName = items_[itemIndex].name;
+                    const auto pin = std::ranges::find_if(dockEntries_, [&](const auto& candidate) {
+                        return candidate.type == DockEntryType::DesktopItem && !candidate.keepOnDesktop &&
+                            PathsEqualInsensitive(candidate.reference, existing);
+                    });
+                    if (pin != dockEntries_.end())
+                    {
+                        entry.fromDock = true;
+                        entry.dockReference = pin->reference;
+                    }
                     sources.entries.push_back(std::move(entry));
                     auto preview = resolved.preview;
                     preview.action = DropAction::Move;
