@@ -2014,7 +2014,9 @@ private:
         AddWidgetSurface surface, HMONITOR monitor, bool placeOutsideDock,
         std::function<bool(UINT, std::vector<snowdesktop::modern_menu::Item>&)> keepOpen,
         std::function<void()>& applyWidget, snowdesktop::modern_menu::ExitReason* exitReason,
-        const std::function<void(snowdesktop::modern_menu::Options&)>& configure);
+        const std::function<void(snowdesktop::modern_menu::Options&)>& configure,
+        const snowdesktop::shell_extensions::Request* shellRequest = nullptr,
+        const std::function<void(UINT, std::vector<snowdesktop::modern_menu::Item>&)>& prepareSubmenu = {});
     snowdesktop::component_preview::Model BuildAddWidgetMenuPreview(
         UINT command, const std::wstring& packageId = {},
         std::optional<snowdesktop::WidgetBarPosition> barTarget = std::nullopt);
@@ -2034,9 +2036,13 @@ private:
     /** @brief 显示 Dock 栏体上下文菜单。 @param screenPoint 屏幕坐标 */
     void ShowDockContextMenu(POINT screenPoint, bool powerUserMenu = false);
     HMENU CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor, HMENU* mergedPositionMenu = nullptr);
-    bool AppendDockSettingsSubmenu(HMENU parent, HMONITOR monitor);
+    HMENU AppendDockSettingsSubmenu(HMENU parent, HMONITOR monitor);
+    UINT ShowDockItemContextMenu(HMENU menu, POINT screenPoint, HWND owner,
+        std::function<void()>& applyDockMenu, const StatusBarMenuCommandHandler& keepOpen = {},
+        const snowdesktop::shell_extensions::Request* shellRequest = nullptr,
+        const std::function<void(UINT, std::vector<snowdesktop::modern_menu::Item>&)>& prepareSubmenu = {},
+        const std::function<void(snowdesktop::modern_menu::Options&)>& configure = {});
     bool KeepDockContextMenuCommand(UINT command, std::vector<snowdesktop::modern_menu::Item>& items, HMONITOR monitor);
-    bool ExecuteDockSettingsSubmenuCommand(UINT command, HWND owner, HMONITOR monitor);
     bool ApplyDockVisibilityMenuCommand(UINT command, std::vector<snowdesktop::modern_menu::Item>& items,
         HMONITOR monitor);
     void ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITOR monitor);

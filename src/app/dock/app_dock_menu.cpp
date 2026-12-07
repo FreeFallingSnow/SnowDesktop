@@ -62,6 +62,20 @@ constexpr char const* kDesktopStyleAnimations[]{nullptr, nullptr, "settings.desk
 static_assert(std::size(kDesktopStyles) == std::size(kDesktopStyleLabels) &&
     std::size(kDesktopStyles) == std::size(kDesktopStyleAnimations));
 
+bool DockSettingsContainsCommand(HMENU menu, UINT command)
+{
+    const int count = GetMenuItemCount(menu);
+    for (int index = 0; index < count; ++index)
+    {
+        if (const auto child = GetSubMenu(menu, index))
+        {
+            if (DockSettingsContainsCommand(child, command)) return true;
+        }
+        else if (GetMenuItemID(menu, index) == command) return true;
+    }
+    return false;
+}
+
 int ChooseBarMenuAction(HWND owner, const wchar_t* title, const wchar_t* message,
     const wchar_t* accept, const wchar_t* cancel, const wchar_t* shared = nullptr)
 {
@@ -375,6 +389,7 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor,
     {
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         addDesktopStyles(menu);
+        AppendBarAddWidgetMenu(menu);
         AppendMenuW(menu, MF_STRING, kContextDockDetailedSettings, _LW("app.dock.detailed"));
         SetMenuItemIcon(menu, kContextDockDetailedSettings, L"\uF6A9", MenuIconFont::FluentRegular);
     }
@@ -474,18 +489,33 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor,
     return menu;
 }
 
-bool DesktopApp::AppendDockSettingsSubmenu(HMENU parent, HMONITOR monitor)
+HMENU DesktopApp::AppendDockSettingsSubmenu(HMENU parent, HMONITOR monitor)
 {
     const HMENU settings = CreateDockContextMenu(false, monitor);
-    if (!settings) return false;
-    const auto id = reinterpret_cast<UINT_PTR>(settings);
-    if (!AppendMenuW(parent, MF_POPUP, id, _LW("app.settings.dock_bar")))
+    if (!settings) return nullptr;
+    const int count = GetMenuItemCount(parent);
+    std::wstring label = _LW("winx.dockSettings");
+    MENUITEMINFOW item{sizeof(item)};
+    item.fMask = MIIM_ID | MIIM_SUBMENU | MIIM_STRING;
+    item.wID = kContextDockSettingsSubmenu;
+    item.hSubMenu = settings;
+    item.dwTypeData = label.data();
+    if (count < 0 || !InsertMenuItemW(parent, static_cast<UINT>(count), TRUE, &item))
     {
         DestroyMenu(settings);
-        return false;
+        return nullptr;
     }
-    SetMenuItemIcon(parent, id, snowdesktop::menu_fluent_glyphs::kDockBar, MenuIconFont::FluentRegular);
-    return true;
+    if (count)
+    {
+        MENUITEMINFOW previous{sizeof(previous)};
+        previous.fMask = MIIM_FTYPE;
+        if (GetMenuItemInfoW(parent, static_cast<UINT>(count - 1), TRUE, &previous) &&
+            !(previous.fType & MFT_SEPARATOR))
+            InsertMenuW(parent, static_cast<UINT>(count), MF_BYPOSITION | MF_SEPARATOR, 0, nullptr);
+    }
+    SetMenuItemIcon(parent, reinterpret_cast<UINT_PTR>(settings),
+        snowdesktop::menu_fluent_glyphs::kDockBar, MenuIconFont::FluentRegular);
+    return settings;
 }
 
 bool DesktopApp::KeepDockContextMenuCommand(UINT command,
@@ -497,11 +527,31 @@ bool DesktopApp::KeepDockContextMenuCommand(UINT command,
         ApplyDockVisibilityMenuCommand(command, items, monitor);
 }
 
-bool DesktopApp::ExecuteDockSettingsSubmenuCommand(UINT command, HWND owner, HMONITOR monitor)
+UINT DesktopApp::ShowDockItemContextMenu(HMENU menu, POINT screenPoint, HWND owner,
+    std::function<void()>& applyDockMenu, const StatusBarMenuCommandHandler& keepOpen,
+    const snowdesktop::shell_extensions::Request* shellRequest,
+    const std::function<void(UINT, std::vector<snowdesktop::modern_menu::Item>&)>& prepareSubmenu,
+    const std::function<void(snowdesktop::modern_menu::Options&)>& configure)
 {
-    if (command < kContextDockPositionBottom || command > kDockRunningAreaCurrent) return false;
-    ExecuteDockContextMenuCommand(command, owner, monitor);
-    return true;
+    const auto monitor = MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST);
+    const HMENU settings = AppendDockSettingsSubmenu(menu, monitor);
+    const auto isDockSetting = [&](UINT command) {
+        return settings && command && DockSettingsContainsCommand(settings, command);
+    };
+    const UINT command = ShowBarWidgetContextMenu(menu, screenPoint, owner,
+        AddWidgetSurface::Dock, monitor, true,
+        [&](UINT choice, auto& items) {
+            return (isDockSetting(choice) && KeepDockContextMenuCommand(choice, items, monitor)) ||
+                (keepOpen && keepOpen(choice, items));
+        }, applyDockMenu, nullptr, [this, &configure](auto& options) {
+            if (configure) configure(options);
+            if (controlHwnd_) options.zOrderOwner = controlHwnd_;
+        }, shellRequest, prepareSubmenu);
+    if (!applyDockMenu && isDockSetting(command))
+        applyDockMenu = [this, command, owner, monitor] {
+            ExecuteDockContextMenuCommand(command, IsWindow(owner) ? owner : controlHwnd_, monitor);
+        };
+    return command;
 }
 
 void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
@@ -542,16 +592,6 @@ void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
     const HMONITOR monitor = MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST);
     HMENU menu = CreateDockContextMenu(merged, monitor);
     if (!menu) { ClearMenuIcons(); return; }
-    if (dock && !merged)
-    {
-        const bool hasDetailedSettings = RemoveMenu(menu, kContextDockDetailedSettings, MF_BYCOMMAND) != FALSE;
-        AppendBarAddWidgetMenu(menu);
-        if (hasDetailedSettings)
-        {
-            AppendMenuW(menu, MF_STRING, kContextDockDetailedSettings, _LW("app.dock.detailed"));
-            SetMenuItemIcon(menu, kContextDockDetailedSettings, L"\uF6A9", MenuIconFont::FluentRegular);
-        }
-    }
     const bool horizontalDivider = dock && dock->GetInsertionStyle() == BarStyle::HBar;
     if (separatorPosition || !separatorId.empty()) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     if (separatorPosition)
@@ -1206,7 +1246,8 @@ void DesktopApp::ShowDockRunningAppContextMenu(
 
         DismissDockWindowPreviewUntilLeave();
         RestoreInteractionInputFocus();
-        const UINT command = ShowModernMenu(menu, screenPoint, hwnd_, true);
+        std::function<void()> applyDockMenu;
+        const UINT command = ShowDockItemContextMenu(menu, screenPoint, hwnd_, applyDockMenu);
         DestroyMenu(menu);
         ClearMenuIcons();
         RestoreDesktopWindowLayer();
@@ -1214,6 +1255,7 @@ void DesktopApp::ShowDockRunningAppContextMenu(
         if (!hwnd_ || !IsWindow(hwnd_) || dragSession_.HasContext() ||
             dragDropController_.IsTransportActive())
             return;
+        if (applyDockMenu) { applyDockMenu(); return; }
         if (command == kContextFavoriteQuickNavigationCommand)
         {
             if (!ToggleQuickNavigationFavorite(

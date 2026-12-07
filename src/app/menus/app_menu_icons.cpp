@@ -805,6 +805,35 @@ UINT DesktopApp::ShowModernMenu(
         extensions->Attach(items, options, kContextMoreCommand, kContextOpenCommand,
             _LW("preview.contextMenu.openWith"));
     }
+    const auto hasDockSettings = [](const auto& item) { return item.command == kContextDockSettingsSubmenu; };
+    if (std::ranges::any_of(items, hasDockSettings))
+    {
+        const auto moveDockSettingsToEnd = [hasDockSettings](auto& menuItems) {
+            const auto dockSettings = std::ranges::find_if(menuItems, hasDockSettings);
+            if (dockSettings == menuItems.end() || std::next(dockSettings) == menuItems.end()) return;
+            auto footer = std::move(*dockSettings);
+            auto start = dockSettings;
+            if (start != menuItems.begin() && std::prev(start)->separator) --start;
+            menuItems.erase(start, std::next(dockSettings));
+            if (!menuItems.empty() && !menuItems.back().separator)
+            {
+                snowdesktop::modern_menu::Item divider;
+                divider.separator = true;
+                menuItems.push_back(std::move(divider));
+            }
+            menuItems.push_back(std::move(footer));
+        };
+        moveDockSettingsToEnd(items);
+        if (options.pollItems)
+        {
+            options.pollItems = [poll = std::move(options.pollItems), moveDockSettingsToEnd](
+                const auto& current, bool canApply) {
+                auto updated = poll(current, canApply);
+                if (updated) moveDockSettingsToEnd(*updated);
+                return updated;
+            };
+        }
+    }
     // A status-bar session may use a floating host as its native z-order owner.
     // Retain that exact owner so hiding a different monitor never dismisses it.
     if (statusBarMenuOwner_ == owner && statusBarMenuMonitor_)

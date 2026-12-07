@@ -2030,7 +2030,9 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
     AddWidgetSurface surface, HMONITOR monitor, bool placeOutsideDock,
     std::function<bool(UINT, std::vector<snowdesktop::modern_menu::Item>&)> keepOpen,
     std::function<void()>& applyWidget, snowdesktop::modern_menu::ExitReason* exitReason,
-    const std::function<void(snowdesktop::modern_menu::Options&)>& configure)
+    const std::function<void(snowdesktop::modern_menu::Options&)>& configure,
+    const snowdesktop::shell_extensions::Request* shellRequest,
+    const std::function<void(UINT, std::vector<snowdesktop::modern_menu::Item>&)>& prepareSubmenu)
 {
     using namespace snowdesktop;
     using component_preview::ApplySettings;
@@ -2093,7 +2095,12 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
         return std::ranges::find(monitors, monitor) != monitors.end();
     };
     const auto prepare = [&](UINT command, std::vector<modern_menu::Item>& children) {
-        if (command != kContextBarAddWidgetMenu || cataloguePublished) return;
+        if (command != kContextBarAddWidgetMenu)
+        {
+            if (prepareSubmenu) prepareSubmenu(command, children);
+            return;
+        }
+        if (cataloguePublished) return;
         performance::Scope trace("widget.menu", "catalogue.read");
         allowDock = surface != AddWidgetSurface::StatusBar && isAvailable(true);
         const bool allowStatus = surface != AddWidgetSurface::Dock && isAvailable(false);
@@ -2142,7 +2149,7 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
             page = 0;
             luaWidgets = FilterLuaWidgetMenuEntries(allLuaWidgets, search, filter);
             refresh(items);
-        }, nullptr, [&] { return preview.window.Handle(); }, false, 0, 0,
+        }, shellRequest, [&] { return preview.window.Handle(); }, false, 0, 0,
         prepare, false, exitReason, configure);
     preview.window.Close();
     if (!selected && allowDock)

@@ -204,6 +204,7 @@ constexpr UINT kContextPreviewCollectionGroupWidget = 41433;
 constexpr UINT kContextPreviewFileGroupWidget = 41434;
 constexpr UINT kContextBarAddWidgetMenu = 41435;
 constexpr UINT kContextBarAddWidgetFilterNote = 41436;
+constexpr UINT kContextDockSettingsSubmenu = 41437;
 constexpr UINT kContextPreviewLuaWidgetFirst = 41440;
 constexpr UINT kContextPagePrev = 41407;
 constexpr UINT kContextPageNext = 41408;

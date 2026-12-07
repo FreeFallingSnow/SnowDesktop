@@ -1079,19 +1079,28 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
         return true;
     };
     const auto trackWidgetMenu = [&](const StatusBarMenuCommandHandler& keepBarCommand) {
-        const UINT selected = ShowModernMenu(menu, screen, owner, false, false, nullptr,
-            [&](UINT choice, auto& items) {
-                return (keepBarCommand && keepBarCommand(choice, items)) || applyMenuCommand(choice, items);
-            }, {}, {}, nullptr, {}, false, 0, 0,
-            [&](UINT submenu, auto& children) { stackSwitch.Prepare(submenu, children); },
-            false, nullptr, [this, owner](auto& options) {
-                // A scope toggle can hide the source surface during its own menu session.
-                if (!controlHwnd_) return;
-                options.zOrderOwner = controlHwnd_;
-                options.topmost = options.topmost || (GetWindowLongPtrW(owner, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-            });
+        const auto keepOpen = [&](UINT choice, auto& items) {
+            return (keepBarCommand && keepBarCommand(choice, items)) || applyMenuCommand(choice, items);
+        };
+        const auto prepare = [&](UINT submenu, auto& children) { stackSwitch.Prepare(submenu, children); };
+        const auto configure = [this, owner](auto& options) {
+            // A scope toggle can hide the source surface during its own menu session.
+            if (!controlHwnd_) return;
+            options.zOrderOwner = controlHwnd_;
+            options.topmost = options.topmost || (GetWindowLongPtrW(owner, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+        };
+        std::function<void()> applyDockMenu;
+        const UINT selected = dock
+            ? ShowDockItemContextMenu(menu, screen, owner, applyDockMenu, keepOpen, nullptr, prepare, configure)
+            : ShowModernMenu(menu, screen, owner, false, false, nullptr,
+                keepOpen, {}, {}, nullptr, {}, false, 0, 0, prepare, false, nullptr, configure);
         ClearMenuIcons();
         DestroyMenu(std::exchange(menu, nullptr));
+        if (applyDockMenu)
+        {
+            applyDockMenu();
+            return 0u;
+        }
         return selected;
     };
     const bool fused = statusBar_ && owner == statusBar_->InteractionWindow(monitor) &&
@@ -1122,13 +1131,7 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
         if (menu) command = trackWidgetMenu({});
     }
     else
-    {
-        AppendDockSettingsSubmenu(menu, monitor);
-        command = trackWidgetMenu([&](UINT choice, auto& items) {
-            return KeepDockContextMenuCommand(choice, items, monitor);
-        });
-        if (ExecuteDockSettingsSubmenuCommand(command, IsWindow(owner) ? owner : controlHwnd_, monitor)) return;
-    }
+        command = trackWidgetMenu({});
     const auto current = currentIndex();
     if (current >= widgets_.size()) return;
     if (command == moveOut)

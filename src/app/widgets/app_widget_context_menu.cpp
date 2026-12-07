@@ -1430,10 +1430,12 @@ void DesktopApp::ShowWidgetContextMenu(
         return true;
     };
     if (!luaElementMenu) snowdesktop::background_menu_order::Mark(menu);
-    UINT command = ShowModernMenu(
-        menu, screenPoint, hwnd_, dockRenameAnchor.has_value(), false, nullptr,
-        applyMenuCommand, {}, {}, &shellRequest, {}, false, 0, 0,
-        prepareSubmenu);
+    std::function<void()> applyDockMenu;
+    const UINT command = dockRenameAnchor && widget.gridCell.pageId == kDockPageId
+        ? ShowDockItemContextMenu(menu, screenPoint, hwnd_, applyDockMenu,
+            applyMenuCommand, &shellRequest, prepareSubmenu)
+        : ShowModernMenu(menu, screenPoint, hwnd_, dockRenameAnchor.has_value(), false, nullptr,
+            applyMenuCommand, {}, {}, &shellRequest, {}, false, 0, 0, prepareSubmenu);
     const bool touchMenuCommand = snowdesktop::modern_menu::ConsumeTouchCommand(command);
     DestroyMenu(menu);
     ClearMenuIcons();
@@ -1549,6 +1551,14 @@ void DesktopApp::ShowWidgetContextMenu(
         if (command == kDockChooseIcon) OpenDockIconLibrary(menuWidgetId);
         else if (!SetDockIconAsset(menuWidgetId, {}))
             snowdesktop::operation_feedback::ShowMessageBox(hwnd_, _LW("iconLibrary.saveFailed"), L"SnowDesktop", MB_OK | MB_ICONWARNING);
+        return;
+    }
+
+    if (applyDockMenu)
+    {
+        RestoreDesktopWindowLayer();
+        RestoreInteractionInputFocus();
+        applyDockMenu();
         return;
     }
 

@@ -26,7 +26,7 @@ inline bool Mark(HMENU menu)
     return SetMenuInfo(menu, &info) != FALSE;
 }
 
-enum class Group { Actions, Custom, Content, Visibility, Behavior, Appearance, Pages, Manage, Shell };
+enum class Group { Actions, Custom, Content, Visibility, Behavior, Appearance, Pages, Manage, Shell, Dock };
 struct Position
 {
     Group group = Group::Custom;
@@ -49,6 +49,7 @@ inline bool ContainsAuthorAction(const modern_menu::Item& item)
 
 inline Position Resolve(const modern_menu::Item& item)
 {
+    if (item.command == kContextDockSettingsSubmenu) return {Group::Dock, 0};
     // Author actions keep their order even when they use a host-like glyph.
     if (ContainsAuthorAction(item)) return {};
     // Only recognize an app cascade by its command and icon, since other

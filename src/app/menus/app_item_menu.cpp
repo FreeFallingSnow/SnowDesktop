@@ -759,15 +759,27 @@ void DesktopApp::ShowItemContextMenu(
     if (canCopyPath) shellRequest.paths = selectedFilePaths;
     shellRequest.extended = (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0;
     UINT command = 0;
+    std::function<void()> applyDockMenu;
     {
         LargeIconMenuScope titleScope(*this,
             largeIconMenu && items_[itemIndex].largeIcon ? largeIconKey : std::wstring{});
-        command = ShowModernMenu(
-            menu, screenPoint, menuOwner, placeOutsideDock, false, nullptr, changeLargeIcon, {}, {}, &shellRequest);
+        if (dockApplicationItem || dockFrequentItem)
+            command = ShowDockItemContextMenu(menu, screenPoint, menuOwner, applyDockMenu,
+                changeLargeIcon, &shellRequest);
+        else
+            command = ShowModernMenu(
+                menu, screenPoint, menuOwner, placeOutsideDock, false, nullptr, changeLargeIcon, {}, {}, &shellRequest);
     }
     const bool touchMenuCommand = snowdesktop::modern_menu::ConsumeTouchCommand(command);
     DestroyMenu(menu);
     ClearMenuIcons();
+    if (applyDockMenu)
+    {
+        RestoreDesktopWindowLayer();
+        RestoreInteractionInputFocus();
+        applyDockMenu();
+        return;
+    }
 
     const auto applyDockFolderDisplayChange = [&]() {
         if (!dockFolderEntry || !dockEntryIndex)
