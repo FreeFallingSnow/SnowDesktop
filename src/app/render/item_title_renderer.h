@@ -1,10 +1,15 @@
 #pragma once
 
 #include "item_text_layout_cache.h"
+#include "ui/render/scroll_content_clip.h"
 
 #include <d2d1_1.h>
 #include <functional>
+#include <string>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace snowdesktop
 {
@@ -12,7 +17,61 @@ class D2DDrawing;
 
 class ItemTitleRenderer
 {
+    struct GridTitleRegion
+    {
+        RECT titleRect;
+        RECT viewport;
+        std::wstring identity;
+        std::wstring text;
+        float offset;
+        float maximum;
+        float wheelStep;
+    };
+    using GridTitleRegions = std::unordered_map<std::wstring, std::vector<GridTitleRegion>>;
+
 public:
+    enum class GridTitleSurface { Widget, Popup };
+
+    class GridTitleItem
+    {
+    public:
+        GridTitleItem(ItemTitleRenderer& renderer, std::wstring_view identity)
+            : renderer_(renderer), previous_(std::exchange(renderer.gridTitleIdentity_, identity)) {}
+        ~GridTitleItem() { renderer_.gridTitleIdentity_ = previous_; }
+        GridTitleItem(const GridTitleItem&) = delete;
+        GridTitleItem& operator=(const GridTitleItem&) = delete;
+
+    private:
+        ItemTitleRenderer& renderer_;
+        std::wstring_view previous_;
+    };
+
+    class GridTitlePaint
+    {
+    public:
+        GridTitlePaint(ItemTitleRenderer& renderer, ID2D1RenderTarget* target,
+            const std::wstring& owner, GridTitleSurface surface);
+        ~GridTitlePaint();
+        GridTitlePaint(const GridTitlePaint&) = delete;
+        GridTitlePaint& operator=(const GridTitlePaint&) = delete;
+
+    private:
+        friend class ItemTitleRenderer;
+        GridTitleRegion* Track(RECT titleRect, const std::wstring& text,
+            float naturalTop, float naturalHeight, float lineHeight);
+
+        ItemTitleRenderer& renderer_;
+        ID2D1RenderTarget* target_;
+        const std::wstring& owner_;
+        GridTitleRegions& regions_;
+        GridTitlePaint* previousPaint_;
+        std::vector<GridTitleRegion> previousRegions_;
+    };
+
+    bool TryScrollGridTitle(const std::wstring& owner, GridTitleSurface surface,
+        POINT point, int wheelDelta, RECT& damage);
+    void ClearPopupGridTitleScroll();
+
     struct GridStyle
     {
         float fontSize;
@@ -60,6 +119,11 @@ private:
 
     Microsoft::WRL::ComPtr<IDWriteTextFormat> gridFormat_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> listFormat_;
+    GridTitleRegions widgetGridTitleRegions_;
+    GridTitleRegions popupGridTitleRegions_;
+    GridTitlePaint* gridTitlePaint_ = nullptr;
+    std::wstring_view gridTitleIdentity_;
+    ScrollContentFadeCache gridTitleFade_;
     Microsoft::WRL::ComPtr<ID2D1DeviceContext> effectContext_;
     std::unordered_map<std::wstring, ItemTextLayoutCacheEntry> gridLayouts_;
     std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextLayout>> listLayouts_;

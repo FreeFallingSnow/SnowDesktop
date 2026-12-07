@@ -808,7 +808,7 @@ static int FileCategoryMaxScrollOffset(FileCategories* widget)
     RECT content = FileCategoryContentRect(widget);
     int contentHeight = std::max<int>(1, content.bottom - content.top);
     return std::max(0, FileCategoryContentHeight(widget, keys.size()) -
-        contentHeight + widget->Cu(kMinCellHeight / 2.0f));
+        contentHeight);
 }
 
 /**
@@ -1121,7 +1121,7 @@ int FileCategories::GetMemberColumnCount() const
  */
 int FileCategories::GetMaxScrollOffset() const
 {
-    if (UsesFolderSearch()) return std::max(0, FolderSearchContentHeight() - GetVisibleContentHeight() + Cu(kMinCellHeight / 2.0f));
+    if (UsesFolderSearch()) return std::max(0, FolderSearchContentHeight() - GetVisibleContentHeight());
     return FileCategoryMaxScrollOffset(const_cast<FileCategories*>(this));
 }
 

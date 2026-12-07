@@ -206,6 +206,10 @@ void DesktopApp::DrawCollectionPopup(
     }
 
     // Replaying the retained snapshot leaves its existing icon requests intact.
+    std::optional<snowdesktop::ItemTitleRenderer::GridTitlePaint> gridTitles;
+    if (!fan && (applyAnimation || inlinePreview || popupIcons))
+        gridTitles.emplace(itemTitleRenderer_, ctx, widget.id,
+            snowdesktop::ItemTitleRenderer::GridTitleSurface::Popup);
     std::optional<snowdesktop::SystemIconPlaceholderDemand::Paint> placeholderPaint;
     if (!inlinePreview && (renderingFloatingPopup_ || popupIcons))
         placeholderPaint.emplace(systemIconDemand_, snowdesktop::SystemIconPlaceholderDemand::Host::Popup,

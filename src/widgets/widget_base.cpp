@@ -3418,6 +3418,10 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     RECT frame = GetFrameRect();
     RECT body = GetBodyRect();
     if (frame.right <= frame.left || body.bottom <= body.top) return;
+    std::optional<snowdesktop::ItemTitleRenderer::GridTitlePaint> gridTitles;
+    if (!IsPreviewRendering() && !drawingHoverRollSnapshot_)
+        gridTitles.emplace(app_->itemTitleRenderer_, context, data_->id,
+            snowdesktop::ItemTitleRenderer::GridTitleSurface::Widget);
     const DesktopApp::InlineFolderPreviewProjection previewProjection(!IsPreviewRendering() ? app_ : nullptr, data_->id);
     const auto& preview = app_->folderPreview_;
     const bool showingFolderPreview = !IsPreviewRendering() && preview && preview->inlineBounds && preview->hostWidgetId == data_->id;

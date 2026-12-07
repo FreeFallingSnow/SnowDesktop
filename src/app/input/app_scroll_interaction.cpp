@@ -186,6 +186,11 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
     const auto routeStorageEdge = [&](const DesktopWidget* storage, int offset, int maximum, int delta) {
         return routeStorageWheel(storage, delta > 0 ? offset > 0 : offset < maximum, delta);
     };
+    using GridTitleSurface = snowdesktop::ItemTitleRenderer::GridTitleSurface;
+    const int titleWheelDelta = GET_WHEEL_DELTA_WPARAM(wp);
+    const bool canScrollTitle = !snowdesktop::touch_input::panHorizontal.value_or(false) &&
+        !dragSession_.HasContext() && !dragDropController_.IsTransportActive() &&
+        !mouseDown_ && widgetAction_ == WidgetAction::None;
     auto* popupWidget = GetOpenPopupWidget();
     const auto popupStorage = [&]() -> const DesktopWidget* {
         if (popupAnchoredToDock_) return nullptr;
@@ -220,6 +225,17 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         const auto presented = GetPresentedCollectionPopupGeometry();
         if (PtInRect(&presented.panel, pt))
         {
+            RECT titleDamage{};
+            if (canScrollTitle && itemTitleRenderer_.TryScrollGridTitle(
+                    popupWidget->id, GridTitleSurface::Popup, pt, titleWheelDelta, titleDamage))
+            {
+                if (folderPreview_ && folderPreview_->inlineBounds && dcompDevice_ && dcompVisual_ &&
+                    !desktopBackdropFullCollectionPending_)
+                    (void)QueueDesktopWidgetComposition(folderPreview_->hostWidgetId, titleDamage);
+                else
+                    InvalidateCollectionPopupControls(true);
+                return;
+            }
             int delta = GET_WHEEL_DELTA_WPARAM(wp);
             const auto* storage = popupStorage();
             if (auto* group = GetGroupPopupView())
@@ -403,6 +419,17 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         if (wc->IsCollapsed())
         {
             (void)routeStorageEdge(data, 0, 0, delta);
+            return;
+        }
+        RECT titleDamage{};
+        if (canScrollTitle && itemTitleRenderer_.TryScrollGridTitle(
+                data->id, GridTitleSurface::Widget, pt, titleWheelDelta, titleDamage))
+        {
+            if (dcompDevice_ && dcompVisual_ && !desktopBackdropFullCollectionPending_ &&
+                !data->showOnHoverOnly)
+                (void)QueueDesktopWidgetComposition(data->id, titleDamage);
+            else if (hwnd_)
+                InvalidateRect(hwnd_, &titleDamage, FALSE);
             return;
         }
 

@@ -626,7 +626,7 @@ static int FolderMappingMaxScrollOffset(FolderMapping* widget)
     int contentHeight = std::max<int>(1, content.bottom - content.top);
     return std::max(0, FolderMappingContentHeight(
         widget, widget->GetVisibleEntryIndices().size()) -
-        contentHeight + widget->Cu(kMinCellHeight / 2.0f));
+        contentHeight);
 }
 
 /**
@@ -913,7 +913,7 @@ int FolderMapping::GetMemberColumnCount() const
  */
 int FolderMapping::GetMaxScrollOffset() const
 {
-    if (UsesFolderSearch()) return std::max(0, FolderSearchContentHeight() - GetVisibleContentHeight() + Cu(kMinCellHeight / 2.0f));
+    if (UsesFolderSearch()) return std::max(0, FolderSearchContentHeight() - GetVisibleContentHeight());
     return FolderMappingMaxScrollOffset(const_cast<FolderMapping*>(this));
 }
 

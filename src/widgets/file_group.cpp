@@ -1372,15 +1372,10 @@ int FileGroup::GetVisibleContentHeight() const
 
 int FileGroup::GetMaxScrollOffset() const
 {
-    if (UsesFolderSearch()) return std::max(0, FolderSearchContentHeight() - GetVisibleContentHeight() + Cu(kMinCellHeight / 2.0f));
+    if (UsesFolderSearch()) return std::max(0, FolderSearchContentHeight() - GetVisibleContentHeight());
     if (IsGroupSearchActive())
     {
-        const int visible =
-            GetVisibleContentHeight();
-        return std::max(
-            0, GetTotalContentHeight() -
-                visible +
-                Cu(kMinCellHeight / 2.0f));
+        return std::max(0, GetTotalContentHeight() - GetVisibleContentHeight());
     }
     auto* source = GetActiveSourceContainer();
     if (!source) return 0;

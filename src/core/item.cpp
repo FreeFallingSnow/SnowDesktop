@@ -262,6 +262,7 @@ void DesktopIcon::DrawTitle(ID2D1RenderTarget* context, RECT rect,
             : app_->GetDemoIdentityTitle(demoIdentity))
         : item_->name;
     const auto* widget = dynamic_cast<WidgetContainer*>(container_);
+    const snowdesktop::ItemTitleRenderer::GridTitleItem titleItem(app_->itemTitleRenderer_, demoIdentity);
     app_->DrawItemText(
         context, rect, title,
         selected, opacity, lightTheme,
@@ -447,6 +448,7 @@ void FolderEntryIcon::DrawTitle(ID2D1RenderTarget* context,
     bool lightTheme, const DesktopWidget*)
 {
     if (!app_ || !entry_ || !context || app_->IsRenamingItem(entry_)) return;
+    const snowdesktop::ItemTitleRenderer::GridTitleItem titleItem(app_->itemTitleRenderer_, entry_->fullPath);
     app_->DrawItemText(
         context, rect, entry_->DisplayName(),
         selected, opacity, lightTheme,

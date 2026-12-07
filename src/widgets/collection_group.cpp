@@ -838,9 +838,7 @@ int CollectionGroup::GetVisibleContentHeight() const
 int CollectionGroup::GetMaxScrollOffset() const
 {
     return std::max(
-        0, GetTotalContentHeight() -
-            GetVisibleContentHeight() +
-            Cu(kMinCellHeight / 2.0f));
+        0, GetTotalContentHeight() - GetVisibleContentHeight());
 }
 
 void CollectionGroup::ApplyMarqueeSelection(

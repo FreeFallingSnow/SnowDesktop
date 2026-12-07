@@ -581,6 +581,7 @@ void DesktopApp::InvalidateCollectionPopupAnimation(
 void DesktopApp::FinalizeCloseCollectionPopup()
 {
     collectionPopupKeyboardReturn_ = {};
+    itemTitleRenderer_.ClearPopupGridTitleScroll();
     PublishCollectionPopupIconBackdrops({});
     const size_t sourceIndex = dockFolderPopupOpen_
         ? FindWidgetIndexById(dockFolderPopupMappingWidgetId_) : popupWidgetIndex_;

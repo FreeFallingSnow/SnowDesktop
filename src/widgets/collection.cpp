@@ -175,7 +175,7 @@ static int CollectionScrollMaxOffset(Collection* widget)
     int visibleHeight = std::max<int>(1, content.bottom - content.top);
     return std::max(0, CollectionScrollContentHeight(widget,
         CollectionItemCount(widget)) -
-        visibleHeight + widget->Cu(kMinCellHeight / 2.0f));
+        visibleHeight);
 }
 
 /**
