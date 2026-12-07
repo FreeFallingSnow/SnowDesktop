@@ -4,7 +4,7 @@
 #include "widgets/lua_stack.h"
 #include "widgets/widget_group_membership.h"
 #include "common/l10n.h"
-#include "ui/preview/component_preview.h"
+#include "native_widget_creation.h"
 #include "widget/runtime/widget_engine.h"
 #include "widget/runtime/widget_instance_manifest.h"
 #include "common/utils.h"
@@ -14,6 +14,7 @@
 #include "widget/packages/widget_size_rules.h"
 #include "widget/preview/widget_preset_preview.h"
 #include "desktop/folder_mapping_visibility_rules.h"
+#include "dock/dock_drop_model.h"
 #include "widgets/collection_group_rules.h"
 #include "steam/steam_app_identity.h"
 #include "drag_drop/desktop_widget_icon_drop_rules.h"
@@ -282,7 +283,9 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
     using snowdesktop::component_preview::ApplyKind;
     if (settings.kind == ApplyKind::None) return {};
     const bool directBar = settings.barPosition != snowdesktop::WidgetBarPosition::Desktop;
-    if (directBar && (settings.kind != ApplyKind::LuaScript || settings.packageId.empty() ||
+    const bool nativeDock = settings.kind != ApplyKind::LuaScript &&
+        snowdesktop::IsDockWidgetPosition(settings.barPosition);
+    if (directBar && !nativeDock && (settings.kind != ApplyKind::LuaScript || settings.packageId.empty() ||
         !widgetEngine_ || DeferBarWidgetPreviewApply(screenPoint, settings))) return {};
 
     lastContextMenuScreenPoint_ = screenPoint;
@@ -415,6 +418,40 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
     const bool enumerateFolder =
         widget.type == DesktopWidgetType::FolderMapping;
     const std::wstring createdId = widget.id;
+    if (nativeDock)
+    {
+        const auto type = DockEntryTypeForWidget(widget.type);
+        if (!IsWidgetDockEntryType(type) || !generalSettings_.dockEnabled) return {};
+        const HMONITOR monitor = MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONULL);
+        const auto target = std::ranges::find_if(containers_, [monitor](const auto& container) {
+            const auto* dock = dynamic_cast<const DockContainer*>(container.get());
+            return dock && monitor && dock->GetMonitor() == monitor;
+        });
+        if (target == containers_.end()) return {};
+        const auto* dock = static_cast<const DockContainer*>(target->get());
+        if (!dock->HasCapacity(1))
+        {
+            MessageBeep(MB_ICONWARNING);
+            return {};
+        }
+
+        ConfigureWidgetGridLimits(widget);
+        widget.gridSpan = ClampWidgetGridSpan(widget, span, 8, 8);
+        auto services = DockDropServices();
+        services.capacity = [dock](size_t count) { return dock->HasCapacity(count); };
+        widgets_.push_back(std::move(widget));
+        if (!snowdesktop::dock_drop_model::Pin({dockEntries_, widgets_},
+                {{type, createdId}}, dockEntries_.size(), services))
+        {
+            widgets_.pop_back();
+            LayoutItems();
+            return {};
+        }
+        if (enumerateFolder) EnumerateFolderMappingEntries(widgets_.back());
+        LayoutItems();
+        RequestLayoutSave();
+        return createdId;
+    }
     if (directBar)
     {
         const bool dock = snowdesktop::IsDockWidgetPosition(settings.barPosition);
@@ -481,9 +518,8 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
  */
 void DesktopApp::AddCollectionWidgetAt(POINT screenPoint)
 {
-    snowdesktop::component_preview::ApplySettings settings;
-    settings.kind = snowdesktop::component_preview::ApplyKind::Collection;
-    ApplyWidgetPreviewSettings(screenPoint, settings);
+    ApplyWidgetPreviewSettings(screenPoint, snowdesktop::NativeWidgetCreationDefaults(
+        snowdesktop::component_preview::ApplyKind::Collection));
 }
 
 /**
@@ -492,22 +528,14 @@ void DesktopApp::AddCollectionWidgetAt(POINT screenPoint)
  */
 void DesktopApp::AddCollectionGroupWidgetAt(POINT screenPoint)
 {
-    snowdesktop::component_preview::ApplySettings settings;
-    settings.kind =
-        snowdesktop::component_preview::ApplyKind::CollectionGroup;
-    settings.columns = 3;
-    settings.rows = 3;
-    ApplyWidgetPreviewSettings(screenPoint, settings);
+    ApplyWidgetPreviewSettings(screenPoint, snowdesktop::NativeWidgetCreationDefaults(
+        snowdesktop::component_preview::ApplyKind::CollectionGroup));
 }
 
 void DesktopApp::AddFileGroupWidgetAt(POINT screenPoint)
 {
-    snowdesktop::component_preview::ApplySettings settings;
-    settings.kind = snowdesktop::component_preview::ApplyKind::FileGroup;
-    settings.columns = 3;
-    settings.rows = 3;
-    settings.showFileCategories = true;
-    ApplyWidgetPreviewSettings(screenPoint, settings);
+    ApplyWidgetPreviewSettings(screenPoint, snowdesktop::NativeWidgetCreationDefaults(
+        snowdesktop::component_preview::ApplyKind::FileGroup));
 }
 
 RECT DesktopApp::GetWidgetPlacementTargetRect(const DesktopWidget& widget) const
@@ -1560,14 +1588,8 @@ void DesktopApp::ReleaseDesktopItemsFromWidget(
  */
 void DesktopApp::AddFileCategoryWidgetAt(POINT screenPoint)
 {
-    snowdesktop::component_preview::ApplySettings settings;
-    settings.kind =
-        snowdesktop::component_preview::ApplyKind::FileCategories;
-    settings.columns = 3;
-    settings.rows = 3;
-    settings.showFileCategories = true;
-    settings.showSearchBox = true;
-    ApplyWidgetPreviewSettings(screenPoint, settings);
+    ApplyWidgetPreviewSettings(screenPoint, snowdesktop::NativeWidgetCreationDefaults(
+        snowdesktop::component_preview::ApplyKind::FileCategories));
 }
 
 /**
@@ -1576,12 +1598,8 @@ void DesktopApp::AddFileCategoryWidgetAt(POINT screenPoint)
  */
 void DesktopApp::AddFolderMappingWidgetAt(POINT screenPoint)
 {
-    snowdesktop::component_preview::ApplySettings settings;
-    settings.kind =
-        snowdesktop::component_preview::ApplyKind::FolderMapping;
-    settings.columns = 3;
-    settings.rows = 3;
-    ApplyWidgetPreviewSettings(screenPoint, settings);
+    ApplyWidgetPreviewSettings(screenPoint, snowdesktop::NativeWidgetCreationDefaults(
+        snowdesktop::component_preview::ApplyKind::FolderMapping));
 }
 
 

@@ -269,6 +269,8 @@
 
 - **编辑入口续证（2026-12-03）**：Task `task-e6900086b1fc493296c0070d54806e2f` 的 `begin` 等待已封口的批次 `1a004c0b400148798b9c1046214db146`，遇到合作 Git 事务后以退出码 1 返回 `A Git transaction is running; retry after its receipt is durable.`。一次重试收到相同错误。后续 `begin` 观察到原批次 Run `e75fc48ccb9845f08355846073a0c88c` 排队，原批次释放编辑窗口后成功进入 `d24232994ab1498fa8f88a920f2e4f2a`。命令没有提前取得编辑权，也未提交重复构建。可以让已处于等待中的 `begin` 保留原等待期，待 Git 事务结束后继续竞争编辑窗口。
 
+- **计划申报遇到 Git 事务（2026-12-07）**：Task `dock-builtin-widget-menu`、批次 `2af5d7b60d1140f4a45e4e801b99ba59` 修订 0 的 `plan` 连续两次以退出码 1 返回 `A Git transaction is running; retry after its receipt is durable.`，尚未启动 Run。源码确认通用 Git 租约探测只让部分等待入口在原进程中继续。保留同批次和修订，待租约释放后重报同一验证范围。P2，待评估计划申报是否能在原调用中等待短时 Git 事务并复核输入。
+
 - **按依赖拆分（2026-11-08）**：Task `collab-dependency-split-20261108` 接入 `plan -Independent`。明确豁免宿主构建和测试的成员通过自身路径检查、核对实际认领后可提前归档。临时 Git 夹具验证了构建锁占用、其他成员无关空白错误、原修订提交与关闭、共同结果发布后仍能读取独立回执，以及路径重叠和未认领时继续等待。使用原批次和现有执行槽，未启动构建或测试 Run。
 
 - **定向修复与验证（2026-11-08）**：Task `collab-priority-fixes-20261108` 在活动编辑批次中通过 `scripts/test.bat list` 读到 34 项，提示配置输入较新；主检出的 CMake 缓存、测试清单和 CTest 日志的哈希与修改时间一致。隔离夹具独占 `build.lock` 时，第4版 `docs/none` 仍归档为 `skipped/not-required`、输入稳定，未创建 Run。清单查询与空计划不再申请构建租约；依赖拆批和闭合旧登记的退役仍按原问题记录。
