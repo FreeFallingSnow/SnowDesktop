@@ -2,6 +2,7 @@
 #include "drop_image_data.h"
 #include "common/utf8.h"
 #include "platform/clipboard_html.h"
+#include "shell/shortcut_category_target.h"
 
 #include <shellapi.h>
 #include <shlobj.h>
@@ -148,6 +149,60 @@ std::optional<ApplicationSource> ResolveApplicationSource(const Paths& paths)
     auto result = DescribeApplication(target.get());
     if (!result || _wcsicmp(result->id.c_str(), id.c_str()) != 0) return std::nullopt;
     return result;
+}
+
+std::wstring FindMatchingApplicationShortcut(const ApplicationSource& application, const Paths& paths)
+{
+    if (application.targetId.empty() || paths.empty()) return {};
+    const auto targetId = reinterpret_cast<PCIDLIST_ABSOLUTE>(application.targetId.data());
+    Microsoft::WRL::ComPtr<IShellItem2> applicationItem;
+    SHCreateItemFromIDList(targetId, IID_PPV_ARGS(&applicationItem));
+    const auto readApplicationProperty = [&](REFPROPERTYKEY key) {
+        PWSTR raw = nullptr;
+        const HRESULT status = applicationItem ? applicationItem->GetString(key, &raw) : E_FAIL;
+        const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> value(raw, CoTaskMemFree);
+        return SUCCEEDED(status) && value ? std::wstring(value.get()) : std::wstring{};
+    };
+    const auto executable = readApplicationProperty(PKEY_Link_TargetParsingPath);
+    const auto applicationArguments = readApplicationProperty(PKEY_Link_Arguments);
+    const auto appId = readApplicationProperty(PKEY_AppUserModel_ID);
+    const bool packaged = appId.find(L'!') != std::wstring::npos;
+
+    for (const auto& path : paths)
+    {
+        if (!shortcut_application_rules::HasExtension(path, L".lnk")) continue;
+        const auto link = category_collection_rules::LoadFileShellLink(path);
+        if (!link) continue;
+
+        wchar_t arguments[32768]{};
+        if (FAILED(link->GetArguments(arguments, static_cast<int>(std::size(arguments))))) continue;
+        if (!arguments[0])
+        {
+            PIDLIST_ABSOLUTE raw = nullptr;
+            const HRESULT status = link->GetIDList(&raw);
+            const ShellId linkedId(raw, ILFree);
+            if (SUCCEEDED(status) && linkedId && ILIsEqual(targetId, linkedId.get())) return path;
+        }
+
+        wchar_t linkedPath[32768]{};
+        if (FAILED(link->GetPath(linkedPath, static_cast<int>(std::size(linkedPath)), nullptr, 0))) continue;
+        if (linkedPath[0] && !executable.empty() &&
+            _wcsicmp(linkedPath, executable.c_str()) == 0 && applicationArguments == arguments)
+            return path;
+
+        // App IDs identify packaged targets whose link need not expose a file path.
+        if (packaged && !arguments[0] && (!linkedPath[0] || _wcsicmp(linkedPath, appId.c_str()) == 0))
+        {
+            Microsoft::WRL::ComPtr<IPropertyStore> properties;
+            PROPVARIANT value{};
+            const bool matches = SUCCEEDED(link.As(&properties)) &&
+                SUCCEEDED(properties->GetValue(PKEY_AppUserModel_ID, &value)) &&
+                value.vt == VT_LPWSTR && value.pwszVal && _wcsicmp(value.pwszVal, appId.c_str()) == 0;
+            PropVariantClear(&value);
+            if (matches) return path;
+        }
+    }
+    return {};
 }
 
 ClipboardFileSource ProbeClipboardFileSource(IDataObject* source)

@@ -78,10 +78,11 @@ void DockContainer::FinishFreeOrderForDrag(DesktopApp& app, bool dropped)
 HitRegion DockContainer::ResolveFreeOrderPreviewTarget(POINT point, Slot*& slot, HitRegion region)
 {
     if (region != HitRegion::Handoff) return region;
-    // An AppsFolder item can be pinned between entries, including over a
-    // slot that normally opens a file handoff target.
+    const auto* entry = slot ? dynamic_cast<const DockEntryItem*>(slot->GetItem()) : nullptr;
+    const bool collectionTarget = entry && IsLogicalDockEntryType(entry->GetEntryType());
     const bool applicationShortcut = app_->dragDropController_.IsExternalDragActive() &&
         app_->dragDropController_.ExternalSummary().applicationShortcut;
+    if (applicationShortcut && collectionTarget) return region;
     if (!applicationShortcut &&
         app_->dragSession_.DockOrderPreview() == DragSession::DockFreeOrderPreview::None)
         return region;

@@ -700,6 +700,9 @@ void DesktopApp::DrawDynamicOverlays(
                 DropPreviewLayer::Popup;
         if (targetUsesPopupLayer != popupLayer)
             return;
+        const bool collectionAppend = !popupTarget && !targetSlot && targetRegion == HitRegion::SortAfter &&
+            dynamic_cast<const Collection*>(wc) && dragDropController_.IsExternalDragActive() &&
+            dragDropController_.ExternalSummary().applicationShortcut;
         const bool groupEntryTarget =
             wc &&
             ((wc->GetWidgetData() && snowdesktop::desktop_widget_icon_drop::HasGroupMembers(
@@ -713,7 +716,7 @@ void DesktopApp::DrawDynamicOverlays(
              (dragSession_.SourceList().
                     UsesFileGroupSourceInsertion() &&
                 dynamic_cast<FileGroup*>(wc)));
-        if (wc && !groupEntryTarget)
+        if (wc && !groupEntryTarget && !collectionAppend)
         {
             RECT bodyRect = wc->GetBodyRect();
             if (popupTarget)
@@ -780,9 +783,9 @@ void DesktopApp::DrawDynamicOverlays(
             // The generic slot frame remains at the unanimated layout cell.
             targetContainer->DrawDropPreview(ctx, targetSlot, targetRegion);
         }
-        else if (targetRegion == HitRegion::Handoff && targetSlot)
+        else if ((targetRegion == HitRegion::Handoff && targetSlot) || collectionAppend)
         {
-            RECT bounds = targetSlot->GetBounds();
+            RECT bounds = collectionAppend ? wc->GetFrameRect() : targetSlot->GetBounds();
             float radius = 6.f;
             ComPtr<ID2D1Geometry> largeIconOutline;
             D2D1_MATRIX_3X2_F handoffTransform{};

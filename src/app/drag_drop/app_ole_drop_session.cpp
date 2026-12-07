@@ -2,6 +2,7 @@
 #include "ui/input/touch_input.h"
 #include "app/app.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
+#include "desktop_application_shortcut.h"
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
 #include "desktop/desktop_source.h"
@@ -66,7 +67,8 @@ DWORD ApplicationShortcutEffect(const Container* desktop, const Container* targe
     HitRegion region, bool desktopIconsHidden, DWORD keys, DWORD allowed)
 {
     if (keys & MK_RBUTTON) return DROPEFFECT_NONE;
-    if (target && target != desktop && IsFileInsertion(region))
+    if ((target && target != desktop && IsFileInsertion(region)) ||
+        (region == HitRegion::Handoff && dynamic_cast<const DockContainer*>(target)))
         return ApplicationFileDropEffect(keys, allowed);
     if (!IsDesktopApplicationShortcutTarget(desktop, target, region, desktopIconsHidden))
         return DROPEFFECT_NONE;
@@ -475,7 +477,8 @@ HRESULT DesktopApp::HandleOleDragEnter(
     };
     ExternalDragSummary externalSummary;
     externalSummary.allowedEffects = *effect;
-    externalSummary.applicationShortcut = content::ReadApplicationSource(dataObject).has_value();
+    auto application = content::ReadApplicationSource(dataObject);
+    externalSummary.applicationShortcut = application.has_value();
     externalOwnedContent_ = !externalSummary.applicationShortcut && OffersOwnedDropContent(dataObject);
     if (!externalSummary.applicationShortcut && !OffersNativeFilePaths(dataObject) && !externalOwnedContent_)
         return rejectUnsupportedSource();
@@ -486,7 +489,8 @@ HRESULT DesktopApp::HandleOleDragEnter(
         const bool delayedFileDrop = fileSource.asynchronous;
         const auto& paths = fileSource.paths;
         const auto& previewPaths = paths.empty() ? fileSource.previewPaths : paths;
-        externalSummary.applicationShortcut = content::ResolveApplicationSource(paths).has_value();
+        application = content::ResolveApplicationSource(paths);
+        externalSummary.applicationShortcut = application.has_value();
         externalLuaFileDropAvailable_ = fileSource.available && !externalSummary.applicationShortcut;
         if (externalLuaFileDropAvailable_) externalFileDropPaths_ = previewPaths;
         const auto virtualFiles = delayedFileDrop
@@ -536,6 +540,9 @@ HRESULT DesktopApp::HandleOleDragEnter(
         externalSummary.fileCount = 1;
         externalSummary.hasShortcut = true;
         externalOwnedContent_ = false;
+        if (auto path = snowdesktop::FindDesktopApplicationShortcut(*application, items_, collectedKeysCache_);
+            !path.empty())
+            externalFileDropPaths_.push_back(std::move(path));
     }
     if (!externalLuaFileDropAvailable_ && !externalOwnedContent_ && !externalSummary.applicationShortcut)
         return rejectUnsupportedSource();
@@ -617,7 +624,7 @@ HRESULT DesktopApp::HandleOleDragEnter(
     if (!dockApplication && !externalDockMapping && !externalLogicalReference && targetEffect != DROPEFFECT_NONE)
         mods = static_cast<int>(snowdesktop::ole_drag_rules::ModifiersForDropEffect(targetEffect));
     if (dockApplication)
-        dragSession_.UpdateActionFromMods(mods & MK_CONTROL);
+        dragSession_.UpdateActionFromMods(externalFileDropPaths_.empty() ? mods & MK_CONTROL : MK_CONTROL);
     else if (externalDockMapping)
         dragSession_.UpdateActionFromMods(
             DropActionToMods(
@@ -748,7 +755,7 @@ HRESULT DesktopApp::HandleOleDragOver(
     if (!dockApplication && !externalDockMapping && !externalLogicalReference && targetEffect != DROPEFFECT_NONE)
         mods = static_cast<int>(snowdesktop::ole_drag_rules::ModifiersForDropEffect(targetEffect));
     if (dockApplication)
-        dragSession_.UpdateActionFromMods(mods & MK_CONTROL);
+        dragSession_.UpdateActionFromMods(externalFileDropPaths_.empty() ? mods & MK_CONTROL : MK_CONTROL);
     else if (externalDockMapping)
         dragSession_.UpdateActionFromMods(
             DropActionToMods(

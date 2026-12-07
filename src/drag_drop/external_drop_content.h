@@ -50,6 +50,8 @@ std::optional<ApplicationSource> ReadApplicationSource(IDataObject* source);
 // Some Start menu sources advertise an AppID in CF_HDROP. Resolve only a
 // single bare ID that matches an installed AppsFolder item.
 std::optional<ApplicationSource> ResolveApplicationSource(const Paths& paths);
+// Find a saved link with the same launch target and arguments.
+std::wstring FindMatchingApplicationShortcut(const ApplicationSource& application, const Paths& paths);
 
 enum class ClipboardFileSource { None, FilePaths, ShellObjects };
 // Menu admission only: never render files/descriptors or start source IO.

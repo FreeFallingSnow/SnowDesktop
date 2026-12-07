@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "desktop_application_shortcut.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
@@ -102,10 +103,37 @@ DesktopApp::CaptureExternalSlotDestination(POINT point, DWORD keyState)
 
     Container* target = dragSession_.TargetContainer();
     Slot* slot = dragSession_.TargetSlot();
-    const HitRegion region = dragSession_.TargetRegion();
-    if (!target || target == GetDesktopGrid() || region == HitRegion::None ||
-        region == HitRegion::Blocked || region == HitRegion::Handoff)
+    HitRegion region = dragSession_.TargetRegion();
+    if (!target || target == GetDesktopGrid() || region == HitRegion::None || region == HitRegion::Blocked)
         return std::nullopt;
+
+    std::unique_ptr<WidgetContainer> dockCollectionView;
+    if (region == HitRegion::Handoff)
+    {
+        const auto* entry = slot ? dynamic_cast<const DockEntryItem*>(slot->GetItem()) : nullptr;
+        if (!dynamic_cast<const DockContainer*>(target) || !entry || !IsLogicalDockEntryType(entry->GetEntryType()))
+            return std::nullopt;
+        const auto index = FindWidgetIndexById(entry->GetReference());
+        if (index >= widgets_.size()) return std::nullopt;
+        auto& model = widgets_[index];
+        const auto view = std::ranges::find_if(containers_, [&](const auto& candidate) {
+            auto* widget = dynamic_cast<WidgetContainer*>(candidate.get());
+            return widget && widget->GetWidgetData() == &model;
+        });
+        if (view != containers_.end()) target = view->get();
+        else
+        {
+            if (model.type == DesktopWidgetType::Collection)
+                dockCollectionView = std::make_unique<Collection>(&model, this);
+            else if (model.type == DesktopWidgetType::FileCategories)
+                dockCollectionView = std::make_unique<FileCategories>(&model, this);
+            else return std::nullopt;
+            target = dockCollectionView.get();
+        }
+        slot = nullptr;
+        region = HitRegion::SortAfter;
+    }
+
     ExternalSlotDestination result;
     if (auto* lua = dynamic_cast<LuaLogicalSlotContainer*>(target))
     {
@@ -163,6 +191,20 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
     if (exitRequested_) return false;
     if (preview.pinMaterializedItemsToDock)
     {
+        // Match again on release in case the desktop model changed during hover.
+        if (const auto existing = snowdesktop::FindDesktopApplicationShortcut(source, items_, collectedKeysCache_);
+            !existing.empty())
+        {
+            const bool pinned = AddMaterializedItemsToDock(
+                {existing}, preview.dockInsertIndex, true, preview.dockSection);
+            if (pinned)
+            {
+                RequestLayoutSave();
+                RequestShellRefresh();
+            }
+            if (completion) completion(pinned);
+            return pinned;
+        }
         if (source.targetId.empty()) return false;
         DockRunningPinTarget target;
         target.entry.name = source.name;
