@@ -4,6 +4,7 @@
 #include "common/utils.h"
 #include "desktop/windows_desktop_layout.h"
 #include "desktop/windows_desktop_layout_registry.h"
+#include "dock/dock_folder_rules.h"
 #include "diagnostics/debug_profile.h"
 #include "layout/folder_sort_rules.h"
 #include "layout/list_detail_rules.h"
@@ -213,12 +214,16 @@ void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen)
     }
 
     std::vector<std::vector<std::wstring>> groups(1);
-    for (const auto* item : loose) groups.front().push_back(item->parsingName);
     const auto appendKey = [&](std::vector<std::wstring>& names, const std::wstring& key) {
         const auto index = FindItemIndexByKey(key);
         if (index < items_.size() && !items_[index].parsingName.empty())
             names.push_back(items_[index].parsingName);
     };
+    for (const auto* entry : snowdesktop::dock_folder_rules::EntriesInUserOrder(dockEntries_))
+        if (entry->type == DockEntryType::DesktopItem && !entry->keepOnDesktop)
+            appendKey(groups.front(), entry->reference);
+    for (const auto* item : loose) groups.front().push_back(item->parsingName);
+
     for (const auto index : GetQuickNavigationCollectionIndices())
     {
         if (!desktopSources[index]) continue;
