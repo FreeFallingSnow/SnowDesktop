@@ -325,7 +325,6 @@ private:
     struct WindowTitleGeometry
     {
         RECT plate{}, icon{}, titles{};
-        float zoom = 1.f;
     };
     WindowTitleGeometry LayoutWindowTitleGroup(RECT base, RECT visual, WindowTitleGroup group) const;
     std::vector<RECT> WindowTitleSegments(const WindowTitleGeometry& geometry, WindowTitleGroup group) const;
@@ -382,7 +381,7 @@ private:
     snowdesktop::dock_magnification::SingleFocusGeometry GetSingleMagnificationGeometry(
         const RECT& baseRect, const MagnificationLayout& layout) const;
     RECT MagnifyElementRect(const RECT& baseRect, const RECT& focusRect,
-        POINT pointer, const MagnificationLayout& layout, bool limitAcrossDivider = true) const;
+        POINT pointer, const MagnificationLayout& layout) const;
     RECT GetVisualPanelBounds(POINT pointer, const MagnificationLayout& layout, const RECT& focus) const;
     RECT GetHoveredTitleBounds(POINT pointer, std::wstring& stackId) const;
     float TitleTooltipScale() const;
