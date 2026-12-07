@@ -491,8 +491,8 @@ void PaintCompactWave(std::span<const TrackCell> cells, const VariableTrackOptio
         : focus + .5f * std::clamp((options.pointer - center) / std::max(.001f, right - center), 0.f, 1.f);
 
     // One rounded coordinate for each shared gap. Resolve the vertical growth
-    // from the unrounded scale, then constrain the pixel heights from the peak
-    // outward so rounding cannot introduce a secondary maximum.
+    // from the unrounded scale, then constrain the pixel heights from the actual
+    // crest. Unequal shoulders can hand off the crest between the two hit regions.
     std::vector<LONG> growth(count);
     LONG startShift = std::lround(-leading);
     float previousShare = 0.f;
@@ -508,9 +508,10 @@ void PaintCompactWave(std::span<const TrackCell> cells, const VariableTrackOptio
         previousShare = share;
         startShift = endShift;
     }
-    for (size_t i = peakIndex; i > 0; --i)
+    const auto crest = static_cast<size_t>(std::ranges::max_element(growth) - growth.begin());
+    for (size_t i = crest; i > 0; --i)
         growth[i - 1] = std::min(growth[i - 1], growth[i]);
-    for (size_t i = peakIndex + 1; i < count; ++i)
+    for (size_t i = crest + 1; i < count; ++i)
         growth[i] = std::min(growth[i], growth[i - 1]);
     for (size_t i = 0; i < count; ++i)
     {
