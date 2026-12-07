@@ -34,9 +34,10 @@ struct Snapshot
 // This never changes native icon positions, visibility or view settings.
 Snapshot Capture(std::chrono::milliseconds budget = std::chrono::milliseconds(2500));
 
-// Run on a Shell STA. Uses the current Explorer icon positions as destination
-// slots. S_FALSE indicates that the desktop is in Auto Arrange mode.
-HRESULT ArrangeIcons(const std::vector<std::wstring>& parsingNames);
+// Run on a Shell STA. Only items already present in the desktop view can be
+// positioned. S_FALSE indicates that the desktop is in Auto Arrange mode.
+HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
+    bool byRows, bool startGroupsOnNewLine);
 
 namespace detail
 {

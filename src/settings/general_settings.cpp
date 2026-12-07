@@ -153,6 +153,10 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     bool val = false;
     if (ReadBoolField(text, "softwareDesktopEnabled", val))
         settings.softwareDesktopEnabled = val;
+    if (ReadBoolField(text, "nativeDesktopArrangeByRows", val))
+        settings.nativeDesktopArrangeByRows = val;
+    if (ReadBoolField(text, "nativeDesktopArrangeStartNewLine", val))
+        settings.nativeDesktopArrangeStartNewLine = val;
     if (ReadBoolField(text, "softwareDesktopHotkeyEnabled", val))
         settings.softwareDesktopHotkeyEnabled = val;
     if (ReadBoolField(text, "forceRestartHotkeyEnabled", val))
@@ -442,6 +446,10 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
     file << "  \"animationOnBattery\": " << (settings.animationOnBattery ? "true" : "false") << ",\n";
     file << "  \"softwareDesktopEnabled\": "
          << (settings.softwareDesktopEnabled ? "true" : "false") << ",\n";
+    file << "  \"nativeDesktopArrangeByRows\": "
+         << (settings.nativeDesktopArrangeByRows ? "true" : "false") << ",\n";
+    file << "  \"nativeDesktopArrangeStartNewLine\": "
+         << (settings.nativeDesktopArrangeStartNewLine ? "true" : "false") << ",\n";
     file << "  \"forceRestartHotkeyEnabled\": "
          << (settings.forceRestartHotkeyEnabled ? "true" : "false") << ",\n";
     file << "  \"forceRestartHotkeyModifiers\": "

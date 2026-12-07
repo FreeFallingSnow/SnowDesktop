@@ -50,6 +50,8 @@ bool IsGeneralShortcutOnlyCommit(
         before.runtimeModules == after.runtimeModules &&
         before.autoStartEnabled == after.autoStartEnabled &&
         before.softwareDesktopEnabled == after.softwareDesktopEnabled &&
+        before.nativeDesktopArrangeByRows == after.nativeDesktopArrangeByRows &&
+        before.nativeDesktopArrangeStartNewLine == after.nativeDesktopArrangeStartNewLine &&
         before.diagnosticLogModules == after.diagnosticLogModules &&
         before.demoModeEnabled == after.demoModeEnabled &&
         before.doubleClickHideDesktop == after.doubleClickHideDesktop &&
@@ -100,6 +102,8 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.runtimeModules == after.runtimeModules &&
         before.autoStartEnabled == after.autoStartEnabled &&
         before.softwareDesktopEnabled == after.softwareDesktopEnabled &&
+        before.nativeDesktopArrangeByRows == after.nativeDesktopArrangeByRows &&
+        before.nativeDesktopArrangeStartNewLine == after.nativeDesktopArrangeStartNewLine &&
         before.softwareDesktopHotkeyEnabled == after.softwareDesktopHotkeyEnabled &&
         before.softwareDesktopHotkeyModifiers == after.softwareDesktopHotkeyModifiers &&
         before.softwareDesktopHotkeyVirtualKey == after.softwareDesktopHotkeyVirtualKey &&

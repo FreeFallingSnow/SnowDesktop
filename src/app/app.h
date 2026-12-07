@@ -1979,7 +1979,7 @@ private:
     /** @brief 按名称、类型、修改日期或大小对自由桌面图标排序。 */
     void SortIcons(int mode, bool ascending);
     bool CanArrangeNativeDesktop() const;
-    void ArrangeNativeDesktopFromSoftwareLayout();
+    void ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen = false);
     /**
      * @brief 对指定部件的内容进行排序。
      * @param widgetIndex 部件索引
@@ -2203,7 +2203,7 @@ private:
     /** @brief 将连续菜单项标记为同一行的紧凑操作。 */
     void SetMenuItemInlineAction(HMENU menu, UINT_PTR command,
         UINT group = 0, bool compact = false,
-        bool horizontalScroll = false, bool measureToContent = false);
+        bool horizontalScroll = false, bool measureToContent = false, bool primary = false);
     /** @brief 将菜单项标记为可输入的搜索框。 */
     void SetMenuItemTextInput(HMENU menu, UINT_PTR command,
         const std::wstring& text = {});
@@ -4003,6 +4003,7 @@ private:
         bool fontAwesome = false;
         bool quickAction = false;
         bool inlineAction = false;
+        bool inlinePrimary = false;
         UINT inlineGroup = 0;
         bool compactInlineAction = false;
         bool measureInlineToContent = false;
@@ -4618,6 +4619,10 @@ private:
     bool settingsWindowOpening_ = false;
     snowdesktop::AutoStartQueryResult settingsAutoStartState_;
     bool customDesktopVisible_ = true;
+    static constexpr wchar_t kNativeDesktopArrangeWorkKey[] = L"arrange-native-desktop";
+    HWND nativeDesktopArrangeMenu_ = nullptr;
+    bool nativeDesktopArrangeInFlight_ = false;
+    std::optional<bool> nativeDesktopArrangePending_;
     bool dockDragDesktopRevealed_ = false;
     bool dockDragPreviousIconsHidden_ = false;
     bool desktopPassthroughHotkeyRegistered_ = false;

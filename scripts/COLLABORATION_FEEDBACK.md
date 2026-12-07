@@ -335,6 +335,8 @@
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
 
+- **原生桌面整理文案提交续证（2026-12-07）**。Task `task-693307afec0549ad914ebd182fa13c1b` 的批次 `3068ab075a374a268005286da345640b` 修订 3、Run `56e3e9a9eaec4a47bba97da35571768c` 生成并激活 Release。原十份语言回执的 `commit -ResourceRequests` 三次返回 `[Errno 32] Collaboration lease is occupied`，均指向 `state.lock`。源码提交 `e49c814d9` 已保存。用户追加高级排布后，续修批次 `120358ba5aec4a7baa1a259b9c85ebd6` 修订 7 合并二十份回执时再次收到相同错误。源码确认 `build_resource_commit.py` 的 `assert_registration` 只尝试一次状态锁。保留原回执，沿用共同验证，不为资源提交另行构建。
+
 - **暂停桌面译文提交续证（2026-12-05）**。Task `game-mode-extreme-guard` 的批次 `dad90efb4f0a4db58ffd136b1ef10dae` 修订 0、Run `be1cc525c1b74956ac96717712be4bbc` 已完成 Release、激活及本地化契约。第一次 `commit -ResourceRequests` 返回 `[Errno 32] Collaboration lease is occupied`，指向 `.build/collaboration/state.lock`。保留原请求并重试成功保存译文为 `ab19210ed`。已通过的构建和测试直接复用，未为键级提交再编译。
   同日，游戏模式说明的批次 `23538f398ba040a7a8938d9f2e0b5d70`、Run `0f56afcb31e645789dd28420c383c7ce` 完成 Release、激活和 8 项检查。源码保存为 `76eee43e0` 后，原批次的语言键提交两次返回同一 `state.lock` 错误。因说明卡需求确实变化而开始后继批次 `952cf579ee3b4902908a9d13707aeb78` 后，沿用原批次和十份请求成功保存 `4ada9377a`，没有为语言键提交重跑验证。
 

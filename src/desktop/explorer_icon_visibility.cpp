@@ -3,6 +3,8 @@
 #include <shlobj.h>
 
 #include "common/constants.h"
+#include "common/types.h"
+#include "common/utils.h"
 
 namespace snowdesktop
 {
@@ -56,4 +58,11 @@ ExplorerIconVisibility::RestoreResult ExplorerIconVisibility::TryRestore(HWND li
     restorePending_ = false;
     return RestoreResult::Restored;
 }
+}
+
+void RestoreExplorerIconLayerNow()
+{
+    snowdesktop::ExplorerIconVisibility visibility;
+    visibility.RequestRestore(true);
+    visibility.RestoreWhenReady([] { return FindDesktopWindows().listView; });
 }

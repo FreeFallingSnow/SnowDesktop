@@ -131,7 +131,8 @@ SD_IPC_FIELDS(GeneralSettings,
     v.contextMenuExpandQuickActions, v.contextMenuHidePageManagement, v.contextMenuHideMoreManagement, v.tooltipFontSize,
     v.gridPreviewHotkeyEnabled, v.gridPreviewHotkeyModifiers, v.gridPreviewHotkeyVirtualKey,
     v.touchSimulationEnabled, v.touchSimulationModifiers, v.touchSimulationKey,
-    v.showDesktopOnWallpaperClick, v.nativeWindowSlideAnimationEnabled, v.gameMode);
+    v.showDesktopOnWallpaperClick, v.nativeWindowSlideAnimationEnabled, v.gameMode,
+    v.nativeDesktopArrangeByRows, v.nativeDesktopArrangeStartNewLine);
 SD_IPC_FIELDS(CategoryRule,
     v.id, v.customLabel, v.extensions, v.enabled);
 SD_IPC_FIELDS(CategorySettings,

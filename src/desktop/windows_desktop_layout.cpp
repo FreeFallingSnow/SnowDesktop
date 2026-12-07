@@ -1,5 +1,7 @@
 #include "windows_desktop_layout.h"
+#include "windows_desktop_layout_rules.h"
 
+#include "common/types.h"
 #include "common/utils.h"
 
 #include <exdisp.h>
@@ -135,9 +137,9 @@ Snapshot ReadView(std::chrono::steady_clock::time_point deadline)
 }
 }
 
-HRESULT ArrangeIcons(const std::vector<std::wstring>& parsingNames)
+HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
+    bool byRows, bool startGroupsOnNewLine)
 {
-    if (parsingNames.empty()) return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
     const DesktopDpiScope dpiScope;
     const wchar_t* stage = nullptr;
     ComPtr<IShellView> shellView;
@@ -147,6 +149,31 @@ HRESULT ArrangeIcons(const std::vector<std::wstring>& parsingNames)
     HWND window = nullptr;
     status = shellView->GetWindow(&window);
     if (FAILED(status) || !IsWindowVisible(window)) return FAILED(status) ? status : E_PENDING;
+    status = view->GetAutoArrange();
+    if (status == S_OK) return S_FALSE;
+    if (FAILED(status)) return status;
+
+    POINT spacing{};
+    status = view->GetSpacing(&spacing);
+    if (FAILED(status) || spacing.x <= 0 || spacing.y <= 0) return FAILED(status) ? status : E_FAIL;
+    const UINT viewDpi = GetDpiForWindow(window);
+    std::vector<GridPage> pages;
+    MonitorEnumContext monitors{};
+    monitors.pages = &pages; // Use physical screen coordinates for native icons.
+    if (!EnumDisplayMonitors(nullptr, nullptr, EnumGridPageMonitorProc,
+            reinterpret_cast<LPARAM>(&monitors)) || pages.empty()) return E_FAIL;
+    std::stable_sort(pages.begin(), pages.end(), [](const auto& left, const auto& right) {
+        return std::tuple{!left.isPrimary, left.bounds.left, left.bounds.top} <
+            std::tuple{!right.isPrimary, right.bounds.left, right.bounds.top};
+    });
+    for (auto& page : pages)
+    {
+        page.cellWidth = MonitorSpacing(spacing.x, viewDpi, page.dpiX);
+        page.cellHeight = MonitorSpacing(spacing.y, viewDpi, page.dpiY);
+        page.columns = AxisCount(page.workArea.right - page.workArea.left, page.cellWidth);
+        page.rows = AxisCount(page.workArea.bottom - page.workArea.top, page.cellHeight);
+    }
+
     ComPtr<IShellFolder> folder;
     status = view->GetFolder(IID_PPV_ARGS(&folder));
     if (FAILED(status) || !folder) return FAILED(status) ? status : E_PENDING;
@@ -154,17 +181,18 @@ HRESULT ArrangeIcons(const std::vector<std::wstring>& parsingNames)
     status = view->Items(SVGIO_ALLVIEW, IID_PPV_ARGS(&enumeration));
     if (FAILED(status) || !enumeration) return FAILED(status) ? status : E_PENDING;
 
-    std::unordered_map<std::wstring, size_t> ranks;
-    ranks.reserve(parsingNames.size());
-    for (size_t index = 0; index < parsingNames.size(); ++index)
-        ranks.try_emplace(ToUpperInvariant(parsingNames[index]), index);
+    using Rank = std::pair<size_t, size_t>;
+    std::unordered_map<std::wstring, Rank> ranks;
+    for (size_t group = 0; group < groups.size(); ++group)
+        for (size_t index = 0; index < groups[group].size(); ++index)
+            ranks.try_emplace(ToUpperInvariant(groups[group][index]), group, index);
 
     struct Entry
     {
         ChildPidl pidl;
         POINT position;
-        std::tuple<bool, LONG, LONG, LONG, LONG> slotOrder;
-        size_t rank;
+        Rank rank;
+        std::tuple<size_t, LONG, LONG> positionOrder;
     };
     std::vector<Entry> entries;
     bool anyMatch = false;
@@ -176,37 +204,55 @@ HRESULT ArrangeIcons(const std::vector<std::wstring>& parsingNames)
         if (status != S_OK || !child) break;
         ChildPidl owner(child);
         POINT position{};
-        if (FAILED(view->GetItemPosition(child, &position))) continue;
+        status = view->GetItemPosition(child, &position);
+        if (status != S_OK) return FAILED(status) ? status : E_FAIL;
         POINT screenPosition = position;
         if (!ClientToScreen(window, &screenPosition)) return E_FAIL;
-        MONITORINFO monitor{};
-        monitor.cbSize = sizeof(monitor);
-        if (!GetMonitorInfoW(MonitorFromPoint(screenPosition, MONITOR_DEFAULTTONEAREST), &monitor))
-            return E_FAIL;
+        const auto page = std::ranges::find_if(pages, [&](const auto& candidate) {
+            return PtInRect(&candidate.bounds, screenPosition);
+        });
         const auto found = ranks.find(ToUpperInvariant(ParsingName(folder.Get(), child)));
         anyMatch |= found != ranks.end();
         entries.push_back({std::move(owner), position,
-            {!(monitor.dwFlags & MONITORINFOF_PRIMARY), monitor.rcMonitor.left,
-                monitor.rcMonitor.top, screenPosition.x, screenPosition.y},
-            found == ranks.end() ? parsingNames.size() : found->second});
+            found == ranks.end() ? Rank{groups.size(), 0} : found->second,
+            {static_cast<size_t>(page - pages.begin()),
+                byRows ? screenPosition.y : screenPosition.x,
+                byRows ? screenPosition.x : screenPosition.y}});
     }
     if (!anyMatch) return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
 
     std::stable_sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) {
-        return left.slotOrder < right.slotOrder;
-    });
-    std::vector<POINT> slots;
-    slots.reserve(entries.size());
-    for (const auto& entry : entries) slots.push_back(entry.position);
-    std::stable_sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) {
-        return left.rank < right.rank;
+        return std::tie(left.rank, left.positionOrder) < std::tie(right.rank, right.positionOrder);
     });
     std::vector<PCUITEMID_CHILD> pidls;
     std::vector<POINT> destinations;
+    pidls.reserve(entries.size());
+    destinations.reserve(entries.size());
+    size_t pageIndex = 0;
+    int nextSlot = 0;
     for (size_t index = 0; index < entries.size(); ++index)
     {
         const auto& entry = entries[index];
-        const auto slot = slots[index];
+        if (startGroupsOnNewLine && index > 0 && entry.rank.first != entries[index - 1].rank.first)
+        {
+            const auto& page = pages[pageIndex];
+            const int stride = byRows ? page.columns : page.rows;
+            nextSlot = ((nextSlot + stride - 1) / stride) * stride;
+        }
+        while (pageIndex < pages.size() && nextSlot >= pages[pageIndex].columns * pages[pageIndex].rows)
+        {
+            ++pageIndex;
+            nextSlot = 0;
+        }
+        if (pageIndex == pages.size()) return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
+        const auto& page = pages[pageIndex];
+        const int stride = byRows ? page.columns : page.rows;
+        const int major = nextSlot / stride;
+        const int minor = nextSlot % stride;
+        ++nextSlot;
+        POINT slot{page.workArea.left + (byRows ? minor : major) * page.cellWidth,
+            page.workArea.top + (byRows ? major : minor) * page.cellHeight};
+        if (!ScreenToClient(window, &slot)) return E_FAIL;
         if (entry.position.x == slot.x && entry.position.y == slot.y) continue;
         pidls.push_back(entry.pidl.get());
         destinations.push_back(slot);

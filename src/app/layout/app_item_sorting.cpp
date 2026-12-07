@@ -170,12 +170,20 @@ bool DesktopApp::CanArrangeNativeDesktop() const
         !explorerIconVisibility_.RestorePending() && !snowdesktop::debug_profile::Enabled();
 }
 
-void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout()
+void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen)
 {
     if (!CanArrangeNativeDesktop()) return;
-    const auto cellOrder = [this](const GridCell& cell) {
+    if (nativeDesktopArrangeInFlight_)
+    {
+        nativeDesktopArrangePending_ = keepMenuOpen;
+        return;
+    }
+    const bool byRows = generalSettings_.nativeDesktopArrangeByRows;
+    const bool startGroupsOnNewLine = generalSettings_.nativeDesktopArrangeStartNewLine;
+    const auto cellOrder = [this, byRows](const GridCell& cell) {
         const auto page = std::ranges::find(savedPageIds_, cell.pageId);
-        return std::tuple{page - savedPageIds_.begin(), cell.column, cell.row};
+        return std::tuple{page - savedPageIds_.begin(),
+            byRows ? cell.row : cell.column, byRows ? cell.column : cell.row};
     };
     std::vector<const DesktopItem*> loose;
     for (const auto& item : items_)
@@ -199,9 +207,9 @@ void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout()
     std::ranges::stable_sort(collections, {}, widgetOrder);
     std::ranges::stable_sort(files, {}, widgetOrder);
 
-    std::vector<std::wstring> names;
-    for (const auto* item : loose) names.push_back(item->parsingName);
-    const auto appendKey = [&](const std::wstring& key) {
+    std::vector<std::vector<std::wstring>> groups(1);
+    for (const auto* item : loose) groups.front().push_back(item->parsingName);
+    const auto appendKey = [&](std::vector<std::wstring>& names, const std::wstring& key) {
         const auto index = FindItemIndexByKey(key);
         if (index < items_.size() && !items_[index].parsingName.empty())
             names.push_back(items_[index].parsingName);
@@ -209,13 +217,15 @@ void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout()
     const auto appendMembers = [&](const DesktopWidget& widget) {
         if (widget.type == DesktopWidgetType::FolderMapping)
         {
-            if (!widget.sourceDesktopItemKey.empty()) appendKey(widget.sourceDesktopItemKey);
+            auto& names = groups.emplace_back();
+            if (!widget.sourceDesktopItemKey.empty()) appendKey(names, widget.sourceDesktopItemKey);
             for (const auto& entry : widget.folderEntries)
                 if (!entry.fullPath.empty()) names.push_back(entry.fullPath);
         }
         else if (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories)
         {
-            for (const auto& key : widget.itemKeys) appendKey(key);
+            auto& names = groups.emplace_back();
+            for (const auto& key : widget.itemKeys) appendKey(names, key);
         }
     };
     const auto appendWidget = [&](const DesktopWidget* widget) {
@@ -231,25 +241,36 @@ void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout()
     for (const auto* widget : collections) appendWidget(widget);
     for (const auto* widget : files) appendWidget(widget);
 
-    const auto report = [this](HRESULT result) {
+    const auto complete = [this, keepMenuOpen](const std::optional<HRESULT>& value) {
+        nativeDesktopArrangeInFlight_ = false;
+        if (const auto pending = std::exchange(nativeDesktopArrangePending_, std::nullopt);
+            pending && CanArrangeNativeDesktop())
+        {
+            ArrangeNativeDesktopFromSoftwareLayout(*pending);
+            return;
+        }
+        const HRESULT result = value.value_or(E_FAIL);
         if (result == S_OK || exitRequested_) return;
         const auto* key = result == S_FALSE
             ? "app.interact.arrange_native_desktop_auto" : "app.interact.arrange_native_desktop_failed";
-        snowdesktop::operation_feedback::ShowMessageBox(
-            controlHwnd_ ? controlHwnd_ : hwnd_, _LW(key), L"SnowDesktop", MB_OK | MB_ICONWARNING);
+        if (keepMenuOpen)
+            ShowBalloonNotification(L"SnowDesktop", _LW(key));
+        else
+            snowdesktop::operation_feedback::ShowMessageBox(
+                controlHwnd_ ? controlHwnd_ : hwnd_, _LW(key), L"SnowDesktop", MB_OK | MB_ICONWARNING);
     };
-    if (names.empty())
+    if (std::ranges::all_of(groups, [](const auto& names) { return names.empty(); }))
     {
-        report(E_FAIL);
+        complete(std::nullopt);
         return;
     }
     const HWND receiver = controlHwnd_ ? controlHwnd_ : hwnd_;
-    if (!shellModelWork_.Submit(L"arrange-native-desktop", [names = std::move(names)]() -> std::optional<HRESULT> {
-        return snowdesktop::windows_desktop_layout::ArrangeIcons(names);
-    }, [report](const std::optional<HRESULT>& result) {
-        report(result.value_or(E_FAIL));
-    }, receiver, kBackgroundShellReadyMessage))
-        report(E_FAIL);
+    nativeDesktopArrangeInFlight_ = true;
+    if (!shellModelWork_.Submit(kNativeDesktopArrangeWorkKey,
+            [groups = std::move(groups), byRows, startGroupsOnNewLine]() -> std::optional<HRESULT> {
+                return snowdesktop::windows_desktop_layout::ArrangeIcons(groups, byRows, startGroupsOnNewLine);
+            }, complete, receiver, kBackgroundShellReadyMessage))
+        complete(std::nullopt);
 }
 
 /**

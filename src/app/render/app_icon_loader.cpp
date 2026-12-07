@@ -281,7 +281,10 @@ void DesktopApp::DrainBackgroundShellWork()
         return; // The maintenance timer retries after the interaction fence.
     if (HasActiveContextMenuSession())
     {
-        if (snowdesktop::tray_context_menu::AllowsDesktopIconRefresh(snowdesktop::modern_menu::ActiveRootWindow()))
+        const HWND activeMenu = snowdesktop::modern_menu::ActiveRootWindow();
+        if (activeMenu && activeMenu == nativeDesktopArrangeMenu_)
+            shellModelWork_.Drain(std::chrono::milliseconds(4), kNativeDesktopArrangeWorkKey);
+        if (snowdesktop::tray_context_menu::AllowsDesktopIconRefresh(activeMenu))
         {
             // The tray menu's refresh timer can submit a read while open.
             // Deliver that read and desktop icon pixels through the same fence.

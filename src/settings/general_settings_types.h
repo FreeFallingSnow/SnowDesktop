@@ -46,6 +46,8 @@ struct GeneralSettings
     bool steamRoomVisible = false;
     snowdesktop::runtime_modules::Policy runtimeModules;
     bool softwareDesktopEnabled = true;
+    bool nativeDesktopArrangeByRows = false;
+    bool nativeDesktopArrangeStartNewLine = true;
     bool softwareDesktopHotkeyEnabled = false;
     UINT softwareDesktopHotkeyModifiers = MOD_CONTROL | MOD_ALT;
     UINT softwareDesktopHotkeyVirtualKey = 'S';

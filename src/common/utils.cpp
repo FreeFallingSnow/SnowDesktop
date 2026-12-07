@@ -14,7 +14,6 @@
 #include "resources/resource.h"
 #include "data/data_paths.h"
 #include "desktop/desktop_window_discovery_rules.h"
-#include "desktop/explorer_icon_visibility.h"
 
 #include <shellapi.h>
 #include <shellscalingapi.h>
@@ -421,19 +420,6 @@ DesktopWindows FindDesktopWindows()
     }
 
     return result;
-}
-
-/**
- * @brief 立即恢复资源管理器桌面图标层。
- *
- * 显示 ListView 窗口并移除隐藏属性，使被 SnowDesktop 隐藏的
- * 桌面图标重新可见。
- */
-void RestoreExplorerIconLayerNow()
-{
-    snowdesktop::ExplorerIconVisibility visibility;
-    visibility.RequestRestore(true);
-    visibility.RestoreWhenReady([] { return FindDesktopWindows().listView; });
 }
 
 // ============================================================================

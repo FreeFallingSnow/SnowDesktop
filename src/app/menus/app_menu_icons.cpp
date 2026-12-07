@@ -393,7 +393,7 @@ void DesktopApp::SetMenuItemQuickAction(
 
 void DesktopApp::SetMenuItemInlineAction(
     HMENU menu, UINT_PTR command, UINT group, bool compact,
-    bool horizontalScroll, bool measureToContent)
+    bool horizontalScroll, bool measureToContent, bool primary)
 {
     if (!menu)
         return;
@@ -413,6 +413,7 @@ void DesktopApp::SetMenuItemInlineAction(
                 entry->position == static_cast<UINT>(i))
             {
                 entry->inlineAction = true;
+                entry->inlinePrimary = primary;
                 entry->inlineGroup = group;
                 entry->compactInlineAction = compact;
                 entry->horizontalScrollAction = horizontalScroll;
@@ -424,6 +425,7 @@ void DesktopApp::SetMenuItemInlineAction(
         entry->menu = menu;
         entry->position = static_cast<UINT>(i);
         entry->inlineAction = true;
+        entry->inlinePrimary = primary;
         entry->inlineGroup = group;
         entry->compactInlineAction = compact;
         entry->horizontalScrollAction = horizontalScroll;
@@ -524,6 +526,7 @@ std::vector<snowdesktop::modern_menu::Item> DesktopApp::BuildModernMenuItems(HME
                 item.quickAction = icon->quickAction &&
                     !generalSettings_.contextMenuExpandQuickActions;
                 item.inlineAction = icon->inlineAction;
+                item.inlinePrimary = icon->inlinePrimary;
                 item.inlineGroup = icon->inlineGroup;
                 item.compactInlineAction =
                     icon->compactInlineAction;
