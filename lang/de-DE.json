@@ -3155,7 +3155,7 @@
   "app.windowOperation.closeFailed": "Das Fenster konnte nicht geschlossen werden.",
   "app.windowOperation.configureFailed": "Die erweiterte Fensterinteraktion konnte nicht konfiguriert werden.",
   "app.windowOperation.revokeFailed": "Die Autorisierung für die erweiterte Fensterinteraktion konnte nicht widerrufen werden.",
-  "app.interact.arrange_native_desktop": "Symbole nach SnowDesktop-Layout anordnen",
+  "app.interact.arrange_native_desktop": "Nach App-Layout anordnen",
   "app.interact.arrange_native_desktop_failed": "Die Desktopsymbole konnten nicht angeordnet werden.",
   "app.interact.arrange_native_desktop_auto": "Deaktivieren Sie zuerst „Symbole automatisch anordnen“ im Menü „Ansicht“ des Windows-Desktops.",
   "app.interact.arrange_native_desktop_advanced": "Erweitert",
@@ -3163,9 +3163,9 @@
   "app.interact.arrange_native_desktop_by_columns": "Spaltenweise anordnen",
   "app.interact.arrange_native_desktop_new_row": "Jede Gruppe in einer neuen Zeile",
   "app.interact.arrange_native_desktop_new_column": "Jede Gruppe in einer neuen Spalte",
-  "app.interact.clear_native_layout": "Natives Desktoplayout löschen…",
+  "app.interact.clear_native_layout": "Natives Desktoplayout löschen",
   "app.interact.clear_native_layout_confirm": "Gespeicherte Positionen der Windows-Desktopsymbole löschen und den Datei-Explorer neu starten? Der Desktop und die Taskleiste werden kurz ausgeblendet.",
   "app.interact.clear_native_layout_failed": "Das native Desktoplayout konnte nicht gelöscht und der Datei-Explorer nicht neu gestartet werden.",
-  "app.interact.native_layout_multiple": "Windows hat mehrere Desktoplayouts gespeichert. Wenn Symbole an alte Positionen zurückkehren, kannst du unter „Erweitert“ das native Desktoplayout löschen.",
+  "app.interact.native_layout_multiple": "Vor dem Anordnen wurden {0} gespeicherte Windows-Desktoplayouts erkannt. Du kannst sie unter „Erweitert“ löschen.",
   "app.interact.arrange_native_desktop_split_rows": "Zeilenweise in zwei Bereichen anordnen"
 }

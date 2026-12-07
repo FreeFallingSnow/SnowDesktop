@@ -3155,7 +3155,7 @@
   "app.windowOperation.closeFailed": "ウィンドウを閉じられませんでした。",
   "app.windowOperation.configureFailed": "ウィンドウ操作の拡張を設定できませんでした。",
   "app.windowOperation.revokeFailed": "ウィンドウ操作の拡張の許可を取り消せませんでした。",
-  "app.interact.arrange_native_desktop": "SnowDesktop の配置順でアイコンを並べる",
+  "app.interact.arrange_native_desktop": "アプリの配置で整理",
   "app.interact.arrange_native_desktop_failed": "Windows デスクトップのアイコンを並べ替えられませんでした。",
   "app.interact.arrange_native_desktop_auto": "Windows デスクトップの「表示」で「アイコンの自動整列」をオフにしてから、もう一度お試しください。",
   "app.interact.arrange_native_desktop_advanced": "詳細",
@@ -3163,9 +3163,9 @@
   "app.interact.arrange_native_desktop_by_columns": "列ごとに並べる",
   "app.interact.arrange_native_desktop_new_row": "グループごとに行を変える",
   "app.interact.arrange_native_desktop_new_column": "グループごとに列を変える",
-  "app.interact.clear_native_layout": "標準デスクトップのレイアウトを消去…",
+  "app.interact.clear_native_layout": "標準デスクトップのレイアウトを消去",
   "app.interact.clear_native_layout_confirm": "Windows デスクトップに保存されたアイコンの配置を消去し、エクスプローラーを再起動しますか？ デスクトップとタスクバーが一時的に非表示になります。",
   "app.interact.clear_native_layout_failed": "標準デスクトップのレイアウトの消去とエクスプローラーの再起動を完了できませんでした。",
-  "app.interact.native_layout_multiple": "Windows に複数のデスクトップ レイアウトが保存されています。アイコンが以前の位置に戻る場合は、「詳細」から標準デスクトップのレイアウトを消去してください。",
+  "app.interact.native_layout_multiple": "整理前に Windows に保存されたデスクトップ レイアウトが {0} 件見つかりました。「詳細」から消去できます。",
   "app.interact.arrange_native_desktop_split_rows": "左右に分けて行ごとに並べる"
 }

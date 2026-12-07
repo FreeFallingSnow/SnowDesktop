@@ -3155,7 +3155,7 @@
   "app.windowOperation.closeFailed": "Could not close the window.",
   "app.windowOperation.configureFailed": "Could not configure enhanced window interactions.",
   "app.windowOperation.revokeFailed": "Could not revoke authorization for enhanced window interactions.",
-  "app.interact.arrange_native_desktop": "Arrange icons by SnowDesktop layout",
+  "app.interact.arrange_native_desktop": "Arrange by app layout",
   "app.interact.arrange_native_desktop_failed": "Couldn't arrange the Windows desktop icons.",
   "app.interact.arrange_native_desktop_auto": "Turn off “Auto arrange icons” in the Windows desktop’s View menu, then try again.",
   "app.interact.arrange_native_desktop_advanced": "Advanced",
@@ -3163,9 +3163,9 @@
   "app.interact.arrange_native_desktop_by_columns": "Arrange by column",
   "app.interact.arrange_native_desktop_new_row": "Start each group on a new row",
   "app.interact.arrange_native_desktop_new_column": "Start each group in a new column",
-  "app.interact.clear_native_layout": "Clear native desktop layout…",
+  "app.interact.clear_native_layout": "Clear native desktop layout",
   "app.interact.clear_native_layout_confirm": "Clear the saved Windows desktop icon positions and restart File Explorer? The desktop and taskbar will briefly disappear.",
   "app.interact.clear_native_layout_failed": "Could not clear the native desktop layout and restart File Explorer.",
-  "app.interact.native_layout_multiple": "Windows has saved multiple desktop layouts. If icons return to old positions, open Advanced and clear the native desktop layout.",
+  "app.interact.native_layout_multiple": "Before arranging, Windows had {0} saved desktop layouts. You can clear them in Advanced.",
   "app.interact.arrange_native_desktop_split_rows": "Arrange by row in two sections"
 }

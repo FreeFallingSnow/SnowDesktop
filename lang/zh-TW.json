@@ -3155,7 +3155,7 @@
   "app.windowOperation.closeFailed": "無法關閉視窗。",
   "app.windowOperation.configureFailed": "無法設定視窗互動增強功能。",
   "app.windowOperation.revokeFailed": "無法撤銷視窗互動增強功能的授權。",
-  "app.interact.arrange_native_desktop": "依 SnowDesktop 配置整理圖示",
+  "app.interact.arrange_native_desktop": "依軟體配置整理",
   "app.interact.arrange_native_desktop_failed": "無法整理原生桌面圖示。",
   "app.interact.arrange_native_desktop_auto": "請先在原生桌面的「檢視」選單中關閉「自動排列圖示」，再試一次。",
   "app.interact.arrange_native_desktop_advanced": "進階",
@@ -3163,9 +3163,9 @@
   "app.interact.arrange_native_desktop_by_columns": "按欄縱向排列",
   "app.interact.arrange_native_desktop_new_row": "每組另起一列",
   "app.interact.arrange_native_desktop_new_column": "每組另起一欄",
-  "app.interact.clear_native_layout": "清除原生桌面配置…",
+  "app.interact.clear_native_layout": "清除原生桌面配置",
   "app.interact.clear_native_layout_confirm": "要清除 Windows 儲存的桌面圖示位置並重新啟動檔案總管嗎？桌面和工作列會短暫消失。",
   "app.interact.clear_native_layout_failed": "無法完成清除原生桌面配置及重新啟動檔案總管的操作。",
-  "app.interact.native_layout_multiple": "偵測到 Windows 儲存了多套原生桌面配置。如果圖示回到舊位置，可以到「進階」清除一次原生桌面配置。",
+  "app.interact.native_layout_multiple": "整理前偵測到 Windows 儲存了 {0} 套原生桌面配置。可在「進階」中清除。",
   "app.interact.arrange_native_desktop_split_rows": "分兩區橫向排列"
 }

@@ -3155,7 +3155,7 @@
   "app.windowOperation.closeFailed": "Impossible de fermer la fenêtre.",
   "app.windowOperation.configureFailed": "Impossible de configurer les interactions améliorées des fenêtres.",
   "app.windowOperation.revokeFailed": "Impossible de révoquer l’autorisation des interactions améliorées des fenêtres.",
-  "app.interact.arrange_native_desktop": "Organiser les icônes selon la disposition de SnowDesktop",
+  "app.interact.arrange_native_desktop": "Ranger selon la disposition de l’application",
   "app.interact.arrange_native_desktop_failed": "Impossible d’organiser les icônes du bureau Windows.",
   "app.interact.arrange_native_desktop_auto": "Désactivez « Réorganiser automatiquement les icônes » dans le menu « Affichage » du bureau Windows, puis réessayez.",
   "app.interact.arrange_native_desktop_advanced": "Avancé",
@@ -3163,9 +3163,9 @@
   "app.interact.arrange_native_desktop_by_columns": "Organiser par colonne",
   "app.interact.arrange_native_desktop_new_row": "Commencer chaque groupe sur une nouvelle ligne",
   "app.interact.arrange_native_desktop_new_column": "Commencer chaque groupe dans une nouvelle colonne",
-  "app.interact.clear_native_layout": "Effacer la disposition du bureau natif…",
+  "app.interact.clear_native_layout": "Effacer la disposition du bureau natif",
   "app.interact.clear_native_layout_confirm": "Effacer les positions enregistrées des icônes du bureau Windows et redémarrer l’Explorateur de fichiers ? Le bureau et la barre des tâches disparaîtront brièvement.",
   "app.interact.clear_native_layout_failed": "Impossible d’effacer la disposition du bureau natif et de redémarrer l’Explorateur de fichiers.",
-  "app.interact.native_layout_multiple": "Windows a enregistré plusieurs dispositions du bureau. Si les icônes reviennent à leur ancienne place, ouvrez Avancé et effacez la disposition du bureau natif.",
+  "app.interact.native_layout_multiple": "Avant le rangement, Windows avait enregistré {0} dispositions du bureau. Pour les effacer, ouvrez Avancé.",
   "app.interact.arrange_native_desktop_split_rows": "Organiser par ligne en deux zones"
 }
