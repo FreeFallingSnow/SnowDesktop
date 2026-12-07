@@ -27,6 +27,10 @@ constexpr UINT kTrayArrangeNativeDesktopByColumns = 40017;
 constexpr UINT kTrayArrangeNativeDesktopStartNewLine = 40018;
 constexpr UINT kTrayClearNativeDesktopLayout = 40019;
 
+constexpr wchar_t kArrangeByRowsGlyph[] = L"\uEC5B"; // table_stack_below_20_regular
+constexpr wchar_t kArrangeByColumnsGlyph[] = L"\uEC63"; // table_stack_right_20_regular
+constexpr wchar_t kArrangeStartNewLineGlyph[] = L"\uE132"; // arrow_wrap_20_regular
+
 const wchar_t* NativeDesktopNewLineLabel(bool byRows)
 {
     return _LW(byRows ? "app.interact.arrange_native_desktop_new_row"
@@ -264,6 +268,12 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
                 AppendMenuW(menu, MF_POPUP | arrangeAvailability, reinterpret_cast<UINT_PTR>(advanced),
                     _LW("app.interact.arrange_native_desktop_advanced")))
             {
+                SetMenuItemIcon(advanced, kTrayArrangeNativeDesktopByRows,
+                    kArrangeByRowsGlyph, MenuIconFont::FluentRegular);
+                SetMenuItemIcon(advanced, kTrayArrangeNativeDesktopByColumns,
+                    kArrangeByColumnsGlyph, MenuIconFont::FluentRegular);
+                SetMenuItemIcon(advanced, kTrayArrangeNativeDesktopStartNewLine,
+                    kArrangeStartNewLineGlyph, MenuIconFont::FluentRegular);
                 SetMenuItemIcon(advanced, kTrayClearNativeDesktopLayout, L"\uF2ED");
                 SetMenuItemInlineAction(menu, kTrayArrangeNativeDesktop, kTrayArrangeNativeDesktop,
                     false, false, true, true);
