@@ -641,6 +641,8 @@ UINT DesktopApp::ShowModernMenu(
         BuildModernMenuItems(rootMenu);
     snowdesktop::background_menu_order::Apply(rootMenu, items,
         static_cast<snowdesktop::modern_menu::Appearance>(menuAppearanceStyle_));
+    const auto hasDockSettings = [](const auto& item) { return item.command == kContextDockSettingsSubmenu; };
+    const bool dockItemMenu = std::ranges::any_of(items, hasDockSettings);
     snowdesktop::modern_menu::Options options;
     const bool powerUserMenu = snowdesktop::power_user_menu::IsRootMenu(rootMenu);
     const HMONITOR sourceMonitor = MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST);
@@ -731,6 +733,7 @@ UINT DesktopApp::ShowModernMenu(
         options.topmost = true;
         options.zOrderOwner = owner;
     }
+    bool anchoredToDockWidget = false;
     if (placeAwayFromTaskbar)
     {
         options.topmost = true;
@@ -744,6 +747,21 @@ UINT DesktopApp::ShowModernMenu(
         if (DockContainer* dock = GetDockContainerAtPoint(clientPoint))
         {
             RECT dockRect = dock->GetInteractiveBounds();
+            if (dockItemMenu)
+            {
+                RECT widgetRect{};
+                if (const auto* entry = dock->EntryAtPoint(clientPoint);
+                    entry && IsWidgetDockEntryType(entry->GetEntryType()))
+                    widgetRect = dock->GetElementVisualRect(entry->GetBounds(), clientPoint);
+                else if (const auto widget = dock->WidgetAtPoint(clientPoint))
+                    widgetRect = widget->bounds;
+
+                if (!IsRectEmpty(&widgetRect))
+                {
+                    dockRect = widgetRect;
+                    anchoredToDockWidget = true;
+                }
+            }
             POINT corners[] = {
                 { dockRect.left, dockRect.top },
                 { dockRect.right, dockRect.bottom },
@@ -805,8 +823,7 @@ UINT DesktopApp::ShowModernMenu(
         extensions->Attach(items, options, kContextMoreCommand, kContextOpenCommand,
             _LW("preview.contextMenu.openWith"));
     }
-    const auto hasDockSettings = [](const auto& item) { return item.command == kContextDockSettingsSubmenu; };
-    if (std::ranges::any_of(items, hasDockSettings))
+    if (dockItemMenu)
     {
         const auto moveDockSettingsToEnd = [hasDockSettings](auto& menuItems) {
             const auto dockSettings = std::ranges::find_if(menuItems, hasDockSettings);
@@ -839,7 +856,7 @@ UINT DesktopApp::ShowModernMenu(
     if (statusBarMenuOwner_ == owner && statusBarMenuMonitor_)
     {
         RECT barBounds{};
-        if (GetWindowRect(owner, &barBounds))
+        if (!anchoredToDockWidget && GetWindowRect(owner, &barBounds))
         {
             // Keep a right-side menu adjacent to its source. Rectangle-based
             // placement clamps at the work-area edge without flipping a whole
