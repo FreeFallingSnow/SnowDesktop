@@ -615,6 +615,7 @@ HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
         const GridPage& page;
         int firstColumn;
         int columns;
+        bool alignRight = false;
     };
     std::vector<Section> sections;
     for (auto& page : pages)
@@ -629,7 +630,7 @@ HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
             const int leftColumns = (page.columns - 1) / 2;
             const int rightStart = leftColumns + 1;
             sections.push_back({page, 0, leftColumns});
-            sections.push_back({page, rightStart, page.columns - rightStart});
+            sections.push_back({page, rightStart, page.columns - rightStart, true});
         }
         else
             sections.push_back({page, 0, page.columns});
@@ -692,6 +693,7 @@ HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
     destinations.reserve(entries.size());
     size_t sectionIndex = 0;
     int nextSlot = 0;
+    int leadingEmptyColumns = 0;
     for (size_t index = 0; index < entries.size(); ++index)
     {
         const auto& entry = entries[index];
@@ -713,8 +715,22 @@ HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
         const int stride = options.byRows ? section.columns : page.rows;
         const int major = nextSlot / stride;
         const int minor = nextSlot % stride;
+        if (section.alignRight && minor == 0)
+        {
+            const auto first = entries.cbegin() + static_cast<std::ptrdiff_t>(index);
+            const auto limit = first + static_cast<std::ptrdiff_t>(
+                std::min(entries.size() - index, static_cast<size_t>(stride)));
+            const auto rowEnd = options.startGroupsOnNewLine
+                ? std::find_if(first + 1, limit, [group = entry.rank.first](const Entry& item) {
+                    return item.rank.first != group;
+                })
+                : limit;
+            leadingEmptyColumns = stride - static_cast<int>(rowEnd - first);
+        }
+        const int column = section.firstColumn + (options.byRows ? minor : major) +
+            (section.alignRight ? leadingEmptyColumns : 0);
         ++nextSlot;
-        POINT slot{page.workArea.left + (section.firstColumn + (options.byRows ? minor : major)) * page.cellWidth,
+        POINT slot{page.workArea.left + column * page.cellWidth,
             page.workArea.top + (options.byRows ? major : minor) * page.cellHeight};
         if (!ScreenToClient(window, &slot)) return E_FAIL;
         if (entry.position.x == slot.x && entry.position.y == slot.y) continue;
