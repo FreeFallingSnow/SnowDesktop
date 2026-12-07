@@ -2376,7 +2376,7 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
             options.scrolls = inScrollLane;
             options.atScrollStart = inScrollLane && scrollOffset_ == 0;
             options.atScrollEnd = inScrollLane && scrollOffset_ == layout.maxScrollOffset;
-            if (options.atScrollStart || options.atScrollEnd)
+            if (inScrollLane)
             {
                 const RECT viewport = GetVisualScrollViewport(pointer, layout, focusRect);
                 options.safeStart = static_cast<float>(leading(viewport));

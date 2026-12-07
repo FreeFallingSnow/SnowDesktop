@@ -483,8 +483,14 @@ void PaintCompactWave(std::span<const TrackCell> cells, const VariableTrackOptio
     {
         handoffShares[i] = shareAt(static_cast<float>(i) - .5f, i);
         if (i > 0 && handoffShares[i - 1] > handoffShares[i])
-            budget = std::min(budget, std::max(0.f, edge(i) - edge(i - 1) - 1.f) /
+        {
+            const float span = edge(i) - edge(i - 1);
+            // A short card between broad titles needs room to transfer the
+            // wave. Merely ordering the handoffs can leave a one-pixel span.
+            const float travel = .5f * std::min(icon, span);
+            budget = std::min(budget, std::max(0.f, span - travel) /
                 (handoffShares[i - 1] - handoffShares[i]));
+        }
     }
 
     float preferredLeading = budget / 2.f;
@@ -526,7 +532,7 @@ void PaintCompactWave(std::span<const TrackCell> cells, const VariableTrackOptio
     const auto& cell = cells[peakIndex];
     const float restCenter = std::midpoint(cell.start, cell.end);
     const float centerShift = budget * std::midpoint(shareAt(focus, peakIndex), shareAt(focus, peakIndex + 1));
-    const float inset = std::min(.5f, (right - left) * .25f);
+    const float inset = (right - left) * .25f;
     const float center = std::clamp(restCenter - leading + centerShift, left + inset, right - inset);
     const float location = options.pointer < center
         ? focus - .5f * std::clamp((center - options.pointer) / std::max(.001f, center - left), 0.f, 1.f)
@@ -611,13 +617,22 @@ public:
     void Paint(bool vertical, std::span<RECT> output) const
     {
         const float peakGain = std::max(options_.maximumScale, options_.scale) - 1.f;
-        const float location = PointerLocation(peakGain);
         float strength = (options_.scale - 1.f) / peakGain;
-        if (options_.separateLane && options_.waveAnchor == WaveTrackAnchor::Pointer && !options_.scrolls)
+        if (options_.scrolls)
+        {
+            // The full wave shifts the scroll lane even after all its icons
+            // flatten. Release that shift as the pointer leaves the viewport.
+            const float distance = std::max(options_.safeStart - options_.pointer,
+                options_.pointer - options_.safeEnd);
+            strength *= 1.f - SmoothStep(distance / options_.pitch);
+        }
+        else if (options_.separateLane && options_.waveAnchor == WaveTrackAnchor::Pointer)
         {
             const float distance = std::max(cells_.front().start - options_.pointer, options_.pointer - cells_.back().end);
             strength *= 1.f - SmoothStep(distance / (options_.pitch * kWaveReach));
         }
+        if (strength <= 0.f) return;
+        const float location = PointerLocation(peakGain);
         const auto pose = Fit(location, peakGain);
         const float gain = strength * pose.gain;
         const float offset = strength * pose.offset;
