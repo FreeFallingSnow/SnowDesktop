@@ -58,6 +58,7 @@ void DesktopApp::RelayoutDisplacedItems()
 {
     extern inline const GridPage* FindGridPage(const std::vector<GridPage>& pages, const std::wstring& pageId);
     extern inline int SlotFromCell(const std::vector<GridPage>& pages, const GridCell& cell);
+    const std::unordered_set<std::wstring> savedPageIds(savedPageIds_.begin(), savedPageIds_.end());
     std::unordered_set<std::wstring> usedSlots;
     // Track newly created virtual pages and their next free slot index
     std::unordered_map<std::wstring, int> newPageSlots;
@@ -96,11 +97,9 @@ void DesktopApp::RelayoutDisplacedItems()
         for (const auto& pageId : savedPageIds_)
         {
             if (visiblePageIds.count(pageId)) continue;   // already tried via TryFindFreeCell
-            if (!savedPageColumns_.count(pageId) || !savedPageRows_.count(pageId)) continue;
-            int cols = savedPageColumns_[pageId];
-            int rows = savedPageRows_[pageId];
+            const auto [columns, rows] = SavedOrDefaultPageGridDimensions(pageId);
             int dummySlot = 0;
-            if (tryPlaceOnPage(pageId, cols, rows, dummySlot, span, result))
+            if (tryPlaceOnPage(pageId, columns, rows, dummySlot, span, result))
                 return true;
         }
 
@@ -153,15 +152,14 @@ void DesktopApp::RelayoutDisplacedItems()
         if (!page)
         {
             // Widget is on a saved page not in current gridPages_ (different pageOffset).
-            // If its position is still valid per saved dimensions, keep it in place.
+            // Keep the widget if its position fits the saved or default dimensions.
             const std::wstring& pid = widget.gridCell.pageId;
-            if (!pid.empty() && savedPageColumns_.count(pid) && savedPageRows_.count(pid))
+            if (savedPageIds.contains(pid))
             {
-                int cols = savedPageColumns_[pid];
-                int rows = savedPageRows_[pid];
-                widget.gridSpan = ClampWidgetGridSpan(widget, widget.gridSpan, cols, rows);
+                const auto [columns, rows] = SavedOrDefaultPageGridDimensions(pid);
+                widget.gridSpan = ClampWidgetGridSpan(widget, widget.gridSpan, columns, rows);
                 if (widget.gridCell.column >= 0 && widget.gridCell.row >= 0 &&
-                    widget.gridCell.column + widget.gridSpan.columns <= cols &&
+                    widget.gridCell.column + widget.gridSpan.columns <= columns &&
                     widget.gridCell.row + widget.gridSpan.rows <= rows &&
                     !AreGridSlotsMarked(usedSlots, widget.gridCell, widget.gridSpan))
                 {
@@ -186,17 +184,7 @@ void DesktopApp::RelayoutDisplacedItems()
         }
     }
 
-    for (size_t widgetIndex : displacedWidgets)
-    {
-        auto& widget = widgets_[widgetIndex];
-        GridCell freeCell;
-        if (findFreeCellOrGrow(widget.gridSpan, freeCell, widget.gridCell.pageId))
-        {
-            widget.gridCell = freeCell;
-            MarkGridArea(usedSlots, widget.gridCell, widget.gridSpan);
-        }
-    }
-
+    std::vector<DesktopItem*> displacedItems;
     for (auto& item : items_)
     {
         if (item.name.empty()) continue;
@@ -213,35 +201,46 @@ void DesktopApp::RelayoutDisplacedItems()
                 continue;
             }
         }
-        else if (!item.gridCell.pageId.empty())
+        else if (savedPageIds.contains(item.gridCell.pageId))
         {
-            // Item is on a saved page not in current gridPages_ (different pageOffset).
-            // Mark its slot so searching those pages won't see it as free.
-            const std::wstring& pid = item.gridCell.pageId;
-            if (savedPageColumns_.count(pid) && savedPageRows_.count(pid))
+            const auto [columns, rows] = SavedOrDefaultPageGridDimensions(item.gridCell.pageId);
+            if (item.gridCell.column >= 0 && item.gridCell.row >= 0 &&
+                item.gridCell.column + item.gridSpan.columns <= columns &&
+                item.gridCell.row + item.gridSpan.rows <= rows &&
+                !AreGridSlotsMarked(usedSlots, item.gridCell, item.gridSpan))
             {
-                int cols = savedPageColumns_[pid];
-                int rows = savedPageRows_[pid];
-                if (item.gridCell.column >= 0 && item.gridCell.row >= 0 &&
-                    item.gridCell.column + item.gridSpan.columns <= cols &&
-                    item.gridCell.row + item.gridSpan.rows <= rows &&
-                    !AreGridSlotsMarked(usedSlots, item.gridCell, item.gridSpan))
-                {
-                    MarkGridArea(usedSlots, item.gridCell, item.gridSpan);
-                    continue;
-                }
+                MarkGridArea(usedSlots, item.gridCell, item.gridSpan);
+                continue;
             }
         }
+        displacedItems.push_back(&item);
+    }
 
+    // Reserve valid item positions before displaced widgets can use those cells.
+    for (size_t widgetIndex : displacedWidgets)
+    {
+        auto& widget = widgets_[widgetIndex];
+        GridCell freeCell;
+        if (findFreeCellOrGrow(widget.gridSpan, freeCell, widget.gridCell.pageId))
+        {
+            widget.gridCell = freeCell;
+            MarkGridArea(usedSlots, widget.gridCell, widget.gridSpan);
+        }
+    }
+
+    for (auto* displacedItem : displacedItems)
+    {
+        auto& item = *displacedItem;
         GridCell freeCell;
         if (findFreeCellOrGrow(item.gridSpan, freeCell, item.gridCell.pageId))
         {
             if (item.largeIcon)
             {
-                if (const auto* target = FindGridPage(gridPages_, freeCell.pageId))
-                { item.gridSpan.columns = std::min(item.gridSpan.columns, target->columns); item.gridSpan.rows = std::min(item.gridSpan.rows, target->rows); }
-                else if (savedPageColumns_.contains(freeCell.pageId) && savedPageRows_.contains(freeCell.pageId))
-                { item.gridSpan.columns = std::min(item.gridSpan.columns, savedPageColumns_[freeCell.pageId]); item.gridSpan.rows = std::min(item.gridSpan.rows, savedPageRows_[freeCell.pageId]); }
+                const auto* target = FindGridPage(gridPages_, freeCell.pageId);
+                const auto [columns, rows] = target ? GridSpan{target->columns, target->rows}
+                    : SavedOrDefaultPageGridDimensions(freeCell.pageId);
+                item.gridSpan.columns = std::min(item.gridSpan.columns, columns);
+                item.gridSpan.rows = std::min(item.gridSpan.rows, rows);
             }
             item.gridCell = freeCell;
             item.slot = SlotFromCell(gridPages_, freeCell);
@@ -271,7 +270,11 @@ bool DesktopApp::PlaceReleasedDesktopItems(
     if (released.empty()) return false;
 
     RefreshCollectedKeysCache();
+    const std::unordered_set<std::wstring> savedPageIds(savedPageIds_.begin(), savedPageIds_.end());
     std::unordered_set<std::wstring> usedSlots;
+    for (const auto& widget : widgets_)
+        if (!IsGroupedWidget(widget) && !widget.barPlacement.ReplacesDesktop())
+            snowdesktop::grid_occupancy::MarkWidget(usedSlots, widget);
     std::unordered_map<std::wstring, int> newPageSlots;
     std::vector<DesktopItem*> displaced;
     displaced.reserve(released.size());
@@ -294,14 +297,11 @@ bool DesktopApp::PlaceReleasedDesktopItems(
         }
         // Items on saved pages outside the current offset still own their cells.
         const std::wstring& pageId = item.gridCell.pageId;
-        if (pageId.empty() || pageId == kDockPageId ||
-            !savedPageColumns_.contains(pageId) ||
-            !savedPageRows_.contains(pageId) ||
-            item.gridCell.column < 0 || item.gridCell.row < 0 ||
-            item.gridCell.column + item.gridSpan.columns >
-                savedPageColumns_.at(pageId) ||
-            item.gridCell.row + item.gridSpan.rows >
-                savedPageRows_.at(pageId))
+        if (!savedPageIds.contains(pageId)) continue;
+        const auto [columns, rows] = SavedOrDefaultPageGridDimensions(pageId);
+        if (item.gridCell.column < 0 || item.gridCell.row < 0 ||
+            item.gridCell.column + item.gridSpan.columns > columns ||
+            item.gridCell.row + item.gridSpan.rows > rows)
             continue;
         MarkGridArea(usedSlots, item.gridCell, item.gridSpan);
     }
@@ -342,12 +342,9 @@ bool DesktopApp::PlaceReleasedDesktopItems(
         for (const auto& pageId : savedPageIds_)
         {
             if (visiblePageIds.contains(pageId)) continue;
-            if (!savedPageColumns_.contains(pageId) ||
-                !savedPageRows_.contains(pageId))
-                continue;
+            const auto [columns, rows] = SavedOrDefaultPageGridDimensions(pageId);
             int slot = 0;
-            if (tryPlaceOnPage(pageId, savedPageColumns_.at(pageId),
-                    savedPageRows_.at(pageId), slot, span, result))
+            if (tryPlaceOnPage(pageId, columns, rows, slot, span, result))
                 return true;
         }
 

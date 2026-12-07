@@ -945,6 +945,7 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
     snowdesktop::startup_diagnostics::Scope placement(L"ReloadItems.assignSlots");
 
     // Mark widgets as used
+    const std::unordered_set<std::wstring> savedPageIds(savedPageIds_.begin(), savedPageIds_.end());
     std::unordered_set<std::wstring> usedSlots;
     if (incremental)
         for (const auto& [key, record] : layoutRecords_)
@@ -974,12 +975,11 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         {
             // Item belongs to a page not currently visible — mark its slots as used
             const std::wstring& pid = item.gridCell.pageId;
-            if (!pid.empty() && savedPageColumns_.count(pid) && savedPageRows_.count(pid))
+            if (savedPageIds.contains(pid))
             {
-                int cols = savedPageColumns_[pid];
-                int rows = savedPageRows_[pid];
+                const auto [columns, rows] = SavedOrDefaultPageGridDimensions(pid);
                 if (item.gridCell.column >= 0 && item.gridCell.row >= 0 &&
-                    item.gridCell.column + item.gridSpan.columns <= cols &&
+                    item.gridCell.column + item.gridSpan.columns <= columns &&
                     item.gridCell.row + item.gridSpan.rows <= rows &&
                     !AreGridSlotsMarked(usedSlots, item.gridCell, item.gridSpan) &&
                     !placedKeys.contains(item.layoutKey))
@@ -1054,17 +1054,15 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
         for (const auto& pageId : savedPageIds_)
         {
             if (visiblePageIds2.count(pageId)) continue;
-            if (!savedPageColumns_.count(pageId) || !savedPageRows_.count(pageId)) continue;
-            int cols = savedPageColumns_[pageId];
-            int rows = savedPageRows_[pageId];
-            int capacity = std::max(1, cols * rows);
+            const auto [columns, rows] = SavedOrDefaultPageGridDimensions(pageId);
+            const int capacity = std::max(1, columns * rows);
             for (int slot = 0; slot < capacity; ++slot)
             {
                 GridCell candidate;
                 candidate.pageId = pageId;
                 candidate.column = slot / std::max(1, rows);
                 candidate.row    = slot % std::max(1, rows);
-                if (candidate.column + item->gridSpan.columns <= cols &&
+                if (candidate.column + item->gridSpan.columns <= columns &&
                     candidate.row + item->gridSpan.rows <= rows &&
                     !AreGridSlotsMarked(usedSlots, candidate, item->gridSpan))
                 {
