@@ -80,6 +80,7 @@ constexpr int kFontWeightPercentPresets[] = {25, 50, 75, 100, 125, 150, 175};
 constexpr UINT kFillGapsDefaultCommand = 41834;
 constexpr UINT kFillGapsHorizontalCommand = 41835;
 constexpr UINT kFillGapsVerticalCommand = 41836;
+constexpr UINT kContextPageSettings = 41558;
 
 template<size_t N>
 std::optional<int> FontPresetForCommand(UINT command, UINT first,
@@ -2358,14 +2359,13 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     const GridPage* gridPage = GridPageFromPoint(clientPoint);
     const NewItemTarget newItemTarget{NewItemTarget::Surface::Desktop, CellFromPoint(clientPoint), {}};
 
-    HMENU gridAdjustmentMenu = nullptr, spacingMenu = nullptr, fontSizeMenu = nullptr, listFontSizeMenu = nullptr, fontWeightMenu = nullptr;
-    HMENU displaySettingsMenu = CreatePopupMenu();
-    if (displaySettingsMenu)
-    {
-        const std::wstring gridLabel = _LFW("app.menu.grid_adjust",
-            std::to_wstring(gridPage ? gridPage->columns : 0),
-            std::to_wstring(gridPage ? gridPage->rows : 0));
-        gridAdjustmentMenu = CreatePopupMenu();
+    const auto gridAdjustmentLabel = [](const GridPage* page) {
+        return _LFW("app.menu.grid_adjust", std::to_wstring(page ? page->columns : 0),
+            std::to_wstring(page ? page->rows : 0));
+    };
+    const auto appendGridAdjustment = [&](HMENU parent) -> HMENU {
+        HMENU adjustment = CreatePopupMenu();
+        if (!adjustment) return nullptr;
         const auto appendGridItems = [&](auto&& self, HMENU target, const auto& items) -> void {
             for (const auto& item : items)
             {
@@ -2374,16 +2374,31 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
                 UINT flags = MF_STRING | (item.enabled ? 0 : MF_GRAYED) | (item.checked ? MF_CHECKED : 0);
                 if (!item.children.empty())
                 {
-                    HMENU child = CreatePopupMenu(); self(self, child, item.children);
+                    HMENU child = CreatePopupMenu();
+                    if (!child) continue;
+                    self(self, child, item.children);
                     id = reinterpret_cast<UINT_PTR>(child); flags |= MF_POPUP;
                 }
                 AppendMenuW(target, flags, id, item.label.c_str());
                 if (!item.glyph.empty()) SetMenuItemIcon(target, id, item.glyph.c_str(), MenuIconFont::FluentRegular);
             }
         };
-        appendGridItems(appendGridItems, gridAdjustmentMenu, BuildGridAdjustmentMenuItems());
-        AppendMenuW(displaySettingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(gridAdjustmentMenu), gridLabel.c_str());
-        SetMenuItemIcon(displaySettingsMenu, reinterpret_cast<UINT_PTR>(gridAdjustmentMenu), L"\uF00A");
+        appendGridItems(appendGridItems, adjustment, BuildGridAdjustmentMenuItems());
+        const auto id = reinterpret_cast<UINT_PTR>(adjustment);
+        if (!AppendMenuW(parent, MF_POPUP, id, gridAdjustmentLabel(gridPage).c_str()))
+        {
+            DestroyMenu(adjustment);
+            return nullptr;
+        }
+        SetMenuItemIcon(parent, id, L"\uF00A");
+        return adjustment;
+    };
+    HMENU gridAdjustmentMenu = nullptr, pageGridAdjustmentMenu = nullptr;
+    HMENU spacingMenu = nullptr, fontSizeMenu = nullptr, listFontSizeMenu = nullptr, fontWeightMenu = nullptr;
+    HMENU displaySettingsMenu = CreatePopupMenu();
+    if (displaySettingsMenu)
+    {
+        gridAdjustmentMenu = appendGridAdjustment(displaySettingsMenu);
 
         spacingMenu = CreatePopupMenu();
         if (spacingMenu)
@@ -2641,6 +2656,10 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         AppendMenuW(pageMenu, MF_STRING | (pageSnapshot.editable &&
             savedPageIds_.size() > std::max<std::size_t>(1, gridPages_.size()) ? 0 : MF_GRAYED),
             kContextPageDelete, _LW("app.menu.delete_page"));
+        AppendMenuW(pageMenu, MF_SEPARATOR, 0, nullptr);
+        pageGridAdjustmentMenu = appendGridAdjustment(pageMenu);
+        AppendMenuW(pageMenu, MF_STRING, kContextPageSettings, _LW("settings.nav.pages"));
+        SetMenuItemIcon(pageMenu, kContextPageSettings, L"\uF013");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(pageMenu), _LW("app.menu.pages"));
         // Table Multiple 24 Regular, the outline used by Settings pages.svg.
         SetMenuItemIcon(menu, reinterpret_cast<UINT_PTR>(pageMenu),
@@ -2874,11 +2893,14 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         const int spacing = static_cast<int>(std::round(iconSpacingScale_ * 100.f));
         POINT point = lastContextMenuScreenPoint_; ScreenToClient(hwnd_, &point);
         const auto* currentPage = GridPageFromPoint(point);
+        const auto gridItems = BuildGridAdjustmentMenuItems();
         snowdesktop::modern_menu::VisitItems(rootItems, [&](auto& item) {
-            if (item.command == static_cast<UINT>(reinterpret_cast<UINT_PTR>(gridAdjustmentMenu)))
+            if (item.command != 0 &&
+                (item.command == static_cast<UINT>(reinterpret_cast<UINT_PTR>(gridAdjustmentMenu)) ||
+                 item.command == static_cast<UINT>(reinterpret_cast<UINT_PTR>(pageGridAdjustmentMenu))))
             {
-                item.label = _LFW("app.menu.grid_adjust", std::to_wstring(currentPage ? currentPage->columns : 0), std::to_wstring(currentPage ? currentPage->rows : 0));
-                snowdesktop::modern_menu::UpdateItemStates(item.children, BuildGridAdjustmentMenuItems());
+                item.label = gridAdjustmentLabel(currentPage);
+                snowdesktop::modern_menu::UpdateItemStates(item.children, gridItems);
             }
             if (item.command == static_cast<UINT>(reinterpret_cast<UINT_PTR>(spacingMenu))) item.label = _LFW("app.menu.layout_spacing_pct", std::to_wstring(spacing));
             if (item.command == static_cast<UINT>(reinterpret_cast<UINT_PTR>(fontSizeMenu))) item.label = _LFW("app.menu.title_font_size_cu", FontMenuValue(itemFontSizeCu_, L""));
@@ -3044,6 +3066,11 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
         case kContextPagePrev: NavigatePageOffset(-1); break;
         case kContextPageNext: NavigatePageOffset(1); break;
         case kContextPageAdd: AddNewPage(); break;
+        case kContextPageSettings:
+            needsDesktopFocus = false;
+            ShowSettingsWindow(snowdesktop::SettingsRoute::ForPage(
+                snowdesktop::SettingsPage::DesktopPages));
+            break;
         case kContextPageRename:
         {
             const auto result = RenamePage(pageSnapshot.revision, clickedPageId, pageNameDraft);
