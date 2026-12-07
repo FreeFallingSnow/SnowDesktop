@@ -180,8 +180,13 @@ void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen)
         nativeDesktopArrangePending_ = keepMenuOpen;
         return;
     }
-    if (!keepMenuOpen && snowdesktop::windows_desktop_layout::HasMultipleSavedIconLayouts())
-        ShowBalloonNotification(L"SnowDesktop", _LW("app.interact.native_layout_multiple"));
+    if (!keepMenuOpen)
+    {
+        const auto layoutCount = snowdesktop::windows_desktop_layout::CountSavedIconLayouts();
+        if (layoutCount > 1)
+            ShowBalloonNotification(L"SnowDesktop",
+                _LFW("app.interact.native_layout_multiple", std::to_wstring(layoutCount)));
+    }
 
     const snowdesktop::windows_desktop_layout::ArrangeOptions options{
         .byRows = generalSettings_.nativeDesktopArrangeByRows,

@@ -64,7 +64,7 @@ struct CaptureState
 
 std::atomic<int> lastKnownIconSize{0};
 
-bool ContainsMultipleLayoutRecords(std::span<const std::byte> data) noexcept
+std::uint64_t CountLayoutRecords(std::span<const std::byte> data) noexcept
 {
     // The observed version 3 cache stores the icon names once before the layout records.
     // Leave unknown formats alone since this is only a notification.
@@ -83,38 +83,39 @@ bool ContainsMultipleLayoutRecords(std::span<const std::byte> data) noexcept
     constexpr std::array<std::uint16_t, 4> knownFormat{3, 1, 1, 1};
     constexpr std::size_t minimumNameRecordSize = sizeof(NameHeader) + 8;
     constexpr std::size_t minimumLayoutRecordSize = 16;
-    if (data.size() < sizeof(CacheHeader)) return false;
+    if (data.size() < sizeof(CacheHeader)) return 0;
 
     CacheHeader header{};
     std::memcpy(&header, data.data(), sizeof(header));
     data = data.subspan(sizeof(header));
     if (header.reserved[0] || header.reserved[1] || header.format != knownFormat ||
         header.iconCount > data.size() / minimumNameRecordSize)
-        return false;
+        return 0;
 
     for (std::uint64_t index = 0; index < header.iconCount; ++index)
     {
-        if (data.size() < sizeof(NameHeader)) return false;
+        if (data.size() < sizeof(NameHeader)) return 0;
         NameHeader name{};
         std::memcpy(&name, data.data(), sizeof(name));
         data = data.subspan(sizeof(name));
         if (name.flags || name.codeUnits < 4 || name.codeUnits > data.size() / 2)
-            return false;
+            return 0;
 
         const std::size_t nameSize = static_cast<std::size_t>(name.codeUnits) * 2;
         if (data[nameSize - 2] != std::byte{} || data[nameSize - 1] != std::byte{})
-            return false;
+            return 0;
         data = data.subspan(nameSize);
     }
 
     std::uint64_t layoutCount = 0;
     std::uint32_t firstLayoutTag = 0;
-    if (data.size() < sizeof(layoutCount) + sizeof(firstLayoutTag)) return false;
+    if (data.size() < sizeof(layoutCount) + sizeof(firstLayoutTag)) return 0;
     std::memcpy(&layoutCount, data.data(), sizeof(layoutCount));
     data = data.subspan(sizeof(layoutCount));
     std::memcpy(&firstLayoutTag, data.data(), sizeof(firstLayoutTag));
-    return firstLayoutTag == 0x00010002 && layoutCount > 1 &&
-        layoutCount <= data.size() / minimumLayoutRecordSize;
+    if (firstLayoutTag != 0x00010002 || layoutCount > data.size() / minimumLayoutRecordSize)
+        return 0;
+    return layoutCount;
 }
 
 HRESULT OpenView(const wchar_t*& stage, ComPtr<IShellView>& shellView, ComPtr<IFolderView>& view)
@@ -524,19 +525,19 @@ Pitch ReadMinimumPitch(int iconSize, UINT largestDpi)
 }
 }
 
-bool HasMultipleSavedIconLayouts() noexcept
+std::uint64_t CountSavedIconLayouts() noexcept
 {
     DWORD size = 0;
     constexpr DWORD maxCacheBytes = 4 * 1024 * 1024;
     if (RegGetValueW(HKEY_CURRENT_USER, kDesktopLayoutRegistryKey, kDesktopLayoutRegistryValue,
             RRF_RT_REG_BINARY, nullptr, nullptr, &size) != ERROR_SUCCESS || !size || size > maxCacheBytes)
-        return false;
+        return 0;
 
     const auto bytes = std::unique_ptr<std::byte[]>(new (std::nothrow) std::byte[size]);
     if (!bytes || RegGetValueW(HKEY_CURRENT_USER, kDesktopLayoutRegistryKey, kDesktopLayoutRegistryValue,
             RRF_RT_REG_BINARY, nullptr, bytes.get(), &size) != ERROR_SUCCESS)
-        return false;
-    return ContainsMultipleLayoutRecords({bytes.get(), size});
+        return 0;
+    return CountLayoutRecords({bytes.get(), size});
 }
 
 std::vector<POINT> GridSpacingForMonitors(std::span<const GridPage> pages, const Snapshot& snapshot)
