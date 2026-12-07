@@ -5,6 +5,7 @@
 #include "system/status_bar/status_bar_shell_shortcut_relay.h"
 #include "system/controls/system_control_windows.h"
 #include "system/controls/system_quick_controls.h"
+#include "ui/menu/menu_fluent_glyphs.h"
 
 #include <powrprof.h>
 #include <shellapi.h>
@@ -160,7 +161,7 @@ HMENU Create(HMENU dockMenu, const IconSetter& setIcon)
         !AppendMenuW(root.get(), MF_SEPARATOR, 0, nullptr) ||
         !AppendMenuW(root.get(), MF_POPUP, reinterpret_cast<UINT_PTR>(dockMenu),
             _LW("winx.dockSettings"))) return nullptr;
-    if (setIcon) setIcon(root.get(), reinterpret_cast<UINT_PTR>(dockMenu), L"\ue8ac");
+    if (setIcon) setIcon(root.get(), reinterpret_cast<UINT_PTR>(dockMenu), menu_fluent_glyphs::kDockBar);
     return root.release();
 }
 
