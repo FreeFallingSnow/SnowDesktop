@@ -437,11 +437,17 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
 
         ConfigureWidgetGridLimits(widget);
         widget.gridSpan = ClampWidgetGridSpan(widget, span, 8, 8);
+        namespace dock_model = snowdesktop::dock_drop_model;
         auto services = DockDropServices();
         services.capacity = [dock](size_t count) { return dock->HasCapacity(count); };
+        const DockEntry entry{type, createdId};
+        const bool files = IsFolderDockEntry(entry);
+        const auto section = files ? DockEntrySection::Files : DockEntrySection::Fixed;
+        services.dropSection = section;
+        const auto range = dock_model::SectionRange(dockEntries_, section, services);
+        const auto insertIndex = files ? range.begin : range.end;
         widgets_.push_back(std::move(widget));
-        if (!snowdesktop::dock_drop_model::Pin({dockEntries_, widgets_},
-                {{type, createdId}}, dockEntries_.size(), services))
+        if (!dock_model::Pin({dockEntries_, widgets_}, {entry}, insertIndex, services))
         {
             widgets_.pop_back();
             LayoutItems();
