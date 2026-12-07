@@ -911,23 +911,26 @@ DockContainer::WindowTitleGeometry DockContainer::LayoutWindowTitleGroup(
     if (!group.Visible() || IsRectEmpty(&visual)) return {{}, visual, {}};
     const int magnifiedIcon = GetElementIconSize(base, visual);
     const int size = std::max(1, static_cast<int>(std::lround(magnifiedIcon * group.itemPresence)));
+    const int restingSize = std::max(1, static_cast<int>(std::lround(ItemIconSize() * group.itemPresence)));
     const int spacing = static_cast<int>(std::lround((ItemPitch() - ItemIconSize()) * group.itemPresence));
     int padding = static_cast<int>(std::lround(WindowTitlePadding() * group.amount * group.itemPresence));
     if (IsMergedWithStatusBar())
-        padding = FitMergedTitlePlateInset(padding, visual.bottom - visual.top, size, ScaledSpacing());
+        padding = FitMergedTitlePlateInset(padding, base.bottom - base.top, restingSize, ScaledSpacing());
     // The slot supplies the same external gap as every icon-only item.
     // The capsule then owns the icon's internal inset on all three exposed edges.
     if (IsVertical())
     {
         const LONG left = visual.left + (visual.right - visual.left - size) / 2;
+        const LONG plateLeft = base.left + (base.right - base.left - restingSize) / 2 - padding;
         const LONG top = visual.top + spacing / 2;
-        const RECT plate{left - padding, top, left + size + padding, visual.bottom - (spacing + 1) / 2};
+        const RECT plate{plateLeft, top, plateLeft + restingSize + 2 * padding, visual.bottom - (spacing + 1) / 2};
         const RECT icon{left, top + padding, left + size, top + padding + size};
         return {plate, icon, {plate.left, icon.bottom, plate.right, plate.bottom - padding}};
     }
     const LONG top = visual.top + (visual.bottom - visual.top - size) / 2;
+    const LONG plateTop = base.top + (base.bottom - base.top - restingSize) / 2 - padding;
     const LONG left = visual.left + spacing / 2;
-    const RECT plate{left, top - padding, visual.right - (spacing + 1) / 2, top + size + padding};
+    const RECT plate{left, plateTop, visual.right - (spacing + 1) / 2, plateTop + restingSize + 2 * padding};
     const RECT icon{left + padding, top, left + padding + size, top + size};
     return {plate, icon, {icon.right, plate.top, plate.right - padding, plate.bottom}};
 }
@@ -2924,6 +2927,15 @@ bool DockContainer::IsFocusedElementRect(const RECT& baseRect, POINT pointer,
         return false;
     const RECT visualRect = MagnifyElementRect(baseRect, focus, pointer, layout);
     if (!PtInRect(&visualRect, pointer)) return false;
+    const auto title = std::ranges::find_if(layout.titleCells, [&](const RECT& cell) {
+        return EqualRect(&cell, &baseRect) != FALSE;
+    });
+    if (title != layout.titleCells.end())
+    {
+        const auto index = static_cast<size_t>(title - layout.titleCells.begin());
+        const auto geometry = LayoutWindowTitleGroup(baseRect, visualRect, layout.titleGroups[index]);
+        if (!PtInRect(&geometry.plate, pointer) && !PtInRect(&geometry.icon, pointer)) return false;
+    }
     const auto* host = app_ ? app_->FindPersistentDockHost(this) : nullptr;
     return !host || !host->active || !host->frameReady ||
         !host->presentedFootprint.ContainsHoverBridge(pointer) ||

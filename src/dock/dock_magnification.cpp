@@ -264,8 +264,7 @@ public:
         {
             const auto& cell = cells_[i];
             const double next = displacement(i + 1);
-            const int heightGrowth = static_cast<int>(std::lround(peak * HeightAt(i, location)));
-            PaintCell(output[cell.index], cell, vertical, offset + previous, offset + next, heightGrowth);
+            PaintCell(output[cell.index], cell, vertical, offset + previous, offset + next);
             previous = next;
         }
     }
@@ -344,8 +343,7 @@ private:
             const auto& cell = cells_[i];
             const double height = gain(i);
             const double next = edge + direction * height * cell.aspect;
-            PaintCell(output[cell.index], cell, vertical, leading ? edge : next, leading ? next : edge,
-                static_cast<int>(std::lround(height)));
+            PaintCell(output[cell.index], cell, vertical, leading ? edge : next, leading ? next : edge);
             edge = next;
         }
     }
@@ -394,27 +392,24 @@ private:
         return std::midpoint(lo, hi);
     }
 
-    static void PaintCell(RECT& rect, const TrackCell& cell, bool vertical,
-        double shiftStart, double shiftEnd, int heightGrowth)
+    void PaintCell(RECT& rect, const TrackCell& cell, bool vertical,
+        double shiftStart, double shiftEnd) const
     {
         const LONG start = std::lround(cell.start + shiftStart), end = std::lround(cell.end + shiftEnd);
         // Round axial growth coherently with the shared boundary. A one-pixel
         // discrepancy must not leak into the constant title width.
-        const LONG growth = std::clamp<LONG>(end - start -
-            (static_cast<LONG>(cell.end) - static_cast<LONG>(cell.start)), 0, heightGrowth);
-        if (vertical)
+        const LONG axisGrowth = std::max(0L, end - start -
+            (static_cast<LONG>(cell.end) - static_cast<LONG>(cell.start)));
+        const LONG growth = std::lround(static_cast<double>(axisGrowth) / cell.aspect);
+        if (vertical) { rect.top = start; rect.bottom = end; }
+        else { rect.left = start; rect.right = end; }
+        // The wave grows toward the desktop from the resting outside edge.
+        switch (options_.position)
         {
-            rect.top = start;
-            rect.bottom = end;
-            rect.left -= growth / 2;
-            rect.right += growth - growth / 2;
-        }
-        else
-        {
-            rect.left = start;
-            rect.right = end;
-            rect.top -= growth / 2;
-            rect.bottom += growth - growth / 2;
+        case DockPosition::Left: rect.right += growth; break;
+        case DockPosition::Right: rect.left -= growth; break;
+        case DockPosition::Top: rect.bottom += growth; break;
+        case DockPosition::Bottom: rect.top -= growth; break;
         }
     }
 
