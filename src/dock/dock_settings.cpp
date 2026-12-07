@@ -1378,32 +1378,47 @@ bool RequestWindowsSystemLightThemeEnabled(bool enabled)
     return GetWindowsShellSettingsController().RequestSystemTheme(enabled);
 }
 
-bool RestartWindowsExplorer(DWORD expectedExplorerProcessId)
+bool RestartWindowsExplorer(DWORD expectedExplorerProcessId, bool clearDesktopLayout)
 {
     HWND taskbar = snowdesktop::ExplorerTaskbarWindow();
     DWORD explorerProcessId = 0;
     if (!taskbar || !GetWindowThreadProcessId(taskbar, &explorerProcessId) ||
         explorerProcessId == 0)
-        return snowdesktop::LaunchWindowsExplorerIfMissing();
+        return !clearDesktopLayout && snowdesktop::LaunchWindowsExplorerIfMissing();
     if (explorerProcessId != expectedExplorerProcessId)
-        return true;
+        return !clearDesktopLayout;
 
     HANDLE explorerProcess = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE,
         FALSE, explorerProcessId);
     if (!explorerProcess)
         return false;
 
-    // Ask Explorer to run the same clean shell-exit path used by its hidden
-    // "Exit Explorer" command. This lets in-process taskbar hooks and the XAML
-    // visual tree unwind before a new shell instance is launched. The command
-    // is shell-private, so retain a force-terminate fallback for Windows builds
-    // that no longer handle it.
-    constexpr UINT kExitExplorerMessage = WM_USER + 436;
-    const bool exitRequested = PostMessageW(taskbar,
-        kExitExplorerMessage, 0, 0) != FALSE;
-    DWORD waitResult = exitRequested
-        ? WaitForSingleObject(explorerProcess, 5000)
-        : WAIT_TIMEOUT;
+    DWORD waitResult = WAIT_TIMEOUT;
+    if (clearDesktopLayout)
+    {
+        // The clean exit would write the in-memory icon positions back to this value.
+        // Delete only the position cache and stop the old Explorer immediately.
+        if (WaitForSingleObject(explorerProcess, 0) != WAIT_TIMEOUT)
+        {
+            CloseHandle(explorerProcess);
+            return false;
+        }
+        const LSTATUS cleared = RegDeleteKeyValueW(HKEY_CURRENT_USER,
+            L"Software\\Microsoft\\Windows\\Shell\\Bags\\1\\Desktop", L"IconLayouts");
+        if (cleared != ERROR_SUCCESS && cleared != ERROR_FILE_NOT_FOUND)
+        {
+            CloseHandle(explorerProcess);
+            return false;
+        }
+    }
+    else
+    {
+        // Give in-process taskbar hooks and the XAML visual tree time to unwind.
+        // This private exit message can be unavailable on some Windows builds.
+        constexpr UINT kExitExplorerMessage = WM_USER + 436;
+        if (PostMessageW(taskbar, kExitExplorerMessage, 0, 0))
+            waitResult = WaitForSingleObject(explorerProcess, 5000);
+    }
     if (waitResult != WAIT_OBJECT_0)
     {
         if (!TerminateProcess(explorerProcess, 0))

@@ -31,9 +31,11 @@ public:
     ExplorerRecoveryOverlay(const ExplorerRecoveryOverlay&) = delete;
     ExplorerRecoveryOverlay& operator=(const ExplorerRecoveryOverlay&) = delete;
 
-    bool Start(HINSTANCE instance, HWND exitTarget, ExplorerRecoveryText text, DWORD restartProcessId);
+    bool Start(HINSTANCE instance, HWND exitTarget, ExplorerRecoveryText text,
+        DWORD restartProcessId, bool clearDesktopLayout);
     void Finish() noexcept;
     bool ShellOperationPending() const noexcept;
+    bool LayoutResetFailed() const noexcept;
 
 private:
     std::shared_ptr<ExplorerRecoveryPresentation> presentation_;

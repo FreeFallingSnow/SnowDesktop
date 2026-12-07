@@ -519,8 +519,8 @@ private:
     void RecoverDesktopHostAfterExplorerRestart();
     /** @brief 监听桌面宿主窗口状态，检测 Explorer 重启事件。 */
     void WatchDesktopHost();
-    bool RestartExplorerWithRecovery();
-    bool BeginExplorerRecovery(DWORD restartProcessId);
+    bool RestartExplorerWithRecovery(bool clearDesktopLayout = false);
+    bool BeginExplorerRecovery(DWORD restartProcessId, bool clearDesktopLayout = false);
     void ObserveExplorerRecovery();
     void TryFinishExplorerRecovery();
     bool ExplorerRecoveryActive() const noexcept;

@@ -38,6 +38,7 @@ struct ExplorerRecoveryPresentation
     std::atomic<Phase> phase{Phase::Waiting};
     std::atomic<ULONGLONG> retryAfter{0};
     HWND exitTarget = nullptr;
+    bool clearDesktopLayout = false;
     ExplorerRecoveryText text;
 
     ~ExplorerRecoveryPresentation() { if (stop) CloseHandle(stop); }
@@ -642,7 +643,8 @@ void RunRecoveryShellOperation(std::shared_ptr<RecoveryPresentation> presentatio
     {
         std::thread([presentation, restartProcessId, failure] {
             const bool succeeded = restartProcessId ?
-                RestartWindowsExplorer(restartProcessId) : LaunchWindowsExplorerIfMissing();
+                RestartWindowsExplorer(restartProcessId, presentation->clearDesktopLayout) :
+                LaunchWindowsExplorerIfMissing();
             if (succeeded) presentation->retryAfter = GetTickCount64() + 2500;
             presentation->phase = succeeded ? RecoveryPhase::Waiting : failure;
         }).detach();
@@ -944,7 +946,8 @@ void StartupAnimation::Finish() noexcept
 
 ExplorerRecoveryOverlay::~ExplorerRecoveryOverlay() { Finish(); }
 
-bool ExplorerRecoveryOverlay::Start(HINSTANCE instance, HWND exitTarget, ExplorerRecoveryText text, DWORD restartProcessId)
+bool ExplorerRecoveryOverlay::Start(HINSTANCE instance, HWND exitTarget, ExplorerRecoveryText text,
+    DWORD restartProcessId, bool clearDesktopLayout)
 {
     if (presentation_) return true;
     try
@@ -953,6 +956,7 @@ bool ExplorerRecoveryOverlay::Start(HINSTANCE instance, HWND exitTarget, Explore
         if (!presentation->stop) return false;
         presentation->exitTarget = exitTarget;
         presentation->text = std::move(text);
+        presentation->clearDesktopLayout = clearDesktopLayout;
         if (restartProcessId) presentation->phase = RecoveryPhase::Restarting;
         std::thread([instance, presentation] {
             const HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -988,5 +992,11 @@ void ExplorerRecoveryOverlay::Finish() noexcept
 bool ExplorerRecoveryOverlay::ShellOperationPending() const noexcept
 {
     return presentation_ && IsShellOperationPending(presentation_->phase.load());
+}
+
+bool ExplorerRecoveryOverlay::LayoutResetFailed() const noexcept
+{
+    return presentation_ && presentation_->clearDesktopLayout &&
+        presentation_->phase.load() == RecoveryPhase::RestartFailed;
 }
 }

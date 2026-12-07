@@ -5,6 +5,7 @@
 #include "common/utils.h"
 #include "desktop/desktop_layer_recovery.h"
 #include "platform/explorer_shell_launch.h"
+#include "platform/operation_feedback.h"
 #include "system/status_bar/status_bar.h"
 
 #include <utility>
@@ -24,12 +25,14 @@ bool DesktopApp::ExplorerRecoveryActive() const noexcept
     return explorerRecovery_ != nullptr;
 }
 
-bool DesktopApp::RestartExplorerWithRecovery()
+bool DesktopApp::RestartExplorerWithRecovery(bool clearDesktopLayout)
 {
-    return BeginExplorerRecovery(ExplorerProcessId());
+    const DWORD processId = ExplorerProcessId();
+    if (clearDesktopLayout && (!processId || ExplorerRecoveryActive())) return false;
+    return BeginExplorerRecovery(processId, clearDesktopLayout);
 }
 
-bool DesktopApp::BeginExplorerRecovery(DWORD restartProcessId)
+bool DesktopApp::BeginExplorerRecovery(DWORD restartProcessId, bool clearDesktopLayout)
 {
     if (exitRequested_ || desktopStartupPresentationPending_ || !IsWindow(controlHwnd_)) return false;
     if (ExplorerRecoveryActive()) return true;
@@ -41,11 +44,11 @@ bool DesktopApp::BeginExplorerRecovery(DWORD restartProcessId)
         _LW("app.explorer_recovery.restarting"),
         _LW("app.explorer_recovery.starting"),
         _LW("app.explorer_recovery.start_failed"),
-        _LW("app.interact.restart_explorer_fail"),
+        _LW(clearDesktopLayout ? "app.interact.clear_native_layout_failed" : "app.interact.restart_explorer_fail"),
         _LW("app.explorer_recovery.start"),
         _LW("app.explorer_recovery.exit")
     };
-    if (!overlay->Start(instance_, controlHwnd_, std::move(text), restartProcessId)) return false;
+    if (!overlay->Start(instance_, controlHwnd_, std::move(text), restartProcessId, clearDesktopLayout)) return false;
     explorerRecovery_ = std::move(overlay);
 
     CancelStatusBarActivation(nullptr, true);
@@ -112,11 +115,15 @@ void DesktopApp::TryFinishExplorerRecovery()
     if (exitRequested_ || !explorerRecovery_) return;
 
     auto overlay = std::move(explorerRecovery_);
+    const bool layoutResetFailed = overlay->LayoutResetFailed();
     SyncStatusBar();
     UpdatePersistentDockHostVisibility();
     overlay->Finish();
     ScheduleReservedLayerSettleCheck();
     ScheduleReservedLayerCheck();
+    if (layoutResetFailed)
+        snowdesktop::operation_feedback::ShowMessageBox(controlHwnd_,
+            _LW("app.interact.clear_native_layout_failed"), L"SnowDesktop", MB_OK | MB_ICONWARNING);
 }
 
 void DesktopApp::SyncStatusBarWhenDesktopReady()
