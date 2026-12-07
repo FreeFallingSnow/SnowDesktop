@@ -2,8 +2,11 @@
 #include "windows_desktop_layout_registry.h"
 #include "windows_desktop_layout_rules.h"
 
+#include "common/json_value.h"
 #include "common/types.h"
 #include "common/utils.h"
+#include "data/atomic_file.h"
+#include "data/data_paths.h"
 
 #include <exdisp.h>
 #include <shlobj.h>
@@ -13,13 +16,18 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <condition_variable>
 #include <cstdint>
 #include <cstring>
+#include <future>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <new>
+#include <optional>
+#include <sstream>
 #include <thread>
 #include <tuple>
 #include <unordered_map>
@@ -151,6 +159,293 @@ std::wstring ParsingName(IShellFolder* folder, PCUITEMID_CHILD child)
     return name ? std::wstring(name.get()) : std::wstring{};
 }
 
+std::string LayoutGeometry(HWND window, POINT spacing)
+{
+    std::vector<GridPage> pages;
+    MonitorEnumContext context{};
+    context.pages = &pages;
+    if (!EnumDisplayMonitors(nullptr, nullptr, EnumGridPageMonitorProc, reinterpret_cast<LPARAM>(&context)) ||
+        pages.empty())
+        return {};
+    std::ranges::sort(pages, {}, [](const GridPage& page) {
+        return std::tuple{page.bounds.left, page.bounds.top, page.bounds.right, page.bounds.bottom};
+    });
+    std::ostringstream output;
+    output << spacing.x << ',' << spacing.y << ',' << GetDpiForWindow(window);
+    for (const auto& page : pages)
+    {
+        const auto& bounds = page.bounds;
+        const auto& work = page.workArea;
+        output << ';' << bounds.left << ',' << bounds.top << ',' << bounds.right << ',' << bounds.bottom
+            << ',' << work.left << ',' << work.top << ',' << work.right << ',' << work.bottom
+            << ',' << page.dpiX << ',' << page.dpiY << ',' << page.isPrimary;
+    }
+    return output.str();
+}
+
+bool ReadIconPositions(IFolderView* view, HWND window, std::vector<ItemPosition>& items,
+    std::chrono::steady_clock::time_point deadline)
+{
+    ComPtr<IShellFolder> folder;
+    if (FAILED(view->GetFolder(IID_PPV_ARGS(&folder))) || !folder) return false;
+    ComPtr<IEnumIDList> enumeration;
+    if (FAILED(view->Items(SVGIO_ALLVIEW, IID_PPV_ARGS(&enumeration))) || !enumeration) return false;
+    bool complete = true;
+    while (std::chrono::steady_clock::now() < deadline && items.size() <= 10000)
+    {
+        PITEMID_CHILD child = nullptr;
+        const HRESULT status = enumeration->Next(1, &child, nullptr);
+        if (status == S_FALSE) return complete;
+        if (status != S_OK || !child) return false;
+        ChildPidl owner(child);
+        POINT point{};
+        if (view->GetItemPosition(child, &point) != S_OK || !ClientToScreen(window, &point))
+        {
+            complete = false;
+            continue;
+        }
+        auto name = ParsingName(folder.Get(), child);
+        if (name.empty()) complete = false;
+        else items.push_back({std::move(name), point});
+    }
+    return false;
+}
+
+void CaptureIconPositions(Snapshot& result, IFolderView* view, HWND window,
+    std::chrono::steady_clock::time_point deadline)
+{
+    GetWindowThreadProcessId(window, &result.explorerProcessId);
+    result.layoutGeometry = LayoutGeometry(window, result.spacing);
+    const bool complete = ReadIconPositions(view, window, result.items, deadline);
+    POINT spacing{};
+    result.positionsComplete = complete && result.explorerProcessId && !result.layoutGeometry.empty() &&
+        view->GetSpacing(&spacing) == S_OK && LayoutGeometry(window, spacing) == result.layoutGeometry;
+}
+
+std::filesystem::path SavedIconLayoutPath()
+{
+    return GetDataFilePath(L"SnowDesktop.native-desktop-layout.json");
+}
+
+bool SaveIconLayout(const Snapshot& snapshot)
+{
+    if (!snapshot.positionsComplete) return false;
+    std::ostringstream json;
+    json << "{\"version\":1,\"explorerProcessId\":" << snapshot.explorerProcessId
+         << ",\"geometry\":\"" << snapshot.layoutGeometry << "\",\"items\":[";
+    bool first = true;
+    for (const auto& item : snapshot.items)
+    {
+        if (!first) json << ',';
+        first = false;
+        json << "{\"name\":\"" << JsonEscapeUtf8(item.parsingName) << "\",\"x\":" << item.screenPosition.x
+             << ",\"y\":" << item.screenPosition.y << '}';
+    }
+    json << "]}\n";
+    return snowdesktop::atomic_file::WriteAll(SavedIconLayoutPath(), json.str());
+}
+
+bool ReadCoordinate(const JsonValue* value, LONG& result) noexcept
+{
+    if (!value || !value->IsNumber() || !std::isfinite(value->number) ||
+        value->number < (std::numeric_limits<LONG>::min)() ||
+        value->number > (std::numeric_limits<LONG>::max)() ||
+        value->number != std::trunc(value->number))
+        return false;
+    result = static_cast<LONG>(value->number);
+    return true;
+}
+
+std::optional<Snapshot> LoadIconLayout()
+{
+    const auto path = SavedIconLayoutPath();
+    std::error_code error;
+    if (std::filesystem::file_size(path, error) > 8 * 1024 * 1024 || error) return std::nullopt;
+    JsonValue root;
+    std::string text;
+    if (!snowdesktop::atomic_file::ReadAll(path, text) || !ParseJson(text, root)) return std::nullopt;
+    const auto* version = root.Find("version");
+    const auto* process = root.Find("explorerProcessId");
+    const auto* geometry = root.Find("geometry");
+    const auto* items = root.Find("items");
+    if (!version || !version->IsNumber() || version->number != 1 ||
+        !process || !process->IsNumber() || !std::isfinite(process->number) ||
+        process->number < 1 || process->number > (std::numeric_limits<DWORD>::max)() ||
+        process->number != std::trunc(process->number) ||
+        !geometry || !geometry->IsString() || geometry->string.empty() ||
+        !items || !items->IsArray() || items->array.size() > 10000)
+        return std::nullopt;
+
+    Snapshot snapshot;
+    snapshot.explorerProcessId = static_cast<DWORD>(process->number);
+    snapshot.layoutGeometry = geometry->string;
+    snapshot.items.reserve(items->array.size());
+    for (const auto& record : items->array)
+    {
+        const auto* name = record.Find("name");
+        POINT position{};
+        if (!name || !name->IsString() ||
+            !ReadCoordinate(record.Find("x"), position.x) || !ReadCoordinate(record.Find("y"), position.y))
+            return std::nullopt;
+        auto parsingName = Utf8ToWide(name->string);
+        if (parsingName.empty()) return std::nullopt;
+        snapshot.items.push_back({std::move(parsingName), position});
+    }
+    snapshot.positionsComplete = true;
+    return snapshot;
+}
+
+struct LayoutFrame
+{
+    struct Monitor
+    {
+        RECT bounds{};
+        RECT work{};
+        UINT dpiX = 96;
+        UINT dpiY = 96;
+        bool primary = false;
+    };
+    POINT spacing{};
+    UINT viewDpi = 96;
+    std::vector<Monitor> monitors;
+};
+
+std::optional<LayoutFrame> ParseLayoutFrame(std::string geometry)
+{
+    std::ranges::replace(geometry, ',', ' ');
+    std::ranges::replace(geometry, ';', ' ');
+    std::istringstream input(geometry);
+    LayoutFrame frame;
+    if (!(input >> frame.spacing.x >> frame.spacing.y >> frame.viewDpi) ||
+        frame.spacing.x <= 0 || frame.spacing.y <= 0 || !frame.viewDpi)
+        return std::nullopt;
+    while (input >> std::ws && input.peek() != std::char_traits<char>::eof())
+    {
+        LayoutFrame::Monitor monitor;
+        auto& bounds = monitor.bounds;
+        auto& work = monitor.work;
+        if (!(input >> bounds.left >> bounds.top >> bounds.right >> bounds.bottom
+                >> work.left >> work.top >> work.right >> work.bottom
+                >> monitor.dpiX >> monitor.dpiY >> monitor.primary) ||
+            IsRectEmpty(&bounds) || IsRectEmpty(&work) ||
+            monitor.dpiX < 48 || monitor.dpiX > 768 || monitor.dpiY < 48 || monitor.dpiY > 768 ||
+            frame.monitors.size() >= 32)
+            return std::nullopt;
+        frame.monitors.push_back(monitor);
+    }
+    if (frame.monitors.empty()) return std::nullopt;
+    return frame;
+}
+
+using IconPositions = std::unordered_map<std::wstring, POINT>;
+
+std::optional<IconPositions> TargetPositions(const Snapshot& saved, const std::string& geometry)
+{
+    const auto from = ParseLayoutFrame(saved.layoutGeometry);
+    const auto to = ParseLayoutFrame(geometry);
+    if (!from || !to || from->monitors.size() != to->monitors.size()) return std::nullopt;
+    for (size_t index = 0; index < from->monitors.size(); ++index)
+        if (!EqualRect(&from->monitors[index].bounds, &to->monitors[index].bounds))
+            return std::nullopt;
+
+    IconPositions positions;
+    for (const auto& item : saved.items)
+    {
+        const auto original = std::ranges::find_if(from->monitors, [&](const auto& monitor) {
+            return PtInRect(&monitor.bounds, item.screenPosition);
+        });
+        if (original == from->monitors.end()) continue;
+        const auto& target = to->monitors[original - from->monitors.begin()];
+        POINT point{
+            target.work.left + MulDiv(item.screenPosition.x - original->work.left,
+                MonitorSpacing(to->spacing.x, to->viewDpi, target.dpiX),
+                MonitorSpacing(from->spacing.x, from->viewDpi, original->dpiX)),
+            target.work.top + MulDiv(item.screenPosition.y - original->work.top,
+                MonitorSpacing(to->spacing.y, to->viewDpi, target.dpiY),
+                MonitorSpacing(from->spacing.y, from->viewDpi, original->dpiY))};
+        if (PtInRect(&target.work, point))
+            positions.try_emplace(ToUpperInvariant(item.parsingName), point);
+    }
+    return positions;
+}
+
+HRESULT ApplyIconPositions(IFolderView* view, HWND window, const IconPositions& positions)
+{
+    const HRESULT autoArrange = view->GetAutoArrange();
+    if (autoArrange == S_OK) return S_FALSE;
+    if (FAILED(autoArrange)) return autoArrange;
+    ComPtr<IShellFolder> folder;
+    if (FAILED(view->GetFolder(IID_PPV_ARGS(&folder))) || !folder) return E_FAIL;
+    ComPtr<IEnumIDList> enumeration;
+    if (FAILED(view->Items(SVGIO_ALLVIEW, IID_PPV_ARGS(&enumeration))) || !enumeration) return E_FAIL;
+
+    struct Placement
+    {
+        ChildPidl item;
+        POINT current;
+        POINT target;
+        bool move;
+    };
+    std::vector<Placement> placements;
+    for (;;)
+    {
+        PITEMID_CHILD child = nullptr;
+        const HRESULT result = enumeration->Next(1, &child, nullptr);
+        if (result == S_FALSE) break;
+        if (result != S_OK || !child || placements.size() >= 10000) return E_FAIL;
+        ChildPidl item(child);
+        POINT current{};
+        if (view->GetItemPosition(child, &current) != S_OK) return E_FAIL;
+        const auto found = positions.find(ToUpperInvariant(ParsingName(folder.Get(), child)));
+        POINT target = current;
+        bool move = false;
+        if (found != positions.end())
+        {
+            target = found->second;
+            if (!ScreenToClient(window, &target)) return E_FAIL;
+            move = current.x != target.x || current.y != target.y;
+        }
+        placements.push_back({std::move(item), current, target, move});
+    }
+
+    // Leave newly added icons in place. Skip any target that would overlap
+    // an icon that stays where it is, including targets that become blocked.
+    const auto pointKey = [](POINT point) {
+        return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(point.x)) << 32) |
+            static_cast<std::uint32_t>(point.y);
+    };
+    std::unordered_map<std::uint64_t, size_t> movingTo;
+    std::vector<std::uint64_t> occupied;
+    for (size_t index = 0; index < placements.size(); ++index)
+    {
+        auto& placement = placements[index];
+        if (placement.move && !movingTo.try_emplace(pointKey(placement.target), index).second)
+            placement.move = false;
+        if (!placement.move) occupied.push_back(pointKey(placement.current));
+    }
+    for (size_t index = 0; index < occupied.size(); ++index)
+    {
+        const auto found = movingTo.find(occupied[index]);
+        if (found == movingTo.end()) continue;
+        auto& blocked = placements[found->second];
+        if (!blocked.move) continue;
+        blocked.move = false;
+        occupied.push_back(pointKey(blocked.current));
+    }
+
+    std::vector<PCUITEMID_CHILD> items;
+    std::vector<POINT> targets;
+    for (const auto& placement : placements)
+        if (placement.move)
+        {
+            items.push_back(placement.item.get());
+            targets.push_back(placement.target);
+        }
+    if (items.empty()) return S_OK;
+    return view->SelectAndPositionItems(static_cast<UINT>(items.size()), items.data(),
+        targets.data(), SVSI_POSITIONITEM);
+}
+
 Snapshot ReadView(std::chrono::steady_clock::time_point deadline, CaptureState* positionsCapture)
 {
     Snapshot result;
@@ -183,21 +478,7 @@ Snapshot ReadView(std::chrono::steady_clock::time_point deadline, CaptureState* 
         positionsCapture->gridMetrics = result;
     }
 
-    ComPtr<IShellFolder> folder;
-    if (FAILED(view->GetFolder(IID_PPV_ARGS(&folder))) || !folder) return result;
-    ComPtr<IEnumIDList> enumeration;
-    if (FAILED(view->Items(SVGIO_ALLVIEW, IID_PPV_ARGS(&enumeration))) || !enumeration) return result;
-    while (std::chrono::steady_clock::now() < deadline && result.items.size() < 10000)
-    {
-        PITEMID_CHILD child = nullptr;
-        if (enumeration->Next(1, &child, nullptr) != S_OK) break;
-        ChildPidl owner(child);
-        POINT point{};
-        if (FAILED(view->GetItemPosition(child, &point)) ||
-            !ClientToScreen(window, &point)) continue;
-        auto name = ParsingName(folder.Get(), child);
-        if (!name.empty()) result.items.push_back({std::move(name), point});
-    }
+    CaptureIconPositions(result, view.Get(), window, deadline);
     return result;
 }
 
@@ -420,14 +701,20 @@ HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
         pidls.push_back(entry.pidl.get());
         destinations.push_back(slot);
     }
-    if (pidls.empty()) return S_OK;
-
     status = view->GetAutoArrange();
     if (status == S_OK) return S_FALSE;
     if (FAILED(status)) return status;
-    status = view->SelectAndPositionItems(static_cast<UINT>(pidls.size()), pidls.data(),
-        destinations.data(), SVSI_POSITIONITEM);
-    return status == S_OK || FAILED(status) ? status : E_FAIL;
+    if (!pidls.empty())
+    {
+        status = view->SelectAndPositionItems(static_cast<UINT>(pidls.size()), pidls.data(),
+            destinations.data(), SVSI_POSITIONITEM);
+        if (status != S_OK) return FAILED(status) ? status : E_FAIL;
+    }
+    Snapshot arranged;
+    arranged.spacing = spacing;
+    CaptureIconPositions(arranged, view.Get(), window,
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(1500));
+    return SaveIconLayout(arranged) ? S_OK : HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
 }
 
 namespace
@@ -502,5 +789,121 @@ Snapshot Capture(std::chrono::milliseconds budget)
 Snapshot CaptureGridMetrics()
 {
     return CaptureSnapshot(std::chrono::milliseconds(60), false);
+}
+
+bool SaveCurrentIconLayout(DWORD explorerProcessId, std::chrono::milliseconds budget)
+{
+    const auto current = Capture(budget);
+    return current.explorerProcessId == explorerProcessId && SaveIconLayout(current);
+}
+
+bool ShouldCaptureDesktopInput(HWND foreground, HWND previousForeground, HWND desktopView) noexcept
+{
+    static DWORD lastDesktopInput = 0;
+    static HWND lastWindowAfterDesktop = nullptr;
+    if (!foreground || !desktopView) return false;
+    const HWND desktopRoot = GetAncestor(desktopView, GA_ROOT);
+    const bool desktopFocused = GetAncestor(foreground, GA_ROOT) == desktopRoot;
+    if (desktopFocused)
+        lastWindowAfterDesktop = nullptr;
+    else if (lastWindowAfterDesktop == foreground || !previousForeground ||
+        GetAncestor(previousForeground, GA_ROOT) != desktopRoot)
+        return false;
+    LASTINPUTINFO input{sizeof(input)};
+    if (!GetLastInputInfo(&input) || input.dwTime == lastDesktopInput ||
+        GetTickCount() - input.dwTime < 300 || (GetAsyncKeyState(VK_LBUTTON) & 0x8000) ||
+        (GetAsyncKeyState(VK_RBUTTON) & 0x8000))
+        return false;
+    lastDesktopInput = input.dwTime;
+    if (!desktopFocused) lastWindowAfterDesktop = foreground;
+    return true;
+}
+
+bool SaveManualIconLayout(DWORD explorerProcessId)
+{
+    const auto current = Capture(std::chrono::milliseconds(1000));
+    if (!current.positionsComplete || current.explorerProcessId != explorerProcessId) return false;
+    const auto saved = LoadIconLayout();
+    if (saved && saved->explorerProcessId == explorerProcessId && saved->layoutGeometry == current.layoutGeometry &&
+        std::ranges::equal(saved->items, current.items, [](const auto& previous, const auto& item) {
+            return previous.parsingName == item.parsingName && previous.screenPosition.x == item.screenPosition.x &&
+                previous.screenPosition.y == item.screenPosition.y;
+        }))
+        return true;
+    return SaveIconLayout(current);
+}
+
+HRESULT RestoreSavedIconLayout(DWORD explorerProcessId, bool allowSameExplorer)
+{
+    const auto saved = LoadIconLayout();
+    if (!saved || saved->items.empty() || (!allowSameExplorer && saved->explorerProcessId == explorerProcessId))
+        return S_FALSE;
+
+    const DesktopDpiScope dpiScope;
+    std::string previousGeometry;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1800);
+    std::this_thread::sleep_for(std::chrono::milliseconds(240));
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+        const wchar_t* stage = nullptr;
+        ComPtr<IShellView> shellView;
+        ComPtr<IFolderView> view;
+        HWND window = nullptr;
+        DWORD currentProcess = 0;
+        POINT spacing{};
+        if (OpenView(stage, shellView, view) == S_OK && SUCCEEDED(shellView->GetWindow(&window)) &&
+            IsWindowVisible(window) && GetWindowThreadProcessId(window, &currentProcess) &&
+            currentProcess == explorerProcessId && view->GetSpacing(&spacing) == S_OK &&
+            spacing.x > 0 && spacing.y > 0)
+        {
+            auto geometry = LayoutGeometry(window, spacing);
+            if (!geometry.empty() && geometry == previousGeometry)
+            {
+                const auto positions = TargetPositions(*saved, geometry);
+                if (!positions || positions->empty()) return S_FALSE;
+                const HRESULT applied = ApplyIconPositions(view.Get(), window, *positions);
+                if (applied != S_OK) return applied;
+
+                Snapshot restored;
+                restored.spacing = spacing;
+                CaptureIconPositions(restored, view.Get(), window,
+                    std::chrono::steady_clock::now() + std::chrono::milliseconds(1200));
+                return SaveIconLayout(restored) ? S_OK : HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
+            }
+            previousGeometry = std::move(geometry);
+        }
+        else
+            previousGeometry.clear();
+        std::this_thread::sleep_for(std::chrono::milliseconds(120));
+    }
+    return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+}
+
+void RestoreIconLayoutOnExit(DWORD explorerProcessId, std::chrono::milliseconds budget) noexcept
+{
+    try
+    {
+        std::promise<void> completion;
+        auto finished = completion.get_future();
+        std::thread([explorerProcessId, completion = std::move(completion)]() mutable {
+            const HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            if (SUCCEEDED(apartment))
+            {
+                try { (void)RestoreSavedIconLayout(explorerProcessId, true); }
+                catch (...) {}
+                CoUninitialize();
+            }
+            completion.set_value();
+        }).detach();
+        (void)finished.wait_for(budget);
+    }
+    catch (...) {}
+}
+
+bool ClearSavedIconLayout()
+{
+    std::error_code error;
+    std::filesystem::remove(SavedIconLayoutPath(), error);
+    return !error;
 }
 }

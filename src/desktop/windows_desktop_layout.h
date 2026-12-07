@@ -26,6 +26,9 @@ struct Snapshot
     UINT spacingDpi = 96;
     int iconSize = 0;
     std::vector<ItemPosition> items;
+    bool positionsComplete = false;
+    DWORD explorerProcessId = 0;
+    std::string layoutGeometry;
 
     bool Available() const noexcept
     {
@@ -48,6 +51,15 @@ GridSpan GridDimensions(const GridPage& page, POINT spacing) noexcept;
 // positioned. S_FALSE indicates that the desktop is in Auto Arrange mode.
 HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
     bool byRows, bool startGroupsOnNewLine);
+
+// Persist a single SnowDesktop snapshot for the native desktop. The restore
+// runs on a Shell STA after Explorer and its desktop work areas are ready.
+bool SaveCurrentIconLayout(DWORD explorerProcessId, std::chrono::milliseconds budget);
+bool ShouldCaptureDesktopInput(HWND foreground, HWND previousForeground, HWND desktopView) noexcept;
+bool SaveManualIconLayout(DWORD explorerProcessId);
+HRESULT RestoreSavedIconLayout(DWORD explorerProcessId, bool allowSameExplorer);
+void RestoreIconLayoutOnExit(DWORD explorerProcessId, std::chrono::milliseconds budget) noexcept;
+bool ClearSavedIconLayout();
 
 namespace detail
 {

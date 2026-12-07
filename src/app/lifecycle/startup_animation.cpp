@@ -4,6 +4,7 @@
 #include "common/types.h"
 #include "common/utils.h"
 #include "desktop/desktop_layer_recovery.h"
+#include "desktop/windows_desktop_layout.h"
 #include "dock/dock_settings.h"
 #include "platform/explorer_shell_launch.h"
 #include "platform/shell_overlay_window.h"
@@ -642,9 +643,18 @@ void RunRecoveryShellOperation(std::shared_ptr<RecoveryPresentation> presentatio
     try
     {
         std::thread([presentation, restartProcessId, failure] {
-            const bool succeeded = restartProcessId ?
-                RestartWindowsExplorer(restartProcessId, presentation->clearDesktopLayout) :
-                LaunchWindowsExplorerIfMissing();
+            bool succeeded = false;
+            try
+            {
+                if (restartProcessId)
+                {
+                    if (!presentation->clearDesktopLayout || windows_desktop_layout::ClearSavedIconLayout())
+                        succeeded = RestartWindowsExplorer(restartProcessId, presentation->clearDesktopLayout);
+                }
+                else
+                    succeeded = LaunchWindowsExplorerIfMissing();
+            }
+            catch (...) {}
             if (succeeded) presentation->retryAfter = GetTickCount64() + 2500;
             presentation->phase = succeeded ? RecoveryPhase::Waiting : failure;
         }).detach();

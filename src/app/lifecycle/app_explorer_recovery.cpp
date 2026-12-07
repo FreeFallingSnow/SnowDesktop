@@ -4,6 +4,7 @@
 #include "common/l10n.h"
 #include "common/utils.h"
 #include "desktop/desktop_layer_recovery.h"
+#include "desktop/windows_desktop_layout.h"
 #include "platform/explorer_shell_launch.h"
 #include "platform/operation_feedback.h"
 #include "system/status_bar/status_bar.h"
@@ -28,7 +29,11 @@ bool DesktopApp::ExplorerRecoveryActive() const noexcept
 bool DesktopApp::RestartExplorerWithRecovery(bool clearDesktopLayout)
 {
     const DWORD processId = ExplorerProcessId();
+    if (nativeDesktopArrangeInFlight_ && !customDesktopVisible_) return false;
     if (clearDesktopLayout && (!processId || ExplorerRecoveryActive())) return false;
+    if (!clearDesktopLayout && processId && !ExplorerRecoveryActive() &&
+        CanArrangeNativeDesktop())
+        (void)snowdesktop::windows_desktop_layout::SaveCurrentIconLayout(processId, std::chrono::milliseconds(1000));
     return BeginExplorerRecovery(processId, clearDesktopLayout);
 }
 

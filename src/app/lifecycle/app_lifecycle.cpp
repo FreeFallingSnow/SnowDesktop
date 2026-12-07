@@ -37,6 +37,8 @@
 #include "desktop/desktop_keyboard_rules.h"
 #include "desktop/desktop_input_activation.h"
 #include "desktop/desktop_layer_recovery.h"
+#include "desktop/windows_desktop_layout.h"
+#include "diagnostics/debug_profile.h"
 #include "widget/settings/widget_engine_settings_backend.h"
 #include "widget/settings/widget_settings_service.h"
 #include "platform/http_runtime.h"
@@ -79,6 +81,17 @@ DesktopApp::~DesktopApp()
     if(systemDataProvider_)systemDataProvider_->Controls()->SetWake({});
     systemPanel_.reset();
     CancelStatusBarActivation();
+    DWORD nativeExplorerAtExit = 0;
+    if (exitRequested_ && !customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled &&
+        !snowdesktop::debug_profile::Enabled())
+    {
+        const auto native = FindDesktopWindows();
+        if (native.listView && IsWindowVisible(native.listView))
+            GetWindowThreadProcessId(native.listView, &nativeExplorerAtExit);
+        if (nativeExplorerAtExit && !nativeDesktopArrangeInFlight_)
+            (void)snowdesktop::windows_desktop_layout::SaveCurrentIconLayout(
+                nativeExplorerAtExit, std::chrono::milliseconds(900));
+    }
     dockAppBars_.reset();
     statusBar_.reset();
     dockTrayService_.reset();
@@ -161,6 +174,9 @@ DesktopApp::~DesktopApp()
     }
     if (oleDragDropAdapter_)
         oleDragDropAdapter_->Detach();
+    if (nativeExplorerAtExit)
+        snowdesktop::windows_desktop_layout::RestoreIconLayoutOnExit(
+            nativeExplorerAtExit, std::chrono::milliseconds(1250));
     // Startup can fail before the control window exists. Retire every host
     // window before the startup failure dialog starts another message loop.
     snowdesktop::RetireOwnedWindows({ &inputHwnd_, &hwnd_, &controlHwnd_ });
@@ -1193,6 +1209,8 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
  */
 void DesktopApp::WatchDesktopHost()
 {
+    static HWND lastNativeListView = nullptr;
+    static std::wstring lastNativeLayoutTopology;
     if (exitRequested_ || desktopStartupPresentationPending_ || desktopHostRecoveryInProgress_)
         return;
     ObserveExplorerRecovery();
@@ -1207,8 +1225,47 @@ void DesktopApp::WatchDesktopHost()
         if (explorerIconVisibility_.RestorePending())
             RestoreExplorerIcons();
         TryFinishExplorerRecovery();
+        if (!CanArrangeNativeDesktop() || ExplorerRecoveryActive() || nativeDesktopArrangeInFlight_ ||
+            displayTopologyWindowSyncPending_ || HasActiveContextMenuSession())
+            return;
+
+        const auto native = FindDesktopWindows();
+        DWORD explorerProcessId = 0;
+        if (!native.listView || !IsWindowVisible(native.listView) ||
+            !GetWindowThreadProcessId(native.listView, &explorerProcessId))
+            return;
+        const bool restore = lastNativeListView != native.listView ||
+            lastNativeLayoutTopology != displayTopologySignature_;
+        if (!restore && !snowdesktop::windows_desktop_layout::ShouldCaptureDesktopInput(
+                GetForegroundWindow(), dockPreviousForegroundWindow_.load(), native.defView))
+            return;
+
+        if (restore)
+        {
+            lastNativeListView = native.listView;
+            lastNativeLayoutTopology = displayTopologySignature_;
+        }
+        nativeDesktopArrangeInFlight_ = true;
+        if (!shellModelWork_.Submit(kNativeDesktopArrangeWorkKey,
+                [explorerProcessId, restore] {
+                    if (restore)
+                        return snowdesktop::windows_desktop_layout::RestoreSavedIconLayout(explorerProcessId, true);
+                    return snowdesktop::windows_desktop_layout::SaveManualIconLayout(explorerProcessId) ?
+                        S_OK : S_FALSE;
+                }, [this](HRESULT) {
+                    nativeDesktopArrangeInFlight_ = false;
+                    if (const auto pending = std::exchange(nativeDesktopArrangePending_, std::nullopt);
+                        pending && CanArrangeNativeDesktop())
+                        ArrangeNativeDesktopFromSoftwareLayout(*pending);
+                }, controlHwnd_, kBackgroundShellReadyMessage))
+        {
+            nativeDesktopArrangeInFlight_ = false;
+            if (restore) lastNativeListView = nullptr;
+        }
         return;
     }
+    lastNativeListView = nullptr;
+    lastNativeLayoutTopology.clear();
 
     // A pending Explorer restart must rebuild the DComp target even if Windows
     // automatically reparented the old HWND and it still reports as visible.
