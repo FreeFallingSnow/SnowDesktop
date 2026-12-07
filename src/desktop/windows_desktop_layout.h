@@ -2,8 +2,12 @@
 
 #include <windows.h>
 #include <chrono>
+#include <span>
 #include <string>
 #include <vector>
+
+struct GridPage;
+struct GridSpan;
 
 namespace snowdesktop::windows_desktop_layout
 {
@@ -33,6 +37,12 @@ struct Snapshot
 // initialization beyond this budget, and at most one capture remains in flight.
 // This never changes native icon positions, visibility or view settings.
 Snapshot Capture(std::chrono::milliseconds budget = std::chrono::milliseconds(2500));
+
+// Read the current cell metrics without enumerating desktop items. Page creation
+// uses a short budget because it also runs during drag navigation.
+Snapshot CaptureGridMetrics();
+std::vector<POINT> GridSpacingForMonitors(std::span<const GridPage> pages, const Snapshot& snapshot);
+GridSpan GridDimensions(const GridPage& page, POINT spacing) noexcept;
 
 // Run on a Shell STA. Only items already present in the desktop view can be
 // positioned. S_FALSE indicates that the desktop is in Auto Arrange mode.

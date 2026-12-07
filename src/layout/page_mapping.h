@@ -102,7 +102,8 @@ inline void Pad(State state, const Services& services)
         const auto* reference = index < order.size() && order[index] < state.pages.size() ? &state.pages[order[index]] : services.firstPage();
         if (!reference) return;
         state.ids.push_back(id);
-        state.columns[id] = std::max(1, reference->columns); state.rows[id] = std::max(1, reference->rows);
+        state.columns[id] = reference->defaultDimensions.columns;
+        state.rows[id] = reference->defaultDimensions.rows;
     }
 }
 
@@ -142,11 +143,11 @@ inline void Dimensions(State state, const Services& services)
     for (auto& page : state.pages)
     {
         const auto column = state.columns.find(page.id), row = state.rows.find(page.id);
-        if (column != state.columns.end() && row != state.rows.end() && column->second >= 1 && row->second >= 1)
-        {
-            page.columns = column->second; page.rows = row->second;
-            services.spacing(page);
-        }
+        page.columns = column != state.columns.end() && column->second >= 1
+            ? column->second : page.defaultDimensions.columns;
+        page.rows = row != state.rows.end() && row->second >= 1
+            ? row->second : page.defaultDimensions.rows;
+        services.spacing(page);
     }
 }
 
@@ -162,7 +163,8 @@ inline void Apply(State state, const Services& services)
         state.ids.push_back(id);
         const auto* reference = services.firstPage();
         if (!reference) return;
-        state.columns[id] = std::max(1, reference->columns); state.rows[id] = std::max(1, reference->rows);
+        state.columns[id] = reference->defaultDimensions.columns;
+        state.rows[id] = reference->defaultDimensions.rows;
     }
     Prune(state, services);
     Pad(state, services);

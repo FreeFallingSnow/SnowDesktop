@@ -777,7 +777,7 @@ private:
     /** @brief 根据可用显示器信息更新布局工作区域。 */
     bool UpdateLayoutWorkArea(bool preserveActiveDimensions = true);
     /** @brief 用当前设置（行列数）配置指定网格页面。 @param page 网格页面引用 */
-    void ConfigureGridPage(GridPage& page) const;
+    GridSpan ReadNewPageGridDimensions(const GridPage& target) const;
     /** @brief Seed a fresh layout from Explorer's spacing and icon positions. */
     void InitializeGridFromWindows();
     /** @brief 将用户保存的网格尺寸应用到各页面上。 */
@@ -2435,7 +2435,8 @@ private:
     void JumpToPageOffset(int targetOffset);
     /** @brief 新增空白分页，放置指南组件并自动跳转。 */
     void AddNewPage(bool notifyFailure = true, bool appendDuringDrag = false);
-    DesktopWidget MakePageGuide(const std::wstring& pageId);
+    GridSpan SavedOrDefaultPageGridDimensions(const std::wstring& pageId) const;
+    DesktopWidget MakePageGuide(const std::wstring& pageId, GridSpan dimensions);
     void QueueDragPageCleanup();
     void ReconcileDragPages();
     /** @brief 生成唯一的 __page:N 格式页面 ID。 */

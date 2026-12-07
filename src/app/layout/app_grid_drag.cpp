@@ -29,28 +29,20 @@ void DesktopApp::InitializeGridFromWindows()
     const auto snapshot = native::Capture();
     if (!snapshot.Available())
     {
-        const std::wstring message = L"Windows desktop grid capture unavailable; using DPI defaults. HRESULT=" +
+        const std::wstring message = L"Windows desktop grid capture unavailable; estimating grid from Windows metrics. HRESULT=" +
             std::to_wstring(static_cast<unsigned long>(snapshot.status)) +
             L", stage=" + snapshot.stage + L", attempts=" + std::to_wstring(snapshot.attempts);
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Layout, message.c_str(), DiagnosticLogLevel::Warning);
-        return;
     }
 
     const bool importItemPositions = !snowdesktop::debug_profile::Enabled();
-    std::vector<POINT> spacingByPage;
-    spacingByPage.reserve(gridPages_.size());
-    for (auto& page : gridPages_)
+    const auto spacingByPage = native::GridSpacingForMonitors(gridPages_, snapshot);
+    for (size_t index = 0; index < gridPages_.size(); ++index)
     {
-        const POINT spacing{
-            native::MonitorSpacing(snapshot.spacing.x, snapshot.spacingDpi, page.dpiX),
-            native::MonitorSpacing(snapshot.spacing.y, snapshot.spacingDpi, page.dpiY)};
-        spacingByPage.push_back(spacing);
-        page.columns = native::AxisCount(
-            page.workArea.right - page.workArea.left, spacing.x);
-        page.rows = native::AxisCount(
-            page.workArea.bottom - page.workArea.top, spacing.y);
-        page.columns = std::max(1, page.columns);
-        page.rows = std::max(1, page.rows);
+        auto& page = gridPages_[index];
+        page.defaultDimensions = native::GridDimensions(page, spacingByPage[index]);
+        page.columns = page.defaultDimensions.columns;
+        page.rows = page.defaultDimensions.rows;
     }
 
     struct NativePlacement
@@ -73,8 +65,8 @@ void DesktopApp::InitializeGridFromWindows()
             if (!PtInRect(&page.bounds, point)) continue;
             const POINT spacing = spacingByPage[pageIndex];
             const native::Cell cell{
-                native::AxisIndex(point.x, page.workArea.left, spacing.x),
-                native::AxisIndex(point.y, page.workArea.top, spacing.y)};
+                native::AxisIndex(point.x, page.systemWorkArea.left, spacing.x),
+                native::AxisIndex(point.y, page.systemWorkArea.top, spacing.y)};
             // Explorer may use a partially visible last row/column. Preserve
             // those cells instead of folding their items onto the previous one.
             page.columns = std::max(page.columns, cell.column + 1);
@@ -114,6 +106,7 @@ void DesktopApp::InitializeGridFromWindows()
         }
     }
     RefreshIconBitmapResolution();
+    if (!snapshot.Available()) return;
     const std::wstring message = L"Initialized grid from Windows: spacing=" +
         std::to_wstring(snapshot.spacing.x) + L"x" + std::to_wstring(snapshot.spacing.y) +
         L", icon=" + std::to_wstring(snapshot.iconSize) +
@@ -153,6 +146,7 @@ bool DesktopApp::UpdateLayoutWorkArea(bool preserveActiveDimensions)
         }
         page.workArea = MakeRect(work->left, work->top,
             work->right, work->bottom);
+        page.systemWorkArea = page.workArea;
         if (dockAppBars_)
         {
             RECT screen = page.bounds; OffsetRect(&screen, virtualLeft_, virtualTop_);
@@ -170,8 +164,20 @@ bool DesktopApp::UpdateLayoutWorkArea(bool preserveActiveDimensions)
             OffsetRect(&sizing, -virtualLeft_, -virtualTop_);
             page.visualWorkArea = sizing;
         }
-        ConfigureGridPage(page);
-        ApplyIconSpacingToPage(page);
+    }
+
+    namespace native = snowdesktop::windows_desktop_layout;
+    // The first import already captures Explorer's active view. Probe here
+    // only when this remap will create monitor slots during normal operation.
+    const auto metrics = !initializeGridFromWindows_ && nextPages.size() > savedPageIds_.size()
+        ? native::CaptureGridMetrics() : native::Snapshot{};
+    const auto spacing = native::GridSpacingForMonitors(nextPages, metrics);
+    for (size_t index = 0; index < nextPages.size(); ++index)
+    {
+        auto& page = nextPages[index];
+        page.defaultDimensions = native::GridDimensions(page, spacing[index]);
+        page.columns = page.defaultDimensions.columns;
+        page.rows = page.defaultDimensions.rows;
     }
 
     layoutWorkArea_ = MakeRect(0, 0, virtualWidth_, virtualHeight_);
@@ -213,20 +219,12 @@ bool DesktopApp::UpdateLayoutWorkArea(bool preserveActiveDimensions)
     return true;
 }
 
-/**
- * @brief 根据工作区尺寸配置网格页面的默认列数与行数。
- * @param page 待配置的网格页面。
- */
-void DesktopApp::ConfigureGridPage(GridPage& page) const
+GridSpan DesktopApp::ReadNewPageGridDimensions(const GridPage& target) const
 {
-    // Work areas are physical pixels; the initial cell and margins are DIPs.
-    // Existing page dimensions still take precedence in ApplyPageMapping().
-    const int w  = static_cast<int>(std::max<LONG>(1, page.workArea.right - page.workArea.left));
-    const int h  = static_cast<int>(std::max<LONG>(1, page.workArea.bottom - page.workArea.top));
-    page.columns = snowdesktop::grid_spacing_rules::InitialAxisCount(
-        w, page.dpiX, kGridMarginX, kCellWidth, 4);
-    page.rows = snowdesktop::grid_spacing_rules::InitialAxisCount(
-        h, page.dpiY, kGridMarginY, kMinCellHeight, 3);
+    namespace native = snowdesktop::windows_desktop_layout;
+    const auto spacing = native::GridSpacingForMonitors(gridPages_, native::CaptureGridMetrics());
+    const auto index = static_cast<size_t>(&target - gridPages_.data());
+    return native::GridDimensions(target, spacing[index]);
 }
 
 /**

@@ -97,6 +97,9 @@ struct GridPage
     int gapY = 0;
     int marginX = kGridMarginX;
     int marginY = kGridMarginY;
+    // Native grid capacity belongs to the monitor, even as saved pages rotate through it.
+    RECT systemWorkArea{};
+    GridSpan defaultDimensions{};
 };
 
 /**

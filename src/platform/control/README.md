@@ -372,6 +372,11 @@ or configuration-file path as a settings dispatcher.
 | `fonts` | Installed font choices, requested versus applied font, managed font import and explicit restart |
 | `runtime-services` | Window-support authorization state, Steam advanced-feature verification and runtime/debug flags |
 
+The `add` action on the `pages` target initializes an appended page with the current page's
+grid on the paging monitor. When those dimensions are unavailable, the host uses Explorer's
+icon spacing and the destination monitor's work area and DPI, with Windows icon and title
+metrics supplying an estimate if Explorer is unavailable.
+
 Query a concrete target's catalog before editing. Native availability and
 read-only state remain authoritative: for example, a compatible Steam bridge
 and actual unlock state still control positive large-icon actions, while

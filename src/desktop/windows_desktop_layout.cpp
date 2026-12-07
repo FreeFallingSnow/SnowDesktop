@@ -10,6 +10,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -43,8 +44,11 @@ struct CaptureState
     std::mutex mutex;
     std::condition_variable completed;
     bool ready = false;
+    Snapshot gridMetrics;
     Snapshot snapshot;
 };
+
+std::atomic<int> lastKnownIconSize{0};
 
 HRESULT OpenView(const wchar_t*& stage, ComPtr<IShellView>& shellView, ComPtr<IFolderView>& view)
 {
@@ -88,16 +92,13 @@ std::wstring ParsingName(IShellFolder* folder, PCUITEMID_CHILD child)
     return name ? std::wstring(name.get()) : std::wstring{};
 }
 
-Snapshot ReadView(std::chrono::steady_clock::time_point deadline)
+Snapshot ReadView(std::chrono::steady_clock::time_point deadline, CaptureState* positionsCapture)
 {
     Snapshot result;
     ComPtr<IShellView> shellView;
     ComPtr<IFolderView> view;
     result.status = OpenView(result.stage, shellView, view);
     if (result.status != S_OK) return result;
-    result.stage = L"GetSpacing";
-    result.status = view->GetSpacing(&result.spacing);
-    if (!result.Available()) return result;
     HWND window = nullptr;
     result.stage = L"GetWindow";
     result.status = shellView->GetWindow(&window);
@@ -112,16 +113,21 @@ Snapshot ReadView(std::chrono::steady_clock::time_point deadline)
     if (SUCCEEDED(view.As(&view2)))
     {
         FOLDERVIEWMODE mode{};
-        view2->GetViewModeAndIconSize(&mode, &result.iconSize);
+        if (SUCCEEDED(view2->GetViewModeAndIconSize(&mode, &result.iconSize)) && result.iconSize > 0)
+            lastKnownIconSize.store(result.iconSize, std::memory_order_relaxed);
     }
+    result.stage = L"GetSpacing";
+    result.status = view->GetSpacing(&result.spacing);
+    if (!result.Available() || !positionsCapture) return result;
+    {
+        std::lock_guard lock(positionsCapture->mutex);
+        positionsCapture->gridMetrics = result;
+    }
+
     ComPtr<IShellFolder> folder;
-    result.stage = L"GetFolder";
-    result.status = view->GetFolder(IID_PPV_ARGS(&folder));
-    if (FAILED(result.status)) return result;
+    if (FAILED(view->GetFolder(IID_PPV_ARGS(&folder))) || !folder) return result;
     ComPtr<IEnumIDList> enumeration;
-    result.stage = L"Items";
-    result.status = view->Items(SVGIO_ALLVIEW, IID_PPV_ARGS(&enumeration));
-    if (FAILED(result.status) || !enumeration) return result;
+    if (FAILED(view->Items(SVGIO_ALLVIEW, IID_PPV_ARGS(&enumeration))) || !enumeration) return result;
     while (std::chrono::steady_clock::now() < deadline && result.items.size() < 10000)
     {
         PITEMID_CHILD child = nullptr;
@@ -135,6 +141,89 @@ Snapshot ReadView(std::chrono::steady_clock::time_point deadline)
     }
     return result;
 }
+
+const RECT& GridWorkArea(const GridPage& page) noexcept
+{
+    return IsRectEmpty(&page.systemWorkArea) ? page.workArea : page.systemWorkArea;
+}
+
+Pitch ReadMinimumPitch(int iconSize, UINT largestDpi)
+{
+    constexpr int defaultWidth = 75;
+    constexpr int defaultTitleAllowance = 43;
+    const UINT dpi = std::max(96u, GetDpiForSystem());
+    const int systemWidth = GetSystemMetricsForDpi(SM_CXICONSPACING, dpi);
+    const int systemHeight = GetSystemMetricsForDpi(SM_CYICONSPACING, dpi);
+    const int iconHeight = GetSystemMetricsForDpi(SM_CYICON, dpi);
+    int labelHeight = 0;
+    LOGFONTW font{};
+    if (SystemParametersInfoForDpi(SPI_GETICONTITLELOGFONT, sizeof(font), &font, 0, dpi))
+    {
+        if (const HFONT handle = CreateFontIndirectW(&font))
+        {
+            if (const HDC dc = CreateCompatibleDC(nullptr))
+            {
+                const auto previous = SelectObject(dc, handle);
+                SIZE extent{};
+                if (previous)
+                {
+                    if (GetTextExtentPoint32W(dc, L"0", 1, &extent))
+                        labelHeight = extent.cy;
+                    SelectObject(dc, previous);
+                }
+                DeleteDC(dc);
+            }
+            DeleteObject(handle);
+        }
+    }
+    const int titleAllowance = std::max(2 * labelHeight, systemHeight - iconHeight);
+    return MinimumGridPitch(iconSize,
+        systemWidth > 0 ? MulDiv(systemWidth, 96, dpi) : defaultWidth,
+        titleAllowance > 0 ? MulDiv(titleAllowance, 96, dpi) : defaultTitleAllowance,
+        largestDpi);
+}
+}
+
+std::vector<POINT> GridSpacingForMonitors(std::span<const GridPage> pages, const Snapshot& snapshot)
+{
+    std::vector<POINT> result;
+    result.reserve(pages.size());
+    if (snapshot.Available())
+    {
+        for (const auto& page : pages)
+            result.push_back({MonitorSpacing(snapshot.spacing.x, snapshot.spacingDpi, page.dpiX),
+                MonitorSpacing(snapshot.spacing.y, snapshot.spacingDpi, page.dpiY)});
+        return result;
+    }
+
+    UINT largestDpi = 96;
+    std::vector<Pitch> areas;
+    areas.reserve(pages.size());
+    for (const auto& page : pages)
+    {
+        const auto& work = GridWorkArea(page);
+        const UINT dpiX = page.dpiX ? page.dpiX : 96;
+        const UINT dpiY = page.dpiY ? page.dpiY : 96;
+        largestDpi = std::max({largestDpi, dpiX, dpiY});
+        const Pitch extent{
+            static_cast<int>(static_cast<std::int64_t>(work.right - work.left) * 96 / dpiX),
+            static_cast<int>(static_cast<std::int64_t>(work.bottom - work.top) * 96 / dpiY)};
+        if (page.isPrimary) areas.insert(areas.begin(), extent);
+        else areas.push_back(extent);
+    }
+    const int iconSize = snapshot.iconSize > 0 ? snapshot.iconSize : lastKnownIconSize.load(std::memory_order_relaxed);
+    const Pitch logical = FitGridPitch(ReadMinimumPitch(iconSize, largestDpi), areas);
+    for (const auto& page : pages)
+        result.push_back({MonitorSpacing(logical.width, 96, page.dpiX),
+            MonitorSpacing(logical.height, 96, page.dpiY)});
+    return result;
+}
+
+GridSpan GridDimensions(const GridPage& page, POINT spacing) noexcept
+{
+    const auto& work = GridWorkArea(page);
+    return {std::max(1, AxisCount(work.right - work.left, spacing.x)),
+        std::max(1, AxisCount(work.bottom - work.top, spacing.y))};
 }
 
 HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
@@ -267,7 +356,9 @@ HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
     return status == S_OK || FAILED(status) ? status : E_FAIL;
 }
 
-Snapshot Capture(std::chrono::milliseconds budget)
+namespace
+{
+Snapshot CaptureSnapshot(std::chrono::milliseconds budget, bool includePositions)
 {
     static std::mutex captureMutex;
     static std::weak_ptr<CaptureState> activeCapture;
@@ -286,7 +377,7 @@ Snapshot Capture(std::chrono::milliseconds budget)
     const auto deadline = std::chrono::steady_clock::now() + budget;
     try
     {
-        std::thread([state, deadline] {
+        std::thread([state, deadline, includePositions] {
             Snapshot snapshot;
             const DesktopDpiScope dpiScope;
             const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -294,7 +385,8 @@ Snapshot Capture(std::chrono::milliseconds budget)
             {
                 try
                 {
-                    snapshot = detail::ReadWhenReady(deadline, ReadView,
+                    snapshot = detail::ReadWhenReady(deadline,
+                        [&](auto until) { return ReadView(until, includePositions ? state.get() : nullptr); },
                         [] { return std::chrono::steady_clock::now(); },
                         [](auto until) { std::this_thread::sleep_until(until); });
                 }
@@ -319,10 +411,22 @@ Snapshot Capture(std::chrono::milliseconds budget)
     std::unique_lock lock(state->mutex);
     if (!state->completed.wait_until(lock, deadline, [&] { return state->ready; }))
     {
+        if (state->gridMetrics.Available()) return std::move(state->gridMetrics);
         Snapshot timeout;
         timeout.status = HRESULT_FROM_WIN32(ERROR_TIMEOUT);
         return timeout;
     }
     return std::move(state->snapshot);
+}
+}
+
+Snapshot Capture(std::chrono::milliseconds budget)
+{
+    return CaptureSnapshot(budget, true);
+}
+
+Snapshot CaptureGridMetrics()
+{
+    return CaptureSnapshot(std::chrono::milliseconds(60), false);
 }
 }

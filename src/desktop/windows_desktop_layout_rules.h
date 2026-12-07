@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace snowdesktop::windows_desktop_layout
@@ -14,10 +15,70 @@ inline constexpr int kMaximumGridAxis = 50;
 inline int MonitorSpacing(int spacing, unsigned sourceDpi, unsigned targetDpi) noexcept
 {
     if (spacing <= 0) return 0;
-    if (!sourceDpi || !targetDpi) return spacing;
-    return static_cast<int>(std::clamp<std::int64_t>(
-        (static_cast<std::int64_t>(spacing) * targetDpi + sourceDpi / 2) / sourceDpi,
-        1, std::numeric_limits<int>::max()));
+    if (!sourceDpi || !targetDpi || sourceDpi == targetDpi) return spacing;
+    // Explorer truncates its logical pitch when projecting to physical pixels.
+    // Recover that pitch before truncating at the destination DPI.
+    const auto logical = (static_cast<std::int64_t>(spacing) * 96 + sourceDpi - 1) / sourceDpi;
+    constexpr auto maxSpacing = std::numeric_limits<int>::max();
+    if (logical > static_cast<std::int64_t>(maxSpacing) * 96 / targetDpi) return maxSpacing;
+    return std::max(1, static_cast<int>(logical * targetDpi / 96));
+}
+
+struct Pitch
+{
+    int width;
+    int height;
+};
+
+// Extents and fit calculations are in 96-DPI pixels. Keep the whole-cell
+// capacity of each work area while allocating spare space between cells.
+inline Pitch FitGridPitch(Pitch minimum, std::span<const Pitch> workAreas) noexcept
+{
+    if (workAreas.empty()) return minimum;
+    const auto padded = [](int extent, int pitch)
+    {
+        return pitch + (extent % pitch) / std::max(1, extent / pitch);
+    };
+    const auto totalRemainder = [&](int pitch)
+    {
+        std::int64_t total = 0;
+        for (const auto& area : workAreas) total += area.width % pitch;
+        return total;
+    };
+    int width = padded(workAreas.front().width, minimum.width);
+    int widthLimit = width;
+    int heightLimit = padded(workAreas.front().height, minimum.height);
+    int height = minimum.height;
+    for (const auto& area : workAreas)
+    {
+        widthLimit = std::min(widthLimit, padded(area.width, minimum.width));
+        heightLimit = std::min(heightLimit, padded(area.height, minimum.height));
+        const int remainder = std::max(0, area.height % minimum.height - minimum.height * 3 / 10);
+        height = std::max(height, minimum.height + remainder / std::max(1, area.height / minimum.height));
+    }
+    auto bestRemainder = totalRemainder(width);
+    for (int candidate = minimum.width; candidate < widthLimit; ++candidate)
+    {
+        if (workAreas.front().width % candidate >= minimum.width / 10) continue;
+        const auto remainder = totalRemainder(candidate);
+        if (remainder >= bestRemainder) continue;
+        width = candidate;
+        bestRemainder = remainder;
+    }
+    return {width, std::min(height, heightLimit)};
+}
+
+inline Pitch MinimumGridPitch(int iconSize, int systemWidth, int titleAllowance, unsigned largestDpi) noexcept
+{
+    // Explorer reduces growth of larger presets as the largest monitor DPI
+    // approaches the image list's physical 256 px limit.
+    const int limit = static_cast<int>(std::clamp(256u * 96 / std::max(1u, largestDpi), 2u, 256u));
+    const int threshold = limit / 2;
+    const int size = std::clamp(iconSize > 0 ? iconSize : 48, 16, 256);
+    const int adjusted = size <= threshold ? size
+        : threshold + ((limit - threshold) * (size - threshold) + (256 - threshold) / 2) / (256 - threshold);
+    const int iconPitch = adjusted + 6 + std::max(0, 9 * (adjusted - 16) + 120) / 240;
+    return {std::max(systemWidth, iconPitch), iconPitch + titleAllowance};
 }
 
 inline int AxisCount(int extent, int spacing) noexcept

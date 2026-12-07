@@ -126,12 +126,9 @@ snowdesktop::PageLayoutSnapshot DesktopApp::CapturePageLayoutSnapshot() const
         }
         else
         {
-            const auto columns = savedPageColumns_.find(entry.id);
-            const auto rows = savedPageRows_.find(entry.id);
-            entry.columns = columns == savedPageColumns_.end()
-                ? 1 : std::max(1, columns->second);
-            entry.rows = rows == savedPageRows_.end()
-                ? 1 : std::max(1, rows->second);
+            const auto dimensions = SavedOrDefaultPageGridDimensions(entry.id);
+            entry.columns = dimensions.columns;
+            entry.rows = dimensions.rows;
         }
 
         if (index < fixedPageCount)
@@ -455,12 +452,9 @@ snowdesktop::PageGridChangeImpact DesktopApp::AnalyzePageGridChange(
     }
     else
     {
-        const auto savedColumns = savedPageColumns_.find(pageId);
-        const auto savedRows = savedPageRows_.find(pageId);
-        impact.previousColumns = savedColumns == savedPageColumns_.end()
-            ? 1 : std::max(1, savedColumns->second);
-        impact.previousRows = savedRows == savedPageRows_.end()
-            ? 1 : std::max(1, savedRows->second);
+        const auto dimensions = SavedOrDefaultPageGridDimensions(pageId);
+        impact.previousColumns = dimensions.columns;
+        impact.previousRows = dimensions.rows;
     }
     impact.valid = true;
 
@@ -1678,18 +1672,25 @@ void DesktopApp::AddNewPage(bool notifyFailure, bool appendDuringDrag)
     }
 
     const bool append = pageId.empty();
+    GridSpan dimensions;
     if (append)
     {
         if (savedPageIds_.size() >= 9999) return;
-        const auto* lastPage = GetPageNavigationGridPage();
-        if (!lastPage) return;
+        const auto* target = GetPageNavigationGridPage();
+        if (!target) return;
+        dimensions = !target->id.empty() && target->columns > 0 && target->rows > 0
+            ? GridSpan{target->columns, target->rows} : ReadNewPageGridDimensions(*target);
         pageId = GeneratePageId();
-        savedPageColumns_[pageId] = lastPage->columns;
-        savedPageRows_[pageId] = lastPage->rows;
+        savedPageColumns_[pageId] = dimensions.columns;
+        savedPageRows_[pageId] = dimensions.rows;
         RememberSavedPageId(pageId);
     }
+    else if (const auto* target = FindGridPage(gridPages_, pageId))
+        dimensions = {target->columns, target->rows};
+    else
+        dimensions = SavedOrDefaultPageGridDimensions(pageId);
 
-    auto guide = MakePageGuide(pageId);
+    auto guide = MakePageGuide(pageId, dimensions);
     ConfigureWidgetGridLimits(guide);
     if (appendDuringDrag) temporaryDragPageGuides_.insert(guide.id);
     std::vector<DesktopWidget> previousWidgets;
@@ -1769,10 +1770,21 @@ void DesktopApp::ReconcileDragPages()
     if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
-DesktopWidget DesktopApp::MakePageGuide(const std::wstring& pageId)
+GridSpan DesktopApp::SavedOrDefaultPageGridDimensions(const std::wstring& pageId) const
 {
-    extern inline const GridPage* FindGridPage(const std::vector<GridPage>& pages, const std::wstring& pageId);
+    const auto columns = savedPageColumns_.find(pageId);
+    const auto rows = savedPageRows_.find(pageId);
+    const int savedColumns = columns != savedPageColumns_.end() ? columns->second : 0;
+    const int savedRows = rows != savedPageRows_.end() ? rows->second : 0;
+    if (savedColumns > 0 && savedRows > 0) return {savedColumns, savedRows};
+    const auto* target = GetPageNavigationGridPage();
+    const auto defaults = target ? target->defaultDimensions : GridSpan{};
+    return {savedColumns > 0 ? savedColumns : defaults.columns,
+        savedRows > 0 ? savedRows : defaults.rows};
+}
 
+DesktopWidget DesktopApp::MakePageGuide(const std::wstring& pageId, GridSpan dimensions)
+{
     DesktopWidget w;
     w.id = MakeNewWidgetId();
     w.type = DesktopWidgetType::Guide;
@@ -1780,9 +1792,8 @@ DesktopWidget DesktopApp::MakePageGuide(const std::wstring& pageId)
     w.showTitle = false;
     w.bottomBarHover = true;
 
-    const auto* page = FindGridPage(gridPages_, pageId);
-    int cols = page ? page->columns : (savedPageColumns_.count(pageId) ? savedPageColumns_[pageId] : 4);
-    int rows = page ? page->rows : (savedPageRows_.count(pageId) ? savedPageRows_[pageId] : 4);
+    const int cols = dimensions.columns;
+    const int rows = dimensions.rows;
     w.gridSpan = {
         std::clamp(4, 1, std::max(1, cols)),
         std::clamp(2, 1, std::max(1, rows)),
