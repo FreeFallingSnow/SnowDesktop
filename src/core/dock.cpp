@@ -2025,16 +2025,30 @@ RECT DockContainer::ResolveMagnificationFocusRect(POINT pointer, const Magnifica
     const auto resolveRawFocus = [&]() {
         RECT best{};
         long long bestDistance = std::numeric_limits<long long>::max();
-        if (fixedWave && previous != candidates.end())
+        if (fixedWave)
         {
-            // The fixed controls paint over the scroll viewport. Honor their
-            // existing wave bounds before looking for a resting application.
-            const RECT start = MagnifyElementRect(windowsButton, *previous, pointer, layout);
-            if (PtInRect(&start, pointer)) return windowsButton;
-            for (const RECT& candidate : layout.ForZone(MagnificationZone::Trailing))
+            using snowdesktop::DockWidgetAxisEnd;
+            using snowdesktop::DockWidgetAxisRect;
+            using snowdesktop::DockWidgetAxisStart;
+            const bool vertical = IsVertical();
+            const RECT start = MagnifyElementRect(windowsButton, magnificationFocusRect_, pointer, layout);
+            const RECT leadingSeam = DockWidgetAxisRect(start, vertical,
+                DockWidgetAxisEnd(start, vertical), DockWidgetAxisStart(viewport, vertical));
+            // Give the gap between the clipped scroll lane and a fixed
+            // control a wave target. Otherwise growth can move the viewport
+            // past a stationary pointer and repeatedly start the exit.
+            if (PtInRect(&start, pointer) || PtInRect(&leadingSeam, pointer)) return windowsButton;
+            const auto trailing = layout.ForZone(MagnificationZone::Trailing);
+            for (const RECT& candidate : trailing)
             {
-                const RECT painted = MagnifyElementRect(candidate, *previous, pointer, layout);
+                const RECT painted = MagnifyElementRect(candidate, magnificationFocusRect_, pointer, layout);
                 if (PtInRect(&painted, pointer)) return candidate;
+                if (&candidate == trailing.data())
+                {
+                    const RECT trailingSeam = DockWidgetAxisRect(painted, vertical,
+                        DockWidgetAxisEnd(viewport, vertical), DockWidgetAxisStart(painted, vertical));
+                    if (PtInRect(&trailingSeam, pointer)) return candidate;
+                }
             }
         }
         if ((wave || !layout.wideItems.empty()) && previous != candidates.end())
