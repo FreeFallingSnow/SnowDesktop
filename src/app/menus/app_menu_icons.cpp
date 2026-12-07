@@ -23,6 +23,7 @@
 #include "app/popup/popup_window_pair_z_order.h"
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <sstream>
 
@@ -761,6 +762,25 @@ UINT DesktopApp::ShowModernMenu(
                     dockRect = widgetRect;
                     anchoredToDockWidget = true;
                 }
+            }
+            else if (std::ranges::any_of(items, [](const auto& item) {
+                return item.command == kContextDockDetailedSettings;
+            }))
+            {
+                // The interactive bounds reserve space for magnification.
+                // Keep the bar menu next to the nearest painted panel.
+                const auto* host = FindPersistentDockHost(dock);
+                const auto panels = host && host->active && host->frameReady
+                    ? host->presentedFootprint.panels
+                    : dock->GetVisualFootprint(clientPoint).panels;
+                const long long x = clientPoint.x;
+                const long long y = clientPoint.y;
+                const auto nearest = std::ranges::min_element(panels, {}, [&](const RECT& panel) {
+                    if (IsRectEmpty(&panel)) return (std::numeric_limits<long long>::max)();
+                    return std::max({panel.left - x, x - panel.right + 1,
+                        panel.top - y, y - panel.bottom + 1, 0LL});
+                });
+                if (!IsRectEmpty(&*nearest)) dockRect = *nearest;
             }
             POINT corners[] = {
                 { dockRect.left, dockRect.top },
