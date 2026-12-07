@@ -191,21 +191,22 @@ void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen)
             loose.push_back(&item);
     std::ranges::stable_sort(loose, {}, [&](const auto* item) { return cellOrder(item->gridCell); });
 
-    std::vector<const DesktopWidget*> collections, files;
-    for (const auto& widget : widgets_)
+    std::vector<bool> desktopSources(widgets_.size());
+    for (size_t index = 0; index < widgets_.size(); ++index)
     {
+        const auto& widget = widgets_[index];
         if (widget.gridCell.pageId.empty() || widget.gridCell.pageId == kDockPageId ||
             widget.barPlacement.ReplacesDesktop() || IsGroupedWidget(widget))
             continue;
-        if (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::CollectionGroup)
-            collections.push_back(&widget);
-        else if (widget.type == DesktopWidgetType::FileCategories ||
-            widget.type == DesktopWidgetType::FolderMapping || widget.type == DesktopWidgetType::FileGroup)
-            files.push_back(&widget);
+        if (!IsGroupWidgetType(widget.type))
+        {
+            desktopSources[index] = true;
+            continue;
+        }
+        for (const auto& id : widget.childWidgetIds)
+            if (const auto childIndex = FindWidgetIndexById(id); childIndex < widgets_.size())
+                desktopSources[childIndex] = true;
     }
-    const auto widgetOrder = [&](const auto* widget) { return cellOrder(widget->gridCell); };
-    std::ranges::stable_sort(collections, {}, widgetOrder);
-    std::ranges::stable_sort(files, {}, widgetOrder);
 
     std::vector<std::vector<std::wstring>> groups(1);
     for (const auto* item : loose) groups.front().push_back(item->parsingName);
@@ -214,32 +215,23 @@ void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen)
         if (index < items_.size() && !items_[index].parsingName.empty())
             names.push_back(items_[index].parsingName);
     };
-    const auto appendMembers = [&](const DesktopWidget& widget) {
+    for (const auto index : GetQuickNavigationCollectionIndices())
+    {
+        if (!desktopSources[index]) continue;
+
+        const auto& widget = widgets_[index];
+        auto& names = groups.emplace_back();
         if (widget.type == DesktopWidgetType::FolderMapping)
         {
-            auto& names = groups.emplace_back();
             if (!widget.sourceDesktopItemKey.empty()) appendKey(names, widget.sourceDesktopItemKey);
             for (const auto& entry : widget.folderEntries)
                 if (!entry.fullPath.empty()) names.push_back(entry.fullPath);
         }
-        else if (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories)
+        else
         {
-            auto& names = groups.emplace_back();
             for (const auto& key : widget.itemKeys) appendKey(names, key);
         }
-    };
-    const auto appendWidget = [&](const DesktopWidget* widget) {
-        if (!IsGroupWidgetType(widget->type))
-        {
-            appendMembers(*widget);
-            return;
-        }
-        for (const auto& id : widget->childWidgetIds)
-            if (const auto index = FindWidgetIndexById(id); index < widgets_.size())
-                appendMembers(widgets_[index]);
-    };
-    for (const auto* widget : collections) appendWidget(widget);
-    for (const auto* widget : files) appendWidget(widget);
+    }
 
     const auto complete = [this, keepMenuOpen](const std::optional<HRESULT>& value) {
         nativeDesktopArrangeInFlight_ = false;
