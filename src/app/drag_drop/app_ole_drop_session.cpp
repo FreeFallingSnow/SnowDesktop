@@ -544,8 +544,7 @@ HRESULT DesktopApp::HandleOleDragEnter(
         {
             if (pinned->keepOnDesktop) externalFileDropPaths_.push_back(pinned->reference);
         }
-        else if (auto path = snowdesktop::FindDesktopApplicationShortcut(*application, items_, collectedKeysCache_);
-                 !path.empty())
+        else if (auto path = snowdesktop::FindDesktopApplicationShortcut(*application); !path.empty())
             externalFileDropPaths_.push_back(std::move(path));
     }
     if (!externalLuaFileDropAvailable_ && !externalOwnedContent_ && !externalSummary.applicationShortcut)

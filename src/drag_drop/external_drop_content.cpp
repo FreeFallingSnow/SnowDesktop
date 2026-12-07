@@ -201,6 +201,12 @@ std::wstring FindMatchingApplicationShortcut(const ApplicationSource& applicatio
 
     for (const auto& path : paths)
     {
+        if (shortcut_application_rules::HasExtension(path, L".url"))
+        {
+            const auto url = category_collection_rules::ReadInternetShortcutUrl(path);
+            if (!url.empty() && (url == application.id || url == executable)) return path;
+            continue;
+        }
         if (!shortcut_application_rules::HasExtension(path, L".lnk")) continue;
         const auto link = category_collection_rules::LoadFileShellLink(path);
         if (!link) continue;

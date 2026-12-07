@@ -751,6 +751,8 @@
 
 - **正常退出超时续证（2026-12-04）**。Task `win10-menu-black-frame` 的批次 `00f77ca7e8be4f7192b2deb9e49a4b79`、Run `8a2d766fb96c4e9e931630985b836795` 成功编译并导出 Release 产物。自动激活返回 `Application did not exit gracefully; runtime was retained.`，替换文件数为零。原 PID `572` 已退出后，用 `scripts/build_activate.ps1 -ArtifactRun 8a2d766fb96c4e9e931630985b836795` 成功将新的宿主进程 `16868` 切换为 `5136`，核对了运行路径与 EXE 哈希。原超时原因待查，复用同一产物完成切换。
 
+- **过渡候选的退出请求失败（2026-12-07）**。Task `start-menu-dock-drop` 的批次 `2be9564f51cf45bfa0dbbb43a8bb412b` 修订 0、Run `74408cac01614aaeb7b3537a6c0c89b2` 通过标准 Release 和 3 项定向测试，自动激活回执返回 `Graceful application exit request failed.`。本任务提交已核对的源码检查点 `8d9ab5028`；等待期间用户要求按实际桌面目录匹配，过渡候选由新需求替代，未单独补切。退出请求失败的原因待核实。若当前候选再遇到同一错误，先用保留产物执行同 Run 补切，无需重新构建。
+
 ### CF-035 共同 Run 的验收入口未提示按批次绑定
 
 - **实测**：2026-11-18，Task `task-52a0430b03e04412805a1170dfe1fa6a` 在批次 `a036f2a9fe804d96880eb29a51112ea6` 修订 0 的 Run `866b5dc7e51647c48b1f2c738b036f31` 通过并激活。调用 `acceptance-start -CandidateRun` 返回 `Candidate requirements are missing or stale; do not infer manual acceptance.`，该成员的要求版本在 Task 与冻结计划均为 0。

@@ -190,13 +190,13 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
 {
     if (exitRequested_) return false;
     if (!preview.pinMaterializedItemsToDock && preview.landings.empty()) return false;
-    // Match again on release in case the desktop model changed during hover.
+    // Match again on release in case a shortcut or Dock pin changed during hover.
     if (preview.pinMaterializedItemsToDock && snowdesktop::FindPinnedApplicationShortcut(source, dockEntries_))
     {
         if (completion) completion(true);
         return true;
     }
-    const auto existing = snowdesktop::FindDesktopApplicationShortcut(source, items_, collectedKeysCache_);
+    const auto existing = snowdesktop::FindDesktopApplicationShortcut(source);
     if (preview.pinMaterializedItemsToDock)
     {
         if (!existing.empty())
@@ -622,18 +622,26 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
 
                 content::Paths members;
                 for (const auto& key : widget.itemKeys)
-                    if (const auto index = FindItemIndexByKey(key); index < items_.size())
-                        members.push_back(items_[index].parsingName);
+                {
+                    const auto index = FindItemIndexByKey(key);
+                    members.push_back(index < items_.size() ? items_[index].parsingName : key);
+                }
                 if (!content::FindMatchingApplicationShortcut(*application, members).empty())
                 {
                     completed(true);
                     return true;
                 }
 
-                const auto existing = snowdesktop::FindDesktopApplicationShortcut(*application, items_, collectedKeysCache_);
-                const auto itemIndex = FindItemIndexByKey(existing);
-                if (!existing.empty() && itemIndex < items_.size())
+                const auto existing = snowdesktop::FindDesktopApplicationShortcut(*application);
+                if (!existing.empty())
                 {
+                    const auto itemIndex = FindItemIndexByKey(existing);
+                    if (itemIndex >= items_.size())
+                    {
+                        // The file exists even if the desktop model has not admitted it yet.
+                        RequestShellRefresh();
+                        return false;
+                    }
                     // The Shell source stays in Start. The collection receives the existing desktop item.
                     DragSourceList sources;
                     DragSourceEntry entry;
@@ -660,6 +668,13 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
                         .widget = &widget, .widgetId = widget.id}};
                     return ExecuteDropPipeline(sources, preview, std::move(completed), synchronously, result);
                 }
+            }
+            else if (resolved.fileDropTarget || !resolved.luaWidgetId.empty())
+            {
+                const auto existing = snowdesktop::FindDesktopApplicationShortcut(*application);
+                if (!existing.empty())
+                    return CommitExternalSlotPaths(resolved, {existing}, false, true,
+                        std::move(completed), synchronously, result);
             }
 
             // Feed a real shortcut into the same component placement as a file

@@ -2,28 +2,39 @@
 
 #include "common/types.h"
 #include "common/utils.h"
+#include "desktop/desktop_source.h"
+#include "diagnostics/debug_profile.h"
 #include "drag_drop/external_drop_content.h"
 
 #include <algorithm>
-#include <unordered_set>
+#include <filesystem>
+#include <system_error>
 #include <vector>
 
 namespace snowdesktop
 {
 inline std::wstring FindDesktopApplicationShortcut(
-    const external_drop_content::ApplicationSource& application,
-    const std::vector<DesktopItem>& items, const std::unordered_set<std::wstring>& collectedKeys)
+    const external_drop_content::ApplicationSource& application)
 {
-    external_drop_content::Paths uncollected, collected;
-    for (const auto& item : items)
+    const auto roots = debug_profile::Enabled()
+        ? std::vector<std::filesystem::path>{desktop_source::Directory()}
+        : desktop_source::SystemDesktops();
+    external_drop_content::Paths paths;
+    for (const auto& root : roots)
     {
-        if (item.parsingName.empty()) continue;
-        const bool owned = item.gridCell.pageId == kDockPageId || collectedKeys.contains(ToUpperInvariant(item.layoutKey));
-        (owned ? collected : uncollected).push_back(item.parsingName);
+        if (root.empty()) continue;
+        std::error_code error;
+        std::filesystem::directory_iterator entry(root, error), end;
+        for (; !error && entry != end; entry.increment(error))
+        {
+            const auto extension = entry->path().extension().wstring();
+            if (_wcsicmp(extension.c_str(), L".lnk") != 0 && _wcsicmp(extension.c_str(), L".url") != 0)
+                continue;
+            std::error_code fileError;
+            if (entry->is_regular_file(fileError)) paths.push_back(entry->path().wstring());
+        }
     }
-    // Prefer an uncollected shortcut among equal matches while retaining every candidate.
-    uncollected.insert(uncollected.end(), collected.begin(), collected.end());
-    return external_drop_content::FindMatchingApplicationShortcut(application, uncollected);
+    return external_drop_content::FindMatchingApplicationShortcut(application, paths);
 }
 
 inline const DockEntry* FindPinnedApplicationShortcut(
