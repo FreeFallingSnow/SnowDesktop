@@ -2465,15 +2465,15 @@ RECT DockContainer::MagnifyElementRect(const RECT& baseRect, const RECT& focusRe
             return EqualRect(&rect, &baseRect) != FALSE;
         });
         if (cell == track.cells.end()) return baseRect;
-        const RECT painted = track.painted[static_cast<size_t>(cell - track.cells.begin())];
         if (inScrollLane)
         {
-            const RECT viewport = GetVisualScrollViewport(pointer, layout, focusRect);
-            if (trailing(painted) <= leading(viewport) || leading(painted) >= trailing(viewport)) return baseRect;
             RECT underStart{};
-            if (axis < leading(viewport) && IntersectRect(&underStart, &baseRect, &layout.windowsButton)) return baseRect;
+            if (IntersectRect(&underStart, &baseRect, &layout.windowsButton) &&
+                axis < leading(GetVisualScrollViewport(pointer, layout, focusRect))) return baseRect;
         }
-        return painted;
+        // The scroll viewport clips the painted track. Falling back to the
+        // resting cell here can draw a hidden item underneath its neighbor.
+        return track.painted[static_cast<size_t>(cell - track.cells.begin())];
     }
 
     const auto geometry = GetSingleMagnificationGeometry(baseRect, layout);

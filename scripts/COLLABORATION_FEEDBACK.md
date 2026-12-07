@@ -759,6 +759,7 @@
 
 - **实测（2026-11-30）**：Task `multi-tray-panels` 首轮 Run `8386033695ca423fb42fac8c09f8f672` 编译失败后进入续修批次 `68e91bbf67e84181a47c67cd73ddd4c3`。编辑修订 2 的 `ready-and-wait` 通过成员检查，冻结返回 `Requirements changed after planning; reopen and update the declared plan before execution.`。`status -FullResult` 显示本任务计划和当前需求均为 1，继承成员 `dock-monitor-edge-animation` 的 `repair-carried` 计划为 0，当前需求为 1。
 - **处理与下一步**：错误缺少成员和修订信息，需额外查询才能识别责任方，交接记于 `df7e1478f89c4cf3acce288137e67e56`。责任成员重报修订 1 后，同一续修批次生成 Run `665a9293f0c249f8a54cc70e1acedeaf` 并通过。应在继承或冻结时列出受影响成员、计划和当前版本，保留原计划义务。
+- **新增证据（2026-12-07）**。Task `task-7f39b05efb8044f2bd710be2c28ba036` 在批次 `c356812a1cc5497f9e89ad0a2901c749` 编辑修订 0 执行 `ready-and-wait` 时复现同一错误。该批次加入前次 Run `3583758b19c9402997dc92b3bcb996e8` 的本地化续修。完整状态显示本任务计划与需求均为 38，`start-menu-dock-drop` 修订 6 的继承计划需求为 0，当前为 1。冻结未生成 Run。交接 `7af03a5f7b3e47708c65e7ab604551ce` 已记录责任成员和两个修订号，待其重报原义务。
 
 ### CF-038 同批其他测试失败阻止登记实机反馈
 
