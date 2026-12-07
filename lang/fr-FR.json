@@ -3154,5 +3154,13 @@
   "app.windowOperation.restoreFailed": "Impossible de restaurer la fenêtre.",
   "app.windowOperation.closeFailed": "Impossible de fermer la fenêtre.",
   "app.windowOperation.configureFailed": "Impossible de configurer les interactions améliorées des fenêtres.",
-  "app.windowOperation.revokeFailed": "Impossible de révoquer l’autorisation des interactions améliorées des fenêtres."
+  "app.windowOperation.revokeFailed": "Impossible de révoquer l’autorisation des interactions améliorées des fenêtres.",
+  "app.interact.arrange_native_desktop": "Organiser les icônes selon la disposition de SnowDesktop",
+  "app.interact.arrange_native_desktop_failed": "Impossible d’organiser les icônes du bureau Windows.",
+  "app.interact.arrange_native_desktop_auto": "Désactivez « Réorganiser automatiquement les icônes » dans le menu « Affichage » du bureau Windows, puis réessayez.",
+  "app.interact.arrange_native_desktop_advanced": "Avancé",
+  "app.interact.arrange_native_desktop_by_rows": "Organiser par ligne",
+  "app.interact.arrange_native_desktop_by_columns": "Organiser par colonne",
+  "app.interact.arrange_native_desktop_new_row": "Commencer chaque groupe sur une nouvelle ligne",
+  "app.interact.arrange_native_desktop_new_column": "Commencer chaque groupe dans une nouvelle colonne"
 }

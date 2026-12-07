@@ -3154,5 +3154,13 @@
   "app.windowOperation.restoreFailed": "Não foi possível restaurar a janela.",
   "app.windowOperation.closeFailed": "Não foi possível fechar a janela.",
   "app.windowOperation.configureFailed": "Não foi possível configurar as interações de janela aprimoradas.",
-  "app.windowOperation.revokeFailed": "Não foi possível revogar a autorização das interações de janela aprimoradas."
+  "app.windowOperation.revokeFailed": "Não foi possível revogar a autorização das interações de janela aprimoradas.",
+  "app.interact.arrange_native_desktop": "Organizar ícones conforme o layout do SnowDesktop",
+  "app.interact.arrange_native_desktop_failed": "Não foi possível organizar os ícones da área de trabalho do Windows.",
+  "app.interact.arrange_native_desktop_auto": "Desmarque «Organizar ícones automaticamente» no menu «Exibir» da área de trabalho do Windows e tente novamente.",
+  "app.interact.arrange_native_desktop_advanced": "Avançado",
+  "app.interact.arrange_native_desktop_by_rows": "Organizar por linhas",
+  "app.interact.arrange_native_desktop_by_columns": "Organizar por colunas",
+  "app.interact.arrange_native_desktop_new_row": "Iniciar cada grupo em uma nova linha",
+  "app.interact.arrange_native_desktop_new_column": "Iniciar cada grupo em uma nova coluna"
 }

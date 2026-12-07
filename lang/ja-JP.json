@@ -3154,5 +3154,13 @@
   "app.windowOperation.restoreFailed": "ウィンドウを元のサイズに戻せませんでした。",
   "app.windowOperation.closeFailed": "ウィンドウを閉じられませんでした。",
   "app.windowOperation.configureFailed": "ウィンドウ操作の拡張を設定できませんでした。",
-  "app.windowOperation.revokeFailed": "ウィンドウ操作の拡張の許可を取り消せませんでした。"
+  "app.windowOperation.revokeFailed": "ウィンドウ操作の拡張の許可を取り消せませんでした。",
+  "app.interact.arrange_native_desktop": "SnowDesktop の配置順でアイコンを並べる",
+  "app.interact.arrange_native_desktop_failed": "Windows デスクトップのアイコンを並べ替えられませんでした。",
+  "app.interact.arrange_native_desktop_auto": "Windows デスクトップの「表示」で「アイコンの自動整列」をオフにしてから、もう一度お試しください。",
+  "app.interact.arrange_native_desktop_advanced": "詳細",
+  "app.interact.arrange_native_desktop_by_rows": "行ごとに並べる",
+  "app.interact.arrange_native_desktop_by_columns": "列ごとに並べる",
+  "app.interact.arrange_native_desktop_new_row": "グループごとに行を変える",
+  "app.interact.arrange_native_desktop_new_column": "グループごとに列を変える"
 }

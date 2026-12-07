@@ -3154,5 +3154,13 @@
   "app.windowOperation.restoreFailed": "No se pudo restaurar la ventana.",
   "app.windowOperation.closeFailed": "No se pudo cerrar la ventana.",
   "app.windowOperation.configureFailed": "No se pudo configurar la interacción avanzada con ventanas.",
-  "app.windowOperation.revokeFailed": "No se pudo revocar la autorización de la interacción avanzada con ventanas."
+  "app.windowOperation.revokeFailed": "No se pudo revocar la autorización de la interacción avanzada con ventanas.",
+  "app.interact.arrange_native_desktop": "Organizar iconos según el diseño de SnowDesktop",
+  "app.interact.arrange_native_desktop_failed": "No se han podido organizar los iconos del escritorio de Windows.",
+  "app.interact.arrange_native_desktop_auto": "Desactiva «Organizar iconos automáticamente» en el menú «Ver» del escritorio de Windows y vuelve a intentarlo.",
+  "app.interact.arrange_native_desktop_advanced": "Avanzado",
+  "app.interact.arrange_native_desktop_by_rows": "Organizar por filas",
+  "app.interact.arrange_native_desktop_by_columns": "Organizar por columnas",
+  "app.interact.arrange_native_desktop_new_row": "Empezar cada grupo en una fila nueva",
+  "app.interact.arrange_native_desktop_new_column": "Empezar cada grupo en una columna nueva"
 }

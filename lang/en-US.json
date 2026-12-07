@@ -3154,5 +3154,13 @@
   "app.windowOperation.restoreFailed": "Could not restore the window.",
   "app.windowOperation.closeFailed": "Could not close the window.",
   "app.windowOperation.configureFailed": "Could not configure enhanced window interactions.",
-  "app.windowOperation.revokeFailed": "Could not revoke authorization for enhanced window interactions."
+  "app.windowOperation.revokeFailed": "Could not revoke authorization for enhanced window interactions.",
+  "app.interact.arrange_native_desktop": "Arrange icons by SnowDesktop layout",
+  "app.interact.arrange_native_desktop_failed": "Couldn't arrange the Windows desktop icons.",
+  "app.interact.arrange_native_desktop_auto": "Turn off “Auto arrange icons” in the Windows desktop’s View menu, then try again.",
+  "app.interact.arrange_native_desktop_advanced": "Advanced",
+  "app.interact.arrange_native_desktop_by_rows": "Arrange by row",
+  "app.interact.arrange_native_desktop_by_columns": "Arrange by column",
+  "app.interact.arrange_native_desktop_new_row": "Start each group on a new row",
+  "app.interact.arrange_native_desktop_new_column": "Start each group in a new column"
 }

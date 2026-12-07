@@ -3154,5 +3154,13 @@
   "app.windowOperation.restoreFailed": "未能还原窗口。",
   "app.windowOperation.closeFailed": "未能关闭窗口。",
   "app.windowOperation.configureFailed": "未能配置窗口交互增强。",
-  "app.windowOperation.revokeFailed": "未能撤销窗口交互增强的授权。"
+  "app.windowOperation.revokeFailed": "未能撤销窗口交互增强的授权。",
+  "app.interact.arrange_native_desktop": "按软件桌面顺序整理图标",
+  "app.interact.arrange_native_desktop_failed": "未能整理原生桌面图标。",
+  "app.interact.arrange_native_desktop_auto": "请先在原生桌面的「查看」菜单中关闭「自动排列图标」，然后重试。",
+  "app.interact.arrange_native_desktop_advanced": "高级",
+  "app.interact.arrange_native_desktop_by_rows": "按行排布",
+  "app.interact.arrange_native_desktop_by_columns": "按列排布",
+  "app.interact.arrange_native_desktop_new_row": "每组另起一行",
+  "app.interact.arrange_native_desktop_new_column": "每组另起一列"
 }

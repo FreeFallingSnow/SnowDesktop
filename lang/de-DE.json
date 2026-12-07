@@ -3154,5 +3154,13 @@
   "app.windowOperation.restoreFailed": "Das Fenster konnte nicht wiederhergestellt werden.",
   "app.windowOperation.closeFailed": "Das Fenster konnte nicht geschlossen werden.",
   "app.windowOperation.configureFailed": "Die erweiterte Fensterinteraktion konnte nicht konfiguriert werden.",
-  "app.windowOperation.revokeFailed": "Die Autorisierung für die erweiterte Fensterinteraktion konnte nicht widerrufen werden."
+  "app.windowOperation.revokeFailed": "Die Autorisierung für die erweiterte Fensterinteraktion konnte nicht widerrufen werden.",
+  "app.interact.arrange_native_desktop": "Symbole nach SnowDesktop-Layout anordnen",
+  "app.interact.arrange_native_desktop_failed": "Die Desktopsymbole konnten nicht angeordnet werden.",
+  "app.interact.arrange_native_desktop_auto": "Deaktivieren Sie zuerst „Symbole automatisch anordnen“ im Menü „Ansicht“ des Windows-Desktops.",
+  "app.interact.arrange_native_desktop_advanced": "Erweitert",
+  "app.interact.arrange_native_desktop_by_rows": "Zeilenweise anordnen",
+  "app.interact.arrange_native_desktop_by_columns": "Spaltenweise anordnen",
+  "app.interact.arrange_native_desktop_new_row": "Jede Gruppe in einer neuen Zeile",
+  "app.interact.arrange_native_desktop_new_column": "Jede Gruppe in einer neuen Spalte"
 }
