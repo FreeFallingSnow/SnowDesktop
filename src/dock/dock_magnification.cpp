@@ -194,6 +194,7 @@ private:
 constexpr double kLegacyPeak = kFocusScale - 1.f;
 constexpr double kLegacyShoulder = kFirstNeighborScale - 1.f;
 constexpr double kLegacyTail = kSecondNeighborScale - 1.f;
+constexpr double kLegacyShoulderRatio = kLegacyShoulder / kLegacyPeak;
 constexpr std::array kLegacyGains{kLegacyPeak, kLegacyShoulder, kLegacyTail};
 constexpr std::array kLegacyTotals{0., kLegacyPeak, kLegacyPeak + kLegacyShoulder,
     kLegacyPeak + 2 * kLegacyShoulder, kLegacyPeak + 2 * kLegacyShoulder + kLegacyTail,
@@ -280,7 +281,16 @@ private:
         for (size_t focus = 0; focus < count; ++focus)
         {
             const auto first = profiles_[focus].first, last = profiles_[focus].last;
-            const double peak = std::min(1., kLegacyPeak * relativeWidth(focus) / budget);
+            const double body = relativeWidth(focus);
+            double shoulderWidth = 0.;
+            // A wide title shares its available growth with its immediate neighbours.
+            if (body > 1.)
+            {
+                if (focus > 0) shoulderWidth += relativeWidth(focus - 1);
+                if (focus + 1 < count) shoulderWidth += relativeWidth(focus + 1);
+            }
+            const double peak = std::min(kLegacyPeak * body / budget,
+                body / (body + kLegacyShoulderRatio * shoulderWidth));
             const bool shortRun = last - first == cellsPerProfile &&
                 std::all_of(widths_.begin() + first, widths_.begin() + last,
                     [&](float value) { return value == static_cast<float>(icon_); });
@@ -320,7 +330,7 @@ private:
         }
 
         std::vector<WaveConstraint> constraints;
-        constraints.reserve(count * 15);
+        constraints.reserve(count * 17);
         bool valid = true;
         const auto addTerm = [&](WaveConstraint& constraint, size_t i, double coefficient) {
             if (fixed[i]) constraint.limit -= coefficient * shares[i];
@@ -353,6 +363,13 @@ private:
                 addTerm(shoulder, i, 1. / relativeWidth(cell));
                 addTerm(shoulder, index(focus, closer), -1. / relativeWidth(closer));
                 addConstraint(shoulder);
+                if (closer == focus && relativeWidth(focus) > 1.)
+                {
+                    WaveConstraint visibleShoulder;
+                    addTerm(visibleShoulder, index(focus, focus), kLegacyShoulderRatio / relativeWidth(focus));
+                    addTerm(visibleShoulder, i, -1. / relativeWidth(cell));
+                    addConstraint(visibleShoulder);
+                }
             }
             addConstraint(total);
 
