@@ -1,4 +1,5 @@
 #include "data/atomic_file.h"
+#include "desktop/windows_desktop_layout_registry.h"
 #include "common/json_value.h"
 #include <sstream>
 #include "dock_settings.h"
@@ -1404,7 +1405,8 @@ bool RestartWindowsExplorer(DWORD expectedExplorerProcessId, bool clearDesktopLa
             return false;
         }
         const LSTATUS cleared = RegDeleteKeyValueW(HKEY_CURRENT_USER,
-            L"Software\\Microsoft\\Windows\\Shell\\Bags\\1\\Desktop", L"IconLayouts");
+            snowdesktop::windows_desktop_layout::kDesktopLayoutRegistryKey,
+            snowdesktop::windows_desktop_layout::kDesktopLayoutRegistryValue);
         if (cleared != ERROR_SUCCESS && cleared != ERROR_FILE_NOT_FOUND)
         {
             CloseHandle(explorerProcess);

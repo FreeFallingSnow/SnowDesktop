@@ -3,6 +3,7 @@
 #include "common/l10n.h"
 #include "common/utils.h"
 #include "desktop/windows_desktop_layout.h"
+#include "desktop/windows_desktop_layout_registry.h"
 #include "diagnostics/debug_profile.h"
 #include "layout/folder_sort_rules.h"
 #include "layout/list_detail_rules.h"
@@ -178,6 +179,9 @@ void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen)
         nativeDesktopArrangePending_ = keepMenuOpen;
         return;
     }
+    if (!keepMenuOpen && snowdesktop::windows_desktop_layout::HasMultipleSavedIconLayouts())
+        ShowBalloonNotification(L"SnowDesktop", _LW("app.interact.native_layout_multiple"));
+
     const bool byRows = generalSettings_.nativeDesktopArrangeByRows;
     const bool startGroupsOnNewLine = generalSettings_.nativeDesktopArrangeStartNewLine;
     const auto cellOrder = [this, byRows](const GridCell& cell) {
