@@ -212,7 +212,7 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
             reinterpret_cast<PCIDLIST_ABSOLUTE>(source.targetId.data())));
         // Start has a Shell target but no running window to adopt.
         const bool pinned = PinDockRunningTarget({}, target, preview.dockInsertIndex,
-            preview.dockSection, preview.action == DropAction::Copy);
+            preview.dockSection, false);
         if (completion) completion(pinned);
         return pinned;
     }

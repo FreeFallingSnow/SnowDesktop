@@ -192,8 +192,8 @@ std::wstring DesktopApp::GetCurrentDragTargetHint(
     if (dragDropController_.IsExternalDragActive() &&
         dragDropController_.ExternalSummary().applicationShortcut && dynamic_cast<const DockContainer*>(target) &&
         region != HitRegion::Handoff)
-        return _LW((mods & MK_CONTROL) || !externalFileDropPaths_.empty()
-            ? "core.dock.release_dock_map_full" : "core.dock.release_move_dock_ctrl");
+        return _LW(!externalFileDropPaths_.empty()
+            ? "core.dock.release_dock_map_full" : "app.dock.pin_move_to_dock");
     auto* slot = dragSession_.TargetSlot();
     if (region == HitRegion::Handoff)
     {

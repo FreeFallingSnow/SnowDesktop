@@ -19,6 +19,35 @@ namespace snowdesktop::external_drop_content
 namespace
 {
 using ShellId = std::unique_ptr<std::remove_pointer_t<PIDLIST_ABSOLUTE>, decltype(&ILFree)>;
+constexpr std::wstring_view kAppsFolderPrefix = L"shell:AppsFolder\\";
+
+std::wstring_view WithoutAppsFolderPrefix(std::wstring_view parsingName)
+{
+    if (parsingName.size() >= kAppsFolderPrefix.size() &&
+        _wcsnicmp(parsingName.data(), kAppsFolderPrefix.data(), kAppsFolderPrefix.size()) == 0)
+        parsingName.remove_prefix(kAppsFolderPrefix.size());
+    return parsingName;
+}
+
+std::wstring ReadShellItemString(IShellItem2* item, REFPROPERTYKEY key)
+{
+    PWSTR raw = nullptr;
+    const HRESULT status = item ? item->GetString(key, &raw) : E_FAIL;
+    const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> value(raw, CoTaskMemFree);
+    return SUCCEEDED(status) && value ? std::wstring(value.get()) : std::wstring{};
+}
+
+std::wstring ReadShortcutAppId(IShellLinkW* link)
+{
+    Microsoft::WRL::ComPtr<IPropertyStore> properties;
+    if (FAILED(link->QueryInterface(IID_PPV_ARGS(&properties)))) return {};
+    PROPVARIANT value{};
+    const bool found = SUCCEEDED(properties->GetValue(PKEY_AppUserModel_ID, &value)) &&
+        value.vt == VT_LPWSTR && value.pwszVal;
+    const auto id = found ? std::wstring(value.pwszVal) : std::wstring{};
+    PropVariantClear(&value);
+    return id;
+}
 
 CLIPFORMAT ClipboardHtmlFormat()
 {
@@ -135,19 +164,21 @@ std::optional<ApplicationSource> ReadApplicationSource(IDataObject* source)
 std::optional<ApplicationSource> ResolveApplicationSource(const Paths& paths)
 {
     if (paths.size() != 1) return std::nullopt;
-    const auto& id = paths.front();
+    const auto id = WithoutAppsFolderPrefix(paths.front());
     if (id.empty() || id.size() >= MAX_PATH || id == L"." || id == L".." ||
-        id.find_first_of(L"\\/:*?\"<>|") != std::wstring::npos ||
-        GetFileAttributesW(id.c_str()) != INVALID_FILE_ATTRIBUTES)
+        id.find_first_of(L"/:*?\"<>|") != std::wstring::npos ||
+        (id.find(L'\\') != std::wstring::npos &&
+            (id.front() != L'{' || id.find(L"}\\") == std::wstring::npos)) ||
+        GetFileAttributesW(paths.front().c_str()) != INVALID_FILE_ATTRIBUTES)
         return std::nullopt;
 
     PIDLIST_ABSOLUTE raw = nullptr;
-    const auto parsingName = L"shell:AppsFolder\\" + id;
+    const auto parsingName = std::wstring(kAppsFolderPrefix) + std::wstring(id);
     const HRESULT status = SHParseDisplayName(parsingName.c_str(), nullptr, &raw, 0, nullptr);
     const ShellId target(raw, ILFree);
     if (FAILED(status) || !target) return std::nullopt;
     auto result = DescribeApplication(target.get());
-    if (!result || _wcsicmp(result->id.c_str(), id.c_str()) != 0) return std::nullopt;
+    if (!result || _wcsicmp(result->id.c_str(), id.data()) != 0) return std::nullopt;
     return result;
 }
 
@@ -157,16 +188,16 @@ std::wstring FindMatchingApplicationShortcut(const ApplicationSource& applicatio
     const auto targetId = reinterpret_cast<PCIDLIST_ABSOLUTE>(application.targetId.data());
     Microsoft::WRL::ComPtr<IShellItem2> applicationItem;
     SHCreateItemFromIDList(targetId, IID_PPV_ARGS(&applicationItem));
-    const auto readApplicationProperty = [&](REFPROPERTYKEY key) {
-        PWSTR raw = nullptr;
-        const HRESULT status = applicationItem ? applicationItem->GetString(key, &raw) : E_FAIL;
-        const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> value(raw, CoTaskMemFree);
-        return SUCCEEDED(status) && value ? std::wstring(value.get()) : std::wstring{};
+    const auto executable = ReadShellItemString(applicationItem.Get(), PKEY_Link_TargetParsingPath);
+    const auto applicationArguments = ReadShellItemString(applicationItem.Get(), PKEY_Link_Arguments);
+    const auto appId = ReadShellItemString(applicationItem.Get(), PKEY_AppUserModel_ID);
+    const auto matchesAppId = [&](const wchar_t* value) {
+        const auto candidate = WithoutAppsFolderPrefix(value);
+        return !candidate.empty() && (_wcsicmp(candidate.data(), application.id.c_str()) == 0 ||
+            (!appId.empty() && _wcsicmp(candidate.data(), appId.c_str()) == 0));
     };
-    const auto executable = readApplicationProperty(PKEY_Link_TargetParsingPath);
-    const auto applicationArguments = readApplicationProperty(PKEY_Link_Arguments);
-    const auto appId = readApplicationProperty(PKEY_AppUserModel_ID);
-    const bool packaged = appId.find(L'!') != std::wstring::npos;
+    std::wstring sameAppIdShortcut;
+    std::wstring sameExecutableShortcut;
 
     for (const auto& path : paths)
     {
@@ -175,8 +206,8 @@ std::wstring FindMatchingApplicationShortcut(const ApplicationSource& applicatio
         if (!link) continue;
 
         wchar_t arguments[32768]{};
-        if (FAILED(link->GetArguments(arguments, static_cast<int>(std::size(arguments))))) continue;
-        if (!arguments[0])
+        const bool argumentsKnown = SUCCEEDED(link->GetArguments(arguments, static_cast<int>(std::size(arguments))));
+        if (argumentsKnown && !arguments[0])
         {
             PIDLIST_ABSOLUTE raw = nullptr;
             const HRESULT status = link->GetIDList(&raw);
@@ -184,25 +215,45 @@ std::wstring FindMatchingApplicationShortcut(const ApplicationSource& applicatio
             if (SUCCEEDED(status) && linkedId && ILIsEqual(targetId, linkedId.get())) return path;
         }
 
+        const auto linkedAppId = ReadShortcutAppId(link.Get());
         wchar_t linkedPath[32768]{};
-        if (FAILED(link->GetPath(linkedPath, static_cast<int>(std::size(linkedPath)), nullptr, 0))) continue;
-        if (linkedPath[0] && !executable.empty() &&
-            _wcsicmp(linkedPath, executable.c_str()) == 0 && applicationArguments == arguments)
-            return path;
-
-        // App IDs identify packaged targets whose link need not expose a file path.
-        if (packaged && !arguments[0] && (!linkedPath[0] || _wcsicmp(linkedPath, appId.c_str()) == 0))
+        const bool hasFileTarget = SUCCEEDED(link->GetPath(linkedPath, static_cast<int>(std::size(linkedPath)),
+            nullptr, 0)) && linkedPath[0];
+        std::wstring virtualTarget;
+        if (!hasFileTarget && linkedAppId.empty())
         {
-            Microsoft::WRL::ComPtr<IPropertyStore> properties;
-            PROPVARIANT value{};
-            const bool matches = SUCCEEDED(link.As(&properties)) &&
-                SUCCEEDED(properties->GetValue(PKEY_AppUserModel_ID, &value)) &&
-                value.vt == VT_LPWSTR && value.pwszVal && _wcsicmp(value.pwszVal, appId.c_str()) == 0;
-            PropVariantClear(&value);
-            if (matches) return path;
+            // Some namespace links expose the AppsFolder ID only on the .lnk's Shell item.
+            Microsoft::WRL::ComPtr<IShellItem2> shortcutItem;
+            if (SUCCEEDED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&shortcutItem))))
+                virtualTarget = ReadShellItemString(shortcutItem.Get(), PKEY_Link_TargetParsingPath);
         }
+        const bool sameId = matchesAppId(linkedAppId.c_str()) || matchesAppId(virtualTarget.c_str()) ||
+            (hasFileTarget && matchesAppId(linkedPath));
+        const bool sameArguments = argumentsKnown && applicationArguments == arguments;
+        if (sameId)
+        {
+            if (sameArguments) return path;
+            if (sameAppIdShortcut.empty()) sameAppIdShortcut = path;
+            continue;
+        }
+
+        // Keep separately registered experiences of a shared executable distinct.
+        if ((!linkedAppId.empty() && !appId.empty()) || !hasFileTarget || executable.empty() ||
+            _wcsicmp(linkedPath, executable.c_str()) != 0)
+            continue;
+        if (sameArguments) return path;
+
+        // An installer can add switches to the desktop shortcut of the default app.
+        // Require the same executable and shortcut name when no AppUserModelID backs the match.
+        const std::wstring_view fileName = PathFindFileNameW(path.c_str());
+        const auto stem = fileName.substr(0, fileName.size() - std::wstring_view(L".lnk").size());
+        if (sameExecutableShortcut.empty() && applicationArguments.empty() &&
+            shortcut_application_rules::HasExtension(executable, L".exe") &&
+            stem.size() == application.name.size() &&
+            _wcsnicmp(stem.data(), application.name.c_str(), stem.size()) == 0)
+            sameExecutableShortcut = path;
     }
-    return {};
+    return sameAppIdShortcut.empty() ? sameExecutableShortcut : sameAppIdShortcut;
 }
 
 ClipboardFileSource ProbeClipboardFileSource(IDataObject* source)
