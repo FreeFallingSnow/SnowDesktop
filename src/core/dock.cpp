@@ -3555,15 +3555,20 @@ DockContainer::VisualFootprint DockContainer::GetVisualFootprint(POINT pointer) 
             RECT body{};
             UnionRect(&body, &titleGeometry.plate, &icon);
             body = clipToViewport(body);
-            const bool overflows = titleOverflows || iconOverflows;
-            if (waveHover || previousOverflow || overflows)
+            // Bridge consecutive visible bodies across the scroll seams,
+            // skipping scroll cells fully clipped by the viewport.
+            if (!IsRectEmpty(&body))
             {
-                if (const auto bridge = DockIconHoverBridge(previousBody, body, vertical, maxBridgeGap,
-                    hoverBand, previousOverflow || overflows))
-                    result.hoverBridges.push_back(*bridge);
+                const bool overflows = titleOverflows || iconOverflows;
+                if (waveHover || previousOverflow || overflows)
+                {
+                    if (const auto bridge = DockIconHoverBridge(previousBody, body, vertical, maxBridgeGap,
+                        hoverBand, previousOverflow || overflows))
+                        result.hoverBridges.push_back(*bridge);
+                }
+                previousBody = body;
+                previousOverflow = overflows;
             }
-            previousBody = body;
-            previousOverflow = overflows;
         }
         if (drawShadows)
         {
@@ -5330,31 +5335,23 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context, const RECT* damage
         if (IsRectEmpty(&precedingBounds) ||
             IsRectEmpty(&followingBounds))
             return;
-        RECT precedingVisual = visualRectFor(precedingBounds);
-        RECT followingVisual = visualRectFor(followingBounds);
+        const RECT precedingVisual = visualRectFor(precedingBounds);
+        const RECT followingVisual = visualRectFor(followingBounds);
         const bool precedingIsWindows = EqualRect(&precedingBounds, &windowsButton) != FALSE;
-        bool anchorToFollowing = followingFixed && (UsesSpreadEdge() || IsMergedWithStatusBar());
-        if (followingFixed && !anchorToFollowing && hasOverflow && !precedingIsWindows)
-        {
-            // Keep a fixed divider beside its group when scrolling hides
-            // the preceding item. Otherwise use the actual painted gap.
-            anchorToFollowing = !isVisibleInViewport(precedingBounds) ||
-                !IntersectRect(&precedingVisual, &precedingVisual, &scrollVisualViewport);
-        }
-        if (!followingFixed && hasOverflow && precedingIsWindows)
-        {
-            if (IsVertical())
-                followingVisual.top = precedingVisual.bottom + ScaledSeparatorGap();
-            else
-                followingVisual.left = precedingVisual.right + ScaledSeparatorGap();
-        }
+        const bool anchorToFollowing = followingFixed &&
+            (hasOverflow || UsesSpreadEdge() || IsMergedWithStatusBar());
         const float precedingEnd = static_cast<float>(
             IsVertical() ? precedingVisual.bottom : precedingVisual.right);
         const float followingStart = static_cast<float>(
             IsVertical() ? followingVisual.top : followingVisual.left);
-        const float position = anchorToFollowing
-            ? followingStart - static_cast<float>(ScaledSeparatorGap()) * 0.5f
-            : (precedingEnd + followingStart) * 0.5f;
+        const float halfGap = ScaledSeparatorGap() * 0.5f;
+        // A scroll seam follows the adjacent fixed control even as the
+        // scroll cells cross its clip. Other dividers follow their neighbors.
+        float position = (precedingEnd + followingStart) * 0.5f;
+        if (hasOverflow && precedingIsWindows)
+            position = precedingEnd + halfGap;
+        else if (anchorToFollowing)
+            position = followingStart - halfGap;
         if ((hasOverflow || IsEdgeAttached()) && scrollable)
         {
             const float begin = static_cast<float>(IsVertical() ? scrollViewport.top : scrollViewport.left);
