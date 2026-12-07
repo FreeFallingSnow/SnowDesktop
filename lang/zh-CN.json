@@ -3165,5 +3165,6 @@
   "app.interact.arrange_native_desktop_new_column": "每组另起一列",
   "app.interact.clear_native_layout": "清除原生桌面布局…",
   "app.interact.clear_native_layout_confirm": "清除 Windows 保存的桌面图标位置并重启文件资源管理器？桌面和任务栏会短暂消失。",
-  "app.interact.clear_native_layout_failed": "未能完成清除原生桌面布局并重启文件资源管理器的操作。"
+  "app.interact.clear_native_layout_failed": "未能完成清除原生桌面布局并重启文件资源管理器的操作。",
+  "app.interact.native_layout_multiple": "检测到 Windows 保存了多套原生桌面布局。如果图标回到旧位置，可以在「高级」里清除一次原生桌面布局。"
 }

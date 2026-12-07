@@ -3165,5 +3165,6 @@
   "app.interact.arrange_native_desktop_new_column": "그룹마다 새 열에서 시작",
   "app.interact.clear_native_layout": "기본 바탕 화면 배치 지우기…",
   "app.interact.clear_native_layout_confirm": "Windows 바탕 화면의 저장된 아이콘 위치를 지우고 파일 탐색기를 다시 시작하시겠습니까? 바탕 화면과 작업 표시줄이 잠시 사라집니다.",
-  "app.interact.clear_native_layout_failed": "기본 바탕 화면 배치를 지우고 파일 탐색기를 다시 시작하지 못했습니다."
+  "app.interact.clear_native_layout_failed": "기본 바탕 화면 배치를 지우고 파일 탐색기를 다시 시작하지 못했습니다.",
+  "app.interact.native_layout_multiple": "Windows에 여러 바탕 화면 배치가 저장되어 있습니다. 아이콘이 이전 위치로 돌아가면 고급 메뉴에서 기본 바탕 화면 배치를 지울 수 있습니다."
 }

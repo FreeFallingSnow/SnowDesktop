@@ -3165,5 +3165,6 @@
   "app.interact.arrange_native_desktop_new_column": "Jede Gruppe in einer neuen Spalte",
   "app.interact.clear_native_layout": "Natives Desktoplayout löschen…",
   "app.interact.clear_native_layout_confirm": "Gespeicherte Positionen der Windows-Desktopsymbole löschen und den Datei-Explorer neu starten? Der Desktop und die Taskleiste werden kurz ausgeblendet.",
-  "app.interact.clear_native_layout_failed": "Das native Desktoplayout konnte nicht gelöscht und der Datei-Explorer nicht neu gestartet werden."
+  "app.interact.clear_native_layout_failed": "Das native Desktoplayout konnte nicht gelöscht und der Datei-Explorer nicht neu gestartet werden.",
+  "app.interact.native_layout_multiple": "Windows hat mehrere Desktoplayouts gespeichert. Wenn Symbole an alte Positionen zurückkehren, kannst du unter „Erweitert“ das native Desktoplayout löschen."
 }
