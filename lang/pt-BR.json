@@ -3166,5 +3166,6 @@
   "app.interact.clear_native_layout": "Limpar o layout da área de trabalho nativa…",
   "app.interact.clear_native_layout_confirm": "Limpar as posições salvas dos ícones da área de trabalho do Windows e reiniciar o Explorador de Arquivos? A área de trabalho e a barra de tarefas desaparecerão por alguns instantes.",
   "app.interact.clear_native_layout_failed": "Não foi possível limpar o layout da área de trabalho nativa e reiniciar o Explorador de Arquivos.",
-  "app.interact.native_layout_multiple": "O Windows salvou vários layouts da área de trabalho. Se os ícones voltarem às posições anteriores, abra Avançado e limpe o layout da área de trabalho nativa."
+  "app.interact.native_layout_multiple": "O Windows salvou vários layouts da área de trabalho. Se os ícones voltarem às posições anteriores, abra Avançado e limpe o layout da área de trabalho nativa.",
+  "app.interact.arrange_native_desktop_split_rows": "Organizar por linhas em duas áreas"
 }

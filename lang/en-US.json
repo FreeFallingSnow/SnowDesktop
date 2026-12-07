@@ -3166,5 +3166,6 @@
   "app.interact.clear_native_layout": "Clear native desktop layout…",
   "app.interact.clear_native_layout_confirm": "Clear the saved Windows desktop icon positions and restart File Explorer? The desktop and taskbar will briefly disappear.",
   "app.interact.clear_native_layout_failed": "Could not clear the native desktop layout and restart File Explorer.",
-  "app.interact.native_layout_multiple": "Windows has saved multiple desktop layouts. If icons return to old positions, open Advanced and clear the native desktop layout."
+  "app.interact.native_layout_multiple": "Windows has saved multiple desktop layouts. If icons return to old positions, open Advanced and clear the native desktop layout.",
+  "app.interact.arrange_native_desktop_split_rows": "Arrange by row in two sections"
 }

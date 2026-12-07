@@ -3166,5 +3166,6 @@
   "app.interact.clear_native_layout": "Borrar la disposición del escritorio nativo…",
   "app.interact.clear_native_layout_confirm": "¿Borrar las posiciones guardadas de los iconos del escritorio de Windows y reiniciar el Explorador de archivos? El escritorio y la barra de tareas desaparecerán brevemente.",
   "app.interact.clear_native_layout_failed": "No se ha podido borrar la disposición del escritorio nativo y reiniciar el Explorador de archivos.",
-  "app.interact.native_layout_multiple": "Windows ha guardado varias disposiciones del escritorio. Si los iconos vuelven a su posición anterior, abre Avanzado y borra la disposición del escritorio nativo."
+  "app.interact.native_layout_multiple": "Windows ha guardado varias disposiciones del escritorio. Si los iconos vuelven a su posición anterior, abre Avanzado y borra la disposición del escritorio nativo.",
+  "app.interact.arrange_native_desktop_split_rows": "Organizar por filas en dos zonas"
 }
