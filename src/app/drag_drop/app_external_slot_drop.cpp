@@ -36,6 +36,21 @@ content::Paths DownloadSlotUrls(const content::Paths& urls, std::stop_token stop
     if (stop.stop_requested()) throw std::runtime_error("drop cancelled");
     return {};
 }
+
+std::wstring ReserveShortcutPath(const std::filesystem::path& directory, const std::wstring& stem,
+    snowdesktop::dock_drop_rules::MaterializedPathReservations& reservations)
+{
+    if (directory.empty()) return {};
+    for (int index = 1; index <= 1000; ++index)
+    {
+        const auto suffix = index == 1 ? std::wstring{} : L" (" + std::to_wstring(index) + L")";
+        auto candidate = (directory / (stem + suffix + L".lnk")).wstring();
+        if (GetFileAttributesW(candidate.c_str()) == INVALID_FILE_ATTRIBUTES &&
+            reservations.TryReserve(candidate))
+            return candidate;
+    }
+    return {};
+}
 }
 
 DWORD DesktopApp::ExternalFileDropPreferredEffect(POINT point) const
@@ -72,6 +87,19 @@ DWORD DesktopApp::ExternalFileDropPreferredEffect(POINT point) const
 std::optional<DesktopApp::ExternalSlotDestination>
 DesktopApp::CaptureExternalSlotDestination(POINT point, DWORD keyState)
 {
+    if (const auto index = HitTestLuaFileDropTarget(point); index < widgets_.size())
+    {
+        const auto* widget = ResolveLuaWidgetContent(&widgets_[index]);
+        if (!widget) return std::nullopt;
+        const RECT frame = GetStandaloneWidgetFrameRect(widgets_[index]);
+        ExternalSlotDestination result;
+        result.preview.action = DropAction::Copy;
+        result.fileDropTarget = widgetEngine_->CaptureFileDropTarget(
+            widget->id, point.x - frame.left, point.y - frame.top);
+        if (!result.fileDropTarget) return std::nullopt;
+        return result;
+    }
+
     Container* target = dragSession_.TargetContainer();
     Slot* slot = dragSession_.TargetSlot();
     const HitRegion region = dragSession_.TargetRegion();
@@ -147,22 +175,8 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
         return pinned;
     }
     if (preview.landings.empty()) return false;
-    const std::filesystem::path directory = snowdesktop::desktop_source::Directory();
-    if (directory.empty()) return false;
-
-    const auto stem = SanitizeShortcutFileStem(source.name);
-    std::wstring path;
-    for (int index = 1; index <= 1000; ++index)
-    {
-        const auto suffix = index == 1 ? std::wstring{} : L" (" + std::to_wstring(index) + L")";
-        auto candidate = (directory / (stem + suffix + L".lnk")).wstring();
-        if (GetFileAttributesW(candidate.c_str()) == INVALID_FILE_ATTRIBUTES &&
-            pendingDesktopMaterializedPaths_.TryReserve(candidate))
-        {
-            path = std::move(candidate);
-            break;
-        }
-    }
+    const auto path = ReserveShortcutPath(snowdesktop::desktop_source::Directory(),
+        SanitizeShortcutFileStem(source.name), pendingDesktopMaterializedPaths_);
     if (path.empty()) return false;
 
     DragSourceList sources;
@@ -202,7 +216,7 @@ bool DesktopApp::CommitExternalSlotPaths(const ExternalSlotDestination& destinat
     std::shared_ptr<snowdesktop::ShellFileOperationResult> result)
 {
     if (exitRequested_ || paths.empty()) return false;
-    if (owned && !destination.luaWidgetId.empty())
+    if (owned && (!destination.luaWidgetId.empty() || destination.fileDropTarget))
     {
         DragSourceList sources;
         sources.hasExternalFiles = true;
@@ -215,8 +229,8 @@ bool DesktopApp::CommitExternalSlotPaths(const ExternalSlotDestination& destinat
         }
         auto outputs = std::make_shared<snowdesktop::ShellFileOperationResult>();
         auto committedResult = std::make_shared<bool>(false);
-        // A logical slot stores paths rather than copying files itself. Publish
-        // actual desktop files before handing those paths to the component.
+        // Lua slots and file-drop handles need paths that outlive staging.
+        // Publish actual desktop files before handing the paths to the component.
         const bool queued = MaterializeFilesToDesktop(sources, DropAction::Copy, false, nullptr,
             [this, destination, paths, outputs, committedResult, synchronously, completion = std::move(completion)](bool succeeded) mutable {
                 std::vector<std::wstring> published;
@@ -227,6 +241,8 @@ bool DesktopApp::CommitExternalSlotPaths(const ExternalSlotDestination& destinat
                 const bool committed = succeeded && published.size() == paths.size() &&
                     CommitExternalSlotPaths(destination, published, false, true, {}, true, {});
                 *committedResult = committed;
+                if (!committed && destination.fileDropTarget)
+                    for (const auto& path : published) DeleteFileW(path.c_str());
                 if (!outputs->outputs.empty()) RequestShellRefresh();
                 if (completion && (committed || !synchronously)) completion(committed);
             }, synchronously, outputs);
@@ -387,9 +403,15 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
     const auto downloadUrls = [stop](const content::Paths& urls) {
         return DownloadSlotUrls(urls, stop);
     };
+    const bool componentDrop = !destination.widgetId.empty() || !destination.luaWidgetId.empty() ||
+        destination.fileDropTarget.has_value();
+    const auto shellApplication = componentDrop && !asynchronousSource && knownPaths.empty()
+        ? content::ReadApplicationSource(dataObject) : std::nullopt;
     auto read = [allowContent, downloadUrls, filesOnly = destination.fileDropTarget.has_value(),
+        applicationKnown = shellApplication.has_value(),
         literalText = widgetTextDragSource_.has_value()](IDataObject* source, bool download,
         const content::Paths& files) {
+        if (applicationKnown) return content::Content{};
         const auto resolvedFiles = files.empty() ? GetDropPaths(source) : files;
         if (filesOnly) return content::Content{resolvedFiles, {}, false, true};
         const auto snapshot = resolvedFiles.empty()
@@ -447,10 +469,11 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
     const bool desktopApplicationDrop = destination.preview.targetKind == DropTargetKind::Desktop &&
         !destination.preview.pinMaterializedItemsToDock && destination.luaWidgetId.empty() &&
         !destination.fileDropTarget;
-    if (volumeDefault || desktopApplicationDrop)
+    if (volumeDefault || desktopApplicationDrop || componentDrop)
         callbacks.committedEffect = [committedEffect] { return *committedEffect; };
     std::uint64_t readVisual = 0;
-    if ((asynchronousSource || knownPaths.empty()) && !destination.fileDropTarget && destination.luaWidgetId.empty())
+    if (!shellApplication && (asynchronousSource || knownPaths.empty()) &&
+        !destination.fileDropTarget && destination.luaWidgetId.empty())
     {
         auto readPreview = destination.preview;
         readPreview.action = DropActionFromMods(static_cast<int>(snowdesktop::ole_drag_rules::ModifiersForDropEffect(effect)));
@@ -459,26 +482,26 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
     }
     callbacks.commit = [this, readVisual, destination, activationGroupId, resolveActivationGroup, insertionAnchor,
         insertAfterAnchor, result, committedEffect, volumeDefault, physicalDirectory,
-        desktopApplicationDrop, allowedEffects](const content::Content& input,
+        desktopApplicationDrop, componentDrop, shellApplication, allowedEffects](const content::Content& input,
         FileOperationCompletion finished, bool synchronously) {
         // Expand the provisional read indicator into the exact source batch.
         TakeFileDropVisual(readVisual);
-        if ((desktopApplicationDrop || destination.preview.pinMaterializedItemsToDock) &&
-            !input.owned && !input.copyOnly)
+        auto application = shellApplication;
+        if (!application && !input.owned && (!input.copyOnly || destination.fileDropTarget) &&
+            (desktopApplicationDrop || destination.preview.pinMaterializedItemsToDock || componentDrop))
+            application = content::ResolveApplicationSource(input.paths);
+        if (application && (desktopApplicationDrop || destination.preview.pinMaterializedItemsToDock))
         {
-            if (const auto application = content::ResolveApplicationSource(input.paths))
-            {
-                // The application stays in Start even when the source also
-                // advertises the file-move effect.
-                if (desktopApplicationDrop)
-                    *committedEffect = (*committedEffect & DROPEFFECT_MOVE) != 0
-                        ? DROPEFFECT_NONE
-                        : snowdesktop::ole_drag_rules::ChooseDropEffect(0,
-                            allowedEffects & (DROPEFFECT_LINK | DROPEFFECT_COPY), DROPEFFECT_LINK);
-                return *committedEffect != DROPEFFECT_NONE &&
-                    CommitExternalApplicationShortcut(*application, destination.preview,
-                        std::move(finished), synchronously);
-            }
+            // The application stays in Start even when the source also
+            // advertises the file-move effect.
+            if (desktopApplicationDrop)
+                *committedEffect = (*committedEffect & DROPEFFECT_MOVE) != 0
+                    ? DROPEFFECT_NONE
+                    : snowdesktop::ole_drag_rules::ChooseDropEffect(0,
+                        allowedEffects & (DROPEFFECT_LINK | DROPEFFECT_COPY), DROPEFFECT_LINK);
+            return *committedEffect != DROPEFFECT_NONE &&
+                CommitExternalApplicationShortcut(*application, destination.preview,
+                    std::move(finished), synchronously);
         }
         // The tab's original owner is part of this explicit destination. A
         // replacement group or detached child cannot receive a pending drop.
@@ -506,7 +529,7 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
                 resolved.preview.insertIndex = anchor == count ? count : anchor + (insertAfterAnchor ? 1u : 0u);
             }
         }
-        if (volumeDefault && !input.owned && !input.copyOnly)
+        if (!application && volumeDefault && !input.owned && !input.copyOnly)
         {
             *committedEffect = snowdesktop::default_file_drop_action::Preferred(input.paths, physicalDirectory)
                 .value_or(DROPEFFECT_COPY);
@@ -531,6 +554,28 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
                 }
             if (finished) finished(succeeded);
         };
+        if (application)
+        {
+            *committedEffect = snowdesktop::dock_drop_rules::ChooseExternalMappingEffect(allowedEffects);
+            if (*committedEffect == DROPEFFECT_NONE) return false;
+
+            // Feed a real shortcut into the same component placement as a file
+            // drop. The staged copy lives until the destination finishes.
+            const auto path = ReserveShortcutPath(snowdesktop::drop_staging::Directory(),
+                SanitizeShortcutFileStem(application->name), pendingDesktopMaterializedPaths_);
+            if (path.empty()) return false;
+            snowdesktop::ShellFileOperationRequest request;
+            request.shortcuts.push_back({application->id, path, {}, true, application->targetId});
+            auto staged = content::MakeContent(result);
+            const bool created = snowdesktop::ShellFileOperationWorker::Execute(request);
+            pendingDesktopMaterializedPaths_.Release({path});
+            if (!created) return false;
+            staged->paths.push_back(path);
+            staged->owned = true;
+            return CommitExternalSlotPaths(resolved, staged->paths, true, true,
+                [staged, completed = std::move(completed)](bool succeeded) mutable { completed(succeeded); },
+                synchronously, result);
+        }
         return CommitExternalSlotPaths(resolved, input.paths, input.owned,
             input.copyOnly, std::move(completed), synchronously, result);
     };

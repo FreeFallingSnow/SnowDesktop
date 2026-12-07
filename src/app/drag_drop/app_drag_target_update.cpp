@@ -113,8 +113,7 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
         if (external)
         {
             const auto& summary = dragDropController_.ExternalSummary();
-            if (summary.applicationShortcut ||
-                !DragTargetResolver::AcceptsExternal(*view, static_cast<size_t>(std::max(1, summary.fileCount))) ||
+            if (!DragTargetResolver::AcceptsExternal(*view, static_cast<size_t>(std::max(1, summary.fileCount))) ||
                 (data->type == DesktopWidgetType::FolderMapping &&
                  IsSelfContainedFolderDrop(externalFileDropPaths_, data->sourceFolderPath)))
                 return false;
