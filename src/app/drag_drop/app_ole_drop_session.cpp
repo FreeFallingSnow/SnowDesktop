@@ -46,9 +46,20 @@ bool IsApplicationShortcutTarget(const Container* desktop, const Container* targ
          (!target && region == HitRegion::None));
 }
 
-DWORD ApplicationShortcutEffect(DWORD keys, DWORD allowed)
+bool IsDockApplicationInsertion(const Container* target, HitRegion region)
+{
+    return dynamic_cast<const DockContainer*>(target) &&
+        (region == HitRegion::Empty || region == HitRegion::SortBefore || region == HitRegion::SortAfter);
+}
+
+DWORD ApplicationShortcutEffect(const Container* desktop, const Container* target,
+    HitRegion region, bool desktopIconsHidden, DWORD keys, DWORD allowed)
 {
     if (keys & MK_RBUTTON) return DROPEFFECT_NONE;
+    if (IsDockApplicationInsertion(target, region))
+        return snowdesktop::dock_drop_rules::ChooseExternalMappingEffect(allowed);
+    if (!IsApplicationShortcutTarget(desktop, target, region, desktopIconsHidden))
+        return DROPEFFECT_NONE;
     return snowdesktop::ole_drag_rules::ChooseDropEffect(
         keys, allowed & (DROPEFFECT_LINK | DROPEFFECT_COPY), DROPEFFECT_LINK);
 }
@@ -548,8 +559,11 @@ HRESULT DesktopApp::HandleOleDragEnter(
         PresentOleDragInteractionFrame();
         return S_OK;
     }
-    UpdateCollectionPopupDwell(client);
-    UpdateCollectionGroupTabDwell(client);
+    if (!externalSummary.applicationShortcut)
+    {
+        UpdateCollectionPopupDwell(client);
+        UpdateCollectionGroupTabDwell(client);
+    }
 
     if (HitTestLuaFileDropTarget(client) < widgets_.size())
     {
@@ -588,9 +602,8 @@ HRESULT DesktopApp::HandleOleDragEnter(
                         : targetContainer == GetDesktopGrid() && targetRegion != HitRegion::Handoff
                             ? DROPEFFECT_COPY : DROPEFFECT_MOVE));
     if (externalSummary.applicationShortcut)
-        targetEffect = IsApplicationShortcutTarget(GetDesktopGrid(), targetContainer,
-            targetRegion, desktopIconsHidden_)
-            ? ApplicationShortcutEffect(keyState, *effect) : DROPEFFECT_NONE;
+        targetEffect = ApplicationShortcutEffect(GetDesktopGrid(), targetContainer,
+            targetRegion, desktopIconsHidden_, keyState, *effect);
     if (!externalDockMapping && !externalLogicalReference && targetEffect != DROPEFFECT_NONE)
         mods = static_cast<int>(snowdesktop::ole_drag_rules::ModifiersForDropEffect(targetEffect));
     if (externalDockMapping)
@@ -676,8 +689,11 @@ HRESULT DesktopApp::HandleOleDragOver(
         PresentOleDragInteractionFrame();
         return S_OK;
     }
-    UpdateCollectionPopupDwell(client);
-    UpdateCollectionGroupTabDwell(client);
+    if (!applicationShortcut)
+    {
+        UpdateCollectionPopupDwell(client);
+        UpdateCollectionGroupTabDwell(client);
+    }
 
     if (HitTestLuaFileDropTarget(client) < widgets_.size())
     {
@@ -716,9 +732,8 @@ HRESULT DesktopApp::HandleOleDragOver(
                         : targetContainer == GetDesktopGrid() && targetRegion != HitRegion::Handoff
                             ? DROPEFFECT_COPY : DROPEFFECT_MOVE));
     if (applicationShortcut)
-        targetEffect = IsApplicationShortcutTarget(GetDesktopGrid(), targetContainer,
-            targetRegion, desktopIconsHidden_)
-            ? ApplicationShortcutEffect(keyState, *effect) : DROPEFFECT_NONE;
+        targetEffect = ApplicationShortcutEffect(GetDesktopGrid(), targetContainer,
+            targetRegion, desktopIconsHidden_, keyState, *effect);
     if (!externalDockMapping && !externalLogicalReference && targetEffect != DROPEFFECT_NONE)
         mods = static_cast<int>(snowdesktop::ole_drag_rules::ModifiersForDropEffect(targetEffect));
     if (externalDockMapping)
@@ -872,14 +887,24 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
         return S_OK;
     }
     const auto completeApplicationDrop = [&](const content::ApplicationSource& application) {
-        const auto cell = CellFromPoint(clientPoint);
-        const bool onDesktop = !cell.pageId.empty() &&
-            HitTestLuaFileDropTarget(clientPoint) >= widgets_.size() &&
-            IsApplicationShortcutTarget(GetDesktopGrid(), dragSession_.TargetContainer(),
-                dragSession_.TargetRegion(), desktopIconsHidden_);
-        const DWORD selected = onDesktop ? ApplicationShortcutEffect(keyState, *effect) : DROPEFFECT_NONE;
-        auto preview = selected != DROPEFFECT_NONE ? BuildExternalDesktopPreviewList(cell, 1)
-                                                    : DropPreviewList{};
+        auto* target = dragSession_.TargetContainer();
+        const auto region = dragSession_.TargetRegion();
+        const DWORD selected = HitTestLuaFileDropTarget(clientPoint) >= widgets_.size()
+            ? ApplicationShortcutEffect(GetDesktopGrid(), target, region, desktopIconsHidden_, keyState, *effect)
+            : DROPEFFECT_NONE;
+        DropPreviewList preview;
+        if (selected != DROPEFFECT_NONE)
+        {
+            if (IsDockApplicationInsertion(target, region))
+            {
+                auto* dock = static_cast<DockContainer*>(target);
+                preview.pinMaterializedItemsToDock = true;
+                preview.dockInsertIndex = dock->GetDropInsertIndex(dragSession_.TargetSlot(), region);
+                if (dockSettings_.freeItemOrder) preview.dockSection = dock->GetSectionAtPoint(clientPoint);
+            }
+            else if (const auto cell = CellFromPoint(clientPoint); !cell.pageId.empty())
+                preview = BuildExternalDesktopPreviewList(cell, 1);
+        }
         dragDropController_.EndExternalDrag();
         EndDragSession();
         *effect = selected != DROPEFFECT_NONE &&

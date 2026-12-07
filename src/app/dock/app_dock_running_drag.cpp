@@ -445,7 +445,7 @@ bool DesktopApp::PinDockRunningTarget(const std::wstring& runningKey,
                 NormalizeDockRecycleBinPosition();
                 InvalidateDockContainers();
             }
-            else
+            else if (!runningKey.empty())
             {
                 const auto cacheKey = snowdesktop::dock_refresh_cache::SourceKey(key, path);
                 const auto cached = dockAppIdentityCache_.Read(cacheKey, stamp);

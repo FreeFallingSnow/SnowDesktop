@@ -190,6 +190,9 @@ std::wstring DesktopApp::GetCurrentDragTargetHint(
     const auto* target = dragSession_.TargetContainer();
     const auto region = dragSession_.TargetRegion();
     if (!target || region == HitRegion::None || region == HitRegion::Blocked) return {};
+    if (dragDropController_.IsExternalDragActive() &&
+        dragDropController_.ExternalSummary().applicationShortcut && dynamic_cast<const DockContainer*>(target))
+        return _LW("core.dock.release_dock_map_full");
     auto* slot = dragSession_.TargetSlot();
     if (region == HitRegion::Handoff)
     {

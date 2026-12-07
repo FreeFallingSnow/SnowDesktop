@@ -132,7 +132,20 @@ DesktopApp::CaptureExternalSlotDestination(POINT point, DWORD keyState)
 bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSource& source,
     DropPreviewList preview, FileOperationCompletion completion, bool synchronously)
 {
-    if (exitRequested_ || preview.landings.empty()) return false;
+    if (exitRequested_) return false;
+    if (preview.pinMaterializedItemsToDock)
+    {
+        if (source.targetId.empty()) return false;
+        DockRunningPinTarget target;
+        target.entry.name = source.name;
+        target.entry.absolutePidl.reset(ILCloneFull(
+            reinterpret_cast<PCIDLIST_ABSOLUTE>(source.targetId.data())));
+        // Start has a Shell target but no running window to adopt.
+        const bool pinned = PinDockRunningTarget({}, target, preview.dockInsertIndex, preview.dockSection);
+        if (completion) completion(pinned);
+        return pinned;
+    }
+    if (preview.landings.empty()) return false;
     const std::filesystem::path directory = snowdesktop::desktop_source::Directory();
     if (directory.empty()) return false;
 
@@ -449,16 +462,18 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
         FileOperationCompletion finished, bool synchronously) {
         // Expand the provisional read indicator into the exact source batch.
         TakeFileDropVisual(readVisual);
-        if (desktopApplicationDrop && !input.owned && !input.copyOnly)
+        if ((desktopApplicationDrop || destination.preview.pinMaterializedItemsToDock) &&
+            !input.owned && !input.copyOnly)
         {
             if (const auto application = content::ResolveApplicationSource(input.paths))
             {
                 // The application stays in Start even when the source also
                 // advertises the file-move effect.
-                *committedEffect = (*committedEffect & DROPEFFECT_MOVE) != 0
-                    ? DROPEFFECT_NONE
-                    : snowdesktop::ole_drag_rules::ChooseDropEffect(0,
-                        allowedEffects & (DROPEFFECT_LINK | DROPEFFECT_COPY), DROPEFFECT_LINK);
+                if (desktopApplicationDrop)
+                    *committedEffect = (*committedEffect & DROPEFFECT_MOVE) != 0
+                        ? DROPEFFECT_NONE
+                        : snowdesktop::ole_drag_rules::ChooseDropEffect(0,
+                            allowedEffects & (DROPEFFECT_LINK | DROPEFFECT_COPY), DROPEFFECT_LINK);
                 return *committedEffect != DROPEFFECT_NONE &&
                     CommitExternalApplicationShortcut(*application, destination.preview,
                         std::move(finished), synchronously);

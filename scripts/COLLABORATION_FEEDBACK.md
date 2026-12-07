@@ -239,6 +239,8 @@
 
 ### CF-011 独立检查等待共享编辑屏障
 
+- **开始菜单拖入 Dock 错过共同批次（2026-12-07）**：Task `start-menu-dock-drop` 的 `begin` 返回 `Waiting for batch d41ab8c0ebe54b25a7426f6182ec56c6: editing phase; editing peers collection-last-row-title-overflow`。沿用原前台会话，在等待期间核对外部 OLE 路由和 Dock 固定流程，随后进入批次 `6a2ee9e3c4474e438454d802f3e739e3`。前批次仍持有未提交的 `src/core/dock.cpp`，本任务在现有的 Dock 拖入路由中处理落点。未为等待另行配置或编译，封口行为维持现状。
+
 - **联合毛玻璃续修等待封闭批次（2026-12-02）**：Task `task-3fcaf2f75309417197b67efa82bcd410` 的 `begin` 返回 `Waiting for batch 650c8f82d3fd49efa16a33a4965c3e1e: editing phase; editing peers collection-widget-storage-dec02.`。源码确认协议 v4 已封闭成员，先在任务忽略目录准备补丁并核对合成 API，原等待进程随后进入批次 `bd07227421644e79825e2c76773f380c`。本任务的 `scripts/test.bat list` 同样提示检出缺少 `BUILD_TESTING` 清单，改用既有回执与 CMake 声明确认测试。沿用共同批次完成后续验证，未为等待或清单另行配置、编译或重复提交。
 
 - **宿主预检包含仍在编辑的同行路径（2026-11-20）**：Task `statusbar-metric-reorder`、批次 `291917aceadd426ebfb021a72d04440b` 修订 0 的 `ready-and-wait` 在轻量检查 `900c47332e4b4569b09ba6697fecd33d` 报 `widgets/snowdesktop-lua-widget/library/snowdesktop-v2.lua:3015: new blank line at EOF.`。本任务两处认领路径的 `git diff --check` 已通过，同批 Lua 文件仍在编辑。首次失败未启动 Run，保留原批次等待路径修正。后续可评估就绪时先检查各自认领路径，再在共同冻结时检查完整差异。
@@ -712,6 +714,8 @@
 - **下一步**：提供明确指定当前 Run 和目标备份的回退入口。沿用输出租约，校验文件与当前激活身份，保留用户数据、启动状态和独立回退回执。
 
 ### CF-033 候选重编已知失败的共享源码
+
+- **开始菜单拖入 Dock 续证（2026-12-07）**。批次 `d41ab8c0ebe54b25a7426f6182ec56c6` / Run `0e9c0a937350488fbe53c394fa1999cb` 与 `start-menu-dock-drop` 批次 `6a2ee9e3c4474e438454d802f3e739e3` / Run `77f79c421ca9493eaffedc565bafd416` 的产品日志均在 `app_item_sorting.cpp:238` 报 `_LW` 未声明（C3861）。两个失败输入的文件摘要未比对。归属任务已补 `common/l10n.h`，问题交接 `b408e12c64144454884267767321598d`。尝试合并续修时，归属批次 `3068ab075a374a268005286da345640b` 已冻结并在编译，Dock 拖放任务的续修 `18a3af3a9bcb4624abf45566f4d4c5ec` 保留原验证需求。
 
 - **触屏菜单编译续证（2026-12-04）**。批次 `d6189ad122f44be4bab18279e430ec92` 的 Run `ea2530af4f9e4e588b2022cb41bb2cfd` 与 PDB 提示 Task `task-5a28870ba288499bb11b01f19817827f` 的批次 `4f961572437c4d58bd91acf9daa55848` 修订 0、Run `4582328423734cc79ad7e1ea12e3b2c8`，都在 `src/ui/menu/modern_menu.cpp:81` 和第 85 行报 C2513、C2678。冻结清单中该文件 SHA-256 同为 `58c03d2ed14237a038972d80ad0f2a46522e266b3e45cbdab617ea28a8260319`。第二批未能运行设置宿主测试，交接记录 `437b0200083c403f9cb213eb88ad2c1e`。菜单认领人已重命名与 Windows 宏冲突的 `near`，共享续修 Run `fcc3ba11f85c488e81344d8ffdbb1c5c` 的冻结输入含修正后的菜单和同字节的 PDB 设置改动。复用该 Run 核对结果，避免为同一改动另开编译。原始诊断保留在各批次产品日志。
 
