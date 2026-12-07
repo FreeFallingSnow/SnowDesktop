@@ -1,7 +1,6 @@
 #pragma once
 
 #include <windows.h>
-#include "common/constants.h"
 
 namespace snowdesktop
 {
@@ -16,22 +15,11 @@ public:
         Restored,
         MissingListView,
         WaitingForVisibility,
-        ShowFailed
+        ShowFailed,
+        ShowSettingNotEnabled
     };
 
-    void Hide(HWND listView) noexcept
-    {
-        restorePending_ = false;
-        if (!listView || !IsWindow(listView)) return;
-        const bool marked = GetPropW(listView, kHiddenBySnowDesktopProp) != nullptr;
-        if (!(GetWindowLongPtrW(listView, GWL_STYLE) & WS_VISIBLE) && !marked)
-            return;
-        // Do not hide a window without leaving recovery evidence behind.
-        if (!SetPropW(listView, kHiddenBySnowDesktopProp, reinterpret_cast<HANDLE>(1)))
-            return;
-        hiddenByUs_ = true;
-        ShowWindow(listView, SW_HIDE);
-    }
+    void Hide(HWND listView) noexcept;
 
     void RequestRestore(bool force = false) noexcept
     {
@@ -41,28 +29,8 @@ public:
     bool RestorePending() const noexcept { return restorePending_; }
 
     // The caller discovers the current Explorer desktop on every attempt.
-    // Missing windows and hidden ancestors retain the request for the next poll.
-    RestoreResult TryRestore(HWND listView) noexcept
-    {
-        const bool valid = listView && IsWindow(listView);
-        const bool marked = valid && GetPropW(listView, kHiddenBySnowDesktopProp) != nullptr;
-        if (!restorePending_ && !marked) return RestoreResult::NoRequest;
-        restorePending_ = true;
-        if (!valid) return RestoreResult::MissingListView;
-        // Explorer has a different input queue. Post the request so a busy
-        // Shell cannot block shutdown; a later observation acknowledges it.
-        if (!IsWindowVisible(listView) && !SetWindowPos(listView, nullptr, 0, 0, 0, 0,
-                SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE |
-                    SWP_ASYNCWINDOWPOS))
-            return RestoreResult::ShowFailed;
-        if (!IsWindowVisible(listView))
-            return RestoreResult::WaitingForVisibility;
-        RedrawWindow(listView, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
-        RemovePropW(listView, kHiddenBySnowDesktopProp);
-        hiddenByUs_ = false;
-        restorePending_ = false;
-        return RestoreResult::Restored;
-    }
+    // Keep the request pending until the layer is visible and its Shell setting is enabled.
+    RestoreResult TryRestore(HWND listView) noexcept;
 
     // Exit and the standalone recovery command have no future host timer.
     // Rediscover on each retry and stop within the caller's finite budget.

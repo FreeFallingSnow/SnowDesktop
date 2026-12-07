@@ -1978,6 +1978,8 @@ private:
     bool HandlePageNavClick(POINT point);
     /** @brief 按名称、类型、修改日期或大小对自由桌面图标排序。 */
     void SortIcons(int mode, bool ascending);
+    bool CanArrangeNativeDesktop() const;
+    void ArrangeNativeDesktopFromSoftwareLayout();
     /**
      * @brief 对指定部件的内容进行排序。
      * @param widgetIndex 部件索引

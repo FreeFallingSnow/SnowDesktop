@@ -207,6 +207,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/lifecycle/app_message_dispatch.cpp
     src/shell/shell_context_menu_site.cpp
     src/shell/shell_new_menu.h
+    src/desktop/explorer_icon_visibility.cpp
     src/desktop/windows_desktop_layout.cpp
     src/desktop/window_edge_reveal.cpp
     src/shell/shell_launch_worker.cpp

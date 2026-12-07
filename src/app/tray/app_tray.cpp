@@ -17,6 +17,7 @@
 
 namespace
 {
+constexpr UINT kTrayArrangeNativeDesktop = 40015;
 
 thread_local HWND desktopIconRefreshMenu = nullptr;
 
@@ -209,6 +210,7 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     const bool nativeActive = !customDesktopVisible_;
+    const bool offerNativeArrange = nativeActive && !generalSettings_.softwareDesktopEnabled;
     {
         const std::wstring modeLabel = statusLabel(
             _LW("app.interact.desktop_mode"),
@@ -217,6 +219,9 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
         AppendMenuW(menu, MF_STRING, kTrayToggleDesktopMode,
             modeLabel.c_str());
     }
+    if (offerNativeArrange)
+        AppendMenuW(menu, MF_STRING | (CanArrangeNativeDesktop() ? MF_ENABLED : MF_GRAYED),
+            kTrayArrangeNativeDesktop, _LW("app.interact.arrange_native_desktop"));
 
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kTraySettingsCommand, _LW("app.menu.settings"));
@@ -236,6 +241,8 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     }
     SetMenuItemIcon(menu, kTrayToggleDesktopMode,
         nativeActive ? L"" : L"");
+    if (offerNativeArrange)
+        SetMenuItemIcon(menu, kTrayArrangeNativeDesktop, L"\uF0DC");
     SetMenuItemIcon(menu, kTraySettingsCommand, L"");
     SetMenuItemIcon(menu, kTrayRestartExplorerCommand, L"");
     SetMenuItemIcon(menu, kTrayRestartCommand, L"");
@@ -278,6 +285,9 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     {
     case kTrayToggleDesktopMode:
         SetSoftwareDesktopEnabled(!customDesktopVisible_, true);
+        break;
+    case kTrayArrangeNativeDesktop:
+        ArrangeNativeDesktopFromSoftwareLayout();
         break;
     case kTraySettingsCommand:
         ShowSettingsWindow();

@@ -1,6 +1,9 @@
 #include "app/app.h"
 #include "grid_geometry.h"
+#include "common/l10n.h"
 #include "common/utils.h"
+#include "desktop/windows_desktop_layout.h"
+#include "diagnostics/debug_profile.h"
 #include "layout/folder_sort_rules.h"
 #include "layout/list_detail_rules.h"
 #include "app/lifecycle/startup_diagnostics.h"
@@ -9,10 +12,12 @@
 #include "layout/grid_occupancy.h"
 #include "shell/item_sort_metadata.h"
 #include "settings/control_native_widget_settings.h"
+#include "platform/operation_feedback.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cwchar>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -156,6 +161,95 @@ void DesktopApp::SortIcons(int mode, bool ascending)
     if (!fillGaps) LayoutItems();
     SaveLayoutSlots();
     InvalidateRect(hwnd_, nullptr, TRUE);
+}
+
+bool DesktopApp::CanArrangeNativeDesktop() const
+{
+    return !customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled &&
+        desktopItemsReady_ && !exitRequested_ &&
+        !explorerIconVisibility_.RestorePending() && !snowdesktop::debug_profile::Enabled();
+}
+
+void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout()
+{
+    if (!CanArrangeNativeDesktop()) return;
+    const auto cellOrder = [this](const GridCell& cell) {
+        const auto page = std::ranges::find(savedPageIds_, cell.pageId);
+        return std::tuple{page - savedPageIds_.begin(), cell.column, cell.row};
+    };
+    std::vector<const DesktopItem*> loose;
+    for (const auto& item : items_)
+        if (!item.parsingName.empty() && item.gridCell.pageId != kDockPageId && !IsItemInAnyWidget(item))
+            loose.push_back(&item);
+    std::ranges::stable_sort(loose, {}, [&](const auto* item) { return cellOrder(item->gridCell); });
+
+    std::vector<const DesktopWidget*> collections, files;
+    for (const auto& widget : widgets_)
+    {
+        if (widget.gridCell.pageId.empty() || widget.gridCell.pageId == kDockPageId ||
+            widget.barPlacement.ReplacesDesktop() || IsGroupedWidget(widget))
+            continue;
+        if (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::CollectionGroup)
+            collections.push_back(&widget);
+        else if (widget.type == DesktopWidgetType::FileCategories ||
+            widget.type == DesktopWidgetType::FolderMapping || widget.type == DesktopWidgetType::FileGroup)
+            files.push_back(&widget);
+    }
+    const auto widgetOrder = [&](const auto* widget) { return cellOrder(widget->gridCell); };
+    std::ranges::stable_sort(collections, {}, widgetOrder);
+    std::ranges::stable_sort(files, {}, widgetOrder);
+
+    std::vector<std::wstring> names;
+    for (const auto* item : loose) names.push_back(item->parsingName);
+    const auto appendKey = [&](const std::wstring& key) {
+        const auto index = FindItemIndexByKey(key);
+        if (index < items_.size() && !items_[index].parsingName.empty())
+            names.push_back(items_[index].parsingName);
+    };
+    const auto appendMembers = [&](const DesktopWidget& widget) {
+        if (widget.type == DesktopWidgetType::FolderMapping)
+        {
+            if (!widget.sourceDesktopItemKey.empty()) appendKey(widget.sourceDesktopItemKey);
+            for (const auto& entry : widget.folderEntries)
+                if (!entry.fullPath.empty()) names.push_back(entry.fullPath);
+        }
+        else if (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories)
+        {
+            for (const auto& key : widget.itemKeys) appendKey(key);
+        }
+    };
+    const auto appendWidget = [&](const DesktopWidget* widget) {
+        if (!IsGroupWidgetType(widget->type))
+        {
+            appendMembers(*widget);
+            return;
+        }
+        for (const auto& id : widget->childWidgetIds)
+            if (const auto index = FindWidgetIndexById(id); index < widgets_.size())
+                appendMembers(widgets_[index]);
+    };
+    for (const auto* widget : collections) appendWidget(widget);
+    for (const auto* widget : files) appendWidget(widget);
+
+    const auto report = [this](HRESULT result) {
+        if (result == S_OK || exitRequested_) return;
+        const auto* key = result == S_FALSE
+            ? "app.interact.arrange_native_desktop_auto" : "app.interact.arrange_native_desktop_failed";
+        snowdesktop::operation_feedback::ShowMessageBox(
+            controlHwnd_ ? controlHwnd_ : hwnd_, _LW(key), L"SnowDesktop", MB_OK | MB_ICONWARNING);
+    };
+    if (names.empty())
+    {
+        report(E_FAIL);
+        return;
+    }
+    const HWND receiver = controlHwnd_ ? controlHwnd_ : hwnd_;
+    if (!shellModelWork_.Submit(L"arrange-native-desktop", [names = std::move(names)]() -> std::optional<HRESULT> {
+        return snowdesktop::windows_desktop_layout::ArrangeIcons(names);
+    }, [report](const std::optional<HRESULT>& result) {
+        report(result.value_or(E_FAIL));
+    }, receiver, kBackgroundShellReadyMessage))
+        report(E_FAIL);
 }
 
 /**

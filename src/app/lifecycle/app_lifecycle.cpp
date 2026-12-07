@@ -206,7 +206,7 @@ void DesktopApp::HideExplorerIcons()
  * @brief 恢复显示资源管理器桌面图标
  *
  * 重新查找 Explorer 当前的图标层；切回原生桌面时明确请求显示图标。
- * 确认图标层可见后才清除恢复请求，窗口重建期间由宿主监视器继续处理。
+ * 确认图标层可见且 Explorer 的显示开关已开启后才清除恢复请求。
  */
 void DesktopApp::RestoreExplorerIcons(bool force)
 {
@@ -231,6 +231,7 @@ void DesktopApp::RestoreExplorerIcons(bool force)
     case Result::MissingListView: outcome = L"missing-list-view"; break;
     case Result::WaitingForVisibility: outcome = L"waiting-for-visibility"; break;
     case Result::ShowFailed: outcome = L"show-failed"; break;
+    case Result::ShowSettingNotEnabled: outcome = L"show-setting-not-enabled"; break;
     default: break;
     }
     const HWND viewParent = desktop.defView ? GetAncestor(desktop.defView, GA_PARENT) : nullptr;
@@ -248,7 +249,7 @@ void DesktopApp::RestoreExplorerIconsOnExit()
     if (!explorerIconVisibility_.RestoreWhenReady(
             [] { return FindDesktopWindows().listView; }))
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
-            L"Explorer icon restoration incomplete at exit: current desktop layer is not visible",
+            L"Explorer icon restoration incomplete at exit: visibility or Shell setting not restored",
             DiagnosticLogLevel::Warning);
 }
 
