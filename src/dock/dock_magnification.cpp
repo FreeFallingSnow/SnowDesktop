@@ -253,7 +253,18 @@ public:
         location = std::clamp(location, 0.f, static_cast<float>(profiles_.size() - 1));
         const auto first = static_cast<size_t>(location);
         const auto second = std::min(first + 1, profiles_.size() - 1);
-        const float blend = SmoothStep(location - static_cast<float>(first));
+        if (first == second) return profiles_[first].Before(boundary);
+        const float progress = location - static_cast<float>(first);
+        const float middle = handoffMix_[first];
+        const float tangent = 3.f * middle * (1.f - middle);
+        const bool after = progress >= .5f;
+        const float phase = after ? 2.f * progress - 1.f : 2.f * progress;
+        const float rest = 1.f - phase;
+        // Meet at equal height with a shared tangent. Symmetric profiles still
+        // use the original SmoothStep as the pointer crosses their boundary.
+        const float blend = after
+            ? std::lerp(middle, 1.f, SmoothStep(phase)) + tangent * phase * rest * rest
+            : middle * SmoothStep(phase) - tangent * phase * phase * rest;
         return std::lerp(profiles_[first].Before(boundary), profiles_[second].Before(boundary), blend);
     }
 
@@ -265,6 +276,7 @@ private:
         const size_t count = widths_.size();
         const double budget = kLegacyTotals[std::min(count, cellsPerProfile)];
         profiles_.clear();
+        handoffMix_.clear();
         for (size_t focus = 0; focus < count; ++focus)
             profiles_.push_back({focus < 2 ? 0 : focus - 2, std::min(count, focus + 3)});
 
@@ -410,6 +422,18 @@ private:
                 }
                 profile.prefix[profile.last - profile.first] = 1.f;
             }
+            const auto height = [&](size_t focus, size_t cell) {
+                const auto& profile = profiles_[focus];
+                return (profile.Before(cell + 1) - profile.Before(cell)) / widths_[cell];
+            };
+            for (size_t right = 1; right < count; ++right)
+            {
+                const size_t left = right - 1;
+                const float leftLead = std::max(0.f, height(left, left) - height(left, right));
+                const float rightLead = std::max(0.f, height(right, right) - height(right, left));
+                const float difference = leftLead + rightLead;
+                handoffMix_.push_back(difference > 0.f ? leftLead / difference : .5f);
+            }
             return true;
         }
         return false;
@@ -419,6 +443,7 @@ private:
     bool ready_ = false;
     std::vector<float> widths_;
     std::vector<WaveProfile> profiles_;
+    std::vector<float> handoffMix_;
 };
 
 void PaintCompactWave(std::span<const TrackCell> cells, const VariableTrackOptions& options,
@@ -508,8 +533,8 @@ void PaintCompactWave(std::span<const TrackCell> cells, const VariableTrackOptio
         : focus + .5f * std::clamp((options.pointer - center) / std::max(.001f, right - center), 0.f, 1.f);
 
     // One rounded coordinate for each shared gap. Resolve the vertical growth
-    // from the unrounded scale, then constrain the pixel heights from the actual
-    // crest. Unequal shoulders can hand off the crest between the two hit regions.
+    // from the unrounded scale, then keep pixel rounding from shifting the
+    // calibrated crest into the neighbouring hit region.
     std::vector<LONG> growth(count);
     LONG startShift = std::lround(-leading);
     float previousShare = 0.f;
@@ -525,7 +550,8 @@ void PaintCompactWave(std::span<const TrackCell> cells, const VariableTrackOptio
         previousShare = share;
         startShift = endShift;
     }
-    const auto crest = static_cast<size_t>(std::ranges::max_element(growth) - growth.begin());
+    const size_t crest = legacy ? peakIndex :
+        static_cast<size_t>(std::ranges::max_element(growth) - growth.begin());
     for (size_t i = crest; i > 0; --i)
         growth[i - 1] = std::min(growth[i - 1], growth[i]);
     for (size_t i = crest + 1; i < count; ++i)
