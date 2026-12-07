@@ -604,9 +604,13 @@ HRESULT DesktopApp::HandleOleDragEnter(
     if (externalSummary.applicationShortcut)
         targetEffect = ApplicationShortcutEffect(GetDesktopGrid(), targetContainer,
             targetRegion, desktopIconsHidden_, keyState, *effect);
-    if (!externalDockMapping && !externalLogicalReference && targetEffect != DROPEFFECT_NONE)
+    const bool dockApplication = externalSummary.applicationShortcut &&
+        IsDockApplicationInsertion(targetContainer, targetRegion);
+    if (!dockApplication && !externalDockMapping && !externalLogicalReference && targetEffect != DROPEFFECT_NONE)
         mods = static_cast<int>(snowdesktop::ole_drag_rules::ModifiersForDropEffect(targetEffect));
-    if (externalDockMapping)
+    if (dockApplication)
+        dragSession_.UpdateActionFromMods(mods & MK_CONTROL);
+    else if (externalDockMapping)
         dragSession_.UpdateActionFromMods(
             DropActionToMods(
                 snowdesktop::dock_drop_rules::
@@ -734,9 +738,12 @@ HRESULT DesktopApp::HandleOleDragOver(
     if (applicationShortcut)
         targetEffect = ApplicationShortcutEffect(GetDesktopGrid(), targetContainer,
             targetRegion, desktopIconsHidden_, keyState, *effect);
-    if (!externalDockMapping && !externalLogicalReference && targetEffect != DROPEFFECT_NONE)
+    const bool dockApplication = applicationShortcut && IsDockApplicationInsertion(targetContainer, targetRegion);
+    if (!dockApplication && !externalDockMapping && !externalLogicalReference && targetEffect != DROPEFFECT_NONE)
         mods = static_cast<int>(snowdesktop::ole_drag_rules::ModifiersForDropEffect(targetEffect));
-    if (externalDockMapping)
+    if (dockApplication)
+        dragSession_.UpdateActionFromMods(mods & MK_CONTROL);
+    else if (externalDockMapping)
         dragSession_.UpdateActionFromMods(
             DropActionToMods(
                 snowdesktop::dock_drop_rules::
@@ -886,6 +893,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
         PresentOleDragInteractionFrame();
         return S_OK;
     }
+    const auto dockApplicationAction = DropActionFromMods(static_cast<int>(keyState & MK_CONTROL));
     const auto completeApplicationDrop = [&](const content::ApplicationSource& application) {
         auto* target = dragSession_.TargetContainer();
         const auto region = dragSession_.TargetRegion();
@@ -898,6 +906,7 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
             if (IsDockApplicationInsertion(target, region))
             {
                 auto* dock = static_cast<DockContainer*>(target);
+                preview.action = dockApplicationAction;
                 preview.pinMaterializedItemsToDock = true;
                 preview.dockInsertIndex = dock->GetDropInsertIndex(dragSession_.TargetSlot(), region);
                 if (dockSettings_.freeItemOrder) preview.dockSection = dock->GetSectionAtPoint(clientPoint);
@@ -1128,7 +1137,10 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
 
     if (auto destination = CaptureExternalSlotDestination(clientPoint, keyState))
     {
-        if (forceCopyDrop && !destination->preview.pinMaterializedItemsToDock)
+        // Preserve the release modifier if delayed paths turn out to be an AppsFolder ID.
+        if (destination->preview.pinMaterializedItemsToDock)
+            destination->preview.action = dockApplicationAction;
+        else if (forceCopyDrop)
         {
             destination->preview.action = DropAction::Copy;
             destination->volumeDefault = false;

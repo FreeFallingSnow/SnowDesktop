@@ -141,7 +141,8 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
         target.entry.absolutePidl.reset(ILCloneFull(
             reinterpret_cast<PCIDLIST_ABSOLUTE>(source.targetId.data())));
         // Start has a Shell target but no running window to adopt.
-        const bool pinned = PinDockRunningTarget({}, target, preview.dockInsertIndex, preview.dockSection);
+        const bool pinned = PinDockRunningTarget({}, target, preview.dockInsertIndex,
+            preview.dockSection, preview.action == DropAction::Copy);
         if (completion) completion(pinned);
         return pinned;
     }
@@ -483,6 +484,8 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
         // replacement group or detached child cannot receive a pending drop.
         if (!activationGroupId.empty() && !resolveActivationGroup()) return false;
         auto resolved = destination;
+        if (resolved.preview.pinMaterializedItemsToDock)
+            resolved.preview.action = DropAction::Link;
         if (!insertionAnchor.empty())
         {
             const auto index = FindWidgetIndexById(destination.widgetId);
