@@ -196,21 +196,22 @@ void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen)
             loose.push_back(&item);
     std::ranges::stable_sort(loose, {}, [&](const auto* item) { return cellOrder(item->gridCell); });
 
-    std::vector<bool> desktopSources(widgets_.size());
+    std::vector<bool> sourceWidgets(widgets_.size());
     for (size_t index = 0; index < widgets_.size(); ++index)
     {
         const auto& widget = widgets_[index];
-        if (widget.gridCell.pageId.empty() || widget.gridCell.pageId == kDockPageId ||
-            widget.barPlacement.ReplacesDesktop() || IsGroupedWidget(widget))
+        const bool onDesktop = !widget.gridCell.pageId.empty() && widget.gridCell.pageId != kDockPageId &&
+            !widget.barPlacement.ReplacesDesktop();
+        if (IsGroupedWidget(widget) || (!onDesktop && !IsDockExclusiveWidgetId(widget.id)))
             continue;
         if (!IsGroupWidgetType(widget.type))
         {
-            desktopSources[index] = true;
+            sourceWidgets[index] = true;
             continue;
         }
         for (const auto& id : widget.childWidgetIds)
             if (const auto childIndex = FindWidgetIndexById(id); childIndex < widgets_.size())
-                desktopSources[childIndex] = true;
+                sourceWidgets[childIndex] = true;
     }
 
     std::vector<std::vector<std::wstring>> groups(1);
@@ -226,7 +227,7 @@ void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen)
 
     for (const auto index : GetQuickNavigationCollectionIndices())
     {
-        if (!desktopSources[index]) continue;
+        if (!sourceWidgets[index]) continue;
 
         const auto& widget = widgets_[index];
         auto& names = groups.emplace_back();
