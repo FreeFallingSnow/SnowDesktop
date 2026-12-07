@@ -3155,7 +3155,7 @@
   "app.windowOperation.closeFailed": "未能关闭窗口。",
   "app.windowOperation.configureFailed": "未能配置窗口交互增强。",
   "app.windowOperation.revokeFailed": "未能撤销窗口交互增强的授权。",
-  "app.interact.arrange_native_desktop": "按软件桌面顺序整理图标",
+  "app.interact.arrange_native_desktop": "按 SnowDesktop 布局整理图标",
   "app.interact.arrange_native_desktop_failed": "未能整理原生桌面图标。",
   "app.interact.arrange_native_desktop_auto": "请先在原生桌面的「查看」菜单中关闭「自动排列图标」，然后重试。",
   "app.interact.arrange_native_desktop_advanced": "高级",

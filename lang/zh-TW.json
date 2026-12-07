@@ -3155,7 +3155,7 @@
   "app.windowOperation.closeFailed": "無法關閉視窗。",
   "app.windowOperation.configureFailed": "無法設定視窗互動增強功能。",
   "app.windowOperation.revokeFailed": "無法撤銷視窗互動增強功能的授權。",
-  "app.interact.arrange_native_desktop": "依軟體桌面的順序整理圖示",
+  "app.interact.arrange_native_desktop": "依 SnowDesktop 配置整理圖示",
   "app.interact.arrange_native_desktop_failed": "無法整理原生桌面圖示。",
   "app.interact.arrange_native_desktop_auto": "請先在原生桌面的「檢視」選單中關閉「自動排列圖示」，再試一次。",
   "app.interact.arrange_native_desktop_advanced": "進階",
