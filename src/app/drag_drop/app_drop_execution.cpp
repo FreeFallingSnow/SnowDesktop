@@ -463,6 +463,15 @@ bool DesktopApp::ExecuteInternalDropPlan(const DragSourceList& sourceList,
                     groupData->childWidgetIds.end())
                 targetWidget = collectionGroupProxy;
         }
+        std::unique_ptr<Widget> closedWidgetView;
+        if (!targetWidget && !preview.targetContainer &&
+            (preview.targetWidget->type == DesktopWidgetType::Collection ||
+                preview.targetWidget->type == DesktopWidgetType::FileCategories))
+        {
+            // A closed Dock collection can accept an existing desktop item through its model.
+            closedWidgetView = CreateWidget(preview.targetWidget, this);
+            targetWidget = dynamic_cast<WidgetContainer*>(closedWidgetView.get());
+        }
         if (!targetWidget) return false;
 
         if ((sourceList.hasCollectionGroupEntries &&

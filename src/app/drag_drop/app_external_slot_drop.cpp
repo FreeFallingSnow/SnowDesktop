@@ -189,11 +189,12 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
     DropPreviewList preview, FileOperationCompletion completion, bool synchronously)
 {
     if (exitRequested_) return false;
+    if (!preview.pinMaterializedItemsToDock && preview.landings.empty()) return false;
+    // Match again on release in case the desktop model changed during hover.
+    const auto existing = snowdesktop::FindDesktopApplicationShortcut(source, items_, collectedKeysCache_);
     if (preview.pinMaterializedItemsToDock)
     {
-        // Match again on release in case the desktop model changed during hover.
-        if (const auto existing = snowdesktop::FindDesktopApplicationShortcut(source, items_, collectedKeysCache_);
-            !existing.empty())
+        if (!existing.empty())
         {
             const bool pinned = AddMaterializedItemsToDock(
                 {existing}, preview.dockInsertIndex, true, preview.dockSection);
@@ -216,7 +217,11 @@ bool DesktopApp::CommitExternalApplicationShortcut(const content::ApplicationSou
         if (completion) completion(pinned);
         return pinned;
     }
-    if (preview.landings.empty()) return false;
+    if (!existing.empty())
+    {
+        if (completion) completion(true);
+        return true;
+    }
     const auto path = ReserveShortcutPath(snowdesktop::desktop_source::Directory(),
         SanitizeShortcutFileStem(source.name), pendingDesktopMaterializedPaths_);
     if (path.empty()) return false;
@@ -600,6 +605,48 @@ DWORD DesktopApp::DropExternalSlotContent(IDataObject* dataObject,
         {
             *committedEffect = snowdesktop::dock_drop_rules::ChooseExternalMappingEffect(allowedEffects);
             if (*committedEffect == DROPEFFECT_NONE) return false;
+
+            if (resolved.preview.targetKind == DropTargetKind::KeyedWidget && !resolved.widgetId.empty() &&
+                resolved.widgetType != DesktopWidgetType::LuaScript)
+            {
+                const auto widgetIndex = FindWidgetIndexById(resolved.widgetId);
+                if (widgetIndex >= widgets_.size()) return false;
+                auto& widget = widgets_[widgetIndex];
+                if (widget.type != resolved.widgetType || widget.sourceFolderPath != resolved.folderPath)
+                    return false;
+
+                content::Paths members;
+                for (const auto& key : widget.itemKeys)
+                    if (const auto index = FindItemIndexByKey(key); index < items_.size())
+                        members.push_back(items_[index].parsingName);
+                if (!content::FindMatchingApplicationShortcut(*application, members).empty())
+                {
+                    completed(true);
+                    return true;
+                }
+
+                const auto existing = snowdesktop::FindDesktopApplicationShortcut(*application, items_, collectedKeysCache_);
+                const auto itemIndex = FindItemIndexByKey(existing);
+                if (!existing.empty() && itemIndex < items_.size())
+                {
+                    // The Shell source stays in Start. The collection receives the existing desktop item.
+                    DragSourceList sources;
+                    DragSourceEntry entry;
+                    entry.kind = DropSourceKind::DesktopIcon;
+                    entry.desktopKey = items_[itemIndex].layoutKey;
+                    entry.filePath = existing;
+                    entry.displayName = items_[itemIndex].name;
+                    sources.entries.push_back(std::move(entry));
+                    auto preview = resolved.preview;
+                    preview.action = DropAction::Move;
+                    preview.fileBacked = false;
+                    preview.targetWidget = &widget;
+                    preview.landings = {DropLanding{.kind = DropLandingKind::WidgetIndex,
+                        .cell = widget.gridCell, .insertIndex = preview.insertIndex,
+                        .widget = &widget, .widgetId = widget.id}};
+                    return ExecuteDropPipeline(sources, preview, std::move(completed), synchronously, result);
+                }
+            }
 
             // Feed a real shortcut into the same component placement as a file
             // drop. The staged copy lives until the destination finishes.
