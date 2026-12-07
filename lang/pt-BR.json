@@ -3162,5 +3162,8 @@
   "app.interact.arrange_native_desktop_by_rows": "Organizar por linhas",
   "app.interact.arrange_native_desktop_by_columns": "Organizar por colunas",
   "app.interact.arrange_native_desktop_new_row": "Iniciar cada grupo em uma nova linha",
-  "app.interact.arrange_native_desktop_new_column": "Iniciar cada grupo em uma nova coluna"
+  "app.interact.arrange_native_desktop_new_column": "Iniciar cada grupo em uma nova coluna",
+  "app.interact.clear_native_layout": "Limpar o layout da área de trabalho nativa…",
+  "app.interact.clear_native_layout_confirm": "Limpar as posições salvas dos ícones da área de trabalho do Windows e reiniciar o Explorador de Arquivos? A área de trabalho e a barra de tarefas desaparecerão por alguns instantes.",
+  "app.interact.clear_native_layout_failed": "Não foi possível limpar o layout da área de trabalho nativa e reiniciar o Explorador de Arquivos."
 }

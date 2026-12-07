@@ -3162,5 +3162,8 @@
   "app.interact.arrange_native_desktop_by_rows": "Zeilenweise anordnen",
   "app.interact.arrange_native_desktop_by_columns": "Spaltenweise anordnen",
   "app.interact.arrange_native_desktop_new_row": "Jede Gruppe in einer neuen Zeile",
-  "app.interact.arrange_native_desktop_new_column": "Jede Gruppe in einer neuen Spalte"
+  "app.interact.arrange_native_desktop_new_column": "Jede Gruppe in einer neuen Spalte",
+  "app.interact.clear_native_layout": "Natives Desktoplayout löschen…",
+  "app.interact.clear_native_layout_confirm": "Gespeicherte Positionen der Windows-Desktopsymbole löschen und den Datei-Explorer neu starten? Der Desktop und die Taskleiste werden kurz ausgeblendet.",
+  "app.interact.clear_native_layout_failed": "Das native Desktoplayout konnte nicht gelöscht und der Datei-Explorer nicht neu gestartet werden."
 }

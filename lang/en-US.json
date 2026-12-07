@@ -3162,5 +3162,8 @@
   "app.interact.arrange_native_desktop_by_rows": "Arrange by row",
   "app.interact.arrange_native_desktop_by_columns": "Arrange by column",
   "app.interact.arrange_native_desktop_new_row": "Start each group on a new row",
-  "app.interact.arrange_native_desktop_new_column": "Start each group in a new column"
+  "app.interact.arrange_native_desktop_new_column": "Start each group in a new column",
+  "app.interact.clear_native_layout": "Clear native desktop layout…",
+  "app.interact.clear_native_layout_confirm": "Clear the saved Windows desktop icon positions and restart File Explorer? The desktop and taskbar will briefly disappear.",
+  "app.interact.clear_native_layout_failed": "Could not clear the native desktop layout and restart File Explorer."
 }

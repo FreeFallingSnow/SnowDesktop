@@ -3162,5 +3162,8 @@
   "app.interact.arrange_native_desktop_by_rows": "Organizar por filas",
   "app.interact.arrange_native_desktop_by_columns": "Organizar por columnas",
   "app.interact.arrange_native_desktop_new_row": "Iniciar cada grupo en una fila nueva",
-  "app.interact.arrange_native_desktop_new_column": "Iniciar cada grupo en una columna nueva"
+  "app.interact.arrange_native_desktop_new_column": "Iniciar cada grupo en una columna nueva",
+  "app.interact.clear_native_layout": "Borrar la disposición del escritorio nativo…",
+  "app.interact.clear_native_layout_confirm": "¿Borrar las posiciones guardadas de los iconos del escritorio de Windows y reiniciar el Explorador de archivos? El escritorio y la barra de tareas desaparecerán brevemente.",
+  "app.interact.clear_native_layout_failed": "No se pudo borrar la disposición del escritorio nativo y reiniciar el Explorador de archivos."
 }

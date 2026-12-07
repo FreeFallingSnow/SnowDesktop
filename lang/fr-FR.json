@@ -3162,5 +3162,8 @@
   "app.interact.arrange_native_desktop_by_rows": "Organiser par ligne",
   "app.interact.arrange_native_desktop_by_columns": "Organiser par colonne",
   "app.interact.arrange_native_desktop_new_row": "Commencer chaque groupe sur une nouvelle ligne",
-  "app.interact.arrange_native_desktop_new_column": "Commencer chaque groupe dans une nouvelle colonne"
+  "app.interact.arrange_native_desktop_new_column": "Commencer chaque groupe dans une nouvelle colonne",
+  "app.interact.clear_native_layout": "Effacer la disposition du bureau natif…",
+  "app.interact.clear_native_layout_confirm": "Effacer les positions enregistrées des icônes du bureau Windows et redémarrer l’Explorateur de fichiers ? Le bureau et la barre des tâches disparaîtront brièvement.",
+  "app.interact.clear_native_layout_failed": "Impossible d’effacer la disposition du bureau natif et de redémarrer l’Explorateur de fichiers."
 }

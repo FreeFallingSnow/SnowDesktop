@@ -3162,5 +3162,8 @@
   "app.interact.arrange_native_desktop_by_rows": "행 단위로 정렬",
   "app.interact.arrange_native_desktop_by_columns": "열 단위로 정렬",
   "app.interact.arrange_native_desktop_new_row": "그룹마다 새 행에서 시작",
-  "app.interact.arrange_native_desktop_new_column": "그룹마다 새 열에서 시작"
+  "app.interact.arrange_native_desktop_new_column": "그룹마다 새 열에서 시작",
+  "app.interact.clear_native_layout": "기본 바탕 화면 배치 지우기…",
+  "app.interact.clear_native_layout_confirm": "Windows 바탕 화면의 저장된 아이콘 위치를 지우고 파일 탐색기를 다시 시작하시겠습니까? 바탕 화면과 작업 표시줄이 잠시 사라집니다.",
+  "app.interact.clear_native_layout_failed": "기본 바탕 화면 배치를 지우고 파일 탐색기를 다시 시작하지 못했습니다."
 }

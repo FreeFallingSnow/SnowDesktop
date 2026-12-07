@@ -3162,5 +3162,8 @@
   "app.interact.arrange_native_desktop_by_rows": "行ごとに並べる",
   "app.interact.arrange_native_desktop_by_columns": "列ごとに並べる",
   "app.interact.arrange_native_desktop_new_row": "グループごとに行を変える",
-  "app.interact.arrange_native_desktop_new_column": "グループごとに列を変える"
+  "app.interact.arrange_native_desktop_new_column": "グループごとに列を変える",
+  "app.interact.clear_native_layout": "標準デスクトップのレイアウトを消去…",
+  "app.interact.clear_native_layout_confirm": "Windows デスクトップに保存されたアイコンの配置を消去し、エクスプローラーを再起動しますか？ デスクトップとタスクバーが一時的に非表示になります。",
+  "app.interact.clear_native_layout_failed": "標準デスクトップのレイアウトの消去とエクスプローラーの再起動を完了できませんでした。"
 }

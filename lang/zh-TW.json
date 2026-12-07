@@ -3162,5 +3162,8 @@
   "app.interact.arrange_native_desktop_by_rows": "按列橫向排列",
   "app.interact.arrange_native_desktop_by_columns": "按欄縱向排列",
   "app.interact.arrange_native_desktop_new_row": "每組另起一列",
-  "app.interact.arrange_native_desktop_new_column": "每組另起一欄"
+  "app.interact.arrange_native_desktop_new_column": "每組另起一欄",
+  "app.interact.clear_native_layout": "清除原生桌面配置…",
+  "app.interact.clear_native_layout_confirm": "要清除 Windows 儲存的桌面圖示位置並重新啟動檔案總管嗎？桌面和工作列會短暫消失。",
+  "app.interact.clear_native_layout_failed": "無法完成清除原生桌面配置及重新啟動檔案總管的操作。"
 }
