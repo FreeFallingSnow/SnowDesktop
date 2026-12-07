@@ -567,9 +567,10 @@ void DesktopApp::DrawCollectionPopup(
             ctx, content, collectionPopupLightTheme_);
     }
     std::optional<snowdesktop::ScrollContentClip> scrollClip;
+    const float scrollFadeLength = static_cast<float>(ScaleWidgetCu(16.0f, popupMetrics.scale));
     if (fan) ctx->PushAxisAlignedClip(ToD2DRect(content), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     else scrollClip.emplace(ctx, collectionPopupScrollFadeCache_, content, popupScrollOffset_,
-        GetCollectionPopupContentHeight(widget, popupRect_, targetContent), static_cast<float>(ScaleWidgetCu(16.0f, popupMetrics.scale)));
+        GetCollectionPopupContentHeight(widget, popupRect_, targetContent), scrollFadeLength);
     const size_t popupItemCount = GetPopupItemCount(widget);
     const auto& pending = FileDropMemberLayout(widget, nullptr);
     const auto displayCount = pending.Count(popupItemCount);
@@ -772,6 +773,7 @@ void DesktopApp::DrawCollectionPopup(
                 DrawShortcutArrowOverlay(iconContext, iconRect, 1.0f);
         }, iconIdentity, custom ? custom : bitmap, pendingFile);
     };
+    std::vector<std::pair<size_t, RECT>> foregroundTitles;
     for (size_t i = firstItem; i < endItem; ++i)
     {
         RECT itemRect = GetCollectionPopupItemRect(popupRect_, i);
@@ -779,7 +781,8 @@ void DesktopApp::DrawCollectionPopup(
 
         if (widget.type == DesktopWidgetType::FolderMapping)
         {
-            FolderEntry& entry = dockFolderPopupWidget_.folderEntries[GetPopupFolderEntryIndex(widget, i)];
+            const size_t entryIndex = GetPopupFolderEntryIndex(widget, i);
+            FolderEntry& entry = dockFolderPopupWidget_.folderEntries[entryIndex];
             if (privatePreview)
             {
                 popupListRenderer.DrawPrivacyPlaceholder(ctx, itemRect, {}, entry.isDirectory);
@@ -823,6 +826,7 @@ void DesktopApp::DrawCollectionPopup(
                 entry.selected ? 2 : (hovered ? 1 : 0),
                 lightTheme,
                 titleLayers.drawWithItem);
+            if (titleLayers.drawInForeground) foregroundTitles.emplace_back(entryIndex, itemRect);
         }
         else
         {
@@ -896,39 +900,8 @@ void DesktopApp::DrawCollectionPopup(
                 titleLayers.drawWithItem, false,
                 (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories)
                     ? &widget : nullptr);
-        }
-    }
-    for (size_t i = firstItem; !privatePreview && i < endItem; ++i)
-    {
-        if (UsesCollectionPopupList(widget) || fan) break;
-        RECT itemRect = GetCollectionPopupItemRect(popupRect_, i);
-        if (itemRect.bottom <= content.top ||
-            itemRect.top >= content.bottom)
-            continue;
-        if (widget.type == DesktopWidgetType::FolderMapping)
-        {
-            FolderEntry& entry =
-                dockFolderPopupWidget_.folderEntries[GetPopupFolderEntryIndex(widget, i)];
-            if (!entry.selected) continue;
-            FolderEntryIcon icon(
-                &entry, dockFolderPopupContainer_.get(), this);
-            icon.DrawTitle(
-                ctx, itemRect, true, 1.0f,
-                collectionPopupLightTheme_);
-        }
-        else
-        {
-            const size_t itemIndex =
-                FindItemIndexByKey(popupKeys[i]);
-            if (itemIndex == static_cast<size_t>(-1) ||
-                !items_[itemIndex].selected)
-                continue;
-            DesktopIcon icon(&items_[itemIndex], nullptr, this, true);
-            icon.DrawTitle(
-                ctx, itemRect, true, 1.0f,
-                collectionPopupLightTheme_,
-                (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories)
-                    ? &widget : nullptr);
+            if (titleLayers.drawInForeground && !privatePreview)
+                foregroundTitles.emplace_back(itemIndex, itemRect);
         }
     }
     if (fan)
@@ -975,6 +948,29 @@ void DesktopApp::DrawCollectionPopup(
     drawPreviewMarquee();
     if (fan) ctx->PopAxisAlignedClip();
     else scrollClip.reset();
+
+    if (!foregroundTitles.empty())
+    {
+        const auto titleClip = snowdesktop::ScrollContentClip::ForExpandedTitles(
+            ctx, collectionPopupScrollFadeCache_, content, presentedPanel.bottom,
+            popupScrollOffset_, scrollFadeLength);
+        for (const auto& [index, bounds] : foregroundTitles)
+        {
+            if (widget.type == DesktopWidgetType::FolderMapping)
+            {
+                FolderEntryIcon icon(
+                    &dockFolderPopupWidget_.folderEntries[index], dockFolderPopupContainer_.get(), this);
+                icon.DrawTitle(ctx, bounds, true, 1.0f, collectionPopupLightTheme_);
+            }
+            else
+            {
+                DesktopIcon icon(&items_[index], nullptr, this, true);
+                icon.DrawTitle(ctx, bounds, true, 1.0f, collectionPopupLightTheme_,
+                    (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories)
+                        ? &widget : nullptr);
+            }
+        }
+    }
 
     if (!fan && widget.type == DesktopWidgetType::FolderMapping &&
         displayCount == 0)

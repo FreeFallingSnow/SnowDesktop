@@ -1230,9 +1230,6 @@ void FileCategories::DrawContent(ID2D1DeviceContext* context, RECT body)
             return;
         }
 
-        const snowdesktop::ScrollContentClip contentClip(
-            context, scrollContentFadeCache_, content,
-            GetScrollOffset(), GetTotalContentHeight(), static_cast<float>(Cu(16.0f)));
         DrawMemberCells(context, content, keys.size(), {data_->listMode, privacyActive, lt});
         return;
     }
@@ -1288,12 +1285,9 @@ void FileCategories::DrawContent(ID2D1DeviceContext* context, RECT body)
     if (IsRectEmptyRect(content)) return;
     DrawDetailsHeader(context, content);
 
-    const snowdesktop::ScrollContentClip contentClip(
-        context, scrollContentFadeCache_, content,
-        GetScrollOffset(), GetTotalContentHeight(), static_cast<float>(Cu(16.0f)));
-
-    if (data_->dateHeaders && !searching)
+    const auto drawDateHeaders = [&]
     {
+        if (!data_->dateHeaders || searching) return;
         EnsureLayout();
         IDWriteTextFormat* headerFormat = GetCuTextFormat(13.0f, false, false);
         IDWriteTextFormat* lightHeaderFormat = lt ? GetCuTextFormatWeight(13.0f, DWRITE_FONT_WEIGHT_LIGHT, false) : nullptr;
@@ -1317,9 +1311,9 @@ void FileCategories::DrawContent(ID2D1DeviceContext* context, RECT body)
                     (headerFormat ? headerFormat : app_->listItemTextFormat_.Get()),
                 lt ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.72f) : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.52f));
         }
-    }
+    };
 
-    DrawMemberCells(context, content, keys.size(), {data_->listMode, privacyActive, lt});
+    DrawMemberCells(context, content, keys.size(), {data_->listMode, privacyActive, lt}, drawDateHeaders);
 }
 
 RECT FileCategories::GetMemberLayoutRect(size_t index) const

@@ -2889,8 +2889,15 @@ void ScrollingItemWidget::DrawListItemTitle(ID2D1DeviceContext* context,
 }
 
 void ScrollingItemWidget::DrawMemberCells(ID2D1DeviceContext* context, RECT viewport,
-    size_t memberCount, const MemberPaint& paint)
+    size_t memberCount, const MemberPaint& paint, const std::function<void()>& drawBeforeCells)
 {
+    const int scroll = GetScrollOffset();
+    const float fadeLength = static_cast<float>(Cu(16.0f));
+    std::optional<snowdesktop::ScrollContentClip> contentClip(std::in_place,
+        context, scrollContentFadeCache_, viewport, scroll, GetTotalContentHeight(), fadeLength);
+    if (drawBeforeCells) drawBeforeCells();
+    if (memberCount == 0) return;
+
     const POINT pointer = GetRenderPointer();
     const bool interactive = !IsPreviewRendering() && PtInRect(&viewport, pointer);
     const bool useDemoIdentity = paint.listMode && paint.demoCollection &&
@@ -2936,6 +2943,10 @@ void ScrollingItemWidget::DrawMemberCells(ID2D1DeviceContext* context, RECT view
             paint.light, titles.drawWithItem, paint.demoCollection);
         if (titles.drawInForeground) foregroundTitles.emplace_back(item, cell);
     }
+    if (foregroundTitles.empty()) return;
+    contentClip.reset();
+    const auto titleClip = snowdesktop::ScrollContentClip::ForExpandedTitles(
+        context, scrollContentFadeCache_, viewport, GetFrameRect().bottom, scroll, fadeLength);
     for (const auto& [item, cell] : foregroundTitles)
         item->DrawTitle(context, cell, true, 1.0f, paint.light, paint.demoCollection);
 }

@@ -631,51 +631,53 @@ void ScrollingItemWidget::DrawFolderSearch(ID2D1DeviceContext* context)
     const bool light = UsesLightContentTheme();
     const auto subtle = light ? D2D1::ColorF(0, 0, 0, 0.72f) : D2D1::ColorF(1, 1, 1, 0.52f);
     const bool privacy = IsPrivacyActive();
-    const snowdesktop::ScrollContentClip clip(context, scrollContentFadeCache_, content,
-        GetScrollOffset(), GetTotalContentHeight(), static_cast<float>(Cu(16.0f)));
-    if (FolderSearchCount() == 0)
+    const size_t memberCount = FolderSearchCount();
+    const auto drawSearchLabels = [&]
     {
-        app_->DrawD2DText(context, FolderSearchNotice(), content, GetCuTextFormat(13.0f, false, true), subtle);
-        return;
-    }
-    int y = content.top - GetScrollOffset();
-    for (size_t i = 0; i < folderSearch_->sections.size(); ++i)
-    {
-        const auto& section = folderSearch_->sections[i];
-        if (!section.title.empty())
+        if (memberCount == 0)
         {
-            const int height = Cu(data_->listMode ? 28.0f : 36.0f);
-            RECT label{content.left + Cu(8.0f), y, content.right - Cu(8.0f), y + height};
-            auto* format = light ? GetCuTextFormatWeight(13.0f, DWRITE_FONT_WEIGHT_LIGHT, false) : GetCuTextFormat(13.0f, false, false);
-            if (section.recursive)
+            app_->DrawD2DText(context, FolderSearchNotice(), content, GetCuTextFormat(13.0f, false, true), subtle);
+            return;
+        }
+        int y = content.top - GetScrollOffset();
+        for (size_t i = 0; i < folderSearch_->sections.size(); ++i)
+        {
+            const auto& section = folderSearch_->sections[i];
+            if (!section.title.empty())
             {
-                RECT kind = label;
-                const int width = std::min<int>(Cu(148.0f), (label.right - label.left) * 2 / 3);
-                kind.left = kind.right - width;
-                label.right = std::max<LONG>(label.left, kind.left - Cu(8.0f));
-                app_->DrawD2DTextEllipsis(context, _LW("widget.search.everything_results"), kind,
-                    format, subtle, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                const int height = Cu(data_->listMode ? 28.0f : 36.0f);
+                RECT label{content.left + Cu(8.0f), y, content.right - Cu(8.0f), y + height};
+                auto* format = light ? GetCuTextFormatWeight(13.0f, DWRITE_FONT_WEIGHT_LIGHT, false) : GetCuTextFormat(13.0f, false, false);
+                if (section.recursive)
+                {
+                    RECT kind = label;
+                    const int width = std::min<int>(Cu(148.0f), (label.right - label.left) * 2 / 3);
+                    kind.left = kind.right - width;
+                    label.right = std::max<LONG>(label.left, kind.left - Cu(8.0f));
+                    app_->DrawD2DTextEllipsis(context, _LW("widget.search.everything_results"), kind,
+                        format, subtle, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                }
+                app_->DrawD2DTextEllipsis(context, section.title, label, format, subtle,
+                    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                y += height;
             }
-            app_->DrawD2DTextEllipsis(context, section.title, label, format, subtle,
-                DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            y += height;
+            y += snowdesktop::widget_item_layout::ContentHeight(SearchLayout(*this, section.recursive), section.count);
+            if (section.count < section.total)
+            {
+                const RECT more = GetFolderSearchMoreRect(i);
+                app_->DrawD2DText(context, _LW("quickNav.more"), more,
+                    GetCuTextFormat(12.0f, false, true), PtInRect(&more, app_->lastMousePoint_)
+                        ? (light ? D2D1::ColorF(0, 0, 0, 1) : D2D1::ColorF(1, 1, 1, 1)) : subtle);
+                y += Cu(30.0f);
+            }
         }
-        y += snowdesktop::widget_item_layout::ContentHeight(SearchLayout(*this, section.recursive), section.count);
-        if (section.count < section.total)
+        if (folderSearch_->pending)
         {
-            const RECT more = GetFolderSearchMoreRect(i);
-            app_->DrawD2DText(context, _LW("quickNav.more"), more,
-                GetCuTextFormat(12.0f, false, true), PtInRect(&more, app_->lastMousePoint_)
-                    ? (light ? D2D1::ColorF(0, 0, 0, 1) : D2D1::ColorF(1, 1, 1, 1)) : subtle);
-            y += Cu(30.0f);
+            RECT notice{content.left, y, content.right, y + Cu(30.0f)};
+            app_->DrawD2DText(context, FolderSearchNotice(), notice, GetCuTextFormat(12.0f, false, true), subtle);
         }
-    }
-    if (folderSearch_->pending)
-    {
-        RECT notice{content.left, y, content.right, y + Cu(30.0f)};
-        app_->DrawD2DText(context, FolderSearchNotice(), notice, GetCuTextFormat(12.0f, false, true), subtle);
-    }
-    DrawMemberCells(context, content, FolderSearchCount(), {data_->listMode, privacy, light});
+    };
+    DrawMemberCells(context, content, memberCount, {data_->listMode, privacy, light}, drawSearchLabels);
 }
 
 void ScrollingItemWidget::DrawFolderSearchResult(ID2D1DeviceContext* context, RECT cell,

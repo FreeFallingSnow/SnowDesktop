@@ -1147,10 +1147,6 @@ void CollectionGroup::DrawContent(
         return;
     }
 
-    const snowdesktop::ScrollContentClip contentClip(
-        context, scrollContentFadeCache_, content,
-        GetScrollOffset(), GetTotalContentHeight(), static_cast<float>(Cu(16.0f)));
-
     const std::wstring activeCollectionId =
         CollectionGroupActiveCategory(this);
     const DesktopWidget* activeCollection = nullptr;

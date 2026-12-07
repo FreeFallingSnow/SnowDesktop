@@ -461,10 +461,6 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
     {
         RECT content = GetContentViewportRect();
         DrawDetailsHeader(context, content);
-        const snowdesktop::ScrollContentClip contentClip(
-            context, scrollContentFadeCache_, content,
-            GetScrollOffset(), GetTotalContentHeight(), static_cast<float>(Cu(16.0f)));
-
         DrawMemberCells(context, content, data_->itemKeys.size(),
             {data_->listMode, privacyActive, lt, data_, !preview && app_->initialShellReadPending_});
         return;

@@ -1908,9 +1908,6 @@ void FileGroup::DrawContent(
         }
 
         const bool privacyActive = IsPrivacyActive();
-        const snowdesktop::ScrollContentClip contentClip(
-            context, scrollContentFadeCache_, content,
-            GetScrollOffset(), GetTotalContentHeight(), static_cast<float>(Cu(16.0f)));
         DrawMemberCells(context, content, results.size(), {data_->listMode, privacyActive, light});
         return;
     }

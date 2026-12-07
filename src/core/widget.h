@@ -32,6 +32,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -399,7 +400,7 @@ public:
         bool showLoadingSlots = false;
     };
     void DrawMemberCells(ID2D1DeviceContext* context, RECT viewport, size_t memberCount,
-        const MemberPaint& paint);
+        const MemberPaint& paint, const std::function<void()>& drawBeforeCells = {});
     void DrawFolderSearchResult(ID2D1DeviceContext* context, RECT cell, const Item& item,
         const MemberListPresentation& presentation, bool light, bool hovered) const;
 

@@ -1041,11 +1041,9 @@ void FolderMapping::DrawContent(ID2D1DeviceContext* context, RECT body)
         return;
     }
 
-    const snowdesktop::ScrollContentClip contentClip(
-        context, scrollContentFadeCache_, content,
-        GetScrollOffset(), GetTotalContentHeight(), static_cast<float>(Cu(16.0f)));
-    if (data_->dateHeaders && !IsSearchActive())
+    const auto drawDateHeaders = [&]
     {
+        if (!data_->dateHeaders || IsSearchActive()) return;
         EnsureDateLayout();
         IDWriteTextFormat* headerFormat =
             GetCuTextFormat(13.0f, false, false);
@@ -1077,8 +1075,8 @@ void FolderMapping::DrawContent(ID2D1DeviceContext* context, RECT body)
                     ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.72f)
                     : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.52f));
         }
-    }
-    DrawMemberCells(context, content, visibleEntries.size(), {data_->listMode, privacyActive, lt});
+    };
+    DrawMemberCells(context, content, visibleEntries.size(), {data_->listMode, privacyActive, lt}, drawDateHeaders);
 }
 
 RECT FolderMapping::GetMemberLayoutRect(size_t index) const
