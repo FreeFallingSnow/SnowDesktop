@@ -30,6 +30,7 @@
 
 namespace
 {
+constexpr UINT kContextConvertFolderMapping = 41438;
 constexpr UINT kContextNamespaceActionFirst = 42000;
 constexpr UINT kContextFilePreview = 42100;
 }
@@ -431,7 +432,7 @@ void DesktopApp::ShowItemContextMenu(
         !dockFrequentItem && !dockApplicationItem && !namespaceItem)
         AppendFolderPreviewOpenMenuItem(menu, clientPoint, menuParsingPath);
     if (canConvertFolderMapping)
-        AppendMenuW(menu, MF_STRING, kContextAddFolderMappingWidget,
+        AppendMenuW(menu, MF_STRING, kContextConvertFolderMapping,
             _LW("app.menu.convert_folder_mapping"));
     if (!namespaceItem)
     {
@@ -613,7 +614,7 @@ void DesktopApp::ShowItemContextMenu(
     SetMenuItemIcon(menu, kContextOpenCommand, L"");
     SetMenuItemIcon(menu, kContextFilePreview, L"\uF06E");
     if (canConvertFolderMapping)
-        SetMenuItemIcon(menu, kContextAddFolderMappingWidget,
+        SetMenuItemIcon(menu, kContextConvertFolderMapping,
             snowdesktop::menu_fluent_glyphs::kFolderMapping, MenuIconFont::FluentRegular);
     SetMenuItemIcon(iconPersonalization ? iconPersonalization : menu,
         kContextLargeIconCreate, L"\uF0B2");
@@ -870,7 +871,7 @@ void DesktopApp::ShowItemContextMenu(
     case kContextDockRecycleBinIconBorder:
         ExecuteDockContextMenuCommand(command, menuOwner, MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST));
         return;
-    case kContextAddFolderMappingWidget:
+    case kContextConvertFolderMapping:
     {
         // The menu pumps messages. Re-resolve the source identity rather than
         // trusting an index retained across Shell notifications or another menu.

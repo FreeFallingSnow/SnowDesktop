@@ -721,6 +721,8 @@
 
 ### CF-033 候选重编已知失败的共享源码
 
+- **原生排布设置断言续证（2026-12-07）**。批次 `bcfe8319099a4710b6480251857761c3` 的 Run `ccb2244ed0c3466fb31e43e5bf2265db` 和仅登记 Dock 菜单任务的批次 `22c5d8e6025840af8fb7089496fd8d62` 的 Run `09ac17ba4b904993a215c9fc3591a456` 均在 `control_settings_values.h:303` 报 C2338。Dock 快照中 `nativeDesktopArrangeSplitRows` 在说明表早于 `StartNewLine`，在 IPC 绑定表晚于该字段。两份失败输入的字节一致性尚未核对。交接 `c8bda635acd74de8a8ae0c6146b2a2af` 绑定设置归属任务，两路续修已合入 `df9d330e49e3449da43697863d08c6b9` 共享编译。后续可在执行前提示已归档的依赖诊断。
+
 - **开始菜单拖入 Dock 续证（2026-12-07）**。批次 `d41ab8c0ebe54b25a7426f6182ec56c6` / Run `0e9c0a937350488fbe53c394fa1999cb` 与 `start-menu-dock-drop` 批次 `6a2ee9e3c4474e438454d802f3e739e3` / Run `77f79c421ca9493eaffedc565bafd416` 的产品日志均在 `app_item_sorting.cpp:238` 报 `_LW` 未声明（C3861）。两个失败输入的文件摘要未比对。归属任务已补 `common/l10n.h`，问题交接 `b408e12c64144454884267767321598d`。尝试合并续修时，归属批次 `3068ab075a374a268005286da345640b` 已冻结并在编译，Dock 拖放任务的续修 `18a3af3a9bcb4624abf45566f4d4c5ec` 保留原验证需求。
 
 - **触屏菜单编译续证（2026-12-04）**。批次 `d6189ad122f44be4bab18279e430ec92` 的 Run `ea2530af4f9e4e588b2022cb41bb2cfd` 与 PDB 提示 Task `task-5a28870ba288499bb11b01f19817827f` 的批次 `4f961572437c4d58bd91acf9daa55848` 修订 0、Run `4582328423734cc79ad7e1ea12e3b2c8`，都在 `src/ui/menu/modern_menu.cpp:81` 和第 85 行报 C2513、C2678。冻结清单中该文件 SHA-256 同为 `58c03d2ed14237a038972d80ad0f2a46522e266b3e45cbdab617ea28a8260319`。第二批未能运行设置宿主测试，交接记录 `437b0200083c403f9cb213eb88ad2c1e`。菜单认领人已重命名与 Windows 宏冲突的 `near`，共享续修 Run `fcc3ba11f85c488e81344d8ffdbb1c5c` 的冻结输入含修正后的菜单和同字节的 PDB 设置改动。复用该 Run 核对结果，避免为同一改动另开编译。原始诊断保留在各批次产品日志。

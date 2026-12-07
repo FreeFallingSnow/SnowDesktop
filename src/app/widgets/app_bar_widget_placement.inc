@@ -1078,12 +1078,22 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
         snowdesktop::modern_menu::DismissActive();
         return true;
     };
+    const bool fused = statusBar_ && owner == statusBar_->InteractionWindow(monitor) &&
+        statusBar_->MergedStripBounds(monitor).has_value();
     const auto trackWidgetMenu = [&](const StatusBarMenuCommandHandler& keepBarCommand) {
         const auto keepOpen = [&](UINT choice, auto& items) {
             return (keepBarCommand && keepBarCommand(choice, items)) || applyMenuCommand(choice, items);
         };
         const auto prepare = [&](UINT submenu, auto& children) { stackSwitch.Prepare(submenu, children); };
-        const auto configure = [this, owner](auto& options) {
+        const auto configure = [&](auto& options) {
+            if (dock && fused && !IsRectEmpty(&bounds))
+            {
+                // A horizontally clipped widget still has its own top and bottom edges.
+                options.anchorRect = {screen.x, bounds.top, screen.x, bounds.bottom};
+                using snowdesktop::modern_menu::RootPlacement;
+                options.rootPlacement = anchor.edge == DockPosition::Top
+                    ? RootPlacement::BelowAnchorRect : RootPlacement::AboveAnchorRect;
+            }
             // A scope toggle can hide the source surface during its own menu session.
             if (!controlHwnd_) return;
             options.zOrderOwner = controlHwnd_;
@@ -1103,8 +1113,6 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
         }
         return selected;
     };
-    const bool fused = statusBar_ && owner == statusBar_->InteractionWindow(monitor) &&
-        statusBar_->MergedStripBounds(monitor).has_value();
     UINT command = 0;
     if (!dock || fused)
     {
