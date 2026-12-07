@@ -75,7 +75,13 @@ bool DesktopIcon::IsSelected() const { return item_ && item_->selected; }
  * @brief 设置图标的选中状态
  * @param selected 是否选中
  */
-void DesktopIcon::SetSelected(bool selected) { if (item_) item_->selected = selected; }
+void DesktopIcon::SetSelected(bool selected)
+{
+    if (!item_) return;
+    item_->selected = selected;
+    if (!selected && app_)
+        app_->itemTitleRenderer_.DiscardGridTitleScroll(item_->selected);
+}
 
 /**
  * @brief  获取图标所属的容器指针
@@ -262,7 +268,8 @@ void DesktopIcon::DrawTitle(ID2D1RenderTarget* context, RECT rect,
             : app_->GetDemoIdentityTitle(demoIdentity))
         : item_->name;
     const auto* widget = dynamic_cast<WidgetContainer*>(container_);
-    const snowdesktop::ItemTitleRenderer::GridTitleItem titleItem(app_->itemTitleRenderer_, demoIdentity);
+    const snowdesktop::ItemTitleRenderer::GridTitleItem titleItem(
+        app_->itemTitleRenderer_, demoIdentity, item_->selected);
     app_->DrawItemText(
         context, rect, title,
         selected, opacity, lightTheme,
@@ -334,7 +341,13 @@ bool FolderEntryIcon::IsSelected() const { return entry_ && entry_->selected; }
  * @brief 设置当前条目的选中状态
  * @param selected 是否选中
  */
-void FolderEntryIcon::SetSelected(bool selected) { if (entry_) entry_->selected = selected; }
+void FolderEntryIcon::SetSelected(bool selected)
+{
+    if (!entry_) return;
+    entry_->selected = selected;
+    if (!selected && app_)
+        app_->itemTitleRenderer_.DiscardGridTitleScroll(entry_->selected);
+}
 
 /**
  * @brief  获取所属容器指针
@@ -448,7 +461,8 @@ void FolderEntryIcon::DrawTitle(ID2D1RenderTarget* context,
     bool lightTheme, const DesktopWidget*)
 {
     if (!app_ || !entry_ || !context || app_->IsRenamingItem(entry_)) return;
-    const snowdesktop::ItemTitleRenderer::GridTitleItem titleItem(app_->itemTitleRenderer_, entry_->fullPath);
+    const snowdesktop::ItemTitleRenderer::GridTitleItem titleItem(
+        app_->itemTitleRenderer_, entry_->fullPath, entry_->selected);
     app_->DrawItemText(
         context, rect, entry_->DisplayName(),
         selected, opacity, lightTheme,

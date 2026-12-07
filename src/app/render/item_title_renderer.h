@@ -4,6 +4,7 @@
 #include "ui/render/scroll_content_clip.h"
 
 #include <d2d1_1.h>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -17,12 +18,19 @@ class D2DDrawing;
 
 class ItemTitleRenderer
 {
+    struct GridTitleItemState
+    {
+        std::wstring_view identity;
+        std::uintptr_t selectionId = 0;
+    };
+
     struct GridTitleRegion
     {
         RECT titleRect;
         RECT viewport;
         std::wstring identity;
         std::wstring text;
+        std::uintptr_t selectionId;
         float offset;
         float maximum;
         float wheelStep;
@@ -35,15 +43,16 @@ public:
     class GridTitleItem
     {
     public:
-        GridTitleItem(ItemTitleRenderer& renderer, std::wstring_view identity)
-            : renderer_(renderer), previous_(std::exchange(renderer.gridTitleIdentity_, identity)) {}
-        ~GridTitleItem() { renderer_.gridTitleIdentity_ = previous_; }
+        GridTitleItem(ItemTitleRenderer& renderer, std::wstring_view identity, const bool& selection)
+            : renderer_(renderer), previous_(std::exchange(renderer.gridTitleItem_,
+                GridTitleItemState{identity, reinterpret_cast<std::uintptr_t>(&selection)})) {}
+        ~GridTitleItem() { renderer_.gridTitleItem_ = previous_; }
         GridTitleItem(const GridTitleItem&) = delete;
         GridTitleItem& operator=(const GridTitleItem&) = delete;
 
     private:
         ItemTitleRenderer& renderer_;
-        std::wstring_view previous_;
+        GridTitleItemState previous_;
     };
 
     class GridTitlePaint
@@ -70,6 +79,7 @@ public:
 
     bool TryScrollGridTitle(const std::wstring& owner, GridTitleSurface surface,
         POINT point, int wheelDelta, RECT& damage);
+    void DiscardGridTitleScroll(const bool& selection);
     void ClearPopupGridTitleScroll();
 
     struct GridStyle
@@ -122,7 +132,7 @@ private:
     GridTitleRegions widgetGridTitleRegions_;
     GridTitleRegions popupGridTitleRegions_;
     GridTitlePaint* gridTitlePaint_ = nullptr;
-    std::wstring_view gridTitleIdentity_;
+    GridTitleItemState gridTitleItem_;
     ScrollContentFadeCache gridTitleFade_;
     Microsoft::WRL::ComPtr<ID2D1DeviceContext> effectContext_;
     std::unordered_map<std::wstring, ItemTextLayoutCacheEntry> gridLayouts_;

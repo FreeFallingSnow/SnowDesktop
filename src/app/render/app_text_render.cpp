@@ -122,7 +122,7 @@ auto snowdesktop::ItemTitleRenderer::GridTitlePaint::Track(RECT titleRect,
     const float maximum = naturalHeight - visibleHeight;
     if (maximum <= 0.5f) return nullptr;
 
-    const auto identity = renderer_.gridTitleIdentity_;
+    const auto& [identity, selectionId] = renderer_.gridTitleItem_;
     const auto sameTitle = [&](const auto& region) {
         return region.identity == identity && region.text == text;
     };
@@ -143,7 +143,7 @@ auto snowdesktop::ItemTitleRenderer::GridTitlePaint::Track(RECT titleRect,
     }
     const float wheelStep = std::min(lineHeight, visibleHeight * 0.75f);
     return &regions_[owner_].emplace_back(
-        GridTitleRegion{titleRect, viewport, std::wstring(identity), text, offset, maximum, wheelStep});
+        GridTitleRegion{titleRect, viewport, std::wstring(identity), text, selectionId, offset, maximum, wheelStep});
 }
 
 bool snowdesktop::ItemTitleRenderer::TryScrollGridTitle(const std::wstring& owner,
@@ -165,6 +165,27 @@ bool snowdesktop::ItemTitleRenderer::TryScrollGridTitle(const std::wstring& owne
     title->offset = next;
     damage = title->viewport;
     return true;
+}
+
+void snowdesktop::ItemTitleRenderer::DiscardGridTitleScroll(const bool& selection)
+{
+    // Match the backing selection flag across slot and popup wrappers.
+    // Its address is used only as an identity, never read from the paint cache.
+    const auto selectionId = reinterpret_cast<std::uintptr_t>(&selection);
+    const auto discard = [&](GridTitleRegions& regions) {
+        for (auto view = regions.begin(); view != regions.end();)
+        {
+            std::erase_if(view->second, [selectionId](const GridTitleRegion& region) {
+                return region.selectionId == selectionId;
+            });
+            if (view->second.empty())
+                view = regions.erase(view);
+            else
+                ++view;
+        }
+    };
+    discard(widgetGridTitleRegions_);
+    discard(popupGridTitleRegions_);
 }
 
 void snowdesktop::ItemTitleRenderer::ClearPopupGridTitleScroll()
