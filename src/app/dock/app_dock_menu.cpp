@@ -507,7 +507,7 @@ bool DesktopApp::ExecuteDockSettingsSubmenuCommand(UINT command, HWND owner, HMO
 void DesktopApp::ShowDockContextMenu(POINT screenPoint, bool powerUserMenu)
 {
     POINT clientPoint = screenPoint;
-    DockContainer* dock = !powerUserMenu && hwnd_ && ScreenToClient(hwnd_, &clientPoint)
+    DockContainer* dock = hwnd_ && ScreenToClient(hwnd_, &clientPoint)
         ? GetDockContainerAtPoint(clientPoint) : nullptr;
     std::optional<snowdesktop::dock_running_drag::PinPosition> separatorPosition;
     std::wstring separatorId;
