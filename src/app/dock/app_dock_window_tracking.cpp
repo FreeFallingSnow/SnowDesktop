@@ -194,33 +194,17 @@ DesktopApp::ActivateDockWindowAfterShow(
     {
         outcome.foreground = ActivateDockWindowForeground(target, activationTarget, foregroundRejected);
     }
-    if (!wasMinimized && outcome.responsive && foregroundRejected && !outcome.foreground)
+    if (!wasMinimized && outcome.responsive && foregroundRejected && !outcome.foreground &&
+        IsWindowVisible(activationTarget) && !IsIconic(activationTarget))
     {
-        namespace protocol = window_support::protocol;
-        const auto identity = protocol::Capture(activationTarget);
-        const HWND previous = GetForegroundWindow();
-        const auto queuedAt = GetTickCount64();
-        LASTINPUTINFO input{sizeof(input)};
-        if (identity.process && GetLastInputInfo(&input))
-        {
-            // Match the user's current switch request. A later input or
-            // foreground change takes priority over this one-shot fallback.
-            const auto key = L"dock-foreground-switch:" + std::to_wstring(identity.window);
-            const bool queued = shellModelWork_.Submit(key,
-                [identity, previous, requestInput = input.dwTime, queuedAt] {
-                    LASTINPUTINFO currentInput{sizeof(currentInput)};
-                    const HWND window = protocol::Window(identity);
-                    if (GetTickCount64() - queuedAt > 250 || GetForegroundWindow() != previous ||
-                        !GetLastInputInfo(&currentInput) || currentInput.dwTime != requestInput ||
-                        !protocol::Current(identity) || !IsWindowVisible(window) || IsIconic(window) ||
-                        ShouldSkipSynchronousWindowActivation(window)) return false;
-                    LogDockWindowActivation(window, L"foreground-switch-request");
-                    SwitchToThisWindow(window, FALSE);
-                    LogDockWindowActivation(window, L"foreground-switch-returned");
-                    return true;
-                }, [](bool) {}, hwnd_, kBackgroundShellReadyMessage);
-            LogDockWindowActivation(target, queued ? L"foreground-switch-queued" : L"foreground-switch-unavailable");
-        }
+        // Let the chosen window's system command handler request activation.
+        // SC_HOTKEY takes the target HWND in lParam and preserves a visible
+        // window's placement. The foreground observer confirms the result.
+        SetLastError(ERROR_SUCCESS);
+        const BOOL posted = PostMessageW(activationTarget, WM_SYSCOMMAND, SC_HOTKEY,
+            reinterpret_cast<LPARAM>(activationTarget));
+        const DWORD error = posted ? ERROR_SUCCESS : GetLastError();
+        LogDockWindowActivation(activationTarget, L"native-foreground-request", 0, posted, error);
     }
     return outcome;
 }
