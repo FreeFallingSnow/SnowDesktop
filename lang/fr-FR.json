@@ -3180,5 +3180,6 @@
   "app.settings.auto_start_priority_high": "Haute",
   "app.settings.auto_start_priority_realtime": "Temps réel",
   "app.settings.auto_start_priority_custom": "Personnalisée",
-  "app.settings.auto_start_priority_failed": "Impossible de modifier la priorité du démarrage automatique."
+  "app.settings.auto_start_priority_failed": "Impossible de modifier la priorité du démarrage automatique.",
+  "app.settings.widgets_skill_claude_separate": "Claude Code (à installer séparément)"
 }

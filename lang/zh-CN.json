@@ -3180,5 +3180,6 @@
   "app.settings.auto_start_priority_high": "高",
   "app.settings.auto_start_priority_realtime": "实时",
   "app.settings.auto_start_priority_custom": "自定义",
-  "app.settings.auto_start_priority_failed": "无法更改自启优先级。"
+  "app.settings.auto_start_priority_failed": "无法更改自启优先级。",
+  "app.settings.widgets_skill_claude_separate": "Claude Code（需单独安装）"
 }

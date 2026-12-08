@@ -3180,5 +3180,6 @@
   "app.settings.auto_start_priority_high": "높음",
   "app.settings.auto_start_priority_realtime": "실시간",
   "app.settings.auto_start_priority_custom": "사용자 지정",
-  "app.settings.auto_start_priority_failed": "자동 시작 우선순위를 변경할 수 없습니다."
+  "app.settings.auto_start_priority_failed": "자동 시작 우선순위를 변경할 수 없습니다.",
+  "app.settings.widgets_skill_claude_separate": "Claude Code(별도 설치 필요)"
 }

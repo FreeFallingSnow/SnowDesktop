@@ -3180,5 +3180,6 @@
   "app.settings.auto_start_priority_high": "Alta",
   "app.settings.auto_start_priority_realtime": "Tiempo real",
   "app.settings.auto_start_priority_custom": "Personalizada",
-  "app.settings.auto_start_priority_failed": "No se ha podido cambiar la prioridad de inicio automático."
+  "app.settings.auto_start_priority_failed": "No se ha podido cambiar la prioridad de inicio automático.",
+  "app.settings.widgets_skill_claude_separate": "Claude Code (instalar por separado)"
 }
