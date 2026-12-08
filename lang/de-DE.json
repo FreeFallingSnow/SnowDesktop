@@ -3183,5 +3183,8 @@
   "app.settings.auto_start_priority_failed": "Die Autostart-Priorität konnte nicht geändert werden.",
   "app.settings.widgets_skill_claude_separate": "Claude Code (separat installieren)",
   "app.nav.external_drag_cancel": "Esc drücken, um den Ziehvorgang abzubrechen",
-  "app.nav.drag_out_hint": "Zum Ablegen in einer anderen App aus dem Bereich ziehen"
+  "app.nav.drag_out_hint": "Zum Ablegen in einer anderen App aus dem Bereich ziehen",
+  "app.menu.workshop_official_filters": "Offiziell",
+  "app.menu.workshop_view_official_widgets": "Offizielle Community-Widgets ansehen",
+  "app.menu.workshop_view_recommended_widgets": "Offiziell empfohlene Widgets ansehen"
 }

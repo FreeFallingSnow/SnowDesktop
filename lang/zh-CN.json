@@ -3183,5 +3183,8 @@
   "app.settings.auto_start_priority_failed": "无法更改自启优先级。",
   "app.settings.widgets_skill_claude_separate": "Claude Code（需单独安装）",
   "app.nav.external_drag_cancel": "按 Esc 取消拖拽",
-  "app.nav.drag_out_hint": "拖出面板可拖到其他应用"
+  "app.nav.drag_out_hint": "拖出面板可拖到其他应用",
+  "app.menu.workshop_official_filters": "官方",
+  "app.menu.workshop_view_official_widgets": "查看官方社区组件",
+  "app.menu.workshop_view_recommended_widgets": "查看官方推荐组件"
 }

@@ -3183,5 +3183,8 @@
   "app.settings.auto_start_priority_failed": "Нельзя изменить приоритет автоматического запуска.",
   "app.settings.widgets_skill_claude_separate": "Клод Код (инсталляция отдельно)",
   "app.nav.external_drag_cancel": "Нажмите Esc, чтобы отменить притягивание",
-  "app.nav.drag_out_hint": "Вытягивать за пределы панели, чтобы выйти в другую приложение"
+  "app.nav.drag_out_hint": "Вытягивать за пределы панели, чтобы выйти в другую приложение",
+  "app.menu.workshop_official_filters": "Официальные",
+  "app.menu.workshop_view_official_widgets": "Посмотреть официальные виджеты сообщества",
+  "app.menu.workshop_view_recommended_widgets": "Посмотреть официально рекомендованные виджеты"
 }

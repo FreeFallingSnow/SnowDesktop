@@ -3183,5 +3183,8 @@
   "app.settings.auto_start_priority_failed": "自動起動の優先度を変更できませんでした。",
   "app.settings.widgets_skill_claude_separate": "Claude Code（個別にインストール）",
   "app.nav.external_drag_cancel": "Esc キーでドラッグをキャンセル",
-  "app.nav.drag_out_hint": "パネルの外へドラッグすると別のアプリにドロップできます"
+  "app.nav.drag_out_hint": "パネルの外へドラッグすると別のアプリにドロップできます",
+  "app.menu.workshop_official_filters": "公式",
+  "app.menu.workshop_view_official_widgets": "公式コミュニティウィジェットを見る",
+  "app.menu.workshop_view_recommended_widgets": "公式おすすめウィジェットを見る"
 }

@@ -3183,5 +3183,8 @@
   "app.settings.auto_start_priority_failed": "Otomatik başlatma önceliği değiştirilemedi.",
   "app.settings.widgets_skill_claude_separate": "Claude Code (ayrı olarak yükleyin)",
   "app.nav.external_drag_cancel": "Sürüklemeyi iptal etmek için Esc tuşuna basın",
-  "app.nav.drag_out_hint": "Başka bir uygulamada düşmek için panelin dışına sürükleyin"
+  "app.nav.drag_out_hint": "Başka bir uygulamada düşmek için panelin dışına sürükleyin",
+  "app.menu.workshop_official_filters": "Resmî",
+  "app.menu.workshop_view_official_widgets": "Resmî topluluk bileşenlerini görüntüle",
+  "app.menu.workshop_view_recommended_widgets": "Resmî olarak önerilen bileşenleri görüntüle"
 }

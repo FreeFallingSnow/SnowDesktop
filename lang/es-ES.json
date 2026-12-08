@@ -3183,5 +3183,8 @@
   "app.settings.auto_start_priority_failed": "No se ha podido cambiar la prioridad de inicio automático.",
   "app.settings.widgets_skill_claude_separate": "Claude Code (instalar por separado)",
   "app.nav.external_drag_cancel": "Pulsa Esc para cancelar el arrastre",
-  "app.nav.drag_out_hint": "Arrastra fuera del panel para soltar en otra aplicación"
+  "app.nav.drag_out_hint": "Arrastra fuera del panel para soltar en otra aplicación",
+  "app.menu.workshop_official_filters": "Oficial",
+  "app.menu.workshop_view_official_widgets": "Ver componentes oficiales de la comunidad",
+  "app.menu.workshop_view_recommended_widgets": "Ver componentes recomendados oficialmente"
 }

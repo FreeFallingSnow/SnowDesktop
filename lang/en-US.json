@@ -3183,5 +3183,8 @@
   "app.settings.auto_start_priority_failed": "Could not change the auto-start priority.",
   "app.settings.widgets_skill_claude_separate": "Claude Code (install separately)",
   "app.nav.external_drag_cancel": "Press Esc to cancel dragging",
-  "app.nav.drag_out_hint": "Drag outside the panel to drop in another app"
+  "app.nav.drag_out_hint": "Drag outside the panel to drop in another app",
+  "app.menu.workshop_official_filters": "Official",
+  "app.menu.workshop_view_official_widgets": "View Official Community Widgets",
+  "app.menu.workshop_view_recommended_widgets": "View Officially Recommended Widgets"
 }
