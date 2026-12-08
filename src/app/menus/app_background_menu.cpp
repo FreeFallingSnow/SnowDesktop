@@ -35,6 +35,9 @@
 #include "widget/preview/widget_preview_stage.h"
 #include "widget/runtime/widget_menu_catalogue.h"
 #include "shell/shell_file_history.h"
+#include "steam/steam_app_identity.h"
+
+#include <shellapi.h>
 
 #include <cmath>
 #include <cstring>
@@ -81,6 +84,28 @@ constexpr UINT kFillGapsDefaultCommand = 41834;
 constexpr UINT kFillGapsHorizontalCommand = 41835;
 constexpr UINT kFillGapsVerticalCommand = 41836;
 constexpr UINT kContextPageSettings = 41558;
+constexpr UINT kContextOfficialWorkshopFilters = 41559;
+constexpr UINT kContextOfficialWorkshopWidgets = 41560;
+constexpr UINT kContextRecommendedWorkshopWidgets = 41561;
+
+bool TryOpenFilteredWorkshop(HWND owner, UINT command)
+{
+    std::wstring_view encodedTag;
+    switch (command)
+    {
+    case kContextOfficialWorkshopWidgets:
+        encodedTag = L"Official%20Widget";
+        break;
+    case kContextRecommendedWorkshopWidgets:
+        encodedTag = L"Officially%20Recommended%20Widget";
+        break;
+    default:
+        return false;
+    }
+    const auto url = snowdesktop::SnowDesktopSteamWorkshopBrowseUrl(encodedTag);
+    ShellExecuteW(owner, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    return true;
+}
 
 template<size_t N>
 std::optional<int> FontPresetForCommand(UINT command, UINT first,
@@ -283,15 +308,33 @@ std::vector<snowdesktop::modern_menu::Item> BuildAddWidgetMenuItems(
 
     std::vector<Item> items;
     const bool desktop = barFilter.empty();
+    UINT inlineGroup = 1;
     auto appendWorkshopAction = [&]() {
         if (!workshopAvailable) return;
         items.push_back({ 0, L"", L"", false, false, true });
-        items.push_back({ kContextOpenSteamWorkshop,
+        Item workshop{ kContextOpenSteamWorkshop,
             _LW("app.settings.widgets_open_steam_workshop"),
-            snowdesktop::menu_fluent_glyphs::kWorkshop, true });
-        items.back().builtinIcon = BuiltinIcon::Workshop;
+            snowdesktop::menu_fluent_glyphs::kWorkshop, true };
+        workshop.builtinIcon = BuiltinIcon::Workshop;
+        workshop.inlineAction = true;
+        workshop.inlinePrimary = true;
+        workshop.inlineGroup = inlineGroup;
+        items.push_back(std::move(workshop));
+
+        Item filters{ kContextOfficialWorkshopFilters,
+            _LW("app.menu.workshop_official_filters"),
+            snowdesktop::menu_fluent_glyphs::kChevronRight };
+        filters.inlineAction = true;
+        filters.inlineGroup = inlineGroup;
+        filters.compactInlineAction = true;
+        filters.measureInlineAction = true;
+        filters.fitInlineActionToContent = true;
+        filters.children = {
+            { kContextOfficialWorkshopWidgets, _LW("app.menu.workshop_view_official_widgets") },
+            { kContextRecommendedWorkshopWidgets, _LW("app.menu.workshop_view_recommended_widgets") },
+        };
+        items.push_back(std::move(filters));
     };
-    UINT inlineGroup = 1;
     auto appendPair = [&](UINT command, UINT previewCommand,
                           const wchar_t* label, const wchar_t* glyph,
                           BuiltinIcon builtinIcon) {
@@ -2299,6 +2342,9 @@ void DesktopApp::ShowAddWidgetMenu(POINT screenPoint)
         return;
     }
 
+    if (TryOpenFilteredWorkshop(hwnd_, command))
+        return;
+
     switch (command)
     {
     case kContextAddCollectionWidget:
@@ -2983,6 +3029,11 @@ void DesktopApp::ShowBackgroundContextMenu(POINT screenPoint)
     {
         RestoreDesktopWindowLayer();
         RestoreInteractionInputFocus();
+        return;
+    }
+    if (TryOpenFilteredWorkshop(hwnd_, command))
+    {
+        RestoreDesktopWindowLayer();
         return;
     }
     bool needsDesktopFocus = true;

@@ -30,6 +30,15 @@ inline std::wstring SnowDesktopSteamWorkshopClientUrl()
     return L"steam://openurl/" + SnowDesktopSteamWorkshopUrl();
 }
 
+inline std::wstring SnowDesktopSteamWorkshopBrowseUrl(std::wstring_view encodedTag)
+{
+    std::wstring url = L"https://steamcommunity.com/workshop/browse/?appid=" +
+        std::to_wstring(kSnowDesktopSteamAppId) +
+        L"&section=readytouseitems&requiredtags%5B%5D=";
+    url.append(encodedTag);
+    return url;
+}
+
 inline std::wstring SnowDesktopSteamCommunityItemUrl(
     std::string_view publishedFileId)
 {
