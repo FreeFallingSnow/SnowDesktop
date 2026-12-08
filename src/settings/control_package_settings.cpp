@@ -120,7 +120,7 @@ Value DescribeAgentSkillSettingsFields()
     editions.array = {String("full"), String("basic")};
     return Object({
         {"selectedMask", Object({{"type", String("integer")}, {"minimum", Number(0)}, {"maximum", Number(63)},
-            {"description", String("Selects installation targets for the development Skill. apply-selection installs or replaces the chosen edition for checked targets and uninstalls it from unchecked targets.")}})},
+            {"description", String("Selects installation targets for the development Skill. apply-selection installs or replaces the chosen edition for checked targets and uninstalls it from unchecked targets. Antigravity uses the shared App and CLI skills directory. Applying that target also removes a previously managed copy in the old Gemini CLI directory.")}})},
         {"edition", Object({{"type", String("string")}, {"enum", std::move(editions)},
             {"description", String("Chooses the edition for all checked targets. Full includes extended authoring guidance. Basic includes the package workflow and host contracts. The initial choice is full unless every installed target uses basic. Changing this value only changes the pending selection. Call the confirmed apply-selection action to replace user Skill files.")}})}});
 }

@@ -220,9 +220,9 @@ enum class WidgetAgentSkillTargetKind : std::uint8_t
     Shared,
     Codex,
     ClaudeCode,
-    Cursor,
+    GrokBuild,
     GitHubCopilot,
-    GeminiCli,
+    Antigravity,
 };
 
 struct WidgetAgentSkillTargetSnapshot

@@ -1765,13 +1765,14 @@ struct WidgetsPagePresenter::Impl
         case WidgetAgentSkillTargetKind::Codex:
             return L"Codex";
         case WidgetAgentSkillTargetKind::ClaudeCode:
-            return L"Claude Code";
-        case WidgetAgentSkillTargetKind::Cursor:
-            return L"Cursor";
+            return L("app.settings.widgets_skill_claude_separate",
+                L"Claude Code (install separately)");
+        case WidgetAgentSkillTargetKind::GrokBuild:
+            return L"Grok Build";
         case WidgetAgentSkillTargetKind::GitHubCopilot:
             return L"GitHub Copilot";
-        case WidgetAgentSkillTargetKind::GeminiCli:
-            return L"Gemini CLI";
+        case WidgetAgentSkillTargetKind::Antigravity:
+            return L"Antigravity";
         default:
             return L"Agent Skills";
         }

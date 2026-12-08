@@ -79,12 +79,12 @@ WidgetAgentSkillTargetKind AgentSkillKindFor(
         return WidgetAgentSkillTargetKind::Codex;
     case AgentSkillTargetKind::ClaudeCode:
         return WidgetAgentSkillTargetKind::ClaudeCode;
-    case AgentSkillTargetKind::Cursor:
-        return WidgetAgentSkillTargetKind::Cursor;
+    case AgentSkillTargetKind::GrokBuild:
+        return WidgetAgentSkillTargetKind::GrokBuild;
     case AgentSkillTargetKind::GitHubCopilot:
         return WidgetAgentSkillTargetKind::GitHubCopilot;
-    case AgentSkillTargetKind::GeminiCli:
-        return WidgetAgentSkillTargetKind::GeminiCli;
+    case AgentSkillTargetKind::Antigravity:
+        return WidgetAgentSkillTargetKind::Antigravity;
     case AgentSkillTargetKind::Shared:
     default:
         return WidgetAgentSkillTargetKind::Shared;
@@ -884,7 +884,8 @@ struct WidgetsPageBackend::Impl final
             const int bit = AgentSkillTargetBit(status.agent.kind);
             using snowdesktop::steam_bridge::SkillInstallState;
             bool installed = status.state == SkillInstallState::Current ||
-                status.state == SkillInstallState::UpdateAvailable;
+                status.state == SkillInstallState::UpdateAvailable ||
+                !status.legacyTarget.empty();
             if (!installed)
             {
                 std::error_code pathError;
@@ -3301,7 +3302,8 @@ struct WidgetsPageBackend::Impl final
             using snowdesktop::steam_bridge::SkillInstallState;
             bool targetInstalled =
                 status.state == SkillInstallState::Current ||
-                status.state == SkillInstallState::UpdateAvailable;
+                status.state == SkillInstallState::UpdateAvailable ||
+                !status.legacyTarget.empty();
             if (!targetInstalled)
             {
                 std::error_code pathError;

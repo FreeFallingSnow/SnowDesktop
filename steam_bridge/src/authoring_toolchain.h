@@ -25,9 +25,9 @@ enum class AgentSkillTargetKind
     Shared,
     Codex,
     ClaudeCode,
-    Cursor,
+    GrokBuild,
     GitHubCopilot,
-    GeminiCli,
+    Antigravity,
 };
 
 struct AgentSkillTarget
@@ -35,6 +35,7 @@ struct AgentSkillTarget
     AgentSkillTargetKind kind = AgentSkillTargetKind::Shared;
     std::string id;
     std::filesystem::path skillsRoot;
+    std::filesystem::path legacySkillsRoot{};
 };
 
 struct SkillInstallStatus
@@ -49,6 +50,8 @@ struct SkillInstallStatus
     unsigned int installedRevision = 0;
     bool basicEdition = false;
     bool installedBasicEdition = false;
+    std::filesystem::path legacyTarget;
+    bool currentAtTarget = false;
 };
 
 std::vector<AgentSkillTarget> DefaultAgentSkillTargets();
