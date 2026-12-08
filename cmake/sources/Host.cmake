@@ -731,6 +731,7 @@ set(SNOWDESKTOP_SOURCES
     src/widget/view/widget_text_input_rules.cpp
     src/widget/storage/widget_storage_transaction.cpp
     src/widget/storage/widget_storage_value.cpp
+    src/widget/storage/widget_storage_persistence.cpp
     src/widget/storage/widget_storage_runtime.cpp
     src/widget/storage/widget_storage_runtime.h
     src/widget/storage/widget_storage_lua.cpp

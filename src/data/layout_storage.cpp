@@ -1000,9 +1000,7 @@ bool ReadAndDecode(const std::filesystem::path& path,
 
 std::filesystem::path BackupPath(const std::filesystem::path& layoutPath)
 {
-    std::filesystem::path backup = layoutPath;
-    backup += L".last-good";
-    return backup;
+    return atomic_file::RecoveryPath(layoutPath);
 }
 
 bool ParseDocument(std::string_view contents, Document& document,
@@ -1159,29 +1157,7 @@ bool SaveClearedDocument(const std::filesystem::path& layoutPath,
         !document.navTabOrder.empty())
         return Fail(error, "cleared layout", "must not contain placement records");
 
-    const auto recovery = BackupPath(layoutPath);
-    std::error_code existsError;
-    const bool hadRecovery = std::filesystem::exists(recovery, existsError);
-    std::string previousRecovery;
-    if (existsError || (hadRecovery &&
-            !atomic_file::ReadAll(recovery, previousRecovery, error)))
-        return false;
-
-    // Publish the fresh fallback first, then atomically replace the primary.
-    // An interrupted commit still has either the old valid primary or the
-    // new valid primary; a completed reset never recovers the old layout.
-    if (!atomic_file::WriteAll(recovery, cleared, {}, error))
-        return false;
-    if (atomic_file::WriteAll(layoutPath, cleared, {}, error))
-        return true;
-
-    std::string rollbackError;
-    const bool restored = hadRecovery
-        ? atomic_file::WriteAll(recovery, previousRecovery, {}, &rollbackError)
-        : (std::filesystem::remove(recovery, existsError), !existsError);
-    if (!restored && error)
-        *error += "; recovery rollback failed: " + rollbackError + existsError.message();
-    return false;
+    return atomic_file::WriteWithRecovery(layoutPath, cleared, error);
 }
 
 bool PrepareInitializationExperiment(const std::filesystem::path& originalLayout,
@@ -1210,7 +1186,7 @@ bool ClearLayoutAndStorage(const std::filesystem::path& layoutPath,
         return false;
     if (!SaveClearedDocument(layoutPath, cleared, error))
         return false;
-    if (atomic_file::WriteAll(storagePath, "{}\n", {}, error))
+    if (atomic_file::WriteWithRecovery(storagePath, "{}\n", error))
         return true;
 
     // A failed atomic storage write leaves its old contents in place. Restore

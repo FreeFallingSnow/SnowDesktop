@@ -161,4 +161,44 @@ bool WriteAll(const std::filesystem::path& path, std::string_view contents,
     }
     return true;
 }
+
+std::filesystem::path RecoveryPath(const std::filesystem::path& path)
+{
+    std::filesystem::path recovery = path;
+    recovery += L".last-good";
+    return recovery;
+}
+
+bool WriteWithRecovery(const std::filesystem::path& path,
+    std::string_view contents, std::string* error)
+{
+    const auto recovery = RecoveryPath(path);
+    std::error_code filesystemError;
+    const bool hadRecovery = std::filesystem::exists(recovery, filesystemError);
+    if (filesystemError)
+    {
+        if (error) *error = "cannot inspect recovery file: " + filesystemError.message();
+        return false;
+    }
+
+    std::string previousRecovery;
+    if (hadRecovery && !ReadAll(recovery, previousRecovery, error))
+        return false;
+    if (hadRecovery && previousRecovery == contents)
+        return WriteAll(path, contents, {}, error);
+
+    // The old primary remains authoritative until the new one is published.
+    if (!WriteAll(recovery, contents, {}, error))
+        return false;
+    if (WriteAll(path, contents, {}, error))
+        return true;
+
+    std::string rollbackError;
+    const bool restored = hadRecovery
+        ? WriteAll(recovery, previousRecovery, {}, &rollbackError)
+        : (std::filesystem::remove(recovery, filesystemError), !filesystemError);
+    if (!restored && error)
+        *error += "; recovery rollback failed: " + rollbackError + filesystemError.message();
+    return false;
+}
 }

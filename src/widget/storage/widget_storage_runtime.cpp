@@ -3,10 +3,11 @@
 #include "widget_settings_preview.h"
 #include "widget_storage_persistence.h"
 #include "widget_storage_transaction.h"
+#include "common/utils.h"
+#include "diagnostics/diagnostic_log.h"
 #include "widget/settings/widget_settings_declarations.h"
 
-#include <windows.h>
-#include <filesystem>
+#include <unordered_map>
 #include <utility>
 
 namespace snowdesktop::widget_runtime
@@ -16,10 +17,13 @@ namespace
 StorageMap g_storage;
 WidgetSettingsPreviewLayers g_settingsPreviews;
 std::wstring g_storagePath;
+bool g_storageWritable = false;
 }
 
 void OpenStorageFile(std::wstring path)
 {
+    if (path != g_storagePath)
+        g_storage.clear();
     g_storagePath = std::move(path);
     LoadStorageFile();
 }
@@ -41,32 +45,25 @@ const StorageMap& ReadStorage()
 void LoadStorageFile()
 {
     g_settingsPreviews.Clear();
-    g_storage.clear();
+    g_storageWritable = false;
     if (g_storagePath.empty()) return;
 
-    std::error_code ec;
-    const bool storageExists =
-        std::filesystem::is_regular_file(g_storagePath, ec);
-    if (storageExists && !snowdesktop::widget_runtime::storage_persistence::ReadStorageMap(
-            g_storagePath, g_storage, IsRemovedPanelEffectSettingKey))
+    std::string diagnostic;
+    g_storageWritable = storage_persistence::LoadStorageMap(g_storagePath, g_storage, diagnostic);
+    std::erase_if(g_storage, [](const auto& entry) {
+        return IsRemovedPanelEffectSettingKey(entry.first);
+    });
+    if (!diagnostic.empty())
     {
-        SYSTEMTIME now{};
-        GetLocalTime(&now);
-        wchar_t suffix[64]{};
-        swprintf_s(suffix, L".corrupt-%04u%02u%02u-%02u%02u%02u.json",
-            now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute,
-            now.wSecond);
-        const std::wstring quarantine = g_storagePath + suffix;
-        MoveFileExW(g_storagePath.c_str(), quarantine.c_str(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        const auto message = L"Widget storage: " + Utf8ToWide(diagnostic);
+        WriteDiagnosticLogEntry(message.c_str(), DiagnosticLogLevel::Warning);
     }
 }
 
 bool SaveStorageFile()
 {
     g_settingsPreviews.InvalidateReads();
-    if (g_storagePath.empty()) return false;
-    return snowdesktop::widget_runtime::storage_persistence::SaveStorageMap(g_storagePath, g_storage);
+    return g_storageWritable && storage_persistence::SaveStorageMap(g_storagePath, g_storage);
 }
 
 StorageMap& MutablePersistentStorage() noexcept

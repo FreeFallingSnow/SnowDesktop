@@ -17,6 +17,7 @@
 #include "ui/render/native_tooltip_preferences.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
+#include "widget/storage/widget_storage_persistence.h"
 #include "widgets/collection_renderer_drop_target.h"
 #include "settings/settings_snapshot.h"
 #include "settings/settings_store.h"
@@ -722,21 +723,6 @@ snowdesktop::SettingsActionResult DesktopApp::CommitLayoutRestore(
             _LW("settings.backup.restoreLayout.commitFailed"));
     }
 
-    std::optional<std::string> previousStorage;
-    const bool storageExisted = !payload.clearLayout && payload.storageDocument &&
-        GetFileAttributesW(storagePath.c_str()) != INVALID_FILE_ATTRIBUTES;
-    if (storageExisted)
-    {
-        std::string contents;
-        if (!snowdesktop::atomic_file::ReadAll(
-                storagePath, contents, &validationError))
-        {
-            return SettingsActionResult::Failure(
-                _LW("settings.backup.restoreLayout.commitFailed"));
-        }
-        previousStorage = std::move(contents);
-    }
-
     if (payload.clearLayout && widgetEngine_)
     {
         // Emptying the layout model alone does not stop loaded Lua instances.
@@ -768,26 +754,16 @@ snowdesktop::SettingsActionResult DesktopApp::CommitLayoutRestore(
     }
 
     if (!payload.clearLayout && payload.storageDocument &&
-        !snowdesktop::atomic_file::WriteAll(
-            storagePath, *payload.storageDocument, {}, &commitError))
+        !snowdesktop::widget_runtime::storage_persistence::ReplaceStorageDocument(
+            storagePath, *payload.storageDocument, &commitError))
     {
         std::string rollbackError;
         const bool layoutRolledBack =
             snowdesktop::layout_storage::SaveDocument(
                 layoutPath, previousLayout, &rollbackError);
-        bool storageRolledBack = true;
-        if (previousStorage)
-        {
-            storageRolledBack = snowdesktop::atomic_file::WriteAll(
-                storagePath, *previousStorage, {}, &rollbackError);
-        }
-        else if (!storageExisted)
-        {
-            std::error_code removeError;
-            std::filesystem::remove(storagePath, removeError);
-            storageRolledBack = !removeError;
-        }
-        if (!layoutRolledBack || !storageRolledBack)
+        const auto message = L"Widget storage restore failed: " + Utf8ToWide(commitError);
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Settings, message.c_str(), DiagnosticLogLevel::Error);
+        if (!layoutRolledBack)
         {
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Settings, L"Layout restore rollback failed",
                 DiagnosticLogLevel::Error);
@@ -1038,8 +1014,9 @@ snowdesktop::SettingsActionResult DesktopApp::SetTemporaryGridInitialization(boo
         // Only remove this experiment's known files, never the original tree.
         std::error_code cleanupError;
         const auto layout = previousDirectory / L"SnowDesktop.layout.json";
+        const auto storage = previousDirectory / L"SnowDesktop.storage.json";
         for (const auto& file : {layout, snowdesktop::layout_storage::BackupPath(layout),
-                 previousDirectory / L"SnowDesktop.storage.json"})
+                 storage, snowdesktop::atomic_file::RecoveryPath(storage)})
             std::filesystem::remove(file, cleanupError);
         std::filesystem::remove(previousDirectory, cleanupError);
     }

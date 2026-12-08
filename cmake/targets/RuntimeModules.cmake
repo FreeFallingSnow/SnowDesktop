@@ -74,8 +74,9 @@ snowdesktop_add_runtime_module(SnowDesktopWidgetAuthoring
 snowdesktop_add_runtime_module(SnowDesktopWidgetStorage
     SOURCES src/widget/storage/widget_storage_transaction.cpp
         src/widget/storage/widget_storage_value.cpp
+        src/widget/storage/widget_storage_persistence.cpp
         src/widget/storage/widget_secret_store.cpp
-    LINK_LIBRARIES SnowDesktopJson SnowDesktopUtf8 bcrypt crypt32)
+    LINK_LIBRARIES SnowDesktopAtomicFile SnowDesktopJson SnowDesktopUtf8 bcrypt crypt32)
 
 # Shared native services used by the host and module-level behavior scenarios.
 # Data paths use deployment identity. Deployment actions and diagnostic logging
