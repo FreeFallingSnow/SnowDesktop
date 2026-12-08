@@ -75,7 +75,18 @@ inline std::optional<ModernTrayLayout> DecodeModernTrayLayout(std::span<const BY
     // CopyData obtains the taskbar model, then its shared notification manager.
     const auto copy = code(S::CopyData);
     std::size_t notifyCall = 0;
-    if (softwareBitmap)
+    const auto copyManager = FindTrayInstruction(copy, {0x48,0x8d,0x4d,0xe0,0xe8,-1,-1,-1,-1,0x90,
+        0x49,0x8b,0xd0,0x48,0x8b,0x4d,0xe0,0xe8,-1,-1,-1,-1,0x0f,0xb6,0xc0});
+    if (copyManager && *copyManager >= 19)
+    {
+        const auto start = *copyManager - 19;
+        if (!FindTrayInstruction(copy.subspan(start, 19), {0x48,0x8b,0x97,-1,-1,-1,-1,
+            0x48,0x85,0xd2,0x74,-1,0x48,0x81,0xc2,-1,-1,-1,-1})) return {};
+        std::memcpy(&result.model, copy.data() + start + 3, 4);
+        std::memcpy(&result.manager, copy.data() + start + 15, 4);
+        notifyCall = *copyManager + 17;
+    }
+    else if (softwareBitmap)
     {
         // This variant inlines the shared_ptr copy before passing its manager
         // to the same named ShellNotifyIcon method.
@@ -92,48 +103,75 @@ inline std::optional<ModernTrayLayout> DecodeModernTrayLayout(std::span<const BY
         if (firstControl != secondControl || firstControl != result.manager + 8) return {};
         notifyCall = *model + 55;
     }
-    else
-    {
-        const auto call = FindTrayInstruction(copy, {0x48,0x8d,0x4d,0xe0,0xe8,-1,-1,-1,-1,0x90,
-            0x49,0x8b,0xd0,0x48,0x8b,0x4d,0xe0,0xe8,-1,-1,-1,-1,0x0f,0xb6,0xc0});
-        if (!call || *call < 19) return {};
-        const auto start = *call - 19;
-        if (!FindTrayInstruction(copy.subspan(start, 19), {0x48,0x8b,0x97,-1,-1,-1,-1,
-            0x48,0x85,0xd2,0x74,-1,0x48,0x81,0xc2,-1,-1,-1,-1})) return {};
-        std::memcpy(&result.model, copy.data() + start + 3, 4);
-        std::memcpy(&result.manager, copy.data() + start + 15, 4);
-        notifyCall = *call + 17;
-    }
+    else return {};
     std::int32_t relative = 0; std::memcpy(&relative, copy.data() + notifyCall + 1, 4);
     if (static_cast<std::int64_t>(adapter.Get(S::CopyData).begin) + static_cast<std::int64_t>(notifyCall) + 5 + relative != adapter.Get(S::Notify).begin) return {};
     // The manager owns a bounded vector of implementation pointers, not a map.
-    if (!FindTrayInstruction(code(S::GetRect), {0x4c,0x8b,0x43,0x08,0x48,0x8b,0x13}) ||
-        !FindTrayInstruction(code(S::Identity), {0x48,0x89,0x02})) return {};
-    const auto window = softwareBitmap
+    if (!FindTrayInstruction(code(S::GetRect), {0x4c,0x8b,0x43,0x08,0x48,0x8b,0x13})) return {};
+    auto window = softwareBitmap
         ? displacement(S::Identity, {0x48,0x8b,0x41,-1,0x4c,0x8d,0x79,0x70,0x48,0x89,0x02}, 3, true)
         : displacement(S::Identity, {0x48,0x8b,0x41,-1,0x48,0x8b,0xda,0x48,0x89,0x02}, 3, true);
-    const auto id = softwareBitmap
+    auto id = softwareBitmap
         ? displacement(S::Identity, {0x8b,0x41,-1,0x48,0x8b,0xda,0x89,0x42,0x08}, 2, true)
         : displacement(S::Identity, {0x8b,0x41,-1,0x89,0x42,0x08}, 2, true);
-    const auto guid = softwareBitmap
+    auto guid = softwareBitmap
         ? displacement(S::Identity, {0x0f,0x10,0x41,-1,0x8d,0x4f,0x07,0x48,0x89,0x54,0x24,0x30,0xf3,0x0f,0x7f,0x42,0x0c}, 3, true)
         : displacement(S::Identity, {0x0f,0x10,0x41,-1,0xf3,0x0f,0x7f,0x42,0x0c}, 3, true);
+    if (!window && !id && !guid)
+    {
+        // Identity can return a copy of the embedded record through an
+        // out-of-line constructor. Verify its fields in the call target.
+        const auto identity = code(S::Identity);
+        const auto constructor = FindTrayInstruction(identity, {0x48,0x8b,0xda,0x48,0x8d,0x51,-1,
+            0x48,0x8b,0xcb,0xe8,-1,-1,-1,-1,0x48,0x8b,0xc3});
+        if (!constructor) return {};
+        const auto offset = identity[*constructor + 6];
+        if (!offset || offset >= 0x80) return {};
+        std::int32_t targetDelta = 0;
+        std::memcpy(&targetDelta, identity.data() + *constructor + 11, sizeof(targetDelta));
+        const auto target = static_cast<std::int64_t>(adapter.Get(S::Identity).begin) +
+            static_cast<std::int64_t>(*constructor) + 15 + targetDelta;
+        if (target <= 0 || target > MAXDWORD) return {};
+        const auto function = view.Function(static_cast<DWORD>(target));
+        if (!function || !FindTrayInstruction(image.subspan(function->begin, function->end - function->begin),
+            {0x48,0x8b,0x02,0x48,0x8b,0xd9,0x48,0x89,0x01,0x8b,0x42,0x08,0x89,0x41,0x08,
+                0x0f,0x10,0x42,0x0c,0x48,0x83,0xc2,0x20,0xf3,0x0f,0x7f,0x41,0x0c})) return {};
+        window = offset; id = offset + 8; guid = offset + 12;
+    }
     const auto callback = displacement(S::SendOwner, {0x8b,0x93,-1,-1,-1,-1,0x85,0xd2}, 2);
     const auto version = displacement(S::SendOwner, {0x83,0xbb,-1,-1,-1,-1,0x04}, 2);
-    const auto icon = softwareBitmap
+    auto icon = softwareBitmap
         ? displacement(S::Icon, {0x48,0x8b,0x87,-1,-1,-1,-1,0x48,0x8b,0xcb,0x48,0x89,0x03,0xe8}, 3)
         : displacement(S::Icon, {0x48,0x8d,0x9e,-1,-1,-1,-1,0x48,0x39,0x3b,0x0f,0x84}, 3);
-    const auto tip = softwareBitmap
+    auto tip = softwareBitmap
         ? displacement(S::Tooltip, {0x48,0x8b,0xb6,-1,-1,-1,-1,0x48,0x85,0xf6,0x0f,0x85,-1,-1,-1,-1,0x48,0x8d,0x35}, 3)
         : displacement(S::Tooltip, {0x49,0x8d,0x8e,-1,-1,-1,-1,0x48,0x8d,0x44,0x24,0x20}, 3);
-    const auto promoted = displacement(S::Promoted, {0x48,0x8b,0x41,-1,0x48,0x8b,0xda,0x48,0x8b,0xca,0x48,0x89,0x02}, 3, true);
-    const auto overflow = displacement(S::Overflow, {0x48,0x8b,0x41,-1,0x48,0x8b,0xda,0x48,0x8b,0xca,0x48,0x89,0x02}, 3, true);
-    const auto adjustment = displacement(S::VectorSize, {0x48,0x8d,0x41,-1,0x48,0xf7,0xd9}, 3, true);
+    if (softwareBitmap)
+    {
+        if (!icon) icon = displacement(S::Icon, {0x48,0x8b,0x8f,-1,-1,-1,-1,0x48,0x89,0x0b,
+            0x48,0x85,0xc9,0x74,-1,0x48,0x8b,0x01,0x48,0x8b,0x40,0x08}, 3);
+        if (!tip) tip = displacement(S::Tooltip, {0x48,0x8b,0xbf,-1,-1,-1,-1,0x48,0x85,0xff,
+            0x75,-1,0x48,0x8d,0x3d}, 3);
+    }
+    const auto visibleVector = [&](S symbol) {
+        const auto offset = displacement(symbol, {0x48,0x8b,0x41,-1,0x48,0x8b,0xda,0x48,0x8b,0xca,0x48,0x89,0x02}, 3, true);
+        if (offset) return offset;
+        return displacement(symbol, {0x48,0x8b,0x49,-1,0x48,0x8b,0xda,0x48,0x89,0x0a,
+            0x48,0x85,0xc9,0x74,-1,0x48,0x8b,0x01,0x48,0x8b,0x40,0x08}, 3, true);
+    };
+    const auto promoted = visibleVector(S::Promoted);
+    const auto overflow = visibleVector(S::Overflow);
+    auto adjustment = displacement(S::VectorSize, {0x48,0x8d,0x41,-1,0x48,0xf7,0xd9}, 3, true);
+    if (!adjustment) adjustment = displacement(S::VectorSize, {0x4c,0x8d,0x41,-1,0x48,0x8b,0xc1,
+        0x48,0xf7,0xd8,0x4d,0x1b,0xc9,0x4d,0x23,0xc8}, 3, true);
     const auto begin = displacement(S::VectorSize, {0x48,0x2b,0x50,-1,0x48,0xc1,0xfa,0x03}, 3, true);
     const auto end = displacement(S::VectorSize, {0x48,0x8b,0x51,-1,0x49,0xf7,0xd8}, 3, true);
     if (!window || !id || !guid || !callback || !version || !icon || !tip || !promoted || !overflow ||
-        !adjustment || !begin || !end || *end != *begin + 8 || *adjustment < 0x80 ||
-        !FindTrayInstruction(code(S::StringBuffer), {0x48,0x8b,0x01,0x48,0x85,0xc0,0x74,0x05,0x48,0x8b,0x40,0x10,0xc3})) return {};
+        !adjustment || !begin || !end || *end != *begin + 8 || *adjustment < 0x80) return {};
+    const auto stringBuffer = code(S::StringBuffer);
+    if (!FindTrayInstruction(stringBuffer, {0x48,0x8b,0x01,0x48,0x85,0xc0,0x74,0x05,0x48,0x8b,0x40,0x10,0xc3}) &&
+        !FindTrayInstruction(stringBuffer, {0x48,0x8b,0x01,0x48,0x85,0xc0,0x75,0x08,0x48,0x8d,0x05,-1,-1,-1,-1,
+            0xc3,0x48,0x8b,0x40,0x10,0xc3})) return {};
     result.window = *window; result.id = *id; result.guid = *guid; result.callback = *callback;
     result.version = *version; result.icon = *icon; result.tip = *tip;
     result.promoted = *promoted; result.overflow = *overflow;
@@ -142,8 +180,12 @@ inline std::optional<ModernTrayLayout> DecodeModernTrayLayout(std::span<const BY
         result.id != result.window + 8 || result.guid != result.id + 4 ||
         result.callback != result.version + 4 || result.vectorAdjustment > result.vectorBegin) return {};
     if (!FindTrayInstruction(code(S::SendOwner), {0x48,0x8b,0x4b,static_cast<int>(result.window),0xff,0x15}) ||
-        !FindTrayInstruction(code(S::SendOwner), {0x44,0x8b,0x43,static_cast<int>(result.id),0x4c,0x8b,0xce}) ||
-        !FindTrayInstruction(code(S::VectorAt), {0x48,0x8d,0x42,static_cast<int>(*adjustment),0x48,0xf7,0xda})) return {};
+        !FindTrayInstruction(code(S::SendOwner), {0x44,0x8b,0x43,static_cast<int>(result.id),0x4c,0x8b,0xce})) return {};
+    const auto getAt = code(S::VectorAt);
+    const auto vectorOffset = static_cast<int>(*adjustment);
+    if (!FindTrayInstruction(getAt, {0x48,0x8d,0x42,vectorOffset,0x48,0xf7,0xda}) &&
+        !FindTrayInstruction(getAt, {0x4c,0x8d,0x49,vectorOffset,0x48,0x8b,0xc1,0x48,0xf7,0xd8,
+            0x48,0x1b,0xd2,0x49,0x85,0xd1})) return {};
     return result;
 }
 }
