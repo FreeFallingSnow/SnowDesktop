@@ -423,7 +423,9 @@ logon task. `-1` means the task is disabled or the priority is unavailable. Use
 `1` (High), or `0` (Realtime). Changes apply at the next logon launch and follow
 the shared task when you switch the deployment that starts at logon. The update
 keeps the registered run account, command, and trigger. Windows checks task write
-access and may ask for administrator approval. Realtime can reduce system responsiveness.
+access and may ask for administrator approval. If an elevated update is denied by
+an existing task's permissions, SnowDesktop can recreate its task for the same
+account with an explicit access list. Realtime can reduce system responsiveness.
 `desktop.dockEnabled` mirrors the shared switch; edit `general.dockEnabled`.
 Font selection must exist in the installed choices and takes effect after
 restart; the font target distinguishes the requested and currently applied font.

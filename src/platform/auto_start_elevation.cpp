@@ -225,11 +225,11 @@ std::optional<int> TryRunElevationCommand() noexcept
             const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
             if (FAILED(initialized)) throw Failure{DescribeError(L"CoInitializeEx(startup elevation)", initialized)};
             struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
+            const TaskStore store(L"\\SnowDesktop", ProcessSid(parent.value));
             if (updatePriority)
-                success = TaskStore{}.SetPriority(request.priority, &error);
+                success = store.SetPriority(request.priority, &error);
             else
             {
-                const TaskStore store(L"\\SnowDesktop", ProcessSid(parent.value));
                 Target target{request.owner, request.executable, request.arguments, request.directory, {}};
                 success = store.Configure(target, request.enabled != 0,
                     L"Starts the selected SnowDesktop deployment when this user signs in.", &error);

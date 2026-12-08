@@ -357,6 +357,12 @@ void VerifyRepairTaskOwner(const std::wstring& user, const std::wstring& userSid
     Check(sameUser ? S_OK : E_ACCESSDENIED, L"AutoStart.RepairTaskOwner");
 }
 
+std::wstring StartupTaskSecurity(const std::wstring& userSid)
+{
+    // Keep the user ACE independent of the shared folder secured by WindowSupport.
+    return L"D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;" + userSid + L")";
+}
+
 void RecreateTask(ITaskFolder* folder, BSTR name, const std::wstring& path,
     const std::wstring& userSid, VARIANT security, ITaskDefinition* replacement,
     ComPtr<IRegisteredTask>& registered)
@@ -791,9 +797,7 @@ bool TaskStore::Configure(const Target& target, bool enabled,
         ConfigureDefinition(definition.Get(), target, enabled, priority, description, folder_, sid);
         const ScopedBstr name(kTaskName);
         VARIANT empty{};
-        // WindowSupport secures the shared parent directory. The login task
-        // needs its own user ACE so that this cannot remove its write access.
-        const ScopedBstr taskSecurity(L"D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;" + sid + L")");
+        const ScopedBstr taskSecurity(StartupTaskSecurity(sid));
         VARIANT security{};
         security.vt = VT_BSTR;
         security.bstrVal = taskSecurity.get();
@@ -861,7 +865,8 @@ bool TaskStore::SetPriority(int priority, std::wstring* error, std::int32_t* fai
         Check(before.status == UnifiedAutoStartTaskState::Enabled && !before.migrationPending &&
             before.priority != kUnavailableAutoStartPriority ? S_OK : HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED),
             L"AutoStart.PriorityRequiresEnabledTask");
-        const auto existing = ReadSnowDesktopLogonTask(task.Get(), folder_ + L"\\Startup");
+        const std::wstring path = folder_ + L"\\Startup";
+        const auto existing = ReadSnowDesktopLogonTask(task.Get(), path);
         if (before.priority == priority) return true;
 
         ComPtr<ITaskSettings> settings;
@@ -884,9 +889,17 @@ bool TaskStore::SetPriority(int priority, std::wstring* error, std::int32_t* fai
         ComPtr<ITaskFolder> folder;
         Check(service->GetFolder(folderPath.get(), &folder), L"ITaskService::GetFolder");
         ComPtr<IRegisteredTask> registered;
-        Check(folder->RegisterTaskDefinition(name.get(), existing.definition.Get(),
+        const HRESULT result = folder->RegisterTaskDefinition(name.get(), existing.definition.Get(),
             TASK_UPDATE | TASK_DONT_ADD_PRINCIPAL_ACE | TASK_IGNORE_REGISTRATION_TRIGGERS,
-            runAs, empty, TASK_LOGON_INTERACTIVE_TOKEN, security, &registered), L"AutoStart.UpdatePriority");
+            runAs, empty, TASK_LOGON_INTERACTIVE_TOKEN, security, &registered);
+        if (result == E_ACCESSDENIED && !userSid_.empty())
+        {
+            const ScopedBstr protectedAcl(StartupTaskSecurity(userSid_));
+            security.bstrVal = protectedAcl.get();
+            RecreateTask(folder.Get(), name.get(), path, userSid_, security, existing.definition.Get(), registered);
+        }
+        else
+            Check(result, L"AutoStart.UpdatePriority");
         const State after = QueryRegisteredTask(registered.Get(), folder_);
         Check(after.status == before.status && after.priority == priority &&
             SameTarget(after.target, before.target) && after.target.arguments == before.target.arguments
