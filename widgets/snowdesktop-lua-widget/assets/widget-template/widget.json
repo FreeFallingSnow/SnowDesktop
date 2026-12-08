@@ -123,6 +123,39 @@
       "lua_widget.template.preview_expanded_hint": "Veja a nota completa quando tiver um pouco mais de espaço.",
       "lua_widget.template.preview_label": "Foco do dia",
       "lua_widget.template.preview_message": "Um passo por dia."
+    },
+    "ru-RU": {
+      "lua_widget.template.name": "Пример компонента",
+      "lua_widget.template.description": "Минимальный пример для создания Lua-компонента SnowDesktop.",
+      "lua_widget.template.preview_intro": "Выберите начальный размер. После добавления его можно изменить в любой момент.",
+      "lua_widget.template.preview_compact": "Краткий обзор",
+      "lua_widget.template.preview_compact_hint": "Держите главное событие дня под рукой.",
+      "lua_widget.template.preview_expanded": "Подробный обзор",
+      "lua_widget.template.preview_expanded_hint": "Выделите больше места, чтобы увидеть заметку целиком.",
+      "lua_widget.template.preview_label": "Главное на сегодня",
+      "lua_widget.template.preview_message": "Маленький шаг каждый день."
+    },
+    "pl-PL": {
+      "lua_widget.template.name": "Przykładowy komponent",
+      "lua_widget.template.description": "Minimalny przykład tworzenia komponentu Lua dla SnowDesktop.",
+      "lua_widget.template.preview_intro": "Wybierz rozmiar początkowy. Po dodaniu możesz go zmienić w dowolnej chwili.",
+      "lua_widget.template.preview_compact": "W skrócie",
+      "lua_widget.template.preview_compact_hint": "Miej najważniejszą sprawę na dziś pod ręką.",
+      "lua_widget.template.preview_expanded": "Pełny widok",
+      "lua_widget.template.preview_expanded_hint": "Przy większej ilości miejsca zobaczysz całą notatkę.",
+      "lua_widget.template.preview_label": "Priorytet na dziś",
+      "lua_widget.template.preview_message": "Mały krok każdego dnia."
+    },
+    "tr-TR": {
+      "lua_widget.template.name": "Örnek Bileşen",
+      "lua_widget.template.description": "SnowDesktop için Lua bileşeni oluşturmaya yönelik basit bir örnek.",
+      "lua_widget.template.preview_intro": "Başlangıç boyutunu seçin. Ekledikten sonra boyutu istediğiniz zaman değiştirebilirsiniz.",
+      "lua_widget.template.preview_compact": "Bir Bakışta",
+      "lua_widget.template.preview_compact_hint": "Bugünün en önemli işini göz önünde tutun.",
+      "lua_widget.template.preview_expanded": "Ayrıntılı Görünüm",
+      "lua_widget.template.preview_expanded_hint": "Biraz daha yer ayırarak notun tamamını görün.",
+      "lua_widget.template.preview_label": "Bugünün Önceliği",
+      "lua_widget.template.preview_message": "Her gün küçük bir adım."
     }
   },
   "defaultSize": {
