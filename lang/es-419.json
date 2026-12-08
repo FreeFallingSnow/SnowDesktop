@@ -828,7 +828,7 @@
   "app.grid.copy_suffix_num": " - Copia ({0})",
   "app.grid.copy_suffix_1000": " - Copia (1000)",
   "app.overlay.hide_hint": "Haz doble clic para mostrar el escritorio. Puedes desactivar esta opción en Configuración.",
-  "app.overlay.widget_move_hint": "Arrastra la parte inferior del componente o mantén pulsado el botón central del ratón en cualquier punto para moverlo. Arrastra el punto de la esquina inferior derecha para cambiar su tamaño.",
+  "app.overlay.widget_move_hint": "Arrastra el componente con el botón central del mouse. Arrastra el punto inferior derecho para cambiar su tamaño.",
   "app.overlay.collection_default": "Colección",
   "app.guide.title": "Guía de paginación",
   "app.nav.search_hint": "Buscar en el escritorio, las aplicaciones y Everything",

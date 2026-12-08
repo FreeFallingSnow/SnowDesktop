@@ -828,7 +828,7 @@
   "app.grid.copy_suffix_num": " - 복사본 ({0})",
   "app.grid.copy_suffix_1000": " - 복사본 (1000)",
   "app.overlay.hide_hint": "두 번 클릭하면 데스크톱 숨기기가 해제됩니다. 설정에서 이 기능을 끌 수 있습니다.",
-  "app.overlay.widget_move_hint": "위젯 하단을 드래그하거나 이동하려면 마우스 가운데 버튼을 누르세요. 크기를 조정하려면 오른쪽 하단 점을 드래그하세요.",
+  "app.overlay.widget_move_hint": "마우스 가운데 버튼으로 위젯을 드래그해 이동하세요. 오른쪽 아래 점을 드래그해 크기를 조정하세요.",
   "app.overlay.collection_default": "컬렉션",
   "app.guide.title": "페이징 가이드",
   "app.nav.search_hint": "데스크톱, 앱 및 Everything에서 검색",

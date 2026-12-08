@@ -828,7 +828,7 @@
     "app.grid.copy_suffix_num": " - 副本 ({0})",
     "app.grid.copy_suffix_1000": " - 副本 (1000)",
     "app.overlay.hide_hint": "双击取消隐藏桌面，可在设置中关闭此功能",
-    "app.overlay.widget_move_hint": "拖动组件底部或在任意位置按住中键可移动组件，拖动右下角圆点可调整大小",
+    "app.overlay.widget_move_hint": "按住中键拖动组件，拖右下角圆点调整大小。",
     "app.overlay.collection_default": "集合",
     "app.guide.title": "分页使用指南",
     "app.nav.search_hint": "在桌面、应用、Everything中搜索",

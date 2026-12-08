@@ -828,7 +828,7 @@
   "app.grid.copy_suffix_num": " – Kopie ({0})",
   "app.grid.copy_suffix_1000": " – Kopie (1000)",
   "app.overlay.hide_hint": "Doppelklicken, um den Desktop einzublenden. Sie können dies in den Einstellungen deaktivieren.",
-  "app.overlay.widget_move_hint": "Ziehen Sie am unteren Rand des Widgets oder halten Sie an einer beliebigen Stelle die mittlere Maustaste gedrückt, um es zu verschieben. Ziehen Sie den Punkt unten rechts, um die Größe zu ändern.",
+  "app.overlay.widget_move_hint": "Widget mit der mittleren Maustaste ziehen. Zum Ändern der Größe den Punkt unten rechts ziehen.",
   "app.overlay.collection_default": "Sammlung",
   "app.guide.title": "Paging-Anleitung",
   "app.nav.search_hint": "Desktop, Apps und Everything durchsuchen",

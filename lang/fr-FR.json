@@ -828,7 +828,7 @@
   "app.grid.copy_suffix_num": " - Copie ({0})",
   "app.grid.copy_suffix_1000": " - Copie (1000)",
   "app.overlay.hide_hint": "Double-cliquez pour afficher le bureau. Vous pouvez désactiver cela dans Paramètres.",
-  "app.overlay.widget_move_hint": "Faites glisser la partie inférieure du composant, ou maintenez le bouton central de la souris n’importe où, pour le déplacer. Faites glisser le point inférieur droit pour le redimensionner.",
+  "app.overlay.widget_move_hint": "Faites glisser le composant avec le bouton central de la souris. Faites glisser le point en bas à droite pour le redimensionner.",
   "app.overlay.collection_default": "Collection",
   "app.guide.title": "Guide de pagination",
   "app.nav.search_hint": "Rechercher sur le bureau, dans les applications et avec Everything",
