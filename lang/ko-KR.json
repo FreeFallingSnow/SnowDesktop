@@ -3167,5 +3167,9 @@
   "app.interact.clear_native_layout_confirm": "Windows 바탕 화면의 저장된 아이콘 위치를 지우고 파일 탐색기를 다시 시작하시겠습니까? 바탕 화면과 작업 표시줄이 잠시 사라집니다.",
   "app.interact.clear_native_layout_failed": "기본 바탕 화면 배치를 지우고 파일 탐색기를 다시 시작하지 못했습니다.",
   "app.interact.native_layout_multiple": "정리 전에 Windows에 저장된 바탕 화면 배치 {0}개를 확인했습니다. 고급 메뉴에서 지울 수 있습니다.",
-  "app.interact.arrange_native_desktop_split_rows": "두 구역으로 나눠 행 단위로 정렬"
+  "app.interact.arrange_native_desktop_split_rows": "두 구역으로 나눠 행 단위로 정렬",
+  "app.settings.widgets_skill_edition": "스킬 에디션",
+  "app.settings.widgets_skill_edition_full": "전체판",
+  "app.settings.widgets_skill_edition_basic": "기본판",
+  "app.settings.widgets_skill_edition_change": "에디션 변경 대기 중"
 }

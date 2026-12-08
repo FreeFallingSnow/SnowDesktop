@@ -3167,5 +3167,9 @@
   "app.interact.clear_native_layout_confirm": "清除 Windows 保存的桌面图标位置并重启文件资源管理器？桌面和任务栏会短暂消失。",
   "app.interact.clear_native_layout_failed": "未能完成清除原生桌面布局并重启文件资源管理器的操作。",
   "app.interact.native_layout_multiple": "整理前检测到 Windows 保存了 {0} 套原生桌面布局。可在「高级」里清除。",
-  "app.interact.arrange_native_desktop_split_rows": "按行分两区"
+  "app.interact.arrange_native_desktop_split_rows": "按行分两区",
+  "app.settings.widgets_skill_edition": "Skill 版本",
+  "app.settings.widgets_skill_edition_full": "完整版",
+  "app.settings.widgets_skill_edition_basic": "基础版",
+  "app.settings.widgets_skill_edition_change": "待切换版本"
 }

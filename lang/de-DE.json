@@ -3167,5 +3167,9 @@
   "app.interact.clear_native_layout_confirm": "Gespeicherte Positionen der Windows-Desktopsymbole löschen und den Datei-Explorer neu starten? Der Desktop und die Taskleiste werden kurz ausgeblendet.",
   "app.interact.clear_native_layout_failed": "Das native Desktoplayout konnte nicht gelöscht und der Datei-Explorer nicht neu gestartet werden.",
   "app.interact.native_layout_multiple": "Vor dem Anordnen wurden {0} gespeicherte Windows-Desktoplayouts erkannt. Du kannst sie unter „Erweitert“ löschen.",
-  "app.interact.arrange_native_desktop_split_rows": "Zeilenweise in zwei Bereichen anordnen"
+  "app.interact.arrange_native_desktop_split_rows": "Zeilenweise in zwei Bereichen anordnen",
+  "app.settings.widgets_skill_edition": "Skill-Ausgabe",
+  "app.settings.widgets_skill_edition_full": "Vollversion",
+  "app.settings.widgets_skill_edition_basic": "Basisversion",
+  "app.settings.widgets_skill_edition_change": "Ausgabenwechsel ausstehend"
 }

@@ -3167,5 +3167,9 @@
   "app.interact.clear_native_layout_confirm": "Windows デスクトップに保存されたアイコンの配置を消去し、エクスプローラーを再起動しますか？ デスクトップとタスクバーが一時的に非表示になります。",
   "app.interact.clear_native_layout_failed": "標準デスクトップのレイアウトの消去とエクスプローラーの再起動を完了できませんでした。",
   "app.interact.native_layout_multiple": "整理前に Windows に保存されたデスクトップ レイアウトが {0} 件見つかりました。「詳細」から消去できます。",
-  "app.interact.arrange_native_desktop_split_rows": "左右に分けて行ごとに並べる"
+  "app.interact.arrange_native_desktop_split_rows": "左右に分けて行ごとに並べる",
+  "app.settings.widgets_skill_edition": "スキルのエディション",
+  "app.settings.widgets_skill_edition_full": "完全版",
+  "app.settings.widgets_skill_edition_basic": "基本版",
+  "app.settings.widgets_skill_edition_change": "エディション変更待ち"
 }

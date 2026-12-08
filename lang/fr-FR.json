@@ -3167,5 +3167,9 @@
   "app.interact.clear_native_layout_confirm": "Effacer les positions enregistrées des icônes du bureau Windows et redémarrer l’Explorateur de fichiers ? Le bureau et la barre des tâches disparaîtront brièvement.",
   "app.interact.clear_native_layout_failed": "Impossible d’effacer la disposition du bureau natif et de redémarrer l’Explorateur de fichiers.",
   "app.interact.native_layout_multiple": "Avant le rangement, Windows avait enregistré {0} dispositions du bureau. Pour les effacer, ouvrez Avancé.",
-  "app.interact.arrange_native_desktop_split_rows": "Organiser par ligne en deux zones"
+  "app.interact.arrange_native_desktop_split_rows": "Organiser par ligne en deux zones",
+  "app.settings.widgets_skill_edition": "Édition de la compétence",
+  "app.settings.widgets_skill_edition_full": "Complète",
+  "app.settings.widgets_skill_edition_basic": "De base",
+  "app.settings.widgets_skill_edition_change": "Changement d’édition en attente"
 }

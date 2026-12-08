@@ -3167,5 +3167,9 @@
   "app.interact.clear_native_layout_confirm": "要清除 Windows 儲存的桌面圖示位置並重新啟動檔案總管嗎？桌面和工作列會短暫消失。",
   "app.interact.clear_native_layout_failed": "無法完成清除原生桌面配置及重新啟動檔案總管的操作。",
   "app.interact.native_layout_multiple": "整理前偵測到 Windows 儲存了 {0} 套原生桌面配置。可在「進階」中清除。",
-  "app.interact.arrange_native_desktop_split_rows": "分兩區橫向排列"
+  "app.interact.arrange_native_desktop_split_rows": "分兩區橫向排列",
+  "app.settings.widgets_skill_edition": "Skill 版本",
+  "app.settings.widgets_skill_edition_full": "完整版",
+  "app.settings.widgets_skill_edition_basic": "基礎版",
+  "app.settings.widgets_skill_edition_change": "等待切換版本"
 }
