@@ -12,6 +12,7 @@
 #include "ui/menu/modern_menu.h"
 #include "dock/floating_dock_rules.h"
 
+#include <shellscalingapi.h>
 #include <utility>
 
 // Transient page, privacy and widget-positioning overlays.
@@ -437,41 +438,48 @@ bool DesktopApp::DrawInlineTooltip(ID2D1DeviceContext* ctx, RECT bounds,
     return registered;
 }
 
-bool DesktopApp::DrawDesktopHintOverlay(ID2D1DeviceContext* ctx, const wchar_t* message,
-    snowdesktop::InlineTooltipBackdrop& backdrop, const RECT* updateRect)
+void DesktopApp::ShowOperationHint(OperationHint kind, const wchar_t* message, POINT screenPoint)
 {
-    if (!ctx || !dwriteFactory_ || !message || !*message) return false;
-    POINT cursor{};
-    const GridPage* page = snowdesktop::private_pointer::CursorPosition(&cursor) ? GridPageFromScreenPoint(cursor) : nullptr;
-    if (!page) page = GetFirstPageGridPage();
-    const RECT work = page ? page->workArea : RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
-    const float scale = page ? static_cast<float>(page->dpiX) / 96.f : 1.f;
+    if (!hwnd_ || !dcompDevice_ || !dwriteFactory_ || !message || !*message)
+        return;
+
+    const HMONITOR monitor = MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info{sizeof(MONITORINFO)};
+    if (!GetMonitorInfoW(monitor, &info))
+        return;
+
+    const RECT& work = info.rcWork;
+    UINT dpi = 96, dpiY = 96;
+    (void)GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi, &dpiY);
+    const float scale = static_cast<float>(dpi) / 96.f;
+    const float font = std::max(18.f, snowdesktop::NativeTooltipFontSize() + 4.f) * scale;
     ComPtr<IDWriteTextFormat> format;
-    if (FAILED(snowdesktop::CreateNativeTooltipTextFormat(dwriteFactory_.Get(), &format, scale))) return false;
+    if (FAILED(snowdesktop::app_fonts::CreateTextFormat(dwriteFactory_.Get(), L"Segoe UI",
+            DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+            font, L"", &format)))
+        return;
     snowdesktop::NativeTooltipTextLayout measured;
     snowdesktop::NativeTooltipLayoutOptions options;
     options.scale = scale; options.centered = true;
     if (FAILED(snowdesktop::MeasureNativeTooltip(dwriteFactory_.Get(), format.Get(), {}, message,
         std::max(1.f, std::min(720.f * scale, static_cast<float>(work.right - work.left) - 8.f * scale)),
         std::max(1.f, std::min(192.f * scale, static_cast<float>(work.bottom - work.top) - 8.f * scale)),
-        measured, options))) return false;
+        measured, options)))
+        return;
     const LONG width = static_cast<LONG>(std::ceil(measured.width));
     const LONG height = static_cast<LONG>(std::ceil(measured.height));
     const LONG x = work.left + (work.right - work.left - width) / 2;
-    const LONG y = std::min(work.top + static_cast<LONG>(60.f * scale), work.bottom - height);
-    return DrawInlineTooltip(ctx, {x, y, x + width, y + height}, measured, scale, backdrop, updateRect);
+    const LONG y = std::min(work.top + static_cast<LONG>(32.f * scale), work.bottom - height);
+    operationHint_.Configure(hwnd_, dcompDevice_.Get(), dwriteFactory_.Get(),
+        snowdesktop::NativeTooltipAppearance());
+    operationHint_.ShowAt(message, {x, y, x + width, y + height}, measured, true);
+    operationHintKind_ = kind;
 }
 
-void DesktopApp::DrawHiddenHintOverlay(ID2D1DeviceContext* ctx, const RECT* updateRect)
+void DesktopApp::ClearOperationHint(OperationHint kind)
 {
-    auto tooltipPaint = hiddenHintBackdrop_.BeginPaint([this](std::uintptr_t key) { ClearInlineTooltipBackdrop(key); });
-    if (desktopIconsHidden_ && showHiddenHint_)
-        tooltipPaint.Keep(DrawDesktopHintOverlay(ctx, _LW("app.overlay.hide_hint"), hiddenHintBackdrop_, updateRect));
-}
-
-void DesktopApp::DrawWidgetAddedHintOverlay(ID2D1DeviceContext* ctx, const RECT* updateRect)
-{
-    auto tooltipPaint = widgetAddedHintBackdrop_.BeginPaint([this](std::uintptr_t key) { ClearInlineTooltipBackdrop(key); });
-    if (showWidgetAddedHint_ && !IsUsageGuideVisible())
-        tooltipPaint.Keep(DrawDesktopHintOverlay(ctx, _LW("app.overlay.widget_move_hint"), widgetAddedHintBackdrop_, updateRect));
+    if (operationHintKind_ != kind)
+        return;
+    operationHint_.Hide();
+    operationHintKind_ = OperationHint::None;
 }

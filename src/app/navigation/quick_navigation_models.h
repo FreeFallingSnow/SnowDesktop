@@ -83,6 +83,7 @@ struct ItemTarget
     std::wstring path;
     std::optional<size_t> favoriteIndex{};
     Pidl shellId{};
+    Entry preview{};
 
     bool Matches(const ItemTarget& other) const
     {

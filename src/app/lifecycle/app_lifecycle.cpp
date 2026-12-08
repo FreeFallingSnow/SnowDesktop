@@ -395,6 +395,8 @@ void DesktopApp::ResetDesktopWindowResources()
     navHotEdgeTooltip_.Close();
     dockTitleTooltip_.Close();
     luaWidgetTooltip_.Close();
+    operationHint_.Close();
+    operationHintKind_ = OperationHint::None;
     popupAnimationOverlay_ = {};
     luaWidgetPanelAnimationOverlay_ = {};
     drawing_.Reset();

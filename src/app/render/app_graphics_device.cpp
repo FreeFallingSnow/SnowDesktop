@@ -576,6 +576,8 @@ void DesktopApp::ReleaseGraphicsDeviceResources()
     navHotEdgeTooltip_.Close();
     dockTitleTooltip_.Close();
     luaWidgetTooltip_.Close();
+    operationHint_.Close();
+    operationHintKind_ = OperationHint::None;
     const auto releaseRoot = [](auto& target, auto& visual) {
         if (target) (void)target->SetRoot(nullptr);
         visual.Reset();

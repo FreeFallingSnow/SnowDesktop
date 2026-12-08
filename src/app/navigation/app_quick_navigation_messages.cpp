@@ -645,6 +645,8 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
                 navigation.tabDragIndex != static_cast<size_t>(-1))))
         {
             navigation.scrollbarDragging = false;
+            if (navigation.itemPress)
+                ClearOperationHint(OperationHint::QuickNavigationDrag);
             navigation.itemPress.reset();
             navigation.tabDragIndex = static_cast<size_t>(-1);
             navigation.tabDragDeltaX = 0;
@@ -744,6 +746,8 @@ LRESULT DesktopApp::HandleQuickNavigationMessage(HWND hwnd, UINT msg, WPARAM wp,
         return 0;
     case WM_DESTROY:
         CancelQuickNavigationTabHover();
+        if (!navigation.externalItemDragActive)
+            ClearOperationHint(OperationHint::QuickNavigationDrag);
         navigation.itemPress.reset();
         if (quickNavigation_->hwnd == hwnd)
             quickNavigation_->hwnd = nullptr;

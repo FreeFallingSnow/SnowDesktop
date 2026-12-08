@@ -2910,39 +2910,36 @@ bool DesktopApp::IsPointOnRetainedElement(POINT pt) const
 
 void DesktopApp::ShowHiddenHint()
 {
-    if (!generalSettings_.doubleClickHideDesktop) return;
-    showHiddenHint_ = true;
-    hiddenHintStartTick_ = GetTickCount();
-    if (hwnd_ && IsWindow(hwnd_))
+    if (generalSettings_.doubleClickHideDesktop && hwnd_ && IsWindow(hwnd_))
     {
-        SetTimer(hwnd_, kHiddenHintTimerId, 100, nullptr);
-        InvalidateRect(hwnd_, nullptr, FALSE);
+        POINT cursor{};
+        (void)snowdesktop::private_pointer::CursorPosition(&cursor);
+        if (SetTimer(hwnd_, kHiddenHintTimerId, kHiddenHintVisibleMs, nullptr))
+            ShowOperationHint(OperationHint::DesktopHidden, _LW("app.overlay.hide_hint"), cursor);
     }
 }
 
 void DesktopApp::ClearHiddenHint()
 {
-    showHiddenHint_ = false;
-    hiddenHintStartTick_ = 0;
+    ClearOperationHint(OperationHint::DesktopHidden);
     if (hwnd_ && IsWindow(hwnd_))
         KillTimer(hwnd_, kHiddenHintTimerId);
 }
 
 void DesktopApp::ShowWidgetAddedHint()
 {
-    showWidgetAddedHint_ = true;
-    widgetAddedHintStartTick_ = GetTickCount();
-    if (hwnd_ && IsWindow(hwnd_))
+    if (!IsUsageGuideVisible() && hwnd_ && IsWindow(hwnd_))
     {
-        SetTimer(hwnd_, kWidgetAddedHintTimerId, 100, nullptr);
-        InvalidateRect(hwnd_, nullptr, FALSE);
+        POINT cursor{};
+        (void)snowdesktop::private_pointer::CursorPosition(&cursor);
+        if (SetTimer(hwnd_, kWidgetAddedHintTimerId, kWidgetAddedHintVisibleMs, nullptr))
+            ShowOperationHint(OperationHint::WidgetAdded, _LW("app.overlay.widget_move_hint"), cursor);
     }
 }
 
 void DesktopApp::ClearWidgetAddedHint()
 {
-    showWidgetAddedHint_ = false;
-    widgetAddedHintStartTick_ = 0;
+    ClearOperationHint(OperationHint::WidgetAdded);
     if (hwnd_ && IsWindow(hwnd_))
         KillTimer(hwnd_, kWidgetAddedHintTimerId);
 }

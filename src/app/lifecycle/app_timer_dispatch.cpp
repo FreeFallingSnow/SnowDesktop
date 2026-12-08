@@ -1050,23 +1050,9 @@ void DesktopApp::OnTimer(WPARAM timerId)
         }
     }
     else if (timerId == kHiddenHintTimerId)
-    {
-        const DWORD elapsed = GetTickCount() - hiddenHintStartTick_;
-        if (elapsed >= kHiddenHintVisibleMs)
-        {
-            ClearHiddenHint();
-            InvalidateRect(hwnd_, nullptr, FALSE);
-        }
-    }
+        ClearHiddenHint();
     else if (timerId == kWidgetAddedHintTimerId)
-    {
-        const DWORD elapsed = GetTickCount() - widgetAddedHintStartTick_;
-        if (elapsed >= kWidgetAddedHintVisibleMs)
-        {
-            ClearWidgetAddedHint();
-            InvalidateRect(hwnd_, nullptr, FALSE);
-        }
-    }
+        ClearWidgetAddedHint();
 }
 
 /**

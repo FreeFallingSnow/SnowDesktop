@@ -622,16 +622,13 @@ private:
     };
     void ResetPageNotify();
     std::wstring GetPageNavHotEdgeHintText(int side) const;
-    /** @brief 绘制隐藏状态提示（双击取消隐藏）。 */
-    void DrawHiddenHintOverlay(ID2D1DeviceContext* ctx, const RECT* updateRect = nullptr);
-    /** @brief 绘制添加组件操作提示。 */
-    void DrawWidgetAddedHintOverlay(ID2D1DeviceContext* ctx, const RECT* updateRect = nullptr);
     bool DrawInlineTooltip(ID2D1DeviceContext* ctx, RECT bounds,
         const snowdesktop::NativeTooltipTextLayout& measured, float scale,
         snowdesktop::InlineTooltipBackdrop& backdrop, const RECT* updateRect = nullptr);
     void ClearInlineTooltipBackdrop(std::uintptr_t ownerKey);
-    bool DrawDesktopHintOverlay(ID2D1DeviceContext* ctx, const wchar_t* message,
-        snowdesktop::InlineTooltipBackdrop& backdrop, const RECT* updateRect = nullptr);
+    enum class OperationHint { None, DesktopHidden, WidgetAdded, QuickNavigationDrag };
+    void ShowOperationHint(OperationHint kind, const wchar_t* message, POINT screenPoint);
+    void ClearOperationHint(OperationHint kind);
     /** @brief 绘制组件面板背景（玻璃填充、色调与描边）。 */
     void DrawWidgetPanelBackground(ID2D1DeviceContext* ctx, RECT frame, float radius,
         D2D1_COLOR_F fill, D2D1_COLOR_F border, bool selected, float strokeWidth,
@@ -4162,10 +4159,6 @@ private:
     // Engaged while a drag temporarily shows hidden desktop items.
     std::optional<bool> restoreDesktopIconsHiddenAfterDrag_;
     snowdesktop::desktop_idle_hide::State desktopIdleHide_;
-    bool showHiddenHint_ = false;
-    DWORD hiddenHintStartTick_ = 0;
-    bool showWidgetAddedHint_ = false;
-    DWORD widgetAddedHintStartTick_ = 0;
     bool navigationHotkeyRegistered_ = false;
     bool floatingDockHotkeyRegistered_ = false;
     /** @} */
@@ -4410,8 +4403,8 @@ private:
     snowdesktop::NativeTooltip luaWidgetTooltip_;
     unsigned luaTooltipPressDepth_ = 0;
     bool luaTooltipSyncPending_ = false;
-    snowdesktop::InlineTooltipBackdrop hiddenHintBackdrop_;
-    snowdesktop::InlineTooltipBackdrop widgetAddedHintBackdrop_;
+    snowdesktop::NativeTooltip operationHint_;
+    OperationHint operationHintKind_ = OperationHint::None;
     snowdesktop::UiScheduleToken navHotEdgeHintToken_ = 0;
     DWORD navAutoFlipTick_ = 0;
     int navAutoFlipDir_ = 0;

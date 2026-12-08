@@ -420,8 +420,6 @@ void DesktopApp::DrawDesktopForeground(
 
     DrawDynamicOverlays(ctx, hiddenMode, updateRect);
     DrawLargeIconInteractionOverlay(ctx, updateRect);
-    DrawHiddenHintOverlay(ctx, updateRect);
-    DrawWidgetAddedHintOverlay(ctx, updateRect);
     DrawUsageGuideHintOverlay(ctx, updateRect);
     // Independent Dock content and backdrop HWNDs must expose the guide's
     // desktop hit area as well as its pixels. Native menus stay above both.
