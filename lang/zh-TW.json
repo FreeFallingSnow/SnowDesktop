@@ -3183,5 +3183,5 @@
   "app.settings.auto_start_priority_failed": "無法變更自動啟動優先順序。",
   "app.settings.widgets_skill_claude_separate": "Claude Code（需另行安裝）",
   "app.nav.external_drag_cancel": "按 Esc 取消拖曳",
-  "app.nav.drag_out_hint": "拖出面板可放到其他視窗"
+  "app.nav.drag_out_hint": "拖出面板可拖到其他應用程式"
 }
