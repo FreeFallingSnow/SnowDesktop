@@ -12,7 +12,6 @@ namespace snowdesktop
 
 class SettingsController;
 inline constexpr UINT kDockMonitorVisibilityFirst = 41830;
-inline constexpr UINT kStatusBarMonitorVisibilityFirst = 42010;
 
 class BarMonitorVisibilityMenu
 {

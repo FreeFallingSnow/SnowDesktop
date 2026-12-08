@@ -952,11 +952,13 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
         {"statusBar.bluetoothControls", &Settings::bluetoothControls, Action::MenuControlCenter, L"\uF1DE"}, // bluetooth
         {"statusBar.mediaControls", &Settings::mediaControls, Action::MenuControlCenter, L"\uF605"}, // play
         {"statusBar.powerControls", &Settings::powerControls, Action::MenuControlCenter, L"\uF60E"}}; // power
-    constexpr UINT mergedDetailedCommand = 41869;
-    constexpr UINT positionBase = 42000, mergedPositionBase = 42002, scaleBase = 42020;
-    constexpr UINT flagBase = 42100, clockBase = 42200, timePositionBase = 42210, controlBase = 42220, inputPanelBase = 42230,
-        controlDisplayBase = 42240, summonOnlyCommand = 42250, revealGestureBase = 42260, appNamePositionBase = 42270,
-        readoutBase = 42280, readoutFollow = 42285, itemMonitorBase = 42290, controlDisplayFollow = 42243;
+    // These commands can share a menu with file actions and widget auto-collection.
+    constexpr UINT positionBase = 44000, mergedPositionBase = 44002, monitorVisibilityBase = 44010, scaleBase = 44020;
+    constexpr UINT flagBase = 44100, clockBase = 44200, timePositionBase = 44210, controlBase = 44220, inputPanelBase = 44230,
+        controlDisplayBase = 44240, summonOnlyCommand = 44250, revealGestureBase = 44260, appNamePositionBase = 44270,
+        readoutBase = 44280, readoutFollow = 44285, itemMonitorBase = 44290, controlDisplayFollow = 44243;
+    constexpr UINT mergedDetailedCommand = 44300;
+    static_assert(positionBase > kContextWidgetAutoCollectCategoryLast);
     using ItemMonitorVisibility = snowdesktop::StatusBarItemMonitorVisibility;
     const auto itemMonitorMember = [action]() -> int ItemMonitorVisibility::* {
         switch (action)
@@ -997,7 +999,7 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     }();
     const auto readoutCount = readoutChoice ? static_cast<UINT>(readoutChoice->ChoiceCount()) : 0u;
     const Settings currentSettings = generalSettings_.statusBar;
-    snowdesktop::BarMonitorVisibilityMenu statusVisibility(snowdesktop::kStatusBarMonitorVisibilityFirst,
+    snowdesktop::BarMonitorVisibilityMenu statusVisibility(monitorVisibilityBase,
         currentSettings.enabled, currentSettings.monitorScope, currentSettings.monitorVisibility);
     snowdesktop::BarMonitorVisibilityMenu dockVisibility(snowdesktop::kDockMonitorVisibilityFirst,
         generalSettings_.dockEnabled, dockSettings_.monitorScope, dockSettings_.monitorVisibility);
