@@ -81,16 +81,20 @@ DesktopApp::~DesktopApp()
     if(systemDataProvider_)systemDataProvider_->Controls()->SetWake({});
     systemPanel_.reset();
     CancelStatusBarActivation();
-    DWORD nativeExplorerAtExit = 0;
+    nativeDesktopLayoutLifetime_.request_stop();
     if (exitRequested_ && !customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled &&
-        !snowdesktop::debug_profile::Enabled())
+        !nativeDesktopArrangeInFlight_ && !snowdesktop::debug_profile::Enabled())
     {
         const auto native = FindDesktopWindows();
+        DWORD nativeExplorerAtExit = 0;
         if (native.listView && IsWindowVisible(native.listView))
             GetWindowThreadProcessId(native.listView, &nativeExplorerAtExit);
-        if (nativeExplorerAtExit && !nativeDesktopArrangeInFlight_)
-            (void)snowdesktop::windows_desktop_layout::SaveCurrentIconLayout(
-                nativeExplorerAtExit, std::chrono::milliseconds(900));
+        // Explorer already owns this live layout. Persist it for a later Shell
+        // recovery, without applying a saved layout during window teardown.
+        if (nativeExplorerAtExit && !snowdesktop::windows_desktop_layout::SaveCurrentIconLayout(
+                nativeExplorerAtExit, std::chrono::milliseconds(900)))
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Shell,
+                L"Native desktop icon layout could not be saved at exit", DiagnosticLogLevel::Warning);
     }
     dockAppBars_.reset();
     statusBar_.reset();
@@ -174,9 +178,6 @@ DesktopApp::~DesktopApp()
     }
     if (oleDragDropAdapter_)
         oleDragDropAdapter_->Detach();
-    if (nativeExplorerAtExit)
-        snowdesktop::windows_desktop_layout::RestoreIconLayoutOnExit(
-            nativeExplorerAtExit, std::chrono::milliseconds(1250));
     // Startup can fail before the control window exists. Retire every host
     // window before the startup failure dialog starts another message loop.
     snowdesktop::RetireOwnedWindows({ &inputHwnd_, &hwnd_, &controlHwnd_ });
@@ -1211,8 +1212,6 @@ void DesktopApp::RecoverDesktopHostAfterExplorerRestart()
  */
 void DesktopApp::WatchDesktopHost()
 {
-    static HWND lastNativeListView = nullptr;
-    static std::wstring lastNativeLayoutTopology;
     if (exitRequested_ || desktopStartupPresentationPending_ || desktopHostRecoveryInProgress_)
         return;
     ObserveExplorerRecovery();
@@ -1236,38 +1235,41 @@ void DesktopApp::WatchDesktopHost()
         if (!native.listView || !IsWindowVisible(native.listView) ||
             !GetWindowThreadProcessId(native.listView, &explorerProcessId))
             return;
-        const bool restore = lastNativeListView != native.listView ||
-            lastNativeLayoutTopology != displayTopologySignature_;
-        if (!restore && !snowdesktop::windows_desktop_layout::ShouldCaptureDesktopInput(
+        const DWORD previousExplorer = nativeDesktopLayoutExplorerProcessId_;
+        if (previousExplorer == explorerProcessId &&
+            !snowdesktop::windows_desktop_layout::ShouldCaptureDesktopInput(
                 GetForegroundWindow(), dockPreviousForegroundWindow_.load(), native.defView))
             return;
 
-        if (restore)
-        {
-            lastNativeListView = native.listView;
-            lastNativeLayoutTopology = displayTopologySignature_;
-        }
+        // Adopt Explorer's current icons on first observation. Only a process
+        // replacement seen while running may restore the previous Shell's layout.
+        const bool restore = previousExplorer && previousExplorer != explorerProcessId;
         nativeDesktopArrangeInFlight_ = true;
-        if (!shellModelWork_.Submit(kNativeDesktopArrangeWorkKey,
-                [explorerProcessId, restore] {
+        if (shellModelWork_.Submit(kNativeDesktopArrangeWorkKey,
+                [explorerProcessId, previousExplorer, restore,
+                    stop = nativeDesktopLayoutLifetime_.get_token()]() -> std::optional<HRESULT> {
                     if (restore)
-                        return snowdesktop::windows_desktop_layout::RestoreSavedIconLayout(explorerProcessId, true);
-                    return snowdesktop::windows_desktop_layout::SaveManualIconLayout(explorerProcessId) ?
+                        return snowdesktop::windows_desktop_layout::RestoreSavedIconLayout(
+                            explorerProcessId, previousExplorer, stop);
+                    return snowdesktop::windows_desktop_layout::SaveManualIconLayout(explorerProcessId, stop) ?
                         S_OK : S_FALSE;
-                }, [this](HRESULT) {
+                }, [this, restore](std::optional<HRESULT> status) {
                     nativeDesktopArrangeInFlight_ = false;
-                    if (const auto pending = std::exchange(nativeDesktopArrangePending_, std::nullopt);
-                        pending && CanArrangeNativeDesktop())
-                        ArrangeNativeDesktopFromSoftwareLayout(*pending);
+                    const HRESULT result = status.value_or(E_FAIL);
+                    if (restore && FAILED(result))
+                    {
+                        wchar_t message[128]{};
+                        swprintf_s(message, L"Native desktop icon layout recovery failed: 0x%08lX",
+                            static_cast<unsigned long>(result));
+                        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Shell, message, DiagnosticLogLevel::Warning);
+                    }
+                    StartNextNativeDesktopArrangement();
                 }, controlHwnd_, kBackgroundShellReadyMessage))
-        {
+            nativeDesktopLayoutExplorerProcessId_ = explorerProcessId;
+        else
             nativeDesktopArrangeInFlight_ = false;
-            if (restore) lastNativeListView = nullptr;
-        }
         return;
     }
-    lastNativeListView = nullptr;
-    lastNativeLayoutTopology.clear();
 
     // A pending Explorer restart must rebuild the DComp target even if Windows
     // automatically reparented the old HWND and it still reports as visible.
@@ -1398,6 +1400,7 @@ void DesktopApp::CompleteExitRequest()
     if (exitRequested_) return;
     SaveFolderPreviewView();
     exitRequested_ = true;
+    nativeDesktopLayoutLifetime_.request_stop();
     explorerRecovery_.reset();
     steamPresenceService_.reset();
     if (steamEntitlementService_) steamEntitlementService_->Stop();

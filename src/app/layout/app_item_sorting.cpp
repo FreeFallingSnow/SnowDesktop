@@ -175,11 +175,25 @@ bool DesktopApp::CanArrangeNativeDesktop() const
 void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen)
 {
     if (!CanArrangeNativeDesktop()) return;
-    if (nativeDesktopArrangeInFlight_)
+    nativeDesktopArrangePending_.push_back({
+        {generalSettings_.nativeDesktopArrangeByRows,
+            generalSettings_.nativeDesktopArrangeSplitRows,
+            generalSettings_.nativeDesktopArrangeStartNewLine},
+        keepMenuOpen});
+    StartNextNativeDesktopArrangement();
+}
+
+void DesktopApp::StartNextNativeDesktopArrangement()
+{
+    if (!CanArrangeNativeDesktop())
     {
-        nativeDesktopArrangePending_ = keepMenuOpen;
+        nativeDesktopArrangePending_.clear();
         return;
     }
+    if (nativeDesktopArrangeInFlight_ || nativeDesktopArrangePending_.empty()) return;
+
+    const auto [options, keepMenuOpen] = nativeDesktopArrangePending_.front();
+    nativeDesktopArrangePending_.pop_front();
     if (!keepMenuOpen)
     {
         const auto layoutCount = snowdesktop::windows_desktop_layout::CountSavedIconLayouts();
@@ -188,10 +202,6 @@ void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen)
                 _LFW("app.interact.native_layout_multiple", std::to_wstring(layoutCount)));
     }
 
-    const snowdesktop::windows_desktop_layout::ArrangeOptions options{
-        .byRows = generalSettings_.nativeDesktopArrangeByRows,
-        .splitRows = generalSettings_.nativeDesktopArrangeSplitRows,
-        .startGroupsOnNewLine = generalSettings_.nativeDesktopArrangeStartNewLine};
     const auto cellOrder = [this, byRows = options.byRows](const GridCell& cell) {
         const auto page = std::ranges::find(savedPageIds_, cell.pageId);
         return std::tuple{page - savedPageIds_.begin(),
@@ -252,21 +262,18 @@ void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen)
 
     const auto complete = [this, keepMenuOpen](const std::optional<HRESULT>& value) {
         nativeDesktopArrangeInFlight_ = false;
-        if (const auto pending = std::exchange(nativeDesktopArrangePending_, std::nullopt);
-            pending && CanArrangeNativeDesktop())
-        {
-            ArrangeNativeDesktopFromSoftwareLayout(*pending);
-            return;
-        }
         const HRESULT result = value.value_or(E_FAIL);
-        if (result == S_OK || exitRequested_) return;
-        const auto* key = result == S_FALSE
-            ? "app.interact.arrange_native_desktop_auto" : "app.interact.arrange_native_desktop_failed";
-        if (keepMenuOpen)
-            ShowBalloonNotification(L"SnowDesktop", _LW(key));
-        else
-            snowdesktop::operation_feedback::ShowMessageBox(
-                controlHwnd_ ? controlHwnd_ : hwnd_, _LW(key), L"SnowDesktop", MB_OK | MB_ICONWARNING);
+        if (result != S_OK && CanArrangeNativeDesktop())
+        {
+            const auto* key = result == S_FALSE
+                ? "app.interact.arrange_native_desktop_auto" : "app.interact.arrange_native_desktop_failed";
+            if (keepMenuOpen || !nativeDesktopArrangePending_.empty())
+                ShowBalloonNotification(L"SnowDesktop", _LW(key));
+            else
+                snowdesktop::operation_feedback::ShowMessageBox(
+                    controlHwnd_ ? controlHwnd_ : hwnd_, _LW(key), L"SnowDesktop", MB_OK | MB_ICONWARNING);
+        }
+        StartNextNativeDesktopArrangement();
     };
     if (std::ranges::all_of(groups, [](const auto& names) { return names.empty(); }))
     {
@@ -276,8 +283,8 @@ void DesktopApp::ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen)
     const HWND receiver = controlHwnd_ ? controlHwnd_ : hwnd_;
     nativeDesktopArrangeInFlight_ = true;
     if (!shellModelWork_.Submit(kNativeDesktopArrangeWorkKey,
-            [groups = std::move(groups), options]() -> std::optional<HRESULT> {
-                return snowdesktop::windows_desktop_layout::ArrangeIcons(groups, options);
+            [groups = std::move(groups), options, stop = nativeDesktopLayoutLifetime_.get_token()]() -> std::optional<HRESULT> {
+                return snowdesktop::windows_desktop_layout::ArrangeIcons(groups, options, stop);
             }, complete, receiver, kBackgroundShellReadyMessage))
         complete(std::nullopt);
 }

@@ -4195,8 +4195,7 @@ bool SettingsWindowHost::Open(const SettingsRoute& route)
                 return false;
             impl_->QueueIntegratedTitleBarInsetsUpdate();
         }
-        reloadResult = impl_->controller->Reload(
-            SettingsReloadPolicy::PreservePendingChanges);
+        reloadResult = impl_->controller->Reload();
         impl_->RefreshLocalizedPresentation();
     }
 

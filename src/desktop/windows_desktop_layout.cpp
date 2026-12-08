@@ -21,7 +21,6 @@
 #include <condition_variable>
 #include <cstdint>
 #include <cstring>
-#include <future>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -370,7 +369,7 @@ std::optional<IconPositions> TargetPositions(const Snapshot& saved, const std::s
     return positions;
 }
 
-HRESULT ApplyIconPositions(IFolderView* view, HWND window, const IconPositions& positions)
+HRESULT ApplyIconPositions(IFolderView* view, HWND window, const IconPositions& positions, std::stop_token stop)
 {
     const HRESULT autoArrange = view->GetAutoArrange();
     if (autoArrange == S_OK) return S_FALSE;
@@ -388,7 +387,7 @@ HRESULT ApplyIconPositions(IFolderView* view, HWND window, const IconPositions& 
         bool move;
     };
     std::vector<Placement> placements;
-    for (;;)
+    while (!stop.stop_requested())
     {
         PITEMID_CHILD child = nullptr;
         const HRESULT result = enumeration->Next(1, &child, nullptr);
@@ -442,6 +441,7 @@ HRESULT ApplyIconPositions(IFolderView* view, HWND window, const IconPositions& 
             items.push_back(placement.item.get());
             targets.push_back(placement.target);
         }
+    if (stop.stop_requested()) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
     if (items.empty()) return S_OK;
     return view->SelectAndPositionItems(static_cast<UINT>(items.size()), items.data(),
         targets.data(), SVSI_POSITIONITEM);
@@ -583,8 +583,9 @@ GridSpan GridDimensions(const GridPage& page, POINT spacing) noexcept
 }
 
 HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
-    ArrangeOptions options)
+    ArrangeOptions options, std::stop_token stop)
 {
+    if (stop.stop_requested()) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
     const DesktopDpiScope dpiScope;
     const wchar_t* stage = nullptr;
     ComPtr<IShellView> shellView;
@@ -741,16 +742,19 @@ HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
     status = view->GetAutoArrange();
     if (status == S_OK) return S_FALSE;
     if (FAILED(status)) return status;
+    if (stop.stop_requested()) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
     if (!pidls.empty())
     {
         status = view->SelectAndPositionItems(static_cast<UINT>(pidls.size()), pidls.data(),
             destinations.data(), SVSI_POSITIONITEM);
         if (status != S_OK) return FAILED(status) ? status : E_FAIL;
     }
+    if (stop.stop_requested()) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
     Snapshot arranged;
     arranged.spacing = spacing;
     CaptureIconPositions(arranged, view.Get(), window,
         std::chrono::steady_clock::now() + std::chrono::milliseconds(1500));
+    if (stop.stop_requested()) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
     return SaveIconLayout(arranged) ? S_OK : HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
 }
 
@@ -856,8 +860,9 @@ bool ShouldCaptureDesktopInput(HWND foreground, HWND previousForeground, HWND de
     return true;
 }
 
-bool SaveManualIconLayout(DWORD explorerProcessId)
+bool SaveManualIconLayout(DWORD explorerProcessId, std::stop_token stop)
 {
+    if (stop.stop_requested()) return false;
     const auto current = Capture(std::chrono::milliseconds(1000));
     if (!current.positionsComplete || current.explorerProcessId != explorerProcessId) return false;
     const auto saved = LoadIconLayout();
@@ -867,20 +872,22 @@ bool SaveManualIconLayout(DWORD explorerProcessId)
                 previous.screenPosition.y == item.screenPosition.y;
         }))
         return true;
-    return SaveIconLayout(current);
+    return !stop.stop_requested() && SaveIconLayout(current);
 }
 
-HRESULT RestoreSavedIconLayout(DWORD explorerProcessId, bool allowSameExplorer)
+HRESULT RestoreSavedIconLayout(DWORD explorerProcessId, DWORD previousExplorerProcessId, std::stop_token stop)
 {
+    if (stop.stop_requested()) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
+    if (!previousExplorerProcessId || previousExplorerProcessId == explorerProcessId) return S_FALSE;
     const auto saved = LoadIconLayout();
-    if (!saved || saved->items.empty() || (!allowSameExplorer && saved->explorerProcessId == explorerProcessId))
+    if (!saved || saved->items.empty() || saved->explorerProcessId != previousExplorerProcessId)
         return S_FALSE;
 
     const DesktopDpiScope dpiScope;
     std::string previousGeometry;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1800);
     std::this_thread::sleep_for(std::chrono::milliseconds(240));
-    while (std::chrono::steady_clock::now() < deadline)
+    while (!stop.stop_requested() && std::chrono::steady_clock::now() < deadline)
     {
         const wchar_t* stage = nullptr;
         ComPtr<IShellView> shellView;
@@ -898,13 +905,15 @@ HRESULT RestoreSavedIconLayout(DWORD explorerProcessId, bool allowSameExplorer)
             {
                 const auto positions = TargetPositions(*saved, geometry);
                 if (!positions || positions->empty()) return S_FALSE;
-                const HRESULT applied = ApplyIconPositions(view.Get(), window, *positions);
+                const HRESULT applied = ApplyIconPositions(view.Get(), window, *positions, stop);
                 if (applied != S_OK) return applied;
 
+                if (stop.stop_requested()) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
                 Snapshot restored;
                 restored.spacing = spacing;
                 CaptureIconPositions(restored, view.Get(), window,
                     std::chrono::steady_clock::now() + std::chrono::milliseconds(1200));
+                if (stop.stop_requested()) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
                 return SaveIconLayout(restored) ? S_OK : HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
             }
             previousGeometry = std::move(geometry);
@@ -913,28 +922,7 @@ HRESULT RestoreSavedIconLayout(DWORD explorerProcessId, bool allowSameExplorer)
             previousGeometry.clear();
         std::this_thread::sleep_for(std::chrono::milliseconds(120));
     }
-    return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
-}
-
-void RestoreIconLayoutOnExit(DWORD explorerProcessId, std::chrono::milliseconds budget) noexcept
-{
-    try
-    {
-        std::promise<void> completion;
-        auto finished = completion.get_future();
-        std::thread([explorerProcessId, completion = std::move(completion)]() mutable {
-            const HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-            if (SUCCEEDED(apartment))
-            {
-                try { (void)RestoreSavedIconLayout(explorerProcessId, true); }
-                catch (...) {}
-                CoUninitialize();
-            }
-            completion.set_value();
-        }).detach();
-        (void)finished.wait_for(budget);
-    }
-    catch (...) {}
+    return stop.stop_requested() ? HRESULT_FROM_WIN32(ERROR_CANCELLED) : HRESULT_FROM_WIN32(ERROR_TIMEOUT);
 }
 
 bool ClearSavedIconLayout()

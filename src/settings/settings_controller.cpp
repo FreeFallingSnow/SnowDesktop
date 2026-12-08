@@ -141,14 +141,15 @@ SettingsActionResult SettingsController::Initialize()
     return loadResult;
 }
 
-SettingsActionResult SettingsController::Reload(SettingsReloadPolicy policy)
+SettingsActionResult SettingsController::Reload()
 {
     if (state_->externalReplacementPending_)
         return ExternalReplacementPendingResult();
     if (!state_->initialized_)
         return Initialize();
-    if (state_->dirtyDomains_ != SettingsDomain::None &&
-        policy == SettingsReloadPolicy::PreservePendingChanges)
+    if (state_->dirtyDomains_ != SettingsDomain::None ||
+        state_->pendingPreviewDomains_ != SettingsDomain::None ||
+        state_->pendingCommitDomains_ != SettingsDomain::None)
     {
         return SettingsActionResult::Busy(
             L"Settings have pending changes and were not reloaded.");
@@ -161,12 +162,11 @@ SettingsActionResult SettingsController::Reload(SettingsReloadPolicy policy)
 
     const auto& current = state_->values_;
     const auto failed = loadResult.failedDomains;
-    const auto dirty = state_->dirtyDomains_;
     if (HasSettingsDomain(failed, SettingsDomain::Personalization))
         loaded.personalization = current.personalization;
     if (HasSettingsDomain(failed, SettingsDomain::Dock))
         loaded.dock = current.dock;
-    else if (!HasSettingsDomain(dirty, SettingsDomain::Dock))
+    else
     {
         // Layout restores update these values independently of the Dock file.
         static_cast<DockLayoutSettings&>(loaded.dock) = static_cast<const DockLayoutSettings&>(current.dock);
@@ -178,29 +178,17 @@ SettingsActionResult SettingsController::Reload(SettingsReloadPolicy policy)
         loaded.general = current.general;
     if (HasSettingsDomain(failed, SettingsDomain::Category))
         loaded.category = current.category;
-    if (!HasSettingsDomain(dirty, SettingsDomain::Desktop) || HasSettingsDomain(failed, SettingsDomain::Desktop))
-        loaded.desktop = current.desktop;
-
-    // Dock enablement belongs to the layout. If a General edit is being
-    // discarded after a successful read, use the applied desktop value.
-    const bool discardsGeneral = HasSettingsDomain(dirty, SettingsDomain::General) &&
-        !HasSettingsDomain(failed, SettingsDomain::General);
-    const bool dockEnabled = discardsGeneral ? current.desktop.dockEnabled : current.general.dockEnabled;
-    loaded.general.dockEnabled = dockEnabled;
-    loaded.desktop.dockEnabled = dockEnabled;
+    // Desktop layout and system startup settings can change outside the store.
+    loaded.desktop = current.desktop;
+    loaded.general.dockEnabled = current.general.dockEnabled;
+    loaded.desktop.dockEnabled = current.general.dockEnabled;
     loaded.general.autoStartEnabled = current.general.autoStartEnabled;
     loaded.general.autoStartPriority = current.general.autoStartPriority;
     state_->values_ = std::move(loaded);
     diagnostics::SetLogModules(state_->values_.general.diagnosticLogModules);
     NormalizeDockSettings(state_->values_.dock);
-    state_->dirtyDomains_ &= failed;
-    state_->pendingPreviewDomains_ &= failed;
-    state_->pendingCommitDomains_ &= failed;
-    if (state_->dirtyDomains_ == SettingsDomain::None)
-    {
-        state_->retryRequired_ = false;
-        state_->lastActionMessage_.clear();
-    }
+    state_->retryRequired_ = false;
+    state_->lastActionMessage_.clear();
     ++state_->generation_;
     ++state_->revision_;
     state_->domainRevisions_.fill(state_->revision_);

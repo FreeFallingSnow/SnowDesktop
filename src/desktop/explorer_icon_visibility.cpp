@@ -2,6 +2,7 @@
 
 #include <commctrl.h>
 #include <shlobj.h>
+#include <chrono>
 
 #include "common/constants.h"
 #include "common/types.h"
@@ -36,20 +37,26 @@ void ExplorerIconVisibility::CancelUnmodifiedLabelEdit(HWND listView) const noex
         return;
 
     constexpr UINT flags = SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT;
-    constexpr UINT timeoutMs = 50;
+    using Clock = std::chrono::steady_clock;
+    const auto deadline = Clock::now() + std::chrono::milliseconds(50);
+    const auto send = [&](HWND window, UINT message, DWORD_PTR* result) {
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+        return remaining > 0 &&
+            SendMessageTimeoutW(window, message, 0, 0, flags, static_cast<UINT>(remaining), result) != 0;
+    };
     DWORD_PTR editor = 0;
-    if (!SendMessageTimeoutW(listView, LVM_GETEDITCONTROL, 0, 0, flags, timeoutMs, &editor) ||
+    if (!send(listView, LVM_GETEDITCONTROL, &editor) ||
         reinterpret_cast<HWND>(editor) != input.hwndFocus)
         return;
 
     DWORD_PTR modified = 0;
-    if (!SendMessageTimeoutW(input.hwndFocus, EM_GETMODIFY, 0, 0, flags, timeoutMs, &modified) ||
+    if (!send(input.hwndFocus, EM_GETMODIFY, &modified) ||
         modified)
         return;
 
     // New+ can leave the hidden desktop editing a label. Finish the untouched
     // edit before activation of the menu so Explorer cannot take focus back.
-    SendMessageTimeoutW(listView, LVM_CANCELEDITLABEL, 0, 0, flags, timeoutMs, nullptr);
+    send(listView, LVM_CANCELEDITLABEL, nullptr);
 }
 
 ExplorerIconVisibility::RestoreResult ExplorerIconVisibility::TryRestore(HWND listView) noexcept

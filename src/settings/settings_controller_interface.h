@@ -27,9 +27,7 @@ public:
     using SnapshotChangedCallback = std::function<void(SnapshotPtr)>;
     using PendingWorkCallback = std::function<void()>;
     virtual SettingsActionResult Initialize() = 0;
-    virtual SettingsActionResult Reload(
-        SettingsReloadPolicy policy =
-            SettingsReloadPolicy::PreservePendingChanges) = 0;
+    virtual SettingsActionResult Reload() = 0;
     virtual SettingsActionResult Open(SettingsRoute route) = 0;
     virtual SettingsActionResult CloseSession() = 0;
     virtual void SetSnapshotChangedCallback(SnapshotChangedCallback callback) = 0;

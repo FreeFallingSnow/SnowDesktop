@@ -131,6 +131,7 @@ namespace snowdesktop::tray { enum class ActivationDelivery; struct Icon; class 
 #include "shell/shell_extension_menu.h"
 #include "desktop/display_topology_refresh.h"
 #include "desktop/explorer_icon_visibility.h"
+#include "desktop/windows_desktop_layout.h"
 #include "dock/dock_settings_types.h"
 #include "dock/dock_fullscreen_types.h"
 #include "platform/window_observation.h"
@@ -237,6 +238,7 @@ namespace snowdesktop { class WindowEdgeReveal; }
 #include <mutex>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -1979,6 +1981,7 @@ private:
     void SortIcons(int mode, bool ascending);
     bool CanArrangeNativeDesktop() const;
     void ArrangeNativeDesktopFromSoftwareLayout(bool keepMenuOpen = false);
+    void StartNextNativeDesktopArrangement();
     /**
      * @brief 对指定部件的内容进行排序。
      * @param widgetIndex 部件索引
@@ -4637,7 +4640,14 @@ private:
     static constexpr wchar_t kNativeDesktopArrangeWorkKey[] = L"arrange-native-desktop";
     HWND nativeDesktopArrangeMenu_ = nullptr;
     bool nativeDesktopArrangeInFlight_ = false;
-    std::optional<bool> nativeDesktopArrangePending_;
+    struct NativeDesktopArrangeRequest
+    {
+        snowdesktop::windows_desktop_layout::ArrangeOptions options;
+        bool keepMenuOpen;
+    };
+    std::deque<NativeDesktopArrangeRequest> nativeDesktopArrangePending_;
+    DWORD nativeDesktopLayoutExplorerProcessId_ = 0;
+    std::stop_source nativeDesktopLayoutLifetime_;
     bool dockDragDesktopRevealed_ = false;
     bool dockDragPreviousIconsHidden_ = false;
     bool desktopPassthroughHotkeyRegistered_ = false;

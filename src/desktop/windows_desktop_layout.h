@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <chrono>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -57,15 +58,14 @@ struct ArrangeOptions
 // Run on a Shell STA. Only items already present in the desktop view can be
 // positioned. S_FALSE indicates that the desktop is in Auto Arrange mode.
 HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
-    ArrangeOptions options);
+    ArrangeOptions options, std::stop_token stop);
 
 // Persist a single SnowDesktop snapshot for the native desktop. The restore
 // runs on a Shell STA after Explorer and its desktop work areas are ready.
 bool SaveCurrentIconLayout(DWORD explorerProcessId, std::chrono::milliseconds budget);
 bool ShouldCaptureDesktopInput(HWND foreground, HWND previousForeground, HWND desktopView) noexcept;
-bool SaveManualIconLayout(DWORD explorerProcessId);
-HRESULT RestoreSavedIconLayout(DWORD explorerProcessId, bool allowSameExplorer);
-void RestoreIconLayoutOnExit(DWORD explorerProcessId, std::chrono::milliseconds budget) noexcept;
+bool SaveManualIconLayout(DWORD explorerProcessId, std::stop_token stop);
+HRESULT RestoreSavedIconLayout(DWORD explorerProcessId, DWORD previousExplorerProcessId, std::stop_token stop);
 bool ClearSavedIconLayout();
 
 namespace detail

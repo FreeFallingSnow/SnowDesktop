@@ -25,9 +25,7 @@ public:
     SettingsController& operator=(const SettingsController&) = delete;
 
     [[nodiscard]] SettingsActionResult Initialize();
-    [[nodiscard]] SettingsActionResult Reload(
-        SettingsReloadPolicy policy =
-            SettingsReloadPolicy::PreservePendingChanges);
+    [[nodiscard]] SettingsActionResult Reload() override;
 
     [[nodiscard]] SettingsActionResult Open(SettingsRoute route);
     [[nodiscard]] SettingsActionResult CloseSession();

@@ -84,10 +84,4 @@ enum class SettingsUpdateMode : std::uint8_t
     PreviewAndCommit = (1u << 0) | (1u << 1),
 };
 
-enum class SettingsReloadPolicy : std::uint8_t
-{
-    PreservePendingChanges,
-    DiscardPendingChanges,
-};
-
 } // namespace snowdesktop

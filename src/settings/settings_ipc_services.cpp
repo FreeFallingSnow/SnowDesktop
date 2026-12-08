@@ -48,7 +48,7 @@ public:
         channel_.Unbind("controller.pending");
     }
     SettingsActionResult Initialize() override { return Action("Initialize"); }
-    SettingsActionResult Reload(SettingsReloadPolicy policy) override { return Action("Reload", policy); }
+    SettingsActionResult Reload() override { return Action("Reload"); }
     SettingsActionResult Open(SettingsRoute route) override { return Action("Open", route); }
     SettingsActionResult CloseSession() override { return Action("CloseSession"); }
     SettingsActionResult FlushPending() override
@@ -161,6 +161,7 @@ void BindController(Channel& channel, ISettingsController& controller, Localize 
     TypedChannel{channel}.Bind<Reply>("controller." #Name, [&] { \
         auto result = controller.Name(); return Reply{std::move(result), controller.Snapshot()}; });
     SD_CONTROLLER_ACTION(Initialize)
+    SD_CONTROLLER_ACTION(Reload)
     SD_CONTROLLER_ACTION(CloseSession)
     SD_CONTROLLER_ACTION(FlushPending)
     SD_CONTROLLER_ACTION(FlushAll)
@@ -169,7 +170,6 @@ void BindController(Channel& channel, ISettingsController& controller, Localize 
     TypedChannel{channel}.Bind<Reply, Type>("controller." #Name, [&](Type value) { \
         auto result = controller.Name(std::move(value)); \
         return Reply{std::move(result), controller.Snapshot()}; });
-    SD_CONTROLLER_ARGUMENT(Reload, SettingsReloadPolicy)
     SD_CONTROLLER_ARGUMENT(Open, SettingsRoute)
     SD_CONTROLLER_ARGUMENT(InvokeHostAction, SettingsHostActions::Request)
 #undef SD_CONTROLLER_ARGUMENT
