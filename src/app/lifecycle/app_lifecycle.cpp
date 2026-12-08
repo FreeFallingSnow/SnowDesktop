@@ -1435,7 +1435,9 @@ void DesktopApp::CompleteExitRequest()
                 L"Native desktop icon layout could not be captured and saved at exit", DiagnosticLogLevel::Warning);
 
         const bool releaseAppBar = nativeLayout && std::ranges::any_of(gridPages_, [this](const GridPage& page) {
-            const HMONITOR monitor = MonitorFromRect(&page.bounds, MONITOR_DEFAULTTONULL);
+            RECT screen = page.bounds;
+            OffsetRect(&screen, virtualLeft_, virtualTop_);
+            const HMONITOR monitor = MonitorFromRect(&screen, MONITOR_DEFAULTTONULL);
             return monitor && ((dockAppBars_ && dockAppBars_->ApprovedArea(monitor).has_value()) ||
                 (statusBar_ && statusBar_->RegisteredAppBarWindow(monitor)));
         });
