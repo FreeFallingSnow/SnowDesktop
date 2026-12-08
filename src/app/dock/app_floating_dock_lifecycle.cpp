@@ -820,8 +820,15 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
             ? MonitorFromPoint(cursor, MONITOR_DEFAULTTONULL) : nullptr;
         const bool onStatusBar = hitMonitor && hit == statusBar_->InteractionWindow(hitMonitor) &&
             statusBar_->ContainsPoint(cursor);
-        dockStartMenu_->ObservePointer(buttonsDown != 0, physicalPointerPressed,
-            onDock || onStatusBar);
+        const auto* pressedDock = onDock ? hitDock->container :
+            (leftButtonPressed && IsBaseDesktopHoverSurfaceWindow(hit)
+                ? GetDockContainerAtPoint(desktopPoint) : nullptr);
+        // The Start button's window message owns its toggle. The global
+        // observer can deliver the same physical press before or after it.
+        const bool startButtonPress = leftButtonPressed && pressedDock &&
+            pressedDock->IsWindowsButtonPoint(desktopPoint) && !IsPointOccludedByOpenPopup(desktopPoint);
+        if (!startButtonPress)
+            dockStartMenu_->ObservePointer(buttonsDown != 0, physicalPointerPressed, onDock || onStatusBar);
     }
 
     GUITHREADINFO dragGui{sizeof(dragGui)};

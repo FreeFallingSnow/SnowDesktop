@@ -295,9 +295,15 @@ void DesktopApp::ToggleWindowsStartMenu(DockContainer* dock)
     WriteDiagnosticLogEntry(mode);
     if (dockStartMenu_ && dockStartMenu_->Active())
     {
-        // The physical down may already have dismissed the native window.
-        // A close request uses one-way Shell dismissal, never another Win key.
-        dockStartMenu_->DismissThen({});
+        const HMONITOR monitor = dock ? dock->GetMonitor() : nullptr;
+        dockStartMenu_->TogglePending([this, monitor] {
+            if (!monitor || desktopPassthroughActive_ || !generalSettings_.dockEnabled ||
+                !ShowDockWindowsButton(dockSettings_)) return;
+            auto* target = SelectFloatingDockContainerForMonitor(monitor);
+            if (!target || target->GetMonitor() != monitor) return;
+            WriteDiagnosticLogEntry(L"[DockStartMenu] replaying toggle after dismissal");
+            ToggleWindowsStartMenu(target);
+        });
         UpdateDockStartMenu();
         return;
     }

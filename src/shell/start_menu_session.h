@@ -102,7 +102,7 @@ public:
         auto expected = Phase::Idle;
         if (!phase_.compare_exchange_strong(expected, Phase::Running)) return false;
         cancelled_.store(false);
-        continuation_ = {};
+        DiscardContinuation();
         return true;
     }
     void AbortBegin() noexcept { phase_.store(Phase::Idle); }
@@ -113,10 +113,30 @@ public:
     {
         if (!Pending()) return false;
         continuation_ = std::move(action);
+        reopenPending_ = false;
         Cancel();
         return true;
     }
-    void DiscardContinuation() noexcept { continuation_ = {}; }
+    bool DeferToggle(bool closing, std::function<void()> reopen)
+    {
+        const auto phase = phase_.load();
+        if (phase == Phase::Idle) return false;
+        const bool closed = phase != Phase::Running && dismissed_.load();
+        // A second toggle during the same dismissal cancels the pending reopen.
+        reopenPending_ = !reopenPending_ && (closing || closed);
+        continuation_ = reopenPending_ ? std::move(reopen) : std::function<void()>{};
+        Cancel();
+        return true;
+    }
+    void DiscardContinuation() noexcept
+    {
+        continuation_ = {};
+        reopenPending_ = false;
+    }
+    void DiscardReopen() noexcept
+    {
+        if (reopenPending_) DiscardContinuation();
+    }
     bool Pending() const noexcept { return phase_.load() != Phase::Idle; }
     void Complete(bool fallback, bool dismissed = true) noexcept
     {
@@ -135,8 +155,9 @@ public:
             // Re-entrant cancellation during UI cleanup must suppress input.
             if (completed == Phase::Fallback && !cancelled_.load()) nativeFallback();
         }
-        catch (...) { continuation_ = {}; phase_.store(Phase::Idle); throw; }
+        catch (...) { DiscardContinuation(); phase_.store(Phase::Idle); throw; }
         auto next = std::move(continuation_);
+        DiscardContinuation();
         const bool dismissed = dismissed_.load();
         phase_.store(Phase::Idle);
         if (dismissed && next) next();
@@ -148,5 +169,6 @@ private:
     std::atomic_bool cancelled_{false};
     std::atomic_bool dismissed_{false};
     std::function<void()> continuation_; // UI only, including Finish.
+    bool reopenPending_ = false;
 };
 }

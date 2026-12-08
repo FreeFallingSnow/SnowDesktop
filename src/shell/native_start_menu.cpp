@@ -322,6 +322,12 @@ void NativeStartMenu::Cancel(bool dismiss, CancelReason reason) noexcept
     }
     impl_->wake.notify_all();
 }
+bool NativeStartMenu::TogglePending(std::function<void()> reopen)
+{
+    if (!impl_->invocation.DeferToggle(impl_->close.Requested(), std::move(reopen))) return false;
+    Cancel(true);
+    return true;
+}
 bool NativeStartMenu::DismissThen(std::function<void()> action)
 {
     if (!impl_->invocation.Defer(std::move(action))) return false;
@@ -345,7 +351,11 @@ bool NativeStartMenu::ContainsPoint(POINT screen) const noexcept
 }
 void NativeStartMenu::ObservePointer(bool down, bool pressed, bool ownedSurface) noexcept
 {
-    if (pressed && !ownedSurface) impl_->invocation.DiscardContinuation();
+    if (pressed)
+    {
+        if (ownedSurface) impl_->invocation.DiscardReopen();
+        else impl_->invocation.DiscardContinuation();
+    }
     if (Active() && impl_->pointer.Observe(down, pressed, ownedSurface))
     {
         WriteDiagnosticLogEntry(L"[DockStartMenu] later owned-surface pointer press requested dismissal");
