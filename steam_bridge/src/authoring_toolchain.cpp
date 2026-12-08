@@ -385,7 +385,7 @@ SkillInstallStatus InspectAgentSkill(
         installedManifest->basicEdition == status.basicEdition &&
         installedManifest->revision >= status.bundledRevision
         ? SkillInstallState::Current : SkillInstallState::UpdateAvailable;
-    if (package == AgentSkillPackage::Control && status.state == SkillInstallState::Current)
+    if (status.state == SkillInstallState::Current)
     {
         const auto bindingPath = status.target / L"connection.json";
         std::ifstream input(bindingPath, std::ios::binary);
@@ -395,7 +395,8 @@ SkillInstallStatus InspectAgentSkill(
         const auto expected = (bundledSkill.parent_path().parent_path() / L"SnowDesktop.exe").u8string();
         if (!IsRegularNonReparseFile(bindingPath) || !input || !ParseJson(text, binding, detail) ||
             JsonString(binding, "executablePath") != std::string(expected.begin(), expected.end()) ||
-            !IsRegularNonReparseFile(status.target / L"scripts" / L"snowdesktop-control.ps1"))
+            (package == AgentSkillPackage::Control &&
+                !IsRegularNonReparseFile(status.target / L"scripts" / L"snowdesktop-control.ps1")))
             status.state = SkillInstallState::UpdateAvailable;
     }
     if (legacyManifest && status.state == SkillInstallState::Current)
@@ -497,22 +498,19 @@ bool InstallOrUpdateAgentSkill(const SkillInstallStatus& status,
             return false;
         }
     }
-    else
+    const auto host = status.source.parent_path().parent_path() / L"SnowDesktop.exe";
+    auto binding = JsonValue::Object();
+    const auto utf8 = host.u8string();
+    binding.object.emplace("executablePath", JsonValue::String(
+        std::string(utf8.begin(), utf8.end())));
+    std::ofstream output(staging / L"connection.json", std::ios::binary);
+    output << WriteJson(binding);
+    output.close();
+    if (!output)
     {
-        const auto host = status.source.parent_path().parent_path() / L"SnowDesktop.exe";
-        auto binding = JsonValue::Object();
-        const auto utf8 = host.u8string();
-        binding.object.emplace("executablePath", JsonValue::String(
-            std::string(utf8.begin(), utf8.end())));
-        std::ofstream output(staging / L"connection.json", std::ios::binary);
-        output << WriteJson(binding);
-        output.close();
-        if (!output)
-        {
-            std::filesystem::remove_all(staging, filesystemError);
-            error = "cannot bind the control Skill to this SnowDesktop installation";
-            return false;
-        }
+        std::filesystem::remove_all(staging, filesystemError);
+        error = "cannot bind the Agent Skill to this SnowDesktop installation";
+        return false;
     }
 
     if (ContainsExistingReparsePoint(skillsRoot))

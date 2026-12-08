@@ -202,7 +202,7 @@ snowdesktop_use_runtime_modules(snowwidget)
 snowdesktop_use_runtime_modules(SnowDesktopLauncher)
 
 target_link_libraries(SnowDesktop PRIVATE SnowDesktopJson)
-target_link_libraries(snowwidget PRIVATE SnowDesktopJson)
+target_link_libraries(snowwidget PRIVATE SnowDesktopJson SnowDesktopLocalization)
 target_link_libraries(SnowDesktopLauncher PRIVATE SnowDesktopJson)
 
 # These independent owners consume runtime animation/module policy without

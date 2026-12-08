@@ -10,6 +10,7 @@
 #include "widget/api/widget_view_contract_json.h"
 #include "gpu_diagnostics.h"
 #include "common/json_value.h"
+#include "common/l10n.h"
 #include "diagnostics/performance_capture.h"
 
 #include <windows.h>
@@ -36,6 +37,7 @@ void PrintUsage()
         << "  snowwidget --help\n"
         << "  snowwidget --version\n"
         << "  snowwidget capabilities\n"
+        << "  snowwidget locales [--host SnowDesktop.exe]\n"
         << "  snowwidget api-contract\n"
         << "  snowwidget system-contract\n"
         << "  snowwidget view-contract\n"
@@ -299,6 +301,48 @@ std::string ReadUtf8File(const std::filesystem::path& path)
     std::ifstream input(path, std::ios::binary);
     if (!input) return {};
     return std::string(std::istreambuf_iterator<char>(input), {});
+}
+
+int ReportHostLocales(const std::filesystem::path& explicitHost)
+{
+    auto requestedHost = explicitHost;
+    const auto cli = CurrentExecutablePath();
+    if (requestedHost.empty() && !cli.empty())
+    {
+        const auto bindingPath = cli.parent_path().parent_path() / L"connection.json";
+        JsonValue binding;
+        if (ParseJson(ReadUtf8File(bindingPath), binding))
+        {
+            const auto* executable = binding.Find("executablePath");
+            if (executable && executable->IsString())
+            {
+                const auto path = std::filesystem::path(std::u8string(
+                    executable->string.begin(), executable->string.end()));
+                if (path.is_absolute()) requestedHost = path;
+            }
+        }
+    }
+    const auto host = FindPreviewHost(requestedHost);
+    if (!host)
+    {
+        std::cerr << "{\"ok\":false,\"error\":\"SnowDesktop.exe was not found; pass --host\"}\n";
+        return 1;
+    }
+
+    auto& locale = Locale::Instance();
+    locale.Init((host->parent_path() / L"lang").c_str());
+    std::vector<std::string> codes;
+    for (const auto& language : locale.GetAvailableLanguages())
+        codes.push_back(language.code);
+    if (codes.empty())
+    {
+        std::cerr << "{\"ok\":false,\"error\":\"No readable language catalogs were found beside the selected host\"}\n";
+        return 1;
+    }
+    std::cout << "{\"ok\":true,\"locales\":";
+    WriteStringArray(std::cout, codes);
+    std::cout << "}\n";
+    return 0;
 }
 
 struct InstallCheckOptions
@@ -709,11 +753,19 @@ int wmain(int argc, wchar_t** argv)
                "\"settings\":[\"listMode\",\"scrollContainerMode\","
                "\"dateHeaders\",\"showFileCategories\","
                "\"showSearchBox\"]},\"commands\":["
-               "\"api-contract\",\"system-contract\",\"view-contract\",\"inspect\","
+               "\"locales\",\"api-contract\",\"system-contract\",\"view-contract\",\"inspect\","
                "\"lint\",\"quality\",\"test\",\"profile\",\"preview\",\"permissions\","
                "\"preview-native\",\"gpu-diagnostics\",\"validate\",\"pack\",\"verify-install\",\"publish-local\"]}"
             << '\n';
         return 0;
+    }
+    if (argc >= 2 && std::wstring_view(argv[1]) == L"locales")
+    {
+        if (argc == 2) return ReportHostLocales({});
+        if (argc == 4 && std::wstring_view(argv[2]) == L"--host" && argv[3][0] != L'\0')
+            return ReportHostLocales(argv[3]);
+        PrintUsage();
+        return 2;
     }
     if (argc == 2 && std::wstring_view(argv[1]) == L"api-contract")
     {

@@ -60,6 +60,7 @@ the component directory.
 
 | Need | Use |
 | --- | --- |
+| Locales supported by the target installation | `& $SnowWidget locales` or `& $SnowWidget locales --host $HostExe` |
 | Callable Lua functions and permissions | `& $SnowWidget api-contract` |
 | Declarative nodes, properties, events and limits | `& $SnowWidget view-contract` |
 | Data topics, tasks and typed arguments | `& $SnowWidget system-contract` |
@@ -79,10 +80,13 @@ the component directory.
      -Name 'My Widget' -Description 'Display the current status' -Author 'Author'
    ```
 
-   The initializer refuses an existing destination and generates a UUID and
-   `en-US` starter keys. Replace starter labels, example behavior and unused
-   settings with the first usable version. Preserve the UUID of a package
-   you are editing.
+   The initializer refuses an existing destination, generates a UUID and
+   seeds the `en-US` catalog. Its `hostLocales` result comes from the bound
+   installation's language catalogs. Pass `-HostExecutable $HostExe` to
+   use another installation. If the tool cannot resolve a target,
+   `hostLocales` is empty and the English starter is still usable.
+   Add translated catalogs for the languages the package supports. Replace
+   example labels and behavior, and preserve the UUID of existing packages.
 2. For each changed surface, identify its primary information and action,
    useful starting spans, reachable states and data needs. Choose a local
    declarative `view` for controls, lists, forms and accessibility, or a local
