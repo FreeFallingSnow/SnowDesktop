@@ -4,10 +4,13 @@
 #include "desktop/folder_mapping_visibility_rules.h"
 #include "desktop/desktop_membership_recovery.h"
 #include "drag_drop/desktop_landings.h"
+#include "icons/icon_hbitmap_pixels.h"
 #include "layout/page_mapping.h"
 #include "layout/selected_desktop_move.h"
 #include "desktop_request.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <shlobj.h>
 #include <wrl/implements.h>
 
@@ -15,6 +18,62 @@
 
 namespace
 {
+void SetShellItemDragImage(IShellItem* item, IDataObject* data, int iconSize)
+{
+    ComPtr<IDragSourceHelper> helper;
+    if (FAILED(CoCreateInstance(CLSID_DragDropHelper, nullptr, CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(&helper))))
+        return;
+
+    ComPtr<IShellItemImageFactory> imageFactory;
+    HBITMAP icon = nullptr;
+    if (SUCCEEDED(item->QueryInterface(IID_PPV_ARGS(&imageFactory))))
+        (void)imageFactory->GetImage({iconSize, iconSize}, SIIGBF_ICONONLY | SIIGBF_MEMORYONLY, &icon);
+    if (!icon)
+    {
+        SIZE size{};
+        icon = CreateAlphaBitmapFromIcon(LoadIconW(nullptr, IDI_APPLICATION), iconSize, iconSize, size);
+    }
+    if (!icon)
+        return;
+
+    snowdesktop::icon_bitmap_pixels::Buffer source;
+    const bool readIcon = snowdesktop::icon_bitmap_pixels::ReadHBitmap(icon, source);
+    DeleteObject(icon);
+    if (!readIcon)
+        return;
+
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateTopDown32BppDib(nullptr, source.width, source.height, &bits);
+    if (!bitmap || !bits)
+    {
+        if (bitmap)
+            DeleteObject(bitmap);
+        return;
+    }
+
+    // The Shell premultiplies the submitted image. Give it straight-alpha pixels.
+    auto* pixels = static_cast<std::uint32_t*>(bits);
+    for (const std::uint32_t pixel : source.pixels)
+    {
+        const std::uint32_t alpha = pixel >> 24;
+        const auto channel = [&](int shift) {
+            const std::uint32_t value = (pixel >> shift) & 0xff;
+            return alpha ? std::min(255u, (value * 255 + alpha / 2) / alpha) : 0u;
+        };
+        *pixels++ = (alpha << 24) | (channel(16) << 16) | (channel(8) << 8) | channel(0);
+    }
+
+    SHDRAGIMAGE image{};
+    image.sizeDragImage = {source.width, source.height};
+    image.ptOffset = {source.width / 2, source.height / 2};
+    image.hbmpDragImage = bitmap;
+    image.crColorKey = CLR_NONE;
+    // InitializeFromBitmap owns the bitmap after a successful transfer.
+    if (FAILED(helper->InitializeFromBitmap(&image, data)))
+        DeleteObject(bitmap);
+}
+
 std::wstring EncodeWidgetTextDrag(std::wstring text)
 {
     if (text.find_first_of(L"\r\n") == std::wstring::npos)
@@ -254,7 +313,7 @@ ComPtr<IDataObject> DesktopApp::CreateFileDropDataObject(const std::vector<std::
 }
 
 ComPtr<IDataObject> DesktopApp::CreateShellItemDragData(
-    const std::wstring& path, PCIDLIST_ABSOLUTE shellId)
+    const std::wstring& path, PCIDLIST_ABSOLUTE shellId, int dragIconSize)
 {
     ComPtr<IShellItem> item;
     ComPtr<IShellItemArray> items;
@@ -267,6 +326,8 @@ ComPtr<IDataObject> DesktopApp::CreateShellItemDragData(
         FAILED(SHCreateShellItemArrayFromShellItem(item.Get(), IID_PPV_ARGS(&items))) ||
         FAILED(items->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data))))
         return nullptr;
+    if (data && dragIconSize > 0)
+        SetShellItemDragImage(item.Get(), data.Get(), dragIconSize);
     return data;
 }
 

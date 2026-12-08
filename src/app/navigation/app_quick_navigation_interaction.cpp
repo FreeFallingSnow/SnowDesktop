@@ -366,7 +366,8 @@ bool DesktopApp::UpdateQuickNavigationItemPress(POINT point, bool primaryHeld)
                 ? snowdesktop::logical_slot_picker_rules::NormalizeApplicationLaunchTarget(press.item.path)
                 : press.item.path;
             Pidl shellId = std::move(press.item.shellId);
-            const auto data = CreateShellItemDragData(path, shellId.get());
+            const int iconSize = QuickNavScale(navigationSettings_.layout.iconSize);
+            const auto data = CreateShellItemDragData(path, shellId.get(), iconSize);
             if (data && navigation.itemPress && navigation.open &&
                 (GetAsyncKeyState(primaryButton) & 0x8000))
             {

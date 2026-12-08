@@ -2563,7 +2563,7 @@ private:
      */
     static ComPtr<IDataObject> CreateFileDropDataObject(const std::vector<std::wstring>& paths);
     static ComPtr<IDataObject> CreateShellItemDragData(
-        const std::wstring& path, PCIDLIST_ABSOLUTE shellId = nullptr);
+        const std::wstring& path, PCIDLIST_ABSOLUTE shellId = nullptr, int dragIconSize = 0);
     /**
      * @brief 为指定项列表创建拖拽数据对象。
      * @param sourceItems 源项指针列表
