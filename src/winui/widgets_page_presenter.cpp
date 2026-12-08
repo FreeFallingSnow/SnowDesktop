@@ -2064,7 +2064,7 @@ struct WidgetsPagePresenter::Impl
 
     std::wstring AgentSkillEditionLabel(bool basic) const
     {
-        return basic ? L("app.settings.widgets_skill_edition_basic", L"Basic")
+        return basic ? L("app.settings.widgets_skill_edition_basic", L"Basic guidance only")
                      : L("app.settings.widgets_skill_edition_full", L"Full");
     }
 
@@ -2145,7 +2145,7 @@ struct WidgetsPagePresenter::Impl
             ? L"—" : std::to_wstring(latestRevision);
         actionsRow.SetText(L(
             "app.settings.widgets_skill_all_agents",
-            L"All compatible assistants"), !targetsToRemove.empty()
+            L"Installation targets"), !targetsToRemove.empty()
                 ? L("app.settings.widgets_uninstall", L"Uninstall") + L" · " + targetsToRemove
                 : FormatValues(L(
                 "app.settings.widgets_skill_latest_version",
