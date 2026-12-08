@@ -421,8 +421,9 @@ use `set-auto-start` on `general` or `global`, with `arguments:{enabled:boolean}
 logon task. `-1` means the task is disabled or the priority is unavailable. Use
 `set-auto-start-priority` with `arguments:{priority:number}` and one of `7` (Low),
 `1` (High), or `0` (Realtime). Changes apply at the next logon launch and follow
-the shared task when you switch the deployment that starts at logon. Windows may
-ask for administrator approval. Realtime can reduce system responsiveness.
+the shared task when you switch the deployment that starts at logon. The update
+keeps the registered run account, command, and trigger. Windows checks task write
+access and may ask for administrator approval. Realtime can reduce system responsiveness.
 `desktop.dockEnabled` mirrors the shared switch; edit `general.dockEnabled`.
 Font selection must exist in the installed choices and takes effect after
 restart; the font target distinguishes the requested and currently applied font.

@@ -222,15 +222,14 @@ std::optional<int> TryRunElevationCommand() noexcept
             const auto currentPath = ProcessPath(GetCurrentProcess());
             Check(CompareStringOrdinal(parentPath.c_str(), -1, currentPath.c_str(), -1, TRUE) == CSTR_EQUAL,
                 L"AutoStart.ElevationOwnerImage", ERROR_INVALID_DATA);
-            const auto sid = ProcessSid(parent.value);
             const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
             if (FAILED(initialized)) throw Failure{DescribeError(L"CoInitializeEx(startup elevation)", initialized)};
             struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
-            const TaskStore store(L"\\SnowDesktop", sid);
             if (updatePriority)
-                success = store.SetPriority(request.priority, &error);
+                success = TaskStore{}.SetPriority(request.priority, &error);
             else
             {
+                const TaskStore store(L"\\SnowDesktop", ProcessSid(parent.value));
                 Target target{request.owner, request.executable, request.arguments, request.directory, {}};
                 success = store.Configure(target, request.enabled != 0,
                     L"Starts the selected SnowDesktop deployment when this user signs in.", &error);

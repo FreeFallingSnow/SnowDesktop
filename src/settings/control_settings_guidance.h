@@ -121,7 +121,7 @@ inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"runtimeModules", "Controls which optional runtime modules may load. Use runtime-services for their actual state."},
     {"diagnosticLogModules", "Selects which diagnostic modules emit detailed logs. Unknown flag bits are rejected."},
     {"autoStartEnabled", "Reports the Windows logon-task state. Use the set-auto-start action to change it."},
-    {"autoStartPriority", "Reports the enabled shared Windows logon task priority from 0 to 10, or -1 when unavailable. Use set-auto-start-priority to select 7 (Low), 1 (High), or 0 (Realtime). The task keeps its priority when the selected installation changes. The change takes effect on the next logon launch. Realtime can reduce system responsiveness."},
+    {"autoStartPriority", "Reports the enabled shared Windows logon task priority from 0 to 10, or -1 when unavailable. Use set-auto-start-priority to select 7 (Low), 1 (High), or 0 (Realtime). Windows checks task write access. The update keeps the registered run account and takes effect on the next logon launch. The task keeps its priority when the selected installation changes. Realtime can reduce system responsiveness."},
     {"softwareDesktopEnabled", "Enables SnowDesktop's desktop presentation. Turning it off restores normal Windows desktop operation."},
     {"demoModeEnabled", "Uses synthetic presentation data for demos. This setting changes what the desktop can display."},
     {"doubleClickHideDesktop", "Lets a double-click on free desktop space toggle desktop item visibility. A placement drag temporarily shows hidden items and restores manual hiding when the drag ends."},
