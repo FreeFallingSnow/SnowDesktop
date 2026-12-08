@@ -339,6 +339,8 @@
 
 ### CF-013 共享资源的键级编辑与提交粒度不闭合
 
+- **组件开发 Skill 译文提交续证（2026-12-08）**。Task `task-529c7397a5e3491fa625a828bf0cce3f` 的续修 Run `a70208726ebf491a90c74ccdf4b02efe` 通过 Release 和本地化契约。源码保存为 `5cd6349e4` 后，原批次 `012d4801fc8f42e5b36edfdf05037876` 修订 0 的 `commit -ResourceRequests` 多次返回 `[Errno 32] Collaboration lease is occupied`，均指向 `state.lock`。沿用原批次、修订及十份请求，有界重试后保存为 `7fe324aa8`，未为语言提交另行构建。
+
 - **排布模式译文提交续证（2026-12-07）**。Task `native-arrange-row-sections` 在批次 `df9d330e49e3449da43697863d08c6b9` 修订 2、Run `be6ca1a88c20426e85b08b27c56c3fbc` 通过 Release、本地化契约和设置测试。源码 `4804560dd` 保存后，原十份语言请求的 `commit -ResourceRequests` 先后遇到 `state.lock` 和 `git.lock` 的 `[Errno 32] Collaboration lease is occupied`。沿用同一冻结批次及原请求，有界重试后保存为 `713ddd0cd`，复用原构建。两种租约争用都可走同一有界重试路径，等待时释放已取得的租约。
 
 - **原生桌面整理文案提交续证（2026-12-07）**。Task `task-693307afec0549ad914ebd182fa13c1b` 的批次 `3068ab075a374a268005286da345640b` 修订 3、Run `56e3e9a9eaec4a47bba97da35571768c` 生成并激活 Release。原十份语言回执的 `commit -ResourceRequests` 三次返回 `[Errno 32] Collaboration lease is occupied`，均指向 `state.lock`。源码提交 `e49c814d9` 已保存。用户追加高级排布后，续修批次 `120358ba5aec4a7baa1a259b9c85ebd6` 修订 7 合并二十份回执时再次收到相同错误。源码确认 `build_resource_commit.py` 的 `assert_registration` 只尝试一次状态锁。保留原回执，沿用共同验证，不为资源提交另行构建。
