@@ -144,6 +144,45 @@
       "lua_widget.screen_time.duration_minutes": "{0} min",
       "lua_widget.screen_time.duration_seconds": "{0} s",
       "lua_widget.screen_time.open_report": "Abrir relatório"
+    },
+    "ru-RU": {
+      "lua_widget.screen_time.name": "Экранное время",
+      "lua_widget.screen_time.top_apps": "Наиболее используемые приложения",
+      "lua_widget.screen_time.hourly": "Часовая активность",
+      "lua_widget.screen_time.description": "Показывает время использования приложений на переднем плане за сегодня.",
+      "lua_widget.screen_time.paused": "Прослеживание перерывается",
+      "lua_widget.screen_time.empty": "Никакой активности до сих пор",
+      "lua_widget.screen_time.waiting": "Получить данные",
+      "lua_widget.screen_time.duration": "{0} ч {1} мин",
+      "lua_widget.screen_time.duration_minutes": "{0} мин",
+      "lua_widget.screen_time.duration_seconds": "{0} сек",
+      "lua_widget.screen_time.open_report": "Открытый отчет"
+    },
+    "pl-PL": {
+      "lua_widget.screen_time.name": "Czas przed ekranem",
+      "lua_widget.screen_time.top_apps": "Najczęściej używane aplikacje",
+      "lua_widget.screen_time.hourly": "Aktywność godzina",
+      "lua_widget.screen_time.description": "Pokazuje dzisiejszy czas użycia aplikacji na pierwszym planie.",
+      "lua_widget.screen_time.paused": "Śledzenie jest przerwane",
+      "lua_widget.screen_time.empty": "Dzisiejsza działalność jeszcze nie",
+      "lua_widget.screen_time.waiting": "Dostarczanie danych",
+      "lua_widget.screen_time.duration": "{0} h {1} min",
+      "lua_widget.screen_time.duration_minutes": "{0} min",
+      "lua_widget.screen_time.duration_seconds": "{0} sek",
+      "lua_widget.screen_time.open_report": "Otwarte sprawozdanie"
+    },
+    "tr-TR": {
+      "lua_widget.screen_time.name": "Ekran Süresi",
+      "lua_widget.screen_time.top_apps": "En çok kullanılan uygulamalar",
+      "lua_widget.screen_time.hourly": "Saatlik aktivite",
+      "lua_widget.screen_time.description": "Bugün ön planda kullanılan uygulamaların sürelerini gösterir.",
+      "lua_widget.screen_time.paused": "İzleme duraklatıldı",
+      "lua_widget.screen_time.empty": "Bugün henüz faaliyet yok",
+      "lua_widget.screen_time.waiting": "Veri alınıyor",
+      "lua_widget.screen_time.duration": "{0} h {1} dakika",
+      "lua_widget.screen_time.duration_minutes": "{0} dakika",
+      "lua_widget.screen_time.duration_seconds": "{0} saniye",
+      "lua_widget.screen_time.open_report": "Açık rapor"
     }
   },
   "defaultSize": {

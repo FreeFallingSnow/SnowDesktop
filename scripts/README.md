@@ -747,7 +747,7 @@ scripts\build.bat watch wait --ticket TICKET
 文件观察继续等待前序认领路径的未提交差异，遇到无归属的脏路径时提示审阅。已就绪成员仍可走现有显式交接；`eligible` 只表示当时可尝试，实际 `claim` 重新核对编辑归属和 Git 状态。
 没有编辑批次时，文件或窗口观察还等待独立执行持有的 `build.lock`。旧批次观察遇到同成员的新批次时仍返回原结果，附 `newerBatchId` 和 `verificationForCurrentEdits=false`。旧结果若是通过，观察进程返回 5，原件和测试判定保留。
 
-明确豁免清单只有 `scripts/shared_resources.json` 中列出的十个 `lang/*.json`；语言条目使用以下安全路径，无需原对话同意：
+明确豁免清单为 `scripts/shared_resources.json` 中列出的 `lang/*.json`；语言条目使用以下安全路径，无需原对话同意：
 
 ```bat
 scripts\build.bat resource prepare task-A --batch BATCH --revision REVISION --file lang/zh-CN.json --keys font.title,font.family

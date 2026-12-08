@@ -17,56 +17,77 @@ namespace
     bool EqualsAsciiInsensitive(const std::string& left,
         const std::string& right);
 
+    constexpr size_t kLanguageCount = 13;
+
     struct LanguageNameSet
     {
         std::string_view code;
         std::string_view nativeName;
-        std::array<std::string_view, 10> localizedNames;
+        std::array<std::string_view, kLanguageCount> localizedNames;
     };
 
-    constexpr std::array<LanguageNameSet, 10> kLanguageNames{{
+    constexpr std::array<LanguageNameSet, kLanguageCount> kLanguageNames{{
         { "en-US", "English", {
             "English", "英语", "英文", "英語", "영어", "Englisch", // l10n-allow: language-name table
-            "anglais", "inglés", "inglés", "inglês" } },
+            "anglais", "inglés", "inglés", "inglês",
+            "Английский", "angielski", "İngilizce" } },
         { "zh-CN", "中文（简体）", { // l10n-allow: language-name table
             "Simplified Chinese", "简体中文", "簡體中文", "簡体字中国語", // l10n-allow: language-name table
             "중국어(간체)", "Chinesisch (vereinfacht)", // l10n-allow: language-name table
             "chinois simplifié", "chino simplificado", "chino simplificado", // l10n-allow: language-name table
-            "chinês simplificado" } }, // l10n-allow: language-name table
+            "chinês simplificado", "Китайский (упрощённый)",
+            "chiński (uproszczony)", "Basitleştirilmiş Çince" } }, // l10n-allow: language-name table
         { "zh-TW", "中文（繁體）", { // l10n-allow: language-name table
             "Traditional Chinese", "繁体中文", "繁體中文", "繁体字中国語", // l10n-allow: language-name table
             "중국어(번체)", "Chinesisch (traditionell)", // l10n-allow: language-name table
             "chinois traditionnel", "chino tradicional", "chino tradicional", // l10n-allow: language-name table
-            "chinês tradicional" } }, // l10n-allow: language-name table
+            "chinês tradicional", "Китайский (традиционный)",
+            "chiński (tradycyjny)", "Geleneksel Çince" } }, // l10n-allow: language-name table
         { "ja-JP", "日本語", { // l10n-allow: language-name table
             "Japanese", "日语", "日文", "日本語", "일본어", "Japanisch", // l10n-allow: language-name table
-            "japonais", "japonés", "japonés", "japonês" } },
+            "japonais", "japonés", "japonés", "japonês",
+            "Японский", "japoński", "Japonca" } },
         { "ko-KR", "한국어", { // l10n-allow: language-name table
             "Korean", "韩语", "韓文", "韓国語", "한국어", "Koreanisch", // l10n-allow: language-name table
-            "coréen", "coreano", "coreano", "coreano" } },
+            "coréen", "coreano", "coreano", "coreano",
+            "Корейский", "koreański", "Korece" } },
         { "de-DE", "Deutsch", {
             "German", "德语", "德文", "ドイツ語", "독일어", "Deutsch", // l10n-allow: language-name table
-            "allemand", "alemán", "alemán", "alemão" } },
+            "allemand", "alemán", "alemán", "alemão",
+            "Немецкий", "niemiecki", "Almanca" } },
         { "fr-FR", "français", {
             "French", "法语", "法文", "フランス語", "프랑스어", "Französisch", // l10n-allow: language-name table
-            "français", "francés", "francés", "francês" } },
+            "français", "francés", "francés", "francês",
+            "Французский", "francuski", "Fransızca" } },
         { "es-ES", "español（España）", {
             "Spanish (Spain)", "西班牙语（西班牙）", "西班牙文（西班牙）", // l10n-allow: language-name table
             "スペイン語（スペイン）", "스페인어(스페인)", "Spanisch (Spanien)", // l10n-allow: language-name table
             "espagnol (Espagne)", "español (España)", "español (España)",
-            "espanhol (Espanha)" } },
+            "espanhol (Espanha)", "Испанский (Испания)",
+            "hiszpański (Hiszpania)", "İspanyolca (İspanya)" } },
         { "es-419", "español（Latinoamérica）", {
             "Spanish (Latin America)", "西班牙语（拉丁美洲）", "西班牙文（拉丁美洲）", // l10n-allow: language-name table
             "スペイン語（ラテンアメリカ）", "스페인어(라틴 아메리카)", // l10n-allow: language-name table
             "Spanisch (Lateinamerika)", "espagnol (Amérique latine)",
             "español (Latinoamérica)", "español (Latinoamérica)",
-            "espanhol (América Latina)" } },
+            "espanhol (América Latina)", "Испанский (Латинская Америка)",
+            "hiszpański (Ameryka Łacińska)", "İspanyolca (Latin Amerika)" } },
         { "pt-BR", "português（Brasil）", {
             "Portuguese (Brazil)", "葡萄牙语（巴西）", "葡萄牙文（巴西）", // l10n-allow: language-name table
             "ポルトガル語（ブラジル）", "포르투갈어(브라질)", // l10n-allow: language-name table
             "Portugiesisch (Brasilien)", "portugais (Brésil)",
             "portugués (Brasil)", "portugués (Brasil)",
-            "português (Brasil)" } },
+            "português (Brasil)", "Португальский (Бразилия)",
+            "portugalski (Brazylia)", "Portekizce (Brezilya)" } },
+        { "ru-RU", "Русский", {
+            "Russian", "俄语", "俄語", "ロシア語", "러시아어", "Russisch", // l10n-allow: language-name table
+            "russe", "ruso", "ruso", "russo", "Русский", "rosyjski", "Rusça" } },
+        { "pl-PL", "polski", {
+            "Polish", "波兰语", "波蘭語", "ポーランド語", "폴란드어", "Polnisch", // l10n-allow: language-name table
+            "polonais", "polaco", "polaco", "polonês", "Польский", "polski", "Lehçe" } },
+        { "tr-TR", "Türkçe", {
+            "Turkish", "土耳其语", "土耳其語", "トルコ語", "튀르키예어", "Türkisch", // l10n-allow: language-name table
+            "turc", "turco", "turco", "turco", "Турецкий", "turecki", "Türkçe" } },
     }};
 
     const LanguageNameSet* FindLanguageNameSet(
