@@ -1,4 +1,5 @@
 #include "windows_desktop_layout.h"
+#include "windows_desktop_layout_exit.h"
 #include "windows_desktop_layout_registry.h"
 #include "windows_desktop_layout_rules.h"
 
@@ -21,6 +22,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <cstring>
+#include <future>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -369,7 +371,8 @@ std::optional<IconPositions> TargetPositions(const Snapshot& saved, const std::s
     return positions;
 }
 
-HRESULT ApplyIconPositions(IFolderView* view, HWND window, const IconPositions& positions, std::stop_token stop)
+HRESULT ApplyIconPositions(IFolderView* view, HWND window, const IconPositions& positions,
+    std::chrono::steady_clock::time_point deadline, std::stop_token stop)
 {
     const HRESULT autoArrange = view->GetAutoArrange();
     if (autoArrange == S_OK) return S_FALSE;
@@ -387,7 +390,7 @@ HRESULT ApplyIconPositions(IFolderView* view, HWND window, const IconPositions& 
         bool move;
     };
     std::vector<Placement> placements;
-    while (!stop.stop_requested())
+    while (!stop.stop_requested() && std::chrono::steady_clock::now() < deadline)
     {
         PITEMID_CHILD child = nullptr;
         const HRESULT result = enumeration->Next(1, &child, nullptr);
@@ -442,6 +445,7 @@ HRESULT ApplyIconPositions(IFolderView* view, HWND window, const IconPositions& 
             targets.push_back(placement.target);
         }
     if (stop.stop_requested()) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
+    if (std::chrono::steady_clock::now() >= deadline) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
     if (items.empty()) return S_OK;
     return view->SelectAndPositionItems(static_cast<UINT>(items.size()), items.data(),
         targets.data(), SVSI_POSITIONITEM);
@@ -834,8 +838,15 @@ Snapshot CaptureGridMetrics()
 
 bool SaveCurrentIconLayout(DWORD explorerProcessId, std::chrono::milliseconds budget)
 {
-    const auto current = Capture(budget);
-    return current.explorerProcessId == explorerProcessId && SaveIconLayout(current);
+    return CaptureAndSaveCurrentIconLayout(explorerProcessId, budget).has_value();
+}
+
+std::optional<Snapshot> CaptureAndSaveCurrentIconLayout(DWORD explorerProcessId, std::chrono::milliseconds budget)
+{
+    auto current = Capture(budget);
+    if (current.explorerProcessId != explorerProcessId || !SaveIconLayout(current))
+        return std::nullopt;
+    return current;
 }
 
 bool ShouldCaptureDesktopInput(HWND foreground, HWND previousForeground, HWND desktopView) noexcept
@@ -875,19 +886,19 @@ bool SaveManualIconLayout(DWORD explorerProcessId, std::stop_token stop)
     return !stop.stop_requested() && SaveIconLayout(current);
 }
 
-HRESULT RestoreSavedIconLayout(DWORD explorerProcessId, DWORD previousExplorerProcessId, std::stop_token stop)
+namespace
 {
-    if (stop.stop_requested()) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
-    if (!previousExplorerProcessId || previousExplorerProcessId == explorerProcessId) return S_FALSE;
-    const auto saved = LoadIconLayout();
-    if (!saved || saved->items.empty() || saved->explorerProcessId != previousExplorerProcessId)
-        return S_FALSE;
+enum class IconLayoutRestore { ExplorerRecovery, WorkAreaHandoff };
 
+HRESULT RestoreIconLayout(const Snapshot& saved, DWORD explorerProcessId, IconLayoutRestore mode,
+    std::chrono::steady_clock::time_point deadline, std::stop_token stop)
+{
+    using Clock = std::chrono::steady_clock;
+    if (saved.items.empty()) return S_FALSE;
     const DesktopDpiScope dpiScope;
     std::string previousGeometry;
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1800);
-    std::this_thread::sleep_for(std::chrono::milliseconds(240));
-    while (!stop.stop_requested() && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_until(std::min(deadline, Clock::now() + std::chrono::milliseconds(240)));
+    while (!stop.stop_requested() && Clock::now() < deadline)
     {
         const wchar_t* stage = nullptr;
         ComPtr<IShellView> shellView;
@@ -903,16 +914,18 @@ HRESULT RestoreSavedIconLayout(DWORD explorerProcessId, DWORD previousExplorerPr
             auto geometry = LayoutGeometry(window, spacing);
             if (!geometry.empty() && geometry == previousGeometry)
             {
-                const auto positions = TargetPositions(*saved, geometry);
+                const bool handoff = mode == IconLayoutRestore::WorkAreaHandoff;
+                if (handoff && geometry == saved.layoutGeometry) return S_FALSE;
+                const auto positions = TargetPositions(saved, geometry);
                 if (!positions || positions->empty()) return S_FALSE;
-                const HRESULT applied = ApplyIconPositions(view.Get(), window, *positions, stop);
-                if (applied != S_OK) return applied;
+                const HRESULT applied = ApplyIconPositions(view.Get(), window, *positions, deadline, stop);
+                if (applied != S_OK || handoff) return applied;
 
                 if (stop.stop_requested()) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
                 Snapshot restored;
                 restored.spacing = spacing;
                 CaptureIconPositions(restored, view.Get(), window,
-                    std::chrono::steady_clock::now() + std::chrono::milliseconds(1200));
+                    Clock::now() + std::chrono::milliseconds(1200));
                 if (stop.stop_requested()) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
                 return SaveIconLayout(restored) ? S_OK : HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
             }
@@ -920,9 +933,59 @@ HRESULT RestoreSavedIconLayout(DWORD explorerProcessId, DWORD previousExplorerPr
         }
         else
             previousGeometry.clear();
-        std::this_thread::sleep_for(std::chrono::milliseconds(120));
+        std::this_thread::sleep_until(std::min(deadline, Clock::now() + std::chrono::milliseconds(120)));
     }
     return stop.stop_requested() ? HRESULT_FROM_WIN32(ERROR_CANCELLED) : HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+}
+}
+
+HRESULT RestoreSavedIconLayout(DWORD explorerProcessId, DWORD previousExplorerProcessId, std::stop_token stop)
+{
+    if (stop.stop_requested()) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
+    if (!previousExplorerProcessId || previousExplorerProcessId == explorerProcessId) return S_FALSE;
+    const auto saved = LoadIconLayout();
+    if (!saved || saved->explorerProcessId != previousExplorerProcessId) return S_FALSE;
+    return RestoreIconLayout(*saved, explorerProcessId, IconLayoutRestore::ExplorerRecovery,
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(1800), stop);
+}
+
+HRESULT HandOffIconLayoutOnExit(Snapshot captured, std::chrono::steady_clock::time_point deadline) noexcept
+{
+    if (!captured.positionsComplete || !captured.explorerProcessId || captured.items.empty()) return S_FALSE;
+    if (std::chrono::steady_clock::now() >= deadline) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+    try
+    {
+        std::promise<HRESULT> completion;
+        auto finished = completion.get_future();
+        std::jthread worker(
+            [captured = std::move(captured), deadline, completion = std::move(completion)](std::stop_token stop) mutable {
+                HRESULT result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+                if (SUCCEEDED(result))
+                {
+                    const bool cancelEnabled = SUCCEEDED(CoEnableCallCancellation(nullptr));
+                    try
+                    {
+                        result = RestoreIconLayout(captured, captured.explorerProcessId,
+                            IconLayoutRestore::WorkAreaHandoff, deadline, stop);
+                    }
+                    catch (...) { result = E_FAIL; }
+                    if (cancelEnabled) CoDisableCallCancellation(nullptr);
+                    CoUninitialize();
+                }
+                completion.set_value(result);
+            });
+        if (finished.wait_until(deadline) == std::future_status::ready)
+            return finished.get();
+
+        worker.request_stop();
+        if (const DWORD thread = GetThreadId(worker.native_handle()))
+            CoCancelCall(thread, 0);
+        // A Shell RPC may ignore cancellation. The worker owns its capture
+        // and checks the deadline before sending another position change.
+        worker.detach();
+        return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+    }
+    catch (...) { return E_FAIL; }
 }
 
 bool ClearSavedIconLayout()

@@ -38,6 +38,7 @@
 #include "desktop/desktop_input_activation.h"
 #include "desktop/desktop_layer_recovery.h"
 #include "desktop/windows_desktop_layout.h"
+#include "desktop/windows_desktop_layout_exit.h"
 #include "diagnostics/debug_profile.h"
 #include "widget/settings/widget_engine_settings_backend.h"
 #include "widget/settings/widget_settings_service.h"
@@ -46,6 +47,8 @@
 #include "platform/foreground_fullscreen.h"
 #include "platform/owned_window_shutdown.h"
 #include "shell/shell_extension_service.h"
+
+#include <algorithm>
 
 // Desktop host lifecycle.
 
@@ -82,20 +85,6 @@ DesktopApp::~DesktopApp()
     systemPanel_.reset();
     CancelStatusBarActivation();
     nativeDesktopLayoutLifetime_.request_stop();
-    if (exitRequested_ && !customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled &&
-        !nativeDesktopArrangeInFlight_ && !snowdesktop::debug_profile::Enabled())
-    {
-        const auto native = FindDesktopWindows();
-        DWORD nativeExplorerAtExit = 0;
-        if (native.listView && IsWindowVisible(native.listView))
-            GetWindowThreadProcessId(native.listView, &nativeExplorerAtExit);
-        // Explorer already owns this live layout. Persist it for a later Shell
-        // recovery, without applying a saved layout during window teardown.
-        if (nativeExplorerAtExit && !snowdesktop::windows_desktop_layout::SaveCurrentIconLayout(
-                nativeExplorerAtExit, std::chrono::milliseconds(900)))
-            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Shell,
-                L"Native desktop icon layout could not be saved at exit", DiagnosticLogLevel::Warning);
-    }
     dockAppBars_.reset();
     statusBar_.reset();
     dockTrayService_.reset();
@@ -1419,8 +1408,52 @@ void DesktopApp::CompleteExitRequest()
     quickNavigation_->everythingSearch.Stop();
     StopQuickNavigationAppIndexing();
     StopDemoIconLoader();
+    if (nativeDesktopArrangeInFlight_)
+    {
+        if (shellModelWork_.CancelQueued(kNativeDesktopArrangeWorkKey))
+            nativeDesktopArrangeInFlight_ = false;
+        else
+            shellModelWork_.Drain(std::chrono::milliseconds(4), kNativeDesktopArrangeWorkKey);
+    }
     StopIconLoader();
     RestoreExplorerIconsOnExit();
+    if (!customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled &&
+        !snowdesktop::debug_profile::Enabled())
+    {
+        // Capture before destroying any desktop windows or releasing AppBars.
+        const auto handoffDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1800);
+        std::optional<snowdesktop::windows_desktop_layout::Snapshot> nativeLayout;
+        const auto native = FindDesktopWindows();
+        DWORD explorerProcessId = 0;
+        if (native.listView && IsWindowVisible(native.listView))
+            GetWindowThreadProcessId(native.listView, &explorerProcessId);
+        if (explorerProcessId && !nativeDesktopArrangeInFlight_)
+            nativeLayout = snowdesktop::windows_desktop_layout::CaptureAndSaveCurrentIconLayout(
+                explorerProcessId, std::chrono::milliseconds(900));
+        if (explorerProcessId && !nativeLayout)
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Shell,
+                L"Native desktop icon layout could not be captured and saved at exit", DiagnosticLogLevel::Warning);
+
+        const bool releaseAppBar = nativeLayout && std::ranges::any_of(gridPages_, [this](const GridPage& page) {
+            const HMONITOR monitor = MonitorFromRect(&page.bounds, MONITOR_DEFAULTTONULL);
+            return monitor && ((dockAppBars_ && dockAppBars_->ApprovedArea(monitor).has_value()) ||
+                (statusBar_ && statusBar_->RegisteredAppBarWindow(monitor)));
+        });
+        if (releaseAppBar)
+        {
+            dockAppBars_.reset();
+            statusBar_.reset();
+            const HRESULT handoff = snowdesktop::windows_desktop_layout::HandOffIconLayoutOnExit(
+                std::move(*nativeLayout), handoffDeadline);
+            if (FAILED(handoff))
+            {
+                wchar_t message[128]{};
+                swprintf_s(message, L"Native desktop icon layout handoff failed at exit: 0x%08lX",
+                    static_cast<unsigned long>(handoff));
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Shell, message, DiagnosticLogLevel::Warning);
+            }
+        }
+    }
     if (hwnd_ && IsWindow(hwnd_))
     {
         DestroyWindow(hwnd_);
