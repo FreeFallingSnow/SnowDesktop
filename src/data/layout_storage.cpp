@@ -693,7 +693,7 @@ bool DecodeDockLayout(const JsonValue& root, Document& document,
         return Fail(error, "dockLayout.mergedBarHeight", "must be between 32 and 96");
     if (decoded.mergedCenterWidthScalePercent < kMergedCenterMinimumWidthScalePercent ||
         decoded.mergedCenterWidthScalePercent > kMergedCenterMaximumWidthScalePercent)
-        return Fail(error, "dockLayout.mergedCenterWidthScalePercent", "must be between 50 and 150");
+        return Fail(error, "dockLayout.mergedCenterWidthScalePercent", "is outside the supported range");
     if (decoded.thicknessScale < kDockMinimumScale || decoded.thicknessScale > kDockMaximumScale)
         return Fail(error, "dockLayout.thicknessScale", "is outside the supported range");
     if (decoded.edgeDistanceScale < kDockMinimumEdgeDistanceScale || decoded.edgeDistanceScale > kDockMaximumEdgeDistanceScale)

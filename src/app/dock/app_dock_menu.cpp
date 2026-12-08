@@ -37,6 +37,7 @@ constexpr UINT kDockShowWindowTitles = 41940;
 constexpr UINT kDockWindowTitleScope = 41941;
 constexpr UINT kDockMultiIsland = 41942, kDockSingleIsland = 41943;
 constexpr UINT kDockRunningAreaScope = 41944, kDockRunningAreaAll = 41945, kDockRunningAreaCurrent = 41946;
+constexpr UINT kMergedCenterWidthScaleFirst = 41950;
 constexpr UINT kDockScaleFirst = 41840;
 constexpr int kDockScalePercent[]{50, 75, 100, 125, 150, 175, 200};
 constexpr UINT kMergedDockScaleFirst = 41850;
@@ -461,8 +462,9 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor,
         const HMENU edgeMenu = mergedPositionMenu && canShowLayout
             ? insertMergedSubmenu("statusBar.position", kBarPosition) : nullptr;
         const HMENU heightMenu = insertMergedSubmenu("settings.bars.height", L"\uF66C"); // resize_20
+        const HMENU widthMenu = insertMergedSubmenu("settings.bars.centerWidth", L"\uF66C"); // resize_20
         const HMENU iconMenu = insertMergedSubmenu("settings.bars.iconSize", L"\uF462"); // grid_20
-        if (!heightMenu || !iconMenu || (mergedPositionMenu && canShowLayout && !edgeMenu))
+        if (!heightMenu || !widthMenu || !iconMenu || (mergedPositionMenu && canShowLayout && !edgeMenu))
         { DestroyMenu(independentMenu); DestroyMenu(root); return nullptr; }
         InsertMenuW(mergedMenu, firstGroupCount, MF_BYPOSITION | MF_SEPARATOR, 0, nullptr);
         for (UINT index = 0; index < std::size(kMergedBarHeights); ++index)
@@ -470,6 +472,12 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor,
             const auto label = std::to_wstring(kMergedBarHeights[index]);
             addChoice(heightMenu, kMergedBarHeightFirst + index, label.c_str(),
                 dockSettings_.mergedBarHeight == kMergedBarHeights[index]);
+        }
+        for (UINT index = 0; index < std::size(kDockScalePercent); ++index)
+        {
+            const auto label = std::to_wstring(kDockScalePercent[index]) + L"%";
+            addChoice(widthMenu, kMergedCenterWidthScaleFirst + index, label.c_str(),
+                dockSettings_.mergedCenterWidthScalePercent == kDockScalePercent[index]);
         }
         for (UINT index = 0; index < 3; ++index)
         {
@@ -735,6 +743,20 @@ bool DesktopApp::ApplyDockVisibilityMenuCommand(UINT command,
 
 void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITOR monitor)
 {
+    if (command >= kMergedCenterWidthScaleFirst &&
+        command < kMergedCenterWidthScaleFirst + std::size(kDockScalePercent))
+    {
+        if (!settingsController_) return;
+        auto dock = settingsController_->Snapshot()->values.dock;
+        const int scale = kDockScalePercent[command - kMergedCenterWidthScaleFirst];
+        if (dock.mergedCenterWidthScalePercent == scale) return;
+        dock.mergedCenterWidthScalePercent = scale;
+        settingsController_->UpdateDock(std::move(dock), snowdesktop::SettingsUpdateMode::Commit);
+        const auto result = settingsController_->FlushPending();
+        if (!result.Succeeded())
+            snowdesktop::operation_feedback::ShowMessageBox(owner, result.message.c_str(), L"SnowDesktop", MB_OK | MB_ICONERROR);
+        return;
+    }
     if (command >= kDockRunningAreaScope && command <= kDockRunningAreaCurrent)
     {
         if (!settingsController_) return;

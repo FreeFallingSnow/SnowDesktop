@@ -22,12 +22,12 @@ class MergedBarSettingsEditor
     Localize localize_;
     DockPageActions actions_;
     Row row_, widthRow_;
-    winrt::Microsoft::UI::Xaml::Controls::Slider slider_;
+    winrt::Microsoft::UI::Xaml::Controls::Slider slider_, widthSlider_;
     winrt::Microsoft::UI::Xaml::Controls::NumberBox number_, widthNumber_;
     winrt::Microsoft::UI::Xaml::Controls::Button reset_, widthReset_;
     winrt::Microsoft::UI::Xaml::DispatcherTimer timer_;
     winrt::event_token sliderToken_{}, numberToken_{}, resetToken_{}, timerToken_{};
-    winrt::event_token widthNumberToken_{}, widthResetToken_{};
+    winrt::event_token widthSliderToken_{}, widthNumberToken_{}, widthResetToken_{};
     std::uint64_t generation_ = 0;
     bool syncing_ = false, dirty_ = false, widthDirty_ = false, closed_ = false;
     int value_ = 48;
@@ -46,30 +46,51 @@ public:
         c::Grid::SetColumn(number_, 1); c::Grid::SetColumn(reset_, 2);
         grid.Children().Append(slider_); grid.Children().Append(number_); grid.Children().Append(reset_);
         row_.Initialize(grid);
-        c::StackPanel widthControls;
-        widthControls.Orientation(c::Orientation::Horizontal);
-        widthControls.Spacing(8);
+        c::Grid widthControls;
+        widthControls.ColumnSpacing(8);
+        c::ColumnDefinition widthSliderColumn;
+        widthSliderColumn.Width(x::GridLengthHelper::FromValueAndType(1, x::GridUnitType::Star));
+        widthControls.ColumnDefinitions().Append(widthSliderColumn);
+        for (int index = 0; index < 3; ++index)
+        {
+            c::ColumnDefinition column;
+            column.Width(x::GridLengthHelper::Auto());
+            widthControls.ColumnDefinitions().Append(column);
+        }
+        widthSlider_.Minimum(kMergedCenterMinimumWidthScalePercent);
+        widthSlider_.Maximum(kMergedCenterMaximumWidthScalePercent);
+        widthSlider_.StepFrequency(1);
+        widthSlider_.VerticalAlignment(x::VerticalAlignment::Center);
+        widthSlider_.HorizontalAlignment(x::HorizontalAlignment::Stretch);
         widthNumber_.Minimum(kMergedCenterMinimumWidthScalePercent);
         widthNumber_.Maximum(kMergedCenterMaximumWidthScalePercent);
-        widthNumber_.Width(90);
+        widthNumber_.SmallChange(1);
+        widthNumber_.LargeChange(5);
+        widthNumber_.Width(presenter_controls::kSettingNumberWidth);
         widthNumber_.SpinButtonPlacementMode(c::NumberBoxSpinButtonPlacementMode::Compact);
+        c::TextBlock widthUnit;
+        widthUnit.Text(L"%");
+        widthUnit.VerticalAlignment(x::VerticalAlignment::Center);
+        widthUnit.Opacity(.72);
+        widthReset_.VerticalAlignment(x::VerticalAlignment::Center);
+        widthReset_.VerticalContentAlignment(x::VerticalAlignment::Center);
+        widthReset_.HorizontalContentAlignment(x::HorizontalAlignment::Center);
+        widthReset_.MinHeight(32);
+        c::Grid::SetColumn(widthNumber_, 1);
+        c::Grid::SetColumn(widthUnit, 2);
+        c::Grid::SetColumn(widthReset_, 3);
+        widthControls.Children().Append(widthSlider_);
         widthControls.Children().Append(widthNumber_);
+        widthControls.Children().Append(widthUnit);
         widthControls.Children().Append(widthReset_);
         widthRow_.Initialize(widthControls);
-        widthRow_.SetControlAlignment(x::HorizontalAlignment::Right);
-        widthReset_.IsEnabled(false);
+        SetWidth(kMergedCenterDefaultWidthScalePercent);
         timer_.Interval(std::chrono::milliseconds(300));
         sliderToken_ = slider_.ValueChanged([this](const auto&, const auto&) { Change(slider_.Value()); });
         numberToken_ = number_.ValueChanged([this](const auto&, const auto&) { Change(number_.Value()); });
         resetToken_ = reset_.Click([this](const auto&, const auto&) { Change(48); Flush(); });
-        widthNumberToken_ = widthNumber_.ValueChanged([this](const auto&, const auto&) {
-            const double value = widthNumber_.Value();
-            if (std::isfinite(value))
-                ChangeWidth(static_cast<int>(presenter_controls::QuantizeNumericValue(value,
-                    kMergedCenterMinimumWidthScalePercent, kMergedCenterMaximumWidthScalePercent, 1)));
-            else if (std::isnan(value))
-                ChangeWidth(kMergedCenterDefaultWidthScalePercent);
-        });
+        widthSliderToken_ = widthSlider_.ValueChanged([this](const auto&, const auto&) { ChangeWidth(widthSlider_.Value()); });
+        widthNumberToken_ = widthNumber_.ValueChanged([this](const auto&, const auto&) { ChangeWidth(widthNumber_.Value()); });
         widthResetToken_ = widthReset_.Click([this](const auto&, const auto&) {
             ChangeWidth(kMergedCenterDefaultWidthScalePercent);
             Flush();
@@ -81,7 +102,7 @@ public:
     auto HeightContent() const { return row_.root; }
     auto WidthContent() const { return widthRow_.root; }
     auto HeightFocusTarget() const { return slider_; }
-    auto WidthFocusTarget() const { return widthNumber_; }
+    auto WidthFocusTarget() const { return widthSlider_; }
     void SetActions(DockPageActions actions) { actions_ = std::move(actions); }
     void RefreshLocalizedText()
     {
@@ -93,6 +114,7 @@ public:
             localize_("settings.bars.resetHeight") + L" · " + std::wstring(widthRow_.label.Text()));
         winrt::Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(slider_, row_.label.Text());
         winrt::Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(number_, row_.label.Text());
+        winrt::Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(widthSlider_, widthRow_.label.Text());
         winrt::Microsoft::UI::Xaml::Automation::AutomationProperties::SetName(widthNumber_, widthRow_.label.Text());
     }
     void Update(const SettingsSnapshot& snapshot)
@@ -128,7 +150,8 @@ public:
         closed_ = true;
         try { timer_.Stop(); timer_.Tick(timerToken_); slider_.ValueChanged(sliderToken_);
             number_.ValueChanged(numberToken_); reset_.Click(resetToken_);
-            widthNumber_.ValueChanged(widthNumberToken_); widthReset_.Click(widthResetToken_); } catch (...) {}
+            widthSlider_.ValueChanged(widthSliderToken_); widthNumber_.ValueChanged(widthNumberToken_);
+            widthReset_.Click(widthResetToken_); } catch (...) {}
     }
 private:
     void SetValue(int value, bool fromSnapshot = false)
@@ -149,14 +172,18 @@ private:
     {
         syncing_ = true;
         width_ = width;
+        widthSlider_.Value(width);
         if (fromSnapshot) presenter_controls::SyncNumberBoxValue(widthNumber_, width);
         else presenter_controls::SetNumberBoxValue(widthNumber_, width);
         widthReset_.IsEnabled(width != kMergedCenterDefaultWidthScalePercent);
         syncing_ = false;
     }
-    void ChangeWidth(int width)
+    void ChangeWidth(double value)
     {
         if (syncing_ || closed_) return;
+        if (!std::isfinite(value)) value = kMergedCenterDefaultWidthScalePercent;
+        const int width = static_cast<int>(presenter_controls::QuantizeNumericValue(value,
+            kMergedCenterMinimumWidthScalePercent, kMergedCenterMaximumWidthScalePercent, 1));
         const bool changed = width != width_;
         SetWidth(width);
         if (!changed) return;

@@ -10,7 +10,7 @@ inline constexpr float kDockMinimumEdgeDistanceScale = 0.10f;
 inline constexpr float kDockMaximumEdgeDistanceScale = 5.00f;
 inline constexpr int kMergedCenterDefaultWidthScalePercent = 100;
 inline constexpr int kMergedCenterMinimumWidthScalePercent = 50;
-inline constexpr int kMergedCenterMaximumWidthScalePercent = 150;
+inline constexpr int kMergedCenterMaximumWidthScalePercent = 200;
 
 float ClampDockEdgeDistanceScale(float scale);
 
