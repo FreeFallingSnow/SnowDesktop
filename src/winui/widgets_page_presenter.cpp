@@ -380,7 +380,6 @@ struct WidgetsPagePresenter::Impl
     muxc::StackPanel installedRows{nullptr};
     muxc::StackPanel developerOverrideRows{nullptr};
     presenter_controls::SettingRow agentSkillActionsRow;
-    presenter_controls::SettingRow agentSkillEditionRow;
     muxc::ComboBox agentSkillEditionSelector{nullptr};
     muxc::StackPanel agentSkillActions{nullptr};
     muxc::Button agentSkillApplyButton{nullptr};
@@ -887,23 +886,23 @@ struct WidgetsPagePresenter::Impl
         InitializeCard(developerOverridesCard, cardStyle, developerRoot);
         developerOverridesCard.root.IsTabStop(true);
         developerOverridesCard.root.UseSystemFocusVisuals(true);
-        agentSkillEditionSelector = muxc::ComboBox{};
-        agentSkillEditionSelector.UseSystemFocusVisuals(true);
-        agentSkillEditionRow.Initialize(agentSkillEditionSelector);
-        developerOverridesCard.content.Children().Append(agentSkillEditionRow.root);
         agentSkillActions = muxc::StackPanel{};
         agentSkillActions.Orientation(muxc::Orientation::Horizontal);
         agentSkillActions.Spacing(8.0);
         agentSkillActions.HorizontalAlignment(
             mux::HorizontalAlignment::Right);
+        agentSkillEditionSelector = muxc::ComboBox{};
+        agentSkillEditionSelector.UseSystemFocusVisuals(true);
+        agentSkillEditionSelector.VerticalAlignment(mux::VerticalAlignment::Center);
         agentSkillApplyButton = muxc::Button{};
         agentSkillApplyButton.UseSystemFocusVisuals(true);
         ApplyAccentButtonStyle(agentSkillApplyButton);
         agentSkillRefreshButton = muxc::Button{};
         agentSkillRefreshButton.UseSystemFocusVisuals(true);
+        agentSkillActions.Children().Append(agentSkillEditionSelector);
         agentSkillActions.Children().Append(agentSkillApplyButton);
         agentSkillActions.Children().Append(agentSkillRefreshButton);
-        agentSkillActionsRow.Initialize(agentSkillActions);
+        agentSkillActionsRow.Initialize(agentSkillActions, 0.0);
         agentSkillActionsRow.SetControlAlignment(
             mux::HorizontalAlignment::Right);
         developerOverridesCard.content.Children().Append(
@@ -2139,6 +2138,8 @@ struct WidgetsPagePresenter::Impl
         applyButton.IsEnabled(pendingTargets != 0 && !selectedTargetUnavailable &&
             static_cast<bool>(actions.invoke));
         refreshButton.IsEnabled(static_cast<bool>(actions.invoke));
+        if (!control)
+            agentSkillEditionSelector.IsEnabled(refreshButton.IsEnabled());
         const std::wstring latestVersion = latestRevision == 0
             ? L"—" : std::to_wstring(latestRevision);
         actionsRow.SetText(L(
@@ -3673,13 +3674,11 @@ struct WidgetsPagePresenter::Impl
         developerRefreshButton.Content(winrt::box_value(L(
             "app.menu.refresh", L"Refresh")));
         const auto editionLabel = L("app.settings.widgets_skill_edition", L"Skill edition");
-        agentSkillEditionRow.SetText(editionLabel);
         SetAutomation(agentSkillEditionSelector, editionLabel);
         agentSkillEditionSelector.Items().Clear();
         agentSkillEditionSelector.Items().Append(winrt::box_value(AgentSkillEditionLabel(false)));
         agentSkillEditionSelector.Items().Append(winrt::box_value(AgentSkillEditionLabel(true)));
         agentSkillEditionSelector.SelectedIndex(agentSkillBasicEdition ? 1 : 0);
-        agentSkillEditionSelector.IsEnabled(static_cast<bool>(actions.invoke));
         agentSkillApplyButton.Content(winrt::box_value(L(
             "app.settings.widgets_skill_sync_all", L"Apply Selection")));
         agentSkillRefreshButton.Content(winrt::box_value(L(
