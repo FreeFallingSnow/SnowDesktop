@@ -109,7 +109,7 @@ bool IsDockWindowActivationForeground(
             activationTarget, foreground);
 }
 
-bool ActivateDockWindowForeground(HWND target, HWND activationTarget, bool& rejected)
+bool ActivateDockWindowForeground(HWND target, HWND activationTarget)
 {
     if (!target || !IsWindow(target) ||
         !activationTarget || !IsWindow(activationTarget))
@@ -120,8 +120,8 @@ bool ActivateDockWindowForeground(HWND target, HWND activationTarget, bool& reje
                 return IsDockWindowActivationForeground(
                     target, activationTarget);
             },
-            [activationTarget, &rejected]() {
-                rejected = SetForegroundWindow(activationTarget) == FALSE;
+            [activationTarget]() {
+                SetForegroundWindow(activationTarget);
             });
 }
 
@@ -187,24 +187,11 @@ DesktopApp::ActivateDockWindowAfterShow(
                 !ShouldSkipSynchronousWindowActivation(target),
                 !ShouldSkipSynchronousWindowActivation(
                     activationTarget));
-    bool foregroundRejected = false;
     if (snowdesktop::dock_window_rules::
             ShouldSwitchDockWindowAfterShow(
                 wasMinimized, outcome.restored))
     {
-        outcome.foreground = ActivateDockWindowForeground(target, activationTarget, foregroundRejected);
-    }
-    if (!wasMinimized && outcome.responsive && foregroundRejected && !outcome.foreground &&
-        IsWindowVisible(activationTarget) && !IsIconic(activationTarget))
-    {
-        // Let the chosen window's system command handler request activation.
-        // SC_HOTKEY takes the target HWND in lParam and preserves a visible
-        // window's placement. The foreground observer confirms the result.
-        SetLastError(ERROR_SUCCESS);
-        const BOOL posted = PostMessageW(activationTarget, WM_SYSCOMMAND, SC_HOTKEY,
-            reinterpret_cast<LPARAM>(activationTarget));
-        const DWORD error = posted ? ERROR_SUCCESS : GetLastError();
-        LogDockWindowActivation(activationTarget, L"native-foreground-request", 0, posted, error);
+        outcome.foreground = ActivateDockWindowForeground(target, activationTarget);
     }
     return outcome;
 }

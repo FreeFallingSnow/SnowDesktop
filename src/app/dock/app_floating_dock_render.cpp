@@ -6,6 +6,7 @@
 #include "layout/floating_popup_rules.h"
 #include "app/dock/persistent_dock_host.h"
 #include "dock_input_diagnostics.h"
+#include "dock_platform_helpers.h"
 #include "ui/render/ui_presentation_scope.h"
 #include "dock_taskbar_diagnostics.h"
 #include "app/lifecycle/startup_diagnostics.h"
@@ -409,6 +410,36 @@ void DesktopApp::PaintFloatingDockWindow(
         InvalidateRect(hwnd, nullptr, FALSE);
 }
 
+namespace
+{
+bool IsWindowsSearchForeground(HWND foreground)
+{
+    DWORD process = 0;
+    GetWindowThreadProcessId(foreground, &process);
+    // Hit testing can run on every mouse move. Resolve each foreground
+    // window's process image once, and check identity again when it changes.
+    static thread_local HWND lastWindow = nullptr;
+    static thread_local DWORD lastProcess = 0;
+    static thread_local bool wasSearch = false;
+    if (lastWindow == foreground && lastProcess == process) return wasSearch;
+
+    lastWindow = foreground;
+    lastProcess = process;
+    const auto path = QueryDockProcessExecutablePath(process);
+    const auto slash = path.find_last_of(L"\\/");
+    const auto* name = path.c_str() + (slash == std::wstring::npos ? 0 : slash + 1);
+    wasSearch = _wcsicmp(name, L"SearchHost.exe") == 0 || _wcsicmp(name, L"SearchApp.exe") == 0;
+    return wasSearch;
+}
+
+void SetDockMouseActivationAllowed(HWND hwnd, bool allowed)
+{
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    const LONG_PTR updated = allowed ? style & ~WS_EX_NOACTIVATE : style | WS_EX_NOACTIVATE;
+    if (updated != style) SetWindowLongPtrW(hwnd, GWL_EXSTYLE, updated);
+}
+}
+
 LRESULT DesktopApp::HandleFloatingDockMessage(
     PersistentDockHost& host,
     HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -429,6 +460,7 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
         else { point.x -= virtualLeft_; point.y -= virtualTop_; }
         if (snowdesktop::floating_dock_rules::IsPointOnExplicitDismiss(host.explicitDismissRect, point))
         {
+            SetDockMouseActivationAllowed(hwnd, false);
             if (msg == WM_NCHITTEST) return HTCLIENT;
             if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
             floatingDockEdgeSwipeDetector_.SuppressUntilEdgeLeave();
@@ -441,6 +473,7 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
             msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_CHAR) &&
         FullscreenBlocksDockReveal(DockRevealSource::AssociatedSurface, host.monitor))
     {
+        if (msg == WM_MOUSEACTIVATE || msg == WM_NCHITTEST) SetDockMouseActivationAllowed(hwnd, false);
         if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATEANDEAT;
         if (msg == WM_NCHITTEST) return HTTRANSPARENT;
         return 0;
@@ -463,6 +496,40 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     auto desktopLParam = [&]() {
         const POINT point = desktopPoint();
         return MAKELPARAM(point.x, point.y);
+    };
+    const auto screenToDesktop = [&](POINT point) {
+        if (!hwnd_ || !ScreenToClient(hwnd_, &point))
+        {
+            point.x -= virtualLeft_;
+            point.y -= virtualTop_;
+        }
+        return point;
+    };
+    const auto hitsBackgroundTask = [&](POINT point) {
+        auto* dock = host.container;
+        if (!host.active || !dock || snowdesktop::private_pointer::Active() ||
+            (host.mergedPresentationActive && !host.mergedPresentation.inputEnabled) ||
+            dragSession_.HasContext() || dragDropController_.IsTransportActive() ||
+            !dock->ContainsInteractivePoint(point) || IsPointOccludedByOpenPopup(point) ||
+            dock->IsWindowsButtonPoint(point) || dock->IsSearchPoint(point) ||
+            dock->WidgetAtPoint(point) || dock->WindowTitleAtPoint(point)) return false;
+
+        if (const auto* item = dock->EntryAtPoint(point))
+        {
+            const auto index = item->GetEntryIndex();
+            return index < dockEntries_.size() && dockEntries_[index].type == DockEntryType::DesktopItem &&
+                GetDockWindowVisualState(FindItemIndexByKey(dockEntries_[index].reference)) == DockWindowVisualState::Running;
+        }
+        if (const auto* item = dock->RunningItemAtPoint(point))
+        {
+            const auto index = item->GetRunningIndex();
+            if (index >= dockUnpinnedRunningApps_.size()) return false;
+            const HWND target = dock->RunningWindowForMonitor(dockUnpinnedRunningApps_[index]);
+            return target && IsWindowVisible(target) && !IsIconic(target);
+        }
+        if (const auto* item = dock->FrequentItemAtPoint(point))
+            return GetDockWindowVisualState(item->GetItemIndex()) == DockWindowVisualState::Running;
+        return false;
     };
     auto latestDesktopPointer = [&]() {
         const bool nativeDragActive =
@@ -518,23 +585,41 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
         break;
     case WM_POINTERACTIVATE:
         return PA_NOACTIVATE;
+    case WM_ACTIVATE:
+        if (LOWORD(wp) == WA_CLICKACTIVE && !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE))
+        {
+            SetDockMouseActivationAllowed(hwnd, false);
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
+                L"Dock accepted native mouse activation from Windows Search", DiagnosticLogLevel::Debug);
+        }
+        break;
     case WM_MOUSEACTIVATE:
+    {
+        const bool armed = !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE);
+        const UINT press = HIWORD(lp);
+        const HWND foreground = armed ? GetForegroundWindow() : nullptr;
+        POINT screen{};
+        // User32 may already have cleared the old foreground while it is
+        // delivering WM_MOUSEACTIVATE for the qualified hit.
+        if (armed && (press == WM_LBUTTONDOWN || press == WM_LBUTTONDBLCLK) &&
+            (!foreground || IsWindowsSearchForeground(foreground)) &&
+            !((GetAsyncKeyState(VK_CONTROL) | GetAsyncKeyState(VK_SHIFT) | GetAsyncKeyState(VK_MENU) |
+               GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN)) & 0x8000) &&
+            GetCursorPos(&screen) && hitsBackgroundTask(screenToDesktop(screen)))
+            return MA_ACTIVATE;
+        if (armed) SetDockMouseActivationAllowed(hwnd, false);
         return MA_NOACTIVATE;
+    }
     case WM_NCHITTEST:
     {
-        if (!host.active || (host.mergedPresentationActive && !host.mergedPresentation.inputEnabled))
-            return HTTRANSPARENT;
-        POINT hitDesktopPoint{
-            GET_X_LPARAM(lp),
-            GET_Y_LPARAM(lp)
-        };
-        if (!hwnd_ || !ScreenToClient(hwnd_, &hitDesktopPoint))
-        {
-            hitDesktopPoint.x -= virtualLeft_;
-            hitDesktopPoint.y -= virtualTop_;
-        }
-        return host.presentedFootprint.ContainsPoint(hitDesktopPoint) ||
-            PtInRect(&host.popupRect, hitDesktopPoint) ? HTCLIENT : HTTRANSPARENT;
+        const POINT point = screenToDesktop({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+        const bool hit = host.active && (!host.mergedPresentationActive || host.mergedPresentation.inputEnabled) &&
+            (host.presentedFootprint.ContainsPoint(point) || PtInRect(&host.popupRect, point));
+        const HWND foreground = hit ? GetForegroundWindow() : nullptr;
+        const bool awaitingActivation = !foreground && !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE);
+        SetDockMouseActivationAllowed(hwnd, hit &&
+            (awaitingActivation || (foreground && IsWindowsSearchForeground(foreground))) && hitsBackgroundTask(point));
+        return hit ? HTCLIENT : HTTRANSPARENT;
     }
     case WM_ERASEBKGND:
         return 1;
@@ -588,6 +673,7 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     }
     case WM_MOUSELEAVE:
     {
+        SetDockMouseActivationAllowed(hwnd, false);
         snowdesktop::performance::Scope leaveScope("dock.input", "mouse.leave");
         // Hiding the floating HWND generates a synthetic leave before the
         // desktop HWND receives its hand-off move. Dynamic title/rounded HRGN
@@ -675,10 +761,8 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
         POINT screenPoint{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         ClientToScreen(hwnd, &screenPoint);
         if (DismissMergedDockBackground(host, desktopPoint(), screenPoint)) return 0;
-        // Persistent Dock Hosts deliberately use WS_EX_NOACTIVATE, so a
-        // pointer press on their empty surface does not deactivate the
-        // foreground modern menu. Dismiss the current menu explicitly before
-        // routing the same press through the normal Dock interaction path.
+        // Empty Dock surfaces keep the current foreground. Dismiss any
+        // modern context menu explicitly before routing the press.
         DismissActiveContextMenuForPopupTransition();
         SelectPersistentDockHost(&host);
         handlingFloatingDockInput_ = true;
@@ -726,6 +810,7 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     }
     case WM_CANCELMODE:
     case WM_CAPTURECHANGED:
+        SetDockMouseActivationAllowed(hwnd, false);
         if (RouteDockBarWidgetPointer(hwnd, msg, wp, desktopPoint())) return 0;
         if (msg == WM_CANCELMODE) CancelRenameClick();
         if (snowdesktop::floating_popup_rules::ShouldCancelPointerPressForHostMessage(
