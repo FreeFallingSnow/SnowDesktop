@@ -1267,14 +1267,15 @@ void DesktopApp::DrawQuickNavigationSurface(ID2D1DeviceContext* context, QuickNa
         if (source < entries.size())
         {
             const RECT slot = itemRects[landing.value_or(source)];
-            RECT floating = itemRects[source];
-            OffsetRect(&floating, contentMousePoint.x - press->start.x,
-                contentMousePoint.y - press->start.y);
-            drawItem(entries[source], floating, false, false, true);
             DrawD2DRoundedRectangle(ctx.Get(), slot,
                 static_cast<float>(QuickNavScale(navigationSettings_.layout.itemRadius)),
                 ToD2DColor(t.tabDragIndicator, 0.08f), ToD2DColor(t.tabDragIndicator, 1.0f),
                 static_cast<float>(QuickNavScale(3)));
+
+            RECT floating = itemRects[source];
+            OffsetRect(&floating, contentMousePoint.x - press->start.x,
+                contentMousePoint.y - press->start.y);
+            drawItem(entries[source], floating, false, false, true);
         }
 
         if (searching)
